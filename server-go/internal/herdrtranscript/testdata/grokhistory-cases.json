@@ -1,0 +1,1813 @@
+{
+ "cases": [
+  {
+   "name": "homes",
+   "steps": [
+    {
+     "home": {
+      "home": "/u/me"
+     }
+    },
+    {
+     "home": {
+      "env": "/opt/grok",
+      "home": "/u/me"
+     }
+    },
+    {
+     "home": {
+      "env": "  /opt/grok/ \n",
+      "home": "/u/me"
+     }
+    },
+    {
+     "home": {
+      "env": "relative/grok",
+      "home": "/u/me"
+     }
+    },
+    {
+     "home": {
+      "env": "",
+      "home": "/u/me"
+     }
+    },
+    {
+     "home": {
+      "env": "   ",
+      "home": "/u/me"
+     }
+    },
+    {
+     "home": {
+      "env": " /x　",
+      "home": "/u/me"
+     }
+    },
+    {
+     "home": {
+      "env": "/x//y/../z/",
+      "home": "/u/me/"
+     }
+    },
+    {
+     "home": {
+      "home": ""
+     }
+    },
+    {
+     "sessionsDir": "/u/me/.grok"
+    },
+    {
+     "sessionsDir": "/x//y/../z/"
+    },
+    {
+     "sessionsDir": ""
+    }
+   ]
+  },
+  {
+   "name": "tools",
+   "steps": [
+    {
+     "tool": {
+      "name": "run_terminal_command",
+      "args": {
+       "command": "ls -la",
+       "description": "list"
+      }
+     }
+    },
+    {
+     "tool": {
+      "name": "run_terminal_command",
+      "args": {
+       "command": "ls"
+      }
+     }
+    },
+    {
+     "tool": {
+      "name": "run_terminal_command",
+      "args": {
+       "command": null,
+       "description": null,
+       "extra": 1
+      }
+     }
+    },
+    {
+     "tool": {
+      "name": "run_terminal_command",
+      "args": {}
+     }
+    },
+    {
+     "tool": {
+      "name": "read_file",
+      "args": {
+       "target_file": "/a.txt",
+       "offset": 10,
+       "limit": 5
+      }
+     }
+    },
+    {
+     "tool": {
+      "name": "read_file",
+      "args": {
+       "file_path": "/b.txt"
+      }
+     }
+    },
+    {
+     "tool": {
+      "name": "read_file",
+      "args": {
+       "target_file": null,
+       "file_path": "/c.txt"
+      }
+     }
+    },
+    {
+     "tool": {
+      "name": "read_file",
+      "args": {
+       "target_file": null
+      }
+     }
+    },
+    {
+     "tool": {
+      "name": "read_file",
+      "args": {
+       "target_file": "",
+       "file_path": "/d.txt",
+       "offset": null
+      }
+     }
+    },
+    {
+     "tool": {
+      "name": "write",
+      "args": {
+       "file_path": "/w.txt",
+       "content": "hi\n"
+      }
+     }
+    },
+    {
+     "tool": {
+      "name": "write",
+      "args": {}
+     }
+    },
+    {
+     "tool": {
+      "name": "search_replace",
+      "args": {
+       "file_path": "f",
+       "old_string": "a",
+       "new_string": "b",
+       "replace_all": true
+      }
+     }
+    },
+    {
+     "tool": {
+      "name": "search_replace",
+      "args": {
+       "file_path": "f"
+      }
+     }
+    },
+    {
+     "tool": {
+      "name": "search_replace",
+      "args": {
+       "file_path": "f",
+       "old_string": null,
+       "new_string": 0,
+       "replace_all": null
+      }
+     }
+    },
+    {
+     "tool": {
+      "name": "list_dir",
+      "args": {
+       "target_directory": "/work/app"
+      }
+     }
+    },
+    {
+     "tool": {
+      "name": "list_dir",
+      "args": {}
+     }
+    },
+    {
+     "tool": {
+      "name": "list_dir",
+      "args": {
+       "target_directory": 5
+      }
+     }
+    },
+    {
+     "tool": {
+      "name": "list_dir",
+      "args": {
+       "target_directory": "  spaced  "
+      }
+     }
+    },
+    {
+     "tool": {
+      "name": "grep",
+      "args": {
+       "pattern": "foo",
+       "path": "/src",
+       "glob": "*.ts"
+      }
+     }
+    },
+    {
+     "tool": {
+      "name": "grep",
+      "args": {
+       "pattern": "foo",
+       "path": null,
+       "glob": null
+      }
+     }
+    },
+    {
+     "tool": {
+      "name": "grep",
+      "args": {
+       "pattern": "foo",
+       "path": "",
+       "glob": 0
+      }
+     }
+    },
+    {
+     "tool": {
+      "name": "grep",
+      "args": {}
+     }
+    },
+    {
+     "tool": {
+      "name": "todo_write",
+      "args": {
+       "todos": [
+        {
+         "content": "a",
+         "status": "pending"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "tool": {
+      "name": "todo_write",
+      "args": {
+       "todos": "nope"
+      }
+     }
+    },
+    {
+     "tool": {
+      "name": "todo_write",
+      "args": {}
+     }
+    },
+    {
+     "tool": {
+      "name": "web_fetch",
+      "args": {
+       "url": "https://example.com",
+       "prompt": "x"
+      }
+     }
+    },
+    {
+     "tool": {
+      "name": "web_fetch",
+      "args": {}
+     }
+    },
+    {
+     "tool": {
+      "name": "web_search",
+      "args": {
+       "query": "golang"
+      }
+     }
+    },
+    {
+     "tool": {
+      "name": "web_search",
+      "args": {
+       "query": null
+      }
+     }
+    },
+    {
+     "tool": {
+      "name": "scheduler_list",
+      "args": {
+       "a": 1
+      }
+     }
+    },
+    {
+     "tool": {
+      "name": "",
+      "args": {
+       "b": 1
+      }
+     }
+    },
+    {
+     "tool": {
+      "name": "Bash",
+      "args": {
+       "command": "x"
+      }
+     }
+    },
+    {
+     "tool": {
+      "name": "custom",
+      "args": {
+       "b": 1,
+       "2": 2,
+       "1": 3,
+       "a": {
+        "10": 1,
+        "9": 2
+       },
+       "n": [
+        1e+21,
+        -0.0,
+        1.5e-07,
+        0.1,
+        123456789012345680000
+       ]
+      }
+     }
+    },
+    {
+     "tool": {
+      "name": "custom",
+      "args": {
+       "s": " \u0001\"\\/é😀"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "user text",
+   "steps": [
+    {
+     "userText": {
+      "content": [
+       {
+        "type": "text",
+        "text": "<user_query>\n你好\n</user_query>"
+       }
+      ],
+      "prompt_index": 1
+     }
+    },
+    {
+     "userText": {
+      "content": [
+       {
+        "type": "text",
+        "text": "<user_info>\nOS\n</user_info>"
+       }
+      ]
+     }
+    },
+    {
+     "userText": {
+      "content": "x",
+      "synthetic_reason": "skills"
+     }
+    },
+    {
+     "userText": {
+      "content": "x",
+      "synthetic_reason": ""
+     }
+    },
+    {
+     "userText": {
+      "content": "x",
+      "synthetic_reason": 0
+     }
+    },
+    {
+     "userText": {
+      "content": "x",
+      "synthetic_reason": []
+     }
+    },
+    {
+     "userText": {
+      "content": "plain words"
+     }
+    },
+    {
+     "userText": {
+      "content": "  \n<user_info>later</user_info>"
+     }
+    },
+    {
+     "userText": {
+      "content": "  <user_info>x"
+     }
+    },
+    {
+     "userText": {
+      "content": "text <user_info> inside"
+     }
+    },
+    {
+     "userText": {
+      "content": "<system-reminder>a</system-reminder>  kept <system-reminder>\nb\n</system-reminder>"
+     }
+    },
+    {
+     "userText": {
+      "content": "<system-reminder>only</system-reminder>"
+     }
+    },
+    {
+     "userText": {
+      "content": "<system-reminder>open only"
+     }
+    },
+    {
+     "userText": {
+      "content": "<user_query>\n\n  spaced  \n\n</user_query>"
+     }
+    },
+    {
+     "userText": {
+      "content": "<user_query></user_query>"
+     }
+    },
+    {
+     "userText": {
+      "content": "<user_query>\n</user_query>"
+     }
+    },
+    {
+     "userText": {
+      "content": "<user_query>a</user_query><user_query>b</user_query>"
+     }
+    },
+    {
+     "userText": {
+      "content": "pre <user_query>\nmid\n</user_query> post"
+     }
+    },
+    {
+     "userText": {
+      "content": "<user_query>\nno close"
+     }
+    },
+    {
+     "userText": {
+      "content": "<user_info>\n<user_query>\nboth\n</user_query>"
+     }
+    },
+    {
+     "userText": {
+      "content": "<system-reminder>r</system-reminder><user_query>q</user_query>"
+     }
+    },
+    {
+     "userText": {
+      "content": [
+       {
+        "type": "text",
+        "text": "a"
+       },
+       {
+        "type": "image_url",
+        "image_url": {
+         "url": "x"
+        }
+       },
+       {
+        "type": "image"
+       },
+       {
+        "type": "text",
+        "text": ""
+       },
+       {
+        "type": "other",
+        "text": "z"
+       },
+       "str",
+       null,
+       {
+        "type": "text",
+        "text": 5
+       },
+       {
+        "type": "text",
+        "text": "b"
+       }
+      ]
+     }
+    },
+    {
+     "userText": {
+      "content": []
+     }
+    },
+    {
+     "userText": {
+      "content": 5
+     }
+    },
+    {
+     "userText": {
+      "content": null
+     }
+    },
+    {
+     "userText": {}
+    },
+    {
+     "userText": {
+      "content": "　"
+     }
+    },
+    {
+     "userText": {
+      "content": "line1\r\nline2"
+     }
+    }
+   ]
+  },
+  {
+   "name": "win32 normalize",
+   "steps": [
+    {
+     "normalize": [
+      "",
+      ".",
+      "/",
+      "\\",
+      "a",
+      "C:",
+      "C:\\",
+      "C:/",
+      "c:foo",
+      "C:..\\x",
+      "\\\\server\\share",
+      "\\\\server\\share\\",
+      "\\\\server\\share\\x\\..\\y",
+      "\\\\server",
+      "\\\\server\\",
+      "//server/share/a/./b/../c/",
+      "\\\\?\\C:\\Users\\me",
+      "\\\\.\\PHYSICALDRIVE0",
+      "\\\\?\\COM1:",
+      "\\\\.\\COM1:\\x",
+      "CON:",
+      "con:x",
+      "COM1:..\\y",
+      "LPT¹:",
+      "com²:a",
+      "NUL",
+      "CONx",
+      "NULL",
+      "AUX.txt",
+      "a:b",
+      "a:b:c",
+      "a:\\b",
+      "x\\..\\..\\y",
+      "..\\..",
+      "./../a/",
+      "C:\\a\\..\\..\\b",
+      "C:a\\..\\..\\b",
+      "\\a\\..\\..",
+      "a\\b\\",
+      "a//b///",
+      "é\\..\\ü",
+      "😀\\x",
+      "C:\\😀\\..\\é",
+      "?:",
+      "\\\\?\\UNC\\srv\\shr\\a",
+      "\\\\a\\b\\c\\d",
+      "\\\\.",
+      "\\\\?",
+      "\\\\.\\",
+      "\\\\?\\",
+      "\\\\.\\x",
+      "...\\a",
+      "a\\...\\b",
+      "a\\..b\\c",
+      "..a\\b",
+      "\\\\server\\\\share",
+      "a:",
+      ":",
+      "::",
+      ":\\a",
+      "a\\:b\\..",
+      "c:\\x:y",
+      "file:a",
+      "x:\\",
+      "1:\\",
+      "ß:",
+      "Ä:\\x",
+      "?LPT¹",
+      "x?b ",
+      "shareé",
+      "x😀:",
+      "srvCON",
+      "LPT¹sharesrv",
+      "\\\\?\\😀\\😀..com1:CON",
+      "\\",
+      "srvx\\\\c",
+      "\\\\é?c?.",
+      "UNC\\\\.\\CONcom1",
+      "?.",
+      "b\\\\\\..CONé\\\\",
+      "/\\\\?\\com1 srv..share",
+      "UNCéCONCONsharecC",
+      "UNC",
+      "\\?éUNCNUL",
+      "UNC/\\\\😀\\\\?\\Cshare?",
+      "..UNC/CON..\\",
+      "\\C: \\\\.\\\\\\.\\srv",
+      "share.. ",
+      ".. ..?srvcom1NUL",
+      ".share/é",
+      "C ",
+      "CONc\\\\..bLPT¹srvc",
+      "LPT¹.CONCcom1",
+      "\\\\.\\cshare",
+      "NULa.",
+      "..",
+      ".. \\\\CNULbshare",
+      "LPT¹asrv..UNCUNC?",
+      "b\\srv.com1",
+      "😀shareCON \\\\?\\..cc",
+      "\\\\.\\LPT¹ b",
+      "\\\\a com1c\\\\.\\",
+      "LPT¹..",
+      "srv?shareac",
+      " UNC\\\\.\\",
+      "b:CON",
+      ".com1\\\\?\\xUNC",
+      "\\\\.\\😀xNULsharesrvNUL",
+      "share. /a😀😀",
+      "NUL/\\\\?\\share:Ccom1UNC",
+      "b\\\\.\\cLPT¹com1",
+      "é.",
+      "éb?./..",
+      "\\\\",
+      "\\\\é😀csrv\\",
+      "\\NUL \\\\😀",
+      "\\\\?\\b CUNC\\\\?\\",
+      ":c?UNC😀 LPT¹",
+      "\\\\?\\\\\\😀",
+      "\\\\?\\",
+      "/CONsharec",
+      ":\\\\\\.\\b",
+      "NULcaCONé\\",
+      "NUL:.\\\\?\\\\\\LPT¹",
+      "? ",
+      "?\\\\?\\xx",
+      "\\\\c\\cC😀",
+      "srvLPT¹:b",
+      "a..\\\\?\\xC\\\\.\\/\\",
+      "x\\\\\\.. com1",
+      "..UNC\\😀\\\\.\\?..",
+      "\\Ccom1",
+      "/??..\\\\",
+      "x.\\\\.\\",
+      "écom1UNCé..:/é",
+      "NULx\\",
+      "com1srvsrvNULCON\\\\\\\\",
+      "😀",
+      "NULNULcCON\\com1NUL",
+      " a:c\\\\.\\bC?",
+      "😀UNCNUL\\\\LPT¹",
+      "\\\\?\\sharesrv",
+      "UNC",
+      "srvbshare\\\\?\\é\\\\.\\é",
+      "bxc",
+      ".CNUL\\\\.\\CONNULNUL ",
+      "CUNC",
+      "Ccom1",
+      "NUL NUL\\com1",
+      "?\\\\.\\",
+      "é?UNC",
+      " \\.CLPT¹\\\\ ",
+      "NUL\\\\.\\\\LPT¹\\\\com1UNCCON",
+      "b",
+      "\\\\/..b",
+      "com1LPT¹acom1\\\\.\\😀com1",
+      "... /",
+      ".share\\\\.\\asrv?/",
+      "😀shareb\\\\c\\\\.\\b",
+      "caCéCON",
+      "😀.CONé.//",
+      " ?\\\\.\\Céa",
+      "/:srv",
+      "c UNC\\\\.UNC\\\\.\\",
+      "?",
+      "a\\\\share CONNULxcom1",
+      "?:b😀\\\\b/",
+      "NULx\\\\.\\ /",
+      "\\\\?\\com1srv",
+      "..LPT¹",
+      "c\\\\.\\CONUNCcom1C?",
+      "\\CONshare",
+      ":CON",
+      "bxUNC??😀srv\\\\?\\",
+      "?CONNUL ",
+      "srvC\\\\\\.\\\\\\.\\..",
+      "😀LPT¹\\\\?\\.\\\\.\\",
+      "CONshareé",
+      "xsrv?CONCON😀",
+      "C.srv..srv",
+      "LPT¹/shareUNC?\\\\.\\a",
+      "..",
+      "?",
+      "aNUL",
+      "a\\\\.\\CUNCUNCéb?",
+      "bc",
+      "share/\\\\?\\.aa \\\\?\\",
+      "srv\\\\.\\\\\\.\\UNC:srv ",
+      "..share",
+      "xCONCc",
+      "\\com1\\\\?\\:éUNC",
+      "srvshare",
+      "CON\\\\?\\",
+      "LPT¹",
+      ":\\\\.\\éshare..\\\\?\\",
+      "b\\\\.\\com1./ \\\\?\\?",
+      "é\\\\C?\\\\?\\",
+      "\\\\?\\LPT¹NULcom1?b:share",
+      ".😀aLPT¹",
+      "xUNCx  b",
+      "share.",
+      "share\\\\.\\shareLPT¹",
+      "LPT¹a?\\\\?\\LPT¹",
+      "..\\\\bCONcom1a\\\\",
+      "UNCLPT¹UNCc",
+      " /CONsrvNUL",
+      "?\\\\.\\NULxCONésrv?",
+      "/😀com1UNCé../",
+      "c?é:C",
+      ": :?\\\\UNCC",
+      ":é",
+      ":com1CONb\\\\?\\a\\\\.\\..",
+      "com1.",
+      "share\\\\.\\",
+      "CON LPT¹com1NULcc",
+      "asrv",
+      "shareasrv: .éc",
+      "\\\\.\\:",
+      "UNC\\\\.\\\\\\?\\",
+      "LPT¹C",
+      "xCsrv😀NUL",
+      "?c",
+      "céLPT¹",
+      "/..\\\\?\\xNUL",
+      "UNC..é\\",
+      "LPT¹shareé.",
+      "srv/NUL\\\\CON\\\\x",
+      "cUNC😀aé",
+      ".a.c \\\\?\\?srv",
+      "bCcom1\\com1:.\\\\?\\",
+      "😀C\\\\?\\.",
+      "com1\\\\?\\/acom1.",
+      "..",
+      "srv\\\\?\\",
+      " NUL/éé\\\\b",
+      "CONcCONa..é😀",
+      "é😀\\UNC/",
+      "\\\\ca",
+      "\\\\?\\ a",
+      ".😀\\",
+      " éNUL.UNC",
+      "\\CONx/srv\\\\.\\",
+      "C",
+      "CONsrv\\\\.\\CONLPT¹NULab",
+      "\\ ",
+      "com1éNULC",
+      "NUL",
+      ".",
+      "\\\\com1CC😀",
+      "\\\\::..srv",
+      "CONc😀C",
+      "?\\\\.\\srvCON",
+      "..share",
+      "c./b a?",
+      "com1😀sharesrv",
+      "UNC:C😀\\😀CON",
+      "😀UNC",
+      ".\\\\?Cé",
+      "x.bshareshare..é",
+      "\\\\\\\\",
+      " sharea./CON\\\\",
+      "..",
+      "CONCsharebc//\\\\",
+      "csrva\\\\?\\?écom1é",
+      "..shareab",
+      "srvshareNUL",
+      "CON\\\\.\\/Cb",
+      "  \\",
+      " srv://\\\\.\\\\\\.\\.",
+      ".éa",
+      "com1com1😀\\srv\\\\UNC",
+      "\\:?b\\\\.\\é",
+      "c",
+      "cCON\\srvUNCNUL",
+      "é/ésrv",
+      "/com1sharesrv:😀",
+      "x?: com1\\\\?\\..",
+      " xxcom1\\\\?\\",
+      "b",
+      "NULUNCcom1b 😀c",
+      "?c?\\\\?\\:",
+      "😀",
+      "com1x😀shareshare..?..",
+      ":?\\\\.",
+      ".?😀share",
+      "srvé",
+      "?",
+      "NULNUL:share",
+      " c?NULCONb\\?",
+      "😀",
+      "😀c.",
+      "\\\\?\\NULshare\\\\a",
+      "..C",
+      "\\\\?\\é\\\\b",
+      "bCCCONsrvcom1LPT¹com1",
+      "srv?\\",
+      ":NULcom1\\c",
+      "é \\\\",
+      "\\\\.\\?shareLPT¹\\\\\\\\/",
+      "é😀",
+      "\\\\?\\\\\\.\\shareésrv\\\\.\\",
+      "C:é",
+      "?CC.com1srv.",
+      "\\\\.\\/UNC\\\\.\\\\\\b",
+      "/ ",
+      "..NULLPT¹x?\\\\LPT¹CON",
+      ":\\bsrv",
+      "UNCNUL\\UNC😀NULNUL",
+      "?\\?",
+      "Ccom1b",
+      "CCONC NULshare",
+      "CCONx",
+      "CONUNC😀CCCON..",
+      "\\\\.\\\\\\",
+      "UNC",
+      "xC",
+      ".aCON\\\\:CLPT¹\\",
+      "com1NUL",
+      "ax..x",
+      " share",
+      ":",
+      "😀LPT¹",
+      "\\\\.\\sharec\\\\",
+      "srvxasrvUNC.:",
+      "😀bcom1",
+      "a\\\\shareb..share.",
+      "\\\\?\\xsrvsrv.",
+      "?CONsrv:.C",
+      ".é/\\\\.\\srv\\\\",
+      "..",
+      "CONLPT¹éb",
+      " \\\\?\\",
+      "éUNCsrv?",
+      ".bNUL😀srv",
+      "x",
+      "csrvcom1share \\\\",
+      "srvsrvsrv?bsrv",
+      "x\\\\.\\com1",
+      "shareUNCxNUL😀.. ",
+      "é:é",
+      " LPT¹\\/C",
+      ".?srvax",
+      "a..",
+      "😀\\:a.\\x",
+      " \\srv\\LPT¹",
+      "?a/C Ccom1",
+      "😀",
+      "\\\\.\\",
+      "UNC??CON\\\\?\\..\\\\",
+      "shareccom1C:CON",
+      "srv",
+      "\\\\éa😀/\\\\?\\\\\\?\\",
+      "ésrv",
+      ":",
+      "aCCONcom1\\\\.\\",
+      "shareCsrv C.\\\\",
+      "\\\\?\\éCONx",
+      "a.😀x?\\\\\\\\\\?\\",
+      "\\\\?\\",
+      "\\?Csrv\\share😀b",
+      "NUL\\LPT¹/\\\\?\\LPT¹",
+      "/CON\\",
+      "NUL\\\\\\\\é",
+      "\\",
+      "UNCNUL\\\\.\\com1",
+      "ccom1share😀NULLPT¹b",
+      "CONxa"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "same folder",
+   "steps": [
+    {
+     "sameDir": [
+      "\\\\?\\C:\\Users\\me\\app",
+      "c:/users/me/app/",
+      "win32"
+     ]
+    },
+    {
+     "sameDir": [
+      "C:\\Users\\Me\\App\\\\",
+      "c:\\users\\me\\app",
+      "win32"
+     ]
+    },
+    {
+     "sameDir": [
+      "  C:\\x  ",
+      "c:\\X",
+      "win32"
+     ]
+    },
+    {
+     "sameDir": [
+      "\\\\?\\UNC\\srv\\share\\x",
+      "\\\\srv\\share\\x",
+      "win32"
+     ]
+    },
+    {
+     "sameDir": [
+      "\\\\?\\UNC\\srv\\share\\x",
+      "\\\\SRV\\Share\\X\\",
+      "win32"
+     ]
+    },
+    {
+     "sameDir": [
+      "C:\\a\\b\\..\\c",
+      "c:\\a\\c",
+      "win32"
+     ]
+    },
+    {
+     "sameDir": [
+      "C:\\a",
+      "C:\\b",
+      "win32"
+     ]
+    },
+    {
+     "sameDir": [
+      "C:\\",
+      "c:",
+      "win32"
+     ]
+    },
+    {
+     "sameDir": [
+      "C:\\",
+      "C:\\",
+      "win32"
+     ]
+    },
+    {
+     "sameDir": [
+      "\\\\srv\\share",
+      "\\\\srv\\share\\",
+      "win32"
+     ]
+    },
+    {
+     "sameDir": [
+      "C:\\İ",
+      "c:\\i̇",
+      "win32"
+     ]
+    },
+    {
+     "sameDir": [
+      "C:\\İ",
+      "c:\\i",
+      "win32"
+     ]
+    },
+    {
+     "sameDir": [
+      "C:\\é",
+      "C:\\É",
+      "win32"
+     ]
+    },
+    {
+     "sameDir": [
+      "",
+      "",
+      "win32"
+     ]
+    },
+    {
+     "sameDir": [
+      "/a/b/",
+      "/a/b",
+      "darwin"
+     ]
+    },
+    {
+     "sameDir": [
+      "/a/b/",
+      "/a/b",
+      "linux"
+     ]
+    },
+    {
+     "sameDir": [
+      "/a//b/./c/..",
+      "/a/b",
+      "darwin"
+     ]
+    },
+    {
+     "sameDir": [
+      "/",
+      "//",
+      "darwin"
+     ]
+    },
+    {
+     "sameDir": [
+      "/",
+      "/x/..",
+      "darwin"
+     ]
+    },
+    {
+     "sameDir": [
+      "/A",
+      "/a",
+      "darwin"
+     ]
+    },
+    {
+     "sameDir": [
+      "C:\\a",
+      "c:\\a",
+      "darwin"
+     ]
+    },
+    {
+     "sameDir": [
+      "/a/b",
+      "/a/b ",
+      "darwin"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "lines",
+   "steps": [
+    {
+     "write": {
+      "path": "sessions/%2Fwork%2Fapp/01a19751-b6a2-7172-b233-ebb9aaac02ba/chat_history.jsonl",
+      "text": "{\"type\":\"system\",\"content\":\"You are Grok.\"}\n{\"type\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"<user_info>\\nOS Version: macos\\n</user_info>\"}]}\n{\"type\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"<system-reminder>\\nskills\\n</system-reminder>\"}],\"synthetic_reason\":\"skills\"}\n{\"type\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"<user_query>\\nSum a.txt\\n</user_query>\"}],\"prompt_index\":0}\n{\"type\":\"reasoning\",\"id\":\"rs_1\",\"summary\":[],\"encrypted_content\":\"x\",\"status\":\"completed\"}\n{\"type\":\"assistant\",\"content\":\"Reading it.\",\"tool_calls\":[{\"id\":\"call-1\",\"name\":\"read_file\",\"arguments\":\"{\\\"target_file\\\": \\\"/work/app/a.txt\\\"}\"}],\"model_id\":\"grok-4.7-build\"}\n{\"type\":\"tool_result\",\"tool_call_id\":\"call-1\",\"content\":\"1→alpha=1\\n\"}\n{\"type\":\"reasoning\",\"id\":\"rs_2\",\"summary\":[{\"type\":\"summary_text\",\"text\":\"a.txt holds 1.\"},{\"text\":\"\"},\"str\",{\"text\":5},{\"text\":\"second\"}]}\n{\"type\":\"reasoning\",\"summary\":[{\"text\":\"  \\n \"}]}\n{\"type\":\"reasoning\",\"summary\":\"not a list\"}\n{\"type\":\"assistant\",\"content\":\"The sum is **1**.\",\"model_id\":\"grok-4.7-build\"}\n{\"type\":\"user\",\"content\":\"ok\",\"prompt_index\":1}\n{\"type\":\"assistant\",\"content\":\"ok\"}\n{\"type\":\"user\",\"content\":\"ok\",\"prompt_index\":1}\n{\"type\":\"assistant\",\"content\":\"ok\"}\n{\"type\":\"user\",\"content\":\"<user_query>\\nrun things\\n</user_query>\",\"prompt_index\":2}\n{\"type\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"Let me\"},{\"type\":\"image_url\"},{\"type\":\"text\",\"text\":\"look\"}],\"model_id\":\"\",\"tool_calls\":[{\"id\":\"c2\",\"name\":\"run_terminal_command\",\"arguments\":{\"command\":\"ls\",\"description\":\"list\"}},{\"id\":\"c3\",\"function\":{\"name\":\"grep\",\"arguments\":\"{\\\"pattern\\\":\\\"x\\\",\\\"path\\\":null}\"}},{\"id\":\"c4\",\"name\":\"\",\"function\":{\"name\":\"list_dir\",\"arguments\":{\"target_directory\":\"/w\"}},\"arguments\":null},{\"id\":\"c5\",\"name\":\"custom\",\"arguments\":\"[1,2]\"},{\"id\":\"c6\",\"name\":\"custom\",\"arguments\":\"not json\"},{\"id\":\"c7\",\"name\":\"custom\",\"arguments\":5},{\"id\":\"c8\",\"name\":\"custom\",\"arguments\":[\"a\"]},{\"id\":\"c9\",\"name\":\"custom\",\"arguments\":\"null\"},{\"id\":\"c10\",\"name\":\"custom\",\"arguments\":\"{\\\"b\\\":1,\\\"2\\\":2,\\\"1\\\":[1e21,-0]}\"},{\"id\":\"c11\",\"name\":\"web_search\",\"arguments\":true,\"function\":{\"arguments\":\"{\\\"query\\\":\\\"q\\\"}\"}},{\"id\":\"\",\"name\":\"skipped\"},{\"name\":\"no id\"},{\"id\":7,\"name\":\"numeric id\"},\"not an object\",{\"id\":\"c12\",\"name\":\"search_replace\",\"function\":{\"arguments\":\"{\\\"file_path\\\":\\\"f\\\",\\\"old_string\\\":\\\"a\\\"}\"}}]}\n{\"type\":\"tool_result\",\"tool_call_id\":\"c2\",\"content\":[{\"type\":\"text\",\"text\":\"a.txt\"},{\"type\":\"image\"}],\"is_error\":true}\n{\"type\":\"tool\",\"tool_call_id\":\"c3\",\"content\":\"none\",\"is_error\":\"true\"}\n{\"type\":\"tool_result\",\"content\":\"no id\"}\n{\"type\":\"tool_result\",\"tool_call_id\":\"\",\"content\":\"empty id\"}\n{\"type\":\"tool_result\",\"tool_call_id\":\"c4\"}\n\n   \n \nnot json\n5\n[1]\nnull\n\"str\"\n{\"type\":\"user\",\"content\":\"after junk\",\"prompt_index\":-0.0}\n{\"type\":\"user\",\"content\":\"crlf\"}\r\n﻿{\"type\":\"user\",\"content\":\"bom\"}\n{\"type\":\"user\",\"content\":\"esc   \\u0001 😀 \\\"q\\\"\"}\n{\"type\":\"user\",\"content\":\"idx 3 has empty time\",\"prompt_index\":3}\n{\"type\":\"user\",\"content\":\"idx 9 unknown\",\"prompt_index\":9}\n{\"type\":\"user\",\"content\":\"idx as text\",\"prompt_index\":\"2\"}\n{\"type\":\"assistant\",\"content\":\"   \"}\n{\"type\":\"assistant\"}\n{\"type\":\"weird\",\"content\":\"x\"}\n{\"type\":\"assistant\",\"content\":\"hal"
+     }
+    },
+    {
+     "write": {
+      "path": "sessions/%2Fwork%2Fapp/01a19751-b6a2-7172-b233-ebb9aaac02ba/summary.json",
+      "text": "{\"info\": {\"id\": \"01a19751-b6a2-7172-b233-ebb9aaac02ba\", \"cwd\": \"/work/app\"}, \"created_at\": \"2026-11-01T13:34:37Z\"}"
+     }
+    },
+    {
+     "write": {
+      "path": "sessions/%2Fwork%2Fapp/01a19751-b6a2-7172-b233-ebb9aaac02ba/rewind_points.jsonl",
+      "text": "{\"prompt_index\":0,\"created_at\":\"2026-11-01T13:34:40Z\"}\n{\"prompt_index\":1,\"created_at\":\"2026-11-01T13:35:00Z\"}\n{\"prompt_index\":1,\"created_at\":\"2026-11-01T13:35:01Z\"}\n{\"prompt_index\":2,\"created_at\":5}\n{\"prompt_index\":\"2\",\"created_at\":\"text index\"}\n{\"prompt_index\":-0.0,\"created_at\":\"2026-11-01T13:36:00Z\"}\n{\"prompt_index\":3,\"created_at\":\"\"}\ngarbage\n\n[]\n"
+     }
+    },
+    {
+     "lines": "@DIR@/sessions/%2Fwork%2Fapp/01a19751-b6a2-7172-b233-ebb9aaac02ba"
+    },
+    {
+     "write": {
+      "path": "sessions/%2Fwork%2Fapp/01a19751-b6a2-7172-b233-ebb9aaac02bb/chat_history.jsonl",
+      "text": "{\"type\":\"user\",\"content\":\"hi\"}\n{\"type\":\"assistant\",\"content\":\"yo\",\"model_id\":\"m\"}\n"
+     }
+    },
+    {
+     "lines": "@DIR@/sessions/%2Fwork%2Fapp/01a19751-b6a2-7172-b233-ebb9aaac02bb"
+    },
+    {
+     "lines": "@DIR@/sessions/%2Fwork%2Fapp/01a19751-b6a2-7172-b233-ebb9aaac02bb/"
+    },
+    {
+     "write": {
+      "path": "sessions/x/s0/chat_history.jsonl",
+      "text": "{\"type\":\"user\",\"content\":\"q\"}\n"
+     }
+    },
+    {
+     "write": {
+      "path": "sessions/x/s0/summary.json",
+      "text": "{\"info\": {\"id\": \"\", \"cwd\": \"\"}, \"created_at\": \"\"}"
+     }
+    },
+    {
+     "lines": "@DIR@/sessions/x/s0"
+    },
+    {
+     "write": {
+      "path": "sessions/x/s1/chat_history.jsonl",
+      "text": "{\"type\":\"user\",\"content\":\"q\"}\n"
+     }
+    },
+    {
+     "write": {
+      "path": "sessions/x/s1/summary.json",
+      "text": "{\"info\": \"x\", \"created_at\": 7}"
+     }
+    },
+    {
+     "lines": "@DIR@/sessions/x/s1"
+    },
+    {
+     "write": {
+      "path": "sessions/x/s2/chat_history.jsonl",
+      "text": "{\"type\":\"user\",\"content\":\"q\"}\n"
+     }
+    },
+    {
+     "write": {
+      "path": "sessions/x/s2/summary.json",
+      "text": "not json"
+     }
+    },
+    {
+     "lines": "@DIR@/sessions/x/s2"
+    },
+    {
+     "write": {
+      "path": "sessions/x/s3/chat_history.jsonl",
+      "text": "{\"type\":\"user\",\"content\":\"q\"}\n"
+     }
+    },
+    {
+     "write": {
+      "path": "sessions/x/s3/summary.json",
+      "text": "[1]"
+     }
+    },
+    {
+     "lines": "@DIR@/sessions/x/s3"
+    },
+    {
+     "write": {
+      "path": "sessions/x/s4/chat_history.jsonl",
+      "text": "{\"type\":\"user\",\"content\":\"q\"}\n"
+     }
+    },
+    {
+     "write": {
+      "path": "sessions/x/s4/summary.json",
+      "text": "{\"info\": {\"id\": 5, \"cwd\": [\"a\"]}}"
+     }
+    },
+    {
+     "lines": "@DIR@/sessions/x/s4"
+    },
+    {
+     "write": {
+      "path": "sessions/x/s5/chat_history.jsonl",
+      "text": "{\"type\":\"user\",\"content\":\"q\"}\n"
+     }
+    },
+    {
+     "write": {
+      "path": "sessions/x/s5/summary.json",
+      "text": "{\"info\": {\"id\": \"named\"}, \"created_at\": \"t0\"}"
+     }
+    },
+    {
+     "lines": "@DIR@/sessions/x/s5"
+    },
+    {
+     "lines": "@DIR@/sessions/missing"
+    },
+    {
+     "mkdir": {
+      "path": "sessions/dirchat/chat_history.jsonl"
+     }
+    },
+    {
+     "lines": "@DIR@/sessions/dirchat"
+    },
+    {
+     "write": {
+      "path": "sessions/empty/chat_history.jsonl",
+      "text": ""
+     }
+    },
+    {
+     "lines": "@DIR@/sessions/empty"
+    },
+    {
+     "write": {
+      "path": "sessions/partial/chat_history.jsonl",
+      "text": "{\"type\":\"user\",\"content\":\"half"
+     }
+    },
+    {
+     "lines": "@DIR@/sessions/partial"
+    },
+    {
+     "write": {
+      "path": "sessions/nl/chat_history.jsonl",
+      "text": "\n"
+     }
+    },
+    {
+     "lines": "@DIR@/sessions/nl"
+    }
+   ]
+  },
+  {
+   "name": "finding sessions",
+   "steps": [
+    {
+     "write": {
+      "path": "s/%2Fwork%2Fapp/01a19751-b6a2-7172-b233-ebb9aaac02ba/chat_history.jsonl",
+      "text": "{\"type\":\"user\",\"content\":\"q\"}\n",
+      "mtime": 1700000000000
+     }
+    },
+    {
+     "write": {
+      "path": "s/%2Fwork%2Fapp/01a19751-b6a2-7172-b233-ebb9aaac02bb/chat_history.jsonl",
+      "text": "{\"type\":\"user\",\"content\":\"q\"}\n",
+      "mtime": 1700000005000
+     }
+    },
+    {
+     "write": {
+      "path": "s/%2Fwork%2Fapp%2F/01a19751-b6a2-7172-b233-ebb9aaac02bc/chat_history.jsonl",
+      "text": "{\"type\":\"user\",\"content\":\"q\"}\n",
+      "mtime": 1700000003000
+     }
+    },
+    {
+     "write": {
+      "path": "s/%2Fwork%2Fapp/not-an-id/chat_history.jsonl",
+      "text": "{\"type\":\"user\",\"content\":\"q\"}\n",
+      "mtime": 1700000009000
+     }
+    },
+    {
+     "write": {
+      "path": "s/%2Fwork%2Fapp/01A19751-B6A2-7172-B233-EBB9AAAC02BD/chat_history.jsonl",
+      "text": "{\"type\":\"user\",\"content\":\"q\"}\n",
+      "mtime": 1700000004000
+     }
+    },
+    {
+     "write": {
+      "path": "s/%E0%A4%A/01a19751-b6a2-7172-b233-ebb9aaac02be/chat_history.jsonl",
+      "text": "{\"type\":\"user\",\"content\":\"q\"}\n",
+      "mtime": 1700000009000
+     }
+    },
+    {
+     "write": {
+      "path": "s/%2Fwork%2Fother/01a19751-b6a2-7172-b233-ebb9aaac02bf/chat_history.jsonl",
+      "text": "{\"type\":\"user\",\"content\":\"q\"}\n",
+      "mtime": 1700000001000
+     }
+    },
+    {
+     "write": {
+      "path": "s/plainfile",
+      "text": "x"
+     }
+    },
+    {
+     "write": {
+      "path": "s/%2Fwork%2Fapp/stray-file",
+      "text": "x"
+     }
+    },
+    {
+     "mkdir": {
+      "path": "s/%2Ftie/01a19751-b6a2-7172-b233-ebb9aaac02ba/chat_history.jsonl",
+      "mtime": 1700000000000
+     }
+    },
+    {
+     "write": {
+      "path": "s/%2Ftie/01a19751-b6a2-7172-b233-ebb9aaac02bb/chat_history.jsonl",
+      "text": "{\"type\":\"user\",\"content\":\"q\"}\n",
+      "mtime": 1700000000000
+     }
+    },
+    {
+     "write": {
+      "path": "s/C%3A%5CUsers%5CMe%5Capp/01a19751-b6a2-7172-b233-ebb9aaac02be/chat_history.jsonl",
+      "text": "{\"type\":\"user\",\"content\":\"q\"}\n",
+      "mtime": 1700000007000
+     }
+    },
+    {
+     "write": {
+      "path": "s/%5C%5C%3F%5Cc%3A%5Cusers%5Cme%5CAPP%5C/01a19751-b6a2-7172-b233-ebb9aaac02bf/chat_history.jsonl",
+      "text": "{\"type\":\"user\",\"content\":\"q\"}\n",
+      "mtime": 1700000006000
+     }
+    },
+    {
+     "sessionDir": {
+      "id": "01a19751-b6a2-7172-b233-ebb9aaac02ba",
+      "sessions": "@DIR@/s"
+     }
+    },
+    {
+     "sessionDir": {
+      "id": "01a19751-b6a2-7172-b233-ebb9aaac02bf",
+      "sessions": "@DIR@/s"
+     }
+    },
+    {
+     "sessionDir": {
+      "id": "01A19751-B6A2-7172-B233-EBB9AAAC02BD",
+      "sessions": "@DIR@/s"
+     }
+    },
+    {
+     "sessionDir": {
+      "id": "01a19751-b6a2-7172-b233-ebb9aaac02bd",
+      "sessions": "@DIR@/s"
+     }
+    },
+    {
+     "sessionDir": {
+      "id": "not-an-id",
+      "sessions": "@DIR@/s"
+     }
+    },
+    {
+     "sessionDir": {
+      "id": "01a19751-b6a2-7172-b233-ebb9aaac02ba",
+      "sessions": "@DIR@/nowhere"
+     }
+    },
+    {
+     "sessionDir": {
+      "id": "01a19751-b6a2-7172-b233-ebb9aaac02ba ",
+      "sessions": "@DIR@/s"
+     }
+    },
+    {
+     "sessionIn": {
+      "cwd": "/work/app",
+      "since": 0,
+      "sessions": "@DIR@/s",
+      "platform": "darwin"
+     }
+    },
+    {
+     "sessionIn": {
+      "cwd": "/work/app/",
+      "since": 0,
+      "sessions": "@DIR@/s",
+      "platform": "linux"
+     }
+    },
+    {
+     "sessionIn": {
+      "cwd": "/work/app",
+      "since": 1700000004000,
+      "sessions": "@DIR@/s",
+      "platform": "darwin"
+     }
+    },
+    {
+     "sessionIn": {
+      "cwd": "/work/app",
+      "since": 1700000005000,
+      "sessions": "@DIR@/s",
+      "platform": "darwin"
+     }
+    },
+    {
+     "sessionIn": {
+      "cwd": "/work/app",
+      "since": 1700000005001,
+      "sessions": "@DIR@/s",
+      "platform": "darwin"
+     }
+    },
+    {
+     "sessionIn": {
+      "cwd": "/work/other",
+      "since": 0,
+      "sessions": "@DIR@/s",
+      "platform": "darwin"
+     }
+    },
+    {
+     "sessionIn": {
+      "cwd": "/tie",
+      "since": 0,
+      "sessions": "@DIR@/s",
+      "platform": "darwin"
+     }
+    },
+    {
+     "sessionIn": {
+      "cwd": "",
+      "since": 0,
+      "sessions": "@DIR@/s",
+      "platform": "darwin"
+     }
+    },
+    {
+     "sessionIn": {
+      "cwd": "/nope",
+      "since": 0,
+      "sessions": "@DIR@/s",
+      "platform": "darwin"
+     }
+    },
+    {
+     "sessionIn": {
+      "cwd": "/work/app",
+      "since": 0,
+      "sessions": "@DIR@/nowhere",
+      "platform": "darwin"
+     }
+    },
+    {
+     "sessionIn": {
+      "cwd": "c:/users/me/app",
+      "since": 0,
+      "sessions": "@DIR@/s",
+      "platform": "win32"
+     }
+    },
+    {
+     "sessionIn": {
+      "cwd": "C:\\USERS\\ME\\APP\\",
+      "since": 1700000006500,
+      "sessions": "@DIR@/s",
+      "platform": "win32"
+     }
+    },
+    {
+     "sessionIn": {
+      "cwd": "c:/users/me/app",
+      "since": 0,
+      "sessions": "@DIR@/s",
+      "platform": "darwin"
+     }
+    },
+    {
+     "sessionFor": {
+      "cwd": "/work/app",
+      "since": 0,
+      "sessions": "@DIR@/s",
+      "now": 1000
+     }
+    },
+    {
+     "write": {
+      "path": "s/%2Fwork%2Fapp/01a19751-b6a2-7172-b233-ebb9aaac02bf/chat_history.jsonl",
+      "text": "{\"type\":\"user\",\"content\":\"q\"}\n",
+      "mtime": 1700000008000
+     }
+    },
+    {
+     "sessionFor": {
+      "cwd": "/work/app",
+      "since": 0,
+      "sessions": "@DIR@/s",
+      "now": 2999
+     }
+    },
+    {
+     "sessionFor": {
+      "cwd": "/work/app",
+      "since": 1,
+      "sessions": "@DIR@/s",
+      "now": 2999
+     }
+    },
+    {
+     "sessionFor": {
+      "cwd": "/work/app",
+      "since": 0,
+      "sessions": "@DIR@/s",
+      "now": 3000
+     }
+    },
+    {
+     "sessionFor": {
+      "cwd": "/nope",
+      "since": 0,
+      "sessions": "@DIR@/s",
+      "now": 3000
+     }
+    },
+    {
+     "rm": "s/%2Fnope"
+    },
+    {
+     "write": {
+      "path": "s/%2Fnope/01a19751-b6a2-7172-b233-ebb9aaac02ba/chat_history.jsonl",
+      "text": "{\"type\":\"user\",\"content\":\"q\"}\n",
+      "mtime": 1700000000000
+     }
+    },
+    {
+     "sessionFor": {
+      "cwd": "/nope",
+      "since": 0,
+      "sessions": "@DIR@/s",
+      "now": 4000
+     }
+    },
+    {
+     "sessionFor": {
+      "cwd": "/nope",
+      "since": 0,
+      "sessions": "@DIR@/s",
+      "now": 5000
+     }
+    },
+    {
+     "sessionFor": {
+      "cwd": "",
+      "since": 0,
+      "sessions": "@DIR@/s",
+      "now": 5000
+     }
+    }
+   ]
+  },
+  {
+   "name": "copies",
+   "steps": [
+    {
+     "write": {
+      "path": "s/%2Fwork%2Fapp/01a19751-b6a2-7172-b233-ebb9aaac02ba/chat_history.jsonl",
+      "text": "{\"type\":\"user\",\"content\":\"<user_query>\\nSum a.txt\\n</user_query>\",\"prompt_index\":0}\n{\"type\":\"assistant\",\"content\":\"Reading.\",\"tool_calls\":[{\"id\":\"call-1\",\"name\":\"read_file\",\"arguments\":\"{\\\"target_file\\\":\\\"/a\\\"}\"}],\"model_id\":\"g\"}\n{\"type\":\"tool_result\",\"tool_call_id\":\"call-1\",\"content\":\"1\"}\n{\"type\":\"assistant\",\"content\":\"ok\"}\n",
+      "mtime": 1700000000000
+     }
+    },
+    {
+     "write": {
+      "path": "s/%2Fwork%2Fapp/01a19751-b6a2-7172-b233-ebb9aaac02ba/summary.json",
+      "text": "{\"info\": {\"id\": \"01a19751-b6a2-7172-b233-ebb9aaac02ba\", \"cwd\": \"/work/app\"}, \"created_at\": \"2026-11-01T13:34:37Z\"}"
+     }
+    },
+    {
+     "write": {
+      "path": "s/%2Fwork%2Fapp/01a19751-b6a2-7172-b233-ebb9aaac02ba/rewind_points.jsonl",
+      "text": "{\"prompt_index\":0,\"created_at\":\"2026-11-01T13:34:40Z\"}\n",
+      "mtime": 1700000000000
+     }
+    },
+    {
+     "copy": {
+      "id": "01a19751-b6a2-7172-b233-ebb9aaac02ba",
+      "sessions": "@DIR@/s",
+      "dir": "@DIR@/copies"
+     }
+    },
+    {
+     "cat": "copies/01a19751-b6a2-7172-b233-ebb9aaac02ba.jsonl"
+    },
+    {
+     "append": {
+      "path": "s/%2Fwork%2Fapp/01a19751-b6a2-7172-b233-ebb9aaac02ba/chat_history.jsonl",
+      "text": "{\"type\":\"user\",\"content\":\"<user_query>\\nagain\\n</user_query>\",\"prompt_index\":1}\n{\"type\":\"assistant\",\"content\":\"ok\"}\n{\"type\":\"assistant\",\"content\":\"part",
+      "mtime": 1700000001000
+     }
+    },
+    {
+     "append": {
+      "path": "s/%2Fwork%2Fapp/01a19751-b6a2-7172-b233-ebb9aaac02ba/rewind_points.jsonl",
+      "text": "{\"prompt_index\":1,\"created_at\":\"2026-11-01T13:40:00Z\"}\n",
+      "mtime": 1700000001000
+     }
+    },
+    {
+     "copy": {
+      "id": "01a19751-b6a2-7172-b233-ebb9aaac02ba",
+      "sessions": "@DIR@/s",
+      "dir": "@DIR@/copies"
+     }
+    },
+    {
+     "cat": "copies/01a19751-b6a2-7172-b233-ebb9aaac02ba.jsonl"
+    },
+    {
+     "append": {
+      "path": "s/%2Fwork%2Fapp/01a19751-b6a2-7172-b233-ebb9aaac02ba/chat_history.jsonl",
+      "text": "\"}\n{\"type\":\"assistant\",\"content\":\"ok\"}\n",
+      "mtime": 1700000002000
+     }
+    },
+    {
+     "copy": {
+      "id": "01a19751-b6a2-7172-b233-ebb9aaac02ba",
+      "sessions": "@DIR@/s",
+      "dir": "@DIR@/copies"
+     }
+    },
+    {
+     "cat": "copies/01a19751-b6a2-7172-b233-ebb9aaac02ba.jsonl"
+    },
+    {
+     "write": {
+      "path": "s/%2Fwork%2Fapp/01a19751-b6a2-7172-b233-ebb9aaac02ba/chat_history.jsonl",
+      "text": "{\"type\":\"user\",\"content\":\"<user_query>\\nSum a.txt\\n</user_query>\",\"prompt_index\":0}\n{\"type\":\"assistant\",\"content\":\"Reading.\",\"tool_calls\":[{\"id\":\"call-1\",\"name\":\"read_file\",\"arguments\":\"{\\\"target_file\\\":\\\"/a\\\"}\"}],\"model_id\":\"g\"}\n{\"type\":\"tool_result\",\"tool_call_id\":\"call-1\",\"content\":\"1\"}\n{\"type\":\"assistant\",\"content\":\"ok\"}\n{\"type\":\"user\",\"content\":\"<user_query>\\nAGAIN\\n</user_query>\",\"prompt_index\":1}\n{\"type\":\"assistant\",\"content\":\"ok\"}\n{\"type\":\"assistant\",\"content\":\"part\"}\n{\"type\":\"assistant\",\"content\":\"ok\"}\n",
+      "mtime": 1700000002000
+     }
+    },
+    {
+     "copy": {
+      "id": "01a19751-b6a2-7172-b233-ebb9aaac02ba",
+      "sessions": "@DIR@/s",
+      "dir": "@DIR@/copies"
+     }
+    },
+    {
+     "cat": "copies/01a19751-b6a2-7172-b233-ebb9aaac02ba.jsonl"
+    },
+    {
+     "write": {
+      "path": "copies/01a19751-b6a2-7172-b233-ebb9aaac02ba.jsonl",
+      "text": "{\"uuid\":\"x\"}\njunk\n\n[1]\n"
+     }
+    },
+    {
+     "touch": {
+      "path": "s/%2Fwork%2Fapp/01a19751-b6a2-7172-b233-ebb9aaac02ba/chat_history.jsonl",
+      "mtime": 1700000003000
+     }
+    },
+    {
+     "copy": {
+      "id": "01a19751-b6a2-7172-b233-ebb9aaac02ba",
+      "sessions": "@DIR@/s",
+      "dir": "@DIR@/copies"
+     }
+    },
+    {
+     "cat": "copies/01a19751-b6a2-7172-b233-ebb9aaac02ba.jsonl"
+    },
+    {
+     "rm": "copies/01a19751-b6a2-7172-b233-ebb9aaac02ba.jsonl"
+    },
+    {
+     "copy": {
+      "id": "01a19751-b6a2-7172-b233-ebb9aaac02ba",
+      "sessions": "@DIR@/s",
+      "dir": "@DIR@/copies"
+     }
+    },
+    {
+     "cat": "copies/01a19751-b6a2-7172-b233-ebb9aaac02ba.jsonl"
+    },
+    {
+     "touch": {
+      "path": "s/%2Fwork%2Fapp/01a19751-b6a2-7172-b233-ebb9aaac02ba/chat_history.jsonl",
+      "mtime": 1700000004000
+     }
+    },
+    {
+     "copy": {
+      "id": "01a19751-b6a2-7172-b233-ebb9aaac02ba",
+      "sessions": "@DIR@/s",
+      "dir": "@DIR@/copies"
+     }
+    },
+    {
+     "cat": "copies/01a19751-b6a2-7172-b233-ebb9aaac02ba.jsonl"
+    },
+    {
+     "write": {
+      "path": "s/%2Fwork%2Fapp/01a19751-b6a2-7172-b233-ebb9aaac02bb/chat_history.jsonl",
+      "text": "",
+      "mtime": 1700000000000
+     }
+    },
+    {
+     "copy": {
+      "id": "01a19751-b6a2-7172-b233-ebb9aaac02bb",
+      "sessions": "@DIR@/s",
+      "dir": "@DIR@/copies"
+     }
+    },
+    {
+     "cat": "copies/01a19751-b6a2-7172-b233-ebb9aaac02bb.jsonl"
+    },
+    {
+     "mkdir": {
+      "path": "s/%2Fwork%2Fapp/01a19751-b6a2-7172-b233-ebb9aaac02bc/chat_history.jsonl"
+     }
+    },
+    {
+     "copy": {
+      "id": "01a19751-b6a2-7172-b233-ebb9aaac02bc",
+      "sessions": "@DIR@/s",
+      "dir": "@DIR@/copies"
+     }
+    },
+    {
+     "cat": "copies/01a19751-b6a2-7172-b233-ebb9aaac02bc.jsonl"
+    },
+    {
+     "write": {
+      "path": "blocked",
+      "text": "x"
+     }
+    },
+    {
+     "copy": {
+      "id": "01a19751-b6a2-7172-b233-ebb9aaac02ba",
+      "sessions": "@DIR@/s",
+      "dir": "@DIR@/blocked"
+     }
+    },
+    {
+     "copy": {
+      "id": "01a19751-b6a2-7172-b233-ebb9aaac02ba",
+      "sessions": "@DIR@/s",
+      "dir": "@DIR@/blocked/sub"
+     }
+    },
+    {
+     "copy": {
+      "id": "01A19751-B6A2-7172-B233-EBB9AAAC02BD",
+      "sessions": "@DIR@/s",
+      "dir": "@DIR@/copies"
+     }
+    },
+    {
+     "copy": {
+      "id": "nope",
+      "sessions": "@DIR@/s",
+      "dir": "@DIR@/copies"
+     }
+    },
+    {
+     "copy": {
+      "id": "01a19751-b6a2-7172-b233-ebb9aaac02ba",
+      "sessions": "@DIR@/nowhere",
+      "dir": "@DIR@/copies"
+     }
+    },
+    {
+     "copy": {
+      "id": "01a19751-b6a2-7172-b233-ebb9aaac02ba",
+      "sessions": "@DIR@/s",
+      "dir": "@DIR@/deep/er/copies"
+     }
+    },
+    {
+     "cat": "deep/er/copies/01a19751-b6a2-7172-b233-ebb9aaac02ba.jsonl"
+    }
+   ]
+  }
+ ]
+}

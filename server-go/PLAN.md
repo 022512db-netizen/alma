@@ -22665,3 +22665,22 @@ file names, the live assistant message pi writes as it streams
 8 MiB tail read for the needles). Checks: the step-driven differential
 golden `TestPiLiveGolden` against `electron/herdr/pilive.golden.test.ts`
 (11 cases).
+
+## G66: grok-history.ts in Go (herdrtranscript)
+
+grok-history.ts in `internal/herdrtranscript/grokhistory.go`: Grok CLI's
+home and sessions folders (`GrokHome`, `GrokSessionsDir`), its tools as
+the parser's names and inputs (`GrokTool`), the user text a line shows
+(`GrokUserText`: synthetic lines, `<user_query>`, `<user_info>` and
+reminders), `chat_history.jsonl` read into the transcript's own line shape
+(`GrokLines`: summary.json, rewind_points.jsonl prompt times, the sha1
+keys counted per repeat), the session folder of an id and the newest
+session in a cwd (`GrokSessionDir`, `GrokSessionIn`, `GrokSameDir` with
+win32 folders compared as Node does, and `GrokSessionFor` cached for 2 s),
+and the copy kept in sync for the parser (`GrokHistoryCopy`: written whole,
+then only the missing lines appended, skipped while the files' stamps hold).
+`internal/nodepath/win32normalize.go` is Node 22's `path.win32.normalize`
+(UNC and device roots, reserved names, the CVE-2024-36139 guard). Checks:
+the step-driven differential golden `TestGrokHistoryGolden` against
+`electron/herdr/grokhistory.golden.test.ts` (8 cases, with about 370
+win32 paths normalized, 300 of them seeded fuzz).
