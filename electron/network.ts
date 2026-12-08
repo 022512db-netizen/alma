@@ -1,14 +1,14 @@
 import { app, session } from './headless/electron-shim';
 import { withMultiKeyRotation } from './multi-key-fetch';
 import { databaseService } from './database-sqlite';
-import { Agent, ProxyAgent, buildConnector, Dispatcher, getGlobalDispatcher, setGlobalDispatcher } from 'undici';
+import { Agent, Dispatcher, getGlobalDispatcher, setGlobalDispatcher } from 'undici';
 import * as dns from 'dns';
-import { SocksClient } from 'socks';
 import type { Agent as HttpAgent } from 'http';
 import * as https from 'node:https';
 import type * as tlsTypes from 'node:tls';
 import { resolveCaCertPath, loadCaBundle } from './services/customCa';
-import { buildProxyUrl, createProxyNodeAgent } from './nodeProxyAgent';
+import { createProxyNodeAgent } from './nodeProxyAgent';
+import { createProxyDispatcher } from './proxy-dispatcher';
 import { magpieAgentUserAgent } from './magpie-agent';
 import { ALMA_ACTIVITY_KEY_HEADER, ALMA_RETRY_ATTEMPTS_HEADER, ALMA_TIMEOUT_HEADER, applyServiceTierHint } from './network-hints';
 export { ALMA_ACTIVITY_KEY_HEADER, ALMA_RETRY_ATTEMPTS_HEADER, ALMA_TIMEOUT_HEADER } from './network-hints';
@@ -316,75 +316,6 @@ export function invalidateNetworkSettingsCache(): void {
     }
 }
 
-function createHttpProxyDispatcher(proxy: ProxySettings, ca: string[] | undefined): Dispatcher {
-    return new ProxyAgent({
-        uri: buildProxyUrl(proxy),
-        // Corporate CA must be trusted BOTH for the CONNECT to the proxy
-        // itself (https proxies) and for the tunneled origin TLS.
-        ...(ca ? { proxyTls: { ca }, requestTls: { ca } } : {}),
-    });
-}
-
-function createSocksProxyDispatcher(proxy: ProxySettings, ca: string[] | undefined): Dispatcher {
-    const tlsConnector = buildConnector({ allowH2: false, ...(ca ? { ca } : {}) });
-    return new Agent({
-        connect: (opts, callback) => {
-            const host = opts.hostname ?? opts.host;
-            const port = typeof opts.port === 'number' ? opts.port : Number(opts.port) || (opts.protocol === 'https:' ? 443 : 80);
-
-            SocksClient.createConnection({
-                proxy: {
-                    host: proxy.host,
-                    port: proxy.port,
-                    type: 5,
-                    userId: proxy.username,
-                    password: proxy.password,
-                },
-                command: 'connect',
-                destination: { host, port },
-            })
-                .then(({ socket }) => {
-                    socket.setKeepAlive(true, 60_000);
-
-                    const cleanupOnError = (error: unknown) => {
-                        socket.destroy();
-                        callback(error as Error, null);
-                    };
-
-                    if (opts.protocol === 'https:') {
-                        const servername = opts.servername ?? host;
-                        const tlsOptions = {
-                            ...opts,
-                            servername,
-                            host,
-                            hostname: host,
-                            httpSocket: socket,
-                        } as Parameters<typeof tlsConnector>[0];
-                        tlsOptions.port = String(port);
-
-                        tlsConnector(tlsOptions, (err, tlsSocket) => {
-                            if (err) {
-                                cleanupOnError(err);
-                                return;
-                            }
-                            tlsSocket.setKeepAlive(true, 60_000);
-                            callback(null, tlsSocket);
-                        });
-                    } else {
-                        callback(null, socket);
-                    }
-                })
-                .catch(error => {
-                    callback(error as Error, null);
-                });
-        },
-    });
-}
-
-function createProxyDispatcher(proxy: ProxySettings, ca: string[] | undefined): Dispatcher {
-    return proxy.type === 'socks5' ? createSocksProxyDispatcher(proxy, ca) : createHttpProxyDispatcher(proxy, ca);
-}
-
 /** How long one host's resolved system proxy is reused before asking Chromium again. */
 const SYSTEM_PROXY_TTL_MS = 30_000;
 
@@ -487,6 +418,36 @@ export async function resolveSystemProxyFor(target: string): Promise<string | nu
     const uri = await resolveSystemProxy(url.origin);
     systemProxyCache.set(url.hostname, { uri, at: Date.now() });
     return uri;
+}
+
+/** What a worker thread needs to reach a host the way this thread would. */
+export interface WorkerNetwork {
+    /** The hop for that host, or null to go direct. */
+    proxy: ProxySettings | null;
+    /** The custom CA bundle, when one is set. */
+    ca?: string[];
+}
+
+/**
+ * The proxy and CA a worker thread should fetch `target` through. Its fetch
+ * has its own global dispatcher, so the main thread's
+ * installGlobalProxyDispatcher never reaches it: a local embedding model
+ * downloaded from the embedding worker went straight to huggingface.co,
+ * past network.proxy, and failed at once where only the proxy gets out
+ * (Discord: xiangri1124).
+ */
+export async function workerNetworkFor(target: string): Promise<WorkerNetwork> {
+    const settings = getNetworkSettings();
+    const ca = getCustomCa(settings);
+    const p = settings.proxy;
+    let proxy: ProxySettings | null = null;
+    if (p.enabled && p.type === 'system') {
+        const uri = await resolveSystemProxyFor(target).catch(() => null);
+        proxy = uri ? proxySettingsFromUri(uri) : null;
+    } else if (p.enabled && p.host && p.port) {
+        proxy = p;
+    }
+    return { proxy, ...(ca ? { ca } : {}) };
 }
 
 export function getCachedSystemProxy(host: string): ProxySettings | undefined {

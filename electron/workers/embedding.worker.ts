@@ -9,9 +9,12 @@
  * local-embedding-service.ts talks to this worker through messages.
  */
 import { parentPort } from 'node:worker_threads';
+import { Agent, setGlobalDispatcher } from 'undici';
+import type { WorkerNetwork } from '../network';
+import { createProxyDispatcher } from '../proxy-dispatcher';
 
 type WorkerRequest =
-    | { id: number; type: 'load'; hfId: string; cacheDir: string }
+    | { id: number; type: 'load'; hfId: string; cacheDir: string; network?: WorkerNetwork }
     | { id: number; type: 'embed'; hfId: string; text: string }
     | { id: number; type: 'unload'; hfId: string };
 
@@ -26,10 +29,27 @@ const MODULE_LOAD_FAILED = 'EMBEDDING_MODULE_LOAD_FAILED';
 const extractors = new Map<string, any>();
 const port = parentPort;
 
+/**
+ * This thread's fetch has its own global dispatcher, which the main thread's
+ * proxy routing never reaches; a model download went straight to
+ * huggingface.co past network.proxy (Discord: xiangri1124). Each load
+ * brings the hop the main thread would take there.
+ */
+let networkKey = '';
+function useNetwork(network: WorkerNetwork | undefined): void {
+    if (!network) return;
+    const key = JSON.stringify(network);
+    if (key === networkKey) return;
+    networkKey = key;
+    const { proxy, ca } = network;
+    setGlobalDispatcher(proxy ? createProxyDispatcher(proxy, ca) : new Agent(ca ? { connect: { ca } } : {}));
+}
+
 async function handle(req: WorkerRequest): Promise<{ value: unknown; transfer?: ArrayBuffer[] }> {
     switch (req.type) {
         case 'load': {
             if (extractors.has(req.hfId)) return { value: null };
+            useNetwork(req.network);
             const { pipeline, env } = await import('@huggingface/transformers').catch(err => {
                 throw new Error(`${MODULE_LOAD_FAILED}: ${err instanceof Error ? err.message : String(err)}`);
             });

@@ -172,8 +172,10 @@ class WorkerBackend implements EmbeddingBackend {
         });
     }
 
-    load(hfId: string, cacheDir: string, onProgress: (info: ProgressInfo) => void): Promise<void> {
-        return this.request<void>({ type: 'load', hfId, cacheDir }, onProgress);
+    async load(hfId: string, cacheDir: string, onProgress: (info: ProgressInfo) => void): Promise<void> {
+        // The worker's fetch doesn't share this thread's proxy routing (network.ts).
+        const network = await import('./network').then(m => m.workerNetworkFor('https://huggingface.co/')).catch(() => undefined);
+        return this.request<void>({ type: 'load', hfId, cacheDir, network }, onProgress);
     }
 
     embed(hfId: string, text: string): Promise<Float32Array> {
