@@ -491,7 +491,7 @@ struct MarkdownText: View, Equatable {
                     // in its place, in the chats that ask for it.
                     LiveProse(text: block.text, live: live) {
                         Markdown(MarkdownCache.content(block.text, store: !live))
-                            .markdownTheme(.alma(typeSize.markdownBody))
+                            .markdownTheme(.alma(typeSize))
                             .markdownImageProvider(AlmaImageProvider())
                             .markdownInlineImageProvider(AlmaInlineImageProvider())
                             // Per block, not on the stack: selection turns its
@@ -509,16 +509,17 @@ struct MarkdownText: View, Equatable {
 }
 
 extension MarkdownUI.Theme {
-    /// At the phone's standard size.
-    @MainActor static var alma: MarkdownUI.Theme { alma(17) }
+    @MainActor private static var almaSized: [DynamicTypeSize: MarkdownUI.Theme] = [:]
 
-    @MainActor private static var almaSized: [CGFloat: MarkdownUI.Theme] = [:]
-
-    /// A reply's look with its body text at `size` (DynamicTypeSize.markdownBody).
-    @MainActor static func alma(_ size: CGFloat) -> MarkdownUI.Theme {
-        if let theme = almaSized[size] { return theme }
-        let theme = almaTheme(size)
-        almaSized[size] = theme
+    /// A reply's look at this Text Size, its body drawn at
+    /// `typeSize.markdownBody`: the size of the user's bubble (Font.body),
+    /// up to 28 pt. The only way in, so every Markdown view takes its size
+    /// from here; a theme given `markdownBody` as is was scaled again by
+    /// MarkdownUI (DynamicTypeSize.markdownThemePoints).
+    @MainActor static func alma(_ typeSize: DynamicTypeSize) -> MarkdownUI.Theme {
+        if let theme = almaSized[typeSize] { return theme }
+        let theme = almaTheme(typeSize.markdownThemePoints(typeSize.markdownBody))
+        almaSized[typeSize] = theme
         return theme
     }
 
@@ -579,9 +580,9 @@ extension MarkdownUI.Theme {
         }
     }
 
-    @MainActor static func almaFootnotes(_ size: CGFloat) -> MarkdownUI.Theme {
-        alma(size)
-        .text { FontSize(round(size * 14 / 17)); ForegroundColor(Theme.Text.secondary) }
+    @MainActor static func almaFootnotes(_ typeSize: DynamicTypeSize) -> MarkdownUI.Theme {
+        alma(typeSize)
+        .text { FontSize(typeSize.markdownThemePoints(round(typeSize.markdownBody * 14 / 17))); ForegroundColor(Theme.Text.secondary) }
         .listItem { cfg in cfg.label.markdownMargin(top: .em(0.15)) }
     }
 }

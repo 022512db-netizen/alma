@@ -341,7 +341,7 @@ struct FootnotesView: View {
         VStack(alignment: .leading, spacing: 8) {
             Divider()
             Markdown(MarkdownCache.content(text))
-                .markdownTheme(.almaFootnotes(typeSize.markdownBody))
+                .markdownTheme(.almaFootnotes(typeSize))
                 .markdownInlineImageProvider(AlmaInlineImageProvider())
                 .modifier(SelectableUnlessLinked(linked: MarkdownCache.hasLink(text)))
         }

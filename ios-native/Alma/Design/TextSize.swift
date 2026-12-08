@@ -99,4 +99,21 @@ extension DynamicTypeSize {
         default: 28
         }
     }
+
+    /// What MarkdownUI scales a theme's text size by at this size: its
+    /// Markdown view runs the theme's size through `@ScaledMetric(relativeTo:
+    /// .body)` once more, so the size it is handed is drawn this many times
+    /// larger. 1 at .large.
+    var markdownUIScale: CGFloat {
+        let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(self))
+        return UIFontMetrics(forTextStyle: .body).scaledValue(for: 1000, compatibleWith: traits) / 1000
+    }
+
+    /// The size to give a MarkdownUI theme for text to be drawn at `points`
+    /// at this size, with MarkdownUI's own scaling taken back out: the
+    /// Text Size is applied once, in `markdownBody`, not twice (a reply
+    /// was drawn 26 pt beside a 21 pt bubble at Extra Large).
+    func markdownThemePoints(_ points: CGFloat) -> CGFloat {
+        points / markdownUIScale
+    }
 }
