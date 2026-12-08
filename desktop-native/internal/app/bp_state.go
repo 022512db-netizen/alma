@@ -51,6 +51,8 @@ type bpTab struct {
 	seenAt   time.Time // a frame last showed view (bp_sleep.go)
 	audible  bool      // the page plays sound (bp_sleep.go keeps it)
 	slept    bool      // bp_sleep.go let its page go: the leaf, until it loads again
+	gone     time.Time // its page's process last died (bpPageGone)
+	dead     bool      // its view's process died twice in a row: kept, never reused
 }
 
 // bpWs is a WorkspaceBrowserState.
@@ -568,7 +570,7 @@ func (a *App) bpEnsureView(w *bpWs, t *bpTab) {
 	if t.url == "" || a.win == nil || !mygo.WebViewAvailable() {
 		return
 	}
-	if t.view != nil && t.viewEnv != t.envID {
+	if t.view != nil && (t.viewEnv != t.envID || t.dead) {
 		a.bpDropView(t)
 	}
 	if t.view != nil {
@@ -730,8 +732,13 @@ func (a *App) bpWire(w *bpWs, t *bpTab) {
 			}()
 		}),
 		pg.OnContextMenu(func(e *mygo.ContextMenuEvent) { a.bpGuestMenu(w, t, e) }),
-		pg.OnRenderProcessGone(func(string) { // render-process-gone stops loading
-			a.update(func() { t.loading = false })
+		pg.OnRenderProcessGone(func(reason string) { // render-process-gone stops loading
+			a.update(func() {
+				t.loading = false
+				if t.view == v {
+					a.bpPageGone(t, reason, time.Now())
+				}
+			})
 		}),
 		pg.OnAudibleChanged(func(on bool) { // bp_sleep.go: a page playing sound stays
 			a.update(func() {
@@ -764,7 +771,7 @@ func (a *App) bpDropView(t *bpTab) {
 		v := t.view
 		go v.Destroy()
 	}
-	t.view, t.loaded, t.loading, t.painted, t.audible = nil, "", false, false, false
+	t.view, t.loaded, t.loading, t.painted, t.audible, t.dead = nil, "", false, false, false, false
 }
 
 // bpNavigate sends the tab to u.
@@ -791,3 +798,23 @@ func (a *App) bpEval(t *bpTab, js string, done func(any, error)) {
 		a.update(func() { done(r, err) })
 	}()
 }
+
+// bpPageGone: the page's process died (WebView2's browser or renderer
+// exited, crashed or hung). The view it leaves shows nothing and never
+// comes back, which only restarting Alma used to cure (Discord: Ray,
+// Windows); now it goes as a sleeping tab's does, so showing the tab, or
+// the tab already on screen, makes a new view and loads the page again.
+// A page that dies again within bpGoneAgain keeps its dead view instead of
+// looping; Refresh or a new address makes it a new one.
+func (a *App) bpPageGone(t *bpTab, reason string, now time.Time) {
+	again := !t.gone.IsZero() && now.Sub(t.gone) < bpGoneAgain
+	t.gone = now
+	log.Printf("[browser] page process gone (%s): %s", reason, map[bool]string{true: "kept, died again", false: "reloading"}[again])
+	if again {
+		t.dead = true // Refresh or a new address makes a new view (bpEnsureView)
+		return
+	}
+	a.bpSleep(t)
+}
+
+const bpGoneAgain = 30 * time.Second

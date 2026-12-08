@@ -91,6 +91,10 @@ func (a *App) bpFollow(s *artState, w *bpWs) {
 
 // bpReloadTab is the Refresh button: the page again, or its view made.
 func (a *App) bpReloadTab(w *bpWs, t *bpTab) {
+	if t.dead { // its process died (bpPageGone): a new view
+		a.bpEnsureView(w, t)
+		return
+	}
 	if t.view != nil {
 		v := t.view
 		t.loading = true

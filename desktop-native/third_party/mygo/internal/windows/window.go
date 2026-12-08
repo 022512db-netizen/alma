@@ -530,6 +530,18 @@ func (w *window) message(m uint32, wp, lp uintptr) (uintptr, bool) {
 		if pos.Flags&swpShowWindow != 0 && w.surface != nil {
 			w.surface.showing()
 		}
+		// Shown or hidden by SetWindowPos, which sends no WM_SHOWWINDOW:
+		// hidden follows, or a web view hidden with the window stayed
+		// hidden once it showed again, an empty page until the app restarted
+		// (Discord: Ray). ShowWindow comes here too, after WM_SHOWWINDOW.
+		if f := pos.Flags & (swpShowWindow | swpHideWindow); f != 0 && len(w.webViews) > 0 {
+			if hidden := f == swpHideWindow; hidden != w.hidden {
+				w.hidden = hidden
+				for _, v := range w.webViews {
+					v.placeEmbedded()
+				}
+			}
+		}
 		w.maximizeInWorkArea(pos)
 		return 0, false
 	case wmMoving:
