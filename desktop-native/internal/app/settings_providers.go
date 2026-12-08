@@ -547,8 +547,12 @@ func (a *App) settingsProviders(c *ui.Context, p *theme.Palette) {
 
 	_, wh := c.Size()
 	// The page fills the window's height: the list and the card scroll
-	// on their own.
-	h := wh - sgChromeH - 2*sgPagePadY
+	// on their own, and end a page padding above the window's bottom.
+	top := float32(sgChromeH)
+	if a.sw.pageTop > 0 {
+		top = a.sw.pageTop
+	}
+	h := wh - top - 2*sgPagePadY
 	a.provSignInDialog(c, p, st)
 	ui.Column(c.Key("providers-root")).Height(h).MinHeight(0).Gap(sgCardGap).Children(func() {
 		a.provHeader(c, p, st)

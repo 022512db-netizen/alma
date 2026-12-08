@@ -30,6 +30,7 @@ type settingsWindow struct {
 	win         *mygo.Window
 	opening     bool
 	viewTab     string   // the page view-in last played for
+	pageTop     float32  // the page scroll area's top last frame: the header (or a retro look's tab strip) above it
 	glide       navGlide // the nav's sliding selection
 
 	base   uintptr        // the settingsTree local was copied from
@@ -712,7 +713,11 @@ func (a *App) settingsMain(c *ui.Context, p *theme.Palette) {
 			})
 		})
 		a.w3SettingsStrip(c, p) // w3_settings.go
-		ui.Scroll(c.Key("settings-content-" + s.tab)).Grow(1).Children(func() {
+		sc := ui.Scroll(c.Key("settings-content-" + s.tab)).Grow(1)
+		if b := sc.Bounds(); b.H > 0 {
+			s.pageTop = b.Y // a page that fills the window (Providers) stops at its bottom
+		}
+		sc.Children(func() {
 			page := ui.Column(c).Padding(sgPagePadY, sgPagePadX)
 			if s.viewTab != s.tab {
 				s.viewTab = s.tab

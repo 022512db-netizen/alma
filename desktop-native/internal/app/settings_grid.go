@@ -263,9 +263,9 @@ const (
 	sgRtkGaugeLift = 39  // the Token Savings gauge's figure, raised into its arc
 
 	// sgChromeH is what the window spends above a settings page's scroll
-	// area (the section header and the window's top), so a page that fills
-	// the window's height (Providers) knows its own.
-	sgChromeH = 49.75 + 56.25
+	// area, the section header, until a frame has measured it (pageTop):
+	// a page that fills the window's height (Providers) knows its own.
+	sgChromeH = 2*sgHeaderPadY + swTitleLH
 )
 
 // ---- pieces ----
