@@ -102,9 +102,10 @@ export class HerdrTranscript {
         /**
          * Whose session file this is: Claude Code's, pi's, Codex's or
          * Antigravity's (agy). An OpenCode session is a copy in Claude
-         * Code's lines (opencode-history.ts), read as Claude Code's.
+         * Code's lines (opencode-history.ts), read as Claude Code's; so is
+         * a Grok Build session (grok-history.ts).
          */
-        readonly format: 'claude' | 'pi' | 'codex' | 'agy' | 'opencode' = 'claude'
+        readonly format: 'claude' | 'pi' | 'codex' | 'agy' | 'opencode' | 'grok' = 'claude'
     ) {}
 
     /** At least `want` items (when the file has them) from the lines ending at or before `end`; `end < 0` means the end of the file. */
@@ -261,7 +262,7 @@ export class HerdrTranscript {
         let buf: Buffer;
         let head = Buffer.alloc(0);
         try {
-            if (this.format !== 'claude' && this.format !== 'opencode') {
+            if (this.format !== 'claude' && this.format !== 'opencode' && this.format !== 'grok') {
                 // pi and Codex name the folder in the file's first line, which the tail may not reach.
                 head = readAt(fd, 0, Math.min(HEAD_LINE_MAX, fs.fstatSync(fd).size));
                 // pi keeps its opening lines too: the thinking level it
@@ -281,7 +282,7 @@ export class HerdrTranscript {
             fs.closeSync(fd);
         }
         if (this.format === 'claude') return readAgentSettings(buf);
-        if (this.format === 'opencode') {
+        if (this.format === 'opencode' || this.format === 'grok') {
             const out = readAgentSettings(buf);
             if (out.cwd) out.gitBranch = gitBranchOf(out.cwd) ?? out.gitBranch;
             return out;

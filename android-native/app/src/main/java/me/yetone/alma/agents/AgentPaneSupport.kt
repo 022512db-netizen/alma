@@ -40,13 +40,13 @@ import java.util.UUID
 private val SLASH_CMD_RE = Regex("""^/[A-Za-z][\w:.\-]*(\s|$)""")
 
 fun HerdrPane.commandShowsOnScreen(message: String): Boolean {
-    if (agent != "pi" && agent != "omp" && agent != "codex" && agent != "agy" && agent != "opencode") return false
+    if (agent != "pi" && agent != "omp" && agent != "codex" && agent != "agy" && agent != "opencode" && agent != "grok") return false
     return SLASH_CMD_RE.containsMatchIn(message.trimStart())
 }
 
 /** Whether the computer can quit the agent and open its session again (agy
  *  has no resume the computer can run). */
-val HerdrPane.canRestart: Boolean get() = hasChat && agent != null && agent != "agy" && agent != "opencode"
+val HerdrPane.canRestart: Boolean get() = hasChat && agent != null && agent != "agy" && agent != "opencode" && agent != "grok"
 
 /** The agent's name in a sentence ("Restart Claude"). omp's session
  *  comes as pi's, but it's still omp. */
@@ -58,6 +58,7 @@ val HerdrPane.agentName: String
         "omp" -> "omp"
         "amp" -> "Amp"
         "opencode" -> "OpenCode"
+        "grok" -> "Grok"
         "devin" -> "Devin"
         "agy" -> "Antigravity"
         null -> "the agent"

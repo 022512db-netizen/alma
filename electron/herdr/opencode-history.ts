@@ -529,12 +529,14 @@ export class OpencodeTabStarts {
     constructor(
         private readonly born = Date.now(),
         private readonly settle = 15_000,
-        private readonly slack = 2_000
+        private readonly slack = 2_000,
+        /** The agent whose panes are fenced: OpenCode, or Grok Build (grok-history.ts). */
+        private readonly kind = 'opencode'
     ) {}
 
-    /** The fence for a pane, in ms; 0 when it isn't OpenCode's (its next OpenCode starts afresh). */
+    /** The fence for a pane, in ms; 0 when it isn't this agent's (its next one starts afresh). */
     since(paneId: string, agent: string | null | undefined, now = Date.now()): number {
-        if (agent !== 'opencode') {
+        if (agent !== this.kind) {
             this.seen.delete(paneId);
             return 0;
         }

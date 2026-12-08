@@ -33,6 +33,7 @@ import { claudePastSessions, codexPastSessions, isPastId, pastChats } from './pa
 import { isPiAgent, ompSessionAsPi, ompTitle, PiSessionFinder, piReportSeq, piSessionReport, heldPiSession, parseLsofFiles } from './pi-session';
 import { agyHistoryCopy, isAgyHistoryCopy } from './agy-history';
 import { OpencodeTabStarts, opencodeHistoryCopy, opencodeSessionFor } from './opencode-history';
+import { grokHistoryCopy, grokSessionFor } from './grok-history';
 import { AgySessions, agyConversations, agyDataDirs, agyIndexEntry, findAgyTranscript } from './agy-session';
 import { listFolders, makeFolder, paneFilePath, withTypedFolder, wslFolderHere, wslGuestFolder } from './files';
 import { HerdrWorkspaceDirs, normalizeWorkspaceDirs, withAddDirs } from './workspace-dirs';
@@ -647,6 +648,7 @@ export class HerdrService {
     private followedTimer: NodeJS.Timeout | null = null;
     /** When each pane's OpenCode started: its session is one worked on since (opencode-history.ts). */
     private readonly opencodeStarts = new OpencodeTabStarts();
+    private readonly grokStarts = new OpencodeTabStarts(Date.now(), 15_000, 2_000, 'grok');
 
     constructor(private readonly options: HerdrOptions) {
         // ALMA_HERDR_SESSION points at a named herdr session (tests use one
@@ -760,6 +762,13 @@ export class HerdrService {
                 pane.agent === 'opencode' && !this.remoteAddress(id) && !(pane as unknown as PaneSession).agent_session?.value
                     ? opencodeSessionFor(((pane as { foreground_cwd?: string | null }).foreground_cwd || (pane as { cwd?: string | null }).cwd) ?? '', ocSince)
                     : null;
+            // Grok Build reports its session through herdr's grok hook; one
+            // without the hook is found by its folder, as OpenCode's is.
+            const grokSince = this.grokStarts.since(id, pane.agent);
+            const grok =
+                pane.agent === 'grok' && !this.remoteAddress(id) && !(pane as unknown as PaneSession).agent_session?.value
+                    ? grokSessionFor(((pane as { foreground_cwd?: string | null }).foreground_cwd || (pane as { cwd?: string | null }).cwd) ?? '', grokSince)
+                    : null;
             // agy's question (its ask_question tool) is in its transcript
             // only; neither herdr knows it (see agyAsks).
             const agyNow = this.agyTurnOf(id, p, agy ?? p.agent_session?.value);
@@ -794,7 +803,7 @@ export class HerdrService {
             const ompName = pane.agent === 'omp' ? ompTitle(raw.terminal_title_stripped, raw.foreground_cwd || raw.cwd) : null;
             const title = this.paneTurns.get(id, agy ?? (pane as unknown as PaneSession).agent_session?.value);
             const active = this.lastActiveMinute(id);
-            if (!title && !asks && !runs && !agyIdle && !heldSession && !kind && !agy && !omp && !oc && ompName === null && !zz.overlay && active === undefined) return undefined;
+            if (!title && !asks && !runs && !agyIdle && !heldSession && !kind && !agy && !omp && !oc && !grok && ompName === null && !zz.overlay && active === undefined) return undefined;
             return {
                 ...(zz.overlay ?? {}),
                 ...(heldSession ? { agent_session: heldSession } : {}),
@@ -808,6 +817,7 @@ export class HerdrService {
                 ...(agy ? { agent_session: { agent: 'agy', kind: 'id', value: agy } } : {}),
                 ...(omp ? { agent_session: omp } : {}),
                 ...(oc ? { agent_session: { agent: 'opencode', kind: 'id', value: oc } } : {}),
+                ...(grok ? { agent_session: { agent: 'grok', kind: 'id', value: grok } } : {}),
             };
         });
         this.hub.join(message => {
@@ -2807,6 +2817,7 @@ export class HerdrService {
             // An OpenCode session's copy, brought up to what its database has now.
             const s = this.paneSession(paneId)?.agent_session;
             if (s?.agent === 'opencode' && s.kind === 'id' && s.value) opencodeHistoryCopy(s.value);
+            if (s?.agent === 'grok' && s.kind === 'id' && s.value) grokHistoryCopy(s.value);
             return;
         }
         const s = this.paneSession(paneId)?.agent_session;
@@ -2869,6 +2880,12 @@ export class HerdrService {
             const file = opencodeHistoryCopy(s.value);
             if (!file) return { error: 'transcript_not_found' };
             return { transcript: new HerdrTranscript(file, this.images, false, 'opencode'), sessionId: s.value };
+        }
+        if (s.agent === 'grok') {
+            // Grok Build's chat_history.jsonl in OpenAI's chat shape: a copy in Claude Code's lines.
+            const file = grokHistoryCopy(s.value);
+            if (!file) return { error: 'transcript_not_found' };
+            return { transcript: new HerdrTranscript(file, this.images, false, 'grok'), sessionId: s.value };
         }
         if (s.agent === 'codex') {
             const file = findCodexTranscript(s.value);

@@ -150,14 +150,14 @@ data class HerdrPane(
 
     /** Whether the pane can be shown as a chat rather than a screen. */
     val hasChat: Boolean
-        get() = ((sessionAgent == "claude" || sessionAgent == "codex" || sessionAgent == "agy" || sessionAgent == "opencode") && sessionKind == "id") || (sessionAgent == "pi" && sessionKind != null)
+        get() = ((sessionAgent == "claude" || sessionAgent == "codex" || sessionAgent == "agy" || sessionAgent == "opencode" || sessionAgent == "grok") && sessionKind == "id") || (sessionAgent == "pi" && sessionKind != null)
 
     /** Whether the pane opens as a chat: one with a session, or a new one
      *  whose agent keeps chats. Codex names its session only with the
      *  first message, so its new tab starts with an empty chat to write in.
      *  omp (oh-my-pi) keeps pi's session files, and the computer reads it as pi. */
     val opensInChat: Boolean
-        get() = hasChat || agent == "claude" || agent == "codex" || agent == "pi" || agent == "omp" || agent == "agy" || agent == "opencode"
+        get() = hasChat || agent == "claude" || agent == "codex" || agent == "pi" || agent == "omp" || agent == "agy" || agent == "opencode" || agent == "grok"
 
     /** Whether the terminal title only names the agent ("Claude Code",
      *  pi's "π - folder"), which a row's agent mark already says. */
@@ -883,8 +883,8 @@ enum class AgentKind(val raw: String) {
     /** Antigravity's CLI: its chat is read from the transcript of the
      *  conversation the computer finds by the lock agy holds. */
     Agy("agy"),
-    /** xAI's Grok Build (its command is grok): shown as its terminal, Alma
-     *  reads no transcript of it. */
+    /** xAI's Grok Build (its command is grok): its chat is read from its
+     *  chat_history.jsonl on the computer. */
     Grok("grok");
 
     val id: String get() = raw

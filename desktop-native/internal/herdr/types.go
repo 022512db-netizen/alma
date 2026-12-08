@@ -259,7 +259,7 @@ func TabDisplayName(t Tab) string {
 
 // PaneHasChat is whether the pane can be shown as a chat rather than a screen.
 func PaneHasChat(p Pane) bool {
-	return ((p.SessionAgent == "claude" || p.SessionAgent == "codex" || p.SessionAgent == "agy" || p.SessionAgent == "opencode") && p.SessionKind == "id") ||
+	return ((p.SessionAgent == "claude" || p.SessionAgent == "codex" || p.SessionAgent == "agy" || p.SessionAgent == "opencode" || p.SessionAgent == "grok") && p.SessionKind == "id") ||
 		(p.SessionAgent == "pi" && p.SessionKind != "")
 }
 
@@ -279,15 +279,16 @@ func PaneOpensAsChat(p Pane) bool {
 // conversation named by the lock its process holds (electron/herdr/agy-session.ts);
 // OpenCode's is in its own database (electron/herdr/opencode-history.ts),
 // where a new tab has no session until its first message, so it opened as
-// a terminal and stayed one (Discord: treeMan).
+// a terminal and stayed one (Discord: treeMan); Grok Build's is its
+// chat_history.jsonl (electron/herdr/grok-history.ts, Discord: KazeM).
 func AgentHasChat(agent string) bool {
-	return agent == "claude" || agent == "codex" || agent == "pi" || agent == "omp" || agent == "agy" || agent == "opencode"
+	return agent == "claude" || agent == "codex" || agent == "pi" || agent == "omp" || agent == "agy" || agent == "opencode" || agent == "grok"
 }
 
 // PaneCanRestart is whether the computer can quit the agent and reopen it
 // (agy has no resume Alma can run).
 func PaneCanRestart(p Pane) bool {
-	return PaneHasChat(p) && p.Agent != "" && p.Agent != "agy" && p.Agent != "opencode"
+	return PaneHasChat(p) && p.Agent != "" && p.Agent != "agy" && p.Agent != "opencode" && p.Agent != "grok"
 }
 
 func capitalize(s string) string {
@@ -319,6 +320,8 @@ func PaneAgentName(p Pane) string {
 		return "Antigravity"
 	case "opencode":
 		return "OpenCode"
+	case "grok":
+		return "Grok"
 	case "":
 		return "the agent"
 	}

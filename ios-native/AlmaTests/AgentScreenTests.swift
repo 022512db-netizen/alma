@@ -805,14 +805,14 @@ final class HerdrPaneChatTests: XCTestCase {
         XCTAssertEqual(pane(#","agent":"devin""#)?.agentName, "Devin")
     }
 
-    /// Grok Build is in the new-tab menu with its mark, and opens as its
-    /// terminal (Discord: KazeM).
+    /// Grok Build is in the new-tab menu with its mark, and opens as a chat
+    /// read from its chat_history.jsonl (Discord: KazeM).
     func testGrokIsKnownByName() {
         XCTAssertEqual(AgentKind(rawValue: "grok"), .grok)
         XCTAssertEqual(AgentKind.grok.title, "Grok Build")
         XCTAssertNotNil(UIImage(named: AgentKind.grok.image))
         XCTAssertNotNil(UIImage(named: AgentKind.grok.menuImage))
-        XCTAssertEqual(pane(#","agent":"grok""#)?.opensInChat, false)
+        XCTAssertEqual(pane(#","agent":"grok""#)?.opensInChat, true)
         XCTAssertEqual(pane(#","agent":"grok""#)?.agentName, "Grok")
     }
 }

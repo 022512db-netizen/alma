@@ -180,7 +180,7 @@ struct HerdrPane: Identifiable, Hashable, Sendable {
 
     /// Whether the pane can be shown as a chat rather than a screen.
     var hasChat: Bool {
-        ((sessionAgent == "claude" || sessionAgent == "codex" || sessionAgent == "agy" || sessionAgent == "opencode") && sessionKind == "id") || (sessionAgent == "pi" && sessionKind != nil)
+        ((sessionAgent == "claude" || sessionAgent == "codex" || sessionAgent == "agy" || sessionAgent == "opencode" || sessionAgent == "grok") && sessionKind == "id") || (sessionAgent == "pi" && sessionKind != nil)
     }
 
     /// Whether the pane opens as a chat: one with a session, or a new one
@@ -188,21 +188,21 @@ struct HerdrPane: Identifiable, Hashable, Sendable {
     /// first message, so its new tab starts with an empty chat to write in.
     /// omp (oh-my-pi) keeps pi's session files, and the Mac reads it as pi.
     var opensInChat: Bool {
-        hasChat || agent == "claude" || agent == "codex" || agent == "pi" || agent == "omp" || agent == "agy" || agent == "opencode"
+        hasChat || agent == "claude" || agent == "codex" || agent == "pi" || agent == "omp" || agent == "agy" || agent == "opencode" || agent == "grok"
     }
 
     /// Whether a message is a slash command the chat can't follow: pi,
     /// Codex and agy keep their commands out of the session, and most open a
     /// picker on the terminal. A message that starts with a path isn't one.
     func commandShowsOnScreen(_ message: String) -> Bool {
-        guard agent == "pi" || agent == "omp" || agent == "codex" || agent == "agy" || agent == "opencode" else { return false }
+        guard agent == "pi" || agent == "omp" || agent == "codex" || agent == "agy" || agent == "opencode" || agent == "grok" else { return false }
         let m = message.drop { $0.isWhitespace }
         return m.firstMatch(of: /^\/[A-Za-z][\w:.\-]*(\s|$)/) != nil
     }
 
     /// Whether the Mac can quit the agent and open its session again (agy
     /// has no resume the Mac can run).
-    var canRestart: Bool { hasChat && agent != nil && agent != "agy" && agent != "opencode" }
+    var canRestart: Bool { hasChat && agent != nil && agent != "agy" && agent != "opencode" && agent != "grok" }
 
     /// The agent's name in a sentence ("Restart Claude"). omp's session
     /// comes as pi's, but it's still omp.
@@ -215,6 +215,7 @@ struct HerdrPane: Identifiable, Hashable, Sendable {
         case "agy": "Antigravity"
         case "amp": "Amp"
         case "opencode": "OpenCode"
+        case "grok": "Grok"
         case "devin": "Devin"
         case let other?: other.capitalized
         case nil: String(localized: "the agent")
@@ -1017,8 +1018,8 @@ enum AgentKind: String, CaseIterable, Identifiable {
     case devin
     /// Antigravity's CLI: shown as its terminal, Alma reads no transcript of it.
     case agy
-    /// xAI's Grok Build (its command is grok): shown as its terminal, Alma
-    /// reads no transcript of it.
+    /// xAI's Grok Build (its command is grok): its chat is read from its
+    /// chat_history.jsonl on the Mac.
     case grok
 
     var id: String { rawValue }
