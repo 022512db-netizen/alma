@@ -148,6 +148,47 @@ describe('portal raw frames', async () => {
     });
 });
 
+describe('a portal stream spanning monitors (KDE Full Workspace)', async () => {
+    const { cropRaw, streamMonitors } = await import('./screen-portal');
+    const left = { id: 0, label: 'DELL U2720Q', bounds: { x: 0, y: 0, width: 1920, height: 1080 }, scaleFactor: 1, primary: false };
+    const right = { id: 1, label: 'LG', bounds: { x: 1920, y: 0, width: 1280, height: 1024 }, scaleFactor: 1, primary: true };
+
+    it('offers each monitor of a workspace stream with no position, as its part of the picture', () => {
+        const ms = streamMonitors({ x: null, y: null, width: 3200, height: 1080 }, [left, right]);
+        expect(ms.map(m => [m.id, m.name, m.primary])).toEqual([
+            [0, 'DELL U2720Q', false],
+            [1, 'LG', true],
+        ]);
+        expect(ms[0].crop).toEqual({ x: 0, y: 0, width: 0.6, height: 1 });
+        expect(ms[1].crop.x).toBeCloseTo(0.6);
+        expect(ms[1].crop.width).toBeCloseTo(0.4);
+        expect(ms[1].crop.height).toBeCloseTo(1024 / 1080);
+    });
+
+    it('offers nothing for a stream of one monitor', () => {
+        expect(streamMonitors({ x: 1920, y: 0, width: 1280, height: 1024 }, [left, right])).toEqual([]);
+        // No position and one monitor's size: not the workspace.
+        expect(streamMonitors({ x: null, y: null, width: 1920, height: 1080 }, [left, right])).toEqual([]);
+        expect(streamMonitors({ x: null, y: null, width: 3200, height: 1080 }, [left])).toEqual([]);
+    });
+
+    it('takes a layout that does not start at 0,0', () => {
+        const a = { ...left, bounds: { x: -1920, y: 0, width: 1920, height: 1080 } };
+        const b = { ...right, bounds: { x: 0, y: 0, width: 1920, height: 1080 } };
+        const ms = streamMonitors({ width: 3840, height: 1080 }, [a, b]);
+        expect(ms.map(m => m.crop.x)).toEqual([0, 0.5]);
+    });
+
+    it('cuts one monitor out of a raw frame', () => {
+        // 4x1 BGRx, stride 20: cut the right half.
+        const data = Buffer.from([1, 1, 1, 0, 2, 2, 2, 0, 3, 3, 3, 0, 4, 4, 4, 0, 9, 9, 9, 9]);
+        const c = cropRaw(data, { format: 'BGRx', width: 4, height: 1, stride: 20 }, { x: 0.5, y: 0, width: 0.5, height: 1 })!;
+        expect(c.frame).toEqual({ format: 'BGRx', width: 2, height: 1, stride: 8 });
+        expect([...c.data]).toEqual([3, 3, 3, 0, 4, 4, 4, 0]);
+        expect(cropRaw(Buffer.alloc(4), { format: 'BGRx', width: 2, height: 1, stride: 8 }, { x: 0, y: 0, width: 1, height: 1 })).toBeNull();
+    });
+});
+
 describe('portal helper output', () => {
     it('splits lines and frame bytes however the chunks fall', async () => {
         const { helperReader } = await import('./screen-portal');

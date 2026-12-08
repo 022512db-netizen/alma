@@ -17,7 +17,10 @@
 #        {"cmd":"axis","dx":px,"dy":px}
 #        {"cmd":"keysym","keysym":N,"state":0|1}
 #   out: {"type":"status","state":"asking","restoring":bool}   Start is up
-#        {"type":"status","state":"ready","width":W,"height":H}
+#        {"type":"status","state":"ready","width":W,"height":H,"x":X|null,"y":Y|null,"spans":bool}
+#            x/y: where the stream sits on the desktop, when the portal says;
+#            spans: it covers several monitors (KDE's "Full Workspace"), so
+#            frames come raw for screen-portal.ts to cut one monitor out of
 #        {"type":"frame","format":"jpeg"|"BGRx"|...,"width":W,"height":H,"stride":S,"size":N}
 #        {"type":"same"}                           no new picture since the last shot
 #        {"type":"error","message":...}           the helper exits after it
@@ -47,12 +50,20 @@ RAW_FORMATS = "{BGRx,BGRA,RGBx,RGBA}"
 
 token_file = sys.argv[1] if len(sys.argv) > 1 else ""
 app_id = sys.argv[2] if len(sys.argv) > 2 else ""
+# The monitors in the desktop's logical layout, [{x,y,width,height}], as
+# screen-portal.ts knows them.
+try:
+    monitors = json.loads(sys.argv[3]) if len(sys.argv) > 3 and sys.argv[3] else []
+except ValueError:
+    monitors = []
 loop = GLib.MainLoop()
 bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
 sender = bus.get_unique_name()[1:].replace(".", "_")
 session = None
 stream = None
 stream_size = None
+stream_pos = None
+spans = False
 pipeline = None
 scaling = False
 latest = None  # (header, bytes)
@@ -180,8 +191,31 @@ def sources_selected(_results):
     request(RD, "Start", [("o", session), ("s", "")], {}, started)
 
 
+def spanned(pos, size):
+    """Whether a stream at pos (None: unsaid) of size covers several monitors.
+    Mirrors streamMonitors in screen-portal.ts."""
+    if not size or not monitors:
+        return False
+    if pos is None:
+        # KDE's workspace stream has no position: it is the whole layout.
+        x0 = min(m["x"] for m in monitors)
+        y0 = min(m["y"] for m in monitors)
+        uw = max(m["x"] + m["width"] for m in monitors) - x0
+        uh = max(m["y"] + m["height"] for m in monitors) - y0
+        if abs(size[0] - uw) > uw * 0.02 or abs(size[1] - uh) > uh * 0.02:
+            return False
+        pos = (x0, y0)
+    n = 0
+    for m in monitors:
+        ix = min(pos[0] + size[0], m["x"] + m["width"]) - max(pos[0], m["x"])
+        iy = min(pos[1] + size[1], m["y"] + m["height"]) - max(pos[1], m["y"])
+        if ix > 0 and iy > 0 and ix * iy * 2 > m["width"] * m["height"]:
+            n += 1
+    return n >= 2
+
+
 def started(results):
-    global stream, stream_size
+    global stream, stream_size, stream_pos, spans
     write_token(results.get("restore_token", ""))
     streams = results.get("streams") or []
     if not streams:
@@ -189,6 +223,8 @@ def started(results):
         return
     stream, props = streams[0]
     stream_size = props.get("size")
+    stream_pos = props.get("position")
+    spans = spanned(stream_pos, stream_size)
     try:
         ret, fds = bus.call_with_unix_fd_list_sync(
             PORTAL, PATH, SC, "OpenPipeWireRemote",
@@ -217,7 +253,7 @@ def play(fd, max_width=1280, quality=55):
     if scaling:
         desc += ("videoconvert ! videoscale ! "
                  "capsfilter name=size caps=video/x-raw,format=BGRx,width=%d,pixel-aspect-ratio=1/1 ! " % max_width)
-        if has("jpegenc"):
+        if has("jpegenc") and not spans:
             desc += "jpegenc name=enc quality=%d ! " % quality
     else:
         desc += "capsfilter caps=video/x-raw,format=%s ! " % RAW_FORMATS
@@ -233,7 +269,8 @@ def play(fd, max_width=1280, quality=55):
     gbus.connect("message::error", on_error)
     pipeline.set_state(Gst.State.PLAYING)
     w, h = stream_size if stream_size else (0, 0)
-    emit({"type": "status", "state": "ready", "width": w, "height": h})
+    x, y = stream_pos if stream_pos else (None, None)
+    emit({"type": "status", "state": "ready", "width": w, "height": h, "x": x, "y": y, "spans": spans})
 
 
 def on_error(_bus, message):

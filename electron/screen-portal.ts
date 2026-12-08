@@ -6,7 +6,7 @@
  * without asking.
  */
 
-import { app, nativeImage } from './headless/electron-shim';
+import { app, nativeImage, screen as shimScreen } from './headless/electron-shim';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -15,7 +15,7 @@ import portalSource from './screen-portal.py?raw';
 import type { RemoteInputArgs } from './tools/computerUseManager';
 import type { IabFrame } from './tools/iabManager';
 import { buttonCode, playPointer } from './screen-click';
-import { xdotoolKey } from './screen-linux';
+import { xdotoolKey, type ScreenDisplay } from './screen-linux';
 import { encodeJpeg } from './workers/jpegEncoderClient';
 
 const FIRST_FRAME_WAIT_MS = 5_000;
@@ -24,6 +24,8 @@ const SHOT_REPLY_MS = 5_000;
 /** The name the helper registers with the portal: KDE titles its notice from <id>.desktop. */
 const APP_ID = 'com.yetone.alma';
 const LOG_MAX_BYTES = 1_000_000;
+/** The widest picture asked of a stream that spans monitors, before one is cut out of it. */
+const MAX_SPAN_WIDTH = 7680;
 
 const KEYSYMS: Record<string, number> = {
     Return: 0xff0d,
@@ -102,6 +104,91 @@ export function toBgra(data: Buffer, f: RawFrame): Buffer | null {
         }
     }
     return out;
+}
+
+export interface PortalRect {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+}
+
+/** A monitor inside a stream that spans several, and the part of the picture it is (0..1 of each side). */
+export interface StreamMonitor {
+    id: number;
+    name: string;
+    bounds: PortalRect;
+    scale: number;
+    primary: boolean;
+    crop: PortalRect;
+}
+
+/**
+ * The monitors a stream shows when it covers several (KDE's "Full
+ * Workspace", which the portal's dialog offers beside each screen): one
+ * picture of the whole desktop, which the phone had no way to narrow to one
+ * screen (Discord: tangcuyu). Empty for a stream of one monitor. The stream
+ * is where the portal says, or, where it doesn't (KDE's workspace), the
+ * whole layout when its size is that. A monitor counts when more than half
+ * of it is in the stream. Mirrors spanned() in screen-portal.py.
+ */
+export function streamMonitors(
+    stream: { x?: number | null; y?: number | null; width: number; height: number },
+    displays: Array<{ id: number; label?: string; bounds: PortalRect; scaleFactor?: number; primary?: boolean }>
+): StreamMonitor[] {
+    if (!(stream.width > 0 && stream.height > 0) || displays.length < 2) return [];
+    let x0 = stream.x;
+    let y0 = stream.y;
+    if (typeof x0 !== 'number' || typeof y0 !== 'number') {
+        const left = Math.min(...displays.map(d => d.bounds.x));
+        const top = Math.min(...displays.map(d => d.bounds.y));
+        const uw = Math.max(...displays.map(d => d.bounds.x + d.bounds.width)) - left;
+        const uh = Math.max(...displays.map(d => d.bounds.y + d.bounds.height)) - top;
+        if (Math.abs(stream.width - uw) > uw * 0.02 || Math.abs(stream.height - uh) > uh * 0.02) return [];
+        x0 = left;
+        y0 = top;
+    }
+    const sx = x0;
+    const sy = y0;
+    const inside = displays.filter(d => {
+        const b = d.bounds;
+        const ix = Math.min(sx + stream.width, b.x + b.width) - Math.max(sx, b.x);
+        const iy = Math.min(sy + stream.height, b.y + b.height) - Math.max(sy, b.y);
+        return ix > 0 && iy > 0 && ix * iy * 2 > b.width * b.height;
+    });
+    if (inside.length < 2) return [];
+    const primary = inside.find(d => d.primary)?.id ?? inside[0].id;
+    return inside.map((d, i) => {
+        const b = d.bounds;
+        const x = Math.max(b.x, sx);
+        const y = Math.max(b.y, sy);
+        const w = Math.min(b.x + b.width, sx + stream.width) - x;
+        const h = Math.min(b.y + b.height, sy + stream.height) - y;
+        return {
+            id: d.id,
+            name: d.label || `Display ${i + 1}`,
+            bounds: b,
+            scale: d.scaleFactor || 1,
+            primary: d.id === primary,
+            crop: { x: (x - sx) / stream.width, y: (y - sy) / stream.height, width: w / stream.width, height: h / stream.height },
+        };
+    });
+}
+
+/** The part `c` (0..1 of each side) of a raw 4-byte-per-pixel frame, tightly packed; null when the bytes fall short. */
+export function cropRaw(data: Buffer, f: RawFrame, c: PortalRect): { data: Buffer; frame: RawFrame } | null {
+    if (!(f.width > 0 && f.height > 0) || f.stride < f.width * 4 || data.length < f.stride * f.height) return null;
+    const x0 = Math.min(f.width - 1, Math.max(0, Math.round(c.x * f.width)));
+    const y0 = Math.min(f.height - 1, Math.max(0, Math.round(c.y * f.height)));
+    const w = Math.max(1, Math.min(f.width - x0, Math.round(c.width * f.width)));
+    const h = Math.max(1, Math.min(f.height - y0, Math.round(c.height * f.height)));
+    const row = w * 4;
+    const out = Buffer.allocUnsafe(row * h);
+    for (let y = 0; y < h; y++) {
+        const src = (y0 + y) * f.stride + x0 * 4;
+        data.copy(out, y * row, src, src + row);
+    }
+    return { data: out, frame: { format: f.format, width: w, height: h, stride: row } };
 }
 
 /** Raw pixels to a JPEG no wider than maxWidth, encoded off the main thread when the worker is up. */
@@ -213,9 +300,12 @@ function openLog(): (line: string) => void {
 }
 
 export interface PortalScreen {
-    shot(args: { maxWidth: number; quality: number }): Promise<IabFrame>;
+    /** `displayId`: the monitor to cut out of a stream that spans several. */
+    shot(args: { maxWidth: number; quality: number; displayId?: number }): Promise<IabFrame>;
     input(args: RemoteInputArgs): Promise<void>;
     close(): void;
+    /** The monitors to pick from, where the stream spans several. */
+    displays?(): Promise<ScreenDisplay[]>;
     /** Wakes a sleeping display without typing anything (a Shift tap). */
     wake?(): void;
 }
@@ -224,6 +314,8 @@ export interface PortalOptions {
     /** The portal is asking at the computer (no restore token yet, or it was revoked). */
     onAsking?: () => void;
     signal?: AbortSignal;
+    /** The desktop's monitors in its logical layout (the native app's, through the shim). */
+    monitors?: () => Array<{ id: number; label?: string; bounds: PortalRect; scaleFactor?: number; primary?: boolean }>;
 }
 
 export function openPortalScreen(opts: PortalOptions = {}): Promise<PortalScreen> {
@@ -232,8 +324,26 @@ export function openPortalScreen(opts: PortalOptions = {}): Promise<PortalScreen
     const env = { ...process.env, GST_DEBUG: process.env.GST_DEBUG ?? '2', GST_DEBUG_NO_COLOR: '1' };
     ensureDesktopEntry();
     const log = openLog();
-    const child = spawn('python3', ['-I', '-c', portalSource, tokenFile, APP_ID], { stdio: ['pipe', 'pipe', 'pipe'], env });
+    const monitors = opts.monitors ?? (() => shimScreen.getAllDisplays());
+    const layout = JSON.stringify(monitors().map(d => ({ x: d.bounds.x, y: d.bounds.y, width: d.bounds.width, height: d.bounds.height })));
+    const child = spawn('python3', ['-I', '-c', portalSource, tokenFile, APP_ID, layout], { stdio: ['pipe', 'pipe', 'pipe'], env });
     let latest: IabFrame | null = null;
+    /** Where the stream is and whether it spans monitors, from the helper's "ready". */
+    let stream: { x: number | null; y: number | null; width: number; height: number; spans: boolean } | null = null;
+    /** A spanning stream's last raw frame, which each monitor is cut from, and what `latest` was cut for. */
+    let latestRaw: { data: Buffer; frame: RawFrame } | null = null;
+    let latestCut = '';
+    /** The monitor the last shot showed, which input without a display_id lands on. */
+    let shown: StreamMonitor | undefined;
+    const pick = (displayId?: number): StreamMonitor | undefined => {
+        if (!stream?.spans) return undefined;
+        const ms = streamMonitors(stream, monitors());
+        return ms.find(m => m.id === displayId) ?? ms.find(m => m.primary) ?? ms[0];
+    };
+    const place = (x: number, y: number, displayId?: number) => {
+        const m = displayId !== undefined ? pick(displayId) : shown;
+        return m ? { x: m.crop.x + x * m.crop.width, y: m.crop.y + y * m.crop.height } : { x, y };
+    };
     /** Answers to "shot", in order: a frame's header and bytes, or null for "same". */
     let shots: Array<(reply: { header: Record<string, unknown>; data: Buffer } | null) => void> = [];
     let failure: Error | null = null;
@@ -272,13 +382,25 @@ export function openPortalScreen(opts: PortalOptions = {}): Promise<PortalScreen
         });
 
         const screen: PortalScreen = {
-            async shot({ maxWidth, quality }) {
+            async shot({ maxWidth, quality, displayId }) {
                 if (failure) throw failure;
-                const want = `${maxWidth}:${Math.round(quality * 100)}`;
+                const m = pick(displayId);
+                shown = m;
+                // A spanning stream comes as wide as the monitor cut out of it needs.
+                const width = m ? Math.min(MAX_SPAN_WIDTH, Math.ceil(maxWidth / m.crop.width)) : maxWidth;
+                const want = `${width}:${Math.round(quality * 100)}`;
                 if (want !== config) {
                     config = want;
-                    send({ cmd: 'config', max_width: maxWidth, quality: Math.round(quality * 100) });
+                    send({ cmd: 'config', max_width: width, quality: Math.round(quality * 100) });
                 }
+                const cut = m ? `${m.id}:${maxWidth}:${quality}` : '';
+                const cutOut = async () => {
+                    const c = m && latestRaw ? cropRaw(latestRaw.data, latestRaw.frame, m.crop) : null;
+                    if (!c) return null;
+                    latestCut = cut;
+                    latest = await encodeRaw(c.data, c.frame, maxWidth, quality);
+                    return latest;
+                };
                 const deadline = Date.now() + FIRST_FRAME_WAIT_MS;
                 for (;;) {
                     const reply = await new Promise<{ header: Record<string, unknown>; data: Buffer } | null>(res => {
@@ -299,13 +421,23 @@ export function openPortalScreen(opts: PortalOptions = {}): Promise<PortalScreen
                             height: Number(h.height) || 0,
                             stride: Number(h.stride) || 0,
                         };
+                        if (m && raw.format !== 'jpeg') {
+                            latestRaw = { data: reply.data, frame: raw };
+                            const f = await cutOut();
+                            if (f) return f;
+                        }
                         latest =
                             raw.format === 'jpeg'
                                 ? { data: reply.data.toString('base64'), width: raw.width, height: raw.height }
                                 : await encodeRaw(reply.data, raw, maxWidth, quality);
                         return latest;
                     }
-                    // A still screen sends nothing new: the last picture stands.
+                    // A still screen sends nothing new: the last picture stands,
+                    // cut again when the phone switched monitors.
+                    if (m && latestRaw && cut !== latestCut) {
+                        const f = await cutOut();
+                        if (f) return f;
+                    }
                     if (latest) return latest;
                     if (Date.now() > deadline) {
                         const why = lastWarning(stderr);
@@ -321,12 +453,12 @@ export function openPortalScreen(opts: PortalOptions = {}): Promise<PortalScreen
                     case 'pointer':
                         // Paced like a hand (screen-click.ts): sent all at once, KWin's Wayland apps lose the click.
                         return playPointer(args.action, buttonCode(args.button), {
-                            move: () => send({ cmd: 'motion', x: args.x, y: args.y }),
+                            move: () => send({ cmd: 'motion', ...place(args.x, args.y, args.display_id) }),
                             button: (b, pressed) => send({ cmd: 'button', button: b, state: pressed ? 1 : 0 }),
                             wait: ms => new Promise(r => setTimeout(r, ms)),
                         });
                     case 'scroll':
-                        send({ cmd: 'motion', x: args.x, y: args.y });
+                        send({ cmd: 'motion', ...place(args.x, args.y, args.display_id) });
                         // Natural direction in, wheel direction out: positive dy shows what is above.
                         send({ cmd: 'axis', dx: -args.dx, dy: -args.dy });
                         return;
@@ -362,7 +494,23 @@ export function openPortalScreen(opts: PortalOptions = {}): Promise<PortalScreen
                 else if (msg.type === 'same') shots.shift()?.(null);
                 else if (msg.type === 'status' && msg.state === 'asking') {
                     if (msg.restoring !== true) opts.onAsking?.();
-                } else if (msg.type === 'status' && msg.state === 'ready') resolve(screen);
+                } else if (msg.type === 'status' && msg.state === 'ready') {
+                    stream = {
+                        x: typeof msg.x === 'number' ? msg.x : null,
+                        y: typeof msg.y === 'number' ? msg.y : null,
+                        width: Number(msg.width) || 0,
+                        height: Number(msg.height) || 0,
+                        spans: msg.spans === true,
+                    };
+                    log(`stream ${stream.width}x${stream.height} at ${stream.x ?? '?'},${stream.y ?? '?'}${stream.spans ? ' spanning monitors' : ''}`);
+                    if (stream.spans && streamMonitors(stream, monitors()).length > 1) {
+                        screen.displays = async () => {
+                            const ms = stream ? streamMonitors(stream, monitors()) : [];
+                            return ms.map(d => ({ id: d.id, name: d.name, width: d.bounds.width, height: d.bounds.height, scale: d.scale, primary: d.primary }));
+                        };
+                    }
+                    resolve(screen);
+                }
                 else if (msg.type === 'error') fail(new Error(String(msg.message)));
             })
         );
