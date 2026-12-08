@@ -413,13 +413,53 @@ export function agyIndexEntry(transcript: string): { count: number; at: number }
         const row = db
             .prepare('SELECT step_count AS count, last_modified_time AS at FROM conversation_summaries WHERE lower(conversation_id) = ?')
             .get(conversation.toLowerCase()) as { count: number; at: string } | undefined;
-        if (!row || typeof row.count !== 'number') return null;
-        return { count: row.count, at: agyTime(String(row.at ?? '')) || 0 };
+        if (!row || typeof row.count !== 'number') return agyMetaEntry(root, conversation);
+        const indexed = { count: row.count, at: agyTime(String(row.at ?? '')) || 0 };
+        const meta = agyMetaEntry(root, conversation);
+        return meta && meta.at > indexed.at ? meta : indexed;
     } catch {
         return null;
     } finally {
         db?.close();
     }
+}
+
+const agyMetaCache = new Map<string, { stamp: string; byId: Map<string, { count: number; at: number }> }>();
+
+/**
+ * What agy's cache/conversation_metadata.json says about a conversation
+ * (NumSteps, UpdatedAt). conversation_summaries.db can stay behind for
+ * hours while agy keeps working: a 221-step conversation indexed at 102 had
+ * its later steps cut as a rewind (Discord: xiangri1124). agyIndexEntry
+ * takes whichever of the two changed last, so a real /rewind, which
+ * writes the index first, still reads as one.
+ */
+function agyMetaEntry(root: string, conversation: string): { count: number; at: number } | null {
+    const file = path.join(root, 'cache', 'conversation_metadata.json');
+    let stamp: string;
+    try {
+        const st = fs.statSync(file);
+        stamp = `${st.mtimeMs}:${st.size}`;
+    } catch {
+        return null;
+    }
+    let cached = agyMetaCache.get(file);
+    if (!cached || cached.stamp !== stamp) {
+        const byId = new Map<string, { count: number; at: number }>();
+        try {
+            const all = (JSON.parse(fs.readFileSync(file, 'utf8')) as { conversations?: Record<string, { summary?: { NumSteps?: unknown; UpdatedAt?: unknown } }> }).conversations ?? {};
+            for (const [id, c] of Object.entries(all)) {
+                const count = c?.summary?.NumSteps;
+                const at = agyTime(String(c?.summary?.UpdatedAt ?? ''));
+                if (typeof count === 'number' && at > 0) byId.set(id.toLowerCase(), { count, at });
+            }
+        } catch {
+            /* half-written; the index alone */
+        }
+        cached = { stamp, byId };
+        agyMetaCache.set(file, cached);
+    }
+    return cached.byId.get(conversation.toLowerCase()) ?? null;
 }
 
 /** A folder as compared: links resolved, no trailing separator, and case folded where the file system usually does. */
