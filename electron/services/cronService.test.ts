@@ -243,22 +243,26 @@ describe('one-shot cron lifecycle', () => {
         expect(service.getJobRuns(job.id)).toHaveLength(1);
         expect(service.getJobRuns(job.id)[0].error).toBe('Job removed while running');
     });
-    it.each([undefined, 'telegram', 'discord', 'weixin'] as const)('routes only by explicit platform, not numeric target: %s', async deliveryPlatform => {
+    it.each([undefined, 'telegram', 'discord', 'weixin', 'feishu', 'lark'] as const)('routes only by explicit platform, not numeric target: %s', async deliveryPlatform => {
         const job = add('isolated');
         service.updateJob(job.id, { payload: { deliverTo: '123456789012345678', deliveryPlatform } });
         const telegram = vi.fn(async () => {});
         const discord = vi.fn(async () => {});
         const weixin = vi.fn(async () => {});
+        const feishu = vi.fn(async () => {});
+        const lark = vi.fn(async () => {});
         service.setSendToTelegram(telegram);
         service.setSendToDiscord(discord);
         service.setSendToWeixin(weixin);
+        service.setSendToFeishu(feishu);
+        service.setSendToLark(lark);
         await vi.advanceTimersByTimeAsync(180_000);
         const text = 'r'.repeat(5000) + '😀尾部';
         const info = service['activeIsolatedGenerations'].get(job.id)!;
         mocks.getMessage.mockReturnValueOnce({ threadId: info.threadId, message: { role: 'assistant', parts: [{ type: 'text', text }] } });
         complete(job.id);
         await vi.advanceTimersByTimeAsync(0);
-        const sends = { telegram, discord, weixin };
+        const sends = { telegram, discord, weixin, feishu, lark };
         const selected = deliveryPlatform ?? 'telegram';
         expect(sends[selected]).toHaveBeenCalledExactlyOnceWith('123456789012345678', text);
         for (const [name, fn] of Object.entries(sends)) if (name !== selected) expect(fn).not.toHaveBeenCalled();
@@ -287,6 +291,17 @@ describe('one-shot cron lifecycle', () => {
         await vi.advanceTimersByTimeAsync(0);
         expect(telegram).not.toHaveBeenCalled();
         expect(service.getJobRuns(job.id)[0].error).toContain('[Delivery Failed] WeChat');
+    });
+    it('names Feishu when a feishu target has no sender', async () => {
+        const job = add();
+        service.updateJob(job.id, { payload: { deliverTo: 'oc_chat', deliveryPlatform: 'feishu' } });
+        const telegram = vi.fn(async () => {});
+        service.setSendToTelegram(telegram);
+        await vi.advanceTimersByTimeAsync(180_000);
+        complete(job.id);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(telegram).not.toHaveBeenCalled();
+        expect(service.getJobRuns(job.id)[0].error).toContain('[Delivery Failed] Feishu');
     });
     it('records rejection from the selected adapter as delivery failure', async () => {
         const job = add();

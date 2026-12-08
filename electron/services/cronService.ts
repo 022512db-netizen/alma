@@ -23,9 +23,9 @@ import type { ChatMessageReplyTo } from '../database-schema';
 
 export type ScheduleType = 'at' | 'every' | 'cron';
 export type ExecutionMode = 'main' | 'isolated';
-export type DeliveryPlatform = 'telegram' | 'discord' | 'weixin';
+export type DeliveryPlatform = 'telegram' | 'discord' | 'weixin' | 'feishu' | 'lark';
 
-const DELIVERY_CHANNEL: Record<DeliveryPlatform, string> = { telegram: 'Telegram', discord: 'Discord', weixin: 'WeChat' };
+const DELIVERY_CHANNEL: Record<DeliveryPlatform, string> = { telegram: 'Telegram', discord: 'Discord', weixin: 'WeChat', feishu: 'Feishu', lark: 'Lark' };
 
 export interface CronJobPayload {
     /** System event text injected as user message */
@@ -199,8 +199,8 @@ function applyDefaultCronTimezone(scheduleType: ScheduleType, payload?: CronJobP
 function getDeliveryPlatform(payload?: CronJobPayload): DeliveryPlatform {
     const platform = payload?.deliveryPlatform;
     if (platform === undefined || platform === 'telegram') return 'telegram';
-    if (platform === 'discord' || platform === 'weixin') return platform;
-    throw new Error('deliveryPlatform must be telegram, discord or weixin');
+    if (platform === 'discord' || platform === 'weixin' || platform === 'feishu' || platform === 'lark') return platform;
+    throw new Error('deliveryPlatform must be telegram, discord, weixin, feishu or lark');
 }
 
 // ── Run time limit ──
@@ -406,6 +406,9 @@ export class CronService {
     private sendToTelegram: ((chatId: string, text: string) => Promise<void>) | null = null;
     private sendToDiscord: ((channelId: string, text: string) => Promise<void>) | null = null;
     private sendToWeixin: ((userId: string, text: string) => Promise<void>) | null = null;
+    /** Feishu and Lark: the chat id (oc_…) a bot of that brand can post to (Discord: _hyvex_a). */
+    private sendToFeishu: ((chatId: string, text: string) => Promise<void>) | null = null;
+    private sendToLark: ((chatId: string, text: string) => Promise<void>) | null = null;
     /** Posts a routine's reply into a conversation; null while that conversation is busy. */
     private postToThread: ((threadId: string, text: string, meta: RoutineReplyMeta, replyTo?: ChatMessageReplyTo) => string | null) | null = null;
     // Track active isolated generations: jobId -> threadId
@@ -771,8 +774,27 @@ export class CronService {
         this.sendToWeixin = fn;
     }
 
+    setSendToFeishu(fn: (chatId: string, text: string) => Promise<void>): void {
+        this.sendToFeishu = fn;
+    }
+
+    setSendToLark(fn: (chatId: string, text: string) => Promise<void>): void {
+        this.sendToLark = fn;
+    }
+
     private deliveryFn(platform: DeliveryPlatform): ((target: string, text: string) => Promise<void>) | null {
-        return platform === 'discord' ? this.sendToDiscord : platform === 'weixin' ? this.sendToWeixin : this.sendToTelegram;
+        switch (platform) {
+            case 'discord':
+                return this.sendToDiscord;
+            case 'weixin':
+                return this.sendToWeixin;
+            case 'feishu':
+                return this.sendToFeishu;
+            case 'lark':
+                return this.sendToLark;
+            default:
+                return this.sendToTelegram;
+        }
     }
 
     setPostToThread(fn: (threadId: string, text: string, meta: RoutineReplyMeta, replyTo?: ChatMessageReplyTo) => string | null): void {

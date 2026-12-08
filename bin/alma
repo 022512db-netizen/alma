@@ -305,9 +305,11 @@ function truncate(str, len = 60) {
  * "delivered" into the void, so refuse a value that resolves to a thread and
  * warn on anything that does not look like a Telegram target.
  */
+const CRON_DELIVERY_PLATFORMS = ['telegram', 'discord', 'weixin', 'feishu', 'lark'];
+
 async function validateDeliverTo(value, platform = 'telegram') {
-    if (platform !== 'telegram' && platform !== 'discord' && platform !== 'weixin') {
-        console.error('❌ --delivery-platform must be telegram, discord or weixin');
+    if (!CRON_DELIVERY_PLATFORMS.includes(platform)) {
+        console.error('❌ --delivery-platform must be telegram, discord, weixin, feishu or lark');
         process.exit(1);
     }
     try {
@@ -326,6 +328,9 @@ async function validateDeliverTo(value, platform = 'telegram') {
     if (platform === 'discord' && !/^\d+$/.test(value)) {
         console.error('❌ Discord --deliver-to must be a channel id');
         process.exit(1);
+    }
+    if ((platform === 'feishu' || platform === 'lark') && !/^oc_/.test(value)) {
+        console.error(`⚠️  --deliver-to ${value} does not look like a ${platform === 'lark' ? 'Lark' : 'Feishu'} chat id (oc_…) — delivery may fail.`);
     }
     if (platform === 'telegram' && !/^-?\d+$/.test(value) && !/^@[A-Za-z0-9_]{4,}$/.test(value)) {
         console.error(`⚠️  --deliver-to ${value} does not look like a Telegram chat id (numeric, negative for groups) or @channel — delivery may fail.`);
@@ -7290,7 +7295,7 @@ Without --squad: the squad for this folder, or the only one.`;
                 console.error('Options:');
                 console.error('  --mode main|isolated   main = run inside an existing Alma thread; isolated = fresh hidden thread per run (default)');
                 console.error('  --thread-id ID         (main mode) the Alma thread to run in — ALMA_THREAD_ID of the current conversation');
-                console.error('  --delivery-platform telegram|discord|weixin   external delivery channel (default: telegram)');
+                console.error('  --delivery-platform telegram|discord|weixin|feishu|lark   external delivery channel (default: telegram)');
                 console.error('  --deliver-to CHAT_ID   send to an explicitly authorized external target; Telegram chat/group id or Discord channel id,');
                 console.error('                         WeChat user id, i.e. ALMA_CHAT_ID when a channel message triggered this turn. NOT an Alma thread id.');
                 console.error('  --timeout DURATION     time limit for one run (90, 45s, 30m, 2h; 30s–24h; 0/none = no limit).');
@@ -7317,8 +7322,8 @@ Without --squad: the squad for this folder, or the only one.`;
                 else if (args[i] === '--deliver-to' && args[i + 1]) body.payload.deliverTo = args[++i];
                 else if (args[i] === '--delivery-platform') {
                     const platform = args[++i];
-                    if (!['telegram', 'discord', 'weixin'].includes(platform)) {
-                        console.error('❌ --delivery-platform must be telegram, discord or weixin');
+                    if (!CRON_DELIVERY_PLATFORMS.includes(platform)) {
+                        console.error('❌ --delivery-platform must be telegram, discord, weixin, feishu or lark');
                         process.exit(1);
                     }
                     body.payload.deliveryPlatform = platform;
@@ -7329,8 +7334,8 @@ Without --squad: the squad for this folder, or the only one.`;
                     if (seconds !== null) body.payload.timeoutSeconds = seconds;
                 }
             }
-            if (body.payload.deliveryPlatform && !['telegram', 'discord', 'weixin'].includes(body.payload.deliveryPlatform)) {
-                console.error('❌ --delivery-platform must be telegram, discord or weixin');
+            if (body.payload.deliveryPlatform && !CRON_DELIVERY_PLATFORMS.includes(body.payload.deliveryPlatform)) {
+                console.error('❌ --delivery-platform must be telegram, discord, weixin, feishu or lark');
                 process.exit(1);
             }
             if (body.payload.deliverTo) await validateDeliverTo(body.payload.deliverTo, body.payload.deliveryPlatform);
@@ -7370,8 +7375,8 @@ Without --squad: the squad for this folder, or the only one.`;
                 else if (args[i] === '--deliver-to' && args[i + 1]) patch.payload.deliverTo = args[++i];
                 else if (args[i] === '--delivery-platform') {
                     const platform = args[++i];
-                    if (!['telegram', 'discord', 'weixin'].includes(platform)) {
-                        console.error('❌ --delivery-platform must be telegram, discord or weixin');
+                    if (!CRON_DELIVERY_PLATFORMS.includes(platform)) {
+                        console.error('❌ --delivery-platform must be telegram, discord, weixin, feishu or lark');
                         process.exit(1);
                     }
                     patch.payload.deliveryPlatform = platform;
@@ -7380,8 +7385,8 @@ Without --squad: the squad for this folder, or the only one.`;
                 else if (args[i] === '--timezone' && args[i + 1]) patch.payload.timezone = args[++i];
                 else if (args[i] === '--timeout' && args[i + 1] !== undefined) patch.payload.timeoutSeconds = parseCronTimeout(args[++i]);
             }
-            if (patch.payload.deliveryPlatform && !['telegram', 'discord', 'weixin'].includes(patch.payload.deliveryPlatform)) {
-                console.error('❌ --delivery-platform must be telegram, discord or weixin');
+            if (patch.payload.deliveryPlatform && !CRON_DELIVERY_PLATFORMS.includes(patch.payload.deliveryPlatform)) {
+                console.error('❌ --delivery-platform must be telegram, discord, weixin, feishu or lark');
                 process.exit(1);
             }
             const deliveryTarget = patch.payload.deliverTo ?? match.payload?.deliverTo;

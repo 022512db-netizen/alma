@@ -68,6 +68,11 @@ func TestCronDeliverDialog(t *testing.T) {
 	if !tt.HasText("Results stay in the task's conversation.") {
 		t.Fatalf("a job with no target opens on Alma: %q", tt.Texts())
 	}
+	for _, plat := range []string{"Feishu", "Lark"} { // Discord: _hyvex_a
+		if !tt.HasText(plat) {
+			t.Fatalf("no %s choice: %q", plat, tt.Texts())
+		}
+	}
 	if err := tt.Click("Telegram"); err != nil {
 		t.Fatal(err)
 	}
@@ -99,6 +104,7 @@ func TestCronDeliverPatch(t *testing.T) {
 		{"", "", `{"payload":{"deliverTo":""}}`},
 		{"discord", "  ", `{"payload":{"deliverTo":""}}`},
 		{"weixin", " wx1 ", `{"payload":{"deliverTo":"wx1","deliveryPlatform":"weixin"}}`},
+		{"lark", "oc_1", `{"payload":{"deliverTo":"oc_1","deliveryPlatform":"lark"}}`},
 	} {
 		b, _ := json.Marshal(cronDeliverPatch(c.plat, c.to))
 		if string(b) != c.want {

@@ -42358,6 +42358,8 @@ ${result.logs}
             this.cronService.setSendToTelegram((chatId, text) => this.cronSendToTelegram(chatId, text));
             this.cronService.setSendToDiscord((channelId, text) => this.cronSendToDiscord(channelId, text));
             this.cronService.setSendToWeixin((userId, text) => this.cronSendToWeixin(userId, text));
+            this.cronService.setSendToFeishu((chatId, text) => this.cronSendToFeishu('feishu', chatId, text));
+            this.cronService.setSendToLark((chatId, text) => this.cronSendToFeishu('lark', chatId, text));
             this.cronService.setPostToThread((threadId, text, meta, replyTo) => this.cronPostToThread(threadId, text, meta, replyTo));
 
             this.cronService.start();
@@ -42381,6 +42383,13 @@ ${result.logs}
         const bot = this.weixinBridge?.getBot();
         if (!bot?.isLoggedIn()) throw new Error('WeChat bot not active (Settings → WeChat)');
         await bot.sendTextMessage(userId, text);
+    }
+
+    // Feishu / Lark delivery: the group or p2p chat id (oc_…) the bot is in;
+    // chatSend throws when the platform did not take a chunk (Discord: _hyvex_a).
+    private async cronSendToFeishu(brand: 'feishu' | 'lark', chatId: string, text: string): Promise<void> {
+        const r = await chatSend(this.chatSendHost(), { platform: brand, kind: 'text', chatId, text });
+        if ('inactive' in r) throw new Error(`${brand === 'lark' ? 'Lark' : 'Feishu'} bot not active (Settings → ${brand === 'lark' ? 'Lark' : 'Feishu'})`);
     }
 
     // Discord delivery — always reference current bridge to survive restarts
@@ -42514,6 +42523,7 @@ ${result.logs}
             case 'deliver':
                 if (b.platform === 'discord') await this.cronSendToDiscord(b.target, b.text);
                 else if (b.platform === 'weixin') await this.cronSendToWeixin(b.target, b.text);
+                else if (b.platform === 'feishu' || b.platform === 'lark') await this.cronSendToFeishu(b.platform, b.target, b.text);
                 else await this.cronSendToTelegram(b.target, b.text);
                 return {};
             case 'post':
