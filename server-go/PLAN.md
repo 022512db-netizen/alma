@@ -22684,3 +22684,23 @@ then only the missing lines appended, skipped while the files' stamps hold).
 the step-driven differential golden `TestGrokHistoryGolden` against
 `electron/herdr/grokhistory.golden.test.ts` (8 cases, with about 370
 win32 paths normalized, 300 of them seeded fuzz).
+
+## G67: opencode-history.ts in Go (herdrtranscript)
+
+opencode-history.ts in `internal/herdrtranscript/opencodehistory.go`:
+OpenCode's data folder and database (`OpencodeDataDir`, `OpencodeDb`), its
+tools under Claude Code's names and inputs (`OpencodeTool`), a session's
+rows read into the transcript's line shape (`OpencodeLines`: OpenCode 2's
+`session_v2`/`session_message`, else OpenCode 1's `session`/`message`/
+`part`, read only, with a 200 ms busy timeout; a time past ±8.64e15 ms
+leaves the session unread, as Node's `toISOString` throw does), the newest
+top-level session in a folder (`OpencodeSessionIn`, Windows folders
+compared as `opencodeWinDir` writes them; `OpencodeSessionFor` cached on
+the database's stamp: inode, time and size of the file and its WAL, and
+`PRAGMA data_version` on up to 8 held connections), the copy kept in sync
+(`OpencodeHistoryCopy`, sharing `syncCopy` with Grok's), `IsOpencodeCopy`
+and the panes' fences (`OpencodeTabStarts`). Checks: the step-driven
+differential golden `TestOpencodeHistoryGolden` against
+`electron/herdr/opencodehistory.golden.test.ts` (10 cases: both schemas,
+WAL, BLOB/NULL/number rows, broken and missing databases, out-of-range
+times, copies appended to and blocked).

@@ -1,0 +1,1145 @@
+{
+ "cases": [
+  {
+   "name": "tool mapping",
+   "steps": [
+    {
+     "tool": {
+      "name": "bash",
+      "args": {
+       "command": "ls -la",
+       "description": "list",
+       "timeout": 5000,
+       "extra": 1
+      }
+     }
+    },
+    {
+     "tool": {
+      "name": "shell",
+      "args": {
+       "command": "pwd"
+      }
+     }
+    },
+    {
+     "tool": {
+      "name": "read",
+      "args": {
+       "filePath": "/a/b.ts",
+       "offset": 3,
+       "limit": 10
+      }
+     }
+    },
+    {
+     "tool": {
+      "name": "read",
+      "args": {
+       "path": null,
+       "filePath": "/p.ts"
+      }
+     }
+    },
+    {
+     "tool": {
+      "name": "read",
+      "args": {
+       "path": null
+      }
+     }
+    },
+    {
+     "tool": {
+      "name": "read",
+      "args": {}
+     }
+    },
+    {
+     "tool": {
+      "name": "write",
+      "args": {
+       "file_path": "/w.txt",
+       "content": "hi"
+      }
+     }
+    },
+    {
+     "tool": {
+      "name": "edit",
+      "args": {
+       "filePath": "/e.ts",
+       "oldString": "a",
+       "newString": "b",
+       "replaceAll": true
+      }
+     }
+    },
+    {
+     "tool": {
+      "name": "edit",
+      "args": {
+       "file_path": "/e.ts",
+       "old_string": null,
+       "new_string": "x"
+      }
+     }
+    },
+    {
+     "tool": {
+      "name": "edit",
+      "args": {}
+     }
+    },
+    {
+     "tool": {
+      "name": "multiedit",
+      "args": {
+       "filePath": "/m.ts",
+       "edits": [
+        {
+         "oldString": "a",
+         "newString": "b"
+        },
+        {
+         "old_string": "c"
+        },
+        5,
+        null,
+        [
+         1
+        ]
+       ]
+      }
+     }
+    },
+    {
+     "tool": {
+      "name": "multiedit",
+      "args": {
+       "filePath": "/m.ts",
+       "edits": "nope"
+      }
+     }
+    },
+    {
+     "tool": {
+      "name": "glob",
+      "args": {
+       "pattern": "**/*.go",
+       "path": "/src"
+      }
+     }
+    },
+    {
+     "tool": {
+      "name": "grep",
+      "args": {
+       "pattern": "x",
+       "path": "/s",
+       "include": "*.ts",
+       "glob": "*.js"
+      }
+     }
+    },
+    {
+     "tool": {
+      "name": "grep",
+      "args": {
+       "pattern": "x",
+       "include": null,
+       "glob": "*.js"
+      }
+     }
+    },
+    {
+     "tool": {
+      "name": "list",
+      "args": {
+       "path": "/dir"
+      }
+     }
+    },
+    {
+     "tool": {
+      "name": "ls",
+      "args": {}
+     }
+    },
+    {
+     "tool": {
+      "name": "ls",
+      "args": {
+       "path": 5
+      }
+     }
+    },
+    {
+     "tool": {
+      "name": "webfetch",
+      "args": {
+       "url": "https://example.com",
+       "prompt": "p",
+       "format": "md"
+      }
+     }
+    },
+    {
+     "tool": {
+      "name": "websearch",
+      "args": {
+       "query": "q"
+      }
+     }
+    },
+    {
+     "tool": {
+      "name": "todowrite",
+      "args": {
+       "todos": [
+        {
+         "content": "a",
+         "status": "pending"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "tool": {
+      "name": "todowrite",
+      "args": {
+       "todos": {
+        "a": 1
+       }
+      }
+     }
+    },
+    {
+     "tool": {
+      "name": "task",
+      "args": {
+       "description": "d",
+       "prompt": "p",
+       "subagentType": "general"
+      }
+     }
+    },
+    {
+     "tool": {
+      "name": "task",
+      "args": {
+       "subagent_type": "x",
+       "subagentType": "y"
+      }
+     }
+    },
+    {
+     "tool": {
+      "name": "skill",
+      "args": {
+       "name": "pdf"
+      }
+     }
+    },
+    {
+     "tool": {
+      "name": "skill",
+      "args": {
+       "skill": "docx"
+      }
+     }
+    },
+    {
+     "tool": {
+      "name": "mcp_custom",
+      "args": {
+       "z": 1,
+       "a": [
+        1,
+        {
+         "b": null
+        }
+       ]
+      }
+     }
+    },
+    {
+     "tool": {
+      "name": "",
+      "args": {}
+     }
+    }
+   ]
+  },
+  {
+   "name": "folders and copies dir",
+   "steps": [
+    {
+     "dataDir": {
+      "env": "/xdg/data",
+      "home": "/home/u"
+     }
+    },
+    {
+     "dataDir": {
+      "env": "  /xdg/sp/  ",
+      "home": "/home/u"
+     }
+    },
+    {
+     "dataDir": {
+      "env": "rel/data",
+      "home": "/home/u"
+     }
+    },
+    {
+     "dataDir": {
+      "env": "",
+      "home": "/home/u"
+     }
+    },
+    {
+     "dataDir": {
+      "home": "/home/u/"
+     }
+    },
+    {
+     "dataDir": {
+      "env": "/a/../b",
+      "home": ""
+     }
+    },
+    {
+     "db": "/x/opencode"
+    },
+    {
+     "winDir": "\\\\?\\C:\\Users\\Foo\\"
+    },
+    {
+     "winDir": "\\\\?\\UNC\\server\\share\\Dir\\"
+    },
+    {
+     "winDir": "c:/Users/Foo/"
+    },
+    {
+     "winDir": "  C:\\A\\..\\B\\.\\C  "
+    },
+    {
+     "winDir": "C:\\"
+    },
+    {
+     "winDir": "C:/ÄB/Proj"
+    },
+    {
+     "winDir": "\\\\server\\share"
+    },
+    {
+     "winDir": ""
+    },
+    {
+     "isCopy": "/ses_x.jsonl"
+    },
+    {
+     "isCopy": "/sub/../ses_y.jsonl"
+    },
+    {
+     "isCopy": ""
+    },
+    {
+     "isCopy": "/"
+    },
+    {
+     "isCopy": "x.jsonl"
+    },
+    {
+     "isCopy": "/../x.jsonl"
+    }
+   ]
+  },
+  {
+   "name": "OpenCode 2 session",
+   "steps": [
+    {
+     "sql": {
+      "db": "oc.db",
+      "exec": "CREATE TABLE session_v2 (id text PRIMARY KEY, parent_id text, directory text NOT NULL, time_updated integer NOT NULL, time_archived integer);\nCREATE TABLE session_message (id text PRIMARY KEY, session_id text NOT NULL, type text NOT NULL, seq integer NOT NULL, time_created integer NOT NULL, time_updated integer NOT NULL, data);\nINSERT INTO session_v2 VALUES ('ses_V2a', NULL, '/work/proj', 1765000000500, NULL);\nINSERT INTO session_message VALUES ('msg_u1', 'ses_V2a', 'user', 10, 1765000000000, 1765000000000, '{\"text\": \"你好 fix the bug\", \"files\": [{\"filename\": \"a.png\"}, {\"name\": \"b.txt\"}, {\"path\": \"/c\"}, {\"url\": \"http://u\"}, {}, 3], \"time\": {\"created\": 1765000000000}}');\nINSERT INTO session_message VALUES ('msg_a1', 'ses_V2a', 'assistant', 20, 1765000000000, 1765000000000, '{\"model\": {\"id\": \"claude-x\"}, \"time\": {\"created\": 1765000000001, \"completed\": 1765000000090}, \"content\": [{\"type\": \"reasoning\", \"text\": \"think…\", \"time\": {\"created\": 1765000000002}}, {\"type\": \"text\", \"text\": \"   \"}, {\"type\": \"tool\", \"id\": \"call_1\", \"name\": \"bash\", \"state\": {\"status\": \"completed\", \"input\": {\"command\": \"false\"}, \"output\": \"boom\", \"metadata\": {\"exit\": 1}}, \"time\": {\"created\": 1765000000003, \"completed\": 1765000000004}}, {\"type\": \"tool\", \"id\": \"call_2\", \"name\": \"read\", \"state\": {\"status\": \"completed\", \"input\": {\"filePath\": \"/f\"}, \"content\": [{\"type\": \"text\", \"text\": \"l1\"}, {\"type\": \"image\"}, {\"type\": \"text\", \"text\": \"l2\"}, 7], \"metadata\": {\"exit\": 0}}, \"time\": {\"created\": 1765000000005}}, {\"type\": \"tool\", \"id\": \"call_3\", \"name\": \"edit\", \"state\": {\"status\": \"error\", \"input\": {\"filePath\": \"/g\", \"oldString\": \"a\", \"newString\": \"b\"}, \"error\": \"no match\"}}, {\"type\": \"tool\", \"id\": \"call_4\", \"name\": \"grep\", \"state\": {\"status\": \"pending\", \"input\": {}}}, {\"type\": \"tool\", \"id\": \"\", \"name\": \"grep\", \"state\": {\"status\": \"completed\"}}, {\"type\": \"tool\", \"id\": \"call_5\", \"name\": \"webfetch\", \"state\": {\"status\": \"running\", \"input\": {\"url\": \"u\"}}}, {\"type\": \"tool\", \"id\": \"call_6\", \"name\": \"bash\", \"state\": {\"input\": {\"command\": \"x\"}}}, {\"type\": \"text\", \"text\": \"Done.\", \"time\": {\"created\": \"later\"}}]}');\nINSERT INTO session_message VALUES ('msg_x1', 'ses_V2a', 'assistant', 30, 1765000000000, 1765000000000, '{not json');\nINSERT INTO session_message VALUES ('msg_x2', 'ses_V2a', 'assistant', 40, 1765000000000, 1765000000000, 5);\nINSERT INTO session_message VALUES ('msg_x3', 'ses_V2a', 'assistant', 50, 1765000000000, 1765000000000, NULL);\nINSERT INTO session_message VALUES ('msg_x4', 'ses_V2a', 'user', 60, 1765000000000, 1765000000000, X'7b2274657874223a202266726f6d20626c6f6220e29c93222c202274696d65223a207b2263726561746564223a20313736353030303030303130307d7d');\nINSERT INTO session_message VALUES ('msg_x5', 'ses_V2a', 'idle', 70, 1765000000000, 1765000000000, '{\"time\": {\"created\": 1765000000101}}');\nINSERT INTO session_message VALUES ('msg_u2', 'ses_V2a', 'user', 80, 1765000000000, 1765000000000, '{\"text\": \"\", \"files\": [], \"time\": {\"created\": 1765000000110}}');\nINSERT INTO session_message VALUES ('msg_a2', 'ses_V2a', 'assistant', 90, 1765000000000, 1765000000000, '{\"model\": {}, \"time\": {\"created\": 1765000000120}, \"content\": [{\"type\": \"text\", \"text\": \"partial one\"}, {\"type\": \"reasoning\", \"text\": \"still going\"}]}');"
+     }
+    },
+    {
+     "lines": {
+      "db": "@DIR@/oc.db",
+      "id": "ses_V2a"
+     }
+    },
+    {
+     "lines": {
+      "db": "@DIR@/oc.db",
+      "id": "ses_nope"
+     }
+    },
+    {
+     "lines": {
+      "db": "@DIR@/oc.db",
+      "id": "bad-id"
+     }
+    },
+    {
+     "copy": {
+      "id": "ses_V2a",
+      "db": "@DIR@/oc.db",
+      "dir": "@DIR@/copies"
+     }
+    },
+    {
+     "cat": "copies/ses_V2a.jsonl"
+    },
+    {
+     "copy": {
+      "id": "ses_V2a",
+      "db": "@DIR@/oc.db",
+      "dir": "@DIR@/copies"
+     }
+    },
+    {
+     "sql": {
+      "db": "oc.db",
+      "exec": "INSERT INTO session_message VALUES ('msg_a3', 'ses_V2a', 'assistant', 100, 1765000000000, 1765000000000, '{\"model\": {\"id\": \"m2\"}, \"time\": {\"created\": 1765000000200, \"completed\": 1765000000260}, \"error\": {\"name\": \"APIError\", \"data\": {\"message\": \"rate limited\"}}, \"content\": [{\"type\": \"text\", \"text\": \"before error\"}, {\"type\": \"tool\", \"id\": \"call_7\", \"name\": \"task\", \"state\": {\"status\": \"completed\", \"input\": {\"prompt\": \"p\"}, \"output\": \"\", \"error\": \"e2\"}, \"time\": {\"completed\": 1765000000250}}]}');\nINSERT INTO session_message VALUES ('msg_a4', 'ses_V2a', 'assistant', 110, 1765000000000, 1765000000000, '{\"time\": {\"created\": 1765000000300}, \"error\": {\"message\": \"plain\"}, \"content\": \"x\"}');\nINSERT INTO session_message VALUES ('msg_a5', 'ses_V2a', 'assistant', 120, 1765000000000, 1765000000000, '{\"time\": {\"created\": 1765000000310}, \"error\": {\"name\": \"OnlyName\"}}');\nINSERT INTO session_message VALUES ('msg_a6', 'ses_V2a', 'assistant', 130, 1765000000000, 1765000000000, '{\"time\": {\"created\": 1765000000320}, \"error\": {\"data\": {\"message\": \"   \"}}}');\nINSERT INTO session_message VALUES ('msg_a7', 'ses_V2a', 'assistant', 140, 1765000000000, 1765000000000, '{\"time\": {\"created\": 1765000000330}, \"error\": true}');"
+     }
+    },
+    {
+     "copy": {
+      "id": "ses_V2a",
+      "db": "@DIR@/oc.db",
+      "dir": "@DIR@/copies"
+     }
+    },
+    {
+     "cat": "copies/ses_V2a.jsonl"
+    },
+    {
+     "copy": {
+      "id": "ses_nope",
+      "db": "@DIR@/oc.db",
+      "dir": "@DIR@/copies"
+     }
+    },
+    {
+     "copy": {
+      "id": "nope",
+      "db": "@DIR@/oc.db",
+      "dir": "@DIR@/copies"
+     }
+    },
+    {
+     "cat": "copies/ses_nope.jsonl"
+    }
+   ]
+  },
+  {
+   "name": "copy edges",
+   "steps": [
+    {
+     "sql": {
+      "db": "oc.db",
+      "exec": "CREATE TABLE session_v2 (id text PRIMARY KEY, parent_id text, directory text NOT NULL, time_updated integer NOT NULL, time_archived integer);\nCREATE TABLE session_message (id text PRIMARY KEY, session_id text NOT NULL, type text NOT NULL, seq integer NOT NULL, time_created integer NOT NULL, time_updated integer NOT NULL, data);\nINSERT INTO session_v2 VALUES ('ses_E', NULL, '', 1765000000000, NULL);\nINSERT INTO session_v2 VALUES ('ses_F', NULL, '/f', 1765000000000, NULL);\nINSERT INTO session_message VALUES ('m1', 'ses_F', 'user', 10, 1765000000000, 1765000000000, '{\"text\": \"one\", \"time\": {\"created\": 1765000000000}}');\nINSERT INTO session_message VALUES ('m2', 'ses_F', 'user', 20, 1765000000000, 1765000000000, '{\"text\": \"two\", \"time\": {\"created\": 1765000000001}}');\nINSERT INTO session_message VALUES ('m3', 'ses_F', 'user', 30, 1765000000000, 1765000000000, '{\"text\": \"three\", \"time\": {\"created\": 1765000000002}}');"
+     }
+    },
+    {
+     "lines": {
+      "db": "@DIR@/oc.db",
+      "id": "ses_E"
+     }
+    },
+    {
+     "copy": {
+      "id": "ses_E",
+      "db": "@DIR@/oc.db",
+      "dir": "@DIR@/c"
+     }
+    },
+    {
+     "cat": "c/ses_E.jsonl"
+    },
+    {
+     "write": {
+      "path": "c/ses_F.jsonl",
+      "text": "{\"uuid\":\"m2\",\"keep\":true}\nnot json\n{\"uuid\":5}\n"
+     }
+    },
+    {
+     "copy": {
+      "id": "ses_F",
+      "db": "@DIR@/oc.db",
+      "dir": "@DIR@/c"
+     }
+    },
+    {
+     "cat": "c/ses_F.jsonl"
+    },
+    {
+     "mkdir": {
+      "path": "d/ses_F.jsonl"
+     }
+    },
+    {
+     "copy": {
+      "id": "ses_F",
+      "db": "@DIR@/oc.db",
+      "dir": "@DIR@/d"
+     }
+    },
+    {
+     "cat": "d/ses_F.jsonl"
+    },
+    {
+     "rm": "c/ses_F.jsonl"
+    },
+    {
+     "copy": {
+      "id": "ses_F",
+      "db": "@DIR@/oc.db",
+      "dir": "@DIR@/c"
+     }
+    },
+    {
+     "cat": "c/ses_F.jsonl"
+    }
+   ]
+  },
+  {
+   "name": "OpenCode 1 session",
+   "steps": [
+    {
+     "sql": {
+      "db": "oc.db",
+      "exec": "CREATE TABLE session (id text PRIMARY KEY, parent_id text, directory text NOT NULL, time_updated integer NOT NULL, time_archived integer);\nCREATE TABLE message (id text PRIMARY KEY, session_id text NOT NULL, time_created integer NOT NULL, data);\nCREATE TABLE part (id text PRIMARY KEY, message_id text NOT NULL, session_id text NOT NULL, data);\nINSERT INTO session VALUES ('ses_V1', NULL, '/old/proj', 1765000000000, NULL);\nINSERT INTO message VALUES ('m_u1', 'ses_V1', 1765000000000, '{\"role\": \"user\", \"time\": {\"created\": 1765000000000}}');\nINSERT INTO part VALUES ('p_01', 'm_u1', 'ses_V1', '{\"type\": \"text\", \"text\": \"hello\"}');\nINSERT INTO part VALUES ('p_02', 'm_u1', 'ses_V1', '{\"type\": \"text\", \"text\": \"ctx\", \"synthetic\": true}');\nINSERT INTO part VALUES ('p_03', 'm_u1', 'ses_V1', '{\"type\": \"text\", \"text\": \"\"}');\nINSERT INTO part VALUES ('p_04', 'm_u1', 'ses_V1', '{\"type\": \"file\", \"filename\": \"pic.png\"}');\nINSERT INTO part VALUES ('p_05', 'm_u1', 'ses_V1', 'oops');\nINSERT INTO message VALUES ('m_a1', 'ses_V1', 1765000000010, '{\"role\": \"assistant\", \"modelID\": \"gpt-x\", \"time\": {\"created\": 1765000000010, \"completed\": 1765000000050}}');\nINSERT INTO part VALUES ('p_10', 'm_a1', 'ses_V1', '{\"type\": \"step-start\"}');\nINSERT INTO part VALUES ('p_11', 'm_a1', 'ses_V1', '{\"type\": \"reasoning\", \"text\": \"hmm\", \"time\": {\"start\": 1765000000011}}');\nINSERT INTO part VALUES ('p_12', 'm_a1', 'ses_V1', '{\"type\": \"text\", \"text\": \"syn\", \"synthetic\": true}');\nINSERT INTO part VALUES ('p_13', 'm_a1', 'ses_V1', '{\"type\": \"tool\", \"callID\": \"c1\", \"tool\": \"ls\", \"state\": {\"status\": \"completed\", \"input\": {\"path\": \"/x\"}, \"output\": \"a\\nb\", \"time\": {\"start\": 1765000000012, \"end\": 1765000000013}}}');\nINSERT INTO part VALUES ('p_14', 'm_a1', 'ses_V1', '{\"type\": \"tool\", \"callID\": \"c2\", \"tool\": \"bash\", \"state\": {\"status\": \"error\", \"input\": {\"command\": \"x\"}, \"error\": \"bad\", \"time\": {\"end\": \"nope\"}}}');\nINSERT INTO part VALUES ('p_15', 'm_a1', 'ses_V1', '{\"type\": \"text\", \"text\": \"answer\"}');\nINSERT INTO part VALUES ('p_16', 'm_a1', 'ses_V1', 7);\nINSERT INTO message VALUES ('m_a2', 'ses_V1', 1765000000060, '{\"role\": \"assistant\", \"time\": {\"created\": 1765000000060}}');\nINSERT INTO part VALUES ('p_20', 'm_a2', 'ses_V1', '{\"type\": \"text\", \"text\": \"streaming\"}');\nINSERT INTO message VALUES ('m_a3', 'ses_V1', 1765000000060, '{\"role\": \"assistant\", \"time\": {\"created\": 1765000000061}}');\nINSERT INTO part VALUES ('p_30', 'm_a3', 'ses_V1', '{\"type\": \"text\", \"text\": \"first\"}');\nINSERT INTO part VALUES ('p_31', 'm_a3', 'ses_V1', NULL);\nINSERT INTO message VALUES ('m_z', 'ses_V1', 1765000000070, '{\"role\": \"system\"}');\nINSERT INTO message VALUES ('m_e', 'ses_V1', 1765000000080, '{\"role\": \"assistant\", \"error\": {\"name\": \"Abort\"}, \"time\": {\"created\": 1765000000080, \"completed\": 1765000000081}}');\nINSERT INTO message VALUES ('m_bad', 'ses_V1', 1765000000090, '[');\nINSERT INTO part VALUES ('p_99', 'm_none', 'ses_V1', '{\"type\": \"text\", \"text\": \"orphan\"}');\nINSERT INTO part VALUES ('p_98', 'm_u1', 'ses_other', '{\"type\": \"text\", \"text\": \"other session\"}');"
+     }
+    },
+    {
+     "lines": {
+      "db": "@DIR@/oc.db",
+      "id": "ses_V1"
+     }
+    },
+    {
+     "copy": {
+      "id": "ses_V1",
+      "db": "@DIR@/oc.db",
+      "dir": "@DIR@/cp"
+     }
+    },
+    {
+     "cat": "cp/ses_V1.jsonl"
+    },
+    {
+     "sql": {
+      "db": "oc.db",
+      "exec": "INSERT INTO part VALUES ('p_21', 'm_a2', 'ses_V1', '{\"type\": \"text\", \"text\": \"and more\"}');"
+     }
+    },
+    {
+     "copy": {
+      "id": "ses_V1",
+      "db": "@DIR@/oc.db",
+      "dir": "@DIR@/cp"
+     }
+    },
+    {
+     "cat": "cp/ses_V1.jsonl"
+    },
+    {
+     "sql": {
+      "db": "oc.db",
+      "exec": "DROP TABLE part;"
+     }
+    },
+    {
+     "lines": {
+      "db": "@DIR@/oc.db",
+      "id": "ses_V1"
+     }
+    }
+   ]
+  },
+  {
+   "name": "both schemas and the session in a folder",
+   "steps": [
+    {
+     "sql": {
+      "db": "oc.db",
+      "exec": "CREATE TABLE session_v2 (id text PRIMARY KEY, parent_id text, directory text NOT NULL, time_updated integer NOT NULL, time_archived integer);\nCREATE TABLE session_message (id text PRIMARY KEY, session_id text NOT NULL, type text NOT NULL, seq integer NOT NULL, time_created integer NOT NULL, time_updated integer NOT NULL, data);\nCREATE TABLE session (id text PRIMARY KEY, parent_id text, directory text NOT NULL, time_updated integer NOT NULL, time_archived integer);\nCREATE TABLE message (id text PRIMARY KEY, session_id text NOT NULL, time_created integer NOT NULL, data);\nCREATE TABLE part (id text PRIMARY KEY, message_id text NOT NULL, session_id text NOT NULL, data);\nINSERT INTO session_v2 VALUES ('ses_n1', NULL, '/work/p', 1765000000010, NULL);\nINSERT INTO session_v2 VALUES ('ses_n2', NULL, '/work/p', 1765000000030, NULL);\nINSERT INTO session_v2 VALUES ('ses_child', 'ses_n2', '/work/p', 1765000000099, NULL);\nINSERT INTO session_v2 VALUES ('ses_arch', NULL, '/work/p', 1765000000098, 1765000000000);\nINSERT INTO session VALUES ('ses_o1', NULL, '/work/p', 1765000000020, NULL);\nINSERT INTO session VALUES ('ses_old', NULL, '/other', 1765000000005, NULL);\nINSERT INTO message VALUES ('m1', 'ses_old', 1765000000000, '{\"role\": \"user\", \"time\": {\"created\": 1765000000000}}');\nINSERT INTO part VALUES ('p1', 'm1', 'ses_old', '{\"type\": \"text\", \"text\": \"v1 only\"}');\nINSERT INTO session_v2 VALUES ('ses_w1', NULL, 'C:\\Users\\Foo\\Proj', 1765000000040, NULL);\nINSERT INTO session VALUES ('ses_w2', NULL, 'c:/users/foo/proj/', 1765000000041, NULL);\nINSERT INTO session_v2 VALUES ('ses_w3', NULL, 'C:\\Users\\Foo\\Proj', 1765000000041, NULL);\nINSERT INTO session_v2 VALUES ('ses_ä', NULL, '/x', 1765000000000, NULL);"
+     }
+    },
+    {
+     "lines": {
+      "db": "@DIR@/oc.db",
+      "id": "ses_old"
+     }
+    },
+    {
+     "sessionIn": {
+      "db": "@DIR@/oc.db",
+      "cwd": "/work/p",
+      "platform": "linux",
+      "since": 0
+     }
+    },
+    {
+     "sessionIn": {
+      "db": "@DIR@/oc.db",
+      "cwd": "/work/./q/../p/",
+      "platform": "darwin",
+      "since": 1765000000030
+     }
+    },
+    {
+     "sessionIn": {
+      "db": "@DIR@/oc.db",
+      "cwd": "/work/p",
+      "platform": "linux",
+      "since": 1765000000031
+     }
+    },
+    {
+     "sessionIn": {
+      "db": "@DIR@/oc.db",
+      "cwd": "/work/p",
+      "platform": "linux",
+      "since": 1765000000030.5
+     }
+    },
+    {
+     "sessionIn": {
+      "db": "@DIR@/oc.db",
+      "cwd": "/other",
+      "platform": "linux",
+      "since": 0
+     }
+    },
+    {
+     "sessionIn": {
+      "db": "@DIR@/oc.db",
+      "cwd": "",
+      "platform": "linux",
+      "since": 0
+     }
+    },
+    {
+     "sessionIn": {
+      "db": "@DIR@/oc.db",
+      "cwd": "\\\\?\\C:\\USERS\\foo\\proj\\",
+      "platform": "win32",
+      "since": 0
+     }
+    },
+    {
+     "sessionIn": {
+      "db": "@DIR@/oc.db",
+      "cwd": "c:/users/foo/proj",
+      "platform": "win32",
+      "since": 1765000000041
+     }
+    },
+    {
+     "sessionIn": {
+      "db": "@DIR@/oc.db",
+      "cwd": "C:\\Users\\Foo\\Proj",
+      "platform": "linux",
+      "since": 0
+     }
+    },
+    {
+     "sql": {
+      "db": "oc.db",
+      "exec": "UPDATE session SET time_updated = 1765000000050 WHERE id = 'ses_o1';"
+     }
+    },
+    {
+     "sessionIn": {
+      "db": "@DIR@/oc.db",
+      "cwd": "/work/p",
+      "platform": "linux",
+      "since": 0
+     }
+    },
+    {
+     "sql": {
+      "db": "oc.db",
+      "exec": "UPDATE session SET time_updated = 1765000000030 WHERE id = 'ses_o1';"
+     }
+    },
+    {
+     "sessionIn": {
+      "db": "@DIR@/oc.db",
+      "cwd": "/work/p",
+      "platform": "linux",
+      "since": 0
+     }
+    },
+    {
+     "sessionFor": {
+      "cwd": "/work/p",
+      "since": 0,
+      "db": "@DIR@/oc.db"
+     }
+    },
+    {
+     "sql": {
+      "db": "oc.db",
+      "exec": "INSERT INTO session_v2 VALUES ('ses_n3', NULL, '/work/p', 1765000000060, NULL);"
+     }
+    },
+    {
+     "sessionFor": {
+      "cwd": "/work/p",
+      "since": 0,
+      "db": "@DIR@/oc.db"
+     }
+    },
+    {
+     "sessionFor": {
+      "cwd": "/work/p",
+      "since": 1765000000061,
+      "db": "@DIR@/oc.db"
+     }
+    },
+    {
+     "sessionFor": {
+      "cwd": "",
+      "since": 0,
+      "db": "@DIR@/oc.db"
+     }
+    },
+    {
+     "sql": {
+      "db": "oc.db",
+      "exec": "DROP TABLE session_v2;"
+     }
+    },
+    {
+     "sessionIn": {
+      "db": "@DIR@/oc.db",
+      "cwd": "/work/p",
+      "platform": "linux",
+      "since": 0
+     }
+    },
+    {
+     "sessionFor": {
+      "cwd": "/work/p",
+      "since": 0,
+      "db": "@DIR@/oc.db"
+     }
+    }
+   ]
+  },
+  {
+   "name": "times",
+   "steps": [
+    {
+     "sql": {
+      "db": "oc.db",
+      "exec": "CREATE TABLE session_v2 (id text PRIMARY KEY, parent_id text, directory text NOT NULL, time_updated integer NOT NULL, time_archived integer);\nCREATE TABLE session_message (id text PRIMARY KEY, session_id text NOT NULL, type text NOT NULL, seq integer NOT NULL, time_created integer NOT NULL, time_updated integer NOT NULL, data);\nINSERT INTO session_v2 VALUES ('ses_t1', NULL, '/t', 1765000000000, NULL);\nINSERT INTO session_v2 VALUES ('ses_t2', NULL, '/t', 1765000000000, NULL);\nINSERT INTO session_v2 VALUES ('ses_t3', NULL, '/t', 1765000000000, NULL);\nINSERT INTO session_message VALUES ('a', 'ses_t1', 'user', 10, 1765000000000, 1765000000000, '{\"text\": \"frac\", \"time\": {\"created\": 1.7}}');\nINSERT INTO session_message VALUES ('b', 'ses_t1', 'user', 20, 1765000000000, 1765000000000, '{\"text\": \"neg\", \"time\": {\"created\": -1.5}}');\nINSERT INTO session_message VALUES ('c', 'ses_t1', 'user', 30, 1765000000000, 1765000000000, '{\"text\": \"old\", \"time\": {\"created\": -62198755200001}}');\nINSERT INTO session_message VALUES ('d', 'ses_t1', 'user', 40, 1765000000000, 1765000000000, '{\"text\": \"far\", \"time\": {\"created\": 8640000000000000.0}}');\nINSERT INTO session_message VALUES ('e', 'ses_t1', 'user', 50, 1765000000000, 1765000000000, '{\"text\": \"farneg\", \"time\": {\"created\": -8640000000000000.0}}');\nINSERT INTO session_message VALUES ('f', 'ses_t1', 'user', 60, 1765000000000, 1765000000000, '{\"text\": \"y10k\", \"time\": {\"created\": 253402300800000}}');\nINSERT INTO session_message VALUES ('g', 'ses_t1', 'user', 70, 1765000000000, 1765000000000, '{\"text\": \"str\", \"time\": {\"created\": \"2025-01-01\"}}');\nINSERT INTO session_message VALUES ('h', 'ses_t1', 'user', 80, 1765000000000, 1765000000000, '{\"text\": \"none\"}');\nINSERT INTO session_message VALUES ('i', 'ses_t1', 'user', 90, 1765000000000, 1765000000000, '{\"text\": \"time not obj\", \"time\": 5}');\nINSERT INTO session_message VALUES ('j', 'ses_t2', 'user', 100, 1765000000000, 1765000000000, '{\"text\": \"too far\", \"time\": {\"created\": 8640000000000001.0}}');\nINSERT INTO session_message VALUES ('k', 'ses_t3', 'assistant', 110, 1765000000000, 1765000000000, '{\"time\": {\"created\": 1765000000000}, \"content\": [{\"type\": \"tool\", \"id\": \"c\", \"name\": \"bash\", \"state\": {\"status\": \"completed\"}, \"time\": {\"completed\": 1e+300}}]}');"
+     }
+    },
+    {
+     "lines": {
+      "db": "@DIR@/oc.db",
+      "id": "ses_t1"
+     }
+    },
+    {
+     "lines": {
+      "db": "@DIR@/oc.db",
+      "id": "ses_t2"
+     }
+    },
+    {
+     "lines": {
+      "db": "@DIR@/oc.db",
+      "id": "ses_t3"
+     }
+    },
+    {
+     "copy": {
+      "id": "ses_t2",
+      "db": "@DIR@/oc.db",
+      "dir": "@DIR@/cp"
+     }
+    },
+    {
+     "cat": "cp/ses_t2.jsonl"
+    }
+   ]
+  },
+  {
+   "name": "databases that are not there",
+   "steps": [
+    {
+     "lines": {
+      "db": "@DIR@/missing.db",
+      "id": "ses_a"
+     }
+    },
+    {
+     "copy": {
+      "id": "ses_a",
+      "db": "@DIR@/missing.db",
+      "dir": "@DIR@/cp"
+     }
+    },
+    {
+     "sessionIn": {
+      "db": "@DIR@/missing.db",
+      "cwd": "/x",
+      "platform": "linux",
+      "since": 0
+     }
+    },
+    {
+     "sessionFor": {
+      "cwd": "/x",
+      "since": 0,
+      "db": "@DIR@/missing.db"
+     }
+    },
+    {
+     "write": {
+      "path": "junk.db",
+      "text": "this is not a database at all, just text that is long enough to have a headerthis is not a database at all, just text that is long enough to have a headerthis is not a database at all, just text that is long enough to have a header"
+     }
+    },
+    {
+     "lines": {
+      "db": "@DIR@/junk.db",
+      "id": "ses_a"
+     }
+    },
+    {
+     "copy": {
+      "id": "ses_a",
+      "db": "@DIR@/junk.db",
+      "dir": "@DIR@/cp"
+     }
+    },
+    {
+     "sessionIn": {
+      "db": "@DIR@/junk.db",
+      "cwd": "/x",
+      "platform": "linux",
+      "since": 0
+     }
+    },
+    {
+     "sessionFor": {
+      "cwd": "/x",
+      "since": 0,
+      "db": "@DIR@/junk.db"
+     }
+    },
+    {
+     "write": {
+      "path": "empty.db",
+      "text": ""
+     }
+    },
+    {
+     "lines": {
+      "db": "@DIR@/empty.db",
+      "id": "ses_a"
+     }
+    },
+    {
+     "sessionIn": {
+      "db": "@DIR@/empty.db",
+      "cwd": "/x",
+      "platform": "linux",
+      "since": 0
+     }
+    },
+    {
+     "mkdir": {
+      "path": "dir.db"
+     }
+    },
+    {
+     "lines": {
+      "db": "@DIR@/dir.db",
+      "id": "ses_a"
+     }
+    },
+    {
+     "copy": {
+      "id": "ses_a",
+      "db": "@DIR@/dir.db",
+      "dir": "@DIR@/cp"
+     }
+    },
+    {
+     "sessionIn": {
+      "db": "@DIR@/dir.db",
+      "cwd": "/x",
+      "platform": "linux",
+      "since": 0
+     }
+    },
+    {
+     "sql": {
+      "db": "other.db",
+      "exec": "CREATE TABLE other (x);"
+     }
+    },
+    {
+     "lines": {
+      "db": "@DIR@/other.db",
+      "id": "ses_a"
+     }
+    },
+    {
+     "sessionIn": {
+      "db": "@DIR@/other.db",
+      "cwd": "/x",
+      "platform": "linux",
+      "since": 0
+     }
+    },
+    {
+     "sql": {
+      "db": "odd.db",
+      "exec": "CREATE TABLE session (id text);\nCREATE TABLE message (id text);\nCREATE TABLE part (id text);"
+     }
+    },
+    {
+     "lines": {
+      "db": "@DIR@/odd.db",
+      "id": "ses_a"
+     }
+    },
+    {
+     "sessionIn": {
+      "db": "@DIR@/odd.db",
+      "cwd": "/x",
+      "platform": "linux",
+      "since": 0
+     }
+    },
+    {
+     "cat": "cp"
+    }
+   ]
+  },
+  {
+   "name": "a database in WAL mode",
+   "steps": [
+    {
+     "sql": {
+      "db": "oc.db",
+      "exec": "PRAGMA journal_mode=WAL;\nCREATE TABLE session_v2 (id text PRIMARY KEY, parent_id text, directory text NOT NULL, time_updated integer NOT NULL, time_archived integer);\nCREATE TABLE session_message (id text PRIMARY KEY, session_id text NOT NULL, type text NOT NULL, seq integer NOT NULL, time_created integer NOT NULL, time_updated integer NOT NULL, data);\nINSERT INTO session_v2 VALUES ('ses_W', NULL, '/w', 1765000000000, NULL);\nINSERT INTO session_message VALUES ('w1', 'ses_W', 'user', 10, 1765000000000, 1765000000000, '{\"text\": \"in wal\", \"time\": {\"created\": 1765000000000}}');"
+     }
+    },
+    {
+     "lines": {
+      "db": "@DIR@/oc.db",
+      "id": "ses_W"
+     }
+    },
+    {
+     "copy": {
+      "id": "ses_W",
+      "db": "@DIR@/oc.db",
+      "dir": "@DIR@/cp"
+     }
+    },
+    {
+     "sessionFor": {
+      "cwd": "/w",
+      "since": 0,
+      "db": "@DIR@/oc.db"
+     }
+    },
+    {
+     "sql": {
+      "db": "oc.db",
+      "exec": "INSERT INTO session_message VALUES ('w2', 'ses_W', 'user', 20, 1765000000000, 1765000000000, '{\"text\": \"second\", \"time\": {\"created\": 1765000000001}}');\nINSERT INTO session_v2 VALUES ('ses_W2', NULL, '/w', 1765000000005, NULL);"
+     }
+    },
+    {
+     "copy": {
+      "id": "ses_W",
+      "db": "@DIR@/oc.db",
+      "dir": "@DIR@/cp"
+     }
+    },
+    {
+     "cat": "cp/ses_W.jsonl"
+    },
+    {
+     "sessionFor": {
+      "cwd": "/w",
+      "since": 0,
+      "db": "@DIR@/oc.db"
+     }
+    },
+    {
+     "rm": "oc.db"
+    },
+    {
+     "copy": {
+      "id": "ses_W",
+      "db": "@DIR@/oc.db",
+      "dir": "@DIR@/cp"
+     }
+    },
+    {
+     "sessionFor": {
+      "cwd": "/w",
+      "since": 0,
+      "db": "@DIR@/oc.db"
+     }
+    }
+   ]
+  },
+  {
+   "name": "tab starts",
+   "steps": [
+    {
+     "tabs": {
+      "born": 1000,
+      "settle": 15000,
+      "slack": 2000,
+      "kind": "opencode"
+     }
+    },
+    {
+     "since": {
+      "pane": "p1",
+      "agent": "opencode",
+      "now": 5000
+     }
+    },
+    {
+     "since": {
+      "pane": "p1",
+      "agent": "opencode",
+      "now": 99000
+     }
+    },
+    {
+     "since": {
+      "pane": "p2",
+      "agent": "opencode",
+      "now": 16000
+     }
+    },
+    {
+     "since": {
+      "pane": "p3",
+      "agent": "opencode",
+      "now": 15999
+     }
+    },
+    {
+     "since": {
+      "pane": "p2",
+      "agent": "claude",
+      "now": 17000
+     }
+    },
+    {
+     "since": {
+      "pane": "p2",
+      "agent": null,
+      "now": 17000
+     }
+    },
+    {
+     "since": {
+      "pane": "p2",
+      "agent": "opencode",
+      "now": 30000
+     }
+    },
+    {
+     "sinceN": {
+      "prefix": "q",
+      "n": 260,
+      "agent": "opencode",
+      "now": 40000
+     }
+    },
+    {
+     "since": {
+      "pane": "p1",
+      "agent": "opencode",
+      "now": 50000
+     }
+    },
+    {
+     "since": {
+      "pane": "p3",
+      "agent": "opencode",
+      "now": 50000
+     }
+    },
+    {
+     "since": {
+      "pane": "q259",
+      "agent": "opencode",
+      "now": 60000
+     }
+    },
+    {
+     "since": {
+      "pane": "q0",
+      "agent": "opencode",
+      "now": 60000
+     }
+    },
+    {
+     "since": {
+      "pane": "q10",
+      "agent": "opencode",
+      "now": 60000
+     }
+    },
+    {
+     "tabs": {
+      "born": 0,
+      "settle": 10,
+      "slack": 3,
+      "kind": "grok"
+     }
+    },
+    {
+     "since": {
+      "pane": "g",
+      "agent": "grok",
+      "now": 9
+     }
+    },
+    {
+     "since": {
+      "pane": "h",
+      "agent": "grok",
+      "now": 10.5
+     }
+    },
+    {
+     "since": {
+      "pane": "g",
+      "agent": "opencode",
+      "now": 20
+     }
+    },
+    {
+     "since": {
+      "pane": "g",
+      "agent": "grok",
+      "now": 20
+     }
+    }
+   ]
+  }
+ ]
+}

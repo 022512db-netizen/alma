@@ -26,12 +26,15 @@ import (
 // written to a copy the chat follows as it follows Claude Code's file; the
 // copy only grows, so the byte offsets the chat holds stay good.
 
-// GrokLine is one transcript line and what it stands for: Key is the same
-// however often the session is read.
-type GrokLine struct {
+// CopyLine is one transcript line of a copy (Grok's, OpenCode's) and what
+// it stands for: Key is the same however often the session is read.
+type CopyLine struct {
 	Key  string
 	Line *jsonx.Object
 }
+
+// GrokLine is a line of a Grok Build session's copy.
+type GrokLine = CopyLine
 
 // GrokHome is grokHome: $GROK_HOME (env, trimmed) when absolute, else
 // home/.grok.
@@ -428,14 +431,38 @@ func (m *jsMapCache[V]) set(k string, v V) {
 }
 
 // trim deletes the first key once there are more than 64.
-func (m *jsMapCache[V]) trim() {
-	if len(m.keys) > 64 {
-		delete(m.vals, m.keys[0])
-		m.keys = m.keys[1:]
+func (m *jsMapCache[V]) trim() { m.trimTo(64) }
+
+// trimTo deletes the first key once there are more than n, and gives it.
+func (m *jsMapCache[V]) trimTo(n int) (string, V, bool) {
+	var zero V
+	if len(m.keys) <= n {
+		return "", zero, false
+	}
+	k := m.keys[0]
+	v := m.vals[k]
+	delete(m.vals, k)
+	m.keys = m.keys[1:]
+	return k, v, true
+}
+
+// del is Map.delete.
+func (m *jsMapCache[V]) del(k string) {
+	if _, ok := m.vals[k]; !ok {
+		return
+	}
+	delete(m.vals, k)
+	for i, x := range m.keys {
+		if x == k {
+			m.keys = append(m.keys[:i:i], m.keys[i+1:]...)
+			break
+		}
 	}
 }
 
-type grokWritten struct {
+// copyWritten is what a copy has: its size when last seen and the keys of
+// its lines.
+type copyWritten struct {
 	size int
 	keys map[string]bool
 }
@@ -445,7 +472,7 @@ var (
 	// to date: the TypeScript does each call in one go.
 	grokMu     sync.Mutex
 	grokStamps jsMapCache[string]       // each session's files as last read, by copy
-	grokSeen   jsMapCache[*grokWritten] // what each copy has, by file
+	grokSeen   jsMapCache[*copyWritten] // what each copy has, by file
 	grokInDir  jsMapCache[grokFound]    // grokSessionFor's lookups
 )
 
@@ -470,12 +497,14 @@ func grokStampOf(dir string) (string, bool) {
 	return chat + "/" + st("rewind_points.jsonl"), true
 }
 
-func grokKeysOf(file string) *grokWritten {
+// copyKeysOf is keysOf: what the copy file has, read again only when its
+// size changed since seen; nil when it can't be read.
+func copyKeysOf(file string, seen *jsMapCache[*copyWritten]) *copyWritten {
 	b, err := os.ReadFile(file)
 	if err != nil {
 		return nil
 	}
-	if known, ok := grokSeen.get(file); ok && known.size == len(b) {
+	if known, ok := seen.get(file); ok && known.size == len(b) {
 		return known
 	}
 	keys := map[string]bool{}
@@ -491,10 +520,66 @@ func grokKeysOf(file string) *grokWritten {
 			keys[k] = true
 		}
 	}
-	out := &grokWritten{size: len(b), keys: keys}
-	grokSeen.set(file, out)
-	grokSeen.trim()
+	out := &copyWritten{size: len(b), keys: keys}
+	seen.set(file, out)
+	seen.trim()
 	return out
+}
+
+// syncCopy brings a copy up to lines: written whole (through a temp file)
+// when it can't be read, else the lines it lacks added at its end.
+func syncCopy(file, dir string, lines []CopyLine, seen *jsMapCache[*copyWritten]) bool {
+	have := copyKeysOf(file, seen)
+	if have == nil {
+		if err := os.MkdirAll(dir, 0o777); err != nil {
+			return false
+		}
+		var b strings.Builder
+		for i, l := range lines {
+			if i > 0 {
+				b.WriteByte('\n')
+			}
+			b.WriteString(jsonx.MarshalString(l.Line))
+		}
+		text := b.String()
+		if text != "" {
+			text += "\n"
+		}
+		tmp := file + "." + strconv.Itoa(os.Getpid()) + ".tmp"
+		if err := os.WriteFile(tmp, []byte(text), 0o666); err != nil {
+			return false
+		}
+		return os.Rename(tmp, file) == nil
+	}
+	var add []CopyLine
+	for _, l := range lines {
+		if !have.keys[l.Key] {
+			add = append(add, l)
+		}
+	}
+	if len(add) == 0 {
+		return true
+	}
+	var b strings.Builder
+	for _, l := range add {
+		b.WriteString(jsonx.MarshalString(l.Line))
+		b.WriteByte('\n')
+	}
+	text := b.String()
+	f, err := os.OpenFile(file, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o666)
+	if err != nil {
+		return false
+	}
+	_, werr := f.WriteString(text)
+	cerr := f.Close()
+	if werr != nil || cerr != nil {
+		return false
+	}
+	for _, l := range add {
+		have.keys[l.Key] = true
+	}
+	have.size += len(text)
+	return true
 }
 
 // GrokHistoryCopy is grokHistoryCopy: a transcript-shaped copy of a Grok
@@ -522,57 +607,8 @@ func GrokHistoryCopy(id, sessions, dir string) (string, bool) {
 	}
 	grokStamps.set(file, stamp)
 	grokStamps.trim()
-	have := grokKeysOf(file)
-	if have == nil {
-		if err := os.MkdirAll(dir, 0o777); err != nil {
-			return "", false
-		}
-		var b strings.Builder
-		for i, l := range lines {
-			if i > 0 {
-				b.WriteByte('\n')
-			}
-			b.WriteString(jsonx.MarshalString(l.Line))
-		}
-		text := b.String()
-		if text != "" {
-			text += "\n"
-		}
-		tmp := file + "." + strconv.Itoa(os.Getpid()) + ".tmp"
-		if err := os.WriteFile(tmp, []byte(text), 0o666); err != nil {
-			return "", false
-		}
-		if err := os.Rename(tmp, file); err != nil {
-			return "", false
-		}
-		return file, true
-	}
-	var add []GrokLine
-	for _, l := range lines {
-		if !have.keys[l.Key] {
-			add = append(add, l)
-		}
-	}
-	if len(add) > 0 {
-		var b strings.Builder
-		for _, l := range add {
-			b.WriteString(jsonx.MarshalString(l.Line))
-			b.WriteByte('\n')
-		}
-		text := b.String()
-		f, err := os.OpenFile(file, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o666)
-		if err != nil {
-			return "", false
-		}
-		_, werr := f.WriteString(text)
-		cerr := f.Close()
-		if werr != nil || cerr != nil {
-			return "", false
-		}
-		for _, l := range add {
-			have.keys[l.Key] = true
-		}
-		have.size += len(text)
+	if !syncCopy(file, dir, lines, &grokSeen) {
+		return "", false
 	}
 	return file, true
 }
