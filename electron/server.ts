@@ -42097,6 +42097,15 @@ ${result.logs}
             conversationFile: (threadId, name) =>
                 writeConversationFile(conversationSnapshotDir(), threadId, databaseService.getActivePathMessages(threadId), Date.now(), name),
             recentUserText: threadId => latestUserText(databaseService.getActivePathMessages(threadId)),
+            uiLanguage: () => {
+                try {
+                    const raw = databaseService.getSettings()?.settingsData;
+                    const lang = (typeof raw === 'string' ? JSON.parse(raw) : raw)?.general?.language;
+                    return typeof lang === 'string' ? lang : null;
+                } catch {
+                    return null;
+                }
+            },
             // One synchronous read-check-write (better-sqlite3), so a reaction
             // the user adds at the same moment is never overwritten.
             ackMessage: (messageId, emoji) => {

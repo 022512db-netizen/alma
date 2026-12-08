@@ -606,8 +606,16 @@ func (a *Agent) finishRunLocked(ctx context.Context, run *jsonx.Object, status s
 	a.notifyLocked(ctx, said, meta, obj("title", "Alma", "body", Clip(said, 140)), "run:"+jsonx.ToString(rid), run.Val("replyTo"))
 }
 
-// speaksCJKLocked: the user's latest words, else the hint.
+// speaksCJKLocked: Settings → General → Language when it names one, else
+// the user's latest words, else the hint. An English app whose main chat
+// once held a Chinese word, or a task named in Chinese, got "「…」没弄成"
+// (Discord: humorce).
 func (a *Agent) speaksCJKLocked(ctx context.Context, hint string) bool {
+	if h, ok := a.host.(interface{ UILanguage(context.Context) string }); ok {
+		if zh, set := uiLanguageIsChinese(h.UILanguage(ctx)); set {
+			return zh
+		}
+	}
 	latest := ""
 	if main := a.mainThreadIDLocked(ctx); main != "" {
 		latest = a.host.RecentUserText(ctx, main)
@@ -1938,4 +1946,15 @@ func (a *Agent) syncCheckIn(ctx context.Context, s Settings, main string) error 
 	a.save()
 	a.mu.Unlock()
 	return nil
+}
+
+// uiLanguageIsChinese reads general.language: set false for "", auto or
+// system (follow the words); a Chinese tag is zh, any other tag is not.
+func uiLanguageIsChinese(tag string) (zh, set bool) {
+	l := strings.ToLower(strings.TrimSpace(tag))
+	switch l {
+	case "", "auto", "system":
+		return false, false
+	}
+	return l == "zh" || strings.HasPrefix(l, "zh-") || strings.HasPrefix(l, "zh_"), true
 }

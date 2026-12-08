@@ -1767,6 +1767,13 @@ func New(cfg Config) *Server {
 			DB:       s.DB,
 			Settings: s.Settings.Stored,
 			Node:     s.Bridge.Cron,
+			PickModel: func(ctx context.Context) string {
+				m, why := s.automatedTurnModel(ctx, s.DB(), "", "CronService", "", nil)
+				if why != "" {
+					log.Printf("[CronService] no fallback model: %s", why)
+				}
+				return m
+			},
 			Notify: func() {
 				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 				defer cancel()

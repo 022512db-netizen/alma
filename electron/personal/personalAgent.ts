@@ -254,6 +254,8 @@ export interface PersonalHost {
     broadcast(type: string, data: unknown): void;
     /** The user's latest words in a thread (to answer in their language). */
     recentUserText?(threadId: string): string | null;
+    /** Settings → General → Language (`zh`, `en`, `auto`…), null when unread. */
+    uiLanguage?(): string | null;
     /** The user message a message in `threadId` answers (replyTarget.ts), or null. */
     replyTarget?(threadId: string, opts: ReplyTargetOptions): ChatMessageReplyTo | null;
     /** Mark an existing message as a reply (metadata.replyTo). */
@@ -1716,8 +1718,21 @@ export class PersonalAgent implements PersonalAgentApi {
         );
     }
 
-    /** Whether to talk to the user in Chinese/Japanese/Korean: their latest words, else the hint. */
+    /**
+     * Whether to talk to the user in Chinese: Settings → General → Language
+     * when it names one, else their latest words, else the hint. An English
+     * app whose main chat once held a Chinese word got "「…」没弄成"
+     * (Discord: humorce).
+     */
     private speaksCJK(hint = ''): boolean {
+        let ui: string | null = null;
+        try {
+            ui = this.host?.uiLanguage ? this.host.uiLanguage() : null;
+        } catch {
+            ui = null;
+        }
+        const tag = (ui ?? '').trim().toLowerCase();
+        if (tag && tag !== 'auto' && tag !== 'system') return tag === 'zh' || tag.startsWith('zh-') || tag.startsWith('zh_');
         const main = this.mainThreadId();
         let latest: string | null = null;
         try {

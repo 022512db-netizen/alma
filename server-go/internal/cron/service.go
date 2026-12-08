@@ -41,6 +41,13 @@ type Service struct {
 	// Node calls POST /__alma_go/cron with body; long lifts the bridge's
 	// 10 s timeout (deliveries).
 	Node func(ctx context.Context, body any, long bool) (any, error)
+	// PickModel is the model for a run neither the job nor chat.defaultModel
+	// names: the automated-turn chain (a recent thread's model, the first
+	// enabled one). Most people never set a default model, since every chat
+	// sends the composer's, and the editor has no model field, so without
+	// it every run failed with "No model configured" (Discord: humorce).
+	// nil or "" keeps that failure.
+	PickModel func(ctx context.Context) string
 	// GoOps answers an op in Go before Node is asked (G10, internal/cronops);
 	// handled=false, or a nil GoOps (the kill switch), asks Node.
 	GoOps func(op string, body *jsonx.Object) (out *jsonx.Object, handled bool, err error)

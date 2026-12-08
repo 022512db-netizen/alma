@@ -1,8 +1,10 @@
 package cron
 
 import (
+	"context"
 	"fmt"
 	"log"
+	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
@@ -132,6 +134,19 @@ func (s *Service) createThread(title string, model any, workspaceID any, metadat
 	return id, nil
 }
 
+// pickModel is PickModel's answer, or nil.
+func (s *Service) pickModel() any {
+	if s.PickModel == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if m := s.PickModel(ctx); m != "" {
+		return m
+	}
+	return nil
+}
+
 func (s *Service) executeIsolated(t *task, job any, retryCount int) error {
 	if !s.wsConnect(t) {
 		return fmt.Errorf("WebSocket not connected")
@@ -142,6 +157,9 @@ func (s *Service) executeIsolated(t *task, job any, retryCount int) error {
 	model := get(payload, "model")
 	if !truthy(model) {
 		model = get(get(s.readSettings(), "chat"), "defaultModel")
+	}
+	if !truthy(model) {
+		model = s.pickModel()
 	}
 	if !truthy(model) {
 		return fmt.Errorf("No model configured")
@@ -213,6 +231,9 @@ func (s *Service) executeMainSession(t *task, job any, retryCount int) error {
 		return fmt.Errorf("Thread %s not found", tid)
 	}
 	model := get(prep, "model")
+	if !truthy(model) {
+		model = s.pickModel()
+	}
 	if !truthy(model) {
 		return fmt.Errorf("No model configured for main session cron job")
 	}

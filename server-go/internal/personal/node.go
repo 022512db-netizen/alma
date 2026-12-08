@@ -13,6 +13,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/cron"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/toolmodel"
 )
 
 // NodeBridgePath is where Node's GoPersonalAgent (electron/personal/
@@ -269,6 +270,23 @@ func (h *NodeHost) StateChanged(snapshot *jsonx.Object) {
 		return
 	}
 	go h.quick(context.Background(), "stateChanged", "snapshot", snapshot)
+}
+
+// UILanguage is Settings → General → Language, "" when unread.
+func (h *NodeHost) UILanguage(ctx context.Context) string {
+	if h.DB == nil {
+		return ""
+	}
+	db := h.DB()
+	if db == nil {
+		return ""
+	}
+	v, err := toolmodel.Setting(db, "general", "language")
+	if err != nil {
+		return ""
+	}
+	s, _ := v.(string)
+	return s
 }
 
 func (h *NodeHost) RecentUserText(ctx context.Context, threadID string) string {

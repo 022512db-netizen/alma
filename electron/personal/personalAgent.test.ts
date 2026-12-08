@@ -597,6 +597,13 @@ describe('PersonalAgent', () => {
         expect(pushes).toEqual(['Alma']);
     });
 
+    it('an app set to English says a failure in English even when the main chat holds Chinese (Discord: humorce)', async () => {
+        const { agent, posted } = setup({ recentUserText: () => '帮我看看机票', uiLanguage: () => 'en' });
+        const failed = await agent.dispatch({ title: '机票', task: 'y' });
+        agent.onThreadEvent('generation_error', { threadId: failed.threadId!, error: 'No model configured' });
+        expect(posted[0].text).toMatch(/^I couldn't finish “机票”: No model configured/);
+    });
+
     it('a user-stopped run ends instead of staying running, silently', async () => {
         const { agent, posted } = setup();
         const run = await agent.dispatch({ title: 'Draft', task: 'Write it' });
