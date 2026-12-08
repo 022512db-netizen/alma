@@ -223,6 +223,13 @@ private fun SessionSettings(live: ScreenLiveModel) {
         // switch is (it was only in Settings, Discord: deepdream).
         val fitError = ScreenFitPhone.error
         if (ScreenFitPhone.on && fitError != null) T(fitError, IosFont.footnote, SecondaryInk, Modifier.padding(bottom = 4.dp))
+        val privacy = live.privacyScreen
+        if (ScreenPrivacy.offered(privacy)) {
+            ToggleRow("Privacy screen", ScreenPrivacy.shownOn(ScreenPrivacyScreen.on, privacy), "screen.session.privacyScreen") {
+                Haptics.selection(); live.setPrivacyScreen(it)
+            }
+            if (privacy == ScreenPrivacy.DISMISSED) T("Turned off at the computer", IosFont.footnote, SecondaryInk, Modifier.padding(bottom = 4.dp))
+        }
         if (live.hasPicture) {
             T("Quality", IosFont.subheadline.semibold, Theme.Text.primary, Modifier.padding(top = 8.dp, bottom = 4.dp))
             ScreenQuality.entries.forEach { q ->

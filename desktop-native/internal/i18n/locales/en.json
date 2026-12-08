@@ -3847,6 +3847,8 @@
         "uninstall": "Uninstall"
     },
     "phone": {
+        "privacyCurtain": "In use remotely with Alma",
+        "privacyCurtainHint": "Hold Esc to show the screen",
         "drawer": {
             "pinned": "Pinned",
             "today": "Today",

@@ -3803,6 +3803,8 @@
         "uninstall": "アンインストール"
     },
     "phone": {
+        "privacyCurtain": "Alma でリモート操作中",
+        "privacyCurtainHint": "Esc を長押しすると画面を表示します",
         "drawer": {
             "pinned": "ピン留め",
             "today": "今日",

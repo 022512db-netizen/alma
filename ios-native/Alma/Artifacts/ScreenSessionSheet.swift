@@ -353,17 +353,31 @@ private struct ScreenSessionSettings: View {
     @AppStorage(ScreenLiveModel.naturalScrollKey) private var naturalScroll = true
     @AppStorage(ScreenLiveModel.fitPhoneKey) private var fitPhone = ScreenLiveModel.fitPhoneDefault
     @AppStorage(ScreenLiveModel.fitPhoneErrorKey) private var fitPhoneError: String?
+    @AppStorage(ScreenLiveModel.privacyScreenKey) private var privacyScreen = false
 
     var body: some View {
         Form {
             Section {
                 Toggle("Fit to phone screen", isOn: $fitPhone)
                 Toggle("Natural scrolling", isOn: $naturalScroll)
+                if live.privacy.offered {
+                    Toggle("Privacy screen", isOn: Binding(
+                        get: { live.privacy.shown(choice: privacyScreen) },
+                        set: { Haptics.selection(); live.setPrivacyScreen($0) }
+                    ))
+                    .accessibilityIdentifier("screen.session.privacyScreen")
+                }
             } footer: {
                 // Why the picture went back to the Mac's own display, where
                 // the switch is (it was only in Settings, Discord: deepdream).
-                if fitPhone, let fitPhoneError {
-                    Text(fitPhoneError).foregroundStyle(Theme.Palette.foreground2)
+                let fitError = fitPhone ? fitPhoneError : nil
+                let lifted = live.privacy.offered && live.privacy.state == .dismissed
+                if fitError != nil || lifted {
+                    VStack(alignment: .leading, spacing: 4) {
+                        if let fitError { Text(fitError) }
+                        if lifted { Text("Turned off at the computer") }
+                    }
+                    .foregroundStyle(Theme.Palette.foreground2)
                 }
             }
             .tint(.green)

@@ -16,6 +16,7 @@
  */
 
 import { sessionEnvFrom } from './screen-linux-session';
+import { parsePrivacyReply, type PrivacyReply } from './screen-privacy';
 import type { HeadlessCaptureOptions } from './services/windowCaptureService';
 
 interface CaptureNativeHost {
@@ -237,6 +238,15 @@ export async function nativeScreenUnlock(password: string): Promise<'unlocked' |
     const outcome = b?.outcome;
     if (outcome === 'unlocked' || outcome === 'not_locked' || outcome === 'still_locked') return outcome;
     throw new NativeScreenError('The Alma app gave no answer to the unlock');
+}
+
+/**
+ * The privacy screen over the computer's monitors (POST <url>/screen/privacy,
+ * sl_privacy.go): up for ttlMs past this ask, or down.
+ */
+export async function nativeScreenPrivacy(on: boolean, ttlMs: number): Promise<PrivacyReply> {
+    const res = await nativeScreenPost('/screen/privacy', { on, ttlMs }, 8_000);
+    return parsePrivacyReply(await res.json().catch(() => null));
 }
 
 /** Locks the session (POST <url>/screen/lock). */

@@ -3846,6 +3846,8 @@
         "uninstall": "卸载"
     },
     "phone": {
+        "privacyCurtain": "Alma 远程控制中",
+        "privacyCurtainHint": "按住 Esc 显示屏幕",
         "drawer": {
             "pinned": "置顶",
             "today": "今天",

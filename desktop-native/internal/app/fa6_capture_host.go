@@ -172,6 +172,8 @@ func (a *App) fa6CapServe(h *fa6CapHost) error {
 	mux.HandleFunc("GET /sources", slSources)
 	// The phone's view of a Windows computer (sl_winscreen.go).
 	slwRoutes(mux)
+	// The privacy screen over the computer's monitors (sl_privacy.go).
+	slpRoutes(mux)
 	srv := &http.Server{
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Alma-Capture-Token")), []byte(h.token)) != 1 {
@@ -187,6 +189,7 @@ func (a *App) fa6CapServe(h *fa6CapHost) error {
 		<-a.ctx.Done()
 		srv.Close()
 		a.fa6KeepAwakeSet(nil)
+		slpManager().close()
 		fa6CapHosts.Delete(a)
 	}()
 	return nil

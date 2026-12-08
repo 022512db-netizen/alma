@@ -372,6 +372,12 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
     var macChrome: ScreenMacChrome? by mutableStateOf(null)
         private set
     private var macChromeAsked = false
+    /** The privacy screen on the computer's own monitors, as its status
+     *  says: "off", "on", "dismissed" (lifted at the computer) or
+     *  "unsupported"; null from a computer without it (ScreenPrivacy). */
+    var privacyScreen: String? by mutableStateOf(null)
+        private set
+    private val privacy = ScreenPrivacy()
     /** The video preset (Airhand's presets): a ceiling on pixels, frames
      *  and bits. Kept across launches; switched live. */
     var quality: ScreenQuality by mutableStateOf(ScreenQuality.of(Defaults.string(ScreenQuality.KEY)))
@@ -775,6 +781,8 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
         typeToUnlock = false
         macChrome = null
         macChromeAsked = false
+        privacyScreen = null
+        privacy.reconnected()
         socketLoop = app.scope.launch {
             // "Fit to phone screen" switched in Settings while the screen is open.
             launch { androidx.compose.runtime.snapshotFlow { ScreenFitPhone.on to ScreenFitPhone.size }.collect { syncPhoneDisplay() } }
@@ -787,6 +795,7 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
                     connected = true
                     connectedAt = android.os.SystemClock.elapsedRealtime()
                     phoneFit.sent = null
+                    privacy.reconnected()
                     lastError = null
                     attempt = 0
                     freeze.reset(connectedAt)
@@ -953,6 +962,9 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
                 applyWindowStatus(json)
                 json["macChrome"]?.let(ScreenMacChrome::from)?.let { macChrome = it }
                 if (bound) syncMacChrome()
+                val (privacyState, raisePrivacy) = privacy.status(json["privacyScreen"]?.string, ScreenPrivacyScreen.on)
+                privacyScreen = privacyState
+                if (raisePrivacy) sendOnSocket(JsonValue.of("type" to "privacy_screen", "on" to true))
                 // A clean status clears a complaint from before, such as the
                 // ask to approve sharing, so it isn't shown as a failure later.
                 lastError = json["error"]?.string ?: (if (bound) null else lastError)
@@ -1882,6 +1894,14 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
         if (dock != null) { Defaults.set(MAC_DOCK_KEY, dock); fields.add("dock" to dock) }
         macChrome?.let { c -> macChrome = c.copy(menuBar = menuBar ?: c.menuBar, dock = dock ?: c.dock) }
         sendOnSocket(JsonValue.of(*fields.toTypedArray()))
+    }
+
+    /** The privacy screen from the Session sheet: kept, and told now. Turned
+     *  on after it was lifted at the computer, it simply goes up again. */
+    fun setPrivacyScreen(on: Boolean) {
+        ScreenPrivacyScreen.set(on)
+        privacyScreen = privacy.flipped(privacyScreen, on)
+        sendOnSocket(JsonValue.of("type" to "privacy_screen", "on" to on))
     }
 
     private fun syncMacChrome() {

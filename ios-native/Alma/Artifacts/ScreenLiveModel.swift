@@ -289,6 +289,54 @@ enum ScreenPickerHost: Sendable {
     case fullScreen
 }
 
+/// "Privacy screen": the computer's own monitors go black while the phone
+/// is on it, the phone still sees the desktop. The status says where the
+/// curtain is; nil (no `privacyScreen`) is a computer without it.
+enum ScreenPrivacyState: String, Equatable {
+    case off, on
+    /// Someone at the computer lifted it (held Esc).
+    case dismissed
+    /// This computer can't do it.
+    case unsupported
+}
+
+/// The phone's side of the curtain on one socket: what the computer said,
+/// and whether the phone's choice was told yet. Told once a connection,
+/// then only when the switch flips: the computer answers with a status,
+/// and asking on every status would put the curtain straight back up
+/// after someone at the computer lifted it.
+struct ScreenPrivacyScreen: Equatable {
+    var state: ScreenPrivacyState?
+    var asked = false
+
+    /// The computer can put the curtain up: the switch is shown.
+    var offered: Bool { state != nil && state != .unsupported }
+
+    /// The switch reads off while someone at the computer has it lifted.
+    func shown(choice: Bool) -> Bool { choice && state != .dismissed }
+
+    /// A new socket: tell the choice again on its first status.
+    mutating func reconnected() { asked = false }
+
+    /// A status's `privacyScreen`: true when the phone should ask for the
+    /// curtain on this connection (its first status that knows of it, the
+    /// choice on). One already lifted at the computer stays lifted.
+    mutating func status(_ raw: String?, choice: Bool) -> Bool {
+        state = raw.flatMap(ScreenPrivacyState.init(rawValue:))
+        guard let state, !asked else { return false }
+        asked = true
+        return choice && state != .unsupported && state != .dismissed
+    }
+
+    /// The switch flipped: the curtain as the phone now expects it, until
+    /// the computer's status says.
+    mutating func flipped(_ on: Bool) {
+        asked = true
+        guard let s = state, s != .unsupported else { return }
+        state = on ? .on : .off
+    }
+}
+
 @MainActor @Observable
 final class ScreenLiveModel: Identifiable {
     private unowned let app: AppModel
@@ -317,6 +365,8 @@ final class ScreenLiveModel: Identifiable {
     /// sheet's switches); nil where the Mac can't say (Windows, Linux).
     private(set) var macChrome: ScreenMacChrome?
     @ObservationIgnored private var macChromeAsked = false
+    /// The computer's monitors blacked out while the phone is on it.
+    private(set) var privacy = ScreenPrivacyScreen()
     /// The room last told the Mac to make its display at ("Fit to phone
     /// screen"): what the picture's container measured, less the bars.
     private(set) var phoneCanvasTold: CGSize?
@@ -1143,6 +1193,7 @@ final class ScreenLiveModel: Identifiable {
                     connectedAt = Date()
                     phoneFit.sent = nil
                     macChromeAsked = false
+                    privacy.reconnected()
                     lastError = nil
                     attempt = 0
                     freeze.reset(now: Date())
@@ -1633,6 +1684,9 @@ final class ScreenLiveModel: Identifiable {
             if bound { syncPhoneDisplay() }
             if let c = json["macChrome"].flatMap(ScreenMacChrome.init) { macChrome = c }
             if bound { syncMacChrome() }
+            if privacy.status(json["privacyScreen"]?.string, choice: Self.privacyScreenChoice) {
+                sendOnSocket(["type": "privacy_screen", "on": true])
+            }
             if bound, frame == nil, DevFlags.screenFakeFrame { seedFakeFrame() }
         case "frame":
             guard let b64 = json["data"]?.string, !b64.isEmpty else { return }
@@ -2560,6 +2614,20 @@ final class ScreenLiveModel: Identifiable {
         if let wantMenu { msg["menuBar"] = .bool(wantMenu) }
         if let wantDock { msg["dock"] = .bool(wantDock) }
         sendOnSocket(.object(msg))
+    }
+
+    // MARK: Privacy screen
+
+    static let privacyScreenKey = "screen.privacyScreen"
+    static var privacyScreenChoice: Bool { UserDefaults.standard.bool(forKey: privacyScreenKey) }
+
+    /// Blacks out, or brings back, the computer's own monitors; the choice
+    /// is kept and asked for again each time the phone comes back. On while
+    /// it was lifted at the computer puts it back up.
+    func setPrivacyScreen(_ on: Bool) {
+        UserDefaults.standard.set(on, forKey: Self.privacyScreenKey)
+        privacy.flipped(on)
+        sendOnSocket(["type": "privacy_screen", "on": .bool(on)])
     }
 
     // MARK: The Session sheet's facts

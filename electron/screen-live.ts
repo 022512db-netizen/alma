@@ -96,7 +96,8 @@ import { WindowFits } from './screen-window-fit';
 import { msSinceLastComputerUseAction } from './pip/computerUseActivityClock';
 import { linuxSessionLocked, lockLinuxSession, openLinuxScreen, type LinuxScreen, type ScreenDisplay, type ScreenWindowListing } from './screen-linux';
 import { openWindowsScreen } from './screen-windows';
-import { nativeScreenLock, nativeScreenState } from './window-capture-native-host';
+import { nativeScreenLock, nativeScreenPrivacy, nativeScreenState } from './window-capture-native-host';
+import { PrivacyScreen } from './screen-privacy';
 import { previousWindow } from './screen-previous-window';
 import { screenCursorPlan } from './screen-cursor';
 import { FrameFlow, LoopLagMonitor, type FlowSnapshot } from './screen-frame-flow';
@@ -354,6 +355,10 @@ const watchCursorShape = (who: symbol, deliver: ((msg: CursorShapeMsg) => void) 
     }
 };
 let liveSockets = 0;
+// The privacy screen over the computer's monitors while a phone that wants
+// it is connected (screen-privacy.ts): Windows, through the native app.
+const PRIVACY_SCREEN = process.platform === 'win32';
+const privacyScreen = new PrivacyScreen(nativeScreenPrivacy);
 // The menu bar and Dock the phone hid (screen-mac-chrome.ts): put back a
 // moment after the last phone leaves, so one stepping out to the home
 // screen and straight back doesn't make the Mac's bars jump.
@@ -736,6 +741,13 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
     };
 
     const mode = () => (rtcConnected ? (rtcNative ? 'video' : 'video-jpeg') : 'jpeg');
+    // The privacy screen's state as this phone last heard it: a change
+    // (lifted at the computer, unsupported) is sent on its own.
+    let privacySent: string | undefined;
+    const unsubscribePrivacy = privacyScreen.subscribe(() => {
+        if (privacySent === undefined || privacyScreen.stateFor(ws) === privacySent) return;
+        if (windowId === undefined || windowInfo !== null || locked) sendStatus();
+    });
     const sendStatus = (extra: Record<string, unknown> = {}) => {
         const win = windowMode() ? windowInfo : null;
         const shown = win ? displayInfo(win.displayId) : display;
@@ -764,6 +776,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
             // the password typed blind unlocks it (Discord: tangcuyu).
             ...(ownGrabs && process.platform === 'linux' && lockedAtComputer !== null ? { typeToUnlock: true } : {}),
             ...(lockedAtComputer ? { error: lockedAtComputer } : {}),
+            ...(PRIVACY_SCREEN && !INPUT_DRY_RUN ? { privacyScreen: (privacySent = privacyScreen.stateFor(ws)) } : {}),
             ...extra,
         });
     };
@@ -1745,6 +1758,12 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
             case 'rtc_stop':
                 stopRtc('closed');
                 break;
+            case 'privacy_screen':
+                if (PRIVACY_SCREEN && !INPUT_DRY_RUN && typeof msg.on === 'boolean') {
+                    privacyScreen.set(ws, msg.on);
+                    sendStatus();
+                }
+                break;
             default:
                 break;
         }
@@ -2324,6 +2343,8 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
         setCursorHiddenBy(cursorClaim, false);
         watchCursorShape(cursorClaim, null);
         liveSockets = Math.max(0, liveSockets - 1);
+        unsubscribePrivacy();
+        privacyScreen.release(ws);
         // A key still held (a finger on the game pad as the link dropped)
         // would repeat on the Mac for good.
         if (!ownScreen && !INPUT_DRY_RUN) {

@@ -1422,6 +1422,8 @@
 
 /* Fit to phone screen (remote desktop) */
 "Fit to phone screen" = "适配手机屏幕";
+"Privacy screen" = "隐私屏";
+"Turned off at the computer" = "已在电脑上关闭";
 "Remote screen" = "远程屏幕";
 "Display size" = "显示器大小";
 "Larger text" = "大字";
