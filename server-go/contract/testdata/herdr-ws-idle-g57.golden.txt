@@ -1,0 +1,12 @@
+/ws/herdr?client=desktop&delta=1: {"type":"herdr","online":false,"reason":"No herdr socket at ~/.config/herdr/herdr.sock","setup":{"phase":"missing","installable":["claude","codex","opencode","amp","agy"]}}
+/ws/herdr?client=desktop&delta=1: {"type":"pins","tabs":[]}
+/ws/herdr?client=desktop&delta=1: {"type":"archived","count":0}
+/ws/herdr?client=desktop&delta=1: {"type":"migrate","legacy":0,"core":"missing"}
+/ws/herdr?delta=1: {"type":"herdr","online":false,"reason":"No herdr socket at ~/.config/herdr/herdr.sock","setup":{"phase":"missing","installable":["claude","codex","opencode","amp","agy"]}}
+/ws/herdr?delta=1: {"type":"pins","tabs":[]}
+/ws/herdr?delta=1: {"type":"archived","count":0}
+/ws/herdr?delta=1: {"type":"migrate","legacy":0,"core":"missing"}
+/ws/herdr: {"type":"herdr","online":false,"reason":"No herdr socket at ~/.config/herdr/herdr.sock","setup":{"phase":"missing","installable":["claude","codex","opencode","amp","agy"]}}
+/ws/herdr: {"type":"pins","tabs":[]}
+/ws/herdr: {"type":"archived","count":0}
+/ws/herdr: {"type":"migrate","legacy":0,"core":"missing"}

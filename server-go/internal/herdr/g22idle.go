@@ -130,15 +130,10 @@ func (s *Service) setupIdle(ctx context.Context) (*jsonx.Object, bool) {
 	}
 	o := jsonx.NewObject()
 	o.Set("online", false)
-	if coreSupportedHere(runtime.GOOS, runtime.GOARCH) {
-		o.Set("phase", "missing")
-	} else {
-		o.Set("phase", "unsupported")
+	st := idleSetupState()
+	for _, k := range st.Keys() {
+		o.Set(k, st.Val(k))
 	}
-	// setupState (108588d27): no agent being installed yet, and the kinds
-	// Alma can install here (agent-setup.ts installableKinds; idleOffline
-	// rules out Windows, whose list is claude and codex).
-	o.Set("installable", []any{"claude", "codex", "opencode", "amp", "agy"})
 	return o, true
 }
 

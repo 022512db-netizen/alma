@@ -128,6 +128,12 @@ func TestCtG22LazySurface(t *testing.T) {
 		// herdr.
 		get("/api/herdr/info"), get("/api/herdr/mutes"), get("/api/herdr/pins"),
 		get("/api/herdr/setup"), get("/api/herdr/computers"),
+		// G57: the sockets the desktop and the phone keep open.
+		{"WS /ws/herdr", func() {
+			for _, p := range []string{"/ws/herdr?client=desktop&delta=1", "/ws/herdr?delta=1"} {
+				wsDial(t, p).waitFor(0, 5*time.Second, "migrate", isType("migrate"))
+			}
+		}},
 		// Speech.
 		get("/api/tts/local-status"), get("/api/tts/speech/engines"),
 		get("/api/tts/speech/model-status"), get("/api/whisper/models"),

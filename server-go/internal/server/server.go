@@ -244,6 +244,7 @@ type Server struct {
 	TeamWS     *teamws.Hub              // /ws/team while Node is idle (G23)
 	termWS     *terminal.WS
 	herdrRem   *herdrremote.Service // /api/herdr-remote/ (its HTTP route is in the registry; the socket is matched below)
+	herdrSvc   *herdr.Service       // /api/herdr/ file routes, and /ws/herdr while Node is idle (G57)
 	remoteFS   *remotehosts.Daemons // Go's own remote daemons, for a Go turn's file tools in a remote workspace
 	goTurns    bool                 // Go streams chat turns (turnsChildEnv)
 	subagents  *turns.Runner        // runs built-in subagent loops (turns.SubagentRunPath); nil while Node does
@@ -1172,7 +1173,8 @@ func New(cfg Config) *Server {
 	handoff.Register(r, s.Bridge.Handoff, s.Questions, s.Approvals) // B78
 	s.herdrRem = herdrremote.New()
 	s.herdrRem.Register(r) // ALMA_NODE_HERDR_REMOTE_HTTP=1 keeps the route in Node
-	(&herdr.Service{DataDir: s.cfg.DataDir, RPC: s.Bridge.HerdrRPC, PaneCwd: s.Bridge.HerdrPaneCwd, MutesChanged: s.Bridge.HerdrMutes, PinsChanged: s.Bridge.HerdrPins, Transcript: s.Bridge.HerdrTranscript, Hub: s.Bridge.HerdrB88, DB: s.DB, Idle: s.herdrIdle}).Register(r) // G22: Idle
+	s.herdrSvc = &herdr.Service{DataDir: s.cfg.DataDir, RPC: s.Bridge.HerdrRPC, PaneCwd: s.Bridge.HerdrPaneCwd, MutesChanged: s.Bridge.HerdrMutes, PinsChanged: s.Bridge.HerdrPins, Transcript: s.Bridge.HerdrTranscript, Hub: s.Bridge.HerdrB88, DB: s.DB, Idle: s.herdrIdle} // G22: Idle
+	s.herdrSvc.Register(r)
 	var teamSignIn team.SignInFunc
 	if r.Enabled(mobilerelay.Group) {
 		// B80: the relay sign-in begins and ends on this port.
@@ -2835,6 +2837,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 				s.Bridge.PhoneSeen()
 			}
 			rt.Handler.ServeHTTP(w, r)
+			return
+		}
+		if s.herdrSocketIdle(w, r) { // G57: /ws/herdr while Node is idle
 			return
 		}
 		if s.pluginsSocketIdle(w, r) { // G46: the plugin UI host while Node is idle

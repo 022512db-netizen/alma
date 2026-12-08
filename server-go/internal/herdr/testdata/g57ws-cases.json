@@ -1,0 +1,23 @@
+[
+    { "name": "empty", "files": {} },
+    { "name": "pins", "files": { "pinned-tabs.json": "[\"w1:t2\", \"w1:t1\", 3, \"w1:t2\", \"\"]" } },
+    { "name": "pins not a list", "files": { "pinned-tabs.json": "{\"tabs\": [\"w1:t1\"]}" } },
+    {
+        "name": "archive",
+        "files": {
+            "archived-tabs.json": "{\"settings\": {\"enabled\": true}, \"hidden\": [\"claude\\nx\"], \"chats\": [{\"id\": \"a1\", \"agent\": \"claude\", \"session\": \"s1\"}, {\"id\": \"a2\", \"agent\": \"codex\", \"session\": \"\"}, null, 7, [\"a\"], {\"id\": \"\", \"agent\": \"claude\", \"session\": \"s3\"}, {\"id\": \"a4\", \"agent\": \"pi\", \"session\": \"s4\", \"title\": \"t\", \"args\": [\"--x\", 1]}, {\"id\": 5, \"agent\": \"claude\", \"session\": \"s5\"}]}"
+        }
+    },
+    { "name": "archive chats null", "files": { "archived-tabs.json": "{\"chats\": null}" } },
+    { "name": "archive not json", "files": { "archived-tabs.json": "{\"chats\": [" } },
+    { "name": "archive a list", "files": { "archived-tabs.json": "[{\"id\": \"a1\", \"agent\": \"claude\", \"session\": \"s1\"}]" } },
+    { "name": "migrate auto", "files": { "herdr-migrate-auto": "" } },
+    {
+        "name": "all",
+        "files": {
+            "pinned-tabs.json": "[\"w2:t9\"]",
+            "archived-tabs.json": "{\"chats\": [{\"id\": \"a1\", \"agent\": \"claude\", \"session\": \"s1\"}, {\"id\": \"a2\", \"agent\": \"codex\", \"session\": \"s2\"}]}",
+            "herdr-migrate-auto": ""
+        }
+    }
+]

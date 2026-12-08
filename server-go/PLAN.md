@@ -22472,3 +22472,27 @@ and Windows pipes). hub_test.go ports hub.test.ts with a fake clock and
 runs OldClient against a socket that speaks herdr's JSON lines. Nothing
 starts the Go hub yet; the next slice serves /ws/herdr from it while Node
 is idle.
+
+## G57: /ws/herdr while Node is idle
+
+The native desktop dials /ws/herdr at launch and the phones on their Agents
+page; the socket was Node's, so the proxy woke Node on every launch, herdr
+or none. On a machine with no herdr at all (G22's idleOffline) the service a
+woken Node builds is offline and stays quiet until herdr comes up, so Go now
+takes the socket while Node is idle (`internal/server/g57_herdrws.go`) and
+sends what serveEvents sends on connect (`herdr.Service.IdleEvents`,
+`internal/herdr/g57idle.go`): the offline herdr message with its reason and
+setup state, the pins, the archived count (archived-tabs.json's valid chats;
+no past sessions offline) and the migrate message (no legacy panes, the
+core's setup phase, the auto flag). A client other than the desktop writes
+markPhoneSeen's flag file. Go pings every 20 s as keepAlive does, reads and
+drops what the client sends, and closes the socket with 1012 once Node is
+ready (herdr appearing wakes it); the clients redial within 200 ms after a
+socket that delivered anything and reach Node's. A file Go would read
+differently (lone surrogates, a `chats` that is not a list), a malformed
+query, a revoked device, any trace of herdr, or Node running leaves the
+socket to Node. The golden (electron/herdr/g57ws.golden.test.ts,
+testdata/g57ws-*.json*) builds a HerdrService on an empty HOME per case;
+TestCtHerdrWSIdleG57 compares the frames with Node's byte for byte, and the
+G22 lazy surface now dials both sockets without a wake. Kill switch
+ALMA_NODE_GEN_LAZY_HERDRWS=1.
