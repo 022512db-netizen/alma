@@ -14,6 +14,7 @@ import {
     piResumes,
     piScreenShowsNewSession,
     piSessionIn,
+    piReportSeq,
     piSessionReport,
     piSessionTouchedSince,
 } from './pi-session';
@@ -130,6 +131,42 @@ describe('pi sessions for herdr panes without the pi extension (Discord: oioio)'
         expect(piArgvSession(['pi', '-c'])).toBeNull();
     });
 
+    it("doesn't give a second omp in a folder the session herdr has for the first by its file (X: @Orz_C)", () => {
+        const now = Date.parse('2026-11-01T03:00:00Z');
+        const dir = path.join(home, '.omp', 'agent', 'sessions', `--${A.slice(1).replace(/\//g, '-')}--`);
+        const writeOmp = (at: number, id: string, mtime = at) => {
+            fs.mkdirSync(dir, { recursive: true });
+            const file = path.join(dir, `${new Date(at).toISOString().replace(/:/g, '-').replace('.', '-')}_${id}.jsonl`);
+            fs.writeFileSync(file, '{}\n');
+            fs.utimesSync(file, mtime / 1000, mtime / 1000);
+            return file;
+        };
+        // p1's omp is in A, which herdr's omp extension named by its path.
+        const a = writeOmp(now - 7_200_000, 'conv-a', now + 100_000);
+        const finder = new PiSessionFinder(home);
+        expect(finder.find([], now)).toEqual([]);
+        const p1 = { pane_id: 'p1', agent: 'omp', cwd: A, agent_session: { value: a } };
+        // p2's omp just came up, its extension not heard yet: it is not in A.
+        expect(finder.find([p1, { pane_id: 'p2', agent: 'omp', cwd: A }], now + 120_000)).toEqual([]);
+        // Nor when Alma came up after both.
+        expect(new PiSessionFinder(home).find([p1, { pane_id: 'p2', agent: 'omp', cwd: A }], now + 120_000)).toEqual([]);
+        writeOmp(now + 119_000, 'conv-c', now + 125_000);
+        expect(finder.find([p1, { pane_id: 'p2', agent: 'omp', cwd: A }], now + 130_000)).toEqual([{ paneId: 'p2', sessionId: 'conv-c', agent: 'omp' }]);
+    });
+
+    it("numbers Alma's reports below the seqs of the agent's own extension, so its /new and /resume still reach herdr (X: @Orz_C)", () => {
+        const seen = Date.parse('2026-11-01T03:00:00Z');
+        // herdr's pi and omp extensions start at Date.now() * 1000 when they load,
+        // at most a minute before Alma sees the pane.
+        const extensionStart = (seen - 30_000) * 1000;
+        const first = piReportSeq(seen);
+        expect(first).toBeLessThan(extensionStart);
+        expect(first).toBeGreaterThan(0);
+        const again = piReportSeq(seen, first);
+        expect(again).toBeGreaterThan(first);
+        expect(again).toBeLessThan(extensionStart);
+    });
+
     it('names nothing without pi session files', () => {
         expect(new PiSessionFinder(home).find([{ pane_id: 'p1', agent: 'pi', cwd: A }])).toEqual([]);
     });
@@ -137,8 +174,8 @@ describe('pi sessions for herdr panes without the pi extension (Discord: oioio)'
     it('reports a session herdr takes: herdr:pi needs a session_start reason that may replace one', () => {
         // herdr drops a herdr:pi report without session_start_source (still answering ok),
         // and lets one replace an earlier session only for new, resume or fork.
-        const report = piSessionReport('w1:p1', 'abc', 1);
-        expect(report).toMatchObject({ pane_id: 'w1:p1', source: 'herdr:pi', agent: 'pi', agent_session_id: 'abc', seq: 1_000_000 });
+        const report = piSessionReport('w1:p1', 'abc', 7);
+        expect(report).toMatchObject({ pane_id: 'w1:p1', source: 'herdr:pi', agent: 'pi', agent_session_id: 'abc', seq: 7 });
         expect(['new', 'resume', 'fork']).toContain(report.session_start_source);
     });
 

@@ -306,10 +306,32 @@ export function piArgvSession(argv: readonly string[] | null | undefined): PiSes
  * with a pi session_start reason, and lets one replace another only for
  * "new", "resume" or "fork". Without it herdr answered ok and kept the pane
  * unnamed, so its chat stayed empty while pi worked. "resume" is what Alma
- * names: a session that already began, taken up by the pane.
+ * names: a session that already began, taken up by the pane. `seq` is
+ * herdr's order for the pane's `herdr:<agent>` reports: see piReportSeq.
  */
-export function piSessionReport(paneId: string, sessionId: string, now = Date.now(), agent: PiAgent = 'pi') {
-    return { pane_id: paneId, source: `herdr:${agent}`, agent, seq: now * 1_000_000, agent_session_id: sessionId, session_start_source: 'resume' };
+export function piSessionReport(paneId: string, sessionId: string, seq: number, agent: PiAgent = 'pi') {
+    return { pane_id: paneId, source: `herdr:${agent}`, agent, seq, agent_session_id: sessionId, session_start_source: 'resume' };
+}
+
+/**
+ * The seq of Alma's report naming the session of a pi first seen at
+ * `seenAt`, after Alma's last report for that pane (`last`). herdr takes a
+ * pane's reports from one source only in rising seq, and herdr's pi and omp
+ * extensions number theirs from the moment they loaded, in microseconds
+ * (`Date.now() * 1000`, then one more each). An agent began no earlier than
+ * a minute before Alma saw it, so a seq from then lets its own extension's
+ * reports win. Alma's `now * 1_000_000` outran every one of them: a second
+ * omp named in the moment before its extension spoke kept that name, and
+ * its chat stayed on the session given while omp's own `/new` and
+ * `/resume` were dropped (X: @Orz_C).
+ */
+export function piReportSeq(seenAt: number, last = 0): number {
+    return Math.max((seenAt - 60_000) * 1000, last + 1);
+}
+
+/** A pane's session as herdr has it, by ID: herdr's pi and omp extensions name it by its file. */
+function piSessionKey(value: string): string {
+    return piSessionFileName(value.split(/[/\\]/).pop() ?? '')?.id ?? value;
 }
 
 /** How long after Alma first saw a pi its session file may say it began: the clocks of a look. */
@@ -328,12 +350,20 @@ export class PiSessionFinder {
 
     constructor(private readonly home = os.homedir()) {}
 
+    /** When Alma first saw a pane's pi without a session. */
+    seenAt(paneId: string): number | undefined {
+        return this.firstSeen.get(paneId);
+    }
+
     find(panes: UnnamedPiPane[], now = Date.now()): { paneId: string; sessionId: string; agent: PiAgent }[] {
         const missing = panes.filter(p => isPiAgent(p.agent) && !p.agent_session?.value && (p.foreground_cwd || p.cwd));
         for (const id of this.firstSeen.keys()) if (!missing.some(p => p.pane_id === id)) this.firstSeen.delete(id);
         if (this.watchFrom === null) this.watchFrom = now;
         if (missing.length === 0) return [];
-        const claimed = new Set(panes.map(p => p.agent_session?.value).filter(Boolean));
+        // herdr's extensions name a session by its file, Alma by its ID: a
+        // second omp in the folder was given the first one's session, which
+        // herdr had by its path (X: @Orz_C).
+        const claimed = new Set(panes.map(p => p.agent_session?.value).filter((v): v is string => !!v).map(piSessionKey));
         const folder = (p: UnnamedPiPane) => (p.foreground_cwd || p.cwd)!;
         for (const p of missing) if (!this.firstSeen.has(p.pane_id)) this.firstSeen.set(p.pane_id, now);
         // With two pis in a folder, a session begun as one of them came up is

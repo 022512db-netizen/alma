@@ -30,7 +30,7 @@ import { ClaudeModelConfigReader, type ClaudeModelConfig } from './claude-models
 import { ClaudeSessionFinder, claudeConfigDirs, claudeSessionReport } from './claude-session';
 import { CodexSessionFinder, codexHomes, type CodexSessionMiss } from './codex-session';
 import { claudePastSessions, codexPastSessions, isPastId, pastChats } from './past-sessions';
-import { isPiAgent, ompSessionAsPi, ompTitle, PiSessionFinder, piSessionReport, heldPiSession, parseLsofFiles } from './pi-session';
+import { isPiAgent, ompSessionAsPi, ompTitle, PiSessionFinder, piReportSeq, piSessionReport, heldPiSession, parseLsofFiles } from './pi-session';
 import { agyHistoryCopy, isAgyHistoryCopy } from './agy-history';
 import { OpencodeTabStarts, opencodeHistoryCopy, opencodeSessionFor } from './opencode-history';
 import { AgySessions, agyConversations, agyDataDirs, agyIndexEntry, findAgyTranscript } from './agy-session';
@@ -619,6 +619,8 @@ export class HerdrService {
     private claudeDirsCache: { at: number; dirs: string[] } | null = null;
     private piSessions = new PiSessionFinder();
     private namedPi = new Map<string, string>();
+    /** The seq of Alma's last report naming each pane's pi session (see piReportSeq). */
+    private piSeq = new Map<string, number>();
     /** Each agy pane's conversation, from the lock file its process holds (agy-session.ts). */
     // On Windows the pane's agy is found among the processes hc sees under its terminal.
     private readonly agy = new AgySessions(
@@ -1182,12 +1184,18 @@ export class HerdrService {
             .map(p =>
                 isPiAgent(p.agent) && p.agent_session?.value && this.namedPi.get(p.pane_id) === p.agent_session.value ? { ...p, agent_session: null } : p
             );
-        for (const id of this.namedPi.keys()) if (!panes.some(p => p.pane_id === id && isPiAgent(p.agent))) this.namedPi.delete(id);
+        for (const id of this.namedPi.keys())
+            if (!panes.some(p => p.pane_id === id && isPiAgent(p.agent))) {
+                this.namedPi.delete(id);
+                this.piSeq.delete(id);
+            }
         for (const { paneId, sessionId, agent } of this.piSessions.find(panes)) {
             if (this.namedPi.get(paneId) === sessionId) continue;
             this.namedPi.set(paneId, sessionId);
+            const seq = piReportSeq(this.piSessions.seenAt(paneId) ?? Date.now(), this.piSeq.get(paneId));
+            this.piSeq.set(paneId, seq);
             this.client
-                .call('pane.report_agent_session', piSessionReport(paneId, sessionId, Date.now(), agent), 2_000)
+                .call('pane.report_agent_session', piSessionReport(paneId, sessionId, seq, agent), 2_000)
                 .catch(err => console.warn(`[herdr] naming ${paneId}'s pi session failed: ${err}`));
         }
     }
@@ -2957,6 +2965,8 @@ export class HerdrService {
         }
         let files: number | undefined;
         if (tree && cwd) files = (await this.checkpoints.restore(cwd, tree)).changes.files;
+        // Below the seq the new pi's extension starts at, above the old one's.
+        const launchedAt = Date.now();
         await startSession(deps, paneId, { ...launch, session: fork.session });
         // The chat follows the new session now, not once the agent's hook says so.
         const report =
@@ -2964,7 +2974,7 @@ export class HerdrService {
                 ? claudeSessionReport(paneId, fork.sessionId)
                 : agent === 'codex'
                   ? { pane_id: paneId, source: 'herdr:codex', agent: 'codex', seq: Date.now() * 1_000_000, agent_session_id: fork.sessionId }
-                  : piSessionReport(paneId, fork.sessionId, Date.now(), agent === 'omp' ? 'omp' : 'pi');
+                  : piSessionReport(paneId, fork.sessionId, launchedAt * 1000, agent === 'omp' ? 'omp' : 'pi');
         await this.call('pane.report_agent_session', report, 2_000).catch(err => log(`naming the new session failed: ${err}`));
         log(`${agent} reopened at ${fork.sessionId}${files !== undefined ? `, ${files} files back` : ''}`);
         return { ...result, session_id: fork.sessionId, files };
