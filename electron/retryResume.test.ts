@@ -86,7 +86,8 @@ describe('retryPromptAfterFailedAttempt', () => {
 
     it('folds in additively when nothing was compacted (the old behaviour)', () => {
         const current = [msg('u1', 'user'), msg('a1', 'assistant'), msg('u2', 'user')];
-        const partial = msg('a2', 'assistant');
+        // A tool step it made: text it was still writing is not folded in (below).
+        const partial = msg('a2', 'assistant', [{ type: 'tool-Bash', toolCallId: 'c', state: 'output-available', input: {}, output: '' }] as unknown as UIMessage['parts']);
         const fresh = [...current, partial];
         const out = retryPromptAfterFailedAttempt(
             current,
@@ -197,5 +198,43 @@ describe('turnMayMarkGenerating', () => {
 
     it('keeps a turn a resend with another model took over from writing its model back', () => {
         expect(turnMayMarkGenerating(new AbortController().signal, () => true)).toBe(false);
+    });
+});
+
+// Discord: Ian — a retry after STREAM_INACTIVITY_TIMEOUT sent the dead
+// attempt's half-written text as the last message, an assistant prefill that
+// Gemini through OpenRouter answers with HTTP 400.
+describe('retryPromptAfterFailedAttempt — the dead attempt\'s unfinished text', () => {
+    const rows = (ms: UIMessage[]) => ms.map(message => ({ message }));
+    const tool = { type: 'tool-Bash', toolCallId: 'c1', state: 'output-available', input: { command: 'ls' }, output: 'a.go' } as unknown as UIMessage['parts'][number];
+
+    it('drops a reply that is only text, so the prompt ends on the user', () => {
+        const current = [msg('u1', 'user')];
+        const fresh = [msg('u1', 'user'), msg('a1', 'assistant', [{ type: 'reasoning', text: 'hm' }, { type: 'text', text: 'Half a sen' }] as UIMessage['parts'])];
+        const r = retryPromptAfterFailedAttempt(current, rows(fresh), fresh);
+        expect(r.messages.map(m => m.id)).toEqual(['u1']);
+    });
+
+    it('keeps the tool steps and cuts the text after the last one', () => {
+        const current = [msg('u1', 'user')];
+        const a1 = msg('a1', 'assistant', [{ type: 'text', text: 'Looking.' }, tool, { type: 'step-start' }, { type: 'text', text: 'The files are' }] as UIMessage['parts']);
+        const r = retryPromptAfterFailedAttempt(current, rows([current[0], a1]), [current[0], a1]);
+        expect(r.messages.map(m => m.id)).toEqual(['u1', 'a1']);
+        expect(r.messages[1].parts.map(p => p.type)).toEqual(['text', 'tool-Bash']);
+        expect(r.progressed).toBe(true);
+        // The stored reply is not touched.
+        expect(a1.parts).toHaveLength(4);
+    });
+
+    it('leaves a reply that ends on a tool step, and earlier replies, alone', () => {
+        const done = msg('a0', 'assistant', [{ type: 'text', text: 'Earlier answer' }] as UIMessage['parts']);
+        const current = [msg('u0', 'user'), done, msg('u1', 'user')];
+        const a1 = msg('a1', 'assistant', [{ type: 'text', text: 'Looking.' }, tool] as UIMessage['parts']);
+        const fresh = [...current, a1];
+        const r = retryPromptAfterFailedAttempt(current, rows(fresh), fresh);
+        expect(r.messages[r.messages.length - 1]).toBe(a1);
+        // Nothing folded in: the prompt is the one it was, even though it ends on an assistant.
+        const same = retryPromptAfterFailedAttempt(current.slice(0, 2), rows(current.slice(0, 2)), current.slice(0, 2));
+        expect(same.messages[1]).toBe(done);
     });
 });

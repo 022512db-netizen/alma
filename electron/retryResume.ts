@@ -114,7 +114,7 @@ export function retryPromptAfterFailedAttempt(
     if (!compactedSinceRead) {
         const added = messagesToFoldInOnRetry(new Set(currentById.keys()), fresh);
         return {
-            messages: added.length > 0 ? [...current, ...added] : current,
+            messages: added.length > 0 ? withoutUnfinishedReplyTail([...current, ...added], currentById) : current,
             added: added.length,
             rebased: false,
             progressed: hasFinishedToolStep(added),
@@ -134,7 +134,39 @@ export function retryPromptAfterFailedAttempt(
             return mine;
         return message;
     });
-    return { messages, added: newMessages.length, rebased: true, progressed: hasFinishedToolStep(newMessages) };
+    return {
+        messages: withoutUnfinishedReplyTail(messages, currentById),
+        added: newMessages.length,
+        rebased: true,
+        progressed: hasFinishedToolStep(newMessages),
+    };
+}
+
+const isToolPart = (part: unknown): boolean => {
+    const t = (part as { type?: unknown }).type;
+    return t === 'dynamic-tool' || (typeof t === 'string' && t.startsWith('tool-'));
+};
+
+/**
+ * The failed attempt's reply, cut back to its last tool step.
+ *
+ * Prose the attempt was writing when it died (after its last tool call, or
+ * with no tool call at all) went to the retry as the prompt's last message:
+ * an assistant turn for the model to continue. Claude takes that as a
+ * prefill; Gemini through OpenRouter and other models without prefill answer
+ * HTTP 400, so a stream timeout turned into a dead turn with a different
+ * error (Discord: Ian). The tool steps stay -- they are the progress a retry
+ * resumes from -- and the half-written text is written again.
+ */
+export function withoutUnfinishedReplyTail(messages: UIMessage[], known: ReadonlyMap<string, UIMessage>): UIMessage[] {
+    const last = messages[messages.length - 1];
+    if (!last || last.role !== 'assistant' || known.has(last.id) || isCompactionSummaryMessage(last)) return messages;
+    const parts = last.parts ?? [];
+    let end = parts.length;
+    while (end > 0 && !isToolPart(parts[end - 1])) end--;
+    if (end === parts.length) return messages;
+    if (end === 0) return messages.slice(0, -1);
+    return [...messages.slice(0, -1), { ...last, parts: parts.slice(0, end) }];
 }
 
 /**
