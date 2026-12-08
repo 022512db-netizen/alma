@@ -1662,6 +1662,12 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
         const val SENT_HOLD_MS = 20_000L
         const val CHAT_SILENCE_LIMIT_MS = 30_000L
         const val CHAT_UNTICKED_SILENCE_LIMIT_MS = 90_000L
+
+        /** Here, not beside [normalized]: `init` matches the kept page's sent
+         *  messages through it, and an instance property declared below
+         *  `init` is still null then — every chat opened from its kept page
+         *  crashed (X: @Orz_C). */
+        val wsSplitRe = Regex("\\s+")
     }
 
     /** Follows the transcript until the socket closes. Returns true when the
@@ -1889,8 +1895,6 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
             sending = sending.drop(1)
         }
     }
-
-    private val wsSplitRe = Regex("\\s+")
 
     private fun normalized(s: String): String = s.split(wsSplitRe).filter { it.isNotEmpty() }.joinToString(" ")
 
