@@ -140,10 +140,12 @@ describe('legion core', () => {
             ],
         });
         expect(text).toContain('Task: Add dark mode');
-        expect(text).toContain("alma lead spawn --agent codex --model 'gpt-5' --cwd '/code/shop'");
+        expect(text).toContain('<legion-op id="op_1">');
+        expect(text).toContain('alma legion spawn <callsign>');
+        expect(text).toContain('alma legion plan --file -');
         expect(text).toContain('Bravo — engineer, Codex · gpt-5, owns server');
         expect(text).toContain('`(cd server && go test ./...)`');
-        expect(text).toContain('alma legion debrief --op op_1');
+        expect(text).toContain('alma legion debrief');
         expect(text).not.toContain('Alpha —');
     });
 
@@ -266,5 +268,245 @@ describe('LegionService', () => {
     it('keeps objectives inside the project', async () => {
         const s = await svc.scaffold({ projectId: 'p1' });
         expect(() => svc.updateSquad({ squad: s.id, objectives: [{ cmd: 'ls', dir: '../x' }] })).toThrow(/inside the project/);
+    });
+});
+
+describe('LegionService: the battle', () => {
+    let dir: string;
+    let proj: string;
+    let svc: LegionService;
+    let now: number;
+    let children: { ref: string; n: number; title: string; state: string; lastReply: string | null }[];
+    let spawned: Record<string, unknown>[];
+    let sentTo: { child: string; text: string }[];
+    let told: { ref: string; text: string }[];
+    let busy: boolean;
+    let pushes: { title: string; body: string }[];
+    let costs: Record<string, number>;
+
+    const host = (): LegionHost => ({
+        project: id => (id === 'p1' ? { id: 'p1', name: 'shop', cwd: proj } : null),
+        projectAt: cwd => (cwd === proj ? { id: 'p1', name: 'shop', cwd: proj } : null),
+        installedAgents: async () => ['claude', 'codex'],
+        computers: async () => [],
+        createThread: () => 'T1',
+        sendAlma: async () => ({ status: 200, body: {} }),
+        startLead: b => ({ ref: b.ref, title: 'x' }),
+        leadStatus: () => ({ children }),
+        leadSpawn: async b => {
+            spawned.push(b);
+            const c = { ref: `herdr:p${children.length + 1}`, n: children.length + 1, title: String(b.title), state: 'starting', lastReply: null };
+            children.push(c);
+            return c;
+        },
+        leadSend: async b => {
+            sentTo.push({ child: b.child, text: b.text });
+            return { ok: true };
+        },
+        tell: async (ref, text) => {
+            if (busy) return false;
+            told.push({ ref, text });
+            return true;
+        },
+        notify: n => pushes.push({ title: n.title, body: n.body }),
+        costOf: async ref => costs[ref] ?? null,
+        changes: async () => ({ files: 7, branches: ['legion/bravo'] }),
+    });
+
+    beforeEach(() => {
+        dir = fs.mkdtempSync(path.join(os.tmpdir(), 'legion-b-'));
+        proj = path.join(dir, 'shop');
+        fs.mkdirSync(path.join(proj, 'server'), { recursive: true });
+        fs.mkdirSync(path.join(proj, 'web'), { recursive: true });
+        fs.writeFileSync(path.join(proj, 'server', 'go.mod'), 'module x\n');
+        fs.writeFileSync(path.join(proj, 'web', 'package.json'), JSON.stringify({ scripts: { test: 'vitest run' } }));
+        now = 1_000_000;
+        children = [];
+        spawned = [];
+        sentTo = [];
+        told = [];
+        busy = false;
+        pushes = [];
+        costs = {};
+        svc = new LegionService({ file: path.join(dir, 'legion.json'), host: host(), now: () => now, tickMs: 60_000 });
+    });
+    afterEach(() => {
+        svc.stop();
+        fs.rmSync(dir, { recursive: true, force: true });
+    });
+
+    const plan = {
+        rounds: [
+            { title: 'Interfaces', tasks: [{ callsign: 'charlie', what: 'API types', area: 'server', est: 10 }] },
+            { title: 'Build', tasks: [{ callsign: 'charlie', what: 'handlers', area: 'server' }, { callsign: 'delta', what: 'pages', area: 'web' }] },
+        ],
+        conflicts: [{ path: 'shared/types.ts', callsigns: ['charlie', 'delta'] }],
+    };
+
+    it('scout, plan, the user’s go, rounds, members watched, a won debrief with history and perks', async () => {
+        const s = await svc.scaffold({ projectId: 'p1' });
+        svc.updateSquad({ squad: s.id, objectives: ['true'] });
+        const d = await svc.deploy({ squad: s.id, task: 'Ship it' });
+        expect(d.op.phase).toBe('briefing');
+        expect(d.op.members!.map(m => m.callsign)).toEqual(['bravo', 'charlie', 'delta', 'echo']);
+        expect(d.op.board!.regions.map(r => r.dir).sort()).toEqual(['server', 'web']);
+        expect(d.op.board!.regions.every(r => !r.scouted)).toBe(true);
+
+        // Only the scout may start before the go.
+        await expect(svc.spawn({ op: d.op.id, callsign: 'charlie', text: 'go' })).rejects.toThrow(/briefing is not confirmed/);
+        const sc = await svc.spawn({ op: d.op.id, callsign: 'bravo', text: 'Map the code' });
+        expect(sc).toMatchObject({ n: 1, callsign: 'bravo', title: 'Bravo: Map the code' });
+        expect(spawned[0]).toMatchObject({ lead: 'alma:T1', agent: 'claude', cwd: proj });
+        svc.scouted({ op: d.op.id, files: 120, dirs: ['server'] });
+        expect(svc.op({ op: d.op.id }).op.board!.regions.find(r => r.dir === 'server')!.scouted).toBe(true);
+
+        const p = svc.plan({ op: d.op.id, plan: JSON.stringify(plan) });
+        expect(p.wait).toBe(true);
+        expect(p.op.rounds).toHaveLength(2);
+        expect(p.op.estimate!.minutes).toBeGreaterThan(10);
+        expect(pushes.at(-1)!.title).toBe('shop squad');
+        expect(() => svc.round({ op: d.op.id })).toThrow(/briefing/);
+
+        // The user picks an owner for the conflict and says go; the commander hears it.
+        expect(() => svc.confirm({ op: d.op.id, choices: { c1: 'owner:zulu' } })).toThrow(/not a choice/);
+        const go = svc.confirm({ op: d.op.id, choices: { c1: 'owner:charlie' } });
+        expect(go.op.phase).toBe('battle');
+        await svc.flushTells();
+        expect(told.at(-1)!.text).toContain('GO');
+        expect(told.at(-1)!.text).toContain('shared/types.ts: only Charlie changes it');
+
+        expect(svc.round({ op: d.op.id })).toMatchObject({ round: 1, title: 'Interfaces' });
+        await svc.spawn({ op: d.op.id, callsign: 'charlie', text: 'API types' });
+        await expect(svc.spawn({ op: d.op.id, callsign: 'charlie', text: 'again' })).rejects.toThrow(/already at work/);
+
+        // Lead reports the children's states: working, then waiting on the user.
+        children[1].state = 'working';
+        now += 60_000;
+        await svc.tick();
+        let v = svc.op({ op: d.op.id });
+        expect(v.op.members!.find(m => m.callsign === 'charlie')!.state).toBe('working');
+        expect(v.op.board!.regions.find(r => r.dir === 'server')!.state).toBe('active');
+        children[1].state = 'needs_you';
+        children[1].lastReply = 'Which auth header?';
+        now += 60_000;
+        await svc.tick();
+        v = svc.op({ op: d.op.id });
+        const ask = v.op.asks!.find(a => a.auto)!;
+        expect(ask).toMatchObject({ from: 'charlie', text: 'Which auth header?' });
+        expect(pushes.at(-1)!.body).toBe('Which auth header?');
+        await svc.answer({ op: d.op.id, ask: ask.id, answer: 'Bearer' });
+        expect(sentTo.at(-1)).toEqual({ child: 'herdr:p2', text: 'Bearer' });
+        children[1].state = 'working';
+        now += 60_000;
+        await svc.tick();
+
+        // Spend from Lead; the commander's own counts too.
+        costs['herdr:p2'] = 1.25;
+        costs['alma:T1'] = 0.5;
+        now += 60_000;
+        await svc.tick();
+        expect(svc.op({ op: d.op.id }).op.cost).toBe(1.75);
+
+        svc.take({ op: d.op.id, callsign: 'charlie', dir: 'server', tests: '38/38' });
+        expect(svc.op({ op: d.op.id }).progress.charlie).toBe(1);
+        svc.lesson({ op: d.op.id, callsign: 'charlie', text: 'Run go vet before handing in' });
+        expect(svc.roster().units.find(u => u.callsign === 'charlie')!.lessons![0].text).toBe('Run go vet before handing in');
+
+        children[1].state = 'done';
+        now += 10 * 60_000;
+        await svc.tick();
+        const r = await svc.debrief({ op: d.op.id });
+        expect(r.op.state).toBe('won');
+        expect(r.op.mvp).toBe('charlie');
+        expect(r.op.changes).toEqual({ files: 7, branches: ['legion/bravo'] });
+        const charlie = svc.roster().units.find(u => u.callsign === 'charlie')!;
+        expect(charlie.history).toHaveLength(1);
+        expect(charlie.history![0]).toMatchObject({ won: true, cost: 1.25, reworks: 1 });
+        expect(charlie.stats.cost).toBe(1.25);
+        expect(charlie.pendingPerk?.options.length).toBeGreaterThan(0);
+        const picked = svc.perk({ unit: 'charlie', choice: charlie.pendingPerk!.options[0].id });
+        expect(picked.abilities).toHaveLength(1);
+        expect(picked.pendingPerk).toBeUndefined();
+        // The commander gets its share of the bill.
+        expect(svc.roster().units.find(u => u.role === 'cmd')!.history![0].cost).toBe(0.5);
+    });
+
+    it('a busy commander gets queued messages later, as one', async () => {
+        const s = await svc.scaffold({ projectId: 'p1', template: 'light' });
+        svc.updateSquad({ squad: s.id, orders: { confirmBrief: false } });
+        const d = await svc.deploy({ squad: s.id, task: 'Ship it' });
+        expect(d.op.phase).toBe('battle');
+        busy = true;
+        svc.pause({ op: d.op.id, paused: true });
+        await expect(svc.spawn({ op: d.op.id, callsign: 'bravo', text: 'x' })).rejects.toThrow(/paused/);
+        svc.pause({ op: d.op.id, paused: false });
+        await svc.flushTells();
+        expect(told).toHaveLength(0);
+        expect(svc.pendingTells('alma:T1')).toHaveLength(2);
+        busy = false;
+        await svc.flushTells();
+        expect(told).toHaveLength(1);
+        expect(told[0].text).toContain('paused');
+        expect(told[0].text).toContain('lifted');
+    });
+
+    it('over budget pauses and asks; raising lets it go on', async () => {
+        const s = await svc.scaffold({ projectId: 'p1', template: 'light' });
+        svc.updateSquad({ squad: s.id, orders: { budget: 1, confirmBrief: false } });
+        const d = await svc.deploy({ squad: s.id, task: 'Ship it' });
+        await svc.spawn({ op: d.op.id, callsign: 'bravo', text: 'work' });
+        costs['herdr:p1'] = 2;
+        now += 60_000;
+        await svc.tick();
+        let v = svc.op({ op: d.op.id });
+        expect(v.op.paused).toBe(true);
+        const ask = v.op.asks!.find(a => a.kind === 'budget')!;
+        expect(ask.options).toEqual(['raise', 'end']);
+        await svc.answer({ op: d.op.id, ask: ask.id, answer: 'raise' });
+        v = svc.op({ op: d.op.id });
+        expect(v.op.paused).toBe(false);
+        expect(v.squad.orders.budget).toBe(1.5);
+    });
+
+    it('swap, reinforce and withdraw', async () => {
+        const s = await svc.scaffold({ projectId: 'p1' });
+        svc.updateSquad({ squad: s.id, orders: { confirmBrief: false } });
+        const spare = svc.recruit({ role: 'eng', agent: 'codex' });
+        const d = await svc.deploy({ squad: s.id, task: 'Ship it' });
+        expect(d.op.phase).toBe('briefing'); // a scout means a briefing
+        svc.plan({ op: d.op.id, plan });
+        svc.swap({ op: d.op.id, callsign: 'charlie', model: 'opus' });
+        expect(svc.op({ op: d.op.id }).op.members!.find(m => m.callsign === 'charlie')!.model).toBe('opus');
+        svc.swap({ op: d.op.id, callsign: 'delta', unit: spare.callsign });
+        let v = svc.op({ op: d.op.id });
+        expect(v.op.members!.find(m => m.callsign === 'delta')!.state).toBe('withdrawn');
+        expect(v.op.rounds![1].tasks.map(t => t.callsign)).toContain(spare.callsign);
+        svc.reinforce({ op: d.op.id, callsign: 'charlie' });
+        v = svc.op({ op: d.op.id });
+        const helper = v.op.members!.find(m => m.reinforces === 'charlie')!;
+        expect(helper).toBeTruthy();
+        await svc.withdraw({ op: d.op.id, callsign: helper.callsign });
+        expect(svc.op({ op: d.op.id }).op.members!.find(m => m.callsign === helper.callsign)!.state).toBe('withdrawn');
+    });
+
+    it('exports and imports a unit with its record', async () => {
+        const s = await svc.scaffold({ projectId: 'p1', template: 'light' });
+        const file = svc.exportUnit({ unit: 'bravo' });
+        expect(file.legionUnit).toBe(1);
+        expect(file.id).toBeUndefined();
+        const u = svc.importUnit({ unit: file });
+        expect(u.callsign).not.toBe('bravo');
+        expect(u.role).toBe('eng');
+        expect(s.id).toBeTruthy();
+        expect(() => svc.importUnit({ unit: { callsign: 'x' } })).toThrow(/not a Legion unit/);
+    });
+
+    it('bases: this computer and its slots', async () => {
+        const b = await new LegionService({
+            file: path.join(dir, 'l2.json'),
+            host: { ...host(), localBase: async () => ({ label: 'HQ', cores: 16, load: 0.2, memUsed: 1, memTotal: 2, tools: ['go'] }) },
+        }).bases();
+        expect(b.bases[0]).toMatchObject({ label: 'HQ', local: true, cores: 16, tools: ['go'] });
+        expect(b.bases[0].slots).toBeGreaterThan(1);
     });
 });

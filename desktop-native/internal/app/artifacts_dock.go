@@ -37,6 +37,7 @@ var artAllTabs = []artTab{
 	{artTabOutputs, "outputs.files", "Outputs", outIPanel},
 	{artTabAgents, "outputs.subagents", "Subagents", hdciUsers}, // dock_agents.go
 	{artTabBoard, "board.title", "Boards", bdIKanban},           // bd_dock.go
+	{artTabLegion, "legion.tab", "Legion", lgIFlag},             // lg_battle.go
 	{artTabMentions, "mentions.tab", "Mentions", artIAtSign},
 }
 
@@ -53,6 +54,8 @@ func (s *artState) tabs() []artTab {
 		case t.id == artTabAgents && !s.agentsVisible && s.tab != artTabAgents:
 			continue
 		case t.id == artTabBoard && !s.hd && !s.boardVisible && s.tab != artTabBoard:
+			continue
+		case t.id == artTabLegion && !s.legionVisible && s.tab != artTabLegion:
 			continue
 		}
 		out = append(out, t)
@@ -174,6 +177,7 @@ func (a *App) artDock(c *ui.Context, p *theme.Palette) {
 	a.artHdFrame()     // hd_art.go
 	a.artAgentsFrame() // dock_agents.go
 	a.artBoardFrame()  // bd_dock.go
+	a.lgDockFrame()    // lg_battle.go
 	a.artHdReap()      // hd_art.go
 	a.c1ArtFrame(c)    // c1_art_session.go
 	now := c.Now()
@@ -250,6 +254,10 @@ func (a *App) artDock(c *ui.Context, p *theme.Palette) {
 				a.artTabBar(c, p, s, winW, effW)
 				if s.tab == artTabBoard { // needs no workspace
 					a.artBoardTab(c, p, s)
+					return
+				}
+				if s.tab == artTabLegion { // needs no workspace
+					a.lgDockTab(c, p)
 					return
 				}
 				if !a.artReady() {

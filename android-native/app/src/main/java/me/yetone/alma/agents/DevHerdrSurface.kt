@@ -74,6 +74,9 @@ internal object DevHerdrFixture {
             if (path.startsWith("/api/herdr/chat") && path.contains("pane=p3") && DevFlags.env("ALMA_DEV_HERDR_RAIL") == "1") {
                 return HttpResponse(200, mapOf("content-type" to "application/json"), JsonValue.of("page" to railChat()).encoded())
             }
+            if (path.startsWith("/api/legion/op") && path.contains("p3") && DevFlags.env("ALMA_DEV_LEGION") != null) {
+                return HttpResponse(200, mapOf("content-type" to "application/json"), me.yetone.alma.legion.DevLegion.json.toByteArray())
+            }
             throw RelayError.NotConnected()
         }
         override suspend fun stream(method: String, path: String, headers: Map<String, String>, body: ByteArray?): Pair<RelayResponseHead, TunnelBody> =

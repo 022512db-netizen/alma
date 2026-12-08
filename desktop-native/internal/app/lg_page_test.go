@@ -87,7 +87,7 @@ func (f *lgFakeServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 // TestLegionAssembleAndDeploy: the empty page assembles the project's
 // squad in one click, shows it (scaffold bar, members, objectives,
-// orders, roster), and Deploy opens the commander's chat; a
+// orders), and Deploy opens the commander's chat; a
 // legion_changed event then shows the operation.
 func TestLegionAssembleAndDeploy(t *testing.T) {
 	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "ui-prefs.json"))
@@ -142,7 +142,7 @@ func TestLegionAssembleAndDeploy(t *testing.T) {
 	if err := tt.Click("Assemble"); err != nil {
 		t.Fatal(err)
 	}
-	run("the scaffold", func() bool { return a.lg().squadID == "sq1" && tt.HasText("Ada") && tt.HasText("Roster") })
+	run("the scaffold", func() bool { return a.lg().squadID == "sq1" && tt.HasText("Ada") && tt.HasText("Standing orders") })
 	fs.mu.Lock()
 	sb := fs.bodies["/api/legion/scaffold"]
 	fs.mu.Unlock()
@@ -151,7 +151,7 @@ func TestLegionAssembleAndDeploy(t *testing.T) {
 	}
 	texts := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{"Assembled from alma", "Standard", "Undo", "Pincer", "Commander", "Engineer", "Reviewer",
-		"Claude Code · opus", "go test ./...", "desktop-native/", "Budget $20", "A worktree each", "Roster", "3/3 won", "new"} {
+		"Claude Code · opus", "go test ./...", "desktop-native/", "Budget", "Time limit", "A worktree each", "Formation", "new"} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("missing %q in\n%s", want, texts)
 		}

@@ -1068,6 +1068,11 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
         // A chat read before the link dropped: ALMA_DEV_HERDR_KEEP_CHAT=1.
         let keep = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_KEEP_CHAT"] == "1" && (path.hasPrefix("/api/herdr/chat") || path.hasPrefix("/api/herdr/rpc"))
         guard reachable || keep else { throw URLError(.timedOut) }
+        // A legion operation (ALMA_DEV_LEGION).
+        if path.hasPrefix("/api/legion/") {
+            let (status, json) = DevLegionFixture.handle(method, path, body: body)
+            return HTTPResponse(status: status, headers: ["content-type": "application/json"], body: json.encoded())
+        }
         // Lead links (ALMA_DEV_LEAD).
         if path.hasPrefix("/api/lead/") {
             let (status, json) = DevLeadFixture.enabled ? DevLeadFixture.handle(method, path, body: body) : (404, ["error": "Not found"])

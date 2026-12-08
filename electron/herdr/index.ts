@@ -37,6 +37,7 @@ import { AgySessions, agyConversations, agyDataDirs, agyIndexEntry, findAgyTrans
 import { listFolders, makeFolder, paneFilePath, withTypedFolder, wslFolderHere, wslGuestFolder } from './files';
 import { HerdrWorkspaceDirs, normalizeWorkspaceDirs, withAddDirs } from './workspace-dirs';
 import { macDisplayName } from '../mobile-identity';
+import { sysInfo } from '../legion/sysinfo';
 import { listAgentCommands, listCodexSkills, wslCommandRoots } from './commands';
 import { agentModels } from './agent-models';
 import { HERDR_AGENT_KINDS, forgetInstalledAgents, installedAgentKinds, installedAgentKindsInWsl, wslDistroOfWorkspace } from './installed-agents';
@@ -3959,6 +3960,15 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
             res.json({ session_id: branch ? `${found.sessionId}~${branch}` : found.sessionId, turns: chatTurns(found.transcript) });
         } catch (err) {
             res.json({ error: { code: 'read_failed', message: err instanceof Error ? err.message : String(err) } });
+        }
+    });
+
+    // This computer as a Legion base: size, load, toolchains (electron/legion/sysinfo).
+    app.get('/api/herdr/sysinfo', async (_req: Request, res: Response) => {
+        try {
+            res.json(await sysInfo(macDisplayName()));
+        } catch (err) {
+            res.json({ error: { code: 'sysinfo_failed', message: err instanceof Error ? err.message : String(err) } });
         }
     });
 

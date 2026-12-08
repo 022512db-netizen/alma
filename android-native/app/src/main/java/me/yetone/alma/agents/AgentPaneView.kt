@@ -1131,6 +1131,9 @@ private fun AgentChatView(
             // The swarm this chat is in, if any: a strip that opens its panel.
             val swarm = remember(pane.id) { AgentSwarmModel(pane.id) }
             AgentSwarmBar(agents.backend, swarm, Modifier.padding(horizontal = Theme.Spacing.gutter), hidden = keyboardCrowds)
+            // The Legion operation this chat commands or serves in, if any: the squad bar.
+            val legion = remember(pane.id) { me.yetone.alma.legion.LegionModel("herdr:" + pane.id) }
+            me.yetone.alma.legion.LegionBar(app, legion, agents.backend, onOpen = openLead, modifier = Modifier.padding(horizontal = Theme.Spacing.gutter), hidden = keyboardCrowds)
             // The threads this chat leads, if any: a strip that opens the lead's panel.
             me.yetone.alma.lead.LeadBar(lead, agents.backend, modeSwitch = true, onOpen = openLead, modifier = Modifier.padding(horizontal = Theme.Spacing.gutter), hidden = keyboardCrowds)
             // The agent's last message, when the turn ended on it: what the

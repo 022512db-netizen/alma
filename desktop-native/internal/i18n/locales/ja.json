@@ -6926,7 +6926,7 @@
         "deleteSquad": "分隊を削除",
         "deploy": "出撃",
         "squad": "編成",
-        "noSlots": "まだ隊員がいません。`alma legion recruit` で採用するか、もう一度編成してください。",
+        "noSlots": "まだ隊員がいません：兵舎から編入するか、もう一度一括編成してください。",
         "objectives": "作戦目標",
         "noObjectives": "なし：あなたが承認すれば勝利です。",
         "orders": "常備命令",
@@ -6950,7 +6950,34 @@
             "time": "{{n}} 分",
             "ask": "権限のときだけ確認",
             "worktrees": "各自 worktree",
-            "noPushMain": "main に push しない"
+            "noPushMain": "main に push しない",
+            "budgetLabel": "予算",
+            "timeLabel": "制限時間",
+            "min": "分",
+            "base": "駐屯地",
+            "baseAuto": "各基地の負荷で自動割り当て",
+            "maxRework": "差し戻しの上限",
+            "times": "{{n}} 回",
+            "overBudget": "予算超過時",
+            "over": {
+                "pause": "全隊を止めて確認",
+                "ask": "確認しつつ続行",
+                "continue": "続行"
+            },
+            "reportsLabel": "戦況報告",
+            "reports": {
+                "rounds": "ラウンドと確認のみ",
+                "all": "すべて"
+            },
+            "onFailLabel": "一部隊が失敗したとき",
+            "onFail": {
+                "continue": "他は続行、結果発表で判断",
+                "halt": "全隊停止"
+            },
+            "confirmBrief": "出撃前にブリーフィングを確認",
+            "toCmd": "指揮官に伝える…",
+            "to": "{{name}} に伝える…",
+            "send": "送信"
         },
         "op": {
             "active": "作戦中",
@@ -6964,7 +6991,9 @@
             "wonShort": "勝利",
             "lostShort": "敗北",
             "last": "前回の作戦",
-            "mvp": "MVP {{name}}"
+            "mvp": "MVP {{name}}",
+            "retreat": "撤退",
+            "paused": "一時停止中"
         },
         "role": {
             "cmd": "指揮官",
@@ -6992,6 +7021,186 @@
             "captain": "大尉",
             "major": "少佐",
             "colonel": "大佐"
-        }
+        },
+        "view": {
+            "squad": "小隊",
+            "barracks": "兵舎",
+            "bases": "基地"
+        },
+        "support": {
+            "tip": "支援：この二人は並ぶと勝率が上がる",
+            "title": "支援",
+            "together": "同じ隊で {{n}} 回",
+            "rate": "成功率 {{p}}"
+        },
+        "obj": {
+            "remove": "削除",
+            "add": "コマンドを追加（例：go test ./...）"
+        },
+        "signoff": "レビュアーの承認",
+        "filter": {
+            "all": "すべて"
+        },
+        "import": "インポート",
+        "recruit": "募集",
+        "bk": {
+            "empty": "まだ誰もいません。"
+        },
+        "perk": {
+            "waiting": "選べる新しい能力があります",
+            "banner": "{{rank}}に昇進：新しい能力を選んでください",
+            "pick": "選ぶ",
+            "title": "{{name}} が{{rank}}に昇進",
+            "desc": "能力を一つ選ぶと、以後の作戦で毎回使います。",
+            "skip": "スキップ"
+        },
+        "busyShort": "作戦中",
+        "unit": {
+            "base": "既定は {{name}}",
+            "model": "モデル",
+            "origin": "「{{title}}」から",
+            "agent": "Agent",
+            "modelDefault": "agent の既定モデル",
+            "callsign": "コールサイン",
+            "callsignNext": "アルファベット順",
+            "from": "会話から",
+            "fromNone": "なし（新規募集）"
+        },
+        "stat": {
+            "ops": "任務",
+            "rate": "成功率",
+            "rework": "差し戻し",
+            "median": "所要時間の中央値",
+            "cost": "1 回の費用"
+        },
+        "abilities": "能力",
+        "lessons": "教訓",
+        "kit": {
+            "title": "装備",
+            "add": "skill を追加"
+        },
+        "dismiss": "除隊",
+        "export": "エクスポート",
+        "join": "{{name}}に編入",
+        "leave": "{{name}}から外す",
+        "exported": "{{name}} を保存しました",
+        "importBad": "軍団の隊員ファイルではありません",
+        "imported": "{{name}} が兵舎に加わりました",
+        "recruited": "{{name}} が兵舎に加わりました",
+        "bases": {
+            "summary": "{{n}} 拠点 · 作戦中 {{ops}} · 今週の費用 {{cost}}",
+            "ops": "作戦記録",
+            "hq": "司令部",
+            "cores": "{{n}} コア",
+            "load": "負荷 {{p}}",
+            "memOK": "メモリに余裕",
+            "memTight": "メモリ逼迫"
+        },
+        "m": {
+            "waitRound": "ラウンド {{n}} 待ち",
+            "pending": "待機",
+            "starting": "出発中",
+            "reworking": "手直し中",
+            "working": "進軍中",
+            "needsYou": "確認待ち",
+            "done": "完了",
+            "error": "エラー",
+            "stopped": "停止",
+            "withdrawn": "撤収済み",
+            "open": "会話を開く",
+            "order": "命令…",
+            "swap": "隊員かモデルを交代",
+            "reinforce": "増援を送る",
+            "withdraw": "撤収"
+        },
+        "brief": {
+            "pending": "確認待ち",
+            "scouted": "偵察済み",
+            "title": "作戦ブリーフィング",
+            "scoutDone": "{{name}} 偵察完了 · {{n}} ファイル · {{t}}",
+            "scouting": "{{name}} が偵察中…",
+            "planning": "指揮官が計画を立てています…",
+            "estimate": "見積 {{t}} · {{cost}} ± {{spread}}",
+            "go": "出撃"
+        },
+        "round": {
+            "n": "ラウンド {{n}}",
+            "maxRework": "差し戻しは最大 {{n}} 回"
+        },
+        "conflict": {
+            "text": "衝突：{{names}} が全員 {{path}} を変更",
+            "owner": "{{name}} 一人に任せる",
+            "first": "ラウンド 1 で {{name}} が先に",
+            "ignore": "放置"
+        },
+        "pause": "全隊一時停止",
+        "resume": "再開",
+        "ask": {
+            "title": "確認",
+            "raise": "予算を追加",
+            "end": "ここまで",
+            "onceMore": "もう一度"
+        },
+        "feed": {
+            "more": "以前の {{n}} 件",
+            "spawn": "出発：{{what}}",
+            "scout": "{{n}} ファイルを偵察",
+            "plan": "{{n}} ラウンドを計画",
+            "go": "出撃：全隊出発",
+            "round": "ラウンド {{n}}：{{title}}",
+            "take": "{{dir}} を制圧",
+            "rework": "差し戻し：{{why}}",
+            "answer": "回答：{{a}}",
+            "swapFor": "{{name}} と交代",
+            "swapModel": "{{model}} に変更",
+            "reinforce": "{{name}} を増援",
+            "withdraw": "撤収",
+            "paused": "全隊一時停止",
+            "resumed": "全隊再開",
+            "failed": "結果：{{of}} 件中 {{n}} 件の目標が失敗",
+            "debrief": "結果発表"
+        },
+        "failed": {
+            "title": "{{of}} 件中 {{n}} 件の目標が失敗"
+        },
+        "retryOne": "失敗した部隊だけやり直す",
+        "swapRetry": "交代して再挑戦",
+        "swap": {
+            "title": "{{name}} を交代",
+            "unit": "別の隊員",
+            "model": "同じ隊員、別のモデル",
+            "go": "交代"
+        },
+        "busy": "別の作戦中",
+        "deb": {
+            "won": "任務完了",
+            "lost": "任務失敗",
+            "estimate": "見積 {{t}} · {{cost}}",
+            "signed": "承認済み",
+            "changes": "{{n}} ファイル · マージ待ちブランチ {{b}}",
+            "retro": "振り返り",
+            "view": "変更を見る",
+            "merge": "マージしてリリース",
+            "sent": "指揮官に送りました",
+            "sentBack": "差し戻し {{n}}"
+        },
+        "tl": {
+            "work": "作業中",
+            "wait": "あなた待ち",
+            "rework": "手直し"
+        },
+        "bar": {
+            "open": "戦場を開く",
+            "round": "ラウンド {{n}}/{{of}}",
+            "asks": "確認 {{n}}",
+            "commander": "指揮官"
+        },
+        "dock": {
+            "none": "この会話は作戦に参加していません"
+        },
+        "board": {
+            "fog": "未偵察 {{n}}"
+        },
+        "scoutOnly": "偵察だけ送る"
     }
 }

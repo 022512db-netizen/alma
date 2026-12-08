@@ -494,8 +494,9 @@ const LegionSkill = "---\n" +
 	"test commands that decide whether an operation is won.\n" +
 	"\n" +
 	"An **operation** is a squad sent on a task. Its commander is a lead\n" +
-	"conversation (the `lead` skill): it starts every other member with\n" +
-	"`alma lead spawn`, using exactly that unit's agent, model and computer.\n" +
+	"conversation (the `lead` skill); the user watches it on a battle panel:\n" +
+	"the board of the project's folders, each member's state, cost and progress,\n" +
+	"and a feed of what happened, with their questions inline.\n" +
 	"\n" +
 	"Everything goes through `alma legion` (`~/.local/bin/alma legion` if `alma`\n" +
 	"is not found).\n" +
@@ -507,19 +508,32 @@ const LegionSkill = "---\n" +
 	"| `alma legion squads` / `alma legion status [--squad S]` | The squads; one squad, its members and its operation. |\n" +
 	"| `alma legion roster` | Every unit with its rank and record. |\n" +
 	"| `alma legion deploy [--squad S] \"<task>\"` | This conversation commands the squad on the task; prints the orders. |\n" +
-	"| `alma legion debrief [--op ID] [--rework CALLSIGN] [--signoff] [--end \"<why>\"]` | Run the objectives. All green ends it as won and updates ranks. |\n" +
+	"| `alma legion spawn <callsign> \"<its piece>\"` | Start a member with its own agent, model and computer, linked to the operation. |\n" +
+	"| `alma legion scout --files N --dir DIR …` | Record what the scout read. |\n" +
+	"| `alma legion plan --file -` | File the rounds and conflicts (JSON). |\n" +
+	"| `alma legion round` | Start the next round. |\n" +
+	"| `alma legion take <callsign> DIR --tests 38/38` | An area changed and its tests pass. |\n" +
+	"| `alma legion report <callsign> \"<line>\" [--dir DIR --progress 0.5]` | Progress worth telling. |\n" +
+	"| `alma legion ask <callsign\\|me> \"<question>\" --option \"<a>\" …` | A question only the user can answer; the answer comes back as a message. |\n" +
+	"| `alma legion lesson <callsign> \"<text>\"` | A rework, and what the unit should do differently from now on. |\n" +
+	"| `alma legion watch` | The operation as it stands. |\n" +
+	"| `alma legion debrief [--rework CALLSIGN --why \"<lesson>\"] [--signoff] [--end \"<why>\"]` | Run the objectives. All green ends it as won and updates ranks. |\n" +
 	"\n" +
 	"## Commanding an operation\n" +
 	"\n" +
 	"1. `alma legion deploy \"<task>\"` (in the squad's project; `--squad` when there\n" +
-	"   are several) and follow the orders it prints: the members, how to start\n" +
-	"   each, the formation's play, the standing orders and the objectives.\n" +
-	"2. Start each member as a lead thread titled `<Callsign>: <its piece>`, with a\n" +
+	"   are several) and follow the orders it prints, step by step: scout, plan,\n" +
+	"   rounds, debrief. Messages wrapped in `<legion-op>` come from the battle\n" +
+	"   panel: the user's go, their answers, swaps, reinforcements, pauses.\n" +
+	"2. Start members only with `alma legion spawn`, never `alma lead spawn`, so\n" +
+	"   each runs with exactly its unit's agent, model and computer. Give each a\n" +
 	"   complete brief. Do not do a member's work yourself.\n" +
-	"3. When the work is in, `alma legion debrief`. Send each failure back to its\n" +
-	"   owner with `alma lead send #n` and record it (`--rework bravo`), then\n" +
+	"3. If a command answers that the squad is paused or the briefing is not\n" +
+	"   confirmed, wait for the message that lifts it; start nobody meanwhile.\n" +
+	"4. When the work is in, `alma legion debrief`. Send each failure back to its\n" +
+	"   owner with `alma lead send #n` and record it (`alma legion lesson`), then\n" +
 	"   debrief again. If the task cannot be done, `--end \"<why>\"`.\n" +
-	"4. Tell the user the result in two or three lines: won or lost, who did what,\n" +
+	"5. Tell the user the result in two or three lines: won or lost, who did what,\n" +
 	"   the MVP and any promotions.\n" +
 	"\n" +
 	"When the user asks for a legion or a squad and has none for this project,\n" +

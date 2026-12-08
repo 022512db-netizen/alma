@@ -212,7 +212,7 @@ func (a *App) threadRow(c *ui.Context, p *theme.Palette, t *api.Thread, collapse
 	jump := 0
 	if !collapsed {
 		x = a.sbExtraOf(id)
-		if renaming || !ux3Held(c) {
+		if renaming || !ux3Held(c) || a.lgOwnsDigits() { // lg_battle.go: ⌘n opens the operation's members
 			a.ux3Row(id)
 		} else {
 			jump = a.ux3Row(id)

@@ -36,4 +36,30 @@ export function registerLegionRoutes(app: Application, legion: LegionService): v
     route('post', '/api/legion/unit/dismiss', req => legion.dismiss(body(req)));
     route('post', '/api/legion/deploy', req => legion.deploy(body(req)), 201);
     route('post', '/api/legion/debrief', req => legion.debrief(body(req)));
+    // The battle: the commander's commands (alma legion …).
+    route('post', '/api/legion/spawn', req => legion.spawn(body(req)), 201);
+    route('post', '/api/legion/scout', req => legion.scouted(body(req)));
+    route('post', '/api/legion/plan', req => legion.plan(body(req)));
+    route('post', '/api/legion/round', req => legion.round(body(req)));
+    route('post', '/api/legion/take', req => legion.take(body(req)));
+    route('post', '/api/legion/report', req => legion.report(body(req)));
+    route('post', '/api/legion/ask', req => legion.ask(body(req)), 201);
+    route('post', '/api/legion/lesson', req => legion.lesson(body(req)));
+    // The battle: the user's, from the panel and the phone.
+    route('get', '/api/legion/op', req => legion.op(query(req)));
+    route('get', '/api/legion/active', () => legion.active());
+    route('get', '/api/legion/bases', () => legion.bases());
+    route('post', '/api/legion/confirm', req => legion.confirm(body(req)));
+    route('post', '/api/legion/resolve', req => legion.resolve(body(req)));
+    route('post', '/api/legion/answer', req => legion.answer(body(req)));
+    route('post', '/api/legion/order', req => legion.order(body(req)));
+    route('post', '/api/legion/swap', req => legion.swap(body(req)));
+    route('post', '/api/legion/reinforce', req => legion.reinforce(body(req)));
+    route('post', '/api/legion/withdraw', req => legion.withdraw(body(req)));
+    route('post', '/api/legion/pause', req => legion.pause(body(req)));
+    route('post', '/api/legion/retry', req => legion.retry(body(req)));
+    route('post', '/api/legion/followup', req => legion.followup(body(req)));
+    route('post', '/api/legion/perk', req => legion.perk(body(req)));
+    route('post', '/api/legion/unit/export', req => legion.exportUnit(body(req)));
+    route('post', '/api/legion/unit/import', req => legion.importUnit(body(req)), 201);
 }

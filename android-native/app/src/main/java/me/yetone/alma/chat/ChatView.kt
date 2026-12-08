@@ -186,6 +186,8 @@ fun ChatView(
     val lead = remember(leadRef) { leadRef?.let { LeadLinksModel(it) } }
     val leadBackend = app.apiFor(model.pairingId)?.backend
     if (lead != null) LeadPoll(lead, leadBackend)
+    // Legion (docs/legion.md): the operation this chat commands or serves in.
+    val legion = remember(leadRef) { leadRef?.let { me.yetone.alma.legion.LegionModel(it) } }
     LaunchedEffect(lead?.links) { lead?.links?.let { model.leading = it.lead?.active == true } }
     var handOff by remember { mutableStateOf(false) }
     // The chat's own actions: held on the title, and in the composer's More
@@ -1017,6 +1019,8 @@ fun ChatView(
                     .offset(y = if (restOnSafeArea) 8.dp else 0.dp),
             ) {
                 Column {
+                    // The Legion operation this chat commands or serves in: the squad bar.
+                    if (legion != null) me.yetone.alma.legion.LegionBar(app, legion, leadBackend, onOpen = openLead, modifier = Modifier.padding(start = Theme.Spacing.gutter, end = Theme.Spacing.gutter, bottom = 8.dp))
                     // The threads this chat leads: a strip that opens the lead's panel.
                     if (lead != null) LeadBar(lead, leadBackend, modeSwitch = true, onOpen = openLead, modifier = Modifier.padding(start = Theme.Spacing.gutter, end = Theme.Spacing.gutter, bottom = 8.dp))
                     ComposerView(model, if (personalChat) emptyList() else chatMenu(showsModel = false))

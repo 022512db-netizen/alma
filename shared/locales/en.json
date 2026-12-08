@@ -6999,7 +6999,7 @@
         "deleteSquad": "Delete squad",
         "deploy": "Deploy",
         "squad": "Squad",
-        "noSlots": "No one in this squad yet. Recruit with `alma legion recruit`, or start again with Assemble.",
+        "noSlots": "No one in this squad yet: add someone from the barracks, or start again with Assemble.",
         "objectives": "Objectives",
         "noObjectives": "None: an operation is won when you sign it off.",
         "orders": "Standing orders",
@@ -7023,7 +7023,34 @@
             "time": "{{n}} min",
             "ask": "Asks only for permissions",
             "worktrees": "A worktree each",
-            "noPushMain": "Never pushes main"
+            "noPushMain": "Never pushes main",
+            "budgetLabel": "Budget",
+            "timeLabel": "Time limit",
+            "min": "min",
+            "base": "Base",
+            "baseAuto": "By load, automatically",
+            "maxRework": "Reviewer sends back at most",
+            "times": "{{n}}×",
+            "overBudget": "Over budget",
+            "over": {
+                "pause": "Pause the squad and ask",
+                "ask": "Ask, keep going",
+                "continue": "Keep going"
+            },
+            "reportsLabel": "Reports",
+            "reports": {
+                "rounds": "Rounds and questions only",
+                "all": "Everything"
+            },
+            "onFailLabel": "When one line fails",
+            "onFail": {
+                "continue": "The rest go on; decide at debrief",
+                "halt": "Halt the squad"
+            },
+            "confirmBrief": "Confirm the briefing first",
+            "toCmd": "Say to the commander…",
+            "to": "Say to {{name}}…",
+            "send": "Send"
         },
         "op": {
             "active": "In operation",
@@ -7037,7 +7064,9 @@
             "wonShort": "Won",
             "lostShort": "Lost",
             "last": "Last operation",
-            "mvp": "MVP {{name}}"
+            "mvp": "MVP {{name}}",
+            "retreat": "Retreat",
+            "paused": "Paused"
         },
         "role": {
             "cmd": "Commander",
@@ -7065,6 +7094,186 @@
             "captain": "Captain",
             "major": "Major",
             "colonel": "Colonel"
-        }
+        },
+        "view": {
+            "squad": "Squad",
+            "barracks": "Barracks",
+            "bases": "Bases"
+        },
+        "support": {
+            "tip": "Support: these two win more side by side",
+            "title": "Support",
+            "together": "{{n}} together",
+            "rate": "won {{p}}"
+        },
+        "obj": {
+            "remove": "Remove",
+            "add": "Add a command, e.g. go test ./..."
+        },
+        "signoff": "The reviewer signs off",
+        "filter": {
+            "all": "All"
+        },
+        "import": "Import",
+        "recruit": "Recruit",
+        "bk": {
+            "empty": "No one here yet."
+        },
+        "perk": {
+            "waiting": "a new ability to pick",
+            "banner": "Promoted to {{rank}}: pick a new ability",
+            "pick": "Pick",
+            "title": "{{name}} is now {{rank}}",
+            "desc": "Pick one ability; it goes on every operation.",
+            "skip": "Skip"
+        },
+        "busyShort": "In operation",
+        "unit": {
+            "base": "on {{name}}",
+            "model": "Model",
+            "origin": "Taken from “{{title}}”",
+            "agent": "Agent",
+            "modelDefault": "The agent's default",
+            "callsign": "Callsign",
+            "callsignNext": "Next in the alphabet",
+            "from": "From a chat",
+            "fromNone": "None, a fresh recruit"
+        },
+        "stat": {
+            "ops": "Operations",
+            "rate": "Won",
+            "rework": "Reworked",
+            "median": "Median time",
+            "cost": "Per operation"
+        },
+        "abilities": "Abilities",
+        "lessons": "Lessons",
+        "kit": {
+            "title": "Kit",
+            "add": "Add a skill"
+        },
+        "dismiss": "Dismiss",
+        "export": "Export",
+        "join": "Add to {{name}}",
+        "leave": "Take out of {{name}}",
+        "exported": "Saved {{name}}",
+        "importBad": "Not a Legion unit file",
+        "imported": "{{name}} joined the barracks",
+        "recruited": "{{name}} joined the barracks",
+        "bases": {
+            "summary": "{{n}} bases · {{ops}} in operation · {{cost}} this week",
+            "ops": "Operations",
+            "hq": "Command post",
+            "cores": "{{n}} cores",
+            "load": "Load {{p}}",
+            "memOK": "memory to spare",
+            "memTight": "memory tight"
+        },
+        "m": {
+            "waitRound": "Waits for round {{n}}",
+            "pending": "Standing by",
+            "starting": "Starting",
+            "reworking": "Reworking",
+            "working": "Advancing",
+            "needsYou": "Asking",
+            "done": "Done",
+            "error": "Error",
+            "stopped": "Stopped",
+            "withdrawn": "Withdrawn",
+            "open": "Open chat",
+            "order": "Order…",
+            "swap": "Swap unit or model",
+            "reinforce": "Send reinforcement",
+            "withdraw": "Withdraw"
+        },
+        "brief": {
+            "pending": "To confirm",
+            "scouted": "Scouted",
+            "title": "Briefing",
+            "scoutDone": "{{name}} scouted · read {{n}} files · {{t}}",
+            "scouting": "{{name}} is scouting…",
+            "planning": "The commander is drawing up the plan…",
+            "estimate": "Estimate {{t}} · {{cost}} ± {{spread}}",
+            "go": "Go"
+        },
+        "round": {
+            "n": "Round {{n}}",
+            "maxRework": "sent back at most {{n}}×"
+        },
+        "conflict": {
+            "text": "Conflict: {{names}} all change {{path}}",
+            "owner": "{{name}} alone",
+            "first": "{{name}} first in round 1",
+            "ignore": "Leave it"
+        },
+        "pause": "Pause all",
+        "resume": "Resume",
+        "ask": {
+            "title": "asks",
+            "raise": "Raise the budget",
+            "end": "End here",
+            "onceMore": "Once more"
+        },
+        "feed": {
+            "more": "{{n}} earlier",
+            "spawn": "set out: {{what}}",
+            "scout": "scouted {{n}} files",
+            "plan": "drew up {{n}} rounds",
+            "go": "Go: the squad sets out",
+            "round": "Round {{n}}: {{title}}",
+            "take": "took {{dir}}",
+            "rework": "sent back: {{why}}",
+            "answer": "answered: {{a}}",
+            "swapFor": "took over from {{name}}",
+            "swapModel": "now on {{model}}",
+            "reinforce": "reinforces {{name}}",
+            "withdraw": "withdrawn",
+            "paused": "The squad paused",
+            "resumed": "The squad resumed",
+            "failed": "Debrief: {{n}} of {{of}} objectives failed",
+            "debrief": "Debrief"
+        },
+        "failed": {
+            "title": "{{n}} of {{of}} objectives failed"
+        },
+        "retryOne": "Redo only the failed part",
+        "swapRetry": "Swap and retry",
+        "swap": {
+            "title": "Swap {{name}}",
+            "unit": "Another unit",
+            "model": "Same unit, another model",
+            "go": "Swap"
+        },
+        "busy": "in another operation",
+        "deb": {
+            "won": "Operation won",
+            "lost": "Operation ended",
+            "estimate": "estimated {{t}} · {{cost}}",
+            "signed": "Signed off",
+            "changes": "{{n}} files · {{b}} branches to merge",
+            "retro": "Retrospective",
+            "view": "View changes",
+            "merge": "Merge and release",
+            "sent": "Sent to the commander",
+            "sentBack": "sent back {{n}}"
+        },
+        "tl": {
+            "work": "Working",
+            "wait": "Waiting on you",
+            "rework": "Rework"
+        },
+        "bar": {
+            "open": "Open the battle",
+            "round": "Round {{n}}/{{of}}",
+            "asks": "{{n}} asking",
+            "commander": "Commander"
+        },
+        "dock": {
+            "none": "This chat is not in an operation"
+        },
+        "board": {
+            "fog": "{{n}} not scouted"
+        },
+        "scoutOnly": "Send only the scout"
     }
 }

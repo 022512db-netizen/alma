@@ -59,12 +59,17 @@ data class PushInfo(
     val mac: String?,
     /** When the notification went up, ms (`notification.date`). */
     val at: Long? = null,
+    /** A `legion` push: the operation, and the question when it is one. */
+    val legionOp: String? = null,
+    val legionAsk: String? = null,
 ) {
     fun into(intent: Intent): Intent = intent.apply {
         putExtra(EXTRA_THREAD, threadId)
         putExtra(EXTRA_KIND, kind)
         if (mac != null) putExtra(EXTRA_MAC, mac)
         if (at != null) putExtra(EXTRA_AT, at)
+        if (legionOp != null) putExtra(EXTRA_LEGION_OP, legionOp)
+        if (legionAsk != null) putExtra(EXTRA_LEGION_ASK, legionAsk)
     }
 
     companion object {
@@ -73,11 +78,16 @@ data class PushInfo(
         private const val EXTRA_KIND = "alma.kind"
         private const val EXTRA_MAC = "alma.mac"
         private const val EXTRA_AT = "alma.at"
+        private const val EXTRA_LEGION_OP = "alma.legionOp"
+        private const val EXTRA_LEGION_ASK = "alma.legionAsk"
 
         fun from(intent: Intent?): PushInfo? {
             val threadId = intent?.getStringExtra(EXTRA_THREAD)?.takeIf { it.isNotEmpty() } ?: return null
             val at = intent.getLongExtra(EXTRA_AT, -1L).takeIf { it > 0 }
-            return PushInfo(threadId, intent.getStringExtra(EXTRA_KIND) ?: "reply", intent.getStringExtra(EXTRA_MAC), at)
+            return PushInfo(
+                threadId, intent.getStringExtra(EXTRA_KIND) ?: "reply", intent.getStringExtra(EXTRA_MAC), at,
+                intent.getStringExtra(EXTRA_LEGION_OP)?.takeIf { it.isNotEmpty() }, intent.getStringExtra(EXTRA_LEGION_ASK)?.takeIf { it.isNotEmpty() },
+            )
         }
     }
 }
@@ -226,6 +236,15 @@ object PushCenter {
             val pairing = if (mac == null) app.pairing?.id else app.pairings.firstOrNull { it.pushKey == mac }?.id
             if (mac == null || pairing != null) app.newReplies.noteRemote(threadId, pairing, visible)
         }
+        if (kind == "legion") {
+            // A squad's news or question (docs/legion.md): threadId is the
+            // commander's conversation. A question still rings over it, as
+            // the bar there only counts it.
+            val ask = data["legionAsk"]?.takeIf { it.isNotEmpty() }
+            if (visible == threadId && ask == null) return
+            show(PushInfo(threadId, kind, data["mac"], legionOp = data["legionOp"]?.takeIf { it.isNotEmpty() }, legionAsk = ask), title.ifEmpty { "Legion" }, body)
+            return
+        }
         if (visible == threadId) return
         show(PushInfo(threadId, kind, data["mac"]), title, body.ifEmpty { "Reply finished" })
     }
@@ -249,7 +268,8 @@ object PushCenter {
     private fun show(info: PushInfo, title: String, body: String) {
         refresh()
         if (!status.isOn) return
-        val collapse = "${info.kind}:${info.threadId}"
+        // Each Legion question stands on its own; the rest replace their chat's last.
+        val collapse = "${info.kind}:${info.threadId}" + (info.legionAsk?.let { ":$it" } ?: "")
         val id = collapse.hashCode()
         val tap = info.into(
             Intent(context, MainActivity::class.java)
@@ -262,7 +282,7 @@ object PushCenter {
             .setContentTitle(clamp(title, TITLE_MAX).ifEmpty { "Alma" })
             .setContentText(clamp(body, BODY_MAX))
             .setStyle(NotificationCompat.BigTextStyle().bigText(clamp(body, BODY_MAX)))
-            .setCategory(if (info.kind == "question") NotificationCompat.CATEGORY_MESSAGE else NotificationCompat.CATEGORY_STATUS)
+            .setCategory(if (info.kind == "question" || info.legionAsk != null) NotificationCompat.CATEGORY_MESSAGE else NotificationCompat.CATEGORY_STATUS)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setGroup(info.threadId)
             .setAutoCancel(true)
@@ -284,6 +304,10 @@ object PushCenter {
         val pane = info.threadId.removePrefix(me.yetone.alma.agents.AgentRoute.PANE_PREFIX)
         if (info.kind == "agent" && pane != info.threadId) app.openAgentAlert(pane, info.threadId, info.mac, info.at)
         else app.open(info.threadId, info.mac)
+        // A squad's question: its battle sheet opens over the commander's chat.
+        if (info.kind == "legion" && info.legionOp != null && info.legionAsk != null) {
+            app.legionOpen = me.yetone.alma.legion.LegionOpenRequest(info.legionOp, info.legionAsk)
+        }
         // Consumed: a recreated activity must not open it again.
         intent?.removeExtra("alma.threadId")
         return true

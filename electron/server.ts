@@ -148,7 +148,9 @@ import { registerLeadRoutes } from './lead/routes';
 import { LegionService } from './legion/legion';
 import { registerLegionRoutes } from './legion/routes';
 import { isLeadThread, setLeadThreadCheck, LEAD_TOOL_KEYS, leadToolGate } from './lead/gate';
-import { HANDOFF_SUMMARY_SYSTEM } from './lead/core';
+import { HANDOFF_SUMMARY_SYSTEM, parseRef as parseLeadRef } from './lead/core';
+import { sessionCost } from './legion/cost';
+import { sysInfo } from './legion/sysinfo';
 import { registerHerdrComputerRoutes } from './herdr/computers';
 import { HERDR_REMOTE_PREFIX, handleHerdrRemoteSocket, registerHerdrRemoteRoutes } from './herdr-remote';
 import { agentInstalled, defaultHerdrAgent } from './herdr/default-agent';
@@ -9546,9 +9548,76 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 },
                 startLead: b => leads.startLead(b),
                 changed: () => this.broadcastThreadSync('legion_changed', {}),
+                // The battle: members are the commander's Lead children.
+                leadStatus: ref => {
+                    try {
+                        return leads.status({ ref });
+                    } catch {
+                        return null;
+                    }
+                },
+                leadSpawn: b => leads.spawn(b),
+                leadSend: b => leads.send(b),
+                tell: (ref, text) => leads.tellRef(ref, text),
+                notify: ({ ref, title, body, data }) => {
+                    if (!mobilePush || !mobilePush.hasDevices || userIsAtDesk()) return;
+                    // The commander's conversation, as the phone opens it: an Alma thread, or a herdr pane like an agent alert.
+                    const p = parseLeadRef(ref);
+                    const pane = p?.kind === 'herdr' ? p.pane : undefined;
+                    const threadId = p?.kind === 'alma' ? p.threadId : pane ? `herdr:${pane}` : ref;
+                    mobilePush.notify({ threadId, title, body, kind: 'legion', data: { ...(data ?? {}), lead: ref, ...(pane ? { paneId: pane } : {}), ...(p?.kind === 'herdr' && p.computerId ? { computerId: p.computerId } : {}) } });
+                },
+                costOf: async (ref, since) => {
+                    const p = parseLeadRef(ref);
+                    if (!p) return null;
+                    if (p.kind === 'alma') {
+                        const rows = databaseService.getThreadUsageSince(p.threadId, new Date(since).toISOString());
+                        if (!rows.length) return 0;
+                        if (!isCapabilitiesCacheReady()) await initializeCapabilitiesCache().catch(() => undefined);
+                        return rows.reduce(
+                            (n, r) =>
+                                n +
+                                calculateCost(
+                                    { inputTokens: r.inputTokens, outputTokens: r.outputTokens, cachedInputTokens: r.cachedTokens, cacheWriteInputTokens: r.cacheWriteTokens },
+                                    r.model ? this.resolveModelPricing(r.model) : undefined
+                                ).totalCost,
+                            0
+                        );
+                    }
+                    if (p.computerId) return null;
+                    const file = await boardHerdrHost()?.sessionFile(p.pane).catch(() => null);
+                    if (!file) return null;
+                    return sessionCost(
+                        file,
+                        since,
+                        model => (model ? getModelPricingSync(model, model.startsWith('claude') ? 'anthropic' : model.startsWith('gpt') || model.startsWith('o') ? 'openai' : undefined) : undefined),
+                        calculateCost
+                    );
+                },
+                localBase: () => sysInfo(macDisplayName()),
+                remoteBase: async computerId => {
+                    if (!iabNativeHost.isConnected()) return null;
+                    const r = await iabNativeHost.request('herdr-remote', { host: computerId, method: 'GET', path: '/api/herdr/sysinfo' });
+                    const b = r.body as { cores?: number; error?: unknown } | null;
+                    return r.status < 400 && b && !b.error && typeof b.cores === 'number' ? (b as Record<string, unknown>) : null;
+                },
+                changes: async cwd => {
+                    const { execFile } = await import('child_process');
+                    const { promisify } = await import('util');
+                    const run = promisify(execFile);
+                    const out = await run('git', ['for-each-ref', '--format=%(refname:short)', 'refs/heads/legion/'], { cwd, timeout: 10_000 });
+                    const branches = out.stdout.split('\n').map(x => x.trim()).filter(Boolean).slice(0, 20);
+                    const files = new Set<string>();
+                    for (const b of branches) {
+                        const d = await run('git', ['diff', '--name-only', `HEAD...${b}`], { cwd, timeout: 10_000 }).catch(() => ({ stdout: '' }));
+                        for (const f of String(d.stdout).split('\n')) if (f.trim()) files.add(f.trim());
+                    }
+                    return { files: files.size, branches };
+                },
             },
         });
         registerLegionRoutes(this.app, legion);
+        legion.start();
         // herdr on other computers, for this desktop's own windows (see electron/herdr-remote).
         registerHerdrRemoteRoutes(this.app);
         // The herdr skill hands coding work to herdr: offered only while herdr answers here

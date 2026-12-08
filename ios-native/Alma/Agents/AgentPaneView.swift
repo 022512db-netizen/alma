@@ -1100,6 +1100,9 @@ private struct AgentChatView: View {
     /// The threads this chat leads, and the lead leading it (the page's).
     let lead: LeadModel
     @State private var leadShown = false
+    /// The legion operation this pane commands or fights in, and its battle sheet.
+    @State private var legion = LegionModel()
+    @State private var legionShown = false
     @State private var swarmShown = !(ProcessInfo.processInfo.environment["ALMA_DEV_SWARM_TAB"] ?? "").isEmpty
     /// A member's pane picked in the sheet, opened once the sheet is gone.
     @State private var swarmPane: String?
@@ -1157,11 +1160,22 @@ private struct AgentChatView: View {
                 .padding(.horizontal, Theme.Spacing.gutter)
                 .transition(.floatUp)
         }
-        if lead.showsStrip, let links = lead.links {
+        // The squad stands for the threads the pane leads: it says more.
+        if legion.shows, let v = legion.view {
+            LegionBar(view: v) { legionShown = true }
+                .padding(.horizontal, Theme.Spacing.gutter)
+                .transition(.floatUp)
+        } else if lead.showsStrip, let links = lead.links {
             LeadStrip(links: links) { leadShown = true }
                 .padding(.horizontal, Theme.Spacing.gutter)
                 .transition(.floatUp)
         }
+    }
+
+    /// Asked of the pane's own computer, then, for another one's pane, of
+    /// the Mac on screen, whose legion may command it.
+    private var legionContext: LegionContext? {
+        LegionContext.herdr(pane: pane.id, scope: computer, computerId: computer.flatMap { id in app.pairings.first { $0.id == id }?.pushKey })
     }
 
     var body: some View {
@@ -1241,6 +1255,7 @@ private struct AgentChatView: View {
             }
         }
         .leadLinks(lead, context: LeadContext.herdr(pane: pane.id, scope: computer), allowsLeadMode: true, sheetShown: $leadShown)
+        .legion(legion, context: legionContext, sheetShown: $legionShown)
         .bottomBand {
             // Glass that floats over the transcript, as in Alma's own chats.
             VStack(spacing: 0) {
@@ -1363,6 +1378,7 @@ private struct AgentChatView: View {
                 .animation(Motion.settle, value: showsWorking)
                 .animation(Swarm.enter, value: swarm.snap == nil)
                 .animation(Lead.enter, value: lead.showsStrip)
+                .animation(Lead.enter, value: legion.shows)
                 .onChange(of: subagents.isEmpty) { _, empty in if empty { subagentsShown = false } }
                 .onChange(of: showsWorking) { _, now in if !now { bubblesOpened = false } }
                 .pageSheet(item: $openSubagent) { AgentSubagentSheet(paneID: pane.id, tool: $0) }

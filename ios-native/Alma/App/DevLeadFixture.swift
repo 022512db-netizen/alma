@@ -122,7 +122,7 @@ enum DevLeadFixture {
     }
 }
 
-/// The chats surface's server, for its lead endpoints only.
+/// The chats surface's server, for its lead and legion endpoints only.
 final class FakeLeadBackend: Backend, @unchecked Sendable {
     var displayName: String { "Mac mini" }
     var isEncrypted: Bool { true }
@@ -135,7 +135,11 @@ final class FakeLeadBackend: Backend, @unchecked Sendable {
             let row: JSONValue = ["id": "lead-new", "title": "New chat", "createdAt": now, "updatedAt": now]
             return HTTPResponse(status: 200, headers: ["content-type": "application/json"], body: row.encoded())
         }
-        guard path.hasPrefix("/api/lead/") else {
+        if path.hasPrefix("/api/legion/") {
+            let (status, json) = DevLegionFixture.handle(method, path, body: body)
+            return HTTPResponse(status: status, headers: ["content-type": "application/json"], body: json.encoded())
+        }
+        guard path.hasPrefix("/api/lead/"), DevLeadFixture.enabled else {
             return HTTPResponse(status: 404, headers: [:], body: JSONValue.object(["error": "Not found"]).encoded())
         }
         let (status, json) = DevLeadFixture.handle(method, path, body: body)

@@ -171,6 +171,12 @@ class AppModel {
     /** A hardware-keyboard command for the chat list (KeyCommands.kt). */
     var keyRequest by mutableStateOf<KeyRequest?>(null)
     var requestedThreadId by mutableStateOf<String?>(null)
+    /** Bumped on every `legion_changed` (and on reconnecting): the squad
+     *  bars read their operation again (docs/legion.md). */
+    var legionTick by mutableIntStateOf(0); private set
+    /** A tapped Legion question: the battle sheet of that operation opens
+     *  in the conversation the tap opened (LegionBar takes it). */
+    var legionOpen by mutableStateOf<me.yetone.alma.legion.LegionOpenRequest?>(null)
     /** The chat list is open over Alma's home (ThreadsView keeps this).
      *  Another computer picked from there opens on its list too, not on
      *  its home (Discord: Been). Plain fields: nothing draws from them. */
@@ -1699,6 +1705,7 @@ class AppModel {
                 // Runs may have moved on while the link was down.
                 personalRuns.changed(api)
                 boards.refresh(api)
+                legionTick++
             }
             "sync_disconnected" -> {
                 Log.app.info("sync_disconnected")
@@ -1777,6 +1784,8 @@ class AppModel {
                 val ms = e.data["pats"]?.array?.mapNotNull { it.double }
                 if (tid != null && ms != null) me.yetone.alma.personal.PersonalPats.merge(tid, ms)
             }
+            // An operation moved on (a member's state, a question, the spend): the squad bars refetch.
+            "legion_changed" -> legionTick++
             "workspace_created", "workspace_updated", "workspace_deleted" -> scope.launch { refreshWorkspaces() }
         }
         e.threadId?.let { threadModels[it]?.handle(e) }

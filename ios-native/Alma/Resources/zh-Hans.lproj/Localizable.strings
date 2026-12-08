@@ -1822,3 +1822,29 @@
 "Update Alma on your computer to give a project more folders." = "更新电脑上的 Alma 后即可给项目添加更多文件夹。";
 "Update Alma on that computer to give a workspace more folders." = "更新那台电脑上的 Alma 后即可给工作区添加更多文件夹。";
 "That computer isn't connected." = "那台电脑未连接。";
+
+/* Legion: the squad bar and the battle sheet */
+"legion.squad" = "小队";
+"legion.round" = "第 %lld 轮";
+"legion.paused" = "已暂停";
+"legion.briefing" = "简报中";
+"legion.board" = "战场：%2$lld 个文件夹已拿下 %1$lld 个";
+"legion.nWorking" = "%lld 个在干活";
+"legion.minutes" = "约 %lld 分钟";
+"legion.open" = "查看战况";
+"legion.openConversation" = "打开对话";
+"legion.pause" = "暂停";
+"legion.resume" = "继续";
+"legion.go" = "开战";
+"legion.scouting" = "正在侦察代码…";
+"legion.failed" = "没能发出去";
+"legion.role.cmd" = "指挥官";
+"legion.role.eng" = "工程师";
+"legion.role.rev" = "审查员";
+"legion.role.sco" = "侦察兵";
+"legion.state.pending" = "待命";
+"legion.state.withdrawn" = "已撤下";
+"legion.option.raise" = "提高预算";
+"legion.option.end" = "到此为止";
+"legion.option.onceMore" = "再来一次";
+"legion.option.withdraw" = "撤下";

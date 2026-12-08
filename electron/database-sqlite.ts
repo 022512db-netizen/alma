@@ -10376,6 +10376,25 @@ export class DatabaseService {
     /**
      * Get usage statistics from the optimized usage_records table
      */
+    /** One thread's tokens per model since a time (ISO), for Legion's spend. */
+    getThreadUsageSince(
+        threadId: string,
+        sinceIso: string
+    ): Array<{ model: string; inputTokens: number; outputTokens: number; cachedTokens: number; cacheWriteTokens: number }> {
+        if (!this.sqlite) return [];
+        try {
+            return this.sqlite
+                .prepare(
+                    `SELECT COALESCE(model, '') AS model, SUM(input_tokens) AS inputTokens, SUM(output_tokens) AS outputTokens,
+                            SUM(cached_input_tokens) AS cachedTokens, SUM(cache_write_input_tokens) AS cacheWriteTokens
+                     FROM usage_records WHERE thread_id = ? AND timestamp >= ? GROUP BY model`
+                )
+                .all(threadId, sinceIso) as Array<{ model: string; inputTokens: number; outputTokens: number; cachedTokens: number; cacheWriteTokens: number }>;
+        } catch {
+            return [];
+        }
+    }
+
     getUsageStatsFromTable(options?: { fromDate?: string | null; toDate?: string | null; providerId?: string | null; modelId?: string | null }): {
         byModelAndDate: Array<{
             model: string;

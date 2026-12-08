@@ -69,6 +69,9 @@ struct ChatView: View {
     /// The threads this chat leads, the lead leading it, its handoffs.
     @State private var lead = LeadModel()
     @State private var leadShown = false
+    /// The legion operation this chat commands or fights in, and its battle sheet.
+    @State private var legion = LegionModel()
+    @State private var legionShown = false
     @State private var handOffShown = false
     @State private var workspaceTab: WorkspaceSheet.Tab = DevFlags.workspaceTab
     /// The floating Mac-screen thumbnail was closed for this turn.
@@ -1432,10 +1435,17 @@ struct ChatView: View {
         }
         .leadLinks(lead, context: leadContext, allowsLeadMode: true, sheetShown: $leadShown)
         .leadHandOff(context: leadContext, isPresented: $handOffShown)
+        .legion(legion, context: personalChat ? nil : LegionContext.alma(model.threadId), sheetShown: $legionShown)
         .bottomBand(page: Theme.Personal.page) {
             VStack(spacing: 8) {
-                // The threads this chat leads, over the composer.
-                if !personalChat, lead.showsStrip, let links = lead.links {
+                // The squad this chat is in, over the composer; it says
+                // more than the threads it leads, so it stands for them.
+                if !personalChat, legion.shows, let v = legion.view {
+                    LegionBar(view: v) { legionShown = true }
+                        .padding(.horizontal, Theme.Spacing.gutter)
+                        .transition(.floatUp)
+                } else if !personalChat, lead.showsStrip, let links = lead.links {
+                    // The threads this chat leads, over the composer.
                     LeadStrip(links: links) { leadShown = true }
                         .padding(.horizontal, Theme.Spacing.gutter)
                         .transition(.floatUp)
@@ -1447,6 +1457,7 @@ struct ChatView: View {
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { composerFrame = $0 }
             }
             .animation(Lead.enter, value: lead.showsStrip)
+            .animation(Lead.enter, value: legion.shows)
             .readableColumn()
             // On the band, not the scroll view: there the band's fade
             // is drawn over it and dims its lower half.

@@ -69,6 +69,8 @@ type lgDeployForm struct {
 	task string
 	busy bool
 	err  string
+	// scoutOnly: send only the scout, for a briefing to read first.
+	scoutOnly bool
 }
 
 var (
@@ -225,6 +227,7 @@ func (a *App) lgOnEvent(ev api.Event) {
 	if ev.Type != "legion_changed" {
 		return
 	}
+	a.lgOpStale() // lg_battle.go
 	if st := a.lg(); st.fetched {
 		a.lgFetch()
 	}
@@ -431,9 +434,18 @@ func (a *App) lgPage(c *ui.Context, p *theme.Palette) {
 			a.lgAssemble(c, p)
 		default:
 			a.lgHeader(c, p)
-			a.lgBody(c, p)
+			switch a.lgx().view {
+			case lgViewBarracks:
+				a.lgBarracks(c, p) // lg_barracks.go
+			case lgViewBases:
+				a.lgBases(c, p)
+			default:
+				a.lgBody(c, p)
+			}
 		}
 	})
+	a.lgUnitDialog(c, p)
+	a.lgRecruitDialog(c, p)
 	a.lgDeployDialog(c, p)
 	a.lgDeleteDialog(c, p)
 }
@@ -569,8 +581,8 @@ func (a *App) lgHeader(c *ui.Context, p *theme.Palette) {
 				st.assembling = true
 			}
 		})
-		lgChip(c, p, "lg-form", lgFormation(s.Formation))
 		ui.Spacer(c).Grow(1)
+		a.lgViewSwitch(c, p)
 		g := ghostIcon{w: 26, radius: radiusMd, icon: 14, fg: p.MutedForeground, hoverFg: p.Foreground}
 		more := g.build(c.Key("lg-more"), p, lgIMore, i18n.T("legion.more", "More"))
 		if more.Clicked() {
@@ -596,7 +608,7 @@ func (a *App) lgHeader(c *ui.Context, p *theme.Palette) {
 }
 
 func lgChip(c *ui.Context, p *theme.Palette, key, label string) {
-	ui.Row(c.Key(key)).Shrink(0).AlignItems(ui.Center).Padding(0, 6.5).Height(20).Radius(10).
+	ui.Row(c.Key(key)).Shrink(0).AlignSelf(ui.Start).AlignItems(ui.Center).Padding(0, 6.5).Height(20).Radius(10).
 		Background(p.Foreground.Alpha(.05)).Children(func() {
 		ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).NoWrap()
 	})
@@ -617,65 +629,35 @@ func (a *App) lgBody(c *ui.Context, p *theme.Palette) {
 			}
 			switch {
 			case s.ActiveOp != nil:
-				a.lgOpBanner(c, p, s, s.ActiveOp)
+				if v := a.lgOpWant("op:" + s.ActiveOp.ID); v != nil {
+					a.lgBattle(c, p, v) // lg_battle.go
+				} else {
+					a.lgOpBanner(c, p, s, s.ActiveOp)
+				}
 			case s.LastOp != nil:
-				lgLastOp(c, p, s.LastOp)
+				if v := a.lgOpWant("op:" + s.LastOp.ID); v != nil && v.Op.State != "active" {
+					a.lgBattle(c, p, v)
+				} else {
+					lgLastOp(c, p, s.LastOp)
+				}
 			}
 			lgSection(c, p, "lg-sec-squad", i18n.T("legion.squad", "Squad"), func() {
 				if len(s.Slots) == 0 {
-					ui.Text(c, i18n.T("legion.noSlots", "No one in this squad yet. Recruit with `alma legion recruit`, or start again with Assemble.")).
+					ui.Text(c, i18n.T("legion.noSlots", "No one in this squad yet: add someone from the barracks, or start again with Assemble.")).
 						FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
-					return
+				} else {
+					a.lgSlots(c, p, s) // lg_barracks.go
 				}
-				ui.Row(c.Key("lg-slots")).FillWidth().Wrap().GapX(8).GapY(8).Children(func() {
-					for i, sl := range s.Slots {
-						lgSlotCard(c, p, i, sl)
+				if s.ActiveOp == nil {
+					x := a.lgx()
+					if g4Btn(c.Key("lg-add"), p, g4B{v: g4Ghost, sm: true, icon: bdIPlus, iconSize: 12, label: i18n.T("legion.recruit", "Recruit")}).Clicked() {
+						x.recruit = lgRecruitForm{open: true, pres: x.recruit.pres, role: "eng", agent: "claude"}
 					}
-				})
-			})
-			lgSection(c, p, "lg-sec-obj", i18n.T("legion.objectives", "Objectives"), func() {
-				if len(s.Objectives) == 0 {
-					ui.Text(c, i18n.T("legion.noObjectives", "None: an operation is won when you sign it off.")).
-						FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
-					return
 				}
-				ui.Column(c.Key("lg-objs")).FillWidth().Gap(4).Children(func() {
-					for i, o := range s.Objectives {
-						ui.Row(c.Key("obj-" + strconv.Itoa(i))).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-							ui.Icon(c, lgITarget).Size(11, 11).Shrink(0).TextColor(p.MutedForeground)
-							ui.Text(c, o.Cmd).Font(theme.FontMono).FontSize(12).LineHeight(1.5).TextColor(p.Foreground).MinWidth(0).Shrink(1).SingleLine().Ellipsis("…")
-							if o.Dir != "" {
-								ui.Text(c, o.Dir+"/").Font(theme.FontMono).FontSize(12).LineHeight(1.5).TextColor(p.MutedForeground).Shrink(0)
-							}
-						})
-					}
-				})
 			})
-			lgSection(c, p, "lg-sec-orders", i18n.T("legion.orders", "Standing orders"), func() {
-				ui.Row(c.Key("lg-orders")).FillWidth().Wrap().GapX(6).GapY(6).Children(func() {
-					o := s.Orders
-					lgChip(c, p, "o-budget", i18n.T("legion.order.budget", "Budget ${{n}}", "n", strconv.FormatFloat(o.Budget, 'f', -1, 64)))
-					lgChip(c, p, "o-time", i18n.T("legion.order.time", "{{n}} min", "n", strconv.Itoa(o.TimeLimit)))
-					if o.AskOnlyForPermissions {
-						lgChip(c, p, "o-ask", i18n.T("legion.order.ask", "Asks only for permissions"))
-					}
-					if o.Worktrees {
-						lgChip(c, p, "o-wt", i18n.T("legion.order.worktrees", "A worktree each"))
-					}
-					if o.NoPushMain {
-						lgChip(c, p, "o-push", i18n.T("legion.order.noPushMain", "Never pushes main"))
-					}
-				})
-			})
-			if len(st.roster) > 0 {
-				lgSection(c, p, "lg-sec-roster", i18n.T("legion.roster", "Roster"), func() {
-					ui.Column(c.Key("lg-roster")).FillWidth().Children(func() {
-						for i, u := range st.roster {
-							lgRosterRow(c, p, i, u)
-						}
-					})
-				})
-			}
+			a.lgFormationRow(c, p, s)
+			a.lgOrdersEdit(c, p, s)
+			a.lgObjectivesEdit(c, p, s)
 		})
 	})
 }
@@ -732,14 +714,19 @@ func (a *App) lgScaffoldBar(c *ui.Context, p *theme.Palette, s *api.LegionSquad)
 }
 
 // lgSlotCard is one member: callsign, role, agent and model, rank, area.
-func lgSlotCard(c *ui.Context, p *theme.Palette, i int, sl api.LegionSlot) {
+func lgSlotCard(c *ui.Context, p *theme.Palette, i int, sl api.LegionSlot) bool {
 	u := sl.Unit
-	ui.Column(c.Key("slot-"+strconv.Itoa(i))).Width(190).Grow(1).MaxWidth(260).Gap(6).Padding(10, 12).Radius(9).Border(1, p.Border).Children(func() {
+	name := "—"
+	if u != nil {
+		name = lgCallsign(u.Callsign)
+	}
+	b := ui.ButtonBase(c.Key("slot-"+strconv.Itoa(i))).Column().Width(190).Grow(1).MaxWidth(260).Gap(6).Padding(10, 12).Radius(9).Border(1, p.Border).Label(name)
+	if b.Hovered() {
+		b.Background(p.Foreground.Alpha(.035))
+	}
+	b.Transition(colorFade(hoverDuration))
+	b.Children(func() {
 		ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
-			name := "—"
-			if u != nil {
-				name = lgCallsign(u.Callsign)
-			}
 			ui.Text(c, name).FontSize(14).FontWeight(600).LineHeight(1.3).TextColor(p.Foreground).MinWidth(0).Shrink(1).SingleLine().Ellipsis("…")
 			if sl.Recruit {
 				ui.Text(c, i18n.T("legion.new", "new")).FontSize(10.5).LineHeight(1.3).TextColor(p.MutedForeground).
@@ -776,6 +763,7 @@ func lgSlotCard(c *ui.Context, p *theme.Palette, i int, sl api.LegionSlot) {
 			ui.Text(c, line).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(2).Ellipsis("…")
 		}
 	})
+	return b.Clicked()
 }
 
 // lgPips is a rank as up to seven small bars, the earned ones solid.
@@ -789,25 +777,6 @@ func lgPips(c *ui.Context, p *theme.Palette, rank int) {
 			ui.Box(c).Size(3, 9).Radius(1).Background(col)
 		}
 	})
-}
-
-func lgRosterRow(c *ui.Context, p *theme.Palette, i int, u api.LegionUnit) {
-	ui.Row(c.Key("ro-" + strconv.Itoa(i))).FillWidth().Height(30).Gap(10).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, lgCallsign(u.Callsign)).Width(84).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground).SingleLine().Ellipsis("…")
-		ui.Text(c, lgRole(u.Role)).Width(84).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).SingleLine().Ellipsis("…")
-		who := lgAgent(u.Agent)
-		if u.Model != "" {
-			who += " · " + u.Model
-		}
-		ui.Text(c, who).Grow(1).MinWidth(0).Shrink(1).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).SingleLine().Ellipsis("…")
-		lgPips(c, p, u.Rank)
-		rec := ""
-		if u.Stats.Ops > 0 {
-			rec = i18n.T("legion.record", "{{wins}}/{{ops}} won", "wins", strconv.Itoa(u.Stats.Wins), "ops", strconv.Itoa(u.Stats.Ops))
-		}
-		ui.Text(c, rec).Width(76).TextAlign(ui.End).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).NoWrap()
-	})
-	ui.Box(c.Key("ro-hr-" + strconv.Itoa(i))).FillWidth().Height(1).Background(p.Border.Alpha(.6))
 }
 
 // lgOpBanner is the operation in progress: its task, its commander,
@@ -881,12 +850,7 @@ func (a *App) lgRunDebrief(opID string, signoff, end bool) {
 // lgOpenLead opens a commander: an Alma chat, or this computer's herdr
 // pane.
 func (a *App) lgOpenLead(ref string) {
-	switch {
-	case strings.HasPrefix(ref, "alma:"):
-		a.navigate(strings.TrimPrefix(ref, "alma:"))
-	case strings.HasPrefix(ref, "herdr:"):
-		a.hdsOpenPane(herdr.LocalHostID, strings.TrimPrefix(ref, "herdr:"))
-	}
+	a.lgOpenRef(ref) // lg_battle.go
 }
 
 func lgLastOp(c *ui.Context, p *theme.Palette, op *api.LegionOp) {
@@ -934,11 +898,11 @@ func (a *App) lgDeployDialog(c *ui.Context, p *theme.Palette) {
 			return
 		}
 		f.busy, f.err = true, ""
-		cl, id := a.client, s.ID
+		cl, id, scout := a.client, s.ID, f.scoutOnly && lgHasScout(s)
 		go func() {
 			ctx, cancel := context.WithTimeout(a.ctx, 2*time.Minute)
 			defer cancel()
-			out, err := cl.LegionDeploy(ctx, id, task)
+			out, err := cl.LegionDeploy(ctx, id, task, scout)
 			a.update(func() {
 				f.busy = false
 				if err != nil {
@@ -975,6 +939,15 @@ func (a *App) lgDeployDialog(c *ui.Context, p *theme.Palette) {
 					}
 				}
 				ui.Text(c, lgFormation(s.Formation)+" · "+strings.Join(parts, ", ")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(2)
+				if lgHasScout(s) {
+					ui.Row(c.Key("lg-scout-only")).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+						label := i18n.T("legion.scoutOnly", "Send only the scout")
+						ui.Text(c, label).Grow(1).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground)
+						if sSwitch(c, p, label, f.scoutOnly) {
+							f.scoutOnly = !f.scoutOnly
+						}
+					})
+				}
 			}
 			if f.err != "" {
 				g4Xs(c, f.err, p.Destructive)
@@ -1020,4 +993,14 @@ func (a *App) lgDeleteDialog(c *ui.Context, p *theme.Palette) {
 			}
 		})
 	})
+}
+
+// lgHasScout is whether the squad has a scout to send ahead alone.
+func lgHasScout(s *api.LegionSquad) bool {
+	for _, sl := range s.Slots {
+		if sl.Unit != nil && sl.Unit.Role == "sco" {
+			return true
+		}
+	}
+	return false
 }

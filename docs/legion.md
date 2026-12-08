@@ -99,6 +99,99 @@ scaffold call answers 409.
 Objectives must stay inside the project: `dir` is relative and may not
 contain `..`.
 
+## The battle
+
+An operation goes through two phases (`op.phase`):
+
+1. **briefing**: the scout reads the code (`alma legion scout`), and the
+   commander files a plan of rounds and conflicts (`alma legion plan`). When
+   the squad confirms briefings (the default), nobody but the scout may start
+   until the user says go (`POST /api/legion/confirm`). A `scoutOnly`
+   operation stops here.
+2. **battle**: the rounds. The commander starts each member with
+   `alma legion spawn <callsign>`, which runs a Lead child with exactly that
+   unit's agent, model and computer (`base`), titled `<Callsign>: <what>`.
+
+Every 4 s the service reads the commander's Lead children and moves each
+member through `pending → starting → working ⇄ needs_you → done`
+(also `idle`, `error`, `stopped`, `missing`, `withdrawn`), keeping a
+timeline of segments (`work`, `wait`, `rework`). A member that starts
+waiting on the user raises an **ask** (`auto: true`) and a phone push. Every
+30 s it adds up the spend: Alma threads from `usage_records`, local herdr
+panes from their session files. Over the budget, the squad is paused and the
+user is asked (`kind: "budget"`, options `raise` / `end`), or not, as
+`orders.overBudget` says.
+
+What the user (desktop panel, phone) and the service tell the commander
+arrives as one message wrapped in `<legion-op id="…">`. Messages for a busy
+commander wait and go together when it is free.
+
+### The board
+
+`op.board.regions[]`: the project's folders as hex regions
+(`{dir, kind, churn, cells: [{q, r}], scouted, owner?, state, progress,
+objective?, tests?}`). Axial hex coordinates; the busiest folder sits at the
+centre. `state` is `idle`, `active` (its owner at work), `taken` (changed and
+its tests reported passing) or `conflict`. `progress` is 0..1 of its cells
+taken. Unscouted regions are drawn hatched.
+
+### Routes for clients
+
+All answer an `OpView` unless noted:
+`{op, squad: {id, name, formation, cwd, orders, signoff, objectives}, progress: {callsign: 0..1}}`.
+
+| Route | Body | |
+|---|---|---|
+| `GET /api/legion/active` | | `{ops: OpView[]}`: every active operation (the chat's squad bar). |
+| `GET /api/legion/op` | `?op=ID`, `?lead=REF` or `?ref=REF` | The operation by id, by its commander, or by a commander or member conversation. 404 when none. |
+| `POST /api/legion/confirm` | `{op, choices?: {conflictId: choice}}` | The go on the briefing. |
+| `POST /api/legion/resolve` | `{op, conflict, choice}` | A choice is `owner:<callsign>`, `first:<callsign>` or `ignore`. |
+| `POST /api/legion/answer` | `{op, ask, answer}` | An answer: one of `ask.options`, or free text. |
+| `POST /api/legion/order` | `{op, callsign?, text}` | An order to a member (straight to its conversation) or, with no callsign, to the commander. |
+| `POST /api/legion/swap` | `{op, callsign, model}` or `{op, callsign, unit}` | Another model, or another unit in its place. |
+| `POST /api/legion/reinforce` | `{op, callsign, unit?}` | A second engineer beside it (the best free one, or a new recruit). |
+| `POST /api/legion/withdraw` | `{op, callsign}` | Takes it out. |
+| `POST /api/legion/pause` | `{op, paused}` | Holds the squad, or lets it go on. |
+| `POST /api/legion/retry` | `{op, callsign}` | Its part again (after a failed debrief). |
+| `POST /api/legion/followup` | `{op, kind: "merge" \| "retro"}` | `{ok}`. Asks the commander to land the branches, or for a retrospective. |
+| `POST /api/legion/perk` | `{unit, choice}` | A unit: the promotion's ability picked (`choice` = an option id, or `skip`). |
+| `POST /api/legion/unit/export` | `{unit}` | The unit as a file. |
+| `POST /api/legion/unit/import` | `{unit: file}` | A new unit with that make-up and record (a free callsign). |
+| `GET /api/legion/bases` | | `{bases: Base[], weekCost, ops: [{id, task, state, at, bases, cost}]}`. |
+
+`op` fields a client draws: `phase`, `paused`, `round`, `rounds[]`
+(`{title, tasks: [{callsign, what, area?, base?, est?}], maxRework?}`),
+`members[]` (`{callsign, unitId, role, agent, model?, ref?, n?, state, area?,
+base?, round?, segments[], cost, reworked?, reinforces?}`), `asks[]`
+(`{id, from, text, options[], at, answer?, answeredAt?, auto?, kind?}`; open
+ones have no `answeredAt`), `feed[]` (`{at, kind, who?, text, ask?, data?}`,
+newest last), `conflicts[]` (`{id, path, callsigns, choice?}`), `estimate`
+(`{minutes, cost, spread}`), `cost`, `scouting`, `mvp`, `mvpWhy`,
+`changes`, `debriefs`, `state`.
+
+A `legion` phone push carries `alma.kind = "legion"`, `legionOp`, and
+`legionAsk` for a question; `threadId` is the commander's conversation (an
+Alma thread id, or `herdr:<pane>` with `paneId`), `lead` its Lead ref.
+
+### Units
+
+Besides `stats`, a unit carries `skills[]`, `abilities[]` (`{id, text, rank,
+at, from}`, picked at promotions), `lessons[]` (from reworks, carried into
+its briefs), `pendingPerk` (`{rank, opId, options: [{id, text, from}]}`
+waiting for the user), `history[]` (its last 40 operations) and `origin`
+(the conversation it was made from). The roster's `UnitView` adds `record`
+(`{rate, reworkRate, medianMinutes, costPerOp}`), `support` (the units it
+fought beside: `{callsign, ops, wins, link}`; `link` = a strong pair) and
+`busy`.
+
+### Bases
+
+Each computer is a base: `{id, label, state, local, cores?, load?, memUsed?,
+memTotal?, tools?, slots, busy}`. `slots` is how many agents it runs well
+(half its cores, 2 to 8); `busy` those of ours at work there. With
+`orders.base = "auto"`, deploy sends each engineer to a base that has its
+region's toolchain (Xcode work only where `xcodebuild` is), then the idlest.
+
 ## Desktop
 
 The page lives on `/agents/legion`. It is reached from:

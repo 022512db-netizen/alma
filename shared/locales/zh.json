@@ -6976,7 +6976,7 @@
         "deleteSquad": "删除小队",
         "deploy": "出征",
         "squad": "编制",
-        "noSlots": "小队还没有成员。用 `alma legion recruit` 招募，或重新一键组建。",
+        "noSlots": "小队还没有成员：从兵营编入，或重新一键组建。",
         "objectives": "战役目标",
         "noObjectives": "无：由你签收即算胜利。",
         "orders": "常备命令",
@@ -7000,7 +7000,34 @@
             "time": "{{n}} 分钟",
             "ask": "只为权限请示",
             "worktrees": "各自一个 worktree",
-            "noPushMain": "不推 main"
+            "noPushMain": "不推 main",
+            "budgetLabel": "预算",
+            "timeLabel": "时限",
+            "min": "分钟",
+            "base": "驻地",
+            "baseAuto": "按各基地负载自动分配",
+            "maxRework": "审查打回上限",
+            "times": "{{n}} 次",
+            "overBudget": "超预算时",
+            "over": {
+                "pause": "全队暂停并请示",
+                "ask": "请示，但继续推进",
+                "continue": "继续推进"
+            },
+            "reportsLabel": "战报详略",
+            "reports": {
+                "rounds": "只报回合与请示",
+                "all": "全部"
+            },
+            "onFailLabel": "一路失败时",
+            "onFail": {
+                "continue": "其余照常，结算再议",
+                "halt": "全队停下"
+            },
+            "confirmBrief": "出征前简报需要确认",
+            "toCmd": "对指挥官说…",
+            "to": "对 {{name}} 说…",
+            "send": "发送"
         },
         "op": {
             "active": "作战中",
@@ -7014,7 +7041,9 @@
             "wonShort": "胜",
             "lostShort": "败",
             "last": "上一场战役",
-            "mvp": "MVP {{name}}"
+            "mvp": "MVP {{name}}",
+            "retreat": "撤退",
+            "paused": "已暂停"
         },
         "role": {
             "cmd": "指挥官",
@@ -7042,6 +7071,186 @@
             "captain": "上尉",
             "major": "少校",
             "colonel": "上校"
-        }
+        },
+        "view": {
+            "squad": "小队",
+            "barracks": "兵营",
+            "bases": "基地"
+        },
+        "support": {
+            "tip": "支援：这两人并肩作战胜率更高",
+            "title": "支援",
+            "together": "同队 {{n}} 次",
+            "rate": "成功率 {{p}}"
+        },
+        "obj": {
+            "remove": "移除",
+            "add": "添加一条命令，例如 go test ./..."
+        },
+        "signoff": "审查签字",
+        "filter": {
+            "all": "全部"
+        },
+        "import": "导入",
+        "recruit": "招募",
+        "bk": {
+            "empty": "这里还没有人。"
+        },
+        "perk": {
+            "waiting": "有一项新能力待选",
+            "banner": "已晋升{{rank}}，选一项新能力",
+            "pick": "去选",
+            "title": "{{name}} 晋升{{rank}}",
+            "desc": "选一项能力，以后每次出征都带上。",
+            "skip": "跳过"
+        },
+        "busyShort": "作战中",
+        "unit": {
+            "base": "默认在 {{name}}",
+            "model": "模型",
+            "origin": "收自“{{title}}”",
+            "agent": "Agent",
+            "modelDefault": "agent 的默认模型",
+            "callsign": "呼号",
+            "callsignNext": "按字母顺延",
+            "from": "收自对话",
+            "fromNone": "不，新招一名"
+        },
+        "stat": {
+            "ops": "任务",
+            "rate": "成功率",
+            "rework": "返工",
+            "median": "中位用时",
+            "cost": "每次花费"
+        },
+        "abilities": "能力",
+        "lessons": "经验",
+        "kit": {
+            "title": "装备",
+            "add": "添加 skill"
+        },
+        "dismiss": "退役",
+        "export": "导出",
+        "join": "编入{{name}}",
+        "leave": "移出{{name}}",
+        "exported": "已保存 {{name}}",
+        "importBad": "这不是军团队员文件",
+        "imported": "{{name}} 加入了兵营",
+        "recruited": "{{name}} 加入了兵营",
+        "bases": {
+            "summary": "{{n}} 个 · {{ops}} 支小队在作战 · 本周花费 {{cost}}",
+            "ops": "作战记录",
+            "hq": "指挥所",
+            "cores": "{{n}} 核",
+            "load": "负载 {{p}}",
+            "memOK": "内存宽裕",
+            "memTight": "内存紧张"
+        },
+        "m": {
+            "waitRound": "待回合 {{n}}",
+            "pending": "待命",
+            "starting": "出发中",
+            "reworking": "返工中",
+            "working": "推进中",
+            "needsYou": "请示中",
+            "done": "完成",
+            "error": "出错",
+            "stopped": "已停",
+            "withdrawn": "已撤下",
+            "open": "打开对话",
+            "order": "下令…",
+            "swap": "换人或换模型",
+            "reinforce": "派一名增援",
+            "withdraw": "撤下"
+        },
+        "brief": {
+            "pending": "待确认",
+            "scouted": "已侦察",
+            "title": "作战简报",
+            "scoutDone": "{{name}} 侦察完毕 · 读了 {{n}} 个文件 · {{t}}",
+            "scouting": "{{name}} 正在侦察…",
+            "planning": "指挥官正在拟定计划…",
+            "estimate": "预计 {{t}} · {{cost}} ± {{spread}}",
+            "go": "出征"
+        },
+        "round": {
+            "n": "回合 {{n}}",
+            "maxRework": "最多打回 {{n}} 次"
+        },
+        "conflict": {
+            "text": "冲突：{{names}} 都要改 {{path}}",
+            "owner": "交给 {{name}} 一人改",
+            "first": "回合 1 由 {{name}} 先改",
+            "ignore": "不管"
+        },
+        "pause": "全队暂停",
+        "resume": "继续",
+        "ask": {
+            "title": "请示",
+            "raise": "追加预算",
+            "end": "到此为止",
+            "onceMore": "再来一次"
+        },
+        "feed": {
+            "more": "更早的 {{n}} 条",
+            "spawn": "出发：{{what}}",
+            "scout": "侦察了 {{n}} 个文件",
+            "plan": "拟定了 {{n}} 个回合",
+            "go": "出征：全队出发",
+            "round": "回合 {{n}}：{{title}}",
+            "take": "拿下 {{dir}}",
+            "rework": "被打回：{{why}}",
+            "answer": "已答复：{{a}}",
+            "swapFor": "接替 {{name}}",
+            "swapModel": "换用 {{model}}",
+            "reinforce": "增援 {{name}}",
+            "withdraw": "已撤下",
+            "paused": "全队已暂停",
+            "resumed": "全队继续推进",
+            "failed": "结算：{{of}} 项目标里 {{n}} 项失败",
+            "debrief": "结算"
+        },
+        "failed": {
+            "title": "{{of}} 项目标里 {{n}} 项失败"
+        },
+        "retryOne": "只重打失败的那一路",
+        "swapRetry": "换人再打",
+        "swap": {
+            "title": "换下 {{name}}",
+            "unit": "换一名队员",
+            "model": "同一人，换模型",
+            "go": "换"
+        },
+        "busy": "在别的作战中",
+        "deb": {
+            "won": "任务完成",
+            "lost": "任务失败",
+            "estimate": "预计 {{t}} · {{cost}}",
+            "signed": "已签字",
+            "changes": "{{n}} 个文件 · {{b}} 个分支待合并",
+            "retro": "复盘",
+            "view": "查看改动",
+            "merge": "合并并发版",
+            "sent": "已发给指挥官",
+            "sentBack": "打回 {{n}}"
+        },
+        "tl": {
+            "work": "在干活",
+            "wait": "等你",
+            "rework": "返工"
+        },
+        "bar": {
+            "open": "打开战场",
+            "round": "回合 {{n}}/{{of}}",
+            "asks": "{{n}} 请示",
+            "commander": "指挥官"
+        },
+        "dock": {
+            "none": "这段对话不在作战中"
+        },
+        "board": {
+            "fog": "{{n}} 块未侦察"
+        },
+        "scoutOnly": "只派侦察"
     }
 }

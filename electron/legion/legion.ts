@@ -47,7 +47,38 @@ import {
     type Squad,
     type Template,
     type Unit,
+    type Ask,
+    type FeedItem,
+    type FeedKind,
+    type Stats,
+    AGENT_LABELS,
+    objectiveLine,
 } from './core';
+import {
+    conflictOrder,
+    estimate,
+    isConflictChoice,
+    isLink,
+    layoutBoard,
+    median,
+    minutesIn,
+    mvpFrom,
+    parsePlan,
+    perkOptions,
+    pickBase,
+    PlanError,
+    progressOf,
+    regionFor,
+    slotsFor,
+    squadRecord,
+    stepMember,
+    supportOf,
+    type Ability,
+    type Base,
+    type Member,
+    type MemberState,
+    type Service,
+} from './battle';
 
 export class LegionError extends Error {
     constructor(
@@ -79,6 +110,25 @@ export interface LegionHost {
     /** Lead mode on for a conversation (LeadService.startLead). */
     startLead(b: { ref: string; goal: string; title?: string; self?: boolean }): { ref: string; title: string };
     changed?(): void;
+    // The battle. Each is optional so a bare host (tests, older wiring) still deploys and debriefs.
+    /** The lead's threads (LeadService.status). */
+    leadStatus?(ref: string): { children: { ref: string; n: number; title: string; state: string; lastReply: string | null }[] } | null;
+    /** Starts a thread under a lead (LeadService.spawn). */
+    leadSpawn?(b: Record<string, unknown>): Promise<{ ref: string; n: number; title: string; state: string }>;
+    /** Sends to one of a lead's threads (LeadService.send). */
+    leadSend?(b: { lead: string; child: string; text: string }): Promise<unknown>;
+    /** A message to a conversation as the user would type it; false while it is busy (try again). */
+    tell?(ref: string, text: string): Promise<boolean>;
+    /** A push to the user's phone. */
+    notify?(n: { ref: string; title: string; body: string; data?: Record<string, string> }): void;
+    /** Dollars a conversation has spent since a time, when known. */
+    costOf?(ref: string, since: number): Promise<number | null>;
+    /** This computer as a base. */
+    localBase?(): Promise<Pick<Base, 'cores' | 'load' | 'memUsed' | 'memTotal' | 'tools'> & { label: string }>;
+    /** Another computer as a base, when its Alma tells. */
+    remoteBase?(computerId: string): Promise<Partial<Base> | null>;
+    /** Changed files and branches left to land in a folder (git). */
+    changes?(cwd: string): Promise<{ files: number; branches: string[] }>;
 }
 
 export interface LegionServiceOptions {
@@ -87,6 +137,8 @@ export interface LegionServiceOptions {
     now?: () => number;
     /** How long one objective may run. */
     objectiveTimeoutMs?: number;
+    /** How often active operations are checked. */
+    tickMs?: number;
 }
 
 interface Store {
@@ -108,6 +160,12 @@ export interface UnitView extends Unit {
     rankName: string;
     /** Squads it serves in. */
     squads: string[];
+    /** Its record at a glance. */
+    record: { rate: number; reworkRate: number; medianMinutes: number; costPerOp: number };
+    /** Who it fought beside. */
+    support: { callsign: string; ops: number; wins: number; link: boolean }[];
+    /** In an operation now. */
+    busy: boolean;
 }
 
 export interface SquadView extends Omit<Squad, 'slots'> {
@@ -115,10 +173,31 @@ export interface SquadView extends Omit<Squad, 'slots'> {
     /** Its operation in progress. */
     activeOp: Op | null;
     lastOp: Op | null;
+    record: { wins: number; losses: number; last: number | null };
+    /** Support links between neighbouring slots: indexes i and i+1. */
+    links: number[];
 }
+
+/** An operation with what a battle panel needs around it. */
+export interface OpView {
+    op: Op;
+    squad: { id: string; name: string; formation: Squad['formation']; cwd: string; orders: Orders; signoff: boolean; objectives: Objective[] };
+    /** Members' share of their cells taken, by callsign. */
+    progress: Record<string, number>;
+}
+
+const TICK_MS = 4000;
+const COST_MS = 30_000;
+const FEED_MAX = 200;
+const HISTORY_MAX = 40;
 
 export class LegionService {
     private store: Store = { version: 1, units: [], squads: [], ops: [] };
+    private timer: NodeJS.Timeout | null = null;
+    private ticking = false;
+    private lastCost = 0;
+    /** Messages for commanders that were busy: lead ref → texts. */
+    private tells = new Map<string, string[]>();
 
     constructor(private readonly options: LegionServiceOptions) {
         this.load();
@@ -168,7 +247,22 @@ export class LegionService {
 
     private unitView(u: Unit): UnitView {
         const rank = rankOf(u.stats);
-        return { ...u, rank, rankName: RANK_NAMES[rank], squads: this.store.squads.filter(s => s.slots.some(x => x.unitId === u.id)).map(s => s.id) };
+        const h = u.history ?? [];
+        const st = u.stats;
+        return {
+            ...u,
+            rank,
+            rankName: RANK_NAMES[rank],
+            squads: this.store.squads.filter(s => s.slots.some(x => x.unitId === u.id)).map(s => s.id),
+            record: {
+                rate: st.ops ? st.wins / st.ops : 0,
+                reworkRate: st.ops ? st.reworks / st.ops : 0,
+                medianMinutes: Math.round(median(h.map(x => x.minutes))),
+                costPerOp: st.ops ? Math.round(((st.cost ?? 0) / st.ops) * 100) / 100 : 0,
+            },
+            support: supportOf(u).map(x => ({ ...x, link: isLink(x) })),
+            busy: this.store.ops.some(o => o.state === 'active' && o.members?.some(m => m.unitId === u.id && m.state !== 'withdrawn')),
+        };
     }
 
     private squadView(s: Squad): SquadView {
@@ -182,6 +276,14 @@ export class LegionService {
             }),
             activeOp: ops.find(o => o.state === 'active') ?? null,
             lastOp: ops.filter(o => o.state !== 'active').sort((a, b) => (b.endedAt ?? 0) - (a.endedAt ?? 0))[0] ?? null,
+            record: squadRecord(ops, s),
+            links: s.slots.flatMap((x, i) => {
+                const a = this.unit(x.unitId);
+                const b = s.slots[i + 1] && this.unit(s.slots[i + 1].unitId);
+                if (!a || !b) return [];
+                const sup = supportOf(a).find(y => y.callsign === b.callsign);
+                return sup && isLink(sup) ? [i] : [];
+            }),
         };
     }
 
@@ -410,6 +512,7 @@ export class LegionService {
         if (isFormation(b.formation)) s.formation = b.formation;
         if (b.orders && typeof b.orders === 'object') s.orders = ordersOf({ ...s.orders, ...(b.orders as object) });
         if (Array.isArray(b.objectives)) s.objectives = objectivesFrom(b.objectives);
+        if (typeof b.signoff === 'boolean') s.signoff = b.signoff;
         if (Array.isArray(b.slots)) {
             const slots: Slot[] = [];
             for (const x of b.slots as Record<string, unknown>[]) {
@@ -442,6 +545,13 @@ export class LegionService {
         if (taken.includes(callsign)) throw new LegionError(409, `${titleCase(callsign)} is already on the roster`);
         const u = this.newUnit(role, agent, callsign);
         if (str(b.model)) u.model = str(b.model);
+        if (Array.isArray(b.notes)) u.notes = (b.notes as unknown[]).map(str).filter((x): x is string => !!x).slice(0, 12);
+        if (Array.isArray(b.skills)) u.skills = (b.skills as unknown[]).map(str).filter((x): x is string => !!x).slice(0, 12);
+        if (str(b.fromRef)) u.origin = { ref: str(b.fromRef)!, title: (str(b.fromTitle) ?? '').slice(0, 120) };
+        if (b.computer && typeof b.computer === 'object') {
+            const c = b.computer as { id?: unknown; label?: unknown };
+            if (typeof c.id === 'string' && typeof c.label === 'string') u.computer = { id: c.id, label: c.label };
+        }
         this.store.units.push(u);
         if (str(b.squad)) {
             const s = this.findSquad(b.squad);
@@ -466,6 +576,7 @@ export class LegionService {
             else delete u.computer;
         }
         if (Array.isArray(b.notes)) u.notes = (b.notes as unknown[]).map(str).filter((x): x is string => !!x).slice(0, 12);
+        if (Array.isArray(b.skills)) u.skills = (b.skills as unknown[]).map(str).filter((x): x is string => !!x).slice(0, 12);
         if (str(b.callsign)) {
             const c = str(b.callsign)!.toLowerCase();
             if (!CALLSIGN_RE.test(c)) throw new LegionError(400, 'a callsign is lowercase letters, digits and dashes');
@@ -518,7 +629,55 @@ export class LegionService {
         if (running) throw new LegionError(409, `${s.name} is already in operation ${running.id}; debrief or end it first`);
         const members = this.members(s);
         const cmd = members.find(m => m.unit.role === 'cmd')?.unit;
-        const op: Op = { id: newId('op'), squadId: s.id, task: task.slice(0, 4000), lead: '', state: 'active', startedAt: this.now(), debriefs: [], reworks: {} };
+        const orders = { ...DEFAULT_ORDERS, ...s.orders };
+        const hasScout = members.some(m => m.unit.role === 'sco');
+        const scan = await this.scan(s.cwd, s.name).catch(() => null);
+        const board = layoutBoard(scan?.regions ?? [], s.objectives, !hasScout);
+        const bases = orders.base === 'auto' && this.host.remoteBase ? await this.bases().then(r => r.bases).catch(() => [] as Base[]) : [];
+        const taken = new Map<string, number>();
+        const fighting = members
+            .filter(m => m.unit.role !== 'cmd')
+            .map(m => {
+                let base: string | undefined;
+                if (!m.unit.computer && m.unit.agent !== 'alma') {
+                    if (orders.base && orders.base !== 'auto') base = (scan?.computers ?? []).find(c => c.id === orders.base)?.label;
+                    else if (bases.length > 1) {
+                        const kind = board.regions.find(r => r.dir === m.slot.area)?.kind;
+                        const pick = pickBase(kind, bases, taken);
+                        if (pick) {
+                            taken.set(pick.id, (taken.get(pick.id) ?? 0) + 1);
+                            if (!pick.local) base = pick.label;
+                        }
+                    }
+                }
+                return this.newMember(m.unit, m.slot, base);
+            });
+        for (const m of fighting) {
+            const r = m.area !== undefined ? board.regions.find(x => x.dir === m.area) : undefined;
+            if (r && !r.owner) r.owner = m.callsign;
+        }
+        const scoutOnly = b.scoutOnly === true && hasScout;
+        const op: Op = {
+            id: newId('op'),
+            squadId: s.id,
+            task: task.slice(0, 4000),
+            lead: '',
+            state: 'active',
+            startedAt: this.now(),
+            debriefs: [],
+            reworks: {},
+            phase: hasScout || orders.confirmBrief !== false ? 'briefing' : 'battle',
+            ...(scoutOnly ? { scoutOnly: true } : {}),
+            board,
+            members: fighting,
+            rounds: [],
+            round: 0,
+            conflicts: [],
+            asks: [],
+            feed: [],
+            cost: 0,
+            estimate: estimate([{ title: '', tasks: fighting.filter(m => m.role !== 'sco').map(m => ({ callsign: m.callsign, what: '' })) }], fighting.map(m => this.unit(m.unitId)!).filter(Boolean)),
+        };
         const brief = commanderBrief({ op, squad: s, members });
         const title = `${s.name}: ${task.split('\n')[0].slice(0, 60)}`;
         let lead = str(b.lead);
@@ -539,12 +698,18 @@ export class LegionService {
         this.store.ops.push(op);
         if (this.store.ops.length > MAX_OPS) this.store.ops = this.store.ops.filter(o => o.state === 'active').concat(this.store.ops.filter(o => o.state !== 'active').slice(-MAX_OPS));
         this.save();
+        this.start();
         if (threadId) {
             const r = await this.host.sendAlma(threadId, brief, cmd?.model ? { model: cmd.model } : undefined);
             if (r.status >= 400) {
                 const msg = (r.body as { error?: string })?.error ?? `HTTP ${r.status}`;
                 throw new LegionError(r.status, `the commander's chat was made (${lead}) but did not start: ${msg}`);
             }
+        } else if (lead && b.sendBrief === true && this.host.tell) {
+            // From a chat's /legion: the brief goes into that chat.
+            this.tells.set(lead, [...(this.tells.get(lead) ?? []), brief]);
+            void this.flushTells();
+            this.startTellRetry();
         }
         return { op, lead, brief, ...(threadId ? { threadId } : {}) };
     }
@@ -559,29 +724,905 @@ export class LegionService {
         if (op.state !== 'active') throw new LegionError(409, `operation ${op.id} has ended (${op.state})`);
         const s = this.store.squads.find(x => x.id === op.squadId);
         const rework = (Array.isArray(b.rework) ? b.rework : str(b.rework) ? [b.rework] : []).map(x => String(x).toLowerCase());
-        for (const c of rework) op.reworks[c] = (op.reworks[c] ?? 0) + 1;
+        const why = str(b.why);
+        for (const c of rework) {
+            const m = op.members?.find(x => x.callsign === c);
+            if (m) this.rework(op, m, why);
+            else op.reworks[c] = (op.reworks[c] ?? 0) + 1;
+        }
+        if (b.signoff === true) op.signedOff = true;
         const endWhy = typeof b.end === 'string' ? b.end.trim() || 'ended' : b.end === true ? 'ended' : null;
         let runs: ObjectiveRun[] = [];
         if (!endWhy && s) {
             runs = [];
             for (const o of s.objectives) runs.push(await this.runObjective(s.cwd, o));
             op.debriefs.push({ at: this.now(), runs });
+            // A green objective takes its region.
+            for (const r of runs) {
+                const reg = op.board?.regions.find(x => x.dir === r.dir);
+                if (reg && r.ok) {
+                    reg.state = 'taken';
+                    reg.progress = 1;
+                }
+            }
         }
-        const won = !endWhy && (s ? (s.objectives.length ? passed(runs) : b.signoff === true) : false);
+        const objectivesOk = s ? (s.objectives.length ? passed(runs) : !!op.signedOff) : false;
+        const won = !endWhy && objectivesOk && (!s?.signoff || !!op.signedOff);
         let promoted: Record<string, number> = {};
         if (won || endWhy) {
+            const now = this.now();
             op.state = won ? 'won' : 'lost';
-            op.endedAt = this.now();
+            op.endedAt = now;
             if (endWhy) op.summary = endWhy.slice(0, 2000);
+            for (const m of op.members ?? []) {
+                const open = m.segments[m.segments.length - 1];
+                if (open && open.to === undefined) open.to = now;
+            }
+            const cur = op.rounds?.[(op.round ?? 0) - 1];
+            if (cur && !cur.endedAt) cur.endedAt = now;
             const units = s ? this.members(s).map(m => m.unit) : [];
-            promoted = applyOutcome(units, op, won, Math.round((op.endedAt - op.startedAt) / 60_000));
+            // Members swapped in or sent as reinforcement fought too.
+            for (const m of op.members ?? []) {
+                const u = this.unit(m.unitId);
+                if (u && !units.includes(u) && m.segments.length) units.push(u);
+            }
+            const minutes = Math.round((now - op.startedAt) / 60_000);
+            promoted = applyOutcome(units, op, won, minutes);
             op.promotions = promoted;
-            if (won) op.mvp = mvpOf(units, op);
+            const memberCost = (op.members ?? []).reduce((n, m) => n + m.cost, 0);
+            for (const u of units) {
+                const m = op.members?.find(x => x.unitId === u.id);
+                if (m?.state === 'withdrawn' && !m.segments.length) continue;
+                const cost = m ? m.cost : u.role === 'cmd' ? Math.max(0, (op.cost ?? 0) - memberCost) : 0;
+                const mins = m ? Math.round(minutesIn(m, now)) : minutes;
+                // applyOutcome counted the whole operation; a member counts what it worked.
+                if (m) u.stats.minutes += mins - minutes;
+                u.stats.cost = round2((u.stats.cost ?? 0) + cost);
+                const svc: Service = {
+                    opId: op.id,
+                    at: now,
+                    won,
+                    minutes: mins,
+                    cost: round2(cost),
+                    reworks: op.reworks[u.callsign] ?? 0,
+                    with: units.filter(x => x !== u).map(x => x.callsign),
+                };
+                u.history = [...(u.history ?? []), svc].slice(-HISTORY_MAX);
+                if (promoted[u.callsign] !== undefined) {
+                    const options = perkOptions(u, m, op, now);
+                    if (options.length) u.pendingPerk = { rank: promoted[u.callsign], opId: op.id, options };
+                }
+            }
+            if (won) {
+                const mvp = op.members?.length ? mvpFrom(op.members, now) : undefined;
+                op.mvp = mvp?.callsign ?? mvpOf(units, op);
+                if (mvp) op.mvpWhy = mvp.why;
+            }
+            if (s && this.host.changes) op.changes = await this.host.changes(s.cwd).catch(() => undefined);
+            this.feed(op, 'debrief', op.mvp, endWhy ?? '', { state: op.state });
+            try {
+                this.host.notify?.({
+                    ref: op.lead,
+                    title: s?.name ?? 'Legion',
+                    body: `${won ? 'Won' : 'Lost'} · ${op.task.split('\n')[0].slice(0, 100)}`,
+                    data: { legionOp: op.id },
+                });
+            } catch {
+                /* best effort */
+            }
+            for (const [ref] of this.tells) if (ref === op.lead) this.tells.delete(ref);
+        } else {
+            this.feed(op, 'debrief', undefined, '', { failed: runs.filter(r => !r.ok).length, of: runs.length });
         }
         this.save();
         let text = debriefText(op, runs, promoted, op.mvp);
-        if (!endWhy && s && !s.objectives.length && !won) text += '\n\nThis squad has no objectives: debrief with --signoff once the reviewer has signed off.';
+        if (!endWhy && s && !won) {
+            if (!s.objectives.length && !op.signedOff) text += '\n\nThis squad has no objectives: debrief with --signoff once the reviewer has signed off.';
+            else if (s.signoff && objectivesOk && !op.signedOff) text += '\n\nThe objectives pass; the reviewer signs off too: debrief with --signoff once it has.';
+        }
         return { op, runs, text };
+    }
+
+    // ── The battle ───────────────────────────────────────────────────
+
+    /** Starts watching active operations (members' states, spend). */
+    start(): void {
+        if (this.timer || !this.host.leadStatus) return;
+        if (!this.store.ops.some(o => o.state === 'active' && o.members)) return;
+        this.timer = setInterval(() => void this.tick(), this.options.tickMs ?? TICK_MS);
+        this.timer.unref?.();
+    }
+
+    stop(): void {
+        if (this.timer) clearInterval(this.timer);
+        this.timer = null;
+    }
+
+    /** One pass over active operations: members' states from Lead, spend, the budget, queued messages. */
+    async tick(): Promise<void> {
+        if (this.ticking) return;
+        this.ticking = true;
+        try {
+            const now = this.now();
+            let dirty = false;
+            const costDue = now - this.lastCost >= COST_MS;
+            if (costDue) this.lastCost = now;
+            const active = this.store.ops.filter(o => o.state === 'active' && o.members);
+            for (const op of active) {
+                let st: ReturnType<NonNullable<LegionHost['leadStatus']>> = null;
+                try {
+                    st = this.host.leadStatus?.(op.lead) ?? null;
+                } catch {
+                    st = null;
+                }
+                for (const c of st?.children ?? []) {
+                    const m =
+                        op.members!.find(x => x.ref === c.ref) ??
+                        op.members!.find(x => !x.ref && c.title.toLowerCase().startsWith(`${x.callsign}:`));
+                    if (!m || m.state === 'withdrawn') continue;
+                    if (m.ref !== c.ref) {
+                        m.ref = c.ref;
+                        m.n = c.n;
+                        dirty = true;
+                    }
+                    const prev = m.state;
+                    if (stepMember(m, memberState(c.state), now)) {
+                        dirty = true;
+                        this.onMemberState(op, m, prev, c.lastReply);
+                    }
+                }
+                if (costDue && this.host.costOf) dirty = (await this.pollCost(op)) || dirty;
+            }
+            if (dirty) this.save();
+            await this.flushTells();
+            if (!active.length) this.stop();
+        } finally {
+            this.ticking = false;
+        }
+    }
+
+    private async pollCost(op: Op): Promise<boolean> {
+        let dirty = false;
+        const c = async (ref: string) => {
+            try {
+                return await this.host.costOf!(ref, op.startedAt);
+            } catch {
+                return null;
+            }
+        };
+        for (const m of op.members ?? []) {
+            if (!m.ref) continue;
+            const v = await c(m.ref);
+            if (v !== null && Math.abs(v - m.cost) >= 0.005) {
+                m.cost = round2(v);
+                dirty = true;
+            }
+        }
+        const lv = await c(op.lead);
+        if (lv !== null && Math.abs(lv - (op.leadCost ?? 0)) >= 0.005) {
+            op.leadCost = round2(lv);
+            dirty = true;
+        }
+        const total = round2((op.leadCost ?? 0) + (op.members ?? []).reduce((n, m) => n + m.cost, 0));
+        if (total !== op.cost) {
+            op.cost = total;
+            dirty = true;
+        }
+        const s = this.store.squads.find(x => x.id === op.squadId);
+        const o = { ...DEFAULT_ORDERS, ...s?.orders };
+        if (s && o.overBudget !== 'continue' && total > o.budget && !op.budgetAsked) {
+            op.budgetAsked = true;
+            if (o.overBudget === 'pause') this.setPaused(op, true, false);
+            const cmd = this.commanderOf(op);
+            this.addAsk(op, {
+                from: cmd,
+                text: `Over budget: $${total.toFixed(2)} of $${o.budget}.`,
+                options: ['raise', 'end'],
+                kind: 'budget',
+            });
+            dirty = true;
+        }
+        return dirty;
+    }
+
+    private commanderOf(op: Op): string {
+        const s = this.store.squads.find(x => x.id === op.squadId);
+        const cmd = s && this.members(s).find(m => m.unit.role === 'cmd');
+        return cmd?.unit.callsign ?? 'commander';
+    }
+
+    private onMemberState(op: Op, m: Member, prev: MemberState, lastReply: string | null): void {
+        const now = this.now();
+        if (m.state === 'needs_you') {
+            const text = (lastReply ?? '').trim().split('\n').filter(Boolean).slice(-3).join('\n').slice(0, 400);
+            this.addAsk(op, { from: m.callsign, text, options: [], auto: true });
+        } else if (prev === 'needs_you') {
+            for (const a of op.asks ?? []) if (a.auto && a.from === m.callsign && !a.answeredAt) {
+                a.answeredAt = now;
+                a.answer = a.answer ?? '';
+            }
+        }
+        for (const r of op.board?.regions ?? []) {
+            if (r.owner !== m.callsign) continue;
+            if ((m.state === 'working' || m.state === 'starting') && r.state === 'idle') r.state = 'active';
+        }
+        if (m.state === 'done' || m.state === 'error' || m.state === 'stopped' || m.state === 'missing') {
+            this.feed(op, 'state', m.callsign, '', { state: m.state });
+            if (m.state === 'error') {
+                const s = this.store.squads.find(x => x.id === op.squadId);
+                if (s?.orders.onFail === 'halt') {
+                    this.setPaused(op, true, false);
+                    this.tell(op, `${titleCase(m.callsign)} failed. Standing orders say halt: tell no member anything new; tell the user what failed and wait for them.`);
+                }
+            }
+        }
+    }
+
+    private feed(op: Op, kind: FeedKind, who: string | undefined, text: string, data?: Record<string, string | number>, ask?: string): void {
+        const f: FeedItem = { at: this.now(), kind, text: text.slice(0, 2000), ...(who ? { who } : {}), ...(data ? { data } : {}), ...(ask ? { ask } : {}) };
+        op.feed = [...(op.feed ?? []), f].slice(-FEED_MAX);
+    }
+
+    private addAsk(op: Op, a: { from: string; text: string; options: string[]; auto?: boolean; kind?: string }): Ask {
+        const ask: Ask = {
+            id: newId('ask'),
+            from: a.from,
+            text: a.text.slice(0, 2000),
+            options: a.options.slice(0, 6).map(x => x.slice(0, 200)),
+            at: this.now(),
+            ...(a.auto ? { auto: true } : {}),
+            ...(a.kind ? { kind: a.kind } : {}),
+        };
+        op.asks = [...(op.asks ?? []).slice(-49), ask];
+        this.feed(op, 'ask', a.from, ask.text, a.kind ? { kind: a.kind } : undefined, ask.id);
+        const s = this.store.squads.find(x => x.id === op.squadId);
+        try {
+            this.host.notify?.({
+                ref: op.lead,
+                title: `${s?.name ?? 'Legion'} · ${titleCase(a.from)}`,
+                body: a.kind === 'budget' ? ask.text : ask.text || `${titleCase(a.from)} is waiting for you`,
+                data: { legionOp: op.id, legionAsk: ask.id },
+            });
+        } catch {
+            /* a push is best effort */
+        }
+        return ask;
+    }
+
+    /** Queues a message for the commander; sent when its conversation is free. */
+    private tell(op: Op, text: string): void {
+        const q = this.tells.get(op.lead) ?? [];
+        q.push(`<legion-op id="${op.id}">\n${text}\n</legion-op>`);
+        this.tells.set(op.lead, q);
+        void this.flushTells();
+        if (!this.timer) {
+            // A busy commander is retried on the next tick.
+            this.startTellRetry();
+        }
+    }
+
+    private tellTimer: NodeJS.Timeout | null = null;
+    private startTellRetry(): void {
+        if (this.tellTimer || !this.host.tell) return;
+        this.tellTimer = setInterval(() => {
+            if (!this.tells.size) {
+                clearInterval(this.tellTimer!);
+                this.tellTimer = null;
+                return;
+            }
+            void this.flushTells();
+        }, this.options.tickMs ?? TICK_MS);
+        this.tellTimer.unref?.();
+    }
+
+    private flushing: Promise<void> | null = null;
+    /** Sends queued messages; several for one commander go as one. */
+    /** Sends what waits for each commander, one message per commander; a flush in flight is waited for, then run again. */
+    async flushTells(): Promise<void> {
+        if (!this.host.tell) return;
+        if (this.flushing) {
+            await this.flushing.catch(() => undefined);
+            if (this.flushing) return this.flushing;
+        }
+        const run = async () => {
+            for (const [ref, q] of [...this.tells]) {
+                if (!q.length) {
+                    this.tells.delete(ref);
+                    continue;
+                }
+                const n = q.length;
+                const ok = await this.host.tell!(ref, q.join('\n\n')).catch(() => false);
+                if (ok) {
+                    q.splice(0, n);
+                    if (!q.length) this.tells.delete(ref);
+                }
+            }
+        };
+        this.flushing = run().finally(() => {
+            this.flushing = null;
+        });
+        return this.flushing;
+    }
+
+    /** Messages waiting for a busy commander (tests, the battle panel). */
+    pendingTells(lead: string): string[] {
+        return [...(this.tells.get(lead) ?? [])];
+    }
+
+    /** The active operation a commander's command is for. */
+    private commanding(b: Record<string, unknown>): Op {
+        const op = this.findOp(b.op, str(b.lead));
+        if (op.state !== 'active') throw new LegionError(409, `operation ${op.id} has ended (${op.state})`);
+        if (!op.members) this.upgrade(op);
+        return op;
+    }
+
+    /** Gives an operation from before the battle its members and board. */
+    private upgrade(op: Op): void {
+        const s = this.store.squads.find(x => x.id === op.squadId);
+        op.members = s ? this.members(s).filter(m => m.unit.role !== 'cmd').map(m => this.newMember(m.unit, m.slot)) : [];
+        op.board = op.board ?? { regions: [] };
+        op.phase = op.phase ?? 'battle';
+        op.round = op.round ?? 0;
+    }
+
+    private newMember(u: Unit, slot: Slot, base?: string): Member {
+        return {
+            callsign: u.callsign,
+            unitId: u.id,
+            role: u.role,
+            agent: u.agent,
+            ...(u.model ? { model: u.model } : {}),
+            state: 'pending',
+            ...(slot.area ? { area: slot.area } : {}),
+            ...(base ? { base } : u.computer ? { base: u.computer.label } : {}),
+            segments: [],
+            cost: 0,
+        };
+    }
+
+    private member(op: Op, callsign: unknown): Member {
+        const c = str(callsign)?.toLowerCase();
+        const m = c ? op.members!.find(x => x.callsign === c) : undefined;
+        if (!m) throw new LegionError(404, `${c ? titleCase(c) : '(no callsign)'} is not in this operation (${op.members!.map(x => titleCase(x.callsign)).join(', ')})`);
+        return m;
+    }
+
+    private bodyText(b: Record<string, unknown>): string {
+        const t = typeof b.text === 'string' ? b.text.trim() : '';
+        if (!t) throw new LegionError(400, 'text required');
+        return t;
+    }
+
+    /** The commander starts a member: its agent, model and base, linked to the operation. */
+    async spawn(b: Record<string, unknown>): Promise<{ ref: string; n: number; title: string; callsign: string }> {
+        const op = this.commanding(b);
+        const m = this.member(op, b.callsign);
+        const text = this.bodyText(b);
+        if (!this.host.leadSpawn) throw new LegionError(503, 'use alma lead spawn on this computer');
+        if (m.state === 'withdrawn') throw new LegionError(409, `${titleCase(m.callsign)} was withdrawn by the user`);
+        if (op.paused) throw new LegionError(409, 'the user paused the squad; wait for resume');
+        if (op.phase === 'briefing' && m.role !== 'sco') throw new LegionError(409, 'the briefing is not confirmed yet: file the plan (alma legion plan) and wait for the user’s go');
+        if (m.ref && ['starting', 'working', 'needs_you'].includes(m.state))
+            throw new LegionError(409, `${titleCase(m.callsign)} is already at work as #${m.n}; send it more with alma lead send #${m.n}`);
+        const s = this.store.squads.find(x => x.id === op.squadId);
+        const u = this.unit(m.unitId);
+        const what = (str(b.title) ?? text.split('\n')[0]).slice(0, 120);
+        const title = `${titleCase(m.callsign)}: ${what}`;
+        const extra = u ? carried(u) : '';
+        const child = await this.host.leadSpawn({
+            lead: op.lead,
+            title,
+            brief: extra ? `${text}\n\n${extra}` : text,
+            agent: m.agent,
+            ...(m.model ? { model: m.model } : {}),
+            ...(m.base && m.agent !== 'alma' ? { computer: m.base } : {}),
+            ...(m.agent !== 'alma' && s ? { cwd: s.cwd } : {}),
+            ...(s?.projectId && m.agent === 'alma' ? { projectId: s.projectId } : {}),
+        });
+        m.ref = child.ref;
+        m.n = child.n;
+        if (op.round) m.round = op.round;
+        stepMember(m, 'starting', this.now());
+        for (const r of op.board?.regions ?? []) if (r.owner === m.callsign && r.state === 'idle') r.state = 'active';
+        this.feed(op, 'spawn', m.callsign, what, { n: child.n });
+        this.save();
+        this.start();
+        return { ref: child.ref, n: child.n, title: child.title, callsign: m.callsign };
+    }
+
+    /** The scout's map: files read and folders covered. */
+    scouted(b: Record<string, unknown>): OpView {
+        const op = this.commanding(b);
+        const files = Math.max(0, Math.round(Number(b.files) || 0));
+        const dirs = (Array.isArray(b.dirs) ? b.dirs : str(b.dirs) ? [b.dirs] : []).map(x => String(x).replace(/^\.\/?/, '').replace(/\/+$/, ''));
+        const sco = op.members!.find(m => m.role === 'sco');
+        const from = sco?.segments[0]?.from ?? op.startedAt;
+        const now = this.now();
+        op.scouting = { files, ms: Math.max(0, now - from), at: now, by: sco?.callsign ?? this.commanderOf(op) };
+        for (const r of op.board?.regions ?? []) if (!dirs.length || dirs.some(d => d === r.dir || d.startsWith(r.dir + '/') || r.dir.startsWith(d + '/'))) r.scouted = true;
+        this.feed(op, 'scout', op.scouting.by, '', { files, ms: op.scouting.ms });
+        this.save();
+        return this.opView(op);
+    }
+
+    /** The commander's plan: rounds, conflicts, estimate. Waits for the user's go when the squad confirms briefings. */
+    plan(b: Record<string, unknown>): OpView & { wait: boolean } {
+        const op = this.commanding(b);
+        let raw = b.plan;
+        if (typeof raw === 'string') {
+            try {
+                raw = JSON.parse(raw);
+            } catch (err) {
+                throw new LegionError(400, `the plan is not JSON: ${err instanceof Error ? err.message : err}`);
+            }
+        }
+        let parsed;
+        try {
+            parsed = parsePlan(raw, op.members!.map(m => m.callsign));
+        } catch (err) {
+            if (err instanceof PlanError) throw new LegionError(400, err.message);
+            throw err;
+        }
+        const s = this.store.squads.find(x => x.id === op.squadId);
+        op.rounds = parsed.rounds;
+        op.conflicts = parsed.conflicts;
+        const units = op.members!.map(m => this.unit(m.unitId)).filter((u): u is Unit => !!u);
+        op.estimate = estimate(parsed.rounds, units, parsed.estimate);
+        const first = new Map<string, number>();
+        parsed.rounds.forEach((r, i) => r.tasks.forEach(t => first.has(t.callsign) || first.set(t.callsign, i + 1)));
+        for (const r of parsed.rounds)
+            for (const t of r.tasks) {
+                const m = op.members!.find(x => x.callsign === t.callsign)!;
+                if (t.area) {
+                    if (!m.area) m.area = t.area;
+                    const reg = op.board && regionFor(op.board, t.area);
+                    if (reg && !reg.owner) reg.owner = t.callsign;
+                }
+                if (t.base && m.agent !== 'alma') m.base = t.base;
+            }
+        for (const m of op.members!) if (first.has(m.callsign)) m.round = first.get(m.callsign);
+        const wait = !!op.scoutOnly || (s?.orders.confirmBrief ?? DEFAULT_ORDERS.confirmBrief) !== false;
+        if (!wait) op.phase = 'battle';
+        this.feed(op, 'plan', this.commanderOf(op), '', { rounds: parsed.rounds.length, conflicts: parsed.conflicts.length });
+        if (wait)
+            try {
+                this.host.notify?.({ ref: op.lead, title: s?.name ?? 'Legion', body: op.task.split('\n')[0].slice(0, 120), data: { legionOp: op.id, legionBrief: '1' } });
+            } catch {
+                /* best effort */
+            }
+        this.save();
+        return { ...this.opView(op), wait };
+    }
+
+    /** The next round. */
+    round(b: Record<string, unknown>): { round: number; title: string; tasks: { callsign: string; what: string; area?: string }[] } {
+        const op = this.commanding(b);
+        if (op.phase === 'briefing') throw new LegionError(409, 'the briefing is not confirmed yet; wait for the user’s go');
+        const rounds = op.rounds ?? [];
+        const now = this.now();
+        const cur = op.round ?? 0;
+        if (cur > 0 && rounds[cur - 1] && !rounds[cur - 1].endedAt) rounds[cur - 1].endedAt = now;
+        if (cur >= rounds.length) {
+            this.save();
+            throw new LegionError(409, rounds.length ? 'that was the last round: debrief (alma legion debrief)' : 'no plan yet (alma legion plan)');
+        }
+        op.round = cur + 1;
+        const r = rounds[cur];
+        r.startedAt = now;
+        this.feed(op, 'round', undefined, r.title, { round: op.round, of: rounds.length });
+        this.save();
+        return { round: op.round, title: r.title, tasks: r.tasks.map(t => ({ callsign: t.callsign, what: t.what, ...(t.area ? { area: t.area } : {}) })) };
+    }
+
+    /** An area changed and its tests pass. */
+    take(b: Record<string, unknown>): OpView {
+        const op = this.commanding(b);
+        const m = this.member(op, b.callsign);
+        const dir = str(b.dir) ?? m.area;
+        if (!dir) throw new LegionError(400, 'which folder? (--dir)');
+        const reg = op.board && regionFor(op.board, dir);
+        if (!reg) throw new LegionError(404, `${dir} is not on the board`);
+        reg.state = 'taken';
+        reg.progress = 1;
+        reg.owner = reg.owner ?? m.callsign;
+        const tests = str(b.tests);
+        if (tests) reg.tests = tests.slice(0, 20);
+        this.feed(op, 'take', m.callsign, '', { dir: reg.dir, ...(tests ? { tests: reg.tests! } : {}) });
+        this.save();
+        return this.opView(op);
+    }
+
+    /** Progress worth telling. */
+    report(b: Record<string, unknown>): OpView {
+        const op = this.commanding(b);
+        const m = this.member(op, b.callsign);
+        const text = this.bodyText(b);
+        const dir = str(b.dir);
+        if (dir) {
+            const reg = op.board && regionFor(op.board, dir);
+            if (reg) {
+                const p = Number(b.progress);
+                if (Number.isFinite(p)) reg.progress = Math.max(0, Math.min(1, p > 1 ? p / 100 : p));
+                if (reg.state === 'idle') reg.state = 'active';
+                if (reg.progress >= 1) reg.state = 'taken';
+                reg.owner = reg.owner ?? m.callsign;
+            }
+        }
+        const c = Number(b.cost);
+        if (Number.isFinite(c) && c >= 0 && c > m.cost) {
+            m.cost = round2(c);
+            op.cost = round2((op.leadCost ?? 0) + op.members!.reduce((n, x) => n + x.cost, 0));
+        }
+        this.feed(op, 'report', m.callsign, text);
+        this.save();
+        return this.opView(op);
+    }
+
+    /** A question only the user can answer; the answer goes back to the commander. */
+    ask(b: Record<string, unknown>): { ask: string } {
+        const op = this.commanding(b);
+        const who = str(b.callsign)?.toLowerCase();
+        const from = !who || who === 'me' ? this.commanderOf(op) : this.member(op, who).callsign;
+        const text = this.bodyText(b);
+        const options = (Array.isArray(b.options) ? b.options : []).map(x => String(x).trim()).filter(Boolean);
+        const a = this.addAsk(op, { from, text, options });
+        this.save();
+        return { ask: a.id };
+    }
+
+    /** Work sent back, and what it taught: the lesson goes with the unit. */
+    lesson(b: Record<string, unknown>): OpView {
+        const op = this.commanding(b);
+        const m = this.member(op, b.callsign);
+        const text = this.bodyText(b);
+        this.rework(op, m, text);
+        this.save();
+        return this.opView(op);
+    }
+
+    private rework(op: Op, m: Member, why?: string): void {
+        op.reworks[m.callsign] = (op.reworks[m.callsign] ?? 0) + 1;
+        m.reworking = true;
+        m.reworked = true;
+        const u = this.unit(m.unitId);
+        if (u && why) u.lessons = [...(u.lessons ?? []), { text: why.slice(0, 300), at: this.now(), opId: op.id }].slice(-12);
+        this.feed(op, 'rework', m.callsign, why ?? '', { times: op.reworks[m.callsign] });
+        const s = this.store.squads.find(x => x.id === op.squadId);
+        const max = s?.orders.maxRework ?? DEFAULT_ORDERS.maxRework!;
+        if (op.reworks[m.callsign] > max)
+            this.addAsk(op, { from: m.callsign, text: `Sent back ${op.reworks[m.callsign]} times (limit ${max}).`, options: ['once_more', 'withdraw'], kind: 'rework' });
+    }
+
+    // ── The user, from the battle panel ──────────────────────────────
+
+    /** An operation by id, by its commander, or by a member's conversation. */
+    op(q: Record<string, unknown>): OpView {
+        const id = str(q.op ?? q.id);
+        const lead = str(q.lead);
+        const ref = str(q.ref);
+        let op: Op | undefined;
+        const newest = [...this.store.ops].sort((a, b) => Number(b.state === 'active') - Number(a.state === 'active') || b.startedAt - a.startedAt);
+        if (id) op = this.store.ops.find(o => o.id === id);
+        else if (lead) op = newest.find(o => o.lead === lead);
+        else if (ref) op = newest.find(o => o.lead === ref || o.members?.some(m => m.ref === ref));
+        if (!op) throw new LegionError(404, 'no operation here');
+        return this.opView(op);
+    }
+
+    active(): { ops: OpView[] } {
+        return { ops: this.store.ops.filter(o => o.state === 'active').sort((a, b) => a.startedAt - b.startedAt).map(o => this.opView(o)) };
+    }
+
+    private opView(op: Op): OpView {
+        const s = this.store.squads.find(x => x.id === op.squadId);
+        const progress: Record<string, number> = {};
+        for (const m of op.members ?? []) progress[m.callsign] = progressOf(m, op.board);
+        return {
+            op,
+            squad: s
+                ? { id: s.id, name: s.name, formation: s.formation, cwd: s.cwd, orders: { ...DEFAULT_ORDERS, ...s.orders }, signoff: !!s.signoff, objectives: s.objectives }
+                : { id: op.squadId, name: '', formation: 'relay', cwd: '', orders: { ...DEFAULT_ORDERS }, signoff: false, objectives: [] },
+            progress,
+        };
+    }
+
+    private userOp(b: Record<string, unknown>): Op {
+        const op = this.findOp(b.op, str(b.lead));
+        if (op.state !== 'active') throw new LegionError(409, 'this operation has ended');
+        if (!op.members) this.upgrade(op);
+        return op;
+    }
+
+    /** The user's go on the briefing, with a choice for each conflict. */
+    confirm(b: Record<string, unknown>): OpView {
+        const op = this.userOp(b);
+        const choices = (b.choices && typeof b.choices === 'object' ? b.choices : {}) as Record<string, unknown>;
+        for (const c of op.conflicts ?? []) {
+            const v = choices[c.id];
+            if (v !== undefined) {
+                if (!isConflictChoice(v, c)) throw new LegionError(400, `not a choice for ${c.path}: ${String(v)}`);
+                c.choice = v;
+            }
+        }
+        if (op.phase === 'battle' && !op.scoutOnly) return this.opView(op);
+        op.phase = 'battle';
+        op.scoutOnly = false;
+        this.feed(op, 'go', undefined, '');
+        const orders = (op.conflicts ?? []).map(c => `- ${conflictOrder(c)}`);
+        this.tell(op, ['GO: the user confirmed the briefing. Start round 1 (`alma legion round`).', ...(orders.length ? ['Conflicts:', ...orders] : [])].join('\n'));
+        this.save();
+        return this.opView(op);
+    }
+
+    /** A choice for one conflict, at any time. */
+    resolve(b: Record<string, unknown>): OpView {
+        const op = this.userOp(b);
+        const c = (op.conflicts ?? []).find(x => x.id === str(b.conflict));
+        if (!c) throw new LegionError(404, 'no such conflict');
+        if (!isConflictChoice(b.choice, c)) throw new LegionError(400, `not a choice for ${c.path}`);
+        c.choice = b.choice;
+        if (op.phase === 'battle') this.tell(op, `The user decided a conflict: ${conflictOrder(c)}`);
+        this.save();
+        return this.opView(op);
+    }
+
+    /** The user's answer to an ask: to the waiting member, or to the commander. */
+    async answer(b: Record<string, unknown>): Promise<OpView> {
+        const op = this.userOp(b);
+        const a = (op.asks ?? []).find(x => x.id === str(b.ask));
+        if (!a) throw new LegionError(404, 'no such question');
+        const answer = typeof b.answer === 'string' ? b.answer.trim().slice(0, 4000) : '';
+        if (!answer) throw new LegionError(400, 'answer required');
+        a.answer = answer;
+        a.answeredAt = this.now();
+        this.feed(op, 'answer', a.from, answer, undefined, a.id);
+        const m = op.members!.find(x => x.callsign === a.from);
+        if (a.kind === 'budget') {
+            const s = this.store.squads.find(x => x.id === op.squadId);
+            if (answer === 'raise' && s) {
+                s.orders.budget = Math.round(s.orders.budget * 1.5 * 100) / 100;
+                op.budgetAsked = false;
+                this.setPaused(op, false, true);
+            } else if (answer === 'end') {
+                this.tell(op, 'The user ends the operation over budget: stop every member and run `alma legion debrief --end "over budget"`.');
+            }
+        } else if (a.kind === 'rework' && m) {
+            if (answer === 'withdraw') this.withdrawMember(op, m);
+            else this.tell(op, `The user allows ${titleCase(m.callsign)} one more rework.`);
+        } else if (a.auto && m?.ref && this.host.leadSend) {
+            await this.host.leadSend({ lead: op.lead, child: m.ref, text: answer });
+        } else {
+            this.tell(op, `${titleCase(a.from)} asked: ${a.text}\nThe user's answer: ${answer}`);
+        }
+        this.save();
+        return this.opView(op);
+    }
+
+    /** The user's order to one member (or, for the commander's callsign, the commander). */
+    async order(b: Record<string, unknown>): Promise<OpView> {
+        const op = this.userOp(b);
+        const text = this.bodyText(b);
+        const c = str(b.callsign)?.toLowerCase();
+        if (!c || c === this.commanderOf(op)) {
+            this.tell(op, `From the user: ${text}`);
+            this.feed(op, 'order', this.commanderOf(op), text);
+        } else {
+            const m = this.member(op, c);
+            if (!m.ref || !this.host.leadSend) throw new LegionError(409, `${titleCase(m.callsign)} has not started yet`);
+            await this.host.leadSend({ lead: op.lead, child: m.ref, text });
+            this.feed(op, 'order', m.callsign, text);
+            this.tell(op, `The user told ${titleCase(m.callsign)} directly: ${text}`);
+        }
+        this.save();
+        return this.opView(op);
+    }
+
+    /** Another model for a member, or another unit in its place. */
+    swap(b: Record<string, unknown>): OpView {
+        const op = this.userOp(b);
+        const m = this.member(op, b.callsign);
+        const model = str(b.model);
+        if (str(b.unit)) {
+            const u = this.findUnit(b.unit);
+            if (op.members!.some(x => x.unitId === u.id && x.state !== 'withdrawn')) throw new LegionError(409, `${titleCase(u.callsign)} is already in this operation`);
+            const n = this.newMember(u, { unitId: u.id, ...(m.area ? { area: m.area } : {}) }, m.base);
+            n.round = m.round;
+            this.withdrawMember(op, m, true);
+            op.members!.push(n);
+            for (const r of op.board?.regions ?? []) if (r.owner === m.callsign) r.owner = n.callsign;
+            for (const r of op.rounds ?? []) for (const t of r.tasks) if (t.callsign === m.callsign) t.callsign = n.callsign;
+            this.feed(op, 'swap', n.callsign, '', { for: m.callsign });
+            this.tell(op, `The user swapped ${titleCase(m.callsign)} for ${titleCase(n.callsign)} (${AGENT_LABELS[n.agent]}${n.model ? ` · ${n.model}` : ''}). ${titleCase(m.callsign)} is out; start ${titleCase(n.callsign)} on its part with \`alma legion spawn ${n.callsign}\`, telling it what ${titleCase(m.callsign)} left.`);
+        } else if (model) {
+            m.model = model.slice(0, 80);
+            this.feed(op, 'swap', m.callsign, '', { model: m.model });
+            this.tell(op, `The user moved ${titleCase(m.callsign)} to model ${m.model}. ${m.ref ? `Its next start (\`alma legion spawn ${m.callsign}\`) uses it; let its current thread finish first.` : ''}`.trim());
+        } else throw new LegionError(400, 'unit or model required');
+        this.save();
+        return this.opView(op);
+    }
+
+    /** A second unit beside a member that is behind. */
+    reinforce(b: Record<string, unknown>): OpView {
+        const op = this.userOp(b);
+        const m = this.member(op, b.callsign);
+        let u: Unit | undefined;
+        if (str(b.unit)) u = this.findUnit(b.unit);
+        else {
+            const busy = new Set(this.store.ops.filter(o => o.state === 'active').flatMap(o => (o.members ?? []).filter(x => x.state !== 'withdrawn').map(x => x.unitId)));
+            u = this.store.units.filter(x => x.role === 'eng' && !busy.has(x.id)).sort((a, c) => rankOf(c.stats) - rankOf(a.stats))[0];
+            if (!u) {
+                u = this.newUnit('eng', m.agent === 'alma' ? 'claude' : m.agent, nextCallsign(this.store.units.map(x => x.callsign)));
+                if (m.model) u.model = m.model;
+                this.store.units.push(u);
+            }
+        }
+        if (op.members!.some(x => x.unitId === u!.id && x.state !== 'withdrawn')) throw new LegionError(409, `${titleCase(u.callsign)} is already in this operation`);
+        const n = this.newMember(u, { unitId: u.id, ...(m.area ? { area: m.area } : {}) }, m.base);
+        n.reinforces = m.callsign;
+        n.round = op.round || m.round;
+        op.members!.push(n);
+        this.feed(op, 'reinforce', n.callsign, '', { for: m.callsign });
+        this.tell(op, `Reinforcement: the user sent ${titleCase(n.callsign)} (${AGENT_LABELS[n.agent]}) to help ${titleCase(m.callsign)}${m.area ? ` in ${m.area}` : ''}. Split what is left of its part and start ${titleCase(n.callsign)} with \`alma legion spawn ${n.callsign}\`.`);
+        this.save();
+        return this.opView(op);
+    }
+
+    /** Takes a member out of the operation. */
+    async withdraw(b: Record<string, unknown>): Promise<OpView> {
+        const op = this.userOp(b);
+        const m = this.member(op, b.callsign);
+        if (m.ref && ['starting', 'working', 'needs_you'].includes(m.state) && this.host.leadSend)
+            await this.host.leadSend({ lead: op.lead, child: m.ref, text: 'Stop here: the user withdrew you from this operation. Leave your work as it is and do nothing more.' }).catch(() => undefined);
+        this.withdrawMember(op, m);
+        this.save();
+        return this.opView(op);
+    }
+
+    private withdrawMember(op: Op, m: Member, quiet = false): void {
+        stepMember(m, 'withdrawn', this.now());
+        for (const a of op.asks ?? []) if (a.from === m.callsign && !a.answeredAt) a.answeredAt = this.now();
+        if (quiet) return;
+        this.feed(op, 'withdraw', m.callsign, '');
+        this.tell(op, `The user withdrew ${titleCase(m.callsign)}: send it nothing more${m.area ? `; ${m.area} needs another owner or waits` : ''}.`);
+    }
+
+    /** Holds the whole squad, or lets it go on. */
+    pause(b: Record<string, unknown>): OpView {
+        const op = this.userOp(b);
+        this.setPaused(op, b.paused !== false, true);
+        this.save();
+        return this.opView(op);
+    }
+
+    private setPaused(op: Op, paused: boolean, tell: boolean): void {
+        if (!!op.paused === paused) return;
+        op.paused = paused;
+        this.feed(op, 'pause', undefined, '', { paused: paused ? 1 : 0 });
+        if (tell || paused)
+            this.tell(
+                op,
+                paused
+                    ? 'The squad is paused by the user: give no member anything new and start nobody; members at work finish their current step.'
+                    : 'The user lifted the pause: carry on.'
+            );
+    }
+
+    /** Again for one member: its failure goes back to it. */
+    retry(b: Record<string, unknown>): OpView {
+        const op = this.userOp(b);
+        const m = this.member(op, b.callsign);
+        const last = op.debriefs[op.debriefs.length - 1];
+        const failed = (last?.runs ?? []).filter(r => !r.ok && (!m.area || r.dir === m.area || r.dir.startsWith(m.area + '/') || !r.dir));
+        this.rework(op, m);
+        this.tell(
+            op,
+            `The user wants ${titleCase(m.callsign)}'s part done again${failed.length ? `: ${failed.map(r => objectiveLine(r)).join(', ')} failed` : ''}. Send it back with what failed, then debrief again.`
+        );
+        this.save();
+        return this.opView(op);
+    }
+
+    /** After an operation: land its branches, or a short retrospective. */
+    followup(b: Record<string, unknown>): { ok: true } {
+        const op = this.findOp(b.op, str(b.lead));
+        const kind = b.kind === 'merge' ? 'merge' : b.kind === 'retro' ? 'retro' : null;
+        if (!kind) throw new LegionError(400, 'kind is merge or retro');
+        const branches = op.changes?.branches ?? [];
+        this.tell(
+            op,
+            kind === 'merge'
+                ? `The user asks you to land the squad's work${branches.length ? ` (${branches.join(', ')})` : ''}: rebase each onto main, run the objectives, merge, and remove the worktrees.`
+                : 'The user asks for a retrospective: in five lines or fewer, what went well, what was sent back and why, and what each member should do differently next time. Record each lesson with `alma legion lesson <callsign> "<text>" --op ' + op.id + '`.'
+        );
+        return { ok: true };
+    }
+
+    /** A promotion's ability, picked by the user (or skipped). */
+    perk(b: Record<string, unknown>): UnitView {
+        const u = this.findUnit(b.unit);
+        const p = u.pendingPerk;
+        if (!p) throw new LegionError(409, `${titleCase(u.callsign)} has no ability to pick`);
+        const pick = p.options.find(o => o.id === str(b.choice));
+        if (!pick && b.choice !== 'skip') throw new LegionError(400, 'choice is one of the options or skip');
+        if (pick) u.abilities = [...(u.abilities ?? []), { id: pick.id, text: pick.text, rank: p.rank, at: this.now(), from: pick.from }];
+        delete u.pendingPerk;
+        this.save();
+        return this.unitView(u);
+    }
+
+    /** A unit as a file: its make-up and record, to take to another computer. */
+    exportUnit(b: Record<string, unknown>): Record<string, unknown> {
+        const u = this.findUnit(b.unit);
+        const { id: _id, pendingPerk: _p, origin: _o, ...rest } = u;
+        return { legionUnit: 1, ...rest };
+    }
+
+    importUnit(b: Record<string, unknown>): UnitView {
+        const raw = (b.unit && typeof b.unit === 'object' ? b.unit : b) as Record<string, unknown>;
+        if (raw.legionUnit !== 1) throw new LegionError(400, 'not a Legion unit file');
+        const role = isRole(raw.role) ? raw.role : 'eng';
+        const agent = isAgent(raw.agent) ? raw.agent : 'claude';
+        const taken = this.store.units.map(u => u.callsign);
+        let callsign = typeof raw.callsign === 'string' && CALLSIGN_RE.test(raw.callsign) ? raw.callsign : nextCallsign(taken);
+        if (taken.includes(callsign)) callsign = nextCallsign(taken);
+        const u = this.newUnit(role, agent, callsign);
+        if (str(raw.model)) u.model = str(raw.model);
+        const strs = (v: unknown, n: number) => (Array.isArray(v) ? v.map(str).filter((x): x is string => !!x).slice(0, n) : []);
+        u.notes = strs(raw.notes, 12);
+        if (Array.isArray(raw.skills)) u.skills = strs(raw.skills, 12);
+        const st = raw.stats as Partial<Stats> | undefined;
+        if (st && typeof st === 'object') {
+            const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : 0);
+            u.stats = { ops: n(st.ops), wins: Math.min(n(st.wins), n(st.ops)), reworks: n(st.reworks), minutes: n(st.minutes), cost: n(st.cost) };
+        }
+        if (Array.isArray(raw.abilities)) u.abilities = (raw.abilities as Ability[]).filter(a => a && typeof a.text === 'string').slice(0, 12);
+        if (Array.isArray(raw.lessons)) u.lessons = (raw.lessons as Unit['lessons'] & object).filter(a => a && typeof a.text === 'string').slice(-12);
+        if (Array.isArray(raw.history)) u.history = (raw.history as Service[]).filter(h => h && typeof h.opId === 'string').slice(-HISTORY_MAX);
+        this.store.units.push(u);
+        this.save();
+        return this.unitView(u);
+    }
+
+    /** Where members can run: this computer and the paired ones, with their load and toolchains. */
+    async bases(): Promise<{ bases: Base[]; weekCost: number; ops: { id: string; task: string; state: string; at: number; bases: string[]; cost: number }[] }> {
+        const list: Base[] = [];
+        const local = await this.host.localBase?.().catch(() => undefined);
+        list.push({ label: 'This computer', ...(local ?? {}), id: '', state: 'online', local: true, slots: slotsFor(local?.cores), busy: 0 });
+        const computers = await this.host.computers().catch(() => []);
+        const remote = await Promise.all(
+            computers.map(async c => {
+                const r = await this.host.remoteBase?.(c.id).catch(() => null);
+                return { ...(r ?? {}), id: c.id, label: c.label, local: false, state: r ? 'online' : 'unknown', slots: slotsFor(r?.cores), busy: 0 } as Base;
+            })
+        );
+        list.push(...remote);
+        // Slots held by our own members right now.
+        for (const op of this.store.ops)
+            if (op.state === 'active')
+                for (const m of op.members ?? [])
+                    if (['starting', 'working', 'needs_you'].includes(m.state)) {
+                        const b = list.find(x => (m.base ? x.label === m.base || x.id === m.base : x.local));
+                        if (b) b.busy++;
+                    }
+        const week = this.now() - 7 * 24 * 60 * 60_000;
+        const recent = this.store.ops.filter(o => o.startedAt >= week);
+        return {
+            bases: list,
+            weekCost: round2(recent.reduce((n, o) => n + (o.cost ?? 0), 0)),
+            ops: [...this.store.ops]
+                .sort((a, b) => b.startedAt - a.startedAt)
+                .slice(0, 12)
+                .map(o => ({
+                    id: o.id,
+                    task: o.task.split('\n')[0].slice(0, 120),
+                    state: o.state,
+                    at: o.startedAt,
+                    bases: [...new Set((o.members ?? []).filter(m => m.ref).map(m => m.base ?? ''))],
+                    cost: o.cost ?? 0,
+                })),
+        };
     }
 
     private runObjective(cwd: string, o: Objective): Promise<ObjectiveRun> {
@@ -627,12 +1668,20 @@ export class LegionService {
 function ordersOf(o: Record<string, unknown>): Orders {
     const num = (v: unknown, d: number, max: number) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.min(v, max) : d);
     const bool = (v: unknown, d: boolean) => (typeof v === 'boolean' ? v : d);
+    const one = <T extends string>(v: unknown, all: readonly T[], d: T): T => (typeof v === 'string' && (all as readonly string[]).includes(v) ? (v as T) : d);
+    const D = DEFAULT_ORDERS;
     return {
-        budget: num(o.budget, DEFAULT_ORDERS.budget, 10_000),
-        timeLimit: Math.round(num(o.timeLimit, DEFAULT_ORDERS.timeLimit, 7 * 24 * 60)),
-        askOnlyForPermissions: bool(o.askOnlyForPermissions, DEFAULT_ORDERS.askOnlyForPermissions),
-        worktrees: bool(o.worktrees, DEFAULT_ORDERS.worktrees),
-        noPushMain: bool(o.noPushMain, DEFAULT_ORDERS.noPushMain),
+        budget: num(o.budget, D.budget, 10_000),
+        timeLimit: Math.round(num(o.timeLimit, D.timeLimit, 7 * 24 * 60)),
+        askOnlyForPermissions: bool(o.askOnlyForPermissions, D.askOnlyForPermissions),
+        worktrees: bool(o.worktrees, D.worktrees),
+        noPushMain: bool(o.noPushMain, D.noPushMain),
+        base: typeof o.base === 'string' ? o.base.trim().slice(0, 80) || 'auto' : D.base,
+        maxRework: typeof o.maxRework === 'number' && o.maxRework >= 0 ? Math.min(9, Math.round(o.maxRework)) : D.maxRework,
+        overBudget: one(o.overBudget, ['pause', 'ask', 'continue'] as const, D.overBudget!),
+        reports: one(o.reports, ['rounds', 'all'] as const, D.reports!),
+        onFail: one(o.onFail, ['continue', 'halt'] as const, D.onFail!),
+        confirmBrief: bool(o.confirmBrief, D.confirmBrief!),
     };
 }
 
@@ -659,4 +1708,24 @@ function gitChurn(cwd: string): Promise<Map<string, number>> {
             (err, stdout) => resolve(err ? new Map() : churnByDir(String(stdout)))
         );
     });
+}
+
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
+/** A child's Lead state as a member's. */
+function memberState(s: string): MemberState {
+    return (['starting', 'working', 'needs_you', 'done', 'idle', 'error', 'stopped', 'missing'] as const).includes(s as never) ? (s as MemberState) : 'working';
+}
+
+/** What a unit carries into a thread it is started in: notes, abilities, lessons, skills. */
+export function carried(u: Unit): string {
+    const lines = [
+        ...u.notes,
+        ...(u.abilities ?? []).map(a => a.text),
+        ...(u.lessons ?? []).slice(-3).map(l => `Last time: ${l.text}`),
+    ];
+    const out: string[] = [];
+    if (lines.length) out.push(`You are ${titleCase(u.callsign)}. You carry:\n${lines.map(l => `- ${l}`).join('\n')}`);
+    if (u.skills?.length) out.push(`Use these skills: ${u.skills.join(', ')}.`);
+    return out.join('\n\n');
 }

@@ -96,7 +96,19 @@ func (a *App) fa6ViewMenu() *mygo.MenuItem {
 	zoom := func(role mygo.MenuRole, dir int) *mygo.MenuItem {
 		// The role gives the label and accelerator; mygo does nothing with
 		// it for a native window, and Click zooms.
-		return &mygo.MenuItem{Role: role, Click: func(*mygo.MenuItem, *mygo.Window) { a.fa6Zoom(dir) }}
+		return &mygo.MenuItem{Role: role, Click: func(*mygo.MenuItem, *mygo.Window) {
+			if dir != 0 {
+				a.fa6Zoom(dir)
+				return
+			}
+			// ⌘0 in a member's chat of an operation goes back to its
+			// commander (lg_battle.go); anywhere else it resets the zoom.
+			a.update(func() {
+				if !a.lgToCommander() {
+					a.fa6Zoom(0)
+				}
+			})
+		}}
 	}
 	return &mygo.MenuItem{Role: mygo.RoleViewMenu, Submenu: []*mygo.MenuItem{
 		{Role: mygo.RoleReload, Click: func(*mygo.MenuItem, *mygo.Window) {

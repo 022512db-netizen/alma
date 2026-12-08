@@ -484,7 +484,9 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 		a.hdcQuoteBar(c, p, s, ps, wrap.Bounds()) // hdc_quote.go
 		ui.Column(c.Key("hdc-bottom")).FillWidth().Shrink(0).Padding(0, botR, 0, botL).Children(func() {
 			a.hdcSwarmStrip(c, p, ps)
-			a.leadStrip(c, p, leadSelRef(sel), 6.5) // lead_ui.go
+			if !a.lgSquadBar(c, p, leadSelRef(sel), 6.5) { // lg_battle.go
+				a.leadStrip(c, p, leadSelRef(sel), 6.5) // lead_ui.go
+			}
 			a.hdcBarArea(c, p, s, ps, restart, bar, subagents, showsWorking, activity, turnStart, showScreen)
 			a.hdcComposer(c, p, s, ps, st, showScreen)
 			a.hdcRewindDialog(c, p, s) // hdc_rewind.go

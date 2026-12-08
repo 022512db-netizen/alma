@@ -137,7 +137,7 @@ export interface MobilePushContent {
     threadId: string;
     title: string;
     body: string;
-    kind: 'reply' | 'question' | 'agent';
+    kind: 'reply' | 'question' | 'agent' | 'legion';
     /** Extra keys the phone reads when the notification is tapped. */
     data?: Record<string, string>;
     /** A notification category the phone registered: its action buttons. */

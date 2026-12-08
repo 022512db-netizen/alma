@@ -48,6 +48,13 @@ struct PushInfo: Sendable {
     /// An agent's pane, and the screen its question was read from.
     let paneId: String?
     let screen: String?
+    /// A legion's (kind `legion`): its operation, the question when it is
+    /// one, the commander's conversation (a Lead ref), and the computer a
+    /// herdr pane runs on when it isn't the sender (a push key).
+    let legionOp: String?
+    let legionAsk: String?
+    let lead: String?
+    let computerId: String?
 
     init?(_ userInfo: [AnyHashable: Any]) {
         guard let alma = userInfo["alma"] as? [String: Any], let threadId = alma["threadId"] as? String, !threadId.isEmpty else { return nil }
@@ -56,7 +63,16 @@ struct PushInfo: Sendable {
         mac = alma["mac"] as? String
         paneId = alma["paneId"] as? String
         screen = alma["screen"] as? String
+        func text(_ k: String) -> String? { (alma[k] as? String).flatMap { $0.isEmpty ? nil : $0 } }
+        legionOp = text("legionOp")
+        legionAsk = text("legionAsk")
+        lead = text("lead")
+        computerId = text("computerId")
     }
+
+    /// A legion question: it waits on the person, so it shows even over
+    /// its own conversation, and its tap opens the battle sheet.
+    var isLegionQuestion: Bool { kind == "legion" && legionOp != nil && legionAsk != nil }
 }
 
 extension PushCenter {
@@ -136,6 +152,7 @@ final class PushCenter: NSObject, UNUserNotificationCenterDelegate {
             // be noise.
             let onScreen = MainActor.assumeIsolated {
                 guard let info, UIApplication.shared.applicationState == .active, let app = AppDelegate.app else { return false }
+                if info.isLegionQuestion { return false }
                 if let pane = info.paneId {
                     let sameMac = info.mac == nil || app.pairing?.pushKey == info.mac
                     let scope = sameMac ? nil : app.peerPairing(pushKey: info.mac)?.id
@@ -174,6 +191,10 @@ final class PushCenter: NSObject, UNUserNotificationCenterDelegate {
             if tapped, let info {
                 MainActor.assumeIsolated {
                     Log.app.info("notification tapped → thread \(info.threadId)")
+                    if info.kind == "legion", let app = AppDelegate.app {
+                        if info.isLegionQuestion, let op = info.legionOp { app.requestedLegion = LegionRequest(op: op, at: .now) }
+                        if app.openLegion(info, delivered: delivered) { completionHandler(); return }
+                    }
                     if let pane = info.paneId {
                         AppDelegate.app?.openAgentAlert(paneID: pane, threadId: info.threadId, mac: info.mac, delivered: delivered)
                     } else {

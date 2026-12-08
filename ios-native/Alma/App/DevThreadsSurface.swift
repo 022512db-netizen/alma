@@ -80,8 +80,8 @@ struct DevThreadsSurface: View {
                     app.requestedThreadId = PersonalRoute.trash
                 }
             }
-            // ALMA_DEV_LEAD: lead links from a stand-in server.
-            if DevLeadFixture.enabled, ProcessInfo.processInfo.environment["ALMA_DEV_THREADS_TRASH"] == nil {
+            // ALMA_DEV_LEAD / ALMA_DEV_LEGION: lead links and a legion operation from a stand-in server.
+            if DevLeadFixture.enabled || DevLegionFixture.enabled, ProcessInfo.processInfo.environment["ALMA_DEV_THREADS_TRASH"] == nil {
                 app.useBackendForTesting(FakeLeadBackend())
             }
             if DevLeadFixture.opensNewLead {

@@ -864,6 +864,11 @@ export class LeadService {
         return l.children.some(c => !c.archived && !isStopped(this.live.get(c.ref)?.state ?? 'idle'));
     }
 
+    /** A message for any conversation as the lead would get one; false while it is busy (try again). */
+    tellRef(ref: string, text: string): Promise<boolean> {
+        return this.tellLead({ ref } as LeadRec, text);
+    }
+
     private async tellLead(l: LeadRec, text: string): Promise<boolean> {
         const p = parseRef(l.ref);
         if (!p) return true;

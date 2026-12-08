@@ -200,6 +200,12 @@ final class AppModel {
     /// Bumped when the Mac says its personal agent's runs or approvals
     /// changed: what the personal pages reload on instead of polling.
     private(set) var personalTick = 0
+    /// Bumped when a legion operation on the Mac moved (`legion_changed`):
+    /// the open chat's squad bar refetches.
+    private(set) var legionTick = 0
+    /// A tapped legion question: the chat showing that operation opens its
+    /// battle sheet, and consumes this.
+    var requestedLegion: LegionRequest?
     /// The request opens its page over the one showing (Back returns
     /// there), rather than making it the only page.
     var requestedPush = false
@@ -1831,6 +1837,8 @@ final class AppModel {
         case "pats_updated":
             // A pat on her face from another device (PersonalPats).
             if let tid = e.threadId, let ms = e.data["pats"]?.array?.compactMap(\.double) { PersonalPats.shared.merge(tid, ms: ms) }
+        case "legion_changed":
+            legionTick &+= 1
         case "board_changed":
             // The payload names the board (none: the list); what's shown is refetched.
             boards.changed(boardId: e.data["boardId"]?.string, api: api)

@@ -132,6 +132,9 @@ type artState struct {
 	// board (bd_dock.go artBoardFrame); boardKey is what it was worked
 	// out for.
 	boardVisible bool
+	// legionVisible: the chat is in an operation in progress
+	// (lg_battle.go lgDockFrame).
+	legionVisible bool
 	boardKey     string
 	tabList      []artTab // tabs()' slice, kept
 

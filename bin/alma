@@ -5536,14 +5536,29 @@ Environment:
   roster [--json]                    every unit, its rank and record
   deploy [--squad S] "<task>"        this conversation commands the squad on the task (prints the orders)
          [--new]                     or: a new Alma chat in the project commands it
-  debrief [--op ID] [--rework CALLSIGN]… [--signoff] [--end "<why>"]
+  debrief [--op ID] [--rework CALLSIGN]… [--why "<lesson>"] [--signoff] [--end "<why>"]
                                      run the objectives; all green: won, ranks updated
+The commander, during an operation (this conversation's; --op ID for another):
+  spawn <callsign> "<its piece>" [--title T] [--file F|-]
+                                     start a member with its agent, model and computer, linked to the operation
+  scout --files N [--dir DIR]…       what the scout read
+  plan --file F|-                    the rounds and conflicts as JSON (waits for the user's go when the squad confirms briefings)
+  round                              start the next round
+  take <callsign> [DIR] [--tests 38/38]   an area changed and its tests pass
+  report <callsign> "<one line>" [--dir DIR] [--progress 0..1] [--cost USD]
+  ask <callsign|me> "<question>" [--option "<a>"]…   a question only the user can answer
+  lesson <callsign> "<what to do differently>"     a rework; the lesson goes with the unit
+  watch                              the operation as it stands
+  pause | resume                     hold the squad, or let it go on
   ops [--squad S]                    operations, newest first
   recruit [--role cmd|eng|rev|sco] [--agent A] [--model M] [--callsign C] [--squad S] [--area DIR]
   unit <callsign> [--agent A] [--model M] [--role R] [--note "<text>"]…
   dismiss <callsign>
   objectives [--squad S] "<cmd>" [--dir DIR] …   replace the objectives (each "<cmd>" or "DIR:<cmd>")
   orders [--squad S] [--budget USD] [--time MIN] [--worktrees on|off] [--push-main on|off] [--ask-only on|off]
+         [--confirm-brief on|off] [--max-rework N] [--over-budget pause|ask|continue] [--on-fail continue|halt] [--reports rounds|all]
+  export <callsign> > unit.json | import unit.json   take a unit to another computer
+  bases [--json]                     this computer and the paired ones: load, toolchains, free slots
 Without --squad: the squad for this folder, or the only one.`;
         if (!sub || sub === 'help' || sub === '--help' || sub === '-h') {
             console.log(usage);
@@ -5647,7 +5662,7 @@ Without --squad: the squad for this folder, or the only one.`;
         }
         if (sub === 'debrief') {
             const end = flag('--end');
-            const o = await call('POST', '/api/legion/debrief', { op: flag('--op'), lead: self, rework: flags('--rework'), signoff: has('--signoff'), ...(end !== undefined ? { end } : {}) });
+            const o = await call('POST', '/api/legion/debrief', { op: flag('--op'), lead: self, rework: flags('--rework'), why: flag('--why'), signoff: has('--signoff'), ...(end !== undefined ? { end } : {}) });
             console.log(json ? JSON.stringify(o, null, 2) : o.text);
             if (o.op.state === 'active' && o.runs.some(r => !r.ok)) process.exit(2);
             return;
@@ -5696,9 +5711,157 @@ Without --squad: the squad for this folder, or the only one.`;
             const onoff = v => (v === undefined ? undefined : v === 'on' || v === 'true' || v === 'yes');
             const num = v => (v === undefined ? undefined : Number(v));
             const pm = onoff(flag('--push-main'));
-            const orders = { budget: num(flag('--budget')), timeLimit: num(flag('--time')), worktrees: onoff(flag('--worktrees')), askOnlyForPermissions: onoff(flag('--ask-only')), ...(pm === undefined ? {} : { noPushMain: !pm }) };
+            const orders = {
+                budget: num(flag('--budget')),
+                timeLimit: num(flag('--time')),
+                worktrees: onoff(flag('--worktrees')),
+                askOnlyForPermissions: onoff(flag('--ask-only')),
+                confirmBrief: onoff(flag('--confirm-brief')),
+                maxRework: num(flag('--max-rework')),
+                overBudget: flag('--over-budget'),
+                onFail: flag('--on-fail'),
+                reports: flag('--reports'),
+                ...(pm === undefined ? {} : { noPushMain: !pm }),
+            };
             const s = await call('POST', '/api/legion/squad/update', { squad, orders: Object.fromEntries(Object.entries(orders).filter(([, v]) => v !== undefined)) });
             console.log(squadOut(s));
+            return;
+        }
+        // ── The commander's commands during an operation ──
+        const opFlag = () => flag('--op');
+        const textArg = () => {
+            const file = flag('--file');
+            if (file !== undefined) return file === '-' ? _fs.readFileSync(0, 'utf8') : _fs.readFileSync(file, 'utf8');
+            return rest.join(' ');
+        };
+        const opRef = () => {
+            const op = opFlag();
+            if (!op && !self) {
+                console.error('Error: run this in the commander’s conversation, or pass --op <id>.');
+                process.exit(1);
+            }
+            return { op, lead: op ? undefined : self };
+        };
+        const watchOut = v => {
+            const op = v.op;
+            const lines = [`${v.squad.name} · ${op.id} · ${op.phase ?? 'battle'}${op.paused ? ' · PAUSED' : ''}${op.rounds?.length ? ` · round ${op.round}/${op.rounds.length}` : ''} · $${(op.cost ?? 0).toFixed(2)}`];
+            for (const m of op.members ?? []) lines.push(`  ${cap(m.callsign).padEnd(10)} ${m.state.replace('_', ' ').padEnd(9)} ${m.n ? `#${m.n} ` : ''}${m.area ?? ''}${m.base ? ` @${m.base}` : ''} · ${Math.round((v.progress[m.callsign] ?? 0) * 100)}% · $${m.cost.toFixed(2)}`);
+            for (const a of (op.asks ?? []).filter(x => !x.answeredAt)) lines.push(`  ? ${cap(a.from)}: ${a.text.split('\n')[0]}`);
+            return lines.join('\n');
+        };
+        if (sub === 'spawn') {
+            const callsign = rest.shift();
+            const title = flag('--title');
+            const r = opRef();
+            const text = textArg().trim();
+            if (!callsign || !text) {
+                console.error('Usage: alma legion spawn <callsign> "<its piece>" [--title T] [--file F|-]');
+                process.exit(1);
+            }
+            const o = await call('POST', '/api/legion/spawn', { ...r, callsign, text, title });
+            console.log(json ? JSON.stringify(o, null, 2) : `${cap(o.callsign)} started as #${o.n} (${o.ref}). Send it more with \`alma lead send #${o.n} "<text>"\`.`);
+            return;
+        }
+        if (sub === 'scout') {
+            const r = opRef();
+            const v = await call('POST', '/api/legion/scout', { ...r, files: Number(flag('--files') ?? 0), dirs: flags('--dir') });
+            console.log(json ? JSON.stringify(v, null, 2) : `Scouted: ${v.op.scouting?.files ?? 0} files.`);
+            return;
+        }
+        if (sub === 'plan') {
+            const r = opRef();
+            const raw = textArg().trim();
+            if (!raw) {
+                console.error("Usage: alma legion plan --file - <<'EOF' {\"rounds\":[…],\"conflicts\":[…]} EOF");
+                process.exit(1);
+            }
+            const v = await call('POST', '/api/legion/plan', { ...r, plan: raw });
+            if (json) console.log(JSON.stringify(v, null, 2));
+            else {
+                const e = v.op.estimate;
+                console.log(`Plan filed: ${v.op.rounds.length} rounds, ${v.op.conflicts.length} conflicts${e ? `; about ${e.minutes} min, $${e.cost.toFixed(2)}` : ''}.`);
+                console.log(v.wait ? 'The user is reviewing the briefing. Wait for their go (it comes as a message); start nobody meanwhile.' : 'Start round 1: `alma legion round`.');
+            }
+            return;
+        }
+        if (sub === 'round') {
+            const o = await call('POST', '/api/legion/round', opRef());
+            if (json) console.log(JSON.stringify(o, null, 2));
+            else {
+                console.log(`Round ${o.round}: ${o.title}`);
+                for (const t of o.tasks) console.log(`  ${cap(t.callsign)} — ${t.what}${t.area ? ` (${t.area})` : ''}`);
+                console.log('Start each with `alma legion spawn <callsign> "<its piece>"`.');
+            }
+            return;
+        }
+        if (sub === 'take') {
+            const callsign = rest.shift();
+            const tests = flag('--tests');
+            const r = opRef();
+            const v = await call('POST', '/api/legion/take', { ...r, callsign, dir: flag('--dir') ?? rest[0], tests });
+            console.log(json ? JSON.stringify(v, null, 2) : 'Taken.');
+            return;
+        }
+        if (sub === 'report') {
+            const callsign = rest.shift();
+            const dir = flag('--dir');
+            const progress = flag('--progress');
+            const cost = flag('--cost');
+            const r = opRef();
+            const v = await call('POST', '/api/legion/report', { ...r, callsign, text: textArg(), dir, ...(progress !== undefined ? { progress: Number(progress) } : {}), ...(cost !== undefined ? { cost: Number(cost) } : {}) });
+            console.log(json ? JSON.stringify(v, null, 2) : 'Reported.');
+            return;
+        }
+        if (sub === 'ask') {
+            const callsign = rest.shift();
+            const options = flags('--option');
+            const r = opRef();
+            const o = await call('POST', '/api/legion/ask', { ...r, callsign, text: textArg(), options });
+            console.log(json ? JSON.stringify(o, null, 2) : 'Asked. The answer comes back to you as a message; keep the rest moving.');
+            return;
+        }
+        if (sub === 'lesson') {
+            const callsign = rest.shift();
+            const r = opRef();
+            const v = await call('POST', '/api/legion/lesson', { ...r, callsign, text: textArg() });
+            console.log(json ? JSON.stringify(v, null, 2) : `Recorded: ${cap(callsign)} has been sent back ${v.op.reworks[callsign] ?? 1} time(s).`);
+            return;
+        }
+        if (sub === 'watch') {
+            const op = opFlag();
+            const v = await call('GET', `/api/legion/op?${q(op ? { op } : { ref: self })}`);
+            console.log(json ? JSON.stringify(v, null, 2) : watchOut(v));
+            return;
+        }
+        if (sub === 'pause' || sub === 'resume') {
+            const v = await call('POST', '/api/legion/pause', { ...opRef(), paused: sub === 'pause' });
+            console.log(json ? JSON.stringify(v, null, 2) : sub === 'pause' ? 'Paused.' : 'Resumed.');
+            return;
+        }
+        if (sub === 'export') {
+            const o = await call('POST', '/api/legion/unit/export', { unit: rest[0] });
+            console.log(JSON.stringify(o, null, 2));
+            return;
+        }
+        if (sub === 'import') {
+            const file = rest[0];
+            if (!file) {
+                console.error('Usage: alma legion import <unit.json|->');
+                process.exit(1);
+            }
+            const raw = JSON.parse(file === '-' ? _fs.readFileSync(0, 'utf8') : _fs.readFileSync(file, 'utf8'));
+            const u = await call('POST', '/api/legion/unit/import', { unit: raw });
+            console.log(json ? JSON.stringify(u, null, 2) : `Imported ${unitLine(u)}`);
+            return;
+        }
+        if (sub === 'bases') {
+            const o = await call('GET', '/api/legion/bases');
+            if (json) console.log(JSON.stringify(o, null, 2));
+            else
+                for (const b of o.bases)
+                    console.log(
+                        `${(b.label + (b.local ? ' (here)' : '')).padEnd(24)} ${b.state.padEnd(8)} ${b.cores ? `${b.cores} cores · load ${Math.round((b.load ?? 0) * 100)}%` : ''}${b.memTotal ? ` · ${(b.memUsed / 2 ** 30).toFixed(0)}/${(b.memTotal / 2 ** 30).toFixed(0)} GB` : ''} · ${b.busy}/${b.slots} slots${b.tools?.length ? ` · ${b.tools.join(' ')}` : ''}`
+                    );
             return;
         }
         console.error(usage);

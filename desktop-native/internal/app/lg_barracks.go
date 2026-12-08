@@ -1,0 +1,993 @@
+package app
+
+// The Legion page's other views (docs/legion.md): the barracks — every
+// unit with its record, abilities, kit and support, recruiting and
+// importing — the bases, and the squad's editable orders (formation,
+// orders with an Advanced fold, objectives, support links between slots).
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
+
+const (
+	lgViewSquad    = "squad"
+	lgViewBarracks = "barracks"
+	lgViewBases    = "bases"
+)
+
+type lgxState struct {
+	view string
+
+	// barracks
+	filter   string
+	unit     string // the unit whose card is open
+	unitPres presence
+	skillNew string
+	modelBuf string
+	modelFor string
+	recruit  lgRecruitForm
+
+	// bases
+	bases        *api.LegionBases
+	basesAt      time.Time
+	basesLoading bool
+
+	// the squad editor's buffers, for squad edSquad
+	edSquad  string
+	budget   string
+	timeMin  string
+	objNew   string
+	advanced bool
+}
+
+type lgRecruitForm struct {
+	open     bool
+	pres     presence
+	role     string
+	agent    string
+	model    string
+	callsign string
+	from     string // a chat ref to take the unit from, or ""
+	err      string
+}
+
+var (
+	lgxMu     sync.Mutex
+	lgxStates = map[*App]*lgxState{}
+)
+
+func (a *App) lgx() *lgxState {
+	lgxMu.Lock()
+	defer lgxMu.Unlock()
+	st := lgxStates[a]
+	if st == nil {
+		st = &lgxState{view: lgViewSquad, filter: "all"}
+		lgxStates[a] = st
+	}
+	return st
+}
+
+// lgViewSwitch is the header's Squad / Barracks / Bases.
+func (a *App) lgViewSwitch(c *ui.Context, p *theme.Palette) {
+	x := a.lgx()
+	if v, ok := sSegmented(c, p, "lg-view", x.view, []selOpt{
+		{lgViewSquad, i18n.T("legion.view.squad", "Squad")},
+		{lgViewBarracks, i18n.T("legion.view.barracks", "Barracks")},
+		{lgViewBases, i18n.T("legion.view.bases", "Bases")},
+	}); ok {
+		x.view = v
+	}
+}
+
+// ---- 03 the squad editor ----
+
+// lgFormationRow picks the formation; it sets how the commander fights.
+func (a *App) lgFormationRow(c *ui.Context, p *theme.Palette, s *api.LegionSquad) {
+	st := a.lg()
+	lgSection(c, p, "lg-sec-form", i18n.T("legion.formation", "Formation"), func() {
+		if s.ActiveOp != nil {
+			lgChip(c, p, "lg-form-ro", lgFormation(s.Formation))
+			return
+		}
+		if v, ok := sSegmented(c, p, "lg-form-seg", s.Formation, []selOpt{
+			{"relay", lgFormation("relay")}, {"pincer", lgFormation("pincer")}, {"race", lgFormation("race")}, {"cover", lgFormation("cover")},
+		}); ok && st.busy == "" {
+			a.lgSquadSet(s, "formation", map[string]any{"formation": v})
+		}
+	})
+}
+
+// lgSquadSet posts a squad change and puts its answer in place.
+func (a *App) lgSquadSet(s *api.LegionSquad, busy string, body map[string]any) {
+	id := s.ID
+	var out *api.LegionSquad
+	a.lgDo(busy, func(ctx context.Context, cl *api.Client) (err error) {
+		out, err = cl.LegionUpdateSquad(ctx, id, body)
+		return err
+	}, func(err error) {
+		if err == nil && out != nil {
+			a.lgPut(out)
+		}
+	})
+}
+
+// lgSlots is the squad's slots, left to right, the commander first; a
+// short line between two marks a support link (they win more together).
+func (a *App) lgSlots(c *ui.Context, p *theme.Palette, s *api.LegionSquad) {
+	x := a.lgx()
+	ui.Row(c.Key("lg-slots")).FillWidth().Wrap().GapY(8).AlignItems(ui.Center).Children(func() {
+		for i, sl := range s.Slots {
+			if i > 0 {
+				link := slices.Contains(s.Links, i-1)
+				ui.Box(c.Key("lk-"+strconv.Itoa(i))).Width(10).Height(2).Shrink(0).Radius(1).Margin(0, 2).
+					Background(func() ui.Color {
+						if link {
+							return p.Foreground.Alpha(.6)
+						}
+						return ui.Color{}
+					}()).Tooltip(func() string {
+					if link {
+						return i18n.T("legion.support.tip", "Support: these two win more side by side")
+					}
+					return ""
+				}())
+			}
+			if lgSlotCard(c, p, i, sl) && sl.Unit != nil {
+				x.unit = sl.Unit.ID
+			}
+		}
+	})
+}
+
+// lgOrdersEdit is the standing orders: the five used most, the rest under
+// Advanced.
+func (a *App) lgOrdersEdit(c *ui.Context, p *theme.Palette, s *api.LegionSquad) {
+	st := a.lg()
+	x := a.lgx()
+	o := s.Orders
+	if x.edSquad != s.ID {
+		x.edSquad = s.ID
+		x.budget = strconv.FormatFloat(o.Budget, 'f', -1, 64)
+		x.timeMin = strconv.Itoa(o.TimeLimit)
+		x.objNew = ""
+	}
+	set := func(k string, v any) {
+		if st.busy == "" {
+			a.lgSquadSet(s, "orders", map[string]any{"orders": map[string]any{k: v}})
+		}
+	}
+	locked := s.ActiveOp != nil
+	lgSection(c, p, "lg-sec-orders", i18n.T("legion.orders", "Standing orders"), func() {
+		ui.Column(c.Key("lg-orders")).FillWidth().Gap(10).Children(func() {
+			ui.Row(c.Key("o-nums")).FillWidth().Gap(14).AlignItems(ui.Center).Children(func() {
+				num := func(key, label, unit string, buf *string, save func(float64)) {
+					ui.Row(c.Key(key)).Gap(6).AlignItems(ui.Center).Children(func() {
+						ui.Text(c, label).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).NoWrap()
+						in := g3Input(c.Key("in"), p, buf, "").Width(64)
+						commit := func() {
+							v, err := strconv.ParseFloat(strings.TrimSpace(strings.TrimPrefix(*buf, "$")), 64)
+							if err == nil && v > 0 {
+								save(v)
+							}
+						}
+						if in.Submitted() {
+							commit()
+						}
+						if lgBlurred(key, in.Focused()) {
+							commit()
+						}
+						ui.Text(c, unit).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).NoWrap()
+					})
+				}
+				num("o-budget", i18n.T("legion.order.budgetLabel", "Budget"), "$", &x.budget, func(v float64) {
+					if v != o.Budget {
+						set("budget", v)
+					}
+				})
+				num("o-time", i18n.T("legion.order.timeLabel", "Time limit"), i18n.T("legion.order.min", "min"), &x.timeMin, func(v float64) {
+					if int(v) != o.TimeLimit {
+						set("timeLimit", int(v))
+					}
+				})
+			})
+			sw := func(key, label string, on bool, field string) {
+				ui.Row(c.Key(key)).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+					ui.Text(c, label).Grow(1).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground)
+					if sSwitch(c, p, label, on) && !locked {
+						set(field, !on)
+					}
+				})
+			}
+			sw("o-ask", i18n.T("legion.order.ask", "Asks only for permissions"), o.AskOnlyForPermissions, "askOnlyForPermissions")
+			sw("o-wt", i18n.T("legion.order.worktrees", "A worktree each"), o.Worktrees, "worktrees")
+			sw("o-push", i18n.T("legion.order.noPushMain", "Never pushes main"), o.NoPushMain, "noPushMain")
+			a.bdAdvanced(c, p, "lg-adv", &x.advanced, func() {
+				row := func(key, label string, fn func()) {
+					ui.Row(c.Key(key)).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+						ui.Text(c, label).Grow(1).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground)
+						fn()
+					})
+				}
+				row("a-base", i18n.T("legion.order.base", "Base"), func() {
+					opts := []selOpt{{"auto", i18n.T("legion.order.baseAuto", "By load, automatically")}}
+					if b := a.lgBasesWant(); b != nil {
+						for _, x := range b.Bases {
+							opts = append(opts, selOpt{x.ID, x.Label})
+						}
+					}
+					cur := o.Base
+					if cur == "" {
+						cur = "auto"
+					}
+					if v, ok := netSNativeSelect(c, p, "a-base-sel", cur, opts); ok && !locked {
+						set("base", v)
+					}
+				})
+				row("a-rework", i18n.T("legion.order.maxRework", "Reviewer sends back at most"), func() {
+					opts := []selOpt{}
+					for _, n := range []int{0, 1, 2, 3, 5, 9} {
+						opts = append(opts, selOpt{strconv.Itoa(n), i18n.T("legion.order.times", "{{n}}×", "n", strconv.Itoa(n))})
+					}
+					if v, ok := netSNativeSelect(c, p, "a-rework-sel", strconv.Itoa(o.MaxRework), opts); ok && !locked {
+						n, _ := strconv.Atoi(v)
+						set("maxRework", n)
+					}
+				})
+				row("a-over", i18n.T("legion.order.overBudget", "Over budget"), func() {
+					if v, ok := netSNativeSelect(c, p, "a-over-sel", lgOr(o.OverBudget, "pause"), []selOpt{
+						{"pause", i18n.T("legion.order.over.pause", "Pause the squad and ask")},
+						{"ask", i18n.T("legion.order.over.ask", "Ask, keep going")},
+						{"continue", i18n.T("legion.order.over.continue", "Keep going")},
+					}); ok && !locked {
+						set("overBudget", v)
+					}
+				})
+				row("a-reports", i18n.T("legion.order.reportsLabel", "Reports"), func() {
+					if v, ok := netSNativeSelect(c, p, "a-rep-sel", lgOr(o.Reports, "rounds"), []selOpt{
+						{"rounds", i18n.T("legion.order.reports.rounds", "Rounds and questions only")},
+						{"all", i18n.T("legion.order.reports.all", "Everything")},
+					}); ok && !locked {
+						set("reports", v)
+					}
+				})
+				row("a-fail", i18n.T("legion.order.onFailLabel", "When one line fails"), func() {
+					if v, ok := netSNativeSelect(c, p, "a-fail-sel", lgOr(o.OnFail, "continue"), []selOpt{
+						{"continue", i18n.T("legion.order.onFail.continue", "The rest go on; decide at debrief")},
+						{"halt", i18n.T("legion.order.onFail.halt", "Halt the squad")},
+					}); ok && !locked {
+						set("onFail", v)
+					}
+				})
+				brief := o.ConfirmBrief == nil || *o.ConfirmBrief
+				row("a-brief", i18n.T("legion.order.confirmBrief", "Confirm the briefing first"), func() {
+					if sSwitch(c, p, "brief", brief) && !locked {
+						set("confirmBrief", !brief)
+					}
+				})
+			})
+		})
+	})
+}
+
+func lgOr(s, def string) string {
+	if s == "" {
+		return def
+	}
+	return s
+}
+
+// lgBlurred reports the frame a field lost focus.
+func lgBlurred(key string, focused bool) bool {
+	was := lgFocusWas[key]
+	lgFocusWas[key] = focused
+	return was && !focused
+}
+
+var lgFocusWas = map[string]bool{}
+
+// lgObjectivesEdit is the objectives: commands run for real at debrief,
+// added and removed here; and the reviewer's sign-off.
+func (a *App) lgObjectivesEdit(c *ui.Context, p *theme.Palette, s *api.LegionSquad) {
+	st := a.lg()
+	x := a.lgx()
+	locked := s.ActiveOp != nil
+	objs := func(list []api.LegionObjective) []map[string]any {
+		out := make([]map[string]any, len(list))
+		for i, o := range list {
+			out[i] = map[string]any{"cmd": o.Cmd, "dir": o.Dir}
+		}
+		return out
+	}
+	lgSection(c, p, "lg-sec-obj", i18n.T("legion.objectives", "Objectives"), func() {
+		ui.Column(c.Key("lg-objs")).FillWidth().Gap(4).Children(func() {
+			if len(s.Objectives) == 0 {
+				ui.Text(c, i18n.T("legion.noObjectives", "None: an operation is won when you sign it off.")).
+					FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
+			}
+			for i, o := range s.Objectives {
+				ui.Row(c.Key("obj-" + strconv.Itoa(i))).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+					ui.Icon(c, lgITarget).Size(11, 11).Shrink(0).TextColor(p.MutedForeground)
+					ui.Text(c, o.Cmd).Font(theme.FontMono).FontSize(12).LineHeight(1.5).TextColor(p.Foreground).MinWidth(0).Shrink(1).SingleLine().Ellipsis("…")
+					if o.Dir != "" {
+						ui.Text(c, o.Dir+"/").Font(theme.FontMono).FontSize(12).LineHeight(1.5).TextColor(p.MutedForeground).Shrink(0)
+					}
+					ui.Spacer(c).Grow(1)
+					if !locked {
+						g := ghostIcon{w: 20, radius: radiusSm, icon: 11, fg: p.MutedForeground, hoverFg: p.Foreground}
+						if g.build(c.Key("rm"), p, lgIX, i18n.T("legion.obj.remove", "Remove")).Clicked() && st.busy == "" {
+							list := slices.Delete(slices.Clone(s.Objectives), i, i+1)
+							a.lgSquadSet(s, "objectives", map[string]any{"objectives": objs(list)})
+						}
+					}
+				})
+			}
+			if locked {
+				return
+			}
+			ui.Row(c.Key("obj-add")).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
+				in := g3Input(c.Key("obj-in"), p, &x.objNew, i18n.T("legion.obj.add", "Add a command, e.g. go test ./...")).Grow(1).MinWidth(0)
+				if in.Submitted() && strings.TrimSpace(x.objNew) != "" && st.busy == "" {
+					cmd, dir := strings.TrimSpace(x.objNew), ""
+					// "dir: cmd" runs cmd in dir.
+					if i := strings.Index(cmd, ": "); i > 0 && !strings.Contains(cmd[:i], " ") {
+						dir, cmd = cmd[:i], strings.TrimSpace(cmd[i+2:])
+					}
+					list := append(slices.Clone(s.Objectives), api.LegionObjective{Cmd: cmd, Dir: dir})
+					x.objNew = ""
+					a.lgSquadSet(s, "objectives", map[string]any{"objectives": objs(list)})
+				}
+			})
+			ui.Row(c.Key("obj-sign")).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+				label := i18n.T("legion.signoff", "The reviewer signs off")
+				ui.Text(c, label).Grow(1).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground)
+				if sSwitch(c, p, label, s.Signoff) && st.busy == "" {
+					a.lgSquadSet(s, "signoff", map[string]any{"signoff": !s.Signoff})
+				}
+			})
+		})
+	})
+}
+
+// ---- 01 the barracks ----
+
+func (a *App) lgBarracks(c *ui.Context, p *theme.Palette) {
+	st := a.lg()
+	x := a.lgx()
+	ui.Scroll(c.Key("lg-bk-scroll")).Grow(1).MinHeight(0).FillWidth().Children(func() {
+		ui.Column(c.Key("lg-bk")).FillWidth().MaxWidth(820).AlignSelf(ui.Center).Gap(14).Padding(8, 20, 32, 20).Children(func() {
+			ui.Row(c.Key("lg-bk-bar")).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+				if v, ok := sSegmented(c, p, "lg-bk-filter", x.filter, []selOpt{
+					{"all", i18n.T("legion.filter.all", "All")},
+					{"eng", lgRole("eng")}, {"rev", lgRole("rev")}, {"sco", lgRole("sco")}, {"cmd", lgRole("cmd")},
+				}); ok {
+					x.filter = v
+				}
+				ui.Spacer(c).Grow(1)
+				if g4Btn(c.Key("lg-bk-import"), p, g4B{v: g4Ghost, sm: true, label: i18n.T("legion.import", "Import"), disabled: st.busy != ""}).Clicked() {
+					a.lgImportUnit()
+				}
+				if g4Btn(c.Key("lg-bk-recruit"), p, g4B{v: g4Outline, sm: true, icon: bdIPlus, iconSize: 12, label: i18n.T("legion.recruit", "Recruit")}).Clicked() {
+					x.recruit = lgRecruitForm{open: true, pres: x.recruit.pres, role: "eng", agent: "claude"}
+				}
+			})
+			n := 0
+			ui.Column(c.Key("lg-bk-list")).FillWidth().Children(func() {
+				for _, u := range st.roster {
+					if x.filter != "all" && u.Role != x.filter {
+						continue
+					}
+					n++
+					if a.lgUnitRow(c, p, u) {
+						x.unit = u.ID
+					}
+				}
+			})
+			if n == 0 {
+				ui.Text(c, i18n.T("legion.bk.empty", "No one here yet.")).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
+			}
+		})
+	})
+}
+
+// lgUnitRow is a unit in the barracks: callsign, role, agent and model,
+// its base, rank, record; a dot when a promotion waits for a pick.
+func (a *App) lgUnitRow(c *ui.Context, p *theme.Palette, u api.LegionUnit) bool {
+	b := ui.ButtonBase(c.Key("u-"+u.ID)).FillWidth().Height(40).Gap(10).Padding(0, 8).Radius(8).AlignItems(ui.Center).Label(lgCallsign(u.Callsign))
+	if b.Hovered() {
+		b.Background(p.Foreground.Alpha(.04))
+	}
+	b.Transition(colorFade(hoverDuration))
+	b.Children(func() {
+		ui.Row(c).Width(96).Shrink(0).Gap(6).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, lgCallsign(u.Callsign)).FontSize(textSm).FontWeight(600).LineHeight(lhSm).TextColor(p.Foreground).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
+			if u.PendingPerk != nil {
+				ui.Box(c).Size(6, 6).Radius(3).Shrink(0).Background(p.Primary).Tooltip(i18n.T("legion.perk.waiting", "a new ability to pick"))
+			}
+		})
+		who := lgRole(u.Role) + " · " + lgAgent(u.Agent)
+		if u.Model != "" {
+			who += " · " + u.Model
+		}
+		if u.Computer != nil && u.Computer.Label != "" {
+			who += " · " + u.Computer.Label
+		}
+		ui.Text(c, who).Grow(1).MinWidth(0).Shrink(1).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).SingleLine().Ellipsis("…")
+		if u.Busy {
+			lgChip(c, p, "busy", i18n.T("legion.busyShort", "In operation"))
+		}
+		lgPips(c, p, u.Rank)
+		ui.Text(c, lgRank(u.Rank, u.RankName)).Width(96).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).SingleLine().Ellipsis("…")
+		rec := ""
+		if u.Stats.Ops > 0 {
+			rec = i18n.T("legion.record", "{{wins}}/{{ops}} won", "wins", strconv.Itoa(u.Stats.Wins), "ops", strconv.Itoa(u.Stats.Ops))
+		}
+		ui.Text(c, rec).Width(68).TextAlign(ui.End).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).NoWrap()
+	})
+	return b.Clicked()
+}
+
+// lgUnitDialog is a unit's card: record, abilities, lessons, kit,
+// support; join the squad, export, dismiss.
+func (a *App) lgUnitDialog(c *ui.Context, p *theme.Palette) {
+	st := a.lg()
+	x := a.lgx()
+	var u *api.LegionUnit
+	for i := range st.roster {
+		if st.roster[i].ID == x.unit {
+			u = &st.roster[i]
+		}
+	}
+	close := func() { x.unit = "" }
+	title, desc := "", ""
+	if u != nil {
+		title = lgCallsign(u.Callsign)
+		desc = lgRole(u.Role) + " · " + lgAgent(u.Agent)
+		if u.Model != "" {
+			desc += " · " + u.Model
+		}
+		if u.Computer != nil && u.Computer.Label != "" {
+			desc += " · " + i18n.T("legion.unit.base", "on {{name}}", "name", u.Computer.Label)
+		}
+		if x.modelFor != u.ID {
+			x.modelFor, x.modelBuf, x.skillNew = u.ID, u.Model, ""
+		}
+	}
+	set := func(body map[string]any) {
+		id := u.ID
+		a.lgDo("unit", func(ctx context.Context, cl *api.Client) error {
+			_, err := cl.LegionUpdateUnit(ctx, id, body)
+			return err
+		}, nil)
+	}
+	bdDialog(c, p, "lg-unit-dlg", &x.unitPres, u != nil, close, 540, func() {
+		g4DlgHeader(c, p, title, desc)
+		ui.Scroll(c.Key("lg-unit-scroll")).MaxHeight(560).FillWidth().Children(func() {
+			ui.Column(c).FillWidth().Gap(16).Padding(6.5, 19.5, 4, 19.5).Children(func() {
+				if u == nil {
+					return
+				}
+				ui.Row(c.Key("rank")).Gap(8).AlignItems(ui.Center).Children(func() {
+					lgPips(c, p, u.Rank)
+					ui.Text(c, lgRank(u.Rank, u.RankName)).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground)
+				})
+				// The record.
+				ui.Row(c.Key("stats")).FillWidth().Gap(8).Children(func() {
+					stat := func(k, v, label string) {
+						ui.Column(c.Key(k)).Grow(1).Basis(0).MinWidth(0).Gap(2).Padding(8, 10).Radius(8).Background(p.Foreground.Alpha(.035)).Children(func() {
+							ui.Text(c, v).FontSize(15).FontWeight(600).LineHeight(1.3).FontFeatures("tnum").TextColor(p.Foreground).NoWrap()
+							ui.Text(c, label).FontSize(11).LineHeight(1.35).TextColor(p.MutedForeground).NoWrap()
+						})
+					}
+					r := u.Record
+					stat("s-ops", strconv.Itoa(u.Stats.Ops), i18n.T("legion.stat.ops", "Operations"))
+					stat("s-rate", lgPct(r.Rate, u.Stats.Ops), i18n.T("legion.stat.rate", "Won"))
+					stat("s-rework", lgPct(r.ReworkRate, u.Stats.Ops), i18n.T("legion.stat.rework", "Reworked"))
+					med := "—"
+					if r.MedianMinutes > 0 {
+						med = lgMins(r.MedianMinutes)
+					}
+					stat("s-med", med, i18n.T("legion.stat.median", "Median time"))
+					cost := "—"
+					if r.CostPerOp > 0 {
+						cost = lgMoney(r.CostPerOp)
+					}
+					stat("s-cost", cost, i18n.T("legion.stat.cost", "Per operation"))
+				})
+				if pk := u.PendingPerk; pk != nil {
+					ui.Row(c.Key("perk")).FillWidth().Gap(8).AlignItems(ui.Center).Padding(8, 10).Radius(8).Border(1, p.Primary.Alpha(.45)).Children(func() {
+						ui.Text(c, i18n.T("legion.perk.banner", "Promoted to {{rank}}: pick a new ability", "rank", lgRank(pk.Rank, ""))).
+							Grow(1).MinWidth(0).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground)
+						if g4Btn(c.Key("perk-go"), p, g4B{v: g4Primary, sm: true, label: i18n.T("legion.perk.pick", "Pick")}).Clicked() {
+							a.lgb().perk = u.ID
+						}
+					})
+				}
+				if len(u.Abilities) > 0 {
+					lgSection(c, p, "abil", i18n.T("legion.abilities", "Abilities"), func() {
+						for i, ab := range u.Abilities {
+							ui.Row(c.Key("ab-" + strconv.Itoa(i))).FillWidth().Gap(10).AlignItems(ui.Start).Children(func() {
+								ui.Text(c, ab.Text).Grow(1).MinWidth(0).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(3)
+								ui.Text(c, lgRank(ab.Rank, "")).Shrink(0).FontSize(textXs).LineHeight(lhSm).TextColor(p.MutedForeground)
+							})
+						}
+					})
+				}
+				if len(u.Lessons) > 0 {
+					lgSection(c, p, "less", i18n.T("legion.lessons", "Lessons"), func() {
+						for i, l := range u.Lessons {
+							ui.Row(c.Key("ls-" + strconv.Itoa(i))).FillWidth().Gap(10).AlignItems(ui.Start).Children(func() {
+								ui.Text(c, l.Text).Grow(1).MinWidth(0).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground.Alpha(.86)).MaxLines(3)
+								if l.At > 0 {
+									ui.Text(c, time.UnixMilli(l.At).Format("01-02")).Shrink(0).FontSize(textXs).LineHeight(lhSm).TextColor(p.MutedForeground)
+								}
+							})
+						}
+					})
+				}
+				// Kit: skills it takes on every operation.
+				lgSection(c, p, "kit", i18n.T("legion.kit.title", "Kit"), func() {
+					ui.Row(c.Key("kit-row")).FillWidth().Wrap().GapX(6).GapY(6).AlignItems(ui.Center).Children(func() {
+						for i, sk := range u.Skills {
+							ui.Row(c.Key("sk-"+strconv.Itoa(i))).Height(24).Gap(4).Padding(0, 4, 0, 9).Radius(12).Border(1, p.Border).AlignItems(ui.Center).Children(func() {
+								ui.Text(c, sk).Font(theme.FontMono).FontSize(11.5).TextColor(p.Foreground).NoWrap()
+								g := ghostIcon{w: 16, radius: 8, icon: 9, fg: p.MutedForeground, hoverFg: p.Foreground}
+								if g.build(c.Key("x"), p, lgIX, i18n.T("legion.obj.remove", "Remove")).Clicked() && st.busy == "" {
+									set(map[string]any{"skills": slices.Delete(slices.Clone(u.Skills), i, i+1)})
+								}
+							})
+						}
+						in := g3Input(c.Key("kit-in"), p, &x.skillNew, i18n.T("legion.kit.add", "Add a skill")).Width(140)
+						if in.Submitted() && strings.TrimSpace(x.skillNew) != "" && st.busy == "" {
+							sk := strings.TrimSpace(x.skillNew)
+							x.skillNew = ""
+							if !slices.Contains(u.Skills, sk) {
+								set(map[string]any{"skills": append(slices.Clone(u.Skills), sk)})
+							}
+						}
+					})
+				})
+				if len(u.Support) > 0 {
+					lgSection(c, p, "sup", i18n.T("legion.support.title", "Support"), func() {
+						for _, sp := range u.Support {
+							ui.Row(c.Key("sp-" + sp.Callsign)).FillWidth().Gap(10).AlignItems(ui.Center).Children(func() {
+								mark := p.Foreground.Alpha(.15)
+								if sp.Link {
+									mark = p.Foreground.Alpha(.6)
+								}
+								ui.Box(c).Size(10, 2).Radius(1).Background(mark).Shrink(0)
+								ui.Text(c, lgCallsign(sp.Callsign)).Width(72).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground)
+								line := i18n.T("legion.support.together", "{{n}} together", "n", strconv.Itoa(sp.Ops))
+								if sp.Ops > 0 {
+									line += " · " + i18n.T("legion.support.rate", "won {{p}}", "p", lgPct(float64(sp.Wins)/float64(sp.Ops), sp.Ops))
+								}
+								ui.Text(c, line).Grow(1).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
+							})
+						}
+					})
+				}
+				lgSection(c, p, "model", i18n.T("legion.unit.model", "Model"), func() {
+					in := g3Input(c.Key("model-in"), p, &x.modelBuf, lgAgent(u.Agent)).FillWidth()
+					if (in.Submitted() || lgBlurred("lg-unit-model", in.Focused())) && strings.TrimSpace(x.modelBuf) != u.Model && st.busy == "" {
+						set(map[string]any{"model": strings.TrimSpace(x.modelBuf)})
+					}
+				})
+				if u.Origin != nil && u.Origin.Title != "" {
+					g4Xs(c, i18n.T("legion.unit.origin", "Taken from “{{title}}”", "title", u.Origin.Title), p.MutedForeground)
+				}
+			})
+		})
+		g4DlgFooter(c, func() {
+			if g4Btn(c.Key("u-dismiss"), p, g4B{v: g4Ghost, label: i18n.T("legion.dismiss", "Dismiss"), fg: p.Destructive, disabled: st.busy != "" || u == nil || u.Busy}).Clicked() && u != nil {
+				id := u.ID
+				a.lgDo("dismiss", func(ctx context.Context, cl *api.Client) error { return cl.LegionDismiss(ctx, id) }, func(err error) {
+					if err == nil {
+						close()
+					}
+				})
+			}
+			ui.Box(c).Grow(1)
+			if g4Btn(c.Key("u-export"), p, g4B{v: g4Outline, label: i18n.T("legion.export", "Export")}).Clicked() && u != nil {
+				a.lgExportUnit(u.ID, u.Callsign)
+			}
+			if s := st.squad(); s != nil && u != nil && s.ActiveOp == nil && !slices.ContainsFunc(s.Slots, func(sl api.LegionSlot) bool { return sl.UnitID == u.ID }) {
+				if g4Btn(c.Key("u-join"), p, g4B{v: g4Primary, label: i18n.T("legion.join", "Add to {{name}}", "name", s.Name), disabled: st.busy != ""}).Clicked() {
+					slots := []map[string]any{}
+					for _, sl := range s.Slots {
+						slots = append(slots, map[string]any{"unitId": sl.UnitID, "area": sl.Area})
+					}
+					slots = append(slots, map[string]any{"unitId": u.ID})
+					a.lgSquadSet(s, "slots", map[string]any{"slots": slots})
+					close()
+				}
+			} else if s != nil && u != nil && s.ActiveOp == nil {
+				if g4Btn(c.Key("u-leave"), p, g4B{v: g4Outline, label: i18n.T("legion.leave", "Take out of {{name}}", "name", s.Name), disabled: st.busy != ""}).Clicked() {
+					slots := []map[string]any{}
+					for _, sl := range s.Slots {
+						if sl.UnitID != u.ID {
+							slots = append(slots, map[string]any{"unitId": sl.UnitID, "area": sl.Area})
+						}
+					}
+					a.lgSquadSet(s, "slots", map[string]any{"slots": slots})
+					close()
+				}
+			}
+		})
+	})
+}
+
+func lgPct(v float64, n int) string {
+	if n == 0 {
+		return "—"
+	}
+	return strconv.Itoa(int(v*100+.5)) + "%"
+}
+
+// lgExportHook and lgImportHook stand in for the save and open pickers in
+// tests.
+var (
+	lgExportHook func(name string) string
+	lgImportHook func() string
+)
+
+// lgExportUnit saves a unit as a file someone else can import.
+func (a *App) lgExportUnit(id, callsign string) {
+	cl := a.client
+	if cl == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(a.ctx, 20*time.Second)
+		defer cancel()
+		file, err := cl.LegionExportUnit(ctx, id)
+		if err != nil {
+			a.update(func() { a.showError(lgErrText(err)) })
+			return
+		}
+		name := callsign + ".legion-unit.json"
+		var path string
+		switch {
+		case lgExportHook != nil:
+			path = lgExportHook(name)
+		case bdPickReady():
+			path, err = mygo.Dialog.Save(mygo.SaveDialogOptions{DefaultPath: name})
+		}
+		if err != nil || path == "" {
+			return
+		}
+		data, _ := json.MarshalIndent(file, "", "  ")
+		if err := os.WriteFile(path, data, 0o644); err != nil {
+			a.update(func() { a.showError(err.Error()) })
+			return
+		}
+		a.update(func() { a.showToast(i18n.T("legion.exported", "Saved {{name}}", "name", lgCallsign(callsign))) })
+	}()
+}
+
+// lgImportUnit takes a unit someone exported onto the roster.
+func (a *App) lgImportUnit() {
+	cl := a.client
+	if cl == nil {
+		return
+	}
+	go func() {
+		var path string
+		switch {
+		case lgImportHook != nil:
+			path = lgImportHook()
+		case bdPickReady():
+			paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{})
+			if err == nil && len(paths) > 0 {
+				path = paths[0]
+			}
+		}
+		if path == "" {
+			return
+		}
+		data, err := os.ReadFile(path)
+		var file map[string]any
+		if err == nil {
+			err = json.Unmarshal(data, &file)
+		}
+		if err != nil {
+			a.update(func() { a.showError(i18n.T("legion.importBad", "Not a Legion unit file")) })
+			return
+		}
+		a.update(func() {
+			var u *api.LegionUnit
+			a.lgDo("import", func(ctx context.Context, cl *api.Client) (err error) {
+				u, err = cl.LegionImportUnit(ctx, file)
+				return err
+			}, func(err error) {
+				if err == nil && u != nil {
+					a.showToast(i18n.T("legion.imported", "{{name}} joined the barracks", "name", lgCallsign(u.Callsign)))
+				}
+			})
+		})
+	}()
+}
+
+// lgRecruitDialog recruits a unit: from a role's template, or from a chat
+// that went well.
+func (a *App) lgRecruitDialog(c *ui.Context, p *theme.Palette) {
+	st := a.lg()
+	x := a.lgx()
+	f := &x.recruit
+	close := func() { f.open = false }
+	bdDialog(c, p, "lg-recruit-dlg", &f.pres, f.open, close, 460, func() {
+		g4DlgHeader(c, p, i18n.T("legion.recruit", "Recruit"), "")
+		ui.Column(c).Gap(12).Padding(6.5, 19.5).Children(func() {
+			if v, ok := sSegmented(c, p, "rc-role", f.role, []selOpt{{"eng", lgRole("eng")}, {"rev", lgRole("rev")}, {"sco", lgRole("sco")}, {"cmd", lgRole("cmd")}}); ok {
+				f.role = v
+			}
+			row := func(key, label string, fn func()) {
+				ui.Row(c.Key(key)).FillWidth().Gap(10).AlignItems(ui.Center).Children(func() {
+					ui.Text(c, label).Width(84).Shrink(0).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground)
+					fn()
+				})
+			}
+			row("rc-agent", i18n.T("legion.unit.agent", "Agent"), func() {
+				opts := []selOpt{}
+				for _, ag := range []string{"claude", "codex", "pi", "agy", "alma"} {
+					opts = append(opts, selOpt{ag, lgAgent(ag)})
+				}
+				if v, ok := netSNativeSelect(c, p, "rc-agent-sel", f.agent, opts); ok {
+					f.agent = v
+				}
+			})
+			row("rc-model", i18n.T("legion.unit.model", "Model"), func() {
+				g3Input(c.Key("rc-model-in"), p, &f.model, i18n.T("legion.unit.modelDefault", "The agent's default")).Grow(1)
+			})
+			row("rc-cs", i18n.T("legion.unit.callsign", "Callsign"), func() {
+				g3Input(c.Key("rc-cs-in"), p, &f.callsign, i18n.T("legion.unit.callsignNext", "Next in the alphabet")).Grow(1)
+			})
+			if froms := a.lgRecruitSources(); len(froms) > 1 {
+				row("rc-from", i18n.T("legion.unit.from", "From a chat"), func() {
+					if v, ok := netSNativeSelect(c, p, "rc-from-sel", f.from, froms); ok {
+						f.from = v
+					}
+				})
+			}
+			if f.err != "" {
+				g4Xs(c, f.err, p.Destructive)
+			}
+		})
+		g4DlgFooter(c, func() {
+			ui.Box(c).Grow(1)
+			if g4Btn(c.Key("rc-cancel"), p, g4B{v: g4Outline, label: i18n.T("common.cancel", "Cancel")}).Clicked() {
+				close()
+			}
+			if g4Btn(c.Key("rc-go"), p, g4B{v: g4Primary, label: i18n.T("legion.recruit", "Recruit"), spin: st.busy == "recruit", disabled: st.busy != ""}).Clicked() {
+				body := map[string]any{"role": f.role, "agent": f.agent}
+				if m := strings.TrimSpace(f.model); m != "" {
+					body["model"] = m
+				}
+				if cs := strings.ToLower(strings.TrimSpace(f.callsign)); cs != "" {
+					body["callsign"] = cs
+				}
+				if f.from != "" {
+					body["fromRef"] = f.from
+					body["fromTitle"] = a.lgRefTitle(f.from)
+				}
+				if s := st.squad(); s != nil && s.ActiveOp == nil && x.view == lgViewSquad {
+					body["squad"] = s.ID
+				}
+				f.err = ""
+				var u *api.LegionUnit
+				a.lgDo("recruit", func(ctx context.Context, cl *api.Client) (err error) {
+					u, err = cl.LegionRecruit(ctx, body)
+					return err
+				}, func(err error) {
+					if err != nil {
+						f.err = lgErrText(err)
+						return
+					}
+					close()
+					if u != nil {
+						a.showToast(i18n.T("legion.recruited", "{{name}} joined the barracks", "name", lgCallsign(u.Callsign)))
+					}
+				})
+			}
+		})
+	})
+}
+
+// lgRecruitSources are the chats a unit can be taken from: the sidebar's
+// first threads.
+func (a *App) lgRecruitSources() []selOpt {
+	out := []selOpt{{"", i18n.T("legion.unit.fromNone", "None, a fresh recruit")}}
+	for i, id := range a.ux3.order {
+		if i >= 12 {
+			break
+		}
+		out = append(out, selOpt{leadAlmaRef(id), a.lgRefTitle(leadAlmaRef(id))})
+	}
+	return out
+}
+
+func (a *App) lgRefTitle(ref string) string {
+	if id, ok := strings.CutPrefix(ref, "alma:"); ok {
+		if t := a.threadByID(id); t != nil && t.Title != "" {
+			return t.Title
+		}
+	}
+	return ref
+}
+
+// ---- 08 the bases ----
+
+// lgBasesWant is the bases, fetched when shown and at most every 10 s.
+func (a *App) lgBasesWant() *api.LegionBases {
+	x := a.lgx()
+	cl := a.client
+	if cl != nil && !x.basesLoading && time.Since(x.basesAt) > 10*time.Second {
+		x.basesLoading = true
+		go func() {
+			ctx, cancel := context.WithTimeout(a.ctx, 20*time.Second)
+			defer cancel()
+			b, err := cl.LegionBases(ctx)
+			a.update(func() {
+				x.basesLoading, x.basesAt = false, time.Now()
+				if err == nil {
+					x.bases = b
+				}
+			})
+		}()
+	}
+	return x.bases
+}
+
+func (a *App) lgBases(c *ui.Context, p *theme.Palette) {
+	b := a.lgBasesWant()
+	ui.Scroll(c.Key("lg-bs-scroll")).Grow(1).MinHeight(0).FillWidth().Children(func() {
+		ui.Column(c.Key("lg-bs")).FillWidth().MaxWidth(820).AlignSelf(ui.Center).Gap(18).Padding(8, 20, 32, 20).Children(func() {
+			if b == nil {
+				hdsEmpty(c, p, nil, true, i18n.T("herdr.empty.connecting", "Connecting…"), "")
+				return
+			}
+			active := 0
+			for _, o := range b.Ops {
+				if o.State == "active" {
+					active++
+				}
+			}
+			ui.Text(c, i18n.T("legion.bases.summary", "{{n}} bases · {{ops}} in operation · {{cost}} this week",
+				"n", strconv.Itoa(len(b.Bases)), "ops", strconv.Itoa(active), "cost", lgMoney(b.WeekCost))).
+				FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
+			ui.Row(c.Key("lg-bs-grid")).FillWidth().Wrap().GapX(10).GapY(10).Children(func() {
+				for _, base := range b.Bases {
+					lgBaseCard(c, p, base)
+				}
+			})
+			if len(b.Ops) > 0 {
+				lgSection(c, p, "lg-bs-ops", i18n.T("legion.bases.ops", "Operations"), func() {
+					ui.Column(c.Key("ops")).FillWidth().Children(func() {
+						for _, o := range b.Ops {
+							a.lgBaseOpRow(c, p, b, o)
+						}
+					})
+				})
+			}
+		})
+	})
+}
+
+// lgBaseCard is a computer: its size, load, memory, toolchains, and a cell
+// for each member it can run at once (grey: taken by another session).
+func lgBaseCard(c *ui.Context, p *theme.Palette, b api.LegionBase) {
+	ui.Column(c.Key("b-"+b.ID)).Width(180).Grow(1).MaxWidth(260).Gap(7).Padding(10, 12).Radius(9).Border(1, p.Border).Children(func() {
+		ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, b.Label).FontSize(14).FontWeight(600).LineHeight(1.3).TextColor(p.Foreground).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
+			ui.Spacer(c).Grow(1)
+			if b.Local {
+				ui.Text(c, i18n.T("legion.bases.hq", "Command post")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Shrink(0)
+			}
+		})
+		size := []string{}
+		if b.Cores > 0 {
+			size = append(size, i18n.T("legion.bases.cores", "{{n}} cores", "n", strconv.Itoa(b.Cores)))
+		}
+		if b.MemTotal > 0 {
+			size = append(size, fmt.Sprintf("%.0f GB", b.MemTotal/(1<<30)))
+		}
+		if b.State != "" && b.State != "online" && b.State != "ok" {
+			size = append(size, b.State)
+		}
+		if len(size) > 0 {
+			g4Xs(c, strings.Join(size, " · "), p.MutedForeground)
+		}
+		load := i18n.T("legion.bases.load", "Load {{p}}", "p", strconv.Itoa(int(b.Load*100+.5))+"%")
+		if b.MemTotal > 0 {
+			free := 1 - b.MemUsed/b.MemTotal
+			if free > .3 {
+				load += " · " + i18n.T("legion.bases.memOK", "memory to spare")
+			} else {
+				load += " · " + i18n.T("legion.bases.memTight", "memory tight")
+			}
+		}
+		fg := p.Foreground.Alpha(.86)
+		if b.Load > .85 {
+			fg = p.Destructive
+		}
+		ui.Text(c, load).FontSize(textXs).LineHeight(lhXs).TextColor(fg)
+		if len(b.Tools) > 0 {
+			ui.Text(c, strings.Join(b.Tools, " · ")).FontSize(11).LineHeight(1.4).TextColor(p.MutedForeground).MaxLines(2).Ellipsis("…")
+		}
+		ui.Row(c.Key("slots")).Wrap().GapX(3).GapY(3).Children(func() {
+			for i := 0; i < b.Slots; i++ {
+				col := p.Foreground.Alpha(.08)
+				if i < b.Busy {
+					col = p.Foreground.Alpha(.3)
+				}
+				ui.Box(c.Key("s"+strconv.Itoa(i))).Size(12, 12).Radius(3).Background(col).Border(1, p.Border.Alpha(.6))
+			}
+		})
+	})
+}
+
+func (a *App) lgBaseOpRow(c *ui.Context, p *theme.Palette, b *api.LegionBases, o api.LegionBaseOp) {
+	label := func(id string) string {
+		for _, x := range b.Bases {
+			if x.ID == id {
+				return x.Label
+			}
+		}
+		return id
+	}
+	row := ui.ButtonBase(c.Key("op-"+o.ID)).FillWidth().MinHeight(36).Gap(10).Padding(4, 8).Radius(8).AlignItems(ui.Center).Label(o.Task)
+	if row.Hovered() {
+		row.Background(p.Foreground.Alpha(.04))
+	}
+	row.Transition(colorFade(hoverDuration))
+	row.Children(func() {
+		ui.Text(c, o.Task).Grow(1).MinWidth(0).Shrink(1).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).SingleLine().Ellipsis("…")
+		ui.Row(c.Key("bs")).Shrink(0).Gap(4).Children(func() {
+			for _, id := range o.Bases {
+				lgChip(c, p, "b-"+id, label(id))
+			}
+		})
+		state := ""
+		fg := p.MutedForeground
+		switch o.State {
+		case "active":
+			state, fg = i18n.T("legion.op.active", "In operation"), p.Foreground
+		case "won":
+			state = "✓ " + i18n.T("legion.op.wonShort", "Won")
+		case "lost":
+			state, fg = i18n.T("legion.op.lostShort", "Lost"), p.Destructive
+		}
+		if o.At > 0 && o.State != "active" {
+			state += " · " + time.UnixMilli(o.At).Format("01-02")
+		}
+		ui.Text(c, state).Width(110).TextAlign(ui.End).Shrink(0).FontSize(textXs).LineHeight(lhXs).TextColor(fg).NoWrap()
+		ui.Text(c, lgMoney(o.Cost)).Width(52).TextAlign(ui.End).Shrink(0).FontSize(textXs).LineHeight(lhXs).FontFeatures("tnum").TextColor(p.MutedForeground).NoWrap()
+	})
+	if row.Clicked() {
+		x := a.lgx()
+		st := a.lg()
+		for _, s := range st.squads {
+			if (s.ActiveOp != nil && s.ActiveOp.ID == o.ID) || (s.LastOp != nil && s.LastOp.ID == o.ID) {
+				a.lgSelect(s.ID)
+				x.view = lgViewSquad
+				return
+			}
+		}
+		if v := a.lgOpWant("op:" + o.ID); v != nil {
+			a.lgOpenRef(v.Op.Lead)
+		}
+	}
+}

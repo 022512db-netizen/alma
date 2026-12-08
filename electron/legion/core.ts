@@ -4,6 +4,8 @@
  * texts a commander is handed. legion.ts holds the files, git and the lead.
  */
 
+import type { Ability, Board, Conflict, Estimate, Member, Mvp, PerkOption, Round, Service } from './battle';
+
 export type Role = 'cmd' | 'eng' | 'rev' | 'sco';
 export type Agent = 'alma' | 'claude' | 'codex' | 'pi' | 'agy';
 export type Formation = 'relay' | 'pincer' | 'race' | 'cover';
@@ -37,6 +39,8 @@ export interface Stats {
     reworks: number;
     /** Minutes in operations, summed. */
     minutes: number;
+    /** Dollars in operations, summed. */
+    cost?: number;
 }
 
 export interface Unit {
@@ -48,9 +52,21 @@ export interface Unit {
     model?: string;
     /** A computer id from `alma herdr computers`; unset is this computer. */
     computer?: { id: string; label: string };
-    /** Standing notes it carries into every operation (its perks). */
+    /** Standing notes it carries into every operation. */
     notes: string[];
     stats: Stats;
+    /** Skills it is equipped with (names from the skills folder), named in its brief. */
+    skills?: string[];
+    /** Abilities taken at promotions; carried into every brief. */
+    abilities?: Ability[];
+    /** What reworks taught it; carried into the next briefs. */
+    lessons?: { text: string; at: number; opId: string }[];
+    /** A promotion's choice of two abilities, waiting for the user. */
+    pendingPerk?: { rank: number; opId: string; options: PerkOption[] };
+    /** Its operations, newest last (at most 40). */
+    history?: Service[];
+    /** The conversation it was recruited from ("make this a unit"). */
+    origin?: { ref: string; title: string };
     createdAt: number;
 }
 
@@ -72,6 +88,19 @@ export interface Orders {
     worktrees: boolean;
     /** Nobody pushes to main. */
     noPushMain: boolean;
+    // Advanced (folded in the UI).
+    /** Where members run: 'auto' (toolchain, then load) or a computer id ('' = here). */
+    base?: string;
+    /** Times the reviewer may send one member's work back. */
+    maxRework?: number;
+    /** Over budget: pause the squad and ask, ask only, or carry on. */
+    overBudget?: 'pause' | 'ask' | 'continue';
+    /** What the commander reports: rounds and requests only, or everything. */
+    reports?: 'rounds' | 'all';
+    /** One member failing: the rest carry on, or everyone halts. */
+    onFail?: 'continue' | 'halt';
+    /** The user confirms the briefing before the squad moves. */
+    confirmBrief?: boolean;
 }
 
 export interface Slot {
@@ -91,6 +120,8 @@ export interface Squad {
     slots: Slot[];
     orders: Orders;
     objectives: Objective[];
+    /** The reviewer's sign-off is an objective too. */
+    signoff?: boolean;
     /** Set while the squad is a fresh scaffold that can still be undone or re-templated. */
     scaffold?: { template: Template; recruits: string[]; scan: ScanSummary };
     createdAt: number;
@@ -126,9 +157,78 @@ export interface Op {
     promotions?: Record<string, number>;
     mvp?: string;
     summary?: string;
+    // The battle (docs/legion.md "Operations"). Absent on operations from before.
+    /** briefing: scout and plan, waiting for the user's go; battle: the rounds. */
+    phase?: 'briefing' | 'battle';
+    /** Only the scout goes: the operation ends at the briefing. */
+    scoutOnly?: boolean;
+    board?: Board;
+    members?: Member[];
+    rounds?: Round[];
+    /** The round in progress (1-based); 0 before the first. */
+    round?: number;
+    conflicts?: Conflict[];
+    asks?: Ask[];
+    feed?: FeedItem[];
+    paused?: boolean;
+    estimate?: Estimate;
+    /** Dollars so far, every member. */
+    cost?: number;
+    scouting?: { files: number; ms: number; at: number; by: string };
+    mvpWhy?: Mvp['why'];
+    /** What is left to land when it ended. */
+    changes?: { files: number; branches: string[] };
+    /** The reviewer signed off (an objective when the squad has signoff). */
+    signedOff?: boolean;
+    /** The user was asked about going over budget. */
+    budgetAsked?: boolean;
+    /** The commander's own spend. */
+    leadCost?: number;
 }
 
-export const DEFAULT_ORDERS: Orders = { budget: 5, timeLimit: 60, askOnlyForPermissions: true, worktrees: true, noPushMain: true };
+/** A question for the user: from the commander for a member, or a member waiting on the user. */
+export interface Ask {
+    id: string;
+    /** Callsign. */
+    from: string;
+    text: string;
+    /** Answers to pick; none = the user opens the conversation. */
+    options: string[];
+    at: number;
+    answer?: string;
+    answeredAt?: number;
+    /** Raised by the member's own conversation waiting (not the commander). */
+    auto?: boolean;
+    /** budget: going over (options raise/end); rework: over the rework limit (once_more/withdraw). */
+    kind?: string;
+}
+
+export type FeedKind = 'scout' | 'plan' | 'go' | 'round' | 'take' | 'report' | 'ask' | 'answer' | 'order' | 'state' | 'pause' | 'debrief' | 'swap' | 'reinforce' | 'withdraw' | 'rework' | 'spawn' | 'budget';
+
+export interface FeedItem {
+    at: number;
+    kind: FeedKind;
+    /** Callsign. */
+    who?: string;
+    /** What the commander or the user wrote; the UI words the rest from kind and data. */
+    text: string;
+    ask?: string;
+    data?: Record<string, string | number>;
+}
+
+export const DEFAULT_ORDERS: Orders = {
+    budget: 5,
+    timeLimit: 60,
+    askOnlyForPermissions: true,
+    worktrees: true,
+    noPushMain: true,
+    base: 'auto',
+    maxRework: 3,
+    overBudget: 'pause',
+    reports: 'rounds',
+    onFail: 'continue',
+    confirmBrief: true,
+};
 
 export const emptyStats = (): Stats => ({ ops: 0, wins: 0, reworks: 0, minutes: 0 });
 
@@ -405,48 +505,74 @@ export function objectiveLine(o: Objective): string {
  */
 export function commanderBrief(i: { op: Op; squad: Squad; members: CommandUnit[] }): string {
     const { op, squad } = i;
-    const o = squad.orders;
+    const o = { ...DEFAULT_ORDERS, ...squad.orders };
     const others = i.members.filter(m => m.unit.role !== 'cmd');
     const roster = others
         .map(m => {
             const u = m.unit;
             const where = u.computer ? ` on ${u.computer.label}` : '';
             const area = m.slot.area ? `, owns ${m.slot.area}` : m.slot.area === '' && u.role === 'eng' ? ', the whole project' : '';
-            const notes = u.notes.length ? `\n    carries: ${u.notes.join(' / ')}` : '';
-            return `- ${titleCase(u.callsign)} — ${ROLE_LABELS[u.role]}, ${AGENT_LABELS[u.agent]}${u.model ? ` · ${u.model}` : ''}${where}${area}${notes}`;
+            const carry = [
+                ...u.notes,
+                ...(u.abilities ?? []).map(a => a.text),
+                ...(u.lessons ?? []).slice(-3).map(l => `lesson: ${l.text}`),
+            ];
+            const extra = [
+                carry.length ? `\n    carries: ${carry.join(' / ')}` : '',
+                u.skills?.length ? `\n    skills: ${u.skills.join(', ')} (name them in its brief)` : '',
+            ].join('');
+            return `- ${titleCase(u.callsign)} — ${ROLE_LABELS[u.role]}, ${AGENT_LABELS[u.agent]}${u.model ? ` · ${u.model}` : ''}${where}${area}${extra}`;
         })
         .join('\n');
-    const example = others[0]
-        ? `${spawnLine(others[0].unit, squad.cwd, `${titleCase(others[0].unit.callsign)}: <its piece>`)}\n<the whole brief>\nEOF`
-        : '';
+    const scout = others.find(m => m.unit.role === 'sco');
     const rules = [
         o.worktrees ? 'Every engineer works in a git worktree of its own (`git worktree add ../<repo>-<callsign> -b legion/<callsign>`), never in the shared checkout; you land the branches.' : null,
         o.noPushMain ? 'Nobody pushes to main; you merge when the objectives are green.' : null,
         o.askOnlyForPermissions ? 'Ask the user only for permissions and decisions only they can make; decide everything else yourself.' : null,
-        `Budget about $${o.budget}; time limit ${o.timeLimit} minutes. Report to the user before going over either.`,
+        `Budget about $${o.budget}; time limit ${o.timeLimit} minutes.${o.overBudget === 'pause' ? ' Going over budget pauses the squad and asks the user.' : o.overBudget === 'ask' ? ' Ask the user before going over budget.' : ''}`,
+        `The reviewer sends one member's work back at most ${o.maxRework} times; after that, ask the user.`,
+        o.onFail === 'halt' ? 'If one member fails, halt everyone and tell the user.' : 'If one member fails, the others carry on.',
+        o.reports === 'rounds' ? 'Tell the user only when a round ends and when you need them; the battle panel shows the rest.' : 'Tell the user about every step.',
     ].filter(Boolean);
-    const objectives = squad.objectives.length
-        ? squad.objectives.map(x => `- \`${objectiveLine(x)}\``).join('\n')
-        : '- none set: the reviewer signs off instead';
+    const objectives = [
+        ...squad.objectives.map(x => `- \`${objectiveLine(x)}\``),
+        ...(squad.signoff ? ['- the reviewer signs off (`alma legion debrief --signoff` once it has)'] : []),
+    ];
+    const steps = [
+        scout
+            ? `Scout. Start ${titleCase(scout.unit.callsign)} first: \`alma legion spawn ${scout.unit.callsign} "<what to map>" --file - <<'EOF'\` … \`EOF\`. It reads and reports; it changes nothing. When it reports, record what it read: \`alma legion scout --files <n> --dir <folder> --dir <folder> …\`.`
+            : null,
+        `Plan. File the rounds as JSON: \`alma legion plan --file - <<'EOF'\` {"rounds":[{"title":"Define the interfaces","tasks":[{"callsign":"<callsign>","what":"<its piece>","area":"<folder>","est":<minutes>}]}, …], "conflicts":[{"path":"<file or glob>","callsigns":["<a>","<b>"]}]} \`EOF\`. Name every file that several members will touch as a conflict.${o.confirmBrief ? ' The user sees the briefing and confirms it: wait for the message that says go (it carries their choice for each conflict).' : ''}${op.scoutOnly ? ' This operation is scouting only: once the plan is filed, stop; nobody else starts.' : ''}`,
+        op.scoutOnly
+            ? null
+            : `Rounds. \`alma legion round\` starts the next round. Start each of its members with \`alma legion spawn <callsign> "<its piece>" --file - <<'EOF'\` … \`EOF\` (it uses that unit's agent, model and computer, and links the thread to the operation; titles are "<Callsign>: <its piece>").`,
+        op.scoutOnly
+            ? null
+            : 'As work lands: `alma legion take <callsign> <folder> --tests 38/38` when an area is changed and its tests pass; `alma legion report <callsign> "<one line>" [--dir <folder> --progress 0.5]` for progress worth telling.',
+        'When only the user can decide: `alma legion ask <callsign> "<question>" --option "<a>" --option "<b>"`. The answer comes back to you as a message; keep the rest moving meanwhile.',
+        'A rework: send it back (`alma lead send #n`) and record it with `alma legion lesson <callsign> "<what to do differently>"`; the lesson goes with that unit into every later operation.',
+        op.scoutOnly
+            ? null
+            : `Debrief. When the work is in, \`alma legion debrief\`. It runs the objectives and prints what failed. Send failures back to their owners, then debrief again. If the task cannot be done, \`alma legion debrief --end "<why>"\` ends it as lost. Then tell the user the result in two or three lines.`,
+    ].filter(Boolean);
     return `<legion-op id="${op.id}">
 You command the squad "${squad.name}" (formation: ${squad.formation}) in ${squad.cwd}.
 
 Task: ${op.task}
 
-Your squad — start each one as a lead thread with exactly its agent, model and computer:
+Your squad — each one runs with exactly its agent, model and computer:
 ${roster || '- (no members: do the task with lead threads of your own choosing)'}
 
-${example ? `Start a member like this (the brief comes on stdin and is everything it gets):\n\n\`\`\`bash\n${example}\n\`\`\`\n\nTitle each thread "<Callsign>: <its piece>". A scout reads and reports only; it changes nothing.` : ''}
-
 How this squad fights — ${FORMATION_PLAY[squad.formation]}
+
+How the operation runs (every \`alma legion\` command here applies to this operation):
+${steps.map((x, n) => `${n + 1}. ${x}`).join('\n')}
 
 Standing orders:
 ${rules.map(r => `- ${r}`).join('\n')}
 
 Objectives — the operation is won only when these pass:
-${objectives}
-
-When the work is in, run \`alma legion debrief --op ${op.id}\`. It runs the objectives and prints what failed. Send failing work back to whoever owns it (\`alma lead send #n\`), and record it with \`--rework <callsign>\`; debrief again until it is won. If the task cannot be done, \`alma legion debrief --op ${op.id} --end "<why>"\` ends it as lost. Then tell the user the result in two or three lines.
+${objectives.length ? objectives.join('\n') : '- none set: the reviewer signs off instead (`alma legion debrief --signoff`)'}
 </legion-op>`;
 }
 
