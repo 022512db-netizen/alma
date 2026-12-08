@@ -792,7 +792,7 @@ func (a *App) bdModelField(c *ui.Context, p *theme.Palette, key string, f *bdFor
 				known = true
 			}
 			// pi lists hundreds: the search narrows them, the list shows the first ones.
-			if m.value != f.model && (shown >= bdModelsShown || q != "" && !strings.Contains(strings.ToLower(m.value+" "+m.label), q)) {
+			if m.value != f.model && (shown >= bdModelsShown || !modelMatch(q, m.value, m.label)) {
 				continue
 			}
 			shown++

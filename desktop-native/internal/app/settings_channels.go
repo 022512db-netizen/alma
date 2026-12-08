@@ -979,8 +979,7 @@ func (a *App) chModelPopover(c *ui.Context, p *theme.Palette, pk *chModelPick, t
 	var order []string
 	groups := map[string][]chModelOpt{}
 	for _, m := range models {
-		if q != "" && !strings.Contains(strings.ToLower(m.label), q) && !strings.Contains(strings.ToLower(m.providerName), q) &&
-			!strings.Contains(strings.ToLower(m.modelID), q) {
+		if !modelMatch(q, m.label, m.providerName, m.modelID) {
 			continue
 		}
 		if _, ok := groups[m.providerName]; !ok {

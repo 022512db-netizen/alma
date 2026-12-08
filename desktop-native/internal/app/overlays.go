@@ -276,7 +276,7 @@ func (a *App) modelMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, cur 
 			groups := map[string][]api.Model{}
 			var order []string
 			for _, m := range a.models {
-				if q != "" && !strings.Contains(strings.ToLower(m.DisplayName()+" "+m.ID+" "+m.ProviderName), q) {
+				if !modelMatch(q, m.DisplayName(), m.ID, m.ProviderName) {
 					continue
 				}
 				g := m.ProviderName

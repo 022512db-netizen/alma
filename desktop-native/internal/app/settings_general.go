@@ -553,7 +553,7 @@ func (a *App) modelPopover(c *ui.Context, p *theme.Palette, st *modelPick, trig 
 	q := strings.ToLower(strings.TrimSpace(st.search))
 	var filtered []api.Model
 	for _, m := range models {
-		if q == "" || strings.Contains(strings.ToLower(m.ID), q) || strings.Contains(strings.ToLower(m.ProviderName), q) {
+		if modelMatch(q, m.ID, m.DisplayName(), m.ProviderName) {
 			filtered = append(filtered, m)
 		}
 	}

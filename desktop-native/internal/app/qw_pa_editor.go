@@ -494,7 +494,7 @@ func (a *App) qwPaModelCombo(c *ui.Context, p *theme.Palette, ed *qwPaEditor) {
 					m := &a.cmp.models[i]
 					name := cmpModelLabel(m)
 					prov := cmpProviderName(m)
-					if q != "" && !strings.Contains(strings.ToLower(name+" "+m.ID+" "+prov), q) {
+					if !modelMatch(q, name, m.ID, prov) {
 						continue
 					}
 					any = true

@@ -51,10 +51,10 @@ func (st *provState) provFiltered(prov *api.ProvConfig) []provModel {
 			seen[id] = true
 		}
 	}
-	q := strings.ToLower(st.modelSearch)
+	q := strings.ToLower(strings.TrimSpace(st.modelSearch))
 	var res []provModel
 	for _, m := range out {
-		if strings.Contains(strings.ToLower(provMID(m)), q) {
+		if modelMatch(q, provMID(m), provMName(m)) {
 			res = append(res, m)
 		}
 	}
