@@ -177,7 +177,7 @@ import {
 import { LAYER3_MERGE_SYSTEM_PROMPT, memorySleepService } from './memory-sleep-service';
 import { localEmbeddingService } from './local-embedding-service';
 import type { MemoryMetadata, MemoryDurability, MCPServerConfigData } from './database-schema';
-import { isMCPStdioConfig, isMCPRemoteConfig, getEmbeddingSdkType } from './database-schema';
+import { isMCPStdioConfig, isMCPRemoteConfig, getEmbeddingSdkType, type MCPRemoteConfigData, type MCPStdioConfigData } from './database-schema';
 import { getShellInfo, configureWindowsShellPreference, configureTerminalShell, isPwsh, getInteractiveShell, getTerminalShell } from './shellDetector';
 import { terminalEnv } from './terminalEnv';
 import { GoTerminalBridge, registerGoTerminalBridge } from './goTerminalBridge';
@@ -36967,19 +36967,25 @@ ${memoryList}`;
                 // Determine the type of config based on existing or new config
                 if (newConfig.url || isMCPRemoteConfig(existingConfig)) {
                     // Remote transport
-                    const existing = isMCPRemoteConfig(existingConfig) ? existingConfig : { url: '', headers: undefined, transport: undefined };
+                    const existing: MCPRemoteConfigData = isMCPRemoteConfig(existingConfig)
+                        ? existingConfig
+                        : { url: '', headers: undefined, transport: undefined };
                     mcpConfig.mcpServers[id] = {
                         url: newConfig.url || existing.url,
                         headers: newConfig.headers ?? existing.headers,
                         transport: newConfig.transport ?? existing.transport,
+                        startupTimeoutSec: newConfig.startupTimeoutSec ?? existing.startupTimeoutSec,
+                        startup_timeout_sec: newConfig.startup_timeout_sec ?? existing.startup_timeout_sec,
                     };
                 } else {
                     // Stdio transport
-                    const existing = isMCPStdioConfig(existingConfig) ? existingConfig : { command: '', args: undefined, env: undefined };
+                    const existing: MCPStdioConfigData = isMCPStdioConfig(existingConfig) ? existingConfig : { command: '', args: undefined, env: undefined };
                     mcpConfig.mcpServers[id] = {
                         command: newConfig.command || existing.command,
                         args: newConfig.args ?? existing.args,
                         env: newConfig.env ?? existing.env,
+                        startupTimeoutSec: newConfig.startupTimeoutSec ?? existing.startupTimeoutSec,
+                        startup_timeout_sec: newConfig.startup_timeout_sec ?? existing.startup_timeout_sec,
                     };
                 }
             }

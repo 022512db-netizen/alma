@@ -127,6 +127,117 @@ export function buildMCPToolId(server: string, tool: string): string {
     return `${toDnsFormat(server)}__${sanitizeMCPToolName(tool)}`;
 }
 
+// How long a server may take to start, in seconds. A hub that fronts hundreds
+// of tools can take most of a minute to answer tools/list (X: @yulynnlynn, 535
+// tools, ~45s), so a list gets 120s; a dead server still fails. mcp.json can set
+// it per server (`startupTimeoutSec`, or Codex's `startup_timeout_sec`), which
+// then covers the connect handshake too. server-go/internal/mcpclient keeps the
+// same numbers.
+export const DEFAULT_MCP_LIST_TIMEOUT_SEC = 120;
+const DEFAULT_MCP_STDIO_CONNECT_TIMEOUT_SEC = 60;
+const DEFAULT_MCP_REMOTE_CONNECT_TIMEOUT_SEC = 30;
+// setTimeout fires at once past 2^31-1 ms; a day is more than any server needs.
+const MAX_MCP_STARTUP_TIMEOUT_SEC = 24 * 60 * 60;
+// A server whose cursors never end still stops being asked.
+const MAX_MCP_LIST_PAGES = 1000;
+
+/** The server's own startup timeout from mcp.json, in seconds (undefined: not set or not a positive number). */
+export function mcpStartupTimeoutSec(config: unknown): number | undefined {
+    if (!config || typeof config !== 'object') return undefined;
+    const c = config as Record<string, unknown>;
+    for (const v of [c.startupTimeoutSec, c.startup_timeout_sec]) {
+        if (typeof v === 'number' && Number.isFinite(v) && v > 0) return Math.min(v, MAX_MCP_STARTUP_TIMEOUT_SEC);
+    }
+    return undefined;
+}
+
+/**
+ * Runs work, failing with "<what> timeout after <seconds>s" once the time is
+ * up. The signal given to work is aborted then, so its requests stop too.
+ */
+export async function withMCPTimeout<T>(seconds: number, what: string, work: (signal: AbortSignal) => Promise<T>): Promise<T> {
+    const abort = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+            const error = new Error(`${what} timeout after ${seconds}s`);
+            abort.abort(error);
+            reject(error);
+        }, seconds * 1000);
+    });
+    try {
+        return await Promise.race([work(abort.signal), timeout]);
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+/** The SDK's own per-request options under a timeout of `seconds`: its 60s default must not cut in first. */
+function mcpRequestOptions(seconds: number, signal: AbortSignal) {
+    return { timeout: seconds * 1000 + 1000, signal };
+}
+
+/** Every page of a paginated MCP list (nextCursor), in order. */
+export async function collectMCPPages<P extends { nextCursor?: string }, T>(
+    fetchPage: (cursor: string | undefined) => Promise<P>,
+    items: (page: P) => T[] | undefined
+): Promise<T[]> {
+    const all: T[] = [];
+    const seen = new Set<string>();
+    let cursor: string | undefined;
+    for (let i = 0; i < MAX_MCP_LIST_PAGES; i++) {
+        const page = await fetchPage(cursor);
+        all.push(...(items(page) || []));
+        const next = page.nextCursor;
+        if (typeof next !== 'string' || next === '' || seen.has(next)) break;
+        seen.add(next);
+        cursor = next;
+    }
+    return all;
+}
+
+type MCPListClient = Pick<Client, 'listTools' | 'listResources' | 'listResourceTemplates'>;
+
+/** tools/list, every page, within `seconds`. */
+export async function listMCPTools(client: Pick<Client, 'listTools'>, seconds: number): Promise<MCPToolType[]> {
+    const tools = await withMCPTimeout(seconds, 'listTools', signal =>
+        collectMCPPages(
+            cursor => client.listTools(cursor === undefined ? undefined : { cursor }, mcpRequestOptions(seconds, signal)),
+            page => page.tools
+        )
+    );
+    // The SDK keeps the output schemas of the last listTools() page for
+    // callTool's structured-content check; give it every page's.
+    const cache = (client as { cacheToolMetadata?: (tools: MCPToolType[]) => void }).cacheToolMetadata;
+    if (typeof cache === 'function') cache.call(client, tools);
+    return tools;
+}
+
+/** resources/list, every page, within `seconds`. */
+export async function listMCPResources(client: Pick<MCPListClient, 'listResources'>, seconds: number): Promise<any[]> {
+    return withMCPTimeout(seconds, 'listResources', signal =>
+        collectMCPPages(
+            cursor => client.listResources(cursor === undefined ? undefined : { cursor }, mcpRequestOptions(seconds, signal)),
+            page => page.resources
+        )
+    );
+}
+
+/** resources/templates/list, every page, within `seconds`. */
+export async function listMCPResourceTemplates(client: Pick<MCPListClient, 'listResourceTemplates'>, seconds: number): Promise<any[]> {
+    return withMCPTimeout(seconds, 'listResourceTemplates', signal =>
+        collectMCPPages(
+            cursor => client.listResourceTemplates(cursor === undefined ? undefined : { cursor }, mcpRequestOptions(seconds, signal)),
+            page => page.resourceTemplates
+        )
+    );
+}
+
+/** client.connect (transport start + initialize) within `seconds`. */
+async function connectMCPClient(client: Client, transport: Transport, seconds: number): Promise<void> {
+    await withMCPTimeout(seconds, 'Connection', signal => client.connect(transport, mcpRequestOptions(seconds, signal)));
+}
+
 // go-bridge(turns) B7: marks the tools getMCPToolSet / getMCPResourceToolSet
 // build (wrapToolsWithHooks' spread keeps it), so a Go turn can admit them and
 // run the call itself on the connection the Go server already owns.
@@ -381,9 +492,12 @@ class MCPClientManager extends EventEmitter {
         const { Client } = await loadMcpSdk();
         console.log(`[MCP] Starting server: ${name}`);
 
-        // Connection timeout: 30 seconds for remote servers (OAuth can be slow), 60 seconds for stdio
+        // Connection timeout: 30 seconds for remote servers (OAuth can be slow), 60 seconds for stdio;
+        // each list gets 120s. The server's startupTimeoutSec, when set, is used for all of them.
         const isRemote = isMCPRemoteConfig(config);
-        const CONNECTION_TIMEOUT = isRemote ? 30000 : 60000;
+        const startupTimeoutSec = mcpStartupTimeoutSec(config);
+        const connectTimeoutSec = startupTimeoutSec ?? (isRemote ? DEFAULT_MCP_REMOTE_CONNECT_TIMEOUT_SEC : DEFAULT_MCP_STDIO_CONNECT_TIMEOUT_SEC);
+        const listTimeoutSec = startupTimeoutSec ?? DEFAULT_MCP_LIST_TIMEOUT_SEC;
 
         try {
             let transport: Transport;
@@ -398,18 +512,11 @@ class MCPClientManager extends EventEmitter {
                 });
 
                 // Connect and initialize with timeout
-                const connectWithTimeout = async (t: Transport, c: Client) => {
-                    const timeoutPromise = new Promise<never>((_, reject) =>
-                        setTimeout(() => reject(new Error(`Connection timeout after ${CONNECTION_TIMEOUT / 1000}s`)), CONNECTION_TIMEOUT)
-                    );
-                    await Promise.race([c.connect(t), timeoutPromise]);
-                };
-
-                await connectWithTimeout(transport, client);
+                await connectMCPClient(client, transport, connectTimeoutSec);
                 connected = true;
             } else if (isRemote) {
                 // Try Streamable HTTP first, fall back to SSE on connection failure
-                const result = await this.connectRemoteServer(name, config, CONNECTION_TIMEOUT);
+                const result = await this.connectRemoteServer(name, config, connectTimeoutSec);
                 transport = result.transport;
                 client = result.client;
                 connected = true;
@@ -441,13 +548,8 @@ class MCPClientManager extends EventEmitter {
             // Get server capabilities
             const serverInfo = client.getServerCapabilities?.() || {};
 
-            // Discover tools (with a shorter timeout)
-            const listToolsWithTimeout = async () => {
-                const timeoutPromise = new Promise<never>((_, reject) => setTimeout(() => reject(new Error('listTools timeout after 15s')), 15000));
-                return Promise.race([client.listTools(), timeoutPromise]);
-            };
-
-            const { tools } = await listToolsWithTimeout();
+            // Discover tools (every page)
+            const tools = await listMCPTools(client, listTimeoutSec);
             instance.tools = tools.map((t: MCPToolType) => ({
                 name: t.name,
                 description: t.description,
@@ -459,14 +561,9 @@ class MCPClientManager extends EventEmitter {
             if (serverInfo.resources) {
                 instance.supportsResourceSubscription = serverInfo.resources.subscribe === true;
 
-                const listResourcesWithTimeout = async () => {
-                    const timeoutPromise = new Promise<never>((_, reject) => setTimeout(() => reject(new Error('listResources timeout after 15s')), 15000));
-                    return Promise.race([client.listResources(), timeoutPromise]);
-                };
-
                 try {
-                    const resourcesResult = await listResourcesWithTimeout();
-                    instance.resources = (resourcesResult.resources || []).map((r: any) => ({
+                    const resources = await listMCPResources(client, listTimeoutSec);
+                    instance.resources = resources.map((r: any) => ({
                         uri: r.uri,
                         name: r.name,
                         title: r.title,
@@ -481,16 +578,9 @@ class MCPClientManager extends EventEmitter {
                 }
 
                 // Discover resource templates
-                const listTemplatesWithTimeout = async () => {
-                    const timeoutPromise = new Promise<never>((_, reject) =>
-                        setTimeout(() => reject(new Error('listResourceTemplates timeout after 15s')), 15000)
-                    );
-                    return Promise.race([client.listResourceTemplates(), timeoutPromise]);
-                };
-
                 try {
-                    const templatesResult = await listTemplatesWithTimeout();
-                    instance.resourceTemplates = (templatesResult.resourceTemplates || []).map((t: any) => ({
+                    const resourceTemplates = await listMCPResourceTemplates(client, listTimeoutSec);
+                    instance.resourceTemplates = resourceTemplates.map((t: any) => ({
                         uriTemplate: t.uriTemplate,
                         name: t.name,
                         title: t.title,
@@ -570,7 +660,7 @@ class MCPClientManager extends EventEmitter {
         return transport;
     }
 
-    private async connectRemoteServer(name: string, config: MCPRemoteConfigData, connectionTimeout: number): Promise<{ transport: Transport; client: Client }> {
+    private async connectRemoteServer(name: string, config: MCPRemoteConfigData, connectTimeoutSec: number): Promise<{ transport: Transport; client: Client }> {
         const { Client, SSEClientTransport, StreamableHTTPClientTransport } = await loadMcpSdk();
         const url = new URL(config.url);
 
@@ -587,12 +677,7 @@ class MCPClientManager extends EventEmitter {
             mcpOAuthManager.notifyNeedsReauth(name, name);
         }
 
-        const connectWithTimeout = async (transport: Transport, client: Client) => {
-            const timeoutPromise = new Promise<never>((_, reject) =>
-                setTimeout(() => reject(new Error(`Connection timeout after ${connectionTimeout / 1000}s`)), connectionTimeout)
-            );
-            await Promise.race([client.connect(transport), timeoutPromise]);
-        };
+        const connectWithTimeout = (transport: Transport, client: Client) => connectMCPClient(client, transport, connectTimeoutSec);
 
         // Determine transport type from config (default: streamable-http with SSE fallback)
         const transportType = config.transport || 'streamable-http';
@@ -996,8 +1081,8 @@ class MCPClientManager extends EventEmitter {
         if (!instance?.initialized) return;
 
         try {
-            const resourcesResult = await instance.client.listResources();
-            instance.resources = (resourcesResult.resources || []).map((r: any) => ({
+            const resources = await listMCPResources(instance.client, mcpStartupTimeoutSec(instance.config) ?? DEFAULT_MCP_LIST_TIMEOUT_SEC);
+            instance.resources = resources.map((r: any) => ({
                 uri: r.uri,
                 name: r.name,
                 title: r.title,

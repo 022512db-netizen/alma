@@ -1094,7 +1094,18 @@ export type ToolGroupSummaryRow = InferSelectModel<typeof toolGroupSummaries>;
 export type NewToolGroupSummaryRow = InferInsertModel<typeof toolGroupSummaries>;
 
 // MCP Server configuration schema - supports both stdio and remote transports
-export interface MCPStdioConfigData {
+/**
+ * How long a server may take to start, in seconds: the connect handshake, then
+ * each of tools/list, resources/list and resources/templates/list (all pages).
+ * Unset: connect gets 60s (stdio) or 30s (remote), each list 120s. Codex's
+ * spelling `startup_timeout_sec` is read too. The Go server reads the same.
+ */
+export interface MCPStartupTimeoutConfig {
+    startupTimeoutSec?: number;
+    startup_timeout_sec?: number;
+}
+
+export interface MCPStdioConfigData extends MCPStartupTimeoutConfig {
     command: string;
     args?: string[];
     env?: Record<string, string>;
@@ -1102,7 +1113,7 @@ export interface MCPStdioConfigData {
 
 export type MCPRemoteTransport = 'sse' | 'streamable-http';
 
-export interface MCPRemoteConfigData {
+export interface MCPRemoteConfigData extends MCPStartupTimeoutConfig {
     url: string;
     headers?: Record<string, string>;
     transport?: MCPRemoteTransport; // 'streamable-http' (default, with SSE fallback) or 'sse' (SSE only)

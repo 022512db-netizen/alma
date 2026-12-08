@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"math"
 	"net/http"
 	"net/url"
 	"strings"
@@ -15,13 +16,89 @@ import (
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
 
-// Timeouts from MCPClientManager.
+// Timeouts from MCPClientManager, in seconds (the error messages name them
+// the way Node prints them). A hub that fronts hundreds of tools can take most
+// of a minute to answer tools/list (X: @yulynnlynn, 535 tools, ~45s), so a list
+// gets 120s; a dead server still fails. mcp.json can set it per server
+// (startupTimeoutSec, or Codex's startup_timeout_sec), which then covers the
+// connect handshake too.
 const (
-	stdioConnectTimeout  = 60 * time.Second
-	remoteConnectTimeout = 30 * time.Second
-	listTimeout          = 15 * time.Second
-	toolCallTimeout      = 10 * time.Minute
+	stdioConnectTimeoutSec  = 60
+	remoteConnectTimeoutSec = 30
+	listTimeoutSec          = 120
+	// Node's setTimeout fires at once past 2^31-1 ms; a day is more than
+	// any server needs.
+	maxStartupTimeoutSec = 24 * 60 * 60
+	// A server whose cursors never end still stops being asked.
+	maxListPages    = 1000
+	toolCallTimeout = 10 * time.Minute
 )
+
+// startupTimeoutSec is mcpStartupTimeoutSec(config): the server's own
+// startup timeout in seconds, when it sets a positive number.
+func startupTimeoutSec(cfg *jsonx.Object) (float64, bool) {
+	for _, k := range []string{"startupTimeoutSec", "startup_timeout_sec"} {
+		if f, ok := cfg.Val(k).(float64); ok && !math.IsNaN(f) && !math.IsInf(f, 0) && f > 0 {
+			return math.Min(f, maxStartupTimeoutSec), true
+		}
+	}
+	return 0, false
+}
+
+// listSecs is the time each list gets for the server with config cfg.
+func listSecs(cfg *jsonx.Object) float64 {
+	if s, ok := startupTimeoutSec(cfg); ok {
+		return s
+	}
+	return listTimeoutSec
+}
+
+func secsDuration(secs float64) time.Duration {
+	return time.Duration(secs * float64(time.Second))
+}
+
+// listAll is listMCPTools / listMCPResources / listMCPResourceTemplates:
+// method's every page (nextCursor), within secs, as one {key: [...]} result
+// for the parse functions. what names it in the timeout error.
+func listAll(conn *rpc, method, key, what string, secs float64) (any, error) {
+	d := secsDuration(secs)
+	return race(d, what+" timeout after "+jsonx.FormatNumber(secs)+"s", func() (any, error) {
+		ctx, cancel := context.WithTimeout(context.Background(), d+time.Second)
+		defer cancel()
+		all := []any{}
+		seen := map[string]bool{}
+		var params *jsonx.Object
+		for i := 0; i < maxListPages; i++ {
+			res, err := conn.request(ctx, method, params, d+time.Second)
+			if err != nil {
+				return nil, err
+			}
+			items, err := listOf(res, key, true)
+			if err != nil {
+				return nil, err
+			}
+			all = append(all, items...)
+			page, _ := jsonx.AsObject(res)
+			nv, has := page.Get("nextCursor")
+			if !has {
+				break
+			}
+			next, isStr := nv.(string)
+			if !isStr {
+				return nil, errInvalidResult // the SDK's nextCursor is an optional string
+			}
+			if next == "" || seen[next] {
+				break
+			}
+			seen[next] = true
+			params = jsonx.NewObject()
+			params.Set("cursor", next)
+		}
+		out := jsonx.NewObject()
+		out.Set(key, all)
+		return out, nil
+	})
+}
 
 // Manager is MCPClientManager: the live connections to the servers in
 // mcp.json. Its state is published to Node (which keeps a read-only copy
@@ -72,6 +149,7 @@ type server struct {
 	supportsSub bool
 	initialized bool
 	lastError   *string
+	listSecs    float64 // each list's timeout (listSecs(config))
 }
 
 // ServerState is one server as the routes and Node see it.
@@ -434,25 +512,32 @@ func (m *Manager) startServer(name string, c any) {
 		m.publish()
 	}
 
+	connectSecs, configured := startupTimeoutSec(cfg)
+	if !configured {
+		connectSecs = remoteConnectTimeoutSec
+		if stdio {
+			connectSecs = stdioConnectTimeoutSec
+		}
+	}
+	listTimeout := listSecs(cfg)
+
 	var conn *rpc
 	var caps *jsonx.Object
 	var err error
 	if stdio {
-		conn, caps, err = m.connectStdio(cfg, ring)
+		conn, caps, err = m.connectStdio(cfg, ring, connectSecs)
 	} else {
-		conn, caps, err = m.connectRemote(name, cfg)
+		conn, caps, err = m.connectRemote(name, cfg, connectSecs)
 	}
 	if err != nil {
 		fail(err)
 		return
 	}
-	sv := &server{name: name, conn: conn, subscribed: map[string]bool{}, withOutput: map[string]bool{}}
+	sv := &server{name: name, conn: conn, listSecs: listTimeout, subscribed: map[string]bool{}, withOutput: map[string]bool{}}
 	m.set(sv)
 	m.publish()
 
-	res, err := race(listTimeout, "listTools timeout after 15s", func() (any, error) {
-		return conn.request(context.Background(), "tools/list", nil, 0)
-	})
+	res, err := listAll(conn, "tools/list", "tools", "listTools", listTimeout)
 	var tools []*jsonx.Object
 	if err == nil {
 		tools, sv.withOutput, err = parseTools(res)
@@ -473,9 +558,7 @@ func (m *Manager) startServer(name string, c any) {
 		m.mu.Lock()
 		sv.supportsSub = sub
 		m.mu.Unlock()
-		if res, err := race(listTimeout, "listResources timeout after 15s", func() (any, error) {
-			return conn.request(context.Background(), "resources/list", nil, 0)
-		}); err == nil {
+		if res, err := listAll(conn, "resources/list", "resources", "listResources", listTimeout); err == nil {
 			if list, err := parseResources(res); err == nil {
 				m.mu.Lock()
 				sv.resources = list
@@ -486,9 +569,7 @@ func (m *Manager) startServer(name string, c any) {
 		} else {
 			log.Printf("[MCP:%s] Failed to list resources: %v", name, err)
 		}
-		if res, err := race(listTimeout, "listResourceTemplates timeout after 15s", func() (any, error) {
-			return conn.request(context.Background(), "resources/templates/list", nil, 0)
-		}); err == nil {
+		if res, err := listAll(conn, "resources/templates/list", "resourceTemplates", "listResourceTemplates", listTimeout); err == nil {
 			if list, err := parseTemplates(res); err == nil {
 				m.mu.Lock()
 				sv.templates = list
@@ -565,7 +646,7 @@ func parseTemplates(res any) ([]*jsonx.Object, error) {
 }
 
 // connectStdio is createStdioTransport + client.connect with the 60s cap.
-func (m *Manager) connectStdio(cfg *jsonx.Object, ring *stderrRing) (*rpc, *jsonx.Object, error) {
+func (m *Manager) connectStdio(cfg *jsonx.Object, ring *stderrRing, secs float64) (*rpc, *jsonx.Object, error) {
 	command, isStr := cfg.Val("command").(string)
 	if !isStr {
 		return nil, nil, fmt.Errorf(`The "file" argument must be of type string. Received %s`, receivedJS(cfg.Val("command")))
@@ -583,7 +664,7 @@ func (m *Manager) connectStdio(cfg *jsonx.Object, ring *stderrRing) (*rpc, *json
 	conn := newRPC()
 	t := &stdioTransport{command: command, args: args, env: stdioEnv(env), h: conn.handlers(), onStderr: ring.push}
 	conn.t = t
-	caps, err := m.connect(conn, stdioConnectTimeout)
+	caps, err := m.connect(conn, secs)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -606,17 +687,17 @@ func receivedJS(v any) string {
 	}
 }
 
-// connect starts the transport and runs the handshake, capped at d.
-func (m *Manager) connect(conn *rpc, d time.Duration) (*jsonx.Object, error) {
-	secs := int(d / time.Second)
-	caps, err := race(d, fmt.Sprintf("Connection timeout after %ds", secs), func() (*jsonx.Object, error) {
+// connect starts the transport and runs the handshake, capped at secs.
+func (m *Manager) connect(conn *rpc, secs float64) (*jsonx.Object, error) {
+	d := secsDuration(secs)
+	caps, err := race(d, "Connection timeout after "+jsonx.FormatNumber(secs)+"s", func() (*jsonx.Object, error) {
 		ctx, cancel := context.WithTimeout(context.Background(), d+time.Second)
 		defer cancel()
 		if err := conn.t.start(ctx); err != nil {
 			conn.close()
 			return nil, err
 		}
-		caps, err := conn.initialize(ctx)
+		caps, err := conn.initialize(ctx, d+time.Second)
 		if err != nil {
 			conn.close()
 			return nil, err
@@ -632,7 +713,7 @@ func (m *Manager) connect(conn *rpc, d time.Duration) (*jsonx.Object, error) {
 
 // connectRemote is connectRemoteServer: Streamable HTTP first, then SSE
 // (or SSE only when the config says so).
-func (m *Manager) connectRemote(name string, cfg *jsonx.Object) (*rpc, *jsonx.Object, error) {
+func (m *Manager) connectRemote(name string, cfg *jsonx.Object, secs float64) (*rpc, *jsonx.Object, error) {
 	raw := jsonx.ToString(cfg.Val("url"))
 	u, err := url.Parse(raw)
 	if err != nil || u.Scheme == "" || (u.Host == "" && (u.Scheme == "http" || u.Scheme == "https")) {
@@ -668,7 +749,7 @@ func (m *Manager) connectRemote(name string, cfg *jsonx.Object) (*rpc, *jsonx.Ob
 		r := base
 		r.h = conn.handlers()
 		conn.t = newStreamable(r)
-		caps, serr := m.connect(conn, remoteConnectTimeout)
+		caps, serr := m.connect(conn, secs)
 		if serr == nil {
 			return conn, caps, nil
 		}
@@ -677,7 +758,7 @@ func (m *Manager) connectRemote(name string, cfg *jsonx.Object) (*rpc, *jsonx.Ob
 		r2 := base
 		r2.h = conn2.handlers()
 		conn2.t = newSSE(r2)
-		caps, eerr := m.connect(conn2, remoteConnectTimeout)
+		caps, eerr := m.connect(conn2, secs)
 		if eerr == nil {
 			return conn2, caps, nil
 		}
@@ -687,7 +768,7 @@ func (m *Manager) connectRemote(name string, cfg *jsonx.Object) (*rpc, *jsonx.Ob
 	r := base
 	r.h = conn.handlers()
 	conn.t = newSSE(r)
-	caps, err := m.connect(conn, remoteConnectTimeout)
+	caps, err := m.connect(conn, secs)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -734,7 +815,7 @@ func (m *Manager) refreshResources(name string) {
 	if sv == nil || !sv.initialized || sv.conn == nil {
 		return
 	}
-	res, err := sv.conn.request(context.Background(), "resources/list", nil, 0)
+	res, err := listAll(sv.conn, "resources/list", "resources", "listResources", sv.listSecs)
 	if err == nil {
 		var list []*jsonx.Object
 		if list, err = parseResources(res); err == nil {

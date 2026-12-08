@@ -252,6 +252,23 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request, body []byte, ov
 	return nil
 }
 
+// keepStartupTimeout is the update's `startupTimeoutSec: new ?? existing`
+// (and Codex's startup_timeout_sec): a server's own startup timeout in
+// mcp.json outlives an edit that does not set it. sameKind says whether the
+// existing config is of the kind being written (else Node falls back to an
+// object without these keys).
+func keepStartupTimeout(newCfg, ex *jsonx.Object, sameKind bool, set func(k string, v any, has bool)) {
+	for _, k := range []string{"startupTimeoutSec", "startup_timeout_sec"} {
+		var e any
+		var eHas bool
+		if sameKind {
+			e, eHas = ex.Get(k)
+		}
+		v, has := orElse(newCfg, k, e, eHas)
+		set(k, v, has)
+	}
+}
+
 // orElse is a ?? b.
 func orElse(o *jsonx.Object, k string, fallback any, fallbackHas bool) (any, bool) {
 	if v, has := o.Get(k); has && v != nil {
@@ -324,6 +341,7 @@ func (s *Service) update(w http.ResponseWriter, r *http.Request, body []byte, ov
 			ep, hpHas := ex.Get("poppy")
 			v, has = orElse(newCfg, "poppy", ep, hpHas)
 			set("poppy", v, has)
+			keepStartupTimeout(newCfg, ex, ex.Has("url"), set)
 		} else {
 			var ec, ea, ee any = "", nil, nil
 			var hcHas, haHas, heHas = true, false, false
@@ -341,6 +359,7 @@ func (s *Service) update(w http.ResponseWriter, r *http.Request, body []byte, ov
 			set("args", v, has)
 			v, has = orElse(newCfg, "env", ee, heHas)
 			set("env", v, has)
+			keepStartupTimeout(newCfg, ex, ex.Has("command"), set)
 		}
 		servers.Set(id, replacement)
 	}

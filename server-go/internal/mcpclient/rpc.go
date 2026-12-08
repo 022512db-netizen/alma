@@ -270,12 +270,14 @@ var supportedProtocolVersions = []string{latestProtocolVersion, "2025-06-18", "2
 // taken at its word, and a server that refuses ours ("Unsupported protocol
 // version", usually with data.supported) is asked again with a version it
 // lists, or else with each older one we know.
-func (r *rpc) initialize(ctx context.Context) (*jsonx.Object, error) {
+//
+// timeout caps each initialize request (0: the SDK default, 60s).
+func (r *rpc) initialize(ctx context.Context, timeout time.Duration) (*jsonx.Object, error) {
 	ask := latestProtocolVersion
 	tried := map[string]bool{}
 	for {
 		tried[ask] = true
-		v, err := r.request(ctx, "initialize", initializeParams(ask), 0)
+		v, err := r.request(ctx, "initialize", initializeParams(ask), timeout)
 		if err != nil {
 			next := nextProtocolVersion(err, tried)
 			if next == "" {

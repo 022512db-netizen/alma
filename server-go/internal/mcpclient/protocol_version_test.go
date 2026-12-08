@@ -52,7 +52,7 @@ func initWith(t *testing.T, answer func(string) (map[string]any, map[string]any)
 	r := newRPC()
 	f := &fakeServer{h: r.handlers(), answer: answer}
 	r.t = f
-	_, err := r.initialize(context.Background())
+	_, err := r.initialize(context.Background(), 0)
 	return f, err
 }
 

@@ -16,11 +16,15 @@ import (
 )
 
 // The test binary doubles as a tiny stdio MCP server: MCP_TEST_SERVER=ok
-// serves tools/resources, =crash writes to stderr and exits.
+// serves tools/resources, =crash writes to stderr and exits, =hub is a slow,
+// paged tools hub (list_timeout_test.go).
 func TestMain(m *testing.M) {
 	switch os.Getenv("MCP_TEST_SERVER") {
 	case "ok":
 		serveTestMCP()
+		os.Exit(0)
+	case "hub":
+		serveHubMCP()
 		os.Exit(0)
 	case "crash":
 		fmt.Fprintln(os.Stderr, "boom: missing API key")
