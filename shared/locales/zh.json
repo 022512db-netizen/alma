@@ -1982,6 +1982,7 @@
             "unlockTitle": "从手机解锁",
             "unlockDescription": "在手机上看到这台电脑的锁屏和管理员授权弹窗，并直接在手机上解锁。",
             "unlockUpdate": "更新",
+            "relockTitle": "手机断开后重新锁定电脑",
             "unlockMissing": "这份 Alma 缺少 alma-screen.exe，请从 alma.now 重新安装 Alma。",
             "windowsFirewallStillBlocked": "规则已添加，但端口仍被拦截，请检查其他防火墙软件。",
             "secretHint": "此链接拥有这台 Alma 的完全控制权，仅与自己的设备分享；重新生成即可吊销旧链接。",

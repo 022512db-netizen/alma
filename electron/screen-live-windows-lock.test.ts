@@ -335,6 +335,26 @@ describe('Windows behind its lock screen (screen-live)', () => {
         expect(h.state.locked).toBe(true);
     });
 
+    it('with "Lock the computer again when the phone leaves" off, what the phone unlocked stays unlocked (X: @JasonLeeForOnly)', async () => {
+        h.state.service = true;
+        h.state.locked = true;
+        let relock = true;
+        const ws = new FakeWs();
+        attachScreenLiveSocket(ws as unknown as WebSocket, { relockWhenPhoneLeaves: () => relock });
+        await ms(1000);
+        ws.phone({ type: 'unlock', password: 'hunter2' });
+        await ms(2000);
+        expect(h.state.locked).toBe(false);
+
+        // Read when the re-lock is due, not when the phone connected.
+        relock = false;
+        ws.phone({ type: 'leave' });
+        ws.emit('close');
+        await ms(35_000);
+        expect(h.state.relocks).toBe(0);
+        expect(h.state.locked).toBe(false);
+    });
+
     it('three wrong passwords pause unlocking for a minute', async () => {
         h.state.service = true;
         h.state.locked = true;

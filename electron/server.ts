@@ -88,6 +88,7 @@ import { hermesToolMiddleware } from '@ai-sdk-tool/parser';
 import { WebSocketServer, WebSocket } from 'ws';
 import { attachIabLiveSocket } from './iab-live';
 import { attachScreenLiveSocket, screenLiveDiagnostics } from './screen-live';
+import { relockWhenPhoneLeavesIn } from './screen-relock';
 import { attachChromeLiveSocket } from './chrome-live';
 import { SIMULATOR_ID } from './simulator-driver';
 import { attachSimulatorLiveSocket, bootAnySimulator, listAllSimulators, shutdownAnySimulator } from './simulator-live';
@@ -23473,6 +23474,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                     ack: url.searchParams.get('ack') === '1',
                     // Raw binary JPEG frames ([0x01][seq u32 BE][w u16 BE][h u16 BE][jpeg]): saves 25% vs base64 JSON.
                     bin: url.searchParams.get('bin') === '1',
+                    // Settings → Remote Access → "Lock the computer again when the phone leaves".
+                    relockWhenPhoneLeaves: () => relockWhenPhoneLeavesIn(databaseService.getSettings()?.settingsData),
                 });
             } else if (path === '/ws/chrome') {
                 // Remote Browser: one tab of this computer's Chrome, through the Chrome Relay extension.

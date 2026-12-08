@@ -393,6 +393,7 @@ var settingsDefaults = map[string]any{
 	"general.herdrEnabled":             true, // hds_off.go: default on
 	"general.almaEnabled":              true, // hds_off.go: default on
 	"advanced.rtkEnabled":              true, // settings_rtk.go: electron/tools/rtkBridge.ts, default on
+	"screen.relockWhenPhoneLeaves":     true, // screen_relock_setting.go: electron/screen-relock.ts, default on
 }
 
 // saveSettings writes the changed top-level sections back, and the main

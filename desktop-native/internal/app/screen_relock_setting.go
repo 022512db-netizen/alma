@@ -1,0 +1,30 @@
+package app
+
+// Settings → Remote Access → Advanced → "Lock the computer again when the
+// phone leaves". A computer the phone unlocked is locked again once the
+// phone has gone (electron/screen-live.ts scheduleRelock); turned off, it
+// stays unlocked, so the agents working on it can keep using the screen
+// (X: @JasonLeeForOnly). Read by the server when the re-lock is due
+// (electron/screen-relock.ts).
+
+import (
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
+
+const screenRelockPath = "screen.relockWhenPhoneLeaves"
+
+// screenRelockRow is the switch, as a titled field of the Advanced fold.
+func (a *App) screenRelockRow(c *ui.Context, p *theme.Palette) {
+	s := &a.sw
+	title := i18n.T("settings.mobileRelay.relockTitle", "Lock the computer again when the phone leaves")
+	ui.Row(c.Key("screen-relock")).Justify(ui.SpaceBetween).AlignItems(ui.Center).Gap(sgRowGapX).Children(func() {
+		ui.Text(c, title).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground).TextAlign(ui.Start).
+			Shrink(1).MinWidth(0)
+		if sSwitch(c, p, title, s.on(screenRelockPath)) {
+			s.flip(screenRelockPath)
+		}
+	})
+}

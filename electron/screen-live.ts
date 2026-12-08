@@ -118,6 +118,13 @@ export interface ScreenLiveOptions {
     ack?: boolean;
     /** Send JPEG fallback frames as raw binary WS frames (`?bin=1`), avoiding 33% base64 bloat. */
     bin?: boolean;
+    /**
+     * Settings → Remote Access → "Lock the computer again when the phone
+     * leaves" (screen-relock.ts), read when the re-lock is due. Off keeps a
+     * computer the phone unlocked unlocked for the agents working on it.
+     * Absent: locked again.
+     */
+    relockWhenPhoneLeaves?: () => boolean;
 }
 
 /** Binary JPEG frame marker: `[0x01][seq u32 BE][width u16 BE][height u16 BE][jpeg bytes]`. */
@@ -404,11 +411,22 @@ function claimPendingRelock(): boolean {
     return true;
 }
 
-function scheduleRelock(delayMs = RELOCK_GRACE_MS) {
+function scheduleRelock(delayMs = RELOCK_GRACE_MS, relockWhenPhoneLeaves?: () => boolean) {
     if (relockTimer) clearTimeout(relockTimer);
     relockTimer = setTimeout(() => {
         relockTimer = null;
         if (liveSockets > 0) return;
+        // Its owner keeps it unlocked for the agents at work on it (X: @JasonLeeForOnly).
+        let relock = true;
+        try {
+            relock = relockWhenPhoneLeaves?.() ?? true;
+        } catch (e) {
+            console.warn('[screen-live] re-lock setting unreadable, locking again:', e instanceof Error ? e.message : e);
+        }
+        if (!relock) {
+            console.log('[screen-live] not re-locking: "Lock the computer again when the phone leaves" is off');
+            return;
+        }
         if (process.platform === 'win32') {
             // Unlocked from the phone through the Alma Screen service: lock
             // it again, as a Mac is.
@@ -2321,7 +2339,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
             macChromeRestore.unref?.();
         }
         // Unlocked from the phone and the phone has gone: lock it again.
-        if (unlockedByPhone) scheduleRelock(leaving ? RELOCK_LEAVE_MS : RELOCK_GRACE_MS);
+        if (unlockedByPhone) scheduleRelock(leaving ? RELOCK_LEAVE_MS : RELOCK_GRACE_MS, options.relockWhenPhoneLeaves);
         ownScreen?.close();
         if (powerSaveBlocker.isStarted(sleepBlocker)) powerSaveBlocker.stop(sleepBlocker);
         stopRtc('closed');
