@@ -198,6 +198,9 @@ func (s *Service) updateJob(t *task, id any, patch any) (*jsonx.Object, error) {
 		if v, ok := p.Get("timeoutSeconds"); ok && v == nil {
 			p.Delete("timeoutSeconds")
 		}
+		if v, ok := p.Get("threadId"); ok && v == nil {
+			p.Delete("threadId") // back to following the main conversation
+		}
 		job.Set("payload", p)
 	}
 	job.Set("payload", s.applyDefaultTimezone(job.Val("scheduleType"), job.Val("payload")))

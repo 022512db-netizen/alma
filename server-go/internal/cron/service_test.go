@@ -1395,3 +1395,24 @@ func TestMainFailureNoticeGoesToItsConversation(t *testing.T) {
 		t.Fatalf("deliveries %d", len(d))
 	}
 }
+
+// A main-session job with no chat of its own posts in the personal agent's
+// main chat, and a move to the main chat (threadId null) clears its chat
+// so it follows whichever chat is main (Discord: humorce).
+func TestMainJobWithoutChatFollowsMainChat(t *testing.T) {
+	h := newHarness(t)
+	h.s.MainThread = func(context.Context) string { return "main-chat" }
+	job := h.reminder("main", "2026-09-12T16:07:27Z")
+	got, err := h.update(job.Val("id"), `{"payload":{"threadId":null}}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if get(got, "payload").(*jsonx.Object).Has("threadId") {
+		t.Fatalf("threadId kept: %s", jsonx.MarshalString(got))
+	}
+	h.due(job)
+	h.eventually("the prepare", func() bool { return len(h.opsOf("main-prepare")) == 1 })
+	if tid := h.opsOf("main-prepare")[0].Val("threadId"); tid != "main-chat" {
+		t.Fatalf("ran in %v, want main-chat", tid)
+	}
+}

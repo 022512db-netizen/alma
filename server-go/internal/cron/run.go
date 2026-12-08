@@ -214,6 +214,13 @@ func (s *Service) executeMainSession(t *task, job any, retryCount int) error {
 	k := mapKey(id)
 	payload := get(job, "payload")
 	threadID := get(payload, "threadId")
+	if !truthy(threadID) && s.MainThread != nil {
+		// A job with no chat of its own follows the main conversation
+		// (Discord: humorce), else the heartbeat thread.
+		if m := s.MainThread(context.Background()); m != "" {
+			threadID = m
+		}
+	}
 	if !truthy(threadID) {
 		threadID = get(get(s.readSettings(), "heartbeat"), "threadId")
 	}

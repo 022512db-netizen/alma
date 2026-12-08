@@ -151,6 +151,20 @@ func cronThread(j api.CronJob) string {
 	return j.Payload.SourceThreadID
 }
 
+// cronOpenThread is the chat the Open button enters: the job's own, the
+// main chat for a main-session job with none (it posts there), and none
+// once that chat is gone (Discord: humorce).
+func (a *App) cronOpenThread(j api.CronJob) string {
+	tid := cronThread(j)
+	if tid == "" && j.ExecutionMode == "main" {
+		tid = a.sb.pers.id
+	}
+	if tid == "" || len(a.threads) > 0 && a.threadByID(tid) == nil {
+		return ""
+	}
+	return tid
+}
+
 // cronResult is the first line of the last run's result.
 func cronResult(j api.CronJob) string {
 	if j.LastRunResult == nil {
@@ -273,7 +287,7 @@ func (a *App) cronJobs(c *ui.Context, p *theme.Palette, st *cronState, now time.
 						a.cronLoadRuns(st, j.ID)
 					}
 				}
-				if tid := cronThread(j); tid != "" {
+				if tid := a.cronOpenThread(j); tid != "" {
 					if g4Btn(c.Key("cron-open-"+j.ID), p, g4B{v: g4Outline, sm: true, icon: siMemMessageSquare, iconOnly: true,
 						tip: T("settings.cron.openThread", "Open conversation")}).Clicked() {
 						a.d6OpenThread(tid)
@@ -418,7 +432,7 @@ func (a *App) cronMoveTargets(cur, q string) []*api.Thread {
 	vis := a.visibleThreads()
 	for i := range vis {
 		t := &vis[i]
-		if t.ID == cur || ux38Archived(t) {
+		if t.ID == cur || t.ID == a.sb.pers.id || ux38Archived(t) {
 			continue
 		}
 		if q != "" && !strings.Contains(strings.ToLower(sbTitle(t)), q) {
@@ -431,7 +445,9 @@ func (a *App) cronMoveTargets(cur, q string) []*api.Thread {
 
 // cronMove points a job at another conversation: its next runs post
 // there (after T3Code #31379). A task that ran on its own starts posting
-// there too, so any task can move into a chat (Discord: humorce).
+// there too, so any task can move into a chat (Discord: humorce). tid ""
+// is the main chat: the job keeps no chat of its own and follows
+// whichever chat is main when it runs.
 func (a *App) cronMove(st *cronState, id, tid string) {
 	st.move.open = false
 	for i := range st.jobs {
@@ -440,9 +456,13 @@ func (a *App) cronMove(st *cronState, id, tid string) {
 			st.jobs[i].ExecutionMode = "main"
 		}
 	}
+	var to any = tid
+	if tid == "" {
+		to = nil
+	}
 	client, ctx := a.client, a.ctx
 	go func() {
-		err := client.CronUpdate(ctx, id, map[string]any{"executionMode": "main", "payload": map[string]any{"threadId": tid}})
+		err := client.CronUpdate(ctx, id, map[string]any{"executionMode": "main", "payload": map[string]any{"threadId": to}})
 		a.update(func() {
 			if err != nil {
 				a.showToast(err.Error())
@@ -458,11 +478,14 @@ func (a *App) cronMoveDialog(c *ui.Context, p *theme.Palette, st *cronState) {
 	T := g4T
 	st.move.maxH = .7
 	var cur string
+	follows := false // already posts to whichever chat is main
 	for _, j := range st.jobs {
 		if j.ID == st.moveID {
 			cur = cronThread(j)
+			follows = j.ExecutionMode == "main" && j.Payload.ThreadID == ""
 		}
 	}
+	main := a.sb.pers.id
 	a.g4Modal(c, p, "cron-move", &st.move, true, func(panel ui.Element) {
 		open := st.move.open
 		g4AlertHeader(c, p, T("settings.cron.move", "Move to another conversation"), nil)
@@ -471,29 +494,43 @@ func (a *App) cronMoveDialog(c *ui.Context, p *theme.Palette, st *cronState) {
 			in.Focus()
 		}
 		targets := a.cronMoveTargets(cur, st.moveQ)
-		if open && in.Submitted() && len(targets) > 0 { // Return takes the first match
-			a.cronMove(st, st.moveID, targets[0].ID)
+		// The main chat leads the list: a job moved there follows whichever
+		// chat is main, as an unassigned one does (Discord: humorce).
+		mainLabel := T("settings.personal.main", "Main chat")
+		q := strings.ToLower(strings.TrimSpace(st.moveQ))
+		showMain := main != "" && !follows && (q == "" || strings.Contains(strings.ToLower(mainLabel), q))
+		if open && in.Submitted() { // Return takes the first match
+			if showMain {
+				a.cronMove(st, st.moveID, "")
+			} else if len(targets) > 0 {
+				a.cronMove(st, st.moveID, targets[0].ID)
+			}
 		}
-		if len(targets) == 0 {
+		if len(targets) == 0 && !showMain {
 			g4Sm(c, T("settings.cron.moveEmpty", "No conversations"), p.MutedForeground).Padding(sgStep6, 0)
 			return
 		}
+		row := func(key, title string, to string) {
+			it := ui.ButtonBase(c.Key(key)).Padding(sgStep6, sgStep8).Radius(radiusMd).AlignItems(ui.Center).Label(title)
+			if it.Hovered() {
+				it.Background(p.Muted)
+			}
+			it.Transition(colorFade(hoverDuration))
+			it.Children(func() {
+				ui.Text(c, title).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).Grow(1).Shrink(1).MinWidth(0).
+					TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
+			})
+			if it.Clicked() && open {
+				a.cronMove(st, st.moveID, to)
+			}
+		}
 		ui.Scroll(c.Key("cron-move-list")).MaxHeight(300).Shrink(1).Children(func() {
 			ui.Column(c).Gap(sgStep2).Children(func() {
+				if showMain {
+					row("cron-mvt-main", mainLabel, "")
+				}
 				for _, t := range targets {
-					title := sbTitle(t)
-					it := ui.ButtonBase(c.Key("cron-mvt-"+t.ID)).Padding(sgStep6, sgStep8).Radius(radiusMd).AlignItems(ui.Center).Label(title)
-					if it.Hovered() {
-						it.Background(p.Muted)
-					}
-					it.Transition(colorFade(hoverDuration))
-					it.Children(func() {
-						ui.Text(c, title).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).Grow(1).Shrink(1).MinWidth(0).
-							TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
-					})
-					if it.Clicked() && open {
-						a.cronMove(st, st.moveID, t.ID)
-					}
+					row("cron-mvt-"+t.ID, sbTitle(t), t.ID)
 				}
 			})
 		})

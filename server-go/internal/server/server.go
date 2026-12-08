@@ -1798,6 +1798,9 @@ func New(cfg Config) *Server {
 			},
 			WSURL: func() string { return "ws://127.0.0.1:" + strconv.Itoa(cfg.PublicPort) + "/ws/threads" },
 		}
+		if s.Personal != nil && r.Enabled(personal.Group) {
+			s.Cron.MainThread = s.Personal.MainThreadID
+		}
 		if cronops.Enabled() {
 			// G10: the scheduler's ops are answered here; the personal
 			// agent's hooks and main thread are Go's while its group is.

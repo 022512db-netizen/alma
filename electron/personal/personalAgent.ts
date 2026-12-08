@@ -877,6 +877,7 @@ export class PersonalAgent implements PersonalAgentApi {
             onRunStart: (job: { id: string; name: string }, runId: string, threadId: string) => this.onRoutineStart(job, runId, threadId),
             onRunEnd: (job: RoutineJob, runId: string, result: string | null, error: string | null, threadId?: string) =>
                 this.onRoutineEnd(job, runId, result, error, threadId),
+            mainThreadId: () => this.mainThreadId(),
         };
     }
 

@@ -51,6 +51,9 @@ type Service struct {
 	// GoOps answers an op in Go before Node is asked (G10, internal/cronops);
 	// handled=false, or a nil GoOps (the kill switch), asks Node.
 	GoOps func(op string, body *jsonx.Object) (out *jsonx.Object, handled bool, err error)
+	// MainThread is the personal agent's main conversation ("" none): a
+	// main-session job with no threadId posts there. nil: none.
+	MainThread func(ctx context.Context) string
 	// Notify is onStateChanged: broadcastThreadSync('cron_state_changed', {}).
 	Notify func()
 	// WSURL is ws://127.0.0.1:<public port>/ws/threads.

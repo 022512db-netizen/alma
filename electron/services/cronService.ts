@@ -103,6 +103,8 @@ export interface CronRunObserver {
         error: string | null,
         threadId?: string
     ): void;
+    /** The main conversation, where a main-session job with no chat of its own posts. */
+    mainThreadId?(): string | null;
 }
 
 export const CRON_DIR =
@@ -1559,7 +1561,15 @@ export class CronService {
      */
     private async executeMainSession(job: CronJobRecord, retryCount = 0): Promise<void> {
         let threadId = job.payload.threadId;
-        // Fallback: use heartbeat thread if no threadId specified
+        // A job with no chat of its own follows the main conversation
+        // (Discord: humorce), else the heartbeat thread.
+        if (!threadId) {
+            try {
+                threadId = this.observer?.mainThreadId?.() || undefined;
+            } catch {
+                /* ignore */
+            }
+        }
         if (!threadId) {
             try {
                 const settingsRow = databaseService.getSettings();
