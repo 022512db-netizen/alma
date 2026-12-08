@@ -130,6 +130,12 @@ func (a *App) View(c *ui.Context) {
 	// lead.go: lead links' polls, the list of leads
 	a.leadFrame()
 	a.polDenSync()
+	if a.hdtFullFrame(c, p) { // another computer's screen, full screen (hdt_remote_full.go)
+		a.menusSync()
+		a.hdsBadgeSync()
+		a.ux22SyncTitle()
+		return
+	}
 	a.shortcuts(c)
 	a.sbShortcuts(c)
 	a.sbNarrowCollapse(c) // sidebar_narrow.go

@@ -56,6 +56,16 @@ type hdtState struct {
 	// linksHere are the computers whose Alma can't open links (too old):
 	// their links open on this computer, without a trip to their screen.
 	linksHere map[string]bool
+	// full is the computer whose screen fills the screen, with none of
+	// Alma's chrome (hdt_remote_full.go), "" for none; fullKept: the
+	// window was full screen before, and stays so after. fullHooked: the
+	// window's full-screen changes are watched; fullBar: the way out shows;
+	// fullFocus: the picture takes the keys once it draws full screen.
+	full       string
+	fullKept   bool
+	fullHooked bool
+	fullBar    bool
+	fullFocus  bool
 
 	// Prefs (origin's localStorage keys).
 	prefsRead bool

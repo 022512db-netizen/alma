@@ -191,9 +191,9 @@ func (a *App) hdsScreenOff(c *ui.Context, p *theme.Palette, name string, connect
 	})
 }
 
-// hdsRemoteScreen is the /agents/<host>/screen page of a computer, this
-// one included (RemoteScreen); back returns to where it was opened from.
-func (a *App) hdsRemoteScreen(c *ui.Context, p *theme.Palette, sel hdsSel) {
+// hdsScreenPane is the selected computer's screen as the screen views
+// take it: the page's, and full screen's (hdt_remote_full.go).
+func (a *App) hdsScreenPane(sel hdsSel) *hdtPane {
 	g := a.hdg()
 	key := sel.Host.ID + "\x00screen"
 	tp := g.panes[key]
@@ -207,6 +207,15 @@ func (a *App) hdsRemoteScreen(c *ui.Context, p *theme.Palette, sel hdsSel) {
 		a.hdtCloseRemote(hostID)
 		a.hds.screenOff = hostID
 	}
+	return tp
+}
+
+// hdsRemoteScreen is the /agents/<host>/screen page of a computer, this
+// one included (RemoteScreen); back returns to where it was opened from.
+func (a *App) hdsRemoteScreen(c *ui.Context, p *theme.Palette, sel hdsSel) {
+	g := a.hdg()
+	tp := a.hdsScreenPane(sel)
+	hostID := sel.Host.ID
 	if a.hds.screenOff == hostID {
 		a.hdsScreenOff(c.Key("hds-remote-off-"+hostID), p, tp.HostName, func() { a.hds.screenOff = "" })
 		return

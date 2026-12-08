@@ -7,6 +7,7 @@ package app
 import (
 	"math"
 	"regexp"
+	"runtime"
 	"strings"
 	"time"
 
@@ -143,6 +144,9 @@ func (s *hdtState) hdtSelfShown() bool {
 // sweep's few seconds would go on capturing a screen nobody looks at.
 func (a *App) hdtCloseRemote(hostID string) {
 	s := a.hdt()
+	if s.full == hostID {
+		a.hdtSetFull(hostID, false) // the window comes back with it
+	}
 	if st := s.remotes[hostID]; st != nil {
 		st.live.Close()
 		delete(s.remotes, hostID)
@@ -272,38 +276,20 @@ func (a *App) hdtRemoteScreen(c *ui.Context, p *theme.Palette, pane *hdtPane, on
 		a.hdtSelfScreenNote(c, p, pane, onBack)
 		return
 	}
-	st := a.hdtRemoteFor(pane)
-	ls := st.live.State()
-	if ls.WindowClosed && st.window != 0 {
-		// The browser window closed there: the socket shows the whole
-		// screen now, and so does the next one.
-		st.window = 0
-		delete(a.hdt().remoteWin, pane.HostID)
-	}
-	hdtStill(&st.img, &st.imgSeq, &st.imgW, &st.imgH, ls.Still, ls.StillSeq)
-	if ls.Video {
-		frame, seq := st.live.VideoFrame()
-		hdtVideoFrame(&st.vid, &st.img, &st.imgW, &st.imgH, frame, seq)
-		st.stats.frame(st.vid.seq, c.Now())
-	}
-	if st.clipNew {
-		st.clipNew = false
-		c.WriteClipboard(st.clip)
-	}
-	if st.pasteReq {
-		st.pasteReq = false
-		if t := c.ReadClipboard(); t != "" {
-			st.live.Clipboard(t, true)
-		} else {
-			st.live.Key("cmd+v")
-		}
-	}
+	st, ls := a.hdtRemoteTick(c, pane)
 	ready := ls.Phase == herdr.ScreenLivePhase
-	if ready && !st.wasLive {
-		st.focusReq = true // typing goes there as soon as it shows
-	}
-	st.wasLive = ready
 	hasPicture := st.img != nil
+	canFull := ready && hasPicture && !st.self
+	if canFull {
+		a.hdtFullHook() // the window's own full screen takes the picture
+	}
+	// F11 only while the picture hasn't the keys: with them it is the
+	// remote's, as every other key (a shortcut asked for takes the key
+	// first, so it isn't asked for then). macOS: the View menu's ⌃⌘F
+	// (hdtFullWindowChanged).
+	if canFull && !st.focused && runtime.GOOS != "darwin" && c.Shortcut(0, ui.KeyF11) {
+		a.hdtSetFull(pane.HostID, true)
+	}
 
 	ui.Column(c).Fill().MinHeight(0).Children(func() {
 		// The header.
@@ -367,6 +353,13 @@ func (a *App) hdtRemoteScreen(c *ui.Context, p *theme.Palette, pane *hdtPane, on
 					ui.Text(c, status).FontSize(12).TextColor(p.MutedForeground)
 				})
 			}
+			if canFull {
+				tip := hdtFullTip(i18n.T("herdr.remoteScreen.fullScreen", "Full Screen"))
+				full := z6Title(c, p, hdtGhost(c.Key("full"), apIMaximize, 26, 13, radiusMd, p.MutedForeground, p.Foreground, p.Muted, tip, false), tip)
+				if full.Clicked() {
+					a.hdtSetFull(pane.HostID, true)
+				}
+			}
 			if ready {
 				a.hdtRemoteMenuButton(c, p, pane, st, ls)
 			}
@@ -405,9 +398,53 @@ func (a *App) hdtRemoteScreen(c *ui.Context, p *theme.Palette, pane *hdtPane, on
 			if !hasPicture {
 				return
 			}
-			a.hdtRemoteSurface(c, p, st, fw, fh, 18+(ab.W-fw)/2, (ab.H-fh)/2)
+			if ab.W <= 0 || ab.H <= 0 {
+				// Not laid out yet (back from full screen): the next frame
+				// knows its size, even with no new picture to bring one.
+				c.Invalidate()
+				return
+			}
+			a.hdtRemoteSurface(c, p, st, fw, fh, 18+(ab.W-fw)/2, (ab.H-fh)/2, false)
 		})
 	})
+}
+
+// hdtRemoteTick is the stream's work each frame, wherever its picture
+// shows (the page, or full screen): the latest picture, the clipboard
+// both ways, and the keys going there as soon as it shows.
+func (a *App) hdtRemoteTick(c *ui.Context, pane *hdtPane) (*hdtRemoteState, herdr.ScreenLiveState) {
+	st := a.hdtRemoteFor(pane)
+	ls := st.live.State()
+	if ls.WindowClosed && st.window != 0 {
+		// The browser window closed there: the socket shows the whole
+		// screen now, and so does the next one.
+		st.window = 0
+		delete(a.hdt().remoteWin, pane.HostID)
+	}
+	hdtStill(&st.img, &st.imgSeq, &st.imgW, &st.imgH, ls.Still, ls.StillSeq)
+	if ls.Video {
+		frame, seq := st.live.VideoFrame()
+		hdtVideoFrame(&st.vid, &st.img, &st.imgW, &st.imgH, frame, seq)
+		st.stats.frame(st.vid.seq, c.Now())
+	}
+	if st.clipNew {
+		st.clipNew = false
+		c.WriteClipboard(st.clip)
+	}
+	if st.pasteReq {
+		st.pasteReq = false
+		if t := c.ReadClipboard(); t != "" {
+			st.live.Clipboard(t, true)
+		} else {
+			st.live.Key("cmd+v")
+		}
+	}
+	ready := ls.Phase == herdr.ScreenLivePhase
+	if ready && !st.wasLive {
+		st.focusReq = true // typing goes there as soon as it shows
+	}
+	st.wasLive = ready
+	return st, ls
 }
 
 // hdtSelfScreenNote stands for this computer's own screen where showing
@@ -439,8 +476,14 @@ func (a *App) hdtSelfScreenNote(c *ui.Context, p *theme.Palette, pane *hdtPane, 
 	})
 }
 
-func (a *App) hdtRemoteSurface(c *ui.Context, p *theme.Palette, st *hdtRemoteState, fw, fh, x, y float32) {
-	sf := ui.Box(c).Absolute().Left(x).Top(y).Size(fw, fh).Radius(6).Clip().Background(ui.RGB(0, 0, 0)).
+// hdtRemoteSurface is the picture, fw×fh at (x, y), that the mouse and
+// keyboard drive; full: over the whole screen, square and bare on black.
+func (a *App) hdtRemoteSurface(c *ui.Context, p *theme.Palette, st *hdtRemoteState, fw, fh, x, y float32, full bool) {
+	var radius float32 = 6
+	if full {
+		radius = 0
+	}
+	sf := ui.Box(c).Absolute().Left(x).Top(y).Size(fw, fh).Radius(radius).Clip().Background(ui.RGB(0, 0, 0)).
 		Label(i18n.T("herdr.remoteScreen.title", "Remote Screen"))
 	if !st.self {
 		sf.Focusable().FocusRing(false).InputMethod(true)
@@ -450,19 +493,24 @@ func (a *App) hdtRemoteSurface(c *ui.Context, p *theme.Palette, st *hdtRemoteSta
 		// this one's, over it too, would make two.
 		sf.Cursor(ui.CursorNone)
 	}
-	ring := p.Border
-	if st.focused {
-		ring = p.Foreground.Alpha(0.35)
-		sf.Shadow(0, 0, 0, 1, ring)
-	} else {
-		sf.Shadow(0, 0, 0, 0.5, ring)
+	if !full {
+		ring := p.Border
+		if st.focused {
+			ring = p.Foreground.Alpha(0.35)
+			sf.Shadow(0, 0, 0, 1, ring)
+		} else {
+			sf.Shadow(0, 0, 0, 0.5, ring)
+		}
+		sf.Shadow(0, 10, 30, -12, ui.RGBA(0, 0, 0, 0.25))
 	}
-	sf.Shadow(0, 10, 30, -12, ui.RGBA(0, 0, 0, 0.25))
 	if st.focusReq && !st.self {
 		sf.Focus()
 	}
 	st.focusReq = false
-	st.focused = !st.self && sf.Focused()
+	if focused := !st.self && sf.Focused(); focused != st.focused {
+		st.focused = focused
+		c.Invalidate() // the toolbar, drawn before, says where typing goes
+	}
 	caret := ui.Rect{X: fw / 2, Y: fh / 2, W: 1, H: 16}
 	if st.clicked {
 		caret = ui.Rect{X: st.clickAt.X, Y: st.clickAt.Y - 8, W: 1, H: 16}
@@ -471,7 +519,7 @@ func (a *App) hdtRemoteSurface(c *ui.Context, p *theme.Palette, st *hdtRemoteSta
 	img := st.img
 	sf.Draw(func(pt *ui.Painter, r ui.Rect) {
 		if img != nil {
-			pt.Clip(r, 6, func() { pt.Image(img, r, ui.FillBox) })
+			pt.Clip(r, radius, func() { pt.Image(img, r, ui.FillBox) })
 		}
 	})
 	if !st.self {

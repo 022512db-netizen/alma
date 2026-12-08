@@ -6536,7 +6536,9 @@
             "offline": "Away",
             "disconnect": "Disconnect",
             "disconnected": "Disconnected",
-            "connect": "Connect"
+            "connect": "Connect",
+            "fullScreen": "Full Screen",
+            "exitFullScreen": "Exit Full Screen"
         },
         "simulator": {
             "title": "Simulator",

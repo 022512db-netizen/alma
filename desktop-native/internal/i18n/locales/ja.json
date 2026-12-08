@@ -6472,7 +6472,9 @@
             "offline": "未接続",
             "disconnect": "切断",
             "disconnected": "切断しました",
-            "connect": "接続"
+            "connect": "接続",
+            "fullScreen": "フルスクリーン",
+            "exitFullScreen": "フルスクリーンを終了"
         },
         "simulator": {
             "title": "シミュレータ",
