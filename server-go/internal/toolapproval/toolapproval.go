@@ -18,6 +18,7 @@ import (
 	"log"
 	"math/big"
 	"os"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -269,6 +270,27 @@ func jsLower(s string) string {
 	return strings.ToLower(s)
 }
 
+// destructiveBashRes is DESTRUCTIVE_BASH: commands a thread's Always Allow
+// never covers (Discord: flydreamu2).
+var destructiveBashRes = []*regexp.Regexp{
+	regexp.MustCompile(`\brm\s+(?:[^;&|\n]*\s)?(?:-[a-zA-Z]*[rRf]|--recursive|--force)`),
+	regexp.MustCompile(`\bfind\b[^;&|\n]*\s-delete\b`),
+	regexp.MustCompile(`\bgit\s+(?:[^;&|\n]*\s)?(?:reset\s+(?:[^;&|\n]*\s)?--hard|clean\s+(?:[^;&|\n]*\s)?-[a-zA-Z]*[fdxX]|push\s+(?:[^;&|\n]*\s)?(?:--force|-f\b)|branch\s+(?:[^;&|\n]*\s)?-D\b)`),
+	regexp.MustCompile(`\b(?:sudo|shred|mkfs(?:\.[a-z0-9]+)?)\b`),
+	regexp.MustCompile(`\bdd\s+[^;&|\n]*\bof=`),
+	regexp.MustCompile(`\b(?:rmtree|rimraf)\b`),
+}
+
+// destructiveBash is isDestructiveBashCommand.
+func destructiveBash(command string) bool {
+	for _, re := range destructiveBashRes {
+		if re.MatchString(command) {
+			return true
+		}
+	}
+	return false
+}
+
 // policyKeys is buildAlwaysAllowPolicyKeys.
 func policyKeys(in Input) []string {
 	scope := "thread:global"
@@ -287,10 +309,13 @@ func policyKeys(in Input) []string {
 	var keys []string
 	switch source {
 	case "bash":
-		if c := str("command"); c != "" {
+		c := str("command")
+		if c != "" {
 			keys = append(keys, source+":"+scope+":command:"+c)
 		}
-		keys = append(keys, source+":"+scope+":all")
+		if !destructiveBash(c) {
+			keys = append(keys, source+":"+scope+":all")
+		}
 	case "acp":
 		s := str("kind")
 		if s == "" {

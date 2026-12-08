@@ -11,7 +11,7 @@ vi.mock('./database-sqlite', () => ({
     },
 }));
 vi.mock('./channels/channel-mapping', () => ({ channelMappingService: { getMappingByThreadId: () => null, getAnyMappingByThreadId: () => null } }));
-import { approvalWithoutAsking, getPendingToolApprovals, requestToolApproval, respondToToolApproval, subscribeToolApprovals } from './tool-approval';
+import { approvalWithoutAsking, getPendingToolApprovals, isDestructiveBashCommand, requestToolApproval, respondToToolApproval, subscribeToolApprovals } from './tool-approval';
 import { handleHandoffApprovalRequest } from './handoffApprovalEndpoint';
 import { HANDOFF_APPROVAL_PATH } from '../shared/lib/handoffApprovals';
 
@@ -183,6 +183,43 @@ describe('Always Allow outlives the server', () => {
         respondToToolApproval(getPendingToolApprovals()[0].requestId, { action: 'allow_always' });
         expect(await decision).toMatchObject({ approved: true });
         expect(mocks.grants.size).toBe(size);
+    });
+});
+
+describe('a destructive command is never under the thread grant (Discord: flydreamu2)', () => {
+    const bash = (threadId: string, command: string) =>
+        requestToolApproval({ source: 'bash', title: 'Allow Bash Command?', message: command, threadId, metadata: { command } });
+    it('asks after the thread was allowed, and its own Always Allow covers that command only', async () => {
+        cleanup.push(subscribeToolApprovals(() => {}));
+        const first = bash('wipe-thread', 'ls -la 2>&1');
+        respondToToolApproval(getPendingToolApprovals()[0].requestId, { action: 'allow_always' });
+        expect(await first).toMatchObject({ approved: true, action: 'allow_always' });
+        expect(await bash('wipe-thread', 'git status')).toMatchObject({ approved: true, action: 'allow_always' });
+
+        const wipe = bash('wipe-thread', 'cd x && rm -rf "$base"');
+        expect(getPendingToolApprovals()).toHaveLength(1);
+        respondToToolApproval(getPendingToolApprovals()[0].requestId, { action: 'allow_always' });
+        expect(await wipe).toMatchObject({ approved: true });
+        expect(mocks.grants.has('bash:thread:wipe-thread:command:cd x && rm -rf "$base"')).toBe(true);
+        expect(await bash('wipe-thread', 'cd x && rm -rf "$base"')).toMatchObject({ approved: true, action: 'allow_always' });
+
+        const reset = bash('wipe-thread', 'git reset --hard HEAD~3');
+        expect(getPendingToolApprovals()).toHaveLength(1);
+        respondToToolApproval(getPendingToolApprovals()[0].requestId, false);
+        expect(await reset).toMatchObject({ approved: false });
+    });
+    it.each([
+        ['rm -rf build', true],
+        ['find . -name "*.o" -delete', true],
+        ['git push --force origin main', true],
+        ['git clean -fdx', true],
+        ['sudo ls', true],
+        ['dd if=a.img of=/dev/disk2', true],
+        ['rm a.txt', false],
+        ['git push origin main', false],
+        ['npm run perform -r', false],
+    ])('%s destructive: %s', (command, want) => {
+        expect(isDestructiveBashCommand(command)).toBe(want);
     });
 });
 

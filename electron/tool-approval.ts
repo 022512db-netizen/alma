@@ -234,6 +234,26 @@ function normalizeDialogResponse(rawResponse: boolean | ToolApprovalDialogRespon
     };
 }
 
+// Commands that can destroy work beyond repair: recursive or forced rm, find
+// -delete, git reset --hard / clean / push --force / branch -D, sudo, dd of=,
+// mkfs, shred, rmtree/rimraf. A thread's "Always Allow" never covers them:
+// one Always Allow on `ls -la 2>&1` granted `bash:thread:<id>:all`, after
+// which `rm -rf "$unset"/` ran with no card (Discord: flydreamu2). Each one
+// still asks, and Always Allow on its card grants that exact command only.
+// Mirrored in server-go/internal/toolapproval (destructiveBash).
+const DESTRUCTIVE_BASH = [
+    /\brm\s+(?:[^;&|\n]*\s)?(?:-[a-zA-Z]*[rRf]|--recursive|--force)/,
+    /\bfind\b[^;&|\n]*\s-delete\b/,
+    /\bgit\s+(?:[^;&|\n]*\s)?(?:reset\s+(?:[^;&|\n]*\s)?--hard|clean\s+(?:[^;&|\n]*\s)?-[a-zA-Z]*[fdxX]|push\s+(?:[^;&|\n]*\s)?(?:--force|-f\b)|branch\s+(?:[^;&|\n]*\s)?-D\b)/,
+    /\b(?:sudo|shred|mkfs(?:\.[a-z0-9]+)?)\b/,
+    /\bdd\s+[^;&|\n]*\bof=/,
+    /\b(?:rmtree|rimraf)\b/,
+];
+
+export function isDestructiveBashCommand(command: string): boolean {
+    return DESTRUCTIVE_BASH.some(re => re.test(command));
+}
+
 function buildAlwaysAllowPolicyKeys(input: ToolApprovalRequestInput): string[] {
     const threadScope = input.threadId ? `thread:${input.threadId}` : 'thread:global';
     const keys: string[] = [];
@@ -243,8 +263,9 @@ function buildAlwaysAllowPolicyKeys(input: ToolApprovalRequestInput): string[] {
         if (command) {
             keys.push(`${input.source}:${threadScope}:command:${command}`);
         }
-        // "Always Allow" should apply to subsequent bash requests in this thread.
-        keys.push(`${input.source}:${threadScope}:all`);
+        // "Always Allow" should apply to subsequent bash requests in this
+        // thread, except the destructive ones.
+        if (!isDestructiveBashCommand(command)) keys.push(`${input.source}:${threadScope}:all`);
         return keys;
     }
 

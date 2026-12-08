@@ -87,6 +87,9 @@ func wait(t *testing.T, ch chan Decision) Decision {
 	return Decision{}
 }
 
+// safeBashIn is a bash card whose Always Allow covers the thread.
+const safeBashIn = `{"source":"bash","title":"Allow Bash Command?","message":"ls -la 2>&1","threadId":"t1","metadata":{"command":"ls -la 2>&1"}}`
+
 const bashIn = `{"source":"bash","title":"Allow Bash Command?","message":"rm -rf x","confirmLabel":"Allow","cancelLabel":"Deny","type":"danger","threadId":"t1","metadata":{"toolCallId":"c1","riskLevel":"medium","command":" rm -rf x "}}`
 
 func ask_(t *testing.T) { t.Setenv("ALMA_TOOL_APPROVAL", "ask") }
@@ -166,7 +169,7 @@ func TestGrants(t *testing.T) {
 	ask_(t)
 	d := &Dispatcher{}
 	rec, _ := listen(d)
-	ch := ask(t, d, context.Background(), bashIn)
+	ch := ask(t, d, context.Background(), safeBashIn)
 	d.Respond(shown(t, rec), obj(t, `{"action":"allow_always"}`))
 	if got := wait(t, ch); !got.Approved || got.Action != "allow_always" || got.Reason != "approved" {
 		t.Fatalf("allow_always %+v", got)
@@ -198,8 +201,40 @@ func TestGrants(t *testing.T) {
 	if got := d.Request(context.Background(), InputFrom(obj(t, `{"source":"acp","title":"x","message":"y","metadata":{"toolName":"other"}}`))); got.Action != "allow_always" {
 		t.Fatalf("acp grant %+v", got)
 	}
-	if got := policyKeys(InputFrom(obj(t, bashIn))); strings.Join(got, ",") != "bash:thread:t1:command:rm -rf x,bash:thread:t1:all" {
+	if got := policyKeys(InputFrom(obj(t, safeBashIn))); strings.Join(got, ",") != "bash:thread:t1:command:ls -la 2>&1,bash:thread:t1:all" {
 		t.Fatalf("bash keys %v", got)
+	}
+	// A destructive command is never under the thread's grant: it asks, and
+	// its own Always Allow covers that command only (Discord: flydreamu2).
+	if got := policyKeys(InputFrom(obj(t, bashIn))); strings.Join(got, ",") != "bash:thread:t1:command:rm -rf x" {
+		t.Fatalf("destructive keys %v", got)
+	}
+	ch = ask(t, d, context.Background(), bashIn)
+	d.Respond(shown(t, rec), obj(t, `{"action":"allow_always"}`))
+	wait(t, ch)
+	if got := d.Request(context.Background(), InputFrom(obj(t, bashIn))); got.Action != "allow_always" {
+		t.Fatalf("exact destructive grant %+v", got)
+	}
+	other := `{"source":"bash","title":"x","message":"y","threadId":"t1","metadata":{"command":"git reset --hard HEAD~3"}}`
+	ch = ask(t, d, context.Background(), other)
+	d.Respond(shown(t, rec), false)
+	if got := wait(t, ch); got.Approved {
+		t.Fatal("git reset --hard went through on the thread's grant")
+	}
+}
+
+func TestDestructiveBash(t *testing.T) {
+	for c, want := range map[string]bool{
+		"rm -rf build": true, "rm -r x": true, "rm -f a": true, "cd x && rm -fr \"$base\"": true, "rm --recursive d": true,
+		"sudo rm a": true, "find . -name '*.o' -delete": true, "git reset --hard": true, "git clean -fd": true,
+		"git push --force origin main": true, "git push -f": true, "git branch -D wip": true, "dd if=a of=/dev/disk2": true,
+		"mkfs.ext4 /dev/sdb1": true, "python -c 'import shutil; shutil.rmtree(p)'": true, "npx rimraf dist": true,
+		"rm a.txt": false, "ls -la 2>&1": false, "git status": false, "git push origin main": false, "git reset HEAD a": false,
+		"find . -name x": false, "npm run perform -r": false, "git clean -n": false,
+	} {
+		if got := destructiveBash(c); got != want {
+			t.Errorf("destructiveBash(%q) = %v", c, got)
+		}
 	}
 }
 
@@ -214,7 +249,7 @@ func TestGrantsSurviveRestart(t *testing.T) {
 	}
 	d := &Dispatcher{DB: func() *sql.DB { return db }}
 	rec, _ := listen(d)
-	ch := ask(t, d, context.Background(), bashIn)
+	ch := ask(t, d, context.Background(), safeBashIn)
 	d.Respond(shown(t, rec), obj(t, `{"action":"allow_always"}`))
 	wait(t, ch)
 	ch = ask(t, d, context.Background(), `{"source":"acp","title":"x","message":"y","metadata":{"toolName":"edit"}}`)
