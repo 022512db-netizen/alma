@@ -28,3 +28,17 @@ func (a *App) screenRelockRow(c *ui.Context, p *theme.Palette) {
 		}
 	})
 }
+
+// keepAwakeForPhonesRow is Advanced's "Keep this computer awake for the
+// phone" switch (ux22_awake.go).
+func (a *App) keepAwakeForPhonesRow(c *ui.Context, p *theme.Palette) {
+	s := &a.sw
+	title := i18n.T("settings.mobileRelay.keepAwakeTitle", "Keep this computer awake for the phone")
+	ui.Row(c.Key("mr-keep-awake")).Justify(ui.SpaceBetween).AlignItems(ui.Center).Gap(sgRowGapX).Children(func() {
+		ui.Text(c, title).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground).TextAlign(ui.Start).
+			Shrink(1).MinWidth(0)
+		if sSwitch(c, p, title, s.on(ux22KeepAwakeForPhonesPath)) {
+			s.flip(ux22KeepAwakeForPhonesPath)
+		}
+	})
+}

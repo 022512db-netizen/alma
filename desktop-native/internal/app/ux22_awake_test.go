@@ -84,3 +84,32 @@ func TestUx22AwakeSetting(t *testing.T) {
 		t.Fatalf("reply ended: held %d, want 0", held)
 	}
 }
+
+// TestUx22AwakeForPhones: Remote Access's "Keep this computer awake for the
+// phone" holds the computer awake with no reply running, and lets go once
+// it is turned off (Discord: Lifesign).
+func TestUx22AwakeForPhones(t *testing.T) {
+	held := 0
+	defer func(f func() func()) { ux22KeepAwake = f }(ux22KeepAwake)
+	ux22KeepAwake = func() func() {
+		held++
+		return func() { held-- }
+	}
+	a, _ := liveApp()
+	set := func(on bool) {
+		a.update(func() {
+			a.settingsTree = map[string]any{"general": map[string]any{"keepAwakeForPhones": on}}
+		})
+	}
+	if a.ux22KeepAwakeForPhones() {
+		t.Fatal("keep awake for the phone is on by default")
+	}
+	set(true)
+	if held != 1 {
+		t.Fatalf("turned on, no reply running: held %d, want 1", held)
+	}
+	set(false)
+	if held != 0 {
+		t.Fatalf("turned off: held %d, want 0", held)
+	}
+}

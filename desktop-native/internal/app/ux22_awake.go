@@ -25,14 +25,28 @@ func (a *App) ux22KeepAwakeOn() bool {
 	return !ok || v
 }
 
-// ux22AwakeSync takes or lets go of the hold to match the replies running.
-// The main window's app alone holds it: a remote host's replies run on
-// that host.
+// ux22KeepAwakeForPhonesPath is Settings → Remote Access → Advanced → "Keep
+// this computer awake for the phone", default off. On, the computer never
+// sleeps from idleness while Alma runs (the display still does), so a phone
+// reaching it through the relay finds it there: a Mac that sleeps drops the
+// relay and only rejoins for a few seconds at each dark wake (Discord:
+// Lifesign).
+const ux22KeepAwakeForPhonesPath = "general.keepAwakeForPhones"
+
+func (a *App) ux22KeepAwakeForPhones() bool {
+	g, _ := a.settingsTree["general"].(map[string]any)
+	v, _ := g["keepAwakeForPhones"].(bool)
+	return v
+}
+
+// ux22AwakeSync takes or lets go of the hold to match the replies running
+// (or the Remote Access setting). The main window's app alone holds it: a
+// remote host's replies run on that host.
 func (a *App) ux22AwakeSync() {
 	if a.rc.parent != nil {
 		return
 	}
-	want := len(a.generating) > 0 && a.ux22KeepAwakeOn()
+	want := (len(a.generating) > 0 && a.ux22KeepAwakeOn()) || a.ux22KeepAwakeForPhones()
 	switch {
 	case want && a.awakeRelease == nil:
 		a.awakeRelease = ux22KeepAwake()
