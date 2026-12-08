@@ -888,14 +888,14 @@ Usage:
   alma webhook events [name]            Recent deliveries: delivered, refused, duplicate, ignored
   alma webhook listen <host:port>|off   Open the webhook listener (only POST /hooks/<name> is served there)
   alma webhook remove <name>            Remove a webhook
-  alma cron list                        List cron jobs
+  alma cron list [--json]               List cron jobs (--json: every job whole, full ids)
   alma cron add <name> <type> <sched>   Add a cron job (type: at|every|cron; --timeout 30m sets its run time limit)
   alma cron update <id> [--timeout ..]  Edit a cron job (--timeout 30m | 0 for no limit | default)
   alma cron remove <id>                 Remove a cron job (its run history is kept)
   alma cron run <id>                    Run a cron job now
   alma cron enable <id>                 Enable a cron job
   alma cron disable <id>                Disable a cron job
-  alma cron history <id>                Show job run history (start, duration, result; ✅ done, ⏭️ nothing to report, ❌ failed, ⏳ running)
+  alma cron history <id> [--json] [--limit N]  Show job run history (start, duration, result; ✅ done, ⏭️ nothing to report, ❌ failed, ⏳ running; --json: whole results)
 
   alma secret list                      List stored secrets (names only — values are write-only)
   alma secret set <NAME> [--note ".."] [--no-env]  Store a secret (value from stdin); env:on injects $NAME into agent shells
@@ -7271,6 +7271,12 @@ Without --squad: the squad for this folder, or the only one.`;
 
         if (subcmd === 'list' || !subcmd) {
             const jobs = await api('GET', '/api/cron/jobs');
+            // --json: every job whole (full ids, payload, schedule), for an
+            // agent that reads its own tasks (Discord: humorce).
+            if (args.includes('--json')) {
+                console.log(JSON.stringify(Array.isArray(jobs) ? jobs : [], null, 2));
+                return;
+            }
             if (Array.isArray(jobs) && jobs.length > 0) {
                 for (const j of jobs) {
                     const status = j.enabled ? '✅' : '⏸️';
@@ -7452,9 +7458,13 @@ Without --squad: the squad for this folder, or the only one.`;
         }
 
         if (subcmd === 'history') {
-            const id = args[2];
+            // alma cron history <id> [--json] [--limit N]
+            const asJson = args.includes('--json');
+            const li = args.indexOf('--limit');
+            const limit = li >= 0 ? Math.max(1, parseInt(args[li + 1], 10) || 10) : 10;
+            const id = args.slice(2).find((a, i, rest) => !a.startsWith('--') && rest[i - 1] !== '--limit');
             if (!id) {
-                console.error('Usage: alma cron history <id>');
+                console.error('Usage: alma cron history <id> [--json] [--limit N]');
                 process.exit(1);
             }
             const jobs = await api('GET', '/api/cron/jobs');
@@ -7468,7 +7478,25 @@ Without --squad: the squad for this folder, or the only one.`;
                       ? resolveCronJob(jobs, id).id
                       : id
                 : existing.id;
-            const runs = await api('GET', `/api/cron/jobs/${jobId}/runs?limit=10`);
+            const runs = await api('GET', `/api/cron/jobs/${jobId}/runs?limit=${limit}`);
+            // --json: each run whole, its result untruncated, with a status
+            // read the way the list below reads it: ok, skipped, failed or
+            // running (Discord: humorce).
+            if (asJson) {
+                const out = (Array.isArray(runs) ? runs : []).map(r => {
+                    const err = typeof r.error === 'string' ? r.error : '';
+                    const status = !r.completedAt
+                        ? 'running'
+                        : !err || err.startsWith('[Delivery Success]')
+                          ? 'ok'
+                          : err.startsWith('[Delivery Skipped]')
+                            ? 'skipped'
+                            : 'failed';
+                    return { ...r, jobId: r.jobId || jobId, status };
+                });
+                console.log(JSON.stringify(out, null, 2));
+                return;
+            }
             if (Array.isArray(runs) && runs.length > 0) {
                 const fmtDuration = ms => (ms < 1000 ? `${ms}ms` : ms < 60_000 ? `${(ms / 1000).toFixed(1)}s` : `${Math.round(ms / 60_000)}m`);
                 for (const r of runs) {
