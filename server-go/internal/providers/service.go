@@ -197,6 +197,9 @@ func (s *Service) Create(w http.ResponseWriter, r *http.Request, body []byte, ov
 	if MultipleAPIKeys(apiKey) {
 		return errDefer // several keys are stored joined by commas (server.ts)
 	}
+	if id == "" && (typ == "openai" || typ == "custom") && AtMagpieGateway(baseURL) {
+		return errDefer // Magpie's connector fills the Magpie card's record (magpie-provider.ts)
+	}
 	if id == "" {
 		id = generateID()
 	}

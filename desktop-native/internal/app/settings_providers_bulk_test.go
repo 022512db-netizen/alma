@@ -54,3 +54,31 @@ func TestProvMagpieClaimsGatewayProvider(t *testing.T) {
 		t.Fatalf("claimed a remote magpie: %v", got.ID)
 	}
 }
+
+// A Magpie preset tried once and left off held the card, and the one
+// Magpie wired up sat among the custom ones as a second "magpie"
+// (Discord: Lifesign).
+func TestProvMagpieCardTakesTheWorkingOne(t *testing.T) {
+	d := provPredefByID("magpie")
+	st := &provState{list: []api.ProvConfig{
+		{ID: "magpie", Name: "Magpie", Type: "custom", BaseURL: "http://127.0.0.1:3425/v1"},
+		{ID: "k8f2", Name: "magpie", Type: "openai", BaseURL: "http://127.0.0.1:3425/v1", Enabled: true},
+	}}
+	if got := st.forPredef(d); got == nil || got.ID != "k8f2" {
+		t.Fatalf("magpie card shows %v, want the enabled k8f2", got)
+	}
+	if n := len(st.customList()); n != 0 {
+		t.Fatalf("%d custom rows, want none", n)
+	}
+	st.list[0].Enabled = true // the card's own, once on, is the card's
+	if got := st.forPredef(d); got == nil || got.ID != "magpie" {
+		t.Fatalf("magpie card shows %v, want its own", got)
+	}
+	if c := st.customList(); len(c) != 1 || c[0].ID != "k8f2" {
+		t.Fatalf("custom rows %v, want k8f2", c)
+	}
+	st.list[0].Enabled, st.list[1].Enabled = false, false // both off: the card's own
+	if got := st.forPredef(d); got == nil || got.ID != "magpie" {
+		t.Fatalf("both off: card shows %v, want its own", got)
+	}
+}

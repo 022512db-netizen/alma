@@ -263,21 +263,13 @@ func (st *provState) byID(id string) *api.ProvConfig {
 
 // forPredef is getProviderForPredefined.
 func (st *provState) forPredef(d *provDef) *api.ProvConfig {
+	if d.id == "magpie" {
+		return st.magpieInst()
+	}
 	if p := st.byID(d.id); p != nil {
 		return p
 	}
 	if d.typ == "acp" {
-		return nil
-	}
-	if d.id == "magpie" {
-		// the one Magpie wired up itself: an older Magpie made it under an
-		// id of its own and typed openai, so it sat among the custom ones
-		// with the preset offered again beside it (Discord: Lifesign)
-		for i := range st.list {
-			if p := &st.list[i]; (p.Type == "custom" || p.Type == "openai") && provAtMagpieGateway(p.BaseURL) {
-				return p
-			}
-		}
 		return nil
 	}
 	for i := range st.list {
@@ -287,6 +279,33 @@ func (st *provState) forPredef(d *provDef) *api.ProvConfig {
 		}
 	}
 	return nil
+}
+
+// magpieInst is the record the Magpie card shows: its own (id "magpie"),
+// or the one Magpie wired up itself at its gateway — an older Magpie made
+// that under an id of its own and typed openai. When the card's own
+// record is switched off and Magpie's is on, the card takes Magpie's: a
+// Magpie preset tried once and left off held the card, and the working
+// one sat among the custom ones as a second "magpie" (Discord: Lifesign).
+func (st *provState) magpieInst() *api.ProvConfig {
+	own := st.byID("magpie")
+	if own != nil && own.Enabled {
+		return own
+	}
+	var wired *api.ProvConfig
+	for i := range st.list {
+		p := &st.list[i]
+		if p.ID == "magpie" || (p.Type != "custom" && p.Type != "openai") || !provAtMagpieGateway(p.BaseURL) {
+			continue
+		}
+		if wired == nil || (p.Enabled && !wired.Enabled) {
+			wired = p
+		}
+	}
+	if own == nil || (wired != nil && wired.Enabled) {
+		return wired
+	}
+	return own
 }
 
 // provAtMagpieGateway says u is Magpie's local gateway on this computer.
@@ -314,7 +333,9 @@ func (st *provState) customList() []*api.ProvConfig {
 	var out []*api.ProvConfig
 	for i := range st.list {
 		p := &st.list[i]
-		if p.Type != "acp" && p.Type != "plugin" && !claimed[p.ID] {
+		// the Magpie card's own record, left off beside the one Magpie
+		// wired up, is the card's and never a custom one (magpieInst)
+		if p.Type != "acp" && p.Type != "plugin" && !claimed[p.ID] && p.ID != "magpie" {
 			out = append(out, p)
 		}
 	}

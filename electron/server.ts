@@ -844,6 +844,7 @@ import { siteIcon } from './site-icon';
 import { getSideChannelToolResult, recordSideChannelToolResult, settleUnfinishedToolPart } from './toolPartSettlement';
 import { uniqueNamesGenerator, adjectives, animals } from 'unique-names-generator';
 import { providerIconOf } from './provider-icon';
+import { magpieConnectTarget } from './magpie-provider';
 
 /**
  * G18c: the threads the Go server's startup step reset (isGenerating was
@@ -10838,7 +10839,18 @@ Write it in the same language as the user's message. No quotes, no trailing punc
 
             // Create base provider
             const storedKey = typeof apiKey === 'string' && hasMultipleApiKeys(apiKey) ? splitApiKeys(apiKey).join(',') : apiKey || '';
-            let newProvider = databaseService.createProvider(name, normalizedType, storedKey, normalizedBaseURL, id);
+            // magpie-provider.ts: Magpie's connector fills the built-in Magpie card's record (Discord: Lifesign)
+            const magpie = magpieConnectTarget({ id, type: normalizedType, baseURL: normalizedBaseURL }, pid => !!databaseService.getProviderByIdFromDatabaseOnly(pid));
+            if (magpie?.existing) {
+                const updates: Record<string, unknown> = { baseURL: normalizedBaseURL, enabled: enabled ?? true };
+                if (storedKey) updates.apiKey = storedKey;
+                const updated = databaseService.updateProvider(magpie.id, updates);
+                if (updated) {
+                    this.broadcastProviderSync('provider_updated', updated);
+                    return res.status(201).json(publicProvider(updated));
+                }
+            }
+            let newProvider = databaseService.createProvider(name, normalizedType, storedKey, normalizedBaseURL, magpie?.id ?? id);
 
             // Apply additional fields if provided (especially for ACP providers)
             const additionalUpdates: Record<string, unknown> = {};
