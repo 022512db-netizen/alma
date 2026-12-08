@@ -52,3 +52,28 @@ func TestFoldSpaces(t *testing.T) {
 		t.Fatalf("alma's tabs = %d", n)
 	}
 }
+
+// Another machine's project of the same name stays its own, named with the
+// machine (Discord: yuan2514).
+func TestFoldSpacesKeepsMachines(t *testing.T) {
+	snap := ParseSnapshot(map[string]any{
+		"workspaces": []any{
+			map[string]any{"workspace_id": "hc:a", "label": "app", "tab_count": 2.0},
+			map[string]any{"workspace_id": "hc:b", "label": "app", "tab_count": 1.0, "machine": "mac2"},
+			map[string]any{"workspace_id": "hc:c", "label": "app", "tab_count": 3.0, "machine": "mac2"},
+		},
+	})
+	want := []Workspace{
+		{ID: "hc:a", Label: "app", TabCount: 2},
+		{ID: "hc:c", Label: "app", TabCount: 4, Also: []string{"hc:b"}, Machine: "mac2"},
+	}
+	if !reflect.DeepEqual(snap.Workspaces, want) {
+		t.Fatalf("workspaces = %+v", snap.Workspaces)
+	}
+	if got := snap.Workspaces[1].Title(); got != "app · mac2" {
+		t.Errorf("title = %q", got)
+	}
+	if got := snap.Workspaces[0].Title(); got != "app" {
+		t.Errorf("title = %q", got)
+	}
+}

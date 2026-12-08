@@ -328,7 +328,7 @@ func (a *App) hdsArchiveDialog(c *ui.Context, p *theme.Palette, sel hdsSel) {
 		}
 		desc := ""
 		if w != nil {
-			desc = w.Label
+			desc = w.Title()
 		}
 		g4DlgHeader(c, p, i18n.T("herdr.archive.title", "Past chats"), desc)
 		ui.Column(c).Gap(9.75).Padding(0, 16.25).Children(func() {

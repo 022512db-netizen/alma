@@ -191,6 +191,55 @@ func TestGe1AppImageHelper(t *testing.T) {
 	}
 }
 
+// A launcher the user made for the AppImage (a .desktop file) runs the
+// new one once the update renamed it; other launchers stay as they were.
+func TestK2AppImageHelperLaunchers(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("sh helper")
+	}
+	dir := t.TempDir()
+	home := filepath.Join(dir, "home")
+	apps := filepath.Join(home, ".local", "share", "applications")
+	must(t, os.MkdirAll(apps, 0o755))
+	must(t, os.MkdirAll(filepath.Join(home, "Desktop"), 0o755))
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_DATA_HOME", "")
+	target := filepath.Join(dir, "Apps", "Alma-1.0.0.AppImage")
+	dest := filepath.Join(dir, "Apps", "Alma-1.1.0.AppImage")
+	must(t, os.MkdirAll(filepath.Dir(target), 0o755))
+	must(t, os.WriteFile(target, []byte("old"), 0o755))
+	work := filepath.Join(dir, "Apps", ".Alma.AppImage.update-1")
+	must(t, os.MkdirAll(work, 0o755))
+	must(t, os.WriteFile(filepath.Join(work, "new.AppImage"), []byte("new"), 0o755))
+	must(t, os.WriteFile(filepath.Join(work, "quit"), nil, 0o644))
+	entry := "[Desktop Entry]\nType=Application\nName=Alma\nComment=from " + target + "\nExec=\"" + target + "\" --no-sandbox %U\nTryExec=" + target + "\nIcon=alma\n"
+	mine := filepath.Join(apps, "alma.desktop")
+	onDesk := filepath.Join(home, "Desktop", "Alma.desktop")
+	other := filepath.Join(apps, "other.desktop")
+	must(t, os.WriteFile(mine, []byte(entry), 0o644))
+	must(t, os.WriteFile(onDesk, []byte(entry), 0o755))
+	must(t, os.WriteFile(other, []byte("[Desktop Entry]\nExec=/usr/bin/other\n"), 0o644))
+	script := filepath.Join(work, "swap.sh")
+	must(t, os.WriteFile(script, []byte(k2AppImageHelper), 0o755))
+	ge1Run(t, "/bin/sh", script, ge1DeadPid(t), target, filepath.Join(work, "new.AppImage"), work, dest)
+
+	want := "[Desktop Entry]\nType=Application\nName=Alma\nComment=from " + target + "\nExec=\"" + dest + "\" --no-sandbox %U\nTryExec=" + dest + "\nIcon=alma\n"
+	for _, f := range []string{mine, onDesk} {
+		if got, _ := os.ReadFile(f); string(got) != want {
+			t.Errorf("%s:\n%s\nwant\n%s", f, got, want)
+		}
+	}
+	if st, err := os.Stat(onDesk); err != nil || st.Mode().Perm() != 0o755 {
+		t.Errorf("desktop launcher mode: %v %v", st, err)
+	}
+	if got, _ := os.ReadFile(other); string(got) != "[Desktop Entry]\nExec=/usr/bin/other\n" {
+		t.Errorf("other launcher changed: %s", got)
+	}
+	if ge1Read(dest) != "new" {
+		t.Errorf("dest: %q", ge1Read(dest))
+	}
+}
+
 // DebUpdater / RpmUpdater: the package installed on quit through the sudo
 // tool (env standing in), the app not started again.
 func TestGe1PackageHelper(t *testing.T) {

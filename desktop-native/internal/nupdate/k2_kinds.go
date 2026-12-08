@@ -316,8 +316,11 @@ Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
 `
 
 // The AppImage helper: wait for the app to exit, move the new AppImage to
-// its place, remove an old file of another name, relaunch outside the old
-// AppImage's environment. The old image's runtime unmounts once no process
+// its place, remove an old file of another name and point the launchers
+// the user made for it (~/.local/share/applications, ~/Desktop) at the new
+// one, relaunch outside the old AppImage's environment. A launcher is
+// rewritten in place, so its mode and a desktop's "trusted" mark stay
+// (Discord: yuan2514). The old image's runtime unmounts once no process
 // holds its keepalive pipe; KeepInheritedFDs keeps that pipe out of this
 // helper and of the Alma it relaunches (sl1_inherited_fds_linux.go).
 const k2AppImageHelper = `#!/bin/sh
@@ -326,7 +329,22 @@ cd / || exit 1
 while kill -0 "$pid" 2>/dev/null; do sleep 0.2; done
 if [ -f "$work/on-quit-only" ] && [ ! -f "$work/quit" ] && [ ! -f "$work/relaunch" ]; then rm -rf "$work"; exit 0; fi
 if ! mv -f "$new" "$dest"; then echo "move failed" >"$work/failed"; exit 1; fi
-if [ "$dest" != "$target" ]; then rm -f "$target"; fi
+if [ "$dest" != "$target" ]; then
+  rm -f "$target"
+  for f in "${XDG_DATA_HOME:-$HOME/.local/share}"/applications/*.desktop "$HOME"/Desktop/*.desktop; do
+    [ -f "$f" ] && grep -qF -- "$target" "$f" 2>/dev/null || continue
+    tmp="$work/launcher.desktop"
+    : >"$tmp" || continue
+    while IFS= read -r line || [ -n "$line" ]; do
+      case "$line" in
+        Exec=*"$target"*|TryExec=*"$target"*) line="${line%%"$target"*}$dest${line#*"$target"}" ;;
+      esac
+      printf '%s\n' "$line" >>"$tmp"
+    done <"$f"
+    cat "$tmp" >"$f"
+  done
+  command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "${XDG_DATA_HOME:-$HOME/.local/share}/applications" >/dev/null 2>&1
+fi
 if [ -f "$work/relaunch" ]; then
   env -u APPIMAGE -u APPDIR -u ARGV0 -u OWD /bin/sh -c 'exec "$0"' "$dest" >/dev/null 2>&1 & # a path with "=" is no assignment
 fi

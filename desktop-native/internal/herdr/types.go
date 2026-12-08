@@ -69,6 +69,19 @@ type Workspace struct {
 	GitRepo bool
 	// Worktree is what the workspace remembers for its new chats.
 	Worktree WorktreeSetting
+	// Machine: the other machine (`hc machine`) the workspace runs on;
+	// "" for this computer's.
+	Machine string
+}
+
+// Title is the workspace's name as the lists show it: with the machine it
+// runs on when that's another one, as "app · mac2", so a project there is
+// told from this computer's of the same name (Discord: yuan2514).
+func (w Workspace) Title() string {
+	if w.Machine == "" {
+		return w.Label
+	}
+	return w.Label + " · " + w.Machine
 }
 
 // WorktreeSetting is whether a workspace's new chats get a worktree, and
@@ -203,7 +216,8 @@ func ParseSnapshot(v any) Snapshot {
 		wt := jobj(w["worktree_setting"])
 		on, _ := wt["on"].(bool)
 		base, _ := wt["base"].(string)
-		s.Workspaces = append(s.Workspaces, Workspace{ID: id, Label: label, TabCount: n, ExtraDirs: dirs, GitRepo: git, Worktree: WorktreeSetting{On: on, Base: base}})
+		machine, _ := w["machine"].(string)
+		s.Workspaces = append(s.Workspaces, Workspace{ID: id, Label: label, TabCount: n, ExtraDirs: dirs, GitRepo: git, Worktree: WorktreeSetting{On: on, Base: base}, Machine: machine})
 	}
 	s.Workspaces = foldSpaces(s.Workspaces)
 	for _, t := range jlist(j["tabs"]) {
@@ -361,34 +375,37 @@ func ShortCwd(cwd string) string {
 // made a new workspace each time) folds too. The one standing for them is
 // Herdr Core's with the most tabs, in the place of the first of them.
 func foldSpaces(in []Workspace) []Workspace {
+	// Only on one machine: another machine's project of the same name is
+	// another project.
+	key := func(w Workspace) string { return w.Machine + "\x00" + w.Label }
 	core := map[string]bool{}
 	for _, w := range in {
 		if strings.HasPrefix(w.ID, "hc:") {
-			core[w.Label] = true
+			core[key(w)] = true
 		}
 	}
 	lead := map[string]int{}
 	for i, w := range in {
-		if !core[w.Label] {
+		if !core[key(w)] {
 			continue
 		}
-		j, ok := lead[w.Label]
+		j, ok := lead[key(w)]
 		if !ok || strings.HasPrefix(w.ID, "hc:") && (!strings.HasPrefix(in[j].ID, "hc:") || w.TabCount > in[j].TabCount) {
-			lead[w.Label] = i
+			lead[key(w)] = i
 		}
 	}
 	out := make([]Workspace, 0, len(in))
 	at := map[string]int{}
 	for _, w := range in {
-		j, ok := lead[w.Label]
+		j, ok := lead[key(w)]
 		if !ok {
 			out = append(out, w)
 			continue
 		}
-		k, seen := at[w.Label]
+		k, seen := at[key(w)]
 		if !seen {
 			k = len(out)
-			at[w.Label] = k
+			at[key(w)] = k
 			out = append(out, in[j])
 			out[k].Also, out[k].TabCount = nil, 0
 		}

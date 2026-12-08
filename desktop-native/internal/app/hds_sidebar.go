@@ -694,7 +694,7 @@ func (a *App) hdsMoreMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, se
 		if project != nil && sel.Store != nil {
 			ws := *project
 			hdsPopSep(c, p)
-			hdsSection(c, p, ws.Label, 3.25)
+			hdsSection(c, p, ws.Title(), 3.25)
 			if hdsPopItem(c, p, "rename", hdsIPencil, i18n.T("herdr.menu.renameWorkspace", "Rename workspace…"), p.Foreground, false).Clicked() && s.moreMenu {
 				s.moreMenu = false
 				a.hdsAsk(&hdsPending{kind: "renameWorkspace", ws: ws})
@@ -811,7 +811,7 @@ func (a *App) hdsNewTabMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, 
 			s.newTabAsked = key
 			sel.Store.RefreshAgentsIn(ws.ID)
 		}
-		hdsSection(c, p, ws.Label, 4.875)
+		hdsSection(c, p, ws.Title(), 4.875)
 		// A plain shell first: a tab needn't start an agent.
 		kinds := append([]herdr.AgentKindInfo{{Kind: "", Title: i18n.T("herdr.newTab.terminal", "Terminal")}}, herdr.InstalledKinds(sel.State.Installed)...)
 		for _, k := range kinds {
@@ -843,12 +843,12 @@ func (a *App) hdsNewTabMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, 
 						continue
 					}
 					w := w
-					b := ui.ButtonBase(c.Key("ws-"+w.ID)).FillWidth().Height(26).Radius(radiusSm).Padding(0, 6.5).Gap(6.5).AlignItems(ui.Center).Label(w.Label)
+					b := ui.ButtonBase(c.Key("ws-"+w.ID)).FillWidth().Height(26).Radius(radiusSm).Padding(0, 6.5).Gap(6.5).AlignItems(ui.Center).Label(w.Title())
 					if b.Hovered() {
 						b.Background(p.Muted)
 					}
 					b.Children(func() {
-						ui.Text(c, w.Label).Grow(1).Shrink(1).MinWidth(0).TextAlign(ui.Start).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1).Ellipsis("…")
+						ui.Text(c, w.Title()).Grow(1).Shrink(1).MinWidth(0).TextAlign(ui.Start).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1).Ellipsis("…")
 						ui.Text(c, "Claude Code").Shrink(0).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).NoWrap()
 					})
 					if b.Clicked() && s.newTabMenu {
@@ -1210,14 +1210,14 @@ func (a *App) hdsSpaces(c *ui.Context, p *theme.Palette, sel hdsSel, project *he
 			if project != nil {
 				ui.Box(c).Height(8).Shrink(0)
 			} else if w3On() {
-				ui.Text(c, ws.Label).Shrink(0).Padding(top, 8, 5, 8).FontSize(11.5).LineHeight(17.0 / 11.5).
+				ui.Text(c, ws.Title()).Shrink(0).Padding(top, 8, 5, 8).FontSize(11.5).LineHeight(17.0 / 11.5).
 					TextColor(p.Foreground.Alpha(0.45)).TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
 			} else if s.byWorkspace { // .nav-gl: padding 14px 8px 4px
-				hdsGroupLabel(c, p, ws.Label, p.MutedForeground).Shrink(0).Padding(top, 8, 4, 8)
+				hdsGroupLabel(c, p, ws.Title(), p.MutedForeground).Shrink(0).Padding(top, 8, 4, 8)
 			} else {
 				// Under Settled's own .nav-gl a space is a step down: 400,
 				// no tracking, fainter, so the two don't read as peers.
-				ui.Text(c, ws.Label).Shrink(0).Padding(top-4, 8, 2, 8).FontSize(mgTextLabel).LineHeight(1.43).
+				ui.Text(c, ws.Title()).Shrink(0).Padding(top-4, 8, 2, 8).FontSize(mgTextLabel).LineHeight(1.43).
 					TextColor(p.MutedForeground.Alpha(0.75)).TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
 			}
 			var tabIDs []string
@@ -1387,7 +1387,7 @@ func (a *App) hdsNeedsYou(c *ui.Context, p *theme.Palette, sel hdsSel, needs []h
 					for _, u := range rows {
 						space := ""
 						if w := snap.FindWorkspace(u.Lead.Tab.WorkspaceID); w != nil {
-							space = w.Label
+							space = w.Title()
 						}
 						ui.Column(c.Key("row:" + u.Lead.RowID())).Shrink(0).Radius(7).Transition(hdsItem()).Children(func() {
 							a.hdsUnitRows(c, p, sel, u, space, true, activeTab, now, false)

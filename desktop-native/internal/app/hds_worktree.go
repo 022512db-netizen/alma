@@ -101,7 +101,7 @@ func (a *App) hdsWorktreeDialog(c *ui.Context, p *theme.Palette, sel hdsSel) {
 		}()
 	}
 	msgDialog(c, p, "hds-worktree", &d.pres, d.open, cancel, 400, func() {
-		g4DlgHeader(c, p, d.ws.Label, "")
+		g4DlgHeader(c, p, d.ws.Title(), "")
 		ui.Column(c).Gap(11.375).Padding(6.5, 19.5).Children(func() {
 			row := ui.ButtonBase(c.Key("on")).FillWidth().Gap(9.75).AlignItems(ui.Center).Label(i18n.T("herdr.worktree.on", "New chats get their own worktree"))
 			row.Children(func() {

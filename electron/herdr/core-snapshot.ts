@@ -282,6 +282,8 @@ export function coreSnapshot(
         const wsStatuses: string[] = [];
         let wsPanes = 0;
         let firstCwd: string | null | undefined;
+        // The machines its terminals run on ('' for this one).
+        const machines = new Set<string>();
         spaceTabs.forEach((tab, i) => {
             const tabId = coreId(tab.id);
             const statuses: string[] = [];
@@ -290,6 +292,7 @@ export function coreSnapshot(
                 const t = live.get(address);
                 if (!t || placed.has(address)) continue;
                 placed.add(address);
+                machines.add(/^([^/]+)\//.exec(address)?.[1] ?? '');
                 const agent = agentOf(t);
                 const status = coreStatusOf(t, agent, seen.has(address));
                 const cwd = t.foreground?.cwd || t.cwd || null;
@@ -350,6 +353,10 @@ export function coreSnapshot(
             pane_count: wsPanes,
             tab_count: tabs.filter(t => (t as { workspace_id: string }).workspace_id === wsId).length,
             agent_status: mostUrgent(wsStatuses),
+            // The other machine (`hc machine`) the workspace is on, all of
+            // it, for the lists to tell it from this computer's
+            // (Discord: yuan2514); absent for this computer's.
+            ...(machines.size === 1 && [...machines][0] ? { machine: [...machines][0] } : {}),
         });
     }
     return { workspaces, tabs, panes, layouts };

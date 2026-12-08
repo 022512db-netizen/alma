@@ -477,7 +477,7 @@ func (a *App) hdsWsCard(c *ui.Context, p *theme.Palette, sel hdsSel, ws *herdr.W
 	s := &a.hds
 	id, label := hdsWsID(ws), i18n.T("herdr.sidebar.all", "All")
 	if ws != nil {
-		label = ws.Label
+		label = ws.Title()
 	}
 	on := id == selected
 	st := stats[id]
@@ -666,7 +666,7 @@ func (a *App) hdsWsDeck(c *ui.Context, p *theme.Palette, sel hdsSel, selected st
 	ws := spaces[at]
 	id, label := hdsWsID(ws), i18n.T("herdr.sidebar.wsAll", "All workspaces")
 	if ws != nil {
-		label = ws.Label
+		label = ws.Title()
 	}
 	st := stats[id]
 	muted := ws != nil && sel.State.Muted != nil && sel.State.Muted[id]
@@ -786,5 +786,5 @@ func hdsWsPipLabel(ws *herdr.Workspace) string {
 	if ws == nil {
 		return i18n.T("herdr.sidebar.wsAll", "All workspaces")
 	}
-	return ws.Label
+	return ws.Title()
 }

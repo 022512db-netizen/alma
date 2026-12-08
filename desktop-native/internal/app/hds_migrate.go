@@ -198,7 +198,7 @@ func hdsMigrateLineText(snap herdr.Snapshot, sk herdr.MigrateSkipped) string {
 	text := sk.Title + " · " + hdsMigrateWhy(sk.Reason)
 	if pane := snap.FindPane(sk.PaneID); pane != nil {
 		if ws := snap.SpaceOf(pane.WorkspaceID); ws != nil && ws.Label != "" {
-			text = ws.Label + " · " + text
+			text = ws.Title() + " · " + text
 		}
 	}
 	return text

@@ -226,6 +226,19 @@ describe('coreSnapshot', () => {
         expect(snap.layouts[0]).toMatchObject({ tab_id: 'hc:tb1', panes: [{ pane_id: 'hc:t1', rect: { width: 100, height: 30 } }, { pane_id: 'hc:t2' }] });
     });
 
+    it("names the other machine a workspace is on, and not this computer's (Discord: yuan2514)", () => {
+        const snap = coreSnapshot(
+            [term('t1'), term('mac2/t4', { labels: { 'herdr.space': 'sp2' } })],
+            { spaces: [...layout.spaces, { id: 'sp2', folder: '/home/me/app', name: 'app', tabs: [] }] },
+            () => null,
+            home
+        );
+        expect(snap.workspaces).toEqual([
+            expect.not.objectContaining({ machine: expect.anything() }),
+            expect.objectContaining({ workspace_id: 'hc:sp2', machine: 'mac2' }),
+        ]);
+    });
+
     it('lists the helpers an agent started under it, in its tab (Discord: deepdream)', () => {
         const snap = coreSnapshot(
             [

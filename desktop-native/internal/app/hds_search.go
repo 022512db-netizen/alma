@@ -156,7 +156,7 @@ func (a *App) hdsFound(c *ui.Context, p *theme.Palette, sel hdsSel, q string, pi
 					muted := sel.State.MutedTabs[cv.Tab.ID] || (sel.State.Muted != nil && sel.State.Muted[cv.Tab.WorkspaceID])
 					label := ""
 					if ws := snap.FindWorkspace(cv.Tab.WorkspaceID); ws != nil {
-						label = ws.Label
+						label = ws.Title()
 					}
 					if sn, ok := snips[id]; ok {
 						a.hds.snip = hdsSnip{text: sn, q: cq}

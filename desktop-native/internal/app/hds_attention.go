@@ -172,7 +172,7 @@ func (a *App) hdsTimeRows(c *ui.Context, p *theme.Palette, sel hdsSel, key strin
 			id := u.Lead.RowID()
 			space := ""
 			if w := snap.FindWorkspace(u.Lead.Tab.WorkspaceID); w != nil {
-				space = w.Label
+				space = w.Title()
 			}
 			el := ui.Column(c.Key("row:" + id)).Shrink(0).Radius(7).Transition(hdsItem())
 			if r := el.LayoutBounds(); r.H > 0 {
@@ -266,7 +266,7 @@ func (a *App) hdsWorkingRows(c *ui.Context, p *theme.Palette, sel hdsSel, rows [
 			u := u
 			space := ""
 			if w := snap.FindWorkspace(u.Lead.Tab.WorkspaceID); w != nil {
-				space = w.Label
+				space = w.Title()
 			}
 			ui.Column(c.Key("row:" + u.Lead.RowID())).Shrink(0).Radius(7).Transition(hdsItem()).Children(func() {
 				a.hdsUnitRows(c, p, sel, u, space, showProject, activeTab, now, true)

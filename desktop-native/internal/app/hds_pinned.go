@@ -192,7 +192,7 @@ func (a *App) hdsPinnedSection(c *ui.Context, p *theme.Palette, sel hdsSel, rows
 				u := u
 				space := ""
 				if w := snap.FindWorkspace(u.Lead.Tab.WorkspaceID); w != nil {
-					space = w.Label
+					space = w.Title()
 				}
 				ui.Column(c.Key("row:" + u.Lead.RowID())).Shrink(0).Radius(7).Transition(hdsItem()).Children(func() {
 					a.hdsUnitRows(c, p, sel, u, space, showProject, activeTab, now, false)
