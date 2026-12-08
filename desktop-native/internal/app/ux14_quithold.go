@@ -19,6 +19,8 @@ import (
 // until the key repeats stop, so a trailing repeat can't reach the app
 // that comes to the front next. The Quit menu item and the Dock's Quit
 // quit at once. Settings → General → Window Behavior turns it off.
+// A hold is also read from the keys' state once qhHoldFor has passed, so it
+// quits where no key repeat comes (Key Repeat off; X: @gpt666666).
 
 const (
 	qhHoldFor  = 1200 * time.Millisecond // a hold this long quits
@@ -46,6 +48,7 @@ type quitHold struct {
 	cadence    time.Duration
 	quitting   bool
 	timer      *time.Timer
+	holdTimer  *time.Timer
 
 	loaded, off bool
 }
@@ -104,11 +107,39 @@ func (q *quitHold) hint(now time.Time) (bool, time.Duration) {
 	return left > 0, left
 }
 
+// held decides a press still held qhHoldFor after it began, read from the
+// key state rather than from repeats (which a Key Repeat setting of Off, or
+// a long Delay Until Repeat, never sends): when this is still the hold that
+// began at since, it quits as a hold does.
+func (q *quitHold) held(since time.Time, down bool) bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if !down || q.quitting || !q.heldSince.Equal(since) {
+		return false
+	}
+	q.quitting = true
+	return true
+}
+
+// armHold (re)starts the hold check of the press that began at since.
+func (q *quitHold) armHold(since time.Time, fn func(since time.Time)) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.holdTimer != nil {
+		q.holdTimer.Stop()
+	}
+	q.holdTimer = time.AfterFunc(qhHoldFor, func() { fn(since) })
+}
+
 func (q *quitHold) reset() {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	if q.timer != nil {
 		q.timer.Stop()
+	}
+	if q.holdTimer != nil {
+		q.holdTimer.Stop()
+		q.holdTimer = nil
 	}
 	q.quitting, q.last, q.heldSince, q.lastRepeat, q.lastKey, q.timer = false, time.Time{}, time.Time{}, time.Time{}, time.Time{}, nil
 }
@@ -145,28 +176,56 @@ func (a *App) qhInstall() {
 	if runtime.GOOS != "darwin" {
 		return
 	}
+	q := &a.qh
+	quit := func() {
+		mygo.App.Quit()
+		// A willQuit hook may keep the app running.
+		time.AfterFunc(qhRestored, func() {
+			q.reset()
+			for _, w := range mygo.Windows() {
+				w.SetOpacity(1)
+			}
+		})
+	}
+	conceal := func() {
+		for _, w := range mygo.Windows() {
+			w.SetOpacity(0)
+		}
+	}
 	mygo.App.SetQuitShortcut(func(repeat bool) bool {
 		if !a.qhOn() {
 			return true
 		}
-		q := &a.qh
-		switch q.press(repeat, time.Now()) {
+		now := time.Now()
+		switch q.press(repeat, now) {
 		case qhQuit:
 			return true
 		case qhQuitQuiet:
-			for _, w := range mygo.Windows() {
-				w.SetOpacity(0)
-			}
-			q.quitAfter(q.quiet(), func() {
-				mygo.App.Quit()
-				// A willQuit hook may keep the app running.
-				time.AfterFunc(qhRestored, func() {
-					q.reset()
-					for _, w := range mygo.Windows() {
-						w.SetOpacity(1)
+			conceal()
+			q.quitAfter(q.quiet(), quit)
+		case qhHoldBack:
+			if !repeat {
+				// Still held when the hold is up: quit once the keys
+				// are let go, so their key-up can't reach the app that
+				// comes to the front next.
+				key := qhPressedKey()
+				q.armHold(now, func(since time.Time) {
+					if !q.held(since, qhHeld(key)) {
+						return
 					}
+					mygo.RunOnMain(conceal)
+					deadline := time.Now().Add(qhRestored)
+					var released func()
+					released = func() {
+						if qhHeld(key) && time.Now().Before(deadline) {
+							q.quitAfter(50*time.Millisecond, released)
+							return
+						}
+						q.quitAfter(q.quiet(), quit)
+					}
+					released()
 				})
-			})
+			}
 		}
 		a.update(func() {})
 		return false
