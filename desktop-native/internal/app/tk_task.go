@@ -138,7 +138,20 @@ func (a *App) tkTaskBlock(c *ui.Context, p *theme.Palette, m *api.Message, pt *a
 			runs = append(runs, run{api.Message{ID: "sub:" + r.key, ThreadID: m.ThreadID,
 				Message: api.UIMessage{ID: r.key, Role: "assistant", Parts: parts}}, r.streaming})
 		}
-		if kids := msgAcpChildren(m, pt.ToolCallID); !isOutput && len(runs) == 0 && len(kids) > 0 {
+		kids := msgAcpChildren(m, pt.ToolCallID)
+		// A background subagent goes on after the turn's stream ends: once
+		// it has, its transcript has what the stream left out (Discord:
+		// Kotori0629).
+		if !isOutput && len(runs) == 0 && asyncLaunched && !messageStreaming {
+			if sr := a.tkSubRunPoll(pt.ToolCallID, msgCreatedMs(m)); sr.run != nil && len(sr.run.Parts) > 0 {
+				live := !sr.run.Finished
+				runs = append(runs, run{api.Message{ID: "acp:" + pt.ToolCallID, ThreadID: m.ThreadID,
+					Message: api.UIMessage{ID: "acp:" + pt.ToolCallID, Role: "assistant", Parts: msgSubParts(sr.run.Parts, live)}}, live})
+				isStreaming = isStreaming || live
+				kids = nil
+			}
+		}
+		if !isOutput && len(runs) == 0 && len(kids) > 0 {
 			runs = append(runs, run{api.Message{ID: "acp:" + pt.ToolCallID, ThreadID: m.ThreadID,
 				Message: api.UIMessage{ID: "acp:" + pt.ToolCallID, Role: "assistant", Parts: msgSubParts(kids, messageStreaming)}}, messageStreaming})
 			isStreaming = isStreaming || messageStreaming
@@ -594,6 +607,76 @@ func (a *App) tkLivePoll(taskID string) *tkLive {
 	}
 	tick(true)
 	return l
+}
+
+// tkSubRunPoll reads the transcript of the background subagent the Task
+// call callID started, every 2.5s while the card draws and the run is not
+// over. A run never found stops after a few tries (not Claude Code, or a
+// server without the route).
+func (a *App) tkSubRunPoll(callID string, sinceMs int64) *tkSubRun {
+	if a.tk.subRuns == nil {
+		a.tk.subRuns = map[string]*tkSubRun{}
+	}
+	l := a.tk.subRuns[callID]
+	if l == nil {
+		l = &tkSubRun{}
+		a.tk.subRuns[callID] = l
+	}
+	l.seen = time.Now()
+	if l.polling || l.stopped || a.client == nil || l.run != nil && l.run.Finished {
+		return l
+	}
+	toolUseID := callID
+	if i := strings.Index(toolUseID, "_dup_"); i > 0 {
+		toolUseID = toolUseID[:i]
+	}
+	l.polling = true
+	misses := 0
+	var tick func(first bool)
+	tick = func(first bool) {
+		cl, ctx := a.client, a.ctx
+		go func() {
+			if !first {
+				select {
+				case <-time.After(tkTaskPoll):
+				case <-ctx.Done():
+					return
+				}
+			}
+			r, err := cl.TkSubagentRun(ctx, toolUseID, sinceMs)
+			a.update(func() {
+				if err != nil {
+					l.stopped, l.polling = true, false
+					return
+				}
+				if !r.Found {
+					if misses++; misses >= 4 {
+						l.stopped, l.polling = true, false
+						return
+					}
+				} else {
+					l.run = r
+				}
+				if r.Found && r.Finished || time.Since(l.seen) > 5*time.Second {
+					l.polling = false // over, or the card is gone
+					return
+				}
+				tick(false)
+			})
+		}()
+	}
+	tick(true)
+	return l
+}
+
+// msgCreatedMs is when m was made, in Unix ms; 0 when unknown.
+func msgCreatedMs(m *api.Message) int64 {
+	for _, s := range []string{m.CreatedAt, m.Timestamp} {
+		if t, err := time.Parse(time.RFC3339Nano, s); s != "" && err == nil {
+			return t.UnixMilli()
+		}
+	}
+	return 0
 }
 
 // tkFirstPart reports whether pt is m's first drawn part (step-starts and

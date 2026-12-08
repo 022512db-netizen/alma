@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 )
 
@@ -112,4 +113,26 @@ func (c *Client) TkPluginCommands(ctx context.Context) ([]TkPluginCommand, error
 		}
 	}
 	return out, nil
+}
+
+// TkSubagentRun is a Claude Code subagent's run, read from its transcript.
+type TkSubagentRun struct {
+	Found    bool   `json:"found"`
+	Finished bool   `json:"finished"`
+	Parts    []Part `json:"parts"`
+}
+
+// TkSubagentRun is GET /api/acp/subagents/:toolUseId: what the subagent
+// the Task call started said, thought and ran, also after the turn ended.
+// sinceMs (the message's time) bounds the folders read.
+func (c *Client) TkSubagentRun(ctx context.Context, toolUseID string, sinceMs int64) (*TkSubagentRun, error) {
+	var out TkSubagentRun
+	q := ""
+	if sinceMs > 0 {
+		q = "?since=" + url.QueryEscape(strconv.FormatInt(sinceMs, 10))
+	}
+	if err := c.do(ctx, http.MethodGet, "/api/acp/subagents/"+url.PathEscape(toolUseID)+q, nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
 }

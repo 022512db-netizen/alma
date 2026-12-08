@@ -799,7 +799,7 @@ import * as githubService from './githubService';
 import * as conflictResolver from './conflictResolver';
 import { AGY_SUBAGENT_TASK_PREFIX } from './acp-agy-subagents';
 import { AcpAgentStartError, acpSessionManager, agentLaunch, convertMcpServersToACPFormat, type ACPSessionConfig, type ACPToolExecutionResult } from './acp-session-manager';
-import { SubagentTranscriptReader } from './acp-subagent-transcript';
+import { SubagentTranscriptReader, readSubagentRun } from './acp-subagent-transcript';
 import { bunSandbox, type BunExecutionConfig } from './bunSandbox';
 import {
     estimateTotalContextTokens,
@@ -8990,6 +8990,12 @@ export class APIServer {
         this.app.get('/api/claude-subscription/profile', this.getClaudeSubscriptionProfile.bind(this));
         this.app.get('/api/claude-subscription/quota', this.getClaudeSubscriptionQuota.bind(this));
         this.app.get('/api/acp/agy-usage', this.getAgyUsage.bind(this));
+        // A Claude Code subagent's run, read from its transcript: a background
+        // one goes on after the turn's stream ends (Discord: Kotori0629).
+        this.app.get('/api/acp/subagents/:toolUseId', (req, res) => {
+            const since = Number(req.query.since);
+            res.json(readSubagentRun(String(req.params.toolUseId), Number.isFinite(since) ? since : 0));
+        });
 
         // Skills routes
         this.app.get('/api/skills', this.getSkills.bind(this));
