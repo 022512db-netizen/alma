@@ -34,6 +34,11 @@ type Palette struct {
 	CodeBlockEdge ui.Color
 	ComposerBg    ui.Color // the home composer's muted wash
 
+	// InlineCodeBg and InlineCodeFg are a theme's own fill and ink for
+	// inline code in chat (base30 inline_code_bg / inline_code_fg); zero:
+	// derived from Foreground (fb1_markdown.go fb1InlineCode).
+	InlineCodeBg, InlineCodeFg ui.Color
+
 	Radius   float32
 	FontSize float32
 }

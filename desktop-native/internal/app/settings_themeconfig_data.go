@@ -291,6 +291,35 @@ func tcLayColors(p *theme.Palette, colors map[string]string) {
 	set(&p.ChatUserBg, "chatUserBg")
 	set(&p.ChatUserFg, "chatUserForeground")
 	set(&p.CodeBlockBg, "codeBlockBg")
+	tcSetInlineCode(&p.InlineCodeBg, colors["inlineCodeBg"])
+	tcSetInlineCode(&p.InlineCodeFg, colors["inlineCodeFg"])
+}
+
+// tcInlineCodeKeys are the base30 keys a theme sets inline code's
+// fill and ink with; left out, they follow the text color.
+var tcInlineCodeKeys = []string{"inline_code_bg", "inline_code_fg"}
+
+// tcLayInlineCode gives p a base30 table's inline code colors.
+func tcLayInlineCode(p *theme.Palette, base30 map[string]string) {
+	tcSetInlineCode(&p.InlineCodeBg, base30["inline_code_bg"])
+	tcSetInlineCode(&p.InlineCodeFg, base30["inline_code_fg"])
+}
+
+// tcSetInlineCode sets *dst to s's color. "none" or "transparent" (or a
+// fully clear #rrggbb00) is a clear color that still counts as set, so
+// inline code can have no fill at all.
+func tcSetInlineCode(dst *ui.Color, s string) {
+	s = strings.ToLower(strings.TrimSpace(s))
+	if s == "none" || s == "transparent" {
+		*dst = ui.Color{R: 1}
+		return
+	}
+	if c, ok := tcColor(s); ok {
+		if c == (ui.Color{}) {
+			c.R = 1
+		}
+		*dst = c
+	}
 }
 
 // ---- color-generator.ts ----
@@ -533,19 +562,23 @@ func tcDefaultBase16() map[string]string {
 type tcColorGroup struct {
 	title, desc string
 	keys        []string
+	// optional keys may be left unset: the card starts folded, an unset
+	// key shows the color it follows, and a set one can be cleared.
+	optional bool
 }
 
 var tcBase30Groups = []tcColorGroup{
-	{"Background Colors", "Main UI background colors", []string{"white", "darker_black", "black", "black2", "one_bg", "one_bg2", "one_bg3", "statusline_bg", "lightbg"}},
-	{"Gray & Text Colors", "Text and border colors", []string{"grey", "grey_fg", "grey_fg2", "light_grey", "line"}},
-	{"Primary Colors", "Main accent and theme colors", []string{"red", "baby_pink", "pink", "green", "vibrant_green", "blue", "nord_blue", "cyan", "teal", "yellow", "sun", "orange", "purple", "dark_purple"}},
-	{"UI Element Colors", "Specific UI component colors", []string{"pmenu_bg", "folder_bg"}},
+	{"Background Colors", "Main UI background colors", []string{"white", "darker_black", "black", "black2", "one_bg", "one_bg2", "one_bg3", "statusline_bg", "lightbg"}, false},
+	{"Gray & Text Colors", "Text and border colors", []string{"grey", "grey_fg", "grey_fg2", "light_grey", "line"}, false},
+	{"Primary Colors", "Main accent and theme colors", []string{"red", "baby_pink", "pink", "green", "vibrant_green", "blue", "nord_blue", "cyan", "teal", "yellow", "sun", "orange", "purple", "dark_purple"}, false},
+	{"UI Element Colors", "Specific UI component colors", []string{"pmenu_bg", "folder_bg"}, false},
+	{title: "Inline Code", desc: "Inline code in chat; unset follows the text color", keys: tcInlineCodeKeys, optional: true},
 }
 
 var tcBase16Groups = []tcColorGroup{
-	{"Background Shades", "Background and selection colors (base00-base03)", []string{"base00", "base01", "base02", "base03"}},
-	{"Foreground Shades", "Text and foreground colors (base04-base07)", []string{"base04", "base05", "base06", "base07"}},
-	{"Syntax Colors", "Syntax highlighting colors (base08-base0F)", []string{"base08", "base09", "base0A", "base0B", "base0C", "base0D", "base0E", "base0F"}},
+	{"Background Shades", "Background and selection colors (base00-base03)", []string{"base00", "base01", "base02", "base03"}, false},
+	{"Foreground Shades", "Text and foreground colors (base04-base07)", []string{"base04", "base05", "base06", "base07"}, false},
+	{"Syntax Colors", "Syntax highlighting colors (base08-base0F)", []string{"base08", "base09", "base0A", "base0B", "base0C", "base0D", "base0E", "base0F"}, false},
 }
 
 // ---- parser.ts ----

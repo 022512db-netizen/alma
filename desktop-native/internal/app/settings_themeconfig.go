@@ -267,6 +267,7 @@ func (a *App) tcPalette(dark bool) (*theme.Palette, *ui.Theme) {
 		for _, t := range d.customs {
 			if t.Name == strings.TrimPrefix(name, "custom:") {
 				pal = tcPaletteFrom(dark, tcMap(t.Type, t.Base30))
+				tcLayInlineCode(pal, t.Base30)
 			}
 		}
 	default:

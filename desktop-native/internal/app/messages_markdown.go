@@ -62,7 +62,8 @@ func msgProseTheme(th *markdown.Theme, p *theme.Palette) {
 	th.Rule, th.RuleSpacing = p.Border.Alpha(.6), msgProseRuleGap
 	// Inline code is a tinted word: mono at .88em in 90% ink over the
 	// code wash, 3.5px across, 4px corners.
-	fb1CodePill(th, fb1CodeWash(p.Foreground), p.Foreground.Alpha(.9), msgProseSize*.88, 3.5, 1, 4)
+	bg, fg := fb1InlineCode(p, p.Foreground.Alpha(.9))
+	fb1CodePill(th, bg, fg, msgProseSize*.88, 3.5, 1, 4)
 	// The table: sized to its content, no frame, no fills, no column
 	// lines; 13px muted headers over one hairline, body rows apart by a
 	// fainter one, cells 10px across and 8px down at 14px.

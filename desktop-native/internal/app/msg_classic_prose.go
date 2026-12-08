@@ -39,7 +39,8 @@ func msgClassicTheme(th, base *markdown.Theme, p *theme.Palette) {
 		th.Headings[i] = markdown.HeadingStyle{Size: sizes[i], Weight: 600, Color: p.Foreground, Top: 1.5, Bottom: .5, LineHeight: 1.3}
 	}
 	th.BlockSpacing, th.FigureSpacing = .8, 1
-	fb1CodePill(th, fb1CodeWash(p.Foreground), p.Foreground.Alpha(.9), base.FontSize*.88, 4.5, 1.25, 4)
+	bg, fg := fb1InlineCode(p, p.Foreground.Alpha(.9))
+	fb1CodePill(th, bg, fg, base.FontSize*.88, 4.5, 1.25, 4)
 	// The ems msgProseTheme sized for 15px, for this size.
 	k := msgProseSize / base.FontSize
 	th.CodeBlockPadding *= k

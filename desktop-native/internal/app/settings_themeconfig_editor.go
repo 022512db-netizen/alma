@@ -99,7 +99,14 @@ func (e *tcEditor) regen() {
 	}
 	e.sig, e.sigSet = sig, true
 	if e.mode == "simple" {
+		prev := e.base30
 		e.base30, e.base16 = tcGenerate(e.simple, e.typ)
+		// Inline code's own colors aren't derived from the four: keep them.
+		for _, k := range tcInlineCodeKeys {
+			if v := prev[k]; v != "" {
+				e.base30[k] = v
+			}
+		}
 	}
 }
 
@@ -558,9 +565,15 @@ func (e *tcEditor) exportJSON() string {
 // tcColorGroup is ColorGroup: a collapsible card of one group's colors.
 func (a *App) tcColorGroup(c *ui.Context, p *theme.Palette, e *tcEditor, g tcColorGroup, vals map[string]string) {
 	expanded := !e.collapsed[g.title]
+	if g.optional {
+		expanded = e.collapsed[g.title] // starts folded: rarely changed
+	}
 	val := func(k string) string {
 		if v := vals[k]; v != "" {
 			return v
+		}
+		if g.optional {
+			return e.inlineCodeDefault(k)
 		}
 		return "#000000"
 	}
@@ -608,7 +621,19 @@ func (a *App) tcColorGroup(c *ui.Context, p *theme.Palette, e *tcEditor, g tcCol
 		ui.Column(c).Padding(0, sgCardPadX, sgCardPadY, sgCardPadX).Gap(sgStep4).Children(func() {
 			for _, k := range g.keys {
 				ui.Row(c.Key(k)).Padding(sgStep4, 0).Gap(sgStep10).Justify(ui.SpaceBetween).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, k).Font(theme.FontMono).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground)
+					ui.Row(c).Gap(sgStep6).AlignItems(ui.Center).Children(func() {
+						ui.Text(c, k).Font(theme.FontMono).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground)
+						// A set optional color can go back to following the theme.
+						if g.optional && vals[k] != "" {
+							r := ui.ButtonBase(c.Key("clear")).Padding(0, sgStep4).Radius(radiusSm).Label(i18n.T("settings.reset.toDefault", "Reset to default"))
+							r.Children(func() {
+								ui.Text(c, i18n.T("settings.reset.toDefault", "Reset to default")).FontSize(textXs).TextColor(p.MutedForeground)
+							})
+							if r.Clicked() {
+								delete(vals, k)
+							}
+						}
+					})
 					if v, ok := e.colorPicker(c, p, e.tab+"-"+k, val(k), 104); ok {
 						vals[k] = v
 					}
@@ -616,6 +641,22 @@ func (a *App) tcColorGroup(c *ui.Context, p *theme.Palette, e *tcEditor, g tcCol
 			}
 		})
 	})
+}
+
+// inlineCodeDefault is the color an unset inline_code_bg / inline_code_fg
+// follows in the theme being edited, as #rrggbb (fb1InlineCode).
+func (e *tcEditor) inlineCodeDefault(k string) string {
+	b30 := tcCopyMap(e.base30)
+	for _, key := range tcInlineCodeKeys {
+		delete(b30, key)
+	}
+	pal := tcPaletteFrom(e.typ == "dark", tcMap(e.typ, b30))
+	bg, fg := fb1InlineCode(pal, pal.Foreground.Alpha(.9))
+	bg = bg.Over(pal.Background)
+	if k == "inline_code_fg" {
+		return apCSSHex(fg.Over(bg))
+	}
+	return apCSSHex(bg)
 }
 
 // tcSaveTheme is handleSave plus ThemeSettings' handleSaveTheme.

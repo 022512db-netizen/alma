@@ -51,6 +51,20 @@ func fb1CodeWash(ink ui.Color) ui.Color {
 	return ink.Alpha(.07)
 }
 
+// fb1InlineCode is inline code's fill and ink in a reply: the theme's
+// own inline_code_bg / inline_code_fg when it sets them, else the code
+// wash and ink (Discord: Shovelry).
+func fb1InlineCode(p *theme.Palette, ink ui.Color) (bg, fg ui.Color) {
+	bg, fg = fb1CodeWash(p.Foreground), ink
+	if p.InlineCodeBg != (ui.Color{}) {
+		bg = p.InlineCodeBg
+	}
+	if p.InlineCodeFg != (ui.Color{}) {
+		fg = p.InlineCodeFg
+	}
+	return bg, fg
+}
+
 // fb1UserMd is the user bubble's code component (`rounded bg-muted
 // text-foreground px-1.5 py-0.5 font-mono text-sm`); its rules have
 // preflight's margin 0, the paragraphs' mt-2 around them as BlockSpacing.
