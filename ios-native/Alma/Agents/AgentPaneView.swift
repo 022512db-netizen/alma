@@ -3728,7 +3728,7 @@ private struct AgentComposer: View {
         }
         micHeld = false
         switch outcome {
-        case .tap, .send, .edit:
+        case .tap, .send, .edit, .polish:
             Task {
                 let words = await dictation.finish()
                 guard !words.isEmpty else { return }

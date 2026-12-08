@@ -1,6 +1,30 @@
 package me.yetone.alma.chat
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
+import androidx.compose.ui.unit.toSize
+import me.yetone.alma.design.LocalReduceMotion
+import me.yetone.alma.design.Sym
+import me.yetone.alma.design.medium
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -70,13 +94,14 @@ object HoldToTalk {
         /** Slid up past the cancel distance, not on a button: cancel. */
         SlideCancel,
         CancelButton,
-        EditButton;
+        EditButton,
+        PolishButton;
 
         val cancels: Boolean get() = this == SlideCancel || this == CancelButton
-        val onButton: Boolean get() = this == CancelButton || this == EditButton
+        val onButton: Boolean get() = this == CancelButton || this == EditButton || this == PolishButton
     }
 
-    /** Preserves intentional Cancel/Edit aim across brief lift-off thumb drift. */
+    /** Preserves intentional Cancel/Edit/Polish aim across brief lift-off thumb drift. */
     class AimCoyote {
         var latched: Aim = Aim.None; private set
         var latchedAtMs: Long? = null; private set
@@ -106,22 +131,44 @@ object HoldToTalk {
         }
     }
 
-    enum class Outcome { Tap, TooShort, Cancel, Edit, Send }
+    enum class Outcome { Tap, TooShort, Cancel, Edit, Polish, Send }
 
     /** What letting go at [aim] after [heldMs] does. */
     fun outcome(aim: Aim, heldMs: Long): Outcome = when {
         aim.cancels -> Outcome.Cancel
         aim == Aim.EditButton -> Outcome.Edit
+        aim == Aim.PolishButton -> Outcome.Polish
         heldMs < MINIMUM_HOLD_MS -> Outcome.TooShort
         else -> Outcome.Send
     }
 
-    /** Where the finger is: on a card button (with a little slop), past the cancel line, or neither. */
-    fun aim(finger: Offset, dy: Float, cancelDistancePx: Float, cancelButton: Rect?, editButton: Rect?, slopPx: Float): Aim = when {
-        cancelButton != null && cancelButton.inflate(slopPx).contains(finger) -> Aim.CancelButton
-        editButton != null && editButton.inflate(slopPx).contains(finger) -> Aim.EditButton
-        dy <= -cancelDistancePx -> Aim.SlideCancel
-        else -> Aim.None
+    /**
+     * Where the finger is: on one of the panel's buttons (with a little
+     * slop; the nearest when two reach), past the cancel line and out of
+     * the semicircle, or neither. Inside the semicircle letting go sends,
+     * however far the finger rose to get there.
+     */
+    fun aim(
+        finger: Offset, dy: Float, cancelDistancePx: Float,
+        cancelButton: Rect?, editButton: Rect?, slopPx: Float,
+        polishButton: Rect? = null, arc: Rect? = null,
+    ): Aim {
+        val hit = listOf(Aim.CancelButton to cancelButton, Aim.EditButton to editButton, Aim.PolishButton to polishButton)
+            .mapNotNull { (a, r) -> if (r != null && r.inflate(slopPx).contains(finger)) a to (r.center - finger).getDistance() else null }
+            .minByOrNull { it.second }
+        if (hit != null) return hit.first
+        if (dy <= -cancelDistancePx && !(arc != null && inEllipse(arc, finger))) return Aim.SlideCancel
+        return Aim.None
+    }
+
+    /** Whether [p] is inside the ellipse [frame] is drawn as. */
+    fun inEllipse(frame: Rect, p: Offset): Boolean {
+        val rx = frame.width / 2
+        val ry = frame.height / 2
+        if (rx <= 0f || ry <= 0f) return false
+        val x = (p.x - frame.center.x) / rx
+        val y = (p.y - frame.center.y) / ry
+        return x * x + y * y <= 1f
     }
 
     object Words {
@@ -130,6 +177,10 @@ object HoldToTalk {
         val release: String get() = if (zh) "松开 发送" else "Release to send"
         val releaseToCancel: String get() = if (zh) "松开 取消" else "Release to cancel"
         val releaseToEdit: String get() = if (zh) "松开 编辑" else "Release to edit"
+        val releaseToPolish: String get() = if (zh) "松开 润色" else "Release to polish"
+        val polish: String get() = if (zh) "润色" else "Polish"
+        val polishing: String get() = if (zh) "正在润色…" else "Polishing…"
+        val polishFailed: String get() = if (zh) "没能润色，放入的是原话" else "Couldn't polish; these are your own words"
         val cancel: String get() = if (zh) "取消" else "Cancel"
         val edit: String get() = if (zh) "编辑" else "Edit"
         val starting: String get() = if (zh) "正在准备…" else "Starting…"
@@ -142,7 +193,7 @@ object HoldToTalk {
  * The press that owns a hold: a tap (let go before [HoldToTalk.HOLD_AFTER_MS])
  * is [onTap]; a press that moves first is left to the list's scroll. Past
  * the delay [onBegin] starts the hold (false: it couldn't, e.g. no
- * microphone permission yet), then every move reports the finger in root
+ * microphone permission yet), then every move reports the finger in screen
  * coordinates and how far it rose; letting go is [onRelease], and a
  * gesture taken away (the system's back swipe, the view leaving) is
  * [onInterrupted].
@@ -155,13 +206,19 @@ fun Modifier.holdToTalkZone(
     onInterrupted: () -> Unit,
 ): Modifier = composed {
     val origin = remember { arrayOf(Offset.Zero) }
+    val view = LocalView.current
+    val screen = remember { IntArray(2) }
     val tap by rememberUpdatedState(onTap)
     val begin by rememberUpdatedState(onBegin)
     val move by rememberUpdatedState(onMove)
     val release by rememberUpdatedState(onRelease)
     val interrupted by rememberUpdatedState(onInterrupted)
     Modifier
-        .onGloballyPositioned { origin[0] = it.positionInRoot() }
+        .onGloballyPositioned {
+            // On screen, as the panel (a window of its own) places its buttons.
+            view.getLocationOnScreen(screen)
+            origin[0] = it.positionInRoot() + Offset(screen[0].toFloat(), screen[1].toFloat())
+        }
         .pointerInput(Unit) {
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
@@ -250,75 +307,240 @@ fun HoldToTalkStrip(dictation: Dictation, startedAt: Long, cancelArmed: Boolean,
     }
 }
 
+/** Where the panel's Cancel, Edit, Polish and semicircle are, on screen. */
+class HoldToTalkTargets {
+    var cancel by mutableStateOf<Rect?>(null)
+    var edit by mutableStateOf<Rect?>(null)
+    var polish by mutableStateOf<Rect?>(null)
+    var arc by mutableStateOf<Rect?>(null)
+
+    fun clear() { cancel = null; edit = null; polish = null; arc = null }
+}
+
+private val PanelOut = CubicBezierEasing(0.23f, 1f, 0.32f, 1f)
+private const val PANEL_ENTER_MS = 280
+private const val PANEL_EXIT_MS = 180
+
 /**
- * Above the held field: what letting go does, what was heard so far, and
- * Cancel and Edit to slide onto. Reports the buttons' places so the
- * holding finger can find them.
+ * The hold-to-talk panel, as Alex asked (Discord), as on iOS: the whole
+ * screen dims and blurs; a semicircle rises from the bottom under the
+ * finger (let go in it: send what was heard); above it Cancel, Edit and
+ * Polish, left to right (slide onto one and let go there); above them the
+ * words as they stream in. A window of its own over everything, which
+ * takes no focus: the holding finger stays with the composer's window.
+ * Kept up a moment after [active] ends, to fade out.
  */
 @Composable
-fun HoldToTalkCard(
+fun HoldToTalkPanel(
+    active: Boolean,
     dictation: Dictation,
     aim: HoldToTalk.Aim,
     sending: Boolean,
-    onButtons: (cancel: Rect, edit: Rect) -> Unit,
-    modifier: Modifier = Modifier,
+    polishing: Boolean,
+    settledWords: String?,
+    targets: HoldToTalkTargets,
+    onSkipPolish: () -> Unit,
 ) {
-    var cancelRect by remember { mutableStateOf<Rect?>(null) }
-    var editRect by remember { mutableStateOf<Rect?>(null) }
-    val failed = dictation.state as? Dictation.State.Failed
-    val status = when {
-        failed != null -> failed.message
-        sending -> HoldToTalk.Words.sending
-        aim.cancels -> HoldToTalk.Words.releaseToCancel
-        aim == HoldToTalk.Aim.EditButton -> HoldToTalk.Words.releaseToEdit
-        dictation.state == Dictation.State.Starting -> HoldToTalk.Words.starting
-        dictation.transcript.isEmpty() -> HoldToTalk.Words.listening
-        else -> HoldToTalk.Words.release
-    }
-    Column(
-        modifier
-            .fillMaxWidth()
-            .personalGlass(RoundedCornerShape(22.dp))
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        T(status, IosFont.footnote.semibold, if (aim.cancels || failed != null) Sys.red else Theme.Personal.muted, maxLines = 2)
-        if (dictation.transcript.isNotEmpty()) {
-            T(dictation.transcript, IosFont.message, Theme.Personal.ink, maxLines = 4, overflow = TextOverflow.Ellipsis)
+    var mounted by remember { mutableStateOf(false) }
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(active) {
+        if (active) {
+            mounted = true
+            shown = true
+        } else if (mounted) {
+            shown = false
+            targets.clear()
+            delay(PANEL_EXIT_MS.toLong())
+            mounted = false
         }
-        if (!sending) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                HoldButton(HoldToTalk.Words.cancel, aim == HoldToTalk.Aim.CancelButton, Sys.red, Modifier.weight(1f).onGloballyPositioned { c ->
-                    cancelRect = c.boundsInRoot()
-                    val e = editRect
-                    if (e != null) onButtons(c.boundsInRoot(), e)
-                })
-                HoldButton(HoldToTalk.Words.edit, aim == HoldToTalk.Aim.EditButton, Theme.Personal.ink, Modifier.weight(1f).onGloballyPositioned { c ->
-                    editRect = c.boundsInRoot()
-                    val k = cancelRect
-                    if (k != null) onButtons(k, c.boundsInRoot())
-                })
+    }
+    if (!mounted) return
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = { if (polishing) onSkipPolish() },
+        properties = androidx.compose.ui.window.DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+            dismissOnClickOutside = false,
+        ),
+    ) {
+        val view = LocalView.current
+        val window = (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+        val density = LocalDensity.current
+        var appeared by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) { appeared = true }
+        val visible = shown && appeared
+        val reduce = LocalReduceMotion.current
+        val progress by animateFloatAsState(
+            if (visible) 1f else 0f,
+            tween(if (visible) PANEL_ENTER_MS else PANEL_EXIT_MS, easing = PanelOut),
+            label = "hold-panel",
+        )
+        // Blur what lies behind (Android 12+, where the device allows it);
+        // without it the dim goes deeper.
+        val blurs = android.os.Build.VERSION.SDK_INT >= 31 &&
+            (view.context.getSystemService(android.content.Context.WINDOW_SERVICE) as? android.view.WindowManager)?.isCrossWindowBlurEnabled == true
+        val blurPx = with(density) { 28.dp.roundToPx() }
+        val lastBlur = remember { intArrayOf(-1) }
+        SideEffect {
+            val w = window ?: return@SideEffect
+            w.setDimAmount(0f)
+            w.clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            w.addFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
+            w.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+            if (blurs && android.os.Build.VERSION.SDK_INT >= 31) {
+                val r = (blurPx * progress).toInt()
+                if (kotlin.math.abs(r - lastBlur[0]) >= 3 || (r == 0) != (lastBlur[0] == 0)) {
+                    lastBlur[0] = r
+                    if (r > 0) w.addFlags(android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                    else w.clearFlags(android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                    w.attributes = w.attributes.apply { blurBehindRadius = r }
+                }
+            }
+        }
+        me.yetone.alma.design.DialogBarGlyphs(darkTop = true)
+        val screen = remember { IntArray(2) }
+        fun place(c: androidx.compose.ui.layout.LayoutCoordinates): Rect {
+            view.getLocationOnScreen(screen)
+            return Rect(c.positionInRoot() + Offset(screen[0].toFloat(), screen[1].toFloat()), c.size.toSize())
+        }
+        val busy = sending || polishing
+        // Letting go here sends.
+        val lit = aim == HoldToTalk.Aim.None && !busy
+        val failed = dictation.state as? Dictation.State.Failed
+        val words = settledWords ?: dictation.transcript
+        val status = when {
+            polishing -> HoldToTalk.Words.polishing
+            sending -> HoldToTalk.Words.sending
+            aim.cancels -> HoldToTalk.Words.releaseToCancel
+            aim == HoldToTalk.Aim.EditButton -> HoldToTalk.Words.releaseToEdit
+            aim == HoldToTalk.Aim.PolishButton -> HoldToTalk.Words.releaseToPolish
+            dictation.state == Dictation.State.Starting -> HoldToTalk.Words.starting
+            else -> HoldToTalk.Words.release
+        }
+        val aimEase = tween<Color>(PANEL_EXIT_MS, easing = PanelOut)
+        val domeFill by animateColorAsState(if (lit) Color.White.copy(alpha = 0.94f) else Color.White.copy(alpha = 0.14f), aimEase, label = "dome")
+        val domeInk by animateColorAsState(if (lit) Color.Black.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.85f), aimEase, label = "dome-ink")
+        val bubbleFill by animateColorAsState(Color.White.copy(alpha = if (aim.cancels) 0.55f else 0.94f), aimEase, label = "bubble")
+        val buttonsAlpha by animateFloatAsState(if (busy) 0f else 1f, tween(150, easing = PanelOut), label = "hold-buttons")
+        val bottomInset = with(density) { WindowInsets.navigationBars.getBottom(this).toDp() }
+        val topInset = with(density) { WindowInsets.statusBars.getTop(this).toDp() }
+
+        BoxWithConstraints(
+            Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }.testTag("holdToTalkPanel"),
+            contentAlignment = Alignment.BottomCenter,
+        ) {
+            val w = maxWidth
+            val dome = minOf(w * 0.42f, 176.dp) + bottomInset
+            // The dim; a tap on it while Polish works takes the words as said.
+            Box(
+                Modifier.fillMaxSize()
+                    .graphicsLayer { alpha = progress }
+                    .background(Color.Black.copy(alpha = if (blurs) 0.42f else 0.62f))
+                    .then(
+                        if (polishing) Modifier.pointerInput(Unit) { detectTapGestures { onSkipPolish() } }
+                        else Modifier
+                    ),
+            )
+            Column(
+                Modifier.fillMaxSize().padding(top = topInset + 24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Bottom,
+            ) {
+                val rise = if (reduce) 1f else 0.95f + 0.05f * progress
+                // The words.
+                Box(
+                    Modifier.padding(horizontal = 24.dp)
+                        .graphicsLayer {
+                            alpha = progress
+                            scaleX = rise; scaleY = rise
+                            transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)
+                        }
+                        .widthIn(min = 120.dp)
+                        .background(bubbleFill, RoundedCornerShape(22.dp))
+                        .padding(horizontal = 18.dp, vertical = 14.dp),
+                ) {
+                    when {
+                        failed != null -> T(failed.message, IosFont.message, Sys.red, maxLines = 9)
+                        words.isEmpty() -> T(
+                            if (dictation.state == Dictation.State.Starting) HoldToTalk.Words.starting else HoldToTalk.Words.listening,
+                            IosFont.message, Color.Black.copy(alpha = 0.45f),
+                        )
+                        // The newest words stay in sight: a long run shows its end.
+                        else -> T(
+                            if (words.length > 600) "…" + words.takeLast(600) else words,
+                            IosFont.message, Color.Black.copy(alpha = if (aim.cancels) 0.4f else 0.88f),
+                            Modifier.testTag("holdToTalkWords"), maxLines = 9, overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                // Cancel, Edit, Polish.
+                Row(
+                    Modifier.fillMaxWidth()
+                        .padding(top = 28.dp, bottom = 22.dp)
+                        .padding(horizontal = maxOf(12.dp, w * 0.06f))
+                        .graphicsLayer {
+                            alpha = progress * buttonsAlpha
+                            scaleX = rise; scaleY = rise
+                            transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)
+                        },
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    PanelButton(HoldToTalk.Words.cancel, "xmark", aim == HoldToTalk.Aim.CancelButton, "holdToTalkCancel", Modifier.weight(1f)) { targets.cancel = place(it) }
+                    PanelButton(HoldToTalk.Words.edit, "character.cursor.ibeam", aim == HoldToTalk.Aim.EditButton, "holdToTalkEdit", Modifier.weight(1f)) { targets.edit = place(it) }
+                    PanelButton(HoldToTalk.Words.polish, "wand.and.rays", aim == HoldToTalk.Aim.PolishButton, "holdToTalkPolish", Modifier.weight(1f)) { targets.polish = place(it) }
+                }
+                // The semicircle: the top half of an ellipse wider than the screen.
+                Box(
+                    Modifier.fillMaxWidth().height(dome).clipToBounds()
+                        .graphicsLayer {
+                            alpha = progress
+                            translationY = if (reduce) 0f else (1f - progress) * dome.toPx()
+                        },
+                    contentAlignment = Alignment.TopCenter,
+                ) {
+                    Canvas(
+                        Modifier.requiredSize(w * 1.3f, dome * 2)
+                            .onGloballyPositioned { targets.arc = place(it) },
+                    ) { drawOval(domeFill) }
+                    Column(
+                        Modifier.padding(top = maxOf(28.dp, (dome - bottomInset) * 0.34f)),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        T(status, IosFont.footnote.medium, domeInk)
+                        me.yetone.alma.artifacts.LevelMeter(
+                            dictation.level,
+                            active = dictation.state == Dictation.State.Listening && !busy && !aim.cancels,
+                            tint = domeInk,
+                            modifier = Modifier.height(24.dp).graphicsLayer { scaleX = 1.3f; scaleY = 1.3f },
+                        )
+                    }
+                }
             }
         }
     }
 }
 
+/** Cancel, Edit or Polish: a round button with its name under it, lit
+ *  (white, a size up) while the holding finger is on it. */
 @Composable
-private fun HoldButton(title: String, armed: Boolean, color: Color, modifier: Modifier) {
-    val shape = RoundedCornerShape(14.dp)
-    Box(
-        modifier
-            .height(44.dp)
-            .background(if (armed) color else Color.Transparent, shape)
-            .border(1.dp, if (armed) color else Theme.Personal.hairline, shape),
-        contentAlignment = Alignment.Center,
-    ) {
-        val ink = when {
-            !armed -> color
-            color == Sys.red -> Color.White
-            else -> Theme.Personal.onPrimary
-        }
-        T(title, IosFont.subheadline.semibold, ink)
+private fun PanelButton(
+    title: String, symbol: String, armed: Boolean, tag: String, modifier: Modifier,
+    onPlaced: (androidx.compose.ui.layout.LayoutCoordinates) -> Unit,
+) {
+    val ease = tween<Color>(PANEL_EXIT_MS, easing = PanelOut)
+    val fill by animateColorAsState(if (armed) Color.White else Color.White.copy(alpha = 0.14f), ease, label = "btn-fill")
+    val ink by animateColorAsState(if (armed) Color.Black else Color.White, ease, label = "btn-ink")
+    val scale by animateFloatAsState(if (armed) 1.12f else 1f, tween(PANEL_EXIT_MS, easing = PanelOut), label = "btn-scale")
+    Column(modifier.testTag(tag), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(
+            Modifier.size(64.dp)
+                .onGloballyPositioned(onPlaced)
+                .graphicsLayer { scaleX = scale; scaleY = scale }
+                .background(fill, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) { Sym(symbol, 21.dp, ink) }
+        T(title, IosFont.caption.medium, Color.White.copy(alpha = if (armed) 1f else 0.72f))
     }
 }
 

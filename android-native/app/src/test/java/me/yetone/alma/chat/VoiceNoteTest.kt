@@ -208,4 +208,43 @@ class VoiceNoteTest {
         assertEquals(HoldToTalk.Aim.EditButton, aim(150f, 48f, -250f))
         assertEquals(HoldToTalk.Aim.None, HoldToTalk.aim(Offset(50f, 20f), -10f, 60f, null, null, 8f))
     }
+
+    // The panel (Alex, Discord): Cancel, Edit, Polish over a semicircle.
+
+    @Test fun letGoOnPolishPolishes() {
+        assertEquals(HoldToTalk.Outcome.Polish, HoldToTalk.outcome(HoldToTalk.Aim.PolishButton, 1200))
+        assertEquals(HoldToTalk.Outcome.Polish, HoldToTalk.outcome(HoldToTalk.Aim.PolishButton, 200))
+    }
+
+    @Test fun thePanelsThreeButtons() {
+        val cancel = Rect(20f, 400f, 84f, 464f)
+        val edit = Rect(160f, 400f, 224f, 464f)
+        val polish = Rect(300f, 400f, 364f, 464f)
+        fun aim(x: Float, y: Float) = HoldToTalk.aim(Offset(x, y), -300f, 60f, cancel, edit, 8f, polish, null)
+        assertEquals(HoldToTalk.Aim.CancelButton, aim(50f, 430f))
+        assertEquals(HoldToTalk.Aim.EditButton, aim(190f, 430f))
+        assertEquals(HoldToTalk.Aim.PolishButton, aim(330f, 430f))
+        assertEquals(HoldToTalk.Aim.SlideCancel, aim(120f, 430f))
+    }
+
+    @Test fun insideTheSemicircleSendsOutsideItCancels() {
+        // The ellipse the semicircle is the top half of: 520 wide, 400 high, centred at (200, 900).
+        val arc = Rect(-60f, 700f, 460f, 1100f)
+        fun aim(x: Float, y: Float, dy: Float) = HoldToTalk.aim(Offset(x, y), dy, 60f, null, null, 8f, null, arc)
+        // Risen well past the cancel line, still in the semicircle: sends.
+        assertEquals(HoldToTalk.Aim.None, aim(200f, 720f, -120f))
+        // Out of it, off the buttons: cancels.
+        assertEquals(HoldToTalk.Aim.SlideCancel, aim(200f, 650f, -200f))
+        // Its corner lies outside the ellipse, though inside its frame.
+        assertEquals(HoldToTalk.Aim.SlideCancel, aim(-40f, 720f, -120f))
+        assertTrue(HoldToTalk.inEllipse(arc, Offset(200f, 900f)))
+        assertFalse(HoldToTalk.inEllipse(arc, Offset(-50f, 705f)))
+    }
+
+    @Test fun theCoyoteRemembersPolish() {
+        val c = HoldToTalk.AimCoyote()
+        c.record(HoldToTalk.Aim.PolishButton, nowMs = 1000L)
+        assertEquals(HoldToTalk.Aim.PolishButton, c.resolve(HoldToTalk.Aim.None, nowMs = 1080L))
+        assertEquals(HoldToTalk.Aim.None, c.resolve(HoldToTalk.Aim.None, nowMs = 1200L))
+    }
 }

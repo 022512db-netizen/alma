@@ -418,6 +418,13 @@ final class AlmaAPI: Sendable {
         return CompactResult(r.json)
     }
 
+    /// Hold to talk's Polish: what was said, cleaned up by the computer's
+    /// tool model (misheard words, punctuation, filler words).
+    func polishDictation(_ text: String) async throws -> String {
+        let r = try check(await backend.post("/api/dictation/polish", json: ["text": .string(text)]))
+        return r.json?["text"]?.string ?? ""
+    }
+
     /// `?a=1&b=2` from pairs, skipping nils; strict percent-encoding so a
     /// query containing `&`, `=` or `+` survives.
     static func query(_ pairs: [(String, String?)]) -> String {

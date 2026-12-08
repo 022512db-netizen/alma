@@ -420,6 +420,7 @@ import {
     type PluginProviderCapabilityOverrides,
 } from './plugin-provider-capability-overrides';
 import { getEffectiveToolModel, getMemoryToolModel, getSkillToolModel } from './tool-model';
+import { DICTATION_POLISH_INSTRUCTIONS, dictationPolishInput, dictationPolishOutput } from './dictationPolish';
 import {
     contextLimitKey,
     effectiveContextWindow,
@@ -9284,6 +9285,7 @@ export class APIServer {
         // Speech input through the cloud provider picked in Settings → Speech Input
         // (electron/speech): the recording as the body, ?language= (default whisper.language).
         this.app.post('/api/speech/transcribe', express.raw({ type: () => true, limit: '25mb' }), this.transcribeSpeech.bind(this));
+        this.app.post('/api/dictation/polish', this.polishDictation.bind(this));
 
         // Bun sandbox routes
         this.app.get('/api/bun/status', this.getBunStatus.bind(this));
@@ -38810,6 +38812,33 @@ ${memoryList}`;
         } catch (error: any) {
             console.error('Error dropping stash:', error);
             res.status(500).json({ error: error.message || 'Failed to drop stash' });
+        }
+    }
+
+    /**
+     * The phone's hold-to-talk Polish: what was said, cleaned up by the
+     * tool model (dictationPolish.ts) before it goes into the field.
+     */
+    private async polishDictation(req: express.Request, res: express.Response) {
+        const text = dictationPolishInput(req.body);
+        if (!text) return res.status(400).json({ error: 'text is required' });
+        try {
+            const toolModelResult = await getEffectiveToolModel();
+            const parsed = toolModelResult.model ? parseModelString(toolModelResult.model) : null;
+            const aiModel = parsed ? await getAIModelByProviderId(parsed.providerId, parsed.modelId) : null;
+            if (!aiModel) {
+                return res.status(400).json({ error: 'No tool model configured. Please configure a model in settings.' });
+            }
+            const result = await generateText({
+                model: aiModel,
+                instructions: DICTATION_POLISH_INSTRUCTIONS,
+                messages: [{ role: 'user', content: text }],
+                abortSignal: AbortSignal.timeout(45_000),
+            });
+            res.json({ text: dictationPolishOutput(result.text, text) });
+        } catch (error: any) {
+            console.error('Error polishing dictation:', error);
+            res.status(500).json({ error: error?.message || 'Failed to polish' });
         }
     }
 

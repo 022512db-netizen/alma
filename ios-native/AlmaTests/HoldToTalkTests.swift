@@ -63,4 +63,51 @@ final class HoldToTalkTests: XCTestCase {
         XCTAssertEqual(aim(cancel.maxX + 2, cancel.midY), .cancelButton)
         XCTAssertEqual(aim(edit.minX - 2, edit.midY), .editButton)
     }
+
+    // The semicircle panel (Discord: Alex): Cancel, Edit, Polish over a
+    // semicircle that rises under the finger, on an iPhone 17 Pro (402 wide).
+    private let pCancel = CGRect(x: 47, y: 560, width: 64, height: 64)
+    private let pEdit = CGRect(x: 169, y: 560, width: 64, height: 64)
+    private let pPolish = CGRect(x: 291, y: 560, width: 64, height: 64)
+    /// The whole ellipse; its top half shows, 210 tall, above the bottom edge (874).
+    private let arc = CGRect(x: -40, y: 664, width: 482, height: 420)
+
+    private func panelAim(_ x: CGFloat, _ y: CGFloat, from start: CGPoint = CGPoint(x: 201, y: 830)) -> HoldToTalk.Aim {
+        HoldToTalk.aim(at: CGPoint(x: x, y: y), translation: CGSize(width: x - start.x, height: y - start.y),
+                       cancel: pCancel, edit: pEdit, polish: pPolish, arc: arc)
+    }
+
+    func testThePanelsThreeButtons() {
+        XCTAssertEqual(panelAim(pCancel.midX, pCancel.midY), .cancelButton)
+        XCTAssertEqual(panelAim(pEdit.midX, pEdit.midY), .editButton)
+        XCTAssertEqual(panelAim(pPolish.midX, pPolish.midY), .polishButton)
+        XCTAssertTrue(HoldToTalk.Aim.polishButton.onButton)
+        XCTAssertFalse(HoldToTalk.Aim.polishButton.cancels)
+    }
+
+    func testLetGoOnPolishPolishes() {
+        XCTAssertEqual(HoldToTalk.outcome(holding: true, heldFor: 3, aim: .polishButton), .polish)
+        XCTAssertEqual(HoldToTalk.outcome(holding: true, heldFor: 0.3, aim: .polishButton), .tooShort)
+    }
+
+    func testInsideTheSemicircleLettingGoSends() {
+        XCTAssertEqual(panelAim(201, 830), .none, "where the finger went down")
+        XCTAssertEqual(panelAim(201, 700), .none, "slid up 130, still in the semicircle")
+        XCTAssertEqual(panelAim(60, 860), .none, "low on the left, still in it")
+    }
+
+    func testOutOfTheSemicircleAndOffTheButtonsCancels() {
+        XCTAssertEqual(panelAim(201, 400), .slideCancel, "above the buttons")
+        XCTAssertEqual(panelAim(10, 680), .slideCancel, "out past the semicircle's shoulder")
+        // Started above it (the keyboard was up): a small move is not a cancel.
+        XCTAssertEqual(panelAim(201, 470, from: CGPoint(x: 201, y: 500)), .none)
+    }
+
+    func testTheCoyoteRemembersPolish() {
+        var c = HoldToTalk.AimCoyote()
+        let t = Date()
+        c.record(.polishButton, now: t)
+        XCTAssertEqual(c.resolve(.none, now: t.addingTimeInterval(0.05)), .polishButton)
+        XCTAssertEqual(c.resolve(.none, now: t.addingTimeInterval(0.5)), .none)
+    }
 }

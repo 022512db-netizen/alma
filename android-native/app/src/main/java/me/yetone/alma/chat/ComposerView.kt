@@ -295,7 +295,10 @@ fun ComposerView(model: ThreadModel, more: List<MenuItem> = emptyList()) {
     var holdStartedAt by remember { mutableStateOf(0L) }
     var holdAim by remember { mutableStateOf(HoldToTalk.Aim.None) }
     val holdAimCoyote = remember { HoldToTalk.AimCoyote() }
-    var holdButtons by remember { mutableStateOf<Pair<androidx.compose.ui.geometry.Rect, androidx.compose.ui.geometry.Rect>?>(null) }
+    val holdTargets = remember { HoldToTalkTargets() }
+    // Polish at work on the words said (shown in the panel till it answers).
+    var holdPolishing by remember { mutableStateOf(false) }
+    var holdSettled by remember { mutableStateOf<String?>(null) }
     var holdNote by remember { mutableStateOf<String?>(null) }
     // The hold is owned by the zone over the resting field (the focused
     // field's long press selects text, never talks).
@@ -656,7 +659,8 @@ fun ComposerView(model: ThreadModel, more: List<MenuItem> = emptyList()) {
         holdNote = null
         holdAim = HoldToTalk.Aim.None
         holdAimCoyote.reset()
-        holdButtons = null
+        holdPolishing = false
+        holdSettled = null
         holdStartedAt = android.os.SystemClock.uptimeMillis()
         holdByZone = byZone
         hold = HoldPhase.Recording
@@ -667,7 +671,10 @@ fun ComposerView(model: ThreadModel, more: List<MenuItem> = emptyList()) {
     fun aimHold(finger: androidx.compose.ui.geometry.Offset, dy: Float) {
         if (hold != HoldPhase.Recording) return
         val aim = with(density) {
-            HoldToTalk.aim(finger, dy, HoldToTalk.CANCEL_DISTANCE_DP.dp.toPx(), holdButtons?.first, holdButtons?.second, 8.dp.toPx())
+            HoldToTalk.aim(
+                finger, dy, HoldToTalk.CANCEL_DISTANCE_DP.dp.toPx(), holdTargets.cancel, holdTargets.edit, 8.dp.toPx(),
+                polishButton = holdTargets.polish, arc = holdTargets.arc,
+            )
         }
         holdAimCoyote.record(aim)
         if (aim == holdAim) return
@@ -675,8 +682,11 @@ fun ComposerView(model: ThreadModel, more: List<MenuItem> = emptyList()) {
         if (aim.onButton) Haptics.impact(Haptics.Impact.Rigid) else Haptics.selection()
     }
 
-    /** The words heard, put after what was typed. */
+    /** The words heard, put after what was typed. Said again just after
+     *  sending the same, they are new words, not the keyboard putting the
+     *  sent message back: the echo guard stands down. */
     fun withHeard(words: String): String {
+        justSent = null
         val typed = text.trim()
         return if (typed.isEmpty()) words else text + (if (text.last().isWhitespace()) "" else " ") + words
     }
@@ -729,6 +739,44 @@ fun ComposerView(model: ThreadModel, more: List<MenuItem> = emptyList()) {
         if (intent.action == me.yetone.alma.app.PendingShortcut.Action.VoiceChat) listenForShortcut(shortcutLifecycle)
     }
 
+    /** The words as the panel's Polish left them (null: it couldn't; the
+     *  words as said) go into the field to look over, as Edit puts them. */
+    fun placePolished(polished: String?) {
+        if (hold != HoldPhase.Sending || !holdPolishing) return
+        val words = holdSettled ?: return
+        holdPolishing = false
+        holdSettled = null
+        hold = null
+        text = withHeard(polished ?: words)
+        heldWords = true
+        runCatching { focusRequester.requestFocus() }
+        if (polished == null) {
+            Haptics.notify(Haptics.Notify.Warning)
+            holdNote = HoldToTalk.Words.polishFailed
+        }
+    }
+
+    /** Let go on Polish: the computer's model cleans the words up
+     *  (POST /api/dictation/polish), the panel saying so; a tap on it, 20s
+     *  or a Mac without it puts the words in as said. */
+    fun polishHold() {
+        Haptics.selection()
+        hold = HoldPhase.Sending
+        scope.launch {
+            val words = dictation.finish()
+            dictation.takeRecording()?.file?.delete()
+            if (hold != HoldPhase.Sending) return@launch
+            if (words.isEmpty()) { hold = null; return@launch }
+            holdSettled = words
+            holdPolishing = true
+            val api = app.api
+            val polished = if (api == null) null else kotlinx.coroutines.withTimeoutOrNull(20_000) {
+                runCatching { api.polishDictation(words) }.getOrNull()
+            }
+            placePolished(polished?.trim()?.takeIf { it.isNotEmpty() })
+        }
+    }
+
     fun endHold() {
         if (hold != HoldPhase.Recording) return
         val finalAim = holdAimCoyote.resolve(holdAim)
@@ -776,6 +824,7 @@ fun ComposerView(model: ThreadModel, more: List<MenuItem> = emptyList()) {
                     runCatching { focusRequester.requestFocus() }
                 }
             }
+            HoldToTalk.Outcome.Polish -> polishHold()
             HoldToTalk.Outcome.Cancel -> {
                 Haptics.selection()
                 dictation.cancel()
@@ -1146,13 +1195,11 @@ fun ComposerView(model: ThreadModel, more: List<MenuItem> = emptyList()) {
                 attachments.forEach { a -> AttachmentThumb(a, lightbox) { remove(a) } }
             }
         }
-        AnimatedVisibility(hold != null, enter = enterBottom, exit = exitBottom) {
-            HoldToTalkCard(
-                dictation, holdAim, sending = hold == HoldPhase.Sending,
-                onButtons = { c, e -> holdButtons = c to e },
-                modifier = Modifier.padding(horizontal = Theme.Spacing.gutter),
-            )
-        }
+        HoldToTalkPanel(
+            active = hold != null, dictation = dictation, aim = holdAim,
+            sending = hold == HoldPhase.Sending, polishing = holdPolishing, settledWords = holdSettled,
+            targets = holdTargets, onSkipPolish = { placePolished(null) },
+        )
         AnimatedVisibility(handsFree && hold == null && dictation.state != me.yetone.alma.artifacts.Dictation.State.Idle, enter = enterBottom, exit = exitBottom) {
             me.yetone.alma.artifacts.DictationPill(
                 dictation,

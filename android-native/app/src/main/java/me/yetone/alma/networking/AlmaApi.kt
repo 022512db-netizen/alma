@@ -391,6 +391,11 @@ class AlmaApi(val backend: Backend, val scope: String? = null, disk: DiskCache? 
         return check(backend.get(path)).json?.get("results")?.array.orEmpty().mapNotNull { ReferenceCandidate.from(it) }
     }
 
+    /** The words of a hold to talk, cleaned up by the Mac's tool model
+     *  (misheard words, punctuation, filler); 404 on a Mac without it. */
+    suspend fun polishDictation(text: String): String =
+        check(backend.post("/api/dictation/polish", JsonValue.of("text" to text))).json?.get("text")?.string.orEmpty()
+
     suspend fun compactThread(id: String, model: String?): CompactResult {
         val body = if (model != null) JsonValue.of("model" to model) else JsonValue.Obj(emptyMap())
         return CompactResult.from(check(backend.post("/api/threads/$id/compact", body)).json)

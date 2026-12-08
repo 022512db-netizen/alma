@@ -1,9 +1,12 @@
 // Hold to talk, as in WeChat: press and hold the composer's field, speak,
-// let go and the words are sent. Slide up before letting go to throw the
-// recording away. While still talking, the card above has Cancel and Edit:
+// let go and the words are sent. While held, the screen dims and blurs
+// and a semicircle rises from the bottom under the finger, with Cancel,
+// Edit and Polish above it and the words above them (HoldToTalkPanel):
 // slide the holding finger onto one and let go there, or press it with a
-// second finger. Edit stops and puts the words in the field to correct
-// first. A quick tap is an ordinary tap on the field; a hold let go
+// second finger; slid up out of the semicircle, letting go cancels. Edit
+// stops and puts the words in the field to correct first; Polish has the
+// computer's model clean them up (POST /api/dictation/polish) and puts
+// that in the field. A quick tap is an ordinary tap on the field; a hold let go
 // too soon was a slip and does nothing. VoiceOver
 // gets the field's Dictate action instead, the review-first dictation pill
 // (the words land in the field): holding is no gesture for a screen reader.
@@ -43,9 +46,11 @@ enum HoldToTalk {
         case cancelButton
         /// On the card's Edit.
         case editButton
+        /// On the card's Polish.
+        case polishButton
 
         var cancels: Bool { self == .slideCancel || self == .cancelButton }
-        var onButton: Bool { self == .cancelButton || self == .editButton }
+        var onButton: Bool { self == .cancelButton || self == .editButton || self == .polishButton }
     }
 
     enum Outcome: Equatable {
@@ -57,6 +62,8 @@ enum HoldToTalk {
         case cancel
         /// Let go on Edit: the words go into the field.
         case edit
+        /// Let go on Polish: the words, cleaned up, go into the field.
+        case polish
         /// Let go: the words are sent.
         case send
     }
@@ -72,17 +79,25 @@ enum HoldToTalk {
                              dy: -(max(0, (minimumTarget - frame.height) / 2) + targetSlop))
     }
 
-    /// The buttons first (the nearer one where their areas meet), then the
-    /// slide up. `point` and the frames are in window points.
-    static func aim(at point: CGPoint, translation: CGSize, cancel: CGRect, edit: CGRect) -> Aim {
-        let onCancel = hitArea(cancel).contains(point), onEdit = hitArea(edit).contains(point)
-        if onCancel && onEdit {
-            func d(_ r: CGRect) -> CGFloat { hypot(point.x - r.midX, point.y - r.midY) }
-            return d(cancel) <= d(edit) ? .cancelButton : .editButton
-        }
-        if onCancel { return .cancelButton }
-        if onEdit { return .editButton }
-        return inCancelZone(translation) ? .slideCancel : .none
+    /// The buttons first (the nearest one where their areas meet), then the
+    /// slide up: past `cancelDistance` and out of the semicircle (`arc`, the
+    /// whole ellipse it is the top of; null: anywhere). `point` and the
+    /// frames are in window points.
+    static func aim(at point: CGPoint, translation: CGSize, cancel: CGRect, edit: CGRect,
+                    polish: CGRect = .null, arc: CGRect = .null) -> Aim {
+        func d(_ r: CGRect) -> CGFloat { hypot(point.x - r.midX, point.y - r.midY) }
+        let hit = [(Aim.cancelButton, cancel), (.editButton, edit), (.polishButton, polish)]
+            .filter { hitArea($0.1).contains(point) }
+            .min { d($0.1) < d($1.1) }
+        if let hit { return hit.0 }
+        return inCancelZone(translation) && !inEllipse(arc, point) ? .slideCancel : .none
+    }
+
+    /// Inside the ellipse drawn in `frame`; never when it is null.
+    static func inEllipse(_ frame: CGRect, _ p: CGPoint) -> Bool {
+        guard !frame.isNull, frame.width > 0, frame.height > 0 else { return false }
+        let x = (p.x - frame.midX) / (frame.width / 2), y = (p.y - frame.midY) / (frame.height / 2)
+        return x * x + y * y <= 1
     }
 
     /// Coyote time for button aims on lift-off: if the holding thumb drifted
@@ -126,18 +141,27 @@ enum HoldToTalk {
         guard holding else { return .tap }
         if aim.cancels { return .cancel }
         if heldFor < minimumHold { return .tooShort }
-        return aim == .editButton ? .edit : .send
+        switch aim {
+        case .editButton: return .edit
+        case .polishButton: return .polish
+        default: return .send
+        }
     }
 }
 
-/// Where the card's Cancel and Edit are while it shows: their own views,
-/// measured in the window when the holding finger moves.
+/// Where the panel's Cancel, Edit, Polish and semicircle are while it
+/// shows: their own views, measured in the window when the holding finger
+/// moves. The panel has a window of its own over the app's, the same size
+/// and place, so its points are the app window's.
 @MainActor enum HoldToTalkTargets {
     static weak var cancel: UIView?
     static weak var edit: UIView?
+    static weak var polish: UIView?
+    static weak var arc: UIView?
 
     static func aim(at point: CGPoint, translation: CGSize) -> HoldToTalk.Aim {
-        HoldToTalk.aim(at: point, translation: translation, cancel: frame(cancel), edit: frame(edit))
+        HoldToTalk.aim(at: point, translation: translation, cancel: frame(cancel), edit: frame(edit),
+                       polish: frame(polish), arc: frame(arc))
     }
 
     private static func frame(_ v: UIView?) -> CGRect {
@@ -345,15 +369,19 @@ enum HoldToTalkWords {
     static var release: String { zh ? "松开 发送" : "Release to send" }
     static var releaseToCancel: String { zh ? "松开 取消" : "Release to cancel" }
     static var releaseToEdit: String { zh ? "松开 编辑" : "Release to edit" }
+    static var releaseToPolish: String { zh ? "松开 润色" : "Release to polish" }
     static var cancel: String { zh ? "取消" : "Cancel" }
     static var edit: String { zh ? "编辑" : "Edit" }
+    static var polish: String { zh ? "润色" : "Polish" }
+    static var polishing: String { zh ? "正在润色…" : "Polishing…" }
+    static var polishFailed: String { zh ? "没能润色，放入的是原话" : "Couldn't polish; these are your own words" }
     static var starting: String { zh ? "正在准备…" : "Starting…" }
     static var listening: String { zh ? "正在听…" : "Listening…" }
     static var sending: String { zh ? "正在识别…" : "Finishing…" }
 }
 
 /// In the field's place while the finger is down: the level and how long it
-/// has been. The words are in the card above (`HoldToTalkCard`).
+/// has been. The words are in the panel over the screen (`HoldToTalkPanel`).
 struct HoldToTalkStrip: View {
     let dictation: Dictation
     let startedAt: Date
@@ -379,154 +407,334 @@ struct HoldToTalkStrip: View {
     }
 }
 
-/// Above the field while the finger is down, as in WeChat: the composer
-/// grows upward and this fills the new part — a line saying what letting
-/// go will do (send, or cancel), Cancel and Edit, then the words as
-/// they arrive. It has no glass, edge or
-/// shadow of its own: the composer's glass runs up behind it
-/// (ComposerView), so field and words read as one panel. Only the two
-/// buttons take part: the holding finger slid onto one (`aim`), or another
-/// finger pressing it.
-struct HoldToTalkCard: View {
-    let dictation: Dictation
+/// What the hold-to-talk panel shows, written by the composer
+/// (`HoldToTalkPanelAnchor`).
+@MainActor @Observable final class HoldToTalkPanelState {
+    var shown = false
+    var aim = HoldToTalk.Aim.none
+    /// Let go: the last words are being settled, then sent or placed.
+    var sending = false
+    var polishing = false
+    /// The words once listening stopped (`Dictation` clears its own), shown
+    /// while Polish works on them.
+    var settledWords: String?
+    /// The app window's bottom safe area: the semicircle sits on the home
+    /// indicator's strip.
+    var bottomInset: CGFloat = 0
+    var topInset: CGFloat = 0
+}
+
+/// Puts the panel up while `active`, in a window over the app's own, so the
+/// dim and blur cover the whole screen, the composer under the finger
+/// included. The holding finger's touch stays with the app's window (a
+/// touch belongs to the window it began in); a second finger lands on the
+/// panel's and can press its buttons.
+struct HoldToTalkPanelAnchor: UIViewRepresentable {
+    let active: Bool
     let aim: HoldToTalk.Aim
     let sending: Bool
+    let polishing: Bool
+    let settledWords: String?
+    let dictation: Dictation
     let onCancel: () -> Void
     let onEdit: () -> Void
+    let onPolish: () -> Void
+    let onSkipPolish: () -> Void
 
-    /// The words show their last three lines; older ones fade out at the top.
-    private static let leading: CGFloat = 4
-    @State private var wordsHeight: CGFloat = 0
-    /// One line of the words' font, measured: the window is exactly three
-    /// lines tall, so no line shows cut in half.
-    @State private var lineHeight: CGFloat = 22
-    private var window: CGFloat { lineHeight * 3 + Self.leading * 2 }
+    func makeCoordinator() -> HoldToTalkPanelPresenter { HoldToTalkPanelPresenter() }
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
-                HStack(spacing: 6) {
-                    if showsDot {
-                        ListeningDot(tint: cancelArmed ? Theme.Personal.muted : Theme.accent, breathing: !cancelArmed)
-                            .transition(.opacity)
-                    }
-                    Text(status)
-                        .foregroundStyle(aim == .none ? Theme.Personal.muted : Theme.Personal.ink)
-                        .contentTransition(.opacity)
-                }
-                .font(.caption2.weight(.medium))
-                .tracking(0.6)
-                .allowsHitTesting(false)
-                Spacer(minLength: 0)
-                if !sending {
-                    HStack(spacing: 6) {
-                        CardButton(title: HoldToTalkWords.cancel, id: "holdToTalkCancel", target: .cancelButton,
-                                   armed: aim == .cancelButton, action: onCancel)
-                        CardButton(title: HoldToTalkWords.edit, id: "holdToTalkEdit", target: .editButton,
-                                   armed: aim == .editButton, action: onEdit)
-                    }
-                    .transition(.opacity)
-                }
-            }
-            if let words {
-                words
-                    .font(.message)
-                    .lineSpacing(Self.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { wordsHeight = $0 }
-                    .frame(height: min(max(wordsHeight, lineHeight), window), alignment: .bottom)
-                    .clipped()
-                    .mask {
-                        if wordsHeight > window + 1 {
-                            // The oldest of the three lines fades out.
-                            LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.5)],
-                                           startPoint: .top, endPoint: .bottom)
-                        } else {
-                            Color.black
-                        }
-                    }
-                    .transition(.opacity)
-                    .allowsHitTesting(false)
-            }
-        }
-        .background {
-            Text("字").font(.message).hidden()
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { lineHeight = $0 }
-        }
-        .padding(.horizontal, 20)
-        .padding(.top, 14)
-        .padding(.bottom, 10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .overlay(alignment: .bottom) {
-            // The seam with the field below.
-            Rectangle()
-                .fill(Theme.Personal.hairline)
-                .frame(height: 0.5)
-                .padding(.horizontal, 14)
-        }
-        .animation(Motion.snappy, value: aim)
-        .animation(.easeOut(duration: 0.15), value: dictation.transcript)
-        .animation(Motion.snappy, value: sending)
-        .accessibilityElement(children: .contain)
-        .accessibilityAddTraits(.updatesFrequently)
-        .accessibilityIdentifier("holdToTalkCard")
+    func makeUIView(context: Context) -> UIView {
+        let v = UIView()
+        v.isUserInteractionEnabled = false
+        v.isAccessibilityElement = false
+        return v
     }
 
-    /// The microphone is open: not finishing, not failed.
-    private var showsDot: Bool {
-        if sending { return false }
-        if case .failed = dictation.state { return false }
-        return true
-    }
-
-    private var cancelArmed: Bool { aim.cancels }
-
-    private var status: String {
-        if sending { return HoldToTalkWords.sending }
-        if cancelArmed { return HoldToTalkWords.releaseToCancel }
-        if aim == .editButton { return HoldToTalkWords.releaseToEdit }
-        if dictation.state == .starting { return HoldToTalkWords.starting }
-        return dictation.transcript.isEmpty ? HoldToTalkWords.listening : HoldToTalkWords.release
-    }
-
-    private var words: Text? {
-        if case .failed(let message) = dictation.state {
-            return Text(message).foregroundStyle(Theme.Text.destructive)
+    func updateUIView(_ v: UIView, context: Context) {
+        let p = context.coordinator
+        p.state.aim = aim
+        p.state.sending = sending
+        p.state.polishing = polishing
+        p.state.settledWords = settledWords
+        p.actions = .init(cancel: onCancel, edit: onEdit, polish: onPolish, skipPolish: onSkipPolish)
+        // Not inside SwiftUI's update: a window made here would lay out in it.
+        DispatchQueue.main.async { [weak v] in
+            if active, let v { p.present(from: v, dictation: dictation) } else { p.dismiss() }
         }
-        guard !dictation.transcript.isEmpty else { return nil }
-        return Text(dictation.transcript)
-            .foregroundStyle(cancelArmed ? Theme.Personal.muted : Theme.Personal.ink)
+    }
+
+    static func dismantleUIView(_ v: UIView, coordinator: HoldToTalkPanelPresenter) {
+        coordinator.dismiss(animated: false)
     }
 }
 
-/// Cancel or Edit in the card: a small capsule. The holding finger slid
-/// onto it arms it (an ink capsule, as the primary button, a size up) and
-/// letting go there does it; a second finger can also press it. The card
-/// hangs above the composer's band, outside its frame, where SwiftUI never
-/// sees a touch: the press is taken from the window instead (`WindowTap`),
-/// which also gets it while another finger is down, and whose view is the
-/// one the holding finger is measured against (`HoldToTalkTargets`).
-private struct CardButton: View {
+@MainActor final class HoldToTalkPanelPresenter {
+    struct Actions {
+        var cancel: () -> Void = {}
+        var edit: () -> Void = {}
+        var polish: () -> Void = {}
+        var skipPolish: () -> Void = {}
+    }
+
+    let state = HoldToTalkPanelState()
+    var actions = Actions()
+    private var window: UIWindow?
+    private var removal: DispatchWorkItem?
+
+    func present(from view: UIView, dictation: Dictation) {
+        if let window {
+            // Held again while the last one was fading out.
+            guard !state.shown else { return }
+            removal?.cancel()
+            removal = nil
+            window.isUserInteractionEnabled = true
+            state.shown = true
+            return
+        }
+        guard let host = view.window, let scene = host.windowScene else { return }
+        state.bottomInset = host.safeAreaInsets.bottom
+        state.topInset = host.safeAreaInsets.top
+        let panel = HoldToTalkPanel(state: state, dictation: dictation,
+                                    onCancel: { [weak self] in self?.actions.cancel() },
+                                    onEdit: { [weak self] in self?.actions.edit() },
+                                    onPolish: { [weak self] in self?.actions.polish() },
+                                    onSkipPolish: { [weak self] in self?.actions.skipPolish() })
+        let controller = UIHostingController(rootView: panel)
+        controller.view.backgroundColor = .clear
+        let window = UIWindow(windowScene: scene)
+        window.frame = host.frame
+        window.windowLevel = host.windowLevel + 1
+        window.backgroundColor = .clear
+        window.overrideUserInterfaceStyle = host.overrideUserInterfaceStyle
+        window.tintColor = host.tintColor
+        window.rootViewController = controller
+        window.isHidden = false
+        self.window = window
+        // A frame later, so the rise and the fade are seen.
+        DispatchQueue.main.async { [weak self] in self?.state.shown = true }
+    }
+
+    func dismiss(animated: Bool = true) {
+        guard let window else { return }
+        guard state.shown || !animated else { return }
+        state.shown = false
+        window.isUserInteractionEnabled = false
+        removal?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            window.isHidden = true
+            window.rootViewController = nil
+            if self?.window === window { self?.window = nil }
+            self?.removal = nil
+        }
+        removal = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + (animated ? HoldToTalkPanel.exit : 0), execute: work)
+    }
+}
+
+/// The hold-to-talk panel, as Alex asked (Discord): the whole screen dims
+/// and blurs; a semicircle rises from the bottom under the finger (let go
+/// in it: send what was heard); above it Cancel, Edit and Polish, left to
+/// right (slide onto one and let go there); above them the words as they
+/// stream in. Monochrome: the semicircle is lit while letting go sends,
+/// and goes dark when the finger has left it.
+struct HoldToTalkPanel: View {
+    let state: HoldToTalkPanelState
+    let dictation: Dictation
+    let onCancel: () -> Void
+    let onEdit: () -> Void
+    let onPolish: () -> Void
+    /// A tap while Polish works: the words as said, now.
+    let onSkipPolish: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    static let enter = 0.28
+    static let exit = 0.18
+    private static let button: CGFloat = 64
+
+    private var aim: HoldToTalk.Aim { state.aim }
+    private var busy: Bool { state.sending || state.polishing }
+    /// Letting go here sends.
+    private var lit: Bool { aim == .none && !busy }
+
+    var body: some View {
+        GeometryReader { geo in
+            let w = geo.size.width
+            let dome = min(w * 0.42, 176) + state.bottomInset
+            ZStack(alignment: .bottom) {
+                backdrop
+                VStack(spacing: 0) {
+                    Spacer(minLength: state.topInset + 24)
+                    bubble
+                        .padding(.horizontal, 24)
+                        .opacity(state.shown ? 1 : 0)
+                        .scaleEffect(state.shown || reduceMotion ? 1 : 0.95, anchor: .bottom)
+                    buttons(width: w)
+                        .padding(.top, 28)
+                        .padding(.bottom, 22)
+                        .opacity(state.shown && !busy ? 1 : 0)
+                        .scaleEffect(state.shown || reduceMotion ? 1 : 0.95, anchor: .bottom)
+                    semicircle(width: w, height: dome)
+                        .offset(y: state.shown || reduceMotion ? 0 : dome)
+                        .opacity(state.shown ? 1 : 0)
+                }
+            }
+            .frame(width: w, height: geo.size.height)
+        }
+        .ignoresSafeArea()
+        .animation(state.shown ? .timingCurve(0.23, 1, 0.32, 1, duration: Self.enter) : .timingCurve(0.23, 1, 0.32, 1, duration: Self.exit),
+                   value: state.shown)
+        .animation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.18), value: aim)
+        .animation(.easeOut(duration: 0.15), value: busy)
+        .environment(\.colorScheme, .dark)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("holdToTalkPanel")
+    }
+
+    private var backdrop: some View {
+        ZStack {
+            Rectangle().fill(.ultraThinMaterial)
+            Color.black.opacity(0.42)
+        }
+        .ignoresSafeArea()
+        .opacity(state.shown ? 1 : 0)
+        .contentShape(Rectangle())
+        .onTapGesture { onSkipPolish() }
+        .allowsHitTesting(state.polishing)
+    }
+
+    // MARK: Words
+
+    private var words: String { state.settledWords ?? dictation.transcript }
+
+    private var bubble: some View {
+        Group {
+            if case .failed(let message) = dictation.state {
+                Text(message).foregroundStyle(Theme.Text.destructive)
+            } else if words.isEmpty {
+                Text(dictation.state == .starting ? HoldToTalkWords.starting : HoldToTalkWords.listening)
+                    .foregroundStyle(Color.black.opacity(0.45))
+            } else {
+                Text(words).foregroundStyle(Color.black.opacity(aim.cancels ? 0.4 : 0.88))
+            }
+        }
+        .font(.message)
+        .lineSpacing(4)
+        .lineLimit(9)
+        .truncationMode(.head)
+        .multilineTextAlignment(.leading)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.horizontal, 18)
+        .padding(.vertical, 14)
+        .frame(minWidth: 120, alignment: .leading)
+        .background(Color.white.opacity(aim.cancels ? 0.55 : 0.94), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .contentTransition(.opacity)
+        .animation(.easeOut(duration: 0.15), value: dictation.transcript)
+        .allowsHitTesting(false)
+        .accessibilityAddTraits(.updatesFrequently)
+        .accessibilityIdentifier("holdToTalkWords")
+    }
+
+    // MARK: Buttons
+
+    private func buttons(width: CGFloat) -> some View {
+        HStack(alignment: .top, spacing: 0) {
+            PanelButton(title: HoldToTalkWords.cancel, symbol: "xmark", id: "holdToTalkCancel",
+                        target: .cancelButton, armed: aim == .cancelButton, action: onCancel)
+                .frame(maxWidth: .infinity)
+            PanelButton(title: HoldToTalkWords.edit, symbol: "character.cursor.ibeam", id: "holdToTalkEdit",
+                        target: .editButton, armed: aim == .editButton, action: onEdit)
+                .frame(maxWidth: .infinity)
+            PanelButton(title: HoldToTalkWords.polish, symbol: "wand.and.stars", id: "holdToTalkPolish",
+                        target: .polishButton, armed: aim == .polishButton, action: onPolish)
+                .frame(maxWidth: .infinity)
+        }
+        .padding(.horizontal, max(12, width * 0.06))
+        .allowsHitTesting(!busy)
+    }
+
+    // MARK: Semicircle
+
+    private func semicircle(width w: CGFloat, height dome: CGFloat) -> some View {
+        ZStack(alignment: .top) {
+            Ellipse()
+                .fill(lit ? Color.white.opacity(0.94) : Color.white.opacity(0.14))
+                .frame(width: w * 1.3, height: dome * 2)
+                .background { ArcProbe() }
+            VStack(spacing: 10) {
+                Text(status)
+                    .font(.footnote.weight(.medium))
+                    .tracking(0.4)
+                    .foregroundStyle(lit ? Color.black.opacity(0.75) : Color.white.opacity(0.85))
+                    .contentTransition(.opacity)
+                LevelMeter(level: dictation.level, active: dictation.state == .listening && !busy && !aim.cancels,
+                           tint: lit ? Color.black.opacity(0.7) : Color.white.opacity(0.85))
+                    .scaleEffect(1.3)
+                    .frame(height: 24)
+            }
+            .padding(.top, max(28, (dome - state.bottomInset) * 0.34))
+        }
+        .frame(width: w, height: dome, alignment: .top)
+        .clipped()
+        .allowsHitTesting(false)
+    }
+
+    private var status: String {
+        if state.polishing { return HoldToTalkWords.polishing }
+        if state.sending { return HoldToTalkWords.sending }
+        switch aim {
+        case .slideCancel, .cancelButton: return HoldToTalkWords.releaseToCancel
+        case .editButton: return HoldToTalkWords.releaseToEdit
+        case .polishButton: return HoldToTalkWords.releaseToPolish
+        case .none: return dictation.state == .starting ? HoldToTalkWords.starting : HoldToTalkWords.release
+        }
+    }
+}
+
+/// Cancel, Edit or Polish: a round button with its name under it. The
+/// holding finger slid onto it lights it (white, a size up) and letting go
+/// there does it; a second finger can also press it, taken from the window
+/// (`WindowTap`), which is also the view the finger is measured against.
+private struct PanelButton: View {
     let title: String
+    let symbol: String
     let id: String
     let target: HoldToTalk.Aim
     let armed: Bool
     let action: () -> Void
 
     var body: some View {
-        Text(title)
-            .font(.footnote.weight(armed ? .semibold : .medium))
-            .foregroundStyle(armed ? Theme.Personal.onPrimary : Theme.Personal.ink)
-            .padding(.horizontal, 14)
-            .frame(minHeight: 30)
-            .background(armed ? AnyShapeStyle(Theme.Personal.primary) : AnyShapeStyle(Theme.Personal.ink.opacity(0.07)), in: Capsule())
-            .background { WindowTap(target: target, action: action) }
-            .scaleEffect(armed ? 1.12 : 1)
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isButton)
-            .accessibilityAction { action() }
-            .accessibilityIdentifier(id)
+        VStack(spacing: 8) {
+            Image(systemName: symbol)
+                .font(.system(size: 21, weight: armed ? .semibold : .regular))
+                .foregroundStyle(armed ? Color.black : Color.white)
+                .frame(width: 64, height: 64)
+                .background(armed ? Color.white : Color.white.opacity(0.14), in: Circle())
+                .background { WindowTap(target: target, action: action) }
+                .scaleEffect(armed ? 1.12 : 1)
+            Text(title)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(Color.white.opacity(armed ? 1 : 0.72))
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { action() }
+        .accessibilityIdentifier(id)
+    }
+}
+
+/// The semicircle's whole ellipse, for `HoldToTalkTargets.arc`.
+private struct ArcProbe: UIViewRepresentable {
+    func makeUIView(context: Context) -> UIView {
+        let v = UIView()
+        v.isUserInteractionEnabled = false
+        HoldToTalkTargets.arc = v
+        return v
+    }
+
+    func updateUIView(_ v: UIView, context: Context) { HoldToTalkTargets.arc = v }
+
+    static func dismantleUIView(_ v: UIView, coordinator: ()) {
+        if HoldToTalkTargets.arc === v { HoldToTalkTargets.arc = nil }
     }
 }
 
@@ -547,6 +755,7 @@ private struct WindowTap: UIViewRepresentable {
         switch target {
         case .cancelButton: HoldToTalkTargets.cancel = v
         case .editButton: HoldToTalkTargets.edit = v
+        case .polishButton: HoldToTalkTargets.polish = v
         default: break
         }
         return v
@@ -560,6 +769,7 @@ private struct WindowTap: UIViewRepresentable {
         coordinator.recognizer.view?.removeGestureRecognizer(coordinator.recognizer)
         if HoldToTalkTargets.cancel === v { HoldToTalkTargets.cancel = nil }
         if HoldToTalkTargets.edit === v { HoldToTalkTargets.edit = nil }
+        if HoldToTalkTargets.polish === v { HoldToTalkTargets.polish = nil }
     }
 
     final class Anchor: UIView {
@@ -595,26 +805,5 @@ private struct WindowTap: UIViewRepresentable {
         func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
 
         @objc private func fire() { action?() }
-    }
-}
-
-/// The status line's one ornament: a 6pt dot that breathes while the
-/// microphone is open. Still under Reduce Motion, and when told to rest.
-private struct ListeningDot: View {
-    let tint: Color
-    let breathing: Bool
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var dim = false
-
-    var body: some View {
-        Circle()
-            .fill(tint)
-            .frame(width: 6, height: 6)
-            .opacity(!reduceMotion && dim ? 0.35 : 1)
-            .animation(breathing && !reduceMotion ? .easeInOut(duration: 1.1).repeatForever(autoreverses: true) : .default, value: dim)
-            .onAppear { dim = breathing }
-            // A new value in a plain animation is what stops the repeat.
-            .onChange(of: breathing) { _, now in dim = now }
-            .accessibilityHidden(true)
     }
 }

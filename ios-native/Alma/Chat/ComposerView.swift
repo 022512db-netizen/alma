@@ -70,8 +70,10 @@ struct ComposerView: View {
     @State private var holdStartedAt = Date()
     /// Where the holding finger is: what letting go does (HoldToTalk.Aim).
     @State private var holdAim = HoldToTalk.Aim.none
-    /// How tall the hold-to-talk card is; the composer's glass grows up by it.
-    @State private var holdCardHeight: CGFloat = 0
+    /// Polish was let go on: the words are with the computer's model.
+    @State private var holdPolishing = false
+    /// The words once listening stopped, for the panel while Polish works.
+    @State private var holdSettled: String?
     @Namespace private var glassSpace
     /// The field holds words said by hold to talk and put there by Edit:
     /// when they are sent, the personal chat reads the reply out, as it
@@ -561,26 +563,14 @@ struct ComposerView: View {
         .composerGlassContainer(spacing: Self.blend)
         .padding(pieces ? 0 : 8)
         .frame(minHeight: pieces ? Self.pieceSize : 52)
-        .overlay(alignment: .top) {
-            ZStack(alignment: .bottom) {
-                if let hold {
-                    HoldToTalkCard(dictation: dictation, aim: holdAim, sending: hold == .sending,
-                                   onCancel: { endHold(.cancel) }, onEdit: editHold)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in
-                            withAnimation(Motion.snappy) { holdCardHeight = h }
-                        }
-                        .transition(.opacity)
-                }
-            }
-            .frame(height: holdLift, alignment: .bottom)
-            .clipped()
-            .frame(height: 0, alignment: .bottom)
+        .background {
+            HoldToTalkPanelAnchor(active: hold != nil, aim: holdAim, sending: hold == .sending, polishing: holdPolishing,
+                                  settledWords: holdSettled, dictation: dictation,
+                                  onCancel: { endHold(.cancel) }, onEdit: editHold, onPolish: polishHold,
+                                  onSkipPolish: { placePolished(nil) })
         }
-        .padding(.top, holdLift)
         .composerGlassPiece(RoundedRectangle(cornerRadius: barRadius, style: .continuous),
                             id: "bar", in: glassSpace, on: !pieces)
-        .padding(.top, -holdLift)
         .contentShape(RoundedRectangle(cornerRadius: barRadius, style: .continuous))
         .onTapGesture { focused = true }
         .overlay {
@@ -634,7 +624,10 @@ struct ComposerView: View {
             if !now { closeTrigger() }
         }
         .onChange(of: hold == nil) { _, ended in
-            if ended { holdCardHeight = 0 }
+            if ended {
+                holdPolishing = false
+                holdSettled = nil
+            }
         }
     }
 
@@ -1162,11 +1155,10 @@ struct ComposerView: View {
         Task { await dictation.start() }
     }
 
-    /// How far the composer's glass reaches above the field: the card's
-    /// height while held, nothing otherwise.
-    private var holdLift: CGFloat { hold == nil ? 0 : holdCardHeight }
-
     private func beginHold(byZone: Bool, byMic: Bool = false) {
+        // Words still settling or being polished keep the panel: a second
+        // press must not start over and drop them.
+        guard hold == nil else { return }
         Haptics.impact(.medium)
         holdByZone = byZone
         holdByMic = byMic
@@ -1175,6 +1167,8 @@ struct ComposerView: View {
         holdNoteTask?.cancel()
         holdNote = nil
         holdAim = .none
+        holdPolishing = false
+        holdSettled = nil
         holdStartedAt = Date()
         hold = .recording
         let record = recordsVoice
@@ -1239,6 +1233,8 @@ struct ComposerView: View {
             hold = nil
         case .edit:
             editHold()
+        case .polish:
+            polishHold()
         case .tooShort:
             // A slip: nothing happens.
             dictation.cancel()
@@ -1264,10 +1260,71 @@ struct ComposerView: View {
             guard hold == .sending else { return }
             hold = nil
             guard !words.isEmpty else { return }
+            // Said again just after sending the same: these words are new,
+            // not the keyboard putting the sent message back.
+            justSent = nil
             let typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
             setText(typed.isEmpty ? words : text + (text.last?.isWhitespace == true ? "" : " ") + words)
             heldWords = true
             focused = true
+        }
+    }
+
+    /// The panel's Polish: listening stops, the computer's model cleans the
+    /// words up (POST /api/dictation/polish), and they go into the field,
+    /// keyboard up, to look over before sending. A Mac that can't polish
+    /// (no tool model, older, out of reach) gets the words as said.
+    private func polishHold() {
+        guard hold == .recording else { return }
+        holdAim = .none
+        if case .failed = dictation.state {
+            hold = nil
+            return
+        }
+        Haptics.selection()
+        hold = .sending
+        Task {
+            let words = await dictation.finish()
+            guard hold == .sending else { return }
+            guard !words.isEmpty else {
+                hold = nil
+                return
+            }
+            holdSettled = words
+            holdPolishing = true
+            let api = app.api
+            // Never longer than this: then the words as said.
+            let polished: String? = await withTaskGroup(of: String?.self) { g in
+                g.addTask { try? await api?.polishDictation(words) }
+                g.addTask {
+                    try? await Task.sleep(for: .seconds(20))
+                    return nil
+                }
+                let first = await g.next() ?? nil
+                g.cancelAll()
+                return first
+            }
+            placePolished(polished)
+        }
+    }
+
+    /// Polish's answer into the field (nil: it failed, or a tap on the
+    /// panel skipped it — the words as said).
+    private func placePolished(_ polished: String?) {
+        guard hold == .sending, holdPolishing, let words = holdSettled else { return }
+        holdPolishing = false
+        holdSettled = nil
+        hold = nil
+        let cleaned = polished?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let out = cleaned.isEmpty ? words : cleaned
+        justSent = nil
+        let typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        setText(typed.isEmpty ? out : text + (text.last?.isWhitespace == true ? "" : " ") + out)
+        heldWords = true
+        focused = true
+        if cleaned.isEmpty {
+            Haptics.notify(.warning)
+            note(HoldToTalkWords.polishFailed, for: 3)
         }
     }
 
