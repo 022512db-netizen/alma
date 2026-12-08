@@ -22,7 +22,7 @@ import {
     type HerdrAppLayout,
 } from './core-snapshot';
 import { renderRepaintScreen } from './core-screen';
-import { looksLikeShellPrompt, shellQuestion } from './prompt';
+import { commandNotFound, looksLikeShellPrompt, shellQuestion } from './prompt';
 import {
     isPiAgent,
     ompActivatedIn,
@@ -2218,21 +2218,38 @@ export class HerdrCoreSource {
                 this.client.call('terminal.label', { terminal: pane, labels: { [SESSION_LABEL]: labelValue } }, 2_000).catch(() => {});
             }
         } else this.piLaunched.delete(pane);
+        // What the screen said before: a "command not found" already there is an older one.
+        const missingBefore = commandNotFound((await this.screenText(pane)) ?? '', kind).length;
         await this.client.type(pane, [kind, ...args].map(shellQuote).join(' ') + '\r', { cols: t.cols ?? 80, rows: t.rows ?? 24 });
         if (typeof params.name === 'string' && params.name) this.started.set(params.name, pane);
 
         const deadline = Date.now() + (Number(params.timeout_ms) || 30_000);
         let seenAt = 0;
-        while (Date.now() < deadline) {
+        for (let round = 1; Date.now() < deadline; round++) {
             await sleep(250);
             if (this.shellHidesChildren) await this.refreshProcesses();
             const now = await this.terminal(pane).catch(() => null);
-            if (!now || !this.agentOf(now)) continue;
+            if (!now || !this.agentOf(now)) {
+                // The shell has no such command (an agent this computer has, asked
+                // for on another machine): say so now, in its words, not in 30 s.
+                if (round % 4 === 0) {
+                    const missing = commandNotFound((await this.screenText(pane)) ?? '', kind);
+                    if (missing.length > missingBefore) throw new HerdrRpcError('agent_not_found', `${kind} isn't installed there: ${missing[missing.length - 1]}`);
+                }
+                continue;
+            }
             // Up once it reports a status, or after a moment if it never does.
             seenAt ||= Date.now();
             if (now.status?.state || Date.now() - seenAt > 2_500) return { agent: { name: params.name ?? null, pane_id: coreId(pane) } };
         }
-        throw new HerdrRpcError('timeout', `${kind} didn't start`);
+        const last = ((await this.screenText(pane)) ?? '').split(/\r?\n/).map(l => l.trim()).filter(Boolean).pop();
+        throw new HerdrRpcError('timeout', `${kind} didn't start` + (last ? `: ${last.slice(0, 200)}` : ''));
+    }
+
+    /** The pane's screen as text; null when it can't be read. */
+    private async screenText(pane: string): Promise<string | null> {
+        const r = (await this.client.call('terminal.read', { terminal: pane, lines: 0 }, 3_000).catch(() => null)) as { text?: string } | null;
+        return r ? (r.text ?? '') : null;
     }
 
     /**

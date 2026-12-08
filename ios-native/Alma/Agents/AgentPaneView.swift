@@ -83,6 +83,15 @@ struct AgentPaneView: View {
     var body: some View {
         content
             .leadHandOff(context: LeadContext.herdr(pane: paneID, scope: computer), isPresented: $handOffShown)
+            // The agent the tab was opened for didn't start (not installed
+            // on that machine…): say so rather than leave a bare shell.
+            .alert("Couldn't start the agent",
+                   isPresented: Binding(get: { agentsHere?.startFailures[paneID] != nil },
+                                        set: { if !$0 { agentsHere?.startFailures[paneID] = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(agentsHere?.startFailures[paneID] ?? "")
+            }
             #if DEBUG
             .task {
                 guard DevLeadFixture.switchesOn else { return }

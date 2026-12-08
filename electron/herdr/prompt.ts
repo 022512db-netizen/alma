@@ -82,6 +82,28 @@ export function shellQuestion(screen: string): string | null {
     return /(\[(y\/n|yes\/no)\]|\((y\/n|yes\/no)\))\s*[:?]?$/i.test(line) ? line : null;
 }
 
+/**
+ * The lines where the shell says it has no `command` ("zsh: command not
+ * found: pi", "pi: command not found", fish's "Unknown command",
+ * PowerShell's and cmd's "is not recognized"). A new tab on another machine
+ * offers the agents this one has, and one missing there sat 30 s before
+ * the phone gave up in silence.
+ */
+export function commandNotFound(screen: string, command: string): string[] {
+    const esc = command.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const said = [
+        new RegExp(`command not found:\\s*${esc}\\b`, 'i'),
+        new RegExp(`\\b${esc}:\\s*(command )?not found\\b`, 'i'),
+        new RegExp(`unknown command:?\\s*['"]?${esc}\\b`, 'i'),
+        new RegExp(`['"]${esc}['"] is not recognized`, 'i'),
+        new RegExp(`\\b${esc}\\b.*\\bis not recognized as (the name|an internal)`, 'i'),
+    ];
+    return screen
+        .split(/\r?\n/)
+        .map(l => l.trim())
+        .filter(r => r && said.some(re => re.test(r)));
+}
+
 /** Whether the bottom line ends like a shell's prompt (`%`, `$`, `❯`, `➜ dir`…). */
 export function looksLikeShellPrompt(screen: string): boolean {
     const line = lastLine(screen).trim();

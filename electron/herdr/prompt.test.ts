@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { looksLikeShellPrompt, permissionPrompt, shellQuestion, trustPrompt } from './prompt';
+import { commandNotFound, looksLikeShellPrompt, permissionPrompt, shellQuestion, trustPrompt } from './prompt';
 
 const screen = [
     '╭──────────────────────────────────────────────╮',
@@ -63,6 +63,18 @@ describe('trustPrompt', () => {
 });
 
 describe('a new shell', () => {
+    it('says it has no such agent, in its own words', () => {
+        expect(commandNotFound('yetone@mac2 ~ % pi\nzsh: command not found: pi\nyetone@mac2 ~ % ', 'pi')).toEqual(['zsh: command not found: pi']);
+        expect(commandNotFound('me@box:~$ codex\ncodex: command not found\nme@box:~$ ', 'codex')).toEqual(['codex: command not found']);
+        expect(commandNotFound('$ claude\nsh: 1: claude: not found\n$ ', 'claude')).toEqual(['sh: 1: claude: not found']);
+        expect(commandNotFound("> opencode\nfish: Unknown command: opencode\n> ", 'opencode')).toEqual(['fish: Unknown command: opencode']);
+        expect(commandNotFound("PS C:\\> pi\npi: The term 'pi' is not recognized as a name of a cmdlet, function, script file, or executable program.", 'pi')).toHaveLength(1);
+        expect(commandNotFound("C:\\>pi\n'pi' is not recognized as an internal or external command,", 'pi')).toHaveLength(1);
+        // Another command missing, or the agent itself saying "not found" about something else.
+        expect(commandNotFound('zsh: command not found: pip\n% ', 'pi')).toEqual([]);
+        expect(commandNotFound('% pi\n pi v1.8.0\n Warning: No models available', 'pi')).toEqual([]);
+    });
+
     it('asks a yes/no question its startup waits on', () => {
         expect(shellQuestion('Last login: Mon Nov  9\n[oh-my-zsh] Would you like to update? [Y/n] \n\n')).toBe('[oh-my-zsh] Would you like to update? [Y/n]');
         expect(shellQuestion('Continue? (y/n): ')).toBe('Continue? (y/n):');

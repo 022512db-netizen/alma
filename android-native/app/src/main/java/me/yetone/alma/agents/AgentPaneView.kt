@@ -469,6 +469,15 @@ fun AgentPaneView(paneID: String) {
                     onDismiss = { leadError = null },
                 )
             }
+            // The agent the tab was opened for didn't start (not installed
+            // on that machine…): say so rather than leave a bare shell.
+            agents?.startFailures?.get(paneID)?.let { message ->
+                me.yetone.alma.design.IosAlert(
+                    "Couldn't start the agent", message,
+                    listOf(me.yetone.alma.design.AlertButton("OK", me.yetone.alma.design.AlertButton.Role.Cancel)),
+                    onDismiss = { agents.startFailures.remove(paneID) },
+                )
+            }
             SimulatorLauncher(simulators)
             PRMergeDialog(agents, merging) { merging = it }
             if (handOff) {

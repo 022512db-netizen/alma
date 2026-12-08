@@ -97,6 +97,11 @@ final class AgentsModel {
     /// and the menus list every kind.
     private(set) var installed: Set<String>?
 
+    /// Why the agent a new tab asked for didn't start (pane → the
+    /// computer's words, e.g. it isn't installed on the machine the tab is
+    /// on), for its page to say instead of showing a bare shell.
+    var startFailures: [String: String] = [:]
+
     /// The agents for a New Tab or New Workspace menu: the installed ones,
     /// every kind when that isn't known (Discord: flyingcrp).
     var startable: [AgentKind] {
@@ -749,7 +754,8 @@ final class AgentsModel {
         let res = try await rpc("tab.create", params)
         guard let paneID = Self.first("pane_id", in: res) else { return nil }
         if let agent { start(agent, in: paneID) }
-        for _ in 0..<40 where snapshot.pane(paneID) == nil {
+        // A tab on another machine reaches the snapshot seconds later.
+        for _ in 0..<120 where snapshot.pane(paneID) == nil {
             try await Task.sleep(for: .milliseconds(100))
         }
         return paneID
@@ -768,7 +774,8 @@ final class AgentsModel {
         let res = try await rpc("workspace.create", params)
         guard let paneID = Self.first("pane_id", in: res) else { return nil }
         if let agent { start(agent, in: paneID) }
-        for _ in 0..<40 where snapshot.pane(paneID) == nil {
+        // A tab on another machine reaches the snapshot seconds later.
+        for _ in 0..<120 where snapshot.pane(paneID) == nil {
             try await Task.sleep(for: .milliseconds(100))
         }
         return paneID
@@ -842,6 +849,7 @@ final class AgentsModel {
                     // A question the shell's startup still waits on would take the typed command.
                     break
                 } catch {
+                    startFailures[paneID] = (error as? AgentError)?.message ?? error.localizedDescription
                     return
                 }
             }

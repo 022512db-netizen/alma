@@ -49,6 +49,10 @@ data class HerdrSetup(val phase: Phase, /** What went wrong with the last instal
 class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val cache: AgentCache? = null, /** The computer it drives. */ val pairingId: String? = null) {
     /** null until the Mac answers; false when its Alma has no herdr support. */
     var available by mutableStateOf<Boolean?>(null); private set
+    /** Why the agent a new tab asked for didn't start (pane → the
+     *  computer's words, e.g. it isn't installed on the machine the tab is
+     *  on), for its page to say instead of showing a bare shell. */
+    val startFailures = androidx.compose.runtime.mutableStateMapOf<String, String>()
     /** Whether herdr is running on the Mac. */
     var herdrOnline by mutableStateOf(true); private set
     /** Why herdr is down, as the Mac says it ("not installed", …). */
@@ -687,7 +691,8 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
         val res = rpc("tab.create", tabCreateParams(workspace, cwd, snapshot.workspace(workspace.id)?.worktreeOn ?: workspace.worktreeOn))
         val paneID = first("pane_id", res) ?: return null
         if (agent != null) start(agent, paneID)
-        for (i in 0 until 40) {
+        // A tab on another machine reaches the snapshot seconds later.
+        for (i in 0 until 120) {
             if (snapshot.pane(paneID) != null) break
             delay(100)
         }
@@ -705,7 +710,8 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
         val res = rpc("workspace.create", params)
         val paneID = first("pane_id", res) ?: return null
         if (agent != null) start(agent, paneID)
-        for (i in 0 until 40) {
+        // A tab on another machine reaches the snapshot seconds later.
+        for (i in 0 until 120) {
             if (snapshot.pane(paneID) != null) break
             delay(100)
         }
@@ -730,8 +736,10 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
                     if (shellNotReady(e) && attempt < 59) { delay(500); continue }
                     // A question the shell's startup still waits on would take the typed command.
                     if (lacksMethod(e) || (shellNotReady(e) && "the shell asks" !in e.message)) break
+                    startFailures[paneID] = e.message
                     return@launch
-                } catch (_: Throwable) {
+                } catch (e: Throwable) {
+                    startFailures[paneID] = e.message ?: e.toString()
                     return@launch
                 }
             }
