@@ -487,6 +487,7 @@ func (a *App) artGStatList(c *ui.Context, p *theme.Palette, s *artState, files [
 					ui.Text(fc, minus).Font(theme.FontMono).FontSize(textXs).LineHeight(lhXs).TextColor(artGRed500)
 				})
 			})
+			b.ContextMenu(func(m *ui.Menu) { artPathMenu(fc, m, s, f.path) })
 			if b.Clicked() {
 				st.detailJump = f.path
 			}

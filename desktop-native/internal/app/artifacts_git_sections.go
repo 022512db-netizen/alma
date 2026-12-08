@@ -331,6 +331,7 @@ func (a *App) artGFileItem(c *ui.Context, p *theme.Palette, s *artState, f api.A
 				ui.Text(c, dir).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(1).Shrink(1).MinWidth(0)
 			}
 		})
+		nb.ContextMenu(func(m *ui.Menu) { artPathMenu(c, m, s, f.Path) })
 		if nb.Clicked() {
 			ff := f
 			st.selFile = &ff

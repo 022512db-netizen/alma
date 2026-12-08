@@ -403,6 +403,7 @@ func (a *App) artDiffItem(c *ui.Context, p *theme.Palette, s *artState, f *artDi
 			b.Background(p.Muted.Alpha(0.3))
 		}
 		b.Transition(colorFade(hoverDuration))
+		b.ContextMenu(func(m *ui.Menu) { artPathMenu(c, m, s, f.path) })
 		b.Children(func() {
 			chev := artGIChevronRight
 			if open {
