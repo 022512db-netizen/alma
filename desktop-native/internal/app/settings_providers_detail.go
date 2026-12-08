@@ -425,7 +425,9 @@ func (a *App) provTypeFields(c *ui.Context, p *theme.Palette, st *provState, pro
 	baseField := func(label, ph, hint string) {
 		provField(c, p, "base-field", label, func() {
 			a.provBaseURLInput(c, p, st, prov, ph)
-			provHintText(c, p, hint)
+			if hint != "" { // Magpie's has none: an empty line would stand under it
+				provHintText(c, p, hint)
+			}
 		})
 	}
 	if d.id == "magpie" {

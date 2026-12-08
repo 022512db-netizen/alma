@@ -135,7 +135,7 @@ func (a *App) provKeyRoutesSave(st *provState, id string) {
 func (a *App) provKeyRoutesSection(c *ui.Context, p *theme.Palette, st *provState, prov *api.ProvConfig) {
 	id := prov.ID
 	open := provKeyRoutes.open[id]
-	ui.Column(c.Key("keyroutes-"+id)).Radius(swCardRadius).Border(1, p.Border).Clip().Margin(sgStackY, 0, sgStackY, 0).Children(func() {
+	ui.Column(c.Key("keyroutes-"+id)).Radius(swCardRadius).Border(1, p.Border).Clip().Children(func() {
 		title := provT("settings.providersUi.keyRoutes")
 		hdr := ui.ButtonBase(c.Key("kr-toggle")).Padding(sgListItemPad, sgStackY).AlignItems(ui.Center).Justify(ui.SpaceBetween).Label(title)
 		bg := p.Muted.Alpha(0.3)
