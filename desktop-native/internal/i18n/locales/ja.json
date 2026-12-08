@@ -3619,6 +3619,7 @@
                 "antigravityAcp": "Antigravity CLI（agy）の組み込み ACP サーバー——個人 Google アカウント向け Gemini CLI の後継",
                 "commandCodeAcp": "Command Code（Langbase）の組み込み ACP サーバー（`commandcode acp`）",
                 "codexAcp": "ACP プロトコル経由の OpenAI Codex CLI エージェント——ローカルプロセスを起動",
+                "piAcp": "pi-acp アダプター（`npm i -g pi-acp`）経由の pi コーディングエージェント——ローカルの pi を起動",
                 "ollama": "Ollama でオープンソース LLM をローカル実行",
                 "cloudflareAiGateway": "Cloudflare AI Gateway 経由でプロキシし、キャッシュ・レート制限・分析を利用"
             }

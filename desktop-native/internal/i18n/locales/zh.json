@@ -3666,6 +3666,7 @@
                 "antigravityAcp": "Antigravity CLI（agy）自带的 ACP 服务——个人 Google 账号下 Gemini CLI 的官方替代",
                 "commandCodeAcp": "Command Code（Langbase）自带的 ACP 服务（`commandcode acp`）",
                 "codexAcp": "经 ACP 协议的 OpenAI Codex CLI agent——启动本地 Codex 进程",
+                "piAcp": "经 pi-acp 适配器（`npm i -g pi-acp`）接入的 pi 编码 agent——启动本地 pi 进程",
                 "ollama": "用 Ollama 在本地运行开源大模型",
                 "cloudflareAiGateway": "通过 Cloudflare AI Gateway 代理 AI 服务商，获得缓存、限流与分析"
             }

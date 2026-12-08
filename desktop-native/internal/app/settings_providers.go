@@ -209,6 +209,7 @@ var provPredefined = []provDef{
 	{id: "gemini-acp", name: "Gemini CLI (ACP)", typ: "acp", descKey: "settings.providersUi.providerDescriptions.geminiAcp", acpCommand: "gemini", acpArgs: []string{"--experimental-acp"}, isACP: true},
 	{id: "antigravity-acp", name: "Antigravity CLI (ACP)", typ: "acp", descKey: "settings.providersUi.providerDescriptions.antigravityAcp", acpCommand: "agy", acpArgs: []string{"acp"}, isACP: true}, // agy 1.5.1+ serves ACP itself (Discord: 思维怪怪); older rows keep agy-acp
 	{id: "codex-acp", name: "Codex CLI (ACP)", typ: "acp", descKey: "settings.providersUi.providerDescriptions.codexAcp", acpCommand: "codex-acp", acpArgs: []string{}, isACP: true},
+	{id: "pi-acp", name: "Pi (ACP)", typ: "acp", descKey: "settings.providersUi.providerDescriptions.piAcp", acpCommand: "pi-acp", acpArgs: []string{}, isACP: true}, // pi through svkozak's pi-acp adapter (Discord: Nondirectional)
 	{id: "command-code-acp", name: "Command Code (ACP)", typ: "acp", descKey: "settings.providersUi.providerDescriptions.commandCodeAcp", acpCommand: "commandcode", acpArgs: []string{"acp"}, isACP: true}, // `cmd acp` is its own ACP server; "cmd" would be cmd.exe on Windows (Discord: ndemonctur)
 	{id: "volcengine", name: "Volcengine", typ: "volcengine", descKey: "providers.volcengine.description", baseURL: "https://ark.cn-beijing.volces.com/api/v3"},
 	{id: "ollama", name: "Ollama", typ: "ollama", descKey: "settings.providersUi.providerDescriptions.ollama", baseURL: "http://localhost:11434/v1", noAPIKey: true},

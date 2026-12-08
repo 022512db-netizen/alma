@@ -3667,6 +3667,7 @@
                 "antigravityAcp": "Antigravity CLI (agy) through its own ACP server - Google's successor to Gemini CLI for personal Google accounts",
                 "commandCodeAcp": "Command Code (Langbase) through its own ACP server (`commandcode acp`)",
                 "codexAcp": "OpenAI Codex CLI agent via ACP protocol - spawns local Codex process",
+                "piAcp": "pi coding agent through the pi-acp adapter (`npm i -g pi-acp`) - spawns local pi process",
                 "ollama": "Run open-source LLMs locally with Ollama",
                 "cloudflareAiGateway": "Proxy AI providers through Cloudflare AI Gateway for caching, rate limiting & analytics"
             }
