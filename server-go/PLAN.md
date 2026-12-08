@@ -22787,3 +22787,22 @@ a minute, and `Mirror`. Checks: the step-driven differential golden
 U+2028 lines, broken `C`/`I`/`K` lines, exec errors and odd copy answers,
 the path cache across ticks, an unreadable machine), and a race test of
 concurrent refreshes.
+
+## G71: core-screen.ts in Go (herdr)
+
+core-screen.ts in `internal/herdr/corescreen.go`: the redraw herdr-core
+sends on attach played onto a grid and written out as `pane.read`'s
+`ansi` text (`RenderRepaint`, `RenderRepaintScreen`: rows joined by `\n`,
+SGR colors, every other sequence gone; the cursor, mouse modes and the
+alternate screen). It works on UTF-16 units as Node does: CSI moves,
+erases and clears that spare history above the screen (`height`),
+charset and string sequences skipped, pending wrap, wide and joining
+characters (`ScreenCellWidth`, the table in `corescreen_width.go`
+generated from the TS function under Node 22 / Unicode 16), `rows` keeping
+the last rows. A row above the grid, which throws a TypeError in Node,
+is `ErrRepaint`. Known divergence: a surrogate pair split by a charset
+skip comes out as U+FFFD. Checks: the step-driven differential golden
+`TestCoreScreenGolden` against `electron/herdr/corescreen.golden.test.ts`
+(10 cases: core-screen.test.ts's inputs, the captured hc redraws with and
+without history, the width of every code point, and edge cases for SGR,
+cursor moves, erases, wrapping, alternate screens and kept rows).

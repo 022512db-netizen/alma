@@ -1,0 +1,1226 @@
+{
+ "cases": [
+  {
+   "name": "core-screen.test.ts",
+   "steps": [
+    {
+     "screen": {
+      "data": "\u0018\u001b[!p\u001b[?1049h\u001b[?25l\u001b[H\u001b[2J\u001b[1m\u001b[38;2;255;0;0mred\u001b[0m plain\r\n\u001b[48;5;236m bg \u001b[m\r\n\u001b[2;8H\u001b[>4;2m\u001b[=5;1u\u001b(B\u001b]2;title\u001b\\\u001b]7501;state=idle:app=claude-code\u001b\\",
+      "cols": 40,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "\u001b[1;38;2;0;0;0;48;5;0mx",
+      "cols": 10,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "\u001b[1m\u001b[0;32mx",
+      "cols": 10,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "\u001b[1m\u001b[;32mx",
+      "cols": 10,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "中文ab",
+      "cols": 10,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "中文\u001b[1;5Hx",
+      "cols": 10,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "👍🏽 é",
+      "cols": 10,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "abcd",
+      "cols": 4,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "abcde",
+      "cols": 4,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "abc中",
+      "cols": 4,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "hello\u001b[1;3H\u001b[K",
+      "cols": 10,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "hello\u001b[1;3H\u001b[1K",
+      "cols": 10,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "hello\u001b[1;2H\u001b[2X",
+      "cols": 10,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "a\r\nb\r\nc\u001b[2;1H\u001b[J",
+      "cols": 10,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "one\r\ntwo\r\nthree\r\nfour",
+      "cols": 10,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "one\r\ntwo\r\nthree\r\nfour",
+      "cols": 10,
+      "rows": 2,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "\u0018\u001b[!p\u001b[H\u001b[2J\u001b[31mh1\u001b[0m\r\n\u001b[32mh2\u001b[0m\r\n\n\n\u001b[H\u001b[2J\u001b[H\u001b[33ms1\u001b[0m\r\n\u001b[34ms2\u001b[0m\r\n\u001b[35ms3\u001b[0m\u001b[3;1H",
+      "cols": 20,
+      "rows": null,
+      "height": 3
+     }
+    },
+    {
+     "screen": {
+      "data": "h\r\na\r\nb\r\nc\u001b[9Ax\u001b[9By",
+      "cols": 10,
+      "rows": null,
+      "height": 3
+     }
+    },
+    {
+     "screen": {
+      "data": "h\r\na\r\nb\r\nc\u001b[?1049h\u001b[Happ\u001b[?1049l",
+      "cols": 10,
+      "rows": null,
+      "height": 3
+     }
+    },
+    {
+     "screen": {
+      "data": "\u001b[48;5;236m~/workspace/projects/magpie on main ⇣5759\u001b[0m\r\n$ claude\r\n\u001b[?1049h\u001b[!p\u001b[H⏺ hi\r\n\r\n❯ ",
+      "cols": 60,
+      "rows": 4,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "\u001b[48;5;236m~/workspace/projects/magpie on main ⇣5759\u001b[0m\r\n$ claude\r\n\u001b[?1049h\u001b[!p\u001b[H⏺ hi\r\n\r\n❯ \u001b[?1049lok",
+      "cols": 60,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "a\tb",
+      "cols": 20,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "ab\bc",
+      "cols": 10,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "x\u001b[3Cy\u001b[2Dz",
+      "cols": 10,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "a\u001b[2Bb\u001b[1Ac",
+      "cols": 10,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "$ omp\r\n\u001b[?1049h\u001b[H omp view",
+      "cols": 40,
+      "rows": 4,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "$ omp\r\n\u001b[?1049h\u001b[H omp\u001b[?1049l$ ",
+      "cols": 40,
+      "rows": 4,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "$ ls",
+      "cols": 40,
+      "rows": 4,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "\u001b[!p\u001b[H\u001b[2J$ ls\r\nfile\r\n$ \u001b[3;3H",
+      "cols": 40,
+      "rows": 24,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "\u001b[!p\u001b[?25lab",
+      "cols": 10,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "\u001b[?25l\u001b[?25hab",
+      "cols": 10,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "ab\u001b7\r\ncd\u001b8",
+      "cols": 10,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "ab\u001b[s\r\ncd\u001b[u",
+      "cols": 10,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "1\r\n2\r\n3\r\n4",
+      "cols": 10,
+      "rows": 2,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "\u001b[?1002h\u001b[?1006hhi",
+      "cols": 20,
+      "rows": 3,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "\u001b[?1000;1006h",
+      "cols": 20,
+      "rows": 3,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "\u001b[?1003h",
+      "cols": 20,
+      "rows": 3,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "\u001b[?9l\u001b[?1000l\u001b[?1002l\u001b[?1003l\u001b[?1002h",
+      "cols": 20,
+      "rows": 3,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "\u001b[?1002h\u001b[?1002l",
+      "cols": 20,
+      "rows": 3,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "plain",
+      "cols": 20,
+      "rows": 3,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "\u001b[?25;1000l",
+      "cols": 20,
+      "rows": 3,
+      "height": null
+     }
+    },
+    {
+     "width": [
+      20013,
+      769,
+      97
+     ]
+    }
+   ]
+  },
+  {
+   "name": "captured redraws",
+   "steps": [
+    {
+     "fixture": {
+      "file": "hc-windows/shell.json"
+     }
+    },
+    {
+     "fixture": {
+      "file": "hc-windows/claude.json"
+     }
+    },
+    {
+     "fixture": {
+      "file": "hc-windows/claude2.json"
+     }
+    },
+    {
+     "fixture": {
+      "file": "hc-altscreen/claude-over-prompts.json"
+     }
+    },
+    {
+     "fixture": {
+      "file": "hc-windows/shell.json",
+      "history": true
+     }
+    },
+    {
+     "fixture": {
+      "file": "hc-altscreen/claude-over-prompts.json",
+      "history": true
+     }
+    }
+   ]
+  },
+  {
+   "name": "every width",
+   "steps": [
+    {
+     "widths": true
+    },
+    {
+     "width": [
+      0,
+      31,
+      127,
+      133,
+      767,
+      768,
+      8205,
+      65039,
+      127995,
+      917760,
+      55296,
+      57343,
+      1114111,
+      -1
+     ]
+    }
+   ]
+  },
+  {
+   "name": "colors",
+   "steps": [
+    {
+     "screen": {
+      "data": "\u001b[38:2::255:0:0mx\u001b[mY",
+      "cols": 10,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "\u001b[38;5mx",
+      "cols": 10,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "\u001b[38;5;;1mx",
+      "cols": 10,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "\u001b[0;38;2;0;0mx",
+      "cols": 10,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "\u001b[58;2;0;0;0;4mx",
+      "cols": 10,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "\u001b[1;;3mx\u001b[0;;mY",
+      "cols": 10,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "\u001b[48;2;1;2;3m  \u001b[K\r\n\u001b[m  \u001b[K",
+      "cols": 10,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "\u001b[31mabc\u001b[1;2H\u001b[44m\u001b[Kz",
+      "cols": 10,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "\u001b[31mabc\u001b[0m   ",
+      "cols": 10,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "\u001b[7m   ",
+      "cols": 10,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "\u001b[中m中\u001b[m",
+      "cols": 10,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "\u001b[1m\u001b[22;39;49mx",
+      "cols": 10,
+      "rows": null,
+      "height": null
+     }
+    }
+   ]
+  },
+  {
+   "name": "sequences dropped",
+   "steps": [
+    {
+     "screen": {
+      "data": "a\u001b[ qb\u001b[!pc\u001b[>0cd\u001b[<1ue\u001b[=1cf",
+      "cols": 20,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "a\u001b]0;t\u0007b\u001bPdcs\u001b\\c\u001b_apc\u001b\\d\u001b^pm\u001b\\e\u001bXsos\u001b\\f",
+      "cols": 20,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "a\u001b]0;no end",
+      "cols": 20,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "a\u001b",
+      "cols": 20,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "a\u001b[12",
+      "cols": 20,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "a\u001b[",
+      "cols": 20,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "a\u001b(0b\u001b)Bc\u001b#8d\u001b%Ge\u001b*Af\u001b+Bg",
+      "cols": 20,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "a\u001bMb\u001bcc\u001b=d\u001b>e",
+      "cols": 20,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "a\u001b[?2004h\u001b[?1h\u001b[?7lb",
+      "cols": 20,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "a\u0007b\u0000cdef",
+      "cols": 20,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "a\u001b[1;2;3;4;5;6;7;8;9;10;11;12mb",
+      "cols": 20,
+      "rows": null,
+      "height": null
+     }
+    }
+   ]
+  },
+  {
+   "name": "cursor moves",
+   "steps": [
+    {
+     "screen": {
+      "data": "abc\u001b[Gx\u001b[5`y\u001b[3az",
+      "cols": 10,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "a\u001b[3db\u001b[2ec\u001b[Ed\u001b[Fe",
+      "cols": 10,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "a\u001b[3db\u001b[2ec\u001b[Ed\u001b[Fe",
+      "cols": 10,
+      "rows": null,
+      "height": 3
+     }
+    },
+    {
+     "screen": {
+      "data": "a\r\nb\r\nc\r\nd\u001b[2Fx\u001b[9Ey",
+      "cols": 10,
+      "rows": null,
+      "height": 3
+     }
+    },
+    {
+     "screen": {
+      "data": "abc\u001b[0Ax\u001b[0Cy\u001b[-2Dz",
+      "cols": 10,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "abc\u001b[\t2Cx\u001b[ 1Dy\u001b[　Hz",
+      "cols": 10,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "ab\u001b[+3Cx\u001b[3:1Cy",
+      "cols": 10,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "ab\u001b[99999C!\u001b[99999D?",
+      "cols": 10,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "ab\u001b[1;99999H!",
+      "cols": 10,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "ab\u001b[;3H!\u001b[2;H?",
+      "cols": 10,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "ab\u001b[9999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999C!",
+      "cols": 10,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "abcdefgh\u001b[9999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999K",
+      "cols": 10,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "ab\u001b[ 2Cx",
+      "cols": 10,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "a\u001b7b\u001b[s\r\nc\u001b8x\u001b[uy",
+      "cols": 10,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "\u001b8a\u001b[ub",
+      "cols": 10,
+      "rows": null,
+      "height": null
+     }
+    }
+   ]
+  },
+  {
+   "name": "wrapping and widths",
+   "steps": [
+    {
+     "screen": {
+      "data": "abcd\r\ne",
+      "cols": 4,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "abcd\u001b[Ke",
+      "cols": 4,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "abcd\tef",
+      "cols": 4,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "abcd\bef",
+      "cols": 4,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "ab中中",
+      "cols": 4,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "abc中x",
+      "cols": 4,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "中",
+      "cols": 1,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "中中a",
+      "cols": 1,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "abc",
+      "cols": 0,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "abc",
+      "cols": -5,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "́á́b",
+      "cols": 10,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "中́x",
+      "cols": 10,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "a\u001b[5Ǵ",
+      "cols": 10,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "👨‍👩‍👧 ok",
+      "cols": 20,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "🇯🇵 flag",
+      "cols": 20,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "a️b‍c",
+      "cols": 20,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "𠀀𠀁x",
+      "cols": 10,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "ab中cd\u001b[1;3Hx",
+      "cols": 10,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "ab中cd\u001b[1;4Hx",
+      "cols": 10,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "a\tb\tc\td",
+      "cols": 12,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "\t\t\tx",
+      "cols": 20,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "x\r\n\r\n\r\n",
+      "cols": 10,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "x\n\n",
+      "cols": 10,
+      "rows": 2,
+      "height": null
+     }
+    }
+   ]
+  },
+  {
+   "name": "erasing",
+   "steps": [
+    {
+     "screen": {
+      "data": "hello\u001b[1;3H\u001b[2K",
+      "cols": 10,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "hello\u001b[1;3H\u001b[5K",
+      "cols": 10,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "hello\u001b[1;3H\u001b[-1K",
+      "cols": 10,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "hello\u001b[1;9H\u001b[K",
+      "cols": 10,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "hello\u001b[1;9H\u001b[1K",
+      "cols": 10,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "hello\u001b[1;2H\u001b[99X",
+      "cols": 10,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "hello\u001b[1;2H\u001b[31m\u001b[2X",
+      "cols": 10,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "a\r\nb\r\nc\u001b[2;2H\u001b[1J",
+      "cols": 10,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "a\r\nb\r\nc\u001b[2;2H\u001b[5J",
+      "cols": 10,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "a\r\nb\r\nc\u001b[2;2H\u001b[3J",
+      "cols": 10,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "a\r\nb\r\nc\r\nd\u001b[2;2H\u001b[2Jx",
+      "cols": 10,
+      "rows": null,
+      "height": 2
+     }
+    },
+    {
+     "screen": {
+      "data": "a\r\nb\r\nc\r\nd\u001b[1;1H\u001b[1Jx",
+      "cols": 10,
+      "rows": null,
+      "height": 2
+     }
+    },
+    {
+     "screen": {
+      "data": "\u001b7a\r\nb\r\nc\r\nd\u001b8\u001b[J\u001b[3;1H\u001b[1Jz",
+      "cols": 10,
+      "rows": null,
+      "height": 2
+     }
+    },
+    {
+     "screen": {
+      "data": "a\u001b[5;1H\u001b[1Jz",
+      "cols": 10,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "a\u001b[5;1H\u001b[Jz",
+      "cols": 10,
+      "rows": null,
+      "height": null
+     }
+    }
+   ]
+  },
+  {
+   "name": "alternate screens",
+   "steps": [
+    {
+     "screen": {
+      "data": "shell\r\n$ \u001b[?47hAPP\u001b[?47lback",
+      "cols": 20,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "shell\r\n$ \u001b[?1047hAPP\u001b[?1047lback",
+      "cols": 20,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "shell\r\n$ \u001b[?1047hAPP\u001b[?1047lback",
+      "cols": 20,
+      "rows": null,
+      "height": 2
+     }
+    },
+    {
+     "screen": {
+      "data": "a\r\nb\r\nc\u001b[?1049hAPP\u001b[?1049h\u001b[?1047lx",
+      "cols": 20,
+      "rows": null,
+      "height": 2
+     }
+    },
+    {
+     "screen": {
+      "data": "a\u001b[?1049l\u001b[?47lb",
+      "cols": 20,
+      "rows": null,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "a\u001b[?1049;1003hb",
+      "cols": 20,
+      "rows": 2,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "a\u001b[?1049h\u001b[?1003h\u001b[?1049lb",
+      "cols": 20,
+      "rows": 2,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "\u001b7a\r\nb\r\nc\u001b8\u001b[?1049hx",
+      "cols": 10,
+      "rows": null,
+      "height": 2
+     }
+    },
+    {
+     "screen": {
+      "data": "\u001b7a\r\nb\r\nc\u001b8\u001b[?1049h\nx",
+      "cols": 10,
+      "rows": null,
+      "height": 2
+     }
+    },
+    {
+     "screen": {
+      "data": "\u001b7a\r\nb\r\nc\u001b8\u001b[?1049h\u001b[K",
+      "cols": 10,
+      "rows": null,
+      "height": 2
+     }
+    },
+    {
+     "screen": {
+      "data": "\u001b7a\r\nb\r\nc\u001b8\u001b[?1049h\u001b[J",
+      "cols": 10,
+      "rows": null,
+      "height": 2
+     }
+    },
+    {
+     "screen": {
+      "data": "\u001b7a\r\nb\r\nc\u001b8\u001b[?1049h\u001b[2J\u001b[Hok",
+      "cols": 10,
+      "rows": null,
+      "height": 2
+     }
+    },
+    {
+     "screen": {
+      "data": "\u001b7a\r\nb\r\nc\u001b8\u001b[?1049h́",
+      "cols": 10,
+      "rows": null,
+      "height": 2
+     }
+    },
+    {
+     "screen": {
+      "data": "\u001b7a\r\nb\r\nc\u001b8\u001b[?1049h\u001b[?1049lz",
+      "cols": 10,
+      "rows": null,
+      "height": 2
+     }
+    }
+   ]
+  },
+  {
+   "name": "rows kept",
+   "steps": [
+    {
+     "screen": {
+      "data": "1\r\n2\r\n3",
+      "cols": 10,
+      "rows": 5,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "1\r\n2\r\n3",
+      "cols": 10,
+      "rows": 1,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "1\r\n2\r\n3\u001b[1;1H",
+      "cols": 10,
+      "rows": 1,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "1\r\n2\r\n3",
+      "cols": 10,
+      "rows": -1,
+      "height": null
+     }
+    },
+    {
+     "screen": {
+      "data": "1\r\n2\r\n3\r\n4\r\n5",
+      "cols": 10,
+      "rows": 2,
+      "height": 3
+     }
+    },
+    {
+     "screen": {
+      "data": "1\r\n2\r\n3",
+      "cols": 10,
+      "rows": null,
+      "height": -2
+     }
+    },
+    {
+     "screen": {
+      "data": "1\r\n2\r\n3\r\n4\u001b[H\u001b[2J",
+      "cols": 10,
+      "rows": null,
+      "height": 2
+     }
+    },
+    {
+     "screen": {
+      "data": "1\r\n2\r\n3\r\n4\u001b[H\u001b[2J",
+      "cols": 10,
+      "rows": 3,
+      "height": 2
+     }
+    }
+   ]
+  }
+ ]
+}
