@@ -22496,3 +22496,28 @@ testdata/g57ws-*.json*) builds a HerdrService on an empty HOME per case;
 TestCtHerdrWSIdleG57 compares the frames with Node's byte for byte, and the
 G22 lazy surface now dials both sockets without a wake. Kill switch
 ALMA_NODE_GEN_LAZY_HERDRWS=1.
+
+## G58: a remote MCP server's OAuth prepare without Node
+
+The user's real launch (native.log, 2026-12-09) still started Node, and
+the first wake was `nodebridge.MCPOAuth.Prepare <- connectRemote`: every
+remote MCP server's connect ran Node's refreshTokenIfNeeded first
+(handleGoOAuth 'prepare'), and each request asked Node's provider for its
+access token ('tokens'). For a server with no token (Magpie's) Node only
+read the row and logged "No token found"; the MCP connections waited
+about 17 s for Node to boot to hear it. Both reads are the row's
+(`mcpoauth.PrepareState`, `AccessToken`, `internal/mcpoauth/g58.go`; the
+headless safeStorage keeps tokens as base64): no token, a token with no
+expiry or more than 300 s left, and an expiring token with no refresh
+token (needs_reauth, whose notification is a log line headless) are
+answered in Go with Node's log lines (`server/g58_mcpoauth.go`,
+`mcpOAuthRows` around the bridge). A token to refresh and the SDK's auth
+after a 401 stay Node's, as does a row Go would read differently (a blob
+token, a non-numeric expires_at) or no database yet. Adding a remote server asked Node to move the
+`pending:<url>` row an earlier sign-in left (migrateMCPOAuthToken); with
+no such row Node did nothing, so Go skips the call (`HasRow`). Kill switch
+ALMA_NODE_GEN_LAZY_MCPOAUTH=1. Checks: unit `TestG58PrepareState`,
+`TestG58MCPOAuthRows`; contract `TestCtMCPOAuthIdleG58` (a remote server
+with no token reaches its endpoint without an Authorization header and
+lists its error; fresh lazy: no Node) in node, go, lazy and the kill
+switch, with the B74 OAuth flow tests beside it.

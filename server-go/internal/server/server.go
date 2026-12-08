@@ -1769,9 +1769,10 @@ func New(cfg Config) *Server {
 	}
 	testworkspaceroute.Register(r)
 	if r.Enabled(mcpclient.Group) {
-		s.MCP = &mcpclient.Manager{HTTP: providers.GlobalClient(s.DB), OAuth: nodebridge.MCPOAuth{C: s.Bridge}, Poppy: s.Poppy, Publish: s.Bridge.MCPState, Emit: s.mcpEvent}
+		oauthRows := mcpOAuthRows{node: nodebridge.MCPOAuth{C: s.Bridge}, db: s.DB, now: time.Now} // G58
+		s.MCP = &mcpclient.Manager{HTTP: providers.GlobalClient(s.DB), OAuth: oauthRows, Poppy: s.Poppy, Publish: s.Bridge.MCPState, Emit: s.mcpEvent}
 		mcpclient.Register(r, s.MCP)
-		mcpservers.Register(r, &mcpservers.Service{Manager: s.MCP, MigrateOAuth: s.Bridge.MCPMigrateOAuth})
+		mcpservers.Register(r, &mcpservers.Service{Manager: s.MCP, MigrateOAuth: oauthRows.migrateOAuth(s.Bridge.MCPMigrateOAuth)})
 		// B74: the reconnect after sign-in needs Go to own the connections.
 		mcpoauth.Register(r, &mcpoauth.Manager{DB: s.DB, HTTP: providers.GlobalClient(s.DB), Port: cfg.PublicPort, Reconnect: s.MCP.Reconnect})
 	}
