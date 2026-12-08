@@ -781,7 +781,7 @@
         "skills": {
             "title": "Skills",
             "auto": "Auto",
-            "autoDesc": "AI automatically selects relevant skills",
+            "autoDesc": "Let Alma automatically select the most relevant skills based on your message.",
             "selectAll": "Select all",
             "clearAll": "Clear all",
             "bundled": "Built-in Skills",

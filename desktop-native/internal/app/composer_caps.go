@@ -568,8 +568,18 @@ func (a *App) cmpToggleTool(key string, sel cmpSel, id string, value bool) {
 }
 
 func (a *App) cmpSelectToolGroup(key string, sel cmpSel, ids []string) {
+	cmpSelectGroup(sel, ids, func(s cmpSel) { a.cmpSetTools(key, s) })
+}
+
+func (a *App) cmpClearToolGroup(key string, sel cmpSel, ids []string) {
+	cmpClearGroup(sel, ids, func(s cmpSel) { a.cmpSetTools(key, s) })
+}
+
+// cmpSelectGroup adds a group's ids to a selection (Auto becomes just the
+// group), for tools and skills alike.
+func cmpSelectGroup(sel cmpSel, ids []string, set func(cmpSel)) {
 	if sel.auto {
-		a.cmpSetTools(key, cmpSel{ids: append([]string(nil), ids...)})
+		set(cmpSel{ids: append([]string(nil), ids...)})
 		return
 	}
 	have := map[string]bool{}
@@ -583,11 +593,11 @@ func (a *App) cmpSelectToolGroup(key string, sel cmpSel, ids []string) {
 		}
 	}
 	if len(out) != len(sel.ids) {
-		a.cmpSetTools(key, cmpSel{ids: out})
+		set(cmpSel{ids: out})
 	}
 }
 
-func (a *App) cmpClearToolGroup(key string, sel cmpSel, ids []string) {
+func cmpClearGroup(sel cmpSel, ids []string, set func(cmpSel)) {
 	if sel.auto {
 		return
 	}
@@ -602,7 +612,7 @@ func (a *App) cmpClearToolGroup(key string, sel cmpSel, ids []string) {
 		}
 	}
 	if len(out) != len(sel.ids) {
-		a.cmpSetTools(key, cmpSel{ids: out})
+		set(cmpSel{ids: out})
 	}
 }
 
@@ -843,72 +853,34 @@ func (a *App) cmpSkillsPanel(c *ui.Context, p *theme.Palette, key string, sel cm
 			on[id] = true
 		}
 	}
-	ui.Column(c).Shrink(0).Padding(9.75).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
-		ui.Row(c).Gap(3.25).AlignItems(ui.Center).Children(func() {
-			link := func(id, label string, active bool) bool {
-				lb := ui.ButtonBase(c.Key(id)).Padding(1.625, 4.875).Radius(3.25).Label(label).Disabled(disabled)
-				fg := p.MutedForeground
-				if active {
-					fg = p.Primary
-				} else if lb.Hovered() {
-					fg = p.Foreground
-				}
-				if lb.Hovered() && !disabled {
-					lb.Background(p.Muted)
-				}
-				fw := 400
-				if active {
-					fw = 500
-				}
-				lb.Transition(colorFade(hoverDuration))
-				fg = fadeColor(lb, fgKey{}, fg, hoverDuration)
-				lb.Children(func() {
-					ui.Text(c, label).FontSize(textXs).FontWeight(fw).LineHeight(lhXs).TextColor(fg)
-				})
-				return lb.Clicked() && !disabled
+	// header: Auto | Select all | Clear all, the same as the tools tab's
+	// (X: @zhangwj9991).
+	ui.Column(c).Shrink(0).Padding(9.75, 13).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
+		ui.Row(c).Wrap().Gap(6.5).AlignItems(ui.Center).Children(func() {
+			v := "outline"
+			if sel.auto {
+				v = "default"
 			}
-			bar := func() {
-				ui.Text(c, "|").FontSize(13).LineHeight(1.4).TextColor(p.MutedForeground.Alpha(0.5))
-			}
-			if link("s-auto", i18n.T("chat.skills.auto", "Auto"), sel.auto) {
+			if cmpPillButton(c.Key("s-auto"), p, v, i18n.T("chat.skills.auto", "Auto"), textSm, disabled).Clicked() && !disabled {
 				a.cmpSetSkills(key, cmpSel{auto: true})
 			}
-			bar()
-			if link("s-all", i18n.T("chat.skills.selectAll", "Select all"), false) {
+			if cmpPillButton(c.Key("s-all"), p, "secondary", i18n.T("chat.skills.selectAll", "Select all"), textSm, disabled).Clicked() && !disabled {
 				ids := make([]string, len(all))
 				for i, s := range all {
 					ids[i] = s.ID
 				}
 				a.cmpSetSkills(key, cmpSel{ids: ids})
 			}
-			bar()
-			if link("s-none", i18n.T("chat.skills.clearAll", "Clear all"), false) {
+			if cmpPillButton(c.Key("s-none"), p, "ghost", i18n.T("chat.skills.clearAll", "Clear all"), textSm, disabled).Clicked() && !disabled {
 				a.cmpSetSkills(key, cmpSel{ids: []string{}})
 			}
 		})
 		if sel.auto {
-			ui.Row(c).Gap(3.25).AlignItems(ui.Center).Margin(6.5, 0, 0, 0).Children(func() {
-				ui.Icon(c, cmpWand2).Size(10, 10).TextColor(p.MutedForeground).Shrink(0)
-				ui.Text(c, i18n.T("chat.skills.autoDesc", "AI automatically selects relevant skills")).
-					FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
-			})
+			ui.Text(c, i18n.T("chat.skills.autoDesc", "Let Alma automatically select the most relevant skills based on your message.")).
+				FontSize(textXs).LineHeight(1.375).TextColor(p.MutedForeground).Margin(6.5, 0, 0, 0)
 		}
 	})
-	ui.Scroll(c).Grow(1).Shrink(1).MinHeight(0).Padding(6.5).Children(func() {
-		groups := 0
-		for _, g := range cmpSkillGroups {
-			has := false
-			for _, s := range shown {
-				if s.Source == g.source {
-					has = true
-					break
-				}
-			}
-			if has {
-				groups++
-			}
-		}
-		n := 0
+	ui.Scroll(c).Grow(1).Shrink(1).MinHeight(0).Padding(6.5, 6.5, 6.5, 0).Children(func() {
 		for _, g := range cmpSkillGroups {
 			var items []api.SKSkill
 			for _, s := range shown {
@@ -919,21 +891,7 @@ func (a *App) cmpSkillsPanel(c *ui.Context, p *theme.Palette, key string, sel cm
 			if len(items) == 0 {
 				continue
 			}
-			n++
-			gc := ui.Column(c.Key("sg-" + g.source))
-			if g.source != "project" {
-				gc.Margin(0, 0, 6.5, 0)
-			}
-			label, icon := i18n.T(g.key, g.fallback), g.icon
-			gc.Children(func() {
-				ui.Row(c).Gap(4.875).Padding(3.25, 6.5).AlignItems(ui.Center).Children(func() {
-					ui.Icon(c, icon).Size(12, 12).TextColor(p.MutedForeground)
-					ui.Text(c, label).FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(p.MutedForeground)
-				})
-				for _, s := range items {
-					a.cmpSkillRow(c.Key("sk-"+s.ID), p, key, sel, s, on[s.ID], disabled)
-				}
-			})
+			a.cmpSkillGroup(c.Key("sg-"+g.source), p, key, sel, on, i18n.T(g.key, g.fallback), g.icon, items, disabled)
 		}
 		if len(shown) == 0 {
 			ui.Text(c, i18n.T("chat.skills.noSkills", "No skills available")).FontSize(textSm).LineHeight(lhSm).
@@ -942,23 +900,69 @@ func (a *App) cmpSkillsPanel(c *ui.Context, p *theme.Palette, key string, sel cm
 	})
 }
 
+// cmpSkillGroup is a group of skills laid out as the tools tab's groups:
+// the same heading and the same select-group button (X: @zhangwj9991).
+func (a *App) cmpSkillGroup(c *ui.Context, p *theme.Palette, key string, sel cmpSel, on map[string]bool,
+	label string, icon *ui.SVG, items []api.SKSkill, disabled bool) {
+	ids := make([]string, len(items))
+	all := !sel.auto
+	some := false
+	for i, s := range items {
+		ids[i] = s.ID
+		if on[s.ID] {
+			some = true
+		} else {
+			all = false
+		}
+	}
+	ui.Column(c).Padding(6.5, 13).Children(func() {
+		ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Gap(6.5).Children(func() {
+			ui.Row(c).Gap(4.875).AlignItems(ui.Center).Shrink(1).Children(func() {
+				ui.Icon(c, icon).Size(11.375, 11.375).TextColor(p.MutedForeground).Shrink(0)
+				ui.Text(c, strings.ToUpper(label)).FontSize(textXs).FontWeight(600).LineHeight(lhXs).LetterSpacing(textXs * 0.025).
+					TextColor(p.MutedForeground).MaxLines(1)
+			})
+			gl := i18n.T("chat.tools.selectGroup", "Select group")
+			gi := luSquareCheckBig
+			if all {
+				gl, gi = i18n.T("chat.tools.clearGroup", "Clear group"), cmpSquareMinus
+			}
+			gb := ghostIcon{w: 22.75, radius: radiusMd, icon: 13, fg: p.MutedForeground, hoverFg: p.Foreground, hoverBg: p.Muted.Alpha(0.5), disabled: disabled}.
+				build(c, p, gi, gl)
+			if gb.Clicked() && !disabled {
+				if all && some {
+					cmpClearGroup(sel, ids, func(s cmpSel) { a.cmpSetSkills(key, s) })
+				} else {
+					cmpSelectGroup(sel, ids, func(s cmpSel) { a.cmpSetSkills(key, s) })
+				}
+			}
+		})
+		ui.Column(c).Gap(6.5).Margin(6.5, 0, 0, 0).Children(func() {
+			for _, s := range items {
+				a.cmpSkillRow(c.Key("sk-"+s.ID), p, key, sel, s, on[s.ID], disabled)
+			}
+		})
+	})
+}
+
 func (a *App) cmpSkillRow(c *ui.Context, p *theme.Palette, key string, sel cmpSel, s api.SKSkill, checked, disabled bool) {
-	row := ui.ButtonBase(c).Padding(4.875, 6.5).Gap(6.5).Radius(3.25).AlignItems(ui.Start).Label(s.Name).Disabled(disabled)
+	row := ui.ButtonBase(c).Margin(0, -6.5).Padding(4.875, 6.5).Gap(9.75).Radius(radiusMd).AlignItems(ui.Start).
+		Label(s.Name).Disabled(disabled)
 	if row.Hovered() && !disabled {
 		row.Background(rowHover(p))
 	}
-	row.Children(func() {
-		ui.Box(c).Margin(1.625, 0, 0, 0).Children(func() { cmpCheckBox(c, p, checked) })
+	row.Transition(colorFade(hoverDuration)).Children(func() {
+		cmpCheckBox(c, p, checked)
 		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
 			ui.Row(c).Gap(4.875).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, s.Name).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1).Ellipsis("…").Shrink(1)
+				ui.Text(c, s.Name).FontSize(textSm).FontWeight(500).LineHeight(1.25).TextColor(p.Foreground).MaxLines(1).Ellipsis("…").Shrink(1)
 				if s.License != "" && len(s.License) <= 15 {
 					ui.Box(c).Height(13).Padding(0, 3.25).Radius(radiusMd).Border(1, p.Border).AlignItems(ui.Center).Shrink(0).Children(func() {
 						ui.Text(c, s.License).FontSize(10).FontWeight(500).LineHeight(1.1).TextColor(p.Foreground)
 					})
 				}
 			})
-			ui.Text(c, s.Description).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(2).Ellipsis("…")
+			ui.Text(c, s.Description).FontSize(textXs).LineHeight(1.375).TextColor(p.MutedForeground).MaxLines(2).Ellipsis("…")
 		})
 	})
 	if row.Clicked() && !disabled {

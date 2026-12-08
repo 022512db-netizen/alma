@@ -780,9 +780,9 @@
         "skills": {
             "title": "技能",
             "auto": "自动",
-            "autoDesc": "AI 自动选择相关技能",
+            "autoDesc": "让 Alma 根据你的消息自动选择最相关的技能。",
             "selectAll": "全选",
-            "clearAll": "清除全部",
+            "clearAll": "全不选",
             "bundled": "内置技能",
             "personal": "个人技能",
             "claudeCode": "Claude Code 技能",

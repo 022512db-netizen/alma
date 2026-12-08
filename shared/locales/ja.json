@@ -749,9 +749,9 @@
         "skills": {
             "title": "スキル",
             "auto": "自動",
-            "autoDesc": "AIが関連スキルを自動選択",
+            "autoDesc": "メッセージに基づいて、最も適切なスキルを Alma が自動的に選択します。",
             "selectAll": "すべて選択",
-            "clearAll": "すべてクリア",
+            "clearAll": "すべて解除",
             "bundled": "内蔵スキル",
             "personal": "個人スキル",
             "claudeCode": "Claude Code スキル",
