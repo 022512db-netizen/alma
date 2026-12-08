@@ -143,3 +143,22 @@ describe('sanitizeModelMessages — interrupted tool calls (#83)', () => {
         expect(sanitizeModelMessages(messages).messages).toBe(messages);
     });
 });
+
+// Discord: zxg — agnes-2.5-flash wrote tool arguments that weren't a JSON
+// object; replayed raw, every later request got HTTP 400 "Assistant tool
+// call ….arguments must be a JSON object".
+describe('sanitizeModelMessages — tool call input that is not an object', () => {
+    const call = (input: unknown) =>
+        [{ role: 'assistant', content: [{ type: 'tool-call', toolCallId: 'c', toolName: 'Bash', input }] }] as unknown as ModelMessage[];
+    const inputOf = (m: ModelMessage[]) => (m[0].content as Array<{ input?: unknown }>)[0].input;
+
+    it('reads a string holding an object as that object', () => {
+        expect(inputOf(sanitizeModelMessages(call('{"command":"ls"}')).messages)).toEqual({ command: 'ls' });
+    });
+
+    it('gives raw text, a cut-off object, an array or a number an empty object', () => {
+        for (const bad of ['ls -la', '{"command":"l', '[1,2]', '"ls"', [1, 2], 3, true]) {
+            expect(inputOf(sanitizeModelMessages(call(bad)).messages)).toEqual({});
+        }
+    });
+});

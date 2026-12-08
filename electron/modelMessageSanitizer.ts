@@ -117,7 +117,7 @@ export function sanitizeModelMessages(messages: ModelMessage[]): { messages: Mod
     // good. An empty object is what the call had received so far.
     const withInputs = fillMissingToolCallInputs(changed ? next : messages);
     if (withInputs.filled > 0) {
-        console.warn(`[modelMessageSanitizer] gave ${withInputs.filled} interrupted tool call(s) an empty input`);
+        console.warn(`[modelMessageSanitizer] gave ${withInputs.filled} tool call(s) without an object input an object one`);
     }
 
     // An assistant message with neither text nor tool calls (reasoning only,
@@ -140,7 +140,32 @@ export function isCleanBase64(value: string): boolean {
     return !INVALID_BASE64_CHAR.test(value);
 }
 
-/** Give assistant tool calls with no input (null/undefined) an empty one. */
+function isPlainObject(v: unknown): v is Record<string, unknown> {
+    return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+/**
+ * The input a replayed tool call can carry: an object. A call with none
+ * (stopped mid-stream) gets {}. A call whose arguments were never a JSON
+ * object — a model in function-calling mode now and then writes text, a
+ * truncated object or an array there, and the SDK keeps the raw value —
+ * goes out as `"arguments": "\"…\""`, which strict OpenAI-compatible
+ * upstreams answer with HTTP 400 "Assistant tool call ….arguments must be a
+ * JSON object" on every later request (Discord: zxg, agnes-2.5-flash). A
+ * string holding an object is that object; anything else is {}.
+ */
+export function toolCallInputObject(input: unknown): Record<string, unknown> | null {
+    if (isPlainObject(input)) return null;
+    if (typeof input === 'string') {
+        try {
+            const parsed: unknown = JSON.parse(input);
+            if (isPlainObject(parsed)) return parsed;
+        } catch {}
+    }
+    return {};
+}
+
+/** Give assistant tool calls with no input, or one that isn't an object, an object. */
 function fillMissingToolCallInputs(messages: ModelMessage[]): { messages: ModelMessage[]; filled: number } {
     let filled = 0;
     const out = messages.map(message => {
@@ -148,11 +173,11 @@ function fillMissingToolCallInputs(messages: ModelMessage[]): { messages: ModelM
         let touched = false;
         const content = message.content.map(part => {
             if ((part as { type?: unknown }).type !== 'tool-call') return part;
-            const input = (part as { input?: unknown }).input;
-            if (input !== undefined && input !== null) return part;
+            const input = toolCallInputObject((part as { input?: unknown }).input);
+            if (input === null) return part;
             touched = true;
             filled++;
-            return { ...(part as object), input: {} };
+            return { ...(part as object), input };
         });
         return touched ? ({ ...message, content } as ModelMessage) : message;
     });
