@@ -84,6 +84,31 @@ export interface RedactResult {
     hits: Record<string, number>;
 }
 
+const CUSTOM_RULE_CACHE_MAX = 256;
+const customRuleCache = new Map<string, RegExp>();
+
+function compileSingleCustomRule(rule: string): RegExp {
+    const hit = customRuleCache.get(rule);
+    if (hit) {
+        // LRU touch
+        customRuleCache.delete(rule);
+        customRuleCache.set(rule, hit);
+        return hit;
+    }
+    let compiled: RegExp;
+    try {
+        compiled = new RegExp(rule, 'gu');
+    } catch {
+        compiled = new RegExp(rule.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gu');
+    }
+    if (customRuleCache.size >= CUSTOM_RULE_CACHE_MAX) {
+        const oldest = customRuleCache.keys().next().value;
+        if (oldest !== undefined) customRuleCache.delete(oldest);
+    }
+    customRuleCache.set(rule, compiled);
+    return compiled;
+}
+
 /**
  * compileCustomRules turns the user's own rules (Settings → Activity
  * Recorder → OCR redaction, one per line) into global regexes. A line that
@@ -96,11 +121,9 @@ export function compileCustomRules(rules: readonly string[] | undefined): RegExp
         if (typeof raw !== 'string') continue;
         const rule = raw.trim();
         if (!rule) continue;
-        try {
-            out.push(new RegExp(rule, 'gu'));
-        } catch {
-            out.push(new RegExp(rule.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gu'));
-        }
+        const re = compileSingleCustomRule(rule);
+        re.lastIndex = 0;
+        out.push(re);
     }
     return out;
 }
@@ -114,38 +137,49 @@ export function redactPII(text: string, opts?: { aggressive?: boolean; customRul
     // phone-number rule must not eat the middle of an ID number another rule
     // covers. Where matches overlap the one starting first wins, and of
     // those the longest.
-    const spans: Array<[number, number]> = [];
-    for (const re of compileCustomRules(opts?.customRules)) {
-        for (const m of result.matchAll(re)) {
-            // A rule that matches nothing (e.g. `x*`) must not splice markers between every char.
-            if (m[0] && m.index !== undefined) spans.push([m.index, m.index + m[0].length]);
+    if (opts?.customRules && opts.customRules.length > 0) {
+        const spans: Array<[number, number]> = [];
+        for (const re of compileCustomRules(opts.customRules)) {
+            re.lastIndex = 0;
+            for (const m of result.matchAll(re)) {
+                // A rule that matches nothing (e.g. `x*`) must not splice markers between every char.
+                if (m[0] && m.index !== undefined) spans.push([m.index, m.index + m[0].length]);
+            }
+            re.lastIndex = 0;
         }
-    }
-    if (spans.length) {
-        spans.sort((x, y) => x[0] - y[0] || y[1] - x[1]);
-        let out = '';
-        let at = 0;
-        for (const [start, end] of spans) {
-            if (start < at) continue;
-            out += result.slice(at, start) + '[REDACTED:CUSTOM]';
-            at = end;
-            hits.CUSTOM = (hits.CUSTOM ?? 0) + 1;
+        if (spans.length) {
+            spans.sort((x, y) => x[0] - y[0] || y[1] - x[1]);
+            let out = '';
+            let at = 0;
+            for (const [start, end] of spans) {
+                if (start < at) continue;
+                out += result.slice(at, start) + '[REDACTED:CUSTOM]';
+                at = end;
+                hits.CUSTOM = (hits.CUSTOM ?? 0) + 1;
+            }
+            result = out + result.slice(at);
         }
-        result = out + result.slice(at);
     }
 
     for (const pattern of PATTERNS) {
         if (pattern.aggressive && !aggressive) continue;
 
-        // Clone the regex to avoid shared lastIndex state
-        const re = new RegExp(pattern.regex.source, pattern.regex.flags);
-        result = result.replace(re, match => {
-            if (pattern.validate && !pattern.validate(match)) {
-                return match; // false positive — leave it alone
-            }
-            hits[pattern.kind] = (hits[pattern.kind] ?? 0) + 1;
-            return `[REDACTED:${pattern.kind}]`;
-        });
+        // Reuse the precompiled RegExp instead of calling `new RegExp(...)` on
+        // every invocation (which discards V8 Irregexp compiled code); JS is
+        // single-threaded and resetting lastIndex guarantees clean state.
+        const re = pattern.regex;
+        re.lastIndex = 0;
+        try {
+            result = result.replace(re, match => {
+                if (pattern.validate && !pattern.validate(match)) {
+                    return match; // false positive — leave it alone
+                }
+                hits[pattern.kind] = (hits[pattern.kind] ?? 0) + 1;
+                return `[REDACTED:${pattern.kind}]`;
+            });
+        } finally {
+            re.lastIndex = 0;
+        }
     }
 
     return { redacted: result, hits };

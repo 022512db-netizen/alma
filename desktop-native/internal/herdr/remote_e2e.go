@@ -55,9 +55,15 @@ var (
 			return w
 		},
 	}
+	rmtFlateReaderPool = sync.Pool{
+		New: func() any {
+			return flate.NewReader(bytes.NewReader(nil))
+		},
+	}
 	rmtFlateBufPool = sync.Pool{
 		New: func() any { return new(bytes.Buffer) },
 	}
+	rmtEmptyFlateSrc = bytes.NewReader(nil)
 )
 
 func rmtDeflateRaw(src []byte) ([]byte, bool) {
@@ -86,14 +92,31 @@ func rmtDeflateRaw(src []byte) ([]byte, bool) {
 }
 
 func rmtInflateRaw(src []byte) ([]byte, error) {
-	r := flate.NewReader(bytes.NewReader(src))
-	defer r.Close()
-	out, err := io.ReadAll(io.LimitReader(r, rmtMaxDecompressedFrame+1))
-	if err != nil {
+	rc := rmtFlateReaderPool.Get().(io.ReadCloser)
+	if err := rc.(flate.Resetter).Reset(bytes.NewReader(src), nil); err != nil {
+		_ = rc.(flate.Resetter).Reset(rmtEmptyFlateSrc, nil)
+		rmtFlateReaderPool.Put(rc)
 		return nil, err
 	}
-	if len(out) > rmtMaxDecompressedFrame {
+	buf := rmtFlateBufPool.Get().(*bytes.Buffer)
+	buf.Reset()
+	_, err := buf.ReadFrom(io.LimitReader(rc, rmtMaxDecompressedFrame+1))
+	_ = rc.Close()
+	_ = rc.(flate.Resetter).Reset(rmtEmptyFlateSrc, nil)
+	rmtFlateReaderPool.Put(rc)
+	if err != nil {
+		if buf.Cap() <= 4<<20 {
+			rmtFlateBufPool.Put(buf)
+		}
+		return nil, err
+	}
+	if buf.Len() > rmtMaxDecompressedFrame {
 		return nil, errors.New("E2E compressed frame exceeds size limit")
+	}
+	out := make([]byte, buf.Len())
+	copy(out, buf.Bytes())
+	if buf.Cap() <= 4<<20 {
+		rmtFlateBufPool.Put(buf)
 	}
 	return out, nil
 }

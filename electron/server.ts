@@ -34991,6 +34991,11 @@ ${memoryList}`;
                             databaseService.ensureActivitySessionIdLowerIndex();
                             databaseService.ensureActivityOcrEmbeddedTimeIndex();
                             try {
+                                databaseService.ensureDeferredQueryIndexes();
+                            } catch (e) {
+                                console.warn('[DB] deferred query indexes setup failed:', e);
+                            }
+                            try {
                                 const res = databaseService.ensureMessagesFtsMap();
                                 if (res.orphansReaped > 0) {
                                     console.log(`[DB] messages_fts_map ready (${res.mapped} mapped, ${res.orphansReaped} dead FTS orphans reaped)`);

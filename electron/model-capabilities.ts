@@ -110,7 +110,279 @@ type ModelsDevApiResponse = Record<string, ModelsDevApiProvider>;
  */
 interface CapabilitiesCache {
     data: Record<string, ModelCapabilities>;
+    /** Unparsed JSON payloads retained from SQLite when lazy loading is active. */
+    raw?: Map<string, string>;
+    /** Insertion-order keys recorded while `raw` is active (includes on-demand inserts). */
+    rawKeys?: string[];
+    /** Lazily built compact Aho-Corasick matcher for extractKnownModelId. */
+    ac?: KnownModelAC | null;
+    /** Lowercased modelId -> best matching key (capped at AC_MAX_MEMO). */
+    acMemo?: Map<string, string | undefined>;
     fetchedAt: number;
+}
+
+const AC_MAX_MEMO = 4096;
+
+interface KnownModelAC {
+    keys: string[];
+    rootAscii: Int32Array;
+    edgeStart: Int32Array;
+    edgeEnd: Int32Array;
+    fail: Int32Array;
+    bestIdx: Int32Array;
+    bestLen: Int32Array;
+    edgeCh: Uint16Array;
+    edgeTo: Int32Array;
+}
+
+function isArrayIndexKey(k: string): boolean {
+    if (k.length === 0 || k.length > 10) return false;
+    if (k.length > 1 && k.charCodeAt(0) === 48) return false;
+    for (let i = 0; i < k.length; i++) {
+        const c = k.charCodeAt(i);
+        if (c < 48 || c > 57) return false;
+    }
+    const n = Number(k);
+    return n >= 0 && n <= 0xfffffffe;
+}
+
+/** Matches JS `Object.keys()` ordering: ascending canonical array indices first, then insertion order. */
+function jsObjectKeyOrder(keys: string[]): string[] {
+    let hasIdx = false;
+    for (let i = 0; i < keys.length; i++) {
+        if (isArrayIndexKey(keys[i])) {
+            hasIdx = true;
+            break;
+        }
+    }
+    if (!hasIdx) return keys;
+    const idxs: string[] = [];
+    const rest: string[] = [];
+    for (let i = 0; i < keys.length; i++) {
+        const k = keys[i];
+        if (isArrayIndexKey(k)) idxs.push(k);
+        else rest.push(k);
+    }
+    idxs.sort((a, b) => Number(a) - Number(b));
+    return idxs.concat(rest);
+}
+
+/**
+ * Compact typed-array CSR Aho-Corasick automaton over lowercased UTF-16 code units.
+ * Returns the exact same match as scanning `keys` with
+ * `if (modelIdLower.includes(kl) && kl.length > bestLen)`:
+ * longest UTF-16 `.length`, earliest index in `keys` on ties.
+ */
+export function buildKnownModelAC(keys: string[]): KnownModelAC | null {
+    if (keys.length === 0) return null;
+    const bCh: number[][] = [[]];
+    const bTo: number[][] = [[]];
+    const bBestIdx: number[] = [-1];
+    const bBestLen: number[] = [0];
+    let totalEdges = 0;
+
+    for (let i = 0; i < keys.length; i++) {
+        const kl = keys[i].toLowerCase();
+        if (kl.length === 0) continue;
+        let cur = 0;
+        for (let p = 0; p < kl.length; p++) {
+            const ch = kl.charCodeAt(p);
+            const ecs = bCh[cur];
+            let next = -1;
+            for (let e = 0; e < ecs.length; e++) {
+                if (ecs[e] === ch) {
+                    next = bTo[cur][e];
+                    break;
+                }
+            }
+            if (next < 0) {
+                next = bCh.length;
+                bCh.push([]);
+                bTo.push([]);
+                bBestIdx.push(-1);
+                bBestLen.push(0);
+                ecs.push(ch);
+                bTo[cur].push(next);
+                totalEdges++;
+            }
+            cur = next;
+        }
+        if (bBestIdx[cur] < 0) {
+            bBestIdx[cur] = i;
+            bBestLen[cur] = kl.length;
+        }
+    }
+    if (totalEdges === 0) return null;
+
+    const nodeCount = bCh.length;
+    const rootAscii = new Int32Array(128);
+    rootAscii.fill(-1);
+    const edgeStart = new Int32Array(nodeCount);
+    const edgeEnd = new Int32Array(nodeCount);
+    const fail = new Int32Array(nodeCount);
+    const bestIdx = new Int32Array(nodeCount);
+    const bestLen = new Int32Array(nodeCount);
+    const edgeCh = new Uint16Array(totalEdges);
+    const edgeTo = new Int32Array(totalEdges);
+
+    let cursor = 0;
+    for (let i = 0; i < nodeCount; i++) {
+        const ecs = bCh[i];
+        const eto = bTo[i];
+        const len = ecs.length;
+        edgeStart[i] = cursor;
+        if (len === 1) {
+            edgeCh[cursor] = ecs[0];
+            edgeTo[cursor] = eto[0];
+            if (i === 0 && ecs[0] < 128) rootAscii[ecs[0]] = eto[0];
+            cursor++;
+        } else if (len > 1) {
+            // Insertion sort tiny per-node edge list in-place by UTF-16 code unit.
+            for (let a = 1; a < len; a++) {
+                const c = ecs[a];
+                const t = eto[a];
+                let b = a - 1;
+                while (b >= 0 && ecs[b] > c) {
+                    ecs[b + 1] = ecs[b];
+                    eto[b + 1] = eto[b];
+                    b--;
+                }
+                ecs[b + 1] = c;
+                eto[b + 1] = t;
+            }
+            for (let e = 0; e < len; e++) {
+                const c = ecs[e];
+                const t = eto[e];
+                edgeCh[cursor] = c;
+                edgeTo[cursor] = t;
+                if (i === 0 && c < 128) rootAscii[c] = t;
+                cursor++;
+            }
+        }
+        edgeEnd[i] = cursor;
+        bestIdx[i] = bBestIdx[i];
+        bestLen[i] = bBestLen[i];
+    }
+
+    const ac: KnownModelAC = { keys, rootAscii, edgeStart, edgeEnd, fail, bestIdx, bestLen, edgeCh, edgeTo };
+    const queue = new Int32Array(nodeCount);
+    let qHead = 0;
+    let qTail = 0;
+    for (let e = edgeStart[0]; e < edgeEnd[0]; e++) {
+        const v = edgeTo[e];
+        fail[v] = 0;
+        queue[qTail++] = v;
+    }
+    while (qHead < qTail) {
+        const u = queue[qHead++];
+        const uFail = fail[u];
+        for (let e = edgeStart[u]; e < edgeEnd[u]; e++) {
+            const ch = edgeCh[e];
+            const v = edgeTo[e];
+            let f = uFail;
+            let nxt = -1;
+            while (f !== 0) {
+                nxt = stepKnownModelAC(ac, f, ch);
+                if (nxt >= 0) break;
+                f = fail[f];
+            }
+            if (nxt < 0) nxt = stepKnownModelAC(ac, 0, ch);
+            const fv = nxt >= 0 ? nxt : 0;
+            fail[v] = fv;
+            const fbIdx = bestIdx[fv];
+            if (fbIdx >= 0) {
+                const fbLen = bestLen[fv];
+                const vbLen = bestLen[v];
+                const vbIdx = bestIdx[v];
+                if (fbLen > vbLen || (fbLen === vbLen && (vbIdx < 0 || fbIdx < vbIdx))) {
+                    bestLen[v] = fbLen;
+                    bestIdx[v] = fbIdx;
+                }
+            }
+            queue[qTail++] = v;
+        }
+    }
+    return ac;
+}
+
+function stepKnownModelAC(ac: KnownModelAC, state: number, ch: number): number {
+    if (state === 0 && ch < 128) return ac.rootAscii[ch];
+    let lo = ac.edgeStart[state];
+    let hi = ac.edgeEnd[state];
+    const edgeCh = ac.edgeCh;
+    if (hi - lo <= 8) {
+        for (let i = lo; i < hi; i++) {
+            const c = edgeCh[i];
+            if (c === ch) return ac.edgeTo[i];
+            if (c > ch) return -1;
+        }
+        return -1;
+    }
+    while (lo < hi) {
+        const mid = (lo + hi) >>> 1;
+        const c = edgeCh[mid];
+        if (c === ch) return ac.edgeTo[mid];
+        if (c < ch) lo = mid + 1;
+        else hi = mid;
+    }
+    return -1;
+}
+
+export function matchKnownModelAC(ac: KnownModelAC | null, lower: string): string | undefined {
+    if (!ac || lower.length === 0) return undefined;
+    let state = 0;
+    let bLen = 0;
+    let bIdx = -1;
+    const { rootAscii, fail, bestIdx, bestLen } = ac;
+    for (let i = 0; i < lower.length; i++) {
+        const ch = lower.charCodeAt(i);
+        let nxt = -1;
+        while (state !== 0) {
+            nxt = stepKnownModelAC(ac, state, ch);
+            if (nxt >= 0) break;
+            state = fail[state];
+        }
+        if (nxt < 0) nxt = ch < 128 ? rootAscii[ch] : stepKnownModelAC(ac, 0, ch);
+        state = nxt >= 0 ? nxt : 0;
+        const si = bestIdx[state];
+        if (si >= 0) {
+            const sl = bestLen[state];
+            if (sl > bLen || (sl === bLen && (bIdx < 0 || si < bIdx))) {
+                bLen = sl;
+                bIdx = si;
+            }
+        }
+    }
+    return bIdx >= 0 ? ac.keys[bIdx] : undefined;
+}
+
+function readCacheEntry(cache: CapabilitiesCache | null, key: string): ModelCapabilities | undefined {
+    if (!cache) return undefined;
+    if (Object.prototype.hasOwnProperty.call(cache.data, key)) {
+        return cache.data[key];
+    }
+    const raw = cache.raw?.get(key);
+    if (raw === undefined) return undefined;
+    cache.raw!.delete(key);
+    try {
+        const parsed = JSON.parse(raw) as ModelCapabilities;
+        cache.data[key] = parsed;
+        return parsed;
+    } catch {
+        return undefined;
+    }
+}
+
+function insertCacheEntry(cache: CapabilitiesCache | null, key: string, value: ModelCapabilities): void {
+    if (!cache) return;
+    const known = Object.prototype.hasOwnProperty.call(cache.data, key) || (cache.raw?.has(key) ?? false);
+    cache.raw?.delete(key);
+    cache.data[key] = value;
+    if (!known) {
+        if (cache.rawKeys) cache.rawKeys.push(key);
+        cache.ac = undefined;
+        cache.acMemo = undefined;
+    }
 }
 
 const CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes for memory cache refresh
@@ -181,32 +453,66 @@ function loadCapabilitiesFromDatabase(): void {
     if (dbCacheLoaded) return;
 
     try {
-        const dbEntries = databaseService.getAllModelCapabilitiesCache();
-        if (dbEntries.length > 0) {
-            const data: Record<string, ModelCapabilities> = {};
-            // The cache's age is the time of the LAST refresh, i.e. the newest
-            // row. Every refresh rewrites all current rows with one timestamp, but
-            // rows for models models.dev has since dropped are never deleted and
-            // keep their old timestamp — taking the oldest row made the cache
-            // look stale forever after any restart. Clamp future timestamps
-            // (clock changes) to now so a bad row cannot pin the cache "fresh".
-            const now = Date.now();
-            let newestFetchedAt = 0;
-
-            for (const entry of dbEntries) {
-                data[entry.id] = entry.capabilities as ModelCapabilities;
-                const entryFetchedAt = new Date(entry.fetchedAt).getTime();
-                if (Number.isFinite(entryFetchedAt) && entryFetchedAt > newestFetchedAt) {
-                    newestFetchedAt = entryFetchedAt;
-                }
+        const eager = process.env.ALMA_EAGER_MODELCAPS_PARSE === '1';
+        const rawFn = !eager
+            ? (databaseService as { getAllModelCapabilitiesCacheRaw?: () => Array<{ id: string; capabilities: string; fetchedAt: string }> })
+                  .getAllModelCapabilitiesCacheRaw
+            : undefined;
+        const now = Date.now();
+        let newestFetchedAt = 0;
+        let lastFetchedStr = '';
+        let lastFetchedMs = NaN;
+        const noteFetchedAt = (s: string) => {
+            if (s !== lastFetchedStr) {
+                lastFetchedStr = s;
+                lastFetchedMs = new Date(s).getTime();
             }
+            if (Number.isFinite(lastFetchedMs) && lastFetchedMs > newestFetchedAt) {
+                newestFetchedAt = lastFetchedMs;
+            }
+        };
 
-            capabilitiesCache = {
-                data,
-                fetchedAt: Math.min(newestFetchedAt, now),
-            };
+        if (typeof rawFn === 'function') {
+            const rows = rawFn.call(databaseService);
+            if (rows.length > 0) {
+                const raw = new Map<string, string>();
+                const rawKeys: string[] = [];
+                for (let i = 0; i < rows.length; i++) {
+                    const entry = rows[i];
+                    if (!raw.has(entry.id)) rawKeys.push(entry.id);
+                    raw.set(entry.id, entry.capabilities);
+                    noteFetchedAt(entry.fetchedAt);
+                }
+                capabilitiesCache = {
+                    data: {},
+                    raw,
+                    rawKeys,
+                    fetchedAt: Math.min(newestFetchedAt, now),
+                };
+                console.log(`[ModelCapabilities] Loaded ${rows.length} model capabilities from database cache`);
+            }
+        } else {
+            const dbEntries = databaseService.getAllModelCapabilitiesCache();
+            if (dbEntries.length > 0) {
+                const data: Record<string, ModelCapabilities> = {};
+                // The cache's age is the time of the LAST refresh, i.e. the newest
+                // row. Every refresh rewrites all current rows with one timestamp, but
+                // rows for models models.dev has since dropped are never deleted and
+                // keep their old timestamp — taking the oldest row made the cache
+                // look stale forever after any restart. Clamp future timestamps
+                // (clock changes) to now so a bad row cannot pin the cache "fresh".
+                for (const entry of dbEntries) {
+                    data[entry.id] = entry.capabilities as ModelCapabilities;
+                    noteFetchedAt(entry.fetchedAt);
+                }
 
-            console.log(`[ModelCapabilities] Loaded ${dbEntries.length} model capabilities from database cache`);
+                capabilitiesCache = {
+                    data,
+                    fetchedAt: Math.min(newestFetchedAt, now),
+                };
+
+                console.log(`[ModelCapabilities] Loaded ${dbEntries.length} model capabilities from database cache`);
+            }
         }
         dbCacheLoaded = true;
     } catch (error) {
@@ -431,12 +737,12 @@ function getCachedCapabilities(modelId: string, providerType?: string): ModelCap
     // Try memory cache first (fast path). The provider's own listing is more
     // specific than the shared bare id, so it is consulted first.
     if (capabilitiesCache) {
-        if (providerType && capabilitiesCache.data[`${providerType}:${modelId}`]) {
-            return capabilitiesCache.data[`${providerType}:${modelId}`];
+        if (providerType) {
+            const prefixed = readCacheEntry(capabilitiesCache, `${providerType}:${modelId}`);
+            if (prefixed) return prefixed;
         }
-        if (capabilitiesCache.data[modelId]) {
-            return capabilitiesCache.data[modelId];
-        }
+        const bare = readCacheEntry(capabilitiesCache, modelId);
+        if (bare) return bare;
     }
 
     // Fall back to database lookup for individual model (handles cases where
@@ -447,9 +753,7 @@ function getCachedCapabilities(modelId: string, providerType?: string): ModelCap
             const prefixedId = `${providerType}:${modelId}`;
             const dbEntryPrefixed = databaseService.getModelCapabilitiesFromCache(prefixedId);
             if (dbEntryPrefixed) {
-                if (capabilitiesCache) {
-                    capabilitiesCache.data[prefixedId] = dbEntryPrefixed.capabilities as ModelCapabilities;
-                }
+                insertCacheEntry(capabilitiesCache, prefixedId, dbEntryPrefixed.capabilities as ModelCapabilities);
                 return dbEntryPrefixed.capabilities as ModelCapabilities;
             }
         }
@@ -457,9 +761,7 @@ function getCachedCapabilities(modelId: string, providerType?: string): ModelCap
         const dbEntry = databaseService.getModelCapabilitiesFromCache(modelId);
         if (dbEntry) {
             // Add to memory cache for future lookups
-            if (capabilitiesCache) {
-                capabilitiesCache.data[modelId] = dbEntry.capabilities as ModelCapabilities;
-            }
+            insertCacheEntry(capabilitiesCache, modelId, dbEntry.capabilities as ModelCapabilities);
             return dbEntry.capabilities as ModelCapabilities;
         }
     } catch (error) {
@@ -478,24 +780,27 @@ function getCachedCapabilities(modelId: string, providerType?: string): ModelCap
  * @returns The longest matching known model ID, or undefined if no match
  */
 function extractKnownModelId(modelId: string): string | undefined {
-    if (!capabilitiesCache) {
+    const cache = capabilitiesCache;
+    if (!cache) {
         return undefined;
     }
 
     const modelIdLower = modelId.toLowerCase();
-    let bestMatch: string | undefined;
-    let bestMatchLength = 0;
-
-    // Search through all known model IDs in the cache
-    for (const knownId of Object.keys(capabilitiesCache.data)) {
-        const knownIdLower = knownId.toLowerCase();
-        // Check if the known model ID is embedded in the custom model name
-        if (modelIdLower.includes(knownIdLower) && knownIdLower.length > bestMatchLength) {
-            bestMatch = knownId;
-            bestMatchLength = knownIdLower.length;
-        }
+    if (!modelIdLower) return undefined;
+    if (cache.acMemo?.has(modelIdLower)) {
+        return cache.acMemo.get(modelIdLower);
     }
-
+    if (cache.ac === undefined) {
+        const keys = cache.rawKeys ? jsObjectKeyOrder(cache.rawKeys) : Object.keys(cache.data);
+        cache.ac = buildKnownModelAC(keys);
+    }
+    const bestMatch = matchKnownModelAC(cache.ac, modelIdLower);
+    if (!cache.acMemo) {
+        cache.acMemo = new Map();
+    } else if (cache.acMemo.size >= AC_MAX_MEMO) {
+        cache.acMemo.clear();
+    }
+    cache.acMemo.set(modelIdLower, bestMatch);
     return bestMatch;
 }
 
@@ -628,7 +933,7 @@ export function acpCatalogModelId(modelId: string, description?: string): string
 export function acpCatalogCapabilities(modelId: string, description?: string): ModelCapabilities {
     // A malformed stored row must not take down every caller (GET /api/providers maps all models at once).
     if (typeof modelId !== 'string') return {};
-    const catalog = capabilitiesCache?.data[acpCatalogModelId(modelId, description)];
+    const catalog = readCacheEntry(capabilitiesCache, acpCatalogModelId(modelId, description));
     if (!catalog) return {};
     const facts: ModelCapabilities = {};
     if (catalog.vision !== undefined) facts.vision = catalog.vision;
@@ -773,7 +1078,7 @@ export async function getModelCapabilities(modelId: string, providerType?: strin
     // (e.g., "gemini-claude-opus-4-5-thinking" -> "claude-opus-4-5")
     const extractedModelId = extractKnownModelId(modelId);
     if (extractedModelId && extractedModelId.toLowerCase() !== modelId.toLowerCase()) {
-        const extractedCaps = capabilitiesCache?.data[extractedModelId];
+        const extractedCaps = readCacheEntry(capabilitiesCache, extractedModelId);
         if (extractedCaps) {
             return applyProviderCatalogCapabilities(providerType, modelId, applyCapabilityOverrides(modelId, extractedCaps));
         }
@@ -808,15 +1113,15 @@ export function getModelCapabilitiesSync(modelId: string, providerType?: string)
     // Look up from memory cache only (no database lookup for performance).
     // Provider-prefixed entry first, same as getCachedCapabilities.
     if (capabilitiesCache) {
-        if (providerType && capabilitiesCache.data[`${providerType}:${modelId}`]) {
-            return applyCachedProviderCatalogCapabilities(
-                providerType,
-                modelId,
-                applyCapabilityOverrides(modelId, capabilitiesCache.data[`${providerType}:${modelId}`])
-            );
+        if (providerType) {
+            const prefixed = readCacheEntry(capabilitiesCache, `${providerType}:${modelId}`);
+            if (prefixed) {
+                return applyCachedProviderCatalogCapabilities(providerType, modelId, applyCapabilityOverrides(modelId, prefixed));
+            }
         }
-        if (capabilitiesCache.data[modelId]) {
-            return applyCachedProviderCatalogCapabilities(providerType, modelId, applyCapabilityOverrides(modelId, capabilitiesCache.data[modelId]));
+        const bare = readCacheEntry(capabilitiesCache, modelId);
+        if (bare) {
+            return applyCachedProviderCatalogCapabilities(providerType, modelId, applyCapabilityOverrides(modelId, bare));
         }
     }
 

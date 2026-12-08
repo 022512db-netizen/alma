@@ -240,13 +240,40 @@ data class HerdrSnapshot(
     val tabs: List<HerdrTab> = emptyList(),
     val panes: List<HerdrPane> = emptyList(),
 ) {
+    // Derived O(1) lookup indices matching iOS HerdrSnapshot.Positions: avoids
+    // quadratic O(tabs * panes) scans across the Agents page when dozens of
+    // tabs and panes are open. Excluded from data-class equals/hashCode/copy.
+    private val tabsByWorkspace: Map<String, List<HerdrTab>> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        tabs.groupBy { it.workspaceID }
+    }
+    private val panesByTab: Map<String, List<HerdrPane>> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        panes.groupBy { it.tabID }
+    }
+    private val panesByWorkspace: Map<String, List<HerdrPane>> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        panes.groupBy { it.workspaceID }
+    }
+    private val tabById: Map<String, HerdrTab> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        buildMap(tabs.size) { for (t in tabs) putIfAbsent(t.id, t) }
+    }
+    private val paneById: Map<String, HerdrPane> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        buildMap(panes.size) { for (p in panes) putIfAbsent(p.id, p) }
+    }
+    private val workspaceById: Map<String, HerdrWorkspace> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        buildMap(workspaces.size) {
+            for (w in workspaces) {
+                putIfAbsent(w.id, w)
+                for (a in w.also) putIfAbsent(a, w)
+            }
+        }
+    }
+
     /** In herdr's order, which is the order on screen. `number` can lag
      *  behind a tab that was moved, so it isn't used for sorting. */
-    fun tabs(workspace: HerdrWorkspace): List<HerdrTab> = tabs.filter { it.workspaceID == workspace.id }
-    fun panes(tab: HerdrTab): List<HerdrPane> = panes.filter { it.tabID == tab.id }
-    fun pane(id: String): HerdrPane? = panes.firstOrNull { it.id == id }
-    fun tab(id: String): HerdrTab? = tabs.firstOrNull { it.id == id }
-    fun workspace(id: String): HerdrWorkspace? = workspaces.firstOrNull { it.id == id || id in it.also }
+    fun tabs(workspace: HerdrWorkspace): List<HerdrTab> = tabsByWorkspace[workspace.id] ?: emptyList()
+    fun panes(tab: HerdrTab): List<HerdrPane> = panesByTab[tab.id] ?: emptyList()
+    fun pane(id: String): HerdrPane? = paneById[id]
+    fun tab(id: String): HerdrTab? = tabById[id]
+    fun workspace(id: String): HerdrWorkspace? = workspaceById[id]
 
     /** What to call a pane: the tab's name when someone named it, else the
      *  terminal title's topic, else the latest turn's, else "Tab N" — as on
@@ -260,17 +287,28 @@ data class HerdrSnapshot(
     }
 
     /** Agents waiting on the user, most urgent first. */
-    val needsYou: List<HerdrPane>
-        get() = panes.filter { (it.agent != null && it.agentStatus.needsYou) || it.exited }.sortedBy { it.urgency }
+    val needsYou: List<HerdrPane> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        panes.filter { (it.agent != null && it.agentStatus.needsYou) || it.exited }.sortedBy { it.urgency }
+    }
 
-    val anyBlocked: Boolean get() = panes.any { it.agent != null && it.agentStatus == AgentStatus.Blocked }
+    val anyBlocked: Boolean by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        panes.any { it.agent != null && it.agentStatus == AgentStatus.Blocked }
+    }
 
     /** When the tab's chat last moved: its latest pane's. */
-    fun lastActive(tab: HerdrTab): java.time.Instant? =
-        panes.asSequence().filter { it.tabID == tab.id }.mapNotNull { it.lastActive }.maxOrNull()
+    fun lastActive(tab: HerdrTab): java.time.Instant? {
+        var best: java.time.Instant? = null
+        for (p in panes(tab)) {
+            val t = p.lastActive ?: continue
+            if (best == null || t.isAfter(best)) best = t
+        }
+        return best
+    }
 
     /** Whether the Mac says when chats last moved (an older one doesn't). */
-    val knowsTimes: Boolean get() = panes.any { it.lastActive != null }
+    val knowsTimes: Boolean by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        panes.any { it.lastActive != null }
+    }
 
     /** The row's title: the tab's name when someone gave it one, else what
      *  its lead agent's chat is about (`name(pane)`), else its number. */
@@ -319,8 +357,15 @@ data class HerdrSnapshot(
     }
 
     /** The most pressing status among a workspace's panes. */
-    private fun status(workspace: HerdrWorkspace): AgentStatus =
-        panes.filter { it.workspaceID == workspace.id }.map { it.agentStatus }.minByOrNull { it.rank } ?: AgentStatus.Unknown
+    private fun status(workspace: HerdrWorkspace): AgentStatus {
+        val list = panesByWorkspace[workspace.id] ?: return AgentStatus.Unknown
+        var best: AgentStatus? = null
+        for (p in list) {
+            val s = p.agentStatus
+            if (best == null || s.rank < best.rank) best = s
+        }
+        return best ?: AgentStatus.Unknown
+    }
 
     companion object {
         val empty = HerdrSnapshot()

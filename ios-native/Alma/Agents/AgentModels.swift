@@ -271,22 +271,33 @@ struct HerdrPane: Identifiable, Hashable, Sendable {
 
 struct HerdrSnapshot: Equatable, Sendable {
     var version: String?
-    var workspaces: [HerdrWorkspace] = []
+    var workspaces: [HerdrWorkspace] = [] { didSet { indexWorkspaces() } }
     var tabs: [HerdrTab] = [] { didSet { indexTabs() } }
     var panes: [HerdrPane] = [] { didSet { indexPanes() } }
 
-    /// Where each tab and pane sits, kept with the arrays. The agents page
-    /// asks for a tab's panes for every row and in every sort comparison;
+    /// Where each workspace, tab and pane sits, kept with the arrays. The agents
+    /// page asks for a tab's panes for every row and in every sort comparison;
     /// a scan of all the panes each time made the page's first frames after
     /// a launch quadratic, a second of a stalled main thread on an iPhone
     /// with a hundred-odd panes.
     private var at = Positions()
 
     private struct Positions: Sendable {
+        var workspace: [String: Int] = [:]
         var tab: [String: Int] = [:]
         var tabsOf: [String: [Int]] = [:]
         var pane: [String: Int] = [:]
         var panesOf: [String: [Int]] = [:]
+    }
+
+    private mutating func indexWorkspaces() {
+        var map: [String: Int] = [:]
+        map.reserveCapacity(workspaces.count)
+        for (i, w) in workspaces.enumerated() {
+            if map[w.id] == nil { map[w.id] = i }
+            for a in w.also where map[a] == nil { map[a] = i }
+        }
+        at.workspace = map
     }
 
     private mutating func indexTabs() {
@@ -334,6 +345,7 @@ struct HerdrSnapshot: Equatable, Sendable {
             if let w = into[p.workspaceID] { p.workspaceID = w }
             return p
         }
+        indexWorkspaces()
         indexTabs()
         indexPanes()
     }
@@ -389,7 +401,7 @@ struct HerdrSnapshot: Equatable, Sendable {
     }
     func pane(_ id: String) -> HerdrPane? { at.pane[id].map { panes[$0] } }
     func tab(_ id: String) -> HerdrTab? { at.tab[id].map { tabs[$0] } }
-    func workspace(_ id: String) -> HerdrWorkspace? { workspaces.first { $0.id == id || $0.also.contains(id) } }
+    func workspace(_ id: String) -> HerdrWorkspace? { at.workspace[id].map { workspaces[$0] } }
 
     /// What to call a pane's conversation, as on the Mac: the tab's name when
     /// someone gave it one, else the topic in the terminal title, else what

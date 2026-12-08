@@ -5770,6 +5770,64 @@ export class DatabaseService {
     }
 
     /**
+     * Post-first-paint B-tree indexes matching Go `ensureDeferredQueryIndexes`:
+     * eliminates full table scans on usage timestamp windows, idle TTL pruning,
+     * `channel_mappings` lookups + unindexed FK `ON DELETE CASCADE`, and sorted
+     * snapshot/thread/memory listings without modifying `schema.golden`.
+     */
+    ensureDeferredQueryIndexes(): void {
+        if (!this.sqlite) throw new Error('Database not initialized');
+        const ddls: Array<[string, string]> = [
+            ['activity_snapshots', 'CREATE INDEX IF NOT EXISTS idx_activity_snapshots_session_created ON activity_snapshots(session_id, created_at)'],
+            ['aux_usage_records', 'CREATE INDEX IF NOT EXISTS idx_aux_usage_records_timestamp ON aux_usage_records(timestamp)'],
+            ['aux_usage_records', 'CREATE INDEX IF NOT EXISTS idx_aux_usage_records_created_at ON aux_usage_records(created_at)'],
+            ['usage_records', 'CREATE INDEX IF NOT EXISTS idx_usage_records_timestamp ON usage_records(timestamp)'],
+            ['agent_op_trace_steps', 'CREATE INDEX IF NOT EXISTS idx_agent_op_trace_steps_created_at ON agent_op_trace_steps(created_at)'],
+            ['model_capabilities_cache', 'CREATE INDEX IF NOT EXISTS idx_model_capabilities_cache_updated_at ON model_capabilities_cache(updated_at)'],
+            ['channel_mappings', 'CREATE INDEX IF NOT EXISTS idx_channel_mappings_thread_active ON channel_mappings(thread_id, is_active)'],
+            [
+                'channel_mappings',
+                'CREATE INDEX IF NOT EXISTS idx_channel_mappings_platform_chat_user ON channel_mappings(platform, external_chat_id, external_user_id)',
+            ],
+            ['channel_mappings', 'CREATE INDEX IF NOT EXISTS idx_channel_mappings_ext_chat_active ON channel_mappings(external_chat_id, is_active)'],
+            ['chat_threads', 'CREATE INDEX IF NOT EXISTS idx_threads_workspace_updated ON chat_threads(workspace_id, updated_at)'],
+            ['memories', 'CREATE INDEX IF NOT EXISTS idx_memories_user_updated ON memories(user_id, updated_at)'],
+        ];
+        const tableCheck = this.sqlite.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ? LIMIT 1");
+        const checked = new Map<string, boolean>();
+        for (const [table, ddl] of ddls) {
+            let exists = checked.get(table);
+            if (exists === undefined) {
+                exists = !!tableCheck.get(table);
+                checked.set(table, exists);
+            }
+            if (!exists) continue;
+            try {
+                this.sqlite.exec(ddl);
+            } catch {
+                // Non-fatal: deferred optimization index may be skipped on older schemas.
+            }
+        }
+        // Populate sqlite_stat1 once for usage tables so SQLite chooses
+        // idx_*_timestamp range seeks over scanning idx_*_model_date on
+        // open-ended `WHERE timestamp >= ? GROUP BY model, day` queries.
+        const hasStat1 = !!tableCheck.get('sqlite_stat1');
+        const statCheck = hasStat1 ? this.sqlite.prepare('SELECT 1 FROM sqlite_stat1 WHERE idx = ? LIMIT 1') : null;
+        for (const [table, idx] of [
+            ['aux_usage_records', 'idx_aux_usage_records_timestamp'],
+            ['usage_records', 'idx_usage_records_timestamp'],
+        ] as const) {
+            if (!checked.get(table)) continue;
+            if (statCheck && statCheck.get(idx)) continue;
+            try {
+                this.sqlite.exec(`ANALYZE ${table}`);
+            } catch {
+                // Non-fatal on read-only or restricted connections.
+            }
+        }
+    }
+
+    /**
      * Deferred persistent `messages_fts_map(message_id, thread_id, fts_rowid)` table
      * + one-time orphan cleanup. Created after first paint so startup is never
      * blocked and `server-go/internal/schema` golden snapshots stay byte-identical.
@@ -7414,6 +7472,16 @@ export class DatabaseService {
         return this.db.select().from(modelCapabilitiesCache).all();
     }
 
+    /** Direct better-sqlite3 read skipping Drizzle mapping and eager JSON.parse of ~16k rows. */
+    getAllModelCapabilitiesCacheRaw(): Array<{ id: string; capabilities: string; fetchedAt: string }> {
+        if (!this.sqlite) {
+            throw new Error('Database not initialized');
+        }
+        return this.sqlite
+            .prepare('SELECT id, capabilities, fetched_at AS fetchedAt FROM model_capabilities_cache')
+            .all() as Array<{ id: string; capabilities: string; fetchedAt: string }>;
+    }
+
     getModelCapabilitiesFromCache(modelId: string): ModelCapabilitiesCache | undefined {
         if (!this.db) {
             throw new Error('Database not initialized');
@@ -7925,17 +7993,21 @@ export class DatabaseService {
         for (const messageId of messageIds) {
             const row = readMessage.get(messageId) as { message?: string } | undefined;
             if (!row?.message) continue;
-            const text = this.extractTextFromMessageJson(row.message);
+            let parsed: unknown;
+            try {
+                parsed = JSON.parse(row.message);
+            } catch {
+                continue;
+            }
+            const text = this.extractTextFromMessageObject(parsed);
             if (!text) continue;
             // Rows are keyed `${threadId}--${uiMessageId}`; report the UI message id.
             let id = messageId.includes('--') ? messageId.slice(messageId.indexOf('--') + 2) : messageId;
             let role = 'unknown';
-            try {
-                const parsed = JSON.parse(row.message) as { id?: unknown; role?: unknown };
-                if (typeof parsed.id === 'string' && parsed.id) id = parsed.id;
-                if (typeof parsed.role === 'string') role = parsed.role;
-            } catch {
-                // keep the defaults
+            if (parsed && typeof parsed === 'object') {
+                const obj = parsed as { id?: unknown; role?: unknown };
+                if (typeof obj.id === 'string' && obj.id) id = obj.id;
+                if (typeof obj.role === 'string') role = obj.role;
             }
             hits.push({ messageId: id, role, snippet: searchHitSnippet(text, query) });
         }
@@ -10183,6 +10255,69 @@ export class DatabaseService {
         }
         const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
 
+        const oneYearAgo = new Date();
+        oneYearAgo.setFullYear(oneYearAgo.getFullYear() - 1);
+        oneYearAgo.setHours(0, 0, 0, 0);
+        const oneYearAgoStr = oneYearAgo.toISOString(); // local midnight; rows are bucketed by local day
+
+        const singlePass = !options?.toDate && !options?.providerId && !options?.modelId && (!options?.fromDate || options.fromDate <= oneYearAgoStr);
+        if (singlePass) {
+            const combined = this.sqlite
+                .prepare(
+                    `
+            SELECT
+                COALESCE(model, 'unknown') as model,
+                COALESCE(date(timestamp, 'localtime'), date) as date,
+                SUM(COALESCE(input_tokens, 0)) as inputTokens,
+                SUM(COALESCE(output_tokens, 0)) as outputTokens,
+                SUM(COALESCE(cached_input_tokens, 0)) as cachedTokens,
+                SUM(COALESCE(cache_write_input_tokens, 0)) as cacheWriteTokens,
+                SUM(COALESCE(reasoning_tokens, 0)) as reasoningTokens,
+                SUM(COALESCE(total_tokens, 0)) as totalTokens,
+                COUNT(*) as messageCount,
+                SUM(CASE WHEN timestamp >= ? THEN COALESCE(input_tokens, 0) + COALESCE(output_tokens, 0) ELSE 0 END) as actTokens,
+                SUM(CASE WHEN timestamp >= ? THEN 1 ELSE 0 END) as actCount
+            FROM aux_usage_records
+            ${whereClause}
+            GROUP BY model, COALESCE(date(timestamp, 'localtime'), date)
+        `
+                )
+                .all(oneYearAgoStr, oneYearAgoStr, ...params) as Array<{
+                model: string;
+                date: string;
+                inputTokens: number;
+                outputTokens: number;
+                cachedTokens: number;
+                cacheWriteTokens: number;
+                reasoningTokens: number;
+                totalTokens: number;
+                messageCount: number;
+                actTokens: number;
+                actCount: number;
+            }>;
+            const actMap = new Map<string, number>();
+            const byModelAndDate = combined.map(r => {
+                if (r.actCount > 0) {
+                    actMap.set(r.date, (actMap.get(r.date) ?? 0) + r.actTokens);
+                }
+                return {
+                    model: r.model,
+                    date: r.date,
+                    inputTokens: r.inputTokens,
+                    outputTokens: r.outputTokens,
+                    cachedTokens: r.cachedTokens,
+                    cacheWriteTokens: r.cacheWriteTokens,
+                    reasoningTokens: r.reasoningTokens,
+                    totalTokens: r.totalTokens,
+                    messageCount: r.messageCount,
+                };
+            });
+            const activityByDate = Array.from(actMap.entries())
+                .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
+                .map(([date, totalTokens]) => ({ date, totalTokens }));
+            return { byModelAndDate, activityByDate };
+        }
+
         const byModelAndDate = this.sqlite
             .prepare(
                 `
@@ -10213,10 +10348,6 @@ export class DatabaseService {
             messageCount: number;
         }>;
 
-        const oneYearAgo = new Date();
-        oneYearAgo.setFullYear(oneYearAgo.getFullYear() - 1);
-        oneYearAgo.setHours(0, 0, 0, 0);
-        const oneYearAgoStr = oneYearAgo.toISOString(); // local midnight; rows are bucketed by local day
         const activityByDate = this.sqlite
             .prepare(
                 `
@@ -10444,6 +10575,75 @@ export class DatabaseService {
 
         const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
 
+        // Activity data query for heatmap (no filters, past year of all token usage)
+        const oneYearAgo = new Date();
+        oneYearAgo.setFullYear(oneYearAgo.getFullYear() - 1);
+        oneYearAgo.setHours(0, 0, 0, 0);
+        const oneYearAgoStr = oneYearAgo.toISOString(); // local midnight; rows are bucketed by local day
+
+        const singlePass = !options?.toDate && !options?.providerId && !options?.modelId && (!options?.fromDate || options.fromDate <= oneYearAgoStr);
+        if (singlePass) {
+            const combined = this.sqlite
+                .prepare(
+                    `
+            SELECT
+                COALESCE(model, 'unknown') as model,
+                COALESCE(date(timestamp, 'localtime'), date) as date,
+                SUM(COALESCE(input_tokens, 0)) as inputTokens,
+                SUM(COALESCE(output_tokens, 0)) as outputTokens,
+                SUM(COALESCE(cached_input_tokens, 0)) as cachedTokens,
+                SUM(COALESCE(cache_write_input_tokens, 0)) as cacheWriteTokens,
+                SUM(COALESCE(reasoning_tokens, 0)) as reasoningTokens,
+                SUM(COALESCE(total_tokens, 0)) as totalTokens,
+                COUNT(*) as messageCount,
+                SUM(CASE WHEN timestamp >= ? THEN COALESCE(input_tokens, 0) + COALESCE(output_tokens, 0) ELSE 0 END) as actTokens,
+                SUM(CASE WHEN timestamp >= ? THEN 1 ELSE 0 END) as actCount
+            FROM usage_records
+            ${whereClause}
+            GROUP BY model, COALESCE(date(timestamp, 'localtime'), date)
+            ORDER BY date ASC, model ASC
+        `
+                )
+                .all(oneYearAgoStr, oneYearAgoStr, ...params) as Array<{
+                model: string;
+                date: string;
+                inputTokens: number;
+                outputTokens: number;
+                cachedTokens: number;
+                cacheWriteTokens: number;
+                reasoningTokens: number;
+                totalTokens: number;
+                messageCount: number;
+                actTokens: number;
+                actCount: number;
+            }>;
+            const actMap = new Map<string, number>();
+            const byModelAndDate = combined.map(r => {
+                if (r.actCount > 0) {
+                    actMap.set(r.date, (actMap.get(r.date) ?? 0) + r.actTokens);
+                }
+                return {
+                    model: r.model,
+                    date: r.date,
+                    inputTokens: r.inputTokens,
+                    outputTokens: r.outputTokens,
+                    cachedTokens: r.cachedTokens,
+                    cacheWriteTokens: r.cacheWriteTokens,
+                    reasoningTokens: r.reasoningTokens,
+                    totalTokens: r.totalTokens,
+                    messageCount: r.messageCount,
+                };
+            });
+            const activityByDate = Array.from(actMap.entries()).map(([date, totalTokens]) => ({ date, totalTokens }));
+            return this.mergeAuxUsageStats(
+                {
+                    byModelAndDate,
+                    activityByDate,
+                },
+                options
+            );
+        }
+
         // Main aggregation query: group by model and date
         const aggregationQuery = `
             SELECT
@@ -10473,12 +10673,6 @@ export class DatabaseService {
             totalTokens: number;
             messageCount: number;
         }>;
-
-        // Activity data query for heatmap (no filters, past year of all token usage)
-        const oneYearAgo = new Date();
-        oneYearAgo.setFullYear(oneYearAgo.getFullYear() - 1);
-        oneYearAgo.setHours(0, 0, 0, 0);
-        const oneYearAgoStr = oneYearAgo.toISOString(); // local midnight; rows are bucketed by local day
 
         const activityQuery = `
             SELECT

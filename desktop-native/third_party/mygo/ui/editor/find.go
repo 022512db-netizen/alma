@@ -38,6 +38,19 @@ type finder struct {
 	lower    string // the text lowered, for searching without case
 	lowerVer uint64
 	scrollTo bool
+	// Cached compiled regexp for regex and non-ASCII case-insensitive search/replace.
+	reKey string
+	reVal *regexp.Regexp
+	reErr error
+}
+
+func (f *finder) compilePattern(pat string) (*regexp.Regexp, error) {
+	if f.reKey == pat && (f.reVal != nil || f.reErr != nil) {
+		return f.reVal, f.reErr
+	}
+	re, err := regexp.Compile(pat)
+	f.reKey, f.reVal, f.reErr = pat, re, err
+	return re, err
 }
 
 // maxMatches bounds the matches a search finds.
@@ -161,7 +174,7 @@ func (f *finder) scan(ed *editor, text, lower string, base int, found func(m dif
 		if !f.caseSens {
 			pat = "(?i)" + pat
 		}
-		re, err := regexp.Compile("(?m)" + pat)
+		re, err := f.compilePattern("(?m)" + pat)
 		if err != nil {
 			f.err = err
 			return
@@ -194,7 +207,10 @@ func (f *finder) scan(ed *editor, text, lower string, base int, found func(m dif
 			at = b
 		}
 	default:
-		re := regexp.MustCompile("(?i)" + regexp.QuoteMeta(f.query))
+		re, err := f.compilePattern("(?i)" + regexp.QuoteMeta(f.query))
+		if err != nil {
+			return
+		}
 		for _, m := range re.FindAllStringIndex(text, maxMatches) {
 			if keep(m[0], m[1]) && !found(diffRange{base + m[0], base + m[1]}, nil) {
 				return
@@ -359,7 +375,7 @@ func (f *finder) replacement(text string, i int) string {
 	if !f.caseSens {
 		pat = "(?i)" + pat
 	}
-	re, err := regexp.Compile("(?m)" + pat)
+	re, err := f.compilePattern("(?m)" + pat)
 	if err != nil {
 		return f.replace
 	}

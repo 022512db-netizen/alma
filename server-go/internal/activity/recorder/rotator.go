@@ -457,6 +457,10 @@ func (r *rotator) maintainEvents(db *sql.DB, at int64) error {
 	if err != nil {
 		return err
 	}
+	diffStatsPruned, err := r.pruneOrphanDiffStats(db)
+	if err != nil {
+		return err
+	}
 	stats := func() (av, free, size, count int64) {
 		return pragma(db, "auto_vacuum"), pragma(db, "freelist_count"), pragma(db, "page_size"), pragma(db, "page_count")
 	}
@@ -502,11 +506,51 @@ func (r *rotator) maintainEvents(db *sql.DB, at int64) error {
 			free = nfree
 		}
 	}
-	if pruned != 0 || ocrFramesPruned != 0 || ocrPruned != 0 || turnCtxPruned != 0 || traceStepsPruned != 0 || modelCapsPruned != 0 || auxUsagePruned != 0 || pages != 0 {
-		log.Printf("[ActivityRotator] eventsPruned=%d ocrFramesPruned=%d ocrFtsPruned=%d turnContextsPruned=%d traceStepsPruned=%d modelCapsPruned=%d auxUsagePruned=%d pagesReclaimed=%d",
-			pruned, ocrFramesPruned, ocrPruned, turnCtxPruned, traceStepsPruned, modelCapsPruned, auxUsagePruned, pages)
+	if pruned != 0 || ocrFramesPruned != 0 || ocrPruned != 0 || turnCtxPruned != 0 || traceStepsPruned != 0 || modelCapsPruned != 0 || auxUsagePruned != 0 || diffStatsPruned != 0 || pages != 0 {
+		log.Printf("[ActivityRotator] eventsPruned=%d ocrFramesPruned=%d ocrFtsPruned=%d turnContextsPruned=%d traceStepsPruned=%d modelCapsPruned=%d auxUsagePruned=%d diffStatsPruned=%d pagesReclaimed=%d",
+			pruned, ocrFramesPruned, ocrPruned, turnCtxPruned, traceStepsPruned, modelCapsPruned, auxUsagePruned, diffStatsPruned, pages)
 	}
 	return nil
+}
+
+// pruneOrphanDiffStats removes thread_diff_stats_cache rows whose thread no
+// longer exists in chat_threads, in bounded batches while idle.
+func (r *rotator) pruneOrphanDiffStats(db *sql.DB) (int, error) {
+	if os.Getenv("ALMA_NO_DIFF_STATS_PRUNE") == "1" {
+		return 0, nil
+	}
+	batchSize := r.cfg.ocrFtsPruneBatch
+	if batchSize <= 0 {
+		batchSize = defaultOcrFtsPruneBatch
+	}
+	maxPrune := r.cfg.maxOcrFtsPrunePerPass
+	if maxPrune <= 0 {
+		maxPrune = defaultMaxOcrFtsPrunePerPass
+	}
+	pruned := 0
+	for pruned < maxPrune {
+		if r.isIdle != nil && !r.isIdle() {
+			break
+		}
+		limit := min(batchSize, maxPrune-pruned)
+		res, err := db.Exec(`DELETE FROM thread_diff_stats_cache WHERE rowid IN (
+                    SELECT d.rowid FROM thread_diff_stats_cache d
+                     LEFT JOIN chat_threads t ON t.id = d.id
+                     WHERE t.id IS NULL
+                     LIMIT ?)`, limit)
+		if err != nil {
+			if strings.Contains(err.Error(), "no such table") {
+				return pruned, nil
+			}
+			return pruned, err
+		}
+		n, _ := res.RowsAffected()
+		pruned += int(n)
+		if int(n) < limit {
+			break
+		}
+	}
+	return pruned, nil
 }
 
 // pruneStaleByISO removes up to maxOcrFtsPrunePerPass rows from a table whose

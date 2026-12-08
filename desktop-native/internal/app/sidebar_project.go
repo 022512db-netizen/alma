@@ -340,7 +340,12 @@ func sbHasProposal(ws *api.Workspace) bool {
 	return ok && string(v) != "null" && string(v) != "false" && string(v) != `""`
 }
 
-var sbChronologyKey = []byte(`"chronology"`)
+var (
+	sbChronologyKey   = []byte(`"chronology"`)
+	sbLastUserMsgKey  = []byte(`lastUserMessageAt`)
+	sbFirstUserMsgKey = []byte(`firstUserMessageAt`)
+	sbCoverageKey     = []byte(`coverage`)
+)
 
 type sbChronology struct {
 	Chronology struct {
@@ -348,6 +353,220 @@ type sbChronology struct {
 		FirstUserMessageAt string `json:"firstUserMessageAt"`
 		Coverage           string `json:"coverage"`
 	} `json:"chronology"`
+}
+
+// sbParseChronology extracts top-level "chronology".{lastUserMessageAt,
+// firstUserMessageAt,coverage} from thread metadata without reflection
+// json.Unmarshal on the common unescaped JSON path; falls back to
+// json.Unmarshal whenever escapes or nested ambiguities appear.
+func sbParseChronology(meta []byte, out *sbChronology) {
+	if len(meta) == 0 || !bytes.Contains(meta, sbChronologyKey) {
+		return
+	}
+	if sbParseChronologyFast(meta, out) {
+		return
+	}
+	*out = sbChronology{}
+	_ = json.Unmarshal(meta, out)
+}
+
+func sbSkipWS(b []byte, i int) int {
+	for i < len(b) {
+		switch b[i] {
+		case ' ', '\t', '\r', '\n':
+			i++
+		default:
+			return i
+		}
+	}
+	return i
+}
+
+func sbScanSimpleString(b []byte, i int) (val []byte, next int, ok bool) {
+	if i >= len(b) || b[i] != '"' {
+		return nil, i, false
+	}
+	start := i + 1
+	for p := start; p < len(b); p++ {
+		if b[p] == '\\' {
+			return nil, i, false // defer escaped strings to encoding/json
+		}
+		if b[p] == '"' {
+			return b[start:p], p + 1, true
+		}
+	}
+	return nil, i, false
+}
+
+func sbSkipJSONValue(b []byte, i int) (int, bool) {
+	i = sbSkipWS(b, i)
+	if i >= len(b) {
+		return i, false
+	}
+	switch b[i] {
+	case '"':
+		i++
+		for i < len(b) {
+			if b[i] == '\\' {
+				i += 2
+				continue
+			}
+			if b[i] == '"' {
+				return i + 1, true
+			}
+			i++
+		}
+		return i, false
+	case '{', '[':
+		depth := 0
+		for i < len(b) {
+			switch b[i] {
+			case '"':
+				i++
+				for i < len(b) {
+					if b[i] == '\\' {
+						i += 2
+						continue
+					}
+					if b[i] == '"' {
+						i++
+						break
+					}
+					i++
+				}
+				continue
+			case '{', '[':
+				depth++
+			case '}', ']':
+				depth--
+				if depth == 0 {
+					return i + 1, true
+				}
+			}
+			i++
+		}
+		return i, false
+	default:
+		start := i
+		for i < len(b) {
+			switch b[i] {
+			case ',', '}', ']', ' ', '\t', '\r', '\n':
+				return i, i > start
+			}
+			i++
+		}
+		return i, i > start
+	}
+}
+
+func sbParseChronologyFast(b []byte, out *sbChronology) bool {
+	i := sbSkipWS(b, 0)
+	if i >= len(b) || b[i] != '{' {
+		return false
+	}
+	i = sbSkipWS(b, i+1)
+	if i < len(b) && b[i] == '}' {
+		return true
+	}
+	found := false
+	for i < len(b) {
+		key, next, ok := sbScanSimpleString(b, i)
+		if !ok {
+			return false
+		}
+		i = sbSkipWS(b, next)
+		if i >= len(b) || b[i] != ':' {
+			return false
+		}
+		i = sbSkipWS(b, i+1)
+		if string(key) == "chronology" {
+			if found {
+				return false // duplicate key: defer to encoding/json
+			}
+			found = true
+			if i+4 <= len(b) && string(b[i:i+4]) == "null" {
+				i += 4
+			} else if i < len(b) && b[i] == '{' {
+				i = sbSkipWS(b, i+1)
+				if i < len(b) && b[i] == '}' {
+					i++
+				} else {
+					for i < len(b) {
+						fk, fnext, fok := sbScanSimpleString(b, i)
+						if !fok {
+							return false
+						}
+						i = sbSkipWS(b, fnext)
+						if i >= len(b) || b[i] != ':' {
+							return false
+						}
+						i = sbSkipWS(b, i+1)
+						isLast := bytes.Equal(fk, sbLastUserMsgKey)
+						isFirst := !isLast && bytes.Equal(fk, sbFirstUserMsgKey)
+						isCov := !isLast && !isFirst && bytes.Equal(fk, sbCoverageKey)
+						if isLast || isFirst || isCov {
+							if i+4 <= len(b) && string(b[i:i+4]) == "null" {
+								i += 4
+							} else {
+								sv, snext, sok := sbScanSimpleString(b, i)
+								if !sok {
+									return false
+								}
+								switch {
+								case isLast:
+									out.Chronology.LastUserMessageAt = string(sv)
+								case isFirst:
+									out.Chronology.FirstUserMessageAt = string(sv)
+								case isCov:
+									out.Chronology.Coverage = string(sv)
+								}
+								i = snext
+							}
+						} else {
+							i, fok = sbSkipJSONValue(b, i)
+							if !fok {
+								return false
+							}
+						}
+						i = sbSkipWS(b, i)
+						if i >= len(b) {
+							return false
+						}
+						if b[i] == ',' {
+							i = sbSkipWS(b, i+1)
+							continue
+						}
+						if b[i] == '}' {
+							i++
+							break
+						}
+						return false
+					}
+				}
+			} else {
+				return false
+			}
+		} else {
+			var sok bool
+			i, sok = sbSkipJSONValue(b, i)
+			if !sok {
+				return false
+			}
+		}
+		i = sbSkipWS(b, i)
+		if i >= len(b) {
+			return false
+		}
+		if b[i] == ',' {
+			i = sbSkipWS(b, i+1)
+			continue
+		}
+		if b[i] == '}' {
+			return true
+		}
+		return false
+	}
+	return false
 }
 
 // sbProjBuild rebuilds the groups and the flattened items when the
@@ -504,9 +723,7 @@ func (a *App) sbProjBuild() {
 		t := a.sbThread(ti)
 		it := sbProjItem{key: sbProjItemKey{sbPKRow, t.ID}, kind: sbPKRow, g: gi, ti: ti, idx: idx}
 		var ch sbChronology
-		if len(t.Metadata) > 0 && bytes.Contains(t.Metadata, sbChronologyKey) {
-			_ = json.Unmarshal(t.Metadata, &ch)
-		}
+		sbParseChronology(t.Metadata, &ch)
 		// relativeTime && <span>: an empty distance drops the prefix too.
 		if at := ch.Chronology.LastUserMessageAt; at != "" {
 			parsed := sbParseTime(at)

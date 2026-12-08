@@ -114,7 +114,11 @@ type Catalog struct {
 	Now   func() time.Time // tests
 
 	mu        sync.Mutex
-	data      *object // nil: no cache
+	data      *object           // parsed entries; nil if unloaded or no entry lazily parsed yet
+	raw       map[string]string // non-nil when loaded lazily from DB; entries move into data on first access
+	rawKeys   []string          // DB scan key order (plus any on-demand inserts) while raw != nil
+	ac        *knownModelAC     // lazily built Aho-Corasick index for extractKnownModelID
+	acMemo    map[string]string // lowered id -> best matching key (capped at acMaxMemo)
 	fetchedAt time.Time
 	dbLoaded  bool
 	lastFail  time.Time
@@ -142,9 +146,20 @@ func (c *Catalog) db() *sql.DB {
 
 // ---- models.dev ----
 
+func (c *Catalog) hasCache() bool { return c.data != nil || c.raw != nil }
+
+func (c *Catalog) invalidateAC() {
+	c.ac = nil
+	c.acMemo = nil
+}
+
 // loadDB is loadCapabilitiesFromDatabase; c.mu is held. A database that is
 // not open yet is tried again on the next call (Node, whose database opens
 // first, marks it loaded).
+//
+// By default row JSON is retained raw and parsed lazily on first memo(k)
+// lookup, avoiding ~16k eager jsonx.Parse AST allocations on startup. Set
+// ALMA_EAGER_MODELCAPS_PARSE=1 to restore eager parsing.
 func (c *Catalog) loadDB() {
 	if c.dbLoaded {
 		return
@@ -160,23 +175,47 @@ func (c *Catalog) loadDB() {
 		return
 	}
 	defer rows.Close()
-	data := newObject()
-	var newest time.Time
-	n := 0
+	eager := os.Getenv("ALMA_EAGER_MODELCAPS_PARSE") == "1"
+	var (
+		data       *object
+		rawMap     map[string]string
+		rawKeys    []string
+		newest     time.Time
+		lastAt     string
+		lastAtTime time.Time
+		lastAtOK   bool
+		n          int
+	)
+	if eager {
+		data = newObject()
+	} else {
+		rawMap = make(map[string]string, 1024)
+	}
 	for rows.Next() {
 		var id, raw, at string
 		if err := rows.Scan(&id, &raw, &at); err != nil {
 			log.Printf("[ModelCapabilities] Failed to load capabilities from database: %v", err)
 			return
 		}
-		v, err := jsonx.Parse([]byte(raw))
-		if err != nil {
-			log.Printf("[ModelCapabilities] Failed to load capabilities from database: %v", err)
-			return
+		if eager {
+			v, err := jsonx.Parse([]byte(raw))
+			if err != nil {
+				log.Printf("[ModelCapabilities] Failed to load capabilities from database: %v", err)
+				return
+			}
+			data.Set(id, v)
+		} else {
+			if _, exists := rawMap[id]; !exists {
+				rawKeys = append(rawKeys, id)
+			}
+			rawMap[id] = raw
 		}
-		data.Set(id, v)
-		if t, ok := parseISO(at); ok && t.After(newest) {
-			newest = t
+		if at != lastAt {
+			lastAt = at
+			lastAtTime, lastAtOK = parseISO(at)
+		}
+		if lastAtOK && lastAtTime.After(newest) {
+			newest = lastAtTime
 		}
 		n++
 	}
@@ -188,7 +227,12 @@ func (c *Catalog) loadDB() {
 		if now := c.now(); newest.After(now) {
 			newest = now
 		}
-		c.data, c.fetchedAt = data, newest
+		if eager {
+			c.data, c.raw, c.rawKeys, c.fetchedAt = data, nil, nil, newest
+		} else {
+			c.data, c.raw, c.rawKeys, c.fetchedAt = nil, rawMap, rawKeys, newest
+		}
+		c.invalidateAC()
 		log.Printf("[ModelCapabilities] Loaded %d model capabilities from database cache", n)
 	}
 }
@@ -456,7 +500,8 @@ func (c *Catalog) refresh() {
 		}
 		now := c.now()
 		c.mu.Lock()
-		c.data, c.fetchedAt = data, now
+		c.data, c.raw, c.rawKeys, c.fetchedAt = data, nil, nil, now
+		c.invalidateAC()
 		c.mu.Unlock()
 		if err := c.persist(entries, now); err != nil {
 			log.Printf("[ModelCapabilities] Failed to persist capabilities to database: %v", err)
@@ -541,12 +586,12 @@ func (c *Catalog) Ensure(ctx context.Context) {
 	c.mu.Lock()
 	c.loadDB()
 	now := c.now()
-	if c.data != nil && now.Sub(c.fetchedAt) < cacheTTL {
+	if c.hasCache() && now.Sub(c.fetchedAt) < cacheTTL {
 		c.mu.Unlock()
 		return
 	}
 	inBackoff := !c.lastFail.IsZero() && now.Sub(c.lastFail) < fetchRetryBackoff
-	if c.data != nil {
+	if c.hasCache() {
 		if !inBackoff {
 			c.startRefresh()
 		}
@@ -572,7 +617,7 @@ func (c *Catalog) Ensure(ctx context.Context) {
 func (c *Catalog) Ready() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.dbLoaded && c.data != nil
+	return c.dbLoaded && c.hasCache()
 }
 
 // Prewarm is the startup's initializeCapabilitiesCache, and the AIHubMix
@@ -591,11 +636,26 @@ func (c *Catalog) Prewarm(ctx context.Context) {
 
 // memo is `capabilitiesCache.data[k]` when truthy; c.mu is held.
 func (c *Catalog) memo(k string) (any, bool) {
-	if c.data == nil {
-		return nil, false
+	if c.data != nil {
+		if v, exists := c.data.Get(k); exists {
+			return v, truthy(v)
+		}
 	}
-	v := c.data.Val(k)
-	return v, truthy(v)
+	if c.raw != nil {
+		if raw, exists := c.raw[k]; exists {
+			delete(c.raw, k)
+			v, err := jsonx.Parse([]byte(raw))
+			if err != nil {
+				return nil, false
+			}
+			if c.data == nil {
+				c.data = newObject()
+			}
+			c.data.Set(k, v)
+			return v, truthy(v)
+		}
+	}
+	return nil, false
 }
 
 // cached is getCachedCapabilities: memory, then the database row.
@@ -623,8 +683,25 @@ func (c *Catalog) cached(ctx context.Context, id, pt string) (any, bool) {
 		if err != nil {
 			return nil, false
 		}
-		if c.data != nil {
+		if c.hasCache() {
+			known := false
+			if c.data != nil {
+				_, known = c.data.Get(k)
+			}
+			if !known && c.raw != nil {
+				_, known = c.raw[k]
+				delete(c.raw, k)
+			}
+			if c.data == nil {
+				c.data = newObject()
+			}
 			c.data.Set(k, v)
+			if !known {
+				if c.raw != nil {
+					c.rawKeys = append(c.rawKeys, k)
+				}
+				c.invalidateAC()
+			}
 		}
 		return v, true
 	}
@@ -639,18 +716,34 @@ func (c *Catalog) cached(ctx context.Context, id, pt string) (any, bool) {
 // extractKnownModelID is extractKnownModelId: the longest known id inside
 // id, the first of equal length in key order; c.mu is held.
 func (c *Catalog) extractKnownModelID(id string) string {
-	if c.data == nil {
+	if !c.hasCache() {
 		return ""
 	}
 	l := jsLower(id)
-	best := ""
-	bestLen := 0
-	for _, k := range c.data.Keys() {
-		kl := jsLower(k)
-		if len(kl) > bestLen && strings.Contains(l, kl) {
-			best, bestLen = k, len(kl)
+	if l == "" {
+		return ""
+	}
+	if c.acMemo != nil {
+		if hit, ok := c.acMemo[l]; ok {
+			return hit
 		}
 	}
+	if c.ac == nil {
+		var keys []string
+		if c.raw != nil {
+			keys = c.rawKeys
+		} else {
+			keys = c.data.Keys()
+		}
+		c.ac = buildKnownModelAC(keys)
+	}
+	best := c.ac.match(l)
+	if c.acMemo == nil {
+		c.acMemo = make(map[string]string, 64)
+	} else if len(c.acMemo) >= acMaxMemo {
+		clear(c.acMemo)
+	}
+	c.acMemo[l] = best
 	return best
 }
 
@@ -756,10 +849,14 @@ func isType(pt, want string) bool { return jsLower(trimJS(pt)) == want }
 // acpCatalog is acpCatalogCapabilities; c.mu is held.
 func (c *Catalog) acpCatalog(id string) *object {
 	facts := newObject()
-	if c.data == nil {
+	if !c.hasCache() {
 		return facts
 	}
-	cat, ok := jsonx.AsObject(c.data.Val(AcpCatalogModelID(id, "")))
+	v, ok := c.memo(AcpCatalogModelID(id, ""))
+	if !ok {
+		return facts
+	}
+	cat, ok := jsonx.AsObject(v)
 	if !ok {
 		return facts
 	}

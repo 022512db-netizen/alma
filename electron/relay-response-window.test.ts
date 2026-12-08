@@ -39,10 +39,13 @@ describe('ResponseWindow', () => {
         expect(w.hasRoom()).toBe(true);
     });
 
-    it('grows on a far, fast link (400 ms, 10 MB/s) so the window stops being the limit', () => {
-        const w = run(400, 10_000, 10_000);
-        // BDP = 4 MB; it reaches the cap instead of staying at 256 KB (640 KB/s).
+    it('grows on a far, fast link (400 ms, 40 MB/s) so the window reaches the 16 MiB cap', () => {
+        const w = run(400, 40_000, 10_000);
+        // BDP = 16 MB; it reaches the cap instead of staying at 256 KB (640 KB/s).
         expect(w.bytes).toBe(ResponseWindow.MAX);
+        // 400 ms, 10 MB/s (BDP = 4 MB) still climbs past 4 MiB cleanly.
+        const w10 = run(400, 10_000, 10_000);
+        expect(w10.bytes).toBeGreaterThanOrEqual(4 * 1024 * 1024);
     });
 
     it('stays at the floor on a slow link where bytes queue in front of the phone (60 ms, 100 KB/s)', () => {

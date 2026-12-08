@@ -624,16 +624,49 @@ func SearchThreads(db *sql.DB, keyword string, o SearchOpts) ([]any, error) {
 // searchHits is database-sqlite.ts searchHits.
 func searchHits(tx dbtx, ids []string, query string) ([]any, error) {
 	hits := []any{}
-	for _, mid := range ids {
-		var raw any
-		switch err := tx.QueryRow(`SELECT message FROM chat_messages WHERE id = ?`, mid).Scan(&raw); err {
-		case nil:
-		case sql.ErrNoRows:
-			continue
-		default:
+	if len(ids) == 0 {
+		return hits, nil
+	}
+	// Batch-fetch matching message payloads in chunks instead of N per-row WASM
+	// SQLite round-trips, then emit hits in the caller's rank order.
+	rawByID := make(map[string]any, len(ids))
+	const chunkSize = 500
+	for start := 0; start < len(ids); start += chunkSize {
+		end := min(start+chunkSize, len(ids))
+		batch := ids[start:end]
+		args := make([]any, len(batch))
+		var sb strings.Builder
+		sb.WriteString(`SELECT id, message FROM chat_messages WHERE id IN (`)
+		for i, mid := range batch {
+			if i > 0 {
+				sb.WriteByte(',')
+			}
+			sb.WriteByte('?')
+			args[i] = mid
+		}
+		sb.WriteByte(')')
+		rows, err := tx.Query(sb.String(), args...)
+		if err != nil {
 			return nil, err
 		}
-		if raw == nil {
+		for rows.Next() {
+			var rid string
+			var raw any
+			if err := rows.Scan(&rid, &raw); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			rawByID[rid] = raw
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		rows.Close()
+	}
+	for _, mid := range ids {
+		raw, found := rawByID[mid]
+		if !found || raw == nil {
 			continue
 		}
 		msg, ok := raw.(string)

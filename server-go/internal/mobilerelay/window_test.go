@@ -39,8 +39,13 @@ func runWindow(rtt time.Duration, rate float64, d time.Duration) *responseWindow
 }
 
 func TestResponseWindowGrowsOnAFarFastLink(t *testing.T) {
-	if w := runWindow(400*time.Millisecond, 10_000, 10*time.Second); w.bytes != responseWindowMax {
+	// 400 ms * 40 MB/s = 16 MB BDP: window climbs to the 16 MiB cap.
+	if w := runWindow(400*time.Millisecond, 40_000, 10*time.Second); w.bytes != responseWindowMax {
 		t.Fatalf("window = %d, want %d", w.bytes, responseWindowMax)
+	}
+	// 400 ms * 10 MB/s = 4 MB BDP: window exceeds 4 MiB without pinning at floor.
+	if w := runWindow(400*time.Millisecond, 10_000, 10*time.Second); w.bytes < 4*1024*1024 {
+		t.Fatalf("10 MB/s window = %d, want >= %d", w.bytes, 4*1024*1024)
 	}
 }
 

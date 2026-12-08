@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"sync"
+	"unicode/utf8"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
@@ -47,9 +48,15 @@ var (
 			return w
 		},
 	}
+	flateReaderPool = sync.Pool{
+		New: func() any {
+			return flate.NewReader(bytes.NewReader(nil))
+		},
+	}
 	flateBufPool = sync.Pool{
 		New: func() any { return new(bytes.Buffer) },
 	}
+	emptyFlateSrc = bytes.NewReader(nil)
 )
 
 // deflateRaw compresses src using pooled BestSpeed RFC 1951 raw deflate.
@@ -80,14 +87,31 @@ func deflateRaw(src []byte) ([]byte, bool) {
 }
 
 func inflateRaw(src []byte) ([]byte, error) {
-	r := flate.NewReader(bytes.NewReader(src))
-	defer r.Close()
-	out, err := io.ReadAll(io.LimitReader(r, maxDecompressedFrame+1))
-	if err != nil {
+	rc := flateReaderPool.Get().(io.ReadCloser)
+	if err := rc.(flate.Resetter).Reset(bytes.NewReader(src), nil); err != nil {
+		_ = rc.(flate.Resetter).Reset(emptyFlateSrc, nil)
+		flateReaderPool.Put(rc)
 		return nil, err
 	}
-	if len(out) > maxDecompressedFrame {
+	buf := flateBufPool.Get().(*bytes.Buffer)
+	buf.Reset()
+	_, err := buf.ReadFrom(io.LimitReader(rc, maxDecompressedFrame+1))
+	_ = rc.Close()
+	_ = rc.(flate.Resetter).Reset(emptyFlateSrc, nil)
+	flateReaderPool.Put(rc)
+	if err != nil {
+		if buf.Cap() <= 4<<20 {
+			flateBufPool.Put(buf)
+		}
+		return nil, err
+	}
+	if buf.Len() > maxDecompressedFrame {
 		return nil, ErrFrameTooLarge
+	}
+	out := make([]byte, buf.Len())
+	copy(out, buf.Bytes())
+	if buf.Cap() <= 4<<20 {
+		flateBufPool.Put(buf)
 	}
 	return out, nil
 }
@@ -144,8 +168,13 @@ func EncodeInnerFrameWith(frame *jsonx.Object, bin, compress bool) []byte {
 }
 
 // utf8Bytes is TextEncoder.encode: invalid UTF-8 (a Go string from bytes)
-// becomes U+FFFD.
-func utf8Bytes(s string) []byte { return []byte(jsonx.DecodeUTF8([]byte(s))) }
+// becomes U+FFFD. Valid UTF-8 (virtually all frames) skips two extra copies.
+func utf8Bytes(s string) []byte {
+	if utf8.ValidString(s) {
+		return []byte(s)
+	}
+	return []byte(jsonx.DecodeUTF8([]byte(s)))
+}
 
 // ErrHeaderTruncated mirrors the TS error text.
 var ErrHeaderTruncated = errors.New("E2E frame header truncated")

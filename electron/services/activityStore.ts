@@ -1119,6 +1119,28 @@ export class ActivityStore {
     }
 
     /**
+     * Removes up to `limit` orphan `thread_diff_stats_cache` rows whose thread
+     * no longer exists in `chat_threads`.
+     */
+    pruneOrphanDiffStats(limit: number): number {
+        if (limit <= 0) return 0;
+        try {
+            const res = this.db
+                .prepare(
+                    `DELETE FROM thread_diff_stats_cache WHERE rowid IN (
+                        SELECT d.rowid FROM thread_diff_stats_cache d
+                         LEFT JOIN chat_threads t ON t.id = d.id
+                         WHERE t.id IS NULL
+                         LIMIT ?)`
+                )
+                .run(limit);
+            return Number(res.changes) || 0;
+        } catch {
+            return 0;
+        }
+    }
+
+    /**
      * Removes up to `limit` orphan `activity_ocr_fts` rows whose backing
      * `activity_ocr_frames` row was deleted (e.g. snapshot cascade deletes).
      */

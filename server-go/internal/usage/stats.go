@@ -221,6 +221,58 @@ func aggregate(ctx context.Context, db *sql.DB, table string, f filters, oneYear
 		order = " ORDER BY day ASC, model ASC"
 	}
 	var rows []*row
+	singlePass := !empty && f.to == "" && f.provider == "" && f.model == "" && (f.from == "" || f.from <= oneYearAgo)
+	if singlePass {
+		qArgs := make([]any, 0, len(args)+2)
+		qArgs = append(qArgs, oneYearAgo, oneYearAgo)
+		qArgs = append(qArgs, args...)
+		rs, err := db.QueryContext(ctx, `SELECT COALESCE(model, 'unknown') as model, `+localDay+` as day,
+                SUM(COALESCE(input_tokens, 0)), SUM(COALESCE(output_tokens, 0)), SUM(COALESCE(cached_input_tokens, 0)),
+                SUM(COALESCE(cache_write_input_tokens, 0)), SUM(COALESCE(reasoning_tokens, 0)), SUM(COALESCE(total_tokens, 0)), COUNT(*),
+                SUM(CASE WHEN timestamp >= ? THEN COALESCE(input_tokens, 0) + COALESCE(output_tokens, 0) ELSE 0 END),
+                SUM(CASE WHEN timestamp >= ? THEN 1 ELSE 0 END)
+            FROM `+table+` `+where+` GROUP BY model, day`+order, qArgs...)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		defer rs.Close()
+		activity := map[string]float64{}
+		var dates []string
+		for rs.Next() {
+			var model, date any
+			var n [9]any
+			if err := rs.Scan(&model, &date, &n[0], &n[1], &n[2], &n[3], &n[4], &n[5], &n[6], &n[7], &n[8]); err != nil {
+				return nil, nil, nil, err
+			}
+			m, ok1 := model.(string)
+			d, ok2 := date.(string)
+			if !ok1 || !ok2 || !dateRe.MatchString(d) {
+				return nil, nil, nil, httpx.ErrDefer
+			}
+			var vals [9]float64
+			for i, v := range n {
+				x, ok := sqlNum(v)
+				if !ok {
+					return nil, nil, nil, httpx.ErrDefer
+				}
+				vals[i] = x
+			}
+			rows = append(rows, &row{model: m, date: d, input: vals[0], output: vals[1], cached: vals[2], cacheWrite: vals[3], reasoning: vals[4], total: vals[5], messages: vals[6]})
+			if vals[8] > 0 {
+				if _, seen := activity[d]; !seen {
+					dates = append(dates, d)
+				}
+				activity[d] += vals[7]
+			}
+		}
+		if err := rs.Err(); err != nil {
+			return nil, nil, nil, err
+		}
+		if !ordered {
+			sort.Strings(dates)
+		}
+		return rows, activity, dates, nil
+	}
 	if !empty {
 		// Days are the user's local days, the ones "Today" starts at (the
 		// period's from is local midnight). The stored date column is the UTC

@@ -20,6 +20,7 @@ type responseWindow struct {
 	sent      int
 	acked     int
 	log       []sentChunk
+	head      int
 	minRTT    time.Duration
 	minRTTAt  time.Time
 	roundEnd  int
@@ -33,7 +34,9 @@ type sentChunk struct {
 }
 
 const (
-	responseWindowMax = 4 * 1024 * 1024
+	// Matches relay.alma.now FLOW_STREAM_WINDOW_KB=16384 (4x higher BDP ceiling
+	// on high-RTT fast links while keeping the 256 KB start/floor and 0.7x backoff).
+	responseWindowMax = 16 * 1024 * 1024
 	minRTTTTL         = 30 * time.Second
 )
 
@@ -64,15 +67,23 @@ func (w *responseWindow) onSent(n int) {
 func (w *responseWindow) onAck(n int) {
 	w.acked = min(w.sent, w.acked+n)
 	var at time.Time
-	i := 0
+	i := w.head
 	for i < len(w.log) && w.log[i].end <= w.acked {
 		at = w.log[i].at
 		i++
 	}
-	if i == 0 {
+	if i == w.head {
 		return
 	}
-	w.log = append(w.log[:0], w.log[i:]...)
+	w.head = i
+	if w.head == len(w.log) {
+		w.log = w.log[:0]
+		w.head = 0
+	} else if w.head >= 64 && w.head*2 >= len(w.log) {
+		remaining := copy(w.log, w.log[w.head:])
+		w.log = w.log[:remaining]
+		w.head = 0
+	}
 	t := w.now()
 	rtt := t.Sub(at)
 	if !w.hasMinRTT || rtt <= w.minRTT || t.Sub(w.minRTTAt) > minRTTTTL {

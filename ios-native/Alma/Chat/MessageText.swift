@@ -7,6 +7,7 @@
 // stripElementPickBlocks, splitSystemReminders, segmentUserText).
 
 import Foundation
+import os
 
 enum MessageText {
     struct Quote: Equatable {
@@ -214,11 +215,21 @@ enum MessageText {
         return nil
     }
 
+    private static let dynamicTagExtractCache = OSAllocatedUnfairLock(initialState: [String: NSRegularExpression]())
+    private static let dynamicTagStripCache = OSAllocatedUnfairLock(initialState: [String: NSRegularExpression]())
+
     private static func tagExtractRegex(_ tag: String) -> NSRegularExpression {
         switch tag {
         case "picked-element": return pickedElementRe
         case "system-reminder": return systemReminderRe
-        default: return try! NSRegularExpression(pattern: #"\s*<"# + tag + #"\b[^>]*>([\s\S]*?)</"# + tag + #">\s*"#)
+        default:
+            return dynamicTagExtractCache.withLock { cache in
+                if let hit = cache[tag] { return hit }
+                if cache.count >= 64 { cache.removeAll(keepingCapacity: true) }
+                let re = try! NSRegularExpression(pattern: #"\s*<"# + tag + #"\b[^>]*>([\s\S]*?)</"# + tag + #">\s*"#)
+                cache[tag] = re
+                return re
+            }
         }
     }
 
@@ -245,7 +256,18 @@ enum MessageText {
 
     private static func strip(tag: String, from text: String) -> String {
         guard text.contains("<\(tag)") else { return text }
-        let re = tag == "appshot" ? appshotRe : try! NSRegularExpression(pattern: #"\s*<"# + tag + #"\b[^>]*>[\s\S]*?</"# + tag + #">\s*"#)
+        let re: NSRegularExpression
+        if tag == "appshot" {
+            re = appshotRe
+        } else {
+            re = dynamicTagStripCache.withLock { cache in
+                if let hit = cache[tag] { return hit }
+                if cache.count >= 64 { cache.removeAll(keepingCapacity: true) }
+                let compiled = try! NSRegularExpression(pattern: #"\s*<"# + tag + #"\b[^>]*>[\s\S]*?</"# + tag + #">\s*"#)
+                cache[tag] = compiled
+                return compiled
+            }
+        }
         return re.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "\n")
     }
 

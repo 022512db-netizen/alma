@@ -214,7 +214,8 @@ interface HttpRequestFrame {
 
 /** A streamed request body: what the phone has sent that fetch has not taken yet. */
 interface StreamedBody {
-    queue: Uint8Array[];
+    queue: Array<Uint8Array | undefined>;
+    head: number;
     ended: boolean;
     failed: Error | null;
     wake: (() => void) | null;
@@ -405,7 +406,7 @@ export class RelayE2EResponder {
      * flight and a slow handler slows the upload instead of filling memory.
      */
     private openStreamedBody(id: string): ReadableStream<Uint8Array> {
-        const body: StreamedBody = { queue: [], ended: false, failed: null, wake: null, unacked: 0 };
+        const body: StreamedBody = { queue: [], head: 0, ended: false, failed: null, wake: null, unacked: 0 };
         this.streamedBodies.set(id, body);
         const ack = () => {
             if (body.unacked > 0 && this.streamedBodies.get(id) === body) this.send({ t: 'hack', id, n: body.unacked });
@@ -413,7 +414,7 @@ export class RelayE2EResponder {
         };
         return new ReadableStream<Uint8Array>({
             pull: async controller => {
-                while (!body.queue.length && !body.ended && !body.failed) {
+                while (body.head >= body.queue.length && !body.ended && !body.failed) {
                     await new Promise<void>(resolve => {
                         body.wake = resolve;
                     });
@@ -423,17 +424,27 @@ export class RelayE2EResponder {
                     controller.error(body.failed);
                     return;
                 }
-                const chunk = body.queue.shift();
-                if (chunk) {
+                if (body.head < body.queue.length) {
+                    const chunk = body.queue[body.head]!;
+                    body.queue[body.head++] = undefined;
+                    if (body.head === body.queue.length) {
+                        body.queue.length = 0;
+                        body.head = 0;
+                    } else if (body.head >= 64 && body.head * 2 >= body.queue.length) {
+                        body.queue = body.queue.slice(body.head);
+                        body.head = 0;
+                    }
                     controller.enqueue(chunk);
                     body.unacked += chunk.byteLength;
-                    if (body.unacked >= BODY_ACK_BYTES || !body.queue.length) ack();
+                    if (body.unacked >= BODY_ACK_BYTES || body.head >= body.queue.length) ack();
                     return;
                 }
                 controller.close();
             },
             cancel: () => {
                 body.failed = new Error('Request body cancelled');
+                body.queue.length = 0;
+                body.head = 0;
                 this.streamedBodies.delete(id);
             },
         });

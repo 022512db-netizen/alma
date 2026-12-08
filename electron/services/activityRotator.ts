@@ -151,6 +151,7 @@ export interface EventMaintenance {
     traceStepsPruned: number;
     modelCapsPruned: number;
     auxUsagePruned: number;
+    diffStatsPruned: number;
     pagesReclaimed: number;
     /** The database was switched from auto_vacuum = NONE this pass. */
     migratedAutoVacuum: boolean;
@@ -302,6 +303,7 @@ export class ActivityRotator {
             traceStepsPruned: 0,
             modelCapsPruned: 0,
             auxUsagePruned: 0,
+            diffStatsPruned: 0,
             pagesReclaimed: 0,
             migratedAutoVacuum: false,
         };
@@ -385,6 +387,17 @@ export class ActivityRotator {
             out.modelCapsPruned = await pruneTable('model_capabilities_cache', 'updated_at', 'ALMA_NO_MODEL_CAPS_PRUNE', 'ALMA_MODEL_CAPS_RETENTION_DAYS', 30);
             out.auxUsagePruned = await pruneTable('aux_usage_records', 'created_at', 'ALMA_NO_AUX_USAGE_PRUNE', 'ALMA_AUX_USAGE_RETENTION_DAYS', 90);
         }
+        if (process.env.ALMA_NO_DIFF_STATS_PRUNE !== '1' && typeof this.store.pruneOrphanDiffStats === 'function') {
+            let removed = 0;
+            while (removed < ocrMax && this.isIdle()) {
+                const limit = Math.min(ocrBatch, ocrMax - removed);
+                const n = this.store.pruneOrphanDiffStats(limit);
+                removed += n;
+                if (n < limit) break;
+                await breathe();
+            }
+            out.diffStatsPruned = removed;
+        }
 
         let stats = this.store.pageStats();
         if (stats.autoVacuum === 0 && !this.autoVacuumTried && this.isIdle()) {
@@ -424,10 +437,11 @@ export class ActivityRotator {
             out.traceStepsPruned ||
             out.modelCapsPruned ||
             out.auxUsagePruned ||
+            out.diffStatsPruned ||
             out.pagesReclaimed
         ) {
             console.log(
-                `[ActivityRotator] eventsPruned=${out.eventsPruned} ocrFramesPruned=${out.ocrFramesPruned} ocrFtsPruned=${out.ocrFtsPruned} turnContextsPruned=${out.turnContextsPruned} traceStepsPruned=${out.traceStepsPruned} modelCapsPruned=${out.modelCapsPruned} auxUsagePruned=${out.auxUsagePruned} pagesReclaimed=${out.pagesReclaimed}`
+                `[ActivityRotator] eventsPruned=${out.eventsPruned} ocrFramesPruned=${out.ocrFramesPruned} ocrFtsPruned=${out.ocrFtsPruned} turnContextsPruned=${out.turnContextsPruned} traceStepsPruned=${out.traceStepsPruned} modelCapsPruned=${out.modelCapsPruned} auxUsagePruned=${out.auxUsagePruned} diffStatsPruned=${out.diffStatsPruned} pagesReclaimed=${out.pagesReclaimed}`
             );
         }
         return out;

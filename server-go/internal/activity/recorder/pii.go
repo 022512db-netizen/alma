@@ -121,17 +121,47 @@ func luhn(d []byte) bool {
 // regexMeta is the class compileCustomRules escapes for a literal rule.
 var regexMeta = regexp.MustCompile(`[.*+?^${}()|[\]\\]`)
 
+type cachedCustomRule struct {
+	re *regexp.Regexp
+	ok bool
+}
+
+const customRuleCacheMax = 256
+
+var (
+	customRuleMu    sync.RWMutex
+	customRuleCache = make(map[string]cachedCustomRule)
+)
+
 // customRule compiles one user rule as compileCustomRules does: a valid
 // regex (flags 'gu'), else the line as literal text. ok is false for a
-// rule JS would run as a regex that RE2 cannot.
+// rule JS would run as a regex that RE2 cannot. Results are cached to avoid
+// recompiling user rules on every OCR frame.
 func customRule(rule string) (*regexp.Regexp, bool) {
+	customRuleMu.RLock()
+	if hit, found := customRuleCache[rule]; found {
+		customRuleMu.RUnlock()
+		return hit.re, hit.ok
+	}
+	customRuleMu.RUnlock()
+
+	var entry cachedCustomRule
 	if re, err := regexp.Compile(jsRegexp(rule)); err == nil {
-		return re, true
+		entry = cachedCustomRule{re: re, ok: true}
+	} else if !jsRegexpValid(rule) {
+		entry = cachedCustomRule{
+			re: regexp.MustCompile(regexMeta.ReplaceAllStringFunc(rule, func(s string) string { return `\` + s })),
+			ok: true,
+		}
 	}
-	if jsRegexpValid(rule) {
-		return nil, false
+
+	customRuleMu.Lock()
+	if len(customRuleCache) >= customRuleCacheMax {
+		clear(customRuleCache)
 	}
-	return regexp.MustCompile(regexMeta.ReplaceAllStringFunc(rule, func(s string) string { return `\` + s })), true
+	customRuleCache[rule] = entry
+	customRuleMu.Unlock()
+	return entry.re, entry.ok
 }
 
 // jsRegexpValid guesses whether JS accepts rule as a 'u' regex that RE2

@@ -42,6 +42,11 @@ func RunDeferredFTSIndexes(ctx context.Context, db *sql.DB) {
 		); err != nil && ctx.Err() == nil {
 			log.Printf("[alma-server] deferred activity_snapshots index failed: %v", err)
 		}
+		if _, err := db.ExecContext(ctx,
+			`CREATE INDEX IF NOT EXISTS idx_activity_snapshots_session_created ON activity_snapshots(session_id, created_at)`,
+		); err != nil && ctx.Err() == nil {
+			log.Printf("[alma-server] deferred activity_snapshots session_created index failed: %v", err)
+		}
 	}
 	if ctx.Err() != nil {
 		return
@@ -68,6 +73,10 @@ func RunDeferredFTSIndexes(ctx context.Context, db *sql.DB) {
 			log.Printf("[alma-server] deferred activity_ocr_frames session_created index failed: %v", err)
 		}
 	}
+	if ctx.Err() != nil {
+		return
+	}
+	ensureDeferredQueryIndexes(ctx, db)
 	if ctx.Err() != nil {
 		return
 	}
@@ -123,6 +132,67 @@ func RunDeferredFTSIndexes(ctx context.Context, db *sql.DB) {
 		}
 	} else if indexed > 0 {
 		log.Printf("[alma-server] chat_threads_title_fts trigram ready (%d threads indexed)", indexed)
+	}
+}
+
+// EnsureDeferredQueryIndexes creates post-first-paint B-tree indexes that
+// eliminate full table scans on usage aggregations, idle TTL pruning, channel
+// bridge routing (+ unindexed FK ON DELETE CASCADE), and sorted listings
+// without modifying schema.golden.
+func ensureDeferredQueryIndexes(ctx context.Context, db *sql.DB) {
+	specs := []struct {
+		table string
+		name  string
+		ddl   string
+	}{
+		{"aux_usage_records", "idx_aux_usage_records_timestamp", `CREATE INDEX IF NOT EXISTS idx_aux_usage_records_timestamp ON aux_usage_records(timestamp)`},
+		{"aux_usage_records", "idx_aux_usage_records_created_at", `CREATE INDEX IF NOT EXISTS idx_aux_usage_records_created_at ON aux_usage_records(created_at)`},
+		{"usage_records", "idx_usage_records_timestamp", `CREATE INDEX IF NOT EXISTS idx_usage_records_timestamp ON usage_records(timestamp)`},
+		{"agent_op_trace_steps", "idx_agent_op_trace_steps_created_at", `CREATE INDEX IF NOT EXISTS idx_agent_op_trace_steps_created_at ON agent_op_trace_steps(created_at)`},
+		{"model_capabilities_cache", "idx_model_capabilities_cache_updated_at", `CREATE INDEX IF NOT EXISTS idx_model_capabilities_cache_updated_at ON model_capabilities_cache(updated_at)`},
+		{"channel_mappings", "idx_channel_mappings_thread_active", `CREATE INDEX IF NOT EXISTS idx_channel_mappings_thread_active ON channel_mappings(thread_id, is_active)`},
+		{"channel_mappings", "idx_channel_mappings_platform_chat_user", `CREATE INDEX IF NOT EXISTS idx_channel_mappings_platform_chat_user ON channel_mappings(platform, external_chat_id, external_user_id)`},
+		{"channel_mappings", "idx_channel_mappings_ext_chat_active", `CREATE INDEX IF NOT EXISTS idx_channel_mappings_ext_chat_active ON channel_mappings(external_chat_id, is_active)`},
+		{"chat_threads", "idx_threads_workspace_updated", `CREATE INDEX IF NOT EXISTS idx_threads_workspace_updated ON chat_threads(workspace_id, updated_at)`},
+		{"memories", "idx_memories_user_updated", `CREATE INDEX IF NOT EXISTS idx_memories_user_updated ON memories(user_id, updated_at)`},
+	}
+	checked := make(map[string]bool, len(specs))
+	for _, s := range specs {
+		if ctx.Err() != nil {
+			return
+		}
+		exists, seen := checked[s.table]
+		if !seen {
+			exists = tableExists(ctx, db, s.table)
+			checked[s.table] = exists
+		}
+		if !exists {
+			continue
+		}
+		if _, err := db.ExecContext(ctx, s.ddl); err != nil && ctx.Err() == nil {
+			log.Printf("[alma-server] deferred %s index failed: %v", s.name, err)
+		}
+	}
+	// Populate sqlite_stat1 once for usage tables so SQLite picks
+	// idx_*_timestamp range seeks over scanning idx_*_model_date on
+	// open-ended `WHERE timestamp >= ? GROUP BY model, day` queries.
+	for _, pair := range [][2]string{
+		{"aux_usage_records", "idx_aux_usage_records_timestamp"},
+		{"usage_records", "idx_usage_records_timestamp"},
+	} {
+		if ctx.Err() != nil {
+			return
+		}
+		if !checked[pair[0]] {
+			continue
+		}
+		var one int
+		if db.QueryRowContext(ctx, `SELECT 1 FROM sqlite_stat1 WHERE idx = ? LIMIT 1`, pair[1]).Scan(&one) == nil {
+			continue
+		}
+		if _, err := db.ExecContext(ctx, `ANALYZE `+pair[0]); err != nil && ctx.Err() == nil {
+			log.Printf("[alma-server] deferred ANALYZE %s failed: %v", pair[0], err)
+		}
 	}
 }
 

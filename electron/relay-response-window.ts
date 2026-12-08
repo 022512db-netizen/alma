@@ -18,7 +18,8 @@
  */
 export class ResponseWindow {
     static readonly MIN = 256 * 1024;
-    static readonly MAX = 4 * 1024 * 1024;
+    /** Matches relay.alma.now FLOW_STREAM_WINDOW_KB=16384 (4x higher high-RTT BDP ceiling). */
+    static readonly MAX = 16 * 1024 * 1024;
     /** The lowest sample is forgotten after this long, so a route change is noticed. */
     static readonly MIN_RTT_TTL_MS = 30_000;
 
@@ -26,8 +27,10 @@ export class ResponseWindow {
     bytes = ResponseWindow.MIN;
     private sent = 0;
     private acked = 0;
-    /** Sent chunks not yet acknowledged: where each ends in the sent stream, and when it went. */
-    private log: { end: number; at: number }[] = [];
+    /** Parallel FIFO arrays (end byte, timestamp) with O(1) head pointer — zero per-chunk object alloc or splice shift. */
+    private logEnd: number[] = [];
+    private logAt: number[] = [];
+    private logHead = 0;
     private minRtt = Infinity;
     private minRttAt = 0;
     /** The window is adjusted once a round trip: when the bytes sent at the last adjustment are acknowledged. */
@@ -50,16 +53,30 @@ export class ResponseWindow {
 
     onSent(n: number): void {
         this.sent += n;
-        this.log.push({ end: this.sent, at: this.now() });
+        this.logEnd.push(this.sent);
+        this.logAt.push(this.now());
     }
 
     /** The phone took in `n` more bytes. */
     onAck(n: number): void {
         this.acked = Math.min(this.sent, this.acked + n);
         let at: number | undefined;
-        let i = 0;
-        while (i < this.log.length && this.log[i].end <= this.acked) at = this.log[i++].at;
-        if (i) this.log.splice(0, i);
+        let i = this.logHead;
+        const len = this.logEnd.length;
+        while (i < len && this.logEnd[i] <= this.acked) {
+            at = this.logAt[i++];
+        }
+        if (i === this.logHead) return;
+        this.logHead = i;
+        if (i === len) {
+            this.logEnd.length = 0;
+            this.logAt.length = 0;
+            this.logHead = 0;
+        } else if (i >= 64 && i * 2 >= len) {
+            this.logEnd = this.logEnd.slice(i);
+            this.logAt = this.logAt.slice(i);
+            this.logHead = 0;
+        }
         if (at === undefined) return;
         const t = this.now();
         const rtt = t - at;
