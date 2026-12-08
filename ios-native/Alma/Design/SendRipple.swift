@@ -99,9 +99,9 @@ private struct SendRippleRow: ViewModifier {
 private struct SendRippleHost: ViewModifier {
     let ripple: SendRipple
     @Environment(\.colorScheme) private var scheme
-    /// Visual effects off (or Reduce Motion): the chat has no send wave, no
+    /// Visual effects or Chat water off (or Reduce Motion): the chat has no send wave, no
     /// finger wake and no light, and its text selects as anywhere else.
-    @PlainEffects private var plain
+    @StillWater private var plain
 
     func body(content: Content) -> some View {
         content
@@ -188,7 +188,7 @@ private struct SendRippleLeaf: ViewModifier {
     @Environment(\.sendRipple) private var ripple
     @Environment(\.sendRippleLeaves) private var leaves
     @Environment(\.displayScale) private var scale
-    @PlainEffects private var plain
+    @StillWater private var plain
     /// Too tall for one GPU texture (RippleLeafLimit): no effect at all.
     @State private var tall = false
 

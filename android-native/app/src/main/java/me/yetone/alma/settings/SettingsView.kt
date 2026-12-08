@@ -340,6 +340,12 @@ private fun SettingsRoot(
                     T("Visual effects", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
                     IosToggle(me.yetone.alma.design.VisualEffects.on, { me.yetone.alma.design.VisualEffects.set(it) })
                 }
+                // The water alone (design/Effects.kt: ChatWater).
+                IosRow(contentPadding = SettingsGrid.controlRowPadding) {
+                    val effects = me.yetone.alma.design.VisualEffects.on
+                    T("Chat water", IosFont.body, if (effects) Theme.Text.primary else Theme.Text.tertiary, Modifier.weight(1f), maxLines = 1)
+                    IosToggle(me.yetone.alma.design.ChatWater.on, { me.yetone.alma.design.ChatWater.set(it) }, enabled = effects)
+                }
                 // Off, list rows don't swipe; long-press keeps their actions (Discord: SleepyJoe).
                 IosRow(separator = false, contentPadding = SettingsGrid.controlRowPadding) {
                     T("Swipe actions", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)

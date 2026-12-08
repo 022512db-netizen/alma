@@ -94,8 +94,8 @@ fun Modifier.sendRippleSource(ripple: SendRipple): Modifier = onGloballyPosition
 
 /** The chat's list, which the wave runs through. */
 fun Modifier.sendRipple(ripple: SendRipple): Modifier = composed {
-    // Visual effects off (or Remove animations): no send wave and no light.
-    if (plainEffects) return@composed this
+    // Visual effects or Chat water off (or Remove animations): no send wave and no light.
+    if (stillWater) return@composed this
     val density = LocalDensity.current.density
     val dark = LocalDark.current
     val time = remember { Animatable(SendRipple.DURATION) }

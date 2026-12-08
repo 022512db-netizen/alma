@@ -337,7 +337,7 @@ struct TouchRippleLeaf: ViewModifier {
 /// (an extra target on it: nothing to win or lose against the scroll).
 struct TouchRippleProbe: View {
     @Environment(\.touchRipples) private var ripples
-    @PlainEffects private var plain
+    @StillWater private var plain
 
     var body: some View {
         if let ripples, !plain {

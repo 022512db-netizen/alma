@@ -31,3 +31,25 @@ struct PlainEffects: DynamicProperty {
 
     var wrappedValue: Bool { reduceMotion || !on }
 }
+
+/// Settings → Appearance → Chat water: the chat's water alone (the send
+/// wave, the finger's wake and the light), for those who keep the other
+/// effects but not the water. Visual effects off stills it too.
+enum ChatWater {
+    static let key = "chat.waterEffect"
+    static let defaultOn = true
+}
+
+/// True when the chat's water is still: Visual effects off, Reduce Motion,
+/// or the Chat water switch off.
+///
+///     @StillWater private var plain
+@propertyWrapper
+struct StillWater: DynamicProperty {
+    @PlainEffects private var plain
+    @AppStorage(ChatWater.key) private var water = ChatWater.defaultOn
+
+    init() {}
+
+    var wrappedValue: Bool { plain || !water }
+}

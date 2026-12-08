@@ -21,6 +21,7 @@ struct SettingsView: View {
     @AppStorage(ScreenLiveModel.fitPhoneErrorKey) private var screenFitPhoneError: String?
     @AppStorage(ComposerPrefs.keepKeyboardKey) private var keepKeyboardAfterSend = false
     @AppStorage(VisualEffects.key) private var visualEffects = VisualEffects.defaultOn
+    @AppStorage(ChatWater.key) private var chatWater = ChatWater.defaultOn
     @AppStorage(TextSize.defaultsKey) private var textSize = TextSize.standard.rawValue
     @AppStorage(RoutePreference.defaultsKey) private var routePreference: RoutePreference = .automatic
     @State private var showsAdvanced = false
@@ -216,6 +217,10 @@ struct SettingsView: View {
                     .accessibilityIdentifier("settings.textSize")
                     Toggle("Visual effects", isOn: $visualEffects)
                         .accessibilityIdentifier("settings.chatWater")
+                    // The water alone (Design/Effects.swift: ChatWater).
+                    Toggle("Chat water", isOn: $chatWater)
+                        .disabled(!visualEffects)
+                        .accessibilityIdentifier("settings.chatWaterOnly")
                 }
                 Section {
                     // Chat/LiveTranslate.swift: agents' English replies, in

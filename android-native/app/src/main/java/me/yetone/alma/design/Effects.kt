@@ -32,3 +32,21 @@ object VisualEffects {
 val plainEffects: Boolean
     @Composable @ReadOnlyComposable
     get() = LocalReduceMotion.current || !VisualEffects.on
+
+/**
+ * Settings → Appearance → Chat water: the chat's water alone (the send wave,
+ * the finger's wake and the light), for those who keep the other effects but
+ * not the water. Visual effects off stills it too. iOS: ChatWater / StillWater.
+ */
+object ChatWater {
+    const val KEY = "chat.waterEffect"
+    var on by mutableStateOf(!Defaults.contains(KEY) || Defaults.bool(KEY))
+        private set
+
+    fun set(v: Boolean) { on = v; Defaults.set(KEY, v) }
+}
+
+/** True when the chat's water is still: Visual effects off, Remove animations, or Chat water off. */
+val stillWater: Boolean
+    @Composable @ReadOnlyComposable
+    get() = plainEffects || !ChatWater.on
