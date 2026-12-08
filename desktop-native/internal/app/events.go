@@ -461,6 +461,9 @@ func (a *App) pickModelFor(threadID string) string {
 	if a.modelUsable(a.draftModel) {
 		return a.draftModel
 	}
+	if m := a.newChatModel(); m != "" { // settings_newchat.go
+		return m
+	}
 	if a.modelUsable(a.defaultModel) {
 		return a.defaultModel
 	}

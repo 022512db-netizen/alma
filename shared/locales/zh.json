@@ -1730,6 +1730,11 @@
                 "enableDesc": "在 AI 回复后显示建议的快捷回复，帮助继续对话"
             },
             "showNewChatSuggestions": "新对话显示推荐提示词",
+            "newChats": {
+                "lastUsed": "上次用的",
+                "model": "模型",
+                "effort": "思考深度"
+            },
             "incognitoByDefault": "新对话默认无痕",
             "openLinksInApp": "在内置浏览器打开链接",
             "openLinksInAppDesc": "回复中的链接在侧栏内置浏览器打开，核验证据不用离开 Alma。Cmd/Ctrl+点击 始终使用系统浏览器。",
@@ -3688,6 +3693,7 @@
             "editor": "编辑器",
             "terminal": "终端",
             "responses": "回复",
+            "newChats": "新对话",
             "tools": "工具",
             "context": "上下文",
             "recognition": "语音输入"

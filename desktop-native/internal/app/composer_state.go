@@ -650,6 +650,9 @@ func (a *App) cmpEffort(key string, m *api.CmpModel) string {
 	if !ok {
 		if key == "" {
 			e = a.cmp.lastEffort
+			if f := a.newChatEffort(); f != "" { // settings_newchat.go
+				e = f
+			}
 		} else if d := a.cmpThreadData(key); d != nil && d.ReasoningEffort != "" {
 			e = d.ReasoningEffort
 		} else {
@@ -1136,6 +1139,7 @@ func (a *App) cmpCreateAndSend(text string, atts []*cmpAtt) {
 				return
 			}
 			a.mergeThreadMeta(*t)
+			a.newChatReset() // the next new chat starts at the fixed defaults
 			// What was sent from the new chat's box is this chat's history
 			// now: Up in it brings back its first message (composer_history.go).
 			cmpHistory.Rename("", t.ID)

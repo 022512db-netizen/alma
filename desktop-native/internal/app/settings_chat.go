@@ -124,6 +124,7 @@ func (a *App) settingsChat(c *ui.Context, p *theme.Palette) {
 	s := &a.sw
 	T := i18n.T
 	sgStack(c, func() {
+		a.chatNewChats(c, p) // settings_newchat.go
 		sGroup(c.Key("responses"), p, T("settings.groups.responses", "Responses"), func() {
 			chatSwitch(c, p, s, "settings-chat-streaming", "chat.streamResponse", T("settings.enableStreamingResponse", "Enable Streaming Response"), "", false, nil)
 			chatSwitch(c, p, s, "settings-chat-markdown", "chat.enableMarkdown", T("settings.enableMarkdownRendering", "Enable Markdown Rendering"), "", false, nil)

@@ -1690,6 +1690,11 @@
                 "enableDesc": "AI応答後に会話を続けるための候補を表示"
             },
             "showNewChatSuggestions": "新しいチャットでおすすめのプロンプトを表示",
+            "newChats": {
+                "lastUsed": "前回のまま",
+                "model": "モデル",
+                "effort": "思考の深さ"
+            },
             "incognitoByDefault": "新しいチャットをシークレットで始める",
             "openLinksInApp": "内蔵ブラウザでリンクを開く",
             "openLinksInAppDesc": "返信内のリンクをドックの内蔵ブラウザで開き、Alma を離れずに検証できます。Cmd/Ctrl+クリックで常にシステムブラウザを使用。",
@@ -3641,6 +3646,7 @@
             "editor": "エディター",
             "terminal": "ターミナル",
             "responses": "応答",
+            "newChats": "新しいチャット",
             "tools": "ツール",
             "context": "コンテキスト",
             "recognition": "音声入力"
