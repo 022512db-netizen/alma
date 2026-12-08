@@ -309,6 +309,7 @@ type Server struct {
 	lazyResets int
 	bootResets []startup.Reset // G51: those threads, for Go's recovery pass
 	recov      recoveryState   // G51
+	appReady   appReadyState   // G52
 }
 
 // NewSecret returns a random per-launch bridge secret.

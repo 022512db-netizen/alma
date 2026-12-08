@@ -34783,7 +34783,12 @@ ${memoryList}`;
                 markPluginsBootSettled(); // G46
                 reportPluginLiveness();
             })
-            .then(() => pluginHooks.trigger('app.ready', { version: app.getVersion() }))
+            // G52: the Go server ran hooks.json's app.ready rules at launch.
+            .then(() =>
+                process.env.ALMA_GO_APP_READY === '1'
+                    ? pluginHooks.triggerExcept('__file-hooks__', 'app.ready', { version: app.getVersion() })
+                    : pluginHooks.trigger('app.ready', { version: app.getVersion() })
+            )
             .catch(error => {
                 console.error('[Plugins] Background initialization failed:', error);
             });

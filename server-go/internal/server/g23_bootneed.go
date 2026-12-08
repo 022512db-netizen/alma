@@ -76,6 +76,8 @@ func (s *Server) bootNeedMore(ctx context.Context, db *sql.DB, now time.Time) st
 	}
 	if home := s.nodeGetenv("HOME"); home == "" {
 		return "hooks.json unknown (no HOME)"
+	} else if s.appReadyInGo() {
+		// G52: Go runs hooks.json's app.ready rules (lazyBootWork).
 	} else if hooksHas(filepath.Join(home, ".config", "alma", "hooks.json"), "app.ready") {
 		return "hooks.json app.ready"
 	}
@@ -270,6 +272,7 @@ func hooksHas(path, hook string) bool {
 // lazyBootWork is the boot work Go does itself on a launch that stays lazy
 // (lazyBoot's no-wake branch): C3, C5 and the C6 probe.
 func (s *Server) lazyBootWork(ctx context.Context, db *sql.DB) {
+	s.appReadyFire() // G52
 	if s.Email != nil && os.Getenv("ALMA_NODE_GEN_LAZY_EMAILBOOT") != "1" {
 		go func() { // emailChannelManager.startRunners()
 			if err := s.Email.Sync(context.WithoutCancel(ctx)); err != nil {

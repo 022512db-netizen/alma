@@ -505,6 +505,24 @@ class PluginHooksRegistry {
     }
 
     /**
+     * Trigger a hook for every handler but one plugin's: app.ready when the
+     * Go server already ran hooks.json's rules for it (server-go PLAN.md G52).
+     */
+    async triggerExcept<T extends HookName>(pluginId: string, hookName: T, input: HookDefinitions[T]['input']): Promise<void> {
+        const registrations = (this.hooks.get(hookName) || []).filter(r => r.pluginId !== pluginId);
+        if (registrations.length === 0) return;
+        console.log(`[Plugins] Triggering hook: ${hookName} with ${registrations.length} handlers`);
+        for (const registration of registrations) {
+            try {
+                // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                await registration.handler(input, undefined as any);
+            } catch (error) {
+                console.error(`[Plugins] Error in hook handler for ${hookName} (plugin: ${registration.pluginId}):`, error);
+            }
+        }
+    }
+
+    /**
      * Get all registered hooks for a hook name
      */
     getHooks(hookName: HookName): HookRegistration[] {

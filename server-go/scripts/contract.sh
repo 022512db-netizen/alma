@@ -293,9 +293,10 @@ fi
 # unless ALMA_GO_LAZY_NODE=1 asks for lazy, and the tests read the same value.
 export ALMA_GO_LAZY_NODE=${ALMA_GO_LAZY_NODE:-0}
 # G23: CT_G23_BOOT=<class> seeds one condition of lazy boot's audit before
-# boot, for TestCtG23Boot (run alone, one class per launch): core, resume,
-# secrets, hooks and image wake Node (image 30 s after boot); herdr (a Herdr
-# Core state folder, nothing listening) and email leave Node down.
+# boot, for TestCtG23Boot (run alone, one class per launch): core, secrets
+# and image wake Node (image 30 s after boot); resume (G51), hooks (G52),
+# herdr (a Herdr Core state folder, nothing listening) and email leave Node
+# down.
 # resume and image need an existing database (a real one has had Go's schema
 # and startup steps run): one lazy boot of the Go server on the empty sandbox
 # first, stopped once it has booted; the rows go in after. It runs here, with
@@ -407,6 +408,24 @@ INSERT INTO chat_messages (id, thread_id, parent_id, depth, message, timestamp, 
  ('ct-g51-g1', 'ct-g51-gen', NULL, 0, '{\"id\":\"ct-g51-g1\",\"role\":\"user\",\"parts\":[{\"type\":\"text\",\"text\":\"ct-g51 start the task\"}]}', $ts, '{}', $ts, $ts),
  ('ct-g51-t1', 'ct-g51-tool', NULL, 0, '{\"id\":\"ct-g51-t1\",\"role\":\"user\",\"parts\":[{\"type\":\"text\",\"text\":\"ct-g51 list files\"}]}', $ts, '{}', $ts, $ts),
  ('ct-g51-t2', 'ct-g51-tool', 'ct-g51-t1', 1, '{\"id\":\"ct-g51-t2\",\"role\":\"assistant\",\"parts\":[{\"type\":\"text\",\"text\":\"ct-g51 working\"},{\"type\":\"tool-bash\",\"toolCallId\":\"c1\",\"state\":\"input-available\",\"input\":{\"command\":\"ls\"}}]}', $ts2, '{}', $ts2, $ts2);" || exit 1
+fi
+# G52: CT_G52_APPREADY=1 seeds hooks.json with app.ready rules for
+# TestCtG52AppReady: a rule whose second command exits 2 (its third never
+# runs), one matching "" and one that does not. Each run command appends
+# to $HOME/ct-g52.log; the first saves its stdin.
+if [ "${CT_G52_APPREADY:-}" = 1 ]; then
+	mkdir -p "$sandbox/.config/alma"
+	cat >"$sandbox/.config/alma/hooks.json" <<'G52EOF'
+{"hooks":{"app.ready":[
+ {"hooks":[
+  {"type":"command","command":"cat >\"$HOME/ct-g52.in\"; echo \"a $ALMA_HOOK\" >>\"$HOME/ct-g52.log\""},
+  {"type":"command","command":"echo off >>\"$HOME/ct-g52.log\"","enabled":false},
+  {"type":"command","command":"echo ct-g52 stderr >&2; exit 2"},
+  {"type":"command","command":"echo c >>\"$HOME/ct-g52.log\""}]},
+ {"matcher":"^$","hooks":[{"type":"command","command":"echo r2 >>\"$HOME/ct-g52.log\"","timeout":5000}]},
+ {"matcher":"x","hooks":[{"type":"command","command":"echo r3 >>\"$HOME/ct-g52.log\""}]}
+],"tool.before":[{"matcher":"Bash","hooks":[{"type":"command","command":"true"}]}]}}
+G52EOF
 fi
 approval=${CT_TOOL_APPROVAL:-auto}
 case $mode in

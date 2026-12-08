@@ -22382,3 +22382,33 @@ a mock LLM on a fixed port) checks both servers write the same rows.
 
 ALMA_NODE_RECOVERY=1 keeps Node's pass (a launch with a cut-off turn
 starts Node).
+
+## G52: hooks.json's app.ready rules run without Node
+
+A launch with an app.ready rule in ~/.config/alma/hooks.json started Node
+at boot ("hooks.json app.ready"): only hooksManager's handlers, fired by
+server.ts's pluginHooks.trigger('app.ready') once plugins are activated,
+ran the rule's commands. Go now runs them once per launch
+(`internal/hooks/appready.go`, wired in `internal/server/g52_appready.go`):
+in lazyBootWork when the launch stays without Node, or at Node's first
+start (nodeMoreEnv). They run as createHandler/executeCommand do: rules in
+order, a rule's enabled commands in sequence, `sh -c` with Node's env and
+ALMA_HOOK=true, `{hook, input: {version}, matcher: ""}` on stdin, SIGTERM
+at the timeout (10 s by default) and SIGKILL 500 ms later, the rule
+stopped by exit 2 or a `"decision": "block"` line, stderr logged. Node,
+started with ALMA_GO_APP_READY=1, fires app.ready to every handler but the
+file hooks' (`pluginHooks.triggerExcept('__file-hooks__', …)`), so plugins'
+app.ready handlers still run in Node and the commands run once.
+
+PlanAppReady reads the file as loadConfig and registerHooks do; a file
+they would read otherwise leaves the event to Node, as before: unreadable
+or unparsed JSON, a surrogate escape, a top level or `hooks` that is not
+an object, any rule registerHooks would throw on (null, a non-array
+`hooks`, a null command), and, in app.ready, a command that is not a
+string, a timeout that is not a number or is past setTimeout's, or a
+matcher outside the regexp syntax JS and Go share. contract.sh's
+CT_G52_APPREADY seed checks the same commands run, once, in lazy, eager,
+kill-switch and node servers.
+
+ALMA_NODE_APP_READY=1 keeps the event Node's (a launch with such a rule
+starts Node).

@@ -15,4 +15,20 @@ describe('pluginHooks.triggerFor', () => {
             b.dispose();
         }
     });
+
+    it('triggerExcept leaves one plugin out: app.ready after the Go server ran hooks.json (G52)', async () => {
+        const heard: string[] = [];
+        const a = pluginHooks.register('__file-hooks__', 'app.ready', i => void heard.push(`file:${i.version}`), { priority: -10 });
+        const b = pluginHooks.register('some-plugin', 'app.ready', i => void heard.push(`plugin:${i.version}`));
+        try {
+            await pluginHooks.triggerExcept('__file-hooks__', 'app.ready', { version: '1.2.3' });
+            expect(heard).toEqual(['plugin:1.2.3']);
+            heard.length = 0;
+            await pluginHooks.trigger('app.ready', { version: '1.2.3' });
+            expect(heard).toEqual(['plugin:1.2.3', 'file:1.2.3']);
+        } finally {
+            a.dispose();
+            b.dispose();
+        }
+    });
 });
