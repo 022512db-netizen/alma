@@ -651,6 +651,18 @@ func (a *App) sbWsMenu(c *ui.Context, p *theme.Palette) {
 		panel.Absolute().Left(x).Top(y)
 		s.wsMenuPres.radix(panel, open, dx, 0, .5, .5)
 		panel.Children(func() {
+			if a.sidebarMode == "project" { // pa_projall.go
+				icon, label := tfChevronsDownUp, i18n.T("sidebar.collapseAllProjects", "Collapse All Projects")
+				all := a.paAllCollapsed()
+				if all {
+					icon, label = tfChevronsUpDown, i18n.T("sidebar.expandAllProjects", "Expand All Projects")
+				}
+				if sbMenuItem(c, p, "fold-all", icon, p.Foreground, label, p.Foreground, nil).Clicked() && open {
+					a.paSetAll(!all)
+					s.wsMenu = nil
+				}
+				menuSeparator(c, p)
+			}
 			if a.sidebarMode == "project" && ws.ID != sbUncat && !a.ux25ProjectFirst(ws.ID) { // ux25_projtop.go
 				if sbMenuItem(c, p, "top", sbIPin, p.Foreground, i18n.T("workspace.moveToTop", "Move to top"), p.Foreground, nil).Clicked() && open {
 					a.ux25MoveProjectTop(ws.ID)

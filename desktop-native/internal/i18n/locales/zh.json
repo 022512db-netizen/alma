@@ -3898,6 +3898,8 @@
         }
     },
     "sidebar": {
+        "collapseAllProjects": "折叠所有项目",
+        "expandAllProjects": "展开所有项目",
         "trash": {
             "title": "最近删除",
             "empty": "没有最近删除的对话",

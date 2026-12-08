@@ -3899,6 +3899,8 @@
         }
     },
     "sidebar": {
+        "collapseAllProjects": "Collapse All Projects",
+        "expandAllProjects": "Expand All Projects",
         "trash": {
             "title": "Recently Deleted",
             "empty": "No Recently Deleted Chats",

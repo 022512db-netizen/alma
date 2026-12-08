@@ -1643,6 +1643,8 @@ func (a *App) sbGroupHeader(c *ui.Context, p *theme.Palette, g *sbProjGroup) {
 			if g.ws != nil {
 				a.pjOpenProjectCard(g.ws.ID)
 			}
+		case h.Clicked() && c.Modifiers()&ui.Alt != 0: // pa_projall.go: Option-click folds or opens them all
+			a.paSetAll(!s.projCollapsed[g.id])
 		case h.Clicked():
 			a.sbProjToggle(g.id)
 		}

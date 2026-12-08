@@ -3855,6 +3855,8 @@
         }
     },
     "sidebar": {
+        "collapseAllProjects": "すべてのプロジェクトを折りたたむ",
+        "expandAllProjects": "すべてのプロジェクトを展開",
         "trash": {
             "title": "最近削除した項目",
             "empty": "最近削除したチャットはありません",
