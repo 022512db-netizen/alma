@@ -23,8 +23,10 @@ function binDir(names: string[], mode = 0o755): string {
 describe('installed herdr agents', () => {
     it.skipIf(process.platform === 'win32')('finds only the commands present in PATH', () => {
         const a = binDir(['claude', 'codex']);
-        const b = binDir(['amp', 'devin']);
+        const b = binDir(['amp', 'devin', 'grok']);
         const found = agentsOnPath([a, b].join(path.delimiter));
+        // Grok Build (Discord: KazeM).
+        expect(found.has('grok')).toBe(true);
         expect(found.has('claude')).toBe(true);
         expect(found.has('codex')).toBe(true);
         expect(found.has('amp')).toBe(true);

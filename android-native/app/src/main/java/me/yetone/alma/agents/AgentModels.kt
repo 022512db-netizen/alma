@@ -837,7 +837,10 @@ enum class AgentKind(val raw: String) {
     Devin("devin"),
     /** Antigravity's CLI: its chat is read from the transcript of the
      *  conversation the computer finds by the lock agy holds. */
-    Agy("agy");
+    Agy("agy"),
+    /** xAI's Grok Build (its command is grok): shown as its terminal, Alma
+     *  reads no transcript of it. */
+    Grok("grok");
 
     val id: String get() = raw
 
@@ -851,6 +854,7 @@ enum class AgentKind(val raw: String) {
             OpenCode -> "OpenCode"
             Devin -> "Devin"
             Agy -> "Antigravity"
+            Grok -> "Grok Build"
         }
 
     /** The agent's monochrome mark (an SF-style symbol name AgentGlyph draws). */
@@ -863,6 +867,7 @@ enum class AgentKind(val raw: String) {
             OpenCode -> "AgentOpenCode"
             Devin -> "AgentDevin"
             Agy -> "AgentAgy"
+            Grok -> "AgentGrok"
         }
 
     /** The template mark, tinted by whoever draws it. */
@@ -875,6 +880,7 @@ enum class AgentKind(val raw: String) {
             OpenCode -> me.yetone.alma.R.drawable.agent_opencode
             Devin -> me.yetone.alma.R.drawable.agent_devin
             Agy -> me.yetone.alma.R.drawable.agent_agy
+            Grok -> me.yetone.alma.R.drawable.agent_grok
         }
 
     /** The agent's mark in its own colours, padded to an SF Symbol's size,
@@ -889,6 +895,8 @@ enum class AgentKind(val raw: String) {
             OpenCode -> me.yetone.alma.R.drawable.agent_opencode_menu
             Devin -> me.yetone.alma.R.drawable.agent_devin_menu
             Agy -> me.yetone.alma.R.drawable.agent_agy_menu
+            // One ink, so it takes the menu's text colour (AgentMenuMark).
+            Grok -> me.yetone.alma.R.drawable.agent_grok
         }
 
     companion object {

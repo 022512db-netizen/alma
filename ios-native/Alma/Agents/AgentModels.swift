@@ -1005,6 +1005,9 @@ enum AgentKind: String, CaseIterable, Identifiable {
     case devin
     /// Antigravity's CLI: shown as its terminal, Alma reads no transcript of it.
     case agy
+    /// xAI's Grok Build (its command is grok): shown as its terminal, Alma
+    /// reads no transcript of it.
+    case grok
 
     var id: String { rawValue }
 
@@ -1018,6 +1021,7 @@ enum AgentKind: String, CaseIterable, Identifiable {
         case .opencode: "OpenCode"
         case .devin: "Devin"
         case .agy: "Antigravity"
+        case .grok: "Grok Build"
         }
     }
 
@@ -1031,6 +1035,7 @@ enum AgentKind: String, CaseIterable, Identifiable {
         case .opencode: "AgentOpenCode"
         case .devin: "AgentDevin"
         case .agy: "AgentAgy"
+        case .grok: "AgentGrok"
         }
     }
 

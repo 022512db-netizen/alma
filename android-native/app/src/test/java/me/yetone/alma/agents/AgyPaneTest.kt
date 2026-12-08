@@ -15,7 +15,7 @@ class AgyPaneTest {
 
     @Test fun newTabListsEveryAgentTheComputerStarts() {
         // desktop-native/internal/herdr/types.go AgentKinds, in its order.
-        assertEquals(listOf("claude", "codex", "pi", "omp", "amp", "opencode", "devin", "agy"), AgentKind.entries.map { it.raw })
+        assertEquals(listOf("claude", "codex", "pi", "omp", "amp", "opencode", "devin", "agy", "grok"), AgentKind.entries.map { it.raw })
         assertEquals(AgentKind.Agy, AgentKind.of("agy"))
         assertEquals("Antigravity", AgentKind.Agy.title)
     }
@@ -27,6 +27,15 @@ class AgyPaneTest {
         val devin = pane(""","agent":"devin"""")
         assertFalse(devin.opensInChat)
         assertEquals("Devin", devin.agentName)
+    }
+
+    /** Grok Build is in the new-tab menu and opens as its terminal (Discord: KazeM). */
+    @Test fun grokIsKnownByName() {
+        assertEquals(AgentKind.Grok, AgentKind.of("grok"))
+        assertEquals("Grok Build", AgentKind.Grok.title)
+        val grok = pane(""","agent":"grok"""")
+        assertFalse(grok.opensInChat)
+        assertEquals("Grok", grok.agentName)
     }
 
     @Test fun agyOpensAsAChat() {

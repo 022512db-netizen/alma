@@ -804,6 +804,17 @@ final class HerdrPaneChatTests: XCTestCase {
         XCTAssertEqual(pane(#","agent":"devin""#)?.opensInChat, false)
         XCTAssertEqual(pane(#","agent":"devin""#)?.agentName, "Devin")
     }
+
+    /// Grok Build is in the new-tab menu with its mark, and opens as its
+    /// terminal (Discord: KazeM).
+    func testGrokIsKnownByName() {
+        XCTAssertEqual(AgentKind(rawValue: "grok"), .grok)
+        XCTAssertEqual(AgentKind.grok.title, "Grok Build")
+        XCTAssertNotNil(UIImage(named: AgentKind.grok.image))
+        XCTAssertNotNil(UIImage(named: AgentKind.grok.menuImage))
+        XCTAssertEqual(pane(#","agent":"grok""#)?.opensInChat, false)
+        XCTAssertEqual(pane(#","agent":"grok""#)?.agentName, "Grok")
+    }
 }
 
 /// agy prints a refused turn only on its screen; the chat reads it there.

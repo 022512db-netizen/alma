@@ -119,6 +119,8 @@ var (
 	hdsAmpMutedSVG = hdsAmp("currentColor")
 	// OpenCode's mark is one ink, so it takes the text's colour.
 	hdsOpenCodeSVG = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="currentColor" d="M16.8 4.8H7.2V19.2H16.8V4.8ZM21.6 24H2.4V0H21.6V24Z"/><path fill="currentColor" opacity="0.35" d="M16.8 19.2H7.2V9.6H16.8V19.2Z"/></svg>`))
+	// Grok Build's mark (xAI's Grok, lobehub), one ink like OpenCode's.
+	hdsGrokSVG     = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="currentColor" d="M9.27 15.29l7.978-5.897c.391-.29.95-.177 1.137.272.98 2.369.542 5.215-1.41 7.169-1.951 1.954-4.667 2.382-7.149 1.406l-2.711 1.257c3.889 2.661 8.611 2.003 11.562-.953 2.341-2.344 3.066-5.539 2.388-8.42l.006.007c-.983-4.232.242-5.924 2.75-9.383.06-.082.12-.164.179-.248l-3.301 3.305v-.01L9.267 15.292M7.623 16.723c-2.792-2.67-2.31-6.801.071-9.184 1.761-1.763 4.647-2.483 7.166-1.425l2.705-1.25a7.808 7.808 0 00-1.829-1A8.975 8.975 0 005.984 5.83c-2.533 2.536-3.33 6.436-1.962 9.764 1.022 2.487-.653 4.246-2.34 6.022-.599.63-1.199 1.259-1.682 1.925l7.62-6.815"/></svg>`))
 	hdsPiSVG       = hdsPi([]string{"#F09082", "#4D9ABF", "#F1BE58"})
 	hdsPiMutedSVG  = hdsPi([]string{"currentColor", "currentColor", "currentColor"})
 	// Devin's three hexagon links (lobehub), in its blues and green or muted.
@@ -215,6 +217,12 @@ func hdsAgentMarkSized(c *ui.Context, p *theme.Palette, agent string, box float3
 				ink = grey
 			}
 			ui.Icon(c, hdsOpenCodeSVG).Size(box-2*unit, box-2*unit).TextColor(ink)
+		case "grok":
+			ink := p.Foreground
+			if muted {
+				ink = grey
+			}
+			ui.Icon(c, hdsGrokSVG).Size(box-2*unit, box-2*unit).TextColor(ink)
 		case "devin":
 			if muted {
 				ui.Icon(c, hdsDevinMutedSVG).Size(box-unit, box-unit).TextColor(grey)

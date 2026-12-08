@@ -259,7 +259,10 @@ fun AgentGlyph(agent: String?, tint: androidx.compose.ui.graphics.Color = Theme.
  *  row's tint. */
 @Composable
 fun AgentMenuMark(agent: AgentKind, size: androidx.compose.ui.unit.Dp = 22.dp) {
-    Image(painterResource(agent.menuDrawable), null, Modifier.size(size), contentScale = ContentScale.Fit)
+    // Grok's mark is one ink: black on a dark menu would vanish, so it
+    // takes the row's text colour.
+    val ink = if (agent == AgentKind.Grok) ColorFilter.tint(androidx.compose.material3.LocalContentColor.current) else null
+    Image(painterResource(agent.menuDrawable), null, Modifier.size(size), contentScale = ContentScale.Fit, colorFilter = ink)
 }
 
 // MARK: - Shared list scaffolding

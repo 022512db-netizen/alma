@@ -154,6 +154,9 @@ describe('coreSnapshot', () => {
         expect(coreAgentOf(fg(['/Users/u/.local/share/devin/cli/_versions/2026.12.1/bin/devin']))).toBe('devin');
         expect(coreAgentOf(fg(['devin', '--continue']))).toBe('devin');
         expect(coreAgentOf(fg(['C:\\Users\\u\\AppData\\Local\\devin\\bin\\devin.exe']))).toBe('devin');
+        // Grok Build: its installer links ~/.local/bin/grok to ~/.grok/bin/grok (Discord: KazeM).
+        expect(coreAgentOf(fg(['/Users/u/.grok/bin/grok']))).toBe('grok');
+        expect(coreAgentOf(fg(['grok', '--continue']))).toBe('grok');
         expect(coreAgentOf(fg(['pnpm', 'dlx', '@openai/codex']))).toBe('codex');
         expect(coreAgentOf(fg(['bunx', '@mariozechner/pi-coding-agent']))).toBe('pi');
         expect(coreAgentOf(fg(['npx', '@earendil-works/pi-coding-agent@latest']))).toBe('pi');
