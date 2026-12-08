@@ -1183,7 +1183,10 @@ fun ComposerView(model: ThreadModel, more: List<MenuItem> = emptyList()) {
         // width either way, so the wider card can't flip it back and forth.
         val measurer = rememberTextMeasurer()
         val density = LocalDensity.current
-        val card = hold == null && !tapDictating && (tools || ComposerBarLayout.wraps(text, barWidth) { s, w ->
+        // A hold keeps the bar's shape: a conversation's card turning into
+        // the pill under the holding finger took the press away, and the
+        // hold ended as it began (Discord: tangcuyu).
+        val card = !tapDictating && (tools || ComposerBarLayout.wraps(text, barWidth) { s, w ->
             measurer.measure(s, IosFont.message, constraints = Constraints(maxWidth = with(density) { w.dp.roundToPx() })).lineCount
         })
         val barRadius by animateDpAsState(
