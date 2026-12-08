@@ -68,6 +68,20 @@ final class ReplyTextSizeTests: XCTestCase {
         }
     }
 
+    /// The phone's own Dynamic Type under Text Size Standard, every step up
+    /// to .xxxLarge: 14/15/16/17/19/21/23 pt, the bubble's body style each
+    /// time (the email's 21 → 26 was .xxLarge; .xxxLarge drew 23 → 31).
+    func testReplyBodyIsTheBubblesSizeAtEverySystemSize() throws {
+        for size in [DynamicTypeSize.xSmall, .small, .medium, .large, .xLarge, .xxLarge, .xxxLarge] {
+            let w = try widths(at: size)
+            let body = bodyPoints(size)
+            let reply = body * w.reply.width / w.bubble.width
+            print(String(format: "REPLYSIZE system %@: bubble %.2f pt, reply %.2f pt (widths %.1f / %.1f)", "\(size)", body, reply, w.bubble.width, w.reply.width))
+            XCTAssertEqual(size.markdownBody, body, "\(size): the intended reply size is the body style's")
+            XCTAssertEqual(reply, body, accuracy: 0.25, "\(size): a reply drawn at \(reply) pt beside a \(body) pt bubble")
+        }
+    }
+
     /// The accessibility sizes: a reply stops at 28 pt (DynamicTypeSize.
     /// markdownBody), where code and tables still fit a phone. It ran on to
     /// 28 × the Dynamic Type ratio: 54 pt at AX1, 87 at AX5.
