@@ -183,6 +183,8 @@ func (a *App) c4HapticPreview(enabled bool, style, strength string) {
 type c4Ratchet struct {
 	last   int // the marker last crossed onto; -1 none
 	lastAt time.Time
+	y      float32 // the pointer's y on the previous frame over the track
+	hasY   bool
 }
 
 // c4RatchetFor returns the timeline rail's tracker.
@@ -218,17 +220,29 @@ func (r *c4Ratchet) cross(idx, n int, now time.Time, style, strength string) str
 }
 
 // c4TimelineHaptic is the rail hook (chatview_list.go), every frame:
-// pointer is the marker under the pointer on the track (-1 off it), open
-// whether the rail's card is still up; its closing forgets the marker.
-func (a *App) c4TimelineHaptic(pointer int, open bool, n int, now time.Time) {
+// pointer is the marker under the pointer on the track (-1 off it) and y
+// where the pointer is, open whether the rail's card is still up; its
+// closing forgets the marker. Only the pointer's own movement plays a
+// detent: when the markers slide under a still pointer (a reply streams
+// in, older turns page in) the new marker is taken silently — otherwise a
+// pointer resting on a live thread's rail buzzed on every new turn
+// (Discord: Blues).
+func (a *App) c4TimelineHaptic(pointer int, y float32, open bool, n int, now time.Time) {
 	r := a.c4RatchetFor()
 	if pointer < 0 {
+		r.hasY = false
 		if !open && r.last >= 0 {
 			r.cross(-1, n, now, "", "")
 		}
 		return
 	}
+	still := r.hasY && math.Abs(float64(y-r.y)) < 0.5
+	r.y, r.hasY = y, true
 	if pointer == r.last {
+		return
+	}
+	if still {
+		r.last = pointer
 		return
 	}
 	enabled, style, strength := a.c4HapticPrefs()

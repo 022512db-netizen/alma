@@ -401,9 +401,10 @@ func (a *App) cvTlRail(c *ui.Context, p *theme.Palette, src cvTlSrc, pane ui.Ele
 	track := ui.Box(c.Key("cv-timeline")).Absolute().Right(cvTlRight).Top(center-trackH/2).Size(cvTlTrackW, trackH).Cursor(ui.CursorPointer)
 	a.w5TlWheel(track, maxScroll) // w5_timeline.go
 	hov := track.Hovered()
-	pointer := -1
+	pointer, pointerY := -1, float32(0)
 	if hov {
 		if _, y, ok := track.PointerPosition(); ok {
+			pointerY = y + track.Bounds().Y
 			pointer = max(0, min(len(turns)-1, int((y-4+scroll)/spacing+0.5)))
 			tl.pointer = pointer
 		}
@@ -423,7 +424,7 @@ func (a *App) cvTlRail(c *ui.Context, p *theme.Palette, src cvTlSrc, pane ui.Ele
 			c.After(cvTlClose - d)
 		}
 	}
-	a.c4TimelineHaptic(pointer, tl.hovered, len(turns), now) // c4_haptics.go: rail detents
+	a.c4TimelineHaptic(pointer, pointerY, tl.hovered, len(turns), now) // c4_haptics.go: rail detents
 	active := -1
 	if tl.hovered {
 		active = max(0, min(len(turns)-1, tl.pointer))

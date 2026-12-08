@@ -144,14 +144,14 @@ func TestE2EC4Browser(t *testing.T) {
 	a.c4HapticPreview(true, "double", "medium")
 	a.c4HapticPreview(false, "double", "medium")
 	now := time.Unix(1000, 0)
-	a.c4TimelineHaptic(1, true, 5, now)
-	a.c4TimelineHaptic(1, true, 5, now.Add(10*time.Millisecond))
-	a.c4TimelineHaptic(-1, true, 5, now.Add(20*time.Millisecond)) // off the track, card up
-	a.c4TimelineHaptic(2, true, 5, now.Add(100*time.Millisecond))
-	a.c4TimelineHaptic(-1, false, 5, now.Add(200*time.Millisecond)) // card closed
-	a.c4TimelineHaptic(2, true, 5, now.Add(210*time.Millisecond))   // the same marker again, 110ms on
-	a.c4TimelineHaptic(3, true, 5, now.Add(225*time.Millisecond))   // 15ms: too fast, dropped
-	a.c4TimelineHaptic(4, true, 5, now.Add(400*time.Millisecond))   // the end stop
+	a.c4TimelineHaptic(1, 10, true, 5, now)
+	a.c4TimelineHaptic(1, 20, true, 5, now.Add(10*time.Millisecond))
+	a.c4TimelineHaptic(-1, 30, true, 5, now.Add(20*time.Millisecond)) // off the track, card up
+	a.c4TimelineHaptic(2, 40, true, 5, now.Add(100*time.Millisecond))
+	a.c4TimelineHaptic(-1, 50, false, 5, now.Add(200*time.Millisecond)) // card closed
+	a.c4TimelineHaptic(2, 60, true, 5, now.Add(210*time.Millisecond))   // the same marker again, 110ms on
+	a.c4TimelineHaptic(3, 70, true, 5, now.Add(225*time.Millisecond))   // 15ms: too fast, dropped
+	a.c4TimelineHaptic(4, 80, true, 5, now.Add(400*time.Millisecond))   // the end stop
 	want := []string{"medium,45,weak", "medium,25,strong", "strong", "strong", "strong,40,medium"}
 	if len(played) != len(want) {
 		t.Fatalf("haptics played %q, want %q", played, want)
