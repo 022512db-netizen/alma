@@ -22806,3 +22806,25 @@ skip comes out as U+FFFD. Checks: the step-driven differential golden
 (10 cases: core-screen.test.ts's inputs, the captured hc redraws with and
 without history, the width of every code point, and edge cases for SGR,
 cursor moves, erases, wrapping, alternate screens and kept rows).
+
+## G72: core-client.ts in Go (herdr)
+
+`HerdrCoreClient` in `internal/herdr/coreclient.go` (`CoreClient`):
+herdr-core's socket API, JSON-RPC lines and the binary frames `hello`
+turns on (`EncodeFrame`, `DecodeFrames`: channel u32 LE, type, length u32
+LE, payload). `Call` dials for one answer (deadline over the whole
+exchange, an answer already in hand read before it gives up, `too_large`,
+`herdr_unavailable`, the core's error kind as the code); `Subscribe` keeps
+the event stream (the opening snapshot and heartbeats skipped, kind from
+`params.type` or `method`); `Observe` reads a watch-only attach's redraw
+up to herdr-core's `?9001` marker, or a 15 ms quiet / 150 ms cap without
+it; `Type` writes raw bytes over a short attach at the terminal's size;
+`Hold` keeps an attach at a view's size (`Resize` always sent while held,
+one asked for while the attach was on its way sent after its answer,
+credit for every frame, `Close` without `onEnd`, `onEnd` once when the
+terminal or the core goes). Where Node would throw from a socket handler
+(a malformed attach answer), the Go call returns the error. Checks:
+`TestCoreClient*` port core.test.ts' and client.test.ts' client tests
+against a fake herdr-core on a unix socket (frames split, ids and params,
+errors, timeouts, the event stream, the marker across frames, typing,
+holds resized, gone and dropped), under `-race`.
