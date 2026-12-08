@@ -1,0 +1,259 @@
+{
+  "about": "G59 golden cases: electron/herdr/claudesession.golden.test.ts runs them through claude-session.ts / transcript.ts and writes claudesession-golden.jsonl; TestClaudeSessionGolden compares the Go port. @DIR@ is the case's own temp folder.",
+  "cases": [
+    { "name": "parse whole", "op": "parse", "text": "{\"pid\":30651,\"sessionId\":\"784b2d4d-5c5d\",\"cwd\":\"C:\\\\work\\\\a \\\"b\\\"\",\"name\":\"a}b\",\"status\":\"busy\",\"statusUpdatedAt\":1794152034632}" },
+    { "name": "parse torn tail", "op": "parse", "text": "{\"pid\":30651,\"sessionId\":\"784b2d4d-5c5d\",\"name\":\"a}b\"}432}" },
+    { "name": "parse cut", "op": "parse", "text": "{\"pid\":1,\"sessionId\":\"x" },
+    { "name": "parse empty", "op": "parse", "text": "" },
+    { "name": "parse array", "op": "parse", "text": "[1]" },
+
+    { "name": "config dirs", "op": "configDirs", "home": "/home/u", "extra": ["/opt/claude-work", "/home/u/.claude"], "envDir": "/env/claude" },
+    { "name": "config dirs no env", "op": "configDirs", "home": "/home/u/", "extra": ["", "/x", "/x"] },
+
+    { "name": "live sessions", "op": "live", "dirs": ["cfg", "cfg2", "none"], "dead": [200],
+      "files": {
+        "cfg/sessions/100.json": "{\"sessionId\":\"sess-live1\",\"cwd\":\"/work/a/\"}",
+        "cfg/sessions/200.json": "{\"sessionId\":\"sess-dead1\",\"cwd\":\"/work/a\"}",
+        "cfg/sessions/300.json": "{not json",
+        "cfg/sessions/400.json": "{\"sessionId\":\"short\",\"cwd\":\"/w\"}",
+        "cfg/sessions/500.json": "{\"sessionId\":\"sess-nocwd\"}",
+        "cfg/sessions/notes.txt": "x",
+        "cfg2/sessions/100.json": "{\"sessionId\":\"sess-again\",\"cwd\":\"/w\"}",
+        "cfg2/sessions/7.json": "{\"pid\":7,\"sessionId\":\"abc12345-0000\",\"cwd\":\"@DIR@/real\"}}"
+      },
+      "mkdirs": ["real"] },
+
+    { "name": "by folder one", "op": "byFolder", "panes": [{ "pane_id": "w1:p1", "agent": "claude", "cwd": "/work/a", "agent_session": null }], "live": [{ "id": "sess-aaaa", "cwd": "/work/a" }] },
+    { "name": "by folder foreground", "op": "byFolder",
+      "panes": [
+        { "pane_id": "w1:p1", "agent": "claude", "cwd": "/home", "foreground_cwd": "/work/b" },
+        { "pane_id": "w1:p2", "agent": "claude", "cwd": "/work/a", "agent_session": { "value": "sess-named" } },
+        { "pane_id": "w1:p3", "agent": "codex", "cwd": "/work/a" }
+      ],
+      "live": [{ "id": "sess-named", "cwd": "/work/a" }, { "id": "sess-bbbb", "cwd": "/work/b" }] },
+    { "name": "by folder ambiguous", "op": "byFolder", "panes": [{ "pane_id": "w1:p1", "agent": "claude", "cwd": "/work/a" }], "live": [{ "id": "sess-1111", "cwd": "/work/a" }, { "id": "sess-2222", "cwd": "/work/a" }] },
+    { "name": "by folder two panes", "op": "byFolder", "panes": [{ "pane_id": "w1:p1", "agent": "claude", "cwd": "/work/a" }, { "pane_id": "w1:p2", "agent": "claude", "cwd": "/work/a" }], "live": [{ "id": "sess-1111", "cwd": "/work/a" }] },
+    { "name": "by folder claimed", "op": "byFolder",
+      "panes": [{ "pane_id": "w1:p1", "agent": "claude", "cwd": "/work/a", "agent_session": { "value": "sess-1111" } }, { "pane_id": "w1:p2", "agent": "claude", "cwd": "/work/a" }],
+      "live": [{ "id": "sess-1111", "cwd": "/work/a" }, { "id": "sess-2222", "cwd": "/work/a" }] },
+    { "name": "by folder symlink", "op": "byFolder", "mkdirs": ["real"], "links": { "link": "real" },
+      "panes": [{ "pane_id": "w1:p1", "agent": "claude", "cwd": "@DIR@/link/" }], "live": [{ "id": "sess-real", "cwd": "@DIR@/real" }] },
+    { "name": "by folder no cwd", "op": "byFolder", "panes": [{ "pane_id": "w1:p1", "agent": "claude" }, { "pane_id": "w1:p2", "agent": "claude", "cwd": "/w" }], "live": [{ "id": "sess-w000", "cwd": "/w" }] },
+    { "name": "by folder repeated pane", "op": "byFolder", "panes": [{ "pane_id": "w1:p1", "agent": "claude", "cwd": "/a" }, { "pane_id": "w1:p2", "agent": "claude", "cwd": "/b" }, { "pane_id": "w1:p1", "agent": "claude", "cwd": "/c" }], "live": [{ "id": "sess-aaaa", "cwd": "/a" }, { "id": "sess-cccc", "cwd": "/c" }, { "id": "sess-bbbb", "cwd": "/b" }] },
+
+    { "name": "by pids", "op": "byPids", "pids": [9, 202, 201], "live": [{ "id": "sess-left", "cwd": "/a", "pid": 201 }, { "id": "sess-right", "cwd": "/a", "pid": 202 }] },
+    { "name": "by pids none", "op": "byPids", "pids": [9], "live": [{ "id": "sess-left", "cwd": "/a", "pid": 201 }, { "id": "sess-nopid", "cwd": "/a" }] },
+
+    { "name": "report", "op": "report", "paneId": "w1:p1", "sessionId": "sess-after", "now": 1794152034632 },
+    { "name": "report small", "op": "report", "paneId": "w2:p9", "sessionId": "abc", "now": 1.5 },
+
+    { "name": "jobs", "op": "jobs",
+      "files": {
+        "cfg/jobs/aaaa1111/state.json": "{\"sessionId\":\"aaaa1111-0000\",\"name\":\"Hi\",\"cwd\":\"/w\",\"updatedAt\":\"2026-11-06T18:29:00.000Z\"}",
+        "cfg/jobs/bad/state.json": "{nope",
+        "cfg/jobs/pins.json": "{}",
+        "cfg/jobs/bbbb2222/state.json": "{\"sessionId\":\"bbbb2222-0000\",\"name\":7,\"updatedAt\":\"2026-11-06T18:29:00.5+08:00\"}",
+        "cfg/jobs/cccc3333/state.json": "{\"sessionId\":\"cccc3333-0000\",\"cwd\":\"/x\",\"updatedAt\":\"yesterday\"}",
+        "cfg/jobs/dddd4444/state.json": "{\"sessionId\":\"dddd4444-0000\",\"updatedAt\":12345.5}",
+        "cfg/jobs/eeee5555/state.json": "{\"sessionId\":\"eeee5555-0000\",\"updatedAt\":\"2026-11-06T18:29Z\"}",
+        "cfg/jobs/ffff6666/state.json": "{\"sessionId\":\"short\"}",
+        "cfg/jobs/gggg7777/state.json": "[\"x\"]",
+        "cfg/jobs/hhhh8888/state.json": "{\"sessionId\":\"hhhh8888-0000\",\"updatedAt\":\"2026-11-06T18:29:00.123456Z\"}",
+        "cfg/jobs/iiii9999/state.json": "{\"sessionId\":\"iiii9999-0000\",\"updatedAt\":null}"
+      } },
+    { "name": "jobs none", "op": "jobs", "files": {} },
+
+    { "name": "border", "op": "border", "screen": "⏺ banana\n────────────── Greeting ⑂ ─\n❯ \n──────────────\n" },
+    { "name": "border none", "op": "border", "screen": "──────────────\n❯ hi\n──────────────\n" },
+    { "name": "border cut", "op": "border", "screen": " douyin-plan ⑂ ⑂ msg: \"抖音退款失败（错误码 22001, logid… ─\n❯ \n──────────\n" },
+    { "name": "border wrapped", "op": "border", "screen": "⏺ done\n────── douyin-plan ⑂ ⑂ msg: \"抖 音 退 款 失 败（错 误 码 22001, logid\n20261120171513EDFF01 ─\n❯ \n──────────\n" },
+    { "name": "border not prompt", "op": "border", "screen": "see a ─\nnot the prompt\n" },
+    { "name": "border last wins", "op": "border", "screen": "───── One ─\n❯ \n───── Two ──\n❯ x\n" },
+    { "name": "border nbsp", "op": "border", "screen": "\u00a0───── Spaced\u00a0name ─\u00a0\n\u3000❯ \n" },
+    { "name": "border line separator", "op": "border", "screen": "───── A\u2028B ─\n❯ \n" },
+    { "name": "border rule only", "op": "border", "screen": "───── ── ─\n❯ \n" },
+    { "name": "border wrapped rule prev", "op": "border", "screen": "───── head ─\ntail ─\n❯ \n" },
+    { "name": "border first line", "op": "border", "screen": "lonely ─\n❯\n" },
+
+    { "name": "shown unparked", "op": "shown", "file": { "sessionId": "orig1234-0000", "cwd": "/work/a", "parkedJobId": null }, "title": "Greeting ⑂", "transcripts": "all",
+      "jobs": [{ "short": "park1234", "sessionId": "park1234-0000", "name": "Greeting", "cwd": "/work/a", "updatedAt": 0 }] },
+    { "name": "shown fork", "op": "shown", "file": { "sessionId": "orig1234-0000", "cwd": "/work/a", "parkedJobId": "park1234" }, "title": "Greeting ⑂", "transcripts": "all",
+      "jobs": [
+        { "short": "park1234", "sessionId": "park1234-0000", "name": "Greeting", "cwd": "/work/a", "updatedAt": 0 },
+        { "short": "fork1234", "sessionId": "fork1234-0000", "name": "Greeting ⑂", "cwd": "/work/a", "updatedAt": 0 },
+        { "short": "else1234", "sessionId": "else1234-0000", "name": "Greeting ⑂", "cwd": "/work/b", "updatedAt": 5 }
+      ] },
+    { "name": "shown parked first", "op": "shown", "file": { "sessionId": "orig1234-0000", "cwd": "/work/a", "parkedJobId": "park1234" }, "title": "Greeting", "transcripts": "all",
+      "jobs": [
+        { "short": "park1234", "sessionId": "park1234-0000", "name": "Greeting", "cwd": "/work/a", "updatedAt": 0 },
+        { "short": "newr1234", "sessionId": "newr1234-0000", "name": "Greeting", "cwd": "/work/a", "updatedAt": 9 }
+      ] },
+    { "name": "shown newest", "op": "shown", "file": { "sessionId": "orig1234-0000", "cwd": null, "parkedJobId": "park1234" }, "title": "Greet ing", "transcripts": "all",
+      "jobs": [
+        { "short": "park1234", "sessionId": "park1234-0000", "name": "Other", "cwd": "/work/a", "updatedAt": 0 },
+        { "short": "one11111", "sessionId": "one11111-0000", "name": "Greeting", "cwd": "/work/c", "updatedAt": 3 },
+        { "short": "two22222", "sessionId": "two22222-0000", "name": "Greeting", "cwd": null, "updatedAt": 3 },
+        { "short": "thr33333", "sessionId": "thr33333-0000", "name": "Greeting", "cwd": "/work/d", "updatedAt": 1 }
+      ] },
+    { "name": "shown cut name", "op": "shown", "file": { "sessionId": "orig1234-0000", "cwd": "/work/a", "parkedJobId": "park1234" }, "title": "douyin-plan ⑂ ⑂ msg: \"抖音退款失败（错误码 22001, logid…", "transcripts": "all",
+      "jobs": [
+        { "short": "park1234", "sessionId": "park1234-0000", "name": "clear-conversation", "cwd": "/work/a", "updatedAt": 0 },
+        { "short": "fork1234", "sessionId": "fork1234-0000", "name": "douyin-plan ⑂ ⑂ msg: \"抖音退款失败（错误码 22001, logid 20261120171513EDFF01", "cwd": "/work/a", "updatedAt": 0 },
+        { "short": "else1234", "sessionId": "else1234-0000", "name": "douyin-plan ⑂ ⑂ msg: \"抖音退款失败（错误码 22001, logid 20261120171513EDFF01 more", "cwd": "/work/b", "updatedAt": 9 }
+      ] },
+    { "name": "shown only ellipsis", "op": "shown", "file": { "sessionId": "orig1234-0000", "cwd": "/work/a", "parkedJobId": "nope" }, "title": "…", "transcripts": "all",
+      "jobs": [{ "short": "fork1234", "sessionId": "fork1234-0000", "name": "anything", "cwd": "/work/a", "updatedAt": 0 }] },
+    { "name": "shown no title parked", "op": "shown", "file": { "sessionId": "orig1234-0000", "cwd": "/work/a", "parkedJobId": "park1234" }, "title": null, "transcripts": "all",
+      "jobs": [{ "short": "park1234", "sessionId": "park1234-0000", "name": "Greeting", "cwd": "/work/a", "updatedAt": 0 }] },
+    { "name": "shown unknown title", "op": "shown", "file": { "sessionId": "orig1234-0000", "cwd": "/work/a", "parkedJobId": "park1234" }, "title": "Other", "transcripts": ["park1234-0000"],
+      "jobs": [{ "short": "park1234", "sessionId": "park1234-0000", "name": "Greeting", "cwd": "/work/a", "updatedAt": 0 }] },
+    { "name": "shown no transcript", "op": "shown", "file": { "sessionId": "orig1234-0000", "cwd": "/work/a", "parkedJobId": "park1234" }, "title": null, "transcripts": [],
+      "jobs": [{ "short": "park1234", "sessionId": "park1234-0000", "name": "Greeting", "cwd": "/work/a", "updatedAt": 0 }] },
+    { "name": "shown no jobs", "op": "shown", "file": { "sessionId": "orig1234-0000", "cwd": "/work/a", "parkedJobId": "park1234" }, "title": null, "transcripts": "all", "jobs": [] },
+
+    { "name": "valid ids", "op": "valid", "ids": ["", "abc", "ABC-def-0", "not-hex!", "784b2d4d-5c5d-4a1e", "é", "0000000000000000000000000000000000000000000000000000000000000000000000000000000a", "0000000000000000000000000000000000000000000000000000000000000000000000000000000ab"] },
+
+    { "name": "claude by cwd", "op": "findClaude", "id": "abcd-1234", "cwd": "/work/a", "home": "@DIR@/home",
+      "files": { "home/.claude/projects/-work-a/abcd-1234.jsonl": "", "home/.claude/projects/-aaa/abcd-1234.jsonl": "" } },
+    { "name": "claude by scan", "op": "findClaude", "id": "beef-0001", "cwd": "/elsewhere", "home": "@DIR@/home",
+      "files": { "home/.claude/projects/zzz/beef-0001.jsonl": "", "home/.claude/projects/mmm/beef-0001.jsonl": "", "home/.claude/projects/aaa.txt": "" } },
+    { "name": "claude env first", "op": "findClaude", "id": "beef-0002", "home": "@DIR@/home", "envDir": "@DIR@/env",
+      "files": { "home/.claude/projects/aaa/beef-0002.jsonl": "", "env/projects/zzz/beef-0002.jsonl": "" } },
+    { "name": "claude extra", "op": "findClaude", "id": "beef-0003", "cwd": "/w", "home": "@DIR@/home", "extra": ["@DIR@/other/", "@DIR@/home/.claude"],
+      "files": { "other/projects/-w/beef-0003.jsonl": "" } },
+    { "name": "claude unicode cwd", "op": "findClaude", "id": "beef-0004", "cwd": "/w/日本😀", "home": "@DIR@/home",
+      "files": { "home/.claude/projects/-w------/beef-0004.jsonl": "", "home/.claude/projects/a/beef-0004.jsonl": "" } },
+    { "name": "claude bad id", "op": "findClaude", "id": "../x", "home": "@DIR@/home", "files": {} },
+    { "name": "claude none", "op": "findClaude", "id": "beef-0005", "cwd": "/w", "home": "@DIR@/home", "files": { "home/.claude/projects/a/beef-0006.jsonl": "" } },
+    { "name": "claude dir named jsonl", "op": "findClaude", "id": "beef-0007", "home": "@DIR@/home", "mkdirs": ["home/.claude/projects/a/beef-0007.jsonl"], "files": {} },
+
+    { "name": "pi by id", "op": "findPi", "kind": "id", "value": "abcd-12", "home": "@DIR@/h",
+      "files": { "h/.pi/agent/sessions/--work--/2026-01-01_abcd-12.jsonl": "", "h/.pi/agent/sessions/--a--/2026-01-01_abcd-123.jsonl": "" } },
+    { "name": "pi omp", "op": "findPi", "kind": "id", "value": "abcd-13", "home": "@DIR@/h",
+      "files": { "h/.omp/agent/sessions/--w--/t_abcd-13.jsonl": "", "h/.pi/agent/sessions/--w--/t_abcd-14.jsonl": "" } },
+    { "name": "pi path", "op": "findPi", "kind": "path", "value": "@DIR@/h/.pi/agent/sessions/--w--/./t_x.jsonl", "home": "@DIR@/h",
+      "files": { "h/.pi/agent/sessions/--w--/t_x.jsonl": "" } },
+    { "name": "pi abs outside", "op": "findPi", "kind": "id", "value": "@DIR@/out/t_x.jsonl", "home": "@DIR@/h",
+      "files": { "out/t_x.jsonl": "", "h/.pi/agent/sessions/x": "" } },
+    { "name": "pi not jsonl", "op": "findPi", "kind": "path", "value": "@DIR@/h/.pi/agent/sessions/a/t.json", "home": "@DIR@/h",
+      "files": { "h/.pi/agent/sessions/a/t.json": "" } },
+    { "name": "pi missing", "op": "findPi", "kind": "path", "value": "@DIR@/h/.pi/agent/sessions/a/t.jsonl", "home": "@DIR@/h", "files": {} },
+    { "name": "pi link out", "op": "findPi", "kind": "path", "value": "@DIR@/h/.pi/agent/sessions/a/l.jsonl", "home": "@DIR@/h",
+      "files": { "out/t.jsonl": "" }, "mkdirs": ["h/.pi/agent/sessions/a"], "links": { "h/.pi/agent/sessions/a/l.jsonl": "../../../../../out/t.jsonl" } },
+    { "name": "pi root linked", "op": "findPi", "kind": "path", "value": "@DIR@/h/.pi/agent/sessions/a/t.jsonl", "home": "@DIR@/h",
+      "files": { "store/a/t.jsonl": "" }, "mkdirs": ["h/.pi/agent"], "links": { "h/.pi/agent/sessions": "../../../store" } },
+    { "name": "pi bad id", "op": "findPi", "kind": "id", "value": "zz", "home": "@DIR@/h", "files": { "h/.pi/agent/sessions/a/t_zz.jsonl": "" } },
+
+    { "name": "codex newest", "op": "findCodex", "id": "0199aaaa-bbbb", "home": "@DIR@/h",
+      "files": {
+        "h/.codex/sessions/2026/01/02/rollout-2026-01-02T00-00-00-0199aaaa-bbbb.jsonl": "",
+        "h/.codex/sessions/2026/01/03/rollout-2026-01-03T00-00-00-0199aaaa-bbbb_2.jsonl": "",
+        "h/.codex/sessions/2026/01/04/rollout-2026-01-04T00-00-00-0199aaaa-bbbbc.jsonl": "",
+        "h/.codex/sessions/2026/01/04/notrollout-0199aaaa-bbbb.jsonl": ""
+      },
+      "mtimes": {
+        "h/.codex/sessions/2026/01/02/rollout-2026-01-02T00-00-00-0199aaaa-bbbb.jsonl": 1000,
+        "h/.codex/sessions/2026/01/03/rollout-2026-01-03T00-00-00-0199aaaa-bbbb_2.jsonl": 2000,
+        "h/.codex/sessions/2026/01/04/rollout-2026-01-04T00-00-00-0199aaaa-bbbbc.jsonl": 3000,
+        "h/.codex/sessions/2026/01/04/notrollout-0199aaaa-bbbb.jsonl": 4000
+      } },
+    { "name": "codex tie", "op": "findCodex", "id": "0199aaaa-cccc", "home": "@DIR@/h",
+      "files": {
+        "h/.codex/sessions/2026/01/02/rollout-a_0199aaaa-cccc.jsonl": "",
+        "h/.codex/sessions/2026/01/02/rollout-b-0199aaaa-cccc.jsonl": "",
+        "h/.codex/sessions/2025/12/31/rollout-z-0199aaaa-cccc.jsonl": ""
+      },
+      "mtimes": {
+        "h/.codex/sessions/2026/01/02/rollout-a_0199aaaa-cccc.jsonl": 5000,
+        "h/.codex/sessions/2026/01/02/rollout-b-0199aaaa-cccc.jsonl": 5000,
+        "h/.codex/sessions/2025/12/31/rollout-z-0199aaaa-cccc.jsonl": 5000
+      } },
+    { "name": "codex none", "op": "findCodex", "id": "0199aaaa-dddd", "home": "@DIR@/h", "files": { "h/.codex/sessions/2026/x.jsonl": "" } },
+    { "name": "codex bad id", "op": "findCodex", "id": "", "home": "@DIR@/h", "files": {} },
+
+    { "name": "codex homes other", "op": "codexHomes", "home": "@DIR@/u", "codexHome": "@DIR@/ch" },
+    { "name": "codex homes own", "op": "codexHomes", "home": "@HOME@", "codexHome": "@DIR@/ch/../ch2/" },
+    { "name": "codex homes own same", "op": "codexHomes", "home": "@HOME@", "codexHome": "@HOME@/.codex" },
+
+    { "name": "config dir of", "op": "configDirOf", "envs": [
+      "PATH=/bin HOME=/Users/u TERM=x",
+      "claude --resume CLAUDE_CONFIG_DIR=/c HOME=/u",
+      "XHOME=/x",
+      "A=1\u00a0HOME=/n",
+      "HOME=/a/../b",
+      "HOME=relative",
+      "claude CLAUDE_CONFIG_DIR=/p\u3000q",
+      "HOME=/",
+      "CLAUDE_CONFIG_DIR= HOME=/h",
+      ""
+    ] },
+
+    { "name": "finder two in one folder", "op": "finder",
+      "files": {
+        "cfg/sessions/201.json": "{\"pid\":201,\"sessionId\":\"sess-left\",\"cwd\":\"/work/a\",\"status\":\"idle\"}",
+        "cfg/sessions/202.json": "{\"pid\":202,\"sessionId\":\"sess-right\",\"cwd\":\"/work/a\",\"status\":\"idle\"}"
+      },
+      "steps": [
+        { "now": 0, "processes": { "w1:p1": [9, 202], "w1:p2": [201] }, "written": {},
+          "panes": [{ "pane_id": "w1:p1", "agent": "claude", "cwd": "/work/a" }, { "pane_id": "w1:p2", "agent": "claude", "cwd": "/work/a" }] }
+      ] },
+    { "name": "finder after clear", "op": "finder",
+      "files": { "cfg/sessions/301.json": "{\"sessionId\":\"sess-before\",\"cwd\":\"/work/a\"}" },
+      "steps": [
+        { "now": 0, "processes": { "w1:p1": [301] }, "written": { "sess-before": 1 }, "panes": [{ "pane_id": "w1:p1", "agent": "claude", "cwd": "/work/a", "agent_session": null }] },
+        { "now": 0, "processes": { "w1:p1": [301] }, "written": { "sess-before": 1 }, "panes": [{ "pane_id": "w1:p1", "agent": "claude", "cwd": "/work/a", "agent_session": { "value": "sess-before" } }] },
+        { "now": 0, "processes": { "w1:p1": [301] }, "written": { "sess-before": 1 }, "write": { "cfg/sessions/301.json": "{\"sessionId\":\"sess-after\",\"cwd\":\"/work/a\"}" },
+          "panes": [{ "pane_id": "w1:p1", "agent": "claude", "cwd": "/work/a", "agent_session": { "value": "sess-before" } }] }
+      ] },
+    { "name": "finder after restart", "op": "finder",
+      "files": { "cfg/sessions/501.json": "{\"sessionId\":\"sess-after\",\"cwd\":\"/work/a\"}" },
+      "steps": [
+        { "now": 100000, "processes": { "w1:p1": [501] }, "written": { "sess-before": 50000, "sess-after": 90000 },
+          "panes": [{ "pane_id": "w1:p1", "agent": "claude", "cwd": "/work/a", "agent_session": { "value": "sess-before" } }] }
+      ] },
+    { "name": "finder never back", "op": "finder",
+      "files": {
+        "cfg/sessions/601.json": "{\"sessionId\":\"sess-old\",\"cwd\":\"/work/a\"}",
+        "cfg/sessions/602.json": "{\"sessionId\":\"sess-other\",\"cwd\":\"/work/b\"}"
+      },
+      "steps": [
+        { "now": 100000, "processes": { "w1:p1": [601], "w1:p2": [602] }, "written": { "sess-old": 10000, "sess-new": 90000, "sess-other": 50000 },
+          "panes": [
+            { "pane_id": "w1:p1", "agent": "claude", "cwd": "/work/a", "agent_session": { "value": "sess-new" } },
+            { "pane_id": "w1:p2", "agent": "claude", "cwd": "/work/b", "agent_session": { "value": "sess-other" } }
+          ] }
+      ] },
+    { "name": "finder recheck", "op": "finder",
+      "files": { "cfg/sessions/701.json": "{\"sessionId\":\"sess-real7\",\"cwd\":\"/work/a\"}" },
+      "steps": [
+        { "now": 10000, "processes": { "w1:p1": [701] }, "written": {}, "panes": [{ "pane_id": "w1:p1", "agent": "claude", "cwd": "/work/a", "agent_session": { "value": "sess-hook7" } }] },
+        { "now": 20000, "processes": { "w1:p1": [701] }, "written": {}, "panes": [{ "pane_id": "w1:p1", "agent": "claude", "cwd": "/work/a", "agent_session": { "value": "sess-hook8" } }] },
+        { "now": 30000, "processes": { "w1:p1": [701] }, "written": {}, "panes": [{ "pane_id": "w1:p1", "agent": "claude", "cwd": "/work/a", "agent_session": { "value": "sess-hook8" } }] },
+        { "now": 31000, "processes": { "w1:p1": [701] }, "written": {}, "panes": [] },
+        { "now": 32000, "processes": { "w1:p1": [701] }, "written": {}, "panes": [{ "pane_id": "w1:p1", "agent": "claude", "cwd": "/work/a", "agent_session": { "value": "sess-hook8" } }] }
+      ] },
+    { "name": "finder process error and folder", "op": "finder",
+      "files": {
+        "cfg/sessions/801.json": "{\"sessionId\":\"sess-f801\",\"cwd\":\"/work/c\"}",
+        "cfg/sessions/802.json": "{\"sessionId\":\"sess-f802\",\"cwd\":\"/work/d\"}",
+        "cfg/sessions/803.json": "{\"sessionId\":\"sess-f803\",\"cwd\":\"/work/d\"}"
+      },
+      "steps": [
+        { "now": 0, "processes": { "w1:p1": "throw", "w1:p2": [803] }, "written": {}, "dead": [],
+          "panes": [
+            { "pane_id": "w1:p1", "agent": "claude", "cwd": "/home", "foreground_cwd": "/work/c" },
+            { "pane_id": "w1:p2", "agent": "claude", "cwd": "/work/d" },
+            { "pane_id": "w1:p3", "agent": "codex", "cwd": "/work/d" }
+          ] },
+        { "now": 0, "processes": { "w1:p1": "throw", "w1:p2": [803] }, "written": {}, "dead": [],
+          "panes": [
+            { "pane_id": "w1:p1", "agent": "claude", "cwd": "/home", "foreground_cwd": "/work/c" },
+            { "pane_id": "w1:p2", "agent": "claude", "cwd": "/work/d" }
+          ] },
+        { "now": 0, "processes": {}, "written": {}, "dead": [801, 802, 803],
+          "panes": [{ "pane_id": "w1:p9", "agent": "claude", "cwd": "/work/c" }] }
+      ] },
+    { "name": "finder no claude panes", "op": "finder", "files": { "cfg/sessions/901.json": "{\"sessionId\":\"sess-n901\",\"cwd\":\"/w\"}" },
+      "steps": [{ "now": 0, "processes": {}, "written": {}, "panes": [{ "pane_id": "w1:p1", "agent": "codex", "cwd": "/w" }] }] }
+  ]
+}

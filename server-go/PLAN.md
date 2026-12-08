@@ -22521,3 +22521,25 @@ ALMA_NODE_GEN_LAZY_MCPOAUTH=1. Checks: unit `TestG58PrepareState`,
 with no token reaches its endpoint without an Authorization header and
 lists its error; fresh lazy: no Node) in node, go, lazy and the kill
 switch, with the B74 OAuth flow tests beside it.
+
+## G59: Claude session finding in Go (herdrtranscript)
+
+With G58 the next thing to wake Node at launch is herdr coming online
+(`watchHerdr`'s `need("herdr online")`): Node's HerdrService then polls
+herdr-core and finds each Claude pane's session. This slice moves the
+reads that finding is built on, with no caller switched yet:
+claude-session.ts's `claudeConfigDirs`, `claudeSessionsByFolder`,
+`claudeSessionByPids`, `claudeSessionReport`, the `ClaudeSessionFinder`
+(by process, then by folder; Alma's own naming followed through /clear,
+never back to a session written before; a hooked session rechecked at
+most every 15 s), `claudeJobs` (Date.parse of the ISO forms Claude Code
+writes), `claudeBorderTitle` (JS `\s` and `.`), `claudeShownSession`, and
+transcript.ts's `validSessionId`, `findClaudeTranscript`,
+`findPiTranscript`, `findCodexTranscript`, `claudeConfigDirOf`,
+`claudeProcessConfigDirsAsync`, plus codex-session.ts's `codexHomes`
+(`internal/herdrtranscript/claudesession.go`). Checks: the differential
+golden `TestClaudeSessionGolden` against
+`electron/herdr/claudesession.golden.test.ts` (testdata/claudesession-
+cases.json: torn session files, symlinked and foreground folders, jobs,
+cut and wrapped border names, every finder across steps, transcript
+finders over temp trees with links and mtimes).

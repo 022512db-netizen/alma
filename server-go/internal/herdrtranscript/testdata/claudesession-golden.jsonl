@@ -1,0 +1,76 @@
+{"name":"parse whole","out":{"pid":30651,"sessionId":"784b2d4d-5c5d","cwd":"C:\\work\\a \"b\"","name":"a}b","status":"busy","statusUpdatedAt":1794152034632}}
+{"name":"parse torn tail","out":{"pid":30651,"sessionId":"784b2d4d-5c5d","name":"a}b"}}
+{"name":"parse cut","out":null}
+{"name":"parse empty","out":null}
+{"name":"parse array","out":null}
+{"name":"config dirs","out":["/env/claude","/home/u/.claude","/opt/claude-work"]}
+{"name":"config dirs no env","out":["/home/u/.claude","/x"]}
+{"name":"live sessions","out":[{"id":"sess-live1","cwd":"/work/a","pid":100},{"id":"abc12345-0000","cwd":"@DIR@/real","pid":7}]}
+{"name":"by folder one","out":[{"paneId":"w1:p1","sessionId":"sess-aaaa"}]}
+{"name":"by folder foreground","out":[{"paneId":"w1:p1","sessionId":"sess-bbbb"}]}
+{"name":"by folder ambiguous","out":[]}
+{"name":"by folder two panes","out":[]}
+{"name":"by folder claimed","out":[{"paneId":"w1:p2","sessionId":"sess-2222"}]}
+{"name":"by folder symlink","out":[{"paneId":"w1:p1","sessionId":"sess-real"}]}
+{"name":"by folder no cwd","out":[{"paneId":"w1:p2","sessionId":"sess-w000"}]}
+{"name":"by folder repeated pane","out":[{"paneId":"w1:p1","sessionId":"sess-cccc"},{"paneId":"w1:p2","sessionId":"sess-bbbb"}]}
+{"name":"by pids","out":"sess-right"}
+{"name":"by pids none","out":null}
+{"name":"report","out":{"pane_id":"w1:p1","source":"herdr:claude","agent":"claude","seq":1794152034632000000,"agent_session_id":"sess-after","session_start_source":"resume"}}
+{"name":"report small","out":{"pane_id":"w2:p9","source":"herdr:claude","agent":"claude","seq":1500000,"agent_session_id":"abc","session_start_source":"resume"}}
+{"name":"jobs","out":[{"short":"aaaa1111","sessionId":"aaaa1111-0000","name":"Hi","cwd":"/w","updatedAt":1793989740000},{"short":"bbbb2222","sessionId":"bbbb2222-0000","name":null,"cwd":null,"updatedAt":1793960940500},{"short":"cccc3333","sessionId":"cccc3333-0000","name":null,"cwd":"/x","updatedAt":0},{"short":"dddd4444","sessionId":"dddd4444-0000","name":null,"cwd":null,"updatedAt":12345.5},{"short":"eeee5555","sessionId":"eeee5555-0000","name":null,"cwd":null,"updatedAt":1793989740000},{"short":"hhhh8888","sessionId":"hhhh8888-0000","name":null,"cwd":null,"updatedAt":1793989740123},{"short":"iiii9999","sessionId":"iiii9999-0000","name":null,"cwd":null,"updatedAt":0}]}
+{"name":"jobs none","out":[]}
+{"name":"border","out":"Greeting ⑂"}
+{"name":"border none","out":null}
+{"name":"border cut","out":"douyin-plan ⑂ ⑂ msg: \"抖音退款失败（错误码 22001, logid…"}
+{"name":"border wrapped","out":"douyin-plan ⑂ ⑂ msg: \"抖 音 退 款 失 败（错 误 码 22001, logid 20261120171513EDFF01"}
+{"name":"border not prompt","out":null}
+{"name":"border last wins","out":"Two"}
+{"name":"border nbsp","out":"Spaced name"}
+{"name":"border line separator","out":null}
+{"name":"border rule only","out":null}
+{"name":"border wrapped rule prev","out":"tail"}
+{"name":"border first line","out":"lonely"}
+{"name":"shown unparked","out":"orig1234-0000"}
+{"name":"shown fork","out":"fork1234-0000"}
+{"name":"shown parked first","out":"park1234-0000"}
+{"name":"shown newest","out":"one11111-0000"}
+{"name":"shown cut name","out":"fork1234-0000"}
+{"name":"shown only ellipsis","out":"orig1234-0000"}
+{"name":"shown no title parked","out":"park1234-0000"}
+{"name":"shown unknown title","out":"park1234-0000"}
+{"name":"shown no transcript","out":"orig1234-0000"}
+{"name":"shown no jobs","out":"orig1234-0000"}
+{"name":"valid ids","out":[false,true,true,false,true,false,true,false]}
+{"name":"claude by cwd","out":"@DIR@/home/.claude/projects/-work-a/abcd-1234.jsonl"}
+{"name":"claude by scan","out":"@DIR@/home/.claude/projects/mmm/beef-0001.jsonl"}
+{"name":"claude env first","out":"@DIR@/env/projects/zzz/beef-0002.jsonl"}
+{"name":"claude extra","out":"@DIR@/other/projects/-w/beef-0003.jsonl"}
+{"name":"claude unicode cwd","out":"@DIR@/home/.claude/projects/-w------/beef-0004.jsonl"}
+{"name":"claude bad id","out":null}
+{"name":"claude none","out":null}
+{"name":"claude dir named jsonl","out":"@DIR@/home/.claude/projects/a/beef-0007.jsonl"}
+{"name":"pi by id","out":"@DIR@/h/.pi/agent/sessions/--work--/2026-01-01_abcd-12.jsonl"}
+{"name":"pi omp","out":"@DIR@/h/.omp/agent/sessions/--w--/t_abcd-13.jsonl"}
+{"name":"pi path","out":"@DIR@/h/.pi/agent/sessions/--w--/t_x.jsonl"}
+{"name":"pi abs outside","out":null}
+{"name":"pi not jsonl","out":null}
+{"name":"pi missing","out":null}
+{"name":"pi link out","out":null}
+{"name":"pi root linked","out":"@DIR@/store/a/t.jsonl"}
+{"name":"pi bad id","out":null}
+{"name":"codex newest","out":"@DIR@/h/.codex/sessions/2026/01/03/rollout-2026-01-03T00-00-00-0199aaaa-bbbb_2.jsonl"}
+{"name":"codex tie","out":"@DIR@/h/.codex/sessions/2026/01/02/rollout-b-0199aaaa-cccc.jsonl"}
+{"name":"codex none","out":null}
+{"name":"codex bad id","out":null}
+{"name":"codex homes other","out":["@DIR@/u/.codex"]}
+{"name":"codex homes own","out":["@DIR@/ch2","@HOME@/.codex"]}
+{"name":"codex homes own same","out":["@HOME@/.codex"]}
+{"name":"config dir of","out":["/Users/u/.claude","/c",null,"/n/.claude","/b/.claude",null,"/p","/.claude","/h/.claude",null]}
+{"name":"finder two in one folder","out":[{"found":[{"paneId":"w1:p1","sessionId":"sess-right"},{"paneId":"w1:p2","sessionId":"sess-left"}],"asked":["w1:p1","w1:p2"]}]}
+{"name":"finder after clear","out":[{"found":[{"paneId":"w1:p1","sessionId":"sess-before"}],"asked":["w1:p1"]},{"found":[],"asked":["w1:p1"]},{"found":[{"paneId":"w1:p1","sessionId":"sess-after"}],"asked":["w1:p1"]}]}
+{"name":"finder after restart","out":[{"found":[{"paneId":"w1:p1","sessionId":"sess-after"}],"asked":["w1:p1"]}]}
+{"name":"finder never back","out":[{"found":[],"asked":["w1:p1"]}]}
+{"name":"finder recheck","out":[{"found":[],"asked":[]},{"found":[{"paneId":"w1:p1","sessionId":"sess-real7"}],"asked":["w1:p1"]},{"found":[],"asked":[]},{"found":[],"asked":[]},{"found":[{"paneId":"w1:p1","sessionId":"sess-real7"}],"asked":["w1:p1"]}]}
+{"name":"finder process error and folder","out":[{"found":[{"paneId":"w1:p2","sessionId":"sess-f803"},{"paneId":"w1:p1","sessionId":"sess-f801"}],"asked":["w1:p1","w1:p2"]},{"found":[{"paneId":"w1:p2","sessionId":"sess-f803"}],"asked":["w1:p1","w1:p2"]},{"found":[],"asked":[]}]}
+{"name":"finder no claude panes","out":[{"found":[],"asked":[]}]}
