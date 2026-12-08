@@ -1,0 +1,1785 @@
+{
+ "cases": [
+  {
+   "name": "addresses",
+   "steps": [
+    {
+     "machineOf": [
+      "t7",
+      "box/t7",
+      "/t7",
+      "box/",
+      "a/b/c",
+      "",
+      "box//t",
+      "ü/t1"
+     ]
+    },
+    {
+     "remoteAddress": [
+      [
+       "box",
+       "t7"
+      ],
+      [
+       "box",
+       "box/t7"
+      ],
+      [
+       "b",
+       ""
+      ],
+      [
+       "m",
+       "x/y/z"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "look scripts",
+   "steps": [
+    {
+     "script": {
+      "claude": [
+       42,
+       -1,
+       1.5,
+       77
+      ]
+     }
+    },
+    {
+     "script": {
+      "claude": [],
+      "pi": [
+       31,
+       -2,
+       32
+      ]
+     }
+    },
+    {
+     "script": {
+      "claude": [
+       1
+      ],
+      "pi": [],
+      "agy": true
+     }
+    },
+    {
+     "script": {
+      "claude": [
+       9,
+       0
+      ],
+      "pi": [
+       5,
+       1e+21
+      ],
+      "agy": true
+     }
+    }
+   ]
+  },
+  {
+   "name": "parse a codex look",
+   "steps": [
+    {
+     "parse": {
+      "machine": "box",
+      "localNow": 1800000000000,
+      "side": [
+       "/home/u/.codex/sessions/2026/11/09/rollout-2026-11-09T10-00-01-019a5e2c-2222-7222-8333-944455556666.jsonl"
+      ],
+      "text": [
+       "now 1800000100",
+       "home /home/u",
+       "P   501 01:05 /usr/bin/codex HOME=/home/u HC_TERMINAL_ID=t7",
+       "P   502 1-00:00:00 /usr/bin/codex app-server --managed-daemon HC_TERMINAL_ID=t3",
+       "P   503 00:10 /usr/bin/codex resume 019a5e2c-1111-7222-8333-944455556666 HC_TERMINAL_ID=t8",
+       "P 504 2-03:04:05 codex resume CODEX_HOME=/home/u/.c2 HC_TERMINAL_ID=other/t9",
+       "P 505 bogus codex HC_TERMINAL_ID=t10",
+       "P 506 00:01 codex HC_TERMINAL_ID=t11\r",
+       "P 507 00:02 codex no terminal",
+       "P 508 00:03 codex HC_TERMINAL_ID=t12   x",
+       "L p501",
+       "L f5",
+       "L n/home/u/.codex/sessions/2026/11/09/rollout-2026-11-09T10-00-00-019a5e2c-1111-7222-8333-944455556666.jsonl",
+       "L p504",
+       "L n/home/u/.codex/sessions/2026/11/09/rollout-2026-11-09T10-00-01-019a5e2c-2222-7222-8333-944455556666.jsonl",
+       "F 1800000090 2048 /home/u/.codex/sessions/2026/11/09/rollout-2026-11-09T10-00-00-019a5e2c-1111-7222-8333-944455556666.jsonl",
+       "F 1800000091 10 /home/u/.codex/sessions/2026/11/09/rollout-2026-11-09T10-00-01-019a5e2c-2222-7222-8333-944455556666.jsonl",
+       "F 12 x /bad",
+       "C\t900\t/home/u/.claude\t{ \"sessionId\": \"abcdef12-3456\", \"cwd\": \"/home/u/proj\" }",
+       "C\t901\t/home/u/.claude\tnot json",
+       "C\t902\t/home/u/.claude\tnull",
+       "C\t903\t/c\t{\"sessionId\":\"short\"}",
+       "C\t904\t/c\t{\"sessionId\":\"abcdef12_x-y\",\"cwd\":5}",
+       "C\t905\t/c",
+       "C\t\t/c\t{\"sessionId\":\"abcdef1234\"}",
+       "C\t906\t/c\t[1]",
+       "C\t907\t/c\t{\"sessionId\":\"abcdef12-dup\",\"sessionId\":\"abcdef12-two\"}  ",
+       "noise",
+       ""
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "parse a look through a symlinked home",
+   "steps": [
+    {
+     "parse": {
+      "machine": "box",
+      "localNow": 1800000000000,
+      "text": [
+       "now 1800000000",
+       "home /home/u",
+       "P 501 00:10 codex HC_TERMINAL_ID=t7",
+       "L p501",
+       "L n/private/home/u/.codex/sessions/2026/11/09/rollout-2026-11-09T10-00-00-019a5e2c-1111-7222-8333-944455556666.jsonl",
+       "F 1800000000 10 /home/u/.codex/sessions/2026/11/09/rollout-2026-11-09T10-00-00-019a5e2c-1111-7222-8333-944455556666.jsonl"
+      ]
+     }
+    },
+    {
+     "parse": {
+      "machine": "box",
+      "localNow": 5,
+      "text": "now abc\nhome /h\r\nnow -5"
+     }
+    },
+    {
+     "parse": {
+      "machine": "box",
+      "localNow": 5,
+      "text": "now 1e3\nhome "
+     }
+    },
+    {
+     "parse": {
+      "machine": "box",
+      "localNow": 5,
+      "text": "now 0x10\nreal /r\ntmp /t\nhome /ü"
+     }
+    },
+    {
+     "parse": {
+      "machine": "box",
+      "localNow": 5,
+      "text": ""
+     }
+    }
+   ]
+  },
+  {
+   "name": "parse a look at agy processes",
+   "steps": [
+    {
+     "parse": {
+      "machine": "192.168.234.17",
+      "localNow": 1800000000000,
+      "text": [
+       "now 1800000000",
+       "home /home/u",
+       "A 700 /usr/bin/agy HOME=/home/u HC_TERMINAL_ID=t1n",
+       "K 700 1799999000 /home/u/.gemini/antigravity-cli/presence/6f1c2a9e-3b4d-4e5f-8a7b-0c1d2e3f4a5b.lock",
+       "K 700 1799999500 /home/u/.gemini/antigravity-cli/presence/7a2b3c4d-5e6f-4a1b-9c8d-7e6f5a4b3c2d.lock",
+       "K 700 1799999500 /home/u/.gemini/other/presence/6f1c2a9e-3b4d-4e5f-8a7b-0c1d2e3f4a5b.lock",
+       "A 701 /usr/bin/agy HC_TERMINAL_ID=t2",
+       "A 702 /usr/bin/agy",
+       "K 702 1799999900 /home/u/.gemini/antigravity-cli/presence/6f1c2a9e-3b4d-4e5f-8a7b-0c1d2e3f4a5b.lock",
+       "K 703  /home/u/.gemini/x/presence/6f1c2a9e-3b4d-4e5f-8a7b-0c1d2e3f4a5b.lock",
+       "A 704 HC_TERMINAL_ID=t1n",
+       "A 705 x\tHC_TERMINAL_ID=box/t5",
+       "K 705  /g/presence/7a2b3c4d-5e6f-4a1b-9c8d-7e6f5a4b3c2d.lock",
+       "K 705 7 /g/presence/not-a-uuid.lock",
+       "A706 bad"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "parse a look at pi and omp processes",
+   "steps": [
+    {
+     "parse": {
+      "machine": "box",
+      "localNow": 1799999999000,
+      "text": [
+       "now 1800000000",
+       "home /home/u",
+       "real /data/u",
+       "tmp /private/tmp",
+       "E 41 01:00:00",
+       "E 42 00:10",
+       "E 43 2-03:04:05",
+       "E 44 bogus",
+       "E   45 00:01",
+       "E 46\t00:02 extra",
+       "E 47 1:2:3:4",
+       "I\t41\t{\"v\":1,\"pid\":41,\"sessionId\":\"01a1dd56-0000-7000-8000-0000000000e1\",\"terminalId\":\"t1\",\"at\":1799996500000}",
+       "I\t42\t{\"v\":1,\"pid\":99,\"sessionId\":\"01a1dd56-0000-7000-8000-0000000000e2\"}",
+       "I\t43\t{\"v\":1,\"pid\":43,\"sessionId\":\"01a1dd56-0000-7000-8000-0000000000e3\"}",
+       "I\t\t{}",
+       "I\t44",
+       "S 1799999995 10 /home/u/.pi/agent/sessions/--srv-app--/2027-01-14T08-00-00-000Z_01a1dd56-0000-7000-8000-0000000000e1.jsonl",
+       "S 1 2 /home/u/.omp/agent/sessions/-proj/x y.jsonl",
+       "S x 2 /bad"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "mirror paths",
+   "steps": [
+    {
+     "mirrorPath": [
+      "/m",
+      "box",
+      "/a/b.jsonl"
+     ]
+    },
+    {
+     "mirrorPath": [
+      "/m",
+      "192.168.1.2:22",
+      "/x/y/"
+     ]
+    },
+    {
+     "mirrorPath": [
+      "/m",
+      "名字😀 x",
+      "/r.jsonl"
+     ]
+    },
+    {
+     "mirrorPath": [
+      "/m/",
+      "..",
+      "r"
+     ]
+    },
+    {
+     "mirrorPath": [
+      "@DIR@/mirror",
+      "box",
+      "/it's/ü.jsonl"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "copies whole lines, goes on, starts over",
+   "steps": [
+    {
+     "files": {
+      "/home/u/.codex/sessions/r.jsonl": "{\"a\":1}\n{\"b\":"
+     }
+    },
+    {
+     "sync": {
+      "remote": "/home/u/.codex/sessions/r.jsonl",
+      "local": "out/r.jsonl"
+     }
+    },
+    {
+     "read": "out/r.jsonl"
+    },
+    {
+     "files": {
+      "/home/u/.codex/sessions/r.jsonl": "{\"a\":1}\n{\"b\":2}\n{\"c\":3}\n"
+     }
+    },
+    {
+     "sync": {
+      "remote": "/home/u/.codex/sessions/r.jsonl",
+      "local": "out/r.jsonl"
+     }
+    },
+    {
+     "read": "out/r.jsonl"
+    },
+    {
+     "files": {
+      "/home/u/.codex/sessions/r.jsonl": "{\"z\":0}\n"
+     }
+    },
+    {
+     "sync": {
+      "remote": "/home/u/.codex/sessions/r.jsonl",
+      "local": "out/r.jsonl"
+     }
+    },
+    {
+     "read": "out/r.jsonl"
+    },
+    {
+     "files": {
+      "/e": "",
+      "/n": "no newline yet",
+      "/ü": "é\n😀\n"
+     }
+    },
+    {
+     "sync": {
+      "remote": "/e",
+      "local": "out/e"
+     }
+    },
+    {
+     "read": "out/e"
+    },
+    {
+     "sync": {
+      "remote": "/n",
+      "local": "out/n"
+     }
+    },
+    {
+     "read": "out/n"
+    },
+    {
+     "sync": {
+      "remote": "/ü",
+      "local": "out/u"
+     }
+    },
+    {
+     "read": "out/u"
+    },
+    {
+     "sync": {
+      "remote": "/missing",
+      "local": "out/m"
+     }
+    },
+    {
+     "read": "out/m"
+    },
+    {
+     "answers": [
+      [
+       "f='/boom'",
+       {
+        "throw": "hc went away"
+       }
+      ],
+      [
+       "f='/null'",
+       {
+        "code": null
+       }
+      ],
+      [
+       "f='/nosize'",
+       {
+        "text": "abc\nx\n"
+       }
+      ],
+      [
+       "f='/nonl'",
+       {
+        "text": "12"
+       }
+      ],
+      [
+       "f='/pad'",
+       {
+        "text": " 12 \nfoo\nba"
+       }
+      ],
+      [
+       "f='/blank'",
+       {
+        "text": "\nfoo\n"
+       }
+      ]
+     ]
+    },
+    {
+     "sync": {
+      "remote": "/boom",
+      "local": "out/b"
+     }
+    },
+    {
+     "sync": {
+      "remote": "/null",
+      "local": "out/null"
+     }
+    },
+    {
+     "sync": {
+      "remote": "/nosize",
+      "local": "out/ns"
+     }
+    },
+    {
+     "sync": {
+      "remote": "/nonl",
+      "local": "out/nonl"
+     }
+    },
+    {
+     "sync": {
+      "remote": "/pad",
+      "local": "out/pad"
+     }
+    },
+    {
+     "read": "out/pad"
+    },
+    {
+     "sync": {
+      "remote": "/blank",
+      "local": "out/blank"
+     }
+    },
+    {
+     "read": "out/blank"
+    },
+    {
+     "write": {
+      "path": "out/long",
+      "text": "way longer than the remote\n"
+     }
+    },
+    {
+     "files": {
+      "/short": "x\n"
+     }
+    },
+    {
+     "sync": {
+      "remote": "/short",
+      "local": "out/long"
+     }
+    },
+    {
+     "read": "out/long"
+    }
+   ]
+  },
+  {
+   "name": "finds a remote Codex's thread and copies its transcript",
+   "steps": [
+    {
+     "clock": 1800000000000
+    },
+    {
+     "files": {
+      "/home/u/.codex/sessions/2027/01/15/rollout-2027-01-15T07-59-40-019a5e2c-1111-7222-8333-944455556666.jsonl": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"019a5e2c-1111-7222-8333-944455556666\",\"cwd\":\"/home/u/proj\",\"timestamp\":\"2027-01-15T07:59:40.000Z\",\"originator\":\"codex-tui\"}}\n{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"content\":[]}}\n"
+     }
+    },
+    {
+     "look": [
+      "now 1800000000",
+      "home /home/u",
+      "P 501 00:30 codex HC_TERMINAL_ID=t7",
+      "L p501",
+      "L n/home/u/.codex/sessions/2027/01/15/rollout-2027-01-15T07-59-40-019a5e2c-1111-7222-8333-944455556666.jsonl",
+      "F 1800000000 246 /home/u/.codex/sessions/2027/01/15/rollout-2027-01-15T07-59-40-019a5e2c-1111-7222-8333-944455556666.jsonl"
+     ]
+    },
+    {
+     "answers": [
+      [
+       "-name 'rollout-*-019a5e2c-1111-7222-8333-944455556666.jsonl'",
+       {
+        "text": "N /home/u/.codex/sessions/2027/01/15/rollout-2027-01-15T07-59-40-019a5e2c-1111-7222-8333-944455556666.jsonl\n"
+       }
+      ]
+     ]
+    },
+    {
+     "machine": "box"
+    },
+    {
+     "codexFind": {
+      "panes": [
+       {
+        "pane_id": "box/t7",
+        "cwd": "/home/u/proj",
+        "agent": "codex",
+        "agent_session": null
+       }
+      ]
+     }
+    },
+    {
+     "refresh": {}
+    },
+    {
+     "calls": true
+    },
+    {
+     "codexFind": {
+      "panes": [
+       {
+        "pane_id": "box/t7",
+        "cwd": "/home/u/proj",
+        "agent": "codex",
+        "agent_session": null
+       }
+      ]
+     }
+    },
+    {
+     "refresh": {}
+    },
+    {
+     "calls": true
+    },
+    {
+     "mirror": {
+      "agent": "codex",
+      "id": "019a5e2c-1111-7222-8333-944455556666"
+     }
+    },
+    {
+     "calls": true
+    },
+    {
+     "files": {
+      "/home/u/.codex/sessions/2027/01/15/rollout-2027-01-15T07-59-40-019a5e2c-1111-7222-8333-944455556666.jsonl": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"019a5e2c-1111-7222-8333-944455556666\",\"cwd\":\"/home/u/proj\",\"timestamp\":\"2027-01-15T07:59:40.000Z\",\"originator\":\"codex-tui\"}}\n{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"content\":[]}}\n{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"content\":[]}}\n{\"partial"
+     }
+    },
+    {
+     "mirror": {
+      "agent": "codex",
+      "id": "019a5e2c-1111-7222-8333-944455556666"
+     }
+    },
+    {
+     "calls": true
+    },
+    {
+     "tick": 1000
+    },
+    {
+     "mirror": {
+      "agent": "codex",
+      "id": "019a5e2c-1111-7222-8333-944455556666"
+     }
+    },
+    {
+     "calls": true
+    },
+    {
+     "tick": 61000
+    },
+    {
+     "mirror": {
+      "agent": "codex",
+      "id": "019A5E2C-1111-7222-8333-944455556666"
+     }
+    },
+    {
+     "calls": true
+    },
+    {
+     "codexFind": {
+      "panes": [
+       {
+        "pane_id": "box/t7",
+        "cwd": "/home/u/proj",
+        "agent": "codex",
+        "agent_session": null
+       },
+       {
+        "pane_id": "box/t8",
+        "cwd": "/home/u/proj",
+        "agent": "codex",
+        "agent_session": {
+         "value": "019a5e2c-1111-7222-8333-944455556666"
+        }
+       }
+      ],
+      "held": [
+       "019a5e2c-1111-7222-8333-944455556666"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "a machine that cannot run anything",
+   "steps": [
+    {
+     "clock": 1800000000000
+    },
+    {
+     "answers": [
+      [
+       "pgrep codex",
+       {
+        "code": 1,
+        "text": "'export' is not recognized"
+       }
+      ]
+     ]
+    },
+    {
+     "machine": "win"
+    },
+    {
+     "refresh": {}
+    },
+    {
+     "codexFind": {
+      "panes": [
+       {
+        "pane_id": "win/t1",
+        "cwd": "C:\\x",
+        "agent": "codex",
+        "agent_session": null
+       }
+      ]
+     }
+    },
+    {
+     "tick": 1000
+    },
+    {
+     "refresh": {}
+    },
+    {
+     "calls": true
+    },
+    {
+     "tick": 5000
+    },
+    {
+     "answers": [
+      [
+       "pgrep codex",
+       {
+        "throw": "gone"
+       }
+      ]
+     ]
+    },
+    {
+     "refresh": {}
+    },
+    {
+     "tick": 5000
+    },
+    {
+     "answers": [
+      [
+       "pgrep codex",
+       {
+        "text": "home /h\nnow x\n"
+       }
+      ]
+     ]
+    },
+    {
+     "refresh": {}
+    },
+    {
+     "tick": 5000
+    },
+    {
+     "answers": []
+    },
+    {
+     "look": [
+      "x",
+      " now 17 junk",
+      "home /h"
+     ]
+    },
+    {
+     "refresh": {}
+    },
+    {
+     "tick": 5000
+    },
+    {
+     "look": "home /h\r\nnow 1"
+    },
+    {
+     "refresh": {}
+    },
+    {
+     "calls": true
+    }
+   ]
+  },
+  {
+   "name": "sessions from a look",
+   "steps": [
+    {
+     "clock": 1800000000000
+    },
+    {
+     "look": [
+      "now 1800000000",
+      "home /home/u",
+      "E 41 01:00",
+      "E 42 00:10",
+      "I\t41\t{\"v\":1,\"pid\":41,\"sessionId\":\"s-41\",\"terminalId\":\"t1\",\"at\":1799999970000}",
+      "I\t42\t{\"v\":1,\"pid\":42,\"sessionId\":\"s-42\",\"at\":1799999800000}",
+      "I\t43\t{\"v\":1,\"pid\":43,\"sessionId\":\"s-43\",\"terminalId\":null}",
+      "C\t900\t/home/u/.claude\t{\"sessionId\":\"abcdef12-3456\",\"cwd\":\"/p\"}",
+      "C\t901\t/c\t{\"sessionId\":\"abcdef12-9999\"}",
+      "A 700 agy HC_TERMINAL_ID=t3",
+      "K 700 1 /home/u/.gemini/antigravity-cli/presence/6f1c2a9e-3b4d-4e5f-8a7b-0c1d2e3f4a5b.lock"
+     ]
+    },
+    {
+     "machine": "box"
+    },
+    {
+     "piSession": [
+      41,
+      "t1"
+     ]
+    },
+    {
+     "refresh": {
+      "claude": [
+       900,
+       901
+      ],
+      "pi": [
+       41,
+       42,
+       43
+      ],
+      "agy": true
+     }
+    },
+    {
+     "piSession": [
+      41,
+      "t1"
+     ]
+    },
+    {
+     "piSession": [
+      41,
+      "t9"
+     ]
+    },
+    {
+     "piSession": [
+      41,
+      null
+     ]
+    },
+    {
+     "piSession": [
+      42,
+      "t2"
+     ]
+    },
+    {
+     "piSession": [
+      43,
+      "t3"
+     ]
+    },
+    {
+     "piSession": [
+      44,
+      "t4"
+     ]
+    },
+    {
+     "claudeSession": 900
+    },
+    {
+     "claudeSession": 901
+    },
+    {
+     "claudeSession": 902
+    },
+    {
+     "agySession": "box/t3"
+    },
+    {
+     "agySession": "box/t4"
+    }
+   ]
+  },
+  {
+   "name": "transcript paths",
+   "steps": [
+    {
+     "clock": 1800000000000
+    },
+    {
+     "machine": "box"
+    },
+    {
+     "transcript": {
+      "agent": "agy",
+      "id": "6f1c2a9e-3b4d-4e5f-8a7b-0c1d2e3f4a5b"
+     }
+    },
+    {
+     "look": [
+      "now 1800000000",
+      "home /home/u",
+      "A 700 agy HC_TERMINAL_ID=t3",
+      "K 700 1 /home/u/.gemini/antigravity-cli/presence/6f1c2a9e-3b4d-4e5f-8a7b-0c1d2e3f4a5b.lock",
+      "A 701 agy HC_TERMINAL_ID=t4",
+      "K 701 1 /srv/it's/presence/7a2b3c4d-5e6f-4a1b-9c8d-7e6f5a4b3c2d.lock",
+      "K 701 2 /home/u/.gemini/antigravity-cli/presence/7a2b3c4d-5e6f-4a1b-9c8d-7e6f5a4b3c2d.lock"
+     ]
+    },
+    {
+     "refresh": {
+      "agy": true
+     }
+    },
+    {
+     "answers": [
+      [
+       "'rollout-*-019a5e2c-1111-7222-8333-944455556666",
+       {
+        "text": "junk\nN /home/u/.codex/sessions/rollout-x-019a5e2c-1111-7222-8333-944455556666.jsonl\nN /second-019a5e2c-1111-7222-8333-944455556666.jsonl\n"
+       }
+      ],
+      [
+       "'*_019a5e2c-1111-7222-8333-944455556666",
+       {
+        "text": "N /home/u/.pi/agent/sessions/--w--/x_019a5e2c-1111-7222-8333-944455556666.txt\n"
+       }
+      ],
+      [
+       "projects/*/ABCDEF12-0000-4000-8000-000000000001",
+       {
+        "text": "\r\nN /c/projects/p/abcdef12-0000-4000-8000-000000000001.jsonl\r\n"
+       }
+      ],
+      [
+       "brain/6f1c2a9e-3b4d-4e5f-8a7b-0c1d2e3f4a5b",
+       {
+        "text": "N /home/u/.gemini/antigravity-cli/brain/6f1c2a9e-3b4d-4e5f-8a7b-0c1d2e3f4a5b/.system_generated/logs/transcript.jsonl"
+       }
+      ],
+      [
+       "brain/7a2b3c4d-5e6f-4a1b-9c8d-7e6f5a4b3c2d",
+       {
+        "throw": "timed out"
+       }
+      ]
+     ]
+    },
+    {
+     "transcript": {
+      "agent": "codex",
+      "id": "019a5e2c-1111-7222-8333-944455556666"
+     }
+    },
+    {
+     "transcript": {
+      "agent": "pi",
+      "id": "019a5e2c-1111-7222-8333-944455556666"
+     }
+    },
+    {
+     "transcript": {
+      "agent": "omp",
+      "id": "019a5e2c-1111-7222-8333-944455556666"
+     }
+    },
+    {
+     "transcript": {
+      "agent": "claude",
+      "id": "ABCDEF12-0000-4000-8000-000000000001"
+     }
+    },
+    {
+     "transcript": {
+      "agent": "claude",
+      "id": "ABCDEF12-0000-4000-8000-000000000001",
+      "claudeDir": "/c/it's"
+     }
+    },
+    {
+     "transcript": {
+      "agent": "agy",
+      "id": "6F1C2A9E-3B4D-4E5F-8A7B-0C1D2E3F4A5B"
+     }
+    },
+    {
+     "transcript": {
+      "agent": "agy",
+      "id": "7a2b3c4d-5e6f-4a1b-9c8d-7e6f5a4b3c2d"
+     }
+    },
+    {
+     "transcript": {
+      "agent": "gemini",
+      "id": "019a5e2c-1111-7222-8333-944455556666"
+     }
+    },
+    {
+     "transcript": {
+      "agent": "codex",
+      "id": "not-hex!"
+     }
+    },
+    {
+     "transcript": {
+      "agent": "codex",
+      "id": ""
+     }
+    },
+    {
+     "transcript": {
+      "agent": "codex",
+      "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     }
+    },
+    {
+     "calls": true
+    },
+    {
+     "tick": 9000
+    },
+    {
+     "transcript": {
+      "agent": "codex",
+      "id": "019a5e2c-1111-7222-8333-944455556666"
+     }
+    },
+    {
+     "transcript": {
+      "agent": "pi",
+      "id": "019a5e2c-1111-7222-8333-944455556666"
+     }
+    },
+    {
+     "calls": true
+    },
+    {
+     "tick": 2000
+    },
+    {
+     "transcript": {
+      "agent": "codex",
+      "id": "019a5e2c-1111-7222-8333-944455556666"
+     }
+    },
+    {
+     "transcript": {
+      "agent": "pi",
+      "id": "019a5e2c-1111-7222-8333-944455556666"
+     }
+    },
+    {
+     "calls": true
+    },
+    {
+     "tick": 50000
+    },
+    {
+     "transcript": {
+      "agent": "codex",
+      "id": "019a5e2c-1111-7222-8333-944455556666"
+     }
+    },
+    {
+     "mirror": {
+      "agent": "pi",
+      "id": "019a5e2c-1111-7222-8333-944455556666"
+     }
+    },
+    {
+     "mirror": {
+      "agent": "agy",
+      "id": "7a2b3c4d-5e6f-4a1b-9c8d-7e6f5a4b3c2d"
+     }
+    },
+    {
+     "calls": true
+    }
+   ]
+  },
+  {
+   "name": "finds a remote pi or omp's session and copies its transcript",
+   "steps": [
+    {
+     "clock": 1800000000000
+    },
+    {
+     "look": [
+      "now 1800000000",
+      "home /home/u",
+      "real /data/u",
+      "tmp /tmp",
+      "E 41 00:20",
+      "E 42 01:00",
+      "S 1799996400 10 /home/u/.pi/agent/sessions/--srv-app--/2027-01-15T07-00-00-000Z_01a1dd56-0000-7000-8000-000000000001.jsonl"
+     ]
+    },
+    {
+     "files": {
+      "/home/u/.omp/agent/sessions/-proj/2027-01-15T07-59-10-000Z_01a1dd56-0000-7000-8000-000000000003.jsonl": "{\"type\":\"session\"}\n"
+     }
+    },
+    {
+     "machine": "box"
+    },
+    {
+     "piFind": {
+      "panes": [
+       {
+        "pane_id": "box/t1",
+        "agent": "pi",
+        "cwd": "/srv/app",
+        "pid": 41,
+        "argv": [
+         "pi"
+        ],
+        "agent_session": null
+       }
+      ]
+     }
+    },
+    {
+     "refresh": {
+      "pi": [
+       41,
+       42
+      ]
+     }
+    },
+    {
+     "piFind": {
+      "panes": [
+       {
+        "pane_id": "box/t1",
+        "agent": "pi",
+        "cwd": "/srv/app",
+        "pid": 41,
+        "argv": [
+         "pi"
+        ],
+        "agent_session": null
+       }
+      ]
+     }
+    },
+    {
+     "look": [
+      "now 1800000006",
+      "home /home/u",
+      "real /data/u",
+      "tmp /tmp",
+      "E 41 00:20",
+      "E 42 01:00",
+      "S 1799996400 10 /home/u/.pi/agent/sessions/--srv-app--/2027-01-15T07-00-00-000Z_01a1dd56-0000-7000-8000-000000000001.jsonl",
+      "S 1800000000 10 /home/u/.pi/agent/sessions/--srv-app--/2027-01-15T07-59-45-000Z_01a1dd56-0000-7000-8000-000000000002.jsonl",
+      "S 1800000000 20 /home/u/.omp/agent/sessions/-proj/2027-01-15T07-59-10-000Z_01a1dd56-0000-7000-8000-000000000003.jsonl"
+     ]
+    },
+    {
+     "tick": 6000
+    },
+    {
+     "refresh": {
+      "pi": [
+       41,
+       42
+      ]
+     }
+    },
+    {
+     "piFind": {
+      "panes": [
+       {
+        "pane_id": "box/t1",
+        "agent": "pi",
+        "cwd": "/srv/app",
+        "pid": 41,
+        "argv": [
+         "pi"
+        ],
+        "agent_session": null
+       },
+       {
+        "pane_id": "box/t2",
+        "agent": "omp",
+        "cwd": "/data/u/proj",
+        "pid": 42,
+        "argv": [
+         "omp"
+        ],
+        "agent_session": null
+       }
+      ]
+     }
+    },
+    {
+     "piFind": {
+      "panes": [
+       {
+        "pane_id": "box/t1",
+        "agent": "pi",
+        "cwd": "/srv/app",
+        "pid": 41,
+        "argv": [
+         "pi"
+        ],
+        "agent_session": {
+         "value": "01a1dd56-0000-7000-8000-000000000002"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "piFind": {
+      "panes": [
+       {
+        "pane_id": "box/t1",
+        "agent": "pi",
+        "cwd": "/srv/app",
+        "pid": 41,
+        "argv": [
+         "pi",
+         "-c"
+        ],
+        "agent_session": null
+       }
+      ]
+     }
+    },
+    {
+     "piFind": {
+      "panes": [
+       {
+        "pane_id": "box/t1",
+        "agent": "pi",
+        "cwd": "/srv/app",
+        "pid": null,
+        "argv": [
+         "pi"
+        ],
+        "agent_session": null
+       },
+       {
+        "pane_id": "box/t2",
+        "agent": "codex",
+        "cwd": "/data/u/proj",
+        "pid": 42,
+        "argv": [
+         "omp"
+        ],
+        "agent_session": null
+       },
+       {
+        "pane_id": "box/t3",
+        "agent": "omp",
+        "cwd": null,
+        "pid": 42,
+        "argv": [
+         "omp"
+        ],
+        "agent_session": null
+       }
+      ]
+     }
+    },
+    {
+     "answers": [
+      [
+       "'*_01a1dd56-0000-7000-8000-000000000003",
+       {
+        "text": "N /home/u/.omp/agent/sessions/-proj/2027-01-15T07-59-10-000Z_01a1dd56-0000-7000-8000-000000000003.jsonl\n"
+       }
+      ]
+     ]
+    },
+    {
+     "mirror": {
+      "agent": "pi",
+      "id": "01a1dd56-0000-7000-8000-000000000003"
+     }
+    },
+    {
+     "calls": true
+    }
+   ]
+  },
+  {
+   "name": "two pis in one folder",
+   "steps": [
+    {
+     "clock": 1800000000000
+    },
+    {
+     "look": [
+      "now 1800000000",
+      "home /home/u",
+      "real /home/u",
+      "tmp /tmp",
+      "E 51 05:00",
+      "E 52 01:00",
+      "S 1800000000 10 /home/u/.pi/agent/sessions/--w--/2027-01-15T07-55-01-000Z_01a1dd56-0000-7000-8000-00000000000a.jsonl",
+      "S 1799999999 10 /home/u/.pi/agent/sessions/--w--/2027-01-15T07-59-01-000Z_01a1dd56-0000-7000-8000-00000000000b.jsonl"
+     ]
+    },
+    {
+     "machine": "box"
+    },
+    {
+     "refresh": {
+      "pi": [
+       51,
+       52
+      ]
+     }
+    },
+    {
+     "piFind": {
+      "panes": [
+       {
+        "pane_id": "box/t1",
+        "agent": "pi",
+        "cwd": "/w",
+        "pid": 51,
+        "argv": [
+         "pi"
+        ],
+        "agent_session": null
+       },
+       {
+        "pane_id": "box/t2",
+        "agent": "pi",
+        "cwd": "/w",
+        "pid": 52,
+        "argv": [
+         "pi"
+        ],
+        "agent_session": null
+       }
+      ]
+     }
+    },
+    {
+     "piFind": {
+      "panes": [
+       {
+        "pane_id": "box/t1",
+        "agent": "pi",
+        "cwd": "/w",
+        "pid": 51,
+        "argv": [
+         "pi"
+        ],
+        "agent_session": {
+         "value": "01a1dd56-0000-7000-8000-00000000000b"
+        }
+       },
+       {
+        "pane_id": "box/t2",
+        "agent": "pi",
+        "cwd": "/w",
+        "pid": 52,
+        "argv": [
+         "pi"
+        ],
+        "agent_session": {
+         "value": "01a1dd56-0000-7000-8000-00000000000b"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "piFind": {
+      "panes": [
+       {
+        "pane_id": "box/t1",
+        "agent": "pi",
+        "cwd": "/w",
+        "pid": 51,
+        "argv": [
+         "pi"
+        ],
+        "agent_session": {
+         "value": "01a1dd56-0000-7000-8000-00000000000a"
+        }
+       },
+       {
+        "pane_id": "box/t2",
+        "agent": "pi",
+        "cwd": "/w",
+        "pid": 52,
+        "argv": [
+         "pi"
+        ],
+        "agent_session": {
+         "value": "01a1dd56-0000-7000-8000-00000000000a"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "piFind": {
+      "panes": [
+       {
+        "pane_id": "box/t1",
+        "agent": "pi",
+        "cwd": "/w",
+        "pid": 99,
+        "argv": [
+         "pi"
+        ],
+        "agent_session": null
+       },
+       {
+        "pane_id": "box/t2",
+        "agent": "pi",
+        "cwd": "/w",
+        "pid": 52,
+        "argv": [
+         "pi"
+        ],
+        "agent_session": null
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "a pi keeps its session when its neighbour closes",
+   "steps": [
+    {
+     "clock": 1800000000000
+    },
+    {
+     "look": [
+      "now 1800000000",
+      "home /home/u",
+      "real /home/u",
+      "tmp /tmp",
+      "E 51 05:00",
+      "S 1799999880 10 /home/u/.pi/agent/sessions/--w--/2027-01-15T07-55-01-000Z_01a1dd56-0000-7000-8000-00000000000a.jsonl",
+      "S 1799999999 10 /home/u/.pi/agent/sessions/--w--/2027-01-15T07-59-01-000Z_01a1dd56-0000-7000-8000-00000000000b.jsonl"
+     ]
+    },
+    {
+     "machine": "box"
+    },
+    {
+     "refresh": {
+      "pi": [
+       51
+      ]
+     }
+    },
+    {
+     "piFind": {
+      "panes": [
+       {
+        "pane_id": "box/t1",
+        "agent": "pi",
+        "cwd": "/w",
+        "pid": 51,
+        "argv": [
+         "pi"
+        ],
+        "agent_session": {
+         "value": "01a1dd56-0000-7000-8000-00000000000a"
+        }
+       }
+      ],
+      "held": {
+       "pi:01a1dd56-0000-7000-8000-00000000000a": "box/t1",
+       "pi:01a1dd56-0000-7000-8000-00000000000b": "box/t2"
+      }
+     }
+    },
+    {
+     "piFind": {
+      "panes": [
+       {
+        "pane_id": "box/t1",
+        "agent": "pi",
+        "cwd": "/w",
+        "pid": 51,
+        "argv": [
+         "pi"
+        ],
+        "agent_session": {
+         "value": "01a1dd56-0000-7000-8000-00000000000a"
+        }
+       }
+      ],
+      "held": {
+       "pi:01a1dd56-0000-7000-8000-00000000000b": "box/t1"
+      }
+     }
+    },
+    {
+     "piFind": {
+      "panes": [
+       {
+        "pane_id": "box/t1",
+        "agent": "pi",
+        "cwd": "/w",
+        "pid": 51,
+        "argv": [
+         "pi"
+        ],
+        "agent_session": {
+         "value": "01a1dd56-0000-7000-8000-00000000000a"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "piFind": {
+      "panes": [
+       {
+        "pane_id": "box/t1",
+        "agent": "pi",
+        "cwd": "/w",
+        "pid": 51,
+        "argv": [
+         "pi"
+        ],
+        "agent_session": {
+         "value": "01a1dd56-0000-7000-8000-00000000000a"
+        }
+       }
+      ],
+      "held": {
+       "pi:01a1dd56-0000-7000-8000-00000000000b": ""
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "a woken pi stays in its session until /new",
+   "steps": [
+    {
+     "clock": 1800000000000
+    },
+    {
+     "look": [
+      "now 1800000000",
+      "home /home/u",
+      "real /home/u",
+      "tmp /tmp",
+      "E 41 00:20",
+      "S 1799996400 10 /home/u/.pi/agent/sessions/--srv-app--/2027-01-15T06-00-00-000Z_01a1dd56-0000-7000-8000-0000000000c1.jsonl"
+     ]
+    },
+    {
+     "machine": "box"
+    },
+    {
+     "refresh": {
+      "pi": [
+       41
+      ]
+     }
+    },
+    {
+     "piFind": {
+      "panes": [
+       {
+        "pane_id": "box/t1",
+        "agent": "pi",
+        "cwd": "/srv/app",
+        "pid": 41,
+        "argv": [
+         "pi"
+        ],
+        "agent_session": {
+         "value": "01a1dd56-0000-7000-8000-0000000000c1"
+        },
+        "launched": "01a1dd56-0000-7000-8000-0000000000c1"
+       }
+      ]
+     }
+    },
+    {
+     "piFind": {
+      "panes": [
+       {
+        "pane_id": "box/t1",
+        "agent": "pi",
+        "cwd": "/srv/app",
+        "pid": 41,
+        "argv": [
+         "pi"
+        ],
+        "agent_session": {
+         "value": "01a1dd56-0000-7000-8000-0000000000c1"
+        },
+        "launched": null
+       }
+      ]
+     }
+    },
+    {
+     "piFind": {
+      "panes": [
+       {
+        "pane_id": "box/t1",
+        "agent": "pi",
+        "cwd": "/srv/app",
+        "pid": 41,
+        "argv": [
+         "pi"
+        ],
+        "agent_session": null,
+        "launched": "01a1dd56-0000-7000-8000-0000000000c1"
+       }
+      ]
+     }
+    },
+    {
+     "look": [
+      "now 1800000006",
+      "home /home/u",
+      "real /home/u",
+      "tmp /tmp",
+      "E 41 00:26",
+      "S 1799996400 10 /home/u/.pi/agent/sessions/--srv-app--/2027-01-15T06-00-00-000Z_01a1dd56-0000-7000-8000-0000000000c1.jsonl",
+      "S 1800000000 10 /home/u/.pi/agent/sessions/--srv-app--/2027-01-15T07-59-55-000Z_01a1dd56-0000-7000-8000-0000000000c2.jsonl"
+     ]
+    },
+    {
+     "tick": 6000
+    },
+    {
+     "refresh": {
+      "pi": [
+       41
+      ]
+     }
+    },
+    {
+     "piFind": {
+      "panes": [
+       {
+        "pane_id": "box/t1",
+        "agent": "pi",
+        "cwd": "/srv/app",
+        "pid": 41,
+        "argv": [
+         "pi"
+        ],
+        "agent_session": {
+         "value": "01a1dd56-0000-7000-8000-0000000000c1"
+        },
+        "launched": "01a1dd56-0000-7000-8000-0000000000c1"
+       }
+      ]
+     }
+    },
+    {
+     "piFind": {
+      "panes": [
+       {
+        "pane_id": "box/t1",
+        "agent": "pi",
+        "cwd": "/srv/app",
+        "pid": 41,
+        "argv": [
+         "pi"
+        ],
+        "agent_session": {
+         "value": "01a1dd56-0000-7000-8000-0000000000c1"
+        },
+        "launched": "01a1dd56-0000-7000-8000-0000000000ff"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "a pi-sessions report and a stolen label",
+   "steps": [
+    {
+     "clock": 1800000000000
+    },
+    {
+     "look": [
+      "now 1800000000",
+      "home /home/u",
+      "real /home/u",
+      "tmp /tmp",
+      "E 41 01:00:00",
+      "E 42 00:10",
+      "I\t41\t{\"v\":1,\"pid\":41,\"sessionId\":\"01a1dd56-0000-7000-8000-0000000000e1\",\"terminalId\":\"t1\",\"at\":1799996500000}",
+      "S 1799999995 10 /home/u/.pi/agent/sessions/--srv-app--/2027-01-14T08-00-00-000Z_01a1dd56-0000-7000-8000-0000000000e1.jsonl",
+      "S 1799999998 10 /home/u/.pi/agent/sessions/--srv-app--/2027-01-15T07-59-51-000Z_01a1dd56-0000-7000-8000-0000000000e2.jsonl"
+     ]
+    },
+    {
+     "machine": "box"
+    },
+    {
+     "refresh": {
+      "pi": [
+       41,
+       42
+      ]
+     }
+    },
+    {
+     "piFind": {
+      "panes": [
+       {
+        "pane_id": "box/t1",
+        "agent": "pi",
+        "cwd": "/srv/app",
+        "pid": 41,
+        "argv": [
+         "pi"
+        ],
+        "agent_session": {
+         "value": "01a1dd56-0000-7000-8000-0000000000e2"
+        }
+       },
+       {
+        "pane_id": "box/t2",
+        "agent": "pi",
+        "cwd": "/srv/app",
+        "pid": 42,
+        "argv": [
+         "pi"
+        ],
+        "agent_session": null
+       }
+      ]
+     }
+    },
+    {
+     "piFind": {
+      "panes": [
+       {
+        "pane_id": "box/t1",
+        "agent": "pi",
+        "cwd": "/srv/app",
+        "pid": 41,
+        "argv": [
+         "pi"
+        ],
+        "agent_session": {
+         "value": "01a1dd56-0000-7000-8000-0000000000e1"
+        }
+       },
+       {
+        "pane_id": "box/t2",
+        "agent": "pi",
+        "cwd": "/srv/app",
+        "pid": 42,
+        "argv": [
+         "pi"
+        ],
+        "agent_session": null,
+        "ext": "01a1dd56-0000-7000-8000-0000000000e2"
+       }
+      ]
+     }
+    },
+    {
+     "machine": "box2"
+    },
+    {
+     "look": [
+      "now 1800000000",
+      "home /home/u",
+      "real /home/u",
+      "tmp /tmp",
+      "E 41 01:00:00",
+      "E 42 00:10",
+      "S 1799999995 10 /home/u/.pi/agent/sessions/--srv-app--/2027-01-14T08-00-00-000Z_01a1dd56-0000-7000-8000-0000000000e1.jsonl",
+      "S 1799999998 10 /home/u/.pi/agent/sessions/--srv-app--/2027-01-15T07-59-51-000Z_01a1dd56-0000-7000-8000-0000000000e2.jsonl"
+     ]
+    },
+    {
+     "refresh": {
+      "pi": [
+       41,
+       42
+      ]
+     }
+    },
+    {
+     "piFind": {
+      "panes": [
+       {
+        "pane_id": "box/t1",
+        "agent": "pi",
+        "cwd": "/srv/app",
+        "pid": 41,
+        "argv": [
+         "pi"
+        ],
+        "agent_session": {
+         "value": "01a1dd56-0000-7000-8000-0000000000e2"
+        }
+       },
+       {
+        "pane_id": "box/t2",
+        "agent": "pi",
+        "cwd": "/srv/app",
+        "pid": 42,
+        "argv": [
+         "pi"
+        ],
+        "agent_session": null
+       }
+      ]
+     }
+    },
+    {
+     "piFind": {
+      "panes": [
+       {
+        "pane_id": "box/t1",
+        "agent": "pi",
+        "cwd": "/srv/app",
+        "pid": 0,
+        "argv": [
+         "pi"
+        ],
+        "agent_session": {
+         "value": "01a1dd56-0000-7000-8000-0000000000e2"
+        }
+       },
+       {
+        "pane_id": "box/t2",
+        "agent": "pi",
+        "cwd": "/srv/app",
+        "pid": 0,
+        "argv": [
+         "pi"
+        ],
+        "agent_session": null
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

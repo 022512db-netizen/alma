@@ -22763,3 +22763,27 @@ about 90 timestamps, 70 file URLs, index rows of every column type and
 the metadata cache), and Go-only tests of the Linux `/proc` path and of
 AgySessions (changes, one look at a time, the folder fallback, a log's
 answer taken as sure).
+
+## G70: core-machine.ts in Go (herdr)
+
+core-machine.ts in `internal/herdr/coremachine.go`: herdr panes on another
+machine, reached through hc's exec. Addresses (`MachineOf`,
+`RemoteAddress`), the one sh script a look runs (`LookScript`: Codex
+processes, their open rollouts and recent files, Claude's session files
+for the given pids, pi/omp start times, pi-sessions reports and session
+files, agy processes and their presence locks) and its parser
+(`ParseLook`: clock skew, the lsof real-path fix under `/private`, JS
+`.`/`\s`/`$` semantics, Maps kept in insertion order), the copy of a
+remote transcript in whole lines that goes on where it stopped and starts
+over when the file was replaced (`SyncCopy`, `MirrorPath`), and
+`RemoteMachine`: one look in flight, the Codex finder over the look's
+files with metas read by `head -n 1`, `PiFind` (a pi's session from its
+start time, the folder's files and other panes', reports from the pi
+extension, held sessions, `launched` until `/new`), Claude/pi/agy
+sessions from the look, transcript paths found with `find` and cached for
+a minute, and `Mirror`. Checks: the step-driven differential golden
+`TestCoreMachineGolden` against `electron/herdr/coremachine.golden.test.ts`
+(17 cases mirroring core-machine.test.ts plus edge cases: CRLF and
+U+2028 lines, broken `C`/`I`/`K` lines, exec errors and odd copy answers,
+the path cache across ticks, an unreadable machine), and a race test of
+concurrent refreshes.
