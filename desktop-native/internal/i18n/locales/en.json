@@ -6176,7 +6176,7 @@
         },
         "add": {
             "title": "Add a computer",
-            "description": "Paste the pairing link from Settings › Mobile in Alma on that computer.",
+            "description": "Paste the pairing link from Settings › Remote Access › Advanced in Alma on that computer.",
             "link": "Pairing link",
             "name": "Name",
             "optional": "optional",

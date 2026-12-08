@@ -6163,7 +6163,7 @@
         },
         "add": {
             "title": "添加电脑",
-            "description": "粘贴那台电脑上 Alma「设置 › 移动端」里的配对链接。",
+            "description": "粘贴那台电脑上 Alma「设置 › 远程访问 › 高级」里的配对链接。",
             "link": "配对链接",
             "name": "名称",
             "optional": "可选",
