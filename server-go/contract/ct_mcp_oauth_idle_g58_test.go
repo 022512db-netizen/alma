@@ -14,12 +14,14 @@ import (
 // TestCtMCPOAuthIdleG58: a remote MCP server without an OAuth token
 // connects (here: fails to, the endpoint is a 404) with its error listed,
 // and on a fresh lazy go server the connect's OAuth prepare and token
-// reads are answered from mcp_oauth_tokens without starting Node:
+// reads are answered from mcp_oauth_tokens without starting Node (with
+// the kill switch ALMA_NODE_GEN_LAZY_MCPOAUTH=1 they are Node's again):
 //
 //	ALMA_GO_LAZY_NODE=1 ALMA_CT_LAZY_FRESH=1 CT_RUN='^TestCtMCPOAuthIdleG58$' sh scripts/contract.sh go
 func TestCtMCPOAuthIdleG58(t *testing.T) {
 	logf := os.Getenv("ALMA_CT_SERVER_LOG")
-	fresh := os.Getenv("ALMA_GO_LAZY_NODE") == "1" && os.Getenv("ALMA_CT_SERVER") == "go" && os.Getenv("ALMA_CT_LAZY_FRESH") == "1" && logf != ""
+	fresh := os.Getenv("ALMA_GO_LAZY_NODE") == "1" && os.Getenv("ALMA_CT_SERVER") == "go" && os.Getenv("ALMA_CT_LAZY_FRESH") == "1" && logf != "" &&
+		os.Getenv("ALMA_NODE_GEN_LAZY_MCPOAUTH") != "1"
 	if fresh {
 		if b, _ := os.ReadFile(logf); strings.Contains(string(b), "[GoLazy] wake") {
 			fresh = false
