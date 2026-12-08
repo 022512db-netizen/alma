@@ -197,7 +197,7 @@ const programName = (p: string) =>
         .replace(/\.exe$/i, '')
         .toLowerCase();
 
-function isShell(t: CoreTerminal | undefined): boolean {
+export function isShell(t: CoreTerminal | undefined): boolean {
     const argv = t?.foreground?.argv ?? [];
     return SHELLS.has(programName(t?.foreground?.name || argv[0] || ''));
 }

@@ -514,6 +514,9 @@ func CoreSnapshot(terminals []any, layout any, sessionOf func(t *jsonx.Object, a
 		var wsStatuses []string
 		wsPanes := 0
 		var firstCwd any
+		// The machines its terminals run on ("" for this one).
+		machines := map[string]bool{}
+		machine := ""
 		for i, tab := range spaceTabs {
 			tabID := CorePrefix + tab.id
 			var statuses, tabPanes []string
@@ -523,6 +526,14 @@ func CoreSnapshot(terminals []any, layout any, sessionOf func(t *jsonx.Object, a
 					continue
 				}
 				placed[address] = true
+				m := ""
+				if k := strings.IndexByte(address, '/'); k > 0 {
+					m = address[:k]
+				}
+				if !machines[m] {
+					machines[m] = true
+					machine = m
+				}
 				agent := agentOf(t)
 				status := CoreStatusOf(t, agent, seen[address])
 				var cwd any
@@ -654,6 +665,12 @@ func CoreSnapshot(terminals []any, layout any, sessionOf func(t *jsonx.Object, a
 		w.Set("pane_count", float64(wsPanes))
 		w.Set("tab_count", float64(tabCount))
 		w.Set("agent_status", mostUrgent(wsStatuses))
+		// The other machine (`hc machine`) the workspace is on, all of it,
+		// for the lists to tell it from this computer's; absent for this
+		// computer's.
+		if len(machines) == 1 && machine != "" {
+			w.Set("machine", machine)
+		}
 		snap.Workspaces = append(snap.Workspaces, w)
 	}
 	return snap

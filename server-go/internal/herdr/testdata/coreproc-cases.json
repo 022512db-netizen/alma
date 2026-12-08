@@ -1,0 +1,527 @@
+[
+ {
+  "name": "etime \"05:07\"",
+  "op": "parseEtime",
+  "raw": "05:07"
+ },
+ {
+  "name": "etime \"1:02:03\"",
+  "op": "parseEtime",
+  "raw": "1:02:03"
+ },
+ {
+  "name": "etime \"3-04:05:06\"",
+  "op": "parseEtime",
+  "raw": "3-04:05:06"
+ },
+ {
+  "name": "etime \" 12:00 \"",
+  "op": "parseEtime",
+  "raw": " 12:00 "
+ },
+ {
+  "name": "etime \"1:2:3:4\"",
+  "op": "parseEtime",
+  "raw": "1:2:3:4"
+ },
+ {
+  "name": "etime \"abc\"",
+  "op": "parseEtime",
+  "raw": "abc"
+ },
+ {
+  "name": "etime \"\"",
+  "op": "parseEtime",
+  "raw": ""
+ },
+ {
+  "name": "etime \"00:00\"",
+  "op": "parseEtime",
+  "raw": "00:00"
+ },
+ {
+  "name": "etime \"123-00:00:01\"",
+  "op": "parseEtime",
+  "raw": "123-00:00:01"
+ },
+ {
+  "name": "parsePs",
+  "op": "parsePs",
+  "out": "  PID  PPID     ELAPSED COMMAND\n    1     0  3-01:02:03 /sbin/launchd\n  501     1       05:07 /Applications/Herdr.app/Contents/MacOS/Herdr --flag\n  777   501    01:00:00 node /usr/local/lib/node_modules/@anthropic-ai/claude-code/cli.js --resume 0123abcd-4567-89ab-cdef-0123456789ab\n  888   777       bogus zsh -l\n  501   1    00:01 dup entry\n 99 1 00:02\tcmd with\ttab\n 98 1 00:03 cr line\r\n 97 1 00:04 \ngarbage line\n",
+  "now": 1000000000
+ },
+ {
+  "name": "windowsArgv \"C:\\\\a\\\\node.exe \\\"C:\\\\Program Files\\\\x\\\\cli.js\\\" --resume abc\"",
+  "op": "windowsArgv",
+  "line": "C:\\a\\node.exe \"C:\\Program Files\\x\\cli.js\" --resume abc"
+ },
+ {
+  "name": "windowsArgv \"\\\"a b\\\" c\\\\\\\\\\\"d e\\\" f\"",
+  "op": "windowsArgv",
+  "line": "\"a b\" c\\\\\"d e\" f"
+ },
+ {
+  "name": "windowsArgv \"a\\\\\\\\\\\\\\\"b c\"",
+  "op": "windowsArgv",
+  "line": "a\\\\\\\"b c"
+ },
+ {
+  "name": "windowsArgv \"x\\\\y\\\\ z\"",
+  "op": "windowsArgv",
+  "line": "x\\y\\ z"
+ },
+ {
+  "name": "windowsArgv \"  lead  trail  \"",
+  "op": "windowsArgv",
+  "line": "  lead  trail  "
+ },
+ {
+  "name": "windowsArgv \"\\\"unterminated arg\"",
+  "op": "windowsArgv",
+  "line": "\"unterminated arg"
+ },
+ {
+  "name": "windowsArgv \"a\\\\\\\\\\\\\\\\\\\"b\\\"\"",
+  "op": "windowsArgv",
+  "line": "a\\\\\\\\\"b\""
+ },
+ {
+  "name": "windowsArgv \"\\\"\\\"\"",
+  "op": "windowsArgv",
+  "line": "\"\""
+ },
+ {
+  "name": "windowsArgv \"a\\t\\\"b\\tc\\\"\"",
+  "op": "windowsArgv",
+  "line": "a\t\"b\tc\""
+ },
+ {
+  "name": "windowsArgv \"\\u4e2d\\u6587 \\\"\\u5f15\\u53f7 \\u4e2d\\\"\"",
+  "op": "windowsArgv",
+  "line": "中文 \"引号 中\""
+ },
+ {
+  "name": "parseWindowsProcesses",
+  "op": "parseWindowsProcesses",
+  "out": "12\t4\t1700000000000\tC:\\x\\claude.exe --resume 0123abcd-4567\r\n13\t12\t\tnode \"C:\\p q\\cli.js\"\nbad\t1\t2\tx\n14\t1\tnope\t  spaced  \t tail \n15\t1\n12\t5\t7\tdup\n"
+ },
+ {
+  "name": "isClaude [\"claude --resume x\", null]",
+  "op": "isClaudeCommand",
+  "command": "claude --resume x",
+  "argv": null
+ },
+ {
+  "name": "isClaude [\"/Users/a/.local/share/claude/versions/2.0.1\", null]",
+  "op": "isClaudeCommand",
+  "command": "/Users/a/.local/share/claude/versions/2.0.1",
+  "argv": null
+ },
+ {
+  "name": "isClaude [\"node /x/node_modules/@anthropic-ai/claude-code/cli.js\", null]",
+  "op": "isClaudeCommand",
+  "command": "node /x/node_modules/@anthropic-ai/claude-code/cli.js",
+  "argv": null
+ },
+ {
+  "name": "isClaude [\"bun claude\", null]",
+  "op": "isClaudeCommand",
+  "command": "bun claude",
+  "argv": null
+ },
+ {
+  "name": "isClaude [\"node.exe C:\\\\x\\\\claude_local_launcher.cjs\", null]",
+  "op": "isClaudeCommand",
+  "command": "node.exe C:\\x\\claude_local_launcher.cjs",
+  "argv": null
+ },
+ {
+  "name": "isClaude [\"python claude\", null]",
+  "op": "isClaudeCommand",
+  "command": "python claude",
+  "argv": null
+ },
+ {
+  "name": "isClaude [\"  \", null]",
+  "op": "isClaudeCommand",
+  "command": "  ",
+  "argv": null
+ },
+ {
+  "name": "isClaude [\"\", null]",
+  "op": "isClaudeCommand",
+  "command": "",
+  "argv": null
+ },
+ {
+  "name": "isClaude [\"zsh\", [\"C:\\\\bin\\\\Claude.EXE\"]]",
+  "op": "isClaudeCommand",
+  "command": "zsh",
+  "argv": [
+   "C:\\bin\\Claude.EXE"
+  ]
+ },
+ {
+  "name": "isClaude [\"x\", [\"node\", \"x.js\"]]",
+  "op": "isClaudeCommand",
+  "command": "x",
+  "argv": [
+   "node",
+   "x.js"
+  ]
+ },
+ {
+  "name": "isClaude [\"claudex\", null]",
+  "op": "isClaudeCommand",
+  "command": "claudex",
+  "argv": null
+ },
+ {
+  "name": "isClaude [\"deno /a/claude/versions/1\", null]",
+  "op": "isClaudeCommand",
+  "command": "deno /a/claude/versions/1",
+  "argv": null
+ },
+ {
+  "name": "isClaude [\"node\", [\"node\"]]",
+  "op": "isClaudeCommand",
+  "command": "node",
+  "argv": [
+   "node"
+  ]
+ },
+ {
+  "name": "claudeArg [\"claude --resume 0123abcd-4567-89ab-cdef-0123456789ab\", \"--resume\"]",
+  "op": "claudeArg",
+  "command": "claude --resume 0123abcd-4567-89ab-cdef-0123456789ab",
+  "flag": "--resume"
+ },
+ {
+  "name": "claudeArg [\"claude --resume=0123abcd\", \"--resume\"]",
+  "op": "claudeArg",
+  "command": "claude --resume=0123abcd",
+  "flag": "--resume"
+ },
+ {
+  "name": "claudeArg [\"claude --resume short\", \"--resume\"]",
+  "op": "claudeArg",
+  "command": "claude --resume short",
+  "flag": "--resume"
+ },
+ {
+  "name": "claudeArg [\"claude --session-id ABCDEF01-2345 --x\", \"--session-id\"]",
+  "op": "claudeArg",
+  "command": "claude --session-id ABCDEF01-2345 --x",
+  "flag": "--session-id"
+ },
+ {
+  "name": "claudeArg [\"claude x--resume 0123abcd\", \"--resume\"]",
+  "op": "claudeArg",
+  "command": "claude x--resume 0123abcd",
+  "flag": "--resume"
+ },
+ {
+  "name": "claudeArg [\"claude -r 0123abcd9\", \"-r\"]",
+  "op": "claudeArg",
+  "command": "claude -r 0123abcd9",
+  "flag": "-r"
+ },
+ {
+  "name": "claudeArg [\"claude --resume 0123abcdz\", \"--resume\"]",
+  "op": "claudeArg",
+  "command": "claude --resume 0123abcdz",
+  "flag": "--resume"
+ },
+ {
+  "name": "isShell null",
+  "op": "isShell",
+  "terminal": null
+ },
+ {
+  "name": "isShell {\"address\": \"t\"}",
+  "op": "isShell",
+  "terminal": {
+   "address": "t"
+  }
+ },
+ {
+  "name": "isShell {\"address\": \"t\", \"foreground\": {\"name\": \"-zsh\"}}",
+  "op": "isShell",
+  "terminal": {
+   "address": "t",
+   "foreground": {
+    "name": "-zsh"
+   }
+  }
+ },
+ {
+  "name": "isShell {\"address\": \"t\", \"foreground\": {\"name\": \"\", \"argv\": [\"/bin/bash\", \"-l\"]}}",
+  "op": "isShell",
+  "terminal": {
+   "address": "t",
+   "foreground": {
+    "name": "",
+    "argv": [
+     "/bin/bash",
+     "-l"
+    ]
+   }
+  }
+ },
+ {
+  "name": "isShell {\"address\": \"t\", \"foreground\": {\"argv\": [\"C:\\\\Windows\\\\System32\\\\cmd.EXE\"]}}",
+  "op": "isShell",
+  "terminal": {
+   "address": "t",
+   "foreground": {
+    "argv": [
+     "C:\\Windows\\System32\\cmd.EXE"
+    ]
+   }
+  }
+ },
+ {
+  "name": "isShell {\"address\": \"t\", \"foreground\": {\"name\": \"claude\"}}",
+  "op": "isShell",
+  "terminal": {
+   "address": "t",
+   "foreground": {
+    "name": "claude"
+   }
+  }
+ },
+ {
+  "name": "isShell {\"address\": \"t\", \"foreground\": {\"name\": \"PowerShell.exe\"}}",
+  "op": "isShell",
+  "terminal": {
+   "address": "t",
+   "foreground": {
+    "name": "PowerShell.exe"
+   }
+  }
+ },
+ {
+  "name": "rawKeys [[\"Enter\"], null]",
+  "op": "rawKeys",
+  "keys": [
+   "Enter"
+  ]
+ },
+ {
+  "name": "rawKeys [[\"ctrl+c\", \"tab\"], null]",
+  "op": "rawKeys",
+  "keys": [
+   "ctrl+c",
+   "tab"
+  ]
+ },
+ {
+  "name": "rawKeys [[\"up\"], null]",
+  "op": "rawKeys",
+  "keys": [
+   "up"
+  ]
+ },
+ {
+  "name": "rawKeys [[\"up\"], true]",
+  "op": "rawKeys",
+  "keys": [
+   "up"
+  ],
+  "appCursor": true
+ },
+ {
+  "name": "rawKeys [[\"up\"], false]",
+  "op": "rawKeys",
+  "keys": [
+   "up"
+  ],
+  "appCursor": false
+ },
+ {
+  "name": "rawKeys [[\"shift+up\", \"ctrl+alt+left\"], null]",
+  "op": "rawKeys",
+  "keys": [
+   "shift+up",
+   "ctrl+alt+left"
+  ]
+ },
+ {
+  "name": "rawKeys [[\"f1\"], null]",
+  "op": "rawKeys",
+  "keys": [
+   "f1"
+  ]
+ },
+ {
+  "name": "rawKeys [[], null]",
+  "op": "rawKeys",
+  "keys": []
+ },
+ {
+  "name": "rawKeys [\"enter\", null]",
+  "op": "rawKeys",
+  "keys": "enter"
+ },
+ {
+  "name": "rawKeys [[\"Escape\", \"space\", \"shift+tab\", \"backspace\", \"esc\"], null]",
+  "op": "rawKeys",
+  "keys": [
+   "Escape",
+   "space",
+   "shift+tab",
+   "backspace",
+   "esc"
+  ]
+ },
+ {
+  "name": "rawKeys [[1], null]",
+  "op": "rawKeys",
+  "keys": [
+   1
+  ]
+ },
+ {
+  "name": "rawKeys [[\"ctrl+shift+down\"], true]",
+  "op": "rawKeys",
+  "keys": [
+   "ctrl+shift+down"
+  ],
+  "appCursor": true
+ },
+ {
+  "name": "rawKeys [[\"CTRL+Z\"], null]",
+  "op": "rawKeys",
+  "keys": [
+   "CTRL+Z"
+  ]
+ },
+ {
+  "name": "appCursor \"\"",
+  "op": "appCursorKeys",
+  "redraw": ""
+ },
+ {
+  "name": "appCursor \"\\u001b[?1h\"",
+  "op": "appCursorKeys",
+  "redraw": "\u001b[?1h"
+ },
+ {
+  "name": "appCursor \"\\u001b[?1h\\u001b[?1l\"",
+  "op": "appCursorKeys",
+  "redraw": "\u001b[?1h\u001b[?1l"
+ },
+ {
+  "name": "appCursor \"\\u001b[?25;1h x \\u001b[?12l\"",
+  "op": "appCursorKeys",
+  "redraw": "\u001b[?25;1h x \u001b[?12l"
+ },
+ {
+  "name": "appCursor \"\\u001b[?1049h\\u001b[?1h\\u001b[?10l\"",
+  "op": "appCursorKeys",
+  "redraw": "\u001b[?1049h\u001b[?1h\u001b[?10l"
+ },
+ {
+  "name": "appCursor \"\\u001b[?11h\"",
+  "op": "appCursorKeys",
+  "redraw": "\u001b[?11h"
+ },
+ {
+  "name": "fold",
+  "op": "foldSameNamed",
+  "spaces": [
+   {
+    "id": "a",
+    "name": "proj",
+    "tabs": [
+     {
+      "id": "1"
+     }
+    ]
+   },
+   {
+    "id": "b",
+    "name": null,
+    "tabs": [
+     {
+      "id": "2"
+     }
+    ]
+   },
+   {
+    "id": "c",
+    "name": "proj",
+    "tabs": [
+     {
+      "id": "3"
+     },
+     {
+      "id": "4"
+     }
+    ]
+   },
+   {
+    "id": "d",
+    "name": "other"
+   },
+   {
+    "id": "e",
+    "name": "proj",
+    "tabs": [
+     {
+      "id": "5"
+     },
+     {
+      "id": "6"
+     }
+    ]
+   },
+   {
+    "id": "f",
+    "name": "",
+    "tabs": []
+   }
+  ]
+ },
+ {
+  "name": "fold none",
+  "op": "foldSameNamed",
+  "spaces": [
+   {
+    "id": "a",
+    "name": "x"
+   },
+   {
+    "id": "b",
+    "name": "y"
+   },
+   {
+    "id": "c"
+   }
+  ]
+ },
+ {
+  "name": "fold tie",
+  "op": "foldSameNamed",
+  "spaces": [
+   {
+    "id": "a",
+    "name": "x"
+   },
+   {
+    "id": "b",
+    "name": "x",
+    "tabs": []
+   },
+   {
+    "name": "x",
+    "tabs": [
+     {
+      "id": "t"
+     }
+    ],
+    "id": "c"
+   }
+  ]
+ }
+]

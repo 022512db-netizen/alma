@@ -22430,3 +22430,16 @@ byte for byte.
 
 Next: the hub's reads and timers in Go, then /ws/herdr served by Go while
 Node is idle, then herdr-core's session finding and status inference.
+
+## G54: herdr-core's process, key and layout rules in Go
+
+`internal/herdr/coreproc.go` holds core-source.ts's rules that need no
+herdr-core: `ps -A` and the Windows process list read (ParsePs,
+ParseWindowsProcesses, WindowsArgv, ParseEtime), Claude Code's command
+line known and its session flag read (IsClaudeCommand, ClaudeArg), a shell
+known (IsShellTerminal), keys as the bytes a terminal takes (RawKeys,
+AppCursorKeys) and Herdr.app's same-named spaces folded (FoldSameNamed).
+electron/herdr/coreproc.golden.test.ts writes testdata/coreproc-golden.jsonl
+from the TypeScript code; TestCoreProcGolden compares Go's to it byte for
+byte. CoreSnapshot also follows origin/main's newest rule: a workspace all
+on one other machine says which (`machine`).

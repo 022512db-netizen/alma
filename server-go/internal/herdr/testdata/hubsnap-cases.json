@@ -2128,5 +2128,79 @@
     "now": 6
    }
   ]
+ },
+ {
+  "name": "coreSnapshot machines",
+  "op": "coreSnapshot",
+  "terminals": [
+   {
+    "address": "mac2/a1",
+    "argv": [
+     "claude"
+    ],
+    "cwd": "/home/a",
+    "labels": {
+     "herdr.space": "mix",
+     "herdr.tab": "x"
+    }
+   },
+   {
+    "address": "b1",
+    "argv": [
+     "zsh"
+    ],
+    "cwd": "/Users/me",
+    "labels": {
+     "herdr.space": "mix",
+     "herdr.tab": "y"
+    }
+   },
+   {
+    "address": "mac2/a2",
+    "argv": [
+     "codex"
+    ],
+    "cwd": "/home/a",
+    "labels": {
+     "herdr.space": "one",
+     "herdr.tab": "x"
+    }
+   },
+   {
+    "address": "mac2/a3",
+    "argv": [
+     "zsh"
+    ],
+    "cwd": "/home/a",
+    "labels": {
+     "herdr.space": "one",
+     "herdr.tab": "z"
+    }
+   },
+   {
+    "address": "/odd",
+    "argv": [
+     "zsh"
+    ],
+    "cwd": "/",
+    "labels": {
+     "herdr.space": "slash"
+    }
+   },
+   {
+    "address": "kde/x/y",
+    "argv": [
+     "zsh"
+    ],
+    "cwd": "/",
+    "labels": {
+     "herdr.space": "deep"
+    }
+   }
+  ],
+  "layout": null,
+  "sessions": {},
+  "home": "/Users/me",
+  "seen": []
  }
 ]

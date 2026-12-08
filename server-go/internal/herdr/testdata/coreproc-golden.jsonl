@@ -1,0 +1,70 @@
+{"name":"etime \"05:07\"","out":307000}
+{"name":"etime \"1:02:03\"","out":3723000}
+{"name":"etime \"3-04:05:06\"","out":273906000}
+{"name":"etime \" 12:00 \"","out":720000}
+{"name":"etime \"1:2:3:4\"","out":null}
+{"name":"etime \"abc\"","out":null}
+{"name":"etime \"\"","out":null}
+{"name":"etime \"00:00\"","out":0}
+{"name":"etime \"123-00:00:01\"","out":10627201000}
+{"name":"parsePs","out":[[1,{"ppid":0,"start":737077000,"command":"/sbin/launchd"}],[501,{"ppid":1,"start":999999000,"command":"dup entry"}],[777,{"ppid":501,"start":996400000,"command":"node /usr/local/lib/node_modules/@anthropic-ai/claude-code/cli.js --resume 0123abcd-4567-89ab-cdef-0123456789ab"}],[888,{"ppid":777,"start":0,"command":"zsh -l"}],[99,{"ppid":1,"start":999998000,"command":"cmd with\ttab"}],[97,{"ppid":1,"start":999996000,"command":""}]]}
+{"name":"windowsArgv \"C:\\\\a\\\\node.exe \\\"C:\\\\Program Files\\\\x\\\\cli.js\\\" --resume abc\"","out":["C:\\a\\node.exe","C:\\Program Files\\x\\cli.js","--resume","abc"]}
+{"name":"windowsArgv \"\\\"a b\\\" c\\\\\\\\\\\"d e\\\" f\"","out":["a b","c\\d e","f"]}
+{"name":"windowsArgv \"a\\\\\\\\\\\\\\\"b c\"","out":["a\\\"b","c"]}
+{"name":"windowsArgv \"x\\\\y\\\\ z\"","out":["x\\y\\","z"]}
+{"name":"windowsArgv \"  lead  trail  \"","out":["lead","trail"]}
+{"name":"windowsArgv \"\\\"unterminated arg\"","out":["unterminated arg"]}
+{"name":"windowsArgv \"a\\\\\\\\\\\\\\\\\\\"b\\\"\"","out":["a\\\\b"]}
+{"name":"windowsArgv \"\\\"\\\"\"","out":[""]}
+{"name":"windowsArgv \"a\\t\\\"b\\tc\\\"\"","out":["a","b\tc"]}
+{"name":"windowsArgv \"\\u4e2d\\u6587 \\\"\\u5f15\\u53f7 \\u4e2d\\\"\"","out":["中文","引号 中"]}
+{"name":"parseWindowsProcesses","out":[[12,{"ppid":5,"start":7,"command":"dup","argv":["dup"]}],[13,{"ppid":12,"start":0,"command":"node \"C:\\p q\\cli.js\"","argv":["node","C:\\p q\\cli.js"]}],[14,{"ppid":1,"start":0,"command":"spaced  \t tail","argv":["spaced","tail"]}],[15,{"ppid":1,"start":0,"command":"","argv":[]}]]}
+{"name":"isClaude [\"claude --resume x\", null]","out":true}
+{"name":"isClaude [\"/Users/a/.local/share/claude/versions/2.0.1\", null]","out":true}
+{"name":"isClaude [\"node /x/node_modules/@anthropic-ai/claude-code/cli.js\", null]","out":true}
+{"name":"isClaude [\"bun claude\", null]","out":true}
+{"name":"isClaude [\"node.exe C:\\\\x\\\\claude_local_launcher.cjs\", null]","out":true}
+{"name":"isClaude [\"python claude\", null]","out":false}
+{"name":"isClaude [\"  \", null]","out":false}
+{"name":"isClaude [\"\", null]","out":false}
+{"name":"isClaude [\"zsh\", [\"C:\\\\bin\\\\Claude.EXE\"]]","out":true}
+{"name":"isClaude [\"x\", [\"node\", \"x.js\"]]","out":false}
+{"name":"isClaude [\"claudex\", null]","out":false}
+{"name":"isClaude [\"deno /a/claude/versions/1\", null]","out":true}
+{"name":"isClaude [\"node\", [\"node\"]]","out":false}
+{"name":"claudeArg [\"claude --resume 0123abcd-4567-89ab-cdef-0123456789ab\", \"--resume\"]","out":"0123abcd-4567-89ab-cdef-0123456789ab"}
+{"name":"claudeArg [\"claude --resume=0123abcd\", \"--resume\"]","out":"0123abcd"}
+{"name":"claudeArg [\"claude --resume short\", \"--resume\"]","out":null}
+{"name":"claudeArg [\"claude --session-id ABCDEF01-2345 --x\", \"--session-id\"]","out":"ABCDEF01-2345"}
+{"name":"claudeArg [\"claude x--resume 0123abcd\", \"--resume\"]","out":null}
+{"name":"claudeArg [\"claude -r 0123abcd9\", \"-r\"]","out":"0123abcd9"}
+{"name":"claudeArg [\"claude --resume 0123abcdz\", \"--resume\"]","out":null}
+{"name":"isShell null","out":false}
+{"name":"isShell {\"address\": \"t\"}","out":false}
+{"name":"isShell {\"address\": \"t\", \"foreground\": {\"name\": \"-zsh\"}}","out":true}
+{"name":"isShell {\"address\": \"t\", \"foreground\": {\"name\": \"\", \"argv\": [\"/bin/bash\", \"-l\"]}}","out":true}
+{"name":"isShell {\"address\": \"t\", \"foreground\": {\"argv\": [\"C:\\\\Windows\\\\System32\\\\cmd.EXE\"]}}","out":true}
+{"name":"isShell {\"address\": \"t\", \"foreground\": {\"name\": \"claude\"}}","out":false}
+{"name":"isShell {\"address\": \"t\", \"foreground\": {\"name\": \"PowerShell.exe\"}}","out":true}
+{"name":"rawKeys [[\"Enter\"], null]","out":"\r"}
+{"name":"rawKeys [[\"ctrl+c\", \"tab\"], null]","out":"\u0003\t"}
+{"name":"rawKeys [[\"up\"], null]","out":null}
+{"name":"rawKeys [[\"up\"], true]","out":"\u001bOA"}
+{"name":"rawKeys [[\"up\"], false]","out":"\u001b[A"}
+{"name":"rawKeys [[\"shift+up\", \"ctrl+alt+left\"], null]","out":"\u001b[1;2A\u001b[1;7D"}
+{"name":"rawKeys [[\"f1\"], null]","out":null}
+{"name":"rawKeys [[], null]","out":null}
+{"name":"rawKeys [\"enter\", null]","out":null}
+{"name":"rawKeys [[\"Escape\", \"space\", \"shift+tab\", \"backspace\", \"esc\"], null]","out":"\u001b \u001b[Z\u001b"}
+{"name":"rawKeys [[1], null]","out":null}
+{"name":"rawKeys [[\"ctrl+shift+down\"], true]","out":"\u001b[1;6B"}
+{"name":"rawKeys [[\"CTRL+Z\"], null]","out":"\u001a"}
+{"name":"appCursor \"\"","out":false}
+{"name":"appCursor \"\\u001b[?1h\"","out":true}
+{"name":"appCursor \"\\u001b[?1h\\u001b[?1l\"","out":false}
+{"name":"appCursor \"\\u001b[?25;1h x \\u001b[?12l\"","out":true}
+{"name":"appCursor \"\\u001b[?1049h\\u001b[?1h\\u001b[?10l\"","out":true}
+{"name":"appCursor \"\\u001b[?11h\"","out":false}
+{"name":"fold","out":[{"id":"b","name":null,"tabs":[{"id":"2"}]},{"id":"c","name":"proj","tabs":[{"id":"3"},{"id":"4"},{"id":"1"},{"id":"5"},{"id":"6"}]},{"id":"d","name":"other","tabs":[]},{"id":"f","name":"","tabs":[]}]}
+{"name":"fold none","out":null}
+{"name":"fold tie","out":[{"name":"x","tabs":[{"id":"t"}],"id":"c"}]}
