@@ -92,8 +92,9 @@ type entryInputs struct {
 // (server/threadsend.go), its note an ephemeral context; background-resume
 // (G28b) is flushBgResume's (server/g28_bgresume.go); heartbeat (G36) is
 // the heartbeat tick's (heartbeat/g36_tick.go); scheduled-send (G49) is
-// tickScheduledSends' (server/g49_schedsend.go).
-var idleSources = map[string]bool{"cron": true, "goal": true, "steering-followup": true, "thread-send": true, "background-resume": true, "heartbeat": true, "scheduled-send": true}
+// tickScheduledSends' (server/g49_schedsend.go); loop (G50) is tickLoops'
+// (server/g50_loops.go).
+var idleSources = map[string]bool{"cron": true, "goal": true, "steering-followup": true, "thread-send": true, "background-resume": true, "heartbeat": true, "scheduled-send": true, "loop": true}
 
 // idleSource is the send's source when it is one of idleSources, else "".
 func idleSource(raw json.RawMessage) string {
@@ -397,6 +398,11 @@ func entryMetadataWhy(raw json.RawMessage) string {
 			// G49: tickScheduledSends' mark, stored as sent.
 			if md.Val(k) != true {
 				return "almaScheduledSend not true"
+			}
+		case "almaLoopTurn":
+			// G50: tickLoops' mark, stored as sent.
+			if md.Val(k) != true {
+				return "almaLoopTurn not true"
 			}
 		case "cite", "slashSelectedSkills":
 			// Stored as sent, read by clients: the passage a Quote picked;

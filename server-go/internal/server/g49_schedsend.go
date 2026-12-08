@@ -424,24 +424,7 @@ func schedWrite(tx *sql.Tx, threadID string, send *schedSend) (*jsonx.Object, er
 // model, {role:'user', parts:[text]}, {source:'scheduled-send',
 // userMessageMetadata:{almaScheduledSend:true}}).
 func schedFrame(threadID, model, text string) []byte {
-	part := jsonx.NewObject()
-	part.Set("type", "text")
-	part.Set("text", text)
-	um := jsonx.NewObject()
-	um.Set("role", "user")
-	um.Set("parts", []any{part})
-	meta := jsonx.NewObject()
-	meta.Set("almaScheduledSend", true)
-	data := jsonx.NewObject()
-	data.Set("threadId", threadID)
-	data.Set("model", model)
-	data.Set("userMessage", um)
-	data.Set("source", "scheduled-send")
-	data.Set("userMessageMetadata", meta)
-	frame := jsonx.NewObject()
-	frame.Set("type", "generate_response")
-	frame.Set("data", data)
-	return jsonx.Marshal(frame)
+	return automatedFrame(threadID, model, text, "scheduled-send", "almaScheduledSend")
 }
 
 // schedSurrogate: a JSON surrogate escape, which Go's decoding replaces

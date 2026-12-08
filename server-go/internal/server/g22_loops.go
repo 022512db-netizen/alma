@@ -69,11 +69,15 @@ func loopsBootNeed(ctx context.Context, db *sql.DB) string {
 	return ""
 }
 
-// GET /api/loops while Node is idle: no loop is running.
+// GET /api/loops while Node is idle: Go's loops (G50), else no loop is
+// running.
 func (s *Server) loopsIdle(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
 	db := s.DB()
 	if !s.idleFor("LOOPS") || db == nil {
 		return httpx.ErrDefer
+	}
+	if done, err := s.loopsListIdle(w, r, db); done { // G50: Go's loop timer
+		return err
 	}
 	if n, sure := activeLoops(r.Context(), db); !sure || n > 0 {
 		return httpx.ErrDefer // set while idle by a route Node answered: Node's

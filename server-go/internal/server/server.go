@@ -234,6 +234,8 @@ type Server struct {
 	threadSends sendsInFlight       // G27 slice 5: threadSendsInFlight (threadsend.go)
 	schedMu     sync.Mutex          // G49: guards sched
 	sched       *schedTimer         // G49: Go's scheduled-send timer while Node is idle (g49_schedsend.go)
+	loopMu      sync.Mutex          // G50: guards loops
+	loops       *loopTimer          // G50: Go's loop timer while Node is idle (g50_loops.go)
 	Bun        *bun.Sandbox             // the bun executions started through /api/bun/execute (B33)
 	Chrome     *chromerelay.Hub         // the Chrome extension's socket and token (B37); nil while Node owns them
 	Questions  *userquestion.Dispatcher // the AskUserQuestion cards; nil while Node holds them
@@ -1455,6 +1457,7 @@ func New(cfg Config) *Server {
 		}
 	}
 	ths.IdleGauge = s.idleGauge // G23: g23_gauge.go
+	ths.IdleLoopWritten = s.loopWrittenGo // G50: g50_loops.go
 	s.Crystal.Register(r)
 	emailSvc := &email.Service{DB: s.DB, SyncRunners: s.Bridge.EmailSyncRunners, ThreadSync: s.Bridge.ThreadSync}
 	if r.Enabled(email.Group) {

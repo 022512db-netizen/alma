@@ -284,6 +284,9 @@ func TestG26SendBranch(t *testing.T) {
 		// G49: a scheduled send's turn.
 		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":{"role":"user","parts":[{"type":"text","text":"继续"}]},"source":"scheduled-send","userMessageMetadata":{"almaScheduledSend":true}}}`, ""},
 		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":{"id":"u"},"source":"scheduled-send","userMessageMetadata":{"almaScheduledSend":"yes"}}}`, "message metadata: almaScheduledSend not true"},
+		// G50: a loop's turn.
+		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":{"role":"user","parts":[{"type":"text","text":"check"}]},"source":"loop","userMessageMetadata":{"almaLoopTurn":true}}}`, ""},
+		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":{"id":"u"},"source":"loop","userMessageMetadata":{"almaLoopTurn":1}}}`, "message metadata: almaLoopTurn not true"},
 		// G27 slice 4: a QuickChat send (the idle driver renders its context).
 		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":{"id":"u"},"fromQuickChat":true,"hummingbirdContext":{"frontApp":{"appName":"A"}}}}`, ""},
 		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":{"id":"u"},"fromQuickChat":true,"noTools":true}}`, "ephemeral turn"},

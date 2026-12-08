@@ -22332,3 +22332,25 @@ Node is asked for.
 
 Node keeps the routes with ALMA_NODE_GEN_LAZY_SCHEDULEDSEND=1 and the
 timer (a launch with a send starts Node) with ALMA_NODE_SCHEDULEDSEND=1.
+
+## G50: a loop no longer starts Node
+
+A thread with an active loop started Node at every launch (lazyBootNeed
+"thread loops"): only Node's 20 s timer fired loops. While Node is idle Go
+now runs them (`internal/server/g50_loops.go`): restoreLoops' scan
+(getThreadListItems' threads, in its order) fills the looping set at an
+idle launch, and the 20 s timer runs while the set has a thread. A tick is
+tickLoops: a thread gone or a loop stopped or without a text prompt leaves
+the set; decideLoopTick's stops (7 days, 200 iterations) and a thread
+without a model stop the loop; a due loop on an idle thread is marked
+(markFired, updatedAt bumped, loop_updated) and started through StartTurn
+with source "loop" and `{almaLoopTurn: true}`, which the idle driver now
+takes. A busy thread skips the slot. A claim lost to a turn starting
+meanwhile puts the loop back; a turn StartTurn could not make puts it back
+and wakes Node, whose restoreLoops fires it. threads-rt loop-written
+(PUT/DELETE `/api/threads/:id/loop`) keeps the set and starts the timer in
+Go (threadshttp IdleLoopWritten), and GET `/api/loops` lists the set as
+listLoopsApi does. An active loop whose numbers are not numbers goes to
+Node. Go's timer stops when Node is asked for.
+
+ALMA_NODE_LOOPS=1 keeps Node's timer (a launch with a loop starts Node).

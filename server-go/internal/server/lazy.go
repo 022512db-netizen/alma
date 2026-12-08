@@ -213,6 +213,7 @@ func (s *Server) lazyBoot(ctx context.Context) {
 	log.Printf("[GoLazy] Node not started: serving in Go alone")
 	s.teamMemberIdle(ctx)    // G47: the member's socket to its host
 	s.scheduledSendIdle(ctx) // G49: the scheduled-send timer
+	s.loopTimerIdle(ctx)     // G50: the loop timer
 	s.taskCleanup(ctx, db)   // G29: taskManager's startup cleanup
 	s.taskSeed()             // G32a: Go's copy of the records
 	s.pluginHostBoot(ctx)    // G23
@@ -273,7 +274,8 @@ func (s *Server) lazyBootNeed(ctx context.Context, db *sql.DB) string {
 	if r := s.teamMemberBootNeed(ctx, db, st); r != "" { // G47
 		return r
 	}
-	if r := loopsBootNeed(ctx, db); r != "" { // G22: Node's loop timer
+	// Node's loop timer, unless Go runs the loops (G50).
+	if r := loopsBootNeed(ctx, db); r != "" && !(r == "thread loops" && s.loopsInGo()) {
 		return r
 	}
 	// Node's scheduled-send timer, unless Go holds the sends (G49).

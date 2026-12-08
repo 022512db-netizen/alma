@@ -128,6 +128,10 @@ type Service struct {
 	// IdleTimeClues (G23, g23rt.go) reads a message's time clues in Go
 	// while Node is idle; false = Node reads it. nil = always Node.
 	IdleTimeClues func(ctx context.Context, id string) bool
+	// IdleLoopWritten (G50, g23rt.go) is threads-rt loop-written's
+	// looping set and timer in Go while Node is idle: false when Go's loop
+	// timer is not running (Node's has the loops). nil = Node's.
+	IdleLoopWritten func(threadID string, active, written bool) bool
 	// IdleGauge (G23) is threads-rt context-gauge answered in Go while
 	// Node is idle; nil = Node's.
 	IdleGauge func(ctx context.Context, threadID, providerID, modelID string) *jsonx.Object

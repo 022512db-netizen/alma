@@ -8,7 +8,8 @@ package threadshttp
 //     sending it) still asks Node;
 //   - loop-written that does not start the timer (a stop): loop_updated.
 //     Node's looping set is empty and its timer off; once started, its
-//     restoreLoops reads the loops back from the database;
+//     restoreLoops reads the loops back from the database. While Go runs
+//     the loops (G50, server/g50_loops.go) a start is answered here too;
 //   - time-clues (B47 reactions, after-turn metadata): Node's
 //     `void indexMessageTimeClues` runs as refs.IndexMessageTimeClues
 //     (IdleTimeClues), in the background as Node's does; a message Go
@@ -65,7 +66,12 @@ func (s *Service) goalWrittenIdle(ctx context.Context, db *sql.DB, threadID stri
 // loopWrittenIdle is threads-rt loop-written for a write that does not
 // start the timer; false = Node answers it.
 func (s *Service) loopWrittenIdle(ctx context.Context, threadID string, loop any, written, start bool) bool {
-	if start || !s.rtIdle() {
+	if !s.rtIdle() {
+		return false
+	}
+	// G50: Go's loop timer keeps the set and starts on a new loop.
+	inGo := s.IdleLoopWritten != nil && s.IdleLoopWritten(threadID, loopActive(loop), written)
+	if start && !inGo {
 		return false
 	}
 	if written {
@@ -74,8 +80,18 @@ func (s *Service) loopWrittenIdle(ctx context.Context, threadID string, loop any
 		ev.Set("loop", loop)
 		s.broadcast(ctx, "loop_updated", ev)
 	}
-	log.Printf("[threads-g23] loop thread %s: loop_updated broadcast in Go (Node idle, timer off)", threadID)
+	if inGo {
+		log.Printf("[threads-g23] loop thread %s: loop_updated broadcast in Go (Node idle, Go's loop timer)", threadID)
+	} else {
+		log.Printf("[threads-g23] loop thread %s: loop_updated broadcast in Go (Node idle, timer off)", threadID)
+	}
 	return true
+}
+
+// loopActive is isLoopActive on a written loop.
+func loopActive(loop any) bool {
+	o, ok := jsonx.AsObject(loop)
+	return ok && !jsonx.Truthy(o.Val("stoppedAt"))
 }
 
 // timeClues is threads-rt time-clues: in Go while Node is idle, else (or
