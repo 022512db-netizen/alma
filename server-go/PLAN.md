@@ -22704,3 +22704,25 @@ differential golden `TestOpencodeHistoryGolden` against
 `electron/herdr/opencodehistory.golden.test.ts` (10 cases: both schemas,
 WAL, BLOB/NULL/number rows, broken and missing databases, out-of-range
 times, copies appended to and blocked).
+
+## G68: agy-history.ts in Go (herdrtranscript)
+
+agy-history.ts in `internal/herdrtranscript/agyhistory.go`: Antigravity's
+protobuf step rows read without a schema (`ParsePbFields`: varints added
+in doubles as the TypeScript adds them, fixed fields skipped, null for a
+broken message), one step as a transcript line (`AgyHistoryStep`: user
+input, planner response with thinking and tool calls whose arguments are
+each JSON text, generic results, errors; a time past what a Date holds
+leaves the whole conversation unread, as `toISOString`'s throw does,
+through `jsISOString`, now shared with OpenCode's `ocISO`), the database
+next to a transcript (`AgyDbOf`), the conversation's lines before a step
+(`AgyHistoryLines`, cached on the database's and WAL's stamps, 32 kept;
+`typeof(step_payload)` tells an empty BLOB from NULL, as Node's Buffer
+does), and the transcript-shaped copy (`AgyHistoryCopy`, the first app
+data folder with the database decides; `IsAgyHistoryCopy`). One known
+difference: a lone surrogate inside a tool call's JSON arguments becomes
+U+FFFD, as jsonx writes every string. Checks: the step-driven differential
+golden `TestAgyHistoryGolden` against `electron/herdr/agyhistory.golden.test.ts`
+(7 cases: about 20 broken and edge protobuf messages, 30 steps, TEXT/BLOB/
+NULL/REAL step types and payloads, the cache on unchanged stamps, copies
+across roots and blocked folders).

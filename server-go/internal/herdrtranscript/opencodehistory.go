@@ -185,8 +185,19 @@ func ocISO(v any) (any, error) {
 	if !ok || math.IsInf(ms, 0) || math.IsNaN(ms) {
 		return undef, nil
 	}
-	if math.Abs(ms) > 8.64e15 {
-		return nil, errOcTime
+	s, err := jsISOString(ms)
+	if err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+// jsISOString is new Date(ms).toISOString(): it throws (err) for a time
+// that is not finite or past ±8.64e15 ms; years past 9999 or before 0 are
+// written with a sign and six digits.
+func jsISOString(ms float64) (string, error) {
+	if math.IsInf(ms, 0) || math.IsNaN(ms) || math.Abs(ms) > 8.64e15 {
+		return "", errOcTime
 	}
 	t := time.UnixMilli(int64(math.Trunc(ms))).UTC()
 	y := t.Year()

@@ -1,0 +1,710 @@
+{
+ "cases": [
+  {
+   "name": "pbFields",
+   "steps": [
+    {
+     "pb": ""
+    },
+    {
+     "pb": "089601"
+    },
+    {
+     "pb": "080108021201780803"
+    },
+    {
+     "pb": "188180808080808010"
+    },
+    {
+     "pb": "20ffffffffffffffffff01"
+    },
+    {
+     "pb": "8080808080800207"
+    },
+    {
+     "pb": "1101010101010101011d020202022009"
+    },
+    {
+     "pb": "1101010101"
+    },
+    {
+     "pb": "1d0202"
+    },
+    {
+     "pb": "0001"
+    },
+    {
+     "pb": "0b"
+    },
+    {
+     "pb": "08"
+    },
+    {
+     "pb": "0880"
+    },
+    {
+     "pb": "08ffffffffffffffffffff01"
+    },
+    {
+     "pb": "0a036162"
+    },
+    {
+     "pb": "12ffffffff0f"
+    },
+    {
+     "pb": "2a040a020807"
+    },
+    {
+     "pb": "4a03fffe00"
+    },
+    {
+     "pb": "78018001021003"
+    }
+   ]
+  },
+  {
+   "name": "steps",
+   "steps": [
+    {
+     "step": {
+      "index": 1,
+      "type": 14,
+      "hex": "2a080a0608acfd95c9069a0107120568656c6c6f"
+     }
+    },
+    {
+     "step": {
+      "index": 2,
+      "type": 14,
+      "hex": "2a080a0608acfd95c9069a010f1a0d0a0b66726f6d20617474616368"
+     }
+    },
+    {
+     "step": {
+      "index": 3,
+      "type": 14,
+      "hex": "2a080a0608acfd95c9069a01021200"
+     }
+    },
+    {
+     "step": {
+      "index": 4,
+      "type": 14,
+      "hex": "2a080a0608acfd95c906"
+     }
+    },
+    {
+     "step": {
+      "index": 5,
+      "type": 14,
+      "hex": "2a080a0608acfd95c9069a01061204626f74689a01051a030a0178"
+     }
+    },
+    {
+     "step": {
+      "index": 6,
+      "type": 15,
+      "hex": "2a080a0608acfd95c906a2010d0a06616e737765721a03686d6d"
+     }
+    },
+    {
+     "step": {
+      "index": 7,
+      "type": 15,
+      "hex": "2a080a0608acfd95c906a2010a4208616c742074657874"
+     }
+    },
+    {
+     "step": {
+      "index": 8,
+      "type": 15,
+      "hex": "2a080a0608acfd95c906a201040a004200"
+     }
+    },
+    {
+     "step": {
+      "index": 9,
+      "type": 15,
+      "hex": "2a080a0608acfd95c906"
+     }
+    },
+    {
+     "step": {
+      "index": 10,
+      "type": 15,
+      "hex": "2a080a0608acfd95c906a201a2030a0563616c6c733a6a120b72756e5f636f6d6d616e641a5b7b22436f6d6d616e644c696e65223a20226c73202d6c61222c2022437764223a20222f746d70222c2022426c6f636b696e67223a20747275652c20226e223a20312e352c20226f223a207b2261223a205b312c206e756c6c5d7d7d3a0c12001a087b2261223a20317d3a0a1a087b2261223a20317d3a151209766965775f66696c651a086e6f74206a736f6e3a0c12036172721a055b312c325d3a0b12036e756c1a046e756c6c3a0a12037374721a032273223a091205656d7074791a003a3112056f726465721a287b2262223a312c2232223a2274776f222c2231223a226f6e65222c2261223a2d302c2262223a327d3a4812046e756d731a407b22626967223a31653430302c2265223a316532312c22736d616c6c223a31652d372c2278223a3132333435363738393031323334353637383930313233347d3a26120570726f746f1a1d7b225f5f70726f746f5f5f223a7b2278223a317d2c226b223a2276227d3a231203756e691a1c7b2274223a225c7532303238c3a95c75643833645c7564653030227d3805"
+     }
+    },
+    {
+     "step": {
+      "index": 11,
+      "type": 15,
+      "hex": "2a080a0608acfd95c906a201023803"
+     }
+    },
+    {
+     "step": {
+      "index": 12,
+      "type": 132,
+      "hex": "2a080a0608acfd95c906e2080f120d0a0b726573756c742074657874"
+     }
+    },
+    {
+     "step": {
+      "index": 13,
+      "type": 132,
+      "hex": "2a080a0608acfd95c906"
+     }
+    },
+    {
+     "step": {
+      "index": 14,
+      "type": 132,
+      "hex": ""
+     }
+    },
+    {
+     "step": {
+      "index": 15,
+      "type": 17,
+      "hex": "2a080a0608acfd95c906c201081a060a04626f6f6d"
+     }
+    },
+    {
+     "step": {
+      "index": 16,
+      "type": 17,
+      "hex": "2a080a0608acfd95c906c201041a020a00"
+     }
+    },
+    {
+     "step": {
+      "index": 17,
+      "type": 17,
+      "hex": "2a080a0608acfd95c906c20100"
+     }
+    },
+    {
+     "step": {
+      "index": 18,
+      "type": 99,
+      "hex": "2a080a0608acfd95c9069a010712056f74686572"
+     }
+    },
+    {
+     "step": {
+      "index": 19,
+      "type": 14,
+      "hex": "ff"
+     }
+    },
+    {
+     "step": {
+      "index": 20,
+      "type": 14,
+      "hex": "2a040a0208009a010912076e6f2074696d65"
+     }
+    },
+    {
+     "step": {
+      "index": 21,
+      "type": 14,
+      "hex": "2a090a07088083d1ffaf079a010c120a79656172203130303030"
+     }
+    },
+    {
+     "step": {
+      "index": 22,
+      "type": 14,
+      "hex": "2a0a0a0808808086c1bafb019a010a12086d61782064617465"
+     }
+    },
+    {
+     "step": {
+      "index": 23,
+      "type": 14,
+      "hex": "2a0a0a0808818086c1bafb019a010a120870617374206d6178"
+     }
+    },
+    {
+     "step": {
+      "index": 24,
+      "type": 14,
+      "hex": "2a0d0a0b08ffffffffffffffffff019a0106120468756765"
+     }
+    },
+    {
+     "step": {
+      "index": 25,
+      "type": 14,
+      "hex": "2a0a0a0808acfd95c90610059a010712056e616e6f73"
+     }
+    },
+    {
+     "step": {
+      "index": 26,
+      "type": 14,
+      "hex": "9a0110120e62616420fffe207574663820e4b8"
+     }
+    },
+    {
+     "step": {
+      "index": 27,
+      "type": 15,
+      "hex": "2a080a0608acfd95c906a201152101010101010101010a0a77697468206669786564"
+     }
+    },
+    {
+     "step": {
+      "index": 28,
+      "type": 14,
+      "hex": "2a0208039a010f120d35206e6f74206d657373616765"
+     }
+    },
+    {
+     "step": {
+      "index": 29,
+      "type": 14,
+      "hex": "2a050a030a01789a010f120d73656373206173206279746573"
+     }
+    },
+    {
+     "step": {
+      "index": 1.5,
+      "type": 14,
+      "hex": "2a080a0608acfd95c9069a010c120a6672616320696e646578"
+     }
+    },
+    {
+     "step": {
+      "index": -1,
+      "type": 132,
+      "hex": "2a080a0608acfd95c906e2080712050a036e6567"
+     }
+    }
+   ]
+  },
+  {
+   "name": "dbOf",
+   "steps": [
+    {
+     "dbOf": "/root/brain/abc/.system_generated/logs/transcript.jsonl"
+    },
+    {
+     "dbOf": "/home/u/.gemini/antigravity/brain/0A1B/.system_generated/logs/t.jsonl"
+    },
+    {
+     "dbOf": "/a/b/c/d/e.jsonl"
+    },
+    {
+     "dbOf": "/x/y.jsonl"
+    },
+    {
+     "dbOf": "/t.jsonl"
+    },
+    {
+     "dbOf": "rel/brain/id/s/logs/t.jsonl"
+    },
+    {
+     "dbOf": "brain/id/s/logs/t.jsonl"
+    },
+    {
+     "dbOf": "t.jsonl"
+    },
+    {
+     "dbOf": ""
+    },
+    {
+     "dbOf": "/root//brain/id//.s/logs/t.jsonl"
+    },
+    {
+     "dbOf": "/root/brain/id/.s/logs/"
+    }
+   ]
+  },
+  {
+   "name": "lines",
+   "steps": [
+    {
+     "sql": {
+      "db": "root/conversations/0a1b2c3d-4e5f-6a7b-8c9d-0e1f2a3b4c5d.db",
+      "exec": "CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER, status INTEGER, step_payload BLOB);\nINSERT INTO steps VALUES (1, 14, 3, X'2a080a0608acfd95c9069a010412026869');\nINSERT INTO steps VALUES (2, 15, 3, X'2a080a0608acfd95c906a201320a0a68656c6c6f206261636b3a24120b72756e5f636f6d6d616e641a157b22436f6d6d616e644c696e65223a20226c73227d');\nINSERT INTO steps VALUES (3, 132, 3, X'2a080a0608acfd95c906e2080712050a03610a62');\nINSERT INTO steps VALUES (4, 99, 3, X'2a080a0608acfd95c9069a0103120178');\nINSERT INTO steps VALUES (5, 17, 3, X'2a080a0608acfd95c906c201051a030a0165');\nINSERT INTO steps VALUES (6, 14, 3, 'text payload');\nINSERT INTO steps VALUES (7, 14, 3, NULL);\nINSERT INTO steps VALUES (8, 132, 3, X'');\nINSERT INTO steps VALUES (9, '14', 3, X'2a080a0608acfd95c9069a010b1209746578742074797065');\nINSERT INTO steps VALUES (10, X'0e', 3, X'2a080a0608acfd95c9069a010b1209626c6f622074797065');\nINSERT INTO steps VALUES (11, NULL, 3, X'2a080a0608acfd95c9069a010b12096e756c6c2074797065');\nINSERT INTO steps VALUES (12, X'', 3, X'2a080a0608acfd95c906e2081312110a0f656d70747920626c6f622074797065');\nINSERT INTO steps VALUES (13, 14.0, 3, X'2a080a0608acfd95c9069a010b12097265616c2074797065');\nINSERT INTO steps VALUES (14, '0x84', 3, X'2a080a0608acfd95c906e20811120f0a0d68657820746578742074797065');\nINSERT INTO steps VALUES (15, 14, 3, X'2a080a0608acfd95c9069a011412126d756c74690a6c696e6520e280a820227122');\nINSERT INTO steps VALUES (16, X'3134', 3, X'2a080a0608acfd95c9069a0110120e626c6f6220746578742074797065');"
+     }
+    },
+    {
+     "lines": {
+      "db": "@DIR@/root/conversations/0a1b2c3d-4e5f-6a7b-8c9d-0e1f2a3b4c5d.db"
+     }
+    },
+    {
+     "lines": {
+      "db": "@DIR@/root/conversations/0a1b2c3d-4e5f-6a7b-8c9d-0e1f2a3b4c5d.db",
+      "before": 3
+     }
+    },
+    {
+     "lines": {
+      "db": "@DIR@/root/conversations/0a1b2c3d-4e5f-6a7b-8c9d-0e1f2a3b4c5d.db",
+      "before": 2.5
+     }
+    },
+    {
+     "lines": {
+      "db": "@DIR@/root/conversations/0a1b2c3d-4e5f-6a7b-8c9d-0e1f2a3b4c5d.db",
+      "before": 0
+     }
+    },
+    {
+     "lines": {
+      "db": "@DIR@/root/conversations/0a1b2c3d-4e5f-6a7b-8c9d-0e1f2a3b4c5d.db",
+      "before": -5
+     }
+    },
+    {
+     "lines": {
+      "db": "@DIR@/root/conversations/missing.db"
+     }
+    },
+    {
+     "write": {
+      "path": "notdb.db",
+      "text": "not a database"
+     }
+    },
+    {
+     "lines": {
+      "db": "@DIR@/notdb.db"
+     }
+    },
+    {
+     "sql": {
+      "db": "other.db",
+      "exec": "CREATE TABLE t (a);"
+     }
+    },
+    {
+     "lines": {
+      "db": "@DIR@/other.db"
+     }
+    },
+    {
+     "sql": {
+      "db": "empty.db",
+      "exec": "CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER, status INTEGER, step_payload BLOB);"
+     }
+    },
+    {
+     "lines": {
+      "db": "@DIR@/empty.db"
+     }
+    },
+    {
+     "sql": {
+      "db": "skipped.db",
+      "exec": "CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER, status INTEGER, step_payload BLOB);\nINSERT INTO steps VALUES (1, 99, 3, X'2a080a0608acfd95c9069a0103120178');\nINSERT INTO steps VALUES (2, 14, 3, NULL);"
+     }
+    },
+    {
+     "lines": {
+      "db": "@DIR@/skipped.db"
+     }
+    },
+    {
+     "sql": {
+      "db": "throws.db",
+      "exec": "CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER, status INTEGER, step_payload BLOB);\nINSERT INTO steps VALUES (1, 14, 3, X'2a080a0608acfd95c9069a010412026f6b');\nINSERT INTO steps VALUES (2, 14, 3, X'2a0a0a0808818086c1bafb019a010a120870617374206d6178');"
+     }
+    },
+    {
+     "lines": {
+      "db": "@DIR@/throws.db"
+     }
+    },
+    {
+     "lines": {
+      "db": "@DIR@/throws.db",
+      "before": 2
+     }
+    },
+    {
+     "mkdir": "adir.db"
+    },
+    {
+     "lines": {
+      "db": "@DIR@/adir.db"
+     }
+    }
+   ]
+  },
+  {
+   "name": "lines cache",
+   "steps": [
+    {
+     "sql": {
+      "db": "c.db",
+      "exec": "CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER, status INTEGER, step_payload BLOB);\nINSERT INTO steps VALUES (1, 14, 3, X'2a080a0608acfd95c9069a010712056669727374');"
+     }
+    },
+    {
+     "touch": {
+      "path": "c.db",
+      "mtime": 1700000000000
+     }
+    },
+    {
+     "lines": {
+      "db": "@DIR@/c.db"
+     }
+    },
+    {
+     "sql": {
+      "db": "c.db",
+      "exec": "UPDATE steps SET step_payload = X'2a080a0608acfd95c9069a010712057365636e64' WHERE idx = 1;"
+     }
+    },
+    {
+     "touch": {
+      "path": "c.db",
+      "mtime": 1700000000000
+     }
+    },
+    {
+     "lines": {
+      "db": "@DIR@/c.db"
+     }
+    },
+    {
+     "touch": {
+      "path": "c.db",
+      "mtime": 1700000001000
+     }
+    },
+    {
+     "lines": {
+      "db": "@DIR@/c.db"
+     }
+    },
+    {
+     "sql": {
+      "db": "c.db",
+      "exec": "UPDATE steps SET step_payload = X'2a080a0608acfd95c9069a010712057468697264' WHERE idx = 1;"
+     }
+    },
+    {
+     "write": {
+      "path": "c.db-wal",
+      "text": ""
+     }
+    },
+    {
+     "touch": {
+      "path": "c.db",
+      "mtime": 1700000001000
+     }
+    },
+    {
+     "touch": {
+      "path": "c.db-wal",
+      "mtime": 1700000005000
+     }
+    },
+    {
+     "lines": {
+      "db": "@DIR@/c.db"
+     }
+    }
+   ]
+  },
+  {
+   "name": "copy",
+   "steps": [
+    {
+     "sql": {
+      "db": "r2/conversations/0a1b2c3d-4e5f-6a7b-8c9d-0e1f2a3b4c5d.db",
+      "exec": "CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER, status INTEGER, step_payload BLOB);\nINSERT INTO steps VALUES (1, 14, 3, X'2a080a0608acfd95c9069a01071205696e207232');\nINSERT INTO steps VALUES (2, 15, 3, X'2a080a0608acfd95c906a201070a057265706c79');"
+     }
+    },
+    {
+     "sql": {
+      "db": "r3/conversations/0a1b2c3d-4e5f-6a7b-8c9d-0e1f2a3b4c5d.db",
+      "exec": "CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER, status INTEGER, step_payload BLOB);\nINSERT INTO steps VALUES (1, 14, 3, X'2a080a0608acfd95c9069a01071205696e207233');"
+     }
+    },
+    {
+     "copy": {
+      "id": "nope",
+      "roots": [
+       "@DIR@/r1",
+       "@DIR@/r2"
+      ],
+      "dir": "@DIR@/out"
+     }
+    },
+    {
+     "copy": {
+      "id": "0a1b2c3d-4e5f-6a7b-8c9d-0e1f2a3b4c5d0",
+      "roots": [
+       "@DIR@/r2"
+      ],
+      "dir": "@DIR@/out"
+     }
+    },
+    {
+     "copy": {
+      "id": "ga1b2c3d-4e5f-6a7b-8c9d-0e1f2a3b4c5d",
+      "roots": [
+       "@DIR@/r2"
+      ],
+      "dir": "@DIR@/out"
+     }
+    },
+    {
+     "copy": {
+      "id": "------------------------------------",
+      "roots": [
+       "@DIR@/r1"
+      ],
+      "dir": "@DIR@/out"
+     }
+    },
+    {
+     "copy": {
+      "id": "0a1b2c3d-4e5f-6a7b-8c9d-0e1f2a3b4c5d",
+      "roots": [],
+      "dir": "@DIR@/out"
+     }
+    },
+    {
+     "copy": {
+      "id": "0a1b2c3d-4e5f-6a7b-8c9d-0e1f2a3b4c5d",
+      "roots": [
+       "@DIR@/r1"
+      ],
+      "dir": "@DIR@/out"
+     }
+    },
+    {
+     "copy": {
+      "id": "0A1B2C3D-4E5F-6A7B-8C9D-0E1F2A3B4C5D",
+      "roots": [
+       "@DIR@/r1",
+       "@DIR@/r2",
+       "@DIR@/r3"
+      ],
+      "dir": "@DIR@/out"
+     }
+    },
+    {
+     "cat": "out/brain/0a1b2c3d-4e5f-6a7b-8c9d-0e1f2a3b4c5d/.system_generated/logs/transcript.jsonl"
+    },
+    {
+     "ls": "out"
+    },
+    {
+     "copy": {
+      "id": "0a1b2c3d-4e5f-6a7b-8c9d-0e1f2a3b4c5d",
+      "roots": [
+       "@DIR@/r2"
+      ],
+      "dir": "@DIR@/out"
+     }
+    },
+    {
+     "write": {
+      "path": "out/brain/0a1b2c3d-4e5f-6a7b-8c9d-0e1f2a3b4c5d/.system_generated/logs/transcript.jsonl",
+      "text": "stale\n"
+     }
+    },
+    {
+     "copy": {
+      "id": "0a1b2c3d-4e5f-6a7b-8c9d-0e1f2a3b4c5d",
+      "roots": [
+       "@DIR@/r3",
+       "@DIR@/r2"
+      ],
+      "dir": "@DIR@/out"
+     }
+    },
+    {
+     "cat": "out/brain/0a1b2c3d-4e5f-6a7b-8c9d-0e1f2a3b4c5d/.system_generated/logs/transcript.jsonl"
+    },
+    {
+     "sql": {
+      "db": "r4/conversations/0a1b2c3d-4e5f-6a7b-8c9d-0e1f2a3b4c5d.db",
+      "exec": "CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER, status INTEGER, step_payload BLOB);\nINSERT INTO steps VALUES (1, 99, 3, X'2a080a0608acfd95c9069a0103120178');"
+     }
+    },
+    {
+     "copy": {
+      "id": "0a1b2c3d-4e5f-6a7b-8c9d-0e1f2a3b4c5d",
+      "roots": [
+       "@DIR@/r4",
+       "@DIR@/r2"
+      ],
+      "dir": "@DIR@/out2"
+     }
+    },
+    {
+     "ls": "."
+    },
+    {
+     "write": {
+      "path": "blocked",
+      "text": "file in the way"
+     }
+    },
+    {
+     "copy": {
+      "id": "0a1b2c3d-4e5f-6a7b-8c9d-0e1f2a3b4c5d",
+      "roots": [
+       "@DIR@/r2"
+      ],
+      "dir": "@DIR@/blocked"
+     }
+    },
+    {
+     "mkdir": "r5/conversations/0a1b2c3d-4e5f-6a7b-8c9d-0e1f2a3b4c5d.db"
+    },
+    {
+     "copy": {
+      "id": "0a1b2c3d-4e5f-6a7b-8c9d-0e1f2a3b4c5d",
+      "roots": [
+       "@DIR@/r5",
+       "@DIR@/r2"
+      ],
+      "dir": "@DIR@/out3"
+     }
+    }
+   ]
+  },
+  {
+   "name": "copies dir",
+   "steps": [
+    {
+     "isCopy": "/brain/x/.system_generated/logs/transcript.jsonl"
+    },
+    {
+     "isCopy": ""
+    },
+    {
+     "isCopy": "/"
+    },
+    {
+     "isCopy": "/../alma-agy-history/x"
+    },
+    {
+     "isCopy": "-other/x"
+    },
+    {
+     "isCopy": "/a/../b"
+    },
+    {
+     "isCopyAbs": "/tmp/alma-agy-history/x"
+    },
+    {
+     "isCopyAbs": "rel/x"
+    }
+   ]
+  }
+ ]
+}
