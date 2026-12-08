@@ -445,6 +445,12 @@ final class BrowserLiveModel {
         guard !a.isEmpty else { return }
         lastError = nil
         loading = true
+        // Typed before the socket is up (the tab just opened, or the link is
+        // coming back): go as soon as it connects instead of dropping it.
+        guard socket != nil else {
+            pendingAddress = a
+            return
+        }
         send(["type": "navigate", "url": .string(a)])
     }
 

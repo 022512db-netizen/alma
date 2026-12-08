@@ -133,7 +133,11 @@ func (a *App) k3LiveOn(h *api.BrIabHost) func(m api.K3LiveIn) {
 		switch m.Type {
 		case "live_open":
 			ctx, cancel := context.WithCancel(a.ctx)
-			ns := &k3LiveSess{a: a, h: h, sid: m.Sid, thread: m.ThreadID, wsID: m.WorkspaceID, ctx: ctx, cancel: cancel,
+			// A chat with no project (or a phone's draft with no row yet)
+			// browses in the no-project strip, the one the dock shows for
+			// it; an empty id here used to read as "nothing bound", so the
+			// phone's address bar opened pages it never got to see.
+			ns := &k3LiveSess{a: a, h: h, sid: m.Sid, thread: m.ThreadID, wsID: bpWsKey(m.WorkspaceID), ctx: ctx, cancel: cancel,
 				inbox: make(chan json.RawMessage, 256), kick: make(chan struct{}, 1)}
 			s.sess[m.Sid] = ns
 			s.mu.Unlock()

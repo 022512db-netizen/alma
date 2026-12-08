@@ -9,19 +9,23 @@ import WebRTC
 
 struct BrowserLiveView: View {
     let live: BrowserLiveModel
+    /// The thread's workspace, whose id can change under the view: a new
+    /// chat opens on a draft id and its server row lands a moment later.
+    private var ws: WorkspaceModel?
+    private var fixedPath = ""
     /// The socket the page comes over (see BrowserLiveModel.retain(path:)).
-    let path: String
+    private var path: String { ws.map { BrowserLiveModel.path(threadId: $0.threadId) } ?? fixedPath }
     /// Whose browser this is, for the empty states.
     var chrome = false
 
     init(ws: WorkspaceModel) {
         live = ws.browser
-        path = BrowserLiveModel.path(threadId: ws.threadId)
+        self.ws = ws
     }
 
     init(live: BrowserLiveModel, path: String, chrome: Bool) {
         self.live = live
-        self.path = path
+        self.fixedPath = path
         self.chrome = chrome
     }
 
@@ -76,6 +80,9 @@ struct BrowserLiveView: View {
         }
         .onAppear { live.retain(path: path) }
         .onDisappear { live.release() }
+        // Opened on a new chat's draft id, the socket reached a thread the
+        // computer did not have yet; follow the chat to its real id.
+        .onChange(of: path) { _, p in live.connect(path: p) }
         .onChange(of: live.url) { _, u in if !editingAddress { address = u } }
         // A tab switch replaces whatever was being typed: the field is the
         // new tab's address, even mid-edit.
