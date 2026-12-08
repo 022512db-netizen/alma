@@ -29,9 +29,13 @@
         // by 25%. Set back to "1" to re-enable legacy probing.
         "LEGACY_FALLBACK": "0",
         // Raise protocol-3 per-stream window from 1 MiB to 16 MiB (16x BDP ceiling on
-        // high-RTT links; auto-scales ack eager threshold to 512 KiB = 8x fewer acks).
+        // high-RTT links; auto-scales ack eager threshold to 512 KiB = 8x fewer acks,
+        // and Cloudflare QUEUE_MARK to 1 MiB = 4x fewer pull() wakeups).
         // Set back to "1024" to restore the 1 MiB default.
         "FLOW_STREAM_WINDOW_KB": "16384",
+        // Raise protocol-2/3 streamed upload body window from 4 MiB to 16 MiB
+        // (4x upload BDP ceiling on high-RTT links). Set back to "4096" to restore default.
+        "FLOW_BODY_WINDOW_KB": "16384",
         "RELAY_TOKEN_MESSAGE": "Sign in with your Alma account to use this relay",
         "APNS_TOPIC": "me.yetone.alma",
         "TURN_URLS": "stun:104.194.93.45:3478,turn:104.194.93.45:3478?transport=udp,turn:104.194.93.45:3478?transport=tcp"
