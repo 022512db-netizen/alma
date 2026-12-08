@@ -16,6 +16,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"sort"
 	"strconv"
@@ -669,6 +670,7 @@ func (c *resultCleaner) clean(result any, mode string) any {
 	profile := defaultCleanProfile
 	if strings.Contains(c.tool, "__") {
 		profile = mcpCleanProfile
+		result = dropEchoedStructuredContent(result)
 	} else if c.tool == "Grep" {
 		profile = grepCleanProfile
 	} else if c.tool == "Glob" {
@@ -695,6 +697,53 @@ func (c *resultCleaner) clean(result any, mode string) any {
 	}
 	c.checkSecrets(cleaned)
 	return cleaned
+}
+
+// dropEchoedStructuredContent is toolResultCleaner.ts's: an MCP result whose
+// text part already holds structuredContent as JSON loses the copy, which the
+// model never sees but the size budget counted twice.
+func dropEchoedStructuredContent(result any) any {
+	o, ok := result.(*jsjson.Object)
+	if !ok || o == nil {
+		return result
+	}
+	sc, _ := o.Get("structuredContent")
+	switch sc.(type) {
+	case *jsjson.Object, []any:
+	default:
+		return result
+	}
+	cv, _ := o.Get("content")
+	content, ok := cv.([]any)
+	if !ok {
+		return result
+	}
+	var want any
+	if json.Unmarshal([]byte(jsjson.MarshalString(sc)), &want) != nil {
+		return result
+	}
+	for _, item := range content {
+		part, ok := item.(*jsjson.Object)
+		if !ok || part == nil {
+			continue
+		}
+		if t, _ := part.Get("type"); t != "text" {
+			continue
+		}
+		tv, _ := part.Get("text")
+		text, ok := tv.(string)
+		text = strings.TrimSpace(text)
+		if !ok || !(strings.HasPrefix(text, "{") || strings.HasPrefix(text, "[")) {
+			continue
+		}
+		var got any
+		if json.Unmarshal([]byte(text), &got) == nil && reflect.DeepEqual(got, want) {
+			out := o.Clone()
+			out.Delete("structuredContent")
+			return out
+		}
+	}
+	return result
 }
 
 func serializedLen(v any) int {
@@ -847,9 +896,9 @@ func (c *resultCleaner) compactByChars(value string, maxChars int, strategy, mar
 	}
 	ml := utf16Len(marker)
 	if maxChars <= ml+20 {
-		head := c.u16slice(u, 0, max(0, maxChars-ml))
-		all := utf16.Encode([]rune(head + marker))
-		return c.u16slice(all, 0, maxChars)
+		// The marker is never cut, even past the budget: it ends in the spill
+		// path (toolResultCleaner.ts, Discord: Wakkana).
+		return c.u16slice(u, 0, max(0, maxChars-ml)) + marker
 	}
 	switch strategy {
 	case "tail":

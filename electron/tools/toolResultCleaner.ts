@@ -338,7 +338,11 @@ function compactByChars(value: string, maxChars: number, strategy: TruncationStr
 
     const markerLength = marker.length;
     if (maxChars <= markerLength + 20) {
-        return `${value.slice(0, Math.max(0, maxChars - markerLength))}${marker}`.slice(0, maxChars);
+        // The marker is never cut, even past the budget: it ends in the spill
+        // path, and a cut there pointed the model at a file that does not
+        // exist ("…/tool-overflow/mcp__x__y" without "-text-<hash>.txt"), so
+        // folding lost the output it had just saved (Discord: Wakkana).
+        return `${value.slice(0, Math.max(0, maxChars - markerLength))}${marker}`;
     }
 
     if (strategy === 'tail') {
@@ -522,6 +526,47 @@ function getProfileForTool(toolName: string): ToolResultCleaningProfile | null {
     return defaultProfile;
 }
 
+function canonicalJSON(value: unknown): string {
+    if (Array.isArray(value)) return `[${value.map(canonicalJSON).join(',')}]`;
+    if (value && typeof value === 'object') {
+        const record = value as Record<string, unknown>;
+        return `{${Object.keys(record)
+            .filter(k => record[k] !== undefined)
+            .sort()
+            .map(k => `${JSON.stringify(k)}:${canonicalJSON(record[k])}`)
+            .join(',')}}`;
+    }
+    return JSON.stringify(value) ?? 'null';
+}
+
+/**
+ * The MCP result without structuredContent when a text part already holds the
+ * same value as JSON; otherwise the result as it was. Only an exact echo is
+ * dropped: a prose summary in content keeps its structuredContent beside it.
+ */
+export function dropEchoedStructuredContent(result: unknown): unknown {
+    if (!result || typeof result !== 'object' || Array.isArray(result)) return result;
+    const record = result as Record<string, unknown>;
+    const structured = record.structuredContent;
+    if (!structured || typeof structured !== 'object' || !Array.isArray(record.content)) return result;
+    const want = canonicalJSON(structured);
+    const echoed = record.content.some(part => {
+        if (!part || typeof part !== 'object') return false;
+        const p = part as Record<string, unknown>;
+        if (p.type !== 'text' || typeof p.text !== 'string') return false;
+        const text = p.text.trim();
+        if (!text.startsWith('{') && !text.startsWith('[')) return false;
+        try {
+            return canonicalJSON(JSON.parse(text)) === want;
+        } catch {
+            return false;
+        }
+    });
+    if (!echoed) return result;
+    const { structuredContent: _dropped, ...rest } = record;
+    return rest;
+}
+
 export function cleanToolResult(toolName: string, result: unknown, toolInput?: Record<string, unknown>): unknown {
     // If the native RTK binary already compressed the output, skip ALL post-processing.
     // RTK produces optimally compressed output — no truncation or re-compression needed.
@@ -536,6 +581,12 @@ export function cleanToolResult(toolName: string, result: unknown, toolInput?: R
     if (!profile || result === null || result === undefined) {
         return redactInPlace(result);
     }
+
+    // An MCP result that carries structuredContent also carries the same object
+    // serialized as a text part (the spec asks servers to, for older clients).
+    // The model is given the content parts only, so the copy just doubled the
+    // size the budget below measures and folded the text early.
+    if (profile === mcpProfile) result = dropEchoedStructuredContent(result);
 
     let scale = 1;
     let cleaned = cleanValue(toolName, result, profile, scale);

@@ -315,7 +315,8 @@ func TestCleanerCompactsMCPText(t *testing.T) {
 func TestCleanerScalesDownAndSpills(t *testing.T) {
 	dir := t.TempDir()
 	// Many fields: the first pass is over maxSerializedChars, so it scales.
-	// The scaled budget is shorter than the marker, which is cut as in Node.
+	// The scaled budget is shorter than the marker, which still stays whole:
+	// it ends in the spill path (Discord: Wakkana).
 	var items []string
 	for i := 0; i < 8; i++ {
 		items = append(items, `{"type":"text","text":"`+strings.Repeat(string(rune('a'+i)), 2500)+`"}`)
@@ -335,6 +336,12 @@ func TestCleanerScalesDownAndSpills(t *testing.T) {
 	files, _ := os.ReadDir(dir)
 	if len(files) != 8 {
 		t.Fatalf("spilled %d files", len(files))
+	}
+	for _, f := range files {
+		full := jsjson.MarshalString(filepath.Join(dir, f.Name()) + ". For full coverage")
+		if !strings.Contains(s, full[1:len(full)-1]) {
+			t.Fatalf("marker lost the path of %s: %.600s", f.Name(), s)
+		}
 	}
 	data, _ := os.ReadFile(filepath.Join(dir, files[0].Name()))
 	if len(data) != 2500 || !strings.HasSuffix(files[0].Name(), ".txt") {
@@ -465,5 +472,18 @@ func TestCleanerSpillsSmallCuts(t *testing.T) {
 	}
 	if files, _ := os.ReadDir(dir); len(files) != 1 {
 		t.Fatalf("spilled %d files", len(files))
+	}
+}
+
+func TestCleanerDropsEchoedStructuredContent(t *testing.T) {
+	c := &resultCleaner{tool: "srv__echo"}
+	echo := `{"content":[{"type":"text","text":"{\"b\":[1,2],\"a\":\"x\"}"}],"structuredContent":{"a":"x","b":[1,2]}}`
+	if got := jsjson.MarshalString(c.clean(decodeJS(t, echo), "compact")); got != `{"content":[{"type":"text","text":"{\"b\":[1,2],\"a\":\"x\"}"}]}` {
+		t.Fatalf("echo kept: %s", got)
+	}
+	// A prose summary is not the same value: both stay.
+	prose := `{"content":[{"type":"text","text":"2 results"}],"structuredContent":{"a":"x"}}`
+	if got := jsjson.MarshalString(c.clean(decodeJS(t, prose), "compact")); got != prose {
+		t.Fatalf("prose result changed: %s", got)
 	}
 }
