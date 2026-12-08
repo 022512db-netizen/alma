@@ -249,3 +249,24 @@ func TestBashAnalysisBasis(t *testing.T) {
 		}
 	}
 }
+
+// A redirection that writes no file is no reason to ask, as in Node
+// (bashAnalyzerRedirects.test.ts; Discord: flydreamu2).
+func TestBashHarmlessRedirects(t *testing.T) {
+	for _, c := range []string{"ls -la 2>&1", "git status 2>&1", "git log -3 2>/dev/null", "cat a.txt >&2", "grep -r foo . 2>&1 | head", "ls &>/dev/null", "git diff 2>&-"} {
+		if !bashSkipsGate(c, "") || bashMightModifyFiles(c) {
+			t.Errorf("%q asks or counts as a write", c)
+		}
+	}
+	for _, c := range []string{"ls -la > out.txt", "ls 2>&1 > out.txt", "echo x >> ~/.zshrc", "cat a 2>err.log", "ls >&file", "rm -rf build 2>&1", "ls 2>/dev/nullx"} {
+		if bashSkipsGate(c, "") {
+			t.Errorf("%q runs without asking", c)
+		}
+		if a, ok := bashLocalAnalysis(c, ""); !ok || !a.needsPermission {
+			t.Errorf("%q: %+v %v", c, a, ok)
+		}
+	}
+	if got := bashWithoutHarmlessRedirects("a 2>/dev/null; b >&2"); got != "a  ; b  " {
+		t.Errorf("got %q", got)
+	}
+}

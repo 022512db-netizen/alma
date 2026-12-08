@@ -69,7 +69,7 @@ var bashFileModifyRes = jsRes(
 // U+0130, which JS lowercases to "i̇" and Go to "i" (bashAnalyze
 // leaves such a command to Node).
 func bashMightModifyFiles(command string) bool {
-	lower := strings.ToLower(jsTrim(command))
+	lower := bashWithoutHarmlessRedirects(strings.ToLower(jsTrim(command)))
 	for _, re := range bashFileModifyRes {
 		if re.MatchString(lower) {
 			return true
@@ -88,8 +88,9 @@ func bashLocalAnalysis(command, root string) (bashAnalysis, bool) {
 	if bashSkipsGate(command, root) {
 		return bashAnalysis{description: "Execute: " + trimmed, riskLevel: "safe"}, true
 	}
+	ruled := jsTrim(bashWithoutHarmlessRedirects(trimmed))
 	for _, d := range bashDangerRes {
-		if d.re.MatchString(trimmed) {
+		if d.re.MatchString(ruled) {
 			return bashAnalysis{needsPermission: true, description: "Execute: " + trimmed, riskLevel: "medium", mightModifyFiles: bashMightModifyFiles(trimmed)}, true
 		}
 	}
@@ -149,13 +150,13 @@ Commands that NEED permission (return needsPermission: true):
 - System commands: sudo, su, systemctl, service, mount, umount
 - Script execution: bash script.sh, ./script.sh, python script.py, node script.js
 - Any command with pipes to write operations
-- Any command with output redirection (>, >>)
+- Any command with output redirection to a file (>, >>); 2>&1, >&2 and >/dev/null write no file and do not count
 - Any unknown or complex commands
 
 Commands that MIGHT MODIFY FILES (return mightModifyFiles: true):
 - File operations: rm, mv, cp, mkdir, rmdir, touch, chmod, chown, ln
 - In-place editing: sed -i, perl -i
-- Output redirection: >, >>
+- Output redirection to a file: >, >> (not 2>&1, >&2 or >/dev/null)
 - Git operations that change working tree: checkout, reset, clean, merge, rebase, cherry-pick, restore, stash pop
 - Package managers: npm install, yarn add, pnpm install, pip install, cargo install, go install
 - Build tools: make, cmake, gcc, cargo build, go build

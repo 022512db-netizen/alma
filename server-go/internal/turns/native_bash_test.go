@@ -226,7 +226,7 @@ func TestBashAnalyzer(t *testing.T) {
 		"rm -rf /":                   false,
 		"git push":                   false,
 		"npm run build":              false, // the AI analysis decides
-		"echo a 2>&1":                false, // a '>' write with no target
+		"echo a 2>&1":                true,  // writes no file (Discord: flydreamu2)
 		"sed -i 's/a/b/' src/x.ts":   false,
 		"cat x ":                     true,
 		"ls ../other > ../other/out": false,

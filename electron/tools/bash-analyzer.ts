@@ -169,8 +169,19 @@ const FILE_MODIFYING_PATTERNS = [
     /^patch\b/,
 ];
 
+// Redirections that write no file: one descriptor onto another (2>&1, >&2,
+// 2>&-) and anything sent to /dev/null, /dev/stdout or /dev/stderr. The
+// redirection rules below took `ls -la 2>&1` for a write and asked every time,
+// which taught people to "always allow" (Discord: flydreamu2). Each is
+// dropped, with the delimiter after it kept, before those rules look.
+const HARMLESS_REDIRECT = /(?:\d+|&)?>>?(?:&(?:\d+|-)|\s*\/dev\/(?:null|stdout|stderr))(\s|$|[;|&)])/g;
+
+export function withoutHarmlessRedirects(command: string): string {
+    return command.replace(HARMLESS_REDIRECT, ' $1');
+}
+
 function mightModifyFilesLocal(command: string): boolean {
-    const trimmed = command.trim().toLowerCase();
+    const trimmed = withoutHarmlessRedirects(command.trim().toLowerCase());
     return FILE_MODIFYING_PATTERNS.some(pattern => pattern.test(trimmed));
 }
 
@@ -255,17 +266,20 @@ function isWriteOperationPattern(pattern: RegExp): boolean {
 
 export function quickLocalAnalysis(command: string, workspaceRoot?: string, extraRoots: string[] = []): BashAnalysisResult | null {
     const trimmedCommand = command.trim();
+    // The rules read the command without its harmless redirections; the
+    // description keeps the command as written.
+    const ruled = withoutHarmlessRedirects(trimmedCommand).trim();
 
     // Check for safe commands first
     for (const pattern of SAFE_COMMAND_PATTERNS) {
-        if (pattern.test(trimmedCommand)) {
+        if (pattern.test(ruled)) {
             // But make sure it doesn't have dangerous patterns
             let hasDangerousPattern = false;
             for (const dangerousPattern of DANGEROUS_COMMAND_PATTERNS) {
-                if (dangerousPattern.test(trimmedCommand)) {
+                if (dangerousPattern.test(ruled)) {
                     // If workspace is provided and this is a write operation,
                     // check if the target is within workspace
-                    if (workspaceRoot && isWriteOperationPattern(dangerousPattern) && areAllWriteTargetsInWorkspace(trimmedCommand, workspaceRoot, extraRoots)) {
+                    if (workspaceRoot && isWriteOperationPattern(dangerousPattern) && areAllWriteTargetsInWorkspace(ruled, workspaceRoot, extraRoots)) {
                         // Write target is in workspace, allow it
                         continue;
                     }
@@ -286,10 +300,10 @@ export function quickLocalAnalysis(command: string, workspaceRoot?: string, extr
 
     // Check for definitely dangerous commands
     for (const pattern of DANGEROUS_COMMAND_PATTERNS) {
-        if (pattern.test(trimmedCommand)) {
+        if (pattern.test(ruled)) {
             // If workspace is provided and this is a write operation,
             // check if the target is within workspace
-            if (workspaceRoot && isWriteOperationPattern(pattern) && areAllWriteTargetsInWorkspace(trimmedCommand, workspaceRoot, extraRoots)) {
+            if (workspaceRoot && isWriteOperationPattern(pattern) && areAllWriteTargetsInWorkspace(ruled, workspaceRoot, extraRoots)) {
                 return {
                     needsPermission: false,
                     description: `Execute: ${trimmedCommand}`,
@@ -336,13 +350,13 @@ Commands that NEED permission (return needsPermission: true):
 - System commands: sudo, su, systemctl, service, mount, umount
 - Script execution: bash script.sh, ./script.sh, python script.py, node script.js
 - Any command with pipes to write operations
-- Any command with output redirection (>, >>)
+- Any command with output redirection to a file (>, >>); 2>&1, >&2 and >/dev/null write no file and do not count
 - Any unknown or complex commands
 
 Commands that MIGHT MODIFY FILES (return mightModifyFiles: true):
 - File operations: rm, mv, cp, mkdir, rmdir, touch, chmod, chown, ln
 - In-place editing: sed -i, perl -i
-- Output redirection: >, >>
+- Output redirection to a file: >, >> (not 2>&1, >&2 or >/dev/null)
 - Git operations that change working tree: checkout, reset, clean, merge, rebase, cherry-pick, restore, stash pop
 - Package managers: npm install, yarn add, pnpm install, pip install, cargo install, go install
 - Build tools: make, cmake, gcc, cargo build, go build

@@ -161,6 +161,16 @@ var (
 	bashSedRe      = jsRe(`\bsed\s+(?:-[^i\s]*\s+)*-i(?:\.[^\s]*)?\s+(?:["'][^"']*["']\s+)*["']?([^"'\s|&;><]+)["']?\s*$`)
 )
 
+// bashHarmlessRedirectRe is HARMLESS_REDIRECT: redirections that write no
+// file (2>&1, >&2, 2>&-, anything to /dev/null, /dev/stdout, /dev/stderr),
+// taken off before the redirection rules look (Discord: flydreamu2).
+var bashHarmlessRedirectRe = jsRe(`(?:\d+|&)?>>?(?:&(?:\d+|-)|\s*\/dev\/(?:null|stdout|stderr))(\s|$|[;|&)])`)
+
+// bashWithoutHarmlessRedirects is withoutHarmlessRedirects.
+func bashWithoutHarmlessRedirects(command string) string {
+	return bashHarmlessRedirectRe.ReplaceAllString(command, " ${1}")
+}
+
 func bashWriteTargets(command string) []string {
 	var targets []string
 	for _, m := range bashRedirectRe.FindAllStringSubmatch(command, -1) {
@@ -189,7 +199,7 @@ func bashWritesInWorkspace(command, root string) bool {
 
 // bashSkipsGate: quickLocalAnalysis returns needsPermission: false.
 func bashSkipsGate(command, root string) bool {
-	t := jsTrim(command)
+	t := jsTrim(bashWithoutHarmlessRedirects(jsTrim(command)))
 	for _, s := range bashSafeRes {
 		if !s.MatchString(t) {
 			continue
