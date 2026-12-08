@@ -32,6 +32,10 @@ type tdState struct {
 	scroll [3]ui.ScrollState
 	seen   time.Time // the page's last frame
 	jump   *tdJump
+	// switchR is where Chat | Today was last frame, metaW the meta's width
+	// in the title strip: the strip's meta and tools keep clear of it.
+	switchR ui.Rect
+	metaW   float32
 }
 
 // tdJump is a row's message being brought into the list to be scrolled to.
@@ -129,23 +133,27 @@ func (a *App) tdSwitch(c *ui.Context, p *theme.Palette) {
 	}
 	ui.Row(c.Key("td-switch-row")).Width(cvMetaW).Justify(ui.Center).Children(func() {
 		labels := []string{i18n.T("personal.today.chat", "Chat"), i18n.T("personal.today.tab", "Today")}
-		if i := tdCapsule(c, p, "td-switch", labels, on, 20); i >= 0 && i != on {
+		i, r := tdCapsule(c, p, "td-switch", labels, on, 20)
+		if i >= 0 && i != on {
 			a.td.on = i == 1
 		}
+		a.td.switchR = r
 	})
 }
 
 // tdCapsule is a capsule of choices, the picked one a raised chip
-// (PersonalTabSwitch); it returns the one clicked, or -1.
-func tdCapsule(c *ui.Context, p *theme.Palette, key string, labels []string, on int, h float32) int {
+// (PersonalTabSwitch); it returns the one clicked, or -1, and where the
+// capsule was last frame.
+func tdCapsule(c *ui.Context, p *theme.Palette, key string, labels []string, on int, h float32) (int, ui.Rect) {
 	clicked := -1
 	track := p.Muted
 	chip := p.Background
 	if p.Dark {
 		track, chip = p.Input.Alpha(.5), p.Input
 	}
-	ui.Row(c.Key(key)).Shrink(0).Padding(2).Gap(2).Radius(h/2 + 2).Background(track).AlignItems(ui.Center).
-		Role(ui.RoleTabList).Children(func() {
+	capsule := ui.Row(c.Key(key)).Shrink(0).Padding(2).Gap(2).Radius(h/2 + 2).Background(track).AlignItems(ui.Center).
+		Role(ui.RoleTabList)
+	capsule.Children(func() {
 		for i, label := range labels {
 			b := ui.ButtonBase(c.Key(i)).Height(h).Padding(0, 10.5).Radius(h / 2).Justify(ui.Center).AlignItems(ui.Center).
 				Label(label).Role(ui.RoleTab).Selected(i == on)
@@ -166,7 +174,7 @@ func tdCapsule(c *ui.Context, p *theme.Palette, key string, labels []string, on 
 			}
 		}
 	})
-	return clicked
+	return clicked, capsule.Bounds()
 }
 
 // tdPage is Today in the pane: the day switch, then the rows.
@@ -186,7 +194,7 @@ func (a *App) tdPage(c *ui.Context, p *theme.Palette) {
 				i18n.T("personal.today.yesterday", "Yesterday"),
 				i18n.T("personal.today.earlier", "Earlier"),
 			}
-			if i := tdCapsule(c, p, "td-days", labels, seg, 22); i >= 0 && i != seg {
+			if i, _ := tdCapsule(c, p, "td-days", labels, seg, 22); i >= 0 && i != seg {
 				s.seg = i
 			}
 		})

@@ -74,15 +74,29 @@ func (a *App) tbStrip(c *ui.Context, p *theme.Palette, navShown bool) {
 	if navShown {
 		row.MarginStart(6.5)
 	}
-	rowW := row.Bounds().W
+	rowR := row.Bounds()
+	rowW := rowR.W
 	row.Children(func() {
 		a.cvCrumb(c, p, t)
 		ui.Box(c).Grow(1).MinWidth(0)
-		if a.tdPersonal() {
-			return // Alma's conversation has Chat | Today in the middle instead (cvTitleCenter)
+		// Alma's own conversation has Chat | Today in the middle
+		// (cvTitleCenter): its meta and tools stay right of it, the meta
+		// left out where it would not fit (Discord: ian). They used to be
+		// left out altogether, so the conversation most people chat in
+		// had no Outputs, Changes, Files, Terminal or Browser buttons.
+		avail := float32(-1) // what the meta and the tools may take; -1 is no limit
+		if sw := a.td.switchR; a.tdPersonal() && rowW > 0 && sw.W > 0 {
+			avail = max(0, rowR.X+rowW-(sw.X+sw.W)-16)
 		}
-		meta := ui.Row(c.Key("tb-meta")).Shrink(0).AlignItems(ui.Center)
-		meta.Children(func() { a.cvMeta(c, p, t != nil && t.IsIncognito, ts) })
+		metaW := float32(0)
+		if avail < 0 || a.td.metaW+8+13+2*tbToolW <= avail {
+			meta := ui.Row(c.Key("tb-meta")).Shrink(0).AlignItems(ui.Center)
+			meta.Children(func() { a.cvMeta(c, p, t != nil && t.IsIncognito, ts) })
+			metaW = meta.Bounds().W
+			if a.tdPersonal() {
+				a.td.metaW = metaW
+			}
+		}
 		// What the meta and the title's least leave for the tools; past
 		// that they fold into "…".
 		// Not measured yet on the first frame: -1 shows every tool. Once
@@ -91,7 +105,10 @@ func (a *App) tbStrip(c *ui.Context, p *theme.Palette, navShown bool) {
 		// (Discord: Taichi94).
 		room := float32(-1)
 		if rowW > 0 {
-			room = max(0, rowW-cvCrumbMinW-meta.Bounds().W-3*8)
+			room = max(0, rowW-cvCrumbMinW-metaW-3*8)
+		}
+		if avail >= 0 {
+			room = max(0, min(room, avail-metaW-8))
 		}
 		a.tbTools(c, p, room)
 	})

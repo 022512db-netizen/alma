@@ -27,7 +27,7 @@ func tdFixture(state string) *api.PersonalTodayResult {
 	}
 	res.Items = []api.TodayRow{
 		{ID: "clips", Kind: "dispatch", Title: "herdr · hunch", Status: "done", At: tdAt(11, 30), MessageID: "m2", ThreadID: "main",
-			Summary: "Re-recorded the four demo clips at 60 fps and pushed them to the launch folder",
+			Summary:     "Re-recorded the four demo clips at 60 fps and pushed them to the launch folder",
 			HerdrPaneID: "p1", Files: []api.TodayFile{
 				{Path: "/Users/me/launch/01-intro.mp4"}, {Path: "/Users/me/launch/02-composer.mp4"},
 				{Path: "/Users/me/launch/03-agents.mp4"}, {Path: "/Users/me/launch/04-outro.mp4"}}},
@@ -141,6 +141,48 @@ func TestTodayPage(t *testing.T) {
 	tdSettle(tt)
 	if tt.HasText("Today") {
 		t.Error("Today shows outside Alma's conversation")
+	}
+}
+
+// Alma's conversation has the dock's tools and the meta in its title
+// strip, as every conversation does, right of Chat | Today; in a narrow
+// window the meta goes first and the tools fold into "…" before they
+// reach the switch (Discord: ian).
+func TestTodayStripTools(t *testing.T) {
+	prev := i18n.Language()
+	i18n.SetLanguage("en")
+	defer i18n.SetLanguage(prev)
+	a, tt := tdApp("attention", "light")
+	a.td.on = false
+	tdSettle(tt)
+	sw := a.td.switchR
+	if sw.W == 0 {
+		t.Fatal("no Chat | Today switch")
+	}
+	if len(tbStripRects) < 2 {
+		t.Fatalf("Alma's conversation has no tools in its title strip: %v", tbStripRects)
+	}
+	if !tt.HasText("3 messages") {
+		t.Error("no meta in Alma's conversation's title strip")
+	}
+	for _, r := range tbStripRects {
+		if r.X < sw.X+sw.W {
+			t.Errorf("a tool at %v runs into the switch at %v", r, sw)
+		}
+	}
+	tt.SetSize(640, 720)
+	tdSettle(tt)
+	sw = a.td.switchR
+	if len(tbStripRects) == 0 {
+		t.Fatal("no \u2026 in a narrow window")
+	}
+	for _, r := range tbStripRects {
+		if r.X < sw.X+sw.W {
+			t.Errorf("narrow: a tool at %v runs into the switch at %v", r, sw)
+		}
+	}
+	if f, ok := tt.Find("3 messages"); ok && f.X < sw.X+sw.W {
+		t.Errorf("narrow: the meta at %v runs into the switch at %v", f, sw)
 	}
 }
 
