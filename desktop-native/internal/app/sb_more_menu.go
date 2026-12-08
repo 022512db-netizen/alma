@@ -20,10 +20,6 @@ func (a *App) sbMoreItems(c *ui.Context, p *theme.Palette, t *api.Thread,
 		a.ux46Share(t) // ux46_share_item.go
 		close()
 	}
-	if !sbIsCron(t) && item("regen-title", ux23ISparkles, p.Foreground, i18n.T("sidebar.contextMenu.regenerateTitle", "Regenerate title"), p.Foreground) {
-		a.ux23RegenTitle(t.ID) // ux23_title.go
-		close()
-	}
 	if !sbIsCron(t) {
 		a.leadThreadMenuItems(c, p, t, item, check, close) // lead_ui.go: Hand off…, Lead mode
 	}

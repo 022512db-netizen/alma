@@ -231,11 +231,11 @@ func (a *App) sbPersonalCard(c *ui.Context, p *theme.Palette) {
 	ring := sbMascotRing(p, active, menuOpen || card.Hovered())
 	working := a.generating[id]
 	// The layout itself grows, frame by frame, so the rows under her make
-	// room as she grows rather than jumping. Under a retro chrome (Win98,
-	// XP, POI) she keeps her size, as everything there does: the ring alone
-	// says her conversation is open, and Pinned stays where it was
-	// (Discord: pseudoyu).
-	size := sbMascotSize * (1 + card.AnimateWith(sbMascotGrowKey{}, boolf(active && !w3On()), sbMascotGrowDur, sbMascotGrowEase))
+	// room as she grows rather than jumping. She grows under the Windows
+	// themes too (Discord: Alex); under POI's chrome she keeps her size:
+	// the ring alone says her conversation is open, and Pinned stays where
+	// it was (Discord: pseudoyu).
+	size := sbMascotSize * (1 + card.AnimateWith(sbMascotGrowKey{}, boolf(active && w3Cur.poi == nil), sbMascotGrowDur, sbMascotGrowEase))
 	card.Children(func() {
 		// ForceRadius: her ring is round under a square theme too, not a
 		// frame around her picture.

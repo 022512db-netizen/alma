@@ -65,6 +65,8 @@ type window struct {
 	// title bar itself, with an empty title bar: it draws the shadow and
 	// the border, and resizes the window at its edges (see useCSD).
 	csd bool
+	// square tells that the window asked for square corners (corners.go).
+	square bool
 
 	// flyout is how a flyout (WindowOptions.Flyout) was placed last, at
 	// flyoutSize, once placed is set. grabbed tells that a focusable one
@@ -877,9 +879,8 @@ func (w *window) SetActiveAppearance(bool)  {}
 // theme, which is the application's.
 func (w *window) SetWindowButtonsTheme(string) {}
 
-// SetSquareCorners does nothing: the window manager draws the corners.
-func (w *window) SetSquareCorners(bool) {}
-func (w *window) SetCornerRadius(int)   {}
+// SetSquareCorners is in corners.go.
+func (w *window) SetCornerRadius(int) {}
 
 // OrderRelativeTo restacks the window next to other, a GtkWindow, with
 // gdk_window_restack: X11 window managers mostly honour it; Wayland has

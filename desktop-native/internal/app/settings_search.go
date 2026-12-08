@@ -415,9 +415,6 @@ type settingsSearchState struct {
 // only when no text field has it (it is typed there), on ⌘F from
 // anywhere.
 func (a *App) settingsSearchKeys(c *ui.Context) {
-	if w3On() {
-		return
-	}
 	if c.Shortcut(ui.Cmd, ui.KeyF) || (!c.TextFocused() && c.Shortcut(0, ui.KeySlash)) {
 		a.sw.srch.focus = true
 	}

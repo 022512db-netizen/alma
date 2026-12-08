@@ -197,6 +197,12 @@ func (a *App) sbThreadMenu(c *ui.Context, p *theme.Palette) bool {
 				a.renaming, a.renameText = t.ID, sbTitle(t)
 				close()
 			}
+			// Named by the model from what the chat says, beside Rename
+			// rather than under More (Discord: lxcontract).
+			if !sbIsCron(t) && item("regen-title", ux23ISparkles, p.Foreground, i18n.T("sidebar.contextMenu.regenerateTitle", "Regenerate title"), p.Foreground) {
+				a.ux23RegenTitle(t.ID) // ux23_title.go
+				close()
+			}
 			sub("copy", luCopy, i18n.T("sidebar.contextMenu.copy", "Copy"))            // ux37_copy_thread.go
 			sub("export", apIDownload, i18n.T("sidebar.contextMenu.export", "Export")) // ex_thread_export.go
 			if !a.qwQuickChat() {

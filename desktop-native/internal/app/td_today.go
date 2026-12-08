@@ -161,6 +161,9 @@ func tdCapsule(c *ui.Context, p *theme.Palette, key string, labels []string, on 
 			switch {
 			case i == on:
 				fg = p.Foreground
+				if w3On() && p == &w3Cur.band { // on a retro title band: the page's ink on the page-coloured chip
+					fg = w3Cur.src.Foreground
+				}
 				b.Background(chip).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, .1))
 			case b.Hovered():
 				fg = p.Foreground

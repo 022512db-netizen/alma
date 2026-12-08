@@ -536,7 +536,7 @@ func (a *App) SettingsView(c *ui.Context) {
 		s.tab = "general"
 	}
 	if c.Shortcut(0, ui.KeyEscape) && !s.anySelectOpen() && !a.w7PlSettingsModalOpen() {
-		if s.search != "" && !w3On() {
+		if s.search != "" {
 			s.search = "" // Esc ends a search before it closes the window
 		} else {
 			a.closeSettings()
@@ -575,9 +575,6 @@ func (a *App) SettingsView(c *ui.Context) {
 }
 
 func (a *App) settingsSidebar(c *ui.Context, p *theme.Palette, mac bool) {
-	if w3On() {
-		return // w3_settings.go: the tab strip has the sections
-	}
 	s := &a.sw
 	// Magpie's side-nav: flat on the window's --bg, parted from the page by
 	// one hairline, the open section a white row (no floating card, no shadow).
@@ -585,7 +582,9 @@ func (a *App) settingsSidebar(c *ui.Context, p *theme.Palette, mac bool) {
 	card.Children(func() {
 		// The main window's title strip height: at 39 the search field sat
 		// 7pt under the traffic lights ("这个间距太小了").
-		drag := ui.Row(c).Height(topBarH).Shrink(0).DragWindow().Justify(ui.End).AlignItems(ui.Center).Padding(0, sgStep12, 0, 0)
+		// Under a retro theme the title band spans the window over it, so
+		// the column starts under the band (Discord: Alex).
+		drag := ui.Row(c).Height(w3Num(topBarH, w3SettingsBandH()+sgStep10)).Shrink(0).DragWindow().Justify(ui.End).AlignItems(ui.Center).Padding(0, sgStep12, 0, 0)
 		if a.rcRemote() { // whose settings these are (rc_settings.go)
 			drag.Children(func() {
 				ui.Text(c, a.rcHostName()).FontSize(textXs).LineHeight(lhXs).FontWeight(500).
@@ -605,9 +604,10 @@ func (a *App) settingsSidebar(c *ui.Context, p *theme.Palette, mac bool) {
 					in.Focus()
 				}
 				a.settingsSearchInputKeys(in) // settings_search.go
-				if in.Focused() {
+				if in.Focused() && !w3On() {
 					in.Border(1, p.Ring).Shadow(0, 0, 0, 3, p.Ring.Alpha(0.22))
 				}
+				w3Field(in) // a sunken retro field
 				ui.Icon(c, siSearch).Size(swSearchIcon, swSearchIcon).TextColor(p.MutedForeground).Absolute().Left(sgStep8 + 1).Top((swSearchH - swSearchIcon) / 2).PassThrough()
 				if s.search != "" {
 					x := ui.ButtonBase(c).Absolute().Right(sgStep6).Top((swSearchH-swClearIcon)/2).Size(swClearIcon, swClearIcon).Label(i18n.T("common.clear", "Clear"))

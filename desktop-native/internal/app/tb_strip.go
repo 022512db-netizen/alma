@@ -54,9 +54,11 @@ func (a *App) hdcStripTools(c *ui.Context, p *theme.Palette, spacer, title ui.El
 }
 
 // tbStripOn tells whether the conversation's strip (breadcrumb, meta,
-// tools) is built: a thread open, outside retro themes and Quick Chat.
+// tools) is built: a thread open, outside Quick Chat. Under a retro theme
+// it sits on the title band, as the default theme's sits in its title row
+// (Discord: Alex).
 func (a *App) tbStripOn() bool {
-	return a.current != "" && !w3On() && !a.qwQuickChat()
+	return a.current != "" && !a.qwQuickChat()
 }
 
 // tbStrip is the breadcrumb, the meta and the tools, in the title row
@@ -177,6 +179,13 @@ func (a *App) cvCrumb(c *ui.Context, p *theme.Palette, t *api.Thread) {
 		m1TitleDecorate(c, p, tt, t.ID, title, true, false) // m1_title.go: the pulse while it thinks, the caret
 		a.gwcRedact(tt, p.Foreground, gwcBar)
 	})
+	// A right click on the title opens the thread's menu, as on its row
+	// in the sidebar: Rename, Regenerate title… (Discord: lxcontract).
+	if !pers && row.RightClicked() {
+		b := row.Bounds()
+		x, y, _ := row.PointerPosition()
+		a.sbOpenMenu(t.ID, b.X+x, b.Y+y)
+	}
 }
 
 // tbTools is the dock's tools while it is closed: one icon button a tab,
