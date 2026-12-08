@@ -127,7 +127,7 @@ struct ScreenQuickRow<Field: View>: View {
                     .truncationMode(.head)
                     .padding(.horizontal, 14)
                     .frame(height: 32)
-                    .floatingChrome(Capsule(), interactive: false, clear: true)
+                    .quickGlass()
                     .accessibilityIdentifier("screen.composing")
             }
             row
@@ -464,11 +464,18 @@ struct ScreenEndSwitch: View {
     }
 }
 
+private let quickGlassBackdrop = Color(red: 0x14 / 255, green: 0x14 / 255, blue: 0x18 / 255)
+
 extension View {
-    /// One piece of the row's glass: clear, so the picture under it reads
-    /// through, as Yosei's over a light page and a dark one alike.
+    /// One piece of dark frosted glass over the remote screen: matches Android's
+    /// dark `quickGlass` so white and light-grey labels (quick keys, game pad,
+    /// controller chip) stay crisp and evenly dark over light-mode desktops
+    /// instead of washing out to `#C8C8C8` (iOS 26 `.clear.tint` attenuates low
+    /// dark alphas over bright video).
     func quickGlass<S: Shape>(_ shape: S) -> some View {
-        floatingChrome(shape, tint: Color.black.opacity(0.28), interactive: false, clear: true)
+        background(quickGlassBackdrop.opacity(0.76), in: shape)
+            .floatingChrome(shape, interactive: false, clear: true)
+            .environment(\.colorScheme, .dark)
     }
 
     func quickGlass() -> some View { quickGlass(Capsule()) }

@@ -84,6 +84,11 @@ final class ScreenHeldKeys {
 
 // MARK: - On-screen keys
 
+// Secondary glyphs (↑↓←→/WASD chip, unlit D-pad chevrons) use foreground2
+// (#B9B9C1) instead of mutedForeground (#8B8B94) so they stay crisp on dark
+// frosted glass over light-mode desktops (matching ScreenSessionSheet).
+private let gameSecondaryInk = Theme.Palette.foreground2
+
 /// The pad over the picture: a D-pad bottom left, buttons bottom right.
 struct ScreenGamePad: View {
     let live: ScreenLiveModel
@@ -102,7 +107,7 @@ struct ScreenGamePad: View {
                 } label: {
                     Text(arrows == .arrows ? "↑↓←→" : "WASD")
                         .font(.caption2.weight(.semibold))
-                        .foregroundStyle(Theme.Text.secondary)
+                        .foregroundStyle(gameSecondaryInk)
                         .padding(.horizontal, 10)
                         .frame(height: 26)
                         .contentShape(Capsule())
@@ -148,8 +153,8 @@ private struct ScreenGameButton: View {
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(Theme.Text.primary)
             .frame(width: wide ? 132 : 60, height: 60)
-            .background(Color.white.opacity(down ? 0.24 : 0), in: Capsule())
             .quickGlass()
+            .overlay(Capsule().fill(Color.white.opacity(down ? 0.24 : 0)).allowsHitTesting(false))
             .scaleEffect(down ? 0.94 : 1)
             .animation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.12), value: down)
             .contentShape(Capsule())
@@ -183,11 +188,11 @@ private struct ScreenGameDPad: View {
             ForEach(Array(["chevron.up", "chevron.right", "chevron.down", "chevron.left"].enumerated()), id: \.offset) { i, s in
                 Image(systemName: s)
                     .font(.footnote.weight(.bold))
-                    .foregroundStyle(lit(i) ? Theme.Text.primary : Theme.Text.secondary)
+                    .foregroundStyle(lit(i) ? Theme.Text.primary : gameSecondaryInk)
                     .offset(x: [0, 1, 0, -1][i] * side * 0.33, y: [-1, 0, 1, 0][i] * side * 0.33)
             }
             Circle()
-                .fill(Color.white.opacity(lean == nil ? 0.1 : 0.28))
+                .fill(Color.white.opacity(lean == nil ? 0.20 : 0.38))
                 .frame(width: 44, height: 44)
                 .offset(x: (lean?.x ?? 0) * side * 0.22, y: (lean?.y ?? 0) * side * 0.22)
                 .animation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.12), value: lean)
@@ -205,6 +210,7 @@ private struct ScreenGameDPad: View {
                 lean = nil
                 onKeys([])
             })
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel("Direction pad")
         .accessibilityIdentifier("screen.game.dpad")
     }
@@ -319,6 +325,7 @@ struct ScreenGameControllerChip: View {
         .padding(.horizontal, 14)
         .frame(height: 32)
         .quickGlass()
+        .accessibilityElement(children: .combine)
         .accessibilityIdentifier("screen.game.controller")
     }
 }

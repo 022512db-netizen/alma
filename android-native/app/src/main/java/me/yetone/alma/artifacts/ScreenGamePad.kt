@@ -118,6 +118,8 @@ class ScreenHeldKeys(private val send: (String, Boolean) -> Unit) {
     }
 }
 
+private val GameSecondaryInk: Color @Composable get() = Theme.P.fg2.value
+
 /** The pad over the picture: a D-pad bottom left, buttons bottom right. */
 @Composable
 fun ScreenGamePad(live: ScreenLiveModel, modifier: Modifier = Modifier) {
@@ -133,7 +135,7 @@ fun ScreenGamePad(live: ScreenLiveModel, modifier: Modifier = Modifier) {
                     ScreenGameMode.toggleArrows()
                 }.padding(horizontal = 10.dp).testTag("screen.game.arrows"),
                 contentAlignment = Alignment.Center,
-            ) { T(if (wasd) "WASD" else "↑↓←→", IosFont.caption2.semibold, Theme.Text.secondary) }
+            ) { T(if (wasd) "WASD" else "↑↓←→", IosFont.caption2.semibold, GameSecondaryInk) }
             GameDPad(wasd) { held.set("dpad", it) }
         }
         Spacer(Modifier.weight(1f))
@@ -211,13 +213,13 @@ private fun GameDPad(wasd: Boolean, onKeys: (Set<String>) -> Unit) {
     ) {
         val lit = lean?.let { ScreenHeldKeys.dpadKeys(it.x * 40, it.y * 40, 10f, false) } ?: emptySet()
         listOf("up" to Offset(0f, -1f), "right" to Offset(1f, 0f), "down" to Offset(0f, 1f), "left" to Offset(-1f, 0f)).forEach { (k, o) ->
-            Sym("chevron.$k", IosFont.footnote.semibold, if (k in lit) Theme.Text.primary else Theme.Text.secondary,
+            Sym("chevron.$k", IosFont.footnote.semibold, if (k in lit) Theme.Text.primary else GameSecondaryInk,
                 Modifier.offset(x = side * 0.33f * o.x, y = side * 0.33f * o.y))
         }
         val l = lean ?: Offset.Zero
         Box(
             Modifier.offset(x = side * 0.22f * l.x, y = side * 0.22f * l.y).size(44.dp).clip(CircleShape)
-                .background(Color.White.copy(alpha = if (lean == null) 0.1f else 0.28f)),
+                .background(Color.White.copy(alpha = if (lean == null) 0.20f else 0.38f)),
         )
     }
 }

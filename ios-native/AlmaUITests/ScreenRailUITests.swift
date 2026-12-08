@@ -17,11 +17,11 @@ final class ScreenRailUITests: XCTestCase {
             .write(to: URL(fileURLWithPath: dir).appendingPathComponent("rail-\(name).png"))
     }
 
-    private func launch(side: Int?, manyApps: Bool = false, lightBg: Bool = false) -> XCUIApplication {
+    private func launch(side: Int?, manyApps: Bool = false, lightBg: Bool = false, trackpad: Bool = true) -> XCUIApplication {
         XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication()
         var env = ["ALMA_DEV_NO_SAFE_MODE": "1", "ALMA_DEV_SCREEN_FULL": "1", "ALMA_DEV_SCREEN_WINDOWS": "window",
-                   "ALMA_DEV_SCREEN_PHONE_DISPLAY": "1", "ALMA_DEV_SCREEN_MOUSE": "cursor"]
+                   "ALMA_DEV_SCREEN_PHONE_DISPLAY": "1", "ALMA_DEV_SCREEN_MOUSE": trackpad ? "cursor" : "touch"]
         if let side { env["ALMA_DEV_SCREEN_SIDE_BAR"] = "\(side)" }
         if manyApps { env["ALMA_DEV_SCREEN_MANY_APPS"] = "1" }
         if lightBg {
@@ -31,6 +31,7 @@ final class ScreenRailUITests: XCTestCase {
         app.launchEnvironment = env
         app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-screen.fitPhone", "YES",
                                 "-screen.mouseHintSeen", "YES", "-screen.touchHintSeen", "YES"]
+        if !trackpad { app.launchArguments += ["-screen.trackpad", "NO"] }
         app.launch()
         XCTAssertTrue(app.otherElements["screen.stage"].firstMatch.waitForExistence(timeout: 30), "no stage")
         sleep(3)
@@ -244,6 +245,89 @@ final class ScreenRailUITests: XCTestCase {
         app.buttons["screen.session.settings"].firstMatch.tap()
         sleep(1)
         save("session-settings-light")
+        app.terminate()
+    }
+
+    /// Median luma in `rect`: measures the glass backing without bright foreground glyphs skewing the average.
+    private func medianLuma(_ shot: UIImage, in rect: CGRect) -> Double {
+        guard let cg = shot.cgImage else { return -1 }
+        let sx = CGFloat(cg.width) / shot.size.width
+        let sy = CGFloat(cg.height) / shot.size.height
+        let px = CGRect(x: rect.minX * sx, y: rect.minY * sy, width: max(1, rect.width * sx), height: max(1, rect.height * sy))
+            .integral.intersection(CGRect(x: 0, y: 0, width: cg.width, height: cg.height))
+        guard let crop = cg.cropping(to: px), let data = crop.dataProvider?.data,
+              let ptr = CFDataGetBytePtr(data) else { return -1 }
+        let bpp = max(4, crop.bitsPerPixel / 8)
+        let bpr = crop.bytesPerRow
+        var samples: [Double] = []
+        samples.reserveCapacity((crop.height / 2) * (crop.width / 2))
+        for y in stride(from: 0, to: crop.height, by: 2) {
+            for x in stride(from: 0, to: crop.width, by: 2) {
+                let o = y * bpr + x * bpp
+                let r = Double(ptr[o]) / 255.0
+                let g = Double(ptr[o + 1]) / 255.0
+                let b = Double(ptr[o + 2]) / 255.0
+                samples.append(0.2126 * r + 0.7152 * g + 0.0722 * b)
+            }
+        }
+        guard !samples.isEmpty else { return -1 }
+        samples.sort()
+        return samples[samples.count / 2]
+    }
+
+    /// Over a bright light-mode Mac desktop, quickGlass game overlays (the
+    /// D-pad, arrows toggle, Z/X/Space buttons, and "Connect a game controller"
+    /// pill) must stay dark frosted glass rather than washing out to #C8C8C8.
+    func testGameOverlaysStayDarkOverLightDesktop() {
+        let app = launch(side: 76, lightBg: true, trackpad: false)
+        let selectGame: (String) -> Void = { title in
+            let more = app.buttons["screen.more"].firstMatch
+            XCTAssertTrue(more.waitForExistence(timeout: 10), "no More")
+            more.tap()
+            let done = app.buttons["screen.session.done"].firstMatch
+            XCTAssertTrue(done.waitForExistence(timeout: 5), "no session sheet")
+            let games = app.descendants(matching: .any)["screen.session.games"].firstMatch
+            for _ in 0..<6 where !games.isHittable { app.swipeUp() }
+            let choice = games.buttons[title].firstMatch
+            XCTAssertTrue(choice.waitForExistence(timeout: 3), "no \(title) in Games")
+            choice.tap()
+            done.tap()
+            sleep(1)
+        }
+
+        selectGame("Keys")
+        let dpad = app.descendants(matching: .any)["screen.game.dpad"].firstMatch
+        XCTAssertTrue(dpad.waitForExistence(timeout: 5), "no game pad")
+        save("game-keys-light")
+        let keysShot = XCUIScreen.main.screenshot().image
+        let bgLuma = medianLuma(keysShot, in: CGRect(x: 16, y: 80, width: 64, height: 36))
+        XCTAssertGreaterThan(bgLuma, 0.75, "expected bright desktop, got \(bgLuma)")
+        let bottomBg = medianLuma(keysShot, in: CGRect(x: 155, y: 800, width: 32, height: 32))
+        XCTAssertGreaterThan(bottomBg, 0.75, "expected bright desktop behind game overlays, got \(bottomBg)")
+        for id in ["screen.game.arrows", "screen.game.dpad", "screen.game.z", "screen.game.x", "screen.game.space"] {
+            let f = app.descendants(matching: .any)[id].firstMatch.frame
+            XCTAssertFalse(f.isEmpty, "empty frame for \(id)")
+            let inset = f.insetBy(dx: f.width * 0.22, dy: f.height * 0.22)
+            let l = medianLuma(keysShot, in: inset)
+            XCTAssertLessThan(l, 0.40, "\(id) frame=\(f) washed out over light desktop: luma=\(l)")
+        }
+
+        selectGame("Controller")
+        // iOS 26 Simulator can auto-attach a synthetic MFi/Gamepad controller,
+        // hiding the "Connect a game controller" chip (`connected == nil`).
+        // ScreenGameControllerChip shares `.quickGlass()` with the pad above;
+        // still assert its luminance whenever no controller is attached.
+        let chip = app.descendants(matching: .any)["screen.game.controller"].firstMatch
+        if chip.waitForExistence(timeout: 3) {
+            save("game-controller-light")
+            let ctrlShot = XCUIScreen.main.screenshot().image
+            let cf = chip.frame
+            XCTAssertFalse(cf.isEmpty, "empty frame for controller chip")
+            let cl = medianLuma(ctrlShot, in: cf.insetBy(dx: 8, dy: 6))
+            XCTAssertLessThan(cl, 0.40, "controller chip frame=\(cf) washed out over light desktop: luma=\(cl)")
+        }
+
+        selectGame("Off")
         app.terminate()
     }
 }

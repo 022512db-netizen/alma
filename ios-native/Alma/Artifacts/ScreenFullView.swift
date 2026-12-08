@@ -292,6 +292,7 @@ struct ScreenFullView: View {
                     ScreenGameControllerChip(controller: gameController)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                         .padding(.bottom, 28)
+                        .padding(.trailing, railed ? ScreenRailMetrics.width + 12 : 0)
                         .allowsHitTesting(false)
                         .transition(.opacity)
                 default:
