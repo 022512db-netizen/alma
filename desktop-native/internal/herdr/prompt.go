@@ -309,6 +309,9 @@ func ParsePrompt(screen string) *PendingPrompt {
 			break
 		}
 	}
+	if !isMenu(raw, lines, best.start, best.end, best.options, best.submit != nil, p.Question) {
+		return parseBarePrompt(raw)
+	}
 	if q >= 0 {
 		p.Context = promptContext(whole, off+q)
 	}
@@ -334,6 +337,98 @@ func ParsePrompt(screen string) *PendingPrompt {
 		}
 	}
 	return p
+}
+
+// reQuestionHeader is agy's header over its question's choices: "Question
+// 1/2: Which color?".
+var reQuestionHeader = regexp.MustCompile(`^Question \d+/\d+\b`)
+
+// isMenu: the numbered list on rows start..end is a menu waiting on a key,
+// not a list the agent wrote. A list above the agent's own input box is the
+// transcript's, whatever else it shows: a dialog takes the input box's
+// place, and agy's answer that ended in "1. … 2. …" over its idle input box
+// read as a question (X: @Orz_C). Else it needs what only a menu has: a
+// cursor on a row, boxes to tick or a Submit row, the keys it takes under
+// it, a question header ("Question 1/1: …"), or nothing under it at all (it
+// holds the bottom of the screen, where the input box was). raw are the
+// rows as shown, lines the same frame-trimmed. As shared/lib/herdr/prompt.ts
+// isMenu.
+func isMenu(raw, lines []string, start, end int, options []PromptOption, submit bool, question *string) bool {
+	if InputBoxBelow(lines, end) {
+		return false
+	}
+	if submit {
+		return true
+	}
+	for _, o := range options {
+		if o.Selected || o.Checked != nil {
+			return true
+		}
+	}
+	if h := hintRow(raw); h > start && !underInputBox(raw, h) {
+		return true
+	}
+	if question != nil && reQuestionHeader.MatchString(*question) {
+		return true
+	}
+	for _, l := range lines[end+1:] {
+		if t := trimFrame(l); t != "" && !isRule(t) {
+			return false
+		}
+	}
+	return true
+}
+
+// isBoxEdge: a box's top or bottom edge, a rule or a rounded one.
+func isBoxEdge(t string) bool {
+	if isRule(t) {
+		return true
+	}
+	r := []rune(t)
+	return len(r) >= 3 && (r[0] == '╭' || r[0] == '╰') && (r[len(r)-1] == '╮' || r[len(r)-1] == '╯') && allIn(string(r[1:len(r)-1]), "─━")
+}
+
+// InputBoxBelow: the agent's input box shows below row end, a prompt row
+// (>, ❯, ›, empty or holding a placeholder or a draft) between two edges,
+// the bottom one within ten rows. A message sent earlier sits under a rule
+// too ("────\n> 帮我…"), but its text runs on with no rule closing it
+// before the next turn's, so only a prompt row with no numbered option on
+// it counts. As shared/lib/herdr/prompt.ts inputBoxBelow.
+func InputBoxBelow(lines []string, end int) bool {
+	t := make([]string, len(lines))
+	for i, l := range lines {
+		t[i] = trimFrame(l)
+	}
+	for i := end + 1; i < len(t); i++ {
+		if !isBoxEdge(t[i]) {
+			continue
+		}
+		j := i + 1
+		for j < len(t) && t[j] == "" {
+			j++
+		}
+		if j >= len(t) || !isPromptRow(t[j]) || rePromptOption.MatchString(t[j]) {
+			continue
+		}
+		for k := j + 1; k < len(t) && k-i <= 10; k++ {
+			if isBoxEdge(t[k]) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// isPromptRow: a row an input box's prompt starts, ">" or "❯" or "›" alone
+// or before a space.
+func isPromptRow(t string) bool {
+	for _, p := range []string{">", "❯", "›"} {
+		if rest, ok := strings.CutPrefix(t, p); ok {
+			r, _ := utf8.DecodeRuneInString(rest)
+			return rest == "" || unicode.IsSpace(r)
+		}
+	}
+	return false
 }
 
 func chatItoa(n int) string {

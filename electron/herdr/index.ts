@@ -88,7 +88,7 @@ import {
     type HerdrTaskWatch,
     type HerdrWatchOptions,
 } from './watch';
-import { parsePrompt } from '../../shared/lib/herdr/prompt';
+import { inputBoxShows, parsePrompt } from '../../shared/lib/herdr/prompt';
 import { snapshotSender } from './snapshotDelta';
 import { PhoneAlertGate } from './phone-alert-gate';
 import {
@@ -768,6 +768,12 @@ export class HerdrService {
             // no call of its waiting, asks nothing: herdr read its screen
             // wrong (the message sent last above its input box, X: @Orz_C).
             const agyBusy = !agyAsking && agyNow.busy && p.agent_status === 'blocked';
+            // A blocked agy with no call of its waiting whose screen ends in
+            // its input box asks nothing either: a dialog takes the input
+            // box's place. herdr calls agy blocked when its last answer ends
+            // in a numbered list, and the phone showed the list as choices
+            // to pick (X: @Orz_C).
+            const agyIdle = !agyAsking && !agyBusy && !agyNow.pending && this.agyBoxOnScreen(id, p);
             const asks = (claudeAsks || piAsks || agyAsking) && p.agent_status !== 'blocked';
             // herdr may have dropped pi's or omp's own "working" (see piTurnRuns).
             const runs = !asks && (agyBusy || this.piRunsByTranscript(id, p));
@@ -776,7 +782,7 @@ export class HerdrService {
             // except for agy's question, which hc doesn't know either.
             const kind = agyAsking
                 ? 'ask'
-                : !isCoreId(id) && !agyBusy && (asks || p.agent_status === 'blocked')
+                : !isCoreId(id) && !agyBusy && !agyIdle && (asks || p.agent_status === 'blocked')
                   ? claudeAsks
                       ? 'ask'
                       : 'approve'
@@ -788,7 +794,7 @@ export class HerdrService {
             const ompName = pane.agent === 'omp' ? ompTitle(raw.terminal_title_stripped, raw.foreground_cwd || raw.cwd) : null;
             const title = this.paneTurns.get(id, agy ?? (pane as unknown as PaneSession).agent_session?.value);
             const active = this.lastActiveMinute(id);
-            if (!title && !asks && !runs && !heldSession && !kind && !agy && !omp && !oc && ompName === null && !zz.overlay && active === undefined) return undefined;
+            if (!title && !asks && !runs && !agyIdle && !heldSession && !kind && !agy && !omp && !oc && ompName === null && !zz.overlay && active === undefined) return undefined;
             return {
                 ...(zz.overlay ?? {}),
                 ...(heldSession ? { agent_session: heldSession } : {}),
@@ -797,6 +803,7 @@ export class HerdrService {
                 ...(title ? { turn_title: title } : {}),
                 ...(asks ? { agent_status: 'blocked' } : {}),
                 ...(runs ? { agent_status: 'working' } : {}),
+                ...(agyIdle ? { agent_status: 'idle' } : {}),
                 ...(kind ? { blocked_kind: kind } : {}),
                 ...(agy ? { agent_session: { agent: 'agy', kind: 'id', value: agy } } : {}),
                 ...(omp ? { agent_session: omp } : {}),
@@ -1535,6 +1542,19 @@ export class HerdrService {
         if (pane?.agent === 'agy') {
             const t = this.agyTurnOf(change.pane_id, pane, this.agy.get(change.pane_id)?.id ?? pane.agent_session?.value);
             if (!t.asks && t.busy) return;
+            // Nor does one whose screen ends in its input box (agyBoxOnScreen):
+            // its turn is over, so it is told as finished.
+            if (change.to === 'blocked' && !t.asks && !t.pending) {
+                const text = await this.call('pane.read', { pane_id: change.pane_id, source: 'visible', format: 'text' }, 2_000)
+                    .then(r => (r as { read?: { text?: string } }).read?.text ?? '')
+                    .catch(() => '');
+                if (inputBoxShows(text)) {
+                    const title = await turnTitle;
+                    const snap = this.hub.currentSnapshot() as AlertSnapshot | null;
+                    send({ paneId: change.pane_id, ...alertText(change, snap, 'Finished', title), actions: 'done' });
+                    return;
+                }
+            }
         }
         // A yes/no question can be answered from the lock screen.
         const [prompt, title] = await Promise.all([
@@ -1646,6 +1666,42 @@ export class HerdrService {
                 .catch(() => {});
         }
         return seen?.asks ?? false;
+    }
+
+    /** What blocked agy panes' screens last said: whether they end in agy's input box. */
+    private readonly agyScreens = new Map<string, { at: number; box: boolean }>();
+
+    /**
+     * Whether an agy herdr calls blocked shows its input box at the bottom
+     * of its screen, so no approval or question is up: one takes the input
+     * box's place (inputBoxShows). herdr reads agy's screen with rules of its
+     * own, and a finished answer that ends in "1. … 2. …" reads as a choice
+     * to it. The screen is read in the background, at most every 2 s; a
+     * change sends the snapshot again.
+     */
+    private agyBoxOnScreen(id: string, p: PaneSession & { agent_status?: string | null }): boolean {
+        if (isCoreId(id) || p.agent !== 'agy' || p.agent_status !== 'blocked') {
+            this.agyScreens.delete(id);
+            return false;
+        }
+        const now = Date.now();
+        const seen = this.agyScreens.get(id);
+        if (!seen || seen.at <= now - 2_000) {
+            this.agyScreens.set(id, { at: now, box: seen?.box ?? false });
+            this.call('pane.read', { pane_id: id, source: 'visible', format: 'text' }, 3_000)
+                .then(r => {
+                    const box = inputBoxShows((r as { read?: { text?: string } }).read?.text ?? '');
+                    const e = this.agyScreens.get(id);
+                    if (!e) return;
+                    // herdr sends nothing new while agy stays blocked, so look again until it isn't.
+                    setTimeout(() => this.hub.redecorate(), 2_000).unref?.();
+                    if (e.box === box) return;
+                    e.box = box;
+                    this.hub.redecorate();
+                })
+                .catch(() => {});
+        }
+        return seen?.box ?? false;
     }
 
     /** The session file each local pi or omp pane's agent holds open (heldPiSession). */
@@ -1792,8 +1848,8 @@ export class HerdrService {
      * screen asks anything in. The transcript is read again only when it
      * changes; the hub's poll looks every 2 s.
      */
-    private agyTurnOf(id: string, p: PaneSession, session: string | undefined): { asks: boolean; busy: boolean } {
-        const none = { asks: false, busy: false };
+    private agyTurnOf(id: string, p: PaneSession, session: string | undefined): { asks: boolean; busy: boolean; pending: boolean } {
+        const none = { asks: false, busy: false, pending: false };
         if (p.agent !== 'agy' || !session || this.remoteAddress(id)) {
             this.agyTurns.delete(id);
             return none;
@@ -1818,7 +1874,8 @@ export class HerdrService {
             e.size = st.size;
             e.turn = agyTurn(tailLines(e.file));
         }
-        return { asks: e.turn?.asks === true, busy: transcriptBusy(e.turn, e.mtime, now) };
+        // A call of its waiting (an approval, a question) is on screen until answered.
+        return { asks: e.turn?.asks === true, busy: transcriptBusy(e.turn, e.mtime, now), pending: e.turn?.toolPending === true && now - e.mtime < 10 * 60_000 };
     }
 
     /** The agent session a pane is in, as the snapshot says: no file lookups. */

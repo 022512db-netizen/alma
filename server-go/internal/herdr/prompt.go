@@ -451,6 +451,7 @@ func parsePrompt(screen string) *pendingPrompt {
 	}
 	type found struct {
 		start   int
+		end     int
 		options []promptOption
 		submit  *submitAt
 	}
@@ -469,7 +470,7 @@ func parsePrompt(screen string) *pendingPrompt {
 			if anyBox {
 				submit = &submitAt{label: line[m[4]:m[5]], after: len(current), selected: m[2] >= 0}
 				if len(current) >= 2 {
-					best = &found{start, current, submit}
+					best = &found{start, i, current, submit}
 				}
 				continue
 			}
@@ -499,7 +500,7 @@ func parsePrompt(screen string) *pendingPrompt {
 		copy(next, current)
 		current = append(next, promptOption{number: n, label: label, selected: m[2] >= 0, checked: checked})
 		if len(current) >= 2 {
-			best = &found{start, current, submit}
+			best = &found{start, i, current, submit}
 		}
 	}
 	if best == nil {
@@ -513,6 +514,9 @@ func parsePrompt(screen string) *pendingPrompt {
 			p.question = &q
 			break
 		}
+	}
+	if !isMenu(raw, lines, best.start, best.end, best.options, best.submit != nil, p.question) {
+		return trustChoice(lines)
 	}
 	if p.question != nil {
 		q := -1
@@ -546,6 +550,134 @@ func parsePrompt(screen string) *pendingPrompt {
 		}
 	}
 	return p
+}
+
+// questionHeaderRe is QUESTION_HEADER: agy's "Question 1/2: Which color?".
+var questionHeaderRe = regexp.MustCompile(`^Question [0-9]+/[0-9]+\b`)
+
+// isMenu is isMenu: whether the numbered list on rows start..end is a menu
+// waiting on a key, not a list the agent wrote (X: @Orz_C).
+func isMenu(raw, lines []string, start, end int, options []promptOption, submit bool, question *string) bool {
+	if inputBoxBelow(lines, end) {
+		return false
+	}
+	if submit {
+		return true
+	}
+	for _, o := range options {
+		if o.selected || o.checked != nil {
+			return true
+		}
+	}
+	if h := hintRow(raw); h > start && !underInputBox(raw, h) {
+		return true
+	}
+	if question != nil && questionHeaderRe.MatchString(*question) {
+		return true
+	}
+	for _, l := range lines[end+1:] {
+		if l != "" && !isRule(l) {
+			return false
+		}
+	}
+	return true
+}
+
+// isRule: three or more of ─━═ and nothing else.
+func isRule(t string) bool { return utf8.RuneCountInString(t) >= 3 && allIn(t, "─━═") }
+
+// isBoxEdge is isBoxEdge: a rule, or a rounded box's top or bottom edge.
+func isBoxEdge(t string) bool {
+	if isRule(t) {
+		return true
+	}
+	r := []rune(t)
+	return len(r) >= 3 && (r[0] == '╭' || r[0] == '╰') && (r[len(r)-1] == '╮' || r[len(r)-1] == '╯') && allIn(string(r[1:len(r)-1]), "─━")
+}
+
+var promptRowRe = regexp.MustCompile(`^[>❯›](` + jsS + `|$)`)
+
+// inputBoxBelow is inputBoxBelow: the agent's input box shows below row end.
+func inputBoxBelow(lines []string, end int) bool {
+	t := make([]string, len(lines))
+	for i, l := range lines {
+		t[i] = strings.TrimFunc(l, isFrame)
+	}
+	for i := end + 1; i < len(t); i++ {
+		if !isBoxEdge(t[i]) {
+			continue
+		}
+		j := i + 1
+		for j < len(t) && t[j] == "" {
+			j++
+		}
+		if j >= len(t) || !promptRowRe.MatchString(t[j]) || optionRe.MatchString(t[j]) {
+			continue
+		}
+		for k := j + 1; k < len(t) && k-i <= 10; k++ {
+			if isBoxEdge(t[k]) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// agyTaskRe is AGY_TASK: a row of agy's background tasks.
+var agyTaskRe = regexp.MustCompile(`^[●○◉◌•]` + jsS + `*\[[0-9]{1,2}:[0-9]{2}(:[0-9]{2})?\]` + jsS)
+
+// underInputBox is underInputBox: the hint row h is the footer of the
+// agent's input box.
+func underInputBox(lines []string, h int) bool {
+	trim := func(s string) string { return strings.TrimFunc(s, isFrame) }
+	bottom := -1
+	if strings.HasPrefix(trim(lines[h]), "───") {
+		bottom = h
+	} else {
+		for i, seen := h-1, 0; i >= 0 && seen < 3; i-- {
+			t := trim(lines[i])
+			if t == "" {
+				continue
+			}
+			seen++
+			if isRule(t) {
+				bottom = i
+				break
+			}
+		}
+	}
+	for panels := 0; bottom >= 0 && panels < 3; panels++ {
+		top := -1
+		for i := bottom - 1; i >= 0 && bottom-i <= 10; i-- {
+			if isRule(trim(lines[i])) {
+				top = i
+				break
+			}
+		}
+		if top < 0 {
+			return false
+		}
+		tasks := false
+		for j := top + 1; j < bottom; j++ {
+			t := trim(lines[j])
+			if t == "" {
+				continue
+			}
+			if agyTaskRe.MatchString(t) {
+				tasks = true
+				continue
+			}
+			if tasks {
+				return false
+			}
+			return strings.HasPrefix(t, ">") || strings.HasPrefix(t, "❯") || strings.HasPrefix(t, "›")
+		}
+		if !tasks {
+			return false
+		}
+		bottom = top
+	}
+	return false
 }
 
 // hintRow is the last line that gives the dialog's keys, among the last six

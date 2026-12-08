@@ -30,10 +30,16 @@ func TestHcNoteIsNoDialog(t *testing.T) {
 	if p := ParsePrompt(hcNoteScreen); p != nil {
 		t.Errorf("an hc note's list read as a question: %+v", p)
 	}
-	// Without the marks it is a dialog: the test reads what it means to.
-	bare := strings.NewReplacer("<hc>", "", "</hc>", "").Replace(hcNoteScreen)
+	// Without the marks, in the input box's place where a dialog stands, it
+	// is a dialog: the test reads what it means to.
+	unmarked := strings.NewReplacer("<hc>", "", "</hc>", "").Replace(hcNoteScreen)
+	bare := strings.TrimSuffix(unmarked, "────────────────────────────────────────\n❯ \n────────────────────────────────────────\n")
 	if !ScreenDialog(bare) || ParsePrompt(bare) == nil {
 		t.Fatal("the screen without hc marks should read as a dialog")
+	}
+	// Left above the input box, it is the transcript's (X: @Orz_C).
+	if ScreenDialog(unmarked) || ParsePrompt(unmarked) != nil {
+		t.Error("a list above the input box read as a dialog")
 	}
 }
 

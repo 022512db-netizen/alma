@@ -23,9 +23,14 @@ describe('HERDR Core notes', () => {
     it('are no dialog', () => {
         expect(waitsOnPerson(screen)).toBe(false);
         expect(parsePrompt(screen)).toBeNull();
-        const bare = screen.replace('<hc>', '').replace('</hc>', '');
+        // The same rows unquoted, where a dialog stands: in the input box's place.
+        const bare = screen.replace('<hc>', '').replace('</hc>', '').replace(/─+\n❯ \n─+\n$/, '');
         expect(waitsOnPerson(bare)).toBe(true);
         expect(parsePrompt(bare)).not.toBeNull();
+        // Left above the input box, they are the transcript's (X: @Orz_C).
+        const above = screen.replace('<hc>', '').replace('</hc>', '');
+        expect(waitsOnPerson(above)).toBe(false);
+        expect(parsePrompt(above)).toBeNull();
     });
 
     it('end at the input box when cut off', () => {

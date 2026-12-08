@@ -133,7 +133,7 @@ export function parsePrompt(screen: string): PendingPrompt | null {
     }
     const lines = raw.map(l => l.replace(FRAME, ''));
     type Submit = { label: string; after: number; selected: boolean };
-    let best: { start: number; options: PromptOption[]; submit: Submit | null } | null = null;
+    let best: { start: number; end: number; options: PromptOption[]; submit: Submit | null } | null = null;
     let current: PromptOption[] = [];
     let submit: Submit | null = null;
     let start = 0;
@@ -141,7 +141,7 @@ export function parsePrompt(screen: string): PendingPrompt | null {
         const close = CLOSING.exec(line);
         if (close && current.length && current.some(o => o.checked !== null)) {
             submit = { label: close[2], after: current.length, selected: close[1] !== undefined };
-            if (current.length >= 2) best = { start, options: current, submit };
+            if (current.length >= 2) best = { start, end: i, options: current, submit };
             return;
         }
         const m = OPTION.exec(line);
@@ -164,12 +164,12 @@ export function parsePrompt(screen: string): PendingPrompt | null {
             label = label.slice(box[0].length);
         }
         current = [...current, { number: n, label, selected: m[1] !== undefined, checked }];
-        if (current.length >= 2) best = { start, options: current, submit };
+        if (current.length >= 2) best = { start, end: i, options: current, submit };
     });
-    const found = best as { start: number; options: PromptOption[]; submit: Submit | null } | null;
-    if (!found) return trustChoice(lines);
-    const above = lines.slice(0, found.start);
+    const found = best as { start: number; end: number; options: PromptOption[]; submit: Submit | null } | null;
+    const above = found ? lines.slice(0, found.start) : [];
     const question = [...above].reverse().find(l => l !== '' && ![...l].every(c => '─━═╭╮╰╯'.includes(c))) ?? null;
+    if (!found || !isMenu(raw, lines, found, question)) return trustChoice(lines);
     const prompt: PendingPrompt = { question, options: found.options, context: null, submit: null, cursor: null };
     const q = question === null ? -1 : above.lastIndexOf(question);
     if (q >= 0) prompt.context = promptContext(whole, off + q);
@@ -182,6 +182,125 @@ export function parsePrompt(screen: string): PendingPrompt | null {
         if (i >= 0) prompt.cursor = rowOfOption(prompt, i);
     }
     return prompt;
+}
+
+/**
+ * Whether a numbered list is a menu waiting on a key, not a list the agent wrote. A list above the agent's
+ * own input box is the transcript's, whatever else it shows: a dialog takes the input box's place, and
+ * agy's answer that ended in "1. … 2. …" over its idle input box read as a question (X: @Orz_C). Else it
+ * needs what only a menu has: a cursor on a row, boxes to tick or a Submit row, the keys it takes under
+ * it, a question header ("Question 1/1: …"), or nothing under it at all (it holds the bottom of the screen,
+ * where the input box was). As desktop-native's herdr.isMenu.
+ */
+function isMenu(raw: string[], lines: string[], list: { start: number; end: number; options: PromptOption[]; submit: unknown }, question: string | null): boolean {
+    if (inputBoxBelow(lines, list.end)) return false;
+    if (list.submit || list.options.some(o => o.selected || o.checked !== null)) return true;
+    const h = hintRow(raw);
+    if (h > list.start && !underInputBox(raw, h)) return true;
+    if (question !== null && QUESTION_HEADER.test(question)) return true;
+    return lines.slice(list.end + 1).every(l => !l || isRule(l));
+}
+
+/** agy's header over its question's choices: "Question 1/2: Which color?". */
+const QUESTION_HEADER = /^Question \d+\/\d+\b/;
+
+const isRule = (t: string) => [...t].length >= 3 && /^[─━═]+$/.test(t);
+const isBoxEdge = (t: string) => isRule(t) || /^[╭╰][─━]+[╮╯]$/.test(t);
+const PROMPT_ROW = /^[>❯›](\s|$)/u;
+
+/**
+ * Whether the agent's input box shows below row `end`: a prompt row (`>`, `❯`, `›`, empty or holding a
+ * placeholder or a draft) between two edges, the bottom one within ten rows.
+ * A message sent earlier sits under a rule too ("────\n> 帮我…"), but its own text runs on with no rule
+ * to close it before the next turn's rule further down, so only a prompt row with no numbered option on
+ * it counts.
+ */
+export function inputBoxBelow(lines: string[], end: number): boolean {
+    lines = lines.map(l => l.replace(FRAME, ''));
+    for (let i = end + 1; i < lines.length; i++) {
+        if (!isBoxEdge(lines[i])) continue;
+        let j = i + 1;
+        while (j < lines.length && !lines[j]) j++;
+        if (j >= lines.length || !PROMPT_ROW.test(lines[j]) || OPTION.test(lines[j])) continue;
+        for (let k = j + 1; k < lines.length && k - i <= 10; k++) if (isBoxEdge(lines[k])) return true;
+    }
+    return false;
+}
+
+/** A row of agy's background tasks: "● [22:47:17] sleep 40 running". */
+const AGY_TASK = /^[●○◉◌•]\s*\[\d{1,2}:\d{2}(:\d{2})?\]\s/;
+
+/**
+ * Whether the hint row h is the footer of the agent's input box: a prompt (> or ❯) between two rules right
+ * above it, or the box's bottom edge itself ("──── esc to cancel"). Antigravity (agy) says "esc to cancel"
+ * there all through a turn, and the message sent last ("> 测试…") sits above it like a cursor on a list:
+ * the pane read as blocked on a question while it worked (X: @Orz_C). A dialog takes the input box's
+ * place. desktop-native's herdr underInputBox.
+ */
+export function underInputBox(lines: string[], h: number): boolean {
+    const trim = (s: string) => s.replace(FRAME, '');
+    let bottom = -1;
+    if (trim(lines[h]).startsWith('───')) bottom = h;
+    else {
+        for (let i = h - 1, seen = 0; i >= 0 && seen < 3; i--) {
+            const t = trim(lines[i]);
+            if (!t) continue;
+            seen++;
+            if (isRule(t)) {
+                bottom = i;
+                break;
+            }
+        }
+    }
+    // agy draws its background tasks in a panel of their own between the input box and the footer
+    // ("● [22:47:17] sleep 40 running"): the box is the next one up (X: @Orz_C, two cron tasks running).
+    for (let panels = 0; bottom >= 0 && panels < 3; panels++) {
+        let top = -1;
+        for (let i = bottom - 1; i >= 0 && bottom - i <= 10; i--) {
+            if (isRule(trim(lines[i]))) {
+                top = i;
+                break;
+            }
+        }
+        if (top < 0) return false;
+        let tasks = false;
+        for (let j = top + 1; j < bottom; j++) {
+            const t = trim(lines[j]);
+            if (!t) continue;
+            if (AGY_TASK.test(t)) {
+                tasks = true;
+                continue;
+            }
+            if (tasks) return false;
+            return t.startsWith('>') || t.startsWith('❯') || t.startsWith('›');
+        }
+        if (!tasks) return false;
+        bottom = top;
+    }
+    return false;
+}
+
+/** agy's footer when it gives no keys: "? for shortcuts", or "Press up to edit queued messages" while a message waits. */
+const AGY_FOOTER = /^(\? for shortcuts|Press up to edit queued messages)\b/;
+
+/**
+ * Whether the screen ends in the agent's input box, its footer under it ("esc to cancel" while agy works,
+ * "? for shortcuts" when it is idle): no dialog is up then, since one takes the input box's place. herdr
+ * calls idle agy blocked when its last answer ends in a numbered list (X: @Orz_C). As desktop-native's
+ * herdr.InputBoxShows.
+ */
+export function inputBoxShows(screen: string): boolean {
+    const lines = blankHcNotes(screen.split(/\r?\n/));
+    let h = hintRow(lines);
+    if (h < 0) {
+        for (let i = lines.length - 1; i >= 0; i--) {
+            const t = lines[i].replace(FRAME, '');
+            if (!t) continue;
+            if (AGY_FOOTER.test(t)) h = i;
+            break;
+        }
+    }
+    return h >= 0 && underInputBox(lines, h);
 }
 
 const TRUST_OPTION = /^([❯›>]\s*)?((?:Yes|No)\b.*)$/u;

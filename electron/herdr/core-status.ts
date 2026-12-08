@@ -1,5 +1,5 @@
 import fs from 'fs';
-import { blankHcNotes } from '../../shared/lib/herdr/prompt';
+import { blankHcNotes, inputBoxBelow, underInputBox } from '../../shared/lib/herdr/prompt';
 
 /**
  * An agent's turn as its own transcript tells it, for terminals hc reports
@@ -283,10 +283,12 @@ function numberedApproval(screen: string): boolean {
         return m?.[1] === '1' && /^(Yes|Allow|Approve|Proceed)\b/i.test(m[2]);
     });
     if (yes < 0) return false;
-    return bottom.slice(yes + 1).some(r => {
-        const m = OPTION.exec(r);
+    const no = bottom.findIndex((r, i) => {
+        const m = i > yes && OPTION.exec(r);
         return !!m && /^(No|Deny|Reject|Cancel)\b/i.test(m[2]);
     });
+    // Choices above the agent's input box are the transcript's, a dialog takes the box's place (X: @Orz_C).
+    return no > yes && !inputBoxBelow(bottom, no);
 }
 
 // The keys under a list drawn without numbers, in Claude Code's words and
@@ -323,7 +325,8 @@ export function showsChoice(screen: string): boolean {
             break;
         }
     }
-    if (hint < 0 || underInputBox(raw, hint)) return false;
+    // Keys above the agent's input box are no dialog's: a dialog takes the box's place.
+    if (hint < 0 || underInputBox(raw, hint) || inputBoxBelow(raw, hint)) return false;
     for (let i = hint - 1; i >= 0 && hint - i <= 24; i--) {
         const line = stripFrameLeft(raw[i]);
         const m = CHOICE_CURSOR.exec(line);
@@ -360,63 +363,6 @@ export function showsChoice(screen: string): boolean {
     }
     return false;
 }
-
-/**
- * Whether the hint row h is the footer of the agent's input box: a prompt
- * (> or ❯) between two rules right above it, or the box's bottom edge
- * itself ("──── esc to cancel"). Antigravity (agy) says "esc to cancel"
- * there all through a turn, and the message sent last ("> 测试…") sits
- * above it like a cursor on a list: the pane read as blocked on a question
- * while it worked (X: @Orz_C). A dialog takes the input box's place.
- * desktop-native's herdr underInputBox.
- */
-function underInputBox(lines: string[], h: number): boolean {
-    const trim = (s: string) => s.replace(FRAME, '');
-    const isRule = (t: string) => [...t].length >= 3 && /^[─━═]+$/.test(t);
-    let bottom = -1;
-    if (trim(lines[h]).startsWith('───')) bottom = h;
-    else {
-        for (let i = h - 1, seen = 0; i >= 0 && seen < 3; i--) {
-            const t = trim(lines[i]);
-            if (!t) continue;
-            seen++;
-            if (isRule(t)) {
-                bottom = i;
-                break;
-            }
-        }
-    }
-    // agy draws its background tasks in a panel of their own between the
-    // input box and the footer ("● [22:47:17] sleep 40 running"): the box is
-    // the next one up (X: @Orz_C, two cron tasks running).
-    for (let panels = 0; bottom >= 0 && panels < 3; panels++) {
-        let top = -1;
-        for (let i = bottom - 1; i >= 0 && bottom - i <= 10; i--) {
-            if (isRule(trim(lines[i]))) {
-                top = i;
-                break;
-            }
-        }
-        if (top < 0) return false;
-        let tasks = false;
-        for (let j = top + 1; j < bottom; j++) {
-            const t = trim(lines[j]);
-            if (!t) continue;
-            if (AGY_TASK.test(t)) {
-                tasks = true;
-                continue;
-            }
-            if (tasks) return false;
-            return t.startsWith('>') || t.startsWith('❯') || t.startsWith('›');
-        }
-        if (!tasks) return false;
-        bottom = top;
-    }
-    return false;
-}
-
-/** A row of agy's background tasks: "● [22:47:17] sleep 40 running". */
-const AGY_TASK = /^[●○◉◌•]\s*\[\d{1,2}:\d{2}(:\d{2})?\]\s/;
 
 const RULE = /^\s*─{3,}/;
 

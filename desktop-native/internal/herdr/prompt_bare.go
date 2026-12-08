@@ -43,7 +43,8 @@ var (
 func ScreenDialog(screen string) bool {
 	lines := blankHcNotes(strings.Split(PromptStripAnsi(screen), "\n"))
 	h := hintRow(lines)
-	return h >= 0 && !underInputBox(lines, h)
+	// Keys above the input box are the transcript's: a dialog takes its place.
+	return h >= 0 && !underInputBox(lines, h) && !InputBoxBelow(lines, h)
 }
 
 // InputBoxShows: the screen ends in the agent's input box, its keys under
@@ -184,7 +185,7 @@ func parseBareAt(raw []string) (*PendingPrompt, int) {
 	// cancel" all through a turn, with the message sent last ("> 测试…")
 	// above the box like a cursor on a list, and what it printed after
 	// that as the list (X: @Orz_C).
-	if h < 0 || underInputBox(raw, h) {
+	if h < 0 || underInputBox(raw, h) || InputBoxBelow(raw, h) {
 		return nil, -1
 	}
 	// The row the cursor is on, the nearest one above the hints.

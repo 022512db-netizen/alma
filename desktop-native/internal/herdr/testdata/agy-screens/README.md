@@ -1,0 +1,13 @@
+Antigravity CLI (agy) screens as a herdr pane's text (`pane.read`, source
+visible), captured from agy 1.5.25 in tmux on 2026-12-08. The banner on top is
+left out, and rules wider than 80 columns are cut to 80.
+
+- `idle-list`: agy idle, its last answer ending in a numbered list, the input
+  box under it. herdr calls this pane blocked; it asks nothing.
+- `approval`: agy's "Run this command?" with four numbered choices, the cursor
+  on the first, and keys under them. The input box is gone.
+- `question`: agy's ask_question ("Question 1/1: …"), choices and keys.
+- `report-2026-12-08-idle-list`: modelled on the 2026-12-08 report (X:
+  @Orz_C): idle after "Conversation compacted", the answer ending in "1. 已更新
+  … 2. 已通过 hc send …" with sub-bullets, in a 60-column pane. The phone showed
+  the two items as choices to pick.
