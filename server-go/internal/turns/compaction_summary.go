@@ -32,6 +32,9 @@ const summaryRequestTimeoutMs = "300000"
 // as getAIModel does; withUsageTracking's row comes from r.UsageTracking.
 func (t *turn) compactionSummarizer(sink SSEDebugSink) compactSummarizer {
 	p := t.p
+	if !p.CompactSummaryInGo && t.nodeLess() {
+		return t.nodeLessSummarizer()
+	}
 	if !p.CompactSummaryInGo || p.ACP != nil || p.Plugin != nil || t.r.Model == nil || t.r.UsageTracking == nil || t.r.Fetch == nil ||
 		os.Getenv("ALMA_NODE_COMPACT_SUMMARY") == "1" || os.Getenv("ALMA_NODE_COMPACT") == "1" {
 		return nil
@@ -44,6 +47,29 @@ func (t *turn) compactionSummarizer(sink SSEDebugSink) compactSummarizer {
 		}
 		threadID := p.ThreadID
 		return generateSummaryText(ctx, r.UsageTracking(m, "tool", p.ProviderID+":"+p.ModelID, &threadID), req)
+	}
+}
+
+// nodeLessSummarizer is the summary call of a Node-less turn whose summary
+// model (settings.chat.autoCompact.summaryModel) is not the turn's: no Node
+// could make it, so it is made on the model the pre-send compaction builds
+// (presendInGo's summary, planCompactFrom). nil: there is none.
+func (t *turn) nodeLessSummarizer() compactSummarizer {
+	sm := t.summaryModel
+	r := t.r
+	if sm == nil || sm.Provider == nil || sm.ProviderID == "" || sm.ModelID == "" || r.UsageTracking == nil || r.Fetch == nil ||
+		os.Getenv("ALMA_NODE_COMPACT_SUMMARY") == "1" || os.Getenv("ALMA_NODE_COMPACT") == "1" {
+		return nil
+	}
+	threadID := t.p.ThreadID
+	return func(ctx context.Context, req compaction.Request) (string, error) {
+		m, err := r.dbModelWith(&nodebridge.TurnPrepareResponse{ThreadID: threadID, ProviderID: sm.ProviderID, ModelID: sm.ModelID, Provider: sm.Provider,
+			AihubmixResponses: sm.AihubmixResponses}, r.Fetch, func(string, string) string { return "" })
+		if err != nil {
+			return "", err
+		}
+		tid := threadID
+		return generateSummaryText(ctx, r.UsageTracking(m, "tool", sm.ProviderID+":"+sm.ModelID, &tid), req)
 	}
 }
 

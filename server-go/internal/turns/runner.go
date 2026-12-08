@@ -922,6 +922,10 @@ type turn struct {
 	// presendUIIDs (G7 step 5): the ids of the messages a pre-send
 	// compaction left (nil: none ran), the finish state's uiMessageIds.
 	presendUIIDs []string
+	// summaryModel is presendInGo's summary model (nil: prepare sent none),
+	// which a Node-less turn's mid-turn compaction summarises with when it
+	// is not the turn's own model (compaction_summary.go).
+	summaryModel *TurnStartSummaryModel
 	// steerFolded (G7 step 5): a steering fold ran. Node's takeSteering
 	// pushes the steers onto turn.messages, which is uiMessagesForCompaction
 	// too when prepare kept the array (no notice, plugin hook or
@@ -1387,15 +1391,7 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 	}
 	recovery := newCompletionRecovery(p.HasCalledOtherToolsInSession)
 	// B6: prepareStep's mid-turn compaction (compaction.go).
-	compaction := newMidTurnCompaction(t.r.Bridge, p)
-	compaction.summarize = t.compactionSummarizer(sink)
-	compaction.remember = t.overheadRememberer()
-	compaction.systemSent = func() { t.tailAdopted.Store(true) }
-	if compaction.gate != nil && compaction.overhead != nil && compaction.summarize != nil {
-		compaction.apply = newCompactApply(p, t.r.Threads, func(m []ai.ModelMessage) []ai.ModelMessage {
-			return stripUnpersistedResponseItemIDs(m, statelessKeys)
-		})
-	}
+	compaction := t.newCompaction(sink, statelessKeys)
 	// Run limits (runlimits.go): the turn's time and cost caps.
 	limits := t.runLimits()
 	for {

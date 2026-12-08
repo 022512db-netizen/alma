@@ -341,7 +341,7 @@ func (c *midTurnCompaction) applyInGo(ctx context.Context, o ai.PrepareStepOptio
 		}
 	}()
 
-	if remember {
+	if remember && !c.nodeLess {
 		// prepareStepCompaction's rememberFixedOverhead: with usage and no
 		// messages, Node remembers the overhead and answers need-messages
 		// (its trigger is Go's).
@@ -500,15 +500,25 @@ func (c *midTurnCompaction) applyInGo(ctx context.Context, o ai.PrepareStepOptio
 		apply.Persist = &nodebridge.TurnCompactPersist{Summary: summary, CompactedMessageIDs: pl.persistIDs,
 			OriginalTokenCount: originalTokens, CompactedTokenCount: compactedTokens, ToolOutputsClearedThrough: pl.cleared}
 	}
-	// Node's ledger and rows follow the broadcasts above, as in its own order.
-	if err := a.threads.Fence(ctx); err != nil {
-		log.Printf("[turns] fence: %v", err)
-	}
-	bctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), bridgeCallTimeout)
-	_, err := c.bridge.TurnCompact(bctx, nodebridge.TurnCompactRequest{TurnID: c.turnID, State: st, Apply: apply})
-	cancel()
-	if err != nil {
-		log.Printf("[AutoCompact:prepareStep] go turn %s: step %d: compaction apply call failed: %v", c.turnID, o.StepNumber, err)
+	if c.nodeLess {
+		// applyStepCompaction's ledger half is Go's; a live-only compaction
+		// is persisted at the turn's end (persistLiveCompaction).
+		goThinkingLedger.invalidate(apply.StaleSignatures)
+		if apply.Persist != nil {
+			log.Printf("[AutoCompact:prepareStep] go turn %s: step %d: gap: the Node-less turn's compaction of %d earlier message(s) is not persisted; the next turn's pre-send compaction compacts them",
+				c.turnID, o.StepNumber, len(apply.Persist.CompactedMessageIDs))
+		}
+	} else {
+		// Node's ledger and rows follow the broadcasts above, as in its own order.
+		if err := a.threads.Fence(ctx); err != nil {
+			log.Printf("[turns] fence: %v", err)
+		}
+		bctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), bridgeCallTimeout)
+		_, err := c.bridge.TurnCompact(bctx, nodebridge.TurnCompactRequest{TurnID: c.turnID, State: st, Apply: apply})
+		cancel()
+		if err != nil {
+			log.Printf("[AutoCompact:prepareStep] go turn %s: step %d: compaction apply call failed: %v", c.turnID, o.StepNumber, err)
+		}
 	}
 
 	var out []ai.ModelMessage

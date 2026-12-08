@@ -75,6 +75,15 @@ type presendWire struct {
 	Model string `json:"model"`
 }
 
+// keepSummaryModel keeps presendInGo's summary model for the turn's mid-turn
+// compaction (nodeLessSummarizer).
+func (t *turn) keepSummaryModel(raw json.RawMessage) {
+	var w presendWire
+	if json.Unmarshal(raw, &w) == nil && w.Summary.ProviderID != "" {
+		t.summaryModel = &w.Summary
+	}
+}
+
 // errPresendNode: the block is Node's (nothing was sent or written).
 var errPresendNode = errors.New("presend: Node's")
 
@@ -83,6 +92,7 @@ func (t *turn) presend() error {
 	p := t.p
 	raw := p.PresendInGo
 	p.PresendInGo = nil
+	t.keepSummaryModel(raw)
 	if t.isAborted() {
 		// Stopped during prepare: the stop already wrote the thread idle,
 		// which prepare's isGenerating write (Node's, made before the stop)

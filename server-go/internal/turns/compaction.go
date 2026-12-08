@@ -80,6 +80,32 @@ type midTurnCompaction struct {
 	// apply (C4) lets Go apply the step's compaction (compaction_apply.go);
 	// nil: Node applies it.
 	apply *compactApply
+
+	// nodeLess: Node holds no side of the turn (an idle-Node turn), so no
+	// /turn/compact call can be answered — Node is not running, or does not
+	// know the turn. Go remembers, decides, summarises and applies every
+	// step itself; a step it cannot is logged as a gap, never sent to Node.
+	nodeLess bool
+}
+
+// newCompaction is the turn's mid-turn compaction as the runner builds it.
+func (t *turn) newCompaction(sink SSEDebugSink, statelessKeys []string) *midTurnCompaction {
+	p := t.p
+	c := newMidTurnCompaction(t.r.Bridge, p)
+	c.nodeLess = t.nodeLess()
+	c.summarize = t.compactionSummarizer(sink)
+	c.remember = t.overheadRememberer()
+	c.systemSent = func() { t.tailAdopted.Store(true) }
+	if c.gate != nil && c.overhead != nil && c.summarize != nil {
+		c.apply = newCompactApply(p, t.r.Threads, func(m []ai.ModelMessage) []ai.ModelMessage {
+			return stripUnpersistedResponseItemIDs(m, statelessKeys)
+		})
+	}
+	if c.nodeLess && c.enabled && (c.gate == nil || c.overhead == nil || c.summarize == nil || c.apply == nil) {
+		log.Printf("[AutoCompact:prepareStep] go turn %s: gap: the Node-less turn cannot compact mid-turn (gate %v, overhead %v, summary %v, apply %v)",
+			c.turnID, c.gate != nil, c.overhead != nil, c.summarize != nil, c.apply != nil)
+	}
+	return c
 }
 
 // newMidTurnCompaction pre-gates what prepareStepCompaction would refuse on
@@ -225,6 +251,7 @@ func (c *midTurnCompaction) step(ctx context.Context, o ai.PrepareStepOptions, m
 		in.Messages = messages
 	}
 	var rememberAs *float64
+	wouldCompact := false
 	if c.overhead != nil {
 		// Go decides the step: Node is asked only to compact, or to
 		// remember an overhead that moved (ToolSearch widened the tools).
@@ -256,10 +283,20 @@ func (c *midTurnCompaction) step(ctx context.Context, o ai.PrepareStepOptions, m
 			}
 			if v.compact {
 				in.Messages = messages
+				wouldCompact = true
 			}
 		}
 	}
 	if !in.Quiet && c.localNone(o.StepNumber, usage, tools, activeTools) {
+		return nil, nil
+	}
+	if c.nodeLess {
+		// Nothing would answer the call (before: "Node server is not
+		// running" on every step, so the context grew unchecked).
+		if wouldCompact || !in.Quiet && c.overhead != nil {
+			log.Printf("[AutoCompact:prepareStep] go turn %s: step %d: gap: the Node-less turn's compaction is not Go's (decided %v, usage known %v); not compacted",
+				c.turnID, o.StepNumber, in.Quiet, usageKnown)
+		}
 		return nil, nil
 	}
 

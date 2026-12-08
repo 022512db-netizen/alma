@@ -34,8 +34,15 @@ func (t *turn) overheadRememberer() func(ctx context.Context, tokens float64) bo
 	if !CompactInGoEnabled() || t.r.RememberOverhead == nil {
 		return nil
 	}
+	// A Node-less turn has no Node to ask: the thread row is what Node reads
+	// when it comes up (fixedOverheadFor: its empty table, then the row), so
+	// the frame is only for a Node that is up, and its failure (no Node,
+	// ErrUpstreamDown) does not undo the remember. Before, the step then
+	// asked Node, which nothing answered, and every later step of the turn
+	// did the same: it never compacted.
+	nodeLess := t.nodeLess()
 	pusher, ok := t.r.Threads.(FramePusher)
-	if !ok {
+	if !ok && !nodeLess {
 		return nil
 	}
 	threadID := t.p.ThreadID
@@ -49,9 +56,14 @@ func (t *turn) overheadRememberer() func(ctx context.Context, tokens float64) bo
 		env.Set("op", "overhead_remembered")
 		env.Set("threadId", threadID)
 		env.Set("tokens", tokens)
-		if err := pusher.PushFrame(context.WithoutCancel(ctx), jsonx.Marshal(env)); err != nil {
-			log.Printf("[AutoCompact:prepareStep] go turn %s: overhead_remembered: %v — Node remembers it", t.p.TurnID, err)
-			return false
+		if pusher != nil {
+			if err := pusher.PushFrame(context.WithoutCancel(ctx), jsonx.Marshal(env)); err != nil {
+				if !nodeLess {
+					log.Printf("[AutoCompact:prepareStep] go turn %s: overhead_remembered: %v — Node remembers it", t.p.TurnID, err)
+					return false
+				}
+				log.Printf("[AutoCompact:prepareStep] go turn %s: overhead_remembered: %v — the Node-less turn's thread row holds it", t.p.TurnID, err)
+			}
 		}
 		log.Printf("[AutoCompact:prepareStep] thread %s: fixed overhead %s remembered in Go", threadID, jsonx.FormatNumber(tokens))
 		return true
