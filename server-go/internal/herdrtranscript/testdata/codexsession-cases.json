@@ -1,0 +1,535 @@
+{
+ "cases": [
+  {
+   "name": "meta",
+   "kind": "meta",
+   "texts": [
+    "{\"timestamp\": \"2026-01-02T03:04:05.678Z\", \"type\": \"session_meta\", \"payload\": {\"id\": \"0199aaaa-1111-7222-8333-444455556666\", \"timestamp\": \"2026-01-02T03:04:05.678Z\", \"cwd\": \"/w/p\", \"originator\": \"codex-tui\", \"cli_version\": \"0.165.0\", \"source\": \"cli\"}}",
+    "{\"timestamp\": \"2026-01-02T03:04:05.678Z\", \"type\": \"session_meta\", \"payload\": {\"id\": \"0199aaaa-1111-7222-8333-444455556666\", \"timestamp\": \"2026-01-02T03:04:05.678Z\", \"cwd\": \"/w/p\", \"originator\": \"codex_cli_rs\", \"cli_version\": \"0.165.0\", \"source\": \"cli\"}}",
+    "{\"timestamp\": \"2026-01-02T03:04:05.678Z\", \"type\": \"session_meta\", \"payload\": {\"id\": \"0199aaaa-1111-7222-8333-444455556666\", \"timestamp\": \"2026-01-02T03:04:05.678Z\", \"cwd\": \"/w/p\", \"originator\": \"codex_exec\", \"cli_version\": \"0.165.0\", \"source\": \"exec\"}}",
+    "{\"timestamp\": \"2026-01-02T03:04:05.678Z\", \"type\": \"session_meta\", \"payload\": {\"id\": \"0199aaaa-1111-7222-8333-444455556666\", \"timestamp\": \"2026-01-02T03:04:05.678Z\", \"cwd\": \"/w/p\", \"cli_version\": \"0.165.0\", \"source\": \"exec\"}}",
+    "{\"timestamp\": \"2026-01-02T03:04:05.678Z\", \"type\": \"session_meta\", \"payload\": {\"id\": \"0199aaaa-1111-7222-8333-444455556666\", \"timestamp\": \"2026-01-02T03:04:05.678Z\", \"cwd\": \"/w/p\", \"cli_version\": \"0.165.0\", \"source\": \"cli\"}}",
+    "{\"timestamp\": \"2026-01-02T03:04:05.678Z\", \"type\": \"session_meta\", \"payload\": {\"id\": \"0199aaaa-1111-7222-8333-444455556666\", \"timestamp\": \"2026-01-02T03:04:05.678Z\", \"cwd\": \"/w/p\", \"originator\": \"Codex Desktop\", \"cli_version\": \"0.165.0\", \"source\": \"vscode\"}}",
+    "{\"timestamp\": \"2026-01-02T03:04:05.678Z\", \"type\": \"session_meta\", \"payload\": {\"id\": \"0199aaaa-1111-7222-8333-444455556666\", \"timestamp\": \"2026-01-02T03:04:05.678Z\", \"cwd\": \"/w/p\", \"originator\": \"codex-tui\", \"cli_version\": \"0.165.0\", \"source\": {\"subagent\": {\"other\": \"guardian\"}}}}",
+    "{\"timestamp\": \"2026-01-02T03:04:05.678Z\", \"type\": \"session_meta\", \"payload\": {\"id\": \"0199aaaa-1111-7222-8333-444455556666\", \"timestamp\": \"2026-01-02T03:04:05.678Z\", \"cwd\": \"/w/p\", \"originator\": \"codex-tui\", \"cli_version\": \"0.165.0\", \"source\": \"cli\", \"thread_source\": \"memory_consolidation\"}}",
+    "{\"timestamp\": \"2026-01-02T03:04:05.678Z\", \"type\": \"session_meta\", \"payload\": {\"id\": \"0199aaaa-1111-7222-8333-444455556666\", \"timestamp\": \"2026-01-02T03:04:05.678Z\", \"cwd\": \"/w/p\", \"originator\": \"codex-tui\", \"cli_version\": \"0.165.0\", \"source\": {\"internal\": \"x\"}}}",
+    "{\"timestamp\": \"2026-01-02T03:04:05.678Z\", \"type\": \"session_meta\", \"payload\": {\"id\": \"0199aaaa-1111-7222-8333-444455556666\", \"timestamp\": \"2026-01-02T03:04:05.678Z\", \"cwd\": \"/w/p\", \"originator\": \"codex-tui\", \"cli_version\": \"0.165.0\", \"source\": \"cli\", \"thread_source\": \"user\"}}",
+    "{\"timestamp\": \"2026-01-02T03:04:05.678Z\", \"type\": \"session_meta\", \"payload\": {\"id\": \"0199aaaa-1111-7222-8333-444455556666\", \"timestamp\": \"2026-01-02T11:04:05+08:00\", \"cwd\": \"/w/p\", \"originator\": \"codex-tui\", \"cli_version\": \"0.165.0\", \"source\": \"cli\"}}",
+    "{\"timestamp\": \"2026-01-02T03:04:05.678Z\", \"type\": \"session_meta\", \"payload\": {\"id\": \"0199aaaa-1111-7222-8333-444455556666\", \"timestamp\": \"2026-01-02T03:04:05.123456Z\", \"cwd\": \"/w/p\", \"originator\": \"codex-tui\", \"cli_version\": \"0.165.0\", \"source\": \"cli\"}}",
+    "{\"timestamp\": \"2026-01-02T03:04:05.678Z\", \"type\": \"session_meta\", \"payload\": {\"id\": \"0199aaaa-1111-7222-8333-444455556666\", \"timestamp\": \"2026-02-29T03:04:05Z\", \"cwd\": \"/w/p\", \"originator\": \"codex-tui\", \"cli_version\": \"0.165.0\", \"source\": \"cli\"}}",
+    "{\"timestamp\": \"2026-01-02T03:04:05.678Z\", \"type\": \"session_meta\", \"payload\": {\"id\": \"0199aaaa-1111-7222-8333-444455556666\", \"timestamp\": \"2028-02-29T03:04:05Z\", \"cwd\": \"/w/p\", \"originator\": \"codex-tui\", \"cli_version\": \"0.165.0\", \"source\": \"cli\"}}",
+    "{\"timestamp\": \"2026-01-02T03:04:05.678Z\", \"type\": \"session_meta\", \"payload\": {\"id\": \"0199aaaa-1111-7222-8333-444455556666\", \"timestamp\": \"2026-01-02T24:00:00Z\", \"cwd\": \"/w/p\", \"originator\": \"codex-tui\", \"cli_version\": \"0.165.0\", \"source\": \"cli\"}}",
+    "{\"timestamp\": \"2026-01-02T03:04:05.678Z\", \"type\": \"session_meta\", \"payload\": {\"id\": \"0199aaaa-1111-7222-8333-444455556666\", \"timestamp\": \"yesterday\", \"cwd\": \"/w/p\", \"originator\": \"codex-tui\", \"cli_version\": \"0.165.0\", \"source\": \"cli\"}}",
+    "{\"timestamp\": \"2026-01-02T03:04:05.678Z\", \"type\": \"session_meta\", \"payload\": {\"id\": \"0199aaaa-1111-7222-8333-444455556666\", \"timestamp\": 1767323045678, \"cwd\": \"/w/p\", \"originator\": \"codex-tui\", \"cli_version\": \"0.165.0\", \"source\": \"cli\"}}",
+    "{\"timestamp\": \"2026-01-02T03:04:05.678Z\", \"type\": \"session_meta\", \"payload\": {\"id\": \"0199aaaa-1111-7222-8333-444455556666\", \"cwd\": \"/w/p\", \"originator\": \"codex-tui\", \"cli_version\": \"0.165.0\", \"source\": \"cli\"}}",
+    "{\"timestamp\": \"2026-01-02T03:04:05.678Z\", \"type\": \"session_meta\", \"payload\": {\"id\": \"0199aaaa-1111-7222-8333-444455556666\", \"timestamp\": \"2026-01-02T03:04:05.678Z\", \"originator\": \"codex-tui\", \"cli_version\": \"0.165.0\", \"source\": \"cli\"}}",
+    "{\"timestamp\": \"2026-01-02T03:04:05.678Z\", \"type\": \"session_meta\", \"payload\": {\"id\": \"0199aaaa-1111-7222-8333-444455556666\", \"timestamp\": \"2026-01-02T03:04:05.678Z\", \"cwd\": \"\", \"originator\": \"codex-tui\", \"cli_version\": \"0.165.0\", \"source\": \"cli\"}}",
+    "{\"timestamp\": \"2026-01-02T03:04:05.678Z\", \"type\": \"session_meta\", \"payload\": {\"id\": \"\", \"timestamp\": \"2026-01-02T03:04:05.678Z\", \"cwd\": \"/w/p\", \"originator\": \"codex-tui\", \"cli_version\": \"0.165.0\", \"source\": \"cli\"}}",
+    "{\"timestamp\": \"2026-01-02T03:04:05.678Z\", \"type\": \"session_meta\", \"payload\": {\"id\": 5, \"timestamp\": \"2026-01-02T03:04:05.678Z\", \"cwd\": \"/w/p\", \"originator\": \"codex-tui\", \"cli_version\": \"0.165.0\", \"source\": \"cli\"}}",
+    "{\"timestamp\": \"2026-01-02T03:04:05.678Z\", \"type\": \"session_meta\", \"payload\": {\"id\": \"0199aaaa-1111-7222-8333-444455556666\", \"timestamp\": \"2026-01-02T03:04:05.678Z\", \"cwd\": \"/w/p\", \"originator\": null, \"cli_version\": \"0.165.0\", \"source\": \"cli\"}}",
+    "{\"timestamp\": \"2026-01-02T03:04:05.678Z\", \"type\": \"session_meta\", \"payload\": {\"id\": \"0199aaaa-1111-7222-8333-444455556666\", \"timestamp\": \"2026-01-02T03:04:05.678Z\", \"cwd\": \"/w/p\", \"originator\": 5, \"cli_version\": \"0.165.0\", \"source\": \"cli\"}}",
+    "{\"timestamp\": \"2026-01-02T03:04:05.678Z\", \"type\": \"session_meta\", \"payload\": {\"id\": \"0199aaaa-1111-7222-8333-444455556666\", \"timestamp\": \"2026-01-02T03:04:05.678Z\", \"cwd\": \"/w/p\", \"originator\": \"codex-tui-x\", \"cli_version\": \"0.165.0\", \"source\": \"exec\"}}",
+    "{\"timestamp\": \"2026-01-02T03:04:05.678Z\", \"type\": \"response_item\", \"payload\": {\"id\": \"0199aaaa-1111-7222-8333-444455556666\", \"timestamp\": \"2026-01-02T03:04:05.678Z\", \"cwd\": \"/w/p\", \"originator\": \"codex-tui\", \"cli_version\": \"0.165.0\", \"source\": \"cli\"}}",
+    "{\"type\": \"session_meta\", \"payload\": \"x\"}",
+    "{\"type\": \"session_meta\", \"payload\": null}",
+    "{\"type\": \"session_meta\"}",
+    "null",
+    "[1,2]",
+    "not json",
+    ""
+   ]
+  },
+  {
+   "name": "first ask",
+   "kind": "firstAsk",
+   "texts": [
+    "{\"timestamp\": \"2026-01-02T03:04:05.678Z\", \"type\": \"session_meta\", \"payload\": {\"id\": \"0199aaaa-1111-7222-8333-444455556666\", \"timestamp\": \"2026-01-02T03:04:05.678Z\", \"cwd\": \"/w/p\", \"originator\": \"codex-tui\", \"cli_version\": \"0.165.0\", \"source\": \"cli\"}}\n{\"timestamp\": \"t\", \"type\": \"response_item\", \"payload\": {\"type\": \"message\", \"role\": \"user\", \"content\": [{\"type\": \"input_text\", \"text\": \"# AGENTS.md instructions for /w/p\\n\\n<INSTRUCTIONS>be nice</INSTRUCTIONS>\"}]}}\n{\"timestamp\": \"t\", \"type\": \"response_item\", \"payload\": {\"type\": \"message\", \"role\": \"user\", \"content\": [{\"type\": \"input_text\", \"text\": \"<environment_context>\\n  <cwd>/w/p</cwd>\\n</environment_context>\"}]}}\n{\"timestamp\": \"t\", \"type\": \"response_item\", \"payload\": {\"type\": \"message\", \"role\": \"user\", \"content\": [{\"type\": \"input_text\", \"text\": \"  Fix the build  \"}]}}\n{\"timestamp\": \"t\", \"type\": \"event_msg\", \"payload\": {\"type\": \"user_message\", \"message\": \"Fix the build\", \"images\": []}}\n",
+    "{\"timestamp\": \"2026-01-02T03:04:05.678Z\", \"type\": \"session_meta\", \"payload\": {\"id\": \"0199aaaa-1111-7222-8333-444455556666\", \"timestamp\": \"2026-01-02T03:04:05.678Z\", \"cwd\": \"/w/p\", \"originator\": \"codex-tui\", \"cli_version\": \"0.165.0\", \"source\": \"cli\"}}\n{\"timestamp\": \"t\", \"type\": \"event_msg\", \"payload\": {\"type\": \"user_message\", \"message\": \"   \", \"images\": []}}\n{\"timestamp\": \"t\", \"type\": \"event_msg\", \"payload\": {\"type\": \"user_message\", \"message\": \"  hi there  \", \"images\": []}}\n",
+    "{\"timestamp\": \"2026-01-02T03:04:05.678Z\", \"type\": \"session_meta\", \"payload\": {\"id\": \"0199aaaa-1111-7222-8333-444455556666\", \"timestamp\": \"2026-01-02T03:04:05.678Z\", \"cwd\": \"/w/p\", \"originator\": \"codex-tui\", \"cli_version\": \"0.165.0\", \"source\": \"cli\"}}\n{\"timestamp\": \"t\", \"type\": \"response_item\", \"payload\": {\"type\": \"message\", \"role\": \"user\", \"content\": [{\"type\": \"input_text\", \"text\": \"# AGENTS.md instructions for /w/p\\n\\n<INSTRUCTIONS>be nice</INSTRUCTIONS>\"}]}}\n{\"timestamp\": \"t\", \"type\": \"event_msg\", \"payload\": {\"type\": \"user_message\", \"message\": \"cut short\", \"images\": []}}",
+    "{\"timestamp\": \"2026-01-02T03:04:05.678Z\", \"type\": \"session_meta\", \"payload\": {\"id\": \"0199aaaa-1111-7222-8333-444455556666\", \"timestamp\": \"2026-01-02T03:04:05.678Z\", \"cwd\": \"/w/p\", \"originator\": \"codex-tui\", \"cli_version\": \"0.165.0\", \"source\": \"cli\"}}\n{\"timestamp\": \"t\", \"type\": \"response_item\", \"payload\": {\"type\": \"message\", \"role\": \"user\", \"content\": [{\"type\": \"input_text\", \"text\": \"one \"}, {\"type\": \"input_image\", \"image_url\": \"data:\"}, {\"type\": \"input_text\", \"text\": \"two\"}, {\"type\": \"input_text\", \"text\": 5}, {\"type\": \"input_text\", \"text\": null}, {\"type\": \"input_text\"}, {\"type\": \"input_text\", \"text\": {\"a\": 1}}, {\"type\": \"input_text\", \"text\": [1, null, [2, 3]]}, [\"input_text\"], null]}}\n",
+    "{\"timestamp\": \"2026-01-02T03:04:05.678Z\", \"type\": \"session_meta\", \"payload\": {\"id\": \"0199aaaa-1111-7222-8333-444455556666\", \"timestamp\": \"2026-01-02T03:04:05.678Z\", \"cwd\": \"/w/p\", \"originator\": \"codex-tui\", \"cli_version\": \"0.165.0\", \"source\": \"cli\"}}\n{\"type\":\"event_msg\",\"payload\":{\"type\":\"user_message\"\n{\"timestamp\": \"t\", \"type\": \"event_msg\", \"payload\": {\"type\": \"user_message\", \"message\": \"after bad\", \"images\": []}}\n",
+    "\"user\"\n{\"timestamp\": \"t\", \"type\": \"event_msg\", \"payload\": {\"type\": \"user_message\", \"message\": \"after string\", \"images\": []}}\n",
+    "{\"type\": \"event_msg\", \"payload\": null, \"x\": \"user\"}\n{\"timestamp\": \"t\", \"type\": \"event_msg\", \"payload\": {\"type\": \"user_message\", \"message\": \"after null payload\", \"images\": []}}\n",
+    "{\"type\": \"event_msg\", \"payload\": \"user_message\"}\n{\"timestamp\": \"t\", \"type\": \"event_msg\", \"payload\": {\"type\": \"user_message\", \"message\": \"after string payload\", \"images\": []}}\n",
+    "{\"timestamp\": \"t\", \"type\": \"response_item\", \"payload\": {\"type\": \"message\", \"role\": \"assistant\", \"content\": [{\"type\": \"input_text\", \"text\": \"I am the assistant\"}]}}\n{\"timestamp\": \"t\", \"type\": \"response_item\", \"payload\": {\"type\": \"reasoning\", \"role\": \"user\", \"content\": [{\"type\": \"input_text\", \"text\": \"user? no\"}]}}\n",
+    "",
+    "\n",
+    "{\"timestamp\": \"2026-01-02T03:04:05.678Z\", \"type\": \"session_meta\", \"payload\": {\"id\": \"0199aaaa-1111-7222-8333-444455556666\", \"timestamp\": \"2026-01-02T03:04:05.678Z\", \"cwd\": \"/w/p\", \"originator\": \"codex-tui\", \"cli_version\": \"0.165.0\", \"source\": \"cli\"}}\r\n{\"timestamp\": \"t\", \"type\": \"event_msg\", \"payload\": {\"type\": \"user_message\", \"message\": \"crlf\", \"images\": []}}\r\n",
+    "{\"timestamp\": \"t\", \"type\": \"event_msg\", \"payload\": {\"type\": \"user_message\", \"message\": 5, \"images\": []}}\n{\"timestamp\": \"t\", \"type\": \"response_item\", \"payload\": {\"type\": \"message\", \"role\": \"user\", \"content\": \"not a list\"}}\n{\"timestamp\": \"t\", \"type\": \"event_msg\", \"payload\": {\"type\": \"user_message\", \"message\": \"after number\", \"images\": []}}\n",
+    "{\"timestamp\": \"t\", \"type\": \"response_item\", \"payload\": {\"type\": \"message\", \"role\": \"user\", \"content\": [{\"type\": \"input_text\", \"text\": \"<image>\"}]}}\n{\"timestamp\": \"t\", \"type\": \"response_item\", \"payload\": {\"type\": \"message\", \"role\": \"user\", \"content\": [{\"type\": \"input_text\", \"text\": \"   \"}]}}\n{\"timestamp\": \"t\", \"type\": \"event_msg\", \"payload\": {\"type\": \"user_message\", \"message\": \"  nbsp  \", \"images\": []}}\n",
+    "{\"timestamp\": \"t\", \"type\": \"event_msg\", \"payload\": {\"type\": \"user_message\", \"message\": \"no newline at all\", \"images\": []}}"
+   ]
+  },
+  {
+   "name": "commands",
+   "kind": "command",
+   "texts": [
+    "/opt/homebrew/bin/codex HERDR_PANE_ID=p1 HOME=/Users/x",
+    "codex resume 0199ABCD-1234-5678-9ABC-DEF012345678 HC_TERMINAL_ID=t9 CODEX_HOME=/tmp/ch",
+    "node /usr/local/bin/codex resume --last HC_TERMINAL_ID=t2",
+    "codex resume HC_TERMINAL_ID=t3",
+    "codex app-server --managed-daemon HC_TERMINAL_ID=t4",
+    "   /x/codex app-server daemon pid-update-loop HC_TERMINAL_ID=t5",
+    "codex explain app-server HC_TERMINAL_ID=t6",
+    "codex HERDR_PANE_ID= x",
+    "codex XHC_TERMINAL_ID=t7",
+    "codex resume 0199abcd-1234-5678-9abc-def012345678x HC_TERMINAL_ID=t8",
+    "codex RESUME 0199abcd-1234-5678-9abc-def012345678 HC_TERMINAL_ID=t9",
+    "codex HC_TERMINAL_ID=t10",
+    "codex app-server  --foo --managed-daemon HERDR_PANE_ID=p2",
+    "codex app-server --managed-daemonX HERDR_PANE_ID=p3",
+    "codex app-server --managed-daemon",
+    "codex HC_TERMINAL_ID=a HERDR_PANE_ID=b",
+    "codex CODEX_HOME=relative/path HC_TERMINAL_ID=t12",
+    "codex reſume 0199abcd-1234-5678-9abc-def012345678 HC_TERMINAL_ID=t11",
+    "codex resume 0199abcd-1234-5678-9abc-def012345678 HC_TERMINAL_ID=t13",
+    "codex app-server",
+    "codex-app-server --managed-daemon HC_TERMINAL_ID=t14",
+    ""
+   ]
+  },
+  {
+   "name": "ps",
+   "kind": "ps",
+   "tz": "Asia/Shanghai",
+   "text": "  501 Sat Oct 31 01:08:22 2026     /opt/homebrew/bin/codex HC_TERMINAL_ID=t1 HOME=/u\n 1234 Wed Dec  9 10:00:00 2026     codex resume 0199abcd-1234-5678-9abc-def012345678 HERDR_PANE_ID=p2 CODEX_HOME=/h\n77 Thu Dec 10 23:59:59 2026 codex app-server --managed-daemon HC_TERMINAL_ID=t3\n88 Thu Dec 10 23:59:59 2026 codex app-server daemon pid-update-loop HC_TERMINAL_ID=t4\n100 Tue Feb 29 00:00:00 2028   bash HC_TERMINAL_ID=t6\ngarbage line\n101 Sat Oct 31 01:08:22 2026 codex\n102 Sat Oct 31 01:08:22 2026\n103 Sat Oct 31 01:08:22 2026 codex HC_TERMINAL_ID=t7\r\n\t104 Fri Jan  1 00:00:00 2027  codex resume HC_TERMINAL_ID=t8\n",
+   "rollouts": {
+    "501": "/x/sessions/2026/10/31/rollout-a.jsonl",
+    "77": "/y/sessions/r.jsonl",
+    "1234": ""
+   }
+  },
+  {
+   "name": "ps utc",
+   "kind": "ps",
+   "tz": "UTC",
+   "text": "  501 Sat Oct 31 01:08:22 2026     /opt/homebrew/bin/codex HC_TERMINAL_ID=t1 HOME=/u\n 1234 Wed Dec  9 10:00:00 2026     codex resume 0199abcd-1234-5678-9abc-def012345678 HERDR_PANE_ID=p2 CODEX_HOME=/h\n77 Thu Dec 10 23:59:59 2026 codex app-server --managed-daemon HC_TERMINAL_ID=t3\n88 Thu Dec 10 23:59:59 2026 codex app-server daemon pid-update-loop HC_TERMINAL_ID=t4\n100 Tue Feb 29 00:00:00 2028   bash HC_TERMINAL_ID=t6\ngarbage line\n101 Sat Oct 31 01:08:22 2026 codex\n102 Sat Oct 31 01:08:22 2026\n103 Sat Oct 31 01:08:22 2026 codex HC_TERMINAL_ID=t7\r\n\t104 Fri Jan  1 00:00:00 2027  codex resume HC_TERMINAL_ID=t8\n",
+   "rollouts": {}
+  },
+  {
+   "name": "lsof",
+   "kind": "lsof",
+   "files": {
+    "sessions/2026/01/02/rollout-2026-01-02T03-04-05-aaa.jsonl": "{\"timestamp\": \"2026-01-02T03:04:05.678Z\", \"type\": \"session_meta\", \"payload\": {\"id\": \"0199aaaa-1111-7222-8333-444455556666\", \"timestamp\": \"2026-01-02T03:04:05.678Z\", \"cwd\": \"/w/p\", \"originator\": \"codex-tui\", \"cli_version\": \"0.165.0\", \"source\": \"cli\"}}\n",
+    "sessions/2026/01/02/rollout-2026-01-02T03-05-00-bbb.jsonl": "{\"timestamp\": \"2026-01-02T03:04:05.678Z\", \"type\": \"session_meta\", \"payload\": {\"id\": \"0199aaaa-1111-7222-8333-444455556666\", \"timestamp\": \"2026-01-02T03:04:05.678Z\", \"cwd\": \"/w/p\", \"originator\": \"codex-tui\", \"cli_version\": \"0.165.0\", \"source\": {\"subagent\": {\"other\": \"guardian\"}}}}\n",
+    "sessions/2026/01/01/rollout-2026-01-01T00-00-00-ccc.jsonl": "{\"timestamp\": \"2026-01-02T03:04:05.678Z\", \"type\": \"session_meta\", \"payload\": {\"id\": \"0199aaaa-1111-7222-8333-444455556666\", \"timestamp\": \"2026-01-02T03:04:05.678Z\", \"cwd\": \"/w/p\", \"originator\": \"codex-tui\", \"cli_version\": \"0.165.0\", \"source\": \"cli\"}}\n",
+    "sessions/x/rollout-nometa.jsonl": "no newline"
+   },
+   "text": "p501\nfcwd\nn/@DIR@/proj\nn@DIR@/sessions/2026/01/02/rollout-2026-01-02T03-04-05-aaa.jsonl\nn@DIR@/sessions/2026/01/02/rollout-2026-01-02T03-05-00-bbb.jsonl\nn@DIR@/sessions/2026/01/01/rollout-2026-01-01T00-00-00-ccc.jsonl\np502\nn@DIR@/sessions/2026/01/01/rollout-2026-01-01T00-00-00-ccc.jsonl\nn@DIR@/sessions/x/rollout-zzz.jsonl\nn@DIR@/other/rollout-q.jsonl\np503\nn@DIR@/sessions/x/rollout-nometa.jsonl\nn@DIR@/sessions/x/rollout-nometa.jsonl.bak\np\nn@DIR@/sessions/a/rollout-1.jsonl\np504\nn@DIR@/sessions/a/rollout-é.jsonl\nn@DIR@/sessions/a/rollout-😀.jsonl\nn@DIR@/sessions/a/rollout-Ａ.jsonl\n"
+  },
+  {
+   "name": "read",
+   "kind": "read",
+   "files": {
+    "r/a.jsonl": "{\"timestamp\": \"2026-01-02T03:04:05.678Z\", \"type\": \"session_meta\", \"payload\": {\"id\": \"0199aaaa-1111-7222-8333-444455556666\", \"timestamp\": \"2026-01-02T03:04:05.678Z\", \"cwd\": \"/w/p\", \"originator\": \"codex-tui\", \"cli_version\": \"0.165.0\", \"source\": \"cli\"}}\n{\"timestamp\": \"t\", \"type\": \"response_item\", \"payload\": {\"type\": \"message\", \"role\": \"user\", \"content\": [{\"type\": \"input_text\", \"text\": \"# AGENTS.md instructions for /w/p\\n\\n<INSTRUCTIONS>be nice</INSTRUCTIONS>\"}]}}\n{\"timestamp\": \"t\", \"type\": \"response_item\", \"payload\": {\"type\": \"message\", \"role\": \"user\", \"content\": [{\"type\": \"input_text\", \"text\": \"<environment_context>\\n  <cwd>/w/p</cwd>\\n</environment_context>\"}]}}\n{\"timestamp\": \"t\", \"type\": \"response_item\", \"payload\": {\"type\": \"message\", \"role\": \"user\", \"content\": [{\"type\": \"input_text\", \"text\": \"  Fix the build  \"}]}}\n{\"timestamp\": \"t\", \"type\": \"event_msg\", \"payload\": {\"type\": \"user_message\", \"message\": \"Fix the build\", \"images\": []}}\n",
+    "r/meta-only.jsonl": "{\"timestamp\": \"2026-01-02T03:04:05.678Z\", \"type\": \"session_meta\", \"payload\": {\"id\": \"0199aaaa-1111-7222-8333-444455556666\", \"timestamp\": \"2026-01-02T03:04:05.678Z\", \"cwd\": \"/w/p\", \"originator\": \"codex-tui\", \"cli_version\": \"0.165.0\", \"source\": \"cli\"}}\n",
+    "r/no-newline.jsonl": "{\"timestamp\": \"2026-01-02T03:04:05.678Z\", \"type\": \"session_meta\", \"payload\": {\"id\": \"0199aaaa-1111-7222-8333-444455556666\", \"timestamp\": \"2026-01-02T03:04:05.678Z\", \"cwd\": \"/w/p\", \"originator\": \"codex-tui\", \"cli_version\": \"0.165.0\", \"source\": \"cli\"}}",
+    "r/empty.jsonl": "",
+    "r/bom.jsonl": "﻿{\"timestamp\": \"2026-01-02T03:04:05.678Z\", \"type\": \"session_meta\", \"payload\": {\"id\": \"0199aaaa-1111-7222-8333-444455556666\", \"timestamp\": \"2026-01-02T03:04:05.678Z\", \"cwd\": \"/w/p\", \"originator\": \"codex-tui\", \"cli_version\": \"0.165.0\", \"source\": \"cli\"}}\n{\"timestamp\": \"t\", \"type\": \"event_msg\", \"payload\": {\"type\": \"user_message\", \"message\": \"after bom\", \"images\": []}}\n",
+    "r/side.jsonl": "{\"timestamp\": \"2026-01-02T03:04:05.678Z\", \"type\": \"session_meta\", \"payload\": {\"id\": \"0199aaaa-1111-7222-8333-444455556666\", \"timestamp\": \"2026-01-02T03:04:05.678Z\", \"cwd\": \"/w/p\", \"originator\": \"codex-tui\", \"cli_version\": \"0.165.0\", \"source\": \"cli\", \"thread_source\": \"guardian_review\"}}\n{\"timestamp\": \"t\", \"type\": \"event_msg\", \"payload\": {\"type\": \"user_message\", \"message\": \"review this\", \"images\": []}}\n",
+    "r/sub/x": ""
+   },
+   "read": [
+    "r/a.jsonl",
+    "r/meta-only.jsonl",
+    "r/no-newline.jsonl",
+    "r/empty.jsonl",
+    "r/bom.jsonl",
+    "r/side.jsonl",
+    "r/sub",
+    "r/missing.jsonl"
+   ]
+  },
+  {
+   "name": "registry",
+   "kind": "registry",
+   "sql": {
+    "h1/state_2.sqlite": [
+     "CREATE TABLE threads (id TEXT PRIMARY KEY, rollout_path TEXT, created_at INTEGER, updated_at INTEGER, created_at_ms INTEGER, updated_at_ms INTEGER, source TEXT, thread_source TEXT, cwd TEXT, title TEXT, archived INTEGER NOT NULL DEFAULT 0)",
+     "INSERT INTO threads (id, created_at_ms, updated_at_ms, cwd, archived) VALUES ('old-db', 1, 2, '/w', 0)"
+    ],
+    "h1/state_10.sqlite": [
+     "CREATE TABLE threads (id TEXT PRIMARY KEY, rollout_path TEXT, created_at INTEGER, updated_at INTEGER, created_at_ms INTEGER, updated_at_ms INTEGER, source TEXT, thread_source TEXT, cwd TEXT, title TEXT, archived INTEGER NOT NULL DEFAULT 0)",
+     "INSERT INTO threads (id, created_at_ms, updated_at_ms, source, thread_source, cwd, archived) VALUES ('t1', 1767323045678, 1767323049999, 'cli', 'user', '/w/p', 0)",
+     "INSERT INTO threads (id, created_at_ms, updated_at_ms, source, thread_source, cwd, archived) VALUES ('t2', 1767323046000, 1767323047000, '{\"subagent\":{\"other\":\"guardian\"}}', NULL, '/w/p', 0)",
+     "INSERT INTO threads (id, created_at_ms, updated_at_ms, source, thread_source, cwd, archived) VALUES ('t3', 1767323046001, 1767323047001, 'cli', 'guardian_review', '/w/q', 1)",
+     "INSERT INTO threads (id, created_at, updated_at, source, thread_source, cwd, archived) VALUES ('t4', 1767323040, 1767323041, '{broken', NULL, '/w/r', 0)",
+     "INSERT INTO threads (id, created_at, updated_at, created_at_ms, updated_at_ms, source, cwd, archived) VALUES ('t5', 1767323040, 1767323041, 1767323040500, NULL, '{\"internal\":{}}', '/w/s', 2)"
+    ],
+    "h2/state_5.sqlite": [
+     "CREATE TABLE threads (id TEXT PRIMARY KEY, created_at INTEGER, updated_at INTEGER, created_at_ms INTEGER, updated_at_ms INTEGER, cwd TEXT, archived INTEGER)",
+     "INSERT INTO threads VALUES ('o1', 1700000000, 1700000001, NULL, NULL, '/o', 0)",
+     "INSERT INTO threads VALUES ('o2', NULL, NULL, 1700000000123, 1700000000456, '/o2', 1)"
+    ],
+    "h3/state_1.sqlite": [
+     "CREATE TABLE threads (id TEXT PRIMARY KEY, created_at INTEGER, updated_at INTEGER, created_at_ms INTEGER, updated_at_ms INTEGER, cwd TEXT, archived INTEGER)",
+     "INSERT INTO threads VALUES ('skipped', 1, 1, 1, 1, '/s', 0)"
+    ],
+    "h4/state_3.sqlite": [
+     "CREATE TABLE threads (id TEXT PRIMARY KEY, rollout_path TEXT, created_at INTEGER, updated_at INTEGER, created_at_ms INTEGER, updated_at_ms INTEGER, source TEXT, thread_source TEXT, cwd TEXT, title TEXT, archived INTEGER NOT NULL DEFAULT 0)"
+    ],
+    "h7/state_8.sqlite": [
+     "CREATE TABLE threads (id TEXT PRIMARY KEY, created_at INTEGER, updated_at INTEGER, cwd TEXT, archived INTEGER)",
+     "INSERT INTO threads VALUES ('n1', 1, 2, '/n', 0)"
+    ],
+    "h8/state_008.sqlite": [
+     "CREATE TABLE threads (id TEXT PRIMARY KEY, created_at INTEGER, updated_at INTEGER, created_at_ms INTEGER, updated_at_ms INTEGER, cwd TEXT, archived INTEGER)",
+     "INSERT INTO threads VALUES ('padded', 1, 2, 3, 4, '/p', 0)"
+    ],
+    "h8/state_7.sqlite": [
+     "CREATE TABLE threads (id TEXT PRIMARY KEY, created_at INTEGER, updated_at INTEGER, created_at_ms INTEGER, updated_at_ms INTEGER, cwd TEXT, archived INTEGER)",
+     "INSERT INTO threads VALUES ('seven', 1, 2, 3, 4, '/p', 0)"
+    ]
+   },
+   "files": {
+    "h3/state_9.sqlite": "not a database, just text that is long enough to have a header of sortsnot a database, just text that is long enough to have a header of sorts",
+    "h6/state.sqlite": "x",
+    "h6/notes.txt": "x"
+   },
+   "homes": [
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "h7",
+    "h8"
+   ]
+  },
+  {
+   "name": "registry none",
+   "kind": "registry",
+   "sql": {
+    "h4/state_3.sqlite": [
+     "CREATE TABLE threads (id TEXT PRIMARY KEY, rollout_path TEXT, created_at INTEGER, updated_at INTEGER, created_at_ms INTEGER, updated_at_ms INTEGER, source TEXT, thread_source TEXT, cwd TEXT, title TEXT, archived INTEGER NOT NULL DEFAULT 0)"
+    ]
+   },
+   "homes": [
+    "h4",
+    "h5"
+   ]
+  },
+  {
+   "name": "rows",
+   "kind": "rows",
+   "rows": [
+    {
+     "id": "r1",
+     "cwd": "/a",
+     "created": 1,
+     "updated": 2,
+     "archived": 0,
+     "source": "cli",
+     "thread_source": null
+    },
+    {
+     "id": "r2",
+     "cwd": "/a",
+     "created": 1.5,
+     "updated": 2,
+     "archived": 1,
+     "source": "{bad json",
+     "thread_source": null
+    },
+    {
+     "id": "r3",
+     "cwd": "/a",
+     "created": 1,
+     "updated": 2,
+     "archived": 0,
+     "source": "{\"subagent\":{\"thread_spawn\":{}}}",
+     "thread_source": null
+    },
+    {
+     "id": "r4",
+     "cwd": "/a",
+     "created": 1,
+     "updated": 2,
+     "archived": 0,
+     "source": "{\"internal\":1}",
+     "thread_source": "user"
+    },
+    {
+     "id": "r5",
+     "cwd": "/a",
+     "created": 1,
+     "updated": 2,
+     "archived": 0,
+     "source": "cli",
+     "thread_source": "guardian_review"
+    },
+    {
+     "id": "r6",
+     "cwd": "/a",
+     "created": 1,
+     "updated": 2,
+     "archived": 0,
+     "source": null,
+     "thread_source": null
+    },
+    {
+     "id": "r7",
+     "cwd": "/a",
+     "created": 1,
+     "updated": 2,
+     "archived": 0,
+     "source": " {\"subagent\":1}",
+     "thread_source": "memory_consolidation"
+    },
+    {
+     "id": "r8",
+     "cwd": "/a",
+     "created": 1,
+     "updated": 2,
+     "archived": 0,
+     "source": "{\"other\":1}",
+     "thread_source": "x"
+    },
+    {
+     "id": "r9",
+     "cwd": "/a",
+     "created": 1,
+     "updated": 2,
+     "archived": 0,
+     "source": "[\"subagent\"]",
+     "thread_source": null
+    }
+   ]
+  },
+  {
+   "name": "side",
+   "kind": "side",
+   "pairs": [
+    [
+     {
+      "subagent": 1
+     },
+     null
+    ],
+    [
+     {
+      "internal": null
+     },
+     null
+    ],
+    [
+     [
+      "subagent"
+     ],
+     null
+    ],
+    [
+     "subagent",
+     null
+    ],
+    [
+     null,
+     "subagent"
+    ],
+    [
+     null,
+     "guardian_review"
+    ],
+    [
+     null,
+     "memory_consolidation"
+    ],
+    [
+     null,
+     "user"
+    ],
+    [
+     5,
+     5
+    ],
+    [
+     {},
+     "x"
+    ],
+    [
+     {
+      "sub": 1
+     },
+     "Subagent"
+    ],
+    [
+     true,
+     null
+    ]
+   ]
+  },
+  {
+   "name": "notes",
+   "kind": "notes",
+   "notes": [
+    [
+     {
+      "paneId": "p",
+      "home": "@DIR@/ch1"
+     },
+     {
+      "paneId": "q",
+      "rollout": "@DIR@/ch2/sessions/2026/01/01/rollout-x.jsonl"
+     }
+    ],
+    [
+     {
+      "paneId": "a",
+      "home": "relative"
+     },
+     {
+      "paneId": "b",
+      "home": "@DIR@/ch1/"
+     },
+     {
+      "paneId": "c",
+      "rollout": "@DIR@/a/sessions/b/sessions/c/rollout.jsonl"
+     },
+     {
+      "paneId": "d",
+      "rollout": "/sessions/x/rollout.jsonl"
+     },
+     {
+      "paneId": "e",
+      "home": "@DIR@/x/../ch3"
+     },
+     {
+      "paneId": "f",
+      "rollout": "@DIR@/w\\sessions\\r.jsonl"
+     }
+    ],
+    [
+     {
+      "paneId": "n0",
+      "home": "@DIR@/many/0"
+     },
+     {
+      "paneId": "n1",
+      "home": "@DIR@/many/1"
+     },
+     {
+      "paneId": "n2",
+      "home": "@DIR@/many/2"
+     },
+     {
+      "paneId": "n3",
+      "home": "@DIR@/many/3"
+     },
+     {
+      "paneId": "n4",
+      "home": "@DIR@/many/4"
+     },
+     {
+      "paneId": "n5",
+      "home": "@DIR@/many/5"
+     },
+     {
+      "paneId": "n6",
+      "home": "@DIR@/many/6"
+     },
+     {
+      "paneId": "n7",
+      "home": "@DIR@/many/7"
+     },
+     {
+      "paneId": "n8",
+      "home": "@DIR@/many/8"
+     },
+     {
+      "paneId": "n9",
+      "home": "@DIR@/many/9"
+     },
+     {
+      "paneId": "n10",
+      "home": "@DIR@/many/10"
+     },
+     {
+      "paneId": "n11",
+      "home": "@DIR@/many/11"
+     },
+     {
+      "paneId": "n12",
+      "home": "@DIR@/many/12"
+     },
+     {
+      "paneId": "n13",
+      "home": "@DIR@/many/13"
+     },
+     {
+      "paneId": "n14",
+      "home": "@DIR@/many/14"
+     },
+     {
+      "paneId": "n15",
+      "home": "@DIR@/many/15"
+     },
+     {
+      "paneId": "n16",
+      "home": "@DIR@/many/16"
+     },
+     {
+      "paneId": "n17",
+      "home": "@DIR@/many/17"
+     },
+     {
+      "paneId": "n18",
+      "home": "@DIR@/many/18"
+     },
+     {
+      "paneId": "n19",
+      "home": "@DIR@/many/19"
+     },
+     {
+      "paneId": "n20",
+      "home": "@DIR@/many/20"
+     },
+     {
+      "paneId": "n21",
+      "home": "@DIR@/many/21"
+     },
+     {
+      "paneId": "n22",
+      "home": "@DIR@/many/22"
+     },
+     {
+      "paneId": "n23",
+      "home": "@DIR@/many/23"
+     },
+     {
+      "paneId": "n24",
+      "home": "@DIR@/many/24"
+     }
+    ],
+    [
+     {
+      "paneId": "n25",
+      "home": "@DIR@/many/25"
+     },
+     {
+      "paneId": "n26",
+      "home": "@DIR@/many/26"
+     },
+     {
+      "paneId": "n27",
+      "home": "@DIR@/many/27"
+     },
+     {
+      "paneId": "n28",
+      "home": "@DIR@/many/28"
+     },
+     {
+      "paneId": "n29",
+      "home": "@DIR@/many/29"
+     }
+    ],
+    [
+     {
+      "paneId": "z",
+      "home": "@DIR@/ch9"
+     }
+    ]
+   ]
+  }
+ ]
+}

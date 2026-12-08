@@ -414,8 +414,9 @@ func parseISODate(s string) (float64, bool) {
 	if hh == 24 && (mm|ss|ms) != 0 {
 		return 0, false
 	}
-	// Date.parse refuses a day past the month's end (2026-02-30).
-	if t := time.Date(n(1), time.Month(mon), day, 0, 0, 0, 0, time.UTC); t.Day() != day {
+	// Date.parse refuses a day past the month's end (2026-02-30), with
+	// February 29 days long every year: V8 takes 2026-02-29 as March 1.
+	if day > [13]int{0, 31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31}[mon] {
 		return 0, false
 	}
 	t := time.Date(n(1), time.Month(mon), day, hh, mm, ss, ms*1e6, time.UTC)

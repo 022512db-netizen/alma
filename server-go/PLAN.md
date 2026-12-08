@@ -22567,3 +22567,24 @@ itself step by step with a fake hc, process list, clock and
 process.kill (direct, parked, wrapper, launcher args, by folder through a
 symlink, label restore with JS Number quirks, Windows shells, other
 machines, dead and odd session files).
+
+## G61: codex-session.ts's reads and parsers in Go (herdrtranscript)
+
+The ground under herdr's Codex session finder, ported before the finder
+itself (G62) in `internal/herdrtranscript/codexsession.go`, no caller
+switched yet: a rollout's first line (`ParseRolloutMeta`/`ReadMeta`: id,
+cwd, start, TUI vs exec by originator and source, side threads) and its
+first message from the person (`ParseFirstAsk`/`ReadFirstAsk`); Codex's
+thread registry (`CodexThreadsIn`: the highest `state_N.sqlite` by JS
+Number, old schemas without the source columns, `IsSideThread` for
+subagent, guardian review and memory threads); the process scan
+(`ParseCodexPs` with ps' local lstart, `ParseLsofRollouts` keeping each
+pid's newest rollout by UTF-16 order, `ParseCodexCommand` /
+`ParseCodexDaemon` for the pane, CODEX_HOME, `resume <id>` and the
+app-server daemon); and the Codex homes seen in panes (`NoteCodexHomes`,
+cleared past 32). `parseISODate` now takes February as 29 days every year,
+as V8's Date.parse does (2026-02-29 is March 1). Checks: the differential
+golden `TestCodexSessionGolden` against
+`electron/herdr/codexsession.golden.test.ts` (12 cases: metas, asks,
+commands, ps in two zones, lsof, files with a BOM, registries with
+better-sqlite3 vs ncruces, rows, side pairs, home notes).
