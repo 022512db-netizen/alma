@@ -1,0 +1,3620 @@
+{
+ "cases": [
+  {
+   "name": "names the one new thread in the folder",
+   "tz": "UTC",
+   "now": 1793361600000,
+   "steps": [
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-old.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"old\",\"cwd\":\"/p\",\"timestamp\":\"2026-10-30T11:00:00.000Z\",\"originator\":\"codex-tui\"}}\n",
+      "mtime": 1793358000000
+     }
+    },
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-other-folder.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"other-folder\",\"cwd\":\"/q\",\"timestamp\":\"2026-10-30T11:59:59.000Z\",\"originator\":\"codex-tui\"}}\n",
+      "mtime": 1793361599000
+     }
+    },
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-exec.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"exec\",\"cwd\":\"/p\",\"timestamp\":\"2026-10-30T11:59:59.000Z\",\"originator\":\"codex_exec\"}}\n",
+      "mtime": 1793361599000
+     }
+    },
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-new.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"new\",\"cwd\":\"/p\",\"timestamp\":\"2026-10-30T11:59:59.000Z\",\"originator\":\"codex-tui\"}}\n",
+      "mtime": 1793361599000
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "w1:a",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": null
+       }
+      ]
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "w1:a",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": null
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "leaves threads other panes have alone",
+   "tz": "UTC",
+   "now": 1793361600000,
+   "steps": [
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-taken.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"taken\",\"cwd\":\"/p\",\"timestamp\":\"2026-10-30T11:59:59.000Z\",\"originator\":\"codex-tui\"}}\n",
+      "mtime": 1793361599000
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "w1:a",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": null
+       },
+       {
+        "pane_id": "w1:b",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": {
+         "agent": "codex",
+         "value": "taken"
+        }
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "says nothing when two panes could own the thread",
+   "tz": "UTC",
+   "now": 1793361600000,
+   "steps": [
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-new.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"new\",\"cwd\":\"/p\",\"timestamp\":\"2026-10-30T11:59:59.000Z\",\"originator\":\"codex-tui\"}}\n",
+      "mtime": 1793361599000
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "w1:a",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": null
+       },
+       {
+        "pane_id": "w1:b",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": null
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "waits for the thread to be written",
+   "tz": "UTC",
+   "now": 1793361600000,
+   "steps": [
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "w1:a",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": null
+       }
+      ]
+     }
+    },
+    {
+     "time": 1793361630000
+    },
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-new.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"new\",\"cwd\":\"/p\",\"timestamp\":\"2026-10-30T12:00:05.000Z\",\"originator\":\"codex-tui\"}}\n",
+      "mtime": 1793361605000
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "w1:a",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": null
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "reads a rollout again once its first line is whole",
+   "tz": "UTC",
+   "now": 1793361600000,
+   "steps": [
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-new.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"new\",\"cwd\":\"/p\",\"timestamp\":\"2026-10-30T11:59:59.000Z\",\"originator\":\"codex-tui\"}}\n",
+      "mtime": 1793361599000
+     }
+    },
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-new.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"",
+      "mtime": 1793361599000
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "w1:a",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": null
+       }
+      ]
+     }
+    },
+    {
+     "time": 1793361605000
+    },
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-new.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"new\",\"cwd\":\"/p\",\"timestamp\":\"2026-10-30T11:59:59.000Z\",\"originator\":\"codex-tui\"}}\n",
+      "mtime": 1793361601000
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "w1:a",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": null
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "tells panes in one folder apart by their Codex process",
+   "tz": "UTC",
+   "now": 1793361600000,
+   "steps": [
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-a-thread.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"a-thread\",\"cwd\":\"/p\",\"timestamp\":\"2026-10-30T11:50:03.000Z\",\"originator\":\"codex-tui\"}}\n",
+      "mtime": 1793361003000
+     }
+    },
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-b-thread.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"b-thread\",\"cwd\":\"/p\",\"timestamp\":\"2026-10-30T11:59:58.000Z\",\"originator\":\"codex-tui\"}}\n",
+      "mtime": 1793361598000
+     }
+    },
+    {
+     "procs": [
+      {
+       "paneId": "w1:a",
+       "started": 1793361000000
+      },
+      {
+       "paneId": "w1:b",
+       "started": 1793361596000
+      },
+      {
+       "paneId": "w1:c",
+       "started": 1793361600000
+      }
+     ]
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "w1:a",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": null
+       },
+       {
+        "pane_id": "w1:b",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": null
+       },
+       {
+        "pane_id": "w1:c",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": null
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "never hands one pane the thread the other began (antigenus)",
+   "tz": "UTC",
+   "now": 1793361600000,
+   "steps": [
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-older-thread.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"older-thread\",\"cwd\":\"/u\",\"timestamp\":\"2026-10-30T11:56:40.000Z\",\"originator\":\"codex-tui\"}}\n",
+      "mtime": 1793361400000
+     }
+    },
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-newer-thread.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"newer-thread\",\"cwd\":\"/u\",\"timestamp\":\"2026-10-30T11:58:20.000Z\",\"originator\":\"codex-tui\"}}\n",
+      "mtime": 1793361500000
+     }
+    },
+    {
+     "procs": [
+      {
+       "paneId": "ppt",
+       "started": 1793361000000
+      },
+      {
+       "paneId": "codex",
+       "started": 1793361300000
+      }
+     ]
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "ppt",
+        "cwd": "/u",
+        "agent": "codex",
+        "agent_session": null
+       },
+       {
+        "pane_id": "codex",
+        "cwd": "/u",
+        "agent": "codex",
+        "agent_session": null
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "resume picker and a folder-mate (antigenus)",
+   "tz": "UTC",
+   "now": 1793361600000,
+   "steps": [
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-ppt-thread.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"ppt-thread\",\"cwd\":\"/u\",\"timestamp\":\"2026-10-30T11:58:20.000Z\",\"originator\":\"codex-tui\"}}\n",
+      "mtime": 1793361500000
+     }
+    },
+    {
+     "procs": [
+      {
+       "paneId": "ppt",
+       "started": 1793361000000
+      },
+      {
+       "paneId": "codex",
+       "started": 1793361300000
+      }
+     ]
+    },
+    {
+     "threads": [
+      {
+       "id": "ip-thread",
+       "cwd": "/u",
+       "created": 1793275200000,
+       "updated": 1793361590000,
+       "archived": false
+      },
+      {
+       "id": "ppt-thread",
+       "cwd": "/u",
+       "created": 1793361500000,
+       "updated": 1793361595000,
+       "archived": false
+      }
+     ]
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "ppt",
+        "cwd": "/u",
+        "agent": "codex",
+        "agent_session": null
+       },
+       {
+        "pane_id": "codex",
+        "cwd": "/u",
+        "agent": "codex",
+        "agent_session": null
+       }
+      ]
+     }
+    },
+    {
+     "procs": [
+      {
+       "paneId": "ppt",
+       "started": 1793361000000
+      },
+      {
+       "paneId": "codex",
+       "started": 1793361300000,
+       "resumed": true
+      }
+     ]
+    },
+    {
+     "new": {}
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "ppt",
+        "cwd": "/u",
+        "agent": "codex",
+        "agent_session": null
+       },
+       {
+        "pane_id": "codex",
+        "cwd": "/u",
+        "agent": "codex",
+        "agent_session": null
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "names the thread a pane resumed",
+   "tz": "UTC",
+   "now": 1793361600000,
+   "steps": [
+    {
+     "procs": [
+      {
+       "paneId": "w1:a",
+       "started": 1793361600000,
+       "resume": "01a18dc8-bc13-7761-8ba1-d864c3c68b4c"
+      }
+     ]
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "w1:a",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": null
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "names the thread a pane has open, resumed weeks ago",
+   "tz": "UTC",
+   "now": 1793361600000,
+   "steps": [
+    {
+     "write": {
+      "path": ".codex/sessions/2026/09/24/rollout-2026-09-24T07-34-00-old-thread.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"old-thread\",\"cwd\":\"/p\",\"timestamp\":\"2026-09-24T07:34:00Z\",\"originator\":\"codex-tui\"}}\n",
+      "mtime": 1790769600000
+     }
+    },
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-someone-else.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"someone-else\",\"cwd\":\"/p\",\"timestamp\":\"2026-10-30T11:59:59.000Z\",\"originator\":\"codex-tui\"}}\n",
+      "mtime": 1793361599000
+     }
+    },
+    {
+     "procs": [
+      {
+       "paneId": "t12",
+       "started": 1793361595000
+      },
+      {
+       "paneId": "t12",
+       "started": 1793361594000,
+       "rollout": "@DIR@/.codex/sessions/2026/09/24/rollout-2026-09-24T07-34-00-old-thread.jsonl"
+      }
+     ]
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "t12",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": null
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "renames a pane that began a new thread with /new (kano458)",
+   "tz": "UTC",
+   "now": 1793361600000,
+   "steps": [
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-first.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"first\",\"cwd\":\"/p\",\"timestamp\":\"2026-10-30T11:50:00.000Z\",\"originator\":\"codex-tui\"}}\n",
+      "mtime": 1793361000000
+     }
+    },
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-second.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"second\",\"cwd\":\"/p\",\"timestamp\":\"2026-10-30T11:59:59.000Z\",\"originator\":\"codex-tui\"}}\n",
+      "mtime": 1793361599000
+     }
+    },
+    {
+     "procs": [
+      {
+       "paneId": "t1",
+       "started": 1793360900000,
+       "rollout": "@DIR@/.codex/sessions/2026/10/30/rollout-second.jsonl"
+      }
+     ]
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "t1",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": {
+         "agent": "codex",
+         "value": "first"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "t1",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": {
+         "agent": "codex",
+         "value": "first"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "new": {}
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "t1",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": {
+         "agent": "codex",
+         "value": "first"
+        }
+       }
+      ],
+      "mayRename": []
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "t1",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": {
+         "agent": "codex",
+         "value": "second"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "t1",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": {
+         "agent": "codex",
+         "value": "first"
+        }
+       },
+       {
+        "pane_id": "t2",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": {
+         "agent": "codex",
+         "value": "second"
+        }
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "never moves a working pane onto a held thread (lwaay)",
+   "tz": "UTC",
+   "now": 1793361600000,
+   "steps": [
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-a-thread.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"a-thread\",\"cwd\":\"/p\",\"timestamp\":\"2026-10-30T11:50:00.000Z\",\"originator\":\"codex-tui\"}}\n",
+      "mtime": 1793361000000
+     }
+    },
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-b-thread.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"b-thread\",\"cwd\":\"/p\",\"timestamp\":\"2026-10-30T11:59:59.000Z\",\"originator\":\"codex-tui\"}}\n",
+      "mtime": 1793361599000
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "t1",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": {
+         "agent": "codex",
+         "value": "a-thread"
+        },
+        "agent_status": "working"
+       }
+      ]
+     }
+    },
+    {
+     "new": {}
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "t1",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": {
+         "agent": "codex",
+         "value": "a-thread"
+        },
+        "agent_status": "working"
+       }
+      ],
+      "held": [
+       "b-thread"
+      ]
+     }
+    },
+    {
+     "procs": [
+      {
+       "paneId": "t2",
+       "started": 1793361595000,
+       "resume": "b-thread"
+      }
+     ]
+    },
+    {
+     "new": {}
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "t2",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": null
+       }
+      ],
+      "held": [
+       "b-thread"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "names a thread resumed with --last by its writes (Fu Hsi)",
+   "tz": "UTC",
+   "now": 1793361600000,
+   "steps": [
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/21/rollout-t11-thread.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"t11-thread\",\"cwd\":\"/review\",\"timestamp\":\"2026-10-21T01:52:00Z\",\"originator\":\"codex-tui\"}}\n",
+      "mtime": 1793361540000
+     }
+    },
+    {
+     "write": {
+      "path": ".codex/sessions/2026/09/24/rollout-t12-thread.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"t12-thread\",\"cwd\":\"/other\",\"timestamp\":\"2026-09-24T07:34:00Z\",\"originator\":\"codex-tui\"}}\n",
+      "mtime": 1793361570000
+     }
+    },
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/29/rollout-stale.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"stale\",\"cwd\":\"/review\",\"timestamp\":\"2026-10-29T12:01:00.000Z\",\"originator\":\"codex-tui\"}}\n",
+      "mtime": 1793350800000
+     }
+    },
+    {
+     "procs": [
+      {
+       "paneId": "t11",
+       "started": 1793275200000,
+       "resumed": true
+      },
+      {
+       "paneId": "t12",
+       "started": 1793358000000,
+       "resumed": true
+      }
+     ]
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "t11",
+        "cwd": "/review",
+        "agent": "codex",
+        "agent_session": null
+       },
+       {
+        "pane_id": "t12",
+        "cwd": "/other",
+        "agent": "codex",
+        "agent_session": null
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "says nothing for a resumed pane with two old threads written",
+   "tz": "UTC",
+   "now": 1793361600000,
+   "steps": [
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-x.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"x\",\"cwd\":\"/p\",\"timestamp\":\"2026-10-30T10:00:00.000Z\",\"originator\":\"codex-tui\"}}\n",
+      "mtime": 1793361600000
+     }
+    },
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-y.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"y\",\"cwd\":\"/p\",\"timestamp\":\"2026-10-30T10:03:20.000Z\",\"originator\":\"codex-tui\"}}\n",
+      "mtime": 1793361600000
+     }
+    },
+    {
+     "procs": [
+      {
+       "paneId": "w1:a",
+       "started": 1793358000000,
+       "resumed": true
+      }
+     ]
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "w1:a",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": null
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "names a thread an ACP client began and the picker resumed (Fu Hsi)",
+   "tz": "UTC",
+   "now": 1793361600000,
+   "steps": [
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-acp-thread.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"acp-thread\",\"cwd\":\"/p\",\"timestamp\":\"2026-10-30T10:00:00.000Z\",\"originator\":\"acp-extension-codex\"}}\n",
+      "mtime": 1793361600000
+     }
+    },
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-exec-thread.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"exec-thread\",\"cwd\":\"/p\",\"timestamp\":\"2026-10-30T10:00:00.000Z\",\"originator\":\"codex_exec\"}}\n",
+      "mtime": 1793361600000
+     }
+    },
+    {
+     "procs": [
+      {
+       "paneId": "w1:a",
+       "started": 1793358000000
+      }
+     ]
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "w1:a",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": null
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "trusts the registry over a leftover rollout (Fu Hsi)",
+   "tz": "UTC",
+   "now": 1793361600000,
+   "steps": [
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-orphan.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"orphan\",\"cwd\":\"/review\",\"timestamp\":\"2026-10-30T04:00:00.000Z\",\"originator\":\"codex-tui\"}}\n",
+      "mtime": 1793361000000
+     }
+    },
+    {
+     "procs": [
+      {
+       "paneId": "t11",
+       "started": 1793358000000,
+       "rollout": "@DIR@/.codex/sessions/2026/10/30/rollout-orphan.jsonl"
+      }
+     ]
+    },
+    {
+     "threads": [
+      {
+       "id": "picked",
+       "cwd": "/review",
+       "created": 1792497600000,
+       "updated": 1793361540000,
+       "archived": false
+      },
+      {
+       "id": "older",
+       "cwd": "/review",
+       "created": 1792584000000,
+       "updated": 1792929600000,
+       "archived": false
+      },
+      {
+       "id": "gone",
+       "cwd": "/review",
+       "created": 1792584000000,
+       "updated": 1793361540000,
+       "archived": true
+      }
+     ]
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "t11",
+        "cwd": "/review",
+        "agent": "codex",
+        "agent_session": null
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "names the open rollout Codex registered",
+   "tz": "UTC",
+   "now": 1793361600000,
+   "steps": [
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-mine.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"mine\",\"cwd\":\"/p\",\"timestamp\":\"2026-10-30T04:00:00.000Z\",\"originator\":\"codex-tui\"}}\n",
+      "mtime": 1793332800000
+     }
+    },
+    {
+     "procs": [
+      {
+       "paneId": "w1:a",
+       "started": 1793358000000,
+       "rollout": "@DIR@/.codex/sessions/2026/10/30/rollout-mine.jsonl"
+      }
+     ]
+    },
+    {
+     "threads": [
+      {
+       "id": "mine",
+       "cwd": "/p",
+       "created": 1793332800000,
+       "updated": 1793361600000,
+       "archived": false
+      }
+     ]
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "w1:a",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": null
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "follows /clear and /new under the daemon (jamesqvq)",
+   "tz": "UTC",
+   "now": 1793361600000,
+   "steps": [
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-before.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"before\",\"cwd\":\"/p\",\"timestamp\":\"2026-10-30T11:45:00.000Z\",\"originator\":\"codex-tui\"}}\n",
+      "mtime": 1793360700000
+     }
+    },
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-first.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"first\",\"cwd\":\"/p\",\"timestamp\":\"2026-10-30T11:50:00.000Z\",\"originator\":\"codex-tui\"}}\n",
+      "mtime": 1793361000000
+     }
+    },
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-other-folder.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"other-folder\",\"cwd\":\"/q\",\"timestamp\":\"2026-10-30T11:59:58.000Z\",\"originator\":\"codex-tui\"}}\n",
+      "mtime": 1793361598000
+     }
+    },
+    {
+     "procs": [
+      {
+       "paneId": "t1",
+       "started": 1793360900000
+      }
+     ]
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "t1",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": {
+         "agent": "codex",
+         "value": "first"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-second.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"second\",\"cwd\":\"/p\",\"timestamp\":\"2026-10-30T11:59:59.000Z\",\"originator\":\"codex-tui\"}}\n",
+      "mtime": 1793361599000
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "t1",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": {
+         "agent": "codex",
+         "value": "first"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "t1",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": {
+         "agent": "codex",
+         "value": "second"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "new": {}
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "t1",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": {
+         "agent": "codex",
+         "value": "first"
+        }
+       },
+       {
+        "pane_id": "t2",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": {
+         "agent": "codex",
+         "value": "x"
+        }
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "follows a pane to an older thread with no process known (#286)",
+   "tz": "UTC",
+   "now": 1793361600000,
+   "steps": [
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-named.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"named\",\"cwd\":\"/p\",\"timestamp\":\"2026-10-30T11:00:00.000Z\",\"originator\":\"codex-tui\"}}\n",
+      "mtime": 1793361000000
+     }
+    },
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-resumed.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"resumed\",\"cwd\":\"/p\",\"timestamp\":\"2026-10-30T10:00:00.000Z\",\"originator\":\"codex-tui\"}}\n",
+      "mtime": 1793354400000
+     }
+    },
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-other-folder.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"other-folder\",\"cwd\":\"/q\",\"timestamp\":\"2026-10-30T10:03:20.000Z\",\"originator\":\"codex-tui\"}}\n",
+      "mtime": 1793354600000
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "t1",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": {
+         "agent": "codex",
+         "value": "named"
+        },
+        "agent_status": "working"
+       }
+      ]
+     }
+    },
+    {
+     "time": 1793361660000
+    },
+    {
+     "touch": {
+      "path": ".codex/sessions/2026/10/30/rollout-resumed.jsonl",
+      "mtime": 1793361655000
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "t1",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": {
+         "agent": "codex",
+         "value": "named"
+        },
+        "agent_status": "idle"
+       }
+      ]
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "t1",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": {
+         "agent": "codex",
+         "value": "named"
+        },
+        "agent_status": "working"
+       }
+      ]
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "t1",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": {
+         "agent": "codex",
+         "value": "resumed"
+        },
+        "agent_status": "working"
+       }
+      ]
+     }
+    },
+    {
+     "time": 1793361720000
+    },
+    {
+     "touch": {
+      "path": ".codex/sessions/2026/10/30/rollout-named.jsonl",
+      "mtime": 1793361715000
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "t1",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": {
+         "agent": "codex",
+         "value": "resumed"
+        },
+        "agent_status": "working"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "keeps a pane on its thread while another writes its own (tangcuyu)",
+   "tz": "UTC",
+   "now": 1793361600000,
+   "steps": [
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-mine.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"mine\",\"cwd\":\"/p\",\"timestamp\":\"2026-10-30T11:00:00.000Z\",\"originator\":\"codex-tui\"}}\n",
+      "mtime": 1793358000000
+     }
+    },
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-outside.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"outside\",\"cwd\":\"/p\",\"timestamp\":\"2026-10-30T11:30:00.000Z\",\"originator\":\"codex-tui\"}}\n",
+      "mtime": 1793359800000
+     }
+    },
+    {
+     "procs": [
+      {
+       "paneId": "t1",
+       "started": 1793357900000
+      }
+     ]
+    },
+    {
+     "time": 1793361600000
+    },
+    {
+     "touch": {
+      "path": ".codex/sessions/2026/10/30/rollout-outside.jsonl",
+      "mtime": 1793361594000
+     }
+    },
+    {
+     "touch": {
+      "path": ".codex/sessions/2026/10/30/rollout-mine.jsonl",
+      "mtime": 1793361599000
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "t1",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": {
+         "agent": "codex",
+         "value": "mine"
+        },
+        "agent_status": "working"
+       }
+      ]
+     }
+    },
+    {
+     "time": 1793361631000
+    },
+    {
+     "touch": {
+      "path": ".codex/sessions/2026/10/30/rollout-mine.jsonl",
+      "mtime": 1793361625000
+     }
+    },
+    {
+     "touch": {
+      "path": ".codex/sessions/2026/10/30/rollout-outside.jsonl",
+      "mtime": 1793361630000
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "t1",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": {
+         "agent": "codex",
+         "value": "mine"
+        },
+        "agent_status": "working"
+       }
+      ]
+     }
+    },
+    {
+     "time": 1793361662000
+    },
+    {
+     "touch": {
+      "path": ".codex/sessions/2026/10/30/rollout-outside.jsonl",
+      "mtime": 1793361656000
+     }
+    },
+    {
+     "touch": {
+      "path": ".codex/sessions/2026/10/30/rollout-mine.jsonl",
+      "mtime": 1793361661000
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "t1",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": {
+         "agent": "codex",
+         "value": "mine"
+        },
+        "agent_status": "working"
+       }
+      ]
+     }
+    },
+    {
+     "time": 1793361693000
+    },
+    {
+     "touch": {
+      "path": ".codex/sessions/2026/10/30/rollout-mine.jsonl",
+      "mtime": 1793361687000
+     }
+    },
+    {
+     "touch": {
+      "path": ".codex/sessions/2026/10/30/rollout-outside.jsonl",
+      "mtime": 1793361692000
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "t1",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": {
+         "agent": "codex",
+         "value": "mine"
+        },
+        "agent_status": "working"
+       }
+      ]
+     }
+    },
+    {
+     "time": 1793361724000
+    },
+    {
+     "touch": {
+      "path": ".codex/sessions/2026/10/30/rollout-outside.jsonl",
+      "mtime": 1793361718000
+     }
+    },
+    {
+     "touch": {
+      "path": ".codex/sessions/2026/10/30/rollout-mine.jsonl",
+      "mtime": 1793361723000
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "t1",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": {
+         "agent": "codex",
+         "value": "mine"
+        },
+        "agent_status": "working"
+       }
+      ]
+     }
+    },
+    {
+     "time": 1793361755000
+    },
+    {
+     "touch": {
+      "path": ".codex/sessions/2026/10/30/rollout-mine.jsonl",
+      "mtime": 1793361749000
+     }
+    },
+    {
+     "touch": {
+      "path": ".codex/sessions/2026/10/30/rollout-outside.jsonl",
+      "mtime": 1793361754000
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "t1",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": {
+         "agent": "codex",
+         "value": "mine"
+        },
+        "agent_status": "working"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "follows the working pane of two to the thread it resumed (#286)",
+   "tz": "UTC",
+   "now": 1793361600000,
+   "steps": [
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-a-thread.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"a-thread\",\"cwd\":\"/p\",\"timestamp\":\"2026-10-30T11:00:00.000Z\",\"originator\":\"codex-tui\"}}\n",
+      "mtime": 1793361000000
+     }
+    },
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-b-thread.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"b-thread\",\"cwd\":\"/p\",\"timestamp\":\"2026-10-30T11:10:00.000Z\",\"originator\":\"codex-tui\"}}\n",
+      "mtime": 1793361100000
+     }
+    },
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-old.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"old\",\"cwd\":\"/p\",\"timestamp\":\"2026-10-30T00:00:00.000Z\",\"originator\":\"codex-tui\"}}\n",
+      "mtime": 1793361598000
+     }
+    },
+    {
+     "procs": [
+      {
+       "paneId": "t1",
+       "started": 1793357900000
+      },
+      {
+       "paneId": "t2",
+       "started": 1793358500000
+      }
+     ]
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "t1",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": {
+         "agent": "codex",
+         "value": "a-thread"
+        },
+        "agent_status": "working"
+       },
+       {
+        "pane_id": "t2",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": {
+         "agent": "codex",
+         "value": "b-thread"
+        },
+        "agent_status": "idle"
+       }
+      ]
+     }
+    },
+    {
+     "new": {}
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "t1",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": {
+         "agent": "codex",
+         "value": "a-thread"
+        },
+        "agent_status": "working"
+       },
+       {
+        "pane_id": "t2",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": {
+         "agent": "codex",
+         "value": "b-thread"
+        },
+        "agent_status": "working"
+       }
+      ]
+     }
+    },
+    {
+     "touch": {
+      "path": ".codex/sessions/2026/10/30/rollout-b-thread.jsonl",
+      "mtime": 1793361599000
+     }
+    },
+    {
+     "new": {}
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "t1",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": {
+         "agent": "codex",
+         "value": "a-thread"
+        },
+        "agent_status": "working"
+       },
+       {
+        "pane_id": "t2",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": {
+         "agent": "codex",
+         "value": "b-thread"
+        },
+        "agent_status": "working"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "names each board pane the thread that begins with what Alma typed (lwaay)",
+   "tz": "UTC",
+   "now": 1793361600000,
+   "steps": [
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-t0.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"t0\",\"cwd\":\"/proj\",\"timestamp\":\"2026-10-30T11:59:40.000Z\",\"originator\":\"codex-tui\"}}\n",
+      "mtime": 1793361580000
+     }
+    },
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-t1.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"t1\",\"cwd\":\"/proj\",\"timestamp\":\"2026-10-30T11:59:40.500Z\",\"originator\":\"codex-tui\"}}\n",
+      "mtime": 1793361580500
+     }
+    },
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-t2.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"t2\",\"cwd\":\"/proj\",\"timestamp\":\"2026-10-30T11:59:41.000Z\",\"originator\":\"codex-tui\"}}\n",
+      "mtime": 1793361581000
+     }
+    },
+    {
+     "append": {
+      "path": ".codex/sessions/2026/10/30/rollout-t2.jsonl",
+      "text": "{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"developer\",\"content\":[{\"type\":\"input_text\",\"text\":\"You are Codex\"}]}}\n{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"# AGENTS.md instructions\\n\\n<INSTRUCTIONS>x</INSTRUCTIONS>\"}]}}\n{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"<environment_context>\\n</environment_context>\"}]}}\n{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"Add a dark mode toggle\"}]}}\n{\"type\":\"event_msg\",\"payload\":{\"type\":\"user_message\",\"message\":\"Add a dark mode toggle\"}}\n",
+      "mtime": 1793361581000
+     }
+    },
+    {
+     "append": {
+      "path": ".codex/sessions/2026/10/30/rollout-t0.jsonl",
+      "text": "{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"developer\",\"content\":[{\"type\":\"input_text\",\"text\":\"You are Codex\"}]}}\n{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"# AGENTS.md instructions\\n\\n<INSTRUCTIONS>x</INSTRUCTIONS>\"}]}}\n{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"<environment_context>\\n</environment_context>\"}]}}\n{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"Fix the login page\"}]}}\n",
+      "mtime": 1793361580000
+     }
+    },
+    {
+     "append": {
+      "path": ".codex/sessions/2026/10/30/rollout-t1.jsonl",
+      "text": "{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"developer\",\"content\":[{\"type\":\"input_text\",\"text\":\"You are Codex\"}]}}\n{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"# AGENTS.md instructions\\n\\n<INSTRUCTIONS>x</INSTRUCTIONS>\"}]}}\n{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"<environment_context>\\n</environment_context>\"}]}}\n{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"Write the release notes for 2.0\"}]}}\n{\"type\":\"event_msg\",\"payload\":{\"type\":\"user_message\",\"message\":\"Write the release notes for 2.0\"}}\n",
+      "mtime": 1793361580500
+     }
+    },
+    {
+     "told": {
+      "pane": "w1:0",
+      "text": "Fix the login page",
+      "at": 1793361575000
+     }
+    },
+    {
+     "told": {
+      "pane": "w1:1",
+      "text": "Write the release notes for 2.0",
+      "at": 1793361575000
+     }
+    },
+    {
+     "told": {
+      "pane": "w1:2",
+      "text": "Add a dark mode toggle",
+      "at": 1793361575000
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "w1:0",
+        "cwd": "/proj",
+        "agent": "codex",
+        "agent_session": null
+       },
+       {
+        "pane_id": "w1:1",
+        "cwd": "/proj",
+        "agent": "codex",
+        "agent_session": null
+       },
+       {
+        "pane_id": "w1:2",
+        "cwd": "/proj",
+        "agent": "codex",
+        "agent_session": null
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "waits for a thread whose first message is not written yet",
+   "tz": "UTC",
+   "now": 1793361600000,
+   "steps": [
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-ta.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"ta\",\"cwd\":\"/proj\",\"timestamp\":\"2026-10-30T11:59:40.000Z\",\"originator\":\"codex-tui\"}}\n",
+      "mtime": 1793361580000
+     }
+    },
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-tb.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"tb\",\"cwd\":\"/proj\",\"timestamp\":\"2026-10-30T11:59:41.000Z\",\"originator\":\"codex-tui\"}}\n",
+      "mtime": 1793361581000
+     }
+    },
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-tc.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"tc\",\"cwd\":\"/proj\",\"timestamp\":\"2026-10-30T11:59:42.000Z\",\"originator\":\"codex-tui\"}}\n",
+      "mtime": 1793361582000
+     }
+    },
+    {
+     "append": {
+      "path": ".codex/sessions/2026/10/30/rollout-ta.jsonl",
+      "text": "{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"developer\",\"content\":[{\"type\":\"input_text\",\"text\":\"You are Codex\"}]}}\n{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"# AGENTS.md instructions\\n\\n<INSTRUCTIONS>x</INSTRUCTIONS>\"}]}}\n{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"<environment_context>\\n</environment_context>\"}]}}\n{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"First card\"}]}}\n{\"type\":\"event_msg\",\"payload\":{\"type\":\"user_message\",\"message\":\"First card\"}}\n",
+      "mtime": 1793361580000
+     }
+    },
+    {
+     "told": {
+      "pane": "w1:a",
+      "text": "First card",
+      "at": 1793361575000
+     }
+    },
+    {
+     "told": {
+      "pane": "w1:b",
+      "text": "Second card",
+      "at": 1793361575000
+     }
+    },
+    {
+     "told": {
+      "pane": "w1:c",
+      "text": "Third card",
+      "at": 1793361575000
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "w1:a",
+        "cwd": "/proj",
+        "agent": "codex",
+        "agent_session": null
+       },
+       {
+        "pane_id": "w1:b",
+        "cwd": "/proj",
+        "agent": "codex",
+        "agent_session": null
+       },
+       {
+        "pane_id": "w1:c",
+        "cwd": "/proj",
+        "agent": "codex",
+        "agent_session": null
+       }
+      ]
+     }
+    },
+    {
+     "append": {
+      "path": ".codex/sessions/2026/10/30/rollout-tb.jsonl",
+      "text": "{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"developer\",\"content\":[{\"type\":\"input_text\",\"text\":\"You are Codex\"}]}}\n{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"# AGENTS.md instructions\\n\\n<INSTRUCTIONS>x</INSTRUCTIONS>\"}]}}\n{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"<environment_context>\\n</environment_context>\"}]}}\n{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"Second card\"}]}}\n{\"type\":\"event_msg\",\"payload\":{\"type\":\"user_message\",\"message\":\"Second card\"}}\n",
+      "mtime": 1793361602000
+     }
+    },
+    {
+     "time": 1793361603000
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "w1:a",
+        "cwd": "/proj",
+        "agent": "codex",
+        "agent_session": {
+         "agent": "codex",
+         "value": "ta"
+        }
+       },
+       {
+        "pane_id": "w1:b",
+        "cwd": "/proj",
+        "agent": "codex",
+        "agent_session": null
+       },
+       {
+        "pane_id": "w1:c",
+        "cwd": "/proj",
+        "agent": "codex",
+        "agent_session": null
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "says nothing when two panes were told the same thing",
+   "tz": "UTC",
+   "now": 1793361600000,
+   "steps": [
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-ta.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"ta\",\"cwd\":\"/proj\",\"timestamp\":\"2026-10-30T11:59:40.000Z\",\"originator\":\"codex-tui\"}}\n",
+      "mtime": 1793361580000
+     }
+    },
+    {
+     "append": {
+      "path": ".codex/sessions/2026/10/30/rollout-ta.jsonl",
+      "text": "{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"developer\",\"content\":[{\"type\":\"input_text\",\"text\":\"You are Codex\"}]}}\n{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"# AGENTS.md instructions\\n\\n<INSTRUCTIONS>x</INSTRUCTIONS>\"}]}}\n{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"<environment_context>\\n</environment_context>\"}]}}\n{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"Same card\"}]}}\n{\"type\":\"event_msg\",\"payload\":{\"type\":\"user_message\",\"message\":\"Same card\"}}\n",
+      "mtime": 1793361580000
+     }
+    },
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-tb.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"tb\",\"cwd\":\"/proj\",\"timestamp\":\"2026-10-30T11:59:41.000Z\",\"originator\":\"codex-tui\"}}\n",
+      "mtime": 1793361581000
+     }
+    },
+    {
+     "append": {
+      "path": ".codex/sessions/2026/10/30/rollout-tb.jsonl",
+      "text": "{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"developer\",\"content\":[{\"type\":\"input_text\",\"text\":\"You are Codex\"}]}}\n{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"# AGENTS.md instructions\\n\\n<INSTRUCTIONS>x</INSTRUCTIONS>\"}]}}\n{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"<environment_context>\\n</environment_context>\"}]}}\n{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"Same card\"}]}}\n{\"type\":\"event_msg\",\"payload\":{\"type\":\"user_message\",\"message\":\"Same card\"}}\n",
+      "mtime": 1793361581000
+     }
+    },
+    {
+     "told": {
+      "pane": "w1:a",
+      "text": "Same card",
+      "at": 1793361575000
+     }
+    },
+    {
+     "told": {
+      "pane": "w1:b",
+      "text": "Same card",
+      "at": 1793361575000
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "w1:a",
+        "cwd": "/proj",
+        "agent": "codex",
+        "agent_session": null
+       },
+       {
+        "pane_id": "w1:b",
+        "cwd": "/proj",
+        "agent": "codex",
+        "agent_session": null
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "told: long, spaced and cut short; too short a prefix; too old",
+   "tz": "UTC",
+   "now": 1793361600000,
+   "steps": [
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-ta.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"ta\",\"cwd\":\"/proj\",\"timestamp\":\"2026-10-30T11:59:40.000Z\",\"originator\":\"codex-tui\"}}\n",
+      "mtime": 1793361580000
+     }
+    },
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-tb.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"tb\",\"cwd\":\"/proj\",\"timestamp\":\"2026-10-30T11:59:41.000Z\",\"originator\":\"codex-tui\"}}\n",
+      "mtime": 1793361581000
+     }
+    },
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-td.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"td\",\"cwd\":\"/proj\",\"timestamp\":\"2026-10-30T11:59:42.000Z\",\"originator\":\"codex-tui\"}}\n",
+      "mtime": 1793361582000
+     }
+    },
+    {
+     "append": {
+      "path": ".codex/sessions/2026/10/30/rollout-ta.jsonl",
+      "text": "{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"developer\",\"content\":[{\"type\":\"input_text\",\"text\":\"You are Codex\"}]}}\n{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"# AGENTS.md instructions\\n\\n<INSTRUCTIONS>x</INSTRUCTIONS>\"}]}}\n{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"<environment_context>\\n</environment_context>\"}]}}\n{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"Refactor the settings page so that every 🎛 control fits; so \"}]}}\n{\"type\":\"event_msg\",\"payload\":{\"type\":\"user_message\",\"message\":\"Refactor the settings page so that every 🎛 control fits; so \"}}\n",
+      "mtime": 1793361580000
+     }
+    },
+    {
+     "append": {
+      "path": ".codex/sessions/2026/10/30/rollout-tb.jsonl",
+      "text": "{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"developer\",\"content\":[{\"type\":\"input_text\",\"text\":\"You are Codex\"}]}}\n{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"# AGENTS.md instructions\\n\\n<INSTRUCTIONS>x</INSTRUCTIONS>\"}]}}\n{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"<environment_context>\\n</environment_context>\"}]}}\n{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"Refactor\"}]}}\n{\"type\":\"event_msg\",\"payload\":{\"type\":\"user_message\",\"message\":\"Refactor\"}}\n",
+      "mtime": 1793361581000
+     }
+    },
+    {
+     "append": {
+      "path": ".codex/sessions/2026/10/30/rollout-td.jsonl",
+      "text": "{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"developer\",\"content\":[{\"type\":\"input_text\",\"text\":\"You are Codex\"}]}}\n{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"# AGENTS.md instructions\\n\\n<INSTRUCTIONS>x</INSTRUCTIONS>\"}]}}\n{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"<environment_context>\\n</environment_context>\"}]}}\n{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"Ship it now please\"}]}}\n{\"type\":\"event_msg\",\"payload\":{\"type\":\"user_message\",\"message\":\"Ship it now please\"}}\n",
+      "mtime": 1793361582000
+     }
+    },
+    {
+     "told": {
+      "pane": "w1:a",
+      "text": "Refactor   the\tsettings page\nso that every 🎛 control fits; so that every 🎛 control fits; so that every 🎛 control fits; so that every 🎛 control fits; so that every 🎛 control fits; so that every 🎛 control fits; so that every 🎛 control fits; so that every 🎛 control fits; ",
+      "at": 1793361575000
+     }
+    },
+    {
+     "told": {
+      "pane": "w1:b",
+      "text": "Refactor the settings page completely",
+      "at": 1793361575000
+     }
+    },
+    {
+     "told": {
+      "pane": "w1:d",
+      "text": "Ship it now please",
+      "at": 1793360920000
+     }
+    },
+    {
+     "told": {
+      "pane": "w1:old",
+      "text": "Anything",
+      "at": 1793354400000
+     }
+    },
+    {
+     "told": {
+      "pane": "w1:a",
+      "text": "A second note is ignored",
+      "at": 1793361576000
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "w1:a",
+        "cwd": "/proj",
+        "agent": "codex",
+        "agent_session": null
+       },
+       {
+        "pane_id": "w1:b",
+        "cwd": "/proj",
+        "agent": "codex",
+        "agent_session": null
+       },
+       {
+        "pane_id": "w1:d",
+        "cwd": "/proj",
+        "agent": "codex",
+        "agent_session": null
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "names each pane its own thread under the daemon (0.165+)",
+   "tz": "UTC",
+   "now": 1793361600000,
+   "steps": [
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-a-thread.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"a-thread\",\"cwd\":\"/a\",\"timestamp\":\"2026-10-30T11:59:10.000Z\",\"originator\":\"codex-tui\"}}\n",
+      "mtime": 1793361550000
+     }
+    },
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-b-thread.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"b-thread\",\"cwd\":\"/b\",\"timestamp\":\"2026-10-30T11:59:40.000Z\",\"originator\":\"codex-tui\"}}\n",
+      "mtime": 1793361580000
+     }
+    },
+    {
+     "ps": {
+      "text": "  100 Fri Oct 30 11:59:00 2026 codex TERM=xterm HERDR_PANE_ID=w1:a HOME=/u\n  200 Fri Oct 30 11:59:01 2026 /Users/u/.codex/packages/app-server-daemon/releases/0.166.0-aarch64-apple-darwin/bin/codex app-server --listen unix:// --analytics-default-enabled --managed-daemon TERM=xterm HERDR_PANE_ID=w1:a HOME=/u\n  201 Fri Oct 30 11:59:01 2026 /Users/u/.codex/packages/app-server-daemon/releases/0.166.0-aarch64-apple-darwin/bin/codex app-server daemon pid-update-loop HERDR_PANE_ID=w1:a HOME=/u\n  300 Fri Oct 30 11:59:30 2026 codex TERM=xterm HERDR_PANE_ID=w1:b HOME=/u\n",
+      "lsof": "p200\nn@DIR@/.codex/sessions/2026/10/30/rollout-a-thread.jsonl\nn@DIR@/.codex/sessions/2026/10/30/rollout-b-thread.jsonl\n"
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "w1:a",
+        "cwd": "/a",
+        "agent": "codex",
+        "agent_session": null
+       },
+       {
+        "pane_id": "w1:b",
+        "cwd": "/b",
+        "agent": "codex",
+        "agent_session": null
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "never takes the daemon for a pane Codex in macOS ps (become_48345)",
+   "tz": "America/Los_Angeles",
+   "now": 1793361600000,
+   "steps": [
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-a-thread.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"a-thread\",\"cwd\":\"/t\",\"timestamp\":\"2026-10-30T11:59:10.000Z\",\"originator\":\"codex-tui\"}}\n",
+      "mtime": 1793361550000
+     }
+    },
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-b-thread.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"b-thread\",\"cwd\":\"/t\",\"timestamp\":\"2026-10-30T11:59:55.000Z\",\"originator\":\"codex-tui\"}}\n",
+      "mtime": 1793361595000
+     }
+    },
+    {
+     "ps": {
+      "text": "97152 Fri Oct 30 04:59:00 2026     /opt/homebrew/bin/codex TERM=xterm HC_TERMINAL_ID=t1 HOME=/u\n97849 Fri Oct 30 04:59:01 2026     /Users/u/.codex/packages/app-server-daemon/releases/0.167.0-aarch64-apple-darwin/bin/codex app-server --listen unix:// --analytics-default-enabled --managed-daemon HC_TERMINAL_ID=t1 HOME=/u\n97876 Fri Oct 30 04:59:01 2026     /Users/u/.codex/packages/app-server-daemon/releases/0.167.0-aarch64-apple-darwin/bin/codex app-server daemon pid-update-loop HC_TERMINAL_ID=t1 HOME=/u\n11831 Fri Oct 30 04:59:50 2026     /opt/homebrew/bin/codex TERM=xterm HC_TERMINAL_ID=t2 HOME=/u\n",
+      "lsof": "p97849\nn@DIR@/.codex/sessions/2026/10/30/rollout-a-thread.jsonl\nn@DIR@/.codex/sessions/2026/10/30/rollout-b-thread.jsonl\n"
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "t1",
+        "cwd": "/t",
+        "agent": "codex",
+        "agent_session": {
+         "agent": "codex",
+         "value": "a-thread"
+        }
+       },
+       {
+        "pane_id": "t2",
+        "cwd": "/t",
+        "agent": "codex",
+        "agent_session": null
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "idle tab: the Codex it began seconds after",
+   "tz": "UTC",
+   "now": 1793361600000,
+   "steps": [
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-01a21678.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"01a21678\",\"cwd\":\"/alma\",\"timestamp\":\"2026-10-30T11:59:00.000Z\",\"originator\":\"codex-tui\"}}\n",
+      "mtime": 1793361540000
+     }
+    },
+    {
+     "procs": [
+      {
+       "paneId": "w2:p6Y",
+       "started": 1793361158000
+      },
+      {
+       "paneId": "w2:p6Z",
+       "started": 1793361536000
+      }
+     ]
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "w2:p6Y",
+        "cwd": "/alma",
+        "agent": "codex",
+        "agent_session": null,
+        "agent_status": "idle"
+       },
+       {
+        "pane_id": "w2:p6Z",
+        "cwd": "/alma",
+        "agent": "codex",
+        "agent_session": null,
+        "agent_status": "done"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "idle tab: a thread being written goes to the one at work",
+   "tz": "UTC",
+   "now": 1793361600000,
+   "steps": [
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-later.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"later\",\"cwd\":\"/alma\",\"timestamp\":\"2026-10-30T11:58:00.000Z\",\"originator\":\"codex-tui\"}}\n",
+      "mtime": 1793361595000
+     }
+    },
+    {
+     "procs": [
+      {
+       "paneId": "w2:p6Y",
+       "started": 1793361200000
+      },
+      {
+       "paneId": "w2:p6Z",
+       "started": 1793361300000
+      }
+     ]
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "w2:p6Y",
+        "cwd": "/alma",
+        "agent": "codex",
+        "agent_session": null,
+        "agent_status": "idle"
+       },
+       {
+        "pane_id": "w2:p6Z",
+        "cwd": "/alma",
+        "agent": "codex",
+        "agent_session": null,
+        "agent_status": "working"
+       }
+      ]
+     }
+    },
+    {
+     "new": {}
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "w2:p6Y",
+        "cwd": "/alma",
+        "agent": "codex",
+        "agent_session": null,
+        "agent_status": "working"
+       },
+       {
+        "pane_id": "w2:p6Z",
+        "cwd": "/alma",
+        "agent": "codex",
+        "agent_session": null,
+        "agent_status": "working"
+       }
+      ]
+     }
+    },
+    {
+     "new": {}
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "w2:p6Y",
+        "cwd": "/alma",
+        "agent": "codex",
+        "agent_session": null,
+        "agent_status": "done"
+       },
+       {
+        "pane_id": "w2:p6Z",
+        "cwd": "/alma",
+        "agent": "codex",
+        "agent_session": null,
+        "agent_status": "working"
+       }
+      ]
+     }
+    },
+    {
+     "new": {}
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "w2:p6Y",
+        "cwd": "/alma",
+        "agent": "codex",
+        "agent_session": null,
+        "agent_status": "blocked"
+       },
+       {
+        "pane_id": "w2:p6Z",
+        "cwd": "/alma",
+        "agent": "codex",
+        "agent_session": null,
+        "agent_status": "idle"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "idle tab: says why a pane has no thread",
+   "tz": "UTC",
+   "now": 1793361600000,
+   "steps": [
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-shared.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"shared\",\"cwd\":\"/alma\",\"timestamp\":\"2026-10-30T11:59:00.000Z\",\"originator\":\"codex-tui\"}}\n",
+      "mtime": 1793361540000
+     }
+    },
+    {
+     "procs": [
+      {
+       "paneId": "w2:p6Y",
+       "started": 1793361158000
+      },
+      {
+       "paneId": "w2:p6Z",
+       "started": 1793361536000
+      }
+     ]
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "w2:p6Y",
+        "cwd": "/alma",
+        "agent": "codex",
+        "agent_session": null,
+        "agent_status": "working"
+       },
+       {
+        "pane_id": "w2:p6Z",
+        "cwd": "/alma",
+        "agent": "codex",
+        "agent_session": null,
+        "agent_status": "working"
+       }
+      ]
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "w2:p6Z",
+        "cwd": "/alma",
+        "agent": "codex",
+        "agent_session": null,
+        "agent_status": "working"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "idle tab: keeps the thread through an interrupt",
+   "tz": "UTC",
+   "now": 1793361600000,
+   "steps": [
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-01a21678-63b9-7782-82b6-fb1f964c126c.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"01a21678-63b9-7782-82b6-fb1f964c126c\",\"cwd\":\"/alma\",\"timestamp\":\"2026-10-30T11:59:00.000Z\",\"originator\":\"codex-tui\"}}\n",
+      "mtime": 1793361540000
+     }
+    },
+    {
+     "procs": [
+      {
+       "paneId": "w2:p6Y",
+       "started": 1793361158000
+      },
+      {
+       "paneId": "w2:p6Z",
+       "started": 1793361536000
+      }
+     ]
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "w2:p6Y",
+        "cwd": "/alma",
+        "agent": "codex",
+        "agent_session": null,
+        "agent_status": "idle"
+       },
+       {
+        "pane_id": "w2:p6Z",
+        "cwd": "/alma",
+        "agent": "codex",
+        "agent_session": null,
+        "agent_status": "working"
+       }
+      ]
+     }
+    },
+    {
+     "append": {
+      "path": ".codex/sessions/2026/10/30/rollout-01a21678-63b9-7782-82b6-fb1f964c126c.jsonl",
+      "text": "{\"type\":\"event_msg\",\"payload\":{\"type\":\"turn_aborted\",\"reason\":\"interrupted\"}}\n",
+      "mtime": 1793361600000
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "w2:p6Y",
+        "cwd": "/alma",
+        "agent": "codex",
+        "agent_session": null,
+        "agent_status": "idle"
+       },
+       {
+        "pane_id": "w2:p6Z",
+        "cwd": "/alma",
+        "agent": "codex",
+        "agent_session": {
+         "agent": "codex",
+         "value": "01a21678-63b9-7782-82b6-fb1f964c126c"
+        },
+        "agent_status": "working"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "hook: a later pane gets its thread back from the first",
+   "tz": "UTC",
+   "now": 1793361600000,
+   "steps": [
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-a-thread.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"a-thread\",\"cwd\":\"/p\",\"timestamp\":\"2026-10-30T11:58:20.000Z\",\"originator\":\"codex-tui\",\"cli_version\":\"0.171.0\",\"source\":\"vscode\",\"thread_source\":\"user\",\"history_mode\":\"paginated\",\"account_scoped\":true}}\n",
+      "mtime": 1793361500000
+     }
+    },
+    {
+     "ps": {
+      "text": "  100 Fri Oct 30 11:58:00 2026     /opt/homebrew/bin/codex TERM=xterm HERDR_PANE_ID=w1:a HOME=/u\n  200 Fri Oct 30 11:58:01 2026     /Users/u/.codex/packages/app-server-daemon/releases/0.171.0-aarch64-apple-darwin/bin/codex app-server --listen unix:// --analytics-default-enabled --managed-daemon HERDR_PANE_ID=w1:a HOME=/u\n  201 Fri Oct 30 11:58:01 2026     /Users/u/.codex/packages/app-server-daemon/releases/0.171.0-aarch64-apple-darwin/bin/codex app-server daemon pid-update-loop HERDR_PANE_ID=w1:a HOME=/u\n  300 Fri Oct 30 11:59:00 2026     /opt/homebrew/bin/codex TERM=xterm HERDR_PANE_ID=w1:b HOME=/u\n",
+      "lsof": ""
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "w1:a",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": {
+         "agent": "codex",
+         "value": "a-thread"
+        },
+        "agent_status": "idle"
+       },
+       {
+        "pane_id": "w1:b",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": null,
+        "agent_status": "idle"
+       }
+      ],
+      "mayRename": [
+       "w1:a",
+       "w1:b"
+      ],
+      "hooked": [
+       "w1:a",
+       "w1:b"
+      ]
+     }
+    },
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-b-thread.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"b-thread\",\"cwd\":\"/p\",\"timestamp\":\"2026-10-30T11:59:55.000Z\",\"originator\":\"codex-tui\",\"cli_version\":\"0.171.0\",\"source\":\"vscode\",\"thread_source\":\"user\",\"history_mode\":\"paginated\",\"account_scoped\":true}}\n",
+      "mtime": 1793361595000
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "w1:a",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": {
+         "agent": "codex",
+         "value": "b-thread"
+        },
+        "agent_status": "idle"
+       },
+       {
+        "pane_id": "w1:b",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": null,
+        "agent_status": "working"
+       }
+      ],
+      "mayRename": [
+       "w1:a",
+       "w1:b"
+      ],
+      "hooked": [
+       "w1:a",
+       "w1:b"
+      ]
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "w1:a",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": {
+         "agent": "codex",
+         "value": "a-thread"
+        },
+        "agent_status": "idle"
+       },
+       {
+        "pane_id": "w1:b",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": {
+         "agent": "codex",
+         "value": "b-thread"
+        },
+        "agent_status": "idle"
+       }
+      ],
+      "mayRename": [
+       "w1:a",
+       "w1:b"
+      ],
+      "hooked": [
+       "w1:a",
+       "w1:b"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "hook: sorts the threads out at first sight",
+   "tz": "UTC",
+   "now": 1793361600000,
+   "steps": [
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-a-thread.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"a-thread\",\"cwd\":\"/p\",\"timestamp\":\"2026-10-30T11:58:20.000Z\",\"originator\":\"codex-tui\",\"cli_version\":\"0.171.0\",\"source\":\"vscode\",\"thread_source\":\"user\",\"history_mode\":\"paginated\",\"account_scoped\":true}}\n",
+      "mtime": 1793361500000
+     }
+    },
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-b-thread.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"b-thread\",\"cwd\":\"/p\",\"timestamp\":\"2026-10-30T11:59:55.000Z\",\"originator\":\"codex-tui\",\"cli_version\":\"0.171.0\",\"source\":\"vscode\",\"thread_source\":\"user\",\"history_mode\":\"paginated\",\"account_scoped\":true}}\n",
+      "mtime": 1793361595000
+     }
+    },
+    {
+     "ps": {
+      "text": "  100 Fri Oct 30 11:58:00 2026     /opt/homebrew/bin/codex TERM=xterm HERDR_PANE_ID=w1:a HOME=/u\n  200 Fri Oct 30 11:58:01 2026     /Users/u/.codex/packages/app-server-daemon/releases/0.171.0-aarch64-apple-darwin/bin/codex app-server --listen unix:// --analytics-default-enabled --managed-daemon HERDR_PANE_ID=w1:a HOME=/u\n  201 Fri Oct 30 11:58:01 2026     /Users/u/.codex/packages/app-server-daemon/releases/0.171.0-aarch64-apple-darwin/bin/codex app-server daemon pid-update-loop HERDR_PANE_ID=w1:a HOME=/u\n  300 Fri Oct 30 11:59:00 2026     /opt/homebrew/bin/codex TERM=xterm HERDR_PANE_ID=w1:b HOME=/u\n",
+      "lsof": ""
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "w1:a",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": {
+         "agent": "codex",
+         "value": "b-thread"
+        },
+        "agent_status": "idle"
+       },
+       {
+        "pane_id": "w1:b",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": null,
+        "agent_status": "idle"
+       }
+      ],
+      "mayRename": [
+       "w1:a",
+       "w1:b"
+      ],
+      "hooked": [
+       "w1:a",
+       "w1:b"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "hook: gives back a thread begun in another folder",
+   "tz": "UTC",
+   "now": 1793361600000,
+   "steps": [
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-a-thread.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"a-thread\",\"cwd\":\"/p\",\"timestamp\":\"2026-10-30T11:58:20.000Z\",\"originator\":\"codex-tui\",\"cli_version\":\"0.171.0\",\"source\":\"vscode\",\"thread_source\":\"user\",\"history_mode\":\"paginated\",\"account_scoped\":true}}\n",
+      "mtime": 1793361500000
+     }
+    },
+    {
+     "ps": {
+      "text": "  100 Fri Oct 30 11:58:00 2026     /opt/homebrew/bin/codex TERM=xterm HERDR_PANE_ID=w1:a HOME=/u\n  200 Fri Oct 30 11:58:01 2026     /Users/u/.codex/packages/app-server-daemon/releases/0.171.0-aarch64-apple-darwin/bin/codex app-server --listen unix:// --analytics-default-enabled --managed-daemon HERDR_PANE_ID=w1:a HOME=/u\n  201 Fri Oct 30 11:58:01 2026     /Users/u/.codex/packages/app-server-daemon/releases/0.171.0-aarch64-apple-darwin/bin/codex app-server daemon pid-update-loop HERDR_PANE_ID=w1:a HOME=/u\n  300 Fri Oct 30 11:59:00 2026     /opt/homebrew/bin/codex TERM=xterm HERDR_PANE_ID=w1:b HOME=/u\n",
+      "lsof": ""
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "w1:a",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": {
+         "agent": "codex",
+         "value": "a-thread"
+        },
+        "agent_status": "idle"
+       },
+       {
+        "pane_id": "w1:b",
+        "cwd": "/q",
+        "agent": "codex",
+        "agent_session": null,
+        "agent_status": "idle"
+       }
+      ],
+      "mayRename": [
+       "w1:a",
+       "w1:b"
+      ],
+      "hooked": [
+       "w1:a",
+       "w1:b"
+      ]
+     }
+    },
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-b-thread.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"b-thread\",\"cwd\":\"/q\",\"timestamp\":\"2026-10-30T11:59:55.000Z\",\"originator\":\"codex-tui\",\"cli_version\":\"0.171.0\",\"source\":\"vscode\",\"thread_source\":\"user\",\"history_mode\":\"paginated\",\"account_scoped\":true}}\n",
+      "mtime": 1793361595000
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "w1:a",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": {
+         "agent": "codex",
+         "value": "b-thread"
+        },
+        "agent_status": "idle"
+       },
+       {
+        "pane_id": "w1:b",
+        "cwd": "/q",
+        "agent": "codex",
+        "agent_session": null,
+        "agent_status": "idle"
+       }
+      ],
+      "mayRename": [
+       "w1:a",
+       "w1:b"
+      ],
+      "hooked": [
+       "w1:a",
+       "w1:b"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "hook: keeps a /new thread while the first pane is at work",
+   "tz": "UTC",
+   "now": 1793361600000,
+   "steps": [
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-a-thread.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"a-thread\",\"cwd\":\"/p\",\"timestamp\":\"2026-10-30T11:58:20.000Z\",\"originator\":\"codex-tui\",\"cli_version\":\"0.171.0\",\"source\":\"vscode\",\"thread_source\":\"user\",\"history_mode\":\"paginated\",\"account_scoped\":true}}\n",
+      "mtime": 1793361500000
+     }
+    },
+    {
+     "ps": {
+      "text": "  100 Fri Oct 30 11:58:00 2026     /opt/homebrew/bin/codex TERM=xterm HERDR_PANE_ID=w1:a HOME=/u\n  200 Fri Oct 30 11:58:01 2026     /Users/u/.codex/packages/app-server-daemon/releases/0.171.0-aarch64-apple-darwin/bin/codex app-server --listen unix:// --analytics-default-enabled --managed-daemon HERDR_PANE_ID=w1:a HOME=/u\n  201 Fri Oct 30 11:58:01 2026     /Users/u/.codex/packages/app-server-daemon/releases/0.171.0-aarch64-apple-darwin/bin/codex app-server daemon pid-update-loop HERDR_PANE_ID=w1:a HOME=/u\n  300 Fri Oct 30 11:59:00 2026     /opt/homebrew/bin/codex TERM=xterm HERDR_PANE_ID=w1:b HOME=/u\n",
+      "lsof": ""
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "w1:a",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": {
+         "agent": "codex",
+         "value": "a-thread"
+        },
+        "agent_status": "idle"
+       },
+       {
+        "pane_id": "w1:b",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": null,
+        "agent_status": "idle"
+       }
+      ],
+      "mayRename": [
+       "w1:a",
+       "w1:b"
+      ],
+      "hooked": [
+       "w1:a",
+       "w1:b"
+      ]
+     }
+    },
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-a-new.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"a-new\",\"cwd\":\"/p\",\"timestamp\":\"2026-10-30T11:59:55.000Z\",\"originator\":\"codex-tui\",\"cli_version\":\"0.171.0\",\"source\":\"vscode\",\"thread_source\":\"user\",\"history_mode\":\"paginated\",\"account_scoped\":true}}\n",
+      "mtime": 1793361595000
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "w1:a",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": {
+         "agent": "codex",
+         "value": "a-new"
+        },
+        "agent_status": "working"
+       },
+       {
+        "pane_id": "w1:b",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": null,
+        "agent_status": "idle"
+       }
+      ],
+      "mayRename": [
+       "w1:a",
+       "w1:b"
+      ],
+      "hooked": [
+       "w1:a",
+       "w1:b"
+      ]
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "w1:a",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": {
+         "agent": "codex",
+         "value": "a-new"
+        },
+        "agent_status": "idle"
+       },
+       {
+        "pane_id": "w1:b",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": null,
+        "agent_status": "idle"
+       }
+      ],
+      "mayRename": [
+       "w1:a",
+       "w1:b"
+      ],
+      "hooked": [
+       "w1:a",
+       "w1:b"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "hook: leaves names alone where no hook gives them",
+   "tz": "UTC",
+   "now": 1793361600000,
+   "steps": [
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-a-thread.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"a-thread\",\"cwd\":\"/p\",\"timestamp\":\"2026-10-30T11:58:20.000Z\",\"originator\":\"codex-tui\",\"cli_version\":\"0.171.0\",\"source\":\"vscode\",\"thread_source\":\"user\",\"history_mode\":\"paginated\",\"account_scoped\":true}}\n",
+      "mtime": 1793361500000
+     }
+    },
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-b-thread.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"b-thread\",\"cwd\":\"/p\",\"timestamp\":\"2026-10-30T11:59:55.000Z\",\"originator\":\"codex-tui\",\"cli_version\":\"0.171.0\",\"source\":\"vscode\",\"thread_source\":\"user\",\"history_mode\":\"paginated\",\"account_scoped\":true}}\n",
+      "mtime": 1793361595000
+     }
+    },
+    {
+     "ps": {
+      "text": "  100 Fri Oct 30 11:58:00 2026     /opt/homebrew/bin/codex TERM=xterm HERDR_PANE_ID=w1:a HOME=/u\n  200 Fri Oct 30 11:58:01 2026     /Users/u/.codex/packages/app-server-daemon/releases/0.171.0-aarch64-apple-darwin/bin/codex app-server --listen unix:// --analytics-default-enabled --managed-daemon HERDR_PANE_ID=w1:a HOME=/u\n  201 Fri Oct 30 11:58:01 2026     /Users/u/.codex/packages/app-server-daemon/releases/0.171.0-aarch64-apple-darwin/bin/codex app-server daemon pid-update-loop HERDR_PANE_ID=w1:a HOME=/u\n  300 Fri Oct 30 11:59:00 2026     /opt/homebrew/bin/codex TERM=xterm HERDR_PANE_ID=w1:b HOME=/u\n",
+      "lsof": ""
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "w1:a",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": {
+         "agent": "codex",
+         "value": "b-thread"
+        },
+        "agent_status": "idle"
+       },
+       {
+        "pane_id": "w1:b",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": null,
+        "agent_status": "idle"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "hook: a pane restarted on its thread gets it back (KzofWs)",
+   "tz": "UTC",
+   "now": 1793361600000,
+   "steps": [
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-01a22c4d-e5fb-7d33-a220-0aa518b9ba18.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"01a22c4d-e5fb-7d33-a220-0aa518b9ba18\",\"cwd\":\"/p\",\"timestamp\":\"2026-10-30T10:00:00.000Z\",\"originator\":\"codex-tui\",\"cli_version\":\"0.171.0\",\"source\":\"vscode\",\"thread_source\":\"user\",\"history_mode\":\"paginated\",\"account_scoped\":true}}\n",
+      "mtime": 1793354400000
+     }
+    },
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-01a22c92-32f7-7142-bd7e-c26fe61252f7.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"01a22c92-32f7-7142-bd7e-c26fe61252f7\",\"cwd\":\"/p\",\"timestamp\":\"2026-10-30T11:00:00.000Z\",\"originator\":\"codex-tui\",\"cli_version\":\"0.171.0\",\"source\":\"vscode\",\"thread_source\":\"user\",\"history_mode\":\"paginated\",\"account_scoped\":true}}\n",
+      "mtime": 1793358000000
+     }
+    },
+    {
+     "ps": {
+      "text": "  100 Fri Oct 30 11:58:00 2026     /opt/homebrew/bin/codex TERM=xterm HERDR_PANE_ID=w1:a HOME=/u\n  200 Fri Oct 30 11:58:01 2026     /Users/u/.codex/packages/app-server-daemon/releases/0.171.0-aarch64-apple-darwin/bin/codex app-server --listen unix:// --analytics-default-enabled --managed-daemon HERDR_PANE_ID=w1:a HOME=/u\n  201 Fri Oct 30 11:58:01 2026     /Users/u/.codex/packages/app-server-daemon/releases/0.171.0-aarch64-apple-darwin/bin/codex app-server daemon pid-update-loop HERDR_PANE_ID=w1:a HOME=/u\n  300 Fri Oct 30 11:59:50 2026     /opt/homebrew/bin/codex resume 01a22c92-32f7-7142-bd7e-c26fe61252f7 TERM=xterm HERDR_PANE_ID=w1:b HOME=/u\n",
+      "lsof": ""
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "w1:a",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": {
+         "agent": "codex",
+         "value": "01a22c4d-e5fb-7d33-a220-0aa518b9ba18"
+        },
+        "agent_status": "idle"
+       },
+       {
+        "pane_id": "w1:b",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": null,
+        "agent_status": "idle"
+       }
+      ],
+      "mayRename": [
+       "w1:a",
+       "w1:b"
+      ],
+      "hooked": [
+       "w1:a",
+       "w1:b"
+      ]
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "w1:a",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": {
+         "agent": "codex",
+         "value": "01a22c92-32f7-7142-bd7e-c26fe61252f7"
+        },
+        "agent_status": "idle"
+       },
+       {
+        "pane_id": "w1:b",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": null,
+        "agent_status": "idle"
+       }
+      ],
+      "mayRename": [
+       "w1:a",
+       "w1:b"
+      ],
+      "hooked": [
+       "w1:a",
+       "w1:b"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "hook: drops the name from a pane whose Codex quit",
+   "tz": "UTC",
+   "now": 1793361600000,
+   "steps": [
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-b-thread.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"b-thread\",\"cwd\":\"/p\",\"timestamp\":\"2026-10-30T11:59:55.000Z\",\"originator\":\"codex-tui\",\"cli_version\":\"0.171.0\",\"source\":\"vscode\",\"thread_source\":\"user\",\"history_mode\":\"paginated\",\"account_scoped\":true}}\n",
+      "mtime": 1793361595000
+     }
+    },
+    {
+     "procs": [
+      {
+       "paneId": "w1:a",
+       "started": 1793361481000,
+       "daemon": true
+      },
+      {
+       "paneId": "w1:b",
+       "started": 1793361540000
+      }
+     ]
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "w1:a",
+        "cwd": "/p",
+        "agent": null,
+        "agent_session": {
+         "agent": "codex",
+         "value": "b-thread"
+        }
+       },
+       {
+        "pane_id": "w1:b",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": null,
+        "agent_status": "idle"
+       }
+      ],
+      "mayRename": [
+       "w1:a",
+       "w1:b"
+      ],
+      "hooked": [
+       "w1:a",
+       "w1:b"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "hook: a known thread from the registry, on its side or not",
+   "tz": "UTC",
+   "now": 1793361600000,
+   "steps": [
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-a-thread.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"a-thread\",\"cwd\":\"/p\",\"timestamp\":\"2026-10-30T11:58:20.000Z\",\"originator\":\"codex-tui\",\"cli_version\":\"0.171.0\",\"source\":\"vscode\",\"thread_source\":\"user\",\"history_mode\":\"paginated\",\"account_scoped\":true}}\n",
+      "mtime": 1793361500000
+     }
+    },
+    {
+     "ps": {
+      "text": "  100 Fri Oct 30 11:58:00 2026     /opt/homebrew/bin/codex TERM=xterm HERDR_PANE_ID=w1:a HOME=/u\n  200 Fri Oct 30 11:58:01 2026     /Users/u/.codex/packages/app-server-daemon/releases/0.171.0-aarch64-apple-darwin/bin/codex app-server --listen unix:// --analytics-default-enabled --managed-daemon HERDR_PANE_ID=w1:a HOME=/u\n  201 Fri Oct 30 11:58:01 2026     /Users/u/.codex/packages/app-server-daemon/releases/0.171.0-aarch64-apple-darwin/bin/codex app-server daemon pid-update-loop HERDR_PANE_ID=w1:a HOME=/u\n  300 Fri Oct 30 11:59:00 2026     /opt/homebrew/bin/codex TERM=xterm HERDR_PANE_ID=w1:b HOME=/u\n",
+      "lsof": ""
+     }
+    },
+    {
+     "threads": [
+      {
+       "id": "a-thread",
+       "cwd": "/p",
+       "created": 1793361500000,
+       "updated": 1793361550000,
+       "archived": false
+      },
+      {
+       "id": "side",
+       "cwd": "/p",
+       "created": 1793361570000,
+       "updated": 1793361580000,
+       "archived": false,
+       "side": true
+      },
+      {
+       "id": "b-reg",
+       "cwd": "/p",
+       "created": 1793361580000,
+       "updated": 1793361590000,
+       "archived": false
+      }
+     ]
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "w1:a",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": {
+         "agent": "codex",
+         "value": "b-reg"
+        },
+        "agent_status": "idle"
+       },
+       {
+        "pane_id": "w1:b",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": null,
+        "agent_status": "working"
+       }
+      ],
+      "mayRename": [
+       "w1:a",
+       "w1:b"
+      ],
+      "hooked": [
+       "w1:a",
+       "w1:b"
+      ]
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "w1:a",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": {
+         "agent": "codex",
+         "value": "side"
+        },
+        "agent_status": "idle"
+       },
+       {
+        "pane_id": "w1:b",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": null,
+        "agent_status": "idle"
+       }
+      ],
+      "mayRename": [
+       "w1:a",
+       "w1:b"
+      ],
+      "hooked": [
+       "w1:a",
+       "w1:b"
+      ]
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "w1:a",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": {
+         "agent": "codex",
+         "value": "nowhere"
+        },
+        "agent_status": "idle"
+       },
+       {
+        "pane_id": "w1:b",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": null,
+        "agent_status": "idle"
+       }
+      ],
+      "mayRename": [
+       "w1:a",
+       "w1:b"
+      ],
+      "hooked": [
+       "w1:a",
+       "w1:b"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "reviewer: never moves a pane onto it",
+   "tz": "UTC",
+   "now": 1793361600000,
+   "steps": [
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-chat.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"chat\",\"cwd\":\"/p\",\"timestamp\":\"2026-10-30T11:50:00.000Z\",\"originator\":\"codex-tui\",\"source\":\"vscode\",\"thread_source\":\"user\",\"cli_version\":\"0.166.0\"}}\n",
+      "mtime": 1793361000000
+     }
+    },
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-guardian-trunk.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"guardian-trunk\",\"cwd\":\"/p\",\"timestamp\":\"2026-10-30T11:55:00.000Z\",\"originator\":\"codex-tui\",\"source\":{\"subagent\":{\"other\":\"guardian\"}},\"thread_source\":\"guardian_review\",\"cli_version\":\"0.166.0\"}}\n",
+      "mtime": 1793361300000
+     }
+    },
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-guardian-fork.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"guardian-fork\",\"cwd\":\"/p\",\"timestamp\":\"2026-10-30T11:59:58.000Z\",\"originator\":\"codex-tui\",\"source\":{\"subagent\":{\"other\":\"guardian\"}},\"thread_source\":\"guardian_review\",\"cli_version\":\"0.166.0\"}}\n",
+      "mtime": 1793361598000
+     }
+    },
+    {
+     "procs": [
+      {
+       "paneId": "t1",
+       "started": 1793360900000
+      }
+     ]
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "t1",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": {
+         "agent": "codex",
+         "value": "chat"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "new": {}
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "t1",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": null
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "reviewer: moves a pane left on it back to its chat",
+   "tz": "UTC",
+   "now": 1793361600000,
+   "steps": [
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-chat.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"chat\",\"cwd\":\"/p\",\"timestamp\":\"2026-10-30T11:50:00.000Z\",\"originator\":\"codex-tui\",\"source\":\"vscode\",\"thread_source\":\"user\",\"cli_version\":\"0.166.0\"}}\n",
+      "mtime": 1793361000000
+     }
+    },
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-guardian-trunk.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"guardian-trunk\",\"cwd\":\"/p\",\"timestamp\":\"2026-10-30T11:55:00.000Z\",\"originator\":\"codex-tui\",\"source\":{\"subagent\":{\"other\":\"guardian\"}},\"thread_source\":\"guardian_review\",\"cli_version\":\"0.166.0\"}}\n",
+      "mtime": 1793361300000
+     }
+    },
+    {
+     "procs": [
+      {
+       "paneId": "t1",
+       "started": 1793360900000
+      }
+     ]
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "t1",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": {
+         "agent": "codex",
+         "value": "guardian-trunk"
+        }
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "reviewer: skips its rollout a process has open",
+   "tz": "UTC",
+   "now": 1793361600000,
+   "steps": [
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-2026-10-30T11-50-00-chat.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"2026-10-30T11-50-00-chat\",\"cwd\":\"/p\",\"timestamp\":\"2026-10-30T11:50:00.000Z\",\"originator\":\"codex-tui\",\"source\":\"vscode\",\"thread_source\":\"user\",\"cli_version\":\"0.166.0\"}}\n",
+      "mtime": 1793361000000
+     }
+    },
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-2026-10-30T11-55-00-guardian.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"2026-10-30T11-55-00-guardian\",\"cwd\":\"/p\",\"timestamp\":\"2026-10-30T11:55:00.000Z\",\"originator\":\"codex-tui\",\"source\":{\"subagent\":{\"other\":\"guardian\"}},\"thread_source\":\"guardian_review\",\"cli_version\":\"0.166.0\"}}\n",
+      "mtime": 1793361300000
+     }
+    },
+    {
+     "ps": {
+      "text": "  100 Fri Oct 30 11:48:20 2026     /opt/homebrew/bin/codex TERM=xterm HERDR_PANE_ID=t1 HOME=/u\n",
+      "lsof": "p100\nn@DIR@/.codex/sessions/2026/10/30/rollout-2026-10-30T11-50-00-chat.jsonl\nn@DIR@/.codex/sessions/2026/10/30/rollout-2026-10-30T11-55-00-guardian.jsonl\n"
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "t1",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": {
+         "agent": "codex",
+         "value": "2026-10-30T11-50-00-chat"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "procs": [
+      {
+       "paneId": "t1",
+       "started": 1793360900000,
+       "rollout": "@DIR@/.codex/sessions/2026/10/30/rollout-2026-10-30T11-55-00-guardian.jsonl"
+      }
+     ]
+    },
+    {
+     "new": {}
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "t1",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": {
+         "agent": "codex",
+         "value": "2026-10-30T11-50-00-chat"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "new": {}
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "t1",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": null
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "reviewer: registry side threads are skipped for a resumed pane",
+   "tz": "UTC",
+   "now": 1793361600000,
+   "steps": [
+    {
+     "procs": [
+      {
+       "paneId": "t1",
+       "started": 1793361540000,
+       "resumed": true
+      }
+     ]
+    },
+    {
+     "threads": [
+      {
+       "id": "chat",
+       "cwd": "/p",
+       "created": 1793275200000,
+       "updated": 1793361599000,
+       "archived": false
+      },
+      {
+       "id": "guardian",
+       "cwd": "/p",
+       "created": 1793275600000,
+       "updated": 1793361599500,
+       "archived": false,
+       "side": true
+      }
+     ]
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "t1",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": null
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "names the thread from a rollout in another Codex home",
+   "tz": "UTC",
+   "now": 1793361600000,
+   "steps": [
+    {
+     "write": {
+      "path": "other/.codex/sessions/2026/10/30/rollout-new.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"new\",\"cwd\":\"/p\",\"timestamp\":\"2026-10-30T11:59:59.000Z\",\"originator\":\"codex-tui\"}}\n",
+      "mtime": 1793361599000
+     }
+    },
+    {
+     "new": {
+      "homes": [
+       ".codex",
+       "other/.codex"
+      ]
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "w1:a",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": null
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "another machine: no first asks, a meta still being asked for",
+   "tz": "UTC",
+   "now": 1793361600000,
+   "steps": [
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-ta.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"ta\",\"cwd\":\"/proj\",\"timestamp\":\"2026-10-30T11:59:40.000Z\",\"originator\":\"codex-tui\"}}\n",
+      "mtime": 1793361580000
+     }
+    },
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-tb.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"tb\",\"cwd\":\"/proj\",\"timestamp\":\"2026-10-30T11:59:41.000Z\",\"originator\":\"codex-tui\"}}\n",
+      "mtime": 1793361581000
+     }
+    },
+    {
+     "append": {
+      "path": ".codex/sessions/2026/10/30/rollout-ta.jsonl",
+      "text": "{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"developer\",\"content\":[{\"type\":\"input_text\",\"text\":\"You are Codex\"}]}}\n{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"# AGENTS.md instructions\\n\\n<INSTRUCTIONS>x</INSTRUCTIONS>\"}]}}\n{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"<environment_context>\\n</environment_context>\"}]}}\n{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"Remote card\"}]}}\n{\"type\":\"event_msg\",\"payload\":{\"type\":\"user_message\",\"message\":\"Remote card\"}}\n",
+      "mtime": 1793361580000
+     }
+    },
+    {
+     "append": {
+      "path": ".codex/sessions/2026/10/30/rollout-tb.jsonl",
+      "text": "{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"developer\",\"content\":[{\"type\":\"input_text\",\"text\":\"You are Codex\"}]}}\n{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"# AGENTS.md instructions\\n\\n<INSTRUCTIONS>x</INSTRUCTIONS>\"}]}}\n{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"<environment_context>\\n</environment_context>\"}]}}\n{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"Other card\"}]}}\n{\"type\":\"event_msg\",\"payload\":{\"type\":\"user_message\",\"message\":\"Other card\"}}\n",
+      "mtime": 1793361581000
+     }
+    },
+    {
+     "told": {
+      "pane": "w1:a",
+      "text": "Remote card",
+      "at": 1793361575000
+     }
+    },
+    {
+     "new": {
+      "pending": [
+       ".codex/sessions/2026/10/30/rollout-tb.jsonl"
+      ]
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "w1:a",
+        "cwd": "/proj",
+        "agent": "codex",
+        "agent_session": null
+       },
+       {
+        "pane_id": "w1:b",
+        "cwd": "/proj",
+        "agent": "codex",
+        "agent_session": null
+       }
+      ]
+     }
+    },
+    {
+     "new": {
+      "pending": []
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "w1:a",
+        "cwd": "/proj",
+        "agent": "codex",
+        "agent_session": null
+       },
+       {
+        "pane_id": "w1:b",
+        "cwd": "/proj",
+        "agent": "codex",
+        "agent_session": null
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "day folders go by local time, the day before too",
+   "tz": "Asia/Shanghai",
+   "now": 1793377800000,
+   "steps": [
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-yesterday.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"yesterday\",\"cwd\":\"/p\",\"timestamp\":\"2026-10-30T07:30:00.000Z\",\"originator\":\"codex-tui\"}}\n",
+      "mtime": 1793345400000
+     }
+    },
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/31/rollout-today.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"today\",\"cwd\":\"/q\",\"timestamp\":\"2026-10-30T16:29:50.000Z\",\"originator\":\"codex-tui\"}}\n",
+      "mtime": 1793377790000
+     }
+    },
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-utc-day.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"utc-day\",\"cwd\":\"/r\",\"timestamp\":\"2026-10-30T16:29:50.000Z\",\"originator\":\"codex-tui\"}}\n",
+      "mtime": 1793377790000
+     }
+    },
+    {
+     "procs": [
+      {
+       "paneId": "a",
+       "started": 1793345399500
+      }
+     ]
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "a",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": null
+       },
+       {
+        "pane_id": "b",
+        "cwd": "/q",
+        "agent": "codex",
+        "agent_session": null
+       },
+       {
+        "pane_id": "c",
+        "cwd": "/r",
+        "agent": "codex",
+        "agent_session": null
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "processes and registry that throw",
+   "tz": "UTC",
+   "now": 1793361600000,
+   "steps": [
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-new.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"new\",\"cwd\":\"/p\",\"timestamp\":\"2026-10-30T11:59:59.000Z\",\"originator\":\"codex-tui\"}}\n",
+      "mtime": 1793361599000
+     }
+    },
+    {
+     "procs": "throw"
+    },
+    {
+     "threads": "throw"
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "w1:a",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": null
+       },
+       {
+        "pane_id": "w1:b",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": {
+         "agent": "codex",
+         "value": "old"
+        },
+        "agent_status": "working"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "process and registry looks are reused for their TTL",
+   "tz": "UTC",
+   "now": 1793361600000,
+   "steps": [
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-first.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"first\",\"cwd\":\"/p\",\"timestamp\":\"2026-10-30T11:50:00.000Z\",\"originator\":\"codex-tui\"}}\n",
+      "mtime": 1793361000000
+     }
+    },
+    {
+     "procs": [
+      {
+       "paneId": "t1",
+       "started": 1793360900000
+      }
+     ]
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "t1",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": null
+       }
+      ]
+     }
+    },
+    {
+     "procs": [
+      {
+       "paneId": "t1",
+       "started": 1793360900000,
+       "resume": "zz"
+      },
+      {
+       "paneId": "t2",
+       "started": 1793361590000
+      }
+     ]
+    },
+    {
+     "write": {
+      "path": ".codex/sessions/2026/10/30/rollout-second.jsonl",
+      "text": "{\"type\":\"session_meta\",\"payload\":{\"id\":\"second\",\"cwd\":\"/p\",\"timestamp\":\"2026-10-30T11:59:58.000Z\",\"originator\":\"codex-tui\"}}\n",
+      "mtime": 1793361598000
+     }
+    },
+    {
+     "time": 1793361604000
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "t2",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": null
+       }
+      ]
+     }
+    },
+    {
+     "time": 1793361610000
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "t2",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": null
+       },
+       {
+        "pane_id": "t3",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": null
+       }
+      ]
+     }
+    },
+    {
+     "time": 1793361640000
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "t3",
+        "cwd": "/p",
+        "agent": "codex",
+        "agent_session": null,
+        "agent_status": "working"
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

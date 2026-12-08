@@ -1,0 +1,257 @@
+package herdrtranscript
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/yetone/alma/server-go/internal/jsonx"
+)
+
+// TestCodexFinderGolden runs testdata/codexfinder-cases.json, steps and
+// finds, and compares each line to testdata/codexfinder-golden.jsonl, which
+// electron/herdr/codexfinder.golden.test.ts writes from codex-session.ts
+// (HERDR_GOLDEN_UPDATE=1).
+func TestCodexFinderGolden(t *testing.T) {
+	raw, err := os.ReadFile("testdata/codexfinder-cases.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, err := jsonx.Parse(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases := anyList(get(doc, "cases"))
+	goldenRaw, err := os.ReadFile("testdata/codexfinder-golden.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden := strings.Split(strings.TrimSuffix(string(goldenRaw), "\n"), "\n")
+	if len(golden) != len(cases) {
+		t.Fatalf("golden has %d lines, cases %d", len(golden), len(cases))
+	}
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	home, _ := os.UserHomeDir()
+	esc := func(s string) string { return strings.Trim(jsonx.MarshalString(s), `"`) }
+	for i, raw := range cases {
+		dir := filepath.Join(root, "c"+strconv.Itoa(i))
+		if err := os.Mkdir(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		ForgetCodexPrompts()
+		line := jsonx.NewObject()
+		line.Set("name", get(raw, "name"))
+		line.Set("out", cfRun(t, dir, csFill(raw, dir, "@HOME@")))
+		ForgetCodexPrompts()
+		got := strings.ReplaceAll(strings.ReplaceAll(jsonx.MarshalString(line), esc(dir), "@DIR@"), esc(home), "@HOME@")
+		if got != golden[i] {
+			t.Errorf("case %d:\n go: %s\n ts: %s", i, got, golden[i])
+		}
+	}
+}
+
+func cfNum(v any) float64 { f, _ := v.(float64); return f }
+
+func cfBool(v any) bool { b, _ := v.(bool); return b }
+
+func cfProcs(v any) []CodexProcess {
+	out := []CodexProcess{}
+	for _, p := range anyList(v) {
+		out = append(out, CodexProcess{
+			PaneID:  csStr(get(p, "paneId")),
+			Started: cfNum(get(p, "started")),
+			Resume:  csStr(get(p, "resume")),
+			Rollout: csStr(get(p, "rollout")),
+			Resumed: cfBool(get(p, "resumed")),
+			Home:    csStr(get(p, "home")),
+			Daemon:  cfBool(get(p, "daemon")),
+		})
+	}
+	return out
+}
+
+func cfThreads(v any) []CodexThread {
+	out := []CodexThread{}
+	for _, r := range anyList(v) {
+		out = append(out, CodexThread{
+			ID:       csStr(get(r, "id")),
+			Cwd:      csStr(get(r, "cwd")),
+			Created:  cfNum(get(r, "created")),
+			Updated:  cfNum(get(r, "updated")),
+			Archived: cfBool(get(r, "archived")),
+			Side:     cfBool(get(r, "side")),
+		})
+	}
+	return out
+}
+
+func cfPanes(v any) []CodexPane {
+	var out []CodexPane
+	for _, p := range anyList(v) {
+		q := CodexPane{PaneID: csStr(get(p, "pane_id")), Cwd: csStr(get(p, "cwd")), Agent: csStr(get(p, "agent")), Status: csStr(get(p, "agent_status"))}
+		if s := get(p, "agent_session"); s != nil {
+			q.Session = &CodexPaneSession{Agent: csStr(get(s, "agent")), Value: csStr(get(s, "value"))}
+		}
+		out = append(out, q)
+	}
+	return out
+}
+
+// cfAllow is the ids a find's mayRename or hooked allows; nil for none given.
+func cfAllow(v any) func(string) bool {
+	if v == nil {
+		return nil
+	}
+	ids := map[string]bool{}
+	for _, id := range csStrs(v) {
+		ids[id] = true
+	}
+	return func(id string) bool { return ids[id] }
+}
+
+func cfRun(t *testing.T, dir string, c any) any {
+	zone, err := time.LoadLocation(csStr(get(c, "tz")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := cfNum(get(c, "now"))
+	procs, procsErr := []CodexProcess{}, false
+	var threads []CodexThread
+	threadsErr := false
+	var finder *CodexSessionFinder
+	mk := func(o any) *CodexSessionFinder {
+		files := LocalRolloutFiles
+		if pv := get(o, "pending"); pv != nil {
+			pending := map[string]bool{}
+			for _, p := range csStrs(pv) {
+				pending[filepath.Join(dir, p)] = true
+			}
+			files = &RolloutFiles{
+				Join: LocalRolloutFiles.Join,
+				List: LocalRolloutFiles.List,
+				Stat: LocalRolloutFiles.Stat,
+				Meta: func(f string) (*Rollout, bool) {
+					if pending[f] {
+						return nil, true
+					}
+					return ReadMeta(f), false
+				},
+			}
+		}
+		hs := []string{".codex"}
+		if h := get(o, "homes"); h != nil {
+			hs = csStrs(h)
+		}
+		var homes []string
+		for _, h := range hs {
+			homes = append(homes, filepath.Join(dir, h))
+		}
+		return NewCodexSessionFinder(CodexSessionFinderDeps{
+			Home: dir,
+			Now:  func() float64 { return now },
+			Processes: func() ([]CodexProcess, error) {
+				if procsErr {
+					return nil, errors.New("ps")
+				}
+				return procs, nil
+			},
+			Threads: func() ([]CodexThread, error) {
+				if threadsErr {
+					return nil, errors.New("registry")
+				}
+				return threads, nil
+			},
+			Files: files,
+			Homes: func() []string { return homes },
+			Zone:  zone,
+		})
+	}
+	out := []any{}
+	for _, step := range anyList(get(c, "steps")) {
+		kind := csKeys(step)[0]
+		v := get(step, kind)
+		switch kind {
+		case "write", "append":
+			p := filepath.Join(dir, csStr(get(v, "path")))
+			os.MkdirAll(filepath.Dir(p), 0o755)
+			if kind == "write" {
+				if err := os.WriteFile(p, []byte(csStr(get(v, "text"))), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				fh, err := os.OpenFile(p, os.O_APPEND|os.O_WRONLY|os.O_CREATE, 0o644)
+				if err != nil {
+					t.Fatal(err)
+				}
+				fh.WriteString(csStr(get(v, "text")))
+				fh.Close()
+			}
+			m := time.UnixMilli(int64(cfNum(get(v, "mtime"))))
+			if err := os.Chtimes(p, m, m); err != nil {
+				t.Fatal(err)
+			}
+		case "touch":
+			m := time.UnixMilli(int64(cfNum(get(v, "mtime"))))
+			if err := os.Chtimes(filepath.Join(dir, csStr(get(v, "path"))), m, m); err != nil {
+				t.Fatal(err)
+			}
+		case "time":
+			now = cfNum(v)
+		case "procs":
+			procsErr = v == "throw"
+			if !procsErr {
+				procs = cfProcs(v)
+			}
+		case "threads":
+			threadsErr = v == "throw"
+			threads = nil
+			if v != nil && !threadsErr {
+				threads = cfThreads(v)
+			}
+		case "ps":
+			procsErr = false
+			procs = ParseCodexPs(csStr(get(v, "text")), ParseLsofRollouts(csStr(get(v, "lsof")), nil), zone)
+		case "told":
+			NoteCodexPrompt(csStr(get(v, "pane")), csStr(get(v, "text")), cfNum(get(v, "at")))
+		case "new":
+			finder = mk(v)
+		case "find":
+			if finder == nil {
+				finder = mk(nil)
+			}
+			panes := cfPanes(get(v, "panes"))
+			held := map[string]bool{}
+			if h := get(v, "held"); h != nil {
+				for _, id := range csStrs(h) {
+					held[id] = true
+				}
+			}
+			found := []any{}
+			for _, n := range finder.Find(panes, cfAllow(get(v, "mayRename")), cfAllow(get(v, "hooked")), held) {
+				found = append(found, n.JSON())
+			}
+			why := jsonx.NewObject()
+			for _, p := range panes {
+				if m := finder.Explain(p.PaneID); m != nil {
+					why.Set(p.PaneID, m.JSON())
+				} else {
+					why.Set(p.PaneID, nil)
+				}
+			}
+			o := jsonx.NewObject()
+			o.Set("found", found)
+			o.Set("why", why)
+			out = append(out, o)
+		default:
+			t.Fatalf("unknown step %s", kind)
+		}
+	}
+	return out
+}
