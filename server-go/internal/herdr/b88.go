@@ -28,6 +28,7 @@ import (
 	"math"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -552,6 +553,11 @@ func followRefusal(thread, follower string) *jsonx.Object {
 	return e
 }
 
+// taskAgents are the kinds a herdr tab can start (electron/herdr/installed-agents.ts
+// HERDR_AGENT_KINDS), so `alma herdr new --agent omp` opens what the New Tab
+// menu does (Discord: morosoph).
+var taskAgents = []string{"claude", "codex", "pi", "omp", "amp", "opencode", "devin", "agy"}
+
 // task is POST /api/herdr/task: a task for a herdr chat.
 func (s *Service) task(w http.ResponseWriter, r *http.Request, body []byte, over bool) error {
 	b, ok := b88Body(r, body, over)
@@ -559,8 +565,8 @@ func (s *Service) task(w http.ResponseWriter, r *http.Request, body []byte, over
 		return httpx.ErrDefer
 	}
 	agent := trimmedStr(b.Val("agent"))
-	if agent != "" && agent != "claude" && agent != "codex" && agent != "pi" && agent != "agy" {
-		rpcError(w, r, 400, "bad_request", "agent is claude, codex, pi or agy")
+	if agent != "" && !slices.Contains(taskAgents, agent) {
+		rpcError(w, r, 400, "bad_request", "agent is claude, codex, pi, omp, amp, opencode, devin or agy")
 		return nil
 	}
 	h := s.session(r)

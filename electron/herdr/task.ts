@@ -14,7 +14,9 @@ import { trustPrompt } from './prompt';
 import { isCoreId, fromCoreId } from './core-snapshot';
 import { noteCodexPrompt } from './codex-session';
 
-export type TaskAgent = 'claude' | 'codex' | 'pi' | 'agy';
+// Every kind a herdr tab can start (installed-agents.ts HERDR_AGENT_KINDS), so
+// `alma herdr new --agent omp` opens what the New Tab menu does (Discord: morosoph).
+export type TaskAgent = 'claude' | 'codex' | 'pi' | 'omp' | 'amp' | 'opencode' | 'devin' | 'agy';
 
 export interface TaskDeps {
     call(method: string, params: Record<string, unknown>, timeoutMs?: number): Promise<unknown>;

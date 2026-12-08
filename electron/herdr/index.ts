@@ -39,7 +39,7 @@ import { HerdrWorkspaceDirs, normalizeWorkspaceDirs, withAddDirs } from './works
 import { macDisplayName } from '../mobile-identity';
 import { listAgentCommands, listCodexSkills, wslCommandRoots } from './commands';
 import { agentModels } from './agent-models';
-import { forgetInstalledAgents, installedAgentKinds, installedAgentKindsInWsl, wslDistroOfWorkspace } from './installed-agents';
+import { HERDR_AGENT_KINDS, forgetInstalledAgents, installedAgentKinds, installedAgentKindsInWsl, wslDistroOfWorkspace } from './installed-agents';
 import { HerdrHub, type HerdrHubMessage, type HerdrStatusChange } from './hub';
 import { HerdrLiveActivity, type HerdrActivityPush } from './live-activity';
 import { HerdrMutes, type HerdrMuteList } from './mutes';
@@ -3687,8 +3687,8 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
         const b = (req.body ?? {}) as Record<string, unknown>;
         const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
         const agent = str(b.agent);
-        if (agent && agent !== 'claude' && agent !== 'codex' && agent !== 'pi' && agent !== 'agy') {
-            return res.status(400).json({ error: { code: 'bad_request', message: 'agent is claude, codex, pi or agy' } });
+        if (agent && !(HERDR_AGENT_KINDS as readonly string[]).includes(agent)) {
+            return res.status(400).json({ error: { code: 'bad_request', message: 'agent is claude, codex, pi, omp, amp, opencode, devin or agy' } });
         }
         await svc.ensureOnline();
         if (!svc.hub.isOnline()) return res.status(502).json({ error: { code: 'herdr_unavailable', message: svc.hub.whyOffline() || 'herdr is not running' } });
