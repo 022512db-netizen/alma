@@ -22726,3 +22726,40 @@ golden `TestAgyHistoryGolden` against `electron/herdr/agyhistory.golden.test.ts`
 (7 cases: about 20 broken and edge protobuf messages, 30 steps, TEXT/BLOB/
 NULL/REAL step types and payloads, the cache on unchanged stamps, copies
 across roots and blocked folders).
+
+## G69: agy-session.ts in Go (herdrtranscript)
+
+agy-session.ts in `internal/herdrtranscript/agysession.go`: which
+Antigravity conversation each agy pane is in. Its app data folders
+(`AgyDataDirs`: the environment's, the CLI's, every `<gemini>/<name>`
+with `brain` or `presence`, and those seen in use), the presence locks
+(`PresenceConversation`, `ParseLsofPresence`, the newest 500), the pane a
+command line names (`AgyPaneOf`, `ParseAgyPs`), and the look itself
+(`AgyConversations`): pgrep, then `/proc/<pid>/environ` and its fds on
+Linux; on macOS lsof of the locks once a minute (dead agys leave theirs)
+and of the known pids each time, with ps for the panes; on Windows agy's
+own logs (`AgyLookFromLogs`: the pid on the first line, the last
+`Streaming conversation`, read on incrementally in 256 KiB chunks, a log
+begun more than a minute before its process started skipped, birth time
+from `agybirth_*.go`). agy's index (`AgyRecentConversations`,
+`AgyIndexEntry` with `cache/conversation_metadata.json` when newer;
+columns read as `+col` with `typeof()`, so the driver neither turns a
+DATETIME into a time nor a BOOLEAN into a bool), `AgyTime`
+(Date.parse), file URLs as Node's `fileURLToPath`, the folder guess
+(`GuessAgyConversations`) and `AgySessions` (one look in flight, one
+timer). Known differences, none in what agy writes: V8's legacy
+Date.parse is modelled only for zone words, commas and numeric offsets
+after a non-space whitespace separator (anything else there, such as
+AM/PM or a parenthesised comment, which V8 reads as the host's local
+time, is NaN), file URL
+hosts are ASCII (no IDNA, no Windows IPv4/punycode host forms),
+lower-casing keeps the final-sigma rule but not other context rules, and
+a lone surrogate becomes U+FFFD. Checks: the step-driven differential
+golden `TestAgySessionGolden` against
+`electron/herdr/agysession.golden.test.ts` (16 cases: parsers, logs read
+on as they grow and cut at the chunk edge, pids given again, looks on
+macOS/Linux/Windows/elsewhere with pgrep/lsof/ps answered from the case,
+about 90 timestamps, 70 file URLs, index rows of every column type and
+the metadata cache), and Go-only tests of the Linux `/proc` path and of
+AgySessions (changes, one look at a time, the folder fallback, a log's
+answer taken as sure).

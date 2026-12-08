@@ -1,0 +1,1778 @@
+{
+ "cases": [
+  {
+   "name": "presence locks",
+   "steps": [
+    {
+     "presence": "@DIR@/x/presence/0a1b2c3d-1111-4222-8333-444455556666.lock"
+    },
+    {
+     "presence": "/x/presence/BBBBBBBB-2222-4333-8444-555566667777.lock"
+    },
+    {
+     "presence": "C:\\x\\presence\\0a1b2c3d-1111-4222-8333-444455556666.lock"
+    },
+    {
+     "presence": "/x/presence/not-a-uuid.lock"
+    },
+    {
+     "presence": "/x/presence/0a1b2c3d-1111-4222-8333-444455556666.lock.tmp"
+    },
+    {
+     "presence": "/x/presence0a1b2c3d-1111-4222-8333-444455556666.lock"
+    },
+    {
+     "presence": "/x/presence/sub/0a1b2c3d-1111-4222-8333-444455556666.lock"
+    },
+    {
+     "presence": "presence/0a1b2c3d-1111-4222-8333-444455556666.lock"
+    },
+    {
+     "presence": "/x/Presence/0a1b2c3d-1111-4222-8333-444455556666.lock"
+    },
+    {
+     "presence": "/x/presence/0a1b2c3d-1111-4222-8333-444455556666.LOCK"
+    },
+    {
+     "presence": "/x/presence/0a1b2c3d-1111-4222-8333-444455556666x.lock"
+    },
+    {
+     "presence": "/x/presence/.lock"
+    },
+    {
+     "presence": "/x\\presence/c0ffee00-3333-4444-8555-666677778888.lock"
+    }
+   ]
+  },
+  {
+   "name": "pane of a command line",
+   "steps": [
+    {
+     "paneOf": "agy HERDR_PANE_ID=p1 FOO=1"
+    },
+    {
+     "paneOf": "HC_TERMINAL_ID=t9 HERDR_PANE_ID=p1"
+    },
+    {
+     "paneOf": "XHC_TERMINAL_ID=t9"
+    },
+    {
+     "paneOf": "a\tHERDR_PANE_ID=p x"
+    },
+    {
+     "paneOf": "HERDR_PANE_ID="
+    },
+    {
+     "paneOf": "HC_TERMINAL_ID= HERDR_PANE_ID=p2"
+    },
+    {
+     "paneOf": "　HERDR_PANE_ID=p3"
+    },
+    {
+     "paneOf": "agy HOME=/u"
+    },
+    {
+     "paneOf": "agy\nHC_TERMINAL_ID=w1:t2 x"
+    },
+    {
+     "paneOf": "HERDR_PANE_ID=é😀 z"
+    },
+    {
+     "paneOf": "HERDR_PANE_ID=a HERDR_PANE_ID=b"
+    },
+    {
+     "paneOf": "﻿HC_TERMINAL_ID=f"
+    }
+   ]
+  },
+  {
+   "name": "ps and lsof output",
+   "steps": [
+    {
+     "ps": "  101 /usr/bin/agy HERDR_PANE_ID=p1\n202 agy HC_TERMINAL_ID=x\n  303 noenv\nabc 1\n101 agy HERDR_PANE_ID=p9\n404 agy HERDR_PANE_ID=p4\r\n505\tagy  HERDR_PANE_ID=p5\n606 agy HERDR_PANE_ID=p6"
+    },
+    {
+     "ps": ""
+    },
+    {
+     "ps": "  707　agy HERDR_PANE_ID=p7\n808agy HERDR_PANE_ID=p8\n"
+    },
+    {
+     "lsof": {
+      "text": "p10\nn@DIR@/g/presence/0a1b2c3d-1111-4222-8333-444455556666.lock\nn@DIR@/g/presence/c0ffee00-3333-4444-8555-666677778888.lock\nfcwd\np20\nnfoo\nn/r/presence/BBBBBBBB-2222-4333-8444-555566667777.lock\np\nn/q/presence/0a1b2c3d-1111-4222-8333-444455556666.lock\np30\nn/s/presence/0a1b2c3d-1111-4222-8333-444455556666.lock\nn/s/presence/c0ffee00-3333-4444-8555-666677778888.lock",
+      "at": {
+       "@DIR@/g/presence/0a1b2c3d-1111-4222-8333-444455556666.lock": 5,
+       "@DIR@/g/presence/c0ffee00-3333-4444-8555-666677778888.lock": 9,
+       "/r/presence/BBBBBBBB-2222-4333-8444-555566667777.lock": 1,
+       "/s/presence/0a1b2c3d-1111-4222-8333-444455556666.lock": 3,
+       "/s/presence/c0ffee00-3333-4444-8555-666677778888.lock": 3
+      }
+     }
+    },
+    {
+     "dirs": {
+      "home": "@DIR@/home",
+      "env": {}
+     }
+    },
+    {
+     "write": {
+      "path": "m/presence/0a1b2c3d-1111-4222-8333-444455556666.lock",
+      "text": "",
+      "mtime": 2000000
+     }
+    },
+    {
+     "write": {
+      "path": "m/presence/c0ffee00-3333-4444-8555-666677778888.lock",
+      "text": "",
+      "mtime": 1000000
+     }
+    },
+    {
+     "lsof": {
+      "text": "p7\nn@DIR@/m/presence/0a1b2c3d-1111-4222-8333-444455556666.lock\nn@DIR@/m/presence/c0ffee00-3333-4444-8555-666677778888.lock\nn@DIR@/m/presence/d0d0d0d0-4444-4555-8666-777788889999.lock\np8\nn@DIR@/m/presence/d0d0d0d0-4444-4555-8666-777788889999.lock\nn@DIR@/m/presence/c0ffee00-3333-4444-8555-666677778888.lock\n"
+     }
+    },
+    {
+     "dirs": {
+      "home": "@DIR@/home",
+      "env": {
+       "ANTIGRAVITY_GEMINI_DIR": "@DIR@/m"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "app data folders",
+   "steps": [
+    {
+     "mkdir": "gem/a/brain"
+    },
+    {
+     "mkdir": "gem/b/presence"
+    },
+    {
+     "mkdir": "gem/c/other"
+    },
+    {
+     "write": {
+      "path": "gem/e",
+      "text": "x"
+     }
+    },
+    {
+     "mkdir": "gem/f/brain"
+    },
+    {
+     "write": {
+      "path": "gem/g/presence",
+      "text": "file"
+     }
+    },
+    {
+     "symlink": {
+      "target": "@DIR@/gem/a",
+      "path": "gem/h"
+     }
+    },
+    {
+     "mkdir": "home/.gemini/antigravity-cli/brain"
+    },
+    {
+     "mkdir": "home/.gemini/antigravity/presence"
+    },
+    {
+     "dirs": {
+      "home": "@DIR@/home",
+      "env": {
+       "ANTIGRAVITY_GEMINI_DIR": "@DIR@/gem",
+       "ANTIGRAVITY_APP_DATA_DIR": "@DIR@/app",
+       "JETSKI_APP_DATA_DIR": ""
+      }
+     }
+    },
+    {
+     "dirs": {
+      "home": "@DIR@/home",
+      "env": {}
+     }
+    },
+    {
+     "dirs": {
+      "home": "@DIR@/nohome",
+      "env": {
+       "JETSKI_APP_DATA_DIR": "@DIR@/jet"
+      }
+     }
+    },
+    {
+     "dirs": {
+      "home": "@DIR@/home",
+      "env": {
+       "ANTIGRAVITY_APP_DATA_DIR": "@DIR@/gem/a",
+       "ANTIGRAVITY_GEMINI_DIR": "@DIR@/gem"
+      }
+     }
+    },
+    {
+     "dirs": {
+      "home": "@DIR@/home",
+      "env": {
+       "ANTIGRAVITY_GEMINI_DIR": "@DIR@/gem/e"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "log lines",
+   "steps": [
+    {
+     "logPid": "I1126 19:45:39.700000       1 server.go:2581] Starting language server process with pid 20864\r\n"
+    },
+    {
+     "logPid": "I1126 something else\n"
+    },
+    {
+     "logPid": "Starting language server process with pid 007"
+    },
+    {
+     "logPid": "Starting language server process with pid 99999999999999999999"
+    },
+    {
+     "logPid": "pid 12"
+    },
+    {
+     "logPid": "Starting language server process with pid  5"
+    },
+    {
+     "logPid": "I1126 19:45:39.700000       1 server.go:2581] Starting language server process with pid 1\r\nI1126 19:45:39.700000       1 server.go:2581] Starting language server process with pid 2\r\n"
+    },
+    {
+     "logConv": "I1126 19:45:39.700000       1 server.go:2581] Starting language server process with pid 1\r\nI1126 common.go:496] Resuming conversation 0a1b2c3d-1111-4222-8333-444455556666\nI1126 19:45:39.716999     252 conversation_manager.go:1282] Streaming conversation 0a1b2c3d-1111-4222-8333-444455556666\r\nI1126 19:45:39.716999     252 conversation_manager.go:1282] Streaming conversation BBBBBBBB-2222-4333-8444-555566667777\r\n"
+    },
+    {
+     "logConv": "I1126 19:45:39.700000       1 server.go:2581] Starting language server process with pid 1\r\n"
+    },
+    {
+     "logConv": "x] streaming CONVERSATION C0FFEE00-3333-4444-8555-666677778888\n"
+    },
+    {
+     "logConv": "] Streaming conversation 0a1b2c3d-1111-4222-8333-444455556666x\n"
+    },
+    {
+     "logConv": "] Streaming conversation 0a1b2c3d-1111-4222-8333-444455556666-1\n"
+    },
+    {
+     "logConv": "Streaming conversation 0a1b2c3d-1111-4222-8333-444455556666\n"
+    },
+    {
+     "logConv": "] Streaming conversation 0a1b2c3d-1111-4222-8333-444455556666é"
+    },
+    {
+     "logConv": "]  Streaming conversation 0a1b2c3d-1111-4222-8333-444455556666"
+    },
+    {
+     "logConv": "] Streaming conversation 0a1b2c3d-1111-4222-8333-444455556666] Streaming conversation c0ffee00-3333-4444-8555-666677778888"
+    },
+    {
+     "logConv": ""
+    }
+   ]
+  },
+  {
+   "name": "logs: the newest log of a pane's process, begun after it started",
+   "steps": [
+    {
+     "write": {
+      "path": "r1/log/a.log",
+      "text": "I1126 19:45:39.700000       1 server.go:2581] Starting language server process with pid 100\r\nI1126 19:45:39.716999     252 conversation_manager.go:1282] Streaming conversation 0a1b2c3d-1111-4222-8333-444455556666\r\n",
+      "mtime": 1000000
+     }
+    },
+    {
+     "write": {
+      "path": "r1/log/b.log",
+      "text": "I1126 19:45:39.700000       1 server.go:2581] Starting language server process with pid 100\r\nI1126 19:45:39.716999     252 conversation_manager.go:1282] Streaming conversation BBBBBBBB-2222-4333-8444-555566667777\r\n",
+      "mtime": 2000000
+     }
+    },
+    {
+     "write": {
+      "path": "r1/log/c.log",
+      "text": "I1126 19:45:39.700000       1 server.go:2581] Starting language server process with pid 200\r\nI1126 19:45:39.716999     252 conversation_manager.go:1282] Streaming conversation c0ffee00-3333-4444-8555-666677778888\r\n",
+      "mtime": 500000
+     }
+    },
+    {
+     "write": {
+      "path": "r1/log/d.log",
+      "text": "I1126 19:45:39.700000       1 server.go:2581] Starting language server process with pid 200\r\n",
+      "mtime": 990000
+     }
+    },
+    {
+     "write": {
+      "path": "r1/log/e.txt",
+      "text": "I1126 19:45:39.700000       1 server.go:2581] Starting language server process with pid 100\r\nI1126 19:45:39.716999     252 conversation_manager.go:1282] Streaming conversation d0d0d0d0-4444-4555-8666-777788889999\r\n",
+      "mtime": 9000000
+     }
+    },
+    {
+     "write": {
+      "path": "r1/log/f.log",
+      "text": "no newline yet",
+      "mtime": 9000000
+     }
+    },
+    {
+     "write": {
+      "path": "r2/log/g.log",
+      "text": "I1126 19:45:39.700000       1 server.go:2581] Starting language server process with pid 300\r\nI1126 19:45:39.716999     252 conversation_manager.go:1282] Streaming conversation 0a1b2c3d-1111-4222-8333-444455556666\r\n",
+      "mtime": 3000000
+     }
+    },
+    {
+     "write": {
+      "path": "r2/log/h.log",
+      "text": "garbage line\n",
+      "mtime": 9000000
+     }
+    },
+    {
+     "mkdir": "r2/log/dir.log"
+    },
+    {
+     "logs": {
+      "panes": [
+       [
+        "p1",
+        [
+         {
+          "pid": 100,
+          "start": 0
+         },
+         {
+          "pid": 300,
+          "start": 0
+         }
+        ]
+       ],
+       [
+        "p2",
+        [
+         {
+          "pid": 200,
+          "start": 1000000
+         }
+        ]
+       ],
+       [
+        "p4",
+        [
+         {
+          "pid": 400,
+          "start": 0
+         }
+        ]
+       ]
+      ],
+      "roots": [
+       "@DIR@/r1",
+       "@DIR@/r2",
+       "@DIR@/r3"
+      ]
+     }
+    },
+    {
+     "append": {
+      "path": "r2/log/g.log",
+      "text": "I1126 a line\r\nI1126 19:45:39.716999     252 conversation_manager.go:1282] Streaming conversation c0ffee00-3333-4444-8555-666677778888\r\n"
+     }
+    },
+    {
+     "append": {
+      "path": "r2/log/h.log",
+      "text": "I1126 19:45:39.700000       1 server.go:2581] Starting language server process with pid 400\r\n"
+     }
+    },
+    {
+     "append": {
+      "path": "r1/log/f.log",
+      "text": "\nI1126 19:45:39.700000       1 server.go:2581] Starting language server process with pid 400\r\nI1126 19:45:39.716999     252 conversation_manager.go:1282] Streaming conversation e0e0e0e0-5555-4666-8777-888899990000\r\n"
+     }
+    },
+    {
+     "touch": {
+      "path": "r1/log/f.log",
+      "mtime": 100
+     }
+    },
+    {
+     "logs": {
+      "panes": [
+       [
+        "p1",
+        [
+         {
+          "pid": 100,
+          "start": 0
+         },
+         {
+          "pid": 300,
+          "start": 0
+         }
+        ]
+       ],
+       [
+        "p2",
+        [
+         {
+          "pid": 200,
+          "start": 1000000
+         }
+        ]
+       ],
+       [
+        "p4",
+        [
+         {
+          "pid": 400,
+          "start": 0
+         }
+        ]
+       ]
+      ],
+      "roots": [
+       "@DIR@/r1",
+       "@DIR@/r2"
+      ]
+     }
+    },
+    {
+     "append": {
+      "path": "r2/log/g.log",
+      "text": "I1126 19:45:39.716999     252 conversation_manager.go:1282] Streaming "
+     }
+    },
+    {
+     "logs": {
+      "panes": [
+       [
+        "p1",
+        [
+         {
+          "pid": 300,
+          "start": 0
+         }
+        ]
+       ]
+      ],
+      "roots": [
+       "@DIR@/r2"
+      ]
+     }
+    },
+    {
+     "append": {
+      "path": "r2/log/g.log",
+      "text": "conversation 0a1b2c3d-1111-4222-8333-444455556666\r\n"
+     }
+    },
+    {
+     "logs": {
+      "panes": [
+       [
+        "p1",
+        [
+         {
+          "pid": 300,
+          "start": 0
+         }
+        ]
+       ]
+      ],
+      "roots": [
+       "@DIR@/r2"
+      ]
+     }
+    },
+    {
+     "write": {
+      "path": "r1/log/i.log",
+      "text": "I1126 19:45:39.700000       1 server.go:2581] Starting language server process with pid 500\r\n",
+      "mtime": 4000000
+     }
+    },
+    {
+     "append": {
+      "path": "r1/log/i.log",
+      "text": "I1126 19:45:40.000000     252 filler.go:1] xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\r\n",
+      "repeat": 4000
+     }
+    },
+    {
+     "append": {
+      "path": "r1/log/i.log",
+      "text": "I1126 19:45:39.716999     252 conversation_manager.go:1282] Streaming conversation d0d0d0d0-4444-4555-8666-777788889999\r\nI1126 19:45:40.000000     252 filler.go:1] xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\r\nI1126 x] Streaming conversation f0f0f0f0-6666-4777-8888-999900001111"
+     }
+    },
+    {
+     "logs": {
+      "panes": [
+       [
+        "q",
+        [
+         {
+          "pid": 500,
+          "start": 3950000
+         }
+        ]
+       ]
+      ],
+      "roots": [
+       "@DIR@/r1"
+      ]
+     }
+    },
+    {
+     "append": {
+      "path": "r1/log/i.log",
+      "text": "\r\n"
+     }
+    },
+    {
+     "logs": {
+      "panes": [
+       [
+        "q",
+        [
+         {
+          "pid": 500,
+          "start": 3950000
+         }
+        ]
+       ]
+      ],
+      "roots": [
+       "@DIR@/r1"
+      ]
+     }
+    },
+    {
+     "logs": {
+      "panes": [],
+      "roots": [
+       "@DIR@/r1"
+      ]
+     }
+    },
+    {
+     "logs": {
+      "panes": [
+       [
+        "empty",
+        []
+       ]
+      ],
+      "roots": [
+       "@DIR@/r1"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "logs: a pid given again, and a cut at the chunk edge",
+   "steps": [
+    {
+     "write": {
+      "path": "r/log/old.log",
+      "text": "I1126 19:45:39.700000       1 server.go:2581] Starting language server process with pid 700\r\nI1126 19:45:39.716999     252 conversation_manager.go:1282] Streaming conversation 0a1b2c3d-1111-4222-8333-444455556666\r\n",
+      "mtime": 1000000
+     }
+    },
+    {
+     "write": {
+      "path": "r/log/new.log",
+      "text": "I1126 19:45:39.700000       1 server.go:2581] Starting language server process with pid 700\r\n",
+      "mtime": 1500000
+     }
+    },
+    {
+     "logs": {
+      "panes": [
+       [
+        "t1",
+        [
+         {
+          "pid": 700,
+          "start": 1450000
+         }
+        ]
+       ]
+      ],
+      "roots": [
+       "@DIR@/r"
+      ]
+     }
+    },
+    {
+     "write": {
+      "path": "o/log/old.log",
+      "text": "I1126 19:45:39.700000       1 server.go:2581] Starting language server process with pid 700\r\nI1126 19:45:39.716999     252 conversation_manager.go:1282] Streaming conversation 0a1b2c3d-1111-4222-8333-444455556666\r\n",
+      "mtime": 1000000
+     }
+    },
+    {
+     "logs": {
+      "panes": [
+       [
+        "t1",
+        [
+         {
+          "pid": 700,
+          "start": 1450000
+         }
+        ]
+       ]
+      ],
+      "roots": [
+       "@DIR@/o"
+      ]
+     }
+    },
+    {
+     "logs": {
+      "panes": [
+       [
+        "t1",
+        [
+         {
+          "pid": 700,
+          "start": 1059999
+         }
+        ]
+       ]
+      ],
+      "roots": [
+       "@DIR@/o"
+      ]
+     }
+    },
+    {
+     "logs": {
+      "panes": [
+       [
+        "t1",
+        [
+         {
+          "pid": 700,
+          "start": 1060000
+         }
+        ]
+       ]
+      ],
+      "roots": [
+       "@DIR@/o"
+      ]
+     }
+    },
+    {
+     "write": {
+      "path": "k/log/k.log",
+      "text": "I1126 19:45:39.700000       1 server.go:2581] Starting language server process with pid 9\r\n",
+      "mtime": 1000
+     }
+    },
+    {
+     "append": {
+      "path": "k/log/k.log",
+      "text": "y",
+      "repeat": 262013
+     }
+    },
+    {
+     "append": {
+      "path": "k/log/k.log",
+      "text": "\nI1126 19:45:39.716999     252 conversation_manager.go:1282] Streaming conversation BBBBBBBB-2222-4333-8444-555566667777\r\nzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\nI1126 19:45:39.716999     252 "
+     }
+    },
+    {
+     "logs": {
+      "panes": [
+       [
+        "k",
+        [
+         {
+          "pid": 9,
+          "start": 0
+         }
+        ]
+       ]
+      ],
+      "roots": [
+       "@DIR@/k"
+      ]
+     }
+    },
+    {
+     "append": {
+      "path": "k/log/k.log",
+      "text": "conversation_manager.go:1282] Streaming conversation c0ffee00-3333-4444-8555-666677778888\r\n"
+     }
+    },
+    {
+     "logs": {
+      "panes": [
+       [
+        "k",
+        [
+         {
+          "pid": 9,
+          "start": 0
+         }
+        ]
+       ]
+      ],
+      "roots": [
+       "@DIR@/k"
+      ]
+     }
+    },
+    {
+     "write": {
+      "path": "t/log/a.log",
+      "text": "I1126 19:45:39.700000       1 server.go:2581] Starting language server process with pid 1\r\nI1126 19:45:39.716999     252 conversation_manager.go:1282] Streaming conversation 0a1b2c3d-1111-4222-8333-444455556666\r\n",
+      "mtime": 5000
+     }
+    },
+    {
+     "write": {
+      "path": "t/log/b.log",
+      "text": "I1126 19:45:39.700000       1 server.go:2581] Starting language server process with pid 2\r\nI1126 19:45:39.716999     252 conversation_manager.go:1282] Streaming conversation BBBBBBBB-2222-4333-8444-555566667777\r\n",
+      "mtime": 5000
+     }
+    },
+    {
+     "logs": {
+      "panes": [
+       [
+        "x",
+        [
+         {
+          "pid": 2,
+          "start": 0
+         },
+         {
+          "pid": 1,
+          "start": 0
+         }
+        ]
+       ],
+       [
+        "x",
+        [
+         {
+          "pid": 3,
+          "start": 0
+         }
+        ]
+       ],
+       [
+        "y",
+        [
+         {
+          "pid": 1,
+          "start": 0
+         }
+        ]
+       ]
+      ],
+      "roots": [
+       "@DIR@/t"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "conv: macOS by the locks agys hold",
+   "steps": [
+    {
+     "write": {
+      "path": "gem/antigravity-cli/presence/0a1b2c3d-1111-4222-8333-444455556666.lock",
+      "text": "",
+      "mtime": 5000
+     }
+    },
+    {
+     "write": {
+      "path": "gem/antigravity-cli/presence/BBBBBBBB-2222-4333-8444-555566667777.lock",
+      "text": "",
+      "mtime": 9000
+     }
+    },
+    {
+     "write": {
+      "path": "gem/antigravity-cli/presence/zzz.lock",
+      "text": "",
+      "mtime": 99000
+     }
+    },
+    {
+     "write": {
+      "path": "gem/x/presence/c0ffee00-3333-4444-8555-666677778888.lock",
+      "text": "",
+      "mtime": 7000
+     }
+    },
+    {
+     "mkdir": "gem/x/brain"
+    },
+    {
+     "conv": {
+      "platform": "darwin",
+      "now": 1000000,
+      "env": {
+       "ANTIGRAVITY_GEMINI_DIR": "@DIR@/gem"
+      },
+      "run": [
+       [
+        "pgrep -f (^|/)(agy|antigravity|antigravity-cli)( |$)",
+        "111\n222\n"
+       ],
+       [
+        "lsof -Fpn -- @DIR@/gem/antigravity-cli/presence/BBBBBBBB-2222-4333-8444-555566667777.lock @DIR@/gem/x/presence/c0ffee00-3333-4444-8555-666677778888.lock @DIR@/gem/antigravity-cli/presence/0a1b2c3d-1111-4222-8333-444455556666.lock",
+        "p333\nn@DIR@/gem/x/presence/c0ffee00-3333-4444-8555-666677778888.lock\np111\nn@DIR@/gem/antigravity-cli/presence/0a1b2c3d-1111-4222-8333-444455556666.lock\n"
+       ],
+       [
+        "lsof -a -p 111,222,333 -d 0-999 -Fpn",
+        "p111\nf3\nn@DIR@/gem/antigravity-cli/presence/0a1b2c3d-1111-4222-8333-444455556666.lock\nn@DIR@/gem/antigravity-cli/presence/BBBBBBBB-2222-4333-8444-555566667777.lock\np333\nn@DIR@/gem/x/presence/c0ffee00-3333-4444-8555-666677778888.lock\np222\nn/dev/null\nn@DIR@/elsewhere/presence/0a1b2c3d-1111-4222-8333-444455556666.lock\n"
+       ],
+       [
+        "ps -ww -E -o pid=,command= -p 111,222,333",
+        "  111 agy HERDR_PANE_ID=p1\n  222 agy HC_TERMINAL_ID=t2\n  333 antigravity FOO=1\n"
+       ]
+      ]
+     }
+    },
+    {
+     "conv": {
+      "platform": "darwin",
+      "now": 1030000,
+      "env": {
+       "ANTIGRAVITY_GEMINI_DIR": "@DIR@/gem"
+      },
+      "run": [
+       [
+        "pgrep -f (^|/)(agy|antigravity|antigravity-cli)( |$)",
+        "111\n222\n"
+       ],
+       [
+        "lsof -Fpn -- @DIR@/gem/antigravity-cli/presence/BBBBBBBB-2222-4333-8444-555566667777.lock @DIR@/gem/x/presence/c0ffee00-3333-4444-8555-666677778888.lock @DIR@/gem/antigravity-cli/presence/0a1b2c3d-1111-4222-8333-444455556666.lock",
+        "p333\nn@DIR@/gem/x/presence/c0ffee00-3333-4444-8555-666677778888.lock\np111\nn@DIR@/gem/antigravity-cli/presence/0a1b2c3d-1111-4222-8333-444455556666.lock\n"
+       ],
+       [
+        "lsof -a -p 111,222,333 -d 0-999 -Fpn",
+        "p111\nf3\nn@DIR@/gem/antigravity-cli/presence/0a1b2c3d-1111-4222-8333-444455556666.lock\nn@DIR@/gem/antigravity-cli/presence/BBBBBBBB-2222-4333-8444-555566667777.lock\np333\nn@DIR@/gem/x/presence/c0ffee00-3333-4444-8555-666677778888.lock\np222\nn/dev/null\nn@DIR@/elsewhere/presence/0a1b2c3d-1111-4222-8333-444455556666.lock\n"
+       ],
+       [
+        "ps -ww -E -o pid=,command= -p 111,222,333",
+        "  111 agy HERDR_PANE_ID=p1\n  222 agy HC_TERMINAL_ID=t2\n  333 antigravity FOO=1\n"
+       ]
+      ]
+     }
+    },
+    {
+     "conv": {
+      "platform": "darwin",
+      "now": 1060000,
+      "env": {
+       "ANTIGRAVITY_GEMINI_DIR": "@DIR@/gem"
+      },
+      "run": [
+       [
+        "pgrep -f (^|/)(agy|antigravity|antigravity-cli)( |$)",
+        "111\n222\n"
+       ],
+       [
+        "lsof -Fpn -- @DIR@/gem/antigravity-cli/presence/BBBBBBBB-2222-4333-8444-555566667777.lock @DIR@/gem/x/presence/c0ffee00-3333-4444-8555-666677778888.lock @DIR@/gem/antigravity-cli/presence/0a1b2c3d-1111-4222-8333-444455556666.lock",
+        "p333\nn@DIR@/gem/x/presence/c0ffee00-3333-4444-8555-666677778888.lock\np111\nn@DIR@/gem/antigravity-cli/presence/0a1b2c3d-1111-4222-8333-444455556666.lock\n"
+       ],
+       [
+        "lsof -a -p 111,222,333 -d 0-999 -Fpn",
+        "p111\nf3\nn@DIR@/gem/antigravity-cli/presence/0a1b2c3d-1111-4222-8333-444455556666.lock\nn@DIR@/gem/antigravity-cli/presence/BBBBBBBB-2222-4333-8444-555566667777.lock\np333\nn@DIR@/gem/x/presence/c0ffee00-3333-4444-8555-666677778888.lock\np222\nn/dev/null\nn@DIR@/elsewhere/presence/0a1b2c3d-1111-4222-8333-444455556666.lock\n"
+       ],
+       [
+        "ps -ww -E -o pid=,command= -p 111,222,333",
+        "  111 agy HERDR_PANE_ID=p1\n  222 agy HC_TERMINAL_ID=t2\n  333 antigravity FOO=1\n"
+       ]
+      ]
+     }
+    },
+    {
+     "conv": {
+      "platform": "darwin",
+      "now": 1060001,
+      "env": {
+       "ANTIGRAVITY_GEMINI_DIR": "@DIR@/gem"
+      },
+      "run": [
+       [
+        "pgrep -f (^|/)(agy|antigravity|antigravity-cli)( |$)",
+        ""
+       ]
+      ]
+     }
+    },
+    {
+     "dirs": {
+      "home": "@DIR@/home",
+      "env": {
+       "ANTIGRAVITY_GEMINI_DIR": "@DIR@/gem"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "conv: macOS with no agy",
+   "steps": [
+    {
+     "conv": {
+      "platform": "darwin",
+      "now": 1000000,
+      "env": {
+       "ANTIGRAVITY_GEMINI_DIR": "@DIR@/gem"
+      },
+      "run": []
+     }
+    },
+    {
+     "mkdir": "home/.gemini/antigravity-cli/presence"
+    },
+    {
+     "write": {
+      "path": "home/.gemini/antigravity-cli/presence/d0d0d0d0-4444-4555-8666-777788889999.lock",
+      "text": "",
+      "mtime": 1
+     }
+    },
+    {
+     "conv": {
+      "platform": "darwin",
+      "now": 1000000,
+      "run": [
+       [
+        "pgrep -f (^|/)(agy|antigravity|antigravity-cli)( |$)",
+        "\n\n"
+       ]
+      ]
+     }
+    },
+    {
+     "conv": {
+      "platform": "darwin",
+      "now": 2000000,
+      "run": [
+       [
+        "pgrep -f (^|/)(agy|antigravity|antigravity-cli)( |$)",
+        ""
+       ]
+      ]
+     }
+    },
+    {
+     "conv": {
+      "platform": "darwin",
+      "now": 3000000,
+      "run": [
+       [
+        "pgrep -f (^|/)(agy|antigravity|antigravity-cli)( |$)",
+        "5\n"
+       ],
+       [
+        "lsof -Fpn -- @DIR@/home/.gemini/antigravity-cli/presence/d0d0d0d0-4444-4555-8666-777788889999.lock",
+        "p5\nn@DIR@/home/.gemini/antigravity-cli/presence/d0d0d0d0-4444-4555-8666-777788889999.lock\n"
+       ],
+       [
+        "lsof -a -p 5 -d 0-999 -Fpn",
+        "p5\nn@DIR@/home/.gemini/antigravity-cli/presence/d0d0d0d0-4444-4555-8666-777788889999.lock\n"
+       ],
+       [
+        "ps -ww -E -o pid=,command= -p 5",
+        "5 agy HERDR_PANE_ID=w\n"
+       ]
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "conv: Linux, Windows and elsewhere",
+   "steps": [
+    {
+     "conv": {
+      "platform": "linux",
+      "now": 1,
+      "run": [
+       [
+        "pgrep -f (^|/)(agy|antigravity|antigravity-cli)( |$)",
+        "999999991\n999999992\n"
+       ]
+      ]
+     }
+    },
+    {
+     "conv": {
+      "platform": "freebsd",
+      "now": 1,
+      "run": [
+       [
+        "pgrep -f (^|/)(agy|antigravity|antigravity-cli)( |$)",
+        "1\n"
+       ]
+      ]
+     }
+    },
+    {
+     "conv": {
+      "platform": "win32",
+      "now": 1,
+      "run": [
+       [
+        "pgrep -f (^|/)(agy|antigravity|antigravity-cli)( |$)",
+        "1\n"
+       ]
+      ]
+     }
+    },
+    {
+     "write": {
+      "path": "gem/antigravity-cli/log/a.log",
+      "text": "I1126 19:45:39.700000       1 server.go:2581] Starting language server process with pid 41\r\nI1126 19:45:39.716999     252 conversation_manager.go:1282] Streaming conversation 0a1b2c3d-1111-4222-8333-444455556666\r\n",
+      "mtime": 1000
+     }
+    },
+    {
+     "write": {
+      "path": "app/log/b.log",
+      "text": "I1126 19:45:39.700000       1 server.go:2581] Starting language server process with pid 42\r\nI1126 19:45:39.716999     252 conversation_manager.go:1282] Streaming conversation c0ffee00-3333-4444-8555-666677778888\r\n",
+      "mtime": 2000
+     }
+    },
+    {
+     "conv": {
+      "platform": "win32",
+      "now": 1,
+      "env": {
+       "ANTIGRAVITY_GEMINI_DIR": "@DIR@/gem",
+       "ANTIGRAVITY_APP_DATA_DIR": "@DIR@/app"
+      },
+      "panes": [
+       [
+        "hc:t1",
+        [
+         {
+          "pid": 40,
+          "start": 0
+         },
+         {
+          "pid": 41,
+          "start": 0
+         }
+        ]
+       ],
+       [
+        "hc:t2",
+        [
+         {
+          "pid": 42,
+          "start": 0
+         }
+        ]
+       ]
+      ]
+     }
+    },
+    {
+     "conv": {
+      "platform": "win32",
+      "now": 1,
+      "env": {
+       "ANTIGRAVITY_GEMINI_DIR": "@DIR@/gem"
+      },
+      "panes": []
+     }
+    }
+   ]
+  },
+  {
+   "name": "transcripts",
+   "steps": [
+    {
+     "write": {
+      "path": "r2/brain/0a1b2c3d-1111-4222-8333-444455556666/.system_generated/logs/transcript.jsonl",
+      "text": ""
+     }
+    },
+    {
+     "write": {
+      "path": "r1/brain/bbbbbbbb-2222-4333-8444-555566667777/.system_generated/logs/transcript.jsonl",
+      "text": ""
+     }
+    },
+    {
+     "mkdir": "r1/brain/0a1b2c3d-1111-4222-8333-444455556666/.system_generated/logs"
+    },
+    {
+     "transcript": {
+      "id": "0A1B2C3D-1111-4222-8333-444455556666",
+      "roots": [
+       "@DIR@/r1",
+       "@DIR@/r2"
+      ]
+     }
+    },
+    {
+     "transcript": {
+      "id": "BBBBBBBB-2222-4333-8444-555566667777",
+      "roots": [
+       "@DIR@/r2",
+       "@DIR@/r1"
+      ]
+     }
+    },
+    {
+     "transcript": {
+      "id": "c0ffee00-3333-4444-8555-666677778888",
+      "roots": [
+       "@DIR@/r1",
+       "@DIR@/r2"
+      ]
+     }
+    },
+    {
+     "transcript": {
+      "id": "../etc",
+      "roots": [
+       "@DIR@/r1"
+      ]
+     }
+    },
+    {
+     "transcript": {
+      "id": "0a1b2c3d-1111-4222-8333-444455556666",
+      "roots": []
+     }
+    }
+   ]
+  },
+  {
+   "name": "agy timestamps",
+   "steps": [
+    {
+     "time": [
+      "2026-11-17 09:19:47.570789+00:00",
+      "2026-11-17T09:19:47Z",
+      "2026-11-17T09:19:47",
+      "2026-11-17 09:19:47",
+      "  2026-11-17 09:19:47.5  ",
+      "﻿2026-11-17 09:19:47.57　",
+      "2026-11-17T09:19:47.123456789-07:30",
+      "2026-11-17 09:19:47+0530",
+      "2026-11-17 09:19:47+05",
+      "2026-02-31 10:00:00",
+      "2026-02-29 10:00:00",
+      "2024-02-30 10:00:00",
+      "2026-13-01 10:00:00",
+      "2026-00-10 10:00:00",
+      "2026-11-00 10:00:00",
+      "2026-11-32 10:00:00",
+      "2026-11-17 24:00:00",
+      "2026-11-17 24:00:00.000",
+      "2026-11-17 24:00:01",
+      "2026-11-17 24:00:00.001",
+      "2026-11-17 23:60:00",
+      "2026-11-17 23:59:60",
+      "2026-11-17 25:00:00",
+      "0000-01-01 00:00:00",
+      "1969-12-31 23:59:59.999Z",
+      "1600-03-01 00:00:00",
+      "2026-11-17 09:19:47+24:00",
+      "2026-11-17 09:19:47-23:59",
+      "2026-11-17 09:19:47+23:60",
+      "2026-11-17 09:19:47z",
+      "2026-11-17 09:19:47 Z",
+      "2026-11-17T 09:19:47",
+      "2026-11-1709:19:47",
+      "2026-11-17TT09:19:47",
+      "2026-11-17 09:19:47+05:30:00",
+      "2026-11-17 09:19:47+5:30",
+      "2026-11-17 09:19:47.570789+00:00 extra",
+      "",
+      "nope",
+      "x2026-11-17 09:19:47",
+      "2026-11-17 09:19:47.+00:00",
+      "2026-11-17 09:19:47GMT",
+      "2026-11-17\t09:19:47",
+      "2026-11-17\n09:19:47",
+      "2026-11-17\t09:19:47 PST",
+      "2026-11-17\t09:19:47 pdt",
+      "2026-11-17\t09:19:47 GMT+0800",
+      "2026-11-17\t09:19:47+8",
+      "2026-11-17\t09:19:47+08:00Z",
+      "2026-11-17\t09:19:47Z+08:00",
+      "2026-11-17\t09:19:47 JST",
+      "2026-11-17\t09:19:47.5GMT",
+      "2026-11-17\t09:19:47GMT",
+      "0099-11-17\t09:19:47",
+      "0050-11-17\t09:19:47",
+      "0049-11-17\t09:19:47",
+      "0032-11-17\t09:19:47",
+      "0000-11-17\t09:19:47",
+      "0100-11-17\t09:19:47",
+      "2026-11-17　09:19:47",
+      "2026-11-17 09:19:47",
+      "2026-11-17 09:19:47 UTC",
+      "2026-11-17\t09:19:47+99:59",
+      "2026-11-17\t09:19:47+123",
+      "2026-11-17\t09:19:47+12345",
+      "2026-11-17\t09:19:47+1:",
+      "2026-11-17\t09:19:47+1:5",
+      "2026-11-17\t09:19:47+01:60",
+      "2026-11-17\t09:19:47+0130:00",
+      "2026-11-17\t09:19:47+01:300",
+      "2026-11-17\t09:19:47 EST+1",
+      "2026-11-17\t09:19:47 GMT GMT+1",
+      "2026-11-17\t24:00:00",
+      "2026-11-17\t24:00:01",
+      "2026-02-30\t12:00:00 ut",
+      "2026-11-17\t09:19:47+1+2",
+      "2026-11-17\t09:19:47+01-02",
+      "2026-11-17\t09:19:47 +",
+      "2026-11-17\t09:19:47 utcx",
+      "2026-11-17\t09:19:47 , Z",
+      "2026-11-17\t09:19:47 5",
+      "2026-11-17\t09:19:47.123456 CDT",
+      "2026-11-17\t09:19:47 mst",
+      "2026-11-17\t09:19:47 MDT",
+      "2026-11-17\t09:19:47 cst",
+      "2026-11-17\t09:19:47 EDT",
+      "2026-11-17\t09:19:47-0000",
+      "2026-11-17\t09:19:47\tZ",
+      "2026-11-17\t09:19:47+0130:30",
+      "2026-11-17\t09:19:47 ,Z",
+      "2026-11-17\t09:19:47 +1:30,",
+      "2026-11-17\t09:19:47+00130:00",
+      "2026-11-17 09:19:47 z",
+      "2026-11-17﻿09:19:47 gmt"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "file URLs",
+   "steps": [
+    {
+     "url": {
+      "list": [
+       "file:///a/b",
+       "file:///a%20b/c",
+       "file:///a/%2Fb",
+       "file:///a/%2fb",
+       "file://localhost/a",
+       "file://LOCALHOST/a",
+       "file://host/a",
+       "file:////a",
+       "file:",
+       "file:///a/%25",
+       "file:///a/../b",
+       "file:///a/./b/.",
+       "file:///a/%2e%2E/b",
+       "file:///a/.%2e",
+       "file:///a b",
+       "file:///é/ü",
+       "file:///a%ZZ",
+       "file:///a?x#y",
+       "file:/a",
+       "file:a",
+       "file:///C:/x",
+       "file://C:/x",
+       "file:///a%5Cb",
+       "file:///a\\b",
+       "file:///a\tb\n",
+       "file:///a/b%2",
+       "file://%6C%6Fcalhost/a",
+       "file://localhost",
+       "file:///a//b/",
+       "file:///../../a",
+       "file:///a/..",
+       "file:///%E4%BD%A0",
+       "file:///%C3",
+       "file:///a\"<>`{}^|b",
+       "file:///a\u0001b",
+       "file:///ab",
+       "file:///a/b  ",
+       "file:///C|/x",
+       "file:///c:/../x",
+       "file:///a#b?c",
+       "file://local%68ost/x",
+       "file:///%2e/a",
+       "file:///a/%2E",
+       "file:\\\\\\a",
+       "file:/\\a",
+       "file:\\a",
+       "file://[::1]/a",
+       "file:///😀"
+      ]
+     }
+    },
+    {
+     "url": {
+      "list": [
+       "file:///C:/a/b",
+       "file:///c|/a",
+       "file://host/share/x",
+       "file:///a/b",
+       "file:///C:/a%5Cb",
+       "file:///C:/a%5cb",
+       "file:///C:/a/../../b",
+       "file://localhost/C:/x",
+       "file://C:/x",
+       "file://Host.Example/x",
+       "file:///C:",
+       "file://host",
+       "file:///C:/a%2Fb",
+       "file:///C:/a b/%E4%BD%A0",
+       "file:///1:/x",
+       "file:///C/x",
+       "file://host_name/a",
+       "file://ho-st/a%20b",
+       "file:///C:/a?b",
+       "file://LOCALHOST/D:/",
+       "file:///d:",
+       "file:///C:/../../x",
+       "file:///C:/%2e%2e/y",
+       "file://C|/x"
+      ],
+      "win": true
+     }
+    }
+   ]
+  },
+  {
+   "name": "agy's index of recent conversations",
+   "steps": [
+    {
+     "sql": {
+      "db": "r1/conversation_summaries.db",
+      "exec": "CREATE TABLE conversation_summaries (conversation_id TEXT, workspace_uris TEXT, last_modified_time DATETIME, step_count INTEGER);INSERT INTO conversation_summaries VALUES ('0A1B2C3D-1111-4222-8333-444455556666', '[\"file:///w/one\",\"file:///w/two%20x\"]', '2026-11-17 09:19:47.570789+00:00', 3);INSERT INTO conversation_summaries VALUES ('BBBBBBBB-2222-4333-8444-555566667777', '[\"file:///w/one\", 5, \"http://x\", \"file://host/y\", null, \"file:///C:/x\"]', '2026-11-18 00:00:00', 1);INSERT INTO conversation_summaries VALUES ('c0ffee00-3333-4444-8555-666677778888', 'not json', '2026-11-18 00:00:00', 2);INSERT INTO conversation_summaries VALUES ('nope', '[]', '2026-11-18 00:00:00', 1);INSERT INTO conversation_summaries VALUES ('d0d0d0d0-4444-4555-8666-777788889999', NULL, '2026-11-17T00:00:00Z', 1);INSERT INTO conversation_summaries VALUES ('e0e0e0e0-5555-4666-8777-888899990000', '{}', 'bad time', 1);INSERT INTO conversation_summaries VALUES ('f0f0f0f0-6666-4777-8888-999900001111', '[]', '2026-11-17 00:00:00', 0);INSERT INTO conversation_summaries VALUES ('a1a1a1a1-7777-4888-8999-000011112222', CAST('[\"file:///b\"]' AS BLOB), '2026-11-19 01:02:03', 1);INSERT INTO conversation_summaries VALUES ('b2b2b2b2-8888-4999-8000-111122223333', '\"file:///z\"', '2026-11-19 01:02:03', NULL);INSERT INTO conversation_summaries VALUES ('c3c3c3c3-9999-4000-8111-222233334444', '[\"file:///z\"]', '2026-11-19 01:02:03', '5');"
+     }
+    },
+    {
+     "sql": {
+      "db": "r2/conversation_summaries.db",
+      "exec": "CREATE TABLE conversation_summaries (conversation_id, workspace_uris, last_modified_time, step_count);INSERT INTO conversation_summaries VALUES ('f0f0f0f0-6666-4777-8888-999900001111', '[]', '2026-11-17 00:00:00', 1);INSERT INTO conversation_summaries VALUES ('a1a1a1a1-7777-4888-8999-000011112222', '[]', 12345, 1);INSERT INTO conversation_summaries VALUES ('b2b2b2b2-8888-4999-8000-111122223333', '[]', '2026-11-17 00:00:00', 1);"
+     }
+    },
+    {
+     "sql": {
+      "db": "r3/conversation_summaries.db",
+      "exec": "CREATE TABLE conversation_summaries (conversation_id, workspace_uris, last_modified_time, step_count);INSERT INTO conversation_summaries VALUES ('0a1b2c3d-1111-4222-8333-444455556666', '[\"file:///q\"]', '2026-11-20 00:00:00', 1);INSERT INTO conversation_summaries VALUES (CAST('BBBBBBBB-2222-4333-8444-555566667777' AS BLOB), '[]', '2026-11-20 00:00:00', 1);INSERT INTO conversation_summaries VALUES ('c0ffee00-3333-4444-8555-666677778888', '[]', '2026-11-20 00:00:00', 1);"
+     }
+    },
+    {
+     "sql": {
+      "db": "r5/conversation_summaries.db",
+      "exec": "CREATE TABLE other (x);"
+     }
+    },
+    {
+     "sql": {
+      "db": "r6/conversation_summaries.db",
+      "exec": "CREATE TABLE conversation_summaries (conversation_id, workspace_uris, last_modified_time, step_count);INSERT INTO conversation_summaries VALUES ('0a1b2c3d-1111-4222-8333-444455556666', 7, '2026-11-20 00:00:00', 1);INSERT INTO conversation_summaries VALUES ('BBBBBBBB-2222-4333-8444-555566667777', '[]', NULL, 1);INSERT INTO conversation_summaries VALUES ('c0ffee00-3333-4444-8555-666677778888', '[]', '2026-11-20 00:00:00', 1);"
+     }
+    },
+    {
+     "recent": [
+      "@DIR@/r1",
+      "@DIR@/r2",
+      "@DIR@/r3",
+      "@DIR@/r4",
+      "@DIR@/r5",
+      "@DIR@/r6"
+     ]
+    },
+    {
+     "recent": []
+    }
+   ]
+  },
+  {
+   "name": "agy's index entry for a transcript",
+   "steps": [
+    {
+     "index": "@DIR@/r/brain/0a1b2c3d-1111-4222-8333-444455556666/.system_generated/logs/transcript.jsonl"
+    },
+    {
+     "sql": {
+      "db": "r/conversation_summaries.db",
+      "exec": "CREATE TABLE conversation_summaries (conversation_id TEXT, workspace_uris TEXT, last_modified_time TIMESTAMP, step_count INTEGER);INSERT INTO conversation_summaries VALUES ('0A1B2C3D-1111-4222-8333-444455556666', '[]', '2026-11-17 09:19:47+00:00', 7);INSERT INTO conversation_summaries VALUES ('c0ffee00-3333-4444-8555-666677778888', '[]', '2026-11-17 09:19:47+00:00', NULL);INSERT INTO conversation_summaries VALUES ('d0d0d0d0-4444-4555-8666-777788889999', '[]', NULL, 4);INSERT INTO conversation_summaries VALUES ('e0e0e0e0-5555-4666-8777-888899990000', '[]', 'later', 2.5);INSERT INTO conversation_summaries VALUES ('f0f0f0f0-6666-4777-8888-999900001111', '[]', 1763371187570, 6);INSERT INTO conversation_summaries VALUES ('a1a1a1a1-7777-4888-8999-000011112222', '[]', '2026-11-17 09:19:47', '8');"
+     }
+    },
+    {
+     "index": "@DIR@/r/brain/0a1b2c3d-1111-4222-8333-444455556666/.system_generated/logs/transcript.jsonl"
+    },
+    {
+     "index": "@DIR@/r/brain/0A1B2C3D-1111-4222-8333-444455556666/.system_generated/logs/transcript.jsonl"
+    },
+    {
+     "index": "@DIR@/r/brain/BBBBBBBB-2222-4333-8444-555566667777/.system_generated/logs/transcript.jsonl"
+    },
+    {
+     "index": "@DIR@/r/brain/c0ffee00-3333-4444-8555-666677778888/.system_generated/logs/transcript.jsonl"
+    },
+    {
+     "index": "@DIR@/r/brain/d0d0d0d0-4444-4555-8666-777788889999/.system_generated/logs/transcript.jsonl"
+    },
+    {
+     "index": "@DIR@/r/brain/e0e0e0e0-5555-4666-8777-888899990000/.system_generated/logs/transcript.jsonl"
+    },
+    {
+     "index": "@DIR@/r/brain/f0f0f0f0-6666-4777-8888-999900001111/.system_generated/logs/transcript.jsonl"
+    },
+    {
+     "index": "@DIR@/r/brain/a1a1a1a1-7777-4888-8999-000011112222/.system_generated/logs/transcript.jsonl"
+    },
+    {
+     "write": {
+      "path": "r/cache/conversation_metadata.json",
+      "text": "{\"conversations\": {\"0A1B2C3D-1111-4222-8333-444455556666\": {\"summary\": {\"NumSteps\": 9, \"UpdatedAt\": \"2026-11-18T00:00:00Z\"}}, \"BBBBBBBB-2222-4333-8444-555566667777\": {\"summary\": {\"NumSteps\": 2, \"UpdatedAt\": \"2026-11-18 01:00:00.5+01:00\"}}, \"c0ffee00-3333-4444-8555-666677778888\": {\"summary\": {\"NumSteps\": 3, \"UpdatedAt\": \"2026-11-16T00:00:00Z\"}}, \"d0d0d0d0-4444-4555-8666-777788889999\": {\"summary\": {\"NumSteps\": 4.5, \"UpdatedAt\": \"2026-11-10T00:00:00Z\"}}, \"e0e0e0e0-5555-4666-8777-888899990000\": {\"summary\": {\"NumSteps\": \"5\", \"UpdatedAt\": \"2026-11-18T00:00:00Z\"}}, \"f0f0f0f0-6666-4777-8888-999900001111\": {\"summary\": {\"NumSteps\": 1, \"UpdatedAt\": 1763371187570}}, \"a1a1a1a1-7777-4888-8999-000011112222\": {\"summary\": {\"NumSteps\": 1, \"UpdatedAt\": \"1970-01-01T00:00:00Z\"}}, \"b2b2b2b2-8888-4999-8000-111122223333\": {\"summary\": {\"NumSteps\": 1}}, \"c3c3c3c3-9999-4000-8111-222233334444\": {\"nosummary\": true}}}",
+      "mtime": 1000
+     }
+    },
+    {
+     "index": "@DIR@/r/brain/0a1b2c3d-1111-4222-8333-444455556666/.system_generated/logs/transcript.jsonl"
+    },
+    {
+     "index": "@DIR@/r/brain/BBBBBBBB-2222-4333-8444-555566667777/.system_generated/logs/transcript.jsonl"
+    },
+    {
+     "index": "@DIR@/r/brain/c0ffee00-3333-4444-8555-666677778888/.system_generated/logs/transcript.jsonl"
+    },
+    {
+     "index": "@DIR@/r/brain/d0d0d0d0-4444-4555-8666-777788889999/.system_generated/logs/transcript.jsonl"
+    },
+    {
+     "index": "@DIR@/r/brain/e0e0e0e0-5555-4666-8777-888899990000/.system_generated/logs/transcript.jsonl"
+    },
+    {
+     "index": "@DIR@/r/brain/f0f0f0f0-6666-4777-8888-999900001111/.system_generated/logs/transcript.jsonl"
+    },
+    {
+     "index": "@DIR@/r/brain/a1a1a1a1-7777-4888-8999-000011112222/.system_generated/logs/transcript.jsonl"
+    },
+    {
+     "index": "@DIR@/r/brain/b2b2b2b2-8888-4999-8000-111122223333/.system_generated/logs/transcript.jsonl"
+    },
+    {
+     "index": "@DIR@/r/brain/c3c3c3c3-9999-4000-8111-222233334444/.system_generated/logs/transcript.jsonl"
+    },
+    {
+     "write": {
+      "path": "r/cache/conversation_metadata.json",
+      "text": "{\"conversations\": {\"0a1b2c3d-1111-4222-8333-444455556666\": {\"summary\": {\"NumSteps\": 11, \"UpdatedAt\": \"2026-11-01T00:00:00Z\"}}}, \"pad\": \"xxxxxxxxxx\"}",
+      "mtime": 2000
+     }
+    },
+    {
+     "index": "@DIR@/r/brain/0a1b2c3d-1111-4222-8333-444455556666/.system_generated/logs/transcript.jsonl"
+    },
+    {
+     "index": "@DIR@/r/brain/BBBBBBBB-2222-4333-8444-555566667777/.system_generated/logs/transcript.jsonl"
+    },
+    {
+     "write": {
+      "path": "r/cache/conversation_metadata.json",
+      "text": "{",
+      "mtime": 3000
+     }
+    },
+    {
+     "index": "@DIR@/r/brain/BBBBBBBB-2222-4333-8444-555566667777/.system_generated/logs/transcript.jsonl"
+    },
+    {
+     "index": "@DIR@/r/brain/d0d0d0d0-4444-4555-8666-777788889999/.system_generated/logs/transcript.jsonl"
+    },
+    {
+     "write": {
+      "path": "r/cache/conversation_metadata.json",
+      "text": "null",
+      "mtime": 4000
+     }
+    },
+    {
+     "index": "@DIR@/r/brain/BBBBBBBB-2222-4333-8444-555566667777/.system_generated/logs/transcript.jsonl"
+    },
+    {
+     "write": {
+      "path": "r/cache/conversation_metadata.json",
+      "text": "{\"conversations\": [{\"summary\": {\"NumSteps\": 1, \"UpdatedAt\": \"2026-11-18T00:00:00Z\"}}]}",
+      "mtime": 5000
+     }
+    },
+    {
+     "index": "@DIR@/r/brain/BBBBBBBB-2222-4333-8444-555566667777/.system_generated/logs/transcript.jsonl"
+    },
+    {
+     "write": {
+      "path": "r/cache/conversation_metadata.json",
+      "text": "{\"conversations\": {\"BBBBBBBB-2222-4333-8444-555566667777\": {\"summary\": {\"NumSteps\": 1, \"UpdatedAt\": [\"2026-11-18T00:00:00Z\"]}}}}",
+      "mtime": 6000
+     }
+    },
+    {
+     "index": "@DIR@/r/brain/BBBBBBBB-2222-4333-8444-555566667777/.system_generated/logs/transcript.jsonl"
+    },
+    {
+     "index": "@DIR@/r/brain/not-a-uuid/.system_generated/logs/transcript.jsonl"
+    },
+    {
+     "index": "@DIR@/nodb/brain/0a1b2c3d-1111-4222-8333-444455556666/.system_generated/logs/transcript.jsonl"
+    },
+    {
+     "index": "transcript.jsonl"
+    }
+   ]
+  },
+  {
+   "name": "guess a pane's conversation from its folder",
+   "steps": [
+    {
+     "mkdir": "w1"
+    },
+    {
+     "mkdir": "w2"
+    },
+    {
+     "mkdir": "w3"
+    },
+    {
+     "symlink": {
+      "target": "@DIR@/w1",
+      "path": "lnk"
+     }
+    },
+    {
+     "guess": {
+      "panes": [
+       {
+        "id": "p1",
+        "cwd": "@DIR@/w1/",
+        "since": 100000
+       },
+       {
+        "id": "p2",
+        "cwd": "@DIR@/w2",
+        "since": 100000
+       },
+       {
+        "id": "p3",
+        "cwd": "@DIR@/w3",
+        "since": 0
+       },
+       {
+        "id": "p4",
+        "cwd": "@DIR@/w3//",
+        "since": 0
+       }
+      ],
+      "recent": [
+       {
+        "id": "a",
+        "workspaces": [
+         "@DIR@/lnk"
+        ],
+        "at": 96000
+       },
+       {
+        "id": "b",
+        "workspaces": [
+         "@DIR@/W1"
+        ],
+        "at": 200000
+       },
+       {
+        "id": "c",
+        "workspaces": [
+         "@DIR@/w2"
+        ],
+        "at": 50000
+       },
+       {
+        "id": "d",
+        "workspaces": [
+         "@DIR@/w2"
+        ],
+        "at": 150000
+       },
+       {
+        "id": "e",
+        "workspaces": [
+         "@DIR@/w2",
+         "@DIR@/w1"
+        ],
+        "at": 120000
+       },
+       {
+        "id": "f",
+        "workspaces": [
+         "@DIR@/w1"
+        ],
+        "at": 200000
+       },
+       {
+        "id": "g",
+        "workspaces": [
+         "@DIR@/w3"
+        ],
+        "at": 900000
+       }
+      ],
+      "claimed": {
+       "p2": [
+        "d"
+       ]
+      }
+     }
+    },
+    {
+     "guess": {
+      "panes": [
+       {
+        "id": "p1",
+        "cwd": "@DIR@/w1",
+        "since": 300000
+       }
+      ],
+      "recent": [
+       {
+        "id": "a",
+        "workspaces": [
+         "@DIR@/w1"
+        ],
+        "at": 295000
+       },
+       {
+        "id": "b",
+        "workspaces": [
+         "@DIR@/w1"
+        ],
+        "at": 294999
+       }
+      ]
+     }
+    },
+    {
+     "guess": {
+      "panes": [
+       {
+        "id": "p1",
+        "cwd": "@DIR@/w1",
+        "since": 0
+       }
+      ],
+      "recent": [
+       {
+        "id": "a",
+        "workspaces": [
+         "@DIR@/w1"
+        ],
+        "at": 5
+       }
+      ],
+      "claimed": {
+       "p1": [
+        "a"
+       ]
+      }
+     }
+    },
+    {
+     "guess": {
+      "panes": [
+       {
+        "id": "p1",
+        "cwd": "@DIR@/gone/",
+        "since": 0
+       },
+       {
+        "id": "p2",
+        "cwd": "@DIR@/lnk",
+        "since": 0
+       }
+      ],
+      "recent": [
+       {
+        "id": "a",
+        "workspaces": [
+         "@DIR@/gone"
+        ],
+        "at": 5
+       },
+       {
+        "id": "b",
+        "workspaces": [
+         "@DIR@/w1/x/.."
+        ],
+        "at": 5
+       }
+      ]
+     }
+    },
+    {
+     "guess": {
+      "panes": [
+       {
+        "id": "p1",
+        "cwd": "@DIR@/w1",
+        "since": 0
+       },
+       {
+        "id": "p1",
+        "cwd": "@DIR@/w2",
+        "since": 0
+       }
+      ],
+      "recent": [
+       {
+        "id": "a",
+        "workspaces": [
+         "@DIR@/w1"
+        ],
+        "at": 5
+       },
+       {
+        "id": "b",
+        "workspaces": [
+         "@DIR@/w2"
+        ],
+        "at": 5
+       }
+      ]
+     }
+    },
+    {
+     "guess": {
+      "panes": [],
+      "recent": []
+     }
+    }
+   ]
+  }
+ ]
+}
