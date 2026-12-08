@@ -9,6 +9,9 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"net/url"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -342,12 +345,77 @@ func shellExecuteHere(verb, file, params string) error {
 	return nil
 }
 
-func (shell) OpenExternal(url string) error { return shellExecute("open", url, "") }
-func (shell) OpenPath(path string) error    { return shellExecute("open", nativePath(path), "") }
+func (shell) OpenExternal(target string) error {
+	if dir := localFolder(target); dir != "" {
+		return startExplorer(quoteArg(dir))
+	}
+	return shellExecute("open", target, "")
+}
+
+func (shell) OpenPath(path string) error {
+	if dir := localFolder(path); dir != "" {
+		return startExplorer(quoteArg(dir))
+	}
+	return shellExecute("open", nativePath(path), "")
+}
 
 func (shell) ShowItemInFolder(path string) {
-	_ = shellExecute("open", "explorer.exe", selectArg(path))
+	_ = startExplorer(selectArg(path))
 }
+
+// localFolder is the folder on this computer a path or file:// URL names,
+// or "" when it names anything else (a file, a web page, nothing).
+func localFolder(target string) string {
+	p := strings.TrimSpace(target)
+	if len(p) >= 7 && strings.EqualFold(p[:7], "file://") {
+		p = p[7:]
+		if u, err := url.PathUnescape(p); err == nil && u != p {
+			if fi, err := os.Stat(nativePath(strings.TrimPrefix(u, "/"))); err == nil && fi.IsDir() {
+				p = u
+			}
+		}
+		// file:///C:/x → C:/x; file://server/share stays a UNC path.
+		if len(p) >= 3 && p[0] == '/' && p[2] == ':' {
+			p = p[1:]
+		} else if !strings.HasPrefix(p, "/") && !(len(p) >= 2 && p[1] == ':') {
+			p = "//" + p
+		}
+	}
+	if p == "" {
+		return ""
+	}
+	p = nativePath(p)
+	if fi, err := os.Stat(p); err != nil || !fi.IsDir() {
+		return ""
+	}
+	return p
+}
+
+// startExplorer opens a folder window with explorer.exe as a process of
+// its own (X: @Cliper_M, "右键项目-在资源管理器中打开，很容易卡死"). Opening a
+// folder through ShellExecute loads the folder's shell extensions into
+// Alma itself, and one that waits on its own program (Baidu Netdisk's
+// YunShellExt while BaiduNetdisk.exe is not running) hung there; started
+// this way they load in Explorer only, and Alma waits for nothing.
+func startExplorer(args string) error {
+	exe := "explorer.exe"
+	if win := os.Getenv("WINDIR"); win != "" {
+		exe = filepath.Join(win, "explorer.exe")
+	}
+	cmd := exec.Command(exe)
+	// Explorer reads its command line itself: /select,"C:\a b" must reach
+	// it as written, not re-quoted the way exec quotes arguments.
+	cmd.SysProcAttr = &syscall.SysProcAttr{CmdLine: `"` + exe + `" ` + args}
+	procAllowSetForegroundWindow.Call(^uintptr(0)) // its window comes to the front
+	if err := cmd.Start(); err != nil {
+		return fmt.Errorf("mygo: cannot open %s: %w", args, err)
+	}
+	go cmd.Wait() // it hands the window to the running shell and exits
+	return nil
+}
+
+// quoteArg is a path as one Explorer argument.
+func quoteArg(path string) string { return `"` + path + `"` }
 
 // nativePath turns a path the app may hold with forward slashes
 // ("C:/Users/x/proj", or a workspace path joined with "/" + rel) into
