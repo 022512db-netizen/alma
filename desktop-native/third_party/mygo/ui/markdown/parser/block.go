@@ -1261,6 +1261,10 @@ func (p *blockParser) mathStart(container *int) bool {
 		done = true
 		body = body[:j]
 	}
+	// \[ before prose escapes a bracket: the line is a paragraph's.
+	if close == `\]` && proseInMath(body) {
+		return false
+	}
 	start := p.lineStart + p.firstNonspace
 	m := p.addChild(*container, MathBlock, start)
 	b := &p.d.blocks[m]

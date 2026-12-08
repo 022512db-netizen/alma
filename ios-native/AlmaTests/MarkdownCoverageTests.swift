@@ -129,6 +129,27 @@ final class MarkdownCoverageTests: XCTestCase {
         XCTAssertEqual(MathImages.latex(from: url), "\\frac{1}{3}")
     }
 
+    /// Escaped brackets around prose are brackets, not TeX: Codex's memory
+    /// citations showed as math italic (X: @Tomyu_2034). TeX stays math.
+    func testEscapedBracketsAroundProse() {
+        for prose in ["Causal probes and preservation requirements", "Storage and delivery constraints",
+                      "TODO", "因果探针与保存要求", "メモリの制約", "Причины и требования", "an aside in parens"] {
+            XCTAssertTrue(TeXProse.isProse(prose), prose)
+        }
+        for tex in ["x", "\\alpha", "dx dy", "sin x", "O(n log n)", "x^2 + y^2", " a = b ", "\\text{Storage and delivery}", "速度 = 距离 / 时间"] {
+            XCTAssertFalse(TeXProse.isProse(tex), tex)
+        }
+        let cite = "MEMORY.md:48-51|note=\\[Storage and delivery constraints\\]"
+        XCTAssertEqual(MarkdownSplitter.split(cite).map(\.kind), [.prose])
+        let line = "\\[Storage and delivery constraints\\]\n\nafter"
+        XCTAssertEqual(MarkdownSplitter.split(line).map(\.kind), [.prose, .prose])
+        XCTAssertEqual(MarkdownSplitter.split(line)[0].text, "\\[Storage and delivery constraints\\]")
+        XCTAssertEqual(MarkdownSplitter.split("\\[x^2 + y^2\\]").map(\.kind), [.math])
+        XCTAssertEqual(MarkdownSplitter.split("\\[\nx^2\n\\]").map(\.kind), [.math])
+        XCTAssertEqual(InlineHTML.rewrite("see \\(an aside in parens\\) here"), "see \\(an aside in parens\\) here")
+        XCTAssertEqual(InlineHTML.rewrite("so \\(x\\) and \\(\\alpha\\)").components(separatedBy: "](alma-math:").count, 3)
+    }
+
     @MainActor
     func testMathDraws() async throws {
         let dir = ProcessInfo.processInfo.environment["MD_SHOT_DIR"] ?? NSTemporaryDirectory()

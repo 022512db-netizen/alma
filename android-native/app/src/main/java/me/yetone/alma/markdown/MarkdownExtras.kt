@@ -191,7 +191,7 @@ object MathText {
                 var r = s
                 if (r.contains("$$")) r = double.replace(r) { inlineMarkdown(it.groupValues[1]) }
                 if (r.contains('$')) r = dollar.replace(r) { inlineMarkdown(it.groupValues[1]) }
-                if (r.contains("\\(")) r = paren.replace(r) { inlineMarkdown(it.groupValues[1]) }
+                if (r.contains("\\(")) r = paren.replace(r) { if (TeXProse.isProse(it.groupValues[1])) it.value else inlineMarkdown(it.groupValues[1]) }
                 r
             }
         }
@@ -205,6 +205,84 @@ object MathText {
     fun latex(url: String): String? {
         if (!url.startsWith(SCHEME)) return null
         return runCatching { String(java.util.Base64.getUrlDecoder().decode(url.substring(SCHEME.length))) }.getOrNull()
+    }
+}
+
+/**
+ * Prose between \[ and \] or \( and \) is no TeX: the backslashes only
+ * escape the brackets, as CommonMark reads them. Models escape brackets
+ * around words, as Codex's memory citations do,
+ * note=\[Storage and delivery constraints\] (X: @Tomyu_2034). The desktop
+ * parser's rule (proseInMath), as iOS has it: none of the characters TeX
+ * is written with, and a word of four letters or more, or two words of two
+ * letters or more one of which has three, or two letters in a row of Han,
+ * kana or Hangul. \(x\), \(dx dy\), \(sin x\) stay math.
+ */
+object TeXProse {
+    private val spaceless = setOf(
+        Character.UnicodeScript.HAN, Character.UnicodeScript.HIRAGANA,
+        Character.UnicodeScript.KATAKANA, Character.UnicodeScript.HANGUL,
+    )
+
+    fun isProse(s: CharSequence): Boolean {
+        if (s.any { it in "\\^_{}=+<>|&\$" }) return false
+        var run = 0
+        var i = 0
+        while (i < s.length) {
+            val cp = Character.codePointAt(s, i)
+            if (Character.isLetter(cp) && Character.UnicodeScript.of(cp) in spaceless) {
+                if (++run >= 2) return true
+            } else {
+                run = 0
+            }
+            i += Character.charCount(cp)
+        }
+        var words = 0
+        var three = false
+        for (field in s.split(Regex("\\s+"))) {
+            val w = trimPunct(field)
+            var letters = 0
+            var j = 0
+            while (j < w.length) {
+                val cp = Character.codePointAt(w, j)
+                if (Character.isLetter(cp)) {
+                    letters++
+                } else if (cp != '\''.code && cp != '-'.code && cp != 0x2019) {
+                    letters = 0 // sin(x), 2x: no word
+                    break
+                }
+                j += Character.charCount(cp)
+            }
+            if (letters >= 4) return true
+            if (letters >= 2) {
+                words++
+                three = three || letters == 3
+            }
+        }
+        return words >= 2 && three
+    }
+
+    /** Whether a line beginning \\[ opens display math: not when prose follows the bracket. */
+    fun opensBracketMath(bare: String): Boolean {
+        if (!bare.startsWith("\\[")) return false
+        val body = bare.substring(2)
+        val end = body.indexOf("\\]")
+        return !isProse(if (end >= 0) body.substring(0, end) else body)
+    }
+
+    private fun isPunct(cp: Int): Boolean = when (Character.getType(cp).toByte()) {
+        Character.CONNECTOR_PUNCTUATION, Character.DASH_PUNCTUATION, Character.START_PUNCTUATION,
+        Character.END_PUNCTUATION, Character.INITIAL_QUOTE_PUNCTUATION, Character.FINAL_QUOTE_PUNCTUATION,
+        Character.OTHER_PUNCTUATION -> true
+        else -> false
+    }
+
+    private fun trimPunct(s: String): String {
+        var a = 0
+        var b = s.length
+        while (a < b && isPunct(Character.codePointAt(s, a))) a += Character.charCount(Character.codePointAt(s, a))
+        while (b > a && isPunct(Character.codePointBefore(s, b))) b -= Character.charCount(Character.codePointBefore(s, b))
+        return s.substring(a, b)
     }
 }
 

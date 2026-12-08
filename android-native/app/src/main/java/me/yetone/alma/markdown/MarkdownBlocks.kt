@@ -253,7 +253,7 @@ object MarkdownSplitter {
                 continue
             }
             val bare = trimmed.trim { it == ' ' || it == '\t' }
-            if (bare.startsWith("$$") || bare.startsWith("\\[")) {
+            if (bare.startsWith("$$") || TeXProse.opensBracketMath(bare)) {
                 val close = if (bare.startsWith("$$")) "$$" else "\\]"
                 flushProse()
                 current.add(line)
@@ -355,7 +355,7 @@ object MarkdownSplitter {
                     val bare = trimmed.trim { it == ' ' || it == '\t' }
                     when {
                         trimmed.startsWith("```") || trimmed.startsWith("~~~") -> mode = Mode.Fence(trimmed.take(3))
-                        bare.startsWith("$$") || bare.startsWith("\\[") -> {
+                        bare.startsWith("$$") || TeXProse.opensBracketMath(bare) -> {
                             val close = if (bare.startsWith("$$")) "$$" else "\\]"
                             if (!(bare.length >= 4 && bare.substring(2).endsWith(close))) mode = Mode.Math(close)
                         }

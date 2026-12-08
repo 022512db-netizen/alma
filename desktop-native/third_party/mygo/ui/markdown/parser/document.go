@@ -23,7 +23,9 @@ const (
 	// ExtFootnotes are references as [^1], defined by [^1]: lines.
 	ExtFootnotes
 	// ExtMath is TeX between $$ and $$, \[ and \], or \( and \), in blocks
-	// of their own or within text.
+	// of their own or within text. \[ and \( around prose, as \[Storage
+	// and delivery constraints\], only escape the bracket, as CommonMark
+	// has them.
 	ExtMath
 	// ExtDollarMath is TeX between single dollar signs, as $x^2$, except
 	// where the dollars read as amounts of money: not after an opening

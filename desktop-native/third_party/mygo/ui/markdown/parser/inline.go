@@ -502,7 +502,7 @@ func (ip *inlineParser) parseBackslash() {
 					ip.d.steps += k
 				}
 			}
-			if k > 0 {
+			if k > 0 && !proseInMath(s[ip.pos+1:ip.pos+1+k]) {
 				tex := s[ip.pos+1 : ip.pos+1+k]
 				n := ip.newNode(Math, tex, ip.pos-1, ip.pos+1+k+2)
 				ip.nodes[n].display = c == '['
@@ -520,6 +520,52 @@ func (ip *inlineParser) parseBackslash() {
 		}
 	}
 	ip.addText(ip.pos-1, ip.pos)
+}
+
+// proseInMath reports whether what \[ and \] or \( and \) enclose is
+// prose, not TeX, so that the backslashes only escape the brackets, as
+// CommonMark reads them: models escape brackets around words, as Codex's
+// memory citations do, note=\[Storage and delivery constraints\]. Prose
+// has none of the characters TeX is written with (\ ^ _ { } = + < > | &
+// $), and a word of four letters or more, or two words of two letters
+// or more one of which has three, or two letters in a row of a script
+// written without spaces between words (Han, kana, Hangul): \(x\),
+// \(dx dy\), \(sin x\) and \[x^2 + y^2\] stay math.
+func proseInMath(s string) bool {
+	if strings.ContainsAny(s, `\^_{}=+<>|&$`) {
+		return false
+	}
+	run := 0
+	for _, r := range s {
+		if unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Hangul) {
+			if run++; run >= 2 {
+				return true
+			}
+		} else {
+			run = 0
+		}
+	}
+	words, three := 0, false
+	for _, f := range strings.Fields(s) {
+		f = strings.TrimFunc(f, unicode.IsPunct)
+		letters := 0
+		for _, r := range f {
+			if unicode.IsLetter(r) {
+				letters++
+			} else if r != '\'' && r != '-' && r != '’' {
+				letters = 0 // sin(x), 2x: no word
+				break
+			}
+		}
+		switch {
+		case letters >= 4:
+			return true
+		case letters >= 2:
+			words++
+			three = three || letters == 3
+		}
+	}
+	return words >= 2 && three
 }
 
 func (ip *inlineParser) parseBackticks() {

@@ -156,7 +156,7 @@ enum MarkdownSplitter {
                 continue
             }
             let bare = trimmed.trimmingCharacters(in: .whitespaces)
-            if bare.hasPrefix("$$") || bare.hasPrefix("\\[") {
+            if bare.hasPrefix("$$") || TeXProse.opensBracketMath(bare) {
                 let close = bare.hasPrefix("$$") ? "$$" : "\\]"
                 flushProse()
                 current.append(line)
@@ -265,7 +265,7 @@ enum MarkdownSplitter {
                 let bare = trimmed.trimmingCharacters(in: .whitespaces)
                 if isFence(line) {
                     mode = .fence(trimmed.prefix(3))
-                } else if bare.hasPrefix("$$") || bare.hasPrefix("\\[") {
+                } else if bare.hasPrefix("$$") || TeXProse.opensBracketMath(bare) {
                     let close = bare.hasPrefix("$$") ? "$$" : "\\]"
                     if !(bare.count >= 4 && bare.dropFirst(2).hasSuffix(close)) { mode = .math(close) }
                 } else if trimmed.lowercased().hasPrefix("<details") {

@@ -157,8 +157,91 @@ enum InlineHTML {
         }
         if s.contains("$$") { s = mathDouble.replace(s) { MathImages.inlineMarkdown($0[1]) } }
         if s.contains("$") { s = mathDollar.replace(s) { MathImages.inlineMarkdown($0[1]) } }
-        if s.contains("\\(") { s = mathParen.replace(s) { MathImages.inlineMarkdown($0[1]) } }
+        if s.contains("\\(") { s = mathParen.replace(s) { TeXProse.isProse($0[1]) ? $0[0] : MathImages.inlineMarkdown($0[1]) } }
         return s
+    }
+}
+
+/// Prose between \[ and \] or \( and \) is no TeX: the backslashes
+/// only escape the brackets, as CommonMark reads them. Models escape
+/// brackets around words, as Codex's memory citations do,
+/// note=\[Storage and delivery constraints\] (X: @Tomyu_2034). The
+/// desktop parser's rule (proseInMath): none of the characters TeX is
+/// written with, and a word of four letters or more, or two words of two
+/// letters or more one of which has three, or two letters in a row of
+/// Han, kana or Hangul. \(x\), \(dx dy\), \(sin x\) stay math.
+enum TeXProse {
+    static func isProse(_ text: some StringProtocol) -> Bool {
+        let s = String(text)
+        if s.contains(where: { "\\^_{}=+<>|&$".contains($0) }) { return false }
+        var run = 0
+        for u in s.unicodeScalars {
+            if spaceless(u) {
+                run += 1
+                if run >= 2 { return true }
+            } else {
+                run = 0
+            }
+        }
+        var words = 0, three = false
+        for field in s.split(whereSeparator: { $0.isWhitespace }) {
+            var letters = 0
+            for u in trimPunct(field.unicodeScalars) {
+                if isLetter(u) {
+                    letters += 1
+                } else if u != "'" && u != "-" && u != "\u{2019}" {
+                    letters = 0 // sin(x), 2x: no word
+                    break
+                }
+            }
+            if letters >= 4 { return true }
+            if letters >= 2 { words += 1; three = three || letters == 3 }
+        }
+        return words >= 2 && three
+    }
+
+    /// Whether a line beginning \\[ opens display math: not when prose
+    /// follows the bracket.
+    static func opensBracketMath(_ bare: String) -> Bool {
+        guard bare.hasPrefix("\\[") else { return false }
+        var body = bare.dropFirst(2)
+        if let r = body.range(of: "\\]") { body = body[..<r.lowerBound] }
+        return !isProse(body)
+    }
+
+    private static func isLetter(_ u: Unicode.Scalar) -> Bool {
+        switch u.properties.generalCategory {
+        case .uppercaseLetter, .lowercaseLetter, .titlecaseLetter, .modifierLetter, .otherLetter: return true
+        default: return false
+        }
+    }
+
+    private static func isPunct(_ u: Unicode.Scalar) -> Bool {
+        switch u.properties.generalCategory {
+        case .connectorPunctuation, .dashPunctuation, .openPunctuation, .closePunctuation,
+             .initialPunctuation, .finalPunctuation, .otherPunctuation: return true
+        default: return false
+        }
+    }
+
+    private static func trimPunct(_ s: Substring.UnicodeScalarView) -> Substring.UnicodeScalarView {
+        var s = s
+        while let f = s.first, isPunct(f) { s.removeFirst() }
+        while let l = s.last, isPunct(l) { s.removeLast() }
+        return s
+    }
+
+    /// Han, kana and Hangul: scripts written without spaces between words.
+    private static func spaceless(_ u: Unicode.Scalar) -> Bool {
+        guard isLetter(u) else { return false }
+        switch u.value {
+        case 0x3040...0x30FF, 0x31F0...0x31FF, 0xFF66...0xFF9F, // kana
+             0x3400...0x4DBF, 0x4E00...0x9FFF, 0xF900...0xFAFF, 0x20000...0x323AF, // Han
+             0x1100...0x11FF, 0x3130...0x318F, 0xAC00...0xD7AF: // Hangul
+            return true
+        default:
+            return false
+        }
     }
 }
 

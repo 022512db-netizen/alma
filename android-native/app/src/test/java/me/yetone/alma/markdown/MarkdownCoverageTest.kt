@@ -91,6 +91,29 @@ class MarkdownCoverageTest {
         assertEquals(listOf("E=mc^2", "a_1 + b_1"), maths)
     }
 
+    /** Escaped brackets around prose are brackets, not TeX: Codex's memory
+     *  citations showed as math italic (X: @Tomyu_2034). TeX stays math. */
+    @Test fun escapedBracketsAroundProse() {
+        for (prose in listOf("Causal probes and preservation requirements", "Storage and delivery constraints",
+            "TODO", "因果探针与保存要求", "メモリの制約", "Причины и требования", "an aside in parens")) {
+            assertTrue(prose, TeXProse.isProse(prose))
+        }
+        for (tex in listOf("x", "\\alpha", "dx dy", "sin x", "O(n log n)", "x^2 + y^2", " a = b ", "\\text{Storage and delivery}", "速度 = 距离 / 时间")) {
+            assertFalse(tex, TeXProse.isProse(tex))
+        }
+        val cite = "MEMORY.md:48-51|note=\\[Storage and delivery constraints\\]"
+        assertEquals(listOf<MdKind>(MdKind.Prose), MarkdownSplitter.split(cite).map { it.kind })
+        val line = MarkdownSplitter.split("\\[Storage and delivery constraints\\]\n\nafter")
+        assertEquals(listOf<MdKind>(MdKind.Prose, MdKind.Prose), line.map { it.kind })
+        assertEquals("\\[Storage and delivery constraints\\]", line[0].text)
+        assertEquals(listOf<MdKind>(MdKind.Math), MarkdownSplitter.split("\\[x^2 + y^2\\]").map { it.kind })
+        assertEquals(listOf<MdKind>(MdKind.Math), MarkdownSplitter.split("\\[\nx^2\n\\]").map { it.kind })
+        assertEquals("see \\(an aside in parens\\) here", MathText.rewrite("see \\(an aside in parens\\) here"))
+        val maths = mutableListOf<String>()
+        walk(MarkdownParse.parse("so \\(x\\) and \\(\\alpha\\), \\(an aside in parens\\)")) { if (it is Image) MathText.latex(it.destination)?.let(maths::add) }
+        assertEquals(listOf("x", "\\alpha"), maths)
+    }
+
     @Test fun inlineHtmlStaysInline() {
         val tags = mutableListOf<String>()
         walk(MarkdownParse.parse("<kbd>Cmd</kbd> + <kbd>K</kbd>, H<sub>2</sub>O")) { if (it is HtmlInline) tags.add(it.literal) }
