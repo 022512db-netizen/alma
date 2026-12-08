@@ -22,6 +22,11 @@ var btnGuardFill = regexp.MustCompile(`p\.(Primary|Destructive)(\.Alpha\(|\.Mix\
 // btnGuardAllow are ButtonBases that paint with those colours and are not
 // text buttons (rows, segmented controls, chips, tabs) — "file.go:func".
 var btnGuardAllow = map[string]bool{
+	"lg_barracks.go:lgUnitRow":                        true,
+	"lg_battle.go:lgMemberCard":                       true,
+	"lg_battle.go:lgPerkDialog":                       true,
+	"lg_battle.go:lgPill":                             true,
+	"lg_page.go:lgSlotCard":                           true,
 	"a1_main.go:a1MsgErrorBox":                        true,
 	"a2_modelpick.go:a2PickGate":                      true,
 	"ap_preview_office.go:apPptRail":                  true,
