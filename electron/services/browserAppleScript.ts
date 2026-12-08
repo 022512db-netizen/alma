@@ -265,7 +265,7 @@ func frontWindow(_ expected: String) -> [String: Any] {
 
 // One request per line: a base64 script, or "ax:<bundle id>" for the front
 // window. One JSON reply per line.
-while let line = readLine() {
+func handle(_ line: String) {
     if line.hasPrefix("ax:") {
         let info = frontWindow(String(line.dropFirst(3)))
         if let data = try? JSONSerialization.data(withJSONObject: info),
@@ -274,13 +274,13 @@ while let line = readLine() {
         } else {
             reply(["ok": false, "code": 0, "error": "bad reply"])
         }
-        continue
+        return
     }
     guard let data = Data(base64Encoded: line),
           let source = String(data: data, encoding: .utf8),
           let script = NSAppleScript(source: source) else {
         reply(["ok": false, "code": 0, "error": "bad request"])
-        continue
+        return
     }
     var info: NSDictionary?
     let result = script.executeAndReturnError(&info)
@@ -292,6 +292,19 @@ while let line = readLine() {
         reply(["ok": true, "out": result.stringValue ?? ""])
     }
 }
+
+// Requests are read on a thread of their own and answered on the main
+// thread (NSAppleScript wants it), which runs the app's event loop. Reading
+// stdin on the main thread left a process macOS knows as an app never
+// answering its events: listed as not responding, for force quit (X:
+// @zhangwj9991). Alma closing stdin still ends it.
+Thread.detachNewThread {
+    while let line = readLine() {
+        DispatchQueue.main.sync { handle(line) }
+    }
+    exit(0)
+}
+NSApplication.shared.run()
 `;
 
 /** How long one Accessibility read of the front window may run. */
