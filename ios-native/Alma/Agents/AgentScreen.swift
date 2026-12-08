@@ -1961,6 +1961,10 @@ struct AgentScreenView: View {
     /// The phone's own keyboard is on screen (a simulator, or an iPad set
     /// to show it, may report a hardware keyboard and show this one too).
     @State private var softKeyboard = false
+    /// The navigation bar stands down the window's right edge (iPhone Duo):
+    /// how far its middle is from that edge. The keyboard button stands
+    /// there, under the rail's own buttons.
+    @State private var railMid: CGFloat?
 
     private static let inset: CGFloat = 10
 
@@ -2196,18 +2200,25 @@ struct AgentScreenView: View {
                     Image(systemName: "keyboard")
                         .font(.body.weight(.medium))
                         .foregroundStyle(Theme.Text.primary)
-                        .frame(width: 44, height: 44)
+                        // On the rail, the size of the rail's own buttons.
+                        .frame(width: railMid != nil ? 48 : 44, height: railMid != nil ? 48 : 44)
                         // Not the touch-tracking glass: it can take a
                         // tap for itself and leave the button unpressed.
                         .floatingChrome(Circle(), interactive: false)
                 }
                 .buttonStyle(.pressable)
-                .padding(.trailing, Theme.Spacing.gutter)
+                // Beside the Duo's rail the corner of the safe area is just
+                // left of the rail, over the screen's last lines, and the
+                // button stood alone there. It goes in the rail's column,
+                // under the rail's own buttons.
+                .padding(.trailing, railMid.map { max(0, $0 - 24) } ?? Theme.Spacing.gutter)
                 .padding(.bottom, 8)
+                .ignoresSafeArea(.container, edges: railMid != nil ? .trailing : [])
                 .accessibilityLabel("Show keyboard")
                 .transition(.scale(scale: 0.9).combined(with: .opacity))
             }
         }
+        .background(RailMidProbe(mid: $railMid))
         .animation(Motion.snappy, value: keyboardUp)
         .background {
             PaneKeyField(text: $line, focused: $keyboardUp, ctrlArmed: ctrlArmed || ctrlLocked,
@@ -2497,6 +2508,70 @@ struct PaneKeyField: UIViewRepresentable {
         func textFieldDidEndEditing(_ field: UITextField) {
             parent.onPreedit("")
             if parent.focused { parent.focused = false }
+        }
+    }
+}
+
+/// Where the navigation bar's buttons stand when the bar stands down the
+/// window's right edge (iPhone Duo): their middle, as a distance from the
+/// window's right edge. Measured off the buttons themselves: the system
+/// sets them left of the middle of the safe area it leaves (48 pt in from
+/// the edge of an 84 pt column), so a button centred in that safe area
+/// stood off them. Nil while the bar lies along the top.
+private struct RailMidProbe: UIViewRepresentable {
+    @Binding var mid: CGFloat?
+
+    func makeUIView(context: Context) -> Probe {
+        let view = Probe()
+        view.isUserInteractionEnabled = false
+        view.report = { value in if mid != value { mid = value } }
+        return view
+    }
+
+    func updateUIView(_ view: Probe, context: Context) {
+        view.report = { value in if mid != value { mid = value } }
+    }
+
+    final class Probe: UIView {
+        var report: (CGFloat?) -> Void = { _ in }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow(); check()
+            // The bar sets its buttons out after the page arrives: look again
+            // once it has.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in self?.check() }
+        }
+        override func layoutSubviews() { super.layoutSubviews(); check() }
+        override func safeAreaInsetsDidChange() { super.safeAreaInsetsDidChange(); check() }
+
+        private func check() {
+            guard let window else { return }
+            var value: CGFloat?
+            let page = convert(bounds, to: window)
+            let insets = window.safeAreaInsets
+            let edge = window.bounds.width
+            // The rail: a safe area down the right and none on the left, and
+            // this page running up to it (RailProbe).
+            if insets.right > 40, insets.left < 1, page.maxX >= edge - insets.right - 1 {
+                var mids: [CGFloat] = []
+                func walk(_ view: UIView) {
+                    guard !view.isHidden, view.alpha > 0.01 else { return }
+                    if view is UIControl {
+                        let frame = view.convert(view.bounds, to: window)
+                        if frame.width >= 20, frame.minX >= edge - insets.right - 1, frame.maxX <= edge + 1 {
+                            mids.append(frame.midX)
+                            return
+                        }
+                    }
+                    view.subviews.forEach(walk)
+                }
+                // The rail's buttons stand outside the navigation bar's own
+                // views; only the window holds them both.
+                walk(window)
+                let midX = mids.isEmpty ? edge - insets.right / 2 : mids.sorted()[mids.count / 2]
+                value = edge - midX
+            }
+            DispatchQueue.main.async { [report] in report(value) }
         }
     }
 }
