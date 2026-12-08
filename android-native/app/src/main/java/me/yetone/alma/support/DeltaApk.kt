@@ -180,9 +180,12 @@ object DeltaApk {
     /**
      * Reads the new APK's layout from [source], plans against [installed],
      * and writes the result to [out]. Returns the plan so callers can log
-     * what it saved. [progress] gets bytes downloaded so far.
+     * what it saved. [progress] gets the bytes downloaded so far and the
+     * bytes it downloads in all: the parts that changed, not the whole APK,
+     * or a bar measured against the APK stopped at the changed share (16%)
+     * and the update was ready (Discord: fengweilin).
      */
-    fun build(installed: File, source: Source, out: File, progress: (Long) -> Unit = {}): Plan {
+    fun build(installed: File, source: Source, out: File, progress: (done: Long, total: Long) -> Unit = { _, _ -> }): Plan {
         val total = source.size
         val tailLen = minOf(total, TAIL + 22)
         val tail = readAll(source, total - tailLen, tailLen)
@@ -208,6 +211,8 @@ object DeltaApk {
         }
         val plan = plan(entries, cdOffset, signingStart, total, localIndex(installed))
         var fetched = 0L
+        val toFetch = plan.downloadBytes
+        progress(0, toFetch)
         RandomAccessFile(installed, "r").use { src ->
             RandomAccessFile(out, "rw").use { dst ->
                 dst.setLength(0)
@@ -228,7 +233,7 @@ object DeltaApk {
                         is Piece.Remote -> source.read(p.at, p.length) { b, o, n ->
                             dst.write(b, o, n)
                             fetched += n
-                            progress(fetched)
+                            progress(fetched, toFetch)
                         }
                     }
                 }

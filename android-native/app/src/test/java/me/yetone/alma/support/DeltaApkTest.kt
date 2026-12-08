@@ -66,8 +66,11 @@ class DeltaApkTest {
         ))
         val out = tmp.newFile("out.apk")
         val src = FileSource(new)
-        val plan = DeltaApk.build(old, src, out)
+        var last = -1L to -1L
+        val plan = DeltaApk.build(old, src, out) { done, total -> last = done to total }
         assertArrayEquals(new.readBytes(), out.readBytes())
+        // The bar fills to the end: measured against the bytes that travel, not the APK.
+        assertEquals(plan.downloadBytes to plan.downloadBytes, last)
         assertTrue("downloaded ${plan.downloadBytes} of ${new.length()}", plan.downloadBytes < new.length() - lib.size - font.size)
         assertTrue(src.requests < 10)
     }

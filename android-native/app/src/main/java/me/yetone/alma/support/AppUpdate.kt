@@ -355,7 +355,7 @@ object AppUpdate {
         val installed = File(Platform.context.applicationInfo.sourceDir)
         val built = runCatching {
             val source = RangeSource(r.url, total)
-            val plan = DeltaApk.build(installed, source, part) { n -> progress = (n.toFloat() / source.size).coerceAtMost(1f) }
+            val plan = DeltaApk.build(installed, source, part) { n, of -> progress = if (of > 0) (n.toFloat() / of).coerceAtMost(1f) else 1f }
             Log.app.info("update ${r.version} · downloaded ${plan.downloadBytes} of ${plan.size} bytes in ${plan.requests} requests")
             verify(part, r)
         }.onFailure { Log.app.info("update delta failed, full download · ${it.message}") }.isSuccess
