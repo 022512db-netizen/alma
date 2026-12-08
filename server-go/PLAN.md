@@ -22412,3 +22412,21 @@ kill-switch and node servers.
 
 ALMA_NODE_APP_READY=1 keeps the event Node's (a launch with such a rule
 starts Node).
+
+## G53: the herdr hub's snapshot rules in Go
+
+The first slice of moving the herdr hub off Node. Every herdr user woke
+Node ("herdr online") because Node's HerdrHub built the snapshot /ws/herdr
+sends. Go now has its rules, value for value (`internal/herdr/hubsnap.go`,
+`hubstate.go`): CoreSnapshot (Herdr Core's terminals and Herdr.app's
+layout doc as the old herdr's workspaces, tabs, panes and layouts, with
+CoreAgentOf and CoreStatusOf), MergeSnapshots, SeenTerminals, RollUp, and
+HubState (decorate's pane and workspace extras and agent_exited, apply's
+diff and status changes, setOnline, the herdr message, the spinner-title
+rule). Values stay jsonx values, so key order matches Node's JSON.
+electron/herdr/hubsnap.golden.test.ts writes testdata/hubsnap-golden.jsonl
+from the TypeScript code; TestHubSnapGolden compares Go's output to it
+byte for byte.
+
+Next: the hub's reads and timers in Go, then /ws/herdr served by Go while
+Node is idle, then herdr-core's session finding and status inference.

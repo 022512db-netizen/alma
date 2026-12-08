@@ -1,0 +1,2132 @@
+[
+ {
+  "name": "agentOf app claude-code",
+  "op": "coreAgentOf",
+  "terminal": {
+   "address": "t1",
+   "status": {
+    "app": "Claude-Code"
+   }
+  }
+ },
+ {
+  "name": "agentOf app gemini-cli",
+  "op": "coreAgentOf",
+  "terminal": {
+   "address": "t1",
+   "status": {
+    "app": "gemini-cli"
+   }
+  }
+ },
+ {
+  "name": "agentOf app codex_x",
+  "op": "coreAgentOf",
+  "terminal": {
+   "address": "t1",
+   "status": {
+    "app": "codex_x"
+   }
+  }
+ },
+ {
+  "name": "agentOf app unknown falls to argv",
+  "op": "coreAgentOf",
+  "terminal": {
+   "address": "t1",
+   "status": {
+    "app": "weird"
+   },
+   "argv": [
+    "codex"
+   ]
+  }
+ },
+ {
+  "name": "agentOf node codex.js",
+  "op": "coreAgentOf",
+  "terminal": {
+   "address": "t1",
+   "argv": [
+    "node",
+    "/usr/lib/node_modules/@openai/codex/bin/codex.js"
+   ]
+  }
+ },
+ {
+  "name": "agentOf npx claude@ver",
+  "op": "coreAgentOf",
+  "terminal": {
+   "address": "t1",
+   "argv": [
+    "npx",
+    "-y",
+    "@anthropic-ai/claude-code@1.2.3"
+   ]
+  }
+ },
+ {
+  "name": "agentOf native claude",
+  "op": "coreAgentOf",
+  "terminal": {
+   "address": "t1",
+   "argv": [
+    "/Users/a/.local/share/claude/versions/2.0.1"
+   ]
+  }
+ },
+ {
+  "name": "agentOf happy",
+  "op": "coreAgentOf",
+  "terminal": {
+   "address": "t1",
+   "argv": [
+    "happy"
+   ]
+  }
+ },
+ {
+  "name": "agentOf happy codex",
+  "op": "coreAgentOf",
+  "terminal": {
+   "address": "t1",
+   "argv": [
+    "happy",
+    "codex"
+   ]
+  }
+ },
+ {
+  "name": "agentOf happy daemon",
+  "op": "coreAgentOf",
+  "terminal": {
+   "address": "t1",
+   "argv": [
+    "happy",
+    "daemon",
+    "start"
+   ]
+  }
+ },
+ {
+  "name": "agentOf happy flag only",
+  "op": "coreAgentOf",
+  "terminal": {
+   "address": "t1",
+   "argv": [
+    "happy",
+    "--yolo"
+   ]
+  }
+ },
+ {
+  "name": "agentOf happy other",
+  "op": "coreAgentOf",
+  "terminal": {
+   "address": "t1",
+   "argv": [
+    "happy",
+    "something"
+   ]
+  }
+ },
+ {
+  "name": "agentOf ccr code",
+  "op": "coreAgentOf",
+  "terminal": {
+   "address": "t1",
+   "argv": [
+    "ccr",
+    "code"
+   ]
+  }
+ },
+ {
+  "name": "agentOf ccr start",
+  "op": "coreAgentOf",
+  "terminal": {
+   "address": "t1",
+   "argv": [
+    "ccr",
+    "start"
+   ]
+  }
+ },
+ {
+  "name": "agentOf ccr script",
+  "op": "coreAgentOf",
+  "terminal": {
+   "address": "t1",
+   "argv": [
+    "node",
+    "/x/lib/claude-code-router/cli.js",
+    "code"
+   ]
+  }
+ },
+ {
+  "name": "agentOf zsh",
+  "op": "coreAgentOf",
+  "terminal": {
+   "address": "t1",
+   "argv": [
+    "zsh"
+   ]
+  }
+ },
+ {
+  "name": "agentOf python3 -m",
+  "op": "coreAgentOf",
+  "terminal": {
+   "address": "t1",
+   "argv": [
+    "python3",
+    "-m",
+    "x"
+   ]
+  }
+ },
+ {
+  "name": "agentOf bun x opencode",
+  "op": "coreAgentOf",
+  "terminal": {
+   "address": "t1",
+   "argv": [
+    "bun",
+    "x",
+    "opencode-ai@latest"
+   ]
+  }
+ },
+ {
+  "name": "agentOf foreground first",
+  "op": "coreAgentOf",
+  "terminal": {
+   "address": "t1",
+   "argv": [
+    "zsh"
+   ],
+   "foreground": {
+    "pid": 5,
+    "argv": [
+     "claude",
+     "--resume"
+    ]
+   }
+  }
+ },
+ {
+  "name": "agentOf foreground empty argv",
+  "op": "coreAgentOf",
+  "terminal": {
+   "address": "t1",
+   "argv": [
+    "codex"
+   ],
+   "foreground": {
+    "pid": 5,
+    "argv": []
+   }
+  }
+ },
+ {
+  "name": "agentOf windows pi",
+  "op": "coreAgentOf",
+  "terminal": {
+   "address": "t1",
+   "argv": [
+    "C:\\Program Files\\nodejs\\node.exe",
+    "C:\\Users\\a\\AppData\\Roaming\\npm\\node_modules\\@mariozechner\\pi-coding-agent\\dist\\cli.js"
+   ]
+  }
+ },
+ {
+  "name": "agentOf Codex.EXE",
+  "op": "coreAgentOf",
+  "terminal": {
+   "address": "t1",
+   "argv": [
+    "/opt/homebrew/bin/Codex.EXE"
+   ]
+  }
+ },
+ {
+  "name": "agentOf constructor",
+  "op": "coreAgentOf",
+  "terminal": {
+   "address": "t1",
+   "argv": [
+    "constructor"
+   ]
+  }
+ },
+ {
+  "name": "agentOf empty",
+  "op": "coreAgentOf",
+  "terminal": {
+   "address": "t1"
+  }
+ },
+ {
+  "name": "agentOf trailing slash",
+  "op": "coreAgentOf",
+  "terminal": {
+   "address": "t1",
+   "argv": [
+    "node",
+    "/x/codex/"
+   ]
+  }
+ },
+ {
+  "name": "agentOf seventh arg",
+  "op": "coreAgentOf",
+  "terminal": {
+   "address": "t1",
+   "argv": [
+    "node",
+    "node",
+    "node",
+    "node",
+    "node",
+    "node",
+    "codex"
+   ]
+  }
+ },
+ {
+  "name": "agentOf happy launcher",
+  "op": "coreAgentOf",
+  "terminal": {
+   "address": "t1",
+   "argv": [
+    "node",
+    "/x/happy/scripts/claude_local_launcher.cjs"
+   ]
+  }
+ },
+ {
+  "name": "agentOf alias kiro-cli",
+  "op": "coreAgentOf",
+  "terminal": {
+   "address": "t1",
+   "argv": [
+    "kiro-cli"
+   ]
+  }
+ },
+ {
+  "name": "agentOf pnpm dlx gemini",
+  "op": "coreAgentOf",
+  "terminal": {
+   "address": "t1",
+   "argv": [
+    "pnpm",
+    "dlx",
+    "@google/gemini-cli"
+   ]
+  }
+ },
+ {
+  "name": "spinnerless \"\\u280b Working on it\"",
+  "op": "spinnerless",
+  "title": "⠋ Working on it"
+ },
+ {
+  "name": "spinnerless \"\\u03c0 \\u280b label  \\u2733 x\"",
+  "op": "spinnerless",
+  "title": "π ⠋ label  ✳ x"
+ },
+ {
+  "name": "spinnerless \"\"",
+  "op": "spinnerless",
+  "title": ""
+ },
+ {
+  "name": "spinnerless \"   \"",
+  "op": "spinnerless",
+  "title": "   "
+ },
+ {
+  "name": "spinnerless \"a\\u00a0\\u00a0b\"",
+  "op": "spinnerless",
+  "title": "a  b"
+ },
+ {
+  "name": "spinnerless \"\\u273b Claude Code\"",
+  "op": "spinnerless",
+  "title": "✻ Claude Code"
+ },
+ {
+  "name": "spinnerless \"*x*  y\\n\"",
+  "op": "spinnerless",
+  "title": "*x*  y\n"
+ },
+ {
+  "name": "status blocked False claude",
+  "op": "coreStatusOf",
+  "terminal": {
+   "address": "t1",
+   "status": {
+    "state": "blocked"
+   }
+  },
+  "agent": "claude",
+  "seen": false
+ },
+ {
+  "name": "status blocked False None",
+  "op": "coreStatusOf",
+  "terminal": {
+   "address": "t1",
+   "status": {
+    "state": "blocked"
+   }
+  },
+  "agent": null,
+  "seen": false
+ },
+ {
+  "name": "status working False claude",
+  "op": "coreStatusOf",
+  "terminal": {
+   "address": "t1",
+   "status": {
+    "state": "working"
+   }
+  },
+  "agent": "claude",
+  "seen": false
+ },
+ {
+  "name": "status working False None",
+  "op": "coreStatusOf",
+  "terminal": {
+   "address": "t1",
+   "status": {
+    "state": "working"
+   }
+  },
+  "agent": null,
+  "seen": false
+ },
+ {
+  "name": "status done False claude",
+  "op": "coreStatusOf",
+  "terminal": {
+   "address": "t1",
+   "status": {
+    "state": "done"
+   }
+  },
+  "agent": "claude",
+  "seen": false
+ },
+ {
+  "name": "status done False None",
+  "op": "coreStatusOf",
+  "terminal": {
+   "address": "t1",
+   "status": {
+    "state": "done"
+   }
+  },
+  "agent": null,
+  "seen": false
+ },
+ {
+  "name": "status done True claude",
+  "op": "coreStatusOf",
+  "terminal": {
+   "address": "t1",
+   "status": {
+    "state": "done"
+   }
+  },
+  "agent": "claude",
+  "seen": true
+ },
+ {
+  "name": "status done True None",
+  "op": "coreStatusOf",
+  "terminal": {
+   "address": "t1",
+   "status": {
+    "state": "done"
+   }
+  },
+  "agent": null,
+  "seen": true
+ },
+ {
+  "name": "status error False claude",
+  "op": "coreStatusOf",
+  "terminal": {
+   "address": "t1",
+   "status": {
+    "state": "error"
+   }
+  },
+  "agent": "claude",
+  "seen": false
+ },
+ {
+  "name": "status error False None",
+  "op": "coreStatusOf",
+  "terminal": {
+   "address": "t1",
+   "status": {
+    "state": "error"
+   }
+  },
+  "agent": null,
+  "seen": false
+ },
+ {
+  "name": "status idle False claude",
+  "op": "coreStatusOf",
+  "terminal": {
+   "address": "t1",
+   "status": {
+    "state": "idle"
+   }
+  },
+  "agent": "claude",
+  "seen": false
+ },
+ {
+  "name": "status idle False None",
+  "op": "coreStatusOf",
+  "terminal": {
+   "address": "t1",
+   "status": {
+    "state": "idle"
+   }
+  },
+  "agent": null,
+  "seen": false
+ },
+ {
+  "name": "status None False claude",
+  "op": "coreStatusOf",
+  "terminal": {
+   "address": "t1",
+   "status": null
+  },
+  "agent": "claude",
+  "seen": false
+ },
+ {
+  "name": "status None False None",
+  "op": "coreStatusOf",
+  "terminal": {
+   "address": "t1",
+   "status": null
+  },
+  "agent": null,
+  "seen": false
+ },
+ {
+  "name": "seen",
+  "op": "seenTerminals",
+  "view": {
+   "attention": {
+    "t1": {
+     "seen": true
+    },
+    "t2": {
+     "seen": false
+    },
+    "t3": null,
+    "t4": {
+     "seen": "yes"
+    }
+   }
+  }
+ },
+ {
+  "name": "seen none",
+  "op": "seenTerminals",
+  "view": null
+ },
+ {
+  "name": "coreSnapshot full",
+  "op": "coreSnapshot",
+  "terminals": [
+   {
+    "address": "t1",
+    "argv": [
+     "claude"
+    ],
+    "cwd": "/Users/me/proj",
+    "cols": 120,
+    "rows": 40,
+    "state": "live",
+    "title": "✳ Fixing tests",
+    "status": {
+     "app": "claude",
+     "state": "working"
+    },
+    "labels": {
+     "herdr.space": "s1",
+     "herdr.tab": "a"
+    }
+   },
+   {
+    "address": "t2",
+    "argv": [
+     "zsh"
+    ],
+    "cwd": "/Users/me/proj",
+    "foreground": {
+     "pid": 9,
+     "argv": [
+      "codex"
+     ],
+     "cwd": "/Users/me/proj/sub"
+    },
+    "title": "codex",
+    "status": {
+     "state": "blocked",
+     "kind": "ask"
+    },
+    "labels": {
+     "herdr.space": "s1",
+     "herdr.tab": "a"
+    }
+   },
+   {
+    "address": "t3",
+    "argv": [
+     "zsh"
+    ],
+    "cwd": "/Users/me",
+    "labels": {
+     "herdr.space": "s2"
+    }
+   },
+   {
+    "address": "t4",
+    "argv": [
+     "node",
+     "x.js"
+    ],
+    "cwd": "/tmp",
+    "parent": "t1",
+    "title": "helper"
+   },
+   {
+    "address": "t5",
+    "argv": [
+     "pi"
+    ],
+    "cwd": "/Users/me/other",
+    "status": {
+     "state": "done"
+    },
+    "labels": {
+     "herdr.space": "s3",
+     "herdr.tab": ""
+    }
+   },
+   {
+    "address": "t6",
+    "argv": [
+     "pi"
+    ],
+    "cwd": "/Users/me/other",
+    "status": {
+     "state": "done"
+    },
+    "labels": {
+     "herdr.space": "s3",
+     "herdr.tab": ""
+    }
+   },
+   {
+    "address": "t7",
+    "argv": [
+     "codex"
+    ],
+    "state": "exited",
+    "labels": {
+     "herdr.space": "s1"
+    }
+   },
+   {
+    "address": "m/t3",
+    "argv": [
+     "claude"
+    ],
+    "cwd": "/home/r",
+    "labels": {
+     "herdr.space": "s4",
+     "herdr.tab": "r"
+    },
+    "status": {
+     "state": "approve-me"
+    }
+   },
+   {
+    "address": "m/t9",
+    "argv": [
+     "bash"
+    ],
+    "parent": "t3"
+   },
+   {
+    "address": "t8",
+    "argv": [
+     "claude"
+    ],
+    "cwd": null,
+    "status": {
+     "state": "done"
+    },
+    "labels": {
+     "herdr.space": "s1",
+     "herdr.tab": "b"
+    }
+   },
+   {
+    "address": "t9",
+    "argv": [
+     "gemini"
+    ],
+    "labels": {
+     "herdr.space": "s1",
+     "herdr.tab": "zz"
+    }
+   }
+  ],
+  "layout": {
+   "spaces": [
+    {
+     "id": "s1",
+     "folder": "/Users/me/proj",
+     "name": "Proj",
+     "tabs": [
+      {
+       "id": "a",
+       "name": "main",
+       "root": {
+        "type": "split",
+        "children": [
+         {
+          "content": {
+           "terminal": "t1"
+          }
+         },
+         {
+          "content": {
+           "terminal": "t2"
+          }
+         }
+        ]
+       }
+      },
+      {
+       "id": "b",
+       "name": null,
+       "root": {
+        "content": {
+         "terminal": "t8"
+        }
+       }
+      },
+      {
+       "id": "empty",
+       "name": "nothing",
+       "root": {
+        "content": {
+         "terminal": "gone"
+        }
+       }
+      }
+     ]
+    },
+    {
+     "id": "s2",
+     "folder": "/Users/me",
+     "name": null,
+     "tabs": []
+    },
+    {
+     "id": "s5",
+     "folder": "/x",
+     "name": "",
+     "tabs": [
+      {
+       "id": "q",
+       "root": null
+      }
+     ]
+    }
+   ]
+  },
+  "sessions": {
+   "t1": {
+    "agent": "claude",
+    "kind": "id",
+    "value": "abc"
+   }
+  },
+  "home": "/Users/me",
+  "seen": [
+   "t8",
+   "t5"
+  ]
+ },
+ {
+  "name": "coreSnapshot no layout",
+  "op": "coreSnapshot",
+  "terminals": [
+   {
+    "address": "t1",
+    "argv": [
+     "claude"
+    ],
+    "cwd": "/Users/me/proj",
+    "cols": 120,
+    "rows": 40,
+    "state": "live",
+    "title": "✳ Fixing tests",
+    "status": {
+     "app": "claude",
+     "state": "working"
+    },
+    "labels": {
+     "herdr.space": "s1",
+     "herdr.tab": "a"
+    }
+   },
+   {
+    "address": "t2",
+    "argv": [
+     "zsh"
+    ],
+    "cwd": "/Users/me/proj",
+    "foreground": {
+     "pid": 9,
+     "argv": [
+      "codex"
+     ],
+     "cwd": "/Users/me/proj/sub"
+    },
+    "title": "codex",
+    "status": {
+     "state": "blocked",
+     "kind": "ask"
+    },
+    "labels": {
+     "herdr.space": "s1",
+     "herdr.tab": "a"
+    }
+   },
+   {
+    "address": "t3",
+    "argv": [
+     "zsh"
+    ],
+    "cwd": "/Users/me",
+    "labels": {
+     "herdr.space": "s2"
+    }
+   },
+   {
+    "address": "t4",
+    "argv": [
+     "node",
+     "x.js"
+    ],
+    "cwd": "/tmp",
+    "parent": "t1",
+    "title": "helper"
+   },
+   {
+    "address": "t5",
+    "argv": [
+     "pi"
+    ],
+    "cwd": "/Users/me/other",
+    "status": {
+     "state": "done"
+    },
+    "labels": {
+     "herdr.space": "s3",
+     "herdr.tab": ""
+    }
+   },
+   {
+    "address": "t6",
+    "argv": [
+     "pi"
+    ],
+    "cwd": "/Users/me/other",
+    "status": {
+     "state": "done"
+    },
+    "labels": {
+     "herdr.space": "s3",
+     "herdr.tab": ""
+    }
+   },
+   {
+    "address": "t7",
+    "argv": [
+     "codex"
+    ],
+    "state": "exited",
+    "labels": {
+     "herdr.space": "s1"
+    }
+   },
+   {
+    "address": "m/t3",
+    "argv": [
+     "claude"
+    ],
+    "cwd": "/home/r",
+    "labels": {
+     "herdr.space": "s4",
+     "herdr.tab": "r"
+    },
+    "status": {
+     "state": "approve-me"
+    }
+   },
+   {
+    "address": "m/t9",
+    "argv": [
+     "bash"
+    ],
+    "parent": "t3"
+   },
+   {
+    "address": "t8",
+    "argv": [
+     "claude"
+    ],
+    "cwd": null,
+    "status": {
+     "state": "done"
+    },
+    "labels": {
+     "herdr.space": "s1",
+     "herdr.tab": "b"
+    }
+   },
+   {
+    "address": "t9",
+    "argv": [
+     "gemini"
+    ],
+    "labels": {
+     "herdr.space": "s1",
+     "herdr.tab": "zz"
+    }
+   }
+  ],
+  "layout": null,
+  "sessions": {},
+  "home": "/Users/me",
+  "seen": []
+ },
+ {
+  "name": "coreSnapshot empty",
+  "op": "coreSnapshot",
+  "terminals": [],
+  "layout": {
+   "spaces": [
+    {
+     "id": "s1",
+     "folder": "/Users/me/proj",
+     "name": "Proj",
+     "tabs": [
+      {
+       "id": "a",
+       "name": "main",
+       "root": {
+        "type": "split",
+        "children": [
+         {
+          "content": {
+           "terminal": "t1"
+          }
+         },
+         {
+          "content": {
+           "terminal": "t2"
+          }
+         }
+        ]
+       }
+      },
+      {
+       "id": "b",
+       "name": null,
+       "root": {
+        "content": {
+         "terminal": "t8"
+        }
+       }
+      },
+      {
+       "id": "empty",
+       "name": "nothing",
+       "root": {
+        "content": {
+         "terminal": "gone"
+        }
+       }
+      }
+     ]
+    },
+    {
+     "id": "s2",
+     "folder": "/Users/me",
+     "name": null,
+     "tabs": []
+    },
+    {
+     "id": "s5",
+     "folder": "/x",
+     "name": "",
+     "tabs": [
+      {
+       "id": "q",
+       "root": null
+      }
+     ]
+    }
+   ]
+  },
+  "sessions": {},
+  "home": "/Users/me",
+  "seen": []
+ },
+ {
+  "name": "coreSnapshot dup address",
+  "op": "coreSnapshot",
+  "terminals": [
+   {
+    "address": "t1",
+    "argv": [
+     "zsh"
+    ],
+    "labels": {
+     "herdr.space": "s"
+    }
+   },
+   {
+    "address": "t2",
+    "argv": [
+     "claude"
+    ],
+    "labels": {
+     "herdr.space": "s"
+    }
+   },
+   {
+    "address": "t1",
+    "argv": [
+     "codex"
+    ],
+    "labels": {
+     "herdr.space": "s"
+    },
+    "cwd": "/Users/me"
+   }
+  ],
+  "layout": null,
+  "sessions": {},
+  "home": "/Users/me",
+  "seen": []
+ },
+ {
+  "name": "merge both",
+  "op": "mergeSnapshots",
+  "old": {
+   "version": "0.6",
+   "workspaces": [
+    {
+     "workspace_id": "w1"
+    }
+   ],
+   "tabs": [
+    {
+     "tab_id": "x"
+    }
+   ],
+   "panes": [
+    {
+     "pane_id": "p1"
+    }
+   ],
+   "layouts": [],
+   "agents": [
+    {
+     "pane_id": "p1"
+    }
+   ]
+  },
+  "core": {
+   "version": "herdr-core",
+   "workspaces": [
+    {
+     "workspace_id": "hc:s"
+    }
+   ],
+   "tabs": [],
+   "panes": [
+    {
+     "pane_id": "hc:t1"
+    }
+   ],
+   "layouts": [
+    {
+     "tab_id": "hc:a"
+    }
+   ]
+  }
+ },
+ {
+  "name": "merge old only",
+  "op": "mergeSnapshots",
+  "old": {
+   "version": "0.6",
+   "workspaces": [
+    {
+     "workspace_id": "w1"
+    }
+   ],
+   "tabs": [
+    {
+     "tab_id": "x"
+    }
+   ],
+   "panes": [
+    {
+     "pane_id": "p1"
+    }
+   ],
+   "layouts": [],
+   "agents": [
+    {
+     "pane_id": "p1"
+    }
+   ]
+  },
+  "core": null
+ },
+ {
+  "name": "merge core only",
+  "op": "mergeSnapshots",
+  "old": null,
+  "core": {
+   "version": "herdr-core",
+   "workspaces": [
+    {
+     "workspace_id": "hc:s"
+    }
+   ],
+   "tabs": [],
+   "panes": [
+    {
+     "pane_id": "hc:t1"
+    }
+   ],
+   "layouts": [
+    {
+     "tab_id": "hc:a"
+    }
+   ]
+  }
+ },
+ {
+  "name": "merge none",
+  "op": "mergeSnapshots",
+  "old": null,
+  "core": null
+ },
+ {
+  "name": "merge old no layouts",
+  "op": "mergeSnapshots",
+  "old": {
+   "version": "0.6",
+   "panes": null,
+   "focused": true
+  },
+  "core": {
+   "version": "herdr-core",
+   "workspaces": [
+    {
+     "workspace_id": "hc:s"
+    }
+   ],
+   "tabs": [],
+   "panes": [
+    {
+     "pane_id": "hc:t1"
+    }
+   ],
+   "layouts": [
+    {
+     "tab_id": "hc:a"
+    }
+   ]
+  }
+ },
+ {
+  "name": "rollUp none",
+  "op": "rollUp",
+  "raw": {
+   "version": "0.6",
+   "workspaces": [
+    {
+     "workspace_id": "w",
+     "agent_status": "working"
+    }
+   ],
+   "tabs": [
+    {
+     "tab_id": "t",
+     "agent_status": "working"
+    },
+    {
+     "tab_id": "u",
+     "agent_status": "idle"
+    }
+   ],
+   "panes": [
+    {
+     "pane_id": "p1",
+     "tab_id": "t",
+     "workspace_id": "w",
+     "agent": "claude",
+     "agent_status": "working",
+     "agent_session": {
+      "agent": "claude",
+      "kind": "id",
+      "value": "a"
+     }
+    },
+    {
+     "pane_id": "p2",
+     "tab_id": "t",
+     "workspace_id": "w",
+     "agent": "codex",
+     "agent_status": "idle"
+    },
+    {
+     "pane_id": "p3",
+     "tab_id": "u",
+     "workspace_id": "w",
+     "agent": null,
+     "agent_status": "unknown"
+    }
+   ],
+   "agents": [
+    {
+     "pane_id": "p1",
+     "agent": "claude",
+     "agent_status": "working"
+    },
+    {
+     "pane_id": "p2",
+     "agent": "codex",
+     "agent_status": "idle"
+    }
+   ]
+  },
+  "set": {}
+ },
+ {
+  "name": "rollUp blocked",
+  "op": "rollUp",
+  "raw": {
+   "version": "0.6",
+   "workspaces": [
+    {
+     "workspace_id": "w",
+     "agent_status": "working"
+    }
+   ],
+   "tabs": [
+    {
+     "tab_id": "t",
+     "agent_status": "working"
+    },
+    {
+     "tab_id": "u",
+     "agent_status": "idle"
+    }
+   ],
+   "panes": [
+    {
+     "pane_id": "p1",
+     "tab_id": "t",
+     "workspace_id": "w",
+     "agent": "claude",
+     "agent_status": "working",
+     "agent_session": {
+      "agent": "claude",
+      "kind": "id",
+      "value": "a"
+     }
+    },
+    {
+     "pane_id": "p2",
+     "tab_id": "t",
+     "workspace_id": "w",
+     "agent": "codex",
+     "agent_status": "idle"
+    },
+    {
+     "pane_id": "p3",
+     "tab_id": "u",
+     "workspace_id": "w",
+     "agent": null,
+     "agent_status": "unknown"
+    }
+   ],
+   "agents": [
+    {
+     "pane_id": "p1",
+     "agent": "claude",
+     "agent_status": "working"
+    },
+    {
+     "pane_id": "p2",
+     "agent": "codex",
+     "agent_status": "idle"
+    }
+   ]
+  },
+  "set": {
+   "p2": {
+    "agent_status": "blocked"
+   }
+  }
+ },
+ {
+  "name": "rollUp session",
+  "op": "rollUp",
+  "raw": {
+   "version": "0.6",
+   "workspaces": [
+    {
+     "workspace_id": "w",
+     "agent_status": "working"
+    }
+   ],
+   "tabs": [
+    {
+     "tab_id": "t",
+     "agent_status": "working"
+    },
+    {
+     "tab_id": "u",
+     "agent_status": "idle"
+    }
+   ],
+   "panes": [
+    {
+     "pane_id": "p1",
+     "tab_id": "t",
+     "workspace_id": "w",
+     "agent": "claude",
+     "agent_status": "working",
+     "agent_session": {
+      "agent": "claude",
+      "kind": "id",
+      "value": "a"
+     }
+    },
+    {
+     "pane_id": "p2",
+     "tab_id": "t",
+     "workspace_id": "w",
+     "agent": "codex",
+     "agent_status": "idle"
+    },
+    {
+     "pane_id": "p3",
+     "tab_id": "u",
+     "workspace_id": "w",
+     "agent": null,
+     "agent_status": "unknown"
+    }
+   ],
+   "agents": [
+    {
+     "pane_id": "p1",
+     "agent": "claude",
+     "agent_status": "working"
+    },
+    {
+     "pane_id": "p2",
+     "agent": "codex",
+     "agent_status": "idle"
+    }
+   ]
+  },
+  "set": {
+   "p1": {
+    "agent_session": {
+     "agent": "claude",
+     "kind": "id",
+     "value": "b"
+    }
+   }
+  }
+ },
+ {
+  "name": "rollUp idle all",
+  "op": "rollUp",
+  "raw": {
+   "version": "0.6",
+   "workspaces": [
+    {
+     "workspace_id": "w",
+     "agent_status": "working"
+    }
+   ],
+   "tabs": [
+    {
+     "tab_id": "t",
+     "agent_status": "working"
+    },
+    {
+     "tab_id": "u",
+     "agent_status": "idle"
+    }
+   ],
+   "panes": [
+    {
+     "pane_id": "p1",
+     "tab_id": "t",
+     "workspace_id": "w",
+     "agent": "claude",
+     "agent_status": "working",
+     "agent_session": {
+      "agent": "claude",
+      "kind": "id",
+      "value": "a"
+     }
+    },
+    {
+     "pane_id": "p2",
+     "tab_id": "t",
+     "workspace_id": "w",
+     "agent": "codex",
+     "agent_status": "idle"
+    },
+    {
+     "pane_id": "p3",
+     "tab_id": "u",
+     "workspace_id": "w",
+     "agent": null,
+     "agent_status": "unknown"
+    }
+   ],
+   "agents": [
+    {
+     "pane_id": "p1",
+     "agent": "claude",
+     "agent_status": "working"
+    },
+    {
+     "pane_id": "p2",
+     "agent": "codex",
+     "agent_status": "idle"
+    }
+   ]
+  },
+  "set": {
+   "p1": {
+    "agent_status": "idle"
+   }
+  }
+ },
+ {
+  "name": "rollUp extra only",
+  "op": "rollUp",
+  "raw": {
+   "version": "0.6",
+   "workspaces": [
+    {
+     "workspace_id": "w",
+     "agent_status": "working"
+    }
+   ],
+   "tabs": [
+    {
+     "tab_id": "t",
+     "agent_status": "working"
+    },
+    {
+     "tab_id": "u",
+     "agent_status": "idle"
+    }
+   ],
+   "panes": [
+    {
+     "pane_id": "p1",
+     "tab_id": "t",
+     "workspace_id": "w",
+     "agent": "claude",
+     "agent_status": "working",
+     "agent_session": {
+      "agent": "claude",
+      "kind": "id",
+      "value": "a"
+     }
+    },
+    {
+     "pane_id": "p2",
+     "tab_id": "t",
+     "workspace_id": "w",
+     "agent": "codex",
+     "agent_status": "idle"
+    },
+    {
+     "pane_id": "p3",
+     "tab_id": "u",
+     "workspace_id": "w",
+     "agent": null,
+     "agent_status": "unknown"
+    }
+   ],
+   "agents": [
+    {
+     "pane_id": "p1",
+     "agent": "claude",
+     "agent_status": "working"
+    },
+    {
+     "pane_id": "p2",
+     "agent": "codex",
+     "agent_status": "idle"
+    }
+   ]
+  },
+  "set": {
+   "p1": {
+    "turn_title": "T"
+   }
+  }
+ },
+ {
+  "name": "hub sequence",
+  "op": "hub",
+  "steps": [
+   {
+    "online": true
+   },
+   {
+    "raw": {
+     "version": "0.6",
+     "workspaces": [
+      {
+       "workspace_id": "w",
+       "agent_status": "working"
+      }
+     ],
+     "tabs": [
+      {
+       "tab_id": "t",
+       "agent_status": "working"
+      },
+      {
+       "tab_id": "u",
+       "agent_status": "idle"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t",
+       "workspace_id": "w",
+       "agent": "claude",
+       "agent_status": "working",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "a"
+       }
+      },
+      {
+       "pane_id": "p2",
+       "tab_id": "t",
+       "workspace_id": "w",
+       "agent": "codex",
+       "agent_status": "idle"
+      },
+      {
+       "pane_id": "p3",
+       "tab_id": "u",
+       "workspace_id": "w",
+       "agent": null,
+       "agent_status": "unknown"
+      }
+     ],
+     "agents": [
+      {
+       "pane_id": "p1",
+       "agent": "claude",
+       "agent_status": "working"
+      },
+      {
+       "pane_id": "p2",
+       "agent": "codex",
+       "agent_status": "idle"
+      }
+     ]
+    },
+    "now": 1000,
+    "extras": {
+     "p1": {
+      "turn_title": "Fix",
+      "last_active": 60000
+     }
+    },
+    "ws": {
+     "w": {
+      "git_repo": true,
+      "worktree_setting": {
+       "on": false,
+       "base": null
+      }
+     }
+    }
+   },
+   {
+    "raw": {
+     "version": "0.6",
+     "workspaces": [
+      {
+       "workspace_id": "w",
+       "agent_status": "working"
+      }
+     ],
+     "tabs": [
+      {
+       "tab_id": "t",
+       "agent_status": "working"
+      },
+      {
+       "tab_id": "u",
+       "agent_status": "idle"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t",
+       "workspace_id": "w",
+       "agent": "claude",
+       "agent_status": "working",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "a"
+       }
+      },
+      {
+       "pane_id": "p2",
+       "tab_id": "t",
+       "workspace_id": "w",
+       "agent": "codex",
+       "agent_status": "idle"
+      },
+      {
+       "pane_id": "p3",
+       "tab_id": "u",
+       "workspace_id": "w",
+       "agent": null,
+       "agent_status": "unknown"
+      }
+     ],
+     "agents": [
+      {
+       "pane_id": "p1",
+       "agent": "claude",
+       "agent_status": "working"
+      },
+      {
+       "pane_id": "p2",
+       "agent": "codex",
+       "agent_status": "idle"
+      }
+     ]
+    },
+    "now": 2000,
+    "extras": {
+     "p1": {
+      "turn_title": "Fix",
+      "last_active": 60000
+     }
+    },
+    "ws": {
+     "w": {
+      "git_repo": true,
+      "worktree_setting": {
+       "on": false,
+       "base": null
+      }
+     }
+    }
+   },
+   {
+    "raw": {
+     "version": "0.6",
+     "workspaces": [
+      {
+       "workspace_id": "w",
+       "agent_status": "working"
+      }
+     ],
+     "tabs": [
+      {
+       "tab_id": "t",
+       "agent_status": "working"
+      },
+      {
+       "tab_id": "u",
+       "agent_status": "idle"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t",
+       "workspace_id": "w",
+       "agent": "claude",
+       "agent_status": "working",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "a"
+       }
+      },
+      {
+       "pane_id": "p2",
+       "tab_id": "t",
+       "workspace_id": "w",
+       "agent": "codex",
+       "agent_status": "idle"
+      },
+      {
+       "pane_id": "p3",
+       "tab_id": "u",
+       "workspace_id": "w",
+       "agent": null,
+       "agent_status": "unknown"
+      }
+     ],
+     "agents": [
+      {
+       "pane_id": "p1",
+       "agent": "claude",
+       "agent_status": "working"
+      },
+      {
+       "pane_id": "p2",
+       "agent": "codex",
+       "agent_status": "idle"
+      }
+     ]
+    },
+    "now": 3000,
+    "extras": {
+     "p1": {
+      "agent_status": "blocked",
+      "blocked_kind": "ask"
+     },
+     "p2": {
+      "agent_status": "working"
+     }
+    }
+   },
+   {
+    "raw": {
+     "version": "0.6",
+     "workspaces": [
+      {
+       "workspace_id": "w",
+       "agent_status": "working"
+      }
+     ],
+     "tabs": [
+      {
+       "tab_id": "t",
+       "agent_status": "working"
+      },
+      {
+       "tab_id": "u",
+       "agent_status": "idle"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t",
+       "workspace_id": "w",
+       "agent": null,
+       "agent_status": "unknown",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "a"
+       }
+      },
+      {
+       "pane_id": "p2",
+       "tab_id": "t",
+       "workspace_id": "w",
+       "agent": "codex",
+       "agent_status": "idle"
+      }
+     ],
+     "agents": [
+      {
+       "pane_id": "p1",
+       "agent": "claude",
+       "agent_status": "working"
+      },
+      {
+       "pane_id": "p2",
+       "agent": "codex",
+       "agent_status": "idle"
+      }
+     ]
+    },
+    "now": 4000
+   },
+   {
+    "raw": {
+     "version": "0.6",
+     "workspaces": [
+      {
+       "workspace_id": "w",
+       "agent_status": "working"
+      }
+     ],
+     "tabs": [
+      {
+       "tab_id": "t",
+       "agent_status": "working"
+      },
+      {
+       "tab_id": "u",
+       "agent_status": "idle"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t",
+       "workspace_id": "w",
+       "agent": null,
+       "agent_status": "unknown",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "a"
+       }
+      },
+      {
+       "pane_id": "p2",
+       "tab_id": "t",
+       "workspace_id": "w",
+       "agent": "codex",
+       "agent_status": "idle"
+      }
+     ],
+     "agents": [
+      {
+       "pane_id": "p1",
+       "agent": "claude",
+       "agent_status": "working"
+      },
+      {
+       "pane_id": "p2",
+       "agent": "codex",
+       "agent_status": "idle"
+      }
+     ]
+    },
+    "now": 5000
+   },
+   {
+    "raw": {
+     "version": "0.6",
+     "workspaces": [
+      {
+       "workspace_id": "w",
+       "agent_status": "working"
+      }
+     ],
+     "tabs": [
+      {
+       "tab_id": "t",
+       "agent_status": "working"
+      },
+      {
+       "tab_id": "u",
+       "agent_status": "idle"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t",
+       "workspace_id": "w",
+       "agent": "claude",
+       "agent_status": "working",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "a"
+       }
+      },
+      {
+       "pane_id": "p2",
+       "tab_id": "t",
+       "workspace_id": "w",
+       "agent": "codex",
+       "agent_status": "idle"
+      },
+      {
+       "pane_id": "p3",
+       "tab_id": "u",
+       "workspace_id": "w",
+       "agent": null,
+       "agent_status": "unknown"
+      }
+     ],
+     "agents": [
+      {
+       "pane_id": "p1",
+       "agent": "claude",
+       "agent_status": "working"
+      },
+      {
+       "pane_id": "p2",
+       "agent": "codex",
+       "agent_status": "idle"
+      }
+     ]
+    },
+    "now": 6000
+   },
+   {
+    "online": false,
+    "reason": "No herdr socket at ~/x"
+   },
+   {
+    "online": false,
+    "reason": "No herdr socket at ~/x"
+   },
+   {
+    "online": false,
+    "reason": "other"
+   },
+   {
+    "online": true
+   },
+   {
+    "raw": {
+     "version": "0.6",
+     "workspaces": [
+      {
+       "workspace_id": "w",
+       "agent_status": "working"
+      }
+     ],
+     "tabs": [
+      {
+       "tab_id": "t",
+       "agent_status": "working"
+      },
+      {
+       "tab_id": "u",
+       "agent_status": "idle"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t",
+       "workspace_id": "w",
+       "agent": "claude",
+       "agent_status": "working",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "a"
+       }
+      },
+      {
+       "pane_id": "p2",
+       "tab_id": "t",
+       "workspace_id": "w",
+       "agent": "codex",
+       "agent_status": "idle"
+      },
+      {
+       "pane_id": "p3",
+       "tab_id": "u",
+       "workspace_id": "w",
+       "agent": null,
+       "agent_status": "unknown"
+      }
+     ],
+     "agents": [
+      {
+       "pane_id": "p1",
+       "agent": "claude",
+       "agent_status": "working"
+      },
+      {
+       "pane_id": "p2",
+       "agent": "codex",
+       "agent_status": "idle"
+      }
+     ]
+    },
+    "now": 7000
+   },
+   {
+    "setup": {
+     "phase": "installing",
+     "agents": [
+      "claude"
+     ],
+     "installable": [
+      "codex"
+     ],
+     "step": {
+      "kind": "download"
+     }
+    },
+    "announce": true
+   },
+   {
+    "setup": {
+     "phase": "ready",
+     "agents": []
+    },
+    "announce": true
+   },
+   {
+    "setup": {
+     "agents": [
+      "pi"
+     ]
+    },
+    "announce": true
+   },
+   {
+    "online": false,
+    "reason": "gone"
+   },
+   {
+    "setup": null,
+    "announce": true
+   }
+  ]
+ },
+ {
+  "name": "hub sequence offline setup",
+  "op": "hub",
+  "steps": [
+   {
+    "setup": {
+     "phase": "missing",
+     "agents": [],
+     "error": "x"
+    }
+   },
+   {
+    "online": false
+   },
+   {
+    "online": false,
+    "reason": ""
+   },
+   {
+    "online": true
+   },
+   {
+    "raw": {
+     "version": "0.6",
+     "panes": "nope"
+    },
+    "now": 1
+   },
+   {
+    "raw": {
+     "version": "0.6",
+     "panes": [
+      {
+       "pane_id": "a",
+       "agent": "pi",
+       "agent_status": "blocked",
+       "tab_id": null
+      }
+     ]
+    },
+    "now": 2
+   },
+   {
+    "raw": {
+     "version": "0.6",
+     "panes": [
+      {
+       "pane_id": "a",
+       "agent": "pi",
+       "agent_status": "done",
+       "tab_id": null
+      }
+     ]
+    },
+    "now": 3
+   },
+   {
+    "raw": {
+     "version": "0.6",
+     "panes": [
+      {
+       "pane_id": "a",
+       "agent": "",
+       "agent_status": "done"
+      }
+     ]
+    },
+    "now": 4
+   },
+   {
+    "raw": {
+     "version": "0.6",
+     "panes": [
+      {
+       "pane_id": "a",
+       "agent": "",
+       "agent_status": "done"
+      }
+     ]
+    },
+    "now": 5
+   },
+   {
+    "raw": {
+     "version": "0.6",
+     "panes": []
+    },
+    "now": 6
+   }
+  ]
+ }
+]

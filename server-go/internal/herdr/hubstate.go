@@ -1,0 +1,407 @@
+package herdr
+
+// G53 (PLAN.md): HerdrHub's state between snapshots (hub.ts apply,
+// decorate, rollUp, setOnline, herdrMessage, onEvent's title rule), apart
+// from its reads and timers: what Go's hub sends for each snapshot is what
+// Node's sends.
+
+import (
+	"github.com/yetone/alma/server-go/internal/jsonx"
+)
+
+// pressing is hub.ts PRESSING: statuses by how much they need the person.
+var pressing = []string{"blocked", "working", "done", "idle"}
+
+// HubState is HerdrHub's memory of the snapshots it sent.
+type HubState struct {
+	// PaneExtras adds Alma's own fields to a pane (setPaneExtras); nil
+	// answers are undefined.
+	PaneExtras func(paneID string, pane *jsonx.Object) *jsonx.Object
+	// WorkspaceExtras adds Alma's own fields to a workspace
+	// (setWorkspaceExtras); panes are the decorated snapshot's.
+	WorkspaceExtras func(workspaceID string, panes []any) *jsonx.Object
+
+	snapshotJSON *string
+	snapshot     *jsonx.Object
+	raw          *jsonx.Object
+	agents       map[string]paneAgent
+	exited       map[string]*jsonx.Object
+	status       map[string]string
+	titles       map[string]string
+	online       bool
+	reason       *string
+}
+
+type paneAgent struct{ agent, status string }
+
+// key is a JS Map key for an id value.
+func key(v any) string {
+	if s, ok := v.(string); ok {
+		return s
+	}
+	return "\x00" + jsonx.MarshalString(v)
+}
+
+// orEmpty is v ?? "".
+func orEmpty(v any) any {
+	if v == nil {
+		return ""
+	}
+	return v
+}
+
+// jsonOf is JSON.stringify(o[k]), has false for undefined.
+func jsonOf(o *jsonx.Object, k string) (string, bool) {
+	v, ok := o.Get(k)
+	if !ok {
+		return "", false
+	}
+	return jsonx.MarshalString(v), true
+}
+
+// RollUp is hub.ts rollUp: the snapshot with the decorated panes, and the
+// tabs' statuses and the agents list made to agree with them.
+func RollUp(raw *jsonx.Object, panes []any) *jsonx.Object {
+	before := map[string]*jsonx.Object{}
+	rawPanes, _ := raw.Val("panes").([]any)
+	for _, v := range rawPanes {
+		if p := objOf(v); p != nil {
+			before[key(p.Val("pane_id"))] = p
+		}
+	}
+	var changed []*jsonx.Object
+	for _, v := range panes {
+		p := objOf(v)
+		if p == nil {
+			continue
+		}
+		was := before[key(p.Val("pane_id"))]
+		if was == nil || was == p {
+			continue
+		}
+		ws, wok := jsonOf(was, "agent_session")
+		ps, pok := jsonOf(p, "agent_session")
+		if !sameJS(was.Val("agent_status"), p.Val("agent_status")) || ws != ps || wok != pok {
+			changed = append(changed, p)
+		}
+	}
+	out := raw.Clone()
+	out.Set("panes", panes)
+	if len(changed) == 0 {
+		return out
+	}
+	tabsChanged := map[string]bool{}
+	for _, p := range changed {
+		if !sameJS(before[key(p.Val("pane_id"))].Val("agent_status"), p.Val("agent_status")) {
+			tabsChanged[key(p.Val("tab_id"))] = true
+		}
+	}
+	if tabs, ok := raw.Val("tabs").([]any); ok && len(tabsChanged) > 0 {
+		next := make([]any, len(tabs))
+		for i, v := range tabs {
+			next[i] = v
+			t := objOf(v)
+			if t == nil || !jsonx.Truthy(t.Val("tab_id")) || !tabsChanged[key(t.Val("tab_id"))] {
+				continue
+			}
+			var statuses []any
+			for _, pv := range panes {
+				if p := objOf(pv); p != nil && sameJS(p.Val("tab_id"), t.Val("tab_id")) && jsonx.Truthy(p.Val("agent")) {
+					statuses = append(statuses, orEmpty(p.Val("agent_status")))
+				}
+			}
+			for _, s := range pressing {
+				if !includes(statuses, s) {
+					continue
+				}
+				if !sameJS(s, t.Val("agent_status")) {
+					c := t.Clone()
+					c.Set("agent_status", s)
+					next[i] = c
+				}
+				break
+			}
+		}
+		out.Set("tabs", next)
+	}
+	if agents, ok := raw.Val("agents").([]any); ok {
+		byPane := map[string]*jsonx.Object{}
+		for _, p := range changed {
+			byPane[key(p.Val("pane_id"))] = p
+		}
+		next := make([]any, len(agents))
+		for i, v := range agents {
+			next[i] = v
+			a := objOf(v)
+			if a == nil || !jsonx.Truthy(a.Val("pane_id")) {
+				continue
+			}
+			p := byPane[key(a.Val("pane_id"))]
+			if p == nil {
+				continue
+			}
+			c := a.Clone()
+			if st, ok := p.Get("agent_status"); ok {
+				c.Set("agent_status", st)
+			} else {
+				c.Delete("agent_status")
+			}
+			if s := p.Val("agent_session"); jsonx.Truthy(s) {
+				c.Set("agent_session", s)
+			}
+			next[i] = c
+		}
+		out.Set("agents", next)
+	}
+	return out
+}
+
+// sameJS is === for JSON values (objects by identity).
+func sameJS(a, b any) bool {
+	switch x := a.(type) {
+	case *jsonx.Object:
+		y, ok := b.(*jsonx.Object)
+		return ok && x == y
+	case []any:
+		y, ok := b.([]any)
+		return ok && len(x) == len(y) && (len(x) == 0 && false || len(x) > 0 && &x[0] == &y[0])
+	}
+	return a == b
+}
+
+func includes(list []any, s string) bool {
+	for _, v := range list {
+		if v == s {
+			return true
+		}
+	}
+	return false
+}
+
+// Decorate is hub.ts decorate: Alma's fields on the panes, agent_exited on
+// a pane whose agent left mid-turn, the roll-up and the workspaces' fields.
+func (h *HubState) Decorate(raw *jsonx.Object, now float64) *jsonx.Object {
+	rawPanes, ok := raw.Val("panes").([]any)
+	if !ok {
+		return raw
+	}
+	if h.exited == nil {
+		h.exited = map[string]*jsonx.Object{}
+	}
+	agents := map[string]paneAgent{}
+	ids := map[string]bool{}
+	panes := make([]any, len(rawPanes))
+	for i, v := range rawPanes {
+		p := objOf(v)
+		if p == nil {
+			panes[i] = v
+			continue
+		}
+		pane := p
+		if h.PaneExtras != nil {
+			if more := h.PaneExtras(jsonx.ToString(p.Val("pane_id")), p); more != nil {
+				pane = p.Clone()
+				for _, k := range more.Keys() {
+					pane.Set(k, more.Val(k))
+				}
+			}
+		}
+		id := key(pane.Val("pane_id"))
+		ids[id] = true
+		if a := pane.Val("agent"); jsonx.Truthy(a) {
+			agents[id] = paneAgent{agent: jsonx.ToString(a), status: jsonx.ToString(orEmpty(pane.Val("agent_status")))}
+			delete(h.exited, id)
+			panes[i] = pane
+			continue
+		}
+		if was, ok := h.agents[id]; ok && (was.status == "working" || was.status == "blocked") {
+			e := jsonx.NewRecord(2)
+			e.Set("agent", was.agent)
+			e.Set("at", now)
+			h.exited[id] = e
+		}
+		if e := h.exited[id]; e != nil {
+			c := pane.Clone()
+			c.Set("agent_exited", e)
+			pane = c
+		}
+		panes[i] = pane
+	}
+	for id := range h.exited {
+		if !ids[id] {
+			delete(h.exited, id)
+		}
+	}
+	h.agents = agents
+	out := RollUp(raw, panes)
+	ws, ok := out.Val("workspaces").([]any)
+	if h.WorkspaceExtras == nil || !ok {
+		return out
+	}
+	next := make([]any, len(ws))
+	for i, v := range ws {
+		next[i] = v
+		w := objOf(v)
+		if w == nil {
+			continue
+		}
+		if more := h.WorkspaceExtras(jsonx.ToString(w.Val("workspace_id")), panes); more != nil {
+			c := w.Clone()
+			for _, k := range more.Keys() {
+				c.Set(k, more.Val(k))
+			}
+			next[i] = c
+		}
+	}
+	res := out.Clone()
+	res.Set("workspaces", next)
+	return res
+}
+
+// Apply is hub.ts apply: the decorated snapshot, whether it differs from
+// the last one sent, and the agents' status changes (none on the first).
+func (h *HubState) Apply(raw *jsonx.Object, now float64) (snap *jsonx.Object, changed bool, changes []*jsonx.Object) {
+	h.raw = raw
+	snap = h.Decorate(raw, now)
+	js := jsonx.MarshalString(snap)
+	changed = h.snapshotJSON == nil || *h.snapshotJSON != js
+	first := h.snapshotJSON == nil
+	h.snapshotJSON = &js
+	h.snapshot = snap
+
+	panes, _ := snap.Val("panes").([]any)
+	next := map[string]string{}
+	for _, v := range panes {
+		p := objOf(v)
+		if p == nil || !jsonx.Truthy(p.Val("agent")) {
+			continue
+		}
+		to := jsonx.ToString(orEmpty(p.Val("agent_status")))
+		id := key(p.Val("pane_id"))
+		next[id] = to
+		prev, had := h.status[id]
+		if !first && had && prev != to {
+			c := jsonx.NewRecord(8)
+			setDefined(c, "pane_id", p)
+			setDefined(c, "tab_id", p)
+			setDefined(c, "workspace_id", p)
+			c.Set("agent", p.Val("agent"))
+			c.Set("title", orEmpty(p.Val("terminal_title_stripped")))
+			c.Set("from", prev)
+			c.Set("to", to)
+			c.Set("at", now)
+			changes = append(changes, c)
+		}
+	}
+	h.status = next
+	if len(h.titles) > 0 {
+		live := map[string]bool{}
+		for _, v := range panes {
+			if p := objOf(v); p != nil {
+				live[key(p.Val("terminal_id"))] = true
+			}
+		}
+		for id := range h.titles {
+			if !live[id] {
+				delete(h.titles, id)
+			}
+		}
+	}
+	return snap, changed, changes
+}
+
+func setDefined(dst *jsonx.Object, k string, src *jsonx.Object) {
+	if v, ok := src.Get(k); ok {
+		dst.Set(k, v)
+	}
+}
+
+// Redecorate is hub.ts redecorate: the last snapshot again, its extras
+// read anew (ok false: nothing to send).
+func (h *HubState) Redecorate(now float64) (snap *jsonx.Object, changed bool, changes []*jsonx.Object, ok bool) {
+	if h.raw == nil || !h.online {
+		return nil, false, nil, false
+	}
+	snap, changed, changes = h.Apply(h.raw, now)
+	return snap, changed, changes, true
+}
+
+// Snapshot is the last snapshot sent (currentSnapshot), nil before one.
+func (h *HubState) Snapshot() *jsonx.Object { return h.snapshot }
+
+// Online is isOnline.
+func (h *HubState) Online() bool { return h.online }
+
+// Reason is whyOffline ("" with ok false: undefined).
+func (h *HubState) Reason() (string, bool) {
+	if h.reason == nil {
+		return "", false
+	}
+	return *h.reason, true
+}
+
+// SetOnline is hub.ts setOnline: whether the herdr message goes out.
+// reason nil is undefined.
+func (h *HubState) SetOnline(on bool, reason *string) bool {
+	changed := h.online != on || (!on && !sameReason(reason, h.reason))
+	if on {
+		h.reason = nil
+	} else {
+		h.reason = reason
+	}
+	if !changed {
+		return false
+	}
+	h.online = on
+	if !on {
+		h.status = map[string]string{}
+		h.snapshotJSON = nil
+	}
+	return true
+}
+
+func sameReason(a, b *string) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
+}
+
+// HerdrMessage is hub.ts herdrMessage; setup is setup?.() (nil:
+// undefined).
+func (h *HubState) HerdrMessage(setup *jsonx.Object) *jsonx.Object {
+	m := jsonx.NewRecord(4)
+	m.Set("type", "herdr")
+	m.Set("online", h.online)
+	if h.reason != nil {
+		m.Set("reason", *h.reason)
+	}
+	if !h.online {
+		if setup != nil {
+			m.Set("setup", setup)
+		}
+		return m
+	}
+	if setup != nil {
+		if agents, ok := setup.Val("agents").([]any); ok && len(agents) > 0 {
+			s := jsonx.NewRecord(3)
+			setDefined(s, "phase", setup)
+			s.Set("agents", agents)
+			setDefined(s, "installable", setup)
+			m.Set("setup", s)
+		}
+	}
+	return m
+}
+
+// TitleOnly is onEvent's title rule: a title event whose title, without
+// its spinner, is the terminal's last one (it waits SPINNER_TITLE_MS).
+func (h *HubState) TitleOnly(terminal, title string) bool {
+	if h.titles == nil {
+		h.titles = map[string]string{}
+	}
+	t := Spinnerless(title)
+	was, had := h.titles[terminal]
+	h.titles[terminal] = t
+	return had && was == t
+}
