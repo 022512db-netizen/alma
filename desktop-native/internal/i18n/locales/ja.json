@@ -2733,7 +2733,10 @@
             "pastAt": "その時刻は過ぎています",
             "badExpr": "Cron 式は5つのフィールドです：分 時 日 月 曜日",
             "dailyAt": "毎日 {{time}}",
-            "weekdaysAt": "平日 {{time}}"
+            "weekdaysAt": "平日 {{time}}",
+            "model": "モデル",
+            "auto": "自動",
+            "modelAuto": "自動：チャットのモデル、なければデフォルトモデル"
         },
         "hooks": {
             "title": "フック",

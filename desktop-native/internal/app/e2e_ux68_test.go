@@ -59,7 +59,7 @@ func TestE2EUx68CronMove(t *testing.T) {
 	p.until(t, "jobs", 10*time.Second, st, func() bool { return cs.loaded && len(cs.jobs) > 0 })
 	st.Frame()
 	shot(t, st, "ux68-cron-list")
-	if err := st.Click("Move to another conversation"); err != nil {
+	if err := st.Click("Move to another chat"); err != nil {
 		t.Fatalf("no Move button on a main-mode task: %v", err)
 	}
 	p.until(t, "dialog", 5*time.Second, st, func() bool { return cs.move.open })

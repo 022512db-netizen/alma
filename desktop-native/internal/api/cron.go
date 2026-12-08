@@ -29,6 +29,9 @@ type CronJobPayload struct {
 	ThreadID       string `json:"threadId,omitempty"`
 	SourceThreadID string `json:"sourceThreadId,omitempty"`
 	Timezone       string `json:"timezone,omitempty"`
+	// Model is the task's own model (providerId:modelId); empty runs it on
+	// its chat's model, else the default one.
+	Model string `json:"model,omitempty"`
 	// DeliverTo is an external chat the result is sent to, on
 	// DeliveryPlatform (telegram when empty, discord or weixin).
 	DeliverTo        string `json:"deliverTo,omitempty"`

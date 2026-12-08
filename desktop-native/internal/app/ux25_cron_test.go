@@ -74,12 +74,12 @@ func TestUx25CronPage(t *testing.T) {
 			t.Fatalf("no run %q: %q", s, tt.Texts())
 		}
 	}
-	if err := tt.Click("Open conversation"); err != nil {
+	if err := tt.Click("Open chat"); err != nil {
 		t.Fatal(err)
 	}
 	frames()
 	if a.cvRoute() != "t9" {
-		t.Errorf("Open conversation went to %q", a.current)
+		t.Errorf("Open chat went to %q", a.current)
 	}
 	mu.Lock()
 	got := strings.Join(hits, "\n")

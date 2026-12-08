@@ -65,7 +65,7 @@ func TestCronDeliverDialog(t *testing.T) {
 	b := btns[0]
 	tt.ClickAt(b.X+b.W/2, b.Y+b.H/2)
 	frames()
-	if !tt.HasText("Results stay in the task's conversation.") {
+	if !tt.HasText("Results stay in the task's chat.") {
 		t.Fatalf("a job with no target opens on Alma: %q", tt.Texts())
 	}
 	for _, plat := range []string{"Feishu", "Lark"} { // Discord: _hyvex_a

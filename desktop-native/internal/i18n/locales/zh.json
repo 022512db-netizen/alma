@@ -2780,7 +2780,10 @@
             "pastAt": "这个时间已经过了",
             "badExpr": "Cron 表达式有五段：分 时 日 月 周",
             "dailyAt": "每天 {{time}}",
-            "weekdaysAt": "工作日 {{time}}"
+            "weekdaysAt": "工作日 {{time}}",
+            "model": "模型",
+            "auto": "自动",
+            "modelAuto": "自动：用所在对话的模型，没有就用默认模型"
         },
         "hooks": {
             "title": "钩子",

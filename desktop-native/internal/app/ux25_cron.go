@@ -279,7 +279,7 @@ func (a *App) cronJobs(c *ui.Context, p *theme.Palette, st *cronState, now time.
 						a.d6OpenThread(tid)
 					}
 				}
-				if j.ExecutionMode == "main" && g4Btn(c.Key("cron-move-"+j.ID), p, g4B{v: g4Outline, sm: true, icon: hdtIconArrowLeftRight,
+				if g4Btn(c.Key("cron-move-"+j.ID), p, g4B{v: g4Outline, sm: true, icon: hdtIconArrowLeftRight,
 					iconOnly: true, tip: T("settings.cron.move", "Move to another conversation")}).Clicked() {
 					st.moveID, st.moveQ = j.ID, ""
 					st.move.open = true
@@ -429,18 +429,20 @@ func (a *App) cronMoveTargets(cur, q string) []*api.Thread {
 	return out
 }
 
-// cronMove points a main-mode job at another conversation: its next runs
-// post there (after T3Code #31379).
+// cronMove points a job at another conversation: its next runs post
+// there (after T3Code #31379). A task that ran on its own starts posting
+// there too, so any task can move into a chat (Discord: humorce).
 func (a *App) cronMove(st *cronState, id, tid string) {
 	st.move.open = false
 	for i := range st.jobs {
 		if st.jobs[i].ID == id {
 			st.jobs[i].Payload.ThreadID = tid // at once; the reload settles it
+			st.jobs[i].ExecutionMode = "main"
 		}
 	}
 	client, ctx := a.client, a.ctx
 	go func() {
-		err := client.CronUpdate(ctx, id, map[string]any{"payload": map[string]any{"threadId": tid}})
+		err := client.CronUpdate(ctx, id, map[string]any{"executionMode": "main", "payload": map[string]any{"threadId": tid}})
 		a.update(func() {
 			if err != nil {
 				a.showToast(err.Error())

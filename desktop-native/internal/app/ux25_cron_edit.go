@@ -31,6 +31,9 @@ type cronForm struct {
 	// (a main-session job, or one that was); post says whether it does. Off
 	// runs it on its own: the result stays in its run history (Discord: QC).
 	switchable, post, posted bool
+	// model is the task's own model; empty is Automatic: the chat's model,
+	// else the default one (Discord: humorce).
+	model string
 }
 
 const cronAtLayout = "2006-01-02 15:04"
@@ -52,6 +55,7 @@ func cronNewForm(now time.Time) cronForm {
 func cronFormFor(j api.CronJob, now time.Time) cronForm {
 	f := cronNewForm(now)
 	f.name, f.prompt = j.Name, j.Payload.AgentTurn
+	f.model = j.Payload.Model
 	f.post = j.ExecutionMode == "main"
 	f.posted = f.post
 	f.switchable = f.post || j.Payload.ThreadID != ""
@@ -172,9 +176,13 @@ func (f cronForm) body(now time.Time) (map[string]any, bool) {
 	if name == "" {
 		name = cronAutoName(prompt)
 	}
+	payload := map[string]any{"agentTurn": prompt}
+	if f.model != "" {
+		payload["model"] = f.model
+	}
 	return map[string]any{
 		"name": name, "scheduleType": typ, "schedule": sched,
-		"executionMode": "isolated", "payload": map[string]any{"agentTurn": prompt},
+		"executionMode": "isolated", "payload": payload,
 	}, true
 }
 
@@ -195,8 +203,31 @@ func (f cronForm) patch(now time.Time) (map[string]any, bool) {
 			b["executionMode"] = "main"
 		}
 	}
-	b["payload"] = map[string]any{key: strings.TrimSpace(f.prompt)}
+	// The server merges the payload, so Automatic sends "" to clear a model.
+	b["payload"] = map[string]any{key: strings.TrimSpace(f.prompt), "model": f.model}
 	return b, true
+}
+
+// cronModelOpts are the Model field's choices: Automatic, then the chat
+// picker's models; a task's model that is no longer enabled stays listed.
+func (a *App) cronModelOpts(cur string) []selOpt {
+	opts := []selOpt{{"", g4T("settings.cron.auto", "Automatic")}}
+	seen := false
+	for _, m := range a.models {
+		name := m.Name
+		if name == "" {
+			name = m.ID
+		}
+		if m.ProviderName != "" {
+			name += " · " + m.ProviderName
+		}
+		opts = append(opts, selOpt{m.Key(), name})
+		seen = seen || m.Key() == cur
+	}
+	if cur != "" && !seen {
+		opts = append(opts, selOpt{cur, cur})
+	}
+	return opts
 }
 
 func (a *App) cronEditOpen(st *cronState, j *api.CronJob) {
@@ -327,6 +358,11 @@ func (a *App) cronEditDialog(c *ui.Context, p *theme.Palette, st *cronState) {
 						g4Xs(c, bad, p.Destructive).Margin(sgStep4, 0, 0, 0)
 					case f.kind == "cron":
 						g4Xs(c, T("settings.cron.exprHint", "minute hour day month weekday"), p.MutedForeground).Margin(sgStep4, 0, 0, 0)
+					}
+				})
+				mcField(c, p, T("settings.cron.model", "Model"), false, T("settings.cron.modelAuto", "Automatic uses the chat's model, else the default model"), func() {
+					if v, ok := a.sw.sSelect(c, p, "cron-ed-model", f.model, a.cronModelOpts(f.model)); ok && open {
+						f.model = v
 					}
 				})
 				mcField(c, p, T("settings.cron.name", "Name"), false, "", func() {
