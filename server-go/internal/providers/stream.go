@@ -239,10 +239,16 @@ func (s *Streamer) Net(ctx context.Context, req StreamRequest) (*StreamResponse,
 			}
 			return nil, cerr
 		}
+		wait, _ := retryWait(attempt, 0, nil, time.Now())
 		if err == nil {
 			if !retryable(res.Status) || attempt == p.retries {
 				return res, nil
 			}
+			w, ok := retryWait(attempt, res.Status, res.Header, time.Now())
+			if !ok {
+				return res, nil
+			}
+			wait = w
 			io.Copy(io.Discard, res.Body)
 			res.Body.Close()
 		} else {
@@ -255,7 +261,7 @@ func (s *Streamer) Net(ctx context.Context, req StreamRequest) (*StreamResponse,
 				return nil, err
 			}
 		}
-		sleep(ctx, time.Duration(jsClamp(250*math.Pow(2, float64(attempt)), 250, 5000))*time.Millisecond)
+		sleep(ctx, wait)
 		if cerr := ctx.Err(); cerr != nil {
 			return nil, cerr
 		}

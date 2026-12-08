@@ -757,9 +757,54 @@ function shouldRetryResponse(response: Response): boolean {
     return status === 408 || status === 425 || status === 429 || status >= 500;
 }
 
-function getRetryDelay(attempt: number): number {
-    const base = 250 * Math.pow(2, attempt);
-    return clamp(base, 250, 5_000);
+/** A Retry-After longer than this is a quota, not a window: the response goes back instead of waiting it out. */
+export const MAX_RETRY_AFTER_MS = 5 * 60_000;
+
+/**
+ * How long the server asked to wait (`retry-after-ms`, or `Retry-After` as
+ * seconds or an HTTP date), null when it did not say.
+ */
+export function retryAfterMs(headers: Headers | null | undefined, now = Date.now()): number | null {
+    if (!headers) return null;
+    const ms = headers.get('retry-after-ms')?.trim();
+    if (ms && /^\d+(\.\d+)?$/.test(ms)) return Number(ms);
+    const v = headers.get('retry-after')?.trim();
+    if (!v) return null;
+    if (/^\d+(\.\d+)?$/.test(v)) return Number(v) * 1000;
+    const at = Date.parse(v);
+    return Number.isNaN(at) ? null : Math.max(0, at - now);
+}
+
+/**
+ * The wait before retry `attempt + 1`, or null to give up and return the
+ * response. A 429 backs off from 1s to 30s (250ms to 5s ended ten retries
+ * inside one 60s rate-limit window), anything else from 250ms to 5s; a
+ * Retry-After the server sends is waited out when it is longer
+ * (GitHub alma-releases#919, Discord: ziop).
+ */
+export function retryDelayMs(attempt: number, status: number | null, headers?: Headers | null, now = Date.now()): number | null {
+    const backoff = status === 429 ? clamp(1_000 * 2 ** attempt, 1_000, 30_000) : clamp(250 * 2 ** attempt, 250, 5_000);
+    const after = retryAfterMs(headers, now);
+    if (after === null) return backoff;
+    if (after > MAX_RETRY_AFTER_MS) return null;
+    return Math.max(backoff, after);
+}
+
+/** Waits `ms`, or rejects with an AbortError as soon as `signal` aborts. */
+function waitForRetry(ms: number, signal: AbortSignal | null | undefined): Promise<void> {
+    if (!signal) return delay(ms).then(() => undefined);
+    if (signal.aborted) return Promise.reject(new DOMException('This operation was aborted', 'AbortError'));
+    return new Promise((resolve, reject) => {
+        const onAbort = () => {
+            clearTimeout(timer);
+            reject(new DOMException('This operation was aborted', 'AbortError'));
+        };
+        const timer = setTimeout(() => {
+            signal.removeEventListener('abort', onAbort);
+            resolve();
+        }, ms);
+        signal.addEventListener('abort', onAbort, { once: true });
+    });
 }
 
 function isAbortError(error: unknown): boolean {
@@ -1019,6 +1064,7 @@ const networkFetchOnce: typeof fetch = async (input, init = {}) => {
 
     while (attempt <= retries) {
         const abortController = createAbortController(init.signal, timeoutMs, timeoutSource);
+        let wait = retryDelayMs(attempt, null) ?? 0;
         const startedAt = Date.now();
         try {
             const response = await baseFetch(input, {
@@ -1035,6 +1081,11 @@ const networkFetchOnce: typeof fetch = async (input, init = {}) => {
             if (!shouldRetryResponse(response) || attempt === retries) {
                 return response;
             }
+            const after = retryDelayMs(attempt, response.status, response.headers);
+            if (after === null) {
+                return response;
+            }
+            wait = after;
 
             lastError = new Error(`HTTP ${response.status}`);
             await response.arrayBuffer().catch(() => undefined);
@@ -1061,7 +1112,7 @@ const networkFetchOnce: typeof fetch = async (input, init = {}) => {
             abortController.cleanup();
         }
 
-        await delay(getRetryDelay(attempt));
+        await waitForRetry(wait, init.signal);
         attempt += 1;
     }
 

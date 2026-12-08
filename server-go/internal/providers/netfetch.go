@@ -35,6 +35,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -859,10 +860,16 @@ func (f *netFetcher) Do(ctx context.Context, method, rawURL string, headers []he
 		if cerr := ctx.Err(); cerr != nil {
 			return nil, cerr // aborted by the caller: no retry
 		}
+		wait, _ := retryWait(attempt, 0, nil, time.Now())
 		if err == nil {
 			if !retryable(res.Status) || attempt == retries {
 				return res, nil
 			}
+			w, ok := retryWait(attempt, res.Status, res.Header, time.Now())
+			if !ok {
+				return res, nil
+			}
+			wait = w
 		} else {
 			var fe *fetchError
 			if !errors.As(err, &fe) {
@@ -873,12 +880,63 @@ func (f *netFetcher) Do(ctx context.Context, method, rawURL string, headers []he
 				return nil, err
 			}
 		}
-		sleep(time.Duration(jsClamp(250*math.Pow(2, float64(attempt)), 250, 5000)) * time.Millisecond)
+		sleep(wait)
 	}
 	if lastErr == nil {
 		lastErr = &fetchError{"Network request failed"}
 	}
 	return nil, lastErr
+}
+
+// maxRetryAfter is network.ts MAX_RETRY_AFTER_MS: a longer Retry-After is a
+// quota, not a window, and the response goes back instead of waiting it out.
+const maxRetryAfter = 5 * time.Minute
+
+var retryAfterNum = regexp.MustCompile(`^\d+(\.\d+)?$`)
+
+// retryAfter is network.ts retryAfterMs: how long the server asked to wait
+// (retry-after-ms, or Retry-After as seconds or an HTTP date).
+func retryAfter(h http.Header, now time.Time) (time.Duration, bool) {
+	if h == nil {
+		return 0, false
+	}
+	if v := strings.TrimSpace(h.Get("Retry-After-Ms")); v != "" && retryAfterNum.MatchString(v) {
+		f, _ := strconv.ParseFloat(v, 64)
+		return time.Duration(f * float64(time.Millisecond)), true
+	}
+	v := strings.TrimSpace(h.Get("Retry-After"))
+	if v == "" {
+		return 0, false
+	}
+	if retryAfterNum.MatchString(v) {
+		f, _ := strconv.ParseFloat(v, 64)
+		return time.Duration(f * float64(time.Second)), true
+	}
+	if at, err := http.ParseTime(v); err == nil {
+		return max(at.Sub(now), 0), true
+	}
+	return 0, false
+}
+
+// retryWait is network.ts retryDelayMs: the wait before retry attempt+1
+// (status 0: a network error), false to give up and return the response. A
+// 429 backs off from 1s to 30s, anything else from 250ms to 5s; a longer
+// Retry-After is waited out (GitHub alma-releases#919, Discord: ziop).
+func retryWait(attempt, status int, h http.Header, now time.Time) (time.Duration, bool) {
+	var backoff time.Duration
+	if status == 429 {
+		backoff = time.Duration(jsClamp(1000*math.Pow(2, float64(attempt)), 1000, 30000)) * time.Millisecond
+	} else {
+		backoff = time.Duration(jsClamp(250*math.Pow(2, float64(attempt)), 250, 5000)) * time.Millisecond
+	}
+	after, ok := retryAfter(h, now)
+	if !ok {
+		return backoff, true
+	}
+	if after > maxRetryAfter {
+		return 0, false
+	}
+	return max(backoff, after), true
 }
 
 func retryable(status int) bool {
