@@ -4,8 +4,11 @@ package server
 // state when the row answers it (mcpoauth.PrepareState, AccessToken).
 // At launch the user's remote server without a token woke Node, and the
 // MCP connections waited for it, only for Node to read that there is no
-// token. A token to refresh and the SDK's auth after a 401 stay Node's.
-// Kill switch ALMA_NODE_GEN_LAZY_MCPOAUTH=1.
+// token. Kill switch ALMA_NODE_GEN_LAZY_MCPOAUTH=1.
+//
+// G163: a token to refresh and the SDK's auth after a 401 run in Go too
+// (mcpoauth.Manager.Refresh, ConnAuth). Kill switch
+// ALMA_NODE_GEN_LAZY_MCPOAUTH_AUTH=1 leaves them to Node.
 
 import (
 	"context"
@@ -24,6 +27,15 @@ type mcpOAuthRows struct {
 	node mcpclient.OAuth
 	db   func() *sql.DB
 	now  func() time.Time
+	mgr  *mcpoauth.Manager // G163: refresh and auth; nil leaves them to node
+}
+
+// goAuth is the manager while Go refreshes and authorizes (G163).
+func (o mcpOAuthRows) goAuth() *mcpoauth.Manager {
+	if o.mgr == nil || !lazyIdleOn("MCPOAUTH_AUTH") || o.rows() == nil {
+		return nil
+	}
+	return o.mgr
 }
 
 // rows is the database while Go answers (nil: Node's; no database yet).
@@ -39,6 +51,17 @@ func (o mcpOAuthRows) rows() *sql.DB {
 func (o mcpOAuthRows) Prepare(ctx context.Context, name, url string) {
 	if db := o.rows(); db != nil {
 		if r, ok := mcpoauth.PrepareState(db, name, o.now()); ok {
+			if r == "refresh" {
+				m := o.goAuth()
+				if m == nil {
+					o.node.Prepare(ctx, name, url)
+					return
+				}
+				if r, ok = m.Refresh(ctx, name, url); !ok {
+					o.node.Prepare(ctx, name, url)
+					return
+				}
+			}
 			if r == "needs_reauth" {
 				log.Printf("[MCP:%s] OAuth token needs re-authorization, notifying UI", name)
 				log.Printf("[MCP OAuth] Notifying renderer that %s (%s) needs re-authorization", name, name)
@@ -59,8 +82,13 @@ func (o mcpOAuthRows) AccessToken(ctx context.Context, name, url string) (string
 	return o.node.AccessToken(ctx, name, url)
 }
 
-// Auth is handleGoOAuth's 'auth': the SDK's flow, Node's.
+// Auth is handleGoOAuth's 'auth': the SDK's flow (G163: Go's).
 func (o mcpOAuthRows) Auth(ctx context.Context, name, url string, headers *jsonx.Object, resourceMetadataURL, scope string) (string, error) {
+	if m := o.goAuth(); m != nil {
+		if res, ok, err := m.ConnAuth(ctx, name, url, headers, resourceMetadataURL, scope); ok {
+			return res, err
+		}
+	}
 	return o.node.Auth(ctx, name, url, headers, resourceMetadataURL, scope)
 }
 

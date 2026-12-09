@@ -63,7 +63,17 @@ func (m *Manager) fetch(ctx context.Context, method, u string, headers [][2]stri
 	if err != nil {
 		return nil, errFetch
 	}
+	// A connection's own headers first (the fetchFn of a 401's auth);
+	// one the SDK sets too is appended to, as Headers does.
+	extra, _ := ctx.Value(headersKey{}).([][2]string)
+	for _, h := range extra {
+		req.Header.Add(h[0], h[1])
+	}
 	for _, h := range headers {
+		if v := req.Header.Values(h[0]); len(v) > 0 {
+			req.Header.Set(h[0], strings.Join(v, ", ")+", "+h[1])
+			continue
+		}
 		req.Header.Set(h[0], h[1])
 	}
 	// undici's defaults (Go's transport adds and undoes gzip itself).
@@ -137,9 +147,17 @@ type clientInfo struct {
 	hasIssuedAt, hasSecretExpires bool
 }
 
-// auth is auth(provider, {serverUrl, authorizationCode}).
-func (m *Manager) auth(ctx context.Context, p *provider, serverURL wurl, code *string) (string, error) {
-	res, err := m.authInternal(ctx, p, serverURL, code)
+// authOpts is the rest of auth()'s options: authorizationCode, and the
+// resourceMetadataUrl (its href) and scope a 401 named.
+type authOpts struct {
+	code    *string
+	metaURL string
+	scope   string
+}
+
+// auth is auth(provider, {serverUrl, authorizationCode, resourceMetadataUrl, scope}).
+func (m *Manager) auth(ctx context.Context, p *provider, serverURL wurl, opt authOpts) (string, error) {
+	res, err := m.authInternal(ctx, p, serverURL, opt)
 	if err == nil {
 		return res, nil
 	}
@@ -148,26 +166,33 @@ func (m *Manager) auth(ctx context.Context, p *provider, serverURL wurl, code *s
 		if err := p.invalidate("all"); err != nil {
 			return "", err
 		}
-		return m.authInternal(ctx, p, serverURL, code)
+		return m.authInternal(ctx, p, serverURL, opt)
 	case "invalid_grant":
 		if err := p.invalidate("tokens"); err != nil {
 			return "", err
 		}
-		return m.authInternal(ctx, p, serverURL, code)
+		return m.authInternal(ctx, p, serverURL, opt)
 	}
 	return "", err
 }
 
 // discoverPRM is discoverOAuthProtectedResourceMetadata: nil on any error
 // (authInternal ignores them).
-func (m *Manager) discoverPRM(ctx context.Context, issuer wurl) *jsonx.Object {
+// metaURL is the resourceMetadataUrl a 401 named: asked alone, with no
+// fallback.
+func (m *Manager) discoverPRM(ctx context.Context, issuer wurl, metaURL string) *jsonx.Object {
 	const wk = "oauth-protected-resource"
-	pathname := strings.TrimSuffix(issuer.pathname(), "/")
-	u := issuer.at("/.well-known/" + wk + pathname)
 	hdr := [][2]string{{"MCP-Protocol-Version", protocolVersion}}
-	r := m.fetchWithCorsRetry(ctx, u.href()+issuer.search(), hdr)
-	if r == nil || r.status >= 400 && r.status < 500 && issuer.pathname() != "/" {
-		r = m.fetchWithCorsRetry(ctx, issuer.at("/.well-known/"+wk).href(), hdr)
+	var r *response
+	if metaURL != "" {
+		r = m.fetchWithCorsRetry(ctx, metaURL, hdr)
+	} else {
+		pathname := strings.TrimSuffix(issuer.pathname(), "/")
+		u := issuer.at("/.well-known/" + wk + pathname)
+		r = m.fetchWithCorsRetry(ctx, u.href()+issuer.search(), hdr)
+		if r == nil || r.status >= 400 && r.status < 500 && issuer.pathname() != "/" {
+			r = m.fetchWithCorsRetry(ctx, issuer.at("/.well-known/"+wk).href(), hdr)
+		}
 	}
 	if r == nil || !r.ok() {
 		return nil
@@ -231,8 +256,9 @@ func (m *Manager) discoverASMetadata(ctx context.Context, as wurl) (*metadata, e
 	return nil, nil
 }
 
-func (m *Manager) authInternal(ctx context.Context, p *provider, serverURL wurl, code *string) (string, error) {
-	prm := m.discoverPRM(ctx, serverURL)
+func (m *Manager) authInternal(ctx context.Context, p *provider, serverURL wurl, opt authOpts) (string, error) {
+	code := opt.code
+	prm := m.discoverPRM(ctx, serverURL, opt.metaURL)
 	var asURL wurl
 	if prm != nil {
 		if a := strs(prm.Val("authorization_servers")); len(a) > 0 {
@@ -314,8 +340,8 @@ func (m *Manager) authInternal(ctx context.Context, p *provider, serverURL wurl,
 		}
 	}
 	state := p.getState()
-	scope := ""
-	if prm != nil {
+	scope := opt.scope
+	if scope == "" && prm != nil {
 		scope = strings.Join(strs(prm.Val("scopes_supported")), " ")
 	}
 	authURL, verifier, err := m.startAuthorization(asURL, meta, ci, state, scope, resource)

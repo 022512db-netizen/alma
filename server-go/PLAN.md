@@ -24349,3 +24349,27 @@ broadcast, and a card's name from the tool model with Node's prompt.
 G152's idle by-pane reader answers from it. Node, started with
 ALMA_GO_BOARDS=1, builds no BoardService and registers no board routes.
 ALMA_NODE_BOARDS=1 leaves boards to Node.
+
+## G163: MCP OAuth refresh and 401 auth on Go
+
+G58 answered a remote MCP server's connection-time OAuth reads from
+mcp_oauth_tokens; a token to refresh (connect's refreshTokenIfNeeded) and
+the SDK's auth after a 401 still went over the bridge, so a signed-in
+server whose token was about to run out woke Node at launch
+(`wake bridge nodebridge.MCPOAuth.Prepare <- connectRemote` in native.log).
+
+- `mcpoauth.PrepareState` answers "refresh" for an expiring token with a
+  refresh token; `Manager.Refresh` runs the ported SDK auth and maps its
+  result and errors as refreshTokenIfNeeded does (refreshed / valid /
+  needs_reauth, recordError, clearError, Node's logs).
+- `Manager.ConnAuth` is handleGoOAuth's 'auth': resourceMetadataUrl (asked
+  alone, no fallback), scope, and the connection's headers on every
+  request, under the SDK's (a shared name is appended to, as Headers does).
+- Both use a provider of their own that is never interactive, as Node's
+  connections were: a REDIRECT logs "Skipping browser redirect" and throws
+  "OAuth authorization required - user must click Authorize", with no
+  pending callback. The HTTP-started flow keeps its own provider, so a
+  401 during a sign-in cannot replace its PKCE verifier. A revoke drops
+  both.
+- Left to Node: a server or metadata URL Go does not read as WHATWG does.
+  Kill switch ALMA_NODE_GEN_LAZY_MCPOAUTH_AUTH=1.

@@ -48,7 +48,7 @@ func TestG58MCPOAuthRows(t *testing.T) {
 	if n.prepares != 0 || n.tokens != 0 {
 		t.Fatalf("asked Node: %+v", *n)
 	}
-	o.Prepare(ctx, "refresh", "https://mcp.test/") // a refresh is the SDK's: Node's
+	o.Prepare(ctx, "refresh", "https://mcp.test/") // no manager: a refresh is Node's
 	o.Auth(ctx, "valid", "https://mcp.test/", nil, "", "")
 	if n.prepares != 1 || n.auths != 1 {
 		t.Fatalf("refresh / auth not Node's: %+v", *n)

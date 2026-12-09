@@ -12,11 +12,12 @@ import (
 	"github.com/yetone/alma/server-go/internal/dbrow"
 )
 
-// provider is MCPServerOAuthProvider, always in interactive mode (the Go
-// server only runs the HTTP-started flow).
+// provider is MCPServerOAuthProvider: interactive for the HTTP-started
+// flow, quiet (setInteractiveMode(false)) for a connection's (G163).
 type provider struct {
 	m        *Manager
 	serverID string
+	quiet    bool
 
 	mu              sync.Mutex // the flow's goroutine and a revoke
 	pendingVerifier string
@@ -105,6 +106,10 @@ func (p *provider) saveTokens(t *tokens) error {
 // redirect is redirectToAuthorization: the HTTP client's sink, else the
 // headless shell.openExternal (a log line).
 func (p *provider) redirect(u string) error {
+	if p.quiet {
+		log.Printf("[MCP OAuth:%s] Skipping browser redirect (non-interactive mode)", p.serverID)
+		return errors.New("OAuth authorization required - user must click Authorize")
+	}
 	ch := p.m.registerPending(p.getState(), p.serverID)
 	p.mu.Lock()
 	p.wait = ch

@@ -54,8 +54,8 @@ func tokenRow(db *sql.DB, serverID string) (at, rt string, exp float64, ok bool,
 
 // PrepareState is refreshTokenIfNeeded(serverId) where it makes no
 // request: "no_token", "valid", or "needs_reauth" for an expiring token
-// with no refresh token, with Node's logs. ok=false: the token is to be
-// refreshed (the SDK's auth, Node's), or the row is not one Go reads the
+// with no refresh token, with Node's logs; "refresh" for one to refresh
+// (Manager.Refresh, G163). ok=false: the row is not one Go reads the
 // same way.
 func PrepareState(db *sql.DB, serverID string, now time.Time) (string, bool) {
 	at, rt, exp, ok, err := tokenRow(db, serverID)
@@ -76,7 +76,7 @@ func PrepareState(db *sql.DB, serverID string, now time.Time) (string, bool) {
 		return "valid", true
 	}
 	if rt != "" {
-		return "", false
+		return "refresh", true
 	}
 	log.Printf("[MCP OAuth:%s] Token expired or expiring soon (%ss left), attempting refresh...", serverID, strconv.FormatFloat(left, 'f', -1, 64))
 	log.Printf("[MCP OAuth:%s] No refresh token available, re-authorization required", serverID)

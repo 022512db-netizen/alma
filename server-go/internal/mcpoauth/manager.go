@@ -47,20 +47,25 @@ type Manager struct {
 	Reconnect func(ctx context.Context, name string) (bool, string)
 
 	store store
+	once  sync.Once
 
 	mu        sync.Mutex
 	providers map[string]*provider
+	conn      map[string]*provider // G163: the connections' own, non-interactive
 	pending   map[string]*pending
 	flows     map[string]*flow
 	sinks     map[string]func(string)
 }
 
 func (m *Manager) init() {
-	m.store = store{db: m.DB}
-	m.providers = map[string]*provider{}
-	m.pending = map[string]*pending{}
-	m.flows = map[string]*flow{}
-	m.sinks = map[string]func(string){}
+	m.once.Do(func() {
+		m.store = store{db: m.DB}
+		m.providers = map[string]*provider{}
+		m.conn = map[string]*provider{}
+		m.pending = map[string]*pending{}
+		m.flows = map[string]*flow{}
+		m.sinks = map[string]func(string){}
+	})
 }
 
 func (m *Manager) redirectURL() string {
@@ -198,6 +203,7 @@ func (m *Manager) revoke(serverID string) error {
 	m.mu.Lock()
 	p := m.providers[serverID]
 	delete(m.providers, serverID)
+	delete(m.conn, serverID)
 	m.mu.Unlock()
 	if p != nil {
 		return p.invalidate("all")
@@ -274,7 +280,7 @@ func (retryErr) Error() string { return "retry" }
 
 func (m *Manager) runFlow(ctx context.Context, p *provider, serverURL wurl, retry bool) error {
 	p.clearPendingState()
-	res, err := m.auth(ctx, p, serverURL, nil)
+	res, err := m.auth(ctx, p, serverURL, authOpts{})
 	if err != nil {
 		return err
 	}
@@ -305,7 +311,7 @@ func (m *Manager) runFlow(ctx context.Context, p *provider, serverURL wurl, retr
 	if cb.code == nil || *cb.code == "" {
 		return errorString("No authorization code received")
 	}
-	res, err = m.auth(ctx, p, serverURL, cb.code)
+	res, err = m.auth(ctx, p, serverURL, authOpts{code: cb.code})
 	if err != nil {
 		return err
 	}

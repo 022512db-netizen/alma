@@ -46,7 +46,7 @@ func TestG58PrepareState(t *testing.T) {
 		{"forever", "valid", true, "tok-1", true},
 		{"zero", "valid", true, "tok-1", true},
 		{"later", "valid", true, "tok-1", true},
-		{"soon-refresh", "", false, "tok-1", true}, // refreshed by the SDK's auth: Node's
+		{"soon-refresh", "refresh", true, "tok-1", true}, // Manager.Refresh (G163)
 		{"soon-none", "needs_reauth", true, "tok-1", true},
 		{"gone-none", "needs_reauth", true, "tok-1", true},
 		{"text-exp", "", false, "", false},
