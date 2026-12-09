@@ -91,7 +91,7 @@ func (s *Service) suggestion(w http.ResponseWriter, r *http.Request, raw []byte,
 	analysis.Set("skillName", sug.Val("name"))
 	content, _ := sug.Val("content").(string)
 	existing, _ := sug.Val("existingPath").(string)
-	extracted := s.saveExtractedSkill(ctx, analysis, content, existing, progress)
+	extracted := s.saveExtractedSkill(ctx, analysis, content, existing, threadSkillsWorkspace(ctx, db, threadID), progress)
 	if extracted == nil {
 		httpx.Error(w, r, 500, "Could not save the skill")
 		return nil

@@ -61,21 +61,32 @@ func (s *Service) PersonalDir() (string, error) {
 	return p, nil
 }
 
-// Reload is skillsManager.refresh() (no workspace): Go's cache is reloaded
-// now and Node's is told to reload too.
-func (s *Service) Reload(ctx context.Context) error {
+// Reload is skillsManager.refresh(workspacePath || undefined): Go's cache
+// is reloaded now and Node's is told to reload too. The workspace is the
+// chat's, so a skill saved into its .alma/skills is in the reloaded cache
+// (Discord: cgyy — a refresh without it lost every project skill, and an
+// update to one failed with "Saved skill not found after refresh").
+func (s *Service) Reload(ctx context.Context, workspacePath string) error {
 	db := s.db()
 	if db == nil {
 		return errNoDB
 	}
+	ws := wsKey{}
+	if workspacePath != "" {
+		ws = wsKey{kind: 2, s: workspacePath}
+	}
 	s.mu.Lock()
-	_, err := s.load(ctx, db, wsKey{}, true)
+	_, err := s.load(ctx, db, ws, true)
 	s.mu.Unlock()
 	if err != nil {
 		return err
 	}
+	rf := jsonx.NewObject()
+	if workspacePath != "" {
+		rf.Set("workspacePath", workspacePath)
+	}
 	e := jsonx.NewObject()
-	e.Set("refresh", jsonx.NewObject())
+	e.Set("refresh", rf)
 	c, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	s.idleIndex(c, e)

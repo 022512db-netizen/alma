@@ -25788,7 +25788,8 @@ Do NOT include any explanation, just output the title directly.${custom ? `\n\nT
             }
 
             // Phase 4: Save skill
-            const extracted = await saveExtractedSkill(analysis.skillName, skillContent, existingSkillPath, onProgress);
+            const skillWs = thread?.workspaceId ? databaseService.getWorkspaceById(thread.workspaceId)?.path : undefined;
+            const extracted = await saveExtractedSkill(analysis.skillName, skillContent, existingSkillPath, onProgress, skillWs || undefined);
 
             if (extracted) {
                 const duration = ((performance.now() - startTime) / 1000).toFixed(2);

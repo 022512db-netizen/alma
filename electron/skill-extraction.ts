@@ -306,7 +306,10 @@ export async function saveExtractedSkill(
     skillName: string,
     skillContent: string,
     existingSkillPath?: string,
-    onProgress?: (progress: SkillExtractionProgress) => void
+    onProgress?: (progress: SkillExtractionProgress) => void,
+    // The chat's workspace: a skill saved into its .alma/skills is only in
+    // a refresh that scans it (Discord: cgyy).
+    workspacePath?: string
 ): Promise<ExtractedSkill | null> {
     onProgress?.({
         stage: 'saving',
@@ -342,7 +345,7 @@ export async function saveExtractedSkill(
         console.log(`[SkillExtraction] ${action} skill at: ${skillFilePath}`);
 
         // Refresh skills manager to pick up the new/updated skill
-        await skillsManager.refresh();
+        await skillsManager.refresh(workspacePath || undefined);
 
         // Find the skill by path to get its ID
         const allSkills = skillsManager.getAllSkills();
@@ -354,7 +357,7 @@ export async function saveExtractedSkill(
             console.error('[SkillExtraction] Saved skill not found after refresh');
             if (action === 'created') fs.rmSync(skillDir, { recursive: true, force: true });
             else if (previous !== null) fs.writeFileSync(skillFilePath, previous, 'utf-8');
-            await skillsManager.refresh();
+            await skillsManager.refresh(workspacePath || undefined);
             return null;
         }
 

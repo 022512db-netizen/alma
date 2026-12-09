@@ -159,7 +159,7 @@ func (s *Service) extractSkill(ctx context.Context, threadID, messageID string, 
 	}
 
 	// Phase 4: the save.
-	extracted := s.saveExtractedSkill(ctx, analysis, content, existingPath, progress)
+	extracted := s.saveExtractedSkill(ctx, analysis, content, existingPath, threadSkillsWorkspace(ctx, db, threadID), progress)
 	if extracted == nil {
 		stamp()
 		return nil
@@ -536,7 +536,7 @@ func nodeJoin(dir, name string) string {
 
 // saveExtractedSkill is skill-extraction.ts's: the extractedSkill object,
 // or nil where Node returns null.
-func (s *Service) saveExtractedSkill(ctx context.Context, analysis *jsonx.Object, content, existingPath string, progress func(string, string, *jsonx.Object)) *jsonx.Object {
+func (s *Service) saveExtractedSkill(ctx context.Context, analysis *jsonx.Object, content, existingPath, workspacePath string, progress func(string, string, *jsonx.Object)) *jsonx.Object {
 	progress("saving", "Saving skill: "+tmpl(analysis, "skillName")+"...", nil)
 	fail := func(err any) *jsonx.Object {
 		log.Printf("[SkillExtraction] Failed to save skill: %v", err)
@@ -575,7 +575,7 @@ func (s *Service) saveExtractedSkill(ctx context.Context, analysis *jsonx.Object
 		return fail(err)
 	}
 	log.Printf("[SkillExtraction] %s skill at: %s", action, file)
-	if err := s.Skills.Reload(ctx); err != nil {
+	if err := s.Skills.Reload(ctx, workspacePath); err != nil {
 		return fail(err)
 	}
 	_, sorted, err := s.Skills.Cache(ctx)
@@ -584,7 +584,7 @@ func (s *Service) saveExtractedSkill(ctx context.Context, analysis *jsonx.Object
 	}
 	var saved *jsonx.Object
 	for _, sk := range sorted {
-		if sk.Val("path") == dir {
+		if p, _ := sk.Val("path").(string); p == dir || (p != "" && samePath(p, dir)) {
 			saved = sk
 			break
 		}
@@ -598,7 +598,7 @@ func (s *Service) saveExtractedSkill(ctx context.Context, analysis *jsonx.Object
 		} else if previous != nil {
 			_ = os.WriteFile(file, previous, 0o666)
 		}
-		_ = s.Skills.Reload(ctx)
+		_ = s.Skills.Reload(ctx, workspacePath)
 		return nil
 	}
 	out := jsonx.NewObject()
@@ -615,6 +615,33 @@ func (s *Service) saveExtractedSkill(ctx context.Context, analysis *jsonx.Object
 	}
 	progress("done", msg, out)
 	return out
+}
+
+// samePath: two spellings of one folder (a trailing separator, "/" against
+// "\\" or a drive letter's case on Windows).
+func samePath(a, b string) bool {
+	a, b = filepath.Clean(a), filepath.Clean(b)
+	if a == b {
+		return true
+	}
+	if filepath.Separator == '\\' {
+		return strings.EqualFold(a, b)
+	}
+	return false
+}
+
+// threadSkillsWorkspace is the chat's workspace folder, which its turns
+// load project skills from (prepareTurn's workspacePath); "" for none.
+func threadSkillsWorkspace(ctx context.Context, db *sql.DB, threadID string) string {
+	if db == nil || threadID == "" {
+		return ""
+	}
+	var p sql.NullString
+	err := db.QueryRowContext(ctx, `SELECT w."path" FROM "chat_threads" t JOIN "workspaces" w ON w."id" = t."workspace_id" WHERE t."id" = ? LIMIT 1`, threadID).Scan(&p)
+	if err != nil || !p.Valid {
+		return ""
+	}
+	return p.String
 }
 
 func exists(p string) bool {
