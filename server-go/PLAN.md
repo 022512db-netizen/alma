@@ -23244,3 +23244,16 @@ open again. ResumableAgentOf is resumableAgentOf. Golden-tested against the
 real HerdrArchive (archive.golden.test.ts, 19 cases: files bad and odd,
 settings edges, ids with Math.random answering, the file Node writes, byte
 for byte). Next: the hub listener's noteUse on top of it.
+
+## G92: the record of panes in use, and noteUse, in Go (herdr)
+
+`internal/herdr/paneuse.go` (PaneUse) is what index.ts keeps of who uses
+which pane: lastUsed (used), typedAt (typed, TYPED_QUIT_MS), terminalViews
+(viewingTerminal, atTerminal), viewers (viewing) and closing, with NoteUse
+for each snapshot: working, blocked, focused and viewed panes are in use
+now; lastUsed, typedAt and writtenAt (LastActive.Prune) of panes gone are
+dropped; sleeping chats whose pane has been gone over five minutes go
+(SleepCalls.PruneSleep); an archived chat whose session is open again
+(resumableAgentOf, not a closing pane) leaves the archive and
+ArchiveChanged runs. Golden-tested against a real HerdrService with its own
+archive and sleep store (paneuse.golden.test.ts, 11 cases).

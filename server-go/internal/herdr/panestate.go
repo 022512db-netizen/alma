@@ -248,6 +248,17 @@ type lastWrite struct {
 	key         any
 }
 
+// Prune forgets the panes ids doesn't have (noteUse's writtenAt).
+func (l *LastActive) Prune(ids map[string]bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for id := range l.written {
+		if !ids[id] {
+			delete(l.written, id)
+		}
+	}
+}
+
 // Minute is lastActiveMinute (ok false for undefined).
 func (l *LastActive) Minute(paneID string) (float64, bool) {
 	now := l.Now()
