@@ -22,7 +22,7 @@ import (
 
 // G193b: the cloud speech provider picked in Settings → Speech Input
 // transcribes Telegram voice notes in Go; a failure falls back as Node's
-// does, and Qwen stays Node's. No provider is reached: the fetch is
+// does, and a key list stays Node's. No provider is reached: the fetch is
 // fake and the keys made up.
 func TestG193bCloudVoice(t *testing.T) {
 	home := t.TempDir()
@@ -185,8 +185,8 @@ func TestG193bCloudVoice(t *testing.T) {
 	}
 	mu.Unlock()
 
-	// Qwen is Node's, the whole call.
-	set(`{"telegram":{"enabled":true,"botToken":"tok1"},"whisper":{"provider":"dashscope"},"speechProviders":{"dashscope":{"apiKey":"ds-fake"}}}`)
+	// A key list (Node's key rotation) is Node's, the whole call.
+	set(`{"telegram":{"enabled":true,"botToken":"tok1"},"whisper":{"provider":"dashscope"},"speechProviders":{"dashscope":{"apiKey":"ds-fake1,ds-fake2"}}}`)
 	n0, w0 := counts()
 	b.groupVoice(-100, audio, "Amy", 6)
 	_, _ = b.transcribe("f1")

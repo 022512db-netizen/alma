@@ -35,14 +35,17 @@ type Service struct {
 	DB func() *sql.DB
 	// Resolve is network.proxy "system" (nil = direct).
 	Resolve func(ctx context.Context, target string) (string, error)
-	// Fetch, Sleep, Now and DoubaoOpen are test seams (nil = the real
+	// Fetch, Sleep, Now, DoubaoOpen and DashscopeOpen are test seams (nil = the real
 	// ones).
-	Fetch      Fetch
-	Sleep      func(time.Duration)
-	Now        func() time.Time
-	DoubaoOpen DoubaoOpener
-	// doubaoTimeout is the streaming recognizer's 30 s (0 = that).
-	doubaoTimeout time.Duration
+	Fetch         Fetch
+	Sleep         func(time.Duration)
+	Now           func() time.Time
+	DoubaoOpen    DoubaoOpener
+	DashscopeOpen DashscopeOpener
+	// doubaoTimeout is the streaming recognizer's 30 s, dashscopeTimeout
+	// a DashScope socket session's 60 s (0 = that).
+	doubaoTimeout    time.Duration
+	dashscopeTimeout time.Duration
 }
 
 // Register adds POST /api/speech/transcribe and POST /api/speech/test.
@@ -62,6 +65,13 @@ func (s *Service) client() *client {
 	c := &client{fetch: s.Fetch, sleep: s.Sleep, now: s.Now, pollEvery: 500 * time.Millisecond, timeout: 120 * time.Second, open: s.DoubaoOpen, streamTimeout: s.doubaoTimeout}
 	if c.open == nil {
 		c.open = s.dialDoubao
+	}
+	c.dsOpen, c.dsTimeout = s.DashscopeOpen, s.dashscopeTimeout
+	if c.dsOpen == nil {
+		c.dsOpen = s.dialDashscope
+	}
+	if c.dsTimeout == 0 {
+		c.dsTimeout = 60 * time.Second
 	}
 	if c.streamTimeout == 0 {
 		c.streamTimeout = 30 * time.Second
@@ -123,7 +133,7 @@ func requestLanguage(settings any, given *string) string {
 
 // run is transcribeCloud's dispatch once the provider is known.
 func (s *Service) run(ctx context.Context, id string, cfg *Config, req *Request) (*Result, error) {
-	if id == "dashscope" || hasKeyList(cfg.APIKey) {
+	if hasKeyList(cfg.APIKey) {
 		return nil, errDefer
 	}
 	c := s.client()
@@ -142,6 +152,8 @@ func (s *Service) run(ctx context.Context, id string, cfg *Config, req *Request)
 		out, err = c.mimo(ctx, cfg, req)
 	case "doubao":
 		out, err = c.doubao(ctx, cfg, req)
+	case "dashscope":
+		out, err = c.dashscope(ctx, cfg, req)
 	default:
 		return nil, errDefer
 	}

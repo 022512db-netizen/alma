@@ -24804,3 +24804,23 @@ socket is dialled through the network settings' proxy and CA
 Test connection appends the hint naming the two Volcengine services. A WAV
 only Node reads still hands the request to Node before anything is sent;
 Qwen (DashScope) and several keys in one field stay Node's.
+
+## G195
+
+Qwen (Alibaba Cloud DashScope) speech input in Go (dashscope.ts,
+dashscope-ws.ts), for the routes and the bots alike, every route the model
+picks: qwen3-asr-flash and its kin on the multimodal endpoint with the
+recording as a data URI; qwen-audio-3.x-asr-flash there with input_audio
+and a format (a 16-bit WAV as 16 kHz mono), through DashScope's temporary
+storage (getPolicy + an OSS form upload, oss:// with
+X-DashScope-OssResourceResolve) when the inline recording is refused;
+Paraformer / Fun-ASR real-time over the inference socket (run-task, 100 ms
+binary packets, finish-task, sentences by id or start time);
+qwen3-asr-flash-realtime over the realtime socket (session.update, base64
+appends, commit, finish); and the file models (paraformer-v2, fun-asr,
+*-filetrans) as an async task polled each second for up to 120 s, the
+result file read without the key. The cn and intl regions both. Sockets
+share Doubao's dial (network settings' proxy and CA, 10 s handshake); a
+session answers within 60 s. Only several keys in one field (Node's key
+rotation) still hand a request to Node; cloud read-aloud (TTS) is still
+Node's.

@@ -2,10 +2,10 @@
 // electron/speech's transcribeCloud and testSpeechInput, and the routes
 // over them, POST /api/speech/transcribe and POST /api/speech/test.
 //
-// Deepgram, Soniox, AssemblyAI, Gladia, Xiaomi MiMo and Doubao (G194) are
-// ported. Qwen (DashScope) speaks WebSockets and keeps per-key state in
-// Node, so a request for it is Node's, as is anything Go would have to
-// answer after it can no longer hand the request over.
+// Deepgram, Soniox, AssemblyAI, Gladia, Xiaomi MiMo, Doubao (G194) and
+// Qwen on DashScope (G195) are ported. A key list (Node's key rotation)
+// is Node's, as is anything Go would have to answer after it can no
+// longer hand the request over.
 package cloudstt
 
 import (
@@ -245,6 +245,9 @@ type client struct {
 	// streamTimeout.
 	open          DoubaoOpener
 	streamTimeout time.Duration
+	// dsOpen dials a DashScope socket; a session ends within dsTimeout.
+	dsOpen    DashscopeOpener
+	dsTimeout time.Duration
 }
 
 // do is one request. ErrUnportedFetch before anything went out defers the

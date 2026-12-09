@@ -394,18 +394,33 @@ func (w wsSocket) Write(ctx context.Context, data []byte) error {
 }
 
 func (w wsSocket) Read(ctx context.Context) ([]byte, error) {
-	_, b, err := w.c.Read(ctx)
-	if err != nil && ctx.Err() == nil && (websocket.CloseStatus(err) != -1 || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)) {
-		return nil, errSocketClosed
-	}
+	_, b, err := w.Read2(ctx)
 	return b, err
+}
+
+// Read2 is one message and its type; a close is errSocketClosed.
+func (w wsSocket) Read2(ctx context.Context) (websocket.MessageType, []byte, error) {
+	t, b, err := w.c.Read(ctx)
+	if err != nil && ctx.Err() == nil && (websocket.CloseStatus(err) != -1 || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)) {
+		return t, nil, errSocketClosed
+	}
+	return t, b, err
 }
 
 func (w wsSocket) Close() { go func() { _ = w.c.Close(websocket.StatusNormalClosure, "") }() }
 
-// dialDoubao is openDoubaoSocket: the network settings' proxy and CA,
-// a 10-second handshake.
+// dialDoubao is openDoubaoSocket.
 func (s *Service) dialDoubao(ctx context.Context, url string, headers []providers.Header) (DoubaoSocket, error) {
+	conn, err := s.dialWS(ctx, url, headers)
+	if err != nil {
+		return nil, err
+	}
+	return wsSocket{conn}, nil
+}
+
+// dialWS opens a provider socket as Node's ws does here: the network
+// settings' proxy and CA, a 10-second handshake.
+func (s *Service) dialWS(ctx context.Context, url string, headers []providers.Header) (*websocket.Conn, error) {
 	h := http.Header{}
 	for _, x := range headers {
 		h.Set(x.Name, x.Value)
@@ -427,7 +442,7 @@ func (s *Service) dialDoubao(ctx context.Context, url string, headers []provider
 		return nil, err
 	}
 	conn.SetReadLimit(64 << 20)
-	return wsSocket{conn}, nil
+	return conn, nil
 }
 
 // doubaoStream is doubaoStreamTranscribe: the resources given, or each
