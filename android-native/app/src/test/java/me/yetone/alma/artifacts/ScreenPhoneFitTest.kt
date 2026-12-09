@@ -193,4 +193,16 @@ class ScreenPhoneFitTest {
         assertEquals(ScreenPhoneFit.Ask(Size(606f, 684f)), f.ask(on = true, offered = true, size = ScreenFitSize.Balanced))
         assertNull(f.ask(on = true, offered = true, size = ScreenFitSize.Balanced))
     }
+
+    /** The `?fit=` a new socket asks with before its stage has said its room:
+     *  the room last noted in a window of the same size, never another's. */
+    @Test fun remembersTheStageRoomPerWindowSize() {
+        val window = androidx.compose.ui.unit.IntSize(411, 914)
+        assertEquals(Size(395f, 800f), parseFitCanvas("395x800@411x914", window))
+        // Turned, or another window (split screen): not this room.
+        assertNull(parseFitCanvas("395x800@914x411", window))
+        assertNull(parseFitCanvas(null, window))
+        assertNull(parseFitCanvas("garbage", window))
+        assertNull(parseFitCanvas("20x800@411x914", window))
+    }
 }

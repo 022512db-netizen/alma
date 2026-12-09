@@ -213,4 +213,19 @@ final class ScreenPhoneFitTests: XCTestCase {
         XCTAssertEqual(f.ask(on: true, offered: true, size: .balanced), .some(CGSize(width: 606, height: 684)))
         XCTAssertNil(f.ask(on: true, offered: true, size: .balanced))
     }
+
+    /// The `?fit=` a new socket asks with before its stage has said its room:
+    /// the room last noted in a window of the same size, never another's.
+    @MainActor func testRemembersTheStageRoomPerWindowSize() {
+        let d = UserDefaults(suiteName: "ScreenPhoneFitTests.remember")!
+        d.removePersistentDomain(forName: "ScreenPhoneFitTests.remember")
+        let window = CGSize(width: 402, height: 874)
+        XCTAssertNil(ScreenLiveModel.rememberedCanvas(window: window, in: d))
+        ScreenLiveModel.rememberCanvas(CGSize(width: 358, height: 806), window: window, in: d)
+        XCTAssertEqual(ScreenLiveModel.rememberedCanvas(window: window, in: d), CGSize(width: 358, height: 806))
+        // Turned, or another window (split view, iPad): not this room.
+        XCTAssertNil(ScreenLiveModel.rememberedCanvas(window: CGSize(width: 874, height: 402), in: d))
+        d.set("garbage", forKey: "screen.fitPhoneCanvas")
+        XCTAssertNil(ScreenLiveModel.rememberedCanvas(window: window, in: d))
+    }
 }
