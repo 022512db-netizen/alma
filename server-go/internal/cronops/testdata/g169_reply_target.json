@@ -1,0 +1,8203 @@
+{
+  "targets": [
+    {
+      "name": "plain",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "first ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer one"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "second ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a2",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer two"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {},
+      "out": {
+        "messageId": "u2",
+        "threadId": "thread-1",
+        "role": "user",
+        "excerpt": "second ask"
+      }
+    },
+    {
+      "name": "plain",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "first ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer one"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "second ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a2",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer two"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "always": true
+      },
+      "out": {
+        "messageId": "u2",
+        "threadId": "thread-1",
+        "role": "user",
+        "excerpt": "second ask"
+      }
+    },
+    {
+      "name": "plain",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "first ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer one"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "second ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a2",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer two"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "before": "a2"
+      },
+      "out": null
+    },
+    {
+      "name": "plain",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "first ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer one"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "second ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a2",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer two"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "before": "a2",
+        "always": true
+      },
+      "out": {
+        "messageId": "u2",
+        "threadId": "thread-1",
+        "role": "user",
+        "excerpt": "second ask"
+      }
+    },
+    {
+      "name": "plain",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "first ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer one"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "second ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a2",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer two"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "before": "a1"
+      },
+      "out": null
+    },
+    {
+      "name": "plain",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "first ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer one"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "second ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a2",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer two"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "before": "a1",
+        "always": true
+      },
+      "out": {
+        "messageId": "u1",
+        "threadId": "thread-1",
+        "role": "user",
+        "excerpt": "first ask"
+      }
+    },
+    {
+      "name": "plain",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "first ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer one"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "second ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a2",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer two"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "before": "u2",
+        "always": true
+      },
+      "out": {
+        "messageId": "u1",
+        "threadId": "thread-1",
+        "role": "user",
+        "excerpt": "first ask"
+      }
+    },
+    {
+      "name": "plain",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "first ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer one"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "second ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a2",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer two"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "before": "missing",
+        "always": true
+      },
+      "out": {
+        "messageId": "u2",
+        "threadId": "thread-1",
+        "role": "user",
+        "excerpt": "second ask"
+      }
+    },
+    {
+      "name": "plain",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "first ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer one"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "second ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a2",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer two"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "to": "u1"
+      },
+      "out": {
+        "messageId": "u1",
+        "threadId": "thread-1",
+        "role": "user",
+        "excerpt": "first ask"
+      }
+    },
+    {
+      "name": "plain",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "first ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer one"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "second ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a2",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer two"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "to": "u1",
+        "always": true
+      },
+      "out": {
+        "messageId": "u1",
+        "threadId": "thread-1",
+        "role": "user",
+        "excerpt": "first ask"
+      }
+    },
+    {
+      "name": "plain",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "first ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer one"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "second ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a2",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer two"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "to": "u2",
+        "always": true
+      },
+      "out": {
+        "messageId": "u2",
+        "threadId": "thread-1",
+        "role": "user",
+        "excerpt": "second ask"
+      }
+    },
+    {
+      "name": "plain",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "first ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer one"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "second ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a2",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer two"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "to": "a1",
+        "always": true
+      },
+      "out": null
+    },
+    {
+      "name": "plain",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "first ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer one"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "second ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a2",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer two"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "to": "missing",
+        "always": true
+      },
+      "out": null
+    },
+    {
+      "name": "plain",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "first ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer one"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "second ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a2",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer two"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "to": "u2",
+        "before": "u2",
+        "always": true
+      },
+      "out": null
+    },
+    {
+      "name": "plain",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "first ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer one"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "second ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a2",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer two"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "to": "u1",
+        "before": "a1"
+      },
+      "out": null
+    },
+    {
+      "name": "plain",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "first ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer one"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "second ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a2",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer two"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "to": "u1",
+        "before": "a1",
+        "always": true
+      },
+      "out": {
+        "messageId": "u1",
+        "threadId": "thread-1",
+        "role": "user",
+        "excerpt": "first ask"
+      }
+    },
+    {
+      "name": "plain",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "first ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer one"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "second ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a2",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer two"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "to": "n1",
+        "always": true
+      },
+      "out": null
+    },
+    {
+      "name": "plain",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "first ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer one"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "second ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a2",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer two"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "to": "u2",
+        "before": "missing",
+        "always": true
+      },
+      "out": {
+        "messageId": "u2",
+        "threadId": "thread-1",
+        "role": "user",
+        "excerpt": "second ask"
+      }
+    },
+    {
+      "name": "tail",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "first ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer one"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. **bold** `code` <quote>old</quote> @[Ann](alma://user/1) done"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {},
+      "out": null
+    },
+    {
+      "name": "tail",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "first ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer one"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. **bold** `code` <quote>old</quote> @[Ann](alma://user/1) done"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "always": true
+      },
+      "out": {
+        "messageId": "u2",
+        "threadId": "thread-1",
+        "role": "user",
+        "excerpt": "Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page.…"
+      }
+    },
+    {
+      "name": "tail",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "first ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer one"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. **bold** `code` <quote>old</quote> @[Ann](alma://user/1) done"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "before": "a2"
+      },
+      "out": null
+    },
+    {
+      "name": "tail",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "first ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer one"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. **bold** `code` <quote>old</quote> @[Ann](alma://user/1) done"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "before": "a2",
+        "always": true
+      },
+      "out": {
+        "messageId": "u2",
+        "threadId": "thread-1",
+        "role": "user",
+        "excerpt": "Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page.…"
+      }
+    },
+    {
+      "name": "tail",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "first ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer one"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. **bold** `code` <quote>old</quote> @[Ann](alma://user/1) done"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "before": "a1"
+      },
+      "out": null
+    },
+    {
+      "name": "tail",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "first ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer one"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. **bold** `code` <quote>old</quote> @[Ann](alma://user/1) done"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "before": "a1",
+        "always": true
+      },
+      "out": {
+        "messageId": "u1",
+        "threadId": "thread-1",
+        "role": "user",
+        "excerpt": "first ask"
+      }
+    },
+    {
+      "name": "tail",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "first ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer one"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. **bold** `code` <quote>old</quote> @[Ann](alma://user/1) done"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "before": "u2",
+        "always": true
+      },
+      "out": {
+        "messageId": "u1",
+        "threadId": "thread-1",
+        "role": "user",
+        "excerpt": "first ask"
+      }
+    },
+    {
+      "name": "tail",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "first ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer one"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. **bold** `code` <quote>old</quote> @[Ann](alma://user/1) done"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "before": "missing",
+        "always": true
+      },
+      "out": {
+        "messageId": "u2",
+        "threadId": "thread-1",
+        "role": "user",
+        "excerpt": "Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page.…"
+      }
+    },
+    {
+      "name": "tail",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "first ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer one"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. **bold** `code` <quote>old</quote> @[Ann](alma://user/1) done"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "to": "u1"
+      },
+      "out": {
+        "messageId": "u1",
+        "threadId": "thread-1",
+        "role": "user",
+        "excerpt": "first ask"
+      }
+    },
+    {
+      "name": "tail",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "first ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer one"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. **bold** `code` <quote>old</quote> @[Ann](alma://user/1) done"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "to": "u1",
+        "always": true
+      },
+      "out": {
+        "messageId": "u1",
+        "threadId": "thread-1",
+        "role": "user",
+        "excerpt": "first ask"
+      }
+    },
+    {
+      "name": "tail",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "first ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer one"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. **bold** `code` <quote>old</quote> @[Ann](alma://user/1) done"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "to": "u2",
+        "always": true
+      },
+      "out": {
+        "messageId": "u2",
+        "threadId": "thread-1",
+        "role": "user",
+        "excerpt": "Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page.…"
+      }
+    },
+    {
+      "name": "tail",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "first ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer one"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. **bold** `code` <quote>old</quote> @[Ann](alma://user/1) done"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "to": "a1",
+        "always": true
+      },
+      "out": null
+    },
+    {
+      "name": "tail",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "first ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer one"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. **bold** `code` <quote>old</quote> @[Ann](alma://user/1) done"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "to": "missing",
+        "always": true
+      },
+      "out": null
+    },
+    {
+      "name": "tail",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "first ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer one"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. **bold** `code` <quote>old</quote> @[Ann](alma://user/1) done"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "to": "u2",
+        "before": "u2",
+        "always": true
+      },
+      "out": null
+    },
+    {
+      "name": "tail",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "first ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer one"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. **bold** `code` <quote>old</quote> @[Ann](alma://user/1) done"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "to": "u1",
+        "before": "a1"
+      },
+      "out": null
+    },
+    {
+      "name": "tail",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "first ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer one"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. **bold** `code` <quote>old</quote> @[Ann](alma://user/1) done"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "to": "u1",
+        "before": "a1",
+        "always": true
+      },
+      "out": {
+        "messageId": "u1",
+        "threadId": "thread-1",
+        "role": "user",
+        "excerpt": "first ask"
+      }
+    },
+    {
+      "name": "tail",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "first ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer one"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. **bold** `code` <quote>old</quote> @[Ann](alma://user/1) done"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "to": "n1",
+        "always": true
+      },
+      "out": null
+    },
+    {
+      "name": "tail",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "first ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer one"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. **bold** `code` <quote>old</quote> @[Ann](alma://user/1) done"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "to": "u2",
+        "before": "missing",
+        "always": true
+      },
+      "out": {
+        "messageId": "u2",
+        "threadId": "thread-1",
+        "role": "user",
+        "excerpt": "Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page.…"
+      }
+    },
+    {
+      "name": "apart",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "main ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "side question"
+              }
+            ]
+          },
+          "metadata": {
+            "personalBusy": true
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u3",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "dispatched job"
+              }
+            ]
+          },
+          "metadata": {
+            "personalDispatch": "run-1"
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {},
+      "out": {
+        "messageId": "u1",
+        "threadId": "thread-1",
+        "role": "user",
+        "excerpt": "main ask"
+      }
+    },
+    {
+      "name": "apart",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "main ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "side question"
+              }
+            ]
+          },
+          "metadata": {
+            "personalBusy": true
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u3",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "dispatched job"
+              }
+            ]
+          },
+          "metadata": {
+            "personalDispatch": "run-1"
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "always": true
+      },
+      "out": {
+        "messageId": "u1",
+        "threadId": "thread-1",
+        "role": "user",
+        "excerpt": "main ask"
+      }
+    },
+    {
+      "name": "apart",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "main ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "side question"
+              }
+            ]
+          },
+          "metadata": {
+            "personalBusy": true
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u3",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "dispatched job"
+              }
+            ]
+          },
+          "metadata": {
+            "personalDispatch": "run-1"
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "before": "a2"
+      },
+      "out": {
+        "messageId": "u1",
+        "threadId": "thread-1",
+        "role": "user",
+        "excerpt": "main ask"
+      }
+    },
+    {
+      "name": "apart",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "main ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "side question"
+              }
+            ]
+          },
+          "metadata": {
+            "personalBusy": true
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u3",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "dispatched job"
+              }
+            ]
+          },
+          "metadata": {
+            "personalDispatch": "run-1"
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "before": "a2",
+        "always": true
+      },
+      "out": {
+        "messageId": "u1",
+        "threadId": "thread-1",
+        "role": "user",
+        "excerpt": "main ask"
+      }
+    },
+    {
+      "name": "apart",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "main ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "side question"
+              }
+            ]
+          },
+          "metadata": {
+            "personalBusy": true
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u3",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "dispatched job"
+              }
+            ]
+          },
+          "metadata": {
+            "personalDispatch": "run-1"
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "before": "a1"
+      },
+      "out": {
+        "messageId": "u1",
+        "threadId": "thread-1",
+        "role": "user",
+        "excerpt": "main ask"
+      }
+    },
+    {
+      "name": "apart",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "main ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "side question"
+              }
+            ]
+          },
+          "metadata": {
+            "personalBusy": true
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u3",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "dispatched job"
+              }
+            ]
+          },
+          "metadata": {
+            "personalDispatch": "run-1"
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "before": "a1",
+        "always": true
+      },
+      "out": {
+        "messageId": "u1",
+        "threadId": "thread-1",
+        "role": "user",
+        "excerpt": "main ask"
+      }
+    },
+    {
+      "name": "apart",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "main ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "side question"
+              }
+            ]
+          },
+          "metadata": {
+            "personalBusy": true
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u3",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "dispatched job"
+              }
+            ]
+          },
+          "metadata": {
+            "personalDispatch": "run-1"
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "before": "u2",
+        "always": true
+      },
+      "out": {
+        "messageId": "u1",
+        "threadId": "thread-1",
+        "role": "user",
+        "excerpt": "main ask"
+      }
+    },
+    {
+      "name": "apart",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "main ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "side question"
+              }
+            ]
+          },
+          "metadata": {
+            "personalBusy": true
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u3",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "dispatched job"
+              }
+            ]
+          },
+          "metadata": {
+            "personalDispatch": "run-1"
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "before": "missing",
+        "always": true
+      },
+      "out": {
+        "messageId": "u1",
+        "threadId": "thread-1",
+        "role": "user",
+        "excerpt": "main ask"
+      }
+    },
+    {
+      "name": "apart",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "main ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "side question"
+              }
+            ]
+          },
+          "metadata": {
+            "personalBusy": true
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u3",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "dispatched job"
+              }
+            ]
+          },
+          "metadata": {
+            "personalDispatch": "run-1"
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "to": "u1"
+      },
+      "out": {
+        "messageId": "u1",
+        "threadId": "thread-1",
+        "role": "user",
+        "excerpt": "main ask"
+      }
+    },
+    {
+      "name": "apart",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "main ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "side question"
+              }
+            ]
+          },
+          "metadata": {
+            "personalBusy": true
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u3",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "dispatched job"
+              }
+            ]
+          },
+          "metadata": {
+            "personalDispatch": "run-1"
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "to": "u1",
+        "always": true
+      },
+      "out": {
+        "messageId": "u1",
+        "threadId": "thread-1",
+        "role": "user",
+        "excerpt": "main ask"
+      }
+    },
+    {
+      "name": "apart",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "main ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "side question"
+              }
+            ]
+          },
+          "metadata": {
+            "personalBusy": true
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u3",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "dispatched job"
+              }
+            ]
+          },
+          "metadata": {
+            "personalDispatch": "run-1"
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "to": "u2",
+        "always": true
+      },
+      "out": {
+        "messageId": "u2",
+        "threadId": "thread-1",
+        "role": "user",
+        "excerpt": "side question"
+      }
+    },
+    {
+      "name": "apart",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "main ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "side question"
+              }
+            ]
+          },
+          "metadata": {
+            "personalBusy": true
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u3",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "dispatched job"
+              }
+            ]
+          },
+          "metadata": {
+            "personalDispatch": "run-1"
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "to": "a1",
+        "always": true
+      },
+      "out": null
+    },
+    {
+      "name": "apart",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "main ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "side question"
+              }
+            ]
+          },
+          "metadata": {
+            "personalBusy": true
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u3",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "dispatched job"
+              }
+            ]
+          },
+          "metadata": {
+            "personalDispatch": "run-1"
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "to": "missing",
+        "always": true
+      },
+      "out": null
+    },
+    {
+      "name": "apart",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "main ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "side question"
+              }
+            ]
+          },
+          "metadata": {
+            "personalBusy": true
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u3",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "dispatched job"
+              }
+            ]
+          },
+          "metadata": {
+            "personalDispatch": "run-1"
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "to": "u2",
+        "before": "u2",
+        "always": true
+      },
+      "out": null
+    },
+    {
+      "name": "apart",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "main ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "side question"
+              }
+            ]
+          },
+          "metadata": {
+            "personalBusy": true
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u3",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "dispatched job"
+              }
+            ]
+          },
+          "metadata": {
+            "personalDispatch": "run-1"
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "to": "u1",
+        "before": "a1"
+      },
+      "out": {
+        "messageId": "u1",
+        "threadId": "thread-1",
+        "role": "user",
+        "excerpt": "main ask"
+      }
+    },
+    {
+      "name": "apart",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "main ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "side question"
+              }
+            ]
+          },
+          "metadata": {
+            "personalBusy": true
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u3",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "dispatched job"
+              }
+            ]
+          },
+          "metadata": {
+            "personalDispatch": "run-1"
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "to": "u1",
+        "before": "a1",
+        "always": true
+      },
+      "out": {
+        "messageId": "u1",
+        "threadId": "thread-1",
+        "role": "user",
+        "excerpt": "main ask"
+      }
+    },
+    {
+      "name": "apart",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "main ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "side question"
+              }
+            ]
+          },
+          "metadata": {
+            "personalBusy": true
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u3",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "dispatched job"
+              }
+            ]
+          },
+          "metadata": {
+            "personalDispatch": "run-1"
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "to": "n1",
+        "always": true
+      },
+      "out": null
+    },
+    {
+      "name": "apart",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "main ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "side question"
+              }
+            ]
+          },
+          "metadata": {
+            "personalBusy": true
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u3",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "dispatched job"
+              }
+            ]
+          },
+          "metadata": {
+            "personalDispatch": "run-1"
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "to": "u2",
+        "before": "missing",
+        "always": true
+      },
+      "out": {
+        "messageId": "u2",
+        "threadId": "thread-1",
+        "role": "user",
+        "excerpt": "side question"
+      }
+    },
+    {
+      "name": "system",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "real ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "n1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "keep going"
+              }
+            ]
+          },
+          "metadata": {
+            "personalNudge": true
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "s1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "[System Event - CronJob] tick"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "s2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "[The user approved request 7] go"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "r1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "run prompt"
+              }
+            ]
+          },
+          "metadata": {
+            "personalRunId": "r"
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "p1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "approval"
+              }
+            ]
+          },
+          "metadata": {
+            "personalApprovalId": "p"
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {},
+      "out": {
+        "messageId": "u1",
+        "threadId": "thread-1",
+        "role": "user",
+        "excerpt": "real ask"
+      }
+    },
+    {
+      "name": "system",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "real ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "n1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "keep going"
+              }
+            ]
+          },
+          "metadata": {
+            "personalNudge": true
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "s1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "[System Event - CronJob] tick"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "s2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "[The user approved request 7] go"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "r1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "run prompt"
+              }
+            ]
+          },
+          "metadata": {
+            "personalRunId": "r"
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "p1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "approval"
+              }
+            ]
+          },
+          "metadata": {
+            "personalApprovalId": "p"
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "always": true
+      },
+      "out": {
+        "messageId": "u1",
+        "threadId": "thread-1",
+        "role": "user",
+        "excerpt": "real ask"
+      }
+    },
+    {
+      "name": "system",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "real ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "n1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "keep going"
+              }
+            ]
+          },
+          "metadata": {
+            "personalNudge": true
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "s1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "[System Event - CronJob] tick"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "s2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "[The user approved request 7] go"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "r1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "run prompt"
+              }
+            ]
+          },
+          "metadata": {
+            "personalRunId": "r"
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "p1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "approval"
+              }
+            ]
+          },
+          "metadata": {
+            "personalApprovalId": "p"
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "before": "a2"
+      },
+      "out": {
+        "messageId": "u1",
+        "threadId": "thread-1",
+        "role": "user",
+        "excerpt": "real ask"
+      }
+    },
+    {
+      "name": "system",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "real ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "n1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "keep going"
+              }
+            ]
+          },
+          "metadata": {
+            "personalNudge": true
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "s1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "[System Event - CronJob] tick"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "s2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "[The user approved request 7] go"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "r1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "run prompt"
+              }
+            ]
+          },
+          "metadata": {
+            "personalRunId": "r"
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "p1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "approval"
+              }
+            ]
+          },
+          "metadata": {
+            "personalApprovalId": "p"
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "before": "a2",
+        "always": true
+      },
+      "out": {
+        "messageId": "u1",
+        "threadId": "thread-1",
+        "role": "user",
+        "excerpt": "real ask"
+      }
+    },
+    {
+      "name": "system",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "real ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "n1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "keep going"
+              }
+            ]
+          },
+          "metadata": {
+            "personalNudge": true
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "s1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "[System Event - CronJob] tick"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "s2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "[The user approved request 7] go"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "r1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "run prompt"
+              }
+            ]
+          },
+          "metadata": {
+            "personalRunId": "r"
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "p1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "approval"
+              }
+            ]
+          },
+          "metadata": {
+            "personalApprovalId": "p"
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "before": "a1"
+      },
+      "out": {
+        "messageId": "u1",
+        "threadId": "thread-1",
+        "role": "user",
+        "excerpt": "real ask"
+      }
+    },
+    {
+      "name": "system",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "real ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "n1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "keep going"
+              }
+            ]
+          },
+          "metadata": {
+            "personalNudge": true
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "s1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "[System Event - CronJob] tick"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "s2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "[The user approved request 7] go"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "r1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "run prompt"
+              }
+            ]
+          },
+          "metadata": {
+            "personalRunId": "r"
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "p1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "approval"
+              }
+            ]
+          },
+          "metadata": {
+            "personalApprovalId": "p"
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "before": "a1",
+        "always": true
+      },
+      "out": {
+        "messageId": "u1",
+        "threadId": "thread-1",
+        "role": "user",
+        "excerpt": "real ask"
+      }
+    },
+    {
+      "name": "system",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "real ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "n1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "keep going"
+              }
+            ]
+          },
+          "metadata": {
+            "personalNudge": true
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "s1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "[System Event - CronJob] tick"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "s2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "[The user approved request 7] go"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "r1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "run prompt"
+              }
+            ]
+          },
+          "metadata": {
+            "personalRunId": "r"
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "p1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "approval"
+              }
+            ]
+          },
+          "metadata": {
+            "personalApprovalId": "p"
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "before": "u2",
+        "always": true
+      },
+      "out": {
+        "messageId": "u1",
+        "threadId": "thread-1",
+        "role": "user",
+        "excerpt": "real ask"
+      }
+    },
+    {
+      "name": "system",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "real ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "n1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "keep going"
+              }
+            ]
+          },
+          "metadata": {
+            "personalNudge": true
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "s1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "[System Event - CronJob] tick"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "s2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "[The user approved request 7] go"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "r1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "run prompt"
+              }
+            ]
+          },
+          "metadata": {
+            "personalRunId": "r"
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "p1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "approval"
+              }
+            ]
+          },
+          "metadata": {
+            "personalApprovalId": "p"
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "before": "missing",
+        "always": true
+      },
+      "out": {
+        "messageId": "u1",
+        "threadId": "thread-1",
+        "role": "user",
+        "excerpt": "real ask"
+      }
+    },
+    {
+      "name": "system",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "real ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "n1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "keep going"
+              }
+            ]
+          },
+          "metadata": {
+            "personalNudge": true
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "s1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "[System Event - CronJob] tick"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "s2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "[The user approved request 7] go"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "r1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "run prompt"
+              }
+            ]
+          },
+          "metadata": {
+            "personalRunId": "r"
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "p1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "approval"
+              }
+            ]
+          },
+          "metadata": {
+            "personalApprovalId": "p"
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "to": "u1"
+      },
+      "out": {
+        "messageId": "u1",
+        "threadId": "thread-1",
+        "role": "user",
+        "excerpt": "real ask"
+      }
+    },
+    {
+      "name": "system",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "real ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "n1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "keep going"
+              }
+            ]
+          },
+          "metadata": {
+            "personalNudge": true
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "s1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "[System Event - CronJob] tick"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "s2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "[The user approved request 7] go"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "r1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "run prompt"
+              }
+            ]
+          },
+          "metadata": {
+            "personalRunId": "r"
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "p1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "approval"
+              }
+            ]
+          },
+          "metadata": {
+            "personalApprovalId": "p"
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "to": "u1",
+        "always": true
+      },
+      "out": {
+        "messageId": "u1",
+        "threadId": "thread-1",
+        "role": "user",
+        "excerpt": "real ask"
+      }
+    },
+    {
+      "name": "system",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "real ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "n1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "keep going"
+              }
+            ]
+          },
+          "metadata": {
+            "personalNudge": true
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "s1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "[System Event - CronJob] tick"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "s2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "[The user approved request 7] go"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "r1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "run prompt"
+              }
+            ]
+          },
+          "metadata": {
+            "personalRunId": "r"
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "p1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "approval"
+              }
+            ]
+          },
+          "metadata": {
+            "personalApprovalId": "p"
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "to": "u2",
+        "always": true
+      },
+      "out": null
+    },
+    {
+      "name": "system",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "real ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "n1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "keep going"
+              }
+            ]
+          },
+          "metadata": {
+            "personalNudge": true
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "s1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "[System Event - CronJob] tick"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "s2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "[The user approved request 7] go"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "r1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "run prompt"
+              }
+            ]
+          },
+          "metadata": {
+            "personalRunId": "r"
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "p1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "approval"
+              }
+            ]
+          },
+          "metadata": {
+            "personalApprovalId": "p"
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "to": "a1",
+        "always": true
+      },
+      "out": null
+    },
+    {
+      "name": "system",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "real ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "n1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "keep going"
+              }
+            ]
+          },
+          "metadata": {
+            "personalNudge": true
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "s1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "[System Event - CronJob] tick"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "s2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "[The user approved request 7] go"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "r1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "run prompt"
+              }
+            ]
+          },
+          "metadata": {
+            "personalRunId": "r"
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "p1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "approval"
+              }
+            ]
+          },
+          "metadata": {
+            "personalApprovalId": "p"
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "to": "missing",
+        "always": true
+      },
+      "out": null
+    },
+    {
+      "name": "system",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "real ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "n1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "keep going"
+              }
+            ]
+          },
+          "metadata": {
+            "personalNudge": true
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "s1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "[System Event - CronJob] tick"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "s2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "[The user approved request 7] go"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "r1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "run prompt"
+              }
+            ]
+          },
+          "metadata": {
+            "personalRunId": "r"
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "p1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "approval"
+              }
+            ]
+          },
+          "metadata": {
+            "personalApprovalId": "p"
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "to": "u2",
+        "before": "u2",
+        "always": true
+      },
+      "out": null
+    },
+    {
+      "name": "system",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "real ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "n1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "keep going"
+              }
+            ]
+          },
+          "metadata": {
+            "personalNudge": true
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "s1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "[System Event - CronJob] tick"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "s2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "[The user approved request 7] go"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "r1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "run prompt"
+              }
+            ]
+          },
+          "metadata": {
+            "personalRunId": "r"
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "p1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "approval"
+              }
+            ]
+          },
+          "metadata": {
+            "personalApprovalId": "p"
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "to": "u1",
+        "before": "a1"
+      },
+      "out": {
+        "messageId": "u1",
+        "threadId": "thread-1",
+        "role": "user",
+        "excerpt": "real ask"
+      }
+    },
+    {
+      "name": "system",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "real ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "n1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "keep going"
+              }
+            ]
+          },
+          "metadata": {
+            "personalNudge": true
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "s1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "[System Event - CronJob] tick"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "s2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "[The user approved request 7] go"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "r1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "run prompt"
+              }
+            ]
+          },
+          "metadata": {
+            "personalRunId": "r"
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "p1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "approval"
+              }
+            ]
+          },
+          "metadata": {
+            "personalApprovalId": "p"
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "to": "u1",
+        "before": "a1",
+        "always": true
+      },
+      "out": {
+        "messageId": "u1",
+        "threadId": "thread-1",
+        "role": "user",
+        "excerpt": "real ask"
+      }
+    },
+    {
+      "name": "system",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "real ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "n1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "keep going"
+              }
+            ]
+          },
+          "metadata": {
+            "personalNudge": true
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "s1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "[System Event - CronJob] tick"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "s2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "[The user approved request 7] go"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "r1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "run prompt"
+              }
+            ]
+          },
+          "metadata": {
+            "personalRunId": "r"
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "p1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "approval"
+              }
+            ]
+          },
+          "metadata": {
+            "personalApprovalId": "p"
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "to": "n1",
+        "always": true
+      },
+      "out": null
+    },
+    {
+      "name": "system",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "real ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "n1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "keep going"
+              }
+            ]
+          },
+          "metadata": {
+            "personalNudge": true
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "s1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "[System Event - CronJob] tick"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "s2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "[The user approved request 7] go"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "r1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "run prompt"
+              }
+            ]
+          },
+          "metadata": {
+            "personalRunId": "r"
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "p1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "approval"
+              }
+            ]
+          },
+          "metadata": {
+            "personalApprovalId": "p"
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "to": "u2",
+        "before": "missing",
+        "always": true
+      },
+      "out": null
+    },
+    {
+      "name": "image",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "words first"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "file",
+                "url": "x"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {},
+      "out": {
+        "messageId": "u2",
+        "threadId": "thread-1",
+        "role": "user",
+        "excerpt": ""
+      }
+    },
+    {
+      "name": "image",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "words first"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "file",
+                "url": "x"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "always": true
+      },
+      "out": {
+        "messageId": "u2",
+        "threadId": "thread-1",
+        "role": "user",
+        "excerpt": ""
+      }
+    },
+    {
+      "name": "image",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "words first"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "file",
+                "url": "x"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "before": "a2"
+      },
+      "out": {
+        "messageId": "u2",
+        "threadId": "thread-1",
+        "role": "user",
+        "excerpt": ""
+      }
+    },
+    {
+      "name": "image",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "words first"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "file",
+                "url": "x"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "before": "a2",
+        "always": true
+      },
+      "out": {
+        "messageId": "u2",
+        "threadId": "thread-1",
+        "role": "user",
+        "excerpt": ""
+      }
+    },
+    {
+      "name": "image",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "words first"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "file",
+                "url": "x"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "before": "a1"
+      },
+      "out": null
+    },
+    {
+      "name": "image",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "words first"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "file",
+                "url": "x"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "before": "a1",
+        "always": true
+      },
+      "out": {
+        "messageId": "u2",
+        "threadId": "thread-1",
+        "role": "user",
+        "excerpt": ""
+      }
+    },
+    {
+      "name": "image",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "words first"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "file",
+                "url": "x"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "before": "u2",
+        "always": true
+      },
+      "out": {
+        "messageId": "u1",
+        "threadId": "thread-1",
+        "role": "user",
+        "excerpt": "words first"
+      }
+    },
+    {
+      "name": "image",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "words first"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "file",
+                "url": "x"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "before": "missing",
+        "always": true
+      },
+      "out": {
+        "messageId": "u2",
+        "threadId": "thread-1",
+        "role": "user",
+        "excerpt": ""
+      }
+    },
+    {
+      "name": "image",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "words first"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "file",
+                "url": "x"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "to": "u1"
+      },
+      "out": {
+        "messageId": "u1",
+        "threadId": "thread-1",
+        "role": "user",
+        "excerpt": "words first"
+      }
+    },
+    {
+      "name": "image",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "words first"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "file",
+                "url": "x"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "to": "u1",
+        "always": true
+      },
+      "out": {
+        "messageId": "u1",
+        "threadId": "thread-1",
+        "role": "user",
+        "excerpt": "words first"
+      }
+    },
+    {
+      "name": "image",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "words first"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "file",
+                "url": "x"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "to": "u2",
+        "always": true
+      },
+      "out": {
+        "messageId": "u2",
+        "threadId": "thread-1",
+        "role": "user",
+        "excerpt": ""
+      }
+    },
+    {
+      "name": "image",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "words first"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "file",
+                "url": "x"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "to": "a1",
+        "always": true
+      },
+      "out": null
+    },
+    {
+      "name": "image",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "words first"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "file",
+                "url": "x"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "to": "missing",
+        "always": true
+      },
+      "out": null
+    },
+    {
+      "name": "image",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "words first"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "file",
+                "url": "x"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "to": "u2",
+        "before": "u2",
+        "always": true
+      },
+      "out": null
+    },
+    {
+      "name": "image",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "words first"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "file",
+                "url": "x"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "to": "u1",
+        "before": "a1"
+      },
+      "out": {
+        "messageId": "u1",
+        "threadId": "thread-1",
+        "role": "user",
+        "excerpt": "words first"
+      }
+    },
+    {
+      "name": "image",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "words first"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "file",
+                "url": "x"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "to": "u1",
+        "before": "a1",
+        "always": true
+      },
+      "out": {
+        "messageId": "u1",
+        "threadId": "thread-1",
+        "role": "user",
+        "excerpt": "words first"
+      }
+    },
+    {
+      "name": "image",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "words first"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "file",
+                "url": "x"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "to": "n1",
+        "always": true
+      },
+      "out": null
+    },
+    {
+      "name": "image",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "words first"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "file",
+                "url": "x"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "to": "u2",
+        "before": "missing",
+        "always": true
+      },
+      "out": {
+        "messageId": "u2",
+        "threadId": "thread-1",
+        "role": "user",
+        "excerpt": ""
+      }
+    },
+    {
+      "name": "optimistic",
+      "path": [
+        {
+          "id": "optimistic-1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "pending"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {},
+      "out": null
+    },
+    {
+      "name": "optimistic",
+      "path": [
+        {
+          "id": "optimistic-1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "pending"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "always": true
+      },
+      "out": null
+    },
+    {
+      "name": "optimistic",
+      "path": [
+        {
+          "id": "optimistic-1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "pending"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "before": "a2"
+      },
+      "out": null
+    },
+    {
+      "name": "optimistic",
+      "path": [
+        {
+          "id": "optimistic-1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "pending"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "before": "a2",
+        "always": true
+      },
+      "out": null
+    },
+    {
+      "name": "optimistic",
+      "path": [
+        {
+          "id": "optimistic-1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "pending"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "before": "a1"
+      },
+      "out": null
+    },
+    {
+      "name": "optimistic",
+      "path": [
+        {
+          "id": "optimistic-1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "pending"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "before": "a1",
+        "always": true
+      },
+      "out": null
+    },
+    {
+      "name": "optimistic",
+      "path": [
+        {
+          "id": "optimistic-1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "pending"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "before": "u2",
+        "always": true
+      },
+      "out": null
+    },
+    {
+      "name": "optimistic",
+      "path": [
+        {
+          "id": "optimistic-1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "pending"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "before": "missing",
+        "always": true
+      },
+      "out": null
+    },
+    {
+      "name": "optimistic",
+      "path": [
+        {
+          "id": "optimistic-1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "pending"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "to": "u1"
+      },
+      "out": null
+    },
+    {
+      "name": "optimistic",
+      "path": [
+        {
+          "id": "optimistic-1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "pending"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "to": "u1",
+        "always": true
+      },
+      "out": null
+    },
+    {
+      "name": "optimistic",
+      "path": [
+        {
+          "id": "optimistic-1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "pending"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "to": "u2",
+        "always": true
+      },
+      "out": null
+    },
+    {
+      "name": "optimistic",
+      "path": [
+        {
+          "id": "optimistic-1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "pending"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "to": "a1",
+        "always": true
+      },
+      "out": null
+    },
+    {
+      "name": "optimistic",
+      "path": [
+        {
+          "id": "optimistic-1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "pending"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "to": "missing",
+        "always": true
+      },
+      "out": null
+    },
+    {
+      "name": "optimistic",
+      "path": [
+        {
+          "id": "optimistic-1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "pending"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "to": "u2",
+        "before": "u2",
+        "always": true
+      },
+      "out": null
+    },
+    {
+      "name": "optimistic",
+      "path": [
+        {
+          "id": "optimistic-1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "pending"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "to": "u1",
+        "before": "a1"
+      },
+      "out": null
+    },
+    {
+      "name": "optimistic",
+      "path": [
+        {
+          "id": "optimistic-1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "pending"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "to": "u1",
+        "before": "a1",
+        "always": true
+      },
+      "out": null
+    },
+    {
+      "name": "optimistic",
+      "path": [
+        {
+          "id": "optimistic-1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "pending"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "to": "n1",
+        "always": true
+      },
+      "out": null
+    },
+    {
+      "name": "optimistic",
+      "path": [
+        {
+          "id": "optimistic-1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "pending"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "to": "u2",
+        "before": "missing",
+        "always": true
+      },
+      "out": null
+    },
+    {
+      "name": "empty",
+      "path": [],
+      "opts": {},
+      "out": null
+    },
+    {
+      "name": "empty",
+      "path": [],
+      "opts": {
+        "always": true
+      },
+      "out": null
+    },
+    {
+      "name": "empty",
+      "path": [],
+      "opts": {
+        "before": "a2"
+      },
+      "out": null
+    },
+    {
+      "name": "empty",
+      "path": [],
+      "opts": {
+        "before": "a2",
+        "always": true
+      },
+      "out": null
+    },
+    {
+      "name": "empty",
+      "path": [],
+      "opts": {
+        "before": "a1"
+      },
+      "out": null
+    },
+    {
+      "name": "empty",
+      "path": [],
+      "opts": {
+        "before": "a1",
+        "always": true
+      },
+      "out": null
+    },
+    {
+      "name": "empty",
+      "path": [],
+      "opts": {
+        "before": "u2",
+        "always": true
+      },
+      "out": null
+    },
+    {
+      "name": "empty",
+      "path": [],
+      "opts": {
+        "before": "missing",
+        "always": true
+      },
+      "out": null
+    },
+    {
+      "name": "empty",
+      "path": [],
+      "opts": {
+        "to": "u1"
+      },
+      "out": null
+    },
+    {
+      "name": "empty",
+      "path": [],
+      "opts": {
+        "to": "u1",
+        "always": true
+      },
+      "out": null
+    },
+    {
+      "name": "empty",
+      "path": [],
+      "opts": {
+        "to": "u2",
+        "always": true
+      },
+      "out": null
+    },
+    {
+      "name": "empty",
+      "path": [],
+      "opts": {
+        "to": "a1",
+        "always": true
+      },
+      "out": null
+    },
+    {
+      "name": "empty",
+      "path": [],
+      "opts": {
+        "to": "missing",
+        "always": true
+      },
+      "out": null
+    },
+    {
+      "name": "empty",
+      "path": [],
+      "opts": {
+        "to": "u2",
+        "before": "u2",
+        "always": true
+      },
+      "out": null
+    },
+    {
+      "name": "empty",
+      "path": [],
+      "opts": {
+        "to": "u1",
+        "before": "a1"
+      },
+      "out": null
+    },
+    {
+      "name": "empty",
+      "path": [],
+      "opts": {
+        "to": "u1",
+        "before": "a1",
+        "always": true
+      },
+      "out": null
+    },
+    {
+      "name": "empty",
+      "path": [],
+      "opts": {
+        "to": "n1",
+        "always": true
+      },
+      "out": null
+    },
+    {
+      "name": "empty",
+      "path": [],
+      "opts": {
+        "to": "u2",
+        "before": "missing",
+        "always": true
+      },
+      "out": null
+    },
+    {
+      "name": "assistantOnly",
+      "path": [
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "hello"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a2",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "again"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {},
+      "out": null
+    },
+    {
+      "name": "assistantOnly",
+      "path": [
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "hello"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a2",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "again"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "always": true
+      },
+      "out": null
+    },
+    {
+      "name": "assistantOnly",
+      "path": [
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "hello"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a2",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "again"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "before": "a2"
+      },
+      "out": null
+    },
+    {
+      "name": "assistantOnly",
+      "path": [
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "hello"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a2",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "again"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "before": "a2",
+        "always": true
+      },
+      "out": null
+    },
+    {
+      "name": "assistantOnly",
+      "path": [
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "hello"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a2",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "again"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "before": "a1"
+      },
+      "out": null
+    },
+    {
+      "name": "assistantOnly",
+      "path": [
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "hello"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a2",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "again"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "before": "a1",
+        "always": true
+      },
+      "out": null
+    },
+    {
+      "name": "assistantOnly",
+      "path": [
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "hello"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a2",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "again"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "before": "u2",
+        "always": true
+      },
+      "out": null
+    },
+    {
+      "name": "assistantOnly",
+      "path": [
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "hello"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a2",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "again"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "before": "missing",
+        "always": true
+      },
+      "out": null
+    },
+    {
+      "name": "assistantOnly",
+      "path": [
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "hello"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a2",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "again"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "to": "u1"
+      },
+      "out": null
+    },
+    {
+      "name": "assistantOnly",
+      "path": [
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "hello"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a2",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "again"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "to": "u1",
+        "always": true
+      },
+      "out": null
+    },
+    {
+      "name": "assistantOnly",
+      "path": [
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "hello"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a2",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "again"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "to": "u2",
+        "always": true
+      },
+      "out": null
+    },
+    {
+      "name": "assistantOnly",
+      "path": [
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "hello"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a2",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "again"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "to": "a1",
+        "always": true
+      },
+      "out": null
+    },
+    {
+      "name": "assistantOnly",
+      "path": [
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "hello"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a2",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "again"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "to": "missing",
+        "always": true
+      },
+      "out": null
+    },
+    {
+      "name": "assistantOnly",
+      "path": [
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "hello"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a2",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "again"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "to": "u2",
+        "before": "u2",
+        "always": true
+      },
+      "out": null
+    },
+    {
+      "name": "assistantOnly",
+      "path": [
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "hello"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a2",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "again"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "to": "u1",
+        "before": "a1"
+      },
+      "out": null
+    },
+    {
+      "name": "assistantOnly",
+      "path": [
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "hello"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a2",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "again"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "to": "u1",
+        "before": "a1",
+        "always": true
+      },
+      "out": null
+    },
+    {
+      "name": "assistantOnly",
+      "path": [
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "hello"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a2",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "again"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "to": "n1",
+        "always": true
+      },
+      "out": null
+    },
+    {
+      "name": "assistantOnly",
+      "path": [
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "hello"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a2",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "again"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "opts": {
+        "to": "u2",
+        "before": "missing",
+        "always": true
+      },
+      "out": null
+    }
+  ],
+  "latest": [
+    {
+      "name": "plain",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "first ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer one"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "second ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a2",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer two"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "out": "second ask"
+    },
+    {
+      "name": "tail",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "first ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer one"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. **bold** `code` <quote>old</quote> @[Ann](alma://user/1) done"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "out": "Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. Please look at the login page. **bold** `code` <quote>old</quote> @[Ann](alma://user/1) done"
+    },
+    {
+      "name": "apart",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "main ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "side question"
+              }
+            ]
+          },
+          "metadata": {
+            "personalBusy": true
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u3",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "dispatched job"
+              }
+            ]
+          },
+          "metadata": {
+            "personalDispatch": "run-1"
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "out": "dispatched job"
+    },
+    {
+      "name": "system",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "real ask"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "n1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "keep going"
+              }
+            ]
+          },
+          "metadata": {
+            "personalNudge": true
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "s1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "[System Event - CronJob] tick"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "s2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "[The user approved request 7] go"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "r1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "run prompt"
+              }
+            ]
+          },
+          "metadata": {
+            "personalRunId": "r"
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "p1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "approval"
+              }
+            ]
+          },
+          "metadata": {
+            "personalApprovalId": "p"
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "out": "real ask"
+    },
+    {
+      "name": "image",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "words first"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u2",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "file",
+                "url": "x"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "out": "words first"
+    },
+    {
+      "name": "optimistic",
+      "path": [
+        {
+          "id": "optimistic-1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "pending"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "answer"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "out": "pending"
+    },
+    {
+      "name": "empty",
+      "path": [],
+      "out": null
+    },
+    {
+      "name": "assistantOnly",
+      "path": [
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "hello"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a2",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "again"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "out": null
+    }
+  ]
+}

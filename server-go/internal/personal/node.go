@@ -74,6 +74,9 @@ type NodeHost struct {
 	GoHideRepeat func(ctx context.Context, messageID, ofID string) bool
 	// G168: repeatOf (repeatedReply over the thread's active path) in Go.
 	GoRepeatOf func(ctx context.Context, threadID, messageID string) (ofID string, ok bool)
+	// G169: replyTarget and recentUserText over the active path, in Go.
+	GoReplyTarget    func(ctx context.Context, threadID string, opts *jsonx.Object) (replyTo *jsonx.Object, ok bool)
+	GoRecentUserText func(ctx context.Context, threadID string) (text string, ok bool)
 
 	last atomic.Pointer[jsonx.Object] // the latest snapshot StateChanged was given
 }
@@ -313,10 +316,23 @@ func (h *NodeHost) UILanguage(ctx context.Context) string {
 }
 
 func (h *NodeHost) RecentUserText(ctx context.Context, threadID string) string {
+	if h.GoRecentUserText != nil {
+		if text, ok := h.GoRecentUserText(ctx, threadID); ok {
+			return text
+		}
+	}
 	return h.str(ctx, "recentUserText", "threadId", threadID)
 }
 
 func (h *NodeHost) ReplyTarget(ctx context.Context, threadID string, opts *jsonx.Object) any {
+	if h.GoReplyTarget != nil {
+		if r, ok := h.GoReplyTarget(ctx, threadID, opts); ok {
+			if r == nil {
+				return nil // never a typed nil in the any
+			}
+			return r
+		}
+	}
 	return h.quick(ctx, "replyTarget", "threadId", threadID, "opts", opts)
 }
 

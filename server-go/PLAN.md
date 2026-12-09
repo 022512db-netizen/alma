@@ -24438,8 +24438,8 @@ server whose token was about to run out woke Node at launch
   normalizeReplyTo rewrites, a thread whose column says generating, a
   failed transaction) still goes to Node.
 - Kill switch: ALMA_NODE_PERSONAL_NOTICES=1.
-- Left: createThread, recentThreads, replyTarget, costOf and pushPhone in
-  Go. (repeatOf: G168.)
+- Left: createThread, recentThreads, costOf and pushPhone in Go.
+  (repeatOf: G168. replyTarget, recentUserText: G169.)
 
 ## G168: repeatOf in Go
 
@@ -24454,3 +24454,14 @@ server whose token was about to run out woke Node at launch
   word), a createdAt that is not a toISOString stamp, a row that is not an
   object.
 - Kill switch: ALMA_NODE_PERSONAL_NOTICES=1, with G167.
+
+## G169: replyTarget and recentUserText in Go
+
+- The personal host's replyTarget (pickReplyTarget, now with `to`) and
+  recentUserText (latestUserText) read the active path in Go:
+  cronops.PickReplyTargetTo and cronops.LatestUserText, over
+  server.personalActivePath (shared with G168's repeatOf).
+- Pinned to Node by cronops/testdata/g169_reply_target.json, written by
+  electron/personal/replyTarget.golden.test.ts (G169_GOLDEN_UPDATE=1).
+- Left to Node: a path row that is not an object, a truthy option that is
+  not a string, a quote whose excerpt Go may cut differently.

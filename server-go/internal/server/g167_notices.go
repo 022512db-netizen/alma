@@ -55,23 +55,74 @@ func (s *Server) personalNoticesGo(h *personal.NodeHost, ths *threadshttp.Servic
 		return done("hideRepeat", ths.NoticeHideRepeat(ctx, messageID, ofID))
 	}
 	h.GoRepeatOf = func(ctx context.Context, threadID, messageID string) (string, bool) {
-		db := s.DB()
-		if db == nil {
+		path, ok := s.personalActivePath(ctx, threadID)
+		if !ok {
 			return "", false
-		}
-		tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-		if err != nil {
-			return "", false
-		}
-		defer tx.Rollback()
-		th, err := threadshttp.ReadThreadLive(tx, threadID)
-		if err != nil {
-			return "", false
-		}
-		var path []any
-		if th != nil {
-			path, _ = th.Val("messages").([]any)
 		}
 		return cronops.RepeatedReply(path, messageID)
 	}
+	// G169: the quote a reply carries and the user's latest words, read
+	// off the same path.
+	h.GoReplyTarget = func(ctx context.Context, threadID string, opts *jsonx.Object) (*jsonx.Object, bool) {
+		var to, before string
+		always := false
+		if opts != nil {
+			var ok bool
+			if to, ok = optString(opts.Val("to")); !ok {
+				return nil, false
+			}
+			if before, ok = optString(opts.Val("before")); !ok {
+				return nil, false
+			}
+			always = jsonx.Truthy(opts.Val("always"))
+		}
+		path, ok := s.personalActivePath(ctx, threadID)
+		if !ok {
+			return nil, false
+		}
+		r, err := cronops.PickReplyTargetTo(path, threadID, to, before, always)
+		if err != nil {
+			return nil, false
+		}
+		return r, true
+	}
+	h.GoRecentUserText = func(ctx context.Context, threadID string) (string, bool) {
+		path, ok := s.personalActivePath(ctx, threadID)
+		if !ok {
+			return "", false
+		}
+		return cronops.LatestUserText(path)
+	}
+}
+
+// optString is an option Node tests for truthiness and then compares as a
+// string: "" for a falsy one, ok=false for a truthy non-string.
+func optString(v any) (string, bool) {
+	if str, ok := v.(string); ok {
+		return str, true
+	}
+	return "", !jsonx.Truthy(v)
+}
+
+// personalActivePath is databaseService.getActivePathMessages(threadId)
+// (an empty path for no thread), ok=false where it could not be read.
+func (s *Server) personalActivePath(ctx context.Context, threadID string) ([]any, bool) {
+	db := s.DB()
+	if db == nil {
+		return nil, false
+	}
+	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, false
+	}
+	defer tx.Rollback()
+	th, err := threadshttp.ReadThreadLive(tx, threadID)
+	if err != nil {
+		return nil, false
+	}
+	var path []any
+	if th != nil {
+		path, _ = th.Val("messages").([]any)
+	}
+	return path, true
 }

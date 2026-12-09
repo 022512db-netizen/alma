@@ -306,6 +306,24 @@ func isUserRequest(row *jsonx.Object) bool {
 	return text != "" || len(parts) > 0
 }
 
+// LatestUserText is latestUserText: the user's latest words on path ("" for
+// none), ok=false where a row is not an object.
+func LatestUserText(path []any) (string, bool) {
+	rows, ok := pathRows(path)
+	if !ok {
+		return "", false
+	}
+	for i := len(rows) - 1; i >= 0; i-- {
+		if !isUserRequest(rows[i]) {
+			continue
+		}
+		if text := rowText(rows[i]); text != "" {
+			return text, true
+		}
+	}
+	return "", true
+}
+
 func isHandledApart(row *jsonx.Object) bool {
 	meta := rowMeta(row)
 	_, dispatch := meta.Val("personalDispatch").(string)
@@ -316,13 +334,28 @@ func isHandledApart(row *jsonx.Object) bool {
 // `to`): the replyTo object, or nil. errDefer where a row or excerpt is not
 // one Go reads as Node does.
 func PickReplyTarget(path []any, threadID, before string, always bool) (*jsonx.Object, error) {
+	return PickReplyTargetTo(path, threadID, "", before, always)
+}
+
+// pathRows is the path's rows, ok=false where one is not an object.
+func pathRows(path []any) ([]*jsonx.Object, bool) {
 	rows := make([]*jsonx.Object, len(path))
 	for i, r := range path {
 		ro, ok := jsonx.AsObject(r)
 		if !ok {
-			return nil, errDefer
+			return nil, false
 		}
 		rows[i] = ro
+	}
+	return rows, true
+}
+
+// PickReplyTargetTo is pickReplyTarget(path, threadId, {to, before,
+// always}), "" standing for a missing option.
+func PickReplyTargetTo(path []any, threadID, to, before string, always bool) (*jsonx.Object, error) {
+	rows, ok := pathRows(path)
+	if !ok {
+		return nil, errDefer
 	}
 	at := len(rows)
 	if before != "" {
@@ -334,13 +367,29 @@ func PickReplyTarget(path []any, threadID, before string, always bool) (*jsonx.O
 		}
 	}
 	target := -1
-	for i := at - 1; i >= 0; i-- {
-		if isUserRequest(rows[i]) && !isHandledApart(rows[i]) {
-			target = i
-			break
+	if to != "" {
+		for i, r := range rows {
+			if r.Val("id") == to {
+				target = i
+				break
+			}
+		}
+		// The answered message is gone (deleted, another branch): nothing to quote.
+		if target < 0 || !isUserRequest(rows[target]) || (before != "" && target >= at) {
+			return nil, nil
+		}
+	} else {
+		for i := at - 1; i >= 0; i-- {
+			if isUserRequest(rows[i]) && !isHandledApart(rows[i]) {
+				target = i
+				break
+			}
+		}
+		if target < 0 {
+			return nil, nil
 		}
 	}
-	if target < 0 || (!always && target == at-1) {
+	if !always && target == at-1 {
 		return nil, nil
 	}
 	row := rows[target]
