@@ -66,7 +66,7 @@ func (a *App) w3SettingsChrome(c *ui.Context) {
 	if !w3On() {
 		if a.swControlsRoom() > 0 {
 			p := a.palette(c)
-			ui.Row(c.Key("sw-ctl")).Absolute().Top(4.875).Right(6.5).AlignItems(ui.Center).Children(func() {
+			ui.Row(c.Key("sw-ctl")).Absolute().Top(4.875 + (26-gwmCtlSize)/2).Right(6.5).AlignItems(ui.Center).Children(func() {
 				gwmWindowControls(c, p, a.sw.win) // the main window's, in the theme's colors (Discord: Xylo)
 			})
 		}

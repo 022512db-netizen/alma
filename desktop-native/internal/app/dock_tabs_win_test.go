@@ -58,3 +58,51 @@ func TestStripToolsClearWindowControls(t *testing.T) {
 		}
 	}
 }
+
+// WuSix (Windows 11): minimize, maximize and close stood taller than the
+// title row's tools and 5px above them. They must be the tools' size and
+// share their centre, with the dock closed (the title strip) or open (its
+// header's Close panel).
+func TestWindowControlsLineUpWithTitleRow(t *testing.T) {
+	gwmGOOS = "windows"
+	defer func() { gwmGOOS = "darwin" }()
+	if gwmHideWindowControls() {
+		t.Skip("window controls hidden here (ALMA_WINDOW_CONTROLS)")
+	}
+	for _, dock := range []bool{false, true} {
+		a, tt := narrowApp(t, 1200, dock)
+		a.artS().railPinned = true
+		for i := 0; i < 4; i++ {
+			tt.Advance(500e6)
+			tt.Frame()
+		}
+		mins := tt.FindAll(i18n.T("windowControls.minimize", "Minimize"))
+		if len(mins) == 0 {
+			t.Fatalf("dock %v: no window controls", dock)
+		}
+		m := mins[0]
+		var ref []float32 // centres of the row's tools
+		if dock {
+			for _, r := range tt.FindAll(i18n.T("windowControls.close", "Close")) {
+				if r.Y < 40 && r.X < m.X {
+					ref = append(ref, r.Y+r.H/2)
+				}
+			}
+		} else {
+			for _, r := range tbStripRects {
+				ref = append(ref, r.Y+r.H/2)
+				if r.H != m.H {
+					t.Errorf("dock %v: minimize %vpx tall, the strip's tools %vpx", dock, m.H, r.H)
+				}
+			}
+		}
+		if len(ref) == 0 {
+			t.Fatalf("dock %v: no tools beside the window controls", dock)
+		}
+		for _, cy := range ref {
+			if d := m.Y + m.H/2 - cy; d > 0.75 || d < -0.75 {
+				t.Errorf("dock %v: minimize centred at %.2f, the tool beside it at %.2f", dock, m.Y+m.H/2, cy)
+			}
+		}
+	}
+}

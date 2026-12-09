@@ -114,13 +114,14 @@ func gwmBareCorner() bool {
 }
 
 // gwmWindowControls is WindowControls.tsx's Windows/Linux cluster for w:
-// minimize, maximize/restore and close, 26px ghost squares with a 3.25px
-// radius; close hovers bg-destructive with a white glyph. It returns the
-// row; the caller places it. A nil w (headless tests) draws inert buttons.
+// minimize, maximize/restore and close, gwmCtlSize ghost squares with a
+// 3.25px radius; close hovers bg-destructive with a white glyph. It returns
+// the row; the caller places it. A nil w (headless tests) draws inert
+// buttons.
 func gwmWindowControls(c *ui.Context, p *theme.Palette, w *mygo.Window) ui.Element {
 	flags := gwmTrack(w)
 	return ui.Row(c).AlignItems(ui.Center).Children(func() {
-		g := ghostIcon{w: 26, radius: 3.25, icon: 14, fg: p.MutedForeground}
+		g := ghostIcon{w: gwmCtlSize, radius: 3.25, icon: 14, fg: p.MutedForeground}
 		if g.build(c.Key("gwm-min"), p, gwmiMinus, i18n.T("windowControls.minimize", "Minimize")).Clicked() && w != nil {
 			w.Minimize()
 		}
@@ -144,6 +145,17 @@ func gwmWindowControls(c *ui.Context, p *theme.Palette, w *mygo.Window) ui.Eleme
 		}
 	})
 }
+
+// gwmCtlSize is a window control's square: the title strip's tool box
+// (tbToolW), so minimize, maximize and close stand as tall as the tools
+// beside them. gwmCtlTop centres them on that 45.5px title row, as the
+// strip's tools and the dock's header buttons are; at Electron's 26px
+// and top 4.875 they sat 5px above the row's centre and read as a
+// different, taller toolbar (Discord: WuSix, Windows 11).
+const (
+	gwmCtlSize float32 = tbToolW
+	gwmCtlTop  float32 = (45.5 - gwmCtlSize) / 2
+)
 
 // gwmChromeRightPadding is windowChromeRightPadding (windowChrome.ts):
 // 6.5rem kept clear at the window's top right for the controls gwmChrome
@@ -284,8 +296,8 @@ func (a *App) gwmChrome(c *ui.Context, p *theme.Palette) {
 	if gwmHideWindowControls() {
 		return
 	}
-	// fixed top-1.5 right-2 z-[100].
-	a.cgRevealFade(c, ui.Row(c).Absolute().Top(4.875).Right(6.5).AlignItems(ui.Center), cgRevButtons).Children(func() { // fr: buttons reveal stage
+	// right-2, centred on the title row's tools (gwmCtlTop).
+	a.cgRevealFade(c, ui.Row(c).Absolute().Top(gwmCtlTop).Right(6.5).AlignItems(ui.Center), cgRevButtons).Children(func() { // fr: buttons reveal stage
 		gwmWindowControls(c, p, a.win)
 	})
 }
