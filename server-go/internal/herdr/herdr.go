@@ -83,6 +83,12 @@ type Service struct {
 	// Idle (G22, g22idle.go) is the idle child's environment, for info and
 	// setup on a machine with no herdr; nil leaves them to Node.
 	Idle IdleFunc
+	// Runtime is the Go herdr runtime, Hub its RuntimeHub; nil leaves the
+	// archive routes to Node (archive_routes.go).
+	Runtime *Runtime
+	// SweepSleep is svc.sweepSleep, run after the sleep settings change
+	// (nil: none yet).
+	SweepSleep func()
 
 	mutes muteState
 	pins  pinState
@@ -131,6 +137,9 @@ func (s *Service) Register(r *router.Registry) {
 		s.registerB88(r)
 		s.registerB100(r)
 		s.registerPRs(r) // ALMA_NODE_HERDR_PRS=1 keeps them in Node
+		if s.Runtime != nil {
+			s.registerArchive(r)
+		}
 	}
 }
 

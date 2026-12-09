@@ -1,0 +1,213 @@
+package herdr
+
+import (
+	"errors"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/router"
+	"github.com/yetone/alma/server-go/internal/routetest"
+)
+
+func TestCoreFirstAndHomeWorkspace(t *testing.T) {
+	raw, _ := jsonx.Parse([]byte(`{"workspaces":[{"workspace_id":"w2","label":"alma","worktree":{"checkout_path":"/u/alma"}},
+		{"workspace_id":"w5","label":"blog"},{"workspace_id":"hc:spA","label":"alma","worktree":{"checkout_path":"/u/alma"}}]}`))
+	snap, ok := parseSnap(raw)
+	if !ok {
+		t.Fatal("snapshot")
+	}
+	var ids []string
+	for _, w := range coreFirst(listWorkspaces(snap)) {
+		ids = append(ids, w.id)
+	}
+	if strings.Join(ids, " ") != "hc:spA w2 w5" {
+		t.Fatal(ids)
+	}
+	for _, c := range []struct{ id, folder, want string }{
+		{"w2", "", "hc:spA"},
+		{"hc:spA", "", "hc:spA"},
+		{"w5", "", "w5"},
+		{"gone", "/u/alma", "hc:spA"},
+		{"", "/elsewhere", ""},
+		{"", "", ""},
+	} {
+		ws, ok := homeWorkspace(snap, c.id, c.folder)
+		got := ""
+		if ws != nil {
+			got = ws.id
+		}
+		if !ok || got != c.want {
+			t.Errorf("homeWorkspace(%q, %q) = %q, %v; want %q", c.id, c.folder, got, ok, c.want)
+		}
+	}
+}
+
+func TestCommandLine(t *testing.T) {
+	if got := commandLine("claude", []string{"--resume", "a-1", "it's", "two words", "x=y@z:1/2."}); got != `claude --resume a-1 'it'\''s' 'two words' x=y@z:1/2.` {
+		t.Fatal(got)
+	}
+	if got := commandLine("codex", nil); got != "codex" {
+		t.Fatal(got)
+	}
+}
+
+func TestArchiveRoutesNeedARuntime(t *testing.T) {
+	reg := router.New("")
+	(&Service{DataDir: t.TempDir(), Hub: newHub().hub}).Register(reg)
+	if reg.Lookup(httptest.NewRequest("GET", "/api/herdr/archive", nil)) != nil {
+		t.Fatal("archive routes without a Go runtime")
+	}
+}
+
+func TestArchiveRoutes(t *testing.T) {
+	defer func(h func(string) string) { hostDir = h }(hostDir)
+	hostDir = func(string) string { return "" }
+	dir, home, code := t.TempDir(), t.TempDir(), t.TempDir()
+	q := jsonx.MarshalString(code)
+	snap := jobj(t, `{"workspaces":[{"workspace_id":"w1","label":"app"}],
+		"tabs":[{"tab_id":"w1:t1","workspace_id":"w1","label":"Fix"},{"tab_id":"w1:t2","workspace_id":"w1"}],
+		"panes":[{"pane_id":"w1:p1","tab_id":"w1:t1","workspace_id":"w1","agent":"claude","cwd":`+q+`,"turn_title":"Fix it",
+			"agent_session":{"agent":"claude","kind":"id","value":"sess-1"}},
+		{"pane_id":"w1:p2","tab_id":"w1:t2","workspace_id":"w1","agent":null,"cwd":`+q+`}]}`)
+	clock := newFakeClock()
+	timers := &runtimeTimers{}
+	b := &archiveBackend{fakeBackend: snapsClient(snap), answer: func(m string) (any, error) {
+		if m == "pane.process_info" {
+			return nil, errors.New("no such process")
+		}
+		return obj(), nil
+	}}
+	r := NewRuntime(RuntimeOptions{
+		DataDir:         dir,
+		Old:             b,
+		NoCore:          true,
+		Hub:             HerdrHubOptions{Present: func(s string) bool { return s == hereSock }, Home: home, Clock: clock},
+		Now:             func() float64 { return 1_800_000_000_000 },
+		After:           timers.after,
+		Every:           timers.everyMs,
+		Getenv:          func(string) string { return "" },
+		Home:            home,
+		Lsof:            noLsof,
+		ClaudeProcesses: noClaudes,
+		ClaudeDirs:      func() []string { return nil },
+		CodexHomes:      func() []string { return nil },
+		Finders:         func(o SessionNamersOptions) SessionNamersOptions { return o },
+	})
+	r.Calls.Pause = func(int) {}
+	r.Start()
+	defer r.Stop()
+	clock.Advance(2 * time.Second)
+	r.Listener.Wait()
+	b.calls()
+
+	// The new chats open through the Service's hub: a project in both
+	// herdrs comes back in Herdr Core's.
+	f := newHub()
+	hubSnap := func(extra string) {
+		v, _ := jsonx.Parse([]byte(`{"workspaces":[{"workspace_id":"w1","label":"app","worktree":{"checkout_path":` + q + `}},
+			{"workspace_id":"hc:spA","label":"app","worktree":{"checkout_path":` + q + `}}],"tabs":[],"panes":[` + extra + `]}`))
+		f.snap = v
+	}
+	hubSnap("")
+	var started string
+	f.calls["tab.create"] = func(*jsonx.Object) (any, *jsonx.Object) {
+		hubSnap(`{"pane_id":"hc:spA:p9","tab_id":"hc:spA:t9","workspace_id":"hc:spA","agent":null,"cwd":` + q + `}`)
+		return map[string]any{"tab": map[string]any{"tab_id": "hc:spA:t9"}, "root_pane": map[string]any{"pane_id": "hc:spA:p9"}}, nil
+	}
+	f.calls["agent.start"] = func(p *jsonx.Object) (any, *jsonx.Object) { started = js(p); return map[string]any{}, nil }
+	f.calls["tab.rename"] = func(*jsonx.Object) (any, *jsonx.Object) { return map[string]any{}, nil }
+	reg := router.New("")
+	swept := make(chan struct{}, 1)
+	s := &Service{DataDir: dir, Hub: f.hub, Runtime: r, SweepSleep: func() { swept <- struct{}{} }}
+	s.sleep = func(int) {}
+	s.randName = func() string { return "1a2b3c4d" }
+	s.kill = func(float64, string) {}
+	s.Register(reg)
+
+	wantJSON(t, routetest.Obj(t, reg, "GET", "/api/herdr/archive", "", 200),
+		`{"settings":{"sleep_enabled":true,"sleep_minutes":30,"reap_enabled":true,"reap_minutes":10,"enabled":false},"chats":[]}`)
+	// Only the four switches, of their own types; then a sweep.
+	wantJSON(t, routetest.Obj(t, reg, "PUT", "/api/herdr/archive/settings", `{"sleep_minutes":45,"reap_enabled":"no","sleep_enabled":false,"enabled":true,"max_tabs":3}`, 200),
+		`{"settings":{"sleep_enabled":false,"sleep_minutes":45,"reap_enabled":true,"reap_minutes":10,"enabled":false}}`)
+	select {
+	case <-swept:
+	case <-time.After(5 * time.Second):
+		t.Fatal("no sweep after the settings changed")
+	}
+
+	wantJSON(t, routetest.Obj(t, reg, "POST", "/api/herdr/archive", `{"pane":"  "}`, 400), `{"error":{"code":"bad_request","message":"expected {pane}"}}`)
+	wantJSON(t, routetest.Obj(t, reg, "POST", "/api/herdr/archive", `{"pane":"w1:p2"}`, 200),
+		`{"error":{"code":"unsupported_agent","message":"a shell can't be opened again later, so it can't be archived"}}`)
+	got := routetest.Obj(t, reg, "POST", "/api/herdr/archive", `{"pane":"w1:p1"}`, 200)
+	chat, _ := jsonx.AsObject(got.Val("chat"))
+	if chat == nil || chat.Val("agent") != "claude" || chat.Val("cwd") != code {
+		t.Fatal(js(got))
+	}
+	id := jsonx.ToString(chat.Val("id"))
+	list := routetest.Obj(t, reg, "GET", "/api/herdr/archive", "", 200)
+	if l := asAnyList(list.Val("chats")); len(l) != 1 || !jsSame(objOf(l[0]).Val("id"), id) {
+		t.Fatal(js(list))
+	}
+
+	// Reopening.
+	wantJSON(t, routetest.Obj(t, reg, "POST", "/api/herdr/archive/reopen", `{"id":"nope"}`, 404), `{"error":{"code":"not_found","message":"no such archived chat"}}`)
+	wantJSON(t, routetest.Obj(t, reg, "POST", "/api/herdr/archive/reopen", `{"id":7}`, 404), `{"error":{"code":"not_found","message":"no such archived chat"}}`)
+	shell := r.Archive.Add(obj("agent", "bash", "session", "x"))
+	wantJSON(t, routetest.Obj(t, reg, "POST", "/api/herdr/archive/reopen", `{"id":`+js(shell.Val("id"))+`}`, 200),
+		`{"error":{"code":"unsupported_agent","message":"bash can't be opened again"}}`)
+	got = routetest.Obj(t, reg, "POST", "/api/herdr/archive/reopen", `{"id":`+js(id)+`}`, 200)
+	wantJSON(t, got, `{"ok":true,"id":`+js(id)+`,"pane_id":"hc:spA:p9","tab_id":"hc:spA:t9","workspace_id":"hc:spA","workspace":"app"}`)
+	if want := `{"name":"claude-1a2b3c4d","kind":"claude","pane_id":"hc:spA:p9","args":["--resume","sess-1"]}`; started != want {
+		t.Fatalf("agent.start %s\nwant %s", started, want)
+	}
+	if c := js(f.argsOf("call tab.create")); !strings.Contains(c, `"workspace_id":"hc:spA"`) {
+		t.Fatal(c)
+	}
+	if c := js(f.argsOf("call tab.rename")); !strings.Contains(c, `"label":"Fix"`) {
+		t.Fatal(c)
+	}
+	if r.Archive.Get(id) != nil || r.Use.LastUsed("hc:spA:p9") == 0 {
+		t.Fatal("after reopening: still archived, or not used")
+	}
+
+	// Forgetting.
+	wantJSON(t, routetest.Obj(t, reg, "DELETE", "/api/herdr/archive/"+jsonx.ToString(shell.Val("id")), "", 200), `{"ok":true}`)
+	wantJSON(t, routetest.Obj(t, reg, "DELETE", "/api/herdr/archive/"+jsonx.ToString(shell.Val("id")), "", 200), `{"ok":false}`)
+}
+
+func TestArchiveRoutesMirrorNode(t *testing.T) {
+	src := readNodeSource(t, "index.ts")
+	for _, line := range []string{
+		"const e = err instanceof HerdrRpcError ? err : new HerdrRpcError('herdr_unavailable', String(err));\n        res.status(e.code === 'herdr_unavailable' ? 502 : 200).json({ error: { code: e.code, message: e.message } });",
+		"res.json({ settings: { ...svc.archive.settings(), enabled: false }, chats: [...svc.archive.list(), ...svc.pastChats()] });",
+		"if (typeof b.sleep_enabled === 'boolean') change.sleep_enabled = b.sleep_enabled;",
+		"if (typeof b.reap_minutes === 'number') change.reap_minutes = b.reap_minutes;",
+		"void svc.sweepSleep();",
+		"if (!pane) return res.status(400).json({ error: { code: 'bad_request', message: 'expected {pane}' } });",
+		"const chat = id ? (svc.archive.get(id) ?? (isPastId(id) ? svc.pastChats().find(c => c.id === id) : undefined)) : undefined;",
+		"if (!isResumable(chat.agent)) return res.json({ error: { code: 'unsupported_agent', message: `${chat.agent} can't be opened again` } });",
+		"const where = chat.cwd || chat.folder || undefined;\n            const ws = homeWorkspace(svc.hub.currentSnapshot(), chat.workspace_id, where);",
+		"workspace: ws?.workspace_id ?? (chat.workspace || undefined),",
+		"args: resumeArgs(chat.agent, chat.args, chat.session),",
+		"if (isPastId(chat.id)) svc.notePastReopened(chat);\n            else svc.archive.remove(chat.id);\n            svc.archiveChanged();\n            svc.used(result.pane_id);",
+		"res.json({ ok: true, id: chat.id, pane_id: result.pane_id, tab_id: result.tab_id, workspace_id: result.workspace_id, workspace: result.workspace });",
+	} {
+		if !strings.Contains(src, line) {
+			t.Errorf("index.ts no longer has %q", line)
+		}
+	}
+	task := readNodeSource(t, "task.ts")
+	for _, line := range []string{
+		"return (own && !isCoreId(own.workspace_id) ? findWorkspace(all, own.label) : own) ?? (folder ? findWorkspace(all, folder) : undefined);",
+		"const all = coreFirst(listWorkspaces(snap(deps)));",
+		"...(args?.length ? { args } : {})",
+		"/^[\\w./:=@-]+$/.test(a) ? a : `'${a.replace(/'/g, `'\\\\''`)}'`",
+	} {
+		if !strings.Contains(task, line) {
+			t.Errorf("task.ts no longer has %q", line)
+		}
+	}
+}

@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -422,6 +423,8 @@ type taskRequest struct {
 	text                        string
 	pane, workspace, cwd, agent string // "" is undefined
 	title                       string
+	// args are the agent's command-line arguments (nil: none).
+	args []string
 }
 
 type taskResult struct {
@@ -672,19 +675,22 @@ func (h *hubSession) prompt(target, pane, text string, waitReady bool) error {
 	}
 }
 
-// startAgent opens an agent in a fresh pane; the name herdr knows it by,
-// "" when it typed the command instead.
-func (h *hubSession) startAgent(pane, agent string) (string, error) {
+// startAgent opens an agent in a fresh pane with args; the name herdr knows
+// it by, "" when it typed the command instead.
+func (h *hubSession) startAgent(pane, agent string, args []string) (string, error) {
 	name := agent + "-" + h.s.randHex()
+	// Codex 0.172+ runs in a shared app-server daemon unless told not to,
+	// and herdr then misses its turns (Discord: lzyleo.).
+	if agent == "codex" && !slices.Contains(args, "--no-daemon") && codexNoDaemon() {
+		args = append([]string{"--no-daemon"}, args...)
+	}
 	for attempt := 0; attempt < 60; attempt++ {
 		p := jsonx.NewObject()
 		p.Set("name", name)
 		p.Set("kind", agent)
 		p.Set("pane_id", pane)
-		// Codex 0.172+ runs in a shared app-server daemon unless told not to,
-		// and herdr then misses its turns (Discord: lzyleo.).
-		if agent == "codex" && codexNoDaemon() {
-			p.Set("args", strs([]string{"--no-daemon"}))
+		if len(args) > 0 {
+			p.Set("args", strs(args))
 		}
 		_, _, err := h.call("agent.start", p, 40_000)
 		if err == nil {
@@ -700,7 +706,7 @@ func (h *hubSession) startAgent(pane, agent string) (string, error) {
 		}
 		break
 	}
-	if _, _, err := h.call("pane.send_text", paneParams(pane, "text", agent), 0); err != nil {
+	if _, _, err := h.call("pane.send_text", paneParams(pane, "text", commandLine(agent, args)), 0); err != nil {
 		return "", err
 	}
 	if _, _, err := h.call("pane.send_keys", paneParams(pane, "keys", keysOf("enter")), 0); err != nil {
@@ -741,7 +747,7 @@ func (h *hubSession) sendTask(req taskRequest) (*taskResult, error) {
 	if !ok {
 		return nil, errHubDefer
 	}
-	all := listWorkspaces(snap)
+	all := coreFirst(listWorkspaces(snap))
 
 	if req.pane != "" {
 		var ws *workspaceSummary
@@ -899,7 +905,7 @@ func (h *hubSession) sendTask(req taskRequest) (*taskResult, error) {
 		remember(id)
 	}
 
-	name, err := h.startAgent(pane, agent)
+	name, err := h.startAgent(pane, agent, req.args)
 	if err != nil {
 		return nil, err
 	}
@@ -1129,4 +1135,66 @@ func busyText(pane string) string {
 
 func blockedText(pane string) string {
 	return pane + " is waiting on the user (`alma herdr answer --pane " + pane + "` answers its screen). To only show the user where it is, run `alma herdr card --pane " + pane + "`; to hand work over, pick a free chat or open a new one"
+}
+
+// coreFirst is coreFirst: Herdr Core's workspaces ahead of the old herdr's,
+// each side in order, so a project in both (being moved) gets its new chats
+// in Herdr Core when found by name or folder.
+func coreFirst(all []workspaceSummary) []workspaceSummary {
+	out := make([]workspaceSummary, 0, len(all))
+	for _, w := range all {
+		if isCoreID(w.id) {
+			out = append(out, w)
+		}
+	}
+	for _, w := range all {
+		if !isCoreID(w.id) {
+			out = append(out, w)
+		}
+	}
+	return out
+}
+
+// homeWorkspace is homeWorkspace: where a chat goes back to, its own
+// workspace, but the Herdr Core one of the same name when its own is the
+// old herdr's; else the one holding its folder. ok is false when the port
+// can't tell what JavaScript would find.
+func homeWorkspace(s *herdrSnap, workspaceID, folder string) (*workspaceSummary, bool) {
+	all := coreFirst(listWorkspaces(s))
+	var own *workspaceSummary
+	if workspaceID != "" {
+		for i := range all {
+			if all[i].id == workspaceID {
+				own = &all[i]
+				break
+			}
+		}
+	}
+	found := own
+	if own != nil && !isCoreID(own.id) {
+		var ok bool
+		if found, ok = findWorkspace(all, own.label); !ok {
+			return nil, false
+		}
+	}
+	if found == nil && folder != "" {
+		return findWorkspace(all, folder)
+	}
+	return found, true
+}
+
+var plainArg = regexp.MustCompile(`^[\w./:=@-]+$`)
+
+// commandLine is the agent's command as startAgent types it: each argument
+// a shell word, quoted unless plain.
+func commandLine(agent string, args []string) string {
+	words := []string{agent}
+	for _, a := range args {
+		if plainArg.MatchString(a) {
+			words = append(words, a)
+		} else {
+			words = append(words, "'"+strings.ReplaceAll(a, "'", `'\''`)+"'")
+		}
+	}
+	return strings.Join(words, " ")
 }

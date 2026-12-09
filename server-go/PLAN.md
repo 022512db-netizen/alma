@@ -23531,3 +23531,23 @@ runtime, then NewRuntime from the server with /ws/herdr over JoinEvents.
 `Runtime.RuntimeHub(RuntimeHubOptions)` (runtime_hub.go) is herdrB88ForGo with go-b88-bridge.ts on the Go runtime: a `Hub` the Service's Go routes (info, workspaces, live-activity, task, follow, answer, restart-agent, prs, setup, open-url) can take in place of `Bridge.HerdrB88`, answering every op as the bridge does: state/snapshot (JSON text), call over SleepCalls with the RPC error's {rpc, code, message, text}, kick, restarting, watch/unwatch, follower, attachments, activity/activity-off, setup (install && waitOnline, start = EnsureOnline, state = SetupState with the agents), windows, local-panes, local-cwd, chrome-open. A bad op or bad fields is the bridge's 400. The server's own helpers (host name, followerOf, turnAttachments, the screen helper's windows, the Chrome Relay) come in through RuntimeHubOptions; nil is what Node answers without them. Runtime gains an AgentSetup field (nil until the server gives one).
 
 Next: the server builds a Runtime behind a gate (Node's herdr service off) and hands RuntimeHub to herdr.Service; /ws/herdr over JoinEvents; then the archive routes over the runtime.
+
+## G116: the archive routes on the Go runtime (herdr)
+
+- `archive_routes.go`: GET /api/herdr/archive, PUT /api/herdr/archive/settings,
+  POST /api/herdr/archive, POST /api/herdr/archive/reopen and DELETE
+  /api/herdr/archive/:id, registered only when `Service.Runtime` is set (with
+  Node's herdr service the archive stays Node's). Errors go through
+  `runtimeFailed` (herdrError). `Service.SweepSleep` runs after the settings
+  change (nil until the runtime owns the sweep).
+- task.go caught up with task.ts: `coreFirst` (Herdr Core's workspaces first, as
+  Node's sendTask has since 2b0c724a3), `homeWorkspace`, and `startAgent` with
+  args (resume flags; `--no-daemon` added only when missing; the typed fallback
+  quotes each argument as Node does, `commandLine`).
+- Tests: TestArchiveRoutes (end to end: archive, list, settings, reopen into the
+  Herdr Core workspace of the same name with `--resume`, forget),
+  TestCoreFirstAndHomeWorkspace, TestCommandLine, mirror lines.
+
+Next: sleep/sleeping/wake and delete routes on the runtime; then the server gate
+that builds the Runtime with Node's herdr off and hands RuntimeHub + Runtime to
+herdr.Service.
