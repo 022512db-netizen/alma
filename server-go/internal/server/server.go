@@ -127,6 +127,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/store"
 	"github.com/yetone/alma/server-go/internal/subagentprompt"
 	"github.com/yetone/alma/server-go/internal/support"
+	"github.com/yetone/alma/server-go/internal/swarm"
 	"github.com/yetone/alma/server-go/internal/system"
 	"github.com/yetone/alma/server-go/internal/taskresolve"
 	"github.com/yetone/alma/server-go/internal/tasks"
@@ -246,6 +247,7 @@ type Server struct {
 	herdrRem   *herdrremote.Service // /api/herdr-remote/ (its HTTP route is in the registry; the socket is matched below)
 	herdrSvc   *herdr.Service       // /api/herdr/ file routes, and /ws/herdr while Node is idle (G57)
 	herdrRT    *herdr.Runtime       // G136: herdr on Go (ALMA_GO_HERDR=1)
+	swarms     *swarm.Service       // G158: swarms on Go (with herdr)
 	cuDriver   *computeruse.Driver  // G147: herdr open-url's windows, from the screen helper
 	remoteFS   *remotehosts.Daemons // Go's own remote daemons, for a Go turn's file tools in a remote workspace
 	goTurns    bool                 // Go streams chat turns (turnsChildEnv)
@@ -1372,6 +1374,8 @@ func New(cfg Config) *Server {
 	}
 	pushSvc := &mobilepush.Service{DB: s.DB, Status: s.pushStatus} // G37b
 	s.registerLazyIdle(r) // G19b: the PiP routes while Node is idle
+	// G158: over G151/G152's idle swarm readers.
+	s.swarmGoRegister(r)
 	mobilerelay.Register(r, &mobilerelay.Service{Settings: s.Settings, Live: s.mobileRelayLive, Relay: s.Relay, OAuth: s.RelayOAuth,
 		Phones: &mobilerelay.Phones{ // B82
 			IsPhone: func(r *http.Request) bool { return isPhoneRequest(r.Header) },
@@ -2192,6 +2196,9 @@ func (s *Server) Run(ctx context.Context) error {
 	s.migrateSchema(ctx)
 	s.lazyBoot(ctx) // G19: start Node now only when this launch needs it
 	s.herdrGoStart(ctx) // G136
+	if s.swarms != nil {
+		s.swarms.Start() // G158
+	}
 	s.bgResumeHandover(ctx)
 	if s.Registry.Enabled(webhooks.Group) {
 		s.Webhooks.Start()
@@ -2366,6 +2373,9 @@ func (s *Server) stopServices(budget time.Duration) {
 			}
 			s.Relay.Close()
 		})
+	}
+	if s.swarms != nil {
+		stop("swarms", s.swarms.Stop) // G158
 	}
 	if s.herdrRT != nil {
 		stop("herdr", s.herdrRT.Stop) // G136

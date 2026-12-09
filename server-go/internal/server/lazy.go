@@ -294,7 +294,8 @@ func (s *Server) lazyBootNeed(ctx context.Context, db *sql.DB) string {
 	if r := s.personalBootNeed(ctx, db); r != "" { // G38a
 		return r
 	}
-	if activeSwarm(filepath.Join(store.DataDir(), "swarms"), time.Now()) {
+	// G158: a swarm on Go rings its doorbells itself.
+	if s.swarms == nil && activeSwarm(filepath.Join(store.DataDir(), "swarms"), time.Now()) {
 		return "active swarm"
 	}
 	return s.bootNeedMore(ctx, db, time.Now()) // G23 lazy-default audit

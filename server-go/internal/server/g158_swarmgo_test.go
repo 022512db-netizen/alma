@@ -1,0 +1,81 @@
+package server
+
+import (
+	"errors"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/yetone/alma/server-go/internal/herdr"
+	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/router"
+	"github.com/yetone/alma/server-go/internal/swarm"
+)
+
+func TestG158SwarmGoRegister(t *testing.T) {
+	data := t.TempDir()
+	// No Go herdr: Node keeps swarms.
+	off := &Server{cfg: Config{DataDir: data}}
+	off.swarmGoRegister(router.New(""))
+	if off.swarms != nil || off.swarmGoNodeEnv() != nil {
+		t.Fatal("built without Go's herdr")
+	}
+
+	s := &Server{cfg: Config{DataDir: data}, herdrRT: &herdr.Runtime{}, herdrSvc: &herdr.Service{DataDir: data}}
+	t.Setenv(swarmsNodeKey, "1")
+	s.swarmGoRegister(router.New(""))
+	if s.swarms != nil {
+		t.Fatal("kill switch ignored")
+	}
+	os.Unsetenv(swarmsNodeKey)
+
+	reg := router.New("")
+	reg.Handle("GET", "/api/herdr/swarms", g22IdleGroup, false, nil) // G151's idle reader
+	s.swarmGoRegister(reg)
+	if s.swarms == nil || strings.Join(s.swarmGoNodeEnv(), " ") != "ALMA_GO_SWARMS=1" {
+		t.Fatal("not built")
+	}
+	for _, p := range []string{"GET /api/herdr/swarms", "GET /api/herdr/swarm/wait", "POST /api/herdr/swarm/add", "POST /api/herdr/swarm/end"} {
+		method, path, _ := strings.Cut(p, " ")
+		rt := reg.Lookup(httptest.NewRequest(method, path, nil))
+		if rt == nil || rt.Group != herdr.Group || rt.Handler == nil {
+			t.Fatal("route", p, rt)
+		}
+	}
+}
+
+func TestG158BoardErr(t *testing.T) {
+	if boardErr(jsonx.NewObject()) != nil {
+		t.Fatal("value taken for an error")
+	}
+	e := jsonx.NewObject()
+	e.Set("rpc", true)
+	e.Set("code", "herdr_unavailable")
+	e.Set("message", "Alma's server could not reach herdr")
+	res := jsonx.NewObject()
+	res.Set("error", e)
+	var re *swarm.RPCError
+	if err := boardErr(res); !errors.As(err, &re) || re.Code != "herdr_unavailable" {
+		t.Fatal(err)
+	}
+	e.Set("rpc", false)
+	e.Set("message", "no pane")
+	if err := boardErr(res); err == nil || errors.As(err, &re) || err.Error() != "no pane" {
+		t.Fatal(err)
+	}
+}
+
+func TestG158SwarmsNodeSource(t *testing.T) {
+	src, err := os.ReadFile(filepath.Join("..", "..", "..", "electron", "server.ts"))
+	if err != nil {
+		t.Skip(err)
+	}
+	s := string(src)
+	gate := strings.Index(s, "if (process.env.ALMA_GO_SWARMS !== '1') {")
+	build := strings.Index(s, "const swarms = new SwarmService(")
+	if gate < 0 || build < gate || strings.Count(s, "new SwarmService(") != 1 || strings.Index(s[gate:], "swarms.start();") < 0 {
+		t.Fatal("Node builds its SwarmService under ALMA_GO_SWARMS=1")
+	}
+}

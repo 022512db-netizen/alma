@@ -24243,3 +24243,22 @@ lead with children (their live states), a ref that differs from its key,
 or a store with invalid UTF-8 or a surrogate escape stays with Node.
 
 Next: board and swarm writes, then leads with children.
+
+## G158: swarms on Go (swarm, server)
+
+Node's SwarmService (electron/swarm) kept the swarms' files and rang their
+members' doorbells, so a running swarm was a reason to keep Node awake
+("active swarm") and every `alma swarm …` call went through it.
+internal/swarm ports core.ts, swarm.ts and routes.ts from origin/main: the
+board (posts, mentions, channels, plan), add (numbered groups, helpers,
+worktree/branch working copies), wait/read/status, kill/model/title/end,
+the sweep (deliveries held until a turn ends, silent-turn nudges, revival of
+an exited worker, the stall monitor) and the panel's snapshot and list.
+Where herdr is Go's (G136) the server builds it over the herdr runtime
+(swarmHost: the hub's panes and status events, BoardOp start/call), serves
+its 13 routes over G151/G152's idle readers, and tells Node
+ALMA_GO_SWARMS=1, which builds no SwarmService; lazyBootNeed no longer wakes
+Node for an active swarm. ALMA_NODE_SWARMS=1 leaves swarms to Node. Tests
+port swarm.test.ts on a fake herdr, plus the routes and the Node gate.
+
+Next: leads with children, then legion.

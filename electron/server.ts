@@ -9480,13 +9480,16 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         registerBoardRoutes(this.app, boards);
         boards.start();
         // Swarms: a coordinator chat and its workers on one board (docs/swarm.md).
-        const swarms = new SwarmService({
-            dir: path.join(app?.getPath ? app.getPath('userData') : process.cwd(), 'swarms'),
-            herdr: boardHerdrHost,
-            changed: swarmId => this.broadcastThreadSync('swarm_changed', { swarmId }),
-        });
-        registerSwarmRoutes(this.app, swarms);
-        swarms.start();
+        // G158: with ALMA_GO_SWARMS=1 the Go server keeps them (server-go/internal/swarm).
+        if (process.env.ALMA_GO_SWARMS !== '1') {
+            const swarms = new SwarmService({
+                dir: path.join(app?.getPath ? app.getPath('userData') : process.cwd(), 'swarms'),
+                herdr: boardHerdrHost,
+                changed: swarmId => this.broadcastThreadSync('swarm_changed', { swarmId }),
+            });
+            registerSwarmRoutes(this.app, swarms);
+            swarms.start();
+        }
         // Leads: a conversation directing threads in Alma and in herdr, here and on other computers (docs/lead.md).
         const textOf = (parts: unknown): string =>
             (Array.isArray(parts) ? parts : [])
