@@ -29,18 +29,26 @@ type EventQueue struct {
 	mu     sync.Mutex
 	msgs   [][]byte
 	bytes  int
+	limit  int // 0: none
 	closed bool
+	drain  bool // refuses what comes; closes once what waits went
 	ready  chan struct{}
 }
 
 // NewEventQueue is an open, empty queue.
-func NewEventQueue() *EventQueue { return &EventQueue{ready: make(chan struct{}, 1)} }
+func NewEventQueue() *EventQueue { return NewEventQueueLimit(eventsBackedUp) }
+
+// NewEventQueueLimit is an open, empty queue that skips what comes while
+// limit bytes wait (0: never; the chat socket, which sends while OPEN).
+func NewEventQueueLimit(limit int) *EventQueue {
+	return &EventQueue{limit: limit, ready: make(chan struct{}, 1)}
+}
 
 // Send queues raw; false when it was skipped.
 func (q *EventQueue) Send(raw []byte) bool {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	if q.closed || q.bytes >= eventsBackedUp {
+	if q.closed || q.drain || (q.limit > 0 && q.bytes >= q.limit) {
 		return false
 	}
 	q.msgs = append(q.msgs, raw)
@@ -69,12 +77,29 @@ func (q *EventQueue) Next(ctx context.Context) ([]byte, error) {
 			q.mu.Unlock()
 			return raw, nil
 		}
+		if q.drain {
+			q.closed = true
+			q.mu.Unlock()
+			return nil, ErrEventsClosed
+		}
 		q.mu.Unlock()
 		select {
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		case <-q.ready:
 		}
+	}
+}
+
+// Drain refuses what comes; Next gives what waits, then ErrEventsClosed
+// (ws.send then ws.close: the messages sent before the close go out).
+func (q *EventQueue) Drain() {
+	q.mu.Lock()
+	q.drain = true
+	q.mu.Unlock()
+	select {
+	case q.ready <- struct{}{}:
+	default:
 	}
 }
 

@@ -245,6 +245,7 @@ type Server struct {
 	termWS     *terminal.WS
 	herdrRem   *herdrremote.Service // /api/herdr-remote/ (its HTTP route is in the registry; the socket is matched below)
 	herdrSvc   *herdr.Service       // /api/herdr/ file routes, and /ws/herdr while Node is idle (G57)
+	herdrRT    *herdr.Runtime       // G136: herdr on Go (ALMA_GO_HERDR=1)
 	remoteFS   *remotehosts.Daemons // Go's own remote daemons, for a Go turn's file tools in a remote workspace
 	goTurns    bool                 // Go streams chat turns (turnsChildEnv)
 	subagents  *turns.Runner        // runs built-in subagent loops (turns.SubagentRunPath); nil while Node does
@@ -1176,6 +1177,7 @@ func New(cfg Config) *Server {
 	s.herdrRem.Register(r) // ALMA_NODE_HERDR_REMOTE_HTTP=1 keeps the route in Node
 	s.herdrSvc = &herdr.Service{DataDir: s.cfg.DataDir, RPC: s.Bridge.HerdrRPC, PaneCwd: s.Bridge.HerdrPaneCwd, MutesChanged: s.Bridge.HerdrMutes, PinsChanged: s.Bridge.HerdrPins, Transcript: s.Bridge.HerdrTranscript, Hub: s.Bridge.HerdrB88, DB: s.DB, Idle: s.herdrIdle, SysInfo: s.herdrSysInfo()} // G22: Idle; G120: SysInfo
 	s.herdrSvc.Register(r)
+	s.herdrRT = s.herdrGoRuntime(herdr.RuntimeOptions{}) // G136
 	var teamSignIn team.SignInFunc
 	if r.Enabled(mobilerelay.Group) {
 		// B80: the relay sign-in begins and ends on this port.
@@ -2171,6 +2173,7 @@ func (s *Server) awaitHandovers(ctx context.Context) {
 func (s *Server) Run(ctx context.Context) error {
 	s.migrateSchema(ctx)
 	s.lazyBoot(ctx) // G19: start Node now only when this launch needs it
+	s.herdrGoStart(ctx) // G136
 	s.bgResumeHandover(ctx)
 	if s.Registry.Enabled(webhooks.Group) {
 		s.Webhooks.Start()
@@ -2345,6 +2348,9 @@ func (s *Server) stopServices(budget time.Duration) {
 			}
 			s.Relay.Close()
 		})
+	}
+	if s.herdrRT != nil {
+		stop("herdr", s.herdrRT.Stop) // G136
 	}
 	if s.TeamHost != nil {
 		stop("team", s.TeamHost.Close)
@@ -2846,6 +2852,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 				s.Bridge.PhoneSeen()
 			}
 			rt.Handler.ServeHTTP(w, r)
+			return
+		}
+		if s.herdrSocketGo(w, r) { // G136: herdr on Go
 			return
 		}
 		if s.herdrSocketIdle(w, r) { // G57: /ws/herdr while Node is idle

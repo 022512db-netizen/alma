@@ -23827,3 +23827,13 @@ PhoneRPC/PaneCwd/TranscriptFor/RuntimePins as the Service's hooks,
 RuntimeHub as Service.Hub, /ws/herdr over JoinEvents, the chat and screen
 sockets on Go with keepAlive, SleepSweep's GoesOn/WaitsOnAnswer, Node's
 herdr off; boards/lead/legion/personal still read boardHerdrHost).
+
+## G136: the server gate, herdr on Go behind ALMA_GO_HERDR=1 (server, herdr)
+
+- g136_herdrgo.go: with ALMA_GO_HERDR=1 the server builds a herdr.Runtime (DataDir <userData>/herdr, Muted = Service.Muted) and makes it the Service's hooks: RPC = PhoneRPC, PaneCwd, Transcript = TranscriptFor, MutesChanged = RuntimeMutes, PinsChanged = RuntimePins, Hub = RuntimeHub (Host = the device name), Runtime; Service.Idle is nil, as the runtime answers offline too. Run starts it, and Herdr Core when installed, wanted (Use Herdr) and offline (index.ts: started once with Alma); stopServices stops it.
+- /ws/herdr, /ws/herdr/chat and /ws/herdr/screen are served before G57's idle socket: accepted like G57, 4403 for a revoked device, PhoneSeen, keepAlive pings. Events go through JoinEvents into an EventQueue (4 MiB), the chat stream through ServeChat (no limit: sends while OPEN), the screen through ServeScreen (1 MiB) with its text messages, binary ones passed by. EventQueue gained NewEventQueueLimit and Drain (ws.send then ws.close: the closed message goes out before 4404).
+- Node gets ALMA_GO_HERDR=1 (herdrNodeEnv) and registerHerdrRoutes returns at once, so one runtime reads herdr; watchHerdr and the herdr boot need are off with the gate, as herdr no longer wakes Node.
+- Off with the gate until later slices: pushes (onAgentNeedsYou, live activities), followed tasks, turn attachments, windows/Chrome hooks, and Node's readers of its service (boardHerdrHost, followedHerdrChats, herdrAvailable, herdrWorkingAgents); Node-only routes (/setup/onboard, /agents/install, /agents/dismiss, /migrate, /ongoing) answer 404 under the gate.
+- Tests: TestG136HerdrGo (hooks, the three sockets on a fake herdr, closed-before-4404), TestEventQueueDrainLimit.
+
+Next: the pushes on Go's mobile push (onAgentNeedsYou, liveActivity), SleepSweep's GoesOn/WaitsOnAnswer, then the Node-only routes and Node's readers, before the gate defaults on.

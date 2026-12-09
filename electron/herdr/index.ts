@@ -3540,6 +3540,8 @@ function syncSkills(on: boolean, dirs: string[]): string[] {
 }
 
 export function registerHerdrRoutes(app: Application, options: HerdrOptions): void {
+    // G136: Go's runtime owns herdr (server-go g136_herdrgo.go), so no second service reads it.
+    if (process.env.ALMA_GO_HERDR === '1') return;
     const svc = (service = new HerdrService(options));
     serviceOptions = options;
     // send-skill.ts: agents in herdr panes learn `alma send file`, unless the user turned it off.

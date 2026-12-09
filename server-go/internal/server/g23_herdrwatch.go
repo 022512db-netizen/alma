@@ -71,15 +71,15 @@ func herdrAutostart(env func(string) string) bool {
 // herdrNodeEnv is added to Node's environment at each start.
 func (s *Server) herdrNodeEnv() []string {
 	if s.herdrCoreOwned.Load() {
-		return []string{"ALMA_HERDR_AUTOSTART=0"}
+		return append([]string{"ALMA_HERDR_AUTOSTART=0"}, s.herdrGoNodeEnv()...)
 	}
-	return nil
+	return s.herdrGoNodeEnv() // G136
 }
 
 // watchHerdr starts an installed Herdr Core that is offline at boot, and
 // wakes Node when herdr answers while Node is idle.
 func (s *Server) watchHerdr(ctx context.Context) {
-	if !herdrGoWatches() || s.nodeHome() == "" {
+	if !herdrGoWatches() || s.nodeHome() == "" || s.herdrRT != nil {
 		return
 	}
 	p := s.herdrProbe(ctx)

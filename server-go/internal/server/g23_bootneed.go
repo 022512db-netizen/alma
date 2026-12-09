@@ -58,7 +58,9 @@ import (
 
 // bootNeedMore is the rest of lazyBootNeed: C1, C2, C4 and C7.
 func (s *Server) bootNeedMore(ctx context.Context, db *sql.DB, now time.Time) string {
-	if !herdrEnabledStored(ctx, db) {
+	if s.herdrRT != nil {
+		// G136: herdr is Go's; its runtime watches herdr and starts the core.
+	} else if !herdrEnabledStored(ctx, db) {
 		// Use Herdr off: neither herdr on the machine nor its core wakes Node.
 	} else if r := herdrBootNeed(s.nodeGetenv, s.nodeHome()); r != "" {
 		return r
