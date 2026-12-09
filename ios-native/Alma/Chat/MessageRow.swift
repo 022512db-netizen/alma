@@ -223,6 +223,7 @@ private struct CompactionRow: View {
                         Text(detail)
                             .font(.caption)
                             .foregroundStyle(Theme.Text.tertiary)
+                            .truncationMode(.tail)
                     }
                 }
                 .foregroundStyle(Theme.Text.secondary)
@@ -234,7 +235,10 @@ private struct CompactionRow: View {
             }
             .buttonStyle(.plain)
             .disabled(meta.compactionSummary == nil)
-            .fixedSize(horizontal: true, vertical: false)
+            // Its full width when the row has it, cut short when not: held
+            // at its full width (fixedSize), a capsule wider than the phone
+            // (Chinese, large text) widened the whole thread, and every
+            // reply after it ran off the right edge (Discord: Been).
             .layoutPriority(1)
             seam
         }
@@ -302,6 +306,7 @@ private struct UserRow: View {
     let generating: Bool
     let turnFold: [TurnFold.Segment]
     @Environment(ThreadModel.self) private var thread: ThreadModel?
+    @Environment(\.personalChat) private var personal
     @State private var selecting = false
     @State private var deleting = false
 
@@ -398,6 +403,9 @@ private struct UserRow: View {
         }
         .padding(.horizontal, Theme.Spacing.gutter)
         .contextMenu {
+            // Alma's conversation shows no time beside each message, as in a
+            // messenger: a long press says when it was sent (Discord: ian).
+            if personal, !message.isOptimistic { Text(ReplyTime.label(message.createdAt)) }
             if let thread, !message.isOptimistic {
                 ReactionPalette(message: message, thread: thread)
                 ReplyMenuItem(thread: thread, message: message, text: parsed.plain)
@@ -959,6 +967,7 @@ private struct AssistantRow: View {
         }
         .contextMenu {
             let workOnly = workOnly
+            if personal, quotable { Text(ReplyTime.label(message.createdAt)) }
             if let thread, !streaming, !workOnly {
                 ReactionPalette(message: message, thread: thread)
             }

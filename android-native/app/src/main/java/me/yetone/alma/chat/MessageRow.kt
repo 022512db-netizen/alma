@@ -396,8 +396,12 @@ private fun UserRow(message: ChatMessage, generating: Boolean, turnFold: List<Tu
     val files = message.parts.filter { it.kind == PartKind.File }
     val skills = message.metadata.slashSelectedSkills
     val parsed = remember(message.plainText, skills) { MessageText.cached(message.plainText, skills) }
+    val personal = LocalPersonalChat.current
 
     val menuItems = buildList {
+        // Alma's conversation shows no time beside each message, as in a
+        // messenger: a long press says when it was sent (Discord: ian).
+        if (personal && !message.isOptimistic) add(MenuItem.Header(me.yetone.alma.personal.ReplyTime.label(message.createdAt)))
         if (thread != null && !message.isOptimistic) {
             add(MenuItem("Reply", "arrowshape.turn.up.left") {
                 Haptics.selection()
@@ -1087,7 +1091,9 @@ private fun AssistantRow(message: ChatMessage, streaming: Boolean, generating: B
     val workOnly = MessageText.stripToolPlaceholderLines(message.plainText).isBlank() &&
         message.parts.none { it.kind == PartKind.File || it.widgetHTML != null }
 
+    val personalMenu = LocalPersonalChat.current
     val menuItems = buildList {
+        if (personalMenu && quotable) add(MenuItem.Header(me.yetone.alma.personal.ReplyTime.label(message.createdAt)))
         if (thread != null && quotable && !workOnly) {
             add(MenuItem("Reply", "arrowshape.turn.up.left") {
                 Haptics.selection()

@@ -177,7 +177,10 @@ struct ComposerView: View {
         if personalChat {
             // Says what it does, the current model beneath it: a row titled only
             // with the model's name went unnoticed (Discord: ferock).
-            items.append(AttachMenuItem(title: String(localized: "Change Model"), image: "cpu", subtitle: currentModel?.name) {
+            // And how full its context is, which the ring says elsewhere (Discord: ian).
+            let usage = model.messages.isEmpty ? nil : model.contextUsage.map { String(localized: "Context") + " \($0.shown)%" }
+            let subtitle = [currentModel?.name, usage].compactMap { $0 }.joined(separator: " · ")
+            items.append(AttachMenuItem(title: String(localized: "Change Model"), image: "cpu", subtitle: subtitle.isEmpty ? nil : subtitle) {
                 showModelPicker = true
             })
         }
@@ -654,8 +657,9 @@ struct ComposerView: View {
         }
         .onAppear { if text.isEmpty, attachments.isEmpty, model.editing == nil { restoreDraft() } }
         // The ring: asked again as the chat opens, the model changes or a reply ends.
-        .task(id: tools && !model.isGenerating ? "\(model.threadId)|\(modelID)|\(model.messages.count)" : "") {
-            guard tools, !model.isGenerating, !modelID.isEmpty else { return }
+        // Alma's own conversation too: its + menu says it beside the model (Discord: ian).
+        .task(id: !model.isGenerating ? "\(model.threadId)|\(modelID)|\(model.messages.count)" : "") {
+            guard !model.isGenerating, !modelID.isEmpty else { return }
             await model.fetchContextUsage(model: modelID)
         }
         .background { if #unavailable(iOS 26) { Rectangle().fill(Theme.Personal.page).ignoresSafeArea() } }

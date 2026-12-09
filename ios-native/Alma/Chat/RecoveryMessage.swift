@@ -70,7 +70,7 @@ struct RecoveryRow: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("recovery-chip")
-                .fixedSize(horizontal: true, vertical: false)
+                // Never held wider than the row: that widened the whole thread (Discord: Been).
                 .layoutPriority(1)
                 seam
             }

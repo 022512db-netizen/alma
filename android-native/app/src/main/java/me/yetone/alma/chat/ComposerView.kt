@@ -271,8 +271,9 @@ fun ComposerView(model: ThreadModel, more: List<MenuItem> = emptyList()) {
     val tools = !personalChat
     val modelId = model.thread?.model ?: app.selectedModel
     val effort = model.thread?.reasoningEffort ?: app.reasoningEffort ?: "medium"
-    LaunchedEffect(tools && !model.isGenerating, model.threadId, modelId, model.messages.size) {
-        if (tools && !model.isGenerating && !modelId.isNullOrEmpty()) model.fetchContextUsage(modelId)
+    // Alma's own conversation too: its + menu says it beside the model (Discord: ian).
+    LaunchedEffect(!model.isGenerating, model.threadId, modelId, model.messages.size) {
+        if (!model.isGenerating && !modelId.isNullOrEmpty()) model.fetchContextUsage(modelId)
     }
 
     // Hold to talk (HoldToTalk.kt), in Alma's conversation: the resting
@@ -1397,7 +1398,10 @@ fun ComposerView(model: ThreadModel, more: List<MenuItem> = emptyList()) {
                         if (personalChat) {
                             add(MenuItem.Divider)
                             val current = app.models.firstOrNull { it.id == (model.thread?.model ?: app.selectedModel) }
-                            add(MenuItem("Change Model", "cpu", subtitle = current?.name) { showModelPicker = true })
+                            // And how full its context is, which the ring says elsewhere (Discord: ian).
+                            val usage = model.contextUsage?.takeIf { model.messages.isNotEmpty() }
+                            val sub = listOfNotNull(current?.name, usage?.let { L10n.tr("Context") + " ${it.shown}%" }).joinToString(" · ").ifEmpty { null }
+                            add(MenuItem("Change Model", "cpu", subtitle = sub) { showModelPicker = true })
                         }
                     },
                     // Above the button, so the field and what is typed stay in
