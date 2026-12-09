@@ -23230,3 +23230,17 @@ builds failed on it); the mac1 checks now run `go build ./...` for darwin,
 linux and windows. Next: the rest of the hub listener (noteUse,
 nameNewPanes, phoneAlerts.seen, activity, announceMigrate, used and
 statusChanged), then /ws/herdr served by Go.
+
+## G91: the archived chats' list in Go (herdr)
+
+`internal/herdr/archive.go` (HerdrArchive) is archive.ts: the tabs closed
+with Archive, the past sessions taken off the list for good (hidden, newest
+2000) and the sleep settings, in `archived-tabs.json`. Chats are kept as the
+JSON objects they were added as (key order and extra fields as Node keeps
+them), cleaned when read; settings clamped and rounded as cleanSettings; add
+puts a chat first in place of one for the same session, an id drawn as
+`archived_at` in base 36 plus a random part; forgetSessions drops sessions
+open again. ResumableAgentOf is resumableAgentOf. Golden-tested against the
+real HerdrArchive (archive.golden.test.ts, 19 cases: files bad and odd,
+settings edges, ids with Math.random answering, the file Node writes, byte
+for byte). Next: the hub listener's noteUse on top of it.

@@ -1,0 +1,867 @@
+{
+ "cases": [
+  {
+   "name": "empty, no file",
+   "ops": [
+    {
+     "op": "list"
+    },
+    {
+     "op": "count"
+    },
+    {
+     "op": "settings"
+    },
+    {
+     "op": "known"
+    },
+    {
+     "op": "file"
+    },
+    {
+     "op": "get",
+     "id": "x"
+    }
+   ]
+  },
+  {
+   "name": "file not json",
+   "ops": [
+    {
+     "op": "list"
+    },
+    {
+     "op": "settings"
+    },
+    {
+     "op": "file"
+    }
+   ],
+   "file": "{not json"
+  },
+  {
+   "name": "file is an array",
+   "ops": [
+    {
+     "op": "list"
+    },
+    {
+     "op": "settings"
+    }
+   ],
+   "file": "[1,2]"
+  },
+  {
+   "name": "file is null",
+   "ops": [
+    {
+     "op": "list"
+    },
+    {
+     "op": "settings"
+    }
+   ],
+   "file": "null"
+  },
+  {
+   "name": "file with chats cleaned",
+   "ops": [
+    {
+     "op": "list"
+    },
+    {
+     "op": "count"
+    },
+    {
+     "op": "known"
+    },
+    {
+     "op": "get",
+     "id": "a"
+    },
+    {
+     "op": "get",
+     "id": "b"
+    }
+   ],
+   "file": "{\"chats\": [{\"id\": \"a\", \"agent\": \"claude\", \"session\": \"s1\", \"archived_at\": 5, \"reason\": \"past\", \"folder\": 3, \"cwd\": null, \"args\": [\"x\", 1, \"y\", null], \"last_active_at\": \"no\", \"extra\": true}, {\"id\": \"\", \"agent\": \"claude\", \"session\": \"s2\"}, {\"id\": \"b\", \"agent\": \"codex\", \"session\": \"s3\", \"reason\": \"manual\", \"args\": \"nope\", \"archived_at\": \"7\"}, {\"id\": \"c\", \"agent\": \"pi\"}, null, 5, \"str\", [1], {\"id\": \"d\", \"agent\": 7, \"session\": \"s4\"}], \"hidden\": [\"pi\\nold\", 4, null, \"claude\\nh2\"]}"
+  },
+  {
+   "name": "settings cleaned from file",
+   "ops": [
+    {
+     "op": "settings"
+    }
+   ],
+   "file": "{\"settings\": {\"sleep_enabled\": \"yes\", \"sleep_minutes\": 2.4, \"reap_enabled\": false, \"reap_minutes\": 2000}}"
+  },
+  {
+   "name": "settings rounding",
+   "ops": [
+    {
+     "op": "settings"
+    }
+   ],
+   "file": "{\"settings\":{\"sleep_minutes\":7.5,\"reap_minutes\":1.49999}}"
+  },
+  {
+   "name": "settings infinite",
+   "ops": [
+    {
+     "op": "settings"
+    }
+   ],
+   "file": "{\"settings\":{\"sleep_minutes\":1e400,\"reap_minutes\":-1e400}}"
+  },
+  {
+   "name": "settings not an object",
+   "ops": [
+    {
+     "op": "settings"
+    }
+   ],
+   "file": "{\"settings\":\"x\",\"hidden\":\"y\",\"chats\":null}"
+  },
+  {
+   "name": "setSettings merges, clamps, saves",
+   "ops": [
+    {
+     "op": "setSettings",
+     "change": {
+      "sleep_minutes": 60
+     }
+    },
+    {
+     "op": "file"
+    },
+    {
+     "op": "setSettings",
+     "change": {
+      "reap_enabled": false,
+      "reap_minutes": 0.2,
+      "bogus": 1
+     }
+    },
+    {
+     "op": "setSettings",
+     "change": {
+      "sleep_enabled": null,
+      "sleep_minutes": "10"
+     }
+    },
+    {
+     "op": "setSettings",
+     "change": {
+      "sleep_minutes": 12.5,
+      "reap_minutes": 1440.6
+     }
+    },
+    {
+     "op": "file"
+    },
+    {
+     "op": "reload"
+    },
+    {
+     "op": "settings"
+    }
+   ]
+  },
+  {
+   "name": "add with id, replace same session",
+   "ops": [
+    {
+     "op": "add",
+     "chat": {
+      "id": "c1",
+      "archived_at": 1700000000001,
+      "reason": "manual",
+      "workspace_id": "w1",
+      "workspace": "Work",
+      "folder": "/repo",
+      "tab": "t1",
+      "title": "Chat 1",
+      "agent": "claude",
+      "session": "s1",
+      "cwd": "/repo",
+      "args": [
+       "--model",
+       "x"
+      ],
+      "last_active_at": 1699999990001
+     }
+    },
+    {
+     "op": "add",
+     "chat": {
+      "id": "c2",
+      "archived_at": 1700000000002,
+      "reason": "manual",
+      "workspace_id": "w1",
+      "workspace": "Work",
+      "folder": "/repo",
+      "tab": "t2",
+      "title": "Chat 2",
+      "agent": "codex",
+      "session": "s2",
+      "cwd": "/repo",
+      "args": [
+       "--model",
+       "x"
+      ],
+      "last_active_at": 1699999990002
+     }
+    },
+    {
+     "op": "add",
+     "chat": {
+      "id": "c3",
+      "archived_at": 1700000000003,
+      "reason": "manual",
+      "workspace_id": "w1",
+      "workspace": "Work",
+      "folder": "/repo",
+      "tab": "t3",
+      "title": "Chat 3",
+      "agent": "claude",
+      "session": "s1",
+      "cwd": "/repo",
+      "args": [
+       "--model",
+       "x"
+      ],
+      "last_active_at": 1699999990003
+     }
+    },
+    {
+     "op": "list"
+    },
+    {
+     "op": "count"
+    },
+    {
+     "op": "file"
+    },
+    {
+     "op": "reload"
+    },
+    {
+     "op": "list"
+    }
+   ]
+  },
+  {
+   "name": "add without id draws one",
+   "ops": [
+    {
+     "op": "add",
+     "chat": {
+      "archived_at": 1700000000001,
+      "reason": "manual",
+      "workspace_id": "w1",
+      "workspace": "Work",
+      "folder": "/repo",
+      "tab": "t1",
+      "title": "Chat 1",
+      "agent": "claude",
+      "session": "s1",
+      "cwd": "/repo",
+      "args": [
+       "--model",
+       "x"
+      ],
+      "last_active_at": 1699999990001
+     }
+    },
+    {
+     "op": "add",
+     "chat": {
+      "id": "",
+      "archived_at": 1700000000002,
+      "reason": "manual",
+      "workspace_id": "w1",
+      "workspace": "Work",
+      "folder": "/repo",
+      "tab": "t2",
+      "title": "Chat 2",
+      "agent": "claude",
+      "session": "s2",
+      "cwd": "/repo",
+      "args": [
+       "--model",
+       "x"
+      ],
+      "last_active_at": 1699999990002
+     }
+    },
+    {
+     "op": "add",
+     "chat": {
+      "id": null,
+      "archived_at": 36,
+      "reason": "manual",
+      "workspace_id": "w1",
+      "workspace": "Work",
+      "folder": "/repo",
+      "tab": "t3",
+      "title": "Chat 3",
+      "agent": "claude",
+      "session": "s3",
+      "cwd": "/repo",
+      "args": [
+       "--model",
+       "x"
+      ],
+      "last_active_at": 1699999990003
+     }
+    },
+    {
+     "op": "add",
+     "chat": {
+      "id": null,
+      "archived_at": 0,
+      "reason": "manual",
+      "workspace_id": "w1",
+      "workspace": "Work",
+      "folder": "/repo",
+      "tab": "t4",
+      "title": "Chat 4",
+      "agent": "claude",
+      "session": "s4",
+      "cwd": "/repo",
+      "args": [
+       "--model",
+       "x"
+      ],
+      "last_active_at": 1699999990004
+     }
+    },
+    {
+     "op": "add",
+     "chat": {
+      "id": null,
+      "archived_at": -1295,
+      "reason": "manual",
+      "workspace_id": "w1",
+      "workspace": "Work",
+      "folder": "/repo",
+      "tab": "t5",
+      "title": "Chat 5",
+      "agent": "claude",
+      "session": "s5",
+      "cwd": "/repo",
+      "args": [
+       "--model",
+       "x"
+      ],
+      "last_active_at": 1699999990005
+     }
+    },
+    {
+     "op": "list"
+    }
+   ],
+   "random": [
+    0.5,
+    0.25,
+    0.375,
+    0.0625,
+    0.123046875
+   ]
+  },
+  {
+   "name": "add keeps the chat as given",
+   "ops": [
+    {
+     "op": "add",
+     "chat": {
+      "session": "z",
+      "agent": "pi",
+      "archived_at": 1,
+      "args": [],
+      "weird": {
+       "n": [
+        1,
+        2
+       ]
+      },
+      "reason": "past",
+      "id": "q"
+     }
+    },
+    {
+     "op": "add",
+     "chat": {
+      "agent": "pi",
+      "archived_at": 2,
+      "args": [
+       "a"
+      ],
+      "session": "y",
+      "10": "num key",
+      "id": "r"
+     }
+    },
+    {
+     "op": "list"
+    },
+    {
+     "op": "get",
+     "id": "q"
+    },
+    {
+     "op": "file"
+    },
+    {
+     "op": "reload"
+    },
+    {
+     "op": "list"
+    }
+   ]
+  },
+  {
+   "name": "remove",
+   "ops": [
+    {
+     "op": "add",
+     "chat": {
+      "id": "c1",
+      "archived_at": 1700000000001,
+      "reason": "manual",
+      "workspace_id": "w1",
+      "workspace": "Work",
+      "folder": "/repo",
+      "tab": "t1",
+      "title": "Chat 1",
+      "agent": "claude",
+      "session": "s1",
+      "cwd": "/repo",
+      "args": [
+       "--model",
+       "x"
+      ],
+      "last_active_at": 1699999990001
+     }
+    },
+    {
+     "op": "add",
+     "chat": {
+      "id": "c2",
+      "archived_at": 1700000000002,
+      "reason": "manual",
+      "workspace_id": "w1",
+      "workspace": "Work",
+      "folder": "/repo",
+      "tab": "t2",
+      "title": "Chat 2",
+      "agent": "claude",
+      "session": "s2",
+      "cwd": "/repo",
+      "args": [
+       "--model",
+       "x"
+      ],
+      "last_active_at": 1699999990002
+     }
+    },
+    {
+     "op": "remove",
+     "id": "nope"
+    },
+    {
+     "op": "remove",
+     "id": "c1"
+    },
+    {
+     "op": "remove",
+     "id": "c1"
+    },
+    {
+     "op": "list"
+    },
+    {
+     "op": "file"
+    }
+   ]
+  },
+  {
+   "name": "forgetSessions",
+   "ops": [
+    {
+     "op": "forget",
+     "open": [
+      [
+       "claude",
+       "s1"
+      ]
+     ]
+    },
+    {
+     "op": "add",
+     "chat": {
+      "id": "c1",
+      "archived_at": 1700000000001,
+      "reason": "manual",
+      "workspace_id": "w1",
+      "workspace": "Work",
+      "folder": "/repo",
+      "tab": "t1",
+      "title": "Chat 1",
+      "agent": "claude",
+      "session": "s1",
+      "cwd": "/repo",
+      "args": [
+       "--model",
+       "x"
+      ],
+      "last_active_at": 1699999990001
+     }
+    },
+    {
+     "op": "add",
+     "chat": {
+      "id": "c2",
+      "archived_at": 1700000000002,
+      "reason": "manual",
+      "workspace_id": "w1",
+      "workspace": "Work",
+      "folder": "/repo",
+      "tab": "t2",
+      "title": "Chat 2",
+      "agent": "claude",
+      "session": "s2",
+      "cwd": "/repo",
+      "args": [
+       "--model",
+       "x"
+      ],
+      "last_active_at": 1699999990002
+     }
+    },
+    {
+     "op": "add",
+     "chat": {
+      "id": "c3",
+      "archived_at": 1700000000003,
+      "reason": "manual",
+      "workspace_id": "w1",
+      "workspace": "Work",
+      "folder": "/repo",
+      "tab": "t3",
+      "title": "Chat 3",
+      "agent": "pi",
+      "session": "s3",
+      "cwd": "/repo",
+      "args": [
+       "--model",
+       "x"
+      ],
+      "last_active_at": 1699999990003
+     }
+    },
+    {
+     "op": "forget",
+     "open": []
+    },
+    {
+     "op": "forget",
+     "open": [
+      [
+       "codex",
+       "s1"
+      ],
+      [
+       "claude",
+       "s9"
+      ]
+     ]
+    },
+    {
+     "op": "forget",
+     "open": [
+      [
+       "claude",
+       "s1"
+      ],
+      [
+       "pi",
+       "s3"
+      ],
+      [
+       "claude",
+       "s1"
+      ]
+     ]
+    },
+    {
+     "op": "list"
+    },
+    {
+     "op": "known"
+    },
+    {
+     "op": "file"
+    }
+   ]
+  },
+  {
+   "name": "hide",
+   "ops": [
+    {
+     "op": "hide",
+     "agent": "claude",
+     "session": "a"
+    },
+    {
+     "op": "hide",
+     "agent": "codex",
+     "session": "b"
+    },
+    {
+     "op": "hide",
+     "agent": "claude",
+     "session": "a"
+    },
+    {
+     "op": "known"
+    },
+    {
+     "op": "file"
+    },
+    {
+     "op": "add",
+     "chat": {
+      "id": "c1",
+      "archived_at": 1700000000001,
+      "reason": "manual",
+      "workspace_id": "w1",
+      "workspace": "Work",
+      "folder": "/repo",
+      "tab": "t1",
+      "title": "Chat 1",
+      "agent": "claude",
+      "session": "a",
+      "cwd": "/repo",
+      "args": [
+       "--model",
+       "x"
+      ],
+      "last_active_at": 1699999990001
+     }
+    },
+    {
+     "op": "known"
+    },
+    {
+     "op": "knownCount"
+    },
+    {
+     "op": "reload"
+    },
+    {
+     "op": "known"
+    }
+   ]
+  },
+  {
+   "name": "hide caps at 2000",
+   "ops": [
+    {
+     "op": "hide",
+     "agent": "claude",
+     "session": "first"
+    },
+    {
+     "op": "hideMany",
+     "n": 2005
+    },
+    {
+     "op": "fileSummary"
+    },
+    {
+     "op": "knownCount"
+    },
+    {
+     "op": "hide",
+     "agent": "pi",
+     "session": "k3"
+    },
+    {
+     "op": "fileSummary"
+    },
+    {
+     "op": "reload"
+    },
+    {
+     "op": "knownCount"
+    }
+   ]
+  },
+  {
+   "name": "list is a copy",
+   "ops": [
+    {
+     "op": "add",
+     "chat": {
+      "id": "c1",
+      "archived_at": 1700000000001,
+      "reason": "manual",
+      "workspace_id": "w1",
+      "workspace": "Work",
+      "folder": "/repo",
+      "tab": "t1",
+      "title": "Chat 1",
+      "agent": "claude",
+      "session": "s1",
+      "cwd": "/repo",
+      "args": [
+       "--model",
+       "x"
+      ],
+      "last_active_at": 1699999990001
+     }
+    },
+    {
+     "op": "list"
+    },
+    {
+     "op": "get",
+     "id": "c1"
+    }
+   ]
+  },
+  {
+   "name": "resumableAgentOf",
+   "ops": [
+    {
+     "op": "resumable",
+     "pane": {
+      "pane_id": "p1",
+      "workspace_id": "w",
+      "tab_id": "t"
+     }
+    },
+    {
+     "op": "resumable",
+     "pane": {
+      "pane_id": "p1",
+      "workspace_id": "w",
+      "tab_id": "t",
+      "agent": "claude"
+     }
+    },
+    {
+     "op": "resumable",
+     "pane": {
+      "pane_id": "p1",
+      "workspace_id": "w",
+      "tab_id": "t",
+      "agent": "omp",
+      "agent_session": {
+       "agent": "pi",
+       "value": "x"
+      }
+     }
+    },
+    {
+     "op": "resumable",
+     "pane": {
+      "pane_id": "p1",
+      "workspace_id": "w",
+      "tab_id": "t",
+      "agent": "pi",
+      "agent_session": {
+       "agent": "codex"
+      }
+     }
+    },
+    {
+     "op": "resumable",
+     "pane": {
+      "pane_id": "p1",
+      "workspace_id": "w",
+      "tab_id": "t",
+      "agent": "claude",
+      "agent_session": {
+       "agent": null
+      }
+     }
+    },
+    {
+     "op": "resumable",
+     "pane": {
+      "pane_id": "p1",
+      "workspace_id": "w",
+      "tab_id": "t",
+      "agent": "claude",
+      "agent_session": null
+     }
+    },
+    {
+     "op": "resumable",
+     "pane": {
+      "pane_id": "p1",
+      "workspace_id": "w",
+      "tab_id": "t",
+      "agent": "shell"
+     }
+    },
+    {
+     "op": "resumable",
+     "pane": {
+      "pane_id": "p1",
+      "workspace_id": "w",
+      "tab_id": "t",
+      "agent": "agy"
+     }
+    },
+    {
+     "op": "resumable",
+     "pane": {
+      "pane_id": "p1",
+      "workspace_id": "w",
+      "tab_id": "t",
+      "agent": "claude",
+      "agent_session": {
+       "agent": "droid"
+      }
+     }
+    },
+    {
+     "op": "resumable",
+     "pane": {
+      "pane_id": "p1",
+      "workspace_id": "w",
+      "tab_id": "t",
+      "agent": "Claude"
+     }
+    },
+    {
+     "op": "resumable",
+     "pane": {
+      "pane_id": "p1",
+      "workspace_id": "w",
+      "tab_id": "t",
+      "agent": null,
+      "agent_session": {
+       "agent": "pi"
+      }
+     }
+    },
+    {
+     "op": "resumable",
+     "pane": {
+      "pane_id": "p1",
+      "workspace_id": "w",
+      "tab_id": "t",
+      "agent": "codex",
+      "agent_session": {
+       "value": "v"
+      }
+     }
+    }
+   ]
+  }
+ ]
+}
