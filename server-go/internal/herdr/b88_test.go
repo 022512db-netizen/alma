@@ -478,3 +478,46 @@ func TestB88TaskConfirmsStart(t *testing.T) {
 		t.Fatal(enters)
 	}
 }
+
+// A new chat whose start fails with only a shell left in its pane closes
+// the tab it opened, instead of leaving one more empty "Tab N" in the
+// agents list (Discord: xiaoyumuxi); one in a tab with another pane stays.
+func TestB88TaskDropsBlankTab(t *testing.T) {
+	f := newHub()
+	withPane := func(extra string) {
+		v, _ := jsonx.Parse([]byte(strings.Replace(js(testSnap()), `"agent_status":"working","cwd":"/u/alma"}`,
+			`"agent_status":"working","cwd":"/u/alma"},{"pane_id":"p9","tab_id":"t9","workspace_id":"w1","cwd":"/u/alma"}`+extra, 1)))
+		f.snap = v
+	}
+	f.snap = testSnap()
+	extra := ""
+	f.calls["tab.create"] = func(*jsonx.Object) (any, *jsonx.Object) {
+		withPane(extra)
+		return map[string]any{"tab": map[string]any{"tab_id": "t9"}, "root_pane": map[string]any{"pane_id": "p9"}}, nil
+	}
+	f.calls["agent.prompt"] = func(*jsonx.Object) (any, *jsonx.Object) {
+		return map[string]any{"status": "idle", "turn": 0, "started": false}, nil
+	}
+	ok := func(*jsonx.Object) (any, *jsonx.Object) { return map[string]any{"ok": true}, nil }
+	for _, m := range []string{"agent.start", "tab.close", "tab.rename", "pane.send_keys", "pane.send_text"} {
+		f.calls[m] = ok
+	}
+	f.calls["pane.read"] = func(*jsonx.Object) (any, *jsonx.Object) {
+		return map[string]any{"read": map[string]any{"text": ""}}, nil
+	}
+	reg, _ := hubReg(f)
+	got := routetest.Obj(t, reg, "POST", "/api/herdr/task", `{"workspace":"Alma","text":"go"}`, 200)
+	if e, _ := jsonx.AsObject(got.Val("error")); e == nil || e.Val("code") != "not_started" {
+		t.Fatal(js(got))
+	}
+	if a := f.argsOf("call tab.close"); a == nil || !strings.Contains(js(a), `"params":{"tab_id":"t9"}`) {
+		t.Fatalf("tab.close %s", js(a))
+	}
+	f.log, f.args = nil, nil
+	f.snap = testSnap()
+	extra = `,{"pane_id":"p10","tab_id":"t9","workspace_id":"w1"}`
+	routetest.Obj(t, reg, "POST", "/api/herdr/task", `{"workspace":"Alma","text":"go"}`, 200)
+	if a := f.argsOf("call tab.close"); a != nil {
+		t.Fatalf("closed a tab with another pane: %s", js(a))
+	}
+}

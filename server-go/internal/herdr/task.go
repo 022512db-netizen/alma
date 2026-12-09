@@ -8,6 +8,7 @@ package herdr
 
 import (
 	"context"
+	"log"
 	"math"
 	"os"
 	"os/exec"
@@ -913,6 +914,7 @@ func (h *hubSession) sendTask(req taskRequest) (*taskResult, error) {
 	if !req.asleep {
 		var err error
 		if name, err = h.startAgent(pane, agent, req.args); err != nil {
+			h.dropBlank(pane, err)
 			return nil, err
 		}
 	}
@@ -922,6 +924,7 @@ func (h *hubSession) sendTask(req taskRequest) (*taskResult, error) {
 			target = pane
 		}
 		if err := h.prompt(target, pane, text, true); err != nil {
+			h.dropBlank(pane, err)
 			return nil, err
 		}
 	}
@@ -963,6 +966,45 @@ func (h *hubSession) sendTask(req taskRequest) (*taskResult, error) {
 		}
 	}
 	return &taskResult{pane: pane, tabID: tabID, wsID: workspaceID, ws: label, agent: agent, cwd: cwd}, nil
+}
+
+// dropBlank closes the tab a new chat was opened in when its start failed
+// and left only a shell there: otherwise each failed start is one more
+// "Tab N" in the agents list that opens to an empty terminal (Discord:
+// xiaoyumuxi). A pane whose agent is still there (a trust screen, a task it
+// didn't take) stays, for the person to answer.
+func (h *hubSession) dropBlank(pane string, why error) {
+	if e, ok := why.(*hubError); ok && e.isCode("agent_blocked") {
+		return // a trust screen: the person answers it there
+	}
+	raw, err := h.snapshot()
+	if err != nil {
+		return
+	}
+	s, ok := parseSnap(raw)
+	if !ok {
+		return
+	}
+	tab := ""
+	for _, p := range s.panes {
+		if p.id == pane {
+			if p.agent != "" {
+				return
+			}
+			tab = p.tab
+		}
+	}
+	if tab == "" {
+		return
+	}
+	for _, p := range s.panes {
+		if p.tab == tab && p.id != pane {
+			return // not the tab this start opened by itself
+		}
+	}
+	if _, _, err := h.call("tab.close", obj("tab_id", tab), 0); err != nil {
+		log.Printf("[herdr] task %s: close its blank tab: %v", pane, err)
+	}
 }
 
 type savedAttachment struct {

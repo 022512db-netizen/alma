@@ -489,11 +489,17 @@ export async function sendTask(deps: TaskDeps, req: TaskRequest): Promise<TaskRe
     };
     remember(workspaceId || (snap(deps).panes ?? []).find(p => p.pane_id === pane)?.workspace_id);
 
-    const name = req.noAgent ? null : await startAgent(deps, pane, agent, req.args);
-    if (text && !req.noAgent) {
-        // So the thread it begins is named for this pane, with other Codex panes in the folder.
-        if (agent === 'codex') noteCodexPrompt(fromCoreId(pane), text); // Herdr Core's finder knows its terminals by address
-        await prompt(deps, name ?? pane, pane, text, true);
+    try {
+        const name = req.noAgent ? null : await startAgent(deps, pane, agent, req.args);
+        if (text && !req.noAgent) {
+            // So the thread it begins is named for this pane, with other Codex panes in the folder.
+            if (agent === 'codex') noteCodexPrompt(fromCoreId(pane), text); // Herdr Core's finder knows its terminals by address
+            await prompt(deps, name ?? pane, pane, text, true);
+        }
+    } catch (err) {
+        // A trust screen keeps its tab: the person answers it there.
+        if (!(err instanceof HerdrRpcError && err.code === 'agent_blocked')) await dropBlank(deps, pane);
+        throw err;
     }
 
     // The tab it landed in, once the snapshot has it.
@@ -510,6 +516,23 @@ export async function sendTask(deps: TaskDeps, req: TaskRequest): Promise<TaskRe
         await deps.call('tab.rename', { tab_id: tabId, label: req.title.trim().slice(0, 60) }).catch(() => {});
     }
     return { pane_id: pane, tab_id: tabId, workspace_id: workspaceId, workspace: label, agent, reused: false, cwd };
+}
+
+/**
+ * Closes the tab a new chat was opened in when its start failed and left
+ * only a shell there: otherwise each failed start is one more "Tab N" in the
+ * agents list that opens to an empty terminal (Discord: xiaoyumuxi). A pane
+ * whose agent is still there (a trust screen, a task it didn't take) stays,
+ * for the person to answer.
+ */
+async function dropBlank(deps: TaskDeps, pane: string): Promise<void> {
+    const panes = snap(deps).panes ?? [];
+    const p = panes.find(x => x.pane_id === pane);
+    if (!p || p.agent || !p.tab_id) return;
+    if (panes.some(x => x.tab_id === p.tab_id && x.pane_id !== pane)) return; // not the tab this start opened by itself
+    await deps.call('tab.close', { tab_id: p.tab_id }).catch(err => {
+        console.warn(`[herdr] task ${pane}: close its blank tab:`, err instanceof Error ? err.message : err);
+    });
 }
 
 /**

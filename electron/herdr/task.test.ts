@@ -309,6 +309,25 @@ describe('sendTask', () => {
         expect(methods).not.toContain('pane.send_text');
         // Found out within seconds, not after the minute an agent gets to settle.
         expect(methods.filter(m => m === 'agent.prompt').length).toBeLessThan(10);
+        // The shell it left goes: not one more empty "Tab N" in the list (Discord: xiaoyumuxi).
+        expect(calls.filter(c => c.method === 'tab.close').map(c => c.params)).toEqual([{ tab_id: 'w2:t9' }]);
+    });
+
+    it('keeps the tab of a failed start whose agent is still there, or that holds another pane', async () => {
+        const kept = fakeDeps({ promptError: new HerdrRpcError('invalid', 'w2:p9 is not an active named agent'), shellInFront: true });
+        const call = kept.deps.call;
+        kept.deps.call = async (method, params, timeoutMs) => {
+            const r = await call(method, params, timeoutMs);
+            if (method === 'tab.create') (kept.deps.snapshot() as { panes: { pane_id: string; agent?: string }[] }).panes.find(p => p.pane_id === 'w2:p9')!.agent = 'claude';
+            return r;
+        };
+        await expect(sendTask(kept.deps, { text: 'add rss', workspace: 'alma' })).rejects.toMatchObject({ code: 'start_failed' });
+        expect(kept.calls.map(c => c.method)).not.toContain('tab.close');
+
+        const split = fakeDeps({ promptError: new HerdrRpcError('invalid', 'w2:p9 is not an active named agent'), shellInFront: true });
+        (split.deps.snapshot() as { panes: object[] }).panes.push({ pane_id: 'w2:p10', workspace_id: 'w2', tab_id: 'w2:t9' });
+        await expect(sendTask(split.deps, { text: 'add rss', workspace: 'alma' })).rejects.toMatchObject({ code: 'start_failed' });
+        expect(split.calls.map(c => c.method)).not.toContain('tab.close');
     });
 
     it('fails a new chat whose agent herdr dropped as gone, instead of pasting into the shell', async () => {
@@ -334,6 +353,8 @@ describe('sendTask', () => {
         expect(methods).not.toContain('agent.prompt');
         expect(methods).not.toContain('pane.send_text');
         expect(methods).not.toContain('pane.send_keys');
+        // Its tab stays, for the person to answer the screen.
+        expect(methods).not.toContain('tab.close');
     });
 
     it("names the Yes option of Claude Code 2.1's trust screen, which lists No first", async () => {
