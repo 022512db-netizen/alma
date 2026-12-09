@@ -88,6 +88,11 @@ func (a *App) sbStatusSection(c *ui.Context, p *theme.Palette) {
 	if len(rows) == 0 {
 		return
 	}
+	// Worked out from the rows, not measured: a layout is read a frame
+	// late, and the Running rows' spinners only repaint, so with no
+	// rebuild after a row came in the group stayed clipped at its old
+	// height, the third chat cut in half (Discord: ndemonctur).
+	s.statusH = sbStatusHeight(rows)
 	target := s.statusH
 	if len(live) == 0 {
 		target = 0
@@ -101,7 +106,7 @@ func (a *App) sbStatusSection(c *ui.Context, p *theme.Palette) {
 		s.statusLast = nil
 	}
 	wrap.Children(func() {
-		inner := ui.Column(c.Key("sbStatusInner")).Shrink(0).Padding(0, 0, 6, 0)
+		inner := ui.Column(c.Key("sbStatusInner")).Shrink(0).Padding(0, 0, sbStPadBot, 0)
 		inner.Children(func() {
 			section := func(kind int, title string) {
 				first := true
@@ -110,9 +115,9 @@ func (a *App) sbStatusSection(c *ui.Context, p *theme.Palette) {
 						continue
 					}
 					if first {
-						hdr := ui.Row(c.Key("hdr" + title)).Height(22).PaddingX(8).AlignItems(ui.Center)
+						hdr := ui.Row(c.Key("hdr" + title)).Height(sbStHdrH).PaddingX(8).AlignItems(ui.Center)
 						if rows[0].kind != kind {
-							hdr.Height(28).Padding(6, 8, 0, 8) // a part under another: a breath between the two
+							hdr.Height(sbStHdrUnder).Padding(6, 8, 0, 8) // a part under another: a breath between the two
 						}
 						hdr.Children(func() {
 							sbSectionTitle(c, p, title)
@@ -126,10 +131,34 @@ func (a *App) sbStatusSection(c *ui.Context, p *theme.Palette) {
 			section(sbStRunning, i18n.T("sidebar.status.running", "Running"))
 			section(sbStUnread, i18n.T("sidebar.status.unread", "Unread replies"))
 		})
-		if b := inner.LayoutBounds(); b.H > 0 {
-			s.statusH = b.H
-		}
 	})
+}
+
+// The group's measures, as sbStatusSection draws them.
+const (
+	sbStHdrH     = 22 // a part's title
+	sbStHdrUnder = 28 // a part's title under another part
+	sbStPadBot   = 6
+)
+
+// sbStatusHeight is how tall the group's rows draw: each part's title,
+// its rows, and the padding under them.
+func sbStatusHeight(rows []sbStatusRow) float32 {
+	if len(rows) == 0 {
+		return 0
+	}
+	h := float32(sbStPadBot)
+	for i, r := range rows {
+		if i == 0 || rows[i-1].kind != r.kind {
+			if i == 0 {
+				h += sbStHdrH
+			} else {
+				h += sbStHdrUnder
+			}
+		}
+		h += mgNavSubH
+	}
+	return h
 }
 
 // sbStatusRow is one chat of the group: its state, title and project, as

@@ -259,3 +259,38 @@ func TestSbStatusClickFollowsWorkspace(t *testing.T) {
 		t.Fatalf("the tree did not move to Server's chats; texts: %q", tt.Texts())
 	}
 }
+
+// The group's height is worked out from its rows and must match how they
+// lay out: a measured height came a frame late, and with only the Running
+// spinners repainting the third row stayed cut in half (Discord: ndemonctur).
+func TestSbStatusHeightMatchesLayout(t *testing.T) {
+	a, tt := sbStatusApp(t)
+	a.generating = map[string]bool{"c1": true, "c2": true, "c3": true}
+	a.msgPend = &msgPendState{approvals: []api.ApprovalRequest{{RequestID: "r1", ThreadID: "c6"}}}
+	a.unread = map[string]bool{"c7": true}
+	a.sbTouch()
+	sbStatusFrames(tt)
+	rows := a.sbStatusRows()
+	if len(rows) != 5 {
+		t.Fatalf("rows: %+v", rows)
+	}
+	h := sbStatusHeight(rows)
+	if want := float32(sbStPadBot + sbStHdrH + 2*sbStHdrUnder + 5*mgNavSubH); h != want {
+		t.Fatalf("height %v, want %v", h, want)
+	}
+	first, ok := tt.Find("Needs you")
+	if !ok {
+		t.Fatalf("no Needs you; texts: %q", tt.Texts())
+	}
+	// The last row, Chat 7, is the group's last; Find gives the first match,
+	// which is the group's (it is drawn over the projects).
+	last, ok := tt.Find("Chat 7")
+	if !ok {
+		t.Fatalf("no Chat 7; texts: %q", tt.Texts())
+	}
+	got := (last.Y + last.H/2) - (first.Y + first.H/2)
+	want := h - sbStPadBot - mgNavSubH/2 - sbStHdrH/2
+	if d := got - want; d < -1 || d > 1 {
+		t.Fatalf("the last row's centre is %v under the first title's, the height says %v", got, want)
+	}
+}
