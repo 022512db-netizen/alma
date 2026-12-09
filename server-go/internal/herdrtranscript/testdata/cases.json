@@ -671,7 +671,12 @@
    "op": "follow",
    "file": "codex-codemode.jsonl",
    "format": "codex",
-   "cuts": [16627, 38937, 41426, 49593]
+   "cuts": [
+    16627,
+    38937,
+    41426,
+    49593
+   ]
   },
   {
    "name": "codex-codemode/since-line",
@@ -699,13 +704,601 @@
    "op": "follow",
    "file": "omp.jsonl",
    "format": "pi",
-   "cuts": [5427, 15131]
+   "cuts": [
+    5427,
+    15131
+   ]
   },
   {
    "name": "omp/settings",
    "op": "settings",
    "file": "omp.jsonl",
    "format": "pi"
+  },
+  {
+   "name": "agy/basic/before",
+   "op": "before",
+   "file": "agy/basic.jsonl",
+   "format": "agy",
+   "end": -1,
+   "want": 400
+  },
+  {
+   "name": "agy/basic/since",
+   "op": "since",
+   "file": "agy/basic.jsonl",
+   "format": "agy",
+   "since": 0,
+   "max": 2000
+  },
+  {
+   "name": "agy/basic/since-mid",
+   "op": "since",
+   "file": "agy/basic.jsonl",
+   "format": "agy",
+   "since": "line:3",
+   "max": 2000
+  },
+  {
+   "name": "agy/basic/from",
+   "op": "from",
+   "file": "agy/basic.jsonl",
+   "format": "agy",
+   "offset": 0
+  },
+  {
+   "name": "agy/basic/follow",
+   "op": "follow",
+   "file": "agy/basic.jsonl",
+   "format": "agy",
+   "cuts": [
+    886,
+    1138,
+    1133,
+    1264,
+    1767
+   ]
+  },
+  {
+   "name": "agy/tools/before",
+   "op": "before",
+   "file": "agy/tools.jsonl",
+   "format": "agy",
+   "end": -1,
+   "want": 400
+  },
+  {
+   "name": "agy/ask/before",
+   "op": "before",
+   "file": "agy/ask.jsonl",
+   "format": "agy",
+   "end": -1,
+   "want": 400
+  },
+  {
+   "name": "agy/ask/follow",
+   "op": "follow",
+   "file": "agy/ask.jsonl",
+   "format": "agy",
+   "cuts": [
+    864,
+    1834
+   ]
+  },
+  {
+   "name": "agy/full/before",
+   "op": "before",
+   "file": "agy/full/transcript.jsonl",
+   "format": "agy",
+   "end": -1,
+   "want": 400
+  },
+  {
+   "name": "agy/full/since",
+   "op": "since",
+   "file": "agy/full/transcript.jsonl",
+   "format": "agy",
+   "since": 0,
+   "max": 2000
+  },
+  {
+   "name": "agy/full/from",
+   "op": "from",
+   "file": "agy/full/transcript.jsonl",
+   "format": "agy",
+   "offset": 0
+  },
+  {
+   "name": "agy/full/from-held",
+   "op": "from",
+   "file": "agy/full/transcript.jsonl",
+   "format": "agy",
+   "offset": 1352
+  },
+  {
+   "name": "agy/nofull/from",
+   "op": "from",
+   "file": "agy/nofull/transcript.jsonl",
+   "format": "agy",
+   "offset": 0
+  },
+  {
+   "name": "agy/nofull/before",
+   "op": "before",
+   "file": "agy/nofull/transcript.jsonl",
+   "format": "agy",
+   "end": -1,
+   "want": 400
+  },
+  {
+   "name": "agy/rewind/before",
+   "op": "before",
+   "file": "agy/rewind.jsonl",
+   "format": "agy",
+   "end": -1,
+   "want": 400
+  },
+  {
+   "name": "agy/rewind/since",
+   "op": "since",
+   "file": "agy/rewind.jsonl",
+   "format": "agy",
+   "since": 0,
+   "max": 2000
+  },
+  {
+   "name": "agy/rewind/since-over",
+   "op": "since",
+   "file": "agy/rewind.jsonl",
+   "format": "agy",
+   "since": "line:12",
+   "max": 2000
+  },
+  {
+   "name": "agy/rewind/since-after",
+   "op": "since",
+   "file": "agy/rewind.jsonl",
+   "format": "agy",
+   "since": "line:14",
+   "max": 2000
+  },
+  {
+   "name": "agy/rewind/branch",
+   "op": "agyBranch",
+   "file": "agy/rewind.jsonl",
+   "format": "agy",
+   "offsets": [
+    "line:0",
+    "line:13",
+    "line:14"
+   ]
+  },
+  {
+   "name": "agy/rewind/before-small",
+   "op": "before",
+   "file": "agy/rewind.jsonl",
+   "format": "agy",
+   "end": -1,
+   "want": 2
+  },
+  {
+   "name": "agy/rewind-twice/before",
+   "op": "before",
+   "file": "agy/rewind-twice.jsonl",
+   "format": "agy",
+   "end": -1,
+   "want": 400
+  },
+  {
+   "name": "agy/rewind-twice/branch",
+   "op": "agyBranch",
+   "file": "agy/rewind-twice.jsonl",
+   "format": "agy",
+   "offsets": [
+    "line:13",
+    "line:16",
+    "line:17"
+   ]
+  },
+  {
+   "name": "agy/rewind-twice/since-tail",
+   "op": "since",
+   "file": "agy/rewind-twice.jsonl",
+   "format": "agy",
+   "since": "line:18",
+   "max": 2000
+  },
+  {
+   "name": "agy/rewind-twice/from",
+   "op": "from",
+   "file": "agy/rewind-twice.jsonl",
+   "format": "agy",
+   "offset": 0
+  },
+  {
+   "name": "agy/live/follow",
+   "op": "follow",
+   "file": "agy/live.jsonl",
+   "format": "agy",
+   "cuts": [
+    886,
+    1133,
+    1414,
+    1537,
+    1791,
+    1910
+   ]
+  },
+  {
+   "name": "agy/resumed/before",
+   "op": "before",
+   "file": "agy/resumed.jsonl",
+   "format": "agy",
+   "end": -1,
+   "want": 400
+  },
+  {
+   "name": "agy/resumed/since",
+   "op": "since",
+   "file": "agy/resumed.jsonl",
+   "format": "agy",
+   "since": 0,
+   "max": 2000
+  },
+  {
+   "name": "agy/nostep/before",
+   "op": "before",
+   "file": "agy/nostep.jsonl",
+   "format": "agy",
+   "end": -1,
+   "want": 400
+  },
+  {
+   "name": "agy/long/before",
+   "op": "before",
+   "file": "agy/long.jsonl",
+   "format": "agy",
+   "end": -1,
+   "want": 60
+  },
+  {
+   "name": "agy/long/before-7",
+   "op": "before",
+   "file": "agy/long.jsonl",
+   "format": "agy",
+   "end": -1,
+   "want": 7
+  },
+  {
+   "name": "agy/long/before-mid",
+   "op": "before",
+   "file": "agy/long.jsonl",
+   "format": "agy",
+   "end": 18769,
+   "want": 20
+  },
+  {
+   "name": "agy/long/since-max",
+   "op": "since",
+   "file": "agy/long.jsonl",
+   "format": "agy",
+   "since": 0,
+   "max": 50
+  },
+  {
+   "name": "agy/unsure/before",
+   "op": "before",
+   "file": "agy/unsure.jsonl",
+   "format": "agy",
+   "end": -1,
+   "want": 400,
+   "unsure": true
+  },
+  {
+   "name": "agy/indexed/older",
+   "op": "agyIndexed",
+   "file": "agy/indexed.jsonl",
+   "format": "agy",
+   "index": {
+    "count": 6,
+    "at": 0
+   }
+  },
+  {
+   "name": "agy/indexed/fell",
+   "op": "agyIndexed",
+   "file": "agy/indexed.jsonl",
+   "format": "agy",
+   "index": {
+    "count": 6,
+    "at": 0
+   },
+   "prev": 9
+  },
+  {
+   "name": "agy/indexed/again",
+   "op": "agyIndexed",
+   "file": "agy/indexed.jsonl",
+   "format": "agy",
+   "index": {
+    "count": 6,
+    "at": 0
+   },
+   "prev": 9
+  },
+  {
+   "name": "agy/indexed/newer",
+   "op": "agyIndexed",
+   "file": "agy/indexed2.jsonl",
+   "format": "agy",
+   "index": {
+    "count": 4,
+    "at": 9000000000000000.0
+   }
+  },
+  {
+   "name": "agy/indexed/zero",
+   "op": "agyIndexed",
+   "file": "agy/indexed3.jsonl",
+   "format": "agy",
+   "index": {
+    "count": 0,
+    "at": 9000000000000000.0
+   }
+  },
+  {
+   "name": "agy/indexed/above",
+   "op": "agyIndexed",
+   "file": "agy/indexed3.jsonl",
+   "format": "agy",
+   "index": {
+    "count": 99,
+    "at": 9000000000000000.0
+   }
+  },
+  {
+   "name": "agy/usertext/0",
+   "op": "agyUserText",
+   "raw": "<USER_REQUEST>\nhi\n</USER_REQUEST>"
+  },
+  {
+   "name": "agy/usertext/1",
+   "op": "agyUserText",
+   "raw": "<USER_REQUEST>\r\n two \r\n</USER_REQUEST>\n<ADDITIONAL_METADATA>x</ADDITIONAL_METADATA>"
+  },
+  {
+   "name": "agy/usertext/2",
+   "op": "agyUserText",
+   "raw": "  <USER_REQUEST>\ncut short <ADDITIONAL_METADATA>\nmeta"
+  },
+  {
+   "name": "agy/usertext/3",
+   "op": "agyUserText",
+   "raw": "plain <USER_SETTINGS_CHANGE>a</USER_SETTINGS_CHANGE> text</USER_REQUEST>"
+  },
+  {
+   "name": "agy/usertext/4",
+   "op": "agyUserText",
+   "raw": "<ADDITIONAL_METADATA>a</USER_SETTINGS_CHANGE>b"
+  },
+  {
+   "name": "agy/usertext/5",
+   "op": "agyUserText",
+   "raw": ""
+  },
+  {
+   "name": "agy/usertext/6",
+   "op": "agyUserText",
+   "raw": " <USER_REQUEST>x"
+  },
+  {
+   "name": "agy/tool/0",
+   "op": "agyTool",
+   "tool": "run_command",
+   "args": {
+    "CommandLine": "\"ls\"",
+    "toolSummary": "\"why\"",
+    "toolAction": "\"x\""
+   }
+  },
+  {
+   "name": "agy/tool/1",
+   "op": "agyTool",
+   "tool": "view_file",
+   "args": {
+    "AbsolutePath": "\"/a\"",
+    "StartLine": "5",
+    "EndLine": "9"
+   }
+  },
+  {
+   "name": "agy/tool/2",
+   "op": "agyTool",
+   "tool": "read_file",
+   "args": {
+    "path": "\"/b\"",
+    "StartLine": "5"
+   }
+  },
+  {
+   "name": "agy/tool/3",
+   "op": "agyTool",
+   "tool": "ask_question",
+   "args": {
+    "questions": "[{\"question\":\"Q?\",\"options\":[\"a\",{\"label\":\"b\"}]}]"
+   }
+  },
+  {
+   "name": "agy/tool/4",
+   "op": "agyTool",
+   "tool": "ask_question",
+   "args": {
+    "questions": "\"no\""
+   }
+  },
+  {
+   "name": "agy/tool/5",
+   "op": "agyTool",
+   "tool": "custom",
+   "args": {
+    "a": "{\"b\":1}",
+    "c": "\"cut",
+    "d": "\"",
+    "e": "tru"
+   }
+  },
+  {
+   "name": "agy/tool/6",
+   "op": "agyTool",
+   "tool": "",
+   "args": null
+  },
+  {
+   "name": "agy/tool/7",
+   "op": "agyTool",
+   "tool": "x",
+   "args": "str"
+  },
+  {
+   "name": "agy/tool/8",
+   "op": "agyTool",
+   "tool": "multi_replace_file_content",
+   "args": {
+    "ReplacementChunks": "\"nope\""
+   }
+  },
+  {
+   "name": "agy/tool/9",
+   "op": "agyTool",
+   "tool": "grep_search",
+   "args": {
+    "query": "\"q\"",
+    "SearchDirectory": "\"/d\""
+   }
+  },
+  {
+   "name": "agy/tool/10",
+   "op": "agyTool",
+   "tool": "custom",
+   "args": {
+    "2": "1",
+    "b": "2",
+    "1": "3"
+   }
+  },
+  {
+   "name": "agy/answers/0",
+   "op": "agyAnswers",
+   "result": "A1: yes\nA2: no",
+   "input": {
+    "questions": [
+     {
+      "question": "Q1?"
+     },
+     {
+      "question": "Q2?"
+     },
+     {
+      "nope": 1
+     }
+    ]
+   }
+  },
+  {
+   "name": "agy/answers/1",
+   "op": "agyAnswers",
+   "result": "A1: User Skipped\nA2:  ",
+   "input": {
+    "questions": [
+     {
+      "question": "Q1?"
+     },
+     {
+      "question": "Q2?"
+     },
+     {
+      "nope": 1
+     }
+    ]
+   }
+  },
+  {
+   "name": "agy/answers/2",
+   "op": "agyAnswers",
+   "result": "A1:x\r\nA3: z\nA0: w\nA2: two words ",
+   "input": {
+    "questions": [
+     {
+      "question": "Q1?"
+     },
+     {
+      "question": "Q2?"
+     },
+     {
+      "nope": 1
+     }
+    ]
+   }
+  },
+  {
+   "name": "agy/answers/3",
+   "op": "agyAnswers",
+   "result": "nothing here",
+   "input": {
+    "questions": [
+     {
+      "question": "Q1?"
+     },
+     {
+      "question": "Q2?"
+     },
+     {
+      "nope": 1
+     }
+    ]
+   }
+  },
+  {
+   "name": "agy/answers/4",
+   "op": "agyAnswers",
+   "result": "A1: a b\nA2: ok",
+   "input": {
+    "questions": [
+     {
+      "question": "Q1?"
+     },
+     {
+      "question": "Q2?"
+     },
+     {
+      "nope": 1
+     }
+    ]
+   }
+  },
+  {
+   "name": "agy/answers/5",
+   "op": "agyAnswers",
+   "result": "A1: a\rb",
+   "input": {
+    "questions": [
+     {
+      "question": "Q1?"
+     },
+     {
+      "question": "Q2?"
+     },
+     {
+      "nope": 1
+     }
+    ]
+   }
+  },
+  {
+   "name": "agy/answers/noinput",
+   "op": "agyAnswers",
+   "result": "A1: x",
+   "input": null
   }
  ]
 }

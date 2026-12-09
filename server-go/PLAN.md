@@ -23664,3 +23664,20 @@ Next: POST /api/herdr/rewind (rewindNow: fork, SleepAgent, restore, StartSession
 - Tests: TestRewindPost over a fake herdr and a sandboxed git checkpoint: the 400s, pane_not_found, message_not_found, agent_busy, no_checkpoint, code only, conversation only (fork lines, agent.start args, the session report), both, and a 502 that takes the fork back; mirror lines from index.ts.
 
 Next: the agy parser in Go (then agy's rewind), hold-park and line-scan.
+
+## G128: agy's transcript in Go (herdr)
+
+herdrtranscript/parse_agy.go is transcript.ts's parseAgy with its helpers
+(agyTool, agyArg, agySummary, agyUserText, agyResult, agyAnswers) and the
+HerdrTranscript agy methods: AgyBranch, AgyRewindAfter, AgyIndexed, agyCut,
+agyWaitFull (the 5 s hold for a step cut short until transcript_full.jsonl
+has it whole), agyHead (steps before the file's first line, from agy's DB)
+and agyTrim (a short page out of a long session). Transcript.parseAt takes
+the buffer's file offset for the cut; ReadBefore, ReadFrom and ReadSince
+take the agy branches Node's do. The golden gained 64 agy cases (rewinds,
+the index ceiling, full copies, the live hold, questions, tools) that the
+Go reader matches byte for byte.
+
+Next: PaneTranscript.Reader returns the agy reader; chatTurns' agy branch
+(agyPoints, agyTurns) and the routes' agyBranch/agyIndexed use; then agy's
+rewind, hold-park and line-scan.

@@ -1,0 +1,10 @@
+{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-11-12T01:00:00Z","content":"<USER_REQUEST>\none\n</USER_REQUEST>"}
+{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-11-12T01:00:00Z","content":"answer one","tool_calls":[]}
+{"step_index":2,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-11-12T01:00:00Z","content":"<USER_REQUEST>\ntwo\n</USER_REQUEST>"}
+{"step_index":3,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-11-12T01:00:00Z","content":"answer two","tool_calls":[{"name":"run_command","args":{"CommandLine":"\"ls\"","toolAction":"\"Listing\""}}]}
+{"step_index":4,"source":"MODEL","type":"GENERIC","status":"DONE","created_at":"2026-11-12T01:00:00Z","content":"out"}
+{"step_index":5,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-11-12T01:00:00Z","content":"done two","tool_calls":[]}
+{"step_index":6,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-11-12T01:00:00Z","content":"<USER_REQUEST>\nthree\n</USER_REQUEST>"}
+{"step_index":7,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-11-12T01:00:00Z","content":"answer three","tool_calls":[]}
+{"step_index":8,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-11-12T01:00:00Z","content":"<USER_REQUEST>\nfour\n</USER_REQUEST>"}
+{"step_index":9,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-11-12T01:00:00Z","content":"answer four","tool_calls":[]}

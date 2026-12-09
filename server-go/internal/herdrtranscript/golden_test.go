@@ -313,6 +313,58 @@ func runCase(dir string, images *ImageStore, c any) (any, error) {
 	case "summary":
 		name, _ := get(c, "tool").(string)
 		return ToolSummary(name, get(c, "input")), nil
+	case "agyBranch":
+		offsets, _ := get(c, "offsets").([]any)
+		after := []any{}
+		for _, o := range offsets {
+			v, err := tr().AgyRewindAfter(lineOffset(file, o))
+			if err != nil {
+				return nil, err
+			}
+			after = append(after, v)
+		}
+		branch, err := tr().AgyBranch()
+		o := jsonx.NewObject()
+		o.Set("branch", branch)
+		o.Set("after", after)
+		return o, err
+	case "agyIndexed":
+		r := tr()
+		index := &AgyIndex{Count: num(get(get(c, "index"), "count"), 0), At: num(get(get(c, "index"), "at"), 0)}
+		var prev *float64
+		if p, ok := get(c, "prev").(float64); ok {
+			prev = &p
+		}
+		moved, err := r.AgyIndexed(index, prev)
+		if err != nil {
+			return nil, err
+		}
+		branch, err := r.AgyBranch()
+		if err != nil {
+			return nil, err
+		}
+		page, err := r.ReadBefore(-1, 400)
+		o := jsonx.NewObject()
+		o.Set("moved", moved)
+		o.Set("branch", branch)
+		o.Set("page", pageJS(page))
+		return o, err
+	case "agyUserText":
+		raw, _ := get(c, "raw").(string)
+		return AgyUserText(raw), nil
+	case "agyTool":
+		var out any
+		err := func() (err error) {
+			defer guard(&err)
+			name, _ := get(c, "tool").(string)
+			n, input := AgyTool(name, getU(c, "args"))
+			out = obj("name", n, "input", input)
+			return nil
+		}()
+		return out, err
+	case "agyAnswers":
+		result, _ := get(c, "result").(string)
+		return AgyAnswers(result, get(c, "input")), nil
 	case "images":
 		entries, err := os.ReadDir(images.Dir)
 		if err != nil {

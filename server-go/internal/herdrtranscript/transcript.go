@@ -13,6 +13,7 @@ package herdrtranscript
 import (
 	"bytes"
 	"io"
+	"math"
 	"os"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -31,12 +32,13 @@ const (
 	Claude = "claude"
 	Pi     = "pi"
 	Codex  = "codex"
+	// Agy (parse_agy.go) is Antigravity's.
 )
 
 // Transcript is HerdrTranscript: one session file.
 type Transcript struct {
 	Path string
-	// Format is Claude, Pi or Codex; "" is Claude.
+	// Format is Claude, Pi, Codex or Agy; "" is Claude.
 	Format string
 	// Sidechain: a subagent's own file, where every line is a sidechain line.
 	Sidechain bool
@@ -157,7 +159,19 @@ func (t *Transcript) readBefore(end int64, want int) (*Page, error) {
 				start += int64(i) + 1
 			}
 		}
-		items := t.parse(buf, nil)
+		items := t.parseAt(buf, nil, start)
+		if t.format() == Agy && want <= math.MaxInt/2 && len(items) > 2*want {
+			if page := t.agyTrim(buf, start, end, want, len(items)); page != nil {
+				return page, nil
+			}
+		}
+		if start == 0 && t.format() == Agy {
+			head, err := t.agyHead()
+			if err != nil {
+				return nil, err
+			}
+			items = append(head, items...)
+		}
 		if len(items) >= want || start == 0 || chunk >= 256*mb {
 			return &Page{Items: items, Start: start, End: end}, nil
 		}
@@ -193,7 +207,10 @@ func (t *Transcript) ReadFrom(offset int64, tools map[string]*Item) (items []*It
 		return []*Item{}, offset, nil
 	}
 	complete := buf[:i+1]
-	return t.parse(complete, tools), offset + int64(len(complete)), nil
+	if t.format() == Agy {
+		complete = complete[:t.agyWaitFull(complete, offset)]
+	}
+	return t.parseAt(complete, tools, offset), offset + int64(len(complete)), nil
 }
 
 // ReadSince is readSince: everything after since up to the end of the
@@ -251,7 +268,21 @@ func (t *Transcript) ReadSince(since int64, maxItems int, maxBytes int64) (page 
 			}
 		}
 	}
-	items := t.parse(buf, tools)
+	// A rewind among the lines since: what the client holds is the
+	// abandoned branch, which merging can't take away.
+	if t.format() == Agy {
+		if after, err := t.AgyRewindAfter(since); err != nil || after {
+			return nil, err
+		}
+	}
+	items := t.parseAt(buf, tools, since)
+	if since == 0 && t.format() == Agy {
+		head, err := t.agyHead()
+		if err != nil {
+			return nil, err
+		}
+		items = append(head, items...)
+	}
 	if len(items) > maxItems {
 		return nil, nil
 	}
@@ -336,7 +367,19 @@ func (t *Transcript) Parse(buf []byte, tools map[string]*Item) (items []*Item, e
 }
 
 func (t *Transcript) parse(buf []byte, tools map[string]*Item) []*Item {
+	return t.parseAt(buf, tools, -1)
+}
+
+// parseAt is parse with base, where buf starts in the file (-1: not
+// known), which agy's cut needs.
+func (t *Transcript) parseAt(buf []byte, tools map[string]*Item, base int64) []*Item {
 	switch t.format() {
+	case Agy:
+		var cut func(int, float64) bool
+		if base >= 0 {
+			cut = t.agyCut(base)
+		}
+		return parseAgy(buf, tools, cut, func(e any) any { return agyFullStep(t.Path, e) })
 	case Pi:
 		return t.parsePi(buf, tools)
 	case Codex:

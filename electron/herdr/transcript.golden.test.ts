@@ -11,7 +11,7 @@ import os from 'os';
 import path from 'path';
 import { describe, expect, it } from 'vitest';
 import { claudeModelConfig, claudeSettingsLayers, configDirOfTranscript, parseProcFiles, parseProcessLine } from './claude-models';
-import { HerdrImageStore, HerdrTranscript, findClaudeSubagent, settleBackgroundSubagents, toolSummary, type HerdrChatItem } from './transcript';
+import { HerdrImageStore, HerdrTranscript, agyAnswers, agyTool, agyUserText, findClaudeSubagent, settleBackgroundSubagents, toolSummary, type HerdrChatItem } from './transcript';
 
 const TESTDATA = path.join(__dirname, '..', '..', 'server-go', 'internal', 'herdrtranscript', 'testdata');
 const GOLDEN = path.join(TESTDATA, 'golden.jsonl');
@@ -20,7 +20,7 @@ interface Case {
     name: string;
     op: string;
     file?: string;
-    format?: 'claude' | 'pi' | 'codex';
+    format?: 'claude' | 'pi' | 'codex' | 'agy';
     sidechain?: boolean;
     [k: string]: unknown;
 }
@@ -125,6 +125,21 @@ function run(dir: string, images: HerdrImageStore, c: Case): unknown {
             return configDirOfTranscript(c.path as string);
         case 'summary':
             return toolSummary(c.tool as string, c.input as Record<string, unknown>);
+        case 'agyBranch': {
+            const after = (c.offsets as unknown[]).map(o => t().agyRewindAfter(offsetOf(file, o)));
+            return { branch: t().agyBranch(), after };
+        }
+        case 'agyIndexed': {
+            const r = t();
+            const moved = r.agyIndexed(c.index as { count: number; at: number }, c.prev as number | undefined);
+            return { moved, branch: r.agyBranch(), page: r.readBefore(-1, 400) };
+        }
+        case 'agyUserText':
+            return agyUserText(c.raw as string);
+        case 'agyTool':
+            return agyTool(c.tool as string, c.args as Record<string, unknown>);
+        case 'agyAnswers':
+            return agyAnswers(c.result as string, (c.input as Record<string, unknown> | null) ?? undefined);
         case 'images': {
             const out: string[] = [];
             for (const name of fs.readdirSync(images.dir).sort()) {
