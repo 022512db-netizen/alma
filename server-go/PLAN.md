@@ -23089,3 +23089,25 @@ start retries and failures, readiness through a snapshot sequence, not-ready
 retries, resume args per agent, legacy files, prune timing),
 `TestSleepCallWakeOnce` (callers at once share one wake; a wake waits for
 the sleep), mirror checks against index.ts and restart.ts.
+
+## G84: putting a chat to sleep in Go (herdr)
+
+index.ts sleepPane and backgroundOf, and restart.ts sleepAgent, launchOf and
+quit. `internal/herdr/sleepagent.go`: `SleepCalls.SleepPane` refuses a chat
+on another computer, one the snapshot lacks, one in use (working or
+blocked), one whose session herdr holds wrong (`alma:held`), and one whose
+agent left work running in the background (`ps` under the foreground
+processes, through `BackgroundWork`; the first 60 UTF-16 units of each
+command in the message). `SleepAgent` reads the agent and its session (agy's
+from its lock), keeps the flags and folder it ran with, files the chat as
+going to sleep, then quits it: Esc and Ctrl-C twice, Ctrl-C twice again,
+then SIGTERM and SIGKILL to its process group, each waited out. The chat is
+marked asleep once herdr sees the shell (8s at most), and taken back out if
+any of it fails; a wake waits for a sleep under way. `LaunchOf` is the flags
+and folder alone (archive). Still in Node: the sweep that picks idle chats,
+noteAgentExits and the hub's overlay and carry; those come next, then
+/ws/herdr in Go. Checks: `TestSleepPaneGolden` against
+sleeppane.golden.test.ts (66 cases, with fakes for `ps` and process.kill:
+every refusal, agents and sessions per agent, flags and folders, each quit
+stage to the timeout, kills that throw, the wait for the shell, sleeping then
+waking), mirror checks against index.ts and restart.ts.

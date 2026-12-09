@@ -32,6 +32,12 @@ type SleepCalls struct {
 	RandHex  func() string
 	Pause    func(ms int)
 	Logf     func(format string, args ...any)
+	// Kill is process.kill (nil: the process group a negative pid names);
+	// Ps is `ps -axo pid=,ppid=,etime=,command=` (nil: run it); SessionOf
+	// is agySessionOf ("" for none).
+	Kill      func(pid float64, sig string)
+	Ps        func() string
+	SessionOf func(paneID string) string
 
 	mu           sync.Mutex
 	waking       map[string]*sleepRun
