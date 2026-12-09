@@ -72,14 +72,18 @@ type slVDMgr struct {
 	// later runs f after the server has moved its video (the old
 	// display's going).
 	later func(f func())
+	// watch keeps the person at the Mac clear of the display while it
+	// stands (sl_vdlocal_darwin.go); the func it answers stops it.
+	watch func(get func() (herdr.SlVirtualDisplayInfo, herdr.SlVDWindows, bool)) func()
 
-	mu     sync.Mutex // one request at a time, in order
-	owner  string
-	proc   slVDProc
-	info   herdr.SlVirtualDisplayInfo
-	slot   int
-	before herdr.SlVDWindows
-	old    *slVDOld // the one taken over from, still going
+	mu      sync.Mutex // one request at a time, in order
+	owner   string
+	proc    slVDProc
+	info    herdr.SlVirtualDisplayInfo
+	slot    int
+	before  herdr.SlVDWindows
+	old     *slVDOld // the one taken over from, still going
+	unwatch func()
 }
 
 // slVDOld is a display a new shape took over from.
@@ -101,6 +105,7 @@ func newSlVDMgr() *slVDMgr {
 		restore:  herdr.SlVDRestore,
 		moveOnto: herdr.SlVDMoveOnto,
 		later:    func(f func()) { time.AfterFunc(slVDHandOverDelay, f) },
+		watch:    slVDWatchLocal,
 	}
 	m.bringFront = func(info herdr.SlVirtualDisplayInfo, from uint32) {
 		go herdr.SlVDBringFront(info, from, func() bool { return m.showing(info.ID) })
@@ -113,6 +118,14 @@ func (m *slVDMgr) showing(id uint32) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.proc != nil && m.info.ID == id
+}
+
+// current is the display standing and where the Mac's windows were
+// before it came (ok false: none).
+func (m *slVDMgr) current() (herdr.SlVirtualDisplayInfo, herdr.SlVDWindows, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.info, m.before, m.proc != nil
 }
 
 // request answers one vdisplay message.
@@ -178,6 +191,9 @@ func (m *slVDMgr) request(id string, w, h float64) map[string]any {
 	}
 	m.owner, m.proc, m.info, m.slot = id, proc, info, 0
 	m.bringFront(info, 0)
+	if m.watch != nil && m.unwatch == nil {
+		m.unwatch = m.watch(m.current)
+	}
 	return m.answer(reply, info)
 }
 
@@ -231,6 +247,10 @@ func (m *slVDMgr) drop() {
 	}
 	proc, id := m.proc, m.info.ID
 	m.owner, m.proc, m.info = "", nil, herdr.SlVirtualDisplayInfo{}
+	if m.unwatch != nil {
+		m.unwatch()
+		m.unwatch = nil
+	}
 	m.finishOld(false) // m.proc nil: its windows go to the main display with the rest
 	proc.Close()
 	m.gone(id)

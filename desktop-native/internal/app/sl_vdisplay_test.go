@@ -345,3 +345,44 @@ func TestSlVDWindowGoesOntoTheAskersDisplay(t *testing.T) {
 		t.Fatalf("moved a window after the display went: %v", f.onto)
 	}
 }
+
+// The Mac's own input is watched while a display stands, from its first
+// coming to its going, across new shapes (Discord: xiaoyumuxi).
+func TestSlVDWatchesTheMacWhileTheDisplayStands(t *testing.T) {
+	f := newFakeVD()
+	watched, stopped := 0, 0
+	var get func() (herdr.SlVirtualDisplayInfo, herdr.SlVDWindows, bool)
+	f.m.watch = func(g func() (herdr.SlVirtualDisplayInfo, herdr.SlVDWindows, bool)) func() {
+		watched++
+		get = g
+		return func() { stopped++ }
+	}
+	f.m.request("s1", 393, 852)
+	if watched != 1 || stopped != 0 {
+		t.Fatalf("watched %d stopped %d", watched, stopped)
+	}
+	if info, _, ok := get(); !ok || info.ID != 7 {
+		t.Fatalf("get = %+v %v", info, ok)
+	}
+	f.m.request("s1", 393, 852)
+	f.m.request("s1", 852, 393) // a turn: a new display takes over
+	f.runLater()
+	if watched != 1 || stopped != 0 {
+		t.Fatalf("after a new shape: watched %d stopped %d", watched, stopped)
+	}
+	if info, _, ok := get(); !ok || info.ID != 8 {
+		t.Fatalf("get after a new shape = %+v %v", info, ok)
+	}
+	f.m.request("s1", 0, 0)
+	if stopped != 1 {
+		t.Fatalf("stopped %d", stopped)
+	}
+	if _, _, ok := get(); ok {
+		t.Fatal("get answers a display after it went")
+	}
+	f.m.request("s1", 393, 852)
+	f.m.closeAll()
+	if watched != 2 || stopped != 2 {
+		t.Fatalf("again: watched %d stopped %d", watched, stopped)
+	}
+}
