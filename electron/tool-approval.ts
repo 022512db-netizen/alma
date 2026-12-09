@@ -462,6 +462,25 @@ function finalizeRequest(requestId: string, outcome: Omit<ToolApprovalDecision, 
     broadcastApprovalResolution(decision);
 }
 
+/**
+ * Settings → "Auto-approve all tool requests" just turned on: the cards
+ * already waiting are approved too. Only new requests read the setting, so
+ * a run that was waiting kept asking ("运行脚本" still came up after the
+ * switch was on — Discord: Miracle-). Mirrored in server-go
+ * (toolapproval.Dispatcher.ApproveWaiting).
+ */
+export function approveWaitingRequests(): number {
+    const ids = [...activeRequests.keys()];
+    for (const id of ids) finalizeRequest(id, { approved: true, reason: 'approved', action: 'allow_once' });
+    return ids.length;
+}
+
+/** security.autoApproveToolRequests, as shouldSkipApprovalGlobally reads it. */
+export function autoApproveOn(settings: unknown): boolean {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    return (settings as any)?.security?.autoApproveToolRequests === true;
+}
+
 function broadcastApprovalResolution(decision: ToolApprovalDecision): void {
     notifyApprovalListeners({ type: 'resolved', decision });
     const allWindows = BrowserWindow.getAllWindows().filter(window => !window.isDestroyed());
@@ -522,8 +541,7 @@ function shouldSkipApprovalGlobally(): boolean {
     try {
         const settingsRow = databaseService.getSettings();
         if (!settingsRow) return false;
-        const settings = JSON.parse(settingsRow.settingsData);
-        return settings?.security?.autoApproveToolRequests === true;
+        return autoApproveOn(JSON.parse(settingsRow.settingsData));
     } catch {
         return false;
     }

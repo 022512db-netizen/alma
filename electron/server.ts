@@ -843,7 +843,7 @@ import { handleHandoffApprovalRequest } from './handoffApprovalEndpoint';
 import { HANDOFF_QUESTION_PATH, HANDOFF_QUESTION_WS_PATH } from '../shared/lib/handoffQuestions';
 import { HANDOFF_APPROVAL_PATH, HANDOFF_APPROVAL_WS_PATH } from '../shared/lib/handoffApprovals';
 import { cancelPendingQuestionsForThread, requestUserQuestion, subscribeUserQuestions, useGoServer as useGoUserQuestions, usesGoServer as userQuestionsUseGo } from './user-question';
-import { requestToolApproval, subscribeToolApprovals, threadWaitsOnUser, useGoServer as useGoToolApprovals } from './tool-approval';
+import { approveWaitingRequests, autoApproveOn, requestToolApproval, subscribeToolApprovals, threadWaitsOnUser, useGoServer as useGoToolApprovals } from './tool-approval';
 import { installedAppIcon, installedAppsSupported, listInstalledApps } from './installed-apps';
 import { siteIcon } from './site-icon';
 import { getSideChannelToolResult, recordSideChannelToolResult, settleUnfinishedToolPart } from './toolPartSettlement';
@@ -18579,6 +18579,9 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         // generations, so saving an unrelated setting must not trigger one.
         const channelSettingsChanged = (key: string) =>
             Boolean(mergedSettings[key]) && JSON.stringify(existingData[key]) !== JSON.stringify(mergedSettings[key]);
+
+        // Auto-approve all tool requests turned on: the cards waiting now are approved too.
+        if (!autoApproveOn(existingData) && autoApproveOn(mergedSettings)) approveWaitingRequests();
 
         // Settings → General: Alma's skills for coding agents turned on or off — written or taken away now, not at the next start.
         const skillsOn = agentSkillsOn(mergedSettings);

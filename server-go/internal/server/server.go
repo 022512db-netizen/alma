@@ -1571,6 +1571,19 @@ func New(cfg Config) *Server {
 			s.relaySyncWritten(previous, current)
 		}
 	}
+	{
+		// restartSettingsDependents' auto-approve line: turned on, the
+		// cards waiting now are approved too (Discord: Miracle-).
+		prev := s.Settings.AfterWrite
+		s.Settings.AfterWrite = func(previous, current *jsonx.Object) {
+			if prev != nil {
+				prev(previous, current)
+			}
+			if s.Approvals != nil && !toolapproval.AutoApproveOn(previous) && toolapproval.AutoApproveOn(current) {
+				s.Approvals.ApproveWaiting()
+			}
+		}
+	}
 	if s.trash != nil && s.Registry.Enabled(threadshttp.Group) {
 		// restartSettingsDependents' auto-archive line: a new
 		// chat.autoArchiveInactiveDays runs a pass at once.

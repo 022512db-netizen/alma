@@ -721,3 +721,30 @@ func TestTrustedWorkspaceSkips(t *testing.T) {
 		t.Error("a string trustedWorkspaceIds skipped")
 	}
 }
+
+// Auto-approve turned on while cards wait: they are approved too, not left
+// asking (Discord: Miracle-).
+func TestApproveWaiting(t *testing.T) {
+	ask_(t)
+	d := &Dispatcher{}
+	rec, _ := listen(d)
+	ptc := ask(t, d, context.Background(), `{"source":"ptc","title":"Allow run_script (programmatic tool calling)?","message":"x","threadId":"t1"}`)
+	shown(t, rec)
+	bash := ask(t, d, context.Background(), bashIn)
+	shown(t, rec)
+	if n := d.ApproveWaiting(); n != 2 {
+		t.Fatalf("approved %d, want 2", n)
+	}
+	for _, ch := range []chan Decision{ptc, bash} {
+		if dec := wait(t, ch); !dec.Approved || dec.Action != "allow_once" {
+			t.Fatalf("decision %+v", dec)
+		}
+	}
+	if n := d.ApproveWaiting(); n != 0 || d.PendingText() != "[]" {
+		t.Fatalf("still waiting: %d %s", n, d.PendingText())
+	}
+	if !AutoApproveOn(obj(t, `{"security":{"autoApproveToolRequests":true}}`)) ||
+		AutoApproveOn(obj(t, `{"security":{"autoApproveToolRequests":"true"}}`)) || AutoApproveOn(nil) {
+		t.Fatal("AutoApproveOn")
+	}
+}

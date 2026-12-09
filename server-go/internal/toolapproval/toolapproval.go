@@ -733,6 +733,36 @@ func (d *Dispatcher) Respond(requestID string, response any) bool {
 	return ok
 }
 
+// ApproveWaiting is approveWaitingRequests: Settings → "Auto-approve all
+// tool requests" just turned on, and the cards already waiting are
+// approved too. Only new requests read the setting, so a run that was
+// waiting kept asking (Discord: Miracle-). The number approved.
+func (d *Dispatcher) ApproveWaiting() int {
+	d.mu.Lock()
+	ids := make([]string, 0, len(d.pending))
+	for id := range d.pending {
+		ids = append(ids, id)
+	}
+	d.mu.Unlock()
+	n := 0
+	for _, id := range ids {
+		if d.finalize(id, Decision{Approved: true, Reason: "approved", Action: "allow_once"}) {
+			n++
+		}
+	}
+	return n
+}
+
+// AutoApproveOn is security.autoApproveToolRequests === true in a
+// settings object, as skipsGlobally reads the stored one.
+func AutoApproveOn(settings *jsonx.Object) bool {
+	if settings == nil {
+		return false
+	}
+	sec, ok := jsonx.AsObject(settings.Val("security"))
+	return ok && sec.Val("autoApproveToolRequests") == true
+}
+
 // Pending is getPendingToolApprovals, oldest first.
 func (d *Dispatcher) Pending() []any {
 	d.mu.Lock()

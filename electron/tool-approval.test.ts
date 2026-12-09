@@ -11,7 +11,7 @@ vi.mock('./database-sqlite', () => ({
     },
 }));
 vi.mock('./channels/channel-mapping', () => ({ channelMappingService: { getMappingByThreadId: () => null, getAnyMappingByThreadId: () => null } }));
-import { approvalWithoutAsking, getPendingToolApprovals, isDestructiveBashCommand, requestToolApproval, respondToToolApproval, subscribeToolApprovals } from './tool-approval';
+import { approvalWithoutAsking, approveWaitingRequests, autoApproveOn, getPendingToolApprovals, isDestructiveBashCommand, requestToolApproval, respondToToolApproval, subscribeToolApprovals } from './tool-approval';
 import { handleHandoffApprovalRequest } from './handoffApprovalEndpoint';
 import { HANDOFF_APPROVAL_PATH } from '../shared/lib/handoffApprovals';
 
@@ -252,5 +252,21 @@ describe('trusted projects (X: @fukui_wuzhi)', () => {
         expect(ask('in-project')).toBeNull();
         trust('ws-proj');
         expect(ask('in-project')).toBeNull();
+    });
+});
+
+describe('auto-approve turned on while cards wait (Discord: Miracle-)', () => {
+    it('approves the cards already waiting, not just the requests after it', async () => {
+        cleanup.push(subscribeToolApprovals(() => {}));
+        const script = requestToolApproval({ source: 'ptc', title: 'run_script', message: 'x', threadId: 'fixture-thread' });
+        const bash = request();
+        expect(getPendingToolApprovals()).toHaveLength(2);
+        expect(approveWaitingRequests()).toBe(2);
+        expect(await script).toMatchObject({ approved: true, action: 'allow_once' });
+        expect(await bash).toMatchObject({ approved: true, action: 'allow_once' });
+        expect(getPendingToolApprovals()).toEqual([]);
+        expect(autoApproveOn({ security: { autoApproveToolRequests: true } })).toBe(true);
+        expect(autoApproveOn({ security: { autoApproveToolRequests: 'true' } })).toBe(false);
+        expect(autoApproveOn(null)).toBe(false);
     });
 });
