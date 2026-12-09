@@ -43,6 +43,9 @@ type hdsOnboardState struct {
 	open map[string]bool
 	// copied: when Copy details was last pressed, per failure.
 	copied map[string]time.Time
+	// listAsked: when Settings last asked which agents this computer has
+	// (hds_agents_setting.go).
+	listAsked time.Time
 }
 
 func (o *hdsOnboardState) init() {

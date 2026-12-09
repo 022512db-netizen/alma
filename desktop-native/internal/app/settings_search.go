@@ -212,6 +212,7 @@ var settingsExtra = []struct {
 	{"general", "settings-general-windows-shell", "settings.windowsShell.title", "Windows Shell", "shell bash powershell git", "windows"},
 	{"general", "settings-general-herdr", "settings.general.use.herdrOnly", "Herdr only", "use alma herdr only hide 隐藏 只用 仅 のみ 隠す", ""},
 	{"general", "settings-general-herdr-recaps", "settings.general.herdrRecaps", "Recap an agent chat when you come back to it", "recap summary agent herdr tool model 回顾 摘要 振り返り", ""},
+	{"general", hdsAgentsAnchor, "settings.general.codingAgents", "Coding agents", "coding agents install installed detect cli claude code codex antigravity agy opencode amp 安装 检测 编程 智能体 インストール", ""},
 	{"general", "settings-general-herdr-notifications", "herdr.notify.setting", "Notify when an agent asks or finishes", "herdr notification agent notifications", ""},
 	{"general", "settings-general-agent-sleep", "settings.general.agentSleep.title", "Put idle agents to sleep", "idle agent sleep quit exit herdr 空闲 休眠 退出 自动 スリープ 終了", ""},
 	{"general", "settings-general-keep-awake", "settings.general.keepAwake", "Keep the computer awake while agents work", "keep awake sleep prevent caffeinate power laptop idle", ""},

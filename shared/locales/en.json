@@ -1381,6 +1381,8 @@
             "herdrSkipPermissions": "Start Claude Code and Codex without permission prompts",
             "installAgentSkills": "Install Alma's skills for coding agents",
             "herdrRecaps": "Recap an agent chat when you come back to it",
+            "codingAgents": "Coding agents",
+            "installAgent": "Install",
             "herdrEnabled": "Use Herdr",
             "use": {
                 "title": "Use",
@@ -6380,7 +6382,8 @@
             "elsewhere": "In another workspace",
             "title": "New chat",
             "hintStart": "start",
-            "hintWorkspace": "workspace"
+            "hintWorkspace": "workspace",
+            "moreAgents": "Install more agents…"
         },
         "sort": {
             "label": "Sort",

@@ -1380,6 +1380,8 @@
             "herdrSkipPermissions": "新开 Claude Code 和 Codex 时跳过权限确认",
             "installAgentSkills": "给编程 Agent 安装 Alma 的技能",
             "herdrRecaps": "回到智能体对话时生成回顾",
+            "codingAgents": "编程智能体",
+            "installAgent": "安装",
             "herdrEnabled": "使用 Herdr",
             "use": {
                 "title": "使用",
@@ -6366,7 +6368,8 @@
             "elsewhere": "在其他工作区",
             "title": "新对话",
             "hintStart": "开始",
-            "hintWorkspace": "工作区"
+            "hintWorkspace": "工作区",
+            "moreAgents": "安装更多智能体…"
         },
         "sort": {
             "label": "排序",

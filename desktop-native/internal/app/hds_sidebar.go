@@ -812,6 +812,14 @@ func (a *App) hdsNewTabMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, 
 				a.hdsNewTab(sel, ws, k.Kind)
 			}
 		}
+		// One Alma can install that this computer doesn't have: Settings'
+		// Coding agents list, with Install beside each (X: @heyiwei5).
+		if sel.Host != nil && !sel.Host.Remote && hdsAgentsMissing(sel.State) {
+			if hdsPopItem(c, p, "more-agents", apIDownload, i18n.T("herdr.newTab.moreAgents", "Install more agents…"), p.MutedForeground, false).Clicked() && s.newTabMenu {
+				s.newTabMenu = false
+				a.showSettings("general", hdsAgentsAnchor)
+			}
+		}
 		if ws.GitRepo {
 			a.hdsWorktreeRow(c, p, sel, ws, s.newTabMenu)
 		}
