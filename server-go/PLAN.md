@@ -23265,3 +23265,13 @@ which status changes reach the phone as a push (not a pane still starting,
 not an idle pane redrawn as blocked, not one turn finishing twice), with
 SeenSnapshot as the hub listener's seen call. Golden-tested against the real
 gate (phonealert.golden.test.ts, 16 cases, 6 of them 120 random changes).
+
+## G94: the phone's Live Activity in Go (herdr)
+
+`internal/herdr/liveactivity.go` (ActivityState, LiveActivity) is
+live-activity.ts: the content-state the lock screen draws (blocked agents
+first, three listed, each named by its latest turn, else the tab), and the
+pushes that keep it current (a burst goes out as one, three seconds apart,
+an agent starting to wait goes at once, no agents at work ends it and gives
+the token up), with the token kept in live-activity.json. Golden-tested
+against the real class (liveactivity.golden.test.ts, 34 cases, fake timers).
