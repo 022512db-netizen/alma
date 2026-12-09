@@ -82,6 +82,7 @@ func (s *Server) herdrGoRuntime(o herdr.RuntimeOptions) *herdr.Runtime {
 	hub.Windows = s.herdrScreenWindows           // G147: open-url's hooks
 	hub.ChromeOpen = s.herdrChromeOpen
 	rt := herdr.NewRuntime(o)
+	s.herdrAgentSetup(rt) // G148: the agents a first setup installs
 	svc := s.herdrSvc
 	svc.Runtime = rt
 	svc.RPC = rt.PhoneRPC()

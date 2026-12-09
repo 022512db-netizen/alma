@@ -24098,3 +24098,23 @@ open-url found no window to bring forward and never opened a page in Chrome.
   electron/go-herdr-chrome-open-bridge.test.ts.
 
 Next: the gate defaults on; later board/swarm/lead themselves in Go.
+
+## G148: herdr's setup routes on Go (herdr, server)
+
+With herdr on Go, Node runs no herdr service, so the four routes only Node
+had answered 404: POST /api/herdr/setup/onboard (a first setup: Herdr Core
+plus Claude Code), /api/herdr/agents/install and /agents/dismiss, and GET
+and POST /api/herdr/migrate (the old herdr's chats moved into Herdr Core).
+herdr/setup_routes.go registers them with the runtime's routes;
+Runtime.Onboard is svc.onboard (one at a time, Claude Code when the
+computer has no agent, Herdr Core and the agents at once).
+Migration.Begin starts the move and returns once its first state is set,
+so the route answers "running" as Node's synchronous start did. The server
+gives the runtime its AgentSetup (g148_herdrsetup.go) where there is Herdr
+Core's setup: Herdr Core's environment, the installed agents looked up
+fresh, the hub announced on each change. Every /api/herdr route Node has
+now has a Go handler.
+
+Next: the gate defaults on, after checking the startup duties
+registerHerdrRoutes skips under it (agent skills sync, PR watch, project
+icons, opened workspaces).

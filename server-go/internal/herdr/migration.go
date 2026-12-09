@@ -73,7 +73,12 @@ type migrationRun struct {
 	done  chan struct{}
 	state MigrateState
 	err   error
+	// began closes once the run's first state is set (G148: Begin).
+	began     chan struct{}
+	beganOnce sync.Once
 }
+
+func (r *migrationRun) markBegan() { r.beganOnce.Do(func() { close(r.began) }) }
 
 // Migration is the service's move into Herdr Core.
 type Migration struct {
@@ -338,7 +343,34 @@ func (m *Migration) ToCore(only []MoveWorkspace) (MigrateState, error) {
 		<-r.done
 		return r.state, r.err
 	}
-	r := &migrationRun{done: make(chan struct{})}
+	r := m.beginRun(only)
+	m.runMove(r, only)
+	return r.state, r.err
+}
+
+// Begin is POST /api/herdr/migrate's migrateToCore(): the whole move,
+// asked by the user, run on; Begin returns once its first state is set
+// (the route answers with it), or at once when a move already runs.
+// onErr hears a move that failed.
+func (m *Migration) Begin(onErr func(error)) {
+	m.mu.Lock()
+	if m.run != nil {
+		m.mu.Unlock()
+		return
+	}
+	r := m.beginRun(nil)
+	go func() {
+		m.runMove(r, nil)
+		if r.err != nil && onErr != nil {
+			onErr(r.err)
+		}
+	}()
+	<-r.began
+}
+
+// beginRun makes the run, with m.mu held; it unlocks.
+func (m *Migration) beginRun(only []MoveWorkspace) *migrationRun {
+	r := &migrationRun{done: make(chan struct{}), began: make(chan struct{})}
 	m.run = r
 	if only == nil {
 		m.gaveUp = map[string]MigrateSkipped{}
@@ -348,21 +380,25 @@ func (m *Migration) ToCore(only []MoveWorkspace) (MigrateState, error) {
 	if only == nil {
 		m.setAuto(true)
 	}
+	return r
+}
+
+func (m *Migration) runMove(r *migrationRun, only []MoveWorkspace) {
 	defer func() {
 		m.mu.Lock()
 		m.run = nil
 		m.mu.Unlock()
+		r.markBegan()
 		close(r.done)
 		m.FoldSameNamed()
 		if m.o.Kick != nil {
 			m.o.Kick()
 		}
 	}()
-	r.state, r.err = m.toCore(only)
-	return r.state, r.err
+	r.state, r.err = m.toCore(r, only)
 }
 
-func (m *Migration) toCore(only []MoveWorkspace) (MigrateState, error) {
+func (m *Migration) toCore(r *migrationRun, only []MoveWorkspace) (MigrateState, error) {
 	plan := only
 	if plan == nil {
 		plan = MigrationPlan(m.snapshot())
@@ -373,6 +409,7 @@ func (m *Migration) toCore(only []MoveWorkspace) (MigrateState, error) {
 	}
 	m.setState(begin)
 	m.Announce()
+	r.markBegan()
 	done, err := m.move(plan)
 	if err != nil {
 		m.mu.Lock()

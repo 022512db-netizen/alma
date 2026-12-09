@@ -159,6 +159,9 @@ type Runtime struct {
 	// AgentSetup is the agents being installed with Herdr Core (nil: none;
 	// the server gives it where there is Herdr Core).
 	AgentSetup *AgentSetup
+	// onboarding is an Onboard under way: a second one waits for it.
+	onboardMu  sync.Mutex
+	onboarding *setupCall
 	// Archive is the archived chats (archived-tabs.json).
 	Archive *HerdrArchive
 	// Sweeper puts idle chats to sleep and notes agents that quit

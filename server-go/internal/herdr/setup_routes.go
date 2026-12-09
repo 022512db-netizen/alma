@@ -1,0 +1,223 @@
+package herdr
+
+// G148: the setup routes that were Node's alone (index.ts: POST
+// /api/herdr/setup/onboard, /agents/install and /agents/dismiss; GET and
+// POST /api/herdr/migrate) on the Go runtime. With herdr on Go, Node runs
+// no herdr service and answered them 404: a first setup could not install
+// Herdr Core with Claude Code, and the old herdr's chats could not move
+// into Herdr Core.
+
+import (
+	"log"
+	"net/http"
+	"sync"
+
+	"github.com/yetone/alma/server-go/internal/httpx"
+	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/router"
+)
+
+func (s *Service) registerSetupRoutes(r *router.Registry) {
+	r.Handle(http.MethodPost, "/api/herdr/setup/onboard", Group, true, s.onboardRoute)
+	r.Handle(http.MethodPost, "/api/herdr/agents/install", Group, true, s.agentsInstallRoute)
+	r.Handle(http.MethodPost, "/api/herdr/agents/dismiss", Group, true, s.agentsDismissRoute)
+	r.Handle(http.MethodGet, "/api/herdr/migrate", Group, false, s.migrateGet)
+	r.Handle(http.MethodPost, "/api/herdr/migrate", Group, true, s.migratePost)
+}
+
+// Onboard is onboard(agents): Herdr Core installed and started, and the
+// coding agents asked for (given false: Claude Code, when the computer has
+// none) installed with their own installers, the two at once and the
+// agents one after another. True when all of it worked. A second call
+// while one runs waits for it.
+func (r *Runtime) Onboard(agents []string, given bool) bool {
+	r.onboardMu.Lock()
+	if c := r.onboarding; c != nil {
+		r.onboardMu.Unlock()
+		<-c.done
+		return c.ok
+	}
+	c := &setupCall{done: make(chan struct{})}
+	r.onboarding = c
+	r.onboardMu.Unlock()
+
+	var have []string
+	if r.Installed != nil {
+		have = r.Installed.Kinds()
+	}
+	asked := agents
+	if !given {
+		asked = nil
+		if len(have) == 0 {
+			asked = []string{DefaultAgent}
+		}
+	}
+	var wanted []string
+	for _, k := range asked {
+		if !containsString(have, k) && r.AgentSetup != nil && r.AgentSetup.Recipe(k) != nil {
+			wanted = append(wanted, k)
+		}
+	}
+	if r.AgentSetup != nil {
+		r.AgentSetup.Queue(wanted)
+	}
+	var wg sync.WaitGroup
+	var coreOK bool
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		switch {
+		case r.Hub.Online() || r.Hub.Check():
+			coreOK = true
+		case r.Setup == nil:
+		case r.Setup.Binary() != "":
+			coreOK = r.EnsureOnline()
+		default:
+			coreOK = r.Setup.Install() && r.waitOnline()
+		}
+	}()
+	toolsOK := true
+	for _, kind := range wanted {
+		ok, err := r.AgentSetup.Install(kind)
+		toolsOK = ok && err == nil && toolsOK
+	}
+	wg.Wait()
+
+	c.ok = coreOK && toolsOK
+	r.onboardMu.Lock()
+	r.onboarding = nil
+	r.onboardMu.Unlock()
+	close(c.done)
+	return c.ok
+}
+
+func containsString(l []string, s string) bool {
+	for _, x := range l {
+		if x == s {
+			return true
+		}
+	}
+	return false
+}
+
+// kindOf is String(req.body?.kind), empty for none or null.
+func kindOf(b *jsonx.Object) string {
+	if v := b.Val("kind"); v != nil {
+		return jsonx.ToString(v)
+	}
+	return ""
+}
+
+// onboardRoute is POST /api/herdr/setup/onboard {agents?: [kind…]}.
+func (s *Service) onboardRoute(w http.ResponseWriter, r *http.Request, body []byte, over bool) error {
+	rt := s.Runtime
+	if rt.Setup == nil || rt.AgentSetup == nil {
+		unsupported(w, r)
+		return nil
+	}
+	b, ok := b88Body(r, body, over)
+	if !ok {
+		return httpx.ErrDefer
+	}
+	var agents []string
+	raw, given := b.Val("agents").([]any)
+	for _, k := range raw {
+		if k, ok := k.(string); ok {
+			agents = append(agents, k)
+		}
+	}
+	done := rt.Onboard(agents, given)
+	out := jsonx.NewObject()
+	out.Set("online", rt.Hub.Online())
+	st := rt.SetupState()
+	for _, k := range st.Keys() {
+		out.Set(k, st.Val(k))
+	}
+	status := http.StatusOK
+	if !done {
+		status = http.StatusBadGateway
+	}
+	httpx.JSON(w, r, status, out)
+	return nil
+}
+
+// agentsInstallRoute is POST /api/herdr/agents/install {kind}: one coding
+// agent installed with its vendor's installer.
+func (s *Service) agentsInstallRoute(w http.ResponseWriter, r *http.Request, body []byte, over bool) error {
+	setup := s.Runtime.AgentSetup
+	if setup == nil {
+		unsupported(w, r)
+		return nil
+	}
+	b, ok := b88Body(r, body, over)
+	if !ok {
+		return httpx.ErrDefer
+	}
+	kind := kindOf(b)
+	if setup.Recipe(kind) == nil {
+		rpcError(w, r, http.StatusBadRequest, "unsupported", `Alma can't install "`+kind+`" on this computer`)
+		return nil
+	}
+	done, err := setup.Install(kind)
+	done = done && err == nil
+	out := jsonx.NewObject()
+	out.Set("ok", done)
+	for _, st := range setup.States() {
+		if st.Kind == kind {
+			out.Set("agent", structObject(st))
+			break
+		}
+	}
+	status := http.StatusOK
+	if !done {
+		status = http.StatusBadGateway
+	}
+	httpx.JSON(w, r, status, out)
+	return nil
+}
+
+// agentsDismissRoute is POST /api/herdr/agents/dismiss {kind}: a finished
+// or failed install taken off the list.
+func (s *Service) agentsDismissRoute(w http.ResponseWriter, r *http.Request, body []byte, over bool) error {
+	setup := s.Runtime.AgentSetup
+	if setup == nil {
+		unsupported(w, r)
+		return nil
+	}
+	b, ok := b88Body(r, body, over)
+	if !ok {
+		return httpx.ErrDefer
+	}
+	setup.Dismiss(kindOf(b))
+	httpx.JSON(w, r, http.StatusOK, obj("ok", true))
+	return nil
+}
+
+// migrateGet is GET /api/herdr/migrate: where moving the old herdr's chats
+// into Herdr Core stands.
+func (s *Service) migrateGet(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
+	httpx.JSON(w, r, http.StatusOK, s.Runtime.Migration.Message())
+	return nil
+}
+
+// migratePost is POST /api/herdr/migrate: starts the move, which runs on
+// (/ws/herdr says how it goes).
+func (s *Service) migratePost(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
+	rt := s.Runtime
+	m := rt.Migration
+	if m.CoreStatus() == "unsupported" {
+		rpcError(w, r, http.StatusBadRequest, "unsupported", "Herdr Core is not available here")
+		return nil
+	}
+	if !rt.Hub.Online() {
+		why, _ := rt.Hub.WhyOffline()
+		if why == "" {
+			why = "herdr is not running"
+		}
+		rpcError(w, r, http.StatusBadGateway, "herdr_unavailable", why)
+		return nil
+	}
+	m.Begin(func(err error) { log.Printf("[herdr] moving into Herdr Core failed: %v", err) })
+	httpx.JSON(w, r, http.StatusOK, m.Message())
+	return nil
+}
