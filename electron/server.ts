@@ -148,6 +148,7 @@ import { SwarmService } from './swarm/swarm';
 import { registerSwarmRoutes } from './swarm/routes';
 import { LeadService } from './lead/lead';
 import { registerLeadRoutes } from './lead/routes';
+import { GoLeadProxy, type LeadApi } from './lead/goProxy';
 import { LegionService } from './legion/legion';
 import { registerLegionRoutes } from './legion/routes';
 import { isLeadThread, setLeadThreadCheck, LEAD_TOOL_KEYS, leadToolGate } from './lead/gate';
@@ -4193,6 +4194,8 @@ function goNativeRemoteAllows(kind: string, cfg: Record<string, unknown>): boole
 
 /** Leads (docs/lead.md): conversations that direct threads; set when the routes are. */
 let leadService: LeadService | null = null;
+/** G159: with ALMA_GO_LEADS=1 the Go server keeps the leads; this asks it (electron/lead/goProxy.ts). */
+let goLeadProxy: GoLeadProxy | null = null;
 /** A lead chat's tools: it thinks, asks and delegates; the threads do the work. */
 
 function goNativeBashConfig(threadId: string): { bash?: Record<string, unknown> } {
@@ -4732,6 +4735,8 @@ export class APIServer {
     private readonly goCronPhaseOwner = {};
     /** The personal agent: main conversation, background runs, their rules. */
     private personalAgent: PersonalAgentApi | null = null;
+    /** G159: a lead's report turn, for Go's lead service (/__alma_go/lead-host). */
+    private leadTurnForGo: ((threadId: string, text: string) => Promise<'started' | 'busy' | 'failed'>) | null = null;
     private notificationWatcher: MacNotificationWatcher | null = null;
     private threadArchiver: ThreadArchiver | null = null;
     private activityRecorderService: ActivityRecorderService | null = null;
@@ -9497,8 +9502,29 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 .map(p => p.text)
                 .join('\n')
                 .trim();
-        const leads = new LeadService({
-            file: path.join(app?.getPath ? app.getPath('userData') : process.cwd(), 'leads', 'leads.json'),
+        const leadsFile = path.join(app?.getPath ? app.getPath('userData') : process.cwd(), 'leads', 'leads.json');
+        // A lead's report turn; Go asks for it (/__alma_go/lead-host) when it cannot start one itself.
+        const leadTurn = async (threadId: string, text: string): Promise<'started' | 'busy' | 'failed'> => {
+            if (this.threadBusy(threadId, 'lead report') || this.threadSendsInFlight.has(threadId)) return 'busy';
+            const model = await this.resolveAutomatedTurnModel(threadId, 'Lead');
+            if (!model) return 'failed';
+            const settings = this.interactiveTurnSettingsFor(threadId) ?? {};
+            void this.generateChatResponse(
+                threadId,
+                model,
+                { role: 'user', parts: [{ type: 'text', text }] },
+                { source: 'lead-report', userMessageMetadata: { automated: true, leadReport: true }, ...settings }
+            ).catch(err => console.error(`[Lead] report turn in ${threadId} failed:`, err));
+            return 'started';
+        };
+        this.leadTurnForGo = leadTurn;
+        // G159: with ALMA_GO_LEADS=1 the Go server keeps them (server-go/internal/lead).
+        const goLeads =
+            process.env.ALMA_GO_LEADS === '1' && GO_PLUGIN_SET_URL
+                ? new GoLeadProxy(leadsFile, body => goBridgePost(GO_PLUGIN_SET_URL, '/__alma_go/lead-node', body))
+                : null;
+        const leads = goLeads ? null : new LeadService({
+            file: leadsFile,
             apiUrl: () => (this.port ? this.getApiBaseUrl() : ''),
             host: {
                 thread: threadId => {
@@ -9538,19 +9564,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                     }
                     return out.reverse();
                 },
-                leadTurn: async (threadId, text) => {
-                    if (this.threadBusy(threadId, 'lead report') || this.threadSendsInFlight.has(threadId)) return 'busy';
-                    const model = await this.resolveAutomatedTurnModel(threadId, 'Lead');
-                    if (!model) return 'failed';
-                    const settings = this.interactiveTurnSettingsFor(threadId) ?? {};
-                    void this.generateChatResponse(
-                        threadId,
-                        model,
-                        { role: 'user', parts: [{ type: 'text', text }] },
-                        { source: 'lead-report', userMessageMetadata: { automated: true, leadReport: true }, ...settings }
-                    ).catch(err => console.error(`[Lead] report turn in ${threadId} failed:`, err));
-                    return 'started';
-                },
+                leadTurn,
                 notice: (threadId, text) => {
                     const r = this.threadNoticeCore(threadId, { text });
                     if (r.status >= 400) console.warn('[Lead] notice:', r.body);
@@ -9588,9 +9602,25 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             },
         });
         leadService = leads;
-        setLeadThreadCheck(threadId => leads.isLeadThread(threadId));
-        registerLeadRoutes(this.app, leads);
-        leads.start();
+        goLeadProxy = goLeads;
+        setLeadThreadCheck(threadId => (goLeads ? goLeads.isLeadThread(threadId) : !!leads?.isLeadThread(threadId)));
+        if (leads) {
+            registerLeadRoutes(this.app, leads);
+            leads.start();
+        }
+        const leadApi: LeadApi = goLeads ?? {
+            startLead: b => leads!.startLead(b),
+            leadStatus: ref => {
+                try {
+                    return leads!.status({ ref });
+                } catch {
+                    return null;
+                }
+            },
+            leadSpawn: b => leads!.spawn(b),
+            leadSend: b => leads!.send(b),
+            tell: (ref, text) => leads!.tellRef(ref, text),
+        };
         // Legion: a standing roster of agents, squads per project, operations commanded by a lead (docs/legion.md).
         const legionProject = (ws: { id: string; name: string; path: string; remoteHostId?: string | null; isTemporary?: boolean } | undefined) =>
             ws && !ws.remoteHostId && !ws.isTemporary ? { id: ws.id, name: ws.name, cwd: ws.path } : null;
@@ -9618,19 +9648,13 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                     if (!h || !(await h.ensureOnline())) throw new Error('herdr is not running');
                     return (await h.start(body)).pane_id;
                 },
-                startLead: b => leads.startLead(b),
+                startLead: b => leadApi.startLead(b),
                 changed: () => this.broadcastThreadSync('legion_changed', {}),
                 // The battle: members are the commander's Lead children.
-                leadStatus: ref => {
-                    try {
-                        return leads.status({ ref });
-                    } catch {
-                        return null;
-                    }
-                },
-                leadSpawn: b => leads.spawn(b),
-                leadSend: b => leads.send(b),
-                tell: (ref, text) => leads.tellRef(ref, text),
+                leadStatus: ref => leadApi.leadStatus(ref),
+                leadSpawn: b => leadApi.leadSpawn(b),
+                leadSend: b => leadApi.leadSend(b),
+                tell: (ref, text) => leadApi.tell(ref, text),
                 notify: ({ ref, title, body, data }) => {
                     if (!mobilePush || !mobilePush.hasDevices || userIsAtDesk()) return;
                     // The commander's conversation, as the phone opens it: an Alma thread, or a herdr pane like an agent alert.
@@ -9950,6 +9974,18 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 res.json({ text: await generateSummaryText(model, { instructions: b.instructions, prompt: b.prompt, transcript, previousSummary }) });
             } catch (err) {
                 res.json(thrown(err));
+            }
+        });
+        // G159: Go keeps the leads and asks for a lead's report turn it cannot start itself.
+        this.app.post('/__alma_go/lead-host', async (req, res) => {
+            if (!isGoBridgeRequest(req.headers)) return res.status(403).end();
+            const b = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+            const run = this.leadTurnForGo;
+            if (b.op !== 'leadTurn' || !run || typeof b.threadId !== 'string' || typeof b.text !== 'string') return res.json({ error: 'unknown lead op' });
+            try {
+                res.json({ result: await run(b.threadId, b.text) });
+            } catch (err) {
+                res.json({ error: err instanceof Error ? err.message : String(err) });
             }
         });
         // go-bridge(personal, B86b): Go serves /api/personal/* and asks for these ops.
@@ -26786,7 +26822,7 @@ ${memoryList}`;
         // Lead mode (docs/lead.md): the chat directs threads, so its turns get the
         // lead's tools (Bash limited to `alma` and text filters) and its roster.
         try {
-            const leadCtx = leadService?.contextFor(threadId);
+            const leadCtx = goLeadProxy ? await goLeadProxy.contextFor(threadId) : leadService?.contextFor(threadId);
             if (leadCtx)
                 opts = {
                     ...opts,

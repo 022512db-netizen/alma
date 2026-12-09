@@ -99,7 +99,7 @@ func TestG155LeadAllNodeSource(t *testing.T) {
 	if !strings.Contains(routes, "route('get', '/api/lead/all', () => leads.all());") {
 		t.Error("routes.ts lost /api/lead/all")
 	}
-	if !strings.Contains(server, "file: path.join(app?.getPath ? app.getPath('userData') : process.cwd(), 'leads', 'leads.json'),") {
+	if !strings.Contains(server, "const leadsFile = path.join(app?.getPath ? app.getPath('userData') : process.cwd(), 'leads', 'leads.json');") {
 		t.Error("server.ts moved leads.json")
 	}
 }

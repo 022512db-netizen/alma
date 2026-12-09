@@ -24262,3 +24262,28 @@ Node for an active swarm. ALMA_NODE_SWARMS=1 leaves swarms to Node. Tests
 port swarm.test.ts on a fake herdr, plus the routes and the Node gate.
 
 Next: leads with children, then legion.
+
+## G159: leads on Go (lead, herdr, server)
+
+internal/lead is electron/lead: leads.json (the store, version 2), lead
+mode on and off, goals, a lead's threads (spawn, send, attach, archive, in
+Alma and in herdr, here and on another computer through the desktop app),
+wait/read/status, the five-second watch that reports finished threads back
+to the lead (a report turn, or a message to a herdr lead once it is idle),
+handoffs (a brief with the tool model's summary or an excerpt) and their
+links, the PreToolUse hook a herdr lead's Bash goes through (installed in
+Claude Code and Codex once a herdr chat leads) and its gate route. Where
+herdr is Go's (G136) the server builds it (leadHost: threads and their
+messages from SQLite, send/run-status/notify through its own routes, the
+herdr runtime's panes and BoardOp, the IAB host's computers, the tool model
+for summaries), serves its 15 routes over G155/G156's idle readers, and
+tells Node ALMA_GO_LEADS=1, which builds no LeadService. A lead's report
+turn starts from Go where the model and tool settings are Go's, else Node
+starts it (/__alma_go/lead-host). What Node still needs (prepareTurn's lead
+context, the Bash gate's isLeadThread, legion's calls) goes through
+electron/lead/goProxy.ts: isLeadThread reads Go's leads.json, the rest asks
+/__alma_go/lead-node, each call after the lead starts asked before it.
+ALMA_NODE_LEADS=1 leaves leads to Node. Also: a handoff from another
+computer names that computer, not [object Object], in the brief.
+
+Next: legion.

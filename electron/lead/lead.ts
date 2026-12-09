@@ -1068,7 +1068,7 @@ export class LeadService {
             note,
             readCommand: `alma lead read ${fromRef} --limit 40`,
             sessionFile: conversation?.file ?? null,
-            sessionFileOn: sameComputer ? null : (fromComputer ?? 'the computer it was handed off from'),
+            sessionFileOn: sameComputer ? null : (fromComputer?.label ?? 'the computer it was handed off from'),
         });
         const title = clip(fromTitle, 120);
         const model = str(to.model);

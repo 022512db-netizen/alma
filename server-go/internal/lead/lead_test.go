@@ -1,0 +1,966 @@
+package lead
+
+// lead_test.go ports lead.test.ts (the parts that are not Node's turn
+// gate): core, the service with a fake host, and the lead mode hook.
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/router"
+)
+
+func obj(t *testing.T, s string) *jsonx.Object {
+	t.Helper()
+	v, err := jsonx.Parse([]byte(s))
+	if err != nil {
+		t.Fatalf("parse %s: %v", s, err)
+	}
+	return v.(*jsonx.Object)
+}
+
+// at walks a dotted path (object keys, array indexes).
+func at(v any, path string) any {
+	for _, k := range strings.Split(path, ".") {
+		switch x := v.(type) {
+		case *jsonx.Object:
+			v = x.Val(k)
+		case []any:
+			i, err := strconv.Atoi(k)
+			if err != nil || i < 0 || i >= len(x) {
+				return nil
+			}
+			v = x[i]
+		default:
+			return nil
+		}
+	}
+	return v
+}
+
+func js(v any) string { return string(jsonx.Marshal(v)) }
+
+func expectAt(t *testing.T, v any, want map[string]any) {
+	t.Helper()
+	for k, w := range want {
+		if got := at(v, k); fmt.Sprint(got) != fmt.Sprint(w) {
+			t.Errorf("%s = %v, want %v (in %s)", k, got, w, js(v))
+		}
+	}
+}
+
+func status(err error) int {
+	var le *Error
+	if errors.As(err, &le) {
+		return le.Status
+	}
+	return 0
+}
+
+// ── core ─────────────────────────────────────────────────────────
+
+func TestParseRef(t *testing.T) {
+	cases := map[any]string{
+		"alma:t1":                      "alma t1  ",
+		"alma://thread/t1":             "alma t1  ",
+		"herdr:w2:p7":                  "herdr  w2:p7 ",
+		"herdr:0123456789abcdef/hc:t3": "herdr  hc:t3 0123456789abcdef",
+		"herdr:":                       "nil",
+		"thread:x":                     "nil",
+		3.0:                            "nil",
+	}
+	for in, want := range cases {
+		p := ParseRef(in)
+		got := "nil"
+		if p != nil {
+			got = p.Kind + " " + p.ThreadID + " " + p.Pane + " " + p.ComputerID
+		}
+		if got != want {
+			t.Errorf("ParseRef(%v) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestRemoteCwd(t *testing.T) {
+	for _, c := range [][3]string{
+		{"/Users/me/code/app", "/Users/me", "~/code/app"},
+		{"/Users/me/code/app/", "/Users/me/", "~/code/app"},
+		{"/Users/me", "/Users/me", "~"},
+		{"/Users/meg/app", "/Users/me", "/Users/meg/app"},
+		{"/opt/src", "/Users/me", "/opt/src"},
+		{`C:\Users\Me\code\app`, `c:\users\me`, "~/code/app"},
+		{"~/code/app", "/Users/me", "~/code/app"},
+	} {
+		if got := remoteCwd(c[0], c[1]); got != c[2] {
+			t.Errorf("remoteCwd(%q, %q) = %q, want %q", c[0], c[1], got, c[2])
+		}
+	}
+}
+
+func TestStates(t *testing.T) {
+	for _, c := range []struct{ got, want string }{
+		{almaState("running", false, false, false), "starting"},
+		{almaState("running", true, true, false), "needs_you"},
+		{almaState("done", false, true, false), "done"},
+		{herdrState(&herdrPane{"claude", "blocked"}, true, false), "needs_you"},
+		{herdrState(&herdrPane{"claude", "done"}, true, true), "starting"},
+		{herdrState(nil, true, false), "missing"},
+	} {
+		if c.got != c.want {
+			t.Errorf("state %q, want %q", c.got, c.want)
+		}
+	}
+}
+
+func TestBashRefusal(t *testing.T) {
+	for _, c := range []string{
+		"alma lead status",
+		"alma lead read #2 --limit 40 | tail -n 50",
+		"alma lead spawn --agent codex 'Fix it' --file - <<'EOF'\nrm -rf / > x\nEOF",
+		"alma lead wait 2>&1 | head",
+	} {
+		if why := BashRefusal(c); why != "" {
+			t.Errorf("BashRefusal(%q) = %q, want allowed", c, why)
+		}
+	}
+	for _, c := range []string{"rm -rf build", "echo hi > notes.md", "alma lead status; npm test", "echo $(touch x)", "sed -i s/a/b/ f", `alma run "make it"`} {
+		if BashRefusal(c) == "" {
+			t.Errorf("BashRefusal(%q) allowed, want refused", c)
+		}
+	}
+}
+
+func TestReportAndContext(t *testing.T) {
+	reply := "All green."
+	r := reportText([]reportItem{{n: 2, title: "Tests", agent: "codex", computer: "mac1", state: "done", lastReply: &reply}}, 1)
+	for _, w := range []string{`#2 "Tests" (Codex on mac1) finished.`, "All green.", "1 other thread is still working."} {
+		if !strings.Contains(r, w) {
+			t.Errorf("report lacks %q:\n%s", w, r)
+		}
+	}
+	c := leadContext("alma:l", "Ship it", []contextChild{{n: 1, title: "A", agent: "alma", state: "working"}})
+	for _, w := range []string{"Goal: Ship it", "#1 A — Alma, working"} {
+		if !strings.Contains(c, w) {
+			t.Errorf("context lacks %q:\n%s", w, c)
+		}
+	}
+}
+
+// ── fake host ────────────────────────────────────────────────────
+
+type fakeThread struct {
+	title, projectID, cwd, state string
+	reply                        *string
+	messages                     []Message
+}
+
+type sentAlma struct{ threadID, text, from string }
+
+type fake struct {
+	mu          sync.Mutex
+	threads     map[string]*fakeThread
+	panes       []Pane
+	sent        []sentAlma
+	leadTurns   []sentAlma
+	notices     []sentAlma
+	herdrStarts []*jsonx.Object
+	sentRemote  []*jsonx.Object
+	nextID      int
+	leadBusy    bool
+}
+
+func newFake() *fake { return &fake{threads: map[string]*fakeThread{}, nextID: 1} }
+
+func strp(s string) *string { return &s }
+
+func (f *fake) Thread(_ context.Context, id string) *Thread {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	t := f.threads[id]
+	if t == nil {
+		return nil
+	}
+	return &Thread{ID: id, Title: t.title, ProjectID: t.projectID, Cwd: t.cwd}
+}
+
+func (f *fake) CreateThread(_ context.Context, title, projectID, _ string) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.nextID++
+	id := "t" + strconv.Itoa(f.nextID)
+	f.threads[id] = &fakeThread{title: title, projectID: projectID, state: "idle"}
+	return id, nil
+}
+
+func (f *fake) SendAlma(_ context.Context, id, text, from, _ string) (int, any) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.sent = append(f.sent, sentAlma{id, text, from})
+	t := f.threads[id]
+	t.state = "running"
+	t.messages = append(t.messages, Message{Role: "user", Text: text})
+	o := jsonx.NewObject()
+	o.Set("ok", true)
+	return 202, o
+}
+
+func (f *fake) AlmaStatus(_ context.Context, id string) *AlmaStatus {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	t := f.threads[id]
+	if t == nil {
+		return nil
+	}
+	return &AlmaStatus{State: t.state, Reply: t.reply, Answered: t.reply != nil && *t.reply != ""}
+}
+
+func (f *fake) WaitsOnUser(context.Context, string) (bool, error) { return false, nil }
+
+func (f *fake) AlmaMessages(_ context.Context, id string, _ int) []Message {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	t := f.threads[id]
+	if t == nil {
+		return nil
+	}
+	return append([]Message{}, t.messages...)
+}
+
+func (f *fake) LeadTurn(_ context.Context, id, text string) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.leadBusy {
+		return "busy", nil
+	}
+	f.leadTurns = append(f.leadTurns, sentAlma{threadID: id, text: text})
+	return "started", nil
+}
+
+func (f *fake) Notice(_ context.Context, id, text string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.notices = append(f.notices, sentAlma{threadID: id, text: text})
+}
+
+func (f *fake) Herdr() Herdr { return fakeHerdr{f} }
+
+func (f *fake) HerdrMessages(context.Context, string, int) ([]Message, error) {
+	return []Message{{Role: "user", Text: "hello"}}, nil
+}
+
+var nonWord = regexp.MustCompile(`\W`)
+
+func (f *fake) HerdrSessionFile(_ context.Context, pane string) (string, error) {
+	return "/home/me/.claude/projects/-code-app/session-" + nonWord.ReplaceAllString(pane, "") + ".jsonl", nil
+}
+
+func (f *fake) Computers(context.Context) ([]ComputerState, error) {
+	return []ComputerState{{ID: "0123456789abcdef", Label: "mac1", State: "ready"}}, nil
+}
+
+func (f *fake) Remote(_ context.Context, _, method, p string, body any) (int, any, error) {
+	parse := func(s string) any { v, _ := jsonx.Parse([]byte(s)); return v }
+	if method == "POST" && p == "task" {
+		f.mu.Lock()
+		f.sentRemote = append(f.sentRemote, body.(*jsonx.Object))
+		f.mu.Unlock()
+		return 200, parse(`{"result":{"pane_id":"w9:p1"}}`), nil
+	}
+	if p == "workspaces" {
+		return 200, parse(`{"workspaces":[{"chats":[{"pane_id":"w9:p1","agent":"codex","status":"working","title":"Remote"}]}]}`), nil
+	}
+	return 200, parse(`{"page":{"items":[]}}`), nil
+}
+
+func (f *fake) InstalledAgents(context.Context) ([]string, error) {
+	return []string{"claude", "codex"}, nil
+}
+func (f *fake) DefaultAgent(context.Context) string               { return "claude" }
+func (f *fake) Summarize(context.Context, string) (string, error) { return "SUMMARY", nil }
+func (f *fake) Changed([]string)                                  {}
+
+func (f *fake) setPane(i int, status string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.panes[i].AgentStatus = status
+}
+
+func (f *fake) setThread(id, state string, reply *string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.threads[id].state, f.threads[id].reply = state, reply
+}
+
+func (f *fake) turns() []sentAlma {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]sentAlma(nil), f.leadTurns...)
+}
+
+func (f *fake) starts() []*jsonx.Object {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]*jsonx.Object(nil), f.herdrStarts...)
+}
+
+type fakeHerdr struct{ f *fake }
+
+func (h fakeHerdr) Online() bool                      { return true }
+func (h fakeHerdr) EnsureOnline(context.Context) bool { return true }
+
+func (h fakeHerdr) Panes() []Pane {
+	h.f.mu.Lock()
+	defer h.f.mu.Unlock()
+	return append([]Pane{}, h.f.panes...)
+}
+
+func (h fakeHerdr) Start(_ context.Context, body *jsonx.Object) (string, error) {
+	f := h.f
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.herdrStarts = append(f.herdrStarts, body)
+	agent := str(body.Val("agent"))
+	if agent == "" {
+		agent = "claude"
+	}
+	if body.Val("title") == "Blocked" {
+		f.panes = append(f.panes, Pane{ID: "w1:p99", Agent: agent, AgentStatus: "blocked"})
+		return "", errors.New("that chat is waiting on the user; answer it first, or open a new chat")
+	}
+	if p := str(body.Val("pane")); p != "" {
+		return p, nil
+	}
+	f.nextID++
+	pane := "w1:p" + strconv.Itoa(f.nextID)
+	f.panes = append(f.panes, Pane{ID: pane, Agent: agent, AgentStatus: "idle", TurnTitle: str(body.Val("title")), Cwd: str(body.Val("cwd"))})
+	return pane, nil
+}
+
+func (h fakeHerdr) LastReply(_ context.Context, pane string) (*string, error) {
+	return strp("reply of " + pane), nil
+}
+
+// ── service ──────────────────────────────────────────────────────
+
+type rig struct {
+	f   *fake
+	svc *Service
+	now *atomic.Int64
+	dir string
+	ctx context.Context
+}
+
+func noSleep(context.Context, time.Duration) error { return nil }
+
+func (r *rig) open(o Options) *Service {
+	o.File = filepath.Join(r.dir, "leads.json")
+	o.Host = r.f
+	o.Now = r.now.Load
+	o.Tick = time.Hour
+	o.Home = "/home/me"
+	o.Sleep = noSleep
+	if o.APIURL == nil {
+		o.NoHooks = true
+	}
+	s := New(o)
+	return s
+}
+
+func newRig(t *testing.T) *rig {
+	r := &rig{f: newFake(), now: &atomic.Int64{}, dir: t.TempDir(), ctx: context.Background()}
+	r.now.Store(1_000_000)
+	r.f.threads["lead1"] = &fakeThread{title: "Release 2.0", projectID: "ws1", cwd: "/code/app", state: "idle"}
+	r.svc = r.open(Options{})
+	t.Cleanup(r.svc.Stop)
+	return r
+}
+
+// must is the call's value; a failing call panics (the test fails with it).
+func must[T any](v T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return v
+}
+
+func TestLeadModeAndContext(t *testing.T) {
+	r := newRig(t)
+	if r.svc.IsLeadThread("lead1") {
+		t.Fatal("lead before start")
+	}
+	info := must(r.svc.StartLead(r.ctx, obj(t, `{"ref":"alma:lead1","goal":"Ship 2.0"}`)))
+	expectAt(t, info, map[string]any{"ref": "alma:lead1", "title": "Release 2.0", "goal": "Ship 2.0", "active": true, "open.threadId": "lead1"})
+	if !r.svc.IsLeadThread("lead1") {
+		t.Fatal("not a lead after start")
+	}
+	if c, ok := r.svc.ContextFor("lead1"); !ok || !strings.Contains(c, "Goal: Ship 2.0") {
+		t.Fatalf("context %v %q", ok, c)
+	}
+	must(r.svc.StopLead(r.ctx, obj(t, `{"ref":"alma:lead1"}`)))
+	if _, ok := r.svc.ContextFor("lead1"); ok {
+		t.Fatal("context after stop")
+	}
+}
+
+func TestSpawnReportsOnceAndNotAfterWait(t *testing.T) {
+	r := newRig(t)
+	must(r.svc.StartLead(r.ctx, obj(t, `{"ref":"alma:lead1"}`)))
+	child := must(r.svc.Spawn(r.ctx, obj(t, `{"lead":"alma:lead1","title":"Research","brief":"Find the docs"}`)))
+	expectAt(t, child, map[string]any{"n": 1, "agent": "alma", "kind": "alma", "state": "starting", "origin": "spawn"})
+	if r.f.sent[0].from != "lead1" || !strings.Contains(r.f.sent[0].text, "Find the docs") || !strings.Contains(r.f.sent[0].text, "thread #1") {
+		t.Fatalf("sent %+v", r.f.sent[0])
+	}
+	id := str(at(child, "open.threadId"))
+	if r.f.threads[id].projectID != "ws1" {
+		t.Fatalf("project %q", r.f.threads[id].projectID)
+	}
+	r.svc.Sweep(r.ctx)
+	if n := len(r.f.turns()); n != 0 {
+		t.Fatalf("turns %d before a stop", n)
+	}
+	r.f.setThread(id, "done", strp("Found them."))
+	r.svc.Sweep(r.ctx)
+	if ts := r.f.turns(); len(ts) != 1 || !strings.Contains(ts[0].text, "Found them.") {
+		t.Fatalf("turns %+v", ts)
+	}
+	r.svc.Sweep(r.ctx)
+	if n := len(r.f.turns()); n != 1 {
+		t.Fatalf("reported twice: %d", n)
+	}
+	// A follow-up, then wait: what wait returned is not reported again.
+	must(r.svc.Send(r.ctx, obj(t, `{"lead":"alma:lead1","child":"#1","text":"More"}`)))
+	r.f.setThread(id, "done", strp("More found."))
+	w := must(r.svc.Wait(r.ctx, obj(t, `{"lead":"alma:lead1","children":["#1"],"timeoutMs":1000}`)))
+	expectAt(t, w, map[string]any{"timedOut": false, "children.0.state": "done", "children.0.lastReply": "More found."})
+	r.svc.Sweep(r.ctx)
+	if n := len(r.f.turns()); n != 1 {
+		t.Fatalf("reported after wait: %d", n)
+	}
+}
+
+func TestReportHeldWhileLeadBusy(t *testing.T) {
+	r := newRig(t)
+	must(r.svc.StartLead(r.ctx, obj(t, `{"ref":"alma:lead1"}`)))
+	child := must(r.svc.Spawn(r.ctx, obj(t, `{"lead":"alma:lead1","title":"A","brief":"a"}`)))
+	r.svc.Sweep(r.ctx)
+	r.f.setThread(str(at(child, "open.threadId")), "error", nil)
+	r.f.leadBusy = true
+	r.svc.Sweep(r.ctx)
+	if n := len(r.f.turns()); n != 0 {
+		t.Fatalf("told a busy lead: %d", n)
+	}
+	r.f.mu.Lock()
+	r.f.leadBusy = false
+	r.f.mu.Unlock()
+	r.svc.Sweep(r.ctx)
+	if ts := r.f.turns(); len(ts) != 1 || !strings.Contains(ts[0].text, "stopped with an error") {
+		t.Fatalf("turns %+v", ts)
+	}
+}
+
+func TestSpawnCodingAgentsHereAndThere(t *testing.T) {
+	r := newRig(t)
+	must(r.svc.StartLead(r.ctx, obj(t, `{"ref":"alma:lead1"}`)))
+	here := must(r.svc.Spawn(r.ctx, obj(t, `{"lead":"alma:lead1","agent":"codex","title":"Fix","brief":"fix it"}`)))
+	expectAt(t, here, map[string]any{"agent": "codex", "kind": "herdr", "computer": nil, "state": "starting"})
+	expectAt(t, r.f.starts()[0], map[string]any{"agent": "codex", "cwd": "/code/app", "title": "Fix"})
+	there := must(r.svc.Spawn(r.ctx, obj(t, `{"lead":"alma:lead1","agent":"codex","computer":"mac1","cwd":"/home/me/code/gpu","title":"GPU","brief":"train"}`)))
+	if cwd := r.f.sentRemote[len(r.f.sentRemote)-1].Val("cwd"); cwd != "~/code/gpu" {
+		t.Fatalf("remote cwd %v", cwd)
+	}
+	expectAt(t, there, map[string]any{"ref": "herdr:0123456789abcdef/w9:p1", "computer.id": "0123456789abcdef", "computer.label": "mac1"})
+	if _, err := r.svc.Spawn(r.ctx, obj(t, `{"lead":"alma:lead1","agent":"alma","computer":"mac1","title":"x","brief":"y"}`)); status(err) != 400 {
+		t.Fatalf("alma on another computer: %v", err)
+	}
+	// The herdr chat works, then is done: one report with its last reply.
+	r.f.setPane(0, "working")
+	r.svc.Sweep(r.ctx)
+	r.f.setPane(0, "done")
+	r.now.Add(100_000)
+	r.svc.Sweep(r.ctx)
+	// The remote one still works: the report waits out the coalescing window.
+	if n := len(r.f.turns()); n != 0 {
+		t.Fatalf("reported inside the window: %d", n)
+	}
+	r.now.Add(10_000)
+	r.svc.Sweep(r.ctx)
+	ts := r.f.turns()
+	if len(ts) != 1 || !strings.Contains(ts[0].text, "reply of "+r.f.panes[0].ID) || !strings.Contains(ts[0].text, "1 other thread is still working") {
+		t.Fatalf("turns %+v", ts)
+	}
+}
+
+func TestBlockedNewChatNeedsUser(t *testing.T) {
+	r := newRig(t)
+	must(r.svc.StartLead(r.ctx, obj(t, `{"ref":"alma:lead1"}`)))
+	c := must(r.svc.Spawn(r.ctx, obj(t, `{"lead":"alma:lead1","agent":"codex","title":"Blocked","brief":"b"}`)))
+	expectAt(t, c, map[string]any{"ref": "herdr:w1:p99", "n": 1})
+	r.svc.Sweep(r.ctx)
+	l := must(r.svc.Links(r.ctx, obj(t, `{"ref":"alma:lead1"}`)))
+	expectAt(t, l, map[string]any{"children.0.state": "needs_you"})
+}
+
+func TestSendHerdrRefusedMidTurn(t *testing.T) {
+	r := newRig(t)
+	must(r.svc.StartLead(r.ctx, obj(t, `{"ref":"alma:lead1"}`)))
+	must(r.svc.Spawn(r.ctx, obj(t, `{"lead":"alma:lead1","agent":"claude","title":"Fix","brief":"fix"}`)))
+	r.f.setPane(0, "working")
+	if _, err := r.svc.Send(r.ctx, obj(t, `{"lead":"alma:lead1","child":"#1","text":"also"}`)); status(err) != 409 {
+		t.Fatalf("mid-turn send: %v", err)
+	}
+	r.f.setPane(0, "done")
+	must(r.svc.Send(r.ctx, obj(t, `{"lead":"alma:lead1","child":"#1","text":"also"}`)))
+	ss := r.f.starts()
+	if got := js(ss[len(ss)-1]); got != `{"text":"also","pane":"`+r.f.panes[0].ID+`"}` {
+		t.Fatalf("send body %s", got)
+	}
+}
+
+func TestHandoffLinksBothEnds(t *testing.T) {
+	r := newRig(t)
+	r.f.threads["lead1"].messages = []Message{{"user", "Plan the release"}, {"assistant", "Here is the plan"}}
+	res := must(r.svc.Handoff(r.ctx, obj(t, `{"from":"alma:lead1","to":{"agent":"claude"},"note":"Implement step 1"}`)))
+	expectAt(t, res, map[string]any{"target.agent": "claude", "target.kind": "herdr", "target.title": "Release 2.0", "child": nil})
+	brief := str(r.f.starts()[0].Val("text"))
+	for _, w := range []string{"SUMMARY", "Implement step 1", "alma lead read alma:lead1"} {
+		if !strings.Contains(brief, w) {
+			t.Errorf("brief lacks %q:\n%s", w, brief)
+		}
+	}
+	if len(r.f.notices) != 1 || r.f.notices[0].threadID != "lead1" {
+		t.Fatalf("notices %+v", r.f.notices)
+	}
+	target := str(at(res, "target.ref"))
+	src := must(r.svc.Links(r.ctx, obj(t, `{"ref":"alma:lead1"}`)))
+	if got := js(at(src, "handoffTo.0.ref")); got != `"`+target+`"` || len(at(src, "handoffTo").([]any)) != 1 {
+		t.Fatalf("handoffTo %s", js(at(src, "handoffTo")))
+	}
+	dst := must(r.svc.Links(r.ctx, obj(t, `{"ref":"`+target+`"}`)))
+	expectAt(t, dst, map[string]any{"handoffFrom.ref": "alma:lead1", "handoffFrom.title": "Release 2.0"})
+	q := jsonx.NewObject()
+	q.Set("ref", "alma:lead1")
+	q.Set("etag", src.Val("etag"))
+	if got := js(must(r.svc.Links(r.ctx, q))); got != `{"unchanged":true}` {
+		t.Fatalf("same etag: %s", got)
+	}
+}
+
+func TestHandoffNamesSessionFile(t *testing.T) {
+	r := newRig(t)
+	r.f.panes = append(r.f.panes, Pane{ID: "w1:p5", Agent: "claude", AgentStatus: "idle", Cwd: "/code/app"})
+	must(r.svc.Handoff(r.ctx, obj(t, `{"from":"herdr:w1:p5","to":{"agent":"codex"},"note":"Finish it"}`)))
+	ss := r.f.starts()
+	brief := str(ss[len(ss)-1].Val("text"))
+	for _, w := range []string{"Its full session file: `/home/me/.claude/projects/-code-app/session-w1p5.jsonl`\n", "in that session file, or with `alma lead read herdr:w1:p5 --limit 40`"} {
+		if !strings.Contains(brief, w) {
+			t.Errorf("brief lacks %q:\n%s", w, brief)
+		}
+	}
+	// Onto another computer: the file is named with the computer it is on.
+	must(r.svc.Handoff(r.ctx, obj(t, `{"from":"herdr:w1:p5","to":{"agent":"claude","computer":"mac1","cwd":"~/app"},"note":"Go on there"}`)))
+	remote := str(r.f.sentRemote[len(r.f.sentRemote)-1].Val("text"))
+	if !strings.Contains(remote, "session-w1p5.jsonl` (on the computer it was handed off from)") || strings.Contains(remote, "in that session file") {
+		t.Errorf("remote brief:\n%s", remote)
+	}
+	// An Alma chat has no session file.
+	r.f.threads["lead1"].messages = append(r.f.threads["lead1"].messages, Message{"user", "Plan it"})
+	must(r.svc.Handoff(r.ctx, obj(t, `{"from":"alma:lead1","to":{"agent":"claude"}}`)))
+	ss = r.f.starts()
+	if b := str(ss[len(ss)-1].Val("text")); strings.Contains(b, "session file") {
+		t.Errorf("alma brief names a session file:\n%s", b)
+	}
+}
+
+func TestHandoffNamesRemoteComputerLabel(t *testing.T) {
+	r := newRig(t)
+	// From a chat on mac1 to one here: the file is on mac1, named by its label.
+	r.svc.computers(r.ctx)
+	must(r.svc.Handoff(r.ctx, obj(t, `{"from":"herdr:0123456789abcdef/w9:p1","to":{"agent":"codex"},"note":"Here now"}`)))
+	ss := r.f.starts()
+	if b := str(ss[len(ss)-1].Val("text")); strings.Contains(b, "[object Object]") || strings.Contains(b, "session file") && !strings.Contains(b, "(on mac1)") {
+		t.Errorf("brief:\n%s", b)
+	}
+}
+
+func TestHandoffWithinLead(t *testing.T) {
+	r := newRig(t)
+	must(r.svc.StartLead(r.ctx, obj(t, `{"ref":"alma:lead1"}`)))
+	child := must(r.svc.Spawn(r.ctx, obj(t, `{"lead":"alma:lead1","title":"Draft","brief":"draft it"}`)))
+	id := str(at(child, "open.threadId"))
+	r.f.mu.Lock()
+	r.f.threads[id].messages = append(r.f.threads[id].messages, Message{"assistant", "Drafted"})
+	r.f.mu.Unlock()
+	res := must(r.svc.Handoff(r.ctx, obj(t, `{"from":"`+str(child.Val("ref"))+`","to":{"agent":"codex"}}`)))
+	expectAt(t, res, map[string]any{"child.n": 2, "child.origin": "handoff", "child.agent": "codex"})
+	links := must(r.svc.Links(r.ctx, obj(t, `{"ref":"alma:lead1"}`)))
+	expectAt(t, links, map[string]any{"children.0.n": 1, "children.0.archived": true, "children.1.n": 2, "children.1.archived": false})
+	if n := len(at(links, "children").([]any)); n != 2 {
+		t.Fatalf("children %d", n)
+	}
+	to := must(r.svc.Links(r.ctx, obj(t, `{"ref":"`+str(at(res, "target.ref"))+`"}`)))
+	expectAt(t, to, map[string]any{"ledBy.ref": "alma:lead1"})
+}
+
+func TestAttachArchiveAndRestart(t *testing.T) {
+	r := newRig(t)
+	r.f.threads["old"] = &fakeThread{title: "Old chat", state: "done", reply: strp("old answer")}
+	c := must(r.svc.Attach(r.ctx, obj(t, `{"lead":"alma:lead1","child":"alma:old"}`)))
+	expectAt(t, c, map[string]any{"n": 1, "origin": "attach", "title": "Old chat", "state": "done"})
+	// Already stopped when attached: not news.
+	must(r.svc.StartLead(r.ctx, obj(t, `{"ref":"alma:lead1"}`)))
+	r.svc.Sweep(r.ctx)
+	if n := len(r.f.turns()); n != 0 {
+		t.Fatalf("reported an attached stop: %d", n)
+	}
+	must(r.svc.Archive(r.ctx, obj(t, `{"lead":"alma:lead1","child":"#1"}`)))
+	again := r.open(Options{})
+	if !again.IsLeadThread("lead1") {
+		t.Fatal("lead mode lost across restart")
+	}
+	if got := js(at(again.All(r.ctx), "leads.0.children")); got != `[]` {
+		t.Fatalf("children %s", got)
+	}
+	expectAt(t, again.All(r.ctx), map[string]any{"leads.0.ref": "alma:lead1", "leads.0.counts.total": 0})
+	must(r.svc.Archive(r.ctx, obj(t, `{"lead":"alma:lead1","child":"#1","archived":false}`)))
+	if got := js(at(r.svc.All(r.ctx), "leads.0.children")); got != `["alma:old"]` {
+		t.Fatalf("children %s", got)
+	}
+	expectAt(t, must(again.Links(r.ctx, obj(t, `{"ref":"alma:lead1"}`))), map[string]any{"children.0.archived": true})
+}
+
+func TestReadAndTargets(t *testing.T) {
+	r := newRig(t)
+	r.f.threads["lead1"].messages = []Message{{"user", "hi"}, {"assistant", "hello"}}
+	rd := must(r.svc.Read(r.ctx, obj(t, `{"child":"alma:lead1"}`)))
+	if rd.Val("text") != "User: hi\n\nAssistant: hello" {
+		t.Fatalf("text %q", rd.Val("text"))
+	}
+	tg := r.svc.Targets(r.ctx, obj(t, `{"ref":"alma:lead1"}`))
+	expectAt(t, tg, map[string]any{"agents.0.id": "alma", "agents.2.id": "codex", "agents.2.installed": true, "agents.3.id": "pi", "agents.3.installed": false,
+		"cwd": "/code/app", "projectId": "ws1", "defaultAgent": "claude", "computers.0.label": "mac1"})
+}
+
+func TestSpawnWithoutLeadModeStillReports(t *testing.T) {
+	r := newRig(t)
+	child := must(r.svc.Spawn(r.ctx, obj(t, `{"lead":"alma:lead1","title":"Research","brief":"Find the docs"}`)))
+	if r.svc.IsLeadThread("lead1") {
+		t.Fatal("spawn put the chat in lead mode")
+	}
+	r.f.setThread(str(at(child, "open.threadId")), "done", nil)
+	r.svc.Sweep(r.ctx)
+	r.svc.Sweep(r.ctx)
+	if n := len(r.f.turns()); n != 1 {
+		t.Fatalf("turns %d", n)
+	}
+}
+
+func readJSON(t *testing.T, file string) *jsonx.Object {
+	t.Helper()
+	b, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return obj(t, string(b))
+}
+
+func paneTexts(f *fake, pane string) []string {
+	var out []string
+	for _, b := range f.starts() {
+		if b.Val("pane") == pane {
+			out = append(out, str(b.Val("text")))
+		}
+	}
+	return out
+}
+
+func TestHerdrLeadMode(t *testing.T) {
+	r := newRig(t)
+	r.f.panes = append(r.f.panes, Pane{ID: "w1:p5", Agent: "claude", AgentStatus: "idle"})
+	home := filepath.Join(r.dir, "home")
+	for _, d := range []string{".claude", ".codex"} {
+		if err := os.MkdirAll(filepath.Join(home, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	other := `{"matcher":"*","hooks":[{"type":"command","command":"other-hook"}]}`
+	if err := os.WriteFile(filepath.Join(home, ".claude", "settings.json"), []byte(`{"model":"x","hooks":{"PreToolUse":[`+other+`],"Stop":[`+other+`]}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	hookDir := filepath.Join(r.dir, "hooks")
+	url := "http://127.0.0.1:1"
+	svc := r.open(Options{APIURL: func() string { return url }, HookDir: hookDir, HookHome: home})
+	t.Cleanup(svc.Stop)
+
+	if _, err := svc.StartLead(r.ctx, obj(t, `{"ref":"herdr:0123456789abcdef/w9:p1"}`)); status(err) != 400 {
+		t.Fatalf("remote lead mode: %v", err)
+	}
+	info := must(svc.StartLead(r.ctx, obj(t, `{"ref":"herdr:w1:p5"}`)))
+	expectAt(t, info, map[string]any{"active": true})
+	marker := filepath.Join(hookDir, "panes", PaneMarkerName("w1:p5"))
+	if b, _ := os.ReadFile(marker); string(b) != "http://127.0.0.1:1\n" {
+		t.Fatalf("marker %q", b)
+	}
+	claude := readJSON(t, filepath.Join(home, ".claude", "settings.json"))
+	if claude.Val("model") != "x" || js(at(claude, "hooks.Stop")) != `[`+other+`]` || len(at(claude, "hooks.PreToolUse").([]any)) != 2 {
+		t.Fatalf("claude settings %s", js(claude))
+	}
+	if cmd := str(at(claude, "hooks.PreToolUse.1.hooks.0.command")); !strings.Contains(cmd, "lead-gate.sh") || !strings.HasSuffix(cmd, " claude") {
+		t.Fatalf("claude hook %q", cmd)
+	}
+	codex := readJSON(t, filepath.Join(home, ".codex", "hooks.json"))
+	if cmd := str(at(codex, "hooks.PreToolUse.0.hooks.0.command")); !strings.HasSuffix(cmd, "lead-gate.sh' codex") {
+		t.Fatalf("codex hook %q", cmd)
+	}
+	svc.Sweep(r.ctx)
+	if ts := paneTexts(r.f, "w1:p5"); len(ts) != 1 || !strings.Contains(ts[0], "Lead mode is on") {
+		t.Fatalf("notes %q", ts)
+	}
+
+	payload := func(s string) any { return obj(t, s) }
+	if why := svc.Gate("w1:p5", payload(`{"tool_name":"Edit","tool_input":{"file_path":"/a"}}`)); !strings.Contains(why, "not available to a lead") {
+		t.Errorf("Edit: %q", why)
+	}
+	if why := svc.Gate("w1:p5", payload(`{"tool_name":"Bash","tool_input":{"command":"rm -rf build"}}`)); !strings.Contains(why, "Refused") {
+		t.Errorf("rm: %q", why)
+	}
+	if why := svc.Gate("w1:p5", payload(`{"tool_name":"Bash","tool_input":{"command":"alma lead status | head -5"}}`)); why != "" {
+		t.Errorf("alma lead status: %q", why)
+	}
+	if why := svc.Gate("w1:p6", payload(`{"tool_name":"Edit"}`)); why != "" {
+		t.Errorf("other pane: %q", why)
+	}
+
+	// Again after a restart: one hook entry each, the marker kept.
+	url = "http://127.0.0.1:2"
+	again := r.open(Options{APIURL: func() string { return "http://127.0.0.1:2" }, HookDir: hookDir, HookHome: home})
+	again.Start()
+	again.Stop()
+	if n := len(at(readJSON(t, filepath.Join(home, ".claude", "settings.json")), "hooks.PreToolUse").([]any)); n != 2 {
+		t.Fatalf("PreToolUse entries %d", n)
+	}
+	if b, _ := os.ReadFile(marker); string(b) != "http://127.0.0.1:2\n" {
+		t.Fatalf("marker %q", b)
+	}
+	must(again.StopLead(r.ctx, obj(t, `{"ref":"herdr:w1:p5"}`)))
+	if ents, _ := os.ReadDir(filepath.Join(hookDir, "panes")); len(ents) != 0 {
+		t.Fatalf("markers left: %d", len(ents))
+	}
+	if why := again.Gate("w1:p5", payload(`{"tool_name":"Edit"}`)); why != "" {
+		t.Errorf("after stop: %q", why)
+	}
+	again.Sweep(r.ctx)
+	if ts := paneTexts(r.f, "w1:p5"); !strings.Contains(ts[len(ts)-1], "Lead mode is off") {
+		t.Fatalf("notes %q", ts)
+	}
+	// The chat switching itself (alma lead start) needs no note.
+	n := len(r.f.starts())
+	must(again.StartLead(r.ctx, obj(t, `{"ref":"herdr:w1:p5","self":true}`)))
+	again.Sweep(r.ctx)
+	if got := len(r.f.starts()); got != n {
+		t.Fatalf("starts %d, want %d", got, n)
+	}
+}
+
+func TestVersion1StoreTakesHerdrOutOfLeadMode(t *testing.T) {
+	r := newRig(t)
+	lead := func(ref string) string {
+		return `"` + ref + `":{"ref":"` + ref + `","title":"t","goal":"","active":true,"createdAt":1,"updatedAt":1,"children":[]}`
+	}
+	if err := os.WriteFile(filepath.Join(r.dir, "leads.json"), []byte(`{"version":1,"leads":{`+lead("herdr:w1:p1")+`,`+lead("alma:lead1")+`},"handoffs":[]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	svc := r.open(Options{})
+	if !svc.IsLeadThread("lead1") {
+		t.Fatal("alma lead lost")
+	}
+	if why := svc.Gate("w1:p1", obj(t, `{"tool_name":"Edit"}`)); why != "" {
+		t.Fatalf("herdr lead still gated: %q", why)
+	}
+}
+
+func TestStoreRoundTrip(t *testing.T) {
+	r := newRig(t)
+	must(r.svc.StartLead(r.ctx, obj(t, `{"ref":"alma:lead1","goal":"G"}`)))
+	must(r.svc.Spawn(r.ctx, obj(t, `{"lead":"alma:lead1","agent":"codex","computer":"mac1","cwd":"/x","title":"T","brief":"b"}`)))
+	b, err := os.ReadFile(filepath.Join(r.dir, "leads.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(b)
+	for _, w := range []string{"{\n \"version\": 2,\n \"leads\": {\n  \"alma:lead1\": {\n   \"ref\": \"alma:lead1\"", `"computer": {`, `"label": "mac1"`, `"reportedState": ""`} {
+		if !strings.Contains(s, w) {
+			t.Errorf("store lacks %q:\n%s", w, s)
+		}
+	}
+	again := r.open(Options{})
+	st := must(again.Status(r.ctx, obj(t, `{"lead":"alma:lead1"}`)))
+	expectAt(t, st, map[string]any{"lead.goal": "G", "children.0.computer.label": "mac1", "children.0.ref": "herdr:0123456789abcdef/w9:p1"})
+}
+
+// ── hook ─────────────────────────────────────────────────────────
+
+func TestHookRefusal(t *testing.T) {
+	p := func(s string) any { return obj(t, s) }
+	for _, c := range []struct{ in, want string }{
+		{`{"tool_name":"Write","tool_input":{}}`, "`Write` is not available"},
+		{`{"tool_name":"mcp__x__y","tool_input":{}}`, "not available"},
+		{`{"tool_name":"Skill","tool_input":{"skill":"alma-lead"}}`, ""},
+		{`{"tool_name":"WebSearch","tool_input":{}}`, ""},
+		{`{"tool_name":"Bash","tool_input":{"command":"alma lead spawn \"Fix\" \"fix it\""}}`, ""},
+		{`{"tool_name":"Bash","tool_input":{"command":"echo hi > a.txt"}}`, "Refused"},
+		// Codex's shell, as an argv.
+		{`{"tool_name":"shell","tool_input":{"command":["bash","-lc","alma lead wait"]}}`, ""},
+		{`{"tool_name":"shell","tool_input":{"command":["bash","-lc","cargo build"]}}`, "`cargo`"},
+		{`{"tool_name":"apply_patch","tool_input":{}}`, "not available"},
+	} {
+		got := HookRefusal(p(c.in))
+		if c.want == "" && got != "" || c.want != "" && !strings.Contains(got, c.want) {
+			t.Errorf("HookRefusal(%s) = %q, want %q", c.in, got, c.want)
+		}
+	}
+}
+
+func TestGateScriptRuns(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("sh hook")
+	}
+	if _, err := exec.LookPath("curl"); err != nil {
+		t.Skip("no curl")
+	}
+	dir := filepath.Join(t.TempDir(), "lead hook")
+	type seen struct{ pane, agent string }
+	var mu sync.Mutex
+	var got []seen
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		got = append(got, seen{r.Header.Get("x-lead-pane"), r.URL.Query().Get("agent")})
+		mu.Unlock()
+		if strings.Contains(string(b), `"Edit"`) {
+			_, _ = io.WriteString(w, "deny\nRefused: no.\nSecond line.\n")
+			return
+		}
+		_, _ = io.WriteString(w, "allow\n")
+	}))
+	inst, err := installHooks(dir, filepath.Join(dir, "nohome"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(inst.Script); string(b) != gateScript(dir) {
+		t.Fatal("script differs")
+	}
+	run := func(env []string, payload string, args ...string) (int, string) {
+		cmd := exec.Command("sh", append([]string{inst.Script}, args...)...)
+		cmd.Env = append([]string{"PATH=" + os.Getenv("PATH")}, env...)
+		cmd.Stdin = strings.NewReader(payload)
+		var stderr strings.Builder
+		cmd.Stderr = &stderr
+		err := cmd.Run()
+		code := 0
+		var ee *exec.ExitError
+		if errors.As(err, &ee) {
+			code = ee.ExitCode()
+		} else if err != nil {
+			t.Fatal(err)
+		}
+		return code, stderr.String()
+	}
+	if code, e := run([]string{"HERDR_PANE_ID=w1:p5"}, `{"tool_name":"Edit"}`, "codex"); code != 0 || e != "" {
+		t.Fatalf("no marker: %d %q", code, e)
+	}
+	if len(got) != 0 {
+		t.Fatal("asked Alma without a marker")
+	}
+	if err := syncPaneMarkers(dir, map[string]string{"hc:t7": srv.URL}); err != nil {
+		t.Fatal(err)
+	}
+	if code, e := run([]string{"HC_TERMINAL_ID=t7"}, `{"tool_name":"Edit"}`, "codex"); code != 2 || e != "Refused: no.\nSecond line.\n" {
+		t.Fatalf("deny: %d %q", code, e)
+	}
+	if code, e := run([]string{"HC_TERMINAL_ID=t7"}, `{"tool_name":"Skill"}`, "codex"); code != 0 || e != "" {
+		t.Fatalf("allow: %d %q", code, e)
+	}
+	mu.Lock()
+	if len(got) == 0 || got[0] != (seen{"hc:t7", "codex"}) {
+		t.Fatalf("seen %+v", got)
+	}
+	mu.Unlock()
+	srv.Close()
+	// Alma gone: the chat is not stuck.
+	if code, _ := run([]string{"HC_TERMINAL_ID=t7"}, `{"tool_name":"Edit"}`); code != 0 {
+		t.Fatalf("Alma gone: %d", code)
+	}
+}
+
+func TestGateRoute(t *testing.T) {
+	r := newRig(t)
+	r.f.panes = append(r.f.panes, Pane{ID: "w1:p5", Agent: "claude", AgentStatus: "idle"})
+	must(r.svc.StartLead(r.ctx, obj(t, `{"ref":"herdr:w1:p5","self":true}`)))
+	reg := router.New("")
+	r.svc.Register(reg, "herdr")
+	for _, c := range []struct{ pane, body, want string }{
+		{"w1:p5", `{"tool_name":"Edit"}`, "deny\n"},
+		{" w1:p5 ", `{"tool_name":"Skill"}`, "allow\n"},
+		{"w1:p6", `{"tool_name":"Edit"}`, "allow\n"},
+		{"w1:p5", `{bad`, "allow\n"},
+	} {
+		req := httptest.NewRequest("POST", "/api/lead/gate?agent=claude", strings.NewReader(c.body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Lead-Pane", c.pane)
+		rt := reg.Lookup(req)
+		if rt == nil {
+			t.Fatal("no gate route")
+		}
+		rec := httptest.NewRecorder()
+		if err := rt.Handler(rec, req, []byte(c.body), false); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.HasPrefix(rec.Body.String(), c.want) {
+			t.Errorf("%q %s: %q", c.pane, c.body, rec.Body.String())
+		}
+	}
+}
+
+func TestRouteErrors(t *testing.T) {
+	r := newRig(t)
+	reg := router.New("")
+	r.svc.Register(reg, "herdr")
+	do := func(method, path, body string) (int, string) {
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		rt := reg.Lookup(req)
+		if rt == nil {
+			t.Fatalf("no route %s %s", method, path)
+		}
+		rec := httptest.NewRecorder()
+		if err := rt.Handler(rec, req, []byte(body), false); err != nil {
+			t.Fatal(err)
+		}
+		return rec.Code, rec.Body.String()
+	}
+	if code, b := do("POST", "/api/lead/start", `{"ref":"nope"}`); code != 400 || !strings.Contains(b, `"error"`) {
+		t.Fatalf("bad ref: %d %s", code, b)
+	}
+	if code, b := do("POST", "/api/lead/spawn", `{"lead":"alma:lead1","title":"R","brief":"b"}`); code != 201 || !strings.Contains(b, `"n":1`) {
+		t.Fatalf("spawn: %d %s", code, b)
+	}
+	if code, b := do("GET", "/api/lead/status?lead=alma:lead1", ""); code != 200 || !strings.Contains(b, `"children"`) {
+		t.Fatalf("status: %d %s", code, b)
+	}
+}
