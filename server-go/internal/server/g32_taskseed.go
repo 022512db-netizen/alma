@@ -44,5 +44,5 @@ func (s *Server) taskSeed() {
 
 // nodeMoreEnv is the env a Node child gets at each start.
 func (s *Server) nodeMoreEnv() []string {
-	return append(append(s.herdrNodeEnv(), s.taskMirror.ChildEnv()...), s.appReadyChildEnv()...) // G52
+	return append(append(append(s.herdrNodeEnv(), s.taskMirror.ChildEnv()...), s.appReadyChildEnv()...), s.selfUpdateEnv()...) // G52, G182
 }

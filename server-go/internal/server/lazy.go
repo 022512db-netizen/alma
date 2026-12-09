@@ -527,6 +527,9 @@ func (s *Server) selfUpdating() bool {
 	if s.nodeGetenv("ALMA_SERVER_VERSIONS") == "" {
 		return false
 	}
+	if v, _ := s.selfUpdateGo(); v != "" {
+		return false // G182: Go runs it
+	}
 	switch strings.ToLower(strings.TrimSpace(s.nodeGetenv("ALMA_AUTO_UPDATE"))) {
 	case "0", "off", "false", "no", "manual":
 		return false

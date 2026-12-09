@@ -24606,3 +24606,28 @@ serves a client's stop_generation with Node idle: the idle driver's
 preparation, a Node-less turn (localStopTurn), or no generation (the reset
 broadcast). Node up, a claimed send or a turn Node runs still ask Node.
 ALMA_NODE_PERSONAL_START_TURN=1 leaves it to Node too.
+
+## G182: the standalone server's self-updater in Go
+
+A server the Linux package's launcher started (ALMA_SERVER_VERSIONS) ran
+electron/headless/self-update.ts, so lazy.go kept Node awake for good
+("self-update") just to ask GitHub every 30 minutes. internal/selfupdate
+ports it whole: the release pick (vX.Y.Z, not a draft or prerelease, the
+arch's tarball and GitHub's sha256), the download beside the versions
+(free space, size and sha256 checks, unpack, --version probe, one rename),
+the .bad marker, the automatic restart once nothing would be cut off, the
+.ok mark after 30 s and the cleanup of older, bad and half-done copies.
+
+- server/g182_selfupdate.go runs it when herdr, the cron group and the
+  generation registry are Go's (what busy() reads: BusyIDs mirrors
+  activeGenerations, cron.DueSoon, herdrGoWorking), on linux x64/arm64,
+  with an X.Y.Z version. Node then gets ALMA_SERVER_VERSIONS and
+  ALMA_SERVER_HOME empty (nodeMoreEnv) and starts no updater, and
+  selfUpdating() no longer wakes it.
+- updatehost.Service.Self answers /api/update/* with no native host before
+  the idle fallback, as server.ts' selfUpdater branch; HasHost pauses it.
+- The restart: Relaunch tells Run, which stops Node and the services and
+  returns nodechild.ErrRelaunch; main exits 75 and the launcher starts the
+  new copy.
+- Requests go through providers.GlobalClient (the proxy routing of
+  GlobalProxyRoutingDispatcher). ALMA_NODE_SELF_UPDATE=1 leaves it to Node.

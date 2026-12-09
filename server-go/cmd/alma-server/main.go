@@ -222,8 +222,8 @@ func main() {
 	os.Unsetenv("ALMA_SAFE_STORAGE_KEY")
 	os.Unsetenv("ALMA_SAFE_STORAGE_ELECTRON_KEY")
 	os.Unsetenv("ALMA_SAFE_STORAGE_ELECTRON_CBC_KEY")
-	// The package launcher's wiring for the self-updater
-	// (electron/headless/self-update.ts) is Node's too.
+	// The package launcher's wiring for the self-updater is read from the
+	// child's env (Go's, G182, or Node's electron/headless/self-update.ts).
 	os.Unsetenv("ALMA_SERVER_VERSIONS")
 	os.Unsetenv("ALMA_SERVER_HOME")
 	dataDir := store.DataDir()

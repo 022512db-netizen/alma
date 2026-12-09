@@ -252,6 +252,7 @@ type Server struct {
 	herdrRem   *herdrremote.Service // /api/herdr-remote/ (its HTTP route is in the registry; the socket is matched below)
 	herdrSvc   *herdr.Service       // /api/herdr/ file routes, and /ws/herdr while Node is idle (G57)
 	herdrRT    *herdr.Runtime       // G136: herdr on Go (ALMA_GO_HERDR=1)
+	su         selfUpdateState      // G182: the self-updater in Go
 	swarms     *swarm.Service       // G158: swarms on Go (with herdr)
 	leads      *lead.Service        // G159: leads on Go (with herdr)
 	legion     *legion.Service      // G160: legion on Go (with leads)
@@ -1420,7 +1421,9 @@ func New(cfg Config) *Server {
 	s.Poppy.Register(r)
 	// G22: status while Node is idle. A phone's restart is told by the Go
 	// relay's proof, or the bridge secret Node's LAN-direct responder sends.
-	(&updatehost.Service{Idle: s.idleUpdateInfo, FromPhone: func(r *http.Request) bool { return mobilerelay.FromPhone(r, s.Secret) }}).Register(r)
+	// G182: a launcher-started server's own updater answers before that.
+	s.su.host = &updatehost.Service{Idle: s.idleUpdateInfo, Self: s.selfUpdater, FromPhone: func(r *http.Request) bool { return mobilerelay.FromPhone(r, s.Secret) }}
+	s.su.host.Register(r)
 	s.Capture = &capturehost.Service{Node: s.Bridge.CaptureHost, NodeUp: func() bool { return s.Child.Addr() != "" }} // B98, G23
 	s.Capture.Register(r)
 	s.NativePower = &nativepower.Service{ // G23
@@ -2330,8 +2333,11 @@ func (s *Server) Run(ctx context.Context) error {
 	// The Node child stops side by side with the Go services (it is bounded
 	// by its StopTimeout): a quit is over in the time Node's own shutdown
 	// takes, not in the sum of every stop.
+	s.startSelfUpdateGo() // G182
+	childCtx, stopChild := context.WithCancel(ctx)
+	defer stopChild()
 	childErr := make(chan error, 1)
-	go func() { childErr <- s.Child.Run(ctx) }()
+	go func() { childErr <- s.Child.Run(childCtx) }()
 	var err error
 	select {
 	case err = <-childErr:
@@ -2339,6 +2345,11 @@ func (s *Server) Run(ctx context.Context) error {
 	case <-ctx.Done():
 		s.stopServices(shutdownBudget)
 		err = <-childErr
+	case <-s.su.relaunch: // G182: a new version is in place; the launcher starts it
+		stopChild()
+		s.stopServices(shutdownBudget)
+		<-childErr
+		err = nodechild.ErrRelaunch
 	}
 	return err
 }
@@ -2384,6 +2395,7 @@ func (s *Server) stopServices(budget time.Duration) {
 	}
 	stop("recorder", s.recorderClose) // G24: the recorder's last writes land before the database closes
 	stop("pip", s.pipClose)           // G164: the PiP pump and its daemon client
+	stop("self-update", s.selfUpdateStop) // G182
 	if s.ACP != nil {
 		stop("acp", s.ACP.CleanupAll) // cleanupAllSessions: no agent outlives the app
 	}

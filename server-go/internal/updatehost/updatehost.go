@@ -75,9 +75,32 @@ type Service struct {
 	// computer. Nil: nothing is a phone's.
 	FromPhone func(r *http.Request) bool
 
+	// Self (G182) is a launcher-started server's own updater
+	// (selfupdate), which answers the routes with no native host before
+	// the fallback, as server.ts' selfUpdater does. Nil, or a nil answer:
+	// none.
+	Self func() SelfUpdater
+
 	mu        sync.Mutex
 	host      *host
 	nodeOwned bool // a registration went to Node: the group is Node's
+}
+
+// SelfUpdater is what the routes ask of a self-updater.
+type SelfUpdater interface {
+	AppInfo() *jsonx.Object
+	// CheckAnswer and DownloadAnswer: ok false when ctx ended first.
+	CheckAnswer(ctx context.Context) (*jsonx.Object, bool)
+	DownloadAnswer(ctx context.Context) (*jsonx.Object, bool)
+	InstallAnswer() *jsonx.Object
+}
+
+// HasHost is hasUpdateNativeHost: a native app answers the routes (or may,
+// in Node's registry), so a self-updater pauses.
+func (s *Service) HasHost() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.host != nil || s.nodeOwned
 }
 
 // Register adds the routes.
@@ -238,6 +261,11 @@ func (s *Service) call(ctx context.Context, h *host, op, source string) (int, an
 // idle Go answers all four (G22/G23); a launcher-started server's
 // self-updater (Idle's ok=false) is Node's.
 func (s *Service) noHost(w http.ResponseWriter, r *http.Request, op string, nodeOwned bool) error {
+	if !nodeOwned && s.Self != nil {
+		if u := s.Self(); u != nil {
+			return answerSelf(w, r, op, u)
+		}
+	}
 	if nodeOwned || s.Idle == nil {
 		return httpx.ErrDefer
 	}
@@ -262,6 +290,29 @@ func (s *Service) noHost(w http.ResponseWriter, r *http.Request, op string, node
 	}
 	if _, seen := idleLogged.LoadOrStore(op, true); !seen && op != "status" {
 		log.Printf("[update-g23] %s with no host answered in Go (Node idle)", op)
+	}
+	httpx.JSON(w, r, 200, out)
+	return nil
+}
+
+// answerSelf is the selfUpdater branch of the routes.
+func answerSelf(w http.ResponseWriter, r *http.Request, op string, u SelfUpdater) error {
+	var out *jsonx.Object
+	ok := true
+	switch op {
+	case "status":
+		out = u.AppInfo()
+	case "check":
+		out, ok = u.CheckAnswer(r.Context())
+	case "download":
+		out, ok = u.DownloadAnswer(r.Context())
+	case "install":
+		out = u.InstallAnswer()
+	default:
+		return httpx.ErrDefer
+	}
+	if !ok {
+		return nil // the caller left; the check or download goes on
 	}
 	httpx.JSON(w, r, 200, out)
 	return nil
