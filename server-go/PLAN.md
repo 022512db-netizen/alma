@@ -24689,3 +24689,17 @@ transcript read from where the last call stopped, whole lines only, folded
 into text / reasoning / dynamic-tool parts (results clipped to 4000 UTF-16
 units), finished when the meta file says so or the transcript has been quiet
 for ten minutes. At most 200 runs and 500 misses are kept, oldest first.
+
+## G188: /api/subagents while Node is idle
+
+GET /api/subagents and POST /api/subagents/:taskId/send|stop (server.ts
+listSubagents / sendSubagent / stopSubagentRoute, `alma subagent
+list|send|stop`) are answered in Go while the Node child is idle
+(server/g188_subagents.go): Node holds no run then, so the live runs are
+Go's (turns.LiveSubagents and the records Go owns), a send or stop reaches
+them as Node's goControl would, and the records come from Go's copy or
+tasks.json as G22 reads it. The rows, states (running / terminated / failed
+/ completed), errors and order (updatedAt, newest first, stable) are Node's.
+A stamp that is not toISOString's, a result that is no object, a body that
+is not JSON or a record G22 leaves to Node defers; with Node up, Node
+answers. Kill switch ALMA_NODE_GEN_LAZY_SUBAGENTS=1.
