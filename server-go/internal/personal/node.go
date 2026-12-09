@@ -40,6 +40,11 @@ type NodeHost struct {
 	// IdleHerdrChats (G22), when set, answers followedHerdrChats() while
 	// the lazy Node child is idle; ok=false asks Node.
 	IdleHerdrChats func(ctx context.Context) (chats []any, ok bool)
+	// GoHerdrAvailable and GoHerdrChats (G143), when set, answer
+	// herdrAvailable() and followedHerdrChats() where herdr runs on Go
+	// (ok); Node's herdr service does not run then, so it says no and none.
+	GoHerdrAvailable func(ctx context.Context) (available, ok bool)
+	GoHerdrChats     func(ctx context.Context) (chats []any, ok bool)
 
 	// G38: the agent Go attached itself at a lazy boot, before Node's
 	// start op. Pending reports that state (Service.Pending). Meanwhile,
@@ -318,6 +323,11 @@ func (h *NodeHost) ConversationFile(ctx context.Context, threadID, name string) 
 }
 
 func (h *NodeHost) HerdrAvailable(ctx context.Context) bool {
+	if h.GoHerdrAvailable != nil {
+		if a, ok := h.GoHerdrAvailable(ctx); ok {
+			return a
+		}
+	}
 	if h.idleNow() && h.IdleHerdrChats != nil {
 		if _, offline := h.IdleHerdrChats(ctx); offline {
 			return false
@@ -331,6 +341,11 @@ func (h *NodeHost) AckMessage(ctx context.Context, messageID, emoji string) bool
 }
 
 func (h *NodeHost) HerdrChats(ctx context.Context) ([]any, error) {
+	if h.GoHerdrChats != nil {
+		if c, ok := h.GoHerdrChats(ctx); ok {
+			return c, nil
+		}
+	}
 	if h.IdleHerdrChats != nil {
 		if c, ok := h.IdleHerdrChats(ctx); ok {
 			return c, nil

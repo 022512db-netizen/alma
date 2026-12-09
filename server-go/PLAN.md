@@ -23979,3 +23979,19 @@ woken for them; defaultAgent/agentSkills/herdrEnabled; Node-only routes;
 Node's readers (boardHerdrHost with mainThread, followedHerdrChats,
 herdrAvailable, herdrWorkingAgents); the windows and Chrome hooks; then the
 gate defaults on.
+
+## G143: the personal agent's herdr readers with herdr on Go (server, personal)
+
+With ALMA_GO_HERDR=1 Node's herdr service does not run, so Node's
+herdrAvailable() said no and followedHerdrChats() none: the main
+conversation got the no-herdr context, its Bash never sent coding work to
+herdr, and the running-tasks list stayed empty. NodeHost gets
+GoHerdrAvailable and GoHerdrChats; the server answers them from its
+runtime (g143_herdrreads.go): Use Herdr off is no, then the hub online, or
+Herdr Core installed with no failed start; the chats are rt.Followed().
+Without the runtime they ask Node, as before.
+
+Next: Node's synchronous readers with herdr on Go (the herdr and board
+offer gates, herdrWorkingAgents for the self-updater, boardHerdrHost with
+mainThread), from a state Go keeps Node told of; saving attachments in Go;
+the windows and Chrome hooks; then the gate defaults on.
