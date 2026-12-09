@@ -39,6 +39,8 @@ export type GoalState = {
     tokensSpent?: number;
     /** Set while the user has paused it: kept, shown, but not spending turns. */
     pausedAt?: number;
+    /** Evaluator calls in a row that gave no verdict; cleared by the next real one. */
+    evalFailures?: number;
 };
 
 /** The condition is user prose. Keep it bounded — it is prepended to every evaluation. */
@@ -55,13 +57,33 @@ export const MAX_CONDITION_LENGTH = 4000;
  */
 export const MAX_GOAL_TURNS = 50;
 
-export type EvaluatorVerdict = { met: boolean; reason: string };
+/**
+ * unavailable: the evaluator gave no verdict at all (no tool model, the call
+ * failed, an answer that is not the JSON asked for). That is not "not met":
+ * read as one, a goal that was already done kept starting turns for as long
+ * as the evaluator was down (Discord: Fu Hsi).
+ */
+export type EvaluatorVerdict = { met: boolean; reason: string; unavailable?: boolean };
+
+export const UNAVAILABLE_VERDICT: EvaluatorVerdict = { met: false, unavailable: true, reason: 'Evaluator unavailable.' };
+
+/**
+ * An evaluator with no verdict is asked again, later, and only the evaluator:
+ * no turn is started on its account. After this many retries in a row the goal
+ * pauses and says why, once.
+ */
+export const MAX_EVAL_RETRIES = 3;
+
+/** The wait before retry n (1-based): 30 s, 2 min, 8 min. */
+export const evalRetryDelayMs = (attempt: number): number => 30_000 * 4 ** Math.max(0, Math.min(attempt, MAX_EVAL_RETRIES) - 1);
 
 /** What to do now that a turn has finished. */
 export type GoalDecision =
     | { action: 'continue'; reason: string; nextTurnGuidance: string }
     | { action: 'achieved'; reason: string }
     | { action: 'exhausted'; reason: string }
+    | { action: 'retry'; reason: string; attempt: number; delayMs: number }
+    | { action: 'paused'; reason: string }
     | { action: 'none' };
 
 export function createGoal(condition: string): GoalState {
@@ -120,8 +142,9 @@ export function buildEvaluatorPrompt(condition: string, transcript: string): str
  * A small model asked for JSON will still sometimes wrap it in prose or a code
  * fence, and an unparseable answer must not be read as success: the failure
  * mode of guessing "met" is a goal that stops early and reports done, which is
- * worse than one that runs an extra turn. So anything unrecognisable means not
- * met, and says so.
+ * worse than one that runs an extra turn. Reading it as "not met" was no
+ * better: it starts a turn on a goal that may well be done. So anything
+ * unrecognisable is no verdict (unavailable), and says so.
  */
 export function parseVerdict(raw: string): EvaluatorVerdict {
     const text = (raw ?? '').trim();
@@ -138,7 +161,7 @@ export function parseVerdict(raw: string): EvaluatorVerdict {
             // Fall through to the conservative default below.
         }
     }
-    return { met: false, reason: `Evaluator gave no usable verdict (${text.slice(0, 80) || 'empty'}) — treating as not met.` };
+    return { met: false, unavailable: true, reason: `Evaluator gave no usable verdict (${text.slice(0, 80) || 'empty'}).` };
 }
 
 /**
@@ -149,6 +172,17 @@ export function parseVerdict(raw: string): EvaluatorVerdict {
  */
 export function decideAfterTurn(goal: GoalState | null | undefined, verdict: EvaluatorVerdict): GoalDecision {
     if (!isGoalRunning(goal) || !goal) return { action: 'none' };
+
+    if (verdict.unavailable) {
+        const attempt = (goal.evalFailures ?? 0) + 1;
+        if (attempt > MAX_EVAL_RETRIES) {
+            return {
+                action: 'paused',
+                reason: `Paused: the evaluator could not judge the goal after ${MAX_EVAL_RETRIES} retries (${verdict.reason}) Resume the goal to check again.`,
+            };
+        }
+        return { action: 'retry', reason: verdict.reason, attempt, delayMs: evalRetryDelayMs(attempt) };
+    }
 
     if (verdict.met) return { action: 'achieved', reason: verdict.reason };
 
@@ -176,6 +210,13 @@ export function decideAfterTurn(goal: GoalState | null | undefined, verdict: Eva
 
 /** Fold a decision back into the stored state. */
 export function applyDecision(goal: GoalState, decision: GoalDecision, tokensThisTurn = 0): GoalState {
+    // No verdict judged no turn: the count stays, the failure is remembered.
+    if (decision.action === 'retry') return { ...goal, evalFailures: decision.attempt };
+    if (decision.action === 'paused') {
+        const paused: GoalState = { ...goal, pausedAt: Date.now(), lastReason: decision.reason };
+        delete paused.evalFailures;
+        return paused;
+    }
     const next: GoalState = {
         ...goal,
         turnsEvaluated: goal.turnsEvaluated + 1,
@@ -188,6 +229,7 @@ export function applyDecision(goal: GoalState, decision: GoalDecision, tokensThi
         next.lastReason = decision.reason;
         if (decision.action === 'exhausted') next.achievedAt = Date.now();
     }
+    delete next.evalFailures;
     return next;
 }
 

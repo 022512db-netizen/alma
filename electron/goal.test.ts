@@ -13,11 +13,14 @@ import {
     buildTranscript,
     createGoal,
     decideAfterTurn,
+    evalRetryDelayMs,
     isGoalActive,
     isGoalRunning,
     MAX_CONDITION_LENGTH,
+    MAX_EVAL_RETRIES,
     MAX_GOAL_TURNS,
     parseVerdict,
+    UNAVAILABLE_VERDICT,
 } from './goal';
 
 describe('createGoal', () => {
@@ -44,12 +47,16 @@ describe('parseVerdict', () => {
         expect(parseVerdict('```\n{"met": true, "reason": "clean"}\n```').met).toBe(true);
     });
 
-    it('treats an unusable answer as NOT met', () => {
+    it('treats an unusable answer as no verdict, never as met', () => {
         // The asymmetry that matters: guessing "met" would report finished work
-        // that was never done.
+        // that was never done; guessing "not met" starts turns on a goal that
+        // may be done already.
         for (const raw of ['', 'yes', 'I think so', '{"met": "true"}', 'null', '{broken']) {
-            expect(parseVerdict(raw).met, JSON.stringify(raw)).toBe(false);
+            const v = parseVerdict(raw);
+            expect(v.met, JSON.stringify(raw)).toBe(false);
+            expect(v.unavailable, JSON.stringify(raw)).toBe(true);
         }
+        expect(parseVerdict('{"met": false, "reason": "lint"}').unavailable).toBeUndefined();
     });
 
     it('says why it could not read the answer', () => {
@@ -90,6 +97,44 @@ describe('decideAfterTurn', () => {
         if (d.action !== 'exhausted') throw new Error('unreachable');
         expect(d.reason).toContain(String(MAX_GOAL_TURNS));
         expect(d.reason).toContain('still failing');
+    });
+
+    // Discord: Fu Hsi — with the evaluator down, a finished goal kept starting
+    // turns, every "unavailable" read as "not met".
+    it('never starts a turn without a verdict: retries the evaluator with backoff, then pauses', () => {
+        let g = { ...goal, turnsEvaluated: 4 };
+        const delays: number[] = [];
+        for (let i = 1; i <= MAX_EVAL_RETRIES; i++) {
+            const d = decideAfterTurn(g, UNAVAILABLE_VERDICT);
+            expect(d.action).toBe('retry');
+            if (d.action !== 'retry') throw new Error('unreachable');
+            expect(d.attempt).toBe(i);
+            delays.push(d.delayMs);
+            g = applyDecision(g, d);
+            expect(g.turnsEvaluated).toBe(4);
+            expect(isGoalRunning(g)).toBe(true);
+        }
+        expect(delays).toEqual([30_000, 120_000, 480_000]);
+        const d = decideAfterTurn(g, UNAVAILABLE_VERDICT);
+        expect(d.action).toBe('paused');
+        g = applyDecision(g, d);
+        expect(isGoalActive(g)).toBe(true);
+        expect(isGoalRunning(g)).toBe(false);
+        expect(g.lastReason).toContain('Paused');
+        expect(g.evalFailures).toBeUndefined();
+        // Paused: nothing more happens until the user resumes it.
+        expect(decideAfterTurn(g, UNAVAILABLE_VERDICT).action).toBe('none');
+    });
+
+    it('a real verdict after a failed check clears the failures', () => {
+        const failing = applyDecision(goal, { action: 'retry', reason: 'x', attempt: 2, delayMs: evalRetryDelayMs(2) });
+        expect(failing.evalFailures).toBe(2);
+        const d = decideAfterTurn(failing, { met: false, reason: 'one test left' });
+        expect(d.action).toBe('continue');
+        const next = applyDecision(failing, d);
+        expect(next.evalFailures).toBeUndefined();
+        expect(next.turnsEvaluated).toBe(1);
+        expect(applyDecision(failing, decideAfterTurn(failing, { met: true, reason: 'done' })).achievedAt).toBeTypeOf('number');
     });
 
     it('still honours a met condition on the very last turn', () => {

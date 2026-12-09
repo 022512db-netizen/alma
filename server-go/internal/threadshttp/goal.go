@@ -62,9 +62,21 @@ const (
 	GroupGoal = "threads-goal"
 	// goalMaxTurns is MAX_GOAL_TURNS.
 	goalMaxTurns = 50
-	// goalUnavailable is runGoalEvaluation's default verdict reason.
-	goalUnavailable = "Evaluator unavailable — treating as not met."
+	// goalUnavailable is UNAVAILABLE_VERDICT's reason: no verdict at all.
+	goalUnavailable = "Evaluator unavailable."
+	// goalMaxEvalRetries is MAX_EVAL_RETRIES.
+	goalMaxEvalRetries = 3
 )
+
+// goalEvalRetryDelay is evalRetryDelayMs: 30 s, 2 min, 8 min.
+func goalEvalRetryDelay(attempt int) time.Duration {
+	attempt = max(1, min(attempt, goalMaxEvalRetries))
+	d := 30 * time.Second
+	for range attempt - 1 {
+		d *= 4
+	}
+	return d
+}
 
 // GoalContinueEnabled is false under ALMA_NODE_GOAL_CONTINUE=1: Node's
 // goal-continue op starts every continuation turn.
@@ -91,6 +103,26 @@ type Goals struct {
 
 	mu       sync.Mutex
 	inFlight map[string]bool
+	retries  map[string]*time.Timer
+}
+
+// retryLater is finishGoalEvaluation's retry timer: the thread's turn-end
+// evaluation again after d, one timer per thread.
+func (g *Goals) retryLater(threadID string, d time.Duration, run func()) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.retries == nil {
+		g.retries = map[string]*time.Timer{}
+	}
+	if t := g.retries[threadID]; t != nil {
+		t.Stop()
+	}
+	g.retries[threadID] = time.AfterFunc(d, func() {
+		g.mu.Lock()
+		delete(g.retries, threadID)
+		g.mu.Unlock()
+		run()
+	})
 }
 
 func (g *Goals) now() float64 {
@@ -306,6 +338,7 @@ func goalEvaluatorPrompt(condition, transcript string) string {
 
 // goalParseVerdict is parseVerdict; ok=false where JSON.parse would keep
 // a lone surrogate or a cut would split a pair (Node parses it then).
+// An answer with no verdict in it is unavailable (reason says so).
 func goalParseVerdict(raw string) (met bool, reason string, ok bool) {
 	text := jsonx.TrimJS(raw)
 	// /\{[\s\S]*?\}/: the first '{' and the first '}' after it.
@@ -339,16 +372,35 @@ func goalParseVerdict(raw string) (met bool, reason string, ok bool) {
 	if head == "" {
 		head = "empty"
 	}
-	return false, "Evaluator gave no usable verdict (" + head + ") — treating as not met.", true
+	return false, goalNoVerdict + head + ").", true
+}
+
+// goalNoVerdict starts parseVerdict's reason for an answer with no verdict.
+const goalNoVerdict = "Evaluator gave no usable verdict ("
+
+// goalVerdictUnavailable: the verdict is no verdict (verdict.unavailable).
+func goalVerdictUnavailable(met bool, reason string) bool {
+	return !met && (reason == goalUnavailable || strings.HasPrefix(reason, goalNoVerdict) || strings.HasPrefix(reason, goalUnavailable[:len(goalUnavailable)-1]+": "))
 }
 
 // goalDecision is decideAfterTurn's answer for a running goal.
 type goalDecision struct {
 	action, reason, guidance string
+	attempt                  int // retry
 }
 
-// goalDecide is decideAfterTurn(goal, verdict) for a running goal.
+// goalDecide is decideAfterTurn(goal, verdict) for a running goal. No
+// verdict starts no turn: the evaluator is asked again (retry) up to
+// goalMaxEvalRetries times in a row, then the goal pauses (Discord: Fu Hsi).
 func goalDecide(g *jsonx.Object, turns float64, met bool, reason string) goalDecision {
+	if goalVerdictUnavailable(met, reason) {
+		fails, _ := g.Val("evalFailures").(float64)
+		attempt := int(fails) + 1
+		if attempt > goalMaxEvalRetries {
+			return goalDecision{action: "paused", reason: "Paused: the evaluator could not judge the goal after 3 retries (" + reason + ") Resume the goal to check again."}
+		}
+		return goalDecision{action: "retry", reason: reason, attempt: attempt}
+	}
 	if met {
 		return goalDecision{action: "achieved", reason: reason}
 	}
@@ -371,6 +423,16 @@ func goalDecide(g *jsonx.Object, turns float64, met bool, reason string) goalDec
 // order.
 func goalApply(g *jsonx.Object, turns, tokens float64, d goalDecision, now float64) *jsonx.Object {
 	next := g.Clone()
+	switch d.action {
+	case "retry": // no turn judged: only the failure is remembered
+		next.Set("evalFailures", float64(d.attempt))
+		return next
+	case "paused":
+		next.Set("pausedAt", now)
+		next.Set("lastReason", d.reason)
+		next.Delete("evalFailures")
+		return next
+	}
 	next.Set("turnsEvaluated", turns+1)
 	next.Set("tokensSpent", tokens+0)
 	switch d.action {
@@ -383,6 +445,7 @@ func goalApply(g *jsonx.Object, turns, tokens float64, d goalDecision, now float
 		next.Set("lastReason", d.reason)
 		next.Set("achievedAt", now)
 	}
+	next.Delete("evalFailures")
 	return next
 }
 
@@ -477,6 +540,7 @@ func (s *Service) evaluateGoal(ctx context.Context, db *sql.DB, threadID string)
 		return
 	}
 	var raw *string // nil: the default "unavailable" verdict
+	unavailable := goalUnavailable
 	if pid, mid, ok := embeddings.ParseModelString(modelStr); modelStr != "" && ok {
 		lm, err := g.Gen.Model(ctx, pid, mid, toolgen.Usage{})
 		if err != nil {
@@ -495,7 +559,10 @@ func (s *Service) evaluateGoal(ctx context.Context, db *sql.DB, threadID string)
 				s.goalInNode(ctx, threadID, "unported request")
 				return
 			case err != nil:
-				log.Printf("[Goal] evaluator call failed, treating as not met: %v", err)
+				log.Printf("[Goal] evaluator call failed, no verdict: %v", err)
+				if head, ok := cutUnits(err.Error(), 120); ok {
+					unavailable = "Evaluator unavailable: " + head
+				}
 			default:
 				text := out.Text()
 				raw = &text
@@ -503,7 +570,7 @@ func (s *Service) evaluateGoal(ctx context.Context, db *sql.DB, threadID string)
 		}
 	}
 
-	met, reason := false, goalUnavailable
+	met, reason := false, unavailable
 	if raw != nil {
 		var ok bool
 		if met, reason, ok = goalParseVerdict(*raw); !ok {
@@ -531,6 +598,16 @@ func (s *Service) evaluateGoal(ctx context.Context, db *sql.DB, threadID string)
 	s.broadcast(ctx, "goal_updated", ev)
 	log.Printf("[Goal] thread %s: %s — %s (Go)", threadID, d.action, d.reason)
 
+	if d.action == "retry" {
+		delay := goalEvalRetryDelay(d.attempt)
+		g.retryLater(threadID, delay, func() {
+			if why := s.GoalTurnEnd(context.WithoutCancel(ctx), threadID); why != "" {
+				log.Printf("[Goal] thread %s: evaluator retry not run: %s", threadID, why)
+			}
+		})
+		log.Printf("[Goal] thread %s: evaluator retry %d in %s", threadID, d.attempt, delay)
+		return
+	}
 	if d.action != "continue" {
 		return
 	}

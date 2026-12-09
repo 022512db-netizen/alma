@@ -454,6 +454,8 @@ import {
     isGoalActive,
     isGoalRunning,
     parseVerdict,
+    UNAVAILABLE_VERDICT,
+    type EvaluatorVerdict,
     type GoalState,
 } from './goal';
 import { computeThreadDiffStats, DIFF_STATS_CACHE_VERSION } from './thread-diff-stats';
@@ -4321,6 +4323,8 @@ export class APIServer {
     private generationFirstSeenAt = new WeakMap<AbortController, number>();
     /** Threads whose goal is being evaluated right now, so a repeated end-of-turn broadcast cannot double-spend. */
     private goalEvaluationsInFlight = new Set<string>();
+    /** A goal whose evaluator gave no verdict: its next evaluation, by thread. */
+    private goalRetryTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
     /**
      * Threads whose current turn has already paid for its end-of-turn hooks.
@@ -20578,7 +20582,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                     case 'goal-decide': {
                         const goal = b.goal as GoalState;
                         const verdict =
-                            typeof b.text === 'string' ? parseVerdict(b.text) : { met: false, reason: 'Evaluator unavailable — treating as not met.' };
+                            typeof b.text === 'string' ? parseVerdict(b.text) : UNAVAILABLE_VERDICT;
                         try {
                             this.finishGoalEvaluation(threadId, goal, verdict, (b.model ?? null) as string | null);
                         } catch (err) {
@@ -24538,7 +24542,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         // must keep its turn count and last verdict, or "pause" and "edit"
         // silently become "start over".
         if (existing && isGoalActive(existing) && body?.paused !== undefined) {
-            const next = { ...existing, pausedAt: body.paused ? Date.now() : undefined };
+            const next = { ...existing, pausedAt: body.paused ? Date.now() : undefined, evalFailures: undefined };
             this.setGoal(threadId, next);
             return { status: 200, body: { goal: next, started: false } };
         }
@@ -24652,7 +24656,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             })
         );
 
-        let verdict = { met: false, reason: 'Evaluator unavailable — treating as not met.' };
+        let verdict: EvaluatorVerdict = UNAVAILABLE_VERDICT;
         try {
             const toolModel = await getEffectiveToolModel();
             const parsed = toolModel.model ? parseModelString(toolModel.model) : null;
@@ -24664,7 +24668,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 }
             }
         } catch (err) {
-            console.warn('[Goal] evaluator call failed, treating as not met:', err);
+            console.warn('[Goal] evaluator call failed, no verdict:', err);
+            verdict = { ...UNAVAILABLE_VERDICT, reason: `Evaluator unavailable: ${String((err as Error)?.message ?? err).slice(0, 120)}` };
         }
 
         this.finishGoalEvaluation(threadId, goal, verdict, thread.model);
@@ -24675,12 +24680,27 @@ Write it in the same language as the user's message. No quotes, no trailing punc
      * the next turn. Shared with go-bridge(goal)'s goal-decide, where the Go
      * evaluator hands the model's answer back.
      */
-    private finishGoalEvaluation(threadId: string, goal: GoalState, verdict: { met: boolean; reason: string }, model: string | null | undefined): void {
+    private finishGoalEvaluation(threadId: string, goal: GoalState, verdict: EvaluatorVerdict, model: string | null | undefined): void {
         const decision = decideAfterTurn(goal, verdict);
         if (decision.action === 'none') return;
 
         this.setGoal(threadId, applyDecision(goal, decision));
         console.log(`[Goal] thread ${threadId}: ${decision.action} — ${'reason' in decision ? decision.reason : ''}`);
+
+        // No verdict: ask the evaluator again later, never start a turn on it.
+        if (decision.action === 'retry') {
+            clearTimeout(this.goalRetryTimers.get(threadId));
+            const timer = setTimeout(() => {
+                this.goalRetryTimers.delete(threadId);
+                goalTurnEnd(GO_GOAL_URL, goBridgePost, threadId, () => {
+                    void this.evaluateGoalAfterTurn(threadId).catch(err => console.error('[Goal] evaluation failed:', err));
+                });
+            }, decision.delayMs);
+            timer.unref?.();
+            this.goalRetryTimers.set(threadId, timer);
+            console.log(`[Goal] thread ${threadId}: evaluator retry ${decision.attempt} in ${decision.delayMs / 1000}s`);
+            return;
+        }
 
         if (decision.action !== 'continue') return;
         this.continueGoal(threadId, model, decision.nextTurnGuidance, goal.condition);

@@ -163,21 +163,21 @@ func TestCtTurnGoal(t *testing.T) {
 	// added wins).
 	llm.On(goalEval("ct-goal reply three"), mockllm.Reply{Text: `{"met": true, "reason": "  ct-goal shows DONE  "}`})
 	llm.On(goalEval("ct-goal reply two"), mockllm.Reply{Text: "```json\n{\"met\": false, \"reason\": \"ct-goal needs DONE\"}\n```"})
-	llm.On(goalEval("ct-goal reply one"), mockllm.Reply{Text: "Sure! The work {is} not finished."})
+	llm.On(goalEval("ct-goal reply one"), mockllm.Reply{Text: `{"met": false, "reason": "ct-goal not finished yet"}`})
 	llm.On(goalEval("ct-goal-b reply"), mockllm.Reply{Text: `{"met": false}`})
 	llm.On(goalEval("ct-goal-d reply"), mockllm.Reply{Text: `{"met": true, "reason": "` + strings.Repeat("r", 199) + `😀 tail"}`})
 	llm.On(goalEval("ct-goal-e reply"), mockllm.Reply{Text: `Verdict: {"met": true} done`})
 	llm.On(goalEval("ct-goal-c reply"), mockllm.Reply{Text: `{"met": true, "reason": "ct-goal-c ok"}`})
 	// Turns.
 	llm.On(tfStream("ct-goal needs DONE"), mockllm.Reply{Text: "ct-goal reply three"})
-	llm.On(tfStream("Evaluator gave no usable verdict"), mockllm.Reply{Text: "ct-goal reply two"})
+	llm.On(tfStream("ct-goal not finished yet"), mockllm.Reply{Text: "ct-goal reply two"})
 	llm.On(tfStream("ct-goal-a"), mockllm.Reply{Text: "ct-goal reply one"})
 	llm.On(tfStream("ct-goal-b turn"), mockllm.Reply{Text: "ct-goal-b reply"})
 	llm.On(tfStream("ct-goal-d turn"), mockllm.Reply{Text: "ct-goal-d reply"})
 	llm.On(tfStream("ct-goal-e turn"), mockllm.Reply{Text: "ct-goal-e reply"})
 	llm.On(tfStream("ct-goal-c turn"), mockllm.Reply{Text: "ct-goal-c reply"})
 
-	// a: continue (unusable verdict), continue (not met), achieved.
+	// a: continue (not met), continue (not met, fenced), achieved.
 	a := newThread("ct goal a")
 	r.line("goal a")
 	mark := ws.mark()

@@ -305,6 +305,7 @@ func goalWrite(cur *jsonx.Object, in *jsonx.Object, now float64) (next *jsonx.Ob
 	switch {
 	case active && in.Has("paused"):
 		next = existing.Clone()
+		next.Delete("evalFailures") // evalFailures: undefined
 		if jsonx.Truthy(in.Val("paused")) {
 			next.Set("pausedAt", now)
 		} else {
