@@ -116,6 +116,12 @@ func TestRuntimeFollowsTasks(t *testing.T) {
 	if r.PaneSession("w1:p9") != nil {
 		t.Fatal("a pane the snapshot doesn't have")
 	}
+	// The pane extras: used just now, the pane says when, to the minute.
+	r.Hub.Redecorate()
+	clock.Advance(time.Second)
+	if p := r.PaneSession("w1:p1"); p == nil || p.Val("last_active") != float64(int64(now)/60_000*60_000) {
+		t.Fatalf("pane extras: %s", jsonx.MarshalString(p))
+	}
 	// The followed chat stopped: once it settles the agent hears, and the
 	// running-tasks list is told, a second after.
 	if n := timers.fire(SettleMS); n != 1 {
@@ -190,6 +196,9 @@ func TestRuntimeBackends(t *testing.T) {
 	if r.Watches.file != "" {
 		t.Fatal("watches kept with no one to tell")
 	}
+	if r.Sleep.file != "" || r.CoreIds != nil || r.CoreSource != nil || r.Router.Core != nil {
+		t.Fatal("a named session keeps no sleeping chats and has no herdr-core")
+	}
 	// Alma's own herdr and herdr-core.
 	r = NewRuntime(RuntimeOptions{DataDir: t.TempDir(), Getenv: env, Home: "/home/u"})
 	cb, ok := r.Hub.core.(CoreBackend)
@@ -202,9 +211,30 @@ func TestRuntimeBackends(t *testing.T) {
 	if got, want := r.Hub.old.Socket(), herdrSocketCandidates(env, "/home/u", runtime.GOOS)[0]; got != want {
 		t.Fatalf("socket %q, want %q", got, want)
 	}
+	if r.CoreSource != cb.Source || r.CoreIds == nil || r.Router.Core != RouteCore(cb.Source) {
+		t.Fatal("herdr-core is not the router's")
+	}
+	if got, want := r.Sleep.file, filepath.Join(HerdrSharedDir("/home/u"), "sleeping.json"); got != want {
+		t.Fatalf("sleeping chats in %q, want %q", got, want)
+	}
 	// A pane on another computer is remote only with herdr-core.
-	if r.Status.o.Remote == nil {
-		t.Fatal("no remote check")
+	far := CorePrefix + "far.example:t1"
+	if got, want := r.Status.o.Remote(far), CoreRemoteAddress(true, far) != ""; got != want {
+		t.Fatalf("remote %v, want %v", got, want)
+	}
+	if r.Status.o.Remote("w1:p1") {
+		t.Fatal("an old herdr pane is remote")
+	}
+	// ALMA_HERDR_SHARED_DIR moves the sleeping chats.
+	shared := t.TempDir()
+	r = NewRuntime(RuntimeOptions{DataDir: t.TempDir(), NoCore: true, Getenv: func(k string) string {
+		if k == "ALMA_HERDR_SHARED_DIR" {
+			return shared
+		}
+		return ""
+	}, Home: "/home/u"})
+	if r.Sleep.file != filepath.Join(shared, "sleeping.json") {
+		t.Fatalf("sleeping chats in %q", r.Sleep.file)
 	}
 }
 
@@ -218,6 +248,12 @@ func TestRuntimeMirrorsNode(t *testing.T) {
 		"this.phoneSeenFile = path.join(options.dataDir, 'phone-seen');",
 		"this.activity = new HerdrLiveActivity(path.join(options.dataDir, 'live-activity.json'), push => options.onLiveActivity?.(push));",
 		"this.hub.start();",
+		"this.sharedDir = session ? null : (process.env.ALMA_HERDR_SHARED_DIR || herdrSharedDir());",
+		"this.sleep = new HerdrSleep(this.sharedDir ? path.join(this.sharedDir, 'sleeping.json') : null, this.sharedDir ? [path.join(options.dataDir, 'sleeping.json')] : []);",
+		"this.coreIds = core ? new HerdrCoreIds((method, params, ms) => core.client.call(method, params, ms), () => this.hub.redecorate()) : null;",
+		"this.hub.setPaneExtras((id, rawPane) => {",
+		"this.hub.setWorkspaceExtras((id, panes) => {",
+		"execFile('lsof', ['-nP', '-Fpn', '-p', pids.join(',')], { maxBuffer: 16 * 1024 * 1024, timeout: 5_000 }",
 		"return followedChats(this.watches.all(), this.hub.currentSnapshot(), this.hub.isOnline());",
 	} {
 		if !strings.Contains(src, want) {

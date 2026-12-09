@@ -10,13 +10,22 @@ package herdr
 // Activity. Followed chats that sit still are checked on every five
 // minutes.
 //
+// Each pane of a snapshot gets Alma's own fields (PaneSources: a sleeping
+// chat as it was, held pi sessions, agy's, OpenCode's and Grok's sessions,
+// who is asked, the turn title, the last activity, the core it lives on),
+// and each workspace its folders and worktree setting (CallRouter); calls
+// go through the router to whichever herdr has the pane, waking a
+// sleeping chat on the way (SleepCalls).
+//
 // The rest of the service's parts (the migration, turn and session
-// namers, pane sources) join the listener as they are assembled; until
-// then their hooks are nil and HubListenerParts skips them.
+// namers) join the listener as they are assembled; until then their hooks
+// are nil and HubListenerParts skips them.
 
 import (
 	"context"
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"sync"
@@ -54,6 +63,14 @@ type RuntimeOptions struct {
 	// Checkpoints is the worktrees' checkpoints (nil: none).
 	Checkpoints *Checkpoints
 
+	// ClaudeDirs is claudeConfigDirsNow, the config folders running
+	// Claude Codes use; TranscriptPath is transcriptFor's file (ok false
+	// for none). nil: none.
+	ClaudeDirs     func() []string
+	TranscriptPath func(paneID string) (string, bool)
+	// Lsof runs lsof (nil: the real one, in 5 s).
+	Lsof func(args ...string) string
+
 	// Items, ReadScreen and SendRetry are a followed chat's transcript, its
 	// screen and its "继续" (TaskFollowOptions); ReadScreen also reads what
 	// a blocked agent asks (AgentStatusOptions). nil: not read, not sent.
@@ -83,6 +100,13 @@ type Runtime struct {
 	Status      *AgentStatus
 	Activity    *LiveActivity
 	Listener    *HubListener
+	// CoreSource and CoreIds are herdr-core's (nil without it).
+	CoreSource *CoreSource
+	CoreIds    *HerdrCoreIds
+	Sleep      *HerdrSleep
+	Router     *CallRouter
+	Calls      *SleepCalls
+	Sources    *PaneSources
 
 	o             RuntimeOptions
 	hasCore       bool
@@ -133,6 +157,9 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 	if r.o.Home == "" {
 		r.o.Home, _ = os.UserHomeDir()
 	}
+	if r.o.Lsof == nil {
+		r.o.Lsof = runLsof
+	}
 	old, core := o.Old, o.Core
 	if old == nil {
 		var socks []string
@@ -151,8 +178,53 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 	}
 	r.hasCore = core != nil
 	r.Hub = NewHerdrHub(old, core, o.Hub)
+	var route RouteCore
+	if cb, ok := core.(CoreBackend); ok {
+		r.CoreSource = cb.Source
+		route = cb.Source
+		r.CoreIds = NewHerdrCoreIds(cb.Client.Call, r.Hub.Redecorate)
+	}
+
+	// Sleeping chats are kept where every server on this herdr sees them.
+	if o.Session == "" {
+		shared := r.o.Getenv("ALMA_HERDR_SHARED_DIR")
+		if shared == "" {
+			shared = HerdrSharedDir(r.o.Home)
+		}
+		r.Sleep = NewHerdrSleep(filepath.Join(shared, "sleeping.json"), []string{filepath.Join(o.DataDir, "sleeping.json")})
+	} else {
+		r.Sleep = NewHerdrSleep("", nil)
+	}
+	oldCall := func(string, any, time.Duration) (any, error) { return nil, errors.New("herdr is not running") }
+	if c, ok := old.(interface {
+		Call(method string, params any, timeout time.Duration) (any, error)
+	}); ok {
+		oldCall = c.Call
+	}
+	r.Router = NewCallRouter(o.DataDir, oldCall, route, r.Hub.Backends, r.Hub.CurrentSnapshot, r.Hub.Redecorate)
 
 	r.Use = &PaneUse{Now: r.o.Now}
+	r.Calls = &SleepCalls{Router: r.Router, Asleep: r.Sleep, Kick: r.Hub.Kick, LastUsed: r.Use.SetLastUsed, Now: r.o.Now}
+	r.Sources = NewPaneSources(PaneSourcesOptions{
+		Home:           r.o.Home,
+		Getenv:         r.o.Getenv,
+		GOOS:           runtime.GOOS,
+		Call:           r.Calls.Call,
+		CallDirect:     r.Router.CallDirect,
+		HasCore:        r.hasCore,
+		CoreIds:        r.CoreIds,
+		Sleep:          r.Sleep,
+		Redecorate:     r.Hub.Redecorate,
+		Snapshot:       r.Hub.CurrentSnapshot,
+		ClaudeDirs:     o.ClaudeDirs,
+		Lsof:           r.o.Lsof,
+		TranscriptPath: o.TranscriptPath,
+		LastUsed:       r.Use.LastUsed,
+		Now:            r.o.Now,
+		After:          r.o.After,
+	})
+	r.Hub.SetPaneExtras(r.Sources.Extras)
+	r.Hub.SetWorkspaceExtras(r.Router.WorkspaceExtras)
 	r.PhoneAlerts = &PhoneAlertGate{}
 	r.phoneSeenFile = filepath.Join(o.DataDir, "phone-seen")
 	r.phoneSeen.Store(fileExists(r.phoneSeenFile))
@@ -203,14 +275,36 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 		Snapshot:         r.snapshot,
 		PaneSession:      r.PaneSession,
 		ReadScreen:       o.ReadScreen,
-		Remote:           func(id string) bool { return CoreRemoteAddress(r.hasCore, id) != "" },
+		AgyTurn:          r.agyTurn,
+		Remote:           func(id string) bool { return r.Sources.RemoteAddress(id) != "" },
 		Checkpoints:      o.Checkpoints,
 		Now:              r.o.Now,
 		After:            func(ms float64, f func()) { r.o.After(ms, f) },
 	})
-	parts := HubListenerParts{Use: r.Use, Status: r.Status, PhoneAlerts: r.PhoneAlerts, Activity: r.Activity, Now: r.o.Now}
+	parts := HubListenerParts{Use: r.Use, Status: r.Status, PhoneAlerts: r.PhoneAlerts, Activity: r.Activity, Sources: r.Sources, Now: r.o.Now}
 	r.Listener = NewHubListener(parts.Handle)
 	return r
+}
+
+// agyTurn is agyTurnOf for the pane, with the session it goes by:
+// agy.get(id)?.id ?? pane.agent_session?.value.
+func (r *Runtime) agyTurn(id string, pane *jsonx.Object) AgyTurnState {
+	var session any
+	if f, ok := r.Sources.Agy.Get(id); ok {
+		session = f.ID
+	} else if pane != nil {
+		session = routeField(pane, "agent_session", "value")
+	}
+	return r.Sources.Readers.AgyTurnOf(id, pane, session)
+}
+
+// runLsof is execFile('lsof', args, {timeout: 5_000}): its output, even
+// when it exits non-zero (a pid gone since).
+func runLsof(args ...string) string {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	out, _ := exec.CommandContext(ctx, "lsof", args...).Output()
+	return string(out)
 }
 
 // every is setInterval on a ticker.

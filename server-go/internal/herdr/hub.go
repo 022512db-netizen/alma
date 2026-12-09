@@ -278,11 +278,10 @@ func (h *HerdrHub) Redecorate() {
 	}
 }
 
-// CurrentSnapshot is currentSnapshot() (nil before one).
+// CurrentSnapshot is currentSnapshot() (nil before one). It takes no lock:
+// the extras the hub calls holding it read it too.
 func (h *HerdrHub) CurrentSnapshot() *jsonx.Object {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	return h.state.Snapshot()
+	return h.state.Current()
 }
 
 // Online is isOnline().

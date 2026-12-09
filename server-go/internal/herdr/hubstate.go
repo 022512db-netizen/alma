@@ -6,6 +6,8 @@ package herdr
 // Node's sends.
 
 import (
+	"sync/atomic"
+
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
 
@@ -23,13 +25,15 @@ type HubState struct {
 
 	snapshotJSON *string
 	snapshot     *jsonx.Object
-	raw          *jsonx.Object
-	agents       map[string]paneAgent
-	exited       map[string]*jsonx.Object
-	status       map[string]string
-	titles       map[string]string
-	online       bool
-	reason       *string
+	// current is snapshot, for readers outside the hub's lock (Current).
+	current atomic.Pointer[jsonx.Object]
+	raw     *jsonx.Object
+	agents  map[string]paneAgent
+	exited  map[string]*jsonx.Object
+	status  map[string]string
+	titles  map[string]string
+	online  bool
+	reason  *string
 }
 
 type paneAgent struct{ agent, status string }
@@ -268,6 +272,7 @@ func (h *HubState) Apply(raw *jsonx.Object, now float64) (snap *jsonx.Object, ch
 	first := h.snapshotJSON == nil
 	h.snapshotJSON = &js
 	h.snapshot = snap
+	h.current.Store(snap)
 
 	panes, _ := snap.Val("panes").([]any)
 	next := map[string]string{}
@@ -328,6 +333,11 @@ func (h *HubState) Redecorate(now float64) (snap *jsonx.Object, changed bool, ch
 
 // Snapshot is the last snapshot sent (currentSnapshot), nil before one.
 func (h *HubState) Snapshot() *jsonx.Object { return h.snapshot }
+
+// Current is Snapshot without the hub's lock: the pane and workspace
+// extras run under it and read the snapshot sent last, as Node's do
+// while decorating the next one.
+func (h *HubState) Current() *jsonx.Object { return h.current.Load() }
 
 // Online is isOnline.
 func (h *HubState) Online() bool { return h.online }

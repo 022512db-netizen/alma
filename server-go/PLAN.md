@@ -23432,3 +23432,18 @@ blocks marks its pane used, tells the agent once it settles and the
 running-tasks list a second later. Not yet called by the server. Next: the
 pane extras and the rest of the listener's parts (migration, turn and
 session namers, pane sources), then /ws/herdr from Go.
+
+## G107: the pane extras in the runtime (herdr)
+
+NewRuntime now builds what the pane extras need, as index.ts does: the
+sleeping chats (HerdrSleep in the shared dir, ALMA_HERDR_SHARED_DIR or
+~/.local/state/alma/herdr, none for a named session), herdr-core's ids,
+the call router, the sleep-aware calls and PaneSources, and hands the hub
+setPaneExtras and setWorkspaceExtras. AgentStatus gets agy's turn and the
+remote check; the listener gets Sources (checkHeldPi, agy.panes). lsof is
+a RuntimeOptions hook (tests stub it). The extras run under the hub's lock
+and read currentSnapshot, so the hub keeps the snapshot it sent in an
+atomic pointer and CurrentSnapshot takes no lock.
+
+Next: the rest of the listener's parts (migration, turn and session
+namers), then /ws/herdr from Go.
