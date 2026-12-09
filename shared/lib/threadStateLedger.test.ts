@@ -745,3 +745,44 @@ describe('atomic retry replacement (rule 9, B25): a thread switch racing a retry
         expect(reconciled.messages.map(m => m.id)).toEqual(['user1']);
     });
 });
+
+// A message the list held goes back where it stood, not at the end. A fetch
+// that lacked the user's message (or the vanish guard putting it back)
+// appended it below the reply streaming to it; that reply, no longer last,
+// read as the end of the answer before it, its thinking as answer text, with
+// the question under it (X: @JonahFu, after a compaction).
+describe('held messages keep their place', () => {
+    it('a live-written message the snapshot lacks stays before the rows that followed it', () => {
+        const requestedAt = Date.now() - 1000;
+        markLiveWrite('user2');
+        const prev = thread([msg('user1', 'user'), msg('assistant1', 'assistant'), msg('user2', 'user'), msg('compaction1', 'assistant'), msg('assistant2', 'assistant')]);
+        const snapshot = thread([msg('user1', 'user'), msg('assistant1', 'assistant'), msg('compaction1', 'assistant'), msg('assistant2', 'assistant')]);
+        const { thread: reconciled, dropped } = reconcileSnapshot(prev, snapshot, requestedAt);
+        expect(dropped).toEqual([]);
+        expect(reconciled.messages.map(m => m.id)).toEqual(['user1', 'assistant1', 'user2', 'compaction1', 'assistant2']);
+    });
+
+    it('an unclaimed optimistic message stays in place; several keep their order', () => {
+        const requestedAt = Date.now() - 1000;
+        markLiveWrite('user3');
+        const prev = thread([msg('assistant1', 'assistant'), msg('optimistic-7', 'user', { metadata: { optimisticId: 'optimistic-7', depth: 1 } }), msg('user3', 'user', { metadata: { depth: 2 } }), msg('assistant2', 'assistant')]);
+        const snapshot = thread([msg('assistant1', 'assistant'), msg('assistant2', 'assistant')]);
+        const { thread: reconciled } = reconcileSnapshot(prev, snapshot, requestedAt);
+        expect(reconciled.messages.map(m => m.id)).toEqual(['assistant1', 'optimistic-7', 'user3', 'assistant2']);
+    });
+
+    it('a held message that was last stays last', () => {
+        const prev = thread([msg('user1', 'user'), msg('assistant1', 'assistant'), msg('optimistic-8', 'user', { metadata: { optimisticId: 'optimistic-8' } })]);
+        const snapshot = thread([msg('user1', 'user'), msg('assistant1', 'assistant'), msg('assistant1b', 'assistant')]);
+        const { thread: reconciled } = reconcileSnapshot(prev, snapshot, Date.now());
+        expect(reconciled.messages.map(m => m.id)).toEqual(['user1', 'assistant1', 'assistant1b', 'optimistic-8']);
+    });
+
+    it('the vanish guard restores a message where it stood', () => {
+        markLiveWrite('user2');
+        const prev = thread([msg('assistant1', 'assistant'), msg('user2', 'user'), msg('compaction1', 'assistant'), msg('assistant2', 'assistant')]);
+        const next = thread([msg('assistant1', 'assistant'), msg('compaction1', 'assistant'), msg('assistant2', 'assistant')]);
+        const lost = findIllegitimatelyLostMessages(prev, next);
+        expect(restoreLostMessages(next, lost, prev).messages.map(m => m.id)).toEqual(['assistant1', 'user2', 'compaction1', 'assistant2']);
+    });
+});

@@ -340,7 +340,7 @@ func (l *Ledger) ReconcileSnapshot(prev, snapshot *api.ThreadWithMessages, reque
 			claims[m.Metadata.OptimisticID] = true
 		}
 	}
-	for _, lm := range prev.Messages {
+	for k, lm := range prev.Messages {
 		if baseIDs[lm.ID] || l.IsTombstoned(lm.ID) {
 			continue
 		}
@@ -351,11 +351,11 @@ func (l *Ledger) ReconcileSnapshot(prev, snapshot *api.ThreadWithMessages, reque
 			if s := lm.Metadata.SlotID; s != "" && slots[s] {
 				continue
 			}
-			cur = l.Merge(cur, lm)
+			cur = l.mergeHeld(cur, lm, prev.Messages, k)
 			continue
 		}
 		if lt, _ := l.LiveWriteTime(lm.ID); lt > requestedAt {
-			cur = l.Merge(cur, lm)
+			cur = l.mergeHeld(cur, lm, prev.Messages, k)
 		} else {
 			dropped = append(dropped, lm.ID)
 			l.dropPath(lm.ID)
@@ -407,10 +407,49 @@ func (l *Ledger) FindIllegitimatelyLost(prev, next *api.ThreadWithMessages) []ap
 	return lost
 }
 
-// RestoreLost merges lost messages back.
-func (l *Ledger) RestoreLost(next *api.ThreadWithMessages, lost []api.Message) *api.ThreadWithMessages {
+// RestoreLost merges lost messages back, each where it stood in prev.
+func (l *Ledger) RestoreLost(prev, next *api.ThreadWithMessages, lost []api.Message) *api.ThreadWithMessages {
+	at := make(map[string]int, len(lost))
+	if prev != nil {
+		for k := range prev.Messages {
+			at[prev.Messages[k].ID] = k
+		}
+	}
 	for _, m := range lost {
-		next = l.Merge(next, m)
+		if k, ok := at[m.ID]; ok {
+			next = l.mergeHeld(next, m, prev.Messages, k)
+		} else {
+			next = l.Merge(next, m)
+		}
+	}
+	return next
+}
+
+// mergeHeld is Merge for prev[k], a message the list already held that is
+// going back in (a snapshot that lacks it, the vanish guard). Merge's last
+// resort is the end of the list, which is right for a message new to the
+// thread and wrong for one that had rows after it: a user message a fetch
+// did not have went below the reply streaming to it, and that reply, no
+// longer last, read as the end of the answer before it.
+// It goes back before the first row that followed it in prev and is still
+// in the list; with none (it was last), at the end as before.
+func (l *Ledger) mergeHeld(cur *api.ThreadWithMessages, m api.Message, prev []api.Message, k int) *api.ThreadWithMessages {
+	n := len(cur.Messages)
+	next := l.Merge(cur, m)
+	last := len(next.Messages) - 1
+	if len(next.Messages) != n+1 || next.Messages[last].ID != m.ID {
+		return next // replaced a row, or replaced a slot's tail: not an append
+	}
+	for _, after := range prev[k+1:] {
+		for i := 0; i < last; i++ {
+			got := &next.Messages[i]
+			if got.ID == after.ID || IsOptimistic(after.ID) && got.Metadata.OptimisticID == after.ID {
+				moved := next.Messages[last]
+				copy(next.Messages[i+1:], next.Messages[i:last])
+				next.Messages[i] = moved
+				return next
+			}
+		}
 	}
 	return next
 }

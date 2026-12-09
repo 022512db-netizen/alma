@@ -89,20 +89,41 @@ struct ThreadLedger: Sendable {
         let baseIds = Set(base.map(\.id))
         let baseOptimisticIds = Set(base.compactMap(\.metadata.optimisticId))
         let baseSlots = Set(base.map(\.slotId))
-        for p in prev where !baseIds.contains(p.id) && !isTombstoned(p.id) {
+        for (k, p) in prev.enumerated() where !baseIds.contains(p.id) && !isTombstoned(p.id) {
             if p.isOptimistic {
                 if baseOptimisticIds.contains(p.id) || baseSlots.contains(p.slotId) { continue }
-                merge(p, into: &base)
+                mergeHeld(p, at: k, of: prev, into: &base)
                 continue
             }
             if let w = liveWrites[p.id], w > requestedAt {
-                merge(p, into: &base)
+                mergeHeld(p, at: k, of: prev, into: &base)
             } else {
                 dropped.append(p.id)
                 markPathDropped(p.id)
             }
         }
         return (base, dropped)
+    }
+
+    /// `merge` for prev[k], a message the list already held that a
+    /// snapshot lacks. merge's last resort is the end of the list: right
+    /// for a message new to the thread, wrong for one that had rows after
+    /// it. A user message a fetch did not have went below the reply
+    /// streaming to it, and that reply, no longer last, read as the end of
+    /// the answer before it. It goes back before the first row that
+    /// followed it in prev and is still in the list; with none (it was
+    /// last), at the end as before.
+    private mutating func mergeHeld(_ m: ChatMessage, at k: Int, of prev: [ChatMessage], into list: inout [ChatMessage]) {
+        let n = list.count
+        merge(m, into: &list)
+        guard list.count == n + 1, let last = list.last, last.id == m.id else { return }
+        for after in prev[(k + 1)...] {
+            if let i = list.dropLast().firstIndex(where: { $0.id == after.id || (after.isOptimistic && $0.metadata.optimisticId == after.id) }) {
+                list.removeLast()
+                list.insert(last, at: i)
+                return
+            }
+        }
     }
 }
 

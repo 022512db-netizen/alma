@@ -213,7 +213,7 @@ func TestVanishGuard(t *testing.T) {
 	if len(lost) != 1 || lost[0].ID != "assistant1" {
 		t.Fatalf("lost %v", lost)
 	}
-	eq(t, ids(l.RestoreLost(next, lost)), []string{"user1", "assistant1"})
+	eq(t, ids(l.RestoreLost(prev, next, lost)), []string{"user1", "assistant1"})
 }
 
 func TestVanishGuardLegitimate(t *testing.T) {
@@ -368,4 +368,13 @@ func TestSendKey(t *testing.T) {
 	if SendKey(&other) != "srv-2" {
 		t.Fatalf("a row with no send is keyed %q, want its id", SendKey(&other))
 	}
+}
+
+func TestVanishGuardRestoresInPlace(t *testing.T) {
+	l := newL()
+	l.MarkLiveWrite("user2")
+	prev := th(msg("assistant1", "assistant"), msg("user2", "user"), msg("compaction1", "assistant"), msg("assistant2", "assistant"))
+	next := th(msg("assistant1", "assistant"), msg("compaction1", "assistant"), msg("assistant2", "assistant"))
+	lost := l.FindIllegitimatelyLost(prev, next)
+	eq(t, ids(l.RestoreLost(prev, next, lost)), []string{"assistant1", "user2", "compaction1", "assistant2"})
 }

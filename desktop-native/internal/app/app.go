@@ -695,7 +695,7 @@ func (a *App) setMessages(ts *threadState, next *api.ThreadWithMessages, reason 
 			}
 			log.Printf("ERROR thread_messages_vanish_guard_triggered thread=%s reason=%s lost=%v", ts.id, reason, ids)
 			a.gb1VanishGuard(ts.id, lost) // gb1_analytics.go
-			next = ts.ledger.RestoreLost(next, lost)
+			next = ts.ledger.RestoreLost(ts.data, next, lost)
 		}
 	}
 	a.mpNoteWrite(ts.data, next) // mp_messages.go: a send earns its entry motion

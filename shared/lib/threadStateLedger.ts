@@ -353,7 +353,7 @@ export function reconcileSnapshot(prev: ChatThreadWithMessages | null, snapshot:
     const mergedSlotIds = new Set(baseMessages.map(m => m.metadata?.slotId).filter(Boolean));
     const mergedOptimisticClaims = new Set(baseMessages.map(m => m.metadata?.optimisticId).filter(Boolean));
 
-    for (const liveMessage of prev.messages) {
+    for (const [index, liveMessage] of prev.messages.entries()) {
         if (baseIds.has(liveMessage.id)) continue;
         if (isTombstoned(liveMessage.id)) continue;
 
@@ -374,15 +374,15 @@ export function reconcileSnapshot(prev: ChatThreadWithMessages | null, snapshot:
             if (slotId && mergedSlotIds.has(slotId)) {
                 continue;
             }
-            merged = mergeMessageIntoThread(merged, liveMessage);
+            merged = mergeHeldMessage(merged, liveMessage, prev.messages, index);
             continue;
         }
 
         const liveTime = getLiveWriteTime(liveMessage.id) ?? 0;
         if (liveTime > requestedAt) {
             // Live-written after the fetch started — the snapshot simply
-            // predates it. Keep it.
-            merged = mergeMessageIntoThread(merged, liveMessage);
+            // predates it. Keep it, where it stood.
+            merged = mergeHeldMessage(merged, liveMessage, prev.messages, index);
         } else {
             // The server had every chance to include this message and did not:
             // authoritative removal (version switch to another branch, external
@@ -442,12 +442,41 @@ export function findIllegitimatelyLostMessages(prev: ChatThreadWithMessages, nex
     });
 }
 
-/** Restore lost messages at their original positions (by depth, falling back to append). */
-export function restoreLostMessages(next: ChatThreadWithMessages, lost: ChatMessage[]): ChatThreadWithMessages {
+/** Restore lost messages where they stood in prev (without prev: merged as new). */
+export function restoreLostMessages(next: ChatThreadWithMessages, lost: ChatMessage[], prev?: ChatThreadWithMessages): ChatThreadWithMessages {
     if (lost.length === 0) return next;
+    const at = new Map((prev?.messages ?? []).map((m, i) => [m.id, i] as const));
     let merged = next;
     for (const message of lost) {
-        merged = mergeMessageIntoThread(merged, message);
+        const index = at.get(message.id);
+        merged = prev && index !== undefined ? mergeHeldMessage(merged, message, prev.messages, index) : mergeMessageIntoThread(merged, message);
     }
     return merged;
+}
+
+/**
+ * mergeMessageIntoThread for prev[index], a message the list already held
+ * that is going back in (a snapshot that lacks it, the vanish guard). The
+ * merge's last resort is the end of the list: right for a message new to the
+ * thread, wrong for one that had rows after it. A user message a fetch did
+ * not have went below the reply streaming to it, and that reply, no longer
+ * last, read as the end of the answer before it. It goes back before the
+ * first row that followed it in prev and is still in the list; with none (it
+ * was last), at the end as before.
+ */
+function mergeHeldMessage(thread: ChatThreadWithMessages, message: ChatMessage, prevMessages: ChatMessage[], index: number): ChatThreadWithMessages {
+    const n = thread.messages.length;
+    const next = mergeMessageIntoThread(thread, message);
+    const last = next.messages.length - 1;
+    if (next.messages.length !== n + 1 || next.messages[last].id !== message.id) return next;
+    for (const after of prevMessages.slice(index + 1)) {
+        const at = next.messages.findIndex(
+            (m, i) => i < last && (m.id === after.id || (after.id.startsWith('optimistic-') && m.metadata?.optimisticId === after.id)),
+        );
+        if (at >= 0) {
+            const messages = [...next.messages.slice(0, at), next.messages[last], ...next.messages.slice(at, last)];
+            return { ...next, messages };
+        }
+    }
+    return next;
 }

@@ -101,8 +101,8 @@ class ThreadLedger {
         if (snapshotPath.isEmpty()) return Applied(r.messages, snapshotPath, r.dropped)
         val ids = r.messages.map { it.id }.toHashSet()
         val known = snapshotPath.toHashSet()
-        val path = snapshotPath + livePath.filter { it !in known && it in ids }
-        return Applied(orderedByPath(r.messages, path), path, r.dropped)
+        val path = withLiveIds(snapshotPath, livePath, livePath.filter { it !in known && it in ids }.toHashSet())
+        return Applied(orderedKeepingExtras(r.messages, path), path, r.dropped)
     }
 
     /** A tail window as a snapshot: the window, plus the [held] rows before it. */
@@ -170,21 +170,44 @@ class ThreadLedger {
         val baseIds = base.map { it.id }.toHashSet()
         val baseOptimistic = base.mapNotNull { it.metadata.optimisticId }.toHashSet()
         val baseSlots = base.map { it.slotId }.toHashSet()
-        for (p in prev) {
+        for ((k, p) in prev.withIndex()) {
             if (p.id in baseIds || isTombstoned(p.id)) continue
             if (p.isOptimistic) {
                 if (p.id in baseOptimistic || p.slotId in baseSlots) continue
-                merge(p, base)
+                mergeHeld(p, k, prev, base)
                 continue
             }
             if (liveWrites[p.id]?.isAfter(requestedAt) == true) {
-                merge(p, base)
+                mergeHeld(p, k, prev, base)
             } else {
                 dropped.add(p.id)
                 markPathDropped(p.id)
             }
         }
         return Reconciled(base, dropped)
+    }
+
+    /**
+     * [merge] for prev[k], a message the list already held that a snapshot
+     * lacks. merge's last resort is the end of the list: right for a
+     * message new to the thread, wrong for one that had rows after it. A
+     * user message a fetch did not have went below the reply streaming to
+     * it, and that reply, no longer last, read as the end of the answer
+     * before it (X: @JonahFu). It goes back before the first row that
+     * followed it in prev and is still in the list; with none (it was
+     * last), at the end as before.
+     */
+    private fun mergeHeld(m: ChatMessage, k: Int, prev: List<ChatMessage>, list: MutableList<ChatMessage>) {
+        val n = list.size
+        merge(m, list)
+        if (list.size != n + 1 || list.last().id != m.id) return
+        for (after in prev.subList(k + 1, prev.size)) {
+            val i = (0 until list.size - 1).firstOrNull { list[it].id == after.id || (after.isOptimistic && list[it].metadata.optimisticId == after.id) }
+            if (i != null) {
+                list.add(i, list.removeAt(list.size - 1))
+                return
+            }
+        }
     }
 
     companion object {
@@ -203,6 +226,41 @@ class ThreadLedger {
             val ordered = onPath.sortedBy { rank[it.id]!! } + extras
             for (i in list.indices) if (ordered[i].id != list[i].id) return ordered
             return list
+        }
+
+        /**
+         * [path] with the [live] ids the snapshot is too old to know, each
+         * where [livePath] had it: before the first id that followed it
+         * there and is on the path, else at the end.
+         */
+        fun withLiveIds(path: List<String>, livePath: List<String>, live: Set<String>): List<String> {
+            if (live.isEmpty()) return path
+            val out = path.toMutableList()
+            for ((k, id) in livePath.withIndex()) {
+                if (id !in live) continue
+                val next = livePath.subList(k + 1, livePath.size).firstOrNull { it in out }
+                out.add(if (next == null) out.size else out.indexOf(next), id)
+            }
+            return out
+        }
+
+        /**
+         * [orderedByPath], with the rows the path does not list (a message
+         * being sent) kept before the row that followed them rather than
+         * moved to the end, where a sent message went below its own reply.
+         */
+        fun orderedKeepingExtras(list: List<ChatMessage>, path: List<String>): List<ChatMessage> {
+            val ordered = orderedByPath(list, path)
+            if (ordered === list) return list
+            val rank = path.toHashSet()
+            val out = ordered.filter { it.id in rank }.toMutableList()
+            for ((i, m) in list.withIndex()) {
+                if (m.id in rank) continue
+                val next = list.subList(i + 1, list.size).firstOrNull { it.id in rank }
+                val at = if (next == null) -1 else out.indexOfFirst { it.id == next.id }
+                out.add(if (at < 0) out.size else at, m)
+            }
+            return out
         }
 
         /**
