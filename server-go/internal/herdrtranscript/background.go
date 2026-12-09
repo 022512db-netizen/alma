@@ -3,6 +3,7 @@ package herdrtranscript
 import (
 	"bytes"
 	"os"
+	"regexp"
 	"runtime"
 	"strings"
 	"sync"
@@ -24,10 +25,11 @@ type bgInflight struct {
 	val  *bgCall
 }
 
-// backgroundCalls: the jobs' starting calls by session file and job ID,
-// nil for none (looking one up reads the file backward). In-flight scans run
-// outside the mutex with per-key singleflight deduplication so one multi-GB
-// transcript never stalls unrelated panes. This process's own, as Node's is.
+// backgroundCalls: the calls that started background jobs, by session file
+// and call ID, nil for none. Looking one up reads only a little of the file
+// (the job index says where the call is); in-flight lookups run outside the
+// mutex with per-key singleflight deduplication. This process's own, as
+// Node's is.
 var backgroundCalls = struct {
 	sync.Mutex
 	m        map[string]*bgCall
@@ -41,7 +43,8 @@ var backgroundCalls = struct {
 // backgroundJob is what a finished background job ran and printed: the
 // call that started it and the tail of its output file, as a tool the
 // phone can show.
-func (t *Transcript) backgroundJob(raw string) *Tool {
+// at is where its notification's line starts (-1: not known).
+func (t *Transcript) backgroundJob(raw string, at int64) *Tool {
 	group := func(m []string) (string, bool) {
 		if m == nil {
 			return "", false
@@ -54,7 +57,7 @@ func (t *Transcript) backgroundJob(raw string) *Tool {
 	knownUse, _ := group(reToolUseID.FindStringSubmatch(raw))
 	var call *bgCall
 	if hasTask {
-		call = t.backgroundCall(taskID, knownUse)
+		call = t.backgroundCall(taskID, knownUse, at)
 	}
 	result := ""
 	if inline != "" {
@@ -98,9 +101,34 @@ func (t *Transcript) backgroundJob(raw string) *Tool {
 	return newTool("id", taskID, "name", name, "input", inputV, "result", orUndef(truncate(result, 6000)), "done", true, "started_at", started)
 }
 
-// backgroundCall is the tool call whose result said it started job taskID.
-func (t *Transcript) backgroundCall(taskID, knownUse string) *bgCall {
-	key := t.Path + "\x00" + taskID
+// backgroundCall is the tool call whose result said it started job taskID,
+// looked for back from at, where its notification is (the file's end when
+// not known). Nil while the session is first being indexed: the call shows
+// once it is (a 7 GB session takes seconds).
+func (t *Transcript) backgroundCall(taskID, knownUse string, at int64) *bgCall {
+	var job *jobEntry
+	ready := jobIndexes.scan(t.Path, func(s *jobIndex) {
+		entries := s.jobs[taskID]
+		for i := len(entries) - 1; i >= 0; i-- {
+			e := entries[i]
+			if (at < 0 || e.at < at) && (knownUse == "" || e.use == knownUse) {
+				job = &e
+				break
+			}
+		}
+	})
+	jobIndexes.trim(32)
+	if !ready {
+		return nil
+	}
+	useID := knownUse
+	if job != nil {
+		useID = job.use
+	}
+	if useID == "" {
+		return nil
+	}
+	key := t.Path + "\x00" + useID
 	backgroundCalls.Lock()
 	if c, ok := backgroundCalls.m[key]; ok {
 		backgroundCalls.Unlock()
@@ -115,7 +143,7 @@ func (t *Transcript) backgroundCall(taskID, knownUse string) *bgCall {
 	backgroundCalls.inflight[key] = call
 	backgroundCalls.Unlock()
 
-	found := t.findBackgroundCall(taskID, knownUse)
+	found := t.findBackgroundCall(useID, job, at)
 	call.val = found
 
 	backgroundCalls.Lock()
@@ -124,7 +152,7 @@ func (t *Transcript) backgroundCall(taskID, knownUse string) *bgCall {
 		backgroundCalls.order = append(backgroundCalls.order, key)
 	}
 	backgroundCalls.m[key] = found
-	for len(backgroundCalls.order) > 500 {
+	for len(backgroundCalls.order) > 5000 {
 		delete(backgroundCalls.m, backgroundCalls.order[0])
 		backgroundCalls.order = backgroundCalls.order[1:]
 	}
@@ -133,20 +161,14 @@ func (t *Transcript) backgroundCall(taskID, knownUse string) *bgCall {
 	return found
 }
 
-// lineAround is the line holding byte at.
-func lineAround(buf []byte, at int) []byte {
-	start := bytes.LastIndexByte(buf[:at], '\n') + 1
-	end := bytes.IndexByte(buf[at:], '\n')
-	if end < 0 {
-		return buf[start:]
-	}
-	return buf[start : at+end]
-}
+// jobLookback is JOB_LOOKBACK: how far back a call the job index did not
+// see is looked for, from the result that named its job. The launch call
+// is answered at once, so it is just before.
+const jobLookback = 16 << 20
 
-func (t *Transcript) findBackgroundCall(taskID, knownUse string) *bgCall {
-	// A long session's file runs to gigabytes: search back from its end, a
-	// chunk at a time, never reading the whole of it (a 3.5 GB file took
-	// 13 s per job, and a phone gave up on the page).
+// findBackgroundCall reads call useID: where the index saw it, or else
+// looked for back from the result that named the job (or the notice).
+func (t *Transcript) findBackgroundCall(useID string, job *jobEntry, at int64) *bgCall {
 	f, err := os.Open(t.Path)
 	if err != nil {
 		return nil
@@ -156,29 +178,26 @@ func (t *Transcript) findBackgroundCall(taskID, knownUse string) *bgCall {
 	if err != nil {
 		return nil
 	}
-	// Newer notifications name the call that started the job; older ones
-	// only its id, found in that call's result.
-	useID := knownUse
-	start := sz
-	if useID == "" {
-		for _, n := range []string{"with ID: " + taskID, "(task " + taskID} {
-			id, at, ok := resultNaming(f, []byte(n), sz)
-			if !ok {
-				return nil // the TypeScript's catch
-			}
-			if at >= 0 {
-				useID, start = id, at
-				break
-			}
+	callAt := int64(-1)
+	if job != nil {
+		callAt = job.callAt
+	}
+	if callAt < 0 {
+		// Not seen by the index (its start was cut off): look back for it
+		// a little, a chunk at a time.
+		from := sz
+		if job != nil {
+			from = job.at
+		} else if at >= 0 && at <= sz {
+			from = at
+		}
+		needle := []byte(`"id":"` + useID + `"`)
+		callAt, err = lastIndexIn(f, needle, min(sz, from+int64(len(needle))), max(0, from-jobLookback))
+		if err != nil {
+			return nil
 		}
 	}
-	if useID == "" {
-		return nil
-	}
-	needle := []byte(`"id":"` + useID + `"`)
-	// An occurrence that begins at or before start.
-	callAt, err := lastIndexBefore(f, needle, min(sz, start+int64(len(needle))))
-	if err != nil || callAt < 0 {
+	if callAt < 0 {
 		return nil
 	}
 	_, raw, err := lineAt(f, callAt, sz)
@@ -201,42 +220,116 @@ func (t *Transcript) findBackgroundCall(taskID, knownUse string) *bgCall {
 	return nil
 }
 
-// resultNaming finds, from the end back, the line holding needle whose
-// tool_result names a call: that call's id and the line's start. at is -1
-// when no line does; ok is false when a line holding needle is not JSON.
-func resultNaming(f *os.File, needle []byte, end int64) (useID string, at int64, ok bool) {
-	for end > 0 {
-		hit, err := lastIndexBefore(f, needle, end)
-		if err != nil {
-			return "", -1, false
-		}
-		if hit < 0 {
-			return "", -1, true
-		}
-		start, raw, err := lineAt(f, hit, end)
-		if err != nil {
-			return "", -1, false
-		}
-		line, isJSON := parseJSON(raw)
-		if !isJSON {
-			return "", -1, false
-		}
-		blocks, _ := get(get(line, "message"), "content").([]any)
-		if b := firstOf(blocks, "tool_result"); b != nil {
-			switch id := get(b, "tool_use_id").(type) {
-			case string:
-				if id != "" {
-					return id, start, true
-				}
-			default:
-				if truthy(id) {
-					unsure() // a template literal would print it
-				}
-			}
-		}
-		end = start
+// jobEntry is a result that named background job(s): where it is, the call
+// it answered, and where that call is (-1 if unseen).
+type jobEntry struct {
+	at     int64
+	use    string
+	callAt int64
+}
+
+// jobIndex is one transcript's background jobs.
+type jobIndex struct {
+	// calls: calls whose result has not come yet, and where each is.
+	calls map[string]int64
+	// jobs: every result naming a background job, by the job's id, in
+	// file order.
+	jobs map[string][]jobEntry
+}
+
+func freshJobIndex() *jobIndex {
+	return &jobIndex{calls: map[string]int64{}, jobs: map[string][]jobEntry{}}
+}
+
+// jobIndexes: each transcript's background jobs, read once, forward, as
+// the file grows. A notification is matched to the call that started its
+// job with no search at all: looking back through the file for each one, a
+// 7 GB session with more notices than a cache holds kept the server busy
+// for good.
+var jobIndexes = newLineScans(freshJobIndex, indexJobLine)
+
+// JobIndexSettled returns once a transcript's job index has read what it
+// was reading.
+func JobIndexSettled(file string) { jobIndexes.settled(file) }
+
+var (
+	toolUseIDMark = []byte(`"type":"tool_use","id":"`)
+	resultForMark = []byte(`"tool_use_id":"`)
+	jobNamed      = [][]byte{[]byte("with ID: "), []byte("(ID: "), []byte("(task "), []byte("agentId: ")}
+	reJobNamed    = regexp.MustCompile(`(?:with ID: |\(ID: |\(task |agentId: )([A-Za-z0-9_-]{1,64})`)
+)
+
+// jobResultMax: a result naming a job is the short reply its launch got.
+const jobResultMax = 1 << 20
+
+// idAfter is the id that starts at line[i], up to its closing quote, read
+// as latin1.
+func idAfter(line []byte, i int) string {
+	end := bytes.IndexByte(line[i:], '"')
+	if end <= 0 || end > 256 {
+		return ""
 	}
-	return "", -1, true
+	return latin1(line[i : i+end])
+}
+
+// indexOfFrom is buf.indexOf(needle, from).
+func indexOfFrom(buf, needle []byte, from int) int {
+	if from > len(buf) {
+		return -1
+	}
+	i := bytes.Index(buf[from:], needle)
+	if i < 0 {
+		return -1
+	}
+	return from + i
+}
+
+func indexJobLine(s *jobIndex, line []byte, at int64) {
+	for i := indexOfFrom(line, toolUseIDMark, 0); i >= 0; i = indexOfFrom(line, toolUseIDMark, i+1) {
+		if id := idAfter(line, i+len(toolUseIDMark)); id != "" {
+			s.calls[id] = at
+		}
+	}
+	first := indexOfFrom(line, resultForMark, 0)
+	if first < 0 {
+		return
+	}
+	named := false
+	for _, n := range jobNamed {
+		named = named || bytes.Contains(line, n)
+	}
+	if len(line) <= jobResultMax && named {
+		indexJobResult(s, line, at)
+	}
+	for ; first >= 0; first = indexOfFrom(line, resultForMark, first+1) {
+		delete(s.calls, idAfter(line, first+len(resultForMark)))
+	}
+}
+
+// indexJobResult files a result naming background jobs under each job.
+func indexJobResult(s *jobIndex, line []byte, at int64) {
+	j, ok := parseJSON(line)
+	if !ok {
+		return // not a line we can read
+	}
+	blocks, _ := get(get(j, "message"), "content").([]any)
+	use := get(firstOf(blocks, "tool_result"), "tool_use_id")
+	if !truthy(use) {
+		return
+	}
+	useID := jsonx.ToString(use)
+	callAt := int64(-1)
+	if c, ok := s.calls[useID]; ok {
+		callAt = c
+	}
+	done := map[string]bool{}
+	for _, m := range reJobNamed.FindAllStringSubmatch(decode(line), -1) {
+		if done[m[1]] {
+			continue
+		}
+		done[m[1]] = true
+		s.jobs[m[1]] = append(s.jobs[m[1]], jobEntry{at: at, use: useID, callAt: callAt})
+	}
 }
 
 // scanChunk is how much of a transcript a backward search reads at a time.
@@ -245,10 +338,16 @@ const scanChunk = 4 << 20
 // lastIndexBefore is the offset of the last needle lying wholly before
 // limit, or -1.
 func lastIndexBefore(f *os.File, needle []byte, limit int64) (int64, error) {
+	return lastIndexIn(f, needle, limit, 0)
+}
+
+// lastIndexIn is the offset of the last needle lying wholly in
+// [floor, limit), or -1.
+func lastIndexIn(f *os.File, needle []byte, limit, floor int64) (int64, error) {
 	n := int64(len(needle))
 	hi := limit
-	for hi >= n {
-		lo := max(0, hi-scanChunk)
+	for hi-floor >= n {
+		lo := max(floor, hi-scanChunk)
 		buf, err := readAt(f, lo, hi-lo)
 		if err != nil {
 			return -1, err
@@ -256,7 +355,7 @@ func lastIndexBefore(f *os.File, needle []byte, limit int64) (int64, error) {
 		if i := bytes.LastIndex(buf, needle); i >= 0 {
 			return lo + int64(i), nil
 		}
-		if lo == 0 {
+		if lo == floor {
 			break
 		}
 		hi = lo + n - 1 // a needle across lo is found by the next chunk

@@ -38,7 +38,7 @@ func TestBackgroundCallFarBack(t *testing.T) {
 	b.WriteString(`{"type":"assistant","timestamp":"2026-11-29T10:00:00Z","message":{"content":[{"type":"tool_use","id":"toolu_far","name":"Bash","input":{"command":"sleep 99"}}]}}` + "\n")
 	b.WriteString(`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_far","content":"Command running in background with ID: job42"}]}}` + "\n")
 	pad := `{"type":"assistant","message":{"content":[{"type":"text","text":"` + strings.Repeat("y", 1<<20) + `"}]}}` + "\n"
-	for range 10 {
+	for range 6 {
 		b.WriteString(pad)
 	}
 	// A later mention of the id in text, not a result: skipped.
@@ -47,14 +47,67 @@ func TestBackgroundCallFarBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	tr := &Transcript{Path: path}
-	c := tr.findBackgroundCall("job42", "")
+	c := tr.backgroundCall("job42", "", -1)
 	if c == nil || c.name != "Bash" || !c.hasTime || c.time != "2026-11-29T10:00:00Z" {
 		t.Fatalf("call = %+v", c)
 	}
-	if c := tr.findBackgroundCall("job42", "toolu_far"); c == nil || c.name != "Bash" {
+	if c := tr.backgroundCall("job42", "toolu_far", -1); c == nil || c.name != "Bash" {
 		t.Fatalf("known use: call = %+v", c)
 	}
-	if c := tr.findBackgroundCall("nope", ""); c != nil {
+	// Another call named as the job's: none.
+	if c := tr.backgroundCall("job42", "toolu_other", -1); c != nil {
+		t.Fatalf("other use: call = %+v", c)
+	}
+	if c := tr.backgroundCall("nope", "", -1); c != nil {
 		t.Fatalf("missing job: call = %+v", c)
+	}
+	// Named before the result: the result is later than the notice.
+	if c := tr.backgroundCall("job42", "", 100); c != nil {
+		t.Fatalf("notice before the launch: call = %+v", c)
+	}
+}
+
+// The index never saw a call whose line came before the scan started; it is
+// looked for back from the result that named the job.
+func TestBackgroundCallUnseenByIndex(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "s.jsonl")
+	call := `{"type":"assistant","message":{"content":[{"type":"tool_use","id":"tu1","name":"Bash","input":{"command":"make"}}]}}` + "\n"
+	result := `{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"tu1","content":"Command running in background with ID: j1"}]}}` + "\n"
+	if err := os.WriteFile(path, []byte(call+result), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := freshJobIndex()
+	indexJobLine(s, []byte(strings.TrimSuffix(result, "\n")), int64(len(call)))
+	e := s.jobs["j1"]
+	if len(e) != 1 || e[0].use != "tu1" || e[0].callAt != -1 || e[0].at != int64(len(call)) {
+		t.Fatalf("%+v", e)
+	}
+	c := (&Transcript{Path: path}).findBackgroundCall("tu1", &e[0], -1)
+	if c == nil || c.name != "Bash" || get(c.input, "command") != "make" {
+		t.Fatalf("%+v", c)
+	}
+}
+
+func TestIndexJobLine(t *testing.T) {
+	s := freshJobIndex()
+	indexJobLine(s, []byte(`{"type":"assistant","message":{"content":[{"type":"tool_use","id":"a","name":"Bash"},{"type":"tool_use","id":"b","name":"Agent"}]}}`), 0)
+	if s.calls["a"] != 0 || s.calls["b"] != 0 || len(s.calls) != 2 {
+		t.Fatal(s.calls)
+	}
+	// One result naming two jobs, one of them twice; both calls answered.
+	indexJobLine(s, []byte(`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"b","content":"agentId: x1 (ID: x2) agentId: x1"},{"type":"tool_result","tool_use_id":"a","content":""}]}}`), 50)
+	if len(s.calls) != 0 {
+		t.Fatal(s.calls)
+	}
+	for _, id := range []string{"x1", "x2"} {
+		if e := s.jobs[id]; len(e) != 1 || e[0] != (jobEntry{at: 50, use: "b", callAt: 0}) {
+			t.Fatal(id, e)
+		}
+	}
+	// Not JSON, or no result: nothing filed, though the ids are let go.
+	s.calls["c"] = 9
+	indexJobLine(s, []byte(`{"tool_use_id":"c" with ID: x3`), 60)
+	if len(s.jobs) != 2 || len(s.calls) != 0 {
+		t.Fatal(s.jobs, s.calls)
 	}
 }

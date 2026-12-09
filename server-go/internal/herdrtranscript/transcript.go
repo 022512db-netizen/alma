@@ -385,12 +385,17 @@ func (t *Transcript) parseAt(buf []byte, tools map[string]*Item, base int64) []*
 	case Codex:
 		return t.parseCodex(buf, tools)
 	}
-	return t.parseClaude(buf, tools)
+	return t.parseClaude(buf, tools, base)
 }
 
 // lines is the parsers' loop: every line up to each newline, and the last
 // one when the buffer does not end in one.
 func lines(buf []byte, fn func(line []byte)) {
+	linesAt(buf, func(line []byte, _ int) { fn(line) })
+}
+
+// linesAt is lines, with where in buf each line starts.
+func linesAt(buf []byte, fn func(line []byte, pos int)) {
 	pos := 0
 	for pos < len(buf) {
 		nl := bytes.IndexByte(buf[pos:], '\n')
@@ -399,7 +404,7 @@ func lines(buf []byte, fn func(line []byte)) {
 		} else {
 			nl += pos
 		}
-		fn(buf[pos:nl])
+		fn(buf[pos:nl], pos)
 		pos = nl + 1
 	}
 }

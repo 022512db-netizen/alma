@@ -19,9 +19,14 @@ func blockID(uuid string, i int) string {
 	return uuid
 }
 
-func (t *Transcript) parseClaude(buf []byte, tools map[string]*Item) []*Item {
+func (t *Transcript) parseClaude(buf []byte, tools map[string]*Item, base int64) []*Item {
 	p := t.newParser(tools)
-	lines(buf, func(line []byte) {
+	linesAt(buf, func(line []byte, pos int) {
+		// Where this line starts in the file, when known.
+		lineOffset := int64(-1)
+		if base >= 0 {
+			lineOffset = base + int64(pos)
+		}
 		queued := bytes.Contains(line, []byte(`"queued_command"`))
 		recap := bytes.Contains(line, []byte(`"away_summary"`))
 		command := bytes.Contains(line, []byte(`"local_command"`))
@@ -134,7 +139,7 @@ func (t *Transcript) parseClaude(buf []byte, tools map[string]*Item) []*Item {
 			raw := join(userText, "\n")
 			items := userItems(uuid, time, raw, userImages)
 			if len(items) == 1 && items[0].Kind == "notice" && bytes.Contains([]byte(raw), []byte("<task-notification>")) {
-				if job := t.backgroundJob(raw); job != nil {
+				if job := t.backgroundJob(raw, lineOffset); job != nil {
 					items[0].Tool = job
 				}
 			}

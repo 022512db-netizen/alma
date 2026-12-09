@@ -23733,3 +23733,24 @@ branch), chatSessionLeft, and a Node-source pin.
 Next: hold-park and line-scan, the /ws/herdr/screen stream; then the
 server gate (Runtime in server.go, RuntimeHub, /ws/herdr and the chat
 socket on Go, Node's herdr off).
+
+## G132: the background-job index (herdrtranscript)
+
+Node's 12-06 fix (1a6b8417d) in Go: line-scan.ts as `lineScans`
+(internal/herdrtranscript/linescan.go: a file read forward as it grows, up
+to READ_AT_ONCE on the caller's turn and the rest a CHUNK at a time in a
+goroutine, nothing given until read whole once, a shorter file read anew,
+startAt), and the job index on it (indexJobLine: calls by id until their
+result comes, every result naming a job by `with ID: `, `(ID: `, `(task `
+or `agentId: `, with where its call is). backgroundCall now takes the
+notice's own offset (parseClaude passes each line's), picks the last
+result before it, reads the call where the index saw it or looks back at
+most JOB_LOOKBACK from that result, and caches by call (5000); the old
+whole-file search back for each notice is gone. Tests: the scanner
+(growing, background, startAt, rewrite), the index, a job named by agentId
+or (ID:), a launch after its notice, a long session whose notice shows its
+call once indexed, and a Node-source pin.
+
+Next: keep-going's Goal/Loop scan on lineScans, the /ws/herdr/screen
+stream; then the server gate (Runtime in server.go, RuntimeHub, /ws/herdr
+and the chat socket on Go, Node's herdr off).
