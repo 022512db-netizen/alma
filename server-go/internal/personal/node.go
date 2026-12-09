@@ -372,6 +372,9 @@ func (h *NodeHost) SetReplyTo(ctx context.Context, messageID string, replyTo any
 }
 
 func (h *NodeHost) VoiceReply(ctx context.Context, threadID, messageID string) {
+	if h.voiceReplySkip(ctx, threadID, messageID) { // G177: voiceskip.go
+		return
+	}
 	h.quick(ctx, "voiceReply", "threadId", threadID, "messageId", messageID)
 }
 

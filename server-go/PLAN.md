@@ -24441,7 +24441,8 @@ server whose token was about to run out woke Node at launch
 - Ops with a Go path: repeatOf (G168); replyTarget, recentUserText (G169);
   recentThreads (G170); pushPhone (G171); costOf (G172); createThread
   (G173); ackMessage (G174); attachTask (G175); conversationFile (G176).
-  Still Node only: voiceReply, and startTurn, stopGeneration and
+  voiceReply decides in Go when nothing is read out (G177); reading one
+  out is Node's TTS. Still Node only: startTurn, stopGeneration and
   isGenerating while Node is up.
 
 ## G168: repeatOf in Go
@@ -24534,3 +24535,12 @@ server whose token was about to run out woke Node at launch
   <thread>-<now>.md).
 - Left to Node: a transcript with a credential to mask, a thread Go does
   not read as Node would, no data dir, or ALMA_NODE_PERSONAL_NOTICES=1.
+
+## G177: voiceReply decided in Go
+
+- NodeHost.VoiceReply (personal/voiceskip.go) asks Node only when it may
+  read the reply out: an assistant reply in that thread with text, not a
+  hidden repeat, and tts.auto always or smart, or (inbound or unset) a
+  thread where some message carries a voice. Everything else is skipped
+  in Go, so a plain reply no longer wakes Node.
+- Behind the G11 reads switch (ALMA_NODE_GEN_PERSONAL_HOST and friends).
