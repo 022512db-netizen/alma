@@ -22991,3 +22991,30 @@ on a fake hc whose screens and terminals change on reads, gets and typing,
 with setTimeout moving the same clock in Node); unit tests of the shell
 and submit helpers and `IsCoreCall`; mirror checks against core-source.ts,
 prompt.ts and submit.ts.
+
+## G80: workspace folders and worktrees in Go (herdr)
+
+workspace-dirs.ts and worktree.ts as library pieces, toward HerdrService's
+`withWorktree` and the workspace extras on /ws/herdr. `internal/herdr/
+wsdirs.go`: `WorkspaceDirs` (a workspace's more folders, kept in
+workspace-dirs.json), `NormalizeWorkspaceDirs` (files.ts `folderFromInput`
+for ~, a drive alone and either slash on Windows; no repeats, no main
+folder, case folded on Windows and macOS, at most 32) and `WithAddDirs`
+(`--add-dir` after Claude Code, Antigravity and Oh My Pi's arguments, before
+Codex's). `worktree.go`: `WorktreeSettings` (per workspace, else the newest
+choice for the same folder; 500 kept), `NormalizeBase`, `WorktreeScript`
+(the sh script, byte for byte), `MakeWorktree` (here through sh, on Windows
+through WSL or Git for Windows' sh, on another machine through hc as one
+shell line; 90 s), `parseWorktreeOutput`, `windowsPathOfMsys`,
+`GitRepoCache` (a .git up the path here once a minute; another machine
+asked through hc, ten times less often, the answer arriving later) and
+`hasGitUp`. `workspaces.WorktreeName` gives the names. The routes
+(/api/herdr/workspace-dirs, /api/herdr/worktree-settings) stay in Node with
+HerdrService, which holds the same state in memory, until the service moves.
+Checks: `TestWorktreeGolden` against worktree.golden.test.ts (86 cases:
+normalizing on linux, darwin and win32, add-dirs, bases, script output,
+making through fake runners, the settings and folders files step by step,
+the repo cache on a moved clock); `TestMakeWorktreeGit` (a real git in a
+sandbox HOME: the remote's default branch, HEAD, a taken name, from inside a
+worktree, a missing base, outside git, another machine's shell line);
+mirror checks against workspace-dirs.ts, worktree.ts and files.ts.

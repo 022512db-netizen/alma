@@ -1,0 +1,1133 @@
+{
+ "cases": [
+  {
+   "op": "norm",
+   "platform": "linux",
+   "home": "/home/u",
+   "main": "/w/app",
+   "input": [
+    "~/lib",
+    "",
+    "  ",
+    "/w/app",
+    "/w/api",
+    "/w/api/",
+    "/w/./x/../api2//",
+    "~",
+    "~\\docs"
+   ],
+   "name": "norm: ~ expands, blanks, repeats and the main folder go"
+  },
+  {
+   "op": "norm",
+   "platform": "linux",
+   "home": "/home/u",
+   "main": "/w/App",
+   "input": [
+    "/w/app",
+    "/W/api",
+    "/w/API"
+   ],
+   "name": "norm: linux tells case apart"
+  },
+  {
+   "op": "norm",
+   "platform": "darwin",
+   "home": "/home/u",
+   "main": "/w/App",
+   "input": [
+    "/w/app",
+    "/W/api",
+    "/w/API",
+    "/"
+   ],
+   "name": "norm: macOS does not"
+  },
+  {
+   "op": "norm",
+   "platform": "linux",
+   "home": "/home/u",
+   "main": null,
+   "input": [
+    "/a",
+    "lib"
+   ],
+   "name": "norm: a relative path"
+  },
+  {
+   "op": "norm",
+   "platform": "linux",
+   "home": "/home/u",
+   "main": null,
+   "input": "/a",
+   "name": "norm: not a list"
+  },
+  {
+   "op": "norm",
+   "platform": "linux",
+   "home": "/home/u",
+   "main": null,
+   "input": [
+    "/a",
+    3
+   ],
+   "name": "norm: a number in the list"
+  },
+  {
+   "op": "norm",
+   "platform": "linux",
+   "home": "/home/u",
+   "main": null,
+   "input": [
+    "/d0",
+    "/d1",
+    "/d2",
+    "/d3",
+    "/d4",
+    "/d5",
+    "/d6",
+    "/d7",
+    "/d8",
+    "/d9",
+    "/d10",
+    "/d11",
+    "/d12",
+    "/d13",
+    "/d14",
+    "/d15",
+    "/d16",
+    "/d17",
+    "/d18",
+    "/d19",
+    "/d20",
+    "/d21",
+    "/d22",
+    "/d23",
+    "/d24",
+    "/d25",
+    "/d26",
+    "/d27",
+    "/d28",
+    "/d29",
+    "/d30",
+    "/d31",
+    "/d32"
+   ],
+   "name": "norm: 33 folders"
+  },
+  {
+   "op": "norm",
+   "platform": "linux",
+   "home": "/home/u",
+   "main": null,
+   "input": [
+    "/d0",
+    "/d1",
+    "/d2",
+    "/d3",
+    "/d4",
+    "/d5",
+    "/d6",
+    "/d7",
+    "/d8",
+    "/d9",
+    "/d10",
+    "/d11",
+    "/d12",
+    "/d13",
+    "/d14",
+    "/d15",
+    "/d16",
+    "/d17",
+    "/d18",
+    "/d19",
+    "/d20",
+    "/d21",
+    "/d22",
+    "/d23",
+    "/d24",
+    "/d25",
+    "/d26",
+    "/d27",
+    "/d28",
+    "/d29",
+    "/d30",
+    "/d31",
+    "/d0/"
+   ],
+   "name": "norm: 32 folders and a repeat"
+  },
+  {
+   "op": "norm",
+   "platform": "win32",
+   "home": "C:\\Users\\u",
+   "main": "C:\\Work\\App",
+   "input": [
+    "D:",
+    "d:/work/",
+    "~/lib",
+    "~\\Docs\\x\\..\\y",
+    "c:\\work\\app\\",
+    "\\\\server\\share\\x",
+    "\\\\wsl.localhost\\Ubuntu\\home\\u",
+    "D:\\WORK"
+   ],
+   "name": "norm: windows drives and slashes"
+  },
+  {
+   "op": "norm",
+   "platform": "win32",
+   "home": "C:\\Users\\u",
+   "main": null,
+   "input": [
+    "C:foo"
+   ],
+   "name": "norm: windows relative"
+  },
+  {
+   "op": "norm",
+   "platform": "linux",
+   "home": "/home/u",
+   "main": null,
+   "input": [
+    "　/a b ",
+    "﻿"
+   ],
+   "name": "norm: unicode trims"
+  },
+  {
+   "op": "add",
+   "kind": "claude",
+   "args": [
+    "--model",
+    "opus"
+   ],
+   "dirs": [
+    "/a",
+    "/b"
+   ],
+   "name": "add: claude after"
+  },
+  {
+   "op": "add",
+   "kind": "claude",
+   "args": [
+    "--add-dir",
+    "/a",
+    "--resume",
+    "s1"
+   ],
+   "dirs": [
+    "/a",
+    "/b"
+   ],
+   "name": "add: restart keeps"
+  },
+  {
+   "op": "add",
+   "kind": "codex",
+   "args": [
+    "resume",
+    "id1"
+   ],
+   "dirs": [
+    "/a"
+   ],
+   "name": "add: codex before"
+  },
+  {
+   "op": "add",
+   "kind": "omp",
+   "args": [],
+   "dirs": [
+    "/a",
+    "/a"
+   ],
+   "name": "add: agy and omp"
+  },
+  {
+   "op": "add",
+   "kind": "pi",
+   "args": [
+    "--x"
+   ],
+   "dirs": [
+    "/a"
+   ],
+   "name": "add: pi untouched"
+  },
+  {
+   "op": "add",
+   "kind": "claude",
+   "args": [
+    "--x",
+    "/a"
+   ],
+   "dirs": [
+    "/a"
+   ],
+   "name": "add: nothing to add"
+  },
+  {
+   "op": "base",
+   "v": "  HEAD ",
+   "name": "base 0"
+  },
+  {
+   "op": "base",
+   "v": "",
+   "name": "base 1"
+  },
+  {
+   "op": "base",
+   "v": null,
+   "name": "base 2"
+  },
+  {
+   "op": "base",
+   "v": 3,
+   "name": "base 3"
+  },
+  {
+   "op": "base",
+   "v": "release/1.2",
+   "name": "base 4"
+  },
+  {
+   "op": "base",
+   "v": "--upload-pack=x",
+   "name": "base 5"
+  },
+  {
+   "op": "base",
+   "v": "a..b",
+   "name": "base 6"
+  },
+  {
+   "op": "base",
+   "v": "a b",
+   "name": "base 7"
+  },
+  {
+   "op": "base",
+   "v": "x~1",
+   "name": "base 8"
+  },
+  {
+   "op": "base",
+   "v": "x^",
+   "name": "base 9"
+  },
+  {
+   "op": "base",
+   "v": "a:b",
+   "name": "base 10"
+  },
+  {
+   "op": "base",
+   "v": "a?",
+   "name": "base 11"
+  },
+  {
+   "op": "base",
+   "v": "a*",
+   "name": "base 12"
+  },
+  {
+   "op": "base",
+   "v": "a[b",
+   "name": "base 13"
+  },
+  {
+   "op": "base",
+   "v": "a\\b",
+   "name": "base 14"
+  },
+  {
+   "op": "base",
+   "v": "a\u0000b",
+   "name": "base 15"
+  },
+  {
+   "op": "base",
+   "v": "x@{1}",
+   "name": "base 16"
+  },
+  {
+   "op": "base",
+   "v": "a@b",
+   "name": "base 17"
+  },
+  {
+   "op": "base",
+   "v": "a b",
+   "name": "base 18"
+  },
+  {
+   "op": "base",
+   "v": "a b",
+   "name": "base 19"
+  },
+  {
+   "op": "base",
+   "v": "fix/中文",
+   "name": "base 20"
+  },
+  {
+   "op": "base",
+   "v": "-",
+   "name": "base 21"
+  },
+  {
+   "op": "parse",
+   "stdout": "noise\nOK\t/h/alma/worktrees/app/brave-otter\tbrave-otter\tsrc/\n",
+   "base": null,
+   "name": "parse: OK after noise"
+  },
+  {
+   "op": "parse",
+   "stdout": "OK\t/p\tb\t\r\n",
+   "base": null,
+   "name": "parse: CRLF"
+  },
+  {
+   "op": "parse",
+   "stdout": "ERR\tnot_git\t/x\nOK\t/p\tb\tsub/dir/\nmore\n",
+   "base": null,
+   "name": "parse: last answer wins"
+  },
+  {
+   "op": "parse",
+   "stdout": "ERR\tnot_git\t/tmp\n",
+   "base": null,
+   "name": "parse: not git"
+  },
+  {
+   "op": "parse",
+   "stdout": "ERR\tno_folder\t/gone\n",
+   "base": null,
+   "name": "parse: no folder"
+  },
+  {
+   "op": "parse",
+   "stdout": "ERR\tbad_base\tnope\n",
+   "base": "nope2",
+   "name": "parse: bad base named"
+  },
+  {
+   "op": "parse",
+   "stdout": "ERR\tbad_base\tnope\n",
+   "base": null,
+   "name": "parse: bad base from script"
+  },
+  {
+   "op": "parse",
+   "stdout": "ERR\tgit_failed\tfatal: x  y \n",
+   "base": null,
+   "name": "parse: git failed"
+  },
+  {
+   "op": "parse",
+   "stdout": "ERR\tgit_failed\n",
+   "base": null,
+   "name": "parse: git failed bare"
+  },
+  {
+   "op": "parse",
+   "stdout": "ERR\tweird\t\n",
+   "base": null,
+   "name": "parse: unknown code"
+  },
+  {
+   "op": "parse",
+   "stdout": "",
+   "base": null,
+   "name": "parse: empty"
+  },
+  {
+   "op": "parse",
+   "stdout": "OK\t/p\n",
+   "base": null,
+   "name": "parse: OK without branch"
+  },
+  {
+   "op": "parse",
+   "stdout": "OK\t/p\tb\tsrc\r",
+   "base": null,
+   "name": "parse: lone CR at the end"
+  },
+  {
+   "op": "msys",
+   "p": "/c/Users/x/alma/worktrees/app/a-b",
+   "name": "msys /c/Users/x/alma/worktrees/app/a-b"
+  },
+  {
+   "op": "msys",
+   "p": "/d",
+   "name": "msys /d"
+  },
+  {
+   "op": "msys",
+   "p": "/D/",
+   "name": "msys /D/"
+  },
+  {
+   "op": "msys",
+   "p": "/home/u/x",
+   "name": "msys /home/u/x"
+  },
+  {
+   "op": "msys",
+   "p": "/c\nx",
+   "name": "msys /c\nx"
+  },
+  {
+   "op": "msys",
+   "p": "relative/p",
+   "name": "msys relative/p"
+  },
+  {
+   "op": "script",
+   "name": "script"
+  },
+  {
+   "op": "make",
+   "cwd": "/r/app/src",
+   "base": null,
+   "names": [
+    "brave-otter",
+    "calm-fox"
+   ],
+   "out": "OK\t/h/alma/worktrees/app/brave-otter\tbrave-otter\tsrc/\n",
+   "name": "make: here, a subfolder"
+  },
+  {
+   "op": "make",
+   "cwd": "C:\\r",
+   "base": "main",
+   "names": [
+    "a-b"
+   ],
+   "out": "OK\tC:\\h\\wt\\a-b\\\ta-b\tsrc/deep/\n",
+   "name": "make: windows root"
+  },
+  {
+   "op": "make",
+   "cwd": "x",
+   "base": "HEAD",
+   "names": [
+    "a-b"
+   ],
+   "out": "OK\t\\\\srv\\s\\wt\ta-b\tsub\n",
+   "name": "make: unc root"
+  },
+  {
+   "op": "make",
+   "cwd": "/r",
+   "base": null,
+   "names": [
+    "a-b"
+   ],
+   "out": "OK\t/wt/a-b/\ta-b\t\n",
+   "name": "make: no prefix"
+  },
+  {
+   "op": "make",
+   "cwd": "/r",
+   "base": "nope",
+   "names": [
+    "a-b"
+   ],
+   "out": "ERR\tbad_base\tnope\n",
+   "name": "make: bad base"
+  },
+  {
+   "op": "make",
+   "cwd": "/r",
+   "base": null,
+   "names": [
+    "a-b"
+   ],
+   "out": "",
+   "fail": "spawn sh ENOENT",
+   "name": "make: run fails"
+  },
+  {
+   "op": "make",
+   "cwd": "/r/it's",
+   "base": "main",
+   "names": [
+    "it's-fine"
+   ],
+   "machine": "box",
+   "exec": true,
+   "out": "OK\t/m/wt/x\tx\t\n",
+   "name": "make: another machine"
+  },
+  {
+   "op": "make",
+   "cwd": "/r",
+   "base": null,
+   "names": [
+    "a"
+   ],
+   "machine": "box",
+   "exec": false,
+   "out": "",
+   "name": "make: another machine, unreachable"
+  },
+  {
+   "op": "make",
+   "cwd": "/r",
+   "base": null,
+   "names": [
+    "a"
+   ],
+   "machine": "box",
+   "exec": true,
+   "out": "",
+   "fail": "hc gone",
+   "name": "make: another machine fails"
+  },
+  {
+   "op": "gitUp",
+   "dirs": [
+    "repo/.git",
+    "repo/a/b",
+    "plain/x",
+    "wt"
+   ],
+   "files": [
+    "wt/.git"
+   ],
+   "cwds": [
+    "repo",
+    "repo/a/b",
+    "plain/x",
+    "wt",
+    "missing/y"
+   ],
+   "name": "gitUp"
+  },
+  {
+   "op": "settings",
+   "platform": "linux",
+   "steps": [
+    {
+     "get": [
+      "w1",
+      null
+     ]
+    },
+    {
+     "set": [
+      "w1",
+      {
+       "on": true
+      },
+      "/r/app"
+     ]
+    },
+    {
+     "now": 1000000000500,
+     "set": [
+      "w1",
+      {
+       "base": "develop"
+      }
+     ]
+    },
+    {
+     "set": [
+      "w2",
+      {
+       "on": false
+      },
+      "/r/other"
+     ]
+    },
+    {
+     "reload": true,
+     "get": [
+      "w1",
+      null
+     ]
+    },
+    {
+     "get": [
+      "w2",
+      null
+     ]
+    },
+    {
+     "get": [
+      "",
+      null
+     ]
+    }
+   ],
+   "name": "settings: kept across restarts"
+  },
+  {
+   "op": "settings",
+   "platform": "linux",
+   "steps": [
+    {
+     "set": [
+      "old",
+      {
+       "on": true,
+       "base": "main"
+      },
+      "/r/app/"
+     ]
+    },
+    {
+     "get": [
+      "new",
+      "/r/app"
+     ]
+    },
+    {
+     "get": [
+      "new",
+      "/r/elsewhere"
+     ]
+    },
+    {
+     "get": [
+      "new",
+      "/R/app"
+     ]
+    },
+    {
+     "set": [
+      "new",
+      {
+       "on": false
+      },
+      "/r/app"
+     ]
+    },
+    {
+     "get": [
+      "newer",
+      "/r/app"
+     ]
+    },
+    {
+     "forget": "new"
+    },
+    {
+     "get": [
+      "newer",
+      "/r/app"
+     ]
+    },
+    {
+     "forget": "nobody"
+    }
+   ],
+   "name": "settings: the folder newest choice"
+  },
+  {
+   "op": "settings",
+   "platform": "darwin",
+   "steps": [
+    {
+     "set": [
+      "a",
+      {
+       "on": true
+      },
+      "/R/App"
+     ]
+    },
+    {
+     "get": [
+      "b",
+      "/r/app/"
+     ]
+    }
+   ],
+   "name": "settings: macOS folders without case"
+  },
+  {
+   "op": "settings",
+   "platform": "linux",
+   "steps": [
+    {
+     "set": [
+      "w",
+      {
+       "base": "release/1.2"
+      }
+     ]
+    },
+    {
+     "set": [
+      "w",
+      {
+       "base": ""
+      }
+     ]
+    },
+    {
+     "set": [
+      "w",
+      {
+       "base": "--x",
+       "on": true
+      }
+     ]
+    },
+    {
+     "set": [
+      "w",
+      {
+       "base": null
+      }
+     ]
+    },
+    {
+     "get": [
+      "w",
+      null
+     ]
+    }
+   ],
+   "name": "settings: base reset and refused"
+  },
+  {
+   "op": "settings",
+   "platform": "linux",
+   "file": "{\"a\":{\"on\":true,\"base\":\" dev \",\"folder\":\"/f\",\"at\":5},\"b\":[1],\"c\":null,\"d\":\"x\",\"e\":{\"on\":1,\"at\":\"7\",\"folder\":\"\"},\"9\":{\"on\":true,\"at\":2}}",
+   "steps": [
+    {
+     "get": [
+      "a",
+      null
+     ]
+    },
+    {
+     "get": [
+      "b",
+      null
+     ]
+    },
+    {
+     "get": [
+      "c",
+      null
+     ]
+    },
+    {
+     "get": [
+      "9",
+      null
+     ]
+    },
+    {
+     "get": [
+      "z",
+      "/f"
+     ]
+    },
+    {
+     "set": [
+      "n",
+      {},
+      null
+     ]
+    }
+   ],
+   "name": "settings: a bad file"
+  },
+  {
+   "op": "settings",
+   "platform": "linux",
+   "file": "{\"a\":{\"on\":true,\"base\":\"a..b\"}}",
+   "steps": [
+    {
+     "get": [
+      "a",
+      null
+     ]
+    },
+    {
+     "set": [
+      "b",
+      {
+       "on": true
+      },
+      "/x"
+     ]
+    }
+   ],
+   "name": "settings: a base that is no branch empties the file"
+  },
+  {
+   "op": "settings",
+   "platform": "linux",
+   "file": "{",
+   "steps": [
+    {
+     "get": [
+      "a",
+      null
+     ]
+    }
+   ],
+   "name": "settings: not json"
+  },
+  {
+   "op": "settings",
+   "platform": "linux",
+   "file": "{\"a\":{\"on\":false,\"base\":null,\"at\":2000000000000.5}}",
+   "steps": [
+    {
+     "set": [
+      "b",
+      {
+       "on": true
+      },
+      "/x"
+     ]
+    },
+    {
+     "set": [
+      "a",
+      {},
+      "/y"
+     ]
+    }
+   ],
+   "name": "settings: at past the clock"
+  },
+  {
+   "op": "dirs",
+   "steps": [
+    {
+     "any": true
+    },
+    {
+     "set": [
+      "w1",
+      [
+       "/a"
+      ]
+     ]
+    },
+    {
+     "set": [
+      "w2",
+      [
+       "/b",
+       "/c"
+      ]
+     ]
+    },
+    {
+     "set": [
+      "w2",
+      []
+     ]
+    },
+    {
+     "any": true
+    },
+    {
+     "reload": true,
+     "all": true
+    },
+    {
+     "get": "w2"
+    },
+    {
+     "get": "w1"
+    },
+    {
+     "get": ""
+    },
+    {
+     "set": [
+      "5",
+      [
+       "/n"
+      ]
+     ]
+    },
+    {
+     "all": true
+    }
+   ],
+   "name": "dirs: kept and emptied"
+  },
+  {
+   "op": "dirs",
+   "file": "{\"w\":[\"/a\",\"\",3,\"/b\"],\"x\":[],\"y\":\"z\",\"z\":null,\"10\":[\"/t\"],\"2\":[\"/s\"]}",
+   "steps": [
+    {
+     "all": true
+    },
+    {
+     "any": true
+    }
+   ],
+   "name": "dirs: a bad file"
+  },
+  {
+   "op": "dirs",
+   "file": "[[\"/a\"]]",
+   "steps": [
+    {
+     "all": true
+    },
+    {
+     "any": true
+    }
+   ],
+   "name": "dirs: an array file"
+  },
+  {
+   "op": "repos",
+   "dirs": [
+    "g/.git",
+    "g/sub",
+    "p"
+   ],
+   "steps": [
+    {
+     "cwd": "g/sub"
+    },
+    {
+     "cwd": "p"
+    }
+   ],
+   "name": "repos: here"
+  },
+  {
+   "op": "repos",
+   "dirs": [
+    "p"
+   ],
+   "steps": [
+    {
+     "cwd": "p"
+    },
+    {
+     "now": 1000000030000,
+     "cwd": "p"
+    }
+   ],
+   "name": "repos: here, ttl"
+  },
+  {
+   "op": "repos",
+   "answers": {
+    "box": {
+     "code": 0,
+     "stdout": "true\n"
+    }
+   },
+   "steps": [
+    {
+     "cwd": "/r",
+     "machine": "box"
+    },
+    {
+     "cwd": "/r",
+     "machine": "box"
+    },
+    {
+     "now": 1000000400000,
+     "cwd": "/r",
+     "machine": "box"
+    },
+    {
+     "now": 1000000900000,
+     "answers": {
+      "box": {
+       "code": 128,
+       "stdout": "fatal"
+      }
+     },
+     "cwd": "/r",
+     "machine": "box"
+    },
+    {
+     "now": 1000002000000,
+     "cwd": "/r",
+     "machine": "box"
+    },
+    {
+     "now": 1000002000000,
+     "cwd": "/r/it's",
+     "machine": "box"
+    }
+   ],
+   "name": "repos: another machine"
+  },
+  {
+   "op": "repos",
+   "answers": {
+    "box": "throw"
+   },
+   "steps": [
+    {
+     "cwd": "/r",
+     "machine": "box"
+    },
+    {
+     "now": 1000000100000,
+     "cwd": "/r",
+     "machine": "box"
+    },
+    {
+     "now": 1000000400000,
+     "cwd": "/r",
+     "machine": "box"
+    }
+   ],
+   "name": "repos: another machine unreachable"
+  },
+  {
+   "op": "repos",
+   "noExec": true,
+   "steps": [
+    {
+     "cwd": "/r",
+     "machine": "box"
+    }
+   ],
+   "name": "repos: no hc"
+  },
+  {
+   "op": "repos",
+   "ttl": 1000,
+   "answers": {
+    "m": {
+     "code": 0,
+     "stdout": " true "
+    }
+   },
+   "steps": [
+    {
+     "cwd": "/r",
+     "machine": "m"
+    },
+    {
+     "now": 1000000009000,
+     "cwd": "/r",
+     "machine": "m"
+    },
+    {
+     "now": 1000000011000,
+     "cwd": "/r",
+     "machine": "m"
+    }
+   ],
+   "name": "repos: short ttl"
+  }
+ ]
+}

@@ -42,6 +42,10 @@ func randomIndex(n int) int {
 	return int(v.Int64())
 }
 
+// WorktreeName is worktreeName, for herdr's worktrees (worktree.ts
+// worktreeNames), named the same way.
+func WorktreeName() string { return worktreeName() }
+
 // worktreeName is server.ts generateWorktreeName: unique-names-generator's
 // adjective-animal, lower case.
 func worktreeName() string {
