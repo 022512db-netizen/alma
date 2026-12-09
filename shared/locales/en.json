@@ -6387,6 +6387,7 @@
             "button": "New tab",
             "terminal": "Terminal",
             "failed": "Couldn't open a new tab: {{error}}",
+            "agentFailed": "{{agent}} didn't start",
             "elsewhere": "In another workspace",
             "title": "New chat",
             "hintStart": "start",

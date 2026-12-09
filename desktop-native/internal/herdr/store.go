@@ -331,10 +331,11 @@ var (
 	infoRetryMax   = 30 * time.Second
 )
 
-const (
-	startAttempts = 60
-	startRetry    = 500 * time.Millisecond
-)
+const startAttempts = 60
+
+// startRetryFor is the wait between agent.start asks while the new shell
+// comes up; tests shorten it.
+var startRetryFor = 500 * time.Millisecond
 
 // Store is the coding agents on one herdr host: state over /ws/herdr,
 // actions over /api/herdr/rpc (agentsStore.ts).
@@ -1040,17 +1041,38 @@ func (s *Store) startAgent(agent AgentKind, paneID string) {
 			return
 		}
 		if ShellNotReady(err) && attempt < startAttempts-1 {
-			time.Sleep(startRetry)
+			time.Sleep(startRetryFor)
 			continue
 		}
 		if !LacksMethod(err) && !ShellNotReady(err) {
 			log.Printf("[herdr] agent.start %s in %s failed: %v", agent, paneID, err)
+			startFailed(agent, paneID, err)
+			return
+		}
+		if ShellNotReady(err) && strings.Contains(errMsg(err), "the shell asks") {
+			// A question the shell's startup still waits on would take the
+			// typed command's first letter: the person answers it.
+			startFailed(agent, paneID, err)
 			return
 		}
 		break
 	}
 	_, _ = s.RPC(ctx, "pane.send_text", map[string]any{"pane_id": paneID, "text": strings.Join(append([]string{string(agent)}, args...), " ")})
 	_, _ = s.RPC(ctx, "pane.send_keys", map[string]any{"pane_id": paneID, "keys": []string{"enter"}})
+}
+
+var onStartFailed atomic.Pointer[func(agent AgentKind, paneID string, err error)]
+
+// SetOnStartFailed hears an agent that a new tab or workspace was opened
+// for and that didn't start (not installed there, a shell that never came
+// up…). Discord (brodyliu68): the desktop only logged it, leaving a bare
+// shell where the agent was asked for; iOS and Android say so.
+func SetOnStartFailed(f func(agent AgentKind, paneID string, err error)) { onStartFailed.Store(&f) }
+
+func startFailed(agent AgentKind, paneID string, err error) {
+	if f := onStartFailed.Load(); f != nil && *f != nil {
+		(*f)(agent, paneID, err)
+	}
 }
 
 var skipPermissions atomic.Bool

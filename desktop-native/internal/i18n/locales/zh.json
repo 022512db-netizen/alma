@@ -6373,6 +6373,7 @@
             "button": "新标签页",
             "terminal": "终端",
             "failed": "无法打开新标签页：{{error}}",
+            "agentFailed": "{{agent}} 没有启动",
             "elsewhere": "在其他工作区",
             "title": "新对话",
             "hintStart": "开始",

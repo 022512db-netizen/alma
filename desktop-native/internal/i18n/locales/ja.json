@@ -6323,6 +6323,7 @@
             "button": "新規タブ",
             "terminal": "ターミナル",
             "failed": "新しいタブを開けませんでした：{{error}}",
+            "agentFailed": "{{agent}} を起動できませんでした",
             "elsewhere": "ほかのワークスペース",
             "title": "新しいチャット",
             "hintStart": "開始",

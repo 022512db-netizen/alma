@@ -269,6 +269,7 @@ func New() *App {
 	theme.RegisterFonts()
 	a.md.Reveal = &markdown.Reveal{Unit: markdown.ByWord}
 	a.threadList.Key = func(i int) any { return a.visibleThreads()[i].ID }
+	a.herdrHearStartFailures()
 	return a
 }
 
