@@ -870,7 +870,7 @@ Usage:
   alma board rm <card> | alma board delete <board>
   alma board set <board> [--name N] [--workspace W] [--cwd D] [--agent A] [--model M] [--parallel N] [--follow on|off]
   alma personal                        Personal agent: main conversation, today's spend, waiting approvals
-  alma personal dispatch [--title T] <task>   Hand a big job to its own work thread; its conclusion comes back here
+  alma personal dispatch [--title T] [--model provider:model] <task>   Hand a big job to its own work thread (on that model; the default model is left as it is); its conclusion comes back here
   alma personal send <id> <message>    Add to, change or ask a job already handed off (it takes it at once, or picks the job up again)
   alma personal stop <id> | --all      Stop a background run, or every running one; nothing from it is posted
   alma personal progress <line>        Inside a dispatched run: report a milestone to the main conversation
@@ -7002,7 +7002,7 @@ Without --squad: the squad for this folder, or the only one.`;
             const model = flag('--model');
             const task = rest.join(' ').trim();
             if (!task) {
-                console.error('Usage: alma personal dispatch [--title "<short title>"] "<full task>"');
+                console.error('Usage: alma personal dispatch [--title "<short title>"] [--model <provider:model>] "<full task>"');
                 process.exit(1);
             }
             const run = await api('POST', '/api/personal/dispatch', {
