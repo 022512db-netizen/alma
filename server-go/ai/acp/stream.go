@@ -69,7 +69,11 @@ func (s *streamState) addTool(id string, info *toolCallInfo) {
 func emptyUsage() *provider.Usage { return &provider.Usage{} }
 
 func finishPart(unified string) provider.StreamPart {
-	return provider.StreamPart{Type: provider.StreamFinish, FinishReason: &provider.FinishReason{Unified: unified}, Usage: emptyUsage()}
+	return finishWith(provider.FinishReason{Unified: unified})
+}
+
+func finishWith(reason provider.FinishReason) provider.StreamPart {
+	return provider.StreamPart{Type: provider.StreamFinish, FinishReason: &reason, Usage: emptyUsage()}
 }
 
 // usageCount reads a non-negative token count; ok is false when absent.
@@ -194,12 +198,20 @@ func withContextUsed(u *provider.Usage, used int) *provider.Usage {
 	return &c
 }
 
-// stopReasonToFinish maps a PromptResponse's stopReason.
-func stopReasonToFinish(response *jsjson.Object) string {
-	if response != nil && response.GetString("stopReason") == "end_turn" {
-		return provider.FinishStop
+// stopReasonToFinish maps a PromptResponse's stopReason, and keeps it as
+// the raw reason: a turn the agent ended on max_tokens, max_turn_requests or
+// refusal then says so in the message's trace and turnEndReason, instead of
+// stopping mid-thought with nothing to tell why (Discord: JohnWangggg, agy
+// with Gemini thinking for minutes and then ending).
+func stopReasonToFinish(response *jsjson.Object) provider.FinishReason {
+	raw := ""
+	if response != nil {
+		raw = response.GetString("stopReason")
 	}
-	return provider.FinishOther
+	if raw == "end_turn" {
+		return provider.FinishReason{Unified: provider.FinishStop, Raw: raw}
+	}
+	return provider.FinishReason{Unified: provider.FinishOther, Raw: raw}
 }
 
 func dynamicToolCall(toolCallID, toolName string, args any) provider.StreamPart {

@@ -492,7 +492,7 @@ func TestDoGenerate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(res.Content) != 2 || res.Content[0].Text != "answer" || res.FinishReason.Unified != provider.FinishOther {
+	if len(res.Content) != 2 || res.Content[0].Text != "answer" || res.FinishReason.Unified != provider.FinishOther || res.FinishReason.Raw != "max_tokens" {
 		t.Fatalf("result %+v", res)
 	}
 	tc := res.Content[1]
