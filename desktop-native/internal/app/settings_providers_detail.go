@@ -648,6 +648,10 @@ func (a *App) provACPFields(c *ui.Context, p *theme.Palette, st *provState, prov
 		// Its own key, passed as COMMAND_CODE_API_KEY in place of `cmd login` (Discord: ndemonctur).
 		a.provAPIKeyField(c, p, st, prov, "")
 		ui.Text(c.Key("commandcode"), provT("settings.providersUi.runCommandCodeLoginHint")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Wrap()
+	case "dsh":
+		// A DeepSeek key, passed as DEEPSEEK_API_KEY; else dsh's own sign-in (Discord: ivan_lu).
+		a.provAPIKeyField(c, p, st, prov, "")
+		ui.Text(c.Key("dsh"), provT("settings.providersUi.runDshLoginHint")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Wrap()
 	case "cursor-agent":
 		a.provAPIKeyField(c, p, st, prov, "")
 		ui.Text(c.Key("cursor"), provT("settings.providersUi.runCursorLoginHint")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Wrap()

@@ -209,6 +209,16 @@ export const BUILTIN_ACP_AGENTS: Record<string, AcpAgentSetting> = {
         defaultArgs: ['acp'],
         installHint: 'npm install -g command-code',
     },
+    // DeepSeek Harness serves ACP itself: `dsh --profile acp` (stdio, ACP v1).
+    // It reads DEEPSEEK_API_KEY, else its own sign-in (`dsh web` → Settings →
+    // Models). A developer preview, so npx takes the newest (Discord: ivan_lu).
+    dsh: {
+        packageName: '@deepseek-ai/dsh',
+        npxVersion: 'latest',
+        binName: 'dsh',
+        defaultArgs: ['--profile', 'acp'],
+        installHint: 'npm install -g @deepseek-ai/dsh',
+    },
     // Antigravity CLI (`agy`) — Google's successor to Gemini CLI for personal Google
     // accounts (Gemini CLI's "Sign in with Google" was retired for them in June 2026).
     // Before agy 1.5.1 had its own ACP server (`agy acp`, the preset since 0.4.1462)
@@ -459,6 +469,7 @@ export function acpAgentKeyEnv(acpCommand: string | undefined, apiKey: string | 
     const key = apiKey?.trim();
     if (!key) return undefined;
     if (acpCommand === 'commandcode') return { COMMAND_CODE_API_KEY: key };
+    if (acpCommand === 'dsh') return { DEEPSEEK_API_KEY: key };
     if (acpCommand === 'cursor-agent' || acpCommand === 'agent') return { CURSOR_API_KEY: key };
     return undefined;
 }

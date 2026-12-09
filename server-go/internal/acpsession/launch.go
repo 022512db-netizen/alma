@@ -190,6 +190,7 @@ var BuiltinAcpAgents = map[string]AcpAgentSetting{
 	"codex-acp":       {PackageName: CodexAcpPackage, BinName: "codex-acp", DefaultArgs: []string{}, InstallHint: "npm install -g " + CodexAcpPackage, NpxVersion: "latest"},
 	"gemini":          {"@google/gemini-cli", "gemini", []string{"--experimental-acp"}, "npm install -g @google/gemini-cli", ""},
 	"agy-acp":         {"agy-acp", "agy-acp", []string{}, "npm install -g agy-acp", ""},
+	"dsh":             {PackageName: "@deepseek-ai/dsh", BinName: "dsh", DefaultArgs: []string{"--profile", "acp"}, InstallHint: "npm install -g @deepseek-ai/dsh", NpxVersion: "latest"},
 }
 
 // LegacyCodexAcpPackage is Zed's deprecated adapter.
