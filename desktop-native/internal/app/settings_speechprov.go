@@ -49,7 +49,7 @@ var speechProviders = []speechProvider{
 		sttModel: "mimo-v2.5-asr", ttsModel: "mimo-v2.5-tts", ttsVoice: "mimo_default"},
 	{id: "assemblyai", label: "AssemblyAI", sttModel: "assemblyai-stt-3-7", only: "stt"},
 	{id: "gladia", label: "Gladia", sttModel: "solaria-1", only: "stt"},
-	{id: "murf", label: "Murf", ttsVoice: "en-US-natalie", only: "tts"},
+	{id: "murf", label: "Murf", ttsModel: "falcon-2.1", ttsVoice: "en-US-natalie", only: "tts"}, // or GEN3
 }
 
 // speechDomestic are the providers served from mainland China: listed first
