@@ -23694,3 +23694,17 @@ rewind, hold-park and line-scan.
 - Tests are in agy_chat_test.go: incremental turns, a rewind that resets the branch, points, the chat page, the routes' modes, preview and turns, and pins on the Node lines they mirror.
 
 Next: agy's rewind action (agyRewind's keys through rewindNow), then the chat stream's agy branch watch (AGY_INDEX_TICKS), hold-park and line-scan; then the server gate.
+
+## G130: agy's rewind action (herdr)
+
+POST /api/herdr/rewind no longer defers agy to Node. rewindNow takes agy
+the way index.ts does: both with no snapshot from then (agy puts its own
+edits back), conversation alone only where a snapshot of the worktree can
+be taken first and put back after, and agyRewind drives agy's own /rewind
+list through the pane (ctrl+u, /rewind, enter, up × back, the selected row
+checked against the message before enter, escape when it doesn't match,
+4 s for the list to open). Tests: a fake agy pane that draws its list and
+takes keys (agy_rewind_test.go), plus a Node-source pin.
+
+Next: the chat stream's agy branch watch (AGY_INDEX_TICKS, agyRewound),
+hold-park and line-scan; then the server gate.

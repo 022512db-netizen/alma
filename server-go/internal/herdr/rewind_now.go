@@ -3,8 +3,8 @@ package herdr
 // POST /api/herdr/rewind (index.ts rewind, rewindNow and the route): a
 // chat taken back to before one of the user's messages, its conversation,
 // its code or both. The conversation goes on in a new session cut before
-// the message; the message comes back for the composer. agy, whose
-// sessions Go doesn't read yet, stays Node's.
+// the message; the message comes back for the composer. agy rewinds its
+// own conversation through its /rewind list.
 
 import (
 	"context"
@@ -76,9 +76,7 @@ func (r *Runtime) rewindNow(pane, message, mode string) (*jsonx.Object, error) {
 	if err != nil {
 		return nil, err
 	}
-	if found.hasAgent && found.agent == "agy" {
-		return nil, errRewindDefer
-	}
+	agy := found.hasAgent && found.agent == "agy"
 	ctx := context.Background()
 	logf := func(format string, args ...any) { log.Printf("[herdr] rewind "+pane+": "+format, args...) }
 	agentName := func(none string) string {
@@ -100,11 +98,12 @@ func (r *Runtime) rewindNow(pane, message, mode string) (*jsonx.Object, error) {
 				tree = cp.Tree
 			}
 		}
-		if tree == "" {
+		// agy puts its own edits back; a snapshot only adds what it didn't track.
+		if tree == "" && !(agy && wantChat) {
 			return nil, &RPCError{Code: "no_checkpoint", Message: "no snapshot of the code from then"}
 		}
 	}
-	if wantChat && !isResumable(found.agent) {
+	if wantChat && !isResumable(found.agent) && !agy {
 		return nil, &RPCError{Code: "unsupported_agent", Message: agentName("this agent") + " can't be rewound"}
 	}
 	result := obj("ok", true, "text", point.Text)
@@ -128,6 +127,34 @@ func (r *Runtime) rewindNow(pane, message, mode string) (*jsonx.Object, error) {
 		if err := r.Calls.WakePane(pane); err != nil {
 			return nil, err
 		}
+	}
+
+	if agy {
+		// agy rewinds its own conversation, and puts back the files it changed since.
+		var keep *Checkpoint
+		if mode == "conversation" && cwd != "" {
+			if keep, err = cps.Snapshot(ctx, cwd); err != nil {
+				return nil, err
+			}
+		}
+		if mode == "conversation" && keep == nil {
+			return nil, &RPCError{Code: "unsupported", Message: "agy can only rewind its conversation together with its files here"}
+		}
+		back := len(found.points) - found.index
+		if err := r.agyRewind(pane, back, point.Text); err != nil {
+			return nil, err
+		}
+		if keep != nil {
+			if _, _, err := cps.Restore(ctx, cwd, keep.Tree); err != nil {
+				return nil, err
+			}
+		} else if tree != "" && cwd != "" {
+			if _, _, err := cps.Restore(ctx, cwd, tree); err != nil {
+				return nil, err
+			}
+		}
+		logf("agy rewound %d back (%s)", back, mode)
+		return result, nil
 	}
 
 	file := found.t.Path
@@ -193,6 +220,78 @@ func (r *Runtime) rewindNow(pane, message, mode string) (*jsonx.Object, error) {
 		result.Set("files", files)
 	}
 	return result, nil
+}
+
+// agyRewind is agyRewind: agy's own /rewind, back messages from the end,
+// checked against the message's text on its list before it is picked.
+func (r *Runtime) agyRewind(pane string, back int, text string) error {
+	const timeout = 10 * time.Second
+	send := func(keys ...string) error {
+		l := make([]any, len(keys))
+		for i, k := range keys {
+			l[i] = k
+		}
+		_, err := r.Calls.Call("pane.send_keys", obj("pane_id", pane, "keys", l), timeout)
+		return err
+	}
+	screen := func() (string, error) {
+		res, err := r.Calls.Call("pane.read", obj("pane_id", pane, "source", "visible"), timeout)
+		if err != nil {
+			return "", err
+		}
+		var text any
+		if o := objOf(res); o != nil {
+			if read := objOf(o.Val("read")); read != nil {
+				text = read.Val("text")
+			}
+		}
+		if text == nil {
+			return "", nil
+		}
+		return jsonx.ToString(text), nil
+	}
+	if err := send("ctrl+u"); err != nil {
+		return err
+	}
+	if _, err := r.Calls.Call("pane.send_text", obj("pane_id", pane, "text", "/rewind"), timeout); err != nil {
+		return err
+	}
+	r.Calls.pause(300)
+	if err := send("enter"); err != nil {
+		return err
+	}
+	row, up := "", false
+	for waited := 0; waited < 4_000 && !up; waited += 250 {
+		r.Calls.pause(250)
+		sc, err := screen()
+		if err != nil {
+			return err
+		}
+		row, up = AgySelectedRow(sc)
+	}
+	if !up {
+		return &RPCError{Code: "rewind_failed", Message: "agy's rewind list didn't open"}
+	}
+	if err := send(AgyRewindKeys(back)...); err != nil {
+		return err
+	}
+	r.Calls.pause(300)
+	sc, err := screen()
+	if err != nil {
+		return err
+	}
+	if row, _ = AgySelectedRow(sc); row == "" || !AgyRowMatches(row, text) {
+		if err := send("escape"); err != nil {
+			return err
+		}
+		return &RPCError{Code: "rewind_failed", Message: "agy's rewind list doesn't show that message where expected"}
+	}
+	if err := send("enter"); err != nil {
+		return err
+	}
+	r.Calls.pause(800)
+	// The composer gets the message; agy's own input box stays empty.
+	return send("ctrl+u")
 }
 
 // rewindRoute is POST /api/herdr/rewind {pane_id, message_id, mode?}.
