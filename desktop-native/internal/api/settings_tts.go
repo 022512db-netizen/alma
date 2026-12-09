@@ -59,12 +59,18 @@ func (c *Client) TTSSplit(ctx context.Context, text string) ([]string, error) {
 	return out.Sentences, err
 }
 
-// TTSSynthesize returns one chunk as a base64-encoded WAV.
-func (c *Client) TTSSynthesize(ctx context.Context, text string) (string, error) {
+// TTSSynthesize returns one chunk as a base64-encoded WAV. context, when
+// set, is the whole text the chunk is part of: a cloud voice derives its
+// speaking style from it (electron/speech/style.ts).
+func (c *Client) TTSSynthesize(ctx context.Context, text, context string) (string, error) {
 	var out struct {
 		Audio string `json:"audio"`
 	}
-	err := c.do(ctx, "POST", "/api/tts/speech/synthesize", map[string]string{"text": text}, &out)
+	body := map[string]string{"text": text}
+	if context != "" {
+		body["context"] = context
+	}
+	err := c.do(ctx, "POST", "/api/tts/speech/synthesize", body, &out)
 	return out.Audio, err
 }
 

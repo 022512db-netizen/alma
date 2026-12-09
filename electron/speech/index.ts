@@ -1,13 +1,17 @@
 /**
  * Cloud speech providers for speech input (whisper.provider) and read
- * aloud / voice replies (tts.provider): Deepgram, Soniox, Qwen (DashScope)
- * and Doubao (Volcengine). Their keys live once in settings.speechProviders,
+ * aloud / voice replies (tts.provider): Deepgram, Soniox, Qwen (DashScope),
+ * Doubao (Volcengine) and Xiaomi MiMo. Their keys live once in settings.speechProviders,
  * shared by both directions:
  *
  *   whisper.provider: 'local' (default, on-device Whisper) | a provider id
  *   tts.provider:     a provider id, or anything else for the on-device voice
- *   speechProviders.<id>: { apiKey, appId? (doubao), region? ('cn' | 'intl', dashscope),
- *                           sttModel?, ttsModel?, ttsVoice?, ttsResource? (doubao) }
+ *   speechProviders.<id>: { apiKey, appId? (doubao), region? ('cn' | 'intl', dashscope;
+ *                           'cn' | 'sgp' | 'ams', a MiMo Token Plan key's cluster),
+ *                           sttModel?, ttsModel?, ttsVoice?, ttsResource? (doubao),
+ *                           ttsInstructions? (a speaking style, for the models
+ *                           that take one), ttsAutoInstructions? (derive it
+ *                           from what is read, style.ts) }
  *
  * A provider is used only when picked and its key is set; otherwise every
  * caller keeps the path it had (transcribeCloud / synthesizeCloudWav answer
@@ -15,9 +19,11 @@
  */
 
 import { dominantSpeechLang } from '../tts/sherpa/text-clean';
-import { dashscopeSynthesize, dashscopeTranscribe, DASHSCOPE_TTS_MAX_CHARS } from './dashscope';
+import { dashscopeSynthesize, dashscopeTranscribe, dashscopeTtsTakesInstructions, DASHSCOPE_TTS_MAX_CHARS, DASHSCOPE_TTS_MODEL } from './dashscope';
 import { deepgramSynthesize, deepgramTranscribe, DEEPGRAM_TTS_MAX_CHARS } from './deepgram';
 import { doubaoSynthesize, doubaoTranscribe, DOUBAO_TTS_MAX_CHARS } from './doubao';
+import { mimoSynthesize, mimoTranscribe, MIMO_TTS_MAX_CHARS } from './mimo';
+import { deriveSpeechStyle, type SpeechStyleSmallText } from './style';
 import type { DashscopeSocketOpener } from './dashscope-ws';
 import type { DoubaoSocketOpener } from './doubao-stream';
 import { sonioxSynthesize, sonioxTranscribe, SONIOX_TTS_MAX_CHARS } from './soniox';
@@ -26,7 +32,7 @@ import { concatWavs, pcm16ToWav } from './wav';
 
 export type { SttResult } from './types';
 
-export const SPEECH_PROVIDER_IDS = ['deepgram', 'soniox', 'dashscope', 'doubao'] as const;
+export const SPEECH_PROVIDER_IDS = ['deepgram', 'soniox', 'dashscope', 'doubao', 'mimo'] as const;
 export type SpeechProviderId = (typeof SPEECH_PROVIDER_IDS)[number];
 
 export function isSpeechProviderId(v: unknown): v is SpeechProviderId {
@@ -41,6 +47,8 @@ export interface SpeechProviderSettings {
     ttsModel?: string;
     ttsVoice?: string;
     ttsResource?: string;
+    ttsInstructions?: string;
+    ttsAutoInstructions?: boolean;
 }
 
 export interface ResolvedProvider {
@@ -70,6 +78,8 @@ function resolve(settings: SettingsLike, provider: unknown): ResolvedProvider | 
             ttsModel: str(raw?.ttsModel),
             ttsVoice: str(raw?.ttsVoice),
             ttsResource: str(raw?.ttsResource),
+            ttsInstructions: str(raw?.ttsInstructions),
+            ttsAutoInstructions: raw?.ttsAutoInstructions === true ? true : undefined,
         },
     };
 }
@@ -93,6 +103,8 @@ export interface SpeechDeps {
     doubaoOpen?: DoubaoSocketOpener;
     /** DashScope's WebSockets (tests). */
     dashscopeOpen?: DashscopeSocketOpener;
+    /** The small model a speaking style is derived with (tests; else the registered one). */
+    styleText?: SpeechStyleSmallText;
 }
 
 async function loadSettings(): Promise<SettingsLike> {
@@ -157,6 +169,9 @@ export async function transcribeCloud(audio: Buffer, opts: TranscribeOptions, de
             break;
         case 'doubao':
             out = await doubaoTranscribe(cfg, req, fetch, { open: deps.doubaoOpen });
+            break;
+        case 'mimo':
+            out = await mimoTranscribe(cfg, req, fetch);
             break;
     }
     return { text: out.text, language: primaryLanguage(out.language) };
@@ -265,18 +280,45 @@ const MAX_CHARS: Record<SpeechProviderId, number> = {
     soniox: SONIOX_TTS_MAX_CHARS,
     dashscope: DASHSCOPE_TTS_MAX_CHARS,
     doubao: DOUBAO_TTS_MAX_CHARS,
+    mimo: MIMO_TTS_MAX_CHARS,
 };
+
+/** Whether the provider's read-aloud model takes a style instruction. */
+export function ttsTakesInstructions(p: ResolvedProvider): boolean {
+    if (p.id === 'mimo') return true;
+    if (p.id === 'dashscope') return dashscopeTtsTakesInstructions(p.config.ttsModel || DASHSCOPE_TTS_MODEL);
+    return false;
+}
+
+export interface SynthesizeOptions {
+    /** What the text is part of (the whole message), for a derived speaking style. */
+    context?: string;
+}
+
+/**
+ * The style instruction to read with: derived from the context when the
+ * provider is set to (and a small model answers), else the one configured.
+ */
+async function instructionsFor(p: ResolvedProvider, text: string, opts: SynthesizeOptions, deps: SpeechDeps): Promise<string | undefined> {
+    if (!ttsTakesInstructions(p)) return undefined;
+    if (p.config.ttsAutoInstructions) {
+        const derived = await deriveSpeechStyle(opts.context?.trim() || text, deps.styleText);
+        if (derived) return derived;
+    }
+    return p.config.ttsInstructions;
+}
 
 /**
  * Speak text (already cleaned of markdown) with the read-aloud provider, as
  * one WAV. null when none is picked and keyed; a provider failure throws.
  */
-export async function synthesizeCloudWav(text: string, deps: SpeechDeps = {}): Promise<Buffer | null> {
-    const p = ttsProviderFrom(await settingsOf(deps));
-    if (!p) return null;
+export async function synthesizeCloudWav(text: string, deps: SpeechDeps = {}, opts: SynthesizeOptions = {}): Promise<Buffer | null> {
+    const resolved = ttsProviderFrom(await settingsOf(deps));
+    if (!resolved) return null;
     const fetch = await fetchOf(deps);
-    const parts = splitForProvider(text, MAX_CHARS[p.id]);
+    const parts = splitForProvider(text, MAX_CHARS[resolved.id]);
     if (parts.length === 0) throw new Error('no speakable text');
+    const p: ResolvedProvider = { ...resolved, config: { ...resolved.config, ttsInstructions: await instructionsFor(resolved, text, opts, deps) } };
     const wavs: Buffer[] = [];
     for (const part of parts) {
         switch (p.id) {
@@ -291,6 +333,9 @@ export async function synthesizeCloudWav(text: string, deps: SpeechDeps = {}): P
                 break;
             case 'doubao':
                 wavs.push(await doubaoSynthesize(p.config, part, fetch));
+                break;
+            case 'mimo':
+                wavs.push(await mimoSynthesize(p.config, part, fetch));
                 break;
         }
     }

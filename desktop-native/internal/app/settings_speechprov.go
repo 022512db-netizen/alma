@@ -10,15 +10,17 @@ import (
 )
 
 // Cloud speech providers (electron/speech): Deepgram, Soniox, Qwen
-// (DashScope) and Doubao (Volcengine), for Speech Input (whisper.provider)
-// and Read Aloud (tts.provider). Their keys and options live once in
-// speechProviders.<id>, shared by both pages:
+// (DashScope), Doubao (Volcengine) and Xiaomi MiMo, for Speech Input
+// (whisper.provider) and Read Aloud (tts.provider). Their keys and options
+// live once in speechProviders.<id>, shared by both pages:
 //
-//	{ apiKey, appId (doubao), region (dashscope: cn | intl),
-//	  sttModel, ttsModel, ttsVoice, ttsResource (doubao) }
+//	{ apiKey, appId (doubao), region (dashscope: cn | intl; mimo: cn | sgp | ams),
+//	  sttModel, ttsModel, ttsVoice, ttsResource (doubao),
+//	  ttsInstructions, ttsAutoInstructions (a speaking style) }
 //
-// A page shows the key (and Doubao's App ID); the model, voice and region
-// fold under Advanced, with the server's default as each placeholder.
+// A page shows the key (and Doubao's App ID); the model, voice, region and
+// speaking style fold under Advanced, with the server's default as each
+// placeholder.
 
 type speechProvider struct {
 	id, labelKey, label string
@@ -32,6 +34,47 @@ var speechProviders = []speechProvider{
 	{id: "dashscope", labelKey: "settings.speechProviders.dashscope", label: "Qwen (DashScope)",
 		sttModel: "qwen3-asr-flash", ttsModel: "qwen3-tts-flash", ttsVoice: "Cherry"},
 	{id: "doubao", labelKey: "settings.speechProviders.doubao", label: "Doubao (Volcengine)", ttsVoice: "zh_female_vv_uranus_bigtts"},
+	{id: "mimo", labelKey: "settings.speechProviders.mimo", label: "Xiaomi MiMo",
+		sttModel: "mimo-v2.5-asr", ttsModel: "mimo-v2.5-tts", ttsVoice: "mimo_default"},
+}
+
+// speechDomestic are the providers served from mainland China: listed first
+// when Alma speaks Simplified Chinese (X: @gpt666666).
+var speechDomestic = map[string]bool{"dashscope": true, "doubao": true, "mimo": true}
+
+// speechSimplifiedChinese reports whether the UI language is Simplified
+// Chinese: zh, zh-CN, zh-Hans…, not zh-TW, zh-HK, zh-MO or zh-Hant.
+func speechSimplifiedChinese(tag string) bool {
+	t := strings.ToLower(strings.ReplaceAll(strings.TrimSpace(tag), "_", "-"))
+	if t != "zh" && !strings.HasPrefix(t, "zh-") {
+		return false
+	}
+	for _, trad := range []string{"-tw", "-hk", "-mo", "-hant"} {
+		if strings.Contains(t, trad) {
+			return false
+		}
+	}
+	return true
+}
+
+// speechProvidersFor is the pickers' order: the domestic providers first
+// for Simplified Chinese, the list as it is otherwise.
+func speechProvidersFor(tag string) []speechProvider {
+	if !speechSimplifiedChinese(tag) {
+		return speechProviders
+	}
+	out := make([]speechProvider, 0, len(speechProviders))
+	for _, sp := range speechProviders {
+		if speechDomestic[sp.id] {
+			out = append(out, sp)
+		}
+	}
+	for _, sp := range speechProviders {
+		if !speechDomestic[sp.id] {
+			out = append(out, sp)
+		}
+	}
+	return out
 }
 
 // speechCloudProvider reports whether id names a cloud speech provider.
@@ -56,10 +99,11 @@ func (sp speechProvider) name() string {
 	return i18n.T(sp.labelKey, sp.label)
 }
 
-// speechProviderOpts are the picker's choices: first the on-device one.
+// speechProviderOpts are the picker's choices: first the on-device one,
+// then the providers in the UI language's order.
 func speechProviderOpts(first selOpt) []selOpt {
 	opts := []selOpt{first}
-	for _, sp := range speechProviders {
+	for _, sp := range speechProvidersFor(i18n.Tag()) {
 		opts = append(opts, selOpt{sp.id, sp.name()})
 	}
 	return opts
@@ -112,27 +156,96 @@ var doubaoVoices = []selOpt{
 // doubaoVoiceOpts are the picker's choices: the 2.0 voices, and one set
 // by hand under Advanced (a cloned S_ voice) as itself.
 func doubaoVoiceOpts(cur string) (string, []selOpt) {
-	if cur == "" {
-		cur = doubaoVoices[0].value
-	}
-	for _, o := range doubaoVoices {
-		if o.value == cur {
-			return cur, doubaoVoices
-		}
-	}
-	return cur, append([]selOpt{{cur, cur}}, doubaoVoices...)
+	return speechVoiceOpts(doubaoVoices, cur)
 }
 
-// doubaoVoiceRow picks Read Aloud's Doubao voice; Try the Voice under it
-// speaks with the one picked.
-func (s *settingsWindow) doubaoVoiceRow(c *ui.Context, p *theme.Palette) {
-	path := "speechProviders.doubao.ttsVoice"
-	cur, opts := doubaoVoiceOpts(s.str(path))
-	sRowOf(c.Key("doubao-voice"), p, sRowSpec{title: i18n.T("settings.speechProviders.voice", "Voice"), control: func() {
-		if v, ok := s.rowSelect(c, p, "tts-doubao-voice", cur, opts); ok {
+// mimoVoices are MiMo-V2.5-TTS's voices (mimo.mi.com docs, speech
+// synthesis v2.5), the first the server's default: the model's own, 冰糖
+// on the China cluster and Mia elsewhere.
+var mimoVoices = []selOpt{
+	{"mimo_default", ""}, // labelled at draw time (settings.speechProviders.voiceDefault)
+	{"冰糖", "冰糖"},
+	{"茉莉", "茉莉"},
+	{"苏打", "苏打"},
+	{"白桦", "白桦"},
+	{"Mia", "Mia"},
+	{"Chloe", "Chloe"},
+	{"Milo", "Milo"},
+	{"Dean", "Dean"},
+}
+
+// speechVoiceOpts are a voice picker's choices: the provider's voices, and
+// one set by hand under Advanced as itself.
+func speechVoiceOpts(voices []selOpt, cur string) (string, []selOpt) {
+	if cur == "" {
+		cur = voices[0].value
+	}
+	for _, o := range voices {
+		if o.value == cur {
+			return cur, voices
+		}
+	}
+	return cur, append([]selOpt{{cur, cur}}, voices...)
+}
+
+// speechVoiceRow picks Read Aloud's voice for a provider with a voice list
+// (Doubao, MiMo); Try the Voice under it speaks with the one picked.
+func (s *settingsWindow) speechVoiceRow(c *ui.Context, p *theme.Palette, id string) {
+	voices := doubaoVoices
+	if id == "mimo" {
+		voices = append([]selOpt{{mimoVoices[0].value, i18n.T("settings.speechProviders.voiceDefault", "Default")}}, mimoVoices[1:]...)
+	}
+	path := "speechProviders." + id + ".ttsVoice"
+	cur, opts := speechVoiceOpts(voices, s.str(path))
+	sRowOf(c.Key(id+"-voice"), p, sRowSpec{title: i18n.T("settings.speechProviders.voice", "Voice"), control: func() {
+		if v, ok := s.rowSelect(c, p, "tts-"+id+"-voice", cur, opts); ok {
 			s.set(path, v)
 		}
 	}})
+}
+
+// speechHasVoiceList reports whether Read Aloud picks the provider's voice
+// from a list (the rest take one typed under Advanced).
+func speechHasVoiceList(id string) bool { return id == "doubao" || id == "mimo" }
+
+// dashscopeTakesInstructions mirrors electron/speech/dashscope.ts
+// dashscopeTtsTakesInstructions: the Qwen read-aloud models that take a
+// speaking style.
+func dashscopeTakesInstructions(model string) bool {
+	m := strings.ToLower(strings.TrimSpace(model))
+	if strings.HasPrefix(m, "qwen3-tts-instruct") {
+		return true
+	}
+	rest, ok := strings.CutPrefix(m, "qwen-audio-")
+	return ok && rest != "" && rest[0] >= '0' && rest[0] <= '9' && strings.Contains(rest, "-tts")
+}
+
+// speechTakesInstructions reports whether the provider's read-aloud model
+// (as set, or the default) takes a speaking style.
+func (s *settingsWindow) speechTakesInstructions(sp speechProvider) bool {
+	switch sp.id {
+	case "mimo":
+		return true
+	case "dashscope":
+		model := strings.TrimSpace(s.str("speechProviders.dashscope.ttsModel"))
+		if model == "" {
+			model = sp.ttsModel
+		}
+		return dashscopeTakesInstructions(model)
+	}
+	return false
+}
+
+// ttsAutoStyle reports whether read aloud goes to a cloud provider set to
+// derive its speaking style from the text (the server decides whether the
+// model takes one).
+func (a *App) ttsAutoStyle() bool {
+	id, _ := a.settingAt("tts.provider").(string)
+	if !speechCloudProvider(id) {
+		return false
+	}
+	on, _ := a.settingAt("speechProviders." + id + ".ttsAutoInstructions").(bool)
+	return on
 }
 
 // speechAdvanced is the page's Advanced fold for the provider: the model
@@ -161,8 +274,35 @@ func (s *settingsWindow) speechAdvanced(c *ui.Context, p *theme.Palette, page st
 		if tts && sp.ttsVoice != "" {
 			s.speechField(c, p, T("settings.speechProviders.voice", "Voice"), prefix+".ttsVoice", sp.ttsVoice, false)
 		}
+		if tts && s.speechTakesInstructions(sp) {
+			s.speechField(c, p, T("settings.speechProviders.style", "Speaking Style"), prefix+".ttsInstructions", T("settings.speechProviders.stylePlaceholder", "e.g. Warm and calm, unhurried"), false)
+			title := T("settings.speechProviders.autoStyle", "Match Style to the Text")
+			sRowOf(c.Key("auto-style"), p, sRowSpec{title: title, control: func() {
+				on := s.on(prefix + ".ttsAutoInstructions")
+				if sSwitch(c, p, title, on) {
+					s.set(prefix+".ttsAutoInstructions", !on)
+				}
+			}})
+		}
 		if tts && sp.id == "doubao" {
 			s.speechField(c, p, T("settings.speechProviders.resource", "Resource ID"), prefix+".ttsResource", T("settings.speechProviders.auto", "Auto"), false)
+		}
+		if sp.id == "mimo" {
+			region := s.str(prefix + ".region")
+			if region != "sgp" && region != "ams" {
+				region = "cn"
+			}
+			sRowOf(c.Key("region"), p, sRowSpec{title: T("settings.speechProviders.region", "Region"),
+				desc: T("settings.speechProviders.tokenPlanRegion", "Token Plan keys only"),
+				control: func() {
+					if v, ok := s.rowSelect(c, p, page+"-mimo-region", region, []selOpt{
+						{"cn", T("settings.speechProviders.regionChina", "China")},
+						{"sgp", T("settings.speechProviders.regionSingapore", "Singapore")},
+						{"ams", T("settings.speechProviders.regionEurope", "Europe")},
+					}); ok {
+						s.set(prefix+".region", v)
+					}
+				}})
 		}
 		if sp.id == "dashscope" {
 			region := s.str(prefix + ".region")

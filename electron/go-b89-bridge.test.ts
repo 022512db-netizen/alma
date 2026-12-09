@@ -17,9 +17,9 @@ describe('tts speech runtime ops in go mode (B89)', () => {
         activeEngine: () => null,
         running: id => id === 'cosyvoice2',
         installState: id => (id === installing ? { phase: 'downloading' } : null),
-        synthesize: async text => {
+        synthesize: async (text, context) => {
             if (text === 'boom') throw new Error('worker died');
-            return `b64:${text}`;
+            return context ? `b64:${text}|${context}` : `b64:${text}`;
         },
         textToSpeech: async text => {
             if (text === 'cloud') throw new Error('Deepgram: HTTP 400 INVALID_MODEL: no such model');
@@ -85,6 +85,9 @@ describe('tts speech runtime ops in go mode (B89)', () => {
 
     it('synthesizes, generates and prewarms, turning throws into answers', async () => {
         expect(await json({ op: 'synthesize', text: 'hi' })).toEqual({ audio: 'b64:hi' });
+        // The whole message, for a speaking style matched to it.
+        expect(await json({ op: 'synthesize', text: 'hi', context: 'hi there' })).toEqual({ audio: 'b64:hi|hi there' });
+        expect(await json({ op: 'synthesize', text: 'hi', context: 5 })).toEqual({ audio: 'b64:hi' });
         expect(await json({ op: 'synthesize', text: 'boom' })).toEqual({ error: 'worker died' });
         expect(await json({ op: 'generate', text: 'hi' })).toEqual({ audio: Buffer.from('wav:hi').toString('base64') });
         expect(await json({ op: 'generate', text: 'none' })).toEqual({ audio: null });

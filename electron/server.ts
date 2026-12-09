@@ -164,6 +164,7 @@ import { shouldSendVoiceSmart, textToSpeech } from './channels/tts-utils';
 import { channelReasoningEffort } from './channels/channel-effort';
 import * as sherpaTts from './tts/sherpa/engine';
 import { testSpeechInput, transcribeCloud, type SpeechProviderSettings } from './speech';
+import { initSpeechStyleClerk } from './speech/style';
 import { MLX_ENGINES, MLX_ENGINE_IDS, engineInstalled, engineOverride, isMlxEngineId, mlxSupported } from './tts/mlx/engines';
 import { cancelInstall, installEngine, installState, removeEngine } from './tts/mlx/install';
 import { configuredEngine, installEnv } from './tts/mlx/runtime';
@@ -8578,12 +8579,13 @@ export class APIServer {
         // Synthesize one chunk -> base64 WAV. Lazily downloads the model on first use.
         this.app.post('/api/tts/speech/synthesize', async (req, res) => {
             try {
-                const { text } = req.body ?? {};
+                const { text, context } = req.body ?? {};
                 if (typeof text !== 'string' || text.trim() === '') {
                     res.status(400).json({ error: 'text is required' });
                     return;
                 }
-                const audio = await sherpaTts.synthesizeSpeech(text);
+                // context: the whole message a sentence is part of (a cloud voice's derived style).
+                const audio = await sherpaTts.synthesizeSpeech(text, typeof context === 'string' ? context : undefined);
                 res.json({ audio });
             } catch (error: unknown) {
                 res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
@@ -9940,6 +9942,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 }
             };
             initThreadBriefClerk(briefSmallText);
+            initSpeechStyleClerk(briefSmallText);
             initProjectSuggestionClerk(briefSmallText);
             initProjectAffinityHook(evaluateProjectAffinity);
             registerThreadBriefRoutes(this.app, { broadcast: (type, data) => this.broadcastThreadSync(type, data) });
@@ -19867,7 +19870,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             activeEngine: () => sherpaTts.speechRuntime().activeEngine(),
             running: id => sherpaTts.speechRuntime().running(id),
             installState: id => installState(id),
-            synthesize: text => sherpaTts.synthesizeSpeech(text),
+            synthesize: (text, context) => sherpaTts.synthesizeSpeech(text, context),
             textToSpeech: text => textToSpeech(text, { throwErrors: true }),
             prewarm: text => sherpaTts.prewarm(text),
             ensureModel: lang => sherpaTts.ensureModel(lang),

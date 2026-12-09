@@ -3,6 +3,7 @@ import { audioMimeType, cloudTtsReady, splitForProvider, sttProviderFrom, synthe
 import { concatWavs, parseWav, pcm16ToWav } from './wav';
 import { bodyJson, fakeSocketOpener, jsonReply, mockFetch, wavFixture } from './testutil';
 import type { DoubaoSocket } from './doubao-stream';
+import { resetSpeechStyleCache } from './style';
 
 const audio = Buffer.from('OggS');
 
@@ -25,6 +26,15 @@ describe('provider settings', () => {
 });
 
 describe('transcribeCloud', () => {
+    it('transcribes with Xiaomi MiMo', async () => {
+        const settings = () => ({ whisper: { provider: 'mimo', language: 'en' }, speechProviders: { mimo: { apiKey: 'sk-k' } } });
+        const f = mockFetch([jsonReply({ choices: [{ message: { content: 'hello' } }] })]);
+        const wav = pcm16ToWav(Buffer.alloc(3200), 16000);
+        expect(await transcribeCloud(wav, { mimeType: 'audio/wav', fileName: 'v.wav' }, { settings, fetch: f })).toEqual({ text: 'hello', language: 'en' });
+        expect(f.calls[0].url).toBe('https://api.xiaomimimo.com/v1/chat/completions');
+        expect(bodyJson(f.calls[0])).toMatchObject({ model: 'mimo-v2.5-asr', asr_options: { language: 'en' } });
+    });
+
     it('answers null when no provider is picked, without fetching', async () => {
         const f = mockFetch([]);
         expect(await transcribeCloud(audio, { mimeType: 'audio/ogg', fileName: 'v.ogg' }, { settings: () => ({ whisper: { provider: 'local' } }), fetch: f })).toBeNull();
@@ -73,6 +83,51 @@ describe('synthesizeCloudWav', () => {
         const out = await synthesizeCloudWav('你好', { settings, fetch: mockFetch([]), dashscopeOpen });
         expect(parseWav(out!).data.length).toBe(240);
         expect(dashscopeOpen.opened[0].sock.events[0].payload.parameters.voice).toBe('longanyang');
+    });
+
+    // X: @gpt666666 — Xiaomi MiMo, with a speaking style typed in or matched to the message.
+    it('reads with Xiaomi MiMo in the style set, or one matched to the whole message', async () => {
+        resetSpeechStyleCache();
+        const mimoReply = () => jsonReply({ choices: [{ message: { audio: { data: wavFixture(2).toString('base64') } } }] });
+        const f = mockFetch([mimoReply(), mimoReply(), mimoReply()]);
+        const base = { apiKey: 'tp-k', region: 'sgp', ttsVoice: 'Mia', ttsInstructions: 'Calm' };
+        let settings = () => ({ tts: { provider: 'mimo' }, speechProviders: { mimo: base } });
+        const asked: string[] = [];
+        const styleText = async (_s: string, prompt: string) => {
+            asked.push(prompt);
+            return 'Cheerful, quick';
+        };
+        await synthesizeCloudWav('Hello there.', { settings, fetch: f, styleText }, { context: 'Hello there. Great news!' });
+        expect(f.calls[0].url).toBe('https://token-plan-sgp.xiaomimimo.com/v1/chat/completions');
+        expect(bodyJson(f.calls[0]).messages).toEqual([
+            { role: 'user', content: 'Calm' },
+            { role: 'assistant', content: 'Hello there.' },
+        ]);
+        expect(asked).toEqual([]);
+        settings = () => ({ tts: { provider: 'mimo' }, speechProviders: { mimo: { ...base, ttsAutoInstructions: true } } });
+        await synthesizeCloudWav('Hello there.', { settings, fetch: f, styleText }, { context: 'Hello there. Great news!' });
+        await synthesizeCloudWav('Great news!', { settings, fetch: f, styleText }, { context: 'Hello there. Great news!' });
+        expect(asked).toEqual(['Hello there. Great news!']);
+        expect(bodyJson(f.calls[1]).messages[0]).toEqual({ role: 'user', content: 'Cheerful, quick' });
+        expect(bodyJson(f.calls[2]).messages[0]).toEqual({ role: 'user', content: 'Cheerful, quick' });
+    });
+
+    it('falls back to the style set when none is matched, and asks for none where the model takes none', async () => {
+        resetSpeechStyleCache();
+        const ok = () => [jsonReply({ output: { audio: { url: 'https://oss/x.wav' } } }), new Response(new Uint8Array(wavFixture(2)))];
+        const f = mockFetch([...ok(), ...ok()]);
+        let asked = 0;
+        const styleText = async () => {
+            asked++;
+            return null;
+        };
+        const cfg = { apiKey: 'k', ttsModel: 'qwen-audio-3.1-tts-next', ttsInstructions: '一位女性温柔地说', ttsAutoInstructions: true };
+        await synthesizeCloudWav('晚安。', { settings: () => ({ tts: { provider: 'dashscope' }, speechProviders: { dashscope: cfg } }), fetch: f, styleText });
+        expect(bodyJson(f.calls[0]).input.text_prompt).toBe('一位女性温柔地说：“晚安。”');
+        expect(asked).toBe(1);
+        await synthesizeCloudWav('晚安。', { settings: () => ({ tts: { provider: 'dashscope' }, speechProviders: { dashscope: { ...cfg, ttsModel: 'qwen3-tts-flash' } } }), fetch: f, styleText });
+        expect(bodyJson(f.calls[2])).toEqual({ model: 'qwen3-tts-flash', input: { text: '晚安。', voice: 'Cherry' } });
+        expect(asked).toBe(1);
     });
 
     it('answers null for the on-device voice', async () => {

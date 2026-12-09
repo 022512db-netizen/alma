@@ -218,6 +218,12 @@ func (a *App) ttsToggleSpeak(st *ttsState, id, text string) {
 		st.mu.Unlock()
 		a.update(func() {})
 	}
+	// A cloud voice set to derive its speaking style hears the whole text
+	// with each sentence (settings_speechprov.go, ttsAutoInstructions).
+	styleContext := ""
+	if a.ttsAutoStyle() {
+		styleContext = text
+	}
 	go func() {
 		sentences, err := a.client.TTSSplit(a.ctx, text)
 		if !alive() {
@@ -241,7 +247,7 @@ func (a *App) ttsToggleSpeak(st *ttsState, id, text string) {
 			pending[i] = ch
 			go func(s string) {
 				var r result
-				if b64, err := a.client.TTSSynthesize(a.ctx, s); err == nil {
+				if b64, err := a.client.TTSSynthesize(a.ctx, s, styleContext); err == nil {
 					r.pcm, r.rate, r.ch, r.ok = z2TtsDecode(b64)
 				}
 				ch <- r

@@ -3122,7 +3122,16 @@
             "connected": "Connected",
             "testRecognition": "Test Recognition",
             "test": "Test",
-            "heardNothing": "Connected, but nothing was recognized"
+            "heardNothing": "Connected, but nothing was recognized",
+            "mimo": "Xiaomi MiMo",
+            "voiceDefault": "Default",
+            "style": "Speaking Style",
+            "stylePlaceholder": "e.g. Warm and calm, unhurried",
+            "autoStyle": "Match Style to the Text",
+            "tokenPlanRegion": "Token Plan keys only",
+            "regionChina": "China",
+            "regionSingapore": "Singapore",
+            "regionEurope": "Europe"
         },
         "chatUi": {
             "enableStreamingSoundEffects": "Enable streaming sound effects",

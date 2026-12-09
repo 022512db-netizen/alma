@@ -3,6 +3,8 @@ package app
 import (
 	"strings"
 	"testing"
+
+	"github.com/yetone/alma/desktop-native/internal/i18n"
 )
 
 // TestSpeechProviderPick: picking a cloud Read Aloud provider keeps the
@@ -87,5 +89,86 @@ func TestDoubaoVoiceOpts(t *testing.T) {
 			t.Errorf("voice %q: repeated or not a 2.0 voice", o.value)
 		}
 		seen[o.value] = true
+	}
+}
+
+// In Simplified Chinese the providers served from mainland China come
+// first (X: @gpt666666); every other language keeps the list's order.
+func TestSpeechProvidersOrder(t *testing.T) {
+	ids := func(tag string) string {
+		var out []string
+		for _, sp := range speechProvidersFor(tag) {
+			out = append(out, sp.id)
+		}
+		return strings.Join(out, ",")
+	}
+	const intl = "deepgram,soniox,dashscope,doubao,mimo"
+	const zh = "dashscope,doubao,mimo,deepgram,soniox"
+	for tag, want := range map[string]string{
+		"en": intl, "en-US": intl, "ja": intl, "": intl,
+		"zh": zh, "zh-CN": zh, "zh_CN": zh, "zh-Hans": zh, "zh-Hans-CN": zh, "ZH-cn": zh,
+		"zh-TW": intl, "zh-HK": intl, "zh-Hant": intl, "zh-Hant-TW": intl, "zh-MO": intl,
+	} {
+		if got := ids(tag); got != want {
+			t.Errorf("order for %q = %s, want %s", tag, got, want)
+		}
+	}
+	prev := i18n.Tag()
+	defer i18n.SetLanguage(prev)
+	i18n.SetLanguage("zh-CN")
+	opts := speechProviderOpts(selOpt{"local", "On-device Whisper"})
+	if opts[0].value != "local" || opts[1].value != "dashscope" || opts[3].label != "小米 MiMo" || opts[4].value != "deepgram" {
+		t.Errorf("zh picker: %v", opts)
+	}
+	i18n.SetLanguage("en")
+	if opts := speechProviderOpts(selOpt{"", "On-device"}); opts[1].value != "deepgram" || opts[5].label != "Xiaomi MiMo" {
+		t.Errorf("en picker: %v", opts)
+	}
+}
+
+// MiMo's voices: nothing set is the model's own default; a voice typed
+// under Advanced stays a choice of its own.
+func TestMimoVoiceOpts(t *testing.T) {
+	if sp, _ := speechProviderByID("mimo"); sp.ttsVoice != mimoVoices[0].value || sp.ttsModel != "mimo-v2.5-tts" || sp.sttModel != "mimo-v2.5-asr" {
+		t.Fatalf("mimo provider: %+v", sp)
+	}
+	if cur, opts := speechVoiceOpts(mimoVoices, ""); cur != "mimo_default" || len(opts) != len(mimoVoices) {
+		t.Errorf("unset: %q, %d", cur, len(opts))
+	}
+	if cur, opts := speechVoiceOpts(mimoVoices, "custom"); cur != "custom" || opts[0].value != "custom" {
+		t.Errorf("custom: %q, %v", cur, opts[0])
+	}
+	if !speechHasVoiceList("mimo") || !speechHasVoiceList("doubao") || speechHasVoiceList("dashscope") {
+		t.Error("voice lists")
+	}
+}
+
+// The speaking style shows for the read-aloud models that take one.
+func TestSpeechTakesInstructions(t *testing.T) {
+	mimo, _ := speechProviderByID("mimo")
+	ds, _ := speechProviderByID("dashscope")
+	dg, _ := speechProviderByID("deepgram")
+	s := &settingsWindow{}
+	s.begin(map[string]any{})
+	if !s.speechTakesInstructions(mimo) || s.speechTakesInstructions(ds) || s.speechTakesInstructions(dg) {
+		t.Error("defaults: only MiMo takes a style")
+	}
+	for model, want := range map[string]bool{
+		"qwen-audio-3.1-tts-next": true, "qwen3-tts-instruct-flash": true, "qwen3-tts-instruct-flash-realtime": true,
+		"qwen-audio-3.1-tts-plus": true, "qwen-audio-3.0-tts-flash": true,
+		"qwen3-tts-flash": false, "qwen3-tts-flash-realtime": false, "qwen-audio-3.1-asr-flash": false, "cosyvoice-v3.5-plus": false,
+	} {
+		s.begin(map[string]any{"speechProviders": map[string]any{"dashscope": map[string]any{"ttsModel": model}}})
+		if got := s.speechTakesInstructions(ds); got != want {
+			t.Errorf("%s takes a style = %v, want %v", model, got, want)
+		}
+	}
+	a := &App{settingsTree: map[string]any{"tts": map[string]any{"provider": "mimo"}, "speechProviders": map[string]any{"mimo": map[string]any{"ttsAutoInstructions": true}}}}
+	if !a.ttsAutoStyle() {
+		t.Error("auto style on for mimo")
+	}
+	a = &App{settingsTree: map[string]any{"tts": map[string]any{"provider": "openai"}, "speechProviders": map[string]any{"openai": map[string]any{"ttsAutoInstructions": true}}}}
+	if a.ttsAutoStyle() {
+		t.Error("auto style for an on-device provider")
 	}
 }

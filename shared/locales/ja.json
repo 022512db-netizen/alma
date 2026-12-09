@@ -3074,7 +3074,16 @@
             "connected": "接続しました",
             "testRecognition": "認識テスト",
             "test": "テスト",
-            "heardNothing": "接続しましたが、何も認識されませんでした"
+            "heardNothing": "接続しましたが、何も認識されませんでした",
+            "mimo": "Xiaomi MiMo",
+            "voiceDefault": "デフォルト",
+            "style": "話し方",
+            "stylePlaceholder": "例：穏やかで温かく、ゆっくりと",
+            "autoStyle": "文章に合わせて話し方を決める",
+            "tokenPlanRegion": "Token Plan のキーのみ",
+            "regionChina": "中国",
+            "regionSingapore": "シンガポール",
+            "regionEurope": "ヨーロッパ"
         },
         "chatUi": {
             "enableStreamingSoundEffects": "ストリーミング効果音を有効化",

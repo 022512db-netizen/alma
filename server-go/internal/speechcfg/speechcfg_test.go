@@ -15,6 +15,7 @@ func TestCloudSTT(t *testing.T) {
 		`{"whisper":{"provider":"deepgram"},"speechProviders":{"deepgram":{"apiKey":" "}}}`:         "",
 		`{"whisper":{"provider":"deepgram"},"speechProviders":{"deepgram":{"apiKey":"k"}}}`:         "deepgram",
 		`{"whisper":{"provider":"doubao"},"speechProviders":{"doubao":{"apiKey":"t","appId":"1"}}}`: "doubao",
+		`{"whisper":{"provider":"mimo"},"speechProviders":{"mimo":{"apiKey":"sk-m"}}}`:             "mimo",
 	}
 	for in, want := range cases {
 		v, err := jsonx.Parse([]byte(in))

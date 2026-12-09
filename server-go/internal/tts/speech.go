@@ -53,6 +53,11 @@ func (s *Service) synthesize(w http.ResponseWriter, r *http.Request, raw []byte,
 	}
 	args := jsonx.NewObject()
 	args.Set("text", text)
+	// The whole message the chunk is part of, for a cloud voice's derived
+	// speaking style (electron/speech/style.ts).
+	if c, ok := b.Val("context").(string); ok {
+		args.Set("context", c)
+	}
 	o, err := s.Node(r.Context(), "synthesize", args)
 	if err != nil {
 		if canceled(r) {

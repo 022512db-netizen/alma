@@ -6,7 +6,7 @@
 //
 // 'paths'        {}       → {resources, appPath, sherpa}
 // 'runtime'      {}       → {active, running: {id: bool}, installing: {id: state|null}}
-// 'synthesize'   {text}   → {audio} | {error}
+// 'synthesize'   {text, context?} → {audio} | {error}
 // 'generate'     {text}   → {audio: base64|null} | {error}
 // 'prewarm'      {text}   → {ok}
 // 'ensure-model' {lang}   → {ok: true} | {error}
@@ -26,7 +26,7 @@ export interface B89Deps {
     activeEngine: () => string | null;
     running: (id: EngineId) => boolean;
     installState: (id: EngineId) => unknown;
-    synthesize: (text: string) => Promise<string>;
+    synthesize: (text: string, context?: string) => Promise<string>;
     textToSpeech: (text: string) => Promise<Buffer | null>;
     prewarm: (text: string) => void;
     ensureModel: (lang: 'zh' | 'en') => Promise<void>;
@@ -41,7 +41,7 @@ const isEngine = (v: unknown): v is EngineId => typeof v === 'string' && (B89_EN
 export function registerB89GoBridge(app: express.Express, authorized: (req: express.Request) => boolean, deps: B89Deps): void {
     app.post('/__alma_go/tts', async (req, res) => {
         if (!authorized(req)) return res.status(403).end();
-        const { op, text, lang, engine } = (req.body ?? {}) as Record<string, unknown>;
+        const { op, text, lang, engine, context } = (req.body ?? {}) as Record<string, unknown>;
         const needsText = op === 'synthesize' || op === 'generate' || op === 'prewarm';
         if (needsText && typeof text !== 'string') return res.status(400).end();
         if ((op === 'install' || op === 'cancel' || op === 'release') && !isEngine(engine)) return res.status(400).end();
@@ -59,7 +59,7 @@ export function registerB89GoBridge(app: express.Express, authorized: (req: expr
             }
             case 'synthesize':
                 try {
-                    return res.json({ audio: await deps.synthesize(text as string) });
+                    return res.json({ audio: await deps.synthesize(text as string, typeof context === 'string' ? context : undefined) });
                 } catch (e) {
                     return res.json({ error: message(e) });
                 }

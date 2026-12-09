@@ -3121,7 +3121,16 @@
             "connected": "已连接",
             "testRecognition": "测试识别",
             "test": "测试",
-            "heardNothing": "已连接，但没有识别出内容"
+            "heardNothing": "已连接，但没有识别出内容",
+            "mimo": "小米 MiMo",
+            "voiceDefault": "默认",
+            "style": "说话风格",
+            "stylePlaceholder": "例如：温暖平静，语速舒缓",
+            "autoStyle": "按内容生成风格",
+            "tokenPlanRegion": "仅用于 Token Plan 的 Key",
+            "regionChina": "中国",
+            "regionSingapore": "新加坡",
+            "regionEurope": "欧洲"
         },
         "chatUi": {
             "enableStreamingSoundEffects": "启用流式音效",
