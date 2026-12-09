@@ -24213,3 +24213,19 @@ Node's. Kill switch ALMA_NODE_GEN_LAZY_LEADS=1.
 Next: the other launch wake in that log, the MCP OAuth bridge
 (nodebridge.MCPOAuth.Prepare from connectRemote); then the board and swarm
 services and leads in Go.
+
+## G156: GET /api/lead/links while Node is idle (server)
+
+The desktop polls lead/links every second for the conversation on screen;
+in the 0.4.2108 run it was 1616 of Node's requests, and with lead/all
+answered in Go (G155) it would be the next to wake Node. For a ref that
+is no lead, led by no unarchived child and in no handoff, links(q) is a
+fixed body (`lead:null, children:[], ledBy:null, handoffFrom:null,
+handoffTo:[]`) with Node's etag, sha1(JSON.stringify(body))[:16], and
+`{unchanged:true}` for a matching etag. `leadStoreIdle` (g155) now reads
+leads.json the way load() does, handoffs included, and both lead/all and
+lead/links use it. A lead, a led chat, a handoff, a ref parseRef refuses
+(Node's 400), or a store Node throws on stays with Node.
+
+Next: board and swarm writes, then leads' own reads (lead titles need
+thread titles and live states).
