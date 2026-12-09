@@ -645,6 +645,8 @@ func (a *App) provACPFields(c *ui.Context, p *theme.Palette, st *provState, prov
 	case "agy":
 		ui.Text(c.Key("agy"), provT("settings.providersUi.runAgyAcpLoginHint")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Wrap()
 	case "commandcode":
+		// Its own key, passed as COMMAND_CODE_API_KEY in place of `cmd login` (Discord: ndemonctur).
+		a.provAPIKeyField(c, p, st, prov, "")
 		ui.Text(c.Key("commandcode"), provT("settings.providersUi.runCommandCodeLoginHint")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Wrap()
 	case "agy-acp":
 		// The community adapter drives agy's TUI — what Google's FAQ warns about.

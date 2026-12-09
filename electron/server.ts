@@ -315,7 +315,7 @@ import { acpMappedModelIds, resolveAcpProxyModel } from './acp-proxy-model';
 import { acpReplayBudgetBytes, acpReplayBudgetTokens, boundAcpReplayMessages } from './acp-replay-budget';
 import type { LanguageModelV3 } from '@ai-sdk/provider';
 import { lazyLanguageModelV3 } from './lazy-language-model';
-import { resolveAcpLaunch, buildAcpEnv, getAcpInstallHint, acpInitTimeoutMs, purgeAcpNpxCache, codexAcpAuthMethodId, isAgyCommand } from './acp-launch';
+import { resolveAcpLaunch, buildAcpEnv, getAcpInstallHint, acpInitTimeoutMs, purgeAcpNpxCache, codexAcpAuthMethodId, isAgyCommand, acpAgentKeyEnv } from './acp-launch';
 import { AcpAgentSpawnError, acpErrorMessage, acpStartupFailureText, acpStreamError, watchAcpAgentExit } from './acp-startup-error';
 import { claudeCodeExecutableOverrides } from './acp-claude-executable';
 import { disposeAcpProvider } from './acp-dispose';
@@ -12800,6 +12800,11 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                             // Other ACP agents: pass configured authMethodId
                             (acpDiscoverOptions as unknown as Record<string, unknown>).authMethodId = provider.acpAuthMethodId;
                         }
+                        const agentKeyEnv = acpAgentKeyEnv(provider.acpCommand, provider.apiKey);
+                        if (agentKeyEnv) {
+                            const o = acpDiscoverOptions as unknown as Record<string, unknown>;
+                            o.env = { ...((o.env as Record<string, string>) ?? {}), ...agentKeyEnv };
+                        }
                         // Zed's auth ids → the adapter's own (@agentclientprotocol/codex-acp).
                         const discoverOpts = acpDiscoverOptions as unknown as Record<string, unknown>;
                         discoverOpts.authMethodId = codexAcpAuthMethodId(
@@ -13417,6 +13422,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             // Use the configured auth method
             authMethodId = provider.acpAuthMethodId || undefined;
         }
+        // An agent's own key, pasted on the provider (Command Code).
+        apiProviderEnv ??= acpAgentKeyEnv(provider.acpCommand, provider.apiKey);
 
         // Determine the actual target model for the linked provider
         // For Claude Code ACP with OpenAI-compatible providers, use model mapping

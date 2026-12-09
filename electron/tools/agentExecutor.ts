@@ -47,6 +47,7 @@ import { databaseService, type MCPServer, type Provider } from '../database-sqli
 import { agentTracingService } from '../services/agentTracingService';
 import { acpSessionManager, type ACPSessionConfig } from '../acp-session-manager';
 import { resolveAcpSpawn } from '../acp-utils';
+import { acpAgentKeyEnv } from '../acp-launch';
 import { resolveSpawnableCommand } from '../windows-spawn-utils';
 import { buildClaudeCodeAgentEnv } from './agentSpawnEnv';
 import { getShellInfo, isPwsh } from '../shellDetector';
@@ -357,6 +358,8 @@ async function buildACPConfigForProvider(provider: Provider, modelId: string, re
     }
 
     const authMethodId = apiProviderEnv ? (provider.acpCommand === 'codex-acp' ? 'openai-api-key' : undefined) : provider.acpAuthMethodId || undefined;
+    // An agent's own key, pasted on the provider (Command Code).
+    apiProviderEnv ??= acpAgentKeyEnv(provider.acpCommand, provider.apiKey);
 
     const resolvedSpawn = resolveAcpSpawn(provider.acpCommand, provider.acpArgs || []);
     return {

@@ -438,6 +438,19 @@ function isCommandOnPathUncached(binName: string): boolean {
 }
 
 /**
+ * The env an agent reads its own API key from, for a key pasted on the ACP
+ * provider itself: Command Code takes COMMAND_CODE_API_KEY over its
+ * `cmd login` (Discord: ndemonctur). undefined for an agent without one, or
+ * no key.
+ */
+export function acpAgentKeyEnv(acpCommand: string | undefined, apiKey: string | undefined): Record<string, string> | undefined {
+    const key = apiKey?.trim();
+    if (!key) return undefined;
+    if (acpCommand === 'commandcode') return { COMMAND_CODE_API_KEY: key };
+    return undefined;
+}
+
+/**
  * Resolve an ACP `command` + `args` into a directly-spawnable launch, mirroring
  * Lody's precedence:
  *   1. absolute path            → run as-is

@@ -3523,7 +3523,7 @@
             "runClaudeLoginHint": "Run `claude login` to authenticate with Anthropic directly",
             "runAgyLoginHint": "Run `agy` once in a terminal and sign in with Google (Antigravity CLI: https://antigravity.google/cli). Alma launches the agy-acp adapter, which reuses that login.",
             "runAgyAcpLoginHint": "Run `agy` once in a terminal and sign in with Google (Antigravity CLI 1.5.1+: https://antigravity.google/cli). Alma runs `agy acp`, which reuses that login.",
-            "runCommandCodeLoginHint": "Run `cmd login` once in a terminal to sign in to Command Code (npm install -g command-code). Alma runs `commandcode acp`, which reuses that login.",
+            "runCommandCodeLoginHint": "Paste a Command Code API key, or leave it empty and run `cmd login` once in a terminal (npm install -g command-code). Alma runs `commandcode acp` with the key as COMMAND_CODE_API_KEY, else with that login.",
             "agyTermsCaveat": "Google's FAQ states that driving Antigravity through third-party tools may violate its Terms of Service. Use at your own risk.",
             "noCompatibleProvidersAnthropic": "No compatible providers configured. Add any provider (Anthropic, OpenAI, DeepSeek, OpenRouter, etc.) first.",
             "modelMapping": "Model Mapping",

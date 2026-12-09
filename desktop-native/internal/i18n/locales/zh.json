@@ -3522,7 +3522,7 @@
             "runClaudeLoginHint": "运行 `claude login` 直接向 Anthropic 认证",
             "runAgyLoginHint": "请先在终端运行一次 `agy` 并用 Google 账号登录（Antigravity CLI：https://antigravity.google/cli）。Alma 启动的 agy-acp 适配器会复用该登录。",
             "runAgyAcpLoginHint": "请先在终端运行一次 `agy` 并用 Google 账号登录（Antigravity CLI 1.5.1+：https://antigravity.google/cli）。Alma 启动的 `agy acp` 会复用该登录。",
-            "runCommandCodeLoginHint": "请先在终端运行一次 `cmd login` 登录 Command Code（npm install -g command-code）。Alma 启动的 `commandcode acp` 会复用该登录。",
+            "runCommandCodeLoginHint": "填 Command Code 的 API Key；或留空，在终端运行一次 `cmd login` 登录（npm install -g command-code）。Alma 启动 `commandcode acp` 时会把 Key 作为 COMMAND_CODE_API_KEY 传入，没填就复用该登录。",
             "agyTermsCaveat": "Google FAQ 声明通过第三方工具使用 Antigravity 可能违反其服务条款，请自行承担风险。",
             "noCompatibleProvidersAnthropic": "未配置兼容的服务商。请先添加任一服务商（Anthropic、OpenAI、DeepSeek、OpenRouter 等）。",
             "modelMapping": "模型映射",

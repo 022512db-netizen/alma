@@ -3475,7 +3475,7 @@
             "runClaudeLoginHint": "`claude login` を実行して Anthropic に直接認証",
             "runAgyLoginHint": "ターミナルで一度 `agy` を実行し、Google アカウントでサインインしてください（Antigravity CLI：https://antigravity.google/cli）。Alma が起動する agy-acp アダプターはそのログインを再利用します。",
             "runAgyAcpLoginHint": "ターミナルで一度 `agy` を実行し、Google アカウントでサインインしてください（Antigravity CLI 1.5.1 以降：https://antigravity.google/cli）。Alma が起動する `agy acp` はそのログインを再利用します。",
-            "runCommandCodeLoginHint": "ターミナルで一度 `cmd login` を実行して Command Code にサインインしてください（npm install -g command-code）。Alma が起動する `commandcode acp` はそのログインを再利用します。",
+            "runCommandCodeLoginHint": "Command Code の API キーを入力するか、空のままターミナルで一度 `cmd login` を実行してください（npm install -g command-code）。Alma は `commandcode acp` をキーがあれば COMMAND_CODE_API_KEY 付きで、なければそのログインで起動します。",
             "agyTermsCaveat": "Google の FAQ では、サードパーティツール経由で Antigravity を利用すると利用規約に違反する可能性があるとされています。自己責任でご利用ください。",
             "noCompatibleProvidersAnthropic": "互換プロバイダーが未設定です。先にプロバイダー（Anthropic、OpenAI、DeepSeek、OpenRouter など）を追加してください。",
             "modelMapping": "モデルマッピング",
