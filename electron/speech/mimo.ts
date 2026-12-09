@@ -114,13 +114,30 @@ export async function mimoTranscribe(cfg: MimoConfig, req: SttRequest, fetchFn: 
     return { text: (json.choices?.[0]?.message?.content ?? '').trim(), language: language ?? null };
 }
 
+/** A style short enough to be a tag: a few words, like 温柔、慢一点 or "Sad, tired". */
+const MIMO_TAG_MAX = 40;
+
+/**
+ * The style as MiMo's leading (style) tag on the text it speaks. A user
+ * message alone is read as an instruction or as conversation history, and
+ * the model often hears it as the latter: the voice came out unchanged
+ * (Discord: 慕慕珍珍). The tag at the start of the assistant text is the
+ * documented style control, custom styles included; a long direction (a
+ * derived one) stays in the user message only, where a tag could be spoken.
+ */
+export function mimoStyleTag(style: string | undefined): string {
+    const s = style?.replace(/\s+/g, ' ').trim().replace(/[。.！!]+$/, '');
+    if (!s || Array.from(s).length > MIMO_TAG_MAX || /[()（）[\]]/.test(s)) return '';
+    return /[\u3400-\u9fff]/.test(s) ? `（${s}）` : `(${s})`;
+}
+
 /** Speak text with MiMo TTS, in the style ttsInstructions describes (not spoken). */
 export async function mimoSynthesize(cfg: MimoConfig, text: string, fetchFn: FetchFn): Promise<Buffer> {
     const model = cfg.ttsModel || MIMO_TTS_MODEL;
     const style = cfg.ttsInstructions?.trim();
     const messages: Array<{ role: string; content: string }> = [];
     if (style) messages.push({ role: 'user', content: style });
-    messages.push({ role: 'assistant', content: text });
+    messages.push({ role: 'assistant', content: mimoStyleTag(style) + text });
     const audio: Record<string, string> = { format: 'wav' };
     if (cfg.ttsVoice) audio.voice = cfg.ttsVoice;
     const res = await fetchFn(mimoHost(cfg.apiKey, cfg.region) + MIMO_PATH, {

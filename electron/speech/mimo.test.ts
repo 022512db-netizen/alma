@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mimoHost, mimoSynthesize, mimoTranscribe } from './mimo';
+import { mimoHost, mimoStyleTag, mimoSynthesize, mimoTranscribe } from './mimo';
 import { parseWav, pcm16ToWav } from './wav';
 import { bodyJson, jsonReply, mockFetch, wavFixture } from './testutil';
 
@@ -66,7 +66,7 @@ describe('mimo (Xiaomi MiMo)', () => {
             model: 'mimo-v2.5-tts',
             messages: [
                 { role: 'user', content: '温柔，语速慢一点' },
-                { role: 'assistant', content: '晚安' },
+                { role: 'assistant', content: '（温柔，语速慢一点）晚安' },
             ],
             audio: { format: 'wav', voice: '冰糖' },
         });
@@ -87,5 +87,13 @@ describe('mimo (Xiaomi MiMo)', () => {
         await expect(mimoSynthesize({ apiKey: 'sk-m' }, 'x', f)).rejects.toThrow('Xiaomi MiMo: HTTP 400 400: Param Incorrect (model mimo-v2.5-tts)');
         await expect(mimoSynthesize({ apiKey: 'tp-m' }, 'x', f)).rejects.toThrow(/HTTP 401 Invalid API Key \(a Token Plan key needs its cluster/);
         await expect(mimoSynthesize({ apiKey: 'sk-m' }, 'x', f)).rejects.toThrow('no audio in the response');
+    });
+    it('puts a short style at the start of the spoken text as a (style) tag, a long direction only in the user message', () => {
+        expect(mimoStyleTag('温柔，语速慢一点。')).toBe('（温柔，语速慢一点）');
+        expect(mimoStyleTag(' Sad,  tired ')).toBe('(Sad, tired)');
+        expect(mimoStyleTag(undefined)).toBe('');
+        expect(mimoStyleTag('   ')).toBe('');
+        expect(mimoStyleTag('(唱歌)')).toBe('');
+        expect(mimoStyleTag('Warm and calm, unhurried, with a gentle smile in the voice and a soft finish')).toBe('');
     });
 });

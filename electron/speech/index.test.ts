@@ -101,7 +101,7 @@ describe('synthesizeCloudWav', () => {
         expect(f.calls[0].url).toBe('https://token-plan-sgp.xiaomimimo.com/v1/chat/completions');
         expect(bodyJson(f.calls[0]).messages).toEqual([
             { role: 'user', content: 'Calm' },
-            { role: 'assistant', content: 'Hello there.' },
+            { role: 'assistant', content: '(Calm)Hello there.' },
         ]);
         expect(asked).toEqual([]);
         settings = () => ({ tts: { provider: 'mimo' }, speechProviders: { mimo: { ...base, ttsAutoInstructions: true } } });
