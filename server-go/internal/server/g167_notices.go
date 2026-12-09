@@ -26,8 +26,9 @@ import (
 const personalNoticesNodeKey = "ALMA_NODE_PERSONAL_NOTICES"
 
 func (s *Server) personalNoticesGo(h *personal.NodeHost, ths *threadshttp.Service) {
-	s.personalPushPhoneGo(h) // G171: g171_pushphone.go
-	s.personalCostGo(h)      // G172: g172_costof.go
+	s.personalPushPhoneGo(h)    // G171: g171_pushphone.go
+	s.personalCostGo(h)         // G172: g172_costof.go
+	s.personalCreateThreadGo(h) // G173: g173_createthread.go
 	if ths == nil || ths.Reindex == nil || s.Threads == nil || os.Getenv(personalNoticesNodeKey) == "1" {
 		return
 	}

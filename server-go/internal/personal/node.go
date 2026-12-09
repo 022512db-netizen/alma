@@ -81,6 +81,8 @@ type NodeHost struct {
 	GoPushPhone func(ctx context.Context, threadID, title, body string) bool
 	// G172: costOf priced in Go; ok false asks Node.
 	GoCostOf func(ctx context.Context, model string, usage any) (float64, bool)
+	// G173: createThread written in Go; ok false asks Node.
+	GoCreateThread func(ctx context.Context, title, model string, meta *jsonx.Object) (id string, ok bool, err error)
 
 	last atomic.Pointer[jsonx.Object] // the latest snapshot StateChanged was given
 }
@@ -230,6 +232,11 @@ func (h *NodeHost) UpdateNoticeMeta(ctx context.Context, messageID string, meta 
 }
 
 func (h *NodeHost) CreateThread(ctx context.Context, title, model string, meta *jsonx.Object) (string, error) {
+	if h.GoCreateThread != nil {
+		if id, ok, err := h.GoCreateThread(ctx, title, model, meta); ok {
+			return id, err
+		}
+	}
 	v, err := h.op(ctx, "createThread", false, "title", title, "model", model, "metadata", meta)
 	if err != nil {
 		return "", err

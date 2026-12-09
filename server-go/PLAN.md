@@ -24438,9 +24438,9 @@ server whose token was about to run out woke Node at launch
   normalizeReplyTo rewrites, a thread whose column says generating, a
   failed transaction) still goes to Node.
 - Kill switch: ALMA_NODE_PERSONAL_NOTICES=1.
-- Left: createThread in Go. (repeatOf: G168. replyTarget,
-  recentUserText: G169. recentThreads: G170. pushPhone: G171.
-  costOf: G172.)
+- Every personal-host op now has a Go path. (repeatOf: G168.
+  replyTarget, recentUserText: G169. recentThreads: G170. pushPhone: G171.
+  costOf: G172. createThread: G173.)
 
 ## G168: repeatOf in Go
 
@@ -24493,3 +24493,14 @@ server whose token was about to run out woke Node at launch
   calculateCost (legion.Cost). Cold catalog: 0 and a load, as Node.
 - Left to Node: Node up, a plugin model, a price or a token count that is
   not a number, ALMA_NODE_GEN_LAZY_USAGE=1 or ALMA_NODE_PERSONAL_NOTICES=1.
+
+## G173: createThread in Go
+
+- The personal agent's createThread (server/g173_createthread.go): the
+  follow's project, else the dispatching conversation's workspace, else
+  the default (chanops.DefaultWorkspace); the row (chanops.CreateThreadTx)
+  and its metadata without projectId (threadshttp.UpdateThread) in one
+  transaction, then thread_created.
+- Left to Node: an empty title, a parentThreadId that is not a string, a
+  default workspace Go may not create, an update Go would not write the
+  way Node does, or ALMA_NODE_PERSONAL_NOTICES=1.

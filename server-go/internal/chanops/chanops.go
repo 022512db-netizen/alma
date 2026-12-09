@@ -161,6 +161,19 @@ func CreateThread(ctx context.Context, db *sql.DB, title string, model, workspac
 	if db == nil {
 		return "", ErrNode
 	}
+	return createThreadIn(ctx, db, title, model, workspaceID, parentThreadID)
+}
+
+// CreateThreadTx is CreateThread inside tx.
+func CreateThreadTx(ctx context.Context, tx *sql.Tx, title string, model, workspaceID, parentThreadID any) (string, error) {
+	return createThreadIn(ctx, tx, title, model, workspaceID, parentThreadID)
+}
+
+type threadExecer interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+}
+
+func createThreadIn(ctx context.Context, db threadExecer, title string, model, workspaceID, parentThreadID any) (string, error) {
 	m, ok1 := optStr(model)
 	ws, ok2 := optStr(workspaceID)
 	parent, ok3 := optStr(parentThreadID)
