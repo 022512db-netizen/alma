@@ -182,6 +182,7 @@ func (s *Server) registerLazyIdle(r *router.Registry) {
 	s.registerSchedSendIdle(r)  // g49_schedsend.go
 	s.registerBoardsIdle(r)     // g151_boardsidle.go
 	s.registerChatPollsIdle(r)  // g152_chatpolls.go
+	s.registerLeadAllIdle(r)    // g155_leadall.go
 }
 
 // g22IdleGroup is the router group of the G22 idle answers that have no Go

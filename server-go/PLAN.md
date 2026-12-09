@@ -24197,3 +24197,19 @@ Node.
 
 Next: the board and swarm services themselves in Go (CRUD, following the
 chats, auto-run), then leads.
+
+## G155: GET /api/lead/all with nothing leading (server)
+
+The desktop asks GET /api/lead/all at launch for the sidebar's lead marks,
+and on a real launch (native.log, 2026-12-09) that ask was what woke Node:
+"wake proxy GET /api/lead/all", for a store whose two leads were at rest.
+all() lists a lead only while it is active or has a thread not archived, so
+Go answers { leads: [] } from leads.json as load() reads it (version 1 turns
+its herdr leads off; a missing, torn or lead-less store has none) while Node
+is idle. A lead that would show, or a store load() or all() would throw on,
+is Node's: its threads' live states and the sweep that keeps them are
+Node's. Kill switch ALMA_NODE_GEN_LAZY_LEADS=1.
+
+Next: the other launch wake in that log, the MCP OAuth bridge
+(nodebridge.MCPOAuth.Prepare from connectRemote); then the board and swarm
+services and leads in Go.
