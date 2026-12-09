@@ -80,6 +80,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/idempotent"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/lead"
+	"github.com/yetone/alma/server-go/internal/legion"
 	"github.com/yetone/alma/server-go/internal/llmproxy"
 	"github.com/yetone/alma/server-go/internal/llmsession"
 	"github.com/yetone/alma/server-go/internal/localembed"
@@ -250,6 +251,7 @@ type Server struct {
 	herdrRT    *herdr.Runtime       // G136: herdr on Go (ALMA_GO_HERDR=1)
 	swarms     *swarm.Service       // G158: swarms on Go (with herdr)
 	leads      *lead.Service        // G159: leads on Go (with herdr)
+	legion     *legion.Service      // G160: legion on Go (with leads)
 	cuDriver   *computeruse.Driver  // G147: herdr open-url's windows, from the screen helper
 	remoteFS   *remotehosts.Daemons // Go's own remote daemons, for a Go turn's file tools in a remote workspace
 	goTurns    bool                 // Go streams chat turns (turnsChildEnv)
@@ -1379,6 +1381,8 @@ func New(cfg Config) *Server {
 	// G158: over G151/G152's idle swarm readers.
 	s.swarmGoRegister(r)
 	s.leadGoRegister(r) // G159: over G155/G156's idle lead readers
+	// G160: legion, with Go's leads.
+	s.legionGoRegister(r)
 	mobilerelay.Register(r, &mobilerelay.Service{Settings: s.Settings, Live: s.mobileRelayLive, Relay: s.Relay, OAuth: s.RelayOAuth,
 		Phones: &mobilerelay.Phones{ // B82
 			IsPhone: func(r *http.Request) bool { return isPhoneRequest(r.Header) },
@@ -2205,6 +2209,9 @@ func (s *Server) Run(ctx context.Context) error {
 	if s.leads != nil {
 		s.leads.Start() // G159
 	}
+	if s.legion != nil {
+		s.legion.Start() // G160
+	}
 	s.bgResumeHandover(ctx)
 	if s.Registry.Enabled(webhooks.Group) {
 		s.Webhooks.Start()
@@ -2382,6 +2389,9 @@ func (s *Server) stopServices(budget time.Duration) {
 	}
 	if s.swarms != nil {
 		stop("swarms", s.swarms.Stop) // G158
+	}
+	if s.legion != nil {
+		stop("legion", s.legion.Stop) // G160
 	}
 	if s.leads != nil {
 		stop("leads", s.leads.Stop) // G159

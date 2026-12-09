@@ -24287,3 +24287,24 @@ ALMA_NODE_LEADS=1 leaves leads to Node. Also: a handoff from another
 computer names that computer, not [object Object], in the brief.
 
 Next: legion.
+
+## G160: legion on Go (legion, server)
+
+Legion (docs/legion.md) ran in Node: the roster, squads and operations in
+legion.json, the scaffold from a project's layout, the commander's battle
+commands (spawn, scout, plan, round, take, report, ask, lesson), the
+objectives each squad runs, the user's commands from the panel and the
+phone, the op timer that watches each commander's Lead children, budgets
+and costs, and the bases (this computer and the others). Go has it all in
+internal/legion, a line-for-line port of electron/legion (core, battle,
+cost, service, routes), with both of Node's test files ported.
+
+Where leads are Go's (G159), the server builds the legion service with a
+host over Go's leads, herdr and database (g160_legiongo.go): projects from
+workspaces, Alma threads and turns, herdr chats, the lead calls, the
+legion_changed broadcast, the phone push (kind legion, the commander's
+conversation), costs from usage_records or a herdr agent's session file,
+the bases' sysinfo (another computer's through the in-app browser link),
+and the squad's legion/ branches. Node, started with ALMA_GO_LEGION=1,
+builds no LegionService and registers no legion routes.
+ALMA_NODE_LEGION=1 leaves legion to Node.

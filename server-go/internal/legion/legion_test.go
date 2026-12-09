@@ -1,0 +1,1142 @@
+package legion
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/router"
+)
+
+// ── helpers ──────────────────────────────────────────────────────────
+
+func obj(kv ...any) *jsonx.Object {
+	o := jsonx.NewObject()
+	for i := 0; i+1 < len(kv); i += 2 {
+		o.Set(kv[i].(string), kv[i+1])
+	}
+	return o
+}
+
+func arr(v ...any) []any { return v }
+
+// js is v as JSON reads it back: what a client sees.
+func js(t *testing.T, v any) any {
+	t.Helper()
+	var out any
+	if err := json.Unmarshal(jsonx.Marshal(v), &out); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// at walks a.b.0.c through decoded JSON.
+func at(v any, path string) any {
+	for _, k := range strings.Split(path, ".") {
+		switch x := v.(type) {
+		case map[string]any:
+			v = x[k]
+		case []any:
+			i, err := strconv.Atoi(k)
+			if err != nil || i < 0 || i >= len(x) {
+				return nil
+			}
+			v = x[i]
+		default:
+			return nil
+		}
+	}
+	return v
+}
+
+// jstr is decoded JSON as text, keys sorted.
+func jstr(v any) string {
+	b, _ := json.Marshal(v)
+	return string(b)
+}
+
+func list(v any) []any { l, _ := v.([]any); return l }
+
+func find(v any, key string, want any) any {
+	for _, e := range list(v) {
+		if at(e, key) == want {
+			return e
+		}
+	}
+	return nil
+}
+
+func must(t *testing.T, v any, err error) any {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return js(t, v)
+}
+
+func wantErr(t *testing.T, err error, sub string) {
+	t.Helper()
+	if err == nil || !strings.Contains(err.Error(), sub) {
+		t.Fatalf("want error with %q, got %v", sub, err)
+	}
+}
+
+func noGit(context.Context, string, ...string) (string, error) {
+	return "", errors.New("not a git repository")
+}
+
+func noKill(int) {}
+
+// project makes shop/ with a Go server and a node web.
+func project(t *testing.T) (dir, proj string) {
+	t.Setenv("SHELL", "/bin/sh")
+	dir = t.TempDir()
+	proj = filepath.Join(dir, "shop")
+	for _, d := range []string{"server", "web", "node_modules/x"} {
+		if err := os.MkdirAll(filepath.Join(proj, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	files := map[string]string{
+		"server/go.mod":               "module x\n",
+		"web/package.json":            `{"scripts":{"test":"vitest run"}}`,
+		"node_modules/x/package.json": "{}",
+	}
+	for p, c := range files {
+		if err := os.WriteFile(filepath.Join(proj, p), []byte(c), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir, proj
+}
+
+type leadCall struct{ ref, goal string }
+
+// rig is the battle test's host: Lead's children, what was spawned, sent
+// and told, pushes and spend.
+type rig struct {
+	t        *testing.T
+	dir      string
+	proj     string
+	now      atomic.Int64
+	mu       sync.Mutex
+	leads    []leadCall
+	sentAlma []string
+	children []*LeadChild
+	spawned  []*jsonx.Object
+	sentTo   [][2]string
+	told     [][2]string
+	busy     atomic.Bool
+	pushes   [][2]string
+	costs    map[string]float64
+	local    *jsonx.Object
+	svc      *Service
+}
+
+func newRig(t *testing.T) *rig {
+	r := &rig{t: t, costs: map[string]float64{}}
+	r.dir, r.proj = project(t)
+	r.now.Store(1_000_000)
+	r.svc = r.open("legion.json")
+	return r
+}
+
+func (r *rig) open(name string) *Service {
+	p := &Project{ID: "p1", Name: "shop", Cwd: r.proj}
+	h := Host{
+		Project: func(id string) *Project {
+			if id == "p1" {
+				return p
+			}
+			return nil
+		},
+		ProjectAt: func(cwd string) *Project {
+			if cwd == r.proj {
+				return p
+			}
+			return nil
+		},
+		InstalledAgents: func(context.Context) ([]string, error) { return []string{"claude", "codex"}, nil },
+		Computers:       func(context.Context) ([]HostComputer, error) { return nil, nil },
+		CreateThread:    func(context.Context, string, string, string) (string, error) { return "T1", nil },
+		SendAlma: func(_ context.Context, threadID, text, _ string) (int, any) {
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			r.sentAlma = append(r.sentAlma, text)
+			return 200, jsonx.NewObject()
+		},
+		StartLead: func(_ context.Context, ref, goal, _ string, _ bool) error {
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			r.leads = append(r.leads, leadCall{ref, goal})
+			return nil
+		},
+		LeadStatus: func(context.Context, string) ([]LeadChild, bool) {
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			out := make([]LeadChild, len(r.children))
+			for i, c := range r.children {
+				out[i] = *c
+			}
+			return out, true
+		},
+		LeadSpawn: func(_ context.Context, b *jsonx.Object) (Spawned, error) {
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			r.spawned = append(r.spawned, b)
+			n := len(r.children) + 1
+			c := &LeadChild{Ref: "herdr:p" + strconv.Itoa(n), N: n, Title: jsonx.ToString(b.Val("title")), State: "starting"}
+			r.children = append(r.children, c)
+			return Spawned{Ref: c.Ref, N: c.N, Title: c.Title, State: c.State}, nil
+		},
+		LeadSend: func(_ context.Context, _, child, text string) error {
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			r.sentTo = append(r.sentTo, [2]string{child, text})
+			return nil
+		},
+		Tell: func(_ context.Context, ref, text string) (bool, error) {
+			if r.busy.Load() {
+				return false, nil
+			}
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			r.told = append(r.told, [2]string{ref, text})
+			return true, nil
+		},
+		Notify: func(_, title, body string, _ *jsonx.Object) {
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			r.pushes = append(r.pushes, [2]string{title, body})
+		},
+		CostOf: func(_ context.Context, ref string, _ int64) (*float64, error) {
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			if c, ok := r.costs[ref]; ok {
+				return &c, nil
+			}
+			return nil, nil
+		},
+		Changes: func(context.Context, string) (*Changes, error) {
+			return &Changes{Files: 7, Branches: []string{"legion/bravo"}}, nil
+		},
+	}
+	if r.local != nil {
+		local := r.local
+		h.LocalBase = func(context.Context) (*jsonx.Object, error) { return local, nil }
+	}
+	s := New(Options{File: filepath.Join(r.dir, name), Host: h, Now: r.now.Load, Tick: time.Hour, Kill: noKill, Git: noGit})
+	t := r.t
+	t.Cleanup(s.Stop)
+	return s
+}
+
+func (r *rig) child(i int) *LeadChild {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.children[i]
+}
+
+func (r *rig) setChild(i int, state string, reply *string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.children[i].State = state
+	r.children[i].LastReply = reply
+}
+
+func (r *rig) lastTold() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if len(r.told) == 0 {
+		return ""
+	}
+	return r.told[len(r.told)-1][1]
+}
+
+func (r *rig) tick() {
+	r.now.Add(60_000)
+	r.svc.Tick(context.Background())
+}
+
+func (r *rig) op(id string) any {
+	v, err := r.svc.OpOf(obj("op", id))
+	return must(r.t, v, err)
+}
+
+func (r *rig) units() []any { return list(at(js(r.t, r.svc.Roster()), "units")) }
+
+func (r *rig) unitBy(callsign string) any { return find(r.units(), "callsign", callsign) }
+
+func (r *rig) scaffold(b *jsonx.Object) any {
+	v, err := r.svc.Scaffold(context.Background(), b)
+	return must(r.t, v, err)
+}
+
+// ── core ─────────────────────────────────────────────────────────────
+
+func TestRanks(t *testing.T) {
+	for _, c := range []struct {
+		ops, wins float64
+		want      int
+	}{{0, 0, 0}, {1, 1, 1}, {6, 6, 3}, {10, 10, 4}, {20, 10, 3}, {30, 30, 7}} {
+		if got := rankOf(Stats{Ops: c.ops, Wins: c.wins}); got != c.want {
+			t.Fatalf("rankOf(%v/%v) = %d, want %d", c.wins, c.ops, got, c.want)
+		}
+	}
+}
+
+func TestNextCallsign(t *testing.T) {
+	if nextCallsign(nil) != "alpha" || nextCallsign([]string{"alpha", "Bravo"}) != "charlie" {
+		t.Fatal("first free")
+	}
+	all := strings.Fields("alpha bravo charlie delta echo foxtrot golf hotel india juliett kilo lima mike november oscar papa quebec romeo sierra tango uniform victor whiskey xray yankee zulu")
+	if got := nextCallsign(all); got != "alpha-2" {
+		t.Fatal(got)
+	}
+}
+
+func TestRegionOf(t *testing.T) {
+	set := func(n ...string) map[string]bool {
+		m := map[string]bool{}
+		for _, x := range n {
+			m[x] = true
+		}
+		return m
+	}
+	parse := func(s string) any { v, _ := jsonx.Parse([]byte(s)); return v }
+	cases := []struct {
+		files      map[string]bool
+		pkg        any
+		kind, test string
+		ok         bool
+	}{
+		{set("go.mod"), nil, "go", "go test ./...", true},
+		{set("package.json", "pnpm-lock.yaml"), parse(`{"devDependencies":{"vitest":"1"}}`), "node", "pnpm exec vitest run", true},
+		{set("package.json"), parse(`{"scripts":{"test":"echo \"Error: no test specified\" && exit 1"}}`), "node", "", true},
+		{set("package.json"), parse(`{"scripts":{"test":"jest"}}`), "node", "npm test", true},
+		{set("gradlew", "build.gradle.kts"), nil, "gradle", "./gradlew test", true},
+		{set("project.yml"), nil, "xcode", "", true},
+		{set("README.md"), nil, "", "", false},
+	}
+	for i, c := range cases {
+		kind, test, ok := regionOf(c.files, c.pkg)
+		if kind != c.kind || test != c.test || ok != c.ok {
+			t.Fatalf("case %d: %q %q %v", i, kind, test, ok)
+		}
+	}
+}
+
+func TestChurnByDir(t *testing.T) {
+	m := churnByDir("\nserver/a.go\nserver/b.go\n\napp/x.ts\nREADME.md\n")
+	if m["server"] != 2 || m["app"] != 1 || m[""] != 1 {
+		t.Fatal(m)
+	}
+}
+
+var shopScan = &Scan{
+	Name: "shop",
+	Regions: []*Region{
+		{Dir: "", Kind: "node", Test: "pnpm test", Churn: 3},
+		{Dir: "server", Kind: "go", Test: "go test ./...", Churn: 40},
+		{Dir: "web", Kind: "node", Test: "pnpm test", Churn: 25},
+		{Dir: "ios", Kind: "xcode", Churn: 5},
+		{Dir: "old", Kind: "go", Test: "go test ./...", Churn: 0},
+	},
+	Agents: []string{"claude", "codex"},
+}
+
+func roleList(p []plannedSlot) string {
+	var out []string
+	for _, x := range p {
+		out = append(out, x.Role)
+	}
+	return strings.Join(out, ",")
+}
+
+func TestPlanSlots(t *testing.T) {
+	plan := planSlots(shopScan, "standard")
+	if roleList(plan) != "cmd,sco,eng,eng,eng,rev" {
+		t.Fatal(roleList(plan))
+	}
+	var areas, agents []string
+	for _, p := range plan {
+		if p.Role == "eng" {
+			areas = append(areas, *p.Area)
+			agents = append(agents, p.Agent)
+		}
+		if p.Role == "rev" && p.Agent != "codex" {
+			t.Fatal("reviewer on another agent")
+		}
+	}
+	if strings.Join(areas, ",") != "server,web,ios" || strings.Join(agents, ",") != "claude,codex,claude" || plan[0].Agent != "alma" {
+		t.Fatal(areas, agents, plan[0].Agent)
+	}
+	if roleList(planSlots(shopScan, "light")) != "cmd,eng,rev" {
+		t.Fatal("light")
+	}
+	a := planSlots(shopScan, "assault")
+	if roleList(a) != "cmd,eng,eng,eng,rev" {
+		t.Fatal(roleList(a))
+	}
+	for _, p := range a {
+		if p.Role == "eng" && p.Area != nil && *p.Area != "" {
+			t.Fatal("assault engineers own no area")
+		}
+	}
+	none := *shopScan
+	none.Agents = nil
+	for _, p := range planSlots(&none, "light") {
+		if p.Agent != "alma" {
+			t.Fatal("with no coding agent everyone is Alma")
+		}
+	}
+}
+
+func testUnit(id, callsign, role string, st Stats) *Unit {
+	return &Unit{ID: id, Callsign: callsign, Role: role, Agent: "claude", Notes: []string{}, Stats: st}
+}
+
+func TestStaff(t *testing.T) {
+	vet := testUnit("v", "bravo", "eng", Stats{Ops: 3, Wins: 3})
+	green := testUnit("g", "charlie", "eng", Stats{})
+	n := 0
+	slots, recruits := staff(planSlots(shopScan, "light"), []*Unit{green, vet}, func(role, agent, callsign string) *Unit {
+		u := testUnit("r"+strconv.Itoa(n), callsign, role, Stats{})
+		u.Agent = agent
+		n++
+		return u
+	})
+	if slots[1].UnitID != "v" {
+		t.Fatal(slots[1])
+	}
+	var rs, cs []string
+	for _, u := range recruits {
+		rs = append(rs, u.Role)
+		cs = append(cs, u.Callsign)
+	}
+	if strings.Join(rs, ",") != "cmd,rev" || strings.Join(cs, ",") != "alpha,delta" {
+		t.Fatal(rs, cs)
+	}
+}
+
+func TestApplyOutcome(t *testing.T) {
+	u := testUnit("u", "bravo", "eng", Stats{})
+	op := &Op{Reworks: Obj{obj("bravo", 1.0)}}
+	got := applyOutcome([]*Unit{u}, op, true, 12)
+	if string(jsonx.Marshal(got.Object)) != `{"bravo":1}` {
+		t.Fatal(string(jsonx.Marshal(got.Object)))
+	}
+	if u.Stats.Ops != 1 || u.Stats.Wins != 1 || u.Stats.Reworks != 1 || u.Stats.Minutes != 12 {
+		t.Fatal(u.Stats)
+	}
+}
+
+func TestCommanderBrief(t *testing.T) {
+	cmd := testUnit("a", "alpha", "cmd", Stats{})
+	cmd.Agent = "alma"
+	eng := testUnit("b", "bravo", "eng", Stats{})
+	eng.Agent, eng.Model = "codex", "gpt-5"
+	text := commanderBrief(
+		&Op{ID: "op_1", SquadID: "s", Task: "Add dark mode", State: "active"},
+		&Squad{ID: "s", Name: "shop squad", Cwd: "/code/shop", Formation: "pincer", Orders: defaultOrders, Objectives: []Objective{{Cmd: "go test ./...", Dir: "server"}}},
+		[]commandUnit{{unit: cmd, slot: Slot{UnitID: "a"}}, {unit: eng, slot: Slot{UnitID: "b", Area: strp("server")}}},
+	)
+	for _, want := range []string{"Task: Add dark mode", `<legion-op id="op_1">`, "alma legion spawn <callsign>", "alma legion plan --file -", "Bravo — engineer, Codex · gpt-5, owns server", "`(cd server && go test ./...)`", "alma legion debrief"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("brief lacks %q:\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, "Alpha —") {
+		t.Fatal("the commander is not its own member")
+	}
+}
+
+// ── battle helpers ───────────────────────────────────────────────────
+
+func hexDist(c Cell) int {
+	a := func(x int) int {
+		if x < 0 {
+			return -x
+		}
+		return x
+	}
+	return (a(c.Q) + a(c.R) + a(c.Q+c.R)) / 2
+}
+
+func TestBoard(t *testing.T) {
+	regions := []*Region{{Dir: "server", Kind: "go", Churn: 40}, {Dir: "web", Kind: "node", Churn: 10}, {Dir: "", Kind: "dir", Churn: 3}}
+	b := layoutBoard(regions, []Objective{{Cmd: "go test ./...", Dir: "server"}}, true)
+	if len(b.Regions) != 2 || b.Regions[0].Dir != "server" || b.Regions[1].Dir != "web" {
+		t.Fatal(b.Regions)
+	}
+	seen := map[Cell]bool{}
+	for _, r := range b.Regions {
+		for _, c := range r.Cells {
+			if seen[c] {
+				t.Fatal("cells overlap")
+			}
+			seen[c] = true
+		}
+	}
+	if len(b.Regions[0].Cells) <= len(b.Regions[1].Cells) {
+		t.Fatal("busiest is biggest")
+	}
+	min := 99
+	for _, c := range b.Regions[0].Cells {
+		min = mini(min, hexDist(c))
+	}
+	if min != 0 || b.Regions[0].Objective != "go test ./..." || !b.Regions[0].Scouted || !b.Regions[1].Scouted {
+		t.Fatal(min, b.Regions[0])
+	}
+	for _, r := range layoutBoard(regions, nil, false).Regions {
+		if r.Scouted {
+			t.Fatal("unscouted")
+		}
+	}
+	deep := layoutBoard(append(slices.Clone(regions), &Region{Dir: "server/api", Kind: "go", Churn: 5}), nil, true)
+	if regionFor(deep, "./server/api/x.go").Dir != "server/api" || regionFor(deep, "server/main.go").Dir != "server" || regionFor(deep, "docs/x.md") != nil {
+		t.Fatal("regionFor")
+	}
+}
+
+func mini(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
+}
+
+func TestParsePlan(t *testing.T) {
+	raw, _ := jsonx.Parse([]byte(`{"rounds":[{"title":"One","tasks":[{"callsign":"Bravo","what":"types","est":12.4}]}],"conflicts":[{"path":"a.ts","callsigns":["bravo","charlie"]},{"path":"b.ts","callsigns":["bravo"]}]}`))
+	p, err := parsePlan(raw, []string{"bravo", "charlie"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := jstr(js(t, p.Rounds)); got != `[{"tasks":[{"callsign":"bravo","est":12,"what":"types"}],"title":"One"}]` {
+		t.Fatal(got)
+	}
+	if got := jstr(js(t, p.Conflicts)); got != `[{"callsigns":["bravo","charlie"],"id":"c1","path":"a.ts"}]` {
+		t.Fatal(got)
+	}
+	stranger, _ := jsonx.Parse([]byte(`{"rounds":[{"tasks":[{"callsign":"zulu","what":"x"}]}]}`))
+	var pe *PlanError
+	if _, err := parsePlan(stranger, []string{"bravo"}); !errors.As(err, &pe) {
+		t.Fatal(err)
+	}
+	if _, err := parsePlan(jsonx.NewObject(), []string{"bravo"}); err == nil || !strings.Contains(err.Error(), "rounds") {
+		t.Fatal(err)
+	}
+}
+
+func testMember(callsign string) *Member {
+	return &Member{Callsign: callsign, UnitID: "u_" + callsign, Role: "eng", Agent: "claude", State: "pending", Segments: []Segment{}}
+}
+
+func TestMemberTimeline(t *testing.T) {
+	m := testMember("bravo")
+	stepMember(m, "working", 0)
+	stepMember(m, "needs_you", 60_000)
+	m.Reworking = true
+	stepMember(m, "working", 120_000)
+	stepMember(m, "done", 240_000)
+	var kinds []string
+	for _, s := range m.Segments {
+		kinds = append(kinds, s.Kind)
+	}
+	if strings.Join(kinds, ",") != "work,wait,rework" || minutesIn(m, 240_000) != 3 || minutesIn(m, 240_000, "wait") != 1 {
+		t.Fatal(kinds, minutesIn(m, 240_000), minutesIn(m, 240_000, "wait"))
+	}
+}
+
+func TestMvp(t *testing.T) {
+	seg := func(to int64) []Segment { return []Segment{{Kind: "work", From: 0, To: &to}} }
+	a, b, c := testMember("alpha"), testMember("bravo"), testMember("charlie")
+	a.Segments, a.Cost = seg(600_000), 2
+	b.Segments, b.Cost = seg(300_000), 1
+	c.Segments, c.Cost, c.Reworked = seg(100_000), 0.5, true
+	mvp := mvpFrom([]*Member{a, b, c}, 1_000_000)
+	if mvp == nil || mvp.Callsign != "bravo" || !slices.Contains(mvp.Why, "first_pass") {
+		t.Fatal(mvp)
+	}
+	if mvpFrom(nil, 0) != nil {
+		t.Fatal("no members, no MVP")
+	}
+}
+
+func TestPickBase(t *testing.T) {
+	f := func(x float64) *float64 { return &x }
+	base := func(id string, local bool, load float64, tools ...string) *Base {
+		return &Base{ID: id, Label: id, State: "online", Local: local, Slots: 4, Load: f(load), Tools: tools}
+	}
+	hq := base("", true, 0.9, "go", "node")
+	mac1 := base("mac1", false, 0.1, "go", "node", "xcode")
+	id := func(b *Base) string {
+		if b == nil {
+			return "<nil>"
+		}
+		return b.ID
+	}
+	full := *mac1
+	full.Busy = 4
+	for i, c := range []struct{ got, want string }{
+		{id(pickBase("xcode", []*Base{hq, mac1}, nil)), "mac1"},
+		{id(pickBase("xcode", []*Base{hq}, nil)), "<nil>"},
+		{id(pickBase("go", []*Base{hq, mac1}, nil)), "mac1"},
+		{id(pickBase("go", []*Base{hq, &full}, nil)), ""},
+		{id(pickBase("go", []*Base{hq, mac1}, map[string]int{"mac1": 4})), ""},
+	} {
+		if c.got != c.want {
+			t.Fatalf("case %d: %q, want %q", i, c.got, c.want)
+		}
+	}
+	if slotsFor(f(4)) != 2 || slotsFor(f(18)) != 8 || slotsFor(nil) != 4 {
+		t.Fatal("slots")
+	}
+}
+
+// ── the service ──────────────────────────────────────────────────────
+
+func TestScaffoldAndUndo(t *testing.T) {
+	r := newRig(t)
+	s := r.scaffold(obj("projectId", "p1"))
+	if at(s, "name") != "shop squad" || at(s, "formation") != "pincer" {
+		t.Fatal(s)
+	}
+	var rs, areas []string
+	for _, sl := range list(at(s, "slots")) {
+		rs = append(rs, at(sl, "unit.role").(string))
+		if a, _ := at(sl, "area").(string); a != "" {
+			areas = append(areas, a)
+		}
+		if at(sl, "recruit") != true {
+			t.Fatal("every slot is a recruit")
+		}
+	}
+	sort.Strings(areas)
+	if strings.Join(rs, ",") != "cmd,sco,eng,eng,rev" || strings.Join(areas, ",") != "server,web" {
+		t.Fatal(rs, areas)
+	}
+	if got := jstr(at(s, "objectives")); got != `[{"cmd":"go test ./...","dir":"server"},{"cmd":"npm test","dir":"web"}]` {
+		t.Fatal(got)
+	}
+	if len(r.units()) != 5 {
+		t.Fatal(len(r.units()))
+	}
+	// It survives a restart.
+	if again := js(t, r.open("legion.json").Squads(jsonx.NewObject())); len(list(at(again, "squads"))) != 1 {
+		t.Fatal(again)
+	}
+	light := r.scaffold(obj("squad", at(s, "id"), "template", "light"))
+	if at(light, "formation") != "cover" || len(list(at(light, "slots"))) != 3 || len(r.units()) != 3 {
+		t.Fatal(light)
+	}
+	u, err := r.svc.Undo(obj("squad", at(s, "id")))
+	undone := must(t, u, err)
+	var removed []string
+	for _, x := range list(at(undone, "removed")) {
+		removed = append(removed, x.(string))
+	}
+	sort.Strings(removed)
+	if strings.Join(removed, ",") != "alpha,bravo,charlie" {
+		t.Fatal(removed)
+	}
+	if len(list(at(js(t, r.svc.Squads(jsonx.NewObject())), "squads"))) != 0 || len(r.units()) != 0 {
+		t.Fatal("undo takes it all back")
+	}
+}
+
+func TestSecondScaffoldUsesVeterans(t *testing.T) {
+	r := newRig(t)
+	a := r.scaffold(obj("cwd", r.proj, "template", "light"))
+	if _, err := r.svc.UpdateSquad(obj("squad", at(a, "id"), "name", "mine")); err != nil {
+		t.Fatal(err)
+	}
+	b := r.scaffold(obj("cwd", r.proj, "template", "light"))
+	for _, sl := range list(at(b, "slots")) {
+		if at(sl, "recruit") == true {
+			t.Fatal("veterans, not recruits")
+		}
+	}
+	if at(b, "name") != "shop squad" {
+		t.Fatal(at(b, "name"))
+	}
+	if _, err := r.svc.Undo(obj("squad", at(b, "id"))); err != nil {
+		t.Fatal(err)
+	}
+	if len(r.units()) != 3 {
+		t.Fatal(len(r.units()))
+	}
+	_, err := r.svc.Undo(obj("squad", at(a, "id")))
+	wantErr(t, err, "fresh scaffold")
+}
+
+func TestDeployAndWin(t *testing.T) {
+	r := newRig(t)
+	s := r.scaffold(obj("projectId", "p1", "template", "light"))
+	id := at(s, "id")
+	if _, err := r.svc.UpdateSquad(obj("squad", id, "objectives", arr("true", obj("cmd", "test -f go.mod", "dir", "server")))); err != nil {
+		t.Fatal(err)
+	}
+	v, err := r.svc.Deploy(context.Background(), obj("squad", id, "task", "Ship it"))
+	d := must(t, v, err)
+	if at(d, "lead") != "alma:T1" || len(r.leads) != 1 || r.leads[0] != (leadCall{"alma:T1", "Ship it"}) {
+		t.Fatal(at(d, "lead"), r.leads)
+	}
+	opID := at(d, "op.id").(string)
+	if len(r.sentAlma) != 1 || !strings.Contains(r.sentAlma[0], `<legion-op id="`+opID+`">`) {
+		t.Fatal(r.sentAlma)
+	}
+	_, err = r.svc.Deploy(context.Background(), obj("squad", id, "task", "again"))
+	wantErr(t, err, "already in operation")
+
+	v, err = r.svc.Debrief(context.Background(), obj("op", opID, "rework", "bravo"))
+	res := must(t, v, err)
+	for _, run := range list(at(res, "runs")) {
+		if at(run, "ok") != true {
+			t.Fatal(run)
+		}
+	}
+	if at(res, "op.state") != "won" || at(res, "op.mvp") != "bravo" || !strings.Contains(at(res, "text").(string), "won") {
+		t.Fatal(res)
+	}
+	promos := at(res, "op.promotions").(map[string]any)
+	if len(promos) != 3 {
+		t.Fatal(promos)
+	}
+	for _, p := range promos {
+		if p != 1.0 {
+			t.Fatal(promos)
+		}
+	}
+	for _, u := range r.units() {
+		if at(u, "rankName") != "Corporal" {
+			t.Fatal(u)
+		}
+	}
+}
+
+func TestFailingObjectiveThenEnd(t *testing.T) {
+	r := newRig(t)
+	s := r.scaffold(obj("projectId", "p1", "template", "light"))
+	if _, err := r.svc.UpdateSquad(obj("squad", at(s, "id"), "objectives", arr("echo boom; exit 3"))); err != nil {
+		t.Fatal(err)
+	}
+	v, err := r.svc.Deploy(context.Background(), obj("squad", at(s, "id"), "task", "Fix it", "lead", "herdr:hc:t1", "self", true))
+	d := must(t, v, err)
+	if len(r.sentAlma) != 0 || !strings.Contains(at(d, "brief").(string), "Task: Fix it") {
+		t.Fatal(d)
+	}
+	v, err = r.svc.Debrief(context.Background(), obj("lead", "herdr:hc:t1"))
+	res := must(t, v, err)
+	if at(res, "op.state") != "active" || at(res, "runs.0.ok") != false || at(res, "runs.0.code") != 3.0 {
+		t.Fatal(res)
+	}
+	if !strings.Contains(at(res, "runs.0.tail").(string), "boom") || !strings.Contains(at(res, "text").(string), "1 of 1 objectives failed") {
+		t.Fatal(res)
+	}
+	v, err = r.svc.Debrief(context.Background(), obj("op", at(d, "op.id"), "end", "blocked on API keys"))
+	if end := must(t, v, err); at(end, "op.state") != "lost" {
+		t.Fatal(end)
+	}
+	for _, u := range r.units() {
+		if at(u, "stats.ops") != 1.0 || at(u, "stats.wins") != 0.0 {
+			t.Fatal(u)
+		}
+	}
+}
+
+func TestObjectiveTimeoutKills(t *testing.T) {
+	r := newRig(t)
+	var killed atomic.Int64
+	r.svc.opts.ObjectiveTimeout = 50 * time.Millisecond
+	r.svc.opts.Kill = func(pid int) {
+		killed.Store(int64(pid))
+		killObjective(pid) // our own child, started just now
+	}
+	run := r.svc.runObjective(r.proj, Objective{Cmd: "sleep 5"})
+	if killed.Load() == 0 || run.OK || run.Code != nil {
+		t.Fatal(run)
+	}
+	missing := r.svc.runObjective(r.proj, Objective{Cmd: "true", Dir: "nope"})
+	if missing.OK || missing.Code == nil || *missing.Code != 127 {
+		t.Fatal(missing)
+	}
+}
+
+func TestObjectivesStayInside(t *testing.T) {
+	r := newRig(t)
+	s := r.scaffold(obj("projectId", "p1"))
+	_, err := r.svc.UpdateSquad(obj("squad", at(s, "id"), "objectives", arr(obj("cmd", "ls", "dir", "../x"))))
+	wantErr(t, err, "inside the project")
+}
+
+var battlePlan = `{"rounds":[{"title":"Interfaces","tasks":[{"callsign":"charlie","what":"API types","area":"server","est":10}]},{"title":"Build","tasks":[{"callsign":"charlie","what":"handlers","area":"server"},{"callsign":"delta","what":"pages","area":"web"}]}],"conflicts":[{"path":"shared/types.ts","callsigns":["charlie","delta"]}]}`
+
+func TestBattle(t *testing.T) {
+	r := newRig(t)
+	ctx := context.Background()
+	s := r.scaffold(obj("projectId", "p1"))
+	if _, err := r.svc.UpdateSquad(obj("squad", at(s, "id"), "objectives", arr("true"))); err != nil {
+		t.Fatal(err)
+	}
+	v, err := r.svc.Deploy(ctx, obj("squad", at(s, "id"), "task", "Ship it"))
+	d := must(t, v, err)
+	opID := at(d, "op.id").(string)
+	var cs, dirs []string
+	for _, m := range list(at(d, "op.members")) {
+		cs = append(cs, at(m, "callsign").(string))
+	}
+	for _, reg := range list(at(d, "op.board.regions")) {
+		dirs = append(dirs, at(reg, "dir").(string))
+		if at(reg, "scouted") == true {
+			t.Fatal("not scouted yet")
+		}
+	}
+	sort.Strings(dirs)
+	if at(d, "op.phase") != "briefing" || strings.Join(cs, ",") != "bravo,charlie,delta,echo" || strings.Join(dirs, ",") != "server,web" {
+		t.Fatal(at(d, "op.phase"), cs, dirs)
+	}
+
+	// Only the scout may start before the go.
+	_, err = r.svc.Spawn(ctx, obj("op", opID, "callsign", "charlie", "text", "go"))
+	wantErr(t, err, "briefing is not confirmed")
+	v, err = r.svc.Spawn(ctx, obj("op", opID, "callsign", "bravo", "text", "Map the code"))
+	if sc := must(t, v, err); at(sc, "n") != 1.0 || at(sc, "callsign") != "bravo" || at(sc, "title") != "Bravo: Map the code" {
+		t.Fatal(sc)
+	}
+	if b := r.spawned[0]; b.Val("lead") != "alma:T1" || b.Val("agent") != "claude" || b.Val("cwd") != r.proj {
+		t.Fatal(string(jsonx.Marshal(b)))
+	}
+	if _, err := r.svc.Scouted(obj("op", opID, "files", 120.0, "dirs", arr("server"))); err != nil {
+		t.Fatal(err)
+	}
+	if at(find(at(r.op(opID), "op.board.regions"), "dir", "server"), "scouted") != true {
+		t.Fatal("server scouted")
+	}
+
+	v, err = r.svc.Plan(obj("op", opID, "plan", battlePlan))
+	p := must(t, v, err)
+	if at(p, "wait") != true || len(list(at(p, "op.rounds"))) != 2 || at(p, "op.estimate.minutes").(float64) <= 10 {
+		t.Fatal(p)
+	}
+	if r.pushes[len(r.pushes)-1][0] != "shop squad" {
+		t.Fatal(r.pushes)
+	}
+	_, err = r.svc.NextRound(obj("op", opID))
+	wantErr(t, err, "briefing")
+
+	// The user picks an owner for the conflict and says go; the commander hears it.
+	_, err = r.svc.Confirm(obj("op", opID, "choices", obj("c1", "owner:zulu")))
+	wantErr(t, err, "not a choice")
+	v, err = r.svc.Confirm(obj("op", opID, "choices", obj("c1", "owner:charlie")))
+	if g := must(t, v, err); at(g, "op.phase") != "battle" {
+		t.Fatal(g)
+	}
+	r.svc.FlushTells(ctx)
+	if told := r.lastTold(); !strings.Contains(told, "GO") || !strings.Contains(told, "shared/types.ts: only Charlie changes it") {
+		t.Fatal(told)
+	}
+
+	v, err = r.svc.NextRound(obj("op", opID))
+	if rd := must(t, v, err); at(rd, "round") != 1.0 || at(rd, "title") != "Interfaces" {
+		t.Fatal(rd)
+	}
+	if _, err := r.svc.Spawn(ctx, obj("op", opID, "callsign", "charlie", "text", "API types")); err != nil {
+		t.Fatal(err)
+	}
+	_, err = r.svc.Spawn(ctx, obj("op", opID, "callsign", "charlie", "text", "again"))
+	wantErr(t, err, "already at work")
+
+	// Lead reports the children's states: working, then waiting on the user.
+	r.setChild(1, "working", nil)
+	r.tick()
+	o := r.op(opID)
+	if at(find(at(o, "op.members"), "callsign", "charlie"), "state") != "working" || at(find(at(o, "op.board.regions"), "dir", "server"), "state") != "active" {
+		t.Fatal(o)
+	}
+	q := "Which auth header?"
+	r.setChild(1, "needs_you", &q)
+	r.tick()
+	o = r.op(opID)
+	ask := find(at(o, "op.asks"), "auto", true)
+	if at(ask, "from") != "charlie" || at(ask, "text") != q || r.pushes[len(r.pushes)-1][1] != q {
+		t.Fatal(ask, r.pushes)
+	}
+	if _, err := r.svc.Answer(ctx, obj("op", opID, "ask", at(ask, "id"), "answer", "Bearer")); err != nil {
+		t.Fatal(err)
+	}
+	if last := r.sentTo[len(r.sentTo)-1]; last != [2]string{"herdr:p2", "Bearer"} {
+		t.Fatal(last)
+	}
+	r.setChild(1, "working", nil)
+	r.tick()
+
+	// Spend from Lead; the commander's own counts too.
+	r.mu.Lock()
+	r.costs["herdr:p2"] = 1.25
+	r.costs["alma:T1"] = 0.5
+	r.mu.Unlock()
+	r.tick()
+	if c := at(r.op(opID), "op.cost"); c != 1.75 {
+		t.Fatal(c)
+	}
+
+	if _, err := r.svc.Take(obj("op", opID, "callsign", "charlie", "dir", "server", "tests", "38/38")); err != nil {
+		t.Fatal(err)
+	}
+	if pr := at(r.op(opID), "progress.charlie"); pr != 1.0 {
+		t.Fatal(pr)
+	}
+	if _, err := r.svc.Lesson(obj("op", opID, "callsign", "charlie", "text", "Run go vet before handing in")); err != nil {
+		t.Fatal(err)
+	}
+	if l := at(r.unitBy("charlie"), "lessons.0.text"); l != "Run go vet before handing in" {
+		t.Fatal(l)
+	}
+
+	r.setChild(1, "done", nil)
+	r.now.Add(9 * 60_000)
+	r.tick()
+	v, err = r.svc.Debrief(ctx, obj("op", opID))
+	res := must(t, v, err)
+	if at(res, "op.state") != "won" || at(res, "op.mvp") != "charlie" {
+		t.Fatal(at(res, "op.state"), at(res, "op.mvp"))
+	}
+	if got := jstr(at(res, "op.changes")); got != `{"branches":["legion/bravo"],"files":7}` {
+		t.Fatal(got)
+	}
+	charlie := r.unitBy("charlie")
+	if len(list(at(charlie, "history"))) != 1 || at(charlie, "history.0.won") != true || at(charlie, "history.0.cost") != 1.25 || at(charlie, "history.0.reworks") != 1.0 {
+		t.Fatal(at(charlie, "history"))
+	}
+	if at(charlie, "stats.cost") != 1.25 || len(list(at(charlie, "pendingPerk.options"))) == 0 {
+		t.Fatal(charlie)
+	}
+	v, err = r.svc.Perk(obj("unit", "charlie", "choice", at(charlie, "pendingPerk.options.0.id")))
+	picked := must(t, v, err)
+	if len(list(at(picked, "abilities"))) != 1 || at(picked, "pendingPerk") != nil {
+		t.Fatal(picked)
+	}
+	// The commander gets its share of the bill.
+	if c := at(find(r.units(), "role", "cmd"), "history.0.cost"); c != 0.5 {
+		t.Fatal(c)
+	}
+	// The battle is over: nothing to watch.
+	r.svc.mu.Lock()
+	running := r.svc.timer != nil
+	r.svc.mu.Unlock()
+	r.tick()
+	r.svc.mu.Lock()
+	stopped := r.svc.timer == nil
+	r.svc.mu.Unlock()
+	if !running || !stopped {
+		t.Fatal("the watch stops with the last operation", running, stopped)
+	}
+}
+
+func TestBusyCommanderGetsOneMessage(t *testing.T) {
+	r := newRig(t)
+	ctx := context.Background()
+	s := r.scaffold(obj("projectId", "p1", "template", "light"))
+	if _, err := r.svc.UpdateSquad(obj("squad", at(s, "id"), "orders", obj("confirmBrief", false))); err != nil {
+		t.Fatal(err)
+	}
+	v, err := r.svc.Deploy(ctx, obj("squad", at(s, "id"), "task", "Ship it"))
+	d := must(t, v, err)
+	opID := at(d, "op.id")
+	if at(d, "op.phase") != "battle" {
+		t.Fatal(at(d, "op.phase"))
+	}
+	r.busy.Store(true)
+	if _, err := r.svc.Pause(obj("op", opID, "paused", true)); err != nil {
+		t.Fatal(err)
+	}
+	_, err = r.svc.Spawn(ctx, obj("op", opID, "callsign", "bravo", "text", "x"))
+	wantErr(t, err, "paused")
+	if _, err := r.svc.Pause(obj("op", opID, "paused", false)); err != nil {
+		t.Fatal(err)
+	}
+	r.svc.FlushTells(ctx)
+	if len(r.told) != 0 || len(r.svc.PendingTells("alma:T1")) != 2 {
+		t.Fatal(r.told, r.svc.PendingTells("alma:T1"))
+	}
+	r.busy.Store(false)
+	r.svc.FlushTells(ctx)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if len(r.told) != 1 || !strings.Contains(r.told[0][1], "paused") || !strings.Contains(r.told[0][1], "lifted") {
+		t.Fatal(r.told)
+	}
+}
+
+func TestOverBudget(t *testing.T) {
+	r := newRig(t)
+	ctx := context.Background()
+	s := r.scaffold(obj("projectId", "p1", "template", "light"))
+	if _, err := r.svc.UpdateSquad(obj("squad", at(s, "id"), "orders", obj("budget", 1.0, "confirmBrief", false))); err != nil {
+		t.Fatal(err)
+	}
+	v, err := r.svc.Deploy(ctx, obj("squad", at(s, "id"), "task", "Ship it"))
+	opID := at(must(t, v, err), "op.id").(string)
+	if _, err := r.svc.Spawn(ctx, obj("op", opID, "callsign", "bravo", "text", "work")); err != nil {
+		t.Fatal(err)
+	}
+	r.mu.Lock()
+	r.costs["herdr:p1"] = 2
+	r.mu.Unlock()
+	r.tick()
+	o := r.op(opID)
+	ask := find(at(o, "op.asks"), "kind", "budget")
+	if at(o, "op.paused") != true || jstr(at(ask, "options")) != `["raise","end"]` {
+		t.Fatal(o)
+	}
+	if at(ask, "text") != "Over budget: $2.00 of $1." {
+		t.Fatal(at(ask, "text"))
+	}
+	if _, err := r.svc.Answer(ctx, obj("op", opID, "ask", at(ask, "id"), "answer", "raise")); err != nil {
+		t.Fatal(err)
+	}
+	o = r.op(opID)
+	if at(o, "op.paused") == true || at(o, "squad.orders.budget") != 1.5 {
+		t.Fatal(at(o, "op.paused"), at(o, "squad.orders.budget"))
+	}
+}
+
+func TestSwapReinforceWithdraw(t *testing.T) {
+	r := newRig(t)
+	ctx := context.Background()
+	s := r.scaffold(obj("projectId", "p1"))
+	if _, err := r.svc.UpdateSquad(obj("squad", at(s, "id"), "orders", obj("confirmBrief", false))); err != nil {
+		t.Fatal(err)
+	}
+	sv, err := r.svc.Recruit(obj("role", "eng", "agent", "codex"))
+	spare := must(t, sv, err)
+	v, err := r.svc.Deploy(ctx, obj("squad", at(s, "id"), "task", "Ship it"))
+	d := must(t, v, err)
+	opID := at(d, "op.id")
+	if at(d, "op.phase") != "briefing" { // a scout means a briefing
+		t.Fatal(at(d, "op.phase"))
+	}
+	planObj, _ := jsonx.Parse([]byte(battlePlan))
+	if _, err := r.svc.Plan(obj("op", opID, "plan", planObj)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.svc.Swap(obj("op", opID, "callsign", "charlie", "model", "opus")); err != nil {
+		t.Fatal(err)
+	}
+	if m := at(find(at(r.op(opID.(string)), "op.members"), "callsign", "charlie"), "model"); m != "opus" {
+		t.Fatal(m)
+	}
+	if _, err := r.svc.Swap(obj("op", opID, "callsign", "delta", "unit", at(spare, "callsign"))); err != nil {
+		t.Fatal(err)
+	}
+	o := r.op(opID.(string))
+	if at(find(at(o, "op.members"), "callsign", "delta"), "state") != "withdrawn" || find(at(o, "op.rounds.1.tasks"), "callsign", at(spare, "callsign")) == nil {
+		t.Fatal(o)
+	}
+	if _, err := r.svc.Reinforce(obj("op", opID, "callsign", "charlie")); err != nil {
+		t.Fatal(err)
+	}
+	helper := find(at(r.op(opID.(string)), "op.members"), "reinforces", "charlie")
+	if helper == nil {
+		t.Fatal("no reinforcement")
+	}
+	if _, err := r.svc.Withdraw(ctx, obj("op", opID, "callsign", at(helper, "callsign"))); err != nil {
+		t.Fatal(err)
+	}
+	if st := at(find(at(r.op(opID.(string)), "op.members"), "callsign", at(helper, "callsign")), "state"); st != "withdrawn" {
+		t.Fatal(st)
+	}
+}
+
+func TestExportImportUnit(t *testing.T) {
+	r := newRig(t)
+	r.scaffold(obj("projectId", "p1", "template", "light"))
+	fv, err := r.svc.ExportUnit(obj("unit", "bravo"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := fv.(*jsonx.Object)
+	if file.Val("legionUnit") != 1 || file.Has("id") {
+		t.Fatal(string(jsonx.Marshal(file)))
+	}
+	// The file goes through JSON, as it does between computers.
+	parsed, _ := jsonx.Parse(jsonx.Marshal(file))
+	v, err := r.svc.ImportUnit(obj("unit", parsed))
+	u := must(t, v, err)
+	if at(u, "callsign") == "bravo" || at(u, "role") != "eng" {
+		t.Fatal(u)
+	}
+	_, err = r.svc.ImportUnit(obj("unit", obj("callsign", "x")))
+	wantErr(t, err, "not a Legion unit")
+}
+
+func TestBases(t *testing.T) {
+	r := newRig(t)
+	r.local = obj("label", "HQ", "cores", 16.0, "load", 0.2, "memUsed", 1.0, "memTotal", 2.0, "tools", arr("go"))
+	b := js(t, r.open("l2.json").Bases(context.Background()))
+	if at(b, "bases.0.label") != "HQ" || at(b, "bases.0.local") != true || at(b, "bases.0.cores") != 16.0 || jstr(at(b, "bases.0.tools")) != `["go"]` {
+		t.Fatal(b)
+	}
+	if at(b, "bases.0.slots").(float64) <= 1 {
+		t.Fatal(at(b, "bases.0.slots"))
+	}
+}
+
+func TestRoutes(t *testing.T) {
+	r := newRig(t)
+	reg := router.New("")
+	r.svc.Register(reg, "herdr")
+	do := func(method, path, body string) (int, string) {
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		rt := reg.Lookup(req)
+		if rt == nil {
+			t.Fatalf("no route %s %s", method, path)
+		}
+		rec := httptest.NewRecorder()
+		if err := rt.Handler(rec, req, []byte(body), false); err != nil {
+			t.Fatal(err)
+		}
+		return rec.Code, rec.Body.String()
+	}
+	if code, b := do("POST", "/api/legion/scaffold", `{"projectId":"p1","template":"light"}`); code != 201 || !strings.Contains(b, `"name":"shop squad"`) {
+		t.Fatalf("scaffold: %d %s", code, b)
+	}
+	if code, b := do("GET", "/api/legion/roster", ""); code != 200 || !strings.Contains(b, `"units"`) {
+		t.Fatalf("roster: %d %s", code, b)
+	}
+	if code, b := do("POST", "/api/legion/deploy", `{"task":"Ship it"}`); code != 201 || !strings.Contains(b, `"lead":"alma:T1"`) {
+		t.Fatalf("deploy: %d %s", code, b)
+	}
+	if code, b := do("GET", "/api/legion/op?lead=alma:T1", ""); code != 200 || !strings.Contains(b, `"progress"`) {
+		t.Fatalf("op: %d %s", code, b)
+	}
+	if code, b := do("GET", "/api/legion/op?op=nope", ""); code != 404 || b != `{"error":"no operation here"}` {
+		t.Fatalf("no op: %d %s", code, b)
+	}
+	if code, b := do("POST", "/api/legion/followup", `{"lead":"alma:T1","kind":"x"}`); code != 400 || !strings.Contains(b, "merge or retro") {
+		t.Fatalf("followup: %d %s", code, b)
+	}
+	if code, _ := do("POST", "/api/legion/deploy", `{bad`); code != 400 {
+		t.Fatalf("bad JSON: %d", code)
+	}
+	if code, b := do("GET", "/api/legion/active", ""); code != 200 || !strings.Contains(b, `"ops":[{`) {
+		t.Fatalf("active: %d %s", code, b)
+	}
+	if code, b := do("GET", "/api/legion/bases", ""); code != 200 || !strings.Contains(b, `"label":"This computer"`) {
+		t.Fatalf("bases: %d %s", code, b)
+	}
+}

@@ -9624,7 +9624,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         // Legion: a standing roster of agents, squads per project, operations commanded by a lead (docs/legion.md).
         const legionProject = (ws: { id: string; name: string; path: string; remoteHostId?: string | null; isTemporary?: boolean } | undefined) =>
             ws && !ws.remoteHostId && !ws.isTemporary ? { id: ws.id, name: ws.name, cwd: ws.path } : null;
-        const legion = new LegionService({
+        // G160: with ALMA_GO_LEGION=1 the Go server keeps it (server-go/internal/legion).
+        const legion = process.env.ALMA_GO_LEGION === '1' ? null : new LegionService({
             file: path.join(app?.getPath ? app.getPath('userData') : process.cwd(), 'legion', 'legion.json'),
             host: {
                 project: id => legionProject(databaseService.getWorkspaceById(id)),
@@ -9712,8 +9713,10 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 },
             },
         });
-        registerLegionRoutes(this.app, legion);
-        legion.start();
+        if (legion) {
+            registerLegionRoutes(this.app, legion);
+            legion.start();
+        }
         // herdr on other computers, for this desktop's own windows (see electron/herdr-remote).
         registerHerdrRemoteRoutes(this.app);
         // The herdr skill hands coding work to herdr: offered only while herdr answers here
