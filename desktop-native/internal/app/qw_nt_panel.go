@@ -194,6 +194,10 @@ func (a *App) qwNtNotify(n qwNtNotification) string {
 	if a.hdnSystem(n, hdnSpec{}) { // Linux: the system daemon (hdn_notify.go)
 		return ""
 	}
+	if qwNtInWindow() { // the web: a toast (qw_nt_web.go)
+		a.qwNtToast(n)
+		return ""
+	}
 	m := &qwNt
 	m.seq++
 	it := &qwNtItem{id: fmt.Sprintf("n%d-%d", time.Now().UnixMilli(), m.seq), n: n, cardH: qwNtCardH}
