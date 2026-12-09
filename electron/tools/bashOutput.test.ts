@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({ wait: vi.fn(), read: vi.fn(), consumed: vi.fn(), list: vi.fn(() => []) }));
+const mocks = vi.hoisted(() => ({ wait: vi.fn(), goRead: vi.fn(), read: vi.fn(), consumed: vi.fn(), list: vi.fn(() => []) }));
 vi.mock('./shellManager', () => ({
     waitForShellSnapshot: mocks.wait,
+    readGoShell: mocks.goRead,
     markShellOutputRead: mocks.read,
     listBackgroundShells: mocks.list,
     OUTPUT_LIMIT: 200_000,
@@ -25,6 +26,7 @@ const options = { toolCallId: 'fixture-call', messages: [], context: {} };
 beforeEach(() => {
     vi.clearAllMocks();
     mocks.wait.mockResolvedValue(snapshot);
+    mocks.goRead.mockResolvedValue(undefined);
 });
 
 describe('BashOutput observation contract', () => {
@@ -73,6 +75,15 @@ describe('BashOutput observation contract', () => {
         mocks.wait.mockResolvedValue(undefined);
         await expect(bashOutputTool.execute!({ bash_id: snapshot.id }, options)).rejects.toThrow('not found');
         expect(mocks.consumed).not.toHaveBeenCalled();
+    });
+
+    it('a shell a Go turn started is read from Go with the same wait, not reported missing (X: @JonahFu)', async () => {
+        mocks.wait.mockResolvedValue(undefined);
+        mocks.goRead.mockResolvedValue({ ...snapshot, stdout: 'built\n', running: false, exitCode: 0, finishedAt: '2026-09-13T00:01:00.000Z' });
+        const result = await bashOutputTool.execute!({ bash_id: snapshot.id, timeout: 1234 }, options);
+        expect(mocks.goRead).toHaveBeenCalledWith(snapshot.id, 1234, undefined);
+        expect(result).toMatchObject({ running: false, exitCode: 0, stdout: 'built\n' });
+        expect(mocks.consumed).toHaveBeenCalledExactlyOnceWith(snapshot.id);
     });
 
     it('an invalid filter cannot suppress the unread final result', async () => {

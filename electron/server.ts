@@ -277,7 +277,7 @@ import {
     getBashStreamingInfo,
     type BashStreamingContext,
 } from './tools/bashStreamingContext';
-import { killAllForegroundProcesses, getEnhancedEnv, almaScratchDir, getRunningCliDirectory, countRunningBackgroundShells, trackGoBackgroundShell } from './tools/shellManager';
+import { killAllForegroundProcesses, getEnhancedEnv, almaScratchDir, getRunningCliDirectory, countRunningBackgroundShells, trackGoBackgroundShell, useGoShells } from './tools/shellManager';
 import { bashApprovalGate, detectAndPersistPRFromOutput } from './tools/bash'; // go-bridge(turns): native_bash.go
 import { rtkNativeConfig, setRtkEnabledCheck } from './tools/rtkBridge';
 import type {
@@ -3814,6 +3814,11 @@ const GO_TASKS_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_TASKS_URL) || '';
 const GO_TASKS_STORE = process.env.ALMA_GO_TASKS_STORE === '1';
 delete process.env.ALMA_GO_TASKS_URL;
 delete process.env.ALMA_GO_TASKS_STORE;
+// go-bridge(turns): BashOutput / KillShell in a Node turn reach the background
+// shells a Go turn's native Bash started (shell_node.go).
+const GO_SHELLS_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_SHELLS_URL) || '';
+delete process.env.ALMA_GO_SHELLS_URL;
+if (GO_SHELLS_URL) useGoShells(GO_SHELLS_URL, GO_BRIDGE_SECRET);
 // `alma subagent send/stop` reach the loops Go drives (subagent_control.go).
 if (GO_SUBAGENT_URL || GO_TASKS_URL) useGoSubagentControl(GO_SUBAGENT_URL || GO_TASKS_URL, GO_BRIDGE_SECRET);
 if (GO_TASKS_URL) startGoTasksMirror(body => goBridgePost(GO_TASKS_URL, '/__alma_go/tasks/mirror', body), { store: GO_TASKS_STORE });

@@ -24,6 +24,24 @@ func subagentChildEnv(env []string, goTurns bool, port int) []string {
 	return out
 }
 
+// shellsEnv tells Node where the background shells Go's native Bash started
+// are read and killed (turns.ShellNodePath): a later Node turn — the
+// background resume above all — reads them there (X: @JonahFu).
+const shellsEnv = "ALMA_GO_SHELLS_URL"
+
+func shellsChildEnv(env []string, goTurns bool, port int) []string {
+	out := env[:0:0]
+	for _, kv := range env {
+		if !strings.HasPrefix(kv, shellsEnv+"=") {
+			out = append(out, kv)
+		}
+	}
+	if goTurns {
+		out = append(out, shellsEnv+"=http://127.0.0.1:"+strconv.Itoa(port))
+	}
+	return out
+}
+
 func hasEnv(env []string, name string) bool {
 	for _, kv := range env {
 		if strings.HasPrefix(kv, name+"=") {

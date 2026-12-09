@@ -1,7 +1,7 @@
 import { tool, zodSchema } from 'ai';
 import { z } from 'zod';
 import { tagNativeTool } from './nativeTool';
-import { waitForShellSnapshot, listBackgroundShells, markShellOutputRead } from './shellManager';
+import { waitForShellSnapshot, listBackgroundShells, markShellOutputRead, readGoShell } from './shellManager';
 import { notifyBackgroundTaskConsumed } from '../services/backgroundTaskResume';
 import { OUTPUT_LIMIT } from './shellManager';
 import { bufferOverflowNotice, clipOutputForModel } from './outputBudget';
@@ -69,7 +69,12 @@ export const bashOutputTool = tagNativeTool(
         inputSchema: zodSchema(bashOutputInputSchema),
         outputSchema: zodSchema(bashOutputSchema),
         execute: async ({ bash_id, filter, block = true, timeout = 30_000 }, { abortSignal }) => {
-            const snapshot = await waitForShellSnapshot(bash_id, block ? timeout : 0, abortSignal);
+            const wait = block ? timeout : 0;
+            // A shell a Go turn started lives in the Go server: a Node turn (the
+            // background resume above all) reads it there rather than telling the
+            // model its finished task does not exist — which made it run the
+            // whole command again (X: @JonahFu). Go records the read watermark.
+            const snapshot = (await waitForShellSnapshot(bash_id, wait, abortSignal)) ?? (await readGoShell(bash_id, wait, abortSignal));
             if (!snapshot) {
                 // Give a helpful hint for long-running commands that were auto-backgrounded
                 const shells = listBackgroundShells();

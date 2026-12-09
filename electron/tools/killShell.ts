@@ -1,7 +1,7 @@
 import { tool, zodSchema } from 'ai';
 import { z } from 'zod';
 import { tagNativeTool } from './nativeTool';
-import { killShell } from './shellManager';
+import { getShellSnapshot, killShell, killGoShell } from './shellManager';
 
 const killShellInputSchema = z.object({
     shell_id: z.string(),
@@ -19,7 +19,8 @@ export const killShellTool = tagNativeTool(
         inputSchema: zodSchema(killShellInputSchema),
         outputSchema: zodSchema(killShellOutputSchema),
         execute: async ({ shell_id }) => {
-            const result = killShell(shell_id);
+            // A shell a Go turn started is killed in the Go server (shell_node.go).
+            const result = getShellSnapshot(shell_id) ? killShell(shell_id) : ((await killGoShell(shell_id)) ?? { killed: false });
             return {
                 shell_id,
                 killed: result.killed,

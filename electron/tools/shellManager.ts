@@ -380,6 +380,55 @@ export function trackGoBackgroundShell(id: string, threadId: string, running: bo
     else goBackgroundShells.delete(id);
 }
 
+/**
+ * go-bridge(turns): the background shells a Go turn's native Bash started
+ * live in the Go server (native_bash.go), not here. A later Node turn — the
+ * background resume (flushBgResume) above all — must still read and kill
+ * them: before, BashOutput answered "not found" for the very task whose
+ * completion woke the thread, and the model ran the command again
+ * (X: @JonahFu). Go answers on /__alma_go/bash/shell (shell_node.go).
+ */
+let goShells: { base: string; secret: string } | null = null;
+
+export function useGoShells(base: string, secret: string): void {
+    goShells = base && secret ? { base: base.replace(/\/+$/, ''), secret } : null;
+}
+
+async function goShellCall<T>(body: Record<string, unknown>, timeoutMs: number, abortSignal?: AbortSignal): Promise<T | undefined> {
+    if (!goShells) return undefined;
+    const deadline = AbortSignal.timeout(timeoutMs);
+    const signal = abortSignal ? AbortSignal.any([abortSignal, deadline]) : deadline;
+    try {
+        const res = await fetch(`${goShells.base}/__alma_go/bash/shell`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-Alma-Go-Secret': goShells.secret },
+            body: JSON.stringify(body),
+            signal,
+        });
+        if (!res.ok) return undefined;
+        return (await res.json()) as T;
+    } catch (error) {
+        // A cancelled turn stops the read as a local wait would; anything else
+        // (Go gone, a timeout) is "not here".
+        if (abortSignal?.aborted) throw abortSignal.reason ?? error;
+        return undefined;
+    }
+}
+
+/** waitForShellSnapshot for a shell Go started; undefined when Go has none by that id. */
+export async function readGoShell(id: string, timeoutMs: number, abortSignal?: AbortSignal): Promise<BackgroundShellSnapshot | undefined> {
+    abortSignal?.throwIfAborted();
+    const res = await goShellCall<{ found?: boolean; shell?: BackgroundShellSnapshot }>({ op: 'output', id, waitMs: timeoutMs }, timeoutMs + 10_000, abortSignal);
+    return res?.found && res.shell ? res.shell : undefined;
+}
+
+/** killShell for a shell Go started; undefined when Go has none by that id. */
+export async function killGoShell(id: string): Promise<{ killed: boolean; signal?: NodeJS.Signals } | undefined> {
+    const res = await goShellCall<{ found?: boolean; killed?: boolean; signal?: NodeJS.Signals | null }>({ op: 'kill', id }, 10_000);
+    if (!res?.found) return undefined;
+    return { killed: res.killed === true, signal: res.signal ?? undefined };
+}
+
 export type BackgroundShellSnapshot = {
     id: string;
     command: string;

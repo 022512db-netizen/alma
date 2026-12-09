@@ -421,6 +421,7 @@ func New(cfg Config) *Server {
 	cfg.Child.Env = turns.AttemptCompletionInRunnerChildEnv(cfg.Child.Env, s.goTurns)
 	cfg.Child.Env = acpChildEnv(cfg.Child.Env, s.Registry, s.goTurns, cfg.PublicPort) // B102
 	cfg.Child.Env = subagentChildEnv(cfg.Child.Env, s.goTurns, cfg.PublicPort)
+	cfg.Child.Env = shellsChildEnv(cfg.Child.Env, s.goTurns, cfg.PublicPort)
 	cfg.Child.Env = turns.CompactManualChildEnv(cfg.Child.Env, s.goTurns, "http://127.0.0.1:"+strconv.Itoa(cfg.PublicPort)) // C6
 	cfg.Child.Env = turns.StopGateChildEnv(cfg.Child.Env, s.goTurns, "http://127.0.0.1:"+strconv.Itoa(cfg.PublicPort)) // lifecycle C
 	cfg.Child.Env = tasksChildEnv(cfg.Child.Env, cfg.PublicPort)
@@ -2498,6 +2499,10 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method == http.MethodPost && r.URL.Path == turns.SubagentControlPath && s.fromNode(r) {
 		turns.ServeSubagentControl(w, r)
+		return
+	}
+	if r.Method == http.MethodPost && r.URL.Path == turns.ShellNodePath && s.fromNode(r) {
+		turns.ServeShellNode(w, r)
 		return
 	}
 	if s.taskMirror != nil && r.Method == http.MethodPost && r.URL.Path == tasks.MirrorPath && s.fromNode(r) {
