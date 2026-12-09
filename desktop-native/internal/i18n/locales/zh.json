@@ -6875,6 +6875,7 @@
         "autoRunOn": "自动运行",
         "autoRunTip": "自动开始待办里的卡片",
         "parallel": "同时运行",
+        "pauseHours": "暂停时段",
         "parallelFewer": "减少",
         "parallelMore": "增加",
         "follow": "个人智能体跟进",

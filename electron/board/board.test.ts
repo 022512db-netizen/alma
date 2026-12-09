@@ -3,7 +3,7 @@ import os from 'os';
 import path from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BoardHerdrHost } from '../herdr';
-import { BOARD_CONTEXT_MARKER, BoardError, BoardService, DEFAULT_PARALLEL, SETTLE_MS, cardPrompt, taskText } from './board';
+import { BOARD_CONTEXT_MARKER, BoardError, BoardService, DEFAULT_PARALLEL, SETTLE_MS, cardPrompt, parsePause, pausedAt, taskText } from './board';
 
 /** The task the person wrote: what a chat's text says before Alma's board context. */
 const userPart = (text: string) => text.split(BOARD_CONTEXT_MARKER)[0];
@@ -255,6 +255,41 @@ describe('BoardService', () => {
         expect(cards.filter(c => c.column === 'doing').map(c => c.title)).toEqual(['2', '3']);
         expect(cards.find(c => c.title === '1')!.column).toBe('review');
         expect(cards.find(c => c.title === '4')!.column).toBe('todo');
+    });
+
+    // Discord: Nondirectional — a provider's peak hours are billed higher.
+    it('auto-run starts nothing in the pause hours and picks up when they end', async () => {
+        vi.setSystemTime(new Date(2026, 11, 9, 15, 0));
+        const b = board();
+        for (const t of ['1', '2', '3']) await svc.addCard(b.id, { title: t });
+        expect(svc.updateBoard(b.id, { parallel: 2, pause: '9:00-12:00，14:00 - 18:00' }).pause).toBe('09:00-12:00, 14:00-18:00');
+        await vi.advanceTimersByTimeAsync(0);
+        expect(herdr.started.length).toBe(0);
+        // A card moved by hand still starts.
+        await svc.updateCard(svc.get(b.id).cards.find(c => c.title === '3')!.id, { column: 'doing' });
+        await vi.advanceTimersByTimeAsync(0);
+        expect(herdr.started.length).toBe(1);
+        vi.setSystemTime(new Date(2026, 11, 9, 18, 0));
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(svc.get(b.id).cards.filter(c => c.column === 'doing').map(c => c.title).sort()).toEqual(['1', '3']);
+        expect(svc.updateBoard(b.id, { pause: '' }).pause).toBeUndefined();
+        expect(() => svc.updateBoard(b.id, { pause: 'afternoons' })).toThrow(/pause/);
+    });
+
+    it('pause hours: ranges past midnight, bare hours, and nonsense', () => {
+        expect(parsePause('20-2 09:00-12:00')).toEqual([
+            [1200, 120],
+            [540, 720],
+        ]);
+        expect(parsePause('')).toEqual([]);
+        expect(parsePause('12:00-12:00')).toBeNull();
+        expect(parsePause('25:00-26:00')).toBeNull();
+        const at = (h: number, m = 0) => new Date(2026, 11, 9, h, m);
+        expect(pausedAt('20:00-02:00', at(23))).toBe(true);
+        expect(pausedAt('20:00-02:00', at(1, 59))).toBe(true);
+        expect(pausedAt('20:00-02:00', at(2))).toBe(false);
+        expect(pausedAt('20:00-02:00', at(19, 59))).toBe(false);
+        expect(pausedAt(undefined, at(12))).toBe(false);
     });
 
     it('a new board runs its To-do cards by itself, DEFAULT_PARALLEL at a time', async () => {

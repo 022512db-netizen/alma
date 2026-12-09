@@ -8,7 +8,8 @@
  *   - its chat starts working → `doing`; it stops (held SETTLE_MS) → `review`,
  *     with the chat's last words; a closed chat in `doing` → `review` too;
  *   - a board with `parallel` > 0 (new boards: DEFAULT_PARALLEL) keeps that
- *     many cards in `doing`, starting the top `todo` card whenever there is room.
+ *     many cards in `doing`, starting the top `todo` card whenever there is room,
+ *     except in its `pause` hours (local time), when it starts none.
  * State is a JSON file of its own; herdr is reached through BoardHerdrHost.
  */
 import fs from 'fs';
@@ -33,6 +34,8 @@ export interface Board {
     model?: string;
     /** How many cards auto-run keeps in `doing` (DEFAULT_PARALLEL for a new board); 0 = cards start only by hand. */
     parallel: number;
+    /** Auto-run starts no card in these hours of the server's local day, e.g. "14:00-18:00, 20:00-02:00": a provider's peak, billed higher. */
+    pause?: string;
     /** The personal agent follows the chats this board starts. */
     follow: boolean;
     createdAt: string;
@@ -566,6 +569,12 @@ export class BoardService {
             if (typeof input.follow !== 'boolean') throw new BoardError(400, 'bad_request', 'follow is true or false');
             board.follow = input.follow;
         }
+        if (input.pause !== undefined && input.pause !== null) {
+            if (typeof input.pause !== 'string') throw new BoardError(400, 'bad_request', 'pause is hours like "14:00-18:00, 20:00-02:00"');
+            const ranges = parsePause(input.pause);
+            if (!ranges) throw new BoardError(400, 'bad_request', `pause "${clip(input.pause, 80)}" is not hours like "14:00-18:00, 20:00-02:00"`);
+            setOptional(board, 'pause', ranges.length ? ranges.map(formatRange).join(', ') : null);
+        }
     }
 
     deleteBoard(idOrName: string): void {
@@ -790,6 +799,8 @@ export class BoardService {
         try {
             for (;;) {
                 if (!this.boards.includes(board) || board.parallel <= 0) return;
+                // Peak hours: nothing new starts; the tick tries again once they are over.
+                if (pausedAt(board.pause, new Date(this.options.now?.() ?? Date.now()))) return;
                 const busy = new Set(this.cardsOf(boardId, 'doing').map(c => c.id));
                 for (const id of this.starting) if (this.cards.find(c => c.id === id)?.boardId === boardId) busy.add(id);
                 const doing = busy.size;
@@ -1086,4 +1097,49 @@ export class BoardService {
             console.warn('[board] saving boards failed:', err instanceof Error ? err.message : err);
         }
     }
+}
+
+// ── Pause hours ──────────────────────────────────────────────────
+
+/** A range of minutes into the day, [from, to); to < from runs past midnight. */
+type MinuteRange = [number, number];
+
+const RANGE_RE = /^(\d{1,2})(?:[:：](\d{2}))?\s*[-–—~～到至]\s*(\d{1,2})(?:[:：](\d{2}))?$/;
+
+/**
+ * Reads pause hours: ranges like "14:00-18:00" or "20-2", split by commas,
+ * semicolons or spaces between ranges; "" is none. Null when one is not a range.
+ */
+export function parsePause(raw: string): MinuteRange[] | null {
+    const parts = raw
+        .split(/[,，;；、\n]+/)
+        .map(p => p.trim())
+        .filter(Boolean)
+        .flatMap(p => p.split(/\s+(?=\d{1,2}(?:[:：]\d{2})?\s*[-–—~～到至])/));
+    const out: MinuteRange[] = [];
+    for (const part of parts) {
+        const m = RANGE_RE.exec(part.trim());
+        if (!m) return null;
+        const [h1, m1, h2, m2] = [Number(m[1]), Number(m[2] ?? 0), Number(m[3]), Number(m[4] ?? 0)];
+        if (h1 > 24 || h2 > 24 || m1 > 59 || m2 > 59) return null;
+        const from = (h1 * 60 + m1) % 1440;
+        const to = (h2 * 60 + m2) % 1440;
+        if (from === to) return null;
+        out.push([from, to]);
+    }
+    return out.length > 24 ? null : out;
+}
+
+function formatRange([from, to]: MinuteRange): string {
+    const hm = (n: number) => `${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}`;
+    return `${hm(from)}-${hm(to)}`;
+}
+
+/** Whether `at` (local time) falls in the pause hours. */
+export function pausedAt(pause: string | undefined, at: Date): boolean {
+    if (!pause) return false;
+    const ranges = parsePause(pause);
+    if (!ranges) return false;
+    const now = at.getHours() * 60 + at.getMinutes();
+    return ranges.some(([from, to]) => (from < to ? now >= from && now < to : now >= from || now < to));
 }

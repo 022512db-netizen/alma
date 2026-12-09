@@ -868,7 +868,7 @@ Usage:
   alma board send <card> <text>        Send a card's chat more work; the card goes back to In progress
   alma board edit <card> [--title T] [--body B] [--workspace W] [--cwd D] [--agent A] [--model M] [--attach FILE]… [--detach ID]…
   alma board rm <card> | alma board delete <board>
-  alma board set <board> [--name N] [--workspace W] [--cwd D] [--agent A] [--model M] [--parallel N] [--follow on|off]
+  alma board set <board> [--name N] [--workspace W] [--cwd D] [--agent A] [--model M] [--parallel N] [--follow on|off] [--pause "14:00-18:00, 20:00-02:00"|off]   --pause: hours (local) auto-run starts no card, e.g. a provider's peak
   alma personal                        Personal agent: main conversation, today's spend, waiting approvals
   alma personal dispatch [--title T] [--model provider:model] <task>   Hand a big job to its own work thread (on that model; the default model is left as it is); its conclusion comes back here
   alma personal send <id> <message>    Add to, change or ask a job already handed off (it takes it at once, or picks the job up again)
@@ -6561,14 +6561,16 @@ Without --squad: the squad for this folder, or the only one.`;
             const name = flag('--name');
             const parallel = flag('--parallel');
             const follow = flag('--follow');
+            const pause = flag('--pause');
             const opts = placeOpts();
             const q = rest.join(' ').trim();
             if (!q) {
-                console.error('Usage: alma board set <board> [--name N] [--workspace W] [--cwd DIR] [--agent A] [--model M] [--parallel N] [--follow on|off]');
+                console.error('Usage: alma board set <board> [--name N] [--workspace W] [--cwd DIR] [--agent A] [--model M] [--parallel N] [--follow on|off] [--pause "14:00-18:00, 20:00-02:00"|off]');
                 process.exit(1);
             }
             const body = { ...opts, name, parallel: parallel !== undefined ? Number(parallel) : undefined };
             if (follow !== undefined) body.follow = follow === 'on' || follow === 'true' || follow === 'yes';
+            if (pause !== undefined) body.pause = pause === 'off' || pause === 'none' ? '' : pause;
             const { board } = await call('PATCH', `/api/boards/${enc(q)}`, body);
             console.log(`✅ ${boardLine(board)}`);
             return;

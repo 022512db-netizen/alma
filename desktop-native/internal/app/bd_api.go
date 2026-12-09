@@ -46,6 +46,7 @@ type bdBoard struct {
 	Agent     string   `json:"agent"`
 	Model     string   `json:"model"`
 	Parallel  int      `json:"parallel"`
+	Pause     string   `json:"pause"` // hours auto-run starts nothing, "14:00-18:00, 20:00-02:00"
 	Follow    bool     `json:"follow"`
 	Counts    bdCounts `json:"counts"`
 	CreatedAt string   `json:"createdAt"`
@@ -91,6 +92,7 @@ type bdForm struct {
 	name, body, place, agent string
 	model                    string // the agent's --model; "" = its own default
 	parallel                 int
+	pause                    string // bdBoard.Pause
 	follow                   bool
 	adv                      bool // Advanced unfolded
 	busy                     bool

@@ -6825,6 +6825,7 @@
         "autoRunOn": "自動実行",
         "autoRunTip": "ToDo のカードを自動で開始します",
         "parallel": "同時に実行",
+        "pauseHours": "一時停止する時間帯",
         "parallelFewer": "減らす",
         "parallelMore": "増やす",
         "follow": "パーソナルエージェントが追跡",

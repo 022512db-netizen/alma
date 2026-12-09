@@ -6898,6 +6898,7 @@
         "autoRunOn": "Auto-run",
         "autoRunTip": "Starts the cards in To do by itself",
         "parallel": "At once",
+        "pauseHours": "Pause during",
         "parallelFewer": "Fewer",
         "parallelMore": "More",
         "follow": "Personal agent follows",

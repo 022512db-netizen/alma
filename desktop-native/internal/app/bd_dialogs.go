@@ -99,7 +99,7 @@ func (a *App) bdOpenSettings() {
 	if bd == nil {
 		return
 	}
-	st.form = bdForm{name: bd.Name, place: bdPlaceOf(bd.Workspace, bd.Cwd), agent: bd.Agent, model: bd.Model, parallel: bd.Parallel, follow: bd.Follow}
+	st.form = bdForm{name: bd.Name, place: bdPlaceOf(bd.Workspace, bd.Cwd), agent: bd.Agent, model: bd.Model, parallel: bd.Parallel, pause: bd.Pause, follow: bd.Follow}
 	st.settings, st.newBoard = true, false
 }
 
@@ -122,7 +122,7 @@ func (a *App) bdBoardDialog(c *ui.Context, p *theme.Palette) {
 		}
 		ws, cwd := bdPlace(f.place)
 		model := strings.TrimSpace(f.model)
-		body := map[string]any{"name": name, "workspace": ws, "cwd": cwd, "agent": f.agent, "model": model, "parallel": f.parallel, "follow": f.follow}
+		body := map[string]any{"name": name, "workspace": ws, "cwd": cwd, "agent": f.agent, "model": model, "parallel": f.parallel, "pause": strings.TrimSpace(f.pause), "follow": f.follow}
 		f.busy, f.err = true, ""
 		if creating {
 			delete(body, "workspace")
@@ -200,6 +200,16 @@ func (a *App) bdBoardDialog(c *ui.Context, p *theme.Palette) {
 					was = bd.Parallel
 				}
 				bdParallel(c, p, &f.parallel, was)
+				if f.parallel > 0 {
+					// Hours auto-run starts nothing, a provider's peak billed
+					// higher (Discord: Nondirectional); the server reads them.
+					ui.Column(c.Key("bd-pause")).Gap(4.875).Children(func() {
+						bdFieldLabel(c, p, i18n.T("board.pauseHours", "Pause during"))
+						if g3Input(c.Key("bd-pause-in"), p, &f.pause, "14:00-18:00, 20:00-02:00").Submitted() {
+							save()
+						}
+					})
+				}
 				ui.Row(c.Key("bd-follow")).FillWidth().Gap(9.75).AlignItems(ui.Center).Children(func() {
 					label := i18n.T("board.follow", "Personal agent follows")
 					ui.Text(c, label).Grow(1).MinWidth(0).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).TextAlign(ui.Start)
