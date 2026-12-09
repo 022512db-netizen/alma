@@ -23612,3 +23612,16 @@ Next: rewind, search, recap, models, agents; then the server gate.
 - GET /api/herdr/search is on the Go runtime, with the same rules as Node: a query under 2 characters gets `{hits:[]}`, a query is cut to 200, at most 60 hits, and a read error answers `search_failed`. It looks only at this computer's agent panes. An agy chat is left out until Go reads that format.
 
 Next: rewind, recap, models, agents; the agy parser; then the server gate.
+
+## G123: chat recaps in Go (herdr)
+
+- herdr/recap.go is the Go version of recap.ts and the service's recapsFor:
+  - `PlanRecap` decides when a recap is due: the agent has been quiet for 5 minutes, there is something new since the last recap, Claude Code wrote no recap of its own, and the chat is more than a one-line exchange;
+  - `RecapConversation` builds the model's input: the last 6 asks, without Alma's lead notes, at most 12000 UTF-16 units, the newest kept;
+  - `CleanRecap` strips tags, markdown, the "Recap:" label and line breaks, and cuts at 600;
+  - `Recaps` writes one recap at a time per session, and a second caller waits for the same one. It gives up after 45s, keeps 20 per session and 400 sessions, and saves to recaps.json after a 1s delay.
+- The Runtime has `Recaps` and an option `WriteRecap`, the tool model. The server gate passes in the model; `RecapSystem` is its system prompt.
+- GET and POST /api/herdr/recap are on the Go runtime, with Node's 400s, `no chat transcript for this pane` and `read_failed`. An agy pane is left to Node.
+- herdrtranscript.Tool has new `Input`, `Summary` and `NewTool` methods.
+
+Next: rewind, models, agents; the agy parser; then the server gate.

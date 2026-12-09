@@ -65,6 +65,9 @@ func newTool(kv ...any) *Tool {
 	return t
 }
 
+// NewTool is a tool with these keys and values, in order.
+func NewTool(kv ...any) *Tool { return newTool(kv...) }
+
 func (t *Tool) set(k string, v any) {
 	if _, ok := t.vals[k]; !ok {
 		t.keys = append(t.keys, k)
@@ -90,6 +93,12 @@ func (t *Tool) Command() string {
 	s, _ := in.Val("command").(string)
 	return s
 }
+
+// Input is `tool.input` when it is an object, else nil.
+func (t *Tool) Input() *jsonx.Object { o, _ := t.vals["input"].(*jsonx.Object); return o }
+
+// Summary is `tool.summary` when it is a string.
+func (t *Tool) Summary() string { s, _ := t.vals["summary"].(string); return s }
 
 // IsError is whether the call's result says it failed.
 func (t *Tool) IsError() bool {

@@ -85,6 +85,9 @@ type RuntimeOptions struct {
 	// SummarizeTurn is options.summarizeTurn, the tool model naming turns
 	// (nil: none, and no tab is named).
 	SummarizeTurn TurnSummarizer
+	// WriteRecap is options.writeRecap, the tool model writing a chat's
+	// recap (nil: none, and no recap is written).
+	WriteRecap RecapWriter
 	// Setup is Herdr Core's setup, which a move into it installs or starts
 	// (nil: the real one where there is Herdr Core and no Session).
 	Setup MigrationSetup
@@ -133,7 +136,9 @@ type Runtime struct {
 	// TurnTitles is the tool model's titles (nil without one); Turns
 	// names the panes' turns with them.
 	TurnTitles *TurnTitles
-	Turns      *TurnNamer
+	// Recaps are the chats' recaps (recap.go).
+	Recaps *Recaps
+	Turns  *TurnNamer
 	// Setup is Herdr Core's setup (nil without Herdr Core); Migration
 	// moves the old herdr's chats into it.
 	Setup     MigrationSetup
@@ -344,6 +349,12 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 		DataDir:     o.DataDir,
 		Now:         r.o.Now,
 		After:       r.o.After,
+	})
+	r.Recaps = NewRecaps(RecapsOptions{
+		Write: o.WriteRecap,
+		File:  filepath.Join(o.DataDir, "recaps.json"),
+		Now:   r.o.Now,
+		After: r.o.After,
 	})
 	if o.SummarizeTurn != nil {
 		r.TurnTitles = NewTurnTitles(TurnTitlesOptions{
