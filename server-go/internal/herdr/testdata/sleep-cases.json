@@ -1,0 +1,5623 @@
+{
+ "cases": [
+  {
+   "name": "a sleeping pane shows as its agent, idle, with its title",
+   "op": "sleep",
+   "steps": [
+    {
+     "new": "a",
+     "file": "shared/sleeping.json"
+    },
+    {
+     "add": [
+      "a",
+      {
+       "pane_id": "p1",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-1"
+       },
+       "args": [
+        "--model",
+        "opus"
+       ],
+       "cwd": "/home/u/app",
+       "terminal_title": "Fix the bug",
+       "slept_at": 1000,
+       "asleep": true
+      }
+     ]
+    },
+    {
+     "overlay": [
+      "a",
+      "p1",
+      {
+       "agent": null
+      }
+     ]
+    },
+    {
+     "overlay": [
+      "a",
+      "p1",
+      {}
+     ]
+    },
+    {
+     "overlay": [
+      "a",
+      "p2",
+      {
+       "agent": null
+      }
+     ]
+    },
+    {
+     "overlay": [
+      "a",
+      "p1",
+      {
+       "agent": "claude"
+      }
+     ]
+    },
+    {
+     "has": [
+      "a",
+      "p1"
+     ]
+    },
+    {
+     "has": [
+      "a",
+      "p2"
+     ]
+    },
+    {
+     "get": [
+      "a",
+      "p1"
+     ]
+    },
+    {
+     "get": [
+      "a",
+      "p2"
+     ]
+    },
+    {
+     "list": "a"
+    }
+   ]
+  },
+  {
+   "name": "a title-less sleeping pane leaves the title out",
+   "op": "sleep",
+   "steps": [
+    {
+     "new": "a",
+     "file": "shared/sleeping.json"
+    },
+    {
+     "add": [
+      "a",
+      {
+       "pane_id": "p1",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-1"
+       },
+       "args": [
+        "--model",
+        "opus"
+       ],
+       "cwd": "/home/u/app",
+       "terminal_title": null,
+       "slept_at": 1000,
+       "asleep": true
+      }
+     ]
+    },
+    {
+     "add": [
+      "a",
+      {
+       "pane_id": "p2",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-1"
+       },
+       "args": [
+        "--model",
+        "opus"
+       ],
+       "cwd": "/home/u/app",
+       "terminal_title": "",
+       "slept_at": 1000,
+       "asleep": true
+      }
+     ]
+    },
+    {
+     "overlay": [
+      "a",
+      "p1",
+      {
+       "agent": null
+      }
+     ]
+    },
+    {
+     "overlay": [
+      "a",
+      "p2",
+      {
+       "agent": ""
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a pane going to sleep stays alone while its agent runs, and is covered once it quit",
+   "op": "sleep",
+   "steps": [
+    {
+     "new": "a",
+     "file": "shared/sleeping.json"
+    },
+    {
+     "add": [
+      "a",
+      {
+       "pane_id": "p1",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-1"
+       },
+       "args": [
+        "--model",
+        "opus"
+       ],
+       "cwd": "/home/u/app",
+       "terminal_title": "Fix the bug",
+       "slept_at": 1000,
+       "asleep": false
+      }
+     ]
+    },
+    {
+     "overlay": [
+      "a",
+      "p1",
+      {
+       "agent": "claude"
+      }
+     ]
+    },
+    {
+     "overlay": [
+      "a",
+      "p1",
+      {
+       "agent": null
+      }
+     ]
+    },
+    {
+     "mark": [
+      "a",
+      "p1"
+     ]
+    },
+    {
+     "overlay": [
+      "a",
+      "p1",
+      {
+       "agent": "claude"
+      }
+     ]
+    },
+    {
+     "mark": [
+      "a",
+      "p9"
+     ]
+    },
+    {
+     "get": [
+      "a",
+      "p1"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "sleeping panes last across restarts, but not one that never finished going to sleep",
+   "op": "sleep",
+   "steps": [
+    {
+     "new": "a",
+     "file": "shared/sleeping.json"
+    },
+    {
+     "add": [
+      "a",
+      {
+       "pane_id": "p1",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-1"
+       },
+       "args": [
+        "--model",
+        "opus"
+       ],
+       "cwd": "/home/u/app",
+       "terminal_title": "Fix the bug",
+       "slept_at": 1000,
+       "asleep": true
+      }
+     ]
+    },
+    {
+     "add": [
+      "a",
+      {
+       "pane_id": "p2",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-1"
+       },
+       "args": [
+        "--model",
+        "opus"
+       ],
+       "cwd": "/home/u/app",
+       "terminal_title": "Fix the bug",
+       "slept_at": 1000,
+       "asleep": false
+      }
+     ]
+    },
+    {
+     "new": "b",
+     "file": "shared/sleeping.json"
+    },
+    {
+     "list": "b"
+    },
+    {
+     "list": "a"
+    }
+   ]
+  },
+  {
+   "name": "no file: kept in memory only",
+   "op": "sleep",
+   "steps": [
+    {
+     "new": "a",
+     "file": null
+    },
+    {
+     "add": [
+      "a",
+      {
+       "pane_id": "p1",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-1"
+       },
+       "args": [
+        "--model",
+        "opus"
+       ],
+       "cwd": "/home/u/app",
+       "terminal_title": "Fix the bug",
+       "slept_at": 1000,
+       "asleep": true
+      }
+     ]
+    },
+    {
+     "add": [
+      "a",
+      {
+       "pane_id": "p2",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-1"
+       },
+       "args": [
+        "--model",
+        "opus"
+       ],
+       "cwd": "/home/u/app",
+       "terminal_title": "Fix the bug",
+       "slept_at": 1000,
+       "asleep": true
+      }
+     ]
+    },
+    {
+     "remove": [
+      "a",
+      "p1"
+     ]
+    },
+    {
+     "remove": [
+      "a",
+      "p1"
+     ]
+    },
+    {
+     "list": "a"
+    }
+   ]
+  },
+  {
+   "name": "the file read: bad entries dropped, the rest cleaned",
+   "op": "sleep",
+   "files": {
+    "shared/sleeping.json": "{\"panes\": [{\"pane_id\": \"p1\", \"agent\": \"codex\", \"agent_session\": {\"value\": \"abc\", \"kind\": \"\", \"agent\": 7, \"source\": \"x\"}, \"asleep\": true, \"extra\": 1, \"slept_at\": \"5\", \"args\": [\"-a\", 3, null, \"b\"], \"cwd\": 5, \"terminal_title\": null, \"tab_id\": 4}, {\"pane_id\": \"p2\", \"agent\": \"claude\", \"agent_session\": {\"value\": \"v\"}, \"asleep\": \"yes\"}, {\"pane_id\": \"\", \"agent\": \"claude\", \"agent_session\": {\"value\": \"v\"}, \"asleep\": true}, {\"pane_id\": \"p3\", \"agent\": \"claude\", \"agent_session\": {\"value\": \"\"}, \"asleep\": true}, {\"pane_id\": \"p4\", \"agent\": \"claude\", \"agent_session\": [\"v\"], \"asleep\": true}, {\"pane_id\": \"p5\", \"agent\": \"claude\", \"agent_session\": {\"value\": \"v5\", \"agent\": \"claude\", \"kind\": \"path\"}, \"asleep\": true, \"args\": \"--x\", \"slept_at\": 12.5, \"workspace_id\": \"w9\", \"terminal_title\": \"T\"}, [1, 2], null, \"p6\", {\"pane_id\": \"p5\", \"agent\": \"omp\", \"agent_session\": {\"value\": \"v5b\"}, \"asleep\": true}]}"
+   },
+   "steps": [
+    {
+     "new": "a",
+     "file": "shared/sleeping.json"
+    },
+    {
+     "list": "a"
+    }
+   ]
+  },
+  {
+   "name": "a sleeping file that is not JSON holds none",
+   "op": "sleep",
+   "files": {
+    "shared/sleeping.json": "{nope"
+   },
+   "steps": [
+    {
+     "new": "a",
+     "file": "shared/sleeping.json"
+    },
+    {
+     "list": "a"
+    }
+   ]
+  },
+  {
+   "name": "a sleeping file that is null holds none",
+   "op": "sleep",
+   "files": {
+    "shared/sleeping.json": "null"
+   },
+   "steps": [
+    {
+     "new": "a",
+     "file": "shared/sleeping.json"
+    },
+    {
+     "list": "a"
+    }
+   ]
+  },
+  {
+   "name": "a sleeping file that is panes not an array holds none",
+   "op": "sleep",
+   "files": {
+    "shared/sleeping.json": "{\"panes\":{\"0\":{\"pane_id\":\"p1\"}}}"
+   },
+   "steps": [
+    {
+     "new": "a",
+     "file": "shared/sleeping.json"
+    },
+    {
+     "list": "a"
+    }
+   ]
+  },
+  {
+   "name": "a sleeping file that is no panes holds none",
+   "op": "sleep",
+   "files": {
+    "shared/sleeping.json": "{}"
+   },
+   "steps": [
+    {
+     "new": "a",
+     "file": "shared/sleeping.json"
+    },
+    {
+     "list": "a"
+    }
+   ]
+  },
+  {
+   "name": "a sleeping file that is panes null holds none",
+   "op": "sleep",
+   "files": {
+    "shared/sleeping.json": "{\"panes\":null}"
+   },
+   "steps": [
+    {
+     "new": "a",
+     "file": "shared/sleeping.json"
+    },
+    {
+     "list": "a"
+    }
+   ]
+  },
+  {
+   "name": "a sleeping file that is an array holds none",
+   "op": "sleep",
+   "files": {
+    "shared/sleeping.json": "[{\"pane_id\":\"p1\"}]"
+   },
+   "steps": [
+    {
+     "new": "a",
+     "file": "shared/sleeping.json"
+    },
+    {
+     "list": "a"
+    }
+   ]
+  },
+  {
+   "name": "another server's sleep shows here, and its wake goes too",
+   "op": "sleep",
+   "steps": [
+    {
+     "new": "a",
+     "file": "shared/sleeping.json"
+    },
+    {
+     "new": "b",
+     "file": "shared/sleeping.json"
+    },
+    {
+     "now": 1000000001000
+    },
+    {
+     "has": [
+      "b",
+      "p1"
+     ]
+    },
+    {
+     "add": [
+      "a",
+      {
+       "pane_id": "p1",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-1"
+       },
+       "args": [
+        "--model",
+        "opus"
+       ],
+       "cwd": "/home/u/app",
+       "terminal_title": "Fix the bug",
+       "slept_at": 1000,
+       "asleep": true
+      }
+     ]
+    },
+    {
+     "has": [
+      "b",
+      "p1"
+     ]
+    },
+    {
+     "now": 1000000001500
+    },
+    {
+     "has": [
+      "b",
+      "p1"
+     ]
+    },
+    {
+     "now": 1000000002100
+    },
+    {
+     "has": [
+      "b",
+      "p1"
+     ]
+    },
+    {
+     "overlay": [
+      "b",
+      "p1",
+      {
+       "agent": null
+      }
+     ]
+    },
+    {
+     "remove": [
+      "a",
+      "p1"
+     ]
+    },
+    {
+     "now": 1000000002500
+    },
+    {
+     "has": [
+      "b",
+      "p1"
+     ]
+    },
+    {
+     "now": 1000000003200
+    },
+    {
+     "has": [
+      "b",
+      "p1"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a write never goes over another server's chats",
+   "op": "sleep",
+   "steps": [
+    {
+     "new": "a",
+     "file": "shared/sleeping.json"
+    },
+    {
+     "new": "b",
+     "file": "shared/sleeping.json"
+    },
+    {
+     "add": [
+      "a",
+      {
+       "pane_id": "p1",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-1"
+       },
+       "args": [
+        "--model",
+        "opus"
+       ],
+       "cwd": "/home/u/app",
+       "terminal_title": "Fix the bug",
+       "slept_at": 1000,
+       "asleep": true
+      }
+     ]
+    },
+    {
+     "add": [
+      "b",
+      {
+       "pane_id": "p2",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-1"
+       },
+       "args": [
+        "--model",
+        "opus"
+       ],
+       "cwd": "/home/u/app",
+       "terminal_title": "Fix the bug",
+       "slept_at": 1000,
+       "asleep": true
+      }
+     ]
+    },
+    {
+     "add": [
+      "a",
+      {
+       "pane_id": "p3",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-1"
+       },
+       "args": [
+        "--model",
+        "opus"
+       ],
+       "cwd": "/home/u/app",
+       "terminal_title": "Fix the bug",
+       "slept_at": 1000,
+       "asleep": true
+      }
+     ]
+    },
+    {
+     "list": "a"
+    },
+    {
+     "remove": [
+      "b",
+      "p1"
+     ]
+    },
+    {
+     "list": "a"
+    },
+    {
+     "now": 1000000005000
+    },
+    {
+     "list": "a"
+    }
+   ]
+  },
+  {
+   "name": "a chat this server is still putting to sleep stays when another writes",
+   "op": "sleep",
+   "steps": [
+    {
+     "new": "a",
+     "file": "shared/sleeping.json"
+    },
+    {
+     "new": "b",
+     "file": "shared/sleeping.json"
+    },
+    {
+     "add": [
+      "a",
+      {
+       "pane_id": "p1",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-1"
+       },
+       "args": [
+        "--model",
+        "opus"
+       ],
+       "cwd": "/home/u/app",
+       "terminal_title": "Fix the bug",
+       "slept_at": 1000,
+       "asleep": false
+      }
+     ]
+    },
+    {
+     "add": [
+      "b",
+      {
+       "pane_id": "p2",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-1"
+       },
+       "args": [
+        "--model",
+        "opus"
+       ],
+       "cwd": "/home/u/app",
+       "terminal_title": "Fix the bug",
+       "slept_at": 1000,
+       "asleep": true
+      }
+     ]
+    },
+    {
+     "now": 1000000005000
+    },
+    {
+     "list": "a"
+    },
+    {
+     "list": "b"
+    },
+    {
+     "mark": [
+      "a",
+      "p1"
+     ]
+    },
+    {
+     "now": 1000000009000
+    },
+    {
+     "list": "b"
+    }
+   ]
+  },
+  {
+   "name": "a file another wrote by hand is read again",
+   "op": "sleep",
+   "steps": [
+    {
+     "new": "a",
+     "file": "shared/sleeping.json"
+    },
+    {
+     "add": [
+      "a",
+      {
+       "pane_id": "p1",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-1"
+       },
+       "args": [
+        "--model",
+        "opus"
+       ],
+       "cwd": "/home/u/app",
+       "terminal_title": "Fix the bug",
+       "slept_at": 1000,
+       "asleep": true
+      }
+     ]
+    },
+    {
+     "write": [
+      "shared/sleeping.json",
+      "{\"panes\": [{\"pane_id\": \"p7\", \"tab_id\": \"t1\", \"workspace_id\": \"w1\", \"agent\": \"pi\", \"agent_session\": {\"agent\": \"pi\", \"kind\": \"path\", \"value\": \"/s/p7.jsonl\"}, \"args\": [\"--model\", \"opus\"], \"cwd\": \"/home/u/app\", \"terminal_title\": \"Fix the bug\", \"slept_at\": 1000, \"asleep\": true}]}"
+     ]
+    },
+    {
+     "has": [
+      "a",
+      "p7"
+     ]
+    },
+    {
+     "now": 1000000002000
+    },
+    {
+     "has": [
+      "a",
+      "p7"
+     ]
+    },
+    {
+     "has": [
+      "a",
+      "p1"
+     ]
+    },
+    {
+     "write": [
+      "shared/sleeping.json",
+      "garbage"
+     ]
+    },
+    {
+     "now": 1000000004000
+    },
+    {
+     "list": "a"
+    }
+   ]
+  },
+  {
+   "name": "the data folder's own file is taken in once",
+   "op": "sleep",
+   "files": {
+    "data/sleeping.json": "{\"panes\": [{\"pane_id\": \"p1\", \"tab_id\": \"t1\", \"workspace_id\": \"w1\", \"agent\": \"claude\", \"agent_session\": {\"agent\": \"claude\", \"kind\": \"id\", \"value\": \"s-1\"}, \"args\": [\"--model\", \"opus\"], \"cwd\": \"/home/u/app\", \"terminal_title\": \"Fix the bug\", \"slept_at\": 1000, \"asleep\": true}, {\"pane_id\": \"p2\", \"tab_id\": \"t1\", \"workspace_id\": \"w1\", \"agent\": \"claude\", \"agent_session\": {\"agent\": \"claude\", \"kind\": \"id\", \"value\": \"s-1\"}, \"args\": [\"--model\", \"opus\"], \"cwd\": \"/home/u/app\", \"terminal_title\": \"Fix the bug\", \"slept_at\": 1000, \"asleep\": false}]}",
+    "data2/sleeping.json": "{\"panes\": [{\"pane_id\": \"p3\", \"tab_id\": \"t1\", \"workspace_id\": \"w1\", \"agent\": \"claude\", \"agent_session\": {\"agent\": \"claude\", \"kind\": \"id\", \"value\": \"s-1\"}, \"args\": [\"--model\", \"opus\"], \"cwd\": \"/home/u/app\", \"terminal_title\": \"Fix the bug\", \"slept_at\": 1000, \"asleep\": true}]}",
+    "shared/sleeping.json": "{\"panes\": [{\"pane_id\": \"p1\", \"tab_id\": \"t1\", \"workspace_id\": \"w1\", \"agent\": \"claude\", \"agent_session\": {\"agent\": \"claude\", \"kind\": \"id\", \"value\": \"s-1\"}, \"args\": [\"--model\", \"opus\"], \"cwd\": \"/home/u/app\", \"terminal_title\": \"shared one\", \"slept_at\": 1000, \"asleep\": true}]}"
+   },
+   "steps": [
+    {
+     "new": "a",
+     "file": "shared/sleeping.json",
+     "legacy": [
+      "data/sleeping.json",
+      "shared/sleeping.json",
+      "data2/sleeping.json",
+      "nowhere/sleeping.json"
+     ]
+    },
+    {
+     "list": "a"
+    },
+    {
+     "new": "b",
+     "file": "shared/sleeping.json",
+     "legacy": [
+      "data/sleeping.json"
+     ]
+    },
+    {
+     "list": "b"
+    }
+   ]
+  },
+  {
+   "name": "legacy files that add nothing write nothing",
+   "op": "sleep",
+   "files": {
+    "data/sleeping.json": "{}"
+   },
+   "steps": [
+    {
+     "new": "a",
+     "file": "shared/sleeping.json",
+     "legacy": [
+      "data/sleeping.json"
+     ]
+    },
+    {
+     "list": "a"
+    }
+   ]
+  },
+  {
+   "name": "legacy with no shared file",
+   "op": "sleep",
+   "files": {
+    "data/sleeping.json": "{\"panes\": [{\"pane_id\": \"p1\", \"tab_id\": \"t1\", \"workspace_id\": \"w1\", \"agent\": \"claude\", \"agent_session\": {\"agent\": \"claude\", \"kind\": \"id\", \"value\": \"s-1\"}, \"args\": [\"--model\", \"opus\"], \"cwd\": \"/home/u/app\", \"terminal_title\": \"Fix the bug\", \"slept_at\": 1000, \"asleep\": true}]}"
+   },
+   "steps": [
+    {
+     "new": "a",
+     "file": null,
+     "legacy": [
+      "data/sleeping.json"
+     ]
+    },
+    {
+     "list": "a"
+    }
+   ]
+  },
+  {
+   "name": "prune forgets closed tabs",
+   "op": "sleep",
+   "steps": [
+    {
+     "new": "a",
+     "file": "shared/sleeping.json"
+    },
+    {
+     "add": [
+      "a",
+      {
+       "pane_id": "p1",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-1"
+       },
+       "args": [
+        "--model",
+        "opus"
+       ],
+       "cwd": "/home/u/app",
+       "terminal_title": "Fix the bug",
+       "slept_at": 1000,
+       "asleep": true
+      }
+     ]
+    },
+    {
+     "add": [
+      "a",
+      {
+       "pane_id": "p2",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-1"
+       },
+       "args": [
+        "--model",
+        "opus"
+       ],
+       "cwd": "/home/u/app",
+       "terminal_title": "Fix the bug",
+       "slept_at": 1000,
+       "asleep": true
+      }
+     ]
+    },
+    {
+     "add": [
+      "a",
+      {
+       "pane_id": "p3",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-1"
+       },
+       "args": [
+        "--model",
+        "opus"
+       ],
+       "cwd": "/home/u/app",
+       "terminal_title": "Fix the bug",
+       "slept_at": 1000,
+       "asleep": true
+      }
+     ]
+    },
+    {
+     "prune": [
+      "a",
+      [
+       "p2",
+       "p9"
+      ]
+     ]
+    },
+    {
+     "prune": [
+      "a",
+      [
+       "p2"
+      ]
+     ]
+    },
+    {
+     "list": "a"
+    },
+    {
+     "add": [
+      "a",
+      {
+       "pane_id": "p1",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-1"
+       },
+       "args": [
+        "--model",
+        "opus"
+       ],
+       "cwd": "/home/u/app",
+       "terminal_title": "Fix the bug",
+       "slept_at": 1000,
+       "asleep": true
+      }
+     ]
+    },
+    {
+     "add": [
+      "a",
+      {
+       "pane_id": "p2",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-1"
+       },
+       "args": [
+        "--model",
+        "opus"
+       ],
+       "cwd": "/home/u/app",
+       "terminal_title": "again",
+       "slept_at": 1000,
+       "asleep": true
+      }
+     ]
+    },
+    {
+     "list": "a"
+    }
+   ]
+  },
+  {
+   "name": "a woken chat keeps its session and title until its agent reports them",
+   "op": "sleep",
+   "steps": [
+    {
+     "new": "a",
+     "file": "shared/sleeping.json"
+    },
+    {
+     "add": [
+      "a",
+      {
+       "pane_id": "p1",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-1"
+       },
+       "args": [
+        "--model",
+        "opus"
+       ],
+       "cwd": "/home/u/app",
+       "terminal_title": "Fix the bug",
+       "slept_at": 1000,
+       "asleep": true
+      }
+     ]
+    },
+    {
+     "wake": [
+      "a",
+      "p1",
+      1000000000000
+     ]
+    },
+    {
+     "has": [
+      "a",
+      "p1"
+     ]
+    },
+    {
+     "carry": [
+      "a",
+      "p1",
+      {
+       "agent": "claude",
+       "agent_session": null,
+       "terminal_title_stripped": null
+      },
+      false,
+      1000000001000
+     ]
+    },
+    {
+     "carry": [
+      "a",
+      "p1",
+      {
+       "agent": "claude",
+       "agent_session": {
+        "value": "other"
+       },
+       "terminal_title_stripped": "claude"
+      },
+      false,
+      1000000001000
+     ]
+    },
+    {
+     "carry": [
+      "a",
+      "p1",
+      {
+       "agent": "claude",
+       "agent_session": {
+        "value": "other"
+       },
+       "terminal_title_stripped": "  Claude Code  "
+      },
+      true,
+      1000000001000
+     ]
+    },
+    {
+     "carry": [
+      "a",
+      "p1",
+      {
+       "agent": "claude",
+       "agent_session": {
+        "value": "s-1"
+       },
+       "terminal_title_stripped": "Real title"
+      },
+      false,
+      1000000001000
+     ]
+    },
+    {
+     "carry": [
+      "a",
+      "p1",
+      {
+       "agent": "claude",
+       "terminal_title_stripped": "~/code/app"
+      },
+      true,
+      1000000002000
+     ]
+    },
+    {
+     "carry": [
+      "a",
+      "p1",
+      {
+       "agent": "claude",
+       "terminal_title_stripped": "/usr/bin"
+      },
+      true,
+      1000000002000
+     ]
+    },
+    {
+     "carry": [
+      "a",
+      "p1",
+      {
+       "agent": "claude",
+       "terminal_title_stripped": "C:\\Users\\x"
+      },
+      true,
+      1000000002000
+     ]
+    },
+    {
+     "carry": [
+      "a",
+      "p1",
+      {
+       "agent": "claude",
+       "terminal_title_stripped": "node.exe --x"
+      },
+      true,
+      1000000002000
+     ]
+    },
+    {
+     "carry": [
+      "a",
+      "p1",
+      {
+       "agent": "claude",
+       "terminal_title_stripped": "π - thinking"
+      },
+      true,
+      1000000002000
+     ]
+    },
+    {
+     "carry": [
+      "a",
+      "p1",
+      {
+       "agent": "claude",
+       "terminal_title_stripped": "Π - THINKING"
+      },
+      true,
+      1000000002000
+     ]
+    },
+    {
+     "carry": [
+      "a",
+      "p1",
+      {
+       "agent": "claude",
+       "terminal_title_stripped": "ZSH"
+      },
+      true,
+      1000000002000
+     ]
+    },
+    {
+     "carry": [
+      "a",
+      "p1",
+      {
+       "agent": "claude",
+       "terminal_title_stripped": "ſh"
+      },
+      true,
+      1000000002000
+     ]
+    },
+    {
+     "carry": [
+      "a",
+      "p1",
+      {
+       "agent": "claude",
+       "terminal_title_stripped": "~a\rb"
+      },
+      true,
+      1000000002000
+     ]
+    },
+    {
+     "carry": [
+      "a",
+      "p1",
+      {
+       "agent": "claude",
+       "terminal_title_stripped": "zsh "
+      },
+      true,
+      1000000002000
+     ]
+    },
+    {
+     "carry": [
+      "a",
+      "p1",
+      {
+       "agent": "claude",
+       "terminal_title_stripped": "cmd\n"
+      },
+      true,
+      1000000002000
+     ]
+    },
+    {
+     "carry": [
+      "a",
+      "p1",
+      {
+       "agent": "claude"
+      },
+      true,
+      1000000060000
+     ]
+    },
+    {
+     "carry": [
+      "a",
+      "p1",
+      {
+       "agent": "claude"
+      },
+      true,
+      1000000060001
+     ]
+    },
+    {
+     "carry": [
+      "a",
+      "p1",
+      {
+       "agent": "claude"
+      },
+      true,
+      1000000000000
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a carry ends when the agent goes or another starts, and is nothing for a pane never asleep",
+   "op": "sleep",
+   "steps": [
+    {
+     "new": "a",
+     "file": null
+    },
+    {
+     "add": [
+      "a",
+      {
+       "pane_id": "p1",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-1"
+       },
+       "args": [
+        "--model",
+        "opus"
+       ],
+       "cwd": "/home/u/app",
+       "terminal_title": "Fix the bug",
+       "slept_at": 1000,
+       "asleep": true
+      }
+     ]
+    },
+    {
+     "add": [
+      "a",
+      {
+       "pane_id": "p2",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-1"
+       },
+       "args": [
+        "--model",
+        "opus"
+       ],
+       "cwd": "/home/u/app",
+       "terminal_title": "Fix the bug",
+       "slept_at": 1000,
+       "asleep": true
+      }
+     ]
+    },
+    {
+     "add": [
+      "a",
+      {
+       "pane_id": "p3",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-1"
+       },
+       "args": [
+        "--model",
+        "opus"
+       ],
+       "cwd": "/home/u/app",
+       "terminal_title": null,
+       "slept_at": 1000,
+       "asleep": true
+      }
+     ]
+    },
+    {
+     "wake": [
+      "a",
+      "p1",
+      1000000000000
+     ]
+    },
+    {
+     "wake": [
+      "a",
+      "p2",
+      1000000000000
+     ]
+    },
+    {
+     "wake": [
+      "a",
+      "p3",
+      1000000000000
+     ]
+    },
+    {
+     "wake": [
+      "a",
+      "p9",
+      1000000000000
+     ]
+    },
+    {
+     "carry": [
+      "a",
+      "p1",
+      {
+       "agent": null
+      },
+      false,
+      1000000000500
+     ]
+    },
+    {
+     "carry": [
+      "a",
+      "p1",
+      {
+       "agent": "claude"
+      },
+      false,
+      1000000000500
+     ]
+    },
+    {
+     "carry": [
+      "a",
+      "p2",
+      {
+       "agent": "codex"
+      },
+      false,
+      1000000000500
+     ]
+    },
+    {
+     "carry": [
+      "a",
+      "p2",
+      {
+       "agent": "claude"
+      },
+      false,
+      1000000000500
+     ]
+    },
+    {
+     "carry": [
+      "a",
+      "p3",
+      {
+       "agent": "claude",
+       "agent_session": {
+        "value": "s-1"
+       },
+       "terminal_title_stripped": "bash"
+      },
+      false,
+      1000000000500
+     ]
+    },
+    {
+     "carry": [
+      "a",
+      "p9",
+      {
+       "agent": "claude"
+      },
+      false,
+      1000000000500
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a wake on the clock, and a woken pane read from the snapshot",
+   "op": "sleep",
+   "steps": [
+    {
+     "new": "a",
+     "file": "shared/sleeping.json"
+    },
+    {
+     "add": [
+      "a",
+      {
+       "pane_id": "p1",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-1"
+       },
+       "args": [
+        "--model",
+        "opus"
+       ],
+       "cwd": "/home/u/app",
+       "terminal_title": "Fix the bug",
+       "slept_at": 1000,
+       "asleep": true
+      }
+     ]
+    },
+    {
+     "overlay": [
+      "a",
+      "p1",
+      {
+       "agent": "claude"
+      }
+     ]
+    },
+    {
+     "now": 1000000010000
+    },
+    {
+     "wake": [
+      "a",
+      "p1"
+     ]
+    },
+    {
+     "carry": [
+      "a",
+      "p1",
+      {
+       "agent": "claude"
+      },
+      false
+     ]
+    },
+    {
+     "now": 1000000080000
+    },
+    {
+     "carry": [
+      "a",
+      "p1",
+      {
+       "agent": "claude"
+      },
+      false
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a sleeping pane with another session shape",
+   "op": "sleep",
+   "steps": [
+    {
+     "new": "a",
+     "file": "shared/sleeping.json"
+    },
+    {
+     "add": [
+      "a",
+      {
+       "pane_id": "p1",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": "omp",
+       "agent_session": {
+        "source": "herdr",
+        "value": "/s/x.jsonl",
+        "kind": "path",
+        "agent": "pi"
+       },
+       "args": [],
+       "cwd": null,
+       "terminal_title": "Omp chat",
+       "slept_at": 5,
+       "asleep": true
+      }
+     ]
+    },
+    {
+     "overlay": [
+      "a",
+      "p1",
+      {
+       "agent": null
+      }
+     ]
+    },
+    {
+     "wake": [
+      "a",
+      "p1",
+      10
+     ]
+    },
+    {
+     "carry": [
+      "a",
+      "p1",
+      {
+       "agent": "omp"
+      },
+      false,
+      20
+     ]
+    },
+    {
+     "new": "b",
+     "file": "shared/sleeping.json"
+    }
+   ]
+  },
+  {
+   "name": "idle chats are picked, the longest idle first",
+   "op": "pick",
+   "snapshot": {
+    "panes": [
+     {
+      "pane_id": "a",
+      "tab_id": "ta",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "claude",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "b",
+      "tab_id": "tb",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "claude",
+      "agent_status": "working",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "c",
+      "tab_id": "tc",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "claude",
+      "agent_status": "blocked",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "d",
+      "tab_id": "td",
+      "workspace_id": "w1",
+      "focused": true,
+      "agent": "claude",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "e",
+      "tab_id": "shared",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "claude",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "f",
+      "tab_id": "shared",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "claude",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "g",
+      "tab_id": "tg",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": null,
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": null,
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "h",
+      "tab_id": "th",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "bash",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "bash",
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "i",
+      "tab_id": "ti",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "claude",
+      "agent_status": "idle",
+      "agent_session": null
+     },
+     {
+      "pane_id": "j",
+      "tab_id": "tj",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "claude",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": ""
+      }
+     },
+     {
+      "pane_id": "k",
+      "tab_id": "tk",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "claude",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s"
+      },
+      "sleeping": true
+     },
+     {
+      "pane_id": "l",
+      "tab_id": "tl",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "claude",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "m",
+      "tab_id": "tm",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "claude",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "n",
+      "tab_id": "tn",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "claude",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "o",
+      "tab_id": "to",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "omp",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "pi",
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "p",
+      "tab_id": "tp",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "pi",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "codex",
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "q",
+      "tab_id": "tq",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "amp",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "amp",
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "r",
+      "tab_id": "tr",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "codex",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "codex",
+       "kind": "id",
+       "value": "s"
+      }
+     }
+    ]
+   },
+   "idleMs": 1800000,
+   "now": 10000000,
+   "perSweep": 10,
+   "last": {
+    "a": 7600000,
+    "l": 4600000,
+    "m": 8260000,
+    "n": null,
+    "o": 6400000,
+    "p": 7000000,
+    "q": 4060000,
+    "r": 8200000
+   }
+  },
+  {
+   "name": "a sweep picks only so many",
+   "op": "pick",
+   "snapshot": {
+    "panes": [
+     {
+      "pane_id": "a",
+      "tab_id": "ta",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "claude",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "b",
+      "tab_id": "tb",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "claude",
+      "agent_status": "working",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "c",
+      "tab_id": "tc",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "claude",
+      "agent_status": "blocked",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "d",
+      "tab_id": "td",
+      "workspace_id": "w1",
+      "focused": true,
+      "agent": "claude",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "e",
+      "tab_id": "shared",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "claude",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "f",
+      "tab_id": "shared",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "claude",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "g",
+      "tab_id": "tg",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": null,
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": null,
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "h",
+      "tab_id": "th",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "bash",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "bash",
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "i",
+      "tab_id": "ti",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "claude",
+      "agent_status": "idle",
+      "agent_session": null
+     },
+     {
+      "pane_id": "j",
+      "tab_id": "tj",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "claude",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": ""
+      }
+     },
+     {
+      "pane_id": "k",
+      "tab_id": "tk",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "claude",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s"
+      },
+      "sleeping": true
+     },
+     {
+      "pane_id": "l",
+      "tab_id": "tl",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "claude",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "m",
+      "tab_id": "tm",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "claude",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "n",
+      "tab_id": "tn",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "claude",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "o",
+      "tab_id": "to",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "omp",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "pi",
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "p",
+      "tab_id": "tp",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "pi",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "codex",
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "q",
+      "tab_id": "tq",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "amp",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "amp",
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "r",
+      "tab_id": "tr",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "codex",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "codex",
+       "kind": "id",
+       "value": "s"
+      }
+     }
+    ]
+   },
+   "idleMs": 1800000,
+   "now": 10000000,
+   "perSweep": 2,
+   "last": {
+    "a": 7600000,
+    "l": 4600000,
+    "m": 8260000,
+    "n": null,
+    "o": 6400000,
+    "p": 7000000,
+    "q": 4060000,
+    "r": 8200000
+   }
+  },
+  {
+   "name": "a sweep of a negative count drops from the end",
+   "op": "pick",
+   "snapshot": {
+    "panes": [
+     {
+      "pane_id": "a",
+      "tab_id": "ta",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "claude",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "b",
+      "tab_id": "tb",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "claude",
+      "agent_status": "working",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "c",
+      "tab_id": "tc",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "claude",
+      "agent_status": "blocked",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "d",
+      "tab_id": "td",
+      "workspace_id": "w1",
+      "focused": true,
+      "agent": "claude",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "e",
+      "tab_id": "shared",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "claude",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "f",
+      "tab_id": "shared",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "claude",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "g",
+      "tab_id": "tg",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": null,
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": null,
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "h",
+      "tab_id": "th",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "bash",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "bash",
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "i",
+      "tab_id": "ti",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "claude",
+      "agent_status": "idle",
+      "agent_session": null
+     },
+     {
+      "pane_id": "j",
+      "tab_id": "tj",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "claude",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": ""
+      }
+     },
+     {
+      "pane_id": "k",
+      "tab_id": "tk",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "claude",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s"
+      },
+      "sleeping": true
+     },
+     {
+      "pane_id": "l",
+      "tab_id": "tl",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "claude",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "m",
+      "tab_id": "tm",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "claude",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "n",
+      "tab_id": "tn",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "claude",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "o",
+      "tab_id": "to",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "omp",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "pi",
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "p",
+      "tab_id": "tp",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "pi",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "codex",
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "q",
+      "tab_id": "tq",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "amp",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "amp",
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "r",
+      "tab_id": "tr",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "codex",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "codex",
+       "kind": "id",
+       "value": "s"
+      }
+     }
+    ]
+   },
+   "idleMs": 1800000,
+   "now": 10000000,
+   "perSweep": -1,
+   "last": {
+    "a": 7600000,
+    "l": 4600000,
+    "m": 8260000,
+    "n": null,
+    "o": 6400000,
+    "p": 7000000,
+    "q": 4060000,
+    "r": 8200000
+   }
+  },
+  {
+   "name": "a sweep of none",
+   "op": "pick",
+   "snapshot": {
+    "panes": [
+     {
+      "pane_id": "a",
+      "tab_id": "ta",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "claude",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "b",
+      "tab_id": "tb",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "claude",
+      "agent_status": "working",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "c",
+      "tab_id": "tc",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "claude",
+      "agent_status": "blocked",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "d",
+      "tab_id": "td",
+      "workspace_id": "w1",
+      "focused": true,
+      "agent": "claude",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "e",
+      "tab_id": "shared",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "claude",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "f",
+      "tab_id": "shared",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "claude",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "g",
+      "tab_id": "tg",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": null,
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": null,
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "h",
+      "tab_id": "th",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "bash",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "bash",
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "i",
+      "tab_id": "ti",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "claude",
+      "agent_status": "idle",
+      "agent_session": null
+     },
+     {
+      "pane_id": "j",
+      "tab_id": "tj",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "claude",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": ""
+      }
+     },
+     {
+      "pane_id": "k",
+      "tab_id": "tk",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "claude",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s"
+      },
+      "sleeping": true
+     },
+     {
+      "pane_id": "l",
+      "tab_id": "tl",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "claude",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "m",
+      "tab_id": "tm",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "claude",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "n",
+      "tab_id": "tn",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "claude",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "o",
+      "tab_id": "to",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "omp",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "pi",
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "p",
+      "tab_id": "tp",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "pi",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "codex",
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "q",
+      "tab_id": "tq",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "amp",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "amp",
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "r",
+      "tab_id": "tr",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "codex",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "codex",
+       "kind": "id",
+       "value": "s"
+      }
+     }
+    ]
+   },
+   "idleMs": 1800000,
+   "now": 10000000,
+   "perSweep": 0,
+   "last": {
+    "a": 7600000,
+    "l": 4600000,
+    "m": 8260000,
+    "n": null,
+    "o": 6400000,
+    "p": 7000000,
+    "q": 4060000,
+    "r": 8200000
+   }
+  },
+  {
+   "name": "kept chats stay awake",
+   "op": "pick",
+   "snapshot": {
+    "panes": [
+     {
+      "pane_id": "a",
+      "tab_id": "ta",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "claude",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "b",
+      "tab_id": "tb",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "claude",
+      "agent_status": "working",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "c",
+      "tab_id": "tc",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "claude",
+      "agent_status": "blocked",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "d",
+      "tab_id": "td",
+      "workspace_id": "w1",
+      "focused": true,
+      "agent": "claude",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "e",
+      "tab_id": "shared",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "claude",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "f",
+      "tab_id": "shared",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "claude",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "g",
+      "tab_id": "tg",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": null,
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": null,
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "h",
+      "tab_id": "th",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "bash",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "bash",
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "i",
+      "tab_id": "ti",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "claude",
+      "agent_status": "idle",
+      "agent_session": null
+     },
+     {
+      "pane_id": "j",
+      "tab_id": "tj",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "claude",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": ""
+      }
+     },
+     {
+      "pane_id": "k",
+      "tab_id": "tk",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "claude",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s"
+      },
+      "sleeping": true
+     },
+     {
+      "pane_id": "l",
+      "tab_id": "tl",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "claude",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "m",
+      "tab_id": "tm",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "claude",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "n",
+      "tab_id": "tn",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "claude",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "o",
+      "tab_id": "to",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "omp",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "pi",
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "p",
+      "tab_id": "tp",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "pi",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "codex",
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "q",
+      "tab_id": "tq",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "amp",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "amp",
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "r",
+      "tab_id": "tr",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "codex",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "codex",
+       "kind": "id",
+       "value": "s"
+      }
+     }
+    ]
+   },
+   "idleMs": 1800000,
+   "now": 10000000,
+   "perSweep": 10,
+   "last": {
+    "a": 7600000,
+    "l": 4600000,
+    "m": 8260000,
+    "n": null,
+    "o": 6400000,
+    "p": 7000000,
+    "q": 4060000,
+    "r": 8200000
+   },
+   "keep": [
+    "a",
+    "o"
+   ]
+  },
+  {
+   "name": "each chat by its own idle time, one with none stays awake",
+   "op": "pick",
+   "snapshot": {
+    "panes": [
+     {
+      "pane_id": "a",
+      "tab_id": "ta",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "claude",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "b",
+      "tab_id": "tb",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "claude",
+      "agent_status": "working",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "c",
+      "tab_id": "tc",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "claude",
+      "agent_status": "blocked",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "d",
+      "tab_id": "td",
+      "workspace_id": "w1",
+      "focused": true,
+      "agent": "claude",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "e",
+      "tab_id": "shared",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "claude",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "f",
+      "tab_id": "shared",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "claude",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "g",
+      "tab_id": "tg",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": null,
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": null,
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "h",
+      "tab_id": "th",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "bash",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "bash",
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "i",
+      "tab_id": "ti",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "claude",
+      "agent_status": "idle",
+      "agent_session": null
+     },
+     {
+      "pane_id": "j",
+      "tab_id": "tj",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "claude",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": ""
+      }
+     },
+     {
+      "pane_id": "k",
+      "tab_id": "tk",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "claude",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s"
+      },
+      "sleeping": true
+     },
+     {
+      "pane_id": "l",
+      "tab_id": "tl",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "claude",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "m",
+      "tab_id": "tm",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "claude",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "n",
+      "tab_id": "tn",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "claude",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "o",
+      "tab_id": "to",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "omp",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "pi",
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "p",
+      "tab_id": "tp",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "pi",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "codex",
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "q",
+      "tab_id": "tq",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "amp",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "amp",
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "r",
+      "tab_id": "tr",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "codex",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "codex",
+       "kind": "id",
+       "value": "s"
+      }
+     }
+    ]
+   },
+   "idleMs": 1800000,
+   "idleOf": {
+    "a": 3600000,
+    "l": 600000,
+    "o": null,
+    "r": 0,
+    "p": 3000000
+   },
+   "now": 10000000,
+   "perSweep": 10,
+   "last": {
+    "a": 7600000,
+    "l": 4600000,
+    "m": 8260000,
+    "n": null,
+    "o": 6400000,
+    "p": 7000000,
+    "q": 4060000,
+    "r": 8200000
+   }
+  },
+  {
+   "name": "equal idle keeps snapshot order",
+   "op": "pick",
+   "snapshot": {
+    "panes": [
+     {
+      "pane_id": "x1",
+      "tab_id": "tx1",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "claude",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "x2",
+      "tab_id": "tx2",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "claude",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s"
+      }
+     },
+     {
+      "pane_id": "x3",
+      "tab_id": "tx3",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "claude",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s"
+      }
+     }
+    ]
+   },
+   "idleMs": 0,
+   "now": 10000000,
+   "perSweep": 10,
+   "last": {
+    "x1": 5,
+    "x2": 3,
+    "x3": 5
+   }
+  },
+  {
+   "name": "a snapshot null",
+   "op": "pick",
+   "snapshot": null,
+   "idleMs": 0,
+   "now": 10000000,
+   "perSweep": 10,
+   "last": {
+    "z": 1
+   }
+  },
+  {
+   "name": "a snapshot without panes",
+   "op": "pick",
+   "snapshot": {},
+   "idleMs": 0,
+   "now": 10000000,
+   "perSweep": 10,
+   "last": {
+    "z": 1
+   }
+  },
+  {
+   "name": "a snapshot with panes null",
+   "op": "pick",
+   "snapshot": {
+    "panes": null
+   },
+   "idleMs": 0,
+   "now": 10000000,
+   "perSweep": 10,
+   "last": {
+    "z": 1
+   }
+  },
+  {
+   "name": "a snapshot with odd panes",
+   "op": "pick",
+   "snapshot": {
+    "panes": [
+     7,
+     "x",
+     {
+      "pane_id": "z",
+      "tab_id": "tz",
+      "workspace_id": "w1",
+      "focused": false,
+      "agent": "claude",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s"
+      }
+     }
+    ]
+   },
+   "idleMs": 0,
+   "now": 10000000,
+   "perSweep": 10,
+   "last": {
+    "z": 1
+   }
+  },
+  {
+   "name": "sleepLimit: a spawned chat nobody follows: the reap time",
+   "op": "limit",
+   "id": "alma",
+   "sleepMs": 1800000,
+   "reapMs": 600000,
+   "spawned": [
+    "alma",
+    "followed"
+   ],
+   "followed": [
+    "followed"
+   ]
+  },
+  {
+   "name": "sleepLimit: a followed one: the usual",
+   "op": "limit",
+   "id": "followed",
+   "sleepMs": 1800000,
+   "reapMs": 600000,
+   "spawned": [
+    "alma",
+    "followed"
+   ],
+   "followed": [
+    "followed"
+   ]
+  },
+  {
+   "name": "sleepLimit: one's own",
+   "op": "limit",
+   "id": "mine",
+   "sleepMs": 1800000,
+   "reapMs": 600000,
+   "spawned": [
+    "alma",
+    "followed"
+   ],
+   "followed": [
+    "followed"
+   ]
+  },
+  {
+   "name": "sleepLimit: never longer than the usual",
+   "op": "limit",
+   "id": "alma",
+   "sleepMs": 1800000,
+   "reapMs": 3600000,
+   "spawned": [
+    "alma",
+    "followed"
+   ],
+   "followed": [
+    "followed"
+   ]
+  },
+  {
+   "name": "sleepLimit: reap off",
+   "op": "limit",
+   "id": "alma",
+   "sleepMs": 1800000,
+   "reapMs": null,
+   "spawned": [
+    "alma",
+    "followed"
+   ],
+   "followed": [
+    "followed"
+   ]
+  },
+  {
+   "name": "sleepLimit: sleep off, reap on",
+   "op": "limit",
+   "id": "alma",
+   "sleepMs": null,
+   "reapMs": 600000,
+   "spawned": [
+    "alma",
+    "followed"
+   ],
+   "followed": [
+    "followed"
+   ]
+  },
+  {
+   "name": "sleepLimit: both off, own",
+   "op": "limit",
+   "id": "mine",
+   "sleepMs": null,
+   "reapMs": 600000,
+   "spawned": [
+    "alma",
+    "followed"
+   ],
+   "followed": [
+    "followed"
+   ]
+  },
+  {
+   "name": "sleepLimit: both off",
+   "op": "limit",
+   "id": "followed",
+   "sleepMs": null,
+   "reapMs": null,
+   "spawned": [
+    "alma",
+    "followed"
+   ],
+   "followed": [
+    "followed"
+   ]
+  },
+  {
+   "name": "followKeepsAwake: none",
+   "op": "follow",
+   "w": null,
+   "now": 5
+  },
+  {
+   "name": "followKeepsAwake: just started",
+   "op": "follow",
+   "w": {
+    "startedAt": 0
+   },
+   "now": 3540000
+  },
+  {
+   "name": "followKeepsAwake: long started",
+   "op": "follow",
+   "w": {
+    "startedAt": 0
+   },
+   "now": 3600000
+  },
+  {
+   "name": "followKeepsAwake: moved lately",
+   "op": "follow",
+   "w": {
+    "startedAt": 0,
+    "activeAt": 1800000
+   },
+   "now": 4800000
+  },
+  {
+   "name": "followKeepsAwake: moved long ago",
+   "op": "follow",
+   "w": {
+    "startedAt": 3000000,
+    "activeAt": 0
+   },
+   "now": 3660000
+  },
+  {
+   "name": "wakeTarget: agent.prompt {\"target\": \"p1\", \"text\": \"hi\"}",
+   "op": "wake",
+   "method": "agent.prompt",
+   "params": {
+    "target": "p1",
+    "text": "hi"
+   }
+  },
+  {
+   "name": "wakeTarget: agent.prompt {\"pane_id\": \"p2\", \"target\": \"p1\"}",
+   "op": "wake",
+   "method": "agent.prompt",
+   "params": {
+    "pane_id": "p2",
+    "target": "p1"
+   }
+  },
+  {
+   "name": "wakeTarget: pane.send_text {\"pane_id\": \"p3\"}",
+   "op": "wake",
+   "method": "pane.send_text",
+   "params": {
+    "pane_id": "p3"
+   }
+  },
+  {
+   "name": "wakeTarget: pane.send_keys {\"pane_id\": \"\"}",
+   "op": "wake",
+   "method": "pane.send_keys",
+   "params": {
+    "pane_id": ""
+   }
+  },
+  {
+   "name": "wakeTarget: pane.send_input {\"pane_id\": 5, \"target\": \"p4\"}",
+   "op": "wake",
+   "method": "pane.send_input",
+   "params": {
+    "pane_id": 5,
+    "target": "p4"
+   }
+  },
+  {
+   "name": "wakeTarget: agent.send_keys {}",
+   "op": "wake",
+   "method": "agent.send_keys",
+   "params": {}
+  },
+  {
+   "name": "wakeTarget: pane.run null",
+   "op": "wake",
+   "method": "pane.run",
+   "params": null
+  },
+  {
+   "name": "wakeTarget: pane.run \"p5\"",
+   "op": "wake",
+   "method": "pane.run",
+   "params": "p5"
+  },
+  {
+   "name": "wakeTarget: pane.run [\"p6\"]",
+   "op": "wake",
+   "method": "pane.run",
+   "params": [
+    "p6"
+   ]
+  },
+  {
+   "name": "wakeTarget: pane.get {\"pane_id\": \"p7\"}",
+   "op": "wake",
+   "method": "pane.get",
+   "params": {
+    "pane_id": "p7"
+   }
+  },
+  {
+   "name": "wakeTarget: tab.create {\"target\": \"p8\"}",
+   "op": "wake",
+   "method": "tab.create",
+   "params": {
+    "target": "p8"
+   }
+  },
+  {
+   "name": "the newest write in the side folder",
+   "op": "side",
+   "transcript": "proj/s1.jsonl",
+   "files": [
+    {
+     "p": "proj/s1.jsonl",
+     "mtime": 1700000900
+    },
+    {
+     "p": "proj/s1/subagents/a.jsonl",
+     "mtime": 1700000100
+    },
+    {
+     "p": "proj/s1/subagents/deep/b.jsonl",
+     "mtime": 1700000300
+    },
+    {
+     "p": "proj/s1/subagents/deep/deeper/c.jsonl",
+     "mtime": 1700000800
+    },
+    {
+     "p": "proj/s1/top.txt",
+     "mtime": 1700000200
+    }
+   ]
+  },
+  {
+   "name": "the side folder at depth 0",
+   "op": "side",
+   "transcript": "proj/s1.jsonl",
+   "depth": 0,
+   "files": [
+    {
+     "p": "proj/s1/subagents/a.jsonl",
+     "mtime": 1700000100
+    },
+    {
+     "p": "proj/s1/top.txt",
+     "mtime": 1700000050
+    }
+   ]
+  },
+  {
+   "name": "no side folder",
+   "op": "side",
+   "transcript": "proj/s1.jsonl",
+   "files": [
+    {
+     "p": "proj/s1.jsonl",
+     "mtime": 1700000900
+    }
+   ]
+  },
+  {
+   "name": "a transcript not .jsonl has none",
+   "op": "side",
+   "transcript": "proj/s1.json",
+   "files": [
+    {
+     "p": "proj/s1.json/a",
+     "mtime": 1700000900
+    }
+   ]
+  },
+  {
+   "name": "an empty side folder",
+   "op": "side",
+   "transcript": "proj/s1.jsonl",
+   "dirs": [
+    "proj/s1/sub"
+   ]
+  },
+  {
+   "name": "a .jsonl inside the name only",
+   "op": "side",
+   "transcript": "proj/s1.jsonl.bak",
+   "files": [
+    {
+     "p": "proj/s1.jsonl/a",
+     "mtime": 1700000900
+    }
+   ]
+  },
+  {
+   "name": "ps etime and lines",
+   "op": "ps",
+   "out": "  PID  PPID     ELAPSED COMMAND\n    1     0  3-04:05:06 /sbin/launchd\n  100     1       12:34 claude --model opus\n  101   100       12:30 node /x/mcp-server.js\n  102   100       05:00 bash -c npm run dev\n  103   102       04:59 node vite\n  104   100       00:10 caffeinate -i\n  105   100       12:33 /bin/zsh\n  106   100       06:00 claude -p \"check the tests\"\n  107   101       01:00 node child-of-helper\n  108   100       07:00 python -m ipykernel_launcher\n  109   108       01:00 python long_job.py\n  110   100       02:00 bun __omp_worker_subagent run\n  111   110       01:00 grep -r x .\n  112   100       03:00 bun __omp_worker_eval\n  113   100       03:00 typescript-language-server --stdio\n  114   100       03:00 x __omp_worker_subagentz __omp_worker_shell\n  200   300       1-00:00:00 orphan\n  bad line\n  300     1    1:2:3:4 four parts\n  301     1    1-2-3 two dashes\n  302     1    -5 leading dash\n  303     1    : colon only\n  304     1    12  trailing  spaces  \n  305     1    10 cr\r\n  306 1 10 nbsp start\n  307\t1\t10\ttabs\u000b and vt\n  308     1    9999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999 huge\n  309 1 5  sep\n  310 1 0099:01 leading zeros\n"
+  },
+  {
+   "name": "ps of nothing",
+   "op": "ps",
+   "out": ""
+  },
+  {
+   "name": "background work: what the agent started late, not its helpers",
+   "op": "bg",
+   "out": "  PID  PPID     ELAPSED COMMAND\n    1     0  3-04:05:06 /sbin/launchd\n  100     1       12:34 claude --model opus\n  101   100       12:30 node /x/mcp-server.js\n  102   100       05:00 bash -c npm run dev\n  103   102       04:59 node vite\n  104   100       00:10 caffeinate -i\n  105   100       12:33 /bin/zsh\n  106   100       06:00 claude -p \"check the tests\"\n  107   101       01:00 node child-of-helper\n  108   100       07:00 python -m ipykernel_launcher\n  109   108       01:00 python long_job.py\n  110   100       02:00 bun __omp_worker_subagent run\n  111   110       01:00 grep -r x .\n  112   100       03:00 bun __omp_worker_eval\n  113   100       03:00 typescript-language-server --stdio\n  114   100       03:00 x __omp_worker_subagentz __omp_worker_shell\n  200   300       1-00:00:00 orphan\n  bad line\n  300     1    1:2:3:4 four parts\n  301     1    1-2-3 two dashes\n  302     1    -5 leading dash\n  303     1    : colon only\n  304     1    12  trailing  spaces  \n  305     1    10 cr\r\n  306 1 10 nbsp start\n  307\t1\t10\ttabs\u000b and vt\n  308     1    9999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999 huge\n  309 1 5  sep\n  310 1 0099:01 leading zeros\n",
+   "foreground": [
+    100
+   ]
+  },
+  {
+   "name": "background work: a second foreground process is work now",
+   "op": "bg",
+   "out": "  PID  PPID     ELAPSED COMMAND\n    1     0  3-04:05:06 /sbin/launchd\n  100     1       12:34 claude --model opus\n  101   100       12:30 node /x/mcp-server.js\n  102   100       05:00 bash -c npm run dev\n  103   102       04:59 node vite\n  104   100       00:10 caffeinate -i\n  105   100       12:33 /bin/zsh\n  106   100       06:00 claude -p \"check the tests\"\n  107   101       01:00 node child-of-helper\n  108   100       07:00 python -m ipykernel_launcher\n  109   108       01:00 python long_job.py\n  110   100       02:00 bun __omp_worker_subagent run\n  111   110       01:00 grep -r x .\n  112   100       03:00 bun __omp_worker_eval\n  113   100       03:00 typescript-language-server --stdio\n  114   100       03:00 x __omp_worker_subagentz __omp_worker_shell\n  200   300       1-00:00:00 orphan\n  bad line\n  300     1    1:2:3:4 four parts\n  301     1    1-2-3 two dashes\n  302     1    -5 leading dash\n  303     1    : colon only\n  304     1    12  trailing  spaces  \n  305     1    10 cr\r\n  306 1 10 nbsp start\n  307\t1\t10\ttabs\u000b and vt\n  308     1    9999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999 huge\n  309 1 5  sep\n  310 1 0099:01 leading zeros\n",
+   "foreground": [
+    105,
+    100
+   ]
+  },
+  {
+   "name": "background work: the oldest foreground one is the agent",
+   "op": "bg",
+   "out": "  PID  PPID     ELAPSED COMMAND\n    1     0  3-04:05:06 /sbin/launchd\n  100     1       12:34 claude --model opus\n  101   100       12:30 node /x/mcp-server.js\n  102   100       05:00 bash -c npm run dev\n  103   102       04:59 node vite\n  104   100       00:10 caffeinate -i\n  105   100       12:33 /bin/zsh\n  106   100       06:00 claude -p \"check the tests\"\n  107   101       01:00 node child-of-helper\n  108   100       07:00 python -m ipykernel_launcher\n  109   108       01:00 python long_job.py\n  110   100       02:00 bun __omp_worker_subagent run\n  111   110       01:00 grep -r x .\n  112   100       03:00 bun __omp_worker_eval\n  113   100       03:00 typescript-language-server --stdio\n  114   100       03:00 x __omp_worker_subagentz __omp_worker_shell\n  200   300       1-00:00:00 orphan\n  bad line\n  300     1    1:2:3:4 four parts\n  301     1    1-2-3 two dashes\n  302     1    -5 leading dash\n  303     1    : colon only\n  304     1    12  trailing  spaces  \n  305     1    10 cr\r\n  306 1 10 nbsp start\n  307\t1\t10\ttabs\u000b and vt\n  308     1    9999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999 huge\n  309 1 5  sep\n  310 1 0099:01 leading zeros\n",
+   "foreground": [
+    102,
+    100,
+    999
+   ]
+  },
+  {
+   "name": "background work: no grace",
+   "op": "bg",
+   "out": "  PID  PPID     ELAPSED COMMAND\n    1     0  3-04:05:06 /sbin/launchd\n  100     1       12:34 claude --model opus\n  101   100       12:30 node /x/mcp-server.js\n  102   100       05:00 bash -c npm run dev\n  103   102       04:59 node vite\n  104   100       00:10 caffeinate -i\n  105   100       12:33 /bin/zsh\n  106   100       06:00 claude -p \"check the tests\"\n  107   101       01:00 node child-of-helper\n  108   100       07:00 python -m ipykernel_launcher\n  109   108       01:00 python long_job.py\n  110   100       02:00 bun __omp_worker_subagent run\n  111   110       01:00 grep -r x .\n  112   100       03:00 bun __omp_worker_eval\n  113   100       03:00 typescript-language-server --stdio\n  114   100       03:00 x __omp_worker_subagentz __omp_worker_shell\n  200   300       1-00:00:00 orphan\n  bad line\n  300     1    1:2:3:4 four parts\n  301     1    1-2-3 two dashes\n  302     1    -5 leading dash\n  303     1    : colon only\n  304     1    12  trailing  spaces  \n  305     1    10 cr\r\n  306 1 10 nbsp start\n  307\t1\t10\ttabs\u000b and vt\n  308     1    9999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999 huge\n  309 1 5  sep\n  310 1 0099:01 leading zeros\n",
+   "foreground": [
+    100
+   ],
+   "grace": 0
+  },
+  {
+   "name": "background work: unknown pids know nothing",
+   "op": "bg",
+   "out": "  PID  PPID     ELAPSED COMMAND\n    1     0  3-04:05:06 /sbin/launchd\n  100     1       12:34 claude --model opus\n  101   100       12:30 node /x/mcp-server.js\n  102   100       05:00 bash -c npm run dev\n  103   102       04:59 node vite\n  104   100       00:10 caffeinate -i\n  105   100       12:33 /bin/zsh\n  106   100       06:00 claude -p \"check the tests\"\n  107   101       01:00 node child-of-helper\n  108   100       07:00 python -m ipykernel_launcher\n  109   108       01:00 python long_job.py\n  110   100       02:00 bun __omp_worker_subagent run\n  111   110       01:00 grep -r x .\n  112   100       03:00 bun __omp_worker_eval\n  113   100       03:00 typescript-language-server --stdio\n  114   100       03:00 x __omp_worker_subagentz __omp_worker_shell\n  200   300       1-00:00:00 orphan\n  bad line\n  300     1    1:2:3:4 four parts\n  301     1    1-2-3 two dashes\n  302     1    -5 leading dash\n  303     1    : colon only\n  304     1    12  trailing  spaces  \n  305     1    10 cr\r\n  306 1 10 nbsp start\n  307\t1\t10\ttabs\u000b and vt\n  308     1    9999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999 huge\n  309 1 5  sep\n  310 1 0099:01 leading zeros\n",
+   "foreground": [
+    999,
+    998
+   ]
+  },
+  {
+   "name": "background work: none asked",
+   "op": "bg",
+   "out": "  PID  PPID     ELAPSED COMMAND\n    1     0  3-04:05:06 /sbin/launchd\n  100     1       12:34 claude --model opus\n  101   100       12:30 node /x/mcp-server.js\n  102   100       05:00 bash -c npm run dev\n  103   102       04:59 node vite\n  104   100       00:10 caffeinate -i\n  105   100       12:33 /bin/zsh\n  106   100       06:00 claude -p \"check the tests\"\n  107   101       01:00 node child-of-helper\n  108   100       07:00 python -m ipykernel_launcher\n  109   108       01:00 python long_job.py\n  110   100       02:00 bun __omp_worker_subagent run\n  111   110       01:00 grep -r x .\n  112   100       03:00 bun __omp_worker_eval\n  113   100       03:00 typescript-language-server --stdio\n  114   100       03:00 x __omp_worker_subagentz __omp_worker_shell\n  200   300       1-00:00:00 orphan\n  bad line\n  300     1    1:2:3:4 four parts\n  301     1    1-2-3 two dashes\n  302     1    -5 leading dash\n  303     1    : colon only\n  304     1    12  trailing  spaces  \n  305     1    10 cr\r\n  306 1 10 nbsp start\n  307\t1\t10\ttabs\u000b and vt\n  308     1    9999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999 huge\n  309 1 5  sep\n  310 1 0099:01 leading zeros\n",
+   "foreground": []
+  },
+  {
+   "name": "background work: a loop of parents",
+   "op": "bg",
+   "out": "  1  2  10:00 a\n  2  1  09:00 b\n  3  2  01:00 c\n  4 4 00:01 self\n",
+   "foreground": [
+    1
+   ]
+  },
+  {
+   "name": "background work: helpers by name",
+   "op": "bg",
+   "out": "  1 0 10:00 agent\n  2 1 01:00 MCP thing\n  3 1 01:00 foo_mcp\n  4 1 01:00 mcp_server x\n  5 1 01:00 lsp\n  6 1 01:00 LSPx\n  7 1 01:00 statusLine\n  8 1 01:00 ſtatusline\n  9 1 01:00 xmcp\n",
+   "foreground": [
+    1
+   ]
+  },
+  {
+   "name": "background work: duplicate pids, the last wins",
+   "op": "bg",
+   "out": "  1 0 10:00 agent\n  1 0 20:00 agent again\n  2 1 15:00 child\n",
+   "foreground": [
+    1
+   ]
+  },
+  {
+   "name": "the shared folder",
+   "op": "shared",
+   "home": "/home/u"
+  },
+  {
+   "name": "the shared folder of an empty home",
+   "op": "shared",
+   "home": ""
+  },
+  {
+   "name": "the first server sweeps",
+   "op": "claim",
+   "self": {
+    "pid": 10,
+    "primary": false
+   },
+   "now": 5000
+  },
+  {
+   "name": "another may not while the first lives",
+   "op": "claim",
+   "file": "{\"pid\": 10, \"primary\": false, \"at\": 4000}",
+   "self": {
+    "pid": 11,
+    "primary": false
+   },
+   "now": 5000,
+   "alive": [
+    10
+   ]
+  },
+  {
+   "name": "the holder sweeps again",
+   "op": "claim",
+   "file": "{\"pid\": 11, \"primary\": true, \"at\": 4000}",
+   "self": {
+    "pid": 11,
+    "primary": false
+   },
+   "now": 5000,
+   "alive": []
+  },
+  {
+   "name": "the own Alma takes over from a sandbox",
+   "op": "claim",
+   "file": "{\"pid\": 10, \"primary\": false, \"at\": 4000}",
+   "self": {
+    "pid": 11,
+    "primary": true
+   },
+   "now": 5000,
+   "alive": [
+    10
+   ]
+  },
+  {
+   "name": "a sandbox never takes from the own Alma",
+   "op": "claim",
+   "file": "{\"pid\": 10, \"primary\": true, \"at\": 4000}",
+   "self": {
+    "pid": 11,
+    "primary": false
+   },
+   "now": 5000,
+   "alive": [
+    10
+   ]
+  },
+  {
+   "name": "one own Alma never takes from another",
+   "op": "claim",
+   "file": "{\"pid\": 10, \"primary\": true, \"at\": 4000}",
+   "self": {
+    "pid": 11,
+    "primary": true
+   },
+   "now": 5000,
+   "alive": [
+    10
+   ]
+  },
+  {
+   "name": "a gone holder is taken over",
+   "op": "claim",
+   "file": "{\"pid\": 10, \"primary\": true, \"at\": 4000}",
+   "self": {
+    "pid": 11,
+    "primary": false
+   },
+   "now": 5000,
+   "alive": []
+  },
+  {
+   "name": "a holder that stopped sweeping is taken over",
+   "op": "claim",
+   "file": "{\"pid\": 10, \"primary\": true, \"at\": 4000}",
+   "self": {
+    "pid": 11,
+    "primary": false
+   },
+   "now": 604001,
+   "alive": [
+    10
+   ]
+  },
+  {
+   "name": "a holder just within the hold",
+   "op": "claim",
+   "file": "{\"pid\": 10, \"primary\": true, \"at\": 4000}",
+   "self": {
+    "pid": 11,
+    "primary": false
+   },
+   "now": 604000,
+   "alive": [
+    10
+   ]
+  },
+  {
+   "name": "a sweep file of not JSON",
+   "op": "claim",
+   "file": "{",
+   "self": {
+    "pid": 11,
+    "primary": false
+   },
+   "now": 5000,
+   "alive": [
+    10,
+    10.5
+   ]
+  },
+  {
+   "name": "a sweep file of null",
+   "op": "claim",
+   "file": "null",
+   "self": {
+    "pid": 11,
+    "primary": false
+   },
+   "now": 5000,
+   "alive": [
+    10,
+    10.5
+   ]
+  },
+  {
+   "name": "a sweep file of a pid of 0",
+   "op": "claim",
+   "file": "{\"pid\":0}",
+   "self": {
+    "pid": 11,
+    "primary": false
+   },
+   "now": 5000,
+   "alive": [
+    10,
+    10.5
+   ]
+  },
+  {
+   "name": "a sweep file of a string pid",
+   "op": "claim",
+   "file": "{\"pid\":\"10\",\"at\":4000}",
+   "self": {
+    "pid": 11,
+    "primary": false
+   },
+   "now": 5000,
+   "alive": [
+    10,
+    10.5
+   ]
+  },
+  {
+   "name": "a sweep file of no time",
+   "op": "claim",
+   "file": "{\"pid\":10,\"primary\":1}",
+   "self": {
+    "pid": 11,
+    "primary": false
+   },
+   "now": 5000,
+   "alive": [
+    10,
+    10.5
+   ]
+  },
+  {
+   "name": "a sweep file of a fractional pid",
+   "op": "claim",
+   "file": "{\"pid\":10.5,\"at\":4999}",
+   "self": {
+    "pid": 11,
+    "primary": false
+   },
+   "now": 5000,
+   "alive": [
+    10,
+    10.5
+   ]
+  },
+  {
+   "name": "a sweep file of a number",
+   "op": "claim",
+   "file": "7",
+   "self": {
+    "pid": 11,
+    "primary": false
+   },
+   "now": 5000,
+   "alive": [
+    10,
+    10.5
+   ]
+  },
+  {
+   "name": "a fractional own pid",
+   "op": "claim",
+   "self": {
+    "pid": 11.25,
+    "primary": true
+   },
+   "now": 1.5
+  },
+  {
+   "name": "pids alive",
+   "op": "alive",
+   "pids": [
+    "$self",
+    0,
+    2147483646,
+    1.5,
+    4294967296
+   ]
+  },
+  {
+   "name": "a chat sleeps once its agent stays gone past the grace, with what it ran",
+   "op": "exits",
+   "steps": [
+    {
+     "observe": [
+      [
+       {
+        "pane_id": "p1",
+        "tab_id": "t1",
+        "workspace_id": "w1",
+        "agent": "claude",
+        "agent_status": "idle",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": "s1"
+        },
+        "cwd": "/a",
+        "terminal_title_stripped": "Chat",
+        "foreground_cwd": "/a/web"
+       },
+       {
+        "pane_id": "p2",
+        "tab_id": "t1",
+        "workspace_id": "w1",
+        "agent": "codex",
+        "agent_status": "idle",
+        "agent_session": {
+         "agent": "codex",
+         "kind": "id",
+         "value": "c2"
+        },
+        "cwd": "/a",
+        "terminal_title_stripped": null
+       }
+      ],
+      1000000,
+      []
+     ]
+    },
+    {
+     "get": "p1"
+    },
+    {
+     "launch": [
+      "p1",
+      "s1",
+      [
+       "--model",
+       "opus"
+      ],
+      "/a/real"
+     ]
+    },
+    {
+     "launch": [
+      "p1",
+      "other",
+      [
+       "--x"
+      ],
+      "/b"
+     ]
+    },
+    {
+     "launch": [
+      "p9",
+      "s1",
+      [
+       "--x"
+      ],
+      "/b"
+     ]
+    },
+    {
+     "get": "p1"
+    },
+    {
+     "observe": [
+      [
+       {
+        "pane_id": "p1",
+        "tab_id": "t1",
+        "workspace_id": "w1",
+        "agent": null,
+        "agent_status": "idle",
+        "agent_session": null,
+        "cwd": "/a",
+        "terminal_title_stripped": "zsh"
+       },
+       {
+        "pane_id": "p2",
+        "tab_id": "t1",
+        "workspace_id": "w1",
+        "agent": "codex",
+        "agent_status": "idle",
+        "agent_session": {
+         "agent": "codex",
+         "kind": "id",
+         "value": "c2"
+        },
+        "cwd": "/a",
+        "terminal_title_stripped": "Codex work"
+       }
+      ],
+      1001000,
+      []
+     ]
+    },
+    {
+     "observe": [
+      [
+       {
+        "pane_id": "p1",
+        "tab_id": "t1",
+        "workspace_id": "w1",
+        "agent": null,
+        "agent_status": "idle",
+        "agent_session": null,
+        "cwd": "/a",
+        "terminal_title_stripped": "zsh"
+       },
+       {
+        "pane_id": "p2",
+        "tab_id": "t1",
+        "workspace_id": "w1",
+        "agent": "codex",
+        "agent_status": "idle",
+        "agent_session": {
+         "agent": "codex",
+         "kind": "id",
+         "value": "c2"
+        },
+        "cwd": "/a",
+        "terminal_title_stripped": null
+       }
+      ],
+      1020000,
+      []
+     ]
+    },
+    {
+     "observe": [
+      [
+       {
+        "pane_id": "p1",
+        "tab_id": "t9",
+        "workspace_id": "w1",
+        "agent": null,
+        "agent_status": "idle",
+        "agent_session": null,
+        "cwd": "/a",
+        "terminal_title_stripped": "zsh"
+       },
+       {
+        "pane_id": "p2",
+        "tab_id": "t1",
+        "workspace_id": "w1",
+        "agent": "codex",
+        "agent_status": "idle",
+        "agent_session": {
+         "agent": "codex",
+         "kind": "id",
+         "value": "c2"
+        },
+        "cwd": "/a",
+        "terminal_title_stripped": "Chat"
+       }
+      ],
+      1031000,
+      []
+     ]
+    },
+    {
+     "observe": [
+      [
+       {
+        "pane_id": "p1",
+        "tab_id": "t1",
+        "workspace_id": "w1",
+        "agent": null,
+        "agent_status": "idle",
+        "agent_session": null,
+        "cwd": "/a",
+        "terminal_title_stripped": "zsh"
+       },
+       {
+        "pane_id": "p2",
+        "tab_id": "t1",
+        "workspace_id": "w1",
+        "agent": "codex",
+        "agent_status": "idle",
+        "agent_session": {
+         "agent": "codex",
+         "kind": "id",
+         "value": "c2"
+        },
+        "cwd": "/a",
+        "terminal_title_stripped": "Chat"
+       }
+      ],
+      1031001,
+      []
+     ]
+    },
+    {
+     "observe": [
+      [
+       {
+        "pane_id": "p1",
+        "tab_id": "",
+        "workspace_id": "",
+        "agent": null,
+        "agent_status": "idle",
+        "agent_session": null,
+        "cwd": "/a",
+        "terminal_title_stripped": "zsh"
+       }
+      ],
+      1040000,
+      []
+     ]
+    },
+    {
+     "get": "p1"
+    }
+   ]
+  },
+  {
+   "name": "the shell is left to a person who quit the agent at its terminal",
+   "op": "exits",
+   "steps": [
+    {
+     "observe": [
+      [
+       {
+        "pane_id": "p1",
+        "tab_id": "t1",
+        "workspace_id": "w1",
+        "agent": "claude",
+        "agent_status": "idle",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": "s1"
+        },
+        "cwd": "/a",
+        "terminal_title_stripped": "Chat"
+       }
+      ],
+      1000000,
+      [],
+      []
+     ]
+    },
+    {
+     "observe": [
+      [
+       {
+        "pane_id": "p1",
+        "tab_id": "t1",
+        "workspace_id": "w1",
+        "agent": null,
+        "agent_status": "idle",
+        "agent_session": null,
+        "cwd": "/a",
+        "terminal_title_stripped": "zsh"
+       }
+      ],
+      1001000,
+      [],
+      [
+       "p1"
+      ]
+     ]
+    },
+    {
+     "get": "p1"
+    },
+    {
+     "observe": [
+      [
+       {
+        "pane_id": "p1",
+        "tab_id": "t1",
+        "workspace_id": "w1",
+        "agent": null,
+        "agent_status": "idle",
+        "agent_session": null,
+        "cwd": "/a",
+        "terminal_title_stripped": "zsh"
+       }
+      ],
+      1060000,
+      [],
+      [
+       "p1"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "an agent restarted within the grace is left alone",
+   "op": "exits",
+   "steps": [
+    {
+     "observe": [
+      [
+       {
+        "pane_id": "p1",
+        "tab_id": "t1",
+        "workspace_id": "w1",
+        "agent": "claude",
+        "agent_status": "idle",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": "s1"
+        },
+        "cwd": "/a",
+        "terminal_title_stripped": "Chat"
+       }
+      ],
+      1000000,
+      []
+     ]
+    },
+    {
+     "observe": [
+      [
+       {
+        "pane_id": "p1",
+        "tab_id": "t1",
+        "workspace_id": "w1",
+        "agent": null,
+        "agent_status": "idle",
+        "agent_session": null,
+        "cwd": "/a",
+        "terminal_title_stripped": "zsh"
+       }
+      ],
+      1001000,
+      []
+     ]
+    },
+    {
+     "observe": [
+      [
+       {
+        "pane_id": "p1",
+        "tab_id": "t1",
+        "workspace_id": "w1",
+        "agent": "claude",
+        "agent_status": "idle",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": "s1"
+        },
+        "cwd": "/a",
+        "terminal_title_stripped": "Chat"
+       }
+      ],
+      1005000,
+      []
+     ]
+    },
+    {
+     "observe": [
+      [
+       {
+        "pane_id": "p1",
+        "tab_id": "t1",
+        "workspace_id": "w1",
+        "agent": null,
+        "agent_status": "idle",
+        "agent_session": null,
+        "cwd": "/a",
+        "terminal_title_stripped": "zsh"
+       }
+      ],
+      1020000,
+      []
+     ]
+    },
+    {
+     "observe": [
+      [
+       {
+        "pane_id": "p1",
+        "tab_id": "t1",
+        "workspace_id": "w1",
+        "agent": null,
+        "agent_status": "idle",
+        "agent_session": null,
+        "cwd": "/a",
+        "terminal_title_stripped": "zsh"
+       }
+      ],
+      1040000,
+      []
+     ]
+    },
+    {
+     "observe": [
+      [
+       {
+        "pane_id": "p1",
+        "tab_id": "t1",
+        "workspace_id": "w1",
+        "agent": null,
+        "agent_status": "idle",
+        "agent_session": null,
+        "cwd": "/a",
+        "terminal_title_stripped": "zsh"
+       }
+      ],
+      1050001,
+      []
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a pane another step quits on purpose, or already asleep, is never taken",
+   "op": "exits",
+   "steps": [
+    {
+     "observe": [
+      [
+       {
+        "pane_id": "p1",
+        "tab_id": "t1",
+        "workspace_id": "w1",
+        "agent": "claude",
+        "agent_status": "idle",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": "s1"
+        },
+        "cwd": "/a",
+        "terminal_title_stripped": "Chat"
+       },
+       {
+        "pane_id": "p2",
+        "tab_id": "t1",
+        "workspace_id": "w1",
+        "agent": "claude",
+        "agent_status": "idle",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": "s1"
+        },
+        "cwd": "/a",
+        "terminal_title_stripped": "Chat"
+       }
+      ],
+      1000000,
+      []
+     ]
+    },
+    {
+     "observe": [
+      [
+       {
+        "pane_id": "p1",
+        "tab_id": "t1",
+        "workspace_id": "w1",
+        "agent": null,
+        "agent_status": "idle",
+        "agent_session": null,
+        "cwd": "/a",
+        "terminal_title_stripped": "zsh"
+       },
+       {
+        "pane_id": "p2",
+        "tab_id": "t1",
+        "workspace_id": "w1",
+        "agent": null,
+        "agent_status": "idle",
+        "agent_session": null,
+        "cwd": "/a",
+        "terminal_title_stripped": "zsh",
+        "sleeping": true
+       }
+      ],
+      1001000,
+      [
+       "p1"
+      ]
+     ]
+    },
+    {
+     "observe": [
+      [
+       {
+        "pane_id": "p1",
+        "tab_id": "t1",
+        "workspace_id": "w1",
+        "agent": null,
+        "agent_status": "idle",
+        "agent_session": null,
+        "cwd": "/a",
+        "terminal_title_stripped": "zsh"
+       },
+       {
+        "pane_id": "p2",
+        "tab_id": "t1",
+        "workspace_id": "w1",
+        "agent": null,
+        "agent_status": "idle",
+        "agent_session": null,
+        "cwd": "/a",
+        "terminal_title_stripped": "zsh",
+        "sleeping": true
+       }
+      ],
+      1060000,
+      [
+       "p1"
+      ]
+     ]
+    },
+    {
+     "observe": [
+      [
+       {
+        "pane_id": "p1",
+        "tab_id": "t1",
+        "workspace_id": "w1",
+        "agent": null,
+        "agent_status": "idle",
+        "agent_session": null,
+        "cwd": "/a",
+        "terminal_title_stripped": "zsh"
+       },
+       {
+        "pane_id": "p2",
+        "tab_id": "t1",
+        "workspace_id": "w1",
+        "agent": null,
+        "agent_status": "idle",
+        "agent_session": null,
+        "cwd": "/a",
+        "terminal_title_stripped": "zsh"
+       }
+      ],
+      1061000,
+      []
+     ]
+    },
+    {
+     "observe": [
+      [
+       {
+        "pane_id": "p1",
+        "tab_id": "t1",
+        "workspace_id": "w1",
+        "agent": null,
+        "agent_status": "idle",
+        "agent_session": null,
+        "cwd": "/a",
+        "terminal_title_stripped": "zsh"
+       },
+       {
+        "pane_id": "p2",
+        "tab_id": "t1",
+        "workspace_id": "w1",
+        "agent": null,
+        "agent_status": "idle",
+        "agent_session": null,
+        "cwd": "/a",
+        "terminal_title_stripped": "zsh"
+       }
+      ],
+      1100000,
+      []
+     ]
+    }
+   ]
+  },
+  {
+   "name": "plain shells and agents with no session to open again are ignored",
+   "op": "exits",
+   "steps": [
+    {
+     "observe": [
+      [
+       {
+        "pane_id": "p1",
+        "tab_id": "t1",
+        "workspace_id": "w1",
+        "agent": null,
+        "agent_status": "idle",
+        "agent_session": null,
+        "cwd": "/a",
+        "terminal_title_stripped": "zsh"
+       },
+       {
+        "pane_id": "p2",
+        "tab_id": "t1",
+        "workspace_id": "w1",
+        "agent": "bash",
+        "agent_status": "idle",
+        "agent_session": {
+         "agent": "bash",
+         "kind": "id",
+         "value": "s1"
+        },
+        "cwd": "/a",
+        "terminal_title_stripped": "Chat"
+       },
+       {
+        "pane_id": "p3",
+        "tab_id": "t1",
+        "workspace_id": "w1",
+        "agent": "claude",
+        "agent_status": "idle",
+        "agent_session": null,
+        "cwd": "/a",
+        "terminal_title_stripped": "Chat"
+       },
+       {
+        "pane_id": "p4",
+        "tab_id": "t1",
+        "workspace_id": "w1",
+        "agent": "claude",
+        "agent_status": "idle",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": ""
+        },
+        "cwd": "/a",
+        "terminal_title_stripped": "Chat"
+       },
+       {
+        "pane_id": "p5",
+        "tab_id": "t1",
+        "workspace_id": "w1",
+        "agent": "omp",
+        "agent_status": "idle",
+        "agent_session": {
+         "agent": "pi",
+         "kind": "id",
+         "value": "s1"
+        },
+        "cwd": "/a",
+        "terminal_title_stripped": "Chat"
+       },
+       {
+        "pane_id": "p6",
+        "tab_id": "t1",
+        "workspace_id": "w1",
+        "agent": "pi",
+        "agent_status": "idle",
+        "agent_session": {
+         "agent": "amp",
+         "kind": "id",
+         "value": "s1"
+        },
+        "cwd": "/a",
+        "terminal_title_stripped": "Chat"
+       },
+       {
+        "pane_id": "p7",
+        "tab_id": "t1",
+        "workspace_id": "w1",
+        "agent": "agy",
+        "agent_status": "idle",
+        "agent_session": {
+         "value": "g7"
+        },
+        "cwd": "/a",
+        "terminal_title_stripped": "Chat"
+       },
+       {
+        "pane_id": "p8",
+        "tab_id": "t1",
+        "workspace_id": "w1",
+        "agent": "claude",
+        "agent_status": "idle",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": 7
+        },
+        "cwd": "/a",
+        "terminal_title_stripped": "Chat"
+       }
+      ],
+      1000000,
+      []
+     ]
+    },
+    {
+     "get": "p5"
+    },
+    {
+     "get": "p6"
+    },
+    {
+     "get": "p7"
+    },
+    {
+     "get": "p8"
+    }
+   ]
+  },
+  {
+   "name": "running agents last across restarts, so one that quit while Alma was closed still sleeps",
+   "op": "exits",
+   "steps": [
+    {
+     "observe": [
+      [
+       {
+        "pane_id": "p1",
+        "tab_id": "t1",
+        "workspace_id": "w1",
+        "agent": "claude",
+        "agent_status": "idle",
+        "agent_session": {
+         "source": "herdr",
+         "value": "s1",
+         "agent": "claude"
+        },
+        "cwd": "/a",
+        "terminal_title_stripped": "Chat"
+       }
+      ],
+      1000000,
+      []
+     ]
+    },
+    {
+     "launch": [
+      "p1",
+      "s1",
+      [
+       "--resume-me"
+      ],
+      null
+     ]
+    },
+    {
+     "reload": true
+    },
+    {
+     "get": "p1"
+    },
+    {
+     "observe": [
+      [
+       {
+        "pane_id": "p1",
+        "tab_id": "t1",
+        "workspace_id": "w1",
+        "agent": null,
+        "agent_status": "idle",
+        "agent_session": null,
+        "cwd": "/a",
+        "terminal_title_stripped": "zsh"
+       }
+      ],
+      1001000,
+      []
+     ]
+    },
+    {
+     "observe": [
+      [
+       {
+        "pane_id": "p1",
+        "tab_id": "t1",
+        "workspace_id": "w1",
+        "agent": null,
+        "agent_status": "idle",
+        "agent_session": null,
+        "cwd": "/a",
+        "terminal_title_stripped": "zsh"
+       }
+      ],
+      1040000,
+      []
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a pane whose tab closed is forgotten, but not while herdr shows no panes",
+   "op": "exits",
+   "steps": [
+    {
+     "observe": [
+      [
+       {
+        "pane_id": "p1",
+        "tab_id": "t1",
+        "workspace_id": "w1",
+        "agent": "claude",
+        "agent_status": "idle",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": "s1"
+        },
+        "cwd": "/a",
+        "terminal_title_stripped": "Chat"
+       },
+       {
+        "pane_id": "p2",
+        "tab_id": "t1",
+        "workspace_id": "w1",
+        "agent": "claude",
+        "agent_status": "idle",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": "s1"
+        },
+        "cwd": "/a",
+        "terminal_title_stripped": "Chat"
+       }
+      ],
+      1000000,
+      []
+     ]
+    },
+    {
+     "observe": [
+      [],
+      1001000,
+      []
+     ]
+    },
+    {
+     "observe": [
+      [],
+      1999000,
+      []
+     ]
+    },
+    {
+     "get": "p2"
+    },
+    {
+     "observe": [
+      [
+       {
+        "pane_id": "p1",
+        "tab_id": "t1",
+        "workspace_id": "w1",
+        "agent": "claude",
+        "agent_status": "idle",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": "s1"
+        },
+        "cwd": "/a",
+        "terminal_title_stripped": "Chat"
+       }
+      ],
+      2000000,
+      []
+     ]
+    },
+    {
+     "observe": [
+      [
+       {
+        "pane_id": "p1",
+        "tab_id": "t1",
+        "workspace_id": "w1",
+        "agent": "claude",
+        "agent_status": "idle",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": "s1"
+        },
+        "cwd": "/a",
+        "terminal_title_stripped": "Chat"
+       }
+      ],
+      2300000,
+      []
+     ]
+    },
+    {
+     "get": "p2"
+    },
+    {
+     "observe": [
+      [
+       {
+        "pane_id": "p1",
+        "tab_id": "t1",
+        "workspace_id": "w1",
+        "agent": "claude",
+        "agent_status": "idle",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": "s1"
+        },
+        "cwd": "/a",
+        "terminal_title_stripped": "Chat"
+       }
+      ],
+      2300001,
+      []
+     ]
+    },
+    {
+     "get": "p2"
+    }
+   ]
+  },
+  {
+   "name": "a missing pane that comes back is kept",
+   "op": "exits",
+   "steps": [
+    {
+     "observe": [
+      [
+       {
+        "pane_id": "p1",
+        "tab_id": "t1",
+        "workspace_id": "w1",
+        "agent": "claude",
+        "agent_status": "idle",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": "s1"
+        },
+        "cwd": "/a",
+        "terminal_title_stripped": "Chat"
+       },
+       {
+        "pane_id": "p2",
+        "tab_id": "t1",
+        "workspace_id": "w1",
+        "agent": "claude",
+        "agent_status": "idle",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": "s1"
+        },
+        "cwd": "/a",
+        "terminal_title_stripped": "Chat"
+       }
+      ],
+      1000000,
+      []
+     ]
+    },
+    {
+     "observe": [
+      [
+       {
+        "pane_id": "p1",
+        "tab_id": "t1",
+        "workspace_id": "w1",
+        "agent": "claude",
+        "agent_status": "idle",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": "s1"
+        },
+        "cwd": "/a",
+        "terminal_title_stripped": "Chat"
+       }
+      ],
+      1001000,
+      []
+     ]
+    },
+    {
+     "observe": [
+      [
+       {
+        "pane_id": "p1",
+        "tab_id": "t1",
+        "workspace_id": "w1",
+        "agent": "claude",
+        "agent_status": "idle",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": "s1"
+        },
+        "cwd": "/a",
+        "terminal_title_stripped": "Chat"
+       },
+       {
+        "pane_id": "p2",
+        "tab_id": "t1",
+        "workspace_id": "w1",
+        "agent": "claude",
+        "agent_status": "idle",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": "s1"
+        },
+        "cwd": "/a",
+        "terminal_title_stripped": "Chat"
+       }
+      ],
+      1002000,
+      []
+     ]
+    },
+    {
+     "observe": [
+      [
+       {
+        "pane_id": "p1",
+        "tab_id": "t1",
+        "workspace_id": "w1",
+        "agent": "claude",
+        "agent_status": "idle",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": "s1"
+        },
+        "cwd": "/a",
+        "terminal_title_stripped": "Chat"
+       }
+      ],
+      1400000,
+      []
+     ]
+    },
+    {
+     "observe": [
+      [
+       {
+        "pane_id": "p1",
+        "tab_id": "t1",
+        "workspace_id": "w1",
+        "agent": "claude",
+        "agent_status": "idle",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": "s1"
+        },
+        "cwd": "/a",
+        "terminal_title_stripped": "Chat"
+       }
+      ],
+      1500000,
+      []
+     ]
+    },
+    {
+     "get": "p2"
+    }
+   ]
+  },
+  {
+   "name": "a new session in the same pane is a new launch",
+   "op": "exits",
+   "steps": [
+    {
+     "observe": [
+      [
+       {
+        "pane_id": "p1",
+        "tab_id": "t1",
+        "workspace_id": "w1",
+        "agent": "claude",
+        "agent_status": "idle",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": "s1"
+        },
+        "cwd": "/a",
+        "terminal_title_stripped": "Chat"
+       }
+      ],
+      1000000,
+      []
+     ]
+    },
+    {
+     "launch": [
+      "p1",
+      "s1",
+      [
+       "--a"
+      ],
+      "/x"
+     ]
+    },
+    {
+     "observe": [
+      [
+       {
+        "pane_id": "p1",
+        "tab_id": "t1",
+        "workspace_id": "w1",
+        "agent": "claude",
+        "agent_status": "idle",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": "s1"
+        },
+        "cwd": "/elsewhere",
+        "terminal_title_stripped": null
+       }
+      ],
+      1000001,
+      []
+     ]
+    },
+    {
+     "get": "p1"
+    },
+    {
+     "observe": [
+      [
+       {
+        "pane_id": "p1",
+        "tab_id": "t1",
+        "workspace_id": "w1",
+        "agent": "claude",
+        "agent_status": "idle",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": "s2"
+        },
+        "cwd": "/a",
+        "terminal_title_stripped": null
+       }
+      ],
+      1000002,
+      []
+     ]
+    },
+    {
+     "get": "p1"
+    },
+    {
+     "observe": [
+      [
+       {
+        "pane_id": "p1",
+        "tab_id": "t1",
+        "workspace_id": "w1",
+        "agent": "codex",
+        "agent_status": "idle",
+        "agent_session": {
+         "agent": "codex",
+         "kind": "id",
+         "value": "s2"
+        },
+        "cwd": "/a",
+        "terminal_title_stripped": "Chat"
+       }
+      ],
+      1000003,
+      []
+     ]
+    },
+    {
+     "get": "p1"
+    }
+   ]
+  },
+  {
+   "name": "the folder: the foreground one, the pane's, none",
+   "op": "exits",
+   "steps": [
+    {
+     "observe": [
+      [
+       {
+        "pane_id": "p1",
+        "tab_id": "t1",
+        "workspace_id": "w1",
+        "agent": "claude",
+        "agent_status": "idle",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": "s1"
+        },
+        "cwd": "/a",
+        "terminal_title_stripped": "Chat",
+        "foreground_cwd": "/fg"
+       },
+       {
+        "pane_id": "p2",
+        "tab_id": "t1",
+        "workspace_id": "w1",
+        "agent": "claude",
+        "agent_status": "idle",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": "s1"
+        },
+        "cwd": "/c",
+        "terminal_title_stripped": "Chat",
+        "foreground_cwd": ""
+       },
+       {
+        "pane_id": "p3",
+        "tab_id": "t1",
+        "workspace_id": "w1",
+        "agent": "claude",
+        "agent_status": "idle",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": "s1"
+        },
+        "cwd": null,
+        "terminal_title_stripped": "Chat"
+       },
+       {
+        "pane_id": "p4",
+        "tab_id": null,
+        "workspace_id": "w1",
+        "agent": "claude",
+        "agent_status": "idle",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": "s1"
+        },
+        "cwd": "",
+        "terminal_title_stripped": "Chat"
+       }
+      ],
+      1000000,
+      []
+     ]
+    },
+    {
+     "get": "p1"
+    },
+    {
+     "get": "p2"
+    },
+    {
+     "get": "p3"
+    },
+    {
+     "get": "p4"
+    }
+   ]
+  },
+  {
+   "name": "a pane with no tab or workspace",
+   "op": "exits",
+   "steps": [
+    {
+     "observe": [
+      [
+       {
+        "pane_id": "p1",
+        "agent": "claude",
+        "agent_session": {
+         "value": "s1"
+        }
+       }
+      ],
+      1000000,
+      []
+     ]
+    },
+    {
+     "get": "p1"
+    },
+    {
+     "observe": [
+      [
+       {
+        "pane_id": "p1",
+        "agent": null
+       }
+      ],
+      1000001,
+      []
+     ]
+    },
+    {
+     "observe": [
+      [
+       {
+        "pane_id": "p1",
+        "agent": null
+       }
+      ],
+      1040000,
+      []
+     ]
+    }
+   ]
+  },
+  {
+   "name": "numeric pane ids save in JS order",
+   "op": "exits",
+   "steps": [
+    {
+     "observe": [
+      [
+       {
+        "pane_id": "b",
+        "tab_id": "t1",
+        "workspace_id": "w1",
+        "agent": "claude",
+        "agent_status": "idle",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": "s1"
+        },
+        "cwd": "/a",
+        "terminal_title_stripped": "Chat"
+       },
+       {
+        "pane_id": "10",
+        "tab_id": "t1",
+        "workspace_id": "w1",
+        "agent": "claude",
+        "agent_status": "idle",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": "s1"
+        },
+        "cwd": "/a",
+        "terminal_title_stripped": "Chat"
+       },
+       {
+        "pane_id": "2",
+        "tab_id": "t1",
+        "workspace_id": "w1",
+        "agent": "claude",
+        "agent_status": "idle",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": "s1"
+        },
+        "cwd": "/a",
+        "terminal_title_stripped": "Chat"
+       },
+       {
+        "pane_id": "a",
+        "tab_id": "t1",
+        "workspace_id": "w1",
+        "agent": "claude",
+        "agent_status": "idle",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": "s1"
+        },
+        "cwd": "/a",
+        "terminal_title_stripped": "Chat"
+       }
+      ],
+      1000000,
+      []
+     ]
+    }
+   ]
+  },
+  {
+   "name": "the agents file read: bad entries dropped",
+   "op": "exits",
+   "file": "{\"panes\": {\"p1\": {\"agent\": \"claude\", \"agent_session\": {\"value\": \"s1\", \"kind\": \"\", \"agent\": \"\"}, \"args\": [\"--a\", 1], \"cwd\": \"/x\", \"terminal_title\": \"T\", \"tab_id\": \"t1\", \"workspace_id\": \"w1\"}, \"p2\": {\"agent\": \"\", \"agent_session\": {\"value\": \"s\"}}, \"p3\": {\"agent\": \"claude\", \"agent_session\": {\"value\": \"\"}}, \"p4\": {\"agent\": \"claude\", \"agent_session\": \"s\"}, \"p5\": {\"agent\": \"codex\", \"agent_session\": {\"value\": \"s5\", \"extra\": 1}, \"args\": \"no\", \"cwd\": 5, \"tab_id\": 7}, \"p6\": null, \"p7\": [1]}}",
+   "steps": [
+    {
+     "get": "p1"
+    },
+    {
+     "get": "p2"
+    },
+    {
+     "get": "p5"
+    },
+    {
+     "observe": [
+      [
+       {
+        "pane_id": "p1",
+        "tab_id": "t1",
+        "workspace_id": "w1",
+        "agent": "claude",
+        "agent_status": "idle",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": "s1"
+        },
+        "cwd": "/x",
+        "terminal_title_stripped": "T"
+       }
+      ],
+      1000000,
+      []
+     ]
+    },
+    {
+     "get": "p1"
+    }
+   ]
+  },
+  {
+   "name": "an agents file whose panes is an array",
+   "op": "exits",
+   "file": "{\"panes\": [{\"agent\": \"claude\", \"agent_session\": {\"value\": \"s\"}}]}",
+   "steps": [
+    {
+     "get": "0"
+    }
+   ]
+  },
+  {
+   "name": "an agents file of not JSON",
+   "op": "exits",
+   "file": "x",
+   "steps": [
+    {
+     "get": "0"
+    },
+    {
+     "observe": [
+      [
+       {
+        "pane_id": "p1",
+        "tab_id": "t1",
+        "workspace_id": "w1",
+        "agent": null,
+        "agent_status": "idle",
+        "agent_session": null,
+        "cwd": "/a",
+        "terminal_title_stripped": "zsh"
+       }
+      ],
+      1000000,
+      []
+     ]
+    }
+   ]
+  },
+  {
+   "name": "an agents file of null",
+   "op": "exits",
+   "file": "null",
+   "steps": [
+    {
+     "get": "0"
+    },
+    {
+     "observe": [
+      [
+       {
+        "pane_id": "p1",
+        "tab_id": "t1",
+        "workspace_id": "w1",
+        "agent": null,
+        "agent_status": "idle",
+        "agent_session": null,
+        "cwd": "/a",
+        "terminal_title_stripped": "zsh"
+       }
+      ],
+      1000000,
+      []
+     ]
+    }
+   ]
+  },
+  {
+   "name": "an agents file of a string",
+   "op": "exits",
+   "file": "\"abc\"",
+   "steps": [
+    {
+     "get": "0"
+    },
+    {
+     "observe": [
+      [
+       {
+        "pane_id": "p1",
+        "tab_id": "t1",
+        "workspace_id": "w1",
+        "agent": null,
+        "agent_status": "idle",
+        "agent_session": null,
+        "cwd": "/a",
+        "terminal_title_stripped": "zsh"
+       }
+      ],
+      1000000,
+      []
+     ]
+    }
+   ]
+  },
+  {
+   "name": "an agents file of panes a string",
+   "op": "exits",
+   "file": "{\"panes\":\"ab\"}",
+   "steps": [
+    {
+     "get": "0"
+    },
+    {
+     "observe": [
+      [
+       {
+        "pane_id": "p1",
+        "tab_id": "t1",
+        "workspace_id": "w1",
+        "agent": null,
+        "agent_status": "idle",
+        "agent_session": null,
+        "cwd": "/a",
+        "terminal_title_stripped": "zsh"
+       }
+      ],
+      1000000,
+      []
+     ]
+    }
+   ]
+  },
+  {
+   "name": "agents kept in memory only",
+   "op": "exits",
+   "noFile": true,
+   "steps": [
+    {
+     "observe": [
+      [
+       {
+        "pane_id": "p1",
+        "tab_id": "t1",
+        "workspace_id": "w1",
+        "agent": "claude",
+        "agent_status": "idle",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": "s1"
+        },
+        "cwd": "/a",
+        "terminal_title_stripped": "Chat"
+       }
+      ],
+      1000000,
+      []
+     ]
+    },
+    {
+     "get": "p1"
+    }
+   ]
+  },
+  {
+   "name": "an unchanged look writes nothing new",
+   "op": "exits",
+   "steps": [
+    {
+     "observe": [
+      [
+       {
+        "pane_id": "p1",
+        "tab_id": "t1",
+        "workspace_id": "w1",
+        "agent": "claude",
+        "agent_status": "idle",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": "s1"
+        },
+        "cwd": "/a",
+        "terminal_title_stripped": "Chat"
+       }
+      ],
+      1000000,
+      []
+     ]
+    },
+    {
+     "observe": [
+      [
+       {
+        "pane_id": "p1",
+        "tab_id": "t1",
+        "workspace_id": "w1",
+        "agent": "claude",
+        "agent_status": "idle",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": "s1"
+        },
+        "cwd": "/a",
+        "terminal_title_stripped": "Chat"
+       }
+      ],
+      1000001,
+      []
+     ]
+    },
+    {
+     "launch": [
+      "p1",
+      "s1",
+      [
+       "--a"
+      ],
+      ""
+     ]
+    },
+    {
+     "launch": [
+      "p1",
+      "s1",
+      [
+       "--a"
+      ],
+      ""
+     ]
+    },
+    {
+     "get": "p1"
+    }
+   ]
+  }
+ ]
+}

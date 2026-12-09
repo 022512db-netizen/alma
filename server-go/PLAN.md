@@ -23046,3 +23046,25 @@ cases on a real HerdrService whose old herdr and Herdr Core are fakes, in a
 sandbox HOME, with a real git repository for worktrees made here and a fake
 hc shell for another machine's; random worktree names normalized); mirror
 checks against index.ts.
+
+## G82: sleeping chats in Go (herdr)
+
+electron/herdr/sleep.ts, toward the sweep, wake and overlay in Go's
+/ws/herdr. `internal/herdr/sleep.go`: `HerdrSleep` (the shared
+`~/.local/state/alma/herdr/sleeping.json`, read again when another server
+changed it, at most once a second for reads and always before a write; the
+data folder's legacy file taken in once; panes still going to sleep kept in
+memory only; `Wake`, `Carry` within `WokenCarryMS`, `Overlay`, `Prune`);
+`PickSleepable`, `FollowKeepsAwake`, `SleepLimit`, `WakeTarget`,
+`SideFolderMtime`, `ParseSleepPs` (JS `\s` and `.` spelled out),
+`BackgroundWork` (WORKER's lookahead by hand), `HerdrSharedDir`,
+`ClaimSweep`, `SleepPidAlive` (kill 0, EPERM alive) and `AgentExits` (every
+resumable agent a pane runs, on disk in JS key order; one gone past
+`ExitGraceMS` handed back asleep, one quit at its terminal forgotten).
+Panes are `*jsonx.Object` in the key order the TypeScript writes, so the
+shared files read the same whichever server wrote them. Wiring the overlay,
+carry and wake into Go's call routing and hub is next. Checks:
+`TestSleepGolden` against sleep.golden.test.ts (116 cases: several servers
+on one file on a mocked clock, legacy files, bad files, carry titles, pick
+order and callbacks, ps lines, process trees, sweep claims, AgentExits
+across restarts), `TestSleepWorkerProc`, mirror checks against sleep.ts.
