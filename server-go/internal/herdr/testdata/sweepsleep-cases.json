@@ -1,0 +1,3747 @@
+{
+ "cases": [
+  {
+   "snaps": [
+    {
+     "workspaces": [
+      {
+       "workspace_id": "w1"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t-p1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-p1"
+       },
+       "cwd": "/w/p1"
+      }
+     ]
+    }
+   ],
+   "env": {
+    "prefs": {
+     "sleep_enabled": false,
+     "reap_enabled": false,
+     "sleep_minutes": 30,
+     "reap_minutes": 5
+    },
+    "lastActive": {
+     "p1": 999997600000
+    }
+   },
+   "old": {
+    "pane.get": {
+     "$seq": [
+      {
+       "pane": {
+        "pane_id": "p1",
+        "agent": "claude",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": "s-p1"
+        },
+        "cwd": "/w/p1"
+       }
+      },
+      {
+       "pane": {
+        "pane_id": "p1",
+        "agent": null
+       }
+      }
+     ]
+    }
+   },
+   "steps": [
+    {
+     "sweep": true
+    }
+   ],
+   "name": "both off: no sweep, no claim"
+  },
+  {
+   "snaps": [
+    {
+     "workspaces": [
+      {
+       "workspace_id": "w1"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t-p1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-p1"
+       },
+       "cwd": "/w/p1"
+      }
+     ]
+    }
+   ],
+   "env": {
+    "prefs": {
+     "sleep_enabled": true,
+     "reap_enabled": false,
+     "sleep_minutes": 30,
+     "reap_minutes": 5
+    },
+    "online": false,
+    "lastActive": {
+     "p1": 999997600000
+    }
+   },
+   "old": {
+    "pane.get": {
+     "$seq": [
+      {
+       "pane": {
+        "pane_id": "p1",
+        "agent": "claude",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": "s-p1"
+        },
+        "cwd": "/w/p1"
+       }
+      },
+      {
+       "pane": {
+        "pane_id": "p1",
+        "agent": null
+       }
+      }
+     ]
+    }
+   },
+   "steps": [
+    {
+     "sweep": true
+    }
+   ],
+   "name": "offline: no sweep"
+  },
+  {
+   "snaps": [
+    {
+     "workspaces": [
+      {
+       "workspace_id": "w1"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t-p1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-p1"
+       },
+       "cwd": "/w/p1"
+      }
+     ]
+    }
+   ],
+   "env": {
+    "prefs": {
+     "sleep_enabled": true,
+     "reap_enabled": false,
+     "sleep_minutes": 30,
+     "reap_minutes": 5
+    },
+    "maySweep": false,
+    "lastActive": {
+     "p1": 999997600000
+    }
+   },
+   "old": {
+    "pane.get": {
+     "$seq": [
+      {
+       "pane": {
+        "pane_id": "p1",
+        "agent": "claude",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": "s-p1"
+        },
+        "cwd": "/w/p1"
+       }
+      },
+      {
+       "pane": {
+        "pane_id": "p1",
+        "agent": null
+       }
+      }
+     ]
+    }
+   },
+   "steps": [
+    {
+     "sweep": true
+    }
+   ],
+   "name": "another Alma sweeps"
+  },
+  {
+   "snaps": [
+    {
+     "workspaces": [
+      {
+       "workspace_id": "w1"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t-p1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-p1"
+       },
+       "cwd": "/w/p1"
+      }
+     ]
+    }
+   ],
+   "env": {
+    "prefs": {
+     "sleep_enabled": true,
+     "reap_enabled": false,
+     "sleep_minutes": 30,
+     "reap_minutes": 5
+    },
+    "lastActive": {
+     "p1": 999997600000
+    }
+   },
+   "old": {
+    "pane.get": {
+     "$seq": [
+      {
+       "pane": {
+        "pane_id": "p1",
+        "agent": "claude",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": "s-p1"
+        },
+        "cwd": "/w/p1"
+       }
+      },
+      {
+       "pane": {
+        "pane_id": "p1",
+        "agent": null
+       }
+      }
+     ]
+    }
+   },
+   "steps": [
+    {
+     "sweep": true
+    },
+    {
+     "list": true
+    },
+    {
+     "sweep": true
+    }
+   ],
+   "name": "an idle chat sleeps"
+  },
+  {
+   "snaps": [
+    {
+     "workspaces": [
+      {
+       "workspace_id": "w1"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t-p1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-p1"
+       },
+       "cwd": "/w/p1"
+      }
+     ]
+    }
+   ],
+   "env": {
+    "prefs": {
+     "sleep_enabled": true,
+     "reap_enabled": false,
+     "sleep_minutes": 30,
+     "reap_minutes": 5
+    },
+    "lastActive": {
+     "p1": 999999400000
+    }
+   },
+   "old": {
+    "pane.get": {
+     "$seq": [
+      {
+       "pane": {
+        "pane_id": "p1",
+        "agent": "claude",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": "s-p1"
+        },
+        "cwd": "/w/p1"
+       }
+      },
+      {
+       "pane": {
+        "pane_id": "p1",
+        "agent": null
+       }
+      }
+     ]
+    }
+   },
+   "steps": [
+    {
+     "sweep": true
+    },
+    {
+     "now": 1000001260000
+    },
+    {
+     "sweep": true
+    }
+   ],
+   "name": "used a moment ago stays"
+  },
+  {
+   "snaps": [
+    {
+     "workspaces": [
+      {
+       "workspace_id": "w1"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t-p1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-p1"
+       },
+       "cwd": "/w/p1"
+      }
+     ]
+    }
+   ],
+   "env": {
+    "prefs": {
+     "sleep_enabled": true,
+     "reap_enabled": false,
+     "sleep_minutes": 30,
+     "reap_minutes": 5
+    }
+   },
+   "old": {
+    "pane.get": {
+     "$seq": [
+      {
+       "pane": {
+        "pane_id": "p1",
+        "agent": "claude",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": "s-p1"
+        },
+        "cwd": "/w/p1"
+       }
+      },
+      {
+       "pane": {
+        "pane_id": "p1",
+        "agent": null
+       }
+      }
+     ]
+    }
+   },
+   "steps": [
+    {
+     "sweep": true
+    }
+   ],
+   "name": "no last use known stays"
+  },
+  {
+   "snaps": [
+    {
+     "workspaces": [
+      {
+       "workspace_id": "w1"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t-p1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-p1"
+       },
+       "cwd": "/w/p1"
+      },
+      {
+       "pane_id": "p2",
+       "tab_id": "t-p2",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-p2"
+       },
+       "cwd": "/w/p2"
+      }
+     ]
+    }
+   ],
+   "env": {
+    "prefs": {
+     "sleep_enabled": true,
+     "reap_enabled": false,
+     "sleep_minutes": 30,
+     "reap_minutes": 5
+    },
+    "viewers": [
+     "p1"
+    ],
+    "lastActive": {
+     "p1": 999997600000,
+     "p2": 999997600001
+    }
+   },
+   "old": {
+    "pane.get": {
+     "$seq": [
+      {
+       "pane": {
+        "pane_id": "p2",
+        "agent": "claude",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": "s-p2"
+        },
+        "cwd": "/w/p2"
+       }
+      },
+      {
+       "pane": {
+        "pane_id": "p2",
+        "agent": null
+       }
+      }
+     ]
+    }
+   },
+   "steps": [
+    {
+     "sweep": true
+    }
+   ],
+   "name": "open on a client stays"
+  },
+  {
+   "snaps": [
+    {
+     "workspaces": [
+      {
+       "workspace_id": "w1"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t-p1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-p1"
+       },
+       "cwd": "/w/p1"
+      }
+     ]
+    }
+   ],
+   "env": {
+    "prefs": {
+     "sleep_enabled": true,
+     "reap_enabled": false,
+     "sleep_minutes": 30,
+     "reap_minutes": 5
+    },
+    "closing": [
+     "p1"
+    ],
+    "lastActive": {
+     "p1": 999997600000
+    }
+   },
+   "old": {
+    "pane.get": {
+     "$seq": [
+      {
+       "pane": {
+        "pane_id": "p1",
+        "agent": "claude",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": "s-p1"
+        },
+        "cwd": "/w/p1"
+       }
+      },
+      {
+       "pane": {
+        "pane_id": "p1",
+        "agent": null
+       }
+      }
+     ]
+    }
+   },
+   "steps": [
+    {
+     "sweep": true
+    },
+    {
+     "set": {
+      "closing": []
+     }
+    },
+    {
+     "sweep": true
+    }
+   ],
+   "name": "closing stays"
+  },
+  {
+   "snaps": [
+    {
+     "workspaces": [
+      {
+       "workspace_id": "w1"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t-p1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-p1"
+       },
+       "cwd": "/w/p1"
+      }
+     ]
+    }
+   ],
+   "env": {
+    "prefs": {
+     "sleep_enabled": true,
+     "reap_enabled": false,
+     "sleep_minutes": 30,
+     "reap_minutes": 5
+    },
+    "follows": {
+     "p1": {
+      "startedAt": 999996400000,
+      "activeAt": 999999940000
+     }
+    },
+    "lastActive": {
+     "p1": 999997600000
+    }
+   },
+   "old": {
+    "pane.get": {
+     "$seq": [
+      {
+       "pane": {
+        "pane_id": "p1",
+        "agent": "claude",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": "s-p1"
+        },
+        "cwd": "/w/p1"
+       }
+      },
+      {
+       "pane": {
+        "pane_id": "p1",
+        "agent": null
+       }
+      }
+     ]
+    }
+   },
+   "steps": [
+    {
+     "sweep": true
+    }
+   ],
+   "name": "a moving follow keeps it awake"
+  },
+  {
+   "snaps": [
+    {
+     "workspaces": [
+      {
+       "workspace_id": "w1"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t-p1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-p1"
+       },
+       "cwd": "/w/p1"
+      }
+     ]
+    }
+   ],
+   "env": {
+    "prefs": {
+     "sleep_enabled": true,
+     "reap_enabled": false,
+     "sleep_minutes": 30,
+     "reap_minutes": 5
+    },
+    "follows": {
+     "p1": {
+      "startedAt": 999964000000
+     }
+    },
+    "lastActive": {
+     "p1": 999997600000
+    }
+   },
+   "old": {
+    "pane.get": {
+     "$seq": [
+      {
+       "pane": {
+        "pane_id": "p1",
+        "agent": "claude",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": "s-p1"
+        },
+        "cwd": "/w/p1"
+       }
+      },
+      {
+       "pane": {
+        "pane_id": "p1",
+        "agent": null
+       }
+      }
+     ]
+    }
+   },
+   "steps": [
+    {
+     "sweep": true
+    }
+   ],
+   "name": "a stale follow lets it sleep"
+  },
+  {
+   "snaps": [
+    {
+     "workspaces": [
+      {
+       "workspace_id": "w1"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t-p1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-p1"
+       },
+       "cwd": "/w/p1"
+      }
+     ]
+    }
+   ],
+   "env": {
+    "prefs": {
+     "sleep_enabled": true,
+     "reap_enabled": false,
+     "sleep_minutes": 30,
+     "reap_minutes": 5
+    },
+    "waits": {
+     "p1": [
+      true,
+      true,
+      false
+     ]
+    },
+    "lastActive": {
+     "p1": 999997600000
+    }
+   },
+   "old": {
+    "pane.get": {
+     "$seq": [
+      {
+       "pane": {
+        "pane_id": "p1",
+        "agent": "claude",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": "s-p1"
+        },
+        "cwd": "/w/p1"
+       }
+      },
+      {
+       "pane": {
+        "pane_id": "p1",
+        "agent": null
+       }
+      }
+     ]
+    }
+   },
+   "steps": [
+    {
+     "sweep": true
+    },
+    {
+     "sweep": true
+    },
+    {
+     "sweep": true
+    },
+    {
+     "sweep": true
+    }
+   ],
+   "name": "waiting on an answer holds until answered"
+  },
+  {
+   "snaps": [
+    {
+     "workspaces": [
+      {
+       "workspace_id": "w1"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t-p1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-p1"
+       },
+       "cwd": "/w/p1"
+      },
+      {
+       "pane_id": "p2",
+       "tab_id": "t-p2",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-p2"
+       },
+       "cwd": "/w/p2"
+      }
+     ]
+    }
+   ],
+   "env": {
+    "prefs": {
+     "sleep_enabled": true,
+     "reap_enabled": false,
+     "sleep_minutes": 30,
+     "reap_minutes": 5
+    },
+    "goesOn": {
+     "p1": [
+      true,
+      true,
+      false
+     ]
+    },
+    "lastActive": {
+     "p1": 999997600000,
+     "p2": 999997600005
+    }
+   },
+   "old": {
+    "pane.get": {
+     "$seq": [
+      {
+       "pane": {
+        "pane_id": "p2",
+        "agent": "claude",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": "s-p2"
+        },
+        "cwd": "/w/p2"
+       }
+      },
+      {
+       "pane": {
+        "pane_id": "p2",
+        "agent": null
+       }
+      },
+      {
+       "pane": {
+        "pane_id": "p1",
+        "agent": "claude",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": "s-p1"
+        },
+        "cwd": "/w/p1"
+       }
+      },
+      {
+       "pane": {
+        "pane_id": "p1",
+        "agent": null
+       }
+      }
+     ]
+    }
+   },
+   "steps": [
+    {
+     "sweep": true
+    },
+    {
+     "sweep": true
+    },
+    {
+     "sweep": true
+    }
+   ],
+   "name": "a loop going on holds until over"
+  },
+  {
+   "snaps": [
+    {
+     "workspaces": [
+      {
+       "workspace_id": "w1"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t-p1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-p1"
+       },
+       "cwd": "/w/p1"
+      },
+      {
+       "pane_id": "p2",
+       "tab_id": "t-p2",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-p2"
+       },
+       "cwd": "/w/p2"
+      }
+     ]
+    }
+   ],
+   "env": {
+    "prefs": {
+     "sleep_enabled": true,
+     "reap_enabled": false,
+     "sleep_minutes": 30,
+     "reap_minutes": 5
+    },
+    "waits": {
+     "p1": true
+    },
+    "goesOn": {
+     "p2": true
+    },
+    "lastActive": {
+     "p1": 999997600000,
+     "p2": 999997600000
+    }
+   },
+   "old": {},
+   "steps": [
+    {
+     "sweep": true
+    },
+    {
+     "set": {
+      "waits": {},
+      "goesOn": {}
+     }
+    },
+    {
+     "sweep": true
+    },
+    {
+     "sweep": true
+    }
+   ],
+   "name": "both checks hold two chats"
+  },
+  {
+   "snaps": [
+    {
+     "workspaces": [
+      {
+       "workspace_id": "w1"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t-p1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "claude",
+        "value": "s-p1",
+        "source": "alma:held"
+       },
+       "cwd": "/w/p1"
+      }
+     ]
+    }
+   ],
+   "env": {
+    "prefs": {
+     "sleep_enabled": true,
+     "reap_enabled": false,
+     "sleep_minutes": 30,
+     "reap_minutes": 5
+    },
+    "lastActive": {
+     "p1": 999997600000
+    }
+   },
+   "old": {
+    "pane.get": {
+     "$seq": [
+      {
+       "pane": {
+        "pane_id": "p1",
+        "agent": "claude",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": "s-p1"
+        },
+        "cwd": "/w/p1"
+       }
+      },
+      {
+       "pane": {
+        "pane_id": "p1",
+        "agent": null
+       }
+      }
+     ]
+    }
+   },
+   "steps": [
+    {
+     "sweep": true
+    }
+   ],
+   "name": "busy: herdr has the session wrong"
+  },
+  {
+   "snaps": [
+    {
+     "workspaces": [
+      {
+       "workspace_id": "w1"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t-p1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-p1"
+       },
+       "cwd": "/w/p1"
+      }
+     ]
+    }
+   ],
+   "env": {
+    "prefs": {
+     "sleep_enabled": true,
+     "reap_enabled": false,
+     "sleep_minutes": 30,
+     "reap_minutes": 5
+    },
+    "lastActive": {
+     "p1": 999997600000
+    }
+   },
+   "old": {
+    "pane.process_info": {
+     "process_info": {
+      "foreground_process_group_id": 200,
+      "shell_pid": 100,
+      "foreground_processes": [
+       {
+        "pid": 200,
+        "argv": [
+         "claude"
+        ]
+       }
+      ]
+     }
+    },
+    "pane.get": {
+     "$seq": [
+      {
+       "pane": {
+        "pane_id": "p1",
+        "agent": "claude",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": "s-p1"
+        },
+        "cwd": "/w/p1"
+       }
+      },
+      {
+       "pane": {
+        "pane_id": "p1",
+        "agent": null
+       }
+      }
+     ]
+    }
+   },
+   "ps": "  100     1    10:00 -zsh\n  200   100    09:00 claude\n  300   200    08:00 npm run dev --port 3000 --host 0.0.0.0 --open --verbose --watch src\n",
+   "steps": [
+    {
+     "sweep": true
+    }
+   ],
+   "name": "busy: work left in the background"
+  },
+  {
+   "snaps": [
+    {
+     "workspaces": [
+      {
+       "workspace_id": "w1"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t-p1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-p1"
+       },
+       "cwd": "/w/p1"
+      },
+      {
+       "pane_id": "p2",
+       "tab_id": "t-p2",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-p2"
+       },
+       "cwd": "/w/p2"
+      }
+     ]
+    }
+   ],
+   "env": {
+    "prefs": {
+     "sleep_enabled": true,
+     "reap_enabled": false,
+     "sleep_minutes": 30,
+     "reap_minutes": 5
+    },
+    "lastActive": {
+     "p1": 999997600000,
+     "p2": 999997600001
+    }
+   },
+   "old": {
+    "pane.get": {
+     "$seq": [
+      {
+       "$throw": {
+        "message": "socket closed"
+       }
+      },
+      {
+       "pane": {
+        "pane_id": "p2",
+        "agent": "claude",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": "s-p2"
+        },
+        "cwd": "/w/p2"
+       }
+      },
+      {
+       "pane": {
+        "pane_id": "p2",
+        "agent": null
+       }
+      }
+     ]
+    }
+   },
+   "steps": [
+    {
+     "sweep": true
+    }
+   ],
+   "name": "a failure is warned and the next goes"
+  },
+  {
+   "snaps": [
+    {
+     "workspaces": [
+      {
+       "workspace_id": "w1"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t-p1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-p1"
+       },
+       "cwd": "/w/p1"
+      }
+     ]
+    }
+   ],
+   "env": {
+    "prefs": {
+     "sleep_enabled": true,
+     "reap_enabled": false,
+     "sleep_minutes": 30,
+     "reap_minutes": 5
+    },
+    "lastActive": {
+     "p1": 999997600000
+    }
+   },
+   "old": {
+    "pane.get": {
+     "pane": null
+    }
+   },
+   "steps": [
+    {
+     "sweep": true
+    }
+   ],
+   "name": "not found is warned"
+  },
+  {
+   "snaps": [
+    {
+     "workspaces": [
+      {
+       "workspace_id": "w1"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t-p1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-p1"
+       },
+       "cwd": "/w/p1"
+      }
+     ]
+    }
+   ],
+   "env": {
+    "prefs": {
+     "sleep_enabled": true,
+     "reap_enabled": false,
+     "sleep_minutes": 30,
+     "reap_minutes": 5
+    },
+    "lastActive": {
+     "p1": 999997600000
+    }
+   },
+   "old": {
+    "pane.get": {
+     "pane": {
+      "pane_id": "p1",
+      "agent": "claude",
+      "agent_session": {
+       "agent": "claude",
+       "value": "s-p1"
+      }
+     }
+    }
+   },
+   "steps": [
+    {
+     "sweep": true
+    }
+   ],
+   "name": "quit timeout is warned"
+  },
+  {
+   "snaps": [
+    {
+     "workspaces": [
+      {
+       "workspace_id": "w1"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t-p1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-p1"
+       },
+       "cwd": "/w/p1"
+      },
+      {
+       "pane_id": "p2",
+       "tab_id": "t-p2",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-p2"
+       },
+       "cwd": "/w/p2"
+      },
+      {
+       "pane_id": "p3",
+       "tab_id": "t-p3",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-p3"
+       },
+       "cwd": "/w/p3"
+      },
+      {
+       "pane_id": "p4",
+       "tab_id": "t-p4",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-p4"
+       },
+       "cwd": "/w/p4"
+      },
+      {
+       "pane_id": "p5",
+       "tab_id": "t-p5",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-p5"
+       },
+       "cwd": "/w/p5"
+      },
+      {
+       "pane_id": "p6",
+       "tab_id": "t-p6",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-p6"
+       },
+       "cwd": "/w/p6"
+      }
+     ]
+    }
+   ],
+   "env": {
+    "prefs": {
+     "sleep_enabled": true,
+     "reap_enabled": false,
+     "sleep_minutes": 30,
+     "reap_minutes": 5
+    },
+    "lastActive": {
+     "p1": 999997600006,
+     "p2": 999997600001,
+     "p3": 999997600005,
+     "p4": 999997600002,
+     "p5": 999997600004,
+     "p6": 999997600003
+    }
+   },
+   "old": {
+    "pane.get": {
+     "$seq": [
+      {
+       "pane": {
+        "pane_id": "p2",
+        "agent": "claude",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": "s-p2"
+        },
+        "cwd": "/w/p2"
+       }
+      },
+      {
+       "pane": {
+        "pane_id": "p2",
+        "agent": null
+       }
+      },
+      {
+       "pane": {
+        "pane_id": "p4",
+        "agent": "claude",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": "s-p4"
+        },
+        "cwd": "/w/p4"
+       }
+      },
+      {
+       "pane": {
+        "pane_id": "p4",
+        "agent": null
+       }
+      },
+      {
+       "pane": {
+        "pane_id": "p6",
+        "agent": "claude",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": "s-p6"
+        },
+        "cwd": "/w/p6"
+       }
+      },
+      {
+       "pane": {
+        "pane_id": "p6",
+        "agent": null
+       }
+      },
+      {
+       "pane": {
+        "pane_id": "p5",
+        "agent": "claude",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": "s-p5"
+        },
+        "cwd": "/w/p5"
+       }
+      },
+      {
+       "pane": {
+        "pane_id": "p5",
+        "agent": null
+       }
+      },
+      {
+       "pane": {
+        "pane_id": "p3",
+        "agent": "claude",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": "s-p3"
+        },
+        "cwd": "/w/p3"
+       }
+      },
+      {
+       "pane": {
+        "pane_id": "p3",
+        "agent": null
+       }
+      },
+      {
+       "pane": {
+        "pane_id": "p1",
+        "agent": "claude",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": "s-p1"
+        },
+        "cwd": "/w/p1"
+       }
+      },
+      {
+       "pane": {
+        "pane_id": "p1",
+        "agent": null
+       }
+      }
+     ]
+    }
+   },
+   "steps": [
+    {
+     "sweep": true
+    },
+    {
+     "sweep": true
+    }
+   ],
+   "name": "four at most, the longest idle first"
+  },
+  {
+   "snaps": [
+    {
+     "workspaces": [
+      {
+       "workspace_id": "w1"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t-p1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-p1"
+       },
+       "cwd": "/w/p1"
+      },
+      {
+       "pane_id": "p2",
+       "tab_id": "t-p2",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-p2"
+       },
+       "cwd": "/w/p2"
+      }
+     ]
+    }
+   ],
+   "env": {
+    "prefs": {
+     "sleep_enabled": true,
+     "reap_enabled": false,
+     "sleep_minutes": 30,
+     "reap_minutes": 5
+    },
+    "lastActive": {
+     "p1": 999997600000,
+     "p2": 1000000000000
+    }
+   },
+   "old": {
+    "pane.get": {
+     "$seq": [
+      {
+       "pane": {
+        "pane_id": "p1",
+        "agent": "claude",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": "s-p1"
+        },
+        "cwd": "/w/p1"
+       }
+      },
+      {
+       "pane": {
+        "pane_id": "p1",
+        "agent": null
+       }
+      }
+     ]
+    }
+   },
+   "steps": [
+    {
+     "sweep": true
+    }
+   ],
+   "name": "one sleeps, one word"
+  },
+  {
+   "snaps": [
+    {
+     "workspaces": [
+      {
+       "workspace_id": "w1"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "a",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-a"
+       },
+       "cwd": "/w/a"
+      },
+      {
+       "pane_id": "b",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-b"
+       },
+       "cwd": "/w/b"
+      },
+      {
+       "pane_id": "c",
+       "tab_id": "t-c",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-c"
+       },
+       "cwd": "/w/c",
+       "focused": true
+      },
+      {
+       "pane_id": "d",
+       "tab_id": "t-d",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "working",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-d"
+       },
+       "cwd": "/w/d"
+      },
+      {
+       "pane_id": "e",
+       "tab_id": "t-e",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "blocked",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-e"
+       },
+       "cwd": "/w/e"
+      },
+      {
+       "pane_id": "f",
+       "tab_id": "t-f",
+       "workspace_id": "w1",
+       "agent": "aider",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "aider",
+        "kind": "id",
+        "value": "s-f"
+       },
+       "cwd": "/w/f"
+      },
+      {
+       "pane_id": "g",
+       "tab_id": "t-g",
+       "workspace_id": "w1",
+       "agent": null,
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": null,
+        "kind": "id",
+        "value": "s-g"
+       },
+       "cwd": "/w/g"
+      },
+      {
+       "pane_id": "h",
+       "tab_id": "t-h",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-h"
+       },
+       "cwd": "/w/h",
+       "sleeping": true
+      }
+     ]
+    }
+   ],
+   "env": {
+    "prefs": {
+     "sleep_enabled": true,
+     "reap_enabled": false,
+     "sleep_minutes": 30,
+     "reap_minutes": 5
+    },
+    "lastActive": {
+     "a": 999997600000,
+     "b": 999997600000,
+     "c": 999997600000,
+     "d": 999997600000,
+     "e": 999997600000,
+     "f": 999997600000,
+     "g": 999997600000,
+     "h": 999997600000
+    }
+   },
+   "old": {},
+   "steps": [
+    {
+     "sweep": true
+    }
+   ],
+   "name": "shared tab, focus, work, other agents stay"
+  },
+  {
+   "sleeping": "{\"panes\": [{\"pane_id\": \"p1\", \"agent\": \"claude\", \"agent_session\": {\"value\": \"s-p1\"}, \"args\": [], \"cwd\": null, \"asleep\": true}]}",
+   "snaps": [
+    {
+     "workspaces": [
+      {
+       "workspace_id": "w1"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t-p1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-p1"
+       },
+       "cwd": "/w/p1"
+      }
+     ]
+    }
+   ],
+   "env": {
+    "prefs": {
+     "sleep_enabled": true,
+     "reap_enabled": false,
+     "sleep_minutes": 30,
+     "reap_minutes": 5
+    },
+    "lastActive": {
+     "p1": 999997600000
+    }
+   },
+   "old": {
+    "pane.get": {
+     "$seq": [
+      {
+       "pane": {
+        "pane_id": "p1",
+        "agent": "claude",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": "s-p1"
+        },
+        "cwd": "/w/p1"
+       }
+      },
+      {
+       "pane": {
+        "pane_id": "p1",
+        "agent": null
+       }
+      }
+     ]
+    }
+   },
+   "steps": [
+    {
+     "sweep": true
+    }
+   ],
+   "name": "already asleep stays out"
+  },
+  {
+   "spawned": "[\"p1\"]",
+   "snaps": [
+    {
+     "workspaces": [
+      {
+       "workspace_id": "w1"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t-p1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-p1"
+       },
+       "cwd": "/w/p1"
+      },
+      {
+       "pane_id": "p2",
+       "tab_id": "t-p2",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-p2"
+       },
+       "cwd": "/w/p2"
+      }
+     ]
+    }
+   ],
+   "env": {
+    "prefs": {
+     "sleep_enabled": false,
+     "reap_enabled": true,
+     "sleep_minutes": 30,
+     "reap_minutes": 5
+    },
+    "lastActive": {
+     "p1": 999999400000,
+     "p2": 999964000000
+    }
+   },
+   "old": {
+    "pane.get": {
+     "$seq": [
+      {
+       "pane": {
+        "pane_id": "p1",
+        "agent": "claude",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": "s-p1"
+        },
+        "cwd": "/w/p1"
+       }
+      },
+      {
+       "pane": {
+        "pane_id": "p1",
+        "agent": null
+       }
+      }
+     ]
+    }
+   },
+   "steps": [
+    {
+     "sweep": true
+    }
+   ],
+   "name": "spawned chat reaped soon after"
+  },
+  {
+   "spawned": "[\"p1\"]",
+   "snaps": [
+    {
+     "workspaces": [
+      {
+       "workspace_id": "w1"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t-p1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-p1"
+       },
+       "cwd": "/w/p1"
+      }
+     ]
+    }
+   ],
+   "env": {
+    "prefs": {
+     "sleep_enabled": false,
+     "reap_enabled": true,
+     "sleep_minutes": 30,
+     "reap_minutes": 5
+    },
+    "follows": {
+     "p1": {
+      "startedAt": 999946000000
+     }
+    },
+    "lastActive": {
+     "p1": 999964000000
+    }
+   },
+   "old": {
+    "pane.get": {
+     "$seq": [
+      {
+       "pane": {
+        "pane_id": "p1",
+        "agent": "claude",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": "s-p1"
+        },
+        "cwd": "/w/p1"
+       }
+      },
+      {
+       "pane": {
+        "pane_id": "p1",
+        "agent": null
+       }
+      }
+     ]
+    }
+   },
+   "steps": [
+    {
+     "sweep": true
+    }
+   ],
+   "name": "spawned and followed waits the usual time"
+  },
+  {
+   "spawned": "[\"p1\",\"p2\"]",
+   "snaps": [
+    {
+     "workspaces": [
+      {
+       "workspace_id": "w1"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t-p1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-p1"
+       },
+       "cwd": "/w/p1"
+      },
+      {
+       "pane_id": "p2",
+       "tab_id": "t-p2",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-p2"
+       },
+       "cwd": "/w/p2"
+      },
+      {
+       "pane_id": "p3",
+       "tab_id": "t-p3",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-p3"
+       },
+       "cwd": "/w/p3"
+      }
+     ]
+    }
+   ],
+   "env": {
+    "prefs": {
+     "sleep_enabled": true,
+     "reap_enabled": true,
+     "sleep_minutes": 30,
+     "reap_minutes": 60
+    },
+    "lastActive": {
+     "p1": 999997300000,
+     "p2": 999998800000,
+     "p3": 999997300000
+    }
+   },
+   "old": {
+    "pane.get": {
+     "$seq": [
+      {
+       "pane": {
+        "pane_id": "p1",
+        "agent": "claude",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": "s-p1"
+        },
+        "cwd": "/w/p1"
+       }
+      },
+      {
+       "pane": {
+        "pane_id": "p1",
+        "agent": null
+       }
+      },
+      {
+       "pane": {
+        "pane_id": "p3",
+        "agent": "claude",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": "s-p3"
+        },
+        "cwd": "/w/p3"
+       }
+      },
+      {
+       "pane": {
+        "pane_id": "p3",
+        "agent": null
+       }
+      }
+     ]
+    }
+   },
+   "steps": [
+    {
+     "sweep": true
+    }
+   ],
+   "name": "spawned with both on: the shorter"
+  },
+  {
+   "spawned": "[\"gone\",\"p1\",\"gone2\"]",
+   "snaps": [
+    {
+     "workspaces": [
+      {
+       "workspace_id": "w1"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t-p1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-p1"
+       },
+       "cwd": "/w/p1"
+      }
+     ]
+    }
+   ],
+   "env": {
+    "prefs": {
+     "sleep_enabled": true,
+     "reap_enabled": true,
+     "sleep_minutes": 30,
+     "reap_minutes": 5
+    }
+   },
+   "steps": [
+    {
+     "sweep": true
+    },
+    {
+     "now": 1000000240000
+    },
+    {
+     "sweep": true
+    },
+    {
+     "now": 1000000300001
+    },
+    {
+     "sweep": true
+    },
+    {
+     "now": 1000000360000
+    },
+    {
+     "sweep": true
+    }
+   ],
+   "name": "spawned chat gone five minutes is forgotten"
+  },
+  {
+   "spawned": "[\"p2\",\"p1\"]",
+   "snaps": [
+    {
+     "workspaces": [
+      {
+       "workspace_id": "w1"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t-p1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-p1"
+       },
+       "cwd": "/w/p1"
+      }
+     ]
+    },
+    {
+     "workspaces": [
+      {
+       "workspace_id": "w1"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t-p1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-p1"
+       },
+       "cwd": "/w/p1"
+      },
+      {
+       "pane_id": "p2",
+       "tab_id": "t-p2",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-p2"
+       },
+       "cwd": "/w/p2"
+      }
+     ]
+    }
+   ],
+   "env": {
+    "prefs": {
+     "sleep_enabled": true,
+     "reap_enabled": true,
+     "sleep_minutes": 30,
+     "reap_minutes": 5
+    }
+   },
+   "steps": [
+    {
+     "sweep": true
+    },
+    {
+     "now": 1000000180000
+    },
+    {
+     "snap": 1
+    },
+    {
+     "sweep": true
+    },
+    {
+     "snap": 0
+    },
+    {
+     "now": 1000000420000
+    },
+    {
+     "sweep": true
+    },
+    {
+     "now": 1000000780000
+    },
+    {
+     "sweep": true
+    }
+   ],
+   "name": "spawned chat back before five minutes is kept"
+  },
+  {
+   "spawned": "[\"gone\"]",
+   "env": {
+    "prefs": {
+     "sleep_enabled": true,
+     "reap_enabled": true,
+     "sleep_minutes": 30,
+     "reap_minutes": 5
+    }
+   },
+   "steps": [
+    {
+     "sweep": true
+    },
+    {
+     "now": 1000003600000
+    },
+    {
+     "sweep": true
+    }
+   ],
+   "name": "no panes: spawned list read, not pruned"
+  },
+  {
+   "spawned": "{\"p1\":true}",
+   "snaps": [
+    {
+     "workspaces": [
+      {
+       "workspace_id": "w1"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t-p1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-p1"
+       },
+       "cwd": "/w/p1"
+      }
+     ]
+    }
+   ],
+   "env": {
+    "prefs": {
+     "sleep_enabled": false,
+     "reap_enabled": true,
+     "sleep_minutes": 30,
+     "reap_minutes": 5
+    },
+    "lastActive": {
+     "p1": 999997600000
+    }
+   },
+   "old": {
+    "pane.get": {
+     "$seq": [
+      {
+       "pane": {
+        "pane_id": "p1",
+        "agent": "claude",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": "s-p1"
+        },
+        "cwd": "/w/p1"
+       }
+      },
+      {
+       "pane": {
+        "pane_id": "p1",
+        "agent": null
+       }
+      }
+     ]
+    }
+   },
+   "steps": [
+    {
+     "sweep": true
+    }
+   ],
+   "name": "spawned list not an array"
+  },
+  {
+   "spawned": "[\"p1\",\"\",5,null,\"gone\"]",
+   "snaps": [
+    {
+     "workspaces": [
+      {
+       "workspace_id": "w1"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t-p1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-p1"
+       },
+       "cwd": "/w/p1"
+      }
+     ]
+    }
+   ],
+   "env": {
+    "prefs": {
+     "sleep_enabled": false,
+     "reap_enabled": true,
+     "sleep_minutes": 30,
+     "reap_minutes": 5
+    },
+    "lastActive": {
+     "p1": 999997600000
+    }
+   },
+   "old": {
+    "pane.get": {
+     "$seq": [
+      {
+       "pane": {
+        "pane_id": "p1",
+        "agent": "claude",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": "s-p1"
+        },
+        "cwd": "/w/p1"
+       }
+      },
+      {
+       "pane": {
+        "pane_id": "p1",
+        "agent": null
+       }
+      }
+     ]
+    }
+   },
+   "steps": [
+    {
+     "sweep": true
+    },
+    {
+     "now": 1000000360000
+    },
+    {
+     "sweep": true
+    },
+    {
+     "sweep": true
+    }
+   ],
+   "name": "spawned list with junk"
+  },
+  {
+   "spawned": "[\"p1\"",
+   "snaps": [
+    {
+     "workspaces": [
+      {
+       "workspace_id": "w1"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t-p1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-p1"
+       },
+       "cwd": "/w/p1"
+      }
+     ]
+    }
+   ],
+   "env": {
+    "prefs": {
+     "sleep_enabled": false,
+     "reap_enabled": true,
+     "sleep_minutes": 30,
+     "reap_minutes": 5
+    },
+    "lastActive": {
+     "p1": 999997600000
+    }
+   },
+   "old": {
+    "pane.get": {
+     "$seq": [
+      {
+       "pane": {
+        "pane_id": "p1",
+        "agent": "claude",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": "s-p1"
+        },
+        "cwd": "/w/p1"
+       }
+      },
+      {
+       "pane": {
+        "pane_id": "p1",
+        "agent": null
+       }
+      }
+     ]
+    }
+   },
+   "steps": [
+    {
+     "sweep": true
+    }
+   ],
+   "name": "spawned list broken JSON"
+  },
+  {
+   "snaps": [
+    {
+     "workspaces": [
+      {
+       "workspace_id": "w1"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t-p1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-p1"
+       },
+       "cwd": "/w/p1"
+      }
+     ]
+    }
+   ],
+   "env": {
+    "prefs": {
+     "sleep_enabled": false,
+     "reap_enabled": false,
+     "sleep_minutes": 30,
+     "reap_minutes": 5
+    }
+   },
+   "old": {
+    "pane.process_info": {
+     "process_info": {
+      "foreground_process_group_id": 200,
+      "shell_pid": 100,
+      "foreground_processes": [
+       {
+        "pid": 200,
+        "argv": [
+         "claude",
+         "--model",
+         "opus",
+         "--dangerously-skip-permissions",
+         "--resume",
+         "x"
+        ],
+        "cwd": "/w/real"
+       }
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "exits": true
+    }
+   ],
+   "name": "exits off: nothing"
+  },
+  {
+   "snaps": [
+    {
+     "workspaces": [
+      {
+       "workspace_id": "w1"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t-p1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-p1"
+       },
+       "cwd": "/w/p1"
+      }
+     ]
+    }
+   ],
+   "env": {
+    "prefs": {
+     "sleep_enabled": true,
+     "reap_enabled": false,
+     "sleep_minutes": 30,
+     "reap_minutes": 5
+    },
+    "online": false
+   },
+   "old": {
+    "pane.process_info": {
+     "process_info": {
+      "foreground_process_group_id": 200,
+      "shell_pid": 100,
+      "foreground_processes": [
+       {
+        "pid": 200,
+        "argv": [
+         "claude",
+         "--model",
+         "opus",
+         "--dangerously-skip-permissions",
+         "--resume",
+         "x"
+        ],
+        "cwd": "/w/real"
+       }
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "exits": true
+    }
+   ],
+   "name": "exits offline: nothing"
+  },
+  {
+   "snaps": [
+    {
+     "workspaces": [
+      {
+       "workspace_id": "w1"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t-p1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-p1"
+       },
+       "cwd": "/w/p1"
+      }
+     ]
+    }
+   ],
+   "env": {
+    "prefs": {
+     "sleep_enabled": true,
+     "reap_enabled": false,
+     "sleep_minutes": 30,
+     "reap_minutes": 5
+    },
+    "maySweep": false
+   },
+   "old": {
+    "pane.process_info": {
+     "process_info": {
+      "foreground_process_group_id": 200,
+      "shell_pid": 100,
+      "foreground_processes": [
+       {
+        "pid": 200,
+        "argv": [
+         "claude",
+         "--model",
+         "opus",
+         "--dangerously-skip-permissions",
+         "--resume",
+         "x"
+        ],
+        "cwd": "/w/real"
+       }
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "exits": true
+    }
+   ],
+   "name": "exits: another Alma sweeps"
+  },
+  {
+   "snaps": [
+    {
+     "workspaces": [
+      {
+       "workspace_id": "w1"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t-p1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-p1"
+       },
+       "cwd": "/w/p1",
+       "terminal_title_stripped": "fix it"
+      }
+     ]
+    }
+   ],
+   "env": {
+    "prefs": {
+     "sleep_enabled": true,
+     "reap_enabled": false,
+     "sleep_minutes": 30,
+     "reap_minutes": 5
+    }
+   },
+   "old": {
+    "pane.process_info": {
+     "process_info": {
+      "foreground_process_group_id": 200,
+      "shell_pid": 100,
+      "foreground_processes": [
+       {
+        "pid": 200,
+        "argv": [
+         "claude",
+         "--model",
+         "opus",
+         "--dangerously-skip-permissions",
+         "--resume",
+         "x"
+        ],
+        "cwd": "/w/real"
+       }
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "exits": true
+    },
+    {
+     "exits": true
+    }
+   ],
+   "name": "a running agent's launch is read once"
+  },
+  {
+   "snaps": [
+    {
+     "workspaces": [
+      {
+       "workspace_id": "w1"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t-p1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-p1"
+       },
+       "cwd": "/w/p1"
+      }
+     ]
+    }
+   ],
+   "env": {
+    "prefs": {
+     "sleep_enabled": true,
+     "reap_enabled": false,
+     "sleep_minutes": 30,
+     "reap_minutes": 5
+    }
+   },
+   "old": {
+    "pane.process_info": {
+     "$throw": {
+      "message": "gone"
+     }
+    }
+   },
+   "steps": [
+    {
+     "exits": true
+    },
+    {
+     "exits": true
+    }
+   ],
+   "name": "launch unreadable: no flags"
+  },
+  {
+   "snaps": [
+    {
+     "workspaces": [
+      {
+       "workspace_id": "w1"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t-p1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-p1"
+       },
+       "cwd": "/w/p1"
+      }
+     ]
+    },
+    {
+     "workspaces": [
+      {
+       "workspace_id": "w1"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t-p1",
+       "workspace_id": "w1",
+       "agent": null,
+       "agent_status": null,
+       "agent_session": null,
+       "cwd": "/w/p1"
+      }
+     ]
+    }
+   ],
+   "env": {
+    "prefs": {
+     "sleep_enabled": true,
+     "reap_enabled": false,
+     "sleep_minutes": 30,
+     "reap_minutes": 5
+    }
+   },
+   "old": {
+    "pane.process_info": {
+     "process_info": {
+      "foreground_process_group_id": 200,
+      "shell_pid": 100,
+      "foreground_processes": [
+       {
+        "pid": 200,
+        "argv": [
+         "claude",
+         "--model",
+         "opus",
+         "--dangerously-skip-permissions",
+         "--resume",
+         "x"
+        ],
+        "cwd": "/w/real"
+       }
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "exits": true
+    },
+    {
+     "snap": 1
+    },
+    {
+     "exits": true
+    },
+    {
+     "now": 1000000010000
+    },
+    {
+     "exits": true
+    },
+    {
+     "now": 1000000030001
+    },
+    {
+     "exits": true
+    },
+    {
+     "exits": true
+    },
+    {
+     "sweep": true
+    }
+   ],
+   "name": "an agent that quit by itself is put asleep"
+  },
+  {
+   "snaps": [
+    {
+     "workspaces": [
+      {
+       "workspace_id": "w1"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t-p1",
+       "workspace_id": "w1",
+       "agent": "codex",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "codex",
+        "kind": "id",
+        "value": "s-p1"
+       },
+       "cwd": "/w/p1"
+      }
+     ]
+    },
+    {
+     "workspaces": [
+      {
+       "workspace_id": "w1"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "",
+       "workspace_id": "w1",
+       "agent": null,
+       "agent_status": null,
+       "agent_session": null,
+       "cwd": "/w/p1"
+      }
+     ]
+    }
+   ],
+   "env": {
+    "prefs": {
+     "sleep_enabled": false,
+     "reap_enabled": true,
+     "sleep_minutes": 30,
+     "reap_minutes": 5
+    }
+   },
+   "old": {
+    "pane.process_info": {
+     "process_info": {
+      "foreground_process_group_id": 7,
+      "foreground_processes": [
+       {
+        "pid": 7,
+        "argv": [
+         "codex",
+         "-m",
+         "gpt-5"
+        ]
+       }
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "exits": true
+    },
+    {
+     "snap": 1
+    },
+    {
+     "exits": true
+    },
+    {
+     "now": 1000000031000
+    },
+    {
+     "exits": true
+    }
+   ],
+   "name": "reaping on alone watches exits too"
+  },
+  {
+   "snaps": [
+    {
+     "workspaces": [
+      {
+       "workspace_id": "w1"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t-p1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-p1"
+       },
+       "cwd": "/w/p1"
+      }
+     ]
+    },
+    {
+     "workspaces": [
+      {
+       "workspace_id": "w1"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t-p1",
+       "workspace_id": "w1",
+       "agent": null,
+       "agent_status": null,
+       "agent_session": null,
+       "cwd": "/w/p1"
+      }
+     ]
+    }
+   ],
+   "env": {
+    "prefs": {
+     "sleep_enabled": true,
+     "reap_enabled": false,
+     "sleep_minutes": 30,
+     "reap_minutes": 5
+    },
+    "atTerminal": [
+     "p1"
+    ]
+   },
+   "old": {
+    "pane.process_info": {
+     "process_info": {
+      "foreground_process_group_id": 200,
+      "shell_pid": 100,
+      "foreground_processes": [
+       {
+        "pid": 200,
+        "argv": [
+         "claude",
+         "--model",
+         "opus",
+         "--dangerously-skip-permissions",
+         "--resume",
+         "x"
+        ],
+        "cwd": "/w/real"
+       }
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "exits": true
+    },
+    {
+     "snap": 1
+    },
+    {
+     "exits": true
+    },
+    {
+     "now": 1000000031000
+    },
+    {
+     "exits": true
+    }
+   ],
+   "name": "quit at the terminal is forgotten"
+  },
+  {
+   "snaps": [
+    {
+     "workspaces": [
+      {
+       "workspace_id": "w1"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t-p1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-p1"
+       },
+       "cwd": "/w/p1"
+      },
+      {
+       "pane_id": "p2",
+       "tab_id": "t-p2",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-p2"
+       },
+       "cwd": "/w/p2"
+      }
+     ]
+    },
+    {
+     "workspaces": [
+      {
+       "workspace_id": "w1"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t-p1",
+       "workspace_id": "w1",
+       "agent": null,
+       "agent_status": null,
+       "agent_session": null,
+       "cwd": "/w/p1"
+      },
+      {
+       "pane_id": "p2",
+       "tab_id": "t-p2",
+       "workspace_id": "w1",
+       "agent": null,
+       "agent_status": null,
+       "agent_session": null,
+       "cwd": "/w/p2"
+      }
+     ]
+    }
+   ],
+   "env": {
+    "prefs": {
+     "sleep_enabled": true,
+     "reap_enabled": false,
+     "sleep_minutes": 30,
+     "reap_minutes": 5
+    },
+    "closing": [
+     "p1"
+    ],
+    "restarting": [
+     "p2"
+    ]
+   },
+   "old": {
+    "pane.process_info": {
+     "process_info": {
+      "foreground_process_group_id": 200,
+      "shell_pid": 100,
+      "foreground_processes": [
+       {
+        "pid": 200,
+        "argv": [
+         "claude",
+         "--model",
+         "opus",
+         "--dangerously-skip-permissions",
+         "--resume",
+         "x"
+        ],
+        "cwd": "/w/real"
+       }
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "exits": true
+    },
+    {
+     "snap": 1
+    },
+    {
+     "exits": true
+    },
+    {
+     "now": 1000000031000
+    },
+    {
+     "exits": true
+    },
+    {
+     "set": {
+      "closing": [],
+      "restarting": []
+     }
+    },
+    {
+     "exits": true
+    },
+    {
+     "now": 1000000062000
+    },
+    {
+     "exits": true
+    }
+   ],
+   "name": "closing and restarting are skipped"
+  },
+  {
+   "snaps": [
+    {
+     "workspaces": [
+      {
+       "workspace_id": "w1"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t-p1",
+       "workspace_id": "w1",
+       "agent": "aider",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "aider",
+        "kind": "id",
+        "value": "s-p1"
+       },
+       "cwd": "/w/p1"
+      }
+     ]
+    },
+    {
+     "workspaces": [
+      {
+       "workspace_id": "w1"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t-p1",
+       "workspace_id": "w1",
+       "agent": null,
+       "agent_status": null,
+       "agent_session": null,
+       "cwd": "/w/p1"
+      }
+     ]
+    }
+   ],
+   "env": {
+    "prefs": {
+     "sleep_enabled": true,
+     "reap_enabled": false,
+     "sleep_minutes": 30,
+     "reap_minutes": 5
+    }
+   },
+   "old": {
+    "pane.process_info": {
+     "process_info": {
+      "foreground_process_group_id": 200,
+      "shell_pid": 100,
+      "foreground_processes": [
+       {
+        "pid": 200,
+        "argv": [
+         "claude",
+         "--model",
+         "opus",
+         "--dangerously-skip-permissions",
+         "--resume",
+         "x"
+        ],
+        "cwd": "/w/real"
+       }
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "exits": true
+    },
+    {
+     "snap": 1
+    },
+    {
+     "exits": true
+    },
+    {
+     "now": 1000000031000
+    },
+    {
+     "exits": true
+    }
+   ],
+   "name": "non-resumable agent is not watched"
+  },
+  {
+   "seen": "{\"panes\": {\"p1\": {\"tab_id\": \"t-p1\", \"workspace_id\": \"w1\", \"agent\": \"claude\", \"agent_session\": {\"agent\": \"claude\", \"value\": \"s-old\"}, \"args\": [\"--model\", \"opus\"], \"cwd\": \"/w/old\", \"terminal_title\": \"old\"}}}",
+   "snaps": [
+    {
+     "workspaces": [
+      {
+       "workspace_id": "w1"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t-p1",
+       "workspace_id": "w1",
+       "agent": null,
+       "agent_status": null,
+       "agent_session": null,
+       "cwd": "/w/p1"
+      }
+     ]
+    }
+   ],
+   "env": {
+    "prefs": {
+     "sleep_enabled": true,
+     "reap_enabled": false,
+     "sleep_minutes": 30,
+     "reap_minutes": 5
+    }
+   },
+   "old": {
+    "pane.process_info": {
+     "process_info": {
+      "foreground_process_group_id": 200,
+      "shell_pid": 100,
+      "foreground_processes": [
+       {
+        "pid": 200,
+        "argv": [
+         "claude",
+         "--model",
+         "opus",
+         "--dangerously-skip-permissions",
+         "--resume",
+         "x"
+        ],
+        "cwd": "/w/real"
+       }
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "exits": true
+    },
+    {
+     "now": 1000000031000
+    },
+    {
+     "exits": true
+    }
+   ],
+   "name": "a seen file from before"
+  },
+  {
+   "sleeping": "{\"panes\": [{\"pane_id\": \"p1\", \"agent\": \"claude\", \"agent_session\": {\"value\": \"s-p1\"}, \"args\": [], \"cwd\": null, \"asleep\": true}]}",
+   "seen": "{\"panes\": {\"p1\": {\"tab_id\": \"t-p1\", \"workspace_id\": \"w1\", \"agent\": \"claude\", \"agent_session\": {\"value\": \"s-p1\"}, \"args\": [], \"cwd\": null, \"terminal_title\": null}}}",
+   "snaps": [
+    {
+     "workspaces": [
+      {
+       "workspace_id": "w1"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t-p1",
+       "workspace_id": "w1",
+       "agent": null,
+       "agent_status": null,
+       "agent_session": null,
+       "cwd": "/w/p1"
+      }
+     ]
+    }
+   ],
+   "env": {
+    "prefs": {
+     "sleep_enabled": true,
+     "reap_enabled": false,
+     "sleep_minutes": 30,
+     "reap_minutes": 5
+    }
+   },
+   "old": {
+    "pane.process_info": {
+     "process_info": {
+      "foreground_process_group_id": 200,
+      "shell_pid": 100,
+      "foreground_processes": [
+       {
+        "pid": 200,
+        "argv": [
+         "claude",
+         "--model",
+         "opus",
+         "--dangerously-skip-permissions",
+         "--resume",
+         "x"
+        ],
+        "cwd": "/w/real"
+       }
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "exits": true
+    },
+    {
+     "now": 1000000031000
+    },
+    {
+     "exits": true
+    }
+   ],
+   "name": "already asleep is not filed twice"
+  },
+  {
+   "seen": "{\"panes\": {\"p9\": {\"tab_id\": \"t9\", \"workspace_id\": \"w1\", \"agent\": \"claude\", \"agent_session\": {\"value\": \"s9\"}, \"args\": [], \"cwd\": null, \"terminal_title\": null}}}",
+   "snaps": [
+    {
+     "workspaces": [
+      {
+       "workspace_id": "w1"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t-p1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-p1"
+       },
+       "cwd": "/w/p1"
+      }
+     ]
+    }
+   ],
+   "env": {
+    "prefs": {
+     "sleep_enabled": true,
+     "reap_enabled": false,
+     "sleep_minutes": 30,
+     "reap_minutes": 5
+    }
+   },
+   "old": {
+    "pane.process_info": {
+     "process_info": {
+      "foreground_process_group_id": 200,
+      "shell_pid": 100,
+      "foreground_processes": [
+       {
+        "pid": 200,
+        "argv": [
+         "claude",
+         "--model",
+         "opus",
+         "--dangerously-skip-permissions",
+         "--resume",
+         "x"
+        ],
+        "cwd": "/w/real"
+       }
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "exits": true
+    },
+    {
+     "now": 1000000300001
+    },
+    {
+     "exits": true
+    }
+   ],
+   "name": "a seen pane gone from herdr is forgotten"
+  },
+  {
+   "snaps": [
+    {
+     "workspaces": [
+      {
+       "workspace_id": "w1"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t-p1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-p1"
+       },
+       "cwd": "/w/p1"
+      }
+     ]
+    },
+    {
+     "workspaces": [
+      {
+       "workspace_id": "w1"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t-p1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-new"
+       },
+       "cwd": "/w/p1"
+      }
+     ]
+    }
+   ],
+   "env": {
+    "prefs": {
+     "sleep_enabled": true,
+     "reap_enabled": false,
+     "sleep_minutes": 30,
+     "reap_minutes": 5
+    }
+   },
+   "old": {
+    "pane.process_info": {
+     "process_info": {
+      "foreground_process_group_id": 200,
+      "shell_pid": 100,
+      "foreground_processes": [
+       {
+        "pid": 200,
+        "argv": [
+         "claude",
+         "--model",
+         "opus",
+         "--dangerously-skip-permissions",
+         "--resume",
+         "x"
+        ],
+        "cwd": "/w/real"
+       }
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "exits": true
+    },
+    {
+     "snap": 1
+    },
+    {
+     "exits": true
+    },
+    {
+     "exits": true
+    }
+   ],
+   "name": "a new session reads its launch again"
+  },
+  {
+   "snaps": [
+    {
+     "workspaces": [
+      {
+       "workspace_id": "w1"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t-p1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "s-p1"
+       },
+       "cwd": "/w/p1"
+      }
+     ]
+    },
+    {
+     "workspaces": [
+      {
+       "workspace_id": "w1"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t-p1",
+       "workspace_id": "w1",
+       "agent": null,
+       "agent_status": null,
+       "agent_session": null,
+       "cwd": "/w/p1"
+      }
+     ]
+    }
+   ],
+   "env": {
+    "prefs": {
+     "sleep_enabled": true,
+     "reap_enabled": false,
+     "sleep_minutes": 30,
+     "reap_minutes": 5
+    },
+    "lastActive": {
+     "p1": 999997600000
+    }
+   },
+   "old": {
+    "pane.get": {
+     "$seq": [
+      {
+       "pane": {
+        "pane_id": "p1",
+        "agent": "claude",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": "s-p1"
+        },
+        "cwd": "/w/p1"
+       }
+      },
+      {
+       "pane": {
+        "pane_id": "p1",
+        "agent": null
+       }
+      }
+     ]
+    },
+    "pane.process_info": {
+     "process_info": {
+      "foreground_process_group_id": 200,
+      "shell_pid": 100,
+      "foreground_processes": [
+       {
+        "pid": 200,
+        "argv": [
+         "claude",
+         "--model",
+         "opus",
+         "--dangerously-skip-permissions",
+         "--resume",
+         "x"
+        ],
+        "cwd": "/w/real"
+       }
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "exits": true
+    },
+    {
+     "sweep": true
+    },
+    {
+     "exits": true
+    },
+    {
+     "now": 1000000031000
+    },
+    {
+     "exits": true
+    }
+   ],
+   "name": "sweep then exits leave the sleeper alone"
+  }
+ ]
+}

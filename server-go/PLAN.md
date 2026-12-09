@@ -23111,3 +23111,27 @@ sleeppane.golden.test.ts (66 cases, with fakes for `ps` and process.kill:
 every refusal, agents and sessions per agent, flags and folders, each quit
 stage to the timeout, kills that throw, the wait for the shell, sleeping then
 waking), mirror checks against index.ts and restart.ts.
+
+## G85: the sleep sweep and agent exits in Go (herdr)
+
+`internal/herdr/sleepsweep.go` ports index.ts sweepSleep, spawnedChats,
+recheckAwaitingAnswer, recheckGoingOn and noteAgentExits, plus opened.ts
+readOpened/pruneOpened, over SleepCalls (G84's SleepPane) and AgentExits.
+`SleepSweep.Sweep` puts at most four idle chats to sleep, longest idle
+first; a spawned chat is reaped after its own limit (SleepLimit), and a
+chat that waits on an answer or has a loop or goal going on is held until
+a recheck lets it go. `SleepSweep.NoteExits` files an agent that quit by
+itself as asleep, reads a running agent's launch once (LaunchOf), and
+forgets one quit at its terminal. The parts not ported yet come in as
+hooks: the archive's sleep settings, the sweep claim, online, follows,
+viewers, closing, restarting, at-terminal, last use, and the transcript
+checks (waitsOnAnswer, goesOn).
+
+Differential golden: `electron/herdr/sweepsleep.golden.test.ts` runs
+`testdata/sweepsleep-cases.json` (46 cases) against HerdrService with every
+hook stubbed from the case's env, `ps` and process.kill faked, and writes
+`sweepsleep-golden.jsonl`; `TestSweepSleepGolden` matches it byte for
+byte. `TestSweepSleepMirrorsNode` pins the TS lines ported.
+
+Next: the hub's paneExtras decorate (overlay, wake on woke, carry, the
+new machine_id), then /ws/herdr served by Go.
