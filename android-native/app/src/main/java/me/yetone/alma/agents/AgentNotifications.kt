@@ -14,7 +14,10 @@
 //    notification off the shade (64d48ea2);
 //  - a blocked agent's yes/no question can be answered with Allow / Deny,
 //    which re-read the screen first and only answer that same question; a
-//    finished agent takes a Reply (e39e69cb).
+//    finished agent takes a Reply (e39e69cb);
+//  - each paired computer is its own: what it already announced, and its
+//    notifications, keyed by computer and pane, or by the terminal where a
+//    meshed computer lists another's (AgentAlertLedger.kt, X: @Orz_C).
 
 package me.yetone.alma.agents
 
@@ -47,25 +50,24 @@ object AgentNotifications {
     /** Rings Alma's chime (NotificationChime); "alma.agents" was the system sound's. */
     private const val CHANNEL = "alma.agents.chime"
     private const val LEGACY_CHANNEL = "alma.agents"
-    private const val TAG = "herdr"
     const val ACTION_ALLOW = "herdr.allow"
     const val ACTION_DENY = "herdr.deny"
     const val ACTION_REPLY = "herdr.reply"
     const val EXTRA_PANE = "herdr.pane"
     const val EXTRA_SCREEN = "herdr.screen"
     const val EXTRA_MAC = "herdr.mac"
+    const val EXTRA_TAG = "herdr.tag"
     const val REPLY_KEY = "herdr.replyText"
 
     private val context: Context get() = Platform.context
     private val main = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
-    /** Panes that needed the user at the last live snapshot; null until the
-     *  first one, which only primes it (those were there before this run). */
-    private var seen: Set<String>? = null
-    /** Panes with a notification up, so a settled one can be taken down. */
-    private val posted = HashSet<String>()
+    /** What each computer's last live snapshot had waiting on the user. */
+    private val ledger = AgentAlertLedger()
+    /** The notifications up, by tag, so a settled one can be taken down. */
+    private val posted = HashMap<String, AgentAlertPosted>()
 
-    private fun id(pane: String): Int = ("herdr:$pane").hashCode()
+    private fun id(tag: String): Int = tag.hashCode()
 
     private fun ensureChannel() {
         val nm = context.getSystemService(NotificationManager::class.java) ?: return
@@ -75,27 +77,56 @@ object AgentNotifications {
         )
     }
 
-    /** Takes down the notifications of these panes. */
-    fun remove(panes: Set<String>) {
-        if (panes.isEmpty()) return
+    /** The computer [model] drives, as its notifications are keyed. */
+    private fun computerOf(model: AgentsModel): String {
+        val app = AlmaApplication.app
+        val pairing = app.pairings.firstOrNull { it.id == model.pairingId }
+        return AgentAlertKeys.computer(pairing?.pushKey, model.pairingId)
+    }
+
+    /** The push key of the computer [model] drives: what a tap or a button
+     *  on its notification goes back to. */
+    private fun macOf(model: AgentsModel): String? {
+        val app = AlmaApplication.app
+        return app.pairings.firstOrNull { it.id == model.pairingId }?.pushKey
+            ?: if (model === app.agents) app.pairing?.pushKey else null
+    }
+
+    /** Takes down [model]'s notifications of these panes, and those of their
+     *  terminals another computer pushed. [anyCopy]: a copy's terminal too
+     *  (the user opened it), not only the ones [model]'s computer serves. */
+    fun remove(model: AgentsModel, panes: Set<String>, anyCopy: Boolean = false) {
+        if (panes.isEmpty() || posted.isEmpty()) return
+        val mesh = AgentAlertKeys.mesh(panes.mapNotNull { model.snapshot.pane(it) }, ownOnly = !anyCopy)
+        cancel(AgentAlertKeys.settled(posted, computerOf(model), panes, mesh))
+    }
+
+    private fun cancel(tags: Collection<String>) {
+        if (tags.isEmpty()) return
         val nm = runCatching { NotificationManagerCompat.from(context) }.getOrNull() ?: return
-        for (p in panes) {
-            if (posted.remove(p)) nm.cancel(TAG, id(p))
-        }
+        for (t in tags) if (posted.remove(t) != null) nm.cancel(t, id(t))
+    }
+
+    /** The panes of [model] another listed computer serves as its own. */
+    private fun mirroredOf(model: AgentsModel): Set<String> {
+        val fleet = AlmaApplication.app.agentFleet() ?: return emptySet()
+        if (fleet.mirrored.isEmpty()) return emptySet()
+        val member = fleet.members.firstOrNull { it.model === model } ?: return emptySet()
+        return AgentAlertKeys.mirroredIn(fleet.mirrored, member.scope)
     }
 
     /** A live snapshot arrived: announce the panes that just started
-     *  needing the user. */
+     *  needing the user, on that computer. */
     fun sync(model: AgentsModel) {
         val snap = model.snapshot
         // Agents that ask or finish; one that quit isn't announced.
         val waiting = snap.needsYou.filter { it.agent != null }
-        val now = waiting.map { it.id }.toSet()
-        val before = seen
-        seen = now
-        if (before == null) return
+        // The copy of a terminal its own computer lists is that one's to tell.
+        val skip = runCatching { mirroredOf(model) }.getOrDefault(emptySet())
+        val fresh = ledger.fresh(computerOf(model), waiting.map { it.id }, skip).toSet()
+        if (fresh.isEmpty()) return
         for (pane in waiting) {
-            if (pane.id in before) continue
+            if (pane.id !in fresh) continue
             val tab = snap.tab(pane.tabID)
             if (snap.workspace(pane.workspaceID)?.let { model.isMuted(it) } == true) continue
             if (tab != null && model.isMuted(tab)) continue
@@ -138,7 +169,11 @@ object AgentNotifications {
             pane.agentStatus == AgentStatus.Done -> "done"
             else -> null
         }
-        show(pane.id, title, body, actions, screen, AlmaApplication.app.pairing?.pushKey, pane.agentStatus.raw)
+        // The computer the pane is on, not the one on screen: a tap and
+        // Allow/Deny/Reply go back to it.
+        val computer = computerOf(model)
+        val mesh = pane.meshKey?.first
+        show(pane.id, title, body, actions, screen, macOf(model), AgentAlertPosted(computer, pane.id, mesh), pane.agentStatus.raw)
     }
 
     /**
@@ -146,24 +181,27 @@ object AgentNotifications {
      * words, and its category `herdr.blocked` / `herdr.done` picks the
      * buttons, as the registered UNNotificationCategory does on iOS.
      */
-    fun postRemote(paneId: String, title: String, body: String, category: String?, screen: String?, mac: String?) {
+    fun postRemote(paneId: String, title: String, body: String, category: String?, screen: String?, mac: String?, mesh: String? = null) {
         val foreground = ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
         val app = AlmaApplication.app
-        val model = app.peerPairing(mac)?.let { app.peerAgents[it.id] } ?: app.agents
+        val peer = app.peerPairing(mac)
+        val model = peer?.let { app.peerAgents[it.id] } ?: app.agents
         if (foreground && model?.visiblePane == paneId) return
         val actions = when (category) {
             "herdr.blocked" -> if (screen != null) "blocked" else null
             "herdr.done" -> "done"
             else -> null
         }
-        show(paneId, title, body, actions, screen, mac, "push")
+        val computer = AgentAlertKeys.computer(mac, peer?.id ?: app.pairing?.id)
+        show(paneId, title, body, actions, screen, mac, AgentAlertPosted(computer, paneId, mesh?.takeIf { it.isNotEmpty() }), "push")
     }
 
-    private fun show(paneId: String, title: String, body: String, actions: String?, screen: String?, mac: String?, why: String) {
+    private fun show(paneId: String, title: String, body: String, actions: String?, screen: String?, mac: String?, key: AgentAlertPosted, why: String) {
         PushCenter.refresh()
         if (!PushCenter.status.isOn) return
         ensureChannel()
-        val nid = id(paneId)
+        val tag = AgentAlertKeys.tag(key.computer, key.pane, key.mesh)
+        val nid = id(tag)
         val tap = PushInfo(AgentRoute.pane(paneId), "agent", mac, System.currentTimeMillis()).into(
             Intent(context, MainActivity::class.java)
                 .setAction(PushInfo.ACTION_OPEN)
@@ -180,9 +218,9 @@ object AgentNotifications {
             .setContentIntent(PendingIntent.getActivity(context, nid, tap, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
         fun action(name: String, n: Int): Intent =
             Intent(context, AgentNotificationReceiver::class.java).setAction(name)
-                .putExtra(EXTRA_PANE, paneId).putExtra(EXTRA_MAC, mac)
+                .putExtra(EXTRA_PANE, paneId).putExtra(EXTRA_MAC, mac).putExtra(EXTRA_TAG, tag)
                 .also { if (screen != null) it.putExtra(EXTRA_SCREEN, screen) }
-                .also { it.data = android.net.Uri.parse("alma-herdr://$name/$paneId/$n") }
+                .also { it.data = android.net.Uri.parse("alma-herdr://$name/${android.net.Uri.encode(tag)}/$n") }
         if (actions == "blocked" && screen != null) {
             b.addAction(0, "Allow", PendingIntent.getBroadcast(context, nid + 1, action(ACTION_ALLOW, 1), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
             b.addAction(0, "Deny", PendingIntent.getBroadcast(context, nid + 2, action(ACTION_DENY, 2), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
@@ -199,8 +237,8 @@ object AgentNotifications {
             b.setSilent(true).setPriority(NotificationCompat.PRIORITY_LOW)
         }
         try {
-            NotificationManagerCompat.from(context).notify(TAG, nid, b.setOnlyAlertOnce(true).build())
-            posted.add(paneId)
+            NotificationManagerCompat.from(context).notify(tag, nid, b.setOnlyAlertOnce(true).build())
+            posted[tag] = key
             Log.app.info("agent notification posted ($why) → pane $paneId")
         } catch (e: SecurityException) {
             Log.app.error("agent notification failed: ${e.message}")
@@ -231,10 +269,11 @@ object AgentNotifications {
 
     /** A button on an agent's notification. Whatever stops it from going
      *  through comes back as a notification of its own. */
-    fun perform(action: String, paneID: String, mac: String?, screen: String?, text: String?) {
+    fun perform(action: String, paneID: String, mac: String?, screen: String?, text: String?, tag: String?) {
         main.launch {
             Log.app.info("notification action $action → pane $paneID")
-            remove(setOf(paneID))
+            val was = tag?.let { posted[it] }
+            if (tag != null) cancel(listOf(tag))
             val app = AlmaApplication.app
             val key = app.pairing?.pushKey
             // Another paired computer's agent: answered over its own link,
@@ -242,17 +281,17 @@ object AgentNotifications {
             var agents = app.agents
             if (mac != null && key != null && key != mac) {
                 agents = app.peerPairing(mac)?.let { app.peerAgents[it.id] }
-                    ?: return@launch couldNotAnswer(paneID, mac, "It's on another device. Open Alma to answer.")
+                    ?: return@launch couldNotAnswer(paneID, mac, tag, was, "It's on another device. Open Alma to answer.")
             }
-            if (agents == null) return@launch couldNotAnswer(paneID, mac, "Alma isn't paired with this device.")
+            if (agents == null) return@launch couldNotAnswer(paneID, mac, tag, was, "Alma isn't paired with this device.")
             // The tunnel may have died while the phone slept: one more go.
             for (attempt in 0 until 2) {
                 try {
                     when (action) {
                         ACTION_ALLOW, ACTION_DENY -> {
-                            if (screen == null) return@launch couldNotAnswer(paneID, mac, "Open Alma to answer.")
+                            if (screen == null) return@launch couldNotAnswer(paneID, mac, tag, was, "Open Alma to answer.")
                             if (!answer(agents, paneID, action == ACTION_ALLOW, screen)) {
-                                return@launch couldNotAnswer(paneID, mac, "The question changed. Open Alma to see it.")
+                                return@launch couldNotAnswer(paneID, mac, tag, was, "The question changed. Open Alma to see it.")
                             }
                         }
                         ACTION_REPLY -> {
@@ -270,15 +309,16 @@ object AgentNotifications {
                     return@launch
                 } catch (e: Throwable) {
                     if (attempt == 0) { delay(1_000); continue }
-                    return@launch couldNotAnswer(paneID, mac, e.message ?: "Something went wrong.")
+                    return@launch couldNotAnswer(paneID, mac, tag, was, e.message ?: "Something went wrong.")
                 }
             }
         }
     }
 
-    private fun couldNotAnswer(paneID: String, mac: String?, why: String) {
+    private fun couldNotAnswer(paneID: String, mac: String?, tag: String?, was: AgentAlertPosted?, why: String) {
         ensureChannel()
-        val nid = id(paneID)
+        val t = tag ?: AgentAlertKeys.tag(AgentAlertKeys.computer(mac, null), paneID, null)
+        val nid = id(t)
         val tap = PushInfo(AgentRoute.pane(paneID), "agent", mac).into(
             Intent(context, MainActivity::class.java)
                 .setAction(PushInfo.ACTION_OPEN)
@@ -292,8 +332,8 @@ object AgentNotifications {
             .setContentIntent(PendingIntent.getActivity(context, nid, tap, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
             .build()
         try {
-            NotificationManagerCompat.from(context).notify(TAG, nid, n)
-            posted.add(paneID)
+            NotificationManagerCompat.from(context).notify(t, nid, n)
+            posted[t] = was ?: AgentAlertPosted(AgentAlertKeys.computer(mac, null), paneID, null)
         } catch (_: SecurityException) {
         }
     }
@@ -311,6 +351,7 @@ class AgentNotificationReceiver : BroadcastReceiver() {
             intent.getStringExtra(AgentNotifications.EXTRA_MAC),
             intent.getStringExtra(AgentNotifications.EXTRA_SCREEN),
             text,
+            intent.getStringExtra(AgentNotifications.EXTRA_TAG),
         )
         // The work runs on the app's own scope; the broadcast only has to
         // hand it over.

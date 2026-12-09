@@ -215,7 +215,7 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
         val now = snapshot.needsYou.map { it.id }.toSet()
         if (now == waiting) return
         waiting = now
-        AgentNotifications.remove(snapshot.panes.map { it.id }.toSet() - now)
+        AgentNotifications.remove(this, snapshot.panes.map { it.id }.toSet() - now)
     }
     var snapshot by mutableStateOf(HerdrSnapshot.empty); private set
     /** The socket is open and has said hello — or was, less than
@@ -1023,7 +1023,7 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
             if (!r.isOK || !takeMutes(r.json)) throw AgentError("The computer answered with HTTP ${r.status}.")
         }
         // Its agents' notifications already in the shade go too.
-        if (on) AgentNotifications.remove(snapshot.panes.filter { it.workspaceID == workspace.id }.map { it.id }.toSet())
+        if (on) AgentNotifications.remove(this, snapshot.panes.filter { it.workspaceID == workspace.id }.map { it.id }.toSet())
     }
 
     /** Sets the folders [workspace] spans besides its own (PUT
@@ -1077,7 +1077,7 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
     suspend fun setMuted(tab: HerdrTab, on: Boolean) {
         val r = backend.put("/api/herdr/mutes", JsonValue.of("tab" to tab.id, "muted" to on))
         if (!r.isOK || !takeMutes(r.json) || mutedTabs == null) throw AgentError("The computer answered with HTTP ${r.status}.")
-        if (on) AgentNotifications.remove(snapshot.panes(tab).map { it.id }.toSet())
+        if (on) AgentNotifications.remove(this, snapshot.panes(tab).map { it.id }.toSet())
     }
 
     private suspend fun loadAgents() {

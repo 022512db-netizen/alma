@@ -16,7 +16,7 @@ fun AgentPaneSeen(paneID: String) {
     LaunchedEffect(paneID, status) { agents.markRead(paneID) }
     DisposableEffect(agents, paneID) {
         agents.visiblePane = paneID
-        AgentNotifications.remove(setOf(paneID))
+        AgentNotifications.remove(agents, setOf(paneID), anyCopy = true)
         onDispose { if (agents.visiblePane == paneID) agents.visiblePane = null }
     }
 }
