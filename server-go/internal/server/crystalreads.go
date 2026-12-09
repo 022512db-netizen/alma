@@ -251,53 +251,62 @@ func (c *crystalReads) smallText(ctx context.Context, system, prompt string) (te
 // timeout, trimmed. inGo false is a case Go does not answer (no database, a
 // tool-model shape JS would treat differently, a model Go does not build).
 func genSmallText(ctx context.Context, gen *toolgen.Service, dbf func() *sql.DB, system, prompt, model, failLog string) (text string, ok, inGo bool) {
+	text, inGo, err := genToolText(ctx, gen, dbf, system, prompt, model, 30*time.Second)
+	if err != nil {
+		log.Printf("%s: %v", failLog, err)
+		return "", false, true
+	}
+	return text, text != "", inGo
+}
+
+// genToolText is genSmallText with its timeout, and the failed call as
+// err (inGo true then); "" is null.
+func genToolText(ctx context.Context, gen *toolgen.Service, dbf func() *sql.DB, system, prompt, model string, timeout time.Duration) (text string, inGo bool, err error) {
 	if gen == nil || dbf == nil {
-		return "", false, false
+		return "", false, nil
 	}
 	db := dbf()
 	if db == nil {
-		return "", false, false
+		return "", false, nil
 	}
 	if model == "" {
 		res, err := toolmodel.Resolve(db, false)
 		if err != nil {
-			return "", false, false
+			return "", false, nil
 		}
 		switch m := res.Val("model").(type) {
 		case string:
 			model = m
 		case nil:
 		default:
-			return "", false, false
+			return "", false, nil
 		}
 	}
 	if model == "" {
-		return "", false, true
+		return "", true, nil
 	}
 	pid, mid, ok := embeddings.ParseModelString(model)
 	if !ok {
-		return "", false, true
+		return "", true, nil
 	}
 	lm, err := gen.Model(ctx, pid, mid, toolgen.Usage{})
 	if err != nil {
-		return "", false, false
+		return "", false, nil
 	}
 	if lm == nil {
-		return "", false, true
+		return "", true, nil
 	}
-	tctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	tctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	raw, ok, err := gen.Text(tctx, pid, mid, system, prompt, toolgen.Usage{})
 	if errors.Is(err, toolgen.ErrNode) {
-		return "", false, false
+		return "", false, nil
 	}
 	if err != nil {
-		log.Printf("%s: %v", failLog, err)
-		return "", false, true
+		return "", true, err
 	}
 	if !ok {
-		return "", false, true
+		return "", true, nil
 	}
-	text = jsonx.TrimJS(raw)
-	return text, text != "", true
+	return jsonx.TrimJS(raw), true, nil
 }

@@ -15,8 +15,8 @@ package server
 // attachments, the windows and Chrome hooks, and Node's readers of its
 // service (the boards' herdr host, followed chats, the self-updater's
 // working agents). The phone pushes are Go's (G137), and so are the sleep
-// sweep, the agent exits (G138) and the restore of auto-archived chats
-// (G139).
+// sweep, the agent exits (G138), the restore of auto-archived chats
+// (G139), and the turn titles and recaps on the tool model (G140).
 
 import (
 	"context"
@@ -70,6 +70,7 @@ func (s *Server) herdrGoRuntime(o herdr.RuntimeOptions) *herdr.Runtime {
 	if o.OnLiveActivity == nil {
 		o.OnLiveActivity = s.herdrActivityPush
 	}
+	s.herdrToolModel(&o) // G140: turn titles and recaps
 	rt := herdr.NewRuntime(o)
 	svc := s.herdrSvc
 	svc.Runtime = rt

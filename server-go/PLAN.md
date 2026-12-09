@@ -23903,3 +23903,25 @@ stayed archived: Node's restoreAutoArchived ran every minute, Go had none.
 
 Next: summarizeTurn and writeRecap on Go's tool model, followed tasks,
 turnAttachments, Node-only routes and readers, then the gate defaults on.
+
+## G140: herdr's turn titles and recaps on Go's tool model (server)
+
+Under the G136 gate the runtime had no SummarizeTurn and no WriteRecap,
+so the phone notifications went out without a turn's title and the chats
+got no recap; Node gave both to its service (server.ts summarizeTurn and
+writeRecap).
+
+- `g140_herdrmodel.go`: `herdrToolModel` sets both on the runtime's
+  options (unless they bring their own): getEffectiveToolModel →
+  generateText with summarizeTurn's system prompt and 20 s, or
+  RECAP_SYSTEM and 40 s, trimmed; no tool model is null, a failed call is
+  the error herdr logs. A model Go does not build (a plugin provider) goes
+  through Node's small-text op.
+- crystalreads.go: `genToolText` is genSmallText with its timeout and the
+  call's error; genSmallText keeps its 30 s and its log line.
+- Tests: TestG140HerdrToolModel (mockllm: the prompts, the trim, a failed
+  call, no tool model, the options' own hooks), TestG140HerdrToolModelNodeSource.
+
+Next: followed tasks (onTaskStopped, followerOf, mainThread,
+onFollowedChange, projectOf), turnAttachments, Node-only routes and
+readers, then the gate defaults on.
