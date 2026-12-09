@@ -575,3 +575,30 @@ func TestSlBridgeRetarget(t *testing.T) {
 		t.Fatalf("failed retarget %v", last)
 	}
 }
+
+// TestSlBridgeEncoderRefusesTheSize: an AMD Mac's encoder refused a tall
+// phone display's 1806×3840, and the phone got nothing while the log
+// filled with -12902 (Discord: fengweilin). The sender's TooBig holds the
+// capture to what the encoder takes, now and for every later update.
+func TestSlBridgeEncoderRefusesTheSize(t *testing.T) {
+	h := newSlHarness()
+	h.in(slCreateMsg("s1", map[string]any{"kind": "display", "id": "screen:1:0", "maxWidth": 3840, "maxHeight": 3840}, false))
+	c, r := h.caps[0], h.rtcs[0]
+	c.src = [2]int{1806, 3840}
+	r.h.TooBig(1920)
+	if len(c.reconf) != 1 || c.reconf[0][0] != 1920 || c.reconf[0][1] != 1920 {
+		t.Fatalf("reconfigure %v, want a 1920 box", c.reconf)
+	}
+	if c.w != 902 || c.h != 1920 {
+		t.Fatalf("capture %d×%d, want 902×1920", c.w, c.h)
+	}
+	out := h.sent()
+	if last := out[len(out)-1]; last["t"] != "source" || last["height"] != float64(1920) {
+		t.Fatalf("source after the refusal %v", last)
+	}
+	// A viewer asking for more later still gets the box the encoder takes.
+	h.in(map[string]any{"t": "update", "id": "s1", "maxWidth": 3840, "maxHeight": 3840, "fps": 30})
+	if got := c.reconf[len(c.reconf)-1]; got != [3]int{1920, 1920, 30} {
+		t.Fatalf("update reconfigured %v, want 1920×1920", got)
+	}
+}

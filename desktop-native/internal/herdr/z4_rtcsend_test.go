@@ -246,3 +246,11 @@ func TestZ4Align16(t *testing.T) {
 		}
 	}
 }
+
+func TestZ4ShrinkToSteps(t *testing.T) {
+	for _, c := range [][2]int{{3840, 1920}, {2048, 1920}, {1920, 1280}, {1600, 1280}, {1280, 0}, {720, 0}} {
+		if got := z4ShrinkTo(c[0]); got != c[1] {
+			t.Errorf("z4ShrinkTo(%d) = %d, want %d", c[0], got, c[1])
+		}
+	}
+}

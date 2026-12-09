@@ -286,6 +286,7 @@ func (b *slBridge) update(s *slBridgeSess, u slUpdate) {
 		s.w.opts.HideCursor = !herdr.SlShowsCursor(u.Cursor)
 	}
 	if u.MaxWidth > 0 && u.MaxHeight > 0 {
+		u.MaxWidth, u.MaxHeight = s.w.fit(u.MaxWidth, u.MaxHeight)
 		s.w.opts.MaxW, s.w.opts.MaxH = u.MaxWidth, u.MaxHeight
 	}
 	if u.FPS > 0 {
@@ -347,6 +348,7 @@ func (b *slBridge) retarget(s *slBridgeSess, u slUpdate) {
 	if u.MaxWidth > 0 && u.MaxHeight > 0 {
 		o.MaxW, o.MaxH = u.MaxWidth, u.MaxHeight
 	}
+	o.MaxW, o.MaxH = w.fit(o.MaxW, o.MaxH)
 	if u.FPS > 0 {
 		o.FPS = u.FPS
 	}
@@ -519,7 +521,8 @@ func (b *slBridge) create(c slCreate) {
 			s.mu.Unlock()
 			b.send(map[string]any{"t": "input", "id": id, "msg": text})
 		},
-		Log: func(msg string) { b.log(id, msg) },
+		Log:    func(msg string) { b.log(id, msg) },
+		TooBig: func(long int) { b.encoderRefused(s, long) },
 		Stats: func(l herdr.Z4RTCLive) {
 			s.mu.Lock()
 			if s.w.stop != nil {

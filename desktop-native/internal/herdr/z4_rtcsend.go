@@ -16,6 +16,7 @@ package herdr
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"image"
 	"strconv"
 	"strings"
@@ -89,6 +90,12 @@ type Z4RTCHandlers struct {
 	// none): one came out all black (z4BlankHold), or the phone clicked or
 	// typed and no new picture followed (z4InputWatch).
 	Refresh func()
+	// TooBig is told that the encoder refused a native picture's size
+	// (an AMD card's VideoToolbox makes no 1806×3840 for a tall phone
+	// display): the capture should hand pictures at most long px a side
+	// from now on. Pictures bigger than that are dropped meanwhile. Nil:
+	// the refusal is only logged.
+	TooBig func(long int)
 }
 
 // Z4RTCOptions are one session's limits (the bridge's create message);
@@ -221,6 +228,9 @@ type Z4RTCSend struct {
 	encH      int
 	encProf   string
 	small     bool // the encoder refused the full size
+	// natLong: the encoder refused a native picture's size, and TooBig
+	// asked the capture for at most this many px a side (encMu).
+	natLong   int
 	lastKey   bool // the picture being encoded was to be a key frame
 	bitrate   int
 	keyRate   int
@@ -955,6 +965,17 @@ func z4Fit(w, h, mw, mh int) (int, int) {
 	return max(2, int(float64(w)*sc)&^1), max(2, int(float64(h)*sc)&^1)
 }
 
+// z4ShrinkTo is the longest side to ask of a capture whose pictures,
+// longest side n, the encoder refused; 0 when it is small already.
+func z4ShrinkTo(n int) int {
+	for _, l := range []int{1920, 1280} {
+		if n > l {
+			return l
+		}
+	}
+	return 0
+}
+
 // z4Align16 is n rounded down to a multiple of 16 (16 at least).
 func z4Align16(n int) int {
 	return max(16, n&^15)
@@ -1061,8 +1082,22 @@ func (s *Z4RTCSend) encodeNative(f Z4NativeFrame, key bool) error {
 	if fm := s.track.bound(); fm != "" {
 		prof = z4ProfileOf(fm)
 	}
+	if s.natLong > 0 && max(w, h) > s.natLong {
+		return nil // too big for the encoder: the capture is shrinking
+	}
 	enc, key, _, _, err := s.encoderFor(w&^1, h&^1, prof, key, nil)
 	if enc == nil {
+		if err != nil && s.h.TooBig != nil {
+			if l := z4ShrinkTo(max(w, h)); l > 0 {
+				// Asked once, not at every picture: an AMD Mac logged
+				// -12902 a thousand times while the phone showed nothing
+				// (Discord: fengweilin).
+				s.natLong = l
+				s.log(fmt.Sprintf("encode: the encoder refuses %d×%d (%v): asking the capture for %d px a side at most", w, h, err, l))
+				go s.h.TooBig(l)
+				return nil
+			}
+		}
 		return err
 	}
 	ne, ok := enc.(z4NativeEncoder)

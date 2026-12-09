@@ -62,6 +62,55 @@ type slWatch struct {
 	backoff    time.Duration
 	restarts   int
 	stop       chan struct{}
+	// encLong: the encoder refused a bigger picture (Z4RTCHandlers.TooBig),
+	// so every box the capture is given is held to this many px a side;
+	// 0: no limit.
+	encLong int
+}
+
+// fit is the box mw×mh held to what the encoder takes (s.mu held); a
+// box of 0 (the capture's default) becomes encLong square.
+func (w *slWatch) fit(mw, mh int) (int, int) {
+	if w.encLong <= 0 {
+		return mw, mh
+	}
+	if mw <= 0 || mh <= 0 {
+		return w.encLong, w.encLong
+	}
+	return min(mw, w.encLong), min(mh, w.encLong)
+}
+
+// encoderRefused: the encoder refused the capture's picture size (an AMD
+// Mac's VideoToolbox makes no 1806×3840 for a tall phone display, so the
+// phone fell back to the Mac's own screen and its clicks went nowhere;
+// Discord: fengweilin). The capture is held to long px a side from now
+// on, reconfigured in place where it can be, restarted where not.
+func (b *slBridge) encoderRefused(s *slBridgeSess, long int) {
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return
+	}
+	s.w.encLong = long
+	s.w.opts.MaxW, s.w.opts.MaxH = s.w.fit(s.w.opts.MaxW, s.w.opts.MaxH)
+	o, cp, gen := s.w.opts, s.cap, s.w.gen
+	s.mu.Unlock()
+	b.log(s.id, "the encoder refuses the capture's size: holding it to "+strconv.Itoa(long)+" px a side")
+	if r, ok := cp.(herdr.SlReconfigurer); ok {
+		err := r.Reconfigure(o.MaxW, o.MaxH, o.FPS, 0, 0)
+		if err == nil {
+			if w, h := cp.Size(); w > 0 && h > 0 {
+				src := map[string]any{"t": "source", "id": s.id, "kind": "display", "audio": cp.Audio(), "width": w, "height": h}
+				if _, ok := cp.(herdr.SlCursorHider); ok {
+					src["hidesCursor"] = true
+				}
+				b.send(src)
+			}
+			return
+		}
+		b.log(s.id, "display capture update: "+err.Error())
+	}
+	b.restartCapture(s, gen, "the encoder refuses its size")
 }
 
 // now is the watchdog's clock (tests set it).
