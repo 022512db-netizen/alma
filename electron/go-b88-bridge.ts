@@ -13,7 +13,8 @@
 //          message is err.message, text is String(err)
 // kick                                svc.hub.kick()
 // restarting {pane, on}               svc.restarting add (on) or delete: a restart Go runs
-// watch {watch} / unwatch {pane}      the followed chats
+// watch {watch} / unwatch {pane}      the followed chats (watch: the six strings,
+//          and nudgeMs, maxNudges, projectId when the follow gave them)
 // follower {thread} → {stops, follower}  (follower null for an empty thread)
 // attachments {thread, message?} → {has:false} | {has:true, attachments} | {has:true, error}
 // activity {token, environment} / activity-off {token?}
@@ -82,6 +83,17 @@ export function registerB88GoBridge(
                 const w = asRecord(b.watch);
                 const keys = ['paneId', 'threadId', 'task', 'workspace', 'workspaceId', 'agent'] as const;
                 if (!keys.every(k => typeof w[k] === 'string')) return bad();
+                // followOptions' (`alma herdr follow --nudge-after/--max-nudges/--project`), when given.
+                const opts: { nudgeMs?: number; maxNudges?: number; projectId?: string } = {};
+                for (const k of ['nudgeMs', 'maxNudges'] as const) {
+                    if (w[k] === undefined) continue;
+                    if (typeof w[k] !== 'number') return bad();
+                    opts[k] = w[k] as number;
+                }
+                if (w.projectId !== undefined) {
+                    if (typeof w.projectId !== 'string') return bad();
+                    opts.projectId = w.projectId as string;
+                }
                 svc.watch({
                     paneId: w.paneId as string,
                     threadId: w.threadId as string,
@@ -89,6 +101,7 @@ export function registerB88GoBridge(
                     workspace: w.workspace as string,
                     workspaceId: w.workspaceId as string,
                     agent: w.agent as string,
+                    ...opts,
                 });
                 return res.json({ found: true });
             }

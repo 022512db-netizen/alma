@@ -11,12 +11,12 @@ package server
 // the runtime's hub watches herdr, and starts an installed Herdr Core
 // that is offline at boot.
 //
-// Not on Go yet, so off for now with the gate: followed tasks, the turn
-// attachments, the windows and Chrome hooks, and Node's readers of its
-// service (the boards' herdr host, followed chats, the self-updater's
-// working agents). The phone pushes are Go's (G137), and so are the sleep
-// sweep, the agent exits (G138), the restore of auto-archived chats
-// (G139), and the turn titles and recaps on the tool model (G140).
+// Not on Go yet, so off for now with the gate: the turn attachments, the
+// windows and Chrome hooks, and Node's readers of its service (the boards'
+// herdr host, followed chats, the self-updater's working agents). The
+// phone pushes are Go's (G137), and so are the sleep sweep, the agent
+// exits (G138), the restore of auto-archived chats (G139), the turn titles
+// and recaps on the tool model (G140), and followed tasks (G141).
 
 import (
 	"context"
@@ -71,6 +71,13 @@ func (s *Server) herdrGoRuntime(o herdr.RuntimeOptions) *herdr.Runtime {
 		o.OnLiveActivity = s.herdrActivityPush
 	}
 	s.herdrToolModel(&o) // G140: turn titles and recaps
+	hub := herdr.RuntimeHubOptions{Host: func() any {
+		if s.Health == nil {
+			return nil
+		}
+		return s.Health.Name(context.Background())
+	}}
+	s.herdrFollow(&o, &hub) // G141: followed tasks
 	rt := herdr.NewRuntime(o)
 	svc := s.herdrSvc
 	svc.Runtime = rt
@@ -79,12 +86,7 @@ func (s *Server) herdrGoRuntime(o herdr.RuntimeOptions) *herdr.Runtime {
 	svc.Transcript = rt.TranscriptFor()
 	svc.MutesChanged = herdr.RuntimeMutes
 	svc.PinsChanged = rt.RuntimePins()
-	svc.Hub = rt.RuntimeHub(herdr.RuntimeHubOptions{Host: func() any {
-		if s.Health == nil {
-			return nil
-		}
-		return s.Health.Name(context.Background())
-	}})
+	svc.Hub = rt.RuntimeHub(hub)
 	svc.Idle = nil // the runtime answers, offline or not
 	// G138: the sleep settings changed, so the sweep runs now.
 	svc.SweepSleep = func() { rt.Sweeper.Sweep() }

@@ -289,6 +289,7 @@ func (h *hubSession) follower(thread string) (stops bool, follower string, err e
 
 type taskWatch struct {
 	pane, thread, task, workspace, workspaceID, agent string
+	opts                                              watchOptions // G141: the follow's
 }
 
 func (h *hubSession) watch(w taskWatch) error {
@@ -299,6 +300,15 @@ func (h *hubSession) watch(w taskWatch) error {
 	o.Set("workspace", w.workspace)
 	o.Set("workspaceId", w.workspaceID)
 	o.Set("agent", w.agent)
+	if w.opts.hasNudge {
+		o.Set("nudgeMs", w.opts.nudgeMs)
+	}
+	if w.opts.hasMax {
+		o.Set("maxNudges", w.opts.maxNudges)
+	}
+	if w.opts.projectID != "" {
+		o.Set("projectId", w.opts.projectID)
+	}
 	a := jsonx.NewObject()
 	a.Set("watch", o)
 	_, err := h.op("watch", a, true)
@@ -748,7 +758,17 @@ func (s *Service) follow(w http.ResponseWriter, r *http.Request, body []byte, ov
 	if agent == "" {
 		agent = "agent"
 	}
-	if err := h.watch(taskWatch{pane: pane, thread: follower, task: task, workspace: label, workspaceID: p.workspace, agent: agent}); err != nil {
+	opts, refusal, err := followOptions(b, s.projectOf(r.Context())) // G141
+	if err != nil {
+		return httpx.ErrDefer
+	}
+	if refusal != nil {
+		o := jsonx.NewObject()
+		o.Set("error", refusal)
+		httpx.JSON(w, r, 200, o)
+		return nil
+	}
+	if err := h.watch(taskWatch{pane: pane, thread: follower, task: task, workspace: label, workspaceID: p.workspace, agent: agent, opts: opts}); err != nil {
 		return hubFailed(w, r, err)
 	}
 	reply(true)

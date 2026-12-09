@@ -23925,3 +23925,34 @@ writeRecap).
 Next: followed tasks (onTaskStopped, followerOf, mainThread,
 onFollowedChange, projectOf), turnAttachments, Node-only routes and
 readers, then the gate defaults on.
+
+## G141: followed tasks on the Go runtime, and the follow options (herdr, server)
+
+With ALMA_GO_HERDR=1 the personal agent's coding tasks are followed as
+server.ts set up Node's service (startHerdr's options), in
+server/g141_herdrfollow.go:
+- followerOf: the main conversation follows its own herdr tasks and those of
+  the work it dispatched (personalRun whose parentThreadId is main or unset);
+- onTaskStopped: the main conversation is written to
+  conversation-snapshots/ (cronops.ConversationTranscript, read with
+  ReadThreadLive; Node writes it when a credential may be in it or the
+  thread needs its lazy repair), and the stop goes to agent.HerdrStopped;
+- onFollowedChange: agent.NotifyChanged, so the running-tasks list refetches.
+The agent is looked up when the hooks are called: it is made after the
+runtime.
+
+Drift fixed (Node 3f77bbfc0, Nov 19): `alma herdr follow --nudge-after
+--max-nudges --project` were dropped by Go's /api/herdr/follow and by both
+bridges' watch op. herdr/followopts.go ports followOptions (at least 5
+minutes, a whole count, the project by id, else by name case aside among
+the listed workspaces; names Go lowers differently, or no DB, defer) and
+projectOf; the route checks them after pane_not_found; the watch carries
+nudgeMs, maxNudges, projectId.
+
+Tests: TestG141FollowOptions, TestG141RuntimeWatchOptions,
+TestG141HerdrFollow(NoAgent), and the Node-source guards.
+
+Next: turnAttachments; defaultAgent/agentSkills/herdrEnabled; Node-only
+routes; Node's readers of the service (boardHerdrHost with mainThread,
+followedHerdrChats, herdrAvailable, herdrWorkingAgents); the windows and
+Chrome hooks; then the gate defaults on.

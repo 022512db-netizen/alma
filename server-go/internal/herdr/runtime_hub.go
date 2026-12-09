@@ -133,6 +133,19 @@ func (r *Runtime) hubOp(o RuntimeHubOptions, op string, b *jsonx.Object) (*jsonx
 			}
 			watch.Set(k, s)
 		}
+		// G141: followOptions', when the follow gave them.
+		for _, k := range []string{"nudgeMs", "maxNudges", "projectId"} {
+			v, has := w.Get(k)
+			if !has {
+				continue
+			}
+			_, isNum := v.(float64)
+			_, isStr := v.(string)
+			if (k == "projectId" && !isStr) || (k != "projectId" && !isNum) {
+				return nil, errBadBridge
+			}
+			watch.Set(k, v)
+		}
 		r.Watches.Watch(watch)
 		return found(), nil
 	case "unwatch":
