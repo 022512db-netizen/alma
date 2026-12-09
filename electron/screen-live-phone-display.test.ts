@@ -126,15 +126,22 @@ vi.mock('./system-clipboard', () => ({
 vi.mock('./screenLockSetting', () => ({ readScreenLockSetting: () => ({ enabled: false }) }));
 vi.mock('./pip/computerUseActivityClock', () => ({ msSinceLastComputerUseAction: () => 1e9 }));
 
-const { attachScreenLiveSocket, phoneDisplays } = await import('./screen-live');
+const { attachScreenLiveSocket, phoneDisplays, PHONE_SILENT_MS } = await import('./screen-live');
+const { PHONE_DISPLAY_RELEASE_MS } = await import('./screen-phone-display');
 
 class FakeWs extends EventEmitter {
     readonly OPEN = 1;
     readyState = 1;
     bufferedAmount = 0;
     out: Record<string, any>[] = [];
+    terminated = false;
     send(data: string) {
         this.out.push(JSON.parse(data));
+    }
+    terminate() {
+        this.terminated = true;
+        this.readyState = 3;
+        this.emit('close');
     }
     phone(m: Record<string, unknown>) {
         this.emit('message', Buffer.from(JSON.stringify(m)));
@@ -359,6 +366,77 @@ describe('Fit to phone screen (screen-live)', () => {
         await settle();
         expect(h.state.vdCalls.at(-1)).toBe('screen-N 0x0');
         expect(phoneDisplays.current).toBeNull();
+    });
+
+    // X: @WeekitAlex, 2026-12-09: the phone app killed (or left) mid-session,
+    // the Mac kept the display for minutes, its Dock and a browser's window
+    // on it, out of sight, until Alma was quit.
+    describe('a phone that goes away without saying so', () => {
+        const fake = () => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
+        afterEach(() => {
+            vi.useRealTimers();
+        });
+
+        it('a dropped socket keeps the display only a few seconds when no phone comes back', async () => {
+            expect(PHONE_DISPLAY_RELEASE_MS).toBeLessThanOrEqual(10_000);
+            fake();
+            const { ws } = await connected();
+            ws.phone({ type: 'phone_display', size: { w: 393, h: 852 } });
+            await settle();
+            expect(phoneDisplays.current?.id).toBe(77);
+
+            // Killed: the socket closes with no `leave`.
+            ws.emit('close');
+            await settle();
+            expect(phoneDisplays.current?.id).toBe(77);
+            await vi.advanceTimersByTimeAsync(PHONE_DISPLAY_RELEASE_MS + 100);
+            await settle();
+            expect(phoneDisplays.current).toBeNull();
+            expect(h.state.vdCalls).toEqual(['screen-N 393x852', 'screen-N 0x0']);
+        });
+
+        it('a phone that reported and then fell silent is taken for gone: its display goes at once', async () => {
+            fake();
+            const { ws, s } = await connected();
+            ws.phone({ type: 'phone_display', size: { w: 393, h: 852 } });
+            await settle();
+            ws.phone({ type: 'viewer_stats', mode: 'video', fps: 30, frames: 120, freezes: 0, worstFreezeMs: 0 });
+            // Still talking: nothing ends.
+            for (let i = 0; i < 6; i++) {
+                await vi.advanceTimersByTimeAsync(5_000);
+                ws.phone({ type: 'viewer_stats', mode: 'video', fps: 30, frames: 120 + i, freezes: 0, worstFreezeMs: 0 });
+            }
+            await settle();
+            expect(ws.terminated).toBe(false);
+            expect(phoneDisplays.current?.id).toBe(77);
+
+            // Frozen in the background, or killed with the socket left open behind the relay.
+            await vi.advanceTimersByTimeAsync(PHONE_SILENT_MS + 2_000);
+            await settle();
+            expect(ws.terminated).toBe(true);
+            expect(s.closed).toBe(true);
+            expect(phoneDisplays.current).toBeNull();
+            expect(h.state.vdCalls.at(-1)).toBe('screen-N 0x0');
+            // No pulses to a phone that is gone.
+            const sent = ws.out.length;
+            await vi.advanceTimersByTimeAsync(5_000);
+            expect(ws.out.length).toBe(sent);
+        });
+
+        it('a viewer that never reports (an older one) is not cut off for being quiet', async () => {
+            fake();
+            const { ws } = await connected();
+            ws.phone({ type: 'phone_display', size: { w: 393, h: 852 } });
+            await settle();
+            await vi.advanceTimersByTimeAsync(PHONE_SILENT_MS * 3);
+            await settle();
+            expect(ws.terminated).toBe(false);
+            expect(phoneDisplays.current?.id).toBe(77);
+            ws.phone({ type: 'leave' });
+            ws.emit('close');
+            await settle();
+            expect(phoneDisplays.current).toBeNull();
+        });
     });
 
     it('does not clamp a portrait phone display to the prior landscape fitted view box', async () => {

@@ -13,8 +13,9 @@
  * There is one at a time (the bridge keeps a fixed serial: macOS writes a
  * colour profile per display identity). A second phone asking for it takes
  * it over: the first goes back to what it showed before. It goes the moment
- * its phone turns the setting off or leaves; the Mac's windows on it come
- * back to where they were (the bridge does that).
+ * its phone turns the setting off or leaves (or goes silent), a few seconds
+ * after its socket drops; the Mac's windows on it come back to where they
+ * were (the bridge does that).
  */
 
 import type { VirtualDisplayInfo } from './iab-rtc-bridge';
@@ -54,10 +55,15 @@ export function parsePhoneSize(v: unknown): { w: number; h: number } | null {
 }
 
 /** How long a disconnected phone's virtual display stays warm so a quick
- *  reconnect (app switch, brief network drop) reuses it without tearing down
- *  and rebuilding a brand-new CGVirtualDisplay (~3–4s). Explicit turn-off or
- *  "Disconnect" (`leave`) removes it immediately via `hide()`. */
-export const PHONE_DISPLAY_RELEASE_MS = 5 * 60_000;
+ *  reconnect (the socket rebuilt, a brief network drop) reuses it without
+ *  tearing down and rebuilding a brand-new CGVirtualDisplay (~3–4s).
+ *  Explicit turn-off or "Disconnect" (`leave`) removes it immediately via
+ *  `hide()`. Seconds, never minutes: while it stands, the Mac's windows the
+ *  phone used (and the Dock, if the phone's pointer took it there) are on a
+ *  display no screen shows. Five minutes of it (0.4.1886) left a Mac whose
+ *  phone app was killed with no Dock and a browser that would not come
+ *  forward until Alma was quit (X: @WeekitAlex, 2026-12-09). */
+export const PHONE_DISPLAY_RELEASE_MS = 8_000;
 
 export class PhoneDisplays {
     private chain: Promise<unknown> = Promise.resolve();

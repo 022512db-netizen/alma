@@ -73,7 +73,8 @@
  *                  the moment the phone leaves.
  *                  {type:'frame_ack', frame}          // with ack=1: frame `frame` (its seq) is drawn
  *                  {type:'viewer_stats', mode, fps, frames, freezes, worstFreezeMs, frozenMs?}   // every few
- *                  seconds: what the viewer drew; freezes counts stills of 2 s and more (GET /api/screen-live/diag)
+ *                  seconds: what the viewer drew; freezes counts stills of 2 s and more (GET /api/screen-live/diag).
+ *                  A phone that sent one and then nothing for PHONE_SILENT_MS is taken for gone: its session ends.
  *                  {type:'rtc_start', relayOnly?, audio?, view?, quality?, codecs?} | {type:'rtc_answer', sdp} | {type:'rtc_ice', candidate} | {type:'rtc_stop'}
  *                  {type:'rtc_quality', view?, quality?, background?}   // while the video streams
  *                  view: {w, h} — device pixels the picture is shown in (zoom included): the
@@ -226,6 +227,17 @@ const ERROR_THROTTLE_MS = 2_000;
 /** The viewer hears the Mac is alive this often ({type:'pulse'}). */
 const PULSE_MS = 1_000;
 /**
+ * A phone that says how it is doing (`viewer_stats`, every 5 s on iOS and
+ * Android) and then says nothing for this long is gone: killed, frozen in
+ * the background, or off the network with the socket left open behind a
+ * relay. Its session ends as if the socket had closed, so nothing it held
+ * (the display at its shape with the Mac's windows on it, the privacy
+ * cover, keys held down, the hidden Dock) outlives it on the Mac
+ * (X: @WeekitAlex, 2026-12-09: the Dock gone and a browser that would not
+ * come forward until Alma was quit, after leaving the remote screen).
+ */
+export const PHONE_SILENT_MS = 20_000;
+/**
  * The native bridge sends its stats every 2 s while its video is connected;
  * none for this long means the bridge's session is wedged: drop it and let
  * the viewer start a new one (the JPEG carries the picture meanwhile).
@@ -375,6 +387,8 @@ const privacyScreen = new PrivacyScreen(nativeScreenPrivacy);
 const macChrome = new MacChromeControl();
 let macChromeRestore: ReturnType<typeof setTimeout> | null = null;
 const MAC_CHROME_RESTORE_MS = 20_000;
+/** …and at once (as soon as macOS takes it) when the phone left on purpose or went silent. */
+const MAC_CHROME_LEAVE_MS = 1_500;
 
 // ---- diagnostics (GET /api/screen-live/diag) ----
 const diagSessions = new Map<number, () => Record<string, unknown>>();
@@ -623,6 +637,8 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
     let viewer: Record<string, unknown> | null = null;
     let viewerFreezes = 0;
     let pulseTimer: NodeJS.Timeout | null = null;
+    /** When the phone was last heard from, once it has reported its stats (null: not watched for silence). */
+    let heardAt: number | null = null;
     let summaryAt = Date.now();
     let inputQueue: Promise<void> = Promise.resolve();
     let clipTimer: NodeJS.Timeout | null = null;
@@ -1601,6 +1617,9 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
     };
 
     const handleInput = (msg: Record<string, unknown>) => {
+        // Heard from (the socket or the video's data channel): a phone that
+        // reports its stats is watched for silence from then on.
+        if (!closed && (heardAt !== null || msg.type === 'viewer_stats')) heardAt = Date.now();
         if (msg.type === 'frame_ack' || msg.type === 'viewer_stats') {
             handleViewer(msg);
             return;
@@ -2311,6 +2330,18 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
             summaryAt = now;
             console.log(summary());
         }
+        // The phone went silent: it is gone, whatever the socket says.
+        if (heardAt !== null && now - heardAt > PHONE_SILENT_MS) {
+            console.warn(`[screen-live] the phone has said nothing for ${now - heardAt}ms: ending its session`);
+            noteDiag(`phone silent ${now - heardAt}ms, session ended`, diagId);
+            end(true);
+            try {
+                if (typeof ws.terminate === 'function') ws.terminate();
+                else ws.close(4000, 'phone silent');
+            } catch {
+                /* already closed */
+            }
+        }
     };
     pulseTimer = setInterval(pulse, PULSE_MS);
     loopLag.retain();
@@ -2353,8 +2384,16 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
         handleInput(msg);
     });
 
-    ws.on('close', () => {
+    /**
+     * The session ends: the socket closed, or (`gone`) the phone went
+     * silent and is taken for gone. Runs once.
+     */
+    const end = (gone = false) => {
+        if (closed) return;
         closed = true;
+        heardAt = null;
+        // Gone silent counts as having left: no socket is coming back for what it held.
+        if (gone) leaving = true;
         session.abort();
         if (pulseTimer) {
             clearInterval(pulseTimer);
@@ -2398,10 +2437,14 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
         heldKeys.clear();
         if (liveSockets === 0 && macChrome.changed) {
             if (macChromeRestore) clearTimeout(macChromeRestore);
-            macChromeRestore = setTimeout(() => {
-                macChromeRestore = null;
-                if (liveSockets === 0) void macChrome.restore().catch(e => console.warn('[screen-live] menu bar/Dock not restored', e));
-            }, MAC_CHROME_RESTORE_MS);
+            macChromeRestore = setTimeout(
+                () => {
+                    macChromeRestore = null;
+                    if (liveSockets === 0) void macChrome.restore().catch(e => console.warn('[screen-live] menu bar/Dock not restored', e));
+                },
+                // The page closed for good, or the phone is gone: no socket is coming back.
+                leaving ? MAC_CHROME_LEAVE_MS : MAC_CHROME_RESTORE_MS
+            );
             macChromeRestore.unref?.();
         }
         // Unlocked from the phone and the phone has gone: lock it again.
@@ -2409,9 +2452,12 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
         ownScreen?.close();
         if (powerSaveBlocker.isStarted(sleepBlocker)) powerSaveBlocker.stop(sleepBlocker);
         stopRtc('closed');
-        // Explicit "Disconnect" removes the phone's display immediately; an
-        // unplanned socket drop (app switch, network blip) keeps it warm for a
-        // few minutes so reconnecting reuses it with no rebuild flicker.
+        // Explicit "Disconnect", or a phone gone silent, removes the phone's
+        // display at once; an unplanned socket drop (a network blip, the
+        // socket rebuilt) keeps it a few seconds so reconnecting reuses it
+        // with no rebuild flicker. Never longer: while it stands the Mac's
+        // windows the phone used, and maybe its Dock, are on a display no
+        // one can see.
         phoneWant = null;
         phoneShown = null;
         if (leaving) void phoneDisplays.hide(phoneKey);
@@ -2419,5 +2465,6 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
         // A window it fitted goes back, unless the phone comes straight back for it.
         windowFits.release(phoneKey);
         void fs.unlink(tmpPath).catch(() => undefined);
-    });
+    };
+    ws.on('close', () => end());
 }
