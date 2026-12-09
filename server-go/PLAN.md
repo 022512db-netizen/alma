@@ -23510,3 +23510,18 @@ Next: NewRuntime from the server, the socket (accept, ping, writer) over JoinEve
 - Tests: TestParseClaudeSessionHead, TestClaudePastSessions, TestCodexPastSessions, TestPastChats, TestRuntimeArchivedCount, TestPastSessionsMirrorNode.
 
 Next: NewRuntime from the server with the /ws/herdr socket over JoinEvents.
+
+## G114: archiving a chat from the Go runtime (herdr)
+
+- `runtime_archive.go`: `KeepWorkspaceParams` (keep-workspace.ts), the
+  runtime's `keepWorkspace`, `ArchivePane` (index.ts archivePane: refusals
+  as RPCError not_found / unsupported_agent / no_agent_session /
+  unsupported; a sleeping chat's kept launch or launchOf; closing for 30s;
+  a failed close takes the chat off the list again) and `ForgetArchived`
+  (DELETE /api/herdr/archive/:id: a past session hidden for good).
+- Tests: keep-workspace.test.ts's cases, archiving with and without the
+  workspace's last tab, a failed close, a sleeping chat, forgetting a past
+  session; mirror lines from index.ts and keep-workspace.ts.
+
+Next: the archive routes (GET/PUT settings/POST/reopen/DELETE) over the Go
+runtime, then NewRuntime from the server with /ws/herdr over JoinEvents.
