@@ -3550,6 +3550,8 @@ export interface BoardHerdrHost {
     sessionFile(paneId: string): Promise<string | null>;
     /** The personal agent's main conversation (the follower of a board's chats), or null. */
     mainThread(): string | null;
+    /** Archives a chat (its tab closes; Past chats can open it again). */
+    archive?(paneId: string): Promise<unknown>;
 }
 
 export function boardHerdrHost(): BoardHerdrHost | null {
@@ -3568,6 +3570,7 @@ export function boardHerdrHost(): BoardHerdrHost | null {
         sessionFile: paneId => svc.sessionFileOf(paneId),
         call: (method, params, timeoutMs) => svc.call(method, params, timeoutMs),
         mainThread: () => options.mainThread?.() ?? null,
+        archive: paneId => svc.archivePane(paneId),
     };
 }
 

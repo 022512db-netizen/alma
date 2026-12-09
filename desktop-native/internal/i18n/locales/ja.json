@@ -2355,6 +2355,14 @@
                 "label": "完了にして次へ",
                 "description": "開いているスレッドを完了にして次を開きます。完了済みのスレッドでもう一度押すと元に戻します"
             },
+            "archiveConversation": {
+                "label": "会話をアーカイブ",
+                "description": "開いている会話をアーカイブします（エージェントのチャットも）。アーカイブ済みのスレッドでもう一度押すと元に戻します"
+            },
+            "deleteConversation": {
+                "label": "会話を削除",
+                "description": "開いている会話を削除します（スレッドは取り消せます。エージェントのチャットは先に確認します）"
+            },
             "newChatWithoutProject": {
                 "label": "プロジェクトなしで新規チャット",
                 "description": "既定のプロジェクトを使わずに新しいチャットを始めます"
@@ -6307,7 +6315,8 @@
             "forget": "リストから削除",
             "failed": "アーカイブできませんでした: {{error}}",
             "reopenFailed": "再度開けませんでした: {{error}}",
-            "noWorkspace": "その他"
+            "noWorkspace": "その他",
+            "cant": "このチャットはアーカイブできません"
         },
         "menu": {
             "archive": "アーカイブ",
@@ -6842,6 +6851,7 @@
         "parallelFewer": "減らす",
         "parallelMore": "増やす",
         "follow": "パーソナルエージェントが追跡",
+        "archiveDone": "完了したカードのチャットをアーカイブ",
         "deleteBoard": "ボードを削除",
         "deleteBoardTitle": "「{{name}}」を削除しますか？",
         "deleteBoardDesc": "カードも削除されます。チャットは残ります。",

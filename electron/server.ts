@@ -9455,6 +9455,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         const boards = new BoardService({
             file: path.join(app?.getPath ? app.getPath('userData') : process.cwd(), 'boards.json'),
             herdr: boardHerdrHost,
+            nameCard: details => this.nameBoardCard(details),
             changed: boardId => this.broadcastThreadSync('board_changed', boardId ? { boardId } : {}),
         });
         registerBoardRoutes(this.app, boards);
@@ -25445,6 +25446,24 @@ English only. Match the storage format. No quotes around output.`,
             console.error('Error reading cached tool group summary:', error);
             res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
         }
+    }
+
+    /** A board card's title from its details, by the tool model (null when there is none or it fails): a card added with only details. */
+    private async nameBoardCard(details: string): Promise<string | null> {
+        const tool = await getEffectiveToolModel();
+        const parsed = tool.model ? parseModelString(tool.model) : null;
+        if (!parsed) return null;
+        const aiModel = await getAIModelByProviderId(parsed.providerId, parsed.modelId);
+        if (!aiModel) return null;
+        const result = await generateText({
+            model: aiModel,
+            instructions: `You name tasks on a kanban board. Given what the task is, answer with a short title for its card (3-8 words) that says what is to be done.
+The title MUST be in the same language as the task.
+Do NOT use quotes around the title. Do NOT include any explanation, just output the title.`,
+            messages: [{ role: 'user', content: `${details.slice(0, 2000)}${titleLanguageHint([details])}` }],
+        });
+        const title = unquoteTitle(result.text).trim();
+        return title || null;
     }
 
     // Generate a concise title for a thread based on conversation content

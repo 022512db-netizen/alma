@@ -38,6 +38,8 @@ export interface Board {
     pause?: string;
     /** The personal agent follows the chats this board starts. */
     follow: boolean;
+    /** A card moved to Done (accepted) has its chat archived: its tab closes, and it waits in Past chats. */
+    archiveDone?: boolean;
     createdAt: string;
     updatedAt: string;
 }
@@ -52,7 +54,7 @@ export interface CardChat {
 /** One thing that happened to a card: `alma board card` shows them, so its chat can find its way back. */
 export interface CardEvent {
     at: string;
-    /** created | moved | started | sent | attached | detached | error */
+    /** created | moved | started | sent | attached | detached | archived | error */
     event: string;
     from?: Column;
     to?: Column;
@@ -125,6 +127,9 @@ const GONE_TICKS = 2;
 const TICK_MS = 10_000;
 const REPLY_MAX = 1_500;
 const TITLE_MAX = 200;
+/** A card named from its details: the tool model gets this long, and their first line is clipped to NAME_FALLBACK_MAX. */
+const NAME_TIMEOUT_MS = 20_000;
+const NAME_FALLBACK_MAX = 60;
 const HISTORY_MAX = 40;
 const MODEL_MAX = 100;
 
@@ -375,6 +380,8 @@ export interface BoardServiceOptions {
      */
     attachmentsDir?: string | null;
     herdr: () => BoardHerdrHost | null;
+    /** Names a card from its details (the tool model), or null; a card added with no title gets it. */
+    nameCard?: (details: string) => Promise<string | null>;
     /** A board (or, with no id, the list) changed: clients refetch. */
     changed: (boardId?: string) => void;
     now?: () => number;
@@ -569,6 +576,10 @@ export class BoardService {
             if (typeof input.follow !== 'boolean') throw new BoardError(400, 'bad_request', 'follow is true or false');
             board.follow = input.follow;
         }
+        if (input.archiveDone !== undefined) {
+            if (typeof input.archiveDone !== 'boolean') throw new BoardError(400, 'bad_request', 'archiveDone is true or false');
+            board.archiveDone = input.archiveDone;
+        }
         if (input.pause !== undefined && input.pause !== null) {
             if (typeof input.pause !== 'string') throw new BoardError(400, 'bad_request', 'pause is hours like "14:00-18:00, 20:00-02:00"');
             const ranges = parsePause(input.pause);
@@ -594,15 +605,18 @@ export class BoardService {
 
     async addCard(boardIdOrName: string, input: Record<string, unknown>, from?: { threadId?: string }): Promise<{ card: CardView; error?: string }> {
         const board = this.findBoard(boardIdOrName);
-        const title = text(input.title, 'title', TITLE_MAX)?.trim();
-        if (!title) throw new BoardError(400, 'bad_request', 'a card needs a title');
+        let title = text(input.title, 'title', TITLE_MAX)?.trim();
+        const details = text(input.body, 'body') ?? '';
+        // Only details: the card is named from them (Discord: edc).
+        if (!title && details.trim()) title = await this.nameCard(details);
+        if (!title) throw new BoardError(400, 'bad_request', 'a card needs a title, or details to name it from');
         const column = columnOf(input.column) ?? 'todo';
         const at = nowIso();
         const card: Card = {
             id: newId('c'),
             boardId: board.id,
             title,
-            body: text(input.body, 'body') ?? '',
+            body: details,
             column: column === 'doing' ? 'todo' : column,
             order: this.cardsOf(board.id, column === 'doing' ? 'todo' : column).length,
             createdAt: at,
@@ -621,6 +635,24 @@ export class BoardService {
         const error = column === 'doing' ? await this.startCard(card, {}, from) : undefined;
         if (!error) void this.autoRun(board.id);
         return { card: this.card(card.id), ...(error ? { error } : {}) };
+    }
+
+    /** A title for a card given only details: the tool model's (options.nameCard), else their first line. */
+    private async nameCard(details: string): Promise<string> {
+        const line = details.trim().split('\n')[0].trim();
+        const first = line.length > NAME_FALLBACK_MAX ? `${line.slice(0, NAME_FALLBACK_MAX - 1).trimEnd()}…` : line;
+        if (!this.options.nameCard) return first;
+        try {
+            const named = await Promise.race([
+                this.options.nameCard(details),
+                new Promise<null>(r => setTimeout(() => r(null), NAME_TIMEOUT_MS).unref?.()),
+            ]);
+            const t = named?.replace(/\s+/g, ' ').trim();
+            return t && t.length <= TITLE_MAX ? t : first;
+        } catch (err) {
+            console.warn('[Board] naming a card:', err instanceof Error ? err.message : err);
+            return first;
+        }
     }
 
     async updateCard(id: string, input: Record<string, unknown>, from?: { threadId?: string }): Promise<{ card: CardView; error?: string }> {
@@ -659,8 +691,27 @@ export class BoardService {
             this.save();
             this.options.changed(card.boardId);
         }
+        if (column === 'done' && was !== 'done') void this.archiveChat(card);
         void this.autoRun(card.boardId);
         return { card: this.card(card.id), ...(error ? { error } : {}) };
+    }
+
+    /** On a board that archives accepted cards' chats: archives this card's chat, unless it is working on something else again. */
+    private async archiveChat(card: Card): Promise<void> {
+        const board = this.boards.find(b => b.id === card.boardId);
+        const paneId = card.chat?.paneId;
+        const host = this.options.herdr();
+        if (!board?.archiveDone || !paneId || !host?.archive) return;
+        // The same chat carrying on another card stays open.
+        if (this.cards.some(c => c !== card && c.chat?.paneId === paneId && c.column !== 'done')) return;
+        try {
+            await host.archive(paneId);
+            this.log(card, { event: 'archived', paneId });
+        } catch (err) {
+            this.log(card, { event: 'error', note: `archiving its chat: ${err instanceof Error ? err.message : String(err)}` });
+        }
+        this.save();
+        this.options.changed(card.boardId);
     }
 
     deleteCard(id: string): void {

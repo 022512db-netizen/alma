@@ -2395,6 +2395,14 @@
                 "label": "Mark Done and Next",
                 "description": "Mark the open thread Done and open the next one; again on a Done thread puts it back"
             },
+            "archiveConversation": {
+                "label": "Archive Conversation",
+                "description": "Archive the open conversation, an agent chat too; again on an archived thread brings it back"
+            },
+            "deleteConversation": {
+                "label": "Delete Conversation",
+                "description": "Delete the open conversation (Undo brings a thread back; an agent chat asks first)"
+            },
             "newChatWithoutProject": {
                 "label": "New Chat Without Project",
                 "description": "Start a new chat with no project, whatever the default is"
@@ -6371,7 +6379,8 @@
             "forget": "Remove from list",
             "failed": "Couldn't archive it: {{error}}",
             "reopenFailed": "Couldn't open it again: {{error}}",
-            "noWorkspace": "Other"
+            "noWorkspace": "Other",
+            "cant": "This chat can't be archived"
         },
         "menu": {
             "archive": "Archive",
@@ -6915,6 +6924,7 @@
         "parallelFewer": "Fewer",
         "parallelMore": "More",
         "follow": "Personal agent follows",
+        "archiveDone": "Archive a card's chat once it's done",
         "deleteBoard": "Delete board",
         "deleteBoardTitle": "Delete “{{name}}”?",
         "deleteBoardDesc": "Its cards go too. Their chats stay open.",

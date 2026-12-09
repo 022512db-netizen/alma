@@ -22,6 +22,7 @@ function fakeHerdr() {
     let n = 0;
     let fail: string | null = null;
     const replies = new Map<string, string>();
+    const archived: string[] = [];
     const host: BoardHerdrHost = {
         online: () => true,
         ensureOnline: async () => true,
@@ -44,6 +45,10 @@ function fakeHerdr() {
         },
         lastReply: async pane => replies.get(pane) ?? null,
         mainThread: () => 'main-thread',
+        archive: async pane => {
+            archived.push(pane);
+            panes.splice(panes.findIndex(p => p.pane_id === pane), 1);
+        },
     };
     const status = (pane: string, to: string) => {
         const p = panes.find(x => x.pane_id === pane)!;
@@ -57,6 +62,7 @@ function fakeHerdr() {
         started,
         status,
         replies,
+        archived,
         failWith: (m: string | null) => (fail = m),
     };
 }
@@ -329,6 +335,55 @@ describe('BoardService', () => {
         expect(got.chat!.paneId).toBe('w1:p2');
         expect(userPart(herdr.started.at(-1).text)).toBe('T\n\nAnd docs.');
         expect(herdr.started.at(-1).text).toContain(`alma board move ${card.id} review`);
+    });
+
+    it('a card added with only details is named from them: the tool model, else their first line (Discord: edc)', async () => {
+        const b = board();
+        await expect(svc.addCard(b.id, { title: '  ' })).rejects.toThrow(/title/);
+        const first = (await svc.addCard(b.id, { body: '修一下登录页的按钮颜色\n深色模式下看不清' })).card;
+        expect(first.title).toBe('修一下登录页的按钮颜色');
+        expect(first.body).toBe('修一下登录页的按钮颜色\n深色模式下看不清');
+        const asked: string[] = [];
+        const named = new BoardService({
+            file: null,
+            herdr: () => herdr.host,
+            changed: () => {},
+            nameCard: async d => {
+                asked.push(d);
+                return '"Fix login button contrast"';
+            },
+        });
+        const nb = named.createBoard({ name: 'N', workspace: 'alma', parallel: 0 });
+        expect((await named.addCard(nb.id, { body: 'the login button is unreadable in dark mode' })).card.title).toBe('"Fix login button contrast"');
+        expect(asked).toEqual(['the login button is unreadable in dark mode']);
+        // A title given is kept; the model is not asked.
+        expect((await named.addCard(nb.id, { title: 'Mine', body: 'x' })).card.title).toBe('Mine');
+        expect(asked).toHaveLength(1);
+        const failing = new BoardService({ file: null, herdr: () => herdr.host, changed: () => {}, nameCard: async () => { throw new Error('no model'); } });
+        const fb = failing.createBoard({ name: 'F', workspace: 'alma', parallel: 0 });
+        expect((await failing.addCard(fb.id, { body: 'x'.repeat(100) })).card.title).toBe(`${'x'.repeat(59)}…`);
+    });
+
+    it('a board set to archive accepted chats archives a card’s chat when it reaches Done, once (Discord: edc)', async () => {
+        const b = board({ archiveDone: true });
+        const card = (await svc.addCard(b.id, { title: 'T', column: 'doing' })).card;
+        herdr.status('w1:p1', 'done');
+        await vi.advanceTimersByTimeAsync(SETTLE_MS + 10);
+        await svc.updateCard(card.id, { column: 'done' });
+        await vi.advanceTimersByTimeAsync(0);
+        expect(herdr.archived).toEqual(['w1:p1']);
+        expect(svc.card(card.id).history!.at(-1)).toMatchObject({ event: 'archived', paneId: 'w1:p1' });
+        await svc.updateCard(card.id, { index: 0 });
+        await vi.advanceTimersByTimeAsync(0);
+        expect(herdr.archived).toEqual(['w1:p1']);
+        // Off (the default), an accepted card's chat stays open.
+        const plain = board({ name: 'Other' });
+        const c2 = (await svc.addCard(plain.id, { title: 'U', column: 'doing' })).card;
+        await svc.updateCard(c2.id, { column: 'done' });
+        await vi.advanceTimersByTimeAsync(0);
+        expect(herdr.archived).toEqual(['w1:p1']);
+        expect(() => svc.updateBoard(b.id, { archiveDone: 'yes' })).toThrow(/archiveDone/);
+        expect(svc.updateBoard(b.id, { archiveDone: false }).archiveDone).toBe(false);
     });
 
     it('a followed board hands its chats to the main conversation; a CLI caller’s own thread wins', async () => {

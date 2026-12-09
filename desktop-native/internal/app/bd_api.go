@@ -39,18 +39,19 @@ type bdCounts struct {
 }
 
 type bdBoard struct {
-	ID        string   `json:"id"`
-	Name      string   `json:"name"`
-	Workspace string   `json:"workspace"`
-	Cwd       string   `json:"cwd"`
-	Agent     string   `json:"agent"`
-	Model     string   `json:"model"`
-	Parallel  int      `json:"parallel"`
-	Pause     string   `json:"pause"` // hours auto-run starts nothing, "14:00-18:00, 20:00-02:00"
-	Follow    bool     `json:"follow"`
-	Counts    bdCounts `json:"counts"`
-	CreatedAt string   `json:"createdAt"`
-	UpdatedAt string   `json:"updatedAt"`
+	ID          string   `json:"id"`
+	Name        string   `json:"name"`
+	Workspace   string   `json:"workspace"`
+	Cwd         string   `json:"cwd"`
+	Agent       string   `json:"agent"`
+	Model       string   `json:"model"`
+	Parallel    int      `json:"parallel"`
+	Pause       string   `json:"pause"` // hours auto-run starts nothing, "14:00-18:00, 20:00-02:00"
+	Follow      bool     `json:"follow"`
+	ArchiveDone bool     `json:"archiveDone"` // a card moved to Done has its chat archived
+	Counts      bdCounts `json:"counts"`
+	CreatedAt   string   `json:"createdAt"`
+	UpdatedAt   string   `json:"updatedAt"`
 }
 
 type bdChat struct {
@@ -94,6 +95,7 @@ type bdForm struct {
 	parallel                 int
 	pause                    string // bdBoard.Pause
 	follow                   bool
+	archiveDone              bool // bdBoard.ArchiveDone
 	adv                      bool // Advanced unfolded
 	busy                     bool
 	err                      string

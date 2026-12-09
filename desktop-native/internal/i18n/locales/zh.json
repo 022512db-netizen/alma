@@ -2394,6 +2394,14 @@
                 "label": "标记完成并前往下一个对话",
                 "description": "将当前对话标记为完成并打开下一个；对已完成的对话再按一次则恢复"
             },
+            "archiveConversation": {
+                "label": "归档对话",
+                "description": "归档当前打开的对话（智能体对话也可以）；对已归档的对话再按一次则恢复"
+            },
+            "deleteConversation": {
+                "label": "删除对话",
+                "description": "删除当前打开的对话（对话可撤销；智能体对话会先确认）"
+            },
             "newChatWithoutProject": {
                 "label": "新建无项目对话",
                 "description": "新建一个不带项目的对话，不使用默认项目"
@@ -6357,7 +6365,8 @@
             "forget": "从列表中移除",
             "failed": "无法归档：{{error}}",
             "reopenFailed": "无法重新打开：{{error}}",
-            "noWorkspace": "其他"
+            "noWorkspace": "其他",
+            "cant": "这个对话不能归档"
         },
         "menu": {
             "archive": "归档",
@@ -6892,6 +6901,7 @@
         "parallelFewer": "减少",
         "parallelMore": "增加",
         "follow": "个人智能体跟进",
+        "archiveDone": "验收后归档卡片的对话",
         "deleteBoard": "删除看板",
         "deleteBoardTitle": "删除“{{name}}”？",
         "deleteBoardDesc": "它的卡片也会删除，对话会保留。",

@@ -70,6 +70,8 @@ var kbSConfigs = []kbSConfig{
 	{"sideChat", "sideChat", "Side Chat", "Ask a side question with the open thread's context, in a pane beside it", "Cmd+Alt+S", "Ctrl+Alt+S"},
 	{"runAction", "runAction", "Run Action", "Run the open project's last action again in the dock's terminal", "Cmd+Shift+R", "Ctrl+Shift+R"},
 	{"settleThread", "settleThread", "Mark Done and Next", "Mark the open thread Done and open the next one; again on a Done thread puts it back", "Cmd+Shift+S", "Ctrl+Shift+S"},
+	{"archiveConversation", "archiveConversation", "Archive Conversation", "Archive the open conversation, an agent chat too; again on an archived thread brings it back", "Cmd+Shift+Backspace", "Ctrl+Shift+Backspace"},
+	{"deleteConversation", "deleteConversation", "Delete Conversation", "Delete the open conversation (Undo brings a thread back; an agent chat asks first)", "Cmd+Alt+Backspace", "Ctrl+Alt+Backspace"},
 }
 
 // unassignable is whether the binding can be left with no keys: every

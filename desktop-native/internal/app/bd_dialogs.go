@@ -99,7 +99,7 @@ func (a *App) bdOpenSettings() {
 	if bd == nil {
 		return
 	}
-	st.form = bdForm{name: bd.Name, place: bdPlaceOf(bd.Workspace, bd.Cwd), agent: bd.Agent, model: bd.Model, parallel: bd.Parallel, pause: bd.Pause, follow: bd.Follow}
+	st.form = bdForm{name: bd.Name, place: bdPlaceOf(bd.Workspace, bd.Cwd), agent: bd.Agent, model: bd.Model, parallel: bd.Parallel, pause: bd.Pause, follow: bd.Follow, archiveDone: bd.ArchiveDone}
 	st.settings, st.newBoard = true, false
 }
 
@@ -122,7 +122,7 @@ func (a *App) bdBoardDialog(c *ui.Context, p *theme.Palette) {
 		}
 		ws, cwd := bdPlace(f.place)
 		model := strings.TrimSpace(f.model)
-		body := map[string]any{"name": name, "workspace": ws, "cwd": cwd, "agent": f.agent, "model": model, "parallel": f.parallel, "pause": strings.TrimSpace(f.pause), "follow": f.follow}
+		body := map[string]any{"name": name, "workspace": ws, "cwd": cwd, "agent": f.agent, "model": model, "parallel": f.parallel, "pause": strings.TrimSpace(f.pause), "follow": f.follow, "archiveDone": f.archiveDone}
 		f.busy, f.err = true, ""
 		if creating {
 			delete(body, "workspace")
@@ -215,6 +215,14 @@ func (a *App) bdBoardDialog(c *ui.Context, p *theme.Palette) {
 					ui.Text(c, label).Grow(1).MinWidth(0).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).TextAlign(ui.Start)
 					if cmpSwitch(c, p, label, f.follow, false) {
 						f.follow = !f.follow
+					}
+				})
+				// Accepted cards' chats leave the sidebar for Past chats (Discord: edc).
+				ui.Row(c.Key("bd-archive-done")).FillWidth().Gap(9.75).AlignItems(ui.Center).Children(func() {
+					label := i18n.T("board.archiveDone", "Archive a card's chat once it's done")
+					ui.Text(c, label).Grow(1).MinWidth(0).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).TextAlign(ui.Start)
+					if cmpSwitch(c, p, label, f.archiveDone, false) {
+						f.archiveDone = !f.archiveDone
 					}
 				})
 			})

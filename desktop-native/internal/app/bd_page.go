@@ -505,7 +505,9 @@ func (a *App) bdAddCard(c *ui.Context, p *theme.Palette) {
 			ui.Icon(c, bdIPlus).Size(13, 13).TextColor(fg)
 			ui.Text(c, label).FontSize(textSm).LineHeight(lhSm).TextColor(fg).NoWrap()
 		})
-		if b.Clicked() {
+		// N opens it from anywhere on the board (as Trello), when nothing
+		// is being typed into and no dialog is up (Discord: edc).
+		if b.Clicked() || (!c.TextFocused() && !a.pal.open && !st.newBoard && !st.settings && !st.switcher && st.detail == "" && c.Shortcut(0, ui.KeyN)) {
 			st.adding = true
 			*f = bdForm{}
 		}
@@ -518,10 +520,15 @@ func (a *App) bdAddCard(c *ui.Context, p *theme.Palette) {
 	}
 	submit := func() {
 		title := strings.TrimSpace(f.name)
-		if title == "" || f.busy || f.uploading() {
+		if !bdCanAdd(f) {
 			return
 		}
-		body := map[string]any{"title": title}
+		// No title, only details: the server names the card from them
+		// (its tool model, else their first line).
+		body := map[string]any{}
+		if title != "" {
+			body["title"] = title
+		}
 		if ids := f.staged(); len(ids) > 0 {
 			body["attach"] = ids
 		}
@@ -571,7 +578,16 @@ func (a *App) bdAddCard(c *ui.Context, p *theme.Palette) {
 		if in.Submitted() {
 			submit()
 		}
-		g3Textarea(c.Key("bd-add-body"), p, &f.body, i18n.T("board.cardBody", "Details"), 6).OnPaste(paste)
+		ta := g3Textarea(c.Key("bd-add-body"), p, &f.body, i18n.T("board.cardBody", "Details"), 6)
+		ta.OnPaste(paste)
+		ta.OnTextKey(func(k ui.TextKey) bool { // Cmd/Ctrl+Enter adds it
+			if k.Key == ui.KeyEnter && (k.Mods&ui.Cmd != 0 || k.Mods&ui.Ctrl != 0) {
+				f.body = k.Text()
+				submit()
+				return true
+			}
+			return false
+		})
 		a.bdComposerFiles(c, p, f)
 		a.bdAdvanced(c, p, "bd-add-adv", &f.adv, func() {
 			a.bdPlaceField(c, p, "bd-add-place", f, true)
@@ -583,7 +599,7 @@ func (a *App) bdAddCard(c *ui.Context, p *theme.Palette) {
 		}
 		ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
 			if g4Btn(c.Key("bd-add-ok"), p, g4B{v: g4Primary, sm: true, label: i18n.T("board.addCard", "Add card"), spin: f.busy,
-				disabled: strings.TrimSpace(f.name) == "" || f.busy || f.uploading()}).Clicked() {
+				disabled: !bdCanAdd(f)}).Clicked() {
 				submit()
 			}
 			if g4Btn(c.Key("bd-add-cancel"), p, g4B{v: g4Ghost, sm: true, label: i18n.T("common.cancel", "Cancel")}).Clicked() {
@@ -596,6 +612,12 @@ func (a *App) bdAddCard(c *ui.Context, p *theme.Palette) {
 			}
 		})
 	})
+}
+
+// bdCanAdd is whether the composer can add its card: a title, or details
+// for the server to name it from, and no file still going up.
+func bdCanAdd(f *bdForm) bool {
+	return (strings.TrimSpace(f.name) != "" || strings.TrimSpace(f.body) != "") && !f.busy && !f.uploading()
 }
 
 // ---- form pieces ----

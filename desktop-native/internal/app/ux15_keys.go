@@ -126,6 +126,12 @@ func (a *App) ux15Shortcuts(c *ui.Context) {
 	if !a.pal.open && a.current != "" && a.palKey(c, "settleThread") {
 		a.ux17Settle() // ux17_settle.go
 	}
+	if !a.pal.open && a.palKey(c, "archiveConversation") {
+		a.convArchiveKey() // ux_convkeys.go
+	}
+	if !a.pal.open && a.palKey(c, "deleteConversation") {
+		a.convDeleteKey()
+	}
 	if !a.pal.open && a.current != "" && a.palKey(c, "copyThreadReference") {
 		a.ux17CopyThreadRef(c) // ux17_threadref.go
 	}
