@@ -521,6 +521,27 @@ func (c *CoreClaude) AgentOf(t *jsonx.Object) string {
 	return c.agentOf(t)
 }
 
+// AgentUnderShell is agentUnderShell: the agent process nearest below a
+// terminal's shell, from the last process list; ok false for none.
+func (c *CoreClaude) AgentUnderShell(t *jsonx.Object) (pid int, argv []string, ok bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	u := c.agentUnderShell(t)
+	if u == nil {
+		return 0, nil, false
+	}
+	return u.pid, u.argv, true
+}
+
+// ProcessStart is processes.get(pid)?.start: when process pid started, from
+// the last process list.
+func (c *CoreClaude) ProcessStart(pid int) (float64, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	p, ok := c.procs.By[pid]
+	return p.Start, ok
+}
+
 func (c *CoreClaude) agentOf(t *jsonx.Object) string {
 	known := CoreAgentOf(t)
 	// Another machine's pids are not in this one's process list.

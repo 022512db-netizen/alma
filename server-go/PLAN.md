@@ -22869,3 +22869,25 @@ Alma can't install here is refused as `unsupported`), and Claude Code's
 download size from its release manifest. Checks: `TestAgentSetup*` port
 agent-setup.test.ts with a fake installer and lookup; `TestClaudeSize`
 against a local server; a mirror check against agent-setup.ts.
+
+## G75: pi, omp and Codex session finding in Go (herdr)
+
+core-source.ts `findSessions` and `sessionOf` in
+`internal/herdr/coresessions.go` (`CoreSessions`), with what they keep
+between looks: when each pi pane was first seen, when each pi process began
+(the process list, else `ps -o etime=`, PowerShell's milliseconds on
+Windows; a peer still being asked about is waited on), the `/new` a pi's
+screen shows (read at most every 2 s; the session it left goes), the
+session it was in before (`piPrev`, given back when a label was taken
+during a peer's boot), the session Alma started a pi or omp on
+(`Launched`, `LaunchedPiSession`, kept while that pi is up in the pane),
+which pane holds which pi session, and the session alma-live.ts reported
+for a pid (`pi-ext:<pid>`). Codex goes to the Codex finder (a label not
+found by `codex-3` is looked for again; threads other terminals show are
+held), and each other machine is matched with its own processes and files
+(`SessionMachine`: Codex, pi, Claude, Antigravity). The labels found are
+put on the terminals as hc's `terminal.label` does. Checks:
+`TestCoreSessionsGolden` against coresessions.golden.test.ts (12 cases run
+through HerdrCoreSource with a fake hc, Codex finder, machines, clock,
+process.kill and `ps`/PowerShell); `TestLaunchedPiSession`; a mirror check
+against core-source.ts.

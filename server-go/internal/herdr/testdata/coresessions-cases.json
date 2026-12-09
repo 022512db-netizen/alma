@@ -1,0 +1,1825 @@
+{
+ "cases": [
+  {
+   "name": "a pi alone takes the session it began, then a later one",
+   "files": {
+    ".pi/agent/sessions/--w-proj--/2001-09-09T01-46-51-000Z_a1.jsonl": "{\"type\":\"session\"}\n"
+   },
+   "mtimes": {
+    ".pi/agent/sessions/--w-proj--/2001-09-09T01-46-51-000Z_a1.jsonl": 1000000015
+   },
+   "steps": [
+    {
+     "now": 1000000020000,
+     "ps": [
+      [
+       100,
+       1,
+       1000000010000,
+       "pi",
+       [
+        "pi"
+       ]
+      ]
+     ],
+     "terminals": [
+      {
+       "address": "t1",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "pi"
+        ],
+        "cwd": "/w/proj"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000025000,
+     "terminals": [
+      {
+       "address": "t1",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "pi"
+        ],
+        "cwd": "/w/proj"
+       },
+       "labels": {
+        "alma.session": "pi:id:a1"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000040000,
+     "files": {
+      ".pi/agent/sessions/--w-proj--/2001-09-09T01-47-10-000Z_b2.jsonl": "{\"type\":\"session\"}\n"
+     },
+     "mtimes": {
+      ".pi/agent/sessions/--w-proj--/2001-09-09T01-47-10-000Z_b2.jsonl": 1000000035
+     },
+     "terminals": [
+      {
+       "address": "t1",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "pi"
+        ],
+        "cwd": "/w/proj"
+       },
+       "labels": {
+        "alma.session": "pi:id:a1"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000045000,
+     "terminals": [
+      {
+       "address": "t1",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "pi"
+        ],
+        "cwd": "/w/proj"
+       },
+       "labels": {
+        "alma.session": "pi:id:b2"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000050000,
+     "terminals": []
+    }
+   ]
+  },
+  {
+   "name": "a pi run anew drops the label an earlier one left",
+   "files": {
+    ".pi/agent/sessions/--w-proj--/2001-09-09T01-46-45-000Z_old.jsonl": "{\"type\":\"session\"}\n"
+   },
+   "mtimes": {
+    ".pi/agent/sessions/--w-proj--/2001-09-09T01-46-45-000Z_old.jsonl": 1000000006
+   },
+   "steps": [
+    {
+     "now": 1000000100000,
+     "ps": [
+      [
+       100,
+       1,
+       1000000090000,
+       "pi",
+       [
+        "pi"
+       ]
+      ]
+     ],
+     "terminals": [
+      {
+       "address": "t1",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "pi"
+        ],
+        "cwd": "/w/proj"
+       },
+       "labels": {
+        "alma.session": "pi:id:old"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000120000,
+     "files": {
+      ".pi/agent/sessions/--w-proj--/2001-09-09T01-48-15-000Z_new.jsonl": "{\"type\":\"session\"}\n"
+     },
+     "mtimes": {
+      ".pi/agent/sessions/--w-proj--/2001-09-09T01-48-15-000Z_new.jsonl": 1000000110
+     },
+     "terminals": [
+      {
+       "address": "t1",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "pi"
+        ],
+        "cwd": "/w/proj"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000130000,
+     "ps": [
+      [
+       101,
+       1,
+       1000000125000,
+       "pi",
+       [
+        "pi",
+        "-c"
+       ]
+      ]
+     ],
+     "terminals": [
+      {
+       "address": "t1",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 101,
+        "argv": [
+         "pi",
+         "-c"
+        ],
+        "cwd": "/w/proj"
+       },
+       "labels": {
+        "alma.session": "pi:id:old"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "two pis in a folder: each its own, a stolen one given back",
+   "files": {
+    ".pi/agent/sessions/--w-proj--/2001-09-09T01-46-51-000Z_s1.jsonl": "{\"type\":\"session\"}\n",
+    ".pi/agent/sessions/--w-proj--/2001-09-09T01-47-31-000Z_s2.jsonl": "{\"type\":\"session\"}\n"
+   },
+   "mtimes": {
+    ".pi/agent/sessions/--w-proj--/2001-09-09T01-46-51-000Z_s1.jsonl": 1000000020,
+    ".pi/agent/sessions/--w-proj--/2001-09-09T01-47-31-000Z_s2.jsonl": 1000000060
+   },
+   "steps": [
+    {
+     "now": 1000000070000,
+     "ps": [
+      [
+       100,
+       1,
+       1000000010000,
+       "pi",
+       [
+        "pi"
+       ]
+      ],
+      [
+       200,
+       1,
+       1000000050000,
+       "pi",
+       [
+        "pi"
+       ]
+      ]
+     ],
+     "terminals": [
+      {
+       "address": "p1",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "pi"
+        ],
+        "cwd": "/w/proj"
+       }
+      },
+      {
+       "address": "p2",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 200,
+        "argv": [
+         "pi"
+        ],
+        "cwd": "/w/proj"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000075000,
+     "terminals": [
+      {
+       "address": "p1",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "pi"
+        ],
+        "cwd": "/w/proj"
+       },
+       "labels": {
+        "alma.session": "pi:id:s2"
+       }
+      },
+      {
+       "address": "p2",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 200,
+        "argv": [
+         "pi"
+        ],
+        "cwd": "/w/proj"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000080000,
+     "terminals": [
+      {
+       "address": "p1",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "pi"
+        ],
+        "cwd": "/w/proj"
+       },
+       "labels": {
+        "alma.session": "pi:id:s1"
+       }
+      },
+      {
+       "address": "p2",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 200,
+        "argv": [
+         "pi"
+        ],
+        "cwd": "/w/proj"
+       },
+       "labels": {
+        "alma.session": "pi:id:s2"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000200000,
+     "files": {
+      ".pi/agent/sessions/--w-proj--/2001-09-09T01-49-50-000Z_s3.jsonl": "{\"type\":\"session\"}\n"
+     },
+     "mtimes": {
+      ".pi/agent/sessions/--w-proj--/2001-09-09T01-49-50-000Z_s3.jsonl": 1000000195
+     },
+     "terminals": [
+      {
+       "address": "p1",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "pi"
+        ],
+        "cwd": "/w/proj"
+       },
+       "labels": {
+        "alma.session": "pi:id:s1"
+       }
+      },
+      {
+       "address": "p2",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 200,
+        "argv": [
+         "pi"
+        ],
+        "cwd": "/w/proj"
+       },
+       "labels": {
+        "alma.session": "pi:id:s2"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a peer whose start is being asked for is waited on",
+   "files": {
+    ".pi/agent/sessions/--w-proj--/2001-09-09T01-46-51-000Z_s1.jsonl": "{\"type\":\"session\"}\n",
+    ".pi/agent/sessions/--w-proj--/2001-09-09T01-47-21-000Z_s2.jsonl": "{\"type\":\"session\"}\n"
+   },
+   "mtimes": {
+    ".pi/agent/sessions/--w-proj--/2001-09-09T01-46-51-000Z_s1.jsonl": 1000000020,
+    ".pi/agent/sessions/--w-proj--/2001-09-09T01-47-21-000Z_s2.jsonl": 1000000050
+   },
+   "steps": [
+    {
+     "now": 1000000060000,
+     "ps": [
+      [
+       100,
+       1,
+       1000000010000,
+       "pi",
+       [
+        "pi"
+       ]
+      ]
+     ],
+     "terminals": [
+      {
+       "address": "p1",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "pi"
+        ],
+        "cwd": "/w/proj"
+       },
+       "labels": {
+        "alma.session": "pi:id:s2"
+       }
+      },
+      {
+       "address": "p2",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 300,
+        "argv": [
+         "pi"
+        ],
+        "cwd": "/w/proj"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000061000,
+     "ages": [
+      [
+       "00:21\n",
+       false
+      ]
+     ],
+     "terminals": [
+      {
+       "address": "p1",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "pi"
+        ],
+        "cwd": "/w/proj"
+       },
+       "labels": {
+        "alma.session": "pi:id:s2"
+       }
+      },
+      {
+       "address": "p2",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 300,
+        "argv": [
+         "pi"
+        ],
+        "cwd": "/w/proj"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000062000,
+     "terminals": [
+      {
+       "address": "p1",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "pi"
+        ],
+        "cwd": "/w/proj"
+       },
+       "labels": {
+        "alma.session": "pi:id:s2"
+       }
+      },
+      {
+       "address": "p2",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 300,
+        "argv": [
+         "pi"
+        ],
+        "cwd": "/w/proj"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000063000,
+     "ages": [
+      [
+       "",
+       true
+      ]
+     ],
+     "terminals": [
+      {
+       "address": "p1",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "pi"
+        ],
+        "cwd": "/w/proj"
+       },
+       "labels": {
+        "alma.session": "pi:id:s1"
+       }
+      },
+      {
+       "address": "p2",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 300,
+        "argv": [
+         "pi"
+        ],
+        "cwd": "/w/proj"
+       }
+      },
+      {
+       "address": "p3",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 400,
+        "argv": [
+         "pi"
+        ],
+        "cwd": "/w/proj"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000064000,
+     "ages": [
+      [
+       "garbage",
+       false
+      ]
+     ],
+     "terminals": [
+      {
+       "address": "p1",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "pi"
+        ],
+        "cwd": "/w/proj"
+       },
+       "labels": {
+        "alma.session": "pi:id:s1"
+       }
+      },
+      {
+       "address": "p2",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 300,
+        "argv": [
+         "pi"
+        ],
+        "cwd": "/w/proj"
+       }
+      },
+      {
+       "address": "p3",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 400,
+        "argv": [
+         "pi"
+        ],
+        "cwd": "/w/proj"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a pi run with --session is in it until a later one",
+   "files": {
+    ".pi/agent/sessions/--w-proj--/2001-09-09T01-46-51-000Z_a1.jsonl": "{\"type\":\"session\"}\n"
+   },
+   "steps": [
+    {
+     "now": 1000000060000,
+     "ps": [
+      [
+       100,
+       1,
+       1000000050000,
+       "pi",
+       []
+      ]
+     ],
+     "terminals": [
+      {
+       "address": "t1",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "pi",
+         "--session",
+         "/x/2001-09-09T01-47-20-000Z_named.jsonl"
+        ],
+        "cwd": "/w/proj"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000065000,
+     "terminals": [
+      {
+       "address": "t1",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "pi",
+         "--session=2001-09-09T01-47-20-000Z_named.jsonl"
+        ],
+        "cwd": "/w/proj"
+       },
+       "labels": {
+        "alma.session": "pi:id:named"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000070000,
+     "files": {
+      ".pi/agent/sessions/--w-proj--/2001-09-09T01-47-20-000Z_named.jsonl": "{\"type\":\"session\"}\n"
+     },
+     "terminals": [
+      {
+       "address": "t1",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "pi",
+         "--session",
+         "/x/2001-09-09T01-47-20-000Z_named.jsonl"
+        ],
+        "cwd": "/w/proj"
+       },
+       "labels": {
+        "alma.session": "pi:id:a1"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000090000,
+     "files": {
+      ".pi/agent/sessions/--w-proj--/2001-09-09T01-48-00-000Z_later.jsonl": "{\"type\":\"session\"}\n"
+     },
+     "mtimes": {
+      ".pi/agent/sessions/--w-proj--/2001-09-09T01-48-00-000Z_later.jsonl": 1000000085
+     },
+     "terminals": [
+      {
+       "address": "t1",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "pi",
+         "--session",
+         "/x/2001-09-09T01-47-20-000Z_named.jsonl"
+        ],
+        "cwd": "/w/proj"
+       },
+       "labels": {
+        "alma.session": "pi:id:named"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a pi Alma started on a session",
+   "files": {
+    ".pi/agent/sessions/--w-proj--/2001-09-09T01-46-45-000Z_woken.jsonl": "{\"type\":\"session\"}\n",
+    ".pi/agent/sessions/--w-proj--/2001-09-09T01-46-48-000Z_other.jsonl": "{\"type\":\"session\"}\n"
+   },
+   "mtimes": {
+    ".pi/agent/sessions/--w-proj--/2001-09-09T01-46-45-000Z_woken.jsonl": 1000000006,
+    ".pi/agent/sessions/--w-proj--/2001-09-09T01-46-48-000Z_other.jsonl": 1000000009
+   },
+   "steps": [
+    {
+     "now": 1000000100000,
+     "launch": [
+      [
+       "t1",
+       "woken",
+       500
+      ]
+     ],
+     "ps": [
+      [
+       500,
+       1,
+       1000000001000,
+       "zsh",
+       [
+        "zsh"
+       ]
+      ]
+     ],
+     "terminals": [
+      {
+       "address": "t1",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 500,
+        "argv": [
+         "zsh"
+        ],
+        "cwd": "/w/proj"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000101000,
+     "ps": [
+      [
+       500,
+       1,
+       1000000001000,
+       "zsh",
+       [
+        "zsh"
+       ]
+      ],
+      [
+       600,
+       500,
+       1000000100500,
+       "pi",
+       [
+        "pi"
+       ]
+      ]
+     ],
+     "terminals": [
+      {
+       "address": "t1",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 600,
+        "argv": [
+         "pi"
+        ],
+        "cwd": "/w/proj"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000102000,
+     "terminals": [
+      {
+       "address": "t1",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 600,
+        "argv": [
+         "pi"
+        ],
+        "cwd": "/w/proj"
+       },
+       "labels": {
+        "alma.session": "pi:id:woken"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000103000,
+     "terminals": [
+      {
+       "address": "t1",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 600,
+        "argv": [
+         "pi"
+        ],
+        "cwd": "/w/proj"
+       },
+       "labels": {
+        "alma.session": "pi:id:other"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000110000,
+     "launch": [
+      [
+       "t2",
+       "woken",
+       501
+      ]
+     ],
+     "terminals": [
+      {
+       "address": "t2",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 501,
+        "argv": [
+         "zsh"
+        ],
+        "cwd": "/w/proj"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000200000,
+     "terminals": [
+      {
+       "address": "t2",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 501,
+        "argv": [
+         "zsh"
+        ],
+        "cwd": "/w/proj"
+       }
+      },
+      {
+       "address": "t3",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 700,
+        "argv": [
+         "pi"
+        ],
+        "cwd": "/w/proj"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000201000,
+     "launch": [
+      [
+       "t3",
+       "woken",
+       null
+      ]
+     ],
+     "terminals": [
+      {
+       "address": "t3",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 700,
+        "argv": [
+         "pi"
+        ],
+        "cwd": "/w/proj"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000202000,
+     "terminals": [
+      {
+       "address": "t3",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 701,
+        "argv": [
+         "pi"
+        ],
+        "cwd": "/w/proj"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a /new the screen shows leaves the session it was in",
+   "files": {
+    ".pi/agent/sessions/--w-proj--/2001-09-09T01-46-51-000Z_a1.jsonl": "{\"type\":\"session\"}\n"
+   },
+   "mtimes": {
+    ".pi/agent/sessions/--w-proj--/2001-09-09T01-46-51-000Z_a1.jsonl": 1000000030
+   },
+   "steps": [
+    {
+     "now": 1000000060000,
+     "ps": [
+      [
+       100,
+       1,
+       1000000010000,
+       "pi",
+       [
+        "pi"
+       ]
+      ]
+     ],
+     "screens": {
+      "t1": "pi\n> hello\n"
+     },
+     "terminals": [
+      {
+       "address": "t1",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "pi"
+        ],
+        "cwd": "/w/proj"
+       },
+       "labels": {
+        "alma.session": "pi:id:a1"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000061000,
+     "terminals": [
+      {
+       "address": "t1",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "pi"
+        ],
+        "cwd": "/w/proj"
+       },
+       "labels": {
+        "alma.session": "pi:id:a1"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000063000,
+     "screens": {
+      "t1": "pi\n\n New session started\n\n────────────────────────────────────────\n> \n────────────────────────────────────────\n"
+     },
+     "terminals": [
+      {
+       "address": "t1",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "pi"
+        ],
+        "cwd": "/w/proj"
+       },
+       "labels": {
+        "alma.session": "pi:id:a1"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000066000,
+     "terminals": [
+      {
+       "address": "t1",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "pi"
+        ],
+        "cwd": "/w/proj"
+       },
+       "labels": {
+        "alma.session": "pi:id:a1"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000069000,
+     "terminals": [
+      {
+       "address": "t1",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "pi"
+        ],
+        "cwd": "/w/proj"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000080000,
+     "files": {
+      ".pi/agent/sessions/--w-proj--/2001-09-09T01-47-55-000Z_b2.jsonl": "{\"type\":\"session\"}\n"
+     },
+     "mtimes": {
+      ".pi/agent/sessions/--w-proj--/2001-09-09T01-47-55-000Z_b2.jsonl": 1000000078
+     },
+     "screens": {
+      "t1": "throw"
+     },
+     "terminals": [
+      {
+       "address": "t1",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "pi"
+        ],
+        "cwd": "/w/proj"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000085000,
+     "terminals": [
+      {
+       "address": "t1",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "pi"
+        ],
+        "cwd": "/w/proj"
+       },
+       "labels": {
+        "alma.session": "pi:id:b2"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000090000,
+     "ps": [
+      [
+       101,
+       1,
+       1000000088000,
+       "pi",
+       [
+        "pi"
+       ]
+      ]
+     ],
+     "terminals": [
+      {
+       "address": "t1",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 101,
+        "argv": [
+         "pi"
+        ],
+        "cwd": "/w/proj"
+       },
+       "labels": {
+        "alma.session": "pi:id:b2"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "an omp that took up an older session is in it",
+   "files": {
+    ".omp/agent/sessions/--w-proj--/2001-09-09T01-46-45-000Z_older.jsonl": "{\"type\":\"session\"}\n",
+    ".omp/agent/sessions/--w-proj--/2001-09-09T01-47-00-000Z_mine.jsonl": "{\"type\":\"session\"}\n"
+   },
+   "mtimes": {
+    ".omp/agent/sessions/--w-proj--/2001-09-09T01-46-45-000Z_older.jsonl": 1000000006,
+    ".omp/agent/sessions/--w-proj--/2001-09-09T01-47-00-000Z_mine.jsonl": 1000000025
+   },
+   "steps": [
+    {
+     "now": 1000000030000,
+     "ps": [
+      [
+       100,
+       1,
+       1000000019000,
+       "omp",
+       [
+        "omp"
+       ]
+      ]
+     ],
+     "terminals": [
+      {
+       "address": "t1",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "omp"
+        ],
+        "cwd": "/w/proj"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000040000,
+     "files": {
+      ".omp/agent/sessions/--w-proj--/2001-09-09T01-46-45-000Z_older.jsonl": "{\"type\":\"session\"}\n{\"type\":\"custom\",\"customType\":\"session_activation\",\"timestamp\":\"2001-09-09T01:47:15.000Z\"}\n"
+     },
+     "mtimes": {
+      ".omp/agent/sessions/--w-proj--/2001-09-09T01-46-45-000Z_older.jsonl": 1000000035
+     },
+     "terminals": [
+      {
+       "address": "t1",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "omp"
+        ],
+        "cwd": "/w/proj"
+       },
+       "labels": {
+        "alma.session": "omp:id:mine"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000045000,
+     "terminals": [
+      {
+       "address": "t1",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "omp"
+        ],
+        "cwd": "/w/proj"
+       },
+       "labels": {
+        "alma.session": "omp:id:older"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000050000,
+     "launch": [
+      [
+       "t2",
+       "mine",
+       200
+      ]
+     ],
+     "ps": [
+      [
+       100,
+       1,
+       1000000019000,
+       "omp",
+       [
+        "omp"
+       ]
+      ],
+      [
+       210,
+       200,
+       1000000049000,
+       "omp",
+       [
+        "omp"
+       ]
+      ]
+     ],
+     "terminals": [
+      {
+       "address": "t1",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "omp"
+        ],
+        "cwd": "/w/proj"
+       },
+       "labels": {
+        "alma.session": "omp:id:older"
+       }
+      },
+      {
+       "address": "t2",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 210,
+        "argv": [
+         "omp"
+        ],
+        "cwd": "/w/proj"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "the session alma-live.ts reported for a pid",
+   "files": {
+    ".pi/agent/sessions/--w-proj--/2001-09-09T01-46-51-000Z_a1.jsonl": "{\"type\":\"session\"}\n",
+    ".pi/agent/sessions/--w-proj--/2001-09-09T01-46-52-000Z_e1.jsonl": "{\"type\":\"session\"}\n",
+    ".cache/alma/pi-sessions/100.json": "{\"pid\":100,\"sessionId\":\"e1\",\"terminalId\":\"t1\",\"at\":1000000015000}",
+    ".cache/alma/pi-sessions/777.json": "{\"pid\":777,\"sessionId\":\"gone\",\"terminalId\":\"tx\",\"at\":999900000000}"
+   },
+   "mtimes": {
+    ".pi/agent/sessions/--w-proj--/2001-09-09T01-46-51-000Z_a1.jsonl": 1000000014,
+    ".pi/agent/sessions/--w-proj--/2001-09-09T01-46-52-000Z_e1.jsonl": 1000000013,
+    ".cache/alma/pi-sessions/777.json": 999900000
+   },
+   "steps": [
+    {
+     "now": 1000000020000,
+     "dead": [
+      777
+     ],
+     "ps": [
+      [
+       100,
+       1,
+       1000000010000,
+       "pi",
+       [
+        "pi"
+       ]
+      ]
+     ],
+     "terminals": [
+      {
+       "address": "t1",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "pi"
+        ],
+        "cwd": "/w/proj"
+       },
+       "labels": {
+        "alma.session": "pi:id:a1"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000021000,
+     "terminals": [
+      {
+       "address": "t1",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "pi"
+        ],
+        "cwd": "/w/proj"
+       },
+       "labels": {
+        "alma.session": "pi:id:e1",
+        "alma.session.by": "pi-ext:100"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000022000,
+     "remove": [
+      ".cache/alma/pi-sessions/100.json"
+     ],
+     "terminals": [
+      {
+       "address": "t1",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "pi"
+        ],
+        "cwd": "/w/proj"
+       },
+       "labels": {
+        "alma.session": "pi:id:e1",
+        "alma.session.by": "pi-ext:100"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000030000,
+     "ps": [
+      [
+       101,
+       1,
+       1000000025000,
+       "pi",
+       [
+        "pi"
+       ]
+      ]
+     ],
+     "terminals": [
+      {
+       "address": "t1",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 101,
+        "argv": [
+         "pi"
+        ],
+        "cwd": "/w/proj"
+       },
+       "labels": {
+        "alma.session": "pi:id:e1",
+        "alma.session.by": "pi-ext:100"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000040000,
+     "files": {
+      ".cache/alma/pi-sessions/102.json": "{\"pid\":102,\"sessionId\":\"e1\",\"terminalId\":\"tOther\",\"at\":1000000039000}",
+      ".cache/alma/pi-sessions/103.json": "{\"pid\":103,\"sessionId\":\"a1\",\"terminalId\":\"t3\",\"at\":999999000000}"
+     },
+     "ps": [
+      [
+       102,
+       1,
+       1000000035000,
+       "pi",
+       [
+        "pi"
+       ]
+      ],
+      [
+       103,
+       1,
+       1000000036000,
+       "pi",
+       [
+        "pi"
+       ]
+      ]
+     ],
+     "terminals": [
+      {
+       "address": "t2",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 102,
+        "argv": [
+         "pi"
+        ],
+        "cwd": "/w/proj"
+       }
+      },
+      {
+       "address": "t3",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 103,
+        "argv": [
+         "pi"
+        ],
+        "cwd": "/w/proj"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Codex threads, found by the finder",
+   "steps": [
+    {
+     "now": 1000000010000,
+     "codex": [
+      [
+       "c1",
+       "th1"
+      ]
+     ],
+     "terminals": [
+      {
+       "address": "c1",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "codex"
+        ],
+        "cwd": "/w/proj"
+       },
+       "status": {
+        "state": "working"
+       }
+      },
+      {
+       "address": "c2",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 101,
+        "argv": [
+         "codex"
+        ],
+        "cwd": "/w/proj"
+       },
+       "labels": {
+        "alma.session": "codex:id:th2"
+       }
+      },
+      {
+       "address": "c3",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 102,
+        "argv": [
+         "codex"
+        ],
+        "cwd": "/w/proj"
+       },
+       "labels": {
+        "alma.session": "codex:id:th3",
+        "alma.session.by": "codex-3"
+       }
+      },
+      {
+       "address": "z1",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 103,
+        "argv": [
+         "zsh"
+        ],
+        "cwd": "/w/proj"
+       },
+       "labels": {
+        "alma.session": "codex:id:held"
+       }
+      },
+      {
+       "address": "gone",
+       "state": "exited",
+       "labels": {
+        "alma.session": "codex:id:x"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "another machine, by its own processes and files",
+   "machines": [
+    "m1",
+    "m2"
+   ],
+   "steps": [
+    {
+     "now": 1000000010000,
+     "machines": {
+      "m1": {
+       "looked": true,
+       "codex": [
+        [
+         "m1/c",
+         "rth"
+        ]
+       ],
+       "pi": [
+        [
+         "m1/p",
+         "pi:id:rp",
+         "pi-ext:41"
+        ],
+        [
+         "m1/q",
+         ""
+        ]
+       ],
+       "probes": [
+        [
+         "pi",
+         "held1"
+        ],
+        [
+         "pi",
+         "nobody"
+        ]
+       ],
+       "piSessions": {
+        "41|p": "rp",
+        "42|r": "rr"
+       },
+       "claude": {
+        "40": "rc"
+       },
+       "agy": {
+        "m1/a": "ra"
+       }
+      },
+      "m2": {
+       "looked": false
+      }
+     },
+     "terminals": [
+      {
+       "address": "m1/k",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 40,
+        "argv": [
+         "claude"
+        ],
+        "cwd": "/w/proj"
+       }
+      },
+      {
+       "address": "m1/p",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 41,
+        "argv": [
+         "pi"
+        ],
+        "cwd": "/w/proj"
+       },
+       "labels": {
+        "alma.session": "pi:id:held1"
+       }
+      },
+      {
+       "address": "m1/q",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 43,
+        "argv": [
+         "omp"
+        ],
+        "cwd": "/w/proj"
+       }
+      },
+      {
+       "address": "m1/r",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 42,
+        "argv": [
+         "pi"
+        ],
+        "cwd": "/w/proj"
+       }
+      },
+      {
+       "address": "m1/a",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 44,
+        "argv": [
+         "agy"
+        ],
+        "cwd": "/w/proj"
+       }
+      },
+      {
+       "address": "m1/c",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 45,
+        "argv": [
+         "codex"
+        ],
+        "cwd": "/w/proj"
+       }
+      },
+      {
+       "address": "m2/p",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 46,
+        "argv": [
+         "pi"
+        ],
+        "cwd": "/w/proj"
+       },
+       "labels": {
+        "alma.session": "pi:id:x"
+       }
+      },
+      {
+       "address": "m1/k2",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 47,
+        "argv": [
+         "claude"
+        ],
+        "cwd": "/w/proj"
+       }
+      },
+      {
+       "address": "m1/a2",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 48,
+        "argv": [
+         "agy"
+        ],
+        "cwd": "/w/proj"
+       },
+       "labels": {
+        "alma.session": "agy:id:fromhook"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000011000,
+     "machines": {
+      "m1": {
+       "looked": false
+      }
+     },
+     "terminals": [
+      {
+       "address": "m1/p",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 41,
+        "argv": [
+         "pi"
+        ],
+        "cwd": "/w/proj"
+       },
+       "labels": {
+        "alma.session": "pi:id:rp",
+        "alma.session.by": "pi-ext:41"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Windows: the pi under the shell, its age from PowerShell",
+   "windows": true,
+   "files": {
+    ".pi/agent/sessions/--w-proj--/2001-09-09T01-46-51-000Z_a1.jsonl": "{\"type\":\"session\"}\n",
+    ".pi/agent/sessions/--w-proj--/2001-09-09T01-47-11-000Z_w1.jsonl": "{\"type\":\"session\"}\n"
+   },
+   "mtimes": {
+    ".pi/agent/sessions/--w-proj--/2001-09-09T01-46-51-000Z_a1.jsonl": 1000000012,
+    ".pi/agent/sessions/--w-proj--/2001-09-09T01-47-11-000Z_w1.jsonl": 1000000033
+   },
+   "steps": [
+    {
+     "now": 1000000040000,
+     "ps": [
+      [
+       500,
+       1,
+       1000000001000,
+       "pwsh.exe",
+       [
+        "pwsh.exe"
+       ]
+      ],
+      [
+       600,
+       500,
+       0,
+       "node.exe",
+       [
+        "pi"
+       ]
+      ]
+     ],
+     "terminals": [
+      {
+       "address": "t1",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 500,
+        "argv": [
+         "pwsh.exe"
+        ],
+        "cwd": "/w/proj"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000041000,
+     "ages": [
+      [
+       "10000\r\n",
+       false
+      ]
+     ],
+     "terminals": [
+      {
+       "address": "t1",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 500,
+        "argv": [
+         "pwsh.exe"
+        ],
+        "cwd": "/w/proj"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000042000,
+     "terminals": [
+      {
+       "address": "t1",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 500,
+        "argv": [
+         "pwsh.exe"
+        ],
+        "cwd": "/w/proj"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000050000,
+     "ps": [
+      [
+       501,
+       1,
+       1000000001000,
+       "pwsh.exe",
+       [
+        "pwsh.exe"
+       ]
+      ],
+      [
+       601,
+       501,
+       0,
+       "node.exe",
+       [
+        "pi",
+        "--session",
+        "2001-09-09T01-47-11-000Z_w1.jsonl"
+       ]
+      ]
+     ],
+     "terminals": [
+      {
+       "address": "t2",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 501,
+        "argv": [
+         "pwsh.exe"
+        ],
+        "cwd": "/w/proj"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000051000,
+     "ages": [
+      [
+       "nope",
+       false
+      ]
+     ],
+     "terminals": [
+      {
+       "address": "t2",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 501,
+        "argv": [
+         "pwsh.exe"
+        ],
+        "cwd": "/w/proj"
+       }
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

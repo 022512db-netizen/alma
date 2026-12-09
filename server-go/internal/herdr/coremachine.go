@@ -874,6 +874,11 @@ func (r *RemoteMachine) Home() string {
 	return ""
 }
 
+// CodexFind is machine.codex.find(panes, undefined, undefined, held).
+func (r *RemoteMachine) CodexFind(panes []herdrtranscript.CodexPane, held map[string]bool) []herdrtranscript.Named {
+	return r.Codex.Find(panes, nil, nil, held)
+}
+
 // Looked says whether a look has been read.
 func (r *RemoteMachine) Looked() bool { return r.currentLook() != nil }
 
