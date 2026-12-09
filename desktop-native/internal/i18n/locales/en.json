@@ -5864,7 +5864,9 @@
     },
     "codeBlock": {
         "copyCode": "Copy code",
-        "copied": "Copied!"
+        "copied": "Copied!",
+        "wrap": "Wrap lines",
+        "noWrap": "Don't wrap lines"
     },
     "ttsDownload": {
         "loading": "Loading {{label}} voice…",

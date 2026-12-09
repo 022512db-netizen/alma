@@ -10,7 +10,12 @@ package app
 //     button pins below the list's top while the block scrolls past,
 //     bare (no background) and always shown;
 //   - the button's tooltip is codeBlock.copyCode, codeBlock.copied for 2s
-//     after a copy.
+//     after a copy;
+//   - prose (text, markdown, plaintext) wraps its lines; other code scrolls
+//     sideways. A wrap toggle sits beside copy, and on a block that scrolls
+//     sideways it stays shown at rest, so a cut-off line reads as more to
+//     see (Discord: 莫扬Moyang: long Chinese paragraphs in a markdown block
+//     were cut at the edge with no sign that they scroll).
 
 import (
 	"fmt"
@@ -63,6 +68,11 @@ func (a *App) w5CodeBlockOn(c *ui.Context, b *markdown.CodeBlockView, p *theme.P
 		}
 	}
 	hov := col.Hovered()
+	choice := ui.Local(col, "w5wrap", func() int8 { return 0 }) // 0: by language, 1: wrap, -1: don't
+	b.Wrap = w5WrapsByDefault(b.Language)
+	if choice != nil && *choice != 0 {
+		b.Wrap = *choice > 0
+	}
 	col.Children(func() {
 		// Body pads em(0.25) on top and the theme's CodeBlockPadding
 		// (14px in the reply) round the rest; 2px more at the sides.
@@ -73,9 +83,19 @@ func (a *App) w5CodeBlockOn(c *ui.Context, b *markdown.CodeBlockView, p *theme.P
 			size = textSm // classic: a step under the 13px text, as before
 		}
 		body.Children(func() { b.Body(c).FontSize(size) })
-		a.w5CodeCopy(c, p, b, key, copied, tall, hov, col, fill.Over(bg))
+		a.w5CodeCopy(c, p, b, key, copied, tall, hov, col, fill.Over(bg), choice)
 	})
 	return true
+}
+
+// w5WrapsByDefault tells the languages that are prose, whose lines wrap
+// unless the reader turns it off.
+func w5WrapsByDefault(lang string) bool {
+	switch strings.ToLower(strings.TrimSpace(lang)) {
+	case "text", "txt", "plaintext", "plain", "markdown", "md", "mdx":
+		return true
+	}
+	return false
 }
 
 // The code block's corners.
@@ -91,7 +111,7 @@ func w5CodeFill(p *theme.Palette) ui.Color {
 
 // w5CodeCopy is the copy button, in an overlay down the block's right
 // edge, so that it can pin (Sticky) while the block scrolls past.
-func (a *App) w5CodeCopy(c *ui.Context, p *theme.Palette, b *markdown.CodeBlockView, key string, copied, tall, hov bool, col ui.Element, surface ui.Color) {
+func (a *App) w5CodeCopy(c *ui.Context, p *theme.Palette, b *markdown.CodeBlockView, key string, copied, tall, hov bool, col ui.Element, surface ui.Color, choice *int8) {
 	label := i18n.T("codeBlock.copyCode", "Copy code")
 	icon := luCopy
 	if copied {
@@ -118,18 +138,45 @@ func (a *App) w5CodeCopy(c *ui.Context, p *theme.Palette, b *markdown.CodeBlockV
 		} else {
 			wrap.Background(surface).Radius(radiusMd)
 		}
+		shown := hov || stuck || copied || wrap.FocusWithin()
+		// A block that scrolls sideways keeps its wrap toggle at rest.
+		hint := b.Overflows && !b.Wrap && choice != nil
+		ease := ui.CubicBezier(.25, .1, .25, 1)
 		op := float32(0)
-		if hov || stuck || copied || wrap.FocusWithin() {
+		if shown || hint {
 			op = 1
 		}
 		// Fades in and out with the pointer (ease, 150ms).
-		op = wrap.AnimateWith("op", op, 150*time.Millisecond, ui.CubicBezier(.25, .1, .25, 1))
+		op = wrap.AnimateWith("op", op, 150*time.Millisecond, ease)
 		wrap.Opacity(op)
+		rest := float32(1) // the label and copy, only with the pointer
+		if !shown {
+			rest = 0
+		}
+		rest = wrap.AnimateWith("rest", rest, 150*time.Millisecond, ease)
 		wrap.Children(func() {
 			if lang {
-				ui.Text(c, b.Language).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Unselectable()
+				ui.Text(c, b.Language).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Unselectable().Opacity(rest)
+			}
+			if choice != nil && (b.Wrap || b.Overflows || *choice != 0) {
+				wl := i18n.T("codeBlock.wrap", "Wrap lines")
+				if b.Wrap {
+					wl = i18n.T("codeBlock.noWrap", "Don't wrap lines")
+				}
+				wg := g
+				if b.Wrap {
+					wg.fg = p.Foreground
+				}
+				if wb := wg.build(c.Key("w5wrapbtn"), p, artFIWrapText, wl); wb.Clicked() {
+					if b.Wrap {
+						*choice = -1
+					} else {
+						*choice = 1
+					}
+				}
 			}
 			btn := g.build(c, p, icon, label)
+			btn.Opacity(rest)
 			if btn.Clicked() && !b.Open {
 				c.WriteClipboard(strings.TrimSuffix(b.Code(), "\n"))
 				a.copiedAt[key] = c.Now()

@@ -21,6 +21,12 @@ type CodeBlockView struct {
 	Open bool
 	// Index is the block's in the Document.
 	Index int
+	// Wrap breaks this block's long lines, as Options.WrapCode does every
+	// block's (alma patch).
+	Wrap bool
+	// Overflows tells, after Body, that the block's lines were wider than
+	// the block in the last frame, so it scrolls sideways (alma patch).
+	Overflows bool
 
 	st *viewState
 }
@@ -150,8 +156,9 @@ func (b *CodeBlockView) Body(c *ui.Context) ui.Element {
 	cs := st.codeState(b.Index)
 	st.highlight(cs, b.Index)
 	pad := th.em(th.CodeBlockPadding)
+	wrap := st.o.WrapCode || b.Wrap // alma patch: per block
 	var outer ui.Element
-	if st.o.WrapCode {
+	if wrap {
 		outer = ui.Column(c)
 	} else {
 		outer = ui.ScrollHorizontal(c)
@@ -189,8 +196,11 @@ func (b *CodeBlockView) Body(c *ui.Context) ui.Element {
 	told := false
 	return outer.Children(func() {
 		col := ui.Column(c).Padding(th.em(0.25), pad, pad, pad)
-		if !st.o.WrapCode {
+		if !wrap {
 			col.Shrink(0)
+			if ow := outer.Bounds().W; ow > 0 && col.Bounds().W > ow+0.5 {
+				b.Overflows = true
+			}
 		}
 		col.Children(func() {
 			for k := range cs.chunks {
@@ -201,7 +211,7 @@ func (b *CodeBlockView) Body(c *ui.Context) ui.Element {
 					spans, mine = highlightSpans(spans, hs, starts[k], starts[k+1])
 				}
 				el := ui.RichText(c, spans...)
-				if !st.o.WrapCode {
+				if !wrap {
 					el.NoWrap()
 				}
 				st.note(el.ID(), b.Index, k*chunkLines)

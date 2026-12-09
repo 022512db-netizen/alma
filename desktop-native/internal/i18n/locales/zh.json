@@ -5856,7 +5856,9 @@
     },
     "codeBlock": {
         "copyCode": "复制代码",
-        "copied": "已复制！"
+        "copied": "已复制！",
+        "wrap": "自动换行",
+        "noWrap": "不换行"
     },
     "ttsDownload": {
         "loading": "正在加载{{label}}语音…",
