@@ -1,0 +1,2143 @@
+{
+ "cases": [
+  {
+   "steps": [
+    {
+     "call": [
+      "pane.send_text",
+      {
+       "pane_id": "p1",
+       "text": "hi"
+      }
+     ]
+    }
+   ],
+   "name": "plain call with nothing asleep"
+  },
+  {
+   "old": {
+    "pane.get": {
+     "pane": {
+      "pane_id": "p1",
+      "tab_id": "t1",
+      "workspace_id": "w1",
+      "agent": null,
+      "agent_status": null
+     }
+    }
+   },
+   "steps": [
+    {
+     "call": [
+      "pane.get",
+      {
+       "pane_id": "p1"
+      }
+     ]
+    }
+   ],
+   "name": "pane.get with nothing asleep"
+  },
+  {
+   "sleeping": "{\"panes\": [{\"pane_id\": \"p1\", \"tab_id\": \"t1\", \"workspace_id\": \"w1\", \"agent\": \"claude\", \"agent_session\": {\"agent\": \"claude\", \"kind\": \"id\", \"value\": \"s1\"}, \"args\": [], \"cwd\": \"/w\", \"terminal_title\": \"fix the bug\", \"slept_at\": 999996400000, \"asleep\": true}]}",
+   "old": {
+    "pane.get": {
+     "pane": {
+      "pane_id": "p1",
+      "tab_id": "t1",
+      "workspace_id": "w1",
+      "agent": null,
+      "agent_status": null,
+      "cwd": "/w",
+      "terminal_title": "zsh"
+     },
+     "extra": 1
+    }
+   },
+   "steps": [
+    {
+     "call": [
+      "pane.get",
+      {
+       "pane_id": "p1"
+      }
+     ]
+    },
+    {
+     "list": true
+    }
+   ],
+   "name": "pane.get shows a sleeping pane as its agent"
+  },
+  {
+   "sleeping": "{\"panes\": [{\"pane_id\": \"p1\", \"tab_id\": \"t1\", \"workspace_id\": \"w1\", \"agent\": \"claude\", \"agent_session\": {\"agent\": \"claude\", \"kind\": \"id\", \"value\": \"s1\"}, \"args\": [], \"cwd\": \"/w\", \"terminal_title\": null, \"slept_at\": 999996400000, \"asleep\": true}]}",
+   "old": {
+    "pane.get": {
+     "extra": 1,
+     "pane": {
+      "pane_id": "p1",
+      "tab_id": "t1",
+      "workspace_id": "w1",
+      "agent": null,
+      "agent_status": null
+     }
+    }
+   },
+   "steps": [
+    {
+     "call": [
+      "pane.get",
+      {
+       "pane_id": "p1"
+      },
+      2500
+     ]
+    }
+   ],
+   "name": "pane.get overlay without a title"
+  },
+  {
+   "sleeping": "{\"panes\": [{\"pane_id\": \"p1\", \"tab_id\": \"t1\", \"workspace_id\": \"w1\", \"agent\": \"claude\", \"agent_session\": {\"agent\": \"claude\", \"kind\": \"id\", \"value\": \"s1\"}, \"args\": [], \"cwd\": \"/w\", \"terminal_title\": null, \"slept_at\": 999996400000, \"asleep\": true}]}",
+   "old": {
+    "pane.get": {
+     "pane": {
+      "pane_id": "p1",
+      "tab_id": "t1",
+      "workspace_id": "w1",
+      "agent": "claude",
+      "agent_status": "idle"
+     }
+    }
+   },
+   "steps": [
+    {
+     "call": [
+      "pane.get",
+      {
+       "pane_id": "p1"
+      }
+     ]
+    },
+    {
+     "list": true
+    }
+   ],
+   "name": "pane.get of a pane whose agent is back"
+  },
+  {
+   "sleeping": "{\"panes\": [{\"pane_id\": \"p1\", \"tab_id\": \"t1\", \"workspace_id\": \"w1\", \"agent\": \"claude\", \"agent_session\": {\"agent\": \"claude\", \"kind\": \"id\", \"value\": \"s1\"}, \"args\": [], \"cwd\": \"/w\", \"terminal_title\": null, \"slept_at\": 999996400000, \"asleep\": true}]}",
+   "old": {
+    "pane.get": {
+     "pane": {
+      "pane_id": "p2",
+      "tab_id": "t1",
+      "workspace_id": "w1",
+      "agent": null,
+      "agent_status": null
+     }
+    }
+   },
+   "steps": [
+    {
+     "call": [
+      "pane.get",
+      {
+       "pane_id": "p2"
+      }
+     ]
+    }
+   ],
+   "name": "pane.get of another pane"
+  },
+  {
+   "sleeping": "{\"panes\": [{\"pane_id\": \"p1\", \"tab_id\": \"t1\", \"workspace_id\": \"w1\", \"agent\": \"claude\", \"agent_session\": {\"agent\": \"claude\", \"kind\": \"id\", \"value\": \"s1\"}, \"args\": [], \"cwd\": \"/w\", \"terminal_title\": null, \"slept_at\": 999996400000, \"asleep\": true}]}",
+   "old": {
+    "pane.get": null
+   },
+   "steps": [
+    {
+     "call": [
+      "pane.get",
+      {
+       "pane_id": "p1"
+      }
+     ]
+    }
+   ],
+   "name": "pane.get answering null"
+  },
+  {
+   "sleeping": "{\"panes\": [{\"pane_id\": \"p1\", \"tab_id\": \"t1\", \"workspace_id\": \"w1\", \"agent\": \"claude\", \"agent_session\": {\"agent\": \"claude\", \"kind\": \"id\", \"value\": \"s1\"}, \"args\": [], \"cwd\": \"/w\", \"terminal_title\": null, \"slept_at\": 999996400000, \"asleep\": true}]}",
+   "old": {
+    "pane.get": {
+     "ok": true
+    }
+   },
+   "steps": [
+    {
+     "call": [
+      "pane.get",
+      {
+       "pane_id": "p1"
+      }
+     ]
+    }
+   ],
+   "name": "pane.get answering no pane"
+  },
+  {
+   "sleeping": "{\"panes\": [{\"pane_id\": \"p1\", \"tab_id\": \"t1\", \"workspace_id\": \"w1\", \"agent\": \"claude\", \"agent_session\": {\"agent\": \"claude\", \"kind\": \"id\", \"value\": \"s1\"}, \"args\": [], \"cwd\": \"/w\", \"terminal_title\": null, \"slept_at\": 999996400000, \"asleep\": true}]}",
+   "old": {
+    "pane.get": {
+     "pane": {
+      "agent": null
+     }
+    }
+   },
+   "steps": [
+    {
+     "call": [
+      "pane.get",
+      {
+       "pane_id": "p1"
+      }
+     ]
+    }
+   ],
+   "name": "pane.get answering a pane without an id"
+  },
+  {
+   "sleeping": "{\"panes\": [{\"pane_id\": \"p1\", \"tab_id\": \"t1\", \"workspace_id\": \"w1\", \"agent\": \"claude\", \"agent_session\": {\"agent\": \"claude\", \"kind\": \"id\", \"value\": \"s1\"}, \"args\": [], \"cwd\": \"/w\", \"terminal_title\": null, \"slept_at\": 999996400000, \"asleep\": true}]}",
+   "old": {
+    "pane.get": {
+     "pane": {
+      "pane_id": "",
+      "agent": null
+     }
+    }
+   },
+   "steps": [
+    {
+     "call": [
+      "pane.get",
+      {
+       "pane_id": "p1"
+      }
+     ]
+    }
+   ],
+   "name": "pane.get answering a pane with an empty id"
+  },
+  {
+   "sleeping": "{\"panes\": [{\"pane_id\": \"p1\", \"tab_id\": \"t1\", \"workspace_id\": \"w1\", \"agent\": \"claude\", \"agent_session\": {\"agent\": \"claude\", \"kind\": \"id\", \"value\": \"s1\"}, \"args\": [], \"cwd\": \"/w\", \"terminal_title\": null, \"slept_at\": 999996400000, \"asleep\": true}]}",
+   "old": {
+    "pane.get": {
+     "pane": "p1"
+    }
+   },
+   "steps": [
+    {
+     "call": [
+      "pane.get",
+      {
+       "pane_id": "p1"
+      }
+     ]
+    }
+   ],
+   "name": "pane.get answering a string pane"
+  },
+  {
+   "sleeping": "{\"panes\": [{\"pane_id\": \"p1\", \"tab_id\": \"t1\", \"workspace_id\": \"w1\", \"agent\": \"claude\", \"agent_session\": {\"agent\": \"claude\", \"kind\": \"id\", \"value\": \"s1\"}, \"args\": [], \"cwd\": \"/w\", \"terminal_title\": null, \"slept_at\": 999996400000, \"asleep\": true}]}",
+   "old": {
+    "pane.get": {
+     "$throw": {
+      "message": "no such pane",
+      "code": "pane_not_found"
+     }
+    }
+   },
+   "steps": [
+    {
+     "call": [
+      "pane.get",
+      {
+       "pane_id": "p1"
+      }
+     ]
+    }
+   ],
+   "name": "pane.get failing while a pane sleeps"
+  },
+  {
+   "sleeping": "{\"panes\": [{\"pane_id\": \"p1\", \"tab_id\": \"t1\", \"workspace_id\": \"w1\", \"agent\": \"claude\", \"agent_session\": {\"agent\": \"claude\", \"kind\": \"id\", \"value\": \"s1\"}, \"args\": [\"--model\", \"opus\"], \"cwd\": \"/w\", \"terminal_title\": \"t\", \"slept_at\": 999996400000, \"asleep\": true}]}",
+   "old": {
+    "pane.get": {
+     "pane": {
+      "pane_id": "p1",
+      "tab_id": "t1",
+      "workspace_id": "w1",
+      "agent": null,
+      "agent_status": null,
+      "foreground_cwd": "/w",
+      "cwd": "/w"
+     }
+    }
+   },
+   "snaps": [
+    {
+     "workspaces": [],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": null,
+       "agent_status": null
+      }
+     ]
+    },
+    {
+     "workspaces": [],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle"
+      }
+     ]
+    }
+   ],
+   "steps": [
+    {
+     "now": 1000000000005
+    },
+    {
+     "call": [
+      "pane.send_text",
+      {
+       "pane_id": "p1",
+       "text": "hello"
+      }
+     ]
+    },
+    {
+     "call": [
+      "pane.send_keys",
+      {
+       "pane_id": "p1",
+       "keys": [
+        "enter"
+       ]
+      }
+     ]
+    }
+   ],
+   "name": "typing into a sleeping chat wakes it first"
+  },
+  {
+   "sleeping": "{\"panes\": [{\"pane_id\": \"p1\", \"tab_id\": \"t1\", \"workspace_id\": \"w1\", \"agent\": \"claude\", \"agent_session\": {\"agent\": \"claude\", \"kind\": \"id\", \"value\": \"s1\"}, \"args\": [], \"cwd\": \"/w/it's here\", \"terminal_title\": null, \"slept_at\": 999996400000, \"asleep\": true}]}",
+   "old": {
+    "pane.get": {
+     "pane": {
+      "pane_id": "p1",
+      "tab_id": "t1",
+      "workspace_id": "w1",
+      "agent": null,
+      "agent_status": null,
+      "foreground_cwd": "/home"
+     }
+    }
+   },
+   "snaps": [
+    {
+     "workspaces": [],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": null,
+       "agent_status": null
+      }
+     ]
+    },
+    {
+     "workspaces": [],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle"
+      }
+     ]
+    }
+   ],
+   "steps": [
+    {
+     "call": [
+      "pane.send_input",
+      {
+       "pane_id": "p1",
+       "text": "x"
+      }
+     ]
+    }
+   ],
+   "name": "waking from another folder cds back"
+  },
+  {
+   "sleeping": "{\"panes\": [{\"pane_id\": \"p1\", \"tab_id\": \"t1\", \"workspace_id\": \"w1\", \"agent\": \"claude\", \"agent_session\": {\"agent\": \"claude\", \"kind\": \"id\", \"value\": \"s1\"}, \"args\": [], \"cwd\": null, \"terminal_title\": null, \"slept_at\": 999996400000, \"asleep\": true}]}",
+   "old": {
+    "pane.get": {
+     "pane": {
+      "pane_id": "p1",
+      "tab_id": "t1",
+      "workspace_id": "w1",
+      "agent": null,
+      "agent_status": null,
+      "foreground_cwd": "/home"
+     }
+    }
+   },
+   "snaps": [
+    {
+     "workspaces": [],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": null,
+       "agent_status": null
+      }
+     ]
+    },
+    {
+     "workspaces": [],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle"
+      }
+     ]
+    }
+   ],
+   "steps": [
+    {
+     "call": [
+      "pane.send_text",
+      {
+       "pane_id": "p1",
+       "text": "x"
+      }
+     ]
+    }
+   ],
+   "name": "waking with no folder kept"
+  },
+  {
+   "sleeping": "{\"panes\": [{\"pane_id\": \"p1\", \"tab_id\": \"t1\", \"workspace_id\": \"w1\", \"agent\": \"claude\", \"agent_session\": {\"agent\": \"claude\", \"kind\": \"id\", \"value\": \"s1\"}, \"args\": [], \"cwd\": \"/w\", \"terminal_title\": null, \"slept_at\": 999996400000, \"asleep\": true}]}",
+   "old": {
+    "pane.get": {
+     "pane": {
+      "pane_id": "p1",
+      "tab_id": "t1",
+      "workspace_id": "w1",
+      "agent": null,
+      "agent_status": null
+     }
+    }
+   },
+   "snaps": [
+    {
+     "workspaces": [],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": null,
+       "agent_status": null
+      }
+     ]
+    },
+    {
+     "workspaces": [],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle"
+      }
+     ]
+    }
+   ],
+   "steps": [
+    {
+     "call": [
+      "pane.send_text",
+      {
+       "pane_id": "p1",
+       "text": "x"
+      }
+     ]
+    }
+   ],
+   "name": "waking where the shell has no folder"
+  },
+  {
+   "sleeping": "{\"panes\": [{\"pane_id\": \"p1\", \"tab_id\": \"t1\", \"workspace_id\": \"w1\", \"agent\": \"claude\", \"agent_session\": {\"agent\": \"claude\", \"kind\": \"id\", \"value\": \"s1\"}, \"args\": [], \"cwd\": \"/w\", \"terminal_title\": null, \"slept_at\": 999996400000, \"asleep\": true}]}",
+   "old": {
+    "pane.get": {
+     "pane": {
+      "pane_id": "p1",
+      "tab_id": "t1",
+      "workspace_id": "w1",
+      "agent": "claude",
+      "agent_status": "idle"
+     }
+    }
+   },
+   "snaps": [
+    {
+     "workspaces": [],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle"
+      }
+     ]
+    }
+   ],
+   "steps": [
+    {
+     "call": [
+      "pane.send_text",
+      {
+       "pane_id": "p1",
+       "text": "x"
+      }
+     ]
+    }
+   ],
+   "name": "a pane whose agent already runs is only marked awake"
+  },
+  {
+   "sleeping": "{\"panes\": [{\"pane_id\": \"p1\", \"tab_id\": \"t1\", \"workspace_id\": \"w1\", \"agent\": \"claude\", \"agent_session\": {\"agent\": \"claude\", \"kind\": \"id\", \"value\": \"s1\"}, \"args\": [], \"cwd\": \"/w\", \"terminal_title\": null, \"slept_at\": 999996400000, \"asleep\": true}]}",
+   "old": {
+    "pane.get": {
+     "pane": {
+      "pane_id": "p1",
+      "tab_id": "t1",
+      "workspace_id": "w1",
+      "agent": null,
+      "agent_status": null,
+      "foreground_cwd": "/w",
+      "cwd": "/w"
+     }
+    }
+   },
+   "snaps": [
+    {
+     "workspaces": [],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": null,
+       "agent_status": null
+      }
+     ]
+    }
+   ],
+   "steps": [
+    {
+     "call": [
+      "pane.send_text",
+      {
+       "pane_id": "p1",
+       "text": "x"
+      }
+     ]
+    }
+   ],
+   "name": "a snapshot that never says ready waits 15s"
+  },
+  {
+   "sleeping": "{\"panes\": [{\"pane_id\": \"p1\", \"tab_id\": \"t1\", \"workspace_id\": \"w1\", \"agent\": \"claude\", \"agent_session\": {\"agent\": \"claude\", \"kind\": \"id\", \"value\": \"s1\"}, \"args\": [], \"cwd\": \"/w\", \"terminal_title\": null, \"slept_at\": 999996400000, \"asleep\": true}]}",
+   "old": {
+    "pane.get": {
+     "pane": {
+      "pane_id": "p1",
+      "tab_id": "t1",
+      "workspace_id": "w1",
+      "agent": null,
+      "agent_status": null,
+      "foreground_cwd": "/w",
+      "cwd": "/w"
+     }
+    }
+   },
+   "snaps": [
+    {
+     "workspaces": [],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": null,
+       "agent_status": null
+      }
+     ]
+    },
+    {
+     "workspaces": [],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle",
+       "sleeping": true
+      }
+     ]
+    },
+    {
+     "workspaces": [],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "working"
+      }
+     ]
+    },
+    {
+     "workspaces": [],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": null,
+       "agent_status": "idle"
+      }
+     ]
+    },
+    {
+     "workspaces": [],
+     "panes": [
+      {
+       "pane_id": "p2",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle"
+      }
+     ]
+    },
+    {
+     "workspaces": [],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "done"
+      }
+     ]
+    }
+   ],
+   "steps": [
+    {
+     "call": [
+      "pane.send_keys",
+      {
+       "pane_id": "p1",
+       "keys": [
+        "a"
+       ]
+      }
+     ]
+    }
+   ],
+   "name": "ready only once it isn't sleeping and is idle or done"
+  },
+  {
+   "sleeping": "{\"panes\": [{\"pane_id\": \"p1\", \"tab_id\": \"t1\", \"workspace_id\": \"w1\", \"agent\": \"claude\", \"agent_session\": {\"agent\": \"claude\", \"kind\": \"id\", \"value\": \"s1\"}, \"args\": [], \"cwd\": \"/w\", \"terminal_title\": null, \"slept_at\": 999996400000, \"asleep\": true}]}",
+   "old": {
+    "pane.get": {
+     "pane": {
+      "pane_id": "p1",
+      "tab_id": "t1",
+      "workspace_id": "w1",
+      "agent": null,
+      "agent_status": null,
+      "foreground_cwd": "/w",
+      "cwd": "/w"
+     }
+    },
+    "agent.start": {
+     "$seq": [
+      {
+       "$throw": {
+        "message": "pane p1 is not an available shell",
+        "code": "invalid_state"
+       }
+      },
+      {
+       "$throw": {
+        "message": "pane p1 is not an available shell"
+       }
+      },
+      {
+       "ok": true
+      }
+     ]
+    }
+   },
+   "snaps": [
+    {
+     "workspaces": [],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": null,
+       "agent_status": null
+      }
+     ]
+    },
+    {
+     "workspaces": [],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle"
+      }
+     ]
+    }
+   ],
+   "steps": [
+    {
+     "call": [
+      "pane.send_text",
+      {
+       "pane_id": "p1",
+       "text": "x"
+      }
+     ]
+    }
+   ],
+   "name": "agent.start retried while the shell isn't available"
+  },
+  {
+   "sleeping": "{\"panes\": [{\"pane_id\": \"p1\", \"tab_id\": \"t1\", \"workspace_id\": \"w1\", \"agent\": \"claude\", \"agent_session\": {\"agent\": \"claude\", \"kind\": \"id\", \"value\": \"s1\"}, \"args\": [], \"cwd\": \"/w\", \"terminal_title\": null, \"slept_at\": 999996400000, \"asleep\": true}]}",
+   "old": {
+    "pane.get": {
+     "pane": {
+      "pane_id": "p1",
+      "tab_id": "t1",
+      "workspace_id": "w1",
+      "agent": null,
+      "agent_status": null,
+      "foreground_cwd": "/w",
+      "cwd": "/w"
+     }
+    },
+    "agent.start": {
+     "$throw": {
+      "message": "not an available shell"
+     }
+    }
+   },
+   "snaps": [
+    {
+     "workspaces": [],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": null,
+       "agent_status": null
+      }
+     ]
+    },
+    {
+     "workspaces": [],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle"
+      }
+     ]
+    }
+   ],
+   "steps": [
+    {
+     "call": [
+      "pane.send_text",
+      {
+       "pane_id": "p1",
+       "text": "x"
+      }
+     ]
+    },
+    {
+     "list": true
+    }
+   ],
+   "name": "agent.start giving up after four tries"
+  },
+  {
+   "sleeping": "{\"panes\": [{\"pane_id\": \"p1\", \"tab_id\": \"t1\", \"workspace_id\": \"w1\", \"agent\": \"claude\", \"agent_session\": {\"agent\": \"claude\", \"kind\": \"id\", \"value\": \"s1\"}, \"args\": [], \"cwd\": \"/w\", \"terminal_title\": null, \"slept_at\": 999996400000, \"asleep\": true}]}",
+   "old": {
+    "pane.get": {
+     "pane": {
+      "pane_id": "p1",
+      "tab_id": "t1",
+      "workspace_id": "w1",
+      "agent": null,
+      "agent_status": null,
+      "foreground_cwd": "/w",
+      "cwd": "/w"
+     }
+    },
+    "agent.start": {
+     "$throw": {
+      "message": "boom",
+      "code": "internal"
+     }
+    }
+   },
+   "snaps": [
+    {
+     "workspaces": [],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": null,
+       "agent_status": null
+      }
+     ]
+    },
+    {
+     "workspaces": [],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle"
+      }
+     ]
+    }
+   ],
+   "steps": [
+    {
+     "call": [
+      "agent.prompt",
+      {
+       "target": "p1",
+       "text": "x"
+      }
+     ]
+    }
+   ],
+   "name": "agent.start failing otherwise"
+  },
+  {
+   "sleeping": "{\"panes\": [{\"pane_id\": \"p1\", \"tab_id\": \"t1\", \"workspace_id\": \"w1\", \"agent\": \"claude\", \"agent_session\": {\"agent\": \"claude\", \"kind\": \"id\", \"value\": \"s1\"}, \"args\": [], \"cwd\": \"/w\", \"terminal_title\": null, \"slept_at\": 999996400000, \"asleep\": true}]}",
+   "old": {
+    "pane.get": {
+     "pane": {
+      "pane_id": "p1",
+      "tab_id": "t1",
+      "workspace_id": "w1",
+      "agent": null,
+      "agent_status": null,
+      "foreground_cwd": "/w",
+      "cwd": "/w"
+     }
+    },
+    "agent.start": {
+     "$throw": {
+      "message": "socket closed"
+     }
+    }
+   },
+   "snaps": [
+    {
+     "workspaces": [],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": null,
+       "agent_status": null
+      }
+     ]
+    },
+    {
+     "workspaces": [],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle"
+      }
+     ]
+    }
+   ],
+   "steps": [
+    {
+     "call": [
+      "pane.run",
+      {
+       "pane_id": "p1",
+       "command": "ls"
+      }
+     ]
+    }
+   ],
+   "name": "agent.start failing with a plain error"
+  },
+  {
+   "sleeping": "{\"panes\": [{\"pane_id\": \"p1\", \"tab_id\": \"t1\", \"workspace_id\": \"w1\", \"agent\": \"claude\", \"agent_session\": {\"agent\": \"claude\", \"kind\": \"id\", \"value\": \"s1\"}, \"args\": [], \"cwd\": \"/w\", \"terminal_title\": null, \"slept_at\": 999996400000, \"asleep\": true}]}",
+   "old": {
+    "pane.get": {
+     "$seq": [
+      {
+       "pane": {
+        "pane_id": "p1",
+        "tab_id": "t1",
+        "workspace_id": "w1",
+        "agent": null,
+        "agent_status": null,
+        "foreground_cwd": "/w",
+        "cwd": "/w"
+       }
+      },
+      {
+       "pane": {
+        "pane_id": "p1",
+        "tab_id": "t1",
+        "workspace_id": "w1",
+        "agent": "claude",
+        "agent_status": "done"
+       }
+      },
+      {
+       "pane": {
+        "pane_id": "p1",
+        "tab_id": "t1",
+        "workspace_id": "w1",
+        "agent": "claude",
+        "agent_status": "done"
+       }
+      },
+      {
+       "pane": {
+        "pane_id": "p1",
+        "tab_id": "t1",
+        "workspace_id": "w1",
+        "agent": null,
+        "agent_status": null,
+        "foreground_cwd": "/w",
+        "cwd": "/w"
+       }
+      }
+     ]
+    }
+   },
+   "snaps": [
+    {
+     "workspaces": [],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": null,
+       "agent_status": null
+      }
+     ]
+    },
+    {
+     "workspaces": [],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle"
+      }
+     ]
+    }
+   ],
+   "steps": [
+    {
+     "call": [
+      "pane.send_text",
+      {
+       "pane_id": "p1",
+       "text": "x"
+      }
+     ]
+    }
+   ],
+   "name": "the shell comes back a moment after"
+  },
+  {
+   "sleeping": "{\"panes\": [{\"pane_id\": \"p1\", \"tab_id\": \"t1\", \"workspace_id\": \"w1\", \"agent\": \"claude\", \"agent_session\": {\"agent\": \"claude\", \"kind\": \"id\", \"value\": \"s1\"}, \"args\": [], \"cwd\": \"/x\", \"terminal_title\": null, \"slept_at\": 999996400000, \"asleep\": true}]}",
+   "old": {
+    "pane.get": {
+     "$seq": [
+      {
+       "pane": {
+        "pane_id": "p1",
+        "tab_id": "t1",
+        "workspace_id": "w1",
+        "agent": null,
+        "agent_status": null,
+        "foreground_cwd": "/w",
+        "cwd": "/w"
+       }
+      },
+      {
+       "pane": {
+        "pane_id": "p1",
+        "tab_id": "t1",
+        "workspace_id": "w1",
+        "agent": "claude",
+        "agent_status": "done",
+        "foreground_cwd": "/y"
+       }
+      }
+     ]
+    }
+   },
+   "snaps": [
+    {
+     "workspaces": [],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": null,
+       "agent_status": null
+      }
+     ]
+    },
+    {
+     "workspaces": [],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle"
+      }
+     ]
+    }
+   ],
+   "steps": [
+    {
+     "call": [
+      "pane.send_text",
+      {
+       "pane_id": "p1",
+       "text": "x"
+      }
+     ]
+    }
+   ],
+   "name": "startSession stops looking after 5s"
+  },
+  {
+   "sleeping": "{\"panes\": [{\"pane_id\": \"p1\", \"tab_id\": \"t1\", \"workspace_id\": \"w1\", \"agent\": \"claude\", \"agent_session\": {\"agent\": \"claude\", \"kind\": \"id\", \"value\": \"s1\"}, \"args\": [], \"cwd\": \"/w\", \"terminal_title\": null, \"slept_at\": 999996400000, \"asleep\": true}]}",
+   "old": {
+    "pane.get": {
+     "$throw": {
+      "message": "gone",
+      "code": "pane_not_found"
+     }
+    }
+   },
+   "steps": [
+    {
+     "call": [
+      "pane.send_text",
+      {
+       "pane_id": "p1",
+       "text": "x"
+      }
+     ]
+    },
+    {
+     "list": true
+    }
+   ],
+   "name": "pane.get failing while waking"
+  },
+  {
+   "sleeping": "{\"panes\": [{\"pane_id\": \"p1\", \"tab_id\": \"t1\", \"workspace_id\": \"w1\", \"agent\": \"claude\", \"agent_session\": {\"agent\": \"claude\", \"kind\": \"id\", \"value\": \"s1\"}, \"args\": [], \"cwd\": \"/w\", \"terminal_title\": null, \"slept_at\": 999996400000, \"asleep\": true}]}",
+   "old": {
+    "pane.get": {
+     "$seq": [
+      {
+       "pane": {
+        "pane_id": "p1",
+        "tab_id": "t1",
+        "workspace_id": "w1",
+        "agent": null,
+        "agent_status": null,
+        "foreground_cwd": "/w",
+        "cwd": "/w"
+       }
+      },
+      {
+       "$throw": {
+        "message": "gone"
+       }
+      }
+     ]
+    }
+   },
+   "steps": [
+    {
+     "call": [
+      "pane.send_text",
+      {
+       "pane_id": "p1",
+       "text": "x"
+      }
+     ]
+    }
+   ],
+   "name": "pane.get failing inside startSession"
+  },
+  {
+   "sleeping": "{\"panes\": [{\"pane_id\": \"p1\", \"tab_id\": \"t1\", \"workspace_id\": \"w1\", \"agent\": \"claude\", \"agent_session\": {\"agent\": \"claude\", \"kind\": \"id\", \"value\": \"s1\"}, \"args\": [], \"cwd\": \"/x\", \"terminal_title\": null, \"slept_at\": 999996400000, \"asleep\": true}]}",
+   "old": {
+    "pane.get": {
+     "pane": {
+      "pane_id": "p1",
+      "tab_id": "t1",
+      "workspace_id": "w1",
+      "agent": null,
+      "agent_status": null,
+      "foreground_cwd": "/y"
+     }
+    },
+    "pane.send_text": {
+     "$throw": {
+      "message": "closed",
+      "code": "pane_not_found"
+     }
+    }
+   },
+   "steps": [
+    {
+     "call": [
+      "pane.send_keys",
+      {
+       "pane_id": "p1",
+       "keys": [
+        "enter"
+       ]
+      }
+     ]
+    }
+   ],
+   "name": "cd failing"
+  },
+  {
+   "sleeping": "{\"panes\": [{\"pane_id\": \"p1\", \"tab_id\": \"t1\", \"workspace_id\": \"w1\", \"agent\": \"claude\", \"agent_session\": {\"agent\": \"claude\", \"kind\": \"id\", \"value\": \"s1\"}, \"args\": [], \"cwd\": \"/w\", \"terminal_title\": null, \"slept_at\": 999996400000, \"asleep\": true}]}",
+   "old": {
+    "pane.get": {
+     "pane": {
+      "pane_id": "p1",
+      "tab_id": "t1",
+      "workspace_id": "w1",
+      "agent": null,
+      "agent_status": null,
+      "foreground_cwd": "/w",
+      "cwd": "/w"
+     }
+    },
+    "pane.send_text": {
+     "$seq": [
+      {
+       "$throw": {
+        "message": "not ready",
+        "code": "agent_not_ready"
+       }
+      },
+      {
+       "$throw": {
+        "message": "not ready",
+        "code": "agent_not_ready"
+       }
+      },
+      {
+       "sent": true
+      }
+     ]
+    }
+   },
+   "snaps": [
+    {
+     "workspaces": [],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": null,
+       "agent_status": null
+      }
+     ]
+    },
+    {
+     "workspaces": [],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle"
+      }
+     ]
+    }
+   ],
+   "steps": [
+    {
+     "call": [
+      "pane.send_text",
+      {
+       "pane_id": "p1",
+       "text": "x"
+      },
+      3000
+     ]
+    }
+   ],
+   "name": "a woken agent not ready yet is asked again"
+  },
+  {
+   "sleeping": "{\"panes\": [{\"pane_id\": \"p1\", \"tab_id\": \"t1\", \"workspace_id\": \"w1\", \"agent\": \"claude\", \"agent_session\": {\"agent\": \"claude\", \"kind\": \"id\", \"value\": \"s1\"}, \"args\": [], \"cwd\": \"/w\", \"terminal_title\": null, \"slept_at\": 999996400000, \"asleep\": true}]}",
+   "old": {
+    "pane.get": {
+     "pane": {
+      "pane_id": "p1",
+      "tab_id": "t1",
+      "workspace_id": "w1",
+      "agent": null,
+      "agent_status": null,
+      "foreground_cwd": "/w",
+      "cwd": "/w"
+     }
+    },
+    "pane.send_text": {
+     "$throw": {
+      "message": "not ready",
+      "code": "agent_not_ready"
+     }
+    }
+   },
+   "snaps": [
+    {
+     "workspaces": [],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": null,
+       "agent_status": null
+      }
+     ]
+    },
+    {
+     "workspaces": [],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle"
+      }
+     ]
+    }
+   ],
+   "steps": [
+    {
+     "call": [
+      "pane.send_text",
+      {
+       "pane_id": "p1",
+       "text": "x"
+      }
+     ]
+    }
+   ],
+   "name": "a woken agent never ready gives up after 30s"
+  },
+  {
+   "sleeping": "{\"panes\": [{\"pane_id\": \"p1\", \"tab_id\": \"t1\", \"workspace_id\": \"w1\", \"agent\": \"claude\", \"agent_session\": {\"agent\": \"claude\", \"kind\": \"id\", \"value\": \"s1\"}, \"args\": [], \"cwd\": \"/w\", \"terminal_title\": null, \"slept_at\": 999996400000, \"asleep\": true}]}",
+   "old": {
+    "pane.get": {
+     "pane": {
+      "pane_id": "p1",
+      "tab_id": "t1",
+      "workspace_id": "w1",
+      "agent": null,
+      "agent_status": null,
+      "foreground_cwd": "/w",
+      "cwd": "/w"
+     }
+    },
+    "pane.send_text": {
+     "$seq": [
+      {
+       "$throw": {
+        "message": "not ready",
+        "code": "agent_not_ready"
+       }
+      },
+      {
+       "$throw": {
+        "message": "nope",
+        "code": "invalid_params"
+       }
+      }
+     ]
+    }
+   },
+   "snaps": [
+    {
+     "workspaces": [],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": null,
+       "agent_status": null
+      }
+     ]
+    },
+    {
+     "workspaces": [],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle"
+      }
+     ]
+    }
+   ],
+   "steps": [
+    {
+     "call": [
+      "pane.send_text",
+      {
+       "pane_id": "p1",
+       "text": "x"
+      }
+     ]
+    }
+   ],
+   "name": "a woken call failing otherwise"
+  },
+  {
+   "sleeping": "{\"panes\": [{\"pane_id\": \"p1\", \"tab_id\": \"t1\", \"workspace_id\": \"w1\", \"agent\": \"claude\", \"agent_session\": {\"agent\": \"claude\", \"kind\": \"id\", \"value\": \"s1\"}, \"args\": [], \"cwd\": \"/w\", \"terminal_title\": null, \"slept_at\": 999996400000, \"asleep\": true}]}",
+   "old": {
+    "pane.get": {
+     "pane": {
+      "pane_id": "p1",
+      "tab_id": "t1",
+      "workspace_id": "w1",
+      "agent": null,
+      "agent_status": null,
+      "foreground_cwd": "/w",
+      "cwd": "/w"
+     }
+    },
+    "pane.send_text": {
+     "$throw": {
+      "message": "agent_not_ready"
+     }
+    }
+   },
+   "snaps": [
+    {
+     "workspaces": [],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": null,
+       "agent_status": null
+      }
+     ]
+    },
+    {
+     "workspaces": [],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle"
+      }
+     ]
+    }
+   ],
+   "steps": [
+    {
+     "call": [
+      "pane.send_text",
+      {
+       "pane_id": "p1",
+       "text": "x"
+      }
+     ]
+    }
+   ],
+   "name": "a woken call failing with a plain error"
+  },
+  {
+   "sleeping": "{\"panes\": [{\"pane_id\": \"p1\", \"tab_id\": \"t1\", \"workspace_id\": \"w1\", \"agent\": \"codex\", \"agent_session\": {\"agent\": \"codex\", \"kind\": \"id\", \"value\": \"codex-sess\"}, \"args\": [\"-m\", \"gpt-5\"], \"cwd\": \"/w\", \"terminal_title\": null, \"slept_at\": 999996400000, \"asleep\": true}]}",
+   "old": {
+    "pane.get": {
+     "pane": {
+      "pane_id": "p1",
+      "tab_id": "t1",
+      "workspace_id": "w1",
+      "agent": null,
+      "agent_status": null,
+      "foreground_cwd": "/w",
+      "cwd": "/w"
+     }
+    }
+   },
+   "snaps": [
+    {
+     "workspaces": [],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": null,
+       "agent_status": null
+      }
+     ]
+    },
+    {
+     "workspaces": [],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": "codex",
+       "agent_status": "idle"
+      }
+     ]
+    }
+   ],
+   "steps": [
+    {
+     "call": [
+      "agent.prompt",
+      {
+       "target": "p1",
+       "text": "go"
+      }
+     ]
+    }
+   ],
+   "name": "waking codex"
+  },
+  {
+   "sleeping": "{\"panes\": [{\"pane_id\": \"p1\", \"tab_id\": \"t1\", \"workspace_id\": \"w1\", \"agent\": \"pi\", \"agent_session\": {\"agent\": \"pi\", \"kind\": \"id\", \"value\": \"pi-sess\"}, \"args\": [\"--provider\", \"x\"], \"cwd\": \"/w\", \"terminal_title\": null, \"slept_at\": 999996400000, \"asleep\": true}]}",
+   "old": {
+    "pane.get": {
+     "pane": {
+      "pane_id": "p1",
+      "tab_id": "t1",
+      "workspace_id": "w1",
+      "agent": null,
+      "agent_status": null,
+      "foreground_cwd": "/w",
+      "cwd": "/w"
+     }
+    }
+   },
+   "snaps": [
+    {
+     "workspaces": [],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": null,
+       "agent_status": null
+      }
+     ]
+    },
+    {
+     "workspaces": [],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": "pi",
+       "agent_status": "idle"
+      }
+     ]
+    }
+   ],
+   "steps": [
+    {
+     "call": [
+      "agent.prompt",
+      {
+       "target": "p1",
+       "text": "go"
+      }
+     ]
+    }
+   ],
+   "name": "waking pi"
+  },
+  {
+   "sleeping": "{\"panes\": [{\"pane_id\": \"p1\", \"tab_id\": \"t1\", \"workspace_id\": \"w1\", \"agent\": \"omp\", \"agent_session\": {\"agent\": \"omp\", \"kind\": \"id\", \"value\": \"omp-sess\"}, \"args\": [], \"cwd\": \"/w\", \"terminal_title\": null, \"slept_at\": 999996400000, \"asleep\": true}]}",
+   "old": {
+    "pane.get": {
+     "pane": {
+      "pane_id": "p1",
+      "tab_id": "t1",
+      "workspace_id": "w1",
+      "agent": null,
+      "agent_status": null,
+      "foreground_cwd": "/w",
+      "cwd": "/w"
+     }
+    }
+   },
+   "snaps": [
+    {
+     "workspaces": [],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": null,
+       "agent_status": null
+      }
+     ]
+    },
+    {
+     "workspaces": [],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": "omp",
+       "agent_status": "idle"
+      }
+     ]
+    }
+   ],
+   "steps": [
+    {
+     "call": [
+      "agent.prompt",
+      {
+       "target": "p1",
+       "text": "go"
+      }
+     ]
+    }
+   ],
+   "name": "waking omp"
+  },
+  {
+   "sleeping": "{\"panes\": [{\"pane_id\": \"p1\", \"tab_id\": \"t1\", \"workspace_id\": \"w1\", \"agent\": \"agy\", \"agent_session\": {\"agent\": \"agy\", \"kind\": \"id\", \"value\": \"agy-sess\"}, \"args\": [\"--yolo\"], \"cwd\": \"/w\", \"terminal_title\": null, \"slept_at\": 999996400000, \"asleep\": true}]}",
+   "old": {
+    "pane.get": {
+     "pane": {
+      "pane_id": "p1",
+      "tab_id": "t1",
+      "workspace_id": "w1",
+      "agent": null,
+      "agent_status": null,
+      "foreground_cwd": "/w",
+      "cwd": "/w"
+     }
+    }
+   },
+   "snaps": [
+    {
+     "workspaces": [],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": null,
+       "agent_status": null
+      }
+     ]
+    },
+    {
+     "workspaces": [],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": "agy",
+       "agent_status": "idle"
+      }
+     ]
+    }
+   ],
+   "steps": [
+    {
+     "call": [
+      "agent.prompt",
+      {
+       "target": "p1",
+       "text": "go"
+      }
+     ]
+    }
+   ],
+   "name": "waking agy"
+  },
+  {
+   "sleeping": "{\"panes\": [{\"pane_id\": \"p1\", \"tab_id\": \"t1\", \"workspace_id\": \"w1\", \"agent\": \"claude\", \"agent_session\": {\"agent\": \"claude\", \"kind\": \"id\", \"value\": \"s1\"}, \"args\": [], \"cwd\": \"/w\", \"terminal_title\": null, \"slept_at\": 999996400000, \"asleep\": true}, {\"pane_id\": \"p2\", \"tab_id\": \"t2\", \"workspace_id\": \"w1\", \"agent\": \"claude\", \"agent_session\": {\"agent\": \"claude\", \"kind\": \"id\", \"value\": \"s2\"}, \"args\": [], \"cwd\": \"/w\", \"terminal_title\": null, \"slept_at\": 999996400000, \"asleep\": true}]}",
+   "old": {
+    "pane.get": {
+     "pane": {
+      "pane_id": "p1",
+      "tab_id": "t1",
+      "workspace_id": "w1",
+      "agent": null,
+      "agent_status": null,
+      "foreground_cwd": "/w",
+      "cwd": "/w"
+     }
+    }
+   },
+   "snaps": [
+    {
+     "workspaces": [],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": null,
+       "agent_status": null
+      }
+     ]
+    },
+    {
+     "workspaces": [],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle"
+      }
+     ]
+    }
+   ],
+   "steps": [
+    {
+     "call": [
+      "agent.send_keys",
+      {
+       "pane_id": "p2",
+       "target": "p1",
+       "keys": [
+        "x"
+       ]
+      }
+     ]
+    },
+    {
+     "list": true
+    }
+   ],
+   "name": "agent.send_keys by pane_id before target"
+  },
+  {
+   "sleeping": "{\"panes\": [{\"pane_id\": \"p1\", \"tab_id\": \"t1\", \"workspace_id\": \"w1\", \"agent\": \"claude\", \"agent_session\": {\"agent\": \"claude\", \"kind\": \"id\", \"value\": \"s1\"}, \"args\": [], \"cwd\": \"/w\", \"terminal_title\": null, \"slept_at\": 999996400000, \"asleep\": true}]}",
+   "old": {
+    "pane.get": {
+     "pane": {
+      "pane_id": "p1",
+      "tab_id": "t1",
+      "workspace_id": "w1",
+      "agent": null,
+      "agent_status": null,
+      "foreground_cwd": "/w",
+      "cwd": "/w"
+     }
+    }
+   },
+   "snaps": [
+    {
+     "workspaces": [],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": null,
+       "agent_status": null
+      }
+     ]
+    },
+    {
+     "workspaces": [],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle"
+      }
+     ]
+    }
+   ],
+   "steps": [
+    {
+     "call": [
+      "agent.prompt",
+      {
+       "pane_id": 7,
+       "target": "p1",
+       "text": "x"
+      }
+     ]
+    }
+   ],
+   "name": "a non-string pane_id falls back to target"
+  },
+  {
+   "sleeping": "{\"panes\": [{\"pane_id\": \"p1\", \"tab_id\": \"t1\", \"workspace_id\": \"w1\", \"agent\": \"claude\", \"agent_session\": {\"agent\": \"claude\", \"kind\": \"id\", \"value\": \"s1\"}, \"args\": [], \"cwd\": \"/w\", \"terminal_title\": null, \"slept_at\": 999996400000, \"asleep\": true}]}",
+   "steps": [
+    {
+     "call": [
+      "pane.read",
+      {
+       "pane_id": "p1",
+       "source": "visible"
+      }
+     ]
+    },
+    {
+     "call": [
+      "pane.close",
+      {
+       "pane_id": "p1"
+      }
+     ]
+    },
+    {
+     "list": true
+    }
+   ],
+   "name": "a method that doesn't type wakes nothing"
+  },
+  {
+   "sleeping": "{\"panes\": [{\"pane_id\": \"p1\", \"tab_id\": \"t1\", \"workspace_id\": \"w1\", \"agent\": \"claude\", \"agent_session\": {\"agent\": \"claude\", \"kind\": \"id\", \"value\": \"s1\"}, \"args\": [], \"cwd\": \"/w\", \"terminal_title\": null, \"slept_at\": 999996400000, \"asleep\": true}]}",
+   "steps": [
+    {
+     "call": [
+      "pane.send_text",
+      {
+       "pane_id": "p9",
+       "text": "x"
+      }
+     ]
+    }
+   ],
+   "name": "typing into an awake pane wakes nothing"
+  },
+  {
+   "sleeping": "{\"panes\": [{\"pane_id\": \"p1\", \"tab_id\": \"t1\", \"workspace_id\": \"w1\", \"agent\": \"claude\", \"agent_session\": {\"agent\": \"claude\", \"kind\": \"id\", \"value\": \"s1\"}, \"args\": [], \"cwd\": \"/w\", \"terminal_title\": null, \"slept_at\": 999996400000, \"asleep\": true}]}",
+   "steps": [
+    {
+     "call": [
+      "pane.send_text",
+      null
+     ]
+    }
+   ],
+   "name": "null params"
+  },
+  {
+   "steps": [
+    {
+     "wake": "p1"
+    }
+   ],
+   "name": "wakePane of a pane not asleep"
+  },
+  {
+   "sleeping": "{\"panes\": [{\"pane_id\": \"p1\", \"tab_id\": \"t1\", \"workspace_id\": \"w1\", \"agent\": \"claude\", \"agent_session\": {\"agent\": \"claude\", \"kind\": \"id\", \"value\": \"s1\"}, \"args\": [], \"cwd\": \"/w\", \"terminal_title\": null, \"slept_at\": 999996400000, \"asleep\": true}]}",
+   "old": {
+    "pane.get": {
+     "pane": {
+      "pane_id": "p1",
+      "tab_id": "t1",
+      "workspace_id": "w1",
+      "agent": null,
+      "agent_status": null,
+      "foreground_cwd": "/w",
+      "cwd": "/w"
+     }
+    }
+   },
+   "snaps": [
+    {
+     "workspaces": [],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": null,
+       "agent_status": null
+      }
+     ]
+    },
+    {
+     "workspaces": [],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle"
+      }
+     ]
+    }
+   ],
+   "steps": [
+    {
+     "wake": "p1"
+    },
+    {
+     "now": 1000000060000
+    },
+    {
+     "wake": "p1"
+    }
+   ],
+   "name": "wakePane twice"
+  },
+  {
+   "legacy": "{\"panes\": [{\"pane_id\": \"p1\", \"tab_id\": \"t1\", \"workspace_id\": \"w1\", \"agent\": \"claude\", \"agent_session\": {\"agent\": \"claude\", \"kind\": \"id\", \"value\": \"old-s\"}, \"args\": [], \"cwd\": \"/w\", \"terminal_title\": null, \"slept_at\": 999996400000, \"asleep\": true}]}",
+   "old": {
+    "pane.get": {
+     "pane": {
+      "pane_id": "p1",
+      "tab_id": "t1",
+      "workspace_id": "w1",
+      "agent": null,
+      "agent_status": null,
+      "foreground_cwd": "/w",
+      "cwd": "/w"
+     }
+    }
+   },
+   "snaps": [
+    {
+     "workspaces": [],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": null,
+       "agent_status": null
+      }
+     ]
+    },
+    {
+     "workspaces": [],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle"
+      }
+     ]
+    }
+   ],
+   "steps": [
+    {
+     "list": true
+    },
+    {
+     "call": [
+      "pane.send_text",
+      {
+       "pane_id": "p1",
+       "text": "x"
+      }
+     ]
+    }
+   ],
+   "name": "the data folder's old file comes along"
+  },
+  {
+   "sleeping": "{not json",
+   "steps": [
+    {
+     "call": [
+      "pane.send_text",
+      {
+       "pane_id": "p1",
+       "text": "x"
+      }
+     ]
+    }
+   ],
+   "name": "a bad sleeping file wakes nothing"
+  },
+  {
+   "sleeping": "{\"panes\": [{\"pane_id\": \"p1\", \"tab_id\": \"t1\", \"workspace_id\": \"w1\", \"agent\": \"claude\", \"agent_session\": {\"agent\": \"claude\", \"kind\": \"id\", \"value\": \"s1\"}, \"args\": [], \"cwd\": \"/w\", \"terminal_title\": null, \"slept_at\": 999996400000, \"asleep\": false}, {\"pane_id\": \"p2\", \"tab_id\": \"t1\", \"workspace_id\": \"w1\", \"agent\": \"claude\", \"agent_session\": {\"agent\": \"claude\", \"kind\": \"id\", \"value\": \"s1\"}, \"args\": [], \"cwd\": \"/w\", \"terminal_title\": null, \"slept_at\": 999996400000, \"asleep\": true}]}",
+   "steps": [
+    {
+     "list": true
+    },
+    {
+     "call": [
+      "pane.send_text",
+      {
+       "pane_id": "p1",
+       "text": "x"
+      }
+     ]
+    }
+   ],
+   "name": "an entry not quite asleep in the file is dropped"
+  },
+  {
+   "sleeping": "{\"panes\": [{\"pane_id\": \"p1\", \"tab_id\": \"t1\", \"workspace_id\": \"w1\", \"agent\": \"claude\", \"agent_session\": {\"agent\": \"claude\", \"kind\": \"id\", \"value\": \"s1\"}, \"args\": [], \"cwd\": \"/w\", \"terminal_title\": null, \"slept_at\": 999996400000, \"asleep\": true}, {\"pane_id\": \"p2\", \"tab_id\": \"t1\", \"workspace_id\": \"w1\", \"agent\": \"claude\", \"agent_session\": {\"agent\": \"claude\", \"kind\": \"id\", \"value\": \"s2\"}, \"args\": [], \"cwd\": \"/w\", \"terminal_title\": null, \"slept_at\": 999996400000, \"asleep\": true}, {\"pane_id\": \"p3\", \"tab_id\": \"t1\", \"workspace_id\": \"w1\", \"agent\": \"codex\", \"agent_session\": {\"agent\": \"codex\", \"kind\": \"id\", \"value\": \"c3\"}, \"args\": [], \"cwd\": \"/w\", \"terminal_title\": null, \"slept_at\": 999996400000, \"asleep\": true}]}",
+   "old": {
+    "pane.get": {
+     "pane": {
+      "pane_id": "p1",
+      "tab_id": "t1",
+      "workspace_id": "w1",
+      "agent": null,
+      "agent_status": null,
+      "foreground_cwd": "/w",
+      "cwd": "/w"
+     }
+    }
+   },
+   "snaps": [
+    {
+     "workspaces": [],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": null,
+       "agent_status": null
+      }
+     ]
+    },
+    {
+     "workspaces": [],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "idle"
+      }
+     ]
+    }
+   ],
+   "steps": [
+    {
+     "call": [
+      "pane.send_text",
+      {
+       "pane_id": "p2",
+       "text": "x"
+      }
+     ]
+    },
+    {
+     "call": [
+      "pane.get",
+      {
+       "pane_id": "p3"
+      }
+     ]
+    }
+   ],
+   "name": "waking keeps the other sleeping chats"
+  },
+  {
+   "sleeping": "{\"panes\": [{\"pane_id\": \"p1\", \"tab_id\": \"t1\", \"workspace_id\": \"w1\", \"agent\": \"claude\", \"agent_session\": {\"agent\": \"claude\", \"kind\": \"id\", \"value\": \"s1\"}, \"args\": [], \"cwd\": \"/w\", \"terminal_title\": null, \"slept_at\": 999996400000, \"asleep\": true}, {\"pane_id\": \"p2\", \"tab_id\": \"t1\", \"workspace_id\": \"w1\", \"agent\": \"claude\", \"agent_session\": {\"agent\": \"claude\", \"kind\": \"id\", \"value\": \"s2\"}, \"args\": [], \"cwd\": \"/w\", \"terminal_title\": null, \"slept_at\": 999996400000, \"asleep\": true}]}",
+   "steps": [
+    {
+     "prune": [
+      "p1"
+     ]
+    },
+    {
+     "now": 1000000299999
+    },
+    {
+     "prune": [
+      "p1"
+     ]
+    },
+    {
+     "now": 1000000300000
+    },
+    {
+     "prune": [
+      "p1"
+     ]
+    },
+    {
+     "now": 1000000300001
+    },
+    {
+     "prune": [
+      "p1"
+     ]
+    },
+    {
+     "prune": []
+    }
+   ],
+   "name": "pruning forgets a tab gone five minutes"
+  },
+  {
+   "sleeping": "{\"panes\": [{\"pane_id\": \"p1\", \"tab_id\": \"t1\", \"workspace_id\": \"w1\", \"agent\": \"claude\", \"agent_session\": {\"agent\": \"claude\", \"kind\": \"id\", \"value\": \"s1\"}, \"args\": [], \"cwd\": \"/w\", \"terminal_title\": null, \"slept_at\": 999996400000, \"asleep\": true}, {\"pane_id\": \"p2\", \"tab_id\": \"t1\", \"workspace_id\": \"w1\", \"agent\": \"claude\", \"agent_session\": {\"agent\": \"claude\", \"kind\": \"id\", \"value\": \"s2\"}, \"args\": [], \"cwd\": \"/w\", \"terminal_title\": null, \"slept_at\": 999996400000, \"asleep\": true}]}",
+   "steps": [
+    {
+     "prune": []
+    },
+    {
+     "now": 1000000200000
+    },
+    {
+     "prune": [
+      "p1",
+      "p2"
+     ]
+    },
+    {
+     "now": 1000000400000
+    },
+    {
+     "prune": [
+      "p2"
+     ]
+    },
+    {
+     "now": 1000000600000
+    },
+    {
+     "prune": [
+      "p2"
+     ]
+    },
+    {
+     "now": 1000000700001
+    },
+    {
+     "prune": [
+      "p2"
+     ]
+    }
+   ],
+   "name": "pruning: a tab back starts the wait again"
+  },
+  {
+   "steps": [
+    {
+     "prune": [
+      "p1"
+     ]
+    }
+   ],
+   "name": "pruning with nothing asleep"
+  }
+ ]
+}

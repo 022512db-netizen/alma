@@ -23068,3 +23068,24 @@ carry and wake into Go's call routing and hub is next. Checks:
 on one file on a mocked clock, legacy files, bad files, carry titles, pick
 order and callbacks, ps lines, process trees, sweep claims, AgentExits
 across restarts), `TestSleepWorkerProc`, mirror checks against sleep.ts.
+
+## G83: waking sleeping chats in Go's call path (herdr)
+
+index.ts call, wakePane, callAwake and pruneSleep, and restart.ts
+startSession. `internal/herdr/sleepcall.go`: `SleepCalls` over the
+`CallRouter`. A call that types into a sleeping chat (`WakeTarget`) wakes it
+first: one wake per pane at a time, after any sleep of that pane under way;
+`StartSession` waits for the shell, `cd`s back to the folder the chat ran in,
+and starts the agent's resume (three retries while herdr says the pane is
+not an available shell, else `start_failed`); then up to 15s of kicks for
+the snapshot to show the agent idle or done. The call itself is retried for
+up to 30s while the agent says `agent_not_ready`. `pane.get` shows a sleeping
+pane as its agent's (`Overlay`), and `PruneSleep` forgets a chat whose tab
+has been gone over five minutes. Still in Node: sleepPane, the sweep,
+noteAgentExits and the hub's overlay and carry; those come next, then
+/ws/herdr in Go. Checks: `TestSleepCallGolden` against
+sleepcall.golden.test.ts (50 cases: overlays, wakes from other folders,
+start retries and failures, readiness through a snapshot sequence, not-ready
+retries, resume args per agent, legacy files, prune timing),
+`TestSleepCallWakeOnce` (callers at once share one wake; a wake waits for
+the sleep), mirror checks against index.ts and restart.ts.
