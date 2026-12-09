@@ -23285,3 +23285,13 @@ Grounded. electron/title-quotes.ts's unquoteTitle moved out of
 threadshttp into `internal/titlequotes` for both. Golden-tested against
 Node (turntitle.golden.test.ts, 138 cases, 30 of them paged reads of
 random transcripts). TurnTitles (the model queue and its file) is next.
+
+## G96: the turn-title queue and its file in Go (herdr)
+
+`TurnTitles` in `internal/herdr/turntitle.go` is turn-title.ts TurnTitles:
+the tool model names turns a few at a time, a notification's ask ahead of
+background naming (and promoting a background job it waits on), a slow
+model timing out to "" without losing the late name, 500 titles kept in
+memory and in the file a second after the last one. TitleOfAsync answers
+through a callback, TitleOf waits. Golden-tested against Node under fake
+timers (turntitles.golden.test.ts, 50 cases, 25 of them random).
