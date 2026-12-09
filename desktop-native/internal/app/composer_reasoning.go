@@ -10,12 +10,12 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
-// cmpHover is a Radix HoverCard's open state: it opens openDelay after
-// the pointer enters the trigger and closes closeDelay after it left both
-// the trigger and the card.
+// cmpHover is a card's open state: a hover card of the composer's bar
+// (composer_cards.go), or a click popover (More, the goal card, the slash
+// and @ menus) opened and closed by its owner.
 type cmpHover struct {
 	open bool
-	want bool
+	want bool // the pointer is on the trigger or the open card
 	gen  int
 	pres presence
 	h    float32 // the card's measured height, for the side it opens on
@@ -23,6 +23,18 @@ type cmpHover struct {
 	// owner is the composer (its thread key) the card belongs to: split
 	// panes build one composer each over these shared cards.
 	owner string
+
+	// hover cards (track): when the pointer came or went, when it left
+	// the open card (zero once closed, or opened by hand), an Escape
+	// that keeps it closed while the pointer stays, the panel where it
+	// was last built, the frame it was, and a frame to wait out.
+	hover     bool
+	at        time.Time
+	leftAt    time.Time
+	quiet     bool
+	rect      ui.Rect
+	drawn     uint64
+	waitFrame uint64
 }
 
 // claim tells whether the composer key holds the card, which goes to the
@@ -39,39 +51,22 @@ func (h *cmpHover) claim(key string, hovered bool) bool {
 	return h.owner == key
 }
 
-// track feeds the frame's hover; timers wake the loop through a.update.
-func (h *cmpHover) track(a *App, in bool, openDelay, closeDelay time.Duration) {
-	if in == h.want {
-		return
-	}
-	h.want = in
-	h.gen++
-	if in == h.open {
-		return
-	}
-	g := h.gen
-	d := closeDelay
-	if in {
-		d = openDelay
-	}
-	time.AfterFunc(d, func() {
-		a.update(func() {
-			if h.gen == g {
-				h.open = in
-			}
-		})
-	})
-}
-
 // cmpCard shows a HoverCardContent (or PopoverContent) under anchor, or
 // over it where there is no room below: rounded-md border shadow-md
-// bg-popover, sideOffset off, with the Radix enter/exit.
+// bg-popover, sideOffset off, grown from the anchor (menuPop).
 func (a *App) cmpCard(c *ui.Context, p *theme.Palette, anchor ui.Element, h *cmpHover, w, off float32, body func(panel ui.Element)) ui.Element {
 	open := h.open
+	if open && h.waitFrame != 0 && h.waitFrame == c.Frame() {
+		// It took the bar from a card already drawn in this frame: it
+		// shows from the next, never over that one.
+		c.AnimationFrame()
+		return ui.Element{}
+	}
 	shown := h.pres.shown(open)
 	if !shown {
 		return ui.Element{}
 	}
+	h.drawn = c.Frame()
 	panel := ui.PopoverBase(c, anchor, &shown, func(panel ui.Element) {
 		if h.top {
 			panel.AttachTo(anchor, ui.AnchorTopStart, ui.AnchorBottomStart).Margin(0, 0, off, 0)
@@ -93,15 +88,27 @@ func (a *App) cmpCard(c *ui.Context, p *theme.Palette, anchor ui.Element, h *cmp
 			above = ab.Y-off-est >= 0
 		}
 		if above {
-			h.pres.radix(panel, open, 0, slide, 0, 1)
+			h.pres.menuPop(panel, open, 0, slide, 0, 1)
 		} else {
-			h.pres.radix(panel, open, 0, -slide, 0, 0)
+			h.pres.menuPop(panel, open, 0, -slide, 0, 0)
 		}
 		body(panel)
 	})
+	if open {
+		h.rect = panel.Bounds()
+	}
 	if open && !shown {
-		h.open, h.want = false, false
-		h.gen++
+		switch {
+		case h.hover && anchor.Pressed():
+			// A press on a hover card's own trigger is no press outside:
+			// a click opens a card, it never closes it.
+		case h.hover:
+			h.open, h.leftAt, h.quiet = false, time.Time{}, h.want // Escape, or a press elsewhere: closed while the pointer stays
+			h.gen++
+		default:
+			h.open, h.want = false, false
+			h.gen++
+		}
 	}
 	return panel
 }
@@ -156,7 +163,7 @@ func (a *App) cmpReasoning(c *ui.Context, p *theme.Palette, key string, m *api.C
 		return
 	}
 	in := (b.Hovered() && !disabled) || (h.open && a.cmp.effortIn)
-	h.track(a, in, 80*time.Millisecond, 120*time.Millisecond)
+	h.track(a, c, b, in, b.Clicked() && !disabled)
 	panel := a.cmpCard(c, p, b, h, 208, 10, func(panel ui.Element) {
 		panel.Children(func() {
 			ui.Column(c).Padding(9.75, 13).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {

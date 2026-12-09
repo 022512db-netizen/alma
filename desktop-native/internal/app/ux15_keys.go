@@ -228,8 +228,8 @@ func (a *App) ux15StepEffort() {
 	i := slices.Index(opts, a.cmpEffort(key, m))
 	a.cmpSetEffort(key, opts[(i+1)%len(opts)])
 	h := &a.cmp.effortP
-	h.open, h.owner = true, key
-	h.gen++
+	h.owner = key
+	a.cmp.cards.show(h) // composer_cards.go: no other card stays up under it
 	g := h.gen
 	time.AfterFunc(ux15ShowFor, func() {
 		a.update(func() {

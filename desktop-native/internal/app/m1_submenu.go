@@ -4,10 +4,8 @@ package app
 // thread menu opens it, side "right", align "start", against its
 // SubTrigger, with floating-ui's flip (to the left, the side with less
 // overflow when neither fits) and shift (up into the window at the
-// bottom), and shadcn's ContextMenuSubContent classes: animate-in
-// fade-in-0 zoom-in-95 plus slide-in-from-left-2 on the right side or
-// slide-in-from-right-2 on the left, 150ms ease, scaled around its centre
-// (recorded: m1-out/ref/motion.json, wide-sub-open).
+// bottom). It moves as every menu does (menuPop, motion.go): grown from
+// its trigger's side, sliding in from it.
 
 import (
 	"github.com/egoist/mygo/ui"
@@ -15,20 +13,24 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
-// A closed submenu plays animate-out (fade-out-0 zoom-out-95, 150ms ease,
-// no slide), as recorded when another item of the menu is hovered: the
-// sidebar keeps building it as a ghost, by its old key, where it was,
-// ignoring the pointer, until it is gone. It goes on while a newly hovered
-// submenu enters, and when the whole menu closes.
+// A submenu closed with none after it (an item without one hovered, the
+// whole menu closed) plays its exit: the sidebar keeps building it as a
+// ghost, by its old key, where it was, ignoring the pointer, until it is
+// gone. One that another submenu replaces goes at once: its exit played on
+// under the new one's enter, and a pointer run down the menu stacked two
+// or three of them (X: @Xezn_w). Opened again on its way out, it turns
+// round where it is (menuPop).
 
 type m1SubState struct {
 	key  string
 	pres presence
 	x, y float32 // where the open one was placed
+	ox   float32 // the side it grows from: 0 opened right, 1 flipped left
 
 	ghost      string // the submenu leaving, "" if none
 	ghostPres  presence
 	ghostX, gY float32
+	ghostOX    float32
 }
 
 var m1Subs = map[string]*m1SubState{}
@@ -49,7 +51,8 @@ func m1SubFlip(ww, sw, x float32, trig ui.Rect) (nx, dx float32, left bool) {
 }
 
 // m1SubAt returns menu id's submenu state at this build, key the open
-// submenu ("" for none): a change of key starts the old one's exit.
+// submenu ("" for none): closing starts the old one's exit, a sibling
+// replaces it at once.
 //
 // The state lives until m1SubReset, when the menu is gone, never by the
 // time since the last build: an idle window draws only now and then (the
@@ -65,12 +68,13 @@ func m1SubAt(id, key string) *m1SubState {
 		switch {
 		case key != "" && key == st.ghost:
 			// Back to the one leaving: it turns round.
-			st.pres, st.x, st.y = st.ghostPres, st.ghostX, st.gY
+			st.pres, st.x, st.y, st.ox = st.ghostPres, st.ghostX, st.gY, st.ghostOX
 			st.ghost = ""
-		case st.key != "" && st.pres.was:
-			st.ghost, st.ghostPres, st.ghostX, st.gY = st.key, st.pres, st.x, st.y
+		case key == "" && st.key != "" && st.pres.was:
+			st.ghost, st.ghostPres, st.ghostX, st.gY, st.ghostOX = st.key, st.pres, st.x, st.y, st.ox
 			st.pres = presence{}
 		default:
+			st.ghost = "" // a sibling takes its place: nothing leaves under it
 			st.pres = presence{}
 		}
 		st.key = key
@@ -90,16 +94,19 @@ func m1SubPlace(c *ui.Context, id, key string, sp ui.Element, trig ui.Rect, x, y
 		c.AnimationFrame()
 		return
 	}
-	nx, dx, _ := m1SubFlip(ww, b.W, x, trig)
+	nx, dx, left := m1SubFlip(ww, b.W, x, trig)
 	if y+b.H > wh {
 		y = max(0, wh-b.H)
 	}
 	sp.Left(nx).Top(y)
 	st.x, st.y = nx, y
 	st.pres.shown(true)
-	// The recorded transform-origin is the submenu's centre (52px 72.5px
-	// on a 104x145 submenu).
-	st.pres.radix(sp, true, dx, 0, .5, .5)
+	// It grows from its trigger: the side it opens on, the top it shares.
+	st.ox = 0
+	if left {
+		st.ox = 1
+	}
+	st.pres.menuPop(sp, true, dx, 0, st.ox, 0)
 }
 
 // m1SubGone tells menu id's submenu is not open this frame.
@@ -128,7 +135,7 @@ func (a *App) m1SbSubGhost(c *ui.Context, p *theme.Palette, t *api.Thread) {
 		s.subOpen = open
 	}
 	sp.IgnoreInput(true)
-	st.ghostPres.radix(sp, false, 0, 0, .5, .5)
+	st.ghostPres.menuPop(sp, false, 0, 0, st.ghostOX, 0)
 	if !st.ghostPres.leaving {
 		st.ghost = ""
 	}

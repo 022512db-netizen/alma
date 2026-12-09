@@ -77,9 +77,9 @@ var cmpSkillGroups = []struct {
 	{"project", "chat.skills.project", "Project Skills", cmpFolderGit2},
 }
 
-// cmpCaps is the trigger and its popover. It opens as soon as the pointer
-// enters the trigger, closes 150ms after it left both, toggles on a
-// trigger click and closes on an outside press or Escape.
+// cmpCaps is the trigger and its popover, a hover card of the composer's
+// bar (composer_cards.go); opened from the More menu it is a click
+// popover instead, hung from More, until an outside press or Escape.
 func (a *App) cmpCaps(c *ui.Context, p *theme.Palette, key string, disabled bool, more ui.Element) {
 	tools, skills := a.cmpTools(key), a.cmpSkills(key)
 	total, toolCount, skillCount := a.cmpCapsCounts(key)
@@ -114,19 +114,7 @@ func (a *App) cmpCaps(c *ui.Context, p *theme.Palette, key string, disabled bool
 
 	if trigger {
 		in := (b.Hovered() && !disabled) || (h.open && a.cmp.capsIn)
-		enter := in && !h.want
-		h.track(a, in, 0, 150*time.Millisecond)
-		if enter {
-			h.open = true
-		}
-		if b.Clicked() && !disabled {
-			if a.cmp.capsSkipClick {
-				a.cmp.capsSkipClick = false
-			} else {
-				h.open = !h.open
-				h.gen++
-			}
-		}
+		h.track(a, c, b, in, b.Clicked() && !disabled)
 	}
 	if disabled {
 		h.open = false
@@ -147,7 +135,6 @@ func (a *App) cmpCaps(c *ui.Context, p *theme.Palette, key string, disabled bool
 		hh = max(min(cmpCapsMaxH, ab.Y-cmpCapsOffset-cmpCapsPad), 120)
 	}
 
-	wasOpen := h.open
 	panel := a.cmpCard(c, p, b, h, cmpCapsW, cmpCapsOffset, func(panel ui.Element) {
 		panel.Height(hh)
 		panel.Children(func() {
@@ -160,11 +147,6 @@ func (a *App) cmpCaps(c *ui.Context, p *theme.Palette, key string, disabled bool
 			a.cmpCapsTabs(c, p, key, toolCount, skillCount)
 		})
 	})
-	if wasOpen && !h.open && b.Hovered() && trigger {
-		// the press on the trigger already closed it as an outside press;
-		// its click must not open it again
-		a.cmp.capsSkipClick = true
-	}
 	a.cmp.capsIn = panel.Hovered()
 }
 

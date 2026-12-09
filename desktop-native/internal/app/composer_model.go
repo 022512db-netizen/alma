@@ -217,9 +217,9 @@ func (a *App) cmpModelMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, k
 			h = 32.5 + 300
 		}
 		if ab.Y+ab.H+off+h > wh {
-			a.cmp.modelPres.radix(panel, open, 0, slide, 0, 1)
+			a.cmp.modelPres.menuPop(panel, open, 0, slide, 0, 1)
 		} else {
-			a.cmp.modelPres.radix(panel, open, 0, -slide, 0, 0)
+			a.cmp.modelPres.menuPop(panel, open, 0, -slide, 0, 0)
 		}
 		items := a.cmpModelItems(cur)
 		var sel []int

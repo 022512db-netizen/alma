@@ -1,8 +1,6 @@
 package app
 
 import (
-	"time"
-
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/i18n"
@@ -25,7 +23,6 @@ type szPaEdExtra struct {
 	effortIn bool
 	toolsP   cmpHover
 	toolsIn  bool
-	toolSkip bool
 	toolsWas bool
 	mcp      []string // selectedMCPServers (not saved, as in Electron)
 }
@@ -64,19 +61,7 @@ func (a *App) szPaTools(c *ui.Context, p *theme.Palette, ed *qwPaEditor) {
 
 	h := &x.toolsP
 	in := b.Hovered() || (h.open && x.toolsIn)
-	enter := in && !h.want
-	h.track(a, in, 0, 150*time.Millisecond)
-	if enter {
-		h.open = true
-	}
-	if b.Clicked() {
-		if x.toolSkip {
-			x.toolSkip = false
-		} else {
-			h.open = !h.open
-			h.gen++
-		}
-	}
+	h.track(a, c, b, in, b.Clicked())
 	if h.open {
 		// the standalone panel has no search box
 		a.cmp.capsQ = ""
@@ -92,7 +77,6 @@ func (a *App) szPaTools(c *ui.Context, p *theme.Palette, ed *qwPaEditor) {
 	above := ab.Y - cmpCapsOffset - cmpCapsPad
 	avail := max(max(below, above), 120)
 
-	wasOpen := h.open
 	panel := a.cmpCard(c, p, b, h, cmpCapsW, cmpCapsOffset, func(panel ui.Element) {
 		panel.MaxHeight(avail)
 		a.cmp.tools[key] = &cmpSel{auto: ed.toolsAuto, ids: ed.tools}
@@ -108,9 +92,6 @@ func (a *App) szPaTools(c *ui.Context, p *theme.Palette, ed *qwPaEditor) {
 		}
 		x.mcp = a.cmp.mcp[key]
 	})
-	if wasOpen && !h.open && b.Hovered() {
-		x.toolSkip = true
-	}
 	x.toolsIn = panel.Hovered()
 }
 
@@ -143,7 +124,7 @@ func (a *App) szPaEffort(c *ui.Context, p *theme.Palette, ed *qwPaEditor) {
 	})
 	h := &x.effortP
 	in := b.Hovered() || (h.open && x.effortIn)
-	h.track(a, in, 80*time.Millisecond, 120*time.Millisecond)
+	h.track(a, c, b, in, b.Clicked())
 	panel := a.cmpCard(c, p, b, h, 208, 10, func(panel ui.Element) {
 		panel.Children(func() {
 			ui.Column(c).Padding(9.75, 13).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {

@@ -380,11 +380,7 @@ func (a *App) cmpWorkspace(c *ui.Context, p *theme.Palette, key string, disabled
 	h := &w.p
 	h.top = true
 	in := (b.Hovered() && !disabled) || (h.open && w.in)
-	h.track(a, in, 80*time.Millisecond, 120*time.Millisecond)
-	if b.Clicked() && !disabled && !h.open {
-		h.open = true
-		h.gen++
-	}
+	h.track(a, c, b, in, b.Clicked() && !disabled)
 	if disabled {
 		h.open = false
 	}

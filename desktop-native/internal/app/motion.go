@@ -26,6 +26,9 @@ const (
 // ends. Call shown once a frame, before building the panel.
 type presence struct {
 	was, leaving, entering bool
+	// resume: it opened again while it was still leaving, so its enter
+	// goes on from where the exit had got to (menuPop).
+	resume bool
 }
 
 type presenceKey struct{}
@@ -33,6 +36,7 @@ type presenceKey struct{}
 // shown reports whether the panel is to be built this frame: while open,
 // and while it leaves after.
 func (s *presence) shown(open bool) bool {
+	s.resume = open && !s.was && s.leaving
 	switch {
 	case open:
 		s.leaving = false
@@ -90,6 +94,34 @@ func (s *presence) radix(panel ui.Element, open bool, dx, dy, ox, oy float32) {
 	}
 	sc := .96 + .04*e
 	panel.Opacity(e).Scale(sc, sc).Translate(.6*dx*(1-e), .6*dy*(1-e))
+}
+
+// menuPop is the menus' motion (composer cards, the model picker, context
+// submenus): grown from the trigger's side (ox, oy) out of .95 and opacity
+// 0, from (dx, dy) toward it, in 180ms on a strong ease-out; closed, the
+// same way back in 120ms, on the same curve, never an ease-in. It is one
+// value retargeted from wherever it is, so a menu closed half-way in, or
+// opened again on its way out, turns round there instead of jumping to
+// its end or replaying its enter from 0. It returns where the menu is.
+func (s *presence) menuPop(panel ui.Element, open bool, dx, dy, ox, oy float32) float32 {
+	if s.entering && !s.resume {
+		panel.Jump(menuPopKey{}, 0)
+	}
+	panel.TransformOrigin(ox, oy)
+	d, target := menuExitDur, float32(0)
+	if open {
+		s.leaving = false
+		d, target = menuEnterDur, 1
+	}
+	v := panel.AnimateWith(menuPopKey{}, target, d, menuEase)
+	if !open && panel.Settled(menuPopKey{}) {
+		s.leaving = false
+	}
+	if v < 1 {
+		sc := .95 + .05*v
+		panel.Opacity(v).Scale(sc, sc).Translate(dx*(1-v), dy*(1-v))
+	}
+	return v
 }
 
 // dialogPanel plays Magpie's dialog (openModal / closeModal in magpie's
@@ -153,6 +185,7 @@ type (
 	pressKey   struct{}
 	popMoveKey struct{}
 	popFadeKey struct{}
+	menuPopKey struct{}
 	dlgMoveKey struct{}
 	dlgFadeKey struct{}
 	dlgOutKey  struct{}
@@ -170,6 +203,7 @@ var (
 	cssEaseOut   = ui.CubicBezier(0, 0, .58, 1)   // CSS ease-out
 	cssEaseIn    = ui.CubicBezier(.42, 0, 1, 1)   // CSS ease-in
 	linearEase   = ui.Easing(func(t float32) float32 { return t })
+	menuEase     = ui.CubicBezier(.23, 1, .32, 1) // strong ease-out: menus in and out
 )
 
 const (
@@ -181,6 +215,8 @@ const (
 	mgDialogOutDur  = 260 * time.Millisecond
 	mgViewDur       = 240 * time.Millisecond // .view's view-in
 	mgPressDur      = 160 * time.Millisecond // .text / .icon transition
+	menuEnterDur    = 180 * time.Millisecond // menuPop in
+	menuExitDur     = 120 * time.Millisecond // menuPop out: exits are quicker
 )
 
 // mgSpringSamples is magpie's SPRING, a damped spring (response .42s,

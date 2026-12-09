@@ -33,12 +33,14 @@ func TestUx34SplitReasoningCardOpens(t *testing.T) {
 	if h.owner != "side" || !h.want {
 		t.Fatalf("hovering the side chat's trigger: owner %q want %v", h.owner, h.want)
 	}
-	gen := h.gen
+	at := h.at
 	frames(10)
-	if h.gen != gen || !h.want {
-		t.Fatalf("the hover state flipped while the pointer stayed: gen %d→%d want %v", gen, h.gen, h.want)
+	if !h.at.Equal(at) || !h.want {
+		t.Fatalf("the hover state flipped while the pointer stayed: since %v→%v want %v", at, h.at, h.want)
 	}
-	h.open = true // the open delay runs on a real timer
+	if !h.open {
+		t.Fatal("resting on the side chat's trigger did not open its card") // composer_cards.go
+	}
 	frames(20)
 	cards := tt.FindAll("Adjust the reasoning effort for models that support extended thinking.")
 	if len(cards) != 1 {

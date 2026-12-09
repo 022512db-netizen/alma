@@ -114,13 +114,11 @@ type cmpState struct {
 	capsQ         string
 
 	// the Tools & Skills popover: the MCP section, its measured height,
-	// a refresh in flight, a trigger click to swallow after an outside
-	// press closed the popover, and whether the list's fade was drawn
-	capsMCPOpen   bool
-	capsMCPH      float32
-	capsRefresh   bool
-	capsSkipClick bool
-	mcpTools      []api.CmpMCPTool
+	// and a refresh in flight
+	capsMCPOpen bool
+	capsMCPH    float32
+	capsRefresh bool
+	mcpTools    []api.CmpMCPTool
 
 	// composer_more.go: the toolbar's More menu, a trigger click to
 	// swallow after an outside press closed it, and Tools & Skills opened
@@ -128,6 +126,8 @@ type cmpState struct {
 	moreP         cmpHover
 	moreSkipClick bool
 	capsPinned    bool
+
+	cards cmpCards // the bar the hover cards share (composer_cards.go)
 
 	drag bool // files dragged over the composer area
 

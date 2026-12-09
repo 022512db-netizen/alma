@@ -2,7 +2,6 @@ package app
 
 import (
 	"regexp"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -79,7 +78,7 @@ func (a *App) cmpImageAspect(c *ui.Context, p *theme.Palette, key string, m *api
 		return
 	}
 	in := (b.Hovered() && !disabled) || (h.open && a.cmp.aspectIn)
-	h.track(a, in, 80*time.Millisecond, 120*time.Millisecond)
+	h.track(a, c, b, in, b.Clicked() && !disabled)
 	panel := a.cmpCard(c, p, b, h, 182, 10, func(panel ui.Element) {
 		panel.Children(func() {
 			ui.Column(c).Padding(9.75, 13).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Shrink(0).Children(func() {

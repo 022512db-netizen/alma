@@ -9,7 +9,6 @@ package app
 import (
 	"sort"
 	"strings"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -138,19 +137,7 @@ func (a *App) qwQcTools(c *ui.Context, p *theme.Palette, key string, disabled bo
 		return
 	}
 	in := (b.Hovered() && !disabled) || (h.open && a.cmp.capsIn)
-	enter := in && !h.want
-	h.track(a, in, 0, 150*time.Millisecond)
-	if enter {
-		h.open = true
-	}
-	if b.Clicked() && !disabled {
-		if a.cmp.capsSkipClick {
-			a.cmp.capsSkipClick = false
-		} else {
-			h.open = !h.open
-			h.gen++
-		}
-	}
+	h.track(a, c, b, in, b.Clicked() && !disabled)
 	if disabled {
 		h.open = false
 	}
@@ -169,16 +156,12 @@ func (a *App) qwQcTools(c *ui.Context, p *theme.Palette, key string, disabled bo
 	above := ab.Y - cmpCapsOffset - cmpCapsPad
 	avail := max(max(below, above), 120)
 
-	wasOpen := h.open
 	panel := a.cmpCard(c, p, b, h, cmpCapsW, cmpCapsOffset, func(panel ui.Element) {
 		panel.MaxHeight(avail)
 		panel.Children(func() {
 			a.cmpToolsPanel(c, p, key, tools, disabled, h.pres.entering)
 		})
 	})
-	if wasOpen && !h.open && b.Hovered() {
-		a.cmp.capsSkipClick = true
-	}
 	a.cmp.capsIn = panel.Hovered()
 }
 
