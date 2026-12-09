@@ -79,6 +79,9 @@ type RuntimeOptions struct {
 	// Finders fills the session namers' finders (nil: the Codex, Claude and
 	// pi finders over this machine's processes and files).
 	Finders func(o SessionNamersOptions) SessionNamersOptions
+	// SummarizeTurn is options.summarizeTurn, the tool model naming turns
+	// (nil: none, and no tab is named).
+	SummarizeTurn TurnSummarizer
 
 	// Items, ReadScreen and SendRetry are a followed chat's transcript, its
 	// screen and its "继续" (TaskFollowOptions); ReadScreen also reads what
@@ -121,6 +124,10 @@ type Runtime struct {
 	// Transcripts is transcriptFor; Images is the chats' image store.
 	Transcripts *PaneTranscripts
 	Images      *herdrtranscript.ImageStore
+	// TurnTitles is the tool model's titles (nil without one); Turns
+	// names the panes' turns with them.
+	TurnTitles *TurnTitles
+	Turns      *TurnNamer
 
 	o             RuntimeOptions
 	hasCore       bool
@@ -308,24 +315,42 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 		Now:         r.o.Now,
 		After:       r.o.After,
 	})
-	r.Status = NewAgentStatus(AgentStatusOptions{
-		Watched:          func(id string) bool { return r.Watches.Get(id) != nil },
-		OnFollowedChange: o.OnFollowedChange,
-		FollowTask:       r.Follow.Follow,
-		PhoneAlerts:      r.PhoneAlerts,
-		PhoneSeen:        r.phoneSeen.Load,
-		OnAgentNeedsYou:  o.OnAgentNeedsYou,
-		Muted:            o.Muted,
-		Snapshot:         r.snapshot,
-		PaneSession:      r.PaneSession,
-		ReadScreen:       o.ReadScreen,
-		AgyTurn:          r.agyTurn,
-		Remote:           func(id string) bool { return r.Sources.RemoteAddress(id) != "" },
-		Checkpoints:      o.Checkpoints,
-		Now:              r.o.Now,
-		After:            func(ms float64, f func()) { r.o.After(ms, f) },
+	if o.SummarizeTurn != nil {
+		r.TurnTitles = NewTurnTitles(TurnTitlesOptions{
+			Summarize: o.SummarizeTurn,
+			File:      filepath.Join(o.DataDir, "turn-titles.json"),
+			After:     r.o.After,
+		})
+	}
+	r.Turns = NewTurnNamer(TurnNamerOptions{
+		Titles:     r.TurnTitles,
+		Transcript: r.turnTranscript,
+		PaneTurns:  r.Sources.Turns,
+		Redecorate: r.Hub.Redecorate,
+		Activity:   r.Activity,
+		After:      r.o.After,
 	})
-	parts := HubListenerParts{Use: r.Use, Status: r.Status, PhoneAlerts: r.PhoneAlerts, Activity: r.Activity, Namers: r.Namers, Sources: r.Sources, Now: r.o.Now}
+	r.Status = NewAgentStatus(AgentStatusOptions{
+		NameTurnForActivity: r.Turns.NameTurnForActivity,
+		NamePaneTurn:        r.Turns.NamePaneTurn,
+		TurnTitle:           func(id string) string { return r.Turns.TurnTitle(id, 0) },
+		Watched:             func(id string) bool { return r.Watches.Get(id) != nil },
+		OnFollowedChange:    o.OnFollowedChange,
+		FollowTask:          r.Follow.Follow,
+		PhoneAlerts:         r.PhoneAlerts,
+		PhoneSeen:           r.phoneSeen.Load,
+		OnAgentNeedsYou:     o.OnAgentNeedsYou,
+		Muted:               o.Muted,
+		Snapshot:            r.snapshot,
+		PaneSession:         r.PaneSession,
+		ReadScreen:          o.ReadScreen,
+		AgyTurn:             r.agyTurn,
+		Remote:              func(id string) bool { return r.Sources.RemoteAddress(id) != "" },
+		Checkpoints:         o.Checkpoints,
+		Now:                 r.o.Now,
+		After:               func(ms float64, f func()) { r.o.After(ms, f) },
+	})
+	parts := HubListenerParts{Use: r.Use, Status: r.Status, Turns: r.Turns, PhoneAlerts: r.PhoneAlerts, Activity: r.Activity, Namers: r.Namers, Sources: r.Sources, Now: r.o.Now}
 	r.Listener = NewHubListener(parts.Handle)
 	return r
 }
@@ -474,6 +499,22 @@ func (r *Runtime) transcriptPath(paneID string) (string, bool) {
 	t := r.Transcripts.For(paneID)
 	return t.Path, t.Code == ""
 }
+
+// turnTranscript is prepareTranscript then transcriptFor, for the turn
+// namer: ok false for a lookup error, or a format Go doesn't read.
+func (r *Runtime) turnTranscript(paneID string) (TurnTailReader, string, bool, error) {
+	r.Transcripts.Prepare(paneID)
+	found := r.Transcripts.For(paneID)
+	t := found.Reader(r.Images)
+	if t == nil {
+		return nil, "", false, nil
+	}
+	return t, found.SessionID, true, nil
+}
+
+// NameActivityTurns is nameActivityTurns: names the turns of the agents
+// at work for the Live Activity just registered.
+func (r *Runtime) NameActivityTurns() { r.Turns.NameActivityTurns(r.snapshot()) }
 
 // Followed is followed(): the chats the personal agent follows, as the
 // running-tasks list shows them (none while herdr is down).

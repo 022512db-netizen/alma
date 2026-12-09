@@ -23,14 +23,15 @@ type PaneTranscript struct {
 	Detail                  *herdrtranscript.CodexSessionMiss
 }
 
-// Reader is the transcript to read, nil for a format Go can't read yet
-// (agy, opencode, grok) or an error.
+// Reader is the transcript to read, nil for an error or agy's format,
+// which Go doesn't read yet. The OpenCode and Grok copies are in Claude
+// Code's lines.
 func (t PaneTranscript) Reader(images *herdrtranscript.ImageStore) *herdrtranscript.Transcript {
 	if t.Code != "" {
 		return nil
 	}
 	switch t.Format {
-	case herdrtranscript.Claude, herdrtranscript.Pi, herdrtranscript.Codex:
+	case herdrtranscript.Claude, herdrtranscript.Pi, herdrtranscript.Codex, "opencode", "grok":
 		return &herdrtranscript.Transcript{Path: t.Path, Format: t.Format, Images: images}
 	}
 	return nil

@@ -23470,3 +23470,15 @@ setup and the tool model's titles), then /ws/herdr from Go.
 The runtime builds it as `r.Transcripts`, with `r.Images` at dataDir/images. `RuntimeOptions.TranscriptPath` now defaults to it, so `last_active` takes the session file's last write, as Node's `lastActiveMinute` does. Tests use temp homes only and stub the remote copier.
 
 Next: the turn namer in the runtime (TurnTitles over summarizeTurn and turn-titles.json, PaneTurns = Sources.Turns, Transcript from `r.Transcripts`), then the migration, then /ws/herdr from Go.
+
+## G110: the turn namer in the runtime (herdr)
+
+`RuntimeOptions.SummarizeTurn` is options.summarizeTurn. With it, the runtime keeps `TurnTitles` in dataDir/turn-titles.json; without it, no tab is named, as in Node. `r.Turns` is the `TurnNamer` over:
+- `r.Sources.Turns` (the tabs' titles);
+- `hub.Redecorate`;
+- the Live Activity;
+- `turnTranscript`, which is Prepare then For and gives Go's reader for Claude, pi, Codex, and the OpenCode and Grok copies; agy waits for Go's agy parser.
+
+The listener names new panes on each snapshot. The agent status names a turn as it starts or stops (`NamePaneTurn` and `NameTurnForActivity`), and an alert's text takes `TurnTitle`. `Runtime.NameActivityTurns` is for the Live Activity route once it is in Go. The test names a temp-home Claude session's tab through the real hub, listener and timers, and reads the saved title file.
+
+Next: the migration in the runtime, then /ws/herdr from Go (SnapshotSender), then NewRuntime from the server.
