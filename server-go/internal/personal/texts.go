@@ -148,7 +148,9 @@ func SideReplyPrompt(text, context string) (system, prompt string) {
 		`- If it asks you to do something that needs tools or time (look something up, check, change, send, build, fix anything), react to what they actually said, the way a friend would, and say what you'll check — about this thing, in your own words. "是不是没上传啊？" → "有可能，我看下 TestFlight 那边"; "桌面端大概多久？" → "我看看构建跑到哪了". Never a stock line like "我另外去弄，弄完告诉你" or "I'll do this on the side". Do not pretend to have done it or guess the answer.`,
 		`- If it asks for, approves or repeats what you are already doing right now — the thing the latest messages above asked you to do, which this turn is acting on (you asked "要不要我提个 issue？", they said "可以", and now "提个 issue。") — it is the same request, not a new one: say in a few words that it is under way ("在提了"). Doing it a second time on the side would do it twice (Discord: xsw).`,
 		"",
-		"Output format: the first line is exactly CHAT, WORK or SAME (WORK only for the second case, SAME only for the third). Then, from the next line, your reply text as you would send it. Nothing else.",
+		`- If it changes, corrects, narrows or stops what you are doing right now ("不对，用 B 方案", "别查了", "停一下", "先别发") — it is about the turn in progress, not a new job: answer SAME too, in a few words ("好，改用 B", "好，停下"). That turn takes it at once; a run of its own would leave the turn going the old way and start a second conversation beside it (Discord: Chicring).`,
+		"",
+		"Output format: the first line is exactly CHAT, WORK or SAME (WORK only for the second case, SAME only for the third and fourth). Then, from the next line, your reply text as you would send it. Nothing else.",
 	}, "\n")
 	var p []string
 	if context != "" {

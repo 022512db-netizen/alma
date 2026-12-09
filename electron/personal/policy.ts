@@ -437,7 +437,9 @@ export function sideReplyPrompt(text: string, context: string): { system: string
         '',
         "- If it asks for, approves or repeats what you are already doing right now — the thing the latest messages above asked you to do, which this turn is acting on (you asked \"要不要我提个 issue？\", they said \"可以\", and now \"提个 issue。\") — it is the same request, not a new one: say in a few words that it is under way (\"在提了\"). Doing it a second time on the side would do it twice (Discord: xsw).",
         '',
-        'Output format: the first line is exactly CHAT, WORK or SAME (WORK only for the second case, SAME only for the third). Then, from the next line, your reply text as you would send it. Nothing else.',
+        '- If it changes, corrects, narrows or stops what you are doing right now ("不对，用 B 方案", "别查了", "停一下", "先别发") — it is about the turn in progress, not a new job: answer SAME too, in a few words ("好，改用 B", "好，停下"). That turn takes it at once; a run of its own would leave the turn going the old way and start a second conversation beside it (Discord: Chicring).',
+        '',
+        'Output format: the first line is exactly CHAT, WORK or SAME (WORK only for the second case, SAME only for the third and fourth). Then, from the next line, your reply text as you would send it. Nothing else.',
     ].join('\n');
     const prompt = [...(context ? ['The conversation so far (latest last):', context, ''] : []), 'The new message:', clip(text, 2000)].join('\n');
     return { system, prompt };
