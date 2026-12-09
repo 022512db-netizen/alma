@@ -171,6 +171,7 @@ func (s *Service) Register(r *router.Registry) {
 	h(put, ws+"/pinned-references", true, s.putPins)
 	h(get, ws+"/project-card", false, s.getCard)
 	h(put, ws+"/project-card", true, s.putCard)
+	h(put, ws+"/additional-paths", true, s.putAdditionalPaths) // G185
 	h(post, ws+"/project-card/propose", true, s.proposeCard)
 	h(post, ws+"/project-card/resolve-proposal", true, s.resolveProposal)
 	h(put, ws+"/project-config", true, s.putConfig)

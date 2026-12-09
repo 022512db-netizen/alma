@@ -24657,3 +24657,14 @@ routes over the active path's effective messages (the PUT merges
 metadata.contextImageExclusions with skipUpdatedAt and no broadcast, as
 Node's does); and turnprep's composed history drops the thread's excluded
 images before Go converts it, as convertTurnHistory does first.
+
+## G185: a project's additional folders in Go
+
+PUT /api/workspaces/:id/additional-paths (projectFolders.ts) is Go's:
+normalizeAdditionalPaths (trimmed, ~ expanded, absolute and an existing
+folder locally; "/" or "~" and no trailing slash on a remote host; the main
+folder and duplicates dropped, case-blind on macOS and Windows; at most 32),
+the column set to the JSON list or null, the row returned and broadcast as
+workspace_updated. A path Node's path module reads differently (a rooted
+path without a drive on Windows, ~\ off Windows) and a body with a lone
+escaped surrogate go to Node.
