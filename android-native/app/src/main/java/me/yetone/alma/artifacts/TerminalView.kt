@@ -33,6 +33,7 @@ import android.net.Uri
 import android.text.InputType
 import android.view.ActionMode
 import android.view.GestureDetector
+import android.view.ScaleGestureDetector
 import android.view.KeyEvent
 import android.view.Menu
 import android.view.MenuItem
@@ -511,12 +512,14 @@ private fun TerminalHost(session: TerminalSessionInfo, api: AlmaApi, state: Term
     val fontTick = TerminalFont.changed
     val scheme = remember(dark, schemeTick) { TerminalScheme.resolved(dark) }
     val face = remember(fontTick) { TerminalFont.current }
+    val textSize = me.yetone.alma.agents.AgentScreenPrefs.fontSize.toFloat()
     val scope = rememberCoroutineScope()
     val coordinator = remember(session.id) { TerminalCoordinator(scope) }
     DisposableEffect(coordinator) { onDispose { coordinator.disconnect() } }
     AndroidView(
         factory = { ctx ->
             TerminalHostView(ctx, session.cols, session.rows).also { v ->
+                v.applyTextSize(textSize)
                 v.applyFace(face)
                 v.applyScheme(scheme)
                 v.lineMode = lineMode
@@ -536,6 +539,7 @@ private fun TerminalHost(session: TerminalSessionInfo, api: AlmaApi, state: Term
         update = { v ->
             // The session snapshot's grid is only the first frame; the
             // socket has the live one.
+            v.applyTextSize(textSize)
             v.applyFace(face)
             v.applyScheme(scheme)
             v.lineMode = lineMode
@@ -723,8 +727,15 @@ internal class TerminalHostView(context: Context, cols: Int, rows: Int) : View(c
     private var rows = rows
     private val density = resources.displayMetrics.density
     private val inset = 8 * density
-    /** A phone-comfortable size; the grid adapts to the screen, not the font. */
-    private val fontSize = 13 * density
+    /** The terminals' text size in points (TerminalTextSize), shared with an
+     *  agent's screen; the grid adapts to the screen at it. A pinch sets it. */
+    private var textSizePt = me.yetone.alma.agents.TerminalTextSize.STANDARD.toFloat()
+    private val fontSize get() = textSizePt * density
+    /** The size the pinch started from, while one is going on. */
+    private var pinchBase: Float? = null
+    private var pinchScale = 1f
+    /** A pinch happened in this touch: the rest of it is the pinch's. */
+    private var pinchedThisTouch = false
     private var lastFit: Pair<Int, Int>? = null
 
     private var face: TerminalFont? = null
@@ -824,6 +835,43 @@ internal class TerminalHostView(context: Context, cols: Int, rows: Int) : View(c
         invalidate()
     }
 
+    /** Settings, or a pinch on an agent's screen, set another size. */
+    fun applyTextSize(pt: Float) {
+        if (pinchBase != null) return
+        setTextSize(pt, report = true)
+    }
+
+    /** The grid that fits at the new size is asked of the Mac once the
+     *  fingers lift, not at every step of a pinch. */
+    private fun setTextSize(pt: Float, report: Boolean) {
+        if (pt == textSizePt) return
+        textSizePt = pt
+        textPaint.textSize = fontSize
+        measureCell()
+        if (report) refit() else clampScroll()
+        invalidate()
+    }
+
+    private val pinch = ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+        override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
+            pinchBase = textSizePt
+            pinchScale = 1f
+            return true
+        }
+        override fun onScale(detector: ScaleGestureDetector): Boolean {
+            val base = pinchBase ?: return false
+            pinchScale *= detector.scaleFactor
+            setTextSize(me.yetone.alma.agents.TerminalTextSize.pinched(base.toDouble(), pinchScale.toDouble()).toFloat(), report = false)
+            return true
+        }
+        override fun onScaleEnd(detector: ScaleGestureDetector) {
+            pinchBase = null
+            me.yetone.alma.agents.AgentScreenPrefs.updateFontSize(textSizePt.toDouble())
+            Haptics.selection()
+            refit()
+        }
+    })
+
     /** Paints the scheme: page colours, caret, selection and the 16-colour
      *  palette the Mac's terminal shows for the same theme. */
     fun applyScheme(s: TerminalScheme) {
@@ -854,7 +902,7 @@ internal class TerminalHostView(context: Context, cols: Int, rows: Int) : View(c
         // What this screen fits, for the server to run the PTY at (or
         // smaller, if someone else attached fits less).
         val fit = max(2, (availW / cellW).toInt()) to max(1, (availH / cellH).toInt())
-        if (lastFit != fit) {
+        if (pinchBase == null && lastFit != fit) {
             lastFit = fit
             onFit?.invoke(fit.first, fit.second)
         }
@@ -1189,6 +1237,20 @@ internal class TerminalHostView(context: Context, cols: Int, rows: Int) : View(c
                     return true
                 }
             }
+        }
+        // Two fingers size the text (X: @Orz_C): the scroll and taps let
+        // go of the touch, and it stays the pinch's until the fingers lift.
+        pinch.onTouchEvent(event)
+        if (pinch.isInProgress || pinchedThisTouch) {
+            if (!pinchedThisTouch) {
+                pinchedThisTouch = true
+                val cancel = MotionEvent.obtain(event).apply { action = MotionEvent.ACTION_CANCEL }
+                gestures.onTouchEvent(cancel)
+                cancel.recycle()
+                scroller.forceFinished(true)
+            }
+            if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) pinchedThisTouch = false
+            return true
         }
         return gestures.onTouchEvent(event) || super.onTouchEvent(event)
     }

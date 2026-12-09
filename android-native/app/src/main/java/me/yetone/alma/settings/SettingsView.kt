@@ -58,6 +58,7 @@ import me.yetone.alma.support.DevFlags
 import me.yetone.alma.support.Haptics
 import me.yetone.alma.support.AppUpdate
 import me.yetone.alma.support.Platform
+import kotlin.math.roundToInt
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -372,6 +373,7 @@ private fun SettingsRoot(
             ) {
                 Labeled("Font", fontTitle, disclosure = true) { push(SettingsPage.FONT) }
                 Labeled("Color scheme", schemeTitle, disclosure = true) { push(SettingsPage.SCHEME) }
+                TerminalTextSizeRow()
                 // Same switch as the one at the end of the terminal strip (51189ba8).
                 IosRow(separator = false, contentPadding = SettingsGrid.controlRowPadding) {
                     T("Line input", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
@@ -832,6 +834,37 @@ private fun QuickPhrasesEditor() {
                     phrases = me.yetone.alma.chat.QuickPhrases.phrases
                 }) { T("Restore Defaults", IosFont.body, Theme.accent) }
             }
+        }
+    }
+}
+
+/** Settings → Terminal → Text Size: the size an agent's screen and the
+ *  Terminal tab draw at, a point a step, as iOS's Stepper (X: @Orz_C — the
+ *  screen's text was tiny and nothing set it). */
+@Composable
+private fun TerminalTextSizeRow() {
+    val prefs = me.yetone.alma.agents.AgentScreenPrefs
+    val size = prefs.fontSize
+    IosRow(contentPadding = SettingsGrid.controlRowPadding) {
+        T("Text Size", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
+        T("${size.roundToInt()} pt", IosFont.body.copy(fontFeatureSettings = "tnum"), Sys.secondaryLabel, Modifier.padding(end = 12.dp), maxLines = 1)
+        Row(
+            Modifier.height(32.dp).clip(RoundedCornerShape(8.dp)).background(Sys.tertiaryFill),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val smaller = size > me.yetone.alma.agents.TerminalTextSize.MIN
+            val larger = size < me.yetone.alma.agents.TerminalTextSize.MAX
+            Box(
+                Modifier.size(width = 47.dp, height = 32.dp).alpha(if (smaller) 1f else 0.3f)
+                    .pressable(enabled = smaller) { Haptics.selection(); prefs.updateFontSize(me.yetone.alma.agents.TerminalTextSize.stepped(size, -1)) },
+                contentAlignment = Alignment.Center,
+            ) { Sym("minus", 15.dp, Theme.Text.primary, contentDescription = "Smaller Text") }
+            Box(Modifier.size(width = 1.dp, height = 18.dp).background(Sys.separator))
+            Box(
+                Modifier.size(width = 47.dp, height = 32.dp).alpha(if (larger) 1f else 0.3f)
+                    .pressable(enabled = larger) { Haptics.selection(); prefs.updateFontSize(me.yetone.alma.agents.TerminalTextSize.stepped(size, 1)) },
+                contentAlignment = Alignment.Center,
+            ) { Sym("plus", 15.dp, Theme.Text.primary, contentDescription = "Larger Text") }
         }
     }
 }

@@ -1466,11 +1466,22 @@ enum class TerminalWidthMode(val raw: String) {
 object AgentScreenPrefs {
     var widthMode by mutableStateOf(TerminalWidthMode.of(Defaults.string("agents.screen.layout")))
         private set
-    var fontSize by mutableStateOf(Defaults.double("agents.screen.fontSize") ?: 12.0)
+    /** An older build's pinch could store 4 pt: it reads as the smallest. */
+    var fontSize by mutableStateOf(TerminalTextSize.clamped(Defaults.double(TerminalTextSize.DEFAULTS_KEY) ?: TerminalTextSize.STANDARD))
         private set
 
     fun updateWidthMode(m: TerminalWidthMode) { widthMode = m; Defaults.set("agents.screen.layout", m.raw) }
-    fun updateFontSize(s: Double) { fontSize = s; Defaults.set("agents.screen.fontSize", s) }
+    fun updateFontSize(s: Double) {
+        val size = TerminalTextSize.clamped(s)
+        fontSize = size
+        Defaults.set(TerminalTextSize.DEFAULTS_KEY, size)
+    }
+
+    /** Smaller / Larger Text: a fitted screen goes to the phone's wrap, as on iOS. */
+    fun step(direction: Int) {
+        if (widthMode == TerminalWidthMode.Fit) updateWidthMode(TerminalWidthMode.Reflow)
+        updateFontSize(TerminalTextSize.stepped(fontSize, direction))
+    }
 }
 
 /** Terminal output on a fixed grid: lines never wrap, and every character
@@ -1852,12 +1863,26 @@ fun AgentScreenWidthMenu(feed: AgentScreenFeed) {
     val mode = AgentScreenPrefs.widthMode
     Box {
         NavCircleButton(mode.symbol, "Screen width") { open = true }
-        val items = TerminalWidthMode.entries.map { m ->
+        // The text size first, a step at a time (X: @Orz_C — nothing set it).
+        val size = AgentScreenPrefs.fontSize
+        val items = mutableListOf(
+            MenuItem.Header("Text Size · ${size.roundToInt()} pt"),
+            MenuItem("Smaller Text", "minus", enabled = size > TerminalTextSize.MIN) {
+                Haptics.selection()
+                AgentScreenPrefs.step(-1)
+            },
+            MenuItem("Larger Text", "plus", enabled = size < TerminalTextSize.MAX) {
+                Haptics.selection()
+                AgentScreenPrefs.step(1)
+            },
+            MenuItem.Divider,
+        )
+        items += TerminalWidthMode.entries.map { m ->
             MenuItem(m.title, m.symbol, checked = m == mode) {
                 Haptics.selection()
                 AgentScreenPrefs.updateWidthMode(m)
             }
-        }.toMutableList()
+        }
         val cols = feed.cols
         val rows = feed.rows
         if (cols != null && rows != null) {
@@ -1925,13 +1950,14 @@ fun AgentScreenView(
     /** Columns the grid spans: the pane's own, or its widest line before the size is known. */
     val columns = max(max(feed.cols ?: 0, feed.widest), 1)
 
-    /** The size at which `columns` fill the phone's width exactly. */
-    val fitSize: Double = run {
-        val perPoint = cellEm * spPx
-        if (viewport.width <= 0 || perPoint <= 0f) fontSize
-        else max(1.0, ((viewport.width - insetPx * 2) / (columns * perPoint)).toDouble())
-    }
+    /** The size at which `columns` fill the phone's width, never under
+     *  9 pt: past it the screen pans sideways (X: @Orz_C). */
+    val fit = TerminalTextSize.fit(columns, (viewport.width - insetPx * 2).toDouble(), (cellEm * spPx).toDouble())
+    val fitSize = if (viewport.width <= 0) fontSize else fit.size
+    val currentFitSize by rememberUpdatedState(fitSize)
     val shownSize = if (widthMode == TerminalWidthMode.Fit) fitSize else fontSize
+    /** The pane's width at a size you pinch, or a fit stopped at its floor. */
+    val pansSideways = widthMode == TerminalWidthMode.Original || (widthMode == TerminalWidthMode.Fit && fit.clamped)
 
     /** The phone's width in cells at the chosen size. */
     val phoneColumns: Int = run {
@@ -2204,21 +2230,26 @@ fun AgentScreenView(
                         awaitEachGesture {
                             awaitFirstDown(requireUnconsumed = false)
                             var pinching = false
+                            var magnification = 1.0
                             do {
                                 val event = awaitPointerEvent()
                                 val pressed = event.changes.count { it.pressed }
                                 if (pressed >= 2) {
-                                    val zoom = event.calculateZoom()
                                     // Pinching a fitted screen goes back to the pane's
-                                    // width, starting from the size it had.
-                                    if (pinchBase == null && AgentScreenPrefs.widthMode == TerminalWidthMode.Fit) {
-                                        AgentScreenPrefs.updateFontSize(fitSize)
-                                        AgentScreenPrefs.updateWidthMode(TerminalWidthMode.Original)
+                                    // width, starting from the size it had (the fit as
+                                    // it is now, not when this handler began).
+                                    if (pinchBase == null) {
+                                        val (mode, size) = TerminalTextSize.pinchStart(AgentScreenPrefs.widthMode, AgentScreenPrefs.fontSize, currentFitSize)
+                                        if (mode != AgentScreenPrefs.widthMode) AgentScreenPrefs.updateWidthMode(mode)
+                                        AgentScreenPrefs.updateFontSize(size)
+                                        pinchBase = size
+                                        magnification = 1.0
                                     }
-                                    if (pinchBase == null) pinchBase = AgentScreenPrefs.fontSize
                                     pinching = true
+                                    val zoom = event.calculateZoom()
                                     if (zoom != 1f) {
-                                        AgentScreenPrefs.updateFontSize(min(22.0, max(4.0, AgentScreenPrefs.fontSize * zoom)))
+                                        magnification *= zoom
+                                        AgentScreenPrefs.updateFontSize(TerminalTextSize.pinched(pinchBase ?: AgentScreenPrefs.fontSize, magnification))
                                     }
                                     event.changes.forEach { if (it.positionChanged()) it.consume() }
                                 }
@@ -2237,6 +2268,8 @@ fun AgentScreenView(
                         var sent = 0f
                         detectVerticalDragGestures(onDragStart = { moved = 0f; sent = 0f }) { change, dy ->
                             change.consume()
+                            // Two fingers size the text; they don't turn the wheel.
+                            if (pinchBase != null) { sent = moved + dy; moved = sent; return@detectVerticalDragGestures }
                             moved += dy
                             val turns = ((moved - sent) / step).toInt()
                             if (turns != 0) {
@@ -2246,8 +2279,8 @@ fun AgentScreenView(
                             }
                         }
                     }
-                    .verticalScroll(vScroll, enabled = !feed.wheel || widthMode == TerminalWidthMode.Original)
-                    .then(if (widthMode == TerminalWidthMode.Original) Modifier.horizontalScroll(hScroll) else Modifier),
+                    .verticalScroll(vScroll, enabled = !feed.wheel || pansSideways)
+                    .then(if (pansSideways) Modifier.horizontalScroll(hScroll) else Modifier),
             ) {
                 Column(
                     Modifier.padding(inset)
