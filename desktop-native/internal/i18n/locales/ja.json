@@ -1767,6 +1767,7 @@
             "useSystemCaret": "システムカーソルを使用",
             "useSystemCaretDesc": "入力エリアでカスタムアニメーションカーソルの代わりにネイティブのシステムカーソルを使用",
             "sidebarSwitcherTrack": "サイドバー切り替えの背景",
+            "foldLeadThreads": "リードのチャットを折りたたんでおく",
             "projectRecentLimit": "プロジェクトごとの最近のチャット数",
             "largeWindowCorners": "大きな角丸ウィンドウ（26px）",
             "showEditDiffPreview": "編集Diffプレビューを表示",

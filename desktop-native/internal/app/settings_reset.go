@@ -63,7 +63,7 @@ var settingsResetPaths = map[string][]string{
 	"ui": {
 		"general.theme", "ui.fontFamily", "ui.fontSize", "ui.density", "ui.sidebarMode",
 		"ui.toolCardDefaultExpand", "ui.showLineNumbers", "ui.wordWrap", "ui.showEditDiffPreview",
-		"ui.showMinimap", "ui.useSystemCaret", "ui.sidebarSwitcherTrack", "ui.largeWindowCorners", "ui.sidebarWidth", "ui.artifactPanelWidth", "ui.chatWidth", "ui.replyStyle",
+		"ui.showMinimap", "ui.useSystemCaret", "ui.sidebarSwitcherTrack", leadFoldPath, "ui.largeWindowCorners", "ui.sidebarWidth", "ui.artifactPanelWidth", "ui.chatWidth", "ui.replyStyle",
 		"ui.haptics.enabled", "ui.haptics.style", "ui.haptics.strength",
 		"terminal.fontFamily", "terminal.fontSize", "terminal.persistTerminals", "terminal.cursorBlink",
 		"terminal.confirmClose",

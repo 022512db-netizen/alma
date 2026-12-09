@@ -1807,6 +1807,7 @@
             "useSystemCaret": "Use System Caret",
             "useSystemCaretDesc": "Use native system caret instead of custom animated caret in the input area",
             "sidebarSwitcherTrack": "Sidebar Switcher Background",
+            "foldLeadThreads": "Fold a Lead's Chats Under It",
             "projectRecentLimit": "Recent Chats per Project",
             "largeWindowCorners": "Large Window Corners (26px)",
             "showEditDiffPreview": "Show Edit Diff Preview",

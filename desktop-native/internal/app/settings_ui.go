@@ -100,6 +100,7 @@ var uiAdvancedAnchors = map[string]bool{
 	"settings-ui-confirm-close":    true,
 	"settings-ui-terminal-shell":   true,
 	"settings-ui-switcher-track":   true,
+	"settings-ui-fold-lead":        true,
 	"settings-ui-project-recent":   true,
 	"settings-ui-large-corners":    true,
 }
@@ -293,6 +294,7 @@ func (a *App) settingsUI(c *ui.Context, p *theme.Palette) {
 					})
 				}}))
 			switchRow("settings-ui-switcher-track", "ui.sidebarSwitcherTrack", T("settings.ui.sidebarSwitcherTrack", "Sidebar Switcher Background"), "")
+			switchRow("settings-ui-fold-lead", leadFoldPath, T("settings.ui.foldLeadThreads", "Fold a Lead's Chats Under It"), "")
 			if n1LargeCornersOffered() { // n1_wincorners.go
 				switchRow("settings-ui-large-corners", "ui.largeWindowCorners", T("settings.ui.largeWindowCorners", "Large Window Corners (26px)"), "")
 			}

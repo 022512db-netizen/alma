@@ -21,7 +21,7 @@ type leadNest struct {
 	ver    int
 	built  bool
 	parent map[string]string // a thread's id → its lead's thread id
-	folded map[string]bool   // leads whose threads the person folded
+	folded map[string]bool   // leads the person folded (true) or opened (false); the rest follow leadFoldDefault
 
 	// The list drawn now.
 	depth map[string]int // a row's depth
@@ -134,7 +134,7 @@ func (a *App) leadNestRows(rows []int) []int {
 			return
 		}
 		n.kids[id] = len(ks)
-		fold := n.folded[id]
+		fold := a.leadFolded(id)
 		for _, k := range ks {
 			if !fold || a.threads[k].ID == a.current {
 				emit(k, d+1)
@@ -145,6 +145,21 @@ func (a *App) leadNestRows(rows []int) []int {
 		emit(ri, 0)
 	}
 	return out
+}
+
+// leadFoldPath is Settings → User Interface → Advanced → "Fold a lead's
+// chats under it", default off: on, a lead's threads start folded under
+// its row until its chevron opens them, for someone who only follows the
+// main chat (Discord: Miracle-).
+const leadFoldPath = "ui.foldLeadThreads"
+
+// leadFolded is whether a lead's threads are folded: the person's own
+// choice on its chevron, else the setting.
+func (a *App) leadFolded(id string) bool {
+	if f, ok := a.leadHub().nest.folded[id]; ok {
+		return f
+	}
+	return truthy(a.settingAt(leadFoldPath))
 }
 
 // leadNestDepth is a sidebar row's depth under its lead.
@@ -161,7 +176,7 @@ func (a *App) leadNestChevron(c *ui.Context, p *theme.Palette, id string, fg ui.
 	if n.kids[id] == 0 {
 		return false
 	}
-	open := !n.folded[id]
+	open := !a.leadFolded(id)
 	tip := i18n.T("lead.hideThreads", "Hide its threads")
 	if !open {
 		tip = i18n.T("lead.showThreads", "Show its threads")
