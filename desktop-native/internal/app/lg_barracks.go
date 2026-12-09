@@ -514,6 +514,7 @@ func (a *App) lgUnitDialog(c *ui.Context, p *theme.Palette) {
 							Grow(1).MinWidth(0).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground)
 						if g4Btn(c.Key("perk-go"), p, g4B{v: g4Primary, sm: true, label: i18n.T("legion.perk.pick", "Pick")}).Clicked() {
 							a.lgb().perk = u.ID
+							close() // one dialog at a time: the choice replaces the card
 						}
 					})
 				}

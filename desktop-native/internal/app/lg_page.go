@@ -445,6 +445,9 @@ func (a *App) lgPage(c *ui.Context, p *theme.Palette) {
 		}
 	})
 	a.lgUnitDialog(c, p)
+	// After the unit's card, so Pick on that card opens it on top (and in
+	// the Barracks, where no battle is drawn).
+	a.lgPerkDialog(c, p)
 	a.lgRecruitDialog(c, p)
 	a.lgDeployDialog(c, p)
 	a.lgDeleteDialog(c, p)

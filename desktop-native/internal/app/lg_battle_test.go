@@ -323,14 +323,32 @@ func TestLegionBattle(t *testing.T) {
 	run("Bolt's card", func() bool { return tt.HasText("Abilities") })
 	want("unit", "91%", "6%", "12m", "$0.82", "Kit", "go-test", "Support", "21 together", "Lessons", "Pick", "Export", "Dismiss")
 	shot("legion-unit.png")
-	a.lgx().unit = ""
+	// Pick on the card's promotion opens the choice in its place, on top
+	// and here in the Barracks (Discord: 莫扬Moyang: it opened behind the
+	// card, and only where a battle was drawn).
+	if err := tt.Click("Pick"); err != nil {
+		t.Fatal(err)
+	}
+	run("the ability choice", func() bool { return tt.HasText("Pick one ability; it goes on every operation.") })
 	for i := 0; i < 4 && tt.HasText("Dismiss"); i++ {
-		tt.Frame()
 		tt.Advance(300 * time.Millisecond)
 		tt.Frame()
 	}
 	if tt.HasText("Dismiss") {
-		t.Fatal("the unit's card did not close")
+		t.Fatal("the unit's card stayed open under the ability choice")
+	}
+	if a.lgx().unit != "" || a.lgb().perk == "" {
+		t.Fatalf("unit = %q, perk = %q", a.lgx().unit, a.lgb().perk)
+	}
+	shot("legion-perk.png")
+	a.lgb().perk = ""
+	for i := 0; i < 4 && tt.HasText("Pick one ability; it goes on every operation."); i++ {
+		tt.Frame()
+		tt.Advance(300 * time.Millisecond)
+		tt.Frame()
+	}
+	if tt.HasText("Pick one ability; it goes on every operation.") {
+		t.Fatal("the ability choice did not close")
 	}
 
 	// 08 The bases.

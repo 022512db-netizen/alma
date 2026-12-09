@@ -395,7 +395,6 @@ func (a *App) lgBattle(c *ui.Context, p *theme.Palette, v *api.LegionOpView) {
 		a.lgFight(c, p, v)
 	}
 	a.lgSwapDialog(c, p, v)
-	a.lgPerkDialog(c, p)
 }
 
 // lgCardHead is a card's head: its kind, the operation's name, a state.
@@ -1509,4 +1508,7 @@ func (a *App) lgDockTab(c *ui.Context, p *theme.Palette) {
 			a.lgBattle(c, p, v)
 		})
 	})
+	if a.cvRoute() != lgRoute { // the Legion page draws it itself (lgPage)
+		a.lgPerkDialog(c, p)
+	}
 }
