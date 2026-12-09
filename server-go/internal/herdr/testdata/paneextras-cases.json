@@ -1,0 +1,1922 @@
+{
+ "cases": [
+  {
+   "name": "plain claude pane adds nothing",
+   "steps": [
+    {
+     "pane": {
+      "pane_id": "p1",
+      "agent": "claude",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s1"
+      },
+      "cwd": "/w"
+     }
+    }
+   ]
+  },
+  {
+   "name": "shell pane adds nothing",
+   "steps": [
+    {
+     "pane": {
+      "pane_id": "p1",
+      "agent": null,
+      "cwd": "/w"
+     }
+    }
+   ]
+  },
+  {
+   "name": "last active only",
+   "env": {
+    "active": {
+     "p1": 1000000020000
+    }
+   },
+   "steps": [
+    {
+     "pane": {
+      "pane_id": "p1",
+      "agent": "claude",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s1"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "last active zero still sent",
+   "env": {
+    "active": {
+     "p1": 0
+    }
+   },
+   "steps": [
+    {
+     "pane": {
+      "pane_id": "p1",
+      "agent": "codex",
+      "agent_status": "idle"
+     }
+    }
+   ]
+  },
+  {
+   "name": "turn title for its session",
+   "env": {
+    "turns": {
+     "p1": {
+      "session": "s1",
+      "title": "Fix the build"
+     }
+    }
+   },
+   "steps": [
+    {
+     "pane": {
+      "pane_id": "p1",
+      "agent": "claude",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s1"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "turn title of another session",
+   "env": {
+    "turns": {
+     "p1": {
+      "session": "s1",
+      "title": "Fix the build"
+     }
+    }
+   },
+   "steps": [
+    {
+     "pane": {
+      "pane_id": "p1",
+      "agent": "claude",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s2"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "turn title with no session",
+   "env": {
+    "turns": {
+     "p1": {
+      "session": "s1",
+      "title": "x"
+     }
+    }
+   },
+   "steps": [
+    {
+     "pane": {
+      "pane_id": "p1",
+      "agent": "claude",
+      "agent_status": "idle"
+     }
+    }
+   ]
+  },
+  {
+   "name": "claude asks while idle",
+   "env": {
+    "asks": [
+     "p1"
+    ]
+   },
+   "steps": [
+    {
+     "pane": {
+      "pane_id": "p1",
+      "agent": "claude",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s1"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "claude asks while working",
+   "env": {
+    "asks": [
+     "p1"
+    ]
+   },
+   "steps": [
+    {
+     "pane": {
+      "pane_id": "p1",
+      "agent": "claude",
+      "agent_status": "working",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s1"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "claude asks while blocked",
+   "env": {
+    "asks": [
+     "p1"
+    ]
+   },
+   "steps": [
+    {
+     "pane": {
+      "pane_id": "p1",
+      "agent": "claude",
+      "agent_status": "blocked",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s1"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "blocked codex waits for leave",
+   "steps": [
+    {
+     "pane": {
+      "pane_id": "p1",
+      "agent": "codex",
+      "agent_status": "blocked",
+      "agent_session": {
+       "agent": "codex",
+       "kind": "id",
+       "value": "s1"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "blocked core pane has no kind",
+   "steps": [
+    {
+     "pane": {
+      "pane_id": "hc:t1",
+      "agent": "codex",
+      "agent_status": "blocked",
+      "agent_session": {
+       "agent": "codex",
+       "kind": "id",
+       "value": "s1"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "core pane asking gets blocked but no kind",
+   "env": {
+    "asks": [
+     "hc:t1"
+    ]
+   },
+   "steps": [
+    {
+     "pane": {
+      "pane_id": "hc:t1",
+      "agent": "claude",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s1"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "pi approval on screen",
+   "env": {
+    "piAsks": [
+     "p1"
+    ]
+   },
+   "steps": [
+    {
+     "pane": {
+      "pane_id": "p1",
+      "agent": "pi",
+      "agent_status": "working",
+      "agent_session": {
+       "agent": "pi",
+       "kind": "id",
+       "value": "/s/a.jsonl"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "pi runs by its transcript",
+   "env": {
+    "piRuns": [
+     "p1"
+    ]
+   },
+   "steps": [
+    {
+     "pane": {
+      "pane_id": "p1",
+      "agent": "pi",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "pi",
+       "kind": "id",
+       "value": "/s/a.jsonl"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "pi runs but asks wins",
+   "env": {
+    "piRuns": [
+     "p1"
+    ],
+    "piAsks": [
+     "p1"
+    ]
+   },
+   "steps": [
+    {
+     "pane": {
+      "pane_id": "p1",
+      "agent": "pi",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "pi",
+       "kind": "id",
+       "value": "/s/a.jsonl"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "agy found sure overrides herdr",
+   "env": {
+    "agy": {
+     "p1": {
+      "id": "agy-1",
+      "sure": true
+     }
+    },
+    "turns": {
+     "p1": {
+      "session": "agy-1",
+      "title": "Agy topic"
+     }
+    }
+   },
+   "steps": [
+    {
+     "pane": {
+      "pane_id": "p1",
+      "agent": "agy",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "agy",
+       "kind": "id",
+       "value": "old"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "agy guess yields to herdr",
+   "env": {
+    "agy": {
+     "p1": {
+      "id": "agy-1",
+      "sure": false
+     }
+    },
+    "turns": {
+     "p1": {
+      "session": "herdr-s",
+      "title": "Herdr topic"
+     }
+    }
+   },
+   "steps": [
+    {
+     "pane": {
+      "pane_id": "p1",
+      "agent": "agy",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "agy",
+       "kind": "id",
+       "value": "herdr-s"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "agy guess fills a gap",
+   "env": {
+    "agy": {
+     "p1": {
+      "id": "agy-2",
+      "sure": false
+     }
+    }
+   },
+   "steps": [
+    {
+     "pane": {
+      "pane_id": "p1",
+      "agent": "agy",
+      "agent_status": "idle"
+     }
+    }
+   ]
+  },
+  {
+   "name": "agy not found",
+   "steps": [
+    {
+     "pane": {
+      "pane_id": "p1",
+      "agent": "agy",
+      "agent_status": "idle"
+     }
+    }
+   ]
+  },
+  {
+   "name": "agy lookup only for agy",
+   "env": {
+    "agy": {
+     "p1": {
+      "id": "agy-1",
+      "sure": true
+     }
+    }
+   },
+   "steps": [
+    {
+     "pane": {
+      "pane_id": "p1",
+      "agent": "claude",
+      "agent_status": "idle"
+     }
+    }
+   ]
+  },
+  {
+   "name": "agy asks while idle",
+   "env": {
+    "agy": {
+     "p1": {
+      "id": "a",
+      "sure": true
+     }
+    },
+    "agyTurn": {
+     "p1": {
+      "asks": true
+     }
+    }
+   },
+   "steps": [
+    {
+     "pane": {
+      "pane_id": "p1",
+      "agent": "agy",
+      "agent_status": "idle"
+     }
+    }
+   ]
+  },
+  {
+   "name": "agy asks while blocked",
+   "env": {
+    "agy": {
+     "p1": {
+      "id": "a",
+      "sure": true
+     }
+    },
+    "agyTurn": {
+     "p1": {
+      "asks": true
+     }
+    }
+   },
+   "steps": [
+    {
+     "pane": {
+      "pane_id": "p1",
+      "agent": "agy",
+      "agent_status": "blocked"
+     }
+    }
+   ]
+  },
+  {
+   "name": "agy busy while blocked",
+   "env": {
+    "agy": {
+     "p1": {
+      "id": "a",
+      "sure": true
+     }
+    },
+    "agyTurn": {
+     "p1": {
+      "busy": true
+     }
+    }
+   },
+   "steps": [
+    {
+     "pane": {
+      "pane_id": "p1",
+      "agent": "agy",
+      "agent_status": "blocked"
+     }
+    }
+   ]
+  },
+  {
+   "name": "agy busy while idle",
+   "env": {
+    "agyTurn": {
+     "p1": {
+      "busy": true
+     }
+    }
+   },
+   "steps": [
+    {
+     "pane": {
+      "pane_id": "p1",
+      "agent": "agy",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "agy",
+       "kind": "id",
+       "value": "a"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "agy box on screen while blocked",
+   "env": {
+    "agyBox": [
+     "p1"
+    ]
+   },
+   "steps": [
+    {
+     "pane": {
+      "pane_id": "p1",
+      "agent": "agy",
+      "agent_status": "blocked",
+      "agent_session": {
+       "agent": "agy",
+       "kind": "id",
+       "value": "a"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "agy box but a call pending",
+   "env": {
+    "agyBox": [
+     "p1"
+    ],
+    "agyTurn": {
+     "p1": {
+      "pending": true
+     }
+    }
+   },
+   "steps": [
+    {
+     "pane": {
+      "pane_id": "p1",
+      "agent": "agy",
+      "agent_status": "blocked",
+      "agent_session": {
+       "agent": "agy",
+       "kind": "id",
+       "value": "a"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "agy box and claude asks",
+   "env": {
+    "agyBox": [
+     "p1"
+    ],
+    "asks": [
+     "p1"
+    ]
+   },
+   "steps": [
+    {
+     "pane": {
+      "pane_id": "p1",
+      "agent": "agy",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "agy",
+       "kind": "id",
+       "value": "a"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "omp session opens as pi",
+   "steps": [
+    {
+     "pane": {
+      "pane_id": "p1",
+      "agent": "omp",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "omp",
+       "kind": "id",
+       "value": "/o/s.jsonl"
+      },
+      "terminal_title_stripped": "π > Refactor",
+      "cwd": "/w/proj"
+     }
+    }
+   ]
+  },
+  {
+   "name": "omp title names the folder",
+   "steps": [
+    {
+     "pane": {
+      "pane_id": "p1",
+      "agent": "omp",
+      "agent_status": "idle",
+      "terminal_title_stripped": "π > proj",
+      "foreground_cwd": "/w/proj/",
+      "cwd": "/w"
+     }
+    }
+   ]
+  },
+  {
+   "name": "omp title only pi",
+   "steps": [
+    {
+     "pane": {
+      "pane_id": "p1",
+      "agent": "omp",
+      "agent_status": "idle",
+      "terminal_title_stripped": "π"
+     }
+    }
+   ]
+  },
+  {
+   "name": "omp plain title",
+   "steps": [
+    {
+     "pane": {
+      "pane_id": "p1",
+      "agent": "omp",
+      "agent_status": "idle",
+      "terminal_title_stripped": "omp"
+     }
+    }
+   ]
+  },
+  {
+   "name": "omp unknown title",
+   "steps": [
+    {
+     "pane": {
+      "pane_id": "p1",
+      "agent": "omp",
+      "agent_status": "idle",
+      "terminal_title_stripped": "vim"
+     }
+    }
+   ]
+  },
+  {
+   "name": "omp session of an empty value",
+   "steps": [
+    {
+     "pane": {
+      "pane_id": "p1",
+      "agent": "omp",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "omp",
+       "kind": "id",
+       "value": ""
+      },
+      "terminal_title_stripped": "vim"
+     }
+    }
+   ]
+  },
+  {
+   "name": "omp session on a claude pane",
+   "steps": [
+    {
+     "pane": {
+      "pane_id": "p1",
+      "agent": "claude",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "omp",
+       "kind": "id",
+       "value": "x"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "opencode session by folder",
+   "env": {
+    "ocSince": {
+     "p1": 999999990000
+    },
+    "oc": {
+     "/w/oc": "ses_1"
+    }
+   },
+   "steps": [
+    {
+     "pane": {
+      "pane_id": "p1",
+      "agent": "opencode",
+      "agent_status": "idle",
+      "foreground_cwd": "/w/oc",
+      "cwd": "/w"
+     }
+    }
+   ]
+  },
+  {
+   "name": "opencode folder from cwd",
+   "env": {
+    "oc": {
+     "/w/c": "ses_2"
+    }
+   },
+   "steps": [
+    {
+     "pane": {
+      "pane_id": "p1",
+      "agent": "opencode",
+      "agent_status": "idle",
+      "foreground_cwd": null,
+      "cwd": "/w/c"
+     }
+    }
+   ]
+  },
+  {
+   "name": "opencode with no folder",
+   "env": {
+    "oc": {
+     "": "ses_3"
+    }
+   },
+   "steps": [
+    {
+     "pane": {
+      "pane_id": "p1",
+      "agent": "opencode",
+      "agent_status": "idle"
+     }
+    }
+   ]
+  },
+  {
+   "name": "opencode not found",
+   "steps": [
+    {
+     "pane": {
+      "pane_id": "p1",
+      "agent": "opencode",
+      "agent_status": "idle",
+      "cwd": "/w"
+     }
+    }
+   ]
+  },
+  {
+   "name": "opencode with its own session",
+   "env": {
+    "oc": {
+     "/w": "ses_x"
+    }
+   },
+   "steps": [
+    {
+     "pane": {
+      "pane_id": "p1",
+      "agent": "opencode",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "opencode",
+       "kind": "id",
+       "value": "ses_h"
+      },
+      "cwd": "/w"
+     }
+    }
+   ]
+  },
+  {
+   "name": "opencode on another computer",
+   "env": {
+    "remote": [
+     "hc:box/t1"
+    ],
+    "oc": {
+     "/w": "ses_x"
+    }
+   },
+   "steps": [
+    {
+     "pane": {
+      "pane_id": "hc:box/t1",
+      "agent": "opencode",
+      "agent_status": "idle",
+      "cwd": "/w"
+     }
+    }
+   ]
+  },
+  {
+   "name": "opencode on this computer's core",
+   "env": {
+    "oc": {
+     "/w": "ses_y"
+    }
+   },
+   "steps": [
+    {
+     "pane": {
+      "pane_id": "hc:t1",
+      "agent": "opencode",
+      "agent_status": "idle",
+      "cwd": "/w"
+     }
+    }
+   ]
+  },
+  {
+   "name": "grok session by folder",
+   "env": {
+    "grokSince": {
+     "p1": 5
+    },
+    "grok": {
+     "/w/g": "g-1"
+    }
+   },
+   "steps": [
+    {
+     "pane": {
+      "pane_id": "p1",
+      "agent": "grok",
+      "agent_status": "idle",
+      "foreground_cwd": "/w/g"
+     }
+    }
+   ]
+  },
+  {
+   "name": "grok with its own session",
+   "env": {
+    "grok": {
+     "/w/g": "g-1"
+    }
+   },
+   "steps": [
+    {
+     "pane": {
+      "pane_id": "p1",
+      "agent": "grok",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "grok",
+       "kind": "id",
+       "value": "g-h"
+      },
+      "cwd": "/w/g"
+     }
+    }
+   ]
+  },
+  {
+   "name": "grok remote",
+   "env": {
+    "remote": [
+     "hc:m/t2"
+    ],
+    "grok": {
+     "/w/g": "g-1"
+    }
+   },
+   "steps": [
+    {
+     "pane": {
+      "pane_id": "hc:m/t2",
+      "agent": "grok",
+      "agent_status": "idle",
+      "cwd": "/w/g"
+     }
+    }
+   ]
+  },
+  {
+   "name": "held pi session replaces herdr's",
+   "env": {
+    "held": {
+     "p1": "/s/held.jsonl"
+    },
+    "turns": {
+     "p1": {
+      "session": "/s/held.jsonl",
+      "title": "Held topic"
+     }
+    }
+   },
+   "steps": [
+    {
+     "pane": {
+      "pane_id": "p1",
+      "agent": "pi",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "pi",
+       "kind": "id",
+       "value": "/s/old.jsonl"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "held pi same as herdr",
+   "env": {
+    "held": {
+     "p1": "/s/a.jsonl"
+    }
+   },
+   "steps": [
+    {
+     "pane": {
+      "pane_id": "p1",
+      "agent": "pi",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "pi",
+       "kind": "id",
+       "value": "/s/a.jsonl"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "held pi with no herdr session",
+   "env": {
+    "held": {
+     "p1": "/s/a.jsonl"
+    }
+   },
+   "steps": [
+    {
+     "pane": {
+      "pane_id": "p1",
+      "agent": "pi",
+      "agent_status": "idle"
+     }
+    }
+   ]
+  },
+  {
+   "name": "held omp session",
+   "env": {
+    "held": {
+     "p1": "/o/b.jsonl"
+    }
+   },
+   "steps": [
+    {
+     "pane": {
+      "pane_id": "p1",
+      "agent": "omp",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "omp",
+       "kind": "id",
+       "value": "/o/a.jsonl"
+      },
+      "terminal_title_stripped": "π > t"
+     }
+    }
+   ]
+  },
+  {
+   "name": "held ignored for claude",
+   "env": {
+    "held": {
+     "p1": "/s/a.jsonl"
+    }
+   },
+   "steps": [
+    {
+     "pane": {
+      "pane_id": "p1",
+      "agent": "claude",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s1"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "sleeping pane shows its agent",
+   "sleeping": "{\"panes\": [{\"pane_id\": \"p1\", \"agent\": \"claude\", \"agent_session\": {\"agent\": \"claude\", \"kind\": \"id\", \"value\": \"s1\"}, \"cwd\": null, \"asleep\": true, \"terminal_title\": \"Old topic\"}]}",
+   "env": {
+    "turns": {
+     "p1": {
+      "session": "s1",
+      "title": "Slept topic"
+     }
+    }
+   },
+   "steps": [
+    {
+     "pane": {
+      "pane_id": "p1",
+      "agent": null,
+      "cwd": "/w"
+     }
+    }
+   ]
+  },
+  {
+   "name": "sleeping pane without a title",
+   "sleeping": "{\"panes\": [{\"pane_id\": \"p1\", \"agent\": \"codex\", \"agent_session\": {\"agent\": \"codex\", \"kind\": \"id\", \"value\": \"c1\"}, \"cwd\": null, \"asleep\": true}]}",
+   "steps": [
+    {
+     "pane": {
+      "pane_id": "p1",
+      "agent": null
+     }
+    }
+   ]
+  },
+  {
+   "name": "sleeping pi pane",
+   "sleeping": "{\"panes\": [{\"pane_id\": \"p1\", \"agent\": \"pi\", \"agent_session\": {\"agent\": \"pi\", \"kind\": \"id\", \"value\": \"/s/a.jsonl\"}, \"cwd\": null, \"asleep\": true}]}",
+   "env": {
+    "held": {
+     "p1": "/s/b.jsonl"
+    }
+   },
+   "steps": [
+    {
+     "pane": {
+      "pane_id": "p1",
+      "agent": null
+     }
+    }
+   ]
+  },
+  {
+   "name": "going to sleep keeps the live pane",
+   "sleeping": "{\"panes\": [{\"pane_id\": \"p1\", \"agent\": \"claude\", \"agent_session\": {\"agent\": \"claude\", \"kind\": \"id\", \"value\": \"s1\"}, \"cwd\": null, \"asleep\": false}]}",
+   "steps": [
+    {
+     "pane": {
+      "pane_id": "p1",
+      "agent": "claude",
+      "agent_status": "working",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s1"
+      }
+     }
+    },
+    {
+     "list": true
+    }
+   ]
+  },
+  {
+   "name": "woken by hand carries its session",
+   "sleeping": "{\"panes\": [{\"pane_id\": \"p1\", \"agent\": \"claude\", \"agent_session\": {\"agent\": \"claude\", \"kind\": \"id\", \"value\": \"s1\"}, \"cwd\": null, \"asleep\": true, \"terminal_title\": \"Slept title\"}]}",
+   "env": {
+    "turns": {
+     "p1": {
+      "session": "s1",
+      "title": "T1"
+     }
+    }
+   },
+   "steps": [
+    {
+     "pane": {
+      "pane_id": "p1",
+      "agent": "claude",
+      "agent_status": "idle",
+      "terminal_title_stripped": "claude"
+     }
+    },
+    {
+     "now": 1000000030000
+    },
+    {
+     "pane": {
+      "pane_id": "p1",
+      "agent": "claude",
+      "agent_status": "idle",
+      "terminal_title_stripped": "claude"
+     }
+    },
+    {
+     "now": 1000000061000
+    },
+    {
+     "pane": {
+      "pane_id": "p1",
+      "agent": "claude",
+      "agent_status": "idle",
+      "terminal_title_stripped": "claude"
+     }
+    }
+   ]
+  },
+  {
+   "name": "woken pane reporting its session",
+   "sleeping": "{\"panes\": [{\"pane_id\": \"p1\", \"agent\": \"claude\", \"agent_session\": {\"agent\": \"claude\", \"kind\": \"id\", \"value\": \"s1\"}, \"cwd\": null, \"asleep\": true, \"terminal_title\": \"Slept\"}]}",
+   "env": {
+    "turns": {
+     "p1": {
+      "session": "s1",
+      "title": "T1"
+     }
+    }
+   },
+   "steps": [
+    {
+     "pane": {
+      "pane_id": "p1",
+      "agent": "claude",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s9"
+      },
+      "terminal_title_stripped": "Real title"
+     }
+    },
+    {
+     "pane": {
+      "pane_id": "p1",
+      "agent": "claude",
+      "agent_status": "idle",
+      "terminal_title_stripped": ""
+     }
+    }
+   ]
+  },
+  {
+   "name": "woken pi does not trust its live session",
+   "sleeping": "{\"panes\": [{\"pane_id\": \"p1\", \"agent\": \"pi\", \"agent_session\": {\"agent\": \"pi\", \"kind\": \"id\", \"value\": \"/s/slept.jsonl\"}, \"cwd\": null, \"asleep\": true, \"terminal_title\": \"Slept pi\"}]}",
+   "env": {
+    "turns": {
+     "p1": {
+      "session": "/s/slept.jsonl",
+      "title": "Pi T"
+     }
+    }
+   },
+   "steps": [
+    {
+     "pane": {
+      "pane_id": "p1",
+      "agent": "pi",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "pi",
+       "kind": "id",
+       "value": "/s/new.jsonl"
+      },
+      "terminal_title_stripped": "π - proj"
+     }
+    }
+   ]
+  },
+  {
+   "name": "woken pi with a held session trusts it",
+   "sleeping": "{\"panes\": [{\"pane_id\": \"p1\", \"agent\": \"pi\", \"agent_session\": {\"agent\": \"pi\", \"kind\": \"id\", \"value\": \"/s/slept.jsonl\"}, \"cwd\": null, \"asleep\": true}]}",
+   "env": {
+    "held": {
+     "p1": "/s/held.jsonl"
+    },
+    "turns": {
+     "p1": {
+      "session": "/s/held.jsonl",
+      "title": "Held"
+     }
+    }
+   },
+   "steps": [
+    {
+     "pane": {
+      "pane_id": "p1",
+      "agent": "pi",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "pi",
+       "kind": "id",
+       "value": "/s/new.jsonl"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "woken then another agent ends the carry",
+   "sleeping": "{\"panes\": [{\"pane_id\": \"p1\", \"agent\": \"claude\", \"agent_session\": {\"agent\": \"claude\", \"kind\": \"id\", \"value\": \"s1\"}, \"cwd\": null, \"asleep\": true}]}",
+   "env": {
+    "turns": {
+     "p1": {
+      "session": "s1",
+      "title": "T"
+     }
+    }
+   },
+   "steps": [
+    {
+     "pane": {
+      "pane_id": "p1",
+      "agent": "claude",
+      "agent_status": "idle"
+     }
+    },
+    {
+     "pane": {
+      "pane_id": "p1",
+      "agent": "codex",
+      "agent_status": "idle"
+     }
+    },
+    {
+     "pane": {
+      "pane_id": "p1",
+      "agent": "claude",
+      "agent_status": "idle"
+     }
+    }
+   ]
+  },
+  {
+   "name": "woken then the shell ends the carry",
+   "sleeping": "{\"panes\": [{\"pane_id\": \"p1\", \"agent\": \"claude\", \"agent_session\": {\"agent\": \"claude\", \"kind\": \"id\", \"value\": \"s1\"}, \"cwd\": null, \"asleep\": true}]}",
+   "env": {
+    "turns": {
+     "p1": {
+      "session": "s1",
+      "title": "T"
+     }
+    }
+   },
+   "steps": [
+    {
+     "pane": {
+      "pane_id": "p1",
+      "agent": "claude",
+      "agent_status": "idle"
+     }
+    },
+    {
+     "pane": {
+      "pane_id": "p1",
+      "agent": null
+     }
+    },
+    {
+     "pane": {
+      "pane_id": "p1",
+      "agent": "claude",
+      "agent_status": "idle"
+     }
+    }
+   ]
+  },
+  {
+   "name": "woken title path is agent only",
+   "sleeping": "{\"panes\": [{\"pane_id\": \"p1\", \"agent\": \"codex\", \"agent_session\": {\"agent\": \"codex\", \"kind\": \"id\", \"value\": \"c1\"}, \"cwd\": null, \"asleep\": true, \"terminal_title\": \"Slept codex\"}]}",
+   "env": {
+    "active": {
+     "p1": 60000
+    }
+   },
+   "steps": [
+    {
+     "pane": {
+      "pane_id": "p1",
+      "agent": "codex",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "codex",
+       "kind": "id",
+       "value": "c1"
+      },
+      "terminal_title_stripped": "~/w/proj"
+     }
+    }
+   ]
+  },
+  {
+   "name": "another pane's sleep untouched",
+   "sleeping": "{\"panes\": [{\"pane_id\": \"p1\", \"agent\": \"claude\", \"agent_session\": {\"agent\": \"claude\", \"kind\": \"id\", \"value\": \"s1\"}, \"cwd\": null, \"asleep\": true}]}",
+   "steps": [
+    {
+     "pane": {
+      "pane_id": "p2",
+      "agent": "claude",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s2"
+      }
+     }
+    },
+    {
+     "list": true
+    }
+   ]
+  },
+  {
+   "name": "core ids asked on first read",
+   "core": {
+    "hello": {
+     "core": {
+      "id": "core-self"
+     }
+    },
+    "machine.list": {
+     "machines": [
+      {
+       "name": "box",
+       "id": "core-box"
+      },
+      {
+       "name": "",
+       "id": "x"
+      },
+      {
+       "name": "y",
+       "id": 3
+      },
+      null,
+      {
+       "name": "lab",
+       "id": "core-lab"
+      }
+     ]
+    }
+   },
+   "steps": [
+    {
+     "pane": {
+      "pane_id": "hc:t1",
+      "agent": "claude",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s1"
+      }
+     }
+    },
+    {
+     "pane": {
+      "pane_id": "hc:t1",
+      "agent": "claude",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s1"
+      }
+     }
+    },
+    {
+     "pane": {
+      "pane_id": "hc:box/t2",
+      "agent": "codex",
+      "agent_status": "idle"
+     }
+    },
+    {
+     "pane": {
+      "pane_id": "hc:lab/t3",
+      "agent": null
+     }
+    },
+    {
+     "pane": {
+      "pane_id": "hc:gone/t4",
+      "agent": null
+     }
+    },
+    {
+     "now": 1000000059999
+    },
+    {
+     "pane": {
+      "pane_id": "hc:t1",
+      "agent": null
+     }
+    },
+    {
+     "now": 1000000060000
+    },
+    {
+     "pane": {
+      "pane_id": "hc:t1",
+      "agent": null
+     }
+    }
+   ]
+  },
+  {
+   "name": "core ids unknown asks every ten seconds",
+   "core": {
+    "hello": {
+     "$throw": {
+      "message": "no hc"
+     }
+    },
+    "machine.list": {
+     "$throw": {
+      "message": "no hc"
+     }
+    }
+   },
+   "steps": [
+    {
+     "pane": {
+      "pane_id": "hc:t1",
+      "agent": null
+     }
+    },
+    {
+     "now": 1000000009999
+    },
+    {
+     "pane": {
+      "pane_id": "hc:t1",
+      "agent": null
+     }
+    },
+    {
+     "now": 1000000010000
+    },
+    {
+     "pane": {
+      "pane_id": "hc:t1",
+      "agent": null
+     }
+    },
+    {
+     "pane": {
+      "pane_id": "hc:t1",
+      "agent": null
+     }
+    }
+   ]
+  },
+  {
+   "name": "core ids older hc without machine list",
+   "core": {
+    "hello": {
+     "core": {
+      "id": "core-self"
+     }
+    },
+    "machine.list": {
+     "$throw": {
+      "message": "unknown method"
+     }
+    }
+   },
+   "steps": [
+    {
+     "pane": {
+      "pane_id": "hc:t1",
+      "agent": null
+     }
+    },
+    {
+     "pane": {
+      "pane_id": "hc:t1",
+      "agent": null
+     }
+    },
+    {
+     "pane": {
+      "pane_id": "hc:box/t1",
+      "agent": null
+     }
+    }
+   ]
+  },
+  {
+   "name": "core ids a failed ask keeps what was known",
+   "core": {
+    "hello": {
+     "$seq": [
+      {
+       "core": {
+        "id": "core-self"
+       }
+      },
+      {
+       "$throw": {
+        "message": "down"
+       }
+      }
+     ]
+    },
+    "machine.list": {
+     "$seq": [
+      {
+       "machines": [
+        {
+         "name": "box",
+         "id": "core-box"
+        },
+        {
+         "name": "",
+         "id": "x"
+        },
+        {
+         "name": "y",
+         "id": 3
+        },
+        null,
+        {
+         "name": "lab",
+         "id": "core-lab"
+        }
+       ]
+      },
+      {
+       "$throw": {
+        "message": "down"
+       }
+      }
+     ]
+    }
+   },
+   "steps": [
+    {
+     "pane": {
+      "pane_id": "hc:box/t1",
+      "agent": null
+     }
+    },
+    {
+     "pane": {
+      "pane_id": "hc:box/t1",
+      "agent": null
+     }
+    },
+    {
+     "now": 1000000060000
+    },
+    {
+     "pane": {
+      "pane_id": "hc:box/t1",
+      "agent": null
+     }
+    },
+    {
+     "pane": {
+      "pane_id": "hc:t1",
+      "agent": null
+     }
+    }
+   ]
+  },
+  {
+   "name": "core ids a change is reported",
+   "core": {
+    "hello": {
+     "$seq": [
+      {
+       "core": {
+        "id": "core-self"
+       }
+      },
+      {
+       "core": {
+        "id": "core-self"
+       }
+      },
+      {
+       "core": {
+        "id": "core-new"
+       }
+      }
+     ]
+    },
+    "machine.list": {
+     "$seq": [
+      {
+       "machines": [
+        {
+         "name": "box",
+         "id": "core-box"
+        },
+        {
+         "name": "",
+         "id": "x"
+        },
+        {
+         "name": "y",
+         "id": 3
+        },
+        null,
+        {
+         "name": "lab",
+         "id": "core-lab"
+        }
+       ]
+      },
+      {
+       "machines": [
+        {
+         "name": "box",
+         "id": "core-box2"
+        }
+       ]
+      },
+      {
+       "machines": [
+        {
+         "name": "box",
+         "id": "core-box2"
+        }
+       ]
+      },
+      {
+       "machines": []
+      }
+     ]
+    }
+   },
+   "steps": [
+    {
+     "pane": {
+      "pane_id": "hc:box/t1",
+      "agent": null
+     }
+    },
+    {
+     "now": 1000000060000
+    },
+    {
+     "pane": {
+      "pane_id": "hc:box/t1",
+      "agent": null
+     }
+    },
+    {
+     "now": 1000000120000
+    },
+    {
+     "pane": {
+      "pane_id": "hc:box/t1",
+      "agent": null
+     }
+    },
+    {
+     "now": 1000000180000
+    },
+    {
+     "pane": {
+      "pane_id": "hc:box/t1",
+      "agent": null
+     }
+    }
+   ]
+  },
+  {
+   "name": "core ids hello without an id",
+   "core": {
+    "hello": {
+     "core": {
+      "id": ""
+     }
+    },
+    "machine.list": {
+     "machines": [
+      {
+       "name": "box",
+       "id": "core-box"
+      }
+     ]
+    }
+   },
+   "steps": [
+    {
+     "pane": {
+      "pane_id": "hc:t1",
+      "agent": null
+     }
+    },
+    {
+     "pane": {
+      "pane_id": "hc:box/t1",
+      "agent": null
+     }
+    }
+   ]
+  },
+  {
+   "name": "core ids non-core pane never asks",
+   "core": {
+    "hello": {
+     "core": {
+      "id": "core-self"
+     }
+    }
+   },
+   "steps": [
+    {
+     "pane": {
+      "pane_id": "p1",
+      "agent": "claude",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s1"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "core ids with an answer that is not a list",
+   "core": {
+    "hello": {
+     "core": {
+      "id": "core-self"
+     }
+    }
+   },
+   "steps": [
+    {
+     "pane": {
+      "pane_id": "hc:t1",
+      "agent": null
+     }
+    },
+    {
+     "pane": {
+      "pane_id": "hc:box/t1",
+      "agent": null
+     }
+    }
+   ]
+  },
+  {
+   "name": "core pane with everything",
+   "core": {
+    "hello": {
+     "core": {
+      "id": "core-self"
+     }
+    },
+    "machine.list": {
+     "machines": [
+      {
+       "name": "box",
+       "id": "core-box"
+      },
+      {
+       "name": "",
+       "id": "x"
+      },
+      {
+       "name": "y",
+       "id": 3
+      },
+      null,
+      {
+       "name": "lab",
+       "id": "core-lab"
+      }
+     ]
+    }
+   },
+   "env": {
+    "asks": [
+     "hc:t1"
+    ],
+    "active": {
+     "hc:t1": 120000
+    },
+    "turns": {
+     "hc:t1": {
+      "session": "s1",
+      "title": "Core T"
+     }
+    }
+   },
+   "steps": [
+    {
+     "pane": {
+      "pane_id": "hc:t1",
+      "agent": "claude",
+      "agent_status": "blocked",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s1"
+      }
+     }
+    },
+    {
+     "pane": {
+      "pane_id": "hc:t1",
+      "agent": "claude",
+      "agent_status": "blocked",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s1"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "set changes the env between steps",
+   "steps": [
+    {
+     "pane": {
+      "pane_id": "p1",
+      "agent": "claude",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s1"
+      }
+     }
+    },
+    {
+     "set": {
+      "asks": [
+       "p1"
+      ]
+     }
+    },
+    {
+     "pane": {
+      "pane_id": "p1",
+      "agent": "claude",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "s1"
+      }
+     }
+    },
+    {
+     "set": {
+      "held": {
+       "p2": "/s/h.jsonl"
+      }
+     }
+    },
+    {
+     "pane": {
+      "pane_id": "p2",
+      "agent": "pi",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "pi",
+       "kind": "id",
+       "value": "/s/x.jsonl"
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

@@ -23135,3 +23135,35 @@ byte. `TestSweepSleepMirrorsNode` pins the TS lines ported.
 
 Next: the hub's paneExtras decorate (overlay, wake on woke, carry, the
 new machine_id), then /ws/herdr served by Go.
+
+## G86: the snapshot's pane extras and core ids in Go (herdr)
+
+index.ts setPaneExtras and core-ids.ts, toward /ws/herdr served by Go.
+`internal/herdr/paneextras.go`: `PaneExtras.Extras(id, raw)` is the
+function the hub calls per pane (`HerdrHub.SetPaneExtras`): a sleeping
+chat's overlay (and the wake of one whose agent runs again), a held pi or
+omp session, a just-woken chat's carried session (trusted live unless pi
+without a held session), Claude's or pi's question and pi's own work where
+herdr misread them, agy's session, question, work and input box, omp's
+session as pi's and its title in pi's words, OpenCode's and Grok's session
+by folder (not for another computer's terminal), the turn title, the last
+activity, and `machine_id` for a herdr-core terminal; the fields in the
+order and with the overwrites the TS spread makes. The readers that touch
+transcripts and screens (asksPerson, piAsksOnScreen, agy.get, agyTurnOf,
+agyBoxOnScreen, piRunsByTranscript, paneTurns.get, lastActiveMinute,
+remoteAddress, heldPi) are hooks for now.
+`internal/herdr/coreids.go`: `ReadCoreIds`, `MachineIDOf` and
+`HerdrCoreIds` (`Of` asks hello and machine.list in the background when
+due, every minute once known and every ten seconds while missing; a failed
+ask keeps what was known; a change calls back for a redecorate).
+
+The differential golden `electron/herdr/paneextras.golden.test.ts` runs the
+72 cases of `testdata/paneextras-cases.json` against the real service's
+paneExtras with those readers stubbed from each case's env, OpenCode's and
+Grok's lookups mocked, and hc's hello and machine.list faked; it writes
+`paneextras-golden.jsonl`, which `TestPaneExtrasGolden` matches byte for
+byte. `TestPaneExtrasMirrorsNode` pins the TS lines ported.
+
+Next: the readers behind the hooks (asksPerson, the pi and agy screen and
+transcript checks, lastActiveMinute, the turn titles), then /ws/herdr
+served by Go.

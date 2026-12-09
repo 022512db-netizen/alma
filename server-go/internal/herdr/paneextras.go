@@ -1,0 +1,235 @@
+package herdr
+
+// Alma's own fields on each pane of the snapshot (index.ts setPaneExtras):
+// a sleeping chat shown as it was, a held pi session, a just-woken chat's
+// carried session, the person asked or the agent at work where herdr
+// misread it, sessions herdr doesn't know (agy, omp, OpenCode, Grok), the
+// turn title, the last activity and the core the terminal lives on.
+
+import (
+	"strings"
+
+	"github.com/yetone/alma/server-go/internal/herdrtranscript"
+	"github.com/yetone/alma/server-go/internal/jsonx"
+)
+
+// AgyTurnState is agyTurnOf's answer: agy asks the person (its ask_question
+// tool), is at work on its next step, or has a call of its waiting.
+type AgyTurnState struct{ Asks, Busy, Pending bool }
+
+// PaneExtras is the paneExtras HerdrService gives the hub. A nil hook
+// answers nothing (false, "", none).
+type PaneExtras struct {
+	Asleep  *HerdrSleep
+	CoreIds *HerdrCoreIds // nil without herdr-core
+	// HeldPi is heldPi.get: the session a pi or omp holds open.
+	HeldPi func(paneID string) (session string, ok bool)
+	// AsksPerson, PiAsksOnScreen, AgyBoxOnScreen and PiRunsByTranscript
+	// are the methods of those names; Agy is agy.get; AgyTurnOf is
+	// agyTurnOf (session nil for none).
+	AsksPerson         func(p *jsonx.Object) bool
+	PiAsksOnScreen     func(paneID string, p *jsonx.Object) bool
+	Agy                func(paneID string) (session string, sure, ok bool)
+	AgyTurnOf          func(paneID string, p *jsonx.Object, session any) AgyTurnState
+	AgyBoxOnScreen     func(paneID string, p *jsonx.Object) bool
+	PiRunsByTranscript func(paneID string, p *jsonx.Object) bool
+	// OpencodeSince and GrokSince are opencodeStarts.since and
+	// grokStarts.since; OpencodeSession and GrokSession opencodeSessionFor
+	// and grokSessionFor ("" for none).
+	OpencodeSince   func(paneID string, agent any) float64
+	OpencodeSession func(cwd string, since float64) string
+	GrokSince       func(paneID string, agent any) float64
+	GrokSession     func(cwd string, since float64) string
+	// TurnTitle is paneTurns.get (session nil for none); LastActive is
+	// lastActiveMinute; RemoteAddress is remoteAddress ("" for this
+	// computer's).
+	TurnTitle     func(paneID string, session any) string
+	LastActive    func(paneID string) (float64, bool)
+	RemoteAddress func(paneID string) string
+}
+
+func isCoreID(id string) bool { return strings.HasPrefix(id, CorePrefix) }
+
+func call1(f func(string, *jsonx.Object) bool, id string, p *jsonx.Object) bool {
+	return f != nil && f(id, p)
+}
+
+// merged is {...a, ...b}.
+func merged(a, b *jsonx.Object) *jsonx.Object {
+	out := a.Clone()
+	for _, k := range b.Keys() {
+		out.Set(k, b.Val(k))
+	}
+	return out
+}
+
+// paneFolderOf is the folder of the pane: foreground_cwd, else cwd, else empty.
+func paneFolderOf(p *jsonx.Object) any {
+	if fg := p.Val("foreground_cwd"); jsonx.Truthy(fg) {
+		return fg
+	}
+	if c, has := p.Get("cwd"); has && c != nil {
+		return c
+	}
+	return ""
+}
+
+// Extras is the paneExtras function: the fields to add to raw, nil for none.
+func (x *PaneExtras) Extras(id string, raw *jsonx.Object) *jsonx.Object {
+	// A sleeping chat shows its agent and session as they were.
+	overlay, woke := x.Asleep.Overlay(id, raw)
+	if woke {
+		x.Asleep.Wake(id, -1)
+	}
+	pane := raw
+	if overlay != nil {
+		pane = merged(raw, overlay)
+	}
+	agent := pane.Val("agent")
+	agentStr, _ := agent.(string)
+	// The session a pi or omp holds open, where herdr was told another.
+	held, isHeld := "", false
+	if herdrtranscript.IsPiAgent(agentStr) && x.HeldPi != nil {
+		held, isHeld = x.HeldPi(id)
+	}
+	var heldSession *jsonx.Object
+	if isHeld && !jsSame(held, routeField(pane, "agent_session", "value")) {
+		heldSession = obj("source", "alma:held", "agent", agent, "kind", "id", "value", held)
+		pane = pane.Clone()
+		pane.Set("agent_session", heldSession)
+	}
+	// A chat just woken keeps its session and title until its agent reports them.
+	if carried := x.Asleep.Carry(id, pane, !herdrtranscript.IsPiAgent(agentStr) || isHeld, -1); carried != nil {
+		pane = merged(pane, carried)
+	}
+	p := pane
+	value := func() any { return routeField(p, "agent_session", "value") }
+	status := p.Val("agent_status")
+	claudeAsks := x.AsksPerson != nil && x.AsksPerson(p)
+	piAsks := call1(x.PiAsksOnScreen, id, p)
+	agy := ""
+	if agentStr == "agy" && x.Agy != nil {
+		if found, sure, ok := x.Agy(id); ok && (sure || !jsonx.Truthy(value())) {
+			agy = found
+		}
+	}
+	remote := func() bool { return x.RemoteAddress != nil && x.RemoteAddress(id) != "" }
+	folder := func() string { s, _ := paneFolderOf(pane).(string); return s }
+	var ocSince, grokSince float64
+	if x.OpencodeSince != nil {
+		ocSince = x.OpencodeSince(id, agent)
+	}
+	oc := ""
+	if agentStr == "opencode" && !remote() && !jsonx.Truthy(value()) && x.OpencodeSession != nil {
+		oc = x.OpencodeSession(folder(), ocSince)
+	}
+	if x.GrokSince != nil {
+		grokSince = x.GrokSince(id, agent)
+	}
+	grok := ""
+	if agentStr == "grok" && !remote() && !jsonx.Truthy(value()) && x.GrokSession != nil {
+		grok = x.GrokSession(folder(), grokSince)
+	}
+	session := value()
+	if agy != "" {
+		session = agy
+	}
+	var agyNow AgyTurnState
+	if x.AgyTurnOf != nil {
+		agyNow = x.AgyTurnOf(id, p, session)
+	}
+	agyAsking := agyNow.Asks
+	agyBusy := !agyAsking && agyNow.Busy && status == "blocked"
+	agyIdle := !agyAsking && !agyBusy && !agyNow.Pending && call1(x.AgyBoxOnScreen, id, p)
+	asks := (claudeAsks || piAsks || agyAsking) && status != "blocked"
+	runs := !asks && (agyBusy || call1(x.PiRunsByTranscript, id, p))
+	kind := ""
+	switch {
+	case agyAsking:
+		kind = "ask"
+	case !isCoreID(id) && !agyBusy && !agyIdle && (asks || status == "blocked"):
+		kind = "approve"
+		if claudeAsks {
+			kind = "ask"
+		}
+	}
+	// omp's chat opens as pi's.
+	var omp *jsonx.Object
+	if agy == "" {
+		if as := objOf(pane.Val("agent_session")); as != nil && as.Val("agent") == "omp" && jsonx.Truthy(as.Val("value")) {
+			omp = as.Clone()
+			omp.Set("agent", "pi")
+		}
+	}
+	// omp's terminal title as pi's, which the clients read.
+	ompName, hasOmpName := "", false
+	if agentStr == "omp" {
+		title, _ := pane.Val("terminal_title_stripped").(string)
+		cwd, _ := pane.Val("foreground_cwd").(string)
+		if cwd == "" {
+			cwd, _ = pane.Val("cwd").(string)
+		}
+		ompName, hasOmpName = herdrtranscript.OmpTitle(title, cwd)
+	}
+	title := ""
+	if x.TurnTitle != nil {
+		title = x.TurnTitle(id, session)
+	}
+	active, hasActive := 0.0, false
+	if x.LastActive != nil {
+		active, hasActive = x.LastActive(id)
+	}
+	// The core the terminal lives on: a phone paired with several computers
+	// of one hc mesh lists it once.
+	machineID := ""
+	if isCoreID(id) && x.CoreIds != nil {
+		machineID = x.CoreIds.Of(fromCoreID(id))
+	}
+	if title == "" && !asks && !runs && !agyIdle && heldSession == nil && kind == "" && agy == "" && omp == nil && oc == "" && grok == "" && !hasOmpName && overlay == nil && !hasActive && machineID == "" {
+		return nil
+	}
+	out := jsonx.NewObject()
+	if overlay != nil {
+		out = overlay.Clone()
+	}
+	if machineID != "" {
+		out.Set("machine_id", machineID)
+	}
+	if heldSession != nil {
+		out.Set("agent_session", heldSession)
+	}
+	if hasActive {
+		out.Set("last_active", active)
+	}
+	if hasOmpName && !jsSame(ompName, pane.Val("terminal_title_stripped")) {
+		out.Set("terminal_title_stripped", ompName)
+	}
+	if title != "" {
+		out.Set("turn_title", title)
+	}
+	switch {
+	case asks:
+		out.Set("agent_status", "blocked")
+	case runs:
+		out.Set("agent_status", "working")
+	}
+	if agyIdle {
+		out.Set("agent_status", "idle")
+	}
+	if kind != "" {
+		out.Set("blocked_kind", kind)
+	}
+	if agy != "" {
+		out.Set("agent_session", obj("agent", "agy", "kind", "id", "value", agy))
+	}
+	if omp != nil {
+		out.Set("agent_session", omp)
+	}
+	if oc != "" {
+		out.Set("agent_session", obj("agent", "opencode", "kind", "id", "value", oc))
+	}
+	if grok != "" {
+		out.Set("agent_session", obj("agent", "grok", "kind", "id", "value", grok))
+	}
+	return out
+}
