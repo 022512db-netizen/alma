@@ -1749,6 +1749,22 @@ private fun SpaceMenuHost(
     ) { face(Modifier.fillMaxSize()) }
 }
 
+/** Which workspace cards show, in what order. Folded, six: the first six,
+ *  the chosen one taking the sixth place when it isn't among them. Open,
+ *  all: [head] (the cards showing when the grid opened) first, where they
+ *  were, then the rest in the bar's order, so opening never moves a card
+ *  already showing. iOS: `WorkspaceCardOrder`. */
+internal fun <T> spaceCardOrder(faces: List<T>, id: (T) -> String, head: List<String>, selected: String, expanded: Boolean, limit: Int = 6): List<T> {
+    if (faces.size <= limit) return faces
+    val first = head.mapNotNull { h -> faces.firstOrNull { id(it) == h } }
+    val ids = first.mapTo(HashSet(), id)
+    val order = first + faces.filter { id(it) !in ids }
+    if (expanded) return order
+    val top = order.take(limit)
+    if (top.any { id(it) == selected }) return top
+    return order.take(limit - 1) + order.filter { id(it) == selected }.ifEmpty { listOf(order[limit - 1]) }
+}
+
 /** The workspaces as a two-column grid of cards, as the sidebar shows the
  *  open page: --pill until chosen, then --card on a hairline. Six show until "more" is tapped; the
  *  chosen one is always among them. */
@@ -1760,12 +1776,14 @@ private fun WorkspaceCards(
     select: (String) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
+    // The cards showing when "more" was tapped keep their places and the
+    // rest come in after them: a chosen card lifted into the sixth place
+    // went back to its own when the grid opened, and every card after it
+    // shuffled along (iOS: WorkspaceCards.head).
+    var head by remember { mutableStateOf(emptyList<String>()) }
     val limit = 6
-    val shown = when {
-        expanded || faces.size <= limit -> faces
-        faces.take(limit).any { it.id == selected } -> faces.take(limit)
-        else -> faces.take(limit - 1) + faces.filter { it.id == selected }
-    }
+    val folded = spaceCardOrder(faces, { it.id }, head, selected, expanded = false, limit)
+    val shown = spaceCardOrder(faces, { it.id }, head, selected, expanded, limit)
     val fg = Theme.Text.primary
     val shape = RoundedCornerShape(10.dp)
     Column(
@@ -1818,7 +1836,10 @@ private fun WorkspaceCards(
                 if (expanded) "Show less" else "${faces.size - limit} more",
                 IosFont.caption, fg.copy(alpha = .45f),
                 Modifier.align(Alignment.CenterHorizontally).clip(CircleShape)
-                    .pressable { expanded = !expanded }.padding(horizontal = 12.dp, vertical = 4.dp),
+                    .pressable {
+                        if (!expanded) head = folded.map { it.id }
+                        expanded = !expanded
+                    }.padding(horizontal = 12.dp, vertical = 4.dp),
                 maxLines = 1,
             )
         }

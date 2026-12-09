@@ -87,6 +87,28 @@ private enum Ink {
     static let swap = Animation.timingCurve(0.23, 1, 0.32, 1, duration: 0.22)
 }
 
+/// Which workspace cards show, in what order. Folded, six: the first six,
+/// the chosen one taking the sixth place when it isn't among them. Open,
+/// all: the `head` (the cards showing when the grid opened) first, where
+/// they were, then the rest in the bar's order, so opening never moves a
+/// card already showing. Android: `spaceCardOrder`.
+enum WorkspaceCardOrder {
+    static let limit = 6
+
+    static func shown(_ faces: [WorkspaceFace], head: [String], selected: String, expanded: Bool) -> [WorkspaceFace] {
+        guard faces.count > limit else { return faces }
+        let first = head.compactMap { id in faces.first { $0.id == id } }
+        let ids = Set(first.map(\.id))
+        let order = first + faces.filter { !ids.contains($0.id) }
+        if expanded { return order }
+        var list = Array(order.prefix(limit))
+        if !list.contains(where: { $0.id == selected }), let chosen = order.first(where: { $0.id == selected }) {
+            list[limit - 1] = chosen
+        }
+        return list
+    }
+}
+
 /// Two columns of cards, as the sidebar shows the open page: --pill until
 /// chosen, then --card on a hairline. A letter, the name, its tabs and how
 /// many agents work there. Six show until asked for the rest; the chosen
@@ -96,17 +118,24 @@ struct WorkspaceCards<Menu: View>: View {
     @Binding var selected: String
     var inset: CGFloat = Theme.Spacing.gutter
     @ViewBuilder var menu: (HerdrWorkspace) -> Menu
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var expanded = false
+    /// The cards showing when "N More" was tapped. They keep their places
+    /// and the rest come in after them: a chosen card lifted into the sixth
+    /// place went back to its own when the grid opened, and every card
+    /// after it shuffled along.
+    @State private var head: [String] = []
+    /// The cards "N More" brought have faded in.
+    @State private var revealed = true
 
-    private static var folded: Int { 6 }
+    private static var limit: Int { WorkspaceCardOrder.limit }
+
+    private var folded: [WorkspaceFace] {
+        WorkspaceCardOrder.shown(faces, head: head, selected: selected, expanded: false)
+    }
 
     private var shown: [WorkspaceFace] {
-        guard !expanded, faces.count > Self.folded else { return faces }
-        var list = Array(faces.prefix(Self.folded))
-        if !list.contains(where: { $0.id == selected }), let chosen = faces.first(where: { $0.id == selected }) {
-            list[Self.folded - 1] = chosen
-        }
-        return list
+        WorkspaceCardOrder.shown(faces, head: head, selected: selected, expanded: expanded)
     }
 
     var body: some View {
@@ -114,20 +143,20 @@ struct WorkspaceCards<Menu: View>: View {
         VStack(spacing: 6) {
             ForEach(Array(stride(from: 0, to: shown.count, by: 2)), id: \.self) { i in
                 HStack(spacing: 6) {
-                    tile(shown[i])
+                    tile(shown[i], fresh: i >= Self.limit)
                     if i + 1 < shown.count {
-                        tile(shown[i + 1])
+                        tile(shown[i + 1], fresh: i + 1 >= Self.limit)
                     } else {
                         Color.clear.frame(maxWidth: .infinity)
                     }
                 }
             }
-            if faces.count > Self.folded {
+            if faces.count > Self.limit {
                 Button {
                     Haptics.selection()
-                    withAnimation(Motion.snappy) { expanded.toggle() }
+                    toggle()
                 } label: {
-                    Text(expanded ? String(localized: "Show Less") : String(localized: "\(faces.count - Self.folded) More"))
+                    Text(expanded ? String(localized: "Show Less") : String(localized: "\(faces.count - Self.limit) More"))
                         .font(.footnote)
                         .foregroundStyle(Theme.Text.secondary)
                         .frame(maxWidth: .infinity)
@@ -139,10 +168,44 @@ struct WorkspaceCards<Menu: View>: View {
         }
         .padding(.horizontal, inset)
         .padding(.vertical, 2)
+        #if DEBUG
+        // ALMA_DEV_HERDR_CARDS_TOGGLE=1: "N More" is tapped every 2.5s, for
+        // filming what the shown cards do (they must hold still).
+        .task {
+            guard ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_CARDS_TOGGLE"] == "1" else { return }
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(2.5))
+                toggle()
+            }
+        }
+        #endif
     }
 
-    private func tile(_ f: WorkspaceFace) -> some View {
+    /// Opens or closes the grid in one step. The grid sits in the list's
+    /// header, and a header the list resizes under an animation is drawn
+    /// twice, cross-faded, with the copy that grows starting half the
+    /// growth lower: every card already showing dropped and slid back up.
+    /// So the header takes its new height at once, and only the cards that
+    /// were not there fade in.
+    private func toggle() {
+        let opening = !expanded
+        if opening { head = folded.map(\.id) }
+        var still = Transaction()
+        still.disablesAnimations = true
+        withTransaction(still) {
+            expanded = opening
+            revealed = !opening
+        }
+        if opening {
+            DispatchQueue.main.async {
+                withAnimation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.22)) { revealed = true }
+            }
+        }
+    }
+
+    private func tile(_ f: WorkspaceFace, fresh: Bool) -> some View {
         let on = selected == f.id
+        let hidden = fresh && !revealed
         return Button {
             Haptics.selection()
             withAnimation(Motion.snappy) { selected = f.id }
@@ -216,6 +279,8 @@ struct WorkspaceCards<Menu: View>: View {
         .buttonStyle(PressableStyle(scale: 0.97, dim: 1))
         .contextMenu { if let ws = f.ws { menu(ws) } }
         .accessibilityAddTraits(on ? .isSelected : [])
+        .opacity(hidden ? 0 : 1)
+        .scaleEffect(hidden && !reduceMotion ? 0.96 : 1)
     }
 }
 
