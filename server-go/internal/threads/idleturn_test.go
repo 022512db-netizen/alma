@@ -168,3 +168,49 @@ func TestIdleTurnFallsBackToNode(t *testing.T) {
 		}
 	}
 }
+
+// TestStartTurnFallbackWakesNode: a turn Go started itself (a thread send,
+// a goal, a loop) while Node slept, which the builder gives back (an ACP
+// provider's), wakes Node and reaches it once the bridge is up; it used to
+// meet no upstream and be dropped with its claim (Discord: oneideals).
+func TestStartTurnFallbackWakesNode(t *testing.T) {
+	dropped := make(chan struct{})
+	r := idleRig(t, func(ctx context.Context, in IdleSend) (string, func(), func(), string) {
+		return "", nil, func() { close(dropped) }, "test fallback"
+	})
+	claim, sent, busy := r.svc.StartTurn("th7", idleSendFrame("th7"))
+	if !sent || busy || claim == "" {
+		t.Fatalf("StartTurn = %q, %v, %v", claim, sent, busy)
+	}
+	select {
+	case <-dropped:
+	case <-time.After(5 * time.Second):
+		t.Fatal("drop was not called")
+	}
+	deadline := time.After(5 * time.Second)
+	for r.demanded.Load() == nil {
+		select {
+		case <-deadline:
+			t.Fatal("Node was not woken")
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	// Node takes a moment to come up after the wake.
+	time.Sleep(200 * time.Millisecond)
+	r.ready()
+	deadline = time.After(5 * time.Second)
+	for {
+		select {
+		case env := <-r.node.envs:
+			if env.Op != "message" {
+				continue
+			}
+			if env.ClaimID != claim || env.Gid == 0 || env.Entered == nil || env.Entered.ID != "th7--user-1" {
+				t.Fatalf("forwarded envelope %+v (entered %+v)", env, env.Entered)
+			}
+			return
+		case <-deadline:
+			t.Fatalf("the send never reached Node: %v", r.log.snapshot())
+		}
+	}
+}

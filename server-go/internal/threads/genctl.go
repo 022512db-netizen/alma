@@ -721,9 +721,22 @@ func (s *Service) idleClaimed(threadID, claimID, clientID string, frame []byte) 
 				s.OnEntry(threadID, frame, fwd != nil)
 			}
 			env := envelope{Type: "__alma_go", Op: "message", ClientID: clientID, Payload: string(frame), ClaimID: claimID, Decision: cl.Decision, Gid: cl.Gid, Plugins: plugins, Entered: fwd}
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			// Node is asleep here (that is why the idle driver took it): wake
+			// it and wait for the bridge, as attach does for a client's send.
+			// Sent at once, the frame met no upstream and the turn was dropped
+			// with the claim — every ACP turn a thread send, a goal, a loop or
+			// a scheduled send started while Node slept (Discord: oneideals).
+			if s.Demand != nil {
+				s.Demand("go-started send " + why)
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 			defer cancel()
-			if err := s.Channel.SendUpstream(ctx, jsonx.Marshal(env)); err != nil {
+			err := s.Channel.WaitUpstream(ctx)
+			if err == nil {
+				err = s.Channel.SendUpstream(ctx, jsonx.Marshal(env))
+			}
+			if err != nil {
+				log.Printf("[GoIdle] send %s on thread %s: did not reach Node: %v", claimID, threadID, err)
 				s.ctl.Gen.Release(claimID, "not sent")
 				if fwd != nil {
 					log.Printf("[GoTurn] WARN send %s on thread %s: user row %s written, the frame did not reach Node", claimID, threadID, fwd.ID)
