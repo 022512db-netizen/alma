@@ -108,7 +108,9 @@ func (a *App) gc1TtsRefresh(st *gc1TtsState) {
 }
 
 // gc1TtsSet is updateTts(updates): the whole tts object with updates
-// spread in; a nil value drops the key, as JSON.stringify does undefined.
+// spread in. A nil value clears the key: it is sent as null, since the
+// server's deep merge keeps a key the tts object leaves out (a reference
+// voice reset or a stash dropped by leaving it out stayed saved).
 func gc1TtsSet(s *settingsWindow, updates map[string]any) {
 	tts := map[string]any{"provider": "elevenlabs", "apiKey": "", "voiceId": ""}
 	if cur, ok := s.get("tts").(map[string]any); ok {
@@ -117,11 +119,10 @@ func gc1TtsSet(s *settingsWindow, updates map[string]any) {
 		}
 	}
 	for k, v := range updates {
-		if v == nil {
-			delete(tts, k)
-		} else {
-			tts[k] = v
+		if _, had := tts[k]; v == nil && !had {
+			continue
 		}
+		tts[k] = v
 	}
 	s.set("tts", tts)
 }

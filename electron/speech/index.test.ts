@@ -23,6 +23,24 @@ describe('provider settings', () => {
         }
         expect(ttsProviderFrom({ tts: { provider: 'doubao' }, speechProviders: { doubao: { apiKey: 't', appId: '1' } } })?.config.appId).toBe('1');
     });
+
+    // X: @gpt666666 — Settings → Voice clears a field by saving null (or ""
+    // from an older client): the provider's default is used, not the old value.
+    it('reads a cleared model, voice or style as unset', async () => {
+        const saved = JSON.parse(
+            '{"whisper":{"provider":"dashscope"},"tts":{"provider":"dashscope"},"speechProviders":{"dashscope":{"apiKey":"sk","sttModel":null,"ttsModel":null,"ttsVoice":"","ttsInstructions":null,"ttsAutoInstructions":null}}}'
+        );
+        expect(ttsProviderFrom(saved)?.config).toMatchObject({ sttModel: undefined, ttsModel: undefined, ttsVoice: undefined, ttsInstructions: undefined, ttsAutoInstructions: undefined });
+        const f = mockFetch([
+            jsonReply({ output: { choices: [{ message: { content: [{ text: '你好' }] } }] } }),
+            jsonReply({ output: { audio: { url: 'https://oss/x.wav' } } }),
+            new Response(new Uint8Array(wavFixture(2))),
+        ]);
+        await transcribeCloud(audio, { mimeType: 'audio/ogg', fileName: 'v.ogg', language: null }, { settings: () => saved, fetch: f });
+        expect(bodyJson(f.calls[0]).model).toBe('qwen3-asr-flash');
+        await synthesizeCloudWav('晚安。', { settings: () => saved, fetch: f });
+        expect(bodyJson(f.calls[1])).toEqual({ model: 'qwen3-tts-flash', input: { text: '晚安。', voice: 'Cherry' } });
+    });
 });
 
 describe('transcribeCloud', () => {

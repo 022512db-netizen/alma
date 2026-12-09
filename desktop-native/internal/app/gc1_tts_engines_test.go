@@ -102,9 +102,10 @@ func TestGc1TtsSet(t *testing.T) {
 	if s.get("tts.engine") != "cosyvoice3" || s.get("tts.voiceId") != "v1" || s.get("tts.provider") != "elevenlabs" {
 		t.Fatalf("tts = %#v", s.get("tts"))
 	}
-	// cosyvoice: undefined drops the key (JSON.stringify).
+	// cosyvoice: nil clears the key as null, which the server's deep merge
+	// takes (leaving it out would keep the saved reference voice).
 	gc1TtsSet(s, map[string]any{"cosyvoice": nil})
-	want := map[string]any{"provider": "elevenlabs", "apiKey": "", "voiceId": "v1", "engine": "cosyvoice3"}
+	want := map[string]any{"provider": "elevenlabs", "apiKey": "", "voiceId": "v1", "engine": "cosyvoice3", "cosyvoice": nil}
 	if got := s.get("tts"); !reflect.DeepEqual(got, want) {
 		t.Fatalf("tts = %#v", got)
 	}

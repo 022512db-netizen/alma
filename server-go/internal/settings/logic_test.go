@@ -101,6 +101,23 @@ func TestMergeForUpdate(t *testing.T) {
 	}
 }
 
+// A field cleared in Settings → Voice comes as null and replaces the saved
+// value; a section that leaves a key out keeps it, which is why the
+// desktop sends null rather than dropping the key (X: @gpt666666).
+func TestMergeForUpdateClearsSpeechField(t *testing.T) {
+	existing := obj(t, `{"speechProviders":{"dashscope":{"apiKey":"sk","sttModel":"fun-asr","ttsModel":"qwen-audio-3.0-tts-plus","ttsVoice":"longanlingxi","ttsInstructions":"四川话"}}}`)
+	incoming := obj(t, `{"speechProviders":{"dashscope":{"apiKey":"sk","sttModel":null,"ttsModel":null,"ttsVoice":null,"ttsInstructions":null}}}`)
+	got := js(mergeForUpdate(existing, incoming))
+	want := `{"speechProviders":{"dashscope":{"apiKey":"sk","sttModel":null,"ttsModel":null,"ttsVoice":null,"ttsInstructions":null}}}`
+	if got != want {
+		t.Fatalf("cleared: got  %s\nwant %s", got, want)
+	}
+	left := js(mergeForUpdate(existing, obj(t, `{"speechProviders":{"dashscope":{"apiKey":"sk"}}}`)))
+	if left != js(existing) {
+		t.Fatalf("a key left out: %s", left)
+	}
+}
+
 func TestManagedAgents(t *testing.T) {
 	merged := mergeForUpdate(jsonx.NewObject(), obj(t, `{"agents":{"enabled":false,"profiles":[{"name":"My Helper"},{"id":"designer","name":"Designer"},{"id":"designer","name":"Dup"}]}}`))
 	a := merged.Val("agents").(*jsonx.Object)

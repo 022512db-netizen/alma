@@ -48,8 +48,11 @@ func (s *settingsWindow) num(path string) float64 {
 	return 0
 }
 
-// netSUnset removes a dotted path from the local copy, as a spread of
-// `undefined` does once JSON drops it.
+// netSUnset clears a dotted path of the local copy: it reads as unset (the
+// default) and goes to the server as null. Deleting the key would send a
+// section without it, and the server's deep merge keeps a key a section
+// leaves out, so a field emptied by hand came back with its old value on
+// the next sync (X: @gpt666666).
 func (s *settingsWindow) netSUnset(path string) {
 	keys := strings.Split(path, ".")
 	m := s.local
@@ -60,7 +63,9 @@ func (s *settingsWindow) netSUnset(path string) {
 		}
 		m = sub
 	}
-	delete(m, keys[len(keys)-1])
+	if _, ok := m[keys[len(keys)-1]]; ok {
+		m[keys[len(keys)-1]] = nil
+	}
 }
 
 type netSRingKey struct{}
