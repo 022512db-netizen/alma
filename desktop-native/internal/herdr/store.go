@@ -1092,10 +1092,54 @@ func (s *Store) RenameWorkspace(ctx context.Context, ws Workspace, label string)
 	return err
 }
 
-// CloseTab closes a tab.
+// CloseTab closes a tab. herdr drops a workspace whose last tab closes,
+// so closing it took the workspace off the list and the next chat there
+// meant making the workspace again (Discord: INNOKSADK). A plain terminal
+// opens in its folder first and the workspace stays, as archiving or
+// deleting its last chat already does (electron/herdr/keep-workspace.ts).
 func (s *Store) CloseTab(ctx context.Context, t Tab) error {
+	if keep := KeepWorkspaceParams(s.State().Snapshot, t); keep != nil {
+		if _, err := s.RPC(ctx, "tab.create", keep); err != nil {
+			log.Printf("herdr: keeping the workspace of tab %s: %v", t.ID, err)
+		}
+	}
 	_, err := s.RPC(ctx, "tab.close", map[string]any{"tab_id": t.ID})
 	return err
+}
+
+// KeepWorkspaceParams is the tab.create that keeps t's workspace once t
+// closes: a terminal, unfocused, in t's folder. nil when the workspace has
+// another tab or isn't known.
+func KeepWorkspaceParams(snap Snapshot, t Tab) map[string]any {
+	wid := t.WorkspaceID
+	if wid == "" {
+		for _, x := range snap.Tabs {
+			if x.ID == t.ID {
+				wid = x.WorkspaceID
+			}
+		}
+	}
+	if wid == "" {
+		return nil
+	}
+	for _, x := range snap.Tabs {
+		if x.WorkspaceID == wid && x.ID != t.ID {
+			return nil
+		}
+	}
+	for _, p := range snap.Panes {
+		if p.WorkspaceID == wid && p.TabID != t.ID {
+			return nil
+		}
+	}
+	params := map[string]any{"workspace_id": wid, "focus": false}
+	for _, p := range snap.PanesOf(t.ID) {
+		if p.Cwd != "" {
+			params["cwd"] = p.Cwd
+			break
+		}
+	}
+	return params
 }
 
 // CloseWorkspace closes a workspace, and those folded into it.

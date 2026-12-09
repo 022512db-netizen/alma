@@ -1314,8 +1314,30 @@ final class AgentsModel {
         try await rpc("tab.rename", ["tab_id": .string(tab.id), "label": .string(label)])
     }
 
+    /// herdr drops a workspace whose last tab closes, so the next chat
+    /// there meant making the workspace again (Discord: INNOKSADK). A plain
+    /// terminal opens in its folder first and the workspace stays, as
+    /// archiving its last chat already does.
     func close(_ tab: HerdrTab) async throws {
+        if let keep = Self.keepWorkspaceParams(snapshot, tab) {
+            _ = try? await rpc("tab.create", keep)
+        }
         try await rpc("tab.close", ["tab_id": .string(tab.id)])
+    }
+
+    /// The tab.create that keeps `tab`'s workspace once it closes; nil when
+    /// the workspace has another tab.
+    static func keepWorkspaceParams(_ snap: HerdrSnapshot, _ tab: HerdrTab) -> [String: JSONValue]? {
+        let wid = tab.workspaceID
+        guard !wid.isEmpty,
+              !snap.tabs.contains(where: { $0.workspaceID == wid && $0.id != tab.id }),
+              !snap.panes.contains(where: { $0.workspaceID == wid && $0.tabID != tab.id })
+        else { return nil }
+        var params: [String: JSONValue] = ["workspace_id": .string(wid), "focus": false]
+        if let cwd = snap.panes.first(where: { $0.tabID == tab.id && !($0.cwd ?? "").isEmpty })?.cwd {
+            params["cwd"] = .string(cwd)
+        }
+        return params
     }
 
     /// Moves a tab to `offset` among its workspace's tabs. The offset

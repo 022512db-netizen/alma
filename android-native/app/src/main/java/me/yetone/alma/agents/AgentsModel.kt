@@ -1295,7 +1295,14 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
         rpc("tab.rename", mapOf("tab_id" to tab.id, "label" to label))
     }
 
+    /** herdr drops a workspace whose last tab closes, so the next chat
+     *  there meant making the workspace again (Discord: INNOKSADK). A plain
+     *  terminal opens in its folder first and the workspace stays, as
+     *  archiving its last chat already does. */
     suspend fun close(tab: HerdrTab) {
+        keepWorkspaceParams(snapshot, tab)?.let { keep ->
+            try { rpc("tab.create", keep) } catch (e: CancellationException) { throw e } catch (_: Throwable) {}
+        }
         rpc("tab.close", mapOf("tab_id" to tab.id))
     }
 
@@ -2068,4 +2075,16 @@ internal fun dataImage(url: String): androidx.compose.ui.graphics.ImageBitmap? {
     val bytes = try { android.util.Base64.decode(url.substring(comma + 1), android.util.Base64.DEFAULT) } catch (_: IllegalArgumentException) { return null }
     val bmp = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
     return bmp.asImageBitmap()
+}
+
+/** The tab.create that keeps [tab]'s workspace once it closes; null when
+ *  the workspace has another tab. */
+internal fun keepWorkspaceParams(snap: HerdrSnapshot, tab: HerdrTab): Map<String, Any?>? {
+    val wid = tab.workspaceID
+    if (wid.isEmpty()) return null
+    if (snap.tabs.any { it.workspaceID == wid && it.id != tab.id }) return null
+    if (snap.panes.any { it.workspaceID == wid && it.tabID != tab.id }) return null
+    val params = mutableMapOf<String, Any?>("workspace_id" to wid, "focus" to false)
+    snap.panes.firstOrNull { it.tabID == tab.id && !it.cwd.isNullOrEmpty() }?.cwd?.let { params["cwd"] = it }
+    return params
 }
