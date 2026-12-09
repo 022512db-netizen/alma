@@ -62,6 +62,8 @@ type fakeBridge struct {
 	// takeBodies the bodies each take carried.
 	steerBodies func(threadID string) ([]string, []json.RawMessage)
 	takeBodies  [][]json.RawMessage
+	// setup adjusts the runner before the turn starts.
+	setup func(r *Runner)
 }
 
 func (b *fakeBridge) TurnToolContextOpen(_ context.Context, turnID string) (*nodebridge.TurnToolContextOpenResponse, error) {
@@ -287,6 +289,9 @@ func startTurnWithin(t *testing.T, l *llm, b *fakeBridge, th *fakeThreads, mutat
 	}
 	r.SteerQueue = b.steerQueue
 	r.SteerBodies = b.steerBodies
+	if b.setup != nil {
+		b.setup(r)
+	}
 	b.mu.Lock()
 	b.runner = r
 	b.mu.Unlock()

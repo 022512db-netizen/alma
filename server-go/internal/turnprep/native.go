@@ -30,6 +30,9 @@ type NativeInputs struct {
 	Allowed bool
 	// Source is turn.opts.source when it is a string.
 	Source *string
+	// PersonalGate (G178) is the prepare's personalGate: set when the
+	// personal agent is Go's, so Go runs its ack and gate for each call.
+	PersonalGate *nodebridge.TurnPersonalGate
 	// Root and HostID are the turn's workspacePath and workspaceHostId.
 	Root, HostID string
 	// Hashline is isHashlineEnabled() (settings tools.hashlineEdit).

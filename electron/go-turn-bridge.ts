@@ -260,6 +260,13 @@ export interface GoTurnHost {
      */
     nativeTools?(turn: TurnContext, prepared: PreparedTurnRequest): Record<string, unknown> | null;
     /**
+     * G178: the prepare's personalGate ({source?}) when the Go turn acks and
+     * gates its own tool calls on Go's personal agent, else null.
+     */
+    personalGate?(turn: TurnContext): Record<string, unknown> | null;
+    /** G178: a /turn/tool call Go gated (on) and its end (off): wrapToolExecute skips the personal hooks. */
+    personalGated?(toolCallId: string, on: boolean): void;
+    /**
      * Whether Go may run this tagged built-in (Read and EditHashline in hashline mode: with a `hashline` config; the
      * shell tools only when nativeTools carries a `bash` config).
      */
@@ -1510,6 +1517,8 @@ export class GoTurnBridge {
         if (controller.signal.aborted) this.onTurnAborted(bt);
         const mcpDirect = this.host.mcpDirect?.(turn, prepared) ?? null;
         const nativeTools = this.host.nativeTools?.(turn, prepared) ?? null;
+        // G178: the Go turn acks and gates each call on Go's personal agent.
+        const personalGate = this.host.personalGate?.(turn) ?? null;
         // G3c step 3: with Go answering the Task's begin, run-setup's per-turn half goes along.
         const nativeTask = nativeTools && isRecord(nativeTools.task) ? nativeTools.task : null;
         if (nativeTask && isRecord(nativeTask.begin) && nativeTask.run === true && this.host.taskSetup && prepared.selectedTools?.Task) {
@@ -1571,6 +1580,7 @@ export class GoTurnBridge {
                 ...(this.host.streamSettings?.(turn, prepared) ?? {}),
                 ...(mcpDirect ? { mcpDirect } : {}),
                 ...(nativeTools ? { nativeTools } : {}),
+                ...(personalGate ? { personalGate } : {}),
                 tools: await toolSchemas(
                     prepared.selectedTools,
                     mcpDirect ? name => this.host.toolSafetyMode?.(name) ?? 'exact' : undefined,
@@ -1743,6 +1753,9 @@ export class GoTurnBridge {
         const messages = (Array.isArray(body.messages) ? body.messages : []) as ModelMessage[];
         const abortSignal = bt.controller.signal;
         open();
+        // G178: Go ran the personal ack and gate for this call.
+        const gated = body.gated === true;
+        if (gated) this.host.personalGated?.(toolCallId, true);
         try {
             const output = await this.host.runInTurnContext(bt.turn, bt.attempt, bt.prepared, async () => {
                 const result = tool.execute(input, { toolCallId, messages, abortSignal, context: undefined });
@@ -1785,6 +1798,8 @@ export class GoTurnBridge {
             touch();
             // errorString: the model's text in node mode (a ZodError's toString is its bare message).
             return { status: 200, body: { error: error instanceof Error ? error.message : String(error), errorString: getErrorMessage(error), errorKind: 'execution' } };
+        } finally {
+            if (gated) this.host.personalGated?.(toolCallId, false);
         }
     }
 

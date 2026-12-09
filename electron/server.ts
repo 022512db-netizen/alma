@@ -195,7 +195,7 @@ import { focusedWindowShowsThread } from './notificationVisibility';
 import { adoptTimeClueReading, indexMessageTimeClues, shareTimeClueReading, type TimeClueIndexResult } from './references/timeClues';
 import { setTimeClueTextGenerator } from './references/timeClueModel';
 import { getPluginToolsForAISDK, isPluginToolId, getPluginToolForAISDK, pluginToolIdToApiName, getPluginToolsInfo } from './tools/pluginTools';
-import { runWithVisionInput, toolHooksContext, wrapToolsWithHooks, mcpDirectAllowed, toolTimeoutSettings, visitRearviewForTools } from './tools/toolHooks'; // go-bridge(turns) B7: the last three
+import { runWithVisionInput, toolHooksContext, wrapToolsWithHooks, mcpDirectAllowed, toolTimeoutSettings, visitRearviewForTools, goTurnToolsAllowed, goTurnPersonalGate, markPersonalGated, clearPersonalGated } from './tools/toolHooks'; // go-bridge(turns) B7: the last three; G178: the rest
 import { repairToolCall, healToolInput, getToolInputJsonSchema } from './tools/toolCallRepair';
 import { findCutOffToolCallId, findCutOffToolInput } from './cut-off-tool-input';
 import { runawayNudge, runawayStopMessage, takeRunawayToolInput } from './runaway-tool-input';
@@ -19119,13 +19119,16 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             // go-bridge(turns) B7: Go calls MCP servers directly when wrapToolExecute would add nothing it does not reproduce.
             mcpDirect: turn => {
                 if (!mcpClientManager.usesGoServer()) return null;
-                if (!mcpDirectAllowed({ threadId: turn.threadId, source: typeof turn.opts?.source === 'string' ? turn.opts.source : undefined })) return null;
+                if (!goTurnToolsAllowed({ threadId: turn.threadId, source: typeof turn.opts?.source === 'string' ? turn.opts.source : undefined })) return null;
                 return { ...toolTimeoutSettings(), overflow: OVERFLOW_ENABLED };
             },
+            // G178: Go acks and gates the turn's calls on its personal agent.
+            personalGate: turn => goTurnPersonalGate(turn.opts?.source),
+            personalGated: (toolCallId, on) => (on ? markPersonalGated(toolCallId) : clearPersonalGated(toolCallId)),
             // go-bridge(turns): Go runs Read/Write/Edit/Grep itself in a local workspace (on Windows: nativeKindOnPlatform).
             nativeTools: (turn, prepared) => {
                 if (nativeToolsOff()) return null;
-                if (!mcpDirectAllowed({ threadId: turn.threadId, source: typeof turn.opts?.source === 'string' ? turn.opts.source : undefined })) return null;
+                if (!goTurnToolsAllowed({ threadId: turn.threadId, source: typeof turn.opts?.source === 'string' ? turn.opts.source : undefined })) return null;
                 // WebFetch/WebSearch fetch over HTTP only headless (webFetch.ts, webSearch.ts searchesOverHttp); they need no workspace.
                 const web = process.env.ALMA_HEADLESS === '1' ? { web: { userAgent: TOOL_BROWSER_USER_AGENT, engine: getSearchEngineFromSettings() } } : {};
                 // Without a workspace path the tools' root is whatever context /turn/tool runs in.

@@ -55,6 +55,7 @@ var composeGated = map[string]bool{
 	"turnContexts":          true,
 	"mcpDirect":             true,
 	"nativeTools":           true,
+	"personalGate":          true,
 	"finalizeWindow":        true,
 	"compactOverhead":       true,
 }
@@ -118,6 +119,7 @@ func Compose(q *Request) *Composed {
 	composeHead(q, c)
 	composeGated2(q, c)
 	composeTools(q, c)
+	composePersonalGate(q, c)
 	composeFlags(q, c)
 	composeProviderOptions(q, c)
 	composeHistory(q, c)
@@ -546,6 +548,24 @@ func composeTools(q *Request, c *Composed) {
 	}
 	p.Tools, p.NativeTools = tools, cfg
 	c.own("tools", "nativeTools")
+}
+
+// composePersonalGate (G178) is personalGate: Node sends it with the
+// tools Go may run (no plugin tool hooks) when the personal agent is Go's.
+func composePersonalGate(q *Request, c *Composed) {
+	if !c.Owned["nativeTools"] {
+		c.not(orWhy(c.Not["nativeTools"], "the tools are Node's"), "personalGate")
+		return
+	}
+	if q.Native == nil {
+		c.not("no native inputs", "personalGate")
+		return
+	}
+	if pg := q.Native.PersonalGate; pg != nil {
+		v := *pg
+		c.P.PersonalGate = &v
+	}
+	c.own("personalGate")
 }
 
 // composeFlags is prepare's flags that follow from Node's gates (its env,

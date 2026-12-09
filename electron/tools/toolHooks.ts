@@ -340,10 +340,13 @@ function wrapToolExecute(toolName: string, originalExecute: (...args: unknown[])
                 return visionBlock;
             }
 
+            // G178: a Go turn's call whose ack and gate Go ran already.
+            const goGated = takePersonalGated(toolCallIdOf(toolOptions));
+
             // The first tool of a user's turn in the personal main
             // conversation: ack their message before the work starts.
             try {
-                getPersonalAgent()?.noteToolCall(capturedContext);
+                if (!goGated) getPersonalAgent()?.noteToolCall(capturedContext);
             } catch (err) {
                 console.error('[Personal] ack failed:', err);
             }
@@ -352,12 +355,14 @@ function wrapToolExecute(toolName: string, originalExecute: (...args: unknown[])
             // follow the user's rules: what they may do, what needs an OK
             // first, and the daily budget. Inside the hooks so subagents of
             // a run, which inherit its source, are held to the same rules.
-            const personalBlock = await getPersonalAgent()
-                ?.gate(toolName, effectiveInput, capturedContext)
-                .catch(err => {
-                    console.error('[Personal] gate failed:', err);
-                    return null;
-                });
+            const personalBlock = goGated
+                ? null
+                : await getPersonalAgent()
+                      ?.gate(toolName, effectiveInput, capturedContext)
+                      .catch(err => {
+                          console.error('[Personal] gate failed:', err);
+                          return null;
+                      });
             if (personalBlock) {
                 rearview.visit(rearviewKey(capturedContext), toolToWaypoint(toolName), '!');
                 finishDiagnostic('blocked');
@@ -469,15 +474,59 @@ function wrapToolExecute(toolName: string, originalExecute: (...args: unknown[])
  * Go turn calls the MCP server directly instead of through /turn/tool.
  */
 export function mcpDirectAllowed(ctx: Pick<ToolExecutionContext, 'threadId' | 'source'>): boolean {
-    for (const hook of ['tool.willExecute', 'tool.didExecute', 'tool.onError'] as const) {
-        if (pluginHooks.getHooks(hook).length > 0) return false;
-    }
+    if (pluginToolHooks()) return false;
     const personal = getPersonalAgent();
     if (personal) {
         if (ctx.threadId && ctx.threadId === personal.mainThreadId()) return false;
         if (personal.isBackgroundTurn(ctx.threadId, ctx.source)) return false;
     }
     return true;
+}
+
+function pluginToolHooks(): boolean {
+    for (const hook of ['tool.willExecute', 'tool.didExecute', 'tool.onError'] as const) {
+        if (pluginHooks.getHooks(hook).length > 0) return true;
+    }
+    return false;
+}
+
+/**
+ * G178: mcpDirectAllowed for a Go turn's own tools (the nativeTools and
+ * mcpDirect host functions). With the personal agent Go's, the Go turn runs
+ * its ack and gate before each call (personalGate), so the agent's main
+ * thread and background runs no longer keep their tools here. A Task's
+ * subagent still asks mcpDirectAllowed: Go's subagents are not gated.
+ */
+export function goTurnToolsAllowed(ctx: Pick<ToolExecutionContext, 'threadId' | 'source'>): boolean {
+    if (getPersonalAgent()?.gatesInGoTurns && !pluginToolHooks()) return true;
+    return mcpDirectAllowed(ctx);
+}
+
+/** G178: the prepare's personalGate, when the Go turn acks and gates its own calls. */
+export function goTurnPersonalGate(source: unknown): { source?: string } | null {
+    if (!getPersonalAgent()?.gatesInGoTurns || pluginToolHooks()) return null;
+    return typeof source === 'string' ? { source } : {};
+}
+
+/** G178: tool calls /turn/tool runs whose personal ack and gate Go ran. */
+const personalGatedCalls = new Set<string>();
+
+export function markPersonalGated(toolCallId: string): void {
+    personalGatedCalls.add(toolCallId);
+}
+
+export function clearPersonalGated(toolCallId: string): void {
+    personalGatedCalls.delete(toolCallId);
+}
+
+/** Once per call: a tool the call runs inside (its own toolCallId reused) is gated here. */
+function takePersonalGated(toolCallId: string | undefined): boolean {
+    return toolCallId !== undefined && personalGatedCalls.delete(toolCallId);
+}
+
+function toolCallIdOf(options: unknown): string | undefined {
+    const id = options && typeof options === 'object' ? (options as { toolCallId?: unknown }).toolCallId : undefined;
+    return typeof id === 'string' ? id : undefined;
 }
 
 /** go-bridge(turns) B7: the timeouts resolveToolTimeoutMs reads (the env as this process saw it). */

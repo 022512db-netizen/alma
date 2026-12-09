@@ -24544,3 +24544,26 @@ server whose token was about to run out woke Node at launch
   thread where some message carries a voice. Everything else is skipped
   in Go, so a plain reply no longer wakes Node.
 - Behind the G11 reads switch (ALMA_NODE_GEN_PERSONAL_HOST and friends).
+
+## G178: the personal gate on Go's turns
+
+- With the personal agent Go's, a turn's prepare carries personalGate
+  ({source}) and the runner acks the user's message (noteToolCall, not
+  awaited) and asks the gate before each MCP or native call it runs
+  (turns/personalgate.go, server/g178_personalgate.go). A block is the
+  call's result, with a '!' rearview visit, as wrapToolExecute's.
+- So the agent's main thread and its background runs no longer keep their
+  tools in Node: turnNativeInputs no longer asks DirectBlocked, and
+  Node's nativeTools and mcpDirect host functions ask goTurnToolsAllowed.
+- A call Go hands to /turn/tool after gating it says gated; Node skips
+  its own ack and gate for that call id once (a call inside it that
+  reuses the id is gated again).
+- Left to Node's hooks: a call whose input Node restores first (secret
+  references, lone surrogates), one the vision block stops, a tool only
+  Node runs, any turn while a plugin hooks tool execution (Node sends no
+  personalGate, Go composes none), and before Node's start op (no agent:
+  ok=false).
+- A held turn's Task and run_script still run in Node, where the tools
+  they run are gated per call; Go's subagents and scripts are not gated.
+- turns' NodeLess Task/run_script and subagent Bash tests fail on Windows
+  before and after this (/bin/bash, paths).

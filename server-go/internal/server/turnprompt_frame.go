@@ -378,14 +378,16 @@ func (s *Server) turnNativeInputs(ctx context.Context, db *sql.DB, threadID, mod
 	if dir, ok := pluginspath.Dir(); !ok || plugins.ReadSet(ctx, db, dir).TouchesTurn(modelID) {
 		return nil, "plugins may take part"
 	}
-	if s.Personal != nil && s.Registry.Enabled(personal.Group) {
-		src, _ := h.Val("source").(string)
-		in.Allowed = !s.Personal.DirectBlocked(ctx, threadID, src)
-	} else if s.Personal != nil {
+	if s.Personal != nil && !s.Registry.Enabled(personal.Group) {
 		return nil, "the personal agent is Node's"
 	}
 	if v, ok := h.Val("source").(string); ok {
 		in.Source = &v
+	}
+	if s.Personal != nil {
+		// G178: Go acks and gates each call (personalGate), so the main
+		// thread's and background runs' tools may run in Go too.
+		in.PersonalGate = &nodebridge.TurnPersonalGate{Source: in.Source}
 	}
 	var raw string
 	switch err := db.QueryRowContext(ctx, `SELECT settings_data FROM app_settings WHERE id = 'default'`).Scan(&raw); {

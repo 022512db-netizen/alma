@@ -229,6 +229,14 @@ type Runner struct {
 	// Tasks is the Go server's copy of taskManager's records for the native
 	// TaskOutput. nil, or not Ready: TaskOutput stays in Node.
 	Tasks *tasks.Mirror
+	// PersonalGate (G178) is toolHooks' noteToolCall then the personal
+	// gate, on the Go personal agent: block is the tool's result when
+	// not "". ok=false: no agent here, so Node's hooks run them.
+	PersonalGate func(ctx context.Context, toolName string, input json.RawMessage, threadID, source, userMessageID string) (block string, ok bool)
+	// PersonalHeld (G178) is DirectBlocked: the agent's main thread or a
+	// background turn, whose Task and run_script stay in Node (the tools
+	// they run inside are held to the gate there).
+	PersonalHeld func(ctx context.Context, threadID, source string) bool
 	// TaskResolve is the Task call's input resolution in Go
 	// (taskresolve.Resolver): errText is the error Node's Task throws, and
 	// ErrTaskResolveNode (or any error) hands the call to Node. nil: the
@@ -873,6 +881,10 @@ type turn struct {
 	cancel context.CancelFunc
 
 	storageID, uiMessageID string
+
+	// personalGated (G178): the tool calls whose personal ack and gate Go
+	// ran (personalPreGate), so /turn/tool tells Node to skip them.
+	personalGated sync.Map
 
 	mu              sync.Mutex
 	aborted         bool
@@ -2534,12 +2546,16 @@ func (t *turn) tool(def nodebridge.TurnTool) *ai.Tool {
 		}
 	}
 	tool.Execute = func(input any, opts ai.ToolExecutionOptions) (any, error) {
+		if block, blocked := t.personalPreGate(def, input, opts); blocked {
+			return block, nil
+		}
+		defer t.personalGated.Delete(opts.ToolCallID)
 		if def.MCP != nil {
 			if out, handled, err := t.execMCP(def, input, opts); handled {
 				return out, err
 			}
 		}
-		if def.Native != nil {
+		if def.Native != nil && !t.personalKeepsInNode(def, opts) {
 			if out, handled, err := t.execNative(def, input, opts); handled {
 				return out, err
 			}
@@ -2563,6 +2579,7 @@ func (t *turn) tool(def nodebridge.TurnTool) *ai.Tool {
 
 // execInNode runs one tool call in Node (/turn/tool).
 func (t *turn) execInNode(name string, input any, opts ai.ToolExecutionOptions) (any, error) {
+	_, gated := t.personalGated.Load(opts.ToolCallID)
 	ctx := opts.Ctx
 	if ctx == nil {
 		ctx = t.ctx
@@ -2572,7 +2589,7 @@ func (t *turn) execInNode(name string, input any, opts ai.ToolExecutionOptions) 
 		in = json.RawMessage("{}")
 	}
 	msgs, _ := json.Marshal(opts.Messages)
-	resp, err := t.bridge().TurnTool(ctx, nodebridge.TurnToolRequest{TurnID: t.p.TurnID, ToolCallID: opts.ToolCallID, ToolName: name, Input: in, Messages: msgs, Validated: true, Rearview: t.takeRearview()})
+	resp, err := t.bridge().TurnTool(ctx, nodebridge.TurnToolRequest{TurnID: t.p.TurnID, ToolCallID: opts.ToolCallID, ToolName: name, Input: in, Messages: msgs, Validated: true, Rearview: t.takeRearview(), Gated: gated})
 	if err != nil {
 		return nil, err
 	}

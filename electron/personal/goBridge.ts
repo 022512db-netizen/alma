@@ -27,6 +27,8 @@ import type { ChatMessageReplyTo } from '../database-schema';
 
 /** What the server and tool hooks use of a personal agent: the TS PersonalAgent or the Go one. */
 export interface PersonalAgentApi {
+    /** G178: Go turns ack and gate their own tool calls (personalGate). */
+    readonly gatesInGoTurns?: boolean;
     settings(): PersonalSettings;
     mainThreadId(): string | null;
     isBackgroundTurn(threadId: string | undefined, source: string | undefined): boolean;
@@ -67,6 +69,8 @@ export interface PersonalSnapshot {
 export type GoPersonalPost = (body: Record<string, unknown>) => Promise<any>;
 
 export class GoPersonalAgent implements PersonalAgentApi {
+    /** G178: a Go turn acks and gates its own tool calls on this agent. */
+    readonly gatesInGoTurns = true;
     private snap: PersonalSnapshot = { settings: undefined, overBudget: false, budgetText: '' };
     private snapSeq = 0;
     private readonly ready: Promise<void>;

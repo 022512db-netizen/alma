@@ -548,6 +548,10 @@ type TurnPrepareResponse struct {
 	// Plugin (B103) is set for a plugin provider's turn: Go builds the
 	// model from the plugin's SDK config.
 	Plugin *TurnPlugin `json:"plugin,omitempty"`
+	// PersonalGate (G178) is set when the personal agent is Go's: Go runs
+	// toolHooks' noteToolCall and personal gate before each tool call
+	// itself (Runner.PersonalGate) and tells /turn/tool it did (Gated).
+	PersonalGate *TurnPersonalGate `json:"personalGate,omitempty"`
 	// GenerationRequestedAtMs is epoch ms (time-to-first-token base).
 	GenerationRequestedAtMs float64 `json:"generationRequestedAtMs,omitempty"`
 	// GoClock (G7 part 6, TurnBeginInGo): Go stamped GenerationRequestedAtMs
@@ -602,6 +606,16 @@ type TurnToolRequest struct {
 	// turn's keys; Node builds the tool set and turn context from them on the
 	// first call (prepareTurnRequest's tool half alone) and reuses it after.
 	Shell *TurnToolShell `json:"shell,omitempty"`
+	// Gated (G178): Go already ran the personal agent's ack and gate for
+	// this call, so Node's wrapToolExecute skips them.
+	Gated bool `json:"gated,omitempty"`
+}
+
+// TurnPersonalGate is the tool context the personal gate reads besides
+// the turn's thread and saved user message: turn.opts.source (nil when
+// not a string).
+type TurnPersonalGate struct {
+	Source *string `json:"source,omitempty"`
 }
 
 // TurnToolShell is go-turn-bridge.ts's GoToolShellRequest.
