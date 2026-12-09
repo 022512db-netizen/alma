@@ -23341,3 +23341,20 @@ whole). Golden-tested against Node (alerttext.golden.test.ts, 160 cases;
 snapdelta.golden.test.ts, 169 cases: random snapshot pairs diffed and
 applied back, deltas that don't fit, and 25 sockets' runs of messages with
 frames skipped). Next: watch.ts, checkpoints.ts, then statusChanged.
+
+## G101: followed herdr chats in Go (herdr)
+
+`internal/herdr/watch.go` is watch.ts: RetryableTransportError and
+TransportRetries (a turn that stopped on a dropped connection gets "继续"
+after 2s, 5s, 15s, 30s, 60s, then the user is told), IsStop, TaskWatches
+(the followed chats by pane, saved to the same JSON file in the same key
+order; stops, idle check-ons with nudge intervals and limits, three days
+without activity drops one; onChange runs outside the lock), FollowedChats
+(the running-tasks list), the chat-item readers (WaitsOnItself,
+LastReply, WaitsOnAnswer, PendingQuestion), promptText and StopBrief (the
+personal agent's brief when a watched chat stops). Golden-tested against
+Node (watch.golden.test.ts, 285 cases: transport strings including the
+Kelvin sign and long s, retry runs, 46 watch-store runs on a fake clock
+with the file after each call and hand-edited files, followed lists, 70
+random transcripts, screens from b88's cases, briefs). Next:
+checkpoints.ts, then statusChanged.
