@@ -1,0 +1,731 @@
+package herdr
+
+import (
+	"context"
+	"encoding/base64"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/yetone/alma/server-go/internal/herdrtranscript"
+	"github.com/yetone/alma/server-go/internal/jsonx"
+)
+
+// HerdrCoreSource (core-source.ts): herdr-core and Herdr.app as the old
+// herdr's API. This is its snapshot side: the terminals hc lists, with the
+// agents, sessions and statuses found for them, in the old herdr's shape;
+// the other machines hc is connected to, looked at; and the background
+// reads and process lists the parts (CoreClaude, CoreSessions, CoreStatus)
+// ask for, carried out through hc and the system.
+
+// CoreCaller is what CoreSource asks hc through (CoreClient).
+type CoreCaller interface {
+	Call(method string, params any, timeout time.Duration) (any, error)
+}
+
+// CoreSourceOptions is core-source.ts CoreSourceOptions, and what a test
+// stands in for.
+type CoreSourceOptions struct {
+	// Home: "" is the user's.
+	Home string
+	// AppSocket is Herdr.app's socket; its folder holds view.json. "":
+	// $HERDR_APP_HOME, else ~/.config/herdr-app, herdr-app.sock.
+	AppSocket string
+	// Windows is process.platform === 'win32'.
+	Windows bool
+	// ClaudeConfigDirs: nil is the running Claudes' (asked for every 30 s).
+	ClaudeConfigDirs func() []string
+	// Processes is the process list; nil is ps (PowerShell on Windows).
+	Processes func() (*Processes, error)
+	// Codex finds each Codex pane's thread; nil is a CodexSessionFinder
+	// for Home (on Windows, the Codexes under terminals' shells).
+	Codex CodexFinder
+	// MachineExec runs a line on another machine; nil is hc's machine.exec.
+	MachineExec MachineExec
+	// MirrorDir is where other machines' transcripts are copied; "": the
+	// temp folder's alma-herdr-machines.
+	MirrorDir string
+	// AskStart asks when a pi process began (AskPiStart).
+	AskStart func(windows bool, pid float64) (string, bool)
+	// Go runs what Node does once a promise settles; nil: a goroutine.
+	Go func(func())
+	// Alive is process.kill(pid, 0) succeeding; nil: herdrtranscript.PidAlive.
+	Alive func(pid float64) bool
+	// Now is Date.now(); nil: the clock.
+	Now func() float64
+}
+
+// CoreSource is HerdrCoreSource.
+type CoreSource struct {
+	client   CoreCaller
+	opts     CoreSourceOptions
+	home     string
+	appSock  string
+	exec     MachineExec
+	Claude   *CoreClaude
+	Sessions *CoreSessions
+	Status   *CoreStatus
+
+	mu sync.Mutex
+	// machines: the other machines hc is connected to, in the order first seen.
+	machines     map[string]*RemoteMachine
+	machineOrder []string
+	// lastTerminals: each terminal's agent pid, from the last snapshot.
+	lastTerminals map[string]float64
+	// localTerminals: this machine's terminals in the last snapshot.
+	localTerminals []*jsonx.Object
+	features       *coreFeatures
+}
+
+type coreFeatures struct {
+	at   float64
+	done chan struct{}
+	list []string
+}
+
+// NewCoreSource is new HerdrCoreSource(client, options).
+func NewCoreSource(client CoreCaller, opts CoreSourceOptions) *CoreSource {
+	s := &CoreSource{client: client, opts: opts, machines: map[string]*RemoteMachine{}, lastTerminals: map[string]float64{}}
+	s.home = opts.Home
+	if s.home == "" {
+		s.home, _ = os.UserHomeDir()
+	}
+	s.appSock = opts.AppSocket
+	if s.appSock == "" {
+		dir := os.Getenv("HERDR_APP_HOME")
+		if dir == "" {
+			dir = filepath.Join(s.home, ".config", "herdr-app")
+		}
+		s.appSock = filepath.Join(dir, "herdr-app.sock")
+	}
+	s.exec = opts.MachineExec
+	if s.exec == nil {
+		s.exec = s.hcExec
+	}
+	label := func(address string, labels *jsonx.Object) {
+		s.async(func() {
+			_, _ = s.client.Call("terminal.label", map[string]any{"terminal": address, "labels": labels}, 3*time.Second)
+		})
+	}
+	var askDirs func()
+	if opts.ClaudeConfigDirs == nil {
+		askDirs = func() {
+			s.async(func() {
+				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				defer cancel()
+				s.Claude.SetProcessDirs(herdrtranscript.ClaudeProcessConfigDirs(ctx))
+			})
+		}
+	}
+	var alive func(pid int) bool
+	if opts.Alive != nil {
+		alive = func(pid int) bool { return opts.Alive(float64(pid)) }
+	}
+	s.Claude = NewCoreClaude(CoreClaudeDeps{
+		Home:       s.home,
+		EnvDir:     os.Getenv("CLAUDE_CONFIG_DIR"),
+		Windows:    opts.Windows,
+		ConfigDirs: opts.ClaudeConfigDirs,
+		AskProcesses: func() {
+			list := s.opts.Processes
+			if list == nil {
+				list = func() (*Processes, error) { return ListProcesses(s.opts.Windows, s.now()) }
+			}
+			s.async(func() {
+				if p, err := list(); err == nil {
+					s.Claude.SetProcesses(p)
+				}
+			})
+		},
+		AskProcessDirs: askDirs,
+		ReadScreen: func(address string) {
+			s.readScreen(address, s.Claude.ScreenRead)
+		},
+		Label: label,
+		Alive: alive,
+		Now:   opts.Now,
+	})
+	codex := opts.Codex
+	if codex == nil {
+		d := herdrtranscript.CodexSessionFinderDeps{Home: s.home, Now: opts.Now}
+		if opts.Windows {
+			// On Windows no pgrep or ps sees a Codex: it is the process
+			// under a terminal's shell in the last process list.
+			d.Processes = func() ([]herdrtranscript.CodexProcess, error) { return s.codexUnderShells(), nil }
+		}
+		codex = herdrtranscript.NewCodexSessionFinder(d)
+	}
+	askStart := opts.AskStart
+	if askStart == nil {
+		askStart = AskPiStart
+	}
+	pidAlive := opts.Alive
+	if pidAlive == nil {
+		pidAlive = func(pid float64) bool { return herdrtranscript.PidAlive(int(pid)) }
+	}
+	s.Sessions = NewCoreSessions(CoreSessionsDeps{
+		Home:     s.home,
+		Windows:  opts.Windows,
+		Claude:   s.Claude,
+		Codex:    codex,
+		Machines: s.namedMachines,
+		ReadPiScreen: func(address string) {
+			s.readScreen(address, s.Sessions.PiScreenRead)
+		},
+		AskStart: func(pid float64) {
+			s.async(func() {
+				out, failed := askStart(s.opts.Windows, pid)
+				s.Sessions.PiStartAnswer(pid, out, failed)
+			})
+		},
+		Label:    label,
+		PidAlive: pidAlive,
+		Now:      opts.Now,
+	})
+	s.Status = NewCoreStatus(CoreStatusDeps{
+		Home:     s.home,
+		Windows:  opts.Windows,
+		Claude:   s.Claude,
+		Sessions: s.Sessions,
+		ReadScreen: func(address string) {
+			s.readScreen(address, s.Status.ScreenRead)
+		},
+		Now: opts.Now,
+	})
+	return s
+}
+
+func (s *CoreSource) now() float64 {
+	if s.opts.Now != nil {
+		return s.opts.Now()
+	}
+	return float64(time.Now().UnixMilli())
+}
+
+func (s *CoreSource) async(f func()) {
+	if s.opts.Go != nil {
+		s.opts.Go(f)
+		return
+	}
+	go f()
+}
+
+// readScreen asks hc for a terminal's screen in the background and hands
+// it to answer; a read that fails is no answer.
+func (s *CoreSource) readScreen(address string, answer func(address, text string)) {
+	s.async(func() {
+		r, err := s.client.Call("terminal.read", map[string]any{"terminal": address, "lines": 0}, 3*time.Second)
+		if err != nil {
+			return
+		}
+		text, _ := strAt(objOf(r), "text")
+		answer(address, text)
+	})
+}
+
+// windowsPS is WINDOWS_PS: pid, parent, start (ms) and command line,
+// tab-separated. The format string is in double quotes: PowerShell reads
+// `t as a tab only there.
+const windowsPS = "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-CimInstance Win32_Process | ForEach-Object { \"{0}`t{1}`t{2}`t{3}\" -f $_.ProcessId, $_.ParentProcessId, $(if ($_.CreationDate) { [DateTimeOffset]::new($_.CreationDate).ToUnixTimeMilliseconds() } else { 0 }), $_.CommandLine }"
+
+// ListProcesses is listProcesses: the processes running, from ps (from
+// PowerShell on Windows).
+func ListProcesses(windows bool, now float64) (*Processes, error) {
+	timeout := 3 * time.Second
+	if windows {
+		timeout = 10 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	var cmd *exec.Cmd
+	if windows {
+		cmd = exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-Command", windowsPS)
+	} else {
+		cmd = exec.CommandContext(ctx, "ps", "-A", "-ww", "-o", "pid=,ppid=,etime=,command=")
+	}
+	procAttr(cmd, false)
+	out, err := cmd.Output()
+	if err != nil && len(out) == 0 {
+		return nil, err
+	}
+	if windows {
+		return ParseWindowsProcesses(string(out)), nil
+	}
+	return ParsePs(string(out), now), nil
+}
+
+// hcExec runs a shell line on another machine through hc's machine.exec.
+func (s *CoreSource) hcExec(machine, line string, timeoutS int) (MachineResult, error) {
+	r, err := s.client.Call("machine.exec", map[string]any{"on": machine, "line": line, "timeout": timeoutS}, time.Duration(timeoutS+5)*time.Second)
+	if err != nil {
+		return MachineResult{}, err
+	}
+	o := objOf(r)
+	res := MachineResult{Code: -1}
+	if c, ok := numAt(o, "code"); ok {
+		res.Code = int(c)
+	}
+	out, _ := strAt(o, "stdout")
+	res.Stdout, _ = base64.StdEncoding.DecodeString(out)
+	return res, nil
+}
+
+// MachineExec runs a shell line on another machine through hc (a
+// project's logo is read there this way).
+func (s *CoreSource) MachineExec() MachineExec { return s.exec }
+
+func (s *CoreSource) machine(name string) *RemoteMachine {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.machineLocked(name)
+}
+
+func (s *CoreSource) machineLocked(name string) *RemoteMachine {
+	m := s.machines[name]
+	if m == nil {
+		dir := s.opts.MirrorDir
+		if dir == "" {
+			dir = filepath.Join(os.TempDir(), "alma-herdr-machines")
+		}
+		m = NewRemoteMachine(name, s.exec, dir, s.opts.Now, nil)
+		s.machines[name] = m
+		s.machineOrder = append(s.machineOrder, name)
+	}
+	return m
+}
+
+func (s *CoreSource) namedMachines() []NamedMachine {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]NamedMachine, 0, len(s.machineOrder))
+	for _, n := range s.machineOrder {
+		out = append(out, NamedMachine{Name: n, Machine: s.machines[n]})
+	}
+	return out
+}
+
+type machineWant struct {
+	claude, pi []float64
+	agy        bool
+}
+
+// lookAtMachines is lookAtMachines: looks again at each machine with a
+// Codex, Claude, pi, omp or agy terminal (see core-machine.ts). A slow
+// machine doesn't hold the snapshot: its look lands in a later one.
+func (s *CoreSource) lookAtMachines(terminals []*jsonx.Object) {
+	wanted := map[string]*machineWant{}
+	var order []string
+	present := map[string]bool{}
+	for _, t := range terminals {
+		name := MachineOf(addressOf(t))
+		if name != "" {
+			present[name] = true
+		}
+		if name == "" || !isLiveTerminal(t) {
+			continue
+		}
+		agent := CoreAgentOf(t)
+		if agent != "codex" && agent != "claude" && agent != "agy" && !herdrtranscript.IsPiAgent(agent) {
+			continue
+		}
+		w := wanted[name]
+		if w == nil {
+			w = &machineWant{claude: []float64{}, pi: []float64{}}
+			wanted[name] = w
+			order = append(order, name)
+		}
+		fg := objOf(t.Val("foreground"))
+		switch {
+		case agent == "agy":
+			w.agy = true
+		case agent == "claude":
+			for _, p := range []any{val(fg, "pid"), t.Val("pid")} {
+				if f, ok := p.(float64); ok && f != 0 {
+					w.claude = append(w.claude, f)
+				}
+			}
+		case herdrtranscript.IsPiAgent(agent):
+			p := val(fg, "pid")
+			if p == nil {
+				p = t.Val("pid")
+			}
+			if f, ok := p.(float64); ok && f != 0 {
+				w.pi = append(w.pi, f)
+			}
+		}
+	}
+	s.mu.Lock()
+	kept := s.machineOrder[:0:0]
+	for _, n := range s.machineOrder {
+		if wanted[n] == nil && !present[n] {
+			delete(s.machines, n)
+			continue
+		}
+		kept = append(kept, n)
+	}
+	s.machineOrder = kept
+	looks := make([]*RemoteMachine, len(order))
+	for i, n := range order {
+		looks[i] = s.machineLocked(n)
+	}
+	s.mu.Unlock()
+	if len(order) == 0 {
+		return
+	}
+	var wg sync.WaitGroup
+	for i, n := range order {
+		w := wanted[n]
+		m := looks[i]
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			m.Refresh(w.claude, w.pi, w.agy)
+		}()
+	}
+	done := make(chan struct{})
+	go func() {
+		wg.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(1500 * time.Millisecond):
+	}
+}
+
+// seen is seen: the terminals Herdr.app's window has shown since their
+// status last changed. A note older than the change is the app's from
+// before it (say the app was closed meanwhile) and doesn't count.
+func (s *CoreSource) seen() (float64, map[string]bool) {
+	file := filepath.Join(filepath.Dir(s.appSock), "view.json")
+	fi, err := os.Stat(file)
+	if err != nil {
+		return 0, map[string]bool{}
+	}
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		return 0, map[string]bool{}
+	}
+	view, err := jsonx.Parse(raw)
+	if err != nil {
+		return 0, map[string]bool{}
+	}
+	return mtimeOf(fi), SeenTerminals(view)
+}
+
+// layoutDoc is LAYOUT_DOC: the name of Herdr.app's layout doc in hc.
+const layoutDoc = "herdr-app"
+
+// Layout is layout(): Herdr.app's layout doc, { value, version }.
+func (s *CoreSource) Layout() (*jsonx.Object, error) {
+	r, err := s.client.Call("doc.get", map[string]any{"name": layoutDoc}, 5*time.Second)
+	if err != nil {
+		return nil, err
+	}
+	return objOf(r), nil
+}
+
+// Snapshot is snapshot(): hc's terminals and Herdr.app's layout as the old
+// herdr's snapshot, { version: 'herdr-core', workspaces, tabs, panes,
+// layouts }.
+func (s *CoreSource) Snapshot() (*jsonx.Object, error) {
+	var (
+		wg        sync.WaitGroup
+		list      any
+		listErr   error
+		doc       *jsonx.Object
+		seenAt    float64
+		seenTerms map[string]bool
+	)
+	wg.Add(3)
+	go func() {
+		defer wg.Done()
+		list, listErr = s.client.Call("terminal.list", map[string]any{}, 5*time.Second)
+	}()
+	go func() {
+		defer wg.Done()
+		doc, _ = s.Layout()
+	}()
+	go func() {
+		defer wg.Done()
+		seenAt, seenTerms = s.seen()
+	}()
+	wg.Wait()
+	if listErr != nil {
+		return nil, listErr
+	}
+	terminals := []*jsonx.Object{}
+	var raw []any
+	if l, ok := val(objOf(list), "terminals").([]any); ok {
+		raw = l
+	}
+	for _, v := range raw {
+		if t := objOf(v); t != nil {
+			terminals = append(terminals, t)
+		}
+	}
+	last := map[string]float64{}
+	local := []*jsonx.Object{}
+	for _, t := range terminals {
+		var pid float64
+		if p := val(objOf(t.Val("foreground")), "pid"); p != nil {
+			pid, _ = p.(float64)
+		} else if p := t.Val("pid"); p != nil {
+			pid, _ = p.(float64)
+		}
+		last[addressOf(t)] = pid
+		if isLiveTerminal(t) && MachineOf(addressOf(t)) == "" {
+			local = append(local, t)
+		}
+	}
+	s.mu.Lock()
+	s.lastTerminals, s.localTerminals = last, local
+	s.mu.Unlock()
+	s.lookAtMachines(terminals)
+	s.Status.NoticeTitles(terminals)
+	s.Status.DropLeftStatus(terminals)
+	s.Sessions.FindSessions(terminals)
+	s.Status.InferStatus(terminals)
+	addresses := map[string]bool{}
+	for _, t := range terminals {
+		addresses[addressOf(t)] = true
+	}
+	s.Claude.ForgetTitles(addresses)
+	seen := map[string]bool{}
+	for _, t := range terminals {
+		ms, _ := numAt(t, "status_ms")
+		if seenTerms[addressOf(t)] && ms <= seenAt {
+			seen[addressOf(t)] = true
+		}
+	}
+	var layout any
+	if doc != nil {
+		layout = doc.Val("value")
+	}
+	all := make([]any, len(terminals))
+	for i, t := range terminals {
+		all[i] = t
+	}
+	snap := CoreSnapshot(all, layout, func(t *jsonx.Object, agent string) any {
+		if o := s.Sessions.SessionOf(t, agent); o != nil {
+			return o
+		}
+		return nil
+	}, s.home, seen, s.Claude.AgentOf)
+	return snap.Object(), nil
+}
+
+// HasFeature is hasFeature: whether the core says it can do name; asked
+// again each minute, as hc may be updated meanwhile.
+func (s *CoreSource) HasFeature(name string, timeout time.Duration) bool {
+	s.mu.Lock()
+	f := s.features
+	if f == nil || s.now()-f.at > 60_000 {
+		f = &coreFeatures{at: s.now(), done: make(chan struct{})}
+		s.features = f
+		go func() {
+			defer close(f.done)
+			r, err := s.client.Call("hello", map[string]any{}, timeout)
+			if err != nil {
+				return
+			}
+			list, _ := val(objOf(r), "features").([]any)
+			for _, v := range list {
+				if str, ok := v.(string); ok {
+					f.list = append(f.list, str)
+				}
+			}
+		}()
+	}
+	s.mu.Unlock()
+	<-f.done
+	for _, n := range f.list {
+		if n == name {
+			return true
+		}
+	}
+	return false
+}
+
+// RemoteTranscriptError is why remoteTranscript found no file.
+var (
+	ErrTranscriptNotFound = errors.New("transcript_not_found")
+	ErrRemoteUnavailable  = errors.New("remote_unavailable")
+)
+
+// RemoteTranscript is remoteTranscript: where Alma can read the transcript
+// of an agent on another machine: its copy here, brought up to date, and
+// the machine's home ("" unknown). ErrRemoteUnavailable when hc can't read
+// that machine (one on Windows, or an hc without machine.exec).
+func (s *CoreSource) RemoteTranscript(address, agent, sessionID string) (file, home string, err error) {
+	name := MachineOf(address)
+	if name == "" {
+		return "", "", ErrTranscriptNotFound
+	}
+	m := s.machine(name)
+	if m.Unreadable() {
+		return "", "", ErrRemoteUnavailable
+	}
+	s.mu.Lock()
+	pid := s.lastTerminals[address]
+	s.mu.Unlock()
+	claudeDir := ""
+	if agent == "claude" && pid != 0 {
+		if cs, ok := m.ClaudeSession(pid); ok {
+			claudeDir = cs.Dir
+		}
+	}
+	f, e := m.Mirror(agent, sessionID, claudeDir)
+	if e != nil {
+		return "", "", ErrRemoteUnavailable
+	}
+	if f == "" {
+		return "", "", ErrTranscriptNotFound
+	}
+	return f, m.Home(), nil
+}
+
+type codexExplainer interface {
+	Explain(paneID string) *herdrtranscript.CodexSessionMiss
+}
+
+// ExplainCodex is explainCodex: why a Codex terminal has no thread named
+// yet, from the last look; nil when it isn't known.
+func (s *CoreSource) ExplainCodex(address string) *herdrtranscript.CodexSessionMiss {
+	var miss *herdrtranscript.CodexSessionMiss
+	if name := MachineOf(address); name != "" {
+		s.mu.Lock()
+		m := s.machines[name]
+		s.mu.Unlock()
+		if m == nil || m.Codex == nil {
+			return nil
+		}
+		miss = m.Codex.Explain(address)
+	} else if e, ok := s.Sessions.d.Codex.(codexExplainer); ok {
+		miss = e.Explain(address)
+	}
+	if miss == nil || miss.Rivals == nil {
+		return miss
+	}
+	// The other terminals by the ids the apps know them by.
+	c := *miss
+	c.Rivals = make([]string, len(miss.Rivals))
+	for i, r := range miss.Rivals {
+		c.Rivals[i] = CorePrefix + r
+	}
+	return &c
+}
+
+// MachineUnreadable is machineUnreadable: whether hc could not read the
+// machine a terminal is on, at the last look; ok false for this machine's
+// own.
+func (s *CoreSource) MachineUnreadable(address string) (unreadable, ok bool) {
+	name := MachineOf(address)
+	if name == "" {
+		return false, false
+	}
+	s.mu.Lock()
+	m := s.machines[name]
+	s.mu.Unlock()
+	return m != nil && m.Unreadable(), true
+}
+
+// ProcStart is a process and when it began.
+type ProcStart struct {
+	Pid   int
+	Start float64
+}
+
+// AgentProcesses is agentProcesses: for each of this machine's terminals
+// running agent, by its id, its foreground process and every one below it.
+func (s *CoreSource) AgentProcesses(agent string) map[string][]ProcStart {
+	s.mu.Lock()
+	local := s.localTerminals
+	s.mu.Unlock()
+	out := map[string][]ProcStart{}
+	for _, t := range local {
+		var root int
+		if f, ok := numAt(objOf(t.Val("foreground")), "pid"); ok {
+			root = int(f)
+		} else if f, ok := numAt(t, "pid"); ok {
+			root = int(f)
+		}
+		if root == 0 || s.Claude.AgentOf(t) != agent {
+			continue
+		}
+		out[CorePrefix+addressOf(t)] = s.Claude.treeOf(root)
+	}
+	return out
+}
+
+// treeOf is a process and those below it, level by level, from the last
+// process list.
+func (c *CoreClaude) treeOf(root int) []ProcStart {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	procs := []ProcStart{{root, c.procs.By[root].Start}}
+	level := c.children[root]
+	for depth := 0; len(level) > 0 && depth < 32; depth++ {
+		var next []int
+		for _, pid := range level {
+			procs = append(procs, ProcStart{pid, c.procs.By[pid].Start})
+			next = append(next, c.children[pid]...)
+		}
+		level = next
+	}
+	return procs
+}
+
+var uuidRe = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+
+// codexUnderShells is codexUnderShells: on Windows, the Codexes under this
+// machine's terminals' shells, from the last process list.
+func (s *CoreSource) codexUnderShells() []herdrtranscript.CodexProcess {
+	s.mu.Lock()
+	local := s.localTerminals
+	s.mu.Unlock()
+	out := []herdrtranscript.CodexProcess{}
+	for _, t := range local {
+		if !IsShellTerminal(t) {
+			continue
+		}
+		s.Claude.mu.Lock()
+		u := s.Claude.agentUnderShell(t)
+		var started float64
+		if u != nil {
+			started = s.Claude.procs.By[u.pid].Start
+		}
+		s.Claude.mu.Unlock()
+		if u == nil || u.agent != "codex" {
+			continue
+		}
+		words := make([]string, len(u.argv))
+		at := -1
+		server := false
+		for i, a := range u.argv {
+			words[i] = strings.ToLower(a)
+			if words[i] == "app-server" {
+				server = true
+			}
+			if words[i] == "resume" && at < 0 {
+				at = i
+			}
+		}
+		if server {
+			continue
+		}
+		p := herdrtranscript.CodexProcess{PaneID: addressOf(t), Started: started}
+		if at >= 0 && at+1 < len(u.argv) && uuidRe.MatchString(u.argv[at+1]) {
+			p.Resume = u.argv[at+1]
+		} else if at >= 0 {
+			p.Resumed = true
+		}
+		out = append(out, p)
+	}
+	return out
+}

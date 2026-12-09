@@ -1,0 +1,741 @@
+{
+ "cases": [
+  {
+   "name": "this machine's agents, with the layout and what the window has seen",
+   "files": {
+    ".claude/sessions/100.json": "{\"pid\": 100, \"sessionId\": \"aaaa1111-0000-0000\", \"cwd\": \"/w/a\", \"status\": \"busy\", \"statusUpdatedAt\": 999999999000}",
+    ".claude/projects/-w-a/aaaa1111-0000-0000.jsonl": "{\"type\": \"assistant\", \"message\": {\"content\": [{\"type\": \"tool_use\", \"name\": \"Bash\"}]}, \"timestamp\": \"2001-09-09T01:46:39.000Z\"}\n",
+    "app/view.json": "{\"attention\": {\"t1\": {\"seen\": true}, \"t2\": {\"seen\": true}, \"t3\": {\"seen\": false}}}"
+   },
+   "mtimes": {
+    ".claude/projects/-w-a/aaaa1111-0000-0000.jsonl": 999999999,
+    "app/view.json": 1000000002
+   },
+   "steps": [
+    {
+     "now": 1000000000000,
+     "ps": [
+      [
+       10,
+       1,
+       999999980000,
+       "zsh"
+      ],
+      [
+       100,
+       10,
+       999999990000,
+       "claude"
+      ],
+      [
+       20,
+       1,
+       999999980000,
+       "zsh"
+      ],
+      [
+       200,
+       20,
+       999999991000,
+       "codex"
+      ],
+      [
+       30,
+       1,
+       999999970000,
+       "zsh"
+      ]
+     ],
+     "layout": {
+      "value": {
+       "spaces": [
+        {
+         "id": "s1",
+         "folder": "/w",
+         "name": "W",
+         "tabs": [
+          {
+           "id": "a",
+           "name": "main",
+           "root": {
+            "type": "split",
+            "children": [
+             {
+              "content": {
+               "terminal": "t1"
+              }
+             },
+             {
+              "content": {
+               "terminal": "t2"
+              }
+             }
+            ]
+           }
+          }
+         ]
+        },
+        {
+         "id": "s2",
+         "folder": "/w",
+         "name": null,
+         "tabs": []
+        }
+       ]
+      },
+      "version": 3
+     },
+     "codex": [
+      [
+       "t2",
+       "0199aaaa-bbbb-7ccc-8ddd-eeeeffff0000"
+      ]
+     ],
+     "screens": {
+      "t1": "working\n",
+      "t2": "codex\n"
+     },
+     "hello": [
+      "agent.start",
+      "x"
+     ],
+     "terminals": [
+      {
+       "address": "t1",
+       "pid": 10,
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "claude"
+        ],
+        "cwd": "/w/a"
+       },
+       "labels": {
+        "herdr.space": "s1",
+        "herdr.tab": "a"
+       }
+      },
+      {
+       "address": "t2",
+       "pid": 20,
+       "foreground": {
+        "pid": 200,
+        "argv": [
+         "codex"
+        ],
+        "cwd": "/w/b"
+       },
+       "status": {
+        "state": "done"
+       },
+       "status_ms": 1000000001000,
+       "labels": {
+        "herdr.space": "s1",
+        "herdr.tab": "a"
+       }
+      },
+      {
+       "address": "t3",
+       "pid": 30,
+       "argv": [
+        "zsh"
+       ],
+       "cwd": "/w",
+       "foreground": {
+        "pid": 30,
+        "argv": [
+         "zsh"
+        ],
+        "cwd": "/w"
+       },
+       "labels": {
+        "herdr.space": "s2"
+       }
+      },
+      {
+       "address": "t4",
+       "argv": [
+        "codex"
+       ],
+       "state": "exited",
+       "labels": {
+        "herdr.space": "s1"
+       }
+      }
+     ],
+     "unreadable": [
+      "t1"
+     ],
+     "transcripts": [
+      [
+       "t1",
+       "claude",
+       "aaaa1111-0000-0000"
+      ]
+     ],
+     "explain": [
+      "t2"
+     ],
+     "features": [
+      "agent.start",
+      "nope"
+     ]
+    },
+    {
+     "now": 1000000005000,
+     "layout": "throw",
+     "codex": [
+      [
+       "t2",
+       "0199aaaa-bbbb-7ccc-8ddd-eeeeffff0000"
+      ]
+     ],
+     "remove": [
+      "app/view.json"
+     ],
+     "hello": [
+      "other"
+     ],
+     "terminals": [
+      {
+       "address": "t1",
+       "pid": 10,
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "claude"
+        ],
+        "cwd": "/w/a"
+       },
+       "labels": {
+        "herdr.space": "s1",
+        "herdr.tab": "a"
+       }
+      },
+      {
+       "address": "t2",
+       "pid": 20,
+       "foreground": {
+        "pid": 200,
+        "argv": [
+         "codex"
+        ],
+        "cwd": "/w/b"
+       },
+       "status": {
+        "state": "done"
+       },
+       "status_ms": 1000000004000,
+       "labels": {
+        "herdr.space": "s1",
+        "herdr.tab": "a"
+       }
+      }
+     ],
+     "features": [
+      "agent.start"
+     ]
+    },
+    {
+     "now": 1000000070000,
+     "layout": {
+      "value": {
+       "spaces": [
+        {
+         "id": "s1",
+         "folder": "/w",
+         "name": "W",
+         "tabs": [
+          {
+           "id": "a",
+           "name": "main",
+           "root": {
+            "type": "split",
+            "children": [
+             {
+              "content": {
+               "terminal": "t1"
+              }
+             },
+             {
+              "content": {
+               "terminal": "t2"
+              }
+             }
+            ]
+           }
+          }
+         ]
+        },
+        {
+         "id": "s2",
+         "folder": "/w",
+         "name": null,
+         "tabs": []
+        }
+       ]
+      },
+      "version": 3
+     },
+     "hello": "throw",
+     "files": {
+      "app/view.json": "{\"attention\": {\"t1\": {\"seen\": true}, \"t2\": {\"seen\": true}, \"t3\": {\"seen\": false}}}"
+     },
+     "mtimes": {
+      "app/view.json": 1000000060
+     },
+     "terminals": [
+      {
+       "address": "t1",
+       "pid": 10,
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "claude"
+        ],
+        "cwd": "/w/a"
+       },
+       "labels": {
+        "herdr.space": "s1",
+        "herdr.tab": "a"
+       }
+      }
+     ],
+     "features": [
+      "agent.start"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "another machine hc can't read",
+   "steps": [
+    {
+     "now": 1000000000000,
+     "ps": [
+      [
+       10,
+       1,
+       999999980000,
+       "zsh"
+      ]
+     ],
+     "layout": null,
+     "terminals": [
+      {
+       "address": "m/t1",
+       "pid": 50,
+       "foreground": {
+        "pid": 51,
+        "argv": [
+         "claude"
+        ],
+        "cwd": "/home/r"
+       },
+       "labels": {
+        "herdr.space": "s4",
+        "herdr.tab": "r"
+       }
+      },
+      {
+       "address": "m/t2",
+       "pid": 60,
+       "foreground": {
+        "pid": 61,
+        "argv": [
+         "codex"
+        ],
+        "cwd": "/home/r"
+       },
+       "labels": {
+        "herdr.space": "s4",
+        "herdr.tab": "r"
+       }
+      },
+      {
+       "address": "m/t3",
+       "pid": 70,
+       "argv": [
+        "pi"
+       ],
+       "cwd": "/home/r"
+      },
+      {
+       "address": "n/t1",
+       "argv": [
+        "bash"
+       ],
+       "cwd": "/home/q"
+      },
+      {
+       "address": "t3",
+       "pid": 30,
+       "argv": [
+        "zsh"
+       ],
+       "cwd": "/w",
+       "foreground": {
+        "pid": 30,
+        "argv": [
+         "zsh"
+        ],
+        "cwd": "/w"
+       },
+       "labels": {
+        "herdr.space": "s2"
+       }
+      }
+     ],
+     "unreadable": [
+      "m/t1",
+      "n/t1",
+      "t3",
+      "x/t9"
+     ],
+     "transcripts": [
+      [
+       "m/t1",
+       "claude",
+       "aaaa1111-0000-0000"
+      ],
+      [
+       "t3",
+       "claude",
+       "aaaa1111-0000-0000"
+      ]
+     ],
+     "explain": [
+      "m/t2",
+      "t3"
+     ]
+    },
+    {
+     "now": 1000000003000,
+     "terminals": [
+      {
+       "address": "n/t1",
+       "argv": [
+        "bash"
+       ],
+       "cwd": "/home/q"
+      },
+      {
+       "address": "t3",
+       "pid": 30,
+       "argv": [
+        "zsh"
+       ],
+       "cwd": "/w",
+       "foreground": {
+        "pid": 30,
+        "argv": [
+         "zsh"
+        ],
+        "cwd": "/w"
+       },
+       "labels": {
+        "herdr.space": "s2"
+       }
+      }
+     ],
+     "unreadable": [
+      "m/t1",
+      "n/t1"
+     ]
+    },
+    {
+     "now": 1000000006000,
+     "terminals": [
+      {
+       "address": "t3",
+       "pid": 30,
+       "argv": [
+        "zsh"
+       ],
+       "cwd": "/w",
+       "foreground": {
+        "pid": 30,
+        "argv": [
+         "zsh"
+        ],
+        "cwd": "/w"
+       },
+       "labels": {
+        "herdr.space": "s2"
+       }
+      }
+     ],
+     "unreadable": [
+      "n/t1"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "hc doesn't answer terminal.list",
+   "steps": [
+    {
+     "now": 1000000000000,
+     "listError": "hc gone",
+     "terminals": []
+    },
+    {
+     "now": 1000000001000,
+     "ps": [
+      [
+       10,
+       1,
+       999999980000,
+       "zsh"
+      ],
+      [
+       100,
+       10,
+       999999990000,
+       "claude"
+      ],
+      [
+       20,
+       1,
+       999999980000,
+       "zsh"
+      ],
+      [
+       200,
+       20,
+       999999991000,
+       "codex"
+      ],
+      [
+       30,
+       1,
+       999999970000,
+       "zsh"
+      ]
+     ],
+     "terminals": [
+      {
+       "address": "t3",
+       "pid": 30,
+       "argv": [
+        "zsh"
+       ],
+       "cwd": "/w",
+       "foreground": {
+        "pid": 30,
+        "argv": [
+         "zsh"
+        ],
+        "cwd": "/w"
+       },
+       "labels": {
+        "herdr.space": "s2"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Windows: the Codexes under the shells",
+   "windows": true,
+   "steps": [
+    {
+     "now": 1000000000000,
+     "ps": [
+      [
+       10,
+       1,
+       999999950000,
+       "pwsh.exe",
+       [
+        "pwsh.exe"
+       ]
+      ],
+      [
+       11,
+       10,
+       999999960000,
+       "codex.exe resume 0199aaaa-bbbb-7ccc-8ddd-eeeeffff0000",
+       [
+        "codex.exe",
+        "resume",
+        "0199aaaa-bbbb-7ccc-8ddd-eeeeffff0000"
+       ]
+      ],
+      [
+       30,
+       1,
+       999999950000,
+       "pwsh.exe",
+       [
+        "pwsh.exe"
+       ]
+      ],
+      [
+       31,
+       30,
+       999999970000,
+       "codex.exe resume",
+       [
+        "codex.exe",
+        "resume"
+       ]
+      ],
+      [
+       40,
+       1,
+       999999950000,
+       "pwsh.exe",
+       [
+        "pwsh.exe"
+       ]
+      ],
+      [
+       41,
+       40,
+       999999980000,
+       "codex.exe app-server",
+       [
+        "codex.exe",
+        "app-server"
+       ]
+      ],
+      [
+       50,
+       1,
+       999999950000,
+       "pwsh.exe",
+       [
+        "pwsh.exe"
+       ]
+      ],
+      [
+       51,
+       50,
+       999999990000,
+       "codex.exe",
+       [
+        "codex.exe"
+       ]
+      ]
+     ],
+     "terminals": [
+      {
+       "address": "t1",
+       "pid": 10,
+       "argv": [
+        "pwsh.exe"
+       ],
+       "cwd": "C:\\w",
+       "foreground": {
+        "pid": 10,
+        "argv": [
+         "pwsh.exe"
+        ],
+        "cwd": "C:\\w"
+       }
+      },
+      {
+       "address": "t2",
+       "pid": 30,
+       "argv": [
+        "pwsh.exe"
+       ],
+       "cwd": "C:\\w",
+       "foreground": {
+        "pid": 30,
+        "argv": [
+         "pwsh.exe"
+        ],
+        "cwd": "C:\\w"
+       }
+      },
+      {
+       "address": "t3",
+       "pid": 40,
+       "argv": [
+        "pwsh.exe"
+       ],
+       "cwd": "C:\\w",
+       "foreground": {
+        "pid": 40,
+        "argv": [
+         "pwsh.exe"
+        ],
+        "cwd": "C:\\w"
+       }
+      },
+      {
+       "address": "t4",
+       "pid": 50,
+       "argv": [
+        "pwsh.exe"
+       ],
+       "cwd": "C:\\w",
+       "foreground": {
+        "pid": 50,
+        "argv": [
+         "pwsh.exe"
+        ],
+        "cwd": "C:\\w"
+       }
+      },
+      {
+       "address": "m/t5",
+       "pid": 60,
+       "argv": [
+        "pwsh.exe"
+       ],
+       "cwd": "C:\\w",
+       "foreground": {
+        "pid": 60,
+        "argv": [
+         "pwsh.exe"
+        ],
+        "cwd": "C:\\w"
+       }
+      }
+     ],
+     "under": true
+    },
+    {
+     "now": 1000000005000,
+     "terminals": [
+      {
+       "address": "t1",
+       "pid": 10,
+       "argv": [
+        "pwsh.exe"
+       ],
+       "cwd": "C:\\w",
+       "foreground": {
+        "pid": 10,
+        "argv": [
+         "pwsh.exe"
+        ],
+        "cwd": "C:\\w"
+       }
+      },
+      {
+       "address": "t4",
+       "pid": 50,
+       "argv": [
+        "pwsh.exe"
+       ],
+       "cwd": "C:\\w",
+       "foreground": {
+        "pid": 50,
+        "argv": [
+         "pwsh.exe"
+        ],
+        "cwd": "C:\\w"
+       }
+      }
+     ],
+     "under": true
+    }
+   ]
+  }
+ ]
+}

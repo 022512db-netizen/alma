@@ -22912,3 +22912,29 @@ Checks: `TestCoreStatusGolden` against corestatus.golden.test.ts (9 cases run
 through HerdrCoreSource's noticeTitles, dropLeftStatus, findSessions and
 inferStatus with a fake hc, Codex finder, process list and clock); a mirror
 check against core-source.ts.
+
+## G77: the herdr-core snapshot in Go (herdr)
+
+core-source.ts's assembly in `internal/herdr/coresource.go` (`CoreSource`):
+`snapshot` asks hc for its terminals and Herdr.app's layout doc
+(`herdr-app`; a failing doc is no layout) and reads view.json beside the
+app's socket for what its window has seen; looks at each other machine
+with a Codex, Claude, agy, pi or omp terminal (at most 1.5 s, a slow look
+lands in a later snapshot; a machine with no terminals left is dropped);
+then notices titles, drops statuses left at the shell, finds sessions,
+infers statuses, forgets gone terminals' titles and builds the old herdr's
+snapshot with `version: 'herdr-core'`. The background reads CoreClaude,
+CoreSessions and CoreStatus ask for run through hc (`terminal.read`,
+`terminal.label`) and the system (`ps`, PowerShell's process list, the
+running Claudes' config dirs, a pi's start). Also `remoteTranscript`
+(another machine's transcript mirrored here; unavailable where hc can't
+read the machine), `explainCodex` (rivals as `hc:` ids),
+`machineUnreadable`, `machineExec` (hc's `machine.exec`, stdout base64),
+`hasFeature` (hc's `hello`, asked again each minute), `agentProcesses`, and
+on Windows the Codexes under the shells for the Codex finder (`codex resume
+<id>`, resumed, app-server left out).
+Checks: `TestCoreSourceGolden` against coresource.golden.test.ts (4 cases run
+through HerdrCoreSource.snapshot with a fake hc, Codex finder, other
+machine, process list and clock: layout, seen and hello caching; an
+unreadable machine and its transcript; terminal.list failing; Windows
+Codexes); a mirror check against core-source.ts.
