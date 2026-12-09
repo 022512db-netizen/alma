@@ -70,3 +70,22 @@ func TestNSIconPNG(t *testing.T) {
 		}
 	}
 }
+
+// Code the chat edited is its changes, not its outputs (Discord: xiaoyumuxi).
+func TestOutCollectorListsOnlyDeliverables(t *testing.T) {
+	col := outCollector{cwd: "/w", home: "/h"}
+	for _, p := range []string{"editor_folding_view_test.go", "go.sum", "go.mod", "src/App.tsx", "styles.css", "package.json", "Makefile"} {
+		col.add(outCallRes{files: []hdcChangedFile{{path: p, add: 1}}}, time1, "")
+	}
+	for _, p := range []string{"viva-sync-pr-body.md", "report.html", "chart.png", "data.csv", "dist/app.zip"} {
+		col.add(outCallRes{files: []hdcChangedFile{{path: p, add: 1}}}, time2, "")
+	}
+	var got []string
+	for _, f := range col.list("/w", false) {
+		got = append(got, f.path)
+	}
+	want := []string{"dist/app.zip", "data.csv", "chart.png", "report.html", "viva-sync-pr-body.md"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("outputs\n got %q\nwant %q", got, want)
+	}
+}

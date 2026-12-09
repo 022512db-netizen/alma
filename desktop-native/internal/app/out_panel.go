@@ -204,17 +204,24 @@ func (o *outCollector) add(r outCallRes, t time.Time, msgID string) {
 }
 
 // list is the files newest first, each resolved against cwd when local.
+// Only what a person opens to read or look at is an output; source code,
+// manifests and lockfiles the chat edited are its changes (the Changes
+// tab), not outputs (Discord: xiaoyumuxi).
 func (o *outCollector) list(cwd string, local bool) []outFile {
 	home := hdcHome()
-	out := make([]outFile, len(o.files))
-	for i, f := range o.files {
+	out := make([]outFile, 0, len(o.files))
+	for i := len(o.files) - 1; i >= 0; i-- {
+		f := o.files[i]
+		if !outIsDeliverable(f.path) {
+			continue
+		}
 		f.rel = hdcRelPath(f.path, cwd)
 		if local {
 			if x := hdcResolvePath(f.path, cwd, home); x != "" && hdcIsFile(x) {
 				f.abs = x
 			}
 		}
-		out[len(o.files)-1-i] = f
+		out = append(out, f)
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].at.After(out[j].at) })
 	return out
@@ -485,6 +492,23 @@ func (a *App) outFileRow(c *ui.Context, p *theme.Palette, st *outPanelSt, f outF
 // waiting on output.
 func artToolActive(state string) bool {
 	return state == "input-streaming" || state == "input-available"
+}
+
+// outDeliverable are the kinds of file a person opens to read or look at:
+// pages, documents, pictures, tables, media, archives.
+var outDeliverable = map[string]bool{
+	"html": true, "htm": true, "md": true, "markdown": true, "mdx": true, "txt": true, "rst": true, "pdf": true,
+	"png": true, "jpg": true, "jpeg": true, "gif": true, "webp": true, "svg": true, "heic": true, "ico": true,
+	"csv": true, "tsv": true, "xlsx": true, "xls": true, "docx": true, "doc": true, "pptx": true, "ppt": true,
+	"key": true, "pages": true, "numbers": true, "epub": true, "rtf": true,
+	"mp4": true, "mov": true, "webm": true, "mp3": true, "wav": true, "m4a": true,
+	"zip": true, "dmg": true, "apk": true, "ipa": true,
+}
+
+// outIsDeliverable is whether path is an output rather than a change to
+// the project's code.
+func outIsDeliverable(path string) bool {
+	return outDeliverable[strings.ToLower(strings.TrimPrefix(filepath.Ext(path), "."))]
 }
 
 // outKind sorts a file into the families its badge is tinted by.
