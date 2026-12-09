@@ -20,6 +20,7 @@ type Z4RTCHandlers struct {
 	Log     func(msg string)
 	Stats   func(Z4RTCLive)
 	Refresh func()
+	TooBig  func(long int)
 }
 
 type Z4RTCOptions struct {
