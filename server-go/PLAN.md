@@ -23416,3 +23416,19 @@ Go's hub calls its listeners holding its lock, and these call back into it
 (currentSnapshot, redecorate, kick), so HubListener queues the messages
 and handles them in order on a goroutine of its own; a panic in one does
 not stop the rest. Next: the HerdrService assembly and /ws/herdr from Go.
+
+## G106: the HerdrService assembly, part one (herdr)
+
+NewRuntime (runtime.go) builds the hub on herdr's socket (a named
+session's only, ALMA_HERDR_SESSION) and herdr-core's (CoreBackend: the
+client's socket and events, CoreSource's snapshot, machines mirrored in
+<dataDir>/machines), and what its messages drive: PaneUse, the phone alert
+gate (phone-seen kept as Node keeps it), the task watches
+(task-watches.json only when tasks are followed), transport retries,
+TaskFollow, AgentStatus and the Live Activity, joined through HubListener.
+Followed chats are checked on every five minutes. Followed() and
+MarkPhoneSeen are Node's. Tested with a fake herdr: a followed chat that
+blocks marks its pane used, tells the agent once it settles and the
+running-tasks list a second later. Not yet called by the server. Next: the
+pane extras and the rest of the listener's parts (migration, turn and
+session namers, pane sources), then /ws/herdr from Go.
