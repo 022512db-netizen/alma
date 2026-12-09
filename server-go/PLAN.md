@@ -23655,3 +23655,12 @@ Next: at the server gate, AgentSetup's Installed/OnInstalled go through Runtime.
 - Tests: rewind_test.go ports rewind.test.ts (Claude, Codex, pi, agy, checkpoint window) plus the three routes over a sandboxed git checkpoint, with mirror lines from rewind.ts and index.ts.
 
 Next: POST /api/herdr/rewind (rewindNow: fork, SleepAgent, restore, StartSession, report_agent_session; agy's key sequence), then the agy parser, hold-park and line-scan.
+
+## G127: POST /api/herdr/rewind in Go (herdr)
+
+- `herdr/rewind_now.go` ports index.ts rewind/rewindNow and the route: one rewind per pane at a time (`Runtime.rewinding`), agent_busy, no_checkpoint, unsupported_agent; code alone through `Checkpoints.Restore`; the conversation forked (`ForkClaude`/`ForkCodex`/`ForkPi`), the agent put to sleep (`SleepAgent`, the fork removed if that fails), the code put back, the agent started in the fork (`StartSession`) and herdr told the new session (`pane.report_agent_session`, a failure only logged). Errors answer `{error}` (502 for herdr_unavailable), anything else rewind_failed.
+- `rewindTarget` now answers a `rewindFound` (pane, agent, transcript, points, index, cwd) and throws RPCErrors.
+- agy's rewind (its own /rewind driven by keys) stays Node's until Go reads agy sessions.
+- Tests: TestRewindPost over a fake herdr and a sandboxed git checkpoint: the 400s, pane_not_found, message_not_found, agent_busy, no_checkpoint, code only, conversation only (fork lines, agent.start args, the session report), both, and a 502 that takes the fork back; mirror lines from index.ts.
+
+Next: the agy parser in Go (then agy's rewind), hold-park and line-scan.

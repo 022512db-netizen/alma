@@ -164,6 +164,8 @@ type Runtime struct {
 	// restarting is the panes held while their agent restarts or moves.
 	holdMu     sync.Mutex
 	restarting map[string]bool
+	// rewinding is the rewinds under way, by pane (this.rewinding).
+	rewinding map[string]*rewindRun
 
 	// past is pastChats' half-minute cache; reopenedPast the past
 	// sessions just opened again.

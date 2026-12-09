@@ -2,6 +2,7 @@ package herdr
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -509,6 +510,182 @@ func TestRewindRoutes(t *testing.T) {
 		"res.json({ changes: null, error: { code: e.code, message: e.message } });",
 		"res.json({ session_id: branch ? `${found.sessionId}~${branch}` : found.sessionId, turns: chatTurns(found.transcript) });",
 		"file: found.transcript.path,",
+	} {
+		if !strings.Contains(src, line) {
+			t.Errorf("index.ts no longer has %q", line)
+		}
+	}
+}
+
+func TestRewindPost(t *testing.T) {
+	sandboxGit(t)
+	dir, home := t.TempDir(), t.TempDir()
+	repo := filepath.Join(t.TempDir(), "repo")
+	os.MkdirAll(repo, 0o755)
+	testGit(t, repo, "init", "-q")
+	aTxt := filepath.Join(repo, "a.txt")
+	os.WriteFile(aTxt, []byte("one\n"), 0o644)
+	testGit(t, repo, "add", "-A")
+	testGit(t, repo, "commit", "-qm", "init")
+	conf := filepath.Join(home, ".claude")
+	projects := filepath.Join(conf, "projects", "-x")
+	writeRows(t, filepath.Join(projects, rtSession+".jsonl"), rewindClaudeRows...)
+
+	now := isoMs(t, "2026-11-30T10:00:30.000Z")
+	cps := NewCheckpoints(filepath.Join(dir, "cp"), nil, func() float64 { return now })
+	if cp, err := cps.Snapshot(context.Background(), repo); err != nil || cp == nil {
+		t.Fatal(cp, err)
+	}
+	// Later snapshots (a restore's own) fall outside the message's window.
+	now = isoMs(t, "2026-11-30T10:30:00.000Z")
+	edit := func() { os.WriteFile(aTxt, []byte("one\ntwo\n"), 0o644) }
+	edit()
+
+	q := jsonx.MarshalString(repo)
+	session := `"agent_session":{"agent":"claude","kind":"id","value":"` + rtSession + `"}`
+	snap := jobj(t, `{"panes":[{"pane_id":"w1:p1","tab_id":"w1:t1","workspace_id":"w1","agent":"claude","agent_status":"idle","cwd":`+q+`,`+session+`},
+		{"pane_id":"w1:p3","tab_id":"w1:t1","workspace_id":"w1","agent":"claude","agent_status":"working","cwd":`+q+`,`+session+`}]}`)
+	clock := newFakeClock()
+	timers := &runtimeTimers{}
+	b := &archiveBackend{fakeBackend: snapsClient(snap), answer: func(m string) (any, error) {
+		switch m {
+		case "pane.get":
+			return jobj(t, `{"pane":{"pane_id":"w1:p1","agent":"claude","foreground_cwd":`+q+`,`+session+`}}`), nil
+		case "pane.process_info":
+			return jobj(t, `{"process_info":{"shell_pid":10,"foreground_process_group_id":10,"foreground_processes":[{"pid":10,"argv":["zsh"],"cwd":`+q+`}]}}`), nil
+		case "pane.report_agent_session":
+			return nil, errors.New("herdr is old")
+		}
+		return obj(), nil
+	}}
+	r := NewRuntime(RuntimeOptions{
+		DataDir:         dir,
+		Old:             b,
+		NoCore:          true,
+		Hub:             HerdrHubOptions{Present: func(s string) bool { return s == hereSock }, Home: home, Clock: clock},
+		Now:             func() float64 { return now },
+		After:           timers.after,
+		Every:           timers.everyMs,
+		Getenv:          func(string) string { return "" },
+		Home:            home,
+		Lsof:            noLsof,
+		ClaudeProcesses: noClaudes,
+		ClaudeDirs:      func() []string { return []string{conf} },
+		CodexHomes:      func() []string { return nil },
+		Finders:         func(o SessionNamersOptions) SessionNamersOptions { return o },
+		Checkpoints:     cps,
+	})
+	r.Calls.Pause = func(int) {}
+	r.Calls.Ps = func() string { return "" }
+	r.Calls.Kill = func(float64, string) {}
+	r.Calls.RandHex = func() string { return "1a2b3c4d" }
+	r.Start()
+	t.Cleanup(r.Stop)
+	clock.Advance(2e9)
+	r.Listener.Wait()
+	b.calls()
+	reg := router.New("")
+	s := &Service{DataDir: dir, Hub: newHub().hub, Runtime: r}
+	s.Register(reg)
+	post := func(body string, status int) *jsonx.Object {
+		t.Helper()
+		return routetest.Obj(t, reg, "POST", "/api/herdr/rewind", body, status)
+	}
+	read := func() string { b, _ := os.ReadFile(aTxt); return string(b) }
+
+	wantJSON(t, post(`{"pane_id":"w1:p1"}`, 400), `{"error":{"code":"bad_request","message":"expected {pane_id, message_id, mode?}"}}`)
+	wantJSON(t, post(`{"pane_id":"w1:p1","message_id":7}`, 400), `{"error":{"code":"bad_request","message":"expected {pane_id, message_id, mode?}"}}`)
+	wantJSON(t, post(`{"pane_id":"w9:p9","message_id":"u2"}`, 200), `{"error":{"code":"pane_not_found","message":"no such pane"}}`)
+	wantJSON(t, post(`{"pane_id":"w1:p1","message_id":"zz"}`, 200), `{"error":{"code":"message_not_found","message":"that message is not in the chat any more"}}`)
+	wantJSON(t, post(`{"pane_id":"w1:p3","message_id":"u2"}`, 200), `{"error":{"code":"agent_busy","message":"claude is working; stop it first"}}`)
+	// Nothing was snapshotted before the first message.
+	wantJSON(t, post(`{"pane_id":"w1:p1","message_id":"u1","mode":"code"}`, 200), `{"error":{"code":"no_checkpoint","message":"no snapshot of the code from then"}}`)
+	if c := b.calls(); c != "" {
+		t.Fatal(c)
+	}
+
+	// The code alone: no new session, the agent left as it is.
+	wantJSON(t, post(`{"pane_id":"w1:p1","message_id":"u2","mode":"code"}`, 200), `{"ok":true,"text":"now b.txt","conversation":false,"code":true,"files":1}`)
+	if read() != "one\n" {
+		t.Fatal(read())
+	}
+	if c := b.calls(); c != "" {
+		t.Fatal(c)
+	}
+	edit()
+
+	// The conversation alone: a new session cut before the message, the
+	// agent reopened in it, the code left alone.
+	got := post(`{"pane_id":"w1:p1","message_id":"u2","mode":"conversation"}`, 200)
+	sid, _ := got.Val("session_id").(string)
+	wantJSON(t, got, `{"ok":true,"text":"now b.txt","conversation":true,"code":false,"session_id":"`+sid+`"}`)
+	if len(sid) != 36 || sid == rtSession || read() != "one\ntwo\n" {
+		t.Fatal(sid, read())
+	}
+	var ids []string
+	for _, l := range rewindLines(t, filepath.Join(projects, sid+".jsonl")) {
+		k, _ := l.Val("uuid").(string)
+		ids = append(ids, k)
+	}
+	if !slices.Equal(ids, []string{"", "u1", "a1", "s1"}) {
+		t.Fatal(ids)
+	}
+	calls := b.calls()
+	for _, want := range []string{
+		`agent.start {"name":"claude-1a2b3c4d","kind":"claude","pane_id":"w1:p1","args":["--resume","` + sid + `"]`,
+		`pane.report_agent_session {"pane_id":"w1:p1","source":"herdr:claude","agent":"claude","seq":` + jsonx.MarshalString(now*1_000_000) + `,"agent_session_id":"` + sid + `","session_start_source":"resume"}`,
+	} {
+		if !strings.Contains(calls, want) {
+			t.Errorf("no %s in\n%s", want, calls)
+		}
+	}
+	if r.Restarting("w1:p1") {
+		t.Fatal("still held")
+	}
+
+	// Both.
+	got = post(`{"pane_id":"w1:p1","message_id":"u2"}`, 200)
+	sid, _ = got.Val("session_id").(string)
+	wantJSON(t, got, `{"ok":true,"text":"now b.txt","conversation":true,"code":true,"session_id":"`+sid+`","files":1}`)
+	if read() != "one\n" {
+		t.Fatal(read())
+	}
+
+	// A herdr that won't answer is a 502, and the fork is taken back.
+	before, _ := os.ReadDir(projects)
+	b.callMu.Lock()
+	b.answer = func(string) (any, error) {
+		return nil, &RPCError{Code: "herdr_unavailable", Message: "herdr is not running"}
+	}
+	b.callMu.Unlock()
+	wantJSON(t, post(`{"pane_id":"w1:p1","message_id":"u2","mode":"conversation"}`, 502), `{"error":{"code":"herdr_unavailable","message":"herdr is not running"}}`)
+	if after, _ := os.ReadDir(projects); len(after) != len(before) {
+		t.Fatal(len(after), len(before))
+	}
+
+	src := readNodeSource(t, "index.ts")
+	for _, line := range []string{
+		"let run = this.rewinding.get(paneId);",
+		"this.restarting.delete(paneId);",
+		"const wantCode = mode !== 'conversation';",
+		"if (this.paneStatus(paneId) === 'working') throw new HerdrRpcError('agent_busy', `${agent ?? 'the agent'} is working; stop it first`);",
+		"if (!tree && !(agent === 'agy' && wantChat)) throw new HerdrRpcError('no_checkpoint', 'no snapshot of the code from then');",
+		"if (wantChat && !(isResumable(agent) || agent === 'agy')) throw new HerdrRpcError('unsupported_agent', `${agent ?? 'this agent'} can't be rewound`);",
+		"const result: HerdrRewindResult = { ok: true, text: point.text, images: point.images, conversation: wantChat, code: wantCode };",
+		"return { ...result, files: r.changes.files };",
+		"if (this.sleep.has(paneId)) await this.wakePane(paneId);",
+		"const fork = found.transcript.format === 'codex' ? forkCodex(file, point.at) : found.transcript.format === 'pi' ? forkPi(file, point.id) : forkClaude(file, point.at);",
+		"fs.rmSync(fork.file, { force: true });",
+		"if (tree && cwd) files = (await this.checkpoints.restore(cwd, tree)).changes.files;",
+		"await startSession(deps, paneId, { ...launch, session: fork.session });",
+		"? { pane_id: paneId, source: 'herdr:codex', agent: 'codex', seq: Date.now() * 1_000_000, agent_session_id: fork.sessionId }",
+		": piSessionReport(paneId, fork.sessionId, launchedAt * 1000, agent === 'omp' ? 'omp' : 'pi');",
+		"await this.call('pane.report_agent_session', report, 2_000).catch(err => log(`naming the new session failed: ${err}`));",
+		"return { ...result, session_id: fork.sessionId, files };",
+		"const mode = req.body?.mode === 'conversation' || req.body?.mode === 'code' ? req.body.mode : 'both';",
+		"if (!pane || !message) return res.status(400).json({ error: { code: 'bad_request', message: 'expected {pane_id, message_id, mode?}' } });",
+		"const e = err instanceof HerdrRpcError ? err : new HerdrRpcError('rewind_failed', err instanceof Error ? err.message : String(err));",
+		"res.status(e.code === 'herdr_unavailable' ? 502 : 200).json({ error: { code: e.code, message: e.message } });",
 	} {
 		if !strings.Contains(src, line) {
 			t.Errorf("index.ts no longer has %q", line)

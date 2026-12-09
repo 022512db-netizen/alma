@@ -116,38 +116,48 @@ func (r *Runtime) RewindInfo(ctx context.Context, pane string) (*jsonx.Object, e
 	return res, nil
 }
 
-// rewindError is a HerdrRpcError rewindTarget throws.
-type rewindError struct{ code, message string }
+// rewindFound is what rewindTarget finds: the pane, its agent, its
+// transcript and the message among its points.
+type rewindFound struct {
+	p        *jsonx.Object
+	agent    string
+	hasAgent bool
+	t        *herdrtranscript.Transcript
+	points   []RewindPoint
+	index    int
+	point    RewindPoint
+	cwd      string
+}
 
-func (e *rewindError) Error() string { return e.message }
-
-// rewindTarget is rewindTarget for the formats Go reads.
-func (r *Runtime) rewindTarget(pane, message string) (p *jsonx.Object, point RewindPoint, err error) {
-	p = r.PaneSession(pane)
+// rewindTarget is rewindTarget for the formats Go reads: its throws are
+// RPCErrors; errRewindDefer leaves the request to Node.
+func (r *Runtime) rewindTarget(pane, message string) (*rewindFound, error) {
+	p := r.PaneSession(pane)
 	if p == nil {
-		return nil, point, &rewindError{"pane_not_found", "no such pane"}
+		return nil, &RPCError{Code: "pane_not_found", Message: "no such pane"}
 	}
 	if r.Router.remoteAddress(pane) != "" {
-		return nil, point, &rewindError{"unsupported", "chats on another computer can't be rewound yet"}
+		return nil, &RPCError{Code: "unsupported", Message: "chats on another computer can't be rewound yet"}
 	}
 	found := r.Transcripts.For(pane)
 	if found.Code != "" {
-		return nil, point, &rewindError{found.Code, "the chat has no session to rewind"}
+		return nil, &RPCError{Code: found.Code, Message: "the chat has no session to rewind"}
 	}
 	t := found.Reader(r.Images)
 	if t == nil {
-		return nil, point, errRewindDefer
+		return nil, errRewindDefer
 	}
 	points, err := RewindPoints(t)
 	if err != nil {
-		return nil, point, errRewindDefer
+		return nil, errRewindDefer
 	}
-	for _, pt := range points {
+	for i, pt := range points {
 		if pt.ID == message {
-			return p, pt, nil
+			agent, has := rewindAgent(p)
+			return &rewindFound{p: p, agent: agent, hasAgent: has, t: t, points: points, index: i, point: pt, cwd: rewindCwd(p)}, nil
 		}
 	}
-	return nil, point, &rewindError{"message_not_found", "that message is not in the chat any more"}
+	return nil, &RPCError{Code: "message_not_found", Message: "that message is not in the chat any more"}
 }
 
 // RewindPreview is rewindPreview: what rewinding the code to before the
@@ -156,15 +166,15 @@ func (r *Runtime) RewindPreview(ctx context.Context, pane, message string) (*Che
 	if r.o.Checkpoints == nil {
 		return nil, errRewindDefer
 	}
-	p, point, err := r.rewindTarget(pane, message)
+	found, err := r.rewindTarget(pane, message)
 	if err != nil {
 		return nil, err
 	}
-	cwd := rewindCwd(p)
+	cwd := found.cwd
 	if cwd == "" {
 		return nil, nil
 	}
-	after, before := CheckpointWindow(point)
+	after, before := CheckpointWindow(found.point)
 	cp := CheckpointFor(r.o.Checkpoints.List(ctx, cwd), after, before)
 	if cp == nil {
 		return nil, nil
@@ -208,10 +218,10 @@ func (s *Service) rewindPreviewRoute(w http.ResponseWriter, r *http.Request, _ [
 		return nil
 	}
 	ch, err := s.Runtime.RewindPreview(r.Context(), pane, message)
-	var re *rewindError
+	var re *RPCError
 	switch {
 	case errors.As(err, &re):
-		httpx.JSON(w, r, http.StatusOK, obj("changes", nil, "error", obj("code", re.code, "message", re.message)))
+		httpx.JSON(w, r, http.StatusOK, obj("changes", nil, "error", obj("code", re.Code, "message", re.Message)))
 	case err != nil:
 		return httpx.ErrDefer
 	case ch == nil:
