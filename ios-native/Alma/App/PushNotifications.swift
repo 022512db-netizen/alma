@@ -55,6 +55,13 @@ struct PushInfo: Sendable {
     let legionAsk: String?
     let lead: String?
     let computerId: String?
+    /// Sent silently: the phone asked for no sound (`NotifyPrefs`).
+    let quiet: Bool
+    /// A summary of this many pushes held back (`batch`); the rest of the
+    /// keys are its newest item's, so a tap opens that one.
+    let digest: Int?
+    /// A herdr-core agent's terminal across computers ("<core>|<addr>").
+    let mesh: String?
 
     init?(_ userInfo: [AnyHashable: Any]) {
         guard let alma = userInfo["alma"] as? [String: Any], let threadId = alma["threadId"] as? String, !threadId.isEmpty else { return nil }
@@ -68,6 +75,9 @@ struct PushInfo: Sendable {
         legionAsk = text("legionAsk")
         lead = text("lead")
         computerId = text("computerId")
+        quiet = text("quiet") == "1"
+        digest = text("digest").flatMap(Int.init)
+        mesh = text("mesh")
     }
 
     /// A legion question: it waits on the person, so it shows even over
@@ -153,7 +163,8 @@ final class PushCenter: NSObject, UNUserNotificationCenterDelegate {
             // be noise.
             let onScreen = MainActor.assumeIsolated {
                 guard let info, UIApplication.shared.applicationState == .active, let app = AppDelegate.app else { return false }
-                if info.isLegionQuestion { return false }
+                // A summary speaks for more than the page on screen.
+                if info.isLegionQuestion || info.digest != nil { return false }
                 if let pane = info.paneId {
                     let sameMac = info.mac == nil || app.pairing?.pushKey == info.mac
                     let scope = sameMac ? nil : app.peerPairing(pushKey: info.mac)?.id
@@ -164,8 +175,9 @@ final class PushCenter: NSObject, UNUserNotificationCenterDelegate {
             // With the app open, a pane that finished is already on the
             // agents list: Notification Center only, no banner or sound. A
             // pane that needs you still rings (Discord: xiangri1124).
-            let quiet = finished && MainActor.assumeIsolated { UIApplication.shared.applicationState == .active }
-            completionHandler(onScreen ? [] : quiet ? [.list] : [.banner, .list, .sound])
+            // Sent silently (the phone's Sound setting is off): the list only.
+            let quiet = info?.quiet == true || finished && MainActor.assumeIsolated { UIApplication.shared.applicationState == .active }
+            completionHandler(NotifyPrefs.presentation(onScreen: onScreen, quiet: quiet))
         }
     }
 

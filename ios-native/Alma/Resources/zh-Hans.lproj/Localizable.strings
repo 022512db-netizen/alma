@@ -1880,3 +1880,12 @@
 "%lld min" = "%lld 分钟";
 "%lld h" = "%lld 小时";
 "Context" = "上下文";
+
+/* Settings → Notifications (App/NotifyPrefs.swift): how much the phone hears from its computers. */
+"Notify" = "通知我";
+"Only when needed" = "仅在需要时";
+"Sound" = "声音";
+/* Settings → Advanced: non-urgent notifications wait and arrive as one summary. */
+"Notification frequency" = "通知频率";
+"Immediately" = "立即";
+"Every %lld minutes" = "每 %lld 分钟";

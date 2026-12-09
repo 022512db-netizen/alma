@@ -2,6 +2,7 @@
 
 import SwiftUI
 import UIKit
+import UserNotifications
 
 struct SettingsView: View {
     @AppEnvironment private var app
@@ -25,6 +26,9 @@ struct SettingsView: View {
     @AppStorage(ChatWater.key) private var chatWater = ChatWater.defaultOn
     @AppStorage(TextSize.defaultsKey) private var textSize = TextSize.standard.rawValue
     @AppStorage(RoutePreference.defaultsKey) private var routePreference: RoutePreference = .automatic
+    @AppStorage(NotifyPrefs.levelKey) private var notifyLevel: NotifyLevel = .all
+    @AppStorage(NotifyPrefs.soundKey) private var notifySound = true
+    @AppStorage(NotifyPrefs.batchKey) private var notifyBatch = 0
     @State private var showsAdvanced = false
     /// The Mac a Forget is waiting to be confirmed for.
     @State private var forgetting: Pairing?
@@ -85,8 +89,16 @@ struct SettingsView: View {
 
     /// One sentence that says when the phone will hear from the Mac, and
     /// the one thing standing in the way when something does.
+    private var notificationStatus: UNAuthorizationStatus {
+        #if DEBUG
+        // Screenshot runs: the simulator can't be granted notifications.
+        if ProcessInfo.processInfo.environment["ALMA_DEV_NOTIFY"] == "on" { return .authorized }
+        #endif
+        return app.notificationStatus
+    }
+
     private var notificationsFooter: String {
-        switch app.notificationStatus {
+        switch notificationStatus {
         case .denied:
             String(localized: "Alma can't tell you when a reply finishes or it has a question while you're away from your computer.")
         case .authorized, .provisional, .ephemeral:
@@ -175,9 +187,18 @@ struct SettingsView: View {
                     }
                 }
                 Section {
-                    switch app.notificationStatus {
+                    switch notificationStatus {
                     case .authorized, .provisional, .ephemeral:
-                        LabeledContent("Notifications", value: String(localized: "On"))
+                        // Each computer reads these from the push
+                        // registration (NotifyPrefs).
+                        Picker("Notify", selection: $notifyLevel) {
+                            ForEach(NotifyLevel.allCases, id: \.self) { Text($0.title).tag($0) }
+                        }
+                        .accessibilityIdentifier("settings.notifyLevel")
+                        Toggle("Sound", isOn: $notifySound)
+                            .tint(.green)
+                            .disabled(notifyLevel == .off)
+                            .accessibilityIdentifier("settings.notifySound")
                         if app.pushCapable == false {
                             LabeledContent("Delivery") {
                                 Text("Needs Remote Access").foregroundStyle(.orange)
@@ -194,6 +215,9 @@ struct SettingsView: View {
                 } footer: {
                     Text(notificationsFooter)
                 }
+                .onChange(of: notifyLevel) { app.notifyPrefsChanged() }
+                .onChange(of: notifySound) { app.notifyPrefsChanged() }
+                .onChange(of: notifyBatch) { app.notifyPrefsChanged() }
                 Section {
                     Picker("Open at Launch", selection: $launchPage) {
                         Text("Alma").tag(LaunchPage.home)
@@ -312,6 +336,12 @@ struct SettingsView: View {
                             }
                             .accessibilityIdentifier("settings.fitPhoneSize")
                         }
+                        // Non-urgent ones wait and arrive as one summary.
+                        Picker("Notification frequency", selection: $notifyBatch) {
+                            ForEach(NotifyPrefs.batches, id: \.self) { Text(NotifyPrefs.batchTitle($0)).tag($0) }
+                        }
+                        .disabled(notifyLevel == .off)
+                        .accessibilityIdentifier("settings.notifyBatch")
                         // The Mac's own setting (Agents/HerdrSleepSetting.swift).
                         if let agents = app.agents { AgentSleepRow(agents: agents) }
                         Picker("Connection route", selection: $routePreference) {

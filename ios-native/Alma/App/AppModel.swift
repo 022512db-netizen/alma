@@ -216,6 +216,11 @@ final class AppModel {
     /// not the rows an open page already held.
     private(set) var landOnAnswerAskedAt: Date?
     private var pushRegistrationTask: Task<Void, Never>?
+    /// The `notify` the computers were last given (NotifyPrefs): a change
+    /// to the settings or to the paired cores registers again.
+    @ObservationIgnored private var toldNotify: JSONValue?
+    @ObservationIgnored private var notifyResend: Task<Void, Never>?
+    @ObservationIgnored private var mirrorsWatch: Task<Void, Never>?
 
     /// Model the composer uses for new threads, kept per paired computer:
     /// each has its own providers, and one computer's pick was reset
@@ -308,6 +313,7 @@ final class AppModel {
         #endif
         loadMacPrefs()
         if pairing != nil { connect() }
+        watchPushMirrors()
     }
 
     // MARK: Pairing
@@ -587,7 +593,7 @@ final class AppModel {
             }
             model.start()
             if let token = pushToken {
-                let body = Self.pushDeviceBody(token: token, link: p.link)
+                let body = Self.pushDeviceBody(token: token, link: p.link, notify: notifyBody)
                 Task { _ = try? await b.post("/api/mobile/push-devices", json: body) }
             }
         }
@@ -1491,36 +1497,89 @@ final class AppModel {
     /// Hand the Mac our token. Idempotent on the Mac's side, so it runs on
     /// every connection and every token change; the answer says whether a
     /// push can travel at all (relay tunnel, not LAN).
-    private static func pushDeviceBody(token: String, link: PairingLink) -> JSONValue {
+    static func pushDeviceBody(token: String, link: PairingLink, notify: JSONValue?) -> JSONValue {
         #if DEBUG
         let environment = "development"
         #else
         let environment = "production"
         #endif
-        return .object([
+        var body: [String: JSONValue] = [
             "token": .string(token),
             "platform": .string("ios"),
             "environment": .string(environment),
             "deviceName": .string(UIDevice.current.name),
             "appVersion": .string(Bundle.main.versionString),
             "deviceId": .string(DeviceIdentity.id(for: link)),
-        ])
+        ]
+        if let notify { body["notify"] = notify }
+        return .object(body)
+    }
+
+    /// Every paired computer's Herdr Core id, from its agents list.
+    var pushMirrors: [String] {
+        NotifyPrefs.mirrors(([agents] + peerAgents.values.map(Optional.some)).compactMap { $0?.snapshot })
+    }
+
+    /// What the computers hear about how this phone wants notifications.
+    var notifyBody: JSONValue {
+        NotifyPrefs.body(NotifyPrefs.current(), mirrors: pushMirrors,
+                         lang: NotifyPrefs.lang(Bundle.main.preferredLocalizations.first))
+    }
+
+    /// Settings changed how this phone is notified: every computer hears,
+    /// once the picking has settled.
+    func notifyPrefsChanged() {
+        notifyResend?.cancel()
+        notifyResend = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled else { return }
+            self?.registerPushIfNotifyChanged()
+        }
+    }
+
+    private func registerPushIfNotifyChanged() {
+        guard pushToken != nil, notifyBody != toldNotify else { return }
+        registerPushDevice()
+    }
+
+    /// A computer's core first named (or gone): the others are told, at
+    /// most every few seconds while snapshots stream in.
+    private func watchPushMirrors() {
+        guard mirrorsWatch == nil else { return }
+        mirrorsWatch = Task { [weak self] in
+            while !Task.isCancelled {
+                guard await self?.pushMirrorsChange() != nil else { return }
+                self?.registerPushIfNotifyChanged()
+                try? await Task.sleep(for: .seconds(3))
+            }
+        }
+    }
+
+    /// Returns once something the mirrors are read from has changed.
+    private func pushMirrorsChange() async {
+        await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
+            withObservationTracking { _ = pushMirrors } onChange: { c.resume() }
+        }
     }
 
     /// The other paired computers get the token too: their agents' alerts
     /// reach the phone whichever computer is on screen.
     private func registerPushOnPeers() {
         guard let token = pushToken else { return }
+        let notify = notifyBody
         for p in peerPairings {
             guard let b = peerBackends[p.id] else { continue }
-            let body = Self.pushDeviceBody(token: token, link: p.link)
+            let body = Self.pushDeviceBody(token: token, link: p.link, notify: notify)
             Task { _ = try? await b.post("/api/mobile/push-devices", json: body) }
         }
     }
 
     private func registerPushDevice() {
+        guard let token = pushToken else { return }
+        let notify = notifyBody
+        toldNotify = notify
         registerPushOnPeers()
-        guard let api, let token = pushToken, let link = pairing?.link else { return }
+        guard let api, let link = pairing?.link else { return }
         pushRegistrationTask?.cancel()
         pushRegistrationTask = Task { [weak self] in
             #if DEBUG
@@ -1528,7 +1587,7 @@ final class AppModel {
             #else
             let environment = "production"
             #endif
-            let body = Self.pushDeviceBody(token: token, link: link)
+            let body = Self.pushDeviceBody(token: token, link: link, notify: notify)
             do {
                 let r = try await api.backend.post("/api/mobile/push-devices", json: body)
                 guard let self, !Task.isCancelled else { return }
