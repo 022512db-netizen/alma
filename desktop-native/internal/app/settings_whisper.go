@@ -134,13 +134,13 @@ func (a *App) whisperSections(c *ui.Context, p *theme.Palette) {
 			}
 			// settings_speechprov.go: on-device Whisper or a cloud provider.
 			provider := s.str("whisper.provider")
-			if !speechCloudProvider(provider) {
+			if !speechSTTProvider(provider) {
 				provider = "local"
 			}
 			a2Mark(c, p, "settings-whisper-provider", sRowOf(c.Key("provider"), p, sRowSpec{
 				title: T("settings.speechProviders.provider", "Provider"),
 				control: func() {
-					if v, ok := s.rowSelect(c, p, "whisper-provider", provider, speechProviderOpts(selOpt{"local", T("settings.speechProviders.whisperLocal", "On-device Whisper")})); ok {
+					if v, ok := s.rowSelect(c, p, "whisper-provider", provider, speechProviderOpts(selOpt{"local", T("settings.speechProviders.whisperLocal", "On-device Whisper")}, false)); ok {
 						s.set("whisper.provider", v)
 					}
 				}}))
@@ -170,7 +170,7 @@ func (a *App) whisperSections(c *ui.Context, p *theme.Palette) {
 		if !s.on("whisper.enabled") {
 			return
 		}
-		if sp, ok := speechProviderByID(s.str("whisper.provider")); ok {
+		if sp, ok := speechProviderByID(s.str("whisper.provider")); ok && sp.stt() {
 			if sp.sttModel != "" || sp.id == "dashscope" {
 				s.speechAdvanced(c, p, "whisper", sp, false)
 			}

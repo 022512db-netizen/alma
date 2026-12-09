@@ -3133,7 +3133,8 @@
             "tokenPlanRegion": "Token Plan keys only",
             "regionChina": "China",
             "regionSingapore": "Singapore",
-            "regionEurope": "Europe"
+            "regionEurope": "Europe",
+            "regionUnitedStates": "United States"
         },
         "chatUi": {
             "enableStreamingSoundEffects": "Enable streaming sound effects",

@@ -76,6 +76,9 @@ describe('transcribeCloud', () => {
             ['soniox', {}, 'https://api.soniox.com/v1/files'],
             ['dashscope', { region: 'intl' }, 'https://dashscope-intl.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation'],
             ['doubao', {}, 'https://openspeech.bytedance.com/api/v3/auc/bigmodel/recognize/flash'],
+            ['assemblyai', {}, 'https://api.assemblyai.com/v2/upload'],
+            ['assemblyai', { region: 'eu' }, 'https://api.eu.assemblyai.com/v2/upload'],
+            ['gladia', {}, 'https://api.gladia.io/v2/upload'],
         ];
         for (const [id, extra, url] of cases) {
             const f = mockFetch([new Response('{}', { status: 500 })]);
@@ -150,6 +153,25 @@ describe('synthesizeCloudWav', () => {
 
     it('answers null for the on-device voice', async () => {
         expect(await synthesizeCloudWav('hi', { settings: () => ({ tts: { provider: 'elevenlabs' } }), fetch: mockFetch([]) })).toBeNull();
+    });
+
+    // X: @gpt666666 — Murf reads aloud; AssemblyAI and Gladia only transcribe,
+    // and Murf only speaks: each is picked only in its own direction.
+    it('reads with Murf, and picks each provider only in the direction it serves', async () => {
+        const f = mockFetch([new Response(new Uint8Array(wavFixture(4)))]);
+        const keys = { murf: { apiKey: 'mk' }, assemblyai: { apiKey: 'ak' }, gladia: { apiKey: 'gk' } };
+        const out = await synthesizeCloudWav('Good night.', { settings: () => ({ tts: { provider: 'murf' }, speechProviders: keys }), fetch: f });
+        expect(f.calls[0].url).toBe('https://global.api.murf.ai/v1/speech/stream');
+        expect(bodyJson(f.calls[0])).toMatchObject({ text: 'Good night.', voiceId: 'en-US-natalie', model: 'falcon-2.1' });
+        expect(parseWav(out!).data.length).toBe(8);
+        for (const provider of ['assemblyai', 'gladia']) {
+            expect(ttsProviderFrom({ tts: { provider }, speechProviders: keys })).toBeNull();
+            expect(sttProviderFrom({ whisper: { provider }, speechProviders: keys })?.id).toBe(provider);
+        }
+        expect(sttProviderFrom({ whisper: { provider: 'murf' }, speechProviders: keys })).toBeNull();
+        expect(await transcribeCloud(audio, { mimeType: 'audio/ogg', fileName: 'v.ogg' }, { settings: () => ({ whisper: { provider: 'murf' }, speechProviders: keys }), fetch: f })).toBeNull();
+        expect((await testSpeechInput('murf', { apiKey: 'mk' }, { settings: () => null, fetch: f })).ok).toBe(false);
+        expect(f.calls).toHaveLength(1);
     });
 
     it('splits text over the provider limit and joins the audio', async () => {

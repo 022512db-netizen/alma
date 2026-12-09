@@ -11,10 +11,12 @@ import (
 
 // Cloud speech providers (electron/speech): Deepgram, Soniox, Qwen
 // (DashScope), Doubao (Volcengine) and Xiaomi MiMo, for Speech Input
-// (whisper.provider) and Read Aloud (tts.provider). Their keys and options
+// (whisper.provider) and Read Aloud (tts.provider); AssemblyAI and Gladia
+// for Speech Input only, Murf for Read Aloud only. Their keys and options
 // live once in speechProviders.<id>, shared by both pages:
 //
-//	{ apiKey, appId (doubao), region (dashscope: cn | intl; mimo: cn | sgp | ams),
+//	{ apiKey, appId (doubao), region (dashscope: cn | intl; mimo: cn | sgp | ams;
+//	  assemblyai: us | eu),
 //	  sttModel, ttsModel, ttsVoice, ttsResource (doubao),
 //	  ttsInstructions, ttsAutoInstructions (a speaking style) }
 //
@@ -26,7 +28,16 @@ type speechProvider struct {
 	id, labelKey, label string
 	// The Advanced fields each direction uses, with the server's defaults.
 	sttModel, ttsModel, ttsVoice string
+	// only is the one direction a provider serves ("stt" or "tts"), or ""
+	// for both.
+	only string
 }
+
+// stt reports whether the provider transcribes (Speech Input).
+func (sp speechProvider) stt() bool { return sp.only != "tts" }
+
+// tts reports whether the provider speaks (Read Aloud).
+func (sp speechProvider) tts() bool { return sp.only != "stt" }
 
 var speechProviders = []speechProvider{
 	{id: "deepgram", label: "Deepgram", sttModel: "nova-3", ttsVoice: "aura-2-thalia-en"},
@@ -36,6 +47,9 @@ var speechProviders = []speechProvider{
 	{id: "doubao", labelKey: "settings.speechProviders.doubao", label: "Doubao (Volcengine)", ttsVoice: "zh_female_vv_uranus_bigtts"},
 	{id: "mimo", labelKey: "settings.speechProviders.mimo", label: "Xiaomi MiMo",
 		sttModel: "mimo-v2.5-asr", ttsModel: "mimo-v2.5-tts", ttsVoice: "mimo_default"},
+	{id: "assemblyai", label: "AssemblyAI", sttModel: "assemblyai-stt-3-7", only: "stt"},
+	{id: "gladia", label: "Gladia", sttModel: "solaria-1", only: "stt"},
+	{id: "murf", label: "Murf", ttsVoice: "en-US-natalie", only: "tts"},
 }
 
 // speechDomestic are the providers served from mainland China: listed first
@@ -83,6 +97,20 @@ func speechCloudProvider(id string) bool {
 	return ok
 }
 
+// speechSTTProvider reports whether id names a cloud provider that
+// transcribes (whisper.provider).
+func speechSTTProvider(id string) bool {
+	sp, ok := speechProviderByID(id)
+	return ok && sp.stt()
+}
+
+// speechTTSProvider reports whether id names a cloud provider that speaks
+// (tts.provider).
+func speechTTSProvider(id string) bool {
+	sp, ok := speechProviderByID(id)
+	return ok && sp.tts()
+}
+
 func speechProviderByID(id string) (speechProvider, bool) {
 	for _, sp := range speechProviders {
 		if sp.id == id {
@@ -99,12 +127,15 @@ func (sp speechProvider) name() string {
 	return i18n.T(sp.labelKey, sp.label)
 }
 
-// speechProviderOpts are the picker's choices: first the on-device one,
-// then the providers in the UI language's order.
-func speechProviderOpts(first selOpt) []selOpt {
+// speechProviderOpts are a page's picker choices: first the on-device
+// one, then the providers serving its direction (Read Aloud when tts) in
+// the UI language's order.
+func speechProviderOpts(first selOpt, tts bool) []selOpt {
 	opts := []selOpt{first}
 	for _, sp := range speechProvidersFor(i18n.Tag()) {
-		opts = append(opts, selOpt{sp.id, sp.name()})
+		if tts && sp.tts() || !tts && sp.stt() {
+			opts = append(opts, selOpt{sp.id, sp.name()})
+		}
 	}
 	return opts
 }
@@ -241,7 +272,7 @@ func (s *settingsWindow) speechTakesInstructions(sp speechProvider) bool {
 // model takes one).
 func (a *App) ttsAutoStyle() bool {
 	id, _ := a.settingAt("tts.provider").(string)
-	if !speechCloudProvider(id) {
+	if !speechTTSProvider(id) {
 		return false
 	}
 	on, _ := a.settingAt("speechProviders." + id + ".ttsAutoInstructions").(bool)
@@ -304,6 +335,20 @@ func (s *settingsWindow) speechAdvanced(c *ui.Context, p *theme.Palette, page st
 					}
 				}})
 		}
+		if sp.id == "assemblyai" {
+			region := s.str(prefix + ".region")
+			if region != "eu" {
+				region = "us"
+			}
+			sRowOf(c.Key("region"), p, sRowSpec{title: T("settings.speechProviders.region", "Region"), control: func() {
+				if v, ok := s.rowSelect(c, p, page+"-assemblyai-region", region, []selOpt{
+					{"us", T("settings.speechProviders.regionUnitedStates", "United States")},
+					{"eu", T("settings.speechProviders.regionEurope", "Europe")},
+				}); ok {
+					s.set(prefix+".region", v)
+				}
+			}})
+		}
 		if sp.id == "dashscope" {
 			region := s.str(prefix + ".region")
 			if region != "intl" {
@@ -324,7 +369,7 @@ func (s *settingsWindow) speechAdvanced(c *ui.Context, p *theme.Palette, page st
 // ttsCloudProvider is the Read Aloud provider when tts.provider names a
 // cloud one ("" for the on-device voice).
 func (s *settingsWindow) ttsCloudProvider() string {
-	if id := s.str("tts.provider"); speechCloudProvider(id) {
+	if id := s.str("tts.provider"); speechTTSProvider(id) {
 		return id
 	}
 	return ""

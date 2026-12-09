@@ -102,8 +102,8 @@ func TestSpeechProvidersOrder(t *testing.T) {
 		}
 		return strings.Join(out, ",")
 	}
-	const intl = "deepgram,soniox,dashscope,doubao,mimo"
-	const zh = "dashscope,doubao,mimo,deepgram,soniox"
+	const intl = "deepgram,soniox,dashscope,doubao,mimo,assemblyai,gladia,murf"
+	const zh = "dashscope,doubao,mimo,deepgram,soniox,assemblyai,gladia,murf"
 	for tag, want := range map[string]string{
 		"en": intl, "en-US": intl, "ja": intl, "": intl,
 		"zh": zh, "zh-CN": zh, "zh_CN": zh, "zh-Hans": zh, "zh-Hans-CN": zh, "ZH-cn": zh,
@@ -116,13 +116,46 @@ func TestSpeechProvidersOrder(t *testing.T) {
 	prev := i18n.Tag()
 	defer i18n.SetLanguage(prev)
 	i18n.SetLanguage("zh-CN")
-	opts := speechProviderOpts(selOpt{"local", "On-device Whisper"})
+	opts := speechProviderOpts(selOpt{"local", "On-device Whisper"}, false)
 	if opts[0].value != "local" || opts[1].value != "dashscope" || opts[3].label != "小米 MiMo" || opts[4].value != "deepgram" {
 		t.Errorf("zh picker: %v", opts)
 	}
 	i18n.SetLanguage("en")
-	if opts := speechProviderOpts(selOpt{"", "On-device"}); opts[1].value != "deepgram" || opts[5].label != "Xiaomi MiMo" {
+	if opts := speechProviderOpts(selOpt{"", "On-device"}, true); opts[1].value != "deepgram" || opts[5].label != "Xiaomi MiMo" {
 		t.Errorf("en picker: %v", opts)
+	}
+}
+
+// Each page lists only the providers serving its direction: AssemblyAI
+// and Gladia transcribe, Murf only reads aloud (X: @gpt666666).
+func TestSpeechProviderDirections(t *testing.T) {
+	prev := i18n.Tag()
+	defer i18n.SetLanguage(prev)
+	i18n.SetLanguage("en")
+	vals := func(opts []selOpt) string {
+		var out []string
+		for _, o := range opts[1:] {
+			out = append(out, o.value)
+		}
+		return strings.Join(out, ",")
+	}
+	if got := vals(speechProviderOpts(selOpt{"local", ""}, false)); got != "deepgram,soniox,dashscope,doubao,mimo,assemblyai,gladia" {
+		t.Errorf("speech input picker: %s", got)
+	}
+	if got := vals(speechProviderOpts(selOpt{"", ""}, true)); got != "deepgram,soniox,dashscope,doubao,mimo,murf" {
+		t.Errorf("read aloud picker: %s", got)
+	}
+	keyed := func(id string) map[string]any {
+		return map[string]any{"whisper": map[string]any{"provider": id}, "tts": map[string]any{"provider": id},
+			"speechProviders": map[string]any{id: map[string]any{"apiKey": "k"}}}
+	}
+	for id, want := range map[string][2]bool{"assemblyai": {true, false}, "gladia": {true, false}, "murf": {false, true}} {
+		a := &App{settingsTree: keyed(id)}
+		s := &settingsWindow{}
+		s.begin(keyed(id))
+		if a.spCloud() != want[0] || (s.ttsCloudProvider() == id) != want[1] {
+			t.Errorf("%s: dictates %v, reads aloud %q", id, a.spCloud(), s.ttsCloudProvider())
+		}
 	}
 }
 

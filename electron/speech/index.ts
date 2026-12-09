@@ -1,13 +1,15 @@
 /**
  * Cloud speech providers for speech input (whisper.provider) and read
  * aloud / voice replies (tts.provider): Deepgram, Soniox, Qwen (DashScope),
- * Doubao (Volcengine) and Xiaomi MiMo. Their keys live once in settings.speechProviders,
- * shared by both directions:
+ * Doubao (Volcengine) and Xiaomi MiMo both ways, AssemblyAI and Gladia for
+ * speech input only, Murf for read aloud only. Their keys live once in
+ * settings.speechProviders, shared by both directions:
  *
- *   whisper.provider: 'local' (default, on-device Whisper) | a provider id
- *   tts.provider:     a provider id, or anything else for the on-device voice
+ *   whisper.provider: 'local' (default, on-device Whisper) | an STT provider id
+ *   tts.provider:     a TTS provider id, or anything else for the on-device voice
  *   speechProviders.<id>: { apiKey, appId? (doubao), region? ('cn' | 'intl', dashscope;
- *                           'cn' | 'sgp' | 'ams', a MiMo Token Plan key's cluster),
+ *                           'cn' | 'sgp' | 'ams', a MiMo Token Plan key's cluster;
+ *                           'us' | 'eu', assemblyai),
  *                           sttModel?, ttsModel?, ttsVoice?, ttsResource? (doubao),
  *                           ttsInstructions? (a speaking style, for the models
  *                           that take one), ttsAutoInstructions? (derive it
@@ -19,10 +21,13 @@
  */
 
 import { dominantSpeechLang } from '../tts/sherpa/text-clean';
+import { assemblyaiTranscribe } from './assemblyai';
 import { dashscopeSynthesize, dashscopeTranscribe, dashscopeTtsTakesInstructions, DASHSCOPE_TTS_MAX_CHARS, DASHSCOPE_TTS_MODEL } from './dashscope';
 import { deepgramSynthesize, deepgramTranscribe, DEEPGRAM_TTS_MAX_CHARS } from './deepgram';
 import { doubaoSynthesize, doubaoTranscribe, DOUBAO_TTS_MAX_CHARS } from './doubao';
 import { mimoSynthesize, mimoTranscribe, MIMO_TTS_MAX_CHARS } from './mimo';
+import { gladiaTranscribe } from './gladia';
+import { murfSynthesize, MURF_TTS_MAX_CHARS } from './murf';
 import { deriveSpeechStyle, type SpeechStyleSmallText } from './style';
 import type { DashscopeSocketOpener } from './dashscope-ws';
 import type { DoubaoSocketOpener } from './doubao-stream';
@@ -32,11 +37,26 @@ import { concatWavs, pcm16ToWav } from './wav';
 
 export type { SttResult } from './types';
 
-export const SPEECH_PROVIDER_IDS = ['deepgram', 'soniox', 'dashscope', 'doubao', 'mimo'] as const;
+export const SPEECH_PROVIDER_IDS = ['deepgram', 'soniox', 'dashscope', 'doubao', 'mimo', 'assemblyai', 'gladia', 'murf'] as const;
 export type SpeechProviderId = (typeof SPEECH_PROVIDER_IDS)[number];
+
+/** The providers that transcribe (speech input). */
+export const STT_PROVIDER_IDS = ['deepgram', 'soniox', 'dashscope', 'doubao', 'mimo', 'assemblyai', 'gladia'] as const satisfies readonly SpeechProviderId[];
+export type SttProviderId = (typeof STT_PROVIDER_IDS)[number];
+/** The providers that speak (read aloud). */
+export const TTS_PROVIDER_IDS = ['deepgram', 'soniox', 'dashscope', 'doubao', 'mimo', 'murf'] as const satisfies readonly SpeechProviderId[];
+export type TtsProviderId = (typeof TTS_PROVIDER_IDS)[number];
 
 export function isSpeechProviderId(v: unknown): v is SpeechProviderId {
     return typeof v === 'string' && (SPEECH_PROVIDER_IDS as readonly string[]).includes(v);
+}
+
+export function isSttProviderId(v: unknown): v is SttProviderId {
+    return typeof v === 'string' && (STT_PROVIDER_IDS as readonly string[]).includes(v);
+}
+
+export function isTtsProviderId(v: unknown): v is TtsProviderId {
+    return typeof v === 'string' && (TTS_PROVIDER_IDS as readonly string[]).includes(v);
 }
 
 export interface SpeechProviderSettings {
@@ -51,8 +71,8 @@ export interface SpeechProviderSettings {
     ttsAutoInstructions?: boolean;
 }
 
-export interface ResolvedProvider {
-    id: SpeechProviderId;
+export interface ResolvedProvider<Id extends SpeechProviderId = SpeechProviderId> {
+    id: Id;
     config: SpeechProviderSettings & { apiKey: string };
 }
 
@@ -62,8 +82,7 @@ type SettingsLike = {
     speechProviders?: Record<string, SpeechProviderSettings | undefined>;
 } | null;
 
-function resolve(settings: SettingsLike, provider: unknown): ResolvedProvider | null {
-    if (!isSpeechProviderId(provider)) return null;
+function resolve<Id extends SpeechProviderId>(settings: SettingsLike, provider: Id): ResolvedProvider<Id> | null {
     const raw = settings?.speechProviders?.[provider];
     const apiKey = typeof raw?.apiKey === 'string' ? raw.apiKey.trim() : '';
     if (!apiKey) return null;
@@ -85,19 +104,21 @@ function resolve(settings: SettingsLike, provider: unknown): ResolvedProvider | 
 }
 
 /** The speech-input provider picked and keyed, or null for on-device Whisper. */
-export function sttProviderFrom(settings: SettingsLike): ResolvedProvider | null {
-    return resolve(settings, settings?.whisper?.provider);
+export function sttProviderFrom(settings: SettingsLike): ResolvedProvider<SttProviderId> | null {
+    const id = settings?.whisper?.provider;
+    return isSttProviderId(id) ? resolve(settings, id) : null;
 }
 
 /** The read-aloud provider picked and keyed, or null for the on-device voice. */
-export function ttsProviderFrom(settings: SettingsLike): ResolvedProvider | null {
-    return resolve(settings, settings?.tts?.provider);
+export function ttsProviderFrom(settings: SettingsLike): ResolvedProvider<TtsProviderId> | null {
+    const id = settings?.tts?.provider;
+    return isTtsProviderId(id) ? resolve(settings, id) : null;
 }
 
 export interface SpeechDeps {
     settings?: () => SettingsLike | Promise<SettingsLike>;
     fetch?: FetchFn;
-    /** Soniox's and DashScope file transcription's status poll gap (tests). */
+    /** The status poll gap of Soniox, AssemblyAI, Gladia and DashScope file transcription (tests). */
     pollMs?: number;
     /** Doubao's streaming WebSocket (tests). */
     doubaoOpen?: DoubaoSocketOpener;
@@ -173,6 +194,12 @@ export async function transcribeCloud(audio: Buffer, opts: TranscribeOptions, de
         case 'mimo':
             out = await mimoTranscribe(cfg, req, fetch);
             break;
+        case 'assemblyai':
+            out = await assemblyaiTranscribe(cfg, req, fetch, { pollMs: deps.pollMs });
+            break;
+        case 'gladia':
+            out = await gladiaTranscribe(cfg, req, fetch, { pollMs: deps.pollMs });
+            break;
     }
     return { text: out.text, language: primaryLanguage(out.language) };
 }
@@ -196,8 +223,8 @@ export type SpeechTestSample = { audio: Buffer; mimeType?: string; language?: st
  */
 export async function testSpeechInput(provider: unknown, config: SpeechProviderSettings | undefined, deps: SpeechDeps = {}, sample?: SpeechTestSample): Promise<SpeechTestResult> {
     const saved = await settingsOf(deps);
-    const id = isSpeechProviderId(provider) ? provider : saved?.whisper?.provider;
-    if (!isSpeechProviderId(id)) return { ok: false, error: 'No speech provider is picked' };
+    const id = isSttProviderId(provider) ? provider : isSpeechProviderId(provider) ? null : saved?.whisper?.provider;
+    if (!isSttProviderId(id)) return { ok: false, error: 'No speech provider is picked' };
     const settings: SettingsLike = {
         ...saved,
         whisper: { ...saved?.whisper, provider: id },
@@ -275,12 +302,13 @@ export function splitForProvider(text: string, max: number): string[] {
     return out.filter(s => s !== '');
 }
 
-const MAX_CHARS: Record<SpeechProviderId, number> = {
+const MAX_CHARS: Record<TtsProviderId, number> = {
     deepgram: DEEPGRAM_TTS_MAX_CHARS,
     soniox: SONIOX_TTS_MAX_CHARS,
     dashscope: DASHSCOPE_TTS_MAX_CHARS,
     doubao: DOUBAO_TTS_MAX_CHARS,
     mimo: MIMO_TTS_MAX_CHARS,
+    murf: MURF_TTS_MAX_CHARS,
 };
 
 /** Whether the provider's read-aloud model takes a style instruction. */
@@ -299,7 +327,7 @@ export interface SynthesizeOptions {
  * The style instruction to read with: derived from the context when the
  * provider is set to (and a small model answers), else the one configured.
  */
-async function instructionsFor(p: ResolvedProvider, text: string, opts: SynthesizeOptions, deps: SpeechDeps): Promise<string | undefined> {
+async function instructionsFor(p: ResolvedProvider<TtsProviderId>, text: string, opts: SynthesizeOptions, deps: SpeechDeps): Promise<string | undefined> {
     if (!ttsTakesInstructions(p)) return undefined;
     if (p.config.ttsAutoInstructions) {
         const derived = await deriveSpeechStyle(opts.context?.trim() || text, deps.styleText);
@@ -318,7 +346,7 @@ export async function synthesizeCloudWav(text: string, deps: SpeechDeps = {}, op
     const fetch = await fetchOf(deps);
     const parts = splitForProvider(text, MAX_CHARS[resolved.id]);
     if (parts.length === 0) throw new Error('no speakable text');
-    const p: ResolvedProvider = { ...resolved, config: { ...resolved.config, ttsInstructions: await instructionsFor(resolved, text, opts, deps) } };
+    const p: ResolvedProvider<TtsProviderId> = { ...resolved, config: { ...resolved.config, ttsInstructions: await instructionsFor(resolved, text, opts, deps) } };
     const wavs: Buffer[] = [];
     for (const part of parts) {
         switch (p.id) {
@@ -336,6 +364,9 @@ export async function synthesizeCloudWav(text: string, deps: SpeechDeps = {}, op
                 break;
             case 'mimo':
                 wavs.push(await mimoSynthesize(p.config, part, fetch));
+                break;
+            case 'murf':
+                wavs.push(await murfSynthesize(p.config, part, fetch));
                 break;
         }
     }

@@ -90,7 +90,7 @@ func (a *App) ttsSections(c *ui.Context, p *theme.Palette) {
 			a2Mark(c, p, "settings-tts-provider", sRowOf(c.Key("provider"), p, sRowSpec{
 				title: T("settings.speechProviders.provider", "Provider"),
 				control: func() {
-					if v, ok := s.rowSelect(c, p, "tts-provider", cloud, speechProviderOpts(selOpt{"", T("settings.speechProviders.onDevice", "On-device")})); ok {
+					if v, ok := s.rowSelect(c, p, "tts-provider", cloud, speechProviderOpts(selOpt{"", T("settings.speechProviders.onDevice", "On-device")}, true)); ok {
 						ttsPickProvider(s, v)
 					}
 				}}))

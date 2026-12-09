@@ -3132,7 +3132,8 @@
             "tokenPlanRegion": "仅用于 Token Plan 的 Key",
             "regionChina": "中国",
             "regionSingapore": "新加坡",
-            "regionEurope": "欧洲"
+            "regionEurope": "欧洲",
+            "regionUnitedStates": "美国"
         },
         "chatUi": {
             "enableStreamingSoundEffects": "启用流式音效",

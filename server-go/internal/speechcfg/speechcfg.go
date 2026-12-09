@@ -1,7 +1,7 @@
 // Package speechcfg reads which cloud speech provider the settings pick
 // (electron/speech/index.ts sttProviderFrom): whisper.provider names one of
-// deepgram, soniox, dashscope, doubao or mimo and speechProviders.<id>.apiKey is
-// set. The providers themselves run in Node; a Go bot that would transcribe
+// deepgram, soniox, dashscope, doubao, mimo, assemblyai or gladia and
+// speechProviders.<id>.apiKey is set. The providers themselves run in Node; a Go bot that would transcribe
 // a voice note on its own hands the note to Node instead.
 package speechcfg
 
@@ -11,8 +11,9 @@ import (
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
 
-// Providers are the cloud speech provider ids.
-var Providers = []string{"deepgram", "soniox", "dashscope", "doubao", "mimo"}
+// Providers are the cloud speech-input provider ids (index.ts
+// STT_PROVIDER_IDS); Murf only reads aloud, so it is not one.
+var Providers = []string{"deepgram", "soniox", "dashscope", "doubao", "mimo", "assemblyai", "gladia"}
 
 // CloudSTT is the speech-input provider picked and keyed in settings, or "".
 func CloudSTT(settings *jsonx.Object) string {

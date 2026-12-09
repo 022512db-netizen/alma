@@ -75,7 +75,7 @@ func (a *App) spSettings() (model, lang string) {
 // transcribes then (POST /api/speech/transcribe), with no model to load.
 func (a *App) spCloud() bool {
 	id, _ := a.settingAt("whisper.provider").(string)
-	if !speechCloudProvider(id) {
+	if !speechSTTProvider(id) {
 		return false
 	}
 	key, _ := a.settingAt("speechProviders." + id + ".apiKey").(string)

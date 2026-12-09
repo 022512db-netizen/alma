@@ -3085,7 +3085,8 @@
             "tokenPlanRegion": "Token Plan のキーのみ",
             "regionChina": "中国",
             "regionSingapore": "シンガポール",
-            "regionEurope": "ヨーロッパ"
+            "regionEurope": "ヨーロッパ",
+            "regionUnitedStates": "アメリカ"
         },
         "chatUi": {
             "enableStreamingSoundEffects": "ストリーミング効果音を有効化",
