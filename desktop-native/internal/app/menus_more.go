@@ -97,8 +97,15 @@ func (a *App) palMoreButton(c *ui.Context, p *theme.Palette) ui.Element {
 	if b.Clicked() {
 		a.pmOpen() // onClick={openMoreMenu}
 	}
+	// Muted at rest like the footer's other icons (the scope picker, the
+	// gem); the full foreground only under the pointer or while open — a
+	// bright dot row stood out of the quiet footer (Discord: WuSix).
+	fg := p.MutedForeground
+	if hovered || m.open {
+		fg = p.Foreground
+	}
 	return b.Children(func() {
-		ui.Icon(c, luEllipsis).Size(iconSize, iconSize).TextColor(p.Foreground)
+		ui.Icon(c, luEllipsis).Size(iconSize, iconSize).TextColor(fg)
 	})
 }
 
