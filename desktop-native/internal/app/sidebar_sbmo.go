@@ -343,8 +343,13 @@ func (a *App) sbmoProjSticky(c *ui.Context, p *theme.Palette) {
 	if g == nil {
 		return
 	}
-	ui.Column(c.Key("sbmoSticky")).Absolute().Top(x.listB.Y+3.25-o.Y).Left(x.listB.X-o.X).Width(x.listB.W).
+	// From the scroller's own top, not 3.25 under it: the scroller pads
+	// its rows by 3.25 there, and rows scrolled up showed through that
+	// strip above the pinned header (Discord: Wakkana). The strip is the
+	// header's background now; the header stays where it was.
+	ui.Column(c.Key("sbmoSticky")).Absolute().Top(x.listB.Y-o.Y).Left(x.listB.X-o.X).Width(x.listB.W).
 		Padding(0, 0, 3.25, 0).Children(func() {
+		ui.Box(c.Key("sbmoStickyTop")).Height(3.25).Shrink(0).Background(sbmoStickyBg(p))
 		x.drawing = true
 		a.sbGroupHeader(c, p, g)
 		x.drawing = false
