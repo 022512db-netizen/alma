@@ -16,6 +16,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode/utf16"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
@@ -49,6 +50,8 @@ type CallRouter struct {
 	Sleep func(ms int)
 	Home  func() string
 	Logf  func(format string, args ...any)
+	// Notify is hub.notify: a message of Alma's own to every listener.
+	Notify func(msg *jsonx.Object)
 }
 
 // NewCallRouter makes the router's state in dataDir, as the service's
@@ -423,7 +426,26 @@ func (r *CallRouter) withWorktree(method string, params *jsonx.Object, ask any, 
 	if wsID != "" {
 		machine = folderMachine
 	}
-	made, err := MakeWorktree(MakeWorktreeOptions{Cwd: cwd, Base: base, Machine: machine, Exec: r.machineExec()})
+	// The client's id for this worktree: each step goes to it over /ws/herdr.
+	progress := ""
+	if a := objOf(ask); a != nil {
+		if p, ok := a.Val("progress").(string); ok {
+			if u := utf16.Encode([]rune(p)); len(u) > 64 {
+				p = string(utf16.Decode(u[:64])) // .slice(0, 64)
+			}
+			progress = p
+		}
+	}
+	say := func(step, detail string) {
+		if progress != "" && r.Notify != nil {
+			r.Notify(obj("type", "worktree_progress", "id", progress, "step", step, "detail", detail))
+		}
+	}
+	mo := MakeWorktreeOptions{Cwd: cwd, Base: base, Machine: machine, Exec: r.machineExec()}
+	if progress != "" {
+		mo.OnStep = func(s WorktreeStep) { say(s.Step, s.Detail) }
+	}
+	made, err := MakeWorktree(mo)
 	if err != nil {
 		return nil, worktreeRPCError(err)
 	}
@@ -436,6 +458,7 @@ func (r *CallRouter) withWorktree(method string, params *jsonx.Object, ask any, 
 			}
 		}
 	}
+	say("open", made.Branch)
 	res, err := r.CallDirect(method, q, timeout)
 	if err != nil {
 		return nil, err

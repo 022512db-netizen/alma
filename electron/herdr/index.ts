@@ -1056,15 +1056,27 @@ export class HerdrService {
         const kept = this.worktrees.get(wsId, folder?.cwd ?? cwd);
         let base: string | null;
         let made: Awaited<ReturnType<typeof makeWorktree>>;
+        // The client's id for this worktree: each step goes to it over /ws/herdr.
+        const progress = ask && typeof ask === 'object' && typeof (ask as { progress?: unknown }).progress === 'string' ? (ask as { progress: string }).progress.slice(0, 64) : '';
+        const say = (step: string, detail = '') => {
+            if (progress) this.hub.notify({ type: 'worktree_progress', id: progress, step, detail });
+        };
         try {
             const asked = ask && typeof ask === 'object' && 'base' in ask ? (ask as { base: unknown }).base : undefined;
             base = asked === undefined ? (kept?.base ?? null) : normalizeBase(asked);
-            made = await makeWorktree({ cwd, base, machine: wsId ? (folder?.machine ?? null) : null, exec: this.core?.machineExec ?? null });
+            made = await makeWorktree({
+                cwd,
+                base,
+                machine: wsId ? (folder?.machine ?? null) : null,
+                exec: this.core?.machineExec ?? null,
+                onStep: progress ? s => say(s.step, s.detail) : undefined,
+            });
         } catch (err) {
             if (err instanceof WorktreeError) throw new HerdrRpcError(err.code === 'invalid_params' ? 'invalid_params' : 'worktree_failed', err.message);
             throw err;
         }
         const label = method === 'workspace.create' && !(typeof params.label === 'string' && params.label.trim()) ? path.basename(cwd.replace(/[\\/]+$/, '')) : null;
+        say('open', made.branch);
         const r = await this.callDirect(method, { ...params, cwd: made.cwd, ...(label ? { label } : {}) }, timeoutMs);
         const id = method === 'workspace.create' ? workspaceIdOf(r) : wsId;
         if (id) {

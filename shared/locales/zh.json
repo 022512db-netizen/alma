@@ -6408,7 +6408,15 @@
             "fromDefault": "基于默认分支",
             "createFailed": "无法创建 Worktree",
             "retry": "重试",
-            "without": "不用 Worktree 打开"
+            "without": "不用 Worktree 打开",
+            "step": {
+                "repo": "正在检查仓库 {{name}}",
+                "fetch": "正在从 {{remote}} 拉取最新代码",
+                "base": "基于 {{ref}}",
+                "dir": "正在创建目录 {{path}}",
+                "branch": "正在检出分支 {{branch}}",
+                "open": "正在打开标签页"
+            }
         },
         "close": {
             "title": "关闭 {{name}}？",

@@ -63,6 +63,24 @@ describe.skipIf(process.platform === 'win32')('HerdrService: chats in a worktree
         expect(extras).toMatchObject({ git_repo: true, worktree_setting: { on: true, base: null } });
     });
 
+    it('tells the client asking under a progress id each step, then the opening', async () => {
+        const { s, panes } = fake();
+        const heard: Record<string, unknown>[] = [];
+        s.hub.notify = (m: Record<string, unknown>) => heard.push(m);
+        const r = (await s.callDirect('tab.create', { workspace_id: 'w1', cwd: panes[0].cwd, worktree: { progress: 'wt-1' } })) as { worktree: { branch: string } };
+        expect(heard.every(m => m.type === 'worktree_progress' && m.id === 'wt-1')).toBe(true);
+        // No remote: nothing to fetch; the base is the branch checked out.
+        expect(heard.map(m => m.step)).toEqual(['repo', 'base', 'dir', 'branch', 'open']);
+        expect(heard[0].detail).toBe('app');
+        expect(heard[1].detail).toBe('HEAD');
+        expect(String(heard[2].detail).endsWith(`/worktrees/app/${r.worktree.branch}`)).toBe(true);
+        expect(heard[3].detail).toBe(r.worktree.branch);
+        // Without an id, nobody hears.
+        heard.length = 0;
+        await s.callDirect('tab.create', { workspace_id: 'w1', cwd: panes[0].cwd, worktree: true });
+        expect(heard).toEqual([]);
+    });
+
     it('without worktree the call goes through untouched; a folder outside git has no switch', async () => {
         const { s, root, calls } = fake();
         await s.callDirect('tab.create', { workspace_id: 'w1', cwd: '/x', worktree: false });

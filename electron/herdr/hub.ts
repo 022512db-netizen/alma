@@ -36,7 +36,13 @@ export type HerdrHubMessage =
      */
     | { type: 'migrate'; legacy: number; core: string; state?: MigrateState; auto?: boolean; stuck?: MigrateSkipped[] }
     /** A chat moved into Herdr Core: its old ids and new ones. */
-    | { type: 'moved'; moved: MigrateMoved };
+    | { type: 'moved'; moved: MigrateMoved }
+    /**
+     * Where making the worktree a client asked for under `id` is
+     * (`worktree.progress` of tab.create / workspace.create): a step of the
+     * script (WorktreeStep), then `open` as the tab is opened in it.
+     */
+    | { type: 'worktree_progress'; id: string; step: string; detail: string };
 
 interface SnapPane {
     pane_id: string;

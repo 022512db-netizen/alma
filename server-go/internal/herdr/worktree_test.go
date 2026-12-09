@@ -372,9 +372,16 @@ func TestMakeWorktreeGit(t *testing.T) {
 	git(other, "commit", "-qam", "two")
 	git(other, "push", "-q", "origin", "main")
 
-	made, err := MakeWorktree(MakeWorktreeOptions{Cwd: filepath.Join(repo, "src"), Names: []string{"brave-otter"}})
+	var steps []string
+	made, err := MakeWorktree(MakeWorktreeOptions{Cwd: filepath.Join(repo, "src"), Names: []string{"brave-otter"}, OnStep: func(s WorktreeStep) {
+		steps = append(steps, s.Step+" "+s.Detail)
+	}})
 	if err != nil {
 		t.Fatal(err)
+	}
+	// Each step as the script took it, the folder under ~.
+	if want := "repo app|fetch origin|base origin/main|dir ~/alma/worktrees/app/brave-otter|branch brave-otter"; strings.Join(steps, "|") != want {
+		t.Errorf("steps %q, want %q", strings.Join(steps, "|"), want)
 	}
 	if made.Branch != "brave-otter" || made.Path != filepath.Join(home, "alma", "worktrees", "app", "brave-otter") || made.Cwd != filepath.Join(made.Path, "src") {
 		t.Fatalf("made %+v", made)

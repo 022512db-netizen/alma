@@ -136,7 +136,8 @@ export class WorktreeError extends Error {
  * branch it already named (each a round trip of seconds); the first name
  * free as both a folder and a branch is taken. It prints
  * `OK\t<path>\t<branch>\t<prefix>`, prefix being where cwd is in the repo,
- * or `ERR\t<code>\t<detail>`.
+ * or `ERR\t<code>\t<detail>`; before that, `STEP\t<step>\t<detail>` as it
+ * goes (WorktreeStep), for the page that waits on it.
  */
 export const WORKTREE_SCRIPT = `
 export GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=true SSH_ASKPASS=true GCM_INTERACTIVE=never
@@ -146,6 +147,7 @@ prefix=$(git rev-parse --show-prefix 2>/dev/null)
 cd "$(git rev-parse --show-toplevel)" || exit 0
 common=$(cd "$(git rev-parse --git-common-dir)" && pwd -P)
 case "$common" in */.git) repo=$(basename "$(dirname "$common")") ;; *) repo=$(basename "$common" .git) ;; esac
+printf 'STEP\\trepo\\t%s\\n' "$repo"
 base=$2
 shift 2
 remote=$(git remote 2>/dev/null | grep -x origin || git remote 2>/dev/null | head -n 1)
@@ -155,6 +157,7 @@ if [ "$base" = HEAD ] || [ "$base" = head ]; then
 elif [ -n "$remote" ]; then
   fh=$(git rev-parse --git-path FETCH_HEAD 2>/dev/null)
   if [ -z "$fh" ] || [ -z "$(find "$fh" -mmin -1 2>/dev/null)" ]; then
+    printf 'STEP\\tfetch\\t%s\\n' "$remote"
     git fetch --quiet "$remote" >/dev/null 2>&1 </dev/null
   fi
   if [ -n "$base" ]; then
@@ -178,11 +181,16 @@ elif [ -n "$base" ]; then
   git rev-parse --verify --quiet "$base^{commit}" >/dev/null || { printf 'ERR\\tbad_base\\t%s\\n' "$base"; exit 0; }
   start=$base
 fi
+printf 'STEP\\tbase\\t%s\\n' "$start"
 dir="\${ALMA_WORKTREES_DIR:-$HOME/alma/worktrees}/$repo"
 for name in "$@"; do
   [ -e "$dir/$name" ] && continue
   git show-ref --verify --quiet "refs/heads/$name" && continue
+  show="$dir/$name"
+  if [ -n "$HOME" ]; then case "$show" in "$HOME"/*) show="~\${show#"$HOME"}" ;; esac; fi
+  printf 'STEP\\tdir\\t%s\\n' "$show"
   mkdir -p "$dir" || { printf 'ERR\\tgit_failed\\tcannot make %s\\n' "$dir"; exit 0; }
+  printf 'STEP\\tbranch\\t%s\\n' "$name"
   if out=$(git worktree add --quiet -b "$name" "$dir/$name" "$start" 2>&1 </dev/null); then
     printf 'OK\\t%s\\t%s\\t%s\\n' "$dir/$name" "$name" "$prefix"
   else
@@ -237,8 +245,27 @@ function joinPrefix(root: string, prefix: string): string {
 }
 
 export interface WorktreeRunner {
-    /** Runs the script with its arguments; stdout. */
-    (args: string[], timeoutMs: number): Promise<string>;
+    /** Runs the script with its arguments; stdout. onLine, when given, hears each line as it comes. */
+    (args: string[], timeoutMs: number, onLine?: (line: string) => void): Promise<string>;
+}
+
+/**
+ * Where making a worktree is, as the script says: `repo` (the repository's
+ * name), `fetch` (the remote being fetched), `base` (the start point),
+ * `dir` (the folder being made, ~ for home) and `branch` (the new one).
+ */
+export interface WorktreeStep {
+    step: 'repo' | 'fetch' | 'base' | 'dir' | 'branch';
+    detail: string;
+}
+
+const STEPS = new Set(['repo', 'fetch', 'base', 'dir', 'branch']);
+
+/** A `STEP` line of the script, else null. */
+export function parseWorktreeStep(line: string): WorktreeStep | null {
+    const [kind, step = '', detail = ''] = line.replace(/\r$/, '').split('\t');
+    if (kind !== 'STEP' || !STEPS.has(step)) return null;
+    return { step: step as WorktreeStep['step'], detail };
 }
 
 /**
@@ -255,6 +282,8 @@ export async function makeWorktree(opts: {
     names?: string[];
     platform?: NodeJS.Platform;
     run?: WorktreeRunner;
+    /** Hears each step as the script takes it (not from another machine, whose output comes at the end). */
+    onStep?: (step: WorktreeStep) => void;
 }): Promise<MadeWorktree> {
     const names = opts.names ?? worktreeNames();
     const platform = opts.platform ?? process.platform;
@@ -278,29 +307,52 @@ export async function makeWorktree(opts: {
                 cwd = guest.posix;
                 const distro = guest.distro;
                 toHost = p => `\\\\wsl.localhost\\${distro}${p.replace(/\//g, '\\')}`;
-                run = (args, ms) => runFile('wsl.exe', ['-d', distro, '-e', 'sh', '-c', WORKTREE_SCRIPT, 'sh', ...args], ms);
+                run = (args, ms, onLine) => runFile('wsl.exe', ['-d', distro, '-e', 'sh', '-c', WORKTREE_SCRIPT, 'sh', ...args], ms, onLine);
             } else {
                 const sh = gitForWindowsSh();
                 if (!sh) throw new WorktreeError('unsupported', 'Worktrees on Windows need Git for Windows (its sh.exe).');
                 toHost = p => windowsPathOfMsys(p);
-                run = (args, ms) => runFile(sh, ['-c', WORKTREE_SCRIPT, 'sh', ...args], ms);
+                run = (args, ms, onLine) => runFile(sh, ['-c', WORKTREE_SCRIPT, 'sh', ...args], ms, onLine);
             }
         } else {
-            run = (args, ms) => runFile('sh', ['-c', WORKTREE_SCRIPT, 'sh', ...args], ms);
+            run = (args, ms, onLine) => runFile('sh', ['-c', WORKTREE_SCRIPT, 'sh', ...args], ms, onLine);
         }
     }
-    const out = await run([cwd, opts.base ?? '', ...names], timeoutMs);
+    const onStep = opts.onStep;
+    const onLine = onStep
+        ? (line: string) => {
+              const s = parseWorktreeStep(line);
+              if (!s) return;
+              try {
+                  onStep(s);
+              } catch {
+                  /* a listener's trouble isn't the worktree's */
+              }
+          }
+        : undefined;
+    const out = await run([cwd, opts.base ?? '', ...names], timeoutMs, onLine);
     const made = parseWorktreeOutput(out, opts.base);
     const p = toHost(made.path);
     return { path: p, branch: made.branch, cwd: joinPrefix(p, made.prefix) };
 }
 
-function runFile(file: string, args: string[], timeoutMs: number): Promise<string> {
+function runFile(file: string, args: string[], timeoutMs: number, onLine?: (line: string) => void): Promise<string> {
     return new Promise((resolve, reject) => {
-        execFile(file, args, { timeout: timeoutMs, windowsHide: true, maxBuffer: 1 << 20 }, (err, stdout) => {
+        const child = execFile(file, args, { timeout: timeoutMs, windowsHide: true, maxBuffer: 1 << 20 }, (err, stdout) => {
             if (err && !stdout) reject(new WorktreeError('git_failed', `git couldn’t make the worktree: ${err.message}`));
             else resolve(String(stdout));
         });
+        if (onLine && child.stdout) {
+            let held = '';
+            child.stdout.on('data', (chunk: Buffer | string) => {
+                held += String(chunk);
+                let nl: number;
+                while ((nl = held.indexOf('\n')) >= 0) {
+                    onLine(held.slice(0, nl));
+                    held = held.slice(nl + 1);
+                }
+            });
+        }
     });
 }
 

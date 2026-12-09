@@ -118,16 +118,40 @@ func hdNewTabFake(t *testing.T, h *hdNewTabHost) string {
 			id, _ := body.Params["pane_id"].(string)
 			switch body.Method {
 			case "tab.create":
-				if body.Params["worktree"] == true {
+				if wt := body.Params["worktree"]; wt == true || wt != nil {
 					h.mu.Lock()
 					d, fail := h.wtDelay, h.wtFail
 					h.wtFail = ""
+					conns := make([]*websocket.Conn, 0, len(h.conns))
+					for c := range h.conns {
+						conns = append(conns, c)
+					}
 					h.mu.Unlock()
-					time.Sleep(d)
+					// The steps, spread over the wait, to whoever asked under an id.
+					progress, _ := wt.(map[string]any)["progress"].(string)
+					say := func(step, detail string) {
+						if progress == "" {
+							return
+						}
+						b, _ := json.Marshal(map[string]any{"type": "worktree_progress", "id": progress, "step": step, "detail": detail})
+						for _, c := range conns {
+							_ = c.Write(context.Background(), websocket.MessageText, b)
+						}
+					}
+					steps := [][2]string{{"repo", "alma"}, {"fetch", "origin"}, {"base", "origin/main"}, {"dir", "~/alma/worktrees/alma/brave-otter"}, {"branch", "brave-otter"}}
+					if fail != "" {
+						steps = steps[:4]
+					}
+					for _, st := range steps {
+						say(st[0], st[1])
+						time.Sleep(d / time.Duration(len(steps)))
+					}
 					if fail != "" {
 						js(w, map[string]any{"error": map[string]any{"message": fail}})
 						return
 					}
+					say("open", "brave-otter")
+					time.Sleep(d/6 + 400*time.Millisecond)
 				}
 				h.mu.Lock()
 				h.shell = true

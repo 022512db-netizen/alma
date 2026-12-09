@@ -8,6 +8,7 @@ package app
 // menu and the ⌘N picker; the base branch in the workspace's Worktree…
 
 import (
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -157,6 +158,15 @@ type hdsCreating struct {
 	cwd      string
 	busy     bool
 	err      string
+	// log is what the computer said it is doing, oldest first.
+	log []hdsWtLine
+}
+
+// hdsWtLine is a step in the creating page's log; shown once it has
+// played its entry.
+type hdsWtLine struct {
+	herdr.WorktreeStep
+	shown bool
 }
 
 func hdsCreatingID() string {
@@ -167,9 +177,19 @@ func hdsCreatingID() string {
 // its page takes cr's place, if cr's is still the one shown.
 func (a *App) hdsCreate(cr *hdsCreating, worktree bool) {
 	s := &a.hds
-	cr.busy, cr.err = true, ""
+	cr.busy, cr.err, cr.log = true, "", nil
+	onStep := func(st herdr.WorktreeStep) {
+		a.update(func() {
+			if cr.busy && len(cr.log) < 12 {
+				cr.log = append(cr.log, hdsWtLine{WorktreeStep: st})
+			}
+		})
+	}
+	if !worktree {
+		onStep = nil
+	}
 	go func() {
-		id, err := cr.store.NewAgentTab(a.ctx, cr.ws, cr.cwd, cr.agent, worktree)
+		id, err := cr.store.NewAgentTabSteps(a.ctx, cr.ws, cr.cwd, cr.agent, worktree, onStep)
 		a.update(func() {
 			cr.busy = false
 			mine := s.creating == cr
@@ -222,6 +242,7 @@ func (a *App) hdsCreatingPage(c *ui.Context, p *theme.Palette, sel hdsSel, cr *h
 				}
 				ui.Text(c, from).MaxWidth(320).FontSize(12.5).LineHeight(1.4).TextColor(p.MutedForeground).TextAlign(ui.Center).MaxLines(1).Ellipsis("…")
 				hdsCreatingBar(c, p)
+				hdsCreatingLog(c, p, cr)
 				return
 			}
 			ui.Icon(c, apIAlertCircle).Size(19.5, 19.5).TextColor(p.Destructive)
@@ -238,6 +259,88 @@ func (a *App) hdsCreatingPage(c *ui.Context, p *theme.Palette, sel hdsSel, cr *h
 		})
 	})
 }
+
+// hdsWtLogRows is how many steps the log has room for: its height is held
+// from the start, so the page above it never moves as lines come.
+const hdsWtLogRows = 6
+
+// hdsWtStepText is a step as the log says it.
+func hdsWtStepText(st herdr.WorktreeStep) string {
+	d := st.Detail
+	switch st.Step {
+	case "repo":
+		return i18n.T("herdr.worktree.step.repo", "Checking repository {{name}}", "name", d)
+	case "fetch":
+		return i18n.T("herdr.worktree.step.fetch", "Pulling the latest from {{remote}}", "remote", d)
+	case "base":
+		return i18n.T("herdr.worktree.step.base", "Starting from {{ref}}", "ref", d)
+	case "dir":
+		return i18n.T("herdr.worktree.step.dir", "Creating folder {{path}}", "path", d)
+	case "branch":
+		return i18n.T("herdr.worktree.step.branch", "Checking out branch {{branch}}", "branch", d)
+	case "open":
+		return i18n.T("herdr.worktree.step.open", "Opening the tab")
+	}
+	return ""
+}
+
+// hdsWtLogW is the log's width: fixed, and its lines start at its left
+// edge, so the marks stand in a column and nothing moves sideways as
+// longer lines come.
+const hdsWtLogW = float32(340)
+
+// hdsCreatingLog is what the computer says it is doing, a line a step
+// under the bar: the steps done with a check, the one under way with a
+// breathing dot. Each line rises into place as it comes; the newest stay
+// when there are more than it has room for.
+func hdsCreatingLog(c *ui.Context, p *theme.Palette, cr *hdsCreating) {
+	const lh = float32(19.5)
+	lines, off := cr.log, 0
+	if len(lines) > hdsWtLogRows {
+		off = len(lines) - hdsWtLogRows
+		lines = lines[off:]
+	}
+	ui.Column(c.Key("hds-creating-log")).Margin(16.25, 0, 0, 0).Width(hdsWtLogW).Height(lh * hdsWtLogRows).AlignItems(ui.Start).Children(func() {
+		for i := range lines {
+			ln := &lines[i]
+			text := hdsWtStepText(ln.WorktreeStep)
+			if text == "" {
+				continue
+			}
+			last := i == len(lines)-1
+			row := ui.Row(c.Key(hdsWtLineKey(off + i))).Height(lh).MaxWidth(hdsWtLogW).Gap(6.5).AlignItems(ui.Center)
+			if !ln.shown {
+				row.Jump("in", 0)
+				ln.shown = true
+			}
+			v := row.AnimateWith("in", 1, 220*time.Millisecond, hdsWtEase)
+			row.Opacity(v).Translate(0, (1-v)*4)
+			row.Children(func() {
+				ui.Box(c.Key("mark")).Size(11, 11).Shrink(0).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+					if last {
+						dot := ui.Box(c.Key("dot")).Size(4, 4).Radius(2)
+						t := dot.Loop("breathe", 1400*time.Millisecond, ui.Linear)
+						a := float32(0.35 + 0.35*(1-math.Abs(float64(2*t-1))))
+						dot.Background(p.Foreground.Alpha(a))
+						return
+					}
+					ui.Icon(c, hdciCheck).Size(11, 11).TextColor(p.MutedForeground.Alpha(0.6))
+				})
+				col := p.MutedForeground.Alpha(0.6)
+				if last {
+					col = p.Foreground.Alpha(0.75)
+				}
+				ui.Text(c, text).Shrink(1).MinWidth(0).FontSize(12).LineHeight(lh / 12).TextColor(col).MaxLines(1).Ellipsis("…")
+			})
+		}
+	})
+}
+
+// hdsWtLineKey keys a log line by its place in the whole log.
+type hdsWtLineKey int
+
+// hdsWtEase is the log lines' entry: a strong ease-out.
+var hdsWtEase = ui.CubicBezier(.23, 1, .32, 1)
 
 // hdsCreatingBar is a hairline with a third of it sweeping across, at a
 // constant pace.

@@ -6422,7 +6422,15 @@
             "fromDefault": "From the default branch",
             "createFailed": "Couldn't create the worktree",
             "retry": "Try again",
-            "without": "Open without worktree"
+            "without": "Open without worktree",
+            "step": {
+                "repo": "Checking repository {{name}}",
+                "fetch": "Pulling the latest from {{remote}}",
+                "base": "Starting from {{ref}}",
+                "dir": "Creating folder {{path}}",
+                "branch": "Checking out branch {{branch}}",
+                "open": "Opening the tab"
+            }
         },
         "close": {
             "title": "Close {{name}}?",

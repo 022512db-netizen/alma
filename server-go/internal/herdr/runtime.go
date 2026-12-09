@@ -286,6 +286,7 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 		oldCall = c.Call
 	}
 	r.Router = NewCallRouter(o.DataDir, oldCall, route, r.Hub.Backends, r.Hub.CurrentSnapshot, r.Hub.Redecorate)
+	r.Router.Notify = r.Hub.Notify
 
 	r.Use = &PaneUse{Now: r.o.Now}
 	r.ClaudeDirs = &ClaudeDirs{Home: r.o.Home, EnvDir: r.o.Getenv("CLAUDE_CONFIG_DIR"), Processes: o.ClaudeProcesses, Now: r.o.Now}

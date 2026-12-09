@@ -9,6 +9,7 @@ package herdr
 // machine of hc.
 
 import (
+	"bytes"
 	"context"
 	"math"
 	"os"
@@ -288,7 +289,8 @@ func (e *WorktreeError) Error() string { return e.Message }
 // The start point is found as fetchAndGetLatestRef (gitService.ts) finds
 // it; the first name free as both a folder and a branch is taken. It
 // prints `OK\t<path>\t<branch>\t<prefix>`, prefix being where cwd is in the
-// repo, or `ERR\t<code>\t<detail>`.
+// repo, or `ERR\t<code>\t<detail>`; before that, `STEP\t<step>\t<detail>`
+// as it goes (WorktreeStep), for the page that waits on it.
 const WorktreeScript = `
 export GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=true SSH_ASKPASS=true GCM_INTERACTIVE=never
 cd "$1" 2>/dev/null || { printf 'ERR\tno_folder\t%s\n' "$1"; exit 0; }
@@ -297,6 +299,7 @@ prefix=$(git rev-parse --show-prefix 2>/dev/null)
 cd "$(git rev-parse --show-toplevel)" || exit 0
 common=$(cd "$(git rev-parse --git-common-dir)" && pwd -P)
 case "$common" in */.git) repo=$(basename "$(dirname "$common")") ;; *) repo=$(basename "$common" .git) ;; esac
+printf 'STEP\trepo\t%s\n' "$repo"
 base=$2
 shift 2
 remote=$(git remote 2>/dev/null | grep -x origin || git remote 2>/dev/null | head -n 1)
@@ -304,14 +307,21 @@ start=HEAD
 if [ "$base" = HEAD ] || [ "$base" = head ]; then
   start=HEAD
 elif [ -n "$remote" ]; then
-  git fetch --quiet "$remote" >/dev/null 2>&1 </dev/null
+  fh=$(git rev-parse --git-path FETCH_HEAD 2>/dev/null)
+  if [ -z "$fh" ] || [ -z "$(find "$fh" -mmin -1 2>/dev/null)" ]; then
+    printf 'STEP\tfetch\t%s\n' "$remote"
+    git fetch --quiet "$remote" >/dev/null 2>&1 </dev/null
+  fi
   if [ -n "$base" ]; then
     if git rev-parse --verify --quiet "refs/remotes/$remote/$base" >/dev/null; then start="$remote/$base"
     elif git rev-parse --verify --quiet "$base^{commit}" >/dev/null; then start=$base
     else printf 'ERR\tbad_base\t%s\n' "$base"; exit 0; fi
   else
-    git remote set-head "$remote" --auto >/dev/null 2>&1 </dev/null
     def=$(git symbolic-ref --quiet --short "refs/remotes/$remote/HEAD" 2>/dev/null)
+    if [ -z "$def" ]; then
+      git remote set-head "$remote" --auto >/dev/null 2>&1 </dev/null
+      def=$(git symbolic-ref --quiet --short "refs/remotes/$remote/HEAD" 2>/dev/null)
+    fi
     if [ -n "$def" ]; then start=$def
     else
       for b in main master; do
@@ -323,11 +333,16 @@ elif [ -n "$base" ]; then
   git rev-parse --verify --quiet "$base^{commit}" >/dev/null || { printf 'ERR\tbad_base\t%s\n' "$base"; exit 0; }
   start=$base
 fi
+printf 'STEP\tbase\t%s\n' "$start"
 dir="${ALMA_WORKTREES_DIR:-$HOME/alma/worktrees}/$repo"
 for name in "$@"; do
   [ -e "$dir/$name" ] && continue
   git show-ref --verify --quiet "refs/heads/$name" && continue
+  show="$dir/$name"
+  if [ -n "$HOME" ]; then case "$show" in "$HOME"/*) show="~${show#"$HOME"}" ;; esac; fi
+  printf 'STEP\tdir\t%s\n' "$show"
   mkdir -p "$dir" || { printf 'ERR\tgit_failed\tcannot make %s\n' "$dir"; exit 0; }
+  printf 'STEP\tbranch\t%s\n' "$name"
   if out=$(git worktree add --quiet -b "$name" "$dir/$name" "$start" 2>&1 </dev/null); then
     printf 'OK\t%s\t%s\t%s\n' "$dir/$name" "$name" "$prefix"
   else
@@ -353,6 +368,28 @@ func worktreeNames(n int) []string {
 		}
 	}
 	return out
+}
+
+// WorktreeStep is WorktreeStep: where making a worktree is, as the script
+// says: repo (the repository's name), fetch (the remote being fetched),
+// base (the start point), dir (the folder being made, ~ for home) and
+// branch (the new one).
+type WorktreeStep struct {
+	Step   string
+	Detail string
+}
+
+// parseWorktreeStep is parseWorktreeStep: a STEP line of the script.
+func parseWorktreeStep(line string) (WorktreeStep, bool) {
+	f := append(strings.Split(strings.TrimSuffix(line, "\r"), "\t"), "", "")
+	if f[0] != "STEP" {
+		return WorktreeStep{}, false
+	}
+	switch f[1] {
+	case "repo", "fetch", "base", "dir", "branch":
+		return WorktreeStep{Step: f[1], Detail: f[2]}, true
+	}
+	return WorktreeStep{}, false
 }
 
 // MadeWorktree is a worktree made: its checkout as the computer that opens
@@ -439,6 +476,9 @@ type MakeWorktreeOptions struct {
 	Names    []string
 	Platform string
 	Run      WorktreeRunner
+	// OnStep hears each step as the script takes it (not from another
+	// machine, whose output comes at the end).
+	OnStep func(WorktreeStep)
 }
 
 // worktreeTimeout is makeWorktree's timeoutMs.
@@ -459,6 +499,18 @@ func MakeWorktree(opts MakeWorktreeOptions) (MadeWorktree, error) {
 	}
 	cwd := opts.Cwd
 	toHost := func(p string) string { return p }
+	var onLine func(string)
+	if opts.OnStep != nil {
+		onStep := opts.OnStep
+		onLine = func(line string) {
+			if st, ok := parseWorktreeStep(line); ok {
+				func() {
+					defer func() { _ = recover() }() // a listener's trouble isn't the worktree's
+					onStep(st)
+				}()
+			}
+		}
+	}
 	run := opts.Run
 	if run == nil {
 		switch {
@@ -484,7 +536,7 @@ func MakeWorktree(opts MakeWorktreeOptions) (MadeWorktree, error) {
 				cwd = posix
 				toHost = func(p string) string { return `\\wsl.localhost\` + distro + strings.ReplaceAll(p, "/", `\`) }
 				run = func(args []string, timeout time.Duration) (string, error) {
-					return runWorktreeFile("wsl.exe", append([]string{"-d", distro, "-e", "sh", "-c", WorktreeScript, "sh"}, args...), timeout)
+					return runWorktreeFile("wsl.exe", append([]string{"-d", distro, "-e", "sh", "-c", WorktreeScript, "sh"}, args...), timeout, onLine)
 				}
 			} else {
 				sh := gitForWindowsSh()
@@ -493,12 +545,12 @@ func MakeWorktree(opts MakeWorktreeOptions) (MadeWorktree, error) {
 				}
 				toHost = windowsPathOfMsys
 				run = func(args []string, timeout time.Duration) (string, error) {
-					return runWorktreeFile(sh, append([]string{"-c", WorktreeScript, "sh"}, args...), timeout)
+					return runWorktreeFile(sh, append([]string{"-c", WorktreeScript, "sh"}, args...), timeout, onLine)
 				}
 			}
 		default:
 			run = func(args []string, timeout time.Duration) (string, error) {
-				return runWorktreeFile("sh", append([]string{"-c", WorktreeScript, "sh"}, args...), timeout)
+				return runWorktreeFile("sh", append([]string{"-c", WorktreeScript, "sh"}, args...), timeout, onLine)
 			}
 		}
 	}
@@ -522,13 +574,22 @@ func MakeWorktree(opts MakeWorktreeOptions) (MadeWorktree, error) {
 const worktreeMaxBuffer = 1 << 20
 
 // runWorktreeFile is runFile: stdout, even of a run that failed; an error
-// only when it wrote nothing.
-func runWorktreeFile(file string, args []string, timeout time.Duration) (string, error) {
+// only when it wrote nothing. onLine, when set, hears each line as it comes.
+func runWorktreeFile(file string, args []string, timeout time.Duration, onLine func(string)) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, file, args...)
 	worktreeProcAttr(cmd)
-	out, err := cmd.Output()
+	var out []byte
+	var err error
+	if onLine == nil {
+		out, err = cmd.Output()
+	} else {
+		w := &lineTee{onLine: onLine}
+		cmd.Stdout = w
+		err = cmd.Run()
+		out = w.all
+	}
 	if len(out) > worktreeMaxBuffer {
 		out = out[:worktreeMaxBuffer]
 	}
@@ -539,6 +600,27 @@ func runWorktreeFile(file string, args []string, timeout time.Duration) (string,
 		return "", &WorktreeError{"git_failed", "git couldn’t make the worktree: " + err.Error()}
 	}
 	return jsonx.DecodeUTF8(out), nil
+}
+
+// lineTee keeps what is written and hands on each whole line.
+type lineTee struct {
+	all    []byte
+	held   []byte
+	onLine func(string)
+}
+
+func (t *lineTee) Write(p []byte) (int, error) {
+	t.all = append(t.all, p...)
+	t.held = append(t.held, p...)
+	for {
+		i := bytes.IndexByte(t.held, '\n')
+		if i < 0 {
+			break
+		}
+		t.onLine(string(t.held[:i]))
+		t.held = t.held[i+1:]
+	}
+	return len(p), nil
 }
 
 var (

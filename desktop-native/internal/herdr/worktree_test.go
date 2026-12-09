@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -121,4 +122,44 @@ func TestWorktreeSetting(t *testing.T) {
 	if _, ok := p1["worktree"]; ok {
 		t.Fatalf("rpc 1 asked for a worktree: %v", rpcs[1])
 	}
+}
+
+// A tab asked for with steps sends a progress id; the steps the host's
+// Alma sends under it reach that caller alone, and only while it waits.
+func TestNewAgentTabSteps(t *testing.T) {
+	var s *Store
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/herdr/rpc", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Params struct {
+				Worktree map[string]any `json:"worktree"`
+			} `json:"params"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		id, _ := body.Params.Worktree["progress"].(string)
+		if !strings.HasPrefix(id, "wt-") {
+			t.Errorf("worktree %v", body.Params.Worktree)
+		}
+		// As /ws/herdr would bring them, while the call waits.
+		s.apply(map[string]any{"type": "worktree_progress", "id": "someone-else", "step": "repo", "detail": "x"})
+		s.apply(map[string]any{"type": "worktree_progress", "id": id, "step": "fetch", "detail": "origin"})
+		s.apply(map[string]any{"type": "worktree_progress", "id": id, "step": "dir", "detail": "~/alma/worktrees/app/calm-fox"})
+		_ = json.NewEncoder(w).Encode(map[string]any{"result": map[string]any{"root_pane": map[string]any{"pane_id": "p1"}}})
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	s = NewStore(BackendFor(LocalHostID, srv.URL, ""))
+	var heard []WorktreeStep
+	id, err := s.NewAgentTabSteps(context.Background(), Workspace{ID: "w1"}, "/r/app", "", true, func(st WorktreeStep) { heard = append(heard, st) })
+	if err != nil || id != "p1" {
+		t.Fatalf("id %q err %v", id, err)
+	}
+	if len(heard) != 2 || heard[0] != (WorktreeStep{"fetch", "origin"}) || heard[1].Step != "dir" {
+		t.Fatalf("heard %+v", heard)
+	}
+	if len(s.worktreeSteps) != 0 {
+		t.Fatalf("still listening: %v", s.worktreeSteps)
+	}
+	// Late news finds nobody.
+	s.apply(map[string]any{"type": "worktree_progress", "id": "wt-gone", "step": "open"})
 }

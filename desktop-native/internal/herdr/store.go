@@ -349,6 +349,17 @@ type Store struct {
 	conn   *websocket.Conn
 	// agentsAsk counts asks for the installed agents (loadAgentsIn).
 	agentsAsk int
+	// worktreeSteps hears the steps of the worktrees being made for this
+	// app, by the id each was asked for under (NewAgentTabSteps).
+	worktreeSteps map[string]func(WorktreeStep)
+}
+
+// WorktreeStep is where making a worktree is, as the host's Alma says over
+// /ws/herdr (electron/herdr/worktree.ts): Step is repo (Detail: the
+// repository's name), fetch (the remote), base (the start point), dir (the
+// folder, ~ for home), branch (the new one) or open (the tab is opening).
+type WorktreeStep struct {
+	Step, Detail string
 }
 
 // NewStore returns a stopped store for b.
@@ -638,6 +649,16 @@ func (s *Store) apply(j map[string]any) {
 		if m, ok := parseMoved(j); ok {
 			s.takeMoved(m)
 		}
+	case "worktree_progress":
+		id, _ := j["id"].(string)
+		step, _ := j["step"].(string)
+		detail, _ := j["detail"].(string)
+		s.mu.Lock()
+		fn := s.worktreeSteps[id]
+		s.mu.Unlock()
+		if fn != nil && step != "" {
+			fn(WorktreeStep{Step: step, Detail: detail})
+		}
 	default:
 		// Status changes reach the user through the snapshot.
 		if !s.State().Connected {
@@ -920,12 +941,33 @@ func (s *Store) failRestart(id, msg string) {
 // the hub's read missed it, and waiting for that kept the page the person
 // was on up for seconds (Discord: smithereens).
 func (s *Store) NewAgentTab(ctx context.Context, ws Workspace, cwd string, agent AgentKind, worktree bool) (string, error) {
+	return s.NewAgentTabSteps(ctx, ws, cwd, agent, worktree, nil)
+}
+
+// NewAgentTabSteps is NewAgentTab, with onStep hearing each step of making
+// the worktree as the host's Alma takes it (an older one says nothing).
+func (s *Store) NewAgentTabSteps(ctx context.Context, ws Workspace, cwd string, agent AgentKind, worktree bool, onStep func(WorktreeStep)) (string, error) {
 	params := map[string]any{"workspace_id": ws.ID, "focus": false}
 	if cwd != "" {
 		params["cwd"] = cwd
 	}
 	if worktree {
 		params["worktree"] = true // the computer's Alma makes it (electron/herdr/worktree.ts)
+		if onStep != nil {
+			id := "wt-" + randHex8() + randHex8()
+			params["worktree"] = map[string]any{"progress": id}
+			s.mu.Lock()
+			if s.worktreeSteps == nil {
+				s.worktreeSteps = map[string]func(WorktreeStep){}
+			}
+			s.worktreeSteps[id] = onStep
+			s.mu.Unlock()
+			defer func() {
+				s.mu.Lock()
+				delete(s.worktreeSteps, id)
+				s.mu.Unlock()
+			}()
+		}
 	}
 	res, err := s.RPC(ctx, "tab.create", params)
 	if err != nil {

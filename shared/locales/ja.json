@@ -6358,7 +6358,15 @@
             "fromDefault": "デフォルトブランチから",
             "createFailed": "ワークツリーを作成できませんでした",
             "retry": "再試行",
-            "without": "ワークツリーなしで開く"
+            "without": "ワークツリーなしで開く",
+            "step": {
+                "repo": "リポジトリ {{name}} を確認中",
+                "fetch": "{{remote}} から最新のコードを取得中",
+                "base": "{{ref}} から作成",
+                "dir": "フォルダ {{path}} を作成中",
+                "branch": "ブランチ {{branch}} をチェックアウト中",
+                "open": "タブを開いています"
+            }
         },
         "close": {
             "title": "{{name}} を閉じますか？",

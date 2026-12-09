@@ -108,6 +108,16 @@ func TestE2EHdWorktree(t *testing.T) {
 		t.Fatalf("route %q, creating %+v", a.cvRoute(), a.hds.creating)
 	}
 	shot(t, tt, "hdwt-creating")
+	// The computer's steps come in under the bar, a line each.
+	e.wait(t, "the fetch step", func() bool { return tt.HasText("Pulling the latest from origin") })
+	e.idle(150 * time.Millisecond)
+	shot(t, tt, "hdwt-creating-fetch")
+	e.wait(t, "the folder step", func() bool { return tt.HasText("Creating folder ~/alma/worktrees/alma/brave-otter") })
+	e.idle(300 * time.Millisecond)
+	if !tt.HasText("Checking repository alma") || !tt.HasText("Starting from origin/main") {
+		t.Fatalf("earlier steps gone; texts: %s", strings.Join(tt.Texts(), " | "))
+	}
+	shot(t, tt, "hdwt-creating-log")
 	e.wait(t, "the failure", func() bool { return tt.HasText("Couldn't create the worktree") })
 	e.idle(200 * time.Millisecond)
 	shot(t, tt, "hdwt-failed")
@@ -118,6 +128,12 @@ func TestE2EHdWorktree(t *testing.T) {
 	if !tt.HasText("Creating worktree…") {
 		t.Fatalf("no creating page on retry; texts: %s", strings.Join(tt.Texts(), " | "))
 	}
+	if tt.HasText("Creating folder ~/alma/worktrees/alma/brave-otter") {
+		t.Errorf("the failed try's log stayed on the retry")
+	}
+	e.wait(t, "the opening step", func() bool { return tt.HasText("Opening the tab") })
+	e.idle(250 * time.Millisecond)
+	shot(t, tt, "hdwt-creating-open")
 	e.wait(t, "the new tab's page", func() bool {
 		return a.hds.creating == nil && a.cvRoute() == herdr.PaneRoute(herdr.LocalHostID, "p9")
 	})
@@ -126,7 +142,9 @@ func TestE2EHdWorktree(t *testing.T) {
 		defer h.mu.Unlock()
 		for i, m := range h.method {
 			if m == "tab.create" {
-				return h.params[i]["worktree"] == true && h.params[i]["workspace_id"] == "w1"
+				wt, _ := h.params[i]["worktree"].(map[string]any)
+				id, _ := wt["progress"].(string)
+				return strings.HasPrefix(id, "wt-") && h.params[i]["workspace_id"] == "w1"
 			}
 		}
 		return false
