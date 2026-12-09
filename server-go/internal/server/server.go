@@ -31,6 +31,8 @@ import (
 	"github.com/coder/websocket"
 	"github.com/yetone/alma/server-go/ai/provider"
 	"github.com/yetone/alma/server-go/internal/acphost"
+	"github.com/yetone/alma/server-go/internal/acproutes"
+	"github.com/yetone/alma/server-go/internal/acpsession"
 	"github.com/yetone/alma/server-go/internal/activity"
 	"github.com/yetone/alma/server-go/internal/activity/recorder"
 	"github.com/yetone/alma/server-go/internal/afterturn"
@@ -1519,6 +1521,7 @@ func New(cfg Config) *Server {
 		s.ClaudeSub = claudeSvc
 	}
 	claudeSvc.Register(r)
+	(&acproutes.Service{Host: acpsession.DefaultHost()}).Register(r) // G186
 	copilotSvc := &copilot.Service{DataDir: s.cfg.DataDir, DB: s.DB}
 	if r.Enabled(copilot.Group) {
 		s.Copilot = copilotSvc

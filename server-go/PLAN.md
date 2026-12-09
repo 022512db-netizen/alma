@@ -24668,3 +24668,13 @@ the column set to the JSON list or null, the row returned and broadcast as
 workspace_updated. A path Node's path module reads differently (a rooted
 path without a drive on Windows, ~\ off Windows) and a body with a lone
 escaped surrogate go to Node.
+
+## G186: the Antigravity quota in Go
+
+GET /api/acp/agy-usage (agy-usage.ts) is Go's (internal/acproutes): the
+agy CLI resolved as acpsession resolves it (AGY_BIN, the official install,
+a CLI agy on the augmented PATH), `agy usage` run with that PATH and a 20s
+limit, its tab-separated rows parsed (fiveHour / weekly / the row's own
+label, clamped percent, the epoch reset left out); no rows is a 500 with
+stderr's last line or execFile's message. A reset time in a form Go does not
+read as Date.parse would goes to Node.
