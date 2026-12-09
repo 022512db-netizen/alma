@@ -160,7 +160,7 @@ import type { StoredProviderModel, ChatThreadWithMessages, ChatMessage, Reasonin
 import { shouldSendVoiceSmart, textToSpeech } from './channels/tts-utils';
 import { channelReasoningEffort } from './channels/channel-effort';
 import * as sherpaTts from './tts/sherpa/engine';
-import { transcribeCloud } from './speech';
+import { testSpeechInput, transcribeCloud, type SpeechProviderSettings } from './speech';
 import { MLX_ENGINES, MLX_ENGINE_IDS, engineInstalled, engineOverride, isMlxEngineId, mlxSupported } from './tts/mlx/engines';
 import { cancelInstall, installEngine, installState, removeEngine } from './tts/mlx/install';
 import { configuredEngine, installEnv } from './tts/mlx/runtime';
@@ -9285,6 +9285,11 @@ export class APIServer {
         // Speech input through the cloud provider picked in Settings → Speech Input
         // (electron/speech): the recording as the body, ?language= (default whisper.language).
         this.app.post('/api/speech/transcribe', express.raw({ type: () => true, limit: '25mb' }), this.transcribeSpeech.bind(this));
+        this.app.post('/api/speech/test', express.json(), async (req, res) => {
+            const body = (req.body ?? {}) as { provider?: unknown; config?: unknown };
+            const config = body.config && typeof body.config === 'object' ? (body.config as SpeechProviderSettings) : undefined;
+            res.json(await testSpeechInput(body.provider, config));
+        });
         this.app.post('/api/dictation/polish', this.polishDictation.bind(this));
 
         // Bun sandbox routes

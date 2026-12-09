@@ -3096,7 +3096,9 @@
             "resource": "资源 ID",
             "auto": "自动",
             "readAloud": "朗读",
-            "tryVoice": "试听"
+            "tryVoice": "试听",
+            "testConnection": "测试连接",
+            "connected": "已连接"
         },
         "chatUi": {
             "enableStreamingSoundEffects": "启用流式音效",

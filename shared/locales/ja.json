@@ -3049,7 +3049,9 @@
             "resource": "リソース ID",
             "auto": "自動",
             "readAloud": "読み上げ",
-            "tryVoice": "試聴"
+            "tryVoice": "試聴",
+            "testConnection": "接続テスト",
+            "connected": "接続しました"
         },
         "chatUi": {
             "enableStreamingSoundEffects": "ストリーミング効果音を有効化",

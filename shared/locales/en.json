@@ -3097,7 +3097,9 @@
             "resource": "Resource ID",
             "auto": "Auto",
             "readAloud": "Read Aloud",
-            "tryVoice": "Try the Voice"
+            "tryVoice": "Try the Voice",
+            "testConnection": "Test Connection",
+            "connected": "Connected"
         },
         "chatUi": {
             "enableStreamingSoundEffects": "Enable streaming sound effects",

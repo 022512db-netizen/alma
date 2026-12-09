@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"math"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -62,6 +63,10 @@ type whisperState struct {
 	// poll from before it must not put the row back to Download (or an
 	// old failure).
 	pending map[string]bool
+	// The cloud provider's Test connection: running, and what it answered.
+	testBusy bool
+	testOK   bool
+	testMsg  string
 }
 
 func (a *App) settingsWhisper(c *ui.Context, p *theme.Palette) {
@@ -126,6 +131,9 @@ func (a *App) settingsWhisper(c *ui.Context, p *theme.Palette) {
 				}}))
 			if sp, ok := speechProviderByID(provider); ok {
 				s.speechKeyRows(c, p, sp, "settings-whisper-key")
+				if s.speechKeyReady(sp.id) {
+					a.speechInputTestRow(c, p, st, sp)
+				}
 			} else {
 				s.whisperModelRow(c, p, downloaded, model)
 			}
@@ -361,4 +369,51 @@ func whisperETA(sec float64) string {
 		return fmt.Sprintf("%dm %ds", int(sec/60), int(math.Round(math.Mod(sec, 60))))
 	}
 	return fmt.Sprintf("%dh %dm", int(sec/3600), int(math.Round(math.Mod(sec, 3600)/60)))
+}
+
+// speechInputTestRow sends half a second of silence through the cloud
+// provider with the keys as typed (POST /api/speech/test) and shows what
+// it answered: a key that only fails at the first dictation is found here
+// (Discord: Kong).
+func (a *App) speechInputTestRow(c *ui.Context, p *theme.Palette, st *whisperState, sp speechProvider) {
+	T := i18n.T
+	s := &a.sw
+	a2Mark(c, p, "settings-whisper-test", sRowOf(c.Key("speech-test"), p, sRowSpec{
+		title: T("settings.speechProviders.testConnection", "Test Connection"),
+		control: func() {
+			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+				switch {
+				case st.testBusy:
+				case st.testOK:
+					ui.Text(c, T("settings.speechProviders.connected", "Connected")).FontSize(12).TextColor(chEmerald)
+				case st.testMsg != "":
+					ui.Column(c).MaxWidth(320).Children(func() {
+						ui.Text(c, st.testMsg).FontSize(12).TextColor(p.Destructive)
+					})
+				}
+				if g5Button(c.Key("test"), p, g5Btn{v: g5Outline, sm: true, spin: st.testBusy}, T("settings.readAloud.test", "Test")).Clicked() && !st.testBusy {
+					client := a.client
+					if client == nil {
+						return
+					}
+					prefix := "speechProviders." + sp.id + "."
+					config := map[string]any{}
+					for _, k := range []string{"apiKey", "appId", "region", "sttModel"} {
+						if v := strings.TrimSpace(s.str(prefix + k)); v != "" {
+							config[k] = v
+						}
+					}
+					st.testBusy, st.testOK, st.testMsg = true, false, ""
+					go func() {
+						ok, msg, err := client.SpeechTest(a.ctx, sp.id, config)
+						a.update(func() {
+							st.testBusy, st.testOK, st.testMsg = false, ok, msg
+							if err != nil {
+								st.testMsg = err.Error()
+							}
+						})
+					}()
+				}
+			})
+		}}))
 }

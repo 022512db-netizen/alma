@@ -69,10 +69,13 @@ enum DictationEngine: String, CaseIterable, Identifiable {
 
 struct VoiceInputSettings: View {
     @AppStorage(DictationEngine.defaultsKey) private var raw = DictationEngine.alma.rawValue
+    @State private var apiKey = ""
     @State private var appID = ""
     @State private var accessToken = ""
     @State private var resourceID = ""
     @State private var removing: ASRModel?
+    @State private var testing = false
+    @State private var testResult: Result<String, NSError>?
     private var downloads = ASRDownloads.shared
     private var selected: DictationEngine { DictationEngine(rawValue: raw) ?? .alma }
 
@@ -126,6 +129,13 @@ struct VoiceInputSettings: View {
 
             if selected == .doubao {
                 Section {
+                    SecureField("API Key", text: $apiKey)
+                } header: {
+                    Text("Volcengine Keys")
+                } footer: {
+                    Text("The new Doubao Speech console gives one API Key. The old console gives an App ID and Access Token instead.")
+                }
+                Section {
                     TextField("App ID", text: $appID)
                         .textContentType(.username)
                         .autocorrectionDisabled()
@@ -135,10 +145,32 @@ struct VoiceInputSettings: View {
                         .autocorrectionDisabled()
                         .textInputAutocapitalization(.never)
                         .font(.callout.monospaced())
-                } header: {
-                    Text("Volcengine Keys")
                 } footer: {
                     Text("From the Volcengine console → Doubao Speech → Streaming Speech Recognition (big model). Keys stay in this device's Keychain; audio goes to Volcengine while you dictate.")
+                }
+                Section {
+                    Button {
+                        Task { await testKeys() }
+                    } label: {
+                        HStack {
+                            Text("Test Connection")
+                            Spacer()
+                            if testing { ProgressView() }
+                        }
+                    }
+                    .disabled(testing || DoubaoKeys.load() == nil)
+                    switch testResult {
+                    case .success(let resource)?:
+                        Label(String(localized: "Connected (\(resource))"), systemImage: "checkmark.circle")
+                            .font(.footnote)
+                            .foregroundStyle(Theme.Text.secondary)
+                    case .failure(let error)?:
+                        Text(error.localizedDescription)
+                            .font(.footnote)
+                            .foregroundStyle(Theme.Text.destructive)
+                    case nil:
+                        EmptyView()
+                    }
                 }
             }
         }
@@ -150,12 +182,14 @@ struct VoiceInputSettings: View {
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             let keys = DoubaoKeys.load()
+            apiKey = keys?.apiKey ?? ""
             appID = keys?.appID ?? ""
             accessToken = keys?.accessToken ?? ""
             resourceID = keys.map { $0.resourceID == DoubaoKeys.defaultResource ? "" : $0.resourceID } ?? ""
         }
-        .onChange(of: appID) { saveKeys() }
-        .onChange(of: accessToken) { saveKeys() }
+        .onChange(of: apiKey) { saveKeys(); testResult = nil }
+        .onChange(of: appID) { saveKeys(); testResult = nil }
+        .onChange(of: accessToken) { saveKeys(); testResult = nil }
         .onChange(of: resourceID) { saveKeys() }
         .confirmationDialog("Remove the \(removing?.title ?? "") model?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible, presenting: removing) { m in
             Button("Remove", role: .destructive) {
@@ -197,6 +231,21 @@ struct VoiceInputSettings: View {
     }
 
     private func saveKeys() {
-        DoubaoKeys.save(appID: appID, accessToken: accessToken, resourceID: resourceID)
+        DoubaoKeys.save(apiKey: apiKey, appID: appID, accessToken: accessToken, resourceID: resourceID)
+    }
+
+    /// Connects with the keys as typed; a blank Resource ID tries 1.0 and
+    /// 2.0 and keeps the one the keys open.
+    private func testKeys() async {
+        guard let keys = DoubaoKeys.load() else { return }
+        let typed = !resourceID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        testing = true
+        let result = await DoubaoPipe.test(keys, resourceTyped: typed)
+        testing = false
+        if case .success(let resource) = result, !typed, resource != DoubaoKeys.defaultResource {
+            resourceID = resource
+        }
+        testResult = result
+        if case .success = result { Haptics.notify(.success) } else { Haptics.notify(.error) }
     }
 }

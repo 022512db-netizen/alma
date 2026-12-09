@@ -1454,3 +1454,8 @@
 "Expand All Projects" = "展开所有项目";
 "Collapse All" = "全部收起";
 "Expand All" = "全部展开";
+"The new Doubao Speech console gives one API Key. The old console gives an App ID and Access Token instead." = "新版豆包语音控制台只给一个 API Key；旧版控制台给的是 App ID 和 Access Token。";
+"Test Connection" = "测试连接";
+"Testing…" = "正在测试…";
+"Connected (%@)" = "已连接（%@）";
+"Doubao refused the connection." = "豆包拒绝了连接。";

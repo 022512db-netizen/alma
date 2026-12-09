@@ -20,7 +20,7 @@ import { deepgramSynthesize, deepgramTranscribe, DEEPGRAM_TTS_MAX_CHARS } from '
 import { doubaoSynthesize, doubaoTranscribe, DOUBAO_TTS_MAX_CHARS } from './doubao';
 import { sonioxSynthesize, sonioxTranscribe, SONIOX_TTS_MAX_CHARS } from './soniox';
 import { primaryLanguage, type FetchFn, type SttResult } from './types';
-import { concatWavs } from './wav';
+import { concatWavs, pcm16ToWav } from './wav';
 
 export type { SttResult } from './types';
 
@@ -154,6 +154,35 @@ export async function transcribeCloud(audio: Buffer, opts: TranscribeOptions, de
             break;
     }
     return { text: out.text, language: primaryLanguage(out.language) };
+}
+
+export type SpeechTestResult = { ok: true } | { ok: false; error: string };
+
+/**
+ * Settings' Test connection for speech input: half a second of silence
+ * through the provider, with the keys as typed (config) or as saved. A
+ * silent answer is a pass; anything the provider refuses comes back as its
+ * error. A Doubao refusal names the service its key must have opened,
+ * which differs from the streaming one the phones use (Discord: Kong).
+ */
+export async function testSpeechInput(provider: unknown, config: SpeechProviderSettings | undefined, deps: SpeechDeps = {}): Promise<SpeechTestResult> {
+    const saved = await settingsOf(deps);
+    const id = isSpeechProviderId(provider) ? provider : saved?.whisper?.provider;
+    if (!isSpeechProviderId(id)) return { ok: false, error: 'No speech provider is picked' };
+    const settings: SettingsLike = {
+        ...saved,
+        whisper: { ...saved?.whisper, provider: id },
+        speechProviders: config ? { ...saved?.speechProviders, [id]: config } : saved?.speechProviders,
+    };
+    if (!sttProviderFrom(settings)) return { ok: false, error: 'No API key' };
+    try {
+        await transcribeCloud(pcm16ToWav(Buffer.alloc(16000), 16000), { mimeType: 'audio/wav', fileName: 'test.wav', language: null }, { ...deps, settings: () => settings });
+        return { ok: true };
+    } catch (e) {
+        let error = e instanceof Error ? e.message : String(e);
+        if (id === 'doubao') error += ' (Doubao speech input uses Volcengine 录音文件识别极速版, resource volc.bigasr.auc_turbo: open it for this key in the console)';
+        return { ok: false, error };
+    }
 }
 
 /** The audio type of a voice file by its extension (chat voice notes are mostly ogg/opus). */

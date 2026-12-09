@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { audioMimeType, cloudTtsReady, splitForProvider, sttProviderFrom, synthesizeCloudWav, transcribeCloud, ttsProviderFrom } from './index';
+import { audioMimeType, cloudTtsReady, splitForProvider, sttProviderFrom, synthesizeCloudWav, testSpeechInput, transcribeCloud, ttsProviderFrom } from './index';
 import { concatWavs, parseWav, pcm16ToWav } from './wav';
 import { bodyJson, jsonReply, mockFetch, wavFixture } from './testutil';
 
@@ -120,5 +120,29 @@ describe('helpers', () => {
         const b = pcm16ToWav(Buffer.from([2, 0, 3, 0]), 24000);
         expect(parseWav(concatWavs([a, b])).data).toEqual(Buffer.from([1, 0, 2, 0, 3, 0]));
         expect(() => concatWavs([a, pcm16ToWav(Buffer.from([1, 0]), 16000)])).toThrow(/differ/);
+    });
+});
+
+describe('testSpeechInput', () => {
+    it('passes on a silent answer, with the keys as typed over the saved ones', async () => {
+        const f = mockFetch([new Response('{}', { status: 200, headers: { 'X-Api-Status-Code': '20000003' } })]);
+        const saved = () => ({ whisper: { provider: 'local' }, speechProviders: { doubao: { apiKey: 'old' } } });
+        expect(await testSpeechInput('doubao', { apiKey: 'new-key' }, { settings: saved, fetch: f })).toEqual({ ok: true });
+        expect(f.calls[0].headers['x-api-key']).toBe('new-key');
+        expect(parseWav(f.calls[0].body ? Buffer.from(JSON.parse(String(f.calls[0].body)).audio.data, 'base64') : Buffer.alloc(0)).sampleRate).toBe(16000);
+    });
+
+    it("answers the provider's refusal, and for Doubao the service its key needs", async () => {
+        const f = mockFetch([new Response('requested resource not granted', { status: 403 })]);
+        const out = await testSpeechInput('doubao', { apiKey: 'k' }, { settings: () => null, fetch: f });
+        expect(out.ok).toBe(false);
+        expect(!out.ok && out.error).toMatch(/403[\s\S]*volc\.bigasr\.auc_turbo/);
+    });
+
+    it('needs a provider and a key', async () => {
+        const f = mockFetch([]);
+        expect((await testSpeechInput(undefined, undefined, { settings: () => ({ whisper: { provider: 'local' } }), fetch: f })).ok).toBe(false);
+        expect((await testSpeechInput('deepgram', { apiKey: ' ' }, { settings: () => null, fetch: f })).ok).toBe(false);
+        expect(f.calls).toHaveLength(0);
     });
 });

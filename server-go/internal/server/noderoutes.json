@@ -648,6 +648,7 @@
 {"method":"PUT","path":"/api/skills/:id"},
 {"method":"POST","path":"/api/skills/refresh"},
 {"method":"POST","path":"/api/speech/transcribe"},
+{"method":"POST","path":"/api/speech/test"},
 {"method":"POST","path":"/api/dictation/polish"},
 {"method":"GET","path":"/api/support/exports/:kind"},
 {"method":"POST","path":"/api/support/session"},

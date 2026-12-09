@@ -24,6 +24,8 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import me.yetone.alma.artifacts.DoubaoKeys
+import me.yetone.alma.artifacts.DoubaoPipe
+import kotlinx.coroutines.launch
 import me.yetone.alma.artifacts.ASRDownloads
 import me.yetone.alma.artifacts.ASRModel
 import me.yetone.alma.design.*
@@ -103,6 +105,7 @@ enum class DictationEngine(val raw: String) {
 @Composable
 fun VoiceInputSettings() {
     val selected = DictationEngine.current
+    var apiKey by remember { mutableStateOf(DoubaoKeys.apiKey()) }
     var appID by remember { mutableStateOf(DoubaoKeys.appID()) }
     var accessToken by remember { mutableStateOf(DoubaoKeys.accessToken()) }
     var resourceID by remember {
@@ -112,6 +115,9 @@ fun VoiceInputSettings() {
         mutableStateOf(if (me.yetone.alma.support.DevFlags.env("ALMA_DEV_CONFIRM") == "remove") selected.models.firstOrNull() else null)
     }
     val nav = LocalNav.current
+    var testing by remember { mutableStateOf(false) }
+    var testResult by remember { mutableStateOf<Result<String>?>(null) }
+    val scope = rememberCoroutineScope()
 
     Box(Modifier.fillMaxSize().background(Theme.Surface.grouped)) {
         Column(
@@ -156,15 +162,52 @@ fun VoiceInputSettings() {
             if (selected == DictationEngine.Doubao) {
                 IosSection(
                     header = "Volcengine Keys",
+                    footer = "The new Doubao Speech console gives one API Key. The old console gives an App ID and Access Token instead.",
+                ) {
+                    FieldRow(apiKey, "API Key", secure = true, separator = false) { apiKey = it; testResult = null; DoubaoKeys.setApiKey(it) }
+                }
+                IosSection(
                     footer = "From the Volcengine console → Doubao Speech → Streaming Speech Recognition (big model). " +
                         "Keys stay on this device, encrypted; audio goes to Volcengine while you dictate.",
                 ) {
-                    FieldRow(appID, "App ID") { appID = it; DoubaoKeys.setAppID(it) }
-                    FieldRow(accessToken, "Access Token", secure = true) { accessToken = it; DoubaoKeys.setAccessToken(it) }
+                    FieldRow(appID, "App ID") { appID = it; testResult = null; DoubaoKeys.setAppID(it) }
+                    FieldRow(accessToken, "Access Token", secure = true) { accessToken = it; testResult = null; DoubaoKeys.setAccessToken(it) }
                     FieldRow(
                         resourceID, DoubaoKeys.defaultResource,
                         style = IosFont.callout.monospaced, separator = false,
-                    ) { resourceID = it; DoubaoKeys.setResourceID(it) }
+                    ) { resourceID = it; testResult = null; DoubaoKeys.setResourceID(it) }
+                }
+                IosSection {
+                    val keys = DoubaoKeys.load()
+                    ButtonRow(
+                        if (testing) "Testing…" else "Test Connection",
+                        color = if (testing || keys == null) Sys.tertiaryLabel else Theme.accent,
+                        separator = testResult != null,
+                    ) {
+                        if (testing || keys == null) return@ButtonRow
+                        val typed = resourceID.isNotBlank()
+                        testing = true
+                        scope.launch {
+                            val result = DoubaoPipe.test(keys, typed)
+                            testing = false
+                            // A blank Resource ID keeps the one the keys open.
+                            result.getOrNull()?.let { r ->
+                                if (!typed && r != DoubaoKeys.defaultResource) { resourceID = r; DoubaoKeys.setResourceID(r) }
+                            }
+                            testResult = result
+                            Haptics.selection()
+                        }
+                    }
+                    testResult?.let { r ->
+                        IosRow(separator = false) {
+                            val ok = r.getOrNull()
+                            T(
+                                if (ok != null) "Connected ($ok)" else (r.exceptionOrNull()?.message ?: "Doubao refused the connection."),
+                                IosFont.footnote, if (ok != null) Theme.Text.secondary else Theme.Text.destructive,
+                                Modifier.weight(1f),
+                            )
+                        }
+                    }
                 }
             }
         }

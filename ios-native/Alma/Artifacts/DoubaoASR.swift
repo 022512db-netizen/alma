@@ -7,32 +7,60 @@
 import AVFoundation
 import Foundation
 
-/// The reader's Volcengine credentials, in the Keychain.
+/// The reader's Volcengine credentials, in the Keychain: the new console's
+/// single API key, or the old console's App ID + Access Token.
 struct DoubaoKeys: Sendable {
+    var apiKey: String
     var appID: String
     var accessToken: String
     var resourceID: String
 
     static let defaultResource = "volc.bigasr.sauc.duration"
+    /// What a blank Resource ID tries when tested: model 1.0 then 2.0, by
+    /// the hour then by concurrency. A key opened for 2.0 only is refused
+    /// the 1.0 default (Discord: Kong).
+    static let knownResources = [
+        "volc.bigasr.sauc.duration", "volc.seedasr.sauc.duration",
+        "volc.bigasr.sauc.concurrent", "volc.seedasr.sauc.concurrent",
+    ]
 
+    private static let apiKeyKey = "doubao.apiKey"
     private static let appIDKey = "doubao.appID"
     private static let tokenKey = "doubao.accessToken"
     private static let resourceKey = "doubao.resourceID"
 
     static func load() -> DoubaoKeys? {
-        guard let id = Keychain.get(appIDKey), !id.isEmpty,
-              let token = Keychain.get(tokenKey), !token.isEmpty else { return nil }
+        let key = Keychain.get(apiKeyKey) ?? ""
+        let id = Keychain.get(appIDKey) ?? ""
+        let token = Keychain.get(tokenKey) ?? ""
+        guard !key.isEmpty || (!id.isEmpty && !token.isEmpty) else { return nil }
         let resource = Keychain.get(resourceKey).flatMap { $0.isEmpty ? nil : $0 } ?? defaultResource
-        return DoubaoKeys(appID: id, accessToken: token, resourceID: resource)
+        return DoubaoKeys(apiKey: key, appID: id, accessToken: token, resourceID: resource)
     }
 
-    static func save(appID: String, accessToken: String, resourceID: String) {
-        let id = appID.trimmingCharacters(in: .whitespacesAndNewlines)
-        let token = accessToken.trimmingCharacters(in: .whitespacesAndNewlines)
+    static func save(apiKey: String, appID: String, accessToken: String, resourceID: String) {
+        func put(_ value: String, _ key: String) {
+            let v = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            if v.isEmpty { Keychain.remove(key) } else { try? Keychain.set(v, for: key) }
+        }
+        put(apiKey, apiKeyKey)
+        put(appID, appIDKey)
+        put(accessToken, tokenKey)
         let resource = resourceID.trimmingCharacters(in: .whitespacesAndNewlines)
-        if id.isEmpty { Keychain.remove(appIDKey) } else { try? Keychain.set(id, for: appIDKey) }
-        if token.isEmpty { Keychain.remove(tokenKey) } else { try? Keychain.set(token, for: tokenKey) }
-        if resource.isEmpty || resource == defaultResource { Keychain.remove(resourceKey) } else { try? Keychain.set(resource, for: resourceKey) }
+        put(resource == defaultResource ? "" : resource, resourceKey)
+    }
+
+    /// The handshake headers: X-Api-Key when there is an API key, else the
+    /// App ID and Access Token.
+    func authorize(_ request: inout URLRequest, resource: String) {
+        if apiKey.isEmpty {
+            request.setValue(appID, forHTTPHeaderField: "X-Api-App-Key")
+            request.setValue(accessToken, forHTTPHeaderField: "X-Api-Access-Key")
+        } else {
+            request.setValue(apiKey, forHTTPHeaderField: "X-Api-Key")
+        }
+        request.setValue(resource, forHTTPHeaderField: "X-Api-Resource-Id")
+        request.setValue(UUID().uuidString, forHTTPHeaderField: "X-Api-Connect-Id")
     }
 }
 
@@ -58,28 +86,13 @@ final class DoubaoPipe: DictationPipe, @unchecked Sendable {
                onLevel: @escaping @Sendable (Double) -> Void,
                onError: @escaping @Sendable (String) -> Void) async throws {
         var request = URLRequest(url: Self.endpoint)
-        request.setValue(keys.appID, forHTTPHeaderField: "X-Api-App-Key")
-        request.setValue(keys.accessToken, forHTTPHeaderField: "X-Api-Access-Key")
-        request.setValue(keys.resourceID, forHTTPHeaderField: "X-Api-Resource-Id")
-        request.setValue(UUID().uuidString, forHTTPHeaderField: "X-Api-Connect-Id")
+        keys.authorize(&request, resource: keys.resourceID)
         let socket = URLSession.shared.webSocketTask(with: request)
         self.socket = socket
         socket.resume()
 
-        let setup: [String: Any] = [
-            "user": ["uid": "alma-ios"],
-            "audio": ["format": "pcm", "codec": "raw", "rate": 16000, "bits": 16, "channel": 1],
-            "request": [
-                "model_name": "bigmodel",
-                "enable_itn": true,
-                "enable_punc": true,
-                "enable_ddc": true,
-                "result_type": "full",
-            ],
-        ]
         do {
-            try await socket.send(.data(Self.frame(type: 0b0001, flags: 0, serialization: 1,
-                                                   payload: try JSONSerialization.data(withJSONObject: setup))))
+            try await socket.send(.data(Self.frame(type: 0b0001, flags: 0, serialization: 1, payload: try Self.setup())))
             // The first reply says whether the keys were taken.
             let first = try await socket.receive()
             if case .failure(let message) = handle(first, onText: onText) { throw Self.error(message) }
@@ -133,6 +146,57 @@ final class DoubaoPipe: DictationPipe, @unchecked Sendable {
                 socket.send(.data(Self.frame(type: 0b0010, flags: 0, serialization: 0, payload: p))) { _ in }
             }
         }
+    }
+
+    private static func setup() throws -> Data {
+        try JSONSerialization.data(withJSONObject: [
+            "user": ["uid": "alma-ios"],
+            "audio": ["format": "pcm", "codec": "raw", "rate": 16000, "bits": 16, "channel": 1],
+            "request": [
+                "model_name": "bigmodel",
+                "enable_itn": true,
+                "enable_punc": true,
+                "enable_ddc": true,
+                "result_type": "full",
+            ],
+        ] as [String: Any])
+    }
+
+    /// Settings' Test Connection: the handshake and the setup frame, as a
+    /// dictation starts, with no microphone. nil when Doubao took them, else
+    /// what it said.
+    static func probe(_ keys: DoubaoKeys, resource: String) async -> String? {
+        var request = URLRequest(url: endpoint, timeoutInterval: 10)
+        keys.authorize(&request, resource: resource)
+        let socket = URLSession.shared.webSocketTask(with: request)
+        socket.resume()
+        let deadline = Task {
+            try? await Task.sleep(for: .seconds(10))
+            if !Task.isCancelled { socket.cancel(with: .goingAway, reason: nil) }
+        }
+        defer {
+            deadline.cancel()
+            socket.cancel(with: .normalClosure, reason: nil)
+        }
+        do {
+            try await socket.send(.data(frame(type: 0b0001, flags: 0, serialization: 1, payload: try setup())))
+            let reply = try await socket.receive()
+            if case .failure(let message) = DoubaoPipe(keys: keys).handle(reply, onText: { _ in }) { return message }
+            return nil
+        } catch {
+            return connectError(error, socket: socket).localizedDescription
+        }
+    }
+
+    /// Tries the Resource ID as typed, or each known one when it is blank;
+    /// the first Doubao takes, else the first error.
+    static func test(_ keys: DoubaoKeys, resourceTyped: Bool) async -> Result<String, NSError> {
+        var first: String?
+        for resource in resourceTyped ? [keys.resourceID] : DoubaoKeys.knownResources {
+            guard let failure = await probe(keys, resource: resource) else { return .success(resource) }
+            if first == nil { first = failure }
+        }
+        return .failure(error(first ?? String(localized: "Doubao refused the connection.")))
     }
 
     func finish() async -> String? {
