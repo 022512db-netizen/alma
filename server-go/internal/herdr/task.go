@@ -425,6 +425,10 @@ type taskRequest struct {
 	title                       string
 	// args are the agent's command-line arguments (nil: none).
 	args []string
+	// asleep is openAsleep's noAgent: a tab with only a shell, no folder
+	// check and nothing remembered as opened (its deps have no isDir or
+	// opened).
+	asleep bool
 }
 
 type taskResult struct {
@@ -807,7 +811,7 @@ func (h *hubSession) sendTask(req taskRequest) (*taskResult, error) {
 	// another computer, with that computer's folder).
 	// A folder in WSL on Windows is named the Linux way, from a pane there
 	// or from a Mac handing a chat over to it (Discord: -。-).
-	if req.cwd != "" && !isDir(hereDir(req.cwd)) {
+	if req.cwd != "" && !req.asleep && !isDir(hereDir(req.cwd)) {
 		return nil, rpcErr("not_found", "there is no folder "+trimSlash(req.cwd)+" here")
 	}
 
@@ -882,7 +886,7 @@ func (h *hubSession) sendTask(req taskRequest) (*taskResult, error) {
 	// an error, and the workspace is still ours (task.ts's remember).
 	remembered := false
 	remember := func(id string) {
-		if ws != nil || remembered || id == "" {
+		if ws != nil || remembered || id == "" || req.asleep {
 			return
 		}
 		remembered = true
@@ -905,11 +909,14 @@ func (h *hubSession) sendTask(req taskRequest) (*taskResult, error) {
 		remember(id)
 	}
 
-	name, err := h.startAgent(pane, agent, req.args)
-	if err != nil {
-		return nil, err
+	name := ""
+	if !req.asleep {
+		var err error
+		if name, err = h.startAgent(pane, agent, req.args); err != nil {
+			return nil, err
+		}
 	}
-	if text != "" {
+	if text != "" && !req.asleep {
 		target := name
 		if target == "" {
 			target = pane

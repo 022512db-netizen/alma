@@ -126,13 +126,13 @@ func TestRuntimeSleepSweep(t *testing.T) {
 }
 
 // A session's server sweeps nothing (its herdr is another Alma's), and
-// ALMA_HERDR_SLEEP=0 turns the sweep off (the move of settled chats
-// stays).
+// ALMA_HERDR_SLEEP=0 turns the sweep off (the restore and the move of
+// settled chats stay).
 func TestRuntimeSleepIntervals(t *testing.T) {
 	for _, c := range []struct {
 		session, env string
 		want         int
-	}{{"", "", 3}, {"", "0", 1}, {"s1", "", 0}} {
+	}{{"", "", 4}, {"", "0", 2}, {"s1", "", 0}} {
 		timers := &runtimeTimers{}
 		r := NewRuntime(RuntimeOptions{
 			DataDir:         t.TempDir(),

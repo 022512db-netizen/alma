@@ -165,6 +165,12 @@ type Runtime struct {
 	// (runtime_sleep.go).
 	Sweeper *SleepSweep
 
+	// The auto-archived chats tried this run, and a restore under way
+	// (runtime_restore.go).
+	restoreMu    sync.Mutex
+	restoreTried map[string]bool
+	restoring    bool
+
 	o             RuntimeOptions
 	sharedDir     string
 	hasCore       bool
@@ -370,6 +376,7 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 		After:       r.o.After,
 	})
 	r.Sweeper = r.newSleepSweep()
+	r.restoreTried = map[string]bool{}
 	r.Installed = NewInstalledAgents(InstalledAgentsOptions{Home: r.o.Home, Getenv: r.o.Getenv, Now: func() time.Time { return time.UnixMilli(int64(r.o.Now())) }})
 	r.Ongoing = herdrtranscript.NewOngoingScan(r.o.Now)
 	r.Recaps = NewRecaps(RecapsOptions{
@@ -512,9 +519,9 @@ func every(ms float64, f func()) func() {
 }
 
 // Start joins the hub, starts it, and checks on followed chats every five
-// minutes when tasks are followed; its own herdr's server also moves
-// settled chats, sweeps idle ones and notes agents that quit. A second
-// Start does nothing.
+// minutes when tasks are followed; its own herdr's server also reopens
+// auto-archived chats asleep, moves settled chats, sweeps idle ones and
+// notes agents that quit. A second Start does nothing.
 func (r *Runtime) Start() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -528,6 +535,7 @@ func (r *Runtime) Start() {
 		r.stopTck = append(r.stopTck, r.o.Every(5*60_000, r.Follow.CheckIdle))
 	}
 	if r.o.Session == "" {
+		r.stopTck = append(r.stopTck, r.o.Every(60_000, func() { go r.RestoreAutoArchived() }))
 		r.stopTck = append(r.stopTck, r.o.Every(60_000, func() {
 			go func() {
 				r.Migration.FoldSameNamed()

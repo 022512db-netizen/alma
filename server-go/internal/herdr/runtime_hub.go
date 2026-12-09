@@ -35,6 +35,10 @@ type RuntimeHubOptions struct {
 	// connected).
 	Windows    func() (any, error)
 	ChromeOpen func(url string) (tabID any, ok bool, err error)
+
+	// direct sends the calls to herdr as they are (callDirect): one into a
+	// sleeping chat wakes nothing.
+	direct bool
 }
 
 // RuntimeHub is herdrB88ForGo on the Go runtime, as a Service's Hub.
@@ -87,7 +91,11 @@ func (r *Runtime) hubOp(o RuntimeHubOptions, op string, b *jsonx.Object) (*jsonx
 			timeout = time.Duration(ms * float64(time.Millisecond))
 		}
 		params, _ := b.Get("params")
-		result, err := r.Calls.Call(method, params, timeout)
+		call := r.Calls.Call
+		if o.direct {
+			call = r.Calls.callDirect
+		}
+		result, err := call(method, params, timeout)
 		if err != nil {
 			e := obj("rpc", false, "code", nil, "message", err.Error(), "text", "Error: "+err.Error())
 			var re *RPCError

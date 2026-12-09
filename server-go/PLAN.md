@@ -23879,3 +23879,27 @@ and Service.SweepSleep (PUT /api/herdr/archive/settings) was nil.
 Next: restoreAutoArchived (every 60 s, index.ts 2209), summarizeTurn and
 writeRecap on Go's tool model, followed tasks, Node-only routes and
 readers, then the gate defaults on.
+
+## G139: auto-archived chats reopen asleep on the Go runtime (herdr)
+
+Under the G136 gate the chats the old idle sweep archived (reason "auto")
+stayed archived: Node's restoreAutoArchived ran every minute, Go had none.
+
+- `runtime_restore.go`: `RestoreAutoArchived` (once per chat a run; waits
+  for herdr's panes and for the sweep claim; the clients hear the new
+  archived count) and `openAsleep`: a chat already open (a local pane or
+  a sleeping entry on its session) only leaves the list; otherwise
+  sendTask opens a tab with only a shell in its home workspace (a tab
+  herdr only numbered gets no title) and the sleep list gets the entry
+  for its session, asleep.
+- task.go: `taskRequest.asleep` is openAsleep's noAgent (no agent, no
+  prompt, no folder check, nothing remembered as opened).
+- runtime_hub.go: `RuntimeHubOptions.direct` sends the calls through
+  callDirect, so the restore wakes no chat (openAsleep's deps.call).
+- Start: the restore every 60 s for the own herdr's server (index.ts 721).
+- Tests: TestRuntimeRestoreAutoArchived (no-auto-archive.service.test.ts's
+  case), TestRuntimeRestoreWaits (no panes yet; a failed one stays and is
+  not retried), TestRuntimeRestoreNodeSource; the interval counts.
+
+Next: summarizeTurn and writeRecap on Go's tool model, followed tasks,
+turnAttachments, Node-only routes and readers, then the gate defaults on.
