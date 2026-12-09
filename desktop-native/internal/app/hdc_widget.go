@@ -82,7 +82,7 @@ func (a *App) hdcWidget(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, s hdcSen
 	if !ok {
 		return false
 	}
-	key := "hdc-widget:" + ps.key + ":" + s.path
+	key := "hdc-widget:" + ps.key + ":" + s.call + ":" + s.path
 	st := a.bpg()
 	in := st.inputs[key]
 	if in == nil || in.html != html || in.title != s.title {

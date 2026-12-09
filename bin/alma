@@ -993,6 +993,7 @@ Usage:
   alma preview <start|stop|status|detect>   Live preview server for the workspace
 
   alma send <photo|file|audio|video|voice> [--chat <id> | --thread <id>] <path> [caption]   Send a file to a chat or thread
+  alma send widget "/absolute/path/widget.html" [title]   In a herdr pane: a live page drawn in the user's Alma chat
   alma send text [--platform weixin|telegram|discord|feishu|lark] [--chat <id>] "<text>"   Send text as is to a channel chat (--file <path|-> for a file or stdin)
   alma chat <list|history|search>      Telegram chats Alma is in
   alma group <list|history|search|send|send-photo> ...   Telegram group chats
@@ -9087,7 +9088,7 @@ Without --squad: the squad for this folder, or the only one.`;
             process.exit(1);
         }
         if (!subcmd || (!actualFilePath && !(isVoice && voiceText))) {
-            console.error('Usage: alma send <photo|file|audio|video|voice> [--chat <chatId> | --thread <threadId>] <filePath> [caption]');
+            console.error('Usage: alma send <photo|file|audio|video|voice|widget> [--chat <chatId> | --thread <threadId>] <filePath> [caption]');
             console.error('       alma send widget "/absolute/path/widget.html" [title]   (a live page in the herdr chat)');
             console.error('       alma send text [--platform weixin|telegram|discord|feishu|lark] [--chat <chatId>] "<text>"   (the text as is)');
             console.error('       alma send voice [--thread <threadId>] --text "words to say"   (read out with your voice, GUI threads)');
@@ -9131,10 +9132,13 @@ Without --squad: the squad for this folder, or the only one.`;
                     console.error('❌ The widget is over 1 MB. Load libraries from a CDN instead of pasting them in.');
                     process.exit(1);
                 }
-                console.log(`✅ Sent ${_path.basename(abs)} to the user: their Alma chat draws it as a live widget.`);
+                // The whole path, on a line of its own: the herdr chat reads what was
+                // sent from it (hdc_filecards.go hdcSentOutput), which holds even when
+                // the command names the file through "$F", $(…) or a heredoc.
+                console.log(`✅ Sent ${abs} to the user: their Alma chat draws it as a live widget.`);
                 return;
             }
-            console.log(`✅ Sent ${_path.basename(abs)} to the user: it shows in their Alma chat as a file they can open.`);
+            console.log(`✅ Sent ${abs} to the user: it shows in their Alma chat as a file they can open.`);
             return;
         }
         if ((subcmd || '').toLowerCase() === 'widget') {

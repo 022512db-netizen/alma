@@ -7,6 +7,7 @@ package app
 
 import (
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"sync"
@@ -194,11 +195,65 @@ type hdcSent struct {
 	path   string
 	widget bool
 	title  string
+	call   string // the tool call that sent it: a file sent twice is two widgets
 }
 
-// hdcSentCalls is what a finished shell call sent, in order.
+// hdcSentCalls is what a finished shell call sent, in order: the lines
+// `alma send` printed when it has them, the command line otherwise.
+//
+// The CLI's own "✅ Sent <path> to the user: …" lines come first: a
+// command naming the file through "$F", $(pwd)/…, cd and a relative path,
+// or after a heredoc whose page has an apostrophe in it, hid the file from
+// the command line, and every widget an agent sent after its first few
+// tests said "Sent" and drew nothing (Discord/GitHub: RRR, #936).
 func hdcSentCalls(t *herdr.ToolCall) []hdcSent {
-	if t == nil || !t.Done || t.IsError || t.Name != "Bash" {
+	if t == nil || !t.Done {
+		return nil
+	}
+	fromCmd := hdcSentCmd(t)
+	if out := hdcSentOutput(t.Result); len(out) > 0 {
+		for i := range out {
+			out[i].call = t.ID
+			for _, c := range fromCmd {
+				if c.path == out[i].path && c.widget == out[i].widget {
+					out[i].title = c.title
+					break
+				}
+			}
+		}
+		return out
+	}
+	if t.IsError {
+		return nil
+	}
+	for i := range fromCmd {
+		fromCmd[i].call = t.ID
+	}
+	return fromCmd
+}
+
+// hdcSentLine is the line `alma send` prints in a herdr pane (bin/alma).
+var hdcSentLine = regexp.MustCompile(`(?m)^✅ Sent (.+) to the user: (their Alma chat draws it as a live widget|it shows in their Alma chat as a file they can open)\.\s*$`)
+
+// hdcSentOutput is what a call's output says `alma send` sent.
+func hdcSentOutput(out string) []hdcSent {
+	if !strings.Contains(out, "to the user: ") {
+		return nil
+	}
+	var sent []hdcSent
+	for _, m := range hdcSentLine.FindAllStringSubmatch(out, -1) {
+		p := strings.TrimSpace(m[1])
+		if !filepath.IsAbs(p) { // an older CLI's bare file name
+			continue
+		}
+		sent = append(sent, hdcSent{path: filepath.Clean(p), widget: strings.HasSuffix(m[2], "live widget")})
+	}
+	return sent
+}
+
+// hdcSentCmd is what a shell call's command line sends.
+func hdcSentCmd(t *herdr.ToolCall) []hdcSent {
+	if t.Name != "Bash" {
 		return nil
 	}
 	cmd, _ := t.Input["command"].(string)
