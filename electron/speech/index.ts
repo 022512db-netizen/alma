@@ -18,6 +18,7 @@ import { dominantSpeechLang } from '../tts/sherpa/text-clean';
 import { dashscopeSynthesize, dashscopeTranscribe, DASHSCOPE_TTS_MAX_CHARS } from './dashscope';
 import { deepgramSynthesize, deepgramTranscribe, DEEPGRAM_TTS_MAX_CHARS } from './deepgram';
 import { doubaoSynthesize, doubaoTranscribe, DOUBAO_TTS_MAX_CHARS } from './doubao';
+import type { DashscopeSocketOpener } from './dashscope-ws';
 import type { DoubaoSocketOpener } from './doubao-stream';
 import { sonioxSynthesize, sonioxTranscribe, SONIOX_TTS_MAX_CHARS } from './soniox';
 import { primaryLanguage, type FetchFn, type SttResult } from './types';
@@ -86,10 +87,12 @@ export function ttsProviderFrom(settings: SettingsLike): ResolvedProvider | null
 export interface SpeechDeps {
     settings?: () => SettingsLike | Promise<SettingsLike>;
     fetch?: FetchFn;
-    /** Soniox's status poll gap (tests). */
+    /** Soniox's and DashScope file transcription's status poll gap (tests). */
     pollMs?: number;
     /** Doubao's streaming WebSocket (tests). */
     doubaoOpen?: DoubaoSocketOpener;
+    /** DashScope's WebSockets (tests). */
+    dashscopeOpen?: DashscopeSocketOpener;
 }
 
 async function loadSettings(): Promise<SettingsLike> {
@@ -150,7 +153,7 @@ export async function transcribeCloud(audio: Buffer, opts: TranscribeOptions, de
             out = await sonioxTranscribe(cfg, req, fetch, { pollMs: deps.pollMs });
             break;
         case 'dashscope':
-            out = await dashscopeTranscribe(cfg, req, fetch);
+            out = await dashscopeTranscribe(cfg, req, fetch, { open: deps.dashscopeOpen, pollMs: deps.pollMs });
             break;
         case 'doubao':
             out = await doubaoTranscribe(cfg, req, fetch, { open: deps.doubaoOpen });
@@ -284,7 +287,7 @@ export async function synthesizeCloudWav(text: string, deps: SpeechDeps = {}): P
                 wavs.push(await sonioxSynthesize(p.config, part, dominantSpeechLang(part), fetch));
                 break;
             case 'dashscope':
-                wavs.push(await dashscopeSynthesize(p.config, part, fetch));
+                wavs.push(await dashscopeSynthesize(p.config, part, fetch, { open: deps.dashscopeOpen }));
                 break;
             case 'doubao':
                 wavs.push(await doubaoSynthesize(p.config, part, fetch));

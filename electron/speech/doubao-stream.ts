@@ -19,7 +19,7 @@
 
 import { randomUUID } from 'crypto';
 import { gunzipSync } from 'zlib';
-import { parseWav } from './wav';
+import { parseWav, pcm16Mono } from './wav';
 import { SpeechProviderError, type SttRequest } from './types';
 
 export const DOUBAO_STREAM_URL = 'wss://openspeech.bytedance.com/api/v3/sauc/bigmodel_nostream';
@@ -126,32 +126,6 @@ export function parseDoubaoReply(b: Buffer): DoubaoReply {
     return null;
 }
 
-/** 16-bit PCM of any rate and channel count as 16 kHz mono (channels averaged, linear interpolation). */
-function to16kMono(pcm: Buffer, rate: number, channels: number): Buffer {
-    const frames = Math.floor(pcm.length / (2 * channels));
-    const mono = new Float64Array(frames);
-    for (let f = 0; f < frames; f++) {
-        let sum = 0;
-        for (let c = 0; c < channels; c++) sum += pcm.readInt16LE((f * channels + c) * 2);
-        mono[f] = sum / channels;
-    }
-    if (rate === DOUBAO_STREAM_RATE) {
-        const out = Buffer.alloc(frames * 2);
-        for (let f = 0; f < frames; f++) out.writeInt16LE(Math.round(mono[f]), f * 2);
-        return out;
-    }
-    const n = Math.floor((frames * DOUBAO_STREAM_RATE) / rate);
-    const out = Buffer.alloc(n * 2);
-    for (let k = 0; k < n; k++) {
-        const pos = (k * rate) / DOUBAO_STREAM_RATE;
-        const a = Math.floor(pos);
-        const b = Math.min(a + 1, frames - 1);
-        const v = mono[a] + (mono[b] - mono[a]) * (pos - a);
-        out.writeInt16LE(Math.max(-32768, Math.min(32767, Math.round(v))), k * 2);
-    }
-    return out;
-}
-
 export interface DoubaoStreamAudio {
     format: 'pcm' | 'ogg' | 'mp3';
     codec: 'raw' | 'opus';
@@ -175,7 +149,7 @@ export function doubaoStreamAudio(req: SttRequest): DoubaoStreamAudio {
         if (w.audioFormat !== 1 || w.bitsPerSample !== 16) {
             throw new SpeechProviderError('Doubao', 0, `streaming recognition takes 16-bit PCM WAV, not format ${w.audioFormat} at ${w.bitsPerSample} bits`);
         }
-        return { format: 'pcm', codec: 'raw', packets: chunks(to16kMono(w.data, w.sampleRate, w.channels), DOUBAO_STREAM_PACKET) };
+        return { format: 'pcm', codec: 'raw', packets: chunks(pcm16Mono(w.data, w.sampleRate, w.channels, DOUBAO_STREAM_RATE), DOUBAO_STREAM_PACKET) };
     }
     if (mime.includes('ogg') || mime.includes('opus') || name.endsWith('.ogg') || name.endsWith('.opus') || name.endsWith('.oga')) {
         return { format: 'ogg', codec: 'opus', packets: chunks(req.audio, 16 * 1024) };

@@ -41,3 +41,54 @@ export function wavFixture(n = 8, rate = 24000): Buffer {
 }
 
 export const bodyJson = (call: Call) => JSON.parse(String(call.body));
+
+/** A stand-in WebSocket: records what is sent; reply/audio answer as the server would, a tick later. */
+export class FakeSocket {
+    sent: Array<string | Buffer> = [];
+    closed = false;
+    private handlers: Record<string, Array<(...a: never[]) => void>> = {};
+    constructor(private script: (data: string | Buffer, sock: FakeSocket) => void) {}
+    on(event: string, fn: (...a: never[]) => void) {
+        (this.handlers[event] ??= []).push(fn);
+        return this;
+    }
+    emit(event: string, ...a: unknown[]) {
+        for (const fn of this.handlers[event] ?? []) (fn as (...x: unknown[]) => void)(...a);
+    }
+    send(data: string | Buffer) {
+        this.sent.push(data);
+        this.script(data, this);
+    }
+    close() {
+        this.closed = true;
+    }
+    reply(v: unknown) {
+        setImmediate(() => this.emit('message', Buffer.from(JSON.stringify(v)), false));
+    }
+    audio(b: Buffer) {
+        setImmediate(() => this.emit('message', b, true));
+    }
+    /** The JSON messages sent. */
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the JSON a test reads into
+    get events(): any[] {
+        return this.sent.filter((d): d is string => typeof d === 'string').map(d => JSON.parse(d));
+    }
+    get binary(): Buffer[] {
+        return this.sent.filter((d): d is Buffer => Buffer.isBuffer(d));
+    }
+}
+
+/** An opener of FakeSockets running script; onOpen runs once each is open (a realtime server's session.created). */
+export function fakeSocketOpener(script: (data: string | Buffer, sock: FakeSocket) => void, onOpen?: (sock: FakeSocket) => void) {
+    const opened: Array<{ url: string; headers: Record<string, string>; sock: FakeSocket }> = [];
+    const open = async (url: string, headers: Record<string, string>) => {
+        const sock = new FakeSocket(script);
+        opened.push({ url, headers, sock });
+        setImmediate(() => {
+            sock.emit('open');
+            onOpen?.(sock);
+        });
+        return sock;
+    };
+    return Object.assign(open, { opened });
+}

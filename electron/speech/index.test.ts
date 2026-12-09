@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { audioMimeType, cloudTtsReady, splitForProvider, sttProviderFrom, synthesizeCloudWav, testSpeechInput, transcribeCloud, ttsProviderFrom } from './index';
 import { concatWavs, parseWav, pcm16ToWav } from './wav';
-import { bodyJson, jsonReply, mockFetch, wavFixture } from './testutil';
+import { bodyJson, fakeSocketOpener, jsonReply, mockFetch, wavFixture } from './testutil';
 import type { DoubaoSocket } from './doubao-stream';
 
 const audio = Buffer.from('OggS');
@@ -59,6 +59,22 @@ describe('transcribeCloud', () => {
 });
 
 describe('synthesizeCloudWav', () => {
+    it('reads with CosyVoice through the DashScope socket', async () => {
+        const dashscopeOpen = fakeSocketOpener((data, sock) => {
+            if (typeof data !== 'string') return;
+            const ev = JSON.parse(data);
+            if (ev.header.action === 'run-task') sock.reply({ header: { event: 'task-started' }, payload: {} });
+            if (ev.header.action === 'finish-task') {
+                sock.audio(Buffer.alloc(240));
+                sock.reply({ header: { event: 'task-finished' }, payload: {} });
+            }
+        });
+        const settings = () => ({ tts: { provider: 'dashscope' }, speechProviders: { dashscope: { apiKey: 'k', ttsModel: 'cosyvoice-v3-plus' } } });
+        const out = await synthesizeCloudWav('你好', { settings, fetch: mockFetch([]), dashscopeOpen });
+        expect(parseWav(out!).data.length).toBe(240);
+        expect(dashscopeOpen.opened[0].sock.events[0].payload.parameters.voice).toBe('longanyang');
+    });
+
     it('answers null for the on-device voice', async () => {
         expect(await synthesizeCloudWav('hi', { settings: () => ({ tts: { provider: 'elevenlabs' } }), fetch: mockFetch([]) })).toBeNull();
     });
@@ -162,6 +178,20 @@ describe('testSpeechInput', () => {
         expect(out).toEqual({ ok: true, text: '希望你以后能够做得比我还好' });
         expect(f.calls[0].url).toContain('language=zh');
         expect(Buffer.from(f.calls[0].body as Uint8Array).length).toBe(wav.length);
+    });
+
+    // X: @gpt666666 — a Qwen model other than qwen3-asr-flash, from Test recognition.
+    it('tests a Qwen real-time model over its socket', async () => {
+        const dashscopeOpen = fakeSocketOpener((data, sock) => {
+            if (typeof data !== 'string') return;
+            const ev = JSON.parse(data);
+            if (ev.header.action === 'run-task') sock.reply({ header: { event: 'task-started' }, payload: {} });
+            if (ev.header.action === 'finish-task') sock.reply({ header: { event: 'task-finished' }, payload: {} });
+        });
+        const f = mockFetch([]);
+        expect(await testSpeechInput('dashscope', { apiKey: 'k', sttModel: 'paraformer-realtime-v2' }, { settings: () => null, fetch: f, dashscopeOpen })).toEqual({ ok: true });
+        expect(dashscopeOpen.opened[0].sock.events[0].payload.parameters).toEqual({ format: 'pcm', sample_rate: 16000 });
+        expect(f.calls).toHaveLength(0);
     });
 
     it('needs a provider and a key', async () => {

@@ -90,3 +90,29 @@ export function concatWavs(wavs: Buffer[]): Buffer {
     }
     return encodeWav({ ...first, data: Buffer.concat(parts.map(p => p.data)) });
 }
+
+/** 16-bit PCM of any rate and channel count as mono at rate `to` (channels averaged, linear interpolation). */
+export function pcm16Mono(pcm: Buffer, rate: number, channels: number, to: number): Buffer {
+    const frames = Math.floor(pcm.length / (2 * channels));
+    const mono = new Float64Array(frames);
+    for (let f = 0; f < frames; f++) {
+        let sum = 0;
+        for (let c = 0; c < channels; c++) sum += pcm.readInt16LE((f * channels + c) * 2);
+        mono[f] = sum / channels;
+    }
+    if (rate === to) {
+        const out = Buffer.alloc(frames * 2);
+        for (let f = 0; f < frames; f++) out.writeInt16LE(Math.round(mono[f]), f * 2);
+        return out;
+    }
+    const n = Math.floor((frames * to) / rate);
+    const out = Buffer.alloc(n * 2);
+    for (let k = 0; k < n; k++) {
+        const pos = (k * rate) / to;
+        const a = Math.floor(pos);
+        const b = Math.min(a + 1, frames - 1);
+        const v = mono[a] + (mono[b] - mono[a]) * (pos - a);
+        out.writeInt16LE(Math.max(-32768, Math.min(32767, Math.round(v))), k * 2);
+    }
+    return out;
+}
