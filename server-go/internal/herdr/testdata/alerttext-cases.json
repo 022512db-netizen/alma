@@ -1,0 +1,5353 @@
+{
+ "cases": [
+  {
+   "name": "alert 0",
+   "change": {
+    "tab_id": "t3",
+    "workspace_id": "w3",
+    "agent": "éclair",
+    "title": "CODEX"
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "alma"
+     },
+     {
+      "workspace_id": "w2",
+      "label": ""
+     },
+     {
+      "workspace_id": "w3"
+     },
+     {
+      "workspace_id": "w4",
+      "label": null
+     }
+    ],
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "api",
+      "number": 1
+     },
+     {
+      "tab_id": "t2",
+      "label": "",
+      "number": 2
+     },
+     {
+      "tab_id": "t3",
+      "number": 3
+     },
+     {
+      "tab_id": "t4",
+      "label": null
+     },
+     {
+      "tab_id": "t5",
+      "label": "",
+      "number": 1.5
+     },
+     {
+      "tab_id": "t6",
+      "label": 0,
+      "number": 0
+     }
+    ]
+   },
+   "what": "Allow Bash: rm -rf build?",
+   "turnTitle": "Fix the flaky test"
+  },
+  {
+   "name": "alert 1",
+   "change": {
+    "tab_id": "t6",
+    "workspace_id": "wx",
+    "agent": "",
+    "title": "fix the login bug"
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "alma"
+     },
+     {
+      "workspace_id": "w2",
+      "label": ""
+     },
+     {
+      "workspace_id": "w3"
+     },
+     {
+      "workspace_id": "w4",
+      "label": null
+     }
+    ],
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "api",
+      "number": 1
+     },
+     {
+      "tab_id": "t2",
+      "label": "",
+      "number": 2
+     },
+     {
+      "tab_id": "t3",
+      "number": 3
+     },
+     {
+      "tab_id": "t4",
+      "label": null
+     },
+     {
+      "tab_id": "t5",
+      "label": "",
+      "number": 1.5
+     },
+     {
+      "tab_id": "t6",
+      "label": 0,
+      "number": 0
+     }
+    ]
+   },
+   "what": "Needs your input",
+   "turnTitle": "Fix the flaky test"
+  },
+  {
+   "name": "alert 2",
+   "change": {
+    "tab_id": "t2",
+    "workspace_id": "w2",
+    "agent": "omp",
+    "title": " Claude Code "
+   },
+   "snap": null,
+   "what": "Allow Bash: rm -rf build?",
+   "turnTitle": null
+  },
+  {
+   "name": "alert 3",
+   "change": {
+    "tab_id": "t6",
+    "workspace_id": "w4",
+    "agent": "😀bot",
+    "title": ""
+   },
+   "snap": {},
+   "what": "",
+   "turnTitle": ""
+  },
+  {
+   "name": "alert 4",
+   "change": {
+    "tab_id": "tx",
+    "workspace_id": "w3",
+    "agent": "éclair",
+    "title": "π"
+   },
+   "snap": null,
+   "what": "",
+   "turnTitle": "Fix the flaky test"
+  },
+  {
+   "name": "alert 5",
+   "change": {
+    "tab_id": "t2",
+    "workspace_id": "w4",
+    "agent": "Grok",
+    "title": "codex "
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "alma"
+     },
+     {
+      "workspace_id": "w2",
+      "label": ""
+     },
+     {
+      "workspace_id": "w3"
+     },
+     {
+      "workspace_id": "w4",
+      "label": null
+     }
+    ],
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "api",
+      "number": 1
+     },
+     {
+      "tab_id": "t2",
+      "label": "",
+      "number": 2
+     },
+     {
+      "tab_id": "t3",
+      "number": 3
+     },
+     {
+      "tab_id": "t4",
+      "label": null
+     },
+     {
+      "tab_id": "t5",
+      "label": "",
+      "number": 1.5
+     },
+     {
+      "tab_id": "t6",
+      "label": 0,
+      "number": 0
+     }
+    ]
+   },
+   "what": "Finished",
+   "turnTitle": null
+  },
+  {
+   "name": "alert 6",
+   "change": {
+    "tab_id": "t2",
+    "workspace_id": "w4",
+    "agent": "agy",
+    "title": ""
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "alma"
+     },
+     {
+      "workspace_id": "w2",
+      "label": ""
+     },
+     {
+      "workspace_id": "w3"
+     },
+     {
+      "workspace_id": "w4",
+      "label": null
+     }
+    ],
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "api",
+      "number": 1
+     },
+     {
+      "tab_id": "t2",
+      "label": "",
+      "number": 2
+     },
+     {
+      "tab_id": "t3",
+      "number": 3
+     },
+     {
+      "tab_id": "t4",
+      "label": null
+     },
+     {
+      "tab_id": "t5",
+      "label": "",
+      "number": 1.5
+     },
+     {
+      "tab_id": "t6",
+      "label": 0,
+      "number": 0
+     }
+    ]
+   },
+   "what": "Needs your input",
+   "turnTitle": null
+  },
+  {
+   "name": "alert 7",
+   "change": {
+    "tab_id": "t5",
+    "workspace_id": "w1",
+    "agent": "Grok",
+    "title": " task "
+   },
+   "snap": null,
+   "what": "Allow Bash: rm -rf build?",
+   "turnTitle": "Fix the flaky test"
+  },
+  {
+   "name": "alert 8",
+   "change": {
+    "tab_id": "t2",
+    "workspace_id": "w3",
+    "agent": "Grok",
+    "title": "  "
+   },
+   "snap": {},
+   "what": "",
+   "turnTitle": "Fix the flaky test"
+  },
+  {
+   "name": "alert 9",
+   "change": {
+    "tab_id": "tx",
+    "workspace_id": "w2",
+    "agent": "pi",
+    "title": "codex "
+   },
+   "snap": {
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "only"
+     }
+    ]
+   },
+   "what": "Allow Bash: rm -rf build?",
+   "turnTitle": "Fix the flaky test"
+  },
+  {
+   "name": "alert 10",
+   "change": {
+    "tab_id": "tx",
+    "workspace_id": "w1",
+    "agent": "omp",
+    "title": "π"
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "alma"
+     },
+     {
+      "workspace_id": "w2",
+      "label": ""
+     },
+     {
+      "workspace_id": "w3"
+     },
+     {
+      "workspace_id": "w4",
+      "label": null
+     }
+    ],
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "api",
+      "number": 1
+     },
+     {
+      "tab_id": "t2",
+      "label": "",
+      "number": 2
+     },
+     {
+      "tab_id": "t3",
+      "number": 3
+     },
+     {
+      "tab_id": "t4",
+      "label": null
+     },
+     {
+      "tab_id": "t5",
+      "label": "",
+      "number": 1.5
+     },
+     {
+      "tab_id": "t6",
+      "label": 0,
+      "number": 0
+     }
+    ]
+   },
+   "what": "",
+   "turnTitle": null
+  },
+  {
+   "name": "alert 11",
+   "change": {
+    "tab_id": "tx",
+    "workspace_id": "w1",
+    "agent": "pi",
+    "title": "π - alma"
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "solo"
+     }
+    ]
+   },
+   "what": "Allow Bash: rm -rf build?",
+   "turnTitle": "Fix the flaky test"
+  },
+  {
+   "name": "alert 12",
+   "change": {
+    "tab_id": "tx",
+    "workspace_id": "w4",
+    "agent": "pi",
+    "title": "π"
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "solo"
+     }
+    ]
+   },
+   "what": "Needs your input",
+   "turnTitle": ""
+  },
+  {
+   "name": "alert 13",
+   "change": {
+    "tab_id": "t5",
+    "workspace_id": "w4",
+    "agent": "😀bot",
+    "title": "CODEX"
+   },
+   "snap": {},
+   "what": "Allow Bash: rm -rf build?",
+   "turnTitle": null
+  },
+  {
+   "name": "alert 14",
+   "change": {
+    "tab_id": "t3",
+    "workspace_id": "w1",
+    "agent": "agy",
+    "title": "  "
+   },
+   "snap": null,
+   "what": "Needs your input",
+   "turnTitle": null
+  },
+  {
+   "name": "alert 15",
+   "change": {
+    "tab_id": "t2",
+    "workspace_id": "w4",
+    "agent": "codex",
+    "title": " Claude Code "
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "alma"
+     },
+     {
+      "workspace_id": "w2",
+      "label": ""
+     },
+     {
+      "workspace_id": "w3"
+     },
+     {
+      "workspace_id": "w4",
+      "label": null
+     }
+    ],
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "api",
+      "number": 1
+     },
+     {
+      "tab_id": "t2",
+      "label": "",
+      "number": 2
+     },
+     {
+      "tab_id": "t3",
+      "number": 3
+     },
+     {
+      "tab_id": "t4",
+      "label": null
+     },
+     {
+      "tab_id": "t5",
+      "label": "",
+      "number": 1.5
+     },
+     {
+      "tab_id": "t6",
+      "label": 0,
+      "number": 0
+     }
+    ]
+   },
+   "what": "",
+   "turnTitle": null
+  },
+  {
+   "name": "alert 16",
+   "change": {
+    "tab_id": "t6",
+    "workspace_id": "w4",
+    "agent": "éclair",
+    "title": " Claude Code "
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "alma"
+     },
+     {
+      "workspace_id": "w2",
+      "label": ""
+     },
+     {
+      "workspace_id": "w3"
+     },
+     {
+      "workspace_id": "w4",
+      "label": null
+     }
+    ],
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "api",
+      "number": 1
+     },
+     {
+      "tab_id": "t2",
+      "label": "",
+      "number": 2
+     },
+     {
+      "tab_id": "t3",
+      "number": 3
+     },
+     {
+      "tab_id": "t4",
+      "label": null
+     },
+     {
+      "tab_id": "t5",
+      "label": "",
+      "number": 1.5
+     },
+     {
+      "tab_id": "t6",
+      "label": 0,
+      "number": 0
+     }
+    ]
+   },
+   "what": "Allow Bash: rm -rf build?",
+   "turnTitle": null
+  },
+  {
+   "name": "alert 17",
+   "change": {
+    "tab_id": "t3",
+    "workspace_id": "w4",
+    "agent": "claude",
+    "title": "CODEX"
+   },
+   "snap": {},
+   "what": "Allow Bash: rm -rf build?",
+   "turnTitle": ""
+  },
+  {
+   "name": "alert 18",
+   "change": {
+    "tab_id": "tx",
+    "workspace_id": "w4",
+    "agent": "ßeta",
+    "title": "CODEX"
+   },
+   "snap": null,
+   "what": "Finished",
+   "turnTitle": "Fix the flaky test"
+  },
+  {
+   "name": "alert 19",
+   "change": {
+    "tab_id": "tx",
+    "workspace_id": "wx",
+    "agent": "😀bot",
+    "title": "π -alma"
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "alma"
+     },
+     {
+      "workspace_id": "w2",
+      "label": ""
+     },
+     {
+      "workspace_id": "w3"
+     },
+     {
+      "workspace_id": "w4",
+      "label": null
+     }
+    ],
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "api",
+      "number": 1
+     },
+     {
+      "tab_id": "t2",
+      "label": "",
+      "number": 2
+     },
+     {
+      "tab_id": "t3",
+      "number": 3
+     },
+     {
+      "tab_id": "t4",
+      "label": null
+     },
+     {
+      "tab_id": "t5",
+      "label": "",
+      "number": 1.5
+     },
+     {
+      "tab_id": "t6",
+      "label": 0,
+      "number": 0
+     }
+    ]
+   },
+   "what": "Allow Bash: rm -rf build?",
+   "turnTitle": null
+  },
+  {
+   "name": "alert 20",
+   "change": {
+    "tab_id": "t6",
+    "workspace_id": "w4",
+    "agent": "éclair",
+    "title": "CODEX"
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "alma"
+     },
+     {
+      "workspace_id": "w2",
+      "label": ""
+     },
+     {
+      "workspace_id": "w3"
+     },
+     {
+      "workspace_id": "w4",
+      "label": null
+     }
+    ],
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "api",
+      "number": 1
+     },
+     {
+      "tab_id": "t2",
+      "label": "",
+      "number": 2
+     },
+     {
+      "tab_id": "t3",
+      "number": 3
+     },
+     {
+      "tab_id": "t4",
+      "label": null
+     },
+     {
+      "tab_id": "t5",
+      "label": "",
+      "number": 1.5
+     },
+     {
+      "tab_id": "t6",
+      "label": 0,
+      "number": 0
+     }
+    ]
+   },
+   "what": "",
+   "turnTitle": ""
+  },
+  {
+   "name": "alert 21",
+   "change": {
+    "tab_id": "tx",
+    "workspace_id": "w1",
+    "agent": "opencode",
+    "title": "  "
+   },
+   "snap": null,
+   "what": "Finished",
+   "turnTitle": null
+  },
+  {
+   "name": "alert 22",
+   "change": {
+    "tab_id": "t2",
+    "workspace_id": "w2",
+    "agent": "opencode",
+    "title": "claude code"
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "solo"
+     }
+    ]
+   },
+   "what": "Allow Bash: rm -rf build?",
+   "turnTitle": ""
+  },
+  {
+   "name": "alert 23",
+   "change": {
+    "tab_id": "t2",
+    "workspace_id": "wx",
+    "agent": "opencode",
+    "title": " Claude Code "
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "alma"
+     },
+     {
+      "workspace_id": "w2",
+      "label": ""
+     },
+     {
+      "workspace_id": "w3"
+     },
+     {
+      "workspace_id": "w4",
+      "label": null
+     }
+    ],
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "api",
+      "number": 1
+     },
+     {
+      "tab_id": "t2",
+      "label": "",
+      "number": 2
+     },
+     {
+      "tab_id": "t3",
+      "number": 3
+     },
+     {
+      "tab_id": "t4",
+      "label": null
+     },
+     {
+      "tab_id": "t5",
+      "label": "",
+      "number": 1.5
+     },
+     {
+      "tab_id": "t6",
+      "label": 0,
+      "number": 0
+     }
+    ]
+   },
+   "what": "",
+   "turnTitle": "Fix the flaky test"
+  },
+  {
+   "name": "alert 24",
+   "change": {
+    "tab_id": "t1",
+    "workspace_id": "w4",
+    "agent": "claude",
+    "title": "CODEX"
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "alma"
+     },
+     {
+      "workspace_id": "w2",
+      "label": ""
+     },
+     {
+      "workspace_id": "w3"
+     },
+     {
+      "workspace_id": "w4",
+      "label": null
+     }
+    ],
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "api",
+      "number": 1
+     },
+     {
+      "tab_id": "t2",
+      "label": "",
+      "number": 2
+     },
+     {
+      "tab_id": "t3",
+      "number": 3
+     },
+     {
+      "tab_id": "t4",
+      "label": null
+     },
+     {
+      "tab_id": "t5",
+      "label": "",
+      "number": 1.5
+     },
+     {
+      "tab_id": "t6",
+      "label": 0,
+      "number": 0
+     }
+    ]
+   },
+   "what": "Finished",
+   "turnTitle": "Fix the flaky test"
+  },
+  {
+   "name": "alert 25",
+   "change": {
+    "tab_id": "t1",
+    "workspace_id": "w4",
+    "agent": "ßeta",
+    "title": "π"
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "alma"
+     },
+     {
+      "workspace_id": "w2",
+      "label": ""
+     },
+     {
+      "workspace_id": "w3"
+     },
+     {
+      "workspace_id": "w4",
+      "label": null
+     }
+    ],
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "api",
+      "number": 1
+     },
+     {
+      "tab_id": "t2",
+      "label": "",
+      "number": 2
+     },
+     {
+      "tab_id": "t3",
+      "number": 3
+     },
+     {
+      "tab_id": "t4",
+      "label": null
+     },
+     {
+      "tab_id": "t5",
+      "label": "",
+      "number": 1.5
+     },
+     {
+      "tab_id": "t6",
+      "label": 0,
+      "number": 0
+     }
+    ]
+   },
+   "what": "Allow Bash: rm -rf build?",
+   "turnTitle": "Fix the flaky test"
+  },
+  {
+   "name": "alert 26",
+   "change": {
+    "tab_id": "t5",
+    "workspace_id": "w3",
+    "agent": "omp",
+    "title": "fix the login bug"
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "solo"
+     }
+    ]
+   },
+   "what": "Allow Bash: rm -rf build?",
+   "turnTitle": ""
+  },
+  {
+   "name": "alert 27",
+   "change": {
+    "tab_id": "t1",
+    "workspace_id": "wx",
+    "agent": "éclair",
+    "title": "fix the login bug"
+   },
+   "snap": null,
+   "what": "Needs your input",
+   "turnTitle": null
+  },
+  {
+   "name": "alert 28",
+   "change": {
+    "tab_id": "t1",
+    "workspace_id": "w3",
+    "agent": "omp",
+    "title": "Codex"
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "alma"
+     },
+     {
+      "workspace_id": "w2",
+      "label": ""
+     },
+     {
+      "workspace_id": "w3"
+     },
+     {
+      "workspace_id": "w4",
+      "label": null
+     }
+    ],
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "api",
+      "number": 1
+     },
+     {
+      "tab_id": "t2",
+      "label": "",
+      "number": 2
+     },
+     {
+      "tab_id": "t3",
+      "number": 3
+     },
+     {
+      "tab_id": "t4",
+      "label": null
+     },
+     {
+      "tab_id": "t5",
+      "label": "",
+      "number": 1.5
+     },
+     {
+      "tab_id": "t6",
+      "label": 0,
+      "number": 0
+     }
+    ]
+   },
+   "what": "",
+   "turnTitle": "Fix the flaky test"
+  },
+  {
+   "name": "alert 29",
+   "change": {
+    "tab_id": "t6",
+    "workspace_id": "w3",
+    "agent": "opencode",
+    "title": " task "
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "solo"
+     }
+    ]
+   },
+   "what": "Allow Bash: rm -rf build?",
+   "turnTitle": "Fix the flaky test"
+  },
+  {
+   "name": "alert 30",
+   "change": {
+    "tab_id": "t5",
+    "workspace_id": "w4",
+    "agent": "claude",
+    "title": "  "
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "alma"
+     },
+     {
+      "workspace_id": "w2",
+      "label": ""
+     },
+     {
+      "workspace_id": "w3"
+     },
+     {
+      "workspace_id": "w4",
+      "label": null
+     }
+    ],
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "api",
+      "number": 1
+     },
+     {
+      "tab_id": "t2",
+      "label": "",
+      "number": 2
+     },
+     {
+      "tab_id": "t3",
+      "number": 3
+     },
+     {
+      "tab_id": "t4",
+      "label": null
+     },
+     {
+      "tab_id": "t5",
+      "label": "",
+      "number": 1.5
+     },
+     {
+      "tab_id": "t6",
+      "label": 0,
+      "number": 0
+     }
+    ]
+   },
+   "what": "Needs your input",
+   "turnTitle": "Fix the flaky test"
+  },
+  {
+   "name": "alert 31",
+   "change": {
+    "tab_id": "t6",
+    "workspace_id": "wx",
+    "agent": "claude",
+    "title": "π - alma"
+   },
+   "snap": {
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "only"
+     }
+    ]
+   },
+   "what": "Allow Bash: rm -rf build?",
+   "turnTitle": null
+  },
+  {
+   "name": "alert 32",
+   "change": {
+    "tab_id": "t4",
+    "workspace_id": "wx",
+    "agent": "Grok",
+    "title": " Claude Code "
+   },
+   "snap": {
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "only"
+     }
+    ]
+   },
+   "what": "Needs your input",
+   "turnTitle": ""
+  },
+  {
+   "name": "alert 33",
+   "change": {
+    "tab_id": "t6",
+    "workspace_id": "w1",
+    "agent": "codex",
+    "title": "π -alma"
+   },
+   "snap": {},
+   "what": "",
+   "turnTitle": ""
+  },
+  {
+   "name": "alert 34",
+   "change": {
+    "tab_id": "t6",
+    "workspace_id": "w4",
+    "agent": "agy",
+    "title": "  "
+   },
+   "snap": null,
+   "what": "",
+   "turnTitle": null
+  },
+  {
+   "name": "alert 35",
+   "change": {
+    "tab_id": "t5",
+    "workspace_id": "w3",
+    "agent": "Grok",
+    "title": " task "
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "alma"
+     },
+     {
+      "workspace_id": "w2",
+      "label": ""
+     },
+     {
+      "workspace_id": "w3"
+     },
+     {
+      "workspace_id": "w4",
+      "label": null
+     }
+    ],
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "api",
+      "number": 1
+     },
+     {
+      "tab_id": "t2",
+      "label": "",
+      "number": 2
+     },
+     {
+      "tab_id": "t3",
+      "number": 3
+     },
+     {
+      "tab_id": "t4",
+      "label": null
+     },
+     {
+      "tab_id": "t5",
+      "label": "",
+      "number": 1.5
+     },
+     {
+      "tab_id": "t6",
+      "label": 0,
+      "number": 0
+     }
+    ]
+   },
+   "what": "Allow Bash: rm -rf build?",
+   "turnTitle": ""
+  },
+  {
+   "name": "alert 36",
+   "change": {
+    "tab_id": "t2",
+    "workspace_id": "w1",
+    "agent": "codex",
+    "title": "  "
+   },
+   "snap": null,
+   "what": "Allow Bash: rm -rf build?",
+   "turnTitle": "Fix the flaky test"
+  },
+  {
+   "name": "alert 37",
+   "change": {
+    "tab_id": "tx",
+    "workspace_id": "wx",
+    "agent": "Grok",
+    "title": "Codex"
+   },
+   "snap": {},
+   "what": "Allow Bash: rm -rf build?",
+   "turnTitle": ""
+  },
+  {
+   "name": "alert 38",
+   "change": {
+    "tab_id": "t3",
+    "workspace_id": "w1",
+    "agent": "",
+    "title": "π"
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "solo"
+     }
+    ]
+   },
+   "what": "Allow Bash: rm -rf build?",
+   "turnTitle": "Fix the flaky test"
+  },
+  {
+   "name": "alert 39",
+   "change": {
+    "tab_id": "t3",
+    "workspace_id": "wx",
+    "agent": "😀bot",
+    "title": " task "
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "solo"
+     }
+    ]
+   },
+   "what": "Allow Bash: rm -rf build?",
+   "turnTitle": null
+  },
+  {
+   "name": "alert 40",
+   "change": {
+    "tab_id": "t3",
+    "workspace_id": "w2",
+    "agent": "éclair",
+    "title": ""
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "alma"
+     },
+     {
+      "workspace_id": "w2",
+      "label": ""
+     },
+     {
+      "workspace_id": "w3"
+     },
+     {
+      "workspace_id": "w4",
+      "label": null
+     }
+    ],
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "api",
+      "number": 1
+     },
+     {
+      "tab_id": "t2",
+      "label": "",
+      "number": 2
+     },
+     {
+      "tab_id": "t3",
+      "number": 3
+     },
+     {
+      "tab_id": "t4",
+      "label": null
+     },
+     {
+      "tab_id": "t5",
+      "label": "",
+      "number": 1.5
+     },
+     {
+      "tab_id": "t6",
+      "label": 0,
+      "number": 0
+     }
+    ]
+   },
+   "what": "Finished",
+   "turnTitle": "Fix the flaky test"
+  },
+  {
+   "name": "alert 41",
+   "change": {
+    "tab_id": "t3",
+    "workspace_id": "w3",
+    "agent": "omp",
+    "title": "CODEX"
+   },
+   "snap": {},
+   "what": "Finished",
+   "turnTitle": "Fix the flaky test"
+  },
+  {
+   "name": "alert 42",
+   "change": {
+    "tab_id": "t2",
+    "workspace_id": "w4",
+    "agent": "codex",
+    "title": "Codex"
+   },
+   "snap": {
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "only"
+     }
+    ]
+   },
+   "what": "Finished",
+   "turnTitle": ""
+  },
+  {
+   "name": "alert 43",
+   "change": {
+    "tab_id": "tx",
+    "workspace_id": "w1",
+    "agent": "Grok",
+    "title": " task "
+   },
+   "snap": {
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "only"
+     }
+    ]
+   },
+   "what": "Allow Bash: rm -rf build?",
+   "turnTitle": ""
+  },
+  {
+   "name": "alert 44",
+   "change": {
+    "tab_id": "t2",
+    "workspace_id": "w3",
+    "agent": "pi",
+    "title": "π -alma"
+   },
+   "snap": null,
+   "what": "Needs your input",
+   "turnTitle": null
+  },
+  {
+   "name": "alert 45",
+   "change": {
+    "tab_id": "tx",
+    "workspace_id": "w4",
+    "agent": "",
+    "title": "  "
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "alma"
+     },
+     {
+      "workspace_id": "w2",
+      "label": ""
+     },
+     {
+      "workspace_id": "w3"
+     },
+     {
+      "workspace_id": "w4",
+      "label": null
+     }
+    ],
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "api",
+      "number": 1
+     },
+     {
+      "tab_id": "t2",
+      "label": "",
+      "number": 2
+     },
+     {
+      "tab_id": "t3",
+      "number": 3
+     },
+     {
+      "tab_id": "t4",
+      "label": null
+     },
+     {
+      "tab_id": "t5",
+      "label": "",
+      "number": 1.5
+     },
+     {
+      "tab_id": "t6",
+      "label": 0,
+      "number": 0
+     }
+    ]
+   },
+   "what": "",
+   "turnTitle": "Fix the flaky test"
+  },
+  {
+   "name": "alert 46",
+   "change": {
+    "tab_id": "t4",
+    "workspace_id": "w2",
+    "agent": "éclair",
+    "title": "codex "
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "solo"
+     }
+    ]
+   },
+   "what": "",
+   "turnTitle": "Fix the flaky test"
+  },
+  {
+   "name": "alert 47",
+   "change": {
+    "tab_id": "t3",
+    "workspace_id": "w4",
+    "agent": "claude",
+    "title": "π -alma"
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "alma"
+     },
+     {
+      "workspace_id": "w2",
+      "label": ""
+     },
+     {
+      "workspace_id": "w3"
+     },
+     {
+      "workspace_id": "w4",
+      "label": null
+     }
+    ],
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "api",
+      "number": 1
+     },
+     {
+      "tab_id": "t2",
+      "label": "",
+      "number": 2
+     },
+     {
+      "tab_id": "t3",
+      "number": 3
+     },
+     {
+      "tab_id": "t4",
+      "label": null
+     },
+     {
+      "tab_id": "t5",
+      "label": "",
+      "number": 1.5
+     },
+     {
+      "tab_id": "t6",
+      "label": 0,
+      "number": 0
+     }
+    ]
+   },
+   "what": "",
+   "turnTitle": null
+  },
+  {
+   "name": "alert 48",
+   "change": {
+    "tab_id": "t6",
+    "workspace_id": "w1",
+    "agent": "claude",
+    "title": " task "
+   },
+   "snap": {},
+   "what": "",
+   "turnTitle": "Fix the flaky test"
+  },
+  {
+   "name": "alert 49",
+   "change": {
+    "tab_id": "t1",
+    "workspace_id": "wx",
+    "agent": "😀bot",
+    "title": " Claude Code "
+   },
+   "snap": {
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "only"
+     }
+    ]
+   },
+   "what": "Allow Bash: rm -rf build?",
+   "turnTitle": null
+  },
+  {
+   "name": "alert 50",
+   "change": {
+    "tab_id": "t5",
+    "workspace_id": "w3",
+    "agent": "agy",
+    "title": ""
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "alma"
+     },
+     {
+      "workspace_id": "w2",
+      "label": ""
+     },
+     {
+      "workspace_id": "w3"
+     },
+     {
+      "workspace_id": "w4",
+      "label": null
+     }
+    ],
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "api",
+      "number": 1
+     },
+     {
+      "tab_id": "t2",
+      "label": "",
+      "number": 2
+     },
+     {
+      "tab_id": "t3",
+      "number": 3
+     },
+     {
+      "tab_id": "t4",
+      "label": null
+     },
+     {
+      "tab_id": "t5",
+      "label": "",
+      "number": 1.5
+     },
+     {
+      "tab_id": "t6",
+      "label": 0,
+      "number": 0
+     }
+    ]
+   },
+   "what": "Needs your input",
+   "turnTitle": null
+  },
+  {
+   "name": "alert 51",
+   "change": {
+    "tab_id": "t5",
+    "workspace_id": "wx",
+    "agent": "agy",
+    "title": " task "
+   },
+   "snap": null,
+   "what": "Allow Bash: rm -rf build?",
+   "turnTitle": "Fix the flaky test"
+  },
+  {
+   "name": "alert 52",
+   "change": {
+    "tab_id": "t2",
+    "workspace_id": "w1",
+    "agent": "omp",
+    "title": "claude code"
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "alma"
+     },
+     {
+      "workspace_id": "w2",
+      "label": ""
+     },
+     {
+      "workspace_id": "w3"
+     },
+     {
+      "workspace_id": "w4",
+      "label": null
+     }
+    ],
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "api",
+      "number": 1
+     },
+     {
+      "tab_id": "t2",
+      "label": "",
+      "number": 2
+     },
+     {
+      "tab_id": "t3",
+      "number": 3
+     },
+     {
+      "tab_id": "t4",
+      "label": null
+     },
+     {
+      "tab_id": "t5",
+      "label": "",
+      "number": 1.5
+     },
+     {
+      "tab_id": "t6",
+      "label": 0,
+      "number": 0
+     }
+    ]
+   },
+   "what": "",
+   "turnTitle": null
+  },
+  {
+   "name": "alert 53",
+   "change": {
+    "tab_id": "tx",
+    "workspace_id": "w1",
+    "agent": "pi",
+    "title": "π - alma"
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "solo"
+     }
+    ]
+   },
+   "what": "Finished",
+   "turnTitle": ""
+  },
+  {
+   "name": "alert 54",
+   "change": {
+    "tab_id": "t1",
+    "workspace_id": "w4",
+    "agent": "agy",
+    "title": "CODEX"
+   },
+   "snap": {},
+   "what": "",
+   "turnTitle": ""
+  },
+  {
+   "name": "alert 55",
+   "change": {
+    "tab_id": "t5",
+    "workspace_id": "w3",
+    "agent": "agy",
+    "title": " task "
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "alma"
+     },
+     {
+      "workspace_id": "w2",
+      "label": ""
+     },
+     {
+      "workspace_id": "w3"
+     },
+     {
+      "workspace_id": "w4",
+      "label": null
+     }
+    ],
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "api",
+      "number": 1
+     },
+     {
+      "tab_id": "t2",
+      "label": "",
+      "number": 2
+     },
+     {
+      "tab_id": "t3",
+      "number": 3
+     },
+     {
+      "tab_id": "t4",
+      "label": null
+     },
+     {
+      "tab_id": "t5",
+      "label": "",
+      "number": 1.5
+     },
+     {
+      "tab_id": "t6",
+      "label": 0,
+      "number": 0
+     }
+    ]
+   },
+   "what": "Allow Bash: rm -rf build?",
+   "turnTitle": ""
+  },
+  {
+   "name": "alert 56",
+   "change": {
+    "tab_id": "t6",
+    "workspace_id": "w2",
+    "agent": "pi",
+    "title": "Codex"
+   },
+   "snap": {
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "only"
+     }
+    ]
+   },
+   "what": "Finished",
+   "turnTitle": "Fix the flaky test"
+  },
+  {
+   "name": "alert 57",
+   "change": {
+    "tab_id": "t6",
+    "workspace_id": "w3",
+    "agent": "claude",
+    "title": "codex "
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "solo"
+     }
+    ]
+   },
+   "what": "Needs your input",
+   "turnTitle": ""
+  },
+  {
+   "name": "alert 58",
+   "change": {
+    "tab_id": "t1",
+    "workspace_id": "w1",
+    "agent": "agy",
+    "title": ""
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "solo"
+     }
+    ]
+   },
+   "what": "Allow Bash: rm -rf build?",
+   "turnTitle": null
+  },
+  {
+   "name": "alert 59",
+   "change": {
+    "tab_id": "t5",
+    "workspace_id": "w2",
+    "agent": "pi",
+    "title": " Claude Code "
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "solo"
+     }
+    ]
+   },
+   "what": "Finished",
+   "turnTitle": ""
+  },
+  {
+   "name": "alert 60",
+   "change": {
+    "tab_id": "t3",
+    "workspace_id": "wx",
+    "agent": "Grok",
+    "title": " task "
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "alma"
+     },
+     {
+      "workspace_id": "w2",
+      "label": ""
+     },
+     {
+      "workspace_id": "w3"
+     },
+     {
+      "workspace_id": "w4",
+      "label": null
+     }
+    ],
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "api",
+      "number": 1
+     },
+     {
+      "tab_id": "t2",
+      "label": "",
+      "number": 2
+     },
+     {
+      "tab_id": "t3",
+      "number": 3
+     },
+     {
+      "tab_id": "t4",
+      "label": null
+     },
+     {
+      "tab_id": "t5",
+      "label": "",
+      "number": 1.5
+     },
+     {
+      "tab_id": "t6",
+      "label": 0,
+      "number": 0
+     }
+    ]
+   },
+   "what": "Finished",
+   "turnTitle": ""
+  },
+  {
+   "name": "alert 61",
+   "change": {
+    "tab_id": "t4",
+    "workspace_id": "w1",
+    "agent": "agy",
+    "title": " task "
+   },
+   "snap": {},
+   "what": "",
+   "turnTitle": ""
+  },
+  {
+   "name": "alert 62",
+   "change": {
+    "tab_id": "tx",
+    "workspace_id": "w3",
+    "agent": "éclair",
+    "title": "π - alma"
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "alma"
+     },
+     {
+      "workspace_id": "w2",
+      "label": ""
+     },
+     {
+      "workspace_id": "w3"
+     },
+     {
+      "workspace_id": "w4",
+      "label": null
+     }
+    ],
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "api",
+      "number": 1
+     },
+     {
+      "tab_id": "t2",
+      "label": "",
+      "number": 2
+     },
+     {
+      "tab_id": "t3",
+      "number": 3
+     },
+     {
+      "tab_id": "t4",
+      "label": null
+     },
+     {
+      "tab_id": "t5",
+      "label": "",
+      "number": 1.5
+     },
+     {
+      "tab_id": "t6",
+      "label": 0,
+      "number": 0
+     }
+    ]
+   },
+   "what": "Allow Bash: rm -rf build?",
+   "turnTitle": ""
+  },
+  {
+   "name": "alert 63",
+   "change": {
+    "tab_id": "t5",
+    "workspace_id": "w2",
+    "agent": "claude",
+    "title": "Claude Code"
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "solo"
+     }
+    ]
+   },
+   "what": "Needs your input",
+   "turnTitle": ""
+  },
+  {
+   "name": "alert 64",
+   "change": {
+    "tab_id": "t5",
+    "workspace_id": "w3",
+    "agent": "ßeta",
+    "title": "π - alma"
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "alma"
+     },
+     {
+      "workspace_id": "w2",
+      "label": ""
+     },
+     {
+      "workspace_id": "w3"
+     },
+     {
+      "workspace_id": "w4",
+      "label": null
+     }
+    ],
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "api",
+      "number": 1
+     },
+     {
+      "tab_id": "t2",
+      "label": "",
+      "number": 2
+     },
+     {
+      "tab_id": "t3",
+      "number": 3
+     },
+     {
+      "tab_id": "t4",
+      "label": null
+     },
+     {
+      "tab_id": "t5",
+      "label": "",
+      "number": 1.5
+     },
+     {
+      "tab_id": "t6",
+      "label": 0,
+      "number": 0
+     }
+    ]
+   },
+   "what": "",
+   "turnTitle": null
+  },
+  {
+   "name": "alert 65",
+   "change": {
+    "tab_id": "t3",
+    "workspace_id": "w1",
+    "agent": "agy",
+    "title": "CODEX"
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "alma"
+     },
+     {
+      "workspace_id": "w2",
+      "label": ""
+     },
+     {
+      "workspace_id": "w3"
+     },
+     {
+      "workspace_id": "w4",
+      "label": null
+     }
+    ],
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "api",
+      "number": 1
+     },
+     {
+      "tab_id": "t2",
+      "label": "",
+      "number": 2
+     },
+     {
+      "tab_id": "t3",
+      "number": 3
+     },
+     {
+      "tab_id": "t4",
+      "label": null
+     },
+     {
+      "tab_id": "t5",
+      "label": "",
+      "number": 1.5
+     },
+     {
+      "tab_id": "t6",
+      "label": 0,
+      "number": 0
+     }
+    ]
+   },
+   "what": "Finished",
+   "turnTitle": "Fix the flaky test"
+  },
+  {
+   "name": "alert 66",
+   "change": {
+    "tab_id": "t1",
+    "workspace_id": "wx",
+    "agent": "😀bot",
+    "title": ""
+   },
+   "snap": null,
+   "what": "Needs your input",
+   "turnTitle": "Fix the flaky test"
+  },
+  {
+   "name": "alert 67",
+   "change": {
+    "tab_id": "t3",
+    "workspace_id": "wx",
+    "agent": "😀bot",
+    "title": "Claude Code"
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "alma"
+     },
+     {
+      "workspace_id": "w2",
+      "label": ""
+     },
+     {
+      "workspace_id": "w3"
+     },
+     {
+      "workspace_id": "w4",
+      "label": null
+     }
+    ],
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "api",
+      "number": 1
+     },
+     {
+      "tab_id": "t2",
+      "label": "",
+      "number": 2
+     },
+     {
+      "tab_id": "t3",
+      "number": 3
+     },
+     {
+      "tab_id": "t4",
+      "label": null
+     },
+     {
+      "tab_id": "t5",
+      "label": "",
+      "number": 1.5
+     },
+     {
+      "tab_id": "t6",
+      "label": 0,
+      "number": 0
+     }
+    ]
+   },
+   "what": "Allow Bash: rm -rf build?",
+   "turnTitle": null
+  },
+  {
+   "name": "alert 68",
+   "change": {
+    "tab_id": "t6",
+    "workspace_id": "wx",
+    "agent": "opencode",
+    "title": "Codex"
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "solo"
+     }
+    ]
+   },
+   "what": "Allow Bash: rm -rf build?",
+   "turnTitle": null
+  },
+  {
+   "name": "alert 69",
+   "change": {
+    "tab_id": "tx",
+    "workspace_id": "w1",
+    "agent": "Grok",
+    "title": "claude code"
+   },
+   "snap": {
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "only"
+     }
+    ]
+   },
+   "what": "Needs your input",
+   "turnTitle": "Fix the flaky test"
+  },
+  {
+   "name": "alert 70",
+   "change": {
+    "tab_id": "t4",
+    "workspace_id": "w2",
+    "agent": "pi",
+    "title": "  "
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "alma"
+     },
+     {
+      "workspace_id": "w2",
+      "label": ""
+     },
+     {
+      "workspace_id": "w3"
+     },
+     {
+      "workspace_id": "w4",
+      "label": null
+     }
+    ],
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "api",
+      "number": 1
+     },
+     {
+      "tab_id": "t2",
+      "label": "",
+      "number": 2
+     },
+     {
+      "tab_id": "t3",
+      "number": 3
+     },
+     {
+      "tab_id": "t4",
+      "label": null
+     },
+     {
+      "tab_id": "t5",
+      "label": "",
+      "number": 1.5
+     },
+     {
+      "tab_id": "t6",
+      "label": 0,
+      "number": 0
+     }
+    ]
+   },
+   "what": "Finished",
+   "turnTitle": ""
+  },
+  {
+   "name": "alert 71",
+   "change": {
+    "tab_id": "t2",
+    "workspace_id": "w3",
+    "agent": "ßeta",
+    "title": ""
+   },
+   "snap": {
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "only"
+     }
+    ]
+   },
+   "what": "Needs your input",
+   "turnTitle": null
+  },
+  {
+   "name": "alert 72",
+   "change": {
+    "tab_id": "tx",
+    "workspace_id": "w4",
+    "agent": "",
+    "title": "codex "
+   },
+   "snap": null,
+   "what": "Allow Bash: rm -rf build?",
+   "turnTitle": ""
+  },
+  {
+   "name": "alert 73",
+   "change": {
+    "tab_id": "t5",
+    "workspace_id": "w3",
+    "agent": "opencode",
+    "title": " Claude Code "
+   },
+   "snap": null,
+   "what": "Finished",
+   "turnTitle": null
+  },
+  {
+   "name": "alert 74",
+   "change": {
+    "tab_id": "t1",
+    "workspace_id": "wx",
+    "agent": "opencode",
+    "title": "Codex"
+   },
+   "snap": {
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "only"
+     }
+    ]
+   },
+   "what": "Finished",
+   "turnTitle": ""
+  },
+  {
+   "name": "alert 75",
+   "change": {
+    "tab_id": "t5",
+    "workspace_id": "w3",
+    "agent": "",
+    "title": " task "
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "alma"
+     },
+     {
+      "workspace_id": "w2",
+      "label": ""
+     },
+     {
+      "workspace_id": "w3"
+     },
+     {
+      "workspace_id": "w4",
+      "label": null
+     }
+    ],
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "api",
+      "number": 1
+     },
+     {
+      "tab_id": "t2",
+      "label": "",
+      "number": 2
+     },
+     {
+      "tab_id": "t3",
+      "number": 3
+     },
+     {
+      "tab_id": "t4",
+      "label": null
+     },
+     {
+      "tab_id": "t5",
+      "label": "",
+      "number": 1.5
+     },
+     {
+      "tab_id": "t6",
+      "label": 0,
+      "number": 0
+     }
+    ]
+   },
+   "what": "Allow Bash: rm -rf build?",
+   "turnTitle": null
+  },
+  {
+   "name": "alert 76",
+   "change": {
+    "tab_id": "t2",
+    "workspace_id": "w3",
+    "agent": "opencode",
+    "title": "CODEX"
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "solo"
+     }
+    ]
+   },
+   "what": "",
+   "turnTitle": "Fix the flaky test"
+  },
+  {
+   "name": "alert 77",
+   "change": {
+    "tab_id": "t4",
+    "workspace_id": "w3",
+    "agent": "codex",
+    "title": "π"
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "solo"
+     }
+    ]
+   },
+   "what": "Allow Bash: rm -rf build?",
+   "turnTitle": null
+  },
+  {
+   "name": "alert 78",
+   "change": {
+    "tab_id": "t5",
+    "workspace_id": "w2",
+    "agent": "ßeta",
+    "title": "π -alma"
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "solo"
+     }
+    ]
+   },
+   "what": "Needs your input",
+   "turnTitle": null
+  },
+  {
+   "name": "alert 79",
+   "change": {
+    "tab_id": "t4",
+    "workspace_id": "w3",
+    "agent": "ßeta",
+    "title": "codex "
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "alma"
+     },
+     {
+      "workspace_id": "w2",
+      "label": ""
+     },
+     {
+      "workspace_id": "w3"
+     },
+     {
+      "workspace_id": "w4",
+      "label": null
+     }
+    ],
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "api",
+      "number": 1
+     },
+     {
+      "tab_id": "t2",
+      "label": "",
+      "number": 2
+     },
+     {
+      "tab_id": "t3",
+      "number": 3
+     },
+     {
+      "tab_id": "t4",
+      "label": null
+     },
+     {
+      "tab_id": "t5",
+      "label": "",
+      "number": 1.5
+     },
+     {
+      "tab_id": "t6",
+      "label": 0,
+      "number": 0
+     }
+    ]
+   },
+   "what": "",
+   "turnTitle": null
+  },
+  {
+   "name": "alert 80",
+   "change": {
+    "tab_id": "t5",
+    "workspace_id": "w4",
+    "agent": "Grok",
+    "title": " Claude Code "
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "alma"
+     },
+     {
+      "workspace_id": "w2",
+      "label": ""
+     },
+     {
+      "workspace_id": "w3"
+     },
+     {
+      "workspace_id": "w4",
+      "label": null
+     }
+    ],
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "api",
+      "number": 1
+     },
+     {
+      "tab_id": "t2",
+      "label": "",
+      "number": 2
+     },
+     {
+      "tab_id": "t3",
+      "number": 3
+     },
+     {
+      "tab_id": "t4",
+      "label": null
+     },
+     {
+      "tab_id": "t5",
+      "label": "",
+      "number": 1.5
+     },
+     {
+      "tab_id": "t6",
+      "label": 0,
+      "number": 0
+     }
+    ]
+   },
+   "what": "Allow Bash: rm -rf build?",
+   "turnTitle": ""
+  },
+  {
+   "name": "alert 81",
+   "change": {
+    "tab_id": "t3",
+    "workspace_id": "w4",
+    "agent": "claude",
+    "title": "CODEX"
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "alma"
+     },
+     {
+      "workspace_id": "w2",
+      "label": ""
+     },
+     {
+      "workspace_id": "w3"
+     },
+     {
+      "workspace_id": "w4",
+      "label": null
+     }
+    ],
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "api",
+      "number": 1
+     },
+     {
+      "tab_id": "t2",
+      "label": "",
+      "number": 2
+     },
+     {
+      "tab_id": "t3",
+      "number": 3
+     },
+     {
+      "tab_id": "t4",
+      "label": null
+     },
+     {
+      "tab_id": "t5",
+      "label": "",
+      "number": 1.5
+     },
+     {
+      "tab_id": "t6",
+      "label": 0,
+      "number": 0
+     }
+    ]
+   },
+   "what": "",
+   "turnTitle": "Fix the flaky test"
+  },
+  {
+   "name": "alert 82",
+   "change": {
+    "tab_id": "t3",
+    "workspace_id": "w2",
+    "agent": "😀bot",
+    "title": " Claude Code "
+   },
+   "snap": {},
+   "what": "",
+   "turnTitle": null
+  },
+  {
+   "name": "alert 83",
+   "change": {
+    "tab_id": "t3",
+    "workspace_id": "w3",
+    "agent": "codex",
+    "title": "  "
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "solo"
+     }
+    ]
+   },
+   "what": "Allow Bash: rm -rf build?",
+   "turnTitle": ""
+  },
+  {
+   "name": "alert 84",
+   "change": {
+    "tab_id": "tx",
+    "workspace_id": "w3",
+    "agent": "agy",
+    "title": "  "
+   },
+   "snap": {
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "only"
+     }
+    ]
+   },
+   "what": "Allow Bash: rm -rf build?",
+   "turnTitle": "Fix the flaky test"
+  },
+  {
+   "name": "alert 85",
+   "change": {
+    "tab_id": "t4",
+    "workspace_id": "wx",
+    "agent": "ßeta",
+    "title": ""
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "alma"
+     },
+     {
+      "workspace_id": "w2",
+      "label": ""
+     },
+     {
+      "workspace_id": "w3"
+     },
+     {
+      "workspace_id": "w4",
+      "label": null
+     }
+    ],
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "api",
+      "number": 1
+     },
+     {
+      "tab_id": "t2",
+      "label": "",
+      "number": 2
+     },
+     {
+      "tab_id": "t3",
+      "number": 3
+     },
+     {
+      "tab_id": "t4",
+      "label": null
+     },
+     {
+      "tab_id": "t5",
+      "label": "",
+      "number": 1.5
+     },
+     {
+      "tab_id": "t6",
+      "label": 0,
+      "number": 0
+     }
+    ]
+   },
+   "what": "Needs your input",
+   "turnTitle": null
+  },
+  {
+   "name": "alert 86",
+   "change": {
+    "tab_id": "t1",
+    "workspace_id": "w4",
+    "agent": "pi",
+    "title": "claude code"
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "alma"
+     },
+     {
+      "workspace_id": "w2",
+      "label": ""
+     },
+     {
+      "workspace_id": "w3"
+     },
+     {
+      "workspace_id": "w4",
+      "label": null
+     }
+    ],
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "api",
+      "number": 1
+     },
+     {
+      "tab_id": "t2",
+      "label": "",
+      "number": 2
+     },
+     {
+      "tab_id": "t3",
+      "number": 3
+     },
+     {
+      "tab_id": "t4",
+      "label": null
+     },
+     {
+      "tab_id": "t5",
+      "label": "",
+      "number": 1.5
+     },
+     {
+      "tab_id": "t6",
+      "label": 0,
+      "number": 0
+     }
+    ]
+   },
+   "what": "",
+   "turnTitle": "Fix the flaky test"
+  },
+  {
+   "name": "alert 87",
+   "change": {
+    "tab_id": "t1",
+    "workspace_id": "w4",
+    "agent": "ßeta",
+    "title": "codex "
+   },
+   "snap": null,
+   "what": "Allow Bash: rm -rf build?",
+   "turnTitle": ""
+  },
+  {
+   "name": "alert 88",
+   "change": {
+    "tab_id": "t5",
+    "workspace_id": "wx",
+    "agent": "ßeta",
+    "title": "  "
+   },
+   "snap": {},
+   "what": "Needs your input",
+   "turnTitle": null
+  },
+  {
+   "name": "alert 89",
+   "change": {
+    "tab_id": "t6",
+    "workspace_id": "w1",
+    "agent": "claude",
+    "title": " task "
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "solo"
+     }
+    ]
+   },
+   "what": "",
+   "turnTitle": null
+  },
+  {
+   "name": "alert 90",
+   "change": {
+    "tab_id": "t4",
+    "workspace_id": "w2",
+    "agent": "éclair",
+    "title": "Codex"
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "alma"
+     },
+     {
+      "workspace_id": "w2",
+      "label": ""
+     },
+     {
+      "workspace_id": "w3"
+     },
+     {
+      "workspace_id": "w4",
+      "label": null
+     }
+    ],
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "api",
+      "number": 1
+     },
+     {
+      "tab_id": "t2",
+      "label": "",
+      "number": 2
+     },
+     {
+      "tab_id": "t3",
+      "number": 3
+     },
+     {
+      "tab_id": "t4",
+      "label": null
+     },
+     {
+      "tab_id": "t5",
+      "label": "",
+      "number": 1.5
+     },
+     {
+      "tab_id": "t6",
+      "label": 0,
+      "number": 0
+     }
+    ]
+   },
+   "what": "Allow Bash: rm -rf build?",
+   "turnTitle": ""
+  },
+  {
+   "name": "alert 91",
+   "change": {
+    "tab_id": "t6",
+    "workspace_id": "wx",
+    "agent": "claude",
+    "title": "  "
+   },
+   "snap": {
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "only"
+     }
+    ]
+   },
+   "what": "",
+   "turnTitle": null
+  },
+  {
+   "name": "alert 92",
+   "change": {
+    "tab_id": "t5",
+    "workspace_id": "wx",
+    "agent": "pi",
+    "title": "  "
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "alma"
+     },
+     {
+      "workspace_id": "w2",
+      "label": ""
+     },
+     {
+      "workspace_id": "w3"
+     },
+     {
+      "workspace_id": "w4",
+      "label": null
+     }
+    ],
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "api",
+      "number": 1
+     },
+     {
+      "tab_id": "t2",
+      "label": "",
+      "number": 2
+     },
+     {
+      "tab_id": "t3",
+      "number": 3
+     },
+     {
+      "tab_id": "t4",
+      "label": null
+     },
+     {
+      "tab_id": "t5",
+      "label": "",
+      "number": 1.5
+     },
+     {
+      "tab_id": "t6",
+      "label": 0,
+      "number": 0
+     }
+    ]
+   },
+   "what": "Finished",
+   "turnTitle": ""
+  },
+  {
+   "name": "alert 93",
+   "change": {
+    "tab_id": "t5",
+    "workspace_id": "wx",
+    "agent": "😀bot",
+    "title": "π -alma"
+   },
+   "snap": {},
+   "what": "Needs your input",
+   "turnTitle": null
+  },
+  {
+   "name": "alert 94",
+   "change": {
+    "tab_id": "t1",
+    "workspace_id": "w4",
+    "agent": "Grok",
+    "title": "π - alma"
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "alma"
+     },
+     {
+      "workspace_id": "w2",
+      "label": ""
+     },
+     {
+      "workspace_id": "w3"
+     },
+     {
+      "workspace_id": "w4",
+      "label": null
+     }
+    ],
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "api",
+      "number": 1
+     },
+     {
+      "tab_id": "t2",
+      "label": "",
+      "number": 2
+     },
+     {
+      "tab_id": "t3",
+      "number": 3
+     },
+     {
+      "tab_id": "t4",
+      "label": null
+     },
+     {
+      "tab_id": "t5",
+      "label": "",
+      "number": 1.5
+     },
+     {
+      "tab_id": "t6",
+      "label": 0,
+      "number": 0
+     }
+    ]
+   },
+   "what": "",
+   "turnTitle": "Fix the flaky test"
+  },
+  {
+   "name": "alert 95",
+   "change": {
+    "tab_id": "t4",
+    "workspace_id": "w4",
+    "agent": "opencode",
+    "title": "  "
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "alma"
+     },
+     {
+      "workspace_id": "w2",
+      "label": ""
+     },
+     {
+      "workspace_id": "w3"
+     },
+     {
+      "workspace_id": "w4",
+      "label": null
+     }
+    ],
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "api",
+      "number": 1
+     },
+     {
+      "tab_id": "t2",
+      "label": "",
+      "number": 2
+     },
+     {
+      "tab_id": "t3",
+      "number": 3
+     },
+     {
+      "tab_id": "t4",
+      "label": null
+     },
+     {
+      "tab_id": "t5",
+      "label": "",
+      "number": 1.5
+     },
+     {
+      "tab_id": "t6",
+      "label": 0,
+      "number": 0
+     }
+    ]
+   },
+   "what": "",
+   "turnTitle": "Fix the flaky test"
+  },
+  {
+   "name": "alert 96",
+   "change": {
+    "tab_id": "t6",
+    "workspace_id": "w2",
+    "agent": "opencode",
+    "title": "π - alma"
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "alma"
+     },
+     {
+      "workspace_id": "w2",
+      "label": ""
+     },
+     {
+      "workspace_id": "w3"
+     },
+     {
+      "workspace_id": "w4",
+      "label": null
+     }
+    ],
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "api",
+      "number": 1
+     },
+     {
+      "tab_id": "t2",
+      "label": "",
+      "number": 2
+     },
+     {
+      "tab_id": "t3",
+      "number": 3
+     },
+     {
+      "tab_id": "t4",
+      "label": null
+     },
+     {
+      "tab_id": "t5",
+      "label": "",
+      "number": 1.5
+     },
+     {
+      "tab_id": "t6",
+      "label": 0,
+      "number": 0
+     }
+    ]
+   },
+   "what": "Finished",
+   "turnTitle": ""
+  },
+  {
+   "name": "alert 97",
+   "change": {
+    "tab_id": "t6",
+    "workspace_id": "w4",
+    "agent": "Grok",
+    "title": " task "
+   },
+   "snap": {
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "only"
+     }
+    ]
+   },
+   "what": "Finished",
+   "turnTitle": null
+  },
+  {
+   "name": "alert 98",
+   "change": {
+    "tab_id": "tx",
+    "workspace_id": "w3",
+    "agent": "éclair",
+    "title": "Claude Code"
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "alma"
+     },
+     {
+      "workspace_id": "w2",
+      "label": ""
+     },
+     {
+      "workspace_id": "w3"
+     },
+     {
+      "workspace_id": "w4",
+      "label": null
+     }
+    ],
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "api",
+      "number": 1
+     },
+     {
+      "tab_id": "t2",
+      "label": "",
+      "number": 2
+     },
+     {
+      "tab_id": "t3",
+      "number": 3
+     },
+     {
+      "tab_id": "t4",
+      "label": null
+     },
+     {
+      "tab_id": "t5",
+      "label": "",
+      "number": 1.5
+     },
+     {
+      "tab_id": "t6",
+      "label": 0,
+      "number": 0
+     }
+    ]
+   },
+   "what": "",
+   "turnTitle": ""
+  },
+  {
+   "name": "alert 99",
+   "change": {
+    "tab_id": "t4",
+    "workspace_id": "wx",
+    "agent": "Grok",
+    "title": " Claude Code "
+   },
+   "snap": null,
+   "what": "Finished",
+   "turnTitle": "Fix the flaky test"
+  },
+  {
+   "name": "alert 100",
+   "change": {
+    "tab_id": "t4",
+    "workspace_id": "wx",
+    "agent": "ßeta",
+    "title": " task "
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "alma"
+     },
+     {
+      "workspace_id": "w2",
+      "label": ""
+     },
+     {
+      "workspace_id": "w3"
+     },
+     {
+      "workspace_id": "w4",
+      "label": null
+     }
+    ],
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "api",
+      "number": 1
+     },
+     {
+      "tab_id": "t2",
+      "label": "",
+      "number": 2
+     },
+     {
+      "tab_id": "t3",
+      "number": 3
+     },
+     {
+      "tab_id": "t4",
+      "label": null
+     },
+     {
+      "tab_id": "t5",
+      "label": "",
+      "number": 1.5
+     },
+     {
+      "tab_id": "t6",
+      "label": 0,
+      "number": 0
+     }
+    ]
+   },
+   "what": "Allow Bash: rm -rf build?",
+   "turnTitle": ""
+  },
+  {
+   "name": "alert 101",
+   "change": {
+    "tab_id": "t4",
+    "workspace_id": "w2",
+    "agent": "claude",
+    "title": "fix the login bug"
+   },
+   "snap": {},
+   "what": "Needs your input",
+   "turnTitle": null
+  },
+  {
+   "name": "alert 102",
+   "change": {
+    "tab_id": "t6",
+    "workspace_id": "w3",
+    "agent": "pi",
+    "title": "fix the login bug"
+   },
+   "snap": {
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "only"
+     }
+    ]
+   },
+   "what": "",
+   "turnTitle": null
+  },
+  {
+   "name": "alert 103",
+   "change": {
+    "tab_id": "t3",
+    "workspace_id": "w2",
+    "agent": "opencode",
+    "title": " Claude Code "
+   },
+   "snap": null,
+   "what": "Allow Bash: rm -rf build?",
+   "turnTitle": null
+  },
+  {
+   "name": "alert 104",
+   "change": {
+    "tab_id": "t2",
+    "workspace_id": "w3",
+    "agent": "claude",
+    "title": "  "
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "solo"
+     }
+    ]
+   },
+   "what": "Allow Bash: rm -rf build?",
+   "turnTitle": null
+  },
+  {
+   "name": "alert 105",
+   "change": {
+    "tab_id": "t5",
+    "workspace_id": "w3",
+    "agent": "claude",
+    "title": "  "
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "alma"
+     },
+     {
+      "workspace_id": "w2",
+      "label": ""
+     },
+     {
+      "workspace_id": "w3"
+     },
+     {
+      "workspace_id": "w4",
+      "label": null
+     }
+    ],
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "api",
+      "number": 1
+     },
+     {
+      "tab_id": "t2",
+      "label": "",
+      "number": 2
+     },
+     {
+      "tab_id": "t3",
+      "number": 3
+     },
+     {
+      "tab_id": "t4",
+      "label": null
+     },
+     {
+      "tab_id": "t5",
+      "label": "",
+      "number": 1.5
+     },
+     {
+      "tab_id": "t6",
+      "label": 0,
+      "number": 0
+     }
+    ]
+   },
+   "what": "Allow Bash: rm -rf build?",
+   "turnTitle": null
+  },
+  {
+   "name": "alert 106",
+   "change": {
+    "tab_id": "t6",
+    "workspace_id": "wx",
+    "agent": "pi",
+    "title": "Claude Code"
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "alma"
+     },
+     {
+      "workspace_id": "w2",
+      "label": ""
+     },
+     {
+      "workspace_id": "w3"
+     },
+     {
+      "workspace_id": "w4",
+      "label": null
+     }
+    ],
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "api",
+      "number": 1
+     },
+     {
+      "tab_id": "t2",
+      "label": "",
+      "number": 2
+     },
+     {
+      "tab_id": "t3",
+      "number": 3
+     },
+     {
+      "tab_id": "t4",
+      "label": null
+     },
+     {
+      "tab_id": "t5",
+      "label": "",
+      "number": 1.5
+     },
+     {
+      "tab_id": "t6",
+      "label": 0,
+      "number": 0
+     }
+    ]
+   },
+   "what": "Finished",
+   "turnTitle": ""
+  },
+  {
+   "name": "alert 107",
+   "change": {
+    "tab_id": "tx",
+    "workspace_id": "w4",
+    "agent": "omp",
+    "title": " task "
+   },
+   "snap": {},
+   "what": "Needs your input",
+   "turnTitle": "Fix the flaky test"
+  },
+  {
+   "name": "alert 108",
+   "change": {
+    "tab_id": "t5",
+    "workspace_id": "w2",
+    "agent": "agy",
+    "title": " Claude Code "
+   },
+   "snap": {
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "only"
+     }
+    ]
+   },
+   "what": "Allow Bash: rm -rf build?",
+   "turnTitle": ""
+  },
+  {
+   "name": "alert 109",
+   "change": {
+    "tab_id": "tx",
+    "workspace_id": "w2",
+    "agent": "ßeta",
+    "title": " task "
+   },
+   "snap": {},
+   "what": "Needs your input",
+   "turnTitle": null
+  },
+  {
+   "name": "alert 110",
+   "change": {
+    "tab_id": "t6",
+    "workspace_id": "w4",
+    "agent": "Grok",
+    "title": "Claude Code"
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "alma"
+     },
+     {
+      "workspace_id": "w2",
+      "label": ""
+     },
+     {
+      "workspace_id": "w3"
+     },
+     {
+      "workspace_id": "w4",
+      "label": null
+     }
+    ],
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "api",
+      "number": 1
+     },
+     {
+      "tab_id": "t2",
+      "label": "",
+      "number": 2
+     },
+     {
+      "tab_id": "t3",
+      "number": 3
+     },
+     {
+      "tab_id": "t4",
+      "label": null
+     },
+     {
+      "tab_id": "t5",
+      "label": "",
+      "number": 1.5
+     },
+     {
+      "tab_id": "t6",
+      "label": 0,
+      "number": 0
+     }
+    ]
+   },
+   "what": "",
+   "turnTitle": ""
+  },
+  {
+   "name": "alert 111",
+   "change": {
+    "tab_id": "t6",
+    "workspace_id": "w3",
+    "agent": "pi",
+    "title": "π - alma"
+   },
+   "snap": {
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "only"
+     }
+    ]
+   },
+   "what": "Needs your input",
+   "turnTitle": "Fix the flaky test"
+  },
+  {
+   "name": "alert 112",
+   "change": {
+    "tab_id": "t3",
+    "workspace_id": "w3",
+    "agent": "claude",
+    "title": "π"
+   },
+   "snap": null,
+   "what": "Allow Bash: rm -rf build?",
+   "turnTitle": ""
+  },
+  {
+   "name": "alert 113",
+   "change": {
+    "tab_id": "t2",
+    "workspace_id": "w3",
+    "agent": "agy",
+    "title": " Claude Code "
+   },
+   "snap": {},
+   "what": "Allow Bash: rm -rf build?",
+   "turnTitle": "Fix the flaky test"
+  },
+  {
+   "name": "alert 114",
+   "change": {
+    "tab_id": "tx",
+    "workspace_id": "w2",
+    "agent": "agy",
+    "title": "fix the login bug"
+   },
+   "snap": {
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "only"
+     }
+    ]
+   },
+   "what": "Needs your input",
+   "turnTitle": ""
+  },
+  {
+   "name": "alert 115",
+   "change": {
+    "tab_id": "t4",
+    "workspace_id": "w2",
+    "agent": "pi",
+    "title": ""
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "alma"
+     },
+     {
+      "workspace_id": "w2",
+      "label": ""
+     },
+     {
+      "workspace_id": "w3"
+     },
+     {
+      "workspace_id": "w4",
+      "label": null
+     }
+    ],
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "api",
+      "number": 1
+     },
+     {
+      "tab_id": "t2",
+      "label": "",
+      "number": 2
+     },
+     {
+      "tab_id": "t3",
+      "number": 3
+     },
+     {
+      "tab_id": "t4",
+      "label": null
+     },
+     {
+      "tab_id": "t5",
+      "label": "",
+      "number": 1.5
+     },
+     {
+      "tab_id": "t6",
+      "label": 0,
+      "number": 0
+     }
+    ]
+   },
+   "what": "Finished",
+   "turnTitle": null
+  },
+  {
+   "name": "alert 116",
+   "change": {
+    "tab_id": "t3",
+    "workspace_id": "w4",
+    "agent": "codex",
+    "title": "fix the login bug"
+   },
+   "snap": {},
+   "what": "Needs your input",
+   "turnTitle": null
+  },
+  {
+   "name": "alert 117",
+   "change": {
+    "tab_id": "t6",
+    "workspace_id": "w3",
+    "agent": "éclair",
+    "title": "codex "
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "alma"
+     },
+     {
+      "workspace_id": "w2",
+      "label": ""
+     },
+     {
+      "workspace_id": "w3"
+     },
+     {
+      "workspace_id": "w4",
+      "label": null
+     }
+    ],
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "api",
+      "number": 1
+     },
+     {
+      "tab_id": "t2",
+      "label": "",
+      "number": 2
+     },
+     {
+      "tab_id": "t3",
+      "number": 3
+     },
+     {
+      "tab_id": "t4",
+      "label": null
+     },
+     {
+      "tab_id": "t5",
+      "label": "",
+      "number": 1.5
+     },
+     {
+      "tab_id": "t6",
+      "label": 0,
+      "number": 0
+     }
+    ]
+   },
+   "what": "Needs your input",
+   "turnTitle": null
+  },
+  {
+   "name": "alert 118",
+   "change": {
+    "tab_id": "t4",
+    "workspace_id": "wx",
+    "agent": "pi",
+    "title": " task "
+   },
+   "snap": {
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "only"
+     }
+    ]
+   },
+   "what": "Needs your input",
+   "turnTitle": "Fix the flaky test"
+  },
+  {
+   "name": "alert 119",
+   "change": {
+    "tab_id": "tx",
+    "workspace_id": "w2",
+    "agent": "agy",
+    "title": "Codex"
+   },
+   "snap": {},
+   "what": "Needs your input",
+   "turnTitle": "Fix the flaky test"
+  },
+  {
+   "name": "alert 120",
+   "change": {
+    "tab_id": "t5",
+    "workspace_id": "w3",
+    "agent": "omp",
+    "title": ""
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "alma"
+     },
+     {
+      "workspace_id": "w2",
+      "label": ""
+     },
+     {
+      "workspace_id": "w3"
+     },
+     {
+      "workspace_id": "w4",
+      "label": null
+     }
+    ],
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "api",
+      "number": 1
+     },
+     {
+      "tab_id": "t2",
+      "label": "",
+      "number": 2
+     },
+     {
+      "tab_id": "t3",
+      "number": 3
+     },
+     {
+      "tab_id": "t4",
+      "label": null
+     },
+     {
+      "tab_id": "t5",
+      "label": "",
+      "number": 1.5
+     },
+     {
+      "tab_id": "t6",
+      "label": 0,
+      "number": 0
+     }
+    ]
+   },
+   "what": "",
+   "turnTitle": "Fix the flaky test"
+  },
+  {
+   "name": "alert 121",
+   "change": {
+    "tab_id": "t5",
+    "workspace_id": "w3",
+    "agent": "Grok",
+    "title": "  "
+   },
+   "snap": {
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "only"
+     }
+    ]
+   },
+   "what": "",
+   "turnTitle": "Fix the flaky test"
+  },
+  {
+   "name": "alert 122",
+   "change": {
+    "tab_id": "t6",
+    "workspace_id": "w2",
+    "agent": "",
+    "title": "  "
+   },
+   "snap": {},
+   "what": "",
+   "turnTitle": ""
+  },
+  {
+   "name": "alert 123",
+   "change": {
+    "tab_id": "t6",
+    "workspace_id": "w2",
+    "agent": "",
+    "title": "CODEX"
+   },
+   "snap": {},
+   "what": "Finished",
+   "turnTitle": null
+  },
+  {
+   "name": "alert 124",
+   "change": {
+    "tab_id": "t2",
+    "workspace_id": "w2",
+    "agent": "éclair",
+    "title": "Codex"
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "solo"
+     }
+    ]
+   },
+   "what": "Needs your input",
+   "turnTitle": ""
+  },
+  {
+   "name": "alert 125",
+   "change": {
+    "tab_id": "t1",
+    "workspace_id": "w3",
+    "agent": "codex",
+    "title": "π - alma"
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "alma"
+     },
+     {
+      "workspace_id": "w2",
+      "label": ""
+     },
+     {
+      "workspace_id": "w3"
+     },
+     {
+      "workspace_id": "w4",
+      "label": null
+     }
+    ],
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "api",
+      "number": 1
+     },
+     {
+      "tab_id": "t2",
+      "label": "",
+      "number": 2
+     },
+     {
+      "tab_id": "t3",
+      "number": 3
+     },
+     {
+      "tab_id": "t4",
+      "label": null
+     },
+     {
+      "tab_id": "t5",
+      "label": "",
+      "number": 1.5
+     },
+     {
+      "tab_id": "t6",
+      "label": 0,
+      "number": 0
+     }
+    ]
+   },
+   "what": "Finished",
+   "turnTitle": "Fix the flaky test"
+  },
+  {
+   "name": "alert 126",
+   "change": {
+    "tab_id": "t5",
+    "workspace_id": "w3",
+    "agent": "opencode",
+    "title": "Claude Code"
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "solo"
+     }
+    ]
+   },
+   "what": "Needs your input",
+   "turnTitle": null
+  },
+  {
+   "name": "alert 127",
+   "change": {
+    "tab_id": "tx",
+    "workspace_id": "w3",
+    "agent": "😀bot",
+    "title": "claude code"
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "alma"
+     },
+     {
+      "workspace_id": "w2",
+      "label": ""
+     },
+     {
+      "workspace_id": "w3"
+     },
+     {
+      "workspace_id": "w4",
+      "label": null
+     }
+    ],
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "api",
+      "number": 1
+     },
+     {
+      "tab_id": "t2",
+      "label": "",
+      "number": 2
+     },
+     {
+      "tab_id": "t3",
+      "number": 3
+     },
+     {
+      "tab_id": "t4",
+      "label": null
+     },
+     {
+      "tab_id": "t5",
+      "label": "",
+      "number": 1.5
+     },
+     {
+      "tab_id": "t6",
+      "label": 0,
+      "number": 0
+     }
+    ]
+   },
+   "what": "Finished",
+   "turnTitle": null
+  },
+  {
+   "name": "alert 128",
+   "change": {
+    "tab_id": "tx",
+    "workspace_id": "w2",
+    "agent": "pi",
+    "title": "Claude Code"
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "solo"
+     }
+    ]
+   },
+   "what": "",
+   "turnTitle": null
+  },
+  {
+   "name": "alert 129",
+   "change": {
+    "tab_id": "t2",
+    "workspace_id": "w1",
+    "agent": "Grok",
+    "title": "CODEX"
+   },
+   "snap": null,
+   "what": "Needs your input",
+   "turnTitle": null
+  },
+  {
+   "name": "alert 130",
+   "change": {
+    "tab_id": "t5",
+    "workspace_id": "w3",
+    "agent": "éclair",
+    "title": " task "
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "alma"
+     },
+     {
+      "workspace_id": "w2",
+      "label": ""
+     },
+     {
+      "workspace_id": "w3"
+     },
+     {
+      "workspace_id": "w4",
+      "label": null
+     }
+    ],
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "api",
+      "number": 1
+     },
+     {
+      "tab_id": "t2",
+      "label": "",
+      "number": 2
+     },
+     {
+      "tab_id": "t3",
+      "number": 3
+     },
+     {
+      "tab_id": "t4",
+      "label": null
+     },
+     {
+      "tab_id": "t5",
+      "label": "",
+      "number": 1.5
+     },
+     {
+      "tab_id": "t6",
+      "label": 0,
+      "number": 0
+     }
+    ]
+   },
+   "what": "Finished",
+   "turnTitle": ""
+  },
+  {
+   "name": "alert 131",
+   "change": {
+    "tab_id": "tx",
+    "workspace_id": "w1",
+    "agent": "Grok",
+    "title": "π"
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "alma"
+     },
+     {
+      "workspace_id": "w2",
+      "label": ""
+     },
+     {
+      "workspace_id": "w3"
+     },
+     {
+      "workspace_id": "w4",
+      "label": null
+     }
+    ],
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "api",
+      "number": 1
+     },
+     {
+      "tab_id": "t2",
+      "label": "",
+      "number": 2
+     },
+     {
+      "tab_id": "t3",
+      "number": 3
+     },
+     {
+      "tab_id": "t4",
+      "label": null
+     },
+     {
+      "tab_id": "t5",
+      "label": "",
+      "number": 1.5
+     },
+     {
+      "tab_id": "t6",
+      "label": 0,
+      "number": 0
+     }
+    ]
+   },
+   "what": "Needs your input",
+   "turnTitle": null
+  },
+  {
+   "name": "alert 132",
+   "change": {
+    "tab_id": "t3",
+    "workspace_id": "w3",
+    "agent": "claude",
+    "title": "Claude Code"
+   },
+   "snap": null,
+   "what": "Allow Bash: rm -rf build?",
+   "turnTitle": "Fix the flaky test"
+  },
+  {
+   "name": "alert 133",
+   "change": {
+    "tab_id": "t4",
+    "workspace_id": "w4",
+    "agent": "opencode",
+    "title": " Claude Code "
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "alma"
+     },
+     {
+      "workspace_id": "w2",
+      "label": ""
+     },
+     {
+      "workspace_id": "w3"
+     },
+     {
+      "workspace_id": "w4",
+      "label": null
+     }
+    ],
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "api",
+      "number": 1
+     },
+     {
+      "tab_id": "t2",
+      "label": "",
+      "number": 2
+     },
+     {
+      "tab_id": "t3",
+      "number": 3
+     },
+     {
+      "tab_id": "t4",
+      "label": null
+     },
+     {
+      "tab_id": "t5",
+      "label": "",
+      "number": 1.5
+     },
+     {
+      "tab_id": "t6",
+      "label": 0,
+      "number": 0
+     }
+    ]
+   },
+   "what": "Finished",
+   "turnTitle": "Fix the flaky test"
+  },
+  {
+   "name": "alert 134",
+   "change": {
+    "tab_id": "t2",
+    "workspace_id": "wx",
+    "agent": "codex",
+    "title": "fix the login bug"
+   },
+   "snap": null,
+   "what": "Allow Bash: rm -rf build?",
+   "turnTitle": "Fix the flaky test"
+  },
+  {
+   "name": "alert 135",
+   "change": {
+    "tab_id": "t5",
+    "workspace_id": "w1",
+    "agent": "claude",
+    "title": "π"
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "alma"
+     },
+     {
+      "workspace_id": "w2",
+      "label": ""
+     },
+     {
+      "workspace_id": "w3"
+     },
+     {
+      "workspace_id": "w4",
+      "label": null
+     }
+    ],
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "api",
+      "number": 1
+     },
+     {
+      "tab_id": "t2",
+      "label": "",
+      "number": 2
+     },
+     {
+      "tab_id": "t3",
+      "number": 3
+     },
+     {
+      "tab_id": "t4",
+      "label": null
+     },
+     {
+      "tab_id": "t5",
+      "label": "",
+      "number": 1.5
+     },
+     {
+      "tab_id": "t6",
+      "label": 0,
+      "number": 0
+     }
+    ]
+   },
+   "what": "Allow Bash: rm -rf build?",
+   "turnTitle": ""
+  },
+  {
+   "name": "alert 136",
+   "change": {
+    "tab_id": "tx",
+    "workspace_id": "w4",
+    "agent": "pi",
+    "title": "π -alma"
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "alma"
+     },
+     {
+      "workspace_id": "w2",
+      "label": ""
+     },
+     {
+      "workspace_id": "w3"
+     },
+     {
+      "workspace_id": "w4",
+      "label": null
+     }
+    ],
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "api",
+      "number": 1
+     },
+     {
+      "tab_id": "t2",
+      "label": "",
+      "number": 2
+     },
+     {
+      "tab_id": "t3",
+      "number": 3
+     },
+     {
+      "tab_id": "t4",
+      "label": null
+     },
+     {
+      "tab_id": "t5",
+      "label": "",
+      "number": 1.5
+     },
+     {
+      "tab_id": "t6",
+      "label": 0,
+      "number": 0
+     }
+    ]
+   },
+   "what": "Allow Bash: rm -rf build?",
+   "turnTitle": null
+  },
+  {
+   "name": "alert 137",
+   "change": {
+    "tab_id": "t5",
+    "workspace_id": "w1",
+    "agent": "opencode",
+    "title": "fix the login bug"
+   },
+   "snap": null,
+   "what": "Needs your input",
+   "turnTitle": ""
+  },
+  {
+   "name": "alert 138",
+   "change": {
+    "tab_id": "t4",
+    "workspace_id": "w1",
+    "agent": "Grok",
+    "title": "codex "
+   },
+   "snap": {
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "only"
+     }
+    ]
+   },
+   "what": "Allow Bash: rm -rf build?",
+   "turnTitle": null
+  },
+  {
+   "name": "alert 139",
+   "change": {
+    "tab_id": "tx",
+    "workspace_id": "w3",
+    "agent": "omp",
+    "title": "fix the login bug"
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "alma"
+     },
+     {
+      "workspace_id": "w2",
+      "label": ""
+     },
+     {
+      "workspace_id": "w3"
+     },
+     {
+      "workspace_id": "w4",
+      "label": null
+     }
+    ],
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "api",
+      "number": 1
+     },
+     {
+      "tab_id": "t2",
+      "label": "",
+      "number": 2
+     },
+     {
+      "tab_id": "t3",
+      "number": 3
+     },
+     {
+      "tab_id": "t4",
+      "label": null
+     },
+     {
+      "tab_id": "t5",
+      "label": "",
+      "number": 1.5
+     },
+     {
+      "tab_id": "t6",
+      "label": 0,
+      "number": 0
+     }
+    ]
+   },
+   "what": "",
+   "turnTitle": ""
+  },
+  {
+   "name": "alert 140",
+   "change": {
+    "tab_id": "t6",
+    "workspace_id": "w4",
+    "agent": "Grok",
+    "title": "codex "
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "alma"
+     },
+     {
+      "workspace_id": "w2",
+      "label": ""
+     },
+     {
+      "workspace_id": "w3"
+     },
+     {
+      "workspace_id": "w4",
+      "label": null
+     }
+    ],
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "api",
+      "number": 1
+     },
+     {
+      "tab_id": "t2",
+      "label": "",
+      "number": 2
+     },
+     {
+      "tab_id": "t3",
+      "number": 3
+     },
+     {
+      "tab_id": "t4",
+      "label": null
+     },
+     {
+      "tab_id": "t5",
+      "label": "",
+      "number": 1.5
+     },
+     {
+      "tab_id": "t6",
+      "label": 0,
+      "number": 0
+     }
+    ]
+   },
+   "what": "Finished",
+   "turnTitle": "Fix the flaky test"
+  },
+  {
+   "name": "alert 141",
+   "change": {
+    "tab_id": "t2",
+    "workspace_id": "w2",
+    "agent": "opencode",
+    "title": "Codex"
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "alma"
+     },
+     {
+      "workspace_id": "w2",
+      "label": ""
+     },
+     {
+      "workspace_id": "w3"
+     },
+     {
+      "workspace_id": "w4",
+      "label": null
+     }
+    ],
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "api",
+      "number": 1
+     },
+     {
+      "tab_id": "t2",
+      "label": "",
+      "number": 2
+     },
+     {
+      "tab_id": "t3",
+      "number": 3
+     },
+     {
+      "tab_id": "t4",
+      "label": null
+     },
+     {
+      "tab_id": "t5",
+      "label": "",
+      "number": 1.5
+     },
+     {
+      "tab_id": "t6",
+      "label": 0,
+      "number": 0
+     }
+    ]
+   },
+   "what": "Allow Bash: rm -rf build?",
+   "turnTitle": ""
+  },
+  {
+   "name": "alert 142",
+   "change": {
+    "tab_id": "t6",
+    "workspace_id": "w1",
+    "agent": "éclair",
+    "title": " Claude Code "
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "solo"
+     }
+    ]
+   },
+   "what": "Needs your input",
+   "turnTitle": "Fix the flaky test"
+  },
+  {
+   "name": "alert 143",
+   "change": {
+    "tab_id": "t5",
+    "workspace_id": "wx",
+    "agent": "Grok",
+    "title": "codex "
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "solo"
+     }
+    ]
+   },
+   "what": "",
+   "turnTitle": "Fix the flaky test"
+  },
+  {
+   "name": "alert 144",
+   "change": {
+    "tab_id": "tx",
+    "workspace_id": "wx",
+    "agent": "opencode",
+    "title": "claude code"
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "alma"
+     },
+     {
+      "workspace_id": "w2",
+      "label": ""
+     },
+     {
+      "workspace_id": "w3"
+     },
+     {
+      "workspace_id": "w4",
+      "label": null
+     }
+    ],
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "api",
+      "number": 1
+     },
+     {
+      "tab_id": "t2",
+      "label": "",
+      "number": 2
+     },
+     {
+      "tab_id": "t3",
+      "number": 3
+     },
+     {
+      "tab_id": "t4",
+      "label": null
+     },
+     {
+      "tab_id": "t5",
+      "label": "",
+      "number": 1.5
+     },
+     {
+      "tab_id": "t6",
+      "label": 0,
+      "number": 0
+     }
+    ]
+   },
+   "what": "Finished",
+   "turnTitle": null
+  },
+  {
+   "name": "alert 145",
+   "change": {
+    "tab_id": "t2",
+    "workspace_id": "w3",
+    "agent": "omp",
+    "title": "CODEX"
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "alma"
+     },
+     {
+      "workspace_id": "w2",
+      "label": ""
+     },
+     {
+      "workspace_id": "w3"
+     },
+     {
+      "workspace_id": "w4",
+      "label": null
+     }
+    ],
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "api",
+      "number": 1
+     },
+     {
+      "tab_id": "t2",
+      "label": "",
+      "number": 2
+     },
+     {
+      "tab_id": "t3",
+      "number": 3
+     },
+     {
+      "tab_id": "t4",
+      "label": null
+     },
+     {
+      "tab_id": "t5",
+      "label": "",
+      "number": 1.5
+     },
+     {
+      "tab_id": "t6",
+      "label": 0,
+      "number": 0
+     }
+    ]
+   },
+   "what": "Needs your input",
+   "turnTitle": ""
+  },
+  {
+   "name": "alert 146",
+   "change": {
+    "tab_id": "t3",
+    "workspace_id": "wx",
+    "agent": "pi",
+    "title": "π -alma"
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "alma"
+     },
+     {
+      "workspace_id": "w2",
+      "label": ""
+     },
+     {
+      "workspace_id": "w3"
+     },
+     {
+      "workspace_id": "w4",
+      "label": null
+     }
+    ],
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "api",
+      "number": 1
+     },
+     {
+      "tab_id": "t2",
+      "label": "",
+      "number": 2
+     },
+     {
+      "tab_id": "t3",
+      "number": 3
+     },
+     {
+      "tab_id": "t4",
+      "label": null
+     },
+     {
+      "tab_id": "t5",
+      "label": "",
+      "number": 1.5
+     },
+     {
+      "tab_id": "t6",
+      "label": 0,
+      "number": 0
+     }
+    ]
+   },
+   "what": "Needs your input",
+   "turnTitle": ""
+  },
+  {
+   "name": "alert 147",
+   "change": {
+    "tab_id": "t4",
+    "workspace_id": "w4",
+    "agent": "ßeta",
+    "title": "fix the login bug"
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "solo"
+     }
+    ]
+   },
+   "what": "Allow Bash: rm -rf build?",
+   "turnTitle": ""
+  },
+  {
+   "name": "alert 148",
+   "change": {
+    "tab_id": "t3",
+    "workspace_id": "w3",
+    "agent": "",
+    "title": "claude code"
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "alma"
+     },
+     {
+      "workspace_id": "w2",
+      "label": ""
+     },
+     {
+      "workspace_id": "w3"
+     },
+     {
+      "workspace_id": "w4",
+      "label": null
+     }
+    ],
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "api",
+      "number": 1
+     },
+     {
+      "tab_id": "t2",
+      "label": "",
+      "number": 2
+     },
+     {
+      "tab_id": "t3",
+      "number": 3
+     },
+     {
+      "tab_id": "t4",
+      "label": null
+     },
+     {
+      "tab_id": "t5",
+      "label": "",
+      "number": 1.5
+     },
+     {
+      "tab_id": "t6",
+      "label": 0,
+      "number": 0
+     }
+    ]
+   },
+   "what": "",
+   "turnTitle": ""
+  },
+  {
+   "name": "alert 149",
+   "change": {
+    "tab_id": "t1",
+    "workspace_id": "w1",
+    "agent": "",
+    "title": "Claude Code"
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "alma"
+     },
+     {
+      "workspace_id": "w2",
+      "label": ""
+     },
+     {
+      "workspace_id": "w3"
+     },
+     {
+      "workspace_id": "w4",
+      "label": null
+     }
+    ],
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "api",
+      "number": 1
+     },
+     {
+      "tab_id": "t2",
+      "label": "",
+      "number": 2
+     },
+     {
+      "tab_id": "t3",
+      "number": 3
+     },
+     {
+      "tab_id": "t4",
+      "label": null
+     },
+     {
+      "tab_id": "t5",
+      "label": "",
+      "number": 1.5
+     },
+     {
+      "tab_id": "t6",
+      "label": 0,
+      "number": 0
+     }
+    ]
+   },
+   "what": "Finished",
+   "turnTitle": "Fix the flaky test"
+  },
+  {
+   "name": "alert 150",
+   "change": {
+    "tab_id": "tx",
+    "workspace_id": "w2",
+    "agent": "codex",
+    "title": "Codex"
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "alma"
+     },
+     {
+      "workspace_id": "w2",
+      "label": ""
+     },
+     {
+      "workspace_id": "w3"
+     },
+     {
+      "workspace_id": "w4",
+      "label": null
+     }
+    ],
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "api",
+      "number": 1
+     },
+     {
+      "tab_id": "t2",
+      "label": "",
+      "number": 2
+     },
+     {
+      "tab_id": "t3",
+      "number": 3
+     },
+     {
+      "tab_id": "t4",
+      "label": null
+     },
+     {
+      "tab_id": "t5",
+      "label": "",
+      "number": 1.5
+     },
+     {
+      "tab_id": "t6",
+      "label": 0,
+      "number": 0
+     }
+    ]
+   },
+   "what": "Finished",
+   "turnTitle": ""
+  },
+  {
+   "name": "alert 151",
+   "change": {
+    "tab_id": "t4",
+    "workspace_id": "w2",
+    "agent": "omp",
+    "title": ""
+   },
+   "snap": {},
+   "what": "Needs your input",
+   "turnTitle": ""
+  },
+  {
+   "name": "alert 152",
+   "change": {
+    "tab_id": "t5",
+    "workspace_id": "w4",
+    "agent": "pi",
+    "title": "  "
+   },
+   "snap": {
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "only"
+     }
+    ]
+   },
+   "what": "Allow Bash: rm -rf build?",
+   "turnTitle": ""
+  },
+  {
+   "name": "alert 153",
+   "change": {
+    "tab_id": "t4",
+    "workspace_id": "wx",
+    "agent": "ßeta",
+    "title": "π"
+   },
+   "snap": {},
+   "what": "Needs your input",
+   "turnTitle": null
+  },
+  {
+   "name": "alert 154",
+   "change": {
+    "tab_id": "t5",
+    "workspace_id": "w3",
+    "agent": "omp",
+    "title": "Claude Code"
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "solo"
+     }
+    ]
+   },
+   "what": "Needs your input",
+   "turnTitle": null
+  },
+  {
+   "name": "alert 155",
+   "change": {
+    "tab_id": "t6",
+    "workspace_id": "w4",
+    "agent": "agy",
+    "title": "π - alma"
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "alma"
+     },
+     {
+      "workspace_id": "w2",
+      "label": ""
+     },
+     {
+      "workspace_id": "w3"
+     },
+     {
+      "workspace_id": "w4",
+      "label": null
+     }
+    ],
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "api",
+      "number": 1
+     },
+     {
+      "tab_id": "t2",
+      "label": "",
+      "number": 2
+     },
+     {
+      "tab_id": "t3",
+      "number": 3
+     },
+     {
+      "tab_id": "t4",
+      "label": null
+     },
+     {
+      "tab_id": "t5",
+      "label": "",
+      "number": 1.5
+     },
+     {
+      "tab_id": "t6",
+      "label": 0,
+      "number": 0
+     }
+    ]
+   },
+   "what": "Finished",
+   "turnTitle": "Fix the flaky test"
+  },
+  {
+   "name": "alert 156",
+   "change": {
+    "tab_id": "t3",
+    "workspace_id": "wx",
+    "agent": "omp",
+    "title": "CODEX"
+   },
+   "snap": {
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "only"
+     }
+    ]
+   },
+   "what": "",
+   "turnTitle": ""
+  },
+  {
+   "name": "alert 157",
+   "change": {
+    "tab_id": "t3",
+    "workspace_id": "wx",
+    "agent": "omp",
+    "title": "  "
+   },
+   "snap": {
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "only"
+     }
+    ]
+   },
+   "what": "",
+   "turnTitle": null
+  },
+  {
+   "name": "alert 158",
+   "change": {
+    "tab_id": "t6",
+    "workspace_id": "w1",
+    "agent": "pi",
+    "title": "claude code"
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "alma"
+     },
+     {
+      "workspace_id": "w2",
+      "label": ""
+     },
+     {
+      "workspace_id": "w3"
+     },
+     {
+      "workspace_id": "w4",
+      "label": null
+     }
+    ],
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "api",
+      "number": 1
+     },
+     {
+      "tab_id": "t2",
+      "label": "",
+      "number": 2
+     },
+     {
+      "tab_id": "t3",
+      "number": 3
+     },
+     {
+      "tab_id": "t4",
+      "label": null
+     },
+     {
+      "tab_id": "t5",
+      "label": "",
+      "number": 1.5
+     },
+     {
+      "tab_id": "t6",
+      "label": 0,
+      "number": 0
+     }
+    ]
+   },
+   "what": "Allow Bash: rm -rf build?",
+   "turnTitle": "Fix the flaky test"
+  },
+  {
+   "name": "alert 159",
+   "change": {
+    "tab_id": "t2",
+    "workspace_id": "wx",
+    "agent": "éclair",
+    "title": "codex "
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "solo"
+     }
+    ]
+   },
+   "what": "",
+   "turnTitle": "Fix the flaky test"
+  }
+ ]
+}

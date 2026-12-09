@@ -23328,3 +23328,16 @@ the first), and the chats at work then moved each once settled. The hub,
 setup and sleep list come in as hooks the service assembly fills.
 Unit-tested against the golden's "a shell moves" snapshots and pinned to
 index.ts (TestMigrationMirrorsNode).
+
+## G100: a notification's words and /ws/herdr's deltas in Go (herdr)
+
+`internal/herdr/alerttext.go` is alert-text.ts (AlertText: the tab, then
+what the agent is on, or the latest turn's name with the tab in the body),
+and `internal/herdr/snapdelta.go` is snapshotDelta.ts (DiffSnapshot,
+ApplySnapshotDelta, SnapshotSender: a socket that asked for deltas gets a
+whole snapshot, then only the list entries and fields that changed,
+numbered by seq; a skipped frame or herdr going offline makes the next one
+whole). Golden-tested against Node (alerttext.golden.test.ts, 160 cases;
+snapdelta.golden.test.ts, 169 cases: random snapshot pairs diffed and
+applied back, deltas that don't fit, and 25 sockets' runs of messages with
+frames skipped). Next: watch.ts, checkpoints.ts, then statusChanged.
