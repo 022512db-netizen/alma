@@ -860,6 +860,20 @@ func (a *App) cmpSubmit(key, text string) bool {
 		a.ux34Open(key, q) // ux34_side_chat.go
 		return true
 	}
+	if key != "" && cmpForkCommand(text) && !a.cmpCmdOwned(key, "fork") {
+		a.cmpFork(key) // composer_fork_cmd.go
+		return true
+	}
+	if t, sel, changed, ok := a.cmpSkillCommand(key, text); ok {
+		text = t
+		if changed && key != "" {
+			a.cmpSkillCommandSend(key, text, sel) // composer_fork_cmd.go
+			return true
+		}
+		if changed {
+			a.cmp.skills[key] = &sel // the new thread is made with it
+		}
+	}
 	atts := a.cmpTakeReadyAtts(key, false)
 	if strings.TrimSpace(strings.ToLower(text)) == "/compact" {
 		if key == "" {

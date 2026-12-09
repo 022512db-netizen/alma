@@ -308,6 +308,9 @@
             "unsupported": "{{model}} には Fast モードがありません"
         },
         "branchFailed": "ブランチを作成できませんでした",
+        "forkCommand": {
+            "description": "最新のメッセージまでをコピーした新しいチャットに分岐します"
+        },
         "sideChat": {
             "failed": "サイドチャットを開けませんでした",
             "label": "サイドチャット",

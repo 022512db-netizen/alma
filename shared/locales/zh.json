@@ -308,6 +308,9 @@
             "unsupported": "{{model}} 没有 Fast 模式"
         },
         "branchFailed": "无法创建分支",
+        "forkCommand": {
+            "description": "从最新一条消息分出一个新对话，原对话不变"
+        },
         "sideChat": {
             "failed": "无法打开侧边对话",
             "label": "旁聊",

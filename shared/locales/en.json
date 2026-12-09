@@ -308,6 +308,9 @@
             "unsupported": "{{model}} has no Fast mode"
         },
         "branchFailed": "Couldn't create the branch",
+        "forkCommand": {
+            "description": "Fork this chat into a new one from its latest message"
+        },
         "sideChat": {
             "failed": "Couldn't open the side chat",
             "label": "Side chat",

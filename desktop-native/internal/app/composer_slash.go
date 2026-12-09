@@ -146,6 +146,11 @@ func (a *App) cmpSlashRefresh(key, text string) *cmpSlashState {
 			(search == "" || strings.Contains("side", lower) || strings.Contains(strings.ToLower(sd), lower)) {
 			s.items = append(s.items, cmpSlashItem{kind: cmpSlashBuiltIn, id: "side", name: "side", label: "/side", desc: sd})
 		}
+		// composer_fork_cmd.go
+		if fd := i18n.T("chat.forkCommand.description", "Fork this chat into a new one from its latest message"); !a.cmpCmdOwned(key, "fork") &&
+			(search == "" || strings.Contains("fork", lower) || strings.Contains(strings.ToLower(fd), lower)) {
+			s.items = append(s.items, cmpSlashItem{kind: cmpSlashBuiltIn, id: "fork", name: "fork", label: "/fork", desc: fd})
+		}
 	}
 	if fd := i18n.T("chat.fastCommand.description", "Turn Fast on or off for this model"); fast &&
 		(search == "" || strings.Contains("fast", lower) || strings.Contains(strings.ToLower(fd), lower)) {
