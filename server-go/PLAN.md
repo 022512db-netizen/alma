@@ -23167,3 +23167,18 @@ byte. `TestPaneExtrasMirrorsNode` pins the TS lines ported.
 Next: the readers behind the hooks (asksPerson, the pi and agy screen and
 transcript checks, lastActiveMinute, the turn titles), then /ws/herdr
 served by Go.
+
+## G87: the readers behind the pane extras in Go (herdr)
+
+`internal/herdr/panereaders.go` ports index.ts asksPerson (a Claude Code
+pane's unanswered AskUserQuestion, its transcript found by folder, by scan,
+then in the running Claude Codes' config folders, read again only when the
+file changes), piAsksOnScreen and agyBoxOnScreen (pane.read in the
+background at most every 2 s, a change and a look 2 s later redecorate),
+piRunsByTranscript (a pi or omp turn left open, a look again 3 s later) and
+agyTurnOf (agy's own question, work or pending call), plus turn-title.ts
+PaneTurnTitles and prompt.ts inputBoxShows (screenbox.go). Golden-tested
+with the TS methods on a real HerdrService (panereaders.golden.test.ts, 65
+cases: transcripts in a sandbox HOME, pane.read answered by a fake, mocked
+clock, fake timers). Next: lastActiveMinute (transcriptFor), remoteAddress
+and heldPi, then /ws/herdr served by Go.

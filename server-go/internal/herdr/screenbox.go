@@ -55,3 +55,29 @@ func InputBoxBelow(lines []string, end int) bool { return inputBoxBelow(lines, e
 // UnderInputBox is prompt.ts underInputBox: whether hint row h is the
 // footer of the agent's input box.
 func UnderInputBox(lines []string, h int) bool { return underInputBox(lines, h) }
+
+// agyFooter is agy's footer when it gives no keys: "? for shortcuts", or
+// "Press up to edit queued messages" while a message waits.
+var agyFooter = regexp.MustCompile(`^(\? for shortcuts|Press up to edit queued messages)\b`)
+
+// InputBoxShows is prompt.ts inputBoxShows: whether the screen ends in the
+// agent's input box, its footer under it ("esc to cancel" while agy works,
+// "? for shortcuts" when it is idle), so no dialog is up: one takes the
+// input box's place.
+func InputBoxShows(screen string) bool {
+	lines := BlankHcNotes(crlf.Split(screen, -1))
+	h := hintRow(lines)
+	if h < 0 {
+		for i := len(lines) - 1; i >= 0; i-- {
+			t := strings.TrimFunc(lines[i], isFrame)
+			if t == "" {
+				continue
+			}
+			if agyFooter.MatchString(t) {
+				h = i
+			}
+			break
+		}
+	}
+	return h >= 0 && underInputBox(lines, h)
+}

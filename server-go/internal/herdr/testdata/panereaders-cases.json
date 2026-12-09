@@ -1,0 +1,2885 @@
+{
+ "cases": [
+  {
+   "name": "claude asks by cwd",
+   "files": {
+    "home/.claude/projects/-w-proj/11111111-2222-3333-4444-555555555555.jsonl": [
+     "{\"type\": \"assistant\", \"message\": {\"content\": [{\"type\": \"tool_use\", \"name\": \"AskUserQuestion\"}]}, \"timestamp\": \"2026-12-09T10:00:00.123Z\"}"
+    ]
+   },
+   "steps": [
+    {
+     "asks": {
+      "pane_id": "p1",
+      "agent": "claude",
+      "agent_status": "done",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "11111111-2222-3333-4444-555555555555"
+      },
+      "cwd": "/w/proj"
+     }
+    }
+   ]
+  },
+  {
+   "name": "claude asks by scan",
+   "files": {
+    "home/.claude/projects/-other/11111111-2222-3333-4444-555555555555.jsonl": [
+     "{\"type\": \"assistant\", \"message\": {\"content\": [{\"type\": \"tool_use\", \"name\": \"AskUserQuestion\"}]}, \"timestamp\": \"2026-12-09T10:00:00.123Z\"}"
+    ]
+   },
+   "steps": [
+    {
+     "asks": {
+      "pane_id": "p1",
+      "agent": "claude",
+      "agent_status": "done",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "11111111-2222-3333-4444-555555555555"
+      },
+      "cwd": "/w/proj"
+     }
+    }
+   ]
+  },
+  {
+   "name": "claude tool not ask",
+   "files": {
+    "home/.claude/projects/-w-proj/11111111-2222-3333-4444-555555555555.jsonl": [
+     "{\"type\": \"assistant\", \"message\": {\"content\": [{\"type\": \"tool_use\", \"name\": \"Bash\"}]}, \"timestamp\": \"2026-12-09T10:00:00.123Z\"}"
+    ]
+   },
+   "steps": [
+    {
+     "asks": {
+      "pane_id": "p1",
+      "agent": "claude",
+      "agent_status": "done",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "11111111-2222-3333-4444-555555555555"
+      },
+      "cwd": "/w/proj"
+     }
+    }
+   ]
+  },
+  {
+   "name": "claude done",
+   "files": {
+    "home/.claude/projects/-w-proj/11111111-2222-3333-4444-555555555555.jsonl": [
+     "{\"type\": \"assistant\", \"message\": {\"content\": [{\"type\": \"tool_use\", \"name\": \"AskUserQuestion\"}]}, \"timestamp\": \"2026-12-09T10:00:00.123Z\"}",
+     "{\"type\": \"system\", \"subtype\": \"turn_duration\", \"timestamp\": \"2026-12-09T10:00:05.000Z\"}"
+    ]
+   },
+   "steps": [
+    {
+     "asks": {
+      "pane_id": "p1",
+      "agent": "claude",
+      "agent_status": "done",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "11111111-2222-3333-4444-555555555555"
+      },
+      "cwd": "/w/proj"
+     }
+    }
+   ]
+  },
+  {
+   "name": "claude dirs fallback",
+   "env": {
+    "claudeDirs": [
+     "cfg"
+    ]
+   },
+   "files": {
+    "cfg/projects/x/11111111-2222-3333-4444-555555555555.jsonl": [
+     "{\"type\": \"assistant\", \"message\": {\"content\": [{\"type\": \"tool_use\", \"name\": \"AskUserQuestion\"}]}, \"timestamp\": \"2026-12-09T10:00:00.123Z\"}"
+    ]
+   },
+   "steps": [
+    {
+     "asks": {
+      "pane_id": "p1",
+      "agent": "claude",
+      "agent_status": "done",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "11111111-2222-3333-4444-555555555555"
+      },
+      "cwd": "/w/proj"
+     }
+    }
+   ]
+  },
+  {
+   "name": "claude dirs none",
+   "env": {
+    "claudeDirs": [
+     "cfg"
+    ]
+   },
+   "steps": [
+    {
+     "asks": {
+      "pane_id": "p1",
+      "agent": "claude",
+      "agent_status": "done",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "11111111-2222-3333-4444-555555555555"
+      },
+      "cwd": "/w/proj"
+     }
+    }
+   ]
+  },
+  {
+   "name": "claude config env",
+   "claudeEnv": "cc",
+   "files": {
+    "cc/projects/-w-proj/11111111-2222-3333-4444-555555555555.jsonl": [
+     "{\"type\": \"assistant\", \"message\": {\"content\": [{\"type\": \"tool_use\", \"name\": \"AskUserQuestion\"}]}, \"timestamp\": \"2026-12-09T10:00:00.123Z\"}"
+    ]
+   },
+   "steps": [
+    {
+     "asks": {
+      "pane_id": "p1",
+      "agent": "claude",
+      "agent_status": "done",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "11111111-2222-3333-4444-555555555555"
+      },
+      "cwd": "/w/proj"
+     }
+    }
+   ]
+  },
+  {
+   "name": "claude fg cwd first",
+   "files": {
+    "home/.claude/projects/-w-fg/11111111-2222-3333-4444-555555555555.jsonl": [
+     "{\"type\": \"assistant\", \"message\": {\"content\": [{\"type\": \"tool_use\", \"name\": \"AskUserQuestion\"}]}, \"timestamp\": \"2026-12-09T10:00:00.123Z\"}"
+    ],
+    "home/.claude/projects/-w-proj/11111111-2222-3333-4444-555555555555.jsonl": [
+     "{\"type\": \"assistant\", \"message\": {\"content\": [{\"type\": \"tool_use\", \"name\": \"Bash\"}]}, \"timestamp\": \"2026-12-09T10:00:00.123Z\"}"
+    ]
+   },
+   "steps": [
+    {
+     "asks": {
+      "pane_id": "p1",
+      "agent": "claude",
+      "agent_status": "done",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "11111111-2222-3333-4444-555555555555"
+      },
+      "cwd": "/w/proj",
+      "foreground_cwd": "/w/fg"
+     }
+    }
+   ]
+  },
+  {
+   "name": "claude cwd when fg empty",
+   "files": {
+    "home/.claude/projects/-w-fg/11111111-2222-3333-4444-555555555555.jsonl": [
+     "{\"type\": \"assistant\", \"message\": {\"content\": [{\"type\": \"tool_use\", \"name\": \"AskUserQuestion\"}]}, \"timestamp\": \"2026-12-09T10:00:00.123Z\"}"
+    ],
+    "home/.claude/projects/-w-proj/11111111-2222-3333-4444-555555555555.jsonl": [
+     "{\"type\": \"assistant\", \"message\": {\"content\": [{\"type\": \"tool_use\", \"name\": \"Bash\"}]}, \"timestamp\": \"2026-12-09T10:00:00.123Z\"}"
+    ]
+   },
+   "steps": [
+    {
+     "asks": {
+      "pane_id": "p1",
+      "agent": "claude",
+      "agent_status": "done",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "11111111-2222-3333-4444-555555555555"
+      },
+      "cwd": "/w/proj",
+      "foreground_cwd": ""
+     }
+    }
+   ]
+  },
+  {
+   "name": "claude no cwd",
+   "files": {
+    "home/.claude/projects/-w-proj/11111111-2222-3333-4444-555555555555.jsonl": [
+     "{\"type\": \"assistant\", \"message\": {\"content\": [{\"type\": \"tool_use\", \"name\": \"AskUserQuestion\"}]}, \"timestamp\": \"2026-12-09T10:00:00.123Z\"}"
+    ]
+   },
+   "steps": [
+    {
+     "asks": {
+      "pane_id": "p1",
+      "agent": "claude",
+      "agent_status": "done",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "11111111-2222-3333-4444-555555555555"
+      },
+      "cwd": null
+     }
+    }
+   ]
+  },
+  {
+   "name": "claude not claude",
+   "files": {
+    "home/.claude/projects/-w-proj/11111111-2222-3333-4444-555555555555.jsonl": [
+     "{\"type\": \"assistant\", \"message\": {\"content\": [{\"type\": \"tool_use\", \"name\": \"AskUserQuestion\"}]}, \"timestamp\": \"2026-12-09T10:00:00.123Z\"}"
+    ]
+   },
+   "steps": [
+    {
+     "asks": {
+      "pane_id": "p1",
+      "agent": "codex",
+      "agent_status": "done",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "11111111-2222-3333-4444-555555555555"
+      },
+      "cwd": "/w/proj"
+     }
+    }
+   ]
+  },
+  {
+   "name": "claude core pane",
+   "files": {
+    "home/.claude/projects/-w-proj/11111111-2222-3333-4444-555555555555.jsonl": [
+     "{\"type\": \"assistant\", \"message\": {\"content\": [{\"type\": \"tool_use\", \"name\": \"AskUserQuestion\"}]}, \"timestamp\": \"2026-12-09T10:00:00.123Z\"}"
+    ]
+   },
+   "steps": [
+    {
+     "asks": {
+      "pane_id": "hc:t1",
+      "agent": "claude",
+      "agent_status": "done",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "11111111-2222-3333-4444-555555555555"
+      },
+      "cwd": "/w/proj"
+     }
+    }
+   ]
+  },
+  {
+   "name": "claude kind path",
+   "files": {
+    "home/.claude/projects/-w-proj/11111111-2222-3333-4444-555555555555.jsonl": [
+     "{\"type\": \"assistant\", \"message\": {\"content\": [{\"type\": \"tool_use\", \"name\": \"AskUserQuestion\"}]}, \"timestamp\": \"2026-12-09T10:00:00.123Z\"}"
+    ]
+   },
+   "steps": [
+    {
+     "asks": {
+      "pane_id": "p1",
+      "agent": "claude",
+      "agent_status": "done",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "path",
+       "value": "11111111-2222-3333-4444-555555555555"
+      },
+      "cwd": "/w/proj"
+     }
+    }
+   ]
+  },
+  {
+   "name": "claude no session",
+   "files": {
+    "home/.claude/projects/-w-proj/11111111-2222-3333-4444-555555555555.jsonl": [
+     "{\"type\": \"assistant\", \"message\": {\"content\": [{\"type\": \"tool_use\", \"name\": \"AskUserQuestion\"}]}, \"timestamp\": \"2026-12-09T10:00:00.123Z\"}"
+    ]
+   },
+   "steps": [
+    {
+     "asks": {
+      "pane_id": "p1",
+      "agent": "claude",
+      "agent_status": "done",
+      "agent_session": null,
+      "cwd": "/w/proj"
+     }
+    },
+    {
+     "asks": {
+      "pane_id": "p1",
+      "agent": "claude",
+      "agent_status": "done",
+      "agent_session": {
+       "kind": "id",
+       "value": ""
+      },
+      "cwd": "/w/proj"
+     }
+    }
+   ]
+  },
+  {
+   "name": "claude bad id",
+   "files": {
+    "home/.claude/projects/-w-proj/11111111-2222-3333-4444-555555555555.jsonl": [
+     "{\"type\": \"assistant\", \"message\": {\"content\": [{\"type\": \"tool_use\", \"name\": \"AskUserQuestion\"}]}, \"timestamp\": \"2026-12-09T10:00:00.123Z\"}"
+    ]
+   },
+   "steps": [
+    {
+     "asks": {
+      "pane_id": "p1",
+      "agent": "claude",
+      "agent_status": "done",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "zz/../x"
+      },
+      "cwd": "/w/proj"
+     }
+    }
+   ]
+  },
+  {
+   "name": "claude appears later",
+   "env": {
+    "claudeDirs": []
+   },
+   "steps": [
+    {
+     "asks": {
+      "pane_id": "p1",
+      "agent": "claude",
+      "agent_status": "done",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "11111111-2222-3333-4444-555555555555"
+      },
+      "cwd": "/w/proj"
+     }
+    },
+    {
+     "write": {
+      "home/.claude/projects/-w-proj/11111111-2222-3333-4444-555555555555.jsonl": [
+       "{\"type\": \"assistant\", \"message\": {\"content\": [{\"type\": \"tool_use\", \"name\": \"AskUserQuestion\"}]}, \"timestamp\": \"2026-12-09T10:00:00.123Z\"}"
+      ]
+     }
+    },
+    {
+     "asks": {
+      "pane_id": "p1",
+      "agent": "claude",
+      "agent_status": "done",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "11111111-2222-3333-4444-555555555555"
+      },
+      "cwd": "/w/proj"
+     }
+    },
+    {
+     "now": 1000000029000
+    },
+    {
+     "asks": {
+      "pane_id": "p1",
+      "agent": "claude",
+      "agent_status": "done",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "11111111-2222-3333-4444-555555555555"
+      },
+      "cwd": "/w/proj"
+     }
+    },
+    {
+     "now": 1000000031000
+    },
+    {
+     "asks": {
+      "pane_id": "p1",
+      "agent": "claude",
+      "agent_status": "done",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "11111111-2222-3333-4444-555555555555"
+      },
+      "cwd": "/w/proj"
+     }
+    }
+   ]
+  },
+  {
+   "name": "claude mtime cache",
+   "files": {
+    "home/.claude/projects/-w-proj/11111111-2222-3333-4444-555555555555.jsonl": [
+     "{\"type\": \"assistant\", \"message\": {\"content\": [{\"type\": \"tool_use\", \"name\": \"AskUserQuestion\"}]}, \"timestamp\": \"2026-12-09T10:00:00.123Z\"}"
+    ]
+   },
+   "ago": 60000,
+   "steps": [
+    {
+     "asks": {
+      "pane_id": "p1",
+      "agent": "claude",
+      "agent_status": "done",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "11111111-2222-3333-4444-555555555555"
+      },
+      "cwd": "/w/proj"
+     }
+    },
+    {
+     "write": {
+      "home/.claude/projects/-w-proj/11111111-2222-3333-4444-555555555555.jsonl": [
+       "{\"type\": \"assistant\", \"message\": {\"content\": [{\"type\": \"tool_use\", \"name\": \"Bash\"}]}, \"timestamp\": \"2026-12-09T10:00:00.123Z\"}"
+      ]
+     },
+     "ago": 60000
+    },
+    {
+     "asks": {
+      "pane_id": "p1",
+      "agent": "claude",
+      "agent_status": "done",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "11111111-2222-3333-4444-555555555555"
+      },
+      "cwd": "/w/proj"
+     }
+    },
+    {
+     "write": {
+      "home/.claude/projects/-w-proj/11111111-2222-3333-4444-555555555555.jsonl": [
+       "{\"type\": \"assistant\", \"message\": {\"content\": [{\"type\": \"tool_use\", \"name\": \"Bash\"}]}, \"timestamp\": \"2026-12-09T10:00:00.123Z\"}"
+      ]
+     },
+     "ago": 1000
+    },
+    {
+     "asks": {
+      "pane_id": "p1",
+      "agent": "claude",
+      "agent_status": "done",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "11111111-2222-3333-4444-555555555555"
+      },
+      "cwd": "/w/proj"
+     }
+    }
+   ]
+  },
+  {
+   "name": "claude file removed",
+   "files": {
+    "home/.claude/projects/-w-proj/11111111-2222-3333-4444-555555555555.jsonl": [
+     "{\"type\": \"assistant\", \"message\": {\"content\": [{\"type\": \"tool_use\", \"name\": \"AskUserQuestion\"}]}, \"timestamp\": \"2026-12-09T10:00:00.123Z\"}"
+    ]
+   },
+   "env": {
+    "claudeDirs": [
+     "cfg"
+    ]
+   },
+   "steps": [
+    {
+     "asks": {
+      "pane_id": "p1",
+      "agent": "claude",
+      "agent_status": "done",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "11111111-2222-3333-4444-555555555555"
+      },
+      "cwd": "/w/proj"
+     }
+    },
+    {
+     "rm": [
+      "home/.claude/projects/-w-proj/11111111-2222-3333-4444-555555555555.jsonl"
+     ]
+    },
+    {
+     "asks": {
+      "pane_id": "p1",
+      "agent": "claude",
+      "agent_status": "done",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "11111111-2222-3333-4444-555555555555"
+      },
+      "cwd": "/w/proj"
+     }
+    },
+    {
+     "asks": {
+      "pane_id": "p1",
+      "agent": "claude",
+      "agent_status": "done",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "11111111-2222-3333-4444-555555555555"
+      },
+      "cwd": "/w/proj"
+     }
+    }
+   ]
+  },
+  {
+   "name": "claude file moved",
+   "files": {
+    "home/.claude/projects/-w-proj/11111111-2222-3333-4444-555555555555.jsonl": [
+     "{\"type\": \"assistant\", \"message\": {\"content\": [{\"type\": \"tool_use\", \"name\": \"AskUserQuestion\"}]}, \"timestamp\": \"2026-12-09T10:00:00.123Z\"}"
+    ]
+   },
+   "steps": [
+    {
+     "asks": {
+      "pane_id": "p1",
+      "agent": "claude",
+      "agent_status": "done",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "11111111-2222-3333-4444-555555555555"
+      },
+      "cwd": "/w/proj"
+     }
+    },
+    {
+     "rm": [
+      "home/.claude/projects/-w-proj/11111111-2222-3333-4444-555555555555.jsonl"
+     ]
+    },
+    {
+     "write": {
+      "home/.claude/projects/-b/11111111-2222-3333-4444-555555555555.jsonl": [
+       "{\"type\": \"assistant\", \"message\": {\"content\": [{\"type\": \"tool_use\", \"name\": \"Bash\"}]}, \"timestamp\": \"2026-12-09T10:00:00.123Z\"}"
+      ]
+     }
+    },
+    {
+     "asks": {
+      "pane_id": "p1",
+      "agent": "claude",
+      "agent_status": "done",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "11111111-2222-3333-4444-555555555555"
+      },
+      "cwd": "/w/proj"
+     }
+    }
+   ]
+  },
+  {
+   "name": "claude two sessions",
+   "files": {
+    "home/.claude/projects/-w-proj/11111111-2222-3333-4444-555555555555.jsonl": [
+     "{\"type\": \"assistant\", \"message\": {\"content\": [{\"type\": \"tool_use\", \"name\": \"AskUserQuestion\"}]}, \"timestamp\": \"2026-12-09T10:00:00.123Z\"}"
+    ],
+    "home/.claude/projects/-w-proj/aaaaaaaa-0000-0000-0000-000000000001.jsonl": [
+     "{\"type\": \"system\", \"subtype\": \"turn_duration\", \"timestamp\": \"2026-12-09T10:00:05.000Z\"}"
+    ]
+   },
+   "steps": [
+    {
+     "asks": {
+      "pane_id": "p1",
+      "agent": "claude",
+      "agent_status": "done",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "11111111-2222-3333-4444-555555555555"
+      },
+      "cwd": "/w/proj"
+     }
+    },
+    {
+     "asks": {
+      "pane_id": "p9",
+      "agent": "claude",
+      "agent_status": "done",
+      "agent_session": {
+       "agent": "claude",
+       "kind": "id",
+       "value": "aaaaaaaa-0000-0000-0000-000000000001"
+      },
+      "cwd": "/w/proj"
+     }
+    }
+   ]
+  },
+  {
+   "name": "pi screen asks",
+   "read": {
+    "p2": {
+     "read": {
+      "text": "Bash command\n  rm -rf build\nDo you want to proceed?\n❯ 1. Yes\n  2. Yes, and don't ask again\n  3. No, and tell Claude what to do differently (esc)\n"
+     }
+    }
+   },
+   "steps": [
+    {
+     "piAsks": [
+      "p2",
+      {
+       "pane_id": "p2",
+       "agent": "pi",
+       "agent_status": "working"
+      }
+     ]
+    },
+    {
+     "piAsks": [
+      "p2",
+      {
+       "pane_id": "p2",
+       "agent": "pi",
+       "agent_status": "working"
+      }
+     ]
+    },
+    {
+     "now": 1000000001999
+    },
+    {
+     "piAsks": [
+      "p2",
+      {
+       "pane_id": "p2",
+       "agent": "pi",
+       "agent_status": "working"
+      }
+     ]
+    },
+    {
+     "now": 1000000002000
+    },
+    {
+     "piAsks": [
+      "p2",
+      {
+       "pane_id": "p2",
+       "agent": "pi",
+       "agent_status": "working"
+      }
+     ]
+    },
+    {
+     "advance": 2000
+    },
+    {
+     "advance": 5000
+    }
+   ]
+  },
+  {
+   "name": "pi select screen",
+   "read": {
+    "p2": {
+     "read": {
+      "text": "  Allow write to /tmp/x?\n  → Yes\n    No\n\n  ↑↓ navigate  enter select  escape cancel"
+     }
+    }
+   },
+   "steps": [
+    {
+     "piAsks": [
+      "p2",
+      {
+       "pane_id": "p2",
+       "agent": "pi",
+       "agent_status": "working"
+      }
+     ]
+    },
+    {
+     "piAsks": [
+      "p2",
+      {
+       "pane_id": "p2",
+       "agent": "pi",
+       "agent_status": "working"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "pi plain screen",
+   "read": {
+    "p2": {
+     "read": {
+      "text": "all done\n\n> \n"
+     }
+    }
+   },
+   "steps": [
+    {
+     "piAsks": [
+      "p2",
+      {
+       "pane_id": "p2",
+       "agent": "pi",
+       "agent_status": "working"
+      }
+     ]
+    },
+    {
+     "advance": 1999
+    },
+    {
+     "advance": 1
+    }
+   ]
+  },
+  {
+   "name": "pi hc note screen",
+   "read": {
+    "p2": {
+     "read": {
+      "text": "<hc>❯ 1. Yes\n  2. No</hc>\nok\n"
+     }
+    }
+   },
+   "steps": [
+    {
+     "piAsks": [
+      "p2",
+      {
+       "pane_id": "p2",
+       "agent": "pi",
+       "agent_status": "working"
+      }
+     ]
+    },
+    {
+     "piAsks": [
+      "p2",
+      {
+       "pane_id": "p2",
+       "agent": "pi",
+       "agent_status": "working"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "pi screen changes",
+   "read": {
+    "p2": {
+     "$seq": [
+      {
+       "read": {
+        "text": "Bash command\n  rm -rf build\nDo you want to proceed?\n❯ 1. Yes\n  2. Yes, and don't ask again\n  3. No, and tell Claude what to do differently (esc)\n"
+       }
+      },
+      {
+       "read": {
+        "text": "all done\n\n> \n"
+       }
+      }
+     ]
+    }
+   },
+   "steps": [
+    {
+     "piAsks": [
+      "p2",
+      {
+       "pane_id": "p2",
+       "agent": "pi",
+       "agent_status": "working"
+      }
+     ]
+    },
+    {
+     "now": 1000000003000
+    },
+    {
+     "piAsks": [
+      "p2",
+      {
+       "pane_id": "p2",
+       "agent": "pi",
+       "agent_status": "working"
+      }
+     ]
+    },
+    {
+     "now": 1000000006000
+    },
+    {
+     "piAsks": [
+      "p2",
+      {
+       "pane_id": "p2",
+       "agent": "pi",
+       "agent_status": "working"
+      }
+     ]
+    },
+    {
+     "piAsks": [
+      "p2",
+      {
+       "pane_id": "p2",
+       "agent": "pi",
+       "agent_status": "working"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "pi stops working",
+   "read": {
+    "p2": {
+     "read": {
+      "text": "Bash command\n  rm -rf build\nDo you want to proceed?\n❯ 1. Yes\n  2. Yes, and don't ask again\n  3. No, and tell Claude what to do differently (esc)\n"
+     }
+    }
+   },
+   "steps": [
+    {
+     "piAsks": [
+      "p2",
+      {
+       "pane_id": "p2",
+       "agent": "pi",
+       "agent_status": "working"
+      }
+     ]
+    },
+    {
+     "piAsks": [
+      "p2",
+      {
+       "pane_id": "p2",
+       "agent": "pi",
+       "agent_status": "idle"
+      }
+     ]
+    },
+    {
+     "piAsks": [
+      "p2",
+      {
+       "pane_id": "p2",
+       "agent": "pi",
+       "agent_status": "working"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "pi read throws",
+   "read": {
+    "p2": {
+     "$throw": {
+      "message": "pane gone"
+     }
+    }
+   },
+   "steps": [
+    {
+     "piAsks": [
+      "p2",
+      {
+       "pane_id": "p2",
+       "agent": "pi",
+       "agent_status": "working"
+      }
+     ]
+    },
+    {
+     "piAsks": [
+      "p2",
+      {
+       "pane_id": "p2",
+       "agent": "pi",
+       "agent_status": "working"
+      }
+     ]
+    },
+    {
+     "advance": 3000
+    }
+   ]
+  },
+  {
+   "name": "pi read odd answers",
+   "read": {
+    "p2": {
+     "$seq": [
+      {
+       "read": {
+        "text": "Bash command\n  rm -rf build\nDo you want to proceed?\n❯ 1. Yes\n  2. Yes, and don't ask again\n  3. No, and tell Claude what to do differently (esc)\n"
+       }
+      },
+      null,
+      {
+       "read": {
+        "text": 5
+       }
+      },
+      {
+       "read": null
+      },
+      "str",
+      {
+       "read": "x"
+      },
+      {
+       "ok": true
+      }
+     ]
+    }
+   },
+   "steps": [
+    {
+     "piAsks": [
+      "p2",
+      {
+       "pane_id": "p2",
+       "agent": "pi",
+       "agent_status": "working"
+      }
+     ]
+    },
+    {
+     "now": 1000000002000
+    },
+    {
+     "piAsks": [
+      "p2",
+      {
+       "pane_id": "p2",
+       "agent": "pi",
+       "agent_status": "working"
+      }
+     ]
+    },
+    {
+     "now": 1000000004000
+    },
+    {
+     "piAsks": [
+      "p2",
+      {
+       "pane_id": "p2",
+       "agent": "pi",
+       "agent_status": "working"
+      }
+     ]
+    },
+    {
+     "now": 1000000006000
+    },
+    {
+     "piAsks": [
+      "p2",
+      {
+       "pane_id": "p2",
+       "agent": "pi",
+       "agent_status": "working"
+      }
+     ]
+    },
+    {
+     "now": 1000000008000
+    },
+    {
+     "piAsks": [
+      "p2",
+      {
+       "pane_id": "p2",
+       "agent": "pi",
+       "agent_status": "working"
+      }
+     ]
+    },
+    {
+     "now": 1000000010000
+    },
+    {
+     "piAsks": [
+      "p2",
+      {
+       "pane_id": "p2",
+       "agent": "pi",
+       "agent_status": "working"
+      }
+     ]
+    },
+    {
+     "now": 1000000012000
+    },
+    {
+     "piAsks": [
+      "p2",
+      {
+       "pane_id": "p2",
+       "agent": "pi",
+       "agent_status": "working"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "pi default answer",
+   "steps": [
+    {
+     "piAsks": [
+      "p2",
+      {
+       "pane_id": "p2",
+       "agent": "pi",
+       "agent_status": "working"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "omp screen",
+   "read": {
+    "p3": {
+     "read": {
+      "text": "Bash command\n  rm -rf build\nDo you want to proceed?\n❯ 1. Yes\n  2. Yes, and don't ask again\n  3. No, and tell Claude what to do differently (esc)\n"
+     }
+    }
+   },
+   "steps": [
+    {
+     "piAsks": [
+      "p3",
+      {
+       "pane_id": "p3",
+       "agent": "omp",
+       "agent_status": "working"
+      }
+     ]
+    },
+    {
+     "piAsks": [
+      "p3",
+      {
+       "pane_id": "p3",
+       "agent": "omp",
+       "agent_status": "working"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "pi screen not pi",
+   "read": {
+    "p2": {
+     "read": {
+      "text": "Bash command\n  rm -rf build\nDo you want to proceed?\n❯ 1. Yes\n  2. Yes, and don't ask again\n  3. No, and tell Claude what to do differently (esc)\n"
+     }
+    }
+   },
+   "steps": [
+    {
+     "piAsks": [
+      "p2",
+      {
+       "pane_id": "p2",
+       "agent": "claude",
+       "agent_status": "working"
+      }
+     ]
+    },
+    {
+     "piAsks": [
+      "p2",
+      {
+       "pane_id": "p2",
+       "agent": null,
+       "agent_status": "working"
+      }
+     ]
+    },
+    {
+     "piAsks": [
+      "hc:t1",
+      {
+       "pane_id": "hc:t1",
+       "agent": "pi",
+       "agent_status": "working"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "pi screens per pane",
+   "read": {
+    "p2": {
+     "read": {
+      "text": "Bash command\n  rm -rf build\nDo you want to proceed?\n❯ 1. Yes\n  2. Yes, and don't ask again\n  3. No, and tell Claude what to do differently (esc)\n"
+     }
+    },
+    "p4": {
+     "read": {
+      "text": "all done\n\n> \n"
+     }
+    }
+   },
+   "steps": [
+    {
+     "piAsks": [
+      "p2",
+      {
+       "pane_id": "p2",
+       "agent": "pi",
+       "agent_status": "working"
+      }
+     ]
+    },
+    {
+     "piAsks": [
+      "p4",
+      {
+       "pane_id": "p4",
+       "agent": "pi",
+       "agent_status": "working"
+      }
+     ]
+    },
+    {
+     "piAsks": [
+      "p2",
+      {
+       "pane_id": "p2",
+       "agent": "pi",
+       "agent_status": "working"
+      }
+     ]
+    },
+    {
+     "piAsks": [
+      "p4",
+      {
+       "pane_id": "p4",
+       "agent": "pi",
+       "agent_status": "working"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "agy idle box",
+   "read": {
+    "a1": {
+     "read": {
+      "text": "> 1. fix the build\n  2. ship it\n\n● Done.\n\n────────────────────\n> \n────────────────────\n? for shortcuts\n"
+     }
+    }
+   },
+   "steps": [
+    {
+     "agyBox": [
+      "a1",
+      {
+       "pane_id": "a1",
+       "agent": "agy",
+       "agent_status": "blocked"
+      }
+     ]
+    },
+    {
+     "agyBox": [
+      "a1",
+      {
+       "pane_id": "a1",
+       "agent": "agy",
+       "agent_status": "blocked"
+      }
+     ]
+    },
+    {
+     "advance": 2000
+    }
+   ]
+  },
+  {
+   "name": "agy working box",
+   "read": {
+    "a1": {
+     "read": {
+      "text": "⣿ Working...\n────────────────────\n> \n──────────────────── esc to cancel"
+     }
+    }
+   },
+   "steps": [
+    {
+     "agyBox": [
+      "a1",
+      {
+       "pane_id": "a1",
+       "agent": "agy",
+       "agent_status": "blocked"
+      }
+     ]
+    },
+    {
+     "agyBox": [
+      "a1",
+      {
+       "pane_id": "a1",
+       "agent": "agy",
+       "agent_status": "blocked"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "agy queued box",
+   "read": {
+    "a1": {
+     "read": {
+      "text": "● Done.\n────────────────────\n> \n────────────────────\nPress up to edit queued messages"
+     }
+    }
+   },
+   "steps": [
+    {
+     "agyBox": [
+      "a1",
+      {
+       "pane_id": "a1",
+       "agent": "agy",
+       "agent_status": "blocked"
+      }
+     ]
+    },
+    {
+     "agyBox": [
+      "a1",
+      {
+       "pane_id": "a1",
+       "agent": "agy",
+       "agent_status": "blocked"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "agy framed footer",
+   "read": {
+    "a1": {
+     "read": {
+      "text": "│ ● Done. │\n────────────────────\n> \n────────────────────\n│ ? for shortcuts │"
+     }
+    }
+   },
+   "steps": [
+    {
+     "agyBox": [
+      "a1",
+      {
+       "pane_id": "a1",
+       "agent": "agy",
+       "agent_status": "blocked"
+      }
+     ]
+    },
+    {
+     "agyBox": [
+      "a1",
+      {
+       "pane_id": "a1",
+       "agent": "agy",
+       "agent_status": "blocked"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "agy real choice",
+   "read": {
+    "a1": {
+     "read": {
+      "text": "Pick one\n❯ 1. Yes\n  2. No\n\nEnter to confirm · Esc to cancel"
+     }
+    }
+   },
+   "steps": [
+    {
+     "agyBox": [
+      "a1",
+      {
+       "pane_id": "a1",
+       "agent": "agy",
+       "agent_status": "blocked"
+      }
+     ]
+    },
+    {
+     "agyBox": [
+      "a1",
+      {
+       "pane_id": "a1",
+       "agent": "agy",
+       "agent_status": "blocked"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "agy box goes",
+   "read": {
+    "a1": {
+     "$seq": [
+      {
+       "read": {
+        "text": "> 1. fix the build\n  2. ship it\n\n● Done.\n\n────────────────────\n> \n────────────────────\n? for shortcuts\n"
+       }
+      },
+      {
+       "read": {
+        "text": "Pick one\n❯ 1. Yes\n  2. No\n\nEnter to confirm · Esc to cancel"
+       }
+      }
+     ]
+    }
+   },
+   "steps": [
+    {
+     "agyBox": [
+      "a1",
+      {
+       "pane_id": "a1",
+       "agent": "agy",
+       "agent_status": "blocked"
+      }
+     ]
+    },
+    {
+     "now": 1000000002500
+    },
+    {
+     "agyBox": [
+      "a1",
+      {
+       "pane_id": "a1",
+       "agent": "agy",
+       "agent_status": "blocked"
+      }
+     ]
+    },
+    {
+     "agyBox": [
+      "a1",
+      {
+       "pane_id": "a1",
+       "agent": "agy",
+       "agent_status": "blocked"
+      }
+     ]
+    },
+    {
+     "advance": 2000
+    }
+   ]
+  },
+  {
+   "name": "agy not blocked",
+   "read": {
+    "a1": {
+     "read": {
+      "text": "> 1. fix the build\n  2. ship it\n\n● Done.\n\n────────────────────\n> \n────────────────────\n? for shortcuts\n"
+     }
+    }
+   },
+   "steps": [
+    {
+     "agyBox": [
+      "a1",
+      {
+       "pane_id": "a1",
+       "agent": "agy",
+       "agent_status": "blocked"
+      }
+     ]
+    },
+    {
+     "agyBox": [
+      "a1",
+      {
+       "pane_id": "a1",
+       "agent": "agy",
+       "agent_status": "working"
+      }
+     ]
+    },
+    {
+     "agyBox": [
+      "a1",
+      {
+       "pane_id": "a1",
+       "agent": "agy",
+       "agent_status": "blocked"
+      }
+     ]
+    },
+    {
+     "agyBox": [
+      "a1",
+      {
+       "pane_id": "a1",
+       "agent": "pi",
+       "agent_status": "blocked"
+      }
+     ]
+    },
+    {
+     "agyBox": [
+      "hc:a1",
+      {
+       "pane_id": "hc:a1",
+       "agent": "agy",
+       "agent_status": "blocked"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "pi runs tool",
+   "files": {
+    "home/.pi/agent/sessions/--w-proj--/2026-12-09T10-00-00-000Z_22222222-3333-4444-5555-666666666666.jsonl": [
+     "{\"type\": \"message\", \"message\": {\"role\": \"assistant\", \"stopReason\": \"toolUse\"}}"
+    ]
+   },
+   "steps": [
+    {
+     "piRuns": [
+      "r1",
+      {
+       "pane_id": "r1",
+       "agent": "pi",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "pi",
+        "kind": "id",
+        "value": "22222222-3333-4444-5555-666666666666"
+       }
+      }
+     ]
+    },
+    {
+     "piRuns": [
+      "r1",
+      {
+       "pane_id": "r1",
+       "agent": "pi",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "pi",
+        "kind": "id",
+        "value": "22222222-3333-4444-5555-666666666666"
+       }
+      }
+     ]
+    },
+    {
+     "advance": 3000
+    },
+    {
+     "piRuns": [
+      "r1",
+      {
+       "pane_id": "r1",
+       "agent": "pi",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "pi",
+        "kind": "id",
+        "value": "22222222-3333-4444-5555-666666666666"
+       }
+      }
+     ]
+    },
+    {
+     "advance": 2999
+    },
+    {
+     "advance": 1
+    }
+   ]
+  },
+  {
+   "name": "pi runs streaming",
+   "files": {
+    "home/.pi/agent/sessions/--w-proj--/2026-12-09T10-00-00-000Z_22222222-3333-4444-5555-666666666666.jsonl": [
+     "{\"type\": \"message\", \"message\": {\"role\": \"assistant\"}}"
+    ]
+   },
+   "steps": [
+    {
+     "piRuns": [
+      "r1",
+      {
+       "pane_id": "r1",
+       "agent": "pi",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "pi",
+        "kind": "id",
+        "value": "22222222-3333-4444-5555-666666666666"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000179000
+    },
+    {
+     "piRuns": [
+      "r1",
+      {
+       "pane_id": "r1",
+       "agent": "pi",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "pi",
+        "kind": "id",
+        "value": "22222222-3333-4444-5555-666666666666"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000181000
+    },
+    {
+     "piRuns": [
+      "r1",
+      {
+       "pane_id": "r1",
+       "agent": "pi",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "pi",
+        "kind": "id",
+        "value": "22222222-3333-4444-5555-666666666666"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "pi runs tool long",
+   "files": {
+    "home/.pi/agent/sessions/--w-proj--/2026-12-09T10-00-00-000Z_22222222-3333-4444-5555-666666666666.jsonl": [
+     "{\"type\": \"message\", \"message\": {\"role\": \"assistant\", \"stopReason\": \"toolUse\"}}"
+    ]
+   },
+   "steps": [
+    {
+     "piRuns": [
+      "r1",
+      {
+       "pane_id": "r1",
+       "agent": "pi",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "pi",
+        "kind": "id",
+        "value": "22222222-3333-4444-5555-666666666666"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000001799000
+    },
+    {
+     "piRuns": [
+      "r1",
+      {
+       "pane_id": "r1",
+       "agent": "pi",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "pi",
+        "kind": "id",
+        "value": "22222222-3333-4444-5555-666666666666"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000001800000
+    },
+    {
+     "piRuns": [
+      "r1",
+      {
+       "pane_id": "r1",
+       "agent": "pi",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "pi",
+        "kind": "id",
+        "value": "22222222-3333-4444-5555-666666666666"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "pi stopped",
+   "files": {
+    "home/.pi/agent/sessions/--w-proj--/2026-12-09T10-00-00-000Z_22222222-3333-4444-5555-666666666666.jsonl": [
+     "{\"type\": \"message\", \"message\": {\"role\": \"assistant\", \"stopReason\": \"toolUse\"}}",
+     "{\"type\": \"message\", \"message\": {\"role\": \"assistant\", \"stopReason\": \"stop\"}}"
+    ]
+   },
+   "steps": [
+    {
+     "piRuns": [
+      "r1",
+      {
+       "pane_id": "r1",
+       "agent": "pi",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "pi",
+        "kind": "id",
+        "value": "22222222-3333-4444-5555-666666666666"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "pi runs statuses",
+   "files": {
+    "home/.pi/agent/sessions/--w-proj--/2026-12-09T10-00-00-000Z_22222222-3333-4444-5555-666666666666.jsonl": [
+     "{\"type\": \"message\", \"message\": {\"role\": \"assistant\", \"stopReason\": \"toolUse\"}}"
+    ]
+   },
+   "steps": [
+    {
+     "piRuns": [
+      "r1",
+      {
+       "pane_id": "r1",
+       "agent": "pi",
+       "agent_status": "done",
+       "agent_session": {
+        "agent": "pi",
+        "kind": "id",
+        "value": "22222222-3333-4444-5555-666666666666"
+       }
+      }
+     ]
+    },
+    {
+     "piRuns": [
+      "r1",
+      {
+       "pane_id": "r1",
+       "agent": "pi",
+       "agent_status": null,
+       "agent_session": {
+        "agent": "pi",
+        "kind": "id",
+        "value": "22222222-3333-4444-5555-666666666666"
+       }
+      }
+     ]
+    },
+    {
+     "piRuns": [
+      "r1",
+      {
+       "pane_id": "r1",
+       "agent": "pi",
+       "agent_status": "working",
+       "agent_session": {
+        "agent": "pi",
+        "kind": "id",
+        "value": "22222222-3333-4444-5555-666666666666"
+       }
+      }
+     ]
+    },
+    {
+     "piRuns": [
+      "r1",
+      {
+       "pane_id": "r1",
+       "agent": "pi",
+       "agent_status": "blocked",
+       "agent_session": {
+        "agent": "pi",
+        "kind": "id",
+        "value": "22222222-3333-4444-5555-666666666666"
+       }
+      }
+     ]
+    },
+    {
+     "piRuns": [
+      "r1",
+      {
+       "pane_id": "r1",
+       "agent": "pi",
+       "agent_status": "",
+       "agent_session": {
+        "agent": "pi",
+        "kind": "id",
+        "value": "22222222-3333-4444-5555-666666666666"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "pi runs remote",
+   "env": {
+    "remote": {
+     "r1": "box/r1"
+    }
+   },
+   "files": {
+    "home/.pi/agent/sessions/--w-proj--/2026-12-09T10-00-00-000Z_22222222-3333-4444-5555-666666666666.jsonl": [
+     "{\"type\": \"message\", \"message\": {\"role\": \"assistant\", \"stopReason\": \"toolUse\"}}"
+    ]
+   },
+   "steps": [
+    {
+     "piRuns": [
+      "r1",
+      {
+       "pane_id": "r1",
+       "agent": "pi",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "pi",
+        "kind": "id",
+        "value": "22222222-3333-4444-5555-666666666666"
+       }
+      }
+     ]
+    },
+    {
+     "set": {
+      "remote": {}
+     }
+    },
+    {
+     "piRuns": [
+      "r1",
+      {
+       "pane_id": "r1",
+       "agent": "pi",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "pi",
+        "kind": "id",
+        "value": "22222222-3333-4444-5555-666666666666"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "pi runs omp",
+   "files": {
+    "home/.omp/agent/sessions/--w-proj--/2026-12-09T10-00-00-000Z_22222222-3333-4444-5555-666666666666.jsonl": [
+     "{\"type\": \"message\", \"message\": {\"role\": \"assistant\", \"stopReason\": \"toolUse\"}}"
+    ]
+   },
+   "steps": [
+    {
+     "piRuns": [
+      "r1",
+      {
+       "pane_id": "r1",
+       "agent": "omp",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "omp",
+        "kind": "id",
+        "value": "22222222-3333-4444-5555-666666666666"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "pi runs not pi",
+   "files": {
+    "home/.pi/agent/sessions/--w-proj--/2026-12-09T10-00-00-000Z_22222222-3333-4444-5555-666666666666.jsonl": [
+     "{\"type\": \"message\", \"message\": {\"role\": \"assistant\", \"stopReason\": \"toolUse\"}}"
+    ]
+   },
+   "steps": [
+    {
+     "piRuns": [
+      "r1",
+      {
+       "pane_id": "r1",
+       "agent": "claude",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "claude",
+        "kind": "id",
+        "value": "22222222-3333-4444-5555-666666666666"
+       }
+      }
+     ]
+    },
+    {
+     "piRuns": [
+      "hc:r1",
+      {
+       "pane_id": "hc:r1",
+       "agent": "pi",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "pi",
+        "kind": "id",
+        "value": "22222222-3333-4444-5555-666666666666"
+       }
+      }
+     ]
+    },
+    {
+     "piRuns": [
+      "r1",
+      {
+       "pane_id": "r1",
+       "agent": "pi",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "pi",
+        "kind": "id",
+        "value": ""
+       }
+      }
+     ]
+    },
+    {
+     "piRuns": [
+      "r1",
+      {
+       "pane_id": "r1",
+       "agent": "pi",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "pi",
+        "kind": "",
+        "value": "22222222-3333-4444-5555-666666666666"
+       }
+      }
+     ]
+    },
+    {
+     "piRuns": [
+      "r1",
+      {
+       "pane_id": "r1",
+       "agent": "pi",
+       "agent_status": "idle",
+       "agent_session": null
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "pi runs by path",
+   "files": {
+    "home/.pi/agent/sessions/--w-proj--/2026-12-09T10-00-00-000Z_22222222-3333-4444-5555-666666666666.jsonl": [
+     "{\"type\": \"message\", \"message\": {\"role\": \"assistant\", \"stopReason\": \"toolUse\"}}"
+    ]
+   },
+   "steps": [
+    {
+     "piRuns": [
+      "r1",
+      {
+       "pane_id": "r1",
+       "agent": "pi",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "pi",
+        "kind": "path",
+        "value": "@DIR@/home/.pi/agent/sessions/--w-proj--/2026-12-09T10-00-00-000Z_22222222-3333-4444-5555-666666666666.jsonl"
+       }
+      }
+     ]
+    },
+    {
+     "piRuns": [
+      "r2",
+      {
+       "pane_id": "r2",
+       "agent": "pi",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "pi",
+        "kind": "id",
+        "value": "@DIR@/home/.pi/agent/sessions/--w-proj--/2026-12-09T10-00-00-000Z_22222222-3333-4444-5555-666666666666.jsonl"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "pi runs path outside",
+   "files": {
+    "elsewhere/x.jsonl": [
+     "{\"type\": \"message\", \"message\": {\"role\": \"assistant\", \"stopReason\": \"toolUse\"}}"
+    ],
+    "home/.pi/agent/sessions/--w-proj--/notes.txt": [
+     "{\"type\": \"message\", \"message\": {\"role\": \"assistant\", \"stopReason\": \"toolUse\"}}"
+    ]
+   },
+   "steps": [
+    {
+     "piRuns": [
+      "r1",
+      {
+       "pane_id": "r1",
+       "agent": "pi",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "pi",
+        "kind": "path",
+        "value": "@DIR@/elsewhere/x.jsonl"
+       }
+      }
+     ]
+    },
+    {
+     "piRuns": [
+      "r1",
+      {
+       "pane_id": "r1",
+       "agent": "pi",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "pi",
+        "kind": "path",
+        "value": "@DIR@/home/.pi/agent/sessions/--w-proj--/notes.txt"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "pi runs appears later",
+   "steps": [
+    {
+     "piRuns": [
+      "r1",
+      {
+       "pane_id": "r1",
+       "agent": "pi",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "pi",
+        "kind": "id",
+        "value": "22222222-3333-4444-5555-666666666666"
+       }
+      }
+     ]
+    },
+    {
+     "write": {
+      "home/.pi/agent/sessions/--w-proj--/2026-12-09T10-00-00-000Z_22222222-3333-4444-5555-666666666666.jsonl": [
+       "{\"type\": \"message\", \"message\": {\"role\": \"assistant\", \"stopReason\": \"toolUse\"}}"
+      ]
+     }
+    },
+    {
+     "piRuns": [
+      "r1",
+      {
+       "pane_id": "r1",
+       "agent": "pi",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "pi",
+        "kind": "id",
+        "value": "22222222-3333-4444-5555-666666666666"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000030000
+    },
+    {
+     "piRuns": [
+      "r1",
+      {
+       "pane_id": "r1",
+       "agent": "pi",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "pi",
+        "kind": "id",
+        "value": "22222222-3333-4444-5555-666666666666"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000030001
+    },
+    {
+     "piRuns": [
+      "r1",
+      {
+       "pane_id": "r1",
+       "agent": "pi",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "pi",
+        "kind": "id",
+        "value": "22222222-3333-4444-5555-666666666666"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "pi runs file gone",
+   "files": {
+    "home/.pi/agent/sessions/--w-proj--/2026-12-09T10-00-00-000Z_22222222-3333-4444-5555-666666666666.jsonl": [
+     "{\"type\": \"message\", \"message\": {\"role\": \"assistant\", \"stopReason\": \"toolUse\"}}"
+    ]
+   },
+   "steps": [
+    {
+     "piRuns": [
+      "r1",
+      {
+       "pane_id": "r1",
+       "agent": "pi",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "pi",
+        "kind": "id",
+        "value": "22222222-3333-4444-5555-666666666666"
+       }
+      }
+     ]
+    },
+    {
+     "rm": [
+      "home/.pi/agent/sessions/--w-proj--/2026-12-09T10-00-00-000Z_22222222-3333-4444-5555-666666666666.jsonl"
+     ]
+    },
+    {
+     "now": 1000000010000
+    },
+    {
+     "piRuns": [
+      "r1",
+      {
+       "pane_id": "r1",
+       "agent": "pi",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "pi",
+        "kind": "id",
+        "value": "22222222-3333-4444-5555-666666666666"
+       }
+      }
+     ]
+    },
+    {
+     "write": {
+      "home/.pi/agent/sessions/--w-proj--/2026-12-09T10-00-00-000Z_22222222-3333-4444-5555-666666666666.jsonl": [
+       "{\"type\": \"message\", \"message\": {\"role\": \"assistant\", \"stopReason\": \"toolUse\"}}"
+      ]
+     }
+    },
+    {
+     "now": 1000000020000
+    },
+    {
+     "piRuns": [
+      "r1",
+      {
+       "pane_id": "r1",
+       "agent": "pi",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "pi",
+        "kind": "id",
+        "value": "22222222-3333-4444-5555-666666666666"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000031000
+    },
+    {
+     "piRuns": [
+      "r1",
+      {
+       "pane_id": "r1",
+       "agent": "pi",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "pi",
+        "kind": "id",
+        "value": "22222222-3333-4444-5555-666666666666"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "pi runs rewrites",
+   "files": {
+    "home/.pi/agent/sessions/--w-proj--/2026-12-09T10-00-00-000Z_22222222-3333-4444-5555-666666666666.jsonl": [
+     "{\"type\": \"message\", \"message\": {\"role\": \"assistant\", \"stopReason\": \"toolUse\"}}"
+    ]
+   },
+   "steps": [
+    {
+     "piRuns": [
+      "r1",
+      {
+       "pane_id": "r1",
+       "agent": "pi",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "pi",
+        "kind": "id",
+        "value": "22222222-3333-4444-5555-666666666666"
+       }
+      }
+     ]
+    },
+    {
+     "write": {
+      "home/.pi/agent/sessions/--w-proj--/2026-12-09T10-00-00-000Z_22222222-3333-4444-5555-666666666666.jsonl": [
+       "{\"type\": \"message\", \"message\": {\"role\": \"assistant\", \"stopReason\": \"toolUse\"}}",
+       "{\"type\": \"message\", \"message\": {\"role\": \"assistant\", \"stopReason\": \"stop\"}}"
+      ]
+     }
+    },
+    {
+     "piRuns": [
+      "r1",
+      {
+       "pane_id": "r1",
+       "agent": "pi",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "pi",
+        "kind": "id",
+        "value": "22222222-3333-4444-5555-666666666666"
+       }
+      }
+     ]
+    },
+    {
+     "advance": 3000
+    }
+   ]
+  },
+  {
+   "name": "pi runs session change",
+   "files": {
+    "home/.pi/agent/sessions/--w-proj--/2026-12-09T10-00-00-000Z_22222222-3333-4444-5555-666666666666.jsonl": [
+     "{\"type\": \"message\", \"message\": {\"role\": \"assistant\", \"stopReason\": \"toolUse\"}}"
+    ],
+    "home/.pi/agent/sessions/--w-proj--/2026-12-09T10-00-00-000Z_aaaaaaaa-0000-0000-0000-000000000001.jsonl": [
+     "{\"type\": \"message\", \"message\": {\"role\": \"assistant\", \"stopReason\": \"stop\"}}"
+    ]
+   },
+   "steps": [
+    {
+     "piRuns": [
+      "r1",
+      {
+       "pane_id": "r1",
+       "agent": "pi",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "pi",
+        "kind": "id",
+        "value": "22222222-3333-4444-5555-666666666666"
+       }
+      }
+     ]
+    },
+    {
+     "piRuns": [
+      "r1",
+      {
+       "pane_id": "r1",
+       "agent": "pi",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "pi",
+        "kind": "id",
+        "value": "aaaaaaaa-0000-0000-0000-000000000001"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "agy turn asks",
+   "files": {
+    "home/.gemini/antigravity-cli/brain/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee/.system_generated/logs/transcript.jsonl": [
+     "{\"step_index\": 1, \"type\": \"PLANNER_RESPONSE\", \"tool_calls\": [{\"name\": \"view\"}, {\"name\": \"ask_question\"}]}",
+     "{\"step_index\": 2, \"type\": \"GENERIC\"}"
+    ]
+   },
+   "steps": [
+    {
+     "agyTurn": [
+      "t1",
+      {
+       "pane_id": "t1",
+       "agent": "agy",
+       "agent_status": "blocked"
+      },
+      "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "agy turn pending",
+   "files": {
+    "home/.gemini/antigravity-cli/brain/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee/.system_generated/logs/transcript.jsonl": [
+     "{\"step_index\": 0, \"type\": \"USER_INPUT\"}",
+     "{\"step_index\": 1, \"type\": \"PLANNER_RESPONSE\", \"tool_calls\": [{\"name\": \"run_command\"}]}"
+    ]
+   },
+   "steps": [
+    {
+     "agyTurn": [
+      "t1",
+      {
+       "pane_id": "t1",
+       "agent": "agy",
+       "agent_status": "blocked"
+      },
+      "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+     ]
+    },
+    {
+     "now": 1000000599000
+    },
+    {
+     "agyTurn": [
+      "t1",
+      {
+       "pane_id": "t1",
+       "agent": "agy",
+       "agent_status": "blocked"
+      },
+      "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+     ]
+    },
+    {
+     "now": 1000000600000
+    },
+    {
+     "agyTurn": [
+      "t1",
+      {
+       "pane_id": "t1",
+       "agent": "agy",
+       "agent_status": "blocked"
+      },
+      "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "agy turn busy",
+   "files": {
+    "home/.gemini/antigravity-cli/brain/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee/.system_generated/logs/transcript.jsonl": [
+     "{\"step_index\": 0, \"type\": \"USER_INPUT\"}"
+    ]
+   },
+   "steps": [
+    {
+     "agyTurn": [
+      "t1",
+      {
+       "pane_id": "t1",
+       "agent": "agy",
+       "agent_status": "blocked"
+      },
+      "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+     ]
+    },
+    {
+     "now": 1000000600000
+    },
+    {
+     "agyTurn": [
+      "t1",
+      {
+       "pane_id": "t1",
+       "agent": "agy",
+       "agent_status": "blocked"
+      },
+      "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "agy turn done",
+   "files": {
+    "home/.gemini/antigravity-cli/brain/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee/.system_generated/logs/transcript.jsonl": [
+     "{\"step_index\": 0, \"type\": \"USER_INPUT\"}",
+     "{\"step_index\": 1, \"type\": \"PLANNER_RESPONSE\", \"tool_calls\": []}"
+    ]
+   },
+   "steps": [
+    {
+     "agyTurn": [
+      "t1",
+      {
+       "pane_id": "t1",
+       "agent": "agy",
+       "agent_status": "blocked"
+      },
+      "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "agy turn upper id",
+   "files": {
+    "home/.gemini/antigravity-cli/brain/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee/.system_generated/logs/transcript.jsonl": [
+     "{\"step_index\": 1, \"type\": \"PLANNER_RESPONSE\", \"tool_calls\": [{\"name\": \"view\"}, {\"name\": \"ask_question\"}]}",
+     "{\"step_index\": 2, \"type\": \"GENERIC\"}"
+    ]
+   },
+   "steps": [
+    {
+     "agyTurn": [
+      "t1",
+      {
+       "pane_id": "t1",
+       "agent": "agy",
+       "agent_status": "blocked"
+      },
+      "AAAAAAAA-BBBB-4CCC-8DDD-EEEEEEEEEEEE"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "agy turn other root",
+   "files": {
+    "home/.gemini/work/brain/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee/.system_generated/logs/transcript.jsonl": [
+     "{\"step_index\": 1, \"type\": \"PLANNER_RESPONSE\", \"tool_calls\": [{\"name\": \"view\"}, {\"name\": \"ask_question\"}]}",
+     "{\"step_index\": 2, \"type\": \"GENERIC\"}"
+    ]
+   },
+   "steps": [
+    {
+     "agyTurn": [
+      "t1",
+      {
+       "pane_id": "t1",
+       "agent": "agy",
+       "agent_status": "blocked"
+      },
+      "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "agy turn none",
+   "files": {
+    "home/.gemini/antigravity-cli/brain/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee/.system_generated/logs/transcript.jsonl": [
+     "{\"step_index\": 1, \"type\": \"PLANNER_RESPONSE\", \"tool_calls\": [{\"name\": \"view\"}, {\"name\": \"ask_question\"}]}",
+     "{\"step_index\": 2, \"type\": \"GENERIC\"}"
+    ]
+   },
+   "steps": [
+    {
+     "agyTurn": [
+      "t1",
+      {
+       "pane_id": "t1",
+       "agent": "agy",
+       "agent_status": "blocked"
+      },
+      null
+     ]
+    },
+    {
+     "agyTurn": [
+      "t1",
+      {
+       "pane_id": "t1",
+       "agent": "agy",
+       "agent_status": "blocked"
+      },
+      ""
+     ]
+    },
+    {
+     "agyTurn": [
+      "t1",
+      {
+       "pane_id": "t1",
+       "agent": "pi",
+       "agent_status": "blocked"
+      },
+      "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+     ]
+    },
+    {
+     "agyTurn": [
+      "t1",
+      {
+       "pane_id": "t1",
+       "agent": "agy",
+       "agent_status": "blocked"
+      },
+      "not-a-uuid"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "agy turn remote",
+   "env": {
+    "remote": {
+     "t1": "box/t1"
+    }
+   },
+   "files": {
+    "home/.gemini/antigravity-cli/brain/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee/.system_generated/logs/transcript.jsonl": [
+     "{\"step_index\": 1, \"type\": \"PLANNER_RESPONSE\", \"tool_calls\": [{\"name\": \"view\"}, {\"name\": \"ask_question\"}]}",
+     "{\"step_index\": 2, \"type\": \"GENERIC\"}"
+    ]
+   },
+   "steps": [
+    {
+     "agyTurn": [
+      "t1",
+      {
+       "pane_id": "t1",
+       "agent": "agy",
+       "agent_status": "blocked"
+      },
+      "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "agy turn appears",
+   "steps": [
+    {
+     "agyTurn": [
+      "t1",
+      {
+       "pane_id": "t1",
+       "agent": "agy",
+       "agent_status": "blocked"
+      },
+      "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+     ]
+    },
+    {
+     "write": {
+      "home/.gemini/antigravity-cli/brain/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee/.system_generated/logs/transcript.jsonl": [
+       "{\"step_index\": 1, \"type\": \"PLANNER_RESPONSE\", \"tool_calls\": [{\"name\": \"view\"}, {\"name\": \"ask_question\"}]}",
+       "{\"step_index\": 2, \"type\": \"GENERIC\"}"
+      ]
+     }
+    },
+    {
+     "now": 1000000005000
+    },
+    {
+     "agyTurn": [
+      "t1",
+      {
+       "pane_id": "t1",
+       "agent": "agy",
+       "agent_status": "blocked"
+      },
+      "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+     ]
+    },
+    {
+     "now": 1000000005001
+    },
+    {
+     "agyTurn": [
+      "t1",
+      {
+       "pane_id": "t1",
+       "agent": "agy",
+       "agent_status": "blocked"
+      },
+      "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "agy turn changes",
+   "files": {
+    "home/.gemini/antigravity-cli/brain/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee/.system_generated/logs/transcript.jsonl": [
+     "{\"step_index\": 1, \"type\": \"PLANNER_RESPONSE\", \"tool_calls\": [{\"name\": \"view\"}, {\"name\": \"ask_question\"}]}",
+     "{\"step_index\": 2, \"type\": \"GENERIC\"}"
+    ]
+   },
+   "steps": [
+    {
+     "agyTurn": [
+      "t1",
+      {
+       "pane_id": "t1",
+       "agent": "agy",
+       "agent_status": "blocked"
+      },
+      "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+     ]
+    },
+    {
+     "write": {
+      "home/.gemini/antigravity-cli/brain/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee/.system_generated/logs/transcript.jsonl": [
+       "{\"step_index\": 0, \"type\": \"USER_INPUT\"}",
+       "{\"step_index\": 1, \"type\": \"PLANNER_RESPONSE\", \"tool_calls\": []}"
+      ]
+     }
+    },
+    {
+     "agyTurn": [
+      "t1",
+      {
+       "pane_id": "t1",
+       "agent": "agy",
+       "agent_status": "blocked"
+      },
+      "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+     ]
+    },
+    {
+     "rm": [
+      "home/.gemini/antigravity-cli/brain/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee/.system_generated/logs/transcript.jsonl"
+     ]
+    },
+    {
+     "agyTurn": [
+      "t1",
+      {
+       "pane_id": "t1",
+       "agent": "agy",
+       "agent_status": "blocked"
+      },
+      "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "titles",
+   "steps": [
+    {
+     "seen": [
+      {
+       "pane_id": "a",
+       "agent": "claude",
+       "agent_session": {
+        "value": "s1"
+       }
+      },
+      {
+       "pane_id": "b",
+       "agent": null,
+       "agent_session": null
+      },
+      {
+       "pane_id": "c",
+       "agent": "claude",
+       "agent_session": null
+      }
+     ]
+    },
+    {
+     "seen": [
+      {
+       "pane_id": "a",
+       "agent": "claude",
+       "agent_session": {
+        "value": "s1"
+       }
+      },
+      {
+       "pane_id": "c",
+       "agent": "claude",
+       "agent_session": null
+      }
+     ]
+    },
+    {
+     "has": "a"
+    },
+    {
+     "has": "b"
+    },
+    {
+     "has": "c"
+    },
+    {
+     "title": [
+      "a",
+      "s1",
+      "Fix the build"
+     ]
+    },
+    {
+     "title": [
+      "a",
+      "s1",
+      "Fix the build"
+     ]
+    },
+    {
+     "title": [
+      "a",
+      "s1",
+      "Ship"
+     ]
+    },
+    {
+     "get": [
+      "a",
+      "s1"
+     ]
+    },
+    {
+     "get": [
+      "a",
+      "s2"
+     ]
+    },
+    {
+     "get": [
+      "a",
+      null
+     ]
+    },
+    {
+     "get": [
+      "a",
+      ""
+     ]
+    },
+    {
+     "title": [
+      "b",
+      "s1",
+      "x"
+     ]
+    },
+    {
+     "title": [
+      "c",
+      "",
+      "Empty"
+     ]
+    },
+    {
+     "get": [
+      "c",
+      ""
+     ]
+    },
+    {
+     "seen": [
+      {
+       "pane_id": "a",
+       "agent": "claude",
+       "agent_session": {
+        "value": "s2"
+       }
+      },
+      {
+       "pane_id": "c",
+       "agent": "claude",
+       "agent_session": null
+      }
+     ]
+    },
+    {
+     "get": [
+      "a",
+      "s1"
+     ]
+    },
+    {
+     "seen": [
+      {
+       "pane_id": "c",
+       "agent": "claude",
+       "agent_session": null
+      }
+     ]
+    },
+    {
+     "has": "a"
+    },
+    {
+     "get": [
+      "a",
+      "s1"
+     ]
+    },
+    {
+     "seen": []
+    },
+    {
+     "has": "c"
+    }
+   ]
+  },
+  {
+   "name": "titles reorder",
+   "steps": [
+    {
+     "seen": [
+      {
+       "pane_id": "x",
+       "agent": "claude",
+       "agent_session": {
+        "value": "1"
+       }
+      },
+      {
+       "pane_id": "y",
+       "agent": "claude",
+       "agent_session": {
+        "value": "2"
+       }
+      },
+      {
+       "pane_id": "z",
+       "agent": "claude",
+       "agent_session": {
+        "value": "3"
+       }
+      }
+     ]
+    },
+    {
+     "seen": [
+      {
+       "pane_id": "z",
+       "agent": "claude",
+       "agent_session": {
+        "value": "9"
+       }
+      },
+      {
+       "pane_id": "y",
+       "agent": "claude",
+       "agent_session": {
+        "value": "2"
+       }
+      },
+      {
+       "pane_id": "x",
+       "agent": "claude",
+       "agent_session": {
+        "value": "8"
+       }
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

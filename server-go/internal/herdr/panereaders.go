@@ -1,0 +1,476 @@
+package herdr
+
+// The readers behind the snapshot's pane extras (index.ts asksPerson,
+// piAsksOnScreen, agyBoxOnScreen, piRunsByTranscript, agyTurnOf): where
+// herdr misreads an agent, its transcript or its screen says what it does.
+// A transcript is read again only when it changes; a screen is read in the
+// background, at most every 2 s, and a change sends the snapshot again.
+
+import (
+	"os"
+	"sync"
+	"time"
+
+	"github.com/yetone/alma/server-go/internal/herdrtranscript"
+	"github.com/yetone/alma/server-go/internal/jsonx"
+)
+
+// PaneReaders keeps what each reader last saw. Every hook may be nil.
+type PaneReaders struct {
+	// Call is HerdrService.call (pane.read).
+	Call func(method string, params any, timeout time.Duration) (any, error)
+	// Redecorate is hub.redecorate: the snapshot is sent again.
+	Redecorate func()
+	// RemoteAddress is remoteAddress ("" for this computer's).
+	RemoteAddress func(paneID string) string
+	// ClaudeDirs is claudeConfigDirsNow: the config folders running Claude
+	// Codes use.
+	ClaudeDirs func() []string
+	// Home is os.homedir() ("" for the user's); Getenv is process.env (nil:
+	// os.Getenv).
+	Home   string
+	Getenv func(string) string
+	// Now is Date.now (nil: the clock); Spawn runs a screen read (nil: a
+	// goroutine); After is setTimeout (nil: time.AfterFunc).
+	Now   func() float64
+	Spawn func(func())
+	After func(ms float64, f func())
+
+	mu          sync.Mutex
+	claudeFiles map[string]*claudeFileSeen
+	claudeTurns map[string]claudeTurnSeen
+	piScreens   map[string]*screenSeen
+	agyScreens  map[string]*screenSeen
+	piTurns     map[string]*transcriptSeen
+	agyTurns    map[string]*transcriptSeen
+}
+
+type claudeFileSeen struct {
+	file string
+	at   float64
+}
+
+type claudeTurnSeen struct {
+	mtime float64
+	asks  bool
+}
+
+type screenSeen struct {
+	at   float64
+	says bool
+}
+
+type transcriptSeen struct {
+	session string
+	file    string
+	at      float64
+	mtime   float64
+	size    int64
+	turn    *Turn
+	again   bool
+}
+
+func (r *PaneReaders) now() float64 {
+	if r.Now != nil {
+		return r.Now()
+	}
+	return sleepNowMS()
+}
+
+func (r *PaneReaders) home() string {
+	if r.Home != "" {
+		return r.Home
+	}
+	h, _ := os.UserHomeDir()
+	return h
+}
+
+func (r *PaneReaders) getenv(k string) string {
+	if r.Getenv != nil {
+		return r.Getenv(k)
+	}
+	return os.Getenv(k)
+}
+
+func (r *PaneReaders) remote(id string) bool {
+	return r.RemoteAddress != nil && r.RemoteAddress(id) != ""
+}
+
+func (r *PaneReaders) redecorate() {
+	if r.Redecorate != nil {
+		r.Redecorate()
+	}
+}
+
+func (r *PaneReaders) spawn(f func()) {
+	if r.Spawn != nil {
+		r.Spawn(f)
+	} else {
+		go f()
+	}
+}
+
+func (r *PaneReaders) after(ms float64, f func()) {
+	if r.After != nil {
+		r.After(ms, f)
+	} else {
+		time.AfterFunc(time.Duration(ms)*time.Millisecond, f)
+	}
+}
+
+func (r *PaneReaders) init() {
+	if r.claudeFiles == nil {
+		r.claudeFiles = map[string]*claudeFileSeen{}
+		r.claudeTurns = map[string]claudeTurnSeen{}
+		r.piScreens = map[string]*screenSeen{}
+		r.agyScreens = map[string]*screenSeen{}
+		r.piTurns = map[string]*transcriptSeen{}
+		r.agyTurns = map[string]*transcriptSeen{}
+	}
+}
+
+func agentOf(p *jsonx.Object) string {
+	s, _ := p.Val("agent").(string)
+	return s
+}
+
+// AsksPerson is asksPerson: whether a Claude Code pane waits on an
+// AskUserQuestion still unanswered in its transcript. herdr calls such a
+// turn done (the question is a tool call, not a permission prompt it
+// knows); a pane herdr calls blocked may be asking too.
+func (r *PaneReaders) AsksPerson(p *jsonx.Object) bool {
+	id, _ := p.Val("pane_id").(string)
+	if isCoreID(id) || agentOf(p) != "claude" {
+		return false
+	}
+	s := objOf(p.Val("agent_session"))
+	if s == nil || s.Val("kind") != "id" {
+		return false
+	}
+	value, _ := s.Val("value").(string)
+	if value == "" {
+		return false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.init()
+	now := r.now()
+	known := r.claudeFiles[value]
+	if known == nil || (known.file == "" && now-known.at > 30_000) || (known.file != "" && !fileExists(known.file)) {
+		cwd, _ := p.Val("foreground_cwd").(string)
+		if cwd == "" {
+			cwd, _ = p.Val("cwd").(string)
+		}
+		envDir := r.getenv("CLAUDE_CONFIG_DIR")
+		file := herdrtranscript.FindClaudeTranscript(value, cwd, r.home(), nil, envDir)
+		if file == "" && r.ClaudeDirs != nil {
+			file = herdrtranscript.FindClaudeTranscript(value, cwd, r.home(), r.ClaudeDirs(), envDir)
+		}
+		known = &claudeFileSeen{file: file, at: now}
+		r.claudeFiles[value] = known
+	}
+	if known.file == "" {
+		return false
+	}
+	st, err := os.Stat(known.file)
+	if err != nil {
+		return false
+	}
+	mtime := mtimeMS(st)
+	if seen, ok := r.claudeTurns[known.file]; ok && seen.mtime == mtime {
+		return seen.asks
+	}
+	turn := ClaudeTurn(TailLines(known.file, 0))
+	asks := turn != nil && turn.Asks
+	r.claudeTurns[known.file] = claudeTurnSeen{mtime: mtime, asks: asks}
+	return asks
+}
+
+// paneReadText is the text of a pane.read answer, ok false where reading it
+// would throw in Node.
+func paneReadText(res any) (string, bool) {
+	if res == nil {
+		return "", false
+	}
+	o := objOf(res)
+	if o == nil {
+		return "", true
+	}
+	read := objOf(o.Val("read"))
+	if read == nil {
+		return "", true
+	}
+	switch t := read.Val("text").(type) {
+	case nil:
+		return "", true
+	case string:
+		return t, true
+	}
+	return "", false
+}
+
+// onScreen is the body of piAsksOnScreen and agyBoxOnScreen: what the
+// pane's screen last said (says), read again when 2 s old.
+func (r *PaneReaders) onScreen(screens func() map[string]*screenSeen, id string, says func(string) bool) bool {
+	r.mu.Lock()
+	r.init()
+	m := screens()
+	now := r.now()
+	seen := m[id]
+	last := seen != nil && seen.says
+	start := seen == nil || seen.at <= now-2_000
+	if start {
+		m[id] = &screenSeen{at: now, says: last}
+	}
+	r.mu.Unlock()
+	if start && r.Call != nil {
+		r.spawn(func() {
+			res, err := r.Call("pane.read", obj("pane_id", id, "source", "visible", "format", "text"), 3*time.Second)
+			if err != nil {
+				return
+			}
+			text, ok := paneReadText(res)
+			if !ok {
+				return
+			}
+			now := says(text)
+			r.mu.Lock()
+			e := screens()[id]
+			if e == nil {
+				r.mu.Unlock()
+				return
+			}
+			changed := e.says != now
+			e.says = now
+			r.mu.Unlock()
+			// herdr sends nothing new while the agent waits, so look again until it stops.
+			r.after(2_000, r.redecorate)
+			if changed {
+				r.redecorate()
+			}
+		})
+	}
+	return last
+}
+
+// PiAsksOnScreen is piAsksOnScreen: whether a pi herdr reports working
+// shows its approval list on screen.
+func (r *PaneReaders) PiAsksOnScreen(id string, p *jsonx.Object) bool {
+	if isCoreID(id) || !herdrtranscript.IsPiAgent(agentOf(p)) || p.Val("agent_status") != "working" {
+		r.mu.Lock()
+		delete(r.piScreens, id)
+		r.mu.Unlock()
+		return false
+	}
+	return r.onScreen(func() map[string]*screenSeen { return r.piScreens }, id, WaitsOnPerson)
+}
+
+// AgyBoxOnScreen is agyBoxOnScreen: whether an agy herdr calls blocked
+// shows its input box at the bottom of its screen, so no approval or
+// question is up (herdr reads a finished answer ending in "1. … 2. …" as a
+// choice).
+func (r *PaneReaders) AgyBoxOnScreen(id string, p *jsonx.Object) bool {
+	if isCoreID(id) || agentOf(p) != "agy" || p.Val("agent_status") != "blocked" {
+		r.mu.Lock()
+		delete(r.agyScreens, id)
+		r.mu.Unlock()
+		return false
+	}
+	return r.onScreen(func() map[string]*screenSeen { return r.agyScreens }, id, InputBoxShows)
+}
+
+// transcriptOf is the entry of a pane's transcript, found again when the
+// session changes or, while missing, every retryMS; the turn is read again
+// when the file changes. ok false when there is no file.
+func (r *PaneReaders) transcriptOf(m map[string]*transcriptSeen, id, session string, retryMS float64, now float64, find func() string, read func([]string) *Turn) (*transcriptSeen, bool) {
+	e := m[id]
+	if e == nil || e.session != session || (e.file == "" && now-e.at > retryMS) {
+		e = &transcriptSeen{session: session, file: find(), at: now, size: -1}
+		m[id] = e
+	}
+	if e.file == "" {
+		return e, false
+	}
+	st, err := os.Stat(e.file)
+	if err != nil {
+		e.file = ""
+		return e, false
+	}
+	if mt := mtimeMS(st); mt != e.mtime || st.Size() != e.size {
+		e.mtime = mt
+		e.size = st.Size()
+		e.turn = read(TailLines(e.file, 0))
+	}
+	return e, true
+}
+
+// PiRunsByTranscript is piRunsByTranscript: whether a pi or omp pane herdr
+// calls idle or done is in the middle of a turn by its transcript. While
+// it is, the snapshot is looked at again every few seconds, so the end
+// shows.
+func (r *PaneReaders) PiRunsByTranscript(id string, p *jsonx.Object) bool {
+	s := objOf(p.Val("agent_session"))
+	var value, kind string
+	if s != nil {
+		value, _ = s.Val("value").(string)
+		kind, _ = s.Val("kind").(string)
+	}
+	status, _ := p.Val("agent_status").(string)
+	if isCoreID(id) || r.remote(id) || !herdrtranscript.IsPiAgent(agentOf(p)) || value == "" || kind == "" || (status != "" && status != "idle" && status != "done") {
+		r.mu.Lock()
+		delete(r.piTurns, id)
+		r.mu.Unlock()
+		return false
+	}
+	r.mu.Lock()
+	r.init()
+	now := r.now()
+	e, ok := r.transcriptOf(r.piTurns, id, value, 30_000, now, func() string {
+		return herdrtranscript.FindPiTranscript(kind, value, r.home())
+	}, PiTurn)
+	if !ok {
+		r.mu.Unlock()
+		return false
+	}
+	runs := PiTurnRuns(e.turn, e.mtime, now)
+	again := runs && !e.again
+	if again {
+		e.again = true
+	}
+	r.mu.Unlock()
+	if again {
+		r.after(3_000, func() {
+			r.mu.Lock()
+			e.again = false
+			r.mu.Unlock()
+			r.redecorate()
+		})
+	}
+	return runs
+}
+
+// AgyTurnOf is agyTurnOf: what an agy pane on this computer's transcript
+// says, a question of its own it waits on, or work on its next step that
+// no screen asks anything in. session nil for none.
+func (r *PaneReaders) AgyTurnOf(id string, p *jsonx.Object, session any) AgyTurnState {
+	sess, _ := session.(string)
+	if agentOf(p) != "agy" || sess == "" || r.remote(id) {
+		r.mu.Lock()
+		delete(r.agyTurns, id)
+		r.mu.Unlock()
+		return AgyTurnState{}
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.init()
+	now := r.now()
+	// A conversation's transcript appears with its first step.
+	e, ok := r.transcriptOf(r.agyTurns, id, sess, 5_000, now, func() string {
+		return herdrtranscript.FindAgyTranscript(sess, herdrtranscript.AgyDataDirs(r.home(), r.getenv))
+	}, AgyTurn)
+	if !ok {
+		return AgyTurnState{}
+	}
+	return AgyTurnState{
+		Asks:    e.turn != nil && e.turn.Asks,
+		Busy:    TranscriptBusy(e.turn, e.mtime, now),
+		Pending: e.turn != nil && e.turn.ToolPending && now-e.mtime < 10*60_000,
+	}
+}
+
+// PaneTurnTitles is turn-title.ts PaneTurnTitles: each agent pane's turn
+// title, for the session it names.
+type PaneTurnTitles struct {
+	mu       sync.Mutex
+	titles   map[string]turnTitle
+	sessions map[string]string
+}
+
+type turnTitle struct{ session, title string }
+
+func (t *PaneTurnTitles) init() {
+	if t.titles == nil {
+		t.titles = map[string]turnTitle{}
+		t.sessions = map[string]string{}
+	}
+}
+
+// Seen notes the snapshot's agent panes and forgets the rest; it returns
+// the panes to name: those seen for the first time or now in another
+// session.
+func (t *PaneTurnTitles) Seen(panes []any) []string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.init()
+	var agents []*jsonx.Object
+	ids := map[string]bool{}
+	for _, pv := range panes {
+		p := objOf(pv)
+		if p == nil || !jsonx.Truthy(p.Val("agent")) {
+			continue
+		}
+		agents = append(agents, p)
+		ids[jsonx.ToString(p.Val("pane_id"))] = true
+	}
+	for id := range t.sessions {
+		if !ids[id] {
+			delete(t.sessions, id)
+		}
+	}
+	for id := range t.titles {
+		if !ids[id] {
+			delete(t.titles, id)
+		}
+	}
+	out := []string{}
+	for _, p := range agents {
+		id := jsonx.ToString(p.Val("pane_id"))
+		session := ""
+		if v := routeField(p, "agent_session", "value"); v != nil {
+			session = jsonx.ToString(v)
+		}
+		if had, ok := t.sessions[id]; ok && had == session {
+			continue
+		}
+		t.sessions[id] = session
+		out = append(out, id)
+	}
+	return out
+}
+
+// Has is whether a pane is still among the agent panes last seen.
+func (t *PaneTurnTitles) Has(paneID string) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	_, ok := t.sessions[paneID]
+	return ok
+}
+
+// Set keeps title as the pane's, for session; true when that changed what
+// it shows.
+func (t *PaneTurnTitles) Set(paneID, session, title string) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.init()
+	if _, ok := t.sessions[paneID]; !ok {
+		return false
+	}
+	if had, ok := t.titles[paneID]; ok && had.session == session && had.title == title {
+		return false
+	}
+	t.titles[paneID] = turnTitle{session, title}
+	return true
+}
+
+// Get is the pane's title while it is still in the session the title
+// names ("" for none; session nil for none).
+func (t *PaneTurnTitles) Get(paneID string, session any) string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	tt, ok := t.titles[paneID]
+	s, _ := session.(string)
+	if !ok || s == "" || tt.session != s {
+		return ""
+	}
+	return tt.title
+}
