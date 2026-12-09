@@ -1194,12 +1194,8 @@ func (a *App) chBindings(c *ui.Context, p *theme.Palette, st *chState, platform,
 		}
 		return id
 	}
-	write := func(m map[string]string) {
-		out := map[string]any{}
-		for k, v := range m {
-			out[k] = v
-		}
-		chUpdate(s, platform, "channelWorkspaceMap", out)
+	write := func(m map[string]string, removed string) {
+		chUpdate(s, platform, "channelWorkspaceMap", chBindingsMap(m, removed))
 	}
 	chCard(c, p, sgStackY, func() {
 		chHeader(c, p, siChFolderGit2, 20, sgInlineX, T("settings.channelBindings.title", "Channel Workspace Bindings"), 0)
@@ -1234,7 +1230,7 @@ func (a *App) chBindings(c *ui.Context, p *theme.Palette, st *chState, platform,
 						next[k] = v
 					}
 					next[id] = b.workspace
-					write(next)
+					write(next, "")
 					b.input, b.workspace = "", ""
 				}
 			}
@@ -1265,13 +1261,30 @@ func (a *App) chBindings(c *ui.Context, p *theme.Palette, st *chState, platform,
 									next[kk] = v
 								}
 							}
-							write(next)
+							write(next, k)
 						}
 					})
 				}
 			})
 		}
 	})
+}
+
+// chBindingsMap is the channelWorkspaceMap written for bindings, with
+// removed (when set) as null. The server deep-merges settings, so a key
+// only left out of the map keeps its old workspace and the binding comes
+// back; null is the documented unbind (`alma config set
+// <platform>.channelWorkspaceMap.<id> null`), and every reader takes it as
+// unbound.
+func chBindingsMap(bindings map[string]string, removed string) map[string]any {
+	out := make(map[string]any, len(bindings)+1)
+	for k, v := range bindings {
+		out[k] = v
+	}
+	if removed != "" {
+		out[removed] = nil
+	}
+	return out
 }
 
 // chSelect is SelectTrigger className="h-9 text-sm" (w-fit) with a
