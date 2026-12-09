@@ -202,6 +202,12 @@ export function isShell(t: CoreTerminal | undefined): boolean {
     return SHELLS.has(programName(t?.foreground?.name || argv[0] || ''));
 }
 
+/** What a refused pane is running, so the refusal says why (Discord: tangcuyu); '' when the core reports nothing. */
+export function runningWhy(t: CoreTerminal | undefined, agent: string | null | undefined): string {
+    const name = agent || programName(t?.foreground?.name || t?.foreground?.argv?.[0] || '');
+    return name ? `: ${name} is running` : '';
+}
+
 /** `ps -o etime=`'s `[[dd-]hh:]mm:ss`, in ms; null when it isn't that. */
 export function parseEtime(raw: string): number | null {
     const m = raw.trim().match(/^(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)$/);
@@ -2207,7 +2213,7 @@ export class HerdrCoreSource {
         if (!/^[\w-]+$/.test(kind)) throw new HerdrRpcError('invalid_params', 'kind is required');
         const t = await this.terminal(pane);
         // The words herdr uses, which the phone and the restart wait out.
-        if (!isShell(t) || this.agentOf(t)) throw new HerdrRpcError('invalid_state', `pane ${coreId(pane)} is not an available shell`);
+        if (!isShell(t) || this.agentOf(t)) throw new HerdrRpcError('invalid_state', `pane ${coreId(pane)} is not an available shell${runningWhy(t, this.agentOf(t))}`);
         const args = Array.isArray(params.args) ? params.args.map(String) : [];
         await this.waitForShellPrompt(pane);
         const session = isPiAgent(kind) ? launchedPiSession(kind, args) : null;
@@ -2278,7 +2284,7 @@ export class HerdrCoreSource {
                 return;
             }
             if (now >= until) {
-                const why = question ? `: the shell asks "${question.slice(0, 120)}"` : '';
+                const why = question ? `: the shell asks "${question.slice(0, 120)}"` : !text.trim() ? ': its screen is still blank' : ": its screen hasn't settled at a prompt";
                 throw new HerdrRpcError('invalid_state', `pane ${coreId(pane)} is not an available shell${why}`);
             }
             await sleep(150);

@@ -470,8 +470,8 @@ func (s *CoreSource) startAgent(pane string, p *jsonx.Object) (any, error) {
 		return nil, err
 	}
 	// The words herdr uses, which the phone and the restart wait out.
-	if !IsShellTerminal(t) || s.Claude.AgentOf(t) != "" {
-		return nil, &RPCError{Code: "invalid_state", Message: "pane " + coreID(pane) + " is not an available shell"}
+	if agent := s.Claude.AgentOf(t); !IsShellTerminal(t) || agent != "" {
+		return nil, &RPCError{Code: "invalid_state", Message: "pane " + coreID(pane) + " is not an available shell" + runningWhy(t, agent)}
 	}
 	args := []string{}
 	if list, ok := val(p, "args").([]any); ok {
@@ -562,6 +562,26 @@ func (s *CoreSource) startAgent(pane string, p *jsonx.Object) (any, error) {
 	return nil, &RPCError{Code: "timeout", Message: msg}
 }
 
+// runningWhy is runningWhy: what a refused pane is running, so the refusal
+// says why (Discord: tangcuyu), "" when the core reports nothing.
+func runningWhy(t *jsonx.Object, agent string) string {
+	name := agent
+	if name == "" && t != nil {
+		fg := objOf(t.Val("foreground"))
+		n, _ := strAt(fg, "name")
+		if n == "" {
+			if argv := strsOf(val(fg, "argv")); len(argv) > 0 {
+				n = argv[0]
+			}
+		}
+		name = programName(n)
+	}
+	if name == "" {
+		return ""
+	}
+	return ": " + name + " is running"
+}
+
 // waitForShellPrompt is waitForShellPrompt: waits, up to a moment, for a
 // new shell to be at its prompt: its screen still for half a second and
 // ending like a prompt (or still for 3 s), and not asking a yes/no
@@ -593,10 +613,12 @@ func (s *CoreSource) waitForShellPrompt(pane string) error {
 			return nil
 		}
 		if now >= until {
-			why := ""
+			why := ": its screen hasn't settled at a prompt"
 			if question != "" {
 				cut, _ := utf16Prefix(question, 120)
 				why = `: the shell asks "` + cut + `"`
+			} else if jsTrim(text) == "" {
+				why = ": its screen is still blank"
 			}
 			return &RPCError{Code: "invalid_state", Message: "pane " + coreID(pane) + " is not an available shell" + why}
 		}

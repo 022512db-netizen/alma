@@ -336,7 +336,9 @@ func TestCoreCall2MirrorsNode(t *testing.T) {
 		"sent?.started === false ? 0 : SUBMIT_SETTLE_MS",
 		"if (pressed) return { ...sent, started: true };",
 		"if (!/^[\\w-]+$/.test(kind)) throw new HerdrRpcError('invalid_params', 'kind is required');",
-		"if (!isShell(t) || this.agentOf(t)) throw new HerdrRpcError('invalid_state', `pane ${coreId(pane)} is not an available shell`);",
+		"if (!isShell(t) || this.agentOf(t)) throw new HerdrRpcError('invalid_state', `pane ${coreId(pane)} is not an available shell${runningWhy(t, this.agentOf(t))}`);",
+		"const name = agent || programName(t?.foreground?.name || t?.foreground?.argv?.[0] || '');",
+		"const why = question ? `: the shell asks \"${question.slice(0, 120)}\"` : !text.trim() ? ': its screen is still blank' : \": its screen hasn't settled at a prompt\";",
 		"this.piLaunched.set(pane, { id: session, at: Date.now(), shell: t.foreground?.pid ?? t.pid ?? null, pid: null, held: false });",
 		"const missingBefore = commandNotFound((await this.screenText(pane)) ?? '', kind).length;",
 		"await this.client.type(pane, [kind, ...args].map(shellQuote).join(' ') + '\\r', { cols: t.cols ?? 80, rows: t.rows ?? 24 });",
@@ -345,7 +347,6 @@ func TestCoreCall2MirrorsNode(t *testing.T) {
 		"if (now.status?.state || Date.now() - seenAt > 2_500) return { agent: { name: params.name ?? null, pane_id: coreId(pane) } };",
 		"throw new HerdrRpcError('timeout', `${kind} didn't start` + (last ? `: ${last.slice(0, 200)}` : ''));",
 		"if (!question && text.trim() && (still >= 3_000 || (still >= 500 && looksLikeShellPrompt(text)))) {",
-		"const why = question ? `: the shell asks \"${question.slice(0, 120)}\"` : '';",
 		"return isCoreId(p.target) || (typeof p.target === 'string' && started(p.target));",
 	} {
 		if !strings.Contains(src, want) {
