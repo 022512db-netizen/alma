@@ -424,7 +424,8 @@ func (s *Service) FetchModels(w http.ResponseWriter, r *http.Request, _ []byte, 
 func (s *Service) fetchEachKey(ctx context.Context, row *jsonx.Object, typ, apiKey, baseURL string) ([]fetched, string, *early, error) {
 	keys := SplitAPIKeys(apiKey)
 	if len(keys) < 2 {
-		return s.fetchList(ctx, row, typ, apiKey, baseURL)
+		list, warning, er, err := s.fetchList(ctx, row, typ, apiKey, baseURL)
+		return uniqueFetched(list), warning, er, err
 	}
 	var merged []fetched
 	seen := map[string]bool{}
@@ -455,6 +456,23 @@ func (s *Service) fetchEachKey(ctx context.Context, row *jsonx.Object, typ, apiK
 		return nil, "", firstEr, firstErr
 	}
 	return merged, warning, nil, nil
+}
+
+// uniqueFetched keeps the first model of each id. Magpie asked with
+// X-Magpie-Drawers lists a model that both chats and draws (Nano Banana)
+// twice under one id, once as a chat model and once as kind "image": stored
+// twice, it showed as two rows of one name, and only one of them toggled
+// (X: @iamforu_).
+func uniqueFetched(list []fetched) []fetched {
+	seen := make(map[string]bool, len(list))
+	out := list[:0:0]
+	for _, f := range list {
+		if !seen[f.id] {
+			seen[f.id] = true
+			out = append(out, f)
+		}
+	}
+	return out
 }
 
 func (s *Service) fetchList(ctx context.Context, row *jsonx.Object, typ, apiKey, baseURL string) ([]fetched, string, *early, error) {

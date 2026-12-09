@@ -287,6 +287,31 @@ func TestFetchCustomFallsBackWithWarning(t *testing.T) {
 	}
 }
 
+// Magpie asked with X-Magpie-Drawers lists a model that both chats and
+// draws twice under one id (a chat item, then a kind "image" one): it is
+// stored once, the first item's (X: @iamforu_).
+func TestFetchKeepsOneModelPerID(t *testing.T) {
+	r := newRig(t)
+	r.up.handle = func(w http.ResponseWriter, req *http.Request) {
+		w.Write([]byte(`{"data":[` +
+			`{"id":"ai-studio/gemini-3.1-flash-image","display_name":"Nano Banana 2","context_length":65536,"modalities":{"input":["text","image"],"output":["text","image"]}},` +
+			`{"id":"auto/gpt-6-sol","display_name":"GPT-6 Sol"},` +
+			`{"id":"ai-studio/gemini-3.1-flash-image","display_name":"Nano Banana 2","kind":"image","modalities":{"input":["text","image"],"output":["image"]}}]}`))
+	}
+	r.insert(t, map[string]any{"id": "magpie", "type": "custom", "baseURL": r.url + "/v1", "apiKey": "magpie-alma"})
+	code, o := r.fetchModels(t, "magpie")
+	if code != 200 || jsonx.MarshalString(o.Val("data")) != `["ai-studio/gemini-3.1-flash-image","auto/gpt-6-sol"]` {
+		t.Fatalf("fetch: %d %s", code, jsonx.MarshalString(o))
+	}
+	if q := r.up.take(); len(q) != 1 || q[0].Header.Get(MagpieDrawersHeader) != "1" {
+		t.Fatalf("request: %+v", q)
+	}
+	got := r.stored(t, "magpie")
+	if strings.Count(got, `"id":"ai-studio/gemini-3.1-flash-image"`) != 1 || !strings.Contains(got, `"contextWindow":65536`) || !strings.Contains(got, `"imageOutput":true`) {
+		t.Fatalf("stored: %s", got)
+	}
+}
+
 func TestFetchStatusHandling(t *testing.T) {
 	r := newRig(t)
 	status := 401

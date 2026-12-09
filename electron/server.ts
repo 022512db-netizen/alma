@@ -473,7 +473,7 @@ import { getProviderTypeById, getAIModelByProviderId, getUnifiedProvider } from 
 import { withUsageTracking } from './usage-tracking';
 import { goCallSession, runInLlmSession } from './llm-session';
 import { setHerdrCallRelay } from './herdr/client';
-import { applyGatewayModelHints, gatewayListHeaders, gatewayModelApiFormat, resolveCustomApiFormat } from './gateway-model-hints';
+import { applyGatewayModelHints, firstOfEachId, gatewayListHeaders, gatewayModelApiFormat, resolveCustomApiFormat } from './gateway-model-hints';
 import { imagePromptOf } from './image-prompt';
 import { startGatewayLimitsRefresh } from './gateway-limits-refresh';
 import { withInferredReasoningLevels } from './reasoning-levels';
@@ -13092,6 +13092,9 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 default:
                     return res.status(400).json({ error: 'Unsupported provider type' });
             }
+
+            // One model per id (X: @iamforu_): see firstOfEachId.
+            modelsWithCapabilities = firstOfEachId(modelsWithCapabilities);
 
             // Get existing models from database to preserve user-customized capabilities and providerOptions
             const existingAvailableModels = (provider.availableModels || []) as StoredProviderModel[];

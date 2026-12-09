@@ -33,12 +33,15 @@ type provModelsCfg struct {
 }
 
 // provFiltered is filteredModels: valid available models plus orphaned
-// enabled ids, filtered by the search, enabled first then by id.
+// enabled ids, filtered by the search, enabled first then by id. An id
+// stored twice is one row: Magpie listed a model that chats and draws twice
+// under one id, and the two rows shared a key, so only one of them toggled
+// (X: @iamforu_).
 func (st *provState) provFiltered(prov *api.ProvConfig) []provModel {
 	var out []provModel
 	seen := map[string]bool{}
 	for _, m := range prov.AvailableModels {
-		if id := provMID(m); id != "" {
+		if id := provMID(m); id != "" && !seen[id] {
 			out = append(out, m)
 			seen[id] = true
 		}

@@ -45,3 +45,23 @@ func TestProvModelsSortStaysWhileTicking(t *testing.T) {
 		t.Fatalf("opened again: %s", got)
 	}
 }
+
+// A model stored twice under one id (Magpie listed a chat-and-draw model as
+// a chat item and a kind "image" one) is one row: two rows shared a key and
+// only one of them toggled (X: @iamforu_).
+func TestProvModelsOneRowPerID(t *testing.T) {
+	a := New()
+	st := pageState[provState](&a.sw, "providers")
+	prov := &api.ProvConfig{ID: "magpie", AvailableModels: []provModel{
+		{"id": "ai-studio/gemini-3.1-flash-image", "name": "Nano Banana 2"},
+		{"id": "auto/gpt-6-sol", "name": "GPT-6 Sol"},
+		{"id": "ai-studio/gemini-3.1-flash-image", "name": "Nano Banana 2", "capabilities": map[string]any{"imageOutput": true}},
+	}}
+	var ids []string
+	for _, m := range st.provFiltered(prov) {
+		ids = append(ids, provMID(m))
+	}
+	if got := strings.Join(ids, ","); got != "ai-studio/gemini-3.1-flash-image,auto/gpt-6-sol" {
+		t.Fatalf("rows: %s", got)
+	}
+}

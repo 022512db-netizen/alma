@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyGatewayModelHints, gatewayListHeaders, gatewayModelApiFormat, resolveCustomApiFormat } from './gateway-model-hints';
+import { applyGatewayModelHints, firstOfEachId, gatewayListHeaders, gatewayModelApiFormat, resolveCustomApiFormat } from './gateway-model-hints';
 
 describe('applyGatewayModelHints', () => {
     it('takes magpie-style reasoning levels and limits from the gateway', () => {
@@ -88,5 +88,15 @@ describe('resolveCustomApiFormat', () => {
         expect(resolveCustomApiFormat({ isResponseAPI: true, availableModels }, 'c')).toBe('openai-responses');
         expect(resolveCustomApiFormat({ apiFormat: 'anthropic', availableModels }, 'r')).toBe('anthropic');
         expect(resolveCustomApiFormat({ apiFormat: 'openai-chat', availableModels: null }, 'r')).toBe('openai-chat');
+    });
+});
+
+describe('firstOfEachId', () => {
+    it('keeps one model per id, the first (Magpie lists a chat-and-draw model twice)', () => {
+        const chat = { id: 'ai-studio/gemini-3.1-flash-image', name: 'chat' };
+        const sol = { id: 'auto/gpt-6-sol', name: 'sol' };
+        const image = { id: 'ai-studio/gemini-3.1-flash-image', name: 'image' };
+        expect(firstOfEachId([chat, sol, image])).toEqual([chat, sol]);
+        expect(firstOfEachId([])).toEqual([]);
     });
 });

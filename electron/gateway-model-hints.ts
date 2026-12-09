@@ -26,6 +26,17 @@ export function gatewayListHeaders(p: { id?: string | null; baseURL?: string | n
     return magpie ? { [MAGPIE_DRAWERS_HEADER]: '1' } : {};
 }
 
+/**
+ * The first model of each id. Magpie asked with X-Magpie-Drawers lists a model
+ * that both chats and draws (Nano Banana) twice under one id — a chat item,
+ * then a `kind: "image"` one — so it was stored twice: two rows of one name in
+ * the provider's list, and only one of them toggled (X: @iamforu_).
+ */
+export function firstOfEachId<T extends { id: string }>(models: T[]): T[] {
+    const seen = new Set<string>();
+    return models.filter(m => !seen.has(m.id) && !!seen.add(m.id));
+}
+
 /** A gateway item that draws: Magpie's `kind: "image"`, or output modalities holding image. */
 function drawsImages(m: Record<string, unknown>): boolean {
     if (m.kind === 'image') return true;
