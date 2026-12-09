@@ -23257,3 +23257,11 @@ dropped; sleeping chats whose pane has been gone over five minutes go
 (resumableAgentOf, not a closing pane) leaves the archive and
 ArchiveChanged runs. Golden-tested against a real HerdrService with its own
 archive and sleep store (paneuse.golden.test.ts, 11 cases).
+
+## G93: the phone alert gate in Go (herdr)
+
+`internal/herdr/phonealert.go` (PhoneAlertGate) is phone-alert-gate.ts:
+which status changes reach the phone as a push (not a pane still starting,
+not an idle pane redrawn as blocked, not one turn finishing twice), with
+SeenSnapshot as the hub listener's seen call. Golden-tested against the real
+gate (phonealert.golden.test.ts, 16 cases, 6 of them 120 random changes).

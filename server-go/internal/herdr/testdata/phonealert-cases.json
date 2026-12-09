@@ -1,0 +1,9298 @@
+{
+ "cases": [
+  {
+   "name": "first snapshot panes are old",
+   "ops": [
+    {
+     "seen": [
+      "a",
+      "b"
+     ],
+     "now": 1000
+    },
+    {
+     "allow": {
+      "pane_id": "a",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 1001
+    },
+    {
+     "allow": {
+      "pane_id": "a",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "done",
+      "at": 0
+     },
+     "now": 1002
+    },
+    {
+     "allow": {
+      "pane_id": "b",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "working",
+      "at": 0
+     },
+     "now": 1003
+    },
+    {
+     "allow": {
+      "pane_id": "b",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 1004
+    }
+   ]
+  },
+  {
+   "name": "new pane is starting",
+   "ops": [
+    {
+     "seen": [
+      "a"
+     ],
+     "now": 0
+    },
+    {
+     "seen": [
+      "a",
+      "n"
+     ],
+     "now": 50000
+    },
+    {
+     "allow": {
+      "pane_id": "n",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 60000
+    },
+    {
+     "allow": {
+      "pane_id": "n",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 69999
+    },
+    {
+     "allow": {
+      "pane_id": "n",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 70000
+    },
+    {
+     "allow": {
+      "pane_id": "n",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "done",
+      "at": 0
+     },
+     "now": 70001
+    }
+   ]
+  },
+  {
+   "name": "change before any snapshot",
+   "ops": [
+    {
+     "allow": {
+      "pane_id": "z",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 5
+    },
+    {
+     "seen": [
+      "z"
+     ],
+     "now": 10
+    },
+    {
+     "allow": {
+      "pane_id": "z",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 11
+    }
+   ]
+  },
+  {
+   "name": "change for unseen pane after start",
+   "ops": [
+    {
+     "seen": [
+      "a"
+     ],
+     "now": 0
+    },
+    {
+     "allow": {
+      "pane_id": "q",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 100
+    },
+    {
+     "allow": {
+      "pane_id": "q",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 20100
+    },
+    {
+     "allow": {
+      "pane_id": "q",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 20101
+    }
+   ]
+  },
+  {
+   "name": "blocked after work",
+   "ops": [
+    {
+     "seen": [
+      "a"
+     ],
+     "now": 0
+    },
+    {
+     "allow": {
+      "pane_id": "a",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "working",
+      "at": 0
+     },
+     "now": 1000
+    },
+    {
+     "allow": {
+      "pane_id": "a",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 121000
+    },
+    {
+     "allow": {
+      "pane_id": "a",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 121001
+    },
+    {
+     "allow": {
+      "pane_id": "a",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 1000
+    }
+   ]
+  },
+  {
+   "name": "blocked never worked",
+   "ops": [
+    {
+     "seen": [
+      "a"
+     ],
+     "now": 0
+    },
+    {
+     "allow": {
+      "pane_id": "a",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 500000
+    },
+    {
+     "allow": {
+      "pane_id": "a",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 500001
+    }
+   ]
+  },
+  {
+   "name": "done cooldown",
+   "ops": [
+    {
+     "seen": [
+      "a"
+     ],
+     "now": 0
+    },
+    {
+     "allow": {
+      "pane_id": "a",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "done",
+      "at": 0
+     },
+     "now": 100000
+    },
+    {
+     "allow": {
+      "pane_id": "a",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "done",
+      "at": 0
+     },
+     "now": 159999
+    },
+    {
+     "allow": {
+      "pane_id": "a",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "done",
+      "at": 0
+     },
+     "now": 160000
+    },
+    {
+     "allow": {
+      "pane_id": "a",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "done",
+      "at": 0
+     },
+     "now": 160001
+    },
+    {
+     "allow": {
+      "pane_id": "a",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "done",
+      "at": 0
+     },
+     "now": 300000
+    },
+    {
+     "allow": {
+      "pane_id": "a",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "done",
+      "at": 0
+     },
+     "now": 300001
+    }
+   ]
+  },
+  {
+   "name": "other targets",
+   "ops": [
+    {
+     "seen": [
+      "a"
+     ],
+     "now": 0
+    },
+    {
+     "allow": {
+      "pane_id": "a",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 100000
+    },
+    {
+     "allow": {
+      "pane_id": "a",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 100001
+    },
+    {
+     "allow": {
+      "pane_id": "a",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "",
+      "at": 0
+     },
+     "now": 100002
+    }
+   ]
+  },
+  {
+   "name": "seen prunes",
+   "ops": [
+    {
+     "seen": [
+      "a",
+      "b"
+     ],
+     "now": 0
+    },
+    {
+     "allow": {
+      "pane_id": "a",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "working",
+      "at": 0
+     },
+     "now": 1
+    },
+    {
+     "allow": {
+      "pane_id": "b",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "done",
+      "at": 0
+     },
+     "now": 100000
+    },
+    {
+     "seen": [
+      "b"
+     ],
+     "now": 100001
+    },
+    {
+     "seen": [],
+     "now": 100002
+    },
+    {
+     "seen": [
+      "a",
+      "b"
+     ],
+     "now": 200000
+    },
+    {
+     "allow": {
+      "pane_id": "a",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 210000
+    },
+    {
+     "allow": {
+      "pane_id": "a",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 220000
+    }
+   ]
+  },
+  {
+   "name": "snapshot call",
+   "ops": [
+    {
+     "snap": null,
+     "now": 1
+    },
+    {
+     "snap": {},
+     "now": 2
+    },
+    {
+     "snap": {
+      "panes": [
+       {
+        "pane_id": "a"
+       },
+       {
+        "pane_id": "b",
+        "agent": "x"
+       }
+      ]
+     },
+     "now": 3
+    },
+    {
+     "snap": {
+      "panes": [
+       {
+        "pane_id": "a"
+       },
+       {
+        "pane_id": "c"
+       }
+      ]
+     },
+     "now": 4
+    },
+    {
+     "allow": {
+      "pane_id": "c",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 20003
+    },
+    {
+     "allow": {
+      "pane_id": "c",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 20004
+    }
+   ]
+  },
+  {
+   "name": "random 0",
+   "ops": [
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 1
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "done",
+      "at": 0
+     },
+     "now": 121001
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 126001
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 247001
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 367001
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 488001
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "done",
+      "at": 0
+     },
+     "now": 518001
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "working",
+      "at": 0
+     },
+     "now": 638001
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 698001
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 698501
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "done",
+      "at": 0
+     },
+     "now": 728501
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 849501
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 910501
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 1031501
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "working",
+      "at": 0
+     },
+     "now": 1051500
+    },
+    {
+     "seen": [
+      "p1",
+      "p2"
+     ],
+     "now": 1081500
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "done",
+      "at": 0
+     },
+     "now": 1201500
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 1206500
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 1211500
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 1241500
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "working",
+      "at": 0
+     },
+     "now": 1241500
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 1301499
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 1361499
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 1481499
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 1481500
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "working",
+      "at": 0
+     },
+     "now": 1501500
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "working",
+      "at": 0
+     },
+     "now": 1521499
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "done",
+      "at": 0
+     },
+     "now": 1521500
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "done",
+      "at": 0
+     },
+     "now": 1521500
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "done",
+      "at": 0
+     },
+     "now": 1581500
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "done",
+      "at": 0
+     },
+     "now": 1642500
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 1642500
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 1703500
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 1704000
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 1824000
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "done",
+      "at": 0
+     },
+     "now": 1883999
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 1913999
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "done",
+      "at": 0
+     },
+     "now": 1933998
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 1993998
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "done",
+      "at": 0
+     },
+     "now": 2113998
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 2174998
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 2194998
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 2255998
+    },
+    {
+     "seen": [
+      "p4"
+     ],
+     "now": 2376998
+    },
+    {
+     "seen": [
+      "p2",
+      "p4"
+     ],
+     "now": 2406998
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "working",
+      "at": 0
+     },
+     "now": 2466998
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 2466999
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 2467000
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "done",
+      "at": 0
+     },
+     "now": 2528000
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "done",
+      "at": 0
+     },
+     "now": 2647999
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 2767998
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 2787997
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 2847996
+    },
+    {
+     "seen": [
+      "p3",
+      "p4"
+     ],
+     "now": 2967996
+    },
+    {
+     "seen": [
+      "p1",
+      "p2",
+      "p3",
+      "p4"
+     ],
+     "now": 3027995
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 3032995
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 3032995
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 3052994
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "done",
+      "at": 0
+     },
+     "now": 3053494
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "done",
+      "at": 0
+     },
+     "now": 3073493
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "done",
+      "at": 0
+     },
+     "now": 3133493
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "done",
+      "at": 0
+     },
+     "now": 3193492
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 3253491
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 3373491
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 3403491
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "working",
+      "at": 0
+     },
+     "now": 3463490
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 3463990
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 3523989
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "working",
+      "at": 0
+     },
+     "now": 3543989
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 3603989
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 3633989
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "working",
+      "at": 0
+     },
+     "now": 3694989
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 3694990
+    },
+    {
+     "seen": [
+      "p1",
+      "p2",
+      "p4"
+     ],
+     "now": 3694991
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "working",
+      "at": 0
+     },
+     "now": 3694992
+    },
+    {
+     "seen": [
+      "p1",
+      "p2",
+      "p3",
+      "p4"
+     ],
+     "now": 3694992
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 3694993
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "working",
+      "at": 0
+     },
+     "now": 3814992
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "working",
+      "at": 0
+     },
+     "now": 3875992
+    },
+    {
+     "seen": [
+      "p1",
+      "p2"
+     ],
+     "now": 3905992
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "working",
+      "at": 0
+     },
+     "now": 3966992
+    },
+    {
+     "seen": [
+      "p1",
+      "p2",
+      "p4"
+     ],
+     "now": 3971992
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 4001992
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "working",
+      "at": 0
+     },
+     "now": 4021991
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "working",
+      "at": 0
+     },
+     "now": 4041990
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "done",
+      "at": 0
+     },
+     "now": 4041990
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "done",
+      "at": 0
+     },
+     "now": 4102990
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 4132990
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 4192990
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "done",
+      "at": 0
+     },
+     "now": 4212989
+    },
+    {
+     "seen": [
+      "p1",
+      "p2",
+      "p3"
+     ],
+     "now": 4232988
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 4292988
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "done",
+      "at": 0
+     },
+     "now": 4292988
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "working",
+      "at": 0
+     },
+     "now": 4353988
+    },
+    {
+     "seen": [
+      "p1",
+      "p2",
+      "p3",
+      "p4"
+     ],
+     "now": 4474988
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 4534987
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 4539987
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 4600987
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 4660987
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 4660987
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "working",
+      "at": 0
+     },
+     "now": 4661487
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "done",
+      "at": 0
+     },
+     "now": 4661488
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "working",
+      "at": 0
+     },
+     "now": 4721487
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 4841486
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 4841986
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 4842486
+    },
+    {
+     "seen": [
+      "p2",
+      "p3",
+      "p4"
+     ],
+     "now": 4842986
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 4962986
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 4962986
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 5022986
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "working",
+      "at": 0
+     },
+     "now": 5023486
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 5023487
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "working",
+      "at": 0
+     },
+     "now": 5043486
+    },
+    {
+     "seen": [
+      "p1",
+      "p2",
+      "p3",
+      "p4"
+     ],
+     "now": 5163486
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 5183486
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 5303486
+    },
+    {
+     "seen": [
+      "p1",
+      "p2",
+      "p3",
+      "p4"
+     ],
+     "now": 5303986
+    },
+    {
+     "seen": [],
+     "now": 5424986
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 5484986
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 5514986
+    }
+   ]
+  },
+  {
+   "name": "random 1",
+   "ops": [
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 30000
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 91000
+    },
+    {
+     "seen": [],
+     "now": 91001
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 121001
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 121501
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 141501
+    },
+    {
+     "seen": [
+      "p1",
+      "p2",
+      "p3",
+      "p4"
+     ],
+     "now": 261500
+    },
+    {
+     "seen": [
+      "p1",
+      "p2",
+      "p3",
+      "p4"
+     ],
+     "now": 382500
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "working",
+      "at": 0
+     },
+     "now": 443500
+    },
+    {
+     "seen": [
+      "p1",
+      "p2",
+      "p3",
+      "p4"
+     ],
+     "now": 443500
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "working",
+      "at": 0
+     },
+     "now": 463500
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "done",
+      "at": 0
+     },
+     "now": 493500
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 553500
+    },
+    {
+     "seen": [
+      "p4"
+     ],
+     "now": 613500
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "done",
+      "at": 0
+     },
+     "now": 734500
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "working",
+      "at": 0
+     },
+     "now": 854499
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 859499
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "done",
+      "at": 0
+     },
+     "now": 879498
+    },
+    {
+     "seen": [
+      "p2",
+      "p3",
+      "p4"
+     ],
+     "now": 879499
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "done",
+      "at": 0
+     },
+     "now": 899498
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 960498
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 960998
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 961498
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 1021498
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 1041498
+    },
+    {
+     "seen": [
+      "p1",
+      "p2",
+      "p3",
+      "p4"
+     ],
+     "now": 1101498
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "working",
+      "at": 0
+     },
+     "now": 1101499
+    },
+    {
+     "seen": [],
+     "now": 1106499
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "working",
+      "at": 0
+     },
+     "now": 1126499
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "working",
+      "at": 0
+     },
+     "now": 1156499
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "done",
+      "at": 0
+     },
+     "now": 1216499
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "working",
+      "at": 0
+     },
+     "now": 1216999
+    },
+    {
+     "seen": [
+      "p3"
+     ],
+     "now": 1336999
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 1336999
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 1341999
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 1401998
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 1461998
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 1491998
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "working",
+      "at": 0
+     },
+     "now": 1611997
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 1611997
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 1732997
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 1853997
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 1853998
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "done",
+      "at": 0
+     },
+     "now": 1858998
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 1859498
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 1920498
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "working",
+      "at": 0
+     },
+     "now": 1980498
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "working",
+      "at": 0
+     },
+     "now": 2040498
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "done",
+      "at": 0
+     },
+     "now": 2060498
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "done",
+      "at": 0
+     },
+     "now": 2090498
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "working",
+      "at": 0
+     },
+     "now": 2090998
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "working",
+      "at": 0
+     },
+     "now": 2150998
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 2211998
+    },
+    {
+     "seen": [
+      "p1",
+      "p3",
+      "p4"
+     ],
+     "now": 2231998
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "working",
+      "at": 0
+     },
+     "now": 2236998
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "working",
+      "at": 0
+     },
+     "now": 2256998
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 2376997
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 2497997
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 2517997
+    },
+    {
+     "seen": [
+      "p1",
+      "p2",
+      "p3"
+     ],
+     "now": 2537996
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "done",
+      "at": 0
+     },
+     "now": 2657996
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 2677996
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 2738996
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 2738996
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "done",
+      "at": 0
+     },
+     "now": 2798996
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 2828996
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 2888995
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 2948994
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "working",
+      "at": 0
+     },
+     "now": 3069994
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "done",
+      "at": 0
+     },
+     "now": 3189993
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "done",
+      "at": 0
+     },
+     "now": 3249992
+    },
+    {
+     "seen": [
+      "p1",
+      "p2",
+      "p4"
+     ],
+     "now": 3370992
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 3390991
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 3510990
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "done",
+      "at": 0
+     },
+     "now": 3570989
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 3630989
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 3691989
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "working",
+      "at": 0
+     },
+     "now": 3692489
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "done",
+      "at": 0
+     },
+     "now": 3812489
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "done",
+      "at": 0
+     },
+     "now": 3932489
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 3932490
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 3992489
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 4022489
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 4143489
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 4203489
+    },
+    {
+     "seen": [
+      "p1",
+      "p2",
+      "p3",
+      "p4"
+     ],
+     "now": 4323489
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 4343489
+    },
+    {
+     "seen": [],
+     "now": 4363488
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "working",
+      "at": 0
+     },
+     "now": 4363488
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 4483488
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "done",
+      "at": 0
+     },
+     "now": 4604488
+    },
+    {
+     "seen": [],
+     "now": 4665488
+    },
+    {
+     "seen": [
+      "p1",
+      "p3",
+      "p4"
+     ],
+     "now": 4725488
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 4846488
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "working",
+      "at": 0
+     },
+     "now": 4846488
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 4967488
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 4967988
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 4997988
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 5117988
+    },
+    {
+     "seen": [],
+     "now": 5177988
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "working",
+      "at": 0
+     },
+     "now": 5207988
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 5207988
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 5328988
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "working",
+      "at": 0
+     },
+     "now": 5328989
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 5329489
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "working",
+      "at": 0
+     },
+     "now": 5349489
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 5409488
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 5409488
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "working",
+      "at": 0
+     },
+     "now": 5530488
+    },
+    {
+     "seen": [
+      "p1",
+      "p2",
+      "p3",
+      "p4"
+     ],
+     "now": 5550487
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "done",
+      "at": 0
+     },
+     "now": 5670487
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "done",
+      "at": 0
+     },
+     "now": 5670487
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 5675487
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "working",
+      "at": 0
+     },
+     "now": 5695486
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 5756486
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "working",
+      "at": 0
+     },
+     "now": 5756986
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "done",
+      "at": 0
+     },
+     "now": 5756986
+    },
+    {
+     "seen": [],
+     "now": 5786986
+    },
+    {
+     "seen": [
+      "p2",
+      "p4"
+     ],
+     "now": 5786986
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "done",
+      "at": 0
+     },
+     "now": 5846985
+    }
+   ]
+  },
+  {
+   "name": "random 2",
+   "ops": [
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "done",
+      "at": 0
+     },
+     "now": 121000
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "done",
+      "at": 0
+     },
+     "now": 241000
+    },
+    {
+     "seen": [
+      "p1",
+      "p2",
+      "p3"
+     ],
+     "now": 302000
+    },
+    {
+     "seen": [
+      "p2",
+      "p3"
+     ],
+     "now": 363000
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 424000
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 485000
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "done",
+      "at": 0
+     },
+     "now": 515000
+    },
+    {
+     "seen": [
+      "p1",
+      "p4"
+     ],
+     "now": 520000
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 525000
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 555000
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "working",
+      "at": 0
+     },
+     "now": 585000
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 706000
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 725999
+    },
+    {
+     "seen": [
+      "p4"
+     ],
+     "now": 730999
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 730999
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "working",
+      "at": 0
+     },
+     "now": 850999
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 971999
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 972000
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 1031999
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "done",
+      "at": 0
+     },
+     "now": 1032499
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 1052499
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 1072498
+    },
+    {
+     "seen": [
+      "p1",
+      "p3"
+     ],
+     "now": 1132497
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 1152497
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "done",
+      "at": 0
+     },
+     "now": 1152498
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 1212497
+    },
+    {
+     "seen": [
+      "p1"
+     ],
+     "now": 1242497
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 1242997
+    },
+    {
+     "seen": [
+      "p2",
+      "p3",
+      "p4"
+     ],
+     "now": 1362996
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 1392996
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 1452995
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "working",
+      "at": 0
+     },
+     "now": 1573995
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "done",
+      "at": 0
+     },
+     "now": 1573996
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 1593995
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 1654995
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 1654995
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "done",
+      "at": 0
+     },
+     "now": 1674994
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 1674994
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "working",
+      "at": 0
+     },
+     "now": 1674995
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "working",
+      "at": 0
+     },
+     "now": 1795995
+    },
+    {
+     "seen": [
+      "p1",
+      "p2",
+      "p3"
+     ],
+     "now": 1855995
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "done",
+      "at": 0
+     },
+     "now": 1856495
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "done",
+      "at": 0
+     },
+     "now": 1917495
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 1937494
+    },
+    {
+     "seen": [
+      "p2",
+      "p3",
+      "p4"
+     ],
+     "now": 1997494
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "working",
+      "at": 0
+     },
+     "now": 2117494
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 2177494
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 2207494
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "working",
+      "at": 0
+     },
+     "now": 2327494
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 2387494
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 2448494
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 2468494
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 2588493
+    },
+    {
+     "seen": [
+      "p2"
+     ],
+     "now": 2608492
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "working",
+      "at": 0
+     },
+     "now": 2728492
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "done",
+      "at": 0
+     },
+     "now": 2789492
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "done",
+      "at": 0
+     },
+     "now": 2849491
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "done",
+      "at": 0
+     },
+     "now": 2854491
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "done",
+      "at": 0
+     },
+     "now": 2914490
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 2934490
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 2934491
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 2994490
+    },
+    {
+     "seen": [
+      "p1",
+      "p3"
+     ],
+     "now": 3024490
+    },
+    {
+     "seen": [
+      "p3",
+      "p4"
+     ],
+     "now": 3044489
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 3165489
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 3170489
+    },
+    {
+     "seen": [
+      "p1",
+      "p3",
+      "p4"
+     ],
+     "now": 3190489
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "working",
+      "at": 0
+     },
+     "now": 3250488
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 3270487
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "working",
+      "at": 0
+     },
+     "now": 3290486
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 3350485
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 3470484
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "done",
+      "at": 0
+     },
+     "now": 3530484
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 3530484
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "done",
+      "at": 0
+     },
+     "now": 3535484
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 3540484
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "working",
+      "at": 0
+     },
+     "now": 3570484
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 3570484
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 3590484
+    },
+    {
+     "seen": [
+      "p1",
+      "p2",
+      "p3",
+      "p4"
+     ],
+     "now": 3650484
+    },
+    {
+     "seen": [
+      "p4"
+     ],
+     "now": 3710484
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "done",
+      "at": 0
+     },
+     "now": 3830483
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 3850482
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "working",
+      "at": 0
+     },
+     "now": 3870482
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "done",
+      "at": 0
+     },
+     "now": 3870982
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 3990981
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "working",
+      "at": 0
+     },
+     "now": 4020981
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "working",
+      "at": 0
+     },
+     "now": 4025981
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 4045980
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 4105980
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 4225980
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "working",
+      "at": 0
+     },
+     "now": 4245980
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "working",
+      "at": 0
+     },
+     "now": 4305979
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 4310979
+    },
+    {
+     "seen": [
+      "p1",
+      "p3"
+     ],
+     "now": 4370978
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "done",
+      "at": 0
+     },
+     "now": 4371478
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 4432478
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 4492477
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "working",
+      "at": 0
+     },
+     "now": 4492477
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "done",
+      "at": 0
+     },
+     "now": 4512476
+    },
+    {
+     "seen": [
+      "p1",
+      "p2",
+      "p3",
+      "p4"
+     ],
+     "now": 4512976
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 4632975
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "working",
+      "at": 0
+     },
+     "now": 4662975
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "done",
+      "at": 0
+     },
+     "now": 4723975
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 4723975
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "working",
+      "at": 0
+     },
+     "now": 4783975
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "working",
+      "at": 0
+     },
+     "now": 4788975
+    },
+    {
+     "seen": [
+      "p3"
+     ],
+     "now": 4908974
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 5029974
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 5059974
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 5119973
+    },
+    {
+     "seen": [],
+     "now": 5239972
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "done",
+      "at": 0
+     },
+     "now": 5239973
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "working",
+      "at": 0
+     },
+     "now": 5259973
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "working",
+      "at": 0
+     },
+     "now": 5320973
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "done",
+      "at": 0
+     },
+     "now": 5350973
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 5370972
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "working",
+      "at": 0
+     },
+     "now": 5490971
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "done",
+      "at": 0
+     },
+     "now": 5510970
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 5510970
+    }
+   ]
+  },
+  {
+   "name": "random 3",
+   "ops": [
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "done",
+      "at": 0
+     },
+     "now": 20000
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 20500
+    },
+    {
+     "seen": [
+      "p4"
+     ],
+     "now": 80500
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "done",
+      "at": 0
+     },
+     "now": 80500
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 81000
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 81500
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "done",
+      "at": 0
+     },
+     "now": 141500
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 146500
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "done",
+      "at": 0
+     },
+     "now": 147000
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "done",
+      "at": 0
+     },
+     "now": 147000
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "done",
+      "at": 0
+     },
+     "now": 147500
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "working",
+      "at": 0
+     },
+     "now": 147500
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "done",
+      "at": 0
+     },
+     "now": 147500
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 152500
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "working",
+      "at": 0
+     },
+     "now": 272499
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "done",
+      "at": 0
+     },
+     "now": 392499
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 412499
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 417499
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 437498
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 557498
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "done",
+      "at": 0
+     },
+     "now": 677497
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 737496
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 797495
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 857494
+    },
+    {
+     "seen": [
+      "p3"
+     ],
+     "now": 917494
+    },
+    {
+     "seen": [
+      "p1",
+      "p2",
+      "p3",
+      "p4"
+     ],
+     "now": 947494
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 967494
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 1028494
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 1048494
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 1108493
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "done",
+      "at": 0
+     },
+     "now": 1229493
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "working",
+      "at": 0
+     },
+     "now": 1249493
+    },
+    {
+     "seen": [],
+     "now": 1269493
+    },
+    {
+     "seen": [
+      "p1",
+      "p2",
+      "p3",
+      "p4"
+     ],
+     "now": 1299493
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "done",
+      "at": 0
+     },
+     "now": 1420493
+    },
+    {
+     "seen": [
+      "p3",
+      "p4"
+     ],
+     "now": 1440493
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "done",
+      "at": 0
+     },
+     "now": 1460493
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 1581493
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "done",
+      "at": 0
+     },
+     "now": 1701492
+    },
+    {
+     "seen": [
+      "p1"
+     ],
+     "now": 1821491
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 1942491
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "working",
+      "at": 0
+     },
+     "now": 2003491
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 2003491
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 2003491
+    },
+    {
+     "seen": [
+      "p1",
+      "p2",
+      "p3",
+      "p4"
+     ],
+     "now": 2003991
+    },
+    {
+     "seen": [
+      "p1",
+      "p2",
+      "p3",
+      "p4"
+     ],
+     "now": 2023990
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "working",
+      "at": 0
+     },
+     "now": 2023991
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 2043991
+    },
+    {
+     "seen": [],
+     "now": 2104991
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 2224990
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 2284989
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "working",
+      "at": 0
+     },
+     "now": 2405989
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 2405990
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 2425989
+    },
+    {
+     "seen": [
+      "p1"
+     ],
+     "now": 2545988
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 2575988
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 2576488
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "working",
+      "at": 0
+     },
+     "now": 2596488
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 2657488
+    },
+    {
+     "seen": [
+      "p1",
+      "p2",
+      "p4"
+     ],
+     "now": 2662488
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "done",
+      "at": 0
+     },
+     "now": 2692488
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "working",
+      "at": 0
+     },
+     "now": 2692988
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 2692988
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 2752987
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "working",
+      "at": 0
+     },
+     "now": 2873987
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 2993986
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 2994486
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "working",
+      "at": 0
+     },
+     "now": 2994486
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "done",
+      "at": 0
+     },
+     "now": 3055486
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "working",
+      "at": 0
+     },
+     "now": 3085486
+    },
+    {
+     "seen": [
+      "p1"
+     ],
+     "now": 3205485
+    },
+    {
+     "seen": [
+      "p2",
+      "p3",
+      "p4"
+     ],
+     "now": 3205485
+    },
+    {
+     "seen": [
+      "p1",
+      "p2",
+      "p3",
+      "p4"
+     ],
+     "now": 3325484
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 3445483
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "done",
+      "at": 0
+     },
+     "now": 3450483
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "done",
+      "at": 0
+     },
+     "now": 3510482
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "working",
+      "at": 0
+     },
+     "now": 3510482
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "working",
+      "at": 0
+     },
+     "now": 3630481
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "done",
+      "at": 0
+     },
+     "now": 3650481
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 3680481
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 3741481
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 3802481
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 3807481
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 3807482
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "working",
+      "at": 0
+     },
+     "now": 3927482
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 4047482
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 4108482
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 4229482
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 4259482
+    },
+    {
+     "seen": [],
+     "now": 4264482
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 4269482
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "done",
+      "at": 0
+     },
+     "now": 4330482
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "working",
+      "at": 0
+     },
+     "now": 4390481
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 4451481
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 4571480
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "done",
+      "at": 0
+     },
+     "now": 4576480
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "working",
+      "at": 0
+     },
+     "now": 4576481
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 4576481
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 4576981
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "working",
+      "at": 0
+     },
+     "now": 4596981
+    },
+    {
+     "seen": [
+      "p1",
+      "p3"
+     ],
+     "now": 4596981
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 4656981
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 4716981
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 4836980
+    },
+    {
+     "seen": [
+      "p1",
+      "p2"
+     ],
+     "now": 4896979
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "working",
+      "at": 0
+     },
+     "now": 4901979
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 4962979
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 4962980
+    },
+    {
+     "seen": [
+      "p3"
+     ],
+     "now": 4982979
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 5042979
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 5162978
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 5222978
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 5283978
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 5303977
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "working",
+      "at": 0
+     },
+     "now": 5333977
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 5353976
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 5358976
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "working",
+      "at": 0
+     },
+     "now": 5419976
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 5419976
+    },
+    {
+     "seen": [
+      "p2",
+      "p3"
+     ],
+     "now": 5479976
+    }
+   ]
+  },
+  {
+   "name": "random 4",
+   "ops": [
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 500
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 60500
+    },
+    {
+     "seen": [
+      "p2"
+     ],
+     "now": 80499
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 201499
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 322499
+    },
+    {
+     "seen": [
+      "p1",
+      "p3",
+      "p4"
+     ],
+     "now": 327499
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "working",
+      "at": 0
+     },
+     "now": 387498
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 507498
+    },
+    {
+     "seen": [
+      "p1",
+      "p2",
+      "p3"
+     ],
+     "now": 507998
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 508498
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "working",
+      "at": 0
+     },
+     "now": 538498
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 538499
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 558498
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 578498
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "working",
+      "at": 0
+     },
+     "now": 699498
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 699499
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "working",
+      "at": 0
+     },
+     "now": 704499
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "done",
+      "at": 0
+     },
+     "now": 724498
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "done",
+      "at": 0
+     },
+     "now": 844498
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 864497
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "done",
+      "at": 0
+     },
+     "now": 984496
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "done",
+      "at": 0
+     },
+     "now": 984496
+    },
+    {
+     "seen": [
+      "p4"
+     ],
+     "now": 1004496
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "done",
+      "at": 0
+     },
+     "now": 1004497
+    },
+    {
+     "seen": [
+      "p2",
+      "p4"
+     ],
+     "now": 1004497
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 1034497
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 1039497
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "done",
+      "at": 0
+     },
+     "now": 1059497
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "working",
+      "at": 0
+     },
+     "now": 1089497
+    },
+    {
+     "seen": [
+      "p1",
+      "p2",
+      "p3",
+      "p4"
+     ],
+     "now": 1209496
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 1229495
+    },
+    {
+     "seen": [
+      "p1",
+      "p2",
+      "p3",
+      "p4"
+     ],
+     "now": 1289494
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 1289494
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "working",
+      "at": 0
+     },
+     "now": 1289994
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "done",
+      "at": 0
+     },
+     "now": 1290494
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 1290994
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "working",
+      "at": 0
+     },
+     "now": 1290995
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 1410994
+    },
+    {
+     "seen": [
+      "p1",
+      "p3",
+      "p4"
+     ],
+     "now": 1470994
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "done",
+      "at": 0
+     },
+     "now": 1490993
+    },
+    {
+     "seen": [
+      "p1",
+      "p2",
+      "p3",
+      "p4"
+     ],
+     "now": 1491493
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 1611492
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "working",
+      "at": 0
+     },
+     "now": 1731491
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 1761491
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 1881491
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "working",
+      "at": 0
+     },
+     "now": 1941490
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 1941490
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 1946490
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 1951490
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 2012490
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 2012491
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "working",
+      "at": 0
+     },
+     "now": 2073491
+    },
+    {
+     "seen": [
+      "p1",
+      "p2",
+      "p3",
+      "p4"
+     ],
+     "now": 2093491
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 2213490
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 2274490
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 2334490
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "done",
+      "at": 0
+     },
+     "now": 2455490
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 2575489
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "working",
+      "at": 0
+     },
+     "now": 2635488
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 2756488
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "working",
+      "at": 0
+     },
+     "now": 2876488
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 2997488
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 2997489
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 2997989
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 3057989
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 3058489
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "working",
+      "at": 0
+     },
+     "now": 3178488
+    },
+    {
+     "seen": [
+      "p3",
+      "p4"
+     ],
+     "now": 3299488
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 3360488
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 3420487
+    },
+    {
+     "seen": [
+      "p3"
+     ],
+     "now": 3440487
+    },
+    {
+     "seen": [
+      "p1",
+      "p2",
+      "p3",
+      "p4"
+     ],
+     "now": 3561487
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "working",
+      "at": 0
+     },
+     "now": 3561987
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 3681987
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 3742987
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "done",
+      "at": 0
+     },
+     "now": 3802987
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "done",
+      "at": 0
+     },
+     "now": 3803487
+    },
+    {
+     "seen": [
+      "p1",
+      "p2",
+      "p4"
+     ],
+     "now": 3803487
+    },
+    {
+     "seen": [
+      "p2",
+      "p3",
+      "p4"
+     ],
+     "now": 3864487
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 3894487
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 3894488
+    },
+    {
+     "seen": [
+      "p1",
+      "p2",
+      "p4"
+     ],
+     "now": 3954488
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 4014487
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "working",
+      "at": 0
+     },
+     "now": 4075487
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "working",
+      "at": 0
+     },
+     "now": 4105487
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "done",
+      "at": 0
+     },
+     "now": 4226487
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "done",
+      "at": 0
+     },
+     "now": 4226488
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 4226489
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 4246489
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "done",
+      "at": 0
+     },
+     "now": 4367489
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "done",
+      "at": 0
+     },
+     "now": 4427488
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "working",
+      "at": 0
+     },
+     "now": 4487488
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 4487489
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 4487490
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 4607489
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "done",
+      "at": 0
+     },
+     "now": 4668489
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "working",
+      "at": 0
+     },
+     "now": 4728489
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 4848489
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 4848989
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "done",
+      "at": 0
+     },
+     "now": 4848989
+    },
+    {
+     "seen": [
+      "p1",
+      "p4"
+     ],
+     "now": 4968988
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 4988987
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 4988988
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 5008988
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "working",
+      "at": 0
+     },
+     "now": 5028988
+    },
+    {
+     "seen": [
+      "p4"
+     ],
+     "now": 5088987
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 5208987
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "done",
+      "at": 0
+     },
+     "now": 5208988
+    },
+    {
+     "seen": [
+      "p1",
+      "p2",
+      "p3",
+      "p4"
+     ],
+     "now": 5329988
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "working",
+      "at": 0
+     },
+     "now": 5449988
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 5569988
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "done",
+      "at": 0
+     },
+     "now": 5629988
+    },
+    {
+     "seen": [
+      "p3",
+      "p4"
+     ],
+     "now": 5629989
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "done",
+      "at": 0
+     },
+     "now": 5749988
+    },
+    {
+     "seen": [
+      "p1",
+      "p2"
+     ],
+     "now": 5769988
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 5830988
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 5860988
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 5860989
+    },
+    {
+     "seen": [],
+     "now": 5861489
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 5922489
+    }
+   ]
+  },
+  {
+   "name": "random 5",
+   "ops": [
+    {
+     "seen": [
+      "p1",
+      "p2"
+     ],
+     "now": 19999
+    },
+    {
+     "seen": [
+      "p1",
+      "p2",
+      "p3",
+      "p4"
+     ],
+     "now": 80999
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "done",
+      "at": 0
+     },
+     "now": 140998
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "done",
+      "at": 0
+     },
+     "now": 160998
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "done",
+      "at": 0
+     },
+     "now": 180997
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 240997
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 240998
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "working",
+      "at": 0
+     },
+     "now": 360997
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "working",
+      "at": 0
+     },
+     "now": 365997
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "done",
+      "at": 0
+     },
+     "now": 425996
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "working",
+      "at": 0
+     },
+     "now": 545995
+    },
+    {
+     "seen": [],
+     "now": 565995
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "working",
+      "at": 0
+     },
+     "now": 625995
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 746995
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "done",
+      "at": 0
+     },
+     "now": 766995
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 886995
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "working",
+      "at": 0
+     },
+     "now": 887495
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 917495
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "done",
+      "at": 0
+     },
+     "now": 917495
+    },
+    {
+     "seen": [],
+     "now": 1037495
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "working",
+      "at": 0
+     },
+     "now": 1037495
+    },
+    {
+     "seen": [],
+     "now": 1097494
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 1158494
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 1278494
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 1338493
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 1458493
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "working",
+      "at": 0
+     },
+     "now": 1488493
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 1548493
+    },
+    {
+     "seen": [
+      "p4"
+     ],
+     "now": 1608493
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 1669493
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "working",
+      "at": 0
+     },
+     "now": 1729493
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 1749492
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 1810492
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "done",
+      "at": 0
+     },
+     "now": 1840492
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "working",
+      "at": 0
+     },
+     "now": 1845492
+    },
+    {
+     "seen": [
+      "p1",
+      "p2",
+      "p4"
+     ],
+     "now": 1905491
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 2025490
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "working",
+      "at": 0
+     },
+     "now": 2055490
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 2055491
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 2055991
+    },
+    {
+     "seen": [
+      "p1"
+     ],
+     "now": 2175990
+    },
+    {
+     "seen": [
+      "p1",
+      "p2",
+      "p3",
+      "p4"
+     ],
+     "now": 2205990
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 2266990
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "done",
+      "at": 0
+     },
+     "now": 2267490
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "done",
+      "at": 0
+     },
+     "now": 2267491
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "done",
+      "at": 0
+     },
+     "now": 2272491
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 2272492
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 2392491
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 2412490
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 2412491
+    },
+    {
+     "seen": [
+      "p1",
+      "p2",
+      "p4"
+     ],
+     "now": 2432490
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 2432490
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "working",
+      "at": 0
+     },
+     "now": 2462490
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "working",
+      "at": 0
+     },
+     "now": 2482490
+    },
+    {
+     "seen": [
+      "p1",
+      "p2",
+      "p3",
+      "p4"
+     ],
+     "now": 2502490
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 2562490
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "done",
+      "at": 0
+     },
+     "now": 2622489
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 2742488
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "done",
+      "at": 0
+     },
+     "now": 2803488
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "done",
+      "at": 0
+     },
+     "now": 2863488
+    },
+    {
+     "seen": [
+      "p2",
+      "p3",
+      "p4"
+     ],
+     "now": 2923488
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 3044488
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 3064487
+    },
+    {
+     "seen": [
+      "p1",
+      "p2",
+      "p3",
+      "p4"
+     ],
+     "now": 3084487
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 3145487
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 3165486
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "done",
+      "at": 0
+     },
+     "now": 3165486
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "working",
+      "at": 0
+     },
+     "now": 3195486
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "done",
+      "at": 0
+     },
+     "now": 3195487
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 3215486
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "working",
+      "at": 0
+     },
+     "now": 3336486
+    },
+    {
+     "seen": [
+      "p1",
+      "p2",
+      "p3",
+      "p4"
+     ],
+     "now": 3341486
+    },
+    {
+     "seen": [
+      "p1",
+      "p2",
+      "p3",
+      "p4"
+     ],
+     "now": 3361486
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 3422486
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 3442486
+    },
+    {
+     "seen": [
+      "p1"
+     ],
+     "now": 3562486
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "done",
+      "at": 0
+     },
+     "now": 3683486
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "done",
+      "at": 0
+     },
+     "now": 3683986
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "working",
+      "at": 0
+     },
+     "now": 3803986
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 3863986
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "done",
+      "at": 0
+     },
+     "now": 3984986
+    },
+    {
+     "seen": [
+      "p1",
+      "p3",
+      "p4"
+     ],
+     "now": 4104986
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 4134986
+    },
+    {
+     "seen": [
+      "p1",
+      "p2",
+      "p3"
+     ],
+     "now": 4195986
+    },
+    {
+     "seen": [
+      "p2",
+      "p3"
+     ],
+     "now": 4315985
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "done",
+      "at": 0
+     },
+     "now": 4435984
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "working",
+      "at": 0
+     },
+     "now": 4495984
+    },
+    {
+     "seen": [
+      "p3"
+     ],
+     "now": 4500984
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "working",
+      "at": 0
+     },
+     "now": 4530984
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "done",
+      "at": 0
+     },
+     "now": 4530984
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 4590983
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 4650983
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "working",
+      "at": 0
+     },
+     "now": 4711983
+    },
+    {
+     "seen": [
+      "p1",
+      "p2",
+      "p3",
+      "p4"
+     ],
+     "now": 4716983
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 4777983
+    },
+    {
+     "seen": [
+      "p1",
+      "p2"
+     ],
+     "now": 4898983
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 5018983
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 5018984
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "working",
+      "at": 0
+     },
+     "now": 5139984
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 5260984
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "done",
+      "at": 0
+     },
+     "now": 5260984
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 5380984
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 5441984
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 5562984
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "working",
+      "at": 0
+     },
+     "now": 5567984
+    },
+    {
+     "seen": [
+      "p1",
+      "p2"
+     ],
+     "now": 5688984
+    },
+    {
+     "allow": {
+      "pane_id": "p3",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 5748984
+    },
+    {
+     "seen": [
+      "p1",
+      "p2",
+      "p3",
+      "p4"
+     ],
+     "now": 5868984
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 5868985
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 5868986
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 5928985
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "done",
+      "to": "working",
+      "at": 0
+     },
+     "now": 5933985
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "working",
+      "to": "done",
+      "at": 0
+     },
+     "now": 6053985
+    },
+    {
+     "seen": [
+      "p4"
+     ],
+     "now": 6173985
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "idle",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 6173986
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "working",
+      "at": 0
+     },
+     "now": 6203986
+    },
+    {
+     "allow": {
+      "pane_id": "p2",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "unknown",
+      "at": 0
+     },
+     "now": 6233986
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "blocked",
+      "at": 0
+     },
+     "now": 6293986
+    },
+    {
+     "allow": {
+      "pane_id": "p4",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "unknown",
+      "to": "idle",
+      "at": 0
+     },
+     "now": 6313985
+    },
+    {
+     "allow": {
+      "pane_id": "p1",
+      "tab_id": "t",
+      "workspace_id": "w",
+      "agent": "claude",
+      "title": "x",
+      "from": "blocked",
+      "to": "done",
+      "at": 0
+     },
+     "now": 6318985
+    }
+   ]
+  }
+ ]
+}
