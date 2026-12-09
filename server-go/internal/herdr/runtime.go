@@ -76,6 +76,9 @@ type RuntimeOptions struct {
 	// Claude Codes were started with (nil: the real `ps -E`); ClaudeDirs
 	// above defaults to them, cached half a minute.
 	ClaudeProcesses func(ctx context.Context) []string
+	// CodexHomes are the folders Codex keeps its threads in (nil: those of
+	// codexHomes() for Home).
+	CodexHomes func() []string
 	// Finders fills the session namers' finders (nil: the Codex, Claude and
 	// pi finders over this machine's processes and files).
 	Finders func(o SessionNamersOptions) SessionNamersOptions
@@ -135,6 +138,8 @@ type Runtime struct {
 	// moves the old herdr's chats into it.
 	Setup     MigrationSetup
 	Migration *Migration
+	// Archive is the archived chats (archived-tabs.json).
+	Archive *HerdrArchive
 
 	o             RuntimeOptions
 	sharedDir     string
@@ -146,6 +151,12 @@ type Runtime struct {
 	// restarting is the panes held while their agent restarts or moves.
 	holdMu     sync.Mutex
 	restarting map[string]bool
+
+	// past is pastChats' half-minute cache; reopenedPast the past
+	// sessions just opened again.
+	pastMu       sync.Mutex
+	past         *pastCache
+	reopenedPast map[string]float64
 
 	mu      sync.Mutex
 	leave   func()
@@ -244,6 +255,7 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 		r.o.ClaudeDirs = r.ClaudeDirs.DirsNow
 	}
 	r.Images = herdrtranscript.NewImageStore(filepath.Join(o.DataDir, "images"))
+	r.Archive = NewHerdrArchive(filepath.Join(o.DataDir, "archived-tabs.json"))
 	r.Transcripts = NewPaneTranscripts(PaneTranscriptsOptions{
 		PaneSession: r.PaneSession,
 		Remote:      func(id string) string { return r.Sources.RemoteAddress(id) },

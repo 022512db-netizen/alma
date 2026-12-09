@@ -98,7 +98,7 @@ type EventsOptions struct {
 	// Send writes a message to the socket; false when it was skipped.
 	Send func(raw []byte) bool
 	// Pins is pins.list() (nil: none); Archived is archivedCount()
-	// (nil: 0).
+	// (nil: the runtime's ArchivedCount).
 	Pins     func() []any
 	Archived func() int
 }
@@ -119,9 +119,11 @@ func (r *Runtime) JoinEvents(o EventsOptions) (leave func()) {
 			tabs = l
 		}
 	}
-	archived := 0
+	var archived int
 	if o.Archived != nil {
 		archived = o.Archived()
+	} else {
+		archived = r.ArchivedCount()
 	}
 	migrate := r.Migration.Message()
 

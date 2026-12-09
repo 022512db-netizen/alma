@@ -807,3 +807,7 @@ func ClaudeProcessConfigDirs(ctx context.Context) []string {
 	}
 	return uniqNonEmpty(dirs)
 }
+
+// ClaudeProjectDir is past-sessions.ts claudeProjectDir: Claude's folder
+// name for a project, every character but letters and digits as '-'.
+func ClaudeProjectDir(folder string) string { return claudeProjectDir(folder) }

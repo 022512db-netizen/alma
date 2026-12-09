@@ -1,0 +1,116 @@
+package herdr
+
+// The archived list's past sessions (index.ts pastChats, archivedCount,
+// archiveChanged, notePastReopened): the sessions on disk for the
+// workspaces' folders that no tab holds and that aren't on the list.
+
+import (
+	"fmt"
+	"log"
+	"os"
+	"path/filepath"
+
+	"github.com/yetone/alma/server-go/internal/herdrtranscript"
+	"github.com/yetone/alma/server-go/internal/jsonx"
+)
+
+type pastCache struct {
+	at    float64
+	chats []*jsonx.Object
+}
+
+// NotePastReopened keeps a past session just opened again off the list
+// until its tab's snapshot holds it.
+func (r *Runtime) NotePastReopened(chat *jsonx.Object) {
+	r.pastMu.Lock()
+	defer r.pastMu.Unlock()
+	if r.reopenedPast == nil {
+		r.reopenedPast = map[string]float64{}
+	}
+	r.reopenedPast[archiveKey(chat.Val("agent"), chat.Val("session"))] = r.o.Now()
+	r.past = nil
+}
+
+func (r *Runtime) codexHomes() []string {
+	if r.o.CodexHomes != nil {
+		return r.o.CodexHomes()
+	}
+	osHome, _ := os.UserHomeDir()
+	return herdrtranscript.CodexHomes(r.o.Home, osHome, r.o.Getenv("CODEX_HOME"), herdrtranscript.SeenCodexHomes())
+}
+
+// PastChats is pastChats(): the past sessions as archived-list rows,
+// cached for half a minute. Only this computer's folders: a remote
+// workspace's sessions are on its host.
+func (r *Runtime) PastChats() []*jsonx.Object {
+	now := r.o.Now()
+	r.pastMu.Lock()
+	defer r.pastMu.Unlock()
+	if r.past != nil && now-r.past.at < 30_000 {
+		return r.past.chats
+	}
+	chats := []*jsonx.Object{}
+	func() {
+		defer func() {
+			if e := recover(); e != nil {
+				log.Printf("[herdr] past sessions: %v", e)
+			}
+		}()
+		snapV := r.snapshot()
+		skip := r.Archive.KnownSessions()
+		for key, at := range r.reopenedPast {
+			if now-at > 120_000 {
+				delete(r.reopenedPast, key)
+			} else {
+				skip[key] = true
+			}
+		}
+		var snapObj *jsonx.Object
+		if snapV != nil {
+			snapObj, _ = jsonx.AsObject(snapV)
+		}
+		for _, p := range objsIn(ccGet(snapObj, "panes")) {
+			session, _ := routeField(p, "agent_session", "value").(string)
+			if agent := resumableAgentOf(p); agent != "" && session != "" {
+				skip[agent+"\n"+session] = true
+			}
+		}
+		snap, ok := parseSnap(snapV)
+		if !ok {
+			panic(fmt.Errorf("the snapshot is not one"))
+		}
+		var workspaces []PastFolder
+		for _, w := range listWorkspaces(snap) {
+			if w.folder == "" || !filepath.IsAbs(w.folder) {
+				continue
+			}
+			if _, err := os.Stat(w.folder); err != nil {
+				continue
+			}
+			workspaces = append(workspaces, PastFolder{WorkspaceID: w.id, Workspace: w.label, Folder: w.folder})
+		}
+		dirs := r.o.ClaudeDirs()
+		chats = PastChats(workspaces, PastFinders{
+			Claude: func(f string) []PastSession { return ClaudePastSessions(dirs, f, now, PastPerFolder) },
+			Codex: func(fs []string) map[string][]PastSession {
+				return CodexPastSessions(r.codexHomes(), fs, now, PastPerFolder)
+			},
+		}, skip)
+	}()
+	r.past = &pastCache{at: now, chats: chats}
+	return chats
+}
+
+// ArchivedCount is archivedCount(): what the archived list holds, the
+// archived chats and the past sessions.
+func (r *Runtime) ArchivedCount() int {
+	return r.Archive.Count() + len(r.PastChats())
+}
+
+// ArchiveChanged tells every client how many chats are archived.
+func (r *Runtime) ArchiveChanged() {
+	r.pastMu.Lock()
+	r.past = nil
+	r.pastMu.Unlock()
+	r.Hub.Notify(obj("type", "archived", "count", float64(r.ArchivedCount())))
+}

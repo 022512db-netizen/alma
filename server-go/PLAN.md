@@ -23501,3 +23501,12 @@ Next: /ws/herdr from Go (SnapshotSender), then NewRuntime from the server.
 - Tests: TestRuntimeEvents (phone and delta desktop clients), TestEventSender, TestEventQueue, TestEventsMirrorNode.
 
 Next: NewRuntime from the server, the socket (accept, ping, writer) over JoinEvents, with pins from the Service and the archived count (past-sessions still to port).
+
+## G113: past sessions on the archived list (herdr)
+
+- pastsessions.go is past-sessions.ts: ParseClaudeSessionHead (custom title, summary, first real ask, the text of a line the 64 KiB read cut off), ClaudePastSessions over the config folders with the head cache, CodexPastSessions from the newest state_N.sqlite of each home (side threads, exec runs and archived threads left out, older schemas read), PastChats as archived-list rows newest first.
+- The runtime owns the archive (archived-tabs.json) and has PastChats (half-minute cache; the sessions a tab holds and those just opened again left out; only folders on this computer), ArchivedCount, ArchiveChanged and NotePastReopened. /ws/herdr's connect `archived` count comes from it.
+- herdrtranscript.ClaudeProjectDir is exported for it; RuntimeOptions.CodexHomes stubs Codex's homes.
+- Tests: TestParseClaudeSessionHead, TestClaudePastSessions, TestCodexPastSessions, TestPastChats, TestRuntimeArchivedCount, TestPastSessionsMirrorNode.
+
+Next: NewRuntime from the server with the /ws/herdr socket over JoinEvents.
