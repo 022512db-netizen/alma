@@ -124,6 +124,8 @@ fun AgentsHomeView(workspaceID: String? = null) {
     /** The workspace a new Claude tab is starting in. */
     var starting by remember { mutableStateOf<String?>(null) }
     var startError by remember { mutableStateOf<String?>(null) }
+    // A worktree that failed after its page was left.
+    LaunchedEffect(PendingTabs.lost) { PendingTabs.lost?.let { startError = it; PendingTabs.lost = null } }
     /** The one workspace shown, or empty for all of them. */
     var selected by remember { mutableStateOf(me.yetone.alma.support.PairingScoped.get(me.yetone.alma.support.PairingScoped.AGENT_WORKSPACE, app.pairing?.id) ?: "") }
     var chatSort by remember { mutableStateOf(AgentSort.of(Defaults.string("agents.sortChats"))) }
@@ -375,6 +377,16 @@ fun AgentsHomeView(workspaceID: String? = null) {
         if (starting != null) return
         val cwd = snapshot.tabs(ws).firstOrNull()?.let { snapshot.panes(it).firstOrNull()?.cwd }
         Haptics.impact(Haptics.Impact.Light)
+        // A worktree takes the computer a while: the tab's page opens now
+        // and says so, and the tab takes its place (AgentPendingTab.kt).
+        if (snapshot.workspace(ws.id)?.worktreeOn ?: ws.worktreeOn) {
+            val t = PendingTabs.begin(ws.label, (snapshot.workspace(ws.id) ?: ws).worktree.base, nav) { worktree ->
+                model.newAgentTab(ws, cwd, agent, worktree)
+            }
+            nav?.push(t.route)
+            t.run(app.scope)
+            return
+        }
         starting = ws.id
         scope.launch {
             try {

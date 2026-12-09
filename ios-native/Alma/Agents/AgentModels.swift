@@ -54,6 +54,8 @@ struct HerdrWorkspace: Identifiable, Hashable, Sendable {
     /// Whether they do, and the branch they start from (nil: the default
     /// one); the computer remembers it per workspace.
     var worktree = WorktreeSetting()
+    /// A new chat here opens in a worktree of its own.
+    var worktreeOn: Bool { gitRepo && worktree.on }
 
     init?(_ j: JSONValue) {
         guard let id = j["workspace_id"]?.string else { return nil }

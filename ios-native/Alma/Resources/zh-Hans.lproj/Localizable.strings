@@ -1856,6 +1856,12 @@
 "Default branch" = "默认分支";
 "Update Alma on that computer to give chats a worktree." = "更新那台电脑上的 Alma 后即可让对话使用 worktree。";
 "Couldn't change the worktree setting" = "无法更改 worktree 设置";
+"Creating worktree…" = "正在创建 worktree…";
+"From the default branch" = "基于默认分支";
+"From %@" = "基于 %@";
+"Couldn't create the worktree" = "无法创建 worktree";
+"Open without worktree" = "不用 worktree 打开";
+"The computer didn't open the tab." = "电脑没有打开这个标签页。";
 "Collapse All Projects" = "折叠所有项目";
 "Expand All Projects" = "展开所有项目";
 "Collapse All" = "全部收起";

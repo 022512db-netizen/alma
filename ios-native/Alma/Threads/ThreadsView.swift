@@ -95,7 +95,7 @@ struct ThreadsView: View {
         }
         // An agent's notification opens it over the agents list.
         // The agents' indexes, opened from the agents page's menu, too.
-        let overAgents = id.hasPrefix(AgentRoute.panePrefix) || id == AgentRoute.spaces || id == AgentRoute.allAgents || id == AgentRoute.boards || id == AgentRoute.archived || id.hasPrefix(AgentRoute.archivedPrefix)
+        let overAgents = id.hasPrefix(AgentRoute.panePrefix) || id.hasPrefix(AgentRoute.creatingPrefix) || id == AgentRoute.spaces || id == AgentRoute.allAgents || id == AgentRoute.boards || id == AgentRoute.archived || id.hasPrefix(AgentRoute.archivedPrefix)
         let target = overAgents ? [AgentRoute.home, id] : overList(id)
         if path != target { path = target }
     }

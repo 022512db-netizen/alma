@@ -6404,7 +6404,13 @@
             "base": "Base branch",
             "basePlaceholder": "Default branch",
             "failed": "Couldn't change the worktree setting: {{error}}",
-            "hint": "worktree"
+            "hint": "worktree",
+            "creating": "Creating worktree…",
+            "fromBase": "From {{base}}",
+            "fromDefault": "From the default branch",
+            "createFailed": "Couldn't create the worktree",
+            "retry": "Try again",
+            "without": "Open without worktree"
         },
         "close": {
             "title": "Close {{name}}?",

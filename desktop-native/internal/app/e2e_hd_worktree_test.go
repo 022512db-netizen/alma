@@ -93,8 +93,34 @@ func TestE2EHdWorktree(t *testing.T) {
 	e.wait(t, "worktree on again", func() bool { return w1().Worktree.On })
 	e.idle(200 * time.Millisecond)
 
-	// ↵ starts Claude Code in a new tab that asks for a worktree.
+	// ↵ starts Claude Code in a new tab that asks for a worktree: its page
+	// opens at once and says the worktree is being made; a failure stays
+	// there with what git said, and Try again makes it.
+	h.mu.Lock()
+	h.wtDelay, h.wtFail = 1500*time.Millisecond, "git couldn’t make the worktree: fatal: a branch named 'x' already exists"
+	h.mu.Unlock()
 	tt.Key(0, ui.KeyEnter)
+	e.idle(250 * time.Millisecond)
+	if !tt.HasText("Creating worktree…") || !tt.HasText("From the default branch") {
+		t.Fatalf("no creating page; texts: %s", strings.Join(tt.Texts(), " | "))
+	}
+	if a.hds.creating == nil || a.cvRoute() != herdr.PaneRoute(herdr.LocalHostID, a.hds.creating.id) {
+		t.Fatalf("route %q, creating %+v", a.cvRoute(), a.hds.creating)
+	}
+	shot(t, tt, "hdwt-creating")
+	e.wait(t, "the failure", func() bool { return tt.HasText("Couldn't create the worktree") })
+	e.idle(200 * time.Millisecond)
+	shot(t, tt, "hdwt-failed")
+	if err := tt.Click("Try again"); err != nil {
+		t.Fatal(err)
+	}
+	e.idle(250 * time.Millisecond)
+	if !tt.HasText("Creating worktree…") {
+		t.Fatalf("no creating page on retry; texts: %s", strings.Join(tt.Texts(), " | "))
+	}
+	e.wait(t, "the new tab's page", func() bool {
+		return a.hds.creating == nil && a.cvRoute() == herdr.PaneRoute(herdr.LocalHostID, "p9")
+	})
 	e.wait(t, "tab.create with a worktree", func() bool {
 		h.mu.Lock()
 		defer h.mu.Unlock()
@@ -111,7 +137,12 @@ func TestE2EHdWorktree(t *testing.T) {
 	}
 	h.mu.Unlock()
 
-	// The Worktree… dialog: the base branch.
+	// The Worktree… dialog: the base branch, once the hub's snapshot has
+	// the tab (its screen takes the typing as it first shows).
+	e.wait(t, "the snapshot with the new tab", func() bool {
+		st := a.hdsSelected().Store
+		return st != nil && st.State().Snapshot.FindPane("p9") != nil
+	})
 	e.idle(400 * time.Millisecond)
 	a.hdsOpenWorktree(w1())
 	e.idle(400 * time.Millisecond)
@@ -128,5 +159,32 @@ func TestE2EHdWorktree(t *testing.T) {
 	h.mu.Unlock()
 	if last["base"] != "develop" || last["on"] != true {
 		t.Errorf("dialog put %v", last)
+	}
+
+	// A failure's other way out: the tab without a worktree.
+	e.idle(500 * time.Millisecond) // the dialog leaves
+	h.mu.Lock()
+	h.wtDelay, h.wtFail = 2*time.Second, "git couldn’t make the worktree: no free name"
+	h.mu.Unlock()
+	a.hdsNewTab(a.hdsSelected(), w1(), "claude")
+	e.wait(t, "the base on the creating page", func() bool { return tt.HasText("From develop") })
+	e.wait(t, "the second failure", func() bool { return tt.HasText("Couldn't create the worktree") })
+	if err := tt.Click("Open without worktree"); err != nil {
+		t.Fatal(err)
+	}
+	e.wait(t, "the tab without a worktree", func() bool {
+		return a.hds.creating == nil && a.cvRoute() == herdr.PaneRoute(herdr.LocalHostID, "p9")
+	})
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	lastP := h.params[len(h.params)-1]
+	for i := len(h.method) - 1; i >= 0; i-- {
+		if h.method[i] == "tab.create" {
+			lastP = h.params[i]
+			break
+		}
+	}
+	if _, ok := lastP["worktree"]; ok {
+		t.Errorf("without a worktree, tab.create %v", lastP)
 	}
 }

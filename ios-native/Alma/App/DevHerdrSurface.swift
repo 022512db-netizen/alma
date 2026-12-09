@@ -111,6 +111,18 @@ struct DevHerdrSurface: View {
             if env["ALMA_DEV_HERDR_ARCHIVED"] == "open" { path = [AgentRoute.archived] }
             // ALMA_DEV_HERDR_ROUTE=<route>: that page open, e.g. herdr-ws:w1 (one space's chats).
             if let route = env["ALMA_DEV_HERDR_ROUTE"] { path = [route] }
+            // ALMA_DEV_HERDR_NEWTAB=<workspace>: a new tab is opened there a
+            // second in, as its + does (a worktree's page while it's made).
+            if let ws = env["ALMA_DEV_HERDR_NEWTAB"] {
+                Task { @MainActor in
+                    try? await Task.sleep(for: .seconds(1))
+                    for _ in 0..<50 where app.agentFleet(only: nil)?.snapshot.workspace(ws) == nil {
+                        try? await Task.sleep(for: .milliseconds(100))
+                    }
+                    guard let agents = app.agentFleet(only: nil), let w = agents.snapshot.workspace(ws) else { return }
+                    AgentsHomeView.devStart(.claude, in: w, agents: agents, app: app)
+                }
+            }
             if let pane = env["ALMA_DEV_HERDR_OPEN"] {
                 // ALMA_DEV_HERDR_OPEN_AFTER: push it a few seconds in, as a
                 // tap would, to record the push.
@@ -964,6 +976,8 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
     private var snapshotSeq: Double = 1
     private let lock = NSLock()
     private static let echo = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_ECHO"] == "1"
+    /// ALMA_DEV_HERDR_WT_FAIL has failed its one try.
+    nonisolated(unsafe) private static var wtFailed = false
     /// ALMA_DEV_HERDR_LONG_RICH=1: p4's long chat is a Claude Code session
     /// of whole turns, paged as the Mac pages it (DevHerdrFixture.richPage),
     /// the agent writing on every ALMA_DEV_HERDR_LONG_MS (500 by default).
@@ -1327,6 +1341,20 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
             }
             if Self.echo, method == "agent.prompt", let pane = params?["target"]?.string, let text = params?["text"]?.string {
                 echo(text, pane: pane)
+            }
+            // A new tab: in a worktree it takes the Mac seconds
+            // (ALMA_DEV_HERDR_WT_MS, 4000 by default), and fails with
+            // ALMA_DEV_HERDR_WT_FAIL's message, once; it opens as p1.
+            if method == "tab.create" {
+                let env = ProcessInfo.processInfo.environment
+                if params?["worktree"]?.bool == true {
+                    try? await Task.sleep(for: .milliseconds(Int(env["ALMA_DEV_HERDR_WT_MS"] ?? "") ?? 4000))
+                    if let fail = env["ALMA_DEV_HERDR_WT_FAIL"], !Self.wtFailed {
+                        Self.wtFailed = true
+                        return HTTPResponse(status: 200, headers: ["content-type": "application/json"], body: (["error": ["message": .string(fail)]] as JSONValue).encoded())
+                    }
+                }
+                return HTTPResponse(status: 200, headers: ["content-type": "application/json"], body: (["result": ["tab": ["tab_id": "t1"], "root_pane": ["pane_id": "p1"]]] as JSONValue).encoded())
             }
             let ask = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_APPROVAL"] ?? ""
             if paneID == "p1", ask == "ask" || ask == "ask-mac" || ask == "ask-stall" {

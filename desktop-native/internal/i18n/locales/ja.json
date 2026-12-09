@@ -6340,7 +6340,13 @@
             "base": "ベースブランチ",
             "basePlaceholder": "デフォルトブランチ",
             "failed": "ワークツリーの設定を変更できませんでした: {{error}}",
-            "hint": "ワークツリー"
+            "hint": "ワークツリー",
+            "creating": "ワークツリーを作成中…",
+            "fromBase": "{{base}} から",
+            "fromDefault": "デフォルトブランチから",
+            "createFailed": "ワークツリーを作成できませんでした",
+            "retry": "再試行",
+            "without": "ワークツリーなしで開く"
         },
         "close": {
             "title": "{{name}} を閉じますか？",

@@ -131,7 +131,9 @@ export class WorktreeError extends Error {
 /**
  * The script that makes the worktree, run with sh on the computer the
  * folder is on: `sh -c SCRIPT sh <cwd> <base> <names…>`. The start point is
- * found as fetchAndGetLatestRef (gitService.ts) finds it; the first name
+ * found as fetchAndGetLatestRef (gitService.ts) finds it, without a second
+ * fetch within a minute of the last or asking the remote for a default
+ * branch it already named (each a round trip of seconds); the first name
  * free as both a folder and a branch is taken. It prints
  * `OK\t<path>\t<branch>\t<prefix>`, prefix being where cwd is in the repo,
  * or `ERR\t<code>\t<detail>`.
@@ -151,14 +153,20 @@ start=HEAD
 if [ "$base" = HEAD ] || [ "$base" = head ]; then
   start=HEAD
 elif [ -n "$remote" ]; then
-  git fetch --quiet "$remote" >/dev/null 2>&1 </dev/null
+  fh=$(git rev-parse --git-path FETCH_HEAD 2>/dev/null)
+  if [ -z "$fh" ] || [ -z "$(find "$fh" -mmin -1 2>/dev/null)" ]; then
+    git fetch --quiet "$remote" >/dev/null 2>&1 </dev/null
+  fi
   if [ -n "$base" ]; then
     if git rev-parse --verify --quiet "refs/remotes/$remote/$base" >/dev/null; then start="$remote/$base"
     elif git rev-parse --verify --quiet "$base^{commit}" >/dev/null; then start=$base
     else printf 'ERR\\tbad_base\\t%s\\n' "$base"; exit 0; fi
   else
-    git remote set-head "$remote" --auto >/dev/null 2>&1 </dev/null
     def=$(git symbolic-ref --quiet --short "refs/remotes/$remote/HEAD" 2>/dev/null)
+    if [ -z "$def" ]; then
+      git remote set-head "$remote" --auto >/dev/null 2>&1 </dev/null
+      def=$(git symbolic-ref --quiet --short "refs/remotes/$remote/HEAD" 2>/dev/null)
+    fi
     if [ -n "$def" ]; then start=$def
     else
       for b in main master; do

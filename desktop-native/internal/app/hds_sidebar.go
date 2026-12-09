@@ -867,14 +867,20 @@ func (a *App) hdsNewTab(sel hdsSel, ws herdr.Workspace, agent herdr.AgentKind) {
 	if w := snap.FindWorkspace(ws.ID); w != nil {
 		ws = *w
 	}
-	worktree := hdsWorktreeOn(ws)
-	freshCwd := cwd
-	if worktree {
-		freshCwd = "" // the tab opens in the worktree, as the snapshot will show
-	}
 	st, host := sel.Store, sel.Host.ID
+	if hdsWorktreeOn(ws) {
+		// Making the worktree takes its computer seconds (a fetch, a
+		// checkout): its page opens now and says so.
+		s.starting = false
+		cr := &hdsCreating{id: hdsCreatingID(), host: host, store: st, ws: ws, agent: agent, cwd: cwd}
+		s.creating = cr
+		a.navigate(herdr.PaneRoute(host, cr.id))
+		a.hdsCreate(cr, true)
+		return
+	}
+	freshCwd := cwd
 	go func() {
-		id, err := st.NewAgentTab(a.ctx, ws, cwd, agent, worktree)
+		id, err := st.NewAgentTab(a.ctx, ws, cwd, agent, false)
 		a.update(func() {
 			s.starting = false
 			if err != nil {

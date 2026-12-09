@@ -338,3 +338,11 @@
 /* The terminal text size: the agent screen's menu and Settings → Terminal (X: @Orz_C). */
 "Smaller Text" = "更小字体";
 "Text Size · %lld pt" = "文字大小 · %lld pt";
+
+/* A new tab's page while its worktree is made (agents/AgentPendingTab.kt). */
+"Creating worktree…" = "正在创建 Worktree…";
+"From %@" = "基于 %@";
+"From the default branch" = "基于默认分支";
+"Couldn't create the worktree" = "无法创建 Worktree";
+"Try again" = "重试";
+"Open without worktree" = "不用 Worktree 打开";

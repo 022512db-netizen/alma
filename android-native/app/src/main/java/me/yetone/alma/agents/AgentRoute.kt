@@ -25,6 +25,9 @@ object AgentRoute {
     /** One workspace's archived chats. */
     const val ARCHIVED_PREFIX = "herdr-archived:"
     const val BOARD_PREFIX = "herdr-board:"
+    /** A new tab's page while its computer makes the worktree
+     *  (AgentPendingTab.kt); the tab's own page takes its place. */
+    const val NEW_PREFIX = "herdr-new:"
 
     fun pane(id: String): String = PANE_PREFIX + id
     fun tab(id: String): String = TAB_PREFIX + id
@@ -35,7 +38,7 @@ object AgentRoute {
 
     fun isAgentPage(id: String): Boolean =
         id == HOME || id == SPACES || id == ALL_AGENTS || id == BOARDS || isArchived(id) || id.startsWith(BOARD_PREFIX) ||
-            id.startsWith(PANE_PREFIX) || id.startsWith(TAB_PREFIX) || id.startsWith(WS_PREFIX)
+            id.startsWith(PANE_PREFIX) || id.startsWith(TAB_PREFIX) || id.startsWith(WS_PREFIX) || id.startsWith(NEW_PREFIX)
 
     /** The computer a page's agent is on: null for the one on screen, else
      *  the pairing scoping the id. */
@@ -63,6 +66,7 @@ object AgentRoute {
                     id.startsWith(BOARD_PREFIX) -> BoardView(boardId = id.removePrefix(BOARD_PREFIX))
                     // The list's own page: it keeps the id as the merged list knows it.
                     id.startsWith(WS_PREFIX) -> AgentsHomeView(workspaceID = id.removePrefix(WS_PREFIX))
+                    id.startsWith(NEW_PREFIX) -> AgentPendingTabView(id)
                     id.startsWith(PANE_PREFIX) -> {
                         AgentPaneSeen(local(PANE_PREFIX))
                         AgentPaneView(paneID = local(PANE_PREFIX))

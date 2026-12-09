@@ -686,9 +686,11 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
 
     /** Opens a tab in the workspace, starts the agent in it (none: the
      *  tab stays a plain terminal) and returns its pane once the snapshot
-     *  shows it, so a page can open on it. */
-    suspend fun newAgentTab(workspace: HerdrWorkspace, cwd: String?, agent: AgentKind? = AgentKind.Claude): String? {
-        val res = rpc("tab.create", tabCreateParams(workspace, cwd, snapshot.workspace(workspace.id)?.worktreeOn ?: workspace.worktreeOn))
+     *  shows it, so a page can open on it. [worktree]: null asks for one
+     *  when the workspace's choice is on; false opens the tab without one
+     *  (the pending page's "Open without worktree"). */
+    suspend fun newAgentTab(workspace: HerdrWorkspace, cwd: String?, agent: AgentKind? = AgentKind.Claude, worktree: Boolean? = null): String? {
+        val res = rpc("tab.create", tabCreateParams(workspace, cwd, worktree ?: (snapshot.workspace(workspace.id)?.worktreeOn ?: workspace.worktreeOn)))
         val paneID = first("pane_id", res) ?: return null
         if (agent != null) start(agent, paneID)
         // A tab on another machine reaches the snapshot seconds later.

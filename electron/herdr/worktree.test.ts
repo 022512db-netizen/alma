@@ -116,6 +116,28 @@ describe.skipIf(process.platform === 'win32')('makeWorktree (sh + git)', () => {
         expect(git(made.path, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('brave-otter');
     });
 
+    it('fetches once a minute at most: a tab right after another skips the round trip', async () => {
+        const other = path.join(root, 'other');
+        git(root, 'clone', '-q', origin, other);
+        const push = (text: string) => {
+            fs.writeFileSync(path.join(other, 'src', 'a.txt'), text);
+            git(other, 'commit', '-qam', text);
+            git(other, 'push', '-q', 'origin', 'main');
+        };
+        push('two');
+        const first = await makeWorktree({ cwd: repo, base: null, names: ['first-one'] });
+        expect(fs.readFileSync(path.join(first.path, 'src', 'a.txt'), 'utf8')).toBe('two');
+        push('three');
+        const second = await makeWorktree({ cwd: repo, base: 'main', names: ['second-one'] });
+        expect(fs.readFileSync(path.join(second.path, 'src', 'a.txt'), 'utf8')).toBe('two');
+        // A minute on, it fetches again.
+        const fetchHead = path.join(repo, '.git', 'FETCH_HEAD');
+        const old = new Date(Date.now() - 2 * 60_000);
+        fs.utimesSync(fetchHead, old, old);
+        const third = await makeWorktree({ cwd: repo, base: null, names: ['third-one'] });
+        expect(fs.readFileSync(path.join(third.path, 'src', 'a.txt'), 'utf8')).toBe('three');
+    });
+
     it('HEAD starts from the branch checked out; a taken name is skipped', async () => {
         git(repo, 'branch', 'taken-name');
         const made = await makeWorktree({ cwd: repo, base: 'HEAD', names: ['taken-name', 'calm-fox'] });

@@ -81,6 +81,10 @@ func (a *App) hdsPage(c *ui.Context, p *theme.Palette) {
 		return
 	}
 	if paneID != "" {
+		if cr := s.creating; cr != nil && cr.id == paneID && sel.Host != nil && sel.Host.ID == cr.host {
+			a.hdsCreatingPage(c, p, sel, cr)
+			return
+		}
 		if sel.Store != nil && pane != nil {
 			a.hdcPane(c, p)
 			return

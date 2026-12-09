@@ -6390,7 +6390,13 @@
             "base": "基准分支",
             "basePlaceholder": "默认分支",
             "failed": "无法修改 Worktree 设置：{{error}}",
-            "hint": "worktree"
+            "hint": "worktree",
+            "creating": "正在创建 Worktree…",
+            "fromBase": "基于 {{base}}",
+            "fromDefault": "基于默认分支",
+            "createFailed": "无法创建 Worktree",
+            "retry": "重试",
+            "without": "不用 Worktree 打开"
         },
         "close": {
             "title": "关闭 {{name}}？",

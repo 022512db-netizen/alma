@@ -215,10 +215,13 @@ type hdsState struct {
 	fresh      herdr.Pane
 	freshHost  string
 	freshUntil time.Time
-	shownPane  string // the pane the main area shows now
-	seen       string // pane+status last marked seen
-	routeWas   map[string]herdr.Route
-	autoOpen   string
+	// A tab whose worktree its computer is still making: its page shows
+	// at once, under a route of its own (hds_worktree.go).
+	creating  *hdsCreating
+	shownPane string // the pane the main area shows now
+	seen      string // pane+status last marked seen
+	routeWas  map[string]herdr.Route
+	autoOpen  string
 
 	// The PRs agents' folders are on, per host (hds_prs.go).
 	prs map[string]*hdsPRHost

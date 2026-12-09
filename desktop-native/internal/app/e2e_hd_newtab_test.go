@@ -31,11 +31,15 @@ type hdNewTabHost struct {
 	conns  map[*websocket.Conn]bool
 	method []string
 	params []map[string]any // each RPC's, beside method
-	delay  time.Duration // until the hub's snapshot shows the new tab
-	wide   bool          // the new shell at herdr-core's 200×120, with a right prompt
-	git    bool          // w1 is a git repository (hds_worktree.go)
+	delay  time.Duration    // until the hub's snapshot shows the new tab
+	wide   bool             // the new shell at herdr-core's 200×120, with a right prompt
+	git    bool             // w1 is a git repository (hds_worktree.go)
 	wt     herdr.WorktreeSetting
 	puts   []map[string]any // the worktree settings put
+	// A tab.create asking for a worktree waits wtDelay, as its computer
+	// makes one; wtFail fails the next such ask with it.
+	wtDelay time.Duration
+	wtFail  string
 }
 
 func (h *hdNewTabHost) snapshot() map[string]any {
@@ -114,6 +118,17 @@ func hdNewTabFake(t *testing.T, h *hdNewTabHost) string {
 			id, _ := body.Params["pane_id"].(string)
 			switch body.Method {
 			case "tab.create":
+				if body.Params["worktree"] == true {
+					h.mu.Lock()
+					d, fail := h.wtDelay, h.wtFail
+					h.wtFail = ""
+					h.mu.Unlock()
+					time.Sleep(d)
+					if fail != "" {
+						js(w, map[string]any{"error": map[string]any{"message": fail}})
+						return
+					}
+				}
 				h.mu.Lock()
 				h.shell = true
 				snap := h.snapshot()

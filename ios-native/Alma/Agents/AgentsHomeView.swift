@@ -19,14 +19,17 @@ enum AgentRoute {
     static let archived = "herdr-archived"
     /// One workspace's archived chats.
     static let archivedPrefix = "herdr-archived:"
+    /// A new chat whose worktree is being made (WorktreeCreatingView).
+    static let creatingPrefix = "herdr-new:"
 
     static func pane(_ id: String) -> String { panePrefix + id }
     static func tab(_ id: String) -> String { tabPrefix + id }
     static func workspace(_ id: String) -> String { workspacePrefix + id }
     static func archived(in workspace: String?) -> String { workspace.map { archivedPrefix + $0 } ?? archived }
+    static func creating(_ id: String) -> String { creatingPrefix + id }
 
     static func isAgentPage(_ id: String) -> Bool {
-        id == home || id == spaces || id == allAgents || id == boards || id == archived || [panePrefix, tabPrefix, workspacePrefix, archivedPrefix].contains { id.hasPrefix($0) }
+        id == home || id == spaces || id == allAgents || id == boards || id == archived || [panePrefix, tabPrefix, workspacePrefix, archivedPrefix, creatingPrefix].contains { id.hasPrefix($0) }
     }
 
     /// The computer a page's agent is on: nil for the one on screen, else
@@ -67,6 +70,8 @@ enum AgentRoute {
         } else if id.hasPrefix(workspacePrefix) {
             // The list's own page: it keeps the id as the merged list knows it.
             AgentsHomeView(workspaceID: String(id.dropFirst(workspacePrefix.count))).id(id)
+        } else if id.hasPrefix(creatingPrefix) {
+            WorktreeCreatingView(id: String(id.dropFirst(creatingPrefix.count))).id(id)
         } else if id.hasPrefix(panePrefix) {
             AgentPaneView(paneID: local(id, panePrefix)).id(id)
         } else {
@@ -1676,11 +1681,17 @@ struct AgentsHomeView: View {
 
     /// Starts the agent (nil: a plain terminal) in a new tab, in the folder
     /// of the workspace's first tab, then opens it as soon as the Mac
-    /// reports the pane.
+    /// reports the pane. In a worktree of its own, its page opens at once
+    /// and shows the worktree being made (WorktreeCreatingView).
     private func start(_ agent: AgentKind?, in ws: HerdrWorkspace, snapshot: HerdrSnapshot) {
         guard let agents = fleet, starting == nil else { return }
         let cwd = snapshot.tabs(in: ws).first.flatMap { snapshot.panes(in: $0).first?.cwd }
         Haptics.impact(.light)
+        if ws.worktreeOn {
+            let failed = $startError
+            Self.openCreating(agent, in: ws, cwd: cwd, agents: agents, app: app) { failed.wrappedValue = $0 }
+            return
+        }
         starting = ws.id
         Task {
             defer { starting = nil }
@@ -1693,6 +1704,27 @@ struct AgentsHomeView: View {
             }
         }
     }
+
+    /// A new tab in a worktree of its own: its page opens at once, and the
+    /// chat takes its place once the computer has made the worktree.
+    static func openCreating(_ agent: AgentKind?, in ws: HerdrWorkspace, cwd: String?, agents: AgentFleet, app: AppModel, failedAway: @escaping (String) -> Void) {
+        app.requestedThreadId = WorktreeCreations.shared.begin(
+            title: ws.label, base: ws.worktree.base,
+            make: { try await agents.newAgentTab(in: ws, cwd: cwd, agent: agent, worktree: $0) },
+            open: { app.requestedThreadId = AgentRoute.pane($0) },
+            failedAway: failedAway)
+    }
+
+    #if DEBUG
+    /// ALMA_DEV_HERDR_NEWTAB: a new tab, as its + opens one.
+    static func devStart(_ agent: AgentKind?, in ws: HerdrWorkspace, agents: AgentFleet, app: AppModel) {
+        if ws.worktreeOn {
+            openCreating(agent, in: ws, cwd: nil, agents: agents, app: app) { print("new tab failed: \($0)") }
+        } else {
+            Task { if let pane = try? await agents.newAgentTab(in: ws, cwd: nil, agent: agent) { app.requestedThreadId = AgentRoute.pane(pane) } }
+        }
+    }
+    #endif
 
     /// The computer a new workspace starts on: the space on screen's, else
     /// the computer on screen, else the first one answering.

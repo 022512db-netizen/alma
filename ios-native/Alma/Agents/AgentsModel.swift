@@ -745,15 +745,16 @@ final class AgentsModel {
 
     /// Opens a tab in the workspace, starts the agent in it (nil: the tab
     /// stays a plain terminal) and returns its pane once the snapshot
-    /// shows it, so a page can open on it.
+    /// shows it, so a page can open on it. `worktree`: nil goes by the
+    /// workspace's switch; false opens it in the workspace's own folder.
     @discardableResult
-    func newAgentTab(in workspace: HerdrWorkspace, cwd: String?, agent: AgentKind? = .claude) async throws -> String? {
+    func newAgentTab(in workspace: HerdrWorkspace, cwd: String?, agent: AgentKind? = .claude, worktree: Bool? = nil) async throws -> String? {
         var params: [String: JSONValue] = ["workspace_id": .string(workspace.id), "focus": false]
         if let cwd { params["cwd"] = .string(cwd) }
         // In a worktree of its own when the workspace says so, as it is now
         // (its switch may have just moved); the computer makes it.
         let ws = snapshot.workspaces.first { $0.id == workspace.id } ?? workspace
-        if ws.gitRepo && ws.worktree.on { params["worktree"] = true }
+        if worktree ?? ws.worktreeOn { params["worktree"] = true }
         let res = try await rpc("tab.create", params)
         guard let paneID = Self.first("pane_id", in: res) else { return nil }
         if let agent { start(agent, in: paneID) }
