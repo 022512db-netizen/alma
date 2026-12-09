@@ -757,8 +757,10 @@ func (s *Service) dialDashscope(ctx context.Context, url string, headers []provi
 // an error; onClose the text when the socket closes first (ok=false: an
 // error).
 type dsSession struct {
-	start   func(send func(binary bool, data []byte))
-	event   func(ev any, send func(binary bool, data []byte)) (done bool, text string, err error)
+	start func(send func(binary bool, data []byte))
+	event func(ev any, send func(binary bool, data []byte)) (done bool, text string, err error)
+	// binary takes a binary frame (a voice's PCM); nil drops them.
+	binary  func(data []byte)
 	onClose func() (string, bool)
 }
 
@@ -803,6 +805,9 @@ func (c *client) dashscopeSession(ctx context.Context, url string, headers []pro
 			return "", dsFail(err.Error(), 0)
 		}
 		if binary {
+			if s.binary != nil {
+				s.binary(b)
+			}
 			continue
 		}
 		ev, perr := jsonx.Parse(b)

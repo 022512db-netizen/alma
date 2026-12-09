@@ -171,7 +171,7 @@ export function speechRuntime(): SpeechRuntime {
  * what the text is part of (the whole message read sentence by sentence),
  * for a cloud voice's speaking style derived from it.
  */
-export async function synthesizeSpeechWav(text: string, context?: string): Promise<Buffer> {
+export async function synthesizeSpeechWav(text: string, context?: string, cloudFailed?: string): Promise<Buffer> {
     const clean = stripMarkdownForSpeech(text);
     if (clean === '') {
         throw new Error('no speakable text');
@@ -179,6 +179,8 @@ export async function synthesizeSpeechWav(text: string, context?: string): Promi
     // A cloud voice picked in Settings → Read Aloud (electron/speech) reads
     // first; when it fails, the on-device voice takes over if there is one.
     try {
+        // The Go server already asked the cloud voice (G196): its failure.
+        if (cloudFailed !== undefined) throw new Error(cloudFailed);
         const wav = await synthesizeCloudWav(clean, {}, { context: context ? stripMarkdownForSpeech(context) : undefined });
         if (wav) return wav;
     } catch (err) {
@@ -196,8 +198,8 @@ export async function synthesizeSpeechWav(text: string, context?: string): Promi
 }
 
 /** Clean + synthesize text, returning a base64-encoded WAV (for the renderer/HTTP path). */
-export async function synthesizeSpeech(text: string, context?: string): Promise<string> {
-    return (await synthesizeSpeechWav(text, context)).toString('base64');
+export async function synthesizeSpeech(text: string, context?: string, cloudFailed?: string): Promise<string> {
+    return (await synthesizeSpeechWav(text, context, cloudFailed)).toString('base64');
 }
 
 /** True when a cloud voice is set up, or on-device speech can run with a voice model on disk. */

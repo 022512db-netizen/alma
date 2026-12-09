@@ -6,8 +6,11 @@
 //
 // 'paths'        {}       → {resources, appPath, sherpa}
 // 'runtime'      {}       → {active, running: {id: bool}, installing: {id: state|null}}
-// 'synthesize'   {text, context?} → {audio} | {error}
-// 'generate'     {text}   → {audio: base64|null} | {error}
+// 'synthesize'   {text, context?, cloudFailed?} → {audio} | {error}
+// 'generate'     {text, cloudFailed?} → {audio: base64|null} | {error}
+//
+// cloudFailed (G196): Go's cloud voice failed with this message; the
+// on-device voice takes over, or the message is the answer.
 // 'prewarm'      {text}   → {ok}
 // 'ensure-model' {lang}   → {ok: true} | {error}
 // 'install'      {engine} → {ok: true}   (the install reports through ttsEvents)
@@ -26,8 +29,8 @@ export interface B89Deps {
     activeEngine: () => string | null;
     running: (id: EngineId) => boolean;
     installState: (id: EngineId) => unknown;
-    synthesize: (text: string, context?: string) => Promise<string>;
-    textToSpeech: (text: string) => Promise<Buffer | null>;
+    synthesize: (text: string, context?: string, cloudFailed?: string) => Promise<string>;
+    textToSpeech: (text: string, cloudFailed?: string) => Promise<Buffer | null>;
     prewarm: (text: string) => void;
     ensureModel: (lang: 'zh' | 'en') => Promise<void>;
     install: (id: EngineId) => Promise<unknown>;
@@ -41,7 +44,8 @@ const isEngine = (v: unknown): v is EngineId => typeof v === 'string' && (B89_EN
 export function registerB89GoBridge(app: express.Express, authorized: (req: express.Request) => boolean, deps: B89Deps): void {
     app.post('/__alma_go/tts', async (req, res) => {
         if (!authorized(req)) return res.status(403).end();
-        const { op, text, lang, engine, context } = (req.body ?? {}) as Record<string, unknown>;
+        const { op, text, lang, engine, context, cloudFailed } = (req.body ?? {}) as Record<string, unknown>;
+        const failed = typeof cloudFailed === 'string' ? cloudFailed : undefined;
         const needsText = op === 'synthesize' || op === 'generate' || op === 'prewarm';
         if (needsText && typeof text !== 'string') return res.status(400).end();
         if ((op === 'install' || op === 'cancel' || op === 'release') && !isEngine(engine)) return res.status(400).end();
@@ -59,13 +63,13 @@ export function registerB89GoBridge(app: express.Express, authorized: (req: expr
             }
             case 'synthesize':
                 try {
-                    return res.json({ audio: await deps.synthesize(text as string, typeof context === 'string' ? context : undefined) });
+                    return res.json({ audio: await deps.synthesize(text as string, typeof context === 'string' ? context : undefined, failed) });
                 } catch (e) {
                     return res.json({ error: message(e) });
                 }
             case 'generate':
                 try {
-                    const buf = await deps.textToSpeech(text as string);
+                    const buf = await deps.textToSpeech(text as string, failed);
                     return res.json({ audio: buf ? buf.toString('base64') : null });
                 } catch (e) {
                     return res.json({ error: message(e) });

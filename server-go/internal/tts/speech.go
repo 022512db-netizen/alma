@@ -15,6 +15,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/providers"
+	"github.com/yetone/alma/server-go/internal/speechtext"
 )
 
 // optBody is `req.body ?? {}`: no body is an empty object.
@@ -58,7 +59,22 @@ func (s *Service) synthesize(w http.ResponseWriter, r *http.Request, raw []byte,
 	if c, ok := b.Val("context").(string); ok {
 		args.Set("context", c)
 	}
-	o, err := s.Node(r.Context(), "synthesize", args)
+	// G196: synthesizeSpeechWav's cloud voice, in Go.
+	if s.Cloud != nil && speechtext.StripMarkdown(text.(string)) == "" {
+		httpx.Error(w, r, http.StatusInternalServerError, "no speakable text")
+		return nil
+	}
+	step := s.speakCloud(r.Context(), text.(string))
+	if step.wav != nil {
+		out := jsonx.NewObject()
+		out.Set("audio", base64.StdEncoding.EncodeToString(step.wav))
+		httpx.JSON(w, r, http.StatusOK, out)
+		return nil
+	}
+	if step.failed != "" && canceled(r) {
+		return nil
+	}
+	o, err := s.Node(r.Context(), "synthesize", withFailure(args, step.failed))
 	if err != nil {
 		if canceled(r) {
 			return nil
@@ -151,6 +167,19 @@ func (s *Service) generate(w http.ResponseWriter, r *http.Request, raw []byte, o
 	}
 	args := jsonx.NewObject()
 	args.Set("text", text)
+	// G196: textToSpeech's cloud voice, in Go (the test-only voice file
+	// stays Node's).
+	if cut, ok := capText(text.(string)); ok && s.getenv("ALMA_TEST_AUTH_BASE") == "" {
+		step := s.speakCloud(r.Context(), cut)
+		if step.wav != nil {
+			httpx.Send(w, r, http.StatusOK, "audio/wav", step.wav)
+			return nil
+		}
+		if step.failed != "" && canceled(r) {
+			return nil
+		}
+		args = withFailure(args, step.failed)
+	}
 	o, err := s.Node(r.Context(), "generate", args)
 	if err != nil {
 		if canceled(r) {

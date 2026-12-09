@@ -24824,3 +24824,23 @@ share Doubao's dial (network settings' proxy and CA, 10 s handshake); a
 session answers within 60 s. Only several keys in one field (Node's key
 rotation) still hand a request to Node; cloud read-aloud (TTS) is still
 Node's.
+
+## G196
+
+Cloud read-aloud (TTS) in Go: synthesizeCloudWav and the six providers'
+synthesizers, for /api/tts/speech/synthesize, /api/tts/generate and the
+bots' voice replies. Deepgram (Aura on /v1/speak, Flux on /v2/speak),
+Soniox (tts-rt with the text's own language), Doubao (unidirectional HTTP,
+24 kHz PCM in chunked JSON, the resource picked by voice), Xiaomi MiMo
+(chat completions with the style as a user turn and a leading tag), Murf
+(Falcon over the stream endpoint, Gen3 over generate, inline or linked),
+and DashScope by model: Qwen-TTS on the multimodal endpoint, Qwen-Audio
+TTS and TTS-Next on SpeechSynthesizer, CosyVoice over the inference socket
+(binary PCM frames), Qwen-TTS-Realtime over the realtime socket in commit
+mode. Text is cleaned of markdown, cut per provider at sentence ends, and
+the parts joined into one WAV; /api/tts/generate keeps textToSpeech's
+4000-unit cut. A cloud failure goes to Node as cloudFailed: Node logs it
+and either reads on device or rethrows it, as before. Still Node's: the
+on-device voices, several keys in one field, a style derived by a small
+model (ttsAutoInstructions on MiMo and instruct models), a WAV only Node
+reads, and the test-only voice file (ALMA_TEST_AUTH_BASE).

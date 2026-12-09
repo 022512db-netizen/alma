@@ -17,11 +17,13 @@ describe('tts speech runtime ops in go mode (B89)', () => {
         activeEngine: () => null,
         running: id => id === 'cosyvoice2',
         installState: id => (id === installing ? { phase: 'downloading' } : null),
-        synthesize: async (text, context) => {
+        synthesize: async (text, context, cloudFailed) => {
             if (text === 'boom') throw new Error('worker died');
+            if (cloudFailed !== undefined) return `on-device:${text} after ${cloudFailed}`;
             return context ? `b64:${text}|${context}` : `b64:${text}`;
         },
-        textToSpeech: async text => {
+        textToSpeech: async (text, cloudFailed) => {
+            if (cloudFailed !== undefined) throw new Error(cloudFailed);
             if (text === 'cloud') throw new Error('Deepgram: HTTP 400 INVALID_MODEL: no such model');
             return text === 'none' ? null : Buffer.from(`wav:${text}`);
         },
@@ -94,6 +96,12 @@ describe('tts speech runtime ops in go mode (B89)', () => {
         expect(await json({ op: 'generate', text: 'cloud' })).toEqual({ error: 'Deepgram: HTTP 400 INVALID_MODEL: no such model' });
         expect(await json({ op: 'prewarm', text: 'hi' })).toEqual({ ok: true });
         expect(await json({ op: 'prewarm', text: 'bad' })).toEqual({ ok: false });
+    });
+
+    it('passes on the Go cloud voice failure (G196)', async () => {
+        expect(await json({ op: 'synthesize', text: 'hi', cloudFailed: 'Murf: HTTP 401' })).toEqual({ audio: 'on-device:hi after Murf: HTTP 401' });
+        expect(await json({ op: 'synthesize', text: 'hi', cloudFailed: 7 })).toEqual({ audio: 'b64:hi' });
+        expect(await json({ op: 'generate', text: 'hi', cloudFailed: 'Doubao: no audio in the response' })).toEqual({ error: 'Doubao: no audio in the response' });
     });
 
     it('ensures a model by language', async () => {

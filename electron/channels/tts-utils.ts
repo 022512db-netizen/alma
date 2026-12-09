@@ -219,7 +219,7 @@ export async function convertToOpus(inputBuffer: Buffer): Promise<Buffer> {
  * replies; `throwErrors` lets it through instead, so /api/tts/generate (and
  * `alma tts`) can say what the provider answered rather than a bare 500.
  */
-export async function textToSpeech(text: string, opts: { throwErrors?: boolean } = {}): Promise<Buffer | null> {
+export async function textToSpeech(text: string, opts: { throwErrors?: boolean; cloudFailed?: string } = {}): Promise<Buffer | null> {
     try {
         const maxChars = 4000;
         const inputText = text.length > maxChars ? text.substring(0, maxChars) + '...' : text;
@@ -239,7 +239,7 @@ export async function textToSpeech(text: string, opts: { throwErrors?: boolean }
             debugLog('[TTS] no on-device voice model installed; skipping voice reply');
             return null;
         }
-        return await synthesizeSpeechWav(inputText);
+        return await synthesizeSpeechWav(inputText, undefined, opts.cloudFailed);
     } catch (err) {
         debugLog('[TTS] textToSpeech error:', err instanceof Error ? err.message : err);
         if (opts.throwErrors) throw err;

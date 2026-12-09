@@ -7,7 +7,6 @@ import (
 	"context"
 	"crypto/rand"
 	"database/sql"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -1163,9 +1162,11 @@ func New(cfg Config) *Server {
 	(&cloudstt.Service{DB: s.DB, Resolve: s.Bridge.ResolveProxy}).Register(r) // G193
 	// B89: Read Aloud's files and the local-TTS setup in Go; the speech
 	// runtime's ops in Node.
-	(&tts.Service{Settings: s.Settings.Stored, Node: s.Bridge.Speech,
+	ttsSvc := &tts.Service{Settings: s.Settings.Stored, Node: s.Bridge.Speech,
 		Idle: func() bool { return s.idleFor("TTS") }, IdlePaths: s.ttsIdlePaths, IdleSherpa: s.ttsIdleSherpa, // G22
-		HTTP: func() *http.Client { return providers.GlobalClient(s.DB) }, NodeEvents: s.ttsNodeEvents}).Register(r) // G183
+		HTTP: func() *http.Client { return providers.GlobalClient(s.DB) }, NodeEvents: s.ttsNodeEvents, // G183
+		Cloud: (&cloudstt.Service{DB: s.DB, Resolve: s.Bridge.ResolveProxy}).Speak} // G196: cloud read-aloud in Go
+	ttsSvc.Register(r)
 	wss := &workspaces.Service{DB: s.DB, Bridge: s.Bridge, DataDir: s.cfg.DataDir, AdmitWS: s.admitWS, Proxy: s.Proxy,
 		Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}}}
 	wss.Resolve = s.Refs.Resolve // G23: the card names its resume pointers
@@ -1389,16 +1390,7 @@ func New(cfg Config) *Server {
 				_, err := s.Settings.Mutate(ctx, fn)
 				return err
 			},
-			Speech: func(ctx context.Context, text string) ([]byte, error) {
-				args := jsonx.NewObject()
-				args.Set("text", text)
-				o, err := s.Bridge.Speech(ctx, "generate", args)
-				if err != nil {
-					return nil, err
-				}
-				audio, _ := o.Val("audio").(string)
-				return base64.StdEncoding.DecodeString(audio)
-			},
+			Speech: ttsSvc.Generate, // G196: a cloud voice speaks in Go
 		})
 	}
 	pushSvc := &mobilepush.Service{DB: s.DB, Status: s.pushStatus} // G37b
