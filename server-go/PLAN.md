@@ -23389,3 +23389,18 @@ screen is read). ParsePermissionPrompt is prompt.ts permissionPrompt,
 golden-tested against Node (alert.golden.test.ts, 152 screens);
 Service.Muted is mutes.has. Next: followTask and taskStopped, then the
 hub listener's rest and the HerdrService assembly.
+
+## G104: followed tasks' stops, transport retries and idle check-ins in Go (herdr)
+
+TaskFollow (followtask.go) is HerdrService's followTask, taskStopped,
+scheduleTransportRetry, sendTransportRetry, logTransportRetry and checkIdle:
+a followed chat that stops waits SETTLE_MS, then is handed on with its last
+words, a pending question and the prompt on screen (stopOf), unless it moved
+on, closed, lost its folder or stopped following; a stop on a dropped
+connection is sent "继续" after 2/5/15/30/60 s first (working again cancels
+the pending one; a failed send counts as a try), and the user is told with
+transportError once they are used up; each retry goes to the log and to
+transport-retries.jsonl byte for byte as Node writes them; checkIdle checks
+on idle chats once per stretch, with idleMinutes. Transcript reads, the
+screen and sending go through hooks until the assembly. Next: the hub
+listener's rest (used, activity.update) and the HerdrService assembly.
