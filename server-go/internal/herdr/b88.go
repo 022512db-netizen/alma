@@ -588,6 +588,27 @@ func (s *Service) task(w http.ResponseWriter, r *http.Request, body []byte, over
 		offline(w, r, st)
 		return nil
 	}
+	o, result, err := s.startTask(h, b, nil)
+	if errors.Is(err, httpx.ErrDefer) {
+		return err
+	}
+	if err != nil {
+		return hubFailed(w, r, err)
+	}
+	// A chat opened for a task (not one opened empty, for the user) is
+	// Alma's own: its agent quits soon after the task is over (spawned.go).
+	if text, _ := b.Val("text").(string); !result.reused && jsTrim(text) != "" {
+		s.markSpawned(result.pane)
+	}
+	httpx.JSON(w, r, 200, o)
+	return nil
+}
+
+// startTask is startHerdrTask: the files the user sent with the turn, the
+// chat continued or opened with the task, and its follower told (the task
+// it follows is followTask when given). out is {result, line, followed,
+// notFollowed}; err is the hub's, or httpx.ErrDefer for Node's.
+func (s *Service) startTask(h *hubSession, b *jsonx.Object, followTask *string) (out *jsonx.Object, result *taskResult, err error) {
 	text, _ := b.Val("text").(string)
 	thread := trimmedStr(b.Val("thread_id"))
 	if jsTrim(text) != "" && thread != "" {
@@ -598,7 +619,7 @@ func (s *Service) task(w http.ResponseWriter, r *http.Request, body []byte, over
 		}
 		o, err := h.op("attachments", a, false)
 		if err != nil {
-			return hubFailed(w, r, err)
+			return nil, nil, err
 		}
 		if has, _ := o.Val("has").(bool); has {
 			if msg, isErr := o.Get("error"); isErr {
@@ -607,7 +628,7 @@ func (s *Service) task(w http.ResponseWriter, r *http.Request, body []byte, over
 				list, isArr, ok := parseAttachments(o.Val("attachments"))
 				switch {
 				case !ok:
-					return httpx.ErrDefer
+					return nil, nil, httpx.ErrDefer
 				case !isArr:
 					log.Printf("[herdr] task attachments: attachments.filter is not a function")
 				default:
@@ -616,24 +637,21 @@ func (s *Service) task(w http.ResponseWriter, r *http.Request, body []byte, over
 			}
 		}
 	}
+	agent := trimmedStr(b.Val("agent"))
 	if agent == "" {
-		agent = s.defaultAgent(r.Context())
+		agent = s.defaultAgent(h.ctx)
 	}
-	result, err := h.sendTask(taskRequest{
+	result, err = h.sendTask(taskRequest{
 		text:      text,
 		pane:      trimmedStr(b.Val("pane")),
 		workspace: trimmedStr(b.Val("workspace")),
 		cwd:       trimmedStr(b.Val("cwd")),
 		agent:     agent,
 		title:     trimmedStr(b.Val("title")),
+		args:      taskArgs(b.Val("args")),
 	})
 	if err != nil {
-		return hubFailed(w, r, err)
-	}
-	// A chat opened for a task (not one opened empty, for the user) is
-	// Alma's own: its agent quits soon after the task is over (spawned.go).
-	if !result.reused && jsTrim(text) != "" {
-		s.markSpawned(result.pane)
+		return nil, nil, err
 	}
 	stops, follower := false, ""
 	if jsTrim(text) != "" {
@@ -646,23 +664,43 @@ func (s *Service) task(w http.ResponseWriter, r *http.Request, body []byte, over
 		}
 	}
 	if follower != "" {
-		err := h.watch(taskWatch{pane: result.pane, thread: follower, task: text, workspace: result.ws, workspaceID: result.wsID, agent: result.agent})
+		task := text
+		if followTask != nil {
+			task = *followTask
+		}
+		err := h.watch(taskWatch{pane: result.pane, thread: follower, task: task, workspace: result.ws, workspaceID: result.wsID, agent: result.agent})
 		if err != nil {
 			log.Printf("[herdr] task %s: follow: %v", result.pane, err)
 		}
 	}
 	h.kick()
-	o := jsonx.NewObject()
-	o.Set("result", result.json())
-	o.Set("line", taskLine(result))
-	o.Set("followed", follower != "")
+	out = jsonx.NewObject()
+	out.Set("result", result.json())
+	out.Set("line", taskLine(result))
+	out.Set("followed", follower != "")
 	if jsTrim(text) != "" && stops {
 		if nf := followRefusal(thread, follower); nf != nil {
-			o.Set("notFollowed", nf)
+			out.Set("notFollowed", nf)
 		}
 	}
-	httpx.JSON(w, r, 200, o)
-	return nil
+	return out, result, nil
+}
+
+// taskArgs is b.args when it is a list of strings (nil otherwise).
+func taskArgs(v any) []string {
+	list, ok := v.([]any)
+	if !ok {
+		return nil
+	}
+	args := make([]string, 0, len(list))
+	for _, a := range list {
+		s, ok := a.(string)
+		if !ok {
+			return nil
+		}
+		args = append(args, s)
+	}
+	return args
 }
 
 // follow is POST /api/herdr/follow: follow a chat, or stop.

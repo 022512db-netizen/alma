@@ -13,6 +13,33 @@ import (
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
 
+// herdrBoardPath is where Node's boards, swarms and leads ask Go's herdr
+// (G145, herdr.Service.BoardOp; behind the bridge secret).
+const herdrBoardPath = "/__alma_go/herdr-board"
+
+// serveHerdrBoard answers boardHerdrHost()'s calls with herdr on Go.
+func (s *Server) serveHerdrBoard(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	body, err := io.ReadAll(io.LimitReader(r.Body, 32<<20))
+	var b *jsonx.Object
+	ok := false
+	if err == nil {
+		if v, perr := jsonx.Parse(body); perr == nil {
+			b, ok = jsonx.AsObject(v)
+		}
+	}
+	if !ok {
+		w.WriteHeader(http.StatusBadRequest)
+		io.WriteString(w, `{"error":{"rpc":true,"code":"bad_request","message":"not a JSON object"}}`)
+		return
+	}
+	if s.herdrRT == nil || s.herdrSvc == nil {
+		io.WriteString(w, `{"error":{"rpc":true,"code":"herdr_unavailable","message":"herdr is not running"}}`)
+		return
+	}
+	io.WriteString(w, s.herdrSvc.BoardOp(r.Context(), b).String())
+}
+
 // herdrStatePath is where Node asks (behind the bridge secret).
 const herdrStatePath = "/__alma_go/herdr-state"
 

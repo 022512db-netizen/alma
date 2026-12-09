@@ -134,6 +134,7 @@ import {
     herdrAvailable,
     herdrWorkingAgents,
     registerHerdrRoutes,
+    setGoHerdrBoard,
     setGoHerdrState,
     syncAgentSkills,
     type HerdrAgentAlert,
@@ -3568,6 +3569,15 @@ delete process.env.ALMA_GO_HERDR_CALL_URL;
 // that answer at once read Go's state (electron/herdr/index.ts setGoHerdrState).
 setGoHerdrState(
     process.env.ALMA_GO_HERDR === '1' && GO_PLUGIN_SET_URL ? () => goBridgePost(GO_PLUGIN_SET_URL, '/__alma_go/herdr-state', {}) : null
+);
+// G145: and the boards, swarms and leads reach herdr through Go (setGoHerdrBoard).
+setGoHerdrBoard(
+    process.env.ALMA_GO_HERDR === '1' && GO_PLUGIN_SET_URL
+        ? {
+              ask: body => goBridgePost(GO_PLUGIN_SET_URL, '/__alma_go/herdr-board', body),
+              connect: () => new WebSocket(GO_PLUGIN_SET_URL.replace(/^http/, 'ws') + '/ws/herdr?client=desktop'),
+          }
+        : null
 );
 // go-bridge(sync-broadcast) G8: the Go server serves /ws/settings and
 // /ws/providers itself, with no upstream to this process, when it says so;

@@ -3222,6 +3222,133 @@ function refreshGoHerdr(): void {
         });
 }
 
+/** A socket to Go's /ws/herdr, as the ws package's WebSocket has it. */
+export interface GoHerdrSocket {
+    on(event: 'message', listener: (data: unknown) => void): unknown;
+    on(event: 'close', listener: () => void): unknown;
+    on(event: 'error', listener: (err: Error) => void): unknown;
+    close(): void;
+}
+
+/** Waits between Go's /ws/herdr closing and the next try, growing to the last. */
+const GO_BOARD_RETRY_MS = [1_000, 2_000, 5_000, 10_000, 30_000];
+
+let goHerdrOptions: HerdrOptions | null = null;
+interface GoBoard {
+    connect: () => GoHerdrSocket;
+    ws: GoHerdrSocket | null;
+    online: boolean;
+    snapshot: unknown;
+    listeners: Set<(message: HerdrHubMessage) => void>;
+    retry: ReturnType<typeof setTimeout> | null;
+    failures: number;
+    host: BoardHerdrHost;
+}
+let goBoard: GoBoard | null = null;
+
+/**
+ * G145: boardHerdrHost() with herdr on the Go server (ALMA_GO_HERDR=1).
+ * The boards, swarms and leads found no host, so none of them could start
+ * or follow a chat. Their calls go to Go (`ask`, server-go
+ * herdr/board_bridge.go); what the hub says (online, snapshots, status
+ * changes) comes on Go's /ws/herdr (`connect`), kept open while set. null
+ * stops.
+ */
+export function setGoHerdrBoard(o: { ask: (body: Record<string, unknown>) => Promise<unknown>; connect: () => GoHerdrSocket } | null): void {
+    const old = goBoard;
+    goBoard = null;
+    if (old?.retry) clearTimeout(old.retry);
+    try {
+        old?.ws?.close();
+    } catch {
+        /* closing */
+    }
+    if (!o) return;
+    const value = async (body: Record<string, unknown>): Promise<unknown> => {
+        const r = (await o.ask(body)) as { value?: unknown; error?: { rpc?: boolean; code?: unknown; message?: unknown } } | null;
+        if (r?.error) {
+            const message = typeof r.error.message === 'string' ? r.error.message : String(r.error.message);
+            throw r.error.rpc ? new HerdrRpcError(String(r.error.code), message) : new Error(message);
+        }
+        return r?.value ?? null;
+    };
+    const orNull = <T>(p: Promise<unknown>): Promise<T | null> => p.then(v => (v ?? null) as T | null).catch(() => null);
+    const g: GoBoard = {
+        connect: o.connect,
+        ws: null,
+        online: false,
+        snapshot: null,
+        listeners: new Set(),
+        retry: null,
+        failures: 0,
+        host: {
+            online: () => g.online,
+            ensureOnline: () => value({ op: 'ensureOnline' }).then(v => v === true, () => false),
+            snapshot: () => g.snapshot,
+            join: listener => {
+                g.listeners.add(listener);
+                return () => g.listeners.delete(listener);
+            },
+            start: (body, followTask) => value({ op: 'start', body, ...(followTask !== undefined ? { followTask } : {}) }) as Promise<TaskResult>,
+            call: (method, params, timeoutMs) => value({ op: 'call', method, params, ...(timeoutMs !== undefined ? { timeoutMs } : {}) }),
+            lastReply: pane => orNull<string>(value({ op: 'lastReply', pane })),
+            messages: (pane, limit) => orNull<{ role: string; text: string }[]>(value({ op: 'messages', pane, limit })),
+            sessionFile: pane => orNull<string>(value({ op: 'sessionFile', pane })),
+            mainThread: () => goHerdrOptions?.mainThread?.() ?? null,
+        },
+    };
+    goBoard = g;
+    connectGoBoard(g);
+}
+
+function connectGoBoard(g: GoBoard): void {
+    g.retry = null;
+    if (goBoard !== g) return;
+    let ws: GoHerdrSocket;
+    try {
+        ws = g.connect();
+    } catch (err) {
+        console.warn('[herdr] Go herdr events:', err instanceof Error ? err.message : err);
+        retryGoBoard(g);
+        return;
+    }
+    g.ws = ws;
+    ws.on('message', data => {
+        if (goBoard !== g || g.ws !== ws) return;
+        let message: HerdrHubMessage;
+        try {
+            message = JSON.parse(String(data)) as HerdrHubMessage;
+        } catch {
+            return;
+        }
+        g.failures = 0;
+        if (message.type === 'herdr') g.online = message.online === true;
+        else if (message.type === 'snapshot') g.snapshot = message.snapshot;
+        for (const l of [...g.listeners]) {
+            try {
+                l(message);
+            } catch (err) {
+                console.warn('[herdr] Go herdr event listener:', err instanceof Error ? err.message : err);
+            }
+        }
+    });
+    ws.on('error', () => {});
+    ws.on('close', () => {
+        if (goBoard !== g || g.ws !== ws) return;
+        g.ws = null;
+        g.online = false;
+        retryGoBoard(g);
+    });
+}
+
+function retryGoBoard(g: GoBoard): void {
+    if (goBoard !== g || g.retry) return;
+    const wait = GO_BOARD_RETRY_MS[Math.min(g.failures, GO_BOARD_RETRY_MS.length - 1)];
+    g.failures++;
+    g.retry = setTimeout(() => connectGoBoard(g), wait);
+    g.retry.unref?.();
+}
+
 /** Go's herdr state, null with herdr here or before Go's first answer. */
 function goHerdrState(): GoHerdrState | null {
     const g = goHerdr;
@@ -3558,7 +3685,8 @@ export function boardHerdrHost(): BoardHerdrHost | null {
     const svc = service;
     const options = serviceOptions;
     const openedFile = servicesOpenedFile;
-    if (!svc || !options || !openedFile) return null;
+    if (!svc) return goBoard?.host ?? null;
+    if (!options || !openedFile) return null;
     return {
         online: () => svc.hub.isOnline(),
         ensureOnline: () => svc.ensureOnline(),
@@ -3603,7 +3731,10 @@ function syncSkills(on: boolean, dirs: string[]): string[] {
 
 export function registerHerdrRoutes(app: Application, options: HerdrOptions): void {
     // G136: Go's runtime owns herdr (server-go g136_herdrgo.go), so no second service reads it.
-    if (process.env.ALMA_GO_HERDR === '1') return;
+    if (process.env.ALMA_GO_HERDR === '1') {
+        goHerdrOptions = options;
+        return;
+    }
     const svc = (service = new HerdrService(options));
     serviceOptions = options;
     // send-skill.ts: agents in herdr panes learn `alma send file`, unless the user turned it off.

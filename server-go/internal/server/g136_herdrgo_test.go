@@ -234,7 +234,7 @@ func TestG136HerdrGoNodeSource(t *testing.T) {
 	if err != nil {
 		t.Skip(err)
 	}
-	if !strings.Contains(string(src), "if (process.env.ALMA_GO_HERDR === '1') return;") {
+	if !strings.Contains(string(src), "if (process.env.ALMA_GO_HERDR === '1') {\n        goHerdrOptions = options;\n        return;\n    }") {
 		t.Fatal("registerHerdrRoutes builds its service with herdr on Go")
 	}
 }

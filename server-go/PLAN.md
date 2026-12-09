@@ -24015,3 +24015,33 @@ first answer the readers say off and none, as before.
 Next: boardHerdrHost with herdr on Go (its async methods through the Go
 runtime); saving attachments in Go; the windows and Chrome hooks; then
 the gate defaults on.
+
+## G145: boards, swarms and leads reach herdr through Go (herdr, server, electron/herdr)
+
+With ALMA_GO_HERDR=1 Node runs no herdr service, so boardHerdrHost()
+was null and the boards, swarms and leads (electron/board, swarm, lead)
+could neither start nor follow a chat. Now:
+
+- herdr/board_bridge.go: Service.BoardOp answers the host's calls,
+  {op: ensureOnline | start | call | lastReply | messages | sessionFile}
+  to {value} or {error: {rpc, code, message}}. start is the task route's
+  body, split out as Service.startTask(h, b, followTask) (b88.go; the
+  route keeps its checks and markSpawned, as index.ts startHerdrTask vs
+  POST /api/herdr/task), with the body's args (taskArgs). Runtime gets
+  LastReplyOf, MessagesOf (limit*4 capped at 400, user/assistant with
+  text, slice(-limit)) and paneItems.
+- server: POST /__alma_go/herdr-board behind the bridge secret
+  (serveHerdrBoard); herdr_unavailable without the runtime.
+- index.ts: setGoHerdrBoard({ask, connect}); boardHerdrHost() is its host
+  when no service runs. Calls go by the bridge; HerdrRpcError comes back
+  as one. One socket to Go's /ws/herdr?client=desktop keeps online, the
+  snapshot and the listeners' status/snapshot news, and reconnects
+  (1s, 2s, 5s, 10s, 30s; a message heard resets it). mainThread is the
+  options registerHerdrRoutes was given before its early return.
+- server.ts wires it next to setGoHerdrState.
+- Tests: TestG145HerdrBoard (server, runtime over g136Old: calls, rpc
+  errors, start's no_agent / busy / empty, reads null), TestG145BoardReads
+  (herdr, a Claude transcript), go-board.test.ts (the Node host).
+
+Next: saving attachments in Go; the windows and Chrome hooks; then the
+gate defaults on; later board/swarm/lead themselves in Go.
