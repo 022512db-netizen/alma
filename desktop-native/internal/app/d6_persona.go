@@ -156,6 +156,16 @@ func (a *App) persMakeMain(id string) {
 	}()
 }
 
+// persMakeMainOffer is whether a sidebar row's More offers to make it
+// Alma's main conversation, without the trip to Settings → Personal agent
+// (Discord: ACAne0320): a server with the personal agent, and a chat that
+// is not hers already, a routine's or archived.
+func (a *App) persMakeMainOffer(t *api.Thread) bool {
+	s := &a.sb.pers
+	return a.client != nil && t != nil && t.ID != "" && t.ID != s.id && (s.id != "" || s.none) &&
+		!a.selectMode && !sbIsCron(t) && !ux38Archived(t)
+}
+
 // persMainSet takes a new main thread into the card and the lists.
 func (a *App) persMainSet(id string, err error) {
 	s := &a.sb.pers

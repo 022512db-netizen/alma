@@ -3977,6 +3977,7 @@
         "contextMenu": {
             "rename": "重命名",
             "regenerateTitle": "重新生成标题",
+            "makePersonalMain": "设为 Alma 主对话",
             "copyId": "复制会话 ID",
             "archive": "归档",
             "archiveSelected": "归档所选",

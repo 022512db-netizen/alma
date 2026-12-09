@@ -3936,6 +3936,7 @@
         "contextMenu": {
             "rename": "名前を変更",
             "regenerateTitle": "タイトルを再生成",
+            "makePersonalMain": "Alma のメイン会話にする",
             "copyId": "スレッド ID をコピー",
             "archive": "アーカイブ",
             "archiveSelected": "選択をアーカイブ",

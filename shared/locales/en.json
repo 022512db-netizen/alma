@@ -3978,6 +3978,7 @@
         "contextMenu": {
             "rename": "Rename",
             "regenerateTitle": "Regenerate title",
+            "makePersonalMain": "Make Alma's main chat",
             "copyId": "Copy thread ID",
             "archive": "Archive",
             "archiveSelected": "Archive Selected",

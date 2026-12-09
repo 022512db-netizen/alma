@@ -356,3 +356,54 @@ func TestD6CardStaysWhenMainDeleted(t *testing.T) {
 		t.Fatalf("calls %q, want a new main conversation", got)
 	}
 }
+
+// A sidebar row's More makes it Alma's main conversation, without the
+// trip to Settings → Personal agent (Discord: ACAne0320); her own
+// conversation, and a server without her, don't offer it.
+func TestD6SidebarMakeMain(t *testing.T) {
+	f := &d6FakePersonal{main: "main", titles: map[string]string{}}
+	a, frames := d6PersonaApp(t, f)
+	a.sidebarShown = true
+	tt := ui.NewTester(a.View, 1200, 800)
+	frames(tt, 10)
+	if !a.persMakeMainOffer(a.threadByID("old")) || a.persMakeMainOffer(a.threadByID("main")) {
+		t.Fatal("offered for the wrong rows")
+	}
+	r, ok := tt.Find("Old chat")
+	if !ok {
+		t.Fatalf("no row: %q", tt.Texts())
+	}
+	tt.Move(r.X+r.W/2, r.Y+r.H/2)
+	tt.RightClickAt(r.X+r.W/2, r.Y+r.H/2)
+	frames(tt, 40)
+	if a.sb.menu == nil || a.sb.menu.threadID != "old" {
+		t.Fatalf("no menu on the row: %+v %q", a.sb.menu, tt.Texts())
+	}
+	more := false // the menu's More, not the chat's
+	for _, b := range tt.FindAll("More") {
+		if b.X >= r.X+r.W/2-2 && b.Y >= r.Y {
+			tt.Move(b.X+b.W/2, b.Y+b.H/2)
+			tt.ClickAt(b.X+b.W/2, b.Y+b.H/2)
+			more = true
+			break
+		}
+	}
+	if !more {
+		t.Fatalf("no More in the menu: %+v", tt.FindAll("More"))
+	}
+	frames(tt, 40)
+	if err := tt.Click("Make Alma's main chat"); err != nil {
+		t.Fatalf("%v: %q", err, tt.Texts())
+	}
+	frames(tt, 20)
+	if got := f.log(); len(got) == 0 || got[len(got)-1] != "main old" {
+		t.Fatalf("calls %q, want main old", got)
+	}
+	if a.sb.pers.id != "old" {
+		t.Fatalf("the card is on %q", a.sb.pers.id)
+	}
+	a.sb.pers = sbPersonal{}
+	if a.persMakeMainOffer(a.threadByID("old")) {
+		t.Fatal("offered on a server without the personal agent")
+	}
+}
