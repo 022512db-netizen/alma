@@ -16,6 +16,20 @@ import (
 // sbStatusApp is a project sidebar with two projects of four chats each.
 func sbStatusApp(t *testing.T) (*App, *ui.Tester) {
 	t.Helper()
+	// The unread marks are saved as they change: into the test's own
+	// file, not the host's, or one run's leftovers show in the next.
+	old := cvLocalPath
+	local := filepath.Join(t.TempDir(), "local.json")
+	cvLocalPath = func() string { return local }
+	cvLocal.mu.Lock()
+	cvLocal.loaded, cvLocal.m = false, nil
+	cvLocal.mu.Unlock()
+	t.Cleanup(func() {
+		cvLocalPath = old
+		cvLocal.mu.Lock()
+		cvLocal.loaded, cvLocal.m = false, nil
+		cvLocal.mu.Unlock()
+	})
 	s := func(v string) *string { return &v }
 	a, _ := liveApp()
 	a.settingsTree = map[string]any{}
@@ -96,7 +110,7 @@ func TestSbStatusGroup(t *testing.T) {
 func TestSbStatusUnread(t *testing.T) {
 	a, tt := sbStatusApp(t)
 	if _, ok := tt.Find("Unread replies"); ok {
-		t.Fatal("an Unread replies group with nothing unread")
+		t.Fatalf("an Unread replies group with nothing unread; texts: %q", tt.Texts())
 	}
 	a.unread = map[string]bool{"c0": true, "c1": true, "c2": true, "c3": true, "c4": true, "c5": true, "c6": true, "c7": true}
 	a.generating = map[string]bool{"c1": true}

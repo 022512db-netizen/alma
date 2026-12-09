@@ -220,3 +220,37 @@ func TestLegionOpenLead(t *testing.T) {
 		t.Fatalf("route = %q", a.cvRoute())
 	}
 }
+
+// With no project yet, the empty page says to add one and gives the button
+// for it (Discord: Ray).
+func TestLegionNoProjectOffersAddProject(t *testing.T) {
+	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "ui-prefs.json"))
+	srv := httptest.NewServer(&lgFakeServer{bodies: map[string]map[string]any{}})
+	defer srv.Close()
+	a := New()
+	defer a.cancel()
+	posted := make(chan func(), 64)
+	a.post = func(fn func()) { posted <- fn }
+	a.client = api.NewClient(srv.URL)
+	a.sb.workspaces = []api.Workspace{{ID: "d", Path: "/x", Name: "Default", IsDefault: true}}
+	p := theme.Light()
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Width(900).Height(700).Background(p.Background).Children(func() {
+			a.lgPage(c, p)
+		})
+	}, 900, 700)
+	deadline := time.After(5 * time.Second)
+	for !tt.HasText("Add a project first; a squad works in its folder.") {
+		select {
+		case fn := <-posted:
+			fn()
+		case <-deadline:
+			t.Fatalf("no empty page:\n%s", strings.Join(tt.Texts(), "\n"))
+		case <-time.After(5 * time.Millisecond):
+		}
+		tt.Frame()
+	}
+	if !tt.HasText("Add Project") {
+		t.Fatalf("no Add Project button:\n%s", strings.Join(tt.Texts(), "\n"))
+	}
+}

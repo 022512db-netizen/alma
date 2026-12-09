@@ -461,11 +461,18 @@ func (a *App) lgAssemble(c *ui.Context, p *theme.Palette) {
 		if place == nil {
 			ui.Text(c, i18n.T("legion.empty.noProject", "Add a project first; a squad works in its folder.")).MaxWidth(360).FontSize(12.5).LineHeight(1.4).
 				TextColor(p.MutedForeground).TextAlign(ui.Center)
-			if st.assembling && len(st.squads) > 0 {
-				if g4Btn(c.Key("lg-asm-cancel"), p, g4B{v: g4Ghost, label: i18n.T("common.cancel", "Cancel")}).Clicked() {
-					st.assembling = false
+			// The way to do what it asks, right here: the page said "add a
+			// project first" and gave nothing to click (Discord: Ray).
+			ui.Row(c.Key("lg-none-btns")).Gap(6.5).AlignItems(ui.Center).Margin(6.5, 0, 0, 0).Children(func() {
+				if st.assembling && len(st.squads) > 0 {
+					if g4Btn(c.Key("lg-asm-cancel"), p, g4B{v: g4Ghost, label: i18n.T("common.cancel", "Cancel")}).Clicked() {
+						st.assembling = false
+					}
 				}
-			}
+				if g4Btn(c.Key("lg-add-project"), p, g4B{v: g4Primary, label: i18n.T("workspace.addWorkspace", "Add Project")}).Clicked() {
+					a.sbAddProject() // pick a folder; the page follows once the project list comes back
+				}
+			})
 			return
 		}
 		// The project it is for: a quiet switcher.
