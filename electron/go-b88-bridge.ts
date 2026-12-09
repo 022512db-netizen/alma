@@ -30,7 +30,7 @@
 // (Go then defers), else {found:true, ...}.
 
 import type express from 'express';
-import { herdrB88ForGo, type HerdrB88Ops } from './herdr';
+import { chromeOpenHere, herdrB88ForGo, type HerdrB88Ops } from './herdr';
 import { HerdrRpcError } from './herdr/client';
 
 const asRecord = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
@@ -182,6 +182,31 @@ export function registerTurnAttachmentsGoBridge(
         }
         try {
             return res.json({ attachments: await record(b.thread, b.message) });
+        } catch (err) {
+            return res.json({ error: message(err) });
+        }
+    });
+}
+
+/**
+ * go-bridge(herdr-chrome-open): open-url's chromeOpen for herdr on Go
+ * (server-go g147_herdrhooks.go), where Node's herdr service, which the
+ * chrome-open op asks, is not running. The tab is opened here, where
+ * chrome-live keeps the tabs /ws/chrome shows.
+ * {url} → {connected:false} | {connected:true, tabId} | {error}
+ */
+export function registerHerdrChromeOpenGoBridge(
+    app: express.Express,
+    authorized: (req: express.Request) => boolean,
+    open: (url: string) => Promise<{ tabId: unknown } | null> = chromeOpenHere
+): void {
+    app.post('/__alma_go/herdr-chrome-open', async (req, res) => {
+        if (!authorized(req)) return res.status(403).end();
+        const b = asRecord(req.body);
+        if (typeof b.url !== 'string') return res.status(400).json({ error: 'bad bridge request' });
+        try {
+            const opened = await open(b.url);
+            return res.json(opened ? { connected: true, tabId: opened.tabId } : { connected: false });
         } catch (err) {
             return res.json({ error: message(err) });
         }

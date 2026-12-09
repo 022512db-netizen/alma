@@ -246,6 +246,7 @@ type Server struct {
 	herdrRem   *herdrremote.Service // /api/herdr-remote/ (its HTTP route is in the registry; the socket is matched below)
 	herdrSvc   *herdr.Service       // /api/herdr/ file routes, and /ws/herdr while Node is idle (G57)
 	herdrRT    *herdr.Runtime       // G136: herdr on Go (ALMA_GO_HERDR=1)
+	cuDriver   *computeruse.Driver  // G147: herdr open-url's windows, from the screen helper
 	remoteFS   *remotehosts.Daemons // Go's own remote daemons, for a Go turn's file tools in a remote workspace
 	goTurns    bool                 // Go streams chat turns (turnsChildEnv)
 	subagents  *turns.Runner        // runs built-in subagent loops (turns.SubagentRunPath); nil while Node does
@@ -1163,7 +1164,8 @@ func New(cfg Config) *Server {
 	(&toolanalysis.Route{DB: s.DB, Gen: analysisGen, Relay: analysisRelay, Pricing: s.Caps.Pricing}).Register(r) // B90
 	s.analysis = &toolanalysis.Bridge{Gen: analysisGen, Relay: analysisRelay}
 	(&computeruse.Service{DB: s.DB, Settings: s.Settings.Stored}).Register(r)
-	(&computeruse.Driver{Daemon: s.computerUseDaemon, Shutdown: s.Bridge.ComputerUseShutdown, Activity: s.Bridge.ComputerUseActivity}).Register(r)
+	s.cuDriver = &computeruse.Driver{Daemon: s.computerUseDaemon, Shutdown: s.Bridge.ComputerUseShutdown, Activity: s.Bridge.ComputerUseActivity}
+	s.cuDriver.Register(r)
 	remotehosts.Register(r, &remotehosts.Service{Daemons: s.remoteFS, DB: s.DB, Status: s.remoteHostStatuses, Dispose: s.remoteHostDispose, ThreadSync: s.Bridge.ThreadSync, Report: s.remoteHostReport})
 	hooks.Register(r, &hooks.Service{Bridge: s.Bridge.Hooks}) // B33: GET/PUT/reload through hooksManager
 	groups.Register(r, func(ctx context.Context, route string, chatID float64, body *jsonx.Object) (int, *jsonx.Object, bool) {

@@ -27,6 +27,8 @@ type fakeDaemon struct {
 	ln    net.Listener
 	mu    sync.Mutex
 	conns int
+	// screenArgs is the last screen_windows call's args (G147).
+	screenArgs string
 }
 
 func startFake(t *testing.T) *fakeDaemon {
@@ -81,6 +83,11 @@ func (f *fakeDaemon) serve(c net.Conn) {
 			out = `{"id":` + id + `,"ok":1}`
 		case fake == "close":
 			return
+		case req.Val("cmd") == "screen_windows":
+			f.mu.Lock()
+			f.screenArgs = jsonx.MarshalString(req.Val("args"))
+			f.mu.Unlock()
+			out = `{"id":` + id + `,"ok":true,"data":{"windows":[{"id":7,"app":"Finder","title":"Downloads","focused":true}]}}`
 		case strings.HasPrefix(fake, "error:"):
 			out = `{"id":` + id + `,"ok":false` + strings.TrimPrefix(fake, "error:") + `}`
 		default:

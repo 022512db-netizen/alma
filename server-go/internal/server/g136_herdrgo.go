@@ -79,6 +79,8 @@ func (s *Server) herdrGoRuntime(o herdr.RuntimeOptions) *herdr.Runtime {
 	}}
 	s.herdrFollow(&o, &hub)                      // G141: followed tasks
 	hub.TurnAttachments = s.herdrTurnAttachments // G142: the turn's files
+	hub.Windows = s.herdrScreenWindows           // G147: open-url's hooks
+	hub.ChromeOpen = s.herdrChromeOpen
 	rt := herdr.NewRuntime(o)
 	svc := s.herdrSvc
 	svc.Runtime = rt

@@ -24076,3 +24076,25 @@ it too, where it reads every part of every row to save as Node would:
 
 Next: the windows and Chrome hooks; then the gate defaults on; later
 board/swarm/lead themselves in Go.
+
+## G147: herdr open-url's windows and Chrome hooks (computeruse, nodebridge, server)
+
+With herdr on Go, open-url's two hooks were nil: Node's herdr service, which
+the b88 bridge's windows and chrome-open ops asked, is not running there. So
+open-url found no window to bring forward and never opened a page in Chrome.
+
+- windows: `computeruse.(*Driver).ScreenWindows` is herdrB88ForGo's windows()
+  over Go's own connection to the helper: isAvailable() (darwin and a helper
+  path in the daemon's info, not ensured) then screen_windows
+  {icons:false, thumb_width:0} with 8s, `.windows`. An error is null, as the
+  op's catch. The Driver is now kept on the Server (cuDriver).
+- chromeOpen: chrome-live keeps the tabs it opened for /ws/chrome, so the tab
+  is still opened in Node: `chromeOpenHere` (index.ts, shared with the b88
+  op) behind go-bridge(herdr-chrome-open), registerHerdrChromeOpenGoBridge;
+  `nodebridge.HerdrChromeOpen`. With the relay's socket on Go and no
+  extension connected, Go answers not connected without asking Node.
+- Tests: TestG147ScreenWindows (the fake daemon answers screen_windows),
+  TestG147HerdrHooks (fake Node), TestG147HerdrHooksNodeSource,
+  electron/go-herdr-chrome-open-bridge.test.ts.
+
+Next: the gate defaults on; later board/swarm/lead themselves in Go.

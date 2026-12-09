@@ -3516,6 +3516,16 @@ export function herdrPinsForGo(tabs: string[]): boolean {
     return true;
 }
 
+/** open-url's page in this computer's Chrome (B100): null when the Chrome
+ *  Relay is not connected. chrome-live keeps the tab for a viewer of
+ *  /ws/chrome; herdr on Go asks here too (go-bridge(herdr-chrome-open)). */
+export async function chromeOpenHere(url: string): Promise<{ tabId: unknown } | null> {
+    const { chromeRelayManager } = await import('../tools/chromeRelayManager');
+    if (!chromeRelayManager.isConnected()) return null;
+    const { openChromeTab } = await import('../chrome-live');
+    return { tabId: await openChromeTab(chromeRelayManager, url) };
+}
+
 /**
  * go-bridge(b88): the herdr service state the Go server's info, workspaces,
  * live-activity, task, follow, answer and restart-agent routes read and
@@ -3569,12 +3579,7 @@ export function herdrB88ForGo() {
             return computerUseManager.isAvailable() ? (await computerUseManager.screenWindows({ icons: false, thumb_width: 0 })).windows : null;
         },
         /** open-url's page in this computer's Chrome (B100): null when the Chrome Relay is not connected. */
-        chromeOpen: async (url: string): Promise<{ tabId: unknown } | null> => {
-            const { chromeRelayManager } = await import('../tools/chromeRelayManager');
-            if (!chromeRelayManager.isConnected()) return null;
-            const { openChromeTab } = await import('../chrome-live');
-            return { tabId: await openChromeTab(chromeRelayManager, url) };
-        },
+        chromeOpen: chromeOpenHere,
     };
 }
 

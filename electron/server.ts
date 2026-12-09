@@ -547,7 +547,7 @@ import { registerB96GoBridge } from './go-b96-bridge';
 import { registerB84GoBridge } from './go-b84-bridge';
 import { registerB83GoBridge } from './go-b83-bridge';
 import { registerB89GoBridge } from './go-b89-bridge';
-import { registerB88GoBridge, registerTurnAttachmentsGoBridge } from './go-b88-bridge';
+import { registerB88GoBridge, registerHerdrChromeOpenGoBridge, registerTurnAttachmentsGoBridge } from './go-b88-bridge';
 import { registerB91GoBridge } from './go-b91-bridge';
 import { registerB95GoBridge } from './go-b95-bridge';
 import { registerB72GoBridge } from './go-b72-bridge';
@@ -19829,6 +19829,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         // go-bridge(b88): the herdr service state for Go's info, workspaces, live-activity, task, follow, answer and restart routes.
         registerB88GoBridge(this.app, authorized);
         registerTurnAttachmentsGoBridge(this.app, authorized, (threadId, messageId) => this.recordTurnAttachments(threadId, messageId));
+        registerHerdrChromeOpenGoBridge(this.app, authorized);
         // go-bridge(b91): discord.js's caches for the /api/discord/* routes Go serves (go-b91-bridge.ts).
         registerB91GoBridge(this.app, authorized, { bridge: () => this.discordBridge, djs: getDiscordJs });
         // go-bridge(b95): the Feishu/Lark and WeChat bots for the /api/feishu/* and /api/weixin/* routes Go serves (go-b95-bridge.ts).
