@@ -30,6 +30,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yetone/alma/server-go/internal/cloudstt"
 	"github.com/yetone/alma/server-go/internal/discord"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/toolgen"
@@ -60,6 +61,9 @@ func Enabled() bool { return os.Getenv("ALMA_NODE_DISCORD") != "1" }
 type Config struct {
 	DB       func() *sql.DB
 	Settings func(ctx context.Context) (*jsonx.Object, error)
+	// STT transcribes voice notes with the cloud speech provider picked
+	// in Settings → Speech Input (nil: Node does).
+	STT *cloudstt.Service
 	// PluginsEmpty: Node's plugin provider registry is empty, so the
 	// /model picker's providers are the database's (picker.go).
 	PluginsEmpty func() bool

@@ -304,8 +304,9 @@ export class FeishuBridge {
                 return null;
             case 'transcribe-local': {
                 // G21a: the Go FeishuBot's local whisper step (whisper.cpp lives here),
-                // after the cloud speech provider when one is picked.
-                const cloud = await transcribeFeishuAudioCloud(str(a.path) ?? '');
+                // after the cloud speech provider when one is picked (skipCloud: Go
+                // already asked it).
+                const cloud = a.skipCloud === true ? null : await transcribeFeishuAudioCloud(str(a.path) ?? '');
                 if (cloud) return { text: cloud };
                 const settingsRow = databaseService.getSettings();
                 const settings = settingsRow ? (JSON.parse(settingsRow.settingsData) as { whisper?: { model?: string; language?: string } }) : {};

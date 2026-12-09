@@ -29,6 +29,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yetone/alma/server-go/internal/cloudstt"
 	"github.com/yetone/alma/server-go/internal/feishu"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
@@ -58,6 +59,9 @@ func Enabled() bool { return os.Getenv("ALMA_NODE_FEISHU") != "1" }
 type Config struct {
 	DB       func() *sql.DB
 	Settings func(ctx context.Context) (*jsonx.Object, error)
+	// STT transcribes voice notes with the cloud speech provider picked
+	// in Settings → Speech Input (nil: Node does).
+	STT *cloudstt.Service
 	// RT calls Node's /__alma_go/feishu-rt (nodebridge.FeishuBridge).
 	RT    func(ctx context.Context, body *jsonx.Object) (*jsonx.Object, error)
 	WSURL func() string

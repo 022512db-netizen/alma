@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/authbase"
+	"github.com/yetone/alma/server-go/internal/cloudstt"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/providers"
 	"github.com/yetone/alma/server-go/internal/speechcfg"
@@ -30,7 +31,7 @@ func (b *Bot) transcribe(fileID string) (any, error) {
 	if b.own == nil || nodeChannel() || b.s.cfg.Settings == nil {
 		return b.call("transcribe", obj("fileId", fileID))
 	}
-	if b.cloudSTT() {
+	if b.s.cfg.STT == nil && b.cloudSTT() {
 		// The cloud speech provider picked in Settings → Speech Input runs in Node.
 		return b.call("transcribe", obj("fileId", fileID))
 	}
@@ -83,6 +84,19 @@ func (b *Bot) goTranscribe(fileID string) (*jsonx.Object, error) {
 	}
 	if get(st, "whisper", "enabled") == false {
 		return nil, nil
+	}
+	// The cloud speech provider picked in Settings → Speech Input comes
+	// first; one this port does not run hands the whole call to Node.
+	if b.s.cfg.STT != nil && speechcfg.CloudSTT(st) != "" {
+		out, err := b.s.cfg.STT.Transcribe(ctx, audio, "audio/ogg", "voice.ogg")
+		switch {
+		case errors.Is(err, cloudstt.ErrDefer):
+			return nil, providers.ErrUnportedFetch
+		case err != nil:
+			b.logf("Speech provider failed, falling back: %v", err)
+		case out != nil && out.Text != "":
+			return out.JSON(), nil
+		}
 	}
 	key := b.openAIKey(ctx)
 	if key == "" {

@@ -875,8 +875,8 @@ export class TelegramBot {
     }
 
     /** go-bridge(tg bot, G39b): a group voice note Go's own bot saved, transcribed into the group's history. */
-    goTranscribeGroupVoice(chatId: number, audioPath: string, senderName: string, messageId: number): Promise<void> {
-        return this.transcribeGroupVoice(chatId, audioPath, senderName, messageId);
+    goTranscribeGroupVoice(chatId: number, audioPath: string, senderName: string, messageId: number, skipCloud?: boolean): Promise<void> {
+        return this.transcribeGroupVoice(chatId, audioPath, senderName, messageId, skipCloud === true);
     }
 
     /** go-bridge(tg bot, G39): an update Go's own bot leaves to this headless bot (a group message). */
@@ -2597,7 +2597,7 @@ Available reactions: 😂 🤣 😆 ❤️ 🥰 💕 👍 💪 🔥 💯 😢 �
     /**
      * Async transcribe a group voice message and update group history with the text.
      */
-    private async transcribeGroupVoice(chatId: number, audioPath: string, senderName: string, messageId: number): Promise<void> {
+    private async transcribeGroupVoice(chatId: number, audioPath: string, senderName: string, messageId: number, skipCloud = false): Promise<void> {
         try {
             const fsMod = await import('fs');
             if (!fsMod.existsSync(audioPath)) return;
@@ -2609,16 +2609,19 @@ Available reactions: 😂 🤣 😆 ❤️ 🥰 💕 👍 💪 🔥 💯 😢 �
             // Respect global whisper toggle (same as UI)
             if (settings?.whisper?.enabled === false) return;
 
-            // The cloud speech provider picked in Settings → Speech Input comes first.
-            try {
-                const { transcribeCloudFile } = await import('../speech');
-                const cloud = (await transcribeCloudFile(audioPath))?.text.trim();
-                if (cloud) {
-                    this.updateGroupVoiceTranscription(chatId, senderName, cloud, messageId);
-                    return;
+            // The cloud speech provider picked in Settings → Speech Input comes first
+            // (skipCloud: Go's bot already asked it).
+            if (!skipCloud) {
+                try {
+                    const { transcribeCloudFile } = await import('../speech');
+                    const cloud = (await transcribeCloudFile(audioPath))?.text.trim();
+                    if (cloud) {
+                        this.updateGroupVoiceTranscription(chatId, senderName, cloud, messageId);
+                        return;
+                    }
+                } catch (err) {
+                    console.log('[TelegramBot] Speech provider failed, falling back:', err instanceof Error ? err.message : err);
                 }
-            } catch (err) {
-                console.log('[TelegramBot] Speech provider failed, falling back:', err instanceof Error ? err.message : err);
             }
 
             // Prefer local whisper when available (follows downloaded models + settings)

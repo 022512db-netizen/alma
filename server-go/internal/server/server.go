@@ -1284,6 +1284,7 @@ func New(cfg Config) *Server {
 			DB:       s.DB,
 			Settings: s.Settings.Stored,
 			RT:       s.Bridge.TelegramBridge,
+			STT:      &cloudstt.Service{DB: s.DB, Resolve: s.Bridge.ResolveProxy},
 			WSURL:    func() string { return "ws://127.0.0.1:" + strconv.Itoa(cfg.PublicPort) + "/ws/threads" },
 			Logf:     log.Printf,
 			Gen:      &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}},
@@ -1366,6 +1367,7 @@ func New(cfg Config) *Server {
 			DB:       s.DB,
 			Settings: s.Settings.Stored,
 			RT:       s.Bridge.DiscordBridge,
+			STT:      &cloudstt.Service{DB: s.DB, Resolve: s.Bridge.ResolveProxy},
 			WSURL:    func() string { return "ws://127.0.0.1:" + strconv.Itoa(cfg.PublicPort) + "/ws/threads" },
 			Logf:     log.Printf,
 			// G20: the default workspace's path; the commitment classifier.
@@ -1552,6 +1554,7 @@ func New(cfg Config) *Server {
 			DB:       s.DB,
 			Settings: s.Settings.Stored,
 			RT:       s.Bridge.FeishuBridge,
+			STT:      &cloudstt.Service{DB: s.DB, Resolve: s.Bridge.ResolveProxy},
 			WSURL:    func() string { return "ws://127.0.0.1:" + strconv.Itoa(cfg.PublicPort) + "/ws/threads" },
 			Logf:     log.Printf,
 			DataDir:  s.cfg.DataDir, // G20: the default workspace's path

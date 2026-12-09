@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/chanops"
+	"github.com/yetone/alma/server-go/internal/cloudstt"
 	"github.com/yetone/alma/server-go/internal/feishu"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/speechcfg"
@@ -1124,10 +1125,30 @@ func (t *transport) transcribeLocal(audioPath string) string {
 		}
 	}
 	cloud := speechcfg.CloudSTT(st) != ""
+	args := obj("path", audioPath)
+	if cloud && t.b.s.cfg.STT != nil {
+		// The cloud speech provider runs here unless this port does not run
+		// it; past it, Node's step is only the local whisper.
+		ctx, cancel := context.WithTimeout(t.b.ctx, 5*time.Minute)
+		out, err := t.b.s.cfg.STT.TranscribeFile(ctx, audioPath)
+		cancel()
+		switch {
+		case errors.Is(err, cloudstt.ErrDefer):
+		case err != nil:
+			t.log(t.logTag+" Speech provider failed, falling back:", errMsg(err))
+			fallthrough
+		default:
+			if out != nil && out.Text != "" {
+				return out.Text
+			}
+			cloud = false
+			args.Set("skipCloud", true)
+		}
+	}
 	if !cloud && (t.b.s.cfg.DataDir == "" || !exists(filepath.Join(t.b.s.cfg.DataDir, "whisper_models", "ggml-"+model+".bin"))) {
 		return ""
 	}
-	v, err := t.b.call("transcribe-local", obj("path", audioPath))
+	v, err := t.b.call("transcribe-local", args)
 	if err != nil {
 		t.log(t.logTag+" Local STT failed, trying remote:", errMsg(err))
 		return ""

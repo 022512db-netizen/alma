@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yetone/alma/server-go/internal/cloudstt"
 	"github.com/yetone/alma/server-go/internal/discord"
 	"github.com/yetone/alma/server-go/internal/embeddings"
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -823,9 +824,23 @@ func (b *Bot) openAIKey() string {
 // transcribe is handleMessage's whisper step: OpenAI's whisper-1, else
 // the local whisper CLI ("" when both fail).
 func (b *Bot) transcribe(path string) string {
-	// The cloud speech provider picked in Settings → Speech Input runs in Node.
+	// The cloud speech provider picked in Settings → Speech Input comes
+	// first, in Go unless this port does not run it.
 	if speechcfg.CloudSTT(b.settings()) != "" {
-		out, err := b.call("transcribe-cloud", obj("path", path))
+		var out any
+		err := cloudstt.ErrDefer
+		if b.s.cfg.STT != nil {
+			ctx, cancel := context.WithTimeout(b.ctx, 5*time.Minute)
+			var r *cloudstt.Result
+			r, err = b.s.cfg.STT.TranscribeFile(ctx, path)
+			cancel()
+			if r != nil {
+				out = r.JSON()
+			}
+		}
+		if errors.Is(err, cloudstt.ErrDefer) {
+			out, err = b.call("transcribe-cloud", obj("path", path))
+		}
 		if err != nil {
 			b.s.cfg.Logf("[DiscordBot] Speech provider failed for %s: %v", path, err)
 		} else if o, ok := out.(*jsonx.Object); ok {

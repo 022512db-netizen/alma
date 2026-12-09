@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yetone/alma/server-go/internal/cloudstt"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/providers"
 	"github.com/yetone/alma/server-go/internal/speechcfg"
@@ -30,8 +31,13 @@ var groupWhisperURL = "https://api.openai.com/v1/audio/transcriptions"
 
 // groupVoice transcribes a group voice note Go's own bot saved.
 func (b *Bot) groupVoice(chatID int64, audioPath, senderName string, messageID int64) {
+	skipCloud := false // Go already asked the cloud speech provider
 	node := func() {
-		if _, err := b.botCall("goTranscribeGroupVoice", chatID, audioPath, senderName, messageID); err != nil {
+		args := []any{chatID, audioPath, senderName, messageID}
+		if skipCloud {
+			args = append(args, true)
+		}
+		if _, err := b.botCall("goTranscribeGroupVoice", args...); err != nil {
 			b.logf("group voice transcription failed: %v", err)
 		}
 	}
@@ -53,8 +59,25 @@ func (b *Bot) groupVoice(chatID int64, audioPath, senderName string, messageID i
 		return
 	}
 	if speechcfg.CloudSTT(st) != "" {
-		node() // the cloud speech provider picked in Settings → Speech Input runs in Node
-		return
+		// The cloud speech provider picked in Settings → Speech Input comes first.
+		if b.s.cfg.STT == nil {
+			node()
+			return
+		}
+		ctx, cancel := context.WithTimeout(b.ctx, 5*time.Minute)
+		out, err := b.s.cfg.STT.TranscribeFile(ctx, audioPath)
+		cancel()
+		switch {
+		case errors.Is(err, cloudstt.ErrDefer):
+			node()
+			return
+		case err != nil:
+			b.logf("Speech provider failed, falling back: %v", err)
+		case out != nil && out.Text != "":
+			b.groupVoiceText(chatID, senderName, out.Text, messageID)
+			return
+		}
+		skipCloud = true
 	}
 	model := "base"
 	if m := get(whisper, "model"); jsTruthy(m) {

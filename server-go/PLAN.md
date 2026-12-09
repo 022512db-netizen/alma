@@ -24777,3 +24777,15 @@ and Qwen (DashScope) speak WebSockets and stay Node's, as do several keys in
 one field, a WAV header Node reads with fractional arithmetic, a body another
 parser reads first, a query Express reads differently and a fetch Go cannot
 make before anything was sent.
+
+## G193b
+
+The bots' voice notes go through G193's cloud speech input in Go
+(cloudstt.Service.Transcribe / TranscribeFile, each bridge's Config.STT): a
+Telegram private voice note (voice.ogg, then OpenAI's whisper-1 on a
+failure), a Telegram group voice note, Discord's audio attachments and
+Feishu's audio, each typed by its extension as audioMimeType does. A
+provider Go does not run (Doubao, Qwen, several keys) still hands the whole
+call to Node. When Go's attempt failed and a local whisper model is
+downloaded, Node's step is told skipCloud (goTranscribeGroupVoice's fifth
+argument, transcribe-local's skipCloud) so the provider is not asked twice.
