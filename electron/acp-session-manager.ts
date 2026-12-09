@@ -12,6 +12,7 @@ import path from 'node:path';
 import type { createACPProvider } from '@mcpc-tech/acp-ai-provider';
 import { loadAcpSdk } from './acp-sdk';
 import { type AcpCompactionStatus, acpCompactionStatus, isAcpCompactionStatusOnly } from './acp-compaction-status';
+import { isAcpProgressTick } from './acp-progress-tick';
 import { acpContextWindowKey, reportedWindowFromSessionUpdate } from './acp-context-window';
 import { recordReportedContextWindow } from './contextLimits';
 import { acpAgentPid, disposeAcpProvider } from './acp-dispose';
@@ -619,6 +620,9 @@ class ACPSessionManager {
                     } catch {
                         /* capture must never break the notification flow */
                     }
+                    // A bare elapsed-time tick would open a nameless tool row (acp-progress-tick.ts);
+                    // what it said about parentage is kept above.
+                    if (isAcpProgressTick(params?.update)) return Promise.resolve();
                     if (agyFolder && params?.update && typeof params.sessionId === 'string') {
                         let folded: ReturnType<AgySubagentFolder['fold']> | null = null;
                         try {
