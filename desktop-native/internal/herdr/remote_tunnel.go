@@ -319,15 +319,18 @@ type RemoteTunnel struct {
 	// reads what this tunnel learned about its roads).
 	candKey string
 
-	mu            sync.Mutex
-	client        *RemoteClient
-	route         Route
-	dialing       *rmtDialing
-	epoch         int
-	status        TunnelStatus
-	lanFailures   map[string]time.Time
-	relayRTTs     map[string]rmtRTTSample
-	tailnetSlow   map[string]time.Time
+	mu          sync.Mutex
+	client      *RemoteClient
+	route       Route
+	dialing     *rmtDialing
+	epoch       int
+	status      TunnelStatus
+	lanFailures map[string]time.Time
+	relayRTTs   map[string]rmtRTTSample
+	tailnetSlow map[string]time.Time
+	// badHosts: network key + "\x00" + address → when its handshake failed
+	// there though it answered TCP (noteBad).
+	badHosts      map[string]time.Time
 	onTailnet     bool
 	directRTTs    []time.Duration
 	timerStop     chan struct{}
@@ -347,7 +350,7 @@ type RemoteTunnel struct {
 
 // NewRemoteTunnel returns an idle tunnel.
 func NewRemoteTunnel(deps RemoteTunnelDeps) *RemoteTunnel {
-	return &RemoteTunnel{deps: deps, status: TunnelStatus{State: TunnelIdle}, lanFailures: map[string]time.Time{}, relayRTTs: map[string]rmtRTTSample{}, tailnetSlow: map[string]time.Time{}, listeners: map[int]func(TunnelStatus){}, lastUsed: time.Now()}
+	return &RemoteTunnel{deps: deps, status: TunnelStatus{State: TunnelIdle}, lanFailures: map[string]time.Time{}, relayRTTs: map[string]rmtRTTSample{}, tailnetSlow: map[string]time.Time{}, badHosts: map[string]time.Time{}, listeners: map[int]func(TunnelStatus){}, lastUsed: time.Now()}
 }
 
 func (t *RemoteTunnel) routes() RemoteRoutes {
@@ -737,61 +740,140 @@ func (t *RemoteTunnel) dialDirect(epoch int) rmtRoad {
 		t.log("route: relay (no direct address left on)")
 		return rmtRoad{}
 	}
-	host := t.deps.Probe(probe, rmtLanProbe)
-	if host == "" {
-		road := "relay"
-		if r.NoRelay {
-			road = "none"
-		}
-		t.log("route: " + road + " (host not reachable on the LAN: " + strings.Join(append(append([]string(nil), cands.Hosts...), cands.Tailnet...), ", ") + ":" + strconv.Itoa(cands.Port) + ")")
-		t.failedHere(nw.Key)
-		t.explain(probe, r.NoRelay)
-		return rmtRoad{}
+	if !r.NoRelay {
+		probe = t.withoutBad(probe, nw.Key)
 	}
-	t.mu.Lock()
-	t.lanDenied = false
-	t.mu.Unlock()
-	if !t.current(epoch) {
-		return rmtRoad{}
-	}
-	tailnet := rmtIsTailnet(*cands, host)
+	// A TCP answer does not prove the host is there: a TUN proxy (Clash,
+	// Mihomo's gVisor stack) accepts every connection itself before it
+	// tries the far end. So an address whose handshake fails is left out
+	// and the next one that answers is tried, the tailnet included, before
+	// the relay (Discord: wk_apollo).
 	var race chan rmtRaced
-	if tailnet && !r.NoRelay && t.relayRTT(nw.Key) == 0 {
-		race = t.raceRelay()
-	}
-	c, err := t.dialClient(RemoteLanURL(host, cands.Port), rmtLanHandshake)
-	if err != nil {
-		t.log("route: relay (direct handshake with " + host + " failed: " + err.Error() + ")")
-		t.failedHere(nw.Key)
-		if race == nil {
+	handshakeFailed := false
+	for {
+		host := t.deps.Probe(probe, rmtLanProbe)
+		if host == "" && handshakeFailed {
+			t.log("route: relay (no other direct address completed the handshake)")
+			t.failedHere(nw.Key)
+			return t.raceResult(race, nw.Key)
+		}
+		if host == "" {
+			road := "relay"
+			if r.NoRelay {
+				road = "none"
+			}
+			t.log("route: " + road + " (host not reachable on the LAN: " + strings.Join(append(append([]string(nil), cands.Hosts...), cands.Tailnet...), ", ") + ":" + strconv.Itoa(cands.Port) + ")")
+			t.failedHere(nw.Key)
+			t.explain(probe, r.NoRelay)
 			return rmtRoad{}
 		}
-		rc, rerr := t.raced(race, rmtRelayHandshake, nw.Key)
-		if rc != nil {
-			t.log("route: relay (raced beside the tailnet)")
-			return rmtRoad{c: rc, route: "relay"}
+		t.mu.Lock()
+		t.lanDenied = false
+		t.mu.Unlock()
+		if !t.current(epoch) {
+			rmtDropRace(race)
+			return rmtRoad{}
 		}
-		return rmtRoad{relayErr: rerr}
-	}
-	t.mu.Lock()
-	delete(t.lanFailures, nw.Key)
-	t.mu.Unlock()
-	if race != nil {
-		rc, _ := t.raced(race, rmtRelayRaceWait, nw.Key)
-		if rc != nil && t.slowerThanRelay(c, nw.Key, host) {
+		tailnet := rmtIsTailnet(*cands, host)
+		if race == nil && tailnet && !r.NoRelay && t.relayRTT(nw.Key) == 0 {
+			race = t.raceRelay()
+		}
+		c, err := t.dialClient(RemoteLanURL(host, cands.Port), rmtLanHandshake)
+		if err != nil {
+			t.log("route: direct handshake with " + host + " failed: " + err.Error())
+			t.noteBad(nw.Key, host)
+			probe = rmtWithout(probe, host)
+			handshakeFailed = true
+			if !t.current(epoch) {
+				rmtDropRace(race)
+				return rmtRoad{}
+			}
+			continue
+		}
+		t.mu.Lock()
+		delete(t.lanFailures, nw.Key)
+		delete(t.badHosts, nw.Key+"\x00"+host)
+		t.mu.Unlock()
+		if race != nil {
+			rc, _ := t.raced(race, rmtRelayRaceWait, nw.Key)
+			if rc != nil && t.slowerThanRelay(c, nw.Key, host) {
+				c.Close()
+				t.log("route: relay (rtt " + rc.RTT().Round(time.Millisecond).String() + ")")
+				return rmtRoad{c: rc, route: "relay"}
+			}
+			if rc != nil {
+				rc.Close()
+			}
+		} else if tailnet && !r.NoRelay && t.slowerThanRelay(c, nw.Key, host) {
 			c.Close()
-			t.log("route: relay (rtt " + rc.RTT().Round(time.Millisecond).String() + ")")
-			return rmtRoad{c: rc, route: "relay"}
+			return rmtRoad{}
 		}
-		if rc != nil {
-			rc.Close()
-		}
-	} else if tailnet && !r.NoRelay && t.slowerThanRelay(c, nw.Key, host) {
-		c.Close()
+		t.log("route: direct via " + host + ":" + strconv.Itoa(cands.Port) + " (rtt " + c.RTT().Round(time.Millisecond).String() + ")")
+		return rmtRoad{c: c, route: "direct", tailnet: tailnet}
+	}
+}
+
+// raceResult is the relay raced beside a tailnet handshake, once every
+// direct address has failed: its client, or why it failed; nothing when
+// none was raced.
+func (t *RemoteTunnel) raceResult(race chan rmtRaced, key string) rmtRoad {
+	if race == nil {
 		return rmtRoad{}
 	}
-	t.log("route: direct via " + host + ":" + strconv.Itoa(cands.Port) + " (rtt " + c.RTT().Round(time.Millisecond).String() + ")")
-	return rmtRoad{c: c, route: "direct", tailnet: tailnet}
+	rc, rerr := t.raced(race, rmtRelayHandshake, key)
+	if rc != nil {
+		t.log("route: relay (raced beside the tailnet)")
+		return rmtRoad{c: rc, route: "relay"}
+	}
+	return rmtRoad{relayErr: rerr}
+}
+
+// rmtDropRace closes a raced relay client once it arrives.
+func rmtDropRace(race chan rmtRaced) {
+	if race == nil {
+		return
+	}
+	go func() {
+		if r := <-race; r.c != nil {
+			r.c.Close()
+		}
+	}()
+}
+
+// rmtWithout is c without host.
+func rmtWithout(c RemoteLan, host string) RemoteLan {
+	drop := func(hs []string) []string {
+		var out []string
+		for _, h := range hs {
+			if h != host {
+				out = append(out, h)
+			}
+		}
+		return out
+	}
+	c.Hosts, c.Tailnet = drop(c.Hosts), drop(c.Tailnet)
+	return c
+}
+
+// noteBad remembers an address whose handshake failed on this network.
+func (t *RemoteTunnel) noteBad(key, host string) {
+	t.mu.Lock()
+	t.badHosts[key+"\x00"+host] = time.Now()
+	t.mu.Unlock()
+}
+
+// withoutBad leaves out the addresses whose handshake failed on this
+// network a moment ago, so a redial goes straight to the road that worked
+// instead of timing out on the same address again.
+func (t *RemoteTunnel) withoutBad(c RemoteLan, key string) RemoteLan {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for _, h := range append(append([]string(nil), c.Hosts...), c.Tailnet...) {
+		if at, ok := t.badHosts[key+"\x00"+h]; ok && time.Since(at) < rmtLanFailureMemory {
+			c = rmtWithout(c, h)
+		}
+	}
+	return c
 }
 
 // explain logs why no direct address answered (deps.Why). With the relay

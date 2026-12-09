@@ -248,3 +248,44 @@ func TestRemoteStoreRetriesUnreachableHost(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 }
+
+// Behind a TUN proxy (Clash, Mihomo's gVisor stack) every LAN address
+// answers TCP, though the host is not there: the handshake with it fails,
+// and the tailnet that does reach the host is tried next instead of the
+// relay; a redial on the same network skips the LAN address that failed
+// (Discord: wk_apollo).
+func TestRemoteLanHandshakeFailsTriesTailnet(t *testing.T) {
+	rmtShorten(t)
+	code := strings.Repeat("d", 43)
+	const id = "0123456789abcd03"
+	relay, tailnet, m := rmtTailnetHosts(t, code, id)
+	relay.mu.Lock()
+	relay.helloDelay = 300 * time.Millisecond
+	relay.mu.Unlock()
+	m.cfg.Probe = func(c RemoteLan, _ time.Duration) string {
+		if len(c.Hosts) > 0 {
+			return c.Hosts[0] // the TUN proxy answers for it
+		}
+		if len(c.Tailnet) > 0 {
+			return c.Tailnet[0]
+		}
+		return ""
+	}
+	if err := m.Connect(id); err != nil {
+		t.Fatal(err)
+	}
+	st := rmtWaitStatus(t, m, id, func(s TunnelStatus) bool { return s.State == TunnelReady })
+	if st.Route != "direct" {
+		t.Fatalf("the tailnet was not tried after the LAN handshake failed: %+v", st)
+	}
+	if len(tailnet.dialled()) == 0 {
+		t.Fatal("the tailnet was not dialled")
+	}
+	tun := m.tunnels[id]
+	if got := tun.withoutBad(RemoteLan{Port: 1, Hosts: []string{"192.0.2.1"}, Tailnet: []string{"127.0.0.1"}}, "lan-a"); len(got.Hosts) != 0 || len(got.Tailnet) != 1 {
+		t.Fatalf("a redial still probes the LAN address whose handshake failed: %+v", got)
+	}
+	if got := tun.withoutBad(RemoteLan{Port: 1, Hosts: []string{"192.0.2.1"}}, "lan-b"); len(got.Hosts) != 1 {
+		t.Fatalf("another network forgets nothing it never tried: %+v", got)
+	}
+}
