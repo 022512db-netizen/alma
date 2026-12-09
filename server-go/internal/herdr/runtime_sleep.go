@@ -1,0 +1,88 @@
+package herdr
+
+// The runtime's sleep sweep and agent exits (index.ts: sweepSleep every
+// minute, noteAgentExits every five seconds, and the waitsOnAnswer and
+// goesOn they ask before an agent is quit): the SleepSweep over the
+// runtime's hub, sleep list, follows and panes in use.
+
+import (
+	"path/filepath"
+
+	"github.com/yetone/alma/server-go/internal/jsonx"
+)
+
+// newSleepSweep is the service's sweep: agents-seen.json for its own
+// herdr only (a session's server has none), spawned-chats.json always.
+func (r *Runtime) newSleepSweep() *SleepSweep {
+	exitsFile := ""
+	if r.o.Session == "" {
+		exitsFile = filepath.Join(r.o.DataDir, "agents-seen.json")
+	}
+	return &SleepSweep{
+		Calls:       r.Calls,
+		Exits:       NewAgentExits(exitsFile),
+		SpawnedFile: filepath.Join(r.o.DataDir, "spawned-chats.json"),
+		Prefs: func() SleepPrefs {
+			st := r.Archive.Settings()
+			return SleepPrefs{SleepEnabled: st.SleepEnabled, SleepMinutes: st.SleepMinutes, ReapEnabled: st.ReapEnabled, ReapMinutes: st.ReapMinutes}
+		},
+		Online:     r.Hub.Online,
+		MaySweep:   r.maySweep,
+		Follow:     r.followState,
+		LastActive: r.paneLastActive,
+		Viewed:     r.Use.Viewed,
+		Closing:    r.Use.Closing,
+		Restarting: r.Restarting,
+		AtTerminal: func(id string) bool { return r.Use.AtTerminal(id, r.o.Now()) },
+		// Quitting the agent would cancel the question it asked, or end its
+		// loop or stall its goal.
+		WaitsOnAnswer: r.PaneWaitsOnAnswer,
+		GoesOn:        r.GoesOn,
+	}
+}
+
+// startSleep is the two intervals (ALMA_HERDR_SLEEP=0 turns them off);
+// none for a session's server.
+func (r *Runtime) startSleep() []func() {
+	if r.o.Session != "" || r.o.Getenv("ALMA_HERDR_SLEEP") == "0" {
+		return nil
+	}
+	return []func(){
+		r.o.Every(60_000, func() { go r.Sweeper.Sweep() }),
+		r.o.Every(5_000, func() { go r.Sweeper.NoteExits() }),
+	}
+}
+
+// followState is watches.get(pane) as the sweep reads it: when the follow
+// began and last moved (nil: not followed).
+func (r *Runtime) followState(paneID string) *FollowState {
+	w := r.Watches.Get(paneID)
+	if w == nil {
+		return nil
+	}
+	f := &FollowState{StartedAt: numOf(w, "startedAt")}
+	if !nullish(w, "activeAt") {
+		at := jsonx.ToNumber(w.Val("activeAt"))
+		f.ActiveAt = &at
+	}
+	return f
+}
+
+// PaneWaitsOnAnswer is waitsOnAnswer: whether the pane's chat ends on a
+// question to the person still unanswered (its last 60 items).
+func (r *Runtime) PaneWaitsOnAnswer(paneID string) bool {
+	r.Transcripts.Prepare(paneID)
+	t := r.Transcripts.For(paneID).Reader(r.Images)
+	if t == nil {
+		return false
+	}
+	page, err := t.ReadBefore(-1, 60)
+	if err != nil {
+		return false
+	}
+	items := make([]any, len(page.Items))
+	for i, it := range page.Items {
+		items[i] = it.JS()
+	}
+	return WaitsOnAnswer(items)
+}

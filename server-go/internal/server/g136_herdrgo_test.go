@@ -92,7 +92,7 @@ func TestG136HerdrGo(t *testing.T) {
 	s := &Server{}
 	s.herdrSvc = &herdr.Service{DataDir: data, Idle: func(context.Context) (herdr.IdleEnv, bool) { return herdr.IdleEnv{}, true }}
 	rt := s.herdrGoRuntime(opts)
-	if rt == nil || s.herdrSvc.Runtime != rt || s.herdrSvc.Idle != nil || s.herdrSvc.RPC == nil || s.herdrSvc.Hub == nil {
+	if rt == nil || s.herdrSvc.Runtime != rt || s.herdrSvc.Idle != nil || s.herdrSvc.RPC == nil || s.herdrSvc.Hub == nil || s.herdrSvc.SweepSleep == nil {
 		t.Fatal("hooks not on the runtime")
 	}
 	rt.Calls.Pause = func(int) {}

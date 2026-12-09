@@ -161,6 +161,9 @@ type Runtime struct {
 	AgentSetup *AgentSetup
 	// Archive is the archived chats (archived-tabs.json).
 	Archive *HerdrArchive
+	// Sweeper puts idle chats to sleep and notes agents that quit
+	// (runtime_sleep.go).
+	Sweeper *SleepSweep
 
 	o             RuntimeOptions
 	sharedDir     string
@@ -366,6 +369,7 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 		Now:         r.o.Now,
 		After:       r.o.After,
 	})
+	r.Sweeper = r.newSleepSweep()
 	r.Installed = NewInstalledAgents(InstalledAgentsOptions{Home: r.o.Home, Getenv: r.o.Getenv, Now: func() time.Time { return time.UnixMilli(int64(r.o.Now())) }})
 	r.Ongoing = herdrtranscript.NewOngoingScan(r.o.Now)
 	r.Recaps = NewRecaps(RecapsOptions{
@@ -508,7 +512,9 @@ func every(ms float64, f func()) func() {
 }
 
 // Start joins the hub, starts it, and checks on followed chats every five
-// minutes when tasks are followed. A second Start does nothing.
+// minutes when tasks are followed; its own herdr's server also moves
+// settled chats, sweeps idle ones and notes agents that quit. A second
+// Start does nothing.
 func (r *Runtime) Start() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -528,6 +534,7 @@ func (r *Runtime) Start() {
 				r.Migration.Settled()
 			}()
 		}))
+		r.stopTck = append(r.stopTck, r.startSleep()...)
 	}
 }
 

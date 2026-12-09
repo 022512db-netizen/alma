@@ -12,9 +12,10 @@ package server
 // that is offline at boot.
 //
 // Not on Go yet, so off for now with the gate: followed tasks, the turn
-// attachments, the windows and Chrome hooks, and Node's readers of its
-// service (the boards' herdr host, followed chats, the self-updater's
-// working agents). The phone pushes are Go's (G137).
+// attachments, the windows and Chrome hooks, the restore of auto-archived
+// chats, and Node's readers of its service (the boards' herdr host,
+// followed chats, the self-updater's working agents). The phone pushes
+// are Go's (G137), and so are the sleep sweep and the agent exits (G138).
 
 import (
 	"context"
@@ -83,6 +84,8 @@ func (s *Server) herdrGoRuntime(o herdr.RuntimeOptions) *herdr.Runtime {
 		return s.Health.Name(context.Background())
 	}})
 	svc.Idle = nil // the runtime answers, offline or not
+	// G138: the sleep settings changed, so the sweep runs now.
+	svc.SweepSleep = func() { rt.Sweeper.Sweep() }
 	return rt
 }
 

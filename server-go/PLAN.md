@@ -23854,3 +23854,28 @@ left as it was, no sender) and the Node-source guard.
 Next: SleepSweep's GoesOn/WaitsOnAnswer, summarizeTurn and writeRecap on
 Go's tool model, the followed tasks, then the Node-only routes and Node's
 readers, before the gate defaults on.
+
+## G138: the sleep sweep and agent exits on the Go runtime (herdr, server)
+
+Under the G136 gate nothing put idle chats to sleep or noted the agents
+that quit: herdr.SleepSweep was ported but never wired into the Runtime,
+and Service.SweepSleep (PUT /api/herdr/archive/settings) was nil.
+
+- `runtime_sleep.go`: `newSleepSweep` builds the sweep from the runtime's
+  own parts (index.ts constructor): the archive's settings as SleepPrefs,
+  the hub's Online, maySweep, the follows (`followState`: startedAt and
+  activeAt of the watch), paneLastActive, the panes in use (Viewed,
+  Closing, AtTerminal), the restarts, GoesOn, and `PaneWaitsOnAnswer`
+  (waitsOnAnswer over the pane transcript's last 60 items). Exits are
+  kept in DataDir/agents-seen.json, spawned chats in
+  DataDir/spawned-chats.json; a session server keeps neither.
+- `startSleep`: sweepSleep every 60 s and noteAgentExits every 5 s, off for
+  a session server and with ALMA_HERDR_SLEEP=0 (index.ts 733/735).
+- server: herdrGoRuntime sets `svc.SweepSleep` to the runtime's sweep.
+- Tests: TestRuntimeSleepSweep (every hook on real runtime parts),
+  TestRuntimeSleepIntervals, TestRuntimeSleepNodeSource; TestRuntime now
+  counts the two new intervals; TestG136HerdrGo checks the hook is set.
+
+Next: restoreAutoArchived (every 60 s, index.ts 2209), summarizeTurn and
+writeRecap on Go's tool model, followed tasks, Node-only routes and
+readers, then the gate defaults on.
