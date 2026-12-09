@@ -925,6 +925,8 @@ Usage:
   alma herdr send --pane P <task>      Continue a free chat with the task
   alma herdr card --pane P             Print a chat's card line (Alma shows it as a card that opens the chat), busy or not; sends nothing
   alma herdr answer --pane P --option N [--text T] | --submit   Answer the choice waiting on a chat's screen
+  alma herdr archive <pane>...         Archive chats (several at once): they close and stay in Past chats to open again
+  alma herdr delete <pane>... [--session-record]   Delete chats: they close and Alma forgets them (--session-record: the agent's session record too)
   alma herdr close --pane P            Close a chat; and its workspace too when alma herdr new opened it and no other chat is left there
   alma herdr follow --pane P <task> | --stop   Follow a chat until its task is done (personal agent), or stop following it
   alma herdr run --pane P "<cmd>" [--wait S]   Type a command into a pane's terminal and press Enter (a shell with no agent too)
@@ -6875,6 +6877,62 @@ Without --squad: the squad for this folder, or the only one.`;
                 console.log(`Still waiting on screen: ${o.next.question ?? ''}`);
                 for (const x of o.next.options) console.log(`  ${x.number}. ${x.checked === null ? '' : x.checked ? '[x] ' : '[ ] '}${x.label}`);
             }
+            return;
+        }
+        // Archive or delete several chats in one go (Discord: edc): pane ids
+        // as arguments or --pane, repeated. Archive keeps a chat to open again
+        // (Past chats); delete closes it and forgets it, --session-record
+        // removes the agent's own record of the session too. The chat running
+        // this command is left alone.
+        if (sub === 'archive' || sub === 'delete') {
+            const sessionRecord = rest.includes('--session-record');
+            const panes = [];
+            for (let i = 0; i < rest.length; i++) {
+                const a = rest[i];
+                if (a === '--session-record') continue;
+                if (a === '--pane' || a === '-p') {
+                    if (rest[i + 1]) panes.push(rest[++i]);
+                } else if (!a.startsWith('-')) panes.push(a);
+                else {
+                    panes.length = 0;
+                    break;
+                }
+            }
+            const ids = [...new Set(panes)];
+            if (!ids.length) {
+                console.error(
+                    sub === 'archive'
+                        ? 'Usage: alma herdr archive <pane>... (or --pane P, repeated; pane ids from alma herdr chats)   Archive chats: they close and stay in Past chats to open again'
+                        : 'Usage: alma herdr delete <pane>... [--session-record]   Delete chats: they close and Alma forgets them; --session-record deletes the agent\'s own session record too'
+                );
+                process.exit(1);
+            }
+            let failed = 0;
+            for (const pane of ids) {
+                if (!computer && pane === herdrChatPane()) {
+                    console.log(`·  ${pane}: this chat itself, left alone`);
+                    continue;
+                }
+                let o;
+                try {
+                    const resp = await fetch(`${BASE_URL}${hp}/${sub}`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(sub === 'delete' ? { pane, session_record: sessionRecord } : { pane }),
+                    });
+                    o = await resp.json().catch(() => ({ error: { code: `http_${resp.status}`, message: resp.statusText } }));
+                    if (!resp.ok && !o.error) o = { error: { code: `http_${resp.status}`, message: resp.statusText } };
+                } catch (err) {
+                    o = { error: { code: 'unreachable', message: describeConnectError(err) } };
+                }
+                if (o.error) {
+                    failed++;
+                    console.error(`❌ ${pane}: ${o.error.message} (${o.error.code})`);
+                } else if (sub === 'archive') console.log(`✅ Archived ${pane}${o.chat?.title ? `  "${o.chat.title}"` : ''}`);
+                else console.log(`✅ Deleted ${pane}${o.removed?.length ? ` (and its session record: ${o.removed.length} path(s))` : ''}`);
+            }
+            if (ids.length > 1) console.log(`${ids.length - failed}/${ids.length} done${failed ? `, ${failed} failed` : ''}.`);
+            if (failed) process.exit(1);
             return;
         }
         if (sub === 'close') {

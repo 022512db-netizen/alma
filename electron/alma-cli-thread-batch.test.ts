@@ -98,3 +98,62 @@ describe('alma thread archive/unarchive/delete', () => {
         expect(r.stderr).toContain('Usage: alma thread archive <id>...');
     });
 });
+
+describe('alma herdr archive/delete', () => {
+    async function fakeHerdr() {
+        const calls: { path: string; body: any }[] = [];
+        server = createServer((req, res) => {
+            let raw = '';
+            req.on('data', c => (raw += c));
+            req.on('end', () => {
+                const p = new URL(req.url ?? '/', 'http://x').pathname;
+                const body = raw ? JSON.parse(raw) : {};
+                calls.push({ path: p, body });
+                res.setHeader('Content-Type', 'application/json');
+                if (body.pane === 'gone') return res.end(JSON.stringify({ error: { code: 'not_found', message: 'no herdr chat gone' } }));
+                if (p === '/api/herdr/archive') return res.end(JSON.stringify({ chat: { title: `T ${body.pane}` } }));
+                if (p === '/api/herdr/delete') return res.end(JSON.stringify({ ok: true, removed: [] }));
+                res.statusCode = 404;
+                res.end('{}');
+            });
+        });
+        await new Promise<void>(resolve => server!.listen(0, '127.0.0.1', resolve));
+        const a = server!.address();
+        if (!a || typeof a === 'string') throw new Error('no port');
+        return { url: `http://127.0.0.1:${a.port}`, calls };
+    }
+    async function herdr(url: string, env: Record<string, string>, ...args: string[]) {
+        const e: Record<string, string | undefined> = { ...process.env, ALMA_API_URL: url, ...env };
+        if (!env.HERDR_PANE_ID) delete e.HERDR_PANE_ID;
+        delete e.HC_TERMINAL_ID;
+        try {
+            const { stdout, stderr } = await execFileAsync(process.execPath, [cliPath, 'herdr', ...args], { env: e });
+            return { code: 0, stdout, stderr };
+        } catch (err) {
+            const x = err as { code?: number; stderr?: string; stdout?: string };
+            return { code: x.code ?? 1, stdout: x.stdout ?? '', stderr: x.stderr ?? '' };
+        }
+    }
+
+    it('archives several chats, but never the one running the command', async () => {
+        const h = await fakeHerdr();
+        const r = await herdr(h.url, { HERDR_PANE_ID: 'self' }, 'archive', 'p1', '--pane', 'p2', 'self');
+        expect(r.code).toBe(0);
+        expect(h.calls.map(c => c.body.pane)).toEqual(['p1', 'p2']);
+        expect(r.stdout).toContain('Archived p1');
+        expect(r.stdout).toContain('this chat itself');
+    });
+
+    it('deletes several, reports the one that fails, and passes --session-record', async () => {
+        const h = await fakeHerdr();
+        const r = await herdr(h.url, {}, 'delete', 'p1', 'gone', 'p3', '--session-record');
+        expect(r.code).toBe(1);
+        expect(h.calls.map(c => [c.path, c.body.pane, c.body.session_record])).toEqual([
+            ['/api/herdr/delete', 'p1', true],
+            ['/api/herdr/delete', 'gone', true],
+            ['/api/herdr/delete', 'p3', true],
+        ]);
+        expect(r.stderr).toContain('no herdr chat gone');
+        expect(r.stdout).toContain('2/3 done, 1 failed');
+    });
+});
