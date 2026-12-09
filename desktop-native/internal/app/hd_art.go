@@ -94,6 +94,11 @@ func (a *App) artSide(s *artState) rcSide {
 // (sideFileError) rather than open this computer's file of the same name.
 func (a *App) hdcSide() rcSide {
 	sel := a.hdcSelection()
+	if sel != nil && sel.Machine != "" {
+		// Another machine's pane: no way there, rather than this
+		// computer's file of the same path.
+		return rcSide{remote: true, host: sel.HostID + "/" + sel.Machine, name: sel.Machine}
+	}
 	if sel == nil || !sel.Remote {
 		return a.rcSide()
 	}
@@ -195,6 +200,12 @@ func (a *App) artHdBind(owner string) {
 	s := a.artS()
 	sel := a.hdcSelection()
 	if !s.hd || sel == nil || artHdOwnerOf(sel) != owner || sel.Pane.Cwd == "" {
+		return
+	}
+	if sel.Machine != "" {
+		// Another machine's pane: its folder is not on the host, whose
+		// folder of the same path is another one's files.
+		s.hdErr = i18n.T("artifactsUi.hdUnavailable", "This chat's folder can't be opened from here.")
 		return
 	}
 	cl, err := a.artHdClient(s, sel)

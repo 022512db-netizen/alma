@@ -29,6 +29,10 @@ type hdcSel struct {
 	// through it. Raw is the pane as the store has it.
 	Store *herdr.Store
 	Raw   herdr.Pane
+	// Machine: the other machine (`hc machine`) the pane's workspace runs
+	// on, "" for the host's own. Its files are there, not on the host: a
+	// path that also exists here is another folder (Discord: yuan2514).
+	Machine string
 }
 
 // hdcTestSelect, set only by e2e tests, stands in for the sidebar's
@@ -107,6 +111,9 @@ func (a *App) hdcSelection() *hdcSel {
 		Pane:     herdr.ChatPaneOf(snap, *s.Pane),
 		Store:    s.Store,
 		Raw:      *s.Pane,
+	}
+	if ws := snap.FindWorkspace(s.Pane.WorkspaceID); ws != nil {
+		sel.Machine = ws.Machine
 	}
 	for _, sib := range snap.PanesOf(s.Pane.TabID) {
 		sel.Siblings = append(sel.Siblings, herdr.ChatPaneOf(snap, sib))

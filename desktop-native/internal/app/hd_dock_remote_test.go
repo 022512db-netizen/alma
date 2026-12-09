@@ -1,13 +1,17 @@
 package app
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/herdr"
 )
 
 // A remote herdr pane's dock reaches that pane's computer: its links to
@@ -123,5 +127,46 @@ func TestApAbsPageOnRemotePane(t *testing.T) {
 	reachable = false
 	if code, body := get(uFar); code != http.StatusNotFound {
 		t.Fatalf("remote computer gone, got %d %q (must not read this computer's file)", code, body)
+	}
+}
+
+// A pane of another machine (`hc machine`) runs where its host's Alma
+// can't read: the dock and the chat's file cards must not open the host's
+// folder of the same path (Discord: yuan2514).
+func TestHdOtherMachinePaneNotLocal(t *testing.T) {
+	a := artConvApp(t)
+	a.client = api.NewClient("http://127.0.0.1:1")
+	a.current, a.cv.page = "", "/agents"
+	if !a.artHdMode() {
+		t.Fatal("not on the herdr page")
+	}
+	sel := &hdcSel{HostID: "local", Pane: herdr.ChatPane{ID: "p1", Cwd: t.TempDir()}, Machine: "mac2"}
+	hdcTestSelect = func(*App) *hdcSel { return sel }
+	t.Cleanup(func() { hdcTestSelect = nil })
+	artStatesMu.Lock()
+	artHdStates[a] = &artState{hd: true, open: true}
+	artStatesMu.Unlock()
+	t.Cleanup(func() { artStatesMu.Lock(); delete(artHdStates, a); artStatesMu.Unlock() })
+
+	a.artHdBind(artHdOwnerOf(sel))
+	s := a.artS()
+	if s.binding || s.wsID != "" || s.hdErr == "" {
+		t.Fatalf("another machine's pane bound to this computer's folder: binding=%v ws=%q err=%q", s.binding, s.wsID, s.hdErr)
+	}
+	sd := a.hdcSide()
+	if !sd.remote || sd.cl != nil || sd.name != "mac2" {
+		t.Fatalf("another machine's pane's side: %+v", sd)
+	}
+	f := filepath.Join(sel.Pane.Cwd, "a.txt")
+	if err := os.WriteFile(f, []byte("here"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := a.sideReadFile(context.Background(), sd, f); err == nil {
+		t.Fatalf("read this computer's file of the same path: %q", b)
+	}
+
+	sel.Machine = ""
+	if sd := a.hdcSide(); sd.remote {
+		t.Fatalf("this computer's pane taken for another machine's: %+v", sd)
 	}
 }
