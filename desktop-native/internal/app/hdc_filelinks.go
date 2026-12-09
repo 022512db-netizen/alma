@@ -3,6 +3,7 @@ package app
 import (
 	"net/url"
 	"os"
+	pathpkg "path"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -73,11 +74,21 @@ func hdcResolvePath(path, cwd, home string) string {
 		if home == "" {
 			return ""
 		}
+		if strings.HasPrefix(home, "/") {
+			return pathpkg.Join(home, path[2:])
+		}
 		return filepath.Join(home, path[2:])
 	case filepath.IsAbs(path):
 		return filepath.Clean(path)
+	case strings.HasPrefix(path, "/"):
+		// A POSIX path on Windows: a WSL (or remote) pane's own. Not
+		// filepath.IsAbs there, it was joined under the pane's folder,
+		// /home/a/w/home/a/w/x.go (Discord: Ray).
+		return pathpkg.Clean(path)
 	case cwd == "":
 		return ""
+	case strings.HasPrefix(cwd, "/"):
+		return pathpkg.Join(cwd, filepath.ToSlash(path))
 	}
 	return filepath.Join(cwd, path)
 }

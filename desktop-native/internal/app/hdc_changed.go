@@ -160,6 +160,9 @@ func (h *hdcChanges) patch(s string) {
 
 // hdcRelPath is path as shown: relative to the chat's folder when inside it.
 func hdcRelPath(path, cwd string) string {
+	if c := strings.TrimSuffix(cwd, "/"); strings.HasPrefix(c, "/") && strings.HasPrefix(path, c+"/") {
+		return path[len(c)+1:] // a WSL pane's on Windows too, where it is not filepath.IsAbs
+	}
 	if cwd != "" && filepath.IsAbs(path) {
 		if r, err := filepath.Rel(cwd, path); err == nil && !strings.HasPrefix(r, "..") {
 			return r

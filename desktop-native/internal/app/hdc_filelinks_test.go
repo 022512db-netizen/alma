@@ -95,3 +95,21 @@ func TestHdcImageVersioned(t *testing.T) {
 		t.Errorf("web picture changed: %q", got)
 	}
 }
+
+// A WSL pane's paths on Windows are POSIX ones, not filepath.IsAbs there:
+// joined under the pane's folder they came out doubled (Discord: Ray).
+func TestHdcResolvePosixPathIsNotJoinedUnderCwd(t *testing.T) {
+	cwd := "/home/ray/dev/ts/worktrees/ts-ti-all"
+	if got := hdcResolvePath(cwd+"/src/a.ts", cwd, ""); got != cwd+"/src/a.ts" {
+		t.Errorf("absolute: %q", got)
+	}
+	if got := hdcResolvePath("src/a.ts", cwd, ""); got != cwd+"/src/a.ts" {
+		t.Errorf("relative: %q", got)
+	}
+	if got := hdcRelPath(cwd+"/src/a.ts", cwd); got != "src/a.ts" {
+		t.Errorf("shown: %q", got)
+	}
+	if got := hdcRelPath("/etc/hosts", cwd); got != "/etc/hosts" {
+		t.Errorf("outside: %q", got)
+	}
+}
