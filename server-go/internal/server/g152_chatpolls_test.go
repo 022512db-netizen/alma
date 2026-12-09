@@ -56,7 +56,7 @@ func TestG152ChatPollsIdle(t *testing.T) {
 		{"id":"c1","boardId":"b1","column":"review","chat":{"paneId":"w1:p1","workspaceId":"w1","workspace":"Alma","agent":"claude"}},
 		{"id":"c2","boardId":"b1","column":"done","chat":"w1:p5"}]}`), 0o644)
 	for p, want := range map[string]string{
-		"/api/boards/by-pane/w1:p1":       "defer", // its card: Node's views
+		"/api/boards/by-pane/w1:p1":       "defer", // its card: herdr's panes are Node's here (G153)
 		"/api/boards/by-pane/%20w1:p1%20": "defer", // paneId.trim()
 		"/api/boards/by-pane/w1:p2":       none,
 		"/api/boards/by-pane/w1:p5":       none, // c.chat?.paneId of a string

@@ -28,25 +28,20 @@ func (s *Server) registerChatPollsIdle(r *router.Registry) {
 	r.Handle(http.MethodGet, "/api/boards/by-pane/:paneId", g22IdleGroup, false, s.boardByPaneIdle)
 }
 
-// GET /api/boards/by-pane/:paneId: { card: null, board: null } for a chat
-// no card started.
+// GET /api/boards/by-pane/:paneId: the card that started the chat with its
+// board (G153), { card: null, board: null } for a chat no card started.
 func (s *Server) boardByPaneIdle(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
 	if !s.idleFor("BOARDS") {
 		return httpx.ErrDefer
 	}
-	_, cards, ok := boardsIdleLoad(filepath.Join(store.DataDir(), "boards.json"))
+	boards, cards, ok := boardsIdleLoad(filepath.Join(store.DataDir(), "boards.json"))
 	if !ok {
 		return httpx.ErrDefer
 	}
-	id := jsonx.TrimJS(router.Param(r, "paneId"))
-	for _, c := range cards {
-		if chat, _ := jsonx.AsObject(c.Val("chat")); chat != nil && chat.Val("paneId") == id {
-			return httpx.ErrDefer // the card and its board: Node's views
-		}
+	o, ok := s.boardByPaneView(boards, cards, jsonx.TrimJS(router.Param(r, "paneId")))
+	if !ok {
+		return httpx.ErrDefer
 	}
-	o := jsonx.NewRecord(2)
-	o.Set("card", nil)
-	o.Set("board", nil)
 	httpx.JSON(w, r, http.StatusOK, o)
 	return nil
 }

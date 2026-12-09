@@ -62,22 +62,28 @@ func boardsIdleList(file string) ([]any, bool) {
 	}
 	out := []any{}
 	for _, b := range boards {
-		counts := jsonx.NewRecord(5)
-		n := map[string]float64{}
-		for _, c := range cards {
-			if b.Val("id") == c.Val("boardId") {
-				n[c.Val("column").(string)]++
-			}
-		}
-		for _, col := range boardColumnsG151 {
-			counts.Set(col, n[col])
-		}
-		counts.Set("needsYou", float64(0))
-		v := b.Clone()
-		v.Set("counts", counts)
-		out = append(out, v)
+		out = append(out, boardViewIdle(b, cards))
 	}
 	return out, true
+}
+
+// boardViewIdle is boardView(b) with no card In progress, so none that
+// needs you.
+func boardViewIdle(b *jsonx.Object, cards []*jsonx.Object) *jsonx.Object {
+	counts := jsonx.NewRecord(5)
+	n := map[string]float64{}
+	for _, c := range cards {
+		if b.Val("id") == c.Val("boardId") {
+			n[c.Val("column").(string)]++
+		}
+	}
+	for _, col := range boardColumnsG151 {
+		counts.Set(col, n[col])
+	}
+	counts.Set("needsYou", float64(0))
+	v := b.Clone()
+	v.Set("counts", counts)
+	return v
 }
 
 // boardsIdleLoad is BoardService load(): the boards and cards kept, ok
@@ -202,26 +208,9 @@ const swarmStartGraceMS = 90_000
 // swarmsIdleList is SwarmService load() then list() with no live state
 // yet; snap is herdr's snapshot when it is online (nil: offline).
 func swarmsIdleList(dir string, snap *jsonx.Object, now float64) ([]any, bool) {
-	var panes map[string]*jsonx.Object
-	if snap != nil {
-		if pv := snap.Val("panes"); jsonx.Truthy(pv) {
-			arr, isArr := pv.([]any)
-			if !isArr {
-				return nil, false
-			}
-			panes = map[string]*jsonx.Object{}
-			for _, p := range arr {
-				o, _ := jsonx.AsObject(p)
-				if o == nil {
-					return nil, false
-				}
-				id, isStr := o.Val("pane_id").(string)
-				if !isStr {
-					return nil, false
-				}
-				panes[id] = o
-			}
-		}
+	panes, ok := herdrPanesIdle(snap)
+	if !ok {
+		return nil, false
 	}
 	loaded, ok := swarmsIdleLoad(dir)
 	if !ok {
@@ -254,6 +243,36 @@ func swarmsIdleList(dir string, snap *jsonx.Object, now float64) ([]any, bool) {
 		out = append(out, v)
 	}
 	return out, true
+}
+
+// herdrPanesIdle is the services' panes(): herdr's panes by id from its
+// snapshot (nil: herdr offline, or no panes in it), ok false where Node
+// would throw or this port is unsure.
+func herdrPanesIdle(snap *jsonx.Object) (map[string]*jsonx.Object, bool) {
+	if snap == nil {
+		return nil, true
+	}
+	pv := snap.Val("panes")
+	if !jsonx.Truthy(pv) {
+		return nil, true
+	}
+	arr, isArr := pv.([]any)
+	if !isArr {
+		return nil, false
+	}
+	panes := map[string]*jsonx.Object{}
+	for _, p := range arr {
+		o, _ := jsonx.AsObject(p)
+		if o == nil {
+			return nil, false
+		}
+		id, isStr := o.Val("pane_id").(string)
+		if !isStr {
+			return nil, false
+		}
+		panes[id] = o
+	}
+	return panes, true
 }
 
 // swarmsIdleLoad is SwarmService load()'s this.swarms, in the Map's order
