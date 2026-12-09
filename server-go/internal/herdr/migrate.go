@@ -98,6 +98,9 @@ type MigrateState struct {
 	Skipped            []MigrateSkipped
 	FinishedAt         float64
 	Error              string
+	// failed: the service's catch spread the state and added error, then
+	// finished_at, after the keys it had (index.ts migrateToCore).
+	failed bool
 }
 
 // JS is the state in migrate.ts's key order: current and finished_at are
@@ -110,6 +113,11 @@ func (s MigrateState) JS() *jsonx.Object {
 	o := obj("running", s.Running, "total", float64(s.Total), "done", float64(s.Done), "moved", float64(s.Moved), "skipped", skipped)
 	if s.Current != "" {
 		o.Set("current", s.Current)
+	}
+	if s.failed {
+		o.Set("error", s.Error)
+		o.Set("finished_at", s.FinishedAt)
+		return o
 	}
 	if s.FinishedAt != 0 {
 		o.Set("finished_at", s.FinishedAt)

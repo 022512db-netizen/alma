@@ -23315,3 +23315,16 @@ AgentDeps plus snapshot/kick/asleep/background/holding/moved/progress
 hooks, which the service assembly will fill. Golden-tested against Node
 (migrate.golden.test.ts, 25 cases: plans, settled plans, and whole
 migrations against fake deps with every call in one ordered event list).
+
+## G99: the service's move into Herdr Core (herdr service glue)
+
+`internal/herdr/migration.go` is index.ts migrateMessage, announceMigrate,
+setMigrateAuto (the herdr-migrate-auto file), foldSameNamed,
+migrateSettled, migrateToCore and waitCore over Migrate: the `migrate`
+message (sent only when it changes, with the stuck chats still there in
+the order they gave up), the move the user asks for (installing or
+starting Herdr Core first, one move at a time, a second ask waiting for
+the first), and the chats at work then moved each once settled. The hub,
+setup and sleep list come in as hooks the service assembly fills.
+Unit-tested against the golden's "a shell moves" snapshots and pinned to
+index.ts (TestMigrationMirrorsNode).
