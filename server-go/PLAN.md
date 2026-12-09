@@ -23018,3 +23018,31 @@ the repo cache on a moved clock); `TestMakeWorktreeGit` (a real git in a
 sandbox HOME: the remote's default branch, HEAD, a taken name, from inside a
 worktree, a missing base, outside git, another machine's shell line);
 mirror checks against workspace-dirs.ts, worktree.ts and files.ts.
+
+## G81: HerdrService's call routing in Go (herdr)
+
+index.ts's glue between a call and the herdr that takes it, on top of G79
+and G80, toward /ws/herdr served by Go. `internal/herdr/callroute.go`:
+`CallRouter` with the old herdr's client, Herdr Core (`RouteCore`: `Call`,
+`HasAgent`, `MachineExec`; nil when it isn't used), the hub's `Backends`,
+`Snapshot` and `Redecorate`, and the state `NewCallRouter` makes in the
+data folder (`WorkspaceDirs`, `WorktreeSettings`, `GitRepoCache`).
+`CallDirect` (callDirect): tab.create / workspace.create asked for with
+`worktree` get one made (`withWorktree`: the workspace's folder and
+machine, the base asked for or kept, the repo's name as a new workspace's
+label, the choice remembered, `worktree {path, branch}` in the answer,
+WorktreeError as invalid_params or worktree_failed); workspace.create's
+`extra_dirs` are checked, kept and redecorated; agent.start gets the
+workspace's folders (`--add-dir`, the pane's workspace from the snapshot or
+pane.get); workspace.close forgets them. `toBackend`: Herdr Core for its
+own ids and agents, a new workspace whenever it runs (unless asked for the
+old herdr), ping when only it runs; the rest to the old herdr, whose
+agent.prompt to Claude is checked to have gone (`promptWent`,
+`EnsureSubmitted`). `WorkspaceFolder`, `WorkspaceExtras` (extra_dirs,
+git_repo, worktree_setting, as the hub's workspace extras). Sleeping chats
+(sleep.ts: call() waking a pane, the sleep overlay) are not here yet; that
+is next. Checks: `TestCallRouteGolden` against callroute.golden.test.ts (41
+cases on a real HerdrService whose old herdr and Herdr Core are fakes, in a
+sandbox HOME, with a real git repository for worktrees made here and a fake
+hc shell for another machine's; random worktree names normalized); mirror
+checks against index.ts.

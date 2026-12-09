@@ -1,0 +1,1987 @@
+{
+ "cases": [
+  {
+   "name": "plain call goes to the old herdr",
+   "old": {
+    "pane.list": {
+     "panes": []
+    }
+   },
+   "steps": [
+    {
+     "call": [
+      "pane.list",
+      {}
+     ]
+    }
+   ]
+  },
+  {
+   "name": "backend is taken off",
+   "steps": [
+    {
+     "call": [
+      "tab.create",
+      {
+       "workspace_id": "w1",
+       "backend": "herdr",
+       "label": "x"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "an rpc error comes back as it is",
+   "old": {
+    "tab.close": {
+     "$throw": {
+      "code": "not_found",
+      "message": "no such tab"
+     }
+    }
+   },
+   "steps": [
+    {
+     "call": [
+      "tab.close",
+      {
+       "tab_id": "t1"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "any other error comes back as it is",
+   "old": {
+    "tab.close": {
+     "$throw": {
+      "message": "socket closed"
+     }
+    }
+   },
+   "steps": [
+    {
+     "call": [
+      "tab.close",
+      {
+       "tab_id": "t1"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "the timeout is passed on",
+   "steps": [
+    {
+     "call": [
+      "pane.read",
+      {
+       "pane_id": "p1"
+      },
+      2500
+     ]
+    }
+   ]
+  },
+  {
+   "name": "null params",
+   "steps": [
+    {
+     "call": [
+      "ping",
+      null
+     ]
+    }
+   ]
+  },
+  {
+   "name": "no core: hc ids go to the old herdr",
+   "steps": [
+    {
+     "call": [
+      "pane.read",
+      {
+       "pane_id": "hc:t1"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "answers of every shape",
+   "old": {
+    "a.str": "ok",
+    "a.num": 3,
+    "a.null": null,
+    "a.arr": [
+     1,
+     "x"
+    ]
+   },
+   "steps": [
+    {
+     "call": [
+      "a.str",
+      {}
+     ]
+    },
+    {
+     "call": [
+      "a.num",
+      {}
+     ]
+    },
+    {
+     "call": [
+      "a.null",
+      {}
+     ]
+    },
+    {
+     "call": [
+      "a.arr",
+      {}
+     ]
+    }
+   ]
+  },
+  {
+   "name": "worktree false goes through without it",
+   "steps": [
+    {
+     "call": [
+      "tab.create",
+      {
+       "workspace_id": "w1",
+       "cwd": "/x",
+       "worktree": false,
+       "backend": "herdr"
+      }
+     ]
+    },
+    {
+     "call": [
+      "workspace.create",
+      {
+       "cwd": "/x",
+       "worktree": null
+      }
+     ]
+    },
+    {
+     "call": [
+      "tab.create",
+      {
+       "worktree": "yes",
+       "cwd": "/y"
+      }
+     ]
+    },
+    {
+     "call": [
+      "tab.create",
+      {
+       "worktree": 0
+      }
+     ]
+    },
+    {
+     "call": [
+      "pane.split",
+      {
+       "worktree": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a workspace's more folders: kept, shown, handed to agents, forgotten on close",
+   "panes": [
+    {
+     "pane_id": "p5",
+     "workspace_id": "w5",
+     "cwd": "/srv/app"
+    },
+    {
+     "pane_id": "p6",
+     "workspace_id": "w6",
+     "cwd": "/srv/other"
+    }
+   ],
+   "old": {
+    "workspace.create": {
+     "workspace": {
+      "workspace_id": "w5"
+     },
+     "root_pane": {
+      "pane_id": "p5"
+     }
+    },
+    "pane.get": {
+     "$seq": [
+      {
+       "pane": {
+        "workspace_id": "w5"
+       }
+      },
+      {
+       "$throw": {
+        "code": "not_found",
+        "message": "gone"
+       }
+      }
+     ]
+    }
+   },
+   "kept": [
+    "w5"
+   ],
+   "steps": [
+    {
+     "call": [
+      "workspace.create",
+      {
+       "cwd": "/srv/app",
+       "label": "App",
+       "extra_dirs": [
+        "~/lib",
+        "/srv/api/",
+        "/srv/app",
+        "/srv/api",
+        "",
+        "  ",
+        "~"
+       ],
+       "backend": "herdr"
+      }
+     ]
+    },
+    {
+     "extras": [
+      "w5"
+     ]
+    },
+    {
+     "extras": [
+      "w6"
+     ]
+    },
+    {
+     "call": [
+      "agent.start",
+      {
+       "pane_id": "p5",
+       "kind": "claude",
+       "args": [
+        "--resume",
+        "x"
+       ]
+      }
+     ]
+    },
+    {
+     "call": [
+      "agent.start",
+      {
+       "pane_id": "p5",
+       "kind": "codex",
+       "args": [
+        "resume",
+        "abc"
+       ],
+       "backend": "herdr"
+      }
+     ]
+    },
+    {
+     "call": [
+      "agent.start",
+      {
+       "pane_id": "p5",
+       "kind": "agy"
+      }
+     ]
+    },
+    {
+     "call": [
+      "agent.start",
+      {
+       "pane_id": "p5",
+       "kind": "bash",
+       "args": [
+        1,
+        true
+       ],
+       "backend": "herdr"
+      }
+     ]
+    },
+    {
+     "call": [
+      "agent.start",
+      {
+       "pane_id": "p5",
+       "kind": "claude",
+       "args": [
+        "--add-dir",
+        "/srv/api"
+       ]
+      }
+     ]
+    },
+    {
+     "call": [
+      "agent.start",
+      {
+       "pane_id": "p6",
+       "kind": "claude",
+       "args": []
+      }
+     ]
+    },
+    {
+     "call": [
+      "agent.start",
+      {
+       "pane_id": "p7",
+       "kind": "omp",
+       "args": [
+        1,
+        null,
+        true,
+        "x"
+       ]
+      }
+     ]
+    },
+    {
+     "call": [
+      "agent.start",
+      {
+       "pane_id": "p8",
+       "kind": "claude",
+       "args": "nope"
+      }
+     ]
+    },
+    {
+     "call": [
+      "agent.start",
+      {
+       "pane_id": 5,
+       "kind": "claude"
+      }
+     ]
+    },
+    {
+     "call": [
+      "workspace.close",
+      {
+       "workspace_id": "w6"
+      }
+     ]
+    },
+    {
+     "call": [
+      "workspace.close",
+      {
+       "workspace_id": "w5",
+       "backend": "herdr"
+      }
+     ]
+    },
+    {
+     "call": [
+      "agent.start",
+      {
+       "pane_id": "p5",
+       "kind": "claude",
+       "args": [],
+       "backend": "herdr"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "more folders refused",
+   "steps": [
+    {
+     "call": [
+      "workspace.create",
+      {
+       "cwd": "/srv/app",
+       "extra_dirs": "nope"
+      }
+     ]
+    },
+    {
+     "call": [
+      "workspace.create",
+      {
+       "cwd": "/srv/app",
+       "extra_dirs": [
+        "rel/path"
+       ]
+      }
+     ]
+    },
+    {
+     "call": [
+      "workspace.create",
+      {
+       "cwd": "/srv/app",
+       "extra_dirs": [
+        "/a",
+        3
+       ]
+      }
+     ]
+    },
+    {
+     "call": [
+      "workspace.create",
+      {
+       "extra_dirs": [
+        "/d0",
+        "/d1",
+        "/d2",
+        "/d3",
+        "/d4",
+        "/d5",
+        "/d6",
+        "/d7",
+        "/d8",
+        "/d9",
+        "/d10",
+        "/d11",
+        "/d12",
+        "/d13",
+        "/d14",
+        "/d15",
+        "/d16",
+        "/d17",
+        "/d18",
+        "/d19",
+        "/d20",
+        "/d21",
+        "/d22",
+        "/d23",
+        "/d24",
+        "/d25",
+        "/d26",
+        "/d27",
+        "/d28",
+        "/d29",
+        "/d30",
+        "/d31",
+        "/d32"
+       ]
+      }
+     ]
+    },
+    {
+     "call": [
+      "workspace.create",
+      {
+       "extra_dirs": null
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "more folders but no workspace id, or none to keep",
+   "old": {
+    "workspace.create": {
+     "$seq": [
+      {
+       "ok": true
+      },
+      {
+       "workspace_id": "w1"
+      },
+      {
+       "workspace_id": "w2"
+      }
+     ]
+    }
+   },
+   "steps": [
+    {
+     "call": [
+      "workspace.create",
+      {
+       "cwd": "/srv/app",
+       "extra_dirs": [
+        "/a"
+       ]
+      }
+     ]
+    },
+    {
+     "call": [
+      "workspace.create",
+      {
+       "cwd": "/srv/app",
+       "extra_dirs": []
+      }
+     ]
+    },
+    {
+     "call": [
+      "workspace.create",
+      {
+       "cwd": "/srv/app",
+       "extra_dirs": [
+        "/srv/app/"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "more folders when herdr fails",
+   "old": {
+    "workspace.create": {
+     "$throw": {
+      "code": "busy",
+      "message": "try later"
+     }
+    }
+   },
+   "steps": [
+    {
+     "call": [
+      "workspace.create",
+      {
+       "cwd": "/srv/app",
+       "extra_dirs": [
+        "/a"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a workspace id at the top or inside",
+   "old": {
+    "workspace.create": {
+     "$seq": [
+      {
+       "workspace_id": "top"
+      },
+      {
+       "workspace": {
+        "workspace_id": "in"
+       },
+       "workspace_id": "top2"
+      },
+      {
+       "workspace": {
+        "workspace_id": ""
+       },
+       "workspace_id": "top3"
+      },
+      {
+       "workspace": {
+        "workspace_id": null
+       },
+       "workspace_id": "top4"
+      }
+     ]
+    }
+   },
+   "steps": [
+    {
+     "call": [
+      "workspace.create",
+      {
+       "extra_dirs": [
+        "/a"
+       ]
+      }
+     ]
+    },
+    {
+     "call": [
+      "workspace.create",
+      {
+       "extra_dirs": [
+        "/b"
+       ]
+      }
+     ]
+    },
+    {
+     "call": [
+      "workspace.create",
+      {
+       "extra_dirs": [
+        "/c"
+       ]
+      }
+     ]
+    },
+    {
+     "call": [
+      "workspace.create",
+      {
+       "extra_dirs": [
+        "/d"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "folders from the file",
+   "files": {
+    "workspace-dirs.json": "{\"w7\": [\"/a\", \"/b\"], \"w8\": [\"/c\"]}"
+   },
+   "panes": [
+    {
+     "pane_id": "p7",
+     "workspace_id": "w7"
+    }
+   ],
+   "old": {
+    "workspace.close": {
+     "$seq": [
+      {
+       "$throw": {
+        "code": "busy",
+        "message": "no"
+       }
+      },
+      {
+       "ok": true
+      }
+     ]
+    }
+   },
+   "steps": [
+    {
+     "call": [
+      "agent.start",
+      {
+       "pane_id": "p7",
+       "kind": "claude",
+       "args": [
+        "-c"
+       ]
+      }
+     ]
+    },
+    {
+     "call": [
+      "workspace.close",
+      {
+       "workspace_id": "w7"
+      }
+     ]
+    },
+    {
+     "call": [
+      "workspace.close",
+      {
+       "workspace_id": "w7"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "no snapshot yet",
+   "files": {
+    "workspace-dirs.json": "{\"w7\": [\"/a\"]}"
+   },
+   "snapshot": null,
+   "old": {
+    "pane.get": {
+     "pane": {
+      "workspace_id": "w7"
+     }
+    }
+   },
+   "steps": [
+    {
+     "call": [
+      "agent.start",
+      {
+       "pane_id": "p7",
+       "kind": "claude"
+      }
+     ]
+    },
+    {
+     "extras": [
+      "w7",
+      [
+       {
+        "pane_id": "p7",
+        "workspace_id": "w7",
+        "cwd": "/srv"
+       }
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Herdr Core's own ids and agents go to it",
+   "core": {
+    "agents": [
+     "bob"
+    ],
+    "answers": {
+     "pane.read": {
+      "read": {
+       "text": "core"
+      }
+     }
+    }
+   },
+   "steps": [
+    {
+     "call": [
+      "pane.read",
+      {
+       "pane_id": "hc:t1"
+      }
+     ]
+    },
+    {
+     "call": [
+      "tab.close",
+      {
+       "tab_id": "hc:t2",
+       "backend": "herdr"
+      }
+     ]
+    },
+    {
+     "call": [
+      "workspace.focus",
+      {
+       "workspace_id": "hc:w1"
+      }
+     ]
+    },
+    {
+     "call": [
+      "agent.prompt",
+      {
+       "target": "bob",
+       "text": "hi"
+      }
+     ]
+    },
+    {
+     "call": [
+      "agent.prompt",
+      {
+       "target": "hc:t1",
+       "text": "hi"
+      }
+     ]
+    },
+    {
+     "call": [
+      "agent.prompt",
+      {
+       "target": "alice",
+       "text": "/model"
+      }
+     ]
+    },
+    {
+     "call": [
+      "pane.read",
+      {
+       "pane_id": "p1"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a new workspace and ping",
+   "core": {},
+   "backends": {
+    "herdr": true,
+    "core": true
+   },
+   "steps": [
+    {
+     "call": [
+      "workspace.create",
+      {
+       "cwd": "/x"
+      }
+     ]
+    },
+    {
+     "call": [
+      "workspace.create",
+      {
+       "cwd": "/x",
+       "backend": "herdr"
+      }
+     ]
+    },
+    {
+     "call": [
+      "workspace.create",
+      {
+       "cwd": "/x",
+       "backend": "hc"
+      }
+     ]
+    },
+    {
+     "call": [
+      "ping",
+      {}
+     ]
+    },
+    {
+     "call": [
+      "ping",
+      {
+       "backend": "hc"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a new workspace and ping, Herdr Core down",
+   "core": {},
+   "backends": {
+    "herdr": true,
+    "core": false
+   },
+   "steps": [
+    {
+     "call": [
+      "workspace.create",
+      {
+       "cwd": "/x"
+      }
+     ]
+    },
+    {
+     "call": [
+      "workspace.create",
+      {
+       "cwd": "/x",
+       "backend": "hc"
+      }
+     ]
+    },
+    {
+     "call": [
+      "ping",
+      {}
+     ]
+    }
+   ]
+  },
+  {
+   "name": "ping with only Herdr Core",
+   "core": {},
+   "backends": {
+    "herdr": false,
+    "core": true
+   },
+   "steps": [
+    {
+     "call": [
+      "ping",
+      {}
+     ]
+    },
+    {
+     "call": [
+      "ping",
+      {
+       "backend": "herdr"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Herdr Core's errors",
+   "core": {
+    "answers": {
+     "pane.read": {
+      "$throw": {
+       "code": "not_found",
+       "message": "no pane"
+      }
+     }
+    }
+   },
+   "steps": [
+    {
+     "call": [
+      "pane.read",
+      {
+       "pane_id": "hc:t1"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a prompt Claude took",
+   "old": {
+    "agent.prompt": {
+     "agent": {
+      "pane_id": "p1",
+      "agent": "claude"
+     }
+    },
+    "pane.read": {
+     "read": {
+      "text": "❯ earlier message\n⏺ Done.\n──────────────────\n❯ \n──────────────────\n  Opus 5.5 │ ◑ thinking"
+     }
+    }
+   },
+   "fastSleep": true,
+   "steps": [
+    {
+     "call": [
+      "agent.prompt",
+      {
+       "target": "p1",
+       "text": "fix the build"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a prompt Claude took after one more Enter",
+   "old": {
+    "agent.prompt": {
+     "agent": {
+      "pane_id": "p1",
+      "agent": "claude"
+     }
+    },
+    "pane.read": {
+     "$seq": [
+      {
+       "read": {
+        "text": "❯ earlier message\n⏺ Done.\n──────────────────\n❯ fix the build\n──────────────────\n  Opus 5.5 │ ◑ thinking"
+       }
+      },
+      {
+       "read": {
+        "text": "❯ earlier message\n⏺ Done.\n──────────────────\n❯ fix the build\n──────────────────\n  Opus 5.5 │ ◑ thinking"
+       }
+      },
+      {
+       "read": {
+        "text": "❯ earlier message\n⏺ Done.\n──────────────────\n❯ fix the build\n──────────────────\n  Opus 5.5 │ ◑ thinking"
+       }
+      },
+      {
+       "read": {
+        "text": "❯ earlier message\n⏺ Done.\n──────────────────\n❯ fix the build\n──────────────────\n  Opus 5.5 │ ◑ thinking"
+       }
+      },
+      {
+       "read": {
+        "text": "❯ earlier message\n⏺ Done.\n──────────────────\n❯ fix the build\n──────────────────\n  Opus 5.5 │ ◑ thinking"
+       }
+      },
+      {
+       "read": {
+        "text": "❯ earlier message\n⏺ Done.\n──────────────────\n❯ fix the build\n──────────────────\n  Opus 5.5 │ ◑ thinking"
+       }
+      },
+      {
+       "read": {
+        "text": "❯ earlier message\n⏺ Done.\n──────────────────\n❯ fix the build\n──────────────────\n  Opus 5.5 │ ◑ thinking"
+       }
+      },
+      {
+       "read": {
+        "text": "❯ earlier message\n⏺ Done.\n──────────────────\n❯ fix the build\n──────────────────\n  Opus 5.5 │ ◑ thinking"
+       }
+      },
+      {
+       "read": {
+        "text": "❯ earlier message\n⏺ Done.\n──────────────────\n❯ fix the build\n──────────────────\n  Opus 5.5 │ ◑ thinking"
+       }
+      },
+      {
+       "read": {
+        "text": "❯ earlier message\n⏺ Done.\n──────────────────\n❯ fix the build\n──────────────────\n  Opus 5.5 │ ◑ thinking"
+       }
+      },
+      {
+       "read": {
+        "text": "❯ earlier message\n⏺ Done.\n──────────────────\n❯ fix the build\n──────────────────\n  Opus 5.5 │ ◑ thinking"
+       }
+      },
+      {
+       "read": {
+        "text": "❯ earlier message\n⏺ Done.\n──────────────────\n❯ \n──────────────────\n  Opus 5.5 │ ◑ thinking"
+       }
+      }
+     ]
+    }
+   },
+   "fastSleep": true,
+   "steps": [
+    {
+     "call": [
+      "agent.prompt",
+      {
+       "target": "p1",
+       "text": "fix the build"
+      },
+      3000
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a prompt that never went",
+   "old": {
+    "agent.prompt": {
+     "agent": {
+      "pane_id": "p1",
+      "agent": "claude"
+     }
+    },
+    "pane.read": {
+     "read": {
+      "text": "❯ earlier message\n⏺ Done.\n──────────────────\n❯ fix the build\n──────────────────\n  Opus 5.5 │ ◑ thinking"
+     }
+    }
+   },
+   "fastSleep": true,
+   "steps": [
+    {
+     "call": [
+      "agent.prompt",
+      {
+       "target": "p1",
+       "text": "fix the build"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a prompt: slash command, other agents, unreadable screen",
+   "old": {
+    "agent.prompt": {
+     "$seq": [
+      {
+       "agent": {
+        "pane_id": "p1",
+        "agent": "claude"
+       }
+      },
+      {
+       "agent": {
+        "pane_id": "p2",
+        "agent": "codex"
+       }
+      },
+      {
+       "agent": {
+        "pane_id": "p1",
+        "agent": "claude"
+       }
+      },
+      {
+       "agent": {
+        "pane_id": "p1",
+        "agent": "claude"
+       }
+      },
+      {
+       "agent": {
+        "pane_id": "p1",
+        "agent": "claude"
+       }
+      },
+      {
+       "agent": {
+        "pane_id": "p3",
+        "display_agent": "claude"
+       }
+      }
+     ]
+    },
+    "pane.read": {
+     "$seq": [
+      {
+       "$throw": {
+        "code": "x",
+        "message": "cannot read"
+       }
+      },
+      {
+       "read": {
+        "text": "❯ earlier message\n⏺ Done.\n──────────────────\n❯ 42\n──────────────────\n  Opus 5.5 │ ◑ thinking"
+       }
+      },
+      {
+       "read": {
+        "text": "❯ earlier message\n⏺ Done.\n──────────────────\n❯ \n──────────────────\n  Opus 5.5 │ ◑ thinking"
+       }
+      }
+     ]
+    }
+   },
+   "fastSleep": true,
+   "steps": [
+    {
+     "call": [
+      "agent.prompt",
+      {
+       "target": "p1",
+       "text": "/model"
+      }
+     ]
+    },
+    {
+     "call": [
+      "agent.prompt",
+      {
+       "target": "p1",
+       "text": "fix",
+       "backend": "herdr"
+      }
+     ]
+    },
+    {
+     "call": [
+      "agent.prompt",
+      {
+       "target": "p1",
+       "text": null
+      }
+     ]
+    },
+    {
+     "call": [
+      "agent.prompt",
+      {
+       "target": "p1",
+       "text": 42
+      }
+     ]
+    },
+    {
+     "call": [
+      "agent.prompt",
+      {
+       "target": "p1"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a prompt: no pane in the answer",
+   "old": {
+    "agent.prompt": {
+     "$seq": [
+      {
+       "agent": {
+        "agent": "claude"
+       }
+      },
+      {
+       "agent": {
+        "pane_id": "",
+        "agent": "claude"
+       }
+      },
+      null,
+      "sent"
+     ]
+    }
+   },
+   "fastSleep": true,
+   "steps": [
+    {
+     "call": [
+      "agent.prompt",
+      {
+       "target": "p1",
+       "text": "hi"
+      }
+     ]
+    },
+    {
+     "call": [
+      "agent.prompt",
+      {
+       "target": "p1",
+       "text": "hi"
+      }
+     ]
+    },
+    {
+     "call": [
+      "agent.prompt",
+      {
+       "target": "p1",
+       "text": "hi"
+      }
+     ]
+    },
+    {
+     "call": [
+      "agent.prompt",
+      {
+       "target": "p1",
+       "text": "hi"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a prompt: Enter fails",
+   "old": {
+    "agent.prompt": {
+     "agent": {
+      "pane_id": "p3",
+      "display_agent": "claude",
+      "agent": "x"
+     }
+    },
+    "pane.read": {
+     "read": {
+      "text": "❯ earlier message\n⏺ Done.\n──────────────────\n❯ fix the build\n──────────────────\n  Opus 5.5 │ ◑ thinking"
+     }
+    },
+    "pane.send_keys": {
+     "$throw": {
+      "code": "closed",
+      "message": "pane closed"
+     }
+    }
+   },
+   "fastSleep": true,
+   "steps": [
+    {
+     "call": [
+      "agent.prompt",
+      {
+       "target": "p1",
+       "text": "fix the build"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a prompt to Herdr Core is not looked after",
+   "core": {
+    "answers": {
+     "agent.prompt": {
+      "agent": {
+       "pane_id": "p1",
+       "agent": "claude"
+      }
+     }
+    }
+   },
+   "fastSleep": true,
+   "steps": [
+    {
+     "call": [
+      "agent.prompt",
+      {
+       "target": "hc:t1",
+       "text": "fix"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a tab in a worktree: same subfolder, remembered, shown",
+   "repo": true,
+   "panes": [
+    {
+     "pane_id": "p1",
+     "workspace_id": "w1",
+     "cwd": "@DIR@/app/web"
+    }
+   ],
+   "old": {
+    "tab.create": {
+     "tab": {
+      "workspace_id": "w1"
+     },
+     "root_pane": {
+      "pane_id": "p2"
+     }
+    }
+   },
+   "kept": [
+    "w1"
+   ],
+   "steps": [
+    {
+     "call": [
+      "tab.create",
+      {
+       "workspace_id": "w1",
+       "worktree": true,
+       "backend": "herdr"
+      }
+     ]
+    },
+    {
+     "extras": [
+      "w1"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a new workspace in a worktree: base main, the repo's name",
+   "repo": true,
+   "old": {
+    "workspace.create": {
+     "$seq": [
+      {
+       "workspace": {
+        "workspace_id": "w9"
+       }
+      },
+      {
+       "workspace_id": "w8"
+      },
+      {
+       "ok": true
+      }
+     ]
+    }
+   },
+   "kept": [
+    "w9",
+    "w8"
+   ],
+   "steps": [
+    {
+     "call": [
+      "workspace.create",
+      {
+       "cwd": "@DIR@/app",
+       "worktree": {
+        "base": "main"
+       }
+      }
+     ]
+    },
+    {
+     "call": [
+      "workspace.create",
+      {
+       "cwd": "@DIR@/app/",
+       "label": "  ",
+       "worktree": {
+        "base": " main "
+       }
+      }
+     ]
+    },
+    {
+     "call": [
+      "workspace.create",
+      {
+       "cwd": "@DIR@/app",
+       "label": "Mine",
+       "worktree": [
+        1
+       ]
+      }
+     ]
+    },
+    {
+     "extras": [
+      "w10",
+      [
+       {
+        "pane_id": "p10",
+        "workspace_id": "w10",
+        "cwd": "@DIR@/app"
+       }
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "worktree errors",
+   "repo": true,
+   "panes": [
+    {
+     "pane_id": "p1",
+     "workspace_id": "w1",
+     "cwd": "@DIR@/app/web"
+    }
+   ],
+   "kept": [
+    "w1",
+    "w2"
+   ],
+   "steps": [
+    {
+     "call": [
+      "tab.create",
+      {
+       "workspace_id": "w1",
+       "worktree": {
+        "base": "-x"
+       }
+      }
+     ]
+    },
+    {
+     "call": [
+      "tab.create",
+      {
+       "workspace_id": "w1",
+       "worktree": {
+        "base": "nope"
+       }
+      }
+     ]
+    },
+    {
+     "call": [
+      "tab.create",
+      {
+       "workspace_id": "wX",
+       "worktree": true
+      }
+     ]
+    },
+    {
+     "call": [
+      "tab.create",
+      {
+       "worktree": true
+      }
+     ]
+    },
+    {
+     "call": [
+      "workspace.create",
+      {
+       "cwd": "",
+       "worktree": true
+      }
+     ]
+    },
+    {
+     "call": [
+      "tab.create",
+      {
+       "workspace_id": "w2",
+       "cwd": "@DIR@/home",
+       "worktree": true
+      }
+     ]
+    },
+    {
+     "extras": [
+      "w2",
+      [
+       {
+        "pane_id": "q",
+        "workspace_id": "w2",
+        "cwd": "@DIR@/home"
+       }
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "the base a workspace keeps",
+   "repo": true,
+   "panes": [
+    {
+     "pane_id": "p1",
+     "workspace_id": "w1",
+     "cwd": "@DIR@/app/web"
+    }
+   ],
+   "kept": [
+    "w1"
+   ],
+   "steps": [
+    {
+     "call": [
+      "tab.create",
+      {
+       "workspace_id": "w1",
+       "worktree": {
+        "base": "main"
+       }
+      }
+     ]
+    },
+    {
+     "call": [
+      "tab.create",
+      {
+       "workspace_id": "w1",
+       "worktree": true
+      }
+     ]
+    },
+    {
+     "call": [
+      "tab.create",
+      {
+       "workspace_id": "w1",
+       "worktree": {
+        "base": null
+       }
+      }
+     ]
+    },
+    {
+     "call": [
+      "tab.create",
+      {
+       "workspace_id": "w1",
+       "worktree": {
+        "other": 1
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "herdr refuses the tab in a worktree",
+   "repo": true,
+   "panes": [
+    {
+     "pane_id": "p1",
+     "workspace_id": "w1",
+     "cwd": "@DIR@/app/web"
+    }
+   ],
+   "old": {
+    "tab.create": {
+     "$throw": {
+      "code": "busy",
+      "message": "no tabs"
+     }
+    }
+   },
+   "kept": [
+    "w1"
+   ],
+   "steps": [
+    {
+     "call": [
+      "tab.create",
+      {
+       "workspace_id": "w1",
+       "worktree": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a worktree answer of another shape",
+   "repo": true,
+   "panes": [
+    {
+     "pane_id": "p1",
+     "workspace_id": "w1",
+     "cwd": "@DIR@/app/web"
+    }
+   ],
+   "old": {
+    "tab.create": {
+     "$seq": [
+      "ok",
+      [
+       "a",
+       "b"
+      ],
+      null
+     ]
+    }
+   },
+   "steps": [
+    {
+     "call": [
+      "tab.create",
+      {
+       "workspace_id": "w1",
+       "worktree": true
+      }
+     ]
+    },
+    {
+     "call": [
+      "tab.create",
+      {
+       "workspace_id": "w1",
+       "worktree": true
+      }
+     ]
+    },
+    {
+     "call": [
+      "tab.create",
+      {
+       "workspace_id": "w1",
+       "worktree": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a new workspace in a worktree with more folders",
+   "repo": true,
+   "old": {
+    "workspace.create": {
+     "workspace": {
+      "workspace_id": "w9"
+     }
+    }
+   },
+   "kept": [
+    "w9"
+   ],
+   "steps": [
+    {
+     "call": [
+      "workspace.create",
+      {
+       "cwd": "@DIR@/app",
+       "worktree": true,
+       "extra_dirs": [
+        "/srv/lib"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a new workspace in a worktree on Herdr Core",
+   "repo": true,
+   "core": {
+    "answers": {
+     "workspace.create": {
+      "workspace": {
+       "workspace_id": "hc:w3"
+      }
+     }
+    }
+   },
+   "backends": {
+    "herdr": true,
+    "core": true
+   },
+   "old": {
+    "workspace.create": {
+     "workspace": {
+      "workspace_id": "w4"
+     }
+    }
+   },
+   "kept": [
+    "hc:w3",
+    "w4"
+   ],
+   "steps": [
+    {
+     "call": [
+      "workspace.create",
+      {
+       "cwd": "@DIR@/app",
+       "worktree": true
+      }
+     ]
+    },
+    {
+     "call": [
+      "workspace.create",
+      {
+       "cwd": "@DIR@/app",
+       "worktree": true,
+       "backend": "herdr"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "workspace extras",
+   "repo": true,
+   "panes": [
+    {
+     "pane_id": "p1",
+     "workspace_id": "w1",
+     "cwd": "@DIR@/app/web"
+    }
+   ],
+   "files": {
+    "workspace-dirs.json": "{\"w9\": [\"/x\"]}",
+    "worktree-settings.json": "{\"w3\": {\"on\": true, \"base\": \"dev\", \"folder\": \"@DIR@/app/web\", \"at\": 5}}"
+   },
+   "steps": [
+    {
+     "extras": [
+      "w1"
+     ]
+    },
+    {
+     "extras": [
+      "w1",
+      [
+       {
+        "pane_id": "a",
+        "workspace_id": "w1",
+        "cwd": ""
+       },
+       {
+        "pane_id": "b",
+        "workspace_id": "w1",
+        "cwd": 5
+       },
+       {
+        "workspace_id": "w1",
+        "cwd": "@DIR@/app"
+       }
+      ]
+     ]
+    },
+    {
+     "extras": [
+      "w1",
+      [
+       {
+        "pane_id": "a",
+        "workspace_id": "w1",
+        "cwd": "@DIR@/home"
+       },
+       {
+        "workspace_id": "w1",
+        "cwd": "@DIR@/app"
+       }
+      ]
+     ]
+    },
+    {
+     "extras": [
+      "w3",
+      [
+       {
+        "pane_id": "a",
+        "workspace_id": "w3",
+        "cwd": "@DIR@/app/web"
+       }
+      ]
+     ]
+    },
+    {
+     "extras": [
+      "w9",
+      []
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a tab in a worktree on another machine",
+   "core": {
+    "worktree": {
+     "stdout": "OK\t/home/u/alma/worktrees/app/swift-heron\talma/swift-heron\tweb\n"
+    },
+    "repo": {
+     "mini": {
+      "code": 0,
+      "stdout": "true\n"
+     }
+    },
+    "answers": {
+     "tab.create": {
+      "tab": {
+       "tab_id": "hc:mini/b2"
+      }
+     }
+    }
+   },
+   "panes": [
+    {
+     "pane_id": "hc:mini/t3",
+     "workspace_id": "hc:w4",
+     "cwd": "/home/u/app/web"
+    }
+   ],
+   "kept": [
+    "hc:w4"
+   ],
+   "steps": [
+    {
+     "call": [
+      "tab.create",
+      {
+       "workspace_id": "hc:w4",
+       "worktree": true
+      }
+     ]
+    },
+    {
+     "extras": [
+      "hc:w4"
+     ]
+    },
+    {
+     "extras": [
+      "hc:w4"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "another machine that fails",
+   "core": {
+    "worktree": "throw",
+    "repo": {
+     "mini": {
+      "code": 1,
+      "stdout": ""
+     }
+    }
+   },
+   "panes": [
+    {
+     "pane_id": "hc:mini/t3",
+     "workspace_id": "hc:w4",
+     "cwd": "/home/u/app/web"
+    }
+   ],
+   "kept": [
+    "hc:w4"
+   ],
+   "steps": [
+    {
+     "call": [
+      "tab.create",
+      {
+       "workspace_id": "hc:w4",
+       "worktree": {
+        "base": "dev"
+       }
+      }
+     ]
+    },
+    {
+     "extras": [
+      "hc:w4"
+     ]
+    },
+    {
+     "extras": [
+      "hc:w4"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "another machine whose git says no",
+   "core": {
+    "worktree": {
+     "stdout": "ERR\tbad_base\tmain\n"
+    }
+   },
+   "panes": [
+    {
+     "pane_id": "hc:mini/t3",
+     "workspace_id": "hc:w4",
+     "cwd": "/home/u/app/web"
+    }
+   ],
+   "steps": [
+    {
+     "call": [
+      "tab.create",
+      {
+       "workspace_id": "hc:w4",
+       "worktree": true
+      }
+     ]
+    },
+    {
+     "extras": [
+      "hc:w4"
+     ]
+    },
+    {
+     "extras": [
+      "hc:w4"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a pane of this machine on Herdr Core",
+   "repo": true,
+   "core": {},
+   "steps": [
+    {
+     "extras": [
+      "hc:w5",
+      [
+       {
+        "pane_id": "hc:t5",
+        "workspace_id": "hc:w5",
+        "cwd": "@DIR@/app"
+       }
+      ]
+     ]
+    },
+    {
+     "extras": [
+      "hc:w6",
+      [
+       {
+        "pane_id": "hc:t6",
+        "workspace_id": "hc:w6",
+        "cwd": "@DIR@/home"
+       }
+      ]
+     ]
+    }
+   ]
+  }
+ ]
+}
