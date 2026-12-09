@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -25,6 +26,7 @@ type d6FakePersonal struct {
 	titles  map[string]string
 	calls   []string
 	created int
+	used    map[string]bool // threads with a message
 }
 
 func (f *d6FakePersonal) serve(t *testing.T) *httptest.Server {
@@ -79,6 +81,20 @@ func (f *d6FakePersonal) serve(t *testing.T) *httptest.Server {
 			}
 			overview()
 		default:
+			if id, ok := strings.CutPrefix(r.URL.Path, "/api/threads/"); ok && r.Method == "GET" && !strings.Contains(id, "/") {
+				title, known := f.titles[id]
+				if !known {
+					w.WriteHeader(http.StatusNotFound)
+					w.Write([]byte(`{"error":"Thread not found"}`))
+					return
+				}
+				msgs := []any{}
+				if f.used[id] {
+					msgs = append(msgs, map[string]any{"id": "m-" + id, "role": "user", "parts": []any{map[string]any{"type": "text", "text": "hi"}}})
+				}
+				json.NewEncoder(w).Encode(map[string]any{"id": id, "title": title, "messages": msgs})
+				return
+			}
 			w.Write([]byte(`{}`))
 		}
 	}))
@@ -405,5 +421,80 @@ func TestD6SidebarMakeMain(t *testing.T) {
 	a.sb.pers = sbPersonal{}
 	if a.persMakeMainOffer(a.threadByID("old")) {
 		t.Fatal("offered on a server without the personal agent")
+	}
+}
+
+// New chat on Alma's card while her main conversation is still an unused
+// New Chat opens that one rather than making another: each click used to
+// leave one more empty "New Chat" under Past chats and in the sidebar
+// (Discord: Lifesign). Once it has a message, New chat starts a new one.
+func TestD6NewMainReusesUnusedMain(t *testing.T) {
+	f := &d6FakePersonal{main: "main", titles: map[string]string{"main": "Morning plans", "old": "Old chat"}, used: map[string]bool{}}
+	a, frames := d6PersonaApp(t, f)
+	a.sidebarShown = true
+	tt := ui.NewTester(a.View, 1200, 800)
+	frames(tt, 10)
+	newChat := func() {
+		t.Helper()
+		card, ok := tt.Find("Alma")
+		if !ok {
+			t.Fatalf("no Alma card: %q", tt.Texts())
+		}
+		tt.RightClickAt(card.X+card.W/2, card.Y+card.H/2)
+		frames(tt, 30)
+		if err := tt.Click("New chat"); err != nil {
+			t.Fatalf("%v: %q", err, tt.Texts())
+		}
+		frames(tt, 30)
+	}
+	creates := func() (n int) {
+		for _, c := range f.log() {
+			if strings.HasPrefix(c, "create ") {
+				n++
+			}
+		}
+		return n
+	}
+
+	// "main" has messages and a title: a new one.
+	newChat()
+	if creates() != 1 || a.sb.pers.id != "new1" || a.current != "new1" {
+		t.Fatalf("calls %q main %q current %q, want new1 made and opened", f.log(), a.sb.pers.id, a.current)
+	}
+	// new1 is untouched: New chat again stays on it.
+	a.navigate("old")
+	frames(tt, 10)
+	newChat()
+	if creates() != 1 || a.sb.pers.id != "new1" || a.current != "new1" {
+		t.Fatalf("calls %q main %q current %q, want new1 reopened, nothing made", f.log(), a.sb.pers.id, a.current)
+	}
+
+	// Not loaded here (another device made it): asked, and reused too.
+	f.mu.Lock()
+	f.titles["phone"] = api.NewThreadTitle
+	f.mu.Unlock()
+	a.threads = append(a.threads, api.Thread{ID: "phone", Title: api.NewThreadTitle, UpdatedAt: time.Now().UTC().Format(time.RFC3339)})
+	delete(a.states, "phone")
+	a.persMainSet("phone", nil)
+	a.navigate("old")
+	frames(tt, 10)
+	delete(a.states, "phone")
+	a.persNewMain(false)
+	frames(tt, 30)
+	if creates() != 1 || a.sb.pers.id != "phone" || a.current != "phone" {
+		t.Fatalf("calls %q main %q current %q, want phone reopened", f.log(), a.sb.pers.id, a.current)
+	}
+
+	// Used: New chat makes another.
+	f.mu.Lock()
+	f.used["phone"] = true
+	f.mu.Unlock()
+	a.navigate("old")
+	frames(tt, 10)
+	delete(a.states, "phone")
+	a.persNewMain(false)
+	frames(tt, 30)
+	if creates() != 2 || a.sb.pers.id != "new2" || a.current != "new2" {
+		t.Fatalf("calls %q main %q current %q, want new2", f.log(), a.sb.pers.id, a.current)
 	}
 }

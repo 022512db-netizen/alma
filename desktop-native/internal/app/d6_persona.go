@@ -3,6 +3,7 @@ package app
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -195,9 +196,43 @@ func (a *App) persNewMain(fromSettings bool) {
 	if client == nil || a.sb.pers.busy {
 		return
 	}
+	old := a.sb.pers.id
+	if a.persMainUnused(old) {
+		// Hers is still a New Chat with nothing in it: that is the new
+		// conversation; another would only leave an empty "New Chat" in
+		// Past conversations and the sidebar (Discord: Lifesign).
+		if fromSettings {
+			a.closeSettings()
+		}
+		if a.current != old {
+			a.navigate(old)
+		}
+		if fromSettings {
+			a.menusShowWindow()
+		}
+		return
+	}
 	a.sb.pers.busy = true
-	model := a.pickModelFor(a.sb.pers.id)
+	model := a.pickModelFor(old)
+	ts0 := a.states[old]
+	probe := old != "" && (ts0 == nil || ts0.data == nil) // not loaded here yet: asked below
 	go func() {
+		if probe {
+			if t, err := client.Thread(a.ctx, old); err == nil && t != nil && len(t.Messages) == 0 &&
+				t.Title == api.NewThreadTitle && !t.IsFavorited {
+				a.update(func() {
+					a.sb.pers.busy = false
+					if fromSettings {
+						a.closeSettings()
+					}
+					a.navigate(old)
+					if fromSettings {
+						a.menusShowWindow()
+					}
+				})
+				return
+			}
+		}
 		body := map[string]any{"title": api.NewThreadTitle}
 		if model != "" {
 			body["model"] = model
@@ -228,6 +263,27 @@ func (a *App) persNewMain(fromSettings bool) {
 			}
 		})
 	}()
+}
+
+// persMainUnused is whether Alma's conversation id is a New Chat that was
+// never used: loaded, no messages, nothing typed or in flight, title and
+// star untouched.
+func (a *App) persMainUnused(id string) bool {
+	if id == "" {
+		return false
+	}
+	ts := a.states[id]
+	if ts == nil || ts.data == nil || len(ts.data.Messages) > 0 || ts.fetching > 0 {
+		return false
+	}
+	if a.generating[id] || a.sbHasDraft(id) || strings.TrimSpace(a.draft[id]) != "" {
+		return false
+	}
+	if len(a.cmp.atts[id]) > 0 || len(a.cmp.queue[id]) > 0 || a.cmp.held[id] != "" {
+		return false
+	}
+	t := a.threadByID(id)
+	return t != nil && !t.IsFavorited && t.Title == api.NewThreadTitle
 }
 
 // d6PastList is the Past conversations rows under the main one: the
