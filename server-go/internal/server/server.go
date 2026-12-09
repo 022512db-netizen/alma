@@ -1692,7 +1692,7 @@ func New(cfg Config) *Server {
 		GenSmallText: func(ctx context.Context, system, prompt, model string) (string, bool, bool) {
 			return genSmallText(ctx, crReads.Gen, s.DB, system, prompt, model, "[Personal] triage model failed")
 		}, IdleHerdrChats: s.personalHerdrChatsIdle, // G22
-		GoHerdrAvailable: s.herdrGoAvailable, GoHerdrChats: s.herdrGoChats} // G143
+		GoHerdrAvailable: s.herdrGoCoding, GoHerdrChats: s.herdrGoChats} // G143
 	s.Personal = &personal.Service{Node: personalHost, Idle: s.personalIdle} // G22
 	// G38a: the agent Go attaches at a lazy boot (g38_personal.go).
 	personalHost.Pending, personalHost.Idle = s.Personal.Pending, s.nodeIdle

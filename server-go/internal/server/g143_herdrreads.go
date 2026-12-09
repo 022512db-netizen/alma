@@ -10,6 +10,7 @@ package server
 import (
 	"context"
 	"log"
+	"strings"
 
 	"github.com/yetone/alma/server-go/internal/herdr"
 )
@@ -30,6 +31,39 @@ func (s *Server) herdrGoAvailable(ctx context.Context) (available, ok bool) {
 	}
 	// A core that failed to start last time: the work is done here instead.
 	return herdrSetupReady(rt.Setup), true
+}
+
+// herdrGoCoding is the personal host's herdrAvailable (server.ts):
+// codingGoesToHerdr(herdrAvailable, the herdr skill turned off in Settings
+// → Skills, Settings → Coding Agent set to Built-in), where herdr runs on
+// Go; ok is false where it does not.
+func (s *Server) herdrGoCoding(ctx context.Context) (coding, ok bool) {
+	if s.herdrRT == nil {
+		return false, false
+	}
+	if s.herdrSkillOff(ctx) || !storedSettingOn(ctx, s.DB(), builtinCoderNotChosen) {
+		return false, true
+	}
+	return s.herdrGoAvailable(ctx)
+}
+
+// herdrSkillOff is skillsManager.isTurnedOff('herdr'): the first skill
+// named herdr, case aside, is off. A skill list Go can't load says nothing
+// is off, as Node's before its skills are loaded.
+func (s *Server) herdrSkillOff(ctx context.Context) bool {
+	if s.Skills == nil {
+		return false
+	}
+	all, _, err := s.Skills.Cache(ctx)
+	if err != nil {
+		return false
+	}
+	for _, sk := range all {
+		if n, _ := sk.Val("name").(string); strings.ToLower(n) == "herdr" {
+			return sk.Val("enabled") != true
+		}
+	}
+	return false
 }
 
 // herdrSetupReady is !!setup?.binary() && !setup.state().error.

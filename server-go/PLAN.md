@@ -23989,7 +23989,10 @@ herdr, and the running-tasks list stayed empty. NodeHost gets
 GoHerdrAvailable and GoHerdrChats; the server answers them from its
 runtime (g143_herdrreads.go): Use Herdr off is no, then the hub online, or
 Herdr Core installed with no failed start; the chats are rt.Followed().
-Without the runtime they ask Node, as before.
+Without the runtime they ask Node, as before. The personal host's answer
+is server.ts's codingGoesToHerdr: also no with the herdr skill turned off
+in Settings → Skills (skillsManager.isTurnedOff, from skills.Service's
+cache) or Settings → Coding Agent set to Built-in (herdrGoCoding).
 
 Next: Node's synchronous readers with herdr on Go (the herdr and board
 offer gates, herdrWorkingAgents for the self-updater, boardHerdrHost with

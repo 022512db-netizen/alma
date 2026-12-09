@@ -13,7 +13,17 @@ import (
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/personal"
 	"github.com/yetone/alma/server-go/internal/routetest"
+	"github.com/yetone/alma/server-go/internal/skills"
 )
+
+// g143Skills is the skills' Node bridge: the bundled skills' folder.
+type g143Skills struct{ dir string }
+
+func (g g143Skills) SkillsEnv(context.Context) (string, error) { return g.dir, nil }
+func (g g143Skills) SkillsRemoteScan(context.Context, string, string) ([]any, error) {
+	return nil, nil
+}
+func (g g143Skills) SkillsEffect(context.Context, *jsonx.Object) error { return nil }
 
 // g143Setup is Herdr Core's setup: its binary and the last start's error.
 type g143Setup struct{ bin, err string }
@@ -36,6 +46,7 @@ func g143Obj(t *testing.T, s string) *jsonx.Object {
 // available and which chats it follows; Node's service is not running.
 func TestG143HerdrReads(t *testing.T) {
 	db := routetest.DB(t, crystalReadsSchema)
+	mustExec(t, db, `CREATE TABLE app_settings (id TEXT PRIMARY KEY, settings_data TEXT NOT NULL)`)
 	s := &Server{db: db}
 	var mu sync.Mutex
 	var ops []string
@@ -47,7 +58,7 @@ func TestG143HerdrReads(t *testing.T) {
 			return []any{"node"}, nil
 		}
 		return false, nil
-	}, GoHerdrAvailable: s.herdrGoAvailable, GoHerdrChats: s.herdrGoChats}
+	}, GoHerdrAvailable: s.herdrGoCoding, GoHerdrChats: s.herdrGoChats}
 	asked := func() string {
 		mu.Lock()
 		defer mu.Unlock()
@@ -137,10 +148,52 @@ func TestG143HerdrReads(t *testing.T) {
 		t.Fatal("online, not available")
 	}
 	// Settings → General → Use Herdr off.
-	mustExec(t, db, `CREATE TABLE app_settings (id TEXT PRIMARY KEY, settings_data TEXT NOT NULL)`)
-	mustExec(t, db, `INSERT INTO app_settings (id, settings_data) VALUES ('default', ?)`, `{"general":{"herdrEnabled":false}}`)
+	setting := func(v string) {
+		mustExec(t, db, `INSERT OR REPLACE INTO app_settings (id, settings_data) VALUES ('default', ?)`, v)
+	}
+	setting(`{"general":{"herdrEnabled":false}}`)
 	if h.HerdrAvailable(ctx) {
 		t.Fatal("available with Use Herdr off")
+	}
+	if a, _ := s.herdrGoAvailable(ctx); a {
+		t.Fatal("available with Use Herdr off")
+	}
+	// Settings → Coding Agent set to Built-in: herdr is there, but coding
+	// is done here (and the herdr skill is not offered).
+	setting(`{"general":{"herdrEnabled":true},"chat":{"coderAgentProviderId":"__builtin__"}}`)
+	if a, _ := s.herdrGoAvailable(ctx); !a {
+		t.Fatal("herdr not available")
+	}
+	if h.HerdrAvailable(ctx) {
+		t.Fatal("coding to herdr with the built-in coder chosen")
+	}
+	setting(`{"chat":{"coderAgentProviderId":"claude-code"}}`)
+	if !h.HerdrAvailable(ctx) {
+		t.Fatal("not coding to herdr")
+	}
+	// Settings → Skills: the herdr skill turned off.
+	home, bundled := t.TempDir(), t.TempDir()
+	os.MkdirAll(filepath.Join(bundled, "herdr"), 0o755)
+	os.WriteFile(filepath.Join(bundled, "herdr", "SKILL.md"), []byte("---\nname: Herdr\ndescription: coding agents in herdr\n---\nUse herdr.\n"), 0o644)
+	mustExec(t, db, `CREATE TABLE skills (id TEXT PRIMARY KEY, path TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, sort_order INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL)`)
+	newSkills := func() *skills.Service {
+		return &skills.Service{DB: s.DB, Bridge: g143Skills{bundled}, Home: func() (string, error) { return home, nil }}
+	}
+	s.Skills = newSkills()
+	all, _, err := s.Skills.Cache(ctx)
+	if err != nil || len(all) != 1 || all[0].Val("enabled") != true {
+		t.Fatal(all, err)
+	}
+	if !h.HerdrAvailable(ctx) {
+		t.Fatal("not coding to herdr with the skill on")
+	}
+	mustExec(t, db, `INSERT INTO skills (id, path, enabled, sort_order, updated_at) VALUES (?, ?, 0, 0, ?)`, all[0].Val("id"), all[0].Val("path"), crTS)
+	s.Skills = newSkills()
+	if h.HerdrAvailable(ctx) {
+		t.Fatal("coding to herdr with its skill off")
+	}
+	if a, _ := s.herdrGoAvailable(ctx); !a {
+		t.Fatal("herdr not available")
 	}
 	if len(asked()) != n {
 		t.Fatal("asked Node:", asked()[n:])
@@ -160,6 +213,21 @@ func TestG143HerdrReadsNodeSource(t *testing.T) {
 	} {
 		if !strings.Contains(string(src), want) {
 			t.Fatalf("index.ts lost %q", want)
+		}
+	}
+	for file, wants := range map[string][]string{
+		"personal/policy.ts":      {"return !herdrSkillOff() && !builtinCoderChosen() && herdrAnswers();"},
+		"server.ts":               {"codingGoesToHerdr(\n                    herdrAvailable,\n                    () => skillsManager.isTurnedOff('herdr'),\n                    () => builtinCoderChosen(this.coderAgentSelection())"},
+		"skills/skillsManager.ts": {"return !!skill && !skill.enabled;", "return Array.from(this.skills.values()).find(s => s.name.toLowerCase() === normalizedName);"},
+	} {
+		src, err := os.ReadFile(filepath.Join("..", "..", "..", "electron", file))
+		if err != nil {
+			t.Skip(err)
+		}
+		for _, want := range wants {
+			if !strings.Contains(string(src), want) {
+				t.Fatalf("%s lost %q", file, want)
+			}
 		}
 	}
 }
