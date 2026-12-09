@@ -25,6 +25,7 @@ vi.mock('./headless/electron-shim', () => ({
 vi.mock('./iab-rtc-bridge', () => ({
     iabRtcBridge: {
         available: false,
+        whenAvailable: async () => false,
         videoCodecs: ['video/H264'],
         motion: false,
         virtualDisplays: false,

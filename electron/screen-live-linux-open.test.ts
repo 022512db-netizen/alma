@@ -55,6 +55,7 @@ vi.mock('./screen-linux', async importActual => ({
 vi.mock('./iab-rtc-bridge', () => ({
     iabRtcBridge: {
         available: false,
+        whenAvailable: async () => false,
         videoCodecs: [],
         motion: false,
         virtualDisplays: false,

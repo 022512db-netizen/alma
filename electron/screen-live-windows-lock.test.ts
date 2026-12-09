@@ -86,6 +86,7 @@ vi.mock('./iab-rtc-bridge', () => ({
         get available() {
             return h.state.rtc;
         },
+        whenAvailable: async () => h.state.rtc,
         videoCodecs: ['video/H264'],
         motion: false,
         virtualDisplays: false,

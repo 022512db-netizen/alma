@@ -206,6 +206,20 @@ export async function findLinuxSession(env: Env, probe: SessionProbe, native?: R
     return null;
 }
 
+/**
+ * The Wayland session an Xwayland DISPLAY belongs to: what to add to `env`
+ * (WAYLAND_DISPLAY, and the runtime dir and session bus where missing) so
+ * the screen is opened through the compositor rather than Xwayland's root,
+ * which is black but for X windows. Null when this user runs no compositor.
+ */
+export function waylandBesideXwayland(env: Env, probe: SessionProbe = hostSessionProbe()): Record<string, string> | null {
+    if (env.WAYLAND_DISPLAY) return null;
+    const runtime = runtimeDir(env, probe);
+    const wl = waylandSocket(runtime, probe);
+    if (!wl) return null;
+    return complete(env, probe, runtime, 'wayland', wl, {});
+}
+
 /** This machine, as findLinuxSession sees it. */
 export function hostSessionProbe(): SessionProbe {
     const uid = process.getuid?.() ?? -1;

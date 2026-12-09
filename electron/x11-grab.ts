@@ -120,6 +120,9 @@ export interface XScreen {
 }
 
 export interface XSetup {
+    /** Who made the server and its release ("The X.Org Foundation", 12101011). */
+    vendor: string;
+    release: number;
     imageByteOrder: 'LE' | 'BE';
     /** Bits per pixel and scanline padding (bits) per depth, as ZPixmap lays pixels out. */
     formats: Map<number, { bpp: number; pad: number }>;
@@ -134,11 +137,13 @@ export function parseSetupReply(b: Buffer): XSetup {
         const reason = status === 0 ? b.toString('latin1', 8, 8 + b[1]) : b.toString('latin1', 8).replace(/\0+$/, '');
         throw new Error(reason.trim() || (status === 2 ? 'the X server asks for more authentication' : 'the X server refused the connection'));
     }
+    const release = b.readUInt32LE(8);
     const vendorLen = b.readUInt16LE(24);
     const maxRequestLength = b.readUInt16LE(26);
     const nScreens = b[28];
     const nFormats = b[29];
     const imageByteOrder = b[30] === 0 ? 'LE' : 'BE';
+    const vendor = b.toString('latin1', 40, 40 + vendorLen).replace(/\0+$/, '');
     let at = 40 + vendorLen + pad4(vendorLen);
     const formats = new Map<number, { bpp: number; pad: number }>();
     for (let i = 0; i < nFormats; i++, at += 8) formats.set(b[at], { bpp: b[at + 1], pad: b[at + 2] });
@@ -163,7 +168,7 @@ export function parseSetupReply(b: Buffer): XSetup {
         }
         screens.push({ root, width, height, rootDepth, rootVisual });
     }
-    return { imageByteOrder, formats, screens, maxRequestLength };
+    return { vendor, release, imageByteOrder, formats, screens, maxRequestLength };
 }
 
 /** GetImage (opcode 73) of a rectangle of `drawable`, ZPixmap, all planes. */
@@ -356,6 +361,22 @@ export function downscaleRgba(src: Buffer, sw: number, sh: number, w: number, h:
     return out;
 }
 
+/** The brightest a channel may be in a picture taken as black. */
+const BLACK_LEVEL = 16;
+
+/**
+ * Whether RGBA pixels are all black, not one of them lit. What X hands out
+ * for a desktop it doesn't hold itself: Xwayland's root under a Wayland
+ * compositor, a GPU compositor's output that never reaches the root. A
+ * real desktop, even a dark one, has text and icons somewhere.
+ */
+export function rgbaIsBlack(rgba: Buffer): boolean {
+    for (let i = 0; i < rgba.length; i += 4) {
+        if (rgba[i] > BLACK_LEVEL || rgba[i + 1] > BLACK_LEVEL || rgba[i + 2] > BLACK_LEVEL) return false;
+    }
+    return true;
+}
+
 /** About this many bytes of pixels per GetImage, so no one reply is huge. */
 const STRIP_BYTES = 4 * 1024 * 1024;
 const CONNECT_TIMEOUT_MS = 5_000;
@@ -372,12 +393,16 @@ export interface X11Grabber {
     readonly width: number;
     readonly height: number;
     readonly closed: boolean;
+    /** The server is Xwayland: its root shows only X windows, black around them. */
+    readonly xwayland: boolean;
+    /** The server and its pixels, for the log ("The X.Org Foundation 12101011, 1920x1080, depth 24 …"). */
+    describe(): string;
     /** The active monitors (RandR 1.5); empty where the server can't say. */
     monitors(): Promise<XMonitor[]>;
     /** A rectangle of the root window, full size, as RGBA. */
     grab(rect?: Rect): Promise<{ width: number; height: number; rgba: Buffer }>;
-    /** A JPEG (base64) of a rectangle, at most `maxWidth` wide. */
-    shot(args: { maxWidth: number; quality: number; rect?: Rect }): Promise<{ data: string; width: number; height: number }>;
+    /** A JPEG (base64) of a rectangle, at most `maxWidth` wide; `black` when not one pixel of it was lit. */
+    shot(args: { maxWidth: number; quality: number; rect?: Rect }): Promise<{ data: string; width: number; height: number; black: boolean }>;
     close(): void;
 }
 
@@ -458,6 +483,7 @@ class Connection implements X11Grabber {
     width = 0;
     height = 0;
     closed = false;
+    xwayland = false;
     private chunks: Buffer[] = [];
     private avail = 0;
     private setup: XSetup | null = null;
@@ -502,7 +528,23 @@ class Connection implements X11Grabber {
         this.screen = screen;
         this.width = screen.width;
         this.height = screen.height;
+        // Xwayland's root under GNOME/KDE on Wayland is black but for X windows.
+        const xwl = await this.request(queryExtensionRequest('XWAYLAND')).catch(() => null);
+        this.xwayland = !!xwl?.[8];
         return this;
+    }
+
+    describe(): string {
+        const setup = this.setup!;
+        const s = this.screen;
+        const fmt = setup.formats.get(s.rootDepth);
+        const v = s.rootVisual;
+        const hex = (n: number | undefined) => (n ?? 0).toString(16);
+        return (
+            `${setup.vendor || 'unknown vendor'} ${setup.release}${this.xwayland ? ' (Xwayland)' : ''}, ${s.width}x${s.height}, depth ${s.rootDepth}` +
+            (fmt ? `, ${fmt.bpp} bpp ${setup.imageByteOrder}` : '') +
+            `, masks ${hex(v?.redMask)}/${hex(v?.greenMask)}/${hex(v?.blueMask)}`
+        );
     }
 
     close(): void {
@@ -666,13 +708,14 @@ class Connection implements X11Grabber {
         return { width, height, rgba };
     }
 
-    async shot(args: { maxWidth: number; quality: number; rect?: Rect }): Promise<{ data: string; width: number; height: number }> {
+    async shot(args: { maxWidth: number; quality: number; rect?: Rect }): Promise<{ data: string; width: number; height: number; black: boolean }> {
         const img = await this.grab(args.rect);
+        const black = rgbaIsBlack(img.rgba);
         const width = Math.max(1, Math.min(img.width, Math.round(args.maxWidth)));
         const height = Math.max(1, Math.round((img.height * width) / img.width));
         const rgba = downscaleRgba(img.rgba, img.width, img.height, width, height);
         const q = Math.round(Math.max(0.05, Math.min(1, args.quality)) * 100);
         const encoded = jpeg.encode({ data: rgba, width, height }, q);
-        return { data: Buffer.from(encoded.data).toString('base64'), width, height };
+        return { data: Buffer.from(encoded.data).toString('base64'), width, height, black };
     }
 }

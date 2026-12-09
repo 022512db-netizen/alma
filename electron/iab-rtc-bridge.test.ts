@@ -151,3 +151,39 @@ describe('bridgeCanvasOptions', () => {
         expect(bridgeCanvasOptions('win32')).toEqual({ alpha: false, desynchronized: true });
     });
 });
+
+// alma-server has no Chromium: the shim's window never loads, so a session
+// that waits for it fails 15 s later with "bridge did not come up in time",
+// which the phone showed over its picture (X: @shenggxhz). Headless, only
+// the native app's bridge makes video available.
+describe('alma-server without the native app', () => {
+    it('has no bridge until the native app says it is ready, and says so when it does', async () => {
+        const was = process.env.ALMA_HEADLESS;
+        process.env.ALMA_HEADLESS = '1';
+        try {
+            iabRtcBridge.configure(23001);
+            const old = new FakeHostSocket();
+            iabRtcBridge.attachNativeHost(old as unknown as WebSocket);
+            old.bridge({ t: 'ready', codecs: [] });
+            old.readyState = 3;
+            old.emit('close');
+            expect(iabRtcBridge.available).toBe(false);
+            await expect(iabRtcBridge.whenAvailable(20)).resolves.toBe(false);
+            const waiting = iabRtcBridge.whenAvailable(60_000);
+            const host = new FakeHostSocket();
+            iabRtcBridge.attachNativeHost(host as unknown as WebSocket);
+            host.bridge({ t: 'ready', codecs: ['video/H264'] });
+            await expect(waiting).resolves.toBe(true);
+            expect(iabRtcBridge.available).toBe(true);
+            host.readyState = 3;
+            host.emit('close');
+            expect(iabRtcBridge.available).toBe(false);
+            // The Electron app hosts the bridge page itself.
+            delete process.env.ALMA_HEADLESS;
+            expect(iabRtcBridge.available).toBe(true);
+        } finally {
+            if (was === undefined) delete process.env.ALMA_HEADLESS;
+            else process.env.ALMA_HEADLESS = was;
+        }
+    });
+});

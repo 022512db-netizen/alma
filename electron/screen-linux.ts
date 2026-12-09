@@ -20,7 +20,7 @@ import type { RemoteInputArgs } from './tools/computerUseManager';
 import type { IabFrame } from './tools/iabManager';
 import { buttonCode, playPointer } from './screen-click';
 import { openPortalScreen, type PortalOptions, type PortalScreen } from './screen-portal';
-import { adoptLinuxSession, noSessionMessage, type SessionProbe } from './screen-linux-session';
+import { adoptLinuxSession, noSessionMessage, waylandBesideXwayland, type SessionProbe } from './screen-linux-session';
 import { hasNativeHost, nativeHostSession, nativeScreenShot, waitForNativeHost } from './window-capture-native-host';
 import { openX11Grabber, type X11Grabber, type XMonitor } from './x11-grab';
 import { connectVirtualPointer, waylandGlobals, type VirtualPointer } from './wayland-pointer';
@@ -741,7 +741,19 @@ export async function openLinuxScreen(opts: PortalOptions & { sessionProbe?: Ses
         // (desktop-native sl_x11screen.go), drawing the pointer only when asked.
         // Without the app (alma-server on its own, X: @shenggxhz) the server
         // grabs the display itself.
-        if (!hasNativeHost() && !(await waitForNativeHost(NATIVE_HOST_GRACE_MS))) return openX11Screen();
+        if (!hasNativeHost() && !(await waitForNativeHost(NATIVE_HOST_GRACE_MS))) {
+            const x = await openX11Screen();
+            if (!('xwayland' in x)) return x;
+            // DISPLAY is Xwayland (a Wayland desktop, the server started with
+            // DISPLAY set): its root is black but for X apps, so the screen
+            // comes from the compositor, through the portal, when this user's
+            // Wayland session can be found.
+            const wl = waylandBesideXwayland(process.env, opts.sessionProbe);
+            if (!wl) return { problem: x.problem };
+            for (const [k, v] of Object.entries(wl)) if (k === 'WAYLAND_DISPLAY' || !process.env[k]) process.env[k] = v;
+            console.log(`[screen] DISPLAY=${process.env.DISPLAY} is Xwayland; using the Wayland session instead: WAYLAND_DISPLAY=${wl.WAYLAND_DISPLAY}`);
+            return openLinuxScreen(opts);
+        }
         return {
             shot: ({ maxWidth, quality, displayId, cursor }) => nativeScreenShot({ maxWidth, quality, displayId, cursor: cursor !== false }),
             input,
@@ -784,13 +796,24 @@ export function x11Displays(monitors: XMonitor[], root: { width: number; height:
  */
 export async function openX11Screen(
     open: () => Promise<X11Grabber> = openX11Grabber,
-    isLocked: () => Promise<boolean> = cachedCheck(linuxSessionLocked)
-): Promise<LinuxScreen | { problem: string }> {
+    isLocked: () => Promise<boolean> = cachedCheck(linuxSessionLocked),
+    now = Date.now
+): Promise<LinuxScreen | { problem: string; xwayland?: true }> {
     let x: X11Grabber;
+    const shown = process.env.DISPLAY ?? '';
     try {
         x = await open();
     } catch (e) {
-        return { problem: `Can't capture the X display ${process.env.DISPLAY ?? ''}: ${e instanceof Error ? e.message : String(e)}` };
+        const problem = `Can't capture the X display ${shown}: ${e instanceof Error ? e.message : String(e)}`;
+        console.warn(`[screen] ${problem}`);
+        return { problem };
+    }
+    console.log(`[screen] grabbing X display ${shown} directly: ${x.describe()}`);
+    if (x.xwayland) {
+        x.close();
+        const problem = xwaylandMessage(shown);
+        console.warn(`[screen] ${problem}`);
+        return { problem, xwayland: true };
     }
     let current = x;
     let opening: Promise<X11Grabber> | null = null;
@@ -819,12 +842,26 @@ export async function openX11Screen(
         const d = pick(displayId);
         return { d: { bounds: { x: d.x, y: d.y, width: d.width, height: d.height }, scaleFactor: 1 } };
     };
+    let wokeAt = -Infinity;
+    const wake = () => {
+        void xdotool(['key', 'shift']).catch(() => undefined);
+    };
     const base: PortalScreen = {
         shot: async ({ maxWidth, quality, displayId }) => {
             const g = await grabber();
             const d = pick(displayId);
-            const frame = await g.shot({ maxWidth, quality, rect: { x: d.x, y: d.y, width: d.width, height: d.height } });
+            const { black, ...frame } = await g.shot({ maxWidth, quality, rect: { x: d.x, y: d.y, width: d.width, height: d.height } });
             if (g.width !== listedFor.width || g.height !== listedFor.height) await refresh().catch(() => undefined);
+            // Never a black picture the phone would show as if it were the
+            // screen: the display is woken (it may be blanked) and the phone
+            // told why, until a lit picture comes.
+            if (black) {
+                if (now() - wokeAt >= LOCK_WAKE_MS) {
+                    wokeAt = now();
+                    wake();
+                }
+                throw Object.assign(new Error(x11BlackMessage(shown)), { code: 'black' });
+            }
             return frame;
         },
         input: createLinuxInput(place),
@@ -834,11 +871,25 @@ export async function openX11Screen(
             current.close();
         },
         // A Shift tap wakes the display and brings up the password field, typing nothing.
-        wake: () => {
-            void xdotool(['key', 'shift']).catch(() => undefined);
-        },
+        wake,
     };
     return { ...withLockCheck(base, isLocked), honorsCursor: true };
+}
+
+/** Why an Xwayland DISPLAY can't be shown (and no Wayland session was found to use instead). */
+export function xwaylandMessage(display: string): string {
+    return (
+        `The X display ${display} is Xwayland, which holds only X apps on a black background, not the Wayland desktop. ` +
+        'Start alma-server from inside the desktop session (with WAYLAND_DISPLAY set) so it can share the screen through the desktop, or sign in with an Xorg session'
+    );
+}
+
+/** What the phone is told while the X display gives only black. */
+export function x11BlackMessage(display: string): string {
+    return (
+        `The X display ${display} gives only a black picture. Alma pressed Shift in case the screen is blanked; ` +
+        'if it stays black, the desktop is drawn where X screen capture can\'t read it: sign in with a Wayland session and start alma-server from inside it to share the screen through the desktop'
+    );
 }
 
 /** What the phone is told while the session sits behind its lock screen. */

@@ -585,8 +585,30 @@ class IabRtcBridgeHost {
         return bridgeHtml(`ws://127.0.0.1:${this.port}/ws/iab-rtc-bridge?token=${this.token}`);
     }
 
+    /**
+     * Whether a session can be made now. Headless (alma-server) there is no
+     * Chromium to host the bridge page (the shim's window never loads), so
+     * only the native app's bridge counts: without it a session would wait
+     * BRIDGE_OPEN_TIMEOUT_MS and fail with "bridge did not come up in time",
+     * an error the phone showed over the screen (X: @shenggxhz).
+     */
     get available(): boolean {
-        return this.port > 0;
+        if (this.port <= 0) return false;
+        return process.env.ALMA_HEADLESS === '1' ? this.nativeReady : true;
+    }
+
+    /** Resolves true as soon as `available` is, or with `available` after `ms` (the native app's bridge may be about to say it is ready). */
+    whenAvailable(ms: number): Promise<boolean> {
+        if (this.available || this.port <= 0) return Promise.resolve(this.available);
+        return new Promise(resolve => {
+            const done = () => {
+                clearTimeout(timer);
+                this.availableWaiters.delete(done);
+                resolve(this.available);
+            };
+            const timer = setTimeout(done, ms);
+            this.availableWaiters.add(done);
+        });
     }
 
     /** Video codecs the bridge reported (empty until a bridge has come up). */
@@ -624,6 +646,7 @@ class IabRtcBridgeHost {
                 this.nativeMotion = m.motion === true;
                 this.nativeVirtualDisplay = m.virtualDisplay === true;
                 if (this.nativeVirtualDisplay) for (const fn of [...this.vdBackListeners]) fn();
+                for (const fn of [...this.availableWaiters]) fn();
                 return;
             }
             if (this.native !== ws) return;
@@ -798,6 +821,7 @@ class IabRtcBridgeHost {
 
     private vdGoneListeners = new Set<() => void>();
     private vdBackListeners = new Set<() => void>();
+    private availableWaiters = new Set<() => void>();
 
     /**
      * `gone` runs when the native app's socket closes (its displays went

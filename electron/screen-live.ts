@@ -231,6 +231,8 @@ const PULSE_MS = 1_000;
  * the viewer start a new one (the JPEG carries the picture meanwhile).
  */
 const RTC_STATS_STALE_MS = 8_000;
+/** How long a video request waits for the native app's bridge before the phone is told there is no video. */
+const RTC_BRIDGE_WAIT_MS = 3_000;
 /** A summary line in the log this often while a viewer watches. */
 const SUMMARY_LOG_MS = 30_000;
 /** Log the phone's input instead of posting it (testing against a live desktop). */
@@ -561,6 +563,8 @@ export function captureErrorFor(e: unknown): { message: string; code?: string; r
     // Windows behind its lock screen (the native app's NativeScreenError):
     // its own words, which say to unlock it at the computer (Discord: sukkk).
     if ((e as { code?: unknown } | null)?.code === 'locked') return { message: raw, code: 'locked' };
+    // Linux: the X display gives only black (screen-linux.ts openX11Screen), in its own words.
+    if ((e as { code?: unknown } | null)?.code === 'black') return { message: raw, code: 'black' };
     if (e instanceof ComputerUseError) {
         const retryable = e.retryable;
         switch (e.code) {
@@ -2014,11 +2018,14 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
      */
     const startRtc = async (relayOnly: boolean, audio = false, hevc444 = false) => {
         stopRtc('closed');
-        if (!iabRtcBridge.available) {
-            send({ type: 'rtc', state: 'unavailable' });
+        const generation = rtcGeneration;
+        // No video bridge (alma-server on its own): the phone keeps the
+        // pictures it gets over this socket, told plainly there is no video.
+        if (!iabRtcBridge.available && !(await iabRtcBridge.whenAvailable(RTC_BRIDGE_WAIT_MS))) {
+            if (!closed && generation === rtcGeneration) send({ type: 'rtc', state: 'unavailable' });
             return;
         }
-        const generation = rtcGeneration;
+        if (closed || generation !== rtcGeneration) return;
         let iceServers: RtcIceServer[] = FALLBACK_ICE_SERVERS;
         try {
             const fetched = options.iceServers ? await options.iceServers() : [];
@@ -2161,6 +2168,8 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
             applyCursorPlan();
             if (latestFrame && !rtcNative) session.sendFrame(latestFrame);
         } catch (e) {
+            // A newer attempt (or the phone's stop) has taken over: this one's failure is nobody's news.
+            if (closed || generation !== rtcGeneration) return;
             send({ type: 'rtc', state: 'failed' });
             send({ type: 'error', message: e instanceof Error ? e.message : String(e) });
         }
