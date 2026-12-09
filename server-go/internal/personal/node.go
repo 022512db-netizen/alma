@@ -79,6 +79,8 @@ type NodeHost struct {
 	GoRecentUserText func(ctx context.Context, threadID string) (text string, ok bool)
 	// G171: pushPhone through Go's push sender; false asks Node.
 	GoPushPhone func(ctx context.Context, threadID, title, body string) bool
+	// G172: costOf priced in Go; ok false asks Node.
+	GoCostOf func(ctx context.Context, model string, usage any) (float64, bool)
 
 	last atomic.Pointer[jsonx.Object] // the latest snapshot StateChanged was given
 }
@@ -251,6 +253,11 @@ func (h *NodeHost) PushPhone(ctx context.Context, threadID, title, body string) 
 }
 
 func (h *NodeHost) CostOf(ctx context.Context, model string, usage any) float64 {
+	if h.GoCostOf != nil {
+		if f, ok := h.GoCostOf(ctx, model, usage); ok {
+			return f
+		}
+	}
 	f, _ := h.quick(ctx, "costOf", "model", model, "usage", usage).(float64)
 	return f
 }

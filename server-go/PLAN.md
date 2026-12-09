@@ -24438,8 +24438,9 @@ server whose token was about to run out woke Node at launch
   normalizeReplyTo rewrites, a thread whose column says generating, a
   failed transaction) still goes to Node.
 - Kill switch: ALMA_NODE_PERSONAL_NOTICES=1.
-- Left: createThread and costOf in Go. (repeatOf: G168. replyTarget,
-  recentUserText: G169. recentThreads: G170. pushPhone: G171.)
+- Left: createThread in Go. (repeatOf: G168. replyTarget,
+  recentUserText: G169. recentThreads: G170. pushPhone: G171.
+  costOf: G172.)
 
 ## G168: repeatOf in Go
 
@@ -24483,3 +24484,12 @@ server whose token was about to run out woke Node at launch
   do: no phone or someone at the desk sends nothing, else one reply push.
 - Left to Node: no Go sender (ALMA_NODE_MOBILE_PUSH=1), or
   ALMA_NODE_PERSONAL_NOTICES=1.
+
+## G172: costOf in Go
+
+- The personal agent's costOf (a reply's cost, for the day's spend) is
+  priced in Go while Node is idle (server/g172_costof.go): G22's
+  resolveModelPricing over Go's catalog and the providers table, then
+  calculateCost (legion.Cost). Cold catalog: 0 and a load, as Node.
+- Left to Node: Node up, a plugin model, a price or a token count that is
+  not a number, ALMA_NODE_GEN_LAZY_USAGE=1 or ALMA_NODE_PERSONAL_NOTICES=1.
