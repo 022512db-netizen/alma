@@ -590,6 +590,12 @@ rm -rf "$work"
 const windowsHelper = `param([int]$procId, [string]$target, [string]$new, [string]$work, [string]$exe)
 try { Wait-Process -Id $procId -ErrorAction SilentlyContinue } catch {}
 if ((Test-Path (Join-Path $work 'on-quit-only')) -and -not (Test-Path (Join-Path $work 'quit')) -and -not (Test-Path (Join-Path $work 'relaunch'))) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue; exit 0 }
+function Remove-Retry($dir) {
+  for ($i = 0; $i -lt 60 -and (Test-Path -LiteralPath $dir); $i++) {
+    Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
+    if (Test-Path -LiteralPath $dir) { Start-Sleep -Milliseconds 500 }
+  }
+}
 function Move-Retry($from, $to) {
   for ($i = 0; $i -lt 50; $i++) {
     try { Move-Item -LiteralPath $from -Destination $to -ErrorAction Stop; return $true } catch { Start-Sleep -Milliseconds 200 }
@@ -603,7 +609,7 @@ if (-not (Move-Retry $new $target)) {
   exit 1
 }
 if (Test-Path (Join-Path $work 'relaunch')) { Start-Process -FilePath $exe }
-Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
+Remove-Retry $work
 `
 
 func startHelper(c *Config, work, newApp string, pid int) (*exec.Cmd, error) {

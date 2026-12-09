@@ -69,6 +69,7 @@ func pkgNativeUpdater() *nupdate.Updater {
 			log.Printf("updater: %s cannot update itself: %s", c.Target, r)
 		}
 		pkgNative = c3NewUpdater(c) // c3_updater.go: proxy, differential cache
+		go pkgNative.CleanLeftovers() // earlier updates' folders (Discord: tom)
 	})
 	return pkgNative
 }

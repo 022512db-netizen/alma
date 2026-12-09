@@ -300,6 +300,12 @@ var k2Signer = func(path string) (string, bool) {
 const k2NSISHelper = `param([int]$procId, [string]$target, [string]$installer, [string]$work, [string]$exe)
 try { Wait-Process -Id $procId -ErrorAction SilentlyContinue } catch {}
 if ((Test-Path (Join-Path $work 'on-quit-only')) -and -not (Test-Path (Join-Path $work 'quit')) -and -not (Test-Path (Join-Path $work 'relaunch'))) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue; exit 0 }
+function Remove-Retry($dir) {
+  for ($i = 0; $i -lt 60 -and (Test-Path -LiteralPath $dir); $i++) {
+    Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
+    if (Test-Path -LiteralPath $dir) { Start-Sleep -Milliseconds 500 }
+  }
+}
 $code = -1
 try {
   $p = Start-Process -FilePath $installer -ArgumentList "/S /D=$target" -Wait -PassThru -ErrorAction Stop
@@ -312,7 +318,7 @@ if ($code -ne 0) {
   exit 1
 }
 if (Test-Path (Join-Path $work 'relaunch')) { Start-Process -FilePath $exe }
-Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
+Remove-Retry $work
 `
 
 // The AppImage helper: wait for the app to exit, move the new AppImage to
