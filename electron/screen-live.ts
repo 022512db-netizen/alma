@@ -116,6 +116,15 @@ export interface ScreenLiveOptions {
     displayId?: number;
     /** CGWindowID to show alone instead of the whole display (macOS). */
     windowId?: number;
+    /**
+     * "Fit to phone screen" asked with the socket itself (`?fit=WxH`, the
+     * phone's points, as its `phone_display` ask): the display at the
+     * phone's shape is made before the first status and picture, so the
+     * screen opens fitted instead of showing the Mac's own display in black
+     * bars for the 3–5 s the display takes, then jumping. At most
+     * FIT_FIRST_WAIT_MS: past that the Mac's own display shows meanwhile.
+     */
+    fit?: { w: number; h: number };
     /** The viewer acks each frame it draws (`?ack=1`, screen-frame-flow.ts). */
     ack?: boolean;
     /** Send JPEG fallback frames as raw binary WS frames (`?bin=1`), avoiding 33% base64 bloat. */
@@ -128,6 +137,9 @@ export interface ScreenLiveOptions {
      */
     relockWhenPhoneLeaves?: () => boolean;
 }
+
+/** How long a socket opened with `?fit=` waits for the phone's display before showing the Mac's own meanwhile. */
+export const FIT_FIRST_WAIT_MS = 6_000;
 
 /** Binary JPEG frame marker: `[0x01][seq u32 BE][width u16 BE][height u16 BE][jpeg bytes]`. */
 export const SCREEN_BIN_FRAME_MARKER = 0x01;
@@ -615,6 +627,10 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
     let latestFrame: IabFrame | null = null;
     let pumpTimer: NodeJS.Timeout | null = null;
     let pumpBusy = false;
+    // `?fit=`: no status and no picture until the phone's display is made
+    // (or FIT_FIRST_WAIT_MS has gone by).
+    let fitFirst = false;
+    let fitReady: Promise<void> | null = null;
     let captureFailures = 0;
     // The failure the log and the phone last heard of: another one is said
     // too, so the first (say, before the screen was open) never hides the
@@ -784,6 +800,8 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
         if (windowId === undefined || windowInfo !== null || locked) sendStatus();
     });
     const sendStatus = (extra: Record<string, unknown> = {}) => {
+        // `?fit=`: the first status is of the phone's display (begin sends it).
+        if (fitFirst) return;
         const win = windowMode() ? windowInfo : null;
         const shown = win ? displayInfo(win.displayId) : display;
         send({
@@ -1066,7 +1084,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
     };
 
     const tick = async () => {
-        if (closed || pumpBusy) return;
+        if (closed || pumpBusy || fitFirst) return;
         // Linux and Windows capture through the desktop's own screen, never
         // the Mac's computer-use helper: until it is open (a phone's first
         // messages schedule the pump at once) there is nothing to grab, and
@@ -2052,6 +2070,8 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
         } catch (e) {
             console.warn('[screen-live] ICE servers unavailable, STUN only:', e instanceof Error ? e.message : e);
         }
+        // `?fit=`: the video starts on the phone's display, not the Mac's for a moment.
+        if (fitFirst && fitReady) await fitReady;
         if (closed || generation !== rtcGeneration) return;
         if (relayOnly && !iceServers.some(s => (Array.isArray(s.urls) ? s.urls : [s.urls]).some(u => u.startsWith('turn')))) {
             send({ type: 'rtc', state: 'failed' });
@@ -2281,6 +2301,26 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                     if (isWindowClosed(e)) windowGone();
                 })
                 .finally(() => schedule(0));
+        } else if (options.fit && phoneDisplays.available) {
+            // The display at the phone's shape first: the first status and
+            // picture are of it, or of the Mac's display with why it could
+            // not be made. The video waits for it too (startRtc).
+            fitFirst = true;
+            let fitWait: NodeJS.Timeout | undefined;
+            fitReady = new Promise<void>(resolve => {
+                const begin = () => {
+                    if (!fitFirst) return;
+                    fitFirst = false;
+                    clearTimeout(fitWait);
+                    resolve();
+                    if (closed) return;
+                    sendStatus();
+                    schedule(0);
+                };
+                fitWait = setTimeout(begin, FIT_FIRST_WAIT_MS);
+                fitWait.unref?.();
+                void setPhoneDisplay(options.fit!).finally(begin);
+            });
         } else {
             sendStatus();
             schedule(0);

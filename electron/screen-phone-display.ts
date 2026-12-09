@@ -54,6 +54,12 @@ export function parsePhoneSize(v: unknown): { w: number; h: number } | null {
     return { w: Math.round(w), h: Math.round(h) };
 }
 
+/** `?fit=WxH` on the screen socket (the phone's points), or undefined. */
+export function parseFitParam(v: string | null): { w: number; h: number } | undefined {
+    const m = v ? /^(\d+(?:\.\d+)?)x(\d+(?:\.\d+)?)$/.exec(v) : null;
+    return (m && parsePhoneSize({ w: Number(m[1]), h: Number(m[2]) })) || undefined;
+}
+
 /** How long a disconnected phone's virtual display stays warm so a quick
  *  reconnect (the socket rebuilt, a brief network drop) reuses it without
  *  tearing down and rebuilding a brand-new CGVirtualDisplay (~3–4s).

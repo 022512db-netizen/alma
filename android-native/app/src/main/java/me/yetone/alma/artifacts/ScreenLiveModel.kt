@@ -406,6 +406,7 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
         // A stage telling again after none did holds too, even at the shape
         // it had: that shape's hold went with the room.
         if (phoneFit.note(room, stage) == null && !(back && phoneFit.rooms.isNotEmpty())) return
+        phoneFit.canvas?.takeIf { !phoneFit.keyboardUp }?.let { ScreenFitPhone.rememberCanvas(it, windowDp()) }
         reportPhoneCanvas(first)
     }
 
@@ -854,9 +855,26 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
             "bin=1",
             chosenDisplayId?.let { "display=$it" },
             chosenWindowId?.let { "window=$it" },
+            fitQuery(),
         )
         return "/ws/screen?" + query.joinToString("&")
     }
+
+    /** "Fit to phone screen" asked with the socket itself (`?fit=WxH`): the
+     *  Mac makes the phone's display before its first status and picture
+     *  (screen-live.ts FIT_FIRST_WAIT_MS), so the screen opens fitted
+     *  instead of showing the Mac's own display in black bars for the 3–5 s
+     *  the display takes, then jumping. The stage's room, else the one a
+     *  stage last had in a window of this size. The ask after the status
+     *  still goes (a Mac that doesn't know `fit` makes it then). iOS: fitQuery. */
+    private fun fitQuery(): String? {
+        if (!ScreenFitPhone.on || chosenWindowId != null) return null
+        val canvas = phoneFit.canvas ?: ScreenFitPhone.rememberedCanvas(windowDp()) ?: return null
+        val p = ScreenFitPhone.size.points(canvas)
+        return "fit=${p.width.toInt()}x${p.height.toInt()}"
+    }
+
+    private fun windowDp(): IntSize = Platform.context.resources.configuration.let { IntSize(it.screenWidthDp, it.screenHeightDp) }
 
     /** [leaving]: the page closed for good, so the computer locks itself again at once if the phone unlocked it, rather than waiting 30s for a socket that may come back (Discord: lucas). */
     private fun disconnect(leaving: Boolean = false) {

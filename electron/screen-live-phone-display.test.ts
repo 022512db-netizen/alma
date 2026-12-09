@@ -126,8 +126,8 @@ vi.mock('./system-clipboard', () => ({
 vi.mock('./screenLockSetting', () => ({ readScreenLockSetting: () => ({ enabled: false }) }));
 vi.mock('./pip/computerUseActivityClock', () => ({ msSinceLastComputerUseAction: () => 1e9 }));
 
-const { attachScreenLiveSocket, phoneDisplays, PHONE_SILENT_MS } = await import('./screen-live');
-const { PHONE_DISPLAY_RELEASE_MS } = await import('./screen-phone-display');
+const { attachScreenLiveSocket, phoneDisplays, PHONE_SILENT_MS, FIT_FIRST_WAIT_MS } = await import('./screen-live');
+const { PHONE_DISPLAY_RELEASE_MS, parseFitParam } = await import('./screen-phone-display');
 
 class FakeWs extends EventEmitter {
     readonly OPEN = 1;
@@ -224,6 +224,66 @@ describe('Fit to phone screen (screen-live)', () => {
         expect(h.state.sessions).toHaveLength(1);
         expect(phoneDisplays.current).toBeNull();
         ws.emit('close');
+    });
+
+    it('a socket opened with ?fit= opens on the phone display: no status or picture of the Mac display first', async () => {
+        let made!: () => void;
+        const slow = new Promise<void>(r => (made = r));
+        const real = phoneDisplays.show.bind(phoneDisplays);
+        const show = vi.spyOn(phoneDisplays, 'show').mockImplementation(async (...a) => {
+            await slow;
+            return real(...a);
+        });
+        try {
+            const ws = new FakeWs();
+            attachScreenLiveSocket(ws as unknown as WebSocket, { fit: { w: 393, h: 852 } });
+            ws.phone({ type: 'rtc_start', view: { w: 1179, h: 2556 } });
+            await settle();
+            // Still making it: nothing said of the Mac's display, no video yet.
+            expect(ws.statuses()).toHaveLength(0);
+            expect(h.state.sessions).toHaveLength(0);
+            made();
+            await settle();
+            h.state.displays = [h.mac, { ...h.mac, id: 77, label: 'Alma Phone', internal: false }];
+            expect(ws.statuses()[0]).toMatchObject({ phoneDisplay: true, displayId: 77, width: 786, height: 1704 });
+            expect(h.state.sessions).toHaveLength(1);
+            // The phone's own ask after the status: the same display, nothing moves.
+            const s = h.state.sessions[0];
+            const moved = s.updates.length;
+            ws.phone({ type: 'phone_display', size: { w: 393, h: 852 } });
+            await settle();
+            expect(s.updates.length).toBe(moved);
+            expect(ws.lastStatus()).toMatchObject({ phoneDisplay: true, displayId: 77 });
+            ws.emit('close');
+        } finally {
+            show.mockRestore();
+        }
+    });
+
+    it('a ?fit= display that takes too long: the Mac display shows meanwhile', async () => {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        const show = vi.spyOn(phoneDisplays, 'show').mockImplementation(() => new Promise(() => undefined));
+        try {
+            const ws = new FakeWs();
+            attachScreenLiveSocket(ws as unknown as WebSocket, { fit: { w: 393, h: 852 } });
+            await settle();
+            expect(ws.statuses()).toHaveLength(0);
+            await vi.advanceTimersByTimeAsync(FIT_FIRST_WAIT_MS);
+            await settle();
+            expect(ws.lastStatus()).toMatchObject({ phoneDisplay: false, displayId: 1 });
+            ws.emit('close');
+        } finally {
+            show.mockRestore();
+            vi.useRealTimers();
+        }
+    });
+
+    it('reads ?fit= sizes', () => {
+        expect(parseFitParam('393x852')).toEqual({ w: 393, h: 852 });
+        expect(parseFitParam('393.5x852')).toMatchObject({ w: 394 });
+        expect(parseFitParam(null)).toBeUndefined();
+        expect(parseFitParam('x852')).toBeUndefined();
+        expect(parseFitParam('0x0')).toBeUndefined();
     });
 
     it('brings an app chosen in the dock onto the phone display, and leaves it be on the Mac display', async () => {

@@ -88,6 +88,7 @@ import { hermesToolMiddleware } from '@ai-sdk-tool/parser';
 import { WebSocketServer, WebSocket } from 'ws';
 import { attachIabLiveSocket } from './iab-live';
 import { attachScreenLiveSocket, screenLiveDiagnostics } from './screen-live';
+import { parseFitParam } from './screen-phone-display';
 import { relockWhenPhoneLeavesIn } from './screen-relock';
 import { attachChromeLiveSocket } from './chrome-live';
 import { SIMULATOR_ID } from './simulator-driver';
@@ -23746,6 +23747,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                     iceServers: () => this.fetchTurnIceServers(),
                     displayId: Number.isSafeInteger(display) && display >= 0 ? display : undefined,
                     windowId: Number.isSafeInteger(windowId) && windowId > 0 ? windowId : undefined,
+                    // "Fit to phone screen" from the start: the phone's display before the first picture.
+                    fit: parseFitParam(url.searchParams.get('fit')),
                     // The viewer acks the frames it draws (screen-frame-flow.ts).
                     ack: url.searchParams.get('ack') === '1',
                     // Raw binary JPEG frames ([0x01][seq u32 BE][w u16 BE][h u16 BE][jpeg]): saves 25% vs base64 JSON.

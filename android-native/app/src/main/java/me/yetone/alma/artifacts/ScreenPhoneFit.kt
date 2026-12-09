@@ -51,6 +51,26 @@ object ScreenFitPhone {
     fun reason(error: String): String = L10n.tr(ScreenPhoneFit.reasonText(error))
 
 
+    const val CANVAS_KEY = "screen.fitPhoneCanvas"
+
+    /** The stage's room last noted in a window of [window] dp ("WxH@WxH"):
+     *  the `?fit=` a new socket asks with before the stage says (iOS:
+     *  ScreenLiveModel.rememberedCanvas). */
+    fun rememberedCanvas(window: androidx.compose.ui.unit.IntSize): Size? = parseCanvas(Defaults.string(CANVAS_KEY), window)
+
+    fun rememberCanvas(canvas: Size, window: androidx.compose.ui.unit.IntSize) {
+        val v = "${canvas.width.roundToInt()}x${canvas.height.roundToInt()}@${window.width}x${window.height}"
+        if (Defaults.string(CANVAS_KEY) != v) Defaults.set(CANVAS_KEY, v)
+    }
+
+    fun parseCanvas(v: String?, window: androidx.compose.ui.unit.IntSize): Size? {
+        val parts = v?.split("@")?.map { p -> p.split("x").mapNotNull { it.toFloatOrNull() } } ?: return null
+        if (parts.size != 2 || parts[0].size != 2 || parts[1].size != 2) return null
+        if (parts[1][0].roundToInt() != window.width || parts[1][1].roundToInt() != window.height) return null
+        if (parts[0][0] < 100f || parts[0][1] < 100f) return null
+        return Size(parts[0][0], parts[0][1])
+    }
+
     val unsupported: String get() = L10n.tr("This computer can't make a display at the phone's shape. It needs a Mac with the latest Alma.")
 }
 

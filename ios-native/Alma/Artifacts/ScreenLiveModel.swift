@@ -1173,7 +1173,39 @@ final class ScreenLiveModel: Identifiable {
         var query: [String] = ["ack=1", "bin=1"]
         if let id = chosenDisplayId { query.append("display=\(id)") }
         if let id = windowTarget { query.append("window=\(id)") }
+        if let fit = fitQuery { query.append(fit) }
         return "/ws/screen?" + query.joined(separator: "&")
+    }
+
+    /// "Fit to phone screen" asked with the socket itself (`?fit=WxH`): the
+    /// Mac makes the phone's display before its first status and picture
+    /// (screen-live.ts FIT_FIRST_WAIT_MS), so the screen opens fitted
+    /// instead of showing the Mac's own display in black bars for the 3–5 s
+    /// the display takes, then jumping. The stage's room, else the one a
+    /// stage last had in a window of this size. The ask after the status
+    /// still goes (a Mac that doesn't know `fit` makes it then).
+    private var fitQuery: String? {
+        guard Self.fitPhone, windowTarget == nil else { return nil }
+        let window = ScreenFullView.keyWindow?.bounds.size
+        guard let canvas = phoneFit.canvas ?? window.flatMap({ Self.rememberedCanvas(window: $0) }) else { return nil }
+        let p = Self.fitSize.points(for: canvas)
+        return "fit=\(Int(p.width))x\(Int(p.height))"
+    }
+
+    private static let fitCanvasKey = "screen.fitPhoneCanvas"
+
+    /// The stage's room last noted in a window of `window`'s size ("WxH@WxH").
+    static func rememberedCanvas(window: CGSize, in d: UserDefaults = .standard) -> CGSize? {
+        guard let v = d.string(forKey: fitCanvasKey) else { return nil }
+        let parts = v.split(separator: "@").map { $0.split(separator: "x").compactMap { Double($0) } }
+        guard parts.count == 2, parts[0].count == 2, parts[1].count == 2,
+              abs(parts[1][0] - Double(window.width.rounded())) < 1, abs(parts[1][1] - Double(window.height.rounded())) < 1,
+              parts[0][0] >= 100, parts[0][1] >= 100 else { return nil }
+        return CGSize(width: parts[0][0], height: parts[0][1])
+    }
+
+    static func rememberCanvas(_ canvas: CGSize, window: CGSize, in d: UserDefaults = .standard) {
+        d.set("\(Int(canvas.width))x\(Int(canvas.height))@\(Int(window.width.rounded()))x\(Int(window.height.rounded()))", forKey: fitCanvasKey)
     }
 
     private func connect() {
@@ -1975,6 +2007,9 @@ final class ScreenLiveModel: Identifiable {
         // A stage telling again after none did holds too, even at the shape
         // it had: that shape's hold went with the room.
         guard phoneFit.note(size, from: stage) != nil || (back && !phoneFit.rooms.isEmpty) else { return }
+        if let canvas = phoneFit.canvas, !phoneFit.keyboardUp, let window = ScreenFullView.keyWindow?.bounds.size {
+            Self.rememberCanvas(canvas, window: window)
+        }
         reportPhoneCanvas(first: first)
     }
 
