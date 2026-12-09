@@ -46,8 +46,10 @@ func testE2EHdsWsStyle(t *testing.T, dark bool) {
 	hdcE2ESnapshot = hdsWsStyleSnapshot
 	// herdr and magpie have logos of their own; the rest keep the letter.
 	png := func(b []byte) string { return `"data:image/png;base64,` + base64.StdEncoding.EncodeToString(b) + `"` }
-	hdcFakeWsIcons = `{"icons":{"w2":` + png(hdsHerdrPNG) + `,"w3":` + png(hdsAlmaPNG) + `}}`
-	t.Cleanup(func() { hdcE2ESnapshot, hdcFakeWsIcons = nil, "" })
+	// herdr's is one someone chose (Reset icon).
+	hdcFakeWsIcons = `{"icons":{"w2":` + png(hdsHerdrPNG) + `,"w3":` + png(hdsAlmaPNG) + `},"custom":["w2"]}`
+	hdcFakeWsIconPut.Store("")
+	t.Cleanup(func() { hdcE2ESnapshot, hdcFakeWsIcons = nil, ""; hdcFakeWsIconPut.Store("") })
 	e := hdcE2ESetup(t, dark)
 	tt := e.tt
 	a := e.a
@@ -101,6 +103,40 @@ func testE2EHdsWsStyle(t *testing.T, dark bool) {
 	if a.hdsWsIcon(a.hdsSelected(), "w3") == nil || a.hdsWsIcon(a.hdsSelected(), "w4") != nil {
 		t.Fatal("magpie should show its logo and mygo its letter")
 	}
+	// A card's menu changes its icon; one chosen goes back with Reset icon.
+	if err := tt.RightClick("mygo"); err != nil {
+		t.Fatal(err)
+	}
+	e.idle(300 * time.Millisecond)
+	if !tt.HasText("Change icon…") || tt.HasText("Reset icon") {
+		t.Fatalf("mygo's menu: %q", tt.Texts())
+	}
+	tt.Key(0, ui.KeyEscape)
+	e.idle(300 * time.Millisecond)
+	if err := tt.RightClick("herdr"); err != nil {
+		t.Fatal(err)
+	}
+	e.idle(300 * time.Millisecond)
+	if !tt.HasText("Change icon…") || !tt.HasText("Reset icon") {
+		t.Fatalf("herdr's menu: %q", tt.Texts())
+	}
+	shot(t, tt, "hds-ws-cards-iconmenu-"+scheme)
+	if err := tt.Click("Reset icon"); err != nil {
+		t.Fatal(err)
+	}
+	e.until(t, "the reset", func() bool { v, _ := hdcFakeWsIconPut.Load().(string); return v != "" })
+	if v := hdcFakeWsIconPut.Load().(string); v != `{"image":null,"workspace":"w2"}` {
+		t.Fatalf("PUT %s", v)
+	}
+	e.until(t, "the reset shown", func() bool {
+		for _, h := range a.hds.wsIcons {
+			if !h.custom["w2"] {
+				return true
+			}
+		}
+		return false
+	})
+	e.idle(300 * time.Millisecond)
 	tt.Move(640, 5)
 	e.idle(300 * time.Millisecond)
 	shot(t, tt, "hds-ws-cards-"+scheme)

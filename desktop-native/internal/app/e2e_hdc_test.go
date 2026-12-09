@@ -58,6 +58,9 @@ var hdcFakePRs = `{"prs":{` +
 // hdcFakeWsIcons is what /api/herdr/workspace-icons answers ("" for {}).
 var hdcFakeWsIcons string
 
+// hdcFakeWsIconPut is the last PUT /api/herdr/workspace-icons body.
+var hdcFakeWsIconPut atomic.Value
+
 // hdcE2EFixture, when set, changes the fixture hdcE2ESetup serves.
 var hdcE2EFixture func(*hdcFixture)
 
@@ -274,8 +277,21 @@ func hdcFakeSidebar(t *testing.T) func(*http.ServeMux) {
 				w.Write([]byte(hdcFakeMutes))
 			case strings.HasSuffix(r.URL.Path, "/prs"):
 				w.Write([]byte(hdcFakePRs))
+			case strings.HasSuffix(r.URL.Path, "/workspace-icons") && r.Method == http.MethodPut:
+				body, _ := io.ReadAll(r.Body)
+				hdcFakeWsIconPut.Store(string(body))
+				w.Write([]byte(`{"icon":null}`))
 			case strings.HasSuffix(r.URL.Path, "/workspace-icons") && hdcFakeWsIcons != "":
-				w.Write([]byte(hdcFakeWsIcons))
+				out := hdcFakeWsIcons
+				var put struct {
+					Workspace string
+					Image     *string
+				}
+				if p, _ := hdcFakeWsIconPut.Load().(string); p != "" && json.Unmarshal([]byte(p), &put) == nil && put.Image == nil {
+					// The icon Reset icon took back is no longer the chosen one.
+					out = strings.NewReplacer(`"`+put.Workspace+`",`, "", `,"`+put.Workspace+`"]`, "]", `["`+put.Workspace+`"]`, "[]").Replace(out)
+				}
+				w.Write([]byte(out))
 			case strings.HasSuffix(r.URL.Path, "/pr/merge"):
 				w.Write([]byte(`{"ok":true}`))
 			case strings.HasSuffix(r.URL.Path, "/delete") && r.Method == http.MethodPost:

@@ -2,8 +2,9 @@ package herdr
 
 // GET /api/herdr/workspace-icons (index.ts, project-icon.ts): each
 // workspace's own logo, found in the folder its panes are in, for the
-// Agents screen's cards. { icons: { [workspace_id]: data:image/png URL } },
-// a workspace with no logo left out.
+// Agents screen's cards. { icons: { [workspace_id]: data:image/png URL },
+// custom: [workspace_id] }, a workspace with no logo left out; an icon
+// someone chose wins over the one found.
 
 import (
 	"net/http"
@@ -67,6 +68,13 @@ func (s *Service) workspaceIcons(w http.ResponseWriter, r *http.Request, _ []byt
 	for _, e := range s.projectIcons().ForPanes(s.Runtime.PaneSpaces()) {
 		icons.Set(e.Workspace, e.URL)
 	}
-	httpx.JSON(w, r, http.StatusOK, obj("icons", icons))
+	// An icon someone chose wins over the one found (custom_icons.go).
+	custom := s.customIconsAll()
+	ids := []any{}
+	for _, k := range custom.Keys() {
+		icons.Set(k, custom.Val(k))
+		ids = append(ids, k)
+	}
+	httpx.JSON(w, r, http.StatusOK, obj("icons", icons, "custom", ids))
 	return nil
 }

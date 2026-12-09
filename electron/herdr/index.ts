@@ -51,6 +51,7 @@ import { HerdrPins } from './pins';
 import { deleteSessionRecord, hasSessionRecord } from './delete-chat';
 import { HerdrArchive, resumableAgentOf, type ArchivedChat, type ArchivePane, type ArchiveSettings } from './archive';
 import { HerdrPRs } from './prs';
+import { HerdrCustomIcons } from './custom-icons';
 import { HerdrProjectIcons, localFiles, machineFiles, type PaneSpace } from './project-icon';
 import { isResumable, launchOf, resumeArgs, restartAgent, sleepAgent, startSession, type RestartDeps, type RestartResult, type ResumableAgent } from './restart';
 import { OngoingScan, type OngoingDetail } from './keep-going';
@@ -534,6 +535,8 @@ export class HerdrService {
     readonly mutes: HerdrMutes;
     /** The more folders each workspace spans (workspace-dirs.ts). */
     readonly workspaceDirs: HerdrWorkspaceDirs;
+    /** The icons people chose for their workspaces (custom-icons.ts). */
+    readonly customIcons: HerdrCustomIcons;
     /** Per workspace: whether its new chats get a worktree of their own, and from which branch (worktree.ts). */
     readonly worktrees: HerdrWorktreeSettings;
     private readonly gitRepos: GitRepoCache;
@@ -698,6 +701,7 @@ export class HerdrService {
         this.turnTitles = options.summarizeTurn ? new TurnTitles(options.summarizeTurn, undefined, path.join(options.dataDir, 'turn-titles.json')) : null;
         this.mutes = new HerdrMutes(path.join(options.dataDir, 'muted-workspaces.json'));
         this.workspaceDirs = new HerdrWorkspaceDirs(path.join(options.dataDir, 'workspace-dirs.json'));
+        this.customIcons = new HerdrCustomIcons(path.join(options.dataDir, 'workspace-custom-icons.json'));
         this.worktrees = new HerdrWorktreeSettings(path.join(options.dataDir, 'worktree-settings.json'));
         this.gitRepos = new GitRepoCache(
             () => this.hub.redecorate(),
@@ -4336,13 +4340,30 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
 
     // Each workspace's own logo, found in the folder its panes are in
     // (project-icon.ts): the Agents screen's cards show it in place of the
-    // name's first letter. { icons: { [workspace_id]: data:image/png URL } },
-    // a workspace with no logo left out.
+    // name's first letter. { icons: { [workspace_id]: data:image/png URL },
+    // custom: [workspace_id] }, a workspace with no logo left out. An icon
+    // someone chose (custom-icons.ts) wins over the one found; `custom`
+    // names those, for the menu's Reset Icon.
     app.get('/api/herdr/workspace-icons', async (_req: Request, res: Response) => {
         try {
-            res.json({ icons: await projectIcons.forPanes(svc.paneSpaces()) });
+            const custom = svc.customIcons.all();
+            res.json({ icons: { ...(await projectIcons.forPanes(svc.paneSpaces())), ...custom }, custom: Object.keys(custom) });
         } catch (err) {
             res.status(500).json({ error: { code: 'internal', message: err instanceof Error ? err.message : String(err) } });
+        }
+    });
+
+    // PUT {workspace, image: data: URL | null}: the icon a workspace's card
+    // shows, drawn into a small square PNG; null goes back to the one found.
+    app.put('/api/herdr/workspace-icons', async (req: Request, res: Response) => {
+        const { workspace, image } = req.body ?? {};
+        if (typeof workspace !== 'string' || !workspace) return res.status(400).json({ error: { code: 'bad_request', message: 'workspace is required' } });
+        if (image != null && typeof image !== 'string')
+            return res.status(400).json({ error: { code: 'bad_request', message: 'image must be a data: URL or null' } });
+        try {
+            res.json({ icon: await svc.customIcons.set(workspace, image ?? null) });
+        } catch (err) {
+            res.status(400).json({ error: { code: 'bad_request', message: err instanceof Error ? err.message : String(err) } });
         }
     });
 

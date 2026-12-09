@@ -279,6 +279,71 @@ interface Drawn {
     score: number;
 }
 
+/**
+ * Whether the bytes are a whole picture canvas can draw. Canvas's decoders
+ * hang or crash the process on some broken files (a cut-off PNG takes the
+ * server down), so a picture must be of a known kind and complete before it
+ * gets there: every PNG chunk in place up to IEND, a JPEG's end marker, a
+ * GIF's trailer, a WebP's or BMP's stated size, an ICO's entries inside it.
+ */
+export function wholeImage(b: Buffer): boolean {
+    const at = (sig: number[], off = 0) => b.length >= off + sig.length && sig.every((v, i) => b[off + i] === v);
+    const tail = (n: number) => b.subarray(Math.max(0, b.length - n));
+    if (at([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) {
+        let off = 8;
+        let first = true;
+        while (off + 12 <= b.length) {
+            const len = b.readUInt32BE(off);
+            const type = b.toString('latin1', off + 4, off + 8);
+            if (first && (type !== 'IHDR' || len !== 13)) return false;
+            first = false;
+            if (len > b.length - off - 12) return false;
+            off += 12 + len;
+            if (type === 'IEND') return true;
+        }
+        return false;
+    }
+    if (at([0xff, 0xd8, 0xff])) return b.length > 4 && tail(1024).includes(Buffer.from([0xff, 0xd9]));
+    if (at([0x47, 0x49, 0x46, 0x38])) return b.length > 13 && tail(16).includes(0x3b);
+    if (at([0x52, 0x49, 0x46, 0x46]) && at([0x57, 0x45, 0x42, 0x50], 8)) return b.readUInt32LE(4) + 8 <= b.length && b.length >= 20;
+    if (at([0x42, 0x4d])) return b.length >= 26 && b.readUInt32LE(2) <= b.length && b.readUInt32LE(10) < b.length;
+    if (at([0x00, 0x00, 0x01, 0x00])) {
+        const n = b.length >= 6 ? b.readUInt16LE(4) : 0;
+        if (!n || b.length < 6 + 16 * n) return false;
+        for (let k = 0; k < n; k++) {
+            const e = 6 + 16 * k;
+            const size = b.readUInt32LE(e + 8);
+            const start = b.readUInt32LE(e + 12);
+            if (!size || start < 6 + 16 * n || start + size > b.length) return false;
+        }
+        return true;
+    }
+    return /<svg[\s>]/i.test(b.subarray(0, 4096).toString('utf8'));
+}
+
+/**
+ * The picture, decoded; null for one canvas can't read. Only a whole
+ * picture gets to loadImage (wholeImage), and a decode that never settles
+ * counts as unreadable.
+ */
+async function decodeImage(lib: CanvasLib, bytes: Buffer): Promise<Awaited<ReturnType<CanvasLib['loadImage']>> | null> {
+    if (!wholeImage(bytes)) return null;
+    let timer: NodeJS.Timeout | undefined;
+    try {
+        return await Promise.race([
+            lib.loadImage(bytes),
+            new Promise<null>(resolve => {
+                timer = setTimeout(() => resolve(null), 5000);
+                timer.unref?.();
+            }),
+        ]);
+    } catch {
+        return null;
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
 /** A candidate decoded and drawn into a square; its score moved by what it looks like. */
 async function draw(files: ProjectFiles, root: string, c: IconCandidate): Promise<Drawn | null> {
     const lib = await canvas();
@@ -286,12 +351,8 @@ async function draw(files: ProjectFiles, root: string, c: IconCandidate): Promis
     let bytes = await files.read(root, c.rel).catch(() => null);
     if (!bytes) return null;
     if (c.rel.toLowerCase().endsWith('.ico')) bytes = icoPNG(bytes) ?? bytes;
-    let img: Awaited<ReturnType<CanvasLib['loadImage']>>;
-    try {
-        img = await lib.loadImage(bytes);
-    } catch {
-        return null;
-    }
+    const img = await decodeImage(lib, bytes);
+    if (!img) return null;
     const w = img.width;
     const h = img.height;
     if (!w || !h) return null;
@@ -339,6 +400,28 @@ async function draw(files: ProjectFiles, root: string, c: IconCandidate): Promis
         if ((lum < 0.18 || lum > 0.88) && spread < 0.12) score -= 10;
     }
     return { png: out.toBuffer('image/png'), score };
+}
+
+/**
+ * A picture someone chose for a workspace (custom-icons.ts), drawn whole
+ * into the same small square PNG a found logo is; null when it isn't one.
+ */
+export async function squareIcon(bytes: Buffer): Promise<Buffer | null> {
+    const lib = await canvas();
+    if (!lib || !bytes.length || bytes.length > MAX_BYTES) return null;
+    bytes = icoPNG(bytes) ?? bytes;
+    const img = await decodeImage(lib, bytes);
+    if (!img) return null;
+    const w = img.width;
+    const h = img.height;
+    if (!w || !h) return null;
+    const out = lib.createCanvas(ICON_PX, ICON_PX);
+    const ctx = out.getContext('2d');
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    const k = Math.min(ICON_PX / w, ICON_PX / h);
+    ctx.drawImage(img, (ICON_PX - w * k) / 2, (ICON_PX - h * k) / 2, w * k, h * k);
+    return out.toBuffer('image/png');
 }
 
 /** A folder's logo as a small PNG, and the file it came from; null for none. */

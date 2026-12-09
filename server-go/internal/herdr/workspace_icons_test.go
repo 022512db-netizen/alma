@@ -46,7 +46,7 @@ func TestWorkspaceIconsRoute(t *testing.T) {
 	}
 	s.Register(reg)
 	wantJSON(t, routetest.Obj(t, reg, "GET", "/api/herdr/workspace-icons", "", 200),
-		`{"icons":{"w1":"data:image/png;base64,`+base64.StdEncoding.EncodeToString([]byte("png"))+`"}}`)
+		`{"icons":{"w1":"data:image/png;base64,`+base64.StdEncoding.EncodeToString([]byte("png"))+`"},"custom":[]}`)
 	if len(machines) != 1 || machines[0] != "" {
 		t.Fatal(machines)
 	}
@@ -59,7 +59,8 @@ func TestWorkspaceIconsRoute(t *testing.T) {
 	src := readNodeSource(t, "index.ts")
 	for _, line := range []string{
 		"app.get('/api/herdr/workspace-icons', async (_req: Request, res: Response) => {",
-		"res.json({ icons: await projectIcons.forPanes(svc.paneSpaces()) });",
+		"res.json({ icons: { ...(await projectIcons.forPanes(svc.paneSpaces())), ...custom }, custom: Object.keys(custom) });",
+		"app.put('/api/herdr/workspace-icons', async (req: Request, res: Response) => {",
 	} {
 		if !strings.Contains(src, line) {
 			t.Errorf("index.ts no longer has %q", line)

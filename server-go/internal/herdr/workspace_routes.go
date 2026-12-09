@@ -19,6 +19,7 @@ func (s *Service) registerWorkspaceRoutes(r *router.Registry) {
 	r.Handle(http.MethodGet, "/api/herdr/worktree-settings", Group, false, s.worktreeSettingsGet)
 	r.Handle(http.MethodPut, "/api/herdr/worktree-settings", Group, true, s.worktreeSettingsPut)
 	r.Handle(http.MethodGet, "/api/herdr/workspace-icons", Group, false, s.workspaceIcons)
+	r.Handle(http.MethodPut, "/api/herdr/workspace-icons", Group, true, s.customIconPut)
 	r.Handle(http.MethodGet, "/api/herdr/search", Group, false, s.searchChats)
 	r.Handle(http.MethodGet, "/api/herdr/recap", Group, false, s.recap(false))
 	r.Handle(http.MethodPost, "/api/herdr/recap", Group, true, s.recap(true))

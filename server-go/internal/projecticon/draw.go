@@ -274,3 +274,36 @@ func Find(root string, files Files) *Icon {
 	}
 	return &Icon{PNG: best.png, File: bestRel}
 }
+
+// Square is squareIcon: a picture someone chose for a workspace, drawn whole
+// into the same small square PNG a found logo is; false when it isn't one.
+func Square(b []byte) ([]byte, bool) {
+	if len(b) == 0 || len(b) > maxBytes {
+		return nil, false
+	}
+	if p := icoPNG(b); p != nil {
+		b = p
+	}
+	pic, ok := decode(b, false)
+	if !ok || pic.w <= 0 || pic.h <= 0 {
+		return nil, false
+	}
+	out := image.NewRGBA(image.Rect(0, 0, IconPx, IconPx))
+	k := math.Min(IconPx/pic.w, IconPx/pic.h)
+	dw, dh := pic.w*k, pic.h*k
+	x, y := (IconPx-dw)/2, (IconPx-dh)/2
+	if pic.svg != nil {
+		pic.svg.SetTarget(x, y, dw, dh)
+		scanner := rasterx.NewScannerGV(IconPx, IconPx, out, out.Bounds())
+		pic.svg.Draw(rasterx.NewDasher(IconPx, IconPx, scanner), 1)
+	} else {
+		sb := pic.raster.Bounds()
+		m := f64.Aff3{k, 0, x - float64(sb.Min.X)*k, 0, k, y - float64(sb.Min.Y)*k}
+		xdraw.CatmullRom.Transform(out, m, pic.raster, sb, xdraw.Over, nil)
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, out); err != nil {
+		return nil, false
+	}
+	return buf.Bytes(), true
+}
