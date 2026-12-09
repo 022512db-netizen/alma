@@ -24438,8 +24438,8 @@ server whose token was about to run out woke Node at launch
   normalizeReplyTo rewrites, a thread whose column says generating, a
   failed transaction) still goes to Node.
 - Kill switch: ALMA_NODE_PERSONAL_NOTICES=1.
-- Left: createThread, costOf and pushPhone in Go. (repeatOf: G168.
-  replyTarget, recentUserText: G169. recentThreads: G170.)
+- Left: createThread and costOf in Go. (repeatOf: G168. replyTarget,
+  recentUserText: G169. recentThreads: G170. pushPhone: G171.)
 
 ## G168: repeatOf in Go
 
@@ -24475,3 +24475,11 @@ server whose token was about to run out woke Node at launch
 - Left to Node: metadata drizzle could not parse, an updatedAt that is not
   a toISOString stamp (localeCompare order), a failed read (no
   channel_mappings table). Kill switch: ALMA_NODE_PERSONAL_THREAD_READS=1.
+
+## G171: pushPhone in Go
+
+- The personal agent's pushPhone (firePhoneReplyNotification) goes out
+  through Go's push sender (server/g171_pushphone.go), as herdr's alerts
+  do: no phone or someone at the desk sends nothing, else one reply push.
+- Left to Node: no Go sender (ALMA_NODE_MOBILE_PUSH=1), or
+  ALMA_NODE_PERSONAL_NOTICES=1.

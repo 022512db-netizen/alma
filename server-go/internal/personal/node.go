@@ -77,6 +77,8 @@ type NodeHost struct {
 	// G169: replyTarget and recentUserText over the active path, in Go.
 	GoReplyTarget    func(ctx context.Context, threadID string, opts *jsonx.Object) (replyTo *jsonx.Object, ok bool)
 	GoRecentUserText func(ctx context.Context, threadID string) (text string, ok bool)
+	// G171: pushPhone through Go's push sender; false asks Node.
+	GoPushPhone func(ctx context.Context, threadID, title, body string) bool
 
 	last atomic.Pointer[jsonx.Object] // the latest snapshot StateChanged was given
 }
@@ -242,6 +244,9 @@ func (h *NodeHost) MessageText(ctx context.Context, messageID string) string {
 }
 
 func (h *NodeHost) PushPhone(ctx context.Context, threadID, title, body string) {
+	if h.GoPushPhone != nil && h.GoPushPhone(ctx, threadID, title, body) {
+		return
+	}
 	h.quick(ctx, "pushPhone", "threadId", threadID, "title", title, "body", body)
 }
 
