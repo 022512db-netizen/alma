@@ -23492,3 +23492,12 @@ Next: the migration in the runtime, then /ws/herdr from Go (SnapshotSender), the
 - Tests: TestRuntimeMigration, TestRuntimeMigrationMirrorsNode.
 
 Next: /ws/herdr from Go (SnapshotSender), then NewRuntime from the server.
+
+## G112: /ws/herdr's messages from the Go runtime (herdr)
+
+- `Runtime.JoinEvents` (events.go) is index.ts serveEvents without the socket: the phone mark, hub.join with what the client missed, `pins`, `archived`, `migrate`, then kick. One lock per client keeps the connect messages ahead of anything the hub says next; what reads the hub is read before it is taken.
+- `eventSender`: with `?delta=1` SnapshotSender, otherwise a snapshot the same as the last one sent (sha256) is left out unless ALMA_NO_WS_SNAPSHOT_DEDUP=1; a skipped one goes out next time.
+- `EventQueue` is a socket's outgoing messages: refused once closed or with 4 MiB waiting (ws.bufferedAmount), handed to the server's writer in turn.
+- Tests: TestRuntimeEvents (phone and delta desktop clients), TestEventSender, TestEventQueue, TestEventsMirrorNode.
+
+Next: NewRuntime from the server, the socket (accept, ping, writer) over JoinEvents, with pins from the Service and the archived count (past-sessions still to port).
