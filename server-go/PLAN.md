@@ -23358,3 +23358,19 @@ Kelvin sign and long s, retry runs, 46 watch-store runs on a fake clock
 with the file after each call and hand-edited files, followed lists, 70
 random transcripts, screens from b88's cases, briefs). Next:
 checkpoints.ts, then statusChanged.
+
+## G102
+
+Worktree checkpoints in Go (internal/herdr/checkpoints.go, from
+checkpoints.ts): the shadow bare repository per worktree under
+dataDir/checkpoints (objects borrowed through alternates, gc off, the
+worktree's excludes and big or too many untracked files left out), turns
+snapshotted with add -A and write-tree into a private index and coalesced
+within 1.5 s, the jsonl log trimmed to 30 days and 400 entries, changes as
+diff-tree numstat, restore that snapshots first and read-trees back with
+the worktree's own git untouched; per-root turns so snapshots and restores
+of one worktree never overlap; checkpointFor and index.ts's turn edges.
+Golden-tested against Node with real git in sandboxed temp repositories
+(checkpoints.golden.test.ts, 31 cases: rewind.test.ts's scenario, subdirs,
+linked worktrees, ignored and big files, coalescing, bad trees, log trims,
+folders outside git, checkpointFor). Next: alert() and statusChanged.

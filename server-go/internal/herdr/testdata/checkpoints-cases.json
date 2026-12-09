@@ -1,0 +1,1726 @@
+{
+ "cases": [
+  {
+   "files": {
+    "a.txt": "one\n",
+    "sub/b.txt": "b\n",
+    ".gitignore": "*.log\n"
+   },
+   "ops": [
+    {
+     "op": "write",
+     "p": "wip.txt",
+     "text": "mine\n"
+    },
+    {
+     "op": "write",
+     "p": "keep.log",
+     "text": "log1\n"
+    },
+    {
+     "op": "tick",
+     "ms": 10000
+    },
+    {
+     "op": "snapshot",
+     "cwd": "sub"
+    },
+    {
+     "op": "write",
+     "p": "a.txt",
+     "text": "one\ntwo\n"
+    },
+    {
+     "op": "write",
+     "p": "new.txt",
+     "text": "new\n"
+    },
+    {
+     "op": "rm",
+     "p": "sub/b.txt"
+    },
+    {
+     "op": "write",
+     "p": "keep.log",
+     "text": "log2\n"
+    },
+    {
+     "op": "tick",
+     "ms": 10000
+    },
+    {
+     "op": "snapshot",
+     "cwd": ""
+    },
+    {
+     "op": "list",
+     "cwd": ""
+    },
+    {
+     "op": "changes",
+     "cwd": "",
+     "ref": 0
+    },
+    {
+     "op": "restore",
+     "cwd": "",
+     "ref": 0
+    },
+    {
+     "op": "files"
+    },
+    {
+     "op": "status"
+    },
+    {
+     "op": "restore",
+     "cwd": "",
+     "ref": "before"
+    },
+    {
+     "op": "files"
+    },
+    {
+     "op": "status"
+    },
+    {
+     "op": "list",
+     "cwd": "sub"
+    }
+   ],
+   "name": "rewind test"
+  },
+  {
+   "files": null,
+   "ops": [
+    {
+     "op": "snapshot",
+     "cwd": ""
+    },
+    {
+     "op": "list",
+     "cwd": ""
+    },
+    {
+     "op": "changes",
+     "cwd": "",
+     "tree": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+     "op": "restore",
+     "cwd": "",
+     "tree": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+     "op": "snapshot",
+     "cwd": "nope"
+    }
+   ],
+   "name": "outside git"
+  },
+  {
+   "files": {
+    "a.txt": "one\n",
+    "sub/b.txt": "b\n",
+    ".gitignore": "*.log\n"
+   },
+   "ops": [
+    {
+     "op": "snapshot",
+     "cwd": ""
+    },
+    {
+     "op": "write",
+     "p": "x.txt",
+     "text": "x\n"
+    },
+    {
+     "op": "tick",
+     "ms": 1499
+    },
+    {
+     "op": "snapshot",
+     "cwd": ""
+    },
+    {
+     "op": "tick",
+     "ms": 1
+    },
+    {
+     "op": "snapshot",
+     "cwd": "sub"
+    },
+    {
+     "op": "list",
+     "cwd": ""
+    },
+    {
+     "op": "restore",
+     "cwd": "",
+     "ref": 0
+    },
+    {
+     "op": "snapshot",
+     "cwd": ""
+    },
+    {
+     "op": "list",
+     "cwd": ""
+    },
+    {
+     "op": "files"
+    }
+   ],
+   "name": "coalesce"
+  },
+  {
+   "files": {
+    "a.txt": "one\n",
+    "sub/b.txt": "b\n",
+    ".gitignore": "*.log\n"
+   },
+   "ops": [
+    {
+     "op": "restore",
+     "cwd": "",
+     "tree": "0000000000000000000000000000000000000000"
+    },
+    {
+     "op": "list",
+     "cwd": ""
+    },
+    {
+     "op": "changes",
+     "cwd": "",
+     "tree": "0000000000000000000000000000000000000000"
+    },
+    {
+     "op": "changes",
+     "cwd": "",
+     "ref": 0
+    }
+   ],
+   "name": "bad tree"
+  },
+  {
+   "files": {
+    "a.txt": "one\n",
+    "sub/b.txt": "b\n",
+    ".gitignore": "*.log\n"
+   },
+   "ops": [
+    {
+     "op": "write",
+     "p": "big.bin",
+     "size": 8388609
+    },
+    {
+     "op": "write",
+     "p": "we*ird [1]#!.bin",
+     "size": 8388613
+    },
+    {
+     "op": "write",
+     "p": "edge.bin",
+     "size": 8388608
+    },
+    {
+     "op": "snapshot",
+     "cwd": ""
+    },
+    {
+     "op": "rm",
+     "p": "edge.bin"
+    },
+    {
+     "op": "rm",
+     "p": "big.bin"
+    },
+    {
+     "op": "tick",
+     "ms": 5000
+    },
+    {
+     "op": "snapshot",
+     "cwd": ""
+    },
+    {
+     "op": "changes",
+     "cwd": "",
+     "ref": 0
+    },
+    {
+     "op": "restore",
+     "cwd": "",
+     "ref": 0
+    },
+    {
+     "op": "files"
+    },
+    {
+     "op": "exclude"
+    }
+   ],
+   "name": "big files"
+  },
+  {
+   "files": {
+    "a.txt": "one\n",
+    "sub/b.txt": "b\n",
+    ".gitignore": "*.log\n"
+   },
+   "ops": [
+    {
+     "op": "snapshot",
+     "cwd": ""
+    },
+    {
+     "op": "seedLog",
+     "n": 1000,
+     "at0": 1000,
+     "step": 3600000
+    },
+    {
+     "op": "appendLog",
+     "text": "garbage\nnull\n{\"at\":\"5\",\"tree\":\"x\"}\n{\"at\":7,\"tree\":\"x\"}\n"
+    },
+    {
+     "op": "listSummary",
+     "cwd": ""
+    },
+    {
+     "op": "tick",
+     "ms": 10000
+    },
+    {
+     "op": "snapshot",
+     "cwd": ""
+    },
+    {
+     "op": "listSummary",
+     "cwd": ""
+    },
+    {
+     "op": "logText",
+     "lines": 3
+    }
+   ],
+   "name": "log trim"
+  },
+  {
+   "files": {
+    "a.txt": "one\n",
+    "sub/b.txt": "b\n",
+    ".gitignore": "*.log\n"
+   },
+   "ops": [
+    {
+     "op": "snapshot",
+     "cwd": ""
+    },
+    {
+     "op": "seedLog",
+     "n": 1000,
+     "at0": 4000000000000,
+     "step": 1
+    },
+    {
+     "op": "tick",
+     "ms": 10000
+    },
+    {
+     "op": "snapshot",
+     "cwd": ""
+    },
+    {
+     "op": "listSummary",
+     "cwd": ""
+    }
+   ],
+   "name": "log trim recent"
+  },
+  {
+   "files": {
+    "a.txt": "one\n",
+    "sub/b.txt": "b\n",
+    ".gitignore": "*.log\n"
+   },
+   "exclude": "secret.txt",
+   "ops": [
+    {
+     "op": "worktree"
+    },
+    {
+     "op": "write",
+     "p": "@wt/c.txt",
+     "text": "c\n"
+    },
+    {
+     "op": "write",
+     "p": "@wt/secret.txt",
+     "text": "s\n"
+    },
+    {
+     "op": "snapshot",
+     "cwd": "@wt"
+    },
+    {
+     "op": "write",
+     "p": "@wt/a.txt",
+     "text": "changed\n"
+    },
+    {
+     "op": "tick",
+     "ms": 9000
+    },
+    {
+     "op": "snapshot",
+     "cwd": "@wt"
+    },
+    {
+     "op": "changes",
+     "cwd": "@wt",
+     "ref": 0
+    },
+    {
+     "op": "restore",
+     "cwd": "@wt",
+     "ref": 0
+    },
+    {
+     "op": "files",
+     "root": "@wt"
+    },
+    {
+     "op": "list",
+     "cwd": ""
+    },
+    {
+     "op": "list",
+     "cwd": "@wt"
+    }
+   ],
+   "name": "linked worktree"
+  },
+  {
+   "files": {
+    "a.txt": "one\n",
+    "sub/b.txt": "b\n",
+    ".gitignore": "*.log\n"
+   },
+   "ops": [
+    {
+     "op": "restore",
+     "cwd": "",
+     "ref": 0
+    },
+    {
+     "op": "write",
+     "p": "sub/c.txt",
+     "text": "x\nl2\nx"
+    },
+    {
+     "op": "snapshot",
+     "cwd": "sub"
+    },
+    {
+     "op": "status"
+    },
+    {
+     "op": "write",
+     "p": "keep.log",
+     "text": "xx\nx"
+    },
+    {
+     "op": "restore",
+     "cwd": "",
+     "ref": 2
+    },
+    {
+     "op": "snapshot",
+     "cwd": ""
+    },
+    {
+     "op": "list",
+     "cwd": ""
+    },
+    {
+     "op": "files"
+    },
+    {
+     "op": "status"
+    }
+   ],
+   "name": "random 0"
+  },
+  {
+   "files": {
+    "a.txt": "one\n",
+    "sub/b.txt": "b\n",
+    ".gitignore": "*.log\n"
+   },
+   "ops": [
+    {
+     "op": "write",
+     "p": "sub/b.txt",
+     "text": "l2\nl1\nl1\n"
+    },
+    {
+     "op": "write",
+     "p": "a.txt",
+     "text": "l2\nl2\nl1\nx"
+    },
+    {
+     "op": "snapshot",
+     "cwd": ""
+    },
+    {
+     "op": "write",
+     "p": "keep.log",
+     "text": ""
+    },
+    {
+     "op": "restore",
+     "cwd": "sub",
+     "ref": 1
+    },
+    {
+     "op": "write",
+     "p": "d/e/f.md",
+     "text": ""
+    },
+    {
+     "op": "write",
+     "p": "d/e/f.md",
+     "text": "x\n\n\n中文\n"
+    },
+    {
+     "op": "changes",
+     "cwd": "",
+     "ref": 1
+    },
+    {
+     "op": "write",
+     "p": "sub/b.txt",
+     "text": "\nxx\n"
+    },
+    {
+     "op": "snapshot",
+     "cwd": "sub"
+    },
+    {
+     "op": "tick",
+     "ms": 500
+    },
+    {
+     "op": "restore",
+     "cwd": "",
+     "ref": 0
+    },
+    {
+     "op": "write",
+     "p": "a.txt",
+     "text": ""
+    },
+    {
+     "op": "status"
+    },
+    {
+     "op": "write",
+     "p": "sp ace.txt",
+     "text": "l2\n\nl1\nx"
+    },
+    {
+     "op": "write",
+     "p": "sub/c.txt",
+     "text": "x"
+    },
+    {
+     "op": "list",
+     "cwd": ""
+    },
+    {
+     "op": "files"
+    },
+    {
+     "op": "status"
+    }
+   ],
+   "name": "random 1"
+  },
+  {
+   "files": {
+    "a.txt": "one\n",
+    "sub/b.txt": "b\n",
+    ".gitignore": "*.log\n"
+   },
+   "ops": [
+    {
+     "op": "files"
+    },
+    {
+     "op": "rm",
+     "p": "ü.txt"
+    },
+    {
+     "op": "write",
+     "p": "sub/c.txt",
+     "text": "l2\n"
+    },
+    {
+     "op": "write",
+     "p": "a.txt",
+     "text": "\n中文\n"
+    },
+    {
+     "op": "snapshot",
+     "cwd": ""
+    },
+    {
+     "op": "snapshot",
+     "cwd": ""
+    },
+    {
+     "op": "changes",
+     "cwd": "",
+     "ref": 2
+    },
+    {
+     "op": "snapshot",
+     "cwd": ""
+    },
+    {
+     "op": "write",
+     "p": "sub/b.txt",
+     "text": "l1\nl2\n"
+    },
+    {
+     "op": "status"
+    },
+    {
+     "op": "snapshot",
+     "cwd": "d"
+    },
+    {
+     "op": "snapshot",
+     "cwd": ""
+    },
+    {
+     "op": "rm",
+     "p": "sub/c.txt"
+    },
+    {
+     "op": "snapshot",
+     "cwd": ""
+    },
+    {
+     "op": "write",
+     "p": "keep.log",
+     "text": ""
+    },
+    {
+     "op": "changes",
+     "cwd": "",
+     "ref": 2
+    },
+    {
+     "op": "write",
+     "p": "x.txt",
+     "text": "l1\n"
+    },
+    {
+     "op": "tick",
+     "ms": 60000
+    },
+    {
+     "op": "changes",
+     "cwd": "",
+     "ref": 1
+    },
+    {
+     "op": "changes",
+     "cwd": "",
+     "ref": 1
+    },
+    {
+     "op": "list",
+     "cwd": ""
+    },
+    {
+     "op": "files"
+    },
+    {
+     "op": "status"
+    }
+   ],
+   "name": "random 2"
+  },
+  {
+   "files": {
+    "a.txt": "one\n",
+    "sub/b.txt": "b\n",
+    ".gitignore": "*.log\n"
+   },
+   "ops": [
+    {
+     "op": "snapshot",
+     "cwd": "sub"
+    },
+    {
+     "op": "write",
+     "p": "x.txt",
+     "text": ""
+    },
+    {
+     "op": "write",
+     "p": "a.txt",
+     "text": "l2\nl1\nl2\n"
+    },
+    {
+     "op": "status"
+    },
+    {
+     "op": "rm",
+     "p": "x.txt"
+    },
+    {
+     "op": "status"
+    },
+    {
+     "op": "status"
+    },
+    {
+     "op": "status"
+    },
+    {
+     "op": "snapshot",
+     "cwd": "sub"
+    },
+    {
+     "op": "snapshot",
+     "cwd": "d"
+    },
+    {
+     "op": "rm",
+     "p": "a.txt"
+    },
+    {
+     "op": "snapshot",
+     "cwd": ""
+    },
+    {
+     "op": "restore",
+     "cwd": "sub",
+     "ref": 1
+    },
+    {
+     "op": "write",
+     "p": "sub/c.txt",
+     "text": "\nl1\n"
+    },
+    {
+     "op": "list",
+     "cwd": ""
+    },
+    {
+     "op": "files"
+    },
+    {
+     "op": "status"
+    }
+   ],
+   "name": "random 3"
+  },
+  {
+   "files": {
+    "a.txt": "one\n",
+    "sub/b.txt": "b\n",
+    ".gitignore": "*.log\n"
+   },
+   "ops": [
+    {
+     "op": "snapshot",
+     "cwd": "sub"
+    },
+    {
+     "op": "write",
+     "p": "ü.txt",
+     "text": "x中文\n\nl1\n\nx"
+    },
+    {
+     "op": "tick",
+     "ms": 500
+    },
+    {
+     "op": "write",
+     "p": "x.txt",
+     "text": "\nx中文\n中文\n\nx"
+    },
+    {
+     "op": "write",
+     "p": "sp ace.txt",
+     "text": "l1\nx"
+    },
+    {
+     "op": "write",
+     "p": "keep.log",
+     "text": "l1\n"
+    },
+    {
+     "op": "snapshot",
+     "cwd": ""
+    },
+    {
+     "op": "snapshot",
+     "cwd": "sub"
+    },
+    {
+     "op": "snapshot",
+     "cwd": ""
+    },
+    {
+     "op": "snapshot",
+     "cwd": "d"
+    },
+    {
+     "op": "list",
+     "cwd": ""
+    },
+    {
+     "op": "files"
+    },
+    {
+     "op": "status"
+    }
+   ],
+   "name": "random 4"
+  },
+  {
+   "files": {
+    "a.txt": "one\n",
+    "sub/b.txt": "b\n",
+    ".gitignore": "*.log\n"
+   },
+   "ops": [
+    {
+     "op": "changes",
+     "cwd": "",
+     "ref": 3
+    },
+    {
+     "op": "restore",
+     "cwd": "",
+     "ref": 1
+    },
+    {
+     "op": "snapshot",
+     "cwd": ""
+    },
+    {
+     "op": "changes",
+     "cwd": "",
+     "ref": 3
+    },
+    {
+     "op": "changes",
+     "cwd": "",
+     "ref": 1
+    },
+    {
+     "op": "files"
+    },
+    {
+     "op": "list",
+     "cwd": ""
+    },
+    {
+     "op": "files"
+    },
+    {
+     "op": "status"
+    }
+   ],
+   "name": "random 5"
+  },
+  {
+   "files": {
+    "a.txt": "one\n",
+    "sub/b.txt": "b\n",
+    ".gitignore": "*.log\n"
+   },
+   "ops": [
+    {
+     "op": "write",
+     "p": "sub/b.txt",
+     "text": ""
+    },
+    {
+     "op": "tick",
+     "ms": 500
+    },
+    {
+     "op": "files"
+    },
+    {
+     "op": "write",
+     "p": "sub/c.txt",
+     "text": "\nl2\n中文\n"
+    },
+    {
+     "op": "changes",
+     "cwd": "",
+     "ref": 2
+    },
+    {
+     "op": "write",
+     "p": "a.txt",
+     "text": "\n"
+    },
+    {
+     "op": "snapshot",
+     "cwd": ""
+    },
+    {
+     "op": "list",
+     "cwd": ""
+    },
+    {
+     "op": "files"
+    },
+    {
+     "op": "status"
+    }
+   ],
+   "name": "random 6"
+  },
+  {
+   "files": {
+    "a.txt": "one\n",
+    "sub/b.txt": "b\n",
+    ".gitignore": "*.log\n"
+   },
+   "ops": [
+    {
+     "op": "write",
+     "p": "ü.txt",
+     "text": "l2\n中文\nl1\n"
+    },
+    {
+     "op": "snapshot",
+     "cwd": "d"
+    },
+    {
+     "op": "write",
+     "p": "x.txt",
+     "text": "中文\nl2\nl2\nxx"
+    },
+    {
+     "op": "changes",
+     "cwd": "",
+     "ref": 0
+    },
+    {
+     "op": "write",
+     "p": "ü.txt",
+     "text": "中文\n"
+    },
+    {
+     "op": "write",
+     "p": "sub/b.txt",
+     "text": "l2\nxl1\n"
+    },
+    {
+     "op": "status"
+    },
+    {
+     "op": "snapshot",
+     "cwd": ""
+    },
+    {
+     "op": "rm",
+     "p": "ü.txt"
+    },
+    {
+     "op": "write",
+     "p": "x.txt",
+     "text": "中文\nl2\nx"
+    },
+    {
+     "op": "status"
+    },
+    {
+     "op": "changes",
+     "cwd": "",
+     "ref": 0
+    },
+    {
+     "op": "snapshot",
+     "cwd": "d"
+    },
+    {
+     "op": "rm",
+     "p": "a.txt"
+    },
+    {
+     "op": "write",
+     "p": "ü.txt",
+     "text": "l1\n"
+    },
+    {
+     "op": "write",
+     "p": "x.txt",
+     "text": "中文\nl2\n\n"
+    },
+    {
+     "op": "changes",
+     "cwd": "",
+     "ref": 2
+    },
+    {
+     "op": "changes",
+     "cwd": "",
+     "ref": 3
+    },
+    {
+     "op": "write",
+     "p": "keep.log",
+     "text": "l1\nxl1\nx中文\n\n"
+    },
+    {
+     "op": "tick",
+     "ms": 500
+    },
+    {
+     "op": "write",
+     "p": "d/e/f.md",
+     "text": "中文\n\nl1\nl2\nl2\nx"
+    },
+    {
+     "op": "list",
+     "cwd": ""
+    },
+    {
+     "op": "files"
+    },
+    {
+     "op": "status"
+    }
+   ],
+   "name": "random 7"
+  },
+  {
+   "files": {
+    "a.txt": "one\n",
+    "sub/b.txt": "b\n",
+    ".gitignore": "*.log\n"
+   },
+   "ops": [
+    {
+     "op": "snapshot",
+     "cwd": ""
+    },
+    {
+     "op": "write",
+     "p": "a.txt",
+     "text": "xl2\n中文\n"
+    },
+    {
+     "op": "write",
+     "p": "sub/b.txt",
+     "text": ""
+    },
+    {
+     "op": "files"
+    },
+    {
+     "op": "tick",
+     "ms": 60000
+    },
+    {
+     "op": "snapshot",
+     "cwd": "sub"
+    },
+    {
+     "op": "write",
+     "p": "ü.txt",
+     "text": ""
+    },
+    {
+     "op": "write",
+     "p": "keep.log",
+     "text": "中文\nl1\nl2\n"
+    },
+    {
+     "op": "write",
+     "p": "d/e/f.md",
+     "text": "l1\nl2\n"
+    },
+    {
+     "op": "files"
+    },
+    {
+     "op": "status"
+    },
+    {
+     "op": "write",
+     "p": "ü.txt",
+     "text": ""
+    },
+    {
+     "op": "snapshot",
+     "cwd": ""
+    },
+    {
+     "op": "tick",
+     "ms": 1500
+    },
+    {
+     "op": "write",
+     "p": "a.txt",
+     "text": "中文\nl2\nl2\n"
+    },
+    {
+     "op": "snapshot",
+     "cwd": "d"
+    },
+    {
+     "op": "list",
+     "cwd": ""
+    },
+    {
+     "op": "files"
+    },
+    {
+     "op": "status"
+    }
+   ],
+   "name": "random 8"
+  },
+  {
+   "files": {
+    "a.txt": "one\n",
+    "sub/b.txt": "b\n",
+    ".gitignore": "*.log\n"
+   },
+   "ops": [
+    {
+     "op": "snapshot",
+     "cwd": ""
+    },
+    {
+     "op": "write",
+     "p": "a.txt",
+     "text": "\n中文\nl2\n"
+    },
+    {
+     "op": "snapshot",
+     "cwd": "sub"
+    },
+    {
+     "op": "status"
+    },
+    {
+     "op": "write",
+     "p": "sp ace.txt",
+     "text": ""
+    },
+    {
+     "op": "snapshot",
+     "cwd": "sub"
+    },
+    {
+     "op": "files"
+    },
+    {
+     "op": "rm",
+     "p": "keep.log"
+    },
+    {
+     "op": "write",
+     "p": "ü.txt",
+     "text": "l1\n中文\nxx"
+    },
+    {
+     "op": "write",
+     "p": "x.txt",
+     "text": "l1\nl1\nl2\n\nl1\n中文\n"
+    },
+    {
+     "op": "rm",
+     "p": "sub/c.txt"
+    },
+    {
+     "op": "write",
+     "p": "sub/c.txt",
+     "text": "l2\n\n\n"
+    },
+    {
+     "op": "list",
+     "cwd": ""
+    },
+    {
+     "op": "files"
+    },
+    {
+     "op": "status"
+    }
+   ],
+   "name": "random 9"
+  },
+  {
+   "files": {
+    "a.txt": "one\n",
+    "sub/b.txt": "b\n",
+    ".gitignore": "*.log\n"
+   },
+   "ops": [
+    {
+     "op": "snapshot",
+     "cwd": "d"
+    },
+    {
+     "op": "rm",
+     "p": "sub/b.txt"
+    },
+    {
+     "op": "snapshot",
+     "cwd": ""
+    },
+    {
+     "op": "write",
+     "p": "ü.txt",
+     "text": "l2\n"
+    },
+    {
+     "op": "files"
+    },
+    {
+     "op": "restore",
+     "cwd": "",
+     "ref": "before"
+    },
+    {
+     "op": "write",
+     "p": "a.txt",
+     "text": "l1\nl2\n"
+    },
+    {
+     "op": "write",
+     "p": "ü.txt",
+     "text": "\n"
+    },
+    {
+     "op": "write",
+     "p": "sp ace.txt",
+     "text": "l2\nl2\n\n"
+    },
+    {
+     "op": "snapshot",
+     "cwd": "sub"
+    },
+    {
+     "op": "rm",
+     "p": "x.txt"
+    },
+    {
+     "op": "snapshot",
+     "cwd": "sub"
+    },
+    {
+     "op": "changes",
+     "cwd": "",
+     "ref": 3
+    },
+    {
+     "op": "write",
+     "p": "a.txt",
+     "text": "x"
+    },
+    {
+     "op": "changes",
+     "cwd": "",
+     "ref": 0
+    },
+    {
+     "op": "rm",
+     "p": "x.txt"
+    },
+    {
+     "op": "restore",
+     "cwd": "sub",
+     "ref": 1
+    },
+    {
+     "op": "write",
+     "p": "sub/b.txt",
+     "text": ""
+    },
+    {
+     "op": "tick",
+     "ms": 60000
+    },
+    {
+     "op": "rm",
+     "p": "a.txt"
+    },
+    {
+     "op": "snapshot",
+     "cwd": "d"
+    },
+    {
+     "op": "snapshot",
+     "cwd": "d"
+    },
+    {
+     "op": "list",
+     "cwd": ""
+    },
+    {
+     "op": "files"
+    },
+    {
+     "op": "status"
+    }
+   ],
+   "name": "random 10"
+  },
+  {
+   "files": {
+    "a.txt": "one\n",
+    "sub/b.txt": "b\n",
+    ".gitignore": "*.log\n"
+   },
+   "ops": [
+    {
+     "op": "write",
+     "p": "a.txt",
+     "text": "中文\nxl1\n"
+    },
+    {
+     "op": "write",
+     "p": "keep.log",
+     "text": "l1\nl1\nl2\n"
+    },
+    {
+     "op": "snapshot",
+     "cwd": "sub"
+    },
+    {
+     "op": "write",
+     "p": "ü.txt",
+     "text": "l1\n中文\n中文\n\nl2\n\n"
+    },
+    {
+     "op": "write",
+     "p": "d/e/f.md",
+     "text": "l2\nxl1\nl1\n"
+    },
+    {
+     "op": "write",
+     "p": "x.txt",
+     "text": ""
+    },
+    {
+     "op": "write",
+     "p": "a.txt",
+     "text": "l2\nl2\n"
+    },
+    {
+     "op": "rm",
+     "p": "sp ace.txt"
+    },
+    {
+     "op": "tick",
+     "ms": 1500
+    },
+    {
+     "op": "rm",
+     "p": "x.txt"
+    },
+    {
+     "op": "list",
+     "cwd": ""
+    },
+    {
+     "op": "files"
+    },
+    {
+     "op": "status"
+    }
+   ],
+   "name": "random 11"
+  },
+  {
+   "files": {
+    "a.txt": "one\n",
+    "sub/b.txt": "b\n",
+    ".gitignore": "*.log\n"
+   },
+   "ops": [
+    {
+     "op": "snapshot",
+     "cwd": ""
+    },
+    {
+     "op": "changes",
+     "cwd": "",
+     "ref": 0
+    },
+    {
+     "op": "snapshot",
+     "cwd": "sub"
+    },
+    {
+     "op": "snapshot",
+     "cwd": "sub"
+    },
+    {
+     "op": "tick",
+     "ms": 500
+    },
+    {
+     "op": "write",
+     "p": "sub/c.txt",
+     "text": ""
+    },
+    {
+     "op": "write",
+     "p": "x.txt",
+     "text": "l1\n\n"
+    },
+    {
+     "op": "write",
+     "p": "d/e/f.md",
+     "text": "x中文\n"
+    },
+    {
+     "op": "write",
+     "p": "keep.log",
+     "text": "l1\nl2\n"
+    },
+    {
+     "op": "write",
+     "p": "sub/c.txt",
+     "text": "x\n中文\n"
+    },
+    {
+     "op": "tick",
+     "ms": 500
+    },
+    {
+     "op": "write",
+     "p": "a.txt",
+     "text": "l1\nl2\nl1\nl1\n\nl1\n"
+    },
+    {
+     "op": "write",
+     "p": "x.txt",
+     "text": "中文\n\n"
+    },
+    {
+     "op": "write",
+     "p": "d/e/f.md",
+     "text": "\nl2\nx中文\n\nx"
+    },
+    {
+     "op": "write",
+     "p": "d/e/f.md",
+     "text": ""
+    },
+    {
+     "op": "rm",
+     "p": "x.txt"
+    },
+    {
+     "op": "list",
+     "cwd": ""
+    },
+    {
+     "op": "files"
+    },
+    {
+     "op": "status"
+    }
+   ],
+   "name": "random 12"
+  },
+  {
+   "files": {
+    "a.txt": "one\n",
+    "sub/b.txt": "b\n",
+    ".gitignore": "*.log\n"
+   },
+   "ops": [
+    {
+     "op": "status"
+    },
+    {
+     "op": "rm",
+     "p": "x.txt"
+    },
+    {
+     "op": "files"
+    },
+    {
+     "op": "changes",
+     "cwd": "",
+     "ref": 0
+    },
+    {
+     "op": "tick",
+     "ms": 500
+    },
+    {
+     "op": "restore",
+     "cwd": "sub",
+     "ref": 1
+    },
+    {
+     "op": "status"
+    },
+    {
+     "op": "list",
+     "cwd": ""
+    },
+    {
+     "op": "files"
+    },
+    {
+     "op": "status"
+    }
+   ],
+   "name": "random 13"
+  },
+  {
+   "kind": "for",
+   "list": [
+    {
+     "at": 100,
+     "tree": "a"
+    },
+    {
+     "at": 200,
+     "tree": "b"
+    },
+    {
+     "at": 250,
+     "tree": "c"
+    },
+    {
+     "at": 250,
+     "tree": "c2"
+    },
+    {
+     "at": 400,
+     "tree": "d"
+    }
+   ],
+   "after": null,
+   "before": null,
+   "name": "checkpointFor 0"
+  },
+  {
+   "kind": "for",
+   "list": [
+    {
+     "at": 100,
+     "tree": "a"
+    },
+    {
+     "at": 200,
+     "tree": "b"
+    },
+    {
+     "at": 250,
+     "tree": "c"
+    },
+    {
+     "at": 250,
+     "tree": "c2"
+    },
+    {
+     "at": 400,
+     "tree": "d"
+    }
+   ],
+   "after": 150,
+   "before": 300,
+   "name": "checkpointFor 1"
+  },
+  {
+   "kind": "for",
+   "list": [
+    {
+     "at": 100,
+     "tree": "a"
+    },
+    {
+     "at": 200,
+     "tree": "b"
+    },
+    {
+     "at": 250,
+     "tree": "c"
+    },
+    {
+     "at": 250,
+     "tree": "c2"
+    },
+    {
+     "at": 400,
+     "tree": "d"
+    }
+   ],
+   "after": 150,
+   "before": 200,
+   "name": "checkpointFor 2"
+  },
+  {
+   "kind": "for",
+   "list": [
+    {
+     "at": 100,
+     "tree": "a"
+    },
+    {
+     "at": 200,
+     "tree": "b"
+    },
+    {
+     "at": 250,
+     "tree": "c"
+    },
+    {
+     "at": 250,
+     "tree": "c2"
+    },
+    {
+     "at": 400,
+     "tree": "d"
+    }
+   ],
+   "after": 300,
+   "before": null,
+   "name": "checkpointFor 3"
+  },
+  {
+   "kind": "for",
+   "list": [
+    {
+     "at": 100,
+     "tree": "a"
+    },
+    {
+     "at": 200,
+     "tree": "b"
+    },
+    {
+     "at": 250,
+     "tree": "c"
+    },
+    {
+     "at": 250,
+     "tree": "c2"
+    },
+    {
+     "at": 400,
+     "tree": "d"
+    }
+   ],
+   "after": null,
+   "before": 250,
+   "name": "checkpointFor 4"
+  },
+  {
+   "kind": "for",
+   "list": [
+    {
+     "at": 100,
+     "tree": "a"
+    },
+    {
+     "at": 200,
+     "tree": "b"
+    },
+    {
+     "at": 250,
+     "tree": "c"
+    },
+    {
+     "at": 250,
+     "tree": "c2"
+    },
+    {
+     "at": 400,
+     "tree": "d"
+    }
+   ],
+   "after": 0,
+   "before": 0,
+   "name": "checkpointFor 5"
+  },
+  {
+   "kind": "for",
+   "list": [
+    {
+     "at": 100,
+     "tree": "a"
+    },
+    {
+     "at": 200,
+     "tree": "b"
+    },
+    {
+     "at": 250,
+     "tree": "c"
+    },
+    {
+     "at": 250,
+     "tree": "c2"
+    },
+    {
+     "at": 400,
+     "tree": "d"
+    }
+   ],
+   "after": 400,
+   "before": 401,
+   "name": "checkpointFor 6"
+  },
+  {
+   "kind": "for",
+   "list": [
+    {
+     "at": 100,
+     "tree": "a"
+    },
+    {
+     "at": 200,
+     "tree": "b"
+    },
+    {
+     "at": 250,
+     "tree": "c"
+    },
+    {
+     "at": 250,
+     "tree": "c2"
+    },
+    {
+     "at": 400,
+     "tree": "d"
+    }
+   ],
+   "after": 250,
+   "before": 250,
+   "name": "checkpointFor 7"
+  },
+  {
+   "kind": "for",
+   "list": [],
+   "after": null,
+   "before": null,
+   "name": "checkpointFor empty"
+  }
+ ]
+}
