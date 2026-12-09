@@ -264,6 +264,9 @@ func (h *NodeHost) SmallText(ctx context.Context, system, prompt, model string) 
 }
 
 func (h *NodeHost) RecentThreads(ctx context.Context) []TriageCandidate {
+	if out, ok := h.recentThreadsDB(ctx); ok { // G170: recentthreads.go
+		return out
+	}
 	list, _ := h.quick(ctx, "recentThreads").([]any)
 	out := make([]TriageCandidate, 0, len(list))
 	for _, x := range list {

@@ -24438,8 +24438,8 @@ server whose token was about to run out woke Node at launch
   normalizeReplyTo rewrites, a thread whose column says generating, a
   failed transaction) still goes to Node.
 - Kill switch: ALMA_NODE_PERSONAL_NOTICES=1.
-- Left: createThread, recentThreads, costOf and pushPhone in Go.
-  (repeatOf: G168. replyTarget, recentUserText: G169.)
+- Left: createThread, costOf and pushPhone in Go. (repeatOf: G168.
+  replyTarget, recentUserText: G169. recentThreads: G170.)
 
 ## G168: repeatOf in Go
 
@@ -24465,3 +24465,13 @@ server whose token was about to run out woke Node at launch
   electron/personal/replyTarget.golden.test.ts (G169_GOLDEN_UPDATE=1).
 - Left to Node: a path row that is not an object, a truthy option that is
   not a string, a quote whose excerpt Go may cut differently.
+
+## G170: recentThreads in Go
+
+- The personal host's recentThreads (triage's candidate list) is read from
+  the database by NodeHost (personal/recentthreads.go): getThreadListItems'
+  query, less routines, personal runs and active channel threads, sorted
+  by updatedAt (stable), the first 12, an empty title as Untitled.
+- Left to Node: metadata drizzle could not parse, an updatedAt that is not
+  a toISOString stamp (localeCompare order), a failed read (no
+  channel_mappings table). Kill switch: ALMA_NODE_PERSONAL_THREAD_READS=1.
