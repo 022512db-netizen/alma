@@ -33,6 +33,13 @@ describe('parseClaudeSessionHead', () => {
         expect(parseClaudeSessionHead(text)).toEqual({ title: 'fix the login bug', ask: 'fix the login bug' });
     });
 
+    it('leaves out sessions a program ran: the Agent SDK (Alma\'s own ACP chats) and claude -p', () => {
+        const ask = { type: 'user', message: { content: 'System: You are writing a context checkpoint' } };
+        expect(parseClaudeSessionHead(line({ ...ask, entrypoint: 'sdk-ts' }))).toBeNull();
+        expect(parseClaudeSessionHead([line({ type: 'mode' }), line({ ...ask, entrypoint: 'sdk-cli' })].join('\n'))).toBeNull();
+        expect(parseClaudeSessionHead(line({ ...ask, entrypoint: 'cli' }))?.ask).toBe('System: You are writing a context checkpoint');
+    });
+
     it('prefers the title the session was given', () => {
         const text = [line({ type: 'user', message: { content: 'hello' } }), line({ type: 'custom-title', customTitle: 'Billing refactor' })].join('\n');
         expect(parseClaudeSessionHead(text)?.title).toBe('Billing refactor');

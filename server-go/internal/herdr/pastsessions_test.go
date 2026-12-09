@@ -36,6 +36,9 @@ func TestParseClaudeSessionHead(t *testing.T) {
 		{"cut off meta", `{"type":"user","isMeta":true,"message":{"content":[{"type":"text","text":"no"},{"type":"image","source":{"data":"AAAA`, "", "", false},
 		{"long", `{"type":"user","message":{"content":"` + long + `"}}`, strings.Repeat("长", 119) + "…", strings.Repeat("长", 119) + "…", true},
 		{"crlf", `{"type":"user","message":{"content":"a"}}` + "\r\n", "a", "a", true},
+		{"terminal", `{"type":"user","entrypoint":"cli","message":{"content":"mine"}}`, "mine", "mine", true},
+		{"agent sdk (Alma's ACP)", `{"type":"user","entrypoint":"sdk-ts","message":{"content":"System: You are writing a context checkpoint"}}`, "", "", false},
+		{"claude -p", `{"type":"queue-operation"}` + "\n" + `{"type":"user","entrypoint":"sdk-cli","message":{"content":"x"}}`, "", "", false},
 	} {
 		head, ok := ParseClaudeSessionHead(c.text)
 		if ok != c.ok || head.Title != c.title || head.Ask != c.ask {

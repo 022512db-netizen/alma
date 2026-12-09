@@ -44,6 +44,8 @@ var (
 	pastImage  = regexp.MustCompile(`\[Image #\d+\]`)
 	// A line cut off by the read: the first "text" string in it.
 	pastCutText = regexp.MustCompile(`"text":("(?:[^"\\]|\\[^\n\r\x{2028}\x{2029}])*")`)
+	// Who began a Claude session: "cli" for a person, "sdk-…" for a program.
+	pastEntrypoint = regexp.MustCompile(`"entrypoint":"([^"]*)"`)
 )
 
 // pastOneLine is oneLine(s, 120): one line, cut to 120 UTF-16 units with
@@ -101,6 +103,11 @@ type ClaudeSessionHead struct{ Title, Ask string }
 // was given (/rename, or the one Claude made), else its first ask; ok
 // false when it has no ask at all.
 func ParseClaudeSessionHead(text string) (ClaudeSessionHead, bool) {
+	// A session a program ran (claude -p, the Agent SDK: Alma's own Claude
+	// Code ACP chats) is nobody's herdr chat (Discord: xiaoyumuxi).
+	if m := pastEntrypoint.FindStringSubmatch(text); m != nil && strings.HasPrefix(m[1], "sdk-") {
+		return ClaudeSessionHead{}, false
+	}
 	ask, title := "", ""
 	for _, line := range strings.Split(text, "\n") {
 		if !strings.HasPrefix(line, "{") {

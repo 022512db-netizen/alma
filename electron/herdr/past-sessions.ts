@@ -6,7 +6,8 @@
  * YaCo).
  *
  * Claude keeps a session as `<config>/projects/<folder, every character but
- * letters and digits as '-'>/<id>.jsonl`; Codex keeps its threads, with
+ * letters and digits as '-'>/<id>.jsonl` (only those a person began in a
+ * terminal: parseClaudeSessionHead); Codex keeps its threads, with
  * their folder, in the newest `state_N.sqlite` of its home.
  */
 import Database from 'better-sqlite3';
@@ -64,9 +65,15 @@ function claudeUserText(o: Record<string, unknown>): string | null {
 
 /**
  * What a Claude session was about: the title it was given (/rename, or the
- * one Claude made), else its first ask. Null when it has no ask at all.
+ * one Claude made), else its first ask. Null when it has no ask at all, or
+ * when a program ran it rather than a person in a terminal: `claude -p`
+ * (entrypoint sdk-cli) or the Agent SDK (sdk-ts, sdk-py), which is how
+ * Alma's own Claude Code (ACP) chats, their compaction and recaps, run.
+ * Those are nobody's herdr chat, and they open again as a blank terminal
+ * at best (Discord: xiaoyumuxi).
  */
 export function parseClaudeSessionHead(text: string): { title: string; ask: string } | null {
+    if (/^sdk-/.test(/"entrypoint":"([^"]*)"/.exec(text)?.[1] ?? '')) return null;
     let ask = '';
     let title = '';
     for (const line of text.split('\n')) {
