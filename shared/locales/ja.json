@@ -454,7 +454,8 @@
             "retry": "再試行"
         },
         "fileReference": {
-            "notFound": "{{name}} はこのワークスペースにありません"
+            "notFound": "{{name}} はこのワークスペースにありません",
+            "notFoundIn": "{{name}} が見つかりません。探した場所：{{places}}"
         },
         "taskResume": {
             "resumeAsNewRun": "新しい実行として再開",

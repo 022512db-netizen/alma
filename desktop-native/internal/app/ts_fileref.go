@@ -8,6 +8,7 @@ package app
 
 import (
 	"context"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
@@ -69,7 +70,7 @@ func tsFoldPath(p string) string { return strings.ToLower(norm.NFC.String(p)) }
 // ignoring case and normalisation), or an absolute path outside ws; ""
 // when it names no file.
 func tsResolveFileRef(raw string, tree []*api.ArtFileNode, ws string) string {
-	text := strings.TrimSpace(raw)
+	text := fileLinkClean(raw) // lead_filelinks.go: \\?\C:\…
 	if text == "" || len([]rune(text)) > 512 || strings.Contains(text, "\n") {
 		return ""
 	}
@@ -218,23 +219,38 @@ func (a *App) tsFileRefElement(p *theme.Palette, raw string, l ui.Element) {
 }
 
 // tsOpenFileRef is openFileReferenceLive: open what raw names in the
-// dock's Files tab; when the tree has no such file, read the tree again
-// (it lags a file written moments ago) before saying it is not in the
-// workspace.
+// dock's Files tab; when the tree has no such file, look for it in the
+// folders of the threads the chat leads (lead_filelinks.go), then read
+// the tree again (it lags a file written moments ago) before saying where
+// it was looked for.
 func (a *App) tsOpenFileRef(raw string) {
 	s := a.artS()
 	if p := strings.TrimSpace(raw); artIsHTML(p) && c1ArtIsAbs(p) && a.c1ArtFilePath(p) == p && a.artOpenAbsHTML(p) {
 		return // a page outside the workspace renders, as its file card does
 	}
-	if s.wsID == "" {
-		return
+	if s.wsID != "" {
+		if p := tsResolveFileRef(raw, s.files.tree, s.wsPath); p != "" {
+			a.tsOpenFile(s, p)
+			return
+		}
 	}
-	if p := tsResolveFileRef(raw, s.files.tree, s.wsPath); p != "" {
-		a.tsOpenFile(s, p)
+	abs, dirs := a.tsLeadFileRef(s, raw)
+	if abs != "" {
+		if s.wsID == "" { // no dock to show it in: as an agent's chat opens it
+			a.hdcOpenLocalFile(abs, 0, 0, 0)
+			return
+		}
+		a.tsOpenFile(s, tsDockPath(s.wsPath, abs))
 		return
 	}
 	notFound := func() {
-		a.showError(i18n.T("chat.fileReference.notFound", "{{name}} is not in this workspace", "name", strings.TrimSpace(raw)))
+		a.showError(a.tsFileRefNotFound(raw, dirs))
+	}
+	if s.wsID == "" {
+		if len(dirs) > 1 {
+			notFound()
+		}
+		return
 	}
 	c := a.client
 	if c == nil {
@@ -255,10 +271,64 @@ func (a *App) tsOpenFileRef(raw string) {
 					a.tsOpenFile(s, p)
 					return
 				}
+				if abs, _ := a.tsLeadFileRef(s, raw); abs != "" { // written since
+					a.tsOpenFile(s, tsDockPath(s.wsPath, abs))
+					return
+				}
 			}
 			notFound()
 		})
 	}()
+}
+
+// tsLeadFileRef is the file raw names on this computer when the chat's
+// tree has none: under the chat's folder, a folder of a thread it leads,
+// or the git checkout one of those is in, the first that has it; an
+// absolute path as written. dirs is where a relative one was looked for.
+// A chat on another computer has its files there: none.
+func (a *App) tsLeadFileRef(s *artState, raw string) (abs string, dirs []string) {
+	if s == nil || a.artSide(s).remote {
+		return "", nil
+	}
+	p := fileLinkClean(raw)
+	if m := tsLineSuffix.FindStringIndex(p); m != nil {
+		p = p[:m[0]]
+	}
+	if p == "" || strings.Contains(p, "\n") {
+		return "", nil
+	}
+	var kids []string
+	if !s.hd {
+		id := s.threadID
+		if id == "" {
+			id = a.current
+		}
+		kids = a.leadChildFolders(leadAlmaRef(id))
+	}
+	dirs = fileLinkPlaces(s.wsPath, kids)
+	abs, _ = fileLinkFind(p, dirs, hdcHome())
+	return abs, dirs
+}
+
+// tsDockPath is how the dock opens abs: as a path of the workspace ws
+// when it is in it (the tree lags a file written moments ago), else as
+// it is, with / between its folders.
+func tsDockPath(ws, abs string) string {
+	if ws != "" {
+		if rel, err := filepath.Rel(ws, abs); err == nil && rel != "." && !filepath.IsAbs(rel) &&
+			rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return filepath.ToSlash(rel)
+		}
+	}
+	return filepath.ToSlash(abs)
+}
+
+// tsFileRefNotFound is what a click on a file reference no folder has
+// says: the folders it was looked for in, when the chat leads threads.
+func (a *App) tsFileRefNotFound(raw string, dirs []string) string {
+	return fileLinkNotFound(raw, dirs, func() string {
+		return i18n.T("chat.fileReference.notFound", "{{name}} is not in this workspace", "name", strings.TrimSpace(raw))
+	})
 }
 
 // tsOpenFile is the open action fileReference.ts is given: the dock open

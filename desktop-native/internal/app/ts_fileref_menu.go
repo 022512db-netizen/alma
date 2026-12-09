@@ -56,7 +56,10 @@ func (a *App) tsFileRefAbs(raw string) string {
 	s := a.artS()
 	p := tsResolveFileRef(raw, s.files.tree, s.wsPath)
 	if p == "" {
-		p = strings.TrimSpace(raw)
+		if abs, _ := a.tsLeadFileRef(s, raw); abs != "" { // lead_filelinks.go: a thread's folder
+			return abs
+		}
+		p = fileLinkClean(raw)
 		if m := tsLineSuffix.FindStringIndex(p); m != nil {
 			p = p[:m[0]]
 		}
@@ -83,7 +86,8 @@ func (a *App) tsOpenFileRefApp(raw string) {
 	sd := a.artSide(s)
 	if !sd.remote {
 		if _, err := os.Stat(p); err != nil {
-			a.showError(i18n.T("chat.fileReference.notFound", "{{name}} is not in this workspace", "name", strings.TrimSpace(raw)))
+			_, dirs := a.tsLeadFileRef(s, raw)
+			a.showError(a.tsFileRefNotFound(raw, dirs))
 			return
 		}
 	}
@@ -107,7 +111,8 @@ func (a *App) tsRevealFileRef(raw string) {
 	sd := a.artSide(s)
 	if !sd.remote {
 		if _, err := os.Stat(p); err != nil {
-			a.showError(i18n.T("chat.fileReference.notFound", "{{name}} is not in this workspace", "name", strings.TrimSpace(raw)))
+			_, dirs := a.tsLeadFileRef(s, raw)
+			a.showError(a.tsFileRefNotFound(raw, dirs))
 			return
 		}
 	}

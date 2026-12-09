@@ -454,7 +454,8 @@
             "retry": "重试"
         },
         "fileReference": {
-            "notFound": "工作区里没有找到 {{name}}"
+            "notFound": "工作区里没有找到 {{name}}",
+            "notFoundIn": "没有找到 {{name}}，找过：{{places}}"
         },
         "taskResume": {
             "resumeAsNewRun": "从中断处重试",

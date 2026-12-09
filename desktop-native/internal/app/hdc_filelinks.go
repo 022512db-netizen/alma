@@ -33,7 +33,8 @@ var hdcCodePathRe = regexp.MustCompile(`^(~?[\w@.+-]*(?:/[\w@.+-]+)+|[\w@+-][\w@
 // hdcInlineCodeRe is a one-backtick code span.
 var hdcInlineCodeRe = regexp.MustCompile("`([^`\n]+)`")
 
-// hdcSplitLoc splits path:line:col or path#L42 into its parts.
+// hdcSplitLoc splits path:line:col or path#L42 into its parts: a
+// Windows path (C:\src\app.ts:42:7) too.
 func hdcSplitLoc(s string) (path string, line, col int) {
 	if i := strings.LastIndex(s, "#L"); i >= 0 {
 		rest := s[i+2:]
@@ -50,8 +51,18 @@ func hdcSplitLoc(s string) (path string, line, col int) {
 		col, _ = strconv.Atoi(m[3])
 		return m[1], line, col
 	}
+	if m := hdcLineColRe.FindStringSubmatchIndex(s); m != nil && m[0] > 0 {
+		line, _ = strconv.Atoi(s[m[2]:m[3]])
+		if m[4] >= 0 {
+			col, _ = strconv.Atoi(s[m[4]:m[5]])
+		}
+		return s[:m[0]], line, col
+	}
 	return s, 0, 0
 }
+
+// hdcLineColRe is a path's :line or :line:col at its end.
+var hdcLineColRe = regexp.MustCompile(`:(\d+)(?::(\d+))?$`)
 
 // hdcResolvePath is where path is on this computer, for a chat in cwd.
 func hdcResolvePath(path, cwd, home string) string {
@@ -105,17 +116,24 @@ var hdcIsFile = func(path string) bool {
 // result is kept; one where a path named no file is made again after a
 // few seconds, as the agent may be about to write it.
 func hdcReplyLinked(text, cwd, home string) string {
-	if cwd == "" || !strings.ContainsAny(text, "`/") {
+	return hdcReplyLinkedIn(text, []string{cwd}, home)
+}
+
+// hdcReplyLinkedIn is hdcReplyLinked for a chat whose paths are looked
+// for in dirs, in turn (hdcLinkDirs).
+func hdcReplyLinkedIn(text string, dirs []string, home string) string {
+	dirs = hdcNonEmpty(dirs)
+	if len(dirs) == 0 || !strings.ContainsAny(text, "`/\\") {
 		return text
 	}
-	key := cwd + "\x00" + text
+	key := strings.Join(dirs, "\x01") + "\x00" + text
 	hdcLinkedMu.Lock()
 	e, ok := hdcLinked[key]
 	hdcLinkedMu.Unlock()
 	if ok && (!e.missed || time.Since(e.at) < 5*time.Second) {
 		return e.out
 	}
-	out, missed := hdcLinkFilePaths(text, cwd, home)
+	out, missed := hdcLinkFilePathsIn(text, dirs, home)
 	hdcLinkedMu.Lock()
 	if len(hdcLinked) > 400 {
 		hdcLinked = map[string]hdcLinkedText{}
@@ -135,7 +153,25 @@ type hdcLinkedText struct {
 // those of files that are here; code blocks stay as they are. missed
 // is whether a path named no file.
 func hdcLinkFilePaths(text, cwd, home string) (out string, missed bool) {
-	if cwd == "" || !strings.ContainsAny(text, "`/") {
+	return hdcLinkFilePathsIn(text, []string{cwd}, home)
+}
+
+// hdcNonEmpty is dirs without its empty ones.
+func hdcNonEmpty(dirs []string) []string {
+	out := dirs[:0:0]
+	for _, d := range dirs {
+		if d != "" {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
+// hdcLinkFilePathsIn is hdcLinkFilePaths with a path looked for in each
+// of dirs in turn (fileLinkFind); an absolute one is taken as written.
+func hdcLinkFilePathsIn(text string, dirs []string, home string) (out string, missed bool) {
+	dirs = hdcNonEmpty(dirs)
+	if len(dirs) == 0 || !strings.ContainsAny(text, "`/\\") {
 		return text, false
 	}
 	lines := strings.SplitAfter(text, "\n")
@@ -151,19 +187,18 @@ func hdcLinkFilePaths(text, cwd, home string) (out string, missed bool) {
 		if fence = mdFenceOpen(t); fence != "" { // md_fence.go
 			continue
 		}
-		if !strings.ContainsAny(line, "`/") {
+		if !strings.ContainsAny(line, "`/\\") {
 			continue
 		}
-		lines[i] = hdcLinkBarePaths(line, cwd, home)
+		lines[i] = hdcLinkBarePathsIn(line, dirs, home)
 		lines[i] = hdcInlineCodeRe.ReplaceAllStringFunc(lines[i], func(span string) string {
 			code := span[1 : len(span)-1]
 			if !hdcCodePathRe.MatchString(code) && !hdcLoosePath(code) {
 				return span
 			}
 			p, _, _ := hdcSplitLoc(code)
-			abs := hdcResolvePath(p, cwd, home)
-			if abs == "" || !hdcIsFile(abs) {
-				missed = missed || abs != ""
+			if abs, tried := fileLinkFind(p, dirs, home); abs == "" {
+				missed = missed || len(tried) > 0
 				return span
 			}
 			return "[" + span + "](<" + hdcFileScheme + url.PathEscape(code) + ">)"
@@ -177,15 +212,20 @@ func hdcLinkFilePaths(text, cwd, home string) (out string, missed bool) {
 var hdcKeepRe = regexp.MustCompile("`[^`\n]+`|\\[[^\\]\n]*\\]\\([^)\n]*\\)|<[^>\n]+>|[A-Za-z][A-Za-z0-9+.-]*://\\S+")
 
 // hdcBarePathRe is an absolute path written as plain text: at the start,
-// or after a space or an opening mark.
-var hdcBarePathRe = regexp.MustCompile(`(?:^|[\s(（:：，、])(~?/[^\s` + "`" + `<>()\[\]{}"'，。；、！？）」》*|]+)`)
+// or after a space or an opening mark. A Windows one (C:\Users\…, C:/…)
+// too.
+var hdcBarePathRe = regexp.MustCompile(`(?:^|[\s(（:：，、])((?:~?/|[A-Za-z]:[\\/])[^\s` + "`" + `<>()\[\]{}"'，。；、！？）」》*|]+)`)
 
 // hdcLinkBarePaths links the absolute paths a line names as plain text,
 // those of files that are here (Discord: edc, a picture's path on its own
 // line that a click did nothing on). The path keeps its look: its Markdown
 // characters are escaped, not put in code.
 func hdcLinkBarePaths(line, cwd, home string) string {
-	if !strings.Contains(line, "/") {
+	return hdcLinkBarePathsIn(line, []string{cwd}, home)
+}
+
+func hdcLinkBarePathsIn(line string, dirs []string, home string) string {
+	if !strings.ContainsAny(line, "/\\") {
 		return line
 	}
 	var b strings.Builder
@@ -198,8 +238,7 @@ func hdcLinkBarePaths(line, cwd, home string) string {
 			if strings.HasPrefix(strings.TrimPrefix(p, "~"), "//") {
 				continue
 			}
-			abs := hdcResolvePath(p, cwd, home)
-			if abs == "" || !hdcIsFile(abs) {
+			if abs, _ := fileLinkFind(p, dirs, home); abs == "" {
 				continue
 			}
 			b.WriteString(seg[at:l[2]])
@@ -232,35 +271,43 @@ func hdcMDEscape(s string) string {
 // hdcFileLinkPath is the file a link in an agent's chat names, with its
 // line and column, or "" for a link to elsewhere (the web, a heading).
 func hdcFileLinkPath(link, cwd, home string) (abs string, line, col int) {
+	abs, line, col, _ = hdcFileLinkPathIn(link, []string{cwd}, home)
+	return abs, line, col
+}
+
+// hdcFileLinkPathIn is hdcFileLinkPath with the path looked for in each
+// of dirs in turn; tried is where it was looked for, also when it was
+// found nowhere (a link to elsewhere has none).
+func hdcFileLinkPathIn(link string, dirs []string, home string) (abs string, line, col int, tried []string) {
 	switch {
 	case strings.HasPrefix(link, hdcFileScheme):
 		s, err := url.PathUnescape(strings.TrimPrefix(link, hdcFileScheme))
 		if err != nil {
-			return "", 0, 0
+			return "", 0, 0, nil
 		}
 		link = s
 	case strings.HasPrefix(link, "file://"):
 		u, err := url.Parse(link)
 		if err != nil {
-			return "", 0, 0
+			return "", 0, 0, nil
 		}
 		link = u.Path
 		if u.Fragment != "" {
 			link += "#" + u.Fragment
 		}
 	case strings.HasPrefix(link, "#") || strings.Contains(link, "://") || strings.HasPrefix(link, "mailto:"):
-		return "", 0, 0
+		return "", 0, 0, nil
 	default:
 		if s, err := url.PathUnescape(link); err == nil {
 			link = s
 		}
 	}
-	p, line, col := hdcSplitLoc(link)
-	abs = hdcResolvePath(p, cwd, home)
-	if abs == "" || !hdcIsFile(abs) {
-		return "", 0, 0
+	p, line, col := hdcSplitLoc(fileLinkClean(link))
+	abs, tried = fileLinkFind(p, hdcNonEmpty(dirs), home)
+	if abs == "" {
+		return "", 0, 0, tried
 	}
-	return abs, line, col
+	return abs, line, col, tried
 }
 
 // edOpenAt opens path at line in the editor id, where the editor takes a
@@ -359,33 +406,53 @@ func (a *App) hdcOpenFileLink(link string, mods ui.Modifiers) bool {
 	if sel == nil || sel.Remote {
 		return false
 	}
-	home := hdcHome()
-	abs, line, col := hdcFileLinkPath(link, sel.Pane.Cwd, home)
+	dirs := a.hdcLinkDirs(sel)
+	abs, line, col, tried := hdcFileLinkPathIn(link, dirs, hdcHome())
 	if abs == "" {
-		if strings.HasPrefix(link, hdcFileScheme) {
-			a.showToast(i18n.T("herdr.chat.fileGone", "That file isn't there anymore"))
+		if strings.HasPrefix(link, hdcFileScheme) || len(tried) > 0 && len(dirs) > 1 {
+			name, _ := url.PathUnescape(strings.TrimPrefix(link, hdcFileScheme))
+			a.showToast(fileLinkNotFound(name, hdcFileLinkLooked(tried, dirs), func() string {
+				return i18n.T("herdr.chat.fileGone", "That file isn't there anymore")
+			}))
 			return true
 		}
 		return false
 	}
+	a.hdcOpenLocalFile(abs, line, col, mods)
+	return true
+}
+
+// hdcFileLinkLooked is the folders a relative path was looked for in;
+// none for an absolute one (only its own place).
+func hdcFileLinkLooked(tried, dirs []string) []string {
+	if len(tried) < 2 {
+		return nil
+	}
+	return dirs
+}
+
+// hdcOpenLocalFile opens a file of this computer a chat names as a click
+// on its link does: a picture, note, page or PDF in the dock, a program
+// shown in its folder, a document in its own app, code in the editor (at
+// its line); Cmd/Ctrl takes it to the editor.
+func (a *App) hdcOpenLocalFile(abs string, line, col int, mods ui.Modifiers) {
 	id, _ := a.edFavorite()
 	if mods&(ui.Super|ui.Ctrl) == 0 {
 		switch {
 		case hdcPreviewsInDock(abs):
 			a.artOpenChatFile(abs)
-			return true
+			return
 		case hdcRunsWhenOpened(abs): // never run by a click
 			fileReveal(abs)
-			return true
+			return
 		case hdcOpensInApp(abs) || id == edFiles: // a document, or no editor here
 			a.fileOpenDefault(abs)
-			return true
+			return
 		}
 	}
 	if err := edOpenAt(id, abs, line, col); err != nil {
 		a.showError(err.Error())
 	}
-	return true
 }
 
 var hdcHomeDir = sync.OnceValue(func() string { h, _ := os.UserHomeDir(); return h })

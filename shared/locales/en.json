@@ -455,7 +455,8 @@
             "retry": "Retry"
         },
         "fileReference": {
-            "notFound": "{{name}} is not in this workspace"
+            "notFound": "{{name}} is not in this workspace",
+            "notFoundIn": "Couldn't find {{name}}. Looked in: {{places}}"
         },
         "taskResume": {
             "resumeAsNewRun": "Resume as New Run",

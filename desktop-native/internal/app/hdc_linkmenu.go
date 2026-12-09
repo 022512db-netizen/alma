@@ -57,7 +57,7 @@ func (a *App) hdcFileLinkTarget(dest string, l ui.Element) {
 	if sel == nil || sel.Remote {
 		return
 	}
-	if abs, line, col := hdcFileLinkPath(dest, sel.Pane.Cwd, hdcHome()); abs != "" {
+	if abs, line, col, _ := hdcFileLinkPathIn(dest, a.hdcLinkDirs(sel), hdcHome()); abs != "" {
 		l.LinkTarget(hdcMenuLink(abs, line, col))
 	}
 }
@@ -66,9 +66,13 @@ func (a *App) hdcFileLinkTarget(dest string, l ui.Element) {
 // chat, false for any other link.
 func (a *App) hdcFileLinkMenu(link string) ([]ui.LinkMenuItem, bool) {
 	if raw, ok := strings.CutPrefix(link, hdcFileScheme); ok {
-		// Its file is gone since: its path still copies.
+		// Its file is gone since: its full path still copies, the one
+		// in the chat's own folder.
 		if p, err := url.PathUnescape(raw); err == nil {
 			raw = p
+		}
+		if _, _, _, tried := hdcFileLinkPathIn(link, a.hdcLinkDirs(a.hdcSelection()), hdcHome()); len(tried) > 0 {
+			raw = tried[0]
 		}
 		return []ui.LinkMenuItem{{Label: i18n.T("chat.endResource.copyPath", "Copy path"), Run: func() { brLinkCopy(raw) }}}, true
 	}

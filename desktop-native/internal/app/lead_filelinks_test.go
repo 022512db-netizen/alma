@@ -1,0 +1,230 @@
+package app
+
+import (
+	"net/url"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/herdr"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
+)
+
+func leadLinksWrite(t *testing.T, path string) string {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestLeadLinksClean(t *testing.T) {
+	for in, want := range map[string]string{
+		`\\?\C:\proj\src\app.ts`:      `C:\proj\src\app.ts`,
+		`//?/C:/proj/src/app.ts`:      `C:/proj/src/app.ts`,
+		`\\?\UNC\srv\share\a.md`:      `\\srv\share\a.md`,
+		`/C:/proj/src/app.ts`:         `C:/proj/src/app.ts`,
+		`/usr/src/app.ts`:             `/usr/src/app.ts`,
+		"  src/app.ts \n":             "src/app.ts",
+		`C:\proj\src\app.ts`:          `C:\proj\src\app.ts`,
+		`\\?\C:\proj\src\app.ts:12:3`: `C:\proj\src\app.ts:12:3`,
+	} {
+		if got := fileLinkClean(in); got != want {
+			t.Errorf("fileLinkClean(%q) = %q, want %q", in, got, want)
+		}
+	}
+	for in, want := range map[string]struct {
+		path      string
+		line, col int
+	}{
+		`C:\proj\src\app.ts:12:3`: {`C:\proj\src\app.ts`, 12, 3},
+		`C:/proj/src/app.ts:12`:   {`C:/proj/src/app.ts`, 12, 0},
+		`C:\proj\src\app.ts`:      {`C:\proj\src\app.ts`, 0, 0},
+		`src/app.ts:4:2`:          {`src/app.ts`, 4, 2},
+		`C:\proj\src\app.ts#L42`:  {`C:\proj\src\app.ts`, 42, 0},
+		`D:\Users\张三\笔记 1.md:7`:   {`D:\Users\张三\笔记 1.md`, 7, 0},
+	} {
+		p, l, c := hdcSplitLoc(in)
+		if p != want.path || l != want.line || c != want.col {
+			t.Errorf("hdcSplitLoc(%q) = %q %d %d, want %q %d %d", in, p, l, c, want.path, want.line, want.col)
+		}
+	}
+}
+
+// A lead's reply names `src/app.ts`, a file of the thread it started in
+// another folder: it is found there, not refused as outside the lead's
+// workspace (X: @Xezn_w). The lead's own folder comes first; an absolute
+// path opens wherever it is, in every form Windows writes it.
+func TestLeadLinksFind(t *testing.T) {
+	lead, child, other := t.TempDir(), t.TempDir(), t.TempDir()
+	app := leadLinksWrite(t, filepath.Join(child, "src", "app.ts"))
+	leadReadme := leadLinksWrite(t, filepath.Join(lead, "README.md"))
+	leadLinksWrite(t, filepath.Join(child, "README.md"))
+	out := leadLinksWrite(t, filepath.Join(other, "out", "report.txt"))
+
+	dirs := fileLinkPlaces(lead, []string{child, "", lead})
+	if len(dirs) != 2 || dirs[0] != lead || dirs[1] != child {
+		t.Fatalf("places = %q, want [lead child]", dirs)
+	}
+	if abs, tried := fileLinkFind("src/app.ts", dirs, ""); abs != app || len(tried) != 2 || tried[0] != filepath.Join(lead, "src", "app.ts") {
+		t.Errorf("src/app.ts: %q tried %q, want %q", abs, tried, app)
+	}
+	if abs, _ := fileLinkFind("./src/app.ts", dirs, ""); abs != app {
+		t.Errorf("./src/app.ts: %q, want %q", abs, app)
+	}
+	if abs, _ := fileLinkFind("README.md", dirs, ""); abs != leadReadme {
+		t.Errorf("README.md: %q, want the lead's own %q", abs, leadReadme)
+	}
+	if abs, tried := fileLinkFind("nope.md", dirs, ""); abs != "" || len(tried) != 2 {
+		t.Errorf("nope.md: %q tried %q", abs, tried)
+	}
+	// Absolute, outside every workspace: as written, and with / between
+	// its folders (C:/Users/… on Windows).
+	forms := []string{out, filepath.ToSlash(out)}
+	if runtime.GOOS == "windows" {
+		forms = append(forms, `\\?\`+out, "//?/"+filepath.ToSlash(out), "/"+filepath.ToSlash(out))
+	}
+	for _, f := range forms {
+		if abs, _ := fileLinkFind(f, dirs, ""); abs != out {
+			t.Errorf("%s: %q, want %q", f, abs, out)
+		}
+		if abs, _ := fileLinkFind(f, nil, ""); abs != out {
+			t.Errorf("%s with no folders: %q, want %q", f, abs, out)
+		}
+	}
+	home := t.TempDir()
+	notes := leadLinksWrite(t, filepath.Join(home, "notes.md"))
+	if abs, _ := fileLinkFind("~/notes.md", dirs, home); abs != notes {
+		t.Errorf("~/notes.md: %q, want %q", abs, notes)
+	}
+
+	// The link a herdr chat makes, and its click: the thread's folder, at
+	// the line; an absolute path at a line, in either slash.
+	for _, c := range []struct {
+		link      string
+		abs       string
+		line, col int
+	}{
+		{hdcFileScheme + url.PathEscape("src/app.ts:12:3"), app, 12, 3},
+		{"src/app.ts#L9", app, 9, 0},
+		{out + ":7:2", out, 7, 2},
+		{filepath.ToSlash(out) + ":7", out, 7, 0},
+		{"file:///" + strings.TrimPrefix(filepath.ToSlash(out), "/"), out, 0, 0},
+		{"nope.md", "", 0, 0},
+	} {
+		abs, line, col, _ := hdcFileLinkPathIn(c.link, dirs, "")
+		if abs != c.abs || line != c.line || col != c.col {
+			t.Errorf("%s: %q %d %d, want %q %d %d", c.link, abs, line, col, c.abs, c.line, c.col)
+		}
+	}
+	text := "Done: `src/app.ts:12` and " + out + "\n"
+	got, _ := hdcLinkFilePathsIn(text, dirs, "")
+	if !strings.Contains(got, "[`src/app.ts:12`](<"+hdcFileScheme+url.PathEscape("src/app.ts:12")+">)") {
+		t.Errorf("the thread's file is no link:\n%s", got)
+	}
+	if !strings.Contains(got, "]("+"<"+hdcFileScheme+url.PathEscape(out)+">)") {
+		t.Errorf("the absolute path is no link:\n%s", got)
+	}
+	if got, _ := hdcLinkFilePathsIn(text, []string{lead}, ""); strings.Contains(got, "src%2Fapp.ts") {
+		t.Errorf("linked from the lead's folder alone:\n%s", got)
+	}
+}
+
+// An agent in a checkout's subfolder names paths from the checkout's root.
+func TestLeadLinksGitRoot(t *testing.T) {
+	repo := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(repo, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	sub := filepath.Join(repo, "packages", "app")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cfg := leadLinksWrite(t, filepath.Join(repo, "tsconfig.base.json"))
+	dirs := fileLinkPlaces(sub, nil)
+	if len(dirs) != 2 || dirs[1] != repo {
+		t.Fatalf("places = %q, want [sub repo]", dirs)
+	}
+	if abs, _ := fileLinkFind("tsconfig.base.json", dirs, ""); abs != cfg {
+		t.Errorf("tsconfig.base.json: %q, want %q", abs, cfg)
+	}
+	if d := fileLinkPlaces(repo, nil); len(d) != 1 {
+		t.Errorf("the checkout's root twice: %q", d)
+	}
+}
+
+// The Alma chat leading threads: an Alma thread's workspace and a herdr
+// chat's folder are where its references are looked for; one on another
+// computer has none here. A miss says where it looked.
+func TestLeadLinksAlmaChat(t *testing.T) {
+	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "ui-prefs.json"))
+	i18n.SetLanguage("en")
+	t.Cleanup(func() { i18n.SetLanguage("en") })
+	lead, kidAlma, kidHerdr := t.TempDir(), t.TempDir(), t.TempDir()
+	almaFile := leadLinksWrite(t, filepath.Join(kidAlma, "docs", "plan.md"))
+	herdrFile := leadLinksWrite(t, filepath.Join(kidHerdr, "src", "app.ts"))
+
+	a := New()
+	ws := "ws-kid"
+	a.threads = []api.Thread{{ID: "k1", WorkspaceID: &ws}}
+	a.sb.workspaces = []api.Workspace{{ID: ws, Path: kidAlma}}
+	a.hds.fresh, a.hds.freshHost, a.hds.freshUntil = herdr.Pane{ID: "w1:p2", Cwd: kidHerdr}, herdr.LocalHostID, time.Now().Add(time.Minute)
+	a.leadHub().refs["alma:l1"] = &leadRef{ref: "alma:l1", links: &api.LeadLinks{Ref: "alma:l1", Children: []api.LeadChild{
+		{Ref: "alma:k1", Kind: "alma", Open: api.LeadOpen{ThreadID: "k1"}},
+		{Ref: "herdr:w1:p2", Kind: "herdr", Open: api.LeadOpen{Pane: "w1:p2"}},
+		{Ref: "herdr:0123456789abcdef/p9", Kind: "herdr", Open: api.LeadOpen{Pane: "p9", Computer: &api.LeadComputer{ID: "0123456789abcdef"}}},
+	}}}
+	if got := a.leadChildFolders("alma:l1"); len(got) != 2 || got[0] != kidAlma || got[1] != kidHerdr {
+		t.Fatalf("child folders = %q, want [%s %s]", got, kidAlma, kidHerdr)
+	}
+
+	s := a.artS()
+	s.wsPath, s.threadID = lead, "l1"
+	if abs, _ := a.tsLeadFileRef(s, "src/app.ts:4"); abs != herdrFile {
+		t.Errorf("src/app.ts: %q, want %q", abs, herdrFile)
+	}
+	if abs, _ := a.tsLeadFileRef(s, "docs/plan.md"); abs != almaFile {
+		t.Errorf("docs/plan.md: %q, want %q", abs, almaFile)
+	}
+	// Copy path / Show in Explorer: the thread's file, in full.
+	if p := a.tsFileRefAbs("src/app.ts"); p != herdrFile {
+		t.Errorf("tsFileRefAbs = %q, want %q", p, herdrFile)
+	}
+	// Not anywhere: the full path in the lead's folder copies, and the
+	// click says where it looked.
+	if p := a.tsFileRefAbs("gone.md"); filepath.Clean(p) != filepath.Join(lead, "gone.md") {
+		t.Errorf("tsFileRefAbs(gone.md) = %q", p)
+	}
+	_, dirs := a.tsLeadFileRef(s, "gone.md")
+	msg := a.tsFileRefNotFound("gone.md", dirs)
+	for _, want := range []string{"gone.md", lead, kidAlma, kidHerdr} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("not-found %q lacks %q", msg, want)
+		}
+	}
+	// A chat leading nothing keeps its message.
+	if msg := a.tsFileRefNotFound("gone.md", []string{lead}); msg != "gone.md is not in this workspace" {
+		t.Errorf("plain not-found = %q", msg)
+	}
+
+	// The click: the dock shows the thread's file, by its full path.
+	s.wsID = "ws-lead"
+	a.tsOpenFileRef("src/app.ts:4")
+	if want := filepath.ToSlash(herdrFile); s.files.selected != want || !s.open {
+		t.Errorf("opened %q (dock open %v), want %q", s.files.selected, s.open, want)
+	}
+	// A file of the lead's own folder the tree hasn't caught up with yet
+	// opens as the workspace's.
+	leadLinksWrite(t, filepath.Join(lead, "new", "notes.txt"))
+	a.tsOpenFileRef("new/notes.txt")
+	if s.files.selected != "new/notes.txt" {
+		t.Errorf("opened %q, want new/notes.txt", s.files.selected)
+	}
+}
