@@ -22025,7 +22025,7 @@ Access), reading the copy through store.Open with Node's SQL.
 - "personal notifications" is no longer a boot reason, nor a reason to wake
   Node on a settings write.
 - Kill switch: ALMA_NODE_MAC_NOTIFICATIONS=1.
-- Left: repeatOf in Go. (PostNotice: G167.)
+- Left: nothing here. (PostNotice: G167. repeatOf: G168.)
 
 ## G39: the Telegram bot in Go
 
@@ -24438,5 +24438,19 @@ server whose token was about to run out woke Node at launch
   normalizeReplyTo rewrites, a thread whose column says generating, a
   failed transaction) still goes to Node.
 - Kill switch: ALMA_NODE_PERSONAL_NOTICES=1.
-- Left: repeatOf, createThread, recentThreads, replyTarget, costOf and
-  pushPhone in Go.
+- Left: createThread, recentThreads, replyTarget, costOf and pushPhone in
+  Go. (repeatOf: G168.)
+
+## G168: repeatOf in Go
+
+- repeatOf (replyTarget.ts repeatedReply over the thread's active path) is
+  cronops.RepeatedReply, with isNearDuplicateReply and isNoOutputSentinel
+  (shared/lib) ported beside it. The personal host asks Go first
+  (NodeHost.GoRepeatOf, server/g167_notices.go).
+- Node's answers are pinned in cronops/testdata/g168_repeat.json, written by
+  electron/personal/repeatedReply.golden.test.ts (G168_GOLDEN_UPDATE=1);
+  TestG168RepeatGolden gives the same ones.
+- Left to Node: a capital sigma (V8 lowercases it by its place in the
+  word), a createdAt that is not a toISOString stamp, a row that is not an
+  object.
+- Kill switch: ALMA_NODE_PERSONAL_NOTICES=1, with G167.

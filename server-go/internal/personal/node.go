@@ -72,6 +72,8 @@ type NodeHost struct {
 	GoNoticeMeta func(ctx context.Context, messageID string, meta *jsonx.Object) bool
 	GoSetReplyTo func(ctx context.Context, messageID string, replyTo any) bool
 	GoHideRepeat func(ctx context.Context, messageID, ofID string) bool
+	// G168: repeatOf (repeatedReply over the thread's active path) in Go.
+	GoRepeatOf func(ctx context.Context, threadID, messageID string) (ofID string, ok bool)
 
 	last atomic.Pointer[jsonx.Object] // the latest snapshot StateChanged was given
 }
@@ -330,6 +332,11 @@ func (h *NodeHost) VoiceReply(ctx context.Context, threadID, messageID string) {
 }
 
 func (h *NodeHost) RepeatOf(ctx context.Context, threadID, messageID string) string {
+	if h.GoRepeatOf != nil {
+		if id, ok := h.GoRepeatOf(ctx, threadID, messageID); ok {
+			return id
+		}
+	}
 	return h.str(ctx, "repeatOf", "threadId", threadID, "messageId", messageID)
 }
 

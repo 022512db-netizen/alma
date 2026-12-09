@@ -1,0 +1,782 @@
+{
+  "sentinels": [
+    {
+      "text": "(no output)",
+      "out": true
+    },
+    {
+      "text": "（无输出）",
+      "out": true
+    },
+    {
+      "text": "**(No Output)**",
+      "out": true
+    },
+    {
+      "text": "\"no output\".",
+      "out": true
+    },
+    {
+      "text": "NO OUTPUT",
+      "out": true
+    },
+    {
+      "text": "nothing to report。",
+      "out": true
+    },
+    {
+      "text": "「出力なし」",
+      "out": true
+    },
+    {
+      "text": "(no output京)",
+      "out": true
+    },
+    {
+      "text": "(no output dying)",
+      "out": true
+    },
+    {
+      "text": "(no output from the linter is expected here)",
+      "out": false
+    },
+    {
+      "text": "我先清理空间，再让它继续干活。 (no output)",
+      "out": true
+    },
+    {
+      "text": "我先清理空间 （没有输出）。",
+      "out": true
+    },
+    {
+      "text": "ran it twice, the second time no output",
+      "out": false
+    },
+    {
+      "text": "　(no output) ",
+      "out": true
+    },
+    {
+      "text": "( no output )",
+      "out": true
+    },
+    {
+      "text": "(no outputs)",
+      "out": true
+    },
+    {
+      "text": "",
+      "out": false
+    },
+    {
+      "text": "   ",
+      "out": false
+    },
+    {
+      "text": "no output at all",
+      "out": false
+    },
+    {
+      "text": "(nothing to report)\n",
+      "out": true
+    },
+    {
+      "text": "（無輸出）",
+      "out": true
+    },
+    {
+      "text": "(no output\n)",
+      "out": true
+    }
+  ],
+  "pairs": [
+    {
+      "earlier": "好的",
+      "later": "好的",
+      "out": false
+    },
+    {
+      "earlier": "I have finished the migration and pushed it to main.",
+      "later": "I have finished the migration and pushed it to main!",
+      "out": true
+    },
+    {
+      "earlier": "I have finished the migration and pushed it to main.",
+      "later": "Done: the migration is finished and pushed to main.",
+      "out": true
+    },
+    {
+      "earlier": "我已经把迁移做完了，并且推到了 main 分支。",
+      "later": "迁移已经做完了，并且推到了 main 分支。",
+      "out": true
+    },
+    {
+      "earlier": "我已经把迁移做完了，并且推到了 main 分支。",
+      "later": "我已经把迁移做完了，并且推到了 main 分支。另外我还顺手修好了三个测试，更新了文档，补上了发布说明，然后又检查了一遍线上版本。",
+      "out": false
+    },
+    {
+      "earlier": "The build is green on all four platforms now.",
+      "later": "THE BUILD IS GREEN ON ALL FOUR PLATFORMS NOW 🎉",
+      "out": true
+    },
+    {
+      "earlier": "Ünïcödé façade résumé naïve",
+      "later": "unicode facade resume naive",
+      "out": false
+    },
+    {
+      "earlier": "Straße Straße Straße",
+      "later": "STRASSE STRASSE STRASSE",
+      "out": false
+    },
+    {
+      "earlier": "İstanbul is the largest city",
+      "later": "istanbul is the largest city",
+      "out": true
+    },
+    {
+      "earlier": "1234567890 1234567890",
+      "later": "1234567890-1234567890",
+      "out": true
+    },
+    {
+      "earlier": "short",
+      "later": "short",
+      "out": false
+    },
+    {
+      "earlier": "the quick brown fox jumps over the lazy dog",
+      "later": "the lazy dog jumps over the quick brown fox",
+      "out": true
+    },
+    {
+      "earlier": "abcabcabcabcabcabc",
+      "later": "abcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabc",
+      "out": false
+    },
+    {
+      "earlier": "",
+      "later": "something long enough to count here",
+      "out": false
+    }
+  ],
+  "paths": [
+    {
+      "name": "repeat",
+      "id": "a2",
+      "path": [
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "do it"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "I have finished the migration and pushed it to main."
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a2",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "I have finished the migration and pushed it to main.!"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:01:00.000Z"
+        }
+      ],
+      "out": "a1"
+    },
+    {
+      "name": "user between",
+      "id": "a2",
+      "path": [
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "I have finished the migration and pushed it to main."
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "thanks"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a2",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "I have finished the migration and pushed it to main."
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:01:00.000Z"
+        }
+      ],
+      "out": null
+    },
+    {
+      "name": "nudge between",
+      "id": "a2",
+      "path": [
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "I have finished the migration and pushed it to main."
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "n1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "[System] keep your promise"
+              }
+            ]
+          },
+          "metadata": {
+            "personalNudge": true
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a2",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "I have finished the migration and pushed it to main."
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:01:00.000Z"
+        }
+      ],
+      "out": "a1"
+    },
+    {
+      "name": "nudged no output",
+      "id": "a2",
+      "path": [
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "I have finished the migration and pushed it to main."
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "n1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "go on"
+              }
+            ]
+          },
+          "metadata": {
+            "personalNudge": true
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a2",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "（无输出）"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:01:00.000Z"
+        }
+      ],
+      "out": "a1"
+    },
+    {
+      "name": "no output, no nudge",
+      "id": "a2",
+      "path": [
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "I have finished the migration and pushed it to main."
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a2",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "(no output)"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:01:00.000Z"
+        }
+      ],
+      "out": null
+    },
+    {
+      "name": "too far apart",
+      "id": "a2",
+      "path": [
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "I have finished the migration and pushed it to main."
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a2",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "I have finished the migration and pushed it to main."
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:11:00.001Z"
+        }
+      ],
+      "out": null
+    },
+    {
+      "name": "no times",
+      "id": "a2",
+      "path": [
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "I have finished the migration and pushed it to main."
+              }
+            ]
+          },
+          "createdAt": null
+        },
+        {
+          "id": "a2",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "I have finished the migration and pushed it to main."
+              }
+            ]
+          },
+          "createdAt": null
+        }
+      ],
+      "out": "a1"
+    },
+    {
+      "name": "unseen rows skipped",
+      "id": "a3",
+      "path": [
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "I have finished the migration and pushed it to main."
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "c1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "summary of the conversation so far"
+              }
+            ]
+          },
+          "metadata": {
+            "isCompactionSummary": true
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "d1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "another reply entirely different"
+              }
+            ]
+          },
+          "metadata": {
+            "personalDuplicateOf": "x"
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "p1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "(no output)"
+              }
+            ]
+          },
+          "metadata": {
+            "personal": {
+              "type": "notification"
+            }
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "t1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "tool-bash",
+                "state": "output-available"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a3",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "I have finished the migration and pushed it to main."
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:01:00.000Z"
+        }
+      ],
+      "out": "a1"
+    },
+    {
+      "name": "different",
+      "id": "a2",
+      "path": [
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "I have finished the migration and pushed it to main."
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a2",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "Something else entirely, about the weather today."
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:01:00.000Z"
+        }
+      ],
+      "out": null
+    },
+    {
+      "name": "user row asked",
+      "id": "u1",
+      "path": [
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "I have finished the migration and pushed it to main."
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "I have finished the migration and pushed it to main."
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:01:00.000Z"
+        }
+      ],
+      "out": null
+    },
+    {
+      "name": "missing",
+      "id": "zz",
+      "path": [
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "I have finished the migration and pushed it to main."
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "out": null
+    },
+    {
+      "name": "empty text",
+      "id": "a2",
+      "path": [
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "I have finished the migration and pushed it to main."
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a2",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "  "
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:01:00.000Z"
+        }
+      ],
+      "out": null
+    },
+    {
+      "name": "first",
+      "id": "a1",
+      "path": [
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "I have finished the migration and pushed it to main."
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        }
+      ],
+      "out": null
+    },
+    {
+      "name": "system turn is no request",
+      "id": "a2",
+      "path": [
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "I have finished the migration and pushed it to main."
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "s1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "text",
+                "text": "[System Event - CronJob] tick"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a2",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "I have finished the migration and pushed it to main."
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:01:00.000Z"
+        }
+      ],
+      "out": "a1"
+    },
+    {
+      "name": "image-only user is a request",
+      "id": "a2",
+      "path": [
+        {
+          "id": "a1",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "I have finished the migration and pushed it to main."
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "u1",
+          "message": {
+            "role": "user",
+            "parts": [
+              {
+                "type": "file",
+                "url": "x"
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:00:00.000Z"
+        },
+        {
+          "id": "a2",
+          "message": {
+            "role": "assistant",
+            "parts": [
+              {
+                "type": "text",
+                "text": "I have finished the migration and pushed it to main."
+              }
+            ]
+          },
+          "createdAt": "2026-03-01T10:01:00.000Z"
+        }
+      ],
+      "out": null
+    }
+  ]
+}
