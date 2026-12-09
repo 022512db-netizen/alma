@@ -24596,3 +24596,13 @@ server whose token was about to run out woke Node at launch
   tools, MCP servers and effort are the thread's, as leadTurn spreads
   interactiveTurnSettingsFor, and it is no inheriting source in Node
   either, so its tool list is remembered as an interactive turn's).
+
+## G181: the personal agent's stop served in Go while Node is idle
+
+stopRuns calls host.stopGeneration for a run's thread that is generating;
+NodeHost.StopGeneration always asked Node's op, so stopping a Go-run turn
+woke Node. Threads.StopIdle (threads/stopidle.go) now serves it as Go's hub
+serves a client's stop_generation with Node idle: the idle driver's
+preparation, a Node-less turn (localStopTurn), or no generation (the reset
+broadcast). Node up, a claimed send or a turn Node runs still ask Node.
+ALMA_NODE_PERSONAL_START_TURN=1 leaves it to Node too.

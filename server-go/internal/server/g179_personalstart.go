@@ -71,6 +71,7 @@ func (s *Server) personalStartTurnGo(h *personal.NodeHost) {
 		now:       time.Now,
 	}
 	h.GoStartTurn = p.start
+	h.GoStopGeneration = s.Threads.StopIdle // G181: threads/stopidle.go
 }
 
 // start is NodeHost.GoStartTurn: ok false, nothing started, asks Node.

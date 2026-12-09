@@ -92,6 +92,9 @@ type NodeHost struct {
 	// G179: startTurn started in Go (Threads.StartTurn), returning when
 	// the turn is over; ok false, nothing started, asks Node.
 	GoStartTurn func(ctx context.Context, threadID, model, text, source string, meta *jsonx.Object) (ok bool, err error)
+	// G181: stopGeneration served in Go while Node is idle (Threads.StopIdle);
+	// false asks Node.
+	GoStopGeneration func(threadID string) bool
 
 	last atomic.Pointer[jsonx.Object] // the latest snapshot StateChanged was given
 }
@@ -224,6 +227,9 @@ func (h *NodeHost) StartTurn(ctx context.Context, threadID, model, text, source 
 }
 
 func (h *NodeHost) StopGeneration(ctx context.Context, threadID string) {
+	if h.GoStopGeneration != nil && h.GoStopGeneration(threadID) {
+		return
+	}
 	h.quick(ctx, "stopGeneration", "threadId", threadID)
 }
 
