@@ -33,8 +33,8 @@ android {
         minSdk = 28
         targetSdk = 36
         // Kept in step with the iOS app's MARKETING_VERSION.
-        versionCode = 412
-        versionName = "7.57"
+        versionCode = 413
+        versionName = "7.58"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -51,6 +51,11 @@ android {
             storePassword = props.getProperty("storePassword")
             keyAlias = props.getProperty("keyAlias")
             keyPassword = props.getProperty("keyPassword")
+            // minSdk 28 leaves v1 (JAR) off by default, and some phones'
+            // installers (vivo's) refuse an APK without it as "damaged";
+            // v1 is signed alongside v2/v3 with the same key (Discord: WangDaDa).
+            enableV1Signing = true
+            enableV2Signing = true
         }
     }
 
