@@ -265,6 +265,9 @@ actor RelayTunnel {
     private nonisolated(unsafe) var preferenceObserver: (any NSObjectProtocol)?
     /// The ready link runs to the Mac's tailnet address.
     private var onTailnet = false
+    /// On the tailnet proper (not the Mac's public address): the road
+    /// "Skip Tailscale" in Settings turns off.
+    private var onTailscale = false
     /// The direct link's latest round trips (handshake, then heartbeat pings).
     private var directRTTs: [Duration] = []
     private var relayCheck: Task<Void, Never>?
@@ -529,6 +532,13 @@ actor RelayTunnel {
         return DirectProbePlan.afterRelayFailure(net, candidates, allowsTailnet: pref.allowsTailnet)
     }
 
+    /// The Mac's last candidates, less the tailnet when Settings skips it
+    /// (its public addresses stay: they are not Tailscale's).
+    private func directCandidates() -> LanCandidates? {
+        guard let c = LanCandidateStore.load(code: code) else { return nil }
+        return RoutePreference.current.allowsTailnet ? c : c.withoutTailnet()
+    }
+
     private static func relayIsDown(_ error: Error) -> Bool {
         if case .down? = error as? RelayDialFailure { return true }
         return false
@@ -543,9 +553,9 @@ actor RelayTunnel {
 
     private func directPlan(_ net: NetworkSnapshot?) -> DirectPlan {
         guard RoutePreference.current.allowsDirect else { return DirectPlan(direct: nil, note: "relay only (set in Settings)") }
-        guard let candidates = LanCandidateStore.load(code: code) else { return DirectPlan(direct: nil, note: "relay (the Mac's addresses aren't known yet)") }
+        guard let candidates = directCandidates() else { return DirectPlan(direct: nil, note: "relay (the Mac's addresses aren't known yet)") }
         guard let net, net.local else {
-            return DirectPlan(direct: nil, note: "relay (not on Wi-Fi/Ethernet or a VPN\(candidates.tailnet.isEmpty ? "" : "; the tailnet is checked once ready"))")
+            return DirectPlan(direct: nil, note: "relay (not on Wi-Fi/Ethernet or a VPN\(candidates.remote.isEmpty ? "" : "; the internet road (\(candidates.remote.joined(separator: ", "))) is checked once ready"))")
         }
         if let failed = lanFailures[net.key], ContinuousClock.now - failed < Self.lanFailureMemory {
             return DirectPlan(direct: nil, note: "relay (direct failed on this network \((ContinuousClock.now - failed).ms) ago)")
@@ -659,7 +669,7 @@ actor RelayTunnel {
         let dialPresence = AppPresence.capture()
         var reach: LanReach
         if let host = plan.remembered {
-            reach = LanReach(host: host, tailnet: candidates.tailnet.contains(host))
+            reach = LanReach(host: host, tailnet: candidates.remote.contains(host))
             if reach.tailnet, tailnetLeftOut(net) { return nil }
         } else {
             guard let found = await LanProbe.reach(candidates, timeout: Self.probeTimeout(net), overCellular: net.tunnelOnly, lanOnly: tailnetLeftOut(net)) else {
@@ -680,12 +690,12 @@ actor RelayTunnel {
                 link.host = host
                 lanFailures[net.key] = nil
                 if reach.tailnet, !RouteChoice.preferTailnet(tailnetRTT: link.rtt, relayRTT: relayRTT(net)) {
-                    Log.relay.info("route: relay (tailnet \(host) answers in \(link.rtt), the relay in \(self.relayRTT(net).map(String.init(describing:)) ?? "?"))")
+                    Log.relay.info("route: relay (\(candidates.roadLabel(host)) \(host) answers in \(link.rtt), the relay in \(self.relayRTT(net).map(String.init(describing:)) ?? "?"))")
                     tailnetSlow[net.key] = .now
                     link.cancel()
                     return nil
                 }
-                Log.relay.info("route: direct via \(host):\(candidates.port) in \(ContinuousClock.now - started) (rtt \(link.rtt)\(reach.tailnet ? ", tailnet" : ""))")
+                Log.relay.info("route: direct via \(host):\(candidates.port) in \(ContinuousClock.now - started) (rtt \(link.rtt)\(reach.tailnet ? ", \(candidates.roadLabel(host))" : ""))")
                 return link
             } catch {
                 guard epoch == myEpoch, !Task.isCancelled else { return nil }
@@ -710,7 +720,7 @@ actor RelayTunnel {
     /// the handshake (`LanCandidates.tailnetRetry`), or nil.
     private func tailnetAfterLanMiss(_ failed: LanReach, _ candidates: LanCandidates, net: NetworkSnapshot, overCellular: Bool, leftOut: Bool) async -> LanReach? {
         guard let retry = candidates.tailnetRetry(after: failed, tailnetLeftOut: leftOut) else { return nil }
-        Log.relay.info("route: \(failed.host) took the probe but not the handshake (a proxy VPN?); trying the tailnet \(retry.tailnet.joined(separator: ", "))")
+        Log.relay.info("route: \(failed.host) took the probe but not the handshake (a proxy VPN?); trying the internet road \(retry.remote.joined(separator: ", "))")
         return await LanProbe.reach(retry, timeout: Self.probeTimeout(net), overCellular: overCellular)
     }
 
@@ -744,7 +754,7 @@ actor RelayTunnel {
                 lanFailures[net.key] = nil
                 // The relay is down: a tailnet slower than it is still the faster road.
                 if reach.tailnet { tailnetSlow[net.key] = nil }
-                Log.relay.info("route: direct via \(host):\(plan.candidates.port) after the relay failed, in \((ContinuousClock.now - started).ms) (rtt \(link.rtt)\(reach.tailnet ? ", tailnet" : ""))")
+                Log.relay.info("route: direct via \(host):\(plan.candidates.port) after the relay failed, in \((ContinuousClock.now - started).ms) (rtt \(link.rtt)\(reach.tailnet ? ", \(plan.candidates.roadLabel(host))" : ""))")
                 return link
             } catch {
                 guard epoch == myEpoch, !Task.isCancelled else { return nil }
@@ -769,11 +779,12 @@ actor RelayTunnel {
         return r.rtt
     }
 
-    /// The tailnet is left out of the direct checks on this network: turned
-    /// off in Settings, slower than the relay a moment ago, or benched after
-    /// failing (`TailnetBench`).
+    /// The internet road (the tailnet, the Mac's public addresses) is left
+    /// out of the direct checks on this network: slower than the relay a
+    /// moment ago, or benched after failing (`TailnetBench`). The Settings
+    /// switch that skips Tailscale drops its addresses from the candidates
+    /// instead (`directCandidates`), so the public ones stay.
     private func tailnetLeftOut(_ net: NetworkSnapshot) -> Bool {
-        if !RoutePreference.current.allowsTailnet { return true }
         if tailnetBench[net.key]?.benched(now: .now) == true { return true }
         guard let at = tailnetSlow[net.key] else { return false }
         return ContinuousClock.now - at < Self.tailnetSlowMemory
@@ -874,6 +885,7 @@ actor RelayTunnel {
         relayCheck?.cancel()
         relayCheck = nil
         onTailnet = false
+        onTailscale = false
         directRTTs = []
         task?.cancel(with: .normalClosure, reason: nil)
         task = nil
@@ -958,6 +970,7 @@ actor RelayTunnel {
         relayCheck?.cancel()
         relayCheck = nil
         onTailnet = false
+        onTailscale = false
         directRTTs = []
         let rid = UUID()
         retiredLinks[rid] = RetiredLink(
@@ -1329,6 +1342,7 @@ actor RelayTunnel {
         lastProgress = .now
         installedAt = .now
         onTailnet = link.route == .direct && link.tailnet
+        onTailscale = onTailnet && link.host.map { LanCandidateStore.load(code: code)?.tailnet.contains($0) ?? true } ?? true
         directRTTs = link.route == .direct ? [link.rtt] : []
         if link.route == .relay, let net = network.current { relayRTTs[net.key] = (link.rtt, .now) }
         if let net = network.current, net.online {
@@ -1454,7 +1468,7 @@ actor RelayTunnel {
     /// one quick redial and loses no request.
     private func tryDirect(trigger: String) async {
         guard case .ready = state, route == .relay, !tryingDirect, RoutePreference.current.allowsDirect else { return }
-        guard let net = network.current, let candidates = LanCandidateStore.load(code: code),
+        guard let net = network.current, let candidates = directCandidates(),
               let plan = DirectProbePlan.make(net, candidates, tailnetSlow: tailnetLeftOut(net)) else { return }
         // Over cellular (a VPN on it, or the tailnet from it), a road that
         // just failed is left alone for a while: the check costs mobile data
@@ -1493,7 +1507,7 @@ actor RelayTunnel {
         link.tailnet = reach.tailnet
         lanFailures[net.key] = nil
         if reach.tailnet, !RouteChoice.preferTailnet(tailnetRTT: link.rtt, relayRTT: relayRTT(net)) {
-            Log.relay.info("direct check (\(trigger)): tailnet \(host) answers in \(link.rtt), the relay in \(self.relayRTT(net).map(String.init(describing:)) ?? "?"); staying on the relay")
+            Log.relay.info("direct check (\(trigger)): \(candidates.roadLabel(host)) \(host) answers in \(link.rtt), the relay in \(self.relayRTT(net).map(String.init(describing:)) ?? "?"); staying on the relay")
             tailnetSlow[net.key] = .now
             link.cancel()
             return
@@ -1637,7 +1651,7 @@ actor RelayTunnel {
         guard case .ready = state else { return }
         switch route {
         case .direct?:
-            guard !pref.allowsDirect || (onTailnet && !pref.allowsTailnet) else { return }
+            guard !pref.allowsDirect || (onTailscale && !pref.allowsTailnet) else { return }
             Log.relay.info("route: leaving direct (turned off in Settings); redialing")
             routeSwitch.mark(for: Self.routeSwitchWindow)
             teardown(reason: Self.routeSwitchReason, cause: .routeSwitch, detail: "direct turned off in Settings")

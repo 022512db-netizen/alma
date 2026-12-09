@@ -128,6 +128,13 @@ func NewResponder(cfg ResponderConfig) *Responder {
 	return r
 }
 
+// Ready reports whether the handshake has finished.
+func (r *Responder) Ready() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.ready
+}
+
 func (r *Responder) fail(msg string) {
 	if r.cfg.OnError != nil {
 		r.cfg.OnError(msg)

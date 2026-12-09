@@ -3,6 +3,7 @@ package me.yetone.alma.relay
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -22,7 +23,37 @@ class RelayFallbackTest {
     @Test fun aFailedRelayFallsBackToDirect() {
         assertEquals(RelayFallback.Plan(c, lanOnly = false), RelayFallback.plan(wifi, c, allowsDirect = true, allowsTailnet = true))
         assertEquals("Tailscale on cellular", RelayFallback.Plan(c, lanOnly = false), RelayFallback.plan(vpnOnCellular, c, allowsDirect = true, allowsTailnet = true))
-        assertEquals(true, RelayFallback.plan(wifi, c, allowsDirect = true, allowsTailnet = false)?.lanOnly)
+        assertEquals("Settings: skip Tailscale", RelayFallback.Plan(c.withoutTailnet(), lanOnly = false), RelayFallback.plan(wifi, c, allowsDirect = true, allowsTailnet = false))
+    }
+
+    @Test fun thePublicRoadIsTriedFromBareCellular() {
+        val pub = LanCandidates(23019, listOf("mac.local"), listOf("100.101.1.2"), listOf("2408:8207::5"))
+        // No network object to probe on (a test snapshot): nothing.
+        assertNull(RelayFallback.plan(cellular, pub, allowsDirect = true, allowsTailnet = true))
+        // On Wi-Fi the public road rides beside the LAN and the tailnet.
+        assertEquals(RelayFallback.Plan(pub, lanOnly = false), RelayFallback.plan(wifi, pub, allowsDirect = true, allowsTailnet = true))
+        // "Skip Tailscale" keeps the public address.
+        val skipped = RelayFallback.plan(wifi, LanCandidates(23019, emptyList(), listOf("100.101.1.2"), listOf("203.0.113.9")), allowsDirect = true, allowsTailnet = false)
+        assertEquals(listOf("203.0.113.9"), skipped?.candidates?.remote)
+        assertEquals(LanCandidates(23019, emptyList(), emptyList(), listOf("2408:8207::5")), pub.publicOnly())
+    }
+
+    @Test fun aPublicLinkOnCellularOutlivesALinkFlap() {
+        val cell = Any(); val wifiNet = Any()
+        assertTrue(RelayTunnel.directSurvives(cell, cell, null, local = false, publicRoad = true))
+        // Onto Wi-Fi: the cellular-bound socket is left for a direct check on the new road.
+        assertFalse(RelayTunnel.directSurvives(cell, wifiNet, null, local = true, publicRoad = true))
+        assertFalse(RelayTunnel.directSurvives(cell, cell, null, local = false))
+        assertFalse(RelayTunnel.directSurvives(cell, Any(), null, local = false, publicRoad = true))
+    }
+
+    @Test fun theInternetRoadAnswersFirstOfItsProbes() = runBlocking {
+        val started = System.currentTimeMillis()
+        assertEquals("203.0.113.9", LanProbe.firstOf(listOf({ delay(2_000); "100.101.1.2" }, { delay(100); "203.0.113.9" })))
+        assertTrue(System.currentTimeMillis() - started < 1_000)
+        assertEquals("100.101.1.2", LanProbe.firstOf(listOf({ null }, { delay(50); "100.101.1.2" })))
+        assertNull(LanProbe.firstOf<String>(listOf({ null }, { null })))
+        assertNull(LanProbe.firstOf<String>(emptyList()))
     }
 
     @Test fun nothingToFallBackTo() {

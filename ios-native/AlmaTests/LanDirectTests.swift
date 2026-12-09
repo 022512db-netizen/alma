@@ -132,7 +132,7 @@ final class LanDirectTests: XCTestCase {
         let c = LanCandidates(port: 23019, hosts: ["mac.local"], tailnet: ["100.101.1.2"])
         let wifi = snap([(.wifi, "en0")], lan: true, tunnel: false)
         XCTAssertEqual(DirectProbePlan.afterRelayFailure(wifi, c, allowsTailnet: true), DirectProbePlan(candidates: c, overCellular: false, lanOnly: false))
-        XCTAssertEqual(DirectProbePlan.afterRelayFailure(wifi, c, allowsTailnet: false)?.lanOnly, true, "Settings: LAN only")
+        XCTAssertEqual(DirectProbePlan.afterRelayFailure(wifi, c, allowsTailnet: false)?.candidates.tailnet, [], "Settings: skip Tailscale")
         XCTAssertNil(DirectProbePlan.afterRelayFailure(wifi, LanCandidates(port: 23019, hosts: [], tailnet: ["100.101.1.2"]), allowsTailnet: false), "nothing left to try")
 
         let cell = snap([(.other, "utun5"), (.cellular, "pdp_ip0")], lan: false, tunnel: false)
@@ -237,6 +237,63 @@ final class LanDirectTests: XCTestCase {
         XCTAssertNil(c.tailnetRetry(after: LanReach(host: "192.168.1.5", tailnet: false), tailnetLeftOut: true))
         // Nor with no tailnet address known.
         XCTAssertNil(LanCandidates(port: 23019, hosts: ["mac.local"]).tailnetRetry(after: LanReach(host: "mac.local", tailnet: false), tailnetLeftOut: false))
+    }
+
+    // MARK: The public road
+
+    func testPublicAddressesAreRead() throws {
+        let c = try XCTUnwrap(LanCandidates(json: ["port": 23019, "hosts": ["mac.local"], "tailnet": ["100.101.7.3"], "public": ["203.0.113.9", "2408:8207::5", ""]]))
+        XCTAssertEqual(c.publicHosts, ["203.0.113.9", "2408:8207::5"])
+        XCTAssertEqual(c.remote, ["100.101.7.3", "203.0.113.9", "2408:8207::5"])
+        XCTAssertEqual(c.allHosts, ["mac.local", "100.101.7.3", "203.0.113.9", "2408:8207::5"])
+        XCTAssertEqual(try JSONDecoder().decode(LanCandidates.self, from: JSONEncoder().encode(c)), c)
+        let wire = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(c)) as? [String: Any])
+        XCTAssertEqual(wire["public"] as? [String], ["203.0.113.9", "2408:8207::5"], "saved under the Mac's own key")
+        XCTAssertEqual(LanCandidates(json: ["port": 23019, "hosts": ["mac.local"]])?.publicHosts, [])
+        XCTAssertEqual(c.roadLabel("2408:8207::5"), "public")
+        XCTAssertEqual(c.roadLabel("100.101.7.3"), "tailnet")
+        XCTAssertEqual(c.roadLabel("mac.local"), "")
+    }
+
+    func testIPv6HostsAreBracketed() {
+        let c = LanCandidates(port: 23019, hosts: ["mac.local"])
+        XCTAssertEqual(c.url(host: "2408:8207::5")?.absoluteString, "ws://[2408:8207::5]:23019/__alma_e2e__")
+        XCTAssertEqual(c.url(host: "203.0.113.9")?.absoluteString, "ws://203.0.113.9:23019/__alma_e2e__")
+        XCTAssertEqual(c.url(host: "mac.local")?.absoluteString, "ws://mac.local:23019/__alma_e2e__")
+        XCTAssertNil(c.url(host: "::1]/x"))
+    }
+
+    func testThePublicRoadIsTakenLikeTheTailnet() {
+        let c = LanCandidates(port: 23019, hosts: ["mac.local"], publicHosts: ["2408:8207::5"])
+        let cell = snap([(.cellular, "pdp_ip0")], lan: false, tunnel: false)
+        // Away from home on bare cellular, the public address is worth a probe.
+        let plan = DirectProbePlan.make(cell, c, tailnetSlow: false)
+        XCTAssertEqual(plan?.candidates, LanCandidates(port: 23019, hosts: [], publicHosts: ["2408:8207::5"]))
+        XCTAssertEqual(plan?.overCellular, true)
+        XCTAssertNil(DirectProbePlan.make(cell, c, tailnetSlow: true), "slower than the relay a moment ago")
+        // "Skip Tailscale" leaves the public road in.
+        let both = LanCandidates(port: 23019, hosts: ["mac.local"], tailnet: ["100.101.1.2"], publicHosts: ["203.0.113.9"])
+        XCTAssertEqual(DirectProbePlan.afterRelayFailure(cell, both, allowsTailnet: false)?.candidates.remote, ["203.0.113.9"])
+        XCTAssertEqual(both.withoutTailnet(), LanCandidates(port: 23019, hosts: ["mac.local"], publicHosts: ["203.0.113.9"]))
+        // A LAN host that took the probe but not the handshake: the public road next.
+        XCTAssertEqual(c.tailnetRetry(after: LanReach(host: "mac.local", tailnet: false), tailnetLeftOut: false),
+                       LanCandidates(port: 23019, hosts: [], publicHosts: ["2408:8207::5"]))
+    }
+
+    func testThePublicAddressIsProbedAsTheInternetRoad() async throws {
+        let listener = try NWListener(using: .tcp, on: .any)
+        listener.newConnectionHandler = { $0.cancel() }
+        let ready = expectation(description: "listening")
+        listener.stateUpdateHandler = { if case .ready = $0 { ready.fulfill() } }
+        listener.start(queue: .global())
+        defer { listener.cancel() }
+        await fulfillment(of: [ready], timeout: 5)
+        let port = Int(try XCTUnwrap(listener.port?.rawValue))
+        let away = LanCandidates(port: port, hosts: ["192.0.2.1"], publicHosts: ["127.0.0.1"])
+        let reach = await LanProbe.reach(away, timeout: .milliseconds(400))
+        XCTAssertEqual(reach, LanReach(host: "127.0.0.1", tailnet: true))
+        let lanOnly = await LanProbe.reach(away, timeout: .milliseconds(400), lanOnly: true)
+        XCTAssertNil(lanOnly)
     }
 
     func testDurationMillisecondsForTheLog() {

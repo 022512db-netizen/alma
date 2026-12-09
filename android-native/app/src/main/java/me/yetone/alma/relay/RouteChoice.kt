@@ -35,10 +35,13 @@ object RelayFallback {
     data class Plan(val candidates: LanCandidates, val lanOnly: Boolean)
 
     fun plan(net: NetworkSnapshot?, c: LanCandidates?, allowsDirect: Boolean, allowsTailnet: Boolean): Plan? {
+        if (!allowsDirect || net == null || c == null) return null
+        // "Skip Tailscale" drops the tailnet; the Mac's public addresses stay.
+        val allowed = if (allowsTailnet) c else c.withoutTailnet()
         // Off Wi-Fi with no VPN the phone reaches neither the LAN nor the
-        // tailnet (Tailscale on Android is a VPN).
-        if (!allowsDirect || net == null || !net.local || c == null) return null
-        if (c.hosts.isEmpty() && (!allowsTailnet || c.tailnet.isEmpty())) return null
-        return Plan(c, lanOnly = !allowsTailnet)
+        // tailnet (Tailscale on Android is a VPN): only the public road, over cellular.
+        if (!net.local) return if (net.network != null && allowed.publicHosts.isNotEmpty()) Plan(allowed.publicOnly(), lanOnly = false) else null
+        if (allowed.hosts.isEmpty() && allowed.remote.isEmpty()) return null
+        return Plan(allowed, lanOnly = false)
     }
 }

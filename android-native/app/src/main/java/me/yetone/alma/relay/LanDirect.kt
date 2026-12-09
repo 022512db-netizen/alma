@@ -1,6 +1,8 @@
 // LAN-direct: when the phone shares a network with the Mac, the tunnel skips
 // the relay and dials the Mac's own E2E WebSocket (ws://host:port/__alma_e2e__).
-// Same handshake, same frames; the pairing code still authenticates. Port of
+// Same handshake, same frames; the pairing code still authenticates. Away
+// from home the same socket may answer over the internet, at the Mac's
+// Tailscale or public addresses ("the internet road"). Port of
 // Relay/LanDirect.swift.
 
 package me.yetone.alma.relay
@@ -40,8 +42,37 @@ enum class TunnelRoute { Direct, Relay }
 /** Where the Mac's LAN server listens: `<hostname>.local` first, then its
  *  private IPv4s. [tailnet]: its Tailscale addresses, tried only when no
  *  [hosts] entry answers (a proxy app answers TCP for any address, so mixed
- *  in they could win the race at home and fail the handshake). */
-data class LanCandidates(val port: Int, val hosts: List<String>, val tailnet: List<String> = emptyList()) {
+ *  in they could win the race at home and fail the handshake).
+ *  [publicHosts] (`public` in the JSON): its addresses on the open internet,
+ *  a global IPv6 of its own or the router's IPv4 forwarded to it by UPnP.
+ *  The same kind of road as the tailnet ([remote]), but reached over the
+ *  phone's own network rather than Tailscale's VPN, and kept when Settings
+ *  skips Tailscale. */
+data class LanCandidates(
+    val port: Int,
+    val hosts: List<String>,
+    val tailnet: List<String> = emptyList(),
+    val publicHosts: List<String> = emptyList(),
+) {
+    /** The addresses across the internet: the tailnet, then the public ones. */
+    val remote: List<String> get() = tailnet + publicHosts
+
+    /** Every address, for logs. */
+    val allHosts: List<String> get() = hosts + remote
+
+    /** The "Skip Tailscale" setting: the same candidates without the tailnet. */
+    fun withoutTailnet(): LanCandidates = copy(tailnet = emptyList())
+
+    /** The public road alone. */
+    fun publicOnly(): LanCandidates = LanCandidates(port, emptyList(), emptyList(), publicHosts)
+
+    /** What kind of road [host] is, for the log: "tailnet", "public" or "". */
+    fun roadLabel(host: String): String = when (host) {
+        in tailnet -> "tailnet"
+        in publicHosts -> "public"
+        else -> ""
+    }
+
     fun url(host: String): URI? = try {
         val h = if (host.contains(':') && !host.startsWith("[")) "[$host]" else host
         URI("ws://$h:$port/__alma_e2e__")
@@ -49,9 +80,12 @@ data class LanCandidates(val port: Int, val hosts: List<String>, val tailnet: Li
         null
     }
 
-    fun toJson(): JsonValue =
-        if (tailnet.isEmpty()) JsonValue.of("port" to port, "hosts" to hosts)
-        else JsonValue.of("port" to port, "hosts" to hosts, "tailnet" to tailnet)
+    fun toJson(): JsonValue {
+        val fields = mutableListOf<Pair<String, Any?>>("port" to port, "hosts" to hosts)
+        if (tailnet.isNotEmpty()) fields += "tailnet" to tailnet
+        if (publicHosts.isNotEmpty()) fields += "public" to publicHosts
+        return JsonValue.of(*fields.toTypedArray())
+    }
 
     companion object {
         /** The body of GET /__alma_lan__: an object, or `null` when there's no LAN server. */
@@ -61,7 +95,8 @@ data class LanCandidates(val port: Int, val hosts: List<String>, val tailnet: Li
             val hosts = json["hosts"]?.array?.mapNotNull { it.string }?.filter { it.isNotEmpty() } ?: return null
             if (hosts.isEmpty()) return null
             val tailnet = json["tailnet"]?.array?.mapNotNull { it.string }?.filter { it.isNotEmpty() } ?: emptyList()
-            return LanCandidates(port, hosts, tailnet)
+            val public = json["public"]?.array?.mapNotNull { it.string }?.filter { it.isNotEmpty() } ?: emptyList()
+            return LanCandidates(port, hosts, tailnet, public)
         }
     }
 }
@@ -321,6 +356,7 @@ class NetworkWatch {
 
 object LanProbe {
     /** Where the direct road goes: the host that answered, and the network to reach it on. */
+    /** [tailnet]: the host is across the internet (the Mac's tailnet or public address). */
     data class Reach(val host: String, val network: Network, val tailnet: Boolean = false, val address: String? = null) {
         /** What the direct socket dials: [address] when [host] is a name. */
         val dialHost: String get() = address ?: host
@@ -359,10 +395,11 @@ object LanProbe {
     fun tailnetTimeout(lanTimeoutMs: Long): Long = maxOf(lanTimeoutMs, TAILNET_PROBE_TIMEOUT)
 
     /** The LAN [LanCandidates.hosts] over [lanRoads], and beside them the
-     *  tailnet addresses through the VPN; a LAN host that answers wins.
-     *  `lanOnly` leaves the tailnet out (it was slower than the relay a
-     *  moment ago). Why each candidate failed goes into [failures]
-     *  ("host: reason"), for the log. */
+     *  internet road: the tailnet addresses through the VPN, the public ones
+     *  over the default network (the VPN, else [NetworkSnapshot.network]);
+     *  a LAN host that answers wins. `lanOnly` leaves the internet road out
+     *  (it was slower than the relay a moment ago). Why each candidate
+     *  failed goes into [failures] ("host: reason"), for the log. */
     suspend fun reach(
         c: LanCandidates,
         net: NetworkSnapshot,
@@ -372,12 +409,22 @@ object LanProbe {
     ): Reach? {
         val roads = lanRoads(net.network, net.vpn)
         val vpn = net.vpn
-        val tailnet: (suspend () -> Reach?)? = if (lanOnly || vpn == null || c.tailnet.isEmpty()) null else {
-            {
-                val p = firstReachable(c.copy(hosts = c.tailnet), vpn, tailnetTimeout(timeoutMs))
-                if (p.answer == null) failures?.let { f -> synchronized(f) { f.addAll(p.describe("tailnet")) } }
-                p.answer?.let { Reach(it.host, vpn, tailnet = true, address = it.address) }
-            }
+        val far = mutableListOf<suspend () -> Reach?>()
+        if (!lanOnly && vpn != null && c.tailnet.isNotEmpty()) far += {
+            val p = firstReachable(c.copy(hosts = c.tailnet), vpn, tailnetTimeout(timeoutMs))
+            if (p.answer == null) failures?.let { f -> synchronized(f) { f.addAll(p.describe("tailnet")) } }
+            p.answer?.let { Reach(it.host, vpn, tailnet = true, address = it.address) }
+        }
+        val publicRoad = vpn ?: net.network
+        if (!lanOnly && publicRoad != null && c.publicHosts.isNotEmpty()) far += {
+            val p = firstReachable(c.copy(hosts = c.publicHosts), publicRoad, tailnetTimeout(timeoutMs))
+            if (p.answer == null) failures?.let { f -> synchronized(f) { f.addAll(p.describe("public")) } }
+            p.answer?.let { Reach(it.host, publicRoad, tailnet = true, address = it.address) }
+        }
+        val tailnet: (suspend () -> Reach?)? = when (far.size) {
+            0 -> null
+            1 -> far[0]
+            else -> ({ firstOf(far) })
         }
         return lanBeforeTailnet(
             lan = {
@@ -405,6 +452,24 @@ object LanProbe {
                 far.cancel()
                 near
             } else far.await()
+        }
+    }
+
+    /** The first of [probes], all run at once, to come back with an answer. */
+    suspend fun <R : Any> firstOf(probes: List<suspend () -> R?>): R? = coroutineScope {
+        val result = CompletableDeferred<R?>()
+        val left = AtomicInteger(probes.size)
+        val jobs = probes.map { p ->
+            launch {
+                p()?.let { result.complete(it) }
+                if (left.decrementAndGet() == 0) result.complete(null)
+            }
+        }
+        if (probes.isEmpty()) result.complete(null)
+        try {
+            result.await()
+        } finally {
+            jobs.forEach { it.cancel() }
         }
     }
 

@@ -1,8 +1,9 @@
 package mobilerelay
 
 // G37: LanDirectServer (electron/lan-direct-server.ts) in Go. The phone's
-// E2E tunnel straight over the LAN (or the tailnet): one WebSocket at
-// /__alma_e2e__ on tcp/23019 (any free port when that one is taken), the
+// E2E tunnel straight over the LAN (or the tailnet, or the internet: the
+// Mac's public IPv6 and a UPnP-mapped public IPv4, see landirect_public.go):
+// one WebSocket at /__alma_e2e__ on tcp/23019 (any free port when that one is taken), the
 // handshake as text messages, AEAD frames as binary, answered by the same
 // Responder the relay's tunnels use. The handshake authenticates with the
 // pairing code, so the listener shows nothing to a LAN peer without it.
@@ -40,21 +41,32 @@ const (
 	closeTryAgainLater     = 1013
 )
 
+// lanHandshakeDeadline is how long a socket may take to finish the E2E
+// handshake before it is dropped (tests shorten it).
+var lanHandshakeDeadline = 30 * time.Second
+
+// lanMaxPendingInternet caps the sockets from the internet still in their
+// handshake, so a scanner never takes the slots a phone needs.
+const lanMaxPendingInternet = 6
+
 // lanPingInterval is PING_INTERVAL_MS (tests shorten it).
 var lanPingInterval = 20 * time.Second
 
-// lanListen binds the listener (tests swap it).
+// lanListen binds the listener (tests swap it): both IPv4 and IPv6, so a
+// phone away from home can reach the Mac's public IPv6 address.
 var lanListen = func(port int) (net.Listener, error) {
-	return net.Listen("tcp4", "0.0.0.0:"+strconv.Itoa(port))
+	return net.Listen("tcp", ":"+strconv.Itoa(port))
 }
 
 // ---- the addresses the phone is told about ----------------------------------
 
-// lanAdapter is one entry of os.networkInterfaces(): its IPv4 addresses.
+// lanAdapter is one entry of os.networkInterfaces(): its IPv4 addresses,
+// and its IPv6 ones for the public road.
 type lanAdapter struct {
 	Name     string
 	Internal bool
 	IPv4     []string
+	IPv6     []string
 }
 
 // lanAdapters reads the machine's adapters (tests swap it).
@@ -77,9 +89,11 @@ var lanAdapters = func() []lanAdapter {
 			}
 			if v4 := ipn.IP.To4(); v4 != nil {
 				a.IPv4 = append(a.IPv4, v4.String())
+			} else if len(ipn.IP) == net.IPv6len {
+				a.IPv6 = append(a.IPv6, ipn.IP.String())
 			}
 		}
-		if len(a.IPv4) > 0 {
+		if len(a.IPv4) > 0 || len(a.IPv6) > 0 {
 			out = append(out, a)
 		}
 	}
@@ -307,6 +321,7 @@ type LanDirect struct {
 	instance int64
 	firewall string
 	conns    map[*lanConn]struct{}
+	mapper   *portMapper // the UPnP mapping of the port on the router (nil: none)
 	stopped  bool
 	stopCtx  context.Context
 	stop     context.CancelFunc
@@ -349,11 +364,17 @@ func (l *LanDirect) Candidates() *jsonx.Object {
 		return nil
 	}
 	adapters := lanAdapters()
-	o := jsonx.NewRecord(3)
+	o := jsonx.NewRecord(4)
 	o.Set("port", float64(port))
 	o.Set("hosts", strSlice(lanHostsOf(lanHostname(), adapters)))
 	if tn := tailnetHostsOf(adapters); len(tn) > 0 {
 		o.Set("tailnet", strSlice(tn))
+	}
+	l.mu.Lock()
+	mapped := l.mapper.External()
+	l.mu.Unlock()
+	if pub := publicHostsOf(adapters, mapped); len(pub) > 0 {
+		o.Set("public", strSlice(pub))
 	}
 	return o
 }
@@ -425,6 +446,15 @@ func (l *LanDirect) Start() error {
 	}
 	l.cfg.Log.Log("log", fmt.Sprintf("LAN direct listening on tcp/%d (%s)", port, where))
 	go l.RecheckFirewall(l.stopCtx)
+	if portMappingEnabled {
+		m := newPortMapper(port, l.cfg.Log)
+		l.mu.Lock()
+		if l.srv == srv {
+			l.mapper = m
+			go m.run(l.stopCtx)
+		}
+		l.mu.Unlock()
+	}
 	return nil
 }
 
@@ -492,8 +522,11 @@ func (l *LanDirect) Stop() {
 		conns = append(conns, c)
 	}
 	l.srv, l.ln, l.port = nil, nil, 0
+	mapper := l.mapper
+	l.mapper = nil
 	l.mu.Unlock()
 	l.stop()
+	mapper.Close()
 	for _, c := range conns {
 		c.terminate()
 	}
@@ -543,6 +576,10 @@ type lanConn struct {
 	cancel  context.CancelFunc
 	closeMu sync.Mutex
 	code    int // the code this side closed with (0: not closed here)
+	// internet: it came from outside the LAN and the tailnet.
+	internet bool
+	// resp is its responder, once made.
+	resp atomic.Pointer[Responder]
 }
 
 // close is ws.close(code, reason); code 0 is a close without a status (1005).
@@ -616,6 +653,14 @@ func (l *LanDirect) onConnection(ws *websocket.Conn, from string) {
 		_ = ws.CloseNow()
 		return
 	}
+	internet := fromInternet(from)
+	if internet && l.pendingInternetLocked() >= lanMaxPendingInternet {
+		l.mu.Unlock()
+		cancel()
+		_ = ws.Close(closeTryAgainLater, "Too many connections")
+		return
+	}
+	c.internet = internet
 	l.conns[c] = struct{}{}
 	n := len(l.conns)
 	l.mu.Unlock()
@@ -662,7 +707,24 @@ func (l *LanDirect) onConnection(ws *websocket.Conn, from string) {
 			c.close(0, "")
 		},
 	})
+	c.resp.Store(responder)
 	defer responder.Destroy()
+
+	// A socket that has not finished the handshake in time is dropped, so
+	// strangers from the internet can't hold the slots the phone needs.
+	deadline := time.NewTimer(lanHandshakeDeadline)
+	go func() {
+		defer deadline.Stop()
+		select {
+		case <-ctx.Done():
+		case <-deadline.C:
+			if responder.Ready() {
+				return
+			}
+			l.cfg.Log.Log("log", "LAN direct: "+from+" did not finish the handshake; closed")
+			c.terminate()
+		}
+	}()
 
 	// The ping: a socket that did not answer the last one is terminated.
 	go func() {

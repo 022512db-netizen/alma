@@ -3,6 +3,10 @@
 // Same handshake, same frames; the pairing code still authenticates, so a
 // wrong host simply fails the handshake. The Mac says where it listens via
 // GET /__alma_lan__ over any tunnel, and the phone keeps the last answer.
+// Away from home the same socket may answer over the internet: at the Mac's
+// Tailscale addresses, or at its public ones (a global IPv6, or the router's
+// IPv4 that UPnP forwards to it) — "the internet road", raced against the
+// relay and taken only when it is no slower.
 
 import CryptoKit
 import Foundation
@@ -67,25 +71,35 @@ struct TailnetBench: Equatable {
 /// private IPv4 addresses. `tailnet`: its Tailscale addresses, tried only
 /// when no `hosts` entry answers — a proxy app answers TCP for any address,
 /// so mixed in they could win the race at home and fail the handshake.
+/// `publicHosts` (`public` in the JSON): its addresses on the open internet,
+/// a global IPv6 of its own or the router's IPv4 forwarded to it by UPnP.
+/// They are the same kind of road as the tailnet (`remote`) and are tried
+/// the same way, but the "Skip Tailscale" setting leaves them in.
 struct LanCandidates: Codable, Sendable, Equatable {
     let port: Int
     let hosts: [String]
     let tailnet: [String]
+    let publicHosts: [String]
 
-    init(port: Int, hosts: [String], tailnet: [String] = []) {
+    init(port: Int, hosts: [String], tailnet: [String] = [], publicHosts: [String] = []) {
         self.port = port
         self.hosts = hosts
         self.tailnet = tailnet
+        self.publicHosts = publicHosts
     }
 
-    private enum CodingKeys: String, CodingKey { case port, hosts, tailnet }
+    private enum CodingKeys: String, CodingKey {
+        case port, hosts, tailnet
+        case publicHosts = "public"
+    }
 
-    /// Candidates saved before the tailnet existed decode with none.
+    /// Candidates saved before the tailnet (or the public road) existed decode with none.
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         port = try c.decode(Int.self, forKey: .port)
         hosts = try c.decode([String].self, forKey: .hosts)
         tailnet = try c.decodeIfPresent([String].self, forKey: .tailnet) ?? []
+        publicHosts = try c.decodeIfPresent([String].self, forKey: .publicHosts) ?? []
     }
 
     /// The body of GET /__alma_lan__: an object, or `null` when the Mac has
@@ -98,13 +112,41 @@ struct LanCandidates: Codable, Sendable, Equatable {
         guard !clean.isEmpty else { return nil }
         self.port = port
         self.hosts = clean
-        self.tailnet = ((obj["tailnet"] as? [Any]) ?? []).compactMap { $0 as? String }.filter { !$0.isEmpty }
+        self.tailnet = Self.strings(obj["tailnet"])
+        self.publicHosts = Self.strings(obj["public"])
+    }
+
+    private static func strings(_ v: Any?) -> [String] {
+        ((v as? [Any]) ?? []).compactMap { $0 as? String }.filter { !$0.isEmpty }
     }
 
     /// Every address, for logs.
-    var allHosts: [String] { hosts + tailnet }
+    var allHosts: [String] { hosts + tailnet + publicHosts }
+
+    /// The addresses across the internet: the tailnet, then the public ones.
+    var remote: [String] { tailnet + publicHosts }
+
+    /// The "Skip Tailscale" setting: the same candidates without the tailnet.
+    func withoutTailnet() -> LanCandidates {
+        LanCandidates(port: port, hosts: hosts, tailnet: [], publicHosts: publicHosts)
+    }
+
+    /// The internet road alone (no LAN hosts).
+    var remoteOnly: LanCandidates {
+        LanCandidates(port: port, hosts: [], tailnet: tailnet, publicHosts: publicHosts)
+    }
+
+    /// What kind of road `host` is, for the log: "tailnet", "public" or "".
+    func roadLabel(_ host: String) -> String {
+        tailnet.contains(host) ? "tailnet" : publicHosts.contains(host) ? "public" : ""
+    }
 
     func url(host: String) -> URL? {
+        // An IPv6 literal goes in brackets (URLComponents won't add them).
+        if host.contains(":") {
+            guard host.allSatisfy({ $0.isHexDigit || $0 == ":" || $0 == "." }) else { return nil }
+            return URL(string: "ws://[\(host)]:\(port)/__alma_e2e__")
+        }
         var comps = URLComponents()
         comps.scheme = "ws"
         comps.host = host
@@ -121,9 +163,10 @@ struct LanCandidates: Codable, Sendable, Equatable {
     /// (Shadowrocket's Tailscale node), were never dialed. The Tailscale
     /// app carries only its own range, so there the LAN miss was honest
     /// and the tailnet won (Discord: Kayphoon).
+    /// The Mac's public addresses are retried the same way.
     func tailnetRetry(after failed: LanReach, tailnetLeftOut: Bool) -> LanCandidates? {
-        guard !failed.tailnet, !tailnetLeftOut, !tailnet.isEmpty else { return nil }
-        return LanCandidates(port: port, hosts: [], tailnet: tailnet)
+        guard !failed.tailnet, !tailnetLeftOut, !remote.isEmpty else { return nil }
+        return remoteOnly
     }
 }
 
@@ -316,7 +359,8 @@ final class NetworkWatch: @unchecked Sendable {
     }
 }
 
-/// The candidate that answered, and whether it is the Mac's tailnet address.
+/// The candidate that answered, and whether it is across the internet (the
+/// Mac's tailnet or public address) rather than on this LAN.
 struct LanReach: Sendable, Equatable {
     let host: String
     let tailnet: Bool
@@ -359,8 +403,8 @@ struct DirectProbePlan: Equatable {
     /// routes over cellular.
     static func make(_ net: NetworkSnapshot, _ c: LanCandidates, tailnetSlow: Bool) -> DirectProbePlan? {
         if net.local { return DirectProbePlan(candidates: c, overCellular: net.tunnelOnly, lanOnly: tailnetSlow) }
-        guard net.tailnetOnly, !tailnetSlow, !c.tailnet.isEmpty else { return nil }
-        return DirectProbePlan(candidates: LanCandidates(port: c.port, hosts: [], tailnet: c.tailnet), overCellular: true, lanOnly: false)
+        guard net.tailnetOnly, !tailnetSlow, !c.remote.isEmpty else { return nil }
+        return DirectProbePlan(candidates: c.remoteOnly, overCellular: true, lanOnly: false)
     }
 }
 
@@ -373,9 +417,8 @@ extension DirectProbePlan {
     /// Before this a relay that failed at once (X: tokensflow, "relay failed
     /// in 28ms") ended the connect without the tailnet ever being tried.
     static func afterRelayFailure(_ net: NetworkSnapshot, _ c: LanCandidates, allowsTailnet: Bool) -> DirectProbePlan? {
-        guard let plan = make(net, c, tailnetSlow: !allowsTailnet) else { return nil }
-        let tailnet = plan.lanOnly ? [] : plan.candidates.tailnet
-        return plan.candidates.hosts.isEmpty && tailnet.isEmpty ? nil : plan
+        guard let plan = make(net, allowsTailnet ? c : c.withoutTailnet(), tailnetSlow: false) else { return nil }
+        return plan.candidates.hosts.isEmpty && plan.candidates.remote.isEmpty ? nil : plan
     }
 }
 
@@ -407,7 +450,7 @@ enum LanProbe {
     /// phone away from home doesn't wait out the LAN timeout first; a LAN
     /// host that answers within its timeout still wins.
     static func reach(_ c: LanCandidates, timeout: Duration, overCellular: Bool = false, lanOnly: Bool = false) async -> LanReach? {
-        let tailnet = lanOnly ? [] : c.tailnet
+        let tailnet = lanOnly ? [] : c.remote
         let tailnetWait = tailnetTimeout(lan: timeout)
         return await withTaskGroup(of: LanReach.self) { group in
             var lanPending = !c.hosts.isEmpty

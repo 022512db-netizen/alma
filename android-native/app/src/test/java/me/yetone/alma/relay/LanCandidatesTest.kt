@@ -13,6 +13,19 @@ class LanCandidatesTest {
         assertEquals(c, LanCandidates.from(c!!.toJson()))
     }
 
+    @Test fun readsThePublicAddresses() {
+        val c = LanCandidates.from(JsonValue.parse("""{"port":23019,"hosts":["mac.local"],"tailnet":["100.101.7.3"],"public":["203.0.113.9","2408:8207::5",""]}"""))!!
+        assertEquals(listOf("203.0.113.9", "2408:8207::5"), c.publicHosts)
+        assertEquals(listOf("100.101.7.3", "203.0.113.9", "2408:8207::5"), c.remote)
+        assertEquals(c, LanCandidates.from(c.toJson()))
+        assertEquals("public", c.roadLabel("2408:8207::5"))
+        assertEquals("tailnet", c.roadLabel("100.101.7.3"))
+        assertEquals("", c.roadLabel("mac.local"))
+        assertEquals("ws://[2408:8207::5]:23019/__alma_e2e__", c.url("2408:8207::5").toString())
+        assertEquals(LanCandidates(23019, listOf("mac.local"), emptyList(), c.publicHosts), c.withoutTailnet())
+        assertEquals(emptyList<String>(), LanCandidates.from(JsonValue.parse("""{"port":23019,"hosts":["mac.local"]}"""))!!.publicHosts)
+    }
+
     @Test fun anOlderMacHasNoTailnet() {
         val c = LanCandidates.from(JsonValue.parse("""{"port":23019,"hosts":["mac.local"]}"""))
         assertEquals(emptyList<String>(), c!!.tailnet)
