@@ -23635,3 +23635,14 @@ Next: rewind, models, agents; the agy parser; then the server gate.
 - GET /api/herdr/models is on the Go runtime. Without `?agent=` it lists the default agent's models (`defaultAgent`, read from the settings).
 
 Next: rewind, agents (installed-agents and WSL); the agy parser; then the server gate.
+
+## G125: installed agents in Go (herdr)
+
+- herdr/installed_agents.go is the Go version of installed-agents.ts. A kind counts as installed when any of these finds it:
+  - the augmented PATH, plus agy's installer folder;
+  - a login + interactive shell's `command -v` (TERM=dumb, 6s);
+  - on Windows, for a workspace or folder inside WSL, the distro user's login shell through wsl.exe, which leaves out `/mnt` shims.
+- Each answer is kept a minute. Callers that arrive while a look runs share it, and Forget clears the cache.
+- Runtime.Installed holds it. GET /api/herdr/agents runs on the Go runtime: `installed` is null when it can't tell; it adds `installable` when AgentSetup exists and `wsl` for a distro's agents.
+
+Next: at the server gate, AgentSetup's Installed/OnInstalled go through Runtime.Installed (Forget, then Kinds). Then rewind and the agy parser.

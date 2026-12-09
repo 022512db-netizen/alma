@@ -23,6 +23,7 @@ func (s *Service) registerWorkspaceRoutes(r *router.Registry) {
 	r.Handle(http.MethodGet, "/api/herdr/recap", Group, false, s.recap(false))
 	r.Handle(http.MethodPost, "/api/herdr/recap", Group, true, s.recap(true))
 	r.Handle(http.MethodGet, "/api/herdr/models", Group, false, s.agentModelsRoute)
+	r.Handle(http.MethodGet, "/api/herdr/agents", Group, false, s.installedAgentsRoute)
 }
 
 func (s *Service) workspaceDirsList(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {

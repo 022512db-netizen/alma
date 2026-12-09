@@ -138,7 +138,10 @@ type Runtime struct {
 	TurnTitles *TurnTitles
 	// Recaps are the chats' recaps (recap.go).
 	Recaps *Recaps
-	Turns  *TurnNamer
+	// Installed is which agents a new tab can start here
+	// (installed_agents.go).
+	Installed *InstalledAgents
+	Turns     *TurnNamer
 	// Setup is Herdr Core's setup (nil without Herdr Core); Migration
 	// moves the old herdr's chats into it.
 	Setup     MigrationSetup
@@ -350,6 +353,7 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 		Now:         r.o.Now,
 		After:       r.o.After,
 	})
+	r.Installed = NewInstalledAgents(InstalledAgentsOptions{Home: r.o.Home, Getenv: r.o.Getenv, Now: func() time.Time { return time.UnixMilli(int64(r.o.Now())) }})
 	r.Recaps = NewRecaps(RecapsOptions{
 		Write: o.WriteRecap,
 		File:  filepath.Join(o.DataDir, "recaps.json"),
