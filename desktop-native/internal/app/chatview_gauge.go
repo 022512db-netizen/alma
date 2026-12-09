@@ -71,12 +71,25 @@ func (a *App) cvGaugeThreshold() int {
 // is under it (prepareStep fires at the lower of the two). A 116k window
 // with a 32k reserve compacts at 72%, not the 80% the gauge used to say
 // (Discord: Lifesign, 上下文没到80% 为啥触发自动压缩了).
+//
+// A Claude Code agent that compacts on its own before that (its
+// autoCompactWindow, set by hand or by a tool such as Magpie) moves the
+// line there, even with Alma's auto-compact off (Discord: xiaoyumuxi).
 func cvGaugeTrigger(th int, u *api.ContextUsage) int {
-	if th < 0 || u == nil || u.ContextWindow <= 0 || u.OutputReserve <= 0 {
+	if u == nil || u.ContextWindow <= 0 {
 		return th
 	}
-	room := float64(u.ContextWindow-u.OutputReserve) / float64(u.ContextWindow) * 100
-	return max(1, min(th, int(math.Floor(room))))
+	if th >= 0 && u.OutputReserve > 0 {
+		room := float64(u.ContextWindow-u.OutputReserve) / float64(u.ContextWindow) * 100
+		th = max(1, min(th, int(math.Floor(room))))
+	}
+	if u.CompactWindow > 0 && u.CompactWindow < u.ContextWindow {
+		agent := max(1, int(math.Floor(float64(u.CompactWindow)/float64(u.ContextWindow)*100)))
+		if th < 0 || agent < th {
+			th = agent
+		}
+	}
+	return th
 }
 
 // cvGauge finishes the trigger b (no tooltip, hover:bg-muted/60,

@@ -72,19 +72,31 @@ function parseWindow(value: unknown): number | undefined {
     return Number.isFinite(n) && n >= 1000 && n <= IMPLAUSIBLE_WINDOW ? Math.floor(n) : undefined;
 }
 
-let settingsCache: { file: string; mtimeMs: number; env: Record<string, unknown> } | null = null;
+let settingsCache: { file: string; mtimeMs: number; settings: Record<string, unknown> } | null = null;
 
-function readClaudeSettingsEnv(file: string): Record<string, unknown> {
+function readClaudeSettings(file: string): Record<string, unknown> {
     try {
         const { mtimeMs } = fs.statSync(file);
-        if (settingsCache && settingsCache.file === file && settingsCache.mtimeMs === mtimeMs) return settingsCache.env;
-        const parsed = JSON.parse(fs.readFileSync(file, 'utf8')) as { env?: unknown };
-        const env = parsed && typeof parsed.env === 'object' && parsed.env !== null ? (parsed.env as Record<string, unknown>) : {};
-        settingsCache = { file, mtimeMs, env };
-        return env;
+        if (settingsCache && settingsCache.file === file && settingsCache.mtimeMs === mtimeMs) return settingsCache.settings;
+        const parsed = JSON.parse(fs.readFileSync(file, 'utf8')) as unknown;
+        const settings = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {};
+        settingsCache = { file, mtimeMs, settings };
+        return settings;
     } catch {
         return {};
     }
+}
+
+function objectAt(value: unknown): Record<string, unknown> {
+    return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+}
+
+function claudeSettingsFile(env: NodeJS.ProcessEnv, homeDir: string): string {
+    return path.join(env.CLAUDE_CONFIG_DIR?.trim() || path.join(homeDir, '.claude'), 'settings.json');
+}
+
+function readClaudeSettingsEnv(file: string): Record<string, unknown> {
+    return objectAt(readClaudeSettings(file).env);
 }
 
 /**
@@ -94,13 +106,31 @@ function readClaudeSettingsEnv(file: string): Record<string, unknown> {
  * are read; nothing else in the file is touched.
  */
 export function claudeCodeConfiguredContextWindow(env: NodeJS.ProcessEnv = process.env, homeDir: string = os.homedir()): number | undefined {
-    const configDir = env.CLAUDE_CONFIG_DIR?.trim() || path.join(homeDir, '.claude');
-    const settingsEnv = readClaudeSettingsEnv(path.join(configDir, 'settings.json'));
+    const settingsEnv = readClaudeSettingsEnv(claudeSettingsFile(env, homeDir));
     for (const name of CLAUDE_CODE_WINDOW_ENV) {
         const window = parseWindow(env[name]) ?? parseWindow(settingsEnv[name]);
         if (window !== undefined) return window;
     }
     return undefined;
+}
+
+/**
+ * Where Claude Code compacts this model on its own, as the user configured it
+ * (by hand, with /autocompact, or with a tool such as Magpie that tunes it):
+ * CLAUDE_CODE_AUTO_COMPACT_WINDOW (environment, then settings `env`), then
+ * `modelSettings.<model>.autoCompactWindow` (the id lowercased, without
+ * `[1m]`), then the top-level `autoCompactWindow`. Undefined when none is set
+ * or the value is not a token count ("auto"). The gauge marks it, so a 1M
+ * window held to 500K says so instead of "80%" (Discord: xiaoyumuxi).
+ */
+export function claudeCodeAutoCompactWindow(modelId: string, env: NodeJS.ProcessEnv = process.env, homeDir: string = os.homedir()): number | undefined {
+    const settings = readClaudeSettings(claudeSettingsFile(env, homeDir));
+    const fromEnv = parseWindow(env.CLAUDE_CODE_AUTO_COMPACT_WINDOW) ?? parseWindow(objectAt(settings.env).CLAUDE_CODE_AUTO_COMPACT_WINDOW);
+    if (fromEnv !== undefined) return fromEnv;
+    const key = modelId.trim().toLowerCase().replace(/\[1m\]$/, '');
+    const perModel = parseWindow(objectAt(objectAt(settings.modelSettings)[key]).autoCompactWindow);
+    if (perModel !== undefined) return perModel;
+    return parseWindow(settings.autoCompactWindow);
 }
 
 export interface AcpContextWindowInput {

@@ -412,6 +412,7 @@ import {
 import { fetchOpenRouterModelCatalog, getOpenRouterApiCapabilities, buildOpenRouterImageRequest, openRouterImageResponseToDataUrl } from './openrouter-images';
 import { isImageModelForPicker, pickAutoImageModel } from './image-model-selection';
 import { IMAGEN_MODEL_NAME_RE, isImageOnlyModelName } from './image-model-name';
+import { claudeCodeAutoCompactWindow, isClaudeCodeAcp } from './acp-context-window';
 import {
     composePluginModelCapabilities,
     resolveModelCapabilities,
@@ -4310,6 +4311,18 @@ export class APIServer {
             // The in-memory value still serves this process; only a restart loses it.
             console.warn('[Compaction] Failed to persist wire token ratio:', error);
         }
+    }
+
+    /**
+     * The window a Claude Code ACP agent compacts this model at on its own
+     * (its autoCompactWindow), when it is inside the context window: the
+     * gauge marks that instead of Alma's threshold (Discord: xiaoyumuxi).
+     */
+    private acpCompactWindowFor(providerId: string, modelId: string, contextWindow: number): number | undefined {
+        const provider = databaseService.getProviderByIdFromDatabaseOnly(providerId);
+        if (provider?.type !== 'acp' || !isClaudeCodeAcp(provider.acpCommand, provider.acpArgs)) return undefined;
+        const w = claudeCodeAutoCompactWindow(modelId);
+        return w !== undefined && contextWindow > 0 && w < contextWindow ? w : undefined;
     }
 
     private wireRatioFor(threadId: string): number {
@@ -18248,6 +18261,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 // Mid-turn compaction (prepareStep) fires at the lower of the
                 // threshold and window − this reserve; the gauge shows that line.
                 outputReserve: gaugeOutputReserve(capabilities.maxOutputTokens),
+                compactWindow: this.acpCompactWindowFor(parsed.providerId, parsed.modelId, contextWindow),
             });
         } catch (error) {
             console.error('Error getting thread context usage:', error);
@@ -20775,8 +20789,10 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                         const providerId = typeof b.providerId === 'string' ? b.providerId : '';
                         const modelId = typeof b.modelId === 'string' ? b.modelId : '';
                         const capabilities = await resolveModelCapabilities(providerId, modelId, { forApiResponse: false });
+                        const contextWindow = effectiveContextWindow(contextLimitKey(providerId, modelId), capabilities.contextWindow);
                         return res.json({
-                            contextWindow: effectiveContextWindow(contextLimitKey(providerId, modelId), capabilities.contextWindow),
+                            contextWindow,
+                            compactWindow: this.acpCompactWindowFor(providerId, modelId, contextWindow),
                             fixedOverhead: this.fixedOverheadFor(threadId),
                             wireRatio: this.wireRatioFor(threadId),
                             hostZone: Intl.DateTimeFormat().resolvedOptions().timeZone,

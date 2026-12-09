@@ -25,6 +25,7 @@ vi.mock('./plugin-provider-capability-overrides', () => ({ getPluginModelCapabil
 import {
     __resetAcpContextWindowCache,
     acpContextWindowKey,
+    claudeCodeAutoCompactWindow,
     claudeCodeConfiguredContextWindow,
     isClaudeCodeAcp,
     reportedWindowFromSessionUpdate,
@@ -95,6 +96,21 @@ describe('Claude Code configured window', () => {
         expect(isClaudeCodeAcp('claude-code-acp')).toBe(true);
         expect(isClaudeCodeAcp('npx', ['-y', '@zed-industries/claude-agent-acp'])).toBe(true);
         expect(isClaudeCodeAcp('codex-acp')).toBe(false);
+    });
+});
+
+describe('Claude Code auto-compact window', () => {
+    it('reads modelSettings.<model>, then the top-level autoCompactWindow; the variable beats both', () => {
+        expect(claudeCodeAutoCompactWindow('opus[1m]')).toBeUndefined();
+        writeClaudeSettings({ autoCompactWindow: 500_000, modelSettings: { opus: { autoCompactWindow: 400_000 }, sonnet: { autoCompactWindow: 'auto' } } });
+        expect(claudeCodeAutoCompactWindow('opus[1m]')).toBe(400_000);
+        expect(claudeCodeAutoCompactWindow('Opus')).toBe(400_000);
+        expect(claudeCodeAutoCompactWindow('sonnet')).toBe(500_000);
+        expect(claudeCodeAutoCompactWindow('default')).toBe(500_000);
+        expect(claudeCodeAutoCompactWindow('opus', { ...process.env, CLAUDE_CODE_AUTO_COMPACT_WINDOW: '300000' })).toBe(300_000);
+        __resetAcpContextWindowCache();
+        writeClaudeSettings({ env: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: '250000' }, autoCompactWindow: 500_000 });
+        expect(claudeCodeAutoCompactWindow('opus')).toBe(250_000);
     });
 });
 

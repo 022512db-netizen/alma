@@ -717,6 +717,7 @@ func (s *Service) contextUsage(w http.ResponseWriter, r *http.Request, _ []byte,
 	}
 	msgs, _ := t.Val("messages").([]any)
 	reserve, hasReserve := -1.0, false
+	compact, hasCompact := 0.0, false
 	reply := func(percent, total, window float64) {
 		out := jsonx.NewObject()
 		out.Set("threadId", id)
@@ -725,6 +726,9 @@ func (s *Service) contextUsage(w http.ResponseWriter, r *http.Request, _ []byte,
 		out.Set("contextWindow", window)
 		if hasReserve { // Node's outputReserve: where mid-turn compaction really fires
 			out.Set("outputReserve", reserve)
+		}
+		if hasCompact { // Node's compactWindow: where a Claude Code agent compacts on its own
+			out.Set("compactWindow", compact)
 		}
 		httpx.Send(w, r, 200, "application/json; charset=utf-8", jsonx.Marshal(out))
 	}
@@ -758,6 +762,7 @@ func (s *Service) contextUsage(w http.ResponseWriter, r *http.Request, _ []byte,
 		return errDefer
 	}
 	reserve, hasReserve = gauge.Val("outputReserve").(float64)
+	compact, hasCompact = gauge.Val("compactWindow").(float64)
 	effective, err := buildEffective(rows, hostZone)
 	if err != nil {
 		return err

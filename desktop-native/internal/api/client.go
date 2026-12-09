@@ -353,6 +353,9 @@ type ContextUsage struct {
 	// OutputReserve: mid-turn auto-compaction fires at the lower of the
 	// threshold and ContextWindow − OutputReserve (0 from older servers).
 	OutputReserve int `json:"outputReserve"`
+	// CompactWindow: where a Claude Code agent compacts on its own (its
+	// autoCompactWindow), when under ContextWindow; 0 otherwise.
+	CompactWindow int `json:"compactWindow"`
 }
 
 // ContextUsage fetches a thread's context usage against model.
