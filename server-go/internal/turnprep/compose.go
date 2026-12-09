@@ -25,6 +25,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/yetone/alma/server-go/internal/acpsession"
+	"github.com/yetone/alma/server-go/internal/contextimages"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/turntools"
@@ -1096,7 +1097,7 @@ func composeHistory(q *Request, c *Composed) {
 		return
 	}
 	w := jsonx.NewObject()
-	w.Set("messages", q.Messages)
+	w.Set("messages", contextimages.Without(q.Messages, q.ImageExclusions))
 	w.Set("readTools", stringsAny(readTools))
 	if len(mcpTools) > 0 {
 		w.Set("mcpTools", stringsAny(mcpTools)) // G35: Node's wire has none (it converts)

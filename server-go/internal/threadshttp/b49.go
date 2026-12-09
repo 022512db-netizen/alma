@@ -674,6 +674,31 @@ func effRows(msgs []any) ([]effRow, error) {
 	return rows, nil
 }
 
+// activePathThread is getActivePathMessages' read: the thread with its
+// active path (nil: none). getThreadWithMessages' chronology refresh writes
+// (updateThread, skipUpdatedAt); only the GET route broadcasts it, so the
+// row it returns is not sent here.
+func (s *Service) activePathThread(r *http.Request, db *sql.DB, id string) (*jsonx.Object, error) {
+	live := s.GoOwned != nil && s.GoOwned(id)
+	var t *jsonx.Object
+	stale := false
+	err := readTx(r.Context(), db, func(tx dbtx) error {
+		var rerr error
+		t, rerr = readThread(tx, id, live)
+		var sc *staleChronology
+		stale = errors.As(rerr, &sc) && ChronologyRefreshEnabled()
+		return rerr
+	})
+	if err != nil && stale {
+		err = writeTx(r.Context(), db, func(tx *sql.Tx) error {
+			var rerr error
+			t, _, rerr = refreshThreadChronology(tx, id, func() (*jsonx.Object, error) { return readThread(tx, id, live) })
+			return rerr
+		})
+	}
+	return t, err
+}
+
 func (s *Service) contextUsage(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
 	db, err := s.db()
 	if err != nil {
@@ -689,25 +714,7 @@ func (s *Service) contextUsage(w http.ResponseWriter, r *http.Request, _ []byte,
 		return nil
 	}
 	id := router.Param(r, "threadId")
-	live := s.GoOwned != nil && s.GoOwned(id)
-	var t *jsonx.Object
-	stale := false
-	err = readTx(r.Context(), db, func(tx dbtx) error {
-		t, err = readThread(tx, id, live)
-		var sc *staleChronology
-		stale = errors.As(err, &sc) && ChronologyRefreshEnabled()
-		return err
-	})
-	if err != nil && stale {
-		// getActivePathMessages is getThreadWithMessages, whose chronology
-		// refresh writes (updateThread, skipUpdatedAt). Only the GET route
-		// broadcasts it, so the row it returns is not sent here.
-		err = writeTx(r.Context(), db, func(tx *sql.Tx) error {
-			var rerr error
-			t, _, rerr = refreshThreadChronology(tx, id, func() (*jsonx.Object, error) { return readThread(tx, id, live) })
-			return rerr
-		})
-	}
+	t, err := s.activePathThread(r, db, id)
 	if err != nil {
 		return err
 	}

@@ -40,6 +40,10 @@ type Request struct {
 	// Messages (*jsonx.Object UIMessages), or MessagesWhy.
 	Messages    []any
 	MessagesWhy string
+	// ImageExclusions (G184) is the thread's metadata.contextImageExclusions:
+	// the history Go converts sends those images as a note
+	// (withoutExcludedContextImages, convertTurnHistory's first step).
+	ImageExclusions map[string]bool
 	// Tail, or TailWhy.
 	Tail    *nodebridge.TurnSystemTail
 	TailWhy string

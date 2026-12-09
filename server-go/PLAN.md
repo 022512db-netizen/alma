@@ -24643,3 +24643,17 @@ Node's, so while there are subscribers one relay reads Node's own route
 once Node is ready (server/g183_ttsevents.go: WaitReady, never a wake) and
 fans the data lines out; when Node restarts it opens the stream again, and
 with the last subscriber gone it stops.
+
+## G184: the context's images in Go
+
+The Context Usage popover's image list (GET/PUT
+/api/threads/:threadId/context-images, server.ts over contextImages.ts) was
+Node's, and so was the step that keeps the images the user took out away
+from the model: a turn whose history Go converted (historyInGo) still sent
+an excluded Read image. internal/contextimages is contextImages.ts (the
+keys, the list, the exclusion set, the cleaned client list, the messages
+without the excluded images); threadshttp/contextimages.go answers both
+routes over the active path's effective messages (the PUT merges
+metadata.contextImageExclusions with skipUpdatedAt and no broadcast, as
+Node's does); and turnprep's composed history drops the thread's excluded
+images before Go converts it, as convertTurnHistory does first.

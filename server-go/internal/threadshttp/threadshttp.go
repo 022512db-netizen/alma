@@ -231,6 +231,7 @@ func Register(r *router.Registry, s *Service) {
 	registerB46(r, s)
 	registerB47(r, s)
 	registerB49(r, s)
+	registerContextImages(r, s) // G184
 	registerB51(r, s)
 	registerB97(r, s)
 	registerB99(r, s)

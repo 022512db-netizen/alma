@@ -20,6 +20,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yetone/alma/server-go/internal/contextimages"
 	"github.com/yetone/alma/server-go/internal/embeddings"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
@@ -341,6 +342,8 @@ func (s *Server) turnPromptRequest(threadID, id string, in *jsonx.Object) {
 		q.Attempt, q.AttemptWhy = attempt, attemptWhy
 		q.ProvOpts, q.ProvOptsWhy = provOpts, provOptsWhy
 		if thread != nil {
+			// G184: the images the user took out of the context.
+			q.ImageExclusions = contextimages.Exclusions(thread.Val("metadata"))
 			a := jsonx.Truthy(thread.Val("enableArtifacts")) // gateChosenTools' artifacts
 			q.Artifacts = &a
 		}
