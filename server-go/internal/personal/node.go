@@ -83,6 +83,8 @@ type NodeHost struct {
 	GoCostOf func(ctx context.Context, model string, usage any) (float64, bool)
 	// G173: createThread written in Go; ok false asks Node.
 	GoCreateThread func(ctx context.Context, title, model string, meta *jsonx.Object) (id string, ok bool, err error)
+	// G174: ackMessage written in Go; ok false asks Node.
+	GoAckMessage func(ctx context.Context, messageID, emoji string) (acked, ok bool)
 
 	last atomic.Pointer[jsonx.Object] // the latest snapshot StateChanged was given
 }
@@ -404,6 +406,11 @@ func (h *NodeHost) HerdrAvailable(ctx context.Context) bool {
 }
 
 func (h *NodeHost) AckMessage(ctx context.Context, messageID, emoji string) bool {
+	if h.GoAckMessage != nil {
+		if acked, ok := h.GoAckMessage(ctx, messageID, emoji); ok {
+			return acked
+		}
+	}
 	return h.quick(ctx, "ackMessage", "messageId", messageID, "emoji", emoji) == true
 }
 

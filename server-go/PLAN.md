@@ -24438,9 +24438,11 @@ server whose token was about to run out woke Node at launch
   normalizeReplyTo rewrites, a thread whose column says generating, a
   failed transaction) still goes to Node.
 - Kill switch: ALMA_NODE_PERSONAL_NOTICES=1.
-- Every personal-host op now has a Go path. (repeatOf: G168.
-  replyTarget, recentUserText: G169. recentThreads: G170. pushPhone: G171.
-  costOf: G172. createThread: G173.)
+- Ops with a Go path: repeatOf (G168); replyTarget, recentUserText (G169);
+  recentThreads (G170); pushPhone (G171); costOf (G172); createThread
+  (G173); ackMessage (G174). Still Node only: attachTask,
+  conversationFile, voiceReply, and startTurn, stopGeneration and
+  isGenerating while Node is up.
 
 ## G168: repeatOf in Go
 
@@ -24504,3 +24506,12 @@ server whose token was about to run out woke Node at launch
 - Left to Node: an empty title, a parentThreadId that is not a string, a
   default workspace Go may not create, an update Go would not write the
   way Node does, or ALMA_NODE_PERSONAL_NOTICES=1.
+
+## G174: ackMessage in Go
+
+- The personal agent's "got it" reaction (threadshttp/g174ack.go,
+  NoticeAck): only on a user message with no reaction at all
+  (messageReactions.ts ackReactions), written as by "assistant" in one
+  transaction, then message_updated.
+- Left to Node: a row Go cannot read or would not write the way Node does
+  (updateMessageMetadata's checks), or ALMA_NODE_PERSONAL_NOTICES=1.

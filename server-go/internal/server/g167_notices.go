@@ -57,6 +57,10 @@ func (s *Server) personalNoticesGo(h *personal.NodeHost, ths *threadshttp.Servic
 	h.GoHideRepeat = func(ctx context.Context, messageID, ofID string) bool {
 		return done("hideRepeat", ths.NoticeHideRepeat(ctx, messageID, ofID))
 	}
+	h.GoAckMessage = func(ctx context.Context, messageID, emoji string) (bool, bool) { // G174
+		acked, err := ths.NoticeAck(ctx, messageID, emoji)
+		return acked, done("ackMessage", err)
+	}
 	h.GoRepeatOf = func(ctx context.Context, threadID, messageID string) (string, bool) {
 		path, ok := s.personalActivePath(ctx, threadID)
 		if !ok {
