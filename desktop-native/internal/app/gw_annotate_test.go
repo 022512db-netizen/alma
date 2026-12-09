@@ -55,6 +55,31 @@ func gwAnnoSettle(tt *ui.Tester) {
 	}
 }
 
+// gwAnnoCanvasRect is where the test picture is drawn, read off the
+// window's middle row and a column at its left edge, clear of the notes
+// and marks: its pixels have a blue of 160 (the
+// window around it is black).
+func gwAnnoCanvasRect(img *image.RGBA) image.Rectangle {
+	b := img.Bounds()
+	pic := func(x, y int) bool { c := img.RGBAAt(x, y); return c.B >= 150 && c.B <= 170 }
+	mx, my := (b.Min.X+b.Max.X)/2, (b.Min.Y+b.Max.Y)/2
+	r := image.Rectangle{Min: image.Pt(mx, my), Max: image.Pt(mx, my)}
+	for r.Min.X > b.Min.X && pic(r.Min.X-1, my) {
+		r.Min.X--
+	}
+	for r.Max.X < b.Max.X && pic(r.Max.X, my) {
+		r.Max.X++
+	}
+	cx := r.Min.X + 4
+	for r.Min.Y > b.Min.Y && pic(cx, r.Min.Y-1) {
+		r.Min.Y--
+	}
+	for r.Max.Y < b.Max.Y && pic(cx, r.Max.Y) {
+		r.Max.Y++
+	}
+	return r
+}
+
 // gwAnnoLasso draws a freehand loop with the brush around (cx, cy).
 func gwAnnoLasso(tt *ui.Tester, cx, cy float32) {
 	tt.Press(cx-80, cy)
@@ -167,9 +192,86 @@ func TestGwAnnoChipTakesTyping(t *testing.T) {
 	if len(an.regions) != 2 {
 		t.Fatalf("⌘Z in a note undid a mark: %d", len(an.regions))
 	}
+
+	// The note's caret sits after its text, inside the pill (where an
+	// input method's candidates open), and the selected mark's badge has no
+	// white bar beside its number: the selection box was drawn over the
+	// badge, its edge a "▌" that read as a caret on it.
+	tt.Advance(16 * time.Millisecond)
+	tt.Frame()
+	notes := tt.FindAll(placeholder) // the notes' inputs, labeled with it
+	if len(notes) != 2 {
+		t.Fatalf("notes: %v", notes)
+	}
+	note := notes[0]
+	if notes[1].X < note.X {
+		note = notes[1]
+	}
+	caret, active := tt.TextCaret()
+	if !active {
+		t.Fatal("no text caret with the note focused")
+	}
+	// Inside the note's input, past its seven characters.
+	if caret.X < note.X+60 || caret.X+caret.W > note.X+note.W || caret.Y < note.Y-2 || caret.Y+caret.H > note.Y+note.H+2 {
+		t.Fatalf("caret %v is not after the text in the note %v", caret, note)
+	}
+	// The caret drawn is where the input method is told it is: over a
+	// blink, the pixels at its rect change (the caret is the accent
+	// colour, on or off) and nothing in the pill around it does.
+	before := tt.Image()
+	blinked := false
+	for i := 0; i < 4 && !blinked; i++ {
+		tt.Advance(300 * time.Millisecond)
+		tt.Frame()
+		img := tt.Image()
+		for y := int(caret.Y); y < int(caret.Y+caret.H); y++ {
+			for x := int(caret.X); x <= int(caret.X+caret.W); x++ {
+				if img.RGBAAt(x, y) != before.RGBAAt(x, y) {
+					blinked = true
+				}
+			}
+		}
+	}
+	if !blinked {
+		t.Fatalf("no caret blinking at %v", caret)
+	}
+	cv := gwAnnoCanvasRect(tt.Image())
+	if cv.Dx() < 700 || cv.Dy() < 500 {
+		t.Fatalf("picture not found: %v", cv)
+	}
+	k := cv.Dx()
+	br := an.badge()
+	a0 := an.regions[0].anchor()
+	scale := float32(k) / an.cw
+	bx := min(max(a0[0]*an.cw, br), an.cw-br)*scale + float32(cv.Min.X)
+	by := min(max(a0[1]*an.ch, br), an.ch-br)*scale + float32(cv.Min.Y)
+	if caret.Y < by+br*scale && caret.X < bx+br*scale {
+		t.Fatalf("caret %v is on the badge at (%v, %v)", caret, bx, by)
+	}
+	img := tt.Image()
+	for y := by - 0.5*br*scale; y <= by+0.5*br*scale; y++ {
+		for x := bx - 0.9*br*scale; x <= bx-0.45*br*scale; x++ {
+			c := img.RGBAAt(int(x), int(y))
+			if c.R > 200 && c.G > 200 && c.B > 200 {
+				t.Fatalf("white at (%v, %v) on badge 1 left of its number (badge at %v, %v, radius %v)", x, y, bx, by, br*scale)
+			}
+		}
+	}
+
 	if dir := os.Getenv("ALMA_E2E_SHOTS"); dir != "" {
+		// Shot with the caret on: the brighter of two frames a blink apart.
+		shot := tt.Image()
+		lum := func(img *image.RGBA) int {
+			c := img.RGBAAt(int(caret.X), int(caret.Y+caret.H/2))
+			return int(c.R) + int(c.G) + int(c.B)
+		}
+		tt.Advance(530 * time.Millisecond)
+		tt.Frame()
+		if next := tt.Image(); lum(next) > lum(shot) {
+			shot = next
+		}
 		var out bytes.Buffer
-		if err := png.Encode(&out, tt.Image()); err != nil {
+		if err := png.Encode(&out, shot); err != nil {
 			t.Fatal(err)
 		}
 		_ = os.WriteFile(dir+"/gw-anno-chip-typed.png", out.Bytes(), 0o644)

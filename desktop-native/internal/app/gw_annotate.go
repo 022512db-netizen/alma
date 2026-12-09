@@ -363,12 +363,9 @@ func (a *App) gwAnnotateView(c *ui.Context, p *theme.Palette, lb *gwLb, cur *api
 			cv.Draw(func(pt *ui.Painter, r ui.Rect) {
 				pt.Image(pic.src, r, ui.Contain)
 				k := r.W / an.cw
-				for _, rg := range an.regions {
-					gwPaintRegion(pt, r, an, rg, k, true)
-				}
-				if an.drawing != nil {
-					gwPaintRegion(pt, r, an, an.drawing, k, false)
-				}
+				// The selection box goes under the marks: drawn over them, its
+				// edge crossed the badge sitting on it, a white bar beside the
+				// number that read as a text caret ("▌1").
 				for _, rg := range an.regions {
 					if rg.id != an.sel {
 						continue
@@ -377,6 +374,12 @@ func (a *App) gwAnnotateView(c *ui.Context, p *theme.Palette, lb *gwLb, cur *api
 					bw := max(2, an.badge()*0.18) * k
 					pad := max(6, an.badge()*0.5) * k
 					pt.StrokeDashed(ui.Rect{X: r.X + x0*r.W - pad, Y: r.Y + y0*r.H - pad, W: (x1-x0)*r.W + 2*pad, H: (y1-y0)*r.H + 2*pad}, white.Alpha(0.95), 0, bw)
+				}
+				for _, rg := range an.regions {
+					gwPaintRegion(pt, r, an, rg, k, true)
+				}
+				if an.drawing != nil {
+					gwPaintRegion(pt, r, an, an.drawing, k, false)
 				}
 			})
 			cv.Children(func() {
