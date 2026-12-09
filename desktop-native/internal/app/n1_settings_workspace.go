@@ -58,6 +58,14 @@ func (a *App) n1WsProjectsCard(c *ui.Context, p *theme.Palette, st *wsState) {
 				a.wsSaveGeneral("autoWorktreeAll", !all)
 			}
 		})
+		clean := a.wsAutoCleanupWorktrees()
+		ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Tooltip(T("workspace.autoCleanupWorktreesDescription", "When every chat in a worktree is archived or deleted, remove its folder. The branch stays; a worktree with uncommitted changes is kept")).Children(func() {
+			ui.Icon(c, siWsGitBranch).Size(12, 12).Shrink(0).TextColor(p.MutedForeground)
+			ui.Text(c, T("workspace.autoCleanupWorktrees", "Clean up finished worktrees")).Grow(1).TextAlign(ui.Start).FontSize(textSm).LineHeight(lhSm)
+			if sSwitch(c, p, T("workspace.autoCleanupWorktrees", "Clean up finished worktrees"), clean) {
+				a.wsSaveGeneral("autoCleanupWorktrees", !clean)
+			}
+		})
 
 		if st.deleteErr != "" {
 			n1WsErrorBox(c, p, st)

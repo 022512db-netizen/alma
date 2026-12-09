@@ -25,6 +25,8 @@ export interface AppSettings {
         defaultWorkspaceId?: string;
         // New chats in every git project start in a worktree (per-project autoWorktree otherwise)
         autoWorktreeAll?: boolean;
+        /** Remove a worktree's folder once all its chats are archived or deleted (electron/worktree-auto-cleanup.ts). */
+        autoCleanupWorktrees?: boolean;
         // App icon selection
         appIcon?: 'default' | 'alt1';
         // Language selected text is translated into; unset or 'auto' = the UI language.

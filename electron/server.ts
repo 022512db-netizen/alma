@@ -395,6 +395,7 @@ const openaiNetworkFetch = wrapFetchWithOpenAIStreamFix(networkFetch);
 const isOpenAIImageModelId = (modelId: string): boolean => /^(?:chatgpt-image|gpt-image)/i.test(modelId.slice(modelId.lastIndexOf('/') + 1));
 import { parseStoredSettings } from './services/storedSettings';
 import { ThreadAutoArchiver, AUTO_ARCHIVE_CANDIDATES_SQL, autoArchiveDays, revivePatch, type AutoArchiveCandidate } from './thread-auto-archive';
+import { WorktreeAutoCleaner, WORKTREE_CANDIDATES_SQL, WORKTREE_THREADS_SQL, autoCleanupWorktrees, type WorktreeCandidate, type WorktreeThread } from './worktree-auto-cleanup';
 import {
     getModelCapabilitiesForApi,
     getModelCapabilitiesForApiSync,
@@ -4398,6 +4399,8 @@ export class APIServer {
     private threadTrashTimer: NodeJS.Timeout | null = null;
     /** chat.autoArchiveInactiveDays' sweep (thread-auto-archive.ts); null while the Go server runs it. */
     private threadAutoArchiver: ThreadAutoArchiver | null = null;
+    /** general.autoCleanupWorktrees' sweep (worktree-auto-cleanup.ts). */
+    private worktreeAutoCleaner: WorktreeAutoCleaner | null = null;
     /** Threads with a live loop, so a tick never scans the whole table. */
     private loopingThreadIds = new Set<string>();
     /** Threads with a scheduled send (scheduledSend.ts), and the one timer over them. */
@@ -18744,6 +18747,9 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         // Auto-archive: a new or shorter window applies now, not at the next hour.
         if (this.threadAutoArchiver && autoArchiveDays(mergedSettings) !== autoArchiveDays(existingData)) {
             this.threadAutoArchiver.kick();
+        }
+        if (this.worktreeAutoCleaner && autoCleanupWorktrees(mergedSettings) && !autoCleanupWorktrees(existingData)) {
+            this.worktreeAutoCleaner.kick();
         }
 
         // The "Device name" setting: /api/health answers with it at once,
@@ -35086,6 +35092,33 @@ ${memoryList}`;
                                 broadcast: row => this.broadcastThreadSync('thread_updated', row),
                             });
                             this.threadAutoArchiver.start();
+                        },
+                    ],
+                    // Finished worktrees give their disk back (general.autoCleanupWorktrees).
+                    [
+                        'worktreeAutoCleanup',
+                        () => {
+                            if (this.worktreeAutoCleaner) return;
+                            this.worktreeAutoCleaner = new WorktreeAutoCleaner({
+                                enabled: () => autoCleanupWorktrees(parseStoredSettings(databaseService.getSettings())),
+                                store: () => {
+                                    const sqlite = databaseService.getSqlite();
+                                    if (!sqlite) return null;
+                                    return {
+                                        candidates: () => sqlite.prepare(WORKTREE_CANDIDATES_SQL).all() as WorktreeCandidate[],
+                                        threads: id => sqlite.prepare(WORKTREE_THREADS_SQL).all(id) as WorktreeThread[],
+                                        exists: p => fs.existsSync(p),
+                                        removeWorktree: (parentPath, worktreePath) => gitService.deleteWorktree(parentPath, worktreePath, false),
+                                        retire: (id, parentId) => {
+                                            sqlite.prepare('UPDATE chat_threads SET workspace_id = ? WHERE workspace_id = ?').run(parentId, id);
+                                            return databaseService.deleteWorkspace(id);
+                                        },
+                                    };
+                                },
+                                busy: id => this.activeGenerations.has(id),
+                                broadcast: id => this.broadcastThreadSync('workspace_deleted', { id }),
+                            });
+                            this.worktreeAutoCleaner.start();
                         },
                     ],
                     // Cleanup stale tool states from previous crashes/restarts

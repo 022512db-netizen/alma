@@ -304,6 +304,12 @@ func (a *App) wsSetDefault(id string) {
 // whatever its own Auto Worktree switch says.
 func (a *App) wsAutoWorktreeAll() bool { return truthy(a.settingAt("general.autoWorktreeAll")) }
 
+// wsAutoCleanupWorktrees: alma-server removes a worktree's folder once all
+// its chats are archived or deleted (electron/worktree-auto-cleanup.ts).
+func (a *App) wsAutoCleanupWorktrees() bool {
+	return truthy(a.settingAt("general.autoCleanupWorktrees"))
+}
+
 // wsSaveGeneral saves general.<key> at once, outside the window's Save; a
 // nil v removes it.
 func (a *App) wsSaveGeneral(key string, v any) {
