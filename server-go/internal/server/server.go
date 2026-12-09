@@ -1727,6 +1727,7 @@ func New(cfg Config) *Server {
 	personalHost.Pending, personalHost.Idle = s.Personal.Pending, s.nodeIdle
 	personalHost.Busy = func(id string) bool { return s.Threads != nil && s.Threads.Busy(id) }
 	personalHost.OnPendingState = s.personalStateChanged
+	s.personalNoticesGo(personalHost, ths) // G167: g167_notices.go
 	if macNotifyGoOn(s.Registry) { // G38b: the watcher is Go's
 		personalHost.GoPoll, personalHost.GoOpenAccess = s.macNotifyPoll, openFullDiskAccessPane
 	}

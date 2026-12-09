@@ -65,6 +65,14 @@ type NodeHost struct {
 	GoPoll       func(ctx context.Context) *jsonx.Object
 	GoOpenAccess func(ctx context.Context) error
 
+	// G167: the agent's notices and the stamps on its rows, written in Go
+	// (threadshttp.NoticePost and friends); ok false, nothing written,
+	// asks Node.
+	GoPostNotice func(ctx context.Context, threadID, text, noticeID string, meta *jsonx.Object, replyTo any) (id string, ok bool)
+	GoNoticeMeta func(ctx context.Context, messageID string, meta *jsonx.Object) bool
+	GoSetReplyTo func(ctx context.Context, messageID string, replyTo any) bool
+	GoHideRepeat func(ctx context.Context, messageID, ofID string) bool
+
 	last atomic.Pointer[jsonx.Object] // the latest snapshot StateChanged was given
 }
 
@@ -195,12 +203,20 @@ func (h *NodeHost) StopGeneration(ctx context.Context, threadID string) {
 }
 
 func (h *NodeHost) PostNotice(ctx context.Context, threadID, text, noticeID string, meta *jsonx.Object, replyTo any) (string, error) {
+	if h.GoPostNotice != nil {
+		if id, ok := h.GoPostNotice(ctx, threadID, text, noticeID, meta, replyTo); ok {
+			return id, nil
+		}
+	}
 	v, err := h.op(ctx, "postNotice", false, "threadId", threadID, "noticeId", noticeID, "text", text, "meta", meta, "replyTo", replyTo)
 	s, _ := v.(string)
 	return s, err
 }
 
 func (h *NodeHost) UpdateNoticeMeta(ctx context.Context, messageID string, meta *jsonx.Object) {
+	if h.GoNoticeMeta != nil && h.GoNoticeMeta(ctx, messageID, meta) {
+		return
+	}
 	h.quick(ctx, "updateNoticeMeta", "messageId", messageID, "meta", meta)
 }
 
@@ -303,6 +319,9 @@ func (h *NodeHost) ReplyTarget(ctx context.Context, threadID string, opts *jsonx
 }
 
 func (h *NodeHost) SetReplyTo(ctx context.Context, messageID string, replyTo any) {
+	if h.GoSetReplyTo != nil && h.GoSetReplyTo(ctx, messageID, replyTo) {
+		return
+	}
 	h.quick(ctx, "setReplyTo", "messageId", messageID, "replyTo", replyTo)
 }
 
@@ -315,6 +334,9 @@ func (h *NodeHost) RepeatOf(ctx context.Context, threadID, messageID string) str
 }
 
 func (h *NodeHost) HideRepeat(ctx context.Context, messageID, ofID string) {
+	if h.GoHideRepeat != nil && h.GoHideRepeat(ctx, messageID, ofID) {
+		return
+	}
 	h.quick(ctx, "hideRepeat", "messageId", messageID, "ofId", ofID)
 }
 

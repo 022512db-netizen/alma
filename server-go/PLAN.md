@@ -22025,8 +22025,7 @@ Access), reading the copy through store.Open with Node's SQL.
 - "personal notifications" is no longer a boot reason, nor a reason to wake
   Node on a settings write.
 - Kill switch: ALMA_NODE_MAC_NOTIFICATIONS=1.
-- Left: repeatOf and PostNotice in Go (a routed notification still wakes
-  Node to post).
+- Left: repeatOf in Go. (PostNotice: G167.)
 
 ## G39: the Telegram bot in Go
 
@@ -24424,3 +24423,20 @@ server whose token was about to run out woke Node at launch
   in server/testdata/g35_mcp.json. It also adds a `shapes` tool and 43
   more probes, and TestG35MCPValidate checks the text word for word.
 - Left to Node: a record with a `__proto__` key.
+
+## G167: the personal agent's notices, written in Go
+
+- postNotice (postPersonalNotice) is threadshttp.NoticePost: a keyed
+  notice is saved as pn-<key> and a retry answers that row; a gone or busy
+  thread gets no notice; the row joins the end of the active path,
+  indexed and broadcast (message_added), as CronPost's row is.
+- updateNoticeMeta, setReplyTo and hideRepeat are threadshttp's
+  NoticeMeta, NoticeReplyTo and NoticeHideRepeat: a metadata merge and
+  message_updated, where a quote or a repeat mark already there is kept.
+- NodeHost asks Go first (GoPostNotice and friends, wired in
+  server/g167_notices.go); anything Go is unsure of (an excerpt
+  normalizeReplyTo rewrites, a thread whose column says generating, a
+  failed transaction) still goes to Node.
+- Kill switch: ALMA_NODE_PERSONAL_NOTICES=1.
+- Left: repeatOf, createThread, recentThreads, replyTarget, costOf and
+  pushPhone in Go.
