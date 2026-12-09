@@ -77,8 +77,8 @@ enum SocketMessage: Sendable {
 actor RelayTunnel {
     private let origin: URL
     private let code: String
-    private var task: URLSessionWebSocketTask?
-    private var session: URLSession?
+    /// The ready link's socket: a WebSocket, or a WebRTC data channel.
+    private var socket: TunnelSocket?
     private var receiveLoop: Task<Void, Never>?
     private var heartbeat: Task<Void, Never>?
     /// The dials in progress (the connect races two), cancelled by a teardown.
@@ -178,6 +178,15 @@ actor RelayTunnel {
     /// A tailnet road found slower than the relay is left out of the direct
     /// checks on that network for this long.
     static let tailnetSlowMemory: Duration = .seconds(300)
+    /// How long a network where the hole couldn't be punched is left alone:
+    /// its NATs rarely change, and each try costs a few STUN packets.
+    static let rtcFailureMemory: Duration = .seconds(600)
+    /// A Mac that refused the offer is asked again after this (it may update).
+    static let rtcRefusedMemory: Duration = .seconds(1800)
+    /// Gathering on both sides (up to 6 s each), the offer through the
+    /// relay and the ICE checks.
+    static let rtcDialTimeout: Duration = .seconds(20)
+    static let rtcHandshakeTimeout: Duration = .seconds(8)
     /// How long a direct link gets to answer a ping when the app comes back.
     static let directResumePingTimeout: Duration = .milliseconds(1500)
     /// A relay round trip older than this no longer speaks for the relay.
@@ -268,6 +277,12 @@ actor RelayTunnel {
     /// On the tailnet proper (not the Mac's public address): the road
     /// "Skip Tailscale" in Settings turns off.
     private var onTailscale = false
+    /// The ready link is a WebRTC data channel (RTCDirect.swift).
+    private var onRTC = false
+    /// Network key → when a WebRTC hole failed there, or was slower than the relay.
+    private var rtcFailures: [String: ContinuousClock.Instant] = [:]
+    /// When the Mac last said it takes no WebRTC offer (an older Alma, or it's off).
+    private var rtcRefusedAt: ContinuousClock.Instant?
     /// The direct link's latest round trips (handshake, then heartbeat pings).
     private var directRTTs: [Duration] = []
     private var relayCheck: Task<Void, Never>?
@@ -325,8 +340,7 @@ actor RelayTunnel {
     private var retiredLinks: [UUID: RetiredLink] = [:]
 
     private struct RetiredLink {
-        let task: URLSessionWebSocketTask
-        let session: URLSession
+        let socket: TunnelSocket
         var send: AeadStream
         var recv: AeadStream
         let responseWindow: Bool
@@ -889,6 +903,10 @@ actor RelayTunnel {
            let since = installedAt, let net = network.current {
             benchTailnet(net, lived: ContinuousClock.now - since)
         }
+        if route == .direct, onRTC, flapped || unresponsive, !routeSwitch.active, let net = network.current {
+            Log.relay.info("route: WebRTC hole failed on this network; left out for \(Self.rtcFailureMemory)")
+            rtcFailures[net.key] = .now
+        }
         teardown(reason: reason, cause: cause, detail: detail)
     }
 
@@ -917,11 +935,10 @@ actor RelayTunnel {
         relayCheck = nil
         onTailnet = false
         onTailscale = false
+        onRTC = false
         directRTTs = []
-        task?.cancel(with: .normalClosure, reason: nil)
-        task = nil
-        session?.invalidateAndCancel()
-        session = nil
+        socket?.close(normal: true)
+        socket = nil
         sendStream = nil
         recvStream = nil
         binaryFrames = false
@@ -961,7 +978,7 @@ actor RelayTunnel {
     /// HTTP calls into a background drain loop (capped at `retiredDrainTimeout`) so
     /// the new link installs immediately without dropping active HTTP responses.
     private func retireCurrentLink(reason: String, cause: LinkDropCause) {
-        guard let oldTask = task, let oldSession = session, let oldSend = sendStream, let oldRecv = recvStream else {
+        guard let oldSocket = socket, let oldSend = sendStream, let oldRecv = recvStream else {
             teardown(reason: reason, cause: cause)
             return
         }
@@ -1002,11 +1019,11 @@ actor RelayTunnel {
         relayCheck = nil
         onTailnet = false
         onTailscale = false
+        onRTC = false
         directRTTs = []
         let rid = UUID()
         retiredLinks[rid] = RetiredLink(
-            task: oldTask,
-            session: oldSession,
+            socket: oldSocket,
             send: oldSend,
             recv: oldRecv,
             responseWindow: responseWindow,
@@ -1014,8 +1031,7 @@ actor RelayTunnel {
             responseAcks: responseAcks,
             calls: draining
         )
-        task = nil
-        session = nil
+        socket = nil
         sendStream = nil
         recvStream = nil
         binaryFrames = false
@@ -1048,7 +1064,7 @@ actor RelayTunnel {
         retiredLinks[rid]?.loop = Task { [weak self] in
             while !Task.isCancelled {
                 do {
-                    let message = try await oldTask.receive()
+                    let message = try await oldSocket.receive()
                     guard let self else { break }
                     let keepGoing = await self.handleRetired(rid, message: message, reason: reason)
                     if !keepGoing { break }
@@ -1065,7 +1081,7 @@ actor RelayTunnel {
         let plaintext = InnerFrame.encode(frame, binary: false)
         guard let sealed = try? retired.send.seal(plaintext) else { return }
         retiredLinks[rid] = retired
-        retired.task.send(.data(sealed)) { _ in }
+        retired.socket.send(.data(sealed)) { _ in }
     }
 
     private func handleRetired(_ rid: UUID, message: URLSessionWebSocketTask.Message, reason: String) -> Bool {
@@ -1141,8 +1157,7 @@ actor RelayTunnel {
         guard let retired = retiredLinks.removeValue(forKey: rid) else { return }
         retired.loop?.cancel()
         retired.timer?.cancel()
-        retired.task.cancel(with: .normalClosure, reason: nil)
-        retired.session.invalidateAndCancel()
+        retired.socket.close(normal: true)
         for (_, call) in retired.calls {
             let err = RelayError.closed(reason)
             call.head?.resume(throwing: err)
@@ -1155,8 +1170,7 @@ actor RelayTunnel {
     /// A WebSocket that has completed the handshake: the keys are agreed and
     /// both sides have proven they hold the pairing code.
     private struct Link: Sendable {
-        let task: URLSessionWebSocketTask
-        let session: URLSession
+        let socket: TunnelSocket
         let route: TunnelRoute
         let send: AeadStream
         let recv: AeadStream
@@ -1171,10 +1185,12 @@ actor RelayTunnel {
         var tailnet = false
         /// The Mac's address it was dialled to (direct only).
         var host: String?
+        /// Over a WebRTC data channel (RTCDirect.swift), a hole punched
+        /// through both NATs.
+        var rtc = false
 
         func cancel() {
-            task.cancel(with: .normalClosure, reason: nil)
-            session.invalidateAndCancel()
+            socket.close(normal: true)
         }
     }
 
@@ -1243,19 +1259,25 @@ actor RelayTunnel {
         let session = URLSession(configuration: config)
         let task = session.webSocketTask(with: url)
         task.maximumMessageSize = 64 * 1024 * 1024
+        return try await handshake(socket: WebSocketTunnel(task: task, session: session), code: code, route: route, timeout: timeout) {
+            task.resume()
+        }
+    }
+
+    /// The E2E handshake over an open (or opening, `start`) socket.
+    private nonisolated static func handshake(socket: TunnelSocket, code: String, route: TunnelRoute, timeout: Duration, start: @Sendable () -> Void = {}) async throws -> Link {
         let timedOut = Flag()
         let watchdog = Task {
             try? await Task.sleep(for: timeout)
             guard !Task.isCancelled else { return }
             timedOut.set()
-            task.cancel(with: .goingAway, reason: nil)
-            session.invalidateAndCancel()
+            socket.close(normal: false)
         }
         defer { watchdog.cancel() }
         let closed = route == .relay ? String(localized: "Relay tunnel closed") : String(localized: "Direct connection closed")
         do {
             return try await withTaskCancellationHandler {
-                task.resume()
+                start()
                 // First frame on the wire is our handshake hello.
                 let eph = P256.KeyAgreement.PrivateKey()
                 let myNonce = RelayCrypto.randomNonce16()
@@ -1270,14 +1292,14 @@ actor RelayTunnel {
                     InnerFrame.compressField: 1,
                 ]
                 do {
-                    try await task.send(.string(json(hi)))
+                    try await socket.send(.string(json(hi)))
                 } catch {
-                    throw DialError.unreachable(status: (task.response as? HTTPURLResponse)?.statusCode, error)
+                    throw DialError.unreachable(status: socket.upgradeStatus, error)
                 }
                 let helloSent = ContinuousClock.now
                 while true {
                     let message: URLSessionWebSocketTask.Message
-                    do { message = try await task.receive() } catch {
+                    do { message = try await socket.receive() } catch {
                         Log.relay.error("tunnel receive failed during handshake: \(error.localizedDescription)")
                         throw DialError.failed(closed)
                     }
@@ -1308,11 +1330,11 @@ actor RelayTunnel {
                             throw DialError.failed("Handshake failed: \(error.localizedDescription)")
                         }
                         guard RelayCrypto.timingSafeEqual(cr, k.confirmResponder) else {
-                            try? await task.send(.string(json(["t": "err", "message": "auth-failed"])))
+                            try? await socket.send(.string(json(["t": "err", "message": "auth-failed"])))
                             throw DialError.failed("Handshake authentication failed (wrong code or man-in-the-middle)")
                         }
                         do {
-                            try await task.send(.string(json(["t": "ok", "ci": Base64URL.encode(k.confirmInitiator)])))
+                            try await socket.send(.string(json(["t": "ok", "ci": Base64URL.encode(k.confirmInitiator)])))
                         } catch {
                             throw DialError.failed(closed)
                         }
@@ -1322,7 +1344,7 @@ actor RelayTunnel {
                         let windowed = (obj[InnerFrame.responseWindowField] as? Int) == 1
                         let strict = (obj[InnerFrame.strictOrderField] as? Int) == 1
                         let compress = binary && (obj[InnerFrame.compressField] as? Int) == 1
-                        return Link(task: task, session: session, route: route, send: AeadStream(key: k.c2s), recv: AeadStream(key: k.s2c),
+                        return Link(socket: socket, route: route, send: AeadStream(key: k.c2s), recv: AeadStream(key: k.s2c),
                                     binary: binary, streamedBodies: streamed, responseWindow: windowed, strictOrder: strict, compress: compress, rtt: rtt)
                     case "err":
                         if obj["message"] as? String == "pairing-replaced",
@@ -1336,12 +1358,10 @@ actor RelayTunnel {
                     }
                 }
             } onCancel: {
-                task.cancel(with: .goingAway, reason: nil)
-                session.invalidateAndCancel()
+                socket.close(normal: false)
             }
         } catch {
-            task.cancel(with: .goingAway, reason: nil)
-            session.invalidateAndCancel()
+            socket.close(normal: false)
             if timedOut.value {
                 throw DialError.failed(route == .relay ? String(localized: "Encrypted relay connection timed out") : String(localized: "Direct connection timed out"))
             }
@@ -1359,8 +1379,7 @@ actor RelayTunnel {
     /// Put a finished dial to work: from here the tunnel is ready.
     private func install(_ link: Link) {
         let myEpoch = epoch
-        task = link.task
-        session = link.session
+        socket = link.socket
         sendStream = link.send
         recvStream = link.recv
         binaryFrames = link.binary
@@ -1374,19 +1393,22 @@ actor RelayTunnel {
         installedAt = .now
         onTailnet = link.route == .direct && link.tailnet
         onTailscale = onTailnet && link.host.map { LanCandidateStore.load(code: code)?.tailnet.contains($0) ?? true } ?? true
+        onRTC = link.route == .direct && link.rtc
         directRTTs = link.route == .direct ? [link.rtt] : []
         if link.route == .relay, let net = network.current { relayRTTs[net.key] = (link.rtt, .now) }
-        if let net = network.current, net.online {
+        // A punched hole is not a road to dial next time: the relay comes
+        // first, and the hole is punched again from it.
+        if let net = network.current, net.online, !link.rtc {
             RouteMemory.remember(code: code, network: net.key, route: link.route, host: link.host)
         }
-        let task = link.task
+        let socket = link.socket
         let closed = link.route == .relay ? String(localized: "Relay tunnel closed") : String(localized: "Direct connection closed")
         installPresence = AppPresence.capture()
         receiveLoop = Task { [weak self] in
             guard let self else { return }
             while !Task.isCancelled {
                 do {
-                    let message = try await task.receive()
+                    let message = try await socket.receive()
                     guard await self.epoch == myEpoch else { return }
                     await self.noteProgress()
                     await self.handle(message)
@@ -1395,10 +1417,9 @@ actor RelayTunnel {
                     Log.relay.error("tunnel receive failed: \(error.localizedDescription)")
                     let moved = await self.markIfNetworkMoved()
                     let stamp = await self.installPresence
-                    let code = task.closeCode == .invalid ? nil : task.closeCode.rawValue
                     let (cause, detail) = LinkDropCause.ofClosedSocket(
-                        closeCode: code,
-                        closeReason: task.closeReason.flatMap { String(data: $0, encoding: .utf8) },
+                        closeCode: socket.peerCloseCode,
+                        closeReason: socket.peerCloseReason,
                         networkMoved: moved,
                         backgrounded: AppPresence.wasBackgrounded(since: stamp),
                         error: Self.describe(error)
@@ -1421,7 +1442,7 @@ actor RelayTunnel {
     private func afterReady(epoch e: Int) async {
         await refreshLanCandidates()
         Task(priority: .utility) { [weak self] in await self?.reportDrops(epoch: e) }
-        if epoch == e, route == .direct, onTailnet { startRelayCheck(epoch: e) }
+        if epoch == e, route == .direct, onTailnet || onRTC { startRelayCheck(epoch: e) }
         guard epoch == e, route == .relay else { return }
         await tryDirect(trigger: "ready")
         guard epoch == e, route == .relay else { return }
@@ -1498,6 +1519,12 @@ actor RelayTunnel {
     /// to only once nothing is mid-flight, so the switch costs the sockets
     /// one quick redial and loses no request.
     private func tryDirect(trigger: String) async {
+        await tryAddresses(trigger: trigger)
+        await tryRTC(trigger: trigger)
+    }
+
+    /// The Mac's own addresses (LAN, tailnet, public); see `tryDirect`.
+    private func tryAddresses(trigger: String) async {
         guard case .ready = state, route == .relay, !tryingDirect, RoutePreference.current.allowsDirect else { return }
         guard let net = network.current, let candidates = directCandidates(),
               let plan = DirectProbePlan.make(net, candidates, tailnetSlow: tailnetLeftOut(net)) else { return }
@@ -1543,15 +1570,20 @@ actor RelayTunnel {
             link.cancel()
             return
         }
+        await switchOffRelay(to: link, epoch: myEpoch, via: "\(host):\(candidates.port)", trigger: trigger)
+    }
+
+    /// Moves from the relay onto `link` once nothing is mid-flight.
+    private func switchOffRelay(to link: Link, epoch myEpoch: Int, via: String, trigger: String) async {
         let canRetireImmediately = epoch == myEpoch && state == .ready && route == .relay && !uploading && pendingOpens.isEmpty
         if !canRetireImmediately {
             guard await waitForSwitchWindow(epoch: myEpoch, on: .relay) else {
-                Log.relay.info("direct check (\(trigger)): reachable via \(host), but the tunnel stayed busy; staying on the relay for now")
+                Log.relay.info("direct check (\(trigger)): reachable via \(via), but the tunnel stayed busy; staying on the relay for now")
                 link.cancel()
                 return
             }
         }
-        Log.relay.info("route: relay → direct via \(host):\(candidates.port) (\(trigger))")
+        Log.relay.info("route: relay → direct via \(via) (\(trigger))")
         routeSwitch.mark(for: Self.routeSwitchWindow)
         if !httpCalls.isEmpty && !uploading {
             retireCurrentLink(reason: Self.routeSwitchReason, cause: .routeSwitch)
@@ -1559,6 +1591,80 @@ actor RelayTunnel {
             teardown(reason: Self.routeSwitchReason, cause: .routeSwitch)
         }
         install(link)
+    }
+
+    /// Still on the relay after `tryAddresses`: punch a hole to the Mac
+    /// with WebRTC (RTCDirect.swift), offered through the relay itself, and
+    /// move onto it when it is not slower than the relay.
+    private func tryRTC(trigger: String) async {
+        let pref = RoutePreference.current
+        guard RTCTunnelSocket.enabled, case .ready = state, route == .relay, !tryingDirect,
+              pref.allowsDirect, pref != .tailnetOnly,
+              let net = network.current, net.online else { return }
+        if let at = rtcRefusedAt, ContinuousClock.now - at < Self.rtcRefusedMemory { return }
+        if let at = rtcFailures[net.key], ContinuousClock.now - at < Self.rtcFailureMemory { return }
+        tryingDirect = true
+        defer { tryingDirect = false }
+        let myEpoch = epoch
+        let started = ContinuousClock.now
+        var link: Link
+        do {
+            link = try await dialRTC()
+        } catch RTCDirectError.refused(let status) {
+            guard epoch == myEpoch else { return }
+            Log.relay.info("WebRTC check (\(trigger)): the Mac answered HTTP \(status)")
+            if status == 404 { rtcRefusedAt = .now } else { rtcFailures[net.key] = .now }
+            return
+        } catch {
+            guard epoch == myEpoch else { return }
+            Log.relay.info("WebRTC check (\(trigger)): no hole after \((ContinuousClock.now - started).ms): \(Self.describe(error))")
+            rtcFailures[net.key] = .now
+            return
+        }
+        guard epoch == myEpoch else { link.cancel(); return }
+        if !RouteChoice.preferTailnet(tailnetRTT: link.rtt, relayRTT: relayRTT(net)) {
+            Log.relay.info("WebRTC check (\(trigger)): the hole answers in \(link.rtt), the relay in \(self.relayRTT(net).map(String.init(describing:)) ?? "?"); staying on the relay")
+            rtcFailures[net.key] = .now
+            link.cancel()
+            return
+        }
+        link.rtc = true
+        await switchOffRelay(to: link, epoch: myEpoch, via: "a WebRTC hole (\(link.rtt))", trigger: trigger)
+    }
+
+    /// Offer, answer through the tunnel, data channel, E2E handshake.
+    private func dialRTC() async throws -> Link {
+        let code = code
+        let attempt = Task {
+            let socket = try await RTCTunnelSocket.connect(timeout: Self.rtcDialTimeout) { [weak self] offer in
+                guard let self else { throw CancellationError() }
+                return try await self.signalRTC(offer)
+            }
+            var link = try await Self.handshake(socket: socket, code: code, route: .direct, timeout: Self.rtcHandshakeTimeout)
+            link.rtc = true
+            return link
+        }
+        let id = UUID()
+        dialing[id] = attempt
+        defer { dialing[id] = nil }
+        return try await withTaskCancellationHandler {
+            try await attempt.value
+        } onCancel: {
+            attempt.cancel()
+        }
+    }
+
+    /// POST /__alma_rtc__ {sdp: offer} through the tunnel → the Mac's answer.
+    private func signalRTC(_ offer: String) async throws -> String {
+        let body = try JSONSerialization.data(withJSONObject: ["sdp": offer])
+        let (head, stream) = try await request(method: "POST", path: RTCTunnelSocket.signalPath, headers: ["Content-Type": "application/json"], body: body)
+        var data = Data()
+        for try await chunk in stream { data.append(chunk) }
+        guard head.status == 200 else { throw RTCDirectError.refused(head.status) }
+        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let sdp = obj["sdp"] as? String, !sdp.isEmpty else {
+            throw RTCDirectError.failed("the Mac's WebRTC answer is malformed")
+        }
+        return sdp
     }
 
     /// Waits up to `lanSwitchWait` for `canSwitchRoute`; false if the
@@ -1616,7 +1722,7 @@ actor RelayTunnel {
     /// Dial the relay beside the tailnet link and take it if it is clearly
     /// faster (`RouteChoice.relayClearlyFaster`); otherwise drop it.
     private func tryRelay() async {
-        guard case .ready = state, route == .direct, onTailnet, !tryingDirect, RoutePreference.current.allowsRelay,
+        guard case .ready = state, route == .direct, onTailnet || onRTC, !tryingDirect, RoutePreference.current.allowsRelay,
               let net = network.current, let url = relayURL, let directRTT = directRTTs.min() else { return }
         tryingDirect = true
         defer { tryingDirect = false }
@@ -1635,7 +1741,7 @@ actor RelayTunnel {
             link.cancel()
             return
         }
-        tailnetSlow[net.key] = .now
+        if onRTC { rtcFailures[net.key] = .now } else { tailnetSlow[net.key] = .now }
         let canRetireImmediately = epoch == myEpoch && state == .ready && route == .direct && !uploading && pendingOpens.isEmpty
         if !canRetireImmediately {
             guard await waitForSwitchWindow(epoch: myEpoch, on: .direct) else {
@@ -1776,14 +1882,14 @@ actor RelayTunnel {
     private func startHeartbeat() {
         heartbeat?.cancel()
         let myEpoch = epoch
-        guard let task else { return }
+        guard let socket else { return }
         heartbeat = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: Self.heartbeatInterval)
                 guard !Task.isCancelled, let self else { return }
                 guard await self.epoch == myEpoch else { return }
                 let pinged = ContinuousClock.now
-                let (alive, rtt) = await Self.timedPing(task, timeout: Self.pongTimeout)
+                let (alive, rtt) = await Self.timedPing(socket, timeout: Self.pongTimeout)
                 guard !Task.isCancelled, await self.epoch == myEpoch else { return }
                 if let rtt { await self.noteDirectRTT(rtt, epoch: myEpoch) }
                 if !alive, await self.isBusy(since: pinged) {
@@ -1797,7 +1903,7 @@ actor RelayTunnel {
                     // in-flight requests and open sockets depend on.
                     Log.relay.info("heartbeat: no pong in \(Self.pongTimeout); pinging again")
                     let again = ContinuousClock.now
-                    let (second, rtt2) = await Self.timedPing(task, timeout: Self.pongTimeout)
+                    let (second, rtt2) = await Self.timedPing(socket, timeout: Self.pongTimeout)
                     guard !Task.isCancelled, await self.epoch == myEpoch else { return }
                     let busy = second ? false : await self.isBusy(since: pinged)
                     if second || busy {
@@ -1821,7 +1927,7 @@ actor RelayTunnel {
     /// anything is sent over it. A dead one is torn down here, so the
     /// sockets redial and the callers see a fresh tunnel instead of a hang.
     func checkAlive() async {
-        guard case .ready = state, let task else {
+        guard case .ready = state, let socket else {
             await dropRelayDialIfMacNearby()
             return
         }
@@ -1832,7 +1938,7 @@ actor RelayTunnel {
         // Wi-Fi glyph stays up while this runs, so the old 5 s + 6 s showed
         // a dead road as connected for up to 11 s after every update.
         let direct = route == .direct
-        let alive = await Self.ping(task, timeout: direct ? Self.directResumePingTimeout : .seconds(5))
+        let alive = await Self.ping(socket, timeout: direct ? Self.directResumePingTimeout : .seconds(5))
         guard epoch == myEpoch else { return }
         if !alive && !isBusy(since: pinged) {
             Log.relay.info("resume: the \(self.route?.rawValue ?? "?") link did not answer in \((ContinuousClock.now - pinged).ms)")
@@ -1945,16 +2051,16 @@ actor RelayTunnel {
 
     /// True when the edge answers the ping in time. The completion handler
     /// of a ping on a dead path may never fire, so it is polled, not awaited.
-    private nonisolated static func ping(_ task: URLSessionWebSocketTask, timeout: Duration) async -> Bool {
-        await timedPing(task, timeout: timeout).alive
+    private nonisolated static func ping(_ socket: TunnelSocket, timeout: Duration) async -> Bool {
+        await timedPing(socket, timeout: timeout).alive
     }
 
     /// `ping`, with the round trip when the pong came (on the direct road
     /// the pong is the Mac's own; on the relay, only the edge's).
-    private nonisolated static func timedPing(_ task: URLSessionWebSocketTask, timeout: Duration) async -> (alive: Bool, rtt: Duration?) {
+    private nonisolated static func timedPing(_ socket: TunnelSocket, timeout: Duration) async -> (alive: Bool, rtt: Duration?) {
         let result = PingResult()
         let sent = ContinuousClock.now
-        task.sendPing { error in result.set(error == nil) }
+        socket.sendPing { error in result.set(error == nil) }
         // Counted in running time: a ping sent just before the app froze
         // gets its full timeout after the thaw (see `frozenSlack`).
         let step: Duration = .milliseconds(100)
@@ -2054,7 +2160,7 @@ actor RelayTunnel {
     }
 
     func sendEncoded(_ plaintext: Data) async throws {
-        guard case .ready = state, var stream = sendStream, let task else { throw RelayError.notConnected }
+        guard case .ready = state, var stream = sendStream, let socket else { throw RelayError.notConnected }
         let sealed = try stream.seal(plaintext)
         sendStream = stream
         if sealed.count >= Self.bulkFrameBytes { lastBulkSend = .now }
@@ -2064,7 +2170,7 @@ actor RelayTunnel {
         // the socket first; the Mac reads frames strictly in order and closed
         // the tunnel ("E2E frame out of order (expected #8, got #9)").
         try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
-            task.send(.data(sealed)) { error in
+            socket.send(.data(sealed)) { error in
                 if let error { c.resume(throwing: error) } else { c.resume() }
             }
         }
@@ -2171,7 +2277,7 @@ actor RelayTunnel {
     /// moment it is handed to the socket the Mac may have it, whatever the
     /// write then reports, and a teardown in the meantime says `closed`.
     private func sendRequestFrame(_ id: String, _ plaintext: Data) async throws {
-        guard case .ready = state, sendStream != nil, task != nil else {
+        guard case .ready = state, sendStream != nil, socket != nil else {
             throw RelayError.unsent(String(localized: "Not connected to your computer."))
         }
         httpCalls[id]?.wrote = true

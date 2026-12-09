@@ -253,6 +253,11 @@ func (w *wsWriter) close() {
 
 // run writes until the writer closes or a write fails.
 func (w *wsWriter) run(ctx context.Context, conn *websocket.Conn) {
+	w.runWith(ctx, conn.Write)
+}
+
+// runWith is run with any writer (the WebRTC data channel's).
+func (w *wsWriter) runWith(ctx context.Context, write func(ctx context.Context, typ websocket.MessageType, data []byte) error) {
 	for {
 		w.mu.Lock()
 		for len(w.queue) == 0 && !w.closed {
@@ -271,7 +276,7 @@ func (w *wsWriter) run(ctx context.Context, conn *websocket.Conn) {
 			w.queue = w.queue[:0]
 		}
 		w.mu.Unlock()
-		err := conn.Write(ctx, m.typ, m.data)
+		err := write(ctx, m.typ, m.data)
 		w.mu.Lock()
 		w.queued -= len(m.data)
 		w.wakeDrainedLocked()

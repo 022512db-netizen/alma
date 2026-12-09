@@ -321,7 +321,8 @@ type LanDirect struct {
 	instance int64
 	firewall string
 	conns    map[*lanConn]struct{}
-	mapper   *portMapper // the UPnP mapping of the port on the router (nil: none)
+	rtc      map[*rtcConn]struct{} // the phones' WebRTC peers (rtcdirect.go)
+	mapper   *portMapper           // the UPnP mapping of the port on the router (nil: none)
 	stopped  bool
 	stopCtx  context.Context
 	stop     context.CancelFunc
@@ -521,6 +522,10 @@ func (l *LanDirect) Stop() {
 	for c := range l.conns {
 		conns = append(conns, c)
 	}
+	peers := make([]*rtcConn, 0, len(l.rtc))
+	for c := range l.rtc {
+		peers = append(peers, c)
+	}
 	l.srv, l.ln, l.port = nil, nil, 0
 	mapper := l.mapper
 	l.mapper = nil
@@ -529,6 +534,9 @@ func (l *LanDirect) Stop() {
 	mapper.Close()
 	for _, c := range conns {
 		c.terminate()
+	}
+	for _, c := range peers {
+		c.close("stopped")
 	}
 	if srv != nil {
 		_ = srv.Close()
@@ -781,6 +789,12 @@ type lanHost struct {
 }
 
 func (h lanHost) LAN(context.Context) (string, error) { return h.l.CandidatesJSON(), nil }
+
+// RTC answers an offer sent over this very road too: a phone on the LAN
+// socket has no use for it, but a test does.
+func (h lanHost) RTC(ctx context.Context, body []byte) (int, string) {
+	return rtcAnswerJSON(ctx, body, h.l.AnswerRTC)
+}
 
 func (h lanHost) Handoff(ctx context.Context, path, method string, body []byte) (int, string, error) {
 	if h.Host == nil {

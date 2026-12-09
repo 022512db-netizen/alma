@@ -16,6 +16,22 @@ import java.nio.ByteBuffer
 import javax.net.SocketFactory
 import javax.net.ssl.SSLParameters
 
+/** What a tunnel link runs on: this WebSocket, or a WebRTC data channel
+ *  ([RtcLink]). The handshake is text messages, the AEAD frames binary. */
+interface TunnelLink {
+    val incoming: Channel<WsIn>
+    val opened: CompletableDeferred<Unit>
+    /** nanoTime of the latest pong. */
+    val lastPongAt: Long
+    val closed: Boolean
+    val isOpen: Boolean
+    fun sendText(text: String): Boolean
+    fun sendBinary(data: ByteArray): Boolean
+    /** Returns the nanoTime the ping went out, or null when the link is gone. */
+    fun ping(): Long?
+    fun cancel()
+}
+
 sealed class WsIn {
     class Text(val text: String) : WsIn()
     class Binary(val data: ByteArray) : WsIn()
@@ -24,13 +40,13 @@ sealed class WsIn {
 
 /** `address`: dial this resolved address of the URI's host (TLS and the
  *  Host header still use the name); null resolves it the library's way. */
-class WsLink(uri: URI, socketFactory: SocketFactory? = null, address: InetAddress? = null) {
+class WsLink(uri: URI, socketFactory: SocketFactory? = null, address: InetAddress? = null) : TunnelLink {
     private val dialed = address
-    val incoming = Channel<WsIn>(Channel.UNLIMITED)
-    val opened = CompletableDeferred<Unit>()
-    @Volatile var lastPongAt = 0L
+    override val incoming = Channel<WsIn>(Channel.UNLIMITED)
+    override val opened = CompletableDeferred<Unit>()
+    @Volatile override var lastPongAt = 0L
         private set
-    @Volatile var closed = false
+    @Volatile override var closed = false
         private set
     /** What broke a socket that never opened: Java-WebSocket hands it to
      *  onError and then closes with a blank reason, so without it the log
@@ -107,22 +123,22 @@ class WsLink(uri: URI, socketFactory: SocketFactory? = null, address: InetAddres
     }
 
     /** The socket is open for sending; false once it is closing or closed. */
-    val isOpen: Boolean get() = runCatching { client.isOpen }.getOrDefault(false)
+    override val isOpen: Boolean get() = runCatching { client.isOpen }.getOrDefault(false)
 
-    fun sendText(text: String): Boolean = try {
+    override fun sendText(text: String): Boolean = try {
         client.send(text); true
     } catch (_: Throwable) {
         false
     }
 
-    fun sendBinary(data: ByteArray): Boolean = try {
+    override fun sendBinary(data: ByteArray): Boolean = try {
         client.send(data); true
     } catch (_: Throwable) {
         false
     }
 
     /** Returns the nanoTime the ping went out, or null when the socket is gone. */
-    fun ping(): Long? = try {
+    override fun ping(): Long? = try {
         val t = System.nanoTime()
         client.sendPing()
         t
@@ -130,7 +146,7 @@ class WsLink(uri: URI, socketFactory: SocketFactory? = null, address: InetAddres
         null
     }
 
-    fun cancel() {
+    override fun cancel() {
         cancelledByApp = true
         closed = true
         runCatching { client.close() }

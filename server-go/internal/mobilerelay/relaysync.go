@@ -90,6 +90,7 @@ func NewSyncer(cfg SyncerConfig) *Syncer {
 	if cfg.Relay != nil {
 		cfg.Relay.lanJSON = s.LANJSON
 		cfg.Relay.onSync = s.Sync
+		cfg.Relay.rtcAnswer = s.AnswerRTC
 	}
 	return s
 }
@@ -153,6 +154,16 @@ func (s *Syncer) LANJSON() string {
 		return l.CandidatesJSON()
 	}
 	return "null"
+}
+
+// AnswerRTC answers a phone's WebRTC offer with LAN direct's peer (off
+// while LAN direct is: a pairing without E2E).
+func (s *Syncer) AnswerRTC(ctx context.Context, offer string) (string, error) {
+	l := s.current()
+	if l == nil {
+		return "", errRTCOff
+	}
+	return l.AnswerRTC(ctx, offer)
 }
 
 // LanFirewall is the live status' lanFirewall: {name, port} or nil.

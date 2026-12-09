@@ -71,6 +71,8 @@ type Runtime struct {
 	// `sync` op runs the Go sync; both nil while Node runs LAN direct.
 	lanJSON func() string
 	onSync  func(ctx context.Context)
+	// rtcAnswer answers a phone's WebRTC offer (rtcdirect.go); nil: off.
+	rtcAnswer func(ctx context.Context, offer string) (string, error)
 }
 
 // NewRuntime makes an idle runtime.
@@ -332,6 +334,15 @@ func (h *bridgeHost) LAN(ctx context.Context) (string, error) {
 	}
 	s, _ := out.Val("json").(string)
 	return s, nil
+}
+
+// RTC answers the phone's WebRTC offer, sent over the relay.
+func (h *bridgeHost) RTC(ctx context.Context, body []byte) (int, string) {
+	var answer func(ctx context.Context, offer string) (string, error)
+	if h.owner != nil {
+		answer = h.owner.rtcAnswer
+	}
+	return rtcAnswerJSON(ctx, body, answer)
 }
 
 func (h *bridgeHost) Handoff(ctx context.Context, path, method string, body []byte) (int, string, error) {

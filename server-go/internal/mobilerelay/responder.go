@@ -405,10 +405,11 @@ func (r *Responder) openHTTPRequestLocked(req *jsonx.Object) func() {
 			}
 		}
 		inProcess := path == HandoffApprovalPath || path == HandoffQuestionPath
+		rtcOffer := method == "POST" && path == rtcSignalPath
 		var whole []byte
 		switch {
 		case !hasBody:
-		case streamed != nil && inProcess:
+		case streamed != nil && (inProcess || rtcOffer):
 			whole = gather(streamed, smallBodyLimit)
 		case inline != nil:
 			whole = inline
@@ -427,6 +428,12 @@ func (r *Responder) openHTTPRequestLocked(req *jsonx.Object) func() {
 				}
 			}
 			status, resHeaders, resBody = 200, jsonHeaders(), io.NopCloser(strings.NewReader(text))
+		case rtcOffer:
+			st, text := 404, `{"error":"WebRTC direct is off"}`
+			if h, ok := r.cfg.Host.(rtcHost); ok {
+				st, text = h.RTC(ctx, whole)
+			}
+			status, resHeaders, resBody = st, jsonHeaders(), io.NopCloser(strings.NewReader(text))
 		case !r.cfg.Repeats.allow(method, pathOnly, headers.Get("x-alma-device")):
 			resHeaders = jsonHeaders()
 			resHeaders.Set("retry-after", "60")
