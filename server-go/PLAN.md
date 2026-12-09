@@ -24939,3 +24939,18 @@ boot map), and ALMA_NODE_SIMULATOR_LIVE=1 still leaves every one.
   share one boot.
 
 Next: /ws/screen.
+
+## G201: the Screen tab (/ws/screen) on Go
+
+screen-live.ts is 2500 lines over a dozen helpers (frame flow, video
+limits, scroll, cursor, phone display, window fit, Mac chrome, privacy,
+clipboard, re-lock, lock screen, RTC). It moves in slices into
+internal/screenlive and is wired only once the macOS path is whole;
+Linux and Windows (screen-linux.ts, the native app's own grabs) stay
+Node's until later.
+
+- G201a: the pure pieces — FrameFlow (screen-frame-flow.ts), the video
+  limits and grabCaptureParams, the binary frame, the cursor plan,
+  captureErrorFor, scroll folding and parsing — with Node's tests.
+
+Next: G201b, the session — helper client calls, pump, status, input.
