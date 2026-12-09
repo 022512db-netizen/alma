@@ -23295,3 +23295,12 @@ model timing out to "" without losing the late name, 500 titles kept in
 memory and in the file a second after the last one. TitleOfAsync answers
 through a callback, TitleOf waits. Golden-tested against Node under fake
 timers (turntitles.golden.test.ts, 50 cases, 25 of them random).
+
+## G97: naming panes' turns (herdr service glue)
+
+`internal/herdr/turnnamer.go` is index.ts nameNewPanes, namePaneTurn,
+nameActivityTurns, nameTurnForActivity, turnTitle and namedTurn over
+TurnTitles, PaneTurnTitles and LiveActivity; the transcript comes from a
+`Transcript(pane)` hook (prepareTranscript then transcriptFor), which the
+service assembly will fill. Unit-tested with fake transcripts, model and
+timers, and pinned to index.ts (TestTurnNamerMirrorsNode).
