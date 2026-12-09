@@ -27,6 +27,7 @@ const (
 	sbRecentLimit  = 5 // PROJECT_RECENT_THREAD_LIMIT, ui.projectRecentLimit's default
 	sbProjStrip    = 29.75
 	sbProjCountW   = 39.25 // the trailing slot: the two hover buttons
+	sbProjBarRoom  = 8.125 // sbBarGutter: the list column's px, where the start bar runs
 	sbProjChevDur  = 250 * time.Millisecond
 	sbPinChevDur   = 200 * time.Millisecond
 	sbProjTitleFs  = 12.5 // Magpie's .nav-sub
@@ -982,7 +983,7 @@ func (a *App) sbProjectCard(c *ui.Context, p *theme.Palette, op float32) {
 					// pt-1 -mt-1 pb-1 -mb-1: the scroller reaches 3.25 above the
 					// rows (the header's mb takes it back) and pads its content
 					// by 3.25 at both ends.
-					Padding(3.25, 0, w3TreeListPad(3.25), 0).Margin(0, w3Num(0, 1.625), 3.25, 0))
+					Padding(3.25, 0, w3TreeListPad(3.25), sbProjBarRoom).Margin(0, w3Num(0, 1.625), 3.25, -sbProjBarRoom)) // sbBarGutter
 				s.glideIn = nil
 				g.end(list)
 				sbScrollFades(c, p, &s.mo.projScroll, sbProjFadeH, 0.8, sbProjFadeDur)

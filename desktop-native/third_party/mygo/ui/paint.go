@@ -1347,6 +1347,11 @@ func scrollBars(box Rect, inset [4]float32, w, h, x, y float32, flags uint32, wi
 		if rtl || start {
 			g.vTrack.X = box.X + left
 			g.v.X = box.X + left + 3
+			if start {
+				// A start bar hugs its edge, 1 from it, inside the
+				// strip a list leaves there (sbBarGutter; alma patch).
+				g.v.X = box.X + left + 1
+			}
 		}
 	}
 	if g.horizontal {

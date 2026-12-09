@@ -169,6 +169,7 @@ func (a *App) threadListView(c *ui.Context, p *theme.Palette, collapsed bool) {
 				a.threadRow(c, p, t, collapsed)
 			})
 		}).Grow(1).TrackScroll(&mo.simpleScroll).ScrollbarStart() // sbBarAtLeft
+		sbBarGutter(list, 6.5) // the Column's p-2 holds the bar
 		a.sb.glideIn = nil
 		if !collapsed {
 			g.end(list)
@@ -561,3 +562,12 @@ func sbCardShadow(card ui.Element, p *theme.Palette) {
 // sbBarAtLeft: the sidebar's thread lists keep their scroll bar at their
 // left, the window's edge, so it no longer sits over the time, the badges
 // and the × at the rows' ends (Discord: Been).
+
+// sbBarGutter moves a list's left edge room out, into the padding its
+// parent leaves, and pads its rows back by as much: the rows stay where
+// they were and the start bar (1 from the edge, 4 wide) runs in
+// the strip beside them. Without it the bar lay over the rows' first
+// letters and the hovered row's highlight (Discord: zevin_zh).
+func sbBarGutter(list ui.Element, room float32) {
+	list.MarginStart(-room).PaddingStart(room)
+}
