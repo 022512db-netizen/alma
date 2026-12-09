@@ -7,7 +7,7 @@ allowed-tools:
 
 # Music Generation Skill
 
-Generate original songs using **ACE-Step 1.5** on remote 3090 GPU. Produces full songs with vocals, instruments, and lyrics in ~40 seconds.
+Generate original songs with vocals, instruments and lyrics, on the user's own ACE-Step 1.5 API server or with Udio through PiAPI.
 
 ## When to Use
 
@@ -92,20 +92,20 @@ Ending lyrics
 
 50+ languages for lyrics including English, Chinese, Japanese, Korean, Spanish, French, etc.
 
+## Setup
+
+`alma sing generate` uses the first backend that is configured:
+
+1. **ACE-Step 1.5 API server** the user runs (local or on their own GPU machine):
+   `alma sing config --acestep http://127.0.0.1:8001 [--start "<shell command that starts it>"]`
+   (or `ACESTEP_URL` / `ACESTEP_START_CMD`). `--duration` applies here.
+2. **Udio via PiAPI**: `alma sing config <piapi-api-key>` (key from app.piapi.ai, or `PIAPI_API_KEY`).
+   Udio picks the length itself.
+
+With neither, the command prints these two options and exits 1: tell the user, don't guess a server.
+
 ## Technical Notes
 
-- Backend: ACE-Step 1.5 on NVIDIA RTX 3090 (24GB VRAM)
-- LM: 0.6B parameter model with PyTorch backend
-- Generation time: ~35-40s for 60s audio
-- Audio format: MP3
-- The API server auto-starts if not running (first call takes ~90s extra for model loading)
-- ACE-Step and ComfyUI share the same GPU — ComfyUI will be stopped when music generation starts
-- Output saved to `~/.config/alma/music/`
-
-## Troubleshooting
-
-If generation fails:
-1. Check if the 3090 is reachable: `ssh yetone@10.0.0.207 'echo ok'`
-2. Check ACE-Step logs: `ssh yetone@10.0.0.207 'tail -30 /tmp/acestep.log'`
-3. Check VRAM: `ssh yetone@10.0.0.207 '/usr/lib/wsl/lib/nvidia-smi'`
-4. If VRAM is full, kill other processes: `ssh yetone@10.0.0.207 'pkill -f comfyui; pkill -f acestep'`
+- Audio format: MP3, saved to `~/.config/alma/music/`
+- ACE-Step: ~35-40s for 60s of audio; when the server isn't answering and a start command is set, it runs it and waits up to 120s for the models to load
+- PiAPI: polls the task for up to 10 minutes

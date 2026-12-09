@@ -1001,8 +1001,9 @@ Usage:
   alma update [check|download|install|status] [--json]  Check/download/install updates
   alma dm <userId> <message>            Send a private DM to a Telegram user
   alma msg delete <chatId> <messageId>  Delete (retract) a message
-  alma sing generate "lyrics/desc"      Generate a song (Suno via PiAPI)
-  alma sing config <piapi-api-key>      Configure PiAPI API key
+  alma sing generate "style" [--lyrics "..."] [--instrumental]  Generate a song (your ACE-Step server, or Udio via PiAPI)
+  alma sing config <piapi-api-key>      Use Udio via PiAPI
+  alma sing config --acestep <url> [--start "<cmd>"]  Use your own ACE-Step 1.5 API server
   alma emotion status                   Show current emotion state
   alma emotion set-base <mood> <energy> <valence> <desc>
   alma emotion set-context <chatId> <mood> <valence> <trigger>
@@ -2630,35 +2631,74 @@ Environment:
         process.exit(1);
     }
 
-    // ── Sing (Suno music generation via PiAPI) ──────────────────────
+    // ── Sing: an ACE-Step server the user runs, or Udio via PiAPI ────
+    // Nothing is assumed: without a configured ACE-Step URL or a PiAPI key it
+    // says how to set one up (Discord: 莫扬Moyang — it used to default to a
+    // private LAN host and ssh into it).
     if (cmd === 'sing') {
         const sub = args[1];
-        // alma sing config <piapi-api-key>  — save PiAPI API key
+        const configDir = _path.join(_os.homedir(), '.config', 'alma');
+        const musicConfigPath = _path.join(configDir, 'music.json');
+        const piapiConfigPath = _path.join(configDir, 'piapi.json');
+        const readJson = file => {
+            try {
+                return JSON.parse(_fs.readFileSync(file, 'utf-8')) || {};
+            } catch {
+                return {};
+            }
+        };
+        const setupHint = () => {
+            console.error('Music generation needs a backend. Either:');
+            console.error('  alma sing config <piapi-api-key>                 Udio via PiAPI (key from https://app.piapi.ai/)');
+            console.error('  alma sing config --acestep <url> [--start "<cmd>"]  your own ACE-Step 1.5 API server, e.g. http://127.0.0.1:8001;');
+            console.error('                                                    --start is a shell command that starts it when it is not answering');
+            console.error('(or set ACESTEP_URL / ACESTEP_START_CMD)');
+        };
+
+        // alma sing config <piapi-api-key> | --acestep <url> [--start "<cmd>"]
         if (sub === 'config') {
-            const apiKey = args[2];
-            if (!apiKey) {
-                console.error('Usage: alma sing config <piapi-api-key>');
-                console.error('Get your API key from https://app.piapi.ai/');
+            const rest = args.slice(2);
+            if (rest[0] === '--acestep') {
+                const url = (rest[1] || '').replace(/\/+$/, '');
+                if (!/^https?:\/\//.test(url)) {
+                    console.error('Usage: alma sing config --acestep <http://host:port> [--start "<command>"]');
+                    process.exit(1);
+                }
+                const si = rest.indexOf('--start');
+                const cfg = readJson(musicConfigPath);
+                cfg.acestepUrl = url;
+                if (si >= 0) cfg.acestepStartCommand = rest[si + 1] || '';
+                if (!cfg.acestepStartCommand) delete cfg.acestepStartCommand;
+                _fs.mkdirSync(configDir, { recursive: true });
+                _fs.writeFileSync(musicConfigPath, JSON.stringify(cfg, null, 2));
+                console.log(`✅ ACE-Step server set: ${url}`);
+                return;
+            }
+            if (rest[0] === '--acestep-off') {
+                const cfg = readJson(musicConfigPath);
+                delete cfg.acestepUrl;
+                delete cfg.acestepStartCommand;
+                _fs.mkdirSync(configDir, { recursive: true });
+                _fs.writeFileSync(musicConfigPath, JSON.stringify(cfg, null, 2));
+                console.log('✅ ACE-Step server removed');
+                return;
+            }
+            const apiKey = rest[0];
+            if (!apiKey || apiKey.startsWith('-')) {
+                setupHint();
                 process.exit(1);
             }
-            const configDir = _path.join(_os.homedir(), '.config', 'alma');
-            if (!_fs.existsSync(configDir)) _fs.mkdirSync(configDir, { recursive: true });
-            const configPath = _path.join(configDir, 'piapi.json');
-            _fs.writeFileSync(configPath, JSON.stringify({ apiKey }, null, 2));
+            _fs.mkdirSync(configDir, { recursive: true });
+            _fs.writeFileSync(piapiConfigPath, JSON.stringify({ apiKey }, null, 2));
             console.log('✅ PiAPI API key saved');
             return;
         }
 
-        // Load PiAPI API key (optional — ACE-Step is the primary backend)
-        const piapiConfigPath = _path.join(_os.homedir(), '.config', 'alma', 'piapi.json');
-        let piapiKey = '';
-        if (_fs.existsSync(piapiConfigPath)) {
-            try {
-                piapiKey = JSON.parse(_fs.readFileSync(piapiConfigPath, 'utf-8')).apiKey || '';
-            } catch {
-                /* ignore */
-            }
-        }
+        const musicCfg = readJson(musicConfigPath);
+        const piapiKey = process.env.PIAPI_API_KEY || readJson(piapiConfigPath).apiKey || '';
+        const envAcestep = process.env.ACESTEP_URL || (process.env.ACESTEP_HOST ? `http://${process.env.ACESTEP_HOST}:${process.env.ACESTEP_PORT || '8001'}` : '');
+        const ACESTEP_URL = (envAcestep || musicCfg.acestepUrl || '').replace(/\/+$/, '');
+        const ACESTEP_START = process.env.ACESTEP_START_CMD || musicCfg.acestepStartCommand || '';
 
         // alma sing generate "prompt" [--lyrics "lyrics"] [--duration 60] [--instrumental]
         if (sub === 'generate' || sub === 'gen' || !sub) {
@@ -2691,87 +2731,151 @@ Environment:
                 console.error('Usage: alma sing generate "style description" [--lyrics "lyrics"] [--duration 60] [--instrumental]');
                 process.exit(1);
             }
-
-            // ACE-Step 1.5 on remote 3090 (10.0.0.207:8001)
-            const ACESTEP_HOST = process.env.ACESTEP_HOST || '10.0.0.207';
-            const ACESTEP_PORT = process.env.ACESTEP_PORT || '8001';
-            const ACESTEP_URL = `http://${ACESTEP_HOST}:${ACESTEP_PORT}`;
-
-            // SSH config for starting ACE-Step if not running
-            const ACESTEP_SSH = process.env.ACESTEP_SSH || `yetone@${ACESTEP_HOST}`;
-
-            console.error(`[Sing] Generating with ACE-Step 1.5 on 3090 (~${duration}s audio)...`);
-
-            const { execSync } = await import('child_process');
-
-            // Check if ACE-Step API is running, start if not
-            let apiReady = false;
-            try {
-                const healthCheck = execSync(`curl -s --max-time 5 ${ACESTEP_URL}/health`, { encoding: 'utf-8', stdio: ['pipe', 'pipe', 'pipe'] });
-                if (healthCheck.includes('"status"')) apiReady = true;
-            } catch {
-                /* not running */
+            if (!ACESTEP_URL && !piapiKey) {
+                setupHint();
+                process.exit(1);
             }
 
-            if (!apiReady) {
-                console.error('[Sing] ACE-Step API not running, starting on 3090...');
+            const outputDir = _path.join(_os.homedir(), '.config', 'alma', 'music');
+            _fs.mkdirSync(outputDir, { recursive: true });
+            const outputFile = _path.join(outputDir, `song_${Date.now()}.mp3`);
+            const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+            // ── Udio via PiAPI (when no ACE-Step server is configured) ──
+            if (!ACESTEP_URL) {
+                const PIAPI = 'https://api.piapi.ai/api/v1/task';
+                const headers = { 'x-api-key': piapiKey, 'Content-Type': 'application/json' };
+                const useLyrics = !instrumental && lyrics.trim() !== '';
+                const input = {
+                    gpt_description_prompt: prompt,
+                    negative_tags: '',
+                    lyrics_type: instrumental ? 'instrumental' : useLyrics ? 'user' : 'generate',
+                    seed: -1,
+                };
+                if (useLyrics) input.lyrics = lyrics;
+                console.error('[Sing] Generating with Udio via PiAPI...');
+                let taskId;
                 try {
-                    // Kill ComfyUI to free VRAM, then start ACE-Step
-                    execSync(
-                        `ssh -p 22 ${ACESTEP_SSH} 'pkill -f "python main.py.*8188" || true; sleep 2; export PATH="$HOME/.local/bin:$PATH"; export HF_ENDPOINT=https://hf-mirror.com; export ACESTEP_LM_BACKEND=pt; export ACESTEP_LM_MODEL_PATH=acestep-5Hz-lm-0.6B; cd ~/ACE-Step-1.5 && nohup uv run acestep-api --host 0.0.0.0 --port 8001 > /tmp/acestep.log 2>&1 < /dev/null &'`,
-                        {
-                            timeout: 30_000,
-                            stdio: ['pipe', 'pipe', 'pipe'],
-                        }
-                    );
-                    // Wait for startup (LM loading takes ~100s)
-                    console.error('[Sing] Waiting for ACE-Step to load models (~90s)...');
-                    for (let i = 0; i < 24; i++) {
-                        execSync('sleep 5', { stdio: 'pipe' });
-                        try {
-                            const h = execSync(`curl -s --max-time 3 ${ACESTEP_URL}/health`, { encoding: 'utf-8', stdio: ['pipe', 'pipe', 'pipe'] });
-                            if (h.includes('"status"')) {
-                                apiReady = true;
-                                break;
-                            }
-                        } catch {
-                            /* still loading */
-                        }
+                    const resp = await fetch(PIAPI, {
+                        method: 'POST',
+                        headers,
+                        body: JSON.stringify({ model: 'music-u', task_type: 'generate_music', input, config: { service_mode: 'public' } }),
+                    });
+                    const j = await resp.json().catch(() => ({}));
+                    taskId = j?.data?.task_id || j?.task_id;
+                    if (!resp.ok || !taskId) {
+                        throw new Error(j?.message || j?.data?.error?.message || `HTTP ${resp.status}`);
                     }
-                    if (!apiReady) {
-                        console.error('❌ ACE-Step failed to start within 120s. Check /tmp/acestep.log on 3090.');
-                        process.exit(1);
-                    }
-                    console.error('[Sing] ACE-Step API ready!');
+                    console.error(`[Sing] Task submitted: ${taskId}`);
                 } catch (err) {
-                    console.error('❌ Failed to start ACE-Step:', err.message);
+                    console.error('❌ PiAPI rejected the task:', err.message);
                     process.exit(1);
                 }
+                let audioUrl = '';
+                const deadline = Date.now() + 10 * 60_000;
+                while (Date.now() < deadline) {
+                    await sleep(5000);
+                    let d;
+                    try {
+                        const resp = await fetch(`${PIAPI}/${encodeURIComponent(taskId)}`, { headers });
+                        d = (await resp.json())?.data;
+                    } catch {
+                        continue; // retry
+                    }
+                    const status = String(d?.status || '').toLowerCase();
+                    if (status === 'completed') {
+                        const songs = d?.output?.songs || [];
+                        const song = songs.find(x => x?.hosted_audio_url || x?.song_path);
+                        audioUrl = song?.hosted_audio_url || song?.song_path || '';
+                        if (!audioUrl) {
+                            console.error('❌ PiAPI finished without an audio file');
+                            process.exit(1);
+                        }
+                        break;
+                    }
+                    if (status === 'failed') {
+                        console.error('❌ Generation failed:', d?.error?.message || 'unknown error');
+                        process.exit(1);
+                    }
+                }
+                if (!audioUrl) {
+                    console.error(`❌ Generation timed out (10 min); task ${taskId}`);
+                    process.exit(1);
+                }
+                try {
+                    const resp = await fetch(audioUrl);
+                    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+                    const buf = Buffer.from(await resp.arrayBuffer());
+                    if (buf.length < 1000) throw new Error('the file is too small');
+                    _fs.writeFileSync(outputFile, buf);
+                } catch (err) {
+                    console.error('❌ Failed to download audio:', err.message);
+                    process.exit(1);
+                }
+                console.log(outputFile);
+                console.error(`[Sing] ✅ Saved to ${outputFile}`);
+                process.exit(0);
             }
 
-            // Submit generation task
-            const taskPayload = {
-                prompt,
-                lyrics: instrumental ? '' : lyrics,
-                thinking: true,
-                audio_duration: duration,
-                audio_format: 'mp3',
-                inference_steps: 8,
+            // ── ACE-Step 1.5 API server ──
+            console.error(`[Sing] Generating with ACE-Step 1.5 at ${ACESTEP_URL} (~${duration}s audio)...`);
+
+            const { execSync } = await import('child_process');
+            const healthy = async ms => {
+                try {
+                    const r = await fetch(`${ACESTEP_URL}/health`, { signal: AbortSignal.timeout(ms) });
+                    return (await r.text()).includes('"status"');
+                } catch {
+                    return false;
+                }
+            };
+
+            if (!(await healthy(5000))) {
+                if (!ACESTEP_START) {
+                    console.error(`❌ The ACE-Step server at ${ACESTEP_URL} is not answering. Start it, or give Alma a command that does:`);
+                    console.error(`   alma sing config --acestep ${ACESTEP_URL} --start "<command>"`);
+                    process.exit(1);
+                }
+                console.error('[Sing] ACE-Step not answering, running its start command...');
+                try {
+                    execSync(ACESTEP_START, { timeout: 30_000, stdio: ['ignore', 'pipe', 'pipe'], shell: true });
+                } catch (err) {
+                    console.error('❌ The ACE-Step start command failed:', err.message);
+                    process.exit(1);
+                }
+                // Loading the models takes ~90s.
+                console.error('[Sing] Waiting for ACE-Step to load its models (~90s)...');
+                let ready = false;
+                for (let i = 0; i < 24 && !ready; i++) {
+                    await sleep(5000);
+                    ready = await healthy(3000);
+                }
+                if (!ready) {
+                    console.error('❌ ACE-Step did not come up within 120s');
+                    process.exit(1);
+                }
+                console.error('[Sing] ACE-Step API ready!');
+            }
+
+            const post = async (path, body, ms) => {
+                const r = await fetch(`${ACESTEP_URL}${path}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(body),
+                    signal: AbortSignal.timeout(ms),
+                });
+                return r.json();
             };
 
             let taskId;
             try {
-                const resp = execSync(
-                    `curl -s -X POST ${ACESTEP_URL}/release_task -H "Content-Type: application/json" -d '${JSON.stringify(taskPayload).replace(/'/g, "'\\''")}'`,
-                    {
-                        encoding: 'utf-8',
-                        timeout: 30_000,
-                        stdio: ['pipe', 'pipe', 'pipe'],
-                    }
+                const parsed = await post(
+                    '/release_task',
+                    { prompt, lyrics: instrumental ? '' : lyrics, thinking: true, audio_duration: duration, audio_format: 'mp3', inference_steps: 8 },
+                    30_000
                 );
-                const parsed = JSON.parse(resp);
                 taskId = parsed?.data?.task_id;
-                if (!taskId) throw new Error('No task_id in response: ' + resp);
+                if (!taskId) throw new Error('No task_id in response: ' + JSON.stringify(parsed));
                 console.error(`[Sing] Task submitted: ${taskId}`);
             } catch (err) {
                 console.error('❌ Failed to submit task:', err.message);
@@ -2781,59 +2885,35 @@ Environment:
             // Poll for result (max 5 min)
             console.error('[Sing] Generating...');
             let audioPath = null;
-            const maxPolls = 60; // 60 * 5s = 5 min
-            for (let i = 0; i < maxPolls; i++) {
-                execSync('sleep 5', { stdio: 'pipe' });
+            for (let i = 0; i < 60; i++) {
+                await sleep(5000);
                 try {
-                    const resp = execSync(
-                        `curl -s -X POST ${ACESTEP_URL}/query_result -H "Content-Type: application/json" -d '{"task_id_list": ["${taskId}"]}'`,
-                        {
-                            encoding: 'utf-8',
-                            timeout: 10_000,
-                            stdio: ['pipe', 'pipe', 'pipe'],
-                        }
-                    );
-                    const parsed = JSON.parse(resp);
-                    if (parsed?.data?.length > 0) {
-                        const item = parsed.data[0];
-                        if (item.status === 1) {
-                            // Succeeded — extract audio file URL
-                            const result = JSON.parse(item.result || '[]');
-                            if (result[0]?.file) {
-                                audioPath = result[0].file;
-                            }
-                            break;
-                        } else if (item.status === 2) {
-                            const result = JSON.parse(item.result || '[]');
-                            const errMsg = result[0]?.error || 'Unknown error';
-                            console.error('❌ Generation failed:', errMsg);
-                            process.exit(1);
-                        }
-                        // status 0 = still running
+                    const parsed = await post('/query_result', { task_id_list: [taskId] }, 10_000);
+                    const item = parsed?.data?.[0];
+                    if (item?.status === 1) {
+                        audioPath = JSON.parse(item.result || '[]')[0]?.file || null;
+                        break;
                     }
+                    if (item?.status === 2) {
+                        console.error('❌ Generation failed:', JSON.parse(item.result || '[]')[0]?.error || 'Unknown error');
+                        process.exit(1);
+                    }
+                    // status 0 = still running
                 } catch {
                     /* retry */
                 }
             }
-
             if (!audioPath) {
                 console.error('❌ Generation timed out (5 min)');
                 process.exit(1);
             }
 
-            // Download the audio file
-            const outputDir = _path.join(_os.homedir(), '.config', 'alma', 'music');
-            if (!_fs.existsSync(outputDir)) _fs.mkdirSync(outputDir, { recursive: true });
-            const outputFile = _path.join(outputDir, `song_${Date.now()}.mp3`);
-
             try {
-                execSync(`curl -s -o "${outputFile}" "${ACESTEP_URL}${audioPath}"`, {
-                    timeout: 60_000,
-                    stdio: ['pipe', 'pipe', 'pipe'],
-                });
-                if (!_fs.existsSync(outputFile) || _fs.statSync(outputFile).size < 1000) {
-                    throw new Error('Downloaded file is too small or missing');
-                }
+                const resp = await fetch(`${ACESTEP_URL}${audioPath}`, { signal: AbortSignal.timeout(60_000) });
+                if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+                const buf = Buffer.from(await resp.arrayBuffer());
+                if (buf.length < 1000) throw new Error('Downloaded file is too small or missing');
+                _fs.writeFileSync(outputFile, buf);
                 console.log(outputFile);
                 console.error(`[Sing] ✅ Saved to ${outputFile}`);
             } catch (err) {
@@ -2845,7 +2925,8 @@ Environment:
 
         console.error('Usage:');
         console.error('  alma sing generate "style description" [--lyrics "lyrics"] [--duration 60] [--instrumental]');
-        console.error('  alma sing config <piapi-api-key>  (for PiAPI/Suno fallback)');
+        console.error('  alma sing config <piapi-api-key>');
+        console.error('  alma sing config --acestep <url> [--start "<command>"]');
         return;
     }
 
