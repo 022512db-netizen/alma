@@ -24678,3 +24678,14 @@ limit, its tab-separated rows parsed (fiveHour / weekly / the row's own
 label, clamped percent, the epoch reset left out); no rows is a 500 with
 stderr's last line or execFile's message. A reset time in a form Go does not
 read as Date.parse would goes to Node.
+
+## G187: a Claude Code subagent's run in Go
+
+GET /api/acp/subagents/:toolUseId?since= (acp-subagent-transcript.ts
+readSubagentRun) is Go's (internal/acproutes): the meta file found by the
+Task call's id under CLAUDE_CONFIG_DIR and ~/.claude (folders and meta files
+older than since less a minute skipped, a miss remembered for 2s), the
+transcript read from where the last call stopped, whole lines only, folded
+into text / reasoning / dynamic-tool parts (results clipped to 4000 UTF-16
+units), finished when the meta file says so or the transcript has been quiet
+for ten minutes. At most 200 runs and 500 misses are kept, oldest first.

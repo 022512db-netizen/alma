@@ -1,6 +1,7 @@
 // Package acproutes serves the ACP agents' own routes of server.ts in Go:
 // GET /api/acp/agy-usage (agy-usage.ts, G186), the Antigravity quota shown
-// under an agy provider in Settings → Providers.
+// under an agy provider in Settings → Providers, and GET
+// /api/acp/subagents/:toolUseId (acp-subagent-transcript.ts, G187).
 package acproutes
 
 import (
@@ -31,11 +32,24 @@ type Service struct {
 	Run func(ctx context.Context, bin string, args, env []string) (stdout, stderr string, err error)
 	// Timeout is readAgyUsage's 20s.
 	Timeout time.Duration
+	// Runs is readSubagentRun's state (G187); Now is Date.now() (a test
+	// sets it).
+	Runs SubagentRuns
+	Now  func() time.Time
+}
+
+func (s *Service) now() float64 {
+	t := time.Now()
+	if s.Now != nil {
+		t = s.Now()
+	}
+	return float64(t.UnixNano()) / 1e6
 }
 
 // Register adds the routes, in Node's order.
 func (s *Service) Register(r *router.Registry) {
 	r.Handle(http.MethodGet, "/api/acp/agy-usage", Group, false, s.agyUsage)
+	r.Handle(http.MethodGet, "/api/acp/subagents/:toolUseId", Group, false, s.subagentRun) // G187
 }
 
 // Window is an AgyUsageWindow.
