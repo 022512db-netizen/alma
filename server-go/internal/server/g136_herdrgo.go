@@ -1,6 +1,7 @@
 package server
 
-// G136: herdr on Go (opt-in, ALMA_GO_HERDR=1). The herdr.Runtime is built
+// G136: herdr on Go (on by default since G150; ALMA_GO_HERDR=0 leaves it
+// to Node, which then runs its own service). The herdr.Runtime is built
 // here and becomes the Service's hooks, where Node's herdr service
 // answered over the bridge before (herdrPhoneRpcForGo, herdrPaneCwdForGo,
 // herdrTranscriptForGo, herdrB88ForGo, herdrPinsForGo); /ws/herdr and the
@@ -11,12 +12,12 @@ package server
 // the runtime's hub watches herdr, and starts an installed Herdr Core
 // that is offline at boot.
 //
-// Not on Go yet, so off for now with the gate: the turn attachments, the
-// windows and Chrome hooks, and Node's readers of its service (the boards'
-// herdr host, followed chats, the self-updater's working agents). The
-// phone pushes are Go's (G137), and so are the sleep sweep, the agent
-// exits (G138), the restore of auto-archived chats (G139), the turn titles
-// and recaps on the tool model (G140), and followed tasks (G141).
+// Everything Node's service did is Go's now: the phone pushes (G137), the
+// sleep sweep and agent exits (G138), the restore of auto-archived chats
+// (G139), turn titles and recaps (G140), followed tasks (G141), the turn's
+// files (G142, G146), Node's readers (G143, G144), the boards' host
+// (G145), the windows and Chrome hooks (G147), the setup routes (G148) and
+// the agent skills at boot (G149).
 
 import (
 	"context"
@@ -25,6 +26,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"testing"
 	"time"
 
 	"github.com/coder/websocket"
@@ -34,6 +36,15 @@ import (
 
 // herdrGoKey turns herdr on Go on, here and in the Node child.
 const herdrGoKey = "ALMA_GO_HERDR"
+
+// herdrGoOn: herdr is Go's unless the variable says 0 (G150). A test binary
+// asks for it with 1, so a test's server never reads the real herdr.
+func herdrGoOn(v string, inTest bool) bool {
+	if inTest {
+		return v == "1"
+	}
+	return v != "0"
+}
 
 // herdrScreenBuffered is serveScreenStream's 1 MB: a phone that can't keep
 // up skips frames.
@@ -45,7 +56,7 @@ var herdrGoSocketPaths = map[string]bool{"/ws/herdr": true, "/ws/herdr/chat": tr
 // herdrGoRuntime builds the runtime for the Service when the gate is on
 // (nil otherwise). Nothing runs until herdrGoStart.
 func (s *Server) herdrGoRuntime(o herdr.RuntimeOptions) *herdr.Runtime {
-	if s.herdrSvc == nil || os.Getenv(herdrGoKey) != "1" {
+	if s.herdrSvc == nil || !herdrGoOn(os.Getenv(herdrGoKey), testing.Testing()) {
 		return nil
 	}
 	if o.DataDir == "" {

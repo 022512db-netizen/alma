@@ -24134,3 +24134,18 @@ skips are Go's already: PR watch (herdr/prs.go), project icons
 (projecticon), opened workspaces (herdr/opened.go).
 
 Next: the gate defaults on.
+
+## G150: herdr on Go by default (server)
+
+ALMA_GO_HERDR is on unless it says 0 (herdrGoOn); Go's Node child is
+started with ALMA_GO_HERDR=1, so its registerHerdrRoutes leaves herdr to
+Go. A test binary still needs 1, so no test's server reads the real
+herdr. A real server run on mac1 (sandbox HOME, no Node) found New
+registered the herdr Service's routes before the runtime was built, so
+the runtime's routes (archive, sleep, agents, ongoing, setup/onboard,
+migrate...) were never Go's and went to Node: the runtime is now built
+first. With it, every /api/herdr route of the smoke run was answered in Go
+with Node not started.
+
+Next: board, swarm and lead in Go, so a launch with herdr agents needs no
+Node for them either.
