@@ -314,7 +314,7 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 				var more ui.Element
 				if !qc {
 					more = a.cmpMore(c, p, key, home, tools, busy)
-					a.cmpGoalAction(c, p, key, cur, busy, more)
+					a.cmpGoalAction(c, p, key, cur, false, more) // held by the server until the turn ends
 				}
 				if tools && !qc {
 					a.cmpWorkspace(c, p, key, busy)

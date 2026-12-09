@@ -61,14 +61,17 @@ func (a *App) cmpMoreBody(c *ui.Context, p *theme.Palette, key string, home, too
 	if a.cmpWsLockedRow(c, p, key) { // composer_workspace.go
 		menuSeparator(c, p)
 	}
-	if cmpMoreItem(c, p, luTarget, i18n.T("goalLoop.keepWorking", "Keep this thread working"), "", false, disabled).Clicked() && !disabled {
+	// A goal and a scheduled send stay open while a reply streams: the
+	// server holds both until the turn ends (goal.ts startGoalTurn,
+	// scheduledSend.ts), which is when they are wanted (Discord: xiaoyumuxi).
+	if cmpMoreItem(c, p, luTarget, i18n.T("goalLoop.keepWorking", "Keep this thread working"), "", false, false).Clicked() {
 		a.cmpMoreClose()
 		a.cmp.goalP.open = true
 		a.cmp.goalP.gen++
 	}
 	if !home && key != "" {
 		// ss_scheduled_send.go: "继续" at 15:00, when a usage limit resets
-		if cmpMoreItem(c, p, sbIClock, i18n.T("chat.scheduledSend.menu", "Schedule a send…"), "", api.ThreadScheduledSend(a.threadByID(key)) != nil, disabled).Clicked() && !disabled {
+		if cmpMoreItem(c, p, sbIClock, i18n.T("chat.scheduledSend.menu", "Schedule a send…"), "", api.ThreadScheduledSend(a.threadByID(key)) != nil, false).Clicked() {
 			a.cmpMoreClose()
 			a.ssOpen(key)
 		}
