@@ -492,8 +492,13 @@ func winNormalize(p string) string {
 	return drive + `\` + strings.Join(out, `\`) + tail
 }
 
+// cmdExe is cmdWrapper: cmd.exe /d /s /c call <wrapper> …. A wrapper under
+// C:\Program Files gets quoted, and with /s cmd strips the first and last
+// quote of a line that starts with one, so `"C:\Program Files\nodejs\npx.cmd"
+// -y …` ran `C:\Program` (Discord: wankeycheng). Led by call, the line no
+// longer starts with a quote.
 func cmdExe(wrapper string, args []string) SpawnableCommand {
-	return SpawnableCommand{"cmd.exe", append([]string{"/d", "/s", "/c", wrapper}, args...)}
+	return SpawnableCommand{"cmd.exe", append([]string{"/d", "/s", "/c", "call", wrapper}, args...)}
 }
 
 // ResolveSpawnable is resolveSpawnableCommand: a no-op off Windows; on

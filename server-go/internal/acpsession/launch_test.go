@@ -202,7 +202,7 @@ func TestBuildAcpEnv(t *testing.T) {
 
 func TestResolveSpawnableWindows(t *testing.T) {
 	h := Host{GOOS: "windows", Getenv: func(string) string { return "" }}
-	if got := h.ResolveSpawnable(`C:\npm\agent.cmd`, []string{"a"}); !reflect.DeepEqual(got, SpawnableCommand{"cmd.exe", []string{"/d", "/s", "/c", `C:\npm\agent.cmd`, "a"}}) {
+	if got := h.ResolveSpawnable(`C:\npm\agent.cmd`, []string{"a"}); !reflect.DeepEqual(got, SpawnableCommand{"cmd.exe", []string{"/d", "/s", "/c", "call", `C:\npm\agent.cmd`, "a"}}) {
 		t.Fatal(got)
 	}
 	if got := h.ResolveSpawnable("/c/Users/me/x.exe", nil); got.Command != `C:\Users\me\x.exe` {

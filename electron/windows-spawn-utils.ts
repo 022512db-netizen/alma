@@ -67,13 +67,25 @@ export interface SpawnableCommand {
  * Resolution order on Windows:
  *   1. A real `.exe` (the bare command, an absolute exe, or one found via `where`)
  *      is spawned as-is.
- *   2. A `.cmd`/`.bat` wrapper is invoked through `cmd.exe /c <wrapper> …` so it
- *      runs under modern Node without `shell: true`.
+ *   2. A `.cmd`/`.bat` wrapper is invoked through `cmd.exe /c call <wrapper> …`
+ *      so it runs under modern Node without `shell: true` (see cmdWrapper).
  *   3. If nothing resolves, the (POSIX→Windows-normalised) command is returned
  *      unchanged so the caller still gets a meaningful spawn error.
  *
  * No-op (returns the inputs unchanged) on macOS/Linux.
  */
+/**
+ * cmd.exe /d /s /c call <wrapper> …. spawn quotes a wrapper under
+ * C:\Program Files, and with /s cmd strips the first and last quote of a
+ * line that starts with one: `"C:\Program Files\nodejs\npx.cmd" -y …` ran
+ * `C:\Program`, so every npx-launched ACP agent failed to start (Discord:
+ * wankeycheng). Led by `call`, the line no longer starts with a quote and
+ * cmd keeps them.
+ */
+function cmdWrapper(wrapper: string, args: string[]): SpawnableCommand {
+    return { command: 'cmd.exe', args: ['/d', '/s', '/c', 'call', wrapper, ...args] };
+}
+
 export function resolveSpawnableCommand(command: string, args: string[] = []): SpawnableCommand {
     if (!isWindows || !command) return { command, args };
 
@@ -85,7 +97,7 @@ export function resolveSpawnableCommand(command: string, args: string[] = []): S
 
     // A wrapper script we were handed directly → route through cmd.exe.
     if (lower.endsWith('.cmd') || lower.endsWith('.bat')) {
-        return { command: 'cmd.exe', args: ['/d', '/s', '/c', normalized, ...args] };
+        return cmdWrapper(normalized, args);
     }
 
     // An absolute path with no/extensionless name (e.g. an MSYS2 shim): prefer a
@@ -94,7 +106,7 @@ export function resolveSpawnableCommand(command: string, args: string[] = []): S
         const exe = `${normalized}.exe`;
         if (existsSync(exe)) return { command: exe, args };
         const cmd = `${normalized}.cmd`;
-        if (existsSync(cmd)) return { command: 'cmd.exe', args: ['/d', '/s', '/c', cmd, ...args] };
+        if (existsSync(cmd)) return cmdWrapper(cmd, args);
         return { command: normalized, args };
     }
 
@@ -103,7 +115,7 @@ export function resolveSpawnableCommand(command: string, args: string[] = []): S
     const exe = candidates.find(c => c.toLowerCase().endsWith('.exe'));
     if (exe) return { command: exe, args };
     const wrapper = candidates.find(c => c.toLowerCase().endsWith('.cmd') || c.toLowerCase().endsWith('.bat'));
-    if (wrapper) return { command: 'cmd.exe', args: ['/d', '/s', '/c', wrapper, ...args] };
+    if (wrapper) return cmdWrapper(wrapper, args);
 
     return { command: candidates[0] || normalized, args };
 }
