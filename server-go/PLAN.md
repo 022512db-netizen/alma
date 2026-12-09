@@ -23589,3 +23589,15 @@ Next: sysinfo, computers, workspace-icons; then rewind, search, recap, models, a
 - GET /api/herdr/sysinfo is registered whenever `Service.SysInfo` is set. The server sets it now, with the label coming from `Health.Name` (macDisplayName), so this route is live in Go already, before the herdr gate.
 
 Next: workspace-icons (project-icon.ts: ranking, then decode/draw with x/image + an SVG rasterizer); then rewind, search, recap, models, agents; then the server gate.
+
+## G121: workspace-icons in Go (herdr)
+
+- New `internal/projecticon` package, the Go version of electron/herdr/project-icon.ts:
+  - rank.go: `RankIconPath` and `RankIconPaths`, with the same regexes and score rules, in the same order;
+  - files.go: `Local` (`git ls-files`, or a walk to depth 4 that skips hidden folders and dependencies) and `Machine` (the same shell lines as machineFiles, run through hc's machine.exec);
+  - draw.go: decodes PNG, JPEG, WebP, ICO (a PNG entry, or a 32/24/8/4/1-bit DIB with its mask) and SVG (`srwiley/oksvg` 2022-10, on rasterx), then draws into 96×96 with CatmullRom. It scores like `draw()`: aspect and edge size, a blank drawing dropped, and a flat black or white mark on nothing marked down;
+  - icons.go: `Icons`, the HerdrProjectIcons cache (ten minutes for each machine and folder, each looked up once). Its `ForPanes` takes the folder most of a workspace's panes are in, the shorter one on a tie.
+- GET /api/herdr/workspace-icons is on the Go runtime (`Runtime.PaneSpaces`). It reads this machine's folders from disk and another machine's through `CallRouter.machineExec`; without hc, only this machine.
+- go.mod gains golang.org/x/image v0.46.0 (the same version desktop-native uses), and oksvg and rasterx at their 2022 versions.
+
+Next: rewind, search, recap, models, agents; then the server gate.

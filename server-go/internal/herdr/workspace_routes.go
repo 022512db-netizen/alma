@@ -18,6 +18,7 @@ func (s *Service) registerWorkspaceRoutes(r *router.Registry) {
 	r.Handle(http.MethodPut, "/api/herdr/workspace-dirs", Group, true, s.workspaceDirsPut)
 	r.Handle(http.MethodGet, "/api/herdr/worktree-settings", Group, false, s.worktreeSettingsGet)
 	r.Handle(http.MethodPut, "/api/herdr/worktree-settings", Group, true, s.worktreeSettingsPut)
+	r.Handle(http.MethodGet, "/api/herdr/workspace-icons", Group, false, s.workspaceIcons)
 }
 
 func (s *Service) workspaceDirsList(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
