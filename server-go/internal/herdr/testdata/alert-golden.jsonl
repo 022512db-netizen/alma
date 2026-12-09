@@ -1,0 +1,152 @@
+{"name":"claude code box","out":{"question":"Do you want to proceed?","screen":"╭──────────────────────────────────────────╮\n│ Bash command                             │\n│                                          │\n│   rm -rf build                           │\n│   Remove the build folder                │\n│                                          │\n│ Do you want to proceed?                  │\n│ ❯ 1. Yes                                 │\n│   2. Yes, and don't ask again for rm     │\n│   3. No, and tell Claude what to do      │\n╰──────────────────────────────────────────╯"}}
+{"name":"crlf","out":{"question":"Do you want to proceed?","screen":"╭──────────────────────────────────────────╮\n│ Bash command                             │\n│                                          │\n│   rm -rf build                           │\n│   Remove the build folder                │\n│                                          │\n│ Do you want to proceed?                  │\n│ ❯ 1. Yes                                 │\n│   2. Yes, and don't ask again for rm     │\n│   3. No, and tell Claude what to do      │\n╰──────────────────────────────────────────╯"}}
+{"name":"trailing blank lines","out":{"question":"Do you want to proceed?","screen":"╭──────────────────────────────────────────╮\n│ Bash command                             │\n│                                          │\n│   rm -rf build                           │\n│   Remove the build folder                │\n│                                          │\n│ Do you want to proceed?                  │\n│ ❯ 1. Yes                                 │\n│   2. Yes, and don't ask again for rm     │\n│   3. No, and tell Claude what to do      │\n╰──────────────────────────────────────────╯"}}
+{"name":"plain","out":{"question":"Edit file?","screen":"Edit file?\n❯ 1. Yes\n  2. No"}}
+{"name":"no marker","out":{"question":"Edit file?","screen":"Edit file?\n1. Yes\n2. No"}}
+{"name":"marker spaces","out":{"question":"Q?","screen":"Q?\n❯    1.   Yes please\n2.\tNo"}}
+{"name":"yes first row","out":null}
+{"name":"no no","out":null}
+{"name":"no after break","out":null}
+{"name":"yesterday","out":null}
+{"name":"yes comma","out":null}
+{"name":"no comma","out":{"question":"Q?","screen":"Q?\n❯ 1. Yes, allow\n  2. No, deny"}}
+{"name":"No_x","out":null}
+{"name":"two yes","out":{"question":"Q?","screen":"Q?\n❯ 1. Yes\n  1. Yes\n  2. No"}}
+{"name":"10 yes","out":null}
+{"name":"question blank","out":null}
+{"name":"question box blank","out":null}
+{"name":"side panel","out":{"question":"Proceed?","screen":"│ Proceed?   │ tokens 3k\n│ ❯ 1. Yes   │ panel\n│   2. No    │ x"}}
+{"name":"empty","out":null}
+{"name":"only spaces","out":null}
+{"name":"nbsp","out":{"question":"Proceed?","screen":"Proceed?\n ❯ 1. Yes\n　 2. No"}}
+{"name":"u2028 in option","out":null}
+{"name":"cr inside","out":null}
+{"name":"fullwidth digits","out":null}
+{"name":"long above","out":{"question":"Proceed?","screen":"line 29 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nline 30 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nline 31 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nline 32 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nline 33 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nline 34 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nline 35 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nline 36 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nline 37 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nline 38 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nline 39 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nProceed?\n❯ 1. Yes\n  2. No"}}
+{"name":"long multibyte above","out":{"question":"Proceed?","screen":"中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文\n中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文\n中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文\n中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文\nProceed?\n❯ 1. Yes\n  2. No"}}
+{"name":"question too long","out":null}
+{"name":"near limit","out":{"question":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","screen":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n❯ 1. Yes\n  2. No"}}
+{"name":"emoji","out":{"question":"🙂 Run it? 🙂","screen":"🙂 Run it? 🙂\n❯ 1. Yes 🚀\n  2. No 🛑"}}
+{"name":"indent tab","out":{"question":"Run?","screen":"\tRun?\n\t❯ 1. Yes\n\t  2. No"}}
+{"name":"no then more options","out":{"question":"Q?","screen":"Q?\n❯ 1. Yes\n  2. No\n  3. Other\n  4. No again"}}
+{"name":"box with left only","out":{"question":"Q?","screen":"│ Q?\n│ ❯ 1. Yes\n│ 2. No"}}
+{"name":"random 0","out":null}
+{"name":"random 1","out":{"question":"Do you want to proceed?","screen":"\t2. No\nDo you want to proceed?\n❯ 1. Yes\n│   2. No   │"}}
+{"name":"random 2","out":null}
+{"name":"random 3","out":null}
+{"name":"random 4","out":null}
+{"name":"random 5","out":null}
+{"name":"random 6","out":null}
+{"name":"random 7","out":null}
+{"name":"random 8","out":null}
+{"name":"random 9","out":{"question":"Allow?","screen":"中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中\nNo\n│ Allow? │\n1. Yes\n3. No\nNo\n❯ 1. Yes"}}
+{"name":"random 10","out":{"question":"Do you want to proceed?","screen":"Do you want to proceed?\n1. Yes\n│   2. No   │\n\t2. No\n│   2. No   │"}}
+{"name":"random 11","out":null}
+{"name":"random 12","out":null}
+{"name":"random 13","out":{"question":"2. No","screen":"│ Allow? │\n│                    │\n╭────────────────────╮\n│   2. No   │\n1. Yes\n  2. No"}}
+{"name":"random 14","out":null}
+{"name":"random 15","out":null}
+{"name":"random 16","out":null}
+{"name":"random 17","out":null}
+{"name":"random 18","out":null}
+{"name":"random 19","out":null}
+{"name":"random 20","out":null}
+{"name":"random 21","out":null}
+{"name":"random 22","out":null}
+{"name":"random 23","out":null}
+{"name":"random 24","out":null}
+{"name":"random 25","out":null}
+{"name":"random 26","out":null}
+{"name":"random 27","out":null}
+{"name":"random 28","out":null}
+{"name":"random 29","out":null}
+{"name":"random 30","out":null}
+{"name":"random 31","out":null}
+{"name":"random 32","out":null}
+{"name":"random 33","out":null}
+{"name":"random 34","out":null}
+{"name":"random 35","out":null}
+{"name":"random 36","out":null}
+{"name":"random 37","out":{"question":"中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中","screen":"中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中\n│ ❯ 1. Yes │\n│   2. No   │\n  2. No\n  2. No\n1.Yes\nYes\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n──────────────────────────────\n❯ 2. Yes\n──────────────────────────────\n2. No, and tell Claude"}}
+{"name":"random 38","out":null}
+{"name":"random 39","out":null}
+{"name":"random 40","out":null}
+{"name":"random 41","out":null}
+{"name":"random 42","out":null}
+{"name":"random 43","out":null}
+{"name":"random 44","out":null}
+{"name":"random 45","out":null}
+{"name":"random 46","out":null}
+{"name":"random 47","out":{"question":"中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中","screen":"╭────────────────────╮\n中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中\n1. Yes\n3. No\n  2. No\n  2. No\n中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中\n│                    │\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n1. Yes"}}
+{"name":"random 48","out":null}
+{"name":"random 49","out":null}
+{"name":"random 50","out":null}
+{"name":"random 51","out":null}
+{"name":"random 52","out":null}
+{"name":"random 53","out":null}
+{"name":"random 54","out":null}
+{"name":"random 55","out":null}
+{"name":"random 56","out":null}
+{"name":"random 57","out":null}
+{"name":"random 58","out":{"question":"2. No","screen":"\t2. No\n1. Yes\n3. No\n1.Yes\n1. Yes\n3. No"}}
+{"name":"random 59","out":null}
+{"name":"random 60","out":null}
+{"name":"random 61","out":null}
+{"name":"random 62","out":null}
+{"name":"random 63","out":null}
+{"name":"random 64","out":null}
+{"name":"random 65","out":null}
+{"name":"random 66","out":null}
+{"name":"random 67","out":null}
+{"name":"random 68","out":null}
+{"name":"random 69","out":null}
+{"name":"random 70","out":null}
+{"name":"random 71","out":null}
+{"name":"random 72","out":null}
+{"name":"random 73","out":null}
+{"name":"random 74","out":null}
+{"name":"random 75","out":null}
+{"name":"random 76","out":{"question":"No","screen":"Do you want to proceed?\nNo\n│ ❯ 1. Yes │\n│ ❯ 1. Yes │\n\t2. No\n│   2. No   │\n│                    │\n1. Yes\n  2. No\n❯ 2. Yes\n──────────────────────────────\n\n│ Allow? │\n│   2. No   │"}}
+{"name":"random 77","out":null}
+{"name":"random 78","out":null}
+{"name":"random 79","out":null}
+{"name":"random 80","out":null}
+{"name":"random 81","out":null}
+{"name":"random 82","out":null}
+{"name":"random 83","out":null}
+{"name":"random 84","out":null}
+{"name":"random 85","out":null}
+{"name":"random 86","out":null}
+{"name":"random 87","out":null}
+{"name":"random 88","out":null}
+{"name":"random 89","out":null}
+{"name":"random 90","out":null}
+{"name":"random 91","out":null}
+{"name":"random 92","out":null}
+{"name":"random 93","out":null}
+{"name":"random 94","out":null}
+{"name":"random 95","out":{"question":"No","screen":"\nNo\n1. Yes\n│   2. No   │\n中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中\n2. No, and tell Claude\n\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n│   2. No   │\n3. No\n──────────────────────────────"}}
+{"name":"random 96","out":null}
+{"name":"random 97","out":null}
+{"name":"random 98","out":null}
+{"name":"random 99","out":null}
+{"name":"random 100","out":null}
+{"name":"random 101","out":null}
+{"name":"random 102","out":null}
+{"name":"random 103","out":null}
+{"name":"random 104","out":null}
+{"name":"random 105","out":null}
+{"name":"random 106","out":{"question":"2. No","screen":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n  2. No\n1. Yes\n3. No\n  2. No\n3. No\n1.Yes\n\n╭────────────────────╮"}}
+{"name":"random 107","out":null}
+{"name":"random 108","out":null}
+{"name":"random 109","out":null}
+{"name":"random 110","out":null}
+{"name":"random 111","out":null}
+{"name":"random 112","out":null}
+{"name":"random 113","out":null}
+{"name":"random 114","out":null}
+{"name":"random 115","out":null}
+{"name":"random 116","out":{"question":"No","screen":"中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中\nYes\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n╭────────────────────╮\nNo\n1. Yes\n\t2. No\n\t2. No"}}
+{"name":"random 117","out":{"question":"3. No","screen":"3. No\n│ ❯ 1. Yes │\n\t2. No\n中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n│   2. No   │\n3. No\nDo you want to proceed?\n❯ 2. Yes"}}
+{"name":"random 118","out":null}
+{"name":"random 119","out":null}

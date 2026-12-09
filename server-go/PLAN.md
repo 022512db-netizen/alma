@@ -23359,7 +23359,7 @@ with the file after each call and hand-edited files, followed lists, 70
 random transcripts, screens from b88's cases, briefs). Next:
 checkpoints.ts, then statusChanged.
 
-## G102
+## G102: worktree checkpoints in Go (herdr)
 
 Worktree checkpoints in Go (internal/herdr/checkpoints.go, from
 checkpoints.ts): the shadow bare repository per worktree under
@@ -23374,3 +23374,18 @@ Golden-tested against Node with real git in sandboxed temp repositories
 (checkpoints.golden.test.ts, 31 cases: rewind.test.ts's scenario, subdirs,
 linked worktrees, ignored and big files, coalescing, bad trees, log trims,
 folders outside git, checkpointFor). Next: alert() and statusChanged.
+
+## G103: agents' status changes and their pushes in Go (herdr)
+
+internal/herdr/alert.go: AgentStatus is index.ts's statusChanged with the
+service's parts as hooks (TurnNamer's naming for the Live Activity and the
+tab, followTask, the phone alert gate, phoneSeen, the mutes and
+onAgentNeedsYou), followedChanged's one broadcast a second for a burst,
+checkpointAt (a local agent pane's folder snapshotted at a turn's edges),
+and alert (Finished with done actions; agy at work asks nothing, agy at
+its input box is Finished; a yes/no question on screen gets blocked
+actions and the screen, else Needs your input; the turn is named while the
+screen is read). ParsePermissionPrompt is prompt.ts permissionPrompt,
+golden-tested against Node (alert.golden.test.ts, 152 screens);
+Service.Muted is mutes.has. Next: followTask and taskStopped, then the
+hub listener's rest and the HerdrService assembly.
