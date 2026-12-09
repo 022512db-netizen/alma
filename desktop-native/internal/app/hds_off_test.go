@@ -292,3 +292,47 @@ func TestHdsHerdrOnlySettingsButton(t *testing.T) {
 		t.Error("no Settings button on herdr's side with Alma on")
 	}
 }
+
+// Alma only, with the capsule background on and only this computer: no
+// tab to switch to, so nothing is drawn — the capsule around no tabs was a
+// bare line under the drag strip (Discord: Wakkana).
+func TestHdsAlmaOnlyDrawsNoEmptyCapsule(t *testing.T) {
+	hdsNoOtherComputer(t)
+	t.Setenv("ALMA_NATIVE_PREFS", t.TempDir()+"/ui-prefs.json")
+	a := New()
+	defer a.Close()
+	a.hds.reg = herdr.NewRegistry("http://127.0.0.1:1", hdmRemote(), hdsPrefs{})
+	a.settingsTree = map[string]any{
+		"general": map[string]any{"herdrEnabled": false},
+		"ui":      map[string]any{"sidebarSwitcherTrack": true},
+	}
+	if !a.hdsTrackOn() {
+		t.Fatal("capsule setting not read")
+	}
+	tt := ui.NewTester(func(c *ui.Context) {
+		pl := a.palette(c)
+		ui.Column(c).Fill().Background(pl.Background).Children(func() { a.hdsToggle(c, pl, 8) })
+	}, 280, 60)
+	a.navigate("")
+	for range 4 {
+		tt.Frame()
+	}
+	img := tt.Image()
+	b := img.Bounds()
+	bg := img.RGBAAt(b.Min.X, b.Min.Y)
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		for x := b.Min.X; x < b.Max.X; x++ {
+			if img.RGBAAt(x, y) != bg {
+				t.Fatalf("something drawn at %d,%d (%v on %v) with no tab to show", x, y, img.RGBAAt(x, y), bg)
+			}
+		}
+	}
+	// Herdr back on: two tabs, and the capsule with them.
+	a.settingsTree = map[string]any{"ui": map[string]any{"sidebarSwitcherTrack": true}}
+	for range 4 {
+		tt.Frame()
+	}
+	if _, ok := tt.Find("Herdr"); !ok {
+		t.Errorf("no Herdr tab; texts %v", tt.Texts())
+	}
+}

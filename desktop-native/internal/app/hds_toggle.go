@@ -131,10 +131,6 @@ func (a *App) hdsToggle(c *ui.Context, p *theme.Palette, top float32) {
 	ui.Column(c.Key("hds-toggle")).Shrink(0).Padding(top, 8, 4.875, 8).Children(func() {
 		group := ui.Row(c.Key("group")).Padding(2).Radius(10).Label(i18n.T("herdr.toggle.label", "Sidebar"))
 		track := a.hdsTrackOn()
-		if track {
-			group.Background(p.Foreground.Alpha(0.045)).InsetShadow(0, 0, 0, 1, p.Foreground.Alpha(0.04))
-		}
-		szTitleTip(c, p, group, a.hdsToggleTip()) // z6: title=, the system tooltip
 		gw := group.LayoutBounds().W
 		if gw > 0 {
 			a.hds.togW = gw
@@ -163,8 +159,14 @@ func (a *App) hdsToggle(c *ui.Context, p *theme.Palette, top float32) {
 		}
 		segs = kept
 		if len(segs) < 2 { // one side alone: nothing to switch to
+			// and no capsule either: drawn around no tabs, it was a bare
+			// line under the drag strip (Discord: Wakkana).
 			return
 		}
+		if track {
+			group.Background(p.Foreground.Alpha(0.045)).InsetShadow(0, 0, 0, 1, p.Foreground.Alpha(0.04))
+		}
+		szTitleTip(c, p, group, a.hdsToggleTip()) // z6: title=, the system tooltip
 		n := len(segs)
 		pos := 0 // the shown side's place among the tabs
 		for i, d := range segs {
