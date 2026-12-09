@@ -201,7 +201,12 @@ func LaunchedPiSession(kind string, args []string) string {
 }
 
 func fgArgv(t *jsonx.Object) []string {
-	v, _ := objOf(t.Val("foreground")).Get("argv")
+	// A pane just made by `herdr new` has no foreground yet (absent or null).
+	fg := objOf(t.Val("foreground"))
+	if fg == nil {
+		return nil
+	}
+	v, _ := fg.Get("argv")
 	if _, ok := v.([]any); !ok {
 		return nil
 	}

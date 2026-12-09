@@ -108,8 +108,14 @@ func newObjectFrom(es []kv) *Object {
 	return o
 }
 
-// find returns the entry for k, nil when absent.
+// find returns the entry for k, nil when absent. A nil object reads as
+// empty (JS `o?.[k]`), so Get, Val and Has on one give nothing rather than
+// a nil dereference: a herdr pane whose foreground is not filled in yet
+// took the whole server down (Discord: 莫扬Moyang).
 func (o *Object) find(k string) *kv {
+	if o == nil {
+		return nil
+	}
 	if o.pos == nil && len(o.idx)+len(o.keys) > indexAfter {
 		o.reindex()
 	}
@@ -148,7 +154,12 @@ func (o *Object) reindex() {
 }
 
 // Len is the number of keys.
-func (o *Object) Len() int { return len(o.idx) + len(o.keys) }
+func (o *Object) Len() int {
+	if o == nil {
+		return 0
+	}
+	return len(o.idx) + len(o.keys)
+}
 
 // Has reports whether key is present (JS `key in o` for own keys).
 func (o *Object) Has(k string) bool { return o.find(k) != nil }
@@ -209,6 +220,9 @@ func (o *Object) Delete(k string) {
 
 // Keys returns the keys in JS order (Object.keys).
 func (o *Object) Keys() []string {
+	if o == nil {
+		return []string{}
+	}
 	out := make([]string, 0, len(o.idx)+len(o.keys))
 	for _, e := range o.idx {
 		out = append(out, e.k)
