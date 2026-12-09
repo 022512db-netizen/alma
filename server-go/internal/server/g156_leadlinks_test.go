@@ -58,7 +58,7 @@ func TestG156LeadLinksIdle(t *testing.T) {
 	for q, want := range map[string]string{
 		"ref=herdr:hc:t2m":            pane,
 		"ref=alma:t9":                 `{"etag":`, // archived: led no more
-		"ref=herdr:hc:t4g":            "defer",    // a lead
+		"ref=herdr:hc:t4g":            "defer",    // a lead with children
 		"ref=alma:t8":                 "defer",    // led
 		"ref=alma:t5":                 "defer",    // handed off
 		"ref=herdr:hc:t6":             "defer",    // handed to
@@ -74,6 +74,38 @@ func TestG156LeadLinksIdle(t *testing.T) {
 	} {
 		if got := get(q); !strings.HasPrefix(got, want) {
 			t.Errorf("?%s: %s, want %s", q, got, want)
+		}
+	}
+	// A lead from a pane here with no children: info(l) from the store.
+	os.WriteFile(file, []byte(`{"leads":{"herdr:hc:t4g":{"ref":"herdr:hc:t4g","title":"Fix the build","goal":"","active":true,"createdAt":1765000000123,"updatedAt":2,"children":[]}}}`), 0o644)
+	const v1lead = `{"etag":"8e54c68200f715be","ref":"herdr:hc:t4g","lead":{"ref":"herdr:hc:t4g","title":"Fix the build","goal":"","active":false,"createdAt":1765000000123,"open":{"pane":"hc:t4g"}},"children":[],"ledBy":null,"handoffFrom":null,"handoffTo":[]}`
+	if got := get("ref=herdr:hc:t4g"); got != v1lead {
+		t.Fatal("v1 lead:", got)
+	}
+	if got := get("ref=herdr:hc:t4g&etag=8e54c68200f715be"); got != `{"unchanged":true}` {
+		t.Fatal(got)
+	}
+	os.WriteFile(file, []byte(`{"version":2,"leads":{"herdr:hc:t4g":{"ref":"herdr:hc:t4g","title":"T","goal":"g","createdAt":1.5e21,"children":[]}}}`), 0o644)
+	if got := get("ref=herdr:hc:t4g"); got != `{"etag":"d063ac0af020526d","ref":"herdr:hc:t4g","lead":{"ref":"herdr:hc:t4g","title":"T","goal":"g","createdAt":1.5e+21,"open":{"pane":"hc:t4g"}},"children":[],"ledBy":null,"handoffFrom":null,"handoffTo":[]}` {
+		t.Fatal("v2 lead:", got)
+	}
+	for name, body := range map[string]string{
+		"an Alma chat's title": `{"version":2,"leads":{"alma:t1":{"ref":"alma:t1","title":"T","children":[]}}}`,
+		"another computer":     `{"version":2,"leads":{"herdr:0123456789abcdef/p1":{"ref":"herdr:0123456789abcdef/p1","children":[]}}}`,
+		"ref and key differ":   `{"version":2,"leads":{"herdr:p1":{"ref":"herdr:p2","children":[]}}}`,
+		"led itself":           `{"version":2,"leads":{"herdr:p1":{"ref":"herdr:p1","children":[]},"alma:t0":{"ref":"alma:t0","children":[{"ref":"herdr:p1"}]}}}`,
+		"a surrogate escape":   `{"version":2,"leads":{"herdr:p1":{"ref":"herdr:p1","title":"\ud83d","children":[]}}}`,
+		"invalid UTF-8":        "{\"version\":2,\"leads\":{\"herdr:p1\":{\"ref\":\"herdr:p1\",\"title\":\"\xff\",\"children\":[]}}}",
+	} {
+		os.WriteFile(file, []byte(body), 0o644)
+		ref := "herdr:p1"
+		if strings.Contains(body, `"alma:t1"`) {
+			ref = "alma:t1"
+		} else if strings.Contains(body, "abcdef/") {
+			ref = "herdr:0123456789abcdef/p1"
+		}
+		if got := get("ref=" + url.QueryEscape(ref)); got != "defer" {
+			t.Errorf("%s: %s", name, got)
 		}
 	}
 	for _, body := range []string{
@@ -122,6 +154,9 @@ func TestG156LeadLinksNodeSource(t *testing.T) {
 		"        return { etag, ...body };",
 		"        return { ref: (v as string).trim(), p };",
 		"        return this.store.leads[ref];",
+		"        const title = p?.kind === 'alma' ? this.host.thread(p.threadId)?.title || l.title : l.title;\n        return {\n            ref: l.ref,\n            title,\n            goal: l.goal,\n            active: l.active,\n            createdAt: l.createdAt,\n            open: openOf(l.ref, p?.kind === 'herdr' && p.computerId ? this.computerLabel(p.computerId) : null),\n        };",
+		"if ((raw.version as number) !== 2) for (const l of Object.values(this.store.leads)) if (l.ref.startsWith('herdr:')) l.active = false;",
+		"this.store = { version: 2, leads: raw.leads, handoffs: Array.isArray(raw.handoffs) ? raw.handoffs : [] };",
 	} {
 		if !strings.Contains(lead, want) {
 			t.Errorf("lead.ts lost %q", want)
@@ -129,6 +164,7 @@ func TestG156LeadLinksNodeSource(t *testing.T) {
 	}
 	for _, want := range []string{
 		"const HOST_ID = /^[a-f0-9]{16}$/;",
+		"    return { pane: p.pane, ...(p.computerId ? { computer: computer ?? { id: p.computerId, label: p.computerId } } : {}) };",
 		"        const id = r.slice(5).replace(/^\\/\\/thread\\//, '');\n        return id && !/\\s/.test(id) ? { kind: 'alma', threadId: id } : null;",
 		"        if (slash > 0 && HOST_ID.test(rest.slice(0, slash))) {\n            const pane = rest.slice(slash + 1);\n            return pane && !/\\s/.test(pane) ? { kind: 'herdr', pane, computerId: rest.slice(0, slash) } : null;\n        }\n        return rest && !/\\s/.test(rest) ? { kind: 'herdr', pane: rest, computerId: null } : null;",
 	} {

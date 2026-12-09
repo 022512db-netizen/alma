@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -63,6 +64,8 @@ type leadStoreG155 struct {
 	leads    []*jsonx.Object
 	active   []bool // l.active, after load() turns version-1 herdr leads off
 	handoffs []*jsonx.Object
+	v1       bool // a version-1 store: load() turned its herdr leads off
+	oddText  bool // invalid UTF-8 or a surrogate escape
 }
 
 // leadStoreIdle reads leads.json as load() does; ok false for a store
@@ -78,6 +81,9 @@ func leadStoreIdle(file string) (*leadStoreG155, bool) {
 	if err != nil {
 		return st, true // load() warns and keeps none
 	}
+	// Strings Go may read otherwise than Node (lead/links compares and
+	// copies them).
+	st.oddText = !utf8.Valid(raw) || swarmSurrogateRE.Match(raw)
 	root, _ := jsonx.AsObject(v)
 	if root == nil {
 		return st, true // no object, or an array (no .leads): none
@@ -103,6 +109,7 @@ func leadStoreIdle(file string) (*leadStoreG155, bool) {
 		return st, true // [] : no leads
 	}
 	v1 := root.Val("version") != float64(2)
+	st.v1 = v1
 	for _, k := range leads.Keys() {
 		l, _ := jsonx.AsObject(leads.Val(k))
 		if l == nil {

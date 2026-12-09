@@ -24229,3 +24229,17 @@ lead/links use it. A lead, a led chat, a handoff, a ref parseRef refuses
 
 Next: board and swarm writes, then leads' own reads (lead titles need
 thread titles and live states).
+
+## G157: lead/links for a childless lead on this computer's pane (server)
+
+A herdr chat that leads (the real store has two such, inactive since the
+v1→v2 load) was still Node's on every lead-bar poll. For a lead keyed by
+its own ref, from a pane on this computer (no computer id, so no label to
+look up), with no children, info(l) is all from the store: ref, title,
+goal, active (false for a v1 store's herdr leads, as load() leaves it),
+createdAt and open {pane}. Go answers that with Node's etag. An Alma
+chat's lead (its title follows the thread), another computer's pane, a
+lead with children (their live states), a ref that differs from its key,
+or a store with invalid UTF-8 or a surrogate escape stays with Node.
+
+Next: board and swarm writes, then leads with children.
