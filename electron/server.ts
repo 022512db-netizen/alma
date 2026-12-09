@@ -1473,7 +1473,7 @@ function firePhoneQuestionNotification(threadId: string, requestId: string, head
     if (frame) console.info('[QuestionNotification] phone push queued', { threadId, requestId });
 }
 
-function firePhoneAgentNotification({ paneId, title, body, actions, screen }: HerdrAgentAlert): void {
+function firePhoneAgentNotification({ paneId, title, body, actions, screen, mesh }: HerdrAgentAlert): void {
     if (!mobilePush || !mobilePush.hasDevices) return;
     if (userIsAtDesk()) return;
     const frame = mobilePush.notify({
@@ -1484,6 +1484,8 @@ function firePhoneAgentNotification({ paneId, title, body, actions, screen }: He
         // Buttons on the notification (the phone registers these categories).
         category: actions ? `herdr.${actions}` : undefined,
         data: { paneId, ...(screen ? { screen } : {}) },
+        // The same terminal seen by every computer of an hc mesh.
+        ...(mesh ? { mesh } : {}),
     });
     if (frame) console.info('[AgentNotification] phone push queued', { paneId });
 }
@@ -6294,7 +6296,7 @@ export class APIServer {
         // travel: it needs a live relay tunnel, not a direct LAN connection.
         this.app.get('/api/mobile/push-devices', (_req, res) => {
             res.json({
-                devices: (mobilePush?.listDevices() ?? []).map(d => ({ ...d, token: d.token.slice(0, 8) })),
+                devices: (mobilePush?.listDevices() ?? []).map(({ notify: _notify, ...d }) => ({ ...d, token: d.token.slice(0, 8) })),
                 pushCapable: this.mobileRelay?.getStatus().state === 'connected',
             });
         });
@@ -6308,6 +6310,7 @@ export class APIServer {
                     deviceName: req.body?.deviceName,
                     appVersion: req.body?.appVersion,
                     deviceId: req.body?.deviceId ?? req.headers[MOBILE_DEVICE_HEADER],
+                    notify: req.body?.notify,
                 });
                 console.info('[MobilePush] Device registered', { environment: device.environment, appVersion: device.appVersion });
                 res.json({ ok: true, environment: device.environment, pushCapable: this.mobileRelay?.getStatus().state === 'connected' });

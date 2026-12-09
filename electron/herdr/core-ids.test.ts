@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { HerdrCoreIds, machineIdOf, readCoreIds } from './core-ids';
+import { HerdrCoreIds, machineIdOf, meshOf, readCoreIds } from './core-ids';
 
 // hc 0.1.23's answers: hello's own core, machine.list's other cores.
 const HELLO = { version: '0.1.23', core: { id: 'aaa', name: 'hq' }, features: [] };
@@ -79,5 +79,14 @@ describe('core ids (X: @Orz_C)', () => {
         now = 11_000;
         expect(ids.of('new/t1')).toBeNull();
         expect(asks).toBe(2);
+    });
+});
+
+describe('meshOf', () => {
+    it('keys a terminal as the phone does, on every computer of the mesh', () => {
+        // B's own t7, and A's `box/t7` for the same terminal.
+        expect(meshOf('t7', 'core-b')).toEqual({ core: 'core-b', key: 'core-b|t7', own: true });
+        expect(meshOf('box/t7', 'core-b')).toEqual({ core: 'core-b', key: 'core-b|t7', own: false });
+        expect(meshOf('box/t7', null)).toBeNull();
     });
 });

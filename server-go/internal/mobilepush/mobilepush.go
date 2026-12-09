@@ -114,6 +114,8 @@ type device struct {
 	deviceID, deviceName         *string
 	appVersion                   *string
 	createdAt, updatedAt         string
+	// notify is what the phone asked to be told (prefs.go); nil: everything, at once.
+	notify *Prefs
 }
 
 func text(v any) (*string, bool) {
@@ -132,18 +134,22 @@ type querier interface {
 
 // devices is listMobilePushDevices.
 func devices(ctx context.Context, q querier) ([]device, error) {
-	rows, err := q.QueryContext(ctx, `SELECT token, platform, environment, device_id, device_name, app_version, created_at, updated_at FROM mobile_push_devices ORDER BY created_at`)
+	rows, err := q.QueryContext(ctx, `SELECT token, platform, environment, device_id, device_name, app_version, created_at, updated_at, notify_prefs FROM mobile_push_devices ORDER BY created_at`)
+	if err != nil && strings.Contains(err.Error(), "notify_prefs") {
+		// A database the migration hasn't reached yet (schema.go adds it).
+		rows, err = q.QueryContext(ctx, `SELECT token, platform, environment, device_id, device_name, app_version, created_at, updated_at, NULL FROM mobile_push_devices ORDER BY created_at`)
+	}
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var out []device
 	for rows.Next() {
-		var c [8]any
-		if err := rows.Scan(&c[0], &c[1], &c[2], &c[3], &c[4], &c[5], &c[6], &c[7]); err != nil {
+		var c [9]any
+		if err := rows.Scan(&c[0], &c[1], &c[2], &c[3], &c[4], &c[5], &c[6], &c[7], &c[8]); err != nil {
 			return nil, err
 		}
-		var p [8]*string
+		var p [9]*string
 		for i, v := range c {
 			s, ok := text(v)
 			if !ok {
@@ -159,7 +165,7 @@ func devices(ctx context.Context, q querier) ([]device, error) {
 		if p[2] != nil && *p[2] == "development" {
 			env = "development"
 		}
-		out = append(out, device{token: *p[0], platform: storedPlatform(p[1], *p[0]), environment: env, deviceID: p[3], deviceName: p[4], appVersion: p[5], createdAt: *p[6], updatedAt: *p[7]})
+		out = append(out, device{token: *p[0], platform: storedPlatform(p[1], *p[0]), environment: env, deviceID: p[3], deviceName: p[4], appVersion: p[5], createdAt: *p[6], updatedAt: *p[7], notify: readPrefs(p[8])})
 	}
 	return out, rows.Err()
 }
@@ -406,18 +412,28 @@ func (s *Service) register(w http.ResponseWriter, r *http.Request, body []byte, 
 		if deviceID == nil {
 			deviceID = fbID
 		}
-		dev = device{token: token, platform: platform, environment: env, deviceID: deviceID, deviceName: name, appVersion: version, createdAt: createdAt, updatedAt: now}
+		// A build that sends no prefs keeps what an earlier one chose.
+		prefs := ParsePrefs(in.Val("notify"))
+		if prefs == nil && existing != nil {
+			prefs = existing.notify
+		}
+		for _, d := range superseded {
+			if prefs == nil && d.notify != nil {
+				prefs = d.notify
+			}
+		}
+		dev = device{token: token, platform: platform, environment: env, deviceID: deviceID, deviceName: name, appVersion: version, createdAt: createdAt, updatedAt: now, notify: prefs}
 		for _, d := range superseded {
 			if _, err := tx.ExecContext(r.Context(), `DELETE FROM mobile_push_devices WHERE token = ?`, d.token); err != nil {
 				return errDefer
 			}
 		}
-		if _, err := tx.ExecContext(r.Context(), `INSERT INTO mobile_push_devices (token, platform, environment, device_id, device_name, app_version, created_at, updated_at)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+		if _, err := tx.ExecContext(r.Context(), `INSERT INTO mobile_push_devices (token, platform, environment, device_id, device_name, app_version, created_at, updated_at, notify_prefs)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                  ON CONFLICT(token) DO UPDATE SET platform = excluded.platform, environment = excluded.environment,
                    device_id = excluded.device_id, device_name = excluded.device_name, app_version = excluded.app_version,
-                   created_at = excluded.created_at, updated_at = excluded.updated_at`,
-			dev.token, dev.platform, dev.environment, strOrNull(dev.deviceID), strOrNull(dev.deviceName), strOrNull(dev.appVersion), dev.createdAt, dev.updatedAt); err != nil {
+                   created_at = excluded.created_at, updated_at = excluded.updated_at, notify_prefs = excluded.notify_prefs`,
+			dev.token, dev.platform, dev.environment, strOrNull(dev.deviceID), strOrNull(dev.deviceName), strOrNull(dev.appVersion), dev.createdAt, dev.updatedAt, writePrefs(dev.notify)); err != nil {
 			return errDefer
 		}
 		if err := tx.Commit(); err != nil {

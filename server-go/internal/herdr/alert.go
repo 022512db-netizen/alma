@@ -100,6 +100,10 @@ func ParsePermissionPrompt(screen string) *PermissionPrompt {
 type AgentAlert struct {
 	PaneID, Title, Body string
 	Actions, Screen     string
+	// MeshCore and MeshKey name a herdr-core terminal across the computers
+	// of an hc mesh (MeshOf); "" for none. MeshOwn: it lives here.
+	MeshCore, MeshKey string
+	MeshOwn           bool
 }
 
 // JS is the alert as onAgentNeedsYou receives it.
@@ -149,6 +153,9 @@ type AgentStatusOptions struct {
 
 	// Remote is remoteAddress: whether the pane is on another computer.
 	Remote func(paneID string) bool
+	// Mesh is the pane's core and key across an hc mesh (MeshOf); ok
+	// false for none.
+	Mesh func(paneID string) (core, key string, own, ok bool)
 	// Checkpoints is the worktrees' checkpoints (nil: none).
 	Checkpoints *Checkpoints
 
@@ -255,7 +262,19 @@ func (a *AgentStatus) Changed(change *jsonx.Object) {
 	if a.o.Muted != nil && a.o.Muted(strVal(change, "workspace_id"), strVal(change, "tab_id")) {
 		return
 	}
-	go a.Alert(change, a.o.OnAgentNeedsYou)
+	send := a.o.OnAgentNeedsYou
+	// Every computer of an hc mesh sees this terminal: the phone takes it
+	// from the one it lives on, as one notification (X: @Orz_C).
+	if a.o.Mesh != nil {
+		if core, key, own, ok := a.o.Mesh(id); ok {
+			next := send
+			send = func(al AgentAlert) {
+				al.MeshCore, al.MeshKey, al.MeshOwn = core, key, own
+				next(al)
+			}
+		}
+	}
+	go a.Alert(change, send)
 }
 
 // CheckpointAt is checkpointAt: a local chat's worktree is snapshotted as

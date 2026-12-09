@@ -40,6 +40,18 @@ export function machineIdOf(address: string, ids: CoreIds): string | null {
     return name ? (ids.machines.get(name) ?? null) : ids.self;
 }
 
+/**
+ * A terminal as one key across the computers of a mesh, as the phone reads
+ * its pane (`machine_id|t7`, HerdrPane.meshKey): the core it lives on and
+ * its address there. `own` when it lives on this computer. Null while its
+ * core is unknown.
+ */
+export function meshOf(address: string, core: string | null): { core: string; key: string; own: boolean } | null {
+    if (!core) return null;
+    const name = machineOf(address);
+    return { core, key: `${core}|${name ? address.slice(name.length + 1) : address}`, own: !name };
+}
+
 function same(a: CoreIds, b: CoreIds): boolean {
     if (a.self !== b.self || a.machines.size !== b.machines.size) return false;
     for (const [k, v] of a.machines) if (b.machines.get(k) !== v) return false;

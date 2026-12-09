@@ -23,7 +23,8 @@ CREATE TABLE mobile_push_devices (
     app_version TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
-    device_id TEXT
+    device_id TEXT,
+    notify_prefs TEXT
 );
 CREATE TABLE mobile_revoked_devices (key TEXT PRIMARY KEY, device_name TEXT, revoked_at TEXT NOT NULL);
 `

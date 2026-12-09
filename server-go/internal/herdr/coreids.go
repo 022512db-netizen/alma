@@ -52,6 +52,20 @@ func MachineIDOf(address string, ids CoreIds) string {
 	return ids.Self
 }
 
+// MeshOf is core-ids.ts meshOf: a terminal as one key across the
+// computers of a mesh (`core|t7`, as the phone reads its pane), and whether
+// it lives on this computer; ok false while its core is unknown.
+func MeshOf(address, core string) (key string, own bool, ok bool) {
+	if core == "" {
+		return "", false, false
+	}
+	name := MachineOf(address)
+	if name == "" {
+		return core + "|" + address, true, true
+	}
+	return core + "|" + address[len(name)+1:], false, true
+}
+
 func sameCoreIds(a, b CoreIds) bool {
 	if a.Self != b.Self || len(a.Machines) != len(b.Machines) {
 		return false

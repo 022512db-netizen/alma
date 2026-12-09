@@ -138,7 +138,7 @@ func TestG38PersonalBootNeed(t *testing.T) {
 func TestG38ReplyNotify(t *testing.T) {
 	s, db, sent := pushServerWith(t, `
 CREATE TABLE mobile_push_devices (token TEXT PRIMARY KEY, platform TEXT NOT NULL DEFAULT 'ios', environment TEXT NOT NULL DEFAULT 'production',
-    device_name TEXT, app_version TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, device_id TEXT);
+    device_name TEXT, app_version TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, device_id TEXT, notify_prefs TEXT);
 CREATE TABLE chat_threads (id TEXT PRIMARY KEY, title TEXT NOT NULL, metadata TEXT);
 CREATE TABLE chat_messages (id TEXT PRIMARY KEY, message TEXT);
 CREATE TABLE channel_mappings (id TEXT PRIMARY KEY, thread_id TEXT, is_active INTEGER);

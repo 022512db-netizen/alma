@@ -235,7 +235,7 @@ table|messages_fts_docsize|messages_fts_docsize|CREATE TABLE 'messages_fts_docsi
 table|messages_fts_idx|messages_fts_idx|CREATE TABLE 'messages_fts_idx'(segid, term, pgno, PRIMARY KEY(segid, term)) WITHOUT ROWID
 table|migrations|migrations|CREATE TABLE migrations ( name TEXT PRIMARY KEY, executed_at TEXT NOT NULL )
 table|mission_sprints|mission_sprints|CREATE TABLE mission_sprints ( id TEXT PRIMARY KEY, mission_id TEXT NOT NULL REFERENCES agent_missions(id) ON DELETE CASCADE, sprint_number INTEGER NOT NULL, title TEXT NOT NULL, description TEXT NOT NULL, agent_id TEXT, status TEXT NOT NULL DEFAULT 'pending', created_at TEXT NOT NULL, updated_at TEXT NOT NULL )
-table|mobile_push_devices|mobile_push_devices|CREATE TABLE mobile_push_devices ( token TEXT PRIMARY KEY, platform TEXT NOT NULL DEFAULT 'ios', environment TEXT NOT NULL DEFAULT 'production', device_name TEXT, app_version TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL , device_id TEXT)
+table|mobile_push_devices|mobile_push_devices|CREATE TABLE mobile_push_devices ( token TEXT PRIMARY KEY, platform TEXT NOT NULL DEFAULT 'ios', environment TEXT NOT NULL DEFAULT 'production', device_name TEXT, app_version TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL , device_id TEXT, notify_prefs TEXT)
 table|mobile_revoked_devices|mobile_revoked_devices|CREATE TABLE mobile_revoked_devices ( key TEXT PRIMARY KEY, device_name TEXT, revoked_at TEXT NOT NULL )
 table|model_capabilities_cache|model_capabilities_cache|CREATE TABLE model_capabilities_cache ( id TEXT PRIMARY KEY, capabilities TEXT NOT NULL, fetched_at TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL )
 table|plugin_permissions|plugin_permissions|CREATE TABLE plugin_permissions ( id TEXT PRIMARY KEY, plugin_id TEXT NOT NULL REFERENCES plugins(id) ON DELETE CASCADE, permission TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', granted_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE(plugin_id, permission) )
@@ -789,6 +789,7 @@ table_info mobile_push_devices
   5 created_at TEXT notnull=1 dflt=NULL pk=0
   6 updated_at TEXT notnull=1 dflt=NULL pk=0
   7 device_id TEXT notnull=0 dflt=NULL pk=0
+  8 notify_prefs TEXT notnull=0 dflt=NULL pk=0
 table_info mobile_revoked_devices
   0 key TEXT notnull=0 dflt=NULL pk=1
   1 device_name TEXT notnull=0 dflt=NULL pk=0

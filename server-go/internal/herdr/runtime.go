@@ -420,6 +420,7 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 		ReadScreen:          o.ReadScreen,
 		AgyTurn:             r.agyTurn,
 		Remote:              func(id string) bool { return r.Sources.RemoteAddress(id) != "" },
+		Mesh:                r.paneMesh,
 		Checkpoints:         o.Checkpoints,
 		Now:                 r.o.Now,
 		After:               func(ms float64, f func()) { r.o.After(ms, f) },
@@ -628,4 +629,15 @@ func (r *Runtime) MarkPhoneSeen() {
 	if err := os.MkdirAll(r.o.DataDir, 0o755); err == nil {
 		_ = os.WriteFile(r.phoneSeenFile, []byte(time.Now().UTC().Format("2006-01-02T15:04:05.000Z")), 0o644)
 	}
+}
+
+// paneMesh is the core pane's key across an hc mesh, for its phone pushes.
+func (r *Runtime) paneMesh(id string) (core, key string, own, ok bool) {
+	if !isCoreID(id) || r.CoreIds == nil {
+		return "", "", false, false
+	}
+	address := fromCoreID(id)
+	core = r.CoreIds.Of(address)
+	key, own, ok = MeshOf(address, core)
+	return core, key, own, ok
 }

@@ -20,6 +20,7 @@ import { TEMPORAL_INDEX_MIGRATION } from './references/temporalIndex';
 import { indexMessageTimeClues, TIME_CLUES_MIGRATION } from './references/timeClues';
 import { TEAM_TIME_CLUES_MIGRATION } from './references/teamTimeClues';
 import type { MobilePushDevice } from './mobile-push';
+import { readPushPrefs, writePushPrefs } from './mobile-push-prefs';
 import { OPTIMISTIC_ROW_SQL } from './send-dedupe';
 
 /** Raw row shapes for the reference tables (managed with prepared statements, not Drizzle). */
@@ -1596,6 +1597,11 @@ export class DatabaseService {
                         OR (newer.updated_at = mobile_push_devices.updated_at AND newer.token > mobile_push_devices.token))
                   )
             `);
+        } catch {}
+        // Migration: what the phone asked to be told (mobile-push-prefs.ts),
+        // as JSON; null on rows from before it: everything, at once.
+        try {
+            this.sqlite.exec('ALTER TABLE mobile_push_devices ADD COLUMN notify_prefs TEXT');
         } catch {}
         // Phones removed from Settings → Remote Access. `key` is
         // `device:<id>` (that phone is refused on every request) or
@@ -3953,7 +3959,7 @@ export class DatabaseService {
         }
         const rows = this.sqlite
             .prepare(
-                'SELECT token, platform, environment, device_id, device_name, app_version, created_at, updated_at FROM mobile_push_devices ORDER BY created_at'
+                'SELECT token, platform, environment, device_id, device_name, app_version, created_at, updated_at, notify_prefs FROM mobile_push_devices ORDER BY created_at'
             )
             .all() as Array<{
             token: string;
@@ -3964,6 +3970,7 @@ export class DatabaseService {
             app_version: string | null;
             created_at: string;
             updated_at: string;
+            notify_prefs: string | null;
         }>;
         return rows.map(r => ({
             token: r.token,
@@ -3974,6 +3981,7 @@ export class DatabaseService {
             appVersion: r.app_version,
             createdAt: r.created_at,
             updatedAt: r.updated_at,
+            notify: r.notify_prefs ? readPushPrefs(r.notify_prefs) : null,
         }));
     }
 
@@ -3983,13 +3991,23 @@ export class DatabaseService {
         }
         this.sqlite
             .prepare(
-                `INSERT INTO mobile_push_devices (token, platform, environment, device_id, device_name, app_version, created_at, updated_at)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                `INSERT INTO mobile_push_devices (token, platform, environment, device_id, device_name, app_version, created_at, updated_at, notify_prefs)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                  ON CONFLICT(token) DO UPDATE SET platform = excluded.platform, environment = excluded.environment,
                    device_id = excluded.device_id, device_name = excluded.device_name, app_version = excluded.app_version,
-                   created_at = excluded.created_at, updated_at = excluded.updated_at`
+                   created_at = excluded.created_at, updated_at = excluded.updated_at, notify_prefs = excluded.notify_prefs`
             )
-            .run(device.token, device.platform, device.environment, device.deviceId, device.deviceName, device.appVersion, device.createdAt, device.updatedAt);
+            .run(
+                device.token,
+                device.platform,
+                device.environment,
+                device.deviceId,
+                device.deviceName,
+                device.appVersion,
+                device.createdAt,
+                device.updatedAt,
+                writePushPrefs(device.notify)
+            );
     }
 
     deleteMobilePushDevice(token: string): void {

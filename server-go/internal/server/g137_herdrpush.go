@@ -42,6 +42,10 @@ func (s *Server) herdrAgentPush(a herdr.AgentAlert) {
 	if a.Screen != "" {
 		c.Data = append(c.Data, [2]string{"screen", a.Screen})
 	}
+	// The same terminal seen by every computer of an hc mesh.
+	if a.MeshKey != "" {
+		c.Mesh = &mobilepush.Mesh{Core: a.MeshCore, Key: a.MeshKey, Own: a.MeshOwn}
+	}
 	frame, err := s.Push.Notify(ctx, c)
 	if err != nil {
 		log.Printf("[AgentNotification] phone push: %v", err)

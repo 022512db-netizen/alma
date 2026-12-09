@@ -21,7 +21,7 @@ import { HerdrCoreClient, herdrCoreSocketCandidates, type HerdrCoreHold } from '
 import { ParkedHolds, ViewHold, type TakenHold } from './hold-park';
 import { fromCoreId, isCoreId } from './core-snapshot';
 import { machineOf } from './core-machine';
-import { HerdrCoreIds } from './core-ids';
+import { HerdrCoreIds, meshOf } from './core-ids';
 import { agyTurn, claudeTurn, piTurn, piTurnRuns, tailLines, transcriptBusy, waitsOnPerson, type Turn } from './core-status';
 import { SUBMIT_SETTLE_MS, ensureSubmitted } from './submit';
 import { HerdrCoreSource, isCoreCall } from './core-source';
@@ -456,6 +456,8 @@ export interface HerdrAgentAlert {
      */
     actions?: 'blocked' | 'done';
     screen?: string;
+    /** A herdr-core terminal: its key across the computers of an hc mesh (core-ids.ts meshOf). */
+    mesh?: { core: string; key: string; own: boolean };
 }
 
 interface PaneSession {
@@ -1278,7 +1280,12 @@ export class HerdrService {
         if (!this.phoneSeen || !this.options.onAgentNeedsYou) return;
         if (!pushable) return;
         if (this.mutes.has(change.workspace_id, change.tab_id)) return;
-        void this.alert(change, this.options.onAgentNeedsYou);
+        const send = this.options.onAgentNeedsYou;
+        // Every computer of an hc mesh sees this terminal: the phone takes
+        // it from the one it lives on, as one notification (X: @Orz_C).
+        const id = change.pane_id;
+        const mesh = isCoreId(id) ? meshOf(fromCoreId(id), this.coreIds?.of(fromCoreId(id)) ?? null) : null;
+        void this.alert(change, mesh ? a => send({ ...a, mesh }) : send);
     }
 
     /**

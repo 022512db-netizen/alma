@@ -40,6 +40,8 @@ type Content struct {
 	Data [][2]string
 	// Category is a notification category (its buttons); "" for none.
 	Category string
+	// Mesh is the terminal's key across an hc mesh (nil: not a core pane).
+	Mesh *Mesh
 }
 
 // PairingKey is mobilePairingKey: the first 16 hex digits of the trimmed
@@ -62,10 +64,20 @@ type Sender struct {
 	PairingKey func() string
 	// Now is the clock (tests).
 	Now func() time.Time
+	// After is time.AfterFunc (tests).
+	After func(d time.Duration, f func())
 
 	mu              sync.Mutex
 	counter         int
 	lastUnsupported time.Time
+	digests         map[string]*digestState
+}
+
+// digestState is one phone's summary window (DigestState).
+type digestState struct {
+	last  time.Time
+	held  []Content
+	timed bool
 }
 
 func (s *Sender) now() time.Time {
@@ -109,8 +121,9 @@ func cut(text string, max int) string {
 }
 
 // Notify is MobilePushService.notify: one notification per registered
-// phone. The frame that went out, or nil when nothing was sent (no phones,
-// an empty body, no relay socket).
+// phone, as each asked (prefs.go): skipped, silent, or held for its next
+// summary. The frame that went out, or nil when nothing was sent now (no
+// phones, none that wants it now, an empty body, no relay socket).
 func (s *Sender) Notify(ctx context.Context, c Content) (*jsonx.Object, error) {
 	db := s.DB()
 	if db == nil {
@@ -123,17 +136,158 @@ func (s *Sender) Notify(ctx context.Context, c Content) (*jsonx.Object, error) {
 	if len(devs) == 0 {
 		return nil, nil
 	}
+	if cut(c.Body, bodyMax) == "" {
+		return nil, nil
+	}
+	urgent := Urgent(c)
+	now := s.now()
+	notes := make([]any, 0, len(devs))
+	for _, d := range devs {
+		p := d.prefs()
+		r := route(p, c)
+		if r == "drop" {
+			continue
+		}
+		if !urgent && p.Batch > 0 && s.hold(d.token, p.Batch, c, now) {
+			continue
+		}
+		notes = append(notes, s.build(d, c, r == "quiet", false))
+	}
+	return s.sendFrame(notes), nil
+}
+
+func (s *Sender) sendFrame(notes []any) *jsonx.Object {
+	if len(notes) == 0 {
+		return nil
+	}
+	frame := jsonx.NewRecord(3)
+	frame.Set("t", "push")
+	frame.Set("id", s.frameID())
+	frame.Set("notifications", notes)
+	if s.Send == nil || !s.Send(frame) {
+		return nil
+	}
+	return frame
+}
+
+func (d device) prefs() *Prefs {
+	if d.notify != nil {
+		return d.notify
+	}
+	return &DefaultPrefs
+}
+
+// hold is hold: the first push of a phone's window goes out (false); later
+// ones wait (true) and leave together when the window ends.
+func (s *Sender) hold(token string, minutes int, c Content, now time.Time) bool {
+	window := time.Duration(minutes) * time.Minute
+	s.mu.Lock()
+	if s.digests == nil {
+		s.digests = map[string]*digestState{}
+	}
+	st := s.digests[token]
+	if st == nil || (len(st.held) == 0 && now.Sub(st.last) >= window) {
+		if st == nil {
+			st = &digestState{}
+			s.digests[token] = st
+		}
+		st.last = now
+		s.mu.Unlock()
+		return false
+	}
+	st.held = append(st.held, c)
+	if len(st.held) > 50 {
+		st.held = st.held[1:]
+	}
+	timer := !st.timed
+	st.timed = true
+	wait := st.last.Add(window).Sub(now)
+	s.mu.Unlock()
+	if timer {
+		if wait < 0 {
+			wait = 0
+		}
+		after := s.After
+		if after == nil {
+			after = func(d time.Duration, f func()) { time.AfterFunc(d, f) }
+		}
+		after(wait, func() { s.flush(token, st) })
+	}
+	return true
+}
+
+// flush is flush: what a phone's window held, as one notification.
+func (s *Sender) flush(token string, st *digestState) {
+	s.mu.Lock()
+	held := st.held
+	st.held, st.timed, st.last = nil, false, s.now()
+	s.mu.Unlock()
+	if len(held) == 0 {
+		return
+	}
+	db := s.DB()
+	if db == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	devs, err := devices(ctx, db)
+	if err != nil {
+		return
+	}
+	for _, d := range devs {
+		if d.token != token {
+			continue
+		}
+		p := d.prefs()
+		// The phone may have changed its mind while they waited.
+		var kept []Content
+		for _, c := range held {
+			if route(p, c) != "drop" {
+				kept = append(kept, c)
+			}
+		}
+		if len(kept) == 0 {
+			return
+		}
+		var n *jsonx.Object
+		if len(kept) == 1 {
+			n = s.build(d, kept[0], !p.Sound, false)
+		} else {
+			n = s.build(d, digestContent(kept, p.Lang), !p.Sound, true)
+		}
+		s.sendFrame([]any{n})
+		return
+	}
+	s.mu.Lock()
+	delete(s.digests, token)
+	s.mu.Unlock()
+}
+
+// build is build: one phone's notification, as before for a phone with no
+// prefs; quiet without the sound; a summary under its own collapse id.
+func (s *Sender) build(d device, c Content, quiet, digest bool) *jsonx.Object {
 	title := cut(c.Title, titleMax)
 	if title == "" {
 		title = "Alma"
 	}
 	body := cut(c.Body, bodyMax)
-	if body == "" {
-		return nil, nil
-	}
 	collapseID := c.Kind + ":" + c.ThreadID
 	if u := utf16.Encode([]rune(collapseID)); len(u) > 64 {
 		collapseID = string(utf16.Decode(u[:64]))
+	}
+	if digest {
+		collapseID = "digest"
+	} else if c.Mesh != nil {
+		collapseID = MeshCollapseID(c.Mesh.Key)
+	}
+	category := c.Category
+	if digest {
+		category = ""
+	}
+	threadID := c.ThreadID
+	if digest {
+		threadID = "alma.digest"
 	}
 	mac := ""
 	if s.PairingKey != nil {
@@ -145,12 +299,16 @@ func (s *Sender) Notify(ctx context.Context, c Content) (*jsonx.Object, error) {
 	alert.Set("body", body)
 	aps := jsonx.NewRecord(4)
 	aps.Set("alert", alert)
-	aps.Set("sound", Sound)
-	aps.Set("thread-id", c.ThreadID)
-	if c.Category != "" {
-		aps.Set("category", c.Category)
+	if quiet {
+		aps.Set("interruption-level", "passive")
+	} else {
+		aps.Set("sound", Sound)
 	}
-	alma := jsonx.NewRecord(3 + len(c.Data))
+	aps.Set("thread-id", threadID)
+	if category != "" {
+		aps.Set("category", category)
+	}
+	alma := jsonx.NewRecord(5 + len(c.Data))
 	alma.Set("kind", c.Kind)
 	alma.Set("threadId", c.ThreadID)
 	if mac != "" {
@@ -159,6 +317,12 @@ func (s *Sender) Notify(ctx context.Context, c Content) (*jsonx.Object, error) {
 	for _, kv := range c.Data {
 		alma.Set(kv[0], kv[1])
 	}
+	if c.Mesh != nil && !digest {
+		alma.Set("mesh", c.Mesh.Key)
+	}
+	if quiet {
+		alma.Set("quiet", "1")
+	}
 	payload := jsonx.NewRecord(2)
 	payload.Set("aps", aps)
 	payload.Set("alma", alma)
@@ -166,13 +330,21 @@ func (s *Sender) Notify(ctx context.Context, c Content) (*jsonx.Object, error) {
 		body = cut(body, 100)
 		alert.Set("body", body)
 	}
+	n := jsonx.NewRecord(5)
+	n.Set("token", d.token)
+	n.Set("environment", d.environment)
+	if d.platform != "android" {
+		n.Set("collapseId", collapseID)
+		n.Set("payload", payload)
+		return n
+	}
 	// FCM data messages are flat string maps: the alert, the category, then
 	// the keys the iOS app reads under `alma`.
 	data := jsonx.NewRecord(3 + alma.Len())
 	data.Set("title", title)
 	data.Set("body", body)
-	if c.Category != "" {
-		data.Set("category", c.Category)
+	if category != "" {
+		data.Set("category", category)
 	}
 	for _, k := range alma.Keys() {
 		v, _ := alma.Val(k).(string)
@@ -180,30 +352,10 @@ func (s *Sender) Notify(ctx context.Context, c Content) (*jsonx.Object, error) {
 	}
 	android := jsonx.NewRecord(1)
 	android.Set("data", data)
-
-	notes := make([]any, 0, len(devs))
-	for _, d := range devs {
-		n := jsonx.NewRecord(5)
-		n.Set("token", d.token)
-		n.Set("environment", d.environment)
-		if d.platform == "android" {
-			n.Set("platform", "android")
-			n.Set("collapseId", collapseID)
-			n.Set("payload", android)
-		} else {
-			n.Set("collapseId", collapseID)
-			n.Set("payload", payload)
-		}
-		notes = append(notes, n)
-	}
-	frame := jsonx.NewRecord(3)
-	frame.Set("t", "push")
-	frame.Set("id", s.frameID())
-	frame.Set("notifications", notes)
-	if s.Send == nil || !s.Send(frame) {
-		return nil, nil
-	}
-	return frame, nil
+	n.Set("platform", "android")
+	n.Set("collapseId", collapseID)
+	n.Set("payload", android)
+	return n
 }
 
 // UpdateActivity is updateActivity: a Live Activity update, to the

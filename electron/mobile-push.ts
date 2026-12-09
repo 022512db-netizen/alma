@@ -22,6 +22,7 @@
 
 import { createHash } from 'crypto';
 import type { Express, Request } from 'express';
+import { DEFAULT_PUSH_PREFS, digestTitle, parsePushPrefs, type MobilePushPrefs } from './mobile-push-prefs';
 
 export type MobilePushEnvironment = 'production' | 'development';
 export type MobilePushPlatform = 'ios' | 'android';
@@ -45,6 +46,8 @@ export interface MobilePushDevice {
     appVersion: string | null;
     createdAt: string;
     updatedAt: string;
+    /** What the phone asked to be told (mobile-push-prefs.ts); null/absent: everything, at once. */
+    notify?: MobilePushPrefs | null;
 }
 
 export interface MobilePushStore {
@@ -142,6 +145,67 @@ export interface MobilePushContent {
     data?: Record<string, string>;
     /** A notification category the phone registered: its action buttons. */
     category?: string;
+    /** Waits on the user (a question, a blocked agent); derived from the rest when absent (isUrgentPush). */
+    urgent?: boolean;
+    /**
+     * A herdr-core terminal as one key across computers (core-ids.ts):
+     * every Mac of an hc mesh sees it, so its pushes share one collapse id
+     * and a phone paired with its own computer is told by that one only.
+     */
+    mesh?: { core: string; key: string; own: boolean };
+}
+
+/**
+ * Whether a push waits on the user: a question card, an agent stopped on
+ * them (not one that finished), a Legion ask or brief. These go out at
+ * once whatever the phone's frequency, and are all "Only when needed" keeps.
+ */
+export function isUrgentPush(content: MobilePushContent): boolean {
+    if (content.urgent !== undefined) return content.urgent;
+    switch (content.kind) {
+        case 'question':
+            return true;
+        case 'agent':
+            return content.category !== 'herdr.done';
+        case 'legion':
+            return !!(content.data?.legionAsk || content.data?.legionBrief);
+        default:
+            return false;
+    }
+}
+
+/** What one phone gets for a push: nothing, or it, loud or quiet. */
+export function pushRoute(prefs: MobilePushPrefs, content: MobilePushContent): 'drop' | 'send' | 'quiet' {
+    if (prefs.level === 'off') return 'drop';
+    if (prefs.level === 'needs' && !isUrgentPush(content)) return 'drop';
+    // Its own computer pushes it to this phone too.
+    if (content.mesh && !content.mesh.own && prefs.mirrors.includes(content.mesh.core)) return 'drop';
+    return prefs.sound ? 'send' : 'quiet';
+}
+
+/** A mesh terminal's collapse id: the same on every computer of the mesh. */
+export function meshCollapseId(key: string): string {
+    return 'agent:m:' + createHash('sha256').update(key).digest('hex').slice(0, 16);
+}
+
+/** The summary of what a phone's window held, newest last. */
+export function digestContent(held: MobilePushContent[], lang: MobilePushPrefs['lang']): MobilePushContent {
+    const latest = held[held.length - 1];
+    const titles = [...new Set(held.map(h => clamp(h.title, TITLE_MAX) || 'Alma').reverse())];
+    return {
+        threadId: latest.threadId,
+        title: digestTitle(held.length, lang),
+        body: titles.join(' · '),
+        kind: latest.kind,
+        data: { ...(latest.data ?? {}), digest: String(held.length) },
+    };
+}
+
+interface DigestState {
+    /** When this phone was last sent something that wasn't urgent. */
+    last: number;
+    held: MobilePushContent[];
+    timer: ReturnType<typeof setTimeout> | null;
 }
 
 /** APNs reasons that mean "this token will never work again". */
@@ -244,6 +308,7 @@ export class MobilePushService {
         deviceName?: unknown;
         appVersion?: unknown;
         deviceId?: unknown;
+        notify?: unknown;
     }): MobilePushDevice {
         return this.atomic(() => this.registerDeviceNow(input));
     }
@@ -259,6 +324,7 @@ export class MobilePushService {
         deviceName?: unknown;
         appVersion?: unknown;
         deviceId?: unknown;
+        notify?: unknown;
     }): MobilePushDevice {
         if (input.platform !== undefined && input.platform !== 'ios' && input.platform !== 'android') throw new Error('Unsupported platform');
         const platform: MobilePushPlatform = input.platform === 'android' ? 'android' : 'ios';
@@ -294,6 +360,8 @@ export class MobilePushService {
             appVersion: typeof input.appVersion === 'string' ? clamp(input.appVersion, 40) || null : (existing?.appVersion ?? null),
             createdAt: createdAt ?? nowIso,
             updatedAt: nowIso,
+            // A build that sends no prefs keeps what an earlier one chose.
+            notify: parsePushPrefs(input.notify) ?? existing?.notify ?? superseded.find(d => d.notify)?.notify ?? null,
         };
         for (const d of superseded) this.store.deleteMobilePushDevice(d.token);
         this.store.upsertMobilePushDevice(device);
@@ -377,33 +445,110 @@ export class MobilePushService {
     }
 
     /**
-     * Build and send one notification per registered phone. Returns the
-     * frame that went out, or null when nothing was sent (no phones, or no
-     * relay socket to carry it).
+     * Build and send one notification per registered phone, as each phone
+     * asked (mobile-push-prefs.ts): skipped, silent, or held for its next
+     * summary. Returns the frame that went out, or null when nothing was
+     * sent now (no phones, none that wants it now, or no relay socket).
      */
     notify(content: MobilePushContent): MobilePushFrame | null {
         const devices = this.store.listMobilePushDevices();
         if (devices.length === 0) return null;
+        if (!clamp(content.body, BODY_MAX)) return null;
+        const urgent = isUrgentPush(content);
+        const now = this.now().getTime();
+        const out: MobilePushNotification[] = [];
+        for (const d of devices) {
+            const prefs = d.notify ?? DEFAULT_PUSH_PREFS;
+            const route = pushRoute(prefs, content);
+            if (route === 'drop') continue;
+            if (!urgent && prefs.batch > 0 && this.hold(d.token, prefs.batch, content, now)) continue;
+            out.push(this.build(d, content, route === 'quiet'));
+        }
+        return this.sendFrame(out);
+    }
+
+    private sendFrame(notifications: MobilePushNotification[]): MobilePushFrame | null {
+        if (notifications.length === 0) return null;
+        const frame: MobilePushFrame = { t: 'push', id: `p${++this.counter}-${Date.now().toString(36)}`, notifications };
+        if (!this.transport.send(frame)) return null;
+        return frame;
+    }
+
+    private digests = new Map<string, DigestState>();
+
+    /**
+     * A phone that takes a summary every `minutes`: the first push of a
+     * window goes out (false); later ones wait (true) and leave together
+     * when the window ends, as one notification.
+     */
+    private hold(token: string, minutes: number, content: MobilePushContent, now: number): boolean {
+        const windowMs = minutes * 60_000;
+        let state = this.digests.get(token);
+        if (!state || (state.held.length === 0 && now - state.last >= windowMs)) {
+            if (state?.timer) clearTimeout(state.timer);
+            this.digests.set(token, { last: now, held: [], timer: null });
+            return false;
+        }
+        state.held.push(content);
+        if (state.held.length > 50) state.held.shift();
+        if (!state.timer) {
+            const s = state;
+            s.timer = setTimeout(() => this.flush(token, s), Math.max(0, s.last + windowMs - now));
+            s.timer.unref?.();
+        }
+        return true;
+    }
+
+    private flush(token: string, state: DigestState): void {
+        state.timer = null;
+        const held = state.held;
+        state.held = [];
+        state.last = this.now().getTime();
+        if (held.length === 0) return;
+        const d = this.store.listMobilePushDevices().find(x => x.token === token);
+        if (!d) {
+            this.digests.delete(token);
+            return;
+        }
+        const prefs = d.notify ?? DEFAULT_PUSH_PREFS;
+        // The phone may have changed its mind while they waited.
+        const kept = held.filter(c => pushRoute(prefs, c) !== 'drop');
+        if (kept.length === 0) return;
+        const quiet = !prefs.sound;
+        const n = kept.length === 1 ? this.build(d, kept[0], quiet) : this.build(d, digestContent(kept, prefs.lang), quiet, true);
+        this.sendFrame([n]);
+    }
+
+    /** One phone's notification: as before for a phone with no prefs; quiet without the sound; a summary under its own collapse id. */
+    private build(d: MobilePushDevice, content: MobilePushContent, quiet: boolean, digest = false): MobilePushNotification {
         const title = clamp(content.title, TITLE_MAX) || 'Alma';
         const body = clamp(content.body, BODY_MAX);
-        if (!body) return null;
-        const collapseId = `${content.kind}:${content.threadId}`.slice(0, 64);
+        const collapseId = digest ? 'digest' : content.mesh ? meshCollapseId(content.mesh.key) : `${content.kind}:${content.threadId}`.slice(0, 64);
         const mac = this.transport.pairingKey?.() ?? null;
+        const category = digest ? undefined : content.category;
         const payload: Record<string, unknown> = {
             aps: {
                 alert: { title, body },
                 // Alma's chime, bundled in the iOS app
                 // (design-assets/notification-chime); an app without it plays
-                // the default sound.
-                sound: MOBILE_PUSH_SOUND,
-                'thread-id': content.threadId,
-                ...(content.category ? { category: content.category } : {}),
+                // the default sound. A quiet one lands in the list only.
+                ...(quiet ? { 'interruption-level': 'passive' } : { sound: MOBILE_PUSH_SOUND }),
+                'thread-id': digest ? 'alma.digest' : content.threadId,
+                ...(category ? { category } : {}),
             },
-            alma: { kind: content.kind, threadId: content.threadId, ...(mac ? { mac } : {}), ...(content.data ?? {}) },
+            alma: {
+                kind: content.kind,
+                threadId: content.threadId,
+                ...(mac ? { mac } : {}),
+                ...(content.data ?? {}),
+                ...(content.mesh && !digest ? { mesh: content.mesh.key } : {}),
+                ...(quiet ? { quiet: '1' } : {}),
+            },
         };
         if (Buffer.byteLength(JSON.stringify(payload), 'utf8') > PAYLOAD_MAX_BYTES) {
             (payload.aps as { alert: { body: string } }).alert.body = clamp(body, 100);
         }
+        if (d.platform !== 'android') return { token: d.token, environment: d.environment, collapseId, payload };
         // FCM data messages are flat string maps. Same keys the iOS app reads
         // under `alma`, plus the alert text and the category (its buttons).
         const aps = payload.aps as { alert: { title: string; body: string }; category?: string };
@@ -413,17 +558,7 @@ export class MobilePushService {
             ...(aps.category ? { category: aps.category } : {}),
             ...Object.fromEntries(Object.entries(payload.alma as Record<string, unknown>).map(([k, v]) => [k, String(v)])),
         };
-        const frame: MobilePushFrame = {
-            t: 'push',
-            id: `p${++this.counter}-${Date.now().toString(36)}`,
-            notifications: devices.map(d =>
-                d.platform === 'android'
-                    ? { token: d.token, environment: d.environment, platform: 'android' as const, collapseId, payload: { data: androidData } }
-                    : { token: d.token, environment: d.environment, collapseId, payload }
-            ),
-        };
-        if (!this.transport.send(frame)) return null;
-        return frame;
+        return { token: d.token, environment: d.environment, platform: 'android', collapseId, payload: { data: androidData } };
     }
 
     /**
