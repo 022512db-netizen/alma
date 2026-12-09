@@ -23404,3 +23404,15 @@ transport-retries.jsonl byte for byte as Node writes them; checkIdle checks
 on idle chats once per stretch, with idleMinutes. Transcript reads, the
 screen and sending go through hooks until the assembly. Next: the hub
 listener's rest (used, activity.update) and the HerdrService assembly.
+
+## G105: the hub listener in Go (herdr)
+
+HubListenerParts.Handle (hublisten.go) is HerdrService's hub.join body: a
+status change marks its pane used, then goes to statusChanged; a snapshot
+runs announceMigrate, noteUse, nameNewPanes, phoneAlerts.seen,
+activity.update, the three session namers, checkHeldPi and agy.panes, in
+Node's order (a mirror test checks the order and the count of calls).
+Go's hub calls its listeners holding its lock, and these call back into it
+(currentSnapshot, redecorate, kick), so HubListener queues the messages
+and handles them in order on a goroutine of its own; a panic in one does
+not stop the rest. Next: the HerdrService assembly and /ws/herdr from Go.
