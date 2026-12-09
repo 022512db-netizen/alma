@@ -547,9 +547,9 @@ class ComputerUseManager {
     /** One window alone as a JPEG, and where it sits now (remote control of a single window). */
     async shotWindow(
         args: { out: string; window_id: number; max_width?: number; quality?: number; inline?: boolean },
-        opts: { signal?: AbortSignal } = {}
+        opts: { signal?: AbortSignal; timeoutMs?: number } = {}
     ): Promise<ShotWindowResult> {
-        return this.call('shot_window', args, SHOT_TIMEOUT_MS, opts.signal) as Promise<ShotWindowResult>;
+        return this.call('shot_window', args, opts.timeoutMs ?? SHOT_TIMEOUT_MS, opts.signal) as Promise<ShotWindowResult>;
     }
 
     async focusWindow(windowId: number): Promise<{ ok: boolean }> {
@@ -614,9 +614,9 @@ class ComputerUseManager {
             /** Return base64 JPEG in `data` without writing `out` to disk (falls back to `out` on older helpers). */
             inline?: boolean;
         },
-        opts: { signal?: AbortSignal } = {}
+        opts: { signal?: AbortSignal; timeoutMs?: number } = {}
     ): Promise<{ path: string; width: number; height: number; data?: string; cursor?: { x: number; y: number }; shows_cursor?: boolean }> {
-        return this.call('shot_display', args, SHOT_TIMEOUT_MS, opts.signal) as Promise<{
+        return this.call('shot_display', args, opts.timeoutMs ?? SHOT_TIMEOUT_MS, opts.signal) as Promise<{
             path: string;
             width: number;
             height: number;

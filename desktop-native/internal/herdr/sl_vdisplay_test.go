@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestSlVDSizeTakesThePhonesShape(t *testing.T) {
@@ -140,5 +141,41 @@ func TestSlVDChangesOnlyItsOwnDisplay(t *testing.T) {
 	// two in place.
 	if len(calls) != 3 {
 		t.Errorf("%d display changes, want 3 (pick2x's mode, place's mode and origin): a new one must go behind d.ours() too", len(calls))
+	}
+}
+
+// The helper sets the phone display's 2× mode once and gives macOS a
+// second to show it: set every 25 ms, it kept WindowServer reconfiguring
+// every display and the phone's first picture black for 15–30 s
+// (Discord: fengweilin).
+func TestSlVDAskModeSetsOnceThenOncePerSecond(t *testing.T) {
+	if !slVDAskMode(false, 0, false) {
+		t.Error("the first look sets the mode")
+	}
+	if slVDAskMode(false, 0, true) {
+		t.Error("a mode that is 2× already, its bounds not caught up, is not set")
+	}
+	for _, since := range []time.Duration{0, 25 * time.Millisecond, 500 * time.Millisecond, 999 * time.Millisecond} {
+		if slVDAskMode(true, since, false) {
+			t.Errorf("set again %v after the last set", since)
+		}
+	}
+	if !slVDAskMode(true, slVDReask, false) {
+		t.Error("not set again after a second with the mode still not 2×")
+	}
+	if slVDAskMode(true, 5*time.Second, true) {
+		t.Error("set again once the mode is 2×")
+	}
+	// Over the 4 s the helper waits, at most five sets, never 160.
+	sets := 0
+	var asked time.Duration = -1
+	for now := time.Duration(0); now < 4*time.Second; now += 25 * time.Millisecond {
+		if slVDAskMode(asked >= 0, now-asked, false) {
+			sets++
+			asked = now
+		}
+	}
+	if sets > 5 {
+		t.Errorf("%d sets in 4 s", sets)
 	}
 }

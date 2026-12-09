@@ -473,6 +473,17 @@ func (d *slVDisplay) isAt2x(w, h int) bool {
 	return int(slVD.modePW(m)) == 2*w
 }
 
+// modeAt2x says whether the display's mode is the w×h-point 2× one, its
+// bounds read back or not.
+func (d *slVDisplay) modeAt2x(w, h int) bool {
+	m := slVD.curMode(d.id)
+	if m == 0 {
+		return false
+	}
+	defer slVD.cfRelease(m)
+	return int(slVD.modeW(m)) == w && int(slVD.modeH(m)) == h && int(slVD.modePW(m)) == 2*w
+}
+
 // match2x returns the listed 2× HiDPI mode matching w×h (exact or within ±4pt).
 func (d *slVDisplay) match2x(w, h int) (int, int, bool) {
 	var modes [][2]int
@@ -505,22 +516,29 @@ func (d *slVDisplay) show(w, h int) error {
 	// came while another was there is listed at 2× from the start.)
 	at2x := func() bool {
 		b := slVD.bounds(d.id)
-		if int(b.W) != w || int(b.H) != h {
-			return false
-		}
-		m := slVD.curMode(d.id)
-		if m == 0 {
-			return false
-		}
-		defer slVD.cfRelease(m)
-		return int(slVD.modePW(m)) == 2*w
+		return int(b.W) == w && int(b.H) == h && d.modeAt2x(w, h)
 	}
+	// The mode is set once, then again only if macOS hasn't shown it a
+	// second later (slVDAskMode): every set reconfigures all displays.
 	wait2x := func(limit time.Duration) bool {
+		var asked time.Time
+		sets := 0
+		start := time.Now()
+		defer func() {
+			if sets > 1 {
+				fmt.Fprintf(os.Stderr, "[phone-display] display %d: 2× mode %d×%d set %d times before macOS showed it (%v)\n", d.id, w, h, sets, time.Since(start).Round(time.Millisecond))
+			}
+		}()
 		for end := time.Now().Add(limit); !at2x(); time.Sleep(25 * time.Millisecond) {
 			if time.Now().After(end) {
 				return false
 			}
-			d.pick2x(w, h)
+			if slVDAskMode(!asked.IsZero(), time.Since(asked), d.modeAt2x(w, h)) {
+				if d.pick2x(w, h) {
+					asked = time.Now()
+					sets++
+				}
+			}
 		}
 		return true
 	}
@@ -539,12 +557,15 @@ func (d *slVDisplay) show(w, h int) error {
 	return nil
 }
 
-// pick2x sets the display's w×h-point 2× mode once macOS lists it.
-func (d *slVDisplay) pick2x(w, h int) {
+// pick2x sets the display's w×h-point 2× mode once macOS lists it, and
+// says whether it did (false: not listed yet, or not ours).
+func (d *slVDisplay) pick2x(w, h int) bool {
 	if !d.ours() {
-		return
+		return false
 	}
-	d.with2x(w, h, func(m uintptr) { slVD.setMode(d.id, m, 0) })
+	set := false
+	d.with2x(w, h, func(m uintptr) { slVD.setMode(d.id, m, 0); set = true })
+	return set
 }
 
 // ours says whether d.id is the display this helper made (and still

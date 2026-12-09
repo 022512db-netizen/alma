@@ -1,6 +1,9 @@
 package herdr
 
-import "errors"
+import (
+	"errors"
+	"time"
+)
 
 // The display at the phone's shape (remote desktop, "Fit to phone
 // screen"): its size, worked out the same everywhere so tests run on any
@@ -171,3 +174,23 @@ var ErrSlVDShape = errors.New("CGVirtualDisplay: no mode of that shape; it needs
 // display went with the app, and the phone went on showing (and aiming
 // at) a display that was gone.
 var SlVDOnMain func(f func())
+
+// slVDReask is how long the helper gives macOS to show the 2× mode it set
+// before it sets it again. Each set is a whole display reconfiguration in
+// WindowServer (every display's mode set again, its cached arrangement
+// rebuilt). Set every 25 ms while macOS 14 still had the new display at
+// 1×1, it kept WindowServer reconfiguring for seconds (hundreds of "has
+// 1x1 bounds" a minute), ScreenCaptureKit timed out on the same displays,
+// and the phone's picture stayed black 15–30 s on its first connection
+// (Discord: fengweilin, an RX 560 Mac on macOS 14).
+const slVDReask = time.Second
+
+// slVDAskMode says whether the helper sets the 2× mode (again) now: never
+// while the display's mode is the 2× one already (its bounds just haven't
+// caught up), else the first time and then once per slVDReask.
+func slVDAskMode(asked bool, since time.Duration, modeAt2x bool) bool {
+	if modeAt2x {
+		return false
+	}
+	return !asked || since >= slVDReask
+}

@@ -146,6 +146,12 @@ const FALLBACK_ICE_SERVERS: RtcIceServer[] = [{ urls: 'stun:stun.cloudflare.com:
 // Helper screenshots: each one is a ScreenCaptureKit grab plus a JPEG encode
 // in the helper process. 8 fps reads as live for a desktop while leaving the
 // helper free for the agent's own AX work.
+// A live picture's shot normally takes well under a second. One the
+// helper is still inside after this long is a ScreenCaptureKit capture
+// that won't come back (macOS reconfiguring its displays when the phone's
+// display comes, Discord: fengweilin): the connection is reset and the
+// shot retried after 10 s, not after the 30 s an agent's shot gets.
+const LIVE_SHOT_TIMEOUT_MS = 10_000;
 const JPEG_INTERVAL_MS = 125;
 const JPEG_MAX_WIDTH = 1280;
 const JPEG_QUALITY = 0.55;
@@ -1109,7 +1115,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
             if (windowId !== undefined && !locked && !ownScreen) {
                 const r = await computerUseManager.shotWindow(
                     { out: tmpPath, window_id: windowId, max_width: maxWidth, quality, inline: true },
-                    { signal: session.signal }
+                    { signal: session.signal, timeoutMs: LIVE_SHOT_TIMEOUT_MS }
                 );
                 const data = r.data ?? (await fs.readFile(r.path)).toString('base64');
                 frame = { data, width: r.width, height: r.height };
@@ -1127,7 +1133,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
             } else {
                 const r = await computerUseManager.shotDisplay(
                     { out: tmpPath, max_width: maxWidth, quality, display_id: displayId, shows_cursor: cursorPlan().shotCursor, inline: true },
-                    { signal: session.signal }
+                    { signal: session.signal, timeoutMs: LIVE_SHOT_TIMEOUT_MS }
                 );
                 const data = r.data ?? (await fs.readFile(r.path)).toString('base64');
                 frame = { data, width: r.width, height: r.height };
