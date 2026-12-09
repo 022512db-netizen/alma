@@ -72,7 +72,13 @@ async function handle(r) {
 		const wav = Buffer.from(r.wav, 'base64');
 		const pcm = wav.subarray(44);
 		const ab = pcm.buffer.slice(pcm.byteOffset, pcm.byteOffset + pcm.byteLength);
-		const { promise } = ctx.transcribeData(ab, { language: r.language === 'auto' ? undefined : r.language, maxThreads: r.threads || 4 });
+		// language goes last: whisper.node 1.0.x hands whisper.cpp a
+		// pointer into a temporary copy of it, which the next option read
+		// overwrites, so language first came out as English gibberish
+		// for an explicit 中文.
+		const opts = { maxThreads: r.threads || 4 };
+		if (r.language && r.language !== 'auto') opts.language = r.language;
+		const { promise } = ctx.transcribeData(ab, opts);
 		const res = await promise;
 		return res.isAborted ? '' : ((res.result || '').trim());
 	}
