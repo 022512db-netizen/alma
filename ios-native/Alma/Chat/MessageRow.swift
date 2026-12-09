@@ -403,15 +403,20 @@ private struct UserRow: View {
                 ReplyMenuItem(thread: thread, message: message, text: parsed.plain)
                 if !parsed.plain.isEmpty { QuoteMenuItem { selecting = true } }
             }
-            if let thread, !generating, !message.isOptimistic {
-                Button {
-                    Haptics.selection()
-                    thread.beginEdit(message)
-                } label: { Label("Edit", systemImage: "pencil") }
-                Button {
-                    Haptics.impact(.light)
-                    Task { await thread.retry(afterUserMessageId: message.id) }
-                } label: { Label("Retry", systemImage: "arrow.clockwise") }
+            if let thread, !message.isOptimistic {
+                if !generating {
+                    Button {
+                        Haptics.selection()
+                        thread.beginEdit(message)
+                    } label: { Label("Edit", systemImage: "pencil") }
+                    Button {
+                        Haptics.impact(.light)
+                        Task { await thread.retry(afterUserMessageId: message.id) }
+                    } label: { Label("Retry", systemImage: "arrow.clockwise") }
+                }
+                // Branch copies the conversation up to here: a turn running
+                // (in Alma's own conversation, often a routine) doesn't stop
+                // it, as on desktop (Discord: Taichi94).
                 BranchMenuItem(thread: thread, message: message)
                 Divider()
             }
@@ -961,12 +966,15 @@ private struct AssistantRow: View {
                 ReplyMenuItem(thread: thread, message: message, text: message.plainText)
                 if !message.plainText.isEmpty { QuoteMenuItem { selecting = true } }
             }
-            if let thread, !generating {
-                Button {
-                    Haptics.impact(.light)
-                    Task { await thread.retry(assistantMessageId: message.id) }
-                } label: { Label("Retry", systemImage: "arrow.clockwise") }
-                BranchMenuItem(thread: thread, message: message)
+            if let thread, !generating || quotable {
+                if !generating {
+                    Button {
+                        Haptics.impact(.light)
+                        Task { await thread.retry(assistantMessageId: message.id) }
+                    } label: { Label("Retry", systemImage: "arrow.clockwise") }
+                }
+                // Not the reply being written: Branch, whatever is running.
+                if quotable { BranchMenuItem(thread: thread, message: message) }
                 if !workOnly { Divider() }
             }
             if !workOnly {

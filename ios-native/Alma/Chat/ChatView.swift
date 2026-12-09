@@ -1425,10 +1425,19 @@ struct ChatView: View {
             ZStack(alignment: .bottom) {
                 statusRow(inBand: false)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                // A long conversation takes seconds to copy (1,669 messages:
+                // 13 s): say it is on its way once the menu has closed
+                // (Discord: Taichi94).
+                if model.branching {
+                    BranchingCapsule()
+                        .padding(.bottom, 8)
+                        .transition(.opacity.combined(with: .scale(scale: 0.95)))
+                }
                 toEndButton(inBand: false)
                     .frame(maxWidth: .infinity, alignment: .trailing)
             }
             .readableColumn()
+            .animation(Motion.snappy, value: model.branching)
         }
         .onChange(of: agentInBrowser) { _, now in
             if now, !browserPIPArmed { withAnimation(Motion.snappy) { browserPIPArmed = true } }

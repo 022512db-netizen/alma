@@ -899,6 +899,8 @@ fun ChatView(
                 Modifier.align(Alignment.BottomStart).padding(bottom = bottomPad).padding(start = 16.dp, bottom = 8.dp),
             )
 
+            BranchingCapsule(model, Modifier.align(Alignment.BottomCenter).padding(bottom = bottomPad).padding(bottom = 8.dp))
+
             // The messages the reader sent, a tick each at the right edge;
             // not in Alma's own conversation.
             // A long thread is held a page at a time: the rail marks every

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -89,6 +90,28 @@ fun TurnStatusCapsules(model: ThreadModel, openSubagents: () -> Unit, modifier: 
                 Sym("person.2", IosFont.footnote.semibold, Theme.Text.primary)
                 T("$n", IosFont.footnote.semibold.copy(fontFeatureSettings = "tnum"), Theme.Text.primary)
             }
+        }
+    }
+}
+
+/** "Branching…" over the composer while a Branch is on its way: a long
+ *  conversation takes seconds to copy (1,669 messages: 13 s), and the menu
+ *  that started it has closed (Discord: Taichi94). Port of
+ *  BranchingCapsule in MessageRow.swift. */
+@Composable
+fun BranchingCapsule(model: ThreadModel, modifier: Modifier = Modifier) {
+    val still = LocalReduceMotion.current
+    val enter = if (still) fadeIn(Motion.snappy()) else scaleIn(Motion.snappy(), 0.95f) + fadeIn(Motion.snappy())
+    val exit = if (still) fadeOut(Motion.snappy()) else scaleOut(Motion.snappy(), 0.95f) + fadeOut(Motion.snappy())
+    AnimatedVisibility(model.branching, modifier, enter = enter, exit = exit) {
+        Row(
+            Modifier.height(36.dp).floatingChrome(CircleShape).padding(start = 11.dp, end = 13.dp)
+                .semantics(mergeDescendants = true) {},
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            androidx.compose.material3.CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = Theme.Text.secondary)
+            T("Branching…", IosFont.footnote.semibold, Theme.Text.primary)
         }
     }
 }

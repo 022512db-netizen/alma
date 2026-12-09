@@ -131,3 +131,19 @@ struct QueuedStrip: View {
         .padding(.top, 6)
     }
 }
+
+/// "Branching…" over the composer while a Branch is on its way.
+struct BranchingCapsule: View {
+    var body: some View {
+        HStack(spacing: 7) {
+            ProgressView().controlSize(.mini)
+            Text("Branching…").font(.footnote.weight(.semibold))
+        }
+        .padding(.leading, 11)
+        .padding(.trailing, 13)
+        .frame(height: 36)
+        .capsuleChrome()
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("branchingCapsule")
+    }
+}

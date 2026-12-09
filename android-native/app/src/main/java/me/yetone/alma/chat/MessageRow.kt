@@ -405,15 +405,20 @@ private fun UserRow(message: ChatMessage, generating: Boolean, turnFold: List<Tu
             })
             if (parsed.plain.isNotEmpty()) add(quoteMenuItem { selecting = true })
         }
-        if (thread != null && !generating && !message.isOptimistic) {
-            add(MenuItem("Edit", "pencil") {
-                Haptics.selection()
-                thread.beginEdit(message)
-            })
-            add(MenuItem("Retry", "arrow.clockwise") {
-                Haptics.impact(Haptics.Impact.Light)
-                scope.launch { thread.retryAfterUser(message.id) }
-            })
+        if (thread != null && !message.isOptimistic) {
+            if (!generating) {
+                add(MenuItem("Edit", "pencil") {
+                    Haptics.selection()
+                    thread.beginEdit(message)
+                })
+                add(MenuItem("Retry", "arrow.clockwise") {
+                    Haptics.impact(Haptics.Impact.Light)
+                    scope.launch { thread.retryAfterUser(message.id) }
+                })
+            }
+            // Branch copies the conversation up to here: a turn running (in
+            // Alma's own conversation, often a routine) doesn't stop it, as
+            // on desktop (Discord: Taichi94).
             add(MenuItem(if (thread.branching) "Branching…" else "Branch", "arrow.triangle.branch", enabled = !thread.branching) {
                 Haptics.selection()
                 thread.branch(message.id)
@@ -1090,12 +1095,13 @@ private fun AssistantRow(message: ChatMessage, streaming: Boolean, generating: B
             })
             if (message.plainText.isNotEmpty()) add(quoteMenuItem { selecting = true })
         }
-        if (thread != null && !generating) {
-            add(MenuItem("Retry", "arrow.clockwise") {
+        if (thread != null && (!generating || quotable)) {
+            if (!generating) add(MenuItem("Retry", "arrow.clockwise") {
                 Haptics.impact(Haptics.Impact.Light)
                 scope.launch { thread.retry(message.id) }
             })
-            if (!message.isOptimistic) add(MenuItem(if (thread.branching) "Branching…" else "Branch", "arrow.triangle.branch", enabled = !thread.branching) {
+            // Not the reply being written: Branch, whatever is running.
+            if (quotable) add(MenuItem(if (thread.branching) "Branching…" else "Branch", "arrow.triangle.branch", enabled = !thread.branching) {
                 Haptics.selection()
                 thread.branch(message.id)
             })
