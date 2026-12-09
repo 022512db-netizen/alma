@@ -58,14 +58,45 @@ func (st *provState) provFiltered(prov *api.ProvConfig) []provModel {
 			res = append(res, m)
 		}
 	}
+	snap := st.provSortSnap(prov.ID, seen, enabled)
 	sort.SliceStable(res, func(i, j int) bool {
 		a, b := provMID(res[i]), provMID(res[j])
-		if enabled[a] != enabled[b] {
-			return enabled[a]
+		if fa, fb := snap.at[a], snap.at[b]; fa != fb {
+			return fa
 		}
 		return provLocaleLess(a, b)
 	})
 	return res
+}
+
+// provSortAfresh drops the frozen order when the Providers page is
+// entered again, so enabled models lead the list as it opens.
+func (a *App) provSortAfresh(tab string) {
+	if tab == "providers" {
+		pageState[provState](&a.sw, "providers").sortAt = nil
+	}
+}
+
+// provSortSnap is which of a provider's models were enabled when its
+// card was opened, or when a model first showed (fetched, added by
+// hand); the order follows it until the card is opened again.
+type provSortSnap struct{ at map[string]bool }
+
+func (st *provState) provSortSnap(id string, ids, enabled map[string]bool) *provSortSnap {
+	if st.sortAt == nil {
+		st.sortAt = map[string]*provSortSnap{}
+	}
+	snap := st.sortAt[id]
+	if snap == nil {
+		snap = &provSortSnap{at: make(map[string]bool, len(ids))}
+		st.sortAt[id] = snap
+	}
+	for mid := range ids {
+		if _, ok := snap.at[mid]; !ok {
+			snap.at[mid] = enabled[mid]
+		}
+	}
+	return snap
 }
 
 // provCapsFor is the availableModelsWithCapabilities entry for an id.

@@ -227,6 +227,7 @@ func (a *App) openSettingsWindow() {
 		return // headless: SettingsView is driven by the tests
 	}
 	a.sw.opening = true
+	a.provSortAfresh(a.sw.tab) // a window opened again sorts enabled models first afresh
 	if a.rc.parent == nil {
 		a.c3LoginSync(true) // c3_login.go: the login item as the OS has it
 	}
@@ -684,6 +685,9 @@ func (a *App) settingsNavRow(c *ui.Context, p *theme.Palette, t settingsTab) {
 		}
 	})
 	if b.Clicked() {
+		if t.id != s.tab {
+			a.provSortAfresh(t.id) // settings_providers_models.go
+		}
 		s.tab = t.id
 		a.settingsTab = t.id
 	}

@@ -107,6 +107,11 @@ type provState struct {
 	drafts      map[string]*provDraft
 	updating    map[string]time.Time // optimistic writes in flight
 
+	// sortAt is each provider's models as they stood when it was opened:
+	// the list sorts enabled-first by that, not by each tick, so a model
+	// ticked or unticked stays under the pointer (Discord: Wakkana).
+	sortAt map[string]*provSortSnap
+
 	connecting string // plugin provider signing in
 	refreshing string // plugin provider refreshing quotas
 
@@ -564,6 +569,7 @@ func (a *App) settingsProviders(c *ui.Context, p *theme.Palette) {
 	if st.active != st.lastActive {
 		st.lastActive = st.active
 		st.modelSearch = "" // setSearchQuery('') on switch
+		st.sortAt = nil     // opened again: enabled ones sort first afresh
 	}
 	a.provAutoFillACP(st)
 
