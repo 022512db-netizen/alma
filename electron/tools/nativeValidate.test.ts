@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import { getErrorMessage } from '@ai-sdk/provider';
 import { asSchema, safeValidateTypes } from '@ai-sdk/provider-utils';
 import { zodSchema } from 'ai';
 import { describe, expect, it, vi } from 'vitest';
@@ -130,5 +131,25 @@ describe('native tool input validation fixture (Go native_validate.go)', () => {
             expect(r.success).toBe(true);
             if (r.success) expect(JSON.stringify(r.value)).toBe(JSON.stringify(c.output));
         }
+    });
+});
+
+// G165: for inputs zod refuses, Go writes the error text the model sees
+// (native_issues.go): getErrorMessage(cause), which is the issues as
+// JSON.stringify(issues, null, 2).
+const issuesFixture = JSON.parse(
+    readFileSync(path.join(__dirname, '../../server-go/internal/turns/testdata/native_issues.json'), 'utf8'),
+) as { cases: Array<{ tool: string; input: unknown; issues: unknown[] }> };
+
+describe('native tool input issues fixture (Go native_issues.go)', () => {
+    it('matches what zod answers for every case', async () => {
+        expect(issuesFixture.cases.length).toBeGreaterThan(1000);
+        const wrong: string[] = [];
+        for (const [i, c] of issuesFixture.cases.entries()) {
+            const r = await safeValidateTypes({ value: c.input, schema: tools[c.tool].inputSchema as never });
+            const cause = r.success ? 'accepted' : getErrorMessage(r.error.cause);
+            if (cause !== JSON.stringify(c.issues, null, 2)) wrong.push(`case ${i} ${c.tool}: ${cause}`);
+        }
+        expect(wrong.slice(0, 5)).toEqual([]);
     });
 });

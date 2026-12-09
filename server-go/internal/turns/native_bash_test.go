@@ -48,9 +48,9 @@ func TestNativeBashForeground(t *testing.T) {
 	if c, _ := o.Get("exitCode"); c != float64(3) {
 		t.Fatalf("exitCode %v", c)
 	}
-	// '>&2' has no write target, so Node's gate is asked. The streamed
-	// output reached Node; end ran.
-	if len(b.opsOf("gate")) != 1 || len(b.opsOf("end")) != 1 {
+	// '>&2' writes no file (HARMLESS_REDIRECT), so no gate is asked. The
+	// streamed output reached Node; end ran.
+	if len(b.opsOf("gate")) != 0 || len(b.opsOf("end")) != 1 {
 		t.Fatalf("ops %+v", b.ops)
 	}
 	var streamed strings.Builder

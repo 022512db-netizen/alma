@@ -6,7 +6,8 @@ package turns
 // Glob Go knows the schema and builds zod's output itself: the schema's keys
 // in its order, defaults filled, unknown keys stripped, coercedBoolean's
 // "true"/"false" turned into booleans. Anything zod would reject (or that Go
-// is unsure of) goes to Node, which produces the error text the model sees.
+// is unsure of) goes to native_issues.go, which writes zod's error text the
+// model sees, or to Node where Go is unsure of that.
 //
 // testdata/native_validate.json pins this against the real schemas: Go's
 // TestNativeValidate and electron/tools/nativeValidate.test.ts run the same
@@ -49,6 +50,7 @@ type nvField struct {
 	digits   bool // nvNumber: taskSchema's preprocess, a digits-only string read as a number
 	enum     []string
 	positive bool // .positive(); otherwise .nonnegative() for ints
+	atLeast1 bool // with positive: the schema says .min(1), which zod words differently
 	nonneg   bool // nvNumber's .min(0)
 	max      float64
 	item     []nvField // nvObjArray's element schema
@@ -91,17 +93,17 @@ var nativeSchemas = map[string][]nvField{
 	// edit.ts hashlineInputSchema (hashline mode's Edit).
 	"PresentationListDesigns": {
 		nvDef(nvStr("query"), ""),
-		nvDef(nvField{name: "limit", kind: nvInt, positive: true, max: 8}, float64(4)),
+		nvDef(nvField{name: "limit", kind: nvInt, positive: true, atLeast1: true, max: 8}, float64(4)),
 	},
 	"PresentationListLayouts": {
 		nvDef(nvStr("query"), ""),
 		nvOpt(nvField{name: "role", kind: nvString, enum: []string{"hero", "supporting", "data", "transition", "summary"}}),
 		nvDef(nvField{name: "layout", kind: nvString, enum: []string{"wide", "standard"}}, "wide"),
-		nvDef(nvField{name: "limit", kind: nvInt, positive: true, max: 10}, float64(6)),
+		nvDef(nvField{name: "limit", kind: nvInt, positive: true, atLeast1: true, max: 10}, float64(6)),
 	},
 	"PresentationListIcons": {
 		nvDef(nvStr("query"), ""),
-		nvDef(nvField{name: "limit", kind: nvInt, positive: true, max: 50}, float64(24)),
+		nvDef(nvField{name: "limit", kind: nvInt, positive: true, atLeast1: true, max: 50}, float64(24)),
 	},
 	"PresentationValidate": {
 		{name: "presentation_id", kind: nvUUID},

@@ -928,6 +928,30 @@ func TestRunToolInputInvalid(t *testing.T) {
 	}
 }
 
+// G165: a native tool's refused input gets zod's error text from Go;
+// Node's validator is never asked.
+func TestRunNativeToolInputInvalid(t *testing.T) {
+	l := &llm{script: []func(http.ResponseWriter, http.Flusher){
+		sse(chunk(`{"role":"assistant","tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"Read","arguments":"{}"}}]}`, ""),
+			chunk(`{}`, "tool_calls")),
+		sse(chunk(`{"role":"assistant","content":"sorry"}`, ""), chunk(`{}`, "stop")),
+	}}
+	b, th := newFakeBridge(), &fakeThreads{}
+	_, fin := startTurn(t, l, b, th, func(p map[string]any) {
+		p["tools"] = []any{map[string]any{"name": "Read", "type": "function", "native": map[string]any{"kind": "Read", "safetyMode": "exact"},
+			"inputSchema": map[string]any{"type": "object", "properties": map[string]any{"file_path": map[string]any{"type": "string"}}}}}
+	})
+	if fin.Outcome == nil {
+		t.Fatalf("finish = %+v", fin.Error)
+	}
+	if len(b.tools) != 0 || len(b.validates) != 0 {
+		t.Fatalf("tools = %+v, validates = %+v", b.tools, b.validates)
+	}
+	if len(l.bodies) != 2 || !strings.Contains(l.bodies[1], `Type validation failed`) || !strings.Contains(l.bodies[1], `Invalid input: expected string, received undefined`) {
+		t.Fatalf("second request = %v", l.bodies)
+	}
+}
+
 // A call to a near-miss tool name is repaired (toolCallRepair.ts) and runs.
 func TestRunToolNameRepaired(t *testing.T) {
 	l := &llm{script: []func(http.ResponseWriter, http.Flusher){

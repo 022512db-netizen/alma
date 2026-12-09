@@ -2511,6 +2511,10 @@ func (t *turn) tool(def nodebridge.TurnTool) *ai.Tool {
 			if out, ok := nativeValidate(nativeKind, v); ok {
 				return out, nil
 			}
+			// G165: zod's error text, written in Go where it is sure of it.
+			if cause, ok := nativeIssues(nativeKind, v); ok {
+				return nil, &provider.RenderedError{Message: cause, Rendered: cause}
+			}
 		}
 		if mcpZod != nil {
 			if out, ok := mcpZod.parse(v); ok {

@@ -339,7 +339,7 @@ func TestSubagentNativeTools(t *testing.T) {
 		return &llm{script: []func(http.ResponseWriter, http.Flusher){
 			sse(chunk(`{"role":"assistant","tool_calls":[{"index":0,"id":"call_r","type":"function","function":{"name":"Read","arguments":"{\"file_path\":\"a.txt\"}"}}]}`, ""),
 				chunk(`{}`, "tool_calls"), usageChunk),
-			sse(chunk(`{"role":"assistant","tool_calls":[{"index":0,"id":"call_b","type":"function","function":{"name":"Bash","arguments":"{\"command\":\"true\"}"}}]}`, ""),
+			sse(chunk(`{"role":"assistant","tool_calls":[{"index":0,"id":"call_b","type":"function","function":{"name":"Bash","arguments":"{\"command\":\"true\",\"description\":\"d\"}"}}]}`, ""),
 				chunk(`{}`, "tool_calls"), usageChunk),
 			sse(chunk(`{"role":"assistant","content":"ok"}`, ""), chunk(`{}`, "stop"), usageChunk),
 		}}
@@ -400,9 +400,9 @@ func TestSubagentNativeBash(t *testing.T) {
 	schema := map[string]any{"type": "object", "properties": map[string]any{"command": map[string]any{"type": "string"}}}
 	tools := []any{map[string]any{"name": "Bash", "description": "bash", "inputSchema": schema, "native": map[string]any{"kind": "Bash", "safetyMode": "exact"}}}
 	l := &llm{script: []func(http.ResponseWriter, http.Flusher){
-		sse(chunk(`{"role":"assistant","tool_calls":[{"index":0,"id":"call_b","type":"function","function":{"name":"Bash","arguments":"{\"command\":\"echo \\\"$ALMA_THREAD_ID/$ALMA_MESSAGE_ID/$ALMA_TOOL_CALL_ID\\\"\"}"}}]}`, ""),
+		sse(chunk(`{"role":"assistant","tool_calls":[{"index":0,"id":"call_b","type":"function","function":{"name":"Bash","arguments":"{\"command\":\"echo \\\"$ALMA_THREAD_ID/$ALMA_MESSAGE_ID/$ALMA_TOOL_CALL_ID\\\"\",\"description\":\"d\"}"}}]}`, ""),
 			chunk(`{}`, "tool_calls"), usageChunk),
-		sse(chunk(`{"role":"assistant","tool_calls":[{"index":0,"id":"call_d","type":"function","function":{"name":"Bash","arguments":"{\"command\":\"sudo touch x # DENY\"}"}}]}`, ""),
+		sse(chunk(`{"role":"assistant","tool_calls":[{"index":0,"id":"call_d","type":"function","function":{"name":"Bash","arguments":"{\"command\":\"sudo touch x # DENY\",\"description\":\"d\"}"}}]}`, ""),
 			chunk(`{}`, "tool_calls"), usageChunk),
 		sse(chunk(`{"role":"assistant","content":"ok"}`, ""), chunk(`{}`, "stop"), usageChunk),
 	}}

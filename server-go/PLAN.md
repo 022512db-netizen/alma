@@ -24394,3 +24394,21 @@ server whose token was about to run out woke Node at launch
 - Node, started with ALMA_GO_PIP=1, raises no presentation (showPreviewPip,
   noteComputerUseActivity). The G19b/G23 idle answers (group pip-idle,
   g23_pip.go) are gone. ALMA_GO_ROUTES=-pip leaves the stack to Node.
+
+## G165: zod's error text for a native tool's refused input, in Go
+
+- A native tool's input that Go's schema copy refused went to Node's
+  validator only to get the error text the model sees. `nativeIssues`
+  (turns/native_issues.go) now writes it: zod 4.3's issues in its key
+  order with the en locale's messages, as getErrorMessage renders them
+  (JSON.stringify(issues, null, 2)). This covers the per-check `continue`
+  and abort rules, length checks that run after a type failure, safe-int
+  and bound issues, enum values, URL/UUID formats, nested array paths and
+  Task's superRefine issue.
+- testdata/native_issues.json holds 1779 refused inputs, probed field by
+  field, with zod's issues. The Go test and electron/tools/nativeValidate.test.ts
+  both check every case.
+- Left to Node: values Go cannot be sure of. These are NaN or Infinity, a
+  Task handoff object, an object with a `length` key where a length check
+  runs, a URL string with a colon that Go's fetch-URL reader refuses, and
+  non-ASCII white space in Task's max_steps.
