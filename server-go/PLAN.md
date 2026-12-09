@@ -24729,3 +24729,17 @@ gets the PR's fields); else a new worktree workspace "<name> (<head>)" with
 the PR's fields, workspace_created, and the dependency setup. Windows, a gh
 that does not start before anything changed, a non-string head and a number
 past 2^1024 defer.
+
+## G191
+
+POST /api/dictation/polish in Go (internal/dictation, server.ts
+polishDictation over electron/dictationPolish.ts; the route group
+"dictation" is its kill switch). body.text trimmed and capped at 8000 UTF-16
+units, 400 'text is required' when empty; the tool model as
+getEffectiveToolModel picks it, 400 'No tool model configured…' when there is
+none or the provider is gone; generateText with the polish instructions and a
+45 s timeout ("The operation was aborted due to timeout" past it), its failure
+the 500. The answer loses a code fence and wrapping quotes the speaker did not
+start with, and falls back to the original when empty. A body express.json
+would read otherwise, a cap that splits a surrogate pair, plugin/ACP models
+and plugin auto-detection defer.

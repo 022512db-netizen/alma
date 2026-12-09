@@ -57,6 +57,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/dataexport"
 	"github.com/yetone/alma/server-go/internal/dataimport"
 	"github.com/yetone/alma/server-go/internal/datastorage"
+	"github.com/yetone/alma/server-go/internal/dictation"
 	"github.com/yetone/alma/server-go/internal/discord"
 	"github.com/yetone/alma/server-go/internal/discordbridge"
 	"github.com/yetone/alma/server-go/internal/email"
@@ -1155,6 +1156,7 @@ func New(cfg Config) *Server {
 	s.UsageMig = &usage.Migrator{DB: s.DB, ThreadSync: s.Bridge.ThreadSync} // B55
 	s.UsageMig.Register(r)
 	speechtext.Register(r) // B56
+	(&dictation.Service{DB: s.DB, Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}}}).Register(r) // G191
 	// B89: Read Aloud's files and the local-TTS setup in Go; the speech
 	// runtime's ops in Node.
 	(&tts.Service{Settings: s.Settings.Stored, Node: s.Bridge.Speech,
