@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
 // The gauge's "auto-compacts at" line is where compaction really fires:
@@ -22,6 +23,21 @@ func TestCvGaugeTrigger(t *testing.T) {
 	} {
 		if got := cvGaugeTrigger(c.th, c.u); got != c.want {
 			t.Errorf("cvGaugeTrigger(%d, %+v) = %d, want %d", c.th, c.u, got, c.want)
+		}
+	}
+}
+
+// The ring under half full is the full muted foreground on a track a third
+// as strong, in both themes: at muted-foreground/60 on a track a fifth of
+// that it went unseen (Discord: xiaoyumuxi).
+func TestCvGaugeRingIsVisible(t *testing.T) {
+	for _, p := range []*theme.Palette{theme.Light(), theme.Dark()} {
+		col := cvGaugeTier(p, 20)
+		if col != p.MutedForeground {
+			t.Errorf("dark=%v: ring %v, want muted foreground %v", p.Dark, col, p.MutedForeground)
+		}
+		if tr := cvGaugeTrack(col); float32(tr.A) < float32(col.A)*0.25 {
+			t.Errorf("dark=%v: track alpha %d of %d", p.Dark, tr.A, col.A)
 		}
 	}
 }

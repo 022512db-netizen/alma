@@ -25,7 +25,9 @@ type (
 )
 
 // cvGaugeTier is tierClass: red, orange and yellow -600 (-500 in dark)
-// past 90, 75 and 50 percent, else muted-foreground/60.
+// past 90, 75 and 50 percent, else muted-foreground. It was
+// muted-foreground/60, and with the track a fifth of that the ring under
+// half full went unseen beside the composer (Discord: xiaoyumuxi).
 func cvGaugeTier(p *theme.Palette, pct float64) ui.Color {
 	switch {
 	case pct >= 90 && p.Dark:
@@ -41,7 +43,12 @@ func cvGaugeTier(p *theme.Palette, pct float64) ui.Color {
 	case pct >= 50:
 		return ui.Hex("#ac9371")
 	}
-	return p.MutedForeground.Alpha(0.6)
+	return p.MutedForeground
+}
+
+// cvGaugeTrack is the ring's unfilled track: the tier colour, faint but there.
+func cvGaugeTrack(col ui.Color) ui.Color {
+	return col.Alpha(float32(col.A) / 255 * 0.3)
 }
 
 // cvGaugeThreshold is the auto-compact threshold, -1 when off. Absent

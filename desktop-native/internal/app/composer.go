@@ -668,7 +668,7 @@ func (a *App) contextGauge(c *ui.Context, p *theme.Palette) {
 	b.Children(func() {
 		ui.Box(c).Size(14, 14).Draw(func(pt *ui.Painter, r ui.Rect) {
 			cx, cy := r.X+r.W/2, r.Y+r.H/2
-			ring(pt, cx, cy, 5, 0, 360, col.Alpha(float32(col.A)/255*0.18))
+			ring(pt, cx, cy, 5, 0, 360, cvGaugeTrack(col))
 			if pct > 0 {
 				ring(pt, cx, cy, 5, 0, float32(math.Min(pct, 100))*3.6, col)
 			}
