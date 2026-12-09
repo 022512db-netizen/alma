@@ -1,0 +1,1160 @@
+{
+ "cases": [
+  {
+   "name": "workspaces and tabs made with Herdr.app closed",
+   "layout": {
+    "value": {
+     "spaces": [
+      {
+       "id": "sp1",
+       "folder": "/w",
+       "name": "one",
+       "tabs": []
+      }
+     ]
+    },
+    "version": 3
+   },
+   "terminals": [],
+   "steps": [
+    {
+     "call": [
+      "workspace.create",
+      {
+       "cwd": "/proj",
+       "label": "proj"
+      }
+     ]
+    },
+    {
+     "call": [
+      "tab.create",
+      {
+       "workspace_id": "hc:sp1"
+      }
+     ]
+    },
+    {
+     "call": [
+      "tab.create",
+      {
+       "workspace_id": "hc:sp1",
+       "cwd": "/other"
+      }
+     ]
+    },
+    {
+     "call": [
+      "tab.create",
+      {
+       "workspace_id": "sp1",
+       "cwd": ""
+      }
+     ]
+    },
+    {
+     "call": [
+      "workspace.create",
+      {}
+     ]
+    },
+    {
+     "call": [
+      "workspace.create",
+      {
+       "cwd": 5,
+       "label": 7
+      }
+     ]
+    },
+    {
+     "call": [
+      "tab.create",
+      {
+       "workspace_id": "hc:nope"
+      }
+     ]
+    },
+    {
+     "call": [
+      "tab.create",
+      {
+       "workspace_id": "hc:sp1"
+      }
+     ],
+     "failRun": [
+      "local"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Herdr.app open keeps its own tabs",
+   "app": true,
+   "layout": {
+    "value": {
+     "spaces": [
+      {
+       "id": "sp1",
+       "folder": null,
+       "name": "one",
+       "tabs": []
+      }
+     ]
+    },
+    "version": 1
+   },
+   "terminals": [],
+   "steps": [
+    {
+     "call": [
+      "tab.create",
+      {
+       "workspace_id": "hc:sp1"
+      }
+     ]
+    },
+    {
+     "call": [
+      "workspace.create",
+      {
+       "cwd": "/x",
+       "label": "x"
+      }
+     ]
+    },
+    {
+     "call": [
+      "workspace.create",
+      {
+       "cwd": "/y"
+      }
+     ],
+     "app": false
+    }
+   ]
+  },
+  {
+   "name": "no layout doc yet",
+   "layout": null,
+   "terminals": [],
+   "steps": [
+    {
+     "call": [
+      "workspace.create",
+      {
+       "cwd": "/a",
+       "label": "a"
+      }
+     ]
+    },
+    {
+     "call": [
+      "tab.create",
+      {
+       "workspace_id": "hc:sp01010101010101010101010101010101"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "renames and moves",
+   "layout": {
+    "value": {
+     "spaces": [
+      {
+       "id": "sp1",
+       "folder": "/1",
+       "name": "a",
+       "tabs": [
+        {
+         "id": "tb1",
+         "name": "TB1",
+         "root": {
+          "id": "tb1",
+          "type": "row",
+          "children": [
+           {
+            "id": "ptb10",
+            "type": "block",
+            "content": {
+             "terminal": "t1"
+            }
+           }
+          ]
+         }
+        },
+        {
+         "id": "tb2",
+         "name": "TB2",
+         "root": {
+          "id": "tb2",
+          "type": "row",
+          "children": [
+           {
+            "id": "ptb20",
+            "type": "block",
+            "content": {
+             "terminal": "t2"
+            }
+           },
+           {
+            "id": "ptb21",
+            "type": "block",
+            "content": {
+             "terminal": "t3"
+            }
+           }
+          ]
+         }
+        },
+        {
+         "id": "tb3",
+         "name": "TB3",
+         "root": {
+          "id": "tb3",
+          "type": "row",
+          "children": []
+         }
+        }
+       ]
+      },
+      {
+       "id": "sp2",
+       "folder": "/2",
+       "name": "b",
+       "tabs": [
+        {
+         "id": "tb4",
+         "name": "TB4",
+         "root": {
+          "id": "tb4",
+          "type": "row",
+          "children": [
+           {
+            "id": "ptb40",
+            "type": "block",
+            "content": {
+             "terminal": "t4"
+            }
+           }
+          ]
+         }
+        }
+       ]
+      },
+      {
+       "id": "sp3",
+       "folder": "/3",
+       "name": "c"
+      }
+     ]
+    },
+    "version": 10
+   },
+   "terminals": [],
+   "steps": [
+    {
+     "call": [
+      "tab.rename",
+      {
+       "tab_id": "hc:tb2",
+       "label": "Two"
+      }
+     ]
+    },
+    {
+     "call": [
+      "tab.rename",
+      {
+       "tab_id": "hc:tb2"
+      }
+     ]
+    },
+    {
+     "call": [
+      "workspace.rename",
+      {
+       "workspace_id": "hc:sp2",
+       "label": 5
+      }
+     ]
+    },
+    {
+     "call": [
+      "tab.move",
+      {
+       "tab_id": "hc:tb1",
+       "insert_index": 3
+      }
+     ]
+    },
+    {
+     "call": [
+      "tab.move",
+      {
+       "tab_id": "hc:tb3",
+       "insert_index": "0"
+      }
+     ]
+    },
+    {
+     "call": [
+      "tab.move",
+      {
+       "tab_id": "hc:tb2",
+       "insert_index": 1.7
+      }
+     ]
+    },
+    {
+     "call": [
+      "tab.move",
+      {
+       "tab_id": "hc:tb4",
+       "insert_index": "x"
+      }
+     ]
+    },
+    {
+     "call": [
+      "workspace.move",
+      {
+       "workspace_id": "hc:sp3",
+       "insert_index": 0
+      }
+     ]
+    },
+    {
+     "call": [
+      "workspace.move",
+      {
+       "workspace_id": "hc:sp3",
+       "insert_index": 9
+      }
+     ]
+    },
+    {
+     "call": [
+      "workspace.move",
+      {
+       "workspace_id": "sp1",
+       "insert_index": 1
+      }
+     ]
+    },
+    {
+     "call": [
+      "tab.rename",
+      {
+       "tab_id": "hc:missing",
+       "label": "x"
+      }
+     ]
+    },
+    {
+     "call": [
+      "workspace.rename",
+      {
+       "workspace_id": "hc:missing",
+       "label": "x"
+      }
+     ]
+    },
+    {
+     "call": [
+      "tab.rename",
+      {
+       "tab_id": "hc:tb1",
+       "label": "retried"
+      }
+     ],
+     "conflicts": 2
+    },
+    {
+     "call": [
+      "tab.rename",
+      {
+       "tab_id": "hc:tb1",
+       "label": "given up"
+      }
+     ],
+     "conflicts": 6
+    },
+    {
+     "call": [
+      "tab.rename",
+      {
+       "tab_id": "hc:tb1",
+       "label": "refused"
+      }
+     ],
+     "docFail": [
+      "denied",
+      "not yours"
+     ]
+    },
+    {
+     "call": [
+      "tab.rename",
+      {
+       "tab_id": "hc:tb1",
+       "label": "plain"
+      }
+     ],
+     "docFail": [
+      "",
+      "version mismatch"
+     ]
+    },
+    {
+     "call": [
+      "tab.rename",
+      {
+       "tab_id": "hc:tb1",
+       "label": "gone"
+      }
+     ],
+     "docError": [
+      "not_found",
+      "no doc"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "tabs and workspaces closed",
+   "layout": {
+    "value": {
+     "spaces": [
+      {
+       "id": "sp1",
+       "folder": "/1",
+       "name": "a",
+       "tabs": [
+        {
+         "id": "tb1",
+         "name": "TB1",
+         "root": {
+          "id": "tb1",
+          "type": "row",
+          "children": [
+           {
+            "id": "ptb10",
+            "type": "block",
+            "content": {
+             "terminal": "t1"
+            }
+           },
+           {
+            "id": "ptb11",
+            "type": "block",
+            "content": {
+             "terminal": "t2"
+            }
+           }
+          ]
+         }
+        }
+       ]
+      },
+      {
+       "id": "sp2",
+       "folder": "/2",
+       "name": "b",
+       "tabs": [
+        {
+         "id": "tb2",
+         "name": "TB2",
+         "root": {
+          "id": "tb2",
+          "type": "row",
+          "children": [
+           {
+            "id": "ptb20",
+            "type": "block",
+            "content": {
+             "terminal": "t3"
+            }
+           }
+          ]
+         }
+        },
+        {
+         "id": "tb3",
+         "name": "TB3",
+         "root": {
+          "id": "tb3",
+          "type": "row",
+          "children": [
+           {
+            "id": "ptb30",
+            "type": "block",
+            "content": {
+             "terminal": "t4"
+            }
+           }
+          ]
+         }
+        }
+       ]
+      },
+      {
+       "id": "sp3",
+       "folder": "/3",
+       "name": "c",
+       "tabs": [
+        {
+         "id": "tb5",
+         "name": "TB5",
+         "root": {
+          "id": "tb5",
+          "type": "row",
+          "children": [
+           {
+            "id": "ptb50",
+            "type": "block",
+            "content": {
+             "terminal": "t9"
+            }
+           }
+          ]
+         }
+        }
+       ]
+      }
+     ]
+    },
+    "version": 1
+   },
+   "terminals": [
+    {
+     "address": "t1",
+     "state": "live"
+    },
+    {
+     "address": "t2",
+     "state": "live"
+    },
+    {
+     "address": "t3",
+     "state": "live"
+    },
+    {
+     "address": "t4",
+     "state": "live"
+    },
+    {
+     "address": "t5",
+     "state": "live",
+     "labels": {
+      "herdr.space": "sp2"
+     }
+    },
+    {
+     "address": "t6",
+     "state": "exited",
+     "labels": {
+      "herdr.space": "sp2"
+     }
+    },
+    {
+     "address": "t7",
+     "state": "live"
+    },
+    {
+     "address": "t8",
+     "state": "live",
+     "labels": {
+      "herdr.space": "spx",
+      "herdr.tab": "lab"
+     }
+    },
+    {
+     "address": "t10",
+     "state": "live",
+     "labels": {
+      "herdr.space": "spy",
+      "herdr.tab": "lab2"
+     },
+     "cwd": "/y"
+    },
+    {
+     "address": "t11",
+     "state": "live",
+     "labels": {
+      "herdr.tab": "lab3"
+     }
+    },
+    {
+     "address": "t12",
+     "state": "live",
+     "labels": {
+      "herdr.tab": "new-t7"
+     }
+    }
+   ],
+   "steps": [
+    {
+     "call": [
+      "tab.close",
+      {
+       "tab_id": "hc:tb1"
+      }
+     ]
+    },
+    {
+     "call": [
+      "workspace.close",
+      {
+       "workspace_id": "hc:sp2"
+      }
+     ]
+    },
+    {
+     "call": [
+      "tab.close",
+      {
+       "tab_id": "hc:new-t7"
+      }
+     ]
+    },
+    {
+     "call": [
+      "tab.close",
+      {
+       "tab_id": "hc:new-t12"
+      }
+     ]
+    },
+    {
+     "call": [
+      "tab.close",
+      {
+       "tab_id": "hc:lab2"
+      }
+     ]
+    },
+    {
+     "call": [
+      "tab.close",
+      {
+       "tab_id": "hc:lab3"
+      }
+     ]
+    },
+    {
+     "call": [
+      "tab.close",
+      {
+       "tab_id": "hc:tb5"
+      }
+     ],
+     "app": true
+    },
+    {
+     "call": [
+      "workspace.close",
+      {
+       "workspace_id": "hc:spx"
+      }
+     ],
+     "app": false
+    },
+    {
+     "call": [
+      "workspace.close",
+      {
+       "workspace_id": "hc:nope"
+      }
+     ]
+    },
+    {
+     "call": [
+      "tab.close",
+      {
+       "tab_id": "hc:nope"
+      }
+     ]
+    },
+    {
+     "call": [
+      "workspace.close",
+      {
+       "workspace_id": "hc:spq"
+      }
+     ],
+     "listError": "hc gone"
+    }
+   ]
+  },
+  {
+   "name": "spaces only terminals name, on other machines",
+   "layout": {
+    "value": {
+     "spaces": []
+    },
+    "version": 2
+   },
+   "terminals": [
+    {
+     "address": "wsl-ubuntu/t1",
+     "state": "live",
+     "labels": {
+      "herdr.space": "spw"
+     },
+     "cwd": "/home/u/app"
+    },
+    {
+     "address": "box/t2",
+     "state": "live",
+     "labels": {
+      "herdr.space": "sps"
+     },
+     "foreground": {
+      "pid": 9,
+      "cwd": "/srv"
+     }
+    },
+    {
+     "address": "box/t3",
+     "state": "live",
+     "labels": {
+      "herdr.space": "spn"
+     }
+    },
+    {
+     "address": "t4",
+     "state": "live",
+     "labels": {
+      "herdr.space": "spl"
+     },
+     "cwd": "/local"
+    }
+   ],
+   "machines": [
+    {
+     "name": "wsl-ubuntu",
+     "target": "wsl.exe -d Ubuntu -e sh -c"
+    },
+    {
+     "name": "box",
+     "target": "ssh box"
+    }
+   ],
+   "steps": [
+    {
+     "call": [
+      "tab.create",
+      {
+       "workspace_id": "hc:spw"
+      }
+     ]
+    },
+    {
+     "call": [
+      "tab.create",
+      {
+       "workspace_id": "hc:sps"
+      }
+     ]
+    },
+    {
+     "call": [
+      "tab.create",
+      {
+       "workspace_id": "hc:sps",
+       "cwd": "~/x"
+      }
+     ]
+    },
+    {
+     "call": [
+      "tab.create",
+      {
+       "workspace_id": "hc:sps",
+       "cwd": "rel"
+      }
+     ]
+    },
+    {
+     "call": [
+      "tab.create",
+      {
+       "workspace_id": "hc:spn",
+       "cwd": "rel"
+      }
+     ]
+    },
+    {
+     "call": [
+      "tab.create",
+      {
+       "workspace_id": "hc:spl"
+      }
+     ]
+    },
+    {
+     "call": [
+      "tab.create",
+      {
+       "workspace_id": "hc:spw"
+      }
+     ],
+     "machines": "throw"
+    },
+    {
+     "call": [
+      "workspace.rename",
+      {
+       "workspace_id": "hc:spw",
+       "label": "w"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Windows: a WSL folder opens on the distro",
+   "windows": true,
+   "layout": {
+    "value": {
+     "spaces": [
+      {
+       "id": "sp1",
+       "folder": "\\\\wsl.localhost\\Ubuntu\\home\\u",
+       "name": "w",
+       "tabs": []
+      },
+      {
+       "id": "sp2",
+       "folder": "//wsl$/Debian-12/srv//app/",
+       "name": "d",
+       "tabs": []
+      },
+      {
+       "id": "sp3",
+       "folder": "\\\\wsl$\\Bad Name\\x",
+       "name": "b",
+       "tabs": []
+      },
+      {
+       "id": "sp4",
+       "folder": "C:\\Users\\u",
+       "name": "c",
+       "tabs": []
+      }
+     ]
+    },
+    "version": 1
+   },
+   "terminals": [],
+   "machines": [],
+   "addMachine": true,
+   "steps": [
+    {
+     "call": [
+      "tab.create",
+      {
+       "workspace_id": "hc:sp1"
+      }
+     ],
+     "now": 1000
+    },
+    {
+     "call": [
+      "tab.create",
+      {
+       "workspace_id": "hc:sp1"
+      }
+     ],
+     "now": 2000
+    },
+    {
+     "call": [
+      "tab.create",
+      {
+       "workspace_id": "hc:sp1"
+      }
+     ],
+     "now": 3000,
+     "failRun": [
+      "wsl-ubuntu"
+     ]
+    },
+    {
+     "call": [
+      "tab.create",
+      {
+       "workspace_id": "hc:sp1"
+      }
+     ],
+     "now": 4000
+    },
+    {
+     "call": [
+      "tab.create",
+      {
+       "workspace_id": "hc:sp2"
+      }
+     ],
+     "now": 5000,
+     "addMachine": false
+    },
+    {
+     "call": [
+      "tab.create",
+      {
+       "workspace_id": "hc:sp2"
+      }
+     ],
+     "now": 6000
+    },
+    {
+     "call": [
+      "tab.create",
+      {
+       "workspace_id": "hc:sp2"
+      }
+     ],
+     "now": 70000,
+     "addMachine": true
+    },
+    {
+     "call": [
+      "tab.create",
+      {
+       "workspace_id": "hc:sp3"
+      }
+     ],
+     "now": 71000
+    },
+    {
+     "call": [
+      "tab.create",
+      {
+       "workspace_id": "hc:sp4"
+      }
+     ],
+     "now": 72000
+    },
+    {
+     "call": [
+      "tab.create",
+      {
+       "workspace_id": "hc:sp1",
+       "cwd": "\\\\wsl.localhost\\Ubuntu"
+      }
+     ],
+     "now": 73000
+    }
+   ]
+  },
+  {
+   "name": "panes looked at, and the words for gone ones",
+   "layout": {
+    "value": {
+     "spaces": []
+    },
+    "version": 1
+   },
+   "terminals": [
+    {
+     "address": "t1",
+     "state": "live",
+     "cols": 100,
+     "rows": 30,
+     "cwd": "/a",
+     "foreground": {
+      "pid": 0,
+      "cwd": "/b"
+     }
+    },
+    {
+     "address": "t2",
+     "state": "exited"
+    },
+    {
+     "address": "t3",
+     "cwd": "/c"
+    },
+    {
+     "address": "t4",
+     "state": "live",
+     "argv": [
+      "zsh"
+     ],
+     "pid": 40,
+     "foreground": {
+      "pid": 50,
+      "argv": [
+       "claude"
+      ],
+      "cwd": "/d"
+     }
+    },
+    {
+     "address": "t5",
+     "state": "live",
+     "labels": {
+      "herdr.agent": "codex"
+     },
+     "cwd": "/e"
+    },
+    {
+     "address": "box/t6",
+     "state": "live",
+     "foreground": {
+      "pid": 7,
+      "argv": [
+       "vim"
+      ],
+      "cwd": ""
+     },
+     "cwd": ""
+    }
+   ],
+   "getErrors": {
+    "t9": [
+     "not_found",
+     "no such thing"
+    ],
+    "t8": [
+     "busy",
+     "terminal busy"
+    ]
+   },
+   "steps": [
+    {
+     "call": [
+      "ping",
+      {}
+     ]
+    },
+    {
+     "call": [
+      "pane.layout",
+      {
+       "pane_id": "hc:t1"
+      }
+     ]
+    },
+    {
+     "call": [
+      "pane.layout",
+      {
+       "pane_id": "hc:t3"
+      }
+     ]
+    },
+    {
+     "call": [
+      "pane.layout",
+      {}
+     ]
+    },
+    {
+     "call": [
+      "pane.get",
+      {
+       "pane_id": "hc:t1"
+      }
+     ]
+    },
+    {
+     "call": [
+      "pane.get",
+      {
+       "pane_id": "hc:t2"
+      }
+     ]
+    },
+    {
+     "call": [
+      "pane.get",
+      {
+       "pane_id": "hc:t3"
+      }
+     ]
+    },
+    {
+     "call": [
+      "pane.get",
+      {
+       "pane_id": "hc:t4"
+      }
+     ]
+    },
+    {
+     "call": [
+      "pane.get",
+      {
+       "pane_id": "hc:t5"
+      }
+     ]
+    },
+    {
+     "call": [
+      "pane.get",
+      {
+       "pane_id": "hc:box/t6"
+      }
+     ]
+    },
+    {
+     "call": [
+      "pane.get",
+      {
+       "pane_id": "hc:gone"
+      }
+     ]
+    },
+    {
+     "call": [
+      "pane.get",
+      {
+       "pane_id": "hc:t9"
+      }
+     ]
+    },
+    {
+     "call": [
+      "pane.get",
+      {
+       "pane_id": "hc:t8"
+      }
+     ]
+    },
+    {
+     "call": [
+      "pane.layout",
+      {
+       "pane_id": 3
+      }
+     ]
+    },
+    {
+     "call": [
+      "pane.zoom",
+      {
+       "pane_id": "hc:t1"
+      }
+     ]
+    },
+    {
+     "call": [
+      "tab.rename",
+      {
+       "tab_id": "hc:x"
+      }
+     ],
+     "listErrorCode": [
+      "not_found",
+      "terminal list gone"
+     ]
+    }
+   ]
+  }
+ ]
+}

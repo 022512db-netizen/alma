@@ -72,7 +72,7 @@ func (c *csrcClient) log(v ...any) {
 }
 
 func (c *csrcClient) Call(method string, params any, _ time.Duration) (any, error) {
-	p, _ := params.(map[string]any)
+	p := paramMap(params)
 	step := c.step()
 	switch method {
 	case "terminal.list":
@@ -115,6 +115,20 @@ func (c *csrcClient) Call(method string, params any, _ time.Duration) (any, erro
 	}
 	c.log("unexpected", method)
 	return nil, errors.New("unexpected " + method)
+}
+
+// paramMap is a call's params, given as a map or an object.
+func paramMap(params any) map[string]any {
+	if m, ok := params.(map[string]any); ok {
+		return m
+	}
+	m := map[string]any{}
+	if o := objOf(params); o != nil {
+		for _, k := range o.Keys() {
+			m[k] = o.Val(k)
+		}
+	}
+	return m
 }
 
 func csrcRun(t *testing.T, dir string, c any) any {

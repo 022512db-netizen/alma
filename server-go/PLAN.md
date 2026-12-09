@@ -22938,3 +22938,29 @@ through HerdrCoreSource.snapshot with a fake hc, Codex finder, other
 machine, process list and clock: layout, seen and hello caching; an
 unreadable machine and its transcript; terminal.list failing; Windows
 Codexes); a mirror check against core-source.ts.
+
+## G78: herdr-core calls on layouts, tabs and workspaces in Go (herdr)
+
+core-source.ts's `call` / `callCore`, the half that shapes Herdr.app's
+layout, in `internal/herdr/corecall.go` (`CoreSource.Call`): `ping`,
+`pane.layout`, `pane.get`, `tab.create`, `workspace.create`, `tab.rename`,
+`workspace.rename`, `tab.move`, `workspace.move`, `tab.close` and
+`workspace.close`. Layout edits go through `doc.set` on `herdr-app` with
+the version read, again up to 5 times on a version/conflict/stale answer;
+same-named workspaces fold. A workspace or tab not in the layout is found
+by its terminals' `herdr.space` / `herdr.tab` labels (`new-<address>` for a
+lone terminal). A new shell opens on the workspace's machine (`ssh` cwd,
+`~` and absolute paths kept), on Windows a `\\wsl.localhost\<distro>` or
+`//wsl$/` folder opens on that distro through a `machine.add`ed
+`wsl-<distro>` machine (found once, a failure forgets it), and with
+Herdr.app closed the new tab goes into the layout too; closing kills and
+removes every terminal, then tidies the layout when the app is closed.
+hc's `not_found` for a terminal answers `pane_not_found`; the reading and
+typing methods (`pane.read`, `pane.send_*`, `agent.*`) answer
+`method_not_found` until G79. Fixed: `terminal.label`'s labels went out as
+`{}` (a jsonx object in a map).
+Checks: `TestCoreCallGolden` against corecall.golden.test.ts (8 cases run
+through HerdrCoreSource.call with a stateful fake hc: Herdr.app open and
+closed, no layout doc, renames and moves, conflict retries, closes,
+labeled-only workspaces and tabs, other machines, Windows WSL folders,
+panes looked at, unknown methods); a mirror check against core-source.ts.

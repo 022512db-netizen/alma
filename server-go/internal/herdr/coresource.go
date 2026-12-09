@@ -58,6 +58,10 @@ type CoreSourceOptions struct {
 	Alive func(pid float64) bool
 	// Now is Date.now(); nil: the clock.
 	Now func() float64
+	// Hex is hex(), the ids of new workspaces and tabs; nil: random.
+	Hex func() string
+	// AppRunning is whether Herdr.app is open; nil: its socket answers.
+	AppRunning func() bool
 }
 
 // CoreSource is HerdrCoreSource.
@@ -80,6 +84,8 @@ type CoreSource struct {
 	// localTerminals: this machine's terminals in the last snapshot.
 	localTerminals []*jsonx.Object
 	features       *coreFeatures
+	// wslMachines: hc's machine for each WSL distro, by distro.
+	wslMachines map[string]*wslMachineEntry
 }
 
 type coreFeatures struct {
@@ -109,7 +115,7 @@ func NewCoreSource(client CoreCaller, opts CoreSourceOptions) *CoreSource {
 	}
 	label := func(address string, labels *jsonx.Object) {
 		s.async(func() {
-			_, _ = s.client.Call("terminal.label", map[string]any{"terminal": address, "labels": labels}, 3*time.Second)
+			_, _ = s.client.Call("terminal.label", obj("terminal", address, "labels", labels), 3*time.Second)
 		})
 	}
 	var askDirs func()
