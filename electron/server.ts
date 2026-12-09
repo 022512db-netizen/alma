@@ -320,6 +320,7 @@ import { AcpAgentSpawnError, acpErrorMessage, acpStartupFailureText, acpStreamEr
 import { claudeCodeExecutableOverrides } from './acp-claude-executable';
 import { disposeAcpProvider } from './acp-dispose';
 import { resolvePresentationRenderer } from './presentations/rendererInstall';
+import { autoStreamIdleTimeoutMs } from './stream-idle-timeout';
 import { renderPresentationPreview } from './presentations/preview';
 
 /**
@@ -19424,13 +19425,12 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         const isImageGenModel = !!modelId && (modelId.includes('nano-banana') || IMAGEN_MODEL_NAME_RE.test(modelId));
         const thread = databaseService.getThreadById(turn.threadId);
         const isCronJob = thread ? isCronThread(thread) : false;
-        const autoStreamTimeout = isCronJob
-            ? STREAM_INACTIVITY_TIMEOUT_MS * 5
-            : isImageGenModel
-              ? STREAM_INACTIVITY_TIMEOUT_MS * 3
-              : prepared.modelSupportsReasoning
-                ? STREAM_INACTIVITY_TIMEOUT_MS * 4
-                : STREAM_INACTIVITY_TIMEOUT_MS;
+        const autoStreamTimeout = autoStreamIdleTimeoutMs(STREAM_INACTIVITY_TIMEOUT_MS, {
+            cron: isCronJob,
+            imageGen: isImageGenModel,
+            reasoning: prepared.modelSupportsReasoning,
+            acp: prepared.provider?.type === 'acp',
+        });
         const userIdleTimeout = getNetworkSettings().streamIdleTimeout;
         const streamTimeoutMs =
             userIdleTimeout > 0 ? (isCronJob || isImageGenModel ? Math.max(userIdleTimeout, autoStreamTimeout) : userIdleTimeout) : autoStreamTimeout;
@@ -31418,13 +31418,13 @@ ${memoryList}`;
             // legitimate turns ("inactivity_timeout, 0 steps/0 tokens at 60-150s",
             // or an abort mid-turn after dozens of tool calls when one step's
             // thinking ran long). 4x for them.
-            const autoStreamTimeout = isCronJob
-                ? STREAM_INACTIVITY_TIMEOUT_MS * 5
-                : isImageGenModel
-                  ? STREAM_INACTIVITY_TIMEOUT_MS * 3
-                  : modelSupportsReasoning
-                    ? STREAM_INACTIVITY_TIMEOUT_MS * 4
-                    : STREAM_INACTIVITY_TIMEOUT_MS; // 300s cron, 180s image gen, 240s reasoning, 60s text
+            // 300s cron, 180s image gen, 240s reasoning or an ACP agent, 60s text
+            const autoStreamTimeout = autoStreamIdleTimeoutMs(STREAM_INACTIVITY_TIMEOUT_MS, {
+                cron: isCronJob,
+                imageGen: isImageGenModel,
+                reasoning: modelSupportsReasoning,
+                acp: provider?.type === 'acp',
+            });
             // Settings → Network → "Stream idle timeout" overrides the
             // tiers when set (0 = auto). The tiers guess from the model
             // id; a user on a slow self-hosted or gateway'd model knows

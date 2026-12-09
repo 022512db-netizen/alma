@@ -42,6 +42,9 @@ type StreamInputs struct {
 	Cron bool
 	// Reasoning is prepareTurnRequest's modelSupportsReasoning.
 	Reasoning bool
+	// ACP: the provider is an ACP agent, which thinks in silence too
+	// (stream-idle-timeout.ts autoStreamIdleTimeoutMs; Discord: oneideals).
+	ACP bool
 	// IdleTimeout is getNetworkSettings().streamIdleTimeout (StreamIdleTimeout).
 	IdleTimeout float64
 	// OverflowDir is overflowStore.ts OVERFLOW_DIR.
@@ -107,7 +110,7 @@ func BuildStream(in StreamInputs) *jsonx.Object {
 		auto *= 5
 	case img:
 		auto *= 3
-	case in.Reasoning:
+	case in.Reasoning || in.ACP:
 		auto *= 4
 	}
 	streamTimeout := auto
