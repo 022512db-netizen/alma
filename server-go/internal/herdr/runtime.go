@@ -82,6 +82,9 @@ type RuntimeOptions struct {
 	// SummarizeTurn is options.summarizeTurn, the tool model naming turns
 	// (nil: none, and no tab is named).
 	SummarizeTurn TurnSummarizer
+	// Setup is Herdr Core's setup, which a move into it installs or starts
+	// (nil: the real one where there is Herdr Core and no Session).
+	Setup MigrationSetup
 
 	// Items, ReadScreen and SendRetry are a followed chat's transcript, its
 	// screen and its "继续" (TaskFollowOptions); ReadScreen also reads what
@@ -128,12 +131,21 @@ type Runtime struct {
 	// names the panes' turns with them.
 	TurnTitles *TurnTitles
 	Turns      *TurnNamer
+	// Setup is Herdr Core's setup (nil without Herdr Core); Migration
+	// moves the old herdr's chats into it.
+	Setup     MigrationSetup
+	Migration *Migration
 
 	o             RuntimeOptions
+	sharedDir     string
 	hasCore       bool
 	codex         *herdrtranscript.CodexSessionFinder
 	phoneSeenFile string
 	phoneSeen     atomic.Bool
+
+	// restarting is the panes held while their agent restarts or moves.
+	holdMu     sync.Mutex
+	restarting map[string]bool
 
 	mu      sync.Mutex
 	leave   func()
@@ -213,6 +225,7 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 		if shared == "" {
 			shared = HerdrSharedDir(r.o.Home)
 		}
+		r.sharedDir = shared
 		r.Sleep = NewHerdrSleep(filepath.Join(shared, "sleeping.json"), []string{filepath.Join(o.DataDir, "sleeping.json")})
 	} else {
 		r.Sleep = NewHerdrSleep("", nil)
@@ -350,7 +363,17 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 		Now:                 r.o.Now,
 		After:               func(ms float64, f func()) { r.o.After(ms, f) },
 	})
-	parts := HubListenerParts{Use: r.Use, Status: r.Status, Turns: r.Turns, PhoneAlerts: r.PhoneAlerts, Activity: r.Activity, Namers: r.Namers, Sources: r.Sources, Now: r.o.Now}
+	r.Setup = o.Setup
+	if r.Setup == nil && r.CoreSource != nil && o.Session == "" {
+		r.Setup = NewCoreSetup(CoreSetupOptions{Home: r.o.Home, OnChange: func() {
+			r.Hub.Announce()
+			if r.Migration != nil {
+				r.Migration.Announce()
+			}
+		}})
+	}
+	r.Migration = r.newMigration()
+	parts := HubListenerParts{Migration: r.Migration, Use: r.Use, Status: r.Status, Turns: r.Turns, PhoneAlerts: r.PhoneAlerts, Activity: r.Activity, Namers: r.Namers, Sources: r.Sources, Now: r.o.Now}
 	r.Listener = NewHubListener(parts.Handle)
 	return r
 }
@@ -451,6 +474,14 @@ func (r *Runtime) Start() {
 	r.Hub.Start()
 	if r.o.OnTaskStopped != nil {
 		r.stopTck = append(r.stopTck, r.o.Every(5*60_000, r.Follow.CheckIdle))
+	}
+	if r.o.Session == "" {
+		r.stopTck = append(r.stopTck, r.o.Every(60_000, func() {
+			go func() {
+				r.Migration.FoldSameNamed()
+				r.Migration.Settled()
+			}()
+		}))
 	}
 }
 

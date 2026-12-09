@@ -23482,3 +23482,13 @@ Next: the turn namer in the runtime (TurnTitles over summarizeTurn and turn-titl
 The listener names new panes on each snapshot. The agent status names a turn as it starts or stops (`NamePaneTurn` and `NameTurnForActivity`), and an alert's text takes `TurnTitle`. `Runtime.NameActivityTurns` is for the Live Activity route once it is in Go. The test names a temp-home Claude session's tab through the real hub, listener and timers, and reads the saved title file.
 
 Next: the migration in the runtime, then /ws/herdr from Go (SnapshotSender), then NewRuntime from the server.
+
+## G111: the move into Herdr Core in the runtime (herdr)
+
+- `Runtime.Migration` (runtime_migration.go) is index.ts migrateToCore / migrateSettled / announceMigrate over the hub, the sleep list (asleep, forgetAsleep), SleepCalls' backgroundOf and agentDeps, a restarting set (`Holding`, `Restarting`), lastActive (the session file's mtime and its side folder, or a later use) and inUse (focused, viewed, restarting, going to sleep, waking).
+- `herdr-migrate-auto` under the data dir, none under a test's session; `maySweep` claims `sweep.json` in the shared folder.
+- `Runtime.Setup` is Herdr Core's setup (an option, or the real one where there is Herdr Core and no session); its changes announce the hub and the move.
+- The listener announces `migrate` on each snapshot, once per change; outside a session a minute's tick folds same-named workspaces and moves the chats that settled.
+- Tests: TestRuntimeMigration, TestRuntimeMigrationMirrorsNode.
+
+Next: /ws/herdr from Go (SnapshotSender), then NewRuntime from the server.
