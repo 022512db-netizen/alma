@@ -23196,3 +23196,18 @@ methods on a real HerdrService (panestate.golden.test.ts, 24 cases: pid
 reports and session files in a sandbox HOME, pane.process_info and lsof
 answered by fakes, mocked clock and platform). Next: wire PaneReaders,
 HeldPi and LastActive into PaneExtras, then /ws/herdr served by Go.
+
+## G89: the pane readers put together as HerdrService does, in Go (herdr)
+
+`internal/herdr/panesources.go` (PaneSources) builds what the service's
+constructor builds for the snapshot's pane extras: PaneReaders, the turn
+titles, HeldPi, LastActive, AgySessions and the OpenCode and Grok tab starts,
+wired into one PaneExtras (setPaneExtras), and runs with each snapshot sent
+what the hub listener runs for them (checkHeldPi, agy.panes with the local agy
+panes). AgySessions takes Spawn and After so its looks and timer can run in
+turn under test. Golden-tested against a real HerdrService's hub
+(panesources.golden.test.ts, 16 cases: raw snapshots applied and redecorated,
+herdr's pane.read and pane.process_info, lsof, agy's look and index answered
+by fakes, fake timers; the Go test drives HubState with queued async work and
+a fake timer list). Next: the rest of the hub listener (noteUse,
+nameNewPanes, activity, naming sessions), then /ws/herdr served by Go.

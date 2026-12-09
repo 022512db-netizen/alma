@@ -1,0 +1,230 @@
+package herdr
+
+// The readers behind the snapshot's pane extras, put together the way
+// HerdrService's constructor does (index.ts setPaneExtras and the hub
+// listener's checkHeldPi and agy.panes): what Go's hub calls for each pane,
+// and what it runs with each snapshot it sends.
+
+import (
+	"os"
+	"time"
+
+	"github.com/yetone/alma/server-go/internal/herdrtranscript"
+	"github.com/yetone/alma/server-go/internal/jsonx"
+)
+
+// PaneSourcesOptions are what the readers reach outside: herdr, the hub,
+// the clock and the files of this computer.
+type PaneSourcesOptions struct {
+	// Home is os.homedir(); Getenv is process.env (nil: os.Getenv); GOOS
+	// is process.platform as Go names it.
+	Home   string
+	Getenv func(string) string
+	GOOS   string
+	// Call is HerdrService.call (pane.read); CallDirect is callDirect
+	// (pane.process_info).
+	Call       func(method string, params any, timeout time.Duration) (any, error)
+	CallDirect func(method string, params any, timeout time.Duration) (any, error)
+	// HasCore is this.core !== null; CoreIds the core ids (nil without
+	// herdr-core); Sleep the sleeping chats.
+	HasCore bool
+	CoreIds *HerdrCoreIds
+	Sleep   *HerdrSleep
+	// Redecorate is hub.redecorate; Snapshot is hub.currentSnapshot.
+	Redecorate func()
+	Snapshot   func() *jsonx.Object
+	// ClaudeDirs is claudeConfigDirsNow; Lsof runs lsof (heldPi);
+	// TranscriptPath is transcriptFor's file (ok false for an error);
+	// LastUsed is lastUsed.get (0 for none).
+	ClaudeDirs     func() []string
+	Lsof           func(args ...string) string
+	TranscriptPath func(paneID string) (string, bool)
+	LastUsed       func(paneID string) float64
+	// AgyLook and AgyRecent are AgySessions' look and agy's index (nil:
+	// the running processes, agy's own folders).
+	AgyLook   func() herdrtranscript.AgyLook
+	AgyRecent func() []herdrtranscript.AgyRecent
+	// Now is Date.now (nil: the clock); Spawn runs what Node runs
+	// asynchronously (nil: a goroutine); After is setTimeout (nil:
+	// time.AfterFunc).
+	Now   func() float64
+	Spawn func(func())
+	After func(ms float64, f func()) (stop func())
+}
+
+// PaneSources is HerdrService's pane readers: Extras is the function the
+// hub adds to each pane, Snapshot what runs with each snapshot sent.
+type PaneSources struct {
+	o PaneSourcesOptions
+
+	Readers *PaneReaders
+	Turns   *PaneTurnTitles
+	Held    *HeldPi
+	Active  *LastActive
+	Agy     *herdrtranscript.AgySessions
+
+	opencode, grok *herdrtranscript.OpencodeTabStarts
+	extras         *PaneExtras
+}
+
+// NewPaneSources builds the readers as the service's constructor does.
+func NewPaneSources(o PaneSourcesOptions) *PaneSources {
+	if o.Getenv == nil {
+		o.Getenv = os.Getenv
+	}
+	if o.Now == nil {
+		o.Now = func() float64 { return float64(time.Now().UnixMilli()) }
+	}
+	if o.Spawn == nil {
+		o.Spawn = func(f func()) { go f() }
+	}
+	if o.After == nil {
+		o.After = func(ms float64, f func()) func() {
+			t := time.AfterFunc(time.Duration(ms)*time.Millisecond, f)
+			return func() { t.Stop() }
+		}
+	}
+	s := &PaneSources{o: o, Turns: &PaneTurnTitles{}}
+	redecorate := func() {
+		if o.Redecorate != nil {
+			o.Redecorate()
+		}
+	}
+	s.Readers = &PaneReaders{
+		Call:          o.Call,
+		Redecorate:    redecorate,
+		RemoteAddress: s.RemoteAddress,
+		ClaudeDirs:    o.ClaudeDirs,
+		Home:          o.Home,
+		Getenv:        o.Getenv,
+		Now:           o.Now,
+		Spawn:         o.Spawn,
+		After:         func(ms float64, f func()) { o.After(ms, f) },
+	}
+	s.Held = &HeldPi{
+		CallDirect:    o.CallDirect,
+		RemoteAddress: s.RemoteAddress,
+		Redecorate:    redecorate,
+		Lsof:          o.Lsof,
+		GOOS:          o.GOOS,
+		Home:          o.Home,
+		Now:           o.Now,
+		Spawn:         o.Spawn,
+	}
+	s.Active = &LastActive{
+		Session:        s.paneSessionValue,
+		TranscriptPath: o.TranscriptPath,
+		LastUsed:       o.LastUsed,
+		Now:            o.Now,
+	}
+	s.Agy = herdrtranscript.NewAgySessions(redecorate, herdrtranscript.AgySessionsOpts{
+		Look:   o.AgyLook,
+		Recent: o.AgyRecent,
+		Now:    o.Now,
+		Spawn:  o.Spawn,
+		After: func(d time.Duration, f func()) func() {
+			return o.After(float64(d.Milliseconds()), f)
+		},
+	})
+	born := o.Now()
+	s.opencode = herdrtranscript.NewOpencodeTabStarts(born, 15_000, 2_000, "opencode")
+	s.grok = herdrtranscript.NewOpencodeTabStarts(born, 15_000, 2_000, "grok")
+	s.extras = &PaneExtras{
+		Asleep:  o.Sleep,
+		CoreIds: o.CoreIds,
+		HeldPi: func(id string) (string, bool) {
+			h, ok := s.Held.Get(id)
+			return h.ID, ok
+		},
+		AsksPerson:     s.Readers.AsksPerson,
+		PiAsksOnScreen: s.Readers.PiAsksOnScreen,
+		Agy: func(id string) (string, bool, bool) {
+			f, ok := s.Agy.Get(id)
+			return f.ID, f.Sure, ok
+		},
+		AgyTurnOf:          s.Readers.AgyTurnOf,
+		AgyBoxOnScreen:     s.Readers.AgyBoxOnScreen,
+		PiRunsByTranscript: s.Readers.PiRunsByTranscript,
+		OpencodeSince: func(id string, agent any) float64 {
+			a, _ := agent.(string)
+			return s.opencode.Since(id, a, o.Now())
+		},
+		OpencodeSession: func(cwd string, since float64) string {
+			db := herdrtranscript.OpencodeDb(herdrtranscript.OpencodeDataDir(o.Getenv("XDG_DATA_HOME"), o.Home))
+			id, _ := herdrtranscript.OpencodeSessionFor(cwd, since, db)
+			return id
+		},
+		GrokSince: func(id string, agent any) float64 {
+			a, _ := agent.(string)
+			return s.grok.Since(id, a, o.Now())
+		},
+		GrokSession: func(cwd string, since float64) string {
+			dir := herdrtranscript.GrokSessionsDir(herdrtranscript.GrokHome(o.Getenv("GROK_HOME"), o.Home))
+			id, _ := herdrtranscript.GrokSessionFor(cwd, since, dir, o.Now())
+			return id
+		},
+		TurnTitle:     s.Turns.Get,
+		LastActive:    s.Active.Minute,
+		RemoteAddress: s.RemoteAddress,
+	}
+	return s
+}
+
+// RemoteAddress is remoteAddress: a herdr-core pane's machine when it
+// isn't this one, "" otherwise.
+func (s *PaneSources) RemoteAddress(paneID string) string {
+	return CoreRemoteAddress(s.o.HasCore, paneID)
+}
+
+// PaneSession is paneSession: the pane in the snapshot last sent, nil for
+// none.
+func (s *PaneSources) PaneSession(paneID string) *jsonx.Object {
+	if s.o.Snapshot == nil {
+		return nil
+	}
+	for _, v := range asAnyList(ccGet(s.o.Snapshot(), "panes")) {
+		if p := objOf(v); p != nil && jsSame(p.Val("pane_id"), paneID) {
+			return p
+		}
+	}
+	return nil
+}
+
+// paneSessionValue is paneSession(id)?.agent_session?.value (nil for none).
+func (s *PaneSources) paneSessionValue(paneID string) any {
+	p := s.PaneSession(paneID)
+	if p == nil {
+		return nil
+	}
+	return routeField(p, "agent_session", "value")
+}
+
+// Extras is the paneExtras function the hub calls for each pane.
+func (s *PaneSources) Extras(paneID string, raw *jsonx.Object) *jsonx.Object {
+	return s.extras.Extras(paneID, raw)
+}
+
+// Snapshot is what the service's hub listener does with each snapshot for
+// these readers: the held pi sessions looked at again, and the agy panes
+// handed to AgySessions.
+func (s *PaneSources) Snapshot(snapshot any) {
+	s.Held.Check(snapshot)
+	panes := []herdrtranscript.AgyPane{}
+	for _, v := range asAnyList(ccGet(snapshot, "panes")) {
+		p := objOf(v)
+		if p == nil || p.Val("agent") != "agy" {
+			continue
+		}
+		id := jsonx.ToString(p.Val("pane_id"))
+		if s.RemoteAddress(id) != "" {
+			continue
+		}
+		cwd, _ := p.Val("foreground_cwd").(string)
+		if cwd == "" {
+			cwd, _ = p.Val("cwd").(string)
+		}
+		session, _ := routeField(p, "agent_session", "value").(string)
+		panes = append(panes, herdrtranscript.AgyPane{ID: id, Cwd: cwd, Session: session})
+	}
+	s.Agy.Panes(panes)
+}

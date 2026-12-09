@@ -1,0 +1,770 @@
+{
+ "cases": [
+  {
+   "name": "plain panes",
+   "steps": [
+    {
+     "snap": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "workspace_id": "w1",
+        "tab_id": "t-p1",
+        "cwd": "/w/proj"
+       },
+       {
+        "pane_id": "p2",
+        "workspace_id": "w1",
+        "tab_id": "t-p2",
+        "cwd": "/w/proj",
+        "agent": "codex",
+        "agent_status": "idle"
+       }
+      ]
+     }
+    },
+    {
+     "snap": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "workspace_id": "w1",
+        "tab_id": "t-p1",
+        "cwd": "/w/proj"
+       },
+       {
+        "pane_id": "p2",
+        "workspace_id": "w1",
+        "tab_id": "t-p2",
+        "cwd": "/w/proj",
+        "agent": "codex",
+        "agent_status": "idle"
+       }
+      ]
+     }
+    },
+    {
+     "redecorate": true
+    }
+   ]
+  },
+  {
+   "name": "status changes",
+   "steps": [
+    {
+     "snap": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "workspace_id": "w1",
+        "tab_id": "t-p1",
+        "cwd": "/w/proj",
+        "agent": "codex",
+        "agent_status": "working"
+       }
+      ]
+     }
+    },
+    {
+     "snap": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "workspace_id": "w1",
+        "tab_id": "t-p1",
+        "cwd": "/w/proj",
+        "agent": "codex",
+        "agent_status": "done"
+       }
+      ]
+     }
+    },
+    {
+     "snap": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "workspace_id": "w1",
+        "tab_id": "t-p1",
+        "cwd": "/w/proj",
+        "agent": "codex",
+        "agent_status": "working"
+       }
+      ]
+     }
+    },
+    {
+     "snap": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "workspace_id": "w1",
+        "tab_id": "t-p1",
+        "cwd": "/w/proj"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "last active from used",
+   "steps": [
+    {
+     "used": {
+      "p1": 999999910000
+     }
+    },
+    {
+     "snap": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "workspace_id": "w1",
+        "tab_id": "t-p1",
+        "cwd": "/w/proj",
+        "agent": "codex",
+        "agent_status": "idle"
+       }
+      ]
+     }
+    },
+    {
+     "used": {
+      "p1": 999999970000
+     }
+    },
+    {
+     "now": 1000000061000
+    },
+    {
+     "redecorate": true
+    }
+   ]
+  },
+  {
+   "name": "last active from transcript",
+   "env": {
+    "transcripts": {}
+   },
+   "files": {
+    "t/a.jsonl": [
+     "{}"
+    ]
+   },
+   "ago": 150000,
+   "steps": [
+    {
+     "snap": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "workspace_id": "w1",
+        "tab_id": "t-p1",
+        "cwd": "/w/proj",
+        "agent": "claude",
+        "agent_status": "done",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": "11111111-2222-3333-4444-555555555555"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "set": {
+      "transcripts": {
+       "p1": "t/a.jsonl"
+      }
+     }
+    },
+    {
+     "now": 1000000061000
+    },
+    {
+     "redecorate": true
+    }
+   ]
+  },
+  {
+   "name": "turn title",
+   "steps": [
+    {
+     "title": [
+      "p1",
+      "11111111-2222-3333-4444-555555555555",
+      "Fix the build"
+     ]
+    },
+    {
+     "snap": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "workspace_id": "w1",
+        "tab_id": "t-p1",
+        "cwd": "/w/proj",
+        "agent": "claude",
+        "agent_status": "done",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": "11111111-2222-3333-4444-555555555555"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "snap": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "workspace_id": "w1",
+        "tab_id": "t-p1",
+        "cwd": "/w/proj",
+        "agent": "claude",
+        "agent_status": "done",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": "22222222-3333-4444-5555-666666666666"
+        }
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "held pi",
+   "procs": {
+    "p1": {
+     "process_info": {
+      "foreground_processes": [
+       {
+        "pid": 4242
+       }
+      ]
+     }
+    }
+   },
+   "files": {
+    "home/.cache/alma/pi-sessions/4242.json": [
+     "{\"pid\": 4242, \"sessionId\": \"11111111-2222-3333-4444-555555555555\", \"cwd\": \"/w\", \"at\": 999999000000, \"terminalId\": \"p1\", \"sessionFile\": \"/w/s.jsonl\"}"
+    ]
+   },
+   "steps": [
+    {
+     "snap": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "workspace_id": "w1",
+        "tab_id": "t-p1",
+        "cwd": "/w/proj",
+        "agent": "pi",
+        "agent_status": "idle"
+       }
+      ]
+     }
+    },
+    {
+     "now": 1000000005000
+    },
+    {
+     "snap": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "workspace_id": "w1",
+        "tab_id": "t-p1",
+        "cwd": "/w/proj",
+        "agent": "pi",
+        "agent_status": "working"
+       }
+      ]
+     }
+    },
+    {
+     "now": 1000000010000
+    },
+    {
+     "rm": [
+      "home/.cache/alma/pi-sessions/4242.json"
+     ]
+    },
+    {
+     "snap": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "workspace_id": "w1",
+        "tab_id": "t-p1",
+        "cwd": "/w/proj",
+        "agent": "pi",
+        "agent_status": "idle"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "held pi same session",
+   "procs": {
+    "p1": {
+     "process_info": {
+      "foreground_processes": [
+       {
+        "pid": 4242
+       }
+      ]
+     }
+    }
+   },
+   "files": {
+    "home/.cache/alma/pi-sessions/4242.json": [
+     "{\"pid\": 4242, \"sessionId\": \"11111111-2222-3333-4444-555555555555\", \"cwd\": \"/w\", \"at\": 999999000000, \"terminalId\": \"p1\", \"sessionFile\": \"/w/s.jsonl\"}"
+    ]
+   },
+   "steps": [
+    {
+     "snap": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "workspace_id": "w1",
+        "tab_id": "t-p1",
+        "cwd": "/w/proj",
+        "agent": "pi",
+        "agent_status": "idle",
+        "agent_session": {
+         "agent": "pi",
+         "kind": "id",
+         "value": "11111111-2222-3333-4444-555555555555"
+        }
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "core remote panes",
+   "core": true,
+   "procs": {
+    "hc:box/t2": {
+     "process_info": {
+      "foreground_processes": [
+       {
+        "pid": 71
+       }
+      ]
+     }
+    }
+   },
+   "env": {
+    "agyLook": {
+     "conversations": {
+      "hc:t4": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+     },
+     "panes": [
+      "hc:t4"
+     ]
+    }
+   },
+   "steps": [
+    {
+     "snap": {
+      "panes": [
+       {
+        "pane_id": "hc:box/t2",
+        "workspace_id": "w1",
+        "tab_id": "t-hc:box/t2",
+        "cwd": "/w/proj",
+        "agent": "pi",
+        "agent_status": "idle"
+       },
+       {
+        "pane_id": "hc:box/t3",
+        "workspace_id": "w1",
+        "tab_id": "t-hc:box/t3",
+        "cwd": "/w/proj",
+        "agent": "agy",
+        "agent_status": "idle"
+       },
+       {
+        "pane_id": "hc:t4",
+        "workspace_id": "w1",
+        "tab_id": "t-hc:t4",
+        "cwd": "/w/proj",
+        "agent": "agy",
+        "agent_status": "idle"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "agy sure from look",
+   "env": {
+    "agyLook": {
+     "conversations": {
+      "a1": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+     },
+     "panes": [
+      "a1"
+     ]
+    }
+   },
+   "steps": [
+    {
+     "snap": {
+      "panes": [
+       {
+        "pane_id": "a1",
+        "workspace_id": "w1",
+        "tab_id": "t-a1",
+        "cwd": "/w/proj",
+        "agent": "agy",
+        "agent_status": "idle"
+       }
+      ]
+     }
+    },
+    {
+     "set": {
+      "agyLook": {
+       "conversations": {
+        "a1": "bbbbbbbb-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+       },
+       "panes": [
+        "a1"
+       ]
+      }
+     }
+    },
+    {
+     "advance": 3999
+    },
+    {
+     "advance": 1
+    },
+    {
+     "advance": 4000
+    }
+   ]
+  },
+  {
+   "name": "agy guessed from recent",
+   "env": {
+    "agyRecent": [
+     {
+      "id": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+      "workspaces": [
+       "/w/proj"
+      ],
+      "at": 1000000001000
+     }
+    ]
+   },
+   "steps": [
+    {
+     "snap": {
+      "panes": [
+       {
+        "pane_id": "a1",
+        "workspace_id": "w1",
+        "tab_id": "t-a1",
+        "cwd": "/w/proj",
+        "agent": "agy",
+        "agent_status": "idle"
+       }
+      ]
+     }
+    },
+    {
+     "snap": {
+      "panes": [
+       {
+        "pane_id": "a1",
+        "workspace_id": "w1",
+        "tab_id": "t-a1",
+        "cwd": "/w/proj",
+        "agent": "agy",
+        "agent_status": "idle",
+        "agent_session": {
+         "agent": "agy",
+         "kind": "id",
+         "value": "bbbbbbbb-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "advance": 4000
+    }
+   ]
+  },
+  {
+   "name": "agy panes removed",
+   "env": {
+    "agyLook": {
+     "conversations": {
+      "a1": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+     },
+     "panes": [
+      "a1"
+     ]
+    }
+   },
+   "steps": [
+    {
+     "snap": {
+      "panes": [
+       {
+        "pane_id": "a1",
+        "workspace_id": "w1",
+        "tab_id": "t-a1",
+        "cwd": "/w/proj",
+        "agent": "agy",
+        "agent_status": "idle"
+       }
+      ]
+     }
+    },
+    {
+     "snap": {
+      "panes": [
+       {
+        "pane_id": "a1",
+        "workspace_id": "w1",
+        "tab_id": "t-a1",
+        "cwd": "/w/proj"
+       }
+      ]
+     }
+    },
+    {
+     "advance": 8000
+    }
+   ]
+  },
+  {
+   "name": "agy asks in transcript",
+   "env": {
+    "agyLook": {
+     "conversations": {
+      "a1": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+     },
+     "panes": [
+      "a1"
+     ]
+    }
+   },
+   "files": {
+    "home/.gemini/antigravity/brain/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee/.system_generated/steps/transcript.jsonl": [
+     "{\"step_index\": 1, \"type\": \"PLANNER_RESPONSE\", \"tool_calls\": [{\"name\": \"view\"}, {\"name\": \"ask_question\"}]}",
+     "{\"step_index\": 2, \"type\": \"GENERIC\"}"
+    ]
+   },
+   "steps": [
+    {
+     "snap": {
+      "panes": [
+       {
+        "pane_id": "a1",
+        "workspace_id": "w1",
+        "tab_id": "t-a1",
+        "cwd": "/w/proj",
+        "agent": "agy",
+        "agent_status": "working",
+        "foreground_cwd": "/w/fg"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "pi asking on screen",
+   "read": {
+    "p2": {
+     "$seq": [
+      {
+       "read": {
+        "text": "Bash command\n  rm -rf build\nDo you want to proceed?\n❯ 1. Yes\n  2. Yes, and don't ask again\n  3. No, and tell Claude what to do differently (esc)\n"
+       }
+      },
+      {
+       "read": {
+        "text": "all done\n\n> \n"
+       }
+      }
+     ]
+    }
+   },
+   "steps": [
+    {
+     "snap": {
+      "panes": [
+       {
+        "pane_id": "p2",
+        "workspace_id": "w1",
+        "tab_id": "t-p2",
+        "cwd": "/w/proj",
+        "agent": "pi",
+        "agent_status": "working"
+       }
+      ]
+     }
+    },
+    {
+     "now": 1000000003000
+    },
+    {
+     "snap": {
+      "panes": [
+       {
+        "pane_id": "p2",
+        "workspace_id": "w1",
+        "tab_id": "t-p2",
+        "cwd": "/w/proj",
+        "agent": "pi",
+        "agent_status": "working"
+       }
+      ]
+     }
+    },
+    {
+     "advance": 5000
+    }
+   ]
+  },
+  {
+   "name": "claude asks from transcript",
+   "files": {
+    "home/.claude/projects/-w-proj/11111111-2222-3333-4444-555555555555.jsonl": [
+     "{\"type\": \"assistant\", \"message\": {\"content\": [{\"type\": \"tool_use\", \"name\": \"AskUserQuestion\"}]}, \"timestamp\": \"2026-12-09T10:00:00.123Z\"}"
+    ]
+   },
+   "steps": [
+    {
+     "snap": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "workspace_id": "w1",
+        "tab_id": "t-p1",
+        "cwd": "/w/proj",
+        "agent": "claude",
+        "agent_status": "working",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": "11111111-2222-3333-4444-555555555555"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "write": {
+      "home/.claude/projects/-w-proj/11111111-2222-3333-4444-555555555555.jsonl": [
+       "{\"type\": \"assistant\", \"message\": {\"content\": [{\"type\": \"tool_use\", \"name\": \"Bash\"}]}, \"timestamp\": \"2026-12-09T10:00:00.123Z\"}"
+      ]
+     }
+    },
+    {
+     "now": 1000000031000
+    },
+    {
+     "snap": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "workspace_id": "w1",
+        "tab_id": "t-p1",
+        "cwd": "/w/proj",
+        "agent": "claude",
+        "agent_status": "working",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": "11111111-2222-3333-4444-555555555555"
+        }
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "opencode and grok no db",
+   "steps": [
+    {
+     "snap": {
+      "panes": [
+       {
+        "pane_id": "o1",
+        "workspace_id": "w1",
+        "tab_id": "t-o1",
+        "cwd": "/w/proj",
+        "agent": "opencode",
+        "agent_status": "idle"
+       },
+       {
+        "pane_id": "g1",
+        "workspace_id": "w1",
+        "tab_id": "t-g1",
+        "cwd": "/w/proj",
+        "agent": "grok",
+        "agent_status": "idle"
+       },
+       {
+        "pane_id": "o2",
+        "workspace_id": "w1",
+        "tab_id": "t-o2",
+        "cwd": "/w/proj",
+        "agent": "opencode",
+        "agent_status": "idle",
+        "agent_session": {
+         "agent": "opencode",
+         "kind": "id",
+         "value": "ses_1"
+        }
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "sleeping overlay",
+   "files": {
+    "shared/sleeping.json": [
+     "{\"panes\": [{\"pane_id\": \"p1\", \"tab_id\": \"t-p1\", \"workspace_id\": \"w1\", \"agent\": \"claude\", \"agent_session\": {\"agent\": \"claude\", \"kind\": \"id\", \"value\": \"11111111-2222-3333-4444-555555555555\"}, \"args\": [], \"cwd\": \"/w/proj\", \"terminal_title\": \"Old chat\", \"slept_at\": 999999999000, \"asleep\": true}]}"
+    ]
+   },
+   "steps": [
+    {
+     "snap": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "workspace_id": "w1",
+        "tab_id": "t-p1",
+        "cwd": "/w/proj"
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

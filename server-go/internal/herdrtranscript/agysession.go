@@ -1380,6 +1380,10 @@ type AgySessionsOpts struct {
 	Every  time.Duration
 	Recent func() []AgyRecent
 	Now    func() float64
+	// Spawn runs a look (nil: a goroutine); After is setTimeout and answers
+	// clearTimeout (nil: time.AfterFunc).
+	Spawn func(func())
+	After func(d time.Duration, f func()) (stop func())
 }
 
 // AgySessions is AgySessions: the pane → conversation map, kept up to date
@@ -1391,11 +1395,13 @@ type AgySessions struct {
 	every   time.Duration
 	recent  func() []AgyRecent
 	now     func() float64
+	spawn   func(func())
+	after   func(d time.Duration, f func()) func()
 
 	mu      sync.Mutex
 	m       *omap[AgyFound]
 	running bool
-	timer   *time.Timer
+	timer   func() // the next look's clearTimeout; nil for none
 	gen     int
 	wanted  []AgyPane
 	since   map[string]float64
@@ -1403,7 +1409,7 @@ type AgySessions struct {
 
 // NewAgySessions is new AgySessions(changed, ...).
 func NewAgySessions(changed func(), o AgySessionsOpts) *AgySessions {
-	s := &AgySessions{changed: changed, look: o.Look, every: o.Every, recent: o.Recent, now: o.Now, m: newOmap[AgyFound](), since: map[string]float64{}}
+	s := &AgySessions{changed: changed, look: o.Look, every: o.Every, recent: o.Recent, now: o.Now, spawn: o.Spawn, after: o.After, m: newOmap[AgyFound](), since: map[string]float64{}}
 	if s.look == nil {
 		s.look = func() AgyLook { return AgyConversations(AgyScan{}, nil) }
 	}
@@ -1415,6 +1421,15 @@ func NewAgySessions(changed func(), o AgySessionsOpts) *AgySessions {
 	}
 	if s.now == nil {
 		s.now = func() float64 { return float64(time.Now().UnixMilli()) }
+	}
+	if s.spawn == nil {
+		s.spawn = func(f func()) { go f() }
+	}
+	if s.after == nil {
+		s.after = func(d time.Duration, f func()) func() {
+			t := time.AfterFunc(d, f)
+			return func() { t.Stop() }
+		}
 	}
 	return s
 }
@@ -1446,7 +1461,7 @@ func (s *AgySessions) Panes(panes []AgyPane) {
 	}
 	if len(panes) == 0 {
 		if s.timer != nil {
-			s.timer.Stop()
+			s.timer()
 		}
 		s.timer = nil
 		had := len(s.m.keys) > 0
@@ -1465,7 +1480,7 @@ func (s *AgySessions) Panes(panes []AgyPane) {
 	}
 	s.mu.Unlock()
 	if start {
-		go s.run()
+		s.spawn(s.run)
 	}
 }
 
@@ -1533,7 +1548,7 @@ func (s *AgySessions) run() {
 	if len(s.wanted) > 0 && s.timer == nil {
 		s.gen++
 		gen := s.gen
-		s.timer = time.AfterFunc(s.every, func() { s.fire(gen) })
+		s.timer = s.after(s.every, func() { s.fire(gen) })
 	}
 	s.mu.Unlock()
 }
