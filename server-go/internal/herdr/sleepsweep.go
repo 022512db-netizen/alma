@@ -136,14 +136,20 @@ func (w *SleepSweep) recheck(list *[]string, still func(string) bool) {
 // task follows that still moves, another computer runs, or whose agent
 // waits on an answer or goes on (a loop, a goal) stays awake.
 func (w *SleepSweep) Sweep() int {
+	w.mu.Lock()
+	busy := w.sweeping
+	w.mu.Unlock()
+	// Claimed even when sleeping is off: the sweep is this Alma's, so
+	// another Alma on the same herdr (a second data folder, a sandbox)
+	// never takes it over and sleeps the chats by its own setting.
+	if busy || !yes(w.Online) || !yes(w.MaySweep) {
+		return 0
+	}
 	prefs := w.prefs()
 	if !prefs.SleepEnabled && !prefs.ReapEnabled {
 		return 0
 	}
-	w.mu.Lock()
-	busy := w.sweeping
-	w.mu.Unlock()
-	if busy || !yes(w.Online) || !yes(w.MaySweep) || !w.begin(&w.sweeping) {
+	if !w.begin(&w.sweeping) {
 		return 0
 	}
 	defer w.end(&w.sweeping)
@@ -339,14 +345,18 @@ func (w *SleepSweep) NoteExits() int {
 	if busy || !yes(w.Online) {
 		return 0
 	}
+	// Only the Alma that sweeps watches for exits: Observe forgets the
+	// panes it reports, so an exit seen while another Alma held the sweep
+	// was lost and its chat never put asleep. Claimed before the setting
+	// is read, as in Sweep.
+	if !yes(w.MaySweep) {
+		return 0
+	}
 	prefs := w.prefs()
 	if !prefs.SleepEnabled && !prefs.ReapEnabled {
 		return 0
 	}
-	// Only the Alma that sweeps watches for exits: Observe forgets the
-	// panes it reports, so an exit seen while another Alma held the sweep
-	// was lost and its chat never put asleep.
-	if !yes(w.MaySweep) || !w.begin(&w.checking) {
+	if !w.begin(&w.checking) {
 		return 0
 	}
 	defer w.end(&w.checking)

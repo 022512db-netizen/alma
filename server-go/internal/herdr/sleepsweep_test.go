@@ -271,7 +271,8 @@ func runSweepSleepCase(t *testing.T, c *jsonx.Object, dir string) any {
 func TestSweepSleepMirrorsNode(t *testing.T) {
 	for name, wants := range map[string][]string{
 		"index.ts": {
-			"if ((!prefs.sleep_enabled && !prefs.reap_enabled) || this.sleepSweeping || !this.hub.isOnline() || !this.maySweep()) return 0;",
+			"if (this.sleepSweeping || !this.hub.isOnline() || !this.maySweep()) return 0;",
+			"if (!prefs.sleep_enabled && !prefs.reap_enabled) return 0;",
 			"await this.recheckAwaitingAnswer();",
 			"await this.recheckGoingOn();",
 			"sleepMs: prefs.sleep_enabled ? prefs.sleep_minutes * 60_000 : null,",

@@ -33,6 +33,10 @@ type PaneUse struct {
 	terminalViews map[string]int
 	viewers       map[string]int
 	closing       map[string]bool
+	// agentSeen is agentSeen: the agent and session each pane ran at the
+	// last snapshot (agentSeenReady once a snapshot had panes).
+	agentSeen      map[string]string
+	agentSeenReady bool
 }
 
 func (u *PaneUse) now() float64 {
@@ -47,6 +51,7 @@ func (u *PaneUse) init() {
 		u.lastUsed, u.typedAt = map[string]float64{}, map[string]float64{}
 		u.terminalViews, u.viewers = map[string]int{}, map[string]int{}
 		u.closing = map[string]bool{}
+		u.agentSeen = map[string]string{}
 	}
 }
 
@@ -196,6 +201,22 @@ func (u *PaneUse) NoteUse(snapshot any) {
 		if status == "working" || status == "blocked" || jsonx.Truthy(p.Val("focused")) || u.viewers[id] > 0 {
 			u.lastUsed[id] = now
 		}
+		// An agent started or resumed by hand (in Herdr, where no pane is
+		// ever focused for Alma) is in use now, whatever its session
+		// file's age: it isn't put back to sleep before a word is typed.
+		ran := ""
+		if a, ok := p.Val("agent").(string); ok && a != "" {
+			v, _ := routeField(p, "agent_session", "value").(string)
+			ran = a + "\n" + v
+		}
+		if ran != "" && u.agentSeenReady && u.agentSeen[id] != ran {
+			u.lastUsed[id] = now
+		}
+		if ran != "" {
+			u.agentSeen[id] = ran
+		} else {
+			delete(u.agentSeen, id)
+		}
 		session := routeField(p, "agent_session", "value")
 		if agent := ResumableAgentOf(p); agent != "" && jsonx.Truthy(session) && !u.closing[id] {
 			open = append(open, OpenSession{Agent: agent, Session: jsonx.ToString(session)})
@@ -205,6 +226,14 @@ func (u *PaneUse) NoteUse(snapshot any) {
 		if !ids[id] {
 			delete(u.lastUsed, id)
 		}
+	}
+	if len(panes) > 0 {
+		for id := range u.agentSeen {
+			if !ids[id] {
+				delete(u.agentSeen, id)
+			}
+		}
+		u.agentSeenReady = true
 	}
 	for id, at := range u.typedAt {
 		if !ids[id] || now-at > TypedQuitMS {

@@ -65,7 +65,7 @@
      "sweep": true
     }
    ],
-   "name": "both off: no sweep, no claim"
+   "name": "both off: the sweep is claimed, nothing sleeps"
   },
   {
    "snaps": [
@@ -2576,7 +2576,7 @@
      "exits": true
     }
    ],
-   "name": "exits off: nothing"
+   "name": "exits off: the sweep is claimed, nothing is watched"
   },
   {
    "snaps": [

@@ -547,6 +547,14 @@ export class HerdrService {
     readonly archive: HerdrArchive;
     /** When each pane's chat was last used in this run: a turn, a look, a keystroke. */
     private lastUsed = new Map<string, number>();
+    /**
+     * The agent and session each pane ran at the last snapshot: one started,
+     * resumed or switched since is in use from then on, not idle since its
+     * session file last changed. Empty until the first snapshot with panes,
+     * whose agents were already running and are taken as they are.
+     */
+    private agentSeen = new Map<string, string>();
+    private agentSeenReady = false;
     /** The words of each chat, for searchChats. */
     private chatText = new ChatTextIndex();
     /** Each pane's session file's last write, and when that was looked up (lastActiveMinute). */
@@ -2086,10 +2094,21 @@ export class HerdrService {
         for (const p of panes) {
             ids.add(p.pane_id);
             if (p.agent_status === 'working' || p.agent_status === 'blocked' || p.focused || this.viewers.has(p.pane_id)) this.lastUsed.set(p.pane_id, now);
+            // An agent started or resumed by hand (in Herdr, where no pane is
+            // ever focused for Alma) is in use now, whatever its session
+            // file's age: it isn't put back to sleep before a word is typed.
+            const ran = p.agent ? `${p.agent}\n${p.agent_session?.value ?? ''}` : '';
+            if (ran && this.agentSeenReady && this.agentSeen.get(p.pane_id) !== ran) this.lastUsed.set(p.pane_id, now);
+            if (ran) this.agentSeen.set(p.pane_id, ran);
+            else this.agentSeen.delete(p.pane_id);
             const agent = resumableAgentOf(p);
             if (agent && p.agent_session?.value && !this.closing.has(p.pane_id)) open.push({ agent, session: p.agent_session.value });
         }
         for (const id of this.lastUsed.keys()) if (!ids.has(id)) this.lastUsed.delete(id);
+        if (panes.length) {
+            for (const id of this.agentSeen.keys()) if (!ids.has(id)) this.agentSeen.delete(id);
+            this.agentSeenReady = true;
+        }
         for (const [id, at] of this.typedAt) if (!ids.has(id) || now - at > TYPED_QUIT_MS) this.typedAt.delete(id);
         if (panes.length) this.pruneSleep(ids);
         for (const id of this.writtenAt.keys()) if (!ids.has(id)) this.writtenAt.delete(id);
@@ -2431,8 +2450,12 @@ export class HerdrService {
      * awake. Returns how many went to sleep.
      */
     async sweepSleep(): Promise<number> {
+        // Claimed even when sleeping is off: the sweep is this Alma's, so
+        // another Alma on the same herdr (a second data folder, a sandbox)
+        // never takes it over and sleeps the chats by its own setting.
+        if (this.sleepSweeping || !this.hub.isOnline() || !this.maySweep()) return 0;
         const prefs = this.archive.settings();
-        if ((!prefs.sleep_enabled && !prefs.reap_enabled) || this.sleepSweeping || !this.hub.isOnline() || !this.maySweep()) return 0;
+        if (!prefs.sleep_enabled && !prefs.reap_enabled) return 0;
         this.sleepSweeping = true;
         try {
             await this.recheckAwaitingAnswer();
@@ -2545,12 +2568,13 @@ export class HerdrService {
      */
     async noteAgentExits(): Promise<number> {
         if (this.exitsChecking || !this.hub.isOnline()) return 0;
-        const prefs = this.archive.settings();
-        if (!prefs.sleep_enabled && !prefs.reap_enabled) return 0;
         // Only the Alma that sweeps watches for exits: observe() forgets the
         // panes it reports, so an exit seen while another Alma held the
         // sweep was lost and its chat never put asleep (Discord: sukkk).
+        // Claimed before the setting is read, as in sweepSleep.
         if (!this.maySweep()) return 0;
+        const prefs = this.archive.settings();
+        if (!prefs.sleep_enabled && !prefs.reap_enabled) return 0;
         this.exitsChecking = true;
         try {
             const panes = ((this.hub.currentSnapshot() as { panes?: Parameters<AgentExits['observe']>[0] } | null)?.panes ?? []).filter(

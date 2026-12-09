@@ -901,6 +901,248 @@
      }
     }
    ]
+  },
+  {
+   "name": "an agent started or resumed by hand is in use from then on",
+   "steps": [
+    {
+     "snap": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "workspace_id": "w",
+        "tab_id": "t-p1",
+        "agent_status": "idle",
+        "agent": "claude",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": "s1"
+        }
+       },
+       {
+        "pane_id": "p2",
+        "workspace_id": "w",
+        "tab_id": "t-p2",
+        "agent_status": null,
+        "agent": null
+       }
+      ]
+     }
+    },
+    {
+     "now": 1000000060000
+    },
+    {
+     "snap": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "workspace_id": "w",
+        "tab_id": "t-p1",
+        "agent_status": "idle",
+        "agent": "claude",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": "s1"
+        }
+       },
+       {
+        "pane_id": "p2",
+        "workspace_id": "w",
+        "tab_id": "t-p2",
+        "agent_status": null,
+        "agent": null
+       }
+      ]
+     }
+    },
+    {
+     "now": 1000000120000
+    },
+    {
+     "snap": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "workspace_id": "w",
+        "tab_id": "t-p1",
+        "agent_status": "idle",
+        "agent": "claude",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": "s1"
+        }
+       },
+       {
+        "pane_id": "p2",
+        "workspace_id": "w",
+        "tab_id": "t-p2",
+        "agent_status": "idle",
+        "agent": "claude"
+       }
+      ]
+     }
+    },
+    {
+     "now": 1000000180000
+    },
+    {
+     "snap": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "workspace_id": "w",
+        "tab_id": "t-p1",
+        "agent_status": null,
+        "agent": null
+       },
+       {
+        "pane_id": "p2",
+        "workspace_id": "w",
+        "tab_id": "t-p2",
+        "agent_status": "idle",
+        "agent": "claude",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": "s2"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "now": 1000000240000
+    },
+    {
+     "snap": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "workspace_id": "w",
+        "tab_id": "t-p1",
+        "agent_status": "idle",
+        "agent": "claude",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": "s1"
+        }
+       },
+       {
+        "pane_id": "p2",
+        "workspace_id": "w",
+        "tab_id": "t-p2",
+        "agent_status": "idle",
+        "agent": "claude",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": "s2"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "now": 1000000300000
+    },
+    {
+     "snap": {
+      "panes": []
+     }
+    },
+    {
+     "now": 1000000360000
+    },
+    {
+     "snap": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "workspace_id": "w",
+        "tab_id": "t-p1",
+        "agent_status": "idle",
+        "agent": "claude",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": "s1"
+        }
+       },
+       {
+        "pane_id": "p2",
+        "workspace_id": "w",
+        "tab_id": "t-p2",
+        "agent_status": "idle",
+        "agent": "claude",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": "s2"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "now": 1000000420000
+    },
+    {
+     "snap": {
+      "panes": [
+       {
+        "pane_id": "p2",
+        "workspace_id": "w",
+        "tab_id": "t-p2",
+        "agent_status": "idle",
+        "agent": "claude",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": "s2"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "now": 1000000480000
+    },
+    {
+     "snap": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "workspace_id": "w",
+        "tab_id": "t-p1",
+        "agent_status": "idle",
+        "agent": "claude",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": "s1"
+        }
+       },
+       {
+        "pane_id": "p2",
+        "workspace_id": "w",
+        "tab_id": "t-p2",
+        "agent_status": "idle",
+        "agent": "claude",
+        "agent_session": {
+         "agent": "claude",
+         "kind": "id",
+         "value": "s2"
+        }
+       }
+      ]
+     }
+    }
+   ]
   }
  ]
 }
