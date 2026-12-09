@@ -291,6 +291,16 @@ func TestG26SendBranch(t *testing.T) {
 		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":{"role":"user","parts":[{"type":"text","text":"[System: x]"}]},"source":"recovery","userMessageMetadata":{"source":"recovery","automated":true,"isRecoveryInjected":true}}}`, ""},
 		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":{"id":"u"},"source":"recovery","userMessageMetadata":{"isRecoveryInjected":"yes"}}}`, "message metadata: isRecoveryInjected not true"},
 		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":{"id":"u"},"source":"recovery","userMessageMetadata":{"source":"cron"}}}`, "message metadata: source not background-resume or recovery"},
+		// G179: the personal agent's turns.
+		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":{"role":"user","parts":[{"type":"text","text":"x"}]},"source":"dispatch","userMessageMetadata":{"personalRunId":"r1"}}}`, ""},
+		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":{"role":"user","parts":[{"type":"text","text":"x"}]},"source":"routed","userMessageMetadata":{"personalRunId":"r1"}}}`, ""},
+		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":{"role":"user","parts":[{"type":"text","text":"x"}]},"source":"dispatch","userMessageMetadata":{"personalApprovalId":"a1"}}}`, ""},
+		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":{"role":"user","parts":[{"type":"text","text":"x"}]},"source":"webhook","userMessageMetadata":{"webhook":"gh","webhookDelivery":"d1"}}}`, ""},
+		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":{"role":"user","parts":[{"type":"text","text":"x"}]},"source":"personal-followup","userMessageMetadata":{"personalNudge":true}}}`, ""},
+		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":{"id":"u"},"source":"dispatch","userMessageMetadata":{"personalRunId":7}}}`, "message metadata: personalRunId not a string"},
+		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":{"id":"u"},"source":"personal-followup","userMessageMetadata":{"personalNudge":"yes"}}}`, "message metadata: personalNudge not true"},
+		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","retryOfMessageId":"a1","source":"routed"}}`, "source"},
+		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":{"id":"u"},"source":"notification"}}`, "source"},
 		// G27 slice 4: a QuickChat send (the idle driver renders its context).
 		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":{"id":"u"},"fromQuickChat":true,"hummingbirdContext":{"frontApp":{"appName":"A"}}}}`, ""},
 		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":{"id":"u"},"fromQuickChat":true,"noTools":true}}`, "ephemeral turn"},

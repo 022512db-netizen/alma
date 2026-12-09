@@ -24567,3 +24567,21 @@ server whose token was about to run out woke Node at launch
   they run are gated per call; Go's subagents and scripts are not gated.
 - turns' NodeLess Task/run_script and subagent Bash tests fail on Windows
   before and after this (/bin/bash, paths).
+
+## G179: the personal agent's turns started in Go
+
+- The startTurn host op (a dispatched or resumed run, a routed
+  notification, a webhook, an approved request, the follow-up nudge) was
+  a Node round trip per turn and a wake while Node slept. NodeHost's
+  GoStartTurn (server/g179_personalstart.go) now picks the model as
+  resolveAutomatedTurnModel(threadId, 'Personal', model) || model does and
+  sends generateChatResponse's generate_response through
+  Threads.StartTurn, then waits for the turn's end as the op did.
+- threads' idleSources hold dispatch, routed, webhook and
+  personal-followup, and the entry stores their marks (personalRunId,
+  personalApprovalId, webhook, webhookDelivery, personalNudge), so with
+  Node idle the idle driver runs the turn Node-less (personal context,
+  G178's gate and the approval skip already follow the source).
+- Still Node's: a busy thread (Node's startTurn steers it), a model pick
+  Go leaves to Node, a send StartTurn does not take, and every turn with
+  ALMA_NODE_PERSONAL_START_TURN=1.

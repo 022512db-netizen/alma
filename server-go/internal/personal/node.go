@@ -89,6 +89,9 @@ type NodeHost struct {
 	GoAttachTask func(ctx context.Context, task, threadID, messageID string) (string, bool)
 	// G176: conversationFile written in Go; ok false asks Node.
 	GoConversationFile func(ctx context.Context, threadID, name string) (string, bool)
+	// G179: startTurn started in Go (Threads.StartTurn), returning when
+	// the turn is over; ok false, nothing started, asks Node.
+	GoStartTurn func(ctx context.Context, threadID, model, text, source string, meta *jsonx.Object) (ok bool, err error)
 
 	last atomic.Pointer[jsonx.Object] // the latest snapshot StateChanged was given
 }
@@ -211,6 +214,11 @@ func (h *NodeHost) DefaultModel(ctx context.Context) string {
 }
 
 func (h *NodeHost) StartTurn(ctx context.Context, threadID, model, text, source string, meta *jsonx.Object) error {
+	if h.GoStartTurn != nil {
+		if ok, err := h.GoStartTurn(ctx, threadID, model, text, source, meta); ok {
+			return err
+		}
+	}
 	_, err := h.op(ctx, "startTurn", true, "threadId", threadID, "model", model, "text", text, "source", source, "metadata", meta)
 	return err
 }

@@ -1,0 +1,133 @@
+package server
+
+// G179: the personal agent's turns started in Go: a dispatched or resumed
+// run's, a routed notification's, a webhook's, an approved request's and
+// the follow-up nudge. server.ts' personal host startTurn steers a running
+// turn, else picks the model (resolveAutomatedTurnModel(threadId,
+// 'Personal', model) || model) and awaits generateChatResponse(threadId,
+// usable, userTurn(text), {source, userMessageMetadata: metadata}): a Node
+// round trip for every turn, and a wake while Node slept. Go now starts the
+// same generate_response through Threads.StartTurn, so the idle driver runs
+// it Node-less (threads' idleSources hold the personal sources) or Node's
+// handler takes it as it takes a client's send, and waits for the turn to
+// end as the op did. A busy thread (Node steers it), a model Go does not
+// pick, or a send StartTurn does not take still goes to Node's op.
+// ALMA_NODE_PERSONAL_START_TURN=1 leaves them all to Node.
+
+import (
+	"context"
+	"database/sql"
+	"log"
+	"os"
+	"time"
+
+	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/personal"
+)
+
+const personalStartNodeKey = "ALMA_NODE_PERSONAL_START_TURN"
+
+// personalStartPoll and personalStartCap bound the wait for a started
+// turn's end (the op returned when generateChatResponse did).
+var (
+	personalStartPoll = 200 * time.Millisecond
+	personalStartCap  = 24 * time.Hour
+)
+
+// personalStart is the startTurn op's inputs Go reads, so a test can fake
+// them.
+type personalStart struct {
+	controls  func() bool
+	db        func() *sql.DB
+	pick      func(ctx context.Context, db *sql.DB, threadID, preferred string) (model string, ok bool)
+	startTurn func(threadID string, frame []byte) (claim string, sent, busy bool)
+	busy      func(threadID string) bool
+	sleep     func(time.Duration)
+	now       func() time.Time
+}
+
+func (s *Server) personalStartTurnGo(h *personal.NodeHost) {
+	if os.Getenv(personalStartNodeKey) == "1" || s.Threads == nil {
+		return
+	}
+	p := personalStart{
+		controls: func() bool { return s.Threads.Controls() && s.Threads.Gen() != nil },
+		db:       s.DB,
+		pick: func(ctx context.Context, db *sql.DB, threadID, preferred string) (string, bool) {
+			thread, ok := readThreadSendRow(ctx, db, threadID)
+			if !ok || thread == nil {
+				return "", false
+			}
+			model, why := s.automatedTurnModel(ctx, db, threadID, "Personal", preferred, thread.model)
+			if why != "" {
+				log.Printf("[Personal] thread %s: model pick goes to Node (%s)", threadID, why)
+				return "", false
+			}
+			return model, true
+		},
+		startTurn: s.Threads.StartTurn,
+		busy:      s.Threads.Busy,
+		sleep:     time.Sleep,
+		now:       time.Now,
+	}
+	h.GoStartTurn = p.start
+}
+
+// start is NodeHost.GoStartTurn: ok false, nothing started, asks Node.
+func (p personalStart) start(ctx context.Context, threadID, model, text, source string, meta *jsonx.Object) (bool, error) {
+	if threadID == "" || !p.controls() {
+		return false, nil
+	}
+	db := p.db()
+	if db == nil || p.busy(threadID) {
+		return false, nil // a running turn takes it as a steer, in Node
+	}
+	usable, ok := p.pick(ctx, db, threadID, model)
+	if !ok {
+		return false, nil
+	}
+	if usable == "" {
+		usable = model
+	}
+	if usable == "" {
+		return false, nil
+	}
+	claim, sent, _ := p.startTurn(threadID, personalTurnFrame(threadID, usable, text, source, meta))
+	if !sent {
+		return false, nil
+	}
+	log.Printf("[Personal] thread %s: %s turn started from Go (claim %s, model %s)", threadID, source, claim, usable)
+	deadline := p.now().Add(personalStartCap)
+	for p.now().Before(deadline) && ctx.Err() == nil {
+		p.sleep(personalStartPoll)
+		if !p.busy(threadID) {
+			break
+		}
+	}
+	return true, nil
+}
+
+// personalTurnFrame is the generate_response of generateChatResponse(
+// threadId, model, userTurn(text), {source, userMessageMetadata: metadata}).
+func personalTurnFrame(threadID, model, text, source string, meta *jsonx.Object) []byte {
+	part := jsonx.NewObject()
+	part.Set("type", "text")
+	part.Set("text", text)
+	um := jsonx.NewObject()
+	um.Set("role", "user")
+	um.Set("parts", []any{part})
+	data := jsonx.NewObject()
+	data.Set("threadId", threadID)
+	data.Set("model", model)
+	data.Set("userMessage", um)
+	if source != "" {
+		data.Set("source", source)
+	}
+	if meta != nil {
+		data.Set("userMessageMetadata", meta.Clone())
+	}
+	frame := jsonx.NewObject()
+	frame.Set("type", "generate_response")
+	frame.Set("data", data)
+	return jsonx.Marshal(frame)
+}

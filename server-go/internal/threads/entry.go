@@ -93,8 +93,10 @@ type entryInputs struct {
 // (G28b) is flushBgResume's (server/g28_bgresume.go); heartbeat (G36) is
 // the heartbeat tick's (heartbeat/g36_tick.go); scheduled-send (G49) is
 // tickScheduledSends' (server/g49_schedsend.go); loop (G50) is tickLoops'
-// (server/g50_loops.go).
-var idleSources = map[string]bool{"cron": true, "goal": true, "steering-followup": true, "thread-send": true, "background-resume": true, "heartbeat": true, "scheduled-send": true, "loop": true, "recovery": true}
+// (server/g50_loops.go); dispatch, routed, webhook and personal-followup
+// (G179) are the personal agent's (server/g179_personalstart.go).
+var idleSources = map[string]bool{"cron": true, "goal": true, "steering-followup": true, "thread-send": true, "background-resume": true, "heartbeat": true, "scheduled-send": true, "loop": true, "recovery": true,
+	"dispatch": true, "routed": true, "webhook": true, "personal-followup": true}
 
 // idleSource is the send's source when it is one of idleSources, else "".
 func idleSource(raw json.RawMessage) string {
@@ -410,6 +412,17 @@ func entryMetadataWhy(raw json.RawMessage) string {
 			// G50: tickLoops' mark, stored as sent.
 			if md.Val(k) != true {
 				return "almaLoopTurn not true"
+			}
+		case "personalRunId", "personalApprovalId", "webhook", "webhookDelivery":
+			// G179: the personal agent's marks (its run, the approved
+			// request, the webhook that started it), stored as sent.
+			if _, ok := md.Val(k).(string); !ok {
+				return k + " not a string"
+			}
+		case "personalNudge":
+			// G179: the follow-up nudge's mark, stored as sent.
+			if md.Val(k) != true {
+				return "personalNudge not true"
 			}
 		case "cite", "slashSelectedSkills":
 			// Stored as sent, read by clients: the passage a Quote picked;
