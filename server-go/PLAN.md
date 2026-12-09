@@ -24585,3 +24585,14 @@ server whose token was about to run out woke Node at launch
 - Still Node's: a busy thread (Node's startTurn steers it), a model pick
   Go leaves to Node, a send StartTurn does not take, and every turn with
   ALMA_NODE_PERSONAL_START_TURN=1.
+
+## G180: a lead's report turn runs Node-less
+
+- leadTurnGo (G159) already sent the report turn through
+  Threads.StartTurn, but lead-report was not one of threads' idleSources
+  and the entry did not store leadReport, so with Node idle every report
+  woke Node. Both are in now: the idle driver prepares it as a plain
+  automated send (automated: true keeps it out of participation; its
+  tools, MCP servers and effort are the thread's, as leadTurn spreads
+  interactiveTurnSettingsFor, and it is no inheriting source in Node
+  either, so its tool list is remembered as an interactive turn's).

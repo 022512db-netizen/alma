@@ -301,6 +301,9 @@ func TestG26SendBranch(t *testing.T) {
 		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":{"id":"u"},"source":"personal-followup","userMessageMetadata":{"personalNudge":"yes"}}}`, "message metadata: personalNudge not true"},
 		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","retryOfMessageId":"a1","source":"routed"}}`, "source"},
 		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":{"id":"u"},"source":"notification"}}`, "source"},
+		// G180: a lead's report turn (with the thread's tool settings).
+		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":{"role":"user","parts":[{"type":"text","text":"<lead-report> x </lead-report>"}]},"source":"lead-report","userMessageMetadata":{"automated":true,"leadReport":true},"tools":["Bash"],"enabledMCPServerIds":["s1"],"reasoningEffort":"high"}}`, ""},
+		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":{"id":"u"},"source":"lead-report","userMessageMetadata":{"leadReport":1}}}`, "message metadata: leadReport not true"},
 		// G27 slice 4: a QuickChat send (the idle driver renders its context).
 		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":{"id":"u"},"fromQuickChat":true,"hummingbirdContext":{"frontApp":{"appName":"A"}}}}`, ""},
 		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":{"id":"u"},"fromQuickChat":true,"noTools":true}}`, "ephemeral turn"},

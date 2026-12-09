@@ -94,9 +94,10 @@ type entryInputs struct {
 // the heartbeat tick's (heartbeat/g36_tick.go); scheduled-send (G49) is
 // tickScheduledSends' (server/g49_schedsend.go); loop (G50) is tickLoops'
 // (server/g50_loops.go); dispatch, routed, webhook and personal-followup
-// (G179) are the personal agent's (server/g179_personalstart.go).
+// (G179) are the personal agent's (server/g179_personalstart.go);
+// lead-report (G180) is a lead's report turn (server/g159_leadgo.go).
 var idleSources = map[string]bool{"cron": true, "goal": true, "steering-followup": true, "thread-send": true, "background-resume": true, "heartbeat": true, "scheduled-send": true, "loop": true, "recovery": true,
-	"dispatch": true, "routed": true, "webhook": true, "personal-followup": true}
+	"dispatch": true, "routed": true, "webhook": true, "personal-followup": true, "lead-report": true}
 
 // idleSource is the send's source when it is one of idleSources, else "".
 func idleSource(raw json.RawMessage) string {
@@ -423,6 +424,11 @@ func entryMetadataWhy(raw json.RawMessage) string {
 			// G179: the follow-up nudge's mark, stored as sent.
 			if md.Val(k) != true {
 				return "personalNudge not true"
+			}
+		case "leadReport":
+			// G180: a lead's report turn's mark (leadTurn), stored as sent.
+			if md.Val(k) != true {
+				return "leadReport not true"
 			}
 		case "cite", "slashSelectedSkills":
 			// Stored as sent, read by clients: the passage a Quote picked;
