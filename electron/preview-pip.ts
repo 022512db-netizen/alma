@@ -19,6 +19,8 @@ const browserItemId = (workspace: string | undefined): string => `browser:${work
  * and expanding the PIP opens that thread.
  */
 export function showPreviewPip(workspace?: string, thread?: { id: string; title?: string }, opts: { auto?: boolean } = {}): void {
+    // G164: the Go server keeps the PIP stack (server-go/internal/pip).
+    if (process.env.ALMA_GO_PIP === '1') return;
     upsertPresentation({
         auto: opts.auto,
         id: browserItemId(workspace),

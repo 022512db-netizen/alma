@@ -110,6 +110,17 @@ func (d *CUDaemon) ShotDisplay(out string, maxWidth int, quality float64) (strin
 	return r.Path, nil
 }
 
+// Call sends one command to the daemon (started or adopted first) and
+// returns its reply's data.
+func (d *CUDaemon) Call(cmd string, args any, timeout time.Duration) (json.RawMessage, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if err := d.ensureLocked(); err != nil {
+		return nil, err
+	}
+	return d.sendLocked(cmd, args, timeout)
+}
+
 func (d *CUDaemon) socket() (string, string) {
 	helper := ""
 	if d.Helper != nil {

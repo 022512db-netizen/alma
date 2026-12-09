@@ -11,8 +11,7 @@ package server
 //   - RELAY: the live part of the Remote Access status (the relay client
 //     stopped, no LAN direct, no phone presence, the paired phones from
 //     mobile_push_devices);
-//   - PIP: GET /api/pip/state, POST /api/pip/hide and /api/pip/invalidate
-//     on an empty PiP stack;
+//   - PIP: gone with G164, whose PiP stack is Go's (g164_pip.go);
 //   - HERDR: the herdr mute and pin notifications (Node's herdr service
 //     reads both files when it starts) — in nodebridge (b33.go).
 //   - REMOTE (G22): the remote hosts' connection statuses and daemons:
@@ -161,16 +160,9 @@ func (s *Server) idleRelayLive(ctx context.Context, sync bool, extra *jsonx.Obje
 	return live, true
 }
 
-// pipIdleGroup is the router group of the idle PiP answers
-// (ALMA_GO_ROUTES=-pip-idle, or ALMA_NODE_GEN_LAZY_PIP=1).
-const pipIdleGroup = "pip-idle"
-
-// registerLazyIdle registers the PiP routes Go answers while Node is
-// idle; with Node running (or asked for) they go to Node.
+// registerLazyIdle registers the routes Go answers while Node is idle;
+// with Node running (or asked for) they go to Node.
 func (s *Server) registerLazyIdle(r *router.Registry) {
-	r.Handle(http.MethodGet, "/api/pip/state", pipIdleGroup, false, s.pipState)
-	r.Handle(http.MethodPost, "/api/pip/hide", pipIdleGroup, true, s.pipHide)
-	r.Handle(http.MethodPost, "/api/pip/invalidate", pipIdleGroup, true, s.pipInvalidate)
 	r.Handle(http.MethodGet, "/api/loops", g22IdleGroup, false, s.loopsIdle)
 	r.Handle(http.MethodGet, "/api/threads/:threadId/run-status", g22IdleGroup, false, s.runStatusIdle) // runstatus.go
 	r.Handle(http.MethodPost, "/api/threads/:threadId/send", g22IdleGroup, true, s.threadSendIdle)      // threadsend.go
@@ -178,7 +170,6 @@ func (s *Server) registerLazyIdle(r *router.Registry) {
 	r.Handle(http.MethodGet, "/api/local-embeddings/progress", g22IdleGroup, false, s.localEmbedProgressIdle)
 	s.registerPluginsIdle(r)
 	s.registerPluginsIdleG23(r) // g23_plugins.go
-	s.registerPipIdleG23(r)     // g23_pip.go
 	s.registerSchedSendIdle(r)  // g49_schedsend.go
 	s.registerBoardsIdle(r)     // g151_boardsidle.go
 	s.registerChatPollsIdle(r)  // g152_chatpolls.go
@@ -197,55 +188,6 @@ func pipBody(r *http.Request, b []byte, over bool) (*jsonx.Object, bool) {
 		return jsonx.NewObject(), true
 	}
 	return httpx.JSONBody(r, b, over)
-}
-
-// GET /api/pip/state on an empty stack.
-func (s *Server) pipState(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
-	if !s.idleFor("PIP") {
-		return httpx.ErrDefer
-	}
-	o := jsonx.NewRecord(4)
-	o.Set("open", false)
-	o.Set("activeItemId", nil)
-	o.Set("items", []any{})
-	o.Set("bounds", nil)
-	httpx.JSON(w, r, http.StatusOK, o)
-	return nil
-}
-
-// POST /api/pip/hide: hidePipStack on an empty stack does nothing.
-func (s *Server) pipHide(w http.ResponseWriter, r *http.Request, b []byte, over bool) error {
-	if !s.idleFor("PIP") {
-		return httpx.ErrDefer
-	}
-	if _, ok := pipBody(r, b, over); !ok {
-		return httpx.ErrDefer
-	}
-	o := jsonx.NewRecord(2)
-	o.Set("ok", true)
-	o.Set("open", false)
-	httpx.JSON(w, r, http.StatusOK, o)
-	return nil
-}
-
-// POST /api/pip/invalidate: nothing to retire on an empty stack.
-func (s *Server) pipInvalidate(w http.ResponseWriter, r *http.Request, b []byte, over bool) error {
-	if !s.idleFor("PIP") {
-		return httpx.ErrDefer
-	}
-	in, ok := pipBody(r, b, over)
-	if !ok {
-		return httpx.ErrDefer
-	}
-	if !jsonx.Truthy(in.Val("id")) && !jsonx.Truthy(in.Val("threadId")) {
-		httpx.Error(w, r, http.StatusBadRequest, "id or threadId is required")
-		return nil
-	}
-	o := jsonx.NewRecord(2)
-	o.Set("ok", true)
-	o.Set("items", []any{})
-	httpx.JSON(w, r, http.StatusOK, o)
-	return nil
 }
 
 // idleUpdateInfo is server.ts's GET /api/update/status with no native

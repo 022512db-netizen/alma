@@ -24373,3 +24373,24 @@ server whose token was about to run out woke Node at launch
   both.
 - Left to Node: a server or metadata URL Go does not read as WHATWG does.
   Kill switch ALMA_NODE_GEN_LAZY_MCPOAUTH_AUTH=1.
+
+## G164: the PiP stack on Go
+
+- `internal/pip` is electron/pip (pipStack.ts, computerUsePip.ts,
+  pipFrameSources.ts) as the headless server runs it: no panel window,
+  so `open` is always false, `bounds` null, and move is a no-op.
+- Go serves GET /api/pip/state and /api/pip/frame, and POST
+  /api/pip/present, invalidate, hide, move, computer-use-activity and
+  /api/iab/pip/:action (group `pip`). A body Go does not read as
+  express.json does goes to Node.
+- The computer-use driver notes each action to the Go stack, not over the
+  bridge, so an action no longer wakes Node. The Computer-Use item closes
+  90 s after the last action. Its capture pump (3 fps, the driven app's
+  window, else the display) talks to the computer-use daemon over a
+  client of Go's own (recorder.CUDaemon.Call).
+- One change from Node: a pump stops when its item leaves the stack or the
+  stack hides. Headless Node only stops one when a panel window closes,
+  which never happens, so its pumps leaked.
+- Node, started with ALMA_GO_PIP=1, raises no presentation (showPreviewPip,
+  noteComputerUseActivity). The G19b/G23 idle answers (group pip-idle,
+  g23_pip.go) are gone. ALMA_GO_ROUTES=-pip leaves the stack to Node.

@@ -32,6 +32,7 @@ import (
 	"github.com/yetone/alma/server-go/ai/provider"
 	"github.com/yetone/alma/server-go/internal/acphost"
 	"github.com/yetone/alma/server-go/internal/activity"
+	"github.com/yetone/alma/server-go/internal/activity/recorder"
 	"github.com/yetone/alma/server-go/internal/afterturn"
 	"github.com/yetone/alma/server-go/internal/agents"
 	"github.com/yetone/alma/server-go/internal/attachments"
@@ -102,6 +103,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/people"
 	"github.com/yetone/alma/server-go/internal/persona"
 	"github.com/yetone/alma/server-go/internal/personal"
+	"github.com/yetone/alma/server-go/internal/pip"
 	"github.com/yetone/alma/server-go/internal/plan"
 	"github.com/yetone/alma/server-go/internal/planmode"
 	"github.com/yetone/alma/server-go/internal/plugins"
@@ -257,6 +259,8 @@ type Server struct {
 	// G162: boards on Go (with herdr).
 	boards *board.Service
 	cuDriver   *computeruse.Driver  // G147: herdr open-url's windows, from the screen helper
+	pipStack   *pip.Service         // G164: the PiP stack (nil: Node's)
+	pipCU      *recorder.CUDaemon   // G164: the PiP pump's daemon client
 	remoteFS   *remotehosts.Daemons // Go's own remote daemons, for a Go turn's file tools in a remote workspace
 	goTurns    bool                 // Go streams chat turns (turnsChildEnv)
 	subagents  *turns.Runner        // runs built-in subagent loops (turns.SubagentRunPath); nil while Node does
@@ -355,6 +359,9 @@ func New(cfg Config) *Server {
 	cfg.Child.Env = urlChildEnv(cfg.Child.Env, s.Registry, iabhost.Group, "ALMA_GO_IAB_HOST_URL", cfg.PublicPort)    // B66
 	cfg.Child.Env = urlChildEnv(cfg.Child.Env, s.Registry, threadbriefs.Group, "ALMA_GO_BRIEFS_URL", cfg.PublicPort) // B85
 	cfg.Child.Env = urlChildEnv(cfg.Child.Env, s.Registry, activity.Group, "ALMA_GO_ACTIVITY_URL", cfg.PublicPort)   // B87a
+	if s.Registry.Enabled(pip.Group) { // G164: the PiP stack is Go's
+		cfg.Child.Env = append(cfg.Child.Env, pipGoKey+"=1")
+	}
 
 	// G24: the activity recorder is Go's on a lazy native launch.
 	s.recGo.on = recorderInGo(s.Registry, cfg.Child.Env)
@@ -1174,7 +1181,7 @@ func New(cfg Config) *Server {
 	(&toolanalysis.Route{DB: s.DB, Gen: analysisGen, Relay: analysisRelay, Pricing: s.Caps.Pricing}).Register(r) // B90
 	s.analysis = &toolanalysis.Bridge{Gen: analysisGen, Relay: analysisRelay}
 	(&computeruse.Service{DB: s.DB, Settings: s.Settings.Stored}).Register(r)
-	s.cuDriver = &computeruse.Driver{Daemon: s.computerUseDaemon, Shutdown: s.Bridge.ComputerUseShutdown, Activity: s.Bridge.ComputerUseActivity}
+	s.cuDriver = &computeruse.Driver{Daemon: s.computerUseDaemon, Shutdown: s.Bridge.ComputerUseShutdown, Activity: s.cuActivity}
 	s.cuDriver.Register(r)
 	remotehosts.Register(r, &remotehosts.Service{Daemons: s.remoteFS, DB: s.DB, Status: s.remoteHostStatuses, Dispose: s.remoteHostDispose, ThreadSync: s.Bridge.ThreadSync, Report: s.remoteHostReport})
 	hooks.Register(r, &hooks.Service{Bridge: s.Bridge.Hooks}) // B33: GET/PUT/reload through hooksManager
@@ -1381,7 +1388,8 @@ func New(cfg Config) *Server {
 		})
 	}
 	pushSvc := &mobilepush.Service{DB: s.DB, Status: s.pushStatus} // G37b
-	s.registerLazyIdle(r) // G19b: the PiP routes while Node is idle
+	s.registerLazyIdle(r) // G19b: idle answers while Node sleeps
+	s.pipGoRegister(r)    // G164: the PiP stack
 	// G158: over G151/G152's idle swarm readers.
 	s.swarmGoRegister(r)
 	s.leadGoRegister(r) // G159: over G155/G156's idle lead readers
@@ -2371,6 +2379,7 @@ func (s *Server) stopServices(budget time.Duration) {
 		stop("webhooks", s.Webhooks.Close)
 	}
 	stop("recorder", s.recorderClose) // G24: the recorder's last writes land before the database closes
+	stop("pip", s.pipClose)           // G164: the PiP pump and its daemon client
 	if s.ACP != nil {
 		stop("acp", s.ACP.CleanupAll) // cleanupAllSessions: no agent outlives the app
 	}

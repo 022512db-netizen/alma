@@ -108,6 +108,10 @@ func (s *Service) pipFrame(w http.ResponseWriter, r *http.Request, _ []byte, _ b
 }
 
 // noBrowser is IabManager.resolve's error with no target bound.
+// NoBrowser is the in-app browser's error for workspace ws (a request's
+// value, nil for none) when no browser is bound to it.
+func NoBrowser(ws any) string { return noBrowser(ws) }
+
 func noBrowser(ws any) string {
 	if jsonx.Truthy(ws) {
 		return "No in-app browser bound for workspace " + jsString(ws) + ". Open the Preview panel first."

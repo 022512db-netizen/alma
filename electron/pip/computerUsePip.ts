@@ -69,6 +69,8 @@ export function isComputerUsePipEnabled(): boolean {
  * user watches the agent work even while another app is focused.
  */
 export function noteComputerUseActivity(opts: { threadId?: string; label?: string; displayId?: number; bundle?: string; pid?: number } = {}): void {
+    // G164: the Go server keeps the PIP stack, and notes every action itself.
+    if (process.env.ALMA_GO_PIP === '1') return;
     markComputerUseAction();
     if (!isComputerUsePipEnabled()) return;
     // Remember the app across actions: only some calls name a target (a click by
