@@ -1,0 +1,1029 @@
+{
+ "cases": [
+  {
+   "name": "held from pid report",
+   "procs": {
+    "p1": {
+     "process_info": {
+      "foreground_processes": [
+       {
+        "pid": 4242
+       }
+      ]
+     }
+    }
+   },
+   "files": {
+    "home/.cache/alma/pi-sessions/4242.json": "{\"pid\": 4242, \"sessionId\": \"11111111-2222-3333-4444-555555555555\", \"cwd\": \"/w\", \"at\": 999999000000, \"terminalId\": \"p1\", \"sessionFile\": \"/w/s.jsonl\"}"
+   },
+   "steps": [
+    {
+     "check": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "agent": "pi"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "held report no file",
+   "procs": {
+    "p1": {
+     "process_info": {
+      "foreground_processes": [
+       {
+        "pid": 4242
+       }
+      ]
+     }
+    }
+   },
+   "files": {
+    "home/.cache/alma/pi-sessions/4242.json": "{\"pid\": 4242, \"sessionId\": \"11111111-2222-3333-4444-555555555555\", \"cwd\": \"/w\", \"at\": 999999000000, \"terminalId\": \"p1\"}"
+   },
+   "steps": [
+    {
+     "check": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "agent": "pi"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "held report other terminal",
+   "procs": {
+    "p1": {
+     "process_info": {
+      "foreground_processes": [
+       {
+        "pid": 4242
+       }
+      ]
+     }
+    }
+   },
+   "files": {
+    "home/.cache/alma/pi-sessions/4242.json": "{\"pid\": 4242, \"sessionId\": \"11111111-2222-3333-4444-555555555555\", \"cwd\": \"/w\", \"at\": 999999000000, \"terminalId\": \"p9\", \"sessionFile\": \"/w/s.jsonl\"}"
+   },
+   "env": {
+    "lsof": "p4242\nf0\nn@DIR@/home/.pi/agent/sessions/--w--/2026-12-09T10-00-00-000Z_22222222-3333-4444-5555-666666666666.jsonl\n"
+   },
+   "steps": [
+    {
+     "check": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "agent": "pi"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "held report no terminal",
+   "procs": {
+    "p1": {
+     "process_info": {
+      "foreground_processes": [
+       {
+        "pid": 4242
+       }
+      ]
+     }
+    }
+   },
+   "files": {
+    "home/.cache/alma/pi-sessions/4242.json": "{\"pid\": 4242, \"sessionId\": \"11111111-2222-3333-4444-555555555555\", \"cwd\": \"/w\", \"at\": 999999000000, \"sessionFile\": \"/w/s.jsonl\"}"
+   },
+   "steps": [
+    {
+     "check": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "agent": "pi"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "held report bad",
+   "procs": {
+    "p1": {
+     "process_info": {
+      "foreground_processes": [
+       {
+        "pid": 4242
+       },
+       {
+        "pid": 4243
+       },
+       {
+        "pid": 4244
+       },
+       {
+        "pid": 4245
+       }
+      ]
+     }
+    }
+   },
+   "files": {
+    "home/.cache/alma/pi-sessions/4242.json": "{nope",
+    "home/.cache/alma/pi-sessions/4243.json": "{\"pid\": 9999, \"sessionId\": \"11111111-2222-3333-4444-555555555555\", \"cwd\": \"/w\", \"at\": 999999000000, \"terminalId\": \"p1\", \"sessionFile\": \"/w/s.jsonl\"}",
+    "home/.cache/alma/pi-sessions/4244.json": "{\"pid\": 4244, \"sessionId\": \"a b\", \"cwd\": \"/w\", \"at\": 999999000000, \"terminalId\": \"p1\", \"sessionFile\": \"/w/s.jsonl\"}",
+    "home/.cache/alma/pi-sessions/4245.json": "{\"pid\": 4245, \"sessionId\": \"33333333-4444-5555-6666-777777777777\", \"cwd\": \"/w\", \"at\": 999999000000, \"terminalId\": \"p1\", \"sessionFile\": \"/w/s.jsonl\"}"
+   },
+   "steps": [
+    {
+     "check": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "agent": "pi"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "held from lsof",
+   "procs": {
+    "p1": {
+     "process_info": {
+      "foreground_processes": [
+       {
+        "pid": 4242
+       }
+      ]
+     }
+    }
+   },
+   "env": {
+    "lsof": "p4242\nf0\nn/dev/ttys001\nf1\nn@DIR@/home/notes.jsonl\nf2\nn@DIR@/home/.pi/agent/sessions/--w--/sub/2026-12-09T10-00-00-000Z_11111111-2222-3333-4444-555555555555.jsonl\nf3\nn@DIR@/home/.pi/agent/sessions/--w--/2026-12-09T10-00-00-000Z_22222222-3333-4444-5555-666666666666.jsonl\n"
+   },
+   "steps": [
+    {
+     "check": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "agent": "pi"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "held omp root",
+   "procs": {
+    "p2": {
+     "process_info": {
+      "foreground_processes": [
+       {
+        "pid": 51
+       }
+      ]
+     }
+    }
+   },
+   "env": {
+    "lsof": "p51\nf0\nn@DIR@/home/.omp/agent/sessions/--w--/2026-12-09T10-00-00-000Z_33333333-4444-5555-6666-777777777777.jsonl\n"
+   },
+   "steps": [
+    {
+     "check": {
+      "panes": [
+       {
+        "pane_id": "p2",
+        "agent": "omp"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "held uppercase id",
+   "procs": {
+    "p1": {
+     "process_info": {
+      "foreground_processes": [
+       {
+        "pid": 7
+       }
+      ]
+     }
+    }
+   },
+   "env": {
+    "lsof": "p7\nf0\nn@DIR@/home/.pi/agent/sessions/--w--/2026-12-09T10-00-00-000Z_11111111-2222-3333-4444-555555555555.jsonl\n"
+   },
+   "steps": [
+    {
+     "check": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "agent": "pi"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "held none open",
+   "procs": {
+    "p1": {
+     "process_info": {
+      "foreground_processes": [
+       {
+        "pid": 7
+       }
+      ]
+     }
+    }
+   },
+   "env": {
+    "lsof": "p7\nf0\nn/tmp/x.jsonl\n"
+   },
+   "steps": [
+    {
+     "check": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "agent": "pi"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "held lsof empty",
+   "procs": {
+    "p1": {
+     "process_info": {
+      "foreground_processes": [
+       {
+        "pid": 7
+       }
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "check": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "agent": "pi"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "held no fg",
+   "procs": {
+    "p1": {
+     "process_info": {
+      "foreground_processes": []
+     }
+    },
+    "p2": {
+     "$throw": {
+      "message": "gone"
+     }
+    },
+    "p3": null,
+    "p4": {
+     "process_info": {}
+    }
+   },
+   "steps": [
+    {
+     "check": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "agent": "pi"
+       },
+       {
+        "pane_id": "p2",
+        "agent": "pi"
+       },
+       {
+        "pane_id": "p3",
+        "agent": "pi"
+       },
+       {
+        "pane_id": "p4",
+        "agent": "pi"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "held pid shapes",
+   "procs": {
+    "p1": {
+     "process_info": {
+      "foreground_processes": [
+       {
+        "pid": "88"
+       },
+       {
+        "pid": 4.5
+       },
+       {
+        "pid": -3
+       },
+       {
+        "pid": 0
+       },
+       {
+        "pid": true
+       },
+       {
+        "pid": null
+       },
+       {},
+       {
+        "pid": "x"
+       },
+       {
+        "pid": 89
+       }
+      ]
+     }
+    }
+   },
+   "env": {
+    "lsof": "p88\np1\np89\nf0\nn@DIR@/home/.pi/agent/sessions/--w--/2026-12-09T10-00-00-000Z_22222222-3333-4444-5555-666666666666.jsonl\n"
+   },
+   "steps": [
+    {
+     "check": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "agent": "pi"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "held pids shared",
+   "procs": {
+    "p1": {
+     "$seq": [
+      {
+       "process_info": {
+        "foreground_processes": [
+         {
+          "pid": 5
+         },
+         {
+          "pid": 6
+         }
+        ]
+       }
+      },
+      {
+       "process_info": {
+        "foreground_processes": [
+         {
+          "pid": 6
+         },
+         {
+          "pid": 7
+         }
+        ]
+       }
+      }
+     ]
+    },
+    "p2": {
+     "process_info": {
+      "foreground_processes": [
+       {
+        "pid": 6
+       },
+       {
+        "pid": 8
+       }
+      ]
+     }
+    }
+   },
+   "env": {
+    "lsof": "p6\nf0\nn@DIR@/home/.pi/agent/sessions/--w--/2026-12-09T10-00-00-000Z_11111111-2222-3333-4444-555555555555.jsonl\np7\np8\nf0\nn@DIR@/home/.pi/agent/sessions/--w--/2026-12-09T10-00-00-000Z_22222222-3333-4444-5555-666666666666.jsonl\n"
+   },
+   "steps": [
+    {
+     "check": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "agent": "pi"
+       },
+       {
+        "pane_id": "p2",
+        "agent": "pi"
+       },
+       {
+        "pane_id": "p1",
+        "agent": "pi"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "held not pi",
+   "procs": {
+    "p1": {
+     "process_info": {
+      "foreground_processes": [
+       {
+        "pid": 5
+       }
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "check": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "agent": "claude"
+       },
+       {
+        "pane_id": "p2"
+       },
+       {
+        "pane_id": "p3",
+        "agent": "codex"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "held core panes",
+   "core": true,
+   "procs": {
+    "hc:t1": {
+     "process_info": {
+      "foreground_processes": [
+       {
+        "pid": 70
+       }
+      ]
+     }
+    },
+    "hc:box/t2": {
+     "process_info": {
+      "foreground_processes": [
+       {
+        "pid": 71
+       }
+      ]
+     }
+    }
+   },
+   "files": {
+    "home/.cache/alma/pi-sessions/70.json": "{\"pid\": 70, \"sessionId\": \"11111111-2222-3333-4444-555555555555\", \"cwd\": \"/w\", \"at\": 999999000000, \"terminalId\": \"t1\", \"sessionFile\": \"/w/s.jsonl\"}"
+   },
+   "steps": [
+    {
+     "check": {
+      "panes": [
+       {
+        "pane_id": "hc:t1",
+        "agent": "pi"
+       },
+       {
+        "pane_id": "hc:box/t2",
+        "agent": "pi"
+       }
+      ]
+     }
+    },
+    {
+     "remote": "hc:box/t2"
+    },
+    {
+     "remote": "hc:t1"
+    },
+    {
+     "remote": "p1"
+    },
+    {
+     "remote": "hc:box/"
+    }
+   ]
+  },
+  {
+   "name": "held core panes no core",
+   "procs": {
+    "hc:box/t2": {
+     "process_info": {
+      "foreground_processes": [
+       {
+        "pid": 71
+       }
+      ]
+     }
+    }
+   },
+   "files": {
+    "home/.cache/alma/pi-sessions/71.json": "{\"pid\": 71, \"sessionId\": \"11111111-2222-3333-4444-555555555555\", \"cwd\": \"/w\", \"at\": 999999000000, \"terminalId\": \"box/t2\", \"sessionFile\": \"/w/s.jsonl\"}"
+   },
+   "steps": [
+    {
+     "check": {
+      "panes": [
+       {
+        "pane_id": "hc:box/t2",
+        "agent": "pi"
+       }
+      ]
+     }
+    },
+    {
+     "remote": "hc:box/t2"
+    }
+   ]
+  },
+  {
+   "name": "held throttle",
+   "procs": {
+    "p1": {
+     "process_info": {
+      "foreground_processes": [
+       {
+        "pid": 4242
+       }
+      ]
+     }
+    }
+   },
+   "files": {
+    "home/.cache/alma/pi-sessions/4242.json": "{\"pid\": 4242, \"sessionId\": \"11111111-2222-3333-4444-555555555555\", \"cwd\": \"/w\", \"at\": 999999000000, \"terminalId\": \"p1\", \"sessionFile\": \"/w/s.jsonl\"}"
+   },
+   "steps": [
+    {
+     "check": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "agent": "pi"
+       }
+      ]
+     }
+    },
+    {
+     "check": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "agent": "pi"
+       }
+      ]
+     }
+    },
+    {
+     "now": 1000000009999
+    },
+    {
+     "check": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "agent": "pi"
+       }
+      ]
+     }
+    },
+    {
+     "now": 1000000010000
+    },
+    {
+     "check": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "agent": "pi"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "held changes",
+   "procs": {
+    "p1": {
+     "process_info": {
+      "foreground_processes": [
+       {
+        "pid": 4242
+       }
+      ]
+     }
+    },
+    "p2": {
+     "process_info": {
+      "foreground_processes": [
+       {
+        "pid": 500
+       }
+      ]
+     }
+    }
+   },
+   "files": {
+    "home/.cache/alma/pi-sessions/4242.json": "{\"pid\": 4242, \"sessionId\": \"11111111-2222-3333-4444-555555555555\", \"cwd\": \"/w\", \"at\": 999999000000, \"terminalId\": \"p1\", \"sessionFile\": \"/w/s.jsonl\"}"
+   },
+   "env": {
+    "lsof": "p500\nf0\nn@DIR@/home/.pi/agent/sessions/--w--/2026-12-09T10-00-00-000Z_22222222-3333-4444-5555-666666666666.jsonl\n"
+   },
+   "steps": [
+    {
+     "check": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "agent": "pi"
+       },
+       {
+        "pane_id": "p2",
+        "agent": "pi"
+       }
+      ]
+     }
+    },
+    {
+     "now": 1000000010000
+    },
+    {
+     "check": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "agent": "pi"
+       },
+       {
+        "pane_id": "p2",
+        "agent": "pi"
+       }
+      ]
+     }
+    },
+    {
+     "now": 1000000020000
+    },
+    {
+     "write": {
+      "home/.cache/alma/pi-sessions/4242.json": "{\"pid\": 4242, \"sessionId\": \"33333333-4444-5555-6666-777777777777\", \"cwd\": \"/w\", \"at\": 999999000000, \"terminalId\": \"p1\", \"sessionFile\": \"/w/t.jsonl\"}"
+     },
+     "ago": 5000
+    },
+    {
+     "check": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "agent": "pi"
+       },
+       {
+        "pane_id": "p2",
+        "agent": "pi"
+       }
+      ]
+     }
+    },
+    {
+     "now": 1000000030000
+    },
+    {
+     "write": {
+      "home/.cache/alma/pi-sessions/4242.json": "{\"pid\": 4242, \"sessionId\": \"33333333-4444-5555-6666-777777777777\", \"cwd\": \"/w\", \"at\": 999999000000, \"terminalId\": \"p1\", \"sessionFile\": \"/w/other.jsonl\"}"
+     },
+     "ago": 3000
+    },
+    {
+     "check": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "agent": "pi"
+       },
+       {
+        "pane_id": "p2",
+        "agent": "pi"
+       }
+      ]
+     }
+    },
+    {
+     "now": 1000000040000
+    },
+    {
+     "check": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "agent": "pi"
+       }
+      ]
+     }
+    },
+    {
+     "now": 1000000050000
+    },
+    {
+     "check": {
+      "panes": []
+     }
+    },
+    {
+     "now": 1000000060000
+    },
+    {
+     "check": null
+    },
+    {
+     "now": 1000000070000
+    },
+    {
+     "check": {
+      "panes": null
+     }
+    }
+   ]
+  },
+  {
+   "name": "active from file",
+   "env": {
+    "panes": {
+     "p1": {
+      "agent_session": {
+       "value": "s1"
+      }
+     }
+    },
+    "transcripts": {
+     "p1": "home/.claude/projects/-w/x.jsonl"
+    }
+   },
+   "files": {
+    "home/.claude/projects/-w/x.jsonl": "{}\n"
+   },
+   "ago": 150000,
+   "steps": [
+    {
+     "active": "p1"
+    },
+    {
+     "active": "p2"
+    }
+   ]
+  },
+  {
+   "name": "active used later",
+   "env": {
+    "panes": {
+     "p1": {
+      "agent_session": {
+       "value": "s1"
+      }
+     }
+    },
+    "transcripts": {
+     "p1": "home/.claude/projects/-w/x.jsonl"
+    },
+    "used": {
+     "p1": 999999999000
+    }
+   },
+   "files": {
+    "home/.claude/projects/-w/x.jsonl": "{}\n"
+   },
+   "ago": 200000,
+   "steps": [
+    {
+     "active": "p1"
+    }
+   ]
+  },
+  {
+   "name": "active used only",
+   "env": {
+    "used": {
+     "p1": 1000000119000
+    }
+   },
+   "steps": [
+    {
+     "active": "p1"
+    },
+    {
+     "active": "p9"
+    }
+   ]
+  },
+  {
+   "name": "active cache",
+   "env": {
+    "panes": {
+     "p1": {
+      "agent_session": {
+       "value": "s1"
+      }
+     }
+    },
+    "transcripts": {
+     "p1": "home/.claude/projects/-w/x.jsonl"
+    }
+   },
+   "files": {
+    "home/.claude/projects/-w/x.jsonl": "{}\n"
+   },
+   "ago": 600000,
+   "steps": [
+    {
+     "active": "p1"
+    },
+    {
+     "write": {
+      "home/.claude/projects/-w/x.jsonl": "{}\n{}\n"
+     },
+     "ago": 0
+    },
+    {
+     "now": 1000000060000
+    },
+    {
+     "active": "p1"
+    },
+    {
+     "now": 1000000060001
+    },
+    {
+     "active": "p1"
+    },
+    {
+     "set": {
+      "panes": {
+       "p1": {
+        "agent_session": {
+         "value": "s2"
+        }
+       }
+      }
+     }
+    },
+    {
+     "write": {
+      "home/.claude/projects/-w/x.jsonl": "{}\n"
+     },
+     "ago": -100000
+    },
+    {
+     "active": "p1"
+    },
+    {
+     "set": {
+      "panes": {
+       "p1": {
+        "agent_session": null
+       }
+      }
+     }
+    },
+    {
+     "active": "p1"
+    },
+    {
+     "rm": [
+      "home/.claude/projects/-w/x.jsonl"
+     ]
+    },
+    {
+     "set": {
+      "panes": {
+       "p1": {}
+      }
+     }
+    },
+    {
+     "active": "p1"
+    },
+    {
+     "now": 1000000200000
+    },
+    {
+     "active": "p1"
+    }
+   ]
+  },
+  {
+   "name": "active no transcript",
+   "env": {
+    "panes": {
+     "p1": {
+      "agent_session": {
+       "value": "s1"
+      }
+     }
+    }
+   },
+   "steps": [
+    {
+     "active": "p1"
+    },
+    {
+     "set": {
+      "transcripts": {
+       "p1": "missing.jsonl"
+      }
+     }
+    },
+    {
+     "now": 1000000061000
+    },
+    {
+     "active": "p1"
+    }
+   ]
+  },
+  {
+   "name": "active numeric session",
+   "env": {
+    "panes": {
+     "p1": {
+      "agent_session": {
+       "value": 7
+      }
+     }
+    },
+    "transcripts": {
+     "p1": "home/.claude/projects/-w/x.jsonl"
+    }
+   },
+   "files": {
+    "home/.claude/projects/-w/x.jsonl": "{}\n"
+   },
+   "ago": 60000,
+   "steps": [
+    {
+     "active": "p1"
+    },
+    {
+     "set": {
+      "panes": {
+       "p1": {
+        "agent_session": {
+         "value": 7
+        }
+       }
+      }
+     }
+    },
+    {
+     "active": "p1"
+    }
+   ]
+  }
+ ]
+}

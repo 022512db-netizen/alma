@@ -23182,3 +23182,17 @@ with the TS methods on a real HerdrService (panereaders.golden.test.ts, 65
 cases: transcripts in a sandbox HOME, pane.read answered by a fake, mocked
 clock, fake timers). Next: lastActiveMinute (transcriptFor), remoteAddress
 and heldPi, then /ws/herdr served by Go.
+
+## G88: what index.ts keeps of each pane beside the snapshot, in Go (herdr)
+
+`internal/herdr/panestate.go` ports remoteAddress (CoreRemoteAddress: a
+herdr-core pane on another machine), heldPi with checkHeldPi (HeldPi: at
+most every 10 s, each local pi and omp pane's foreground processes from
+pane.process_info, the session their pid report names, else the one session
+file they hold open per lsof or /proc) and lastActiveMinute (LastActive: the
+session file's last write, looked up again after a minute or a session
+change, or the chat's last use, to the minute). Golden-tested with the TS
+methods on a real HerdrService (panestate.golden.test.ts, 24 cases: pid
+reports and session files in a sandbox HOME, pane.process_info and lsof
+answered by fakes, mocked clock and platform). Next: wire PaneReaders,
+HeldPi and LastActive into PaneExtras, then /ws/herdr served by Go.
