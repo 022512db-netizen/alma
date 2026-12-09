@@ -138,7 +138,7 @@ func (s *Service) Register(r *router.Registry) {
 		s.registerB100(r)
 		s.registerPRs(r) // ALMA_NODE_HERDR_PRS=1 keeps them in Node
 		if s.Runtime != nil {
-			s.registerArchive(r)
+			s.registerRuntime(r)
 		}
 	}
 }

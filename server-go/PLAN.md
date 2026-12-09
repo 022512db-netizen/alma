@@ -23551,3 +23551,14 @@ Next: the server builds a Runtime behind a gate (Node's herdr service off) and h
 Next: sleep/sleeping/wake and delete routes on the runtime; then the server gate
 that builds the Runtime with Node's herdr off and hands RuntimeHub + Runtime to
 herdr.Service.
+
+## G117: the sleeping chats' routes on the Go runtime (herdr)
+
+- GET /api/herdr/sleeping, POST /api/herdr/sleep and POST /api/herdr/wake join
+  the archive routes behind `Service.Runtime` (`registerRuntime`), over
+  `Runtime.Calls.SleepPane` / `WakePane`; errors through `runtimeFailed`.
+- TestArchiveRoutes covers them (the asleep-only list, 400s, not_found, busy,
+  and the no-op sleep and wake); the runtime in it stubs `Calls.Ps` and `Kill`.
+
+Next: delete (deletePane, delete-chat.ts) on the runtime; then the server gate
+that builds the Runtime with Node's herdr off.

@@ -71,7 +71,8 @@ func TestArchiveRoutes(t *testing.T) {
 		"tabs":[{"tab_id":"w1:t1","workspace_id":"w1","label":"Fix"},{"tab_id":"w1:t2","workspace_id":"w1"}],
 		"panes":[{"pane_id":"w1:p1","tab_id":"w1:t1","workspace_id":"w1","agent":"claude","cwd":`+q+`,"turn_title":"Fix it",
 			"agent_session":{"agent":"claude","kind":"id","value":"sess-1"}},
-		{"pane_id":"w1:p2","tab_id":"w1:t2","workspace_id":"w1","agent":null,"cwd":`+q+`}]}`)
+		{"pane_id":"w1:p2","tab_id":"w1:t2","workspace_id":"w1","agent":null,"cwd":`+q+`},
+		{"pane_id":"w1:p3","tab_id":"w1:t2","workspace_id":"w1","agent":"claude","agent_status":"working","cwd":`+q+`}]}`)
 	clock := newFakeClock()
 	timers := &runtimeTimers{}
 	b := &archiveBackend{fakeBackend: snapsClient(snap), answer: func(m string) (any, error) {
@@ -97,6 +98,8 @@ func TestArchiveRoutes(t *testing.T) {
 		Finders:         func(o SessionNamersOptions) SessionNamersOptions { return o },
 	})
 	r.Calls.Pause = func(int) {}
+	r.Calls.Ps = func() string { return "" }
+	r.Calls.Kill = func(float64, string) {}
 	r.Start()
 	defer r.Stop()
 	clock.Advance(2 * time.Second)
@@ -176,6 +179,21 @@ func TestArchiveRoutes(t *testing.T) {
 	// Forgetting.
 	wantJSON(t, routetest.Obj(t, reg, "DELETE", "/api/herdr/archive/"+jsonx.ToString(shell.Val("id")), "", 200), `{"ok":true}`)
 	wantJSON(t, routetest.Obj(t, reg, "DELETE", "/api/herdr/archive/"+jsonx.ToString(shell.Val("id")), "", 200), `{"ok":false}`)
+
+	// Sleeping chats.
+	r.Sleep.Add(obj("pane_id", "w9:p1", "asleep", true, "agent", "claude", "agent_session", obj("agent", "claude", "kind", "id", "value", "s9")))
+	r.Sleep.Add(obj("pane_id", "w9:p2", "asleep", false, "agent", "claude", "agent_session", obj("agent", "claude", "kind", "id", "value", "s8")))
+	if l := asAnyList(routetest.Obj(t, reg, "GET", "/api/herdr/sleeping", "", 200).Val("panes")); len(l) != 1 || objOf(l[0]).Val("pane_id") != "w9:p1" {
+		t.Fatal(js(l))
+	}
+	for _, path := range []string{"/api/herdr/sleep", "/api/herdr/wake"} {
+		wantJSON(t, routetest.Obj(t, reg, "POST", path, `{}`, 400), `{"error":{"code":"bad_request","message":"expected {pane}"}}`)
+	}
+	wantJSON(t, routetest.Obj(t, reg, "POST", "/api/herdr/sleep", `{"pane":"gone"}`, 200), `{"error":{"code":"not_found","message":"no herdr chat gone"}}`)
+	wantJSON(t, routetest.Obj(t, reg, "POST", "/api/herdr/sleep", `{"pane":" w1:p3 "}`, 200), `{"error":{"code":"busy","message":"the chat is in use"}}`)
+	// Asleep already, or awake: nothing to do.
+	wantJSON(t, routetest.Obj(t, reg, "POST", "/api/herdr/sleep", `{"pane":"w9:p1"}`, 200), `{"ok":true}`)
+	wantJSON(t, routetest.Obj(t, reg, "POST", "/api/herdr/wake", `{"pane":"w1:p1"}`, 200), `{"ok":true}`)
 }
 
 func TestArchiveRoutesMirrorNode(t *testing.T) {
@@ -194,6 +212,9 @@ func TestArchiveRoutesMirrorNode(t *testing.T) {
 		"args: resumeArgs(chat.agent, chat.args, chat.session),",
 		"if (isPastId(chat.id)) svc.notePastReopened(chat);\n            else svc.archive.remove(chat.id);\n            svc.archiveChanged();\n            svc.used(result.pane_id);",
 		"res.json({ ok: true, id: chat.id, pane_id: result.pane_id, tab_id: result.tab_id, workspace_id: result.workspace_id, workspace: result.workspace });",
+		"res.json({ panes: svc.sleep.list().filter(p => p.asleep) });",
+		"await svc.sleepPane(pane);\n            res.json({ ok: true });",
+		"await svc.wakePane(pane);\n            res.json({ ok: true });",
 	} {
 		if !strings.Contains(src, line) {
 			t.Errorf("index.ts no longer has %q", line)

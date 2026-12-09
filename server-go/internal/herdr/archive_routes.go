@@ -1,8 +1,9 @@
 package herdr
 
-// The archived chats' routes (index.ts: GET /api/herdr/archive, PUT
-// /api/herdr/archive/settings, POST /api/herdr/archive, POST
-// /api/herdr/archive/reopen, DELETE /api/herdr/archive/:id) on the Go
+// The archived and sleeping chats' routes (index.ts: GET /api/herdr/archive,
+// PUT /api/herdr/archive/settings, POST /api/herdr/archive, POST
+// /api/herdr/archive/reopen, DELETE /api/herdr/archive/:id, GET
+// /api/herdr/sleeping, POST /api/herdr/sleep and /api/herdr/wake) on the Go
 // runtime. They are registered only for a Service whose Runtime is set,
 // with Hub its RuntimeHub: with Node's herdr service the archive is Node's.
 
@@ -15,12 +16,15 @@ import (
 	"github.com/yetone/alma/server-go/internal/router"
 )
 
-func (s *Service) registerArchive(r *router.Registry) {
+func (s *Service) registerRuntime(r *router.Registry) {
 	r.Handle(http.MethodGet, "/api/herdr/archive", Group, false, s.archiveList)
 	r.Handle(http.MethodPut, "/api/herdr/archive/settings", Group, true, s.archiveSettings)
 	r.Handle(http.MethodPost, "/api/herdr/archive", Group, true, s.archiveChat)
 	r.Handle(http.MethodPost, "/api/herdr/archive/reopen", Group, true, s.archiveReopen)
 	r.Handle(http.MethodDelete, "/api/herdr/archive/:id", Group, true, s.archiveForget)
+	r.Handle(http.MethodGet, "/api/herdr/sleeping", Group, false, s.sleepingList)
+	r.Handle(http.MethodPost, "/api/herdr/sleep", Group, true, s.paneAction(func(pane string) error { return s.Runtime.Calls.SleepPane(pane) }))
+	r.Handle(http.MethodPost, "/api/herdr/wake", Group, true, s.paneAction(func(pane string) error { return s.Runtime.Calls.WakePane(pane) }))
 }
 
 // archiveSettingsOut is {...settings, enabled: false}: apps from before
@@ -211,4 +215,36 @@ func (s *Service) archiveReopen(w http.ResponseWriter, r *http.Request, body []b
 func (s *Service) archiveForget(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
 	httpx.JSON(w, r, http.StatusOK, obj("ok", s.Runtime.ForgetArchived(router.Param(r, "id"))))
 	return nil
+}
+
+func (s *Service) sleepingList(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
+	panes := []any{}
+	for _, p := range s.Runtime.Sleep.List() {
+		if jsonx.Truthy(p.Val("asleep")) {
+			panes = append(panes, p)
+		}
+	}
+	httpx.JSON(w, r, http.StatusOK, obj("panes", panes))
+	return nil
+}
+
+// paneAction is POST /api/herdr/sleep and /api/herdr/wake: {pane}, then
+// {ok: true} once act is done.
+func (s *Service) paneAction(act func(pane string) error) router.Handler {
+	return func(w http.ResponseWriter, r *http.Request, body []byte, over bool) error {
+		b, ok := b88Body(r, body, over)
+		if !ok {
+			return httpx.ErrDefer
+		}
+		pane := trimmedStr(b.Val("pane"))
+		if pane == "" {
+			rpcError(w, r, http.StatusBadRequest, "bad_request", "expected {pane}")
+			return nil
+		}
+		if err := act(pane); err != nil {
+			return runtimeFailed(w, r, err)
+		}
+		httpx.JSON(w, r, http.StatusOK, obj("ok", true))
+		return nil
+	}
 }
