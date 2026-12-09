@@ -11,12 +11,17 @@
  *     20000000. PCM is asked for (a WAV header would repeat per chunk) and
  *     wrapped here. https://www.volcengine.com/docs/6561/1598757
  *
+ *     When the key has no flash API (a new Volcengine account cannot open it
+ *     any more), the streaming recognizer in doubao-stream.ts takes the
+ *     recording instead, and is used first from then on (Discord: Kong).
+ *
  * Credentials: the console's App ID + Access Token (X-Api-App-Key /
  * X-Api-App-Id with X-Api-Access-Key), or the new console's single API key
  * (X-Api-Key) when no App ID is set.
  */
 
 import { randomUUID } from 'crypto';
+import { DoubaoStreamRefused, doubaoStreamTranscribe, type DoubaoSocketOpener } from './doubao-stream';
 import { pcm16ToWav } from './wav';
 import { SpeechProviderError, type FetchFn, type SttRequest, type SttResult } from './types';
 
@@ -56,7 +61,31 @@ export function doubaoTtsResource(cfg: DoubaoConfig): string {
     return 'seed-tts-1.0';
 }
 
-export async function doubaoTranscribe(cfg: DoubaoConfig, req: SttRequest, fetchFn: FetchFn): Promise<SttResult> {
+/** The streaming resource a key was last taken with, by key: such a key goes straight to streaming. */
+const streamResourceByKey = new Map<string, string>();
+const keyOf = (cfg: DoubaoConfig) => `${cfg.appId ?? ''}\n${cfg.apiKey}`;
+
+/** For the tests: forget which keys stream. */
+export function forgetDoubaoStreamKeys(): void {
+    streamResourceByKey.clear();
+}
+
+export interface DoubaoStreamOptions {
+    open?: DoubaoSocketOpener;
+    timeoutMs?: number;
+}
+
+export async function doubaoTranscribe(cfg: DoubaoConfig, req: SttRequest, fetchFn: FetchFn, stream: DoubaoStreamOptions = {}): Promise<SttResult> {
+    const language = req.language ?? null;
+    const known = streamResourceByKey.get(keyOf(cfg));
+    if (known) {
+        try {
+            return { text: (await doubaoStreamTranscribe(cfg, req, { ...stream, resources: [known] })).text, language };
+        } catch (e) {
+            if (!(e instanceof DoubaoStreamRefused)) throw e;
+            streamResourceByKey.delete(keyOf(cfg));
+        }
+    }
     const res = await fetchFn(DOUBAO_ASR_URL, {
         method: 'POST',
         headers: {
@@ -73,13 +102,24 @@ export async function doubaoTranscribe(cfg: DoubaoConfig, req: SttRequest, fetch
         }),
     });
     const status = Number(res.headers.get('X-Api-Status-Code') ?? NaN);
-    if (status === DOUBAO_SILENT) return { text: '', language: req.language ?? null };
+    if (status === DOUBAO_SILENT) return { text: '', language };
     if (!res.ok || status !== DOUBAO_OK) {
         const message = res.headers.get('X-Api-Message') || (await res.text().catch(() => '')).slice(0, 300);
-        throw new SpeechProviderError('Doubao', res.status, `HTTP ${res.status} ${Number.isNaN(status) ? '' : status} ${message}`.replace(/\s+/g, ' ').trim());
+        const flash = `HTTP ${res.status} ${Number.isNaN(status) ? '' : status} ${message}`.replace(/\s+/g, ' ').trim();
+        if (res.status !== 401 && res.status !== 403) throw new SpeechProviderError('Doubao', res.status, flash);
+        // No flash API for this key: the streaming recognizer, which a new
+        // account can open.
+        try {
+            const out = await doubaoStreamTranscribe(cfg, req, stream);
+            streamResourceByKey.set(keyOf(cfg), out.resource);
+            return { text: out.text, language };
+        } catch (e) {
+            const streaming = e instanceof SpeechProviderError ? e.message.replace(/^Doubao: /, '') : e instanceof Error ? e.message : String(e);
+            throw new SpeechProviderError('Doubao', res.status, `${flash}; streaming: ${streaming}`);
+        }
     }
     const json = (await res.json()) as { result?: { text?: string } };
-    return { text: (json.result?.text ?? '').trim(), language: req.language ?? null };
+    return { text: (json.result?.text ?? '').trim(), language };
 }
 
 /** The JSON objects of a chunked answer, which arrive back to back (or a line each). */

@@ -18,6 +18,7 @@ import { dominantSpeechLang } from '../tts/sherpa/text-clean';
 import { dashscopeSynthesize, dashscopeTranscribe, DASHSCOPE_TTS_MAX_CHARS } from './dashscope';
 import { deepgramSynthesize, deepgramTranscribe, DEEPGRAM_TTS_MAX_CHARS } from './deepgram';
 import { doubaoSynthesize, doubaoTranscribe, DOUBAO_TTS_MAX_CHARS } from './doubao';
+import type { DoubaoSocketOpener } from './doubao-stream';
 import { sonioxSynthesize, sonioxTranscribe, SONIOX_TTS_MAX_CHARS } from './soniox';
 import { primaryLanguage, type FetchFn, type SttResult } from './types';
 import { concatWavs, pcm16ToWav } from './wav';
@@ -87,6 +88,8 @@ export interface SpeechDeps {
     fetch?: FetchFn;
     /** Soniox's status poll gap (tests). */
     pollMs?: number;
+    /** Doubao's streaming WebSocket (tests). */
+    doubaoOpen?: DoubaoSocketOpener;
 }
 
 async function loadSettings(): Promise<SettingsLike> {
@@ -150,7 +153,7 @@ export async function transcribeCloud(audio: Buffer, opts: TranscribeOptions, de
             out = await dashscopeTranscribe(cfg, req, fetch);
             break;
         case 'doubao':
-            out = await doubaoTranscribe(cfg, req, fetch);
+            out = await doubaoTranscribe(cfg, req, fetch, { open: deps.doubaoOpen });
             break;
     }
     return { text: out.text, language: primaryLanguage(out.language) };
@@ -180,7 +183,7 @@ export async function testSpeechInput(provider: unknown, config: SpeechProviderS
         return { ok: true };
     } catch (e) {
         let error = e instanceof Error ? e.message : String(e);
-        if (id === 'doubao') error += ' (Doubao speech input uses Volcengine 录音文件识别极速版, resource volc.bigasr.auc_turbo: open it for this key in the console)';
+        if (id === 'doubao') error += ' (Doubao speech input uses Volcengine 录音文件识别极速版 (volc.bigasr.auc_turbo), or else 大模型流式语音识别 (volc.seedasr.sauc.duration or volc.bigasr.sauc.duration): open one of them for this key in the console)';
         return { ok: false, error };
     }
 }

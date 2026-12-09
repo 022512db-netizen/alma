@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { audioMimeType, cloudTtsReady, splitForProvider, sttProviderFrom, synthesizeCloudWav, testSpeechInput, transcribeCloud, ttsProviderFrom } from './index';
 import { concatWavs, parseWav, pcm16ToWav } from './wav';
 import { bodyJson, jsonReply, mockFetch, wavFixture } from './testutil';
+import type { DoubaoSocket } from './doubao-stream';
 
 const audio = Buffer.from('OggS');
 
@@ -123,6 +124,19 @@ describe('helpers', () => {
     });
 });
 
+/** A Doubao streaming socket whose handshake is refused. */
+function refusingSocket(): DoubaoSocket {
+    const handlers: Record<string, (arg?: unknown) => void> = {};
+    setTimeout(() => handlers.error?.(new Error('Unexpected server response: 403')), 0);
+    return {
+        send() {},
+        close() {},
+        on(event: string, fn: (arg?: never) => void) {
+            handlers[event] = fn as (arg?: unknown) => void;
+        },
+    } as unknown as DoubaoSocket;
+}
+
 describe('testSpeechInput', () => {
     it('passes on a silent answer, with the keys as typed over the saved ones', async () => {
         const f = mockFetch([new Response('{}', { status: 200, headers: { 'X-Api-Status-Code': '20000003' } })]);
@@ -134,9 +148,11 @@ describe('testSpeechInput', () => {
 
     it("answers the provider's refusal, and for Doubao the service its key needs", async () => {
         const f = mockFetch([new Response('requested resource not granted', { status: 403 })]);
-        const out = await testSpeechInput('doubao', { apiKey: 'k' }, { settings: () => null, fetch: f });
+        // The streaming recognizer refuses the key too.
+        const doubaoOpen = async () => refusingSocket();
+        const out = await testSpeechInput('doubao', { apiKey: 'k' }, { settings: () => null, fetch: f, doubaoOpen });
         expect(out.ok).toBe(false);
-        expect(!out.ok && out.error).toMatch(/403[\s\S]*volc\.bigasr\.auc_turbo/);
+        expect(!out.ok && out.error).toMatch(/403[\s\S]*streaming: HTTP 403[\s\S]*volc\.bigasr\.auc_turbo[\s\S]*volc\.seedasr\.sauc\.duration/);
     });
 
     it('needs a provider and a key', async () => {

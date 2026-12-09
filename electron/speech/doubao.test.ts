@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { doubaoSynthesize, doubaoTranscribe, doubaoTtsResource, splitJsonObjects } from './doubao';
+import { doubaoSynthesize, doubaoTranscribe, doubaoTtsResource, forgetDoubaoStreamKeys, splitJsonObjects } from './doubao';
+import type { DoubaoSocket } from './doubao-stream';
+import { pcm16ToWav } from './wav';
 import { parseWav } from './wav';
 import { bodyJson, jsonReply, mockFetch } from './testutil';
 
@@ -35,9 +37,63 @@ describe('doubao recognition (flash)', () => {
         const silent = mockFetch([jsonReply({}, 200, { 'X-Api-Status-Code': '20000003', 'X-Api-Message': 'silence' })]);
         expect(await doubaoTranscribe({ apiKey: 'k' }, { audio, mimeType: 'audio/ogg', fileName: 'v.ogg' }, silent)).toEqual({ text: '', language: null });
         const bad = mockFetch([jsonReply({}, 403, { 'X-Api-Status-Code': '45000010', 'X-Api-Message': 'requested resource not granted' })]);
-        await expect(doubaoTranscribe({ apiKey: 'k' }, { audio, mimeType: 'audio/ogg', fileName: 'v.ogg' }, bad)).rejects.toThrow(
-            'Doubao: HTTP 403 45000010 requested resource not granted'
+        // The streaming recognizer refuses the key as well.
+        const refuse = async () => {
+            const on: Record<string, (e: Error) => void> = {};
+            setTimeout(() => on.error?.(new Error('Unexpected server response: 403')), 0);
+            return { send() {}, close() {}, on: (ev: string, fn: (e: Error) => void) => void (on[ev] = fn) } as unknown as DoubaoSocket;
+        };
+        await expect(doubaoTranscribe({ apiKey: 'k' }, { audio, mimeType: 'audio/ogg', fileName: 'v.ogg' }, bad, { open: refuse })).rejects.toThrow(
+            'Doubao: HTTP 403 45000010 requested resource not granted; streaming: HTTP 403 for volc.seedasr.sauc.duration'
         );
+    });
+});
+
+describe('doubao recognition without the flash API', () => {
+    /** A streaming socket that answers the last audio frame with `text`, counting opens. */
+    function streaming(text: string) {
+        const opened: string[] = [];
+        const open = async (_url: string, headers: Record<string, string>): Promise<DoubaoSocket> => {
+            opened.push(headers['X-Api-Resource-Id']);
+            const on: Record<string, (arg?: unknown) => void> = {};
+            setTimeout(() => on.open?.(), 0);
+            return {
+                send(data: Buffer) {
+                    if ((data[1] & 0x0f) !== 0b0010) return;
+                    const payload = Buffer.from(JSON.stringify({ result: { text } }));
+                    const b = Buffer.alloc(12);
+                    b.set([0x11, 0x93, 0x10, 0]);
+                    b.writeInt32BE(-1, 4);
+                    b.writeUInt32BE(payload.length, 8);
+                    setTimeout(() => on.message?.(Buffer.concat([b, payload])), 0);
+                },
+                close() {},
+                on(event: string, fn: (arg?: never) => void) {
+                    on[event] = fn as (arg?: unknown) => void;
+                },
+            } as DoubaoSocket;
+        };
+        return { open, opened };
+    }
+    const wav = pcm16ToWav(Buffer.alloc(3200), 16000);
+
+    it('a key the flash API refuses goes to the streaming recognizer, and straight there next time', async () => {
+        forgetDoubaoStreamKeys();
+        const s = streaming('打开设置。');
+        const f = mockFetch([jsonReply({}, 403, { 'X-Api-Status-Code': '45000030', 'X-Api-Message': 'requested resource not granted' })]);
+        expect(await doubaoTranscribe({ apiKey: 'new' }, { audio: wav, mimeType: 'audio/wav', fileName: 'a.wav' }, f, { open: s.open })).toEqual({ text: '打开设置。', language: null });
+        expect(await doubaoTranscribe({ apiKey: 'new' }, { audio: wav, mimeType: 'audio/wav', fileName: 'a.wav' }, f, { open: s.open })).toEqual({ text: '打开设置。', language: null });
+        expect(f.calls).toHaveLength(1);
+        expect(s.opened).toEqual(['volc.seedasr.sauc.duration', 'volc.seedasr.sauc.duration']);
+        forgetDoubaoStreamKeys();
+    });
+
+    it('a flash failure other than a refusal is not retried over streaming', async () => {
+        forgetDoubaoStreamKeys();
+        const s = streaming('x');
+        const f = mockFetch([jsonReply({}, 500, { 'X-Api-Status-Code': '55000000', 'X-Api-Message': 'internal' })]);
+        await expect(doubaoTranscribe({ apiKey: 'k' }, { audio: wav, mimeType: 'audio/wav', fileName: 'a.wav' }, f, { open: s.open })).rejects.toThrow(/HTTP 500 55000000 internal/);
+        expect(s.opened).toEqual([]);
     });
 });
 
