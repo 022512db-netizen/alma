@@ -166,7 +166,7 @@ struct LoopbackOpensOnComputer: ViewModifier {
             content.environment(\.openURL, OpenURLAction { url in
                 if ThreadLink.id(url) != nil { return ThreadLink.open(url) } // the root's action, which this one hides
                 guard let host = url.host?.lowercased(),
-                      host == "localhost" || host.hasSuffix(".localhost") || host == "::1" || host.hasPrefix("127.") else { return .systemAction }
+                      host == "localhost" || host.hasSuffix(".localhost") || host == "::1" || host.hasPrefix("127.") else { return ThreadLink.web(url) }
                 openOnComputer(url)
                 return .handled
             })
@@ -189,12 +189,22 @@ enum ThreadLink {
     }
 
     static func open(_ url: URL) -> OpenURLAction.Result {
-        guard let id = id(url) else { return .systemAction }
+        guard let id = id(url) else { return web(url) }
         // A light tap as the chat comes in, so the jump is felt (Discord: Been).
         MainActor.assumeIsolated {
             Haptics.impact(.light)
             AppDelegate.app?.open(threadId: id, push: true)
         }
+        return .handled
+    }
+
+    /// A web page opens in the app, over the chat it was tapped in, so
+    /// reading it and coming back is one swipe; Safari is one tap further,
+    /// in the page's own toolbar and in the message's long-press menu
+    /// (Discord: EC).
+    static func web(_ url: URL) -> OpenURLAction.Result {
+        guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https", url.host != nil else { return .systemAction }
+        MainActor.assumeIsolated { InAppBrowser.open(url) }
         return .handled
     }
 }

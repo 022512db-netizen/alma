@@ -25,7 +25,7 @@ enum InAppBrowser {
 }
 
 /// The links in a message, in its long-press menu: a tap on a link opens
-/// it in the phone's browser, and these are the other places it can go.
+/// it in the app (ThreadLink.web), and these are the other places it can go.
 /// One link's choices sit in the menu itself; several each get their own.
 struct LinkMenuItems: View {
     let text: String
@@ -64,8 +64,8 @@ struct LinkMenuItems: View {
 
     @ViewBuilder private func choices(_ url: URL) -> some View {
         Button {
-            InAppBrowser.open(url)
-        } label: { Label("Open in App", systemImage: "safari") }
+            UIApplication.shared.open(url)
+        } label: { Label("Open in Safari", systemImage: "safari") }
         if let openOnComputer {
             Button {
                 openOnComputer(url)

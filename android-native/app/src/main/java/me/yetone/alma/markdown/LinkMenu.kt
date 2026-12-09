@@ -35,7 +35,7 @@ fun linksIn(text: String): List<String> =
     WebLinks.matches(text).map { it.url }.distinct().take(MAX_LINKS)
 
 /** The links in a message, in its long-press menu: a tap on a link opens
- *  it in the phone's browser, and these are the other places it can go.
+ *  it in the app (a Custom Tab), and these are the other places it can go.
  *  One link's choices sit in the menu itself; several each get their own. */
 @Composable
 fun linkMenuItems(text: String): List<MenuItem> {
@@ -44,7 +44,9 @@ fun linkMenuItems(text: String): List<MenuItem> {
     val links = linksIn(text)
     if (links.isEmpty()) return emptyList()
     fun choices(url: String) = buildList {
-        add(MenuItem("Open in App", "safari") { InAppBrowser.open(context, url) })
+        add(MenuItem("Open in Browser", "safari") {
+            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply { if (context !is android.app.Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }) }
+        })
         if (onComputer != null) add(MenuItem("Open on Computer", "desktopcomputer") { onComputer(url) })
         add(MenuItem("Copy Link", "link") {
             copyToClipboard(context, url)

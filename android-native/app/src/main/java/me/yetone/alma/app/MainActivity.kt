@@ -148,7 +148,16 @@ class MainActivity : ComponentActivity() {
                         me.yetone.alma.support.Haptics.impact(me.yetone.alma.support.Haptics.Impact.Light)
                         app.open(it, push = true)
                         true
-                    } ?: false
+                    } ?: run {
+                        // A web page opens in the app (a Custom Tab), over
+                        // the chat it was tapped in; the browser is one tap
+                        // further, in the tab's menu (Discord: EC).
+                        val scheme = runCatching { android.net.Uri.parse(link).scheme?.lowercase() }.getOrNull()
+                        if (scheme == "http" || scheme == "https") {
+                            me.yetone.alma.markdown.InAppBrowser.open(this, link)
+                            true
+                        } else false
+                    }
                 }
             }
             // Settings → Appearance → Text Size, on top of the phone's own font size.
