@@ -36,7 +36,7 @@ func (s *Service) chatInit() {
 
 // transcript asks Node for the pane's session file. ok=false defers; an
 // answer with code is sent as the routes' lookup error.
-func (s *Service) transcript(w http.ResponseWriter, r *http.Request) (q map[string]string, t *herdrtranscript.Transcript, sessionID string, ok bool) {
+func (s *Service) transcript(w http.ResponseWriter, r *http.Request, withDetail bool) (q map[string]string, t *herdrtranscript.Transcript, sessionID string, ok bool) {
 	q, ok = paneQuery(r)
 	if !ok {
 		return nil, nil, "", false
@@ -46,7 +46,14 @@ func (s *Service) transcript(w http.ResponseWriter, r *http.Request) (q map[stri
 		return nil, nil, "", false
 	}
 	if code != "" {
-		httpx.JSON(w, r, http.StatusOK, obj("error", obj("code", code, "message", "no chat transcript for this pane")))
+		e := obj("code", code, "message", "no chat transcript for this pane")
+		// What a Codex pane's lookup tried (the chat route only); Node adds it itself.
+		if withDetail && s.Runtime != nil {
+			if d := s.Runtime.Transcripts.For(q["pane"]).Detail; d != nil {
+				e.Set("detail", d.JSON())
+			}
+		}
+		httpx.JSON(w, r, http.StatusOK, obj("error", e))
 		return nil, nil, "", true
 	}
 	if format != herdrtranscript.Claude && format != herdrtranscript.Pi && format != herdrtranscript.Codex && format != herdrtranscript.Agy {
@@ -110,7 +117,7 @@ func (s *Service) chatPage(w http.ResponseWriter, r *http.Request, _ []byte, _ b
 	if s.Transcript == nil {
 		return httpx.ErrDefer
 	}
-	q, t, sessionID, ok := s.transcript(w, r)
+	q, t, sessionID, ok := s.transcript(w, r, true)
 	if !ok {
 		return httpx.ErrDefer
 	}
@@ -186,7 +193,7 @@ func (s *Service) subagentPage(w http.ResponseWriter, r *http.Request, _ []byte,
 	if s.Transcript == nil {
 		return httpx.ErrDefer
 	}
-	q, t, _, ok := s.transcript(w, r)
+	q, t, _, ok := s.transcript(w, r, false)
 	if !ok {
 		return httpx.ErrDefer
 	}

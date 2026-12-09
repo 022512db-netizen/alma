@@ -23799,3 +23799,31 @@ Next: the server gate (Runtime in server.go, RuntimeHub, /ws/herdr, the
 chat and screen sockets on Go with keepAlive, the rpc after-hook: kick,
 Used, Typed, NudgeScreens; SleepSweep's GoesOn/WaitsOnAnswer; Node's herdr
 off).
+
+## G135: the Node bridge hooks on the Go runtime (herdr)
+
+What Node's herdr service answered over the bridge for the Go routes is
+answered by the Runtime once Go owns herdr (runtime_bridge.go):
+- `PhoneCall`/`PhoneRPC` is herdrPhoneCall: the call through SleepCalls
+  (wake a sleeping pane first) with a 10-minute timeout, the typed folder
+  of workspace.create/tab.create as this computer names it (`typedFolder`
+  = files.ts withTypedFolder: `~/app`, `D:`, a WSL folder on Windows),
+  `{result}` or `{error:{code,message}}` (502 for herdr_unavailable), and
+  after the answer: kick unless read/get/list; for INPUT_METHODS Used,
+  Typed and NudgeScreens.
+- `PaneCwd` is the pane's session cwd; `TranscriptFor` is
+  prepareTranscript + transcriptFor; the chat route (not subagent) adds
+  what a Codex pane's lookup tried (`detail`) on the runtime itself.
+- `RuntimeMutes` is a no-op (alerts read Service.Muted); `RuntimePins`
+  tells /ws/herdr; `PinnedTabs` is pins.list() for the socket's hello.
+Tests: TestTypedFolder, TestRuntimeBridge (a NewRuntime rig with a fake
+old client: typing, a read, herdr's error, herdr_unavailable, a typed
+folder, cwd, transcript, mutes, pins), TestRuntimeBridgeNodeSource.
+Left for the gate: OpenCode and Grok chat pages still defer to Node (the
+Go chat route serves claude/pi/codex/agy only).
+
+Next: the server gate (Runtime built in server.go behind an env, its
+PhoneRPC/PaneCwd/TranscriptFor/RuntimePins as the Service's hooks,
+RuntimeHub as Service.Hub, /ws/herdr over JoinEvents, the chat and screen
+sockets on Go with keepAlive, SleepSweep's GoesOn/WaitsOnAnswer, Node's
+herdr off; boards/lead/legion/personal still read boardHerdrHost).
