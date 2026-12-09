@@ -23601,3 +23601,14 @@ Next: workspace-icons (project-icon.ts: ranking, then decode/draw with x/image +
 - go.mod gains golang.org/x/image v0.46.0 (the same version desktop-native uses), and oksvg and rasterx at their 2022 versions.
 
 Next: rewind, search, recap, models, agents; then the server gate.
+
+## G122: chat content search in Go (herdr)
+
+- herdr/content_search.go is the Go version of content-search.ts and the service's searchChats:
+  - `Fold`: NFD, marks dropped, lower case; ASCII is only lower-cased;
+  - `ChatMessages`: user and assistant text on one line, capped at 4000 UTF-16 units;
+  - `FindInMessages`, and `ChatTextIndex`, which keeps each session file's folded text until its mtime or size changes, and drops it with `Keep` once the chat is gone;
+  - snippets are cut in UTF-16 units, as in JS.
+- GET /api/herdr/search is on the Go runtime, with the same rules as Node: a query under 2 characters gets `{hits:[]}`, a query is cut to 200, at most 60 hits, and a read error answers `search_failed`. It looks only at this computer's agent panes. An agy chat is left out until Go reads that format.
+
+Next: rewind, recap, models, agents; the agy parser; then the server gate.

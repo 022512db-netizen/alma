@@ -150,6 +150,8 @@ type Runtime struct {
 	codex         *herdrtranscript.CodexSessionFinder
 	phoneSeenFile string
 	phoneSeen     atomic.Bool
+	// chatText is the chats' words for searchChats (content_search.go).
+	chatText ChatTextIndex
 
 	// restarting is the panes held while their agent restarts or moves.
 	holdMu     sync.Mutex
