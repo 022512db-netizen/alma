@@ -23708,3 +23708,28 @@ takes keys (agy_rewind_test.go), plus a Node-source pin.
 
 Next: the chat stream's agy branch watch (AGY_INDEX_TICKS, agyRewound),
 hold-park and line-scan; then the server gate.
+
+## G131: the chat stream in Go (herdr)
+
+/ws/herdr/chat (index.ts serveChatStream) as `ChatStream` in
+internal/herdr/chatstream.go: opened on the Runtime (prepareTranscript,
+transcriptFor with 4404 on its code, viewing until it stops, `from` as
+parseInt clamped to the file, a 40-item seed of tools, subagents and
+finished pi messages), and a `Tick` per STREAM_POLL_MS that ports every
+step: chatSessionLeft (`session changed`), a shorter file, an agy rewind
+(agyRewound with AGY_INDEX_TICKS re-indexing, `?` when rewound after the
+client's page) or an agy history copy giving way to agy's own transcript
+(`transcript replaced`), new items, pi's reply being written
+(`Transcript.ParsePiLive`, items marked `streaming`), the queue and the
+settings once per offset and only when changed, the model config every
+MODEL_CHECK_TICKS off the tick (claude), background subagents settled
+every AGENT_CHECK_TICKS, a tick after CHAT_TICK_MS of quiet, and finished
+tools pruned past 200. `Service.ServeChat` runs it on any `ChatConn`;
+the socket and its pings are the server gate's. Tests: claude (items,
+queue/settings dedupe, the quiet tick, offsets, a shorter file, another
+session), pi live, agy rewound (live, before the stream, on the new
+branch), chatSessionLeft, and a Node-source pin.
+
+Next: hold-park and line-scan, the /ws/herdr/screen stream; then the
+server gate (Runtime in server.go, RuntimeHub, /ws/herdr and the chat
+socket on Go, Node's herdr off).

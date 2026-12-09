@@ -43,6 +43,9 @@ type Item struct {
 	Tool    *Tool
 	Queued  bool
 	Command string // notice: "input" or "output"
+	// Streaming marks pi's message while it is written (parsePiLive's
+	// `{...item, streaming: true}`, so its key comes last).
+	Streaming bool
 }
 
 // undef is a key the TypeScript assigned `undefined`: it holds its place
@@ -113,6 +116,9 @@ func (t *Tool) IsError() bool {
 }
 
 // Background is `tool.background` (only ever set to true).
+// MarkDone is `tool.done = true`.
+func (t *Tool) MarkDone() { t.set("done", true) }
+
 func (t *Tool) Background() bool { b, _ := t.vals["background"].(bool); return b }
 
 func (t *Tool) clone() *Tool {
@@ -182,6 +188,9 @@ func (it *Item) JS() *jsonx.Object {
 	// built, and a tool item has nothing after its tool.
 	if it.Tool != nil {
 		o.Set("tool", it.Tool.JS())
+	}
+	if it.Streaming {
+		o.Set("streaming", true)
 	}
 	return o
 }
