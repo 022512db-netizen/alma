@@ -54,14 +54,6 @@ func TestCoreClaudeGolden(t *testing.T) {
 	}
 }
 
-func ccGet(v any, k string) any {
-	o, _ := v.(*jsonx.Object)
-	if o == nil {
-		return nil
-	}
-	return o.Val(k)
-}
-
 func ccStr(v any) string { s, _ := v.(string); return s }
 
 func ccNum(v any) float64 { f, _ := v.(float64); return f }
