@@ -24,6 +24,7 @@ package herdr
 import (
 	"context"
 	"errors"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -32,6 +33,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/yetone/alma/server-go/internal/herdrtranscript"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
 
@@ -70,6 +72,13 @@ type RuntimeOptions struct {
 	TranscriptPath func(paneID string) (string, bool)
 	// Lsof runs lsof (nil: the real one, in 5 s).
 	Lsof func(args ...string) string
+	// ClaudeProcesses is claudeProcessConfigDirsAsync, the folders running
+	// Claude Codes were started with (nil: the real `ps -E`); ClaudeDirs
+	// above defaults to them, cached half a minute.
+	ClaudeProcesses func(ctx context.Context) []string
+	// Finders fills the session namers' finders (nil: the Codex, Claude and
+	// pi finders over this machine's processes and files).
+	Finders func(o SessionNamersOptions) SessionNamersOptions
 
 	// Items, ReadScreen and SendRetry are a followed chat's transcript, its
 	// screen and its "继续" (TaskFollowOptions); ReadScreen also reads what
@@ -107,6 +116,8 @@ type Runtime struct {
 	Router     *CallRouter
 	Calls      *SleepCalls
 	Sources    *PaneSources
+	ClaudeDirs *ClaudeDirs
+	Namers     *SessionNamers
 
 	o             RuntimeOptions
 	hasCore       bool
@@ -204,6 +215,10 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 	r.Router = NewCallRouter(o.DataDir, oldCall, route, r.Hub.Backends, r.Hub.CurrentSnapshot, r.Hub.Redecorate)
 
 	r.Use = &PaneUse{Now: r.o.Now}
+	r.ClaudeDirs = &ClaudeDirs{Home: r.o.Home, EnvDir: r.o.Getenv("CLAUDE_CONFIG_DIR"), Processes: o.ClaudeProcesses, Now: r.o.Now}
+	if r.o.ClaudeDirs == nil {
+		r.o.ClaudeDirs = r.ClaudeDirs.DirsNow
+	}
 	r.Calls = &SleepCalls{Router: r.Router, Asleep: r.Sleep, Kick: r.Hub.Kick, LastUsed: r.Use.SetLastUsed, Now: r.o.Now}
 	r.Sources = NewPaneSources(PaneSourcesOptions{
 		Home:           r.o.Home,
@@ -216,13 +231,20 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 		Sleep:          r.Sleep,
 		Redecorate:     r.Hub.Redecorate,
 		Snapshot:       r.Hub.CurrentSnapshot,
-		ClaudeDirs:     o.ClaudeDirs,
+		ClaudeDirs:     r.o.ClaudeDirs,
 		Lsof:           r.o.Lsof,
 		TranscriptPath: o.TranscriptPath,
 		LastUsed:       r.Use.LastUsed,
 		Now:            r.o.Now,
 		After:          r.o.After,
 	})
+	namers := SessionNamersOptions{Call: oldCall, Now: r.o.Now, After: r.o.After}
+	if o.Finders != nil {
+		namers = o.Finders(namers)
+	} else {
+		namers = r.sessionFinders(namers)
+	}
+	r.Namers = NewSessionNamers(namers)
 	r.Hub.SetPaneExtras(r.Sources.Extras)
 	r.Hub.SetWorkspaceExtras(r.Router.WorkspaceExtras)
 	r.PhoneAlerts = &PhoneAlertGate{}
@@ -281,9 +303,52 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 		Now:              r.o.Now,
 		After:            func(ms float64, f func()) { r.o.After(ms, f) },
 	})
-	parts := HubListenerParts{Use: r.Use, Status: r.Status, PhoneAlerts: r.PhoneAlerts, Activity: r.Activity, Sources: r.Sources, Now: r.o.Now}
+	parts := HubListenerParts{Use: r.Use, Status: r.Status, PhoneAlerts: r.PhoneAlerts, Activity: r.Activity, Namers: r.Namers, Sources: r.Sources, Now: r.o.Now}
 	r.Listener = NewHubListener(parts.Handle)
 	return r
+}
+
+// sessionFinders is the service's codexSessions, claudeSessions and
+// piSessions: the Claude finder asks herdr for a pane's processes and
+// looks in the cached config folders.
+func (r *Runtime) sessionFinders(o SessionNamersOptions) SessionNamersOptions {
+	home, envDir, call := r.o.Home, r.o.Getenv("CLAUDE_CONFIG_DIR"), o.Call
+	claude := &herdrtranscript.ClaudeSessionFinder{Deps: herdrtranscript.ClaudeSessionFinderDeps{
+		ConfigDirs: r.ClaudeDirs.Dirs,
+		PaneProcesses: func(_ context.Context, paneID string) ([]int, error) {
+			res, err := call("pane.process_info", obj("pane_id", paneID), 2*time.Second)
+			if err != nil {
+				return nil, err
+			}
+			return foregroundPids(res), nil
+		},
+		TranscriptWritten: func(id, cwd string, dirs []string) (float64, bool) {
+			file := herdrtranscript.FindClaudeTranscript(id, cwd, home, dirs, envDir)
+			if file == "" {
+				return 0, false
+			}
+			st, err := os.Stat(file)
+			if err != nil {
+				return 0, false
+			}
+			return float64(st.ModTime().UnixNano()) / 1e6, true
+		},
+	}}
+	codex := herdrtranscript.NewCodexSessionFinder(herdrtranscript.CodexSessionFinderDeps{Home: home})
+	return SessionFinders(o, codex, claude, herdrtranscript.NewPiSessionFinder(home))
+}
+
+// foregroundPids is a pane.process_info answer's foreground pids, the
+// whole positive numbers among them.
+func foregroundPids(res any) []int {
+	pids := []int{}
+	for _, p := range asAnyList(routeField(res, "process_info", "foreground_processes")) {
+		n := jsonx.ToNumber(ccGet(p, "pid"))
+		if n > 0 && n == math.Trunc(n) && !math.IsInf(n, 0) {
+			pids = append(pids, int(n))
+		}
+	}
+	return pids
 }
 
 // agyTurn is agyTurnOf for the pane, with the session it goes by:

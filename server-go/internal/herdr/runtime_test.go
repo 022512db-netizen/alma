@@ -1,6 +1,8 @@
 package herdr
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -9,8 +11,41 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yetone/alma/server-go/internal/herdrtranscript"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
+
+// callingBackend is a fake old herdr that keeps the calls made to it.
+type callingBackend struct {
+	*fakeBackend
+	callMu sync.Mutex
+	called []string
+}
+
+func (b *callingBackend) Call(method string, params any, _ time.Duration) (any, error) {
+	b.callMu.Lock()
+	defer b.callMu.Unlock()
+	b.called = append(b.called, method+" "+jsonx.MarshalString(params))
+	return nil, errors.New("not in this test")
+}
+
+func (b *callingBackend) calls(method string) []string {
+	b.callMu.Lock()
+	defer b.callMu.Unlock()
+	var out []string
+	for _, c := range b.called {
+		if strings.HasPrefix(c, method+" ") {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// noLsof stands in for lsof: nothing holds a file open.
+func noLsof(...string) string { return "" }
+
+// noClaudes stands in for `ps -E`: no Claude Code is running.
+func noClaudes(context.Context) []string { return nil }
 
 // runtimeTimers is setTimeout and setInterval kept for the test to fire.
 type runtimeTimers struct {
@@ -71,7 +106,17 @@ func TestRuntimeFollowsTasks(t *testing.T) {
 	var mu sync.Mutex
 	var stops []TaskStop
 	followed := 0
-	old := snapsClient(paneSnap(t, "working", "claude"), paneSnap(t, "working", "claude"), paneSnap(t, "blocked", "claude"))
+	old := &callingBackend{fakeBackend: snapsClient(paneSnap(t, "working", "claude"), paneSnap(t, "working", "claude"), paneSnap(t, "blocked", "claude"))}
+	var claudePanes []herdrtranscript.UnnamedPane
+	finders := func(o SessionNamersOptions) SessionNamersOptions {
+		o.Claude = func(panes []herdrtranscript.UnnamedPane, done func([]herdrtranscript.Named, error)) {
+			mu.Lock()
+			claudePanes = panes
+			mu.Unlock()
+			done([]herdrtranscript.Named{{PaneID: "w1:p1", SessionID: "sess-1"}}, nil)
+		}
+		return o
+	}
 	r := NewRuntime(RuntimeOptions{
 		DataDir: dir,
 		Old:     old,
@@ -87,11 +132,14 @@ func TestRuntimeFollowsTasks(t *testing.T) {
 			followed++
 			mu.Unlock()
 		},
-		Now:    func() float64 { return now },
-		After:  timers.after,
-		Every:  timers.everyMs,
-		Getenv: func(string) string { return "" },
-		Home:   "/home/u",
+		Now:             func() float64 { return now },
+		After:           timers.after,
+		Every:           timers.everyMs,
+		Getenv:          func(string) string { return "" },
+		Home:            "/home/u",
+		Lsof:            noLsof,
+		ClaudeProcesses: noClaudes,
+		Finders:         finders,
 	})
 	r.Watches.Watch(obj("paneId", "w1:p1", "threadId", "th", "task", "fix it", "workspace", "w", "workspaceId", "w1", "agent", "claude"))
 	r.Start()
@@ -116,6 +164,21 @@ func TestRuntimeFollowsTasks(t *testing.T) {
 	if r.PaneSession("w1:p9") != nil {
 		t.Fatal("a pane the snapshot doesn't have")
 	}
+	// The session namers: the Claude finder looked at the pane, and herdr
+	// was told the session it found.
+	deadline := time.Now().Add(10 * time.Second)
+	for len(old.calls("pane.report_agent_session")) == 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if got := old.calls("pane.report_agent_session"); len(got) == 0 || !strings.Contains(got[0], `"agent_session_id":"sess-1"`) || !strings.Contains(got[0], `"pane_id":"w1:p1"`) {
+		t.Fatalf("reports %v", got)
+	}
+	mu.Lock()
+	if len(claudePanes) != 1 || claudePanes[0].PaneID != "w1:p1" || claudePanes[0].Agent != "claude" {
+		mu.Unlock()
+		t.Fatalf("the Claude finder saw %+v", claudePanes)
+	}
+	mu.Unlock()
 	// The pane extras: used just now, the pane says when, to the minute.
 	r.Hub.Redecorate()
 	clock.Advance(time.Second)
@@ -167,7 +230,7 @@ func TestRuntimeFollowsTasks(t *testing.T) {
 
 func TestRuntimePhoneSeen(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "herdr")
-	o := RuntimeOptions{DataDir: dir, Old: snapsClient(nil), NoCore: true, Getenv: func(string) string { return "" }, Home: "/home/u"}
+	o := RuntimeOptions{DataDir: dir, Old: snapsClient(nil), NoCore: true, Getenv: func(string) string { return "" }, Home: "/home/u", Lsof: noLsof, ClaudeProcesses: noClaudes}
 	r := NewRuntime(o)
 	if r.phoneSeen.Load() {
 		t.Fatal("seen before the phone came")
@@ -186,7 +249,7 @@ func TestRuntimePhoneSeen(t *testing.T) {
 func TestRuntimeBackends(t *testing.T) {
 	env := func(string) string { return "" }
 	// A named session: that session's herdr, no herdr-core, no followed tasks.
-	r := NewRuntime(RuntimeOptions{DataDir: t.TempDir(), Session: "s1", Getenv: env, Home: "/home/u"})
+	r := NewRuntime(RuntimeOptions{DataDir: t.TempDir(), Session: "s1", Getenv: env, Home: "/home/u", Lsof: noLsof, ClaudeProcesses: noClaudes})
 	if r.hasCore || r.Hub.core != nil {
 		t.Fatal("a named session has no herdr-core")
 	}
@@ -200,7 +263,7 @@ func TestRuntimeBackends(t *testing.T) {
 		t.Fatal("a named session keeps no sleeping chats and has no herdr-core")
 	}
 	// Alma's own herdr and herdr-core.
-	r = NewRuntime(RuntimeOptions{DataDir: t.TempDir(), Getenv: env, Home: "/home/u"})
+	r = NewRuntime(RuntimeOptions{DataDir: t.TempDir(), Getenv: env, Home: "/home/u", Lsof: noLsof, ClaudeProcesses: noClaudes})
 	cb, ok := r.Hub.core.(CoreBackend)
 	if !ok || !r.hasCore {
 		t.Fatalf("core %T", r.Hub.core)
@@ -213,6 +276,9 @@ func TestRuntimeBackends(t *testing.T) {
 	}
 	if r.CoreSource != cb.Source || r.CoreIds == nil || r.Router.Core != RouteCore(cb.Source) {
 		t.Fatal("herdr-core is not the router's")
+	}
+	if r.Namers == nil || r.Namers.o.Codex == nil || r.Namers.o.Claude == nil || r.Namers.o.Pi == nil || r.Sources.o.ClaudeDirs == nil {
+		t.Fatal("the session namers have no finders")
 	}
 	if got, want := r.Sleep.file, filepath.Join(HerdrSharedDir("/home/u"), "sleeping.json"); got != want {
 		t.Fatalf("sleeping chats in %q, want %q", got, want)
@@ -232,7 +298,7 @@ func TestRuntimeBackends(t *testing.T) {
 			return shared
 		}
 		return ""
-	}, Home: "/home/u"})
+	}, Home: "/home/u", Lsof: noLsof, ClaudeProcesses: noClaudes})
 	if r.Sleep.file != filepath.Join(shared, "sleeping.json") {
 		t.Fatalf("sleeping chats in %q", r.Sleep.file)
 	}
@@ -254,6 +320,17 @@ func TestRuntimeMirrorsNode(t *testing.T) {
 		"this.hub.setPaneExtras((id, rawPane) => {",
 		"this.hub.setWorkspaceExtras((id, panes) => {",
 		"execFile('lsof', ['-nP', '-Fpn', '-p', pids.join(',')], { maxBuffer: 16 * 1024 * 1024, timeout: 5_000 }",
+		"private codexSessions = new CodexSessionFinder();",
+		"private claudeSessions = new ClaudeSessionFinder({",
+		"configDirs: () => this.claudeConfigDirs(),",
+		"const r = (await this.client.call('pane.process_info', { pane_id: paneId }, 2_000)) as {",
+		"return (r?.process_info?.foreground_processes ?? []).map(p => Number(p.pid)).filter(pid => Number.isInteger(pid) && pid > 0);",
+		"const file = findClaudeTranscript(id, cwd, os.homedir(), dirs);",
+		"return file ? fs.statSync(file).mtimeMs : null;",
+		"private piSessions = new PiSessionFinder();",
+		"this.claudeDirsCache = { at: now, dirs: claudeConfigDirs(os.homedir(), await claudeProcessConfigDirsAsync().catch(() => [])) };",
+		"this.claudeDirsCache = { at: Date.now(), dirs: claudeConfigDirs(os.homedir(), []) };",
+		"this.claudeDirsCache.at = Date.now(); // one refresh at a time",
 		"return followedChats(this.watches.all(), this.hub.currentSnapshot(), this.hub.isOnline());",
 	} {
 		if !strings.Contains(src, want) {

@@ -23447,3 +23447,18 @@ atomic pointer and CurrentSnapshot takes no lock.
 
 Next: the rest of the listener's parts (migration, turn and session
 namers), then /ws/herdr from Go.
+
+## G108: the session namers in the runtime (herdr)
+
+The runtime builds the service's Codex, Claude and pi session finders and
+the namers over them (index.ts codexSessions, claudeSessions, piSessions,
+nameCodexSessions, nameClaudeSessions, namePiSessions), and the hub
+listener hands them each snapshot. The Claude finder asks the old herdr
+for a pane's processes and looks in Claude's config folders: ClaudeDirs is
+claudeConfigDirs and claudeConfigDirsNow, the running Claudes' folders
+kept half a minute, the synchronous one never waiting on `ps`. Tests pass
+RuntimeOptions.Finders and ClaudeProcesses, so none runs ps or reads a
+real home.
+
+Next: the migration and the turn namer in the runtime (they need the
+setup and the tool model's titles), then /ws/herdr from Go.
