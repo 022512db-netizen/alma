@@ -212,6 +212,7 @@ var settingsExtra = []struct {
 	{"general", "settings-general-windows-shell", "settings.windowsShell.title", "Windows Shell", "shell bash powershell git", "windows"},
 	{"general", "settings-general-herdr", "settings.general.use.herdrOnly", "Herdr only", "use alma herdr only hide 隐藏 只用 仅 のみ 隠す", ""},
 	{"general", "settings-general-herdr-notifications", "herdr.notify.setting", "Notify when an agent asks or finishes", "herdr notification agent notifications", ""},
+	{"general", "settings-general-agent-sleep", "settings.general.agentSleep.title", "Put idle agents to sleep", "idle agent sleep quit exit herdr 空闲 休眠 退出 自动 スリープ 終了", ""},
 	{"general", "settings-general-keep-awake", "settings.general.keepAwake", "Keep the computer awake while agents work", "keep awake sleep prevent caffeinate power laptop idle", ""},
 	{"general", "settings-general-notification-sound", "herdr.notify.sound", "Notification sound", "notification sound chime", ""},
 	{"general", "settings-general-screen-context", "settings.generalUi.injectScreenContext", "Inject live screen context", "quick chat screen context ocr", "darwin"},

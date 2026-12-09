@@ -127,6 +127,9 @@ final class AgentsModel {
     private(set) var archive: HerdrArchive?
     /// The Archived page is on screen: a change on the Mac reads it again.
     @ObservationIgnored var archiveShown = 0
+    /// When the Mac puts idle chats to sleep (HerdrSleepSetting.swift);
+    /// nil until Settings reads it, or from an Alma that doesn't sleep them.
+    var sleepSetting: HerdrSleepSetting?
 
     let backend: any Backend
     private var loop: Task<Void, Never>?

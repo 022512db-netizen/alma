@@ -1387,6 +1387,13 @@
             },
             "confirmThreadDelete": "删除对话前先确认",
             "confirmHerdrTabClose": "关闭 Agent 标签页前先确认",
+            "agentSleep": {
+                "title": "空闲智能体自动休眠",
+                "off": "关闭",
+                "minutes": "{{n}} 分钟",
+                "hours": "{{n}} 小时",
+                "tasksOnly": "仅任务对话"
+            },
             "logs": "日志",
             "openLogFolder": "打开日志文件夹",
             "permissionRequest": {

@@ -35,6 +35,7 @@ var generalSearchCases = []struct{ query, anchor, goos string }{
 	{"notification sound", "settings-general-notification-sound", ""},
 	{"analytics", "settings-general-analytics", ""},
 	{"plugin update badge", "settings-general-plugin-badge", ""},
+	{"idle agents", "settings-general-agent-sleep", ""},
 	{"log folder", "settings-general-logs", ""},
 }
 

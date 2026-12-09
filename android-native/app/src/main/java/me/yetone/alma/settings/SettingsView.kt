@@ -308,6 +308,8 @@ private fun SettingsRoot(
                         )
                     }
                 }
+                // The computer's own setting (agents/HerdrSleepSetting.kt).
+                app.agents?.let { AgentSleepRow(it) }
                 // The hint over a working agent offering a game (X: @Orz_C).
                 IosRow(separator = false, contentPadding = SettingsGrid.controlRowPadding) {
                     T("Games hint", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
@@ -560,6 +562,31 @@ internal fun LiveTranslateSection() {
                 T("Source and target are the same language, so nothing is translated", IosFont.footnote, Sys.red)
             }
         }
+    }
+}
+
+/** Put idle agents to sleep: the computer's setting, once it answered. */
+@Composable
+private fun AgentSleepRow(agents: me.yetone.alma.agents.AgentsModel) {
+    LaunchedEffect(agents) { agents.loadSleepSetting() }
+    val scope = rememberCoroutineScope()
+    var open by remember { mutableStateOf(false) }
+    val s = agents.sleepSetting ?: return
+    val label = { c: Int -> me.yetone.alma.agents.HerdrSleepSetting.label(c) }
+    Box {
+        IosRow(onClick = { open = true }) {
+            T("Put idle agents to sleep", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
+            T(label(s.choice), IosFont.body, Sys.secondaryLabel, maxLines = 1)
+            Spacer(Modifier.width(SettingsGrid.menuGlyphGapX))
+            Sym("chevron.up.chevron.down", IosFont.footnote, Sys.secondaryLabel)
+        }
+        IosMenu(
+            open, { open = false },
+            s.choices.map { c -> MenuItem(label(c), checked = c == s.choice) { scope.launch { agents.setSleep(c) } } },
+            offset = androidx.compose.ui.unit.DpOffset(SettingsGrid.rowMenuOffsetX, SettingsGrid.rowMenuOffsetY),
+            alignment = Alignment.TopEnd,
+            width = SettingsGrid.rowMenuW,
+        )
     }
 }
 

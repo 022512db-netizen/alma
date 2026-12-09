@@ -43,6 +43,10 @@ func newSettingsHarness(t *testing.T, tab string, h int) *settingsHarness {
 			sh.puts = append(sh.puts, body)
 			sh.mu.Unlock()
 		}
+		if r.URL.Path == "/api/herdr/archive" { // Put idle agents to sleep (hds_sleep_setting.go)
+			w.Write([]byte(`{"settings":{"sleep_enabled":true,"sleep_minutes":30,"reap_enabled":true,"reap_minutes":10},"chats":[]}`))
+			return
+		}
 		w.Write([]byte(`{}`))
 	}))
 	t.Cleanup(srv.Close)

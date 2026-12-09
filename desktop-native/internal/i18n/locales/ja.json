@@ -1488,6 +1488,13 @@
             },
             "confirmThreadDelete": "会話を削除する前に確認する",
             "confirmHerdrTabClose": "エージェントのタブを閉じる前に確認する",
+            "agentSleep": {
+                "title": "アイドル中のエージェントをスリープ",
+                "off": "オフ",
+                "minutes": "{{n}} 分",
+                "hours": "{{n}} 時間",
+                "tasksOnly": "タスクのチャットのみ"
+            },
             "logs": "ログ",
             "openLogFolder": "ログフォルダを開く",
             "permissionRequest": {

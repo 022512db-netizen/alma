@@ -1210,6 +1210,26 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
         if (archiveShown) scope.launch { runCatching { loadArchive() } }
     }
 
+    /** When the computer puts idle chats to sleep (HerdrSleepSetting.kt);
+     *  null until Settings reads it, or from an Alma that doesn't sleep them. */
+    var sleepSetting by mutableStateOf<HerdrSleepSetting?>(null); private set
+
+    /** Reads the computer's sleep settings. */
+    suspend fun loadSleepSetting() {
+        val r = runCatching { backend.get("/api/herdr/archive") }.getOrNull() ?: return
+        if (r.isOK) sleepSetting = HerdrSleepSetting.from(r.json)
+    }
+
+    /** Sets them by a choice; the row shows it at once, then what the
+     *  computer kept, or what it had when it refused. */
+    suspend fun setSleep(choice: Int) {
+        val prev = sleepSetting ?: return
+        if (choice == HerdrSleepSetting.TASKS_ONLY) return
+        sleepSetting = prev.applying(choice)
+        val r = runCatching { backend.put("/api/herdr/archive/settings", HerdrSleepSetting.change(choice)) }.getOrNull()
+        sleepSetting = r?.takeIf { it.isOK }?.let { HerdrSleepSetting.from(it.json) } ?: prev
+    }
+
     /** Reads the list and the settings again. */
     suspend fun loadArchive() {
         val seq = ++archiveSeq

@@ -40,6 +40,7 @@ var generalAdvancedAnchors = map[string]bool{
 	"settings-general-ambient-mode":       true,
 	"settings-general-title-instructions": true,
 	"settings-general-plugin-badge":       true,
+	"settings-general-agent-sleep":        true,
 	"settings-general-logs":               true,
 }
 
@@ -206,6 +207,7 @@ func (a *App) settingsGeneral(c *ui.Context, p *theme.Palette) {
 			s.toggleRow(c, p, "settings-general-ambient-mode", "general.quickChatClickThroughDefault",
 				T("settings.generalUi.ambientMode", "Start in ambient (click-through) mode"), quick, false)
 			a.ux25TitleInstructions(c, p) // ux25_titleprompt.go
+			a.hslRow(c, p)                // hds_sleep_setting.go
 			badge := T("settings.plugins.sidebarBadge", "Show plugin update badge in the sidebar")
 			a2Mark(c, p, "settings-general-plugin-badge", sRow(c.Key("plugin-badge"), p, badge, "", func() {
 				if on := sbPluginBadgeOn(); sSwitch(c, p, badge, on) {

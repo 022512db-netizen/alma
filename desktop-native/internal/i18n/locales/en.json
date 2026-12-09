@@ -1388,6 +1388,13 @@
             },
             "confirmThreadDelete": "Ask before deleting a chat",
             "confirmHerdrTabClose": "Ask before closing an agent tab",
+            "agentSleep": {
+                "title": "Put idle agents to sleep",
+                "off": "Off",
+                "minutes": "{{n}} min",
+                "hours": "{{n}} h",
+                "tasksOnly": "Task chats only"
+            },
             "logs": "Logs",
             "openLogFolder": "Open Log Folder",
             "permissionRequest": {

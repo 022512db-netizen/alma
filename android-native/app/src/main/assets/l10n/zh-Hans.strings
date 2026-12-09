@@ -1459,3 +1459,9 @@
 "Testing…" = "正在测试…";
 "Connected (%@)" = "已连接（%@）";
 "Doubao refused the connection." = "豆包拒绝了连接。";
+
+/* Settings → Advanced → Put idle agents to sleep (Agents/HerdrSleepSetting.swift): the Mac quits an idle chat's agent and keeps its tab. */
+"Put idle agents to sleep" = "空闲智能体自动休眠";
+"Task chats only" = "仅任务对话";
+"%lld min" = "%lld 分钟";
+"%lld h" = "%lld 小时";
