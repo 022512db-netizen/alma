@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 	"unicode/utf8"
@@ -129,6 +130,13 @@ func (s *Service) putPins(w http.ResponseWriter, r *http.Request, body []byte, o
 	} else {
 		next = cleanPins(all)
 	}
+	httpx.JSON(w, r, http.StatusOK, s.savePins(next))
+	return nil
+}
+
+// savePins keeps next as the list, in its file and with Node; the list as
+// GET answers it. The caller holds s.pins.mu.
+func (s *Service) savePins(next []string) *jsonx.Object {
 	s.pins.tabs = next
 	list := s.pinList()
 	// A write that fails keeps the pins for this run only.
@@ -137,11 +145,26 @@ func (s *Service) putPins(w http.ResponseWriter, r *http.Request, body []byte, o
 	}
 	// The clients on /ws/herdr hear it from Node; a client that hangs up
 	// must not leave them behind.
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	if err := s.PinsChanged(ctx, next); err != nil {
-		log.Printf("herdr: telling Node about the pins failed: %v", err)
+	if s.PinsChanged != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := s.PinsChanged(ctx, next); err != nil {
+			log.Printf("herdr: telling Node about the pins failed: %v", err)
+		}
 	}
-	httpx.JSON(w, r, http.StatusOK, list)
-	return nil
+	return list
+}
+
+// unpin is pins.set(tab, false) when the tab is pinned.
+func (s *Service) unpin(tab string) {
+	s.pins.mu.Lock()
+	defer s.pins.mu.Unlock()
+	if !s.loadPins() {
+		return
+	}
+	at := slices.Index(s.pins.tabs, tab)
+	if at < 0 {
+		return
+	}
+	s.savePins(slices.Delete(slices.Clone(s.pins.tabs), at, at+1))
 }

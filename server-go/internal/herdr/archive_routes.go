@@ -8,6 +8,7 @@ package herdr
 // with Hub its RuntimeHub: with Node's herdr service the archive is Node's.
 
 import (
+	"context"
 	"errors"
 	"net/http"
 
@@ -20,6 +21,7 @@ func (s *Service) registerRuntime(r *router.Registry) {
 	r.Handle(http.MethodGet, "/api/herdr/archive", Group, false, s.archiveList)
 	r.Handle(http.MethodPut, "/api/herdr/archive/settings", Group, true, s.archiveSettings)
 	r.Handle(http.MethodPost, "/api/herdr/archive", Group, true, s.archiveChat)
+	r.Handle(http.MethodPost, "/api/herdr/delete", Group, true, s.deleteChat)
 	r.Handle(http.MethodPost, "/api/herdr/archive/reopen", Group, true, s.archiveReopen)
 	r.Handle(http.MethodDelete, "/api/herdr/archive/:id", Group, true, s.archiveForget)
 	r.Handle(http.MethodGet, "/api/herdr/sleeping", Group, false, s.sleepingList)
@@ -122,6 +124,35 @@ func (s *Service) archiveChat(w http.ResponseWriter, r *http.Request, body []byt
 		return runtimeFailed(w, r, err)
 	}
 	httpx.JSON(w, r, http.StatusOK, obj("chat", chat))
+	return nil
+}
+
+// deleteChat is POST /api/herdr/delete {pane, session_record?}: closes the
+// chat and forgets it; session_record true deletes the agent's own record
+// of its session too.
+func (s *Service) deleteChat(w http.ResponseWriter, r *http.Request, body []byte, over bool) error {
+	b, ok := b88Body(r, body, over)
+	if !ok {
+		return httpx.ErrDefer
+	}
+	pane := trimmedStr(b.Val("pane"))
+	if pane == "" {
+		rpcError(w, r, http.StatusBadRequest, "bad_request", "expected {pane}")
+		return nil
+	}
+	if !s.Runtime.Hub.Online() {
+		s.runtimeOffline(w, r)
+		return nil
+	}
+	var unpin func(string)
+	if s.PinsChanged != nil { // the pins are Go's
+		unpin = s.unpin
+	}
+	removed, err := s.Runtime.DeletePane(context.WithoutCancel(r.Context()), pane, b.Val("session_record") == true, unpin)
+	if err != nil {
+		return runtimeFailed(w, r, err)
+	}
+	httpx.JSON(w, r, http.StatusOK, obj("ok", true, "removed", stringsAny(removed)))
 	return nil
 }
 

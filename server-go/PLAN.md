@@ -23562,3 +23562,11 @@ herdr.Service.
 
 Next: delete (deletePane, delete-chat.ts) on the runtime; then the server gate
 that builds the Runtime with Node's herdr off.
+
+## G118: deleting a chat on the Go runtime (herdr)
+
+- `deletechat.go` ports delete-chat.ts: `SessionRecordPaths` and `DeleteSessionRecord` find a session's own files by its exact id (Claude Code, agy, pi/omp; never Codex). agy's `conversation_summaries.db` index row goes too, through ncruces sqlite3. Tests port delete-chat.test.ts, all in temp homes.
+- `Runtime.DeletePane` is deletePane. It closes the pane, or the tab with `keepWorkspace` when the pane is the tab's last. It then forgets sleep and use, drops matching archive entries, hides the session, kicks, and calls `ArchiveChanged`. With `session_record`, it waits 1.5s (`Calls.pause`) and deletes the record.
+- `POST /api/herdr/delete` is in `registerRuntime`. Pins belong to the Service: the tab's pin goes through `s.unpin`, but only when `PinsChanged` is set (Go owns the pins). `putPins`' tail is now `savePins`.
+
+Next: the server gate that builds the Runtime with Node's herdr off (RuntimeHub as the Service's Hub, /ws/herdr on JoinEvents); then the remaining Node-only routes (rewind, search, recap, models, agents).
