@@ -1,0 +1,173 @@
+package herdr
+
+import (
+	"errors"
+	"math"
+	"strings"
+	"testing"
+)
+
+// submit.test.ts in Go. X: @Lemo369: a message sometimes failed with no
+// reaction, as if it was never sent: the Enter pressed after the paste was
+// lost and the message sat in the agent's input box while herdr said it
+// was sent.
+
+func submitBox(held string) string {
+	return strings.Join([]string{"❯ earlier message", "⏺ Done.", "──────────────────", "❯ " + held, "──────────────────", "  Opus 5.5 │ ◑ thinking"}, "\n")
+}
+
+func TestComposerHolds(t *testing.T) {
+	for _, c := range []struct {
+		screen, text string
+		want         bool
+	}{
+		{submitBox("fix the build"), "fix the build", true},
+		{submitBox("fix the build on\n  Windows please\n  "), "fix the build on Windows please", true},
+		{submitBox("看一下这个函数为什么\n  会失败"), "看一下这个函数为什么会失败", true},
+		// The paste Claude folded, and image paths it is still reading.
+		{submitBox("[Pasted text #1 +40 lines]"), strings.Repeat("a\n", 40), true},
+		{submitBox("[Image #1] [Image #2]"), "/u/a.png /u/b.png", true},
+		// Once the box let go of it.
+		{submitBox(""), "fix the build", false},
+		{submitBox(`Try "refactor <filepath>"`), "fix the build", false},
+		// The talk above repeats it after a ❯, outside the box.
+		{strings.Join([]string{"❯ fix the build", "⏺ On it.", "────", "❯ ", "────"}, "\n"), "fix the build", false},
+		// Not Claude's screen.
+		{"$ fix the build", "fix the build", false},
+		// Something else typed there.
+		{submitBox("half a thought"), "fix the build", false},
+		// A box scrolled to its end shows a good part of a long message.
+		{submitBox("the end of a long message here"), "a long start " + strings.Repeat("x", 40) + " the end of a long message here", true},
+		{submitBox("<pasted_content>fix</pasted_content> it"), "fix it", true},
+		// 40 code units in: an emoji (two units) at the cut.
+		{submitBox(strings.Repeat("a", 39) + "😀b"), strings.Repeat("a", 39) + "😀b", true},
+		// JS slices into the pair: its high half alone matches another emoji.
+		{submitBox(strings.Repeat("a", 39) + "😃"), strings.Repeat("a", 39) + "😀", true},
+		{submitBox(strings.Repeat("a", 39) + "中"), strings.Repeat("a", 39) + "😀", false},
+	} {
+		if got := ComposerHolds(c.screen, c.text); got != c.want {
+			t.Errorf("ComposerHolds(%q, %q) = %v", c.screen, c.text, got)
+		}
+	}
+}
+
+// submitAgent is an agent screen whose input box empties after the nth
+// Enter (never, for +Inf).
+type submitAgent struct {
+	enters, reads int
+	io            SubmitIO
+}
+
+func newSubmitAgent(text string, goesAfter float64) *submitAgent {
+	a := &submitAgent{}
+	a.io = SubmitIO{
+		Read: func() (string, bool) {
+			a.reads++
+			if float64(a.enters) >= goesAfter {
+				return submitBox(""), true
+			}
+			return submitBox(text), true
+		},
+		Enter: func() error { a.enters++; return nil },
+		Sleep: func(int) {},
+	}
+	return a
+}
+
+func TestEnsureSubmitted(t *testing.T) {
+	t.Run("leaves a message that went alone", func(t *testing.T) {
+		a := newSubmitAgent("fix the build", 0)
+		if got, err := EnsureSubmitted(a.io, "fix the build", 0); got || err != nil || a.enters != 0 {
+			t.Fatal(got, err, a.enters)
+		}
+	})
+	t.Run("presses Enter again while the box holds the message", func(t *testing.T) {
+		a := newSubmitAgent("fix the build", 2)
+		if got, err := EnsureSubmitted(a.io, "fix the build", 0); !got || err != nil || a.enters != 2 {
+			t.Fatal(got, err, a.enters)
+		}
+	})
+	t.Run("fails when Enter never sends it", func(t *testing.T) {
+		a := newSubmitAgent("fix the build", math.Inf(1))
+		_, err := EnsureSubmitted(a.io, "fix the build", 0)
+		var re *RPCError
+		if !errors.As(err, &re) || re.Code != "not_submitted" || a.enters != SubmitTries {
+			t.Fatal(err, a.enters)
+		}
+	})
+	t.Run("gives the box time to let go by itself before pressing", func(t *testing.T) {
+		reads := 0
+		io := SubmitIO{
+			Read: func() (string, bool) {
+				reads++
+				if reads > 3 {
+					return submitBox(""), true
+				}
+				return submitBox("fix the build"), true
+			},
+			Enter: func() error { t.Fatal("pressed Enter"); return nil },
+			Sleep: func(int) {},
+		}
+		if got, err := EnsureSubmitted(io, "fix the build", 1_500); got || err != nil {
+			t.Fatal(got, err)
+		}
+	})
+	t.Run("leaves a slash command alone", func(t *testing.T) {
+		for _, text := range []string{"/model", "/compact keep the tests", "  /clear　now"} {
+			a := newSubmitAgent(text, math.Inf(1))
+			if got, err := EnsureSubmitted(a.io, text, 0); got || err != nil || a.reads != 0 {
+				t.Fatal(text, got, err, a.reads)
+			}
+		}
+	})
+	t.Run("still checks a message that starts with a path", func(t *testing.T) {
+		a := newSubmitAgent("/u/a.png what is this", 1)
+		if got, err := EnsureSubmitted(a.io, "/u/a.png what is this", 0); !got || err != nil || a.enters != 1 {
+			t.Fatal(got, err, a.enters)
+		}
+	})
+	t.Run("treats a screen it cannot read as gone", func(t *testing.T) {
+		io := SubmitIO{
+			Read:  func() (string, bool) { return "", false },
+			Enter: func() error { t.Fatal("pressed Enter"); return nil },
+			Sleep: func(int) {},
+		}
+		if got, err := EnsureSubmitted(io, "fix the build", 0); got || err != nil {
+			t.Fatal(got, err)
+		}
+	})
+	t.Run("an empty message is not looked at", func(t *testing.T) {
+		a := newSubmitAgent("", math.Inf(1))
+		if got, err := EnsureSubmitted(a.io, " \n", 0); got || err != nil || a.reads != 0 {
+			t.Fatal(got, err, a.reads)
+		}
+	})
+	t.Run("a failing Enter fails the send", func(t *testing.T) {
+		a := newSubmitAgent("fix the build", math.Inf(1))
+		a.io.Enter = func() error { return errors.New("gone") }
+		if _, err := EnsureSubmitted(a.io, "fix the build", 0); err == nil || err.Error() != "gone" {
+			t.Fatal(err)
+		}
+	})
+}
+
+// TestSubmitMirrorsNode: the parts of submit.ts this port follows.
+func TestSubmitMirrorsNode(t *testing.T) {
+	src := readNodeSource(t, "submit.ts")
+	for _, want := range []string{
+		"export const SUBMIT_SETTLE_MS = 1_500;",
+		"export const SUBMIT_TRIES = 3;",
+		"const SUBMIT_WATCH_MS = 1_200;",
+		"const POLL_MS = 150;",
+		"const PASTE_PLACEHOLDER = /\\[(?:Image|Pasted text) #\\d+/;",
+		"return s.replace(/<\\/?pasted_content[^>]*>/g, '').replace(/\\s+/g, '');",
+		"return held.includes(sent.slice(0, 40)) || (held.length >= Math.min(sent.length, 12) && sent.includes(held));",
+		"if (!text.trim() || /^\\/[\\w:-]+(?:\\s|$)/.test(text.trimStart())) return false;",
+		"for (let waited = 0; ; waited += POLL_MS) {",
+		"\"The message reached the agent's input box, but Enter didn't send it. It is still there: press Enter in the agent's terminal to send it.\"",
+	} {
+		if !strings.Contains(src, want) {
+			t.Errorf("submit.ts changed: %q gone", want)
+		}
+	}
+}

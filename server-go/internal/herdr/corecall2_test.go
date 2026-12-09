@@ -1,0 +1,355 @@
+package herdr
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/yetone/alma/server-go/internal/jsonx"
+)
+
+// TestCoreCall2Golden runs testdata/corecall2-cases.json the way
+// electron/herdr/corecall2.golden.test.ts runs it through
+// HerdrCoreSource.call, and compares the output to its golden, byte for
+// byte.
+func TestCoreCall2Golden(t *testing.T) {
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	t.Setenv("CODEX_HOME", "")
+	raw, err := os.ReadFile("testdata/corecall2-cases.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, err := jsonx.Parse(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases := asList(ccGet(doc, "cases"))
+	goldenRaw, err := os.ReadFile("testdata/corecall2-golden.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden := strings.Split(strings.TrimSuffix(string(goldenRaw), "\n"), "\n")
+	if len(golden) != len(cases) {
+		t.Fatalf("golden has %d lines, cases %d", len(golden), len(cases))
+	}
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, raw := range cases {
+		dir := filepath.Join(root, "c"+strconv.Itoa(i))
+		if err := os.Mkdir(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		line := jsonx.NewObject()
+		line.Set("name", ccGet(raw, "name"))
+		line.Set("out", ccall2Run(dir, raw))
+		esc := strings.Trim(jsonx.MarshalString(dir), `"`)
+		got := strings.ReplaceAll(jsonx.MarshalString(line), esc, "@DIR@")
+		if got != golden[i] {
+			t.Errorf("case %d:\n go: %s\n ts: %s", i, got, golden[i])
+		}
+	}
+}
+
+// ccall2HC is the golden's fake hc: terminals whose screens and state change
+// as the step says.
+type ccall2HC struct {
+	mu        sync.Mutex
+	c, step   any
+	terminals []any
+	screens   *jsonx.Object
+	gets      map[string]int
+	calls     []any
+	labels    []string
+}
+
+func (h *ccall2HC) find(address string) *jsonx.Object {
+	for _, t := range h.terminals {
+		if ccGet(t, "address") == address {
+			return t.(*jsonx.Object)
+		}
+	}
+	return nil
+}
+
+func ccall2Merge(t *jsonx.Object, set any) {
+	o := objOf(jsonx.DeepClone(set))
+	if o == nil {
+		return
+	}
+	for _, k := range o.Keys() {
+		t.Set(k, o.Val(k))
+	}
+}
+
+func (h *ccall2HC) Call(method string, params any, timeout time.Duration) (any, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	p := objOf(jsonx.DeepClone(params))
+	ms := float64(timeout.Milliseconds())
+	term, _ := strAt(p, "terminal")
+	notFound := &RPCError{Code: "not_found", Message: "no terminal " + term}
+	switch method {
+	case "hello":
+		h.calls = append(h.calls, []any{"hello", ms})
+		features := ccGet(h.c, "features")
+		if features == nil {
+			features = []any{"ansi"}
+		}
+		return obj("features", jsonx.DeepClone(features)), nil
+	case "terminal.get":
+		h.calls = append(h.calls, []any{"get", ms, term})
+		t := h.find(term)
+		if t == nil {
+			return nil, notFound
+		}
+		h.gets[term]++
+		if a := ccGet(ccGet(h.step, "after"), term); a != nil && float64(h.gets[term]) == ccNum(ccGet(a, "gets")) {
+			ccall2Merge(t, ccGet(a, "set"))
+		}
+		return jsonx.DeepClone(t), nil
+	case "terminal.read":
+		format := val(p, "format")
+		h.calls = append(h.calls, []any{"read", ms, term, val(p, "lines"), format})
+		if h.find(term) == nil {
+			return nil, notFound
+		}
+		for _, f := range asList(ccGet(h.step, "readFail")) {
+			if f == term {
+				return nil, errors.New("read failed")
+			}
+		}
+		if format == "ansi" {
+			if a := ccGet(ccGet(h.step, "ansi"), term); a != nil {
+				return jsonx.DeepClone(a), nil
+			}
+			return obj("text", ""), nil
+		}
+		q := asList(h.screens.Val(term))
+		if len(q) == 0 {
+			return jsonx.NewObject(), nil
+		}
+		text := q[0]
+		if len(q) > 1 {
+			h.screens.Set(term, q[1:])
+		}
+		return obj("text", text), nil
+	case "terminal.keys":
+		h.calls = append(h.calls, []any{"keys", ms, term, val(p, "keys")})
+		if h.find(term) == nil {
+			return nil, notFound
+		}
+		return obj("ok", true), nil
+	case "terminal.send":
+		h.calls = append(h.calls, []any{"send", ms, term, val(p, "text")})
+		if e := asList(ccGet(h.step, "sendError")); len(e) == 2 {
+			return nil, &RPCError{Code: ccStr(e[0]), Message: ccStr(e[1])}
+		}
+		return jsonx.DeepClone(ccGet(h.step, "send")), nil
+	case "terminal.label":
+		h.labels = append(h.labels, jsonx.MarshalString([]any{"label", ms, term, val(p, "labels")}))
+		return jsonx.NewObject(), nil
+	}
+	h.calls = append(h.calls, []any{"unexpected", method})
+	return nil, errors.New("unexpected " + method)
+}
+
+func (h *ccall2HC) Observe(terminal string, history int, timeout time.Duration) (CoreScreenRead, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.calls = append(h.calls, []any{"observe", terminal, float64(history), float64(timeout.Milliseconds())})
+	o := ccGet(ccGet(h.step, "observe"), terminal)
+	if o == nil {
+		return CoreScreenRead{}, errors.New("no attach")
+	}
+	return CoreScreenRead{Data: ccStr(ccGet(o, "data")), Cols: int(ccNum(ccGet(o, "cols"))), Rows: int(ccNum(ccGet(o, "rows")))}, nil
+}
+
+func (h *ccall2HC) Type(terminal, data string, cols, rows int, timeout time.Duration) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.calls = append(h.calls, []any{"type", terminal, data, float64(cols), float64(rows), float64(timeout.Milliseconds())})
+	t := h.find(terminal)
+	if t == nil {
+		return &RPCError{Code: "not_found", Message: "no terminal " + terminal}
+	}
+	if e := ccGet(ccGet(h.step, "onType"), terminal); e != nil {
+		if s := ccGet(e, "screens"); s != nil {
+			h.screens.Set(terminal, jsonx.DeepClone(s))
+		}
+		ccall2Merge(t, ccGet(e, "set"))
+	}
+	return nil
+}
+
+func ccall2Run(home string, c any) any {
+	h := &ccall2HC{c: c, terminals: asList(jsonx.DeepClone(ccGet(c, "terminals")))}
+	h.screens = objOf(jsonx.DeepClone(ccGet(c, "screens")))
+	if h.screens == nil {
+		h.screens = jsonx.NewObject()
+	}
+	var queue []func()
+	var qmu sync.Mutex
+	var cmu sync.Mutex
+	clock := 1_000_000_000_000.0
+	src := NewCoreSource(h, CoreSourceOptions{
+		Home:             home,
+		AppSocket:        filepath.Join(home, "app", "herdr-app.sock"),
+		Windows:          ccGet(c, "windows") == true,
+		ClaudeConfigDirs: func() []string { return []string{} },
+		Processes:        func() (*Processes, error) { return ccProcesses(ccGet(c, "processes")), nil },
+		Codex:            csCodex{answer: func() any { return nil }, calls: &[]any{}},
+		MachineExec:      func(string, string, int) (MachineResult, error) { return MachineResult{Code: 1}, nil },
+		MirrorDir:        filepath.Join(home, "mirror"),
+		AskStart:         func(bool, float64) (string, bool) { return "", true },
+		Go: func(f func()) {
+			qmu.Lock()
+			queue = append(queue, f)
+			qmu.Unlock()
+		},
+		Alive: func(float64) bool { return true },
+		Now: func() float64 {
+			cmu.Lock()
+			defer cmu.Unlock()
+			return clock
+		},
+		Sleep: func(ms int) {
+			cmu.Lock()
+			clock += float64(ms)
+			cmu.Unlock()
+		},
+		AppRunning: func() bool { return false },
+	})
+	settle := func() {
+		for {
+			qmu.Lock()
+			if len(queue) == 0 {
+				qmu.Unlock()
+				return
+			}
+			f := queue[0]
+			queue = queue[1:]
+			qmu.Unlock()
+			f()
+		}
+	}
+	out := []any{}
+	for _, st := range asList(ccGet(c, "steps")) {
+		h.mu.Lock()
+		h.step = st
+		if v := ccGet(st, "now"); v != nil {
+			cmu.Lock()
+			clock = ccNum(v)
+			cmu.Unlock()
+		}
+		screens := ccGet(st, "screens")
+		for _, k := range ccKeys(screens) {
+			h.screens.Set(k, jsonx.DeepClone(ccGet(screens, k)))
+		}
+		h.gets = map[string]int{}
+		h.calls = []any{}
+		h.labels = []string{}
+		h.mu.Unlock()
+		src.Status.mu.Lock()
+		for _, a := range asList(ccGet(st, "asked")) {
+			src.Status.screenAskedAt[ccStr(a)] = 1
+		}
+		src.Status.mu.Unlock()
+		from := src.now()
+		call := asList(ccGet(st, "call"))
+		params, _ := jsonx.DeepClone(call[1]).(*jsonx.Object)
+		r, err := src.Call(ccStr(call[0]), params, 7*time.Second)
+		if err != nil {
+			e := jsonx.NewObject()
+			if re, ok := asRPCError(err); ok {
+				e.Set("code", re.Code)
+			}
+			e.Set("message", err.Error())
+			r = obj("error", e)
+		}
+		took := src.now() - from
+		settle()
+		h.mu.Lock()
+		labels := append([]string{}, h.labels...)
+		sort.Strings(labels)
+		terms := []any{}
+		for _, t := range h.terminals {
+			terms = append(terms, []any{ccGet(t, "address"), ccGet(ccGet(t, "foreground"), "name")})
+		}
+		o := obj("r", r, "calls", append([]any{}, h.calls...), "labels", labels, "took", took,
+			"core", IsCoreCall(call[1], src.HasAgent), "terminals", terms)
+		h.mu.Unlock()
+		out = append(out, o)
+	}
+	return out
+}
+
+func TestIsCoreCall(t *testing.T) {
+	started := func(n string) bool { return n == "claude-1" }
+	for _, c := range []struct {
+		params string
+		want   bool
+	}{
+		{`{"pane_id":"hc:t1"}`, true},
+		{`{"workspace_id":"w1"}`, false},
+		{`{"tab_id":"hc:tb1"}`, true},
+		{`{"target":"claude-1"}`, true},
+		{`{"target":"w1:p1"}`, false},
+		{`{"target":"hc:t2"}`, true},
+		{`{"pane_id":5,"target":7}`, false},
+		{`null`, false},
+	} {
+		p, err := jsonx.Parse([]byte(c.params))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := IsCoreCall(p, started); got != c.want {
+			t.Errorf("IsCoreCall(%s) = %v", c.params, got)
+		}
+	}
+}
+
+// TestCoreCall2MirrorsNode: the parts of core-source.ts this port follows.
+func TestCoreCall2MirrorsNode(t *testing.T) {
+	src := readNodeSource(t, "core-source.ts")
+	for _, want := range []string{
+		"const TYPED_RECENTLY_MS = 4_000;",
+		"const lines = typeof params.lines === 'number' && params.lines > 0 ? Math.min(Math.floor(params.lines), 20_000) : 0;",
+		"const wantsCursor = params.cursor === true && !lines;",
+		"if (!lines || r?.complete !== false) return { read: { pane_id: params.pane_id, text: (r?.text ?? '').replace(/\\n$/, '') } };",
+		"const drawn = renderRepaintScreen(screen.data, screen.cols, lines ? undefined : screen.rows, lines ? screen.rows : undefined);",
+		"if (recent && raw === null && rawKeys(params.keys, false) !== null) {",
+		"const seen = await this.client.observe(pane, 0, Math.min(timeoutMs, 2_000)).catch(() => null);",
+		"if (raw === null) return this.client.call('terminal.keys', { terminal: pane, keys: params.keys ?? [] }, timeoutMs);",
+		"shell_pid: !t.argv?.length || SHELLS.has(programName(t.argv[0])) ? (t.pid ?? undefined) : isShell(t) ? fg?.pid : undefined,",
+		"foreground_processes: fg ? [{ pid: fg.pid, argv: fg.argv ?? [], cwd: fg.cwd }] : [],",
+		"if (!this.turns.has(address) && this.screenAskedAt.has(address)) {",
+		"for (let i = 0; term && isPiAgent(this.agentOf(term)) && i < 3; i++) {",
+		"if (err instanceof HerdrRpcError && err.code === 'blocked') throw new HerdrRpcError('agent_blocked', err.message);",
+		"sent?.started === false ? 0 : SUBMIT_SETTLE_MS",
+		"if (pressed) return { ...sent, started: true };",
+		"if (!/^[\\w-]+$/.test(kind)) throw new HerdrRpcError('invalid_params', 'kind is required');",
+		"if (!isShell(t) || this.agentOf(t)) throw new HerdrRpcError('invalid_state', `pane ${coreId(pane)} is not an available shell`);",
+		"this.piLaunched.set(pane, { id: session, at: Date.now(), shell: t.foreground?.pid ?? t.pid ?? null, pid: null, held: false });",
+		"const missingBefore = commandNotFound((await this.screenText(pane)) ?? '', kind).length;",
+		"await this.client.type(pane, [kind, ...args].map(shellQuote).join(' ') + '\\r', { cols: t.cols ?? 80, rows: t.rows ?? 24 });",
+		"const deadline = Date.now() + (Number(params.timeout_ms) || 30_000);",
+		"if (missing.length > missingBefore) throw new HerdrRpcError('agent_not_found', `${kind} isn't installed there: ${missing[missing.length - 1]}`);",
+		"if (now.status?.state || Date.now() - seenAt > 2_500) return { agent: { name: params.name ?? null, pane_id: coreId(pane) } };",
+		"throw new HerdrRpcError('timeout', `${kind} didn't start` + (last ? `: ${last.slice(0, 200)}` : ''));",
+		"if (!question && text.trim() && (still >= 3_000 || (still >= 500 && looksLikeShellPrompt(text)))) {",
+		"const why = question ? `: the shell asks \"${question.slice(0, 120)}\"` : '';",
+		"return isCoreId(p.target) || (typeof p.target === 'string' && started(p.target));",
+	} {
+		if !strings.Contains(src, want) {
+			t.Errorf("core-source.ts changed: %q gone", want)
+		}
+	}
+}

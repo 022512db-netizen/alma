@@ -62,6 +62,9 @@ type CoreSourceOptions struct {
 	Hex func() string
 	// AppRunning is whether Herdr.app is open; nil: its socket answers.
 	AppRunning func() bool
+	// Sleep is sleep(ms), agent.start's and agent.prompt's waits; nil:
+	// time.Sleep.
+	Sleep func(ms int)
 }
 
 // CoreSource is HerdrCoreSource.
@@ -86,6 +89,9 @@ type CoreSource struct {
 	features       *coreFeatures
 	// wslMachines: hc's machine for each WSL distro, by distro.
 	wslMachines map[string]*wslMachineEntry
+
+	typing coreTyping
+	procs  procLoad
 }
 
 type coreFeatures struct {
@@ -97,6 +103,7 @@ type coreFeatures struct {
 // NewCoreSource is new HerdrCoreSource(client, options).
 func NewCoreSource(client CoreCaller, opts CoreSourceOptions) *CoreSource {
 	s := &CoreSource{client: client, opts: opts, machines: map[string]*RemoteMachine{}, lastTerminals: map[string]float64{}}
+	s.typing.typedAt, s.typing.started, s.typing.shellScreens = map[string]float64{}, map[string]string{}, map[string]shellScreen{}
 	s.home = opts.Home
 	if s.home == "" {
 		s.home, _ = os.UserHomeDir()
@@ -133,21 +140,11 @@ func NewCoreSource(client CoreCaller, opts CoreSourceOptions) *CoreSource {
 		alive = func(pid int) bool { return opts.Alive(float64(pid)) }
 	}
 	s.Claude = NewCoreClaude(CoreClaudeDeps{
-		Home:       s.home,
-		EnvDir:     os.Getenv("CLAUDE_CONFIG_DIR"),
-		Windows:    opts.Windows,
-		ConfigDirs: opts.ClaudeConfigDirs,
-		AskProcesses: func() {
-			list := s.opts.Processes
-			if list == nil {
-				list = func() (*Processes, error) { return ListProcesses(s.opts.Windows, s.now()) }
-			}
-			s.async(func() {
-				if p, err := list(); err == nil {
-					s.Claude.SetProcesses(p)
-				}
-			})
-		},
+		Home:           s.home,
+		EnvDir:         os.Getenv("CLAUDE_CONFIG_DIR"),
+		Windows:        opts.Windows,
+		ConfigDirs:     opts.ClaudeConfigDirs,
+		AskProcesses:   s.askProcesses,
 		AskProcessDirs: askDirs,
 		ReadScreen: func(address string) {
 			s.readScreen(address, s.Claude.ScreenRead)

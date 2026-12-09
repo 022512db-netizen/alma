@@ -1,0 +1,1677 @@
+{
+ "cases": [
+  {
+   "name": "pane.read plain, lines, ansi, observe",
+   "terminals": [
+    {
+     "address": "t1",
+     "pid": 100,
+     "argv": [
+      "zsh"
+     ],
+     "foreground": {
+      "name": "zsh",
+      "pid": 100,
+      "argv": [
+       "zsh"
+      ],
+      "cwd": "/w"
+     },
+     "cols": 40,
+     "rows": 5
+    }
+   ],
+   "steps": [
+    {
+     "call": [
+      "pane.read",
+      {
+       "pane_id": "hc:t1"
+      }
+     ]
+    },
+    {
+     "call": [
+      "pane.read",
+      {
+       "pane_id": "hc:t1",
+       "lines": 50.7
+      }
+     ]
+    },
+    {
+     "call": [
+      "pane.read",
+      {
+       "pane_id": "hc:t1",
+       "lines": 99999
+      }
+     ]
+    },
+    {
+     "call": [
+      "pane.read",
+      {
+       "pane_id": "hc:t1",
+       "lines": -3,
+       "cursor": true
+      }
+     ]
+    },
+    {
+     "call": [
+      "pane.read",
+      {
+       "pane_id": "hc:t1",
+       "format": "ansi"
+      }
+     ],
+     "ansi": {
+      "t1": {
+       "text": "\u001b[1mhi\u001b[0m\n\n"
+      }
+     }
+    },
+    {
+     "call": [
+      "pane.read",
+      {
+       "pane_id": "hc:t1",
+       "format": "ansi",
+       "lines": 30
+      }
+     ],
+     "ansi": {
+      "t1": {
+       "text": "whole\n",
+       "complete": true
+      }
+     }
+    },
+    {
+     "call": [
+      "pane.read",
+      {
+       "pane_id": "hc:t1",
+       "format": "ansi",
+       "lines": 30
+      }
+     ],
+     "ansi": {
+      "t1": {
+       "text": "part\n",
+       "complete": false
+      }
+     },
+     "observe": {
+      "t1": {
+       "data": "one\r\ntwo\r\nthree\r\n\u001b[1mfour\u001b[0m",
+       "cols": 40,
+       "rows": 5
+      }
+     }
+    },
+    {
+     "call": [
+      "pane.read",
+      {
+       "pane_id": "hc:t1",
+       "format": "ansi",
+       "cursor": true
+      }
+     ],
+     "observe": {
+      "t1": {
+       "data": "\u001b[?1049h\u001b[2;3Hhi\u001b[?1000h\u001b[?1006h",
+       "cols": 20,
+       "rows": 4
+      }
+     }
+    },
+    {
+     "call": [
+      "pane.read",
+      {
+       "pane_id": "hc:t1",
+       "format": "ansi",
+       "cursor": true
+      }
+     ],
+     "observe": {
+      "t1": {
+       "data": "ab\r\ncd",
+       "cols": 20,
+       "rows": 4
+      }
+     }
+    },
+    {
+     "call": [
+      "pane.read",
+      {
+       "pane_id": "hc:t1",
+       "format": "ansi",
+       "lines": 10
+      }
+     ],
+     "ansi": {
+      "t1": {
+       "complete": false
+      }
+     }
+    },
+    {
+     "call": [
+      "pane.read",
+      {
+       "pane_id": "hc:t1"
+      }
+     ],
+     "readFail": [
+      "t1"
+     ]
+    },
+    {
+     "call": [
+      "pane.read",
+      {
+       "pane_id": "hc:t9"
+      }
+     ]
+    }
+   ],
+   "screens": {
+    "t1": [
+     "me@box ~ % "
+    ]
+   }
+  },
+  {
+   "name": "pane.read without the ansi feature",
+   "terminals": [
+    {
+     "address": "t1",
+     "pid": 100,
+     "argv": [
+      "zsh"
+     ],
+     "foreground": {
+      "name": "zsh",
+      "pid": 100,
+      "argv": [
+       "zsh"
+      ],
+      "cwd": "/w"
+     },
+     "cols": 100,
+     "rows": 30
+    }
+   ],
+   "steps": [
+    {
+     "call": [
+      "pane.read",
+      {
+       "pane_id": "hc:t1",
+       "format": "ansi"
+      }
+     ],
+     "observe": {
+      "t1": {
+       "data": "x\u001b[31my\u001b[0m",
+       "cols": 10,
+       "rows": 2
+      }
+     }
+    },
+    {
+     "call": [
+      "pane.read",
+      {
+       "pane_id": "hc:t1"
+      }
+     ]
+    }
+   ],
+   "features": []
+  },
+  {
+   "name": "pane.send_keys and send_text",
+   "terminals": [
+    {
+     "address": "t1",
+     "pid": 199,
+     "argv": [
+      "zsh"
+     ],
+     "foreground": {
+      "name": "claude",
+      "pid": 200,
+      "argv": [
+       "claude"
+      ],
+      "cwd": "/w"
+     },
+     "cols": 120,
+     "rows": 40
+    }
+   ],
+   "steps": [
+    {
+     "call": [
+      "pane.send_keys",
+      {
+       "pane_id": "hc:t1",
+       "keys": [
+        "enter"
+       ]
+      }
+     ]
+    },
+    {
+     "call": [
+      "pane.send_keys",
+      {
+       "pane_id": "hc:t1"
+      }
+     ]
+    },
+    {
+     "call": [
+      "pane.send_text",
+      {
+       "pane_id": "hc:t1",
+       "text": "hello 中文"
+      }
+     ]
+    },
+    {
+     "call": [
+      "pane.send_keys",
+      {
+       "pane_id": "hc:t1",
+       "keys": [
+        "enter",
+        "ctrl+c",
+        "esc",
+        "shift+tab"
+       ]
+      }
+     ],
+     "now": 1000000001000
+    },
+    {
+     "call": [
+      "pane.send_keys",
+      {
+       "pane_id": "hc:t1",
+       "keys": [
+        "up",
+        "up"
+       ]
+      }
+     ],
+     "observe": {
+      "t1": {
+       "data": "\u001b[?1h\u001b=",
+       "cols": 120,
+       "rows": 40
+      }
+     }
+    },
+    {
+     "call": [
+      "pane.send_keys",
+      {
+       "pane_id": "hc:t1",
+       "keys": [
+        "down"
+       ]
+      }
+     ],
+     "observe": {
+      "t1": {
+       "data": "\u001b[?1h\u001b[?1l",
+       "cols": 120,
+       "rows": 40
+      }
+     }
+    },
+    {
+     "call": [
+      "pane.send_keys",
+      {
+       "pane_id": "hc:t1",
+       "keys": [
+        "left"
+       ]
+      }
+     ]
+    },
+    {
+     "call": [
+      "pane.send_keys",
+      {
+       "pane_id": "hc:t1",
+       "keys": [
+        "ctrl+up"
+       ]
+      }
+     ]
+    },
+    {
+     "call": [
+      "pane.send_keys",
+      {
+       "pane_id": "hc:t1",
+       "keys": [
+        "f5"
+       ]
+      }
+     ]
+    },
+    {
+     "call": [
+      "pane.send_keys",
+      {
+       "pane_id": "hc:t1",
+       "keys": "enter"
+      }
+     ]
+    },
+    {
+     "call": [
+      "pane.send_keys",
+      {
+       "pane_id": "hc:t1",
+       "keys": [
+        "enter"
+       ]
+      }
+     ],
+     "now": 1000000004999
+    },
+    {
+     "call": [
+      "pane.send_keys",
+      {
+       "pane_id": "hc:t1",
+       "keys": [
+        "enter"
+       ]
+      }
+     ],
+     "now": 1000000008999
+    },
+    {
+     "call": [
+      "pane.send_text",
+      {
+       "pane_id": "hc:t9",
+       "text": "x"
+      }
+     ]
+    },
+    {
+     "call": [
+      "pane.send_text",
+      {
+       "pane_id": "hc:t1"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "pane.process_info",
+   "terminals": [
+    {
+     "address": "t1",
+     "pid": 100,
+     "argv": [
+      "zsh"
+     ],
+     "foreground": {
+      "name": "zsh",
+      "pid": 100,
+      "argv": [
+       "zsh"
+      ],
+      "cwd": "/w"
+     },
+     "cols": 100,
+     "rows": 30
+    },
+    {
+     "address": "t2",
+     "pid": 300,
+     "argv": [
+      "node",
+      "x.js"
+     ],
+     "foreground": {
+      "pid": 310,
+      "argv": [
+       "vim",
+       "a"
+      ],
+      "cwd": null
+     }
+    },
+    {
+     "address": "t3",
+     "pid": 400,
+     "argv": [
+      "ssh",
+      "box"
+     ],
+     "foreground": {
+      "name": "bash",
+      "pid": 410,
+      "argv": [
+       "bash"
+      ]
+     }
+    },
+    {
+     "address": "t4",
+     "pid": 500
+    },
+    {
+     "address": "t5",
+     "argv": [],
+     "foreground": {
+      "name": "fish"
+     }
+    },
+    {
+     "address": "t6",
+     "pid": null,
+     "argv": [
+      "/bin/zsh",
+      "-l"
+     ],
+     "foreground": {
+      "name": "claude",
+      "pid": 610,
+      "argv": [
+       "claude"
+      ],
+      "cwd": "/a b"
+     }
+    }
+   ],
+   "steps": [
+    {
+     "call": [
+      "pane.process_info",
+      {
+       "pane_id": "hc:t1"
+      }
+     ]
+    },
+    {
+     "call": [
+      "pane.process_info",
+      {
+       "pane_id": "hc:t2"
+      }
+     ]
+    },
+    {
+     "call": [
+      "pane.process_info",
+      {
+       "pane_id": "hc:t3"
+      }
+     ]
+    },
+    {
+     "call": [
+      "pane.process_info",
+      {
+       "pane_id": "hc:t4"
+      }
+     ]
+    },
+    {
+     "call": [
+      "pane.process_info",
+      {
+       "pane_id": "hc:t5"
+      }
+     ]
+    },
+    {
+     "call": [
+      "pane.process_info",
+      {
+       "pane_id": "hc:t6"
+      }
+     ]
+    },
+    {
+     "call": [
+      "pane.process_info",
+      {
+       "pane_id": "hc:t9"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "pane.process_info on Windows",
+   "terminals": [
+    {
+     "address": "t1",
+     "pid": 100,
+     "argv": [
+      "pwsh.exe"
+     ],
+     "foreground": {
+      "name": "pwsh.exe",
+      "pid": 100,
+      "argv": [
+       "pwsh.exe"
+      ],
+      "cwd": "C:\\w"
+     }
+    },
+    {
+     "address": "t2",
+     "pid": 700,
+     "argv": [
+      "cmd.exe"
+     ],
+     "foreground": {
+      "name": "cmd.exe",
+      "pid": 700,
+      "argv": [
+       "cmd.exe"
+      ]
+     }
+    }
+   ],
+   "steps": [
+    {
+     "call": [
+      "pane.process_info",
+      {
+       "pane_id": "hc:t1"
+      }
+     ]
+    },
+    {
+     "call": [
+      "pane.process_info",
+      {
+       "pane_id": "hc:t2"
+      }
+     ]
+    }
+   ],
+   "windows": true,
+   "processes": [
+    [
+     100,
+     1,
+     5,
+     "pwsh.exe"
+    ],
+    [
+     120,
+     100,
+     6,
+     "node.exe helper.js",
+     [
+      "node.exe",
+      "helper.js"
+     ]
+    ],
+    [
+     130,
+     120,
+     7,
+     "codex.exe --yolo",
+     [
+      "codex.exe",
+      "--yolo"
+     ]
+    ],
+    [
+     710,
+     700,
+     8,
+     "git.exe status"
+    ]
+   ]
+  },
+  {
+   "name": "agent.start refused",
+   "terminals": [
+    {
+     "address": "t1",
+     "pid": 100,
+     "argv": [
+      "zsh"
+     ],
+     "foreground": {
+      "name": "zsh",
+      "pid": 100,
+      "argv": [
+       "zsh"
+      ],
+      "cwd": "/w"
+     },
+     "cols": 100,
+     "rows": 30
+    },
+    {
+     "address": "t2",
+     "pid": 199,
+     "argv": [
+      "zsh"
+     ],
+     "foreground": {
+      "name": "claude",
+      "pid": 200,
+      "argv": [
+       "claude"
+      ],
+      "cwd": "/w"
+     },
+     "cols": 120,
+     "rows": 40
+    },
+    {
+     "address": "t3",
+     "pid": 300,
+     "argv": [
+      "zsh"
+     ],
+     "foreground": {
+      "name": "zsh",
+      "pid": 300,
+      "argv": [
+       "zsh"
+      ],
+      "cwd": "/w"
+     },
+     "cols": 100,
+     "rows": 30
+    },
+    {
+     "address": "t4",
+     "pid": 400,
+     "argv": [
+      "zsh"
+     ],
+     "foreground": {
+      "name": "zsh",
+      "pid": 400,
+      "argv": [
+       "zsh"
+      ],
+      "cwd": "/w"
+     },
+     "cols": 100,
+     "rows": 30
+    }
+   ],
+   "steps": [
+    {
+     "call": [
+      "agent.start",
+      {
+       "pane_id": "hc:t1",
+       "kind": "bad kind"
+      }
+     ]
+    },
+    {
+     "call": [
+      "agent.start",
+      {
+       "pane_id": "hc:t1"
+      }
+     ]
+    },
+    {
+     "call": [
+      "agent.start",
+      {
+       "pane_id": "hc:t1",
+       "kind": "claude/x"
+      }
+     ]
+    },
+    {
+     "call": [
+      "agent.start",
+      {
+       "pane_id": "hc:t2",
+       "kind": "claude"
+      }
+     ]
+    },
+    {
+     "call": [
+      "agent.start",
+      {
+       "pane_id": "hc:t9",
+       "kind": "claude"
+      }
+     ]
+    },
+    {
+     "call": [
+      "agent.start",
+      {
+       "pane_id": "hc:t1",
+       "kind": "claude"
+      }
+     ],
+     "screens": {
+      "t1": [
+       "Last login\n[oh-my-zsh] Would you like to update? [Y/n] \n"
+      ]
+     }
+    },
+    {
+     "call": [
+      "agent.start",
+      {
+       "pane_id": "hc:t3",
+       "kind": "claude"
+      }
+     ],
+     "screens": {
+      "t3": [
+       "\n\n"
+      ]
+     }
+    },
+    {
+     "call": [
+      "agent.start",
+      {
+       "pane_id": "hc:t4",
+       "kind": "claude"
+      }
+     ],
+     "screens": {
+      "t4": [
+       "Loading nvm",
+       "Loading nvm.",
+       "Loading nvm..",
+       "Loading nvm...",
+       "Loading nvm....",
+       "Loading nvm.....",
+       "Loading nvm......",
+       "Loading nvm.......",
+       "Loading nvm........",
+       "Loading nvm.........",
+       "Loading nvm..........",
+       "Loading nvm...........",
+       "Loading nvm............",
+       "Loading nvm.............",
+       "Loading nvm.............."
+      ]
+     }
+    },
+    {
+     "call": [
+      "agent.start",
+      {
+       "pane_id": "hc:t1",
+       "kind": "claude"
+      }
+     ],
+     "screens": {
+      "t1": [
+       "Overwrite? (y/n) xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx (y/n):"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "agent.start comes up",
+   "terminals": [
+    {
+     "address": "t1",
+     "pid": 100,
+     "argv": [
+      "zsh"
+     ],
+     "foreground": {
+      "name": "zsh",
+      "pid": 100,
+      "argv": [
+       "zsh"
+      ],
+      "cwd": "/w"
+     },
+     "cols": 100,
+     "rows": 30
+    }
+   ],
+   "steps": [
+    {
+     "call": [
+      "agent.start",
+      {
+       "pane_id": "hc:t1",
+       "kind": "claude",
+       "args": [
+        "--model",
+        "opus 4",
+        7,
+        "it's"
+       ],
+       "name": "c1"
+      }
+     ],
+     "after": {
+      "t1": {
+       "gets": 3,
+       "set": {
+        "foreground": {
+         "name": "claude",
+         "pid": 200,
+         "argv": [
+          "claude"
+         ]
+        },
+        "status": {
+         "state": "idle"
+        }
+       }
+      }
+     }
+    },
+    {
+     "call": [
+      "agent.prompt",
+      {
+       "target": "c1",
+       "text": "hi"
+      }
+     ],
+     "send": {
+      "started": true,
+      "id": "m1"
+     }
+    },
+    {
+     "call": [
+      "agent.prompt",
+      {
+       "target": "hc:t1",
+       "text": "/clear"
+      }
+     ],
+     "send": {
+      "ok": true
+     }
+    },
+    {
+     "call": [
+      "agent.prompt",
+      {
+       "target": "nobody",
+       "text": "x"
+      }
+     ],
+     "send": {}
+    }
+   ],
+   "screens": {
+    "t1": [
+     "me@box ~ % "
+    ]
+   }
+  },
+  {
+   "name": "agent.start with no status, a shell still for 3 s",
+   "terminals": [
+    {
+     "address": "t1",
+     "pid": 100,
+     "argv": [
+      "zsh"
+     ],
+     "foreground": {
+      "name": "zsh",
+      "pid": 100,
+      "argv": [
+       "zsh"
+      ],
+      "cwd": "/w"
+     },
+     "cols": 100,
+     "rows": 30
+    }
+   ],
+   "steps": [
+    {
+     "call": [
+      "agent.start",
+      {
+       "pane_id": "hc:t1",
+       "kind": "codex"
+      }
+     ]
+    },
+    {
+     "call": [
+      "agent.start",
+      {
+       "pane_id": "hc:t1",
+       "kind": "codex",
+       "timeout_ms": "nope"
+      }
+     ],
+     "after": {
+      "t1": {
+       "gets": 2,
+       "set": {
+        "foreground": {
+         "name": "codex",
+         "pid": 210,
+         "argv": [
+          "codex"
+         ]
+        }
+       }
+      }
+     }
+    }
+   ],
+   "screens": {
+    "t1": [
+     "Welcome back, starting"
+    ]
+   }
+  },
+  {
+   "name": "agent.start not installed",
+   "terminals": [
+    {
+     "address": "t1",
+     "pid": 100,
+     "argv": [
+      "zsh"
+     ],
+     "foreground": {
+      "name": "zsh",
+      "pid": 100,
+      "argv": [
+       "zsh"
+      ],
+      "cwd": "/w"
+     },
+     "cols": 100,
+     "rows": 30
+    }
+   ],
+   "steps": [
+    {
+     "call": [
+      "agent.start",
+      {
+       "pane_id": "hc:t1",
+       "kind": "pi"
+      }
+     ],
+     "onType": {
+      "t1": {
+       "screens": [
+        "zsh: command not found: pi\nme@box ~ % pi\nzsh: command not found: pi\nme@box ~ % "
+       ]
+      }
+     }
+    },
+    {
+     "call": [
+      "agent.start",
+      {
+       "pane_id": "hc:t1",
+       "kind": "pi",
+       "timeout_ms": 1500
+      }
+     ],
+     "screens": {
+      "t1": [
+       "zsh: command not found: pi\nme@box ~ % "
+      ]
+     }
+    }
+   ],
+   "screens": {
+    "t1": [
+     "zsh: command not found: pi\nme@box ~ % "
+    ]
+   }
+  },
+  {
+   "name": "agent.start times out",
+   "terminals": [
+    {
+     "address": "t1",
+     "pid": 100,
+     "argv": [
+      "zsh"
+     ],
+     "foreground": {
+      "name": "zsh",
+      "pid": 100,
+      "argv": [
+       "zsh"
+      ],
+      "cwd": "/w"
+     },
+     "cols": 100,
+     "rows": 30
+    }
+   ],
+   "steps": [
+    {
+     "call": [
+      "agent.start",
+      {
+       "pane_id": "hc:t1",
+       "kind": "claude",
+       "timeout_ms": 1200
+      }
+     ],
+     "onType": {
+      "t1": {
+       "screens": [
+        "me@box ~ % claude\nUpdating ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\n\n"
+       ]
+      }
+     }
+    },
+    {
+     "call": [
+      "agent.start",
+      {
+       "pane_id": "hc:t1",
+       "kind": "claude",
+       "timeout_ms": 600
+      }
+     ],
+     "onType": {
+      "t1": {
+       "screens": [
+        "  \n"
+       ]
+      }
+     },
+     "screens": {
+      "t1": [
+       "me@box ~ % "
+      ]
+     }
+    }
+   ],
+   "screens": {
+    "t1": [
+     "me@box ~ % "
+    ]
+   }
+  },
+  {
+   "name": "agent.start pi with a session",
+   "terminals": [
+    {
+     "address": "t1",
+     "pid": 100,
+     "argv": [
+      "zsh"
+     ],
+     "foreground": {
+      "name": "zsh",
+      "pid": 100,
+      "argv": [
+       "zsh"
+      ],
+      "cwd": "/w"
+     },
+     "cols": 100,
+     "rows": 30,
+     "labels": {
+      "alma.session": "pi:id:old"
+     }
+    },
+    {
+     "address": "t2",
+     "pid": 300,
+     "argv": [
+      "zsh"
+     ],
+     "foreground": {
+      "name": "zsh",
+      "pid": 300,
+      "argv": [
+       "zsh"
+      ],
+      "cwd": "/w"
+     },
+     "cols": 100,
+     "rows": 30
+    }
+   ],
+   "steps": [
+    {
+     "call": [
+      "agent.start",
+      {
+       "pane_id": "hc:t1",
+       "kind": "pi",
+       "args": [
+        "--session",
+        "abc123"
+       ],
+       "name": "p1"
+      }
+     ],
+     "after": {
+      "t1": {
+       "gets": 4,
+       "set": {
+        "foreground": {
+         "name": "pi",
+         "pid": 220,
+         "argv": [
+          "pi",
+          "--session",
+          "abc123"
+         ]
+        },
+        "status": {
+         "state": "working"
+        }
+       }
+      }
+     }
+    },
+    {
+     "call": [
+      "agent.start",
+      {
+       "pane_id": "hc:t2",
+       "kind": "omp",
+       "args": [
+        "--resume=r9"
+       ],
+       "name": "p2"
+      }
+     ],
+     "after": {
+      "t2": {
+       "gets": 2,
+       "set": {
+        "foreground": {
+         "name": "omp",
+         "pid": 320,
+         "argv": [
+          "omp",
+          "--resume=r9"
+         ]
+        },
+        "status": {
+         "state": "idle"
+        }
+       }
+      }
+     }
+    }
+   ],
+   "screens": {
+    "t1": [
+     "me@box ~ % "
+    ],
+    "t2": [
+     "me@box ~ % "
+    ]
+   }
+  },
+  {
+   "name": "agent.prompt presses Enter",
+   "terminals": [
+    {
+     "address": "t1",
+     "pid": 199,
+     "argv": [
+      "zsh"
+     ],
+     "foreground": {
+      "name": "claude",
+      "pid": 200,
+      "argv": [
+       "claude"
+      ],
+      "cwd": "/w"
+     },
+     "cols": 120,
+     "rows": 40
+    },
+    {
+     "address": "t2",
+     "pid": 299,
+     "argv": [
+      "zsh"
+     ],
+     "foreground": {
+      "name": "claude",
+      "pid": 300,
+      "argv": [
+       "claude"
+      ],
+      "cwd": "/w"
+     },
+     "cols": 120,
+     "rows": 40
+    },
+    {
+     "address": "t3",
+     "pid": 399,
+     "argv": [
+      "zsh"
+     ],
+     "foreground": {
+      "name": "claude",
+      "pid": 400,
+      "argv": [
+       "claude"
+      ],
+      "cwd": "/w"
+     },
+     "cols": 120,
+     "rows": 40
+    }
+   ],
+   "steps": [
+    {
+     "call": [
+      "agent.prompt",
+      {
+       "target": "hc:t1",
+       "text": "fix the bug"
+      }
+     ],
+     "send": {
+      "started": true
+     }
+    },
+    {
+     "call": [
+      "agent.prompt",
+      {
+       "target": "hc:t1",
+       "text": "fix the bug"
+      }
+     ],
+     "send": {
+      "id": "m2"
+     },
+     "screens": {
+      "t1": [
+       "● Done.\n\n────────────────────────────────────────\n❯ fix the bug\n────────────────────────────────────────\n  ? for shortcuts",
+       "● Done.\n\n────────────────────────────────────────\n❯ fix the bug\n────────────────────────────────────────\n  ? for shortcuts"
+      ]
+     },
+     "onType": {
+      "t1": {
+       "screens": [
+        "● Done.\n\n────────────────────────────────────────\n❯ \n────────────────────────────────────────\n  ? for shortcuts"
+       ]
+      }
+     }
+    },
+    {
+     "call": [
+      "agent.prompt",
+      {
+       "target": "hc:t2",
+       "text": "fix the bug"
+      }
+     ],
+     "send": {
+      "started": false
+     },
+     "screens": {
+      "t2": [
+       "● Done.\n\n────────────────────────────────────────\n❯ fix the bug\n────────────────────────────────────────\n  ? for shortcuts"
+      ]
+     },
+     "onType": {
+      "t2": {
+       "screens": [
+        "● Done.\n\n────────────────────────────────────────\n❯ \n────────────────────────────────────────\n  ? for shortcuts"
+       ]
+      }
+     }
+    },
+    {
+     "call": [
+      "agent.prompt",
+      {
+       "target": "hc:t3",
+       "text": "never goes"
+      }
+     ],
+     "send": null,
+     "screens": {
+      "t3": [
+       "● Done.\n\n────────────────────────────────────────\n❯ never goes\n────────────────────────────────────────\n  ? for shortcuts"
+      ]
+     }
+    },
+    {
+     "call": [
+      "agent.prompt",
+      {
+       "target": "hc:t1",
+       "text": "gone already"
+      }
+     ],
+     "send": {},
+     "screens": {
+      "t1": [
+       "● Done.\n\n────────────────────────────────────────\n❯ \n────────────────────────────────────────\n  ? for shortcuts"
+      ]
+     }
+    },
+    {
+     "call": [
+      "agent.prompt",
+      {
+       "target": "hc:t1",
+       "text": "   "
+      }
+     ],
+     "send": {}
+    },
+    {
+     "call": [
+      "agent.prompt",
+      {
+       "target": "hc:t1",
+       "text": "x"
+      }
+     ],
+     "sendError": [
+      "blocked",
+      "the agent asks something"
+     ]
+    },
+    {
+     "call": [
+      "agent.prompt",
+      {
+       "target": "hc:t1",
+       "text": "x"
+      }
+     ],
+     "sendError": [
+      "not_found",
+      "no terminal t1"
+     ]
+    },
+    {
+     "call": [
+      "agent.prompt",
+      {
+       "target": "hc:t1",
+       "text": "x"
+      }
+     ],
+     "sendError": [
+      "busy",
+      "later"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "agent.prompt on a question",
+   "terminals": [
+    {
+     "address": "t1",
+     "pid": 199,
+     "argv": [
+      "zsh"
+     ],
+     "foreground": {
+      "name": "claude",
+      "pid": 200,
+      "argv": [
+       "claude"
+      ],
+      "cwd": "/w"
+     },
+     "cols": 120,
+     "rows": 40
+    },
+    {
+     "address": "t2",
+     "pid": 299,
+     "argv": [
+      "zsh"
+     ],
+     "foreground": {
+      "name": "claude",
+      "pid": 300,
+      "argv": [
+       "claude"
+      ],
+      "cwd": "/w"
+     },
+     "cols": 120,
+     "rows": 40
+    }
+   ],
+   "steps": [
+    {
+     "call": [
+      "agent.prompt",
+      {
+       "target": "hc:t1",
+       "text": "go"
+      }
+     ],
+     "asked": [
+      "t1",
+      "t2"
+     ],
+     "send": {
+      "started": true
+     },
+     "screens": {
+      "t1": [
+       "Do you trust the files in this folder?\n\n ❯ 1. Yes, proceed\n   2. No, exit\n"
+      ]
+     }
+    },
+    {
+     "call": [
+      "agent.prompt",
+      {
+       "target": "hc:t2",
+       "text": "go"
+      }
+     ],
+     "send": {
+      "started": true
+     },
+     "screens": {
+      "t2": [
+       "● Done.\n\n────────────────────────────────────────\n❯ \n────────────────────────────────────────\n  ? for shortcuts"
+      ]
+     }
+    },
+    {
+     "call": [
+      "agent.prompt",
+      {
+       "target": "hc:t2",
+       "text": "go"
+      }
+     ],
+     "send": {
+      "started": true
+     },
+     "readFail": [
+      "t2"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "agent.prompt closes a pi picker",
+   "terminals": [
+    {
+     "address": "t1",
+     "pid": 199,
+     "argv": [
+      "zsh"
+     ],
+     "foreground": {
+      "name": "pi",
+      "pid": 200,
+      "argv": [
+       "pi"
+      ],
+      "cwd": "/w"
+     },
+     "cols": 120,
+     "rows": 40
+    },
+    {
+     "address": "t2",
+     "pid": 299,
+     "argv": [
+      "zsh"
+     ],
+     "foreground": {
+      "name": "claude",
+      "pid": 300,
+      "argv": [
+       "claude"
+      ],
+      "cwd": "/w"
+     },
+     "cols": 120,
+     "rows": 40
+    }
+   ],
+   "steps": [
+    {
+     "call": [
+      "agent.prompt",
+      {
+       "target": "hc:t1",
+       "text": "next"
+      }
+     ],
+     "send": {
+      "started": true
+     },
+     "screens": {
+      "t1": [
+       "models\n> sonnet\n  opus\n ⎋ close",
+       "models\n esc  close",
+       "pi ready\n> "
+      ]
+     }
+    },
+    {
+     "call": [
+      "agent.prompt",
+      {
+       "target": "hc:t1",
+       "text": "next"
+      }
+     ],
+     "send": {
+      "started": true
+     },
+     "screens": {
+      "t1": [
+       " ⎋ close"
+      ]
+     }
+    },
+    {
+     "call": [
+      "agent.prompt",
+      {
+       "target": "hc:t2",
+       "text": "next"
+      }
+     ],
+     "send": {
+      "started": true
+     },
+     "screens": {
+      "t2": [
+       " ⎋ close"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "agent.start on Windows",
+   "terminals": [
+    {
+     "address": "t1",
+     "pid": 100,
+     "argv": [
+      "pwsh.exe"
+     ],
+     "foreground": {
+      "name": "pwsh.exe",
+      "pid": 100,
+      "argv": [
+       "pwsh.exe"
+      ]
+     },
+     "cols": 90,
+     "rows": 20
+    }
+   ],
+   "steps": [
+    {
+     "call": [
+      "agent.start",
+      {
+       "pane_id": "hc:t1",
+       "kind": "codex",
+       "name": "w1",
+       "timeout_ms": 900
+      }
+     ]
+    }
+   ],
+   "windows": true,
+   "screens": {
+    "t1": [
+     "PS C:\\w> "
+    ]
+   },
+   "processes": [
+    [
+     100,
+     1,
+     5,
+     "pwsh.exe"
+    ]
+   ]
+  }
+ ]
+}

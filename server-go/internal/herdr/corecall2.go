@@ -1,0 +1,605 @@
+package herdr
+
+// The reading and typing half of core-source.ts callCore: pane.read,
+// pane.send_keys, pane.send_text, pane.process_info, agent.start
+// (startAgent, waitForShellPrompt) and agent.prompt, and isCoreCall.
+
+import (
+	"math"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/yetone/alma/server-go/internal/herdrtranscript"
+	"github.com/yetone/alma/server-go/internal/jsonx"
+)
+
+// typedRecentlyMS is TYPED_RECENTLY_MS: keys sent this soon after typing
+// go as the bytes they are, on the attach the typing used (hc's
+// terminal.keys would take its time to start one again).
+const typedRecentlyMS = 4_000
+
+// CoreTerminalIO is the part of CoreClient that attaches to a terminal:
+// what pane.read, the keys and agent.start need beyond Call.
+type CoreTerminalIO interface {
+	Observe(terminal string, history int, timeout time.Duration) (CoreScreenRead, error)
+	Type(terminal, data string, cols, rows int, timeout time.Duration) error
+}
+
+// coreTyping is CoreSource's own typing state: when each terminal was last
+// typed into, the agents agent.start named, the new shells' screens.
+type coreTyping struct {
+	mu           sync.Mutex
+	typedAt      map[string]float64
+	started      map[string]string
+	shellScreens map[string]shellScreen
+}
+
+type shellScreen struct {
+	text  string
+	since float64
+}
+
+// procLoad is processesLoading: a process list under way.
+type procLoad struct {
+	mu      sync.Mutex
+	inline  bool
+	pending func()
+	loading chan struct{}
+}
+
+var errNoAttach = &RPCError{Code: "method_not_found", Message: "this core client can't attach to terminals"}
+
+func (s *CoreSource) io() (CoreTerminalIO, error) {
+	if c, ok := s.client.(CoreTerminalIO); ok {
+		return c, nil
+	}
+	return nil, errNoAttach
+}
+
+func (s *CoreSource) sleep(ms int) {
+	if s.opts.Sleep != nil {
+		s.opts.Sleep(ms)
+		return
+	}
+	time.Sleep(time.Duration(ms) * time.Millisecond)
+}
+
+// askProcesses is the process list asked for (refreshProcesses' list()),
+// in the background, or by awaitProcesses' caller.
+func (s *CoreSource) askProcesses() {
+	list := s.opts.Processes
+	if list == nil {
+		list = func() (*Processes, error) { return ListProcesses(s.opts.Windows, s.now()) }
+	}
+	done := make(chan struct{})
+	run := func() {
+		defer close(done)
+		if p, err := list(); err == nil {
+			s.Claude.SetProcesses(p)
+		}
+	}
+	l := &s.procs
+	l.mu.Lock()
+	l.loading = done
+	if l.inline {
+		l.pending = run
+		l.mu.Unlock()
+		return
+	}
+	l.mu.Unlock()
+	s.async(run)
+}
+
+// awaitProcesses is `await this.refreshProcesses()`: the list asked for
+// when it is due, and waited for, as is one already under way.
+func (s *CoreSource) awaitProcesses() {
+	l := &s.procs
+	l.mu.Lock()
+	l.inline = true
+	l.mu.Unlock()
+	s.Claude.RefreshProcesses(false)
+	l.mu.Lock()
+	l.inline = false
+	run, loading := l.pending, l.loading
+	l.pending = nil
+	l.mu.Unlock()
+	if run != nil {
+		run()
+		return
+	}
+	if loading != nil {
+		<-loading
+	}
+}
+
+// termSize is { cols: t.cols ?? 80, rows: t.rows ?? 24 }.
+func termSize(t *jsonx.Object) (int, int) {
+	cols, rows := 80, 24
+	if v := val(t, "cols"); v != nil {
+		cols = int(jsonx.ToNumber(v))
+	}
+	if v := val(t, "rows"); v != nil {
+		rows = int(jsonx.ToNumber(v))
+	}
+	return cols, rows
+}
+
+// typeInto is client.type(address, data, { cols, rows }) at t's size.
+func (s *CoreSource) typeInto(address, data string, t *jsonx.Object) error {
+	io, err := s.io()
+	if err != nil {
+		return err
+	}
+	cols, rows := termSize(t)
+	return io.Type(address, data, cols, rows, 5*time.Second)
+}
+
+func (s *CoreSource) typed(address string) {
+	s.typing.mu.Lock()
+	s.typing.typedAt[address] = s.now()
+	s.typing.mu.Unlock()
+}
+
+// HasAgent is hasAgent: whether agent.start gave an agent that name.
+func (s *CoreSource) HasAgent(name string) bool {
+	s.typing.mu.Lock()
+	defer s.typing.mu.Unlock()
+	_, ok := s.typing.started[name]
+	return ok
+}
+
+// IsCoreCall is isCoreCall: whether a call is for one of herdr-core's
+// panes, tabs or workspaces (or an agent agent.start named).
+func IsCoreCall(params any, started func(name string) bool) bool {
+	p := objOf(params)
+	for _, k := range []string{"pane_id", "tab_id", "workspace_id"} {
+		if id, ok := strAt(p, k); ok && strings.HasPrefix(id, CorePrefix) {
+			return true
+		}
+	}
+	target, ok := strAt(p, "target")
+	if !ok {
+		return false
+	}
+	return strings.HasPrefix(target, CorePrefix) || (started != nil && started(target))
+}
+
+// copyKey is `{ [to]: from?.[k] }` as JSON writes it: left out when
+// undefined, null kept.
+func copyKey(o *jsonx.Object, to string, from *jsonx.Object, k string) {
+	if from == nil {
+		return
+	}
+	if v, has := from.Get(k); has {
+		o.Set(to, v)
+	}
+}
+
+// readText is `(await call('terminal.read', ...))?.text`: ok false when the
+// read failed or answered nothing.
+func (s *CoreSource) readText(address string, timeout time.Duration) (string, bool) {
+	r, err := s.client.Call("terminal.read", obj("terminal", address, "lines", 0.0), timeout)
+	if err != nil || r == nil {
+		return "", false
+	}
+	text, _ := strAt(objOf(r), "text")
+	return text, true
+}
+
+// screenText is screenText: the pane's screen as text; ok false when it
+// can't be read.
+func (s *CoreSource) screenText(pane string) (string, bool) {
+	return s.readText(pane, 3*time.Second)
+}
+
+func (s *CoreSource) paneRead(p *jsonx.Object, pane string, timeout time.Duration) (any, error) {
+	lines := 0
+	if n, ok := val(p, "lines").(float64); ok && n > 0 {
+		lines = int(math.Min(math.Floor(n), 20_000))
+	}
+	wantsCursor := val(p, "cursor") == true && lines == 0
+	read := jsonx.NewObject()
+	copyKey(read, "pane_id", p, "pane_id")
+	if val(p, "format") == "ansi" {
+		if !wantsCursor && s.HasFeature("ansi", timeout) {
+			r, err := s.client.Call("terminal.read", obj("terminal", pane, "lines", float64(lines), "format", "ansi"), timeout)
+			if err != nil {
+				return nil, err
+			}
+			ro := objOf(r)
+			if lines == 0 || val(ro, "complete") != false {
+				text, _ := strAt(ro, "text")
+				read.Set("text", strings.TrimSuffix(text, "\n"))
+				return obj("read", read), nil
+			}
+		}
+		io, err := s.io()
+		if err != nil {
+			return nil, err
+		}
+		screen, err := io.Observe(pane, lines, timeout)
+		if err != nil {
+			return nil, err
+		}
+		rows, height := screen.Rows, 0
+		if lines != 0 {
+			rows, height = 0, screen.Rows
+		}
+		drawn, err := RenderRepaintScreen(screen.Data, screen.Cols, rows, height)
+		if err != nil {
+			return nil, err
+		}
+		read.Set("text", drawn.Text)
+		if wantsCursor {
+			j := drawn.JSON()
+			for _, k := range []string{"cursor", "mouse"} {
+				if v := j.Val(k); v != nil {
+					read.Set(k, v)
+				}
+			}
+			if drawn.Alt {
+				read.Set("alt", true)
+			}
+		}
+		return obj("read", read), nil
+	}
+	r, err := s.client.Call("terminal.read", obj("terminal", pane, "lines", float64(lines)), timeout)
+	if err != nil {
+		return nil, err
+	}
+	text := val(objOf(r), "text")
+	if text == nil {
+		text = ""
+	}
+	read.Set("text", text)
+	return obj("read", read), nil
+}
+
+func (s *CoreSource) paneSendKeys(p *jsonx.Object, pane string, timeout time.Duration) (any, error) {
+	s.typing.mu.Lock()
+	recent := s.now()-s.typing.typedAt[pane] < typedRecentlyMS
+	s.typing.mu.Unlock()
+	keys := val(p, "keys")
+	raw, ok := "", false
+	if recent {
+		raw, ok = RawKeys(keys, nil)
+		off := false
+		if _, plain := RawKeys(keys, &off); !ok && plain {
+			// Plain arrows: the redraw an attach starts with says the cursor-key mode.
+			if io, err := s.io(); err == nil {
+				if seen, err := io.Observe(pane, 0, min(timeout, 2*time.Second)); err == nil {
+					app := AppCursorKeys(seen.Data)
+					raw, ok = RawKeys(keys, &app)
+				}
+			}
+		}
+	}
+	if !ok {
+		if keys == nil {
+			keys = []any{}
+		}
+		return s.client.Call("terminal.keys", obj("terminal", pane, "keys", keys), timeout)
+	}
+	t, err := s.terminal(pane)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.typeInto(pane, raw, t); err != nil {
+		return nil, err
+	}
+	// hc counts these bytes as typing too.
+	s.typed(pane)
+	return okResult(), nil
+}
+
+func (s *CoreSource) paneSendText(p *jsonx.Object, pane string) (any, error) {
+	t, err := s.terminal(pane)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.typeInto(pane, paramStr(p, "text"), t); err != nil {
+		return nil, err
+	}
+	s.typed(pane)
+	return okResult(), nil
+}
+
+func (s *CoreSource) paneProcessInfo(pane string) (any, error) {
+	t, err := s.terminal(pane)
+	if err != nil {
+		return nil, err
+	}
+	fg := objOf(t.Val("foreground"))
+	if s.opts.Windows && IsShellTerminal(t) {
+		// The agent under the shell is what runs in front of it.
+		s.awaitProcesses()
+		if pid, argv, ok := s.Claude.AgentUnderShell(t); ok {
+			words := make([]any, len(argv))
+			for i, a := range argv {
+				words[i] = a
+			}
+			under := obj("pid", float64(pid), "argv", words)
+			copyKey(under, "cwd", fg, "cwd")
+			fg = under
+		}
+	}
+	info := jsonx.NewObject()
+	argv, _ := val(t, "argv").([]any)
+	first := ""
+	if len(argv) > 0 {
+		first, _ = argv[0].(string)
+	}
+	// The shell the terminal was started with, when it was.
+	if len(argv) == 0 || shells[programName(first)] {
+		if v := val(t, "pid"); v != nil {
+			info.Set("shell_pid", v)
+		}
+	} else if IsShellTerminal(t) {
+		copyKey(info, "shell_pid", fg, "pid")
+	}
+	copyKey(info, "foreground_process_group_id", fg, "pid")
+	procs := []any{}
+	if fg != nil {
+		proc := jsonx.NewObject()
+		copyKey(proc, "pid", fg, "pid")
+		words := fg.Val("argv")
+		if words == nil {
+			words = []any{}
+		}
+		proc.Set("argv", words)
+		copyKey(proc, "cwd", fg, "cwd")
+		procs = append(procs, proc)
+	}
+	info.Set("foreground_processes", procs)
+	return obj("process_info", info), nil
+}
+
+// Asking is whether a terminal with no turn yet showed a question when it
+// was last looked at (Claude's "Do you trust this folder?").
+func (s *CoreStatus) Asking(address string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, turn := s.turns[address]
+	_, asked := s.screenAskedAt[address]
+	return !turn && asked
+}
+
+func (s *CoreSource) agentPrompt(p *jsonx.Object, timeout time.Duration) (any, error) {
+	target := paramStr(p, "target")
+	s.typing.mu.Lock()
+	address, named := s.typing.started[target]
+	s.typing.mu.Unlock()
+	if !named {
+		address = fromCoreID(target)
+	}
+	// An agent with no turn yet that shows a question (Claude's "Do you trust
+	// this folder?") would take the message as the answer: Enter picks the
+	// highlighted choice, "No, exit" quits.
+	if s.Status.Asking(address) {
+		if text, ok := s.readText(address, timeout); ok && WaitsOnPerson(text) {
+			return nil, &RPCError{Code: "agent_blocked", Message: "The agent is waiting on a choice: answer the question on screen first."}
+		}
+	}
+	// A picker of omp's left open (the model chip sends a bare /model) would
+	// take the message as its search: close it.
+	if term, err := s.terminal(address); err == nil {
+		for i := 0; herdrtranscript.IsPiAgent(s.Claude.AgentOf(term)) && i < 3; i++ {
+			text, ok := s.readText(address, timeout)
+			if !ok || !PickerOpen(text) {
+				break
+			}
+			if err := s.typeInto(address, "\x1b", term); err != nil {
+				return nil, err
+			}
+			s.sleep(150)
+		}
+	}
+	text := paramStr(p, "text")
+	sent, err := s.client.Call("terminal.send", obj("terminal", address, "text", text), timeout)
+	if err != nil {
+		// The old herdr's code for an agent waiting on its own question.
+		if e, ok := asRPCError(err); ok && e.Code == "blocked" {
+			return nil, &RPCError{Code: "agent_blocked", Message: e.Message}
+		}
+		return nil, err
+	}
+	// The agent never started (hc watched for it), or doesn't say: the Enter
+	// after the paste may have been lost while the paste was still going in
+	// (images Claude was still reading, a long paste, an Enter turned
+	// newline), and the message sits in its input box. Press Enter again
+	// while it does; fail if it never goes (submit.go).
+	started := val(objOf(sent), "started")
+	if started == true {
+		return sent, nil
+	}
+	settle := SubmitSettleMS
+	if started == false {
+		// hc gave it a moment already when it says it didn't start.
+		settle = 0
+	}
+	pressed, err := EnsureSubmitted(SubmitIO{
+		Read: func() (string, bool) {
+			r, err := s.client.Call("terminal.read", obj("terminal", address, "lines", 0.0), timeout)
+			if err != nil {
+				return "", false
+			}
+			text, ok := strAt(objOf(r), "text")
+			return text, ok
+		},
+		Enter: func() error {
+			t, err := s.terminal(address)
+			if err != nil {
+				return err
+			}
+			if err := s.typeInto(address, "\r", t); err != nil {
+				return err
+			}
+			s.typed(address)
+			return nil
+		},
+		Sleep: s.sleep,
+	}, text, settle)
+	if err != nil {
+		return nil, err
+	}
+	if pressed {
+		out := jsonx.NewObject()
+		if o := objOf(sent); o != nil {
+			out = o.Clone()
+		}
+		out.Set("started", true)
+		return out, nil
+	}
+	return sent, nil
+}
+
+var agentKind = regexp.MustCompile(`^[\w-]+$`)
+
+// startAgent is startAgent: types the agent's command at the pane's shell
+// and waits until the agent is up, as herdr's agent.start does. The name it
+// is given answers agent.prompt afterwards.
+func (s *CoreSource) startAgent(pane string, p *jsonx.Object) (any, error) {
+	kind := paramStr(p, "kind")
+	if !agentKind.MatchString(kind) {
+		return nil, &RPCError{Code: "invalid_params", Message: "kind is required"}
+	}
+	t, err := s.terminal(pane)
+	if err != nil {
+		return nil, err
+	}
+	// The words herdr uses, which the phone and the restart wait out.
+	if !IsShellTerminal(t) || s.Claude.AgentOf(t) != "" {
+		return nil, &RPCError{Code: "invalid_state", Message: "pane " + coreID(pane) + " is not an available shell"}
+	}
+	args := []string{}
+	if list, ok := val(p, "args").([]any); ok {
+		for _, a := range list {
+			args = append(args, jsonx.ToString(a))
+		}
+	}
+	if err := s.waitForShellPrompt(pane); err != nil {
+		return nil, err
+	}
+	session := ""
+	if herdrtranscript.IsPiAgent(kind) {
+		session = LaunchedPiSession(kind, args)
+	}
+	if session != "" {
+		s.Sessions.Launched(pane, session, float64(pidOrFg(t)))
+		label := kind + ":id:" + session
+		if had, _ := labelOf(t, SessionLabel); had != label {
+			s.async(func() {
+				_, _ = s.client.Call("terminal.label", obj("terminal", pane, "labels", obj(SessionLabel, label)), 2*time.Second)
+			})
+		}
+	} else {
+		s.Sessions.Launched(pane, "", 0)
+	}
+	// What the screen said before: a "command not found" already there is an older one.
+	before, _ := s.screenText(pane)
+	missingBefore := len(CommandNotFound(before, kind))
+	words := make([]string, 0, len(args)+1)
+	for _, w := range append([]string{kind}, args...) {
+		words = append(words, shellQuote(w))
+	}
+	if err := s.typeInto(pane, strings.Join(words, " ")+"\r", t); err != nil {
+		return nil, err
+	}
+	if name, ok := strAt(p, "name"); ok && name != "" {
+		s.typing.mu.Lock()
+		s.typing.started[name] = pane
+		s.typing.mu.Unlock()
+	}
+
+	wait := orNumber(val(p, "timeout_ms"))
+	if wait == 0 {
+		wait = 30_000
+	}
+	deadline := s.now() + wait
+	seenAt := 0.0
+	for round := 1; s.now() < deadline; round++ {
+		s.sleep(250)
+		if s.opts.Windows {
+			s.awaitProcesses()
+		}
+		now, err := s.terminal(pane)
+		if err != nil || s.Claude.AgentOf(now) == "" {
+			// The shell has no such command (an agent this computer has,
+			// asked for on another machine): say so now, in its words, not
+			// in 30 s.
+			if round%4 == 0 {
+				screen, _ := s.screenText(pane)
+				if missing := CommandNotFound(screen, kind); len(missing) > missingBefore {
+					return nil, &RPCError{Code: "agent_not_found", Message: kind + " isn't installed there: " + missing[len(missing)-1]}
+				}
+			}
+			continue
+		}
+		// Up once it reports a status, or after a moment if it never does.
+		if seenAt == 0 {
+			seenAt = s.now()
+		}
+		if jsonx.Truthy(val(objOf(now.Val("status")), "state")) || s.now()-seenAt > 2_500 {
+			return obj("agent", obj("name", p.Val("name"), "pane_id", coreID(pane))), nil
+		}
+	}
+	screen, _ := s.screenText(pane)
+	last := ""
+	for _, l := range lineBreak.Split(screen, -1) {
+		if r := jsTrim(l); r != "" {
+			last = r
+		}
+	}
+	msg := kind + " didn't start"
+	if last != "" {
+		// A cut through an emoji drops its first half, which JavaScript
+		// keeps (a lone surrogate Go strings cannot hold).
+		cut, _ := utf16Prefix(last, 200)
+		msg += ": " + cut
+	}
+	return nil, &RPCError{Code: "timeout", Message: msg}
+}
+
+// waitForShellPrompt is waitForShellPrompt: waits, up to a moment, for a
+// new shell to be at its prompt: its screen still for half a second and
+// ending like a prompt (or still for 3 s), and not asking a yes/no
+// question. Typed sooner, the command can go to what the startup reads
+// ("[oh-my-zsh] Would you like to update? [Y/n]" takes its first letter and
+// the shell runs `laude`). Otherwise refused with the words the caller asks
+// again on; a question is the person's to answer, in the terminal.
+func (s *CoreSource) waitForShellPrompt(pane string) error {
+	until := s.now() + 2_000
+	for {
+		text, ok := s.screenText(pane)
+		if !ok {
+			return nil // A core that can't read the screen gets the command typed, as before.
+		}
+		now := s.now()
+		s.typing.mu.Lock()
+		since := now
+		if seen, had := s.typing.shellScreens[pane]; had && seen.text == text {
+			since = seen.since
+		}
+		s.typing.shellScreens[pane] = shellScreen{text: text, since: since}
+		s.typing.mu.Unlock()
+		question := ShellQuestion(text)
+		still := now - since
+		if question == "" && jsTrim(text) != "" && (still >= 3_000 || (still >= 500 && LooksLikeShellPrompt(text))) {
+			s.typing.mu.Lock()
+			delete(s.typing.shellScreens, pane)
+			s.typing.mu.Unlock()
+			return nil
+		}
+		if now >= until {
+			why := ""
+			if question != "" {
+				cut, _ := utf16Prefix(question, 120)
+				why = `: the shell asks "` + cut + `"`
+			}
+			return &RPCError{Code: "invalid_state", Message: "pane " + coreID(pane) + " is not an available shell" + why}
+		}
+		s.sleep(150)
+	}
+}

@@ -22964,3 +22964,30 @@ through HerdrCoreSource.call with a stateful fake hc: Herdr.app open and
 closed, no layout doc, renames and moves, conflict retries, closes,
 labeled-only workspaces and tabs, other machines, Windows WSL folders,
 panes looked at, unknown methods); a mirror check against core-source.ts.
+
+## G79: herdr-core calls that read and type in Go (herdr)
+
+The other half of core-source.ts's `callCore`, in
+`internal/herdr/corecall2.go`: `pane.read` (plain, `lines` up to 20 000,
+`format: "ansi"` from hc when it has the `ansi` feature and the read is
+whole, otherwise an attach's redraw rendered with `RenderRepaintScreen`,
+with `cursor`, `mouse` and `alt` when asked), `pane.send_keys` (hc's
+`terminal.keys`, or raw bytes typed while the pane was typed into in the
+last 4 s, arrows in the cursor-key mode the redraw says), `pane.send_text`,
+`pane.process_info` (on Windows the agent under the shell, from the process
+list), `agent.start` (waits for the shell's prompt and refuses a shell
+asking yes/no, types the quoted command, says `agent_not_found` in the
+shell's words, a pi/omp `--session` labels the terminal, up on a status or
+2.5 s after the agent shows) and `agent.prompt` (refuses an agent waiting on
+a choice, closes an omp picker, `blocked` answers `agent_blocked`, and
+presses Enter again while the message sits in the composer). Also
+`submit.go` (submit.ts: `ComposerHolds`, `EnsureSubmitted`) and
+`shellprompt.go` (prompt.ts's `ShellQuestion`, `CommandNotFound`,
+`LooksLikeShellPrompt`, and `shellQuote`), and `IsCoreCall` /
+`HasAgent` for the names agent.start gives. The waits take
+`CoreSourceOptions.Sleep`, so a test moves a clock instead of sleeping.
+Checks: `TestCoreCall2Golden` against corecall2.golden.test.ts (15 cases
+on a fake hc whose screens and terminals change on reads, gets and typing,
+with setTimeout moving the same clock in Node); unit tests of the shell
+and submit helpers and `IsCoreCall`; mirror checks against core-source.ts,
+prompt.ts and submit.ts.

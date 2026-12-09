@@ -18,8 +18,8 @@ import (
 // (core-source.ts call/callCore): a workspace or tab made, renamed, moved
 // or closed in Herdr.app's layout doc, a shell opened in one, a pane
 // looked at. The reading and typing methods (pane.read, pane.send_keys,
-// pane.send_text, pane.process_info, agent.start, agent.prompt) are not
-// ported yet and answer method_not_found here.
+// pane.send_text, pane.process_info, agent.start, agent.prompt) are in
+// corecall2.go.
 
 // fromCoreID is core-snapshot.ts fromCoreId.
 func fromCoreID(id string) string { return strings.TrimPrefix(id, CorePrefix) }
@@ -573,6 +573,9 @@ func (s *CoreSource) callCore(method string, p *jsonx.Object, timeout time.Durat
 	case "ping":
 		return s.client.Call("hello", obj(), timeout)
 
+	case "pane.read":
+		return s.paneRead(p, pane, timeout)
+
 	case "pane.layout":
 		t, err := s.terminal(pane)
 		if err != nil {
@@ -585,6 +588,12 @@ func (s *CoreSource) callCore(method string, p *jsonx.Object, timeout time.Durat
 		}
 		paneObj.Set("rect", rect)
 		return obj("layout", obj("panes", []any{paneObj})), nil
+
+	case "pane.send_keys":
+		return s.paneSendKeys(p, pane, timeout)
+
+	case "pane.send_text":
+		return s.paneSendText(p, pane)
 
 	case "pane.get":
 		t, err := s.terminal(pane)
@@ -614,6 +623,15 @@ func (s *CoreSource) callCore(method string, p *jsonx.Object, timeout time.Durat
 		o.Set("agent", agentV)
 		o.Set("agent_session", sessionV)
 		return obj("pane", o), nil
+
+	case "pane.process_info":
+		return s.paneProcessInfo(pane)
+
+	case "agent.start":
+		return s.startAgent(pane, p)
+
+	case "agent.prompt":
+		return s.agentPrompt(p, timeout)
 
 	case "tab.create":
 		space, err := s.findSpace(paramStr(p, "workspace_id"))
