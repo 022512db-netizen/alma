@@ -354,3 +354,7 @@
 "Frequency" = "频率";
 "Immediately" = "立即";
 "Every %lld min" = "每 %lld 分钟";
+"The phone's speech service can't use the microphone." = "手机自带的语音识别服务用不了麦克风。";
+"The phone's speech service can't use the microphone. SenseVoice is downloading for Alma's engine." = "手机自带的语音识别服务用不了麦克风，正在为 Alma 引擎下载 SenseVoice，下好后就能直接用。";
+"The phone's speech service can't use the microphone. Pick Alma in Settings → Voice Input." = "手机自带的语音识别服务用不了麦克风，请在 设置 → 语音输入 里改选 Alma 引擎。";
+"Open in Browser" = "在浏览器中打开";

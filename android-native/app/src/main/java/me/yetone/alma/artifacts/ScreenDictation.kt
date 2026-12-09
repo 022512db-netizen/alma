@@ -109,6 +109,12 @@ class Dictation {
         const val START_TIMEOUT_MS = 12_000L
         /** What a pipe reports when the phone's recognizer can't go on. */
         const val RECOGNIZER_FAILED = "Speech recognition isn't available right now."
+        /** The phone's speech service refused the microphone while Alma
+         *  holds it: the service's own permission (or its maker's lock on
+         *  other apps calling it, on some phones sold in China), nothing in
+         *  Alma's settings. It used to say "allow Alma in Settings", and
+         *  Alma was already allowed (Discord: ivan_lu). */
+        const val RECOGNIZER_DENIED = "The phone's speech service can't use the microphone."
         /** The phone's recognizer failed Alma's engine once (a service that
          *  is there but doesn't work, as on some phones sold in China):
          *  until the app restarts, Alma's engine is SenseVoice alone. */
@@ -272,13 +278,25 @@ class Dictation {
                                 pipe.stop()
                                 // Alma's engine on a recognizer that fails
                                 // before any words: start again on SenseVoice.
-                                if (message == RECOGNIZER_FAILED && engine == DictationEngine.Alma && pipe is AudioPipe &&
+                                val broken = message == RECOGNIZER_FAILED || message == RECOGNIZER_DENIED
+                                if (broken && engine == DictationEngine.Alma && pipe is AudioPipe &&
                                     transcript.isEmpty() && ASRModel.senseVoice.isInstalled && !recognizerFailed
                                 ) {
-                                    Log.app.error("dictation: the phone's recognizer failed; Alma's engine uses SenseVoice alone from now on")
+                                    Log.app.error("dictation: the phone's recognizer failed ($message); Alma's engine uses SenseVoice alone from now on")
                                     recognizerFailed = true
                                     state = State.Idle
                                     start(record)
+                                } else if (message == RECOGNIZER_DENIED) {
+                                    // Alma's own model hears without the phone's service.
+                                    state = State.Failed(
+                                        if (engine == DictationEngine.Alma) {
+                                            recognizerFailed = true
+                                            ASRDownloads.start(ASRModel.senseVoice)
+                                            "$RECOGNIZER_DENIED SenseVoice is downloading for Alma's engine."
+                                        } else {
+                                            "$RECOGNIZER_DENIED Pick Alma in Settings → Voice Input."
+                                        }
+                                    )
                                 } else {
                                     state = State.Failed(message)
                                 }
@@ -541,7 +559,7 @@ private class AudioPipe : DictationPipe {
                 // A pause with nothing said: keep listening.
                 SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> listen()
                 SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ->
-                    onError("Allow Alma to use the microphone and speech recognition in Settings.")
+                    onError(if (authorized()) Dictation.RECOGNIZER_DENIED else "Allow Alma to use the microphone in Settings.")
                 SpeechRecognizer.ERROR_AUDIO -> onError("No microphone input.")
                 SpeechRecognizer.ERROR_RECOGNIZER_BUSY, SpeechRecognizer.ERROR_CLIENT -> {}
                 else -> onError(Dictation.RECOGNIZER_FAILED)

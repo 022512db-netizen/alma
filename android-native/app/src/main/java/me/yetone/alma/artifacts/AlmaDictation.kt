@@ -404,8 +404,11 @@ class AlmaPipe(private val rescorer: Rescorer) : DictationPipe {
                 // A pause with nothing said: keep listening, or settle.
                 SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT ->
                     if (finishing) settle?.complete(shown) else listen()
+                // Alma holds the microphone (its own audio feeds this): a
+                // refusal is the phone's speech service, so SenseVoice goes on.
                 SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ->
-                    onError("Allow Alma to use the microphone and speech recognition in Settings.")
+                    if (Dictation.authorized()) { if (finishing) settle?.complete(shown) else liveGaveUp(error) }
+                    else onError("Allow Alma to use the microphone in Settings.")
                 SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> {}
                 else -> if (finishing) settle?.complete(shown) else liveGaveUp(error)
             }
