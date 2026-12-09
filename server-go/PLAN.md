@@ -24165,3 +24165,9 @@ stamp). Kill switch ALMA_NODE_GEN_LAZY_BOARDS=1.
 
 Next: the board and swarm services themselves in Go (CRUD, following the
 chats, auto-run), then leads.
+
+## G152: an open herdr chat's swarm and card polls answered while Node is idle (server)
+
+The desktop polls GET /api/herdr/swarm?pane= every 5 s and GET /api/boards/by-pane/:paneId every 20 s for each herdr chat it shows (the phones poll the first too), and each answer woke Node, almost always to say "no swarm" and "no card". Go now answers those while Node is idle: `{"swarm":null}` when no swarm has the id or no member that is not killed works in the pane (snapshot() and memberOf() as Node reads them under Express 5's simple query parser), and `{"card":null,"board":null}` when no card's chat has the trimmed pane id. A chat in a swarm or on a card, a swarm still at work, a card In progress or about to auto-run, a member that is no object, and any query Go might read differently still go to Node. G151's loaders were split out (boardsIdleLoad, swarmsIdleLoad) and shared. Kill switch ALMA_NODE_GEN_LAZY_BOARDS=1.
+
+Next: the board and swarm services themselves in Go (cardView and the swarm snapshot, CRUD, following the chats, auto-run), then leads.

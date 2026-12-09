@@ -56,65 +56,17 @@ var boardColumnsG151 = []string{"todo", "doing", "review", "done"}
 // is unsure. With no card In progress, no card waits on the person, so
 // needsYou is 0 and herdr's panes are not read.
 func boardsIdleList(file string) ([]any, bool) {
+	boards, cards, ok := boardsIdleLoad(file)
+	if !ok {
+		return nil, false
+	}
 	out := []any{}
-	raw, err := os.ReadFile(file)
-	if err != nil {
-		return out, true // load() keeps none
-	}
-	v, err := jsonx.Parse(raw)
-	if err != nil {
-		return out, true // JSON.parse threw: none
-	}
-	root, _ := jsonx.AsObject(v)
-	if root == nil {
-		return out, true // raw.boards threw or was undefined
-	}
-	rb, _ := root.Val("boards").([]any)
-	var boards []*jsonx.Object
-	ids := map[string]bool{}
-	for _, b := range rb {
-		o, _ := jsonx.AsObject(b)
-		if o == nil || !jsonx.Truthy(o.Val("id")) || !jsonx.Truthy(o.Val("name")) {
-			continue
-		}
-		id, isStr := o.Val("id").(string)
-		if !isStr {
-			return nil, false
-		}
-		boards = append(boards, o)
-		ids[id] = true
-	}
-	rc, _ := root.Val("cards").([]any)
-	type card struct{ board, column string }
-	var cards []card
-	for _, c := range rc {
-		o, _ := jsonx.AsObject(c)
-		if o == nil || !jsonx.Truthy(o.Val("id")) {
-			continue
-		}
-		bid, _ := o.Val("boardId").(string)
-		col, _ := o.Val("column").(string)
-		if !ids[bid] || !isBoardColumn(col) {
-			continue
-		}
-		if col == "doing" {
-			return nil, false // followed by Node's sweep
-		}
-		if col == "todo" && !jsonx.Truthy(o.Val("error")) {
-			for _, b := range boards {
-				if p, has := b.Get("parallel"); b.Val("id") == bid && (!has || boardAutoRuns(p)) {
-					return nil, false // autoRun would start it
-				}
-			}
-		}
-		cards = append(cards, card{bid, col})
-	}
 	for _, b := range boards {
 		counts := jsonx.NewRecord(5)
 		n := map[string]float64{}
 		for _, c := range cards {
-			if b.Val("id") == c.board {
-				n[c.column]++
+			if b.Val("id") == c.Val("boardId") {
+				n[c.Val("column").(string)]++
 			}
 		}
 		for _, col := range boardColumnsG151 {
@@ -126,6 +78,61 @@ func boardsIdleList(file string) ([]any, bool) {
 		out = append(out, v)
 	}
 	return out, true
+}
+
+// boardsIdleLoad is BoardService load(): the boards and cards kept, ok
+// false where Node has work of its own or this port is unsure.
+func boardsIdleLoad(file string) (boards, cards []*jsonx.Object, ok bool) {
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		return nil, nil, true // load() keeps none
+	}
+	v, err := jsonx.Parse(raw)
+	if err != nil {
+		return nil, nil, true // JSON.parse threw: none
+	}
+	root, _ := jsonx.AsObject(v)
+	if root == nil {
+		return nil, nil, true // raw.boards threw or was undefined
+	}
+	rb, _ := root.Val("boards").([]any)
+	ids := map[string]bool{}
+	for _, b := range rb {
+		o, _ := jsonx.AsObject(b)
+		if o == nil || !jsonx.Truthy(o.Val("id")) || !jsonx.Truthy(o.Val("name")) {
+			continue
+		}
+		id, isStr := o.Val("id").(string)
+		if !isStr {
+			return nil, nil, false
+		}
+		boards = append(boards, o)
+		ids[id] = true
+	}
+	rc, _ := root.Val("cards").([]any)
+	for _, c := range rc {
+		o, _ := jsonx.AsObject(c)
+		if o == nil || !jsonx.Truthy(o.Val("id")) {
+			continue
+		}
+		bid, _ := o.Val("boardId").(string)
+		col, _ := o.Val("column").(string)
+		if !ids[bid] || !isBoardColumn(col) {
+			continue
+		}
+		if col == "doing" {
+			return nil, nil, false // followed by Node's sweep
+		}
+		if col == "todo" && !jsonx.Truthy(o.Val("error")) {
+			for _, b := range boards {
+				if p, has := b.Get("parallel"); b.Val("id") == bid && (!has || boardAutoRuns(p)) {
+					return nil, nil, false // autoRun would start it
+				}
+			}
+		}
+		cards = append(cards, o)
+	}
+	return boards, cards, true
 }
 
 func isBoardColumn(c string) bool {
@@ -216,41 +223,12 @@ func swarmsIdleList(dir string, snap *jsonx.Object, now float64) ([]any, bool) {
 			}
 		}
 	}
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return []any{}, true
+	loaded, ok := swarmsIdleLoad(dir)
+	if !ok {
+		return nil, false
 	}
-	// this.swarms: a Map by id, first set keeps its place.
-	var order []string
-	byID := map[string]*jsonx.Object{}
-	for _, e := range entries {
-		if !strings.HasPrefix(e.Name(), "sw_") {
-			continue
-		}
-		raw, err := os.ReadFile(filepath.Join(dir, e.Name(), "swarm.json"))
-		if err != nil {
-			continue
-		}
-		v, err := jsonx.Parse(raw)
-		if err != nil {
-			continue
-		}
-		o, _ := jsonx.AsObject(v)
-		if o == nil || !jsonx.Truthy(o.Val("id")) || !jsonx.Truthy(o.Val("members")) {
-			continue
-		}
-		id, isStr := o.Val("id").(string)
-		if !isStr {
-			return nil, false
-		}
-		if _, seen := byID[id]; !seen {
-			order = append(order, id)
-		}
-		byID[id] = o
-	}
-	all := make([]*jsonx.Object, 0, len(order))
-	for _, id := range order {
-		o := byID[id]
+	all := make([]*jsonx.Object, 0, len(loaded))
+	for _, o := range loaded {
 		u, _ := o.Val("updatedAt").(string)
 		if !isoMillisG151.MatchString(u) {
 			return nil, false
@@ -276,6 +254,50 @@ func swarmsIdleList(dir string, snap *jsonx.Object, now float64) ([]any, bool) {
 		out = append(out, v)
 	}
 	return out, true
+}
+
+// swarmsIdleLoad is SwarmService load()'s this.swarms, in the Map's order
+// (an id seen twice keeps its first place and its last file).
+func swarmsIdleLoad(dir string) ([]*jsonx.Object, bool) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, true
+	}
+	var order []string
+	byID := map[string]*jsonx.Object{}
+	for _, e := range entries {
+		if !strings.HasPrefix(e.Name(), "sw_") {
+			continue
+		}
+		raw, err := os.ReadFile(filepath.Join(dir, e.Name(), "swarm.json"))
+		if err != nil {
+			continue
+		}
+		v, err := jsonx.Parse(raw)
+		if err != nil {
+			continue
+		}
+		o, _ := jsonx.AsObject(v)
+		if o == nil || !jsonx.Truthy(o.Val("id")) || !jsonx.Truthy(o.Val("members")) {
+			continue
+		}
+		id, isStr := o.Val("id").(string)
+		if !isStr {
+			return nil, false
+		}
+		if _, isObj := jsonx.AsObject(o.Val("members")); !isObj {
+			return nil, false
+		}
+		if _, seen := byID[id]; !seen {
+			order = append(order, id)
+		}
+		byID[id] = o
+	}
+	all := make([]*jsonx.Object, 0, len(order))
+	for _, id := range order {
+		all = append(all, byID[id])
+	}
+	return all, true
 }
 
 func swarmIdleView(sw *jsonx.Object, panes map[string]*jsonx.Object, now float64) (*jsonx.Object, bool) {
