@@ -1,0 +1,1329 @@
+{
+ "cases": [
+  {
+   "name": "a Claude's turn from its transcript",
+   "files": {
+    ".claude/sessions/100.json": "{\"pid\":100,\"sessionId\":\"aaaa1111-0000-0000\",\"cwd\":\"/w/a\",\"status\":\"busy\",\"statusUpdatedAt\":999999999000}",
+    ".claude/projects/-w-a/aaaa1111-0000-0000.jsonl": "{\"type\":\"assistant\",\"message\":{\"stop_reason\":\"end_turn\",\"content\":[{\"type\":\"text\",\"text\":\"ok\"}]},\"timestamp\":\"2001-09-09T01:46:30.000Z\"}\n"
+   },
+   "mtimes": {
+    ".claude/projects/-w-a/aaaa1111-0000-0000.jsonl": 999999990
+   },
+   "steps": [
+    {
+     "now": 1000000000000,
+     "screens": {
+      "t1": "Bash command\n  rm -rf build\nDo you want to proceed?\n❯ 1. Yes\n  2. Yes, and don't ask again\n  3. No, and tell Claude what to do differently (esc)\n"
+     },
+     "terminals": [
+      {
+       "address": "t1",
+       "pid": 10,
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "claude"
+        ],
+        "cwd": "/w/a"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000001000,
+     "files": {
+      ".claude/projects/-w-a/aaaa1111-0000-0000.jsonl": "{\"type\":\"assistant\",\"message\":{\"stop_reason\":\"end_turn\",\"content\":[{\"type\":\"text\",\"text\":\"ok\"}]},\"timestamp\":\"2001-09-09T01:46:30.000Z\"}\n{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"name\":\"Bash\"}]},\"timestamp\":\"2001-09-09T01:46:41.000Z\"}\n"
+     },
+     "mtimes": {
+      ".claude/projects/-w-a/aaaa1111-0000-0000.jsonl": 1000000001
+     },
+     "terminals": [
+      {
+       "address": "t1",
+       "pid": 10,
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "claude"
+        ],
+        "cwd": "/w/a"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000003000,
+     "terminals": [
+      {
+       "address": "t1",
+       "pid": 10,
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "claude"
+        ],
+        "cwd": "/w/a"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000004000,
+     "terminals": [
+      {
+       "address": "t1",
+       "pid": 10,
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "claude"
+        ],
+        "cwd": "/w/a"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000005000,
+     "files": {
+      ".claude/projects/-w-a/aaaa1111-0000-0000.jsonl": "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"name\":\"Bash\"}]},\"timestamp\":\"2001-09-09T01:46:41.000Z\"}\n{\"type\":\"assistant\",\"message\":{\"stop_reason\":\"end_turn\",\"content\":[{\"type\":\"text\",\"text\":\"ok\"}]},\"timestamp\":\"2001-09-09T01:46:45.000Z\"}\n"
+     },
+     "mtimes": {
+      ".claude/projects/-w-a/aaaa1111-0000-0000.jsonl": 1000000005
+     },
+     "terminals": [
+      {
+       "address": "t1",
+       "pid": 10,
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "claude"
+        ],
+        "cwd": "/w/a"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000006000,
+     "files": {
+      ".claude/projects/-w-a/aaaa1111-0000-0000.jsonl": "{\"type\":\"assistant\",\"message\":{\"stop_reason\":\"end_turn\",\"content\":[{\"type\":\"text\",\"text\":\"ok\"}]},\"timestamp\":\"2001-09-09T01:46:45.000Z\"}\n{\"type\":\"user\",\"message\":{\"content\":\"go on\"},\"timestamp\":\"2001-09-09T01:46:46.000Z\"}\n",
+      ".claude/sessions/100.json": "{\"pid\":100,\"sessionId\":\"aaaa1111-0000-0000\",\"cwd\":\"/w/a\",\"status\":\"idle\",\"statusUpdatedAt\":1000000006500}"
+     },
+     "mtimes": {
+      ".claude/projects/-w-a/aaaa1111-0000-0000.jsonl": 1000000006,
+      ".claude/sessions/100.json": 1000000006
+     },
+     "terminals": [
+      {
+       "address": "t1",
+       "pid": 10,
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "claude"
+        ],
+        "cwd": "/w/a"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000007000,
+     "files": {
+      ".claude/sessions/100.json": "{\"pid\":100,\"sessionId\":\"aaaa1111-0000-0000\",\"cwd\":\"/w/a\",\"status\":\"idle\",\"statusUpdatedAt\":1000000005000}"
+     },
+     "mtimes": {
+      ".claude/sessions/100.json": 1000000007
+     },
+     "terminals": [
+      {
+       "address": "t1",
+       "pid": 10,
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "claude"
+        ],
+        "cwd": "/w/a"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000008000,
+     "files": {
+      ".claude/sessions/100.json": "{\"pid\":100,\"sessionId\":\"aaaa1111-0000-0000\",\"cwd\":\"/w/a\",\"status\":\"shell\",\"statusUpdatedAt\":1000000007500}"
+     },
+     "mtimes": {
+      ".claude/sessions/100.json": 1000000008
+     },
+     "terminals": [
+      {
+       "address": "t1",
+       "pid": 10,
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "claude"
+        ],
+        "cwd": "/w/a"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000009000,
+     "terminals": []
+    }
+   ]
+  },
+  {
+   "name": "a status hc reports stands, but not over a question in the transcript",
+   "files": {
+    ".claude/sessions/100.json": "{\"pid\":100,\"sessionId\":\"aaaa1111-0000-0000\",\"cwd\":\"/w/a\",\"status\":\"busy\"}",
+    ".claude/projects/-w-a/aaaa1111-0000-0000.jsonl": "{\"type\":\"user\",\"message\":{\"content\":\"q\"},\"timestamp\":\"2001-09-09T01:46:40.000Z\"}\n{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"name\":\"AskUserQuestion\"}]},\"timestamp\":\"2001-09-09T01:46:40.500Z\"}\n",
+    ".claude/sessions/300.json": "{\"pid\":300,\"sessionId\":\"bbbb2222-0000-0000\",\"cwd\":\"/w/b\",\"status\":\"busy\"}",
+    ".claude/projects/-w-b/bbbb2222-0000-0000.jsonl": "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"name\":\"AskUserQuestion\"}]},\"timestamp\":\"2001-09-09T01:46:40.500Z\"}\n"
+   },
+   "steps": [
+    {
+     "now": 1000000001000,
+     "terminals": [
+      {
+       "address": "t1",
+       "pid": 10,
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "claude"
+        ],
+        "cwd": "/w/a"
+       },
+       "status": {
+        "app": "claude",
+        "state": "done",
+        "seq": 1
+       }
+      },
+      {
+       "address": "t3",
+       "pid": 30,
+       "foreground": {
+        "pid": 300,
+        "argv": [
+         "claude"
+        ],
+        "cwd": "/w/b"
+       },
+       "status": {
+        "app": "claude",
+        "state": "blocked"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000002000,
+     "terminals": [
+      {
+       "address": "t1",
+       "pid": 10,
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "claude"
+        ],
+        "cwd": "/w/a"
+       },
+       "status": {
+        "app": "claude",
+        "state": "done",
+        "seq": 2
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000003000,
+     "files": {
+      ".claude/projects/-w-a/aaaa1111-0000-0000.jsonl": "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"name\":\"AskUserQuestion\"}]},\"timestamp\":\"2001-09-09T01:46:40.500Z\"}\n{\"type\":\"user\",\"message\":{\"content\":[{\"type\":\"tool_result\",\"content\":\"ok\"}]},\"timestamp\":\"2001-09-09T01:46:42.500Z\"}\n"
+     },
+     "mtimes": {
+      ".claude/projects/-w-a/aaaa1111-0000-0000.jsonl": 1000000003
+     },
+     "terminals": [
+      {
+       "address": "t1",
+       "pid": 10,
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "claude"
+        ],
+        "cwd": "/w/a"
+       },
+       "status": {
+        "app": "claude",
+        "state": "working"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000004000,
+     "files": {
+      ".claude/projects/-w-a/aaaa1111-0000-0000.jsonl": "{\"type\":\"user\",\"message\":{\"content\":[{\"type\":\"tool_result\",\"content\":\"ok\"}]},\"timestamp\":\"2001-09-09T01:46:42.500Z\"}\n{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"name\":\"AskUserQuestion\"}]},\"timestamp\":\"2001-09-09T01:46:43.500Z\"}\n"
+     },
+     "mtimes": {
+      ".claude/projects/-w-a/aaaa1111-0000-0000.jsonl": 1000000004
+     },
+     "terminals": [
+      {
+       "address": "t1",
+       "pid": 10,
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "claude"
+        ],
+        "cwd": "/w/a"
+       },
+       "status": {
+        "app": "claude",
+        "state": "done",
+        "kind": "x"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a pi working while a tool waits to be allowed",
+   "steps": [
+    {
+     "now": 1000000000000,
+     "ps": [
+      [
+       100,
+       1,
+       999999990000,
+       "pi",
+       [
+        "pi"
+       ]
+      ],
+      [
+       200,
+       1,
+       999999990000,
+       "omp",
+       [
+        "omp"
+       ]
+      ]
+     ],
+     "screens": {
+      "t1": "  Allow write to /tmp/x?\n  → Yes\n    No\n\n  ↑↓ navigate  enter select  escape cancel",
+      "t2": ""
+     },
+     "terminals": [
+      {
+       "address": "t1",
+       "cwd": "/w/p",
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "pi"
+        ],
+        "cwd": "/w/p"
+       },
+       "status": {
+        "app": "pi",
+        "state": "working"
+       }
+      },
+      {
+       "address": "t2",
+       "cwd": "/w/q",
+       "foreground": {
+        "pid": 200,
+        "argv": [
+         "omp"
+        ],
+        "cwd": "/w/q"
+       },
+       "status": {
+        "app": "omp",
+        "state": "working"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000001000,
+     "terminals": [
+      {
+       "address": "t1",
+       "cwd": "/w/p",
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "pi"
+        ],
+        "cwd": "/w/p"
+       },
+       "status": {
+        "app": "pi",
+        "state": "working"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000002500,
+     "screens": {
+      "t1": "  thinking…"
+     },
+     "terminals": [
+      {
+       "address": "t1",
+       "cwd": "/w/p",
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "pi"
+        ],
+        "cwd": "/w/p"
+       },
+       "status": {
+        "app": "pi",
+        "state": "working"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000003000,
+     "terminals": [
+      {
+       "address": "t1",
+       "cwd": "/w/p",
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "pi"
+        ],
+        "cwd": "/w/p"
+       },
+       "status": {
+        "app": "pi",
+        "state": "working"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000003500,
+     "terminals": [
+      {
+       "address": "t1",
+       "cwd": "/w/p",
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "pi"
+        ],
+        "cwd": "/w/p"
+       },
+       "status": {
+        "app": "pi",
+        "state": "done"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a Claude or Codex with no transcript yet, on its first screen",
+   "steps": [
+    {
+     "now": 1000000000000,
+     "screens": {
+      "t1": "Bash command\n  rm -rf build\nDo you want to proceed?\n❯ 1. Yes\n  2. Yes, and don't ask again\n  3. No, and tell Claude what to do differently (esc)\n",
+      "t2": "Would you like to run the following command?\n› 1. Yes, proceed\n  2. No, and tell Codex what to do differently\n\n  Press enter to confirm or esc to cancel"
+     },
+     "terminals": [
+      {
+       "address": "t1",
+       "pid": 10,
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "claude"
+        ],
+        "cwd": "/w/a"
+       }
+      },
+      {
+       "address": "t2",
+       "cwd": "/w/c",
+       "foreground": {
+        "pid": 200,
+        "argv": [
+         "codex"
+        ],
+        "cwd": "/w/c"
+       },
+       "status": {
+        "seq": 1
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000001000,
+     "terminals": [
+      {
+       "address": "t1",
+       "pid": 10,
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "claude"
+        ],
+        "cwd": "/w/a"
+       }
+      },
+      {
+       "address": "t2",
+       "cwd": "/w/c",
+       "foreground": {
+        "pid": 200,
+        "argv": [
+         "codex"
+        ],
+        "cwd": "/w/c"
+       },
+       "status": {
+        "seq": 1
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000003000,
+     "screens": {
+      "t1": "Welcome"
+     },
+     "terminals": [
+      {
+       "address": "t1",
+       "pid": 10,
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "claude"
+        ],
+        "cwd": "/w/a"
+       }
+      },
+      {
+       "address": "t2",
+       "cwd": "/w/c",
+       "foreground": {
+        "pid": 200,
+        "argv": [
+         "codex"
+        ],
+        "cwd": "/w/c"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000004000,
+     "codex": [
+      [
+       "t2",
+       "0199aaaa-bbbb-7ccc-8ddd-eeeeeeeeeeee"
+      ]
+     ],
+     "files": {
+      ".codex/sessions/2001/09/09/rollout-2001-09-09T01-46-40-0199aaaa-bbbb-7ccc-8ddd-eeeeeeeeeeee.jsonl": "{\"type\":\"event_msg\",\"payload\":{\"type\":\"task_started\"}}\n"
+     },
+     "terminals": [
+      {
+       "address": "t1",
+       "pid": 10,
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "claude"
+        ],
+        "cwd": "/w/a"
+       }
+      },
+      {
+       "address": "t2",
+       "cwd": "/w/c",
+       "foreground": {
+        "pid": 200,
+        "argv": [
+         "codex"
+        ],
+        "cwd": "/w/c"
+       },
+       "labels": {
+        "alma.session": "codex:id:0199aaaa-bbbb-7ccc-8ddd-eeeeeeeeeeee",
+        "alma.session.by": "codex-3"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a Codex follows its resumed rollout after a minute",
+   "files": {
+    ".codex/sessions/2001/09/09/rollout-2001-09-09T01-46-40-0199aaaa-bbbb-7ccc-8ddd-eeeeeeeeeeee.jsonl": "{\"type\":\"event_msg\",\"payload\":{\"type\":\"task_started\"}}\n{\"type\":\"event_msg\",\"payload\":{\"type\":\"task_complete\"}}\n"
+   },
+   "mtimes": {
+    ".codex/sessions/2001/09/09/rollout-2001-09-09T01-46-40-0199aaaa-bbbb-7ccc-8ddd-eeeeeeeeeeee.jsonl": 1000000010
+   },
+   "steps": [
+    {
+     "now": 1000000020000,
+     "codex": [
+      [
+       "t1",
+       "0199aaaa-bbbb-7ccc-8ddd-eeeeeeeeeeee"
+      ]
+     ],
+     "terminals": [
+      {
+       "address": "t1",
+       "cwd": "/w/c",
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "codex"
+        ],
+        "cwd": "/w/c"
+       },
+       "labels": {
+        "alma.session": "codex:id:0199aaaa-bbbb-7ccc-8ddd-eeeeeeeeeeee",
+        "alma.session.by": "codex-3"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000030000,
+     "codex": [
+      [
+       "t1",
+       "0199aaaa-bbbb-7ccc-8ddd-eeeeeeeeeeee"
+      ]
+     ],
+     "files": {
+      ".codex/sessions/2001/09/09/rollout-2001-09-09T01-47-00-0199aaaa-bbbb-7ccc-8ddd-eeeeeeeeeeee_0199ffff-bbbb-7ccc-8ddd-000000000001.jsonl": "{\"type\":\"event_msg\",\"payload\":{\"type\":\"task_started\"}}\n"
+     },
+     "mtimes": {
+      ".codex/sessions/2001/09/09/rollout-2001-09-09T01-47-00-0199aaaa-bbbb-7ccc-8ddd-eeeeeeeeeeee_0199ffff-bbbb-7ccc-8ddd-000000000001.jsonl": 1000000025
+     },
+     "terminals": [
+      {
+       "address": "t1",
+       "cwd": "/w/c",
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "codex"
+        ],
+        "cwd": "/w/c"
+       },
+       "labels": {
+        "alma.session": "codex:id:0199aaaa-bbbb-7ccc-8ddd-eeeeeeeeeeee",
+        "alma.session.by": "codex-3"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000081000,
+     "codex": [
+      [
+       "t1",
+       "0199aaaa-bbbb-7ccc-8ddd-eeeeeeeeeeee"
+      ]
+     ],
+     "terminals": [
+      {
+       "address": "t1",
+       "cwd": "/w/c",
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "codex"
+        ],
+        "cwd": "/w/c"
+       },
+       "labels": {
+        "alma.session": "codex:id:0199aaaa-bbbb-7ccc-8ddd-eeeeeeeeeeee",
+        "alma.session.by": "codex-3"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000082000,
+     "codex": [
+      [
+       "t1",
+       "0199aaaa-bbbb-7ccc-8ddd-eeeeeeeeeeee"
+      ]
+     ],
+     "remove": [
+      ".codex/sessions/2001/09/09/rollout-2001-09-09T01-47-00-0199aaaa-bbbb-7ccc-8ddd-eeeeeeeeeeee_0199ffff-bbbb-7ccc-8ddd-000000000001.jsonl"
+     ],
+     "terminals": [
+      {
+       "address": "t1",
+       "cwd": "/w/c",
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "codex"
+        ],
+        "cwd": "/w/c"
+       },
+       "labels": {
+        "alma.session": "codex:id:0199aaaa-bbbb-7ccc-8ddd-eeeeeeeeeeee",
+        "alma.session.by": "codex-3"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000083000,
+     "codex": [
+      [
+       "t1",
+       "0199aaaa-bbbb-7ccc-8ddd-eeeeeeeeeeee"
+      ]
+     ],
+     "remove": [
+      ".codex/sessions/2001/09/09/rollout-2001-09-09T01-46-40-0199aaaa-bbbb-7ccc-8ddd-eeeeeeeeeeee.jsonl"
+     ],
+     "screens": {
+      "t1": "Would you like to run the following command?\n› 1. Yes, proceed\n  2. No, and tell Codex what to do differently\n\n  Press enter to confirm or esc to cancel"
+     },
+     "terminals": [
+      {
+       "address": "t1",
+       "cwd": "/w/c",
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "codex"
+        ],
+        "cwd": "/w/c"
+       },
+       "labels": {
+        "alma.session": "codex:id:0199aaaa-bbbb-7ccc-8ddd-eeeeeeeeeeee",
+        "alma.session.by": "codex-3"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a pi's and an omp's turn from their session files",
+   "files": {
+    ".pi/agent/sessions/--w-proj--/2001-09-09T01-46-51-000Z_a1.jsonl": "{\"type\":\"session\"}\n{\"type\":\"message\",\"message\":{\"role\":\"assistant\",\"stopReason\":\"toolUse\"}}\n",
+    ".omp/agent/sessions/--w-o--/2001-09-09T01-46-52-000Z_ce1.jsonl": "{\"type\":\"session\"}\n{\"type\":\"message\",\"message\":{\"role\":\"assistant\",\"stopReason\":\"stop\"}}\n"
+   },
+   "mtimes": {
+    ".pi/agent/sessions/--w-proj--/2001-09-09T01-46-51-000Z_a1.jsonl": 1000000015,
+    ".omp/agent/sessions/--w-o--/2001-09-09T01-46-52-000Z_ce1.jsonl": 1000000016
+   },
+   "steps": [
+    {
+     "now": 1000000020000,
+     "ps": [
+      [
+       100,
+       1,
+       1000000010000,
+       "pi",
+       [
+        "pi"
+       ]
+      ],
+      [
+       200,
+       1,
+       1000000011000,
+       "omp",
+       [
+        "omp"
+       ]
+      ]
+     ],
+     "screens": {
+      "t1": "  Allow write to /tmp/x?\n  → Yes\n    No\n\n  ↑↓ navigate  enter select  escape cancel"
+     },
+     "terminals": [
+      {
+       "address": "t1",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "pi"
+        ],
+        "cwd": "/w/proj"
+       },
+       "labels": {
+        "alma.session": "pi:id:a1"
+       }
+      },
+      {
+       "address": "t2",
+       "cwd": "/w/o",
+       "foreground": {
+        "pid": 200,
+        "argv": [
+         "omp"
+        ],
+        "cwd": "/w/o"
+       },
+       "labels": {
+        "alma.session": "omp:id:ce1"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000021000,
+     "terminals": [
+      {
+       "address": "t1",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "pi"
+        ],
+        "cwd": "/w/proj"
+       },
+       "labels": {
+        "alma.session": "pi:id:a1"
+       }
+      },
+      {
+       "address": "t2",
+       "cwd": "/w/o",
+       "foreground": {
+        "pid": 200,
+        "argv": [
+         "omp"
+        ],
+        "cwd": "/w/o"
+       },
+       "labels": {
+        "alma.session": "omp:id:ce1"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000022000,
+     "files": {
+      ".pi/agent/sessions/--w-proj--/2001-09-09T01-46-51-000Z_a1.jsonl": "{\"type\":\"session\"}\n{\"type\":\"message\",\"message\":{\"role\":\"assistant\",\"stopReason\":\"toolUse\"}}\n{\"type\":\"message\",\"message\":{\"role\":\"toolResult\"}}\n{\"type\":\"message\",\"message\":{\"role\":\"assistant\",\"stopReason\":\"stop\"}}\n"
+     },
+     "mtimes": {
+      ".pi/agent/sessions/--w-proj--/2001-09-09T01-46-51-000Z_a1.jsonl": 1000000022
+     },
+     "terminals": [
+      {
+       "address": "t1",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "pi"
+        ],
+        "cwd": "/w/proj"
+       },
+       "labels": {
+        "alma.session": "pi:id:a1"
+       }
+      },
+      {
+       "address": "t2",
+       "cwd": "/w/o",
+       "foreground": {
+        "pid": 200,
+        "argv": [
+         "omp"
+        ],
+        "cwd": "/w/o"
+       },
+       "labels": {
+        "alma.session": "omp:id:ce1"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000023000,
+     "terminals": [
+      {
+       "address": "t1",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "pi"
+        ],
+        "cwd": "/w/proj"
+       },
+       "labels": {
+        "alma.session": "pi:id:a1"
+       }
+      },
+      {
+       "address": "t2",
+       "cwd": "/w/o",
+       "foreground": {
+        "pid": 200,
+        "argv": [
+         "omp"
+        ],
+        "cwd": "/w/o"
+       },
+       "labels": {
+        "alma.session": "omp:id:ce1"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a status left at the shell goes",
+   "steps": [
+    {
+     "now": 1000000000000,
+     "terminals": [
+      {
+       "address": "t1",
+       "pid": 50,
+       "title": "zsh",
+       "foreground": {
+        "pid": 50,
+        "name": "zsh",
+        "argv": [
+         "zsh"
+        ]
+       },
+       "status": {
+        "app": "claude",
+        "state": "done"
+       }
+      },
+      {
+       "address": "t2",
+       "pid": 50,
+       "foreground": {
+        "pid": 51,
+        "argv": [
+         "/bin/bash"
+        ]
+       },
+       "status": {
+        "state": "idle"
+       }
+      },
+      {
+       "address": "t3",
+       "pid": 52,
+       "foreground": {
+        "pid": 52,
+        "argv": [
+         "vim"
+        ]
+       },
+       "status": {
+        "app": "codex",
+        "state": "working"
+       }
+      },
+      {
+       "address": "t4",
+       "pid": 53,
+       "foreground": {
+        "pid": 53,
+        "argv": [
+         "fish"
+        ]
+       },
+       "status": {}
+      },
+      {
+       "address": "t5",
+       "foreground": {
+        "argv": [
+         "zsh"
+        ]
+       },
+       "status": {
+        "app": "pi"
+       }
+      },
+      {
+       "address": "t6",
+       "foreground": {
+        "pid": 54,
+        "argv": [
+         "-zsh"
+        ]
+       },
+       "status": {
+        "app": "amp",
+        "state": ""
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000001000,
+     "terminals": [
+      {
+       "address": "t1",
+       "pid": 50,
+       "title": "vim",
+       "foreground": {
+        "pid": 50,
+        "name": "zsh",
+        "argv": [
+         "zsh"
+        ]
+       }
+      },
+      {
+       "address": "t3",
+       "pid": 52,
+       "title": 7,
+       "foreground": {
+        "pid": 52,
+        "argv": [
+         "vim"
+        ]
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Windows: what runs under the shell decides",
+   "windows": true,
+   "files": {
+    ".claude/sessions/80.json": "{\"pid\":80,\"sessionId\":\"aaaa1111-0000-0000\",\"cwd\":\"/w/a\",\"status\":\"idle\",\"statusUpdatedAt\":1000000001500}",
+    ".claude/projects/-w-a/aaaa1111-0000-0000.jsonl": "{\"type\":\"user\",\"message\":{\"content\":\"go\"},\"timestamp\":\"2001-09-09T01:46:41.000Z\"}\n"
+   },
+   "steps": [
+    {
+     "now": 1000000000000,
+     "terminals": [
+      {
+       "address": "t1",
+       "pid": 50,
+       "title": "pwsh",
+       "foreground": {
+        "pid": 50,
+        "name": "pwsh.exe",
+        "argv": [
+         "pwsh.exe"
+        ]
+       },
+       "status": {
+        "app": "codex",
+        "state": "done"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000001000,
+     "ps": [
+      [
+       50,
+       1,
+       999999900000,
+       "pwsh.exe"
+      ],
+      [
+       60,
+       50,
+       999999995000,
+       "codex.exe",
+       [
+        "codex.exe"
+       ]
+      ],
+      [
+       70,
+       1,
+       999999900000,
+       "pwsh.exe"
+      ],
+      [
+       80,
+       70,
+       999999996000,
+       "claude.exe",
+       [
+        "claude.exe"
+       ]
+      ]
+     ],
+     "terminals": [
+      {
+       "address": "t1",
+       "pid": 50,
+       "title": "pwsh",
+       "foreground": {
+        "pid": 50,
+        "name": "pwsh.exe",
+        "argv": [
+         "pwsh.exe"
+        ]
+       },
+       "status": {
+        "app": "codex",
+        "state": "done"
+       }
+      },
+      {
+       "address": "t2",
+       "pid": 70,
+       "title": "claude",
+       "foreground": {
+        "pid": 70,
+        "name": "pwsh.exe",
+        "argv": [
+         "pwsh.exe"
+        ],
+        "cwd": "/w/a"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000006000,
+     "ps": [
+      [
+       50,
+       1,
+       999999900000,
+       "pwsh.exe"
+      ],
+      [
+       70,
+       1,
+       999999900000,
+       "pwsh.exe"
+      ],
+      [
+       80,
+       70,
+       999999996000,
+       "claude.exe",
+       [
+        "claude.exe"
+       ]
+      ]
+     ],
+     "terminals": [
+      {
+       "address": "t1",
+       "pid": 50,
+       "title": "codex",
+       "foreground": {
+        "pid": 50,
+        "name": "pwsh.exe",
+        "argv": [
+         "pwsh.exe"
+        ]
+       },
+       "status": {
+        "app": "codex",
+        "state": "done"
+       }
+      },
+      {
+       "address": "t2",
+       "pid": 70,
+       "title": "claude",
+       "foreground": {
+        "pid": 70,
+        "name": "pwsh.exe",
+        "argv": [
+         "pwsh.exe"
+        ],
+        "cwd": "/w/a"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000006500,
+     "terminals": [
+      {
+       "address": "t1",
+       "pid": 50,
+       "title": "pwsh",
+       "foreground": {
+        "pid": 50,
+        "name": "pwsh.exe",
+        "argv": [
+         "pwsh.exe"
+        ]
+       }
+      },
+      {
+       "address": "t2",
+       "pid": 70,
+       "title": "claude",
+       "foreground": {
+        "pid": 70,
+        "name": "pwsh.exe",
+        "argv": [
+         "pwsh.exe"
+        ],
+        "cwd": "/w/a"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "other machines, exited terminals and agents with no reader are left alone",
+   "files": {
+    ".claude/sessions/100.json": "{\"pid\":100,\"sessionId\":\"aaaa1111-0000-0000\",\"cwd\":\"/w/a\",\"status\":\"busy\"}",
+    ".claude/projects/-w-a/aaaa1111-0000-0000.jsonl": "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"name\":\"Bash\"}]},\"timestamp\":\"2001-09-09T01:46:40.000Z\"}\n"
+   },
+   "mtimes": {
+    ".claude/projects/-w-a/aaaa1111-0000-0000.jsonl": 1000000000
+   },
+   "steps": [
+    {
+     "now": 1000000003000,
+     "screens": {
+      "t1": "Bash command\n  rm -rf build\nDo you want to proceed?\n❯ 1. Yes\n  2. Yes, and don't ask again\n  3. No, and tell Claude what to do differently (esc)\n"
+     },
+     "terminals": [
+      {
+       "address": "m1/t",
+       "pid": 10,
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "claude"
+        ],
+        "cwd": "/w/a"
+       }
+      },
+      {
+       "address": "t2",
+       "state": "exited",
+       "pid": 10,
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "claude"
+        ],
+        "cwd": "/w/a"
+       }
+      },
+      {
+       "address": "t3",
+       "foreground": {
+        "pid": 300,
+        "argv": [
+         "amp"
+        ],
+        "cwd": "/w/a"
+       }
+      },
+      {
+       "address": "t4",
+       "foreground": {
+        "pid": 301,
+        "argv": [
+         "opencode"
+        ],
+        "cwd": "/w/a"
+       },
+       "labels": {
+        "alma.session": "opencode:id:abc"
+       }
+      },
+      {
+       "address": "t1",
+       "pid": 10,
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "claude"
+        ],
+        "cwd": "/w/a"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000004000,
+     "terminals": [
+      {
+       "address": "t1",
+       "pid": 10,
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "claude"
+        ],
+        "cwd": "/w/a"
+       },
+       "state": "live"
+      }
+     ]
+    },
+    {
+     "now": 1000000005000,
+     "terminals": [
+      {
+       "address": "t3",
+       "foreground": {
+        "pid": 300,
+        "argv": [
+         "amp"
+        ],
+        "cwd": "/w/a"
+       }
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,205 @@
+package herdr
+
+import (
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/yetone/alma/server-go/internal/jsonx"
+)
+
+// TestCoreStatusGolden runs testdata/corestatus-cases.json the way
+// electron/herdr/corestatus.golden.test.ts runs it through HerdrCoreSource,
+// and compares the output to its golden, byte for byte.
+func TestCoreStatusGolden(t *testing.T) {
+	raw, err := os.ReadFile("testdata/corestatus-cases.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, err := jsonx.Parse(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases := asList(ccGet(doc, "cases"))
+	goldenRaw, err := os.ReadFile("testdata/corestatus-golden.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden := strings.Split(strings.TrimSuffix(string(goldenRaw), "\n"), "\n")
+	if len(golden) != len(cases) {
+		t.Fatalf("golden has %d lines, cases %d", len(golden), len(cases))
+	}
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, raw := range cases {
+		dir := filepath.Join(root, "c"+strconv.Itoa(i))
+		if err := os.Mkdir(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		line := jsonx.NewObject()
+		line.Set("name", ccGet(raw, "name"))
+		line.Set("out", cstRun(t, dir, ccFill(raw, dir)))
+		esc := strings.Trim(jsonx.MarshalString(dir), `"`)
+		got := strings.ReplaceAll(jsonx.MarshalString(line), esc, "@DIR@")
+		if got != golden[i] {
+			t.Errorf("case %d:\n go: %s\n ts: %s", i, got, golden[i])
+		}
+	}
+}
+
+func cstRun(t *testing.T, dir string, c any) any {
+	ccWrite(t, dir, ccGet(c, "files"), ccGet(c, "mtimes"))
+	var step any
+	screens := map[string]string{}
+	var reads, claudeReads, piReads, statusReads []string
+	var labels []any
+	procAsks := 0
+	var ps any
+	dead := func(pid float64) bool {
+		for _, d := range asList(ccGet(step, "dead")) {
+			if ccNum(d) == pid {
+				return true
+			}
+		}
+		return false
+	}
+	label := func(address string, l *jsonx.Object) { labels = append(labels, []any{address, l}) }
+	now := func() float64 { return ccNum(ccGet(step, "now")) }
+	windows := ccGet(c, "windows") == true
+	step = asList(ccGet(c, "steps"))[0]
+	cc := NewCoreClaude(CoreClaudeDeps{
+		Home:         dir,
+		Windows:      windows,
+		ConfigDirs:   func() []string { return []string{} },
+		AskProcesses: func() { procAsks++ },
+		ReadScreen: func(address string) {
+			reads = append(reads, address)
+			claudeReads = append(claudeReads, address)
+		},
+		Label: label,
+		Alive: func(pid int) bool { return !dead(float64(pid)) },
+		Now:   now,
+	})
+	sessions := NewCoreSessions(CoreSessionsDeps{
+		Home:     dir,
+		Windows:  windows,
+		Claude:   cc,
+		Codex:    csCodex{answer: func() any { return ccGet(step, "codex") }, calls: &[]any{}},
+		Machines: func() []NamedMachine { return nil },
+		ReadPiScreen: func(address string) {
+			reads = append(reads, address)
+			piReads = append(piReads, address)
+		},
+		AskStart: func(float64) {},
+		Label:    label,
+		PidAlive: func(pid float64) bool { return !dead(pid) },
+		Now:      now,
+	})
+	// Made once the clock is the case's: Alma began watching at the first step.
+	s := NewCoreStatus(CoreStatusDeps{
+		Home:     dir,
+		Windows:  windows,
+		Claude:   cc,
+		Sessions: sessions,
+		ReadScreen: func(address string) {
+			reads = append(reads, address)
+			statusReads = append(statusReads, address)
+		},
+		CodexHomes: func() []string { return []string{filepath.Join(dir, ".codex")} },
+		Now:        now,
+	})
+	out := []any{}
+	for _, st := range asList(ccGet(c, "steps")) {
+		step = st
+		if v := ccGet(st, "ps"); v != nil {
+			ps = v
+			cc.SetProcesses(ccProcesses(v))
+		}
+		sc := ccGet(st, "screens")
+		for _, a := range ccKeys(sc) {
+			screens[a] = ccStr(ccGet(sc, a))
+		}
+		reads, claudeReads, piReads, statusReads, labels, procAsks = []string{}, nil, nil, nil, []any{}, 0
+		for _, rel := range asList(ccGet(st, "remove")) {
+			os.Remove(filepath.Join(dir, ccStr(rel)))
+		}
+		ccWrite(t, dir, ccGet(st, "files"), ccGet(st, "mtimes"))
+		terminals := []*jsonx.Object{}
+		for _, x := range asList(ccGet(st, "terminals")) {
+			terminals = append(terminals, x.(*jsonx.Object))
+		}
+		s.NoticeTitles(terminals)
+		s.DropLeftStatus(terminals)
+		sessions.FindSessions(terminals)
+		s.InferStatus(terminals)
+		each := []any{}
+		for _, term := range terminals {
+			o := jsonx.NewObject()
+			o.Set("address", addressOf(term))
+			o.Set("status", term.Val("status"))
+			o.Set("status_ms", term.Val("status_ms"))
+			each = append(each, o)
+		}
+		// Node's answers come after the look, as the promises settle.
+		for _, a := range claudeReads {
+			cc.ScreenRead(a, screens[a])
+		}
+		for _, a := range piReads {
+			sessions.PiScreenRead(a, screens[a])
+		}
+		for _, a := range statusReads {
+			s.ScreenRead(a, screens[a])
+		}
+		if procAsks > 0 {
+			cc.SetProcesses(ccProcesses(ps))
+		}
+		o := jsonx.NewObject()
+		o.Set("reads", reads)
+		o.Set("labels", labels)
+		o.Set("procAsks", float64(procAsks))
+		o.Set("terminals", each)
+		s.mu.Lock()
+		o.Set("turns", ccSorted(s.turns, func(v *statusTurn) any {
+			var state any
+			if v.state != "" {
+				state = v.state
+			}
+			return []any{v.file, v.mtime, v.size, v.written, v.turn.JSON(), state, v.since}
+		}))
+		o.Set("transcripts", ccSorted(s.transcripts, func(v transcriptAt) any { return []any{v.file, v.at} }))
+		o.Set("asking", ccSorted(s.asking, func(v bool) any { return v }))
+		o.Set("readAt", ccSorted(s.screenReadAt, func(v float64) any { return v }))
+		o.Set("askedAt", ccSorted(s.screenAskedAt, func(v float64) any { return v }))
+		o.Set("titles", ccSorted(s.titles, func(v any) any { return v }))
+		s.mu.Unlock()
+		out = append(out, o)
+	}
+	return out
+}
+
+// TestCoreStatusMirrorsNode: the parts of core-source.ts this port follows.
+func TestCoreStatusMirrorsNode(t *testing.T) {
+	src := readNodeSource(t, "core-source.ts")
+	for _, want := range []string{
+		"const FIRST_SCREEN_AGENTS = new Set(['claude', 'codex']);",
+		"const TRANSCRIPT_RECHECK_MS = 60_000;",
+		"if (changed && this.shellHidesChildren) void this.refreshProcesses(true);",
+		"if (!isShell(t) || !t.foreground?.pid || (t.pid && t.foreground.pid !== t.pid)) continue;",
+		"if (!this.processes.size || this.agentUnderShell(t)) continue;",
+		"const fresh = agent !== 'codex' || Date.now() - (known?.at ?? 0) < TRANSCRIPT_RECHECK_MS;",
+		"if (reported && (reported === 'blocked' || this.agentOf(t) !== 'claude')) continue;",
+		"const written = entry?.file === file ? Math.max(st.mtime, now) : st.mtime;",
+		"if (state === 'done' && entry.written < this.startedAt) state = 'idle';",
+		"else if (state === 'working' && entry.turn.toolPending && now - entry.written > 1_500) {",
+		"return (s.status === 'idle' || s.status === 'shell') && s.statusAt ? s.statusAt : null;",
+		"if ((this.screenReadAt.get(address) ?? 0) > now - 2_000) return;",
+	} {
+		if !strings.Contains(src, want) {
+			t.Errorf("core-source.ts changed: %q gone", want)
+		}
+	}
+}

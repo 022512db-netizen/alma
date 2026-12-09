@@ -22891,3 +22891,24 @@ put on the terminals as hc's `terminal.label` does. Checks:
 through HerdrCoreSource with a fake hc, Codex finder, machines, clock,
 process.kill and `ps`/PowerShell); `TestLaunchedPiSession`; a mirror check
 against core-source.ts.
+
+## G76: agent statuses in Go (herdr)
+
+core-source.ts `noticeTitles`, `dropLeftStatus` and `inferStatus` in
+`internal/herdr/corestatus.go` (`CoreStatus`). On Windows a shell whose
+title changed asks for the process list again. A status hc left on a
+terminal back at its own shell goes (on Windows, only when no agent runs
+under the shell). Agents hc reports nothing for get a status from their
+transcript (Claude by session file and project folder, Codex rollouts looked
+for again every minute so a resumed session is followed, pi and omp session
+files): working, done, idle for a turn that ended before Alma was watching,
+blocked for an unanswered question, or for a tool that has waited 1.5 s with
+a screen asking to allow it (screens read at most every 2 s). Claude's
+session file saying idle after the line read as working ends the turn. A
+Claude or Codex with no transcript yet is blocked while its first screen
+asks; a pi reporting working is blocked while its approval list shows; a
+reported Claude status stands unless the transcript holds an open question.
+Checks: `TestCoreStatusGolden` against corestatus.golden.test.ts (9 cases run
+through HerdrCoreSource's noticeTitles, dropLeftStatus, findSessions and
+inferStatus with a fake hc, Codex finder, process list and clock); a mirror
+check against core-source.ts.
