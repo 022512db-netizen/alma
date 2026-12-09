@@ -16,7 +16,7 @@ import (
 
 // sgGridTabs are the sections TestSettingsPagesShareOneGrid draws: the
 // ones a server answering {} to everything still fills with cards.
-var sgGridTabs = []string{"general", "chat", "ui", "tts", "workspace", "network", "data", "about"}
+var sgGridTabs = []string{"general", "chat", "ui", "whisper", "workspace", "network", "data", "about"}
 
 // Every settings page is laid out on the one grid of settings_grid.go
 // (user report 2026-11-30: cards stood at different left and right

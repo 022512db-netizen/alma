@@ -36,7 +36,7 @@ var settingsNavGroups = []settingsNavGroup{
 	{"", "", []string{"general", "chat", "ui", "themeConfig", "keybindings", "whisper"}, false},
 	{"", "", []string{"providers", "agents", "workspace", "skills", "mcp", "channels", "mobileRelay"}, false},
 	{"", "", []string{"about"}, false},
-	{"settings.navGroups.ai", "AI", []string{"prompts", "memory", "plugins", "hooks", "cron", "imageGen", "websearch", "tts", "rtkSavings"}, true},
+	{"settings.navGroups.ai", "AI", []string{"prompts", "memory", "plugins", "hooks", "cron", "imageGen", "websearch", "rtkSavings"}, true},
 	{"settings.navGroups.computer", "Computer", []string{"computer-use", "activity", "appshots", "chromeRelay"}, true},
 	{"settings.navGroups.connect", "Connect", []string{"people", "team", "personal"}, true},
 	{"settings.navGroups.system", "System", []string{"git", "network", "secrets", "permissions", "data", "usage"}, true},
@@ -269,8 +269,8 @@ var settingsExtra = []struct {
 	{"chat", "settings-chat-live-model", "liveTranslate.model", "Live translation model", "live translation model 翻译 模型", ""},
 	{"whisper", "settings-whisper-enabled", "settings.whisper.enableWhisper", "Enable Speech Input", "speech voice input microphone whisper", ""},
 	{"whisper", "settings-whisper-language", "settings.whisper.language", "Recognition Language", "speech language whisper", ""},
-	{"tts", "settings-tts-auto-read", "settings.readAloud.autoReadReplies", "Auto-read chat replies", "read aloud tts speak replies", ""},
-	{"tts", "settings-tts-read-notifications", "settings.readAloud.readNotifications", "Read notifications aloud", "read aloud tts notifications", ""},
+	{"whisper", "settings-tts-auto-read", "settings.readAloud.autoReadReplies", "Auto-read chat replies", "read aloud tts speak replies", ""},
+	{"whisper", "settings-tts-read-notifications", "settings.readAloud.readNotifications", "Read notifications aloud", "read aloud tts notifications", ""},
 }
 
 // settingsDeepAnchors moves the command palette's deep links (paletteDeep,

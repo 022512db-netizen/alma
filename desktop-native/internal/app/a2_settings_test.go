@@ -62,7 +62,7 @@ func TestA2TTSSetMergesDefaults(t *testing.T) {
 }
 
 func TestA2SearchKeywordAliases(t *testing.T) {
-	for _, tab := range []string{"workspace", "mcp", "tts", "ui", "themeConfig", "websearch"} {
+	for _, tab := range []string{"workspace", "mcp", "whisper", "ui", "themeConfig", "websearch"} {
 		if len(settingsSearchKeywords[tab]) == 0 {
 			t.Errorf("no keywords under tab id %q", tab)
 		}

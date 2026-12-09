@@ -130,7 +130,7 @@ func TestSettingsRestoreDefaults(t *testing.T) {
 	if len(chatActions(s)) != 1 {
 		t.Fatalf("Restore defaults dropped the selection actions: %v", s.get("chat.selectionActions"))
 	}
-	for _, tab := range []string{"general", "ui", "chat", "whisper", "tts", "keybindings"} {
+	for _, tab := range []string{"general", "ui", "chat", "whisper", "keybindings"} {
 		if !hasRestoreDefaults(tab) {
 			t.Errorf("%s has no Restore defaults", tab)
 		}
@@ -267,12 +267,12 @@ var movedSearchCases = []searchCase{
 	{"speech input", "whisper", "settings-whisper-enabled", ""},
 	{"speech model", "whisper", "settings-whisper-model", ""},
 	{"recognition language", "whisper", "settings-whisper-language", ""},
-	{"auto-read", "tts", "settings-tts-auto-read", ""},
-	{"notifications aloud", "tts", "settings-tts-read-notifications", ""},
-	{"tts voice", "tts", "settings-tts-provider", ""},
+	{"auto-read", "whisper", "settings-tts-auto-read", ""},
+	{"notifications aloud", "whisper", "settings-tts-read-notifications", ""},
+	{"tts voice", "whisper", "settings-tts-provider", ""},
 }
 
-// Every row moved onto User Interface, Chat, Speech and Text-to-Speech is
+// Every row moved onto User Interface, Chat and Voice is
 // found by the settings search and drawn when chosen; a row in Advanced
 // opens the fold first, any other leaves it shut.
 func TestSettingsMovedRowsSearchable(t *testing.T) {

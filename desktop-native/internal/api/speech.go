@@ -3,6 +3,7 @@ package api
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"net/http"
 	"net/url"
 )
@@ -45,14 +46,21 @@ func (c *Client) SpeechTranscribe(ctx context.Context, wav []byte, language stri
 	return &out, nil
 }
 
-// SpeechTest is Settings → Speech Input's Test connection: half a second of
-// silence through provider with config (its keys as typed). ok, or the
+// SpeechTest is Settings → Voice's Test recognition: audio (a WAV,
+// half a second of silence on the server when nil) through provider with
+// config (its keys as typed), in language. ok and what was heard, or the
 // provider's error.
-func (c *Client) SpeechTest(ctx context.Context, provider string, config map[string]any) (ok bool, msg string, err error) {
+func (c *Client) SpeechTest(ctx context.Context, provider string, config map[string]any, audio []byte, language string) (ok bool, text, msg string, err error) {
 	var out struct {
 		OK    bool   `json:"ok"`
+		Text  string `json:"text"`
 		Error string `json:"error"`
 	}
-	err = c.do(ctx, http.MethodPost, "/api/speech/test", map[string]any{"provider": provider, "config": config}, &out)
-	return out.OK, out.Error, err
+	body := map[string]any{"provider": provider, "config": config}
+	if len(audio) > 0 {
+		body["audio"] = base64.StdEncoding.EncodeToString(audio)
+		body["language"] = language
+	}
+	err = c.do(ctx, http.MethodPost, "/api/speech/test", body, &out)
+	return out.OK, out.Text, out.Error, err
 }

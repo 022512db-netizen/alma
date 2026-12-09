@@ -77,8 +77,7 @@ var settingsResetPaths = map[string][]string{
 		"chat.singleDollarTextMath", "chat.infographicEnabled", "chat.companionEnabled", "chat.sidebarAlmaCard", "chat.browserAutoPip", "chat.browserPipAboveApps", "tools.hashlineEdit",
 		"chat.followUpBehavior", "chat.imageOffloadAt",
 	},
-	"whisper": {"whisper.enabled", "whisper.model", "whisper.language"},
-	"tts":     {"tts.autoReadReplies", "tts.readNotifications"},
+	"whisper": {"whisper.enabled", "whisper.model", "whisper.language", "tts.autoReadReplies", "tts.readNotifications"},
 }
 
 // settingsNum is a JSON number as float64, so 13 and 13.0 compare equal.

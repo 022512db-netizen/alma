@@ -171,7 +171,7 @@ func TestE2EGc1TtsEngines(t *testing.T) {
 		tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
 		settle(300 * time.Millisecond)
 	}
-	a.sw.tab = "tts"
+	a.sw.tab = "whisper" // Read Aloud is on the Voice page
 	settle(time.Second)
 
 	// 1. Not installed: the select, "~2.4 GB" and Download.

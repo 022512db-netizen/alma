@@ -9311,10 +9311,16 @@ export class APIServer {
         // Speech input through the cloud provider picked in Settings → Speech Input
         // (electron/speech): the recording as the body, ?language= (default whisper.language).
         this.app.post('/api/speech/transcribe', express.raw({ type: () => true, limit: '25mb' }), this.transcribeSpeech.bind(this));
-        this.app.post('/api/speech/test', express.json(), async (req, res) => {
-            const body = (req.body ?? {}) as { provider?: unknown; config?: unknown };
+        // { provider, config, audio?: base64 WAV, language? }: with audio, the provider
+        // transcribes it and the answer carries the text (Test recognition).
+        this.app.post('/api/speech/test', express.json({ limit: '5mb' }), async (req, res) => {
+            const body = (req.body ?? {}) as { provider?: unknown; config?: unknown; audio?: unknown; language?: unknown };
             const config = body.config && typeof body.config === 'object' ? (body.config as SpeechProviderSettings) : undefined;
-            res.json(await testSpeechInput(body.provider, config));
+            const sample =
+                typeof body.audio === 'string' && body.audio !== ''
+                    ? { audio: Buffer.from(body.audio, 'base64'), language: typeof body.language === 'string' ? body.language : null }
+                    : undefined;
+            res.json(await testSpeechInput(body.provider, config, {}, sample));
         });
         this.app.post('/api/dictation/polish', this.polishDictation.bind(this));
 

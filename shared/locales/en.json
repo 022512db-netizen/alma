@@ -2499,7 +2499,7 @@
             "devToolsNotImplemented": "Developer tools feature is pending implementation"
         },
         "whisper": {
-            "title": "Speech",
+            "title": "Voice",
             "description": "Enable speech-to-text input using local Whisper models",
             "enableWhisper": "Enable Speech Input",
             "enableWhisperDesc": "When enabled, you can use voice input in the chat by clicking the microphone button.",
@@ -3117,7 +3117,10 @@
             "readAloud": "Read Aloud",
             "tryVoice": "Try the Voice",
             "testConnection": "Test Connection",
-            "connected": "Connected"
+            "connected": "Connected",
+            "testRecognition": "Test Recognition",
+            "test": "Test",
+            "heardNothing": "Connected, but nothing was recognized"
         },
         "chatUi": {
             "enableStreamingSoundEffects": "Enable streaming sound effects",

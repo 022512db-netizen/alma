@@ -565,11 +565,19 @@ type advChevKey struct{}
 // (150ms, strong ease-out) over a group of its rows, which appear at once.
 // A search jump to one of anchors opens it first.
 func sAdvanced(c *ui.Context, p *theme.Palette, id string, anchors map[string]bool, fn func()) {
+	sFold(c, p, id, i18n.T("settings.advanced.title", "Advanced"), anchors, false, fn)
+}
+
+// sFold is sAdvanced under another label; it starts open when defOpen
+// until it is clicked.
+func sFold(c *ui.Context, p *theme.Palette, id, label string, anchors map[string]bool, defOpen bool, fn func()) {
 	if a2Anc.reveal && anchors[a2Anc.id] {
 		sAdvOpen[id] = true
 	}
-	open := sAdvOpen[id]
-	label := i18n.T("settings.advanced.title", "Advanced")
+	open, set := sAdvOpen[id]
+	if !set {
+		open = defOpen
+	}
 	sgMark(sgProbeSection, ui.Column(c.Key("advanced-"+id)).Gap(sgTitleGap)).Children(func() {
 		b := ui.ButtonBase(c.Key("toggle")).Gap(sgIconX).Padding(sgChipPadY, sgRule+sgCardPadX).AlignItems(ui.Center).AlignSelf(ui.Start).Label(label)
 		fg := p.MutedForeground

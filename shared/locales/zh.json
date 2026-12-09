@@ -3078,7 +3078,7 @@
             "autoReadRepliesDesc": "每条助手回复完成后朗读。",
             "readNotifications": "朗读通知",
             "readNotificationsDesc": "后台通知到达时朗读。",
-            "voices": "语音",
+            "voices": "音色",
             "starting": "启动中…",
             "preparingVoice": "正在为首次使用准备语音…",
             "downloadOf": "{{downloaded}} / {{total}}",
@@ -3116,7 +3116,10 @@
             "readAloud": "朗读",
             "tryVoice": "试听",
             "testConnection": "测试连接",
-            "connected": "已连接"
+            "connected": "已连接",
+            "testRecognition": "测试识别",
+            "test": "测试",
+            "heardNothing": "已连接，但没有识别出内容"
         },
         "chatUi": {
             "enableStreamingSoundEffects": "启用流式音效",

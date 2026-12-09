@@ -155,6 +155,15 @@ describe('testSpeechInput', () => {
         expect(!out.ok && out.error).toMatch(/403[\s\S]*streaming: HTTP 403[\s\S]*volc\.bigasr\.auc_turbo[\s\S]*volc\.seedasr\.sauc\.duration/);
     });
 
+    it('transcribes a sample and answers what was heard', async () => {
+        const f = mockFetch([new Response(JSON.stringify({ results: { channels: [{ alternatives: [{ transcript: ' 希望你以后能够做得比我还好 ' }] }] } }), { status: 200 })]);
+        const wav = pcm16ToWav(Buffer.alloc(32000), 16000);
+        const out = await testSpeechInput('deepgram', { apiKey: 'k' }, { settings: () => null, fetch: f }, { audio: wav, language: 'zh' });
+        expect(out).toEqual({ ok: true, text: '希望你以后能够做得比我还好' });
+        expect(f.calls[0].url).toContain('language=zh');
+        expect(Buffer.from(f.calls[0].body as Uint8Array).length).toBe(wav.length);
+    });
+
     it('needs a provider and a key', async () => {
         const f = mockFetch([]);
         expect((await testSpeechInput(undefined, undefined, { settings: () => ({ whisper: { provider: 'local' } }), fetch: f })).ok).toBe(false);

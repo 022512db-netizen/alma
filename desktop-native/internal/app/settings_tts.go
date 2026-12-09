@@ -6,7 +6,6 @@ import (
 	"math"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo/audio"
@@ -17,13 +16,12 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
-// TTSSettings.tsx + ReadAloudSettings.tsx: the on-device voice (sherpa-
-// onnx), as grouped rows. The engine, two auto-speak switches, and a
-// Voices group with a row per voice that downloads
-// (progress from the /api/tts/speech/events SSE stream), tests (split +
-// synthesize + play, like lib/ttsPlayer.ts) and removes it.
-
-func init() { settingsPages["tts"] = (*App).settingsTTS }
+// TTSSettings.tsx + ReadAloudSettings.tsx: the Read Aloud group of the
+// Voice page (settings_whisper.go), as grouped rows. The provider, the
+// engine, two auto-speak switches, and a Voices group with a row per
+// on-device voice (sherpa-onnx) that downloads (progress from the
+// /api/tts/speech/events SSE stream), tests (split + synthesize + play,
+// like lib/ttsPlayer.ts) and removes it.
 
 type ttsVoice struct{ lang, labelKey, label, sample string }
 
@@ -44,10 +42,7 @@ type ttsState struct {
 	requested map[string]bool
 	removing  map[string]bool
 
-	// The SSE subscription and the test player live while the page is
-	// drawn: drawn is the last frame's unix nanos, and a watchdog ends
-	// both once the page has been gone for a second (the unmount).
-	drawn     atomic.Int64
+	// The SSE subscription lives while the page is shown (ttsPageLeft).
 	sseCancel context.CancelFunc
 
 	mu       sync.Mutex
@@ -68,11 +63,10 @@ func (a *App) ttsPlayer() *ttsState {
 	return v.(*ttsState)
 }
 
-func (a *App) settingsTTS(c *ui.Context, p *theme.Palette) {
+func (a *App) ttsSections(c *ui.Context, p *theme.Palette) {
 	s := &a.sw
 	st := pageState[ttsState](s, "tts")
 	T := i18n.T
-	st.drawn.Store(time.Now().UnixNano())
 	if st.sseCancel == nil {
 		a.ttsSubscribe(st)
 	}
@@ -89,12 +83,9 @@ func (a *App) settingsTTS(c *ui.Context, p *theme.Palette) {
 	cloud := s.ttsCloudProvider()
 	sp, _ := speechProviderByID(cloud)
 	available := cloud != "" || st.status == nil || st.status.Available
-	title := T("settings.readAloud.title", "Read Aloud (on-device)")
-	if cloud != "" {
-		title = T("settings.speechProviders.readAloud", "Read Aloud")
-	}
+	title := T("settings.speechProviders.readAloud", "Read Aloud")
 
-	sgStack(c, func() {
+	{
 		sGroup(c.Key("tts-card"), p, title, func() {
 			a2Mark(c, p, "settings-tts-provider", sRowOf(c.Key("provider"), p, sRowSpec{
 				title: T("settings.speechProviders.provider", "Provider"),
@@ -161,7 +152,7 @@ func (a *App) settingsTTS(c *ui.Context, p *theme.Palette) {
 				a.ttsVoiceRow(c.Key(v.lang), p, st, v, installed, available)
 			}
 		}))
-	})
+	}
 }
 
 // ttsCloudTestRow speaks a sample with the cloud provider, through the
@@ -347,7 +338,7 @@ func (a *App) ttsRemove(st *ttsState, lang string) {
 	}()
 }
 
-// ttsSubscribe opens the events stream and the unmount watchdog.
+// ttsSubscribe opens the events stream, until ttsPageLeft.
 func (a *App) ttsSubscribe(st *ttsState) {
 	ctx, cancel := context.WithCancel(a.ctx)
 	st.sseCancel = cancel
@@ -375,21 +366,33 @@ func (a *App) ttsSubscribe(st *ttsState) {
 			})
 		})
 	})
-	go func() {
-		t := time.NewTicker(250 * time.Millisecond)
-		defer t.Stop()
-		for range t.C {
-			if time.Since(time.Unix(0, st.drawn.Load())) > time.Second {
-				a.update(func() {
-					cancel()
-					st.sseCancel = nil
-					st.poll = g5Poller{}
-					a.ttsStop(a.ttsPlayer())
-				})
-				return
-			}
-		}
-	}()
+}
+
+func init() { a2Leave["whisper"] = (*App).ttsPageLeft }
+
+// ttsPageLeft is the Read Aloud group's unmount, when the Settings window
+// leaves the Voice page or closes: the events stream ends and a voice
+// test still playing stops (a message's Read aloud plays on). It used to
+// be a watchdog that took a second without a frame drawn for the
+// unmount, but nothing redraws the page while a test plays, so it cut
+// every test clip off after about a second (X: @gpt666666).
+func (a *App) ttsPageLeft() {
+	st, ok := a.sw.pages["tts"].(*ttsState)
+	if !ok {
+		return
+	}
+	if st.sseCancel != nil {
+		st.sseCancel()
+		st.sseCancel = nil
+	}
+	st.poll = g5Poller{}
+	pl := a.ttsPlayer()
+	pl.mu.Lock()
+	test := strings.HasPrefix(pl.playID, "tts-test-")
+	pl.mu.Unlock()
+	if test {
+		a.ttsStop(pl)
+	}
 }
 
 func (a *App) ttsStop(st *ttsState) {

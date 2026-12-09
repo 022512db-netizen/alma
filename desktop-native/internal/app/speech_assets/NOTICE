@@ -1,0 +1,5 @@
+test-zh.wav is asset/zero_shot_prompt.wav from FunAudioLLM/CosyVoice
+(https://github.com/FunAudioLLM/CosyVoice), Apache License 2.0, as
+16 kHz 16-bit mono (electron/tts/mlx/voices/zh-female.wav is the same
+clip). It says "希望你以后能够做的比我还好呦。". Settings → Voice's Test
+Recognition transcribes it.

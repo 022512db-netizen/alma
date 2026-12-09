@@ -29,6 +29,13 @@ type settingsHarness struct {
 
 func newSettingsHarness(t *testing.T, tab string, h int) *settingsHarness {
 	t.Helper()
+	return newSettingsHarnessWith(t, tab, h, nil)
+}
+
+// newSettingsHarnessWith is newSettingsHarness whose server asks serve
+// first: a request it answers (true) goes no further.
+func newSettingsHarnessWith(t *testing.T, tab string, h int, serve func(w http.ResponseWriter, r *http.Request) bool) *settingsHarness {
+	t.Helper()
 	prev := i18n.Language()
 	i18n.SetLanguage("en")
 	t.Cleanup(func() { i18n.SetLanguage(prev) })
@@ -36,6 +43,9 @@ func newSettingsHarness(t *testing.T, tab string, h int) *settingsHarness {
 	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "ui-prefs.json"))
 	sh := &settingsHarness{ch: make(chan func(), 256)}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if serve != nil && serve(w, r) {
+			return
+		}
 		if r.Method == http.MethodPut && r.URL.Path == "/api/settings" {
 			var body map[string]any
 			_ = json.NewDecoder(r.Body).Decode(&body)
@@ -220,8 +230,8 @@ func TestSettingsSidebarGroups(t *testing.T) {
 	sh := newSettingsHarness(t, "general", 2400)
 	sh.frames(20)
 	// Closed at first: the sections people use often, then More.
-	sh.inOrder(t, "General", "Chat", "Speech", "Providers", "MCP Servers", "Channels", "Remote Access", "About", "More")
-	for _, folded := range []string{"AI", "Prompts", "Text-to-Speech", "Computer", "Activity Recorder", "Connect", "People", "System", "Git", "Network", "Usage"} {
+	sh.inOrder(t, "General", "Chat", "Voice", "Providers", "MCP Servers", "Channels", "Remote Access", "About", "More")
+	for _, folded := range []string{"AI", "Prompts", "Computer", "Activity Recorder", "Connect", "People", "System", "Git", "Network", "Usage"} {
 		if sh.navHas(folded) {
 			t.Errorf("%q in the sidebar while More is closed", folded)
 		}
@@ -237,7 +247,7 @@ func TestSettingsSidebarGroups(t *testing.T) {
 			}
 		}
 	}
-	sh.inOrder(t, "About", "More", "AI", "Prompts", "Text-to-Speech", "Computer", firstComputer, "Connect", "People", "System", "Git", "Network", "Usage")
+	sh.inOrder(t, "About", "More", "AI", "Prompts", "Computer", firstComputer, "Connect", "People", "System", "Git", "Network", "Usage")
 	if !artPrefBool(settingsFoldPref, false) {
 		t.Error("More's click was not kept")
 	}

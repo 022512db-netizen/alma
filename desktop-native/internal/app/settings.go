@@ -111,8 +111,8 @@ var settingsTabs = []settingsTab{
 	{"plugins", "settings.plugins.title", "Plugins", snPuzzle},
 	{"hooks", "settings.hooks.title", "Hooks", snWebhook},
 	{"cron", "settings.cron.title", "Scheduled Tasks", snClock}, // ux25_cron.go
-	{"whisper", "settings.whisper.title", "Speech", snMic},
-	{"tts", "", "Text-to-Speech", snVolume2},
+	// Voice: speech input and Read Aloud on one page (X: @gpt666666).
+	{"whisper", "settings.whisper.title", "Voice", snMic},
 	{"people", "", "People", snUsers},
 	{"websearch", "settings.webSearch.title", "Web Search", snSearch},
 	{"chromeRelay", "", "Chrome Relay", snMonitorSmartphone},
@@ -161,8 +161,7 @@ var settingsSearchKeywords = map[string]string{
 	"plugins":           "plugin extension install update 插件 扩展 更新",
 	"hooks":             "hook event 钩子 事件",
 	"cron":              "cron schedule automation timer 定时 计划 任务 自动化",
-	"speech":            "speech voice input whisper dictation 语音 输入 听写",
-	"text-to-speech":    "tts read aloud voice output 朗读 语音合成",
+	"speech":            "speech voice input whisper dictation tts text to speech read aloud voice output 语音 输入 听写 朗读 语音合成",
 	"people":            "people contact person 联系人 人物",
 	"web-search":        "web search engine 搜索 网络搜索",
 	"chrome-relay":      "chrome relay browser extension 浏览器 中继",
@@ -207,6 +206,12 @@ func (a *App) showSettings(tab, anchor string) {
 		}
 		tab = t
 		go a.rcLoadSettings() // read again each time: the host may have changed them
+	}
+	if tab == "tts" { // Read Aloud is a group of the Voice page now
+		tab = "whisper"
+		if anchor == "" {
+			anchor = "settings-tts-provider"
+		}
 	}
 	if tab != "" {
 		a.settingsTab = tab
@@ -263,6 +268,7 @@ func (a *App) openSettingsWindow() {
 		w.OnClosed(func() {
 			a.update(func() {
 				a.tcEndHover()
+				a.a2LeaveWindow()
 				a.sw = settingsWindow{}
 				a.settingsOpen = false
 			})
@@ -279,6 +285,7 @@ func (a *App) closeSettings() {
 	}
 	a.saveSettings()
 	a.settingsOpen = false
+	a.a2LeaveWindow()
 	a.sw = settingsWindow{}
 }
 

@@ -3031,7 +3031,7 @@
             "autoReadRepliesDesc": "アシスタントの返信完了時に読み上げます。",
             "readNotifications": "通知を読み上げ",
             "readNotificationsDesc": "バックグラウンド通知の到着時に読み上げます。",
-            "voices": "音声",
+            "voices": "ボイス",
             "starting": "開始中…",
             "preparingVoice": "初回使用のため音声を準備中…",
             "downloadOf": "{{downloaded}} / {{total}}",
@@ -3069,7 +3069,10 @@
             "readAloud": "読み上げ",
             "tryVoice": "試聴",
             "testConnection": "接続テスト",
-            "connected": "接続しました"
+            "connected": "接続しました",
+            "testRecognition": "認識テスト",
+            "test": "テスト",
+            "heardNothing": "接続しましたが、何も認識されませんでした"
         },
         "chatUi": {
             "enableStreamingSoundEffects": "ストリーミング効果音を有効化",

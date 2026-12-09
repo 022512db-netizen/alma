@@ -36,6 +36,22 @@ type a2State struct {
 // a2Enter holds each section's re-entry hook, by tab id.
 var a2Enter = map[string]func(a *App){}
 
+// a2Leave holds each section's unmount hook, by tab id: run when the
+// window goes to another section, or closes (a2LeaveWindow).
+var a2Leave = map[string]func(a *App){}
+
+// a2LeaveWindow runs the shown section's a2Leave as the window closes.
+func (a *App) a2LeaveWindow() {
+	st, ok := a.sw.pages["a2"].(*a2State)
+	if !ok || st.entered == "" {
+		return
+	}
+	if fn := a2Leave[st.entered]; fn != nil {
+		fn(a)
+	}
+	st.entered = ""
+}
+
 func (a *App) a2St() *a2State { return pageState[a2State](&a.sw, "a2") }
 
 // a2PageEnter runs from settingsTabContent each frame: until the settings
@@ -49,6 +65,9 @@ func (a *App) a2PageEnter(c *ui.Context, p *theme.Palette, tab string) bool {
 	}
 	st := a.a2St()
 	if st.entered != tab {
+		if fn := a2Leave[st.entered]; st.entered != "" && fn != nil {
+			fn(a)
+		}
 		if st.entered == "" {
 			a.sbFetchPluginUpdates() // usePluginUpdates mounts with the window
 		}
@@ -251,7 +270,7 @@ func init() {
 	for from, to := range map[string]string{
 		"projects": "workspace", "image-generation": "imageGen", "token-savings": "rtkSavings",
 		"activity-recorder": "activity", "mcp-servers": "mcp", "speech": "whisper",
-		"text-to-speech": "tts", "web-search": "websearch", "chrome-relay": "chromeRelay",
+		"web-search": "websearch", "chrome-relay": "chromeRelay",
 		"remote-access": "mobileRelay", "user-interface": "ui", "color-scheme": "themeConfig",
 	} {
 		if kw, ok := settingsSearchKeywords[from]; ok {

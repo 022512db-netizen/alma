@@ -159,7 +159,10 @@ export async function transcribeCloud(audio: Buffer, opts: TranscribeOptions, de
     return { text: out.text, language: primaryLanguage(out.language) };
 }
 
-export type SpeechTestResult = { ok: true } | { ok: false; error: string };
+export type SpeechTestResult = { ok: true; text?: string } | { ok: false; error: string };
+
+/** A recording to test recognition with: what the provider hears instead of silence. */
+export type SpeechTestSample = { audio: Buffer; mimeType?: string; language?: string | null };
 
 /**
  * Settings' Test connection for speech input: half a second of silence
@@ -168,7 +171,12 @@ export type SpeechTestResult = { ok: true } | { ok: false; error: string };
  * error. A Doubao refusal names the service its key must have opened,
  * which differs from the streaming one the phones use (Discord: Kong).
  */
-export async function testSpeechInput(provider: unknown, config: SpeechProviderSettings | undefined, deps: SpeechDeps = {}): Promise<SpeechTestResult> {
+/**
+ * testSpeechInput sends half a second of silence through the provider with
+ * the keys as typed, or, given a sample, the sample, answering what was
+ * heard (Settings → Voice's Test recognition).
+ */
+export async function testSpeechInput(provider: unknown, config: SpeechProviderSettings | undefined, deps: SpeechDeps = {}, sample?: SpeechTestSample): Promise<SpeechTestResult> {
     const saved = await settingsOf(deps);
     const id = isSpeechProviderId(provider) ? provider : saved?.whisper?.provider;
     if (!isSpeechProviderId(id)) return { ok: false, error: 'No speech provider is picked' };
@@ -179,6 +187,10 @@ export async function testSpeechInput(provider: unknown, config: SpeechProviderS
     };
     if (!sttProviderFrom(settings)) return { ok: false, error: 'No API key' };
     try {
+        if (sample) {
+            const out = await transcribeCloud(sample.audio, { mimeType: sample.mimeType ?? 'audio/wav', fileName: 'test.wav', language: sample.language ?? null }, { ...deps, settings: () => settings });
+            return { ok: true, text: out?.text ?? '' };
+        }
         await transcribeCloud(pcm16ToWav(Buffer.alloc(16000), 16000), { mimeType: 'audio/wav', fileName: 'test.wav', language: null }, { ...deps, settings: () => settings });
         return { ok: true };
     } catch (e) {

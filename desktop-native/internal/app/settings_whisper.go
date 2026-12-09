@@ -1,8 +1,11 @@
 package app
 
 import (
+	_ "embed"
+	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -12,10 +15,13 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
-// WhisperSettings.tsx as grouped rows: the enable switch and, while on,
-// the model and language, then the Available Models group, whose rows
-// download, show progress and delete the local Whisper models.
-// GET /api/whisper/models is polled every 1s.
+// The Voice page: Speech Input (WhisperSettings.tsx) and Read Aloud
+// (settings_tts.go) as two groups of one page, each with its own fold
+// under it (X: @gpt666666: the two were split apart, Text-to-Speech under
+// More). Speech Input is the enable switch and, while on, the provider,
+// the model and language and a recognition test, then the Available
+// Models fold, whose rows download, show progress and delete the local
+// Whisper models. GET /api/whisper/models is polled every 1s.
 
 func init() {
 	settingsPages["whisper"] = (*App).settingsWhisper
@@ -63,13 +69,22 @@ type whisperState struct {
 	// poll from before it must not put the row back to Download (or an
 	// old failure).
 	pending map[string]bool
-	// The cloud provider's Test connection: running, and what it answered.
+	// Test Recognition: running, and what was heard, or why not.
 	testBusy bool
+	testFor  string // the provider tested: another's answer is not shown
 	testOK   bool
+	testText string
 	testMsg  string
 }
 
 func (a *App) settingsWhisper(c *ui.Context, p *theme.Palette) {
+	sgStack(c, func() {
+		a.whisperSections(c, p)
+		a.ttsSections(c, p)
+	})
+}
+
+func (a *App) whisperSections(c *ui.Context, p *theme.Palette) {
 	s := &a.sw
 	st := pageState[whisperState](s, "whisper")
 	T := i18n.T
@@ -110,7 +125,7 @@ func (a *App) settingsWhisper(c *ui.Context, p *theme.Palette) {
 	if model == "" {
 		model = "base"
 	}
-	sgStack(c, func() {
+	{
 		sGroup(c.Key("whisper"), p, T("settings.groups.recognition", "Speech Input"), func() {
 			s.toggleRow(c, p, "settings-whisper-enabled", "whisper.enabled", T("settings.whisper.enableWhisper", "Enable Speech Input"),
 				T("settings.whisper.enableWhisperDesc", ""), false)
@@ -136,6 +151,9 @@ func (a *App) settingsWhisper(c *ui.Context, p *theme.Palette) {
 				}
 			} else {
 				s.whisperModelRow(c, p, downloaded, model)
+				if len(downloaded) > 0 {
+					a.speechInputTestRow(c, p, st, speechProvider{id: "local"})
+				}
 			}
 			lang := s.str("whisper.language")
 			if lang == "" {
@@ -158,7 +176,13 @@ func (a *App) settingsWhisper(c *ui.Context, p *theme.Palette) {
 			}
 			return
 		}
-		sGroup(c.Key("whisper-models"), p, T("settings.whisper.availableModels", "Available Models"), func() {
+		// The model list folds away once there is a model to pick; it
+		// opens by itself while there is none, or a download is going.
+		open := st.poll.done && len(downloaded) == 0
+		for _, ws := range st.statuses {
+			open = open || ws.downloading || ws.err != ""
+		}
+		sFold(c.Key("whisper-models"), p, "whisper-models", T("settings.whisper.availableModels", "Available Models"), nil, open, func() {
 			if !st.poll.done {
 				ui.Row(c).Justify(ui.Center).AlignItems(ui.Center).Padding(sgEmptyPadY, 0).Children(func() {
 					g5Spinner(c, 19.5, g5Gray400)
@@ -169,7 +193,7 @@ func (a *App) settingsWhisper(c *ui.Context, p *theme.Palette) {
 				a.whisperRow(c.Key(w.id), p, st, w, model)
 			}
 		})
-	})
+	}
 }
 
 // whisperModelRow is the Active Model row: the downloaded models to pick
@@ -371,49 +395,102 @@ func whisperETA(sec float64) string {
 	return fmt.Sprintf("%dh %dm", int(sec/3600), int(math.Round(math.Mod(sec, 3600)/60)))
 }
 
-// speechInputTestRow sends half a second of silence through the cloud
-// provider with the keys as typed (POST /api/speech/test) and shows what
-// it answered: a key that only fails at the first dictation is found here
-// (Discord: Kong).
+// speechTestClip is the clip Test Recognition transcribes: a few
+// seconds of Mandarin (speech_assets/NOTICE), 16 kHz mono WAV, as a
+// dictation is sent.
+//
+//go:embed speech_assets/test-zh.wav
+var speechTestClip []byte
+
+const speechTestLang = "zh"
+
+// speechInputTestRow is Test Recognition: a known clip through the
+// provider picked, with the keys as typed (POST /api/speech/test), or
+// through the on-device Whisper model picked, and what it heard, or why
+// it could not (X: @gpt666666: the button said Try the Voice, and sent
+// only silence). A key that only fails at the first dictation is found
+// here (Discord: Kong).
 func (a *App) speechInputTestRow(c *ui.Context, p *theme.Palette, st *whisperState, sp speechProvider) {
 	T := i18n.T
 	s := &a.sw
 	a2Mark(c, p, "settings-whisper-test", sRowOf(c.Key("speech-test"), p, sRowSpec{
-		title: T("settings.speechProviders.testConnection", "Test Connection"),
+		title: T("settings.speechProviders.testRecognition", "Test Recognition"),
 		control: func() {
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				switch {
-				case st.testBusy:
-				case st.testOK:
-					ui.Text(c, T("settings.speechProviders.connected", "Connected")).FontSize(12).TextColor(chEmerald)
-				case st.testMsg != "":
-					ui.Column(c).MaxWidth(320).Children(func() {
-						ui.Text(c, st.testMsg).FontSize(12).TextColor(p.Destructive)
-					})
-				}
-				if g5Button(c.Key("test"), p, g5Btn{v: g5Outline, sm: true, spin: st.testBusy}, T("settings.readAloud.test", "Test")).Clicked() && !st.testBusy {
-					client := a.client
-					if client == nil {
-						return
-					}
-					prefix := "speechProviders." + sp.id + "."
-					config := map[string]any{}
-					for _, k := range []string{"apiKey", "appId", "region", "sttModel"} {
-						if v := strings.TrimSpace(s.str(prefix + k)); v != "" {
-							config[k] = v
-						}
-					}
-					st.testBusy, st.testOK, st.testMsg = true, false, ""
-					go func() {
-						ok, msg, err := client.SpeechTest(a.ctx, sp.id, config)
-						a.update(func() {
-							st.testBusy, st.testOK, st.testMsg = false, ok, msg
-							if err != nil {
-								st.testMsg = err.Error()
-							}
-						})
-					}()
-				}
-			})
+			btn := g5Btn{v: g5Outline, sm: true, disabled: st.testBusy}
+			if st.testBusy {
+				btn.icon, btn.spin, btn.iconSize, btn.iconGap = siTtsLoaderCircle, true, 9.75, 3.25
+			}
+			if g5Button(c.Key("test"), p, btn, T("settings.speechProviders.test", "Test")).Clicked() && !st.testBusy {
+				a.speechTestRun(s, st, sp)
+			}
+		},
+		below: func() {
+			switch {
+			case st.testBusy || st.testFor != sp.id:
+			case st.testMsg != "":
+				ui.Text(c, st.testMsg).FontSize(textXs).LineHeight(lhXs).TextColor(p.Destructive).TextAlign(ui.Start)
+			case st.testOK && st.testText == "":
+				ui.Text(c, T("settings.speechProviders.heardNothing", "Connected, but nothing was recognized")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).TextAlign(ui.Start)
+			case st.testOK:
+				ui.Text(c, "“"+st.testText+"”").FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).TextAlign(ui.Start)
+			}
 		}}))
+}
+
+// speechTestRun starts Test Recognition; the answer lands in st.
+func (a *App) speechTestRun(s *settingsWindow, st *whisperState, sp speechProvider) {
+	client := a.client
+	if client == nil {
+		return
+	}
+	st.testBusy, st.testFor, st.testOK, st.testText, st.testMsg = true, sp.id, false, "", ""
+	done := func(text string, err error) {
+		a.update(func() {
+			st.testBusy, st.testOK, st.testText, st.testMsg = false, err == nil, text, ""
+			if err != nil {
+				st.testMsg = err.Error()
+			}
+		})
+	}
+	if sp.id == "local" {
+		model := s.str("whisper.model")
+		if model == "" {
+			model = "base"
+		}
+		// The dictation's helper (speech.go), so the model stays loaded
+		// for the next dictation.
+		if a.sp.tr == nil {
+			a.sp.tr = spNewTranscriber(a.ctx)
+		}
+		tr := a.sp.tr
+		go func() {
+			status, err := client.SpeechStatus(a.ctx)
+			if err == nil && !slices.Contains(status.DownloadedModels, model) {
+				err = errors.New(i18n.T("speech.modelNotDownloaded", "Speech model not downloaded. Go to Settings > Speech to download."))
+			}
+			if err == nil {
+				err = tr.Init(spModelPath(status.ModelsDir, model))
+			}
+			text := ""
+			if err == nil {
+				text, err = tr.Transcribe(speechTestClip, speechTestLang)
+			}
+			done(strings.TrimSpace(text), err)
+		}()
+		return
+	}
+	prefix := "speechProviders." + sp.id + "."
+	config := map[string]any{}
+	for _, k := range []string{"apiKey", "appId", "region", "sttModel"} {
+		if v := strings.TrimSpace(s.str(prefix + k)); v != "" {
+			config[k] = v
+		}
+	}
+	go func() {
+		ok, text, msg, err := client.SpeechTest(a.ctx, sp.id, config, speechTestClip, speechTestLang)
+		if err == nil && !ok {
+			err = errors.New(msg)
+		}
+		done(strings.TrimSpace(text), err)
+	}()
 }
