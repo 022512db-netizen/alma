@@ -22,6 +22,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/markdown"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/herdr"
@@ -236,6 +237,16 @@ type outPanelSt struct {
 	sel    string // the picked file's path; "" is the newest
 	scroll ui.ScrollState
 
+	// The file open in full (out_view.go); "" is the list.
+	view       string
+	viewKind   int
+	viewLine   int
+	viewScroll ui.ScrollState
+	md         markdown.Options
+	mdSet      bool
+	mdDark     bool
+	mdBg       ui.Color
+
 	// What was read last, and the signature of the calls it came from.
 	memo  outMemo
 	links outLinkMemo
@@ -256,6 +267,13 @@ type outOps struct {
 // choice, over the outputs picked.
 func (a *App) outPanel(c *ui.Context, p *theme.Palette, st *outPanelSt, files []outFile, tasks []outTask, ops outOps) {
 	t := outPicked(st, tasks)
+	if st.view != "" && t == nil && !outHasAbs(files, st.view) {
+		st.view = "" // another chat's, or gone from this one
+	}
+	if st.view != "" {
+		a.outViewer(c, p, st, ops) // out_view.go
+		return
+	}
 	ui.Column(c.Key("out-panel")).Grow(1).FillWidth().FillHeight().MinHeight(0).Padding(9.75, 9.75, 0, 9.75).Gap(9.75).Children(func() {
 		ui.Row(c.Key("head")).FillWidth().Height(25.25).Shrink(0).AlignItems(ui.Center).Gap(6.5).Children(func() {
 			ui.Text(c, i18n.T("outputs.title", "Outputs")).Grow(1).Shrink(1).MinWidth(0).Padding(0, 0, 0, 6.5).
@@ -421,7 +439,7 @@ func (a *App) outFiles(c *ui.Context, p *theme.Palette, st *outPanelSt, files []
 			sel = i
 		}
 	}
-	a.outPreview(c, p, files[sel], ops)
+	a.outPreview(c, p, st, files[sel], ops)
 	now := time.Now()
 	ui.Scroll(c.Key("out-files")).Grow(1).FillWidth().MinHeight(0).TrackScroll(&st.scroll).Children(func() {
 		ui.Column(c).FillWidth().Padding(0, 0, 9.75, 0).Children(func() {
@@ -654,9 +672,10 @@ func (a *App) outTextHead(abs string) string {
 	return *h
 }
 
-func (a *App) outPreview(c *ui.Context, p *theme.Palette, f outFile, ops outOps) {
+func (a *App) outPreview(c *ui.Context, p *theme.Palette, st *outPanelSt, f outFile, ops outOps) {
 	name := filepath.Base(f.rel)
 	_, kind := outKind(name)
+	view := f.abs != "" && outViewKind(name) != outViewNone // opens in full here (out_view.go)
 	card := ui.Column(c.Key("out-card")).FillWidth().Shrink(0).Radius(12).Border(1, p.Border.Alpha(.8)).Clip()
 	card.Background(p.Background)
 	card.Children(func() {
@@ -706,7 +725,20 @@ func (a *App) outPreview(c *ui.Context, p *theme.Palette, f outFile, ops outOps)
 						ops.attach(f)
 					}
 				}
-				if f.abs != "" {
+				if view {
+					if outButton(c.Key("view"), p, i18n.T("artifactsUi.preview", "Preview"), ops.attach == nil).Clicked() {
+						a.outViewOpen(st, f)
+					}
+				}
+				if f.abs != "" && view {
+					b := ghostIcon{w: 28, radius: 8, icon: 13, fg: p.MutedForeground, hoverFg: p.Foreground}.build(c.Key("open"), p, artFICode, i18n.T("herdr.chat.openInEditor", "Open in editor"))
+					if b.Clicked() {
+						edID, _ := a.edFavorite()
+						if err := edOpenAt(edID, f.abs, f.line, 0); err != nil {
+							a.showError(err.Error())
+						}
+					}
+				} else if f.abs != "" {
 					if outButton(c.Key("open"), p, i18n.T("herdr.chat.openInEditor", "Open in editor"), false).Clicked() {
 						edID, _ := a.edFavorite()
 						if err := edOpenAt(edID, f.abs, f.line, 0); err != nil {
