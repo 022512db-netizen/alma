@@ -1985,6 +1985,10 @@ struct AgentScreenView: View {
     var focusInput = false
     /// The pane's size in cells, for the screen's menu in the page's header.
     var paneSize: Binding<AgentScreenMenu.PaneSize?> = .constant(nil)
+    /// The page stands beside the navigation bar down the window's right
+    /// edge (iPhone Duo), as the page's own RailProbe has it: the keyboard
+    /// button goes in the bar's column.
+    var rail = false
     @AppStorage("agents.screen.layout") private var widthMode: TerminalWidthMode = .reflow
     @AppStorage(TerminalTextSize.defaultsKey) private var fontSize: Double = Double(TerminalTextSize.standard)
     /// The Terminal colour scheme from Settings; the Mac's themes it may
@@ -2276,6 +2280,12 @@ struct AgentScreenView: View {
             }
         }
         .overlay(alignment: .bottomTrailing) {
+            // The page knows it stands by the rail; the probe only says
+            // where the rail's buttons are. Gated on the probe alone, a
+            // reading taken mid-transition (the screen blurs in, scaled,
+            // when switched to from the chat) said "no rail" and the button
+            // stayed over the terminal's last lines on the phone.
+            let mid = rail ? (railMid ?? RailMidProbe.standardMid) : nil
             if !keyboardUp {
                 Button {
                     Haptics.selection()
@@ -2285,7 +2295,7 @@ struct AgentScreenView: View {
                         .font(.body.weight(.medium))
                         .foregroundStyle(Theme.Text.primary)
                         // On the rail, the size of the rail's own buttons.
-                        .frame(width: railMid != nil ? 48 : 44, height: railMid != nil ? 48 : 44)
+                        .frame(width: mid != nil ? 48 : 44, height: mid != nil ? 48 : 44)
                         // Not the touch-tracking glass: it can take a
                         // tap for itself and leave the button unpressed.
                         .floatingChrome(Circle(), interactive: false)
@@ -2295,14 +2305,14 @@ struct AgentScreenView: View {
                 // left of the rail, over the screen's last lines, and the
                 // button stood alone there. It goes in the rail's column,
                 // under the rail's own buttons.
-                .padding(.trailing, railMid.map { max(0, $0 - 24) } ?? Theme.Spacing.gutter)
+                .padding(.trailing, mid.map { max(0, $0 - 24) } ?? Theme.Spacing.gutter)
                 .padding(.bottom, 8)
-                .ignoresSafeArea(.container, edges: railMid != nil ? .trailing : [])
+                .ignoresSafeArea(.container, edges: mid != nil ? .trailing : [])
                 .accessibilityLabel("Show keyboard")
                 .transition(.scale(scale: 0.9).combined(with: .opacity))
             }
         }
-        .background(RailMidProbe(mid: $railMid))
+        .background(RailMidProbe(mid: $railMid, keyboardUp: keyboardUp))
         .animation(Motion.snappy, value: keyboardUp)
         .background {
             PaneKeyField(text: $line, focused: $keyboardUp, ctrlArmed: ctrlArmed || ctrlLocked,
@@ -2601,9 +2611,17 @@ struct PaneKeyField: UIViewRepresentable {
 /// window's right edge. Measured off the buttons themselves: the system
 /// sets them left of the middle of the safe area it leaves (48 pt in from
 /// the edge of an 84 pt column), so a button centred in that safe area
-/// stood off them. Nil while the bar lies along the top.
+/// stood off them. Nil while the bar lies along the top. Whether this
+/// page stands beside the rail is the page's RailProbe's to say.
 private struct RailMidProbe: UIViewRepresentable {
     @Binding var mid: CGFloat?
+    /// Measured again each time the keyboard goes up or down: the button
+    /// shows as it goes down, so its place is read then, the page settled.
+    let keyboardUp: Bool
+
+    /// The system's buttons' middle in an 84 pt column, before the probe
+    /// has found them.
+    static let standardMid: CGFloat = 48
 
     func makeUIView(context: Context) -> Probe {
         let view = Probe()
@@ -2614,10 +2632,17 @@ private struct RailMidProbe: UIViewRepresentable {
 
     func updateUIView(_ view: Probe, context: Context) {
         view.report = { value in if mid != value { mid = value } }
+        if view.keyboardUp != keyboardUp {
+            view.keyboardUp = keyboardUp
+            view.check()
+            // The keyboard's own animation moves the page under it.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak view] in view?.check() }
+        }
     }
 
     final class Probe: UIView {
         var report: (CGFloat?) -> Void = { _ in }
+        var keyboardUp: Bool?
 
         override func didMoveToWindow() {
             super.didMoveToWindow(); check()
@@ -2628,15 +2653,15 @@ private struct RailMidProbe: UIViewRepresentable {
         override func layoutSubviews() { super.layoutSubviews(); check() }
         override func safeAreaInsetsDidChange() { super.safeAreaInsetsDidChange(); check() }
 
-        private func check() {
+        func check() {
             guard let window else { return }
             var value: CGFloat?
-            let page = convert(bounds, to: window)
             let insets = window.safeAreaInsets
             let edge = window.bounds.width
-            // The rail: a safe area down the right and none on the left, and
-            // this page running up to it (RailProbe).
-            if insets.right > 40, insets.left < 1, page.maxX >= edge - insets.right - 1 {
+            // The rail: a safe area down the right and none on the left.
+            // Not this page's frame: mid-transition it is scaled short of
+            // the rail, and that reading stuck (RailProbe owns that call).
+            if insets.right > 40, insets.left < 1 {
                 var mids: [CGFloat] = []
                 func walk(_ view: UIView) {
                     guard !view.isHidden, view.alpha > 0.01 else { return }

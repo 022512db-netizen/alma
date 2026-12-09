@@ -131,7 +131,7 @@ struct AgentPaneView: View {
                         // computer instead, where its sign-ins and its
                         // localhost are, in a sheet to drive it from here.
                         .environment(\.openOnComputer, { openOnComputer($0) })
-                case .screen: AgentScreenView(agents: agents, pane: pane, focusInput: mode == .screen, paneSize: $screenPaneSize).id(pane.id).transition(.blurReplace)
+                case .screen: AgentScreenView(agents: agents, pane: pane, focusInput: mode == .screen, paneSize: $screenPaneSize, rail: rail).id(pane.id).transition(.blurReplace)
                 }
             }
             .background(Theme.Surface.background.ignoresSafeArea())
