@@ -139,7 +139,7 @@ import {
     syncAgentSkills,
     type HerdrAgentAlert,
 } from './herdr';
-import { agentSkillsOn, herdrEnabledOn } from './herdr/send-skill';
+import { agentSkillsOn, herdrEnabledOn, recapsOn as herdrRecapsOn } from './herdr/send-skill';
 import { RECAP_SYSTEM as HERDR_RECAP_SYSTEM } from './herdr/recap';
 import { cronDueSoon, selfUpdater, startSelfUpdater } from './headless/self-update';
 import { BoardService } from './board/board';
@@ -9443,6 +9443,7 @@ export class APIServer {
             agentSkills: () => agentSkillsOn(parseStoredSettings(databaseService.getSettings())),
             // Settings → General → Use Herdr: off, Herdr Core is not started with Alma.
             herdrEnabled: () => herdrEnabledOn(parseStoredSettings(databaseService.getSettings())),
+            recapsOn: () => herdrRecapsOn(parseStoredSettings(databaseService.getSettings())),
             // The session's name is its first ask; a notification is named after the latest turn.
             summarizeTurn: async turn => {
                 const toolModelResult = await getEffectiveToolModel();

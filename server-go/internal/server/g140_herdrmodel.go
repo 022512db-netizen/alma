@@ -31,6 +31,9 @@ const (
 // herdrToolModel is the runtime's SummarizeTurn and WriteRecap, unless the
 // options bring their own.
 func (s *Server) herdrToolModel(o *herdr.RuntimeOptions) {
+	if o.RecapsOn == nil {
+		o.RecapsOn = func() bool { return storedSettingOn(context.Background(), s.DB(), herdr.RecapsOn) }
+	}
 	if o.SummarizeTurn != nil && o.WriteRecap != nil {
 		return
 	}

@@ -34,7 +34,7 @@ export interface HerdrRecap {
     after: string;
 }
 
-export type RecapSkip = 'busy' | 'recent' | 'nothing_new' | 'native' | 'no_model' | 'failed' | 'no_transcript';
+export type RecapSkip = 'busy' | 'recent' | 'nothing_new' | 'native' | 'no_model' | 'failed' | 'no_transcript' | 'off';
 
 /** How long an agent has to have been quiet before its chat gets a recap. */
 export const RECAP_AWAY_MS = 5 * 60_000;

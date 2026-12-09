@@ -88,6 +88,9 @@ type RuntimeOptions struct {
 	// WriteRecap is options.writeRecap, the tool model writing a chat's
 	// recap (nil: none, and no recap is written).
 	WriteRecap RecapWriter
+	// RecapsOn is options.recapsOn, Settings → General's recap switch
+	// (nil: on); off, a chat's recaps are none and none is written.
+	RecapsOn func() bool
 	// Setup is Herdr Core's setup, which a move into it installs or starts
 	// (nil: the real one where there is Herdr Core and no Session).
 	Setup MigrationSetup

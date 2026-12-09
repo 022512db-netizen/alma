@@ -204,7 +204,9 @@ func TestRecapRoute(t *testing.T) {
 	clock := newFakeClock()
 	timers := &runtimeTimers{}
 	var asked []string
+	recapsOff := false
 	r := NewRuntime(RuntimeOptions{
+		RecapsOn:        func() bool { return !recapsOff },
 		DataDir:         dir,
 		Old:             snapsClient(snap),
 		NoCore:          true,
@@ -253,6 +255,15 @@ func TestRecapRoute(t *testing.T) {
 	if got := routetest.Obj(t, reg, "GET", "/api/herdr/recap?pane=w1:p2", "", 200); !strings.Contains(string(jsonx.Marshal(got)), `"message":"no chat transcript for this pane"`) {
 		t.Fatal(got)
 	}
+	// Settings → General's recap switch off: none shown, none written (Discord: Ian).
+	recapsOff = true
+	off := `{"session_id":"` + rtSession + `","recaps":[],"made":false,"reason":"off"}`
+	wantJSON(t, routetest.Obj(t, reg, "GET", "/api/herdr/recap?pane=w1:p1", "", 200), off)
+	wantJSON(t, routetest.Obj(t, reg, "POST", "/api/herdr/recap", `{"pane_id":"w1:p1"}`, 200), off)
+	if len(asked) != 1 {
+		t.Fatal("off, the model was asked:", asked)
+	}
+	recapsOff = false
 	r.Recaps.Save()
 	if b, _ := os.ReadFile(filepath.Join(dir, "recaps.json")); !strings.Contains(string(b), `"`+rtSession+`":[{"id":"`+id+`"`) {
 		t.Fatal(string(b))
@@ -266,6 +277,7 @@ func TestRecapRoute(t *testing.T) {
 		"res.json({ error: { code: 'read_failed', message: err instanceof Error ? err.message : String(err) } });",
 		"this.recaps = new HerdrRecaps(options.writeRecap ?? null, path.join(options.dataDir, 'recaps.json'));",
 		"const items = found.transcript.readBefore(-1, RECAP_TAIL_ITEMS).items;",
+		"if (this.options.recapsOn && !this.options.recapsOn()) return { session_id: session, recaps: [], made: false, reason: 'off' };",
 		"return pane ? pane.agent_status || 'unknown' : null;",
 	} {
 		if !strings.Contains(src, line) {

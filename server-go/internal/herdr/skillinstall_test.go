@@ -364,3 +364,27 @@ func TestEnabled(t *testing.T) {
 		t.Error("nil (no row): off")
 	}
 }
+
+// send-skill.ts recapsOn: Settings → General → chat recaps, on unless
+// general.herdrRecaps is false (Discord: Ian).
+func TestRecapsOn(t *testing.T) {
+	for in, want := range map[string]bool{
+		`{}`:                                  true,
+		`{"general":{"herdrRecaps":true}}`:    true,
+		`{"general":{"herdrRecaps":false}}`:   false,
+		`{"general":{"herdrRecaps":"false"}}`: true,
+		`{"general":null}`:                    true,
+	} {
+		v, err := jsonx.Parse([]byte(in))
+		if err != nil {
+			t.Fatal(err)
+		}
+		o, _ := jsonx.AsObject(v)
+		if got := RecapsOn(o); got != want {
+			t.Errorf("%s: %v, want %v", in, got, want)
+		}
+	}
+	if !RecapsOn(nil) {
+		t.Error("nil (no row): off")
+	}
+}

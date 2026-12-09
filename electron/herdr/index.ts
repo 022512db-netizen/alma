@@ -412,6 +412,8 @@ export interface HerdrOptions {
     summarizeTurn?: TurnSummarizer;
     /** Writes a chat's recap for when the user comes back to it (the tool model; recap.ts); without it there are none. */
     writeRecap?: RecapWriter;
+    /** Settings → General → "Recap a chat when you come back to it" (general.herdrRecaps, recapsOn); off, none are written or shown. */
+    recapsOn?: () => boolean;
     /**
      * The conversation that follows the tasks this one hands to herdr until
      * they are really over (the personal agent's main conversation, for its
@@ -1504,6 +1506,7 @@ export class HerdrService {
         if ('error' in found) return { error: found.error };
         const branch = found.transcript.agyBranch();
         const session = branch ? `${found.sessionId}~${branch}` : found.sessionId;
+        if (this.options.recapsOn && !this.options.recapsOn()) return { session_id: session, recaps: [], made: false, reason: 'off' };
         if (!write) return { session_id: session, recaps: this.recaps.of(session) };
         let lastActivity = 0;
         try {

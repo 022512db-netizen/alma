@@ -539,3 +539,19 @@ const LegionSkill = "---\n" +
 	"When the user asks for a legion or a squad and has none for this project,\n" +
 	"`alma legion init` makes one; show them the squad (`alma legion status`)\n" +
 	"before deploying it.\n"
+
+// RecapsOn is send-skill.ts recapsOn: Settings → General → "Recap a chat
+// when you come back to it" is on unless general.herdrRecaps is false.
+// Off, no recap is written or shown (Discord: Ian).
+func RecapsOn(settings *jsonx.Object) bool {
+	if settings == nil {
+		return true
+	}
+	gv, _ := settings.Get("general")
+	g, ok := jsonx.AsObject(gv)
+	if !ok {
+		return true
+	}
+	v, _ := g.Get("herdrRecaps")
+	return v != false
+}

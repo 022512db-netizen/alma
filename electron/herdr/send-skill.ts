@@ -108,6 +108,12 @@ export function herdrEnabledOn(settings: unknown): boolean {
     return general?.herdrEnabled !== false;
 }
 
+/** Settings → General → "Recap a chat when you come back to it" (general.herdrRecaps), on unless turned off (Discord: Ian). */
+export function recapsOn(settings: unknown): boolean {
+    const general = (settings as { general?: { herdrRecaps?: unknown } } | null | undefined)?.general;
+    return general?.herdrRecaps !== false;
+}
+
 /** Settings → General → "Install Alma's skills for coding agents" (general.installAgentSkills), on unless turned off. */
 export function agentSkillsOn(settings: unknown): boolean {
     const general = (settings as { general?: { installAgentSkills?: unknown } } | null | undefined)?.general;

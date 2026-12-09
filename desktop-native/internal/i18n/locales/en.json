@@ -1380,6 +1380,7 @@
             "keepAwake": "Keep the computer awake while agents work",
             "herdrSkipPermissions": "Start Claude Code and Codex without permission prompts",
             "installAgentSkills": "Install Alma's skills for coding agents",
+            "herdrRecaps": "Recap an agent chat when you come back to it",
             "herdrEnabled": "Use Herdr",
             "use": {
                 "title": "Use",

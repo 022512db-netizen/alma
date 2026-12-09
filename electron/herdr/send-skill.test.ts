@@ -2,7 +2,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { describe, expect, it } from 'vitest';
-import { agentSkillDirs, agentSkillsOn, herdrEnabledOn, installSendSkill, removeManagedSkill, SEND_SKILL, SEND_SKILL_NAME } from './send-skill';
+import { agentSkillDirs, agentSkillsOn, herdrEnabledOn, installSendSkill, recapsOn, removeManagedSkill, SEND_SKILL, SEND_SKILL_NAME } from './send-skill';
 
 describe('send skill', () => {
     const home = () => fs.mkdtempSync(path.join(os.tmpdir(), 'send-skill-'));
@@ -44,6 +44,13 @@ describe('send skill', () => {
         expect(herdrEnabledOn(undefined)).toBe(true);
         expect(herdrEnabledOn({ general: { herdrEnabled: true } })).toBe(true);
         expect(herdrEnabledOn({ general: { herdrEnabled: false } })).toBe(false);
+    });
+
+    it('chat recaps are on unless Settings → General turned them off (Discord: Ian)', () => {
+        expect(recapsOn({})).toBe(true);
+        expect(recapsOn(undefined)).toBe(true);
+        expect(recapsOn({ general: { herdrRecaps: true } })).toBe(true);
+        expect(recapsOn({ general: { herdrRecaps: false } })).toBe(false);
     });
 
     it("turned off, takes away the copies Alma wrote and leaves the user's own", () => {

@@ -87,6 +87,9 @@ func (a *App) settingsGeneral(c *ui.Context, p *theme.Palette) {
 			if s.on("general.herdrEnabled") {
 				s.toggleRow(c, p, "settings-general-herdr-skip-perms", "general.herdrSkipPermissions",
 					T("settings.general.herdrSkipPermissions", "Start Claude Code and Codex without permission prompts"), "", false)
+				// electron/herdr/recap.ts: the tool model's few lines when you come back to an idle agent chat (Discord: Ian).
+				s.toggleRow(c, p, "settings-general-herdr-recaps", "general.herdrRecaps",
+					T("settings.general.herdrRecaps", "Recap an agent chat when you come back to it"), "", false)
 			}
 			// electron/herdr/send-skill.ts: alma-send-file and alma-swarm in the agents' skills folders; off takes Alma's copies away.
 			s.toggleRow(c, p, "settings-general-agent-skills", "general.installAgentSkills",
