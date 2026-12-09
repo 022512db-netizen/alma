@@ -11,6 +11,7 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import { getErrorMessage, TypeValidationError } from '@ai-sdk/provider';
 import { safeParseJSON } from '@ai-sdk/provider-utils';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -59,6 +60,21 @@ const SERVERS = [
                 },
             },
             { name: 'ping', inputSchema: { type: 'object' } },
+            {
+                name: 'shapes',
+                inputSchema: {
+                    type: 'object',
+                    properties: {
+                        one: { type: 'string', enum: ['only'] },
+                        n: { type: 'number' },
+                        rows: { type: 'array', items: { type: 'object', properties: { id: { type: 'integer' }, tag: { type: 'string' } }, required: ['id'] } },
+                        grid: { type: 'array', items: { type: 'array', items: { type: 'boolean' } } },
+                        deep: { type: 'object', properties: { inner: { type: 'object', properties: { x: { type: 'null' } }, required: ['x'] } }, required: ['inner'] },
+                        rec: { type: 'object' },
+                    },
+                    required: ['one', 'n'],
+                },
+            },
             { name: 'num keys', description: 'keys', inputSchema: { type: 'object', properties: { a: { type: 'number' }, '2': { type: 'string' } }, required: ['2'] } },
         ],
         resources: [],
@@ -107,6 +123,49 @@ const CASES: Array<[string, string]> = [
     ['mcp_read_resource', '{"uri":"x://a"}'],
     ['mcp_list_resources', '{}'],
     ['mcp_list_resources', '{"server_name":3}'],
+    // G165: the issues zod reports for refused inputs (cause, Go's mcp_issues.go)
+    ['Files Hub/search', '{}'],
+    ['Files Hub/search', '{"query":null,"anything":1,"limit":"3","mode":3,"tags":[1,"a",null],"filters":{"since":"x","flag":1},"meta":1,"nil":false,"rows":{}}'],
+    ['Files Hub/search', '{"query":"q","anything":1,"limit":-9007199254740993}'],
+    ['Files Hub/search', '{"query":"q","anything":1,"limit":1e300}'],
+    ['Files Hub/search', '{"query":"q","anything":1,"limit":-1.5}'],
+    ['Files Hub/search', '{"query":"q","anything":1,"filters":[]}'],
+    ['Files Hub/search', '{"query":"q","anything":1,"filters":"x"}'],
+    ['Files Hub/search', '{"query":"q","anything":1,"tags":null}'],
+    ['Files Hub/search', '{"query":"q","anything":1,"mode":null}'],
+    ['Files Hub/search', '{"query":"q","anything":1,"meta":true}'],
+    ['Files Hub/search', '{"query":"q","anything":1,"meta":0}'],
+    ['Files Hub/search', '{"query":"q","anything":1,"meta":{"length":2}}'],
+    ['Files Hub/search', '{"query":"q","anything":1,"rows":"ab"}'],
+    ['Files Hub/search', 'true'],
+    ['Files Hub/search', '3'],
+    ['Files Hub/ping', '[]'],
+    ['Files Hub/ping', '"x"'],
+    ['Files Hub/ping', 'null'],
+    ['Files Hub/num keys', '{}'],
+    ['Files Hub/num keys', '{"2":1,"a":"b"}'],
+    ['Files Hub/shapes', '{}'],
+    ['Files Hub/shapes', '{"one":"only","n":1}'],
+    ['Files Hub/shapes', '{"one":"two","n":"1"}'],
+    ['Files Hub/shapes', '{"one":null,"n":null}'],
+    ['Files Hub/shapes', '{"one":"only","n":1,"rows":[{},{"id":1.5,"tag":2},{"id":"1"},null,[],{"id":9007199254740992}]}'],
+    ['Files Hub/shapes', '{"one":"only","n":1,"grid":[[true,1],"x",[null],[]]}'],
+    ['Files Hub/shapes', '{"one":"only","n":1,"deep":{}}'],
+    ['Files Hub/shapes', '{"one":"only","n":1,"deep":{"inner":{}}}'],
+    ['Files Hub/shapes', '{"one":"only","n":1,"deep":{"inner":{"x":0}}}'],
+    ['Files Hub/shapes', '{"one":"only","n":1,"deep":{"inner":null}}'],
+    ['Files Hub/shapes', '{"one":"only","n":1,"deep":[]}'],
+    ['Files Hub/shapes', '{"one":"only","n":1,"rec":[]}'],
+    ['Files Hub/shapes', '{"one":"only","n":1,"rec":"s"}'],
+    ['Files Hub/shapes', '{"one":"only","n":1,"rec":null}'],
+    ['Files Hub/shapes', '{"one":"only","n":1,"rows":{"length":1}}'],
+    ['Files Hub/shapes', '{"one":"only","n":1e400}'],
+    ['Files Hub/shapes', '{"one":"only","n":-1e400}'],
+    ['web/fetch', '{}'],
+    ['web/fetch', '{"url":["a"]}'],
+    ['mcp_read_resource', '{}'],
+    ['mcp_read_resource', '{"server_name":1,"uri":2}'],
+    ['mcp_list_resources', '[]'],
 ];
 
 describe('MCP tools of a Go-composed turn', () => {
@@ -122,7 +181,9 @@ describe('MCP tools of a Go-composed turn', () => {
             const at = ref.indexOf('/');
             const name = at < 0 ? ref : buildMCPToolId(ref.slice(0, at), ref.slice(at + 1));
             const r = await safeParseJSON({ text: input, schema: (tools as any)[name].inputSchema });
-            cases.push(r.success ? { tool: name, input, ok: true, out: JSON.stringify(r.value) } : { tool: name, input, ok: false });
+            if (r.success) cases.push({ tool: name, input, ok: true, out: JSON.stringify(r.value) });
+            else if (TypeValidationError.isInstance(r.error)) cases.push({ tool: name, input, ok: false, cause: getErrorMessage(r.error.cause) });
+            else cases.push({ tool: name, input, ok: false });
         }
         servers.clear();
         const got = JSON.stringify({ servers: SERVERS, defs, prices, cases }, null, 2) + '\n';

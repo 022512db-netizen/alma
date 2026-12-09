@@ -2520,6 +2520,10 @@ func (t *turn) tool(def nodebridge.TurnTool) *ai.Tool {
 			if out, ok := mcpZod.parse(v); ok {
 				return out, nil
 			}
+			// G166: zod's error text, written in Go where it is sure of it.
+			if cause, ok := mcpZod.issues(v); ok {
+				return nil, &provider.RenderedError{Message: cause, Rendered: cause}
+			}
 		}
 		return t.validate(name, v)
 	}}

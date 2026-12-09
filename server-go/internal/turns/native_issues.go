@@ -187,6 +187,21 @@ func (l *nvIssues) numberChecks(f nvField, path []any, n float64) {
 	}
 }
 
+// intChecks is .int()'s check of a finite number: false when it aborts.
+func (l *nvIssues) intChecks(path []any, n float64) bool {
+	if n != math.Trunc(n) {
+		l.addMsg(false, path, "Invalid input: expected int, received number", "expected", "int", "format", "safeint", "code", "invalid_type")
+		return false
+	}
+	const note = "Integers must be within the safe integer range."
+	if n > nvMaxSafe {
+		l.addMsg(true, path, "Too big: expected int to be <="+strconv.Itoa(nvMaxSafe), "code", "too_big", "maximum", float64(nvMaxSafe), "note", note, "origin", "int", "inclusive", true)
+	} else if n < -nvMaxSafe {
+		l.addMsg(true, path, "Too small: expected int to be >=-"+strconv.Itoa(nvMaxSafe), "code", "too_small", "minimum", float64(-nvMaxSafe), "note", note, "origin", "int", "inclusive", true)
+	}
+	return true
+}
+
 // field adds the issues of one present value (undefined for a missing one).
 func (l *nvIssues) field(f nvField, path []any, x any) {
 	if x == nil && f.nullable {
@@ -214,15 +229,8 @@ func (l *nvIssues) field(f nvField, path []any, x any) {
 			l.unsure = true
 			return
 		}
-		if n != math.Trunc(n) {
-			l.addMsg(false, path, "Invalid input: expected int, received number", "expected", "int", "format", "safeint", "code", "invalid_type")
+		if !l.intChecks(path, n) {
 			return
-		}
-		const note = "Integers must be within the safe integer range."
-		if n > nvMaxSafe {
-			l.addMsg(true, path, "Too big: expected int to be <="+strconv.Itoa(nvMaxSafe), "code", "too_big", "maximum", float64(nvMaxSafe), "note", note, "origin", "int", "inclusive", true)
-		} else if n < -nvMaxSafe {
-			l.addMsg(true, path, "Too small: expected int to be >=-"+strconv.Itoa(nvMaxSafe), "code", "too_small", "minimum", float64(-nvMaxSafe), "note", note, "origin", "int", "inclusive", true)
 		}
 		l.numberChecks(f, path, n)
 	case nvNumber:
@@ -373,8 +381,13 @@ func nativeIssues(kind string, v any) (string, bool) {
 	if len(l.list) == 0 {
 		return "", false
 	}
-	issues := make([]any, len(l.list))
-	for i, x := range l.list {
+	return renderIssues(l.list)
+}
+
+// renderIssues is getErrorMessage of a ZodError: JSON.stringify(issues, null, 2).
+func renderIssues(list []nvIssue) (string, bool) {
+	issues := make([]any, len(list))
+	for i, x := range list {
 		issues[i] = x.o
 	}
 	raw, err := jsjson.Marshal(issues)

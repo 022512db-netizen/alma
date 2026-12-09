@@ -72,6 +72,75 @@
           }
         },
         {
+          "name": "shapes",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "one": {
+                "type": "string",
+                "enum": [
+                  "only"
+                ]
+              },
+              "n": {
+                "type": "number"
+              },
+              "rows": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "integer"
+                    },
+                    "tag": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id"
+                  ]
+                }
+              },
+              "grid": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "boolean"
+                  }
+                }
+              },
+              "deep": {
+                "type": "object",
+                "properties": {
+                  "inner": {
+                    "type": "object",
+                    "properties": {
+                      "x": {
+                        "type": "null"
+                      }
+                    },
+                    "required": [
+                      "x"
+                    ]
+                  }
+                },
+                "required": [
+                  "inner"
+                ]
+              },
+              "rec": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "one",
+              "n"
+            ]
+          }
+        },
+        {
           "name": "num keys",
           "description": "keys",
           "inputSchema": {
@@ -214,6 +283,94 @@
       }
     },
     {
+      "name": "files-hub__shapes",
+      "type": "function",
+      "description": "Tool from MCP server: Files Hub",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "one": {
+            "type": "string",
+            "enum": [
+              "only"
+            ]
+          },
+          "n": {
+            "type": "number"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "tag": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "grid": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "boolean"
+              }
+            }
+          },
+          "deep": {
+            "type": "object",
+            "properties": {
+              "inner": {
+                "type": "object",
+                "properties": {
+                  "x": {
+                    "type": "null"
+                  }
+                },
+                "required": [
+                  "x"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "inner"
+            ],
+            "additionalProperties": false
+          },
+          "rec": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": false,
+            "required": []
+          }
+        },
+        "required": [
+          "one",
+          "n"
+        ],
+        "additionalProperties": false
+      },
+      "mcp": {
+        "server": "Files Hub",
+        "tool": "shapes",
+        "safetyMode": "compact"
+      }
+    },
+    {
       "name": "files-hub__num_keys",
       "type": "function",
       "description": "keys",
@@ -325,6 +482,11 @@
       0
     ],
     [
+      "files-hub__shapes",
+      886,
+      0
+    ],
+    [
       "files-hub__num_keys",
       248,
       0
@@ -361,12 +523,14 @@
     {
       "tool": "files-hub__search",
       "input": "{\"query\":1,\"anything\":1}",
-      "ok": false
+      "ok": false,
+      "cause": "[\n  {\n    \"expected\": \"string\",\n    \"code\": \"invalid_type\",\n    \"path\": [\n      \"query\"\n    ],\n    \"message\": \"Invalid input: expected string, received number\"\n  }\n]"
     },
     {
       "tool": "files-hub__search",
       "input": "{\"anything\":1}",
-      "ok": false
+      "ok": false,
+      "cause": "[\n  {\n    \"expected\": \"string\",\n    \"code\": \"invalid_type\",\n    \"path\": [\n      \"query\"\n    ],\n    \"message\": \"Invalid input: expected string, received undefined\"\n  }\n]"
     },
     {
       "tool": "files-hub__search",
@@ -377,7 +541,8 @@
     {
       "tool": "files-hub__search",
       "input": "{\"query\":\"q\",\"anything\":1,\"limit\":1.5}",
-      "ok": false
+      "ok": false,
+      "cause": "[\n  {\n    \"expected\": \"int\",\n    \"format\": \"safeint\",\n    \"code\": \"invalid_type\",\n    \"path\": [\n      \"limit\"\n    ],\n    \"message\": \"Invalid input: expected int, received number\"\n  }\n]"
     },
     {
       "tool": "files-hub__search",
@@ -388,7 +553,8 @@
     {
       "tool": "files-hub__search",
       "input": "{\"query\":\"q\",\"anything\":1,\"limit\":9007199254740992}",
-      "ok": false
+      "ok": false,
+      "cause": "[\n  {\n    \"code\": \"too_big\",\n    \"maximum\": 9007199254740991,\n    \"note\": \"Integers must be within the safe integer range.\",\n    \"origin\": \"int\",\n    \"inclusive\": true,\n    \"path\": [\n      \"limit\"\n    ],\n    \"message\": \"Too big: expected int to be <=9007199254740991\"\n  }\n]"
     },
     {
       "tool": "files-hub__search",
@@ -399,47 +565,56 @@
     {
       "tool": "files-hub__search",
       "input": "{\"query\":\"q\",\"anything\":1,\"limit\":1e400}",
-      "ok": false
+      "ok": false,
+      "cause": "[\n  {\n    \"expected\": \"number\",\n    \"code\": \"invalid_type\",\n    \"received\": \"Infinity\",\n    \"path\": [\n      \"limit\"\n    ],\n    \"message\": \"Invalid input: expected number, received number\"\n  }\n]"
     },
     {
       "tool": "files-hub__search",
       "input": "{\"query\":\"q\",\"anything\":1,\"mode\":\"slow\"}",
-      "ok": false
+      "ok": false,
+      "cause": "[\n  {\n    \"code\": \"invalid_value\",\n    \"values\": [\n      \"fast\",\n      \"deep\"\n    ],\n    \"path\": [\n      \"mode\"\n    ],\n    \"message\": \"Invalid option: expected one of \\\"fast\\\"|\\\"deep\\\"\"\n  }\n]"
     },
     {
       "tool": "files-hub__search",
       "input": "{\"query\":\"q\",\"anything\":1,\"tags\":[1]}",
-      "ok": false
+      "ok": false,
+      "cause": "[\n  {\n    \"expected\": \"string\",\n    \"code\": \"invalid_type\",\n    \"path\": [\n      \"tags\",\n      0\n    ],\n    \"message\": \"Invalid input: expected string, received number\"\n  }\n]"
     },
     {
       "tool": "files-hub__search",
       "input": "{\"query\":\"q\",\"anything\":1,\"tags\":\"a\"}",
-      "ok": false
+      "ok": false,
+      "cause": "[\n  {\n    \"expected\": \"array\",\n    \"code\": \"invalid_type\",\n    \"path\": [\n      \"tags\"\n    ],\n    \"message\": \"Invalid input: expected array, received string\"\n  }\n]"
     },
     {
       "tool": "files-hub__search",
       "input": "{\"query\":\"q\",\"anything\":1,\"filters\":{}}",
-      "ok": false
+      "ok": false,
+      "cause": "[\n  {\n    \"expected\": \"number\",\n    \"code\": \"invalid_type\",\n    \"path\": [\n      \"filters\",\n      \"since\"\n    ],\n    \"message\": \"Invalid input: expected number, received undefined\"\n  }\n]"
     },
     {
       "tool": "files-hub__search",
       "input": "{\"query\":\"q\",\"anything\":1,\"filters\":null}",
-      "ok": false
+      "ok": false,
+      "cause": "[\n  {\n    \"expected\": \"object\",\n    \"code\": \"invalid_type\",\n    \"path\": [\n      \"filters\"\n    ],\n    \"message\": \"Invalid input: expected object, received null\"\n  }\n]"
     },
     {
       "tool": "files-hub__search",
       "input": "{\"query\":\"q\",\"anything\":1,\"meta\":\"x\"}",
-      "ok": false
+      "ok": false,
+      "cause": "[\n  {\n    \"expected\": \"record\",\n    \"code\": \"invalid_type\",\n    \"path\": [\n      \"meta\"\n    ],\n    \"message\": \"Invalid input: expected record, received string\"\n  }\n]"
     },
     {
       "tool": "files-hub__search",
       "input": "{\"query\":\"q\",\"anything\":1,\"meta\":[]}",
-      "ok": false
+      "ok": false,
+      "cause": "[\n  {\n    \"expected\": \"record\",\n    \"code\": \"invalid_type\",\n    \"path\": [\n      \"meta\"\n    ],\n    \"message\": \"Invalid input: expected record, received array\"\n  }\n]"
     },
     {
       "tool": "files-hub__search",
       "input": "{\"query\":\"q\",\"anything\":1,\"meta\":null}",
-      "ok": false
+      "ok": false,
+      "cause": "[\n  {\n    \"expected\": \"record\",\n    \"code\": \"invalid_type\",\n    \"path\": [\n      \"meta\"\n    ],\n    \"message\": \"Invalid input: expected record, received null\"\n  }\n]"
     },
     {
       "tool": "files-hub__search",
@@ -449,22 +624,26 @@
     {
       "tool": "files-hub__search",
       "input": "{\"query\":\"q\",\"anything\":1,\"nil\":0}",
-      "ok": false
+      "ok": false,
+      "cause": "[\n  {\n    \"expected\": \"null\",\n    \"code\": \"invalid_type\",\n    \"path\": [\n      \"nil\"\n    ],\n    \"message\": \"Invalid input: expected null, received number\"\n  }\n]"
     },
     {
       "tool": "files-hub__search",
       "input": "[]",
-      "ok": false
+      "ok": false,
+      "cause": "[\n  {\n    \"expected\": \"object\",\n    \"code\": \"invalid_type\",\n    \"path\": [],\n    \"message\": \"Invalid input: expected object, received array\"\n  }\n]"
     },
     {
       "tool": "files-hub__search",
       "input": "\"s\"",
-      "ok": false
+      "ok": false,
+      "cause": "[\n  {\n    \"expected\": \"object\",\n    \"code\": \"invalid_type\",\n    \"path\": [],\n    \"message\": \"Invalid input: expected object, received string\"\n  }\n]"
     },
     {
       "tool": "files-hub__search",
       "input": "null",
-      "ok": false
+      "ok": false,
+      "cause": "[\n  {\n    \"expected\": \"object\",\n    \"code\": \"invalid_type\",\n    \"path\": [],\n    \"message\": \"Invalid input: expected object, received null\"\n  }\n]"
     },
     {
       "tool": "files-hub__ping",
@@ -487,7 +666,8 @@
     {
       "tool": "files-hub__num_keys",
       "input": "{\"a\":\"1\",\"2\":\"x\"}",
-      "ok": false
+      "ok": false,
+      "cause": "[\n  {\n    \"expected\": \"number\",\n    \"code\": \"invalid_type\",\n    \"path\": [\n      \"a\"\n    ],\n    \"message\": \"Invalid input: expected number, received string\"\n  }\n]"
     },
     {
       "tool": "web__fetch",
@@ -504,7 +684,8 @@
     {
       "tool": "mcp_read_resource",
       "input": "{\"uri\":\"x://a\"}",
-      "ok": false
+      "ok": false,
+      "cause": "[\n  {\n    \"expected\": \"string\",\n    \"code\": \"invalid_type\",\n    \"path\": [\n      \"server_name\"\n    ],\n    \"message\": \"Invalid input: expected string, received undefined\"\n  }\n]"
     },
     {
       "tool": "mcp_list_resources",
@@ -515,7 +696,260 @@
     {
       "tool": "mcp_list_resources",
       "input": "{\"server_name\":3}",
-      "ok": false
+      "ok": false,
+      "cause": "[\n  {\n    \"expected\": \"string\",\n    \"code\": \"invalid_type\",\n    \"path\": [\n      \"server_name\"\n    ],\n    \"message\": \"Invalid input: expected string, received number\"\n  }\n]"
+    },
+    {
+      "tool": "files-hub__search",
+      "input": "{}",
+      "ok": false,
+      "cause": "[\n  {\n    \"expected\": \"string\",\n    \"code\": \"invalid_type\",\n    \"path\": [\n      \"query\"\n    ],\n    \"message\": \"Invalid input: expected string, received undefined\"\n  }\n]"
+    },
+    {
+      "tool": "files-hub__search",
+      "input": "{\"query\":null,\"anything\":1,\"limit\":\"3\",\"mode\":3,\"tags\":[1,\"a\",null],\"filters\":{\"since\":\"x\",\"flag\":1},\"meta\":1,\"nil\":false,\"rows\":{}}",
+      "ok": false,
+      "cause": "[\n  {\n    \"expected\": \"string\",\n    \"code\": \"invalid_type\",\n    \"path\": [\n      \"query\"\n    ],\n    \"message\": \"Invalid input: expected string, received null\"\n  },\n  {\n    \"expected\": \"number\",\n    \"code\": \"invalid_type\",\n    \"path\": [\n      \"limit\"\n    ],\n    \"message\": \"Invalid input: expected number, received string\"\n  },\n  {\n    \"code\": \"invalid_value\",\n    \"values\": [\n      \"fast\",\n      \"deep\"\n    ],\n    \"path\": [\n      \"mode\"\n    ],\n    \"message\": \"Invalid option: expected one of \\\"fast\\\"|\\\"deep\\\"\"\n  },\n  {\n    \"expected\": \"string\",\n    \"code\": \"invalid_type\",\n    \"path\": [\n      \"tags\",\n      0\n    ],\n    \"message\": \"Invalid input: expected string, received number\"\n  },\n  {\n    \"expected\": \"string\",\n    \"code\": \"invalid_type\",\n    \"path\": [\n      \"tags\",\n      2\n    ],\n    \"message\": \"Invalid input: expected string, received null\"\n  },\n  {\n    \"expected\": \"number\",\n    \"code\": \"invalid_type\",\n    \"path\": [\n      \"filters\",\n      \"since\"\n    ],\n    \"message\": \"Invalid input: expected number, received string\"\n  },\n  {\n    \"expected\": \"boolean\",\n    \"code\": \"invalid_type\",\n    \"path\": [\n      \"filters\",\n      \"flag\"\n    ],\n    \"message\": \"Invalid input: expected boolean, received number\"\n  },\n  {\n    \"expected\": \"record\",\n    \"code\": \"invalid_type\",\n    \"path\": [\n      \"meta\"\n    ],\n    \"message\": \"Invalid input: expected record, received number\"\n  },\n  {\n    \"expected\": \"null\",\n    \"code\": \"invalid_type\",\n    \"path\": [\n      \"nil\"\n    ],\n    \"message\": \"Invalid input: expected null, received boolean\"\n  },\n  {\n    \"expected\": \"array\",\n    \"code\": \"invalid_type\",\n    \"path\": [\n      \"rows\"\n    ],\n    \"message\": \"Invalid input: expected array, received object\"\n  }\n]"
+    },
+    {
+      "tool": "files-hub__search",
+      "input": "{\"query\":\"q\",\"anything\":1,\"limit\":-9007199254740993}",
+      "ok": false,
+      "cause": "[\n  {\n    \"code\": \"too_small\",\n    \"minimum\": -9007199254740991,\n    \"note\": \"Integers must be within the safe integer range.\",\n    \"origin\": \"int\",\n    \"inclusive\": true,\n    \"path\": [\n      \"limit\"\n    ],\n    \"message\": \"Too small: expected int to be >=-9007199254740991\"\n  }\n]"
+    },
+    {
+      "tool": "files-hub__search",
+      "input": "{\"query\":\"q\",\"anything\":1,\"limit\":1e300}",
+      "ok": false,
+      "cause": "[\n  {\n    \"code\": \"too_big\",\n    \"maximum\": 9007199254740991,\n    \"note\": \"Integers must be within the safe integer range.\",\n    \"origin\": \"int\",\n    \"inclusive\": true,\n    \"path\": [\n      \"limit\"\n    ],\n    \"message\": \"Too big: expected int to be <=9007199254740991\"\n  }\n]"
+    },
+    {
+      "tool": "files-hub__search",
+      "input": "{\"query\":\"q\",\"anything\":1,\"limit\":-1.5}",
+      "ok": false,
+      "cause": "[\n  {\n    \"expected\": \"int\",\n    \"format\": \"safeint\",\n    \"code\": \"invalid_type\",\n    \"path\": [\n      \"limit\"\n    ],\n    \"message\": \"Invalid input: expected int, received number\"\n  }\n]"
+    },
+    {
+      "tool": "files-hub__search",
+      "input": "{\"query\":\"q\",\"anything\":1,\"filters\":[]}",
+      "ok": false,
+      "cause": "[\n  {\n    \"expected\": \"object\",\n    \"code\": \"invalid_type\",\n    \"path\": [\n      \"filters\"\n    ],\n    \"message\": \"Invalid input: expected object, received array\"\n  }\n]"
+    },
+    {
+      "tool": "files-hub__search",
+      "input": "{\"query\":\"q\",\"anything\":1,\"filters\":\"x\"}",
+      "ok": false,
+      "cause": "[\n  {\n    \"expected\": \"object\",\n    \"code\": \"invalid_type\",\n    \"path\": [\n      \"filters\"\n    ],\n    \"message\": \"Invalid input: expected object, received string\"\n  }\n]"
+    },
+    {
+      "tool": "files-hub__search",
+      "input": "{\"query\":\"q\",\"anything\":1,\"tags\":null}",
+      "ok": false,
+      "cause": "[\n  {\n    \"expected\": \"array\",\n    \"code\": \"invalid_type\",\n    \"path\": [\n      \"tags\"\n    ],\n    \"message\": \"Invalid input: expected array, received null\"\n  }\n]"
+    },
+    {
+      "tool": "files-hub__search",
+      "input": "{\"query\":\"q\",\"anything\":1,\"mode\":null}",
+      "ok": false,
+      "cause": "[\n  {\n    \"code\": \"invalid_value\",\n    \"values\": [\n      \"fast\",\n      \"deep\"\n    ],\n    \"path\": [\n      \"mode\"\n    ],\n    \"message\": \"Invalid option: expected one of \\\"fast\\\"|\\\"deep\\\"\"\n  }\n]"
+    },
+    {
+      "tool": "files-hub__search",
+      "input": "{\"query\":\"q\",\"anything\":1,\"meta\":true}",
+      "ok": false,
+      "cause": "[\n  {\n    \"expected\": \"record\",\n    \"code\": \"invalid_type\",\n    \"path\": [\n      \"meta\"\n    ],\n    \"message\": \"Invalid input: expected record, received boolean\"\n  }\n]"
+    },
+    {
+      "tool": "files-hub__search",
+      "input": "{\"query\":\"q\",\"anything\":1,\"meta\":0}",
+      "ok": false,
+      "cause": "[\n  {\n    \"expected\": \"record\",\n    \"code\": \"invalid_type\",\n    \"path\": [\n      \"meta\"\n    ],\n    \"message\": \"Invalid input: expected record, received number\"\n  }\n]"
+    },
+    {
+      "tool": "files-hub__search",
+      "input": "{\"query\":\"q\",\"anything\":1,\"meta\":{\"length\":2}}",
+      "ok": true,
+      "out": "{\"query\":\"q\",\"meta\":{\"length\":2},\"anything\":1}"
+    },
+    {
+      "tool": "files-hub__search",
+      "input": "{\"query\":\"q\",\"anything\":1,\"rows\":\"ab\"}",
+      "ok": false,
+      "cause": "[\n  {\n    \"expected\": \"array\",\n    \"code\": \"invalid_type\",\n    \"path\": [\n      \"rows\"\n    ],\n    \"message\": \"Invalid input: expected array, received string\"\n  }\n]"
+    },
+    {
+      "tool": "files-hub__search",
+      "input": "true",
+      "ok": false,
+      "cause": "[\n  {\n    \"expected\": \"object\",\n    \"code\": \"invalid_type\",\n    \"path\": [],\n    \"message\": \"Invalid input: expected object, received boolean\"\n  }\n]"
+    },
+    {
+      "tool": "files-hub__search",
+      "input": "3",
+      "ok": false,
+      "cause": "[\n  {\n    \"expected\": \"object\",\n    \"code\": \"invalid_type\",\n    \"path\": [],\n    \"message\": \"Invalid input: expected object, received number\"\n  }\n]"
+    },
+    {
+      "tool": "files-hub__ping",
+      "input": "[]",
+      "ok": false,
+      "cause": "[\n  {\n    \"expected\": \"object\",\n    \"code\": \"invalid_type\",\n    \"path\": [],\n    \"message\": \"Invalid input: expected object, received array\"\n  }\n]"
+    },
+    {
+      "tool": "files-hub__ping",
+      "input": "\"x\"",
+      "ok": false,
+      "cause": "[\n  {\n    \"expected\": \"object\",\n    \"code\": \"invalid_type\",\n    \"path\": [],\n    \"message\": \"Invalid input: expected object, received string\"\n  }\n]"
+    },
+    {
+      "tool": "files-hub__ping",
+      "input": "null",
+      "ok": false,
+      "cause": "[\n  {\n    \"expected\": \"object\",\n    \"code\": \"invalid_type\",\n    \"path\": [],\n    \"message\": \"Invalid input: expected object, received null\"\n  }\n]"
+    },
+    {
+      "tool": "files-hub__num_keys",
+      "input": "{}",
+      "ok": false,
+      "cause": "[\n  {\n    \"expected\": \"string\",\n    \"code\": \"invalid_type\",\n    \"path\": [\n      \"2\"\n    ],\n    \"message\": \"Invalid input: expected string, received undefined\"\n  }\n]"
+    },
+    {
+      "tool": "files-hub__num_keys",
+      "input": "{\"2\":1,\"a\":\"b\"}",
+      "ok": false,
+      "cause": "[\n  {\n    \"expected\": \"string\",\n    \"code\": \"invalid_type\",\n    \"path\": [\n      \"2\"\n    ],\n    \"message\": \"Invalid input: expected string, received number\"\n  },\n  {\n    \"expected\": \"number\",\n    \"code\": \"invalid_type\",\n    \"path\": [\n      \"a\"\n    ],\n    \"message\": \"Invalid input: expected number, received string\"\n  }\n]"
+    },
+    {
+      "tool": "files-hub__shapes",
+      "input": "{}",
+      "ok": false,
+      "cause": "[\n  {\n    \"code\": \"invalid_value\",\n    \"values\": [\n      \"only\"\n    ],\n    \"path\": [\n      \"one\"\n    ],\n    \"message\": \"Invalid input: expected \\\"only\\\"\"\n  },\n  {\n    \"expected\": \"number\",\n    \"code\": \"invalid_type\",\n    \"path\": [\n      \"n\"\n    ],\n    \"message\": \"Invalid input: expected number, received undefined\"\n  }\n]"
+    },
+    {
+      "tool": "files-hub__shapes",
+      "input": "{\"one\":\"only\",\"n\":1}",
+      "ok": true,
+      "out": "{\"one\":\"only\",\"n\":1}"
+    },
+    {
+      "tool": "files-hub__shapes",
+      "input": "{\"one\":\"two\",\"n\":\"1\"}",
+      "ok": false,
+      "cause": "[\n  {\n    \"code\": \"invalid_value\",\n    \"values\": [\n      \"only\"\n    ],\n    \"path\": [\n      \"one\"\n    ],\n    \"message\": \"Invalid input: expected \\\"only\\\"\"\n  },\n  {\n    \"expected\": \"number\",\n    \"code\": \"invalid_type\",\n    \"path\": [\n      \"n\"\n    ],\n    \"message\": \"Invalid input: expected number, received string\"\n  }\n]"
+    },
+    {
+      "tool": "files-hub__shapes",
+      "input": "{\"one\":null,\"n\":null}",
+      "ok": false,
+      "cause": "[\n  {\n    \"code\": \"invalid_value\",\n    \"values\": [\n      \"only\"\n    ],\n    \"path\": [\n      \"one\"\n    ],\n    \"message\": \"Invalid input: expected \\\"only\\\"\"\n  },\n  {\n    \"expected\": \"number\",\n    \"code\": \"invalid_type\",\n    \"path\": [\n      \"n\"\n    ],\n    \"message\": \"Invalid input: expected number, received null\"\n  }\n]"
+    },
+    {
+      "tool": "files-hub__shapes",
+      "input": "{\"one\":\"only\",\"n\":1,\"rows\":[{},{\"id\":1.5,\"tag\":2},{\"id\":\"1\"},null,[],{\"id\":9007199254740992}]}",
+      "ok": false,
+      "cause": "[\n  {\n    \"expected\": \"number\",\n    \"code\": \"invalid_type\",\n    \"path\": [\n      \"rows\",\n      0,\n      \"id\"\n    ],\n    \"message\": \"Invalid input: expected number, received undefined\"\n  },\n  {\n    \"expected\": \"int\",\n    \"format\": \"safeint\",\n    \"code\": \"invalid_type\",\n    \"path\": [\n      \"rows\",\n      1,\n      \"id\"\n    ],\n    \"message\": \"Invalid input: expected int, received number\"\n  },\n  {\n    \"expected\": \"string\",\n    \"code\": \"invalid_type\",\n    \"path\": [\n      \"rows\",\n      1,\n      \"tag\"\n    ],\n    \"message\": \"Invalid input: expected string, received number\"\n  },\n  {\n    \"expected\": \"number\",\n    \"code\": \"invalid_type\",\n    \"path\": [\n      \"rows\",\n      2,\n      \"id\"\n    ],\n    \"message\": \"Invalid input: expected number, received string\"\n  },\n  {\n    \"expected\": \"object\",\n    \"code\": \"invalid_type\",\n    \"path\": [\n      \"rows\",\n      3\n    ],\n    \"message\": \"Invalid input: expected object, received null\"\n  },\n  {\n    \"expected\": \"object\",\n    \"code\": \"invalid_type\",\n    \"path\": [\n      \"rows\",\n      4\n    ],\n    \"message\": \"Invalid input: expected object, received array\"\n  },\n  {\n    \"code\": \"too_big\",\n    \"maximum\": 9007199254740991,\n    \"note\": \"Integers must be within the safe integer range.\",\n    \"origin\": \"int\",\n    \"inclusive\": true,\n    \"path\": [\n      \"rows\",\n      5,\n      \"id\"\n    ],\n    \"message\": \"Too big: expected int to be <=9007199254740991\"\n  }\n]"
+    },
+    {
+      "tool": "files-hub__shapes",
+      "input": "{\"one\":\"only\",\"n\":1,\"grid\":[[true,1],\"x\",[null],[]]}",
+      "ok": false,
+      "cause": "[\n  {\n    \"expected\": \"boolean\",\n    \"code\": \"invalid_type\",\n    \"path\": [\n      \"grid\",\n      0,\n      1\n    ],\n    \"message\": \"Invalid input: expected boolean, received number\"\n  },\n  {\n    \"expected\": \"array\",\n    \"code\": \"invalid_type\",\n    \"path\": [\n      \"grid\",\n      1\n    ],\n    \"message\": \"Invalid input: expected array, received string\"\n  },\n  {\n    \"expected\": \"boolean\",\n    \"code\": \"invalid_type\",\n    \"path\": [\n      \"grid\",\n      2,\n      0\n    ],\n    \"message\": \"Invalid input: expected boolean, received null\"\n  }\n]"
+    },
+    {
+      "tool": "files-hub__shapes",
+      "input": "{\"one\":\"only\",\"n\":1,\"deep\":{}}",
+      "ok": false,
+      "cause": "[\n  {\n    \"expected\": \"object\",\n    \"code\": \"invalid_type\",\n    \"path\": [\n      \"deep\",\n      \"inner\"\n    ],\n    \"message\": \"Invalid input: expected object, received undefined\"\n  }\n]"
+    },
+    {
+      "tool": "files-hub__shapes",
+      "input": "{\"one\":\"only\",\"n\":1,\"deep\":{\"inner\":{}}}",
+      "ok": false,
+      "cause": "[\n  {\n    \"expected\": \"null\",\n    \"code\": \"invalid_type\",\n    \"path\": [\n      \"deep\",\n      \"inner\",\n      \"x\"\n    ],\n    \"message\": \"Invalid input: expected null, received undefined\"\n  }\n]"
+    },
+    {
+      "tool": "files-hub__shapes",
+      "input": "{\"one\":\"only\",\"n\":1,\"deep\":{\"inner\":{\"x\":0}}}",
+      "ok": false,
+      "cause": "[\n  {\n    \"expected\": \"null\",\n    \"code\": \"invalid_type\",\n    \"path\": [\n      \"deep\",\n      \"inner\",\n      \"x\"\n    ],\n    \"message\": \"Invalid input: expected null, received number\"\n  }\n]"
+    },
+    {
+      "tool": "files-hub__shapes",
+      "input": "{\"one\":\"only\",\"n\":1,\"deep\":{\"inner\":null}}",
+      "ok": false,
+      "cause": "[\n  {\n    \"expected\": \"object\",\n    \"code\": \"invalid_type\",\n    \"path\": [\n      \"deep\",\n      \"inner\"\n    ],\n    \"message\": \"Invalid input: expected object, received null\"\n  }\n]"
+    },
+    {
+      "tool": "files-hub__shapes",
+      "input": "{\"one\":\"only\",\"n\":1,\"deep\":[]}",
+      "ok": false,
+      "cause": "[\n  {\n    \"expected\": \"object\",\n    \"code\": \"invalid_type\",\n    \"path\": [\n      \"deep\"\n    ],\n    \"message\": \"Invalid input: expected object, received array\"\n  }\n]"
+    },
+    {
+      "tool": "files-hub__shapes",
+      "input": "{\"one\":\"only\",\"n\":1,\"rec\":[]}",
+      "ok": false,
+      "cause": "[\n  {\n    \"expected\": \"record\",\n    \"code\": \"invalid_type\",\n    \"path\": [\n      \"rec\"\n    ],\n    \"message\": \"Invalid input: expected record, received array\"\n  }\n]"
+    },
+    {
+      "tool": "files-hub__shapes",
+      "input": "{\"one\":\"only\",\"n\":1,\"rec\":\"s\"}",
+      "ok": false,
+      "cause": "[\n  {\n    \"expected\": \"record\",\n    \"code\": \"invalid_type\",\n    \"path\": [\n      \"rec\"\n    ],\n    \"message\": \"Invalid input: expected record, received string\"\n  }\n]"
+    },
+    {
+      "tool": "files-hub__shapes",
+      "input": "{\"one\":\"only\",\"n\":1,\"rec\":null}",
+      "ok": false,
+      "cause": "[\n  {\n    \"expected\": \"record\",\n    \"code\": \"invalid_type\",\n    \"path\": [\n      \"rec\"\n    ],\n    \"message\": \"Invalid input: expected record, received null\"\n  }\n]"
+    },
+    {
+      "tool": "files-hub__shapes",
+      "input": "{\"one\":\"only\",\"n\":1,\"rows\":{\"length\":1}}",
+      "ok": false,
+      "cause": "[\n  {\n    \"expected\": \"array\",\n    \"code\": \"invalid_type\",\n    \"path\": [\n      \"rows\"\n    ],\n    \"message\": \"Invalid input: expected array, received object\"\n  }\n]"
+    },
+    {
+      "tool": "files-hub__shapes",
+      "input": "{\"one\":\"only\",\"n\":1e400}",
+      "ok": false,
+      "cause": "[\n  {\n    \"expected\": \"number\",\n    \"code\": \"invalid_type\",\n    \"received\": \"Infinity\",\n    \"path\": [\n      \"n\"\n    ],\n    \"message\": \"Invalid input: expected number, received number\"\n  }\n]"
+    },
+    {
+      "tool": "files-hub__shapes",
+      "input": "{\"one\":\"only\",\"n\":-1e400}",
+      "ok": false,
+      "cause": "[\n  {\n    \"expected\": \"number\",\n    \"code\": \"invalid_type\",\n    \"received\": \"Infinity\",\n    \"path\": [\n      \"n\"\n    ],\n    \"message\": \"Invalid input: expected number, received number\"\n  }\n]"
+    },
+    {
+      "tool": "web__fetch",
+      "input": "{}",
+      "ok": false,
+      "cause": "[\n  {\n    \"expected\": \"string\",\n    \"code\": \"invalid_type\",\n    \"path\": [\n      \"url\"\n    ],\n    \"message\": \"Invalid input: expected string, received undefined\"\n  }\n]"
+    },
+    {
+      "tool": "web__fetch",
+      "input": "{\"url\":[\"a\"]}",
+      "ok": false,
+      "cause": "[\n  {\n    \"expected\": \"string\",\n    \"code\": \"invalid_type\",\n    \"path\": [\n      \"url\"\n    ],\n    \"message\": \"Invalid input: expected string, received array\"\n  }\n]"
+    },
+    {
+      "tool": "mcp_read_resource",
+      "input": "{}",
+      "ok": false,
+      "cause": "[\n  {\n    \"expected\": \"string\",\n    \"code\": \"invalid_type\",\n    \"path\": [\n      \"server_name\"\n    ],\n    \"message\": \"Invalid input: expected string, received undefined\"\n  },\n  {\n    \"expected\": \"string\",\n    \"code\": \"invalid_type\",\n    \"path\": [\n      \"uri\"\n    ],\n    \"message\": \"Invalid input: expected string, received undefined\"\n  }\n]"
+    },
+    {
+      "tool": "mcp_read_resource",
+      "input": "{\"server_name\":1,\"uri\":2}",
+      "ok": false,
+      "cause": "[\n  {\n    \"expected\": \"string\",\n    \"code\": \"invalid_type\",\n    \"path\": [\n      \"server_name\"\n    ],\n    \"message\": \"Invalid input: expected string, received number\"\n  },\n  {\n    \"expected\": \"string\",\n    \"code\": \"invalid_type\",\n    \"path\": [\n      \"uri\"\n    ],\n    \"message\": \"Invalid input: expected string, received number\"\n  }\n]"
+    },
+    {
+      "tool": "mcp_list_resources",
+      "input": "[]",
+      "ok": false,
+      "cause": "[\n  {\n    \"expected\": \"object\",\n    \"code\": \"invalid_type\",\n    \"path\": [],\n    \"message\": \"Invalid input: expected object, received array\"\n  }\n]"
     }
   ]
 }

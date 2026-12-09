@@ -24412,3 +24412,15 @@ server whose token was about to run out woke Node at launch
   Task handoff object, an object with a `length` key where a length check
   runs, a URL string with a colon that Go's fetch-URL reader refuses, and
   non-ASCII white space in Task's max_steps.
+
+## G166: zod's error text for an MCP tool's refused input, in Go
+
+- G165 for MCP tools. `zodNode.issues` (turns/mcp_issues.go) writes zod's
+  issues over the zod compileMCPSchema read back. It covers the type
+  issues (with zod's "record" for an untyped object), enum values, int
+  checks, nested object and array paths, and a non-finite number's
+  `received: "Infinity"`. It uses G165's issue builders and renderer.
+- electron/mcp-turn-defs.golden.test.ts records each refused input's cause
+  in server/testdata/g35_mcp.json. It also adds a `shapes` tool and 43
+  more probes, and TestG35MCPValidate checks the text word for word.
+- Left to Node: a record with a `__proto__` key.

@@ -12,7 +12,8 @@ import (
 // TestG35MCPValidate: for each input in testdata/g35_mcp.json (the AI SDK's
 // parse against getMCPToolSet's zod, electron/mcp-turn-defs.golden.test.ts),
 // Go's parse never accepts what zod rejects, and what it accepts comes out as
-// zod's output. It defers (to Node) only on a __proto__ key.
+// zod's output. It defers (to Node) only on a __proto__ key. A refused
+// input's error text (cause) is zod's word for word.
 func TestG35MCPValidate(t *testing.T) {
 	b, err := os.ReadFile("../server/testdata/g35_mcp.json")
 	if err != nil {
@@ -46,6 +47,17 @@ func TestG35MCPValidate(t *testing.T) {
 			t.Fatalf("%s %s: %v", name, input, err)
 		}
 		out, gok := z.parse(in)
+		// G166: a refused input's error text is zod's.
+		cause, issued := z.issues(in)
+		if want, has := o.Get("cause"); has {
+			if !issued {
+				t.Errorf("%s %s: Go left the error text to Node", name, input)
+			} else if cause != want {
+				t.Errorf("%s %s: error text\n got %s\nwant %s", name, input, cause, want)
+			}
+		} else if issued {
+			t.Errorf("%s %s: no zod issues, Go wrote %s", name, input, cause)
+		}
 		switch {
 		case !ok && gok:
 			t.Errorf("%s %s: zod rejects, Go accepts %s", name, input, jsjson.MarshalString(out))
