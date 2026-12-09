@@ -23578,3 +23578,14 @@ Next: the server gate that builds the Runtime with Node's herdr off (RuntimeHub 
 - The tests' runtime setup is now `routeRuntime(t, dir, home, snap, pause)`.
 
 Next: sysinfo, computers, workspace-icons; then rewind, search, recap, models, agents; then the server gate.
+
+## G120: sysinfo in Go (herdr)
+
+- New `internal/sysinfo` package, the Go version of electron/legion/sysinfo.ts. It reports cores, the 1-minute load divided by cores (clamped to 0–1; Windows always 0.3), memory used and total, and the toolchains on PATH. Toolchains are found with `sh -lc "command -v"`, or `where` on Windows, and kept for ten minutes.
+- Memory and load are read the way libuv reads them:
+  - macOS: `hw.memsize`, `vm.page_free_count` × page size, `vm.loadavg`;
+  - Linux: MemTotal and MemAvailable from /proc/meminfo, and /proc/loadavg;
+  - Windows: GlobalMemoryStatusEx.
+- GET /api/herdr/sysinfo is registered whenever `Service.SysInfo` is set. The server sets it now, with the label coming from `Health.Name` (macDisplayName), so this route is live in Go already, before the herdr gate.
+
+Next: workspace-icons (project-icon.ts: ranking, then decode/draw with x/image + an SVG rasterizer); then rewind, search, recap, models, agents; then the server gate.

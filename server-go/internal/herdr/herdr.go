@@ -29,6 +29,7 @@
 package herdr
 
 import (
+	"context"
 	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
@@ -89,6 +90,9 @@ type Service struct {
 	// SweepSleep is svc.sweepSleep, run after the sleep settings change
 	// (nil: none yet).
 	SweepSleep func()
+	// SysInfo is sysInfo(macDisplayName()), GET /api/herdr/sysinfo; nil
+	// leaves it to Node.
+	SysInfo func(ctx context.Context) any
 
 	mutes muteState
 	pins  pinState
@@ -127,6 +131,9 @@ func (s *Service) Register(r *router.Registry) {
 		r.Handle(http.MethodGet, "/api/herdr/files", Group, false, s.paneFiles)
 		r.Handle(http.MethodGet, "/api/herdr/files/content", Group, false, s.paneFileContent)
 		r.Handle(http.MethodGet, "/api/herdr/files/binary", Group, false, s.paneFileBinary)
+	}
+	if s.SysInfo != nil {
+		r.Handle(http.MethodGet, "/api/herdr/sysinfo", Group, false, s.sysInfo)
 	}
 	if s.Transcript != nil {
 		r.Handle(http.MethodGet, "/api/herdr/chat", Group, false, s.chatPage)
