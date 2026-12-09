@@ -1,0 +1,2187 @@
+{
+ "cases": [
+  {
+   "name": "empty",
+   "plan": {}
+  },
+  {
+   "name": "null",
+   "plan": null
+  },
+  {
+   "name": "no workspaces",
+   "plan": {
+    "panes": [
+     {
+      "pane_id": "p1",
+      "tab_id": "t1",
+      "workspace_id": "w1"
+     }
+    ]
+   }
+  },
+  {
+   "name": "lone bare shell",
+   "plan": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "1"
+     }
+    ],
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "workspace_id": "w1",
+      "label": "1",
+      "number": 1
+     }
+    ],
+    "panes": [
+     {
+      "pane_id": "p1",
+      "tab_id": "t1",
+      "workspace_id": "w1",
+      "cwd": "/home/u"
+     }
+    ]
+   }
+  },
+  {
+   "name": "lone shell in a named tab",
+   "plan": {
+    "workspaces": [
+     {
+      "workspace_id": "w1"
+     }
+    ],
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "workspace_id": "w1",
+      "label": "build",
+      "number": 1
+     }
+    ],
+    "panes": [
+     {
+      "pane_id": "p1",
+      "tab_id": "t1",
+      "workspace_id": "w1"
+     }
+    ]
+   }
+  },
+  {
+   "name": "lone shell, two tabs",
+   "plan": {
+    "workspaces": [
+     {
+      "workspace_id": "w1"
+     }
+    ],
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "workspace_id": "w1",
+      "label": "1",
+      "number": 1
+     },
+     {
+      "tab_id": "t2",
+      "workspace_id": "w1",
+      "label": "2",
+      "number": 2
+     }
+    ],
+    "panes": [
+     {
+      "pane_id": "p1",
+      "tab_id": "t1",
+      "workspace_id": "w1"
+     }
+    ]
+   }
+  },
+  {
+   "name": "lone agent",
+   "plan": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "proj"
+     }
+    ],
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "workspace_id": "w1"
+     }
+    ],
+    "panes": [
+     {
+      "pane_id": "p1",
+      "tab_id": "t1",
+      "workspace_id": "w1",
+      "agent": "claude",
+      "agent_status": "idle",
+      "agent_session": {
+       "agent": "claude",
+       "value": "s1"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "lone sleeping shell",
+   "plan": {
+    "workspaces": [
+     {
+      "workspace_id": "w1"
+     }
+    ],
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "workspace_id": "w1"
+     }
+    ],
+    "panes": [
+     {
+      "pane_id": "p1",
+      "tab_id": "t1",
+      "workspace_id": "w1",
+      "sleeping": true
+     }
+    ]
+   }
+  },
+  {
+   "name": "core ids skipped",
+   "plan": {
+    "workspaces": [
+     {
+      "workspace_id": "hc:w0",
+      "label": "core"
+     },
+     {
+      "workspace_id": "w1",
+      "label": "old"
+     }
+    ],
+    "tabs": [
+     {
+      "tab_id": "hc:t0",
+      "workspace_id": "hc:w0"
+     },
+     {
+      "tab_id": "t1",
+      "workspace_id": "w1"
+     },
+     {
+      "tab_id": "t2",
+      "workspace_id": "w1"
+     }
+    ],
+    "panes": [
+     {
+      "pane_id": "hc:p0",
+      "tab_id": "hc:t0",
+      "workspace_id": "hc:w0",
+      "agent": "claude"
+     },
+     {
+      "pane_id": "p1",
+      "tab_id": "t1",
+      "workspace_id": "w1"
+     },
+     {
+      "pane_id": "p2",
+      "tab_id": "t2",
+      "workspace_id": "w1",
+      "agent": "codex"
+     }
+    ]
+   }
+  },
+  {
+   "name": "order, splits, labels, titles",
+   "plan": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "alpha"
+     },
+     {
+      "workspace_id": "w2",
+      "label": ""
+     },
+     {
+      "workspace_id": "w3",
+      "label": "empty"
+     },
+     {
+      "workspace_id": "w4",
+      "label": "beta"
+     }
+    ],
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "workspace_id": "w1",
+      "label": "  pair  ",
+      "number": 1
+     },
+     {
+      "tab_id": "t2",
+      "workspace_id": "w1",
+      "label": "2",
+      "number": 2
+     },
+     {
+      "tab_id": "t3",
+      "workspace_id": "w1",
+      "label": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "number": 3
+     },
+     {
+      "tab_id": "t4",
+      "workspace_id": "w2",
+      "label": "7"
+     },
+     {
+      "tab_id": "t5",
+      "workspace_id": "w4",
+      "label": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa😀bc",
+      "number": 1
+     },
+     {
+      "tab_id": "t6",
+      "workspace_id": "w4",
+      "label": "",
+      "number": 2
+     }
+    ],
+    "panes": [
+     {
+      "pane_id": "p3",
+      "tab_id": "t2",
+      "workspace_id": "w1",
+      "terminal_title_stripped": "vim",
+      "cwd": "/a",
+      "foreground_cwd": "/a/b"
+     },
+     {
+      "pane_id": "p1",
+      "tab_id": "t1",
+      "workspace_id": "w1",
+      "turn_title": "Fix the bug",
+      "terminal_title_stripped": "claude",
+      "agent": "claude",
+      "agent_status": "working",
+      "agent_session": {
+       "agent": "claude",
+       "value": "s1"
+      }
+     },
+     {
+      "pane_id": "p2",
+      "tab_id": "t1",
+      "workspace_id": "w1",
+      "agent": "codex",
+      "agent_session": {
+       "value": ""
+      },
+      "sleeping": true,
+      "cwd": "/c"
+     },
+     {
+      "pane_id": "p4",
+      "tab_id": "t3",
+      "workspace_id": "w1"
+     },
+     {
+      "pane_id": "p5",
+      "tab_id": "t3",
+      "workspace_id": "w1"
+     },
+     {
+      "pane_id": "p6",
+      "tab_id": "t3",
+      "workspace_id": "w1"
+     },
+     {
+      "pane_id": "p7",
+      "tab_id": "t4",
+      "workspace_id": "w2",
+      "agent": "",
+      "agent_status": "",
+      "cwd": ""
+     },
+     {
+      "pane_id": "p8",
+      "tab_id": "tx",
+      "workspace_id": "w1",
+      "foreground_cwd": "/orphan"
+     },
+     {
+      "pane_id": "p9",
+      "tab_id": "t5",
+      "workspace_id": "w4"
+     },
+     {
+      "pane_id": "p10",
+      "tab_id": "t5",
+      "workspace_id": "w4"
+     },
+     {
+      "pane_id": "p11",
+      "tab_id": "t6",
+      "workspace_id": "w4",
+      "terminal_title_stripped": ""
+     },
+     {
+      "tab_id": "t1",
+      "workspace_id": "w1"
+     },
+     null,
+     {
+      "pane_id": "",
+      "tab_id": "t1",
+      "workspace_id": "w1"
+     }
+    ]
+   }
+  },
+  {
+   "name": "number with a decimal",
+   "plan": {
+    "workspaces": [
+     {
+      "workspace_id": "w1"
+     }
+    ],
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "workspace_id": "w1",
+      "label": "1.5",
+      "number": 1.5
+     },
+     {
+      "tab_id": "t2",
+      "workspace_id": "w1",
+      "label": "2.0",
+      "number": 2
+     }
+    ],
+    "panes": [
+     {
+      "pane_id": "p1",
+      "tab_id": "t1",
+      "workspace_id": "w1"
+     },
+     {
+      "pane_id": "p2",
+      "tab_id": "t2",
+      "workspace_id": "w1"
+     }
+    ]
+   }
+  },
+  {
+   "name": "settled: busy and in use",
+   "settled": {
+    "snapshot": {
+     "workspaces": [
+      {
+       "workspace_id": "w1",
+       "label": "a"
+      },
+      {
+       "workspace_id": "w2",
+       "label": "b"
+      }
+     ],
+     "tabs": [
+      {
+       "tab_id": "t1",
+       "workspace_id": "w1"
+      },
+      {
+       "tab_id": "t2",
+       "workspace_id": "w1"
+      },
+      {
+       "tab_id": "t3",
+       "workspace_id": "w2"
+      },
+      {
+       "tab_id": "t4",
+       "workspace_id": "w2"
+      },
+      {
+       "tab_id": "t5",
+       "workspace_id": "w2"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "working"
+      },
+      {
+       "pane_id": "p2",
+       "tab_id": "t2",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "blocked"
+      },
+      {
+       "pane_id": "p3",
+       "tab_id": "t3",
+       "workspace_id": "w2",
+       "agent": "claude",
+       "agent_status": "idle"
+      },
+      {
+       "pane_id": "p4",
+       "tab_id": "t4",
+       "workspace_id": "w2"
+      },
+      {
+       "pane_id": "p5",
+       "tab_id": "t5",
+       "workspace_id": "w2",
+       "agent": "codex",
+       "agent_status": "done"
+      }
+     ]
+    },
+    "now": 100000,
+    "quietMs": 60000,
+    "inUse": [
+     "p4"
+    ]
+   }
+  },
+  {
+   "name": "settled: quiet",
+   "settled": {
+    "snapshot": {
+     "workspaces": [
+      {
+       "workspace_id": "w1",
+       "label": "a"
+      },
+      {
+       "workspace_id": "w2",
+       "label": "b"
+      }
+     ],
+     "tabs": [
+      {
+       "tab_id": "t1",
+       "workspace_id": "w1"
+      },
+      {
+       "tab_id": "t2",
+       "workspace_id": "w1"
+      },
+      {
+       "tab_id": "t3",
+       "workspace_id": "w2"
+      },
+      {
+       "tab_id": "t4",
+       "workspace_id": "w2"
+      },
+      {
+       "tab_id": "t5",
+       "workspace_id": "w2"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "working"
+      },
+      {
+       "pane_id": "p2",
+       "tab_id": "t2",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "blocked"
+      },
+      {
+       "pane_id": "p3",
+       "tab_id": "t3",
+       "workspace_id": "w2",
+       "agent": "claude",
+       "agent_status": "idle"
+      },
+      {
+       "pane_id": "p4",
+       "tab_id": "t4",
+       "workspace_id": "w2"
+      },
+      {
+       "pane_id": "p5",
+       "tab_id": "t5",
+       "workspace_id": "w2",
+       "agent": "codex",
+       "agent_status": "done"
+      }
+     ]
+    },
+    "now": 100000,
+    "quietMs": 60000,
+    "lastActive": {
+     "p3": 40000,
+     "p4": 40001,
+     "p5": 0
+    }
+   }
+  },
+  {
+   "name": "settled: gave up",
+   "settled": {
+    "snapshot": {
+     "workspaces": [
+      {
+       "workspace_id": "w1",
+       "label": "a"
+      },
+      {
+       "workspace_id": "w2",
+       "label": "b"
+      }
+     ],
+     "tabs": [
+      {
+       "tab_id": "t1",
+       "workspace_id": "w1"
+      },
+      {
+       "tab_id": "t2",
+       "workspace_id": "w1"
+      },
+      {
+       "tab_id": "t3",
+       "workspace_id": "w2"
+      },
+      {
+       "tab_id": "t4",
+       "workspace_id": "w2"
+      },
+      {
+       "tab_id": "t5",
+       "workspace_id": "w2"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "working"
+      },
+      {
+       "pane_id": "p2",
+       "tab_id": "t2",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "blocked"
+      },
+      {
+       "pane_id": "p3",
+       "tab_id": "t3",
+       "workspace_id": "w2",
+       "agent": "claude",
+       "agent_status": "idle"
+      },
+      {
+       "pane_id": "p4",
+       "tab_id": "t4",
+       "workspace_id": "w2"
+      },
+      {
+       "pane_id": "p5",
+       "tab_id": "t5",
+       "workspace_id": "w2",
+       "agent": "codex",
+       "agent_status": "done"
+      }
+     ]
+    },
+    "now": 100000,
+    "quietMs": 0,
+    "gaveUp": [
+     "p3",
+     "p5"
+    ],
+    "lastActive": {
+     "p4": 100000
+    }
+   }
+  },
+  {
+   "name": "settled: nothing",
+   "settled": {
+    "snapshot": {
+     "workspaces": [
+      {
+       "workspace_id": "w1",
+       "label": "a"
+      },
+      {
+       "workspace_id": "w2",
+       "label": "b"
+      }
+     ],
+     "tabs": [
+      {
+       "tab_id": "t1",
+       "workspace_id": "w1"
+      },
+      {
+       "tab_id": "t2",
+       "workspace_id": "w1"
+      },
+      {
+       "tab_id": "t3",
+       "workspace_id": "w2"
+      },
+      {
+       "tab_id": "t4",
+       "workspace_id": "w2"
+      },
+      {
+       "tab_id": "t5",
+       "workspace_id": "w2"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "working"
+      },
+      {
+       "pane_id": "p2",
+       "tab_id": "t2",
+       "workspace_id": "w1",
+       "agent": "claude",
+       "agent_status": "blocked"
+      },
+      {
+       "pane_id": "p3",
+       "tab_id": "t3",
+       "workspace_id": "w2",
+       "agent": "claude",
+       "agent_status": "idle"
+      },
+      {
+       "pane_id": "p4",
+       "tab_id": "t4",
+       "workspace_id": "w2"
+      },
+      {
+       "pane_id": "p5",
+       "tab_id": "t5",
+       "workspace_id": "w2",
+       "agent": "codex",
+       "agent_status": "done"
+      }
+     ]
+    },
+    "now": 10,
+    "quietMs": 60000,
+    "lastActive": {}
+   }
+  },
+  {
+   "name": "a shell moves",
+   "snaps": [
+    {
+     "workspaces": [
+      {
+       "workspace_id": "w1",
+       "label": "proj"
+      }
+     ],
+     "tabs": [
+      {
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "label": "api",
+       "number": 1
+      },
+      {
+       "tab_id": "t2",
+       "workspace_id": "w1",
+       "label": "2",
+       "number": 2
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "cwd": "/w/proj"
+      }
+     ]
+    },
+    {
+     "workspaces": [
+      {
+       "workspace_id": "w1",
+       "label": "proj"
+      },
+      {
+       "workspace_id": "hc:w1",
+       "label": "proj"
+      }
+     ],
+     "tabs": [
+      {
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "label": "api",
+       "number": 1
+      },
+      {
+       "tab_id": "t2",
+       "workspace_id": "w1",
+       "label": "2",
+       "number": 2
+      },
+      {
+       "tab_id": "hc:new-1",
+       "workspace_id": "hc:w1"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "cwd": "/w/proj"
+      },
+      {
+       "pane_id": "hc:p9",
+       "tab_id": "hc:new-1",
+       "workspace_id": "hc:w1"
+      }
+     ]
+    },
+    {
+     "workspaces": [
+      {
+       "workspace_id": "w1",
+       "label": "proj"
+      },
+      {
+       "workspace_id": "hc:w1",
+       "label": "proj"
+      }
+     ],
+     "tabs": [
+      {
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "label": "api",
+       "number": 1
+      },
+      {
+       "tab_id": "t2",
+       "workspace_id": "w1",
+       "label": "2",
+       "number": 2
+      },
+      {
+       "tab_id": "hc:t9",
+       "workspace_id": "hc:w1"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "p1",
+       "tab_id": "t1",
+       "workspace_id": "w1",
+       "cwd": "/w/proj"
+      },
+      {
+       "pane_id": "hc:p9",
+       "tab_id": "hc:t9",
+       "workspace_id": "hc:w1"
+      }
+     ]
+    }
+   ],
+   "calls": {
+    "pane.process_info p1": {
+     "process_info": {
+      "shell_pid": 100,
+      "foreground_process_group_id": 100
+     }
+    },
+    "workspace.create proj": {
+     "workspace": {
+      "workspace_id": "hc:w1"
+     },
+     "root_pane": {
+      "pane_id": "hc:p9"
+     }
+    }
+   }
+  },
+  {
+   "name": "an agent moves into the workspace a move made",
+   "snaps": [
+    {
+     "workspaces": [
+      {
+       "workspace_id": "w2",
+       "label": ""
+      },
+      {
+       "workspace_id": "hc:a",
+       "label": "proj"
+      },
+      {
+       "workspace_id": "hc:b",
+       "label": "proj"
+      },
+      {
+       "workspace_id": "hc:c",
+       "label": "other"
+      }
+     ],
+     "tabs": [
+      {
+       "tab_id": "t2",
+       "workspace_id": "w2"
+      },
+      {
+       "tab_id": "hc:ta",
+       "workspace_id": "hc:a"
+      },
+      {
+       "tab_id": "hc:tb1",
+       "workspace_id": "hc:b"
+      },
+      {
+       "tab_id": "hc:tb2",
+       "workspace_id": "hc:b"
+      },
+      {
+       "tab_id": "hc:tc1",
+       "workspace_id": "hc:c"
+      },
+      {
+       "tab_id": "hc:tc2",
+       "workspace_id": "hc:c"
+      },
+      {
+       "tab_id": "hc:tc3",
+       "workspace_id": "hc:c"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "p2",
+       "tab_id": "t2",
+       "workspace_id": "w2",
+       "agent": "claude",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "claude",
+        "value": "s-1"
+       },
+       "foreground_cwd": "/w/proj"
+      },
+      {
+       "pane_id": "p3",
+       "tab_id": "t2",
+       "workspace_id": "w2",
+       "cwd": "/w/proj"
+      }
+     ]
+    },
+    {
+     "workspaces": [
+      {
+       "workspace_id": "w2",
+       "label": ""
+      },
+      {
+       "workspace_id": "hc:a",
+       "label": "proj"
+      },
+      {
+       "workspace_id": "hc:b",
+       "label": "proj"
+      },
+      {
+       "workspace_id": "hc:c",
+       "label": "other"
+      }
+     ],
+     "tabs": [
+      {
+       "tab_id": "t2",
+       "workspace_id": "w2"
+      },
+      {
+       "tab_id": "hc:ta",
+       "workspace_id": "hc:a"
+      },
+      {
+       "tab_id": "hc:tb1",
+       "workspace_id": "hc:b"
+      },
+      {
+       "tab_id": "hc:tb2",
+       "workspace_id": "hc:b"
+      },
+      {
+       "tab_id": "hc:tc1",
+       "workspace_id": "hc:c"
+      },
+      {
+       "tab_id": "hc:tc2",
+       "workspace_id": "hc:c"
+      },
+      {
+       "tab_id": "hc:tc3",
+       "workspace_id": "hc:c"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "p2",
+       "tab_id": "t2",
+       "workspace_id": "w2",
+       "agent": "claude",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "claude",
+        "value": "s-1"
+       },
+       "foreground_cwd": "/w/proj"
+      },
+      {
+       "pane_id": "p3",
+       "tab_id": "t2",
+       "workspace_id": "w2",
+       "cwd": "/w/proj"
+      }
+     ]
+    },
+    {
+     "workspaces": [
+      {
+       "workspace_id": "w2",
+       "label": ""
+      },
+      {
+       "workspace_id": "hc:a",
+       "label": "proj"
+      },
+      {
+       "workspace_id": "hc:b",
+       "label": "proj"
+      },
+      {
+       "workspace_id": "hc:c",
+       "label": "other"
+      }
+     ],
+     "tabs": [
+      {
+       "tab_id": "t2",
+       "workspace_id": "w2"
+      },
+      {
+       "tab_id": "hc:ta",
+       "workspace_id": "hc:a"
+      },
+      {
+       "tab_id": "hc:tb1",
+       "workspace_id": "hc:b"
+      },
+      {
+       "tab_id": "hc:tb2",
+       "workspace_id": "hc:b"
+      },
+      {
+       "tab_id": "hc:tc1",
+       "workspace_id": "hc:c"
+      },
+      {
+       "tab_id": "hc:tc2",
+       "workspace_id": "hc:c"
+      },
+      {
+       "tab_id": "hc:tc3",
+       "workspace_id": "hc:c"
+      },
+      {
+       "tab_id": "hc:tb3",
+       "workspace_id": "hc:b"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "p2",
+       "tab_id": "t2",
+       "workspace_id": "w2",
+       "agent": "claude",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "claude",
+        "value": "s-1"
+       },
+       "foreground_cwd": "/w/proj"
+      },
+      {
+       "pane_id": "p3",
+       "tab_id": "t2",
+       "workspace_id": "w2",
+       "cwd": "/w/proj"
+      },
+      {
+       "pane_id": "hc:p7",
+       "tab_id": "hc:tb3",
+       "workspace_id": "hc:b"
+      }
+     ]
+    }
+   ],
+   "calls": {
+    "pane.get p2": {
+     "pane": {
+      "pane_id": "p2",
+      "agent": "claude",
+      "agent_session": {
+       "agent": "claude",
+       "value": "s-1"
+      },
+      "foreground_cwd": "/w/proj"
+     }
+    },
+    "pane.process_info p2": {
+     "$seq": [
+      {
+       "process_info": {
+        "shell_pid": 100,
+        "foreground_process_group_id": 200,
+        "foreground_processes": [
+         {
+          "pid": 200,
+          "argv": [
+           "claude",
+           "--model",
+           "opus",
+           "-c"
+          ],
+          "cwd": "/w/proj"
+         }
+        ]
+       }
+      },
+      {
+       "process_info": {
+        "shell_pid": 100,
+        "foreground_process_group_id": 200
+       }
+      },
+      {
+       "process_info": {
+        "shell_pid": 100,
+        "foreground_process_group_id": 100
+       }
+      }
+     ]
+    },
+    "pane.process_info p3": {
+     "process_info": {
+      "shell_pid": 300,
+      "foreground_process_group_id": 301
+     }
+    },
+    "tab.create hc:b": {
+     "pane": {
+      "pane_id": "hc:p7"
+     }
+    },
+    "pane.get hc:p7": {
+     "$seq": [
+      {
+       "pane": {
+        "pane_id": "hc:p7",
+        "agent": "claude"
+       }
+      },
+      {
+       "pane": {
+        "pane_id": "hc:p7",
+        "foreground_cwd": "/home/u"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "what stays",
+   "snaps": [
+    {
+     "workspaces": [
+      {
+       "workspace_id": "w3",
+       "label": "skips"
+      }
+     ],
+     "tabs": [
+      {
+       "tab_id": "t1",
+       "workspace_id": "w3"
+      },
+      {
+       "tab_id": "t2",
+       "workspace_id": "w3"
+      },
+      {
+       "tab_id": "t3",
+       "workspace_id": "w3"
+      },
+      {
+       "tab_id": "t4",
+       "workspace_id": "w3"
+      },
+      {
+       "tab_id": "t5",
+       "workspace_id": "w3"
+      },
+      {
+       "tab_id": "t6",
+       "workspace_id": "w3"
+      },
+      {
+       "tab_id": "t7",
+       "workspace_id": "w3"
+      },
+      {
+       "tab_id": "t8",
+       "workspace_id": "w3"
+      },
+      {
+       "tab_id": "t9",
+       "workspace_id": "w3"
+      },
+      {
+       "tab_id": "t10",
+       "workspace_id": "w3"
+      },
+      {
+       "tab_id": "t11",
+       "workspace_id": "w3"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "q1",
+       "tab_id": "t1",
+       "workspace_id": "w3",
+       "agent": "claude",
+       "agent_status": "working",
+       "agent_session": {
+        "value": "s"
+       }
+      },
+      {
+       "pane_id": "q2",
+       "tab_id": "t2",
+       "workspace_id": "w3",
+       "agent": "codex",
+       "agent_status": "blocked",
+       "agent_session": {
+        "value": "s"
+       }
+      },
+      {
+       "pane_id": "q3",
+       "tab_id": "t3",
+       "workspace_id": "w3",
+       "agent": "aider",
+       "agent_status": "idle",
+       "agent_session": {
+        "value": "s"
+       }
+      },
+      {
+       "pane_id": "q4",
+       "tab_id": "t4",
+       "workspace_id": "w3",
+       "agent": "claude",
+       "agent_status": "idle"
+      },
+      {
+       "pane_id": "q5",
+       "tab_id": "t5",
+       "workspace_id": "w3",
+       "agent": "claude",
+       "agent_status": "idle",
+       "agent_session": {
+        "value": "s5"
+       }
+      },
+      {
+       "pane_id": "q6",
+       "tab_id": "t6",
+       "workspace_id": "w3",
+       "agent": "codex",
+       "agent_status": "idle",
+       "agent_session": {
+        "value": "s6"
+       }
+      },
+      {
+       "pane_id": "q7",
+       "tab_id": "t7",
+       "workspace_id": "w3",
+       "sleeping": true
+      },
+      {
+       "pane_id": "q8",
+       "tab_id": "t8",
+       "workspace_id": "w3",
+       "agent": "claude",
+       "agent_session": {
+        "value": "s8"
+       }
+      },
+      {
+       "pane_id": "q9",
+       "tab_id": "t9",
+       "workspace_id": "w3",
+       "agent": "pi",
+       "agent_session": {
+        "value": "s9"
+       }
+      },
+      {
+       "pane_id": "q10",
+       "tab_id": "t10",
+       "workspace_id": "w3"
+      },
+      {
+       "pane_id": "q11",
+       "tab_id": "t11",
+       "workspace_id": "w3",
+       "agent": "omp",
+       "agent_session": {
+        "agent": "pi",
+        "value": "s11"
+       }
+      }
+     ]
+    },
+    {
+     "workspaces": [
+      {
+       "workspace_id": "w3",
+       "label": "skips"
+      }
+     ],
+     "tabs": [
+      {
+       "tab_id": "t1",
+       "workspace_id": "w3"
+      },
+      {
+       "tab_id": "t2",
+       "workspace_id": "w3"
+      },
+      {
+       "tab_id": "t3",
+       "workspace_id": "w3"
+      },
+      {
+       "tab_id": "t4",
+       "workspace_id": "w3"
+      },
+      {
+       "tab_id": "t5",
+       "workspace_id": "w3"
+      },
+      {
+       "tab_id": "t6",
+       "workspace_id": "w3"
+      },
+      {
+       "tab_id": "t7",
+       "workspace_id": "w3"
+      },
+      {
+       "tab_id": "t8",
+       "workspace_id": "w3"
+      },
+      {
+       "tab_id": "t9",
+       "workspace_id": "w3"
+      },
+      {
+       "tab_id": "t10",
+       "workspace_id": "w3"
+      },
+      {
+       "tab_id": "t11",
+       "workspace_id": "w3"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "q1",
+       "tab_id": "t1",
+       "workspace_id": "w3",
+       "agent": "claude",
+       "agent_status": "working",
+       "agent_session": {
+        "value": "s"
+       }
+      },
+      {
+       "pane_id": "q2",
+       "tab_id": "t2",
+       "workspace_id": "w3",
+       "agent": "codex",
+       "agent_status": "blocked",
+       "agent_session": {
+        "value": "s"
+       }
+      },
+      {
+       "pane_id": "q3",
+       "tab_id": "t3",
+       "workspace_id": "w3",
+       "agent": "aider",
+       "agent_status": "idle",
+       "agent_session": {
+        "value": "s"
+       }
+      },
+      {
+       "pane_id": "q4",
+       "tab_id": "t4",
+       "workspace_id": "w3",
+       "agent": "claude",
+       "agent_status": "idle"
+      },
+      {
+       "pane_id": "q5",
+       "tab_id": "t5",
+       "workspace_id": "w3",
+       "agent": "claude",
+       "agent_status": "idle",
+       "agent_session": {
+        "value": "s5"
+       }
+      },
+      {
+       "pane_id": "q6",
+       "tab_id": "t6",
+       "workspace_id": "w3",
+       "agent": "codex",
+       "agent_status": "idle",
+       "agent_session": {
+        "value": "s6"
+       }
+      },
+      {
+       "pane_id": "q7",
+       "tab_id": "t7",
+       "workspace_id": "w3",
+       "sleeping": true
+      },
+      {
+       "pane_id": "q8",
+       "tab_id": "t8",
+       "workspace_id": "w3",
+       "agent": "claude",
+       "agent_session": {
+        "value": "s8"
+       }
+      },
+      {
+       "pane_id": "q9",
+       "tab_id": "t9",
+       "workspace_id": "w3",
+       "agent": "pi",
+       "agent_session": {
+        "value": "s9"
+       }
+      },
+      {
+       "pane_id": "q11",
+       "tab_id": "t11",
+       "workspace_id": "w3",
+       "agent": "omp",
+       "agent_session": {
+        "agent": "pi",
+        "value": "s11"
+       }
+      }
+     ]
+    }
+   ],
+   "background": {
+    "q5": [
+     "a dev server on :3000",
+     "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    ],
+    "q6": {
+     "$throw": {
+      "message": "ps failed"
+     }
+    }
+   },
+   "calls": {
+    "pane.get q8": {
+     "pane": {
+      "pane_id": "q8",
+      "agent": "aider",
+      "agent_session": {
+       "value": "s8"
+      }
+     }
+    },
+    "pane.get q9": {
+     "$throw": {
+      "message": "socket closed"
+     }
+    },
+    "pane.get q11": {
+     "pane": {
+      "pane_id": "q11",
+      "agent": "omp",
+      "agent_session": {
+       "agent": "pi",
+       "value": "s11"
+      }
+     }
+    },
+    "pane.process_info q11": {
+     "$throw": {
+      "code": "pane_not_found",
+      "message": "gone"
+     }
+    }
+   }
+  },
+  {
+   "name": "sleeping chats wake in Herdr Core",
+   "snaps": [
+    {
+     "workspaces": [
+      {
+       "workspace_id": "w4",
+       "label": "naps"
+      }
+     ],
+     "tabs": [
+      {
+       "tab_id": "t1",
+       "workspace_id": "w4",
+       "label": "first",
+       "number": 1
+      },
+      {
+       "tab_id": "t2",
+       "workspace_id": "w4",
+       "label": "second",
+       "number": 2
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "z1",
+       "tab_id": "t1",
+       "workspace_id": "w4",
+       "sleeping": true,
+       "agent_session": {
+        "value": "zs1"
+       }
+      },
+      {
+       "pane_id": "z2",
+       "tab_id": "t2",
+       "workspace_id": "w4",
+       "sleeping": true,
+       "cwd": "/naps"
+      }
+     ]
+    },
+    {
+     "workspaces": [
+      {
+       "workspace_id": "w4",
+       "label": "naps"
+      }
+     ],
+     "tabs": [
+      {
+       "tab_id": "t1",
+       "workspace_id": "w4",
+       "label": "first",
+       "number": 1
+      },
+      {
+       "tab_id": "t2",
+       "workspace_id": "w4",
+       "label": "second",
+       "number": 2
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "z1",
+       "tab_id": "t1",
+       "workspace_id": "w4",
+       "sleeping": true,
+       "agent_session": {
+        "value": "zs1"
+       }
+      },
+      {
+       "pane_id": "z2",
+       "tab_id": "t2",
+       "workspace_id": "w4",
+       "sleeping": true,
+       "cwd": "/naps"
+      }
+     ]
+    },
+    {
+     "workspaces": [
+      {
+       "workspace_id": "w4",
+       "label": "naps"
+      },
+      {
+       "workspace_id": "hc:n",
+       "label": "naps"
+      }
+     ],
+     "tabs": [
+      {
+       "tab_id": "t1",
+       "workspace_id": "w4",
+       "label": "first",
+       "number": 1
+      },
+      {
+       "tab_id": "t2",
+       "workspace_id": "w4",
+       "label": "second",
+       "number": 2
+      },
+      {
+       "tab_id": "hc:tn",
+       "workspace_id": "hc:n"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "z1",
+       "tab_id": "t1",
+       "workspace_id": "w4",
+       "sleeping": true,
+       "agent_session": {
+        "value": "zs1"
+       }
+      },
+      {
+       "pane_id": "z2",
+       "tab_id": "t2",
+       "workspace_id": "w4",
+       "sleeping": true,
+       "cwd": "/naps"
+      },
+      {
+       "pane_id": "hc:pn",
+       "tab_id": "hc:tn",
+       "workspace_id": "hc:n"
+      }
+     ]
+    }
+   ],
+   "asleep": {
+    "z1": {
+     "agent": "codex",
+     "session": "zs1",
+     "flags": [
+      "--yolo"
+     ],
+     "cwd": "/naps/a b'c"
+    },
+    "z2": {
+     "agent": "claude",
+     "session": "zs2",
+     "flags": [],
+     "cwd": null
+    }
+   },
+   "calls": {
+    "workspace.create naps": {
+     "$seq": [
+      {
+       "$throw": {
+        "message": "core is down"
+       }
+      },
+      {
+       "workspace": {
+        "workspace_id": "hc:n"
+       },
+       "root_pane": {
+        "pane_id": "hc:pn"
+       }
+      }
+     ]
+    },
+    "pane.get hc:pn": {
+     "pane": {
+      "pane_id": "hc:pn",
+      "foreground_cwd": "/naps"
+     }
+    },
+    "tab.rename hc:tn": {
+     "$seq": [
+      {
+       "$throw": {
+        "message": "no tab"
+       }
+      },
+      {
+       "$throw": {
+        "message": "no tab"
+       }
+      },
+      {
+       "ok": true
+      }
+     ]
+    },
+    "tab.close t2": {
+     "$throw": {
+      "message": "already closed"
+     }
+    }
+   }
+  },
+  {
+   "name": "a start that fails opens it again where it was",
+   "snaps": [
+    {
+     "workspaces": [
+      {
+       "workspace_id": "w5",
+       "label": "flaky"
+      }
+     ],
+     "tabs": [
+      {
+       "tab_id": "t1",
+       "workspace_id": "w5"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "f1",
+       "tab_id": "t1",
+       "workspace_id": "w5",
+       "agent": "codex",
+       "agent_status": "done",
+       "agent_session": {
+        "agent": "codex",
+        "value": "fs1"
+       },
+       "cwd": "/f"
+      }
+     ]
+    },
+    {
+     "workspaces": [
+      {
+       "workspace_id": "w5",
+       "label": "flaky"
+      },
+      {
+       "workspace_id": "hc:f",
+       "label": "flaky"
+      }
+     ],
+     "tabs": [
+      {
+       "tab_id": "t1",
+       "workspace_id": "w5"
+      },
+      {
+       "tab_id": "hc:tf",
+       "workspace_id": "hc:f"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "f1",
+       "tab_id": "t1",
+       "workspace_id": "w5",
+       "agent": "codex",
+       "agent_status": "done",
+       "agent_session": {
+        "agent": "codex",
+        "value": "fs1"
+       },
+       "cwd": "/f"
+      },
+      {
+       "pane_id": "hc:pf",
+       "tab_id": "hc:tf",
+       "workspace_id": "hc:f"
+      }
+     ]
+    }
+   ],
+   "calls": {
+    "pane.get f1": {
+     "pane": {
+      "pane_id": "f1",
+      "agent": "codex",
+      "agent_session": {
+       "agent": "codex",
+       "value": "fs1"
+      }
+     }
+    },
+    "pane.process_info f1": {
+     "process_info": {
+      "shell_pid": 10,
+      "foreground_process_group_id": 10,
+      "foreground_processes": [
+       {
+        "pid": 10,
+        "argv": [
+         "codex",
+         "--yolo"
+        ]
+       }
+      ]
+     }
+    },
+    "workspace.create flaky": {
+     "workspace": {
+      "workspace_id": "hc:f"
+     },
+     "root_pane": {
+      "pane_id": "hc:pf"
+     }
+    },
+    "agent.start": {
+     "$throw": {
+      "message": "pane hc:pf is not an available shell"
+     }
+    },
+    "agent.start f1": {
+     "$throw": {
+      "message": "refused"
+     }
+    }
+   }
+  },
+  {
+   "name": "a spare shell after a moved one closes its tab",
+   "snaps": [
+    {
+     "workspaces": [
+      {
+       "workspace_id": "w6",
+       "label": ""
+      }
+     ],
+     "tabs": [
+      {
+       "tab_id": "t1",
+       "workspace_id": "w6"
+      },
+      {
+       "tab_id": "t2",
+       "workspace_id": "w6"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "g1",
+       "tab_id": "t1",
+       "workspace_id": "w6",
+       "cwd": "/x/y/"
+      },
+      {
+       "pane_id": "g2",
+       "tab_id": "t2",
+       "workspace_id": "w6",
+       "agent": "claude",
+       "agent_status": "idle",
+       "agent_session": {
+        "value": "gs"
+       },
+       "cwd": "/x/y"
+      }
+     ]
+    },
+    {
+     "workspaces": [
+      {
+       "workspace_id": "w6",
+       "label": ""
+      },
+      {
+       "workspace_id": "hc:g",
+       "label": "workspace"
+      }
+     ],
+     "tabs": [
+      {
+       "tab_id": "t1",
+       "workspace_id": "w6"
+      },
+      {
+       "tab_id": "t2",
+       "workspace_id": "w6"
+      },
+      {
+       "tab_id": "hc:tg",
+       "workspace_id": "hc:g"
+      },
+      {
+       "tab_id": "hc:tg2",
+       "workspace_id": "hc:g"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "g1",
+       "tab_id": "t1",
+       "workspace_id": "w6",
+       "cwd": "/x/y/"
+      },
+      {
+       "pane_id": "g2",
+       "tab_id": "t2",
+       "workspace_id": "w6",
+       "agent": "claude",
+       "agent_status": "idle",
+       "agent_session": {
+        "value": "gs"
+       },
+       "cwd": "/x/y"
+      },
+      {
+       "pane_id": "hc:pg",
+       "tab_id": "hc:tg",
+       "workspace_id": "hc:g"
+      },
+      {
+       "pane_id": "hc:pg2",
+       "tab_id": "hc:tg2",
+       "workspace_id": "hc:g"
+      }
+     ]
+    }
+   ],
+   "calls": {
+    "pane.process_info g1": {
+     "process_info": {
+      "shell_pid": 100,
+      "foreground_process_group_id": 100
+     }
+    },
+    "workspace.create workspace": {
+     "workspace": {
+      "workspace_id": "hc:g"
+     },
+     "root_pane": {
+      "pane_id": "hc:pg"
+     }
+    },
+    "pane.get g2": {
+     "pane": {
+      "pane_id": "g2",
+      "agent": "claude",
+      "agent_session": {
+       "value": "gs"
+      }
+     }
+    },
+    "pane.process_info g2": {
+     "process_info": {
+      "shell_pid": 1,
+      "foreground_process_group_id": 1
+     }
+    },
+    "tab.create hc:g": {
+     "root_pane": {
+      "pane_id": "hc:pg2"
+     }
+    },
+    "agent.start hc:pg2": {
+     "$throw": {
+      "code": "x",
+      "message": "boom"
+     }
+    }
+   }
+  },
+  {
+   "name": "a pane that never shows up, then no workspace",
+   "snaps": [
+    {
+     "workspaces": [
+      {
+       "workspace_id": "w7",
+       "label": "lost"
+      }
+     ],
+     "tabs": [
+      {
+       "tab_id": "t1",
+       "workspace_id": "w7",
+       "label": "named",
+       "number": 1
+      },
+      {
+       "tab_id": "t2",
+       "workspace_id": "w7"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "h1",
+       "tab_id": "t1",
+       "workspace_id": "w7"
+      },
+      {
+       "pane_id": "h2",
+       "tab_id": "t2",
+       "workspace_id": "w7"
+      }
+     ]
+    }
+   ],
+   "calls": {
+    "pane.process_info": {
+     "process_info": {
+      "shell_pid": 100,
+      "foreground_process_group_id": 100
+     }
+    },
+    "workspace.create lost": {
+     "$seq": [
+      {
+       "workspace": {
+        "workspace_id": "hc:l"
+       },
+       "root_pane": {
+        "pane_id": "hc:pl"
+       }
+      }
+     ]
+    },
+    "tab.create hc:l": {}
+   }
+  },
+  {
+   "name": "a settled plan leaves the old workspace open",
+   "snaps": [
+    {
+     "workspaces": [
+      {
+       "workspace_id": "w8",
+       "label": "half"
+      }
+     ],
+     "tabs": [
+      {
+       "tab_id": "t1",
+       "workspace_id": "w8"
+      },
+      {
+       "tab_id": "t2",
+       "workspace_id": "w8"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "k1",
+       "tab_id": "t1",
+       "workspace_id": "w8"
+      },
+      {
+       "pane_id": "k2",
+       "tab_id": "t2",
+       "workspace_id": "w8"
+      }
+     ]
+    },
+    {
+     "workspaces": [
+      {
+       "workspace_id": "w8",
+       "label": "half"
+      },
+      {
+       "workspace_id": "hc:h",
+       "label": "half"
+      }
+     ],
+     "tabs": [
+      {
+       "tab_id": "t1",
+       "workspace_id": "w8"
+      },
+      {
+       "tab_id": "t2",
+       "workspace_id": "w8"
+      },
+      {
+       "tab_id": "hc:th",
+       "workspace_id": "hc:h"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "k1",
+       "tab_id": "t1",
+       "workspace_id": "w8"
+      },
+      {
+       "pane_id": "k2",
+       "tab_id": "t2",
+       "workspace_id": "w8"
+      },
+      {
+       "pane_id": "hc:ph",
+       "tab_id": "hc:th",
+       "workspace_id": "hc:h"
+      }
+     ]
+    }
+   ],
+   "plan": [
+    {
+     "workspace_id": "w8",
+     "label": "half",
+     "panes": [
+      {
+       "pane_id": "k1",
+       "tab_id": "t1",
+       "workspace_id": "w8",
+       "tab_label": "",
+       "title": "k1",
+       "agent": null,
+       "status": null,
+       "session": null,
+       "cwd": null,
+       "sleeping": false,
+       "split": false
+      }
+     ]
+    }
+   ],
+   "calls": {
+    "pane.process_info": {
+     "process_info": {
+      "shell_pid": 100,
+      "foreground_process_group_id": 100
+     }
+    },
+    "workspace.create half": {
+     "workspace": {
+      "workspace_id": "hc:h"
+     },
+     "pane": {
+      "pane_id": "hc:ph"
+     }
+    }
+   }
+  },
+  {
+   "name": "no workspace back",
+   "snaps": [
+    {
+     "workspaces": [
+      {
+       "workspace_id": "w8",
+       "label": "half"
+      }
+     ],
+     "tabs": [
+      {
+       "tab_id": "t1",
+       "workspace_id": "w8"
+      },
+      {
+       "tab_id": "t2",
+       "workspace_id": "w8"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "k1",
+       "tab_id": "t1",
+       "workspace_id": "w8"
+      },
+      {
+       "pane_id": "k2",
+       "tab_id": "t2",
+       "workspace_id": "w8"
+      }
+     ]
+    }
+   ],
+   "calls": {
+    "pane.process_info": {
+     "process_info": {
+      "shell_pid": 100,
+      "foreground_process_group_id": 100
+     }
+    },
+    "workspace.create half": {
+     "workspace": {},
+     "root_pane": {
+      "pane_id": "hc:x"
+     }
+    }
+   }
+  },
+  {
+   "name": "an empty plan",
+   "snaps": [
+    {}
+   ]
+  }
+ ]
+}

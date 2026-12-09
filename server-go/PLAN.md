@@ -23304,3 +23304,14 @@ TurnTitles, PaneTurnTitles and LiveActivity; the transcript comes from a
 `Transcript(pane)` hook (prepareTranscript then transcriptFor), which the
 service assembly will fill. Unit-tested with fake transcripts, model and
 timers, and pinned to index.ts (TestTurnNamerMirrorsNode).
+
+## G98: moving the old herdr's chats into Herdr Core (herdr)
+
+`internal/herdr/migrate.go` is migrate.ts: MigrationPlan, LegacyCount,
+SettledPlan and Migrate. Each agent quits where it is (SleepAgent) and
+opens its session again in a Herdr Core tab (StartSession); a shell moves
+as a new shell; a failed move opens the agent again where it was. Deps are
+AgentDeps plus snapshot/kick/asleep/background/holding/moved/progress
+hooks, which the service assembly will fill. Golden-tested against Node
+(migrate.golden.test.ts, 25 cases: plans, settled plans, and whole
+migrations against fake deps with every call in one ordered event list).
