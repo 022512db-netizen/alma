@@ -33,6 +33,9 @@ struct ComposerView: View {
     /// The main conversation has no title bar to switch its model from:
     /// the + menu opens the picker (model and reasoning effort) instead.
     @State private var showModelPicker = false
+    /// The computer's screen, opened from the + menu: a tap from the chat
+    /// instead of the chats list's switch or the settings menu (Discord: EC).
+    @State private var desktop: ScreenLiveModel?
     @State private var attachError: String?
     @State private var dropTargeted = false
     /// What the + menu offers to paste. Read when the pasteboard changes or
@@ -197,6 +200,11 @@ struct ComposerView: View {
         if pasteboardHasFilesNow {
             items.append(AttachMenuItem(title: String(localized: "Paste File"), image: "doc.on.clipboard", action: pasteFiles))
         }
+        items.append(AttachMenuItem(title: String(localized: "Control Computer"), image: "display",
+                                    disabled: !app.status.isOnline, startsGroup: true) {
+            Haptics.selection()
+            desktop = ScreenLiveModel(app: app)
+        })
         return items
     }
     /// More, effort and the model on the left after +, the context ring
@@ -682,6 +690,9 @@ struct ComposerView: View {
         }
         .fullScreenCover(isPresented: $showCamera) {
             CameraPicker { ui in if let ui { Task { await addImage { AttachmentImage.jpeg(from: ui) } } } }.ignoresSafeArea()
+        }
+        .computerCover(item: $desktop) { live in
+            ComputerSheet(live: live) { desktop = nil }
         }
         .alert("Couldn't attach", isPresented: Binding(get: { attachError != nil }, set: { if !$0 { attachError = nil } })) {
             Button("OK", role: .cancel) {}

@@ -129,6 +129,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import me.yetone.alma.app.AppModel
 import me.yetone.alma.app.LocalApp
+import me.yetone.alma.artifacts.ComputerSheet
 import me.yetone.alma.artifacts.FileKind
 import me.yetone.alma.design.AlertButton
 import me.yetone.alma.design.FullScreenCover
@@ -219,6 +220,9 @@ fun ComposerView(model: ThreadModel, more: List<MenuItem> = emptyList()) {
     var showMenu by remember { mutableStateOf(false) }
     var showSendMenu by remember { mutableStateOf(false) }
     var showModelPicker by remember { mutableStateOf(false) }
+    // The computer's screen, from the + menu: a tap from the chat instead of
+    // the chats list's button or the agents' More menu (Discord: EC).
+    var desktop by remember { mutableStateOf<me.yetone.alma.artifacts.ScreenLiveModel?>(null) }
     var showCamera by remember { mutableStateOf(false) }
     var attachError by remember { mutableStateOf<String?>(null) }
     var dropTargeted by remember { mutableStateOf(false) }
@@ -1392,6 +1396,11 @@ fun ComposerView(model: ThreadModel, more: List<MenuItem> = emptyList()) {
                         add(MenuItem("Choose File", "folder") { filePicker.launch(arrayOf("*/*")) })
                         if (pasteable) add(MenuItem("Paste Image", "doc.on.clipboard", enabled = hasVision) { pasteImages() })
                         if (pasteableFiles) add(MenuItem("Paste File", "doc.on.clipboard") { pasteFiles() })
+                        add(MenuItem.Divider)
+                        add(MenuItem("Control Computer", "display.menu", enabled = app.status.isOnline) {
+                            Haptics.selection()
+                            desktop = me.yetone.alma.artifacts.ScreenLiveModel(app)
+                        })
                         // The main conversation has no title bar: its model is switched here,
                         // under a name that says so, the current model beneath it (a row
                         // titled only with the model's name went unnoticed; Discord: ferock).
@@ -1414,6 +1423,7 @@ fun ComposerView(model: ThreadModel, more: List<MenuItem> = emptyList()) {
                 if (showModelPicker) {
                     ModelPickerView(model.thread?.id, model.thread?.model, model.thread?.reasoningEffort) { showModelPicker = false }
                 }
+                desktop?.let { d -> ComputerSheet(d) { desktop = null } }
             }
             if (tools && hold == null && !tapDictating) {
                 val lead = Modifier.layoutId(ComposerBarLayout.LEADING)
