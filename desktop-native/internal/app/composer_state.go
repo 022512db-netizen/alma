@@ -720,8 +720,17 @@ func (a *App) cmpIncognito(key string) bool {
 // syncIncognitoDefault starts home in incognito when Settings → Chat says
 // new chats are (Discord: Alex): at launch, once the settings are read, and
 // whenever the switch is flipped. The eye still turns it off for one chat.
+//
+// A remote chat follows its host's switch, not this computer's (Discord:
+// Alex); until the host's settings are read it stays as it is.
 func (a *App) syncIncognitoDefault() {
 	v := truthy(a.settingAt("chat.incognitoByDefault"))
+	if a.rc.parent != nil {
+		if a.rc.hostIncognito == nil {
+			return
+		}
+		v = *a.rc.hostIncognito
+	}
 	if a.incognitoDefault != nil && *a.incognitoDefault == v {
 		return
 	}
@@ -729,14 +738,10 @@ func (a *App) syncIncognitoDefault() {
 	a.setHomeIncognito(v)
 }
 
-// setHomeIncognito sets home's incognito. It is window-wide: a remote
-// computer's chat copies it from the parent every frame (rcSync), so the
-// parent keeps it too.
+// setHomeIncognito sets home's incognito. Each computer's chat keeps its
+// own: a remote one starts from its host's settings, not this computer's.
 func (a *App) setHomeIncognito(v bool) {
 	a.incognito = v
-	if p := a.rc.parent; p != nil {
-		p.incognito = v
-	}
 }
 
 // cmpSetIncognito is handleIncognitoChange: home keeps it for the create;

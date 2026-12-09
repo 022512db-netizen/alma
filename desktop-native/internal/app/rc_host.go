@@ -72,6 +72,11 @@ type rcState struct {
 	// On a remote chat: the host's whole settings, which its Settings
 	// window edits (rc_settings.go); nil until read.
 	settings map[string]any
+
+	// On a remote chat: the host's chat.incognitoByDefault, which its new
+	// chats start with (Discord: Alex: they followed this computer's);
+	// nil until read.
+	hostIncognito *bool
 }
 
 // rcHostUIKeys are the settings.ui keys a remote chat's sidebar keeps on
@@ -331,7 +336,6 @@ func (a *App) rcSync() {
 		a.themeSetting = p.themeSetting
 		a.settingsTree = p.settingsTree
 		a.sidebarMode = p.sidebarMode
-		a.incognito = p.incognito
 		// One window, one sidebar width: Alma on another computer and
 		// herdr on this one share it, so switching sides doesn't jump
 		// (pseudoyu: each side kept its own width and the chat overlapped).
@@ -428,7 +432,8 @@ func (a *App) rcLoadChatSettings(c *api.Client) {
 		return
 	}
 	var chat struct {
-		DefaultModel string `json:"defaultModel"`
+		DefaultModel       string `json:"defaultModel"`
+		IncognitoByDefault any    `json:"incognitoByDefault"`
 	}
 	var fav []string
 	var hostUI map[string]any
@@ -442,9 +447,17 @@ func (a *App) rcLoadChatSettings(c *api.Client) {
 		if tmErr == nil {
 			a.toolModel, a.toolModelKnown = tm, true
 		}
+		a.rcTakeHostIncognito(chat.IncognitoByDefault)
 		a.rcApplyHostUI(hostUI)
 		a.rcTakeHostEffort(hostUI)
 	})
+}
+
+// rcTakeHostIncognito keeps the host's chat.incognitoByDefault for the
+// remote chat's home (syncIncognitoDefault).
+func (a *App) rcTakeHostIncognito(v any) {
+	b := truthy(v)
+	a.rc.hostIncognito = &b
 }
 
 // rcApplyHostUI takes the host's sidebar settings out of its settings.ui

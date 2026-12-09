@@ -284,9 +284,9 @@ func TestRcLoopbackURLsReachTheRemoteServer(t *testing.T) {
 	}
 }
 
-// The sidebar mode and home's incognito are the window's: switched from a
-// remote computer's chat, they stick (rcSync copies them from the parent
-// every frame) and land in this computer's state.
+// The sidebar mode is the window's: switched from a remote computer's
+// chat, it sticks (rcSync copies it from the parent every frame) and lands
+// in this computer's state. Home's incognito is each computer's own.
 func TestRcWindowStateSwitchesFromARemoteChat(t *testing.T) {
 	r := New()
 	r.sidebarMode = "simple"
@@ -299,7 +299,35 @@ func TestRcWindowStateSwitchesFromARemoteChat(t *testing.T) {
 	if k.sidebarMode != "gtd" || r.sidebarMode != "gtd" {
 		t.Fatalf("sidebar mode: remote %q, parent %q", k.sidebarMode, r.sidebarMode)
 	}
-	if !k.incognito || !r.incognito {
+	if !k.incognito || r.incognito {
 		t.Fatalf("incognito: remote %v, parent %v", k.incognito, r.incognito)
+	}
+}
+
+// A remote chat's home starts incognito by its host's
+// chat.incognitoByDefault, not this computer's (Discord: Alex).
+func TestRcIncognitoDefaultFollowsTheHost(t *testing.T) {
+	r := New()
+	r.settingsTree = map[string]any{"chat": map[string]any{"incognitoByDefault": true}}
+	k := New()
+	k.rc.parent = r
+	k.rcSync()
+	if r.cmpIncognito("") != true {
+		t.Fatal("this computer's home: want incognito")
+	}
+	if k.cmpIncognito("") {
+		t.Fatal("remote home incognito before its host's settings are read")
+	}
+	k.rcTakeHostIncognito(false)
+	k.rcSync()
+	if k.cmpIncognito("") {
+		t.Fatal("remote home took this computer's incognito default")
+	}
+	k.rcAdoptSettings(map[string]any{"chat": map[string]any{"incognitoByDefault": true}})
+	if !k.cmpIncognito("") {
+		t.Fatal("host switched incognito by default on: remote home should follow")
+	}
+	if !r.cmpIncognito("") {
+		t.Fatal("this computer's home changed")
 	}
 }
