@@ -39,6 +39,12 @@ type sbPersonal struct {
 	busy      bool // a new main conversation or Make main is on its way
 
 	none bool // the server answered with no main thread
+
+	// small: she stays at her rest size with her conversation open, the
+	// ring alone saying so: the project sidebar's Needs you / Running
+	// group has rows, and the room she would grow into is theirs
+	// (Discord: ndemonctur).
+	small bool
 }
 
 // persCardShown is whether her card is in the sidebar: over her main
@@ -235,7 +241,7 @@ func (a *App) sbPersonalCard(c *ui.Context, p *theme.Palette) {
 	// themes too (Discord: Alex); under POI's chrome she keeps her size:
 	// the ring alone says her conversation is open, and Pinned stays where
 	// it was (Discord: pseudoyu).
-	size := sbMascotSize * (1 + card.AnimateWith(sbMascotGrowKey{}, boolf(active && w3Cur.poi == nil), sbMascotGrowDur, sbMascotGrowEase))
+	size := sbMascotSize * (1 + card.AnimateWith(sbMascotGrowKey{}, boolf(active && w3Cur.poi == nil && !a.sb.pers.small), sbMascotGrowDur, sbMascotGrowEase))
 	card.Children(func() {
 		// ForceRadius: her ring is round under a square theme too, not a
 		// frame around her picture.

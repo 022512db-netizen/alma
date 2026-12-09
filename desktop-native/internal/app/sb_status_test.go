@@ -308,3 +308,35 @@ func TestSbStatusHeightMatchesLayout(t *testing.T) {
 		t.Fatalf("the last row's centre is %v under the first title's, the height says %v", got, want)
 	}
 }
+
+// With Alma's conversation open and other chats running, she keeps her
+// rest size: the room she would grow into goes to the Running rows
+// (Discord: ndemonctur). With nothing running she grows as before.
+func TestSbStatusKeepsAlmaSmall(t *testing.T) {
+	a, tt := sbStatusApp(t)
+	a.sb.pers = sbPersonal{id: "c7", asked: true}
+	a.sbTouch()
+	a.current = "c1"
+	sbStatusFrames(tt)
+	r, ok := tt.Find("Alma")
+	if !ok {
+		t.Fatalf("no Alma card; texts: %q", tt.Texts())
+	}
+	rest := r.H
+	a.current = "c7"
+	a.generating = map[string]bool{"c2": true, "c5": true}
+	a.sbTouch()
+	sbStatusFrames(tt)
+	if r, _ = tt.Find("Alma"); r.H > rest+0.5 {
+		t.Fatalf("open with chats running, her card grew from %v to %v", rest, r.H)
+	}
+	if _, ok := tt.Find("Running"); !ok {
+		t.Fatal("no Running group")
+	}
+	a.generating = nil
+	a.sbTouch()
+	sbStatusFrames(tt)
+	if r, _ = tt.Find("Alma"); r.H < rest+sbMascotSize-1 {
+		t.Fatalf("open with nothing running, her card is %v tall, want her grown size %v", r.H, rest+sbMascotSize)
+	}
+}
