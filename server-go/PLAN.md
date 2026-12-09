@@ -24703,3 +24703,12 @@ tasks.json as G22 reads it. The rows, states (running / terminated / failed
 A stamp that is not toISOString's, a result that is no object, a body that
 is not JSON or a record G22 leaves to Node defers; with Node up, Node
 answers. Kill switch ALMA_NODE_GEN_LAZY_SUBAGENTS=1.
+
+## G189: the Raft agent wakes Node; /api/raft/status idle
+
+An enabled raft.build agent with a credential (settings.raft,
+initializeRaftBot) now wakes the Node child at boot and on a settings write
+(nodeServiceReason "raft"): it was missing, so on a Node-less launch the
+agent never started. With Node idle there is then no bridge, and GET
+/api/raft/status is Node's stopped status, answered in Go
+(server/g189_raft.go; kill switch ALMA_NODE_GEN_LAZY_RAFT=1).

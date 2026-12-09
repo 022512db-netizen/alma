@@ -363,6 +363,10 @@ func nodeServiceReason(st *jsonx.Object, native, feishuGo, discordGo, relayGo, t
 			return k
 		}
 	}
+	// initializeRaftBot: the raft.build agent is Node's (G189).
+	if o := sec("raft"); on(o, "enabled") && on(o, "credential") {
+		return "raft"
+	}
 	if o := sec("mobileRelay"); !relayGo && field(o, "enabled") == true {
 		url, _ := field(o, "serverUrl").(string)
 		code, _ := field(o, "connectCode").(string)

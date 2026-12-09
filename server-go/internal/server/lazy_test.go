@@ -35,6 +35,9 @@ func TestNodeServiceReason(t *testing.T) {
 		{`{"mobileRelay":{"enabled":true,"serverUrl":"https://r","connectCode":"c"}}`, false, "mobileRelay"},
 		{`{"mobileRelay":{"enabled":1,"serverUrl":"https://r","connectCode":"c"}}`, false, ""},
 		{`{"mobileRelay":{"enabled":true,"serverUrl":"","connectCode":"c"}}`, false, ""},
+		{`{"raft":{"enabled":true}}`, false, ""},
+		{`{"raft":{"enabled":true,"credential":"c"}}`, false, "raft"},
+		{`{"raft":{"enabled":false,"credential":"c"}}`, false, ""},
 		{`{"team":{"host":{"enabled":true}}}`, false, "team host"},
 		{`{"team":{"host":{"enabled":"yes"}}}`, false, ""},
 		{`{}`, true, ""}, // opt-in: no choice stored is off (X: @AnderLu29)
