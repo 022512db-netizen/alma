@@ -24149,3 +24149,19 @@ with Node not started.
 
 Next: board, swarm and lead in Go, so a launch with herdr agents needs no
 Node for them either.
+
+## G151: boards and swarms listed while Node is idle (server)
+
+The desktop asks GET /api/boards when it opens and the phone polls GET
+/api/herdr/swarms; each woke Node only for BoardService and SwarmService to
+read their files. Go now reads boards.json and swarms/sw_*/swarm.json and
+answers what a Node started now would list (g151_boardsidle.go): board
+counts by column, swarm member states from herdr's snapshot on Go with no
+live state yet (joinedAt as the start, START_GRACE_MS). Node still answers
+(and so starts) when it has work of its own: a card In progress, a To do
+card its auto-run would start, a swarm still at work, herdr on Node, or
+anything read differently (non-string ids, an updatedAt that is not an ISO
+stamp). Kill switch ALMA_NODE_GEN_LAZY_BOARDS=1.
+
+Next: the board and swarm services themselves in Go (CRUD, following the
+chats, auto-run), then leads.
