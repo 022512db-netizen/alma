@@ -37,6 +37,12 @@ type promptsState struct {
 
 	dragID  string
 	initial []string
+	// overID is the row the pointer was last over in this drag: the
+	// dragged row moves only as the pointer enters another row. What is
+	// under the pointer is only looked up as it moves, so after a move the
+	// row it names has gone elsewhere, and moving on every frame swapped
+	// the two back and forth (Discord: humorce).
+	overID string
 }
 
 // promptsDrag is the row value a drag carries (dataTransfer's id).
@@ -206,7 +212,7 @@ func (a *App) promptsDragFinish(st *promptsState) {
 			changed = true
 		}
 	}
-	st.dragID, st.initial = "", nil
+	st.dragID, st.initial, st.overID = "", nil, ""
 	if changed {
 		a.promptsReorder(st, ids)
 	}
@@ -261,8 +267,13 @@ func (a *App) promptsList(c *ui.Context, p *theme.Palette, st *promptsState) {
 		redBg = ui.Hex("#3e1f1c").Alpha(0.2)
 	}
 	anyDragging := false
+	// over is the row the dragged one is over, moved to after the rows:
+	// moving it inside the loop shifted the rows still to come, so one was
+	// built twice under one key and the page fell over mid-drag, losing
+	// the drag (Discord: humorce).
+	over := ""
 	ui.Column(c).Gap(sgIconX).Children(func() {
-		for i, pr := range st.local {
+		for _, pr := range slices.Clone(st.local) {
 			row := ui.Row(c.Key("prompt-"+pr.ID)).Gap(sgListItemPad).Padding(sgListItemPad).AlignItems(ui.Start).Radius(sgRadius).
 				Border(sgRule, edge).Drag(promptsDrag(pr.ID)).Label(pr.Name)
 			if row.Dragging() {
@@ -278,11 +289,7 @@ func (a *App) promptsList(c *ui.Context, p *theme.Palette, st *promptsState) {
 			}
 			// handleDragOver: the dragged row takes this row's place.
 			if v, ok := ui.DragOver[promptsDrag](row); ok && st.dragID == string(v) {
-				if cur := slices.IndexFunc(st.local, func(q api.Prompt) bool { return q.ID == st.dragID }); cur >= 0 && cur != i {
-					moved := st.local[cur]
-					st.local = slices.Delete(st.local, cur, cur+1)
-					st.local = slices.Insert(st.local, i, moved)
-				}
+				over = pr.ID
 			}
 			if _, ok := ui.Drop[promptsDrag](row); ok && st.dragID != "" {
 				a.promptsDragFinish(st)
@@ -322,6 +329,15 @@ func (a *App) promptsList(c *ui.Context, p *theme.Palette, st *promptsState) {
 			})
 		}
 	})
+	if st.dragID != "" && over != st.overID {
+		st.overID = over
+		at := func(id string) int { return slices.IndexFunc(st.local, func(q api.Prompt) bool { return q.ID == id }) }
+		if cur, to := at(st.dragID), at(over); over != st.dragID && cur >= 0 && to >= 0 {
+			moved := st.local[cur]
+			st.local = slices.Insert(slices.Delete(st.local, cur, cur+1), to, moved)
+			c.Invalidate()
+		}
+	}
 	// handleDragEnd: released anywhere, a drop or not.
 	if st.dragID != "" && !anyDragging {
 		a.promptsDragFinish(st)

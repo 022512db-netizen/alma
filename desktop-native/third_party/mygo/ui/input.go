@@ -525,10 +525,15 @@ func (rt *engine) pointerUp(button, clicks int) {
 		rt.requestFrame()
 		return
 	}
-	if s := rt.pressed; s != nil && button == rt.pressButton && rt.dragEnd() {
+	// alma patch: a drag whose source the frame stopped building (prune
+	// dropped the press) still ends on release; it used to follow the
+	// pointer until Escape.
+	if s := rt.pressed; (s != nil || rt.drag != nil) && button == rt.pressButton && rt.dragEnd() {
 		// A drag ended, dropping its value: no click.
 		rt.pressed = nil
-		s.pressed = false
+		if s != nil {
+			s.pressed = false
+		}
 		rt.setHover(rt.hitChain(rt.pointerX, rt.pointerY))
 		return
 	}
