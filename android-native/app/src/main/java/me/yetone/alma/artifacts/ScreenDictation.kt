@@ -559,7 +559,7 @@ private class AudioPipe : DictationPipe {
                 // A pause with nothing said: keep listening.
                 SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> listen()
                 SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ->
-                    onError(if (authorized()) Dictation.RECOGNIZER_DENIED else "Allow Alma to use the microphone in Settings.")
+                    onError(if (Dictation.authorized()) Dictation.RECOGNIZER_DENIED else "Allow Alma to use the microphone in Settings.")
                 SpeechRecognizer.ERROR_AUDIO -> onError("No microphone input.")
                 SpeechRecognizer.ERROR_RECOGNIZER_BUSY, SpeechRecognizer.ERROR_CLIENT -> {}
                 else -> onError(Dictation.RECOGNIZER_FAILED)

@@ -874,7 +874,7 @@ object LaunchPage {
  *  from finished chats (iOS: SkillsSettings; Discord: Taichi94). */
 @Composable
 private fun SkillsSettings(app: AppModel) {
-    var skills by remember { mutableStateOf<List<me.yetone.alma.networking.SkillInfo>?>(null) }
+    var skills by remember { mutableStateOf<List<me.yetone.alma.networking.ManagedSkill>?>(null) }
     var prefs by remember { mutableStateOf<me.yetone.alma.networking.SkillExtractionPrefs?>(null) }
     var failure by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) {
@@ -882,7 +882,7 @@ private fun SkillsSettings(app: AppModel) {
         try {
             coroutineScope {
                 val p = async { api.skillExtractionPrefs() }
-                val s = async { api.skills() }
+                val s = async { api.managedSkills() }
                 prefs = p.await()
                 skills = s.await()
             }
