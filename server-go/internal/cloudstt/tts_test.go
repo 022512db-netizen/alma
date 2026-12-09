@@ -113,7 +113,7 @@ func pcmOf(samples ...int16) []byte {
 
 func speak(t *testing.T, s *Service, text string) ([]byte, bool, error) {
 	t.Helper()
-	return s.Speak(context.Background(), text)
+	return s.Speak(context.Background(), text, "")
 }
 
 func wantWav(t *testing.T, got []byte, err error, want []byte) {

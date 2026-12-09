@@ -56,6 +56,7 @@ func (s *Service) synthesize(w http.ResponseWriter, r *http.Request, raw []byte,
 	args.Set("text", text)
 	// The whole message the chunk is part of, for a cloud voice's derived
 	// speaking style (electron/speech/style.ts).
+	about, _ := b.Val("context").(string)
 	if c, ok := b.Val("context").(string); ok {
 		args.Set("context", c)
 	}
@@ -64,7 +65,7 @@ func (s *Service) synthesize(w http.ResponseWriter, r *http.Request, raw []byte,
 		httpx.Error(w, r, http.StatusInternalServerError, "no speakable text")
 		return nil
 	}
-	step := s.speakCloud(r.Context(), text.(string))
+	step := s.speakCloud(r.Context(), text.(string), about)
 	if step.wav != nil {
 		out := jsonx.NewObject()
 		out.Set("audio", base64.StdEncoding.EncodeToString(step.wav))
@@ -170,7 +171,7 @@ func (s *Service) generate(w http.ResponseWriter, r *http.Request, raw []byte, o
 	// G196: textToSpeech's cloud voice, in Go (the test-only voice file
 	// stays Node's).
 	if cut, ok := capText(text.(string)); ok && s.getenv("ALMA_TEST_AUTH_BASE") == "" {
-		step := s.speakCloud(r.Context(), cut)
+		step := s.speakCloud(r.Context(), cut, "")
 		if step.wav != nil {
 			httpx.Send(w, r, http.StatusOK, "audio/wav", step.wav)
 			return nil

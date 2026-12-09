@@ -211,9 +211,11 @@ func nodeBase64(s string) []byte {
 }
 
 // Speak is synthesizeCloudWav for text already cleaned of markdown, as one
-// WAV. ok false: the voice is Node's (none picked and keyed, a key list, a
-// derived style) and nothing was sent; err is the voice's failure.
-func (s *Service) Speak(ctx context.Context, text string) (wav []byte, ok bool, err error) {
+// WAV; about is what text is part of (cleaned too), for a derived style.
+// ok false: the voice is Node's (none picked and keyed, a key list, a
+// derived style Go cannot ask for) and nothing was sent; err is the
+// voice's failure.
+func (s *Service) Speak(ctx context.Context, text, about string) (wav []byte, ok bool, err error) {
 	settings, err := readSettings(s.db())
 	if err != nil {
 		return nil, false, nil
@@ -224,8 +226,15 @@ func (s *Service) Speak(ctx context.Context, text string) (wav []byte, ok bool, 
 	}
 	if !ttsTakesInstructions(id, cfg) {
 		cfg.Instructions = ""
-	} else if cfg.Auto {
-		return nil, false, nil // deriveSpeechStyle asks a small model in Node
+	} else if cfg.Auto && len(splitForProvider(text, ttsMaxChars[id])) > 0 {
+		// G197: deriveSpeechStyle, after the "no speakable text" check.
+		style, inGo := s.styleOf(ctx, text, about)
+		if !inGo {
+			return nil, false, nil
+		}
+		if style != "" {
+			cfg.Instructions = style
+		}
 	}
 	wav, err = s.client().synthesize(ctx, id, cfg, text)
 	if errors.Is(err, errDefer) || errors.Is(err, errExoticWAV) {

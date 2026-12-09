@@ -12,14 +12,16 @@ import (
 // G196: the cloud voice speaks in Go; its failure goes to Node as
 // cloudFailed. The voice is a fake: no provider is reached.
 type fakeCloud struct {
-	texts []string
-	wav   []byte
-	node  bool
-	err   string
+	texts  []string
+	abouts []string
+	wav    []byte
+	node   bool
+	err    string
 }
 
-func (f *fakeCloud) speak(_ context.Context, text string) ([]byte, bool, error) {
+func (f *fakeCloud) speak(_ context.Context, text, about string) ([]byte, bool, error) {
 	f.texts = append(f.texts, text)
+	f.abouts = append(f.abouts, about)
 	switch {
 	case f.node:
 		return nil, false, nil
@@ -37,7 +39,15 @@ func TestG196CloudSynthesize(t *testing.T) {
 	// The voice gets the text cleaned of markdown; Node is not asked.
 	eq(t, get(t, e, "POST", "/api/tts/speech/synthesize", `{"text":"**Hi** there","context":"x"}`, 200), `{"audio":"UklGRg=="}`)
 	eq(t, strings.Join(c.texts, "|"), "Hi there")
+	eq(t, strings.Join(c.abouts, "|"), "x")
 	eq(t, strings.Join(e.node.calls, "|"), "")
+	// G197: the message it is part of, cleaned too, for a derived style.
+	c.texts, c.abouts = nil, nil
+	eq(t, get(t, e, "POST", "/api/tts/speech/synthesize", `{"text":"Hi","context":"# Good *night*"}`, 200), `{"audio":"UklGRg=="}`)
+	eq(t, strings.Join(c.abouts, "|"), "Good night")
+	c.abouts = nil
+	eq(t, get(t, e, "POST", "/api/tts/speech/synthesize", `{"text":"Hi","context":7}`, 200), `{"audio":"UklGRg=="}`)
+	eq(t, strings.Join(c.abouts, "|"), "")
 	// Nothing left to say once cleaned.
 	eq(t, get(t, e, "POST", "/api/tts/speech/synthesize", `{"text":"https://example.invalid/x"}`, 500), `{"error":"no speakable text"}`)
 	// A failure: Node reads on device (or rethrows) with it.
@@ -60,6 +70,7 @@ func TestG196CloudGenerate(t *testing.T) {
 		t.Fatal(err, w.Code, w.Body, e.node.calls)
 	}
 	eq(t, strings.Join(c.texts, "|"), "Hi")
+	eq(t, strings.Join(c.abouts, "|"), "")
 	// Past 4000 UTF-16 units: cut, then "...".
 	c.texts = nil
 	long := strings.Repeat("𠀀", 1999) + "abc"

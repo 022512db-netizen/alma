@@ -41,8 +41,9 @@ type cloudStep struct {
 	node bool
 }
 
-// speakCloud runs the cloud voice over text cleaned of markdown.
-func (s *Service) speakCloud(ctx context.Context, text string) cloudStep {
+// speakCloud runs the cloud voice over text cleaned of markdown; about is
+// the message text is part of ("" none), cleaned too, for a derived style.
+func (s *Service) speakCloud(ctx context.Context, text, about string) cloudStep {
 	if s.Cloud == nil {
 		return cloudStep{node: true}
 	}
@@ -50,7 +51,10 @@ func (s *Service) speakCloud(ctx context.Context, text string) cloudStep {
 	if clean == "" {
 		return cloudStep{node: true}
 	}
-	wav, ok, err := s.Cloud(ctx, clean)
+	if about != "" {
+		about = speechtext.StripMarkdown(about)
+	}
+	wav, ok, err := s.Cloud(ctx, clean, about)
 	switch {
 	case !ok:
 		return cloudStep{node: true}
@@ -77,7 +81,7 @@ func (s *Service) Generate(ctx context.Context, text string) ([]byte, error) {
 	args.Set("text", text)
 	if s.getenv("ALMA_TEST_AUTH_BASE") == "" {
 		if cut, ok := capText(text); ok {
-			step := s.speakCloud(ctx, cut)
+			step := s.speakCloud(ctx, cut, "")
 			if step.wav != nil {
 				return step.wav, nil
 			}

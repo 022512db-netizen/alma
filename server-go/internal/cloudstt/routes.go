@@ -42,6 +42,14 @@ type Service struct {
 	Now           func() time.Time
 	DoubaoOpen    DoubaoOpener
 	DashscopeOpen DashscopeOpener
+	// Style (G197) is the small model a read-aloud style is derived with
+	// (the tool model, as Node's briefSmallText): the text, ok false for
+	// none, inGo false for a call Go does not make. nil leaves a derived
+	// style to Node.
+	Style func(ctx context.Context, system, prompt string) (text string, ok, inGo bool)
+	// After is the style wait's timer (nil = time.After).
+	After  func(time.Duration) <-chan time.Time
+	styles styleCache
 	// doubaoTimeout is the streaming recognizer's 30 s, dashscopeTimeout
 	// a DashScope socket session's 60 s (0 = that).
 	doubaoTimeout    time.Duration

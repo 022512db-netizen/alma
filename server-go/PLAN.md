@@ -24844,3 +24844,17 @@ and either reads on device or rethrows it, as before. Still Node's: the
 on-device voices, several keys in one field, a style derived by a small
 model (ttsAutoInstructions on MiMo and instruct models), a WAV only Node
 reads, and the test-only voice file (ALMA_TEST_AUTH_BASE).
+
+## G197
+
+The derived speaking style (ttsAutoInstructions) in Go: style.ts
+deriveSpeechStyle for MiMo and the DashScope instruct models. The tool
+model (briefSmallText: getEffectiveToolModel, 30 s) is asked with
+SPEECH_STYLE_SYSTEM about the first 2000 units of the whole message
+(synthesize's context, cleaned of markdown) or of the text; the answer is
+cut to one line without wrapping quotes and 200 characters, kept for the
+newest 32 texts with a call in flight shared, and given up on after 8 s.
+No style, a failure or a timeout is not kept, and the configured
+ttsInstructions is used instead. Still Node's: a tool model Go does not
+build (the whole voice then stays Node's), and a 2000-unit cut through a
+surrogate pair.

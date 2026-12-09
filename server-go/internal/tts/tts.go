@@ -66,8 +66,9 @@ type Service struct {
 	// it at a local fake).
 	OpenAISpeechURL string
 	// Cloud (G196) speaks cleaned text with the cloud voice picked in
-	// Settings (cloudstt.Service.Speak); ok false leaves it to Node.
-	Cloud func(ctx context.Context, text string) (wav []byte, ok bool, err error)
+	// Settings (cloudstt.Service.Speak), about being the cleaned message
+	// it is part of ("" none, G197); ok false leaves it to Node.
+	Cloud func(ctx context.Context, text, about string) (wav []byte, ok bool, err error)
 
 	// Home, GOOS, GOARCH and Env stand in for os.homedir(), process.platform,
 	// process.arch and process.env in tests.
