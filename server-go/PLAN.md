@@ -24631,3 +24631,15 @@ the .bad marker, the automatic restart once nothing would be cut off, the
   new copy.
 - Requests go through providers.GlobalClient (the proxy routing of
   GlobalProxyRoutingDispatcher). ALMA_NODE_SELF_UPDATE=1 leaves it to Node.
+
+## G183: the speech events stream served in Go
+
+The desktop subscribes to GET /api/tts/speech/events at launch (the Read
+Aloud toasts), and the proxy woke a lazy Node for it: after G163 it was
+the last startup wake in a real launch's log. tts/events.go answers it as
+server.ts does (headers, retry: 3000, a ping every 25 s). Its events are
+all the speech runtime's (sherpa downloads, MLX engine installs), which is
+Node's, so while there are subscribers one relay reads Node's own route
+once Node is ready (server/g183_ttsevents.go: WaitReady, never a wake) and
+fans the data lines out; when Node restarts it opens the stream again, and
+with the last subscriber gone it stops.

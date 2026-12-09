@@ -14,12 +14,13 @@
 // speech runtime, which Node's channel voice replies share, so the routes
 // that drive it go through narrow ops (nodebridge.Client.Speech):
 // synthesize, generate, prewarm, ensure-model, install, cancel, and the
-// runtime state the engine list shows. GET /api/tts/speech/events stays in
-// Node: it is that runtime's event emitter, streamed.
+// runtime state the engine list shows. GET /api/tts/speech/events (G183,
+// events.go) relays that runtime's event stream while Node is up.
 package tts
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -58,6 +59,9 @@ type Service struct {
 	// HTTP is the client the provider test sends through (Node's global
 	// fetch).
 	HTTP func() *http.Client
+	// NodeEvents (G183) opens Node's own /api/tts/speech/events once Node
+	// is up, without waking it; nil leaves the route to Node.
+	NodeEvents func(ctx context.Context) (io.ReadCloser, error)
 	// OpenAISpeechURL is where the OpenAI provider test goes (tests point
 	// it at a local fake).
 	OpenAISpeechURL string
@@ -68,8 +72,9 @@ type Service struct {
 	GOOS, GOARCH string
 	Env          func(string) string
 
-	setup setupState
-	mu    sync.Mutex
+	setup  setupState
+	mu     sync.Mutex
+	events eventHub
 }
 
 // DefaultOpenAISpeechURL is the endpoint Node's /api/tts/test calls.
@@ -94,6 +99,9 @@ func (s *Service) Register(r *router.Registry) {
 	r.Handle(http.MethodPost, "/api/tts/speech/engines/:id/cancel", Group, false, s.cancelEngine)
 	r.Handle(http.MethodPost, "/api/tts/speech/engines/:id/remove", Group, false, s.removeEngine)
 	r.Handle(http.MethodGet, "/api/tts/speech/model-status", Group, false, s.modelStatus)
+	if s.NodeEvents != nil {
+		r.Handle(http.MethodGet, "/api/tts/speech/events", Group, false, s.speechEvents) // G183
+	}
 }
 
 func (s *Service) goos() string {
