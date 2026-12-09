@@ -2090,7 +2090,11 @@ struct AgentScreenView: View {
                 .padding(Self.inset)
                 .frame(minWidth: viewport.width, alignment: .leading)
             }
-            .defaultScrollAnchor(.bottomLeading)
+            .terminalScrollAnchor()
+            // A screen that shrank (a new shell clearing what came before)
+            // left the offset where nothing is drawn: the page read blank
+            // and would not scroll back (Discord: XYenon).
+            .onRestPastEnd { proxy.scrollTo("end", anchor: .bottomLeading) }
             // Reading back up while typing keeps the keyboard. A tap on the
             // screen brings it up or puts it away, as in a terminal app.
             .scrollDismissesKeyboard(.never)

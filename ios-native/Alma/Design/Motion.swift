@@ -249,6 +249,21 @@ extension View {
         }
     }
 
+    /// A terminal's screen: it opens at its last line and keeps it in view
+    /// as lines come, but a screen shorter than the page (a new shell's one
+    /// prompt) starts at the top, as in a terminal, not at the foot under an
+    /// empty page (Discord: XYenon).
+    @ViewBuilder
+    func terminalScrollAnchor() -> some View {
+        if #available(iOS 18, *) {
+            self.defaultScrollAnchor(.bottomLeading, for: .initialOffset)
+                .defaultScrollAnchor(.topLeading, for: .alignment)
+                .defaultScrollAnchor(.bottomLeading, for: .sizeChanges)
+        } else {
+            self.defaultScrollAnchor(.bottomLeading)
+        }
+    }
+
     /// Calls `action` when the scroll view rests past the end of its
     /// content: rows that shrank, or a shorter session, leave the offset
     /// where nothing is drawn, and the page reads blank until scrolled.
