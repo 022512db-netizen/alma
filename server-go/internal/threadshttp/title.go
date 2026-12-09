@@ -335,6 +335,10 @@ func titleLanguage(texts []string) string {
 	return ""
 }
 
+// TitleLanguageHint is titleLanguageHint for other prompts (G162: a
+// board card's name).
+func TitleLanguageHint(texts []string) string { return titleLanguageHint(texts) }
+
 // titleLanguageHint is the line the title prompt ends with for
 // titleLanguage's answer ("" for none).
 func titleLanguageHint(texts []string) string {

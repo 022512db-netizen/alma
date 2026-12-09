@@ -24327,3 +24327,25 @@ uploadWorkspaceFile for a local workspace: the bytes written to ?path=
 a path outside the workspace, or the workspace itself, refused with
 403. A remote workspace, a JSON, form or untyped body, a body over
 Go's limit, or a containment check that cannot finish stays Node's.
+
+## G162: boards on Go
+
+internal/board is electron/board: board.ts' BoardService (boards and
+cards in boards.json, written as Node writes it; the column moves, the
+card's herdr chat started on In progress with the board's context, the
+chat followed to Review after it settles for 4 s or is gone two sweeps
+running, blocked chats counted as needing you, auto-run of To do up to
+the board's parallel outside its pause hours, sends, naming by the tool
+model, archiving accepted cards' chats, the history) and its files
+(uploads staged, claimed by a card's attach, detached, thumbnails of
+256/512/1024), and routes.ts' REST routes in Node's order with its
+error mapping. Node's test file is ported (board_test.go).
+
+Where herdr is Go's (G136), the server builds the service with a host
+over the herdr runtime (g162_boardgo.go): panes from the hub snapshot,
+status and snapshot messages, start and lastReply through BoardOp, the
+tab archive, the personal agent's main thread, the board_changed
+broadcast, and a card's name from the tool model with Node's prompt.
+G152's idle by-pane reader answers from it. Node, started with
+ALMA_GO_BOARDS=1, builds no BoardService and registers no board routes.
+ALMA_NODE_BOARDS=1 leaves boards to Node.

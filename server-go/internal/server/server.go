@@ -36,6 +36,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/agents"
 	"github.com/yetone/alma/server-go/internal/attachments"
 	"github.com/yetone/alma/server-go/internal/authbase"
+	"github.com/yetone/alma/server-go/internal/board"
 	"github.com/yetone/alma/server-go/internal/browserrelay"
 	"github.com/yetone/alma/server-go/internal/bun"
 	"github.com/yetone/alma/server-go/internal/capturehost"
@@ -252,6 +253,9 @@ type Server struct {
 	swarms     *swarm.Service       // G158: swarms on Go (with herdr)
 	leads      *lead.Service        // G159: leads on Go (with herdr)
 	legion     *legion.Service      // G160: legion on Go (with leads)
+
+	// G162: boards on Go (with herdr).
+	boards *board.Service
 	cuDriver   *computeruse.Driver  // G147: herdr open-url's windows, from the screen helper
 	remoteFS   *remotehosts.Daemons // Go's own remote daemons, for a Go turn's file tools in a remote workspace
 	goTurns    bool                 // Go streams chat turns (turnsChildEnv)
@@ -1383,6 +1387,8 @@ func New(cfg Config) *Server {
 	s.leadGoRegister(r) // G159: over G155/G156's idle lead readers
 	// G160: legion, with Go's leads.
 	s.legionGoRegister(r)
+	// G162: boards, over G151/G152's idle board readers.
+	s.boardGoRegister(r)
 	mobilerelay.Register(r, &mobilerelay.Service{Settings: s.Settings, Live: s.mobileRelayLive, Relay: s.Relay, OAuth: s.RelayOAuth,
 		Phones: &mobilerelay.Phones{ // B82
 			IsPhone: func(r *http.Request) bool { return isPhoneRequest(r.Header) },
@@ -2212,6 +2218,9 @@ func (s *Server) Run(ctx context.Context) error {
 	if s.legion != nil {
 		s.legion.Start() // G160
 	}
+	if s.boards != nil {
+		s.boards.Start() // G162
+	}
 	s.bgResumeHandover(ctx)
 	if s.Registry.Enabled(webhooks.Group) {
 		s.Webhooks.Start()
@@ -2389,6 +2398,9 @@ func (s *Server) stopServices(budget time.Duration) {
 	}
 	if s.swarms != nil {
 		stop("swarms", s.swarms.Stop) // G158
+	}
+	if s.boards != nil {
+		stop("boards", s.boards.Stop) // G162
 	}
 	if s.legion != nil {
 		stop("legion", s.legion.Stop) // G160

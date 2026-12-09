@@ -31,6 +31,10 @@ func (s *Server) registerChatPollsIdle(r *router.Registry) {
 // GET /api/boards/by-pane/:paneId: the card that started the chat with its
 // board (G153), { card: null, board: null } for a chat no card started.
 func (s *Server) boardByPaneIdle(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
+	if s.boards != nil { // G162: the boards are Go's
+		httpx.JSON(w, r, http.StatusOK, s.boards.ByPane(router.Param(r, "paneId")))
+		return nil
+	}
 	if !s.idleFor("BOARDS") {
 		return httpx.ErrDefer
 	}

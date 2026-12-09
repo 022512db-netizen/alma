@@ -133,7 +133,7 @@ func (s *Server) herdrGoNodeEnv() []string {
 	if s.herdrRT == nil {
 		return nil
 	}
-	return append(append(append([]string{herdrGoKey + "=1"}, s.swarmGoNodeEnv()...), s.leadGoNodeEnv()...), s.legionGoNodeEnv()...) // G158, G159, G160
+	return append(append(append(append([]string{herdrGoKey + "=1"}, s.swarmGoNodeEnv()...), s.leadGoNodeEnv()...), s.legionGoNodeEnv()...), s.boardGoNodeEnv()...) // G158, G159, G160, G162
 }
 
 // herdrSocketGo serves handleHerdrSocket's sockets on the runtime; false:

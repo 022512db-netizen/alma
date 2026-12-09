@@ -9477,14 +9477,17 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             },
         });
         // Boards: cards started in herdr chats and moved by them (docs/board.md).
-        const boards = new BoardService({
-            file: path.join(app?.getPath ? app.getPath('userData') : process.cwd(), 'boards.json'),
-            herdr: boardHerdrHost,
-            nameCard: details => this.nameBoardCard(details),
-            changed: boardId => this.broadcastThreadSync('board_changed', boardId ? { boardId } : {}),
-        });
-        registerBoardRoutes(this.app, boards);
-        boards.start();
+        // G162: with ALMA_GO_BOARDS=1 the Go server keeps them (server-go/internal/board).
+        if (process.env.ALMA_GO_BOARDS !== '1') {
+            const boards = new BoardService({
+                file: path.join(app?.getPath ? app.getPath('userData') : process.cwd(), 'boards.json'),
+                herdr: boardHerdrHost,
+                nameCard: details => this.nameBoardCard(details),
+                changed: boardId => this.broadcastThreadSync('board_changed', boardId ? { boardId } : {}),
+            });
+            registerBoardRoutes(this.app, boards);
+            boards.start();
+        }
         // Swarms: a coordinator chat and its workers on one board (docs/swarm.md).
         // G158: with ALMA_GO_SWARMS=1 the Go server keeps them (server-go/internal/swarm).
         if (process.env.ALMA_GO_SWARMS !== '1') {
