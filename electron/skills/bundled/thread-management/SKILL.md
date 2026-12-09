@@ -1,6 +1,6 @@
 ---
 name: thread-management
-description: Manage chat threads — create, list, rename, switch, delete, and search conversations; fan work out to other threads and wait for them (send / spawn / wait). Use when users want to organize their chats, or to run sub-plans in parallel threads and then verify and merge their results.
+description: Manage chat threads — create, list, rename, switch, archive, delete (in bulk too), and search conversations; fan work out to other threads and wait for them (send / spawn / wait). Use when users want to organize their chats, or to run sub-plans in parallel threads and then verify and merge their results.
 allowed-tools:
   - Bash
 ---
@@ -25,8 +25,15 @@ alma thread create <title> [--model providerId:modelName]
 alma thread rename <new title>
 alma thread rename --thread <thread-id> <new title>
 
-# Delete a thread
-alma thread delete <thread-id>
+# Archive threads (several ids at once), as the sidebar's Archive does;
+# unarchive brings them back where they were. `alma threads --all` lists ids
+# and marks archived ones.
+alma thread archive <thread-id>...
+alma thread unarchive <thread-id>...
+
+# Delete threads (several ids at once). Prefer archive unless the user asked
+# for delete: archive can be undone.
+alma thread delete <thread-id>...
 
 # Read thread messages
 alma thread messages <thread-id> [--limit 20]

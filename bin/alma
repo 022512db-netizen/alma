@@ -245,6 +245,85 @@ function formatDate(d) {
     return new Date(d).toLocaleString();
 }
 
+// threadMeta is a thread's metadata as an object (the list sends it as an
+// object or a JSON string).
+function threadMeta(t) {
+    const m = t && t.metadata;
+    if (!m) return {};
+    if (typeof m === 'string') {
+        try {
+            const o = JSON.parse(m);
+            return o && typeof o === 'object' ? o : {};
+        } catch {
+            return {};
+        }
+    }
+    return typeof m === 'object' ? m : {};
+}
+
+// threadBatch archives, unarchives or deletes threads one by one, the way the
+// sidebar does it (archive: metadata gtdStatus "archived", remembering where
+// it came from, so Unarchive puts it back). Returns how many failed.
+async function threadBatch(op, ids) {
+    let list = [];
+    if (op !== 'delete') {
+        const all = await api('GET', '/api/threads');
+        list = Array.isArray(all) ? all : [];
+    }
+    const byId = new Map(list.map(t => [t.id, t]));
+    const call = async (method, path, body) => {
+        try {
+            const resp = await fetch(`${BASE_URL}${path}`, {
+                method,
+                headers: { 'Content-Type': 'application/json' },
+                ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+            });
+            if (resp.ok) return null;
+            const text = await resp.text().catch(() => '');
+            return `HTTP ${resp.status}${text ? ' — ' + text.slice(0, 200) : ''}`;
+        } catch (err) {
+            return describeConnectError(err);
+        }
+    };
+    let failed = 0;
+    for (const id of ids) {
+        let err = null;
+        let note = '';
+        if (op === 'delete') {
+            err = await call('DELETE', `/api/threads/${encodeURIComponent(id)}`);
+        } else {
+            const t = byId.get(id);
+            if (!t) err = 'no such thread (see alma threads --all)';
+            else {
+                const meta = threadMeta(t);
+                const archived = meta.gtdStatus === 'archived';
+                if (op === 'archive' && archived) note = 'already archived';
+                else if (op === 'unarchive' && !archived) note = 'not archived';
+                else {
+                    const next = { ...meta };
+                    if (op === 'archive') {
+                        next.archivedFrom = meta.gtdStatus || 'inbox';
+                        next.gtdStatus = 'archived';
+                    } else {
+                        next.gtdStatus = meta.archivedFrom && meta.archivedFrom !== 'archived' ? meta.archivedFrom : 'inbox';
+                        delete next.archivedFrom;
+                    }
+                    err = await call('PUT', `/api/threads/${encodeURIComponent(id)}`, { metadata: next, skipUpdatedAt: true });
+                }
+            }
+        }
+        const title = byId.get(id)?.title;
+        const label = `${id}${title ? `  "${title}"` : ''}`;
+        if (err) {
+            failed++;
+            console.error(`❌ ${label}: ${err}`);
+        } else if (note) console.log(`·  ${label}: ${note}`);
+        else console.log(`✅ ${op === 'delete' ? 'Deleted' : op === 'archive' ? 'Archived' : 'Unarchived'} ${label}`);
+    }
+    if (ids.length > 1) console.log(`${ids.length - failed}/${ids.length} done${failed ? `, ${failed} failed` : ''}.`);
+    return failed;
+}
+
 // exportThreadMarkdown is a thread as Markdown, as the desktop's Export
 // writes it (desktop-native ex_thread_export.go): "## You" / "## Assistant"
 // turns; full adds thinking (folded) and tool calls with input and output.
@@ -711,7 +790,8 @@ Usage:
 
   alma threads [limit|--all] [--project id] [--json]  List visible thread metadata (source discovery only)
   alma thread create <title> [--project <id>]  Create a new thread (optionally in a project)
-  alma thread delete <id>              Delete a thread
+  alma thread delete <id>...          Delete threads (several ids at once)
+  alma thread archive <id>...         Archive threads, as the sidebar's Archive does (unarchive <id>... brings them back)
   alma thread rename [--thread <id>] <title>  Rename a thread (default: this thread, $ALMA_THREAD_ID)
   alma react <emoji> [--message <id>] [--remove]  React to the user's latest message in this conversation
   alma thread search <query> [--project <id>] [--json]  Discover threads with project metadata
@@ -1571,6 +1651,7 @@ Environment:
                         createdAt: t.createdAt,
                         updatedAt: t.updatedAt,
                         parentThreadId: t.parentThreadId,
+                        archived: threadMeta(t).gtdStatus === 'archived',
                     }))
                 );
                 return;
@@ -1581,7 +1662,7 @@ Environment:
             for (const t of selected) {
                 const date = t.updatedAt || t.createdAt || '';
                 const parent = t.parentThreadId ? ` ← ${t.parentThreadId.slice(0, 8)}…` : '';
-                console.log(`${t.id}  ${date}  ${t.title || '(untitled)'}${parent}`);
+                console.log(`${t.id}  ${date}  ${t.title || '(untitled)'}${parent}${threadMeta(t).gtdStatus === 'archived' ? '  [archived]' : ''}`);
             }
             if (selected.length < scoped.length)
                 console.log('MORE VISIBLE THREADS — use --all to inspect the remaining metadata; this list is not exhaustive.');
@@ -1635,14 +1716,17 @@ Environment:
             return;
         }
 
-        if (subcmd === 'delete') {
-            const id = args[2];
-            if (!id) {
-                console.error('Usage: alma thread delete <id>');
+        // Several ids at once, so an agent asked to "archive/delete these
+        // chats" does it in one command (Discord: edc). One id that fails
+        // doesn't stop the rest; the exit code says whether any failed.
+        if (subcmd === 'delete' || subcmd === 'archive' || subcmd === 'unarchive') {
+            const ids = [...new Set(args.slice(2).filter(Boolean))];
+            if (!ids.length) {
+                console.error(`Usage: alma thread ${subcmd} <id>...   (ids from alma threads --all)`);
                 process.exit(1);
             }
-            await api('DELETE', `/api/threads/${id}`);
-            console.log(`✅ Deleted thread: ${id}`);
+            const failed = await threadBatch(subcmd, ids);
+            if (failed) process.exit(1);
             return;
         }
 
