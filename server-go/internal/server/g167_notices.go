@@ -29,6 +29,7 @@ func (s *Server) personalNoticesGo(h *personal.NodeHost, ths *threadshttp.Servic
 	s.personalPushPhoneGo(h)    // G171: g171_pushphone.go
 	s.personalCostGo(h)         // G172: g172_costof.go
 	s.personalCreateThreadGo(h) // G173: g173_createthread.go
+	s.personalAttachTaskGo(h)   // G175: g175_attachtask.go
 	if ths == nil || ths.Reindex == nil || s.Threads == nil || os.Getenv(personalNoticesNodeKey) == "1" {
 		return
 	}

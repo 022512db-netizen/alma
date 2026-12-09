@@ -1205,3 +1205,13 @@ func commandLine(agent string, args []string) string {
 	}
 	return strings.Join(words, " ")
 }
+
+// AppendAttachmentPathsOf is appendAttachmentPaths over a list as
+// recordTurnAttachments answers it; ok is false for one Go does not read.
+func AppendAttachmentPathsOf(task string, list any) (string, bool) {
+	as, isArr, ok := parseAttachments(list)
+	if !ok || !isArr {
+		return "", false
+	}
+	return appendAttachmentPaths(task, as), true
+}

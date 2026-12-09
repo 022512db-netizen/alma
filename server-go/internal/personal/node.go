@@ -85,6 +85,8 @@ type NodeHost struct {
 	GoCreateThread func(ctx context.Context, title, model string, meta *jsonx.Object) (id string, ok bool, err error)
 	// G174: ackMessage written in Go; ok false asks Node.
 	GoAckMessage func(ctx context.Context, messageID, emoji string) (acked, ok bool)
+	// G175: attachTask in Go; ok false asks Node.
+	GoAttachTask func(ctx context.Context, task, threadID, messageID string) (string, bool)
 
 	last atomic.Pointer[jsonx.Object] // the latest snapshot StateChanged was given
 }
@@ -444,6 +446,11 @@ func (h *NodeHost) Cron(ctx context.Context, step *jsonx.Object) (any, error) {
 }
 
 func (h *NodeHost) AttachTask(ctx context.Context, task, threadID, messageID string) string {
+	if h.GoAttachTask != nil {
+		if out, ok := h.GoAttachTask(ctx, task, threadID, messageID); ok {
+			return out
+		}
+	}
 	v, err := h.op(ctx, "attachTask", false, "task", task, "threadId", threadID, "messageId", messageID)
 	if s, ok := v.(string); ok && err == nil {
 		return s

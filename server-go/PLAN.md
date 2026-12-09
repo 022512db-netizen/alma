@@ -24440,7 +24440,7 @@ server whose token was about to run out woke Node at launch
 - Kill switch: ALMA_NODE_PERSONAL_NOTICES=1.
 - Ops with a Go path: repeatOf (G168); replyTarget, recentUserText (G169);
   recentThreads (G170); pushPhone (G171); costOf (G172); createThread
-  (G173); ackMessage (G174). Still Node only: attachTask,
+  (G173); ackMessage (G174); attachTask (G175). Still Node only:
   conversationFile, voiceReply, and startTurn, stopGeneration and
   isGenerating while Node is up.
 
@@ -24515,3 +24515,14 @@ server whose token was about to run out woke Node at launch
   transaction, then message_updated.
 - Left to Node: a row Go cannot read or would not write the way Node does
   (updateMessageMetadata's checks), or ALMA_NODE_PERSONAL_NOTICES=1.
+
+## G175: attachTask in Go
+
+- A dispatch's task names the files the user sent in that turn
+  (server/g175_attachtask.go): G142's herdrTurnAttachmentsGo reads the
+  turn, herdr.AppendAttachmentPathsOf writes the note
+  (turnAttachments.ts appendAttachmentPaths, B88's golden).
+- Left to Node: whatever G142 leaves to it, a list Go does not read, or
+  ALMA_NODE_PERSONAL_NOTICES=1.
+- herdr's tests on Windows fail on paths (Core*, setup, checkpoints)
+  before and after this; B88 passes there.
