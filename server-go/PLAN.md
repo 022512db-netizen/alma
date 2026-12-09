@@ -24308,3 +24308,22 @@ the bases' sysinfo (another computer's through the in-app browser link),
 and the squad's legion/ branches. Node, started with ALMA_GO_LEGION=1,
 builds no LegionService and registers no legion routes.
 ALMA_NODE_LEGION=1 leaves legion to Node.
+
+## G161: uploads on Go (attachments, workspaces)
+
+POST /api/attachments/chunk and /api/attachments/chunk/finish
+(attachments/chunk.go) are attachmentPersistence.ts' chunked upload: a
+chunk appends at the offset the part file has reached (offset 0 starts
+over; a mismatch is a 409 with the size held, so the client resumes),
+and finish hashes the whole part to its content-addressed
+gallery_cache name, hard-linked or copied, then drops the part and
+prunes parts left for a day. Offsets parse as JS Number() and must be
+safe integers. A chunk over Node's 16 MB, a compressed body, a
+repeated upload or offset header, or bad JSON at finish stays Node's.
+
+POST /api/workspaces/:id/files-upload (workspaces/upload.go) is
+uploadWorkspaceFile for a local workspace: the bytes written to ?path=
+(folders made), unique=1 picking "name 2.ext" and on like Finder, and
+a path outside the workspace, or the workspace itself, refused with
+403. A remote workspace, a JSON, form or untyped body, a body over
+Go's limit, or a containment check that cannot finish stays Node's.

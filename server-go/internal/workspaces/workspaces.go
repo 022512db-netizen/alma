@@ -96,6 +96,7 @@ func (s *Service) Register(r *router.Registry) {
 	h(post, ws+"/files/rename", true, s.rename)
 	h(post, ws+"/files/copy", true, s.copyOrMove(false))
 	h(post, ws+"/files/move", true, s.copyOrMove(true))
+	h(post, ws+"/files-upload", true, s.upload) // G161
 	h(del, ws+"/files/{*filePath}", false, s.deleteFile)
 
 	h(get, ws+"/preview/detect", false, s.previewDetect)

@@ -49,6 +49,8 @@ func (s *Service) Register(r *router.Registry) {
 	r.Handle(http.MethodGet, "/api/attachments/resolve-path", Group, false, s.resolvePath)
 	r.Handle(http.MethodPost, "/api/attachments/image", Group, true, s.uploadImage)
 	r.Handle(http.MethodPost, "/api/attachments/file", Group, true, s.uploadFile)
+	r.Handle(http.MethodPost, "/api/attachments/chunk", Group, true, s.uploadChunk)         // G161
+	r.Handle(http.MethodPost, "/api/attachments/chunk/finish", Group, true, s.finishChunks) // G161
 }
 
 func (s *Service) cacheDir() string { return filepath.Join(s.DataDir, "gallery_cache") }
