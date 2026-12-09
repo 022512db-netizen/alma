@@ -77,6 +77,10 @@ type window struct {
 	// square tells that SetSquareCorners took the title off the window and
 	// the radius off its content, for a theme whose windows are square.
 	square bool
+	// squareLater is the SetSquareCorners asked for while the window was
+	// in full screen, where its style mask is AppKit's: it is applied as
+	// the window comes out (windowDidExitFullScreen:).
+	squareLater *bool
 	// systemBacking tells that the content view of a rounded window has
 	// the system's window color, which a layer cannot follow: it is
 	// resolved again when the appearance changes (fillSystemBacking).
@@ -1342,7 +1346,18 @@ func (w *window) SetWindowButtonsHidden(hidden bool) {
 // loses the radius it was cut to (CornerRadius). Back, it is titled again,
 // its traffic lights placed and hidden as before.
 func (w *window) SetSquareCorners(on bool) {
-	if w.closed || w.opts.Flyout != nil || w.square == on || w.IsFullScreen() {
+	if w.closed || w.opts.Flyout != nil {
+		return
+	}
+	if w.IsFullScreen() {
+		// Full screen has no corners; the theme's are put on as the window
+		// comes out. Dropped, a theme picked in full screen left the window
+		// round for good (Discord: Alex).
+		w.squareLater = &on
+		return
+	}
+	w.squareLater = nil
+	if w.square == on {
 		return
 	}
 	w.square = on
@@ -2416,6 +2431,10 @@ func registerWindowClasses() {
 			method("windowDidExitFullScreen:", func(self id, _ objc.SEL, n id) {
 				if w := b().windowFor(self); w != nil {
 					w.leftFullScreen()
+					if on := w.squareLater; on != nil {
+						w.squareLater = nil
+						w.SetSquareCorners(*on)
+					}
 					w.layoutTrafficLights()
 					w.h.LeftFullScreen()
 					if w.hiddenTitleBar() {

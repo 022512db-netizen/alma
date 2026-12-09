@@ -168,3 +168,56 @@ func TestSqCornerRadius(t *testing.T) {
 		t.Fatalf("rounded again: radius %v, want 20", r)
 	}
 }
+
+// A theme picked while the window is in full screen squares it as it
+// comes out, and one put back there rounds it again (Discord: Alex): the
+// call made in full screen used to be dropped, the window left round.
+// Full screen needs the display awake: caffeinate -u first over ssh.
+func TestSqSquareCornersPickedInFullScreen(t *testing.T) {
+	var w *window
+	sqOn(func() {
+		b := New()
+		theBackend = b
+		pw, err := b.NewWindow(&platform.WindowOptions{
+			Width: 420, Height: 300, TitleBarStyle: "hidden", CornerRadius: 26,
+			Resizable: true, Closable: true, Minimizable: true, HasShadow: true, Fullscreenable: true,
+			TrafficLightPosition: &platform.Point{X: 12, Y: 12},
+		}, sqH{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		w = pw.(*window)
+		pw.Show()
+		send(w.win, "makeKeyAndOrderFront:", 0)
+	})
+	time.Sleep(500 * time.Millisecond)
+	pick := func(square bool) (titled bool, radius float64) {
+		full := func(v bool) {
+			sqOn(func() { w.SetFullScreen(v) })
+			for i := 0; i < 100; i++ {
+				time.Sleep(100 * time.Millisecond)
+				var fs bool
+				sqOn(func() { fs = w.IsFullScreen() })
+				if fs == v {
+					time.Sleep(1500 * time.Millisecond) // the animation, then windowDidExitFullScreen:
+					return
+				}
+			}
+			t.Fatalf("full screen never became %v (the display asleep?)", v)
+		}
+		full(true)
+		sqOn(func() { w.SetWindowButtonsHidden(square); w.SetSquareCorners(square) })
+		full(false)
+		sqOn(func() {
+			titled = w.hasStyle(styleTitled)
+			_, _, radius, _ = TestMaterial(uintptr(w.win))
+		})
+		return
+	}
+	if ti, r := pick(true); ti || r != 0 {
+		t.Fatalf("square picked in full screen, out of it: titled %v radius %v", ti, r)
+	}
+	if ti, r := pick(false); !ti || r != 26 {
+		t.Fatalf("round picked in full screen, out of it: titled %v radius %v", ti, r)
+	}
+}
