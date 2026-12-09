@@ -24177,3 +24177,23 @@ Next: the board and swarm services themselves in Go (cardView and the swarm snap
 G152 answered GET /api/boards/by-pane/:paneId only for chats no card started; a chat that came from a board still woke Node every 20 s. Go now gives byPane() then cardWithBoard() too: the latest-started card whose chat is the pane (the first of those started together), its cardView (chat moved last with its status from herdr's snapshot — unknown while herdr is offline, gone for a pane with no agent, else agent_status || unknown — and turn_title || terminal_title_stripped as its title; attachments ?? []; needsYou), and its board's view with counts. herdr running on Node, a startedAt that is no ISO string, a card id findCard would read differently and everything G151/G152 leave to Node still go to Node. herdrPanesIdle (panes()) and boardViewIdle are shared with G151.
 
 Next: the board and swarm services themselves in Go (the swarm snapshot, CRUD, following the chats, auto-run), then leads.
+
+## G154: a finished swarm's panel from Go (server)
+
+GET /api/herdr/swarm for a chat in a swarm: a member's chat polls every two
+seconds, and once the swarm has finished each poll still woke Node. Go now
+draws snapshot(q) itself while Node is idle and no swarm is active: memberOf
+(the swarm created last, first of a tie), the etag and its unchanged answer,
+me, the swarm head with counts and stalls, each member's view (tab, activity
+cut at 200 UTF-16 units, unread from lastReadSeq, brief without its @name,
+live channels), the last 600 posts with their #refs, total, edges, channels
+and plan, from swarm.json, board.jsonl (cached by size and mtime) and
+plan.json, with herdr's panes from Go's hub. It defers to Node for anything
+load() or snapshot() would read differently: one id in two folders, a member
+kept under another name or an index-like one, a post of other shapes or an
+escaped surrogate, a lastReadSeq of null, non-string channels or titles, a
+cut through a surrogate pair, a createdAt that is no ISO string, herdr on
+Node.
+
+Next: the board and swarm services themselves in Go (CRUD, following the
+chats, auto-run), then leads.

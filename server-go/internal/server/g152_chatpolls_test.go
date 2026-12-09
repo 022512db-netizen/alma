@@ -76,7 +76,7 @@ func TestG152ChatPollsIdle(t *testing.T) {
 	g151Swarm(t, dir, "sw_a", `{"id":"sw_a","title":"Old","createdAt":"2026-01-01T00:00:00.000Z","updatedAt":"2026-01-02T00:00:00.000Z","done":{"seq":1},
 		"members":{"coordinator":{"name":"coordinator","paneId":"w1:p1"},"w1":{"name":"w1","paneId":"w1:p2","killed":true}}}`)
 	for q, want := range map[string]string{
-		"pane=w1%3Ap1":           "defer", // a member: Node draws the swarm
+		"pane=w1%3Ap1":           "defer", // a member: herdr on Node, its panes are Node's
 		"pane=w1:p2":             noSwarm, // killed
 		"pane=w1:p3":             noSwarm,
 		"pane=w1:p1&pane=w1:p1":  noSwarm, // an array: no pane

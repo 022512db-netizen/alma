@@ -47,7 +47,8 @@ func (s *Server) boardByPaneIdle(w http.ResponseWriter, r *http.Request, _ []byt
 }
 
 // GET /api/herdr/swarm: swarms.snapshot(req.query), { swarm: null } for an
-// id no swarm has or a pane no member works in.
+// id no swarm has or a pane no member works in, and the swarm's panel
+// (G154) for one that has finished.
 func (s *Server) swarmOfPaneIdle(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
 	if !s.idleFor("BOARDS") {
 		return httpx.ErrDefer
@@ -60,45 +61,40 @@ func (s *Server) swarmOfPaneIdle(w http.ResponseWriter, r *http.Request, _ []byt
 	if activeSwarm(dir, time.Now()) {
 		return httpx.ErrDefer
 	}
-	swarms, ok := swarmsIdleLoad(dir)
-	if !ok || swarmFoundIdle(swarms, q) {
+	swarms, dirs, ok := swarmsIdleLoadDirs(dir)
+	if !ok {
 		return httpx.ErrDefer
 	}
-	o := jsonx.NewRecord(1)
-	o.Set("swarm", nil)
+	sw, ok := swarmOfQueryIdle(swarms, q)
+	if !ok {
+		return httpx.ErrDefer
+	}
+	if sw == nil {
+		o := jsonx.NewRecord(1)
+		o.Set("swarm", nil)
+		httpx.JSON(w, r, http.StatusOK, o)
+		return nil
+	}
+	// G154: its panel.
+	id, _ := sw.Val("id").(string)
+	rt := s.herdrRT
+	if dirs[id] == "" || rt == nil || rt.Hub == nil {
+		return httpx.ErrDefer // herdr on Node: its panes are Node's
+	}
+	var snap *jsonx.Object
+	if rt.Hub.Online() {
+		snap = rt.Hub.CurrentSnapshot()
+	}
+	panes, ok := herdrPanesIdle(snap)
+	if !ok {
+		return httpx.ErrDefer
+	}
+	o, ok := swarmSnapshotIdle(filepath.Join(dir, dirs[id]), sw, q, panes, float64(time.Now().UnixMilli()))
+	if !ok {
+		return httpx.ErrDefer
+	}
 	httpx.JSON(w, r, http.StatusOK, o)
 	return nil
-}
-
-// swarmFoundIdle is snapshot()'s lookup: true where it finds a swarm (or
-// where this port is unsure), whose snapshot is Node's to draw.
-func swarmFoundIdle(swarms []*jsonx.Object, q url.Values) bool {
-	if vs := q["id"]; len(vs) == 1 && vs[0] != "" {
-		for _, sw := range swarms {
-			if sw.Val("id") == vs[0] {
-				return true
-			}
-		}
-		return false
-	}
-	vs := q["pane"]
-	if len(vs) != 1 || vs[0] == "" {
-		return false
-	}
-	// memberOf(pane): a member not killed whose paneId is the pane.
-	for _, sw := range swarms {
-		members, _ := jsonx.AsObject(sw.Val("members"))
-		for _, k := range members.Keys() {
-			m, _ := jsonx.AsObject(members.Val(k))
-			if m == nil {
-				return true // m.paneId threw
-			}
-			if m.Val("paneId") == vs[0] && !jsonx.Truthy(m.Val("killed")) {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 // simpleQueryG152 is req.query under Express 5's simple query parser

@@ -278,10 +278,19 @@ func herdrPanesIdle(snap *jsonx.Object) (map[string]*jsonx.Object, bool) {
 // swarmsIdleLoad is SwarmService load()'s this.swarms, in the Map's order
 // (an id seen twice keeps its first place and its last file).
 func swarmsIdleLoad(dir string) ([]*jsonx.Object, bool) {
+	all, _, ok := swarmsIdleLoadDirs(dir)
+	return all, ok
+}
+
+// swarmsIdleLoadDirs is swarmsIdleLoad with the folder each swarm kept was
+// read from, "" for an id read from more than one (whose posts and plan
+// load() mixes).
+func swarmsIdleLoadDirs(dir string) ([]*jsonx.Object, map[string]string, bool) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return nil, true
+		return nil, nil, true
 	}
+	dirs := map[string]string{}
 	var order []string
 	byID := map[string]*jsonx.Object{}
 	for _, e := range entries {
@@ -302,13 +311,16 @@ func swarmsIdleLoad(dir string) ([]*jsonx.Object, bool) {
 		}
 		id, isStr := o.Val("id").(string)
 		if !isStr {
-			return nil, false
+			return nil, nil, false
 		}
 		if _, isObj := jsonx.AsObject(o.Val("members")); !isObj {
-			return nil, false
+			return nil, nil, false
 		}
 		if _, seen := byID[id]; !seen {
 			order = append(order, id)
+			dirs[id] = e.Name()
+		} else {
+			dirs[id] = ""
 		}
 		byID[id] = o
 	}
@@ -316,7 +328,7 @@ func swarmsIdleLoad(dir string) ([]*jsonx.Object, bool) {
 	for _, id := range order {
 		all = append(all, byID[id])
 	}
-	return all, true
+	return all, dirs, true
 }
 
 func swarmIdleView(sw *jsonx.Object, panes map[string]*jsonx.Object, now float64) (*jsonx.Object, bool) {
