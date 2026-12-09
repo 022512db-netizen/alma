@@ -22,7 +22,7 @@ import (
 
 // G193b: the cloud speech provider picked in Settings → Speech Input
 // transcribes Telegram voice notes in Go; a failure falls back as Node's
-// does, and Doubao / Qwen stay Node's. No provider is reached: the fetch is
+// does, and Qwen stays Node's. No provider is reached: the fetch is
 // fake and the keys made up.
 func TestG193bCloudVoice(t *testing.T) {
 	home := t.TempDir()
@@ -185,8 +185,8 @@ func TestG193bCloudVoice(t *testing.T) {
 	}
 	mu.Unlock()
 
-	// Doubao is Node's, the whole call.
-	set(`{"telegram":{"enabled":true,"botToken":"tok1"},"whisper":{"provider":"doubao"},"speechProviders":{"doubao":{"apiKey":"db-fake"}}}`)
+	// Qwen is Node's, the whole call.
+	set(`{"telegram":{"enabled":true,"botToken":"tok1"},"whisper":{"provider":"dashscope"},"speechProviders":{"dashscope":{"apiKey":"ds-fake"}}}`)
 	n0, w0 := counts()
 	b.groupVoice(-100, audio, "Amy", 6)
 	_, _ = b.transcribe("f1")
@@ -196,6 +196,6 @@ func TestG193bCloudVoice(t *testing.T) {
 	}
 	mu.Unlock()
 	if n, w := counts(); n != n0 || w != w0 || nodeAsked("transcribe") != 1 {
-		t.Fatalf("doubao %d %d %v", n-n0, w-w0, rt.all())
+		t.Fatalf("dashscope %d %d %v", n-n0, w-w0, rt.all())
 	}
 }

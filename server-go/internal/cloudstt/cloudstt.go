@@ -2,10 +2,10 @@
 // electron/speech's transcribeCloud and testSpeechInput, and the routes
 // over them, POST /api/speech/transcribe and POST /api/speech/test.
 //
-// Deepgram, Soniox, AssemblyAI, Gladia and Xiaomi MiMo are ported. Doubao
-// and Qwen (DashScope) speak WebSockets and keep per-key state in Node, so a
-// request for either is Node's, as is anything Go would have to answer
-// after it can no longer hand the request over.
+// Deepgram, Soniox, AssemblyAI, Gladia, Xiaomi MiMo and Doubao (G194) are
+// ported. Qwen (DashScope) speaks WebSockets and keeps per-key state in
+// Node, so a request for it is Node's, as is anything Go would have to
+// answer after it can no longer hand the request over.
 package cloudstt
 
 import (
@@ -47,7 +47,7 @@ var errDefer = errors.New("cloudstt: defer to Node")
 // Config is a resolved speechProviders.<id> (index.ts resolve); "" is
 // undefined.
 type Config struct {
-	APIKey, Region, STTModel string
+	APIKey, AppID, Region, STTModel string
 }
 
 // opt is JS optional member access on a parsed JSON value: undefined (nil)
@@ -70,7 +70,7 @@ func resolve(raw any) *Config {
 		s, _ := opt(raw, k).(string)
 		return jsonx.TrimJS(s)
 	}
-	return &Config{APIKey: key, Region: str("region"), STTModel: str("sttModel")}
+	return &Config{APIKey: key, AppID: str("appId"), Region: str("region"), STTModel: str("sttModel")}
 }
 
 // sttProviderFrom is index.ts sttProviderFrom over parsed settings.
@@ -241,6 +241,10 @@ type client struct {
 	pollEvery time.Duration
 	timeout   time.Duration
 	sent      bool
+	// open dials Doubao's streaming recognizer, which answers within
+	// streamTimeout.
+	open          DoubaoOpener
+	streamTimeout time.Duration
 }
 
 // do is one request. ErrUnportedFetch before anything went out defers the

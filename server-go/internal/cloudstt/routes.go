@@ -35,10 +35,14 @@ type Service struct {
 	DB func() *sql.DB
 	// Resolve is network.proxy "system" (nil = direct).
 	Resolve func(ctx context.Context, target string) (string, error)
-	// Fetch, Sleep and Now are test seams (nil = the real ones).
-	Fetch Fetch
-	Sleep func(time.Duration)
-	Now   func() time.Time
+	// Fetch, Sleep, Now and DoubaoOpen are test seams (nil = the real
+	// ones).
+	Fetch      Fetch
+	Sleep      func(time.Duration)
+	Now        func() time.Time
+	DoubaoOpen DoubaoOpener
+	// doubaoTimeout is the streaming recognizer's 30 s (0 = that).
+	doubaoTimeout time.Duration
 }
 
 // Register adds POST /api/speech/transcribe and POST /api/speech/test.
@@ -55,7 +59,13 @@ func (s *Service) db() *sql.DB {
 }
 
 func (s *Service) client() *client {
-	c := &client{fetch: s.Fetch, sleep: s.Sleep, now: s.Now, pollEvery: 500 * time.Millisecond, timeout: 120 * time.Second}
+	c := &client{fetch: s.Fetch, sleep: s.Sleep, now: s.Now, pollEvery: 500 * time.Millisecond, timeout: 120 * time.Second, open: s.DoubaoOpen, streamTimeout: s.doubaoTimeout}
+	if c.open == nil {
+		c.open = s.dialDoubao
+	}
+	if c.streamTimeout == 0 {
+		c.streamTimeout = 30 * time.Second
+	}
 	if c.fetch == nil {
 		c.fetch = func(ctx context.Context, method, url string, headers []providers.Header, body []byte) (*providers.FetchResult, error) {
 			return providers.NetRequest(ctx, s.DB, s.Resolve, method, url, headers, body)
@@ -113,7 +123,7 @@ func requestLanguage(settings any, given *string) string {
 
 // run is transcribeCloud's dispatch once the provider is known.
 func (s *Service) run(ctx context.Context, id string, cfg *Config, req *Request) (*Result, error) {
-	if id == "doubao" || id == "dashscope" || hasKeyList(cfg.APIKey) {
+	if id == "dashscope" || hasKeyList(cfg.APIKey) {
 		return nil, errDefer
 	}
 	c := s.client()
@@ -130,6 +140,8 @@ func (s *Service) run(ctx context.Context, id string, cfg *Config, req *Request)
 		out, err = c.gladia(ctx, cfg, req)
 	case "mimo":
 		out, err = c.mimo(ctx, cfg, req)
+	case "doubao":
+		out, err = c.doubao(ctx, cfg, req)
 	default:
 		return nil, errDefer
 	}
@@ -324,7 +336,11 @@ func (s *Service) test(w http.ResponseWriter, r *http.Request, raw []byte, over 
 	case errors.Is(err, errDefer):
 		return httpx.ErrDefer
 	case err != nil:
-		httpx.JSON(w, r, http.StatusOK, testAnswer(false, "error", err.Error()))
+		msg := err.Error()
+		if id == "doubao" {
+			msg += doubaoRefusalHint
+		}
+		httpx.JSON(w, r, http.StatusOK, testAnswer(false, "error", msg))
 	case sample != nil:
 		httpx.JSON(w, r, http.StatusOK, testAnswer(true, "text", out.Text))
 	default:

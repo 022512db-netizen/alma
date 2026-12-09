@@ -37,6 +37,7 @@ type reply struct {
 	status int
 	body   string
 	err    error
+	header http.Header
 }
 
 func ok(body string) reply { return reply{status: 200, body: body} }
@@ -61,7 +62,7 @@ func (f *fakeFetch) fetch(_ context.Context, method, url string, headers []provi
 	if r.err != nil {
 		return nil, r.err
 	}
-	return &providers.FetchResult{Status: r.status, Body: []byte(r.body)}, nil
+	return &providers.FetchResult{Status: r.status, Body: []byte(r.body), Header: r.header}, nil
 }
 
 func (f *fakeFetch) urls() []string {
@@ -90,6 +91,9 @@ type fixture struct {
 	reg    *router.Registry
 	sleeps int
 	now    time.Time
+	// open stands in for Doubao's streaming recognizer (nil: a dial fails
+	// the test).
+	open DoubaoOpener
 }
 
 func newFixture(t *testing.T, settings string, replies ...reply) *fixture {
@@ -105,6 +109,12 @@ func newFixture(t *testing.T, settings string, replies ...reply) *fixture {
 		Fetch: fx.f.fetch,
 		Sleep: func(d time.Duration) { fx.sleeps++; fx.now = fx.now.Add(d) },
 		Now:   func() time.Time { return fx.now },
+		DoubaoOpen: func(ctx context.Context, url string, headers []providers.Header) (DoubaoSocket, error) {
+			if fx.open == nil {
+				t.Fatalf("unexpected dial %s", url)
+			}
+			return fx.open(ctx, url, headers)
+		},
 	}
 	fx.reg = router.New("")
 	s.Register(fx.reg)
@@ -179,7 +189,7 @@ func TestG193Language(t *testing.T) {
 	}
 }
 
-// index.test.ts 'routes to each provider'; Doubao and Qwen stay Node's.
+// index.test.ts 'routes to each provider'; Qwen stays Node's.
 func TestG193Routes(t *testing.T) {
 	for _, c := range []struct{ id, extra, url string }{
 		{"soniox", ``, "https://api.soniox.com/v1/files"},
@@ -190,6 +200,7 @@ func TestG193Routes(t *testing.T) {
 		{"mimo", ``, "https://api.xiaomimimo.com/v1/chat/completions"},
 		{"mimo", `,"apiKey":"tp-x","region":"ams"`, "https://token-plan-ams.xiaomimimo.com/v1/chat/completions"},
 		{"mimo", `,"apiKey":"TTP-x","region":"zz"`, "https://token-plan-cn.xiaomimimo.com/v1/chat/completions"},
+		{"doubao", ``, doubaoASRURL},
 	} {
 		fx := newFixture(t, `{"whisper":{"provider":"`+c.id+`"},"speechProviders":{"`+c.id+`":{"apiKey":"k"`+c.extra+`}}}`, reply{status: 500, body: "{}"})
 		w, err := fx.post(t, "/api/speech/transcribe", pcm16ToWav(make([]byte, 8), 16000))
@@ -200,7 +211,7 @@ func TestG193Routes(t *testing.T) {
 			t.Fatalf("%s: %q", c.id, fx.f.urls())
 		}
 	}
-	for _, id := range []string{"doubao", "dashscope"} {
+	for _, id := range []string{"dashscope"} {
 		fx := newFixture(t, `{"whisper":{"provider":"`+id+`"},"speechProviders":{"`+id+`":{"apiKey":"k"}}}`)
 		fx.deferred(t, "/api/speech/transcribe", ogg)
 		fx.deferred(t, "/api/speech/test", []byte(`{"provider":"`+id+`","config":{"apiKey":"k"}}`), "Content-Type", "application/json")

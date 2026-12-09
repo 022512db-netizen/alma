@@ -24789,3 +24789,18 @@ provider Go does not run (Doubao, Qwen, several keys) still hands the whole
 call to Node. When Go's attempt failed and a local whisper model is
 downloaded, Node's step is told skipCloud (goTranscribeGroupVoice's fifth
 argument, transcribe-local's skipCloud) so the provider is not asked twice.
+
+## G194
+
+Doubao speech input in Go (doubao.ts, doubao-stream.ts), for the routes
+and the bots alike: the flash file API first, and for a key it refuses
+(401/403) the streaming recognizer over a WebSocket
+(wss://openspeech.bytedance.com/api/v3/sauc/bigmodel_nostream, Volcengine's
+binary frames, gzip answers), each resource in turn until one is not
+refused; the resource that took a key is remembered, as Node's
+streamResourceByKey does, so the key goes straight there next time. The
+socket is dialled through the network settings' proxy and CA
+(providers.GlobalTransport) with a 10 s handshake and a 30 s answer.
+Test connection appends the hint naming the two Volcengine services. A WAV
+only Node reads still hands the request to Node before anything is sent;
+Qwen (DashScope) and several keys in one field stay Node's.

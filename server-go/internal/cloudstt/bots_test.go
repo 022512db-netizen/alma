@@ -36,8 +36,8 @@ func TestG193bTranscribeFile(t *testing.T) {
 	if out, err := s.Transcribe(context.Background(), []byte("x"), "audio/ogg", "voice.ogg"); out != nil || err != nil {
 		t.Fatalf("%+v %v", out, err)
 	}
-	// Doubao is Node's.
-	if _, err := fx.db.Exec(`UPDATE app_settings SET settings_data = '{"whisper":{"provider":"doubao"},"speechProviders":{"doubao":{"apiKey":"k"}}}'`); err != nil {
+	// Qwen is Node's.
+	if _, err := fx.db.Exec(`UPDATE app_settings SET settings_data = '{"whisper":{"provider":"dashscope"},"speechProviders":{"dashscope":{"apiKey":"k"}}}'`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Transcribe(context.Background(), []byte("x"), "audio/ogg", "voice.ogg"); !errors.Is(err, ErrDefer) {
