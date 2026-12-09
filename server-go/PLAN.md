@@ -23462,3 +23462,11 @@ real home.
 
 Next: the migration and the turn namer in the runtime (they need the
 setup and the tool model's titles), then /ws/herdr from Go.
+
+## G109: transcriptFor in Go (herdr)
+
+`transcriptfor.go`: `PaneTranscripts` is index.ts `transcriptFor`, `prepareTranscript`, `homeFor` and `remoteTranscriptFor`. It finds a pane's session file: Claude Code's (the cwd's project, any project, then the running Claudes' config folders), pi's, Codex's, agy's (or its database copy), and the OpenCode and Grok copies. For a herdr-core pane on another machine, it uses the copy `Prepare` made through `CoreSource.RemoteTranscript`. Errors mirror Node's codes. A Codex pane without a session also gets the finder's `Explain` detail (herdr-core's `ExplainCodex` for core ids). `PaneTranscript.Reader` gives the `herdrtranscript.Transcript` for the formats Go reads.
+
+The runtime builds it as `r.Transcripts`, with `r.Images` at dataDir/images. `RuntimeOptions.TranscriptPath` now defaults to it, so `last_active` takes the session file's last write, as Node's `lastActiveMinute` does. Tests use temp homes only and stub the remote copier.
+
+Next: the turn namer in the runtime (TurnTitles over summarizeTurn and turn-titles.json, PaneTurns = Sources.Turns, Transcript from `r.Transcripts`), then the migration, then /ws/herdr from Go.

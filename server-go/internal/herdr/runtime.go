@@ -118,9 +118,13 @@ type Runtime struct {
 	Sources    *PaneSources
 	ClaudeDirs *ClaudeDirs
 	Namers     *SessionNamers
+	// Transcripts is transcriptFor; Images is the chats' image store.
+	Transcripts *PaneTranscripts
+	Images      *herdrtranscript.ImageStore
 
 	o             RuntimeOptions
 	hasCore       bool
+	codex         *herdrtranscript.CodexSessionFinder
 	phoneSeenFile string
 	phoneSeen     atomic.Bool
 
@@ -219,6 +223,24 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 	if r.o.ClaudeDirs == nil {
 		r.o.ClaudeDirs = r.ClaudeDirs.DirsNow
 	}
+	r.Images = herdrtranscript.NewImageStore(filepath.Join(o.DataDir, "images"))
+	r.Transcripts = NewPaneTranscripts(PaneTranscriptsOptions{
+		PaneSession: r.PaneSession,
+		Remote:      func(id string) string { return r.Sources.RemoteAddress(id) },
+		Core:        r.CoreSource,
+		Explain: func(id string) *herdrtranscript.CodexSessionMiss {
+			if r.codex == nil {
+				return nil
+			}
+			return r.codex.Explain(id)
+		},
+		Home:       r.o.Home,
+		Getenv:     r.o.Getenv,
+		ClaudeDirs: r.o.ClaudeDirs,
+	})
+	if r.o.TranscriptPath == nil {
+		r.o.TranscriptPath = r.transcriptPath
+	}
 	r.Calls = &SleepCalls{Router: r.Router, Asleep: r.Sleep, Kick: r.Hub.Kick, LastUsed: r.Use.SetLastUsed, Now: r.o.Now}
 	r.Sources = NewPaneSources(PaneSourcesOptions{
 		Home:           r.o.Home,
@@ -233,7 +255,7 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 		Snapshot:       r.Hub.CurrentSnapshot,
 		ClaudeDirs:     r.o.ClaudeDirs,
 		Lsof:           r.o.Lsof,
-		TranscriptPath: o.TranscriptPath,
+		TranscriptPath: r.o.TranscriptPath,
 		LastUsed:       r.Use.LastUsed,
 		Now:            r.o.Now,
 		After:          r.o.After,
@@ -335,6 +357,7 @@ func (r *Runtime) sessionFinders(o SessionNamersOptions) SessionNamersOptions {
 		},
 	}}
 	codex := herdrtranscript.NewCodexSessionFinder(herdrtranscript.CodexSessionFinderDeps{Home: home})
+	r.codex = codex
 	return SessionFinders(o, codex, claude, herdrtranscript.NewPiSessionFinder(home))
 }
 
@@ -444,6 +467,12 @@ func (r *Runtime) PaneSession(paneID string) *jsonx.Object {
 		}
 	}
 	return nil
+}
+
+// transcriptPath is the file of transcriptFor(paneID), ok false for none.
+func (r *Runtime) transcriptPath(paneID string) (string, bool) {
+	t := r.Transcripts.For(paneID)
+	return t.Path, t.Code == ""
 }
 
 // Followed is followed(): the chats the personal agent follows, as the
