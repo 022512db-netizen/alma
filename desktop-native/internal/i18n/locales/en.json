@@ -3096,6 +3096,7 @@
             "doubao": "Doubao (Volcengine)",
             "apiKey": "API Key",
             "appId": "App ID",
+            "legacyAppIdDesc": "Old console credentials: with an App ID set, the API Key field takes the Access Token",
             "optional": "Optional",
             "model": "Model",
             "voice": "Voice",

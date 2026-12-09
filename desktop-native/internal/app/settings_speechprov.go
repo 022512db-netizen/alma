@@ -79,15 +79,60 @@ func (s *settingsWindow) speechField(c *ui.Context, p *theme.Palette, title, pat
 	}})
 }
 
-// speechKeyRows are the provider's key, and Doubao's App ID.
+// speechKeyRows is the provider's key. Doubao's App ID, from the old
+// console (App ID + Access Token), folds under Advanced: the new console
+// gives one API key (Discord: Kong).
 func (s *settingsWindow) speechKeyRows(c *ui.Context, p *theme.Palette, sp speechProvider, anchor string) {
 	T := i18n.T
 	prefix := "speechProviders." + sp.id
 	key := T("settings.speechProviders.apiKey", "API Key")
 	a2Mark(c, p, anchor, s.speechField(c, p, key, prefix+".apiKey", key, true))
-	if sp.id == "doubao" {
-		s.speechField(c, p, T("settings.speechProviders.appId", "App ID"), prefix+".appId", T("settings.speechProviders.optional", "Optional"), false)
+}
+
+// doubaoVoices are Doubao's 2.0 voices (Volcengine's voice list, docs
+// 6561/1257544), the first the server's default.
+var doubaoVoices = []selOpt{
+	{"zh_female_vv_uranus_bigtts", "Vivi 2.0"},
+	{"zh_female_xiaohe_uranus_bigtts", "小何 2.0"},
+	{"zh_female_tuanzi_uranus_bigtts", "团子 2.0"},
+	{"zh_female_sophie_uranus_bigtts", "魅力苏菲 2.0"},
+	{"zh_female_qingxinnvsheng_uranus_bigtts", "清新女声 2.0"},
+	{"zh_female_wenroushunv_uranus_bigtts", "温柔淑女 2.0"},
+	{"zh_female_zhixingnv_uranus_bigtts", "知性女声 2.0"},
+	{"zh_female_shuangkuaisisi_uranus_bigtts", "爽快思思 2.0"},
+	{"zh_male_m191_uranus_bigtts", "云舟 2.0"},
+	{"zh_male_taocheng_uranus_bigtts", "小天 2.0"},
+	{"zh_male_liufei_uranus_bigtts", "刘飞 2.0"},
+	{"zh_male_yangguangqingnian_uranus_bigtts", "阳光青年 2.0"},
+	{"en_male_tim_uranus_bigtts", "Tim"},
+	{"en_female_dacey_uranus_bigtts", "Dacey"},
+	{"en_female_stokie_uranus_bigtts", "Stokie"},
+}
+
+// doubaoVoiceOpts are the picker's choices: the 2.0 voices, and one set
+// by hand under Advanced (a cloned S_ voice) as itself.
+func doubaoVoiceOpts(cur string) (string, []selOpt) {
+	if cur == "" {
+		cur = doubaoVoices[0].value
 	}
+	for _, o := range doubaoVoices {
+		if o.value == cur {
+			return cur, doubaoVoices
+		}
+	}
+	return cur, append([]selOpt{{cur, cur}}, doubaoVoices...)
+}
+
+// doubaoVoiceRow picks Read Aloud's Doubao voice; Try the Voice under it
+// speaks with the one picked.
+func (s *settingsWindow) doubaoVoiceRow(c *ui.Context, p *theme.Palette) {
+	path := "speechProviders.doubao.ttsVoice"
+	cur, opts := doubaoVoiceOpts(s.str(path))
+	sRowOf(c.Key("doubao-voice"), p, sRowSpec{title: i18n.T("settings.speechProviders.voice", "Voice"), control: func() {
+		if v, ok := s.rowSelect(c, p, "tts-doubao-voice", cur, opts); ok {
+			s.set(path, v)
+		}
+	}})
 }
 
 // speechAdvanced is the page's Advanced fold for the provider: the model
@@ -96,6 +141,16 @@ func (s *settingsWindow) speechAdvanced(c *ui.Context, p *theme.Palette, page st
 	T := i18n.T
 	prefix := "speechProviders." + sp.id
 	sAdvanced(c, p, page+"-"+sp.id, nil, func() {
+		if sp.id == "doubao" {
+			sRowOf(c.Key(prefix+".appId"), p, sRowSpec{
+				title: T("settings.speechProviders.appId", "App ID"),
+				desc:  T("settings.speechProviders.legacyAppIdDesc", "Old console credentials: with an App ID set, the API Key field takes the Access Token"),
+				control: func() {
+					ui.Column(c).Width(240).AlignItems(ui.Stretch).Children(func() {
+						s.netSInput(c, p, prefix+".appId", T("settings.speechProviders.optional", "Optional"), false, true)
+					})
+				}})
+		}
 		model, modelPath := sp.sttModel, prefix+".sttModel"
 		if tts {
 			model, modelPath = sp.ttsModel, prefix+".ttsModel"

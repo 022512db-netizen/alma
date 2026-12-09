@@ -105,6 +105,9 @@ func (a *App) settingsTTS(c *ui.Context, p *theme.Palette) {
 				}}))
 			if cloud != "" {
 				s.speechKeyRows(c, p, sp, "settings-tts-key")
+				if cloud == "doubao" {
+					s.doubaoVoiceRow(c, p)
+				}
 				if s.speechKeyReady(cloud) {
 					a.ttsCloudTestRow(c, p, lang)
 				}

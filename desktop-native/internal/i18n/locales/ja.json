@@ -3048,6 +3048,7 @@
             "doubao": "Doubao（Volcengine）",
             "apiKey": "API キー",
             "appId": "App ID",
+            "legacyAppIdDesc": "旧コンソールの認証情報：App ID を入れると、API Key 欄には Access Token を入れます",
             "optional": "任意",
             "model": "モデル",
             "voice": "音声",
