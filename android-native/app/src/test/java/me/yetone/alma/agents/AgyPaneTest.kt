@@ -29,12 +29,12 @@ class AgyPaneTest {
         assertEquals("Devin", devin.agentName)
     }
 
-    /** Grok Build is in the new-tab menu and opens as its terminal (Discord: KazeM). */
+    /** Grok Build is in the new-tab menu and opens as a chat, read from its chat_history.jsonl (Discord: KazeM). */
     @Test fun grokIsKnownByName() {
         assertEquals(AgentKind.Grok, AgentKind.of("grok"))
         assertEquals("Grok Build", AgentKind.Grok.title)
         val grok = pane(""","agent":"grok"""")
-        assertFalse(grok.opensInChat)
+        assertTrue(grok.opensInChat)
         assertEquals("Grok", grok.agentName)
     }
 
