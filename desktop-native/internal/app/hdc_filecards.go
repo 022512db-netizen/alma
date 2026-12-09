@@ -158,10 +158,7 @@ func (a *App) hdcFileCard(c *ui.Context, p *theme.Palette, abs string) {
 			a.sideReveal(a.hdcSide(), abs)
 		}
 	}
-	revealLabel := i18n.T("chat.endResource.revealInFolder", "Show in Finder")
-	if runtime.GOOS != "darwin" {
-		revealLabel = i18n.T("chat.endResource.revealInExplorer", "Show in File Explorer")
-	}
+	revealLabel := fileRevealLabel() // hdc_linkmenu.go
 	a.w5CardShell(c, p, func() { ui.Image(c, msgFileIcon(kind)).Size(18, 18) }, title, abs, nil, sub,
 		i18n.T("chat.endResource.openResource", "Open {{filename}}", "filename", title), open, reveal, revealLabel,
 		func(mn *ui.Menu) {

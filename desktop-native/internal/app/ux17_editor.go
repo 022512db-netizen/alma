@@ -81,14 +81,88 @@ var edDetect = func() []edApp {
 	return edFound
 }
 
-// edRun starts a program and leaves it running (tests replace it).
+// edRun starts a program and leaves it running, with no console window
+// on Windows (tests replace it).
 var edRun = func(name string, args ...string) error {
 	cmd := exec.Command(name, args...)
+	edNoConsole(cmd)
 	if err := cmd.Start(); err != nil {
 		return err
 	}
 	go cmd.Wait()
 	return nil
+}
+
+// edLookPath and edIsFile look for an editor's program (tests replace
+// them).
+var (
+	edLookPath = exec.LookPath
+	edIsFile   = func(p string) bool {
+		fi, err := os.Stat(p)
+		return err == nil && !fi.IsDir()
+	}
+)
+
+// edWinExes are the programs editors' Windows commands start: code.cmd
+// is a batch file cmd.exe runs, and Code.exe beside its bin folder takes
+// the same arguments without it.
+var edWinExes = map[string]string{
+	"vscode":          "Code.exe",
+	"vscode-insiders": "Code - Insiders.exe",
+	"cursor":          "Cursor.exe",
+	"windsurf":        "Windsurf.exe",
+}
+
+// edProgram is the program that opens a file in e on goos, "" when e is
+// not on this computer. On Windows a batch command gives way to the
+// editor's own program, found up its folders (VS Code: bin\code.cmd and
+// Code.exe; Cursor: resources\app\bin\cursor.cmd and Cursor.exe), so
+// no cmd.exe stands between.
+func edProgram(goos string, e edApp) string {
+	if e.cli == "" {
+		return ""
+	}
+	p, err := edLookPath(e.cli)
+	if err != nil || p == "" {
+		return ""
+	}
+	if goos != "windows" {
+		return p
+	}
+	if ext := strings.ToLower(filepath.Ext(p)); ext != ".cmd" && ext != ".bat" {
+		return p
+	}
+	exe := edWinExes[e.id]
+	if exe == "" {
+		return p
+	}
+	dir := edWinDir(p)
+	for i := 0; i < 4; i++ {
+		if c := dir + `\` + exe; edIsFile(c) {
+			return c
+		}
+		up := edWinDir(dir)
+		if up == dir {
+			break
+		}
+		dir = up
+	}
+	return p
+}
+
+// edWinDir is a Windows path's folder, read the same on any computer
+// (tests run on all three).
+func edWinDir(p string) string {
+	i := strings.LastIndexAny(p, `\/`)
+	switch {
+	case i < 0:
+		return p
+	case i == 2 && p[1] == ':': // C:\x → C:\
+		return p[:3]
+	case i == 0:
+		return p[:1]
+	}
+	return p[:i]
 }
 
 // edFavorite is the chosen editor if it is still here, else the first
@@ -128,7 +202,7 @@ func edOpen(id, path string) error {
 			if runtime.GOOS == "darwin" {
 				return edRun("open", "-a", e.mac, path)
 			}
-			if p, err := exec.LookPath(e.cli); err == nil {
+			if p := edProgram(runtime.GOOS, e); p != "" {
 				return edRun(p, path)
 			}
 		}

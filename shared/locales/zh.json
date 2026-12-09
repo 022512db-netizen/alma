@@ -846,6 +846,7 @@
             "openResource": "打开 {{filename}}",
             "revealInFolder": "在访达中显示",
             "revealInExplorer": "在资源管理器中显示",
+            "revealInFileManager": "在文件夹中显示",
             "copyPath": "复制路径",
             "pathCopied": "路径已复制",
             "copyLink": "复制链接",

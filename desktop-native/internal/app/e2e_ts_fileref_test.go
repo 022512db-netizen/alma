@@ -99,7 +99,7 @@ func TestE2ETsFileRef(t *testing.T) {
 			}
 			tt.Frame()
 			menu := tt.Menu()
-			if len(menu) < 3 || menu[0] != "Preview in sidebar" || menu[2] != "Copy path" {
+			if len(menu) < 4 || menu[0] != "Preview in sidebar" || menu[1] != "Open in default app" || menu[3] != "Copy path" {
 				t.Fatalf("file reference menu: %q", menu)
 			}
 			for _, it := range menu {
@@ -108,12 +108,25 @@ func TestE2ETsFileRef(t *testing.T) {
 				}
 			}
 			t.Logf("file reference menu: %q", menu)
-			if err := tt.ChooseMenuItem(menu[1]); err != nil {
+			if err := tt.ChooseMenuItem(menu[2]); err != nil {
 				t.Fatal(err)
 			}
 			e.wait(t, "revealed", func() bool { return len(revealed) == 1 })
 			if want := rcJoin(s.wsPath, "docs/notes.txt"); revealed[0] != want {
 				t.Fatalf("revealed %q, want %q", revealed[0], want)
+			}
+			// Open in default app hands the same file to its own app.
+			var opened []string
+			tsFileRefOpenHook = func(p string) { opened = append(opened, p) }
+			t.Cleanup(func() { tsFileRefOpenHook = nil })
+			_ = tt.RightClick("notes.txt")
+			tt.Frame()
+			if err := tt.ChooseMenuItem("Open in default app"); err != nil {
+				t.Fatal(err)
+			}
+			e.wait(t, "opened", func() bool { return len(opened) == 1 })
+			if opened[0] != revealed[0] {
+				t.Fatalf("opened %q, want %q", opened[0], revealed[0])
 			}
 		})
 	}

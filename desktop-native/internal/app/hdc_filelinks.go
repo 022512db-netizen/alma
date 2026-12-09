@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/i18n"
@@ -262,23 +263,77 @@ func hdcFileLinkPath(link, cwd, home string) (abs string, line, col int) {
 	return abs, line, col
 }
 
-// edOpenAt opens path at line in the editor id: through the editor's own
-// URL where it has one, so it lands on the line; otherwise as edOpen.
+// edOpenAt opens path at line in the editor id, where the editor takes a
+// line; otherwise as edOpen.
 var edOpenAt = func(id, path string, line, col int) error {
-	scheme := map[string]string{"vscode": "vscode", "cursor": "cursor", "windsurf": "windsurf", "vscode-insiders": "vscode-insiders"}[id]
-	if scheme != "" && line > 0 && runtime.GOOS != "linux" {
-		loc := path + ":" + strconv.Itoa(line)
-		if col > 0 {
-			loc += ":" + strconv.Itoa(col)
-		}
-		u := scheme + "://file" + filepath.ToSlash(loc)
-		if runtime.GOOS == "windows" {
-			u = scheme + "://file/" + filepath.ToSlash(loc)
-			return edRun("cmd", "/c", "start", "", u)
-		}
-		return edRun("open", u)
+	argv, u := edAtCommand(runtime.GOOS, id, path, line, col)
+	switch {
+	case len(argv) > 0:
+		return edRun(argv[0], argv[1:]...)
+	case u != "":
+		return edShellOpen(u)
 	}
 	return edOpen(id, path)
+}
+
+// edShellOpen opens a URL with the system: ShellExecute on Windows, no
+// cmd.exe (tests replace it).
+var edShellOpen = func(u string) error {
+	if !mygo.App.IsReady() {
+		return nil
+	}
+	return mygo.Shell.OpenExternal(u)
+}
+
+// edAtCommand is how path opens at line in the editor id on goos: a
+// program and its arguments, or else a URL the system opens; neither when
+// there is no line or the editor takes none (edOpen then).
+//
+//   - macOS: the editor's URL (vscode://file/…:42), through open, as before;
+//   - Windows and Linux: the editor's own program with --goto (Zed and
+//     Sublime Text read path:line themselves). On Windows that is Code.exe,
+//     not code.cmd (edProgram), and never `cmd /c start <url>`: cmd.exe
+//     flashed a console window at each click (X: @Xezn_w), and VS Code
+//     asks before opening a file a vscode:// URL names. The URL is left
+//     only for an editor whose program isn't found, opened by ShellExecute.
+func edAtCommand(goos, id, path string, line, col int) (argv []string, u string) {
+	if line <= 0 || id == edFiles {
+		return nil, ""
+	}
+	loc := path + ":" + strconv.Itoa(line)
+	if col > 0 {
+		loc += ":" + strconv.Itoa(col)
+	}
+	scheme := map[string]string{"vscode": "vscode", "cursor": "cursor", "windsurf": "windsurf", "vscode-insiders": "vscode-insiders"}[id]
+	if goos == "darwin" {
+		if scheme == "" {
+			return nil, ""
+		}
+		return []string{"open", scheme + "://file" + filepath.ToSlash(loc)}, ""
+	}
+	var e edApp
+	for _, x := range edApps {
+		if x.id == id {
+			e = x
+		}
+	}
+	switch id {
+	case "zed", "sublime":
+		if p := edProgram(goos, e); p != "" {
+			return []string{p, loc}, ""
+		}
+		return nil, ""
+	}
+	if scheme == "" {
+		return nil, ""
+	}
+	if p := edProgram(goos, e); p != "" {
+		return []string{p, "--goto", loc}, ""
+	}
+	if goos == "windows" {
+		return nil, scheme + "://file/" + strings.ReplaceAll(loc, `\`, "/")
+	}
+	return nil, ""
 }
 
 // hdcPreviewsInDock is whether a file an agent linked is one to look at
@@ -294,8 +349,11 @@ func hdcPreviewsInDock(abs string) bool {
 
 // hdcOpenFileLink opens a link in an agent's chat that names a file here,
 // reporting whether it was one. A chat on another computer has its files
-// there: its links are left to the browser. Cmd/Ctrl-click always takes
-// the file to the editor.
+// there: its links are left to the browser. Code goes to the editor; a
+// document, sheet, deck or media file to its own app (hdcOpensInApp), and
+// so does every file when no editor is here; a program is shown in its
+// folder. Cmd/Ctrl-click always takes the file to the editor. Right-click
+// offers the rest (hdc_linkmenu.go).
 func (a *App) hdcOpenFileLink(link string, mods ui.Modifiers) bool {
 	sel := a.hdcSelection()
 	if sel == nil || sel.Remote {
@@ -310,11 +368,20 @@ func (a *App) hdcOpenFileLink(link string, mods ui.Modifiers) bool {
 		}
 		return false
 	}
-	if mods&(ui.Super|ui.Ctrl) == 0 && hdcPreviewsInDock(abs) {
-		a.artOpenChatFile(abs)
-		return true
-	}
 	id, _ := a.edFavorite()
+	if mods&(ui.Super|ui.Ctrl) == 0 {
+		switch {
+		case hdcPreviewsInDock(abs):
+			a.artOpenChatFile(abs)
+			return true
+		case hdcRunsWhenOpened(abs): // never run by a click
+			fileReveal(abs)
+			return true
+		case hdcOpensInApp(abs) || id == edFiles: // a document, or no editor here
+			a.fileOpenDefault(abs)
+			return true
+		}
+	}
 	if err := edOpenAt(id, abs, line, col); err != nil {
 		a.showError(err.Error())
 	}

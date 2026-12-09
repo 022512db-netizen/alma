@@ -37,6 +37,9 @@ var (
 func brLinkMenu() {
 	ui.LinkMenu = func(url string) []ui.LinkMenuItem {
 		if a := menusApp; a != nil {
+			if items, ok := a.hdcFileLinkMenu(url); ok { // hdc_linkmenu.go: a file an agent's chat names
+				return items
+			}
 			if dir := a.mxLocalDirLink(url); dir != "" { // mx_links.go: a folder on this computer
 				return mxDirLinkMenu(dir)
 			}

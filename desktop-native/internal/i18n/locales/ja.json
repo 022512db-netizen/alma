@@ -815,6 +815,7 @@
             "openResource": "{{filename}} を開く",
             "revealInFolder": "Finder で表示",
             "revealInExplorer": "エクスプローラーで表示",
+            "revealInFileManager": "フォルダで表示",
             "copyPath": "パスをコピー",
             "pathCopied": "パスをコピーしました",
             "copyLink": "リンクをコピー",

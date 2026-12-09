@@ -119,7 +119,9 @@ func (a *App) hdcMarkdown(p *theme.Palette) *hdcMd {
 		o.LinkElement = func(dest string, l ui.Element) {
 			if _, ok := m.codeURLs.Load(dest); ok {
 				l.TextColor(code).DecorationColor(code.Alpha(.6))
+				return
 			}
+			a.hdcFileLinkTarget(dest, l) // hdc_linkmenu.go: a file's own right-click menu
 		}
 	}
 	// .alma-prose sets line-height 1.6 over the wrappers' leading.

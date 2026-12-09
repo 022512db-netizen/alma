@@ -2,7 +2,6 @@ package app
 
 import (
 	"os"
-	"runtime"
 	"strings"
 
 	"github.com/egoist/mygo"
@@ -17,8 +16,9 @@ import (
 // path. Before, the right-click fell through to the message's Reply/Copy
 // menu and the file was a click away from the dock only (Discord: Sloan).
 
-// tsFileRefRevealHook, set by tests, takes the path Reveal would show.
-var tsFileRefRevealHook func(string)
+// tsFileRefRevealHook and tsFileRefOpenHook, set by tests, take the path
+// Reveal would show and Open in default app would open.
+var tsFileRefRevealHook, tsFileRefOpenHook func(string)
 
 // tsFileRefLink is the file url names for the link menu: an
 // alma-fileref: target's text, or a link's file (mxFileLinkPath).
@@ -41,13 +41,10 @@ func (a *App) tsFileRefMenu(url string) ([]ui.LinkMenuItem, bool) {
 	if !ok {
 		return nil, false
 	}
-	reveal := i18n.T("chat.endResource.revealInFolder", "Show in Finder")
-	if runtime.GOOS != "darwin" {
-		reveal = i18n.T("chat.endResource.revealInExplorer", "Show in File Explorer")
-	}
 	return []ui.LinkMenuItem{
 		{Label: i18n.T("chat.endResource.reviewInSidebar", "Preview in sidebar"), Run: func() { a.update(func() { a.tsOpenFileRef(raw) }) }},
-		{Label: reveal, Run: func() { a.update(func() { a.tsRevealFileRef(raw) }) }},
+		{Label: i18n.T("chat.endResource.openInApp", "Open in default app"), Run: func() { a.update(func() { a.tsOpenFileRefApp(raw) }) }},
+		{Label: fileRevealLabel(), Run: func() { a.update(func() { a.tsRevealFileRef(raw) }) }},
 		{Label: i18n.T("chat.endResource.copyPath", "Copy path"), Run: func() { brLinkCopy(a.tsFileRefAbs(raw)) }},
 	}, true
 }
@@ -69,6 +66,30 @@ func (a *App) tsFileRefAbs(raw string) string {
 		return p
 	}
 	return rcJoin(s.wsPath, p)
+}
+
+// tsOpenFileRefApp opens the file raw names with its own app: a remote
+// chat's as its fetched copy (sideOpenPath).
+func (a *App) tsOpenFileRefApp(raw string) {
+	s := a.artS()
+	p := a.tsFileRefAbs(raw)
+	if tsFileRefOpenHook != nil {
+		tsFileRefOpenHook(p)
+		return
+	}
+	if !mygo.App.IsReady() || p == "" {
+		return
+	}
+	sd := a.artSide(s)
+	if !sd.remote {
+		if _, err := os.Stat(p); err != nil {
+			a.showError(i18n.T("chat.fileReference.notFound", "{{name}} is not in this workspace", "name", strings.TrimSpace(raw)))
+			return
+		}
+	}
+	if err := a.sideOpenPath(sd, p); err != nil {
+		a.showError(err.Error())
+	}
 }
 
 // tsRevealFileRef shows the file raw names in Finder / File Explorer: a

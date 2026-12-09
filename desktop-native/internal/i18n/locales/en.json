@@ -847,6 +847,7 @@
             "openResource": "Open {{filename}}",
             "revealInFolder": "Show in Finder",
             "revealInExplorer": "Show in File Explorer",
+            "revealInFileManager": "Show in Folder",
             "copyPath": "Copy path",
             "pathCopied": "Path copied",
             "copyLink": "Copy link",
