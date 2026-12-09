@@ -22,32 +22,43 @@ func init() { settingsPages["cron"] = (*App).settingsCron }
 var snClock = lucideStroke(`<path d="M12 6v6l4 2"></path><circle cx="12" cy="12" r="10"></circle>`, "1.6")
 
 type cronState struct {
-	asked, loaded bool
-	jobs          []api.CronJob
-	err           string
-	running       map[string]bool
-	open          map[string]bool                // jobs whose recent runs show
-	runs          map[string][]api.CronRunRecord // by job, once fetched
-	del           g4Dlg
-	delID         string
-	move          g4Dlg  // the Move-to-conversation picker (after T3Code #31379)
-	moveID        string // the job being moved
-	moveQ         string // the picker's search
-	deliver       g4Dlg  // where a job's results go (Discord: Chicring)
-	deliverID     string
-	dPlat, dTo    string                          // the dialog's pick: "" = Alma
-	known         map[string][]api.CHKnownChannel // chats each bot has seen
-	edit          g4Dlg                           // New task / Edit task (ux25_cron_edit.go)
-	editID        string                          // "" = a new task
-	form          cronForm
-	saving        bool
+	asked, loaded  bool
+	loading, again bool // a reload in flight, and another asked for meanwhile
+	jobs           []api.CronJob
+	err            string
+	running        map[string]bool
+	open           map[string]bool                // jobs whose recent runs show
+	runs           map[string][]api.CronRunRecord // by job, once fetched
+	del            g4Dlg
+	delID          string
+	move           g4Dlg  // the Move-to-conversation picker (after T3Code #31379)
+	moveID         string // the job being moved
+	moveQ          string // the picker's search
+	deliver        g4Dlg  // where a job's results go (Discord: Chicring)
+	deliverID      string
+	dPlat, dTo     string                          // the dialog's pick: "" = Alma
+	known          map[string][]api.CHKnownChannel // chats each bot has seen
+	edit           g4Dlg                           // New task / Edit task (ux25_cron_edit.go)
+	editID         string                          // "" = a new task
+	form           cronForm
+	saving         bool
 }
 
 func (a *App) cronLoad(st *cronState) {
+	if st.loading {
+		st.again = true
+		return
+	}
+	st.loading = true
 	client, ctx := a.client, a.ctx
 	go func() {
 		jobs, err := client.CronJobs(ctx)
 		a.update(func() {
+			st.loading = false
+			if st.again {
+				st.again = false
+				defer a.cronLoad(st)
+			}
 			st.loaded = true
 			st.err = ""
 			if err != nil {
@@ -62,6 +73,21 @@ func (a *App) cronLoad(st *cronState) {
 			}
 		})
 	}()
+}
+
+// cronOnEvent keeps the page current: the server says cron_state_changed
+// whenever a job or a run is saved, so a run that starts or finishes, or
+// a task the agent makes, shows without leaving the page (Discord: humorce
+// — a first run's Recent runs only came after a restart).
+func (a *App) cronOnEvent(ev api.Event) {
+	if ev.Type != "cron_state_changed" && ev.Type != "sync_connected" {
+		return
+	}
+	st, _ := a.sw.pages["cron"].(*cronState)
+	if st == nil || !st.asked || a.client == nil {
+		return
+	}
+	a.cronLoad(st)
 }
 
 func (a *App) cronToggle(st *cronState, i int) {
@@ -155,10 +181,13 @@ func cronThread(j api.CronJob) string {
 // main chat for a main-session job with none (it posts there), and none
 // once that chat is gone (Discord: humorce).
 func (a *App) cronOpenThread(j api.CronJob) string {
-	tid := cronThread(j)
-	if tid == "" && j.ExecutionMode == "main" {
-		tid = a.sb.pers.id
+	if j.ExecutionMode == "main" && j.Payload.ThreadID == "" {
+		// It posts wherever main is when it runs (cronService: no
+		// threadId → the main thread), not where it was made: moved to
+		// Main chat, its Open chat is the main chat (Discord: humorce).
+		return a.sb.pers.id
 	}
+	tid := cronThread(j)
 	if tid == "" || len(a.threads) > 0 && a.threadByID(tid) == nil {
 		return ""
 	}
@@ -281,7 +310,9 @@ func (a *App) cronJobs(c *ui.Context, p *theme.Palette, st *cronState, now time.
 				if st.open[j.ID] {
 					hb.v = g4Secondary
 				}
-				if j.RunCount > 0 && g4Btn(c.Key("cron-hist-"+j.ID), p, hb).Clicked() {
+				// Always there: a run's chat can be opened while it runs, and
+				// a task not run yet says so (Discord: humorce).
+				if g4Btn(c.Key("cron-hist-"+j.ID), p, hb).Clicked() {
 					st.open[j.ID] = !st.open[j.ID]
 					if st.open[j.ID] {
 						a.cronLoadRuns(st, j.ID)
@@ -334,6 +365,9 @@ func (a *App) cronLoadRuns(st *cronState, id string) {
 		runs, err := client.CronHistory(ctx, id, cronRunsLimit)
 		a.update(func() {
 			if err == nil {
+				if runs == nil {
+					runs = []api.CronRunRecord{} // fetched, none: "Not run yet", not a spinner
+				}
 				st.runs[id] = runs
 			}
 		})
@@ -349,6 +383,10 @@ func (a *App) cronRunsView(c *ui.Context, p *theme.Palette, runs []api.CronRunRe
 		if runs == nil {
 			ic := ui.Icon(c, siLoaderCircle).Size(13, 13).TextColor(p.MutedForeground)
 			g4Spin(ic, ic)
+			return
+		}
+		if len(runs) == 0 {
+			g4Xs(c, g4T("settings.cron.neverRun", "Not run yet"), p.MutedForeground).Padding(sgCodePadY, sgCodePadX)
 			return
 		}
 		for _, r := range runs {

@@ -23,14 +23,15 @@ func (a *App) handleEvent(ev api.Event) {
 	a.pjOnEvent(ev)
 	a.qwNtOnEvent(ev) // desktop notifications (qw_nt_triggers.go)
 	a.msgToolOnEvent(ev)
-	a.c2OnEvent(ev)  // c2_refs.go: date page live refresh
-	a.d6OnEvent(ev)  // d6_settings.go: personal_state_changed
-	a.w6OnEvent(ev)  // w6_imagegen.go: imageGeneratingThreadId
-	a.w4OnEvent(ev)  // w4_tts.go: auto-read replies, remote_host_status
-	a.y2OnEvent(ev)  // y2_origin.go: generating_snapshot compacting, typing-indicator state
-	a.extOnEvent(ev) // ext_live.go: a bot chat new to the list, with Show External Chats on
-	a.bdOnEvent(ev)  // bd_api.go: board_changed
-	a.lgOnEvent(ev)  // lg_page.go: legion_changed
+	a.c2OnEvent(ev)   // c2_refs.go: date page live refresh
+	a.d6OnEvent(ev)   // d6_settings.go: personal_state_changed
+	a.w6OnEvent(ev)   // w6_imagegen.go: imageGeneratingThreadId
+	a.w4OnEvent(ev)   // w4_tts.go: auto-read replies, remote_host_status
+	a.y2OnEvent(ev)   // y2_origin.go: generating_snapshot compacting, typing-indicator state
+	a.extOnEvent(ev)  // ext_live.go: a bot chat new to the list, with Show External Chats on
+	a.bdOnEvent(ev)   // bd_api.go: board_changed
+	a.lgOnEvent(ev)   // lg_page.go: legion_changed
+	a.cronOnEvent(ev) // ux25_cron.go: cron_state_changed
 	if sbWorkspaceEvent(ev.Type) {
 		a.sbFetchWorkspaces() // a project made, changed or removed elsewhere (alma project create)
 	}
