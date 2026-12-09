@@ -28,6 +28,7 @@ func (s *Service) registerRuntime(r *router.Registry) {
 	r.Handle(http.MethodPost, "/api/herdr/sleep", Group, true, s.paneAction(func(pane string) error { return s.Runtime.Calls.SleepPane(pane) }))
 	r.Handle(http.MethodPost, "/api/herdr/wake", Group, true, s.paneAction(func(pane string) error { return s.Runtime.Calls.WakePane(pane) }))
 	s.registerWorkspaceRoutes(r)
+	s.registerOngoingRoutes(r)
 }
 
 // archiveSettingsOut is {...settings, enabled: false}: apps from before

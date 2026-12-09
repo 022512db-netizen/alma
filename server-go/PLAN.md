@@ -23754,3 +23754,25 @@ call once indexed, and a Node-source pin.
 Next: keep-going's Goal/Loop scan on lineScans, the /ws/herdr/screen
 stream; then the server gate (Runtime in server.go, RuntimeHub, /ws/herdr
 and the chat socket on Go, Node's herdr off).
+
+## G133: keep-going's Goal/Loop scan and GET /api/herdr/ongoing (herdrtranscript, herdr)
+
+keep-going.ts on lineScans (keepgoing.go): a Claude Code chat's goal
+(goal_status: met, failed, sentinel, condition, reason, the last checks),
+its /loop wakeups (ScheduleWakeup until its tool_result, refused or not,
+rounds that ran long, stop), its cron jobs (CronCreate matched by
+"Scheduled recurring job|one-shot task", CronDelete, 7 days or 6 hours)
+and session_cron_carry; a Codex chat's goal from goals_1.sqlite
+(read-only, busy_timeout) or else the rollout's thread_goal_updated. Of
+answers goal/loop/nothing from what is read so far; a transcript over
+64 MB starts at RecentStart (binary search on line times, 8 days back);
+OfWhole waits for the read. Detail gives the chip's goal and loop, as
+Node's JSON. On the runtime: Ongoing, OngoingDetails(only), GoesOn(pane)
+(for SleepSweep once the sweep runs on Go), and GET /api/herdr/ongoing
+{ongoing, now}. Tests: the goal, wakeups, carry, crons, partial lines and
+rewrites, Codex's database and rollout, the details, a long transcript,
+RecentStart, the route on a runtime, and Node-source pins.
+
+Next: the /ws/herdr/screen stream; then the server gate (Runtime in
+server.go, RuntimeHub, /ws/herdr and the chat socket on Go, SleepSweep's
+GoesOn/WaitsOnAnswer, Node's herdr off).

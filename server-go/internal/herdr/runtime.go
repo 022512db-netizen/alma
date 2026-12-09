@@ -138,6 +138,8 @@ type Runtime struct {
 	TurnTitles *TurnTitles
 	// Recaps are the chats' recaps (recap.go).
 	Recaps *Recaps
+	// Ongoing reads the chats' goals and loops (keep-going.ts).
+	Ongoing *herdrtranscript.OngoingScan
 	// Installed is which agents a new tab can start here
 	// (installed_agents.go).
 	Installed *InstalledAgents
@@ -356,6 +358,7 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 		After:       r.o.After,
 	})
 	r.Installed = NewInstalledAgents(InstalledAgentsOptions{Home: r.o.Home, Getenv: r.o.Getenv, Now: func() time.Time { return time.UnixMilli(int64(r.o.Now())) }})
+	r.Ongoing = herdrtranscript.NewOngoingScan(r.o.Now)
 	r.Recaps = NewRecaps(RecapsOptions{
 		Write: o.WriteRecap,
 		File:  filepath.Join(o.DataDir, "recaps.json"),
