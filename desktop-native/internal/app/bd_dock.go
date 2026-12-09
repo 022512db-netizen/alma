@@ -320,7 +320,10 @@ func (a *App) bdDockCards(c *ui.Context, p *theme.Palette, st *bdState) {
 }
 
 // bdDockTile is a card in the dock: dragged, it fills the composer it is
-// dropped on; clicked, it opens its details where it is.
+// dropped on; clicked, it switches the chat beside it to the card's own
+// chat when it has one (the open one is marked), else opens its details.
+// A card in Review is accepted or sent back from here, as on the board
+// (Discord: edc, "右侧看板每一行能不能加点击切换左侧对话").
 func (a *App) bdDockTile(c *ui.Context, p *theme.Palette, st *bdState, cd *bdCard) {
 	b := ui.ButtonBase(c.Key("bd-dock-card:"+cd.ID)).FillWidth().Shrink(0).Column().Gap(4).Padding(7.5, 9.75).Radius(8).
 		AlignItems(ui.Stretch).Label(cd.Title)
@@ -330,8 +333,16 @@ func (a *App) bdDockTile(c *ui.Context, p *theme.Palette, st *bdState, cd *bdCar
 	if p.Dark {
 		bg, edge = p.Foreground.Alpha(.06), p.Foreground.Alpha(.07)
 	}
+	chat := bdDockChat(cd)
+	open := chat != "" && a.hds.shownPane == chat && a.cvRoute() == herdr.PaneRoute(st.host, chat)
 	if b.Hovered() && !b.Dragging() {
 		edge = p.Foreground.Alpha(.18)
+	}
+	if open {
+		bg, edge = p.Foreground.Alpha(.05), p.Foreground.Alpha(.3)
+		if p.Dark {
+			bg = p.Foreground.Alpha(.1)
+		}
 	}
 	if cd.NeedsYou {
 		edge = hdsOrange500.Alpha(.55)
@@ -375,10 +386,60 @@ func (a *App) bdDockTile(c *ui.Context, p *theme.Palette, st *bdState, cd *bdCar
 				ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).NoWrap()
 			})
 		}
+		if cd.Column == "review" {
+			ui.Row(c).Gap(6).AlignItems(ui.Center).Margin(2, 0, 0, 0).Children(func() {
+				ui.Box(c).Grow(1)
+				if g4Btn(c.Key("bd-dock-back"), p, g4B{v: g4Ghost, sm: true, icon: bdISendBack, iconSize: 12, label: i18n.T("board.sendBack", "Send back"),
+					disabled: st.dockActing != ""}).Clicked() {
+					ran = true
+					a.bdDockSendBack(st, cd.ID)
+				}
+				if g4Btn(c.Key("bd-dock-accept"), p, g4B{v: g4Outline, sm: true, icon: bdICheck, iconSize: 12, label: i18n.T("board.accept", "Accept"),
+					spin: st.dockActing == cd.ID, disabled: st.dockActing != ""}).Clicked() {
+					ran = true
+					a.bdDockAccept(st, cd.ID)
+				}
+			})
+		}
 	})
 	if b.Clicked() && !ran {
 		id := cd.ID
-		a.bdDockWith(st, func() { a.bdOpenCard(id) })
+		if chat != "" {
+			a.hdsOpenPane(st.host, chat)
+		} else {
+			a.bdDockWith(st, func() { a.bdOpenCard(id) })
+		}
+	}
+}
+
+// bdDockChat is the pane of the card's chat while it is there, else "".
+func bdDockChat(cd *bdCard) string {
+	if ch := cd.Chat; ch != nil && ch.PaneID != "" && ch.Status != "gone" {
+		return ch.PaneID
+	}
+	return ""
+}
+
+// bdDockAccept moves a card in Review to Done, as Accept in its details.
+func (a *App) bdDockAccept(st *bdState, id string) {
+	if st.dockActing != "" {
+		return
+	}
+	st.dockActing = id
+	a.bdMutateOf(st, http.MethodPatch, bdPath("cards", id), map[string]any{"column": "done"}, func(_ *bdCard, _ string, err error) {
+		st.dockActing = ""
+		if err != nil {
+			a.pushToast(toastError, i18n.T("board.toast.moveFailed", "Couldn't move the card: {{error}}", "error", err.Error()), "")
+		}
+	})
+}
+
+// bdDockSendBack opens the card's details with the note to send it back
+// already open.
+func (a *App) bdDockSendBack(st *bdState, id string) {
+	a.bdDockWith(st, func() { a.bdOpenCard(id) })
+	if st.detail == id {
+		st.note, st.noteOn = "", true
 	}
 }
 
@@ -386,6 +447,14 @@ func (a *App) bdDockTile(c *ui.Context, p *theme.Palette, st *bdState, cd *bdCar
 // Edit opens its details, Delete card asks first (Discord: Sloan, "左键右键
 // 都没法去修改内容").
 func (a *App) bdCardMenu(m *ui.Menu, st *bdState, id string) {
+	if cd := st.card(id); cd != nil {
+		if chat := bdDockChat(cd); chat != "" && m.Item(i18n.T("board.openChat", "Open chat")).Chosen() {
+			a.hdsOpenPane(st.host, chat)
+		}
+		if cd.Column == "review" && m.Item(i18n.T("board.accept", "Accept")).Chosen() {
+			a.bdDockAccept(st, id)
+		}
+	}
 	if m.Item(i18n.T("common.edit", "Edit")).Chosen() {
 		a.bdDockWith(st, func() { a.bdOpenCard(id) })
 	}

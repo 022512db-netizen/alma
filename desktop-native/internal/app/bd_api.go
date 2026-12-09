@@ -156,6 +156,7 @@ type bdState struct {
 
 	dockAdd     string // the dock's add-card field (bd_dock.go)
 	dockAddBusy bool
+	dockActing  string // the dock card being accepted
 
 	detail     string // the card open in its details
 	detailPres presence
