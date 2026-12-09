@@ -23211,3 +23211,22 @@ herdr's pane.read and pane.process_info, lsof, agy's look and index answered
 by fakes, fake timers; the Go test drives HubState with queued async work and
 a fake timer list). Next: the rest of the hub listener (noteUse,
 nameNewPanes, activity, naming sessions), then /ws/herdr served by Go.
+
+## G90: the hub listener's session namers in Go (herdr)
+
+`internal/herdr/sessionnamers.go` (SessionNamers) is what the service's hub
+listener does with each snapshot to name sessions herdr's hooks left
+unnamed: nameCodexSessions (local panes, and core panes only with a claim;
+seq from the clock), nameClaudeSessions with lookForClaudeSessions (one look
+at a time, once more at once when a snapshot comes during one, again every
+10 s while a Claude pane is there) and namePiSessions (namedPi and piSeq,
+a pane's own name looked at again, piReportSeq). Each answer goes to herdr
+as pane.report_agent_session, a failure only logged. SessionFinders wires
+the existing Go Codex, Claude and pi finders in. Golden-tested against a
+real HerdrService's namers (sessionnamers.golden.test.ts, 15 cases: the three
+finders and herdr's answer faked, a pending Claude look, fake timers).
+Also: ccGet moved out of a test file (the 0.4.2004 and 0.4.2005 release
+builds failed on it); the mac1 checks now run `go build ./...` for darwin,
+linux and windows. Next: the rest of the hub listener (noteUse,
+nameNewPanes, phoneAlerts.seen, activity, announceMigrate, used and
+statusChanged), then /ws/herdr served by Go.

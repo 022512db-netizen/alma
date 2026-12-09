@@ -1,0 +1,899 @@
+{
+ "cases": [
+  {
+   "name": "codex names an unnamed local pane, core panes only with a claim",
+   "steps": [
+    {
+     "snap": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "cwd": "/w",
+        "agent": "codex",
+        "agent_status": "working"
+       },
+       {
+        "pane_id": "hc:a/1",
+        "cwd": "/w",
+        "agent": "codex"
+       },
+       {
+        "pane_id": "hc:a/2",
+        "cwd": "/w",
+        "agent": "codex",
+        "agent_session": {
+         "agent": "codex",
+         "value": "th-2"
+        },
+        "agent_status": "idle"
+       },
+       {
+        "pane_id": "p3",
+        "cwd": "/w",
+        "agent": "claude",
+        "agent_session": {
+         "value": "x"
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "answers": {
+    "codex": [
+     [
+      "p1",
+      "th-1"
+     ],
+     [
+      "hc:a/2",
+      "th-2b"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "codex report failing is only logged",
+   "steps": [
+    {
+     "snap": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "cwd": "/w",
+        "agent": "codex"
+       }
+      ]
+     }
+    },
+    {
+     "now": 1000000005000
+    },
+    {
+     "snap": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "cwd": "/w",
+        "agent": "codex"
+       }
+      ]
+     }
+    }
+   ],
+   "answers": {
+    "codex": {
+     "$seq": [
+      [
+       [
+        "p1",
+        "th-1"
+       ]
+      ],
+      [
+       [
+        "p1",
+        "th-9"
+       ]
+      ]
+     ]
+    }
+   },
+   "report": {
+    "p1": {
+     "$throw": {
+      "message": "herdr is gone"
+     }
+    }
+   }
+  },
+  {
+   "name": "codex seq follows the clock",
+   "steps": [
+    {
+     "snap": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "cwd": "/w",
+        "agent": "codex"
+       }
+      ]
+     }
+    },
+    {
+     "now": 1000000000123
+    },
+    {
+     "snap": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "cwd": "/w",
+        "agent": "codex"
+       },
+       {
+        "pane_id": "p2",
+        "cwd": "/x",
+        "agent": "codex"
+       }
+      ]
+     }
+    },
+    {
+     "now": 1000000000456
+    },
+    {
+     "snap": {
+      "panes": []
+     }
+    }
+   ],
+   "answers": {
+    "codex": {
+     "$seq": [
+      [
+       [
+        "p1",
+        "a"
+       ]
+      ],
+      [
+       [
+        "p1",
+        "b"
+       ],
+       [
+        "p2",
+        "c"
+       ]
+      ],
+      []
+     ]
+    }
+   }
+  },
+  {
+   "name": "a null snapshot and one without panes",
+   "steps": [
+    {
+     "snap": null
+    },
+    {
+     "snap": {}
+    },
+    {
+     "snap": {
+      "panes": []
+     }
+    }
+   ]
+  },
+  {
+   "name": "claude looks only with a claude pane, again every 10 s, stops when none",
+   "steps": [
+    {
+     "snap": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "cwd": "/w",
+        "agent": "codex"
+       }
+      ]
+     }
+    },
+    {
+     "advance": 10000
+    },
+    {
+     "snap": {
+      "panes": [
+       {
+        "pane_id": "c1",
+        "cwd": "/w",
+        "agent": "claude",
+        "foreground_cwd": "/w/sub"
+       },
+       {
+        "pane_id": "p1",
+        "cwd": "/w",
+        "agent": "codex"
+       }
+      ]
+     }
+    },
+    {
+     "advance": 9999
+    },
+    {
+     "advance": 1
+    },
+    {
+     "now": 1000000020000
+    },
+    {
+     "advance": 10000
+    },
+    {
+     "snap": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "cwd": "/w",
+        "agent": "codex"
+       }
+      ]
+     }
+    },
+    {
+     "advance": 30000
+    }
+   ],
+   "answers": {
+    "claude": {
+     "$seq": [
+      [
+       [
+        "c1",
+        "s-1"
+       ]
+      ],
+      [],
+      [
+       [
+        "c1",
+        "s-2"
+       ]
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "name": "claude core panes are left to herdr-core",
+   "steps": [
+    {
+     "snap": {
+      "panes": [
+       {
+        "pane_id": "hc:m/1",
+        "cwd": "/w",
+        "agent": "claude"
+       }
+      ]
+     }
+    },
+    {
+     "advance": 20000
+    }
+   ]
+  },
+  {
+   "name": "claude finder rejecting still looks again later",
+   "steps": [
+    {
+     "snap": {
+      "panes": [
+       {
+        "pane_id": "c1",
+        "cwd": "/w",
+        "agent": "claude"
+       }
+      ]
+     }
+    },
+    {
+     "advance": 10000
+    }
+   ],
+   "answers": {
+    "claude": {
+     "$seq": [
+      {
+       "$throw": {
+        "message": "no config"
+       }
+      },
+      [
+       [
+        "c1",
+        "s-1"
+       ]
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "name": "claude snapshot during a look asks once more, with the newer panes",
+   "steps": [
+    {
+     "snap": {
+      "panes": [
+       {
+        "pane_id": "c1",
+        "cwd": "/a",
+        "agent": "claude"
+       }
+      ]
+     }
+    },
+    {
+     "snap": {
+      "panes": [
+       {
+        "pane_id": "c1",
+        "cwd": "/b",
+        "agent": "claude"
+       }
+      ]
+     }
+    },
+    {
+     "snap": {
+      "panes": [
+       {
+        "pane_id": "c1",
+        "cwd": "/c",
+        "agent": "claude"
+       },
+       {
+        "pane_id": "c2",
+        "cwd": "/w",
+        "agent": "claude"
+       }
+      ]
+     }
+    },
+    {
+     "now": 1000000007000
+    },
+    {
+     "advance": 5000
+    },
+    {
+     "advance": 10000
+    }
+   ],
+   "answers": {
+    "claude": {
+     "$seq": [
+      {
+       "$after": 5000,
+       "value": [
+        [
+         "c1",
+         "sess-a"
+        ]
+       ]
+      },
+      [
+       [
+        "c1",
+        "sess-b"
+       ],
+       [
+        "c2",
+        "sess-c"
+       ]
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "name": "claude snapshot while the re-look waits looks at once",
+   "steps": [
+    {
+     "snap": {
+      "panes": [
+       {
+        "pane_id": "c1",
+        "cwd": "/w",
+        "agent": "claude"
+       }
+      ]
+     }
+    },
+    {
+     "advance": 4000
+    },
+    {
+     "snap": {
+      "panes": [
+       {
+        "pane_id": "c1",
+        "cwd": "/w",
+        "agent": "claude",
+        "agent_session": {
+         "value": "s-1"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "advance": 9999
+    },
+    {
+     "advance": 1
+    }
+   ],
+   "answers": {
+    "claude": [
+     [
+      "c1",
+      "s-1"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "claude look pending past its own re-look time",
+   "steps": [
+    {
+     "snap": {
+      "panes": [
+       {
+        "pane_id": "c1",
+        "cwd": "/w",
+        "agent": "claude"
+       }
+      ]
+     }
+    },
+    {
+     "advance": 25000
+    },
+    {
+     "advance": 10000
+    }
+   ],
+   "answers": {
+    "claude": {
+     "$seq": [
+      {
+       "$after": 20000,
+       "value": [
+        [
+         "c1",
+         "late"
+        ]
+       ]
+      },
+      []
+     ]
+    }
+   }
+  },
+  {
+   "name": "pi names a pane, looks again at its own name, moves to a newer session",
+   "steps": [
+    {
+     "now": 1000000100000
+    },
+    {
+     "snap": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "cwd": "/w",
+        "agent": "pi"
+       }
+      ]
+     }
+    },
+    {
+     "snap": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "cwd": "/w",
+        "agent": "pi",
+        "agent_session": {
+         "value": "ps1"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "snap": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "cwd": "/w",
+        "agent": "pi",
+        "agent_session": {
+         "value": "ps1"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "snap": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "cwd": "/w",
+        "agent": "pi",
+        "agent_session": {
+         "value": "ps2"
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "answers": {
+    "pi": {
+     "$seq": [
+      [
+       [
+        "p1",
+        "ps1",
+        "pi"
+       ]
+      ],
+      [
+       [
+        "p1",
+        "ps1",
+        "pi"
+       ]
+      ],
+      [
+       [
+        "p1",
+        "ps2",
+        "pi"
+       ]
+      ],
+      [
+       [
+        "p1",
+        "ps2",
+        "pi"
+       ]
+      ]
+     ]
+    }
+   },
+   "seen": {
+    "p1": 1000000090000
+   }
+  },
+  {
+   "name": "pi without a first sight uses the clock; omp too",
+   "steps": [
+    {
+     "snap": {
+      "panes": [
+       {
+        "pane_id": "o1",
+        "cwd": "/w",
+        "agent": "omp",
+        "foreground_cwd": "/w/x"
+       },
+       {
+        "pane_id": "p2",
+        "cwd": "/w",
+        "agent": "pi"
+       }
+      ]
+     }
+    },
+    {
+     "now": 1000000000001
+    },
+    {
+     "snap": {
+      "panes": [
+       {
+        "pane_id": "o1",
+        "cwd": "/w",
+        "agent": "omp",
+        "agent_session": {
+         "value": "os1"
+        }
+       },
+       {
+        "pane_id": "p2",
+        "cwd": "/w",
+        "agent": "pi"
+       }
+      ]
+     }
+    },
+    {
+     "seen": {
+      "p2": 1000000500000
+     }
+    },
+    {
+     "snap": {
+      "panes": [
+       {
+        "pane_id": "o1",
+        "cwd": "/w",
+        "agent": "omp",
+        "agent_session": {
+         "value": "os1"
+        }
+       },
+       {
+        "pane_id": "p2",
+        "cwd": "/w",
+        "agent": "pi"
+       }
+      ]
+     }
+    }
+   ],
+   "answers": {
+    "pi": {
+     "$seq": [
+      [
+       [
+        "o1",
+        "os1",
+        "omp"
+       ]
+      ],
+      [
+       [
+        "p2",
+        "ps2",
+        "pi"
+       ]
+      ],
+      [
+       [
+        "p2",
+        "ps3",
+        "pi"
+       ]
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "name": "pi forgets a pane gone or no longer pi, and names it anew",
+   "steps": [
+    {
+     "snap": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "cwd": "/w",
+        "agent": "pi"
+       },
+       {
+        "pane_id": "p2",
+        "cwd": "/w",
+        "agent": "pi"
+       }
+      ]
+     }
+    },
+    {
+     "snap": {
+      "panes": [
+       {
+        "pane_id": "p2",
+        "cwd": "/w",
+        "agent": "claude"
+       }
+      ]
+     }
+    },
+    {
+     "snap": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "cwd": "/w",
+        "agent": "pi"
+       },
+       {
+        "pane_id": "p2",
+        "cwd": "/w",
+        "agent": "pi"
+       }
+      ]
+     }
+    }
+   ],
+   "answers": {
+    "pi": {
+     "$seq": [
+      [
+       [
+        "p1",
+        "s1",
+        "pi"
+       ],
+       [
+        "p2",
+        "s2",
+        "pi"
+       ]
+      ],
+      [],
+      [
+       [
+        "p1",
+        "s1",
+        "pi"
+       ],
+       [
+        "p2",
+        "s2",
+        "pi"
+       ]
+      ]
+     ]
+    }
+   },
+   "seen": {
+    "p1": 999999880000,
+    "p2": 1000000300000
+   }
+  },
+  {
+   "name": "pi core panes are not handed to the finder; a pi named by someone else stays",
+   "steps": [
+    {
+     "snap": {
+      "panes": [
+       {
+        "pane_id": "hc:m/9",
+        "cwd": "/w",
+        "agent": "pi"
+       },
+       {
+        "pane_id": "p1",
+        "cwd": "/w",
+        "agent": "pi",
+        "agent_session": {
+         "value": "theirs"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "snap": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "cwd": "/w",
+        "agent": "pi",
+        "agent_session": {
+         "value": "theirs"
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "answers": {
+    "pi": {
+     "$seq": [
+      [],
+      [
+       [
+        "p1",
+        "mine",
+        "pi"
+       ]
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "name": "all three with one snapshot",
+   "steps": [
+    {
+     "snap": {
+      "panes": [
+       {
+        "pane_id": "x1",
+        "cwd": "/w",
+        "agent": "codex",
+        "agent_status": "working"
+       },
+       {
+        "pane_id": "c1",
+        "cwd": "/w",
+        "agent": "claude",
+        "agent_session": {
+         "value": "old"
+        }
+       },
+       {
+        "pane_id": "p1",
+        "cwd": "/w",
+        "agent": "pi"
+       },
+       {
+        "pane_id": "hc:m/1",
+        "cwd": "/w",
+        "agent": "codex",
+        "agent_session": {
+         "agent": "codex",
+         "value": "t"
+        }
+       },
+       {
+        "pane_id": "s1",
+        "cwd": "/w"
+       }
+      ]
+     }
+    },
+    {
+     "now": 1000000010000
+    },
+    {
+     "advance": 10000
+    }
+   ],
+   "answers": {
+    "codex": [
+     [
+      "x1",
+      "th"
+     ]
+    ],
+    "claude": [
+     [
+      "c1",
+      "new"
+     ]
+    ],
+    "pi": [
+     [
+      "p1",
+      "ps",
+      "pi"
+     ]
+    ]
+   },
+   "report": {
+    "c1": {
+     "$throw": {
+      "message": "nope"
+     }
+    }
+   },
+   "seen": {
+    "p1": 1000000000000
+   }
+  }
+ ]
+}
