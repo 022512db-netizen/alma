@@ -24886,3 +24886,30 @@ Other paths now run here too:
   (OnClosePhones).
 
 Kill switch: ALMA_NODE_CHROME_LIVE=1 leaves the socket to Node.
+
+## G199
+
+The phone's Simulator screen for an iOS simulator (/ws/simulator/<udid>,
+simulator-live.ts) in Go, as internal/simulators live.go and liveios.go.
+Android emulators (android:<avd>) stay in Node for now, with their boot
+map. ALMA_NODE_SIMULATOR_LIVE=1 leaves every simulator socket to Node.
+
+- The iOS driver spawns SimTool `serve <udid> 1400 <quality> 60` and
+  reads its records (u32 length, kind 1 frame / kind 2 JSON event).
+  Touch, button, key, rotate and the orientation go down its stdin as
+  JSON lines, through a queue so a stuck SimTool never blocks the socket.
+  Text goes through `simctl pbcopy` and Cmd-V; appearance and shake are
+  simctl calls. Orientation is per simulator, shared by every socket.
+- The socket keeps Node's rules: the newest frame wins, a 1.5 MB buffer
+  limit with a 30 ms retry, deduped errors, and status with the mode.
+- WebRTC: iabhost now runs Go's own sessions on the native app's bridge
+  (rtc.go). Frames about a session Go created stay in Go; every other
+  rtc_bridge frame, ready included, still goes up to Node, so Node's
+  sessions (screen-live, iab-live) share the one bridge. A connected
+  session restarts SimTool at JPEG quality 0.85, and a failed or closed
+  one goes back to 0.7 and the socket's frames. The host socket closing
+  fails Go's sessions.
+- A paired phone removed closes its Simulator sockets too
+  (iabhost OnClosePhones).
+
+Next: the Android emulator driver, then /ws/screen.

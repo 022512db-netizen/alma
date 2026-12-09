@@ -250,6 +250,7 @@ type Server struct {
 	Bun        *bun.Sandbox             // the bun executions started through /api/bun/execute (B33)
 	Chrome     *chromerelay.Hub         // the Chrome extension's socket and token (B37); nil while Node owns them
 	ChromeLive *chromelive.Service      // the Remote Browser's /ws/chrome (G198); nil while Node serves it
+	SimLive    *simulators.Live         // the Simulator screen's /ws/simulator/<iOS udid> (G199); nil while Node serves it
 	Questions  *userquestion.Dispatcher // the AskUserQuestion cards; nil while Node holds them
 	Approvals  *toolapproval.Dispatcher // the tool approval cards and grants; nil while Node holds them
 	Iab        *iabhost.Hub             // the native app's in-app browser host (B66); nil while Node owns it
@@ -1784,6 +1785,7 @@ func New(cfg Config) *Server {
 		})
 		iabhost.Register(r, s.Iab)
 		iabhost.RegisterComputers(r, s.Iab) // the herdr computer ops ride the same socket
+		s.startSimulatorLive()               // G199
 	}
 	// G23: /ws/team's connect frame while Node is idle, for a server
 	// hosting no team and a member of none (ALMA_NODE_GEN_LAZY_TEAMWS=1).
@@ -2912,6 +2914,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if s.chromeLiveSocket(w, r) { // G198: the Remote Browser
+			return
+		}
+		if s.simulatorSocket(w, r) { // G199: an iOS simulator's screen
 			return
 		}
 		// B66: the native app's in-app browser host, and the phone's live

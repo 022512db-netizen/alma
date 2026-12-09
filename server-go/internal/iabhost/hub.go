@@ -87,9 +87,12 @@ type Hub struct {
 	phones map[string]*phone
 	order  []string // the phones Map's insertion order
 
-	phoneSocks map[*client]struct{} // sockets from phones (close-phones)
+	phoneSocks   map[*client]struct{} // sockets from phones (close-phones)
+	phoneClosers []func(code int, reason string)
 
 	turn turnCache
+
+	rtc rtcState // G199: the native bridge's Go sessions
 }
 
 // New makes a hub.
@@ -239,6 +242,7 @@ func (h *Hub) ServeHost(w http.ResponseWriter, r *http.Request) {
 	}
 	hcancel()
 	c.closeAfterQueued(websocket.StatusNormalClosure, "")
+	h.rtcHostGone(c)
 	upc = b.close()
 	if upc != nil {
 		upc.closeAfterQueued(websocket.StatusNormalClosure, "")
@@ -346,10 +350,19 @@ func (h *Hub) hostMessage(c *client, b *bridge, data []byte) {
 		}
 		p.c.send(jsonx.Marshal(inner))
 	case "rtc_bridge":
-		// attachNativeHost's frames: Node reads them as they came.
+		// attachNativeHost's frames: Go reads those about its own sessions
+		// (rtc.go); Node reads the rest as they came, and ready too.
 		kind := "rtc"
-		if m, ok := jsonx.AsObject(msg.Val("m")); ok && m.Val("t") == "ready" {
-			kind = "ready"
+		if m, ok := jsonx.AsObject(msg.Val("m")); ok {
+			if m.Val("t") == "ready" {
+				kind = "ready"
+				h.mu.Lock()
+				failed := h.rtcReadyLocked(c, m)
+				h.mu.Unlock()
+				failSessions(failed)
+			} else if h.rtcFrame(c, m) {
+				return
+			}
 		}
 		b.toNode(kind, data)
 	}
@@ -401,8 +414,20 @@ func (h *Hub) dropPhoneSock(c *client) {
 // removed): ws.close(code, reason) over Node's phoneSockets.
 func (h *Hub) ClosePhones(code int, reason string) {
 	h.mu.Lock()
-	defer h.mu.Unlock()
 	for c := range h.phoneSocks {
 		c.closeAfterQueued(websocket.StatusCode(code), reason)
 	}
+	closers := append([]func(int, string){}, h.phoneClosers...)
+	h.mu.Unlock()
+	for _, fn := range closers {
+		fn(code, reason)
+	}
+}
+
+// OnClosePhones adds what else closes when a paired phone is removed
+// (G199: the Simulator screen's phone sockets).
+func (h *Hub) OnClosePhones(fn func(code int, reason string)) {
+	h.mu.Lock()
+	h.phoneClosers = append(h.phoneClosers, fn)
+	h.mu.Unlock()
 }

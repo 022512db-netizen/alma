@@ -87,6 +87,13 @@ func simctlEnv() []string {
 // simctl is execFile('xcrun', ['simctl', …]): a failure is its stderr,
 // else the error's message, trimmed.
 func simctl(ctx context.Context, timeout time.Duration, args ...string) (string, error) {
+	return simctlRun(ctx, timeout, nil, args...)
+}
+
+// simctlRun runs it, with input on its stdin when not nil (tests swap it).
+var simctlRun = runSimctl
+
+func runSimctl(ctx context.Context, timeout time.Duration, input *string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	full := append([]string{"simctl"}, args...)
@@ -95,6 +102,9 @@ func simctl(ctx context.Context, timeout time.Duration, args ...string) (string,
 	cmd.WaitDelay = 2 * time.Second
 	cmd.Env = simctlEnv()
 	hideWindow(cmd)
+	if input != nil {
+		cmd.Stdin = strings.NewReader(*input)
+	}
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &capped{w: &stdout, n: 16 * 1024 * 1024}
 	cmd.Stderr = &capped{w: &stderr, n: 16 * 1024 * 1024}
@@ -153,24 +163,34 @@ func family(name, typeID string) string {
 // listIOS is listSimulators; ok=false is a rejection (which the list
 // route drops).
 func listIOS(ctx context.Context) ([]device, bool) {
+	devs, err := listIOSErr(ctx)
+	return devs, err == nil
+}
+
+// errSimctlList is a simctl list answer listSimulators throws on (a
+// TypeError or JSON.parse's SyntaxError in Node).
+var errSimctlList = errors.New("simctl list: unexpected output")
+
+// listIOSErr is listSimulators with what it rejects with.
+func listIOSErr(ctx context.Context) ([]device, error) {
 	if goos != "darwin" {
-		return nil, true
+		return nil, nil
 	}
 	out, err := simctl(ctx, 30*time.Second, "list", "-j", "devices", "available")
 	if err != nil {
-		return nil, false
+		return nil, err
 	}
 	v, err := jsonx.Parse([]byte(out))
 	if err != nil {
-		return nil, false
+		return nil, errSimctlList
 	}
 	root, ok := jsonx.AsObject(v)
 	if !ok {
-		return nil, false
+		return nil, errSimctlList
 	}
 	byRuntime, ok := jsonx.AsObject(root.Val("devices"))
 	if !ok {
-		return nil, false
+		return nil, errSimctlList
 	}
 	var devs []device
 	for _, rid := range byRuntime.Keys() {
@@ -180,17 +200,17 @@ func listIOS(ctx context.Context) ([]device, bool) {
 		}
 		arr, isArr := byRuntime.Val(rid).([]any)
 		if !isArr {
-			return nil, false
+			return nil, errSimctlList
 		}
 		rt := "iOS " + m[1] + "." + m[2]
 		for _, el := range arr {
 			d, isObj := jsonx.AsObject(el)
 			if !isObj {
-				return nil, false
+				return nil, errSimctlList
 			}
 			name, isStr := d.Val("name").(string)
 			if !isStr {
-				return nil, false // a.name.localeCompare would throw
+				return nil, errSimctlList // a.name.localeCompare would throw
 			}
 			typeID := ""
 			if t, has := d.Get("deviceTypeIdentifier"); has && t != nil {
@@ -221,7 +241,7 @@ func listIOS(ctx context.Context) ([]device, bool) {
 		}
 		return collator.CompareString(a.name, b.name) < 0
 	})
-	return devs, true
+	return devs, nil
 }
 
 // versionOf is `iOS a.b` → a*100+b, the way the reduce adds them.
