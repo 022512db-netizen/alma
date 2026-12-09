@@ -23776,3 +23776,26 @@ RecentStart, the route on a runtime, and Node-source pins.
 Next: the /ws/herdr/screen stream; then the server gate (Runtime in
 server.go, RuntimeHub, /ws/herdr and the chat socket on Go, SleepSweep's
 GoesOn/WaitsOnAnswer, Node's herdr off).
+
+## G134: the screen stream on Go (herdr)
+
+screen.ts and hold-park.ts are ported: `ScreenStream` reads a pane every
+280 ms (its size every eighth tick, or right after a resize), never two
+reads at once, and sends `{type:"screen", seq, read, cols?, rows?, cursor?}`
+only when the text, cursor, mouse mode, alt screen or size changed; a
+dropped frame is sent again; pane_not_found/not_found ends it. Nudges read
+again 20/70/160 ms after input (40/150/400 after a resize).
+`ScreenSizeRequest`/`ScreenReleaseRequest` parse the socket's messages.
+`ParkedHolds` (32 by default) keeps a closed terminal view's herdr-core
+hold; `ViewHold` is one socket's ask (a desktop parks, a typing phone gives
+a taken hold back at its size or closes its own). The Runtime has
+`HoldSize`, `ParkHold`, `NudgeScreens` and `coreHold` (set with the
+herdr-core client), and `Service.OpenScreen`/`ServeScreen` is
+serveScreenStream (4400 without a pane, 1011 without the Runtime, the
+closed message and 4404 when the pane ends, viewing/viewingTerminal).
+`ScreenInput` is INPUT_METHODS for the rpc after-hook.
+
+Next: the server gate (Runtime in server.go, RuntimeHub, /ws/herdr, the
+chat and screen sockets on Go with keepAlive, the rpc after-hook: kick,
+Used, Typed, NudgeScreens; SleepSweep's GoesOn/WaitsOnAnswer; Node's herdr
+off).

@@ -140,6 +140,14 @@ type Runtime struct {
 	Recaps *Recaps
 	// Ongoing reads the chats' goals and loops (keep-going.ts).
 	Ongoing *herdrtranscript.OngoingScan
+	// The screen streams open now, by pane (index.ts screenStreams), and
+	// the holds of terminal views that closed (parkedHolds). coreHold is
+	// herdr-core's client.hold (nil without herdr-core).
+	screenMu      sync.Mutex
+	screenStreams map[string]map[*ScreenStream]bool
+	parkedHolds   *ParkedHolds
+	coreHold      func(terminal string, cols, rows int) ScreenHold
+	screenCall    func(method string, params any, timeout time.Duration) (any, error) // nil: Calls.Call
 	// Installed is which agents a new tab can start here
 	// (installed_agents.go).
 	Installed *InstalledAgents
@@ -245,6 +253,7 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 		r.CoreSource = cb.Source
 		route = cb.Source
 		r.CoreIds = NewHerdrCoreIds(cb.Client.Call, r.Hub.Redecorate)
+		r.coreHold = func(terminal string, cols, rows int) ScreenHold { return cb.Client.Hold(terminal, cols, rows, nil) }
 	}
 
 	// Sleeping chats are kept where every server on this herdr sees them.
