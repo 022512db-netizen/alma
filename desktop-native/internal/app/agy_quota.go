@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -126,4 +127,52 @@ func (a *App) agyQuotaBox(c *ui.Context, p *theme.Palette, st *provState, prov *
 			ui.Text(c.Key("qfail"), brOaClT("agyQuotaFailed", "Couldn't read agy usage.")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Padding(sgTextY, 0).Wrap()
 		}
 	})
+}
+
+// ccQuotaState is the Claude Pro/Max quota shown under a Claude Code ACP
+// provider: Claude Code signs in with the same account, and the quota
+// endpoint reads the CLI's login first (Discord: xiaoyumuxi).
+type ccQuotaState struct {
+	asked   bool
+	loading bool
+	quota   *api.BrOaClaudeQuota
+}
+
+var claudeCodeACPRe = regexp.MustCompile(`(?i)claude-(?:code|agent)-acp|acp-extension-claude`)
+
+// isClaudeCodeACP is electron/acp-context-window.ts isClaudeCodeAcp.
+func isClaudeCodeACP(command string, args []string) bool {
+	if command == "claude-code-acp" {
+		return true
+	}
+	return claudeCodeACPRe.MatchString(strings.Join(append([]string{command}, args...), " "))
+}
+
+func (a *App) ccQuotaFetch(s *ccQuotaState) {
+	if a.client == nil || s.loading {
+		return
+	}
+	s.asked, s.loading = true, true
+	client, ctx := a.client, a.ctx
+	go func() {
+		q, err := client.BrOaClaudeQuotaGet(ctx)
+		a.update(func() {
+			s.loading = false
+			s.quota = nil
+			if err == nil && (q.FiveHour != nil || q.SevenDay != nil) {
+				s.quota = &q
+			}
+		})
+	}()
+}
+
+func (a *App) ccQuotaBox(c *ui.Context, p *theme.Palette, st *provState, prov *api.ProvConfig) {
+	if prov == nil || !isClaudeCodeACP(prov.AcpCommand, prov.AcpArgs) {
+		return
+	}
+	s := &st.ccQuota
+	if !s.asked {
+		a.ccQuotaFetch(s)
+	}
+	brOaClQuotaBox(c.Key("cc-quota"), p, s.quota, s.loading, func() { a.ccQuotaFetch(s) })
 }

@@ -117,3 +117,100 @@ func TestAgyQuotaBox(t *testing.T) {
 		t.Error("a non-agy ACP provider shows a quota box")
 	}
 }
+
+// A Claude Code ACP provider shows the Claude Pro/Max quota its CLI login
+// has (Discord: xiaoyumuxi); other ACP agents don't ask for it.
+func TestCCQuotaBox(t *testing.T) {
+	var calls int
+	empty := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/claude-subscription/quota" {
+			http.NotFound(w, r)
+			return
+		}
+		calls++
+		if empty {
+			fmt.Fprint(w, `{}`)
+			return
+		}
+		soon := time.Now().Add(2 * time.Hour).UTC().Format(time.RFC3339)
+		fmt.Fprintf(w, `{"fiveHour":{"utilization":42,"resetsAt":%q},"sevenDay":{"utilization":17,"resetsAt":null},"subscriptionType":"max"}`, soon)
+	}))
+	defer srv.Close()
+
+	a := New()
+	posted := make(chan func(), 16)
+	a.post = func(fn func()) { posted <- fn }
+	a.client = api.NewClient(srv.URL)
+	st := &provState{}
+	prov := &api.ProvConfig{ID: "claude-code-acp", Type: "acp", AcpCommand: "npx", AcpArgs: []string{"-y", "@agentclientprotocol/claude-agent-acp"}}
+	p := theme.Light()
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Padding(16).Width(560).Background(p.Background).Children(func() {
+			a.ccQuotaBox(c, p, st, prov)
+		})
+	}, 592, 170)
+	tt.SetScale(2)
+	run := func(cond func() bool) {
+		t.Helper()
+		deadline := time.After(5 * time.Second)
+		for !cond() {
+			select {
+			case fn := <-posted:
+				fn()
+			case <-deadline:
+				t.Fatal("timed out")
+			case <-time.After(5 * time.Millisecond):
+			}
+			tt.Frame()
+		}
+		tt.Frame()
+	}
+	tt.Frame()
+	run(func() bool { return !st.ccQuota.loading && st.ccQuota.asked })
+	texts := strings.Join(tt.Texts(), "\n")
+	for _, want := range []string{"Usage Quota", "5-hour", "42%", "7-day", "17%"} {
+		if !strings.Contains(texts, want) {
+			t.Errorf("missing %q in\n%s", want, texts)
+		}
+	}
+	if dir := os.Getenv("AGY_SHOTS"); dir != "" {
+		var b bytes.Buffer
+		_ = png.Encode(&b, tt.Image())
+		_ = os.WriteFile(dir+"/cc-quota.png", b.Bytes(), 0o644)
+	}
+
+	// Signed out of Claude Code: the card says it couldn't load.
+	empty = true
+	st.ccQuota = ccQuotaState{}
+	tt.Frame()
+	run(func() bool { return !st.ccQuota.loading && st.ccQuota.asked })
+	if strings.Contains(strings.Join(tt.Texts(), "\n"), "42%") {
+		t.Errorf("old quota kept: %v", tt.Texts())
+	}
+
+	before := calls
+	prov.AcpCommand, prov.AcpArgs = "agy", []string{"acp"}
+	st.ccQuota = ccQuotaState{}
+	for range 3 {
+		tt.Frame()
+	}
+	if calls != before || st.ccQuota.asked {
+		t.Errorf("asked for the Claude quota of agy")
+	}
+	for _, c := range []struct {
+		cmd  string
+		args []string
+		want bool
+	}{
+		{"claude-code-acp", nil, true},
+		{"npx", []string{"-y", "@zed-industries/claude-code-acp"}, true},
+		{"/usr/local/bin/claude-agent-acp", nil, true},
+		{"codex-acp", nil, false},
+		{"claude", nil, false},
+	} {
+		if got := isClaudeCodeACP(c.cmd, c.args); got != c.want {
+			t.Errorf("isClaudeCodeACP(%q, %q) = %v", c.cmd, c.args, got)
+		}
+	}
+}

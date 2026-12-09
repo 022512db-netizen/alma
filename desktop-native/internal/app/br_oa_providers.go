@@ -1089,74 +1089,7 @@ func (a *App) brOaClView(c *ui.Context, p *theme.Palette, st *provState, s *brOa
 					a.brOaClLogout(st, s, id)
 				}
 			})
-			brOaBox(c.Key("quota"), p, false, 9.75, func() {
-				ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, brOaClT("usageQuota", "Usage Quota")).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground)
-					rb := ui.ButtonBase(c.Key("refresh")).Size(22.75, 22.75).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).
-						Label(i18n.T("common.refresh", "Refresh")).Disabled(s.loadingQuota)
-					if rb.Hovered() && !s.loadingQuota {
-						rb.Background(rowHover(p))
-					}
-					if s.loadingQuota {
-						rb.Opacity(0.5)
-					}
-					rb.Children(func() {
-						if s.loadingQuota {
-							provSpinner(c, rb, brOaIRefreshCw, 11.375, p.Foreground)
-						} else {
-							ui.Icon(c, brOaIRefreshCw).Size(11.375, 11.375).TextColor(p.Foreground)
-						}
-					})
-					if rb.Clicked() {
-						a.brOaClFetchExtras(s)
-					}
-				})
-				q := s.quota
-				switch {
-				case s.loadingQuota && q == nil:
-					r := ui.Row(c.Key("qload")).Padding(sgIconX, 0).Gap(sgIconX).AlignItems(ui.Center)
-					r.Children(func() {
-						provSpinner(c, r, brOaILoaderCircle, 13, p.MutedForeground)
-						ui.Text(c, brOaClT("loadingQuota", "Loading quota...")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
-					})
-				case q != nil && (q.FiveHour != nil || q.SevenDay != nil):
-					ui.Column(c.Key("rows")).Gap(sgCardListGap).Children(func() {
-						rows := []struct {
-							label string
-							w     *api.BrOaClaudeQuotaWindow
-						}{
-							{brOaClT("fiveHour", "5-hour"), q.FiveHour},
-							{brOaClT("sevenDay", "7-day"), q.SevenDay},
-							{brOaClT("opusSevenDay", "Opus 7-day"), q.SevenDayOpus},
-							{brOaClT("sonnetSevenDay", "Sonnet 7-day"), q.SevenDaySonnet},
-						}
-						for i, r := range rows {
-							if r.w == nil {
-								continue
-							}
-							w := r.w
-							ui.Column(c.Key(fmt.Sprint("q", i))).Gap(sgTight).Children(func() {
-								ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Children(func() {
-									ui.Text(c, r.label).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
-									ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
-										ui.Text(c, brOaPct(w.Utilization)).FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(p.Foreground)
-										if w.ResetsAt != "" {
-											ui.Text(c, brOaClT("resetsAt", "resets {{time}}", "time", brOaResetTime(w.ResetsAt, time.Now()))).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
-										}
-									})
-								})
-								frac := float32(max(0, min(100, w.Utilization)) / 100)
-								ui.Row(c).Height(6.5).Radius(999).Background(p.Primary.Alpha(0.2)).Clip().Children(func() {
-									ui.Box(c).Height(6.5).Grow(frac).Background(brOaQuotaColor(w.Utilization))
-									ui.Box(c).Height(6.5).Grow(1 - frac)
-								})
-							})
-						}
-					})
-				default:
-					ui.Text(c.Key("qfail"), brOaClT("quotaLoadFailed", "Unable to load quota information")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Padding(sgTextY, 0)
-				}
-			})
+			brOaClQuotaBox(c.Key("quota"), p, s.quota, s.loadingQuota, func() { a.brOaClFetchExtras(s) })
 		})
 		return
 	}
@@ -1216,6 +1149,79 @@ func (a *App) brOaClView(c *ui.Context, p *theme.Palette, st *provState, s *brOa
 					}
 				})
 			})
+		}
+	})
+}
+
+// brOaClQuotaBox is the Usage Quota card of a Claude Pro/Max account: under
+// Claude Subscription, and under a Claude Code ACP provider, whose CLI login
+// the quota endpoint reads first (Discord: xiaoyumuxi).
+func brOaClQuotaBox(c *ui.Context, p *theme.Palette, q *api.BrOaClaudeQuota, loading bool, refresh func()) {
+	brOaBox(c, p, false, 9.75, func() {
+		ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, brOaClT("usageQuota", "Usage Quota")).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground)
+			rb := ui.ButtonBase(c.Key("refresh")).Size(22.75, 22.75).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).
+				Label(i18n.T("common.refresh", "Refresh")).Disabled(loading)
+			if rb.Hovered() && !loading {
+				rb.Background(rowHover(p))
+			}
+			if loading {
+				rb.Opacity(0.5)
+			}
+			rb.Children(func() {
+				if loading {
+					provSpinner(c, rb, brOaIRefreshCw, 11.375, p.Foreground)
+				} else {
+					ui.Icon(c, brOaIRefreshCw).Size(11.375, 11.375).TextColor(p.Foreground)
+				}
+			})
+			if rb.Clicked() {
+				refresh()
+			}
+		})
+		switch {
+		case loading && q == nil:
+			r := ui.Row(c.Key("qload")).Padding(sgIconX, 0).Gap(sgIconX).AlignItems(ui.Center)
+			r.Children(func() {
+				provSpinner(c, r, brOaILoaderCircle, 13, p.MutedForeground)
+				ui.Text(c, brOaClT("loadingQuota", "Loading quota...")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
+			})
+		case q != nil && (q.FiveHour != nil || q.SevenDay != nil):
+			ui.Column(c.Key("rows")).Gap(sgCardListGap).Children(func() {
+				rows := []struct {
+					label string
+					w     *api.BrOaClaudeQuotaWindow
+				}{
+					{brOaClT("fiveHour", "5-hour"), q.FiveHour},
+					{brOaClT("sevenDay", "7-day"), q.SevenDay},
+					{brOaClT("opusSevenDay", "Opus 7-day"), q.SevenDayOpus},
+					{brOaClT("sonnetSevenDay", "Sonnet 7-day"), q.SevenDaySonnet},
+				}
+				for i, r := range rows {
+					if r.w == nil {
+						continue
+					}
+					w := r.w
+					ui.Column(c.Key(fmt.Sprint("q", i))).Gap(sgTight).Children(func() {
+						ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Children(func() {
+							ui.Text(c, r.label).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
+							ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
+								ui.Text(c, brOaPct(w.Utilization)).FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(p.Foreground)
+								if w.ResetsAt != "" {
+									ui.Text(c, brOaClT("resetsAt", "resets {{time}}", "time", brOaResetTime(w.ResetsAt, time.Now()))).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
+								}
+							})
+						})
+						frac := float32(max(0, min(100, w.Utilization)) / 100)
+						ui.Row(c).Height(6.5).Radius(999).Background(p.Primary.Alpha(0.2)).Clip().Children(func() {
+							ui.Box(c).Height(6.5).Grow(frac).Background(brOaQuotaColor(w.Utilization))
+							ui.Box(c).Height(6.5).Grow(1 - frac)
+						})
+					})
+				}
+			})
+		default:
+			ui.Text(c.Key("qfail"), brOaClT("quotaLoadFailed", "Unable to load quota information")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Padding(sgTextY, 0)
 		}
 	})
 }
