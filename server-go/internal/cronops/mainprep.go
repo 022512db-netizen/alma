@@ -232,6 +232,12 @@ func textOf(parts any) string {
 // WriteConversationFile is writeConversationFile for a non-empty body:
 // <dir>/<threadId>-<now>.md, sweeping files older than a week first.
 func WriteConversationFile(dir, threadID, body string, now time.Time) (string, error) {
+	return WriteConversationFileAs(dir, threadID, "", body, now)
+}
+
+// WriteConversationFileAs is WriteConversationFile with its name argument:
+// <dir>/<name>.md, or <threadId>-<now>.md for "".
+func WriteConversationFileAs(dir, threadID, name, body string, now time.Time) (string, error) {
 	if err := os.MkdirAll(dir, 0o777); err != nil {
 		return "", err
 	}
@@ -256,7 +262,10 @@ func WriteConversationFile(dir, threadID, body string, now time.Time) (string, e
 		}
 		_ = os.Remove(p)
 	}
-	file := filepath.Join(dir, snapshotName(fmt.Sprintf("%s-%d", threadID, nowMS))+".md")
+	if name == "" {
+		name = fmt.Sprintf("%s-%d", threadID, nowMS)
+	}
+	file := filepath.Join(dir, snapshotName(name)+".md")
 	content := "# Conversation " + threadID + "\n\nOldest first; the latest message is at the end.\n\n" + body + "\n"
 	if err := os.WriteFile(file, []byte(content), 0o666); err != nil {
 		return "", err

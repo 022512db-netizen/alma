@@ -24440,8 +24440,8 @@ server whose token was about to run out woke Node at launch
 - Kill switch: ALMA_NODE_PERSONAL_NOTICES=1.
 - Ops with a Go path: repeatOf (G168); replyTarget, recentUserText (G169);
   recentThreads (G170); pushPhone (G171); costOf (G172); createThread
-  (G173); ackMessage (G174); attachTask (G175). Still Node only:
-  conversationFile, voiceReply, and startTurn, stopGeneration and
+  (G173); ackMessage (G174); attachTask (G175); conversationFile (G176).
+  Still Node only: voiceReply, and startTurn, stopGeneration and
   isGenerating while Node is up.
 
 ## G168: repeatOf in Go
@@ -24526,3 +24526,11 @@ server whose token was about to run out woke Node at launch
   ALMA_NODE_PERSONAL_NOTICES=1.
 - herdr's tests on Windows fail on paths (Core*, setup, checkpoints)
   before and after this; B88 passes there.
+
+## G176: conversationFile in Go
+
+- The personal agent's conversationFile is G141's herdrContextFileGo with
+  its name (cronops.WriteConversationFileAs: <name>.md, else
+  <thread>-<now>.md).
+- Left to Node: a transcript with a credential to mask, a thread Go does
+  not read as Node would, no data dir, or ALMA_NODE_PERSONAL_NOTICES=1.

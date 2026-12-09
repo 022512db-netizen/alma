@@ -121,7 +121,7 @@ func (s *Server) herdrTaskStopped(stop herdr.TaskStop) {
 // where its masking is wanted (a credential in the text) or the thread is
 // not read as Node would. "" is null.
 func (s *Server) herdrContextFile(ctx context.Context, thread string) string {
-	if file, ok := s.herdrContextFileGo(ctx, thread); ok {
+	if file, ok := s.herdrContextFileGo(ctx, thread, ""); ok {
 		return file
 	}
 	if s.Personal != nil && s.Personal.Node != nil {
@@ -130,7 +130,9 @@ func (s *Server) herdrContextFile(ctx context.Context, thread string) string {
 	return ""
 }
 
-func (s *Server) herdrContextFileGo(ctx context.Context, thread string) (string, bool) {
+// herdrContextFileGo writes it under name (conversationFile's), "" for
+// <thread>-<now>; ok false leaves it to Node.
+func (s *Server) herdrContextFileGo(ctx context.Context, thread, name string) (string, bool) {
 	db := s.DB()
 	if db == nil || s.cfg.DataDir == "" {
 		return "", false
@@ -155,7 +157,7 @@ func (s *Server) herdrContextFileGo(ctx context.Context, thread string) (string,
 	if body == "" {
 		return "", true
 	}
-	file, err := cronops.WriteConversationFile(filepath.Join(s.cfg.DataDir, "conversation-snapshots"), thread, body, time.Now())
+	file, err := cronops.WriteConversationFileAs(filepath.Join(s.cfg.DataDir, "conversation-snapshots"), thread, name, body, time.Now())
 	if err != nil {
 		log.Printf("[conversationFile] write failed: %v", err)
 		return "", true // context is a courtesy, never a reason to fail the run

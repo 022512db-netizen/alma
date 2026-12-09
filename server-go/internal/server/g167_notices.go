@@ -30,6 +30,9 @@ func (s *Server) personalNoticesGo(h *personal.NodeHost, ths *threadshttp.Servic
 	s.personalCostGo(h)         // G172: g172_costof.go
 	s.personalCreateThreadGo(h) // G173: g173_createthread.go
 	s.personalAttachTaskGo(h)   // G175: g175_attachtask.go
+	if os.Getenv(personalNoticesNodeKey) != "1" {
+		h.GoConversationFile = s.herdrContextFileGo // G176: g141_herdrfollow.go
+	}
 	if ths == nil || ths.Reindex == nil || s.Threads == nil || os.Getenv(personalNoticesNodeKey) == "1" {
 		return
 	}

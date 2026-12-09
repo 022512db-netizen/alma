@@ -87,6 +87,8 @@ type NodeHost struct {
 	GoAckMessage func(ctx context.Context, messageID, emoji string) (acked, ok bool)
 	// G175: attachTask in Go; ok false asks Node.
 	GoAttachTask func(ctx context.Context, task, threadID, messageID string) (string, bool)
+	// G176: conversationFile written in Go; ok false asks Node.
+	GoConversationFile func(ctx context.Context, threadID, name string) (string, bool)
 
 	last atomic.Pointer[jsonx.Object] // the latest snapshot StateChanged was given
 }
@@ -390,6 +392,11 @@ func (h *NodeHost) HideRepeat(ctx context.Context, messageID, ofID string) {
 }
 
 func (h *NodeHost) ConversationFile(ctx context.Context, threadID, name string) string {
+	if h.GoConversationFile != nil {
+		if file, ok := h.GoConversationFile(ctx, threadID, name); ok {
+			return file
+		}
+	}
 	return h.str(ctx, "conversationFile", "threadId", threadID, "name", name)
 }
 
