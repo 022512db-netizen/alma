@@ -5,7 +5,8 @@
  *
  *   X11:              desktopCapturer thumbnails (Chromium's own X11 grab)
  *                     and xdotool; headless, the native app's grab
- *                     (desktop-native sl_x11screen.go) and xdotool.
+ *                     (desktop-native sl_x11screen.go) and xdotool, or
+ *                     with no app there our own X11 client (x11-grab.ts).
  *   wlroots Wayland:  grim (wlr-screencopy), wtype (virtual keyboard) and
  *   (Sway, Hyprland…) our own virtual pointer (wayland-pointer.ts).
  *
@@ -20,11 +21,19 @@ import type { IabFrame } from './tools/iabManager';
 import { buttonCode, playPointer } from './screen-click';
 import { openPortalScreen, type PortalOptions, type PortalScreen } from './screen-portal';
 import { adoptLinuxSession, noSessionMessage, type SessionProbe } from './screen-linux-session';
-import { nativeHostSession, nativeScreenShot, waitForNativeHost } from './window-capture-native-host';
+import { hasNativeHost, nativeHostSession, nativeScreenShot, waitForNativeHost } from './window-capture-native-host';
+import { openX11Grabber, type X11Grabber, type XMonitor } from './x11-grab';
 import { connectVirtualPointer, waylandGlobals, type VirtualPointer } from './wayland-pointer';
 
 /** Wheel pixels per xdotool wheel click. */
 const WHEEL_STEP_PX = 40;
+
+/**
+ * How long a headless server waits for the native app's capture host before
+ * grabbing the X display itself: the app hands it over right after it starts
+ * the server, which can be the phone's own /ws/screen.
+ */
+const NATIVE_HOST_GRACE_MS = 2_000;
 
 /** How long one grim frame may take before it counts as hung. */
 const GRIM_TIMEOUT_MS = 3_000;
@@ -730,7 +739,9 @@ export async function openLinuxScreen(opts: PortalOptions & { sessionProbe?: Ses
         // The native app's sidecar: the shim's desktopCapturer makes no
         // pictures, so the app (in this X session) grabs the display
         // (desktop-native sl_x11screen.go), drawing the pointer only when asked.
-        if (!(await waitForNativeHost(5_000))) return { problem: 'Open the Alma app on this computer to stream and control its screen' };
+        // Without the app (alma-server on its own, X: @shenggxhz) the server
+        // grabs the display itself.
+        if (!hasNativeHost() && !(await waitForNativeHost(NATIVE_HOST_GRACE_MS))) return openX11Screen();
         return {
             shot: ({ maxWidth, quality, displayId, cursor }) => nativeScreenShot({ maxWidth, quality, displayId, cursor: cursor !== false }),
             input,
@@ -740,6 +751,86 @@ export async function openLinuxScreen(opts: PortalOptions & { sessionProbe?: Ses
         };
     }
     return { shot: shotLinuxDisplay, input, displays: linuxDisplays, close: () => undefined };
+}
+
+/** A place on the X screen, in the shape the input side takes from Electron's screen. */
+type Place = { d: { bounds: { x: number; y: number; width: number; height: number }; scaleFactor: number } };
+
+/** The monitors as the phone's picker lists them; the whole root when RandR can't say. */
+export function x11Displays(monitors: XMonitor[], root: { width: number; height: number }): Array<ScreenDisplay & { x: number; y: number }> {
+    const list = monitors.filter(m => m.width > 0 && m.height > 0);
+    if (list.length === 0) return [{ id: 0, name: 'Display 1', x: 0, y: 0, width: root.width, height: root.height, scale: 1, primary: true }];
+    const primary = Math.max(
+        0,
+        list.findIndex(m => m.primary)
+    );
+    return list.map((m, i) => ({
+        id: i,
+        name: m.name || `Display ${i + 1}`,
+        x: m.x,
+        y: m.y,
+        width: m.width,
+        height: m.height,
+        scale: 1,
+        primary: i === primary,
+    }));
+}
+
+/**
+ * The headless server's own grab of the X display, for when no native app
+ * runs there: a small X11 client (x11-grab.ts) for the pictures, which never
+ * carry the pointer, and xdotool for input, placed by the X server's own
+ * monitors (the shim's displays come from the app).
+ */
+export async function openX11Screen(
+    open: () => Promise<X11Grabber> = openX11Grabber,
+    isLocked: () => Promise<boolean> = cachedCheck(linuxSessionLocked)
+): Promise<LinuxScreen | { problem: string }> {
+    let x: X11Grabber;
+    try {
+        x = await open();
+    } catch (e) {
+        return { problem: `Can't capture the X display ${process.env.DISPLAY ?? ''}: ${e instanceof Error ? e.message : String(e)}` };
+    }
+    let current = x;
+    let opening: Promise<X11Grabber> | null = null;
+    let shut = false;
+    // A dropped connection (the X server restarted, a new login) is opened again on the next shot.
+    const grabber = async (): Promise<X11Grabber> => {
+        if (!current.closed || shut) return current;
+        opening ??= open()
+            .then(g => (shut ? (g.close(), g) : (current = g)))
+            .finally(() => (opening = null));
+        return opening;
+    };
+    let list = x11Displays(await x.monitors().catch(() => []), x);
+    const refresh = async () => {
+        const g = await grabber();
+        list = x11Displays(await g.monitors().catch(() => []), g);
+        return list;
+    };
+    const pick = (displayId?: number) => (displayId !== undefined ? list.find(d => d.id === displayId) : undefined) ?? list.find(d => d.primary) ?? list[0];
+    const place = (displayId?: number): Place => {
+        const d = pick(displayId);
+        return { d: { bounds: { x: d.x, y: d.y, width: d.width, height: d.height }, scaleFactor: 1 } };
+    };
+    const base: PortalScreen = {
+        shot: async ({ maxWidth, quality, displayId }) => {
+            const d = pick(displayId);
+            return (await grabber()).shot({ maxWidth, quality, rect: { x: d.x, y: d.y, width: d.width, height: d.height } });
+        },
+        input: createLinuxInput(place),
+        displays: async () => (await refresh()).map(({ x: _x, y: _y, ...d }) => d),
+        close: () => {
+            shut = true;
+            current.close();
+        },
+        // A Shift tap wakes the display and brings up the password field, typing nothing.
+        wake: () => {
+            void xdotool(['key', 'shift']).catch(() => undefined);
+        },
+    };
+    return { ...withLockCheck(base, isLocked), honorsCursor: true };
 }
 
 /** What the phone is told while the session sits behind its lock screen. */
@@ -947,11 +1038,11 @@ function run(tool: string, args: string[], opts: { buffer?: boolean; timeoutMs?:
 
 const xdotool = (args: string[]) => run('xdotool', args).then(() => undefined);
 
-export function createLinuxInput() {
+export function createLinuxInput(place: (displayId?: number) => Place = display) {
     let wheelX = 0;
     let wheelY = 0;
     const at = (fx: number, fy: number, displayId?: number) => {
-        const { d } = display(displayId);
+        const { d } = place(displayId);
         const scale = d.scaleFactor || 1;
         return [String(Math.round((d.bounds.x + fx * d.bounds.width) * scale)), String(Math.round((d.bounds.y + fy * d.bounds.height) * scale))];
     };
