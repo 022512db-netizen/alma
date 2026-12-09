@@ -160,7 +160,8 @@ type artState struct {
 	hd          bool
 	client      *api.Client
 	hdClients   map[string]*api.Client
-	hdErr       string // the pane's folder could not be resolved
+	hdErr       string    // the pane's folder could not be resolved
+	hdMach      *hdMachSt // a pane on another of hc's machines: its folder there (hd_machine_files.go)
 	hdCwd       string
 	hdWritesSig uint64
 	// The folder the chat's agent works in now (hd_workdir.go), for

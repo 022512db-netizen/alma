@@ -5135,6 +5135,8 @@
         "dockFill": "ウィンドウいっぱいに表示",
         "dockRestore": "元に戻す",
         "hdUnavailable": "このチャットのフォルダはここから開けません。",
+        "hdMachineGone": "そのマシン上にはもうありません。",
+        "hdMachineFilesOnly": "{{machine}} で動いている会話は、ここではファイルのみ表示できます。",
         "changeKind": {
             "code": "コード",
             "tests": "テスト",

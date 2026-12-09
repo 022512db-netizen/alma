@@ -53,6 +53,7 @@ import { HerdrArchive, resumableAgentOf, type ArchivedChat, type ArchivePane, ty
 import { HerdrPRs } from './prs';
 import { HerdrCustomIcons } from './custom-icons';
 import { HerdrProjectIcons, localFiles, machineFiles, type PaneSpace } from './project-icon';
+import { MACHINE_READ_MAX, machineListScript, machineReadScript, parseMachineList } from './machine-files';
 import { isResumable, launchOf, resumeArgs, restartAgent, sleepAgent, startSession, type RestartDeps, type RestartResult, type ResumableAgent } from './restart';
 import { OngoingScan, type OngoingDetail } from './keep-going';
 import { HerdrRecaps, RECAP_TAIL_ITEMS, type HerdrRecap, type RecapSkip, type RecapWriter } from './recap';
@@ -4604,6 +4605,49 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
             res.json({ icon: await svc.customIcons.set(workspace, image ?? null) });
         } catch (err) {
             res.status(400).json({ error: { code: 'bad_request', message: err instanceof Error ? err.message : String(err) } });
+        }
+    });
+
+    // The folders and files of another of hc's machines (`hc machine add`),
+    // read there through machine.exec, for the dock of a chat whose pane runs
+    // on it: that folder is not on this disk, and the same path here is
+    // another computer's files (Discord: yuan2514). machine-files.ts.
+    const machineArgs = (req: Request, res: Response, key: 'dir' | 'path') => {
+        const machine = typeof req.query.machine === 'string' ? req.query.machine : '';
+        const p = typeof req.query[key] === 'string' ? (req.query[key] as string) : '';
+        if (!machine || !p.startsWith('/')) {
+            res.status(400).json({ error: { code: 'bad_request', message: `machine and an absolute ${key} are required` } });
+            return null;
+        }
+        const exec = svc.core?.machineExec;
+        if (!exec) {
+            res.status(503).json({ error: { code: 'unavailable', message: 'herdr-core is not running' } });
+            return null;
+        }
+        return { exec, machine, p };
+    };
+    app.get('/api/herdr/machine/list', async (req: Request, res: Response) => {
+        const a = machineArgs(req, res, 'dir');
+        if (!a) return;
+        try {
+            const r = await a.exec(a.machine, machineListScript(a.p), 20);
+            if (r.code === 3) return res.status(404).json({ error: { code: 'not_found', message: 'no such folder' } });
+            res.json({ entries: parseMachineList(r.stdout) });
+        } catch (err) {
+            res.status(502).json({ error: { code: 'unavailable', message: err instanceof Error ? err.message : String(err) } });
+        }
+    });
+    app.get('/api/herdr/machine/read', async (req: Request, res: Response) => {
+        const a = machineArgs(req, res, 'path');
+        if (!a) return;
+        try {
+            const r = await a.exec(a.machine, machineReadScript(a.p, MACHINE_READ_MAX), 60);
+            if (r.code === 3) return res.status(404).json({ error: { code: 'not_found', message: 'no such file' } });
+            if (r.code === 4) return res.status(413).json({ error: { code: 'too_large', message: 'the file is too large' } });
+            if (r.code !== 0) return res.status(502).json({ error: { code: 'unavailable', message: 'could not read the file' } });
+            res.type('application/octet-stream').send(r.stdout);
+        } catch (err) {
+            res.status(502).json({ error: { code: 'unavailable', message: err instanceof Error ? err.message : String(err) } });
         }
     });
 

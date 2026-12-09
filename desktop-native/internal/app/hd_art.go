@@ -202,17 +202,20 @@ func (a *App) artHdBind(owner string) {
 	if !s.hd || sel == nil || artHdOwnerOf(sel) != owner || sel.Pane.Cwd == "" {
 		return
 	}
-	if sel.Machine != "" {
-		// Another machine's pane: its folder is not on the host, whose
-		// folder of the same path is another one's files.
-		s.hdErr = i18n.T("artifactsUi.hdUnavailable", "This chat's folder can't be opened from here.")
-		return
-	}
 	cl, err := a.artHdClient(s, sel)
 	if err != nil {
 		s.hdErr = i18n.T("artifactsUi.hdUnavailable", "This chat's folder can't be opened from here.")
 		return
 	}
+	if sel.Machine != "" {
+		// Another machine's pane: its folder is not on the host, whose
+		// folder of the same path is another one's files. Read there,
+		// through the host's hc (hd_machine_files.go).
+		s.hdErr = i18n.T("artifactsUi.hdUnavailable", "This chat's folder can't be opened from here.")
+		a.hdMachBind(s, owner, sel, cl)
+		return
+	}
+	s.hdMach = nil
 	c := cl
 	if c == nil {
 		c = a.client

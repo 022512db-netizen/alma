@@ -5213,6 +5213,8 @@
         "dockFill": "铺满窗口",
         "dockRestore": "还原",
         "hdUnavailable": "无法从这里打开这条对话的文件夹。",
+        "hdMachineGone": "那台机器上已经没有它了。",
+        "hdMachineFilesOnly": "{{machine}} 上的会话，这里只能查看它的文件。",
         "changeKind": {
             "code": "代码",
             "tests": "测试",

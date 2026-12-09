@@ -264,6 +264,10 @@ func (a *App) artDock(c *ui.Context, p *theme.Palette) {
 					if a.artHdUnbound(c, p, s) { // hd_term.go
 						return
 					}
+					if s.hd && s.hdMach != nil && s.hdMach.owner == a.artOwner() {
+						a.hdMachFiles(c, p, s) // hd_machine_files.go
+						return
+					}
 					if s.hd && s.hdErr != "" {
 						a.artHdUnavailable(c, p, s.hdErr) // hd_art.go
 						return

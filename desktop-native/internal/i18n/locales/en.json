@@ -5221,6 +5221,8 @@
         "dockFill": "Fill the window",
         "dockRestore": "Restore",
         "hdUnavailable": "This chat's folder can't be opened from here.",
+        "hdMachineGone": "It's not there on that machine anymore.",
+        "hdMachineFilesOnly": "For a chat on {{machine}}, only its files can be shown here.",
         "changeKind": {
             "code": "Code",
             "tests": "Tests",
