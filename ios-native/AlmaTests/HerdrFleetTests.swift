@@ -103,4 +103,113 @@ final class HerdrFleetTests: XCTestCase {
         XCTAssertTrue(fleet.isOffline(HerdrScope.scoped("t3", "studio-id")))
         XCTAssertEqual(fleet.snapshot.tab(HerdrScope.scoped("t3", "studio-id"))?.agentStatus, .done)
     }
+
+    // MARK: One hc mesh over several computers (X: @Orz_C)
+
+    /// A computer's Herdr Core list: each terminal with the core it lives on.
+    private static func mesh(_ space: String, _ terms: [(address: String, core: String, title: String)]) -> JSONValue {
+        var tabs: [JSONValue] = [], panes: [JSONValue] = []
+        for t in terms {
+            let tab = "hc:tab-" + t.address
+            tabs.append(.object(["tab_id": .string(tab), "workspace_id": .string("hc:" + space), "label": "", "agent_status": "working"]))
+            panes.append(.object(["pane_id": .string("hc:" + t.address), "workspace_id": .string("hc:" + space), "tab_id": .string(tab),
+                                  "terminal_id": .string(t.address), "machine_id": .string(t.core), "terminal_title_stripped": .string(t.title),
+                                  "agent": "claude", "agent_status": "working"]))
+        }
+        return .object([
+            "workspaces": .array([.object(["workspace_id": .string("hc:" + space), "label": .string(space), "tab_count": .number(Double(terms.count))])]),
+            "tabs": .array(tabs), "panes": .array(panes),
+        ])
+    }
+
+    private static func meshModel(_ raw: JSONValue, live: Bool) -> AgentsModel {
+        let m = AgentsModel(backend: FakeHerdrBackend(reachable: false))
+        m.devShow(raw, live: live)
+        return m
+    }
+
+    /// The Mac on screen (core A, with B's t7 as box/t7 in a workspace of
+    /// its own and B's t9 beside its own t3) and the Studio (core B).
+    private static func meshFleet(studioLive: Bool = true) -> AgentFleet {
+        let here = meshModel(.object([
+            "workspaces": .array([
+                .object(["workspace_id": "hc:alma", "label": "alma", "tab_count": 2]),
+                .object(["workspace_id": "hc:box", "label": "ml-lab", "tab_count": 1]),
+            ]),
+            "tabs": .array([
+                .object(["tab_id": "hc:ta3", "workspace_id": "hc:alma", "label": "", "agent_status": "working"]),
+                .object(["tab_id": "hc:ta9", "workspace_id": "hc:alma", "label": "", "agent_status": "blocked"]),
+                .object(["tab_id": "hc:tb7", "workspace_id": "hc:box", "label": "", "agent_status": "done"]),
+            ]),
+            "panes": .array([
+                .object(["pane_id": "hc:t3", "workspace_id": "hc:alma", "tab_id": "hc:ta3", "terminal_id": "t3", "machine_id": "A",
+                         "agent": "claude", "agent_status": "working"]),
+                .object(["pane_id": "hc:box/t9", "workspace_id": "hc:alma", "tab_id": "hc:ta9", "terminal_id": "box/t9", "machine_id": "B",
+                         "agent": "claude", "agent_status": "blocked", "blocked_kind": "ask"]),
+                .object(["pane_id": "hc:box/t7", "workspace_id": "hc:box", "tab_id": "hc:tb7", "terminal_id": "box/t7", "machine_id": "B",
+                         "agent": "codex", "agent_status": "done", "terminal_title_stripped": "Fix the build"]),
+            ]),
+        ]), live: true)
+        let studio = meshModel(.object([
+            "workspaces": .array([.object(["workspace_id": "hc:ml", "label": "ml-lab", "tab_count": 2])]),
+            "tabs": .array([
+                .object(["tab_id": "hc:t7tab", "workspace_id": "hc:ml", "label": "", "agent_status": "done"]),
+                .object(["tab_id": "hc:t9tab", "workspace_id": "hc:ml", "label": "", "agent_status": "blocked"]),
+            ]),
+            "panes": .array([
+                .object(["pane_id": "hc:t7", "workspace_id": "hc:ml", "tab_id": "hc:t7tab", "terminal_id": "t7", "machine_id": "B",
+                         "agent": "codex", "agent_status": "done", "terminal_title_stripped": "Build fixed"]),
+                .object(["pane_id": "hc:t9", "workspace_id": "hc:ml", "tab_id": "hc:t9tab", "terminal_id": "t9", "machine_id": "B",
+                         "agent": "claude", "agent_status": "blocked", "blocked_kind": "ask"]),
+            ]),
+        ]), live: studioLive)
+        return AgentFleet([
+            .init(id: "mac", title: "Mac mini", model: here, scope: nil),
+            .init(id: "studio-id", title: "Studio", model: studio, scope: "studio-id"),
+        ])
+    }
+
+    func testMeshTerminalListedOnceByItsOwnComputer() {
+        let fleet = Self.meshFleet()
+        let snap = fleet.snapshot
+        let ids = Set(snap.panes.map(\.id))
+        XCTAssertEqual(ids, ["hc:t3", HerdrScope.scoped("hc:t7", "studio-id"), HerdrScope.scoped("hc:t9", "studio-id")])
+        // The Mac's copy of B's workspace held nothing else: it goes; its
+        // workspace with its own t3 stays, one tab fewer.
+        XCTAssertNil(snap.workspace("hc:box"))
+        XCTAssertNil(snap.tab("hc:tb7"))
+        XCTAssertNil(snap.tab("hc:ta9"))
+        XCTAssertEqual(snap.workspace("hc:alma")?.tabCount, 1)
+        XCTAssertEqual(snap.tabs(in: snap.workspace("hc:alma")!).map(\.id), ["hc:ta3"])
+        // The question waits once, on the Studio, and the finished chat is read once.
+        XCTAssertEqual(fleet.needsYou.map(\.id), [HerdrScope.scoped("hc:t9", "studio-id")])
+        XCTAssertEqual(fleet.doneUnread.map(\.id), [HerdrScope.scoped("hc:t7", "studio-id")])
+    }
+
+    func testMeshCopyStaysWhileItsComputerIsAway() {
+        let fleet = Self.meshFleet(studioLive: false)
+        XCTAssertTrue(fleet.mirrored.isEmpty)
+        XCTAssertNotNil(fleet.snapshot.pane("hc:box/t7"), "the Studio isn't answering: the Mac's copy is all there is")
+        XCTAssertEqual(fleet.snapshot.panes.count, 5)
+    }
+
+    func testMeshNeedsTheCoreNotTheTitle() {
+        // An older Mac sends no machine_id: nothing is taken for the same.
+        let here = Self.meshModel(Self.mesh("alma", [("box/t7", "", "Fix the build")]), live: true)
+        let studio = Self.meshModel(Self.mesh("ml-lab", [("t7", "B", "Fix the build")]), live: true)
+        let fleet = AgentFleet([
+            .init(id: "mac", title: "Mac mini", model: here, scope: nil),
+            .init(id: "studio-id", title: "Studio", model: studio, scope: "studio-id"),
+        ])
+        XCTAssertEqual(fleet.snapshot.panes.count, 2)
+        // Another machine's t7 (core C) is another terminal.
+        let other = Self.meshModel(Self.mesh("alma", [("pc/t7", "C", "Fix the build")]), live: true)
+        let fleet2 = AgentFleet([
+            .init(id: "mac", title: "Mac mini", model: other, scope: nil),
+            .init(id: "studio-id", title: "Studio", model: studio, scope: "studio-id"),
+        ])
+        XCTAssertEqual(fleet2.snapshot.panes.count, 2)
+        // One computer listed alone keeps every terminal.
+        XCTAssertEqual(AgentFleet([.init(id: "mac", title: "Mac mini", model: here, scope: nil)]).snapshot.panes.count, 1)
+    }
 }

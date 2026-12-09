@@ -99,6 +99,29 @@ extension HerdrSnapshot {
         }
         return out
     }
+
+    /// Without these panes, and without the tabs and workspaces that held
+    /// nothing else.
+    func without(_ gone: Set<String>) -> HerdrSnapshot {
+        guard !gone.isEmpty, panes.contains(where: { gone.contains($0.id) }) else { return self }
+        var s = self
+        let touched = Set(panes.filter { gone.contains($0.id) }.map(\.tabID))
+        s.panes = panes.filter { !gone.contains($0.id) }
+        let emptied = touched.subtracting(s.panes.map(\.tabID))
+        guard !emptied.isEmpty else { return s }
+        var lost: [String: Int] = [:]
+        for t in tabs where emptied.contains(t.id) { lost[t.workspaceID, default: 0] += 1 }
+        s.tabs = tabs.filter { !emptied.contains($0.id) }
+        let held = Set(s.tabs.map(\.workspaceID))
+        s.workspaces = workspaces.compactMap { w in
+            guard let n = lost[w.id] else { return w }
+            guard held.contains(w.id) else { return nil }
+            var w = w
+            w.tabCount = max(0, w.tabCount - n)
+            return w
+        }
+        return s
+    }
 }
 
 /// The agents of the computers the list shows, read as one: each read is
@@ -121,7 +144,34 @@ struct AgentFleet {
 
     /// Every listed computer's workspaces, tabs and panes, in the members'
     /// order. Merged on each read: a page reads it once per update.
-    var snapshot: HerdrSnapshot { .merged(members.map { ($0.scope, $0.model.snapshot) }) }
+    var snapshot: HerdrSnapshot { .merged(members.map { ($0.scope, $0.model.snapshot) }).without(mirrored) }
+
+    /// Panes another listed computer serves as its own, by the ids the list
+    /// knows (X: @Orz_C). Computers whose Herdr Cores are connected to each
+    /// other (`hc machine add`) each list every terminal of the mesh, so a
+    /// phone paired with several showed one agent once per computer, under
+    /// different titles. A terminal is the same one where its core's id and
+    /// its address there agree (electron/herdr/core-ids.ts), never by its
+    /// title; the copy its own computer serves stays, and another
+    /// computer's copy shows while its own one isn't answering.
+    var mirrored: Set<String> {
+        guard many else { return [] }
+        var own: [String: String] = [:]
+        for m in members where m.model.connected && m.model.live && m.model.herdrOnline {
+            for p in m.model.snapshot.panes {
+                if let k = p.meshKey, k.own { own[k.key] = m.id }
+            }
+        }
+        guard !own.isEmpty else { return [] }
+        var out = Set<String>()
+        for m in members {
+            for p in m.model.snapshot.panes {
+                guard let k = p.meshKey, !k.own, let owner = own[k.key], owner != m.id else { continue }
+                out.insert(HerdrScope.scoped(p.id, m.scope))
+            }
+        }
+        return out
+    }
 
     /// More than one computer listed: each row says whose it is.
     var many: Bool { members.count > 1 }
@@ -153,12 +203,15 @@ struct AgentFleet {
 
     var needsYou: [HerdrPane] {
         // Stable: each computer's own order within an urgency.
-        let all = members.flatMap { m in m.model.needsYou.map { $0.scoped(m.scope) } }
+        let hidden = mirrored
+        let all = members.flatMap { m in m.model.needsYou.map { $0.scoped(m.scope) } }.filter { !hidden.contains($0.id) }
         return all.enumerated().sorted { ($0.element.urgency, $0.offset) < ($1.element.urgency, $1.offset) }.map(\.element)
     }
 
     var doneUnread: [HerdrPane] {
-        members.flatMap { m in m.model.doneUnread.map { $0.scoped(m.scope) } }
+        let hidden = mirrored
+        return members.flatMap { m in m.model.doneUnread.map { $0.scoped(m.scope) } }
+            .filter { !hidden.contains($0.id) }
             .sorted { ($0.lastActive ?? .distantPast) > ($1.lastActive ?? .distantPast) }
     }
 

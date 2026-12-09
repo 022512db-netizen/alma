@@ -60,6 +60,23 @@ fun mergedSnapshot(parts: List<Pair<String?, HerdrSnapshot>>): HerdrSnapshot {
     )
 }
 
+/** Without these panes, and without the tabs and workspaces that held nothing else. */
+fun HerdrSnapshot.without(gone: Set<String>): HerdrSnapshot {
+    if (gone.isEmpty() || panes.none { it.id in gone }) return this
+    val touched = panes.filter { it.id in gone }.map { it.tabID }.toSet()
+    val kept = panes.filter { it.id !in gone }
+    val emptied = touched - kept.map { it.tabID }.toSet()
+    if (emptied.isEmpty()) return copy(panes = kept)
+    val lost = tabs.filter { it.id in emptied }.groupingBy { it.workspaceID }.eachCount()
+    val keptTabs = tabs.filter { it.id !in emptied }
+    val held = keptTabs.map { it.workspaceID }.toSet()
+    val keptSpaces = workspaces.mapNotNull { w ->
+        val n = lost[w.id] ?: return@mapNotNull w
+        if (w.id !in held) null else w.copy(tabCount = maxOf(0, w.tabCount - n))
+    }
+    return copy(workspaces = keptSpaces, tabs = keptTabs, panes = kept)
+}
+
 /**
  * The agents of the computers the list shows, read as one: each read is the
  * computers' own, merged; each action goes to the computer the tab or pane is
@@ -76,8 +93,39 @@ class AgentFleet(val members: List<Member>) {
         val scope: String?,
     )
 
+    /**
+     * Panes another listed computer serves as its own, by the ids the list
+     * knows (X: @Orz_C). Computers whose Herdr Cores are connected to each
+     * other (`hc machine add`) each list every terminal of the mesh, so a
+     * phone paired with several showed one agent once per computer, under
+     * different titles. A terminal is the same one where its core's id and
+     * its address there agree (electron/herdr/core-ids.ts), never by its
+     * title; the copy its own computer serves stays, and another computer's
+     * copy shows while its own one isn't answering. As AgentFleet.swift.
+     */
+    val mirrored: Set<String> = run {
+        if (members.size < 2) return@run emptySet()
+        val own = HashMap<String, String>()
+        for (m in members) {
+            if (!(m.model.connected && m.model.live && m.model.herdrOnline)) continue
+            for (p in m.model.snapshot.panes) {
+                val k = p.meshKey ?: continue
+                if (k.second) own[k.first] = m.id
+            }
+        }
+        if (own.isEmpty()) return@run emptySet()
+        buildSet {
+            for (m in members) for (p in m.model.snapshot.panes) {
+                val k = p.meshKey ?: continue
+                if (k.second) continue
+                val owner = own[k.first] ?: continue
+                if (owner != m.id) add(HerdrScope.scoped(p.id, m.scope))
+            }
+        }
+    }
+
     /** Every listed computer's workspaces, tabs and panes, in the members' order. */
-    val snapshot: HerdrSnapshot = mergedSnapshot(members.map { it.scope to it.model.snapshot })
+    val snapshot: HerdrSnapshot = mergedSnapshot(members.map { it.scope to it.model.snapshot }).without(mirrored)
 
     /** More than one computer listed: each row says whose it is. */
     val many: Boolean get() = members.size > 1
@@ -110,10 +158,11 @@ class AgentFleet(val members: List<Member>) {
 
     val needsYou: List<HerdrPane>
         // Stable: each computer's own order within an urgency.
-        get() = members.flatMap { m -> m.model.needsYou.map { it.scoped(m.scope) } }.sortedBy { it.urgency }
+        get() = members.flatMap { m -> m.model.needsYou.map { it.scoped(m.scope) } }.filter { it.id !in mirrored }.sortedBy { it.urgency }
 
     val doneUnread: List<HerdrPane>
         get() = members.flatMap { m -> m.model.doneUnread.map { it.scoped(m.scope) } }
+            .filter { it.id !in mirrored }
             .sortedByDescending { it.lastActive ?: java.time.Instant.MIN }
 
     val handled: Set<String>

@@ -136,6 +136,12 @@ struct HerdrPane: Identifiable, Hashable, Sendable {
     /// Asleep: the Mac quit its idle agent and kept the tab (herdr/sleep.ts);
     /// the first message wakes it on the same session.
     var sleeping = false
+    /// The Herdr Core terminal it shows: `t7`, or `box/t7` for one on the
+    /// machine this computer's hc calls box.
+    var terminalID: String?
+    /// The Herdr Core that terminal lives on, by its permanent id
+    /// (electron/herdr/core-ids.ts). An older Mac doesn't say.
+    var machineID: String?
 
     init?(_ j: JSONValue) {
         guard let id = j["pane_id"]?.string, let ws = j["workspace_id"]?.string, let tab = j["tab_id"]?.string else { return nil }
@@ -155,6 +161,17 @@ struct HerdrPane: Identifiable, Hashable, Sendable {
         exitedAt = j["agent_exited"]?["at"]?.double
         lastActive = j["last_active"]?.double.map { Date(timeIntervalSince1970: $0 / 1000) }
         sleeping = j["sleeping"]?.bool ?? false
+        terminalID = j["terminal_id"]?.string
+        machineID = j["machine_id"]?.string
+    }
+
+    /// The terminal as one key across computers (its core and its address
+    /// there), and whether it lives on the computer listing it; nil where
+    /// the Mac doesn't say.
+    var meshKey: (key: String, own: Bool)? {
+        guard let machineID, !machineID.isEmpty, let terminalID, !terminalID.isEmpty else { return nil }
+        guard let slash = terminalID.firstIndex(of: "/") else { return ("\(machineID)|\(terminalID)", true) }
+        return ("\(machineID)|\(terminalID[terminalID.index(after: slash)...])", false)
     }
 
     /// Its agent quit mid-turn and nothing runs there now: someone should look.

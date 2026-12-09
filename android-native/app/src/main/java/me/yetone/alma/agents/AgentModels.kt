@@ -127,7 +127,24 @@ data class HerdrPane(
     /** Asleep: the Mac quit its idle agent and kept the tab (herdr/sleep.ts);
      *  the first message wakes it on the same session. */
     val sleeping: Boolean = false,
+    /** The Herdr Core terminal it shows: `t7`, or `box/t7` for one on the
+     *  machine this computer's hc calls box. */
+    val terminalID: String? = null,
+    /** The Herdr Core that terminal lives on, by its permanent id
+     *  (electron/herdr/core-ids.ts). An older Mac doesn't say. */
+    val machineID: String? = null,
 ) {
+    /** The terminal as one key across computers (its core and its address
+     *  there), and whether it lives on the computer listing it; null where
+     *  the Mac doesn't say. */
+    val meshKey: Pair<String, Boolean>?
+        get() {
+            val m = machineID?.takeIf { it.isNotEmpty() } ?: return null
+            val t = terminalID?.takeIf { it.isNotEmpty() } ?: return null
+            val slash = t.indexOf('/')
+            return if (slash < 0) "$m|$t" to true else "$m|${t.substring(slash + 1)}" to false
+        }
+
     /** Its agent quit mid-turn and nothing runs there now: someone should look. */
     val exited: Boolean get() = agent == null && exitedAgent != null
 
@@ -218,6 +235,8 @@ data class HerdrPane(
                 exitedAt = j["agent_exited"]?.get("at")?.double,
                 lastActive = j["last_active"]?.double?.let { java.time.Instant.ofEpochMilli(it.toLong()) },
                 sleeping = j["sleeping"]?.bool == true,
+                terminalID = j["terminal_id"]?.string,
+                machineID = j["machine_id"]?.string,
             )
         }
     }

@@ -21,6 +21,7 @@ import { HerdrCoreClient, herdrCoreSocketCandidates, type HerdrCoreHold } from '
 import { ParkedHolds, ViewHold, type TakenHold } from './hold-park';
 import { fromCoreId, isCoreId } from './core-snapshot';
 import { machineOf } from './core-machine';
+import { HerdrCoreIds } from './core-ids';
 import { agyTurn, claudeTurn, piTurn, piTurnRuns, tailLines, transcriptBusy, waitsOnPerson, type Turn } from './core-status';
 import { SUBMIT_SETTLE_MS, ensureSubmitted } from './submit';
 import { HerdrCoreSource, isCoreCall } from './core-source';
@@ -521,6 +522,8 @@ export class HerdrService {
     readonly client: HerdrClient;
     /** herdr-core, which the new Herdr.app runs on; its IDs start with `hc:`. */
     readonly core: HerdrCoreSource | null;
+    /** The core each terminal lives on, sent as its pane's `machine_id` (core-ids.ts). */
+    private readonly coreIds: HerdrCoreIds | null;
     readonly hub: HerdrHub;
     /** Installing and starting Herdr Core; null under a test's named herdr session. */
     readonly setup: HerdrCoreSetup | null;
@@ -669,6 +672,8 @@ export class HerdrService {
               });
         if (!session) readLoginShellEnv();
         this.hub = new HerdrHub(this.client, this.core);
+        const core = this.core;
+        this.coreIds = core ? new HerdrCoreIds((method, params, ms) => core.client.call(method, params, ms), () => this.hub.redecorate()) : null;
         this.setup = session ? null : new HerdrCoreSetup({
                   onChange: () => {
                       this.hub.announce();
@@ -809,9 +814,14 @@ export class HerdrService {
             const ompName = pane.agent === 'omp' ? ompTitle(raw.terminal_title_stripped, raw.foreground_cwd || raw.cwd) : null;
             const title = this.paneTurns.get(id, agy ?? (pane as unknown as PaneSession).agent_session?.value);
             const active = this.lastActiveMinute(id);
-            if (!title && !asks && !runs && !agyIdle && !heldSession && !kind && !agy && !omp && !oc && !grok && ompName === null && !zz.overlay && active === undefined) return undefined;
+            // The core the terminal lives on: a phone paired with several
+            // computers of one hc mesh lists it once (core-ids.ts, X: @Orz_C).
+            const machineId = isCoreId(id) ? (this.coreIds?.of(fromCoreId(id)) ?? null) : null;
+            if (!title && !asks && !runs && !agyIdle && !heldSession && !kind && !agy && !omp && !oc && !grok && ompName === null && !zz.overlay && active === undefined && !machineId)
+                return undefined;
             return {
                 ...(zz.overlay ?? {}),
+                ...(machineId ? { machine_id: machineId } : {}),
                 ...(heldSession ? { agent_session: heldSession } : {}),
                 ...(active !== undefined ? { last_active: active } : {}),
                 ...(ompName !== null && ompName !== raw.terminal_title_stripped ? { terminal_title_stripped: ompName } : {}),

@@ -2030,8 +2030,15 @@ final class AgentChatModel {
 /// The notifications herdr agents put on the phone, one thread per pane.
 #if DEBUG
 extension AgentsModel {
-    /// Design mockups: last time's list, before the Mac answers.
-    func devShow(_ raw: JSONValue) { snapshot = HerdrSnapshot(raw) }
+    /// Design mockups: last time's list, before the Mac answers; `live`,
+    /// as if the Mac had just sent it.
+    func devShow(_ raw: JSONValue, live: Bool = false) {
+        snapshot = HerdrSnapshot(raw)
+        if live {
+            self.live = true
+            connected = true
+        }
+    }
 }
 #endif
 
