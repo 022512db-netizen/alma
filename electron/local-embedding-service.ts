@@ -207,8 +207,12 @@ class InProcessBackend implements EmbeddingBackend {
         // Dynamic import to avoid loading the heavy library at app startup
         const { pipeline, env } = await import('@huggingface/transformers');
         env.cacheDir = cacheDir;
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const extractor = await pipeline('feature-extraction', hfId, { progress_callback: (info: any) => onProgress(info ?? {}) });
+        const extractor = await pipeline('feature-extraction', hfId, {
+            // The 8-bit weights the list's sizes are for, as the worker loads (embedding.worker.ts).
+            dtype: 'q8',
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            progress_callback: (info: any) => onProgress(info ?? {}),
+        });
         this.extractors.set(hfId, extractor);
     }
 

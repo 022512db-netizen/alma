@@ -8,6 +8,8 @@
  * five minutes after every launch. The pipelines live here instead;
  * local-embedding-service.ts talks to this worker through messages.
  */
+import v8 from 'node:v8';
+import vm from 'node:vm';
 import { parentPort } from 'node:worker_threads';
 import { Agent, setGlobalDispatcher } from 'undici';
 import type { WorkerNetwork } from '../network';
@@ -22,11 +24,43 @@ if (!parentPort) {
     throw new Error('embedding.worker must be run as a worker_thread');
 }
 
+/**
+ * The 8-bit weights (onnx/model_quantized.onnx), the size the model list
+ * shows. Without a dtype, transformers.js on CPU loads fp32: a 470 MB
+ * model.onnx for a model listed at ~118 MB (Discord: tangcuyu). Kept in
+ * step with local-embedding-service.ts.
+ */
+const EMBEDDING_DTYPE = 'q8';
+
 /** Error prefix local-embedding-service.ts recognizes to fall back to loading on the main thread. */
 const MODULE_LOAD_FAILED = 'EMBEDDING_MODULE_LOAD_FAILED';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const extractors = new Map<string, any>();
+
+/**
+ * On Linux the worker outlives its models (local-embedding-service.ts's
+ * idle() keeps it for sharp's libvips), and an unloaded model's tokenizer
+ * and buffers sat in its heap until some later GC: ~170 MiB of heap and
+ * ~450 MiB external memory a GC gave back at once (Discord: tangcuyu). The
+ * last unload collects them right away.
+ */
+let gc: (() => void) | null | undefined;
+function collectGarbage(): void {
+    if (gc === undefined) {
+        try {
+            v8.setFlagsFromString('--expose-gc');
+            gc = vm.runInNewContext('gc') as () => void;
+        } catch {
+            gc = null;
+        }
+    }
+    try {
+        gc?.();
+    } catch {
+        // best effort
+    }
+}
 const port = parentPort;
 
 /**
@@ -55,6 +89,7 @@ async function handle(req: WorkerRequest): Promise<{ value: unknown; transfer?: 
             });
             env.cacheDir = req.cacheDir;
             const extractor = await pipeline('feature-extraction', req.hfId, {
+                dtype: EMBEDDING_DTYPE,
                 // eslint-disable-next-line @typescript-eslint/no-explicit-any
                 progress_callback: (info: any) => {
                     port.postMessage({
@@ -80,6 +115,7 @@ async function handle(req: WorkerRequest): Promise<{ value: unknown; transfer?: 
             // Release the ONNX session deterministically instead of leaving
             // native memory to GC finalization.
             await extractor?.dispose?.();
+            if (extractors.size === 0) collectGarbage();
             return { value: null };
         }
     }
