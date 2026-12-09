@@ -503,7 +503,7 @@ func TestG199Orientation(t *testing.T) {
 			t.Fatal(c, got)
 		}
 	}
-	if !Owns(liveUDID) || Owns("android:Pixel_8") || Owns("x") {
+	if !Owns(liveUDID) || !Owns("android:Pixel_8") || Owns("x") {
 		t.Fatal("Owns")
 	}
 	if !hasTurn([]any{fallbackIce()[0], func() any { o := jsonx.NewObject(); o.Set("urls", "turn:x"); return o }()}) || hasTurn(fallbackIce()) {

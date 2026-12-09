@@ -1123,8 +1123,8 @@ func New(cfg Config) *Server {
 	s.Providers.RegisterImage(r)                // B32
 	s.Providers.RegisterProxyTest(r)            // B58
 	worktrunk.Register(r, &worktrunk.Runtime{}) // B59
-	// B60; B96: Android emulators, Node's boot map through the bridge
-	simulators.Register(r, s.Bridge.AndroidBoot)
+	// B60; B96: Android emulators, Node's boot map through the bridge (G200: Go's own once the live view is Go's)
+	simulators.Register(r, s.androidBoot)
 	// B61
 	(&whisper.Service{DataDir: s.cfg.DataDir, Idle: func() bool { return s.idleFor("WHISPER") }, Fetch: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}}).Register(r)
 	s.Refs = &refs.Service{DB: s.DB, Bridge: s.Bridge, DataDir: s.cfg.DataDir, CronDir: func() string {

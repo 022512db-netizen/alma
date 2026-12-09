@@ -24913,3 +24913,29 @@ map. ALMA_NODE_SIMULATOR_LIVE=1 leaves every simulator socket to Node.
   (iabhost OnClosePhones).
 
 Next: the Android emulator driver, then /ws/screen.
+
+## G200
+
+An Android emulator's live screen (/ws/simulator/android:<avd>,
+android-emulator.ts createAndroidDriver) in Go, as internal/simulators
+liveandroid.go. Every simulator socket is Go's now.
+ALMA_NODE_ANDROID_LIVE=1 leaves the Android ones to Node (with Node's
+boot map), and ALMA_NODE_SIMULATOR_LIVE=1 still leaves every one.
+
+- Frames come from the EmulatorController's streamScreenshot (RGBA8888,
+  1400 px edge) over the same plain HTTP/2 gRPC as the boot. Protobuf is
+  hand-written for the few messages used. The newest raw frame wins, and
+  it is JPEG-encoded off the stream at the socket's quality, 60 fps at
+  most. A size change sends the viewport in dp. A stream that ends is
+  asked for again after 1 s, or reports gone once the emulator's pid has
+  died. 16/7 (Android Studio's emulator) gives Node's message.
+- Touches, USB key events (AVDs with a hardware keyboard), rotation
+  (setPhysicalModel, with the getScreenshot catch-up for screens that
+  don't turn) and the clipboard go through gRPC, one call after another.
+  Buttons, keys without a keyboard (keycombination on API 33+) and the
+  paste key go to one open `adb shell`. Appearance is `cmd uimode night`.
+- Boots: the boot route joins Go's own boot-in-progress map (OwnBoot,
+  bootShared) once the live view is Go's, so a socket and the button
+  share one boot.
+
+Next: /ws/screen.

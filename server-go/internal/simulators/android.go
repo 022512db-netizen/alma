@@ -58,6 +58,7 @@ type running struct {
 	avd      string
 	grpcPort string // Number(grpc.port), as a JS string
 	token    string
+	serial   int // Number(port.serial) || 0: adb's emulator-<serial>
 }
 
 // runningEmulators is runningEmulators(): every live pid_<pid>.ini with an
@@ -81,7 +82,9 @@ func runningEmulators() []running {
 				continue
 			}
 			pid, _ := strconv.Atoi(m[1])
-			out = append(out, running{pid: pid, avd: ini["avd.name"], grpcPort: jsonx.FormatNumber(port), token: ini["grpc.token"]})
+			sp, hasSP := ini["port.serial"]
+			serial := int(numberOr(sp, hasSP, 0))
+			out = append(out, running{pid: pid, avd: ini["avd.name"], grpcPort: jsonx.FormatNumber(port), token: ini["grpc.token"], serial: serial})
 		}
 	}
 	return out
@@ -343,35 +346,36 @@ func spawnEmulator(root, name string) (exited func() string, err error) {
 	return func() string { mu.Lock(); defer mu.Unlock(); return why }, nil
 }
 
-// bootAndroid is bootAndroidEmulator(name) once Node's booting map is Go's.
-func bootAndroid(ctx context.Context, name string) error {
+// bootAndroid is bootAndroidEmulator(name) without the booting map
+// (bootShared adds it).
+func bootAndroid(ctx context.Context, name string) (*running, error) {
 	root := sdkRoot()
 	if root == "" {
-		return errors.New("No Android SDK with an emulator on this computer")
+		return nil, errors.New("No Android SDK with an emulator on this computer")
 	}
 	if !avdExists(name) {
-		return errors.New("No Android Virtual Device named " + name)
+		return nil, errors.New("No Android Virtual Device named " + name)
 	}
 	r := runningAvd(name)
 	exited := func() string { return "" }
 	if r == nil {
 		var err error
 		if exited, err = spawnEmulator(root, name); err != nil {
-			return err
+			return nil, err
 		}
 		if err := waitFor(ctx, "the emulator to start", discoveryTimeout, func() bool {
 			r = runningAvd(name)
 			return r != nil
 		}, exited); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	c, err := connect(root, r)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	pid := strconv.Itoa(r.pid)
-	return waitFor(ctx, "Android to boot", bootTimeoutAndroid, func() bool {
+	return r, waitFor(ctx, "Android to boot", bootTimeoutAndroid, func() bool {
 		msg, err := c.call(ctx, "getStatus", nil, grpcDeadline)
 		if err != nil {
 			return false
@@ -434,7 +438,7 @@ func actAndroid(ctx context.Context, bridge BootBridge, name, action string) (bo
 		return true, nil
 	}
 	token, _ := j.Val("token").(string)
-	bootErr := bootAndroid(ctx, name)
+	_, bootErr := bootAndroid(ctx, name)
 	rel := jsonx.NewObject()
 	rel.Set("name", name)
 	rel.Set("token", token)
@@ -446,4 +450,68 @@ func actAndroid(ctx context.Context, bridge BootBridge, name, action string) (bo
 	// A release that fails leaves the entry to its own timeout.
 	bridge(context.WithoutCancel(ctx), "release", rel)
 	return true, bootErr
+}
+
+// booting is android-emulator.ts's booting map once it is Go's (the live
+// view is Go's too): one boot per AVD, joined by whoever asks meanwhile.
+var (
+	bootingMu sync.Mutex
+	booting   = map[string]*bootRun{}
+)
+
+type bootRun struct {
+	done chan struct{}
+	r    *running
+	err  error
+}
+
+func isBooting(name string) bool {
+	bootingMu.Lock()
+	defer bootingMu.Unlock()
+	return booting[name] != nil
+}
+
+// bootShared is bootAndroidEmulator(name): the boot runs on its own, so a
+// caller that stops waiting leaves it to the others (tests swap it).
+var bootShared = func(ctx context.Context, name string) (*running, error) {
+	bootingMu.Lock()
+	b := booting[name]
+	if b == nil {
+		b = &bootRun{done: make(chan struct{})}
+		booting[name] = b
+		go func() {
+			r, err := bootAndroid(context.Background(), name)
+			bootingMu.Lock()
+			b.r, b.err = r, err
+			delete(booting, name)
+			bootingMu.Unlock()
+			close(b.done)
+		}()
+	}
+	bootingMu.Unlock()
+	select {
+	case <-b.done:
+		if b.err != nil {
+			return nil, b.err
+		}
+		return b.r, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+// OwnBoot is the BootBridge once the live view is Go's: "join" runs (or
+// joins) Go's own boot and answers as a joined one; "release" has nothing
+// to settle.
+func OwnBoot(ctx context.Context, op string, args *jsonx.Object) (*jsonx.Object, error) {
+	out := jsonx.NewObject()
+	if op != "join" {
+		return out, nil
+	}
+	name, _ := args.Val("name").(string)
+	out.Set("joined", true)
+	if _, err := bootShared(ctx, name); err != nil {
+		out.Set("error", err.Error())
+	}
+	return out, nil
 }

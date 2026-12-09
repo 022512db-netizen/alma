@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"log"
 	"net/http"
 	"os"
@@ -8,14 +9,17 @@ import (
 	"strings"
 
 	"github.com/yetone/alma/server-go/internal/iabhost"
+	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/simulators"
 	"github.com/yetone/alma/server-go/internal/terminal"
 )
 
 // G199: the phone's Simulator screen (/ws/simulator/<udid>) for an iOS
 // simulator on Go, its video through the native app's WebRTC bridge the
-// host socket already carries (iabhost rtc.go). Android emulators stay
-// Node's; ALMA_NODE_SIMULATOR_LIVE=1 leaves every one to Node.
+// host socket already carries (iabhost rtc.go). G200: an Android
+// emulator's too, with the boot-in-progress map Go's own then.
+// ALMA_NODE_SIMULATOR_LIVE=1 leaves every one to Node,
+// ALMA_NODE_ANDROID_LIVE=1 the Android ones.
 
 func (s *Server) startSimulatorLive() {
 	if s.Iab == nil || os.Getenv("ALMA_NODE_SIMULATOR_LIVE") == "1" {
@@ -28,6 +32,20 @@ func (s *Server) startSimulatorLive() {
 	}
 	// A paired phone removed: its Simulator screen closes too.
 	s.Iab.OnClosePhones(s.SimLive.ClosePhones)
+}
+
+// goAndroidLive: Go serves Android emulators' live screens.
+func (s *Server) goAndroidLive() bool {
+	return s.SimLive != nil && os.Getenv("ALMA_NODE_ANDROID_LIVE") != "1"
+}
+
+// androidBoot is the boot route's BootBridge: Node's booting map while the
+// live view is Node's, Go's own once it is Go's.
+func (s *Server) androidBoot(ctx context.Context, op string, args *jsonx.Object) (*jsonx.Object, error) {
+	if s.goAndroidLive() {
+		return simulators.OwnBoot(ctx, op, args)
+	}
+	return s.Bridge.AndroidBoot(ctx, op, args)
 }
 
 // simRTC is the hub's bridge as simulators.RTC.
@@ -80,7 +98,7 @@ func (s *Server) simulatorSocket(w http.ResponseWriter, r *http.Request) bool {
 		return false
 	}
 	id, ok := iabhost.DecodeComponent(rest)
-	if !ok || !simulators.Owns(id) {
+	if !ok || !simulators.Owns(id) || (simulators.IsAndroid(id) && !s.goAndroidLive()) {
 		return false
 	}
 	phone := isPhoneRequest(r.Header)

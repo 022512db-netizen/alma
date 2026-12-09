@@ -103,11 +103,14 @@ func (l *Live) after(d time.Duration, fn func()) func() {
 	return func() { t.Stop() }
 }
 
-// Owns reports a socket Go serves: an iOS simulator's (path already
-// decoded).
+// Owns reports a socket Go serves: an iOS simulator's or an Android
+// emulator's (path already decoded).
 func Owns(id string) bool {
-	return simulatorID.MatchString(id) && !strings.HasPrefix(id, "android:")
+	return simulatorID.MatchString(id)
 }
+
+// IsAndroid reports an Android emulator's id.
+func IsAndroid(id string) bool { return strings.HasPrefix(id, "android:") }
 
 // ServeHTTP is the upgrade and attachSimulatorLiveSocket.
 func (l *Live) ServeHTTP(w http.ResponseWriter, r *http.Request, id string, revoked, phone bool) {
@@ -193,7 +196,11 @@ type socket struct {
 
 func (l *Live) attach(c *client, id string) *socket {
 	s := &socket{l: l, c: c, id: id}
-	s.driver = newIOSDriver(id, l, s)
+	if IsAndroid(id) {
+		s.driver = newAndroidDriver(id, l, s)
+	} else {
+		s.driver = newIOSDriver(id, l, s)
+	}
 	s.driver.open(jpegQuality)
 	return s
 }
