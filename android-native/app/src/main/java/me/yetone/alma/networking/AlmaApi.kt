@@ -411,6 +411,24 @@ class AlmaApi(val backend: Backend, val scope: String? = null, disk: DiskCache? 
     suspend fun setReaction(messageId: String, emoji: String, add: Boolean): ChatMessage? =
         ChatMessage.from(check(backend.post("/api/messages/$messageId/reactions", JsonValue.of("emoji" to emoji, "op" to if (add) "add" else "remove"))).json)
 
+    suspend fun skills(): List<SkillInfo> =
+        check(backend.get("/api/skills")).json?.get("skills")?.array.orEmpty().mapNotNull { SkillInfo.from(it) }
+
+    suspend fun setSkill(id: String, enabled: Boolean) {
+        check(backend.put("/api/skills/" + java.net.URLEncoder.encode(id, "UTF-8").replace("+", "%20"), JsonValue.of("enabled" to enabled)))
+    }
+
+    suspend fun skillExtractionPrefs(): SkillExtractionPrefs = SkillExtractionPrefs.from(check(backend.get("/api/settings")).json)
+
+    suspend fun setSkillExtraction(key: String, on: Boolean) {
+        check(backend.put("/api/settings", JsonValue.of("skillExtraction" to JsonValue.of(key to on))))
+    }
+
+    /** Create (accept) or dismiss the skill suggested under message id. */
+    suspend fun answerSkillSuggestion(messageId: String, accept: Boolean) {
+        check(backend.post("/api/skill-suggestions/$messageId", JsonValue.of("accept" to accept)))
+    }
+
     suspend fun subagentMessages(threadId: String): List<Pair<String, ChatMessage>> =
         check(backend.get("/api/threads/$threadId/subagent-messages")).json?.array.orEmpty().mapNotNull { row ->
             val call = row["parentToolCallId"]?.string ?: return@mapNotNull null
@@ -639,6 +657,26 @@ data class FolderListing(val path: String, val parent: String?, val home: String
                 truncated = json.get("truncated")?.bool ?: false,
                 drives = json.get("drives")?.bool ?: false,
             )
+        }
+    }
+}
+
+/** One of the computer's skills (GET /api/skills), for Settings → Skills. */
+data class SkillInfo(val id: String, val name: String, val description: String, val enabled: Boolean) {
+    companion object {
+        fun from(j: JsonValue): SkillInfo? {
+            val id = j["id"]?.string?.ifEmpty { null } ?: return null
+            return SkillInfo(id, j["name"]?.string ?: id, j["description"]?.string.orEmpty(), j["enabled"]?.bool ?: true)
+        }
+    }
+}
+
+/** settings.skillExtraction: on by default; saving without asking only when set. */
+data class SkillExtractionPrefs(val enabled: Boolean = true, val autoSave: Boolean = false) {
+    companion object {
+        fun from(settings: JsonValue?): SkillExtractionPrefs {
+            val s = settings?.get("skillExtraction")
+            return SkillExtractionPrefs(s?.get("enabled")?.bool ?: true, s?.get("autoSave")?.bool == true)
         }
     }
 }

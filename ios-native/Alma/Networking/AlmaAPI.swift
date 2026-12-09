@@ -452,6 +452,11 @@ final class AlmaAPI: Sendable {
         return r.json.flatMap(ChatMessage.init)
     }
 
+    /// Create (accept) or dismiss the skill suggested under message id.
+    func answerSkillSuggestion(messageId: String, accept: Bool) async throws {
+        _ = try check(await backend.post("/api/skill-suggestions/\(messageId)", json: ["accept": .bool(accept)]))
+    }
+
     /// The transcripts of a thread's subagents, one message per agent, keyed
     /// to the Task call that started it (`parentToolCallId`).
     func subagentMessages(threadId: String) async throws -> [(toolCallId: String, message: ChatMessage)] {

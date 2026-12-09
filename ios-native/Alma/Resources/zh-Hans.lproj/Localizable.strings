@@ -1889,3 +1889,16 @@
 "Notification frequency" = "通知频率";
 "Immediately" = "立即";
 "Every %lld minutes" = "每 %lld 分钟";
+"Suggested Skill" = "建议提取技能";
+"Skill Extracted" = "技能已提取";
+"Update Skill" = "更新技能";
+"Create Skill" = "创建技能";
+"Hide" = "收起";
+"Preview" = "预览";
+"No tool model is set, so this conversation wasn't checked for a reusable skill. Set one on the computer in Settings → General → Tool Model." = "没有设置工具模型，没法分析这段对话能不能提取成技能。在电脑端 设置 → 通用 → 工具模型 里设置。";
+"No skills yet" = "还没有技能";
+"Save without asking" = "直接保存，不再询问";
+"Learn skills from chats" = "从对话中提取技能";
+"After a chat with many tool calls, Alma saves what it learned as a skill." = "一段调用了很多工具的对话结束后，Alma 会把学到的做法直接存成技能。";
+"After a chat with many tool calls, Alma suggests a skill under the reply for you to create or dismiss." = "一段调用了很多工具的对话结束后，Alma 会在回复下面建议一个技能，由你决定创建还是忽略。";
+"Open in Safari" = "在 Safari 中打开";

@@ -1159,6 +1159,25 @@ final class ThreadModel {
         }
     }
 
+    /// Create (accept) or dismiss the skill suggested under a reply. The
+    /// Mac rewrites the message's extractedSkill and sends the row to every
+    /// client as message_updated; until then the answer shows here too.
+    /// The error's text, or nil once it is done.
+    func answerSkillSuggestion(_ messageId: String, accept: Bool) async -> String? {
+        guard let api = self.api else { return RelayError.notConnected.localizedDescription }
+        do {
+            try await api.answerSkillSuggestion(messageId: messageId, accept: accept)
+        } catch {
+            return error.localizedDescription
+        }
+        if let i = messages.firstIndex(where: { $0.id == messageId }),
+           var skill = messages[i].metadata.raw["extractedSkill"]?.object {
+            if accept { skill["suggested"] = .bool(false) } else { skill["dismissed"] = .bool(true) }
+            messages[i].metadata.merge(.object(["extractedSkill": .object(skill)]))
+        }
+        return nil
+    }
+
     private func setReactions(_ list: [MessageReaction], on messageId: String) {
         guard let i = messages.firstIndex(where: { $0.id == messageId }) else { return }
         messages[i].metadata.merge(.object(["reactions": .array(list.map(\.json))]))

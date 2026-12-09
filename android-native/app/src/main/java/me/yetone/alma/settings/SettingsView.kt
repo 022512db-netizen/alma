@@ -70,6 +70,7 @@ private object SettingsPage {
     const val LOG = "connection.log"
     const val VOICE = "voice.input"
     const val PHRASES = "quick.phrases"
+    const val SKILLS = "skills"
 }
 
 
@@ -123,6 +124,7 @@ fun SettingsView(app: AppModel, onDismiss: () -> Unit) {
                         SettingsPage.LOG -> ConnectionLogView(app)
                         SettingsPage.VOICE -> VoiceInputSettings()
                         SettingsPage.PHRASES -> QuickPhrasesEditor()
+                        SettingsPage.SKILLS -> SkillsSettings(app)
                     }
                 },
             )
@@ -303,7 +305,8 @@ private fun SettingsRoot(
             }
 
             IosSection {
-                Labeled("Quick Phrases", "", separator = false, disclosure = true) { push(SettingsPage.PHRASES) }
+                Labeled("Quick Phrases", "", disclosure = true) { push(SettingsPage.PHRASES) }
+                Labeled("Skills", "", separator = false, disclosure = true) { push(SettingsPage.SKILLS) }
             }
 
             IosSection(header = "Appearance") {
@@ -865,6 +868,93 @@ object LaunchPage {
     const val LAST_AGENT_KEY = "launch.lastAgentPage"
     /** The launch page is opened once a run, not each time the list returns. */
     var launched = false
+}
+
+/** Settings → Skills: the computer's skills and whether Alma draws new ones
+ *  from finished chats (iOS: SkillsSettings; Discord: Taichi94). */
+@Composable
+private fun SkillsSettings(app: AppModel) {
+    var skills by remember { mutableStateOf<List<me.yetone.alma.networking.SkillInfo>?>(null) }
+    var prefs by remember { mutableStateOf<me.yetone.alma.networking.SkillExtractionPrefs?>(null) }
+    var failure by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) {
+        val api = app.api ?: run { failure = "Not connected"; return@LaunchedEffect }
+        try {
+            coroutineScope {
+                val p = async { api.skillExtractionPrefs() }
+                val s = async { api.skills() }
+                prefs = p.await()
+                skills = s.await()
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            failure = e.message ?: "Failed"
+        }
+    }
+    fun setPref(key: String, on: Boolean, next: me.yetone.alma.networking.SkillExtractionPrefs) {
+        val api = app.api ?: return
+        val before = prefs
+        prefs = next
+        app.scope.launch {
+            try { api.setSkillExtraction(key, on) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Throwable) {
+                prefs = before
+                failure = e.message ?: "Failed"
+            }
+        }
+    }
+    fun setEnabled(id: String, on: Boolean) {
+        val api = app.api ?: return
+        skills = skills?.map { if (it.id == id) it.copy(enabled = on) else it }
+        app.scope.launch {
+            try { api.setSkill(id, on) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Throwable) {
+                skills = skills?.map { if (it.id == id) it.copy(enabled = !on) else it }
+                failure = e.message ?: "Failed"
+            }
+        }
+    }
+    SettingsPageScaffold("Skills") {
+        prefs?.let { p ->
+            IosSection(
+                footer = if (p.autoSave) "After a chat with many tool calls, Alma saves what it learned as a skill."
+                else "After a chat with many tool calls, Alma suggests a skill under the reply for you to create or dismiss.",
+            ) {
+                IosRow(separator = p.enabled, contentPadding = SettingsGrid.controlRowPadding) {
+                    T("Learn skills from chats", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
+                    IosToggle(p.enabled, { setPref("enabled", it, p.copy(enabled = it)) })
+                }
+                if (p.enabled) {
+                    IosRow(separator = false, contentPadding = SettingsGrid.controlRowPadding) {
+                        T("Save without asking", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
+                        IosToggle(p.autoSave, { setPref("autoSave", it, p.copy(autoSave = it)) })
+                    }
+                }
+            }
+        }
+        val list = skills
+        if (list != null) {
+            IosSection(header = "Skills") {
+                if (list.isEmpty()) {
+                    IosRow(separator = false) { T("No skills yet", IosFont.body, Sys.secondaryLabel) }
+                }
+                list.forEachIndexed { i, s ->
+                    IosRow(separator = i < list.size - 1, contentPadding = SettingsGrid.controlRowPadding) {
+                        Column(Modifier.weight(1f)) {
+                            T(s.name, IosFont.body, Theme.Text.primary, maxLines = 1)
+                            if (s.description.isNotEmpty()) T(s.description, IosFont.footnote, Sys.secondaryLabel, maxLines = 2)
+                        }
+                        Spacer(Modifier.width(SettingsGrid.accessoryGapX))
+                        IosToggle(s.enabled, { setEnabled(s.id, it) })
+                    }
+                }
+            }
+        } else if (failure == null) {
+            Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { Spinner() }
+        }
+        failure?.let { f ->
+            IosSection { IosRow(separator = false) { T(f, IosFont.body, Theme.Text.destructive) } }
+        }
+    }
 }
 
 /** Settings → Quick Phrases: the list the hold on Send offers (iOS: QuickPhrasesEditor). */

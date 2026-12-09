@@ -1165,6 +1165,7 @@ private fun AssistantRow(message: ChatMessage, streaming: Boolean, generating: B
                 PersonalNoticeBar(notice)
             }
             if (!streaming) EndResourceCards(message.endResources, if (personal) Modifier.padding(start = 4.dp) else Modifier)
+            if (!streaming) SkillExtractionCard(message, if (personal) Modifier.padding(start = 4.dp) else Modifier)
             if (!streaming) ReactionChips(message)
             // When she replied, under the reply, as the desktop shows it at
             // the end of the message's toolbar. A routine's reply carries its

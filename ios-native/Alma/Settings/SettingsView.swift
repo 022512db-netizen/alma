@@ -309,6 +309,7 @@ struct SettingsView: View {
                                 .tint(.green)
                         }
                         NavigationLink("Quick Phrases") { QuickPhrasesEditor() }
+                        NavigationLink("Skills") { SkillsSettings() }
                         Toggle(isOn: $screenNaturalScroll) {
                             Text("Natural scrolling")
                             Text("Remote screen in mouse mode")

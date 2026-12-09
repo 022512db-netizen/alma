@@ -1077,6 +1077,27 @@ class ThreadModel private constructor(
         }
     }
 
+    /** Create (accept) or dismiss the skill suggested under a reply. The Mac
+     *  rewrites the message's extractedSkill and sends every client the row
+     *  as message_updated; until then the answer shows here too. The
+     *  error's text, or null once it is done. */
+    suspend fun answerSkillSuggestion(messageId: String, accept: Boolean): String? {
+        val api = liveApi ?: return "Not connected"
+        try {
+            api.answerSkillSuggestion(messageId, accept)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            return e.message ?: "Failed"
+        }
+        messages = messages.map { m ->
+            val skill = m.metadata.raw["extractedSkill"]?.obj
+            if (m.id != messageId || skill == null) m
+            else m.copy(metadata = m.metadata.merge(JsonValue.of("extractedSkill" to JsonValue.Obj(skill + if (accept) ("suggested" to JsonValue.Bool(false)) else ("dismissed" to JsonValue.Bool(true))))))
+        }
+        return null
+    }
+
     private fun setReactions(list: List<MessageReaction>, messageId: String) {
         messages = messages.map {
             if (it.id == messageId) it.copy(metadata = it.metadata.merge(JsonValue.of("reactions" to JsonValue.Arr(list.map { r -> r.json })))) else it

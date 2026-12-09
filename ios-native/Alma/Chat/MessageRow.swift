@@ -941,6 +941,8 @@ private struct AssistantRow: View {
             if !streaming {
                 EndResourceCards(resources: message.endResources)
                     .padding(.leading, personal ? 4 : 0)
+                SkillExtractionCard(message: message)
+                    .padding(.leading, personal ? 4 : 0)
             }
             ReactionChips(message: message, alignment: .leading)
             // When she replied, under the reply, as the desktop shows it at
