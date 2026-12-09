@@ -657,7 +657,7 @@ actor RelayTunnel {
         let candidates = plan.candidates
         let started = ContinuousClock.now
         let dialPresence = AppPresence.capture()
-        let reach: LanReach
+        var reach: LanReach
         if let host = plan.remembered {
             reach = LanReach(host: host, tailnet: candidates.tailnet.contains(host))
             if reach.tailnet, tailnetLeftOut(net) { return nil }
@@ -671,32 +671,47 @@ actor RelayTunnel {
             }
             reach = found
         }
-        let host = reach.host
-        guard epoch == myEpoch, !Task.isCancelled, let url = candidates.url(host: host) else { return nil }
-        do {
-            var link = try await dial(url, route: .direct, timeout: Self.handshakeTimeout(net, tailnet: reach.tailnet), overCellular: net.tunnelOnly)
-            link.tailnet = reach.tailnet
-            link.host = host
-            lanFailures[net.key] = nil
-            if reach.tailnet, !RouteChoice.preferTailnet(tailnetRTT: link.rtt, relayRTT: relayRTT(net)) {
-                Log.relay.info("route: relay (tailnet \(host) answers in \(link.rtt), the relay in \(self.relayRTT(net).map(String.init(describing:)) ?? "?"))")
-                tailnetSlow[net.key] = .now
-                link.cancel()
+        while true {
+            let host = reach.host
+            guard epoch == myEpoch, !Task.isCancelled, let url = candidates.url(host: host) else { return nil }
+            do {
+                var link = try await dial(url, route: .direct, timeout: Self.handshakeTimeout(net, tailnet: reach.tailnet), overCellular: net.tunnelOnly)
+                link.tailnet = reach.tailnet
+                link.host = host
+                lanFailures[net.key] = nil
+                if reach.tailnet, !RouteChoice.preferTailnet(tailnetRTT: link.rtt, relayRTT: relayRTT(net)) {
+                    Log.relay.info("route: relay (tailnet \(host) answers in \(link.rtt), the relay in \(self.relayRTT(net).map(String.init(describing:)) ?? "?"))")
+                    tailnetSlow[net.key] = .now
+                    link.cancel()
+                    return nil
+                }
+                Log.relay.info("route: direct via \(host):\(candidates.port) in \(ContinuousClock.now - started) (rtt \(link.rtt)\(reach.tailnet ? ", tailnet" : ""))")
+                return link
+            } catch {
+                guard epoch == myEpoch, !Task.isCancelled else { return nil }
+                let suspended = AppPresence.wasBackgrounded(since: dialPresence)
+                Log.relay.info("route: direct handshake with \(host) failed after \((ContinuousClock.now - started).ms)\(suspended ? " (suspended)" : ""): \(Self.describe(error))")
+                if !suspended {
+                    if plan.remembered == host { RouteMemory.forget(code: code, network: net.key) }
+                    if let next = await tailnetAfterLanMiss(reach, candidates, net: net, overCellular: net.tunnelOnly, leftOut: tailnetLeftOut(net)),
+                       epoch == myEpoch, !Task.isCancelled {
+                        reach = next
+                        continue
+                    }
+                    noteLanFailure(net)
+                    if reach.tailnet { benchTailnet(net, lived: nil) }
+                }
                 return nil
             }
-            Log.relay.info("route: direct via \(host):\(candidates.port) in \(ContinuousClock.now - started) (rtt \(link.rtt)\(reach.tailnet ? ", tailnet" : ""))")
-            return link
-        } catch {
-            guard epoch == myEpoch, !Task.isCancelled else { return nil }
-            let suspended = AppPresence.wasBackgrounded(since: dialPresence)
-            Log.relay.info("route: direct handshake with \(host) failed after \((ContinuousClock.now - started).ms)\(suspended ? " (suspended)" : ""): \(Self.describe(error))")
-            if !suspended {
-                if plan.remembered == host { RouteMemory.forget(code: code, network: net.key) }
-                noteLanFailure(net)
-                if reach.tailnet { benchTailnet(net, lived: nil) }
-            }
-            return nil
         }
+    }
+
+    /// The tailnet probed alone after a LAN host took the probe but failed
+    /// the handshake (`LanCandidates.tailnetRetry`), or nil.
+    private func tailnetAfterLanMiss(_ failed: LanReach, _ candidates: LanCandidates, net: NetworkSnapshot, overCellular: Bool, leftOut: Bool) async -> LanReach? {
+        guard let retry = candidates.tailnetRetry(after: failed, tailnetLeftOut: leftOut) else { return nil }
+        Log.relay.info("route: \(failed.host) took the probe but not the handshake (a proxy VPN?); trying the tailnet \(retry.tailnet.joined(separator: ", "))")
+        return await LanProbe.reach(retry, timeout: Self.probeTimeout(net), overCellular: overCellular)
     }
 
     private static func probeTimeout(_ net: NetworkSnapshot) -> Duration {
@@ -715,25 +730,32 @@ actor RelayTunnel {
         let started = ContinuousClock.now
         guard epoch == myEpoch, !Task.isCancelled else { return nil }
         Log.relay.info("route: the relay failed; trying direct (\(plan.candidates.allHosts.joined(separator: ", ")):\(plan.candidates.port))")
-        guard let reach = await LanProbe.reach(plan.candidates, timeout: Self.probeTimeout(net), overCellular: plan.overCellular, lanOnly: plan.lanOnly) else {
+        guard var reach = await LanProbe.reach(plan.candidates, timeout: Self.probeTimeout(net), overCellular: plan.overCellular, lanOnly: plan.lanOnly) else {
             if !Task.isCancelled { Log.relay.info("route: no direct answer either, probed in \((ContinuousClock.now - started).ms)") }
             return nil
         }
-        let host = reach.host
-        guard epoch == myEpoch, !Task.isCancelled, let url = plan.candidates.url(host: host) else { return nil }
-        do {
-            var link = try await dial(url, route: .direct, timeout: Self.handshakeTimeout(net, tailnet: reach.tailnet), overCellular: plan.overCellular)
-            link.tailnet = reach.tailnet
-            link.host = host
-            lanFailures[net.key] = nil
-            // The relay is down: a tailnet slower than it is still the faster road.
-            if reach.tailnet { tailnetSlow[net.key] = nil }
-            Log.relay.info("route: direct via \(host):\(plan.candidates.port) after the relay failed, in \((ContinuousClock.now - started).ms) (rtt \(link.rtt)\(reach.tailnet ? ", tailnet" : ""))")
-            return link
-        } catch {
-            guard epoch == myEpoch, !Task.isCancelled else { return nil }
-            Log.relay.info("route: direct handshake with \(host) after the relay failed: \(Self.describe(error))")
-            return nil
+        while true {
+            let host = reach.host
+            guard epoch == myEpoch, !Task.isCancelled, let url = plan.candidates.url(host: host) else { return nil }
+            do {
+                var link = try await dial(url, route: .direct, timeout: Self.handshakeTimeout(net, tailnet: reach.tailnet), overCellular: plan.overCellular)
+                link.tailnet = reach.tailnet
+                link.host = host
+                lanFailures[net.key] = nil
+                // The relay is down: a tailnet slower than it is still the faster road.
+                if reach.tailnet { tailnetSlow[net.key] = nil }
+                Log.relay.info("route: direct via \(host):\(plan.candidates.port) after the relay failed, in \((ContinuousClock.now - started).ms) (rtt \(link.rtt)\(reach.tailnet ? ", tailnet" : ""))")
+                return link
+            } catch {
+                guard epoch == myEpoch, !Task.isCancelled else { return nil }
+                Log.relay.info("route: direct handshake with \(host) after the relay failed: \(Self.describe(error))")
+                if let next = await tailnetAfterLanMiss(reach, plan.candidates, net: net, overCellular: plan.overCellular, leftOut: plan.lanOnly),
+                   epoch == myEpoch, !Task.isCancelled {
+                    reach = next
+                    continue
+                }
+                return nil
+            }
         }
     }
 
@@ -1441,24 +1463,33 @@ actor RelayTunnel {
         tryingDirect = true
         defer { tryingDirect = false }
         let myEpoch = epoch
-        guard let reach = await LanProbe.reach(plan.candidates, timeout: Self.probeTimeout(net), overCellular: plan.overCellular, lanOnly: plan.lanOnly) else {
+        guard var reach = await LanProbe.reach(plan.candidates, timeout: Self.probeTimeout(net), overCellular: plan.overCellular, lanOnly: plan.lanOnly) else {
             Log.relay.debug("direct check (\(trigger)): Mac not reachable on the LAN")
             noteLanFailure(net)
             return
         }
-        let host = reach.host
-        guard epoch == myEpoch, let url = candidates.url(host: host) else { return }
         var link: Link
-        do {
-            link = try await dial(url, route: .direct, timeout: Self.handshakeTimeout(net, tailnet: reach.tailnet), overCellular: plan.overCellular)
-            link.host = host
-        } catch {
-            guard epoch == myEpoch else { return }
-            Log.relay.info("direct check (\(trigger)): handshake with \(host) failed: \(Self.describe(error))")
-            noteLanFailure(net)
-            if reach.tailnet { benchTailnet(net, lived: nil) }
-            return
+        while true {
+            let host = reach.host
+            guard epoch == myEpoch, let url = candidates.url(host: host) else { return }
+            do {
+                link = try await dial(url, route: .direct, timeout: Self.handshakeTimeout(net, tailnet: reach.tailnet), overCellular: plan.overCellular)
+                link.host = host
+                break
+            } catch {
+                guard epoch == myEpoch else { return }
+                Log.relay.info("direct check (\(trigger)): handshake with \(host) failed: \(Self.describe(error))")
+                if let next = await tailnetAfterLanMiss(reach, candidates, net: net, overCellular: plan.overCellular, leftOut: plan.lanOnly),
+                   epoch == myEpoch {
+                    reach = next
+                    continue
+                }
+                noteLanFailure(net)
+                if reach.tailnet { benchTailnet(net, lived: nil) }
+                return
+            }
         }
+        let host = reach.host
         link.tailnet = reach.tailnet
         lanFailures[net.key] = nil
         if reach.tailnet, !RouteChoice.preferTailnet(tailnetRTT: link.rtt, relayRTT: relayRTT(net)) {

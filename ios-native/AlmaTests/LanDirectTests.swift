@@ -225,6 +225,20 @@ final class LanDirectTests: XCTestCase {
         for i in 0..<(RouteMemory.maxNetworks + 4) { RouteMemory.forget(code: code, network: "n\(i)") }
     }
 
+    /// Behind a proxy VPN (Shadowrocket's Tailscale node) a LAN address
+    /// takes the probe away from home and fails the handshake: the tailnet
+    /// is tried next instead of giving up (Discord: Kayphoon).
+    func testTailnetIsTriedAfterALanHostFailsItsHandshake() {
+        let c = LanCandidates(port: 23019, hosts: ["mac.local", "192.168.1.5"], tailnet: ["100.101.1.2"])
+        XCTAssertEqual(c.tailnetRetry(after: LanReach(host: "192.168.1.5", tailnet: false), tailnetLeftOut: false),
+                       LanCandidates(port: 23019, hosts: [], tailnet: ["100.101.1.2"]))
+        // Not after the tailnet itself failed, nor when it is left out (Settings, benched, slow).
+        XCTAssertNil(c.tailnetRetry(after: LanReach(host: "100.101.1.2", tailnet: true), tailnetLeftOut: false))
+        XCTAssertNil(c.tailnetRetry(after: LanReach(host: "192.168.1.5", tailnet: false), tailnetLeftOut: true))
+        // Nor with no tailnet address known.
+        XCTAssertNil(LanCandidates(port: 23019, hosts: ["mac.local"]).tailnetRetry(after: LanReach(host: "mac.local", tailnet: false), tailnetLeftOut: false))
+    }
+
     func testDurationMillisecondsForTheLog() {
         XCTAssertEqual(Duration.milliseconds(1500).ms, "1500ms")
         XCTAssertEqual(Duration.seconds(2).ms, "2000ms")

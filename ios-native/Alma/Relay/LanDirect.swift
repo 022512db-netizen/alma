@@ -112,6 +112,19 @@ struct LanCandidates: Codable, Sendable, Equatable {
         comps.path = "/__alma_e2e__"
         return comps.url
     }
+
+    /// A LAN host answered the probe but failed the handshake: the tailnet
+    /// addresses alone, to try before giving up, or nil. Behind a proxy VPN
+    /// the probe proves nothing, since the VPN takes TCP for any address
+    /// it carries: away from home a LAN address "answered" first, failed,
+    /// and the Mac's tailnet addresses, which the same VPN can route
+    /// (Shadowrocket's Tailscale node), were never dialed. The Tailscale
+    /// app carries only its own range, so there the LAN miss was honest
+    /// and the tailnet won (Discord: Kayphoon).
+    func tailnetRetry(after failed: LanReach, tailnetLeftOut: Bool) -> LanCandidates? {
+        guard !failed.tailnet, !tailnetLeftOut, !tailnet.isEmpty else { return nil }
+        return LanCandidates(port: port, hosts: [], tailnet: tailnet)
+    }
 }
 
 /// The last candidates each pairing's Mac reported, keyed by a hash of its
