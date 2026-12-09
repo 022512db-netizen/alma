@@ -403,6 +403,23 @@ func hdsWsMoved(order []string, id string, at int) []string {
 	return append(out[:at:at], append([]string{id}, out[at:]...)...)
 }
 
+// hdsWsSteps are the workspace cards' three fills, from the sidebar up:
+// --pill, --pill-hover, --card in light. Dark raises by lightening, so
+// there they run --card, --pill, then a step past --pill. That step was
+// --accent, the default dark's --pill-hover, but a colour scheme's dark
+// accent is its green: the chosen card turned pale green under white
+// text (Discord: nian1). A tinted accent gives way to --pill lightened.
+func hdsWsSteps(p *theme.Palette) (base, mid, top ui.Color) {
+	if !p.Dark {
+		return p.Muted, p.Accent, p.Card
+	}
+	top = p.Accent
+	if hi, lo := max(top.R, top.G, top.B), min(top.R, top.G, top.B); hi-lo > 16 {
+		top = p.Muted.Mix(p.Foreground, 0.06)
+	}
+	return p.Card, p.Muted, top
+}
+
 func (a *App) hdsWsCards(c *ui.Context, p *theme.Palette, sel hdsSel, selected string) {
 	s := &a.hds
 	snap := sel.State.Snapshot
@@ -502,10 +519,7 @@ func (a *App) hdsWsCard(c *ui.Context, p *theme.Palette, sel hdsSel, ws *herdr.W
 	// Dark raises by lightening, so there the steps run --card, --pill,
 	// --pill-hover: the chosen card is still the one lifted off the rest.
 	hov := b.Hovered() && !lifted
-	base, hover, raised := p.Muted, p.Accent, p.Card
-	if p.Dark {
-		base, hover, raised = p.Card, p.Muted, p.Accent
-	}
+	base, hover, raised := hdsWsSteps(p)
 	bg := base
 	switch {
 	case on || lifted:
@@ -679,10 +693,7 @@ func (a *App) hdsWsDeck(c *ui.Context, p *theme.Palette, sel hdsSel, selected st
 			// The cards' steps: the one on top lifted like the open page
 			// (--card on its hairline ring), the two under it borderless,
 			// sinking back into the sidebar a step at a time.
-			base, mid, lifted := p.Muted, p.Accent, p.Card
-			if p.Dark {
-				base, mid, lifted = p.Card, p.Muted, p.Accent
-			}
+			base, mid, lifted := hdsWsSteps(p)
 			if len(spaces) > 2 {
 				ui.Box(c).Absolute().Left(16).Right(16).Top(10).Height(cardH).Radius(10).Background(base).PassThrough()
 			}
