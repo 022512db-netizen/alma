@@ -24760,3 +24760,20 @@ block in flight for another request shared. A failure is null for the block.
 Plugin/ACP models, a tool model plugin providers decide, settings of a type
 Node trips over, a target named like an Object.prototype member and bodies
 express.json reads otherwise defer.
+
+## G193
+
+Cloud speech input in Go (internal/cloudstt, electron/speech's
+transcribeCloud and testSpeechInput; route group "speechInput"). POST
+/api/speech/transcribe takes the recording as the body (25 MB), the audio
+type from x-alma-audio-type or the content type, ?language= or else
+whisper.language ("auto" detects); 400 'No audio' / 'No speech provider is
+set up', a provider's failure the 502 with its message. POST /api/speech/test
+answers {ok}, {ok, text} for a base64 sample, or {ok:false, error}, with the
+typed keys over the saved ones. Deepgram, Soniox, AssemblyAI (EU region),
+Gladia and Xiaomi MiMo (WAV resampled to 16 kHz mono, Token Plan hosts) are
+ported, their polling, clean-up DELETEs and error messages included. Doubao
+and Qwen (DashScope) speak WebSockets and stay Node's, as do several keys in
+one field, a WAV header Node reads with fractional arithmetic, a body another
+parser reads first, a query Express reads differently and a fetch Go cannot
+make before anything was sent.

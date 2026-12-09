@@ -47,6 +47,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/chatsend"
 	"github.com/yetone/alma/server-go/internal/chromerelay"
 	"github.com/yetone/alma/server-go/internal/claudesub"
+	"github.com/yetone/alma/server-go/internal/cloudstt"
 	"github.com/yetone/alma/server-go/internal/cloudsync"
 	"github.com/yetone/alma/server-go/internal/completions"
 	"github.com/yetone/alma/server-go/internal/copilot"
@@ -1159,6 +1160,7 @@ func New(cfg Config) *Server {
 	speechtext.Register(r) // B56
 	(&dictation.Service{DB: s.DB, Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}}}).Register(r) // G191
 	(&livetranslate.Service{DB: s.DB, Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}}}).Register(r) // G192
+	(&cloudstt.Service{DB: s.DB, Resolve: s.Bridge.ResolveProxy}).Register(r) // G193
 	// B89: Read Aloud's files and the local-TTS setup in Go; the speech
 	// runtime's ops in Node.
 	(&tts.Service{Settings: s.Settings.Stored, Node: s.Bridge.Speech,
