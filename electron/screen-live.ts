@@ -598,6 +598,13 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
     let pumpTimer: NodeJS.Timeout | null = null;
     let pumpBusy = false;
     let captureFailures = 0;
+    // The failure the log and the phone last heard of: another one is said
+    // too, so the first (say, before the screen was open) never hides the
+    // one that keeps the picture away.
+    let reportedFailure: string | null = null;
+    // Linux and Windows: why the desktop's screen could not be opened, kept
+    // in every status while it stands.
+    let openProblem: string | null = null;
     let lastErrorAt = 0;
     // The JPEG's flow: only the newest frames, as fast as the viewer draws them.
     const flow = new FrameFlow(Date.now, options.ack === true);
@@ -783,7 +790,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
             // Linux's lock screen can't be captured, but keys still reach it:
             // the password typed blind unlocks it (Discord: tangcuyu).
             ...(ownGrabs && process.platform === 'linux' && lockedAtComputer !== null ? { typeToUnlock: true } : {}),
-            ...(lockedAtComputer ? { error: lockedAtComputer } : {}),
+            ...(lockedAtComputer ? { error: lockedAtComputer } : openProblem && !ownScreen ? { error: openProblem } : {}),
             ...(PRIVACY_SCREEN && !INPUT_DRY_RUN ? { privacyScreen: (privacySent = privacyScreen.stateFor(ws)) } : {}),
             ...extra,
         });
@@ -1040,6 +1047,14 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
 
     const tick = async () => {
         if (closed || pumpBusy) return;
+        // Linux and Windows capture through the desktop's own screen, never
+        // the Mac's computer-use helper: until it is open (a phone's first
+        // messages schedule the pump at once) there is nothing to grab, and
+        // opening it schedules the pump. A screen that could not be opened
+        // has its reason in the status instead (X: @shenggxhz: the phone
+        // heard "computer-use is macOS only", and the real failure after it
+        // was never said).
+        if (ownGrabs && !ownScreen) return;
         if (rtcConnected && rtcNative) {
             // Chromium streams the display; wake up now and then in case the video path drops.
             if (!ownScreen && windowId !== undefined && !locked) {
@@ -1141,6 +1156,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                 noteShotCursor(typeof r.shows_cursor === 'boolean');
             }
             captureFailures = 0;
+            reportedFailure = null;
             if (lockedAtComputer !== null) {
                 lockedAtComputer = null;
                 lastSentData = '';
@@ -1173,12 +1189,14 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                 return;
             }
             const err = captureErrorFor(e);
-            if (captureFailures === (retryable ? 2 : 1)) {
+            const raw = e instanceof Error ? e.message : String(e);
+            if (captureFailures === (retryable ? 2 : 1) || (captureFailures > 1 && raw !== reportedFailure)) {
+                reportedFailure = raw;
                 // A window that never captured has sent no status yet.
                 if (windowId !== undefined && !windowInfo) sendStatus();
                 // The phone shows the error; the desktop log should say it too.
-                console.warn('[screen-live] capture failed:', e instanceof Error ? e.message : e);
-                noteDiag(`capture failed: ${e instanceof Error ? e.message : String(e)}`, diagId);
+                console.warn('[screen-live] capture failed:', raw);
+                noteDiag(`capture failed: ${raw}`, diagId);
                 sendError(err.message, true, err);
             }
             if (err.code === 'locked' && lockedAtComputer === null && !locked) {
@@ -2154,10 +2172,17 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
         ws.once('close', () => opening.abort());
         const onAsking = () =>
             sendStatus({ bound: false, error: 'Approve screen sharing on the computer itself, with Allow Remote Interaction on: it asks only once' });
-        const open = process.platform === 'win32' ? openWindowsScreen() : openLinuxScreen({ onAsking, signal: opening.signal });
+        const open = (process.platform === 'win32' ? openWindowsScreen() : openLinuxScreen({ onAsking, signal: opening.signal })).catch(
+            (e: unknown): { problem: string } => ({ problem: `Can't open this computer's screen: ${e instanceof Error ? e.message : String(e)}` })
+        );
         void open.then(async opened => {
             if ('problem' in opened) {
-                sendStatus({ bound: false, error: opened.problem });
+                if (closed) return;
+                // The phone says why; so does the log, where it was missing.
+                openProblem = opened.problem;
+                console.warn("[screen-live] can't open the screen:", opened.problem);
+                noteDiag(`screen not opened: ${opened.problem}`, diagId);
+                sendStatus({ bound: false });
                 return;
             }
             if (closed) {
@@ -2182,6 +2207,9 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
             }
             ownScreen = opened;
             helper = true;
+            openProblem = null;
+            captureFailures = 0;
+            reportedFailure = null;
             // Windows with the Alma Screen service: its lock screen, as a Mac's.
             watchLock();
             if (windowId !== undefined && opened.focusWindow) {
@@ -2355,7 +2383,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
         privacyScreen.release(ws);
         // A key still held (a finger on the game pad as the link dropped)
         // would repeat on the Mac for good.
-        if (!ownScreen && !INPUT_DRY_RUN) {
+        if (!ownGrabs && !INPUT_DRY_RUN) {
             for (const key of heldKeys) void computerUseManager.remoteInput({ kind: 'key', key, phase: 'up' }).catch(() => undefined);
         }
         heldKeys.clear();

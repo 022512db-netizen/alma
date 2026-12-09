@@ -3,7 +3,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import jpegJs from 'jpeg-js';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
     downscaleRgba,
     getImageRequest,
@@ -40,9 +40,15 @@ interface FakeOptions {
     cookie?: Buffer | null;
     randr?: boolean;
     monitors?: Array<{ name: string; x: number; y: number; width: number; height: number; primary?: boolean }>;
+    /** Takes the connection and never answers it. */
+    silent?: boolean;
 }
 
-/** Just enough of an X server: setup, GetImage (depth 24, 32 bpp, LSBFirst), QueryExtension, RandR 1.6, GetAtomName. */
+/**
+ * Just enough of an X server: setup, GetGeometry, GetImage (depth 24, 32 bpp,
+ * LSBFirst; BadMatch past the root's edge), QueryExtension, RandR 1.6,
+ * GetAtomName. `o.width`/`o.height` may change while connected (a resize).
+ */
 function fakeXServer(o: FakeOptions) {
     const getImages: Array<{ x: number; y: number; width: number; height: number; format: number }> = [];
     const atoms = new Map<number, string>();
@@ -62,7 +68,7 @@ function fakeXServer(o: FakeOptions) {
         sock.on('data', chunk => {
             buf = Buffer.concat([buf, chunk]);
             if (!setUp) {
-                if (buf.length < 12) return;
+                if (o.silent || buf.length < 12) return;
                 const nameLen = buf.readUInt16LE(6);
                 const dataLen = buf.readUInt16LE(8);
                 const total = 12 + nameLen + pad4(nameLen) + dataLen + pad4(dataLen);
@@ -121,9 +127,27 @@ function fakeXServer(o: FakeOptions) {
                 buf = buf.subarray(req.length);
                 seq++;
                 const op = req[0];
-                if (op === 73) {
+                const xError = (code: number) => {
+                    const err = Buffer.alloc(32);
+                    err[1] = code;
+                    err.writeUInt16LE(seq, 2);
+                    err[10] = op;
+                    sock.write(err);
+                };
+                if (op === 14) {
+                    const body = Buffer.alloc(24);
+                    body[1] = 24;
+                    body.writeUInt32LE(req.readUInt32LE(4), 8);
+                    body.writeUInt16LE(o.width, 16);
+                    body.writeUInt16LE(o.height, 18);
+                    reply(body);
+                } else if (op === 73) {
                     const [x, y, width, height] = [req.readInt16LE(8), req.readInt16LE(10), req.readUInt16LE(12), req.readUInt16LE(14)];
                     getImages.push({ x, y, width, height, format: req[1] });
+                    if (x < 0 || y < 0 || x + width > o.width || y + height > o.height) {
+                        xError(8); // BadMatch
+                        continue;
+                    }
                     const px = Buffer.alloc(width * height * 4);
                     for (let j = 0; j < height; j++)
                         for (let i = 0; i < width; i++) {
@@ -170,12 +194,7 @@ function fakeXServer(o: FakeOptions) {
                     body.writeUInt16LE(name.length, 8);
                     reply(body, Buffer.concat([name, Buffer.alloc(pad4(name.length))]));
                 } else {
-                    // BadRequest
-                    const err = Buffer.alloc(32);
-                    err[1] = 1;
-                    err.writeUInt16LE(seq, 2);
-                    err[10] = op;
-                    sock.write(err);
+                    xError(1); // BadRequest
                 }
             }
         });
@@ -311,6 +330,47 @@ describe('x11-grab', () => {
         const y = await openX11Grabber(b.opts);
         await expect(y.monitors()).resolves.toEqual([]);
         y.close();
+    });
+
+    it("follows the root's size when it changes after connecting", async () => {
+        // A monitor unplugged or the resolution lowered: the setup's size is
+        // stale, and a grab of it would be BadMatch on every frame.
+        const o = { width: 1000, height: 400, cookie: COOKIE };
+        const { opts, getImages } = await serve(o);
+        const x = await openX11Grabber(opts);
+        o.width = 800;
+        o.height = 300;
+        const img = await x.grab();
+        expect([img.width, img.height]).toEqual([800, 300]);
+        expect([x.width, x.height]).toEqual([800, 300]);
+        expect(getImages.every(g => g.x + g.width <= 800 && g.y + g.height <= 300)).toBe(true);
+        const shot = await x.shot({ maxWidth: 400, quality: 0.8, rect: { x: 600, y: 0, width: 400, height: 400 } });
+        expect([shot.width, shot.height]).toEqual([200, 300]);
+        // …and it grows again.
+        o.width = 1200;
+        o.height = 500;
+        expect([(await x.grab()).width, x.height]).toEqual([1200, 500]);
+        x.close();
+    });
+
+    it('gives up on a server that never answers the connection', async () => {
+        const { opts } = await serve({ width: 100, height: 100, cookie: COOKIE, silent: true });
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        try {
+            let settled: unknown = null;
+            openX11Grabber(opts).then(
+                () => (settled = 'opened'),
+                (e: Error) => (settled = e.message)
+            );
+            // The socket is real: let it connect between the faked seconds.
+            for (let i = 0; i < 40 && settled === null; i++) {
+                await new Promise(r => setImmediate(r));
+                await vi.advanceTimersByTimeAsync(500);
+            }
+            expect(settled).toBe('the X server did not answer the connection in time');
+        } finally {
+            vi.useRealTimers();
+        }
     });
 
     it('says why the server refused, and grabs nothing once closed', async () => {

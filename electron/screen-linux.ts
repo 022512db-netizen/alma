@@ -804,9 +804,14 @@ export async function openX11Screen(
         return opening;
     };
     let list = x11Displays(await x.monitors().catch(() => []), x);
+    // The root's size the list was made for: when a grab finds it changed
+    // (a monitor or resolution changed), the monitors are read again.
+    let listedFor = { width: x.width, height: x.height };
     const refresh = async () => {
         const g = await grabber();
+        const size = { width: g.width, height: g.height };
         list = x11Displays(await g.monitors().catch(() => []), g);
+        listedFor = size;
         return list;
     };
     const pick = (displayId?: number) => (displayId !== undefined ? list.find(d => d.id === displayId) : undefined) ?? list.find(d => d.primary) ?? list[0];
@@ -816,8 +821,11 @@ export async function openX11Screen(
     };
     const base: PortalScreen = {
         shot: async ({ maxWidth, quality, displayId }) => {
+            const g = await grabber();
             const d = pick(displayId);
-            return (await grabber()).shot({ maxWidth, quality, rect: { x: d.x, y: d.y, width: d.width, height: d.height } });
+            const frame = await g.shot({ maxWidth, quality, rect: { x: d.x, y: d.y, width: d.width, height: d.height } });
+            if (g.width !== listedFor.width || g.height !== listedFor.height) await refresh().catch(() => undefined);
+            return frame;
         },
         input: createLinuxInput(place),
         displays: async () => (await refresh()).map(({ x: _x, y: _y, ...d }) => d),

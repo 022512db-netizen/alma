@@ -181,6 +181,15 @@ export function getImageRequest(drawable: number, x: number, y: number, width: n
     return b;
 }
 
+/** GetGeometry (opcode 14): the root's size as it is now (RandR resizes it). */
+function getGeometryRequest(drawable: number): Buffer {
+    const b = Buffer.alloc(8);
+    b[0] = 14;
+    b.writeUInt16LE(2, 2);
+    b.writeUInt32LE(drawable, 4);
+    return b;
+}
+
 function queryExtensionRequest(name: string): Buffer {
     const n = Buffer.from(name, 'latin1');
     const b = Buffer.alloc(8 + n.length + pad4(n.length));
@@ -478,10 +487,13 @@ class Connection implements X11Grabber {
     }
 
     async ready(): Promise<this> {
+        // A server that takes the connection and never answers it would
+        // otherwise hold the screen's opening (and the phone) for good.
+        const timer = setTimeout(() => this.fail(new Error('the X server did not answer the connection in time')), REPLY_TIMEOUT_MS);
         const reply = await new Promise<Buffer>((resolve, reject) => {
             this.onSetup = { resolve, reject };
             this.sock.write(setupRequest(this.cookie));
-        });
+        }).finally(() => clearTimeout(timer));
         const setup = parseSetupReply(reply);
         const screen = setup.screens[this.d.screen] ?? setup.screens[0];
         if (!screen) throw new Error('the X server has no screens');
@@ -603,8 +615,31 @@ class Connection implements X11Grabber {
         );
     }
 
+    /**
+     * The root's size now. The setup's is the size at connecting: a monitor
+     * plugged in or out, a resolution or a VM window changed since makes it
+     * bigger or smaller, and a GetImage past the real edge is BadMatch on
+     * every frame after (a picture that never comes).
+     */
+    private async refreshSize(): Promise<void> {
+        let r: Buffer;
+        try {
+            r = await this.request(getGeometryRequest(this.screen.root));
+        } catch (e) {
+            if (this.closed) throw e;
+            return; // keep the size it had
+        }
+        const [width, height] = [r.readUInt16LE(16), r.readUInt16LE(18)];
+        if (width > 0 && height > 0) {
+            this.screen = { ...this.screen, width, height };
+            this.width = width;
+            this.height = height;
+        }
+    }
+
     async grab(rect?: Rect): Promise<{ width: number; height: number; rgba: Buffer }> {
         const setup = this.setup!;
+        await this.refreshSize();
         const s = this.screen;
         // Clamped to the root: GetImage outside it is BadMatch.
         const x = Math.max(0, Math.min(s.width - 1, Math.round(rect?.x ?? 0)));
