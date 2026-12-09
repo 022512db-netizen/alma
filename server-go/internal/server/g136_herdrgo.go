@@ -77,7 +77,8 @@ func (s *Server) herdrGoRuntime(o herdr.RuntimeOptions) *herdr.Runtime {
 		}
 		return s.Health.Name(context.Background())
 	}}
-	s.herdrFollow(&o, &hub) // G141: followed tasks
+	s.herdrFollow(&o, &hub)                      // G141: followed tasks
+	hub.TurnAttachments = s.herdrTurnAttachments // G142: the turn's files
 	rt := herdr.NewRuntime(o)
 	svc := s.herdrSvc
 	svc.Runtime = rt

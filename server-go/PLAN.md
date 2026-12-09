@@ -23956,3 +23956,26 @@ Next: turnAttachments; defaultAgent/agentSkills/herdrEnabled; Node-only
 routes; Node's readers of the service (boardHerdrHost with mainThread,
 followedHerdrChats, herdrAvailable, herdrWorkingAgents); the windows and
 Chrome hooks; then the gate defaults on.
+
+## G142: turnAttachments with herdr on Go (server, nodebridge)
+
+A herdr task started from a conversation carries the paths of the files the
+user sent in that turn. Node's herdr service got this as
+options.turnAttachments (recordTurnAttachments); with ALMA_GO_HERDR=1 the
+runtime hub's attachments op answered has:false, so the task went without
+them. `s.herdrTurnAttachments` (g142_herdrattach.go) is now hub.TurnAttachments:
+the turn's user messages (turnUserMessages: after the last assistant reply
+before the message, or one named "<prefix>--<message>"), and their stored
+`metadata.attachments` when every message's stored entries cover its file
+parts and every path exists (absolute: existsSync reads a relative one from
+Node's cwd). Each turn records them before it generates, so that is the usual
+case. Otherwise Node saves them: go-bridge(turn-attachments)
+(`registerTurnAttachmentsGoBridge`, go-b88-bridge.ts) runs
+recordTurnAttachments, and its failure is the op's error.
+
+Next: saving the files in Go (data:, file:// and gallery-cache bytes,
+materializeAttachment, image-size with JPEG orientation) so Node is not
+woken for them; defaultAgent/agentSkills/herdrEnabled; Node-only routes;
+Node's readers (boardHerdrHost with mainThread, followedHerdrChats,
+herdrAvailable, herdrWorkingAgents); the windows and Chrome hooks; then the
+gate defaults on.

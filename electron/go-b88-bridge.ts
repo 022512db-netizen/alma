@@ -162,3 +162,28 @@ export function registerB88GoBridge(
         return bad();
     });
 }
+
+/**
+ * go-bridge(turn-attachments): recordTurnAttachments for herdr on Go
+ * (server-go g142_herdrattach.go), where Node's herdr service, which the
+ * attachments op asks, is not running. Go reuses the paths a message's
+ * metadata already records; a file still to be saved comes here.
+ */
+export function registerTurnAttachmentsGoBridge(
+    app: express.Express,
+    authorized: (req: express.Request) => boolean,
+    record: (threadId: string, messageId?: string) => Promise<unknown>
+): void {
+    app.post('/__alma_go/turn-attachments', async (req, res) => {
+        if (!authorized(req)) return res.status(403).end();
+        const b = asRecord(req.body);
+        if (typeof b.thread !== 'string' || (b.message !== undefined && typeof b.message !== 'string')) {
+            return res.status(400).json({ error: 'bad bridge request' });
+        }
+        try {
+            return res.json({ attachments: await record(b.thread, b.message) });
+        } catch (err) {
+            return res.json({ error: message(err) });
+        }
+    });
+}
