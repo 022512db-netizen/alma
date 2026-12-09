@@ -23275,3 +23275,13 @@ pushes that keep it current (a burst goes out as one, three seconds apart,
 an agent starting to wait goes at once, no agents at work ends it and gives
 the token up), with the token kept in live-activity.json. Golden-tested
 against the real class (liveactivity.golden.test.ts, 34 cases, fake timers).
+
+## G95: naming an agent's latest turn in Go (herdr)
+
+`internal/herdr/turntitle.go` is turn-title.ts's functions: IsAlmaNote,
+LatestTurnOf (latestTurn), ReadLatestTurn (readLatestTurn, paging back
+through a transcript until a real ask turns up), AskTitle, CleanTitle and
+Grounded. electron/title-quotes.ts's unquoteTitle moved out of
+threadshttp into `internal/titlequotes` for both. Golden-tested against
+Node (turntitle.golden.test.ts, 138 cases, 30 of them paged reads of
+random transcripts). TurnTitles (the model queue and its file) is next.

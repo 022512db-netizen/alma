@@ -1,0 +1,138 @@
+{"name":"note 0","out":true}
+{"name":"note 1","out":true}
+{"name":"note 2","out":true}
+{"name":"note 3","out":true}
+{"name":"note 4","out":false}
+{"name":"note 5","out":false}
+{"name":"note 6","out":true}
+{"name":"note 7","out":false}
+{"name":"note 8","out":true}
+{"name":"note 9","out":false}
+{"name":"note 10","out":false}
+{"name":"note 11","out":false}
+{"name":"latest basic","out":{"id":"u2","text":"User: second\n\nand more\n\nAgent: final reply","asked":"second\n\nand more"}}
+{"name":"latest none","out":null}
+{"name":"latest empty","out":null}
+{"name":"latest whitespace user","out":{"id":"u1","text":"User: real\n\nAgent: r","asked":"real"}}
+{"name":"latest note last","out":{"id":"u1","text":"User: real ask\n\nAgent: real reply","asked":"real ask"}}
+{"name":"latest note between","out":{"id":"u1","text":"User: real\n\nafter","asked":"real\n\nafter"}}
+{"name":"latest no reply","out":{"id":"u1","text":"User: just asked","asked":"just asked"}}
+{"name":"latest long","out":{"id":"u1","text":"User: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n\nAgent: yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy…","asked":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}}
+{"name":"latest emoji clip","out":{"id":"u1","text":"User: 😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀…\n\nAgent: éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé…","asked":"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"}}
+{"name":"latest reasoning only","out":{"id":"u1","text":"User: q","asked":"q"}}
+{"name":"read default 0","out":{"turn":{"id":"u2","text":"User: second\n\nand more\n\nAgent: final reply","asked":"second\n\nand more"},"reads":[[-1,60]]}}
+{"name":"read default 1","out":{"turn":{"id":"u1","text":"User: note?","asked":"note?"},"reads":[[-1,60]]}}
+{"name":"read empty","out":{"turn":null,"reads":[[-1,60]]}}
+{"name":"read paged 0","out":{"turn":{"id":"i29","text":"User: ask 29\n\nAgent: fix it 33","asked":"ask 29"},"reads":[[-1,6]]}}
+{"name":"read paged 1","out":{"turn":null,"reads":[[-1,2]]}}
+{"name":"read paged 2","out":{"turn":{"id":"i25","text":"User: 25\n\nAgent: 😀 hi","asked":"25"},"reads":[[-1,2],[27,2]]}}
+{"name":"read paged 3","out":{"turn":{"id":"i2","text":"User: fix it 2\n\nfix it\n\nAgent: fix it 4","asked":"fix it 2\n\nfix it"},"reads":[[-1,1],[5,5]]}}
+{"name":"read paged 4","out":{"turn":{"id":"i23","text":"User: ask","asked":"ask"},"reads":[[-1,3]]}}
+{"name":"read paged 5","out":{"turn":{"id":"i21","text":"User: ask\n\nAgent: <lead-report>r","asked":"ask"},"reads":[[-1,6],[26,4],[22,4]]}}
+{"name":"read paged 6","out":{"turn":{"id":"i9","text":"User: fix it","asked":"fix it"},"reads":[[-1,6]]}}
+{"name":"read paged 7","out":{"turn":null,"reads":[[-1,1]]}}
+{"name":"read paged 8","out":{"turn":{"id":"i0","text":"User: reply 0\n\nAgent: <lead-report>r","asked":"reply 0"},"reads":[[-1,1],[6,3],[3,3]]}}
+{"name":"read paged 9","out":{"turn":{"id":"i25","text":"User: 😀 hi 25\n\nask 26\n\nask 27\n\n😀 hi","asked":"😀 hi 25\n\nask 26\n\nask 27\n\n😀 hi"},"reads":[[-1,4]]}}
+{"name":"read paged 10","out":{"turn":{"id":"i0","text":"User: fix it\n\nAgent: 😀 hi 3","asked":"fix it"},"reads":[[-1,3],[1,1]]}}
+{"name":"read paged 11","out":{"turn":{"id":"i25","text":"User: reply","asked":"reply"},"reads":[[-1,6]]}}
+{"name":"read paged 12","out":{"turn":null,"reads":[[-1,5],[6,2],[4,2],[2,2]]}}
+{"name":"read paged 13","out":{"turn":{"id":"i25","text":"User: 😀 hi 25","asked":"😀 hi 25"},"reads":[[-1,2],[27,5]]}}
+{"name":"read paged 14","out":{"turn":{"id":"i35","text":"User: reply","asked":"reply"},"reads":[[-1,5]]}}
+{"name":"read paged 15","out":{"turn":{"id":"i32","text":"User: 😀 hi","asked":"😀 hi"},"reads":[[-1,3]]}}
+{"name":"read paged 16","out":{"turn":{"id":"i11","text":"User: reply 11","asked":"reply 11"},"reads":[[-1,6],[11,1]]}}
+{"name":"read paged 17","out":{"turn":{"id":"i0","text":"User: reply\n\nreply 1\n\nAgent: 4","asked":"reply\n\nreply 1"},"reads":[[-1,5],[6,4],[2,4]]}}
+{"name":"read paged 18","out":{"turn":{"id":"i21","text":"User: 21\n\n😀 hi\n\nAgent: 😀 hi 23","asked":"21\n\n😀 hi"},"reads":[[-1,3],[22,3]]}}
+{"name":"read paged 19","out":{"turn":null,"reads":[[-1,3]]}}
+{"name":"read paged 20","out":{"turn":{"id":"i16","text":"User: reply","asked":"reply"},"reads":[[-1,1],[18,3]]}}
+{"name":"read paged 21","out":{"turn":{"id":"i2","text":"User: 😀 hi 2\n\nreply 3","asked":"😀 hi 2\n\nreply 3"},"reads":[[-1,2],[2,5]]}}
+{"name":"read paged 22","out":{"turn":null,"reads":[[-1,1],[35,1]]}}
+{"name":"read paged 23","out":{"turn":{"id":"i1","text":"User: 1","asked":"1"},"reads":[[-1,5],[1,3]]}}
+{"name":"read paged 24","out":{"turn":{"id":"i25","text":"User: reply 25","asked":"reply 25"},"reads":[[-1,6]]}}
+{"name":"read paged 25","out":{"turn":{"id":"i9","text":"User: ask 9","asked":"ask 9"},"reads":[[-1,6],[12,2],[10,2]]}}
+{"name":"read paged 26","out":{"turn":{"id":"i22","text":"User: reply 22\n\nAgent: 😀 hi 23","asked":"reply 22"},"reads":[[-1,5]]}}
+{"name":"read paged 27","out":{"turn":{"id":"i30","text":"User: fix it","asked":"fix it"},"reads":[[-1,5]]}}
+{"name":"read paged 28","out":{"turn":{"id":"i31","text":"User: ask\n\nAgent: reply 32","asked":"ask"},"reads":[[-1,3],[34,2],[32,2]]}}
+{"name":"read paged 29","out":{"turn":{"id":"i33","text":"User: 33","asked":"33"},"reads":[[-1,3]]}}
+{"name":"latest random 0","out":{"id":"i13","text":"User: reply\n\nfix it\n\n😀 hi","asked":"reply\n\nfix it\n\n😀 hi"}}
+{"name":"latest random 1","out":{"id":"i19","text":"User: 😀 hi","asked":"😀 hi"}}
+{"name":"latest random 2","out":{"id":"i21","text":"User: fix it 21\n\nreply 22\n\nAgent: <lead-report>r","asked":"fix it 21\n\nreply 22"}}
+{"name":"latest random 3","out":{"id":"i0","text":"User: reply","asked":"reply"}}
+{"name":"latest random 4","out":{"id":"i20","text":"User: ask\n\nAgent: fix it","asked":"ask"}}
+{"name":"latest random 5","out":{"id":"i10","text":"User: ask\n\nreply 11\n\nAgent: fix it","asked":"ask\n\nreply 11"}}
+{"name":"latest random 6","out":{"id":"i26","text":"User: ask 26","asked":"ask 26"}}
+{"name":"latest random 7","out":{"id":"i2","text":"User: 😀 hi 2\n\nAgent: 5","asked":"😀 hi 2"}}
+{"name":"latest random 8","out":{"id":"i7","text":"User: ask\n\n8","asked":"ask\n\n8"}}
+{"name":"latest random 9","out":null}
+{"name":"read asks across pages","out":{"turn":{"id":"u0","text":"User: part 0\n\npart 1\n\npart 2\n\npart 3\n\npart 4\n\npart 5\n\npart 6\n\npart 7\n\npart 8\n\npart 9\n\npart 10\n\npart 11\n\nAgent: end","asked":"part 0\n\npart 1\n\npart 2\n\npart 3\n\npart 4\n\npart 5\n\npart 6\n\npart 7\n\npart 8\n\npart 9\n\npart 10\n\npart 11"},"reads":[[-1,3],[12,2],[10,2],[8,2],[6,2],[4,2],[2,2]]}}
+{"name":"read asks across pages, budget","out":{"turn":{"id":"u7","text":"User: part 7\n\npart 8\n\npart 9\n\npart 10\n\npart 11\n\nAgent: end","asked":"part 7\n\npart 8\n\npart 9\n\npart 10\n\npart 11"},"reads":[[-1,3],[12,2],[10,2]]}}
+{"name":"read asks to file start","out":{"turn":{"id":"u0","text":"User: p0\n\np1\n\np2\n\np3\n\np4\n\np5\n\np6","asked":"p0\n\np1\n\np2\n\np3\n\np4\n\np5\n\np6"},"reads":[[-1,2],[5,2],[3,2],[1,2]]}}
+{"name":"read stall","out":{"turn":{"id":"u","text":"User: q","asked":"q"},"reads":[[-1,1],[3,1]]}}
+{"name":"read stall asks","out":{"turn":{"id":"u1","text":"User: q1","asked":"q1"},"reads":[[-1,1],[1,1]]}}
+{"name":"ask 0","out":"Fix the login bug"}
+{"name":"ask 1","out":"Fix it"}
+{"name":"ask 2","out":"Heading bold"}
+{"name":"ask 3","out":"/model opus"}
+{"name":"ask 4","out":"code x quote"}
+{"name":"ask 5","out":"a b c d"}
+{"name":"ask 6","out":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}
+{"name":"ask 7","out":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}
+{"name":"ask 8","out":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…"}
+{"name":"ask 9","out":"word word word word word word word word…"}
+{"name":"ask 10","out":"中文的标题非常长中文的标题非常长中文的标题非常长中文的标题非常长中文的标题非常长…"}
+{"name":"ask 11","out":"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀…"}
+{"name":"ask 12","out":null}
+{"name":"ask 13","out":null}
+{"name":"ask 14","out":null}
+{"name":"ask 15","out":null}
+{"name":"ask 16","out":"/notcmd text"}
+{"name":"ask 17","out":"abcdefghij abcdefghij abcdefghij abcdefg…"}
+{"name":"clean 0","out":null}
+{"name":"clean 1","out":null}
+{"name":"clean 2","out":"Fix login"}
+{"name":"clean 3","out":"Fix login"}
+{"name":"clean 4","out":"修复登录"}
+{"name":"clean 5","out":"x"}
+{"name":"clean 6","out":null}
+{"name":"clean 7","out":"Fix the bug"}
+{"name":"clean 8","out":"Heading"}
+{"name":"clean 9","out":"Quoted title"}
+{"name":"clean 10","out":"\"Open in\" menu"}
+{"name":"clean 11","out":"智能标题"}
+{"name":"clean 12","out":"标题"}
+{"name":"clean 13","out":"users"}
+{"name":"clean 14","out":"users'"}
+{"name":"clean 15","out":"Bold  title"}
+{"name":"clean 16","out":"行乐"}
+{"name":"clean 17","out":"The   here"}
+{"name":"clean 18","out":null}
+{"name":"clean 19","out":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}
+{"name":"clean 20","out":null}
+{"name":"clean 21","out":"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"}
+{"name":"clean 22","out":null}
+{"name":"clean 23","out":"Fix it"}
+{"name":"clean 24","out":"Done"}
+{"name":"clean 25","out":"code"}
+{"name":"clean 26","out":"\"a\" and \"b\""}
+{"name":"clean 27","out":"Fix"}
+{"name":"clean 28","out":null}
+{"name":"clean 29","out":"y"}
+{"name":"clean 30","out":"ſtyle tag <ſpan>"}
+{"name":"clean 31","out":"Kelvin <Kelvin> x"}
+{"name":"grounded 0","out":"Fix login"}
+{"name":"grounded 1","out":null}
+{"name":"grounded 2","out":null}
+{"name":"grounded 3","out":"学校流程"}
+{"name":"grounded 4","out":"ok"}
+{"name":"grounded 5","out":"12345 test"}
+{"name":"grounded 6","out":"İstanbul trip"}
+{"name":"grounded 7","out":"ISTANBUL trip"}
+{"name":"grounded 8","out":"ひらがなテスト"}
+{"name":"grounded 9","out":"한국어 제목"}
+{"name":"grounded 10","out":"Mixed 中文 title"}
+{"name":"grounded 11","out":"Mixed 中文 title"}
+{"name":"grounded 12","out":null}
+{"name":"grounded 13","out":"Fix"}
+{"name":"name 0","out":"Fix login"}
+{"name":"name 1","out":null}
+{"name":"name 2","out":"Refactor auth"}
+{"name":"name 3","out":null}

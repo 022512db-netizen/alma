@@ -1,0 +1,5140 @@
+{
+ "cases": [
+  {
+   "name": "note 0",
+   "fn": "note",
+   "text": "<lead-report>x</lead-report>"
+  },
+  {
+   "name": "note 1",
+   "fn": "note",
+   "text": "  <lead-report>"
+  },
+  {
+   "name": "note 2",
+   "fn": "note",
+   "text": "Lead mode is on for this conversation: you can"
+  },
+  {
+   "name": "note 3",
+   "fn": "note",
+   "text": "Lead mode is off for this conversation"
+  },
+  {
+   "name": "note 4",
+   "fn": "note",
+   "text": "Lead mode is on for this conversations"
+  },
+  {
+   "name": "note 5",
+   "fn": "note",
+   "text": "Lead mode is on for this conversation_x"
+  },
+  {
+   "name": "note 6",
+   "fn": "note",
+   "text": "Lead mode is on for this conversation."
+  },
+  {
+   "name": "note 7",
+   "fn": "note",
+   "text": "lead mode is on for this conversation"
+  },
+  {
+   "name": "note 8",
+   "fn": "note",
+   "text": " \nLead mode is off for this conversation　"
+  },
+  {
+   "name": "note 9",
+   "fn": "note",
+   "text": "Fix the bug"
+  },
+  {
+   "name": "note 10",
+   "fn": "note",
+   "text": ""
+  },
+  {
+   "name": "note 11",
+   "fn": "note",
+   "text": "  "
+  },
+  {
+   "name": "latest basic",
+   "fn": "latest",
+   "items": [
+    {
+     "id": "u1",
+     "kind": "user",
+     "text": "first ask"
+    },
+    {
+     "id": "a1",
+     "kind": "assistant",
+     "text": "done one"
+    },
+    {
+     "id": "u2",
+     "kind": "user",
+     "text": "  second\n"
+    },
+    {
+     "id": "u3",
+     "kind": "user",
+     "text": "and more"
+    },
+    {
+     "id": "t1",
+     "kind": "tool"
+    },
+    {
+     "id": "a2",
+     "kind": "assistant",
+     "text": "reply A"
+    },
+    {
+     "id": "a3",
+     "kind": "assistant",
+     "text": "  final reply "
+    },
+    {
+     "id": "t2",
+     "kind": "tool"
+    }
+   ]
+  },
+  {
+   "name": "latest none",
+   "fn": "latest",
+   "items": [
+    {
+     "id": "a",
+     "kind": "assistant",
+     "text": "x"
+    },
+    {
+     "id": "t",
+     "kind": "tool"
+    }
+   ]
+  },
+  {
+   "name": "latest empty",
+   "fn": "latest",
+   "items": []
+  },
+  {
+   "name": "latest whitespace user",
+   "fn": "latest",
+   "items": [
+    {
+     "id": "u1",
+     "kind": "user",
+     "text": "real"
+    },
+    {
+     "id": "u2",
+     "kind": "user",
+     "text": "   "
+    },
+    {
+     "id": "a",
+     "kind": "assistant",
+     "text": "r"
+    }
+   ]
+  },
+  {
+   "name": "latest note last",
+   "fn": "latest",
+   "items": [
+    {
+     "id": "u1",
+     "kind": "user",
+     "text": "real ask"
+    },
+    {
+     "id": "a1",
+     "kind": "assistant",
+     "text": "real reply"
+    },
+    {
+     "id": "n",
+     "kind": "user",
+     "text": "Lead mode is off for this conversation: bye"
+    },
+    {
+     "id": "a2",
+     "kind": "assistant",
+     "text": "ok noted"
+    }
+   ]
+  },
+  {
+   "name": "latest note between",
+   "fn": "latest",
+   "items": [
+    {
+     "id": "u1",
+     "kind": "user",
+     "text": "real"
+    },
+    {
+     "id": "n",
+     "kind": "user",
+     "text": "<lead-report>r</lead-report>"
+    },
+    {
+     "id": "a",
+     "kind": "assistant",
+     "text": "re"
+    },
+    {
+     "id": "u2",
+     "kind": "user",
+     "text": "after"
+    }
+   ]
+  },
+  {
+   "name": "latest no reply",
+   "fn": "latest",
+   "items": [
+    {
+     "id": "u1",
+     "kind": "user",
+     "text": "just asked"
+    }
+   ]
+  },
+  {
+   "name": "latest long",
+   "fn": "latest",
+   "items": [
+    {
+     "id": "u1",
+     "kind": "user",
+     "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    },
+    {
+     "id": "a",
+     "kind": "assistant",
+     "text": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"
+    }
+   ]
+  },
+  {
+   "name": "latest emoji clip",
+   "fn": "latest",
+   "items": [
+    {
+     "id": "u1",
+     "kind": "user",
+     "text": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+    },
+    {
+     "id": "a",
+     "kind": "assistant",
+     "text": "ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé"
+    }
+   ]
+  },
+  {
+   "name": "latest reasoning only",
+   "fn": "latest",
+   "items": [
+    {
+     "id": "u1",
+     "kind": "user",
+     "text": "q"
+    },
+    {
+     "id": "r",
+     "kind": "reasoning",
+     "text": "thinking"
+    }
+   ]
+  },
+  {
+   "name": "read default 0",
+   "fn": "read",
+   "items": [
+    {
+     "id": "u1",
+     "kind": "user",
+     "text": "first ask"
+    },
+    {
+     "id": "a1",
+     "kind": "assistant",
+     "text": "done one"
+    },
+    {
+     "id": "u2",
+     "kind": "user",
+     "text": "  second\n"
+    },
+    {
+     "id": "u3",
+     "kind": "user",
+     "text": "and more"
+    },
+    {
+     "id": "t1",
+     "kind": "tool"
+    },
+    {
+     "id": "a2",
+     "kind": "assistant",
+     "text": "reply A"
+    },
+    {
+     "id": "a3",
+     "kind": "assistant",
+     "text": "  final reply "
+    },
+    {
+     "id": "t2",
+     "kind": "tool"
+    }
+   ]
+  },
+  {
+   "name": "read default 1",
+   "fn": "read",
+   "items": [
+    {
+     "id": "u1",
+     "kind": "user",
+     "text": "note?"
+    },
+    {
+     "id": "n",
+     "kind": "user",
+     "text": "<lead-report>z"
+    },
+    {
+     "id": "a",
+     "kind": "assistant",
+     "text": "to the note"
+    }
+   ]
+  },
+  {
+   "name": "read empty",
+   "fn": "read",
+   "items": []
+  },
+  {
+   "name": "read paged 0",
+   "fn": "read",
+   "items": [
+    {
+     "id": "i0",
+     "kind": "assistant",
+     "text": "fix it"
+    },
+    {
+     "id": "i1",
+     "kind": "user",
+     "text": "fix it"
+    },
+    {
+     "id": "i2",
+     "kind": "assistant",
+     "text": "  "
+    },
+    {
+     "id": "i3",
+     "kind": "assistant",
+     "text": "ask"
+    },
+    {
+     "id": "i4",
+     "kind": "assistant",
+     "text": "Lead mode is on for this conversation"
+    },
+    {
+     "id": "i5",
+     "kind": "user",
+     "text": "reply 5"
+    },
+    {
+     "id": "i6",
+     "kind": "user",
+     "text": "reply 6"
+    },
+    {
+     "id": "i7",
+     "kind": "assistant",
+     "text": ""
+    },
+    {
+     "id": "i8",
+     "kind": "assistant",
+     "text": "fix it"
+    },
+    {
+     "id": "i9",
+     "kind": "assistant",
+     "text": "<lead-report>r"
+    },
+    {
+     "id": "i10",
+     "kind": "assistant",
+     "text": "  "
+    },
+    {
+     "id": "i11",
+     "kind": "tool"
+    },
+    {
+     "id": "i12",
+     "kind": "user",
+     "text": "<lead-report>r 12"
+    },
+    {
+     "id": "i13",
+     "kind": "tool"
+    },
+    {
+     "id": "i14",
+     "kind": "assistant",
+     "text": "reply 14"
+    },
+    {
+     "id": "i15",
+     "kind": "tool"
+    },
+    {
+     "id": "i16",
+     "kind": "assistant",
+     "text": ""
+    },
+    {
+     "id": "i17",
+     "kind": "user",
+     "text": "  "
+    },
+    {
+     "id": "i18",
+     "kind": "user",
+     "text": "ask 18"
+    },
+    {
+     "id": "i19",
+     "kind": "assistant",
+     "text": " 19"
+    },
+    {
+     "id": "i20",
+     "kind": "user",
+     "text": "fix it"
+    },
+    {
+     "id": "i21",
+     "kind": "user",
+     "text": "😀 hi 21"
+    },
+    {
+     "id": "i22",
+     "kind": "assistant",
+     "text": "   22"
+    },
+    {
+     "id": "i23",
+     "kind": "user",
+     "text": "Lead mode is on for this conversation"
+    },
+    {
+     "id": "i24",
+     "kind": "tool"
+    },
+    {
+     "id": "i25",
+     "kind": "user",
+     "text": "Lead mode is on for this conversation 25"
+    },
+    {
+     "id": "i26",
+     "kind": "assistant",
+     "text": "   26"
+    },
+    {
+     "id": "i27",
+     "kind": "assistant",
+     "text": "Lead mode is on for this conversation 27"
+    },
+    {
+     "id": "i28",
+     "kind": "user",
+     "text": "Lead mode is on for this conversation"
+    },
+    {
+     "id": "i29",
+     "kind": "user",
+     "text": "ask 29"
+    },
+    {
+     "id": "i30",
+     "kind": "tool"
+    },
+    {
+     "id": "i31",
+     "kind": "assistant",
+     "text": " 31"
+    },
+    {
+     "id": "i32",
+     "kind": "assistant",
+     "text": "ask"
+    },
+    {
+     "id": "i33",
+     "kind": "assistant",
+     "text": "fix it 33"
+    }
+   ],
+   "first": 6,
+   "step": 3,
+   "max": 7
+  },
+  {
+   "name": "read paged 1",
+   "fn": "read",
+   "items": [
+    {
+     "id": "i0",
+     "kind": "user",
+     "text": "😀 hi"
+    },
+    {
+     "id": "i1",
+     "kind": "assistant",
+     "text": "😀 hi"
+    },
+    {
+     "id": "i2",
+     "kind": "user",
+     "text": "  "
+    },
+    {
+     "id": "i3",
+     "kind": "tool"
+    },
+    {
+     "id": "i4",
+     "kind": "assistant",
+     "text": "<lead-report>r 4"
+    },
+    {
+     "id": "i5",
+     "kind": "assistant",
+     "text": "😀 hi 5"
+    },
+    {
+     "id": "i6",
+     "kind": "user",
+     "text": "fix it"
+    },
+    {
+     "id": "i7",
+     "kind": "assistant",
+     "text": "<lead-report>r 7"
+    },
+    {
+     "id": "i8",
+     "kind": "user",
+     "text": ""
+    },
+    {
+     "id": "i9",
+     "kind": "user",
+     "text": "Lead mode is on for this conversation"
+    },
+    {
+     "id": "i10",
+     "kind": "tool"
+    },
+    {
+     "id": "i11",
+     "kind": "user",
+     "text": ""
+    },
+    {
+     "id": "i12",
+     "kind": "tool"
+    },
+    {
+     "id": "i13",
+     "kind": "assistant",
+     "text": "   13"
+    },
+    {
+     "id": "i14",
+     "kind": "user",
+     "text": "fix it 14"
+    },
+    {
+     "id": "i15",
+     "kind": "assistant",
+     "text": "😀 hi"
+    },
+    {
+     "id": "i16",
+     "kind": "user",
+     "text": "   16"
+    },
+    {
+     "id": "i17",
+     "kind": "user",
+     "text": "😀 hi"
+    },
+    {
+     "id": "i18",
+     "kind": "assistant",
+     "text": "<lead-report>r 18"
+    },
+    {
+     "id": "i19",
+     "kind": "assistant",
+     "text": "ask"
+    },
+    {
+     "id": "i20",
+     "kind": "user",
+     "text": "ask 20"
+    },
+    {
+     "id": "i21",
+     "kind": "assistant",
+     "text": "   21"
+    },
+    {
+     "id": "i22",
+     "kind": "assistant",
+     "text": "reply"
+    }
+   ],
+   "first": 2,
+   "step": 1,
+   "max": 1
+  },
+  {
+   "name": "read paged 2",
+   "fn": "read",
+   "items": [
+    {
+     "id": "i0",
+     "kind": "user",
+     "text": ""
+    },
+    {
+     "id": "i1",
+     "kind": "tool"
+    },
+    {
+     "id": "i2",
+     "kind": "assistant",
+     "text": "fix it 2"
+    },
+    {
+     "id": "i3",
+     "kind": "assistant",
+     "text": "ask"
+    },
+    {
+     "id": "i4",
+     "kind": "user",
+     "text": "   4"
+    },
+    {
+     "id": "i5",
+     "kind": "user",
+     "text": "Lead mode is on for this conversation"
+    },
+    {
+     "id": "i6",
+     "kind": "user",
+     "text": "ask"
+    },
+    {
+     "id": "i7",
+     "kind": "user",
+     "text": "<lead-report>r"
+    },
+    {
+     "id": "i8",
+     "kind": "user",
+     "text": "😀 hi"
+    },
+    {
+     "id": "i9",
+     "kind": "assistant",
+     "text": "😀 hi"
+    },
+    {
+     "id": "i10",
+     "kind": "user",
+     "text": "Lead mode is on for this conversation 10"
+    },
+    {
+     "id": "i11",
+     "kind": "user",
+     "text": " 11"
+    },
+    {
+     "id": "i12",
+     "kind": "user",
+     "text": "Lead mode is on for this conversation 12"
+    },
+    {
+     "id": "i13",
+     "kind": "tool"
+    },
+    {
+     "id": "i14",
+     "kind": "assistant",
+     "text": "Lead mode is on for this conversation 14"
+    },
+    {
+     "id": "i15",
+     "kind": "assistant",
+     "text": "Lead mode is on for this conversation 15"
+    },
+    {
+     "id": "i16",
+     "kind": "assistant",
+     "text": "Lead mode is on for this conversation"
+    },
+    {
+     "id": "i17",
+     "kind": "assistant",
+     "text": "   17"
+    },
+    {
+     "id": "i18",
+     "kind": "tool"
+    },
+    {
+     "id": "i19",
+     "kind": "assistant",
+     "text": "   19"
+    },
+    {
+     "id": "i20",
+     "kind": "user",
+     "text": "fix it 20"
+    },
+    {
+     "id": "i21",
+     "kind": "user",
+     "text": "fix it"
+    },
+    {
+     "id": "i22",
+     "kind": "user",
+     "text": "<lead-report>r"
+    },
+    {
+     "id": "i23",
+     "kind": "assistant",
+     "text": "reply 23"
+    },
+    {
+     "id": "i24",
+     "kind": "tool"
+    },
+    {
+     "id": "i25",
+     "kind": "user",
+     "text": " 25"
+    },
+    {
+     "id": "i26",
+     "kind": "assistant",
+     "text": "reply 26"
+    },
+    {
+     "id": "i27",
+     "kind": "assistant",
+     "text": "<lead-report>r 27"
+    },
+    {
+     "id": "i28",
+     "kind": "assistant",
+     "text": "😀 hi"
+    }
+   ],
+   "first": 2,
+   "step": 2,
+   "max": 2
+  },
+  {
+   "name": "read paged 3",
+   "fn": "read",
+   "items": [
+    {
+     "id": "i0",
+     "kind": "tool"
+    },
+    {
+     "id": "i1",
+     "kind": "tool"
+    },
+    {
+     "id": "i2",
+     "kind": "user",
+     "text": "fix it 2"
+    },
+    {
+     "id": "i3",
+     "kind": "user",
+     "text": "fix it"
+    },
+    {
+     "id": "i4",
+     "kind": "assistant",
+     "text": "fix it 4"
+    },
+    {
+     "id": "i5",
+     "kind": "tool"
+    }
+   ],
+   "first": 1,
+   "step": 5,
+   "max": 7
+  },
+  {
+   "name": "read paged 4",
+   "fn": "read",
+   "items": [
+    {
+     "id": "i0",
+     "kind": "assistant",
+     "text": "fix it 0"
+    },
+    {
+     "id": "i1",
+     "kind": "assistant",
+     "text": ""
+    },
+    {
+     "id": "i2",
+     "kind": "user",
+     "text": "   2"
+    },
+    {
+     "id": "i3",
+     "kind": "assistant",
+     "text": "fix it 3"
+    },
+    {
+     "id": "i4",
+     "kind": "tool"
+    },
+    {
+     "id": "i5",
+     "kind": "assistant",
+     "text": "Lead mode is on for this conversation"
+    },
+    {
+     "id": "i6",
+     "kind": "assistant",
+     "text": "  "
+    },
+    {
+     "id": "i7",
+     "kind": "tool"
+    },
+    {
+     "id": "i8",
+     "kind": "tool"
+    },
+    {
+     "id": "i9",
+     "kind": "assistant",
+     "text": "   9"
+    },
+    {
+     "id": "i10",
+     "kind": "assistant",
+     "text": "fix it"
+    },
+    {
+     "id": "i11",
+     "kind": "user",
+     "text": ""
+    },
+    {
+     "id": "i12",
+     "kind": "user",
+     "text": "ask 12"
+    },
+    {
+     "id": "i13",
+     "kind": "assistant",
+     "text": "   13"
+    },
+    {
+     "id": "i14",
+     "kind": "assistant",
+     "text": "😀 hi 14"
+    },
+    {
+     "id": "i15",
+     "kind": "assistant",
+     "text": "ask"
+    },
+    {
+     "id": "i16",
+     "kind": "assistant",
+     "text": "<lead-report>r"
+    },
+    {
+     "id": "i17",
+     "kind": "user",
+     "text": " 17"
+    },
+    {
+     "id": "i18",
+     "kind": "tool"
+    },
+    {
+     "id": "i19",
+     "kind": "user",
+     "text": "reply 19"
+    },
+    {
+     "id": "i20",
+     "kind": "tool"
+    },
+    {
+     "id": "i21",
+     "kind": "tool"
+    },
+    {
+     "id": "i22",
+     "kind": "user",
+     "text": "<lead-report>r 22"
+    },
+    {
+     "id": "i23",
+     "kind": "user",
+     "text": "ask"
+    }
+   ],
+   "first": 3,
+   "step": 2,
+   "max": 1
+  },
+  {
+   "name": "read paged 5",
+   "fn": "read",
+   "items": [
+    {
+     "id": "i0",
+     "kind": "tool"
+    },
+    {
+     "id": "i1",
+     "kind": "user",
+     "text": "Lead mode is on for this conversation 1"
+    },
+    {
+     "id": "i2",
+     "kind": "tool"
+    },
+    {
+     "id": "i3",
+     "kind": "user",
+     "text": "<lead-report>r 3"
+    },
+    {
+     "id": "i4",
+     "kind": "assistant",
+     "text": "😀 hi"
+    },
+    {
+     "id": "i5",
+     "kind": "user",
+     "text": ""
+    },
+    {
+     "id": "i6",
+     "kind": "tool"
+    },
+    {
+     "id": "i7",
+     "kind": "user",
+     "text": "<lead-report>r 7"
+    },
+    {
+     "id": "i8",
+     "kind": "tool"
+    },
+    {
+     "id": "i9",
+     "kind": "tool"
+    },
+    {
+     "id": "i10",
+     "kind": "assistant",
+     "text": "😀 hi"
+    },
+    {
+     "id": "i11",
+     "kind": "user",
+     "text": "Lead mode is on for this conversation 11"
+    },
+    {
+     "id": "i12",
+     "kind": "tool"
+    },
+    {
+     "id": "i13",
+     "kind": "user",
+     "text": "😀 hi"
+    },
+    {
+     "id": "i14",
+     "kind": "assistant",
+     "text": "reply 14"
+    },
+    {
+     "id": "i15",
+     "kind": "assistant",
+     "text": "😀 hi 15"
+    },
+    {
+     "id": "i16",
+     "kind": "assistant",
+     "text": "ask 16"
+    },
+    {
+     "id": "i17",
+     "kind": "assistant",
+     "text": "fix it"
+    },
+    {
+     "id": "i18",
+     "kind": "user",
+     "text": "ask 18"
+    },
+    {
+     "id": "i19",
+     "kind": "assistant",
+     "text": "  "
+    },
+    {
+     "id": "i20",
+     "kind": "tool"
+    },
+    {
+     "id": "i21",
+     "kind": "user",
+     "text": "ask"
+    },
+    {
+     "id": "i22",
+     "kind": "assistant",
+     "text": "  "
+    },
+    {
+     "id": "i23",
+     "kind": "assistant",
+     "text": "😀 hi 23"
+    },
+    {
+     "id": "i24",
+     "kind": "assistant",
+     "text": "reply 24"
+    },
+    {
+     "id": "i25",
+     "kind": "user",
+     "text": "  "
+    },
+    {
+     "id": "i26",
+     "kind": "assistant",
+     "text": "   26"
+    },
+    {
+     "id": "i27",
+     "kind": "assistant",
+     "text": "<lead-report>r"
+    },
+    {
+     "id": "i28",
+     "kind": "user",
+     "text": "Lead mode is on for this conversation 28"
+    },
+    {
+     "id": "i29",
+     "kind": "assistant",
+     "text": "<lead-report>r 29"
+    },
+    {
+     "id": "i30",
+     "kind": "assistant",
+     "text": "Lead mode is on for this conversation"
+    },
+    {
+     "id": "i31",
+     "kind": "tool"
+    }
+   ],
+   "first": 6,
+   "step": 4,
+   "max": 7
+  },
+  {
+   "name": "read paged 6",
+   "fn": "read",
+   "items": [
+    {
+     "id": "i0",
+     "kind": "user",
+     "text": "<lead-report>r 0"
+    },
+    {
+     "id": "i1",
+     "kind": "user",
+     "text": "Lead mode is on for this conversation 1"
+    },
+    {
+     "id": "i2",
+     "kind": "assistant",
+     "text": "fix it"
+    },
+    {
+     "id": "i3",
+     "kind": "assistant",
+     "text": "Lead mode is on for this conversation 3"
+    },
+    {
+     "id": "i4",
+     "kind": "assistant",
+     "text": "fix it"
+    },
+    {
+     "id": "i5",
+     "kind": "assistant",
+     "text": "  "
+    },
+    {
+     "id": "i6",
+     "kind": "assistant",
+     "text": "😀 hi"
+    },
+    {
+     "id": "i7",
+     "kind": "assistant",
+     "text": "ask"
+    },
+    {
+     "id": "i8",
+     "kind": "assistant",
+     "text": "ask"
+    },
+    {
+     "id": "i9",
+     "kind": "user",
+     "text": "fix it"
+    },
+    {
+     "id": "i10",
+     "kind": "user",
+     "text": ""
+    },
+    {
+     "id": "i11",
+     "kind": "assistant",
+     "text": "  "
+    }
+   ],
+   "first": 6,
+   "step": 1,
+   "max": 7
+  },
+  {
+   "name": "read paged 7",
+   "fn": "read",
+   "items": [
+    {
+     "id": "i0",
+     "kind": "tool"
+    },
+    {
+     "id": "i1",
+     "kind": "tool"
+    }
+   ],
+   "first": 1,
+   "step": 2,
+   "max": 1
+  },
+  {
+   "name": "read paged 8",
+   "fn": "read",
+   "items": [
+    {
+     "id": "i0",
+     "kind": "user",
+     "text": "reply 0"
+    },
+    {
+     "id": "i1",
+     "kind": "assistant",
+     "text": "<lead-report>r 1"
+    },
+    {
+     "id": "i2",
+     "kind": "tool"
+    },
+    {
+     "id": "i3",
+     "kind": "assistant",
+     "text": "ask 3"
+    },
+    {
+     "id": "i4",
+     "kind": "assistant",
+     "text": "<lead-report>r"
+    },
+    {
+     "id": "i5",
+     "kind": "user",
+     "text": "  "
+    },
+    {
+     "id": "i6",
+     "kind": "assistant",
+     "text": ""
+    }
+   ],
+   "first": 1,
+   "step": 3,
+   "max": 6
+  },
+  {
+   "name": "read paged 9",
+   "fn": "read",
+   "items": [
+    {
+     "id": "i0",
+     "kind": "assistant",
+     "text": "fix it 0"
+    },
+    {
+     "id": "i1",
+     "kind": "assistant",
+     "text": " 1"
+    },
+    {
+     "id": "i2",
+     "kind": "tool"
+    },
+    {
+     "id": "i3",
+     "kind": "assistant",
+     "text": "   3"
+    },
+    {
+     "id": "i4",
+     "kind": "user",
+     "text": "reply 4"
+    },
+    {
+     "id": "i5",
+     "kind": "user",
+     "text": "Lead mode is on for this conversation"
+    },
+    {
+     "id": "i6",
+     "kind": "tool"
+    },
+    {
+     "id": "i7",
+     "kind": "user",
+     "text": "ask 7"
+    },
+    {
+     "id": "i8",
+     "kind": "assistant",
+     "text": " 8"
+    },
+    {
+     "id": "i9",
+     "kind": "assistant",
+     "text": "fix it"
+    },
+    {
+     "id": "i10",
+     "kind": "user",
+     "text": "fix it 10"
+    },
+    {
+     "id": "i11",
+     "kind": "user",
+     "text": "ask 11"
+    },
+    {
+     "id": "i12",
+     "kind": "user",
+     "text": "😀 hi 12"
+    },
+    {
+     "id": "i13",
+     "kind": "user",
+     "text": "<lead-report>r 13"
+    },
+    {
+     "id": "i14",
+     "kind": "user",
+     "text": " 14"
+    },
+    {
+     "id": "i15",
+     "kind": "assistant",
+     "text": "😀 hi 15"
+    },
+    {
+     "id": "i16",
+     "kind": "user",
+     "text": "<lead-report>r"
+    },
+    {
+     "id": "i17",
+     "kind": "assistant",
+     "text": "  "
+    },
+    {
+     "id": "i18",
+     "kind": "user",
+     "text": " 18"
+    },
+    {
+     "id": "i19",
+     "kind": "assistant",
+     "text": "😀 hi"
+    },
+    {
+     "id": "i20",
+     "kind": "tool"
+    },
+    {
+     "id": "i21",
+     "kind": "tool"
+    },
+    {
+     "id": "i22",
+     "kind": "assistant",
+     "text": "Lead mode is on for this conversation"
+    },
+    {
+     "id": "i23",
+     "kind": "assistant",
+     "text": ""
+    },
+    {
+     "id": "i24",
+     "kind": "assistant",
+     "text": "Lead mode is on for this conversation"
+    },
+    {
+     "id": "i25",
+     "kind": "user",
+     "text": "😀 hi 25"
+    },
+    {
+     "id": "i26",
+     "kind": "user",
+     "text": "ask 26"
+    },
+    {
+     "id": "i27",
+     "kind": "user",
+     "text": "ask 27"
+    },
+    {
+     "id": "i28",
+     "kind": "user",
+     "text": "😀 hi"
+    }
+   ],
+   "first": 4,
+   "step": 1,
+   "max": 1
+  },
+  {
+   "name": "read paged 10",
+   "fn": "read",
+   "items": [
+    {
+     "id": "i0",
+     "kind": "user",
+     "text": "fix it"
+    },
+    {
+     "id": "i1",
+     "kind": "user",
+     "text": "  "
+    },
+    {
+     "id": "i2",
+     "kind": "assistant",
+     "text": "ask 2"
+    },
+    {
+     "id": "i3",
+     "kind": "assistant",
+     "text": "😀 hi 3"
+    }
+   ],
+   "first": 3,
+   "step": 1,
+   "max": 7
+  },
+  {
+   "name": "read paged 11",
+   "fn": "read",
+   "items": [
+    {
+     "id": "i0",
+     "kind": "user",
+     "text": "Lead mode is on for this conversation"
+    },
+    {
+     "id": "i1",
+     "kind": "assistant",
+     "text": ""
+    },
+    {
+     "id": "i2",
+     "kind": "assistant",
+     "text": "reply 2"
+    },
+    {
+     "id": "i3",
+     "kind": "assistant",
+     "text": ""
+    },
+    {
+     "id": "i4",
+     "kind": "user",
+     "text": "ask"
+    },
+    {
+     "id": "i5",
+     "kind": "user",
+     "text": "reply"
+    },
+    {
+     "id": "i6",
+     "kind": "assistant",
+     "text": "ask 6"
+    },
+    {
+     "id": "i7",
+     "kind": "tool"
+    },
+    {
+     "id": "i8",
+     "kind": "user",
+     "text": ""
+    },
+    {
+     "id": "i9",
+     "kind": "assistant",
+     "text": "reply"
+    },
+    {
+     "id": "i10",
+     "kind": "tool"
+    },
+    {
+     "id": "i11",
+     "kind": "tool"
+    },
+    {
+     "id": "i12",
+     "kind": "assistant",
+     "text": "<lead-report>r 12"
+    },
+    {
+     "id": "i13",
+     "kind": "user",
+     "text": "😀 hi 13"
+    },
+    {
+     "id": "i14",
+     "kind": "assistant",
+     "text": "  "
+    },
+    {
+     "id": "i15",
+     "kind": "assistant",
+     "text": "Lead mode is on for this conversation 15"
+    },
+    {
+     "id": "i16",
+     "kind": "user",
+     "text": "ask 16"
+    },
+    {
+     "id": "i17",
+     "kind": "assistant",
+     "text": ""
+    },
+    {
+     "id": "i18",
+     "kind": "assistant",
+     "text": "fix it"
+    },
+    {
+     "id": "i19",
+     "kind": "user",
+     "text": "Lead mode is on for this conversation 19"
+    },
+    {
+     "id": "i20",
+     "kind": "user",
+     "text": "   20"
+    },
+    {
+     "id": "i21",
+     "kind": "user",
+     "text": "😀 hi"
+    },
+    {
+     "id": "i22",
+     "kind": "user",
+     "text": ""
+    },
+    {
+     "id": "i23",
+     "kind": "assistant",
+     "text": "reply"
+    },
+    {
+     "id": "i24",
+     "kind": "tool"
+    },
+    {
+     "id": "i25",
+     "kind": "user",
+     "text": "reply"
+    },
+    {
+     "id": "i26",
+     "kind": "user",
+     "text": ""
+    }
+   ],
+   "first": 6,
+   "step": 3,
+   "max": 8
+  },
+  {
+   "name": "read paged 12",
+   "fn": "read",
+   "items": [
+    {
+     "id": "i0",
+     "kind": "assistant",
+     "text": "<lead-report>r 0"
+    },
+    {
+     "id": "i1",
+     "kind": "tool"
+    },
+    {
+     "id": "i2",
+     "kind": "tool"
+    },
+    {
+     "id": "i3",
+     "kind": "assistant",
+     "text": "Lead mode is on for this conversation 3"
+    },
+    {
+     "id": "i4",
+     "kind": "user",
+     "text": "<lead-report>r 4"
+    },
+    {
+     "id": "i5",
+     "kind": "tool"
+    },
+    {
+     "id": "i6",
+     "kind": "assistant",
+     "text": "reply 6"
+    },
+    {
+     "id": "i7",
+     "kind": "assistant",
+     "text": "fix it 7"
+    },
+    {
+     "id": "i8",
+     "kind": "user",
+     "text": "Lead mode is on for this conversation 8"
+    },
+    {
+     "id": "i9",
+     "kind": "tool"
+    },
+    {
+     "id": "i10",
+     "kind": "tool"
+    }
+   ],
+   "first": 5,
+   "step": 2,
+   "max": 6
+  },
+  {
+   "name": "read paged 13",
+   "fn": "read",
+   "items": [
+    {
+     "id": "i0",
+     "kind": "user",
+     "text": "ask"
+    },
+    {
+     "id": "i1",
+     "kind": "user",
+     "text": "<lead-report>r"
+    },
+    {
+     "id": "i2",
+     "kind": "tool"
+    },
+    {
+     "id": "i3",
+     "kind": "assistant",
+     "text": "   3"
+    },
+    {
+     "id": "i4",
+     "kind": "assistant",
+     "text": "<lead-report>r 4"
+    },
+    {
+     "id": "i5",
+     "kind": "assistant",
+     "text": "reply"
+    },
+    {
+     "id": "i6",
+     "kind": "user",
+     "text": "😀 hi"
+    },
+    {
+     "id": "i7",
+     "kind": "assistant",
+     "text": "<lead-report>r 7"
+    },
+    {
+     "id": "i8",
+     "kind": "tool"
+    },
+    {
+     "id": "i9",
+     "kind": "assistant",
+     "text": "ask 9"
+    },
+    {
+     "id": "i10",
+     "kind": "tool"
+    },
+    {
+     "id": "i11",
+     "kind": "assistant",
+     "text": "<lead-report>r 11"
+    },
+    {
+     "id": "i12",
+     "kind": "assistant",
+     "text": " 12"
+    },
+    {
+     "id": "i13",
+     "kind": "tool"
+    },
+    {
+     "id": "i14",
+     "kind": "user",
+     "text": "fix it 14"
+    },
+    {
+     "id": "i15",
+     "kind": "assistant",
+     "text": "<lead-report>r 15"
+    },
+    {
+     "id": "i16",
+     "kind": "assistant",
+     "text": "😀 hi 16"
+    },
+    {
+     "id": "i17",
+     "kind": "tool"
+    },
+    {
+     "id": "i18",
+     "kind": "tool"
+    },
+    {
+     "id": "i19",
+     "kind": "assistant",
+     "text": "<lead-report>r"
+    },
+    {
+     "id": "i20",
+     "kind": "assistant",
+     "text": "  "
+    },
+    {
+     "id": "i21",
+     "kind": "user",
+     "text": "😀 hi 21"
+    },
+    {
+     "id": "i22",
+     "kind": "user",
+     "text": " 22"
+    },
+    {
+     "id": "i23",
+     "kind": "user",
+     "text": ""
+    },
+    {
+     "id": "i24",
+     "kind": "assistant",
+     "text": "ask 24"
+    },
+    {
+     "id": "i25",
+     "kind": "user",
+     "text": "😀 hi 25"
+    },
+    {
+     "id": "i26",
+     "kind": "tool"
+    },
+    {
+     "id": "i27",
+     "kind": "user",
+     "text": "<lead-report>r"
+    },
+    {
+     "id": "i28",
+     "kind": "assistant",
+     "text": "  "
+    }
+   ],
+   "first": 2,
+   "step": 5,
+   "max": 6
+  },
+  {
+   "name": "read paged 14",
+   "fn": "read",
+   "items": [
+    {
+     "id": "i0",
+     "kind": "tool"
+    },
+    {
+     "id": "i1",
+     "kind": "user",
+     "text": "Lead mode is on for this conversation"
+    },
+    {
+     "id": "i2",
+     "kind": "user",
+     "text": "reply 2"
+    },
+    {
+     "id": "i3",
+     "kind": "assistant",
+     "text": "fix it"
+    },
+    {
+     "id": "i4",
+     "kind": "assistant",
+     "text": " 4"
+    },
+    {
+     "id": "i5",
+     "kind": "tool"
+    },
+    {
+     "id": "i6",
+     "kind": "assistant",
+     "text": "Lead mode is on for this conversation 6"
+    },
+    {
+     "id": "i7",
+     "kind": "user",
+     "text": "reply 7"
+    },
+    {
+     "id": "i8",
+     "kind": "user",
+     "text": "fix it 8"
+    },
+    {
+     "id": "i9",
+     "kind": "user",
+     "text": "reply"
+    },
+    {
+     "id": "i10",
+     "kind": "assistant",
+     "text": "<lead-report>r 10"
+    },
+    {
+     "id": "i11",
+     "kind": "user",
+     "text": "Lead mode is on for this conversation 11"
+    },
+    {
+     "id": "i12",
+     "kind": "assistant",
+     "text": "  "
+    },
+    {
+     "id": "i13",
+     "kind": "user",
+     "text": ""
+    },
+    {
+     "id": "i14",
+     "kind": "user",
+     "text": ""
+    },
+    {
+     "id": "i15",
+     "kind": "assistant",
+     "text": "fix it"
+    },
+    {
+     "id": "i16",
+     "kind": "assistant",
+     "text": "reply"
+    },
+    {
+     "id": "i17",
+     "kind": "user",
+     "text": "😀 hi"
+    },
+    {
+     "id": "i18",
+     "kind": "assistant",
+     "text": "reply 18"
+    },
+    {
+     "id": "i19",
+     "kind": "assistant",
+     "text": "ask 19"
+    },
+    {
+     "id": "i20",
+     "kind": "user",
+     "text": "😀 hi 20"
+    },
+    {
+     "id": "i21",
+     "kind": "assistant",
+     "text": "😀 hi"
+    },
+    {
+     "id": "i22",
+     "kind": "assistant",
+     "text": "<lead-report>r 22"
+    },
+    {
+     "id": "i23",
+     "kind": "assistant",
+     "text": "Lead mode is on for this conversation 23"
+    },
+    {
+     "id": "i24",
+     "kind": "tool"
+    },
+    {
+     "id": "i25",
+     "kind": "assistant",
+     "text": "fix it 25"
+    },
+    {
+     "id": "i26",
+     "kind": "assistant",
+     "text": "Lead mode is on for this conversation"
+    },
+    {
+     "id": "i27",
+     "kind": "assistant",
+     "text": "ask 27"
+    },
+    {
+     "id": "i28",
+     "kind": "tool"
+    },
+    {
+     "id": "i29",
+     "kind": "assistant",
+     "text": "  "
+    },
+    {
+     "id": "i30",
+     "kind": "user",
+     "text": "ask"
+    },
+    {
+     "id": "i31",
+     "kind": "user",
+     "text": "fix it"
+    },
+    {
+     "id": "i32",
+     "kind": "user",
+     "text": "<lead-report>r 32"
+    },
+    {
+     "id": "i33",
+     "kind": "assistant",
+     "text": "reply 33"
+    },
+    {
+     "id": "i34",
+     "kind": "user",
+     "text": "Lead mode is on for this conversation 34"
+    },
+    {
+     "id": "i35",
+     "kind": "user",
+     "text": "reply"
+    },
+    {
+     "id": "i36",
+     "kind": "user",
+     "text": "Lead mode is on for this conversation 36"
+    },
+    {
+     "id": "i37",
+     "kind": "assistant",
+     "text": "   37"
+    }
+   ],
+   "first": 5,
+   "step": 1,
+   "max": 2
+  },
+  {
+   "name": "read paged 15",
+   "fn": "read",
+   "items": [
+    {
+     "id": "i0",
+     "kind": "assistant",
+     "text": "😀 hi 0"
+    },
+    {
+     "id": "i1",
+     "kind": "assistant",
+     "text": "<lead-report>r"
+    },
+    {
+     "id": "i2",
+     "kind": "tool"
+    },
+    {
+     "id": "i3",
+     "kind": "user",
+     "text": "ask"
+    },
+    {
+     "id": "i4",
+     "kind": "user",
+     "text": "fix it"
+    },
+    {
+     "id": "i5",
+     "kind": "assistant",
+     "text": "ask"
+    },
+    {
+     "id": "i6",
+     "kind": "assistant",
+     "text": "   6"
+    },
+    {
+     "id": "i7",
+     "kind": "user",
+     "text": "ask 7"
+    },
+    {
+     "id": "i8",
+     "kind": "assistant",
+     "text": "<lead-report>r 8"
+    },
+    {
+     "id": "i9",
+     "kind": "tool"
+    },
+    {
+     "id": "i10",
+     "kind": "assistant",
+     "text": "fix it 10"
+    },
+    {
+     "id": "i11",
+     "kind": "tool"
+    },
+    {
+     "id": "i12",
+     "kind": "assistant",
+     "text": "reply"
+    },
+    {
+     "id": "i13",
+     "kind": "user",
+     "text": "   13"
+    },
+    {
+     "id": "i14",
+     "kind": "user",
+     "text": " 14"
+    },
+    {
+     "id": "i15",
+     "kind": "assistant",
+     "text": "Lead mode is on for this conversation"
+    },
+    {
+     "id": "i16",
+     "kind": "assistant",
+     "text": "  "
+    },
+    {
+     "id": "i17",
+     "kind": "user",
+     "text": "reply"
+    },
+    {
+     "id": "i18",
+     "kind": "user",
+     "text": "reply"
+    },
+    {
+     "id": "i19",
+     "kind": "assistant",
+     "text": "ask 19"
+    },
+    {
+     "id": "i20",
+     "kind": "assistant",
+     "text": "😀 hi 20"
+    },
+    {
+     "id": "i21",
+     "kind": "user",
+     "text": "<lead-report>r 21"
+    },
+    {
+     "id": "i22",
+     "kind": "user",
+     "text": "   22"
+    },
+    {
+     "id": "i23",
+     "kind": "user",
+     "text": "ask"
+    },
+    {
+     "id": "i24",
+     "kind": "assistant",
+     "text": "ask 24"
+    },
+    {
+     "id": "i25",
+     "kind": "assistant",
+     "text": "Lead mode is on for this conversation 25"
+    },
+    {
+     "id": "i26",
+     "kind": "user",
+     "text": "reply"
+    },
+    {
+     "id": "i27",
+     "kind": "assistant",
+     "text": "<lead-report>r 27"
+    },
+    {
+     "id": "i28",
+     "kind": "assistant",
+     "text": "  "
+    },
+    {
+     "id": "i29",
+     "kind": "assistant",
+     "text": "reply"
+    },
+    {
+     "id": "i30",
+     "kind": "user",
+     "text": "Lead mode is on for this conversation 30"
+    },
+    {
+     "id": "i31",
+     "kind": "tool"
+    },
+    {
+     "id": "i32",
+     "kind": "user",
+     "text": "😀 hi"
+    }
+   ],
+   "first": 3,
+   "step": 3,
+   "max": 4
+  },
+  {
+   "name": "read paged 16",
+   "fn": "read",
+   "items": [
+    {
+     "id": "i0",
+     "kind": "assistant",
+     "text": "reply"
+    },
+    {
+     "id": "i1",
+     "kind": "assistant",
+     "text": ""
+    },
+    {
+     "id": "i2",
+     "kind": "user",
+     "text": " 2"
+    },
+    {
+     "id": "i3",
+     "kind": "assistant",
+     "text": "reply 3"
+    },
+    {
+     "id": "i4",
+     "kind": "tool"
+    },
+    {
+     "id": "i5",
+     "kind": "user",
+     "text": "Lead mode is on for this conversation"
+    },
+    {
+     "id": "i6",
+     "kind": "assistant",
+     "text": "😀 hi"
+    },
+    {
+     "id": "i7",
+     "kind": "assistant",
+     "text": "😀 hi"
+    },
+    {
+     "id": "i8",
+     "kind": "user",
+     "text": "Lead mode is on for this conversation"
+    },
+    {
+     "id": "i9",
+     "kind": "user",
+     "text": "😀 hi"
+    },
+    {
+     "id": "i10",
+     "kind": "user",
+     "text": "<lead-report>r"
+    },
+    {
+     "id": "i11",
+     "kind": "user",
+     "text": "reply 11"
+    },
+    {
+     "id": "i12",
+     "kind": "user",
+     "text": "Lead mode is on for this conversation 12"
+    },
+    {
+     "id": "i13",
+     "kind": "assistant",
+     "text": "ask"
+    },
+    {
+     "id": "i14",
+     "kind": "tool"
+    },
+    {
+     "id": "i15",
+     "kind": "assistant",
+     "text": "fix it 15"
+    },
+    {
+     "id": "i16",
+     "kind": "assistant",
+     "text": "fix it"
+    }
+   ],
+   "first": 6,
+   "step": 1,
+   "max": 4
+  },
+  {
+   "name": "read paged 17",
+   "fn": "read",
+   "items": [
+    {
+     "id": "i0",
+     "kind": "user",
+     "text": "reply"
+    },
+    {
+     "id": "i1",
+     "kind": "user",
+     "text": "reply 1"
+    },
+    {
+     "id": "i2",
+     "kind": "user",
+     "text": ""
+    },
+    {
+     "id": "i3",
+     "kind": "tool"
+    },
+    {
+     "id": "i4",
+     "kind": "assistant",
+     "text": " 4"
+    },
+    {
+     "id": "i5",
+     "kind": "assistant",
+     "text": ""
+    },
+    {
+     "id": "i6",
+     "kind": "tool"
+    },
+    {
+     "id": "i7",
+     "kind": "tool"
+    },
+    {
+     "id": "i8",
+     "kind": "user",
+     "text": "Lead mode is on for this conversation 8"
+    },
+    {
+     "id": "i9",
+     "kind": "user",
+     "text": ""
+    },
+    {
+     "id": "i10",
+     "kind": "user",
+     "text": "<lead-report>r 10"
+    }
+   ],
+   "first": 5,
+   "step": 4,
+   "max": 5
+  },
+  {
+   "name": "read paged 18",
+   "fn": "read",
+   "items": [
+    {
+     "id": "i0",
+     "kind": "assistant",
+     "text": "fix it"
+    },
+    {
+     "id": "i1",
+     "kind": "tool"
+    },
+    {
+     "id": "i2",
+     "kind": "user",
+     "text": "Lead mode is on for this conversation"
+    },
+    {
+     "id": "i3",
+     "kind": "assistant",
+     "text": "reply 3"
+    },
+    {
+     "id": "i4",
+     "kind": "tool"
+    },
+    {
+     "id": "i5",
+     "kind": "assistant",
+     "text": "fix it"
+    },
+    {
+     "id": "i6",
+     "kind": "tool"
+    },
+    {
+     "id": "i7",
+     "kind": "tool"
+    },
+    {
+     "id": "i8",
+     "kind": "user",
+     "text": "  "
+    },
+    {
+     "id": "i9",
+     "kind": "user",
+     "text": "Lead mode is on for this conversation"
+    },
+    {
+     "id": "i10",
+     "kind": "tool"
+    },
+    {
+     "id": "i11",
+     "kind": "user",
+     "text": "<lead-report>r 11"
+    },
+    {
+     "id": "i12",
+     "kind": "tool"
+    },
+    {
+     "id": "i13",
+     "kind": "assistant",
+     "text": "😀 hi"
+    },
+    {
+     "id": "i14",
+     "kind": "user",
+     "text": "Lead mode is on for this conversation 14"
+    },
+    {
+     "id": "i15",
+     "kind": "assistant",
+     "text": "<lead-report>r"
+    },
+    {
+     "id": "i16",
+     "kind": "tool"
+    },
+    {
+     "id": "i17",
+     "kind": "user",
+     "text": "fix it"
+    },
+    {
+     "id": "i18",
+     "kind": "user",
+     "text": "fix it"
+    },
+    {
+     "id": "i19",
+     "kind": "user",
+     "text": "😀 hi 19"
+    },
+    {
+     "id": "i20",
+     "kind": "assistant",
+     "text": "reply"
+    },
+    {
+     "id": "i21",
+     "kind": "user",
+     "text": " 21"
+    },
+    {
+     "id": "i22",
+     "kind": "user",
+     "text": "😀 hi"
+    },
+    {
+     "id": "i23",
+     "kind": "assistant",
+     "text": "😀 hi 23"
+    },
+    {
+     "id": "i24",
+     "kind": "tool"
+    }
+   ],
+   "first": 3,
+   "step": 3,
+   "max": 2
+  },
+  {
+   "name": "read paged 19",
+   "fn": "read",
+   "items": [
+    {
+     "id": "i0",
+     "kind": "user",
+     "text": "<lead-report>r 0"
+    },
+    {
+     "id": "i1",
+     "kind": "assistant",
+     "text": "😀 hi"
+    }
+   ],
+   "first": 3,
+   "step": 5,
+   "max": 3
+  },
+  {
+   "name": "read paged 20",
+   "fn": "read",
+   "items": [
+    {
+     "id": "i0",
+     "kind": "assistant",
+     "text": "😀 hi 0"
+    },
+    {
+     "id": "i1",
+     "kind": "tool"
+    },
+    {
+     "id": "i2",
+     "kind": "user",
+     "text": "😀 hi 2"
+    },
+    {
+     "id": "i3",
+     "kind": "tool"
+    },
+    {
+     "id": "i4",
+     "kind": "user",
+     "text": "ask 4"
+    },
+    {
+     "id": "i5",
+     "kind": "user",
+     "text": "Lead mode is on for this conversation"
+    },
+    {
+     "id": "i6",
+     "kind": "tool"
+    },
+    {
+     "id": "i7",
+     "kind": "tool"
+    },
+    {
+     "id": "i8",
+     "kind": "assistant",
+     "text": "😀 hi"
+    },
+    {
+     "id": "i9",
+     "kind": "user",
+     "text": "ask"
+    },
+    {
+     "id": "i10",
+     "kind": "tool"
+    },
+    {
+     "id": "i11",
+     "kind": "user",
+     "text": "   11"
+    },
+    {
+     "id": "i12",
+     "kind": "tool"
+    },
+    {
+     "id": "i13",
+     "kind": "assistant",
+     "text": "<lead-report>r 13"
+    },
+    {
+     "id": "i14",
+     "kind": "tool"
+    },
+    {
+     "id": "i15",
+     "kind": "assistant",
+     "text": "fix it 15"
+    },
+    {
+     "id": "i16",
+     "kind": "user",
+     "text": "reply"
+    },
+    {
+     "id": "i17",
+     "kind": "user",
+     "text": "Lead mode is on for this conversation"
+    },
+    {
+     "id": "i18",
+     "kind": "assistant",
+     "text": "Lead mode is on for this conversation"
+    }
+   ],
+   "first": 1,
+   "step": 3,
+   "max": 8
+  },
+  {
+   "name": "read paged 21",
+   "fn": "read",
+   "items": [
+    {
+     "id": "i0",
+     "kind": "assistant",
+     "text": "😀 hi 0"
+    },
+    {
+     "id": "i1",
+     "kind": "assistant",
+     "text": "Lead mode is on for this conversation 1"
+    },
+    {
+     "id": "i2",
+     "kind": "user",
+     "text": "😀 hi 2"
+    },
+    {
+     "id": "i3",
+     "kind": "user",
+     "text": "reply 3"
+    }
+   ],
+   "first": 2,
+   "step": 5,
+   "max": 6
+  },
+  {
+   "name": "read paged 22",
+   "fn": "read",
+   "items": [
+    {
+     "id": "i0",
+     "kind": "user",
+     "text": "<lead-report>r 0"
+    },
+    {
+     "id": "i1",
+     "kind": "assistant",
+     "text": "fix it 1"
+    },
+    {
+     "id": "i2",
+     "kind": "user",
+     "text": "  "
+    },
+    {
+     "id": "i3",
+     "kind": "user",
+     "text": "ask"
+    },
+    {
+     "id": "i4",
+     "kind": "tool"
+    },
+    {
+     "id": "i5",
+     "kind": "assistant",
+     "text": "<lead-report>r 5"
+    },
+    {
+     "id": "i6",
+     "kind": "user",
+     "text": "  "
+    },
+    {
+     "id": "i7",
+     "kind": "user",
+     "text": ""
+    },
+    {
+     "id": "i8",
+     "kind": "user",
+     "text": "  "
+    },
+    {
+     "id": "i9",
+     "kind": "user",
+     "text": "<lead-report>r 9"
+    },
+    {
+     "id": "i10",
+     "kind": "assistant",
+     "text": "ask 10"
+    },
+    {
+     "id": "i11",
+     "kind": "assistant",
+     "text": "   11"
+    },
+    {
+     "id": "i12",
+     "kind": "user",
+     "text": "Lead mode is on for this conversation 12"
+    },
+    {
+     "id": "i13",
+     "kind": "tool"
+    },
+    {
+     "id": "i14",
+     "kind": "user",
+     "text": "ask"
+    },
+    {
+     "id": "i15",
+     "kind": "user",
+     "text": "ask 15"
+    },
+    {
+     "id": "i16",
+     "kind": "user",
+     "text": "fix it 16"
+    },
+    {
+     "id": "i17",
+     "kind": "user",
+     "text": "   17"
+    },
+    {
+     "id": "i18",
+     "kind": "tool"
+    },
+    {
+     "id": "i19",
+     "kind": "assistant",
+     "text": "ask 19"
+    },
+    {
+     "id": "i20",
+     "kind": "assistant",
+     "text": "  "
+    },
+    {
+     "id": "i21",
+     "kind": "user",
+     "text": "😀 hi 21"
+    },
+    {
+     "id": "i22",
+     "kind": "tool"
+    },
+    {
+     "id": "i23",
+     "kind": "assistant",
+     "text": "😀 hi"
+    },
+    {
+     "id": "i24",
+     "kind": "user",
+     "text": "  "
+    },
+    {
+     "id": "i25",
+     "kind": "assistant",
+     "text": "reply"
+    },
+    {
+     "id": "i26",
+     "kind": "assistant",
+     "text": "  "
+    },
+    {
+     "id": "i27",
+     "kind": "user",
+     "text": "  "
+    },
+    {
+     "id": "i28",
+     "kind": "user",
+     "text": "  "
+    },
+    {
+     "id": "i29",
+     "kind": "user",
+     "text": " 29"
+    },
+    {
+     "id": "i30",
+     "kind": "assistant",
+     "text": "fix it 30"
+    },
+    {
+     "id": "i31",
+     "kind": "user",
+     "text": "reply 31"
+    },
+    {
+     "id": "i32",
+     "kind": "tool"
+    },
+    {
+     "id": "i33",
+     "kind": "assistant",
+     "text": " 33"
+    },
+    {
+     "id": "i34",
+     "kind": "assistant",
+     "text": "fix it 34"
+    },
+    {
+     "id": "i35",
+     "kind": "tool"
+    }
+   ],
+   "first": 1,
+   "step": 1,
+   "max": 2
+  },
+  {
+   "name": "read paged 23",
+   "fn": "read",
+   "items": [
+    {
+     "id": "i0",
+     "kind": "tool"
+    },
+    {
+     "id": "i1",
+     "kind": "user",
+     "text": "   1"
+    },
+    {
+     "id": "i2",
+     "kind": "assistant",
+     "text": "  "
+    },
+    {
+     "id": "i3",
+     "kind": "assistant",
+     "text": "  "
+    },
+    {
+     "id": "i4",
+     "kind": "user",
+     "text": "Lead mode is on for this conversation 4"
+    },
+    {
+     "id": "i5",
+     "kind": "assistant",
+     "text": "  "
+    }
+   ],
+   "first": 5,
+   "step": 3,
+   "max": 7
+  },
+  {
+   "name": "read paged 24",
+   "fn": "read",
+   "items": [
+    {
+     "id": "i0",
+     "kind": "user",
+     "text": "reply"
+    },
+    {
+     "id": "i1",
+     "kind": "assistant",
+     "text": "😀 hi 1"
+    },
+    {
+     "id": "i2",
+     "kind": "assistant",
+     "text": "😀 hi 2"
+    },
+    {
+     "id": "i3",
+     "kind": "tool"
+    },
+    {
+     "id": "i4",
+     "kind": "tool"
+    },
+    {
+     "id": "i5",
+     "kind": "user",
+     "text": "fix it 5"
+    },
+    {
+     "id": "i6",
+     "kind": "assistant",
+     "text": "fix it 6"
+    },
+    {
+     "id": "i7",
+     "kind": "user",
+     "text": "😀 hi 7"
+    },
+    {
+     "id": "i8",
+     "kind": "tool"
+    },
+    {
+     "id": "i9",
+     "kind": "assistant",
+     "text": "   9"
+    },
+    {
+     "id": "i10",
+     "kind": "user",
+     "text": "fix it 10"
+    },
+    {
+     "id": "i11",
+     "kind": "assistant",
+     "text": ""
+    },
+    {
+     "id": "i12",
+     "kind": "user",
+     "text": "ask"
+    },
+    {
+     "id": "i13",
+     "kind": "user",
+     "text": "   13"
+    },
+    {
+     "id": "i14",
+     "kind": "user",
+     "text": "reply 14"
+    },
+    {
+     "id": "i15",
+     "kind": "user",
+     "text": "fix it 15"
+    },
+    {
+     "id": "i16",
+     "kind": "tool"
+    },
+    {
+     "id": "i17",
+     "kind": "tool"
+    },
+    {
+     "id": "i18",
+     "kind": "assistant",
+     "text": "<lead-report>r"
+    },
+    {
+     "id": "i19",
+     "kind": "user",
+     "text": " 19"
+    },
+    {
+     "id": "i20",
+     "kind": "assistant",
+     "text": ""
+    },
+    {
+     "id": "i21",
+     "kind": "user",
+     "text": "ask"
+    },
+    {
+     "id": "i22",
+     "kind": "tool"
+    },
+    {
+     "id": "i23",
+     "kind": "assistant",
+     "text": "reply 23"
+    },
+    {
+     "id": "i24",
+     "kind": "assistant",
+     "text": "ask 24"
+    },
+    {
+     "id": "i25",
+     "kind": "user",
+     "text": "reply 25"
+    },
+    {
+     "id": "i26",
+     "kind": "tool"
+    }
+   ],
+   "first": 6,
+   "step": 2,
+   "max": 3
+  },
+  {
+   "name": "read paged 25",
+   "fn": "read",
+   "items": [
+    {
+     "id": "i0",
+     "kind": "assistant",
+     "text": "  "
+    },
+    {
+     "id": "i1",
+     "kind": "user",
+     "text": "ask"
+    },
+    {
+     "id": "i2",
+     "kind": "user",
+     "text": "😀 hi 2"
+    },
+    {
+     "id": "i3",
+     "kind": "assistant",
+     "text": "reply 3"
+    },
+    {
+     "id": "i4",
+     "kind": "user",
+     "text": "ask"
+    },
+    {
+     "id": "i5",
+     "kind": "assistant",
+     "text": "  "
+    },
+    {
+     "id": "i6",
+     "kind": "user",
+     "text": "😀 hi"
+    },
+    {
+     "id": "i7",
+     "kind": "assistant",
+     "text": "Lead mode is on for this conversation"
+    },
+    {
+     "id": "i8",
+     "kind": "user",
+     "text": "Lead mode is on for this conversation 8"
+    },
+    {
+     "id": "i9",
+     "kind": "user",
+     "text": "ask 9"
+    },
+    {
+     "id": "i10",
+     "kind": "tool"
+    },
+    {
+     "id": "i11",
+     "kind": "user",
+     "text": "  "
+    },
+    {
+     "id": "i12",
+     "kind": "user",
+     "text": "Lead mode is on for this conversation"
+    },
+    {
+     "id": "i13",
+     "kind": "tool"
+    },
+    {
+     "id": "i14",
+     "kind": "assistant",
+     "text": "   14"
+    },
+    {
+     "id": "i15",
+     "kind": "tool"
+    },
+    {
+     "id": "i16",
+     "kind": "assistant",
+     "text": "   16"
+    },
+    {
+     "id": "i17",
+     "kind": "assistant",
+     "text": "fix it"
+    }
+   ],
+   "first": 6,
+   "step": 2,
+   "max": 6
+  },
+  {
+   "name": "read paged 26",
+   "fn": "read",
+   "items": [
+    {
+     "id": "i0",
+     "kind": "tool"
+    },
+    {
+     "id": "i1",
+     "kind": "tool"
+    },
+    {
+     "id": "i2",
+     "kind": "tool"
+    },
+    {
+     "id": "i3",
+     "kind": "assistant",
+     "text": "ask 3"
+    },
+    {
+     "id": "i4",
+     "kind": "assistant",
+     "text": "😀 hi"
+    },
+    {
+     "id": "i5",
+     "kind": "assistant",
+     "text": "reply 5"
+    },
+    {
+     "id": "i6",
+     "kind": "assistant",
+     "text": "fix it 6"
+    },
+    {
+     "id": "i7",
+     "kind": "user",
+     "text": "  "
+    },
+    {
+     "id": "i8",
+     "kind": "user",
+     "text": "fix it 8"
+    },
+    {
+     "id": "i9",
+     "kind": "user",
+     "text": "reply 9"
+    },
+    {
+     "id": "i10",
+     "kind": "user",
+     "text": "fix it 10"
+    },
+    {
+     "id": "i11",
+     "kind": "tool"
+    },
+    {
+     "id": "i12",
+     "kind": "assistant",
+     "text": "😀 hi 12"
+    },
+    {
+     "id": "i13",
+     "kind": "assistant",
+     "text": ""
+    },
+    {
+     "id": "i14",
+     "kind": "user",
+     "text": "Lead mode is on for this conversation"
+    },
+    {
+     "id": "i15",
+     "kind": "user",
+     "text": " 15"
+    },
+    {
+     "id": "i16",
+     "kind": "assistant",
+     "text": "reply 16"
+    },
+    {
+     "id": "i17",
+     "kind": "assistant",
+     "text": " 17"
+    },
+    {
+     "id": "i18",
+     "kind": "assistant",
+     "text": "😀 hi 18"
+    },
+    {
+     "id": "i19",
+     "kind": "assistant",
+     "text": "   19"
+    },
+    {
+     "id": "i20",
+     "kind": "tool"
+    },
+    {
+     "id": "i21",
+     "kind": "assistant",
+     "text": "fix it 21"
+    },
+    {
+     "id": "i22",
+     "kind": "user",
+     "text": "reply 22"
+    },
+    {
+     "id": "i23",
+     "kind": "assistant",
+     "text": "😀 hi 23"
+    }
+   ],
+   "first": 5,
+   "step": 5,
+   "max": 8
+  },
+  {
+   "name": "read paged 27",
+   "fn": "read",
+   "items": [
+    {
+     "id": "i0",
+     "kind": "user",
+     "text": "fix it 0"
+    },
+    {
+     "id": "i1",
+     "kind": "assistant",
+     "text": "<lead-report>r"
+    },
+    {
+     "id": "i2",
+     "kind": "assistant",
+     "text": "Lead mode is on for this conversation"
+    },
+    {
+     "id": "i3",
+     "kind": "assistant",
+     "text": ""
+    },
+    {
+     "id": "i4",
+     "kind": "tool"
+    },
+    {
+     "id": "i5",
+     "kind": "user",
+     "text": "reply 5"
+    },
+    {
+     "id": "i6",
+     "kind": "user",
+     "text": "reply"
+    },
+    {
+     "id": "i7",
+     "kind": "tool"
+    },
+    {
+     "id": "i8",
+     "kind": "assistant",
+     "text": "  "
+    },
+    {
+     "id": "i9",
+     "kind": "tool"
+    },
+    {
+     "id": "i10",
+     "kind": "assistant",
+     "text": "  "
+    },
+    {
+     "id": "i11",
+     "kind": "assistant",
+     "text": "😀 hi 11"
+    },
+    {
+     "id": "i12",
+     "kind": "tool"
+    },
+    {
+     "id": "i13",
+     "kind": "user",
+     "text": "Lead mode is on for this conversation"
+    },
+    {
+     "id": "i14",
+     "kind": "assistant",
+     "text": "😀 hi"
+    },
+    {
+     "id": "i15",
+     "kind": "user",
+     "text": "😀 hi"
+    },
+    {
+     "id": "i16",
+     "kind": "assistant",
+     "text": "<lead-report>r 16"
+    },
+    {
+     "id": "i17",
+     "kind": "user",
+     "text": "😀 hi"
+    },
+    {
+     "id": "i18",
+     "kind": "assistant",
+     "text": "fix it 18"
+    },
+    {
+     "id": "i19",
+     "kind": "user",
+     "text": "<lead-report>r"
+    },
+    {
+     "id": "i20",
+     "kind": "assistant",
+     "text": "fix it"
+    },
+    {
+     "id": "i21",
+     "kind": "user",
+     "text": "<lead-report>r"
+    },
+    {
+     "id": "i22",
+     "kind": "user",
+     "text": "ask"
+    },
+    {
+     "id": "i23",
+     "kind": "assistant",
+     "text": "Lead mode is on for this conversation"
+    },
+    {
+     "id": "i24",
+     "kind": "assistant",
+     "text": " 24"
+    },
+    {
+     "id": "i25",
+     "kind": "assistant",
+     "text": "😀 hi 25"
+    },
+    {
+     "id": "i26",
+     "kind": "user",
+     "text": "😀 hi 26"
+    },
+    {
+     "id": "i27",
+     "kind": "assistant",
+     "text": ""
+    },
+    {
+     "id": "i28",
+     "kind": "assistant",
+     "text": "Lead mode is on for this conversation 28"
+    },
+    {
+     "id": "i29",
+     "kind": "assistant",
+     "text": "ask 29"
+    },
+    {
+     "id": "i30",
+     "kind": "user",
+     "text": "fix it"
+    },
+    {
+     "id": "i31",
+     "kind": "user",
+     "text": ""
+    }
+   ],
+   "first": 5,
+   "step": 4,
+   "max": 1
+  },
+  {
+   "name": "read paged 28",
+   "fn": "read",
+   "items": [
+    {
+     "id": "i0",
+     "kind": "tool"
+    },
+    {
+     "id": "i1",
+     "kind": "tool"
+    },
+    {
+     "id": "i2",
+     "kind": "tool"
+    },
+    {
+     "id": "i3",
+     "kind": "assistant",
+     "text": "fix it"
+    },
+    {
+     "id": "i4",
+     "kind": "assistant",
+     "text": "Lead mode is on for this conversation 4"
+    },
+    {
+     "id": "i5",
+     "kind": "assistant",
+     "text": "reply"
+    },
+    {
+     "id": "i6",
+     "kind": "assistant",
+     "text": "reply"
+    },
+    {
+     "id": "i7",
+     "kind": "assistant",
+     "text": "ask 7"
+    },
+    {
+     "id": "i8",
+     "kind": "user",
+     "text": "<lead-report>r 8"
+    },
+    {
+     "id": "i9",
+     "kind": "user",
+     "text": "😀 hi 9"
+    },
+    {
+     "id": "i10",
+     "kind": "assistant",
+     "text": "reply"
+    },
+    {
+     "id": "i11",
+     "kind": "user",
+     "text": "<lead-report>r"
+    },
+    {
+     "id": "i12",
+     "kind": "assistant",
+     "text": ""
+    },
+    {
+     "id": "i13",
+     "kind": "assistant",
+     "text": "reply 13"
+    },
+    {
+     "id": "i14",
+     "kind": "assistant",
+     "text": "   14"
+    },
+    {
+     "id": "i15",
+     "kind": "assistant",
+     "text": ""
+    },
+    {
+     "id": "i16",
+     "kind": "assistant",
+     "text": "   16"
+    },
+    {
+     "id": "i17",
+     "kind": "assistant",
+     "text": "ask 17"
+    },
+    {
+     "id": "i18",
+     "kind": "tool"
+    },
+    {
+     "id": "i19",
+     "kind": "assistant",
+     "text": "😀 hi"
+    },
+    {
+     "id": "i20",
+     "kind": "user",
+     "text": "ask 20"
+    },
+    {
+     "id": "i21",
+     "kind": "user",
+     "text": "ask"
+    },
+    {
+     "id": "i22",
+     "kind": "assistant",
+     "text": "😀 hi"
+    },
+    {
+     "id": "i23",
+     "kind": "user",
+     "text": "Lead mode is on for this conversation 23"
+    },
+    {
+     "id": "i24",
+     "kind": "assistant",
+     "text": "Lead mode is on for this conversation 24"
+    },
+    {
+     "id": "i25",
+     "kind": "user",
+     "text": "   25"
+    },
+    {
+     "id": "i26",
+     "kind": "assistant",
+     "text": " 26"
+    },
+    {
+     "id": "i27",
+     "kind": "assistant",
+     "text": "fix it 27"
+    },
+    {
+     "id": "i28",
+     "kind": "assistant",
+     "text": "  "
+    },
+    {
+     "id": "i29",
+     "kind": "assistant",
+     "text": "😀 hi 29"
+    },
+    {
+     "id": "i30",
+     "kind": "assistant",
+     "text": "😀 hi"
+    },
+    {
+     "id": "i31",
+     "kind": "user",
+     "text": "ask"
+    },
+    {
+     "id": "i32",
+     "kind": "assistant",
+     "text": "reply 32"
+    },
+    {
+     "id": "i33",
+     "kind": "user",
+     "text": "Lead mode is on for this conversation 33"
+    },
+    {
+     "id": "i34",
+     "kind": "user",
+     "text": ""
+    },
+    {
+     "id": "i35",
+     "kind": "assistant",
+     "text": ""
+    },
+    {
+     "id": "i36",
+     "kind": "assistant",
+     "text": "ask 36"
+    }
+   ],
+   "first": 3,
+   "step": 2,
+   "max": 7
+  },
+  {
+   "name": "read paged 29",
+   "fn": "read",
+   "items": [
+    {
+     "id": "i0",
+     "kind": "tool"
+    },
+    {
+     "id": "i1",
+     "kind": "user",
+     "text": "reply 1"
+    },
+    {
+     "id": "i2",
+     "kind": "tool"
+    },
+    {
+     "id": "i3",
+     "kind": "assistant",
+     "text": "<lead-report>r 3"
+    },
+    {
+     "id": "i4",
+     "kind": "tool"
+    },
+    {
+     "id": "i5",
+     "kind": "assistant",
+     "text": "fix it"
+    },
+    {
+     "id": "i6",
+     "kind": "assistant",
+     "text": "ask 6"
+    },
+    {
+     "id": "i7",
+     "kind": "user",
+     "text": "reply 7"
+    },
+    {
+     "id": "i8",
+     "kind": "assistant",
+     "text": "😀 hi 8"
+    },
+    {
+     "id": "i9",
+     "kind": "assistant",
+     "text": "Lead mode is on for this conversation"
+    },
+    {
+     "id": "i10",
+     "kind": "assistant",
+     "text": ""
+    },
+    {
+     "id": "i11",
+     "kind": "tool"
+    },
+    {
+     "id": "i12",
+     "kind": "assistant",
+     "text": "fix it"
+    },
+    {
+     "id": "i13",
+     "kind": "assistant",
+     "text": "reply"
+    },
+    {
+     "id": "i14",
+     "kind": "assistant",
+     "text": "reply 14"
+    },
+    {
+     "id": "i15",
+     "kind": "assistant",
+     "text": "ask 15"
+    },
+    {
+     "id": "i16",
+     "kind": "user",
+     "text": ""
+    },
+    {
+     "id": "i17",
+     "kind": "user",
+     "text": "Lead mode is on for this conversation"
+    },
+    {
+     "id": "i18",
+     "kind": "assistant",
+     "text": "reply 18"
+    },
+    {
+     "id": "i19",
+     "kind": "assistant",
+     "text": "Lead mode is on for this conversation"
+    },
+    {
+     "id": "i20",
+     "kind": "user",
+     "text": "Lead mode is on for this conversation 20"
+    },
+    {
+     "id": "i21",
+     "kind": "assistant",
+     "text": "ask 21"
+    },
+    {
+     "id": "i22",
+     "kind": "user",
+     "text": "   22"
+    },
+    {
+     "id": "i23",
+     "kind": "tool"
+    },
+    {
+     "id": "i24",
+     "kind": "user",
+     "text": "😀 hi 24"
+    },
+    {
+     "id": "i25",
+     "kind": "user",
+     "text": "😀 hi"
+    },
+    {
+     "id": "i26",
+     "kind": "tool"
+    },
+    {
+     "id": "i27",
+     "kind": "user",
+     "text": "  "
+    },
+    {
+     "id": "i28",
+     "kind": "user",
+     "text": "<lead-report>r"
+    },
+    {
+     "id": "i29",
+     "kind": "user",
+     "text": "reply 29"
+    },
+    {
+     "id": "i30",
+     "kind": "user",
+     "text": "😀 hi"
+    },
+    {
+     "id": "i31",
+     "kind": "assistant",
+     "text": "reply 31"
+    },
+    {
+     "id": "i32",
+     "kind": "assistant",
+     "text": "<lead-report>r 32"
+    },
+    {
+     "id": "i33",
+     "kind": "user",
+     "text": "   33"
+    }
+   ],
+   "first": 3,
+   "step": 2,
+   "max": 1
+  },
+  {
+   "name": "latest random 0",
+   "fn": "latest",
+   "items": [
+    {
+     "id": "i0",
+     "kind": "assistant",
+     "text": "reply"
+    },
+    {
+     "id": "i1",
+     "kind": "assistant",
+     "text": "reply 1"
+    },
+    {
+     "id": "i2",
+     "kind": "assistant",
+     "text": "ask"
+    },
+    {
+     "id": "i3",
+     "kind": "assistant",
+     "text": "reply 3"
+    },
+    {
+     "id": "i4",
+     "kind": "assistant",
+     "text": "  "
+    },
+    {
+     "id": "i5",
+     "kind": "user",
+     "text": "😀 hi"
+    },
+    {
+     "id": "i6",
+     "kind": "assistant",
+     "text": "reply 6"
+    },
+    {
+     "id": "i7",
+     "kind": "tool"
+    },
+    {
+     "id": "i8",
+     "kind": "user",
+     "text": "Lead mode is on for this conversation"
+    },
+    {
+     "id": "i9",
+     "kind": "user",
+     "text": "fix it"
+    },
+    {
+     "id": "i10",
+     "kind": "tool"
+    },
+    {
+     "id": "i11",
+     "kind": "user",
+     "text": "fix it 11"
+    },
+    {
+     "id": "i12",
+     "kind": "assistant",
+     "text": "   12"
+    },
+    {
+     "id": "i13",
+     "kind": "user",
+     "text": "reply"
+    },
+    {
+     "id": "i14",
+     "kind": "user",
+     "text": "<lead-report>r"
+    },
+    {
+     "id": "i15",
+     "kind": "assistant",
+     "text": "<lead-report>r 15"
+    },
+    {
+     "id": "i16",
+     "kind": "user",
+     "text": "Lead mode is on for this conversation 16"
+    },
+    {
+     "id": "i17",
+     "kind": "user",
+     "text": "fix it"
+    },
+    {
+     "id": "i18",
+     "kind": "user",
+     "text": "😀 hi"
+    }
+   ]
+  },
+  {
+   "name": "latest random 1",
+   "fn": "latest",
+   "items": [
+    {
+     "id": "i0",
+     "kind": "tool"
+    },
+    {
+     "id": "i1",
+     "kind": "user",
+     "text": "😀 hi"
+    },
+    {
+     "id": "i2",
+     "kind": "user",
+     "text": "ask"
+    },
+    {
+     "id": "i3",
+     "kind": "tool"
+    },
+    {
+     "id": "i4",
+     "kind": "assistant",
+     "text": "<lead-report>r 4"
+    },
+    {
+     "id": "i5",
+     "kind": "assistant",
+     "text": ""
+    },
+    {
+     "id": "i6",
+     "kind": "tool"
+    },
+    {
+     "id": "i7",
+     "kind": "assistant",
+     "text": "fix it"
+    },
+    {
+     "id": "i8",
+     "kind": "assistant",
+     "text": "  "
+    },
+    {
+     "id": "i9",
+     "kind": "tool"
+    },
+    {
+     "id": "i10",
+     "kind": "tool"
+    },
+    {
+     "id": "i11",
+     "kind": "user",
+     "text": "ask"
+    },
+    {
+     "id": "i12",
+     "kind": "user",
+     "text": "Lead mode is on for this conversation 12"
+    },
+    {
+     "id": "i13",
+     "kind": "assistant",
+     "text": " 13"
+    },
+    {
+     "id": "i14",
+     "kind": "tool"
+    },
+    {
+     "id": "i15",
+     "kind": "user",
+     "text": "ask"
+    },
+    {
+     "id": "i16",
+     "kind": "assistant",
+     "text": "<lead-report>r"
+    },
+    {
+     "id": "i17",
+     "kind": "assistant",
+     "text": "reply"
+    },
+    {
+     "id": "i18",
+     "kind": "tool"
+    },
+    {
+     "id": "i19",
+     "kind": "user",
+     "text": "😀 hi"
+    },
+    {
+     "id": "i20",
+     "kind": "tool"
+    }
+   ]
+  },
+  {
+   "name": "latest random 2",
+   "fn": "latest",
+   "items": [
+    {
+     "id": "i0",
+     "kind": "assistant",
+     "text": "😀 hi"
+    },
+    {
+     "id": "i1",
+     "kind": "assistant",
+     "text": " 1"
+    },
+    {
+     "id": "i2",
+     "kind": "tool"
+    },
+    {
+     "id": "i3",
+     "kind": "tool"
+    },
+    {
+     "id": "i4",
+     "kind": "user",
+     "text": "reply"
+    },
+    {
+     "id": "i5",
+     "kind": "assistant",
+     "text": "reply"
+    },
+    {
+     "id": "i6",
+     "kind": "assistant",
+     "text": "<lead-report>r"
+    },
+    {
+     "id": "i7",
+     "kind": "user",
+     "text": "<lead-report>r"
+    },
+    {
+     "id": "i8",
+     "kind": "assistant",
+     "text": "😀 hi"
+    },
+    {
+     "id": "i9",
+     "kind": "assistant",
+     "text": "fix it 9"
+    },
+    {
+     "id": "i10",
+     "kind": "user",
+     "text": "   10"
+    },
+    {
+     "id": "i11",
+     "kind": "user",
+     "text": "😀 hi 11"
+    },
+    {
+     "id": "i12",
+     "kind": "assistant",
+     "text": "  "
+    },
+    {
+     "id": "i13",
+     "kind": "assistant",
+     "text": "fix it"
+    },
+    {
+     "id": "i14",
+     "kind": "assistant",
+     "text": "😀 hi"
+    },
+    {
+     "id": "i15",
+     "kind": "user",
+     "text": "   15"
+    },
+    {
+     "id": "i16",
+     "kind": "assistant",
+     "text": " 16"
+    },
+    {
+     "id": "i17",
+     "kind": "user",
+     "text": "   17"
+    },
+    {
+     "id": "i18",
+     "kind": "user",
+     "text": "ask"
+    },
+    {
+     "id": "i19",
+     "kind": "tool"
+    },
+    {
+     "id": "i20",
+     "kind": "assistant",
+     "text": "<lead-report>r"
+    },
+    {
+     "id": "i21",
+     "kind": "user",
+     "text": "fix it 21"
+    },
+    {
+     "id": "i22",
+     "kind": "user",
+     "text": "reply 22"
+    },
+    {
+     "id": "i23",
+     "kind": "tool"
+    },
+    {
+     "id": "i24",
+     "kind": "assistant",
+     "text": "<lead-report>r"
+    },
+    {
+     "id": "i25",
+     "kind": "user",
+     "text": "Lead mode is on for this conversation 25"
+    },
+    {
+     "id": "i26",
+     "kind": "tool"
+    },
+    {
+     "id": "i27",
+     "kind": "assistant",
+     "text": "Lead mode is on for this conversation"
+    }
+   ]
+  },
+  {
+   "name": "latest random 3",
+   "fn": "latest",
+   "items": [
+    {
+     "id": "i0",
+     "kind": "user",
+     "text": "reply"
+    },
+    {
+     "id": "i1",
+     "kind": "user",
+     "text": "  "
+    },
+    {
+     "id": "i2",
+     "kind": "user",
+     "text": "Lead mode is on for this conversation"
+    },
+    {
+     "id": "i3",
+     "kind": "tool"
+    },
+    {
+     "id": "i4",
+     "kind": "tool"
+    },
+    {
+     "id": "i5",
+     "kind": "tool"
+    }
+   ]
+  },
+  {
+   "name": "latest random 4",
+   "fn": "latest",
+   "items": [
+    {
+     "id": "i0",
+     "kind": "assistant",
+     "text": "fix it 0"
+    },
+    {
+     "id": "i1",
+     "kind": "assistant",
+     "text": "Lead mode is on for this conversation"
+    },
+    {
+     "id": "i2",
+     "kind": "assistant",
+     "text": "reply 2"
+    },
+    {
+     "id": "i3",
+     "kind": "tool"
+    },
+    {
+     "id": "i4",
+     "kind": "assistant",
+     "text": "ask 4"
+    },
+    {
+     "id": "i5",
+     "kind": "assistant",
+     "text": "  "
+    },
+    {
+     "id": "i6",
+     "kind": "user",
+     "text": "Lead mode is on for this conversation"
+    },
+    {
+     "id": "i7",
+     "kind": "user",
+     "text": ""
+    },
+    {
+     "id": "i8",
+     "kind": "user",
+     "text": " 8"
+    },
+    {
+     "id": "i9",
+     "kind": "user",
+     "text": "<lead-report>r 9"
+    },
+    {
+     "id": "i10",
+     "kind": "assistant",
+     "text": "fix it 10"
+    },
+    {
+     "id": "i11",
+     "kind": "user",
+     "text": "<lead-report>r"
+    },
+    {
+     "id": "i12",
+     "kind": "user",
+     "text": "fix it"
+    },
+    {
+     "id": "i13",
+     "kind": "user",
+     "text": "fix it 13"
+    },
+    {
+     "id": "i14",
+     "kind": "user",
+     "text": ""
+    },
+    {
+     "id": "i15",
+     "kind": "tool"
+    },
+    {
+     "id": "i16",
+     "kind": "assistant",
+     "text": "ask 16"
+    },
+    {
+     "id": "i17",
+     "kind": "assistant",
+     "text": "fix it 17"
+    },
+    {
+     "id": "i18",
+     "kind": "tool"
+    },
+    {
+     "id": "i19",
+     "kind": "assistant",
+     "text": "Lead mode is on for this conversation"
+    },
+    {
+     "id": "i20",
+     "kind": "user",
+     "text": "ask"
+    },
+    {
+     "id": "i21",
+     "kind": "assistant",
+     "text": "fix it"
+    },
+    {
+     "id": "i22",
+     "kind": "tool"
+    },
+    {
+     "id": "i23",
+     "kind": "user",
+     "text": "<lead-report>r 23"
+    },
+    {
+     "id": "i24",
+     "kind": "tool"
+    },
+    {
+     "id": "i25",
+     "kind": "tool"
+    },
+    {
+     "id": "i26",
+     "kind": "assistant",
+     "text": "😀 hi 26"
+    },
+    {
+     "id": "i27",
+     "kind": "user",
+     "text": "<lead-report>r"
+    }
+   ]
+  },
+  {
+   "name": "latest random 5",
+   "fn": "latest",
+   "items": [
+    {
+     "id": "i0",
+     "kind": "user",
+     "text": "fix it 0"
+    },
+    {
+     "id": "i1",
+     "kind": "tool"
+    },
+    {
+     "id": "i2",
+     "kind": "user",
+     "text": "ask"
+    },
+    {
+     "id": "i3",
+     "kind": "tool"
+    },
+    {
+     "id": "i4",
+     "kind": "user",
+     "text": "Lead mode is on for this conversation 4"
+    },
+    {
+     "id": "i5",
+     "kind": "user",
+     "text": "<lead-report>r 5"
+    },
+    {
+     "id": "i6",
+     "kind": "user",
+     "text": " 6"
+    },
+    {
+     "id": "i7",
+     "kind": "assistant",
+     "text": "Lead mode is on for this conversation 7"
+    },
+    {
+     "id": "i8",
+     "kind": "user",
+     "text": "  "
+    },
+    {
+     "id": "i9",
+     "kind": "assistant",
+     "text": "😀 hi"
+    },
+    {
+     "id": "i10",
+     "kind": "user",
+     "text": "ask"
+    },
+    {
+     "id": "i11",
+     "kind": "user",
+     "text": "reply 11"
+    },
+    {
+     "id": "i12",
+     "kind": "assistant",
+     "text": "reply 12"
+    },
+    {
+     "id": "i13",
+     "kind": "user",
+     "text": ""
+    },
+    {
+     "id": "i14",
+     "kind": "assistant",
+     "text": ""
+    },
+    {
+     "id": "i15",
+     "kind": "assistant",
+     "text": "fix it"
+    },
+    {
+     "id": "i16",
+     "kind": "tool"
+    }
+   ]
+  },
+  {
+   "name": "latest random 6",
+   "fn": "latest",
+   "items": [
+    {
+     "id": "i0",
+     "kind": "assistant",
+     "text": "reply 0"
+    },
+    {
+     "id": "i1",
+     "kind": "user",
+     "text": "😀 hi 1"
+    },
+    {
+     "id": "i2",
+     "kind": "user",
+     "text": "ask 2"
+    },
+    {
+     "id": "i3",
+     "kind": "tool"
+    },
+    {
+     "id": "i4",
+     "kind": "user",
+     "text": "  "
+    },
+    {
+     "id": "i5",
+     "kind": "assistant",
+     "text": "   5"
+    },
+    {
+     "id": "i6",
+     "kind": "assistant",
+     "text": "   6"
+    },
+    {
+     "id": "i7",
+     "kind": "user",
+     "text": "reply"
+    },
+    {
+     "id": "i8",
+     "kind": "tool"
+    },
+    {
+     "id": "i9",
+     "kind": "assistant",
+     "text": "ask 9"
+    },
+    {
+     "id": "i10",
+     "kind": "assistant",
+     "text": "reply"
+    },
+    {
+     "id": "i11",
+     "kind": "assistant",
+     "text": "   11"
+    },
+    {
+     "id": "i12",
+     "kind": "user",
+     "text": "fix it 12"
+    },
+    {
+     "id": "i13",
+     "kind": "user",
+     "text": "fix it"
+    },
+    {
+     "id": "i14",
+     "kind": "assistant",
+     "text": "Lead mode is on for this conversation"
+    },
+    {
+     "id": "i15",
+     "kind": "tool"
+    },
+    {
+     "id": "i16",
+     "kind": "user",
+     "text": ""
+    },
+    {
+     "id": "i17",
+     "kind": "tool"
+    },
+    {
+     "id": "i18",
+     "kind": "user",
+     "text": "   18"
+    },
+    {
+     "id": "i19",
+     "kind": "user",
+     "text": "reply 19"
+    },
+    {
+     "id": "i20",
+     "kind": "user",
+     "text": ""
+    },
+    {
+     "id": "i21",
+     "kind": "assistant",
+     "text": "Lead mode is on for this conversation"
+    },
+    {
+     "id": "i22",
+     "kind": "user",
+     "text": "😀 hi"
+    },
+    {
+     "id": "i23",
+     "kind": "assistant",
+     "text": "😀 hi"
+    },
+    {
+     "id": "i24",
+     "kind": "assistant",
+     "text": ""
+    },
+    {
+     "id": "i25",
+     "kind": "assistant",
+     "text": "reply"
+    },
+    {
+     "id": "i26",
+     "kind": "user",
+     "text": "ask 26"
+    }
+   ]
+  },
+  {
+   "name": "latest random 7",
+   "fn": "latest",
+   "items": [
+    {
+     "id": "i0",
+     "kind": "tool"
+    },
+    {
+     "id": "i1",
+     "kind": "assistant",
+     "text": "Lead mode is on for this conversation"
+    },
+    {
+     "id": "i2",
+     "kind": "user",
+     "text": "😀 hi 2"
+    },
+    {
+     "id": "i3",
+     "kind": "assistant",
+     "text": "<lead-report>r 3"
+    },
+    {
+     "id": "i4",
+     "kind": "assistant",
+     "text": "ask 4"
+    },
+    {
+     "id": "i5",
+     "kind": "assistant",
+     "text": " 5"
+    },
+    {
+     "id": "i6",
+     "kind": "user",
+     "text": "Lead mode is on for this conversation"
+    },
+    {
+     "id": "i7",
+     "kind": "assistant",
+     "text": "ask"
+    },
+    {
+     "id": "i8",
+     "kind": "assistant",
+     "text": "<lead-report>r"
+    },
+    {
+     "id": "i9",
+     "kind": "assistant",
+     "text": "😀 hi"
+    },
+    {
+     "id": "i10",
+     "kind": "assistant",
+     "text": "fix it"
+    },
+    {
+     "id": "i11",
+     "kind": "tool"
+    },
+    {
+     "id": "i12",
+     "kind": "user",
+     "text": ""
+    },
+    {
+     "id": "i13",
+     "kind": "assistant",
+     "text": "fix it"
+    }
+   ]
+  },
+  {
+   "name": "latest random 8",
+   "fn": "latest",
+   "items": [
+    {
+     "id": "i0",
+     "kind": "tool"
+    },
+    {
+     "id": "i1",
+     "kind": "tool"
+    },
+    {
+     "id": "i2",
+     "kind": "user",
+     "text": "   2"
+    },
+    {
+     "id": "i3",
+     "kind": "assistant",
+     "text": "  "
+    },
+    {
+     "id": "i4",
+     "kind": "user",
+     "text": "Lead mode is on for this conversation 4"
+    },
+    {
+     "id": "i5",
+     "kind": "user",
+     "text": "   5"
+    },
+    {
+     "id": "i6",
+     "kind": "tool"
+    },
+    {
+     "id": "i7",
+     "kind": "user",
+     "text": "ask"
+    },
+    {
+     "id": "i8",
+     "kind": "user",
+     "text": " 8"
+    }
+   ]
+  },
+  {
+   "name": "latest random 9",
+   "fn": "latest",
+   "items": [
+    {
+     "id": "i0",
+     "kind": "tool"
+    },
+    {
+     "id": "i1",
+     "kind": "user",
+     "text": ""
+    }
+   ]
+  },
+  {
+   "name": "read asks across pages",
+   "fn": "read",
+   "items": [
+    {
+     "id": "a0",
+     "kind": "assistant",
+     "text": "old"
+    },
+    {
+     "id": "u0",
+     "kind": "user",
+     "text": "part 0"
+    },
+    {
+     "id": "u1",
+     "kind": "user",
+     "text": "part 1"
+    },
+    {
+     "id": "u2",
+     "kind": "user",
+     "text": "part 2"
+    },
+    {
+     "id": "u3",
+     "kind": "user",
+     "text": "part 3"
+    },
+    {
+     "id": "u4",
+     "kind": "user",
+     "text": "part 4"
+    },
+    {
+     "id": "u5",
+     "kind": "user",
+     "text": "part 5"
+    },
+    {
+     "id": "u6",
+     "kind": "user",
+     "text": "part 6"
+    },
+    {
+     "id": "u7",
+     "kind": "user",
+     "text": "part 7"
+    },
+    {
+     "id": "u8",
+     "kind": "user",
+     "text": "part 8"
+    },
+    {
+     "id": "u9",
+     "kind": "user",
+     "text": "part 9"
+    },
+    {
+     "id": "u10",
+     "kind": "user",
+     "text": "part 10"
+    },
+    {
+     "id": "u11",
+     "kind": "user",
+     "text": "part 11"
+    },
+    {
+     "id": "t",
+     "kind": "tool"
+    },
+    {
+     "id": "a1",
+     "kind": "assistant",
+     "text": "end"
+    }
+   ],
+   "first": 3,
+   "step": 2,
+   "max": 16
+  },
+  {
+   "name": "read asks across pages, budget",
+   "fn": "read",
+   "items": [
+    {
+     "id": "a0",
+     "kind": "assistant",
+     "text": "old"
+    },
+    {
+     "id": "u0",
+     "kind": "user",
+     "text": "part 0"
+    },
+    {
+     "id": "u1",
+     "kind": "user",
+     "text": "part 1"
+    },
+    {
+     "id": "u2",
+     "kind": "user",
+     "text": "part 2"
+    },
+    {
+     "id": "u3",
+     "kind": "user",
+     "text": "part 3"
+    },
+    {
+     "id": "u4",
+     "kind": "user",
+     "text": "part 4"
+    },
+    {
+     "id": "u5",
+     "kind": "user",
+     "text": "part 5"
+    },
+    {
+     "id": "u6",
+     "kind": "user",
+     "text": "part 6"
+    },
+    {
+     "id": "u7",
+     "kind": "user",
+     "text": "part 7"
+    },
+    {
+     "id": "u8",
+     "kind": "user",
+     "text": "part 8"
+    },
+    {
+     "id": "u9",
+     "kind": "user",
+     "text": "part 9"
+    },
+    {
+     "id": "u10",
+     "kind": "user",
+     "text": "part 10"
+    },
+    {
+     "id": "u11",
+     "kind": "user",
+     "text": "part 11"
+    },
+    {
+     "id": "t",
+     "kind": "tool"
+    },
+    {
+     "id": "a1",
+     "kind": "assistant",
+     "text": "end"
+    }
+   ],
+   "first": 3,
+   "step": 2,
+   "max": 3
+  },
+  {
+   "name": "read asks to file start",
+   "fn": "read",
+   "items": [
+    {
+     "id": "u0",
+     "kind": "user",
+     "text": "p0"
+    },
+    {
+     "id": "u1",
+     "kind": "user",
+     "text": "p1"
+    },
+    {
+     "id": "u2",
+     "kind": "user",
+     "text": "p2"
+    },
+    {
+     "id": "u3",
+     "kind": "user",
+     "text": "p3"
+    },
+    {
+     "id": "u4",
+     "kind": "user",
+     "text": "p4"
+    },
+    {
+     "id": "u5",
+     "kind": "user",
+     "text": "p5"
+    },
+    {
+     "id": "u6",
+     "kind": "user",
+     "text": "p6"
+    }
+   ],
+   "first": 2,
+   "step": 2,
+   "max": 10
+  },
+  {
+   "name": "read stall",
+   "fn": "read",
+   "items": [
+    {
+     "id": "a",
+     "kind": "assistant",
+     "text": "x"
+    },
+    {
+     "id": "a",
+     "kind": "assistant",
+     "text": "x"
+    },
+    {
+     "id": "a",
+     "kind": "assistant",
+     "text": "x"
+    },
+    {
+     "id": "u",
+     "kind": "user",
+     "text": "q"
+    }
+   ],
+   "first": 1,
+   "step": 1,
+   "max": 5,
+   "stall": true
+  },
+  {
+   "name": "read stall asks",
+   "fn": "read",
+   "items": [
+    {
+     "id": "u0",
+     "kind": "user",
+     "text": "q0"
+    },
+    {
+     "id": "u1",
+     "kind": "user",
+     "text": "q1"
+    }
+   ],
+   "first": 1,
+   "step": 1,
+   "max": 5,
+   "stall": true
+  },
+  {
+   "name": "ask 0",
+   "fn": "ask",
+   "asked": "Fix the login bug"
+  },
+  {
+   "name": "ask 1",
+   "fn": "ask",
+   "asked": "/clear\nFix it"
+  },
+  {
+   "name": "ask 2",
+   "fn": "ask",
+   "asked": "/\n  \n# Heading **bold**"
+  },
+  {
+   "name": "ask 3",
+   "fn": "ask",
+   "asked": "/model opus"
+  },
+  {
+   "name": "ask 4",
+   "fn": "ask",
+   "asked": "`code` _x_ > quote"
+  },
+  {
+   "name": "ask 5",
+   "fn": "ask",
+   "asked": "a\tb c　d"
+  },
+  {
+   "name": "ask 6",
+   "fn": "ask",
+   "asked": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+  },
+  {
+   "name": "ask 7",
+   "fn": "ask",
+   "asked": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+  },
+  {
+   "name": "ask 8",
+   "fn": "ask",
+   "asked": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+  },
+  {
+   "name": "ask 9",
+   "fn": "ask",
+   "asked": "word word word word word word word word word end"
+  },
+  {
+   "name": "ask 10",
+   "fn": "ask",
+   "asked": "中文的标题非常长中文的标题非常长中文的标题非常长中文的标题非常长中文的标题非常长中文的标题非常长"
+  },
+  {
+   "name": "ask 11",
+   "fn": "ask",
+   "asked": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+  },
+  {
+   "name": "ask 12",
+   "fn": "ask",
+   "asked": ""
+  },
+  {
+   "name": "ask 13",
+   "fn": "ask",
+   "asked": "\n\n"
+  },
+  {
+   "name": "ask 14",
+   "fn": "ask",
+   "asked": "/only"
+  },
+  {
+   "name": "ask 15",
+   "fn": "ask",
+   "asked": "  /cmd  "
+  },
+  {
+   "name": "ask 16",
+   "fn": "ask",
+   "asked": "**/notcmd** text"
+  },
+  {
+   "name": "ask 17",
+   "fn": "ask",
+   "asked": "abcdefghij abcdefghij abcdefghij abcdefg h"
+  },
+  {
+   "name": "clean 0",
+   "fn": "clean",
+   "raw": null
+  },
+  {
+   "name": "clean 1",
+   "fn": "clean",
+   "raw": ""
+  },
+  {
+   "name": "clean 2",
+   "fn": "clean",
+   "raw": "Fix login"
+  },
+  {
+   "name": "clean 3",
+   "fn": "clean",
+   "raw": "  \n\n  Title: Fix login.  \n second"
+  },
+  {
+   "name": "clean 4",
+   "fn": "clean",
+   "raw": "标题：修复登录。"
+  },
+  {
+   "name": "clean 5",
+   "fn": "clean",
+   "raw": "TITLE : x"
+  },
+  {
+   "name": "clean 6",
+   "fn": "clean",
+   "raw": "title:"
+  },
+  {
+   "name": "clean 7",
+   "fn": "clean",
+   "raw": "**Fix the bug**"
+  },
+  {
+   "name": "clean 8",
+   "fn": "clean",
+   "raw": "# Heading"
+  },
+  {
+   "name": "clean 9",
+   "fn": "clean",
+   "raw": "\"Quoted title\""
+  },
+  {
+   "name": "clean 10",
+   "fn": "clean",
+   "raw": "\"Open in\" menu"
+  },
+  {
+   "name": "clean 11",
+   "fn": "clean",
+   "raw": "“智能标题”"
+  },
+  {
+   "name": "clean 12",
+   "fn": "clean",
+   "raw": "「标题」"
+  },
+  {
+   "name": "clean 13",
+   "fn": "clean",
+   "raw": "'users'"
+  },
+  {
+   "name": "clean 14",
+   "fn": "clean",
+   "raw": "users'"
+  },
+  {
+   "name": "clean 15",
+   "fn": "clean",
+   "raw": "<b>Bold</b> title<br>"
+  },
+  {
+   "name": "clean 16",
+   "fn": "clean",
+   "raw": "行乐<br>"
+  },
+  {
+   "name": "clean 17",
+   "fn": "clean",
+   "raw": "The <thing> here"
+  },
+  {
+   "name": "clean 18",
+   "fn": "clean",
+   "raw": ". . ."
+  },
+  {
+   "name": "clean 19",
+   "fn": "clean",
+   "raw": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+  },
+  {
+   "name": "clean 20",
+   "fn": "clean",
+   "raw": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+  },
+  {
+   "name": "clean 21",
+   "fn": "clean",
+   "raw": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+  },
+  {
+   "name": "clean 22",
+   "fn": "clean",
+   "raw": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+  },
+  {
+   "name": "clean 23",
+   "fn": "clean",
+   "raw": "Fix it..."
+  },
+  {
+   "name": "clean 24",
+   "fn": "clean",
+   "raw": "Done。。"
+  },
+  {
+   "name": "clean 25",
+   "fn": "clean",
+   "raw": "`code`"
+  },
+  {
+   "name": "clean 26",
+   "fn": "clean",
+   "raw": "\"a\" and \"b\""
+  },
+  {
+   "name": "clean 27",
+   "fn": "clean",
+   "raw": "Title: \"Fix\""
+  },
+  {
+   "name": "clean 28",
+   "fn": "clean",
+   "raw": "*  *"
+  },
+  {
+   "name": "clean 29",
+   "fn": "clean",
+   "raw": "tItLe: y"
+  },
+  {
+   "name": "clean 30",
+   "fn": "clean",
+   "raw": "ſtyle tag <ſpan>"
+  },
+  {
+   "name": "clean 31",
+   "fn": "clean",
+   "raw": "Kelvin <Kelvin> x"
+  },
+  {
+   "name": "grounded 0",
+   "fn": "grounded",
+   "title": "Fix login",
+   "turn": "User: the login page fails"
+  },
+  {
+   "name": "grounded 1",
+   "fn": "grounded",
+   "title": "Fix login",
+   "turn": "User: unrelated"
+  },
+  {
+   "name": "grounded 2",
+   "fn": "grounded",
+   "title": "行乐",
+   "turn": "User: 学校后台流程"
+  },
+  {
+   "name": "grounded 3",
+   "fn": "grounded",
+   "title": "学校流程",
+   "turn": "User: 学校后台流程"
+  },
+  {
+   "name": "grounded 4",
+   "fn": "grounded",
+   "title": "ok",
+   "turn": "User: anything"
+  },
+  {
+   "name": "grounded 5",
+   "fn": "grounded",
+   "title": "12345 test",
+   "turn": "User: run 1234"
+  },
+  {
+   "name": "grounded 6",
+   "fn": "grounded",
+   "title": "İstanbul trip",
+   "turn": "User: i̇stanbul plans"
+  },
+  {
+   "name": "grounded 7",
+   "fn": "grounded",
+   "title": "ISTANBUL trip",
+   "turn": "User: istanbul"
+  },
+  {
+   "name": "grounded 8",
+   "fn": "grounded",
+   "title": "ひらがなテスト",
+   "turn": "User: テストを書く"
+  },
+  {
+   "name": "grounded 9",
+   "fn": "grounded",
+   "title": "한국어 제목",
+   "turn": "User: 한국어로"
+  },
+  {
+   "name": "grounded 10",
+   "fn": "grounded",
+   "title": "Mixed 中文 title",
+   "turn": "User: 中文"
+  },
+  {
+   "name": "grounded 11",
+   "fn": "grounded",
+   "title": "Mixed 中文 title",
+   "turn": "User: titles here"
+  },
+  {
+   "name": "grounded 12",
+   "fn": "grounded",
+   "title": "",
+   "turn": "x"
+  },
+  {
+   "name": "grounded 13",
+   "fn": "grounded",
+   "title": "Fix",
+   "turn": "User: FIX"
+  },
+  {
+   "name": "name 0",
+   "fn": "name",
+   "raw": "Title: Fix login.",
+   "turn": "User: the login form breaks"
+  },
+  {
+   "name": "name 1",
+   "fn": "name",
+   "raw": "行乐<br>",
+   "turn": "User: 学校后台流程"
+  },
+  {
+   "name": "name 2",
+   "fn": "name",
+   "raw": "**Refactor auth**",
+   "turn": "User: refactor the auth module"
+  },
+  {
+   "name": "name 3",
+   "fn": "name",
+   "raw": "Nothing",
+   "turn": "User: unrelated"
+  }
+ ]
+}

@@ -39,6 +39,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/recovery"
 	"github.com/yetone/alma/server-go/internal/router"
+	"github.com/yetone/alma/server-go/internal/titlequotes"
 	"github.com/yetone/alma/server-go/internal/toolgen"
 	"github.com/yetone/alma/server-go/internal/toolmodel"
 )
@@ -343,24 +344,6 @@ func titleLanguageHint(texts []string) string {
 	return ""
 }
 
-// unquoteTitle is electron/title-quotes.ts unquoteTitle.
-func unquoteTitle(raw string) string {
-	s := jsonx.TrimJS(raw)
-	pairs := map[rune]rune{'"': '"', '\'': '\'', '“': '”', '‘': '’', '「': '」', '`': '`'}
-	if s == "" {
-		return s
-	}
-	open := []rune(s)[0]
-	cl, ok := pairs[open]
-	if ok && u16len(s) >= 2 && strings.HasSuffix(s, string(cl)) {
-		inner := strings.TrimSuffix(strings.TrimPrefix(s, string(open)), string(cl))
-		if !strings.ContainsRune(inner, open) && !strings.ContainsRune(inner, cl) {
-			return jsonx.TrimJS(inner)
-		}
-	}
-	return s
-}
-
 func titleEvent(id string, title *string, generating bool) *jsonx.Object {
 	o := jsonx.NewObject()
 	o.Set("id", id)
@@ -393,7 +376,7 @@ func (s *Service) generateTitle(ctx context.Context, db *sql.DB, job *titleJob, 
 		s.broadcast(ctx, "title_generating", titleEvent(id, nil, false))
 		return nil
 	}
-	title := unquoteTitle(text)
+	title := titlequotes.UnquoteTitle(text)
 	if title == "" || u16len(title) > 100 {
 		s.broadcast(ctx, "title_generating", titleEvent(id, nil, false))
 		return nil
