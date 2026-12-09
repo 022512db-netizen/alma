@@ -105,6 +105,7 @@ func (s *Server) herdrGoStart(ctx context.Context) {
 		return
 	}
 	rt.Start()
+	go s.herdrGoSkills(ctx) // G149: Node's registerHerdrRoutes no longer does
 	db := s.DB()
 	if rt.Setup == nil || !herdrAutostart(s.nodeGetenv) || db == nil || !herdrEnabledStored(ctx, db) {
 		return

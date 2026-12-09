@@ -577,7 +577,7 @@ func (s *Server) installHerdrSkills(ctx context.Context, db *sql.DB) {
 	if home == "" || !agentSkillsStored(ctx, db) {
 		return
 	}
-	for _, f := range herdr.InstallBootSkills(home, s.nodeGetenv) {
+	for _, f := range herdrSyncSkills(true, home, s.nodeGetenv) { // G149: pi's extension too
 		log.Printf("[GoLazy] herdr skill written: %s", f)
 	}
 }
@@ -612,7 +612,7 @@ func (s *Server) herdrSkillsWritten(previous, current *jsonx.Object) {
 	if home == "" {
 		return
 	}
-	for _, f := range herdr.SyncAgentSkills(on, herdr.AgentSkillDirs(home, s.nodeGetenv)) {
+	for _, f := range herdrSyncSkills(on, home, s.nodeGetenv) {
 		if on {
 			log.Printf("[GoLazy] herdr skill written: %s", f)
 		} else {

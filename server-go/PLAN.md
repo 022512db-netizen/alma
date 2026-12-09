@@ -24118,3 +24118,19 @@ now has a Go handler.
 Next: the gate defaults on, after checking the startup duties
 registerHerdrRoutes skips under it (agent skills sync, PR watch, project
 icons, opened workspaces).
+
+## G149: Alma's agent skills with herdr on Go (server)
+
+With ALMA_GO_HERDR=1 Node's registerHerdrRoutes returns before its boot
+`syncAgentSkills(true)`, so a launch whose Node started eagerly wrote no
+skills for coding agents and no pi `alma-live.ts` extension. herdrGoStart
+now runs herdrGoSkills: with Settings → General → install skills on, Go
+writes send/swarm/lead/legion into every agent's skills folder and pi's
+extension (herdrSyncSkills = syncAgentSkills: SyncAgentSkills +
+herdrtranscript.SyncPiLiveExtension). The lazy boot and the setting's
+toggle while Node is idle now write and remove pi's extension too; a copy
+without Alma's marker is the user's and stays. The other duties the gate
+skips are Go's already: PR watch (herdr/prs.go), project icons
+(projecticon), opened workspaces (herdr/opened.go).
+
+Next: the gate defaults on.
