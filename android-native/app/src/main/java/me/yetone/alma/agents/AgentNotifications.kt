@@ -17,7 +17,9 @@
 //    finished agent takes a Reply (e39e69cb);
 //  - each paired computer is its own: what it already announced, and its
 //    notifications, keyed by computer and pane, or by the terminal where a
-//    meshed computer lists another's (AgentAlertLedger.kt, X: @Orz_C).
+//    meshed computer lists another's (AgentAlertLedger.kt, X: @Orz_C);
+//  - the phone's Notifications settings decide what shows and rings
+//    (app/NotifyPrefs.kt).
 
 package me.yetone.alma.agents
 
@@ -41,8 +43,11 @@ import me.yetone.alma.R
 import me.yetone.alma.app.AlmaApplication
 import me.yetone.alma.app.MainActivity
 import me.yetone.alma.app.NotificationChime
+import me.yetone.alma.app.NotifyGate
+import me.yetone.alma.app.NotifySettings
 import me.yetone.alma.app.PushCenter
 import me.yetone.alma.app.PushInfo
+import me.yetone.alma.app.Ring
 import me.yetone.alma.support.Log
 import me.yetone.alma.support.Platform
 
@@ -50,6 +55,8 @@ object AgentNotifications {
     /** Rings Alma's chime (NotificationChime); "alma.agents" was the system sound's. */
     private const val CHANNEL = "alma.agents.chime"
     private const val LEGACY_CHANNEL = "alma.agents"
+    /** No sound, no banner: Sound off, or what the computer sends quietly. */
+    private const val QUIET_CHANNEL = "alma.agents.quiet"
     const val ACTION_ALLOW = "herdr.allow"
     const val ACTION_DENY = "herdr.deny"
     const val ACTION_REPLY = "herdr.reply"
@@ -75,6 +82,7 @@ object AgentNotifications {
             context, nm, CHANNEL, LEGACY_CHANNEL,
             "Agents", "When an agent on your computer needs you or finishes."
         )
+        NotificationChime.ensureQuietChannel(nm, QUIET_CHANNEL, "Agents (silent)", "Agent notifications that don't ring.")
     }
 
     /** The computer [model] drives, as its notifications are keyed. */
@@ -118,6 +126,8 @@ object AgentNotifications {
     /** A live snapshot arrived: announce the panes that just started
      *  needing the user, on that computer. */
     fun sync(model: AgentsModel) {
+        // The cores the computers serve come with their snapshots.
+        AlmaApplication.app.notifyStateMayChange()
         val snap = model.snapshot
         // Agents that ask or finish; one that quit isn't announced.
         val waiting = snap.needsYou.filter { it.agent != null }
@@ -132,6 +142,8 @@ object AgentNotifications {
             if (tab != null && model.isMuted(tab)) continue
             val foreground = ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
             if (foreground && model.visiblePane == pane.id) continue
+            val ring = NotifyGate.shared.local(NotifySettings.prefs, urgent = pane.agentStatus == AgentStatus.Blocked)
+            if (ring == Ring.None) continue
             if (pane.agentStatus == AgentStatus.Blocked) {
                 // The question goes in the body, and the screen it came from
                 // rides along so Allow/Deny can check it's still the one.
@@ -140,10 +152,10 @@ object AgentNotifications {
                     if (model.snapshot.pane(pane.id)?.agentStatus != AgentStatus.Blocked) return@launch
                     val prompt = screen?.let { PendingPrompt.parse(it) }
                     val what = prompt?.question?.trim()?.takeIf { it.isNotEmpty() } ?: "Needs your input"
-                    post(model, pane, what, screen.takeIf { prompt?.options?.any { it.number == "1" && it.label.startsWith("Yes") } == true })
+                    post(model, pane, what, screen.takeIf { prompt?.options?.any { it.number == "1" && it.label.startsWith("Yes") } == true }, ring)
                 }
             } else {
-                post(model, pane, "Finished", null)
+                post(model, pane, "Finished", null, ring)
             }
         }
     }
@@ -160,7 +172,7 @@ object AgentNotifications {
         return title to listOf(what, if (tab.isNotEmpty()) workspace else "").filter { it.isNotEmpty() }.joinToString(" · ")
     }
 
-    private fun post(model: AgentsModel, pane: HerdrPane, what: String, screen: String?) {
+    private fun post(model: AgentsModel, pane: HerdrPane, what: String, screen: String?, ring: Ring) {
         // A headless screenshot run must not stack banners over the screen it shoots.
         if (me.yetone.alma.support.DevFlags.isDevLaunch) return
         val (title, body) = text(model, pane, what)
@@ -173,7 +185,7 @@ object AgentNotifications {
         // Allow/Deny/Reply go back to it.
         val computer = computerOf(model)
         val mesh = pane.meshKey?.first
-        show(pane.id, title, body, actions, screen, macOf(model), AgentAlertPosted(computer, pane.id, mesh), pane.agentStatus.raw)
+        show(pane.id, title, body, actions, screen, macOf(model), AgentAlertPosted(computer, pane.id, mesh), ring, pane.agentStatus.raw)
     }
 
     /**
@@ -181,7 +193,9 @@ object AgentNotifications {
      * words, and its category `herdr.blocked` / `herdr.done` picks the
      * buttons, as the registered UNNotificationCategory does on iOS.
      */
-    fun postRemote(paneId: String, title: String, body: String, category: String?, screen: String?, mac: String?, mesh: String? = null) {
+    fun postRemote(paneId: String, title: String, body: String, category: String?, screen: String?, mac: String?, mesh: String? = null, quiet: Boolean = false) {
+        val ring = NotifyGate.shared.remote(NotifySettings.prefs, NotifyGate.urgent("agent", category, null), quiet)
+        if (ring == Ring.None) return
         val foreground = ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
         val app = AlmaApplication.app
         val peer = app.peerPairing(mac)
@@ -193,10 +207,10 @@ object AgentNotifications {
             else -> null
         }
         val computer = AgentAlertKeys.computer(mac, peer?.id ?: app.pairing?.id)
-        show(paneId, title, body, actions, screen, mac, AgentAlertPosted(computer, paneId, mesh?.takeIf { it.isNotEmpty() }), "push")
+        show(paneId, title, body, actions, screen, mac, AgentAlertPosted(computer, paneId, mesh?.takeIf { it.isNotEmpty() }), ring, "push")
     }
 
-    private fun show(paneId: String, title: String, body: String, actions: String?, screen: String?, mac: String?, key: AgentAlertPosted, why: String) {
+    private fun show(paneId: String, title: String, body: String, actions: String?, screen: String?, mac: String?, key: AgentAlertPosted, ring: Ring, why: String) {
         PushCenter.refresh()
         if (!PushCenter.status.isOn) return
         ensureChannel()
@@ -207,7 +221,7 @@ object AgentNotifications {
                 .setAction(PushInfo.ACTION_OPEN)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         )
-        val b = NotificationCompat.Builder(context, CHANNEL)
+        val b = NotificationCompat.Builder(context, if (ring == Ring.Quiet) QUIET_CHANNEL else CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_alma)
             .setContentTitle(title)
             .setContentText(body)
@@ -233,7 +247,7 @@ object AgentNotifications {
         // With the app open, a pane that finished is already on the agents
         // list: it goes to the shade without a sound or a banner. A pane that
         // needs you still rings (Discord: xiangri1124).
-        if (actions == "done" && ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+        if (ring == Ring.Quiet || (actions == "done" && ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))) {
             b.setSilent(true).setPriority(NotificationCompat.PRIORITY_LOW)
         }
         try {

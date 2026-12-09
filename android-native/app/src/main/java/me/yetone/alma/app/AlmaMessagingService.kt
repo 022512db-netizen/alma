@@ -10,7 +10,10 @@
 // already announced is therefore replaced, not doubled.
 //
 // Data keys (all strings, FCM's rule): title, body, kind, threadId, mac,
-// category, plus whatever the Mac put under `alma` for the tap.
+// category, plus whatever the Mac put under `alma` for the tap; `quiet`
+// ("1": no sound), `mesh` (an agent's terminal across meshed computers) and
+// `digest` (a summary of N held-back ones) follow the phone's Notifications
+// settings (NotifyPrefs.kt).
 
 package me.yetone.alma.app
 

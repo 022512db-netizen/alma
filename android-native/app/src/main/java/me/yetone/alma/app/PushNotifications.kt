@@ -97,6 +97,10 @@ object PushCenter {
     /** Rings Alma's chime (NotificationChime); "alma.replies" was the system sound's. */
     private const val CHANNEL = "alma.replies.chime"
     private const val LEGACY_CHANNEL = "alma.replies"
+    /** No sound, no banner: Sound off in Settings, or a push the computer marks quiet. */
+    private const val QUIET_CHANNEL = "alma.replies.quiet"
+    /** A computer's summary of what it held back (Settings → Frequency). */
+    private const val DIGEST_TAG = "digest"
     /** The system prompt has been shown at least once (Android can't say "not determined" itself). */
     private const val PROMPTED_KEY = "notifications.prompted"
     private const val TITLE_MAX = 80
@@ -117,6 +121,7 @@ object PushCenter {
             c, nm, CHANNEL, LEGACY_CHANNEL,
             "Replies and questions", "When a reply finishes or Alma has a question for you."
         )
+        NotificationChime.ensureQuietChannel(nm, QUIET_CHANNEL, "Replies and questions (silent)", "Notifications that don't ring.")
         status = read()
     }
 
@@ -191,7 +196,7 @@ object PushCenter {
         val thread = app.threads.firstOrNull { it.id == threadId }
         val title = thread?.displayTitle ?: model.title.takeIf { it.isNotBlank() }?.let { ChatThread.displayTitle(it) } ?: "Alma"
         val reply = model.messages.lastOrNull { it.role == MessageRole.Assistant }?.plainText?.trim().orEmpty()
-        post(app, PushInfo(threadId, "reply", app.pairing?.pushKey), title, reply.ifEmpty { "Reply finished" })
+        post(app, PushInfo(threadId, "reply", app.pairing?.pushKey), title, reply.ifEmpty { "Reply finished" }, urgent = false)
     }
 
     /** A new handoff question: the agent waits until someone answers. */
@@ -201,7 +206,7 @@ object PushCenter {
         val first = q.questions.firstOrNull()
         val body = listOfNotNull(first?.header?.trim(), first?.question?.trim()).filter { it.isNotEmpty() }.joinToString(" — ")
             .ifEmpty { "Alma has a question for you" }
-        post(app, PushInfo(threadId, "question", app.pairing?.pushKey), title, body)
+        post(app, PushInfo(threadId, "question", app.pairing?.pushKey), title, body, urgent = true)
     }
 
     private val clampWsRe = Regex("\\s+")
@@ -215,6 +220,10 @@ object PushCenter {
      * An FCM data message from the Mac: the `alma` keys flattened to strings,
      * plus `title`, `body` and the iOS `category`. Agent alerts go to
      * AgentNotifications so they keep their Allow / Deny / Reply buttons.
+     * `quiet: "1"` goes up without a sound; `digest: "N"` is the computer's
+     * summary of N held-back notifications (Settings → Frequency), one in
+     * the shade, opening the newest. The phone's settings apply here too,
+     * for a computer from before they existed.
      */
     fun postRemote(data: Map<String, String>) {
         val threadId = data["threadId"]?.takeIf { it.isNotEmpty() } ?: return
@@ -222,10 +231,25 @@ object PushCenter {
         val title = data["title"].orEmpty()
         val body = data["body"].orEmpty()
         val paneId = data["paneId"]?.takeIf { it.isNotEmpty() }
-        if (kind == "agent" && paneId != null) {
-            me.yetone.alma.agents.AgentNotifications.postRemote(paneId, title.ifEmpty { "Alma" }, body, data["category"], data["screen"], data["mac"])
+        val quiet = data["quiet"] == "1"
+        val prefs = NotifySettings.prefs
+        if (data["digest"]?.toIntOrNull() != null) {
+            // What was held back is news, never a question: those aren't held.
+            val ring = NotifyGate.shared.remote(prefs, urgent = false, quiet = quiet)
+            if (ring == Ring.None) return
+            val open = if (kind == "agent" && paneId != null) me.yetone.alma.agents.AgentRoute.pane(paneId) else threadId
+            show(PushInfo(open, kind, data["mac"], System.currentTimeMillis()), title.ifEmpty { "Alma" }, body, ring, tag = DIGEST_TAG)
             return
         }
+        if (kind == "agent" && paneId != null) {
+            me.yetone.alma.agents.AgentNotifications.postRemote(
+                paneId, title.ifEmpty { "Alma" }, body, data["category"], data["screen"], data["mac"],
+                mesh = data["mesh"], quiet = quiet,
+            )
+            return
+        }
+        val ask = data["legionAsk"]?.takeIf { it.isNotEmpty() }
+        val ring = NotifyGate.shared.remote(prefs, NotifyGate.urgent(kind, data["category"], ask), quiet)
         val foreground = ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
         val app = AlmaApplication.app
         val visible = app.visibleThread?.threadId.takeIf { foreground }
@@ -236,17 +260,17 @@ object PushCenter {
             val pairing = if (mac == null) app.pairing?.id else app.pairings.firstOrNull { it.pushKey == mac }?.id
             if (mac == null || pairing != null) app.newReplies.noteRemote(threadId, pairing, visible)
         }
+        if (ring == Ring.None) return
         if (kind == "legion") {
             // A squad's news or question (docs/legion.md): threadId is the
             // commander's conversation. A question still rings over it, as
             // the bar there only counts it.
-            val ask = data["legionAsk"]?.takeIf { it.isNotEmpty() }
             if (visible == threadId && ask == null) return
-            show(PushInfo(threadId, kind, data["mac"], legionOp = data["legionOp"]?.takeIf { it.isNotEmpty() }, legionAsk = ask), title.ifEmpty { "Legion" }, body)
+            show(PushInfo(threadId, kind, data["mac"], legionOp = data["legionOp"]?.takeIf { it.isNotEmpty() }, legionAsk = ask), title.ifEmpty { "Legion" }, body, ring)
             return
         }
         if (visible == threadId) return
-        show(PushInfo(threadId, kind, data["mac"]), title, body.ifEmpty { "Reply finished" })
+        show(PushInfo(threadId, kind, data["mac"]), title, body.ifEmpty { "Reply finished" }, ring)
     }
 
     /** A chat read: its reply notification comes off the phone, as on iOS. */
@@ -259,17 +283,19 @@ object PushCenter {
      * `willPresent`: the reader looking at that very conversation already
      * has the reply on screen, a banner over it would be noise.
      */
-    private fun post(app: AppModel, info: PushInfo, title: String, body: String) {
+    private fun post(app: AppModel, info: PushInfo, title: String, body: String, urgent: Boolean) {
         val foreground = ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
         if (foreground && app.visibleThread?.threadId == info.threadId) return
-        show(info, title, body)
+        val ring = NotifyGate.shared.local(NotifySettings.prefs, urgent)
+        if (ring == Ring.None) return
+        show(info, title, body, ring)
     }
 
-    private fun show(info: PushInfo, title: String, body: String) {
+    private fun show(info: PushInfo, title: String, body: String, ring: Ring, tag: String? = null) {
         refresh()
         if (!status.isOn) return
         // Each Legion question stands on its own; the rest replace their chat's last.
-        val collapse = "${info.kind}:${info.threadId}" + (info.legionAsk?.let { ":$it" } ?: "")
+        val collapse = tag ?: ("${info.kind}:${info.threadId}" + (info.legionAsk?.let { ":$it" } ?: ""))
         val id = collapse.hashCode()
         val tap = info.into(
             Intent(context, MainActivity::class.java)
@@ -277,16 +303,19 @@ object PushCenter {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         )
         val pi = PendingIntent.getActivity(context, id, tap, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val n = NotificationCompat.Builder(context, CHANNEL)
+        val quiet = ring == Ring.Quiet
+        val n = NotificationCompat.Builder(context, if (quiet) QUIET_CHANNEL else CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_alma)
             .setContentTitle(clamp(title, TITLE_MAX).ifEmpty { "Alma" })
             .setContentText(clamp(body, BODY_MAX))
             .setStyle(NotificationCompat.BigTextStyle().bigText(clamp(body, BODY_MAX)))
             .setCategory(if (info.kind == "question" || info.legionAsk != null) NotificationCompat.CATEGORY_MESSAGE else NotificationCompat.CATEGORY_STATUS)
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setGroup(info.threadId)
+            .setPriority(if (quiet) NotificationCompat.PRIORITY_LOW else NotificationCompat.PRIORITY_HIGH)
+            .setSilent(quiet)
+            .setGroup(if (tag != null) tag else info.threadId)
             .setAutoCancel(true)
-            .setOnlyAlertOnce(true)
+            // A summary is news of its own each time, even over the last one.
+            .setOnlyAlertOnce(tag == null)
             .setContentIntent(pi)
             .build()
         try {

@@ -346,3 +346,11 @@
 "Couldn't create the worktree" = "无法创建 Worktree";
 "Try again" = "重试";
 "Open without worktree" = "不用 Worktree 打开";
+
+/* Settings → Notifications (app/NotifyPrefs.kt): what reaches the phone, whether it rings, and how often. */
+"Notify" = "通知内容";
+"Only when needed" = "仅需要我时";
+"Sound" = "声音";
+"Frequency" = "频率";
+"Immediately" = "立即";
+"Every %lld min" = "每 %lld 分钟";

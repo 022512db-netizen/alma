@@ -276,7 +276,39 @@ class AppModel {
         "deviceName" to me.yetone.alma.support.Platform.deviceName,
         "appVersion" to me.yetone.alma.support.Platform.versionString,
         "deviceId" to DeviceIdentity.id(link),
+        "notify" to notifyBody(),
     )
+
+    /**
+     * The phone's Notifications settings for every computer (NotifyPrefs.kt),
+     * with the Herdr Cores the paired computers serve, so a meshed computer
+     * leaves its copy of their terminals to them, and the UI language.
+     */
+    private fun notifyBody(): JsonValue {
+        val snapshots = listOfNotNull(agents?.snapshot) + peerAgents.values.map { it.snapshot }
+        val lang = if (me.yetone.alma.support.L10n.chinese) "zh" else "en"
+        return NotifySettings.prefs.body(NotifyPrefs.mirrors(snapshots), lang)
+    }
+
+    /** The `notify` the computers were last given. */
+    private var notifySent: String? = null
+    private var notifyResend: Job? = null
+
+    /**
+     * The settings, the language or the cores changed: every computer gets
+     * them again, once things settle (a snapshot comes every few seconds,
+     * and a picker may be flicked through).
+     */
+    fun notifyStateMayChange() {
+        if (pushToken == null) return
+        val now = notifyBody().text
+        if (now == notifySent) return
+        notifyResend?.cancel()
+        notifyResend = scope.launch {
+            delay(1_500)
+            registerPushDevice()
+        }
+    }
 
     /** Another paired computer gets the token too: its agents' alerts reach
      *  the phone whichever computer is on screen. */
@@ -286,22 +318,16 @@ class AppModel {
     }
 
     private fun registerPushDevice() {
+        notifyResend?.cancel()
+        if (pushToken != null) notifySent = notifyBody().text
         for (p in peerPairings) peerBackends[p.id]?.let { registerPushOn(it, p.link) }
         val api = api ?: return
         val token = pushToken ?: return
         val link = pairing?.link ?: return
-        val deviceId = DeviceIdentity.id(link)
         pushRegistrationJob?.cancel()
         pushRegistrationJob = scope.launch {
             val environment = if (me.yetone.alma.BuildConfig.DEBUG) "development" else "production"
-            val body = JsonValue.of(
-                "token" to token,
-                "platform" to "android",
-                "environment" to environment,
-                "deviceName" to me.yetone.alma.support.Platform.deviceName,
-                "appVersion" to me.yetone.alma.support.Platform.versionString,
-                "deviceId" to deviceId,
-            )
+            val body = pushDeviceBody(token, link)
             try {
                 val r = api.backend.post("/api/mobile/push-devices", body)
                 if (r.isOK) {
@@ -363,6 +389,7 @@ class AppModel {
 
     init {
         Log.app.info("launch ${Log.deviceLine}")
+        NotifySettings.onChange = { notifyStateMayChange() }
         pairings = PairingStore.loadAll()
         pairing = pairings.firstOrNull { it.id == PairingStore.activeId } ?: pairings.firstOrNull()
         // Headless screenshot runs reach the Mac directly, like the iOS

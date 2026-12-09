@@ -36,4 +36,19 @@ object NotificationChime {
         nm.createNotificationChannel(ch)
         if (old != null) nm.deleteNotificationChannel(legacy)
     }
+
+    /**
+     * A channel that never rings or pops up: for Sound off in Settings and
+     * what a computer sends quietly. A channel's importance can't change once
+     * it exists, so the quiet half of each kind is a channel of its own.
+     */
+    fun ensureQuietChannel(nm: NotificationManager, id: String, name: String, description: String) {
+        if (nm.getNotificationChannel(id) != null) return
+        val ch = NotificationChannel(id, name, NotificationManager.IMPORTANCE_LOW).apply {
+            this.description = description
+            setSound(null, null)
+            enableVibration(false)
+        }
+        nm.createNotificationChannel(ch)
+    }
 }

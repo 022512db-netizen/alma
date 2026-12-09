@@ -263,7 +263,7 @@ private fun SettingsRoot(
             IosSection(header = "Notifications", footer = notificationsFooter(app)) {
                 when {
                     status.isOn -> {
-                        Labeled("Notifications", "On", separator = app.pushCapable == false)
+                        NotifyRows(last = app.pushCapable != false)
                         if (app.pushCapable == false) Labeled("Delivery", "Needs Remote Access", valueColor = Sys.orange, separator = false)
                     }
                     status == NotificationStatus.Denied -> {
@@ -346,7 +346,7 @@ private fun SettingsRoot(
                     SegmentedPicker(
                         listOf(L10n.SYSTEM, L10n.EN, L10n.ZH), L10n.choice,
                         { when (it) { L10n.EN -> "English"; L10n.ZH -> "简体中文"; else -> "System" } },
-                        { L10n.set(it) },
+                        { L10n.set(it); app.notifyStateMayChange() },
                     )
                 }
             }
@@ -576,6 +576,54 @@ private fun RoutePreferenceRow() {
             me.yetone.alma.relay.RoutePreference.entries.map { p ->
                 MenuItem(label(p), checked = p == pref) { pref = p; me.yetone.alma.relay.RoutePreference.set(p) }
             },
+            offset = androidx.compose.ui.unit.DpOffset(SettingsGrid.rowMenuOffsetX, SettingsGrid.rowMenuOffsetY),
+            alignment = Alignment.TopEnd,
+            width = SettingsGrid.rowMenuW,
+        )
+    }
+}
+
+/** What reaches the phone, whether it rings, and how often (X: @Orz_C):
+ *  the phone's own settings, which every paired computer is given
+ *  (app/NotifyPrefs.kt). Off leaves only the one row. */
+@Composable
+private fun NotifyRows(last: Boolean) {
+    val p = me.yetone.alma.app.NotifySettings.prefs
+    val on = p.level != me.yetone.alma.app.NotifyLevel.Off
+    MenuRow(
+        "Notify", me.yetone.alma.app.NotifySettings.levelLabel(p.level),
+        me.yetone.alma.app.NotifyLevel.entries.map { l ->
+            MenuItem(me.yetone.alma.app.NotifySettings.levelLabel(l), checked = l == p.level) { me.yetone.alma.app.NotifySettings.set(p.copy(level = l)) }
+        },
+        separator = on || !last,
+    )
+    if (!on) return
+    IosRow(contentPadding = SettingsGrid.controlRowPadding) {
+        T("Sound", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
+        IosToggle(p.sound, { me.yetone.alma.app.NotifySettings.set(p.copy(sound = it)) })
+    }
+    MenuRow(
+        "Frequency", me.yetone.alma.app.NotifySettings.batchLabel(p.batch),
+        me.yetone.alma.app.NotifyPrefs.BATCHES.map { m ->
+            MenuItem(me.yetone.alma.app.NotifySettings.batchLabel(m), checked = m == p.batch) { me.yetone.alma.app.NotifySettings.set(p.copy(batch = m)) }
+        },
+        separator = !last,
+    )
+}
+
+/** A row whose value is picked from a menu. */
+@Composable
+private fun MenuRow(title: String, value: String, items: List<MenuItem>, separator: Boolean = true) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IosRow(onClick = { open = true }, separator = separator) {
+            T(title, IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
+            T(value, IosFont.body, Sys.secondaryLabel, maxLines = 1)
+            Spacer(Modifier.width(SettingsGrid.menuGlyphGapX))
+            Sym("chevron.up.chevron.down", IosFont.footnote, Sys.secondaryLabel)
+        }
+        IosMenu(
+            open, { open = false }, items,
             offset = androidx.compose.ui.unit.DpOffset(SettingsGrid.rowMenuOffsetX, SettingsGrid.rowMenuOffsetY),
             alignment = Alignment.TopEnd,
             width = SettingsGrid.rowMenuW,
