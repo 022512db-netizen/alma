@@ -165,6 +165,7 @@ func (s *Service) chatPage(w http.ResponseWriter, r *http.Request, _ []byte, _ b
 		"queued", herdrtranscript.QueueJS(queued),
 		"settings", settings.JS(models),
 		"home", h,
+		"file", t.Path,
 	))
 	return nil
 }

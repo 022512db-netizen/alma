@@ -149,6 +149,9 @@ func imagesJS(imgs []Image) []any {
 	return out
 }
 
+// ImagesJS is the images as res.json writes them.
+func ImagesJS(imgs []Image) []any { return imagesJS(imgs) }
+
 // JS is the item as res.json writes it.
 func (it *Item) JS() *jsonx.Object {
 	o := jsonx.NewObject()

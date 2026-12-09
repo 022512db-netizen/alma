@@ -23646,3 +23646,12 @@ Next: rewind, agents (installed-agents and WSL); the agy parser; then the server
 - Runtime.Installed holds it. GET /api/herdr/agents runs on the Go runtime: `installed` is null when it can't tell; it adds `installable` when AgentSetup exists and `wsl` for a distro's agents.
 
 Next: at the server gate, AgentSetup's Installed/OnInstalled go through Runtime.Installed (Forget, then Kinds). Then rewind and the agy parser.
+
+## G126: rewind points, preview and the chat rail's turns in Go (herdr)
+
+- `herdr/rewind.go` ports electron/herdr/rewind.ts for the formats Go reads: `RewindPoints` (eachLine over 4MB chunks, a partial last line left out), `CheckpointWindow`, `TurnIndexes.ChatTurns` (read only what was added, LRU of 32, 400 UTF-16 units a mark), `ForkClaude`, `ForkCodex`, `ForkPi`, `AgyRewindKeys`, `AgySelectedRow`, `AgyRowMatches` (JS `\s` classes).
+- `herdr/rewind_routes.go`: GET /api/herdr/rewind/points, /api/herdr/rewind/preview and /api/herdr/chat/turns on the Go runtime (`RewindInfo`, `RewindPreview`, `rewindTarget`'s HerdrRpcErrors). agy sessions, a runtime without checkpoints and failed reads defer to Node.
+- Drift fixed: GET /api/herdr/chat answers `file` (the transcript's path, #538), as Node has since 869703131.
+- Tests: rewind_test.go ports rewind.test.ts (Claude, Codex, pi, agy, checkpoint window) plus the three routes over a sandboxed git checkpoint, with mirror lines from rewind.ts and index.ts.
+
+Next: POST /api/herdr/rewind (rewindNow: fork, SleepAgent, restore, StartSession, report_agent_session; agy's key sequence), then the agy parser, hold-park and line-scan.

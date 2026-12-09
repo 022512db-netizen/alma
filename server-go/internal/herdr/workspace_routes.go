@@ -24,6 +24,9 @@ func (s *Service) registerWorkspaceRoutes(r *router.Registry) {
 	r.Handle(http.MethodPost, "/api/herdr/recap", Group, true, s.recap(true))
 	r.Handle(http.MethodGet, "/api/herdr/models", Group, false, s.agentModelsRoute)
 	r.Handle(http.MethodGet, "/api/herdr/agents", Group, false, s.installedAgentsRoute)
+	r.Handle(http.MethodGet, "/api/herdr/rewind/points", Group, false, s.rewindPointsRoute)
+	r.Handle(http.MethodGet, "/api/herdr/rewind/preview", Group, false, s.rewindPreviewRoute)
+	r.Handle(http.MethodGet, "/api/herdr/chat/turns", Group, false, s.chatTurnsRoute)
 }
 
 func (s *Service) workspaceDirsList(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
