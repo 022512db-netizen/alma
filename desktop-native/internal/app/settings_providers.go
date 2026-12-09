@@ -216,6 +216,7 @@ var provPredefined = []provDef{
 	{id: "codex-acp", name: "Codex CLI (ACP)", typ: "acp", descKey: "settings.providersUi.providerDescriptions.codexAcp", acpCommand: "codex-acp", acpArgs: []string{}, isACP: true},
 	{id: "pi-acp", name: "Pi (ACP)", typ: "acp", descKey: "settings.providersUi.providerDescriptions.piAcp", acpCommand: "pi-acp", acpArgs: []string{}, isACP: true},                                        // pi through svkozak's pi-acp adapter (Discord: Nondirectional)
 	{id: "command-code-acp", name: "Command Code (ACP)", typ: "acp", descKey: "settings.providersUi.providerDescriptions.commandCodeAcp", acpCommand: "commandcode", acpArgs: []string{"acp"}, isACP: true}, // `cmd acp` is its own ACP server; "cmd" would be cmd.exe on Windows (Discord: ndemonctur)
+	{id: "cursor-acp", name: "Cursor CLI (ACP)", typ: "acp", descKey: "settings.providersUi.providerDescriptions.cursorAcp", acpCommand: "cursor-agent", acpArgs: []string{"acp"}, isACP: true}, // the Cursor CLI serves ACP itself, `agent acp` (Discord: AAA)
 	{id: "volcengine", name: "Volcengine", typ: "volcengine", descKey: "providers.volcengine.description", baseURL: "https://ark.cn-beijing.volces.com/api/v3"},
 	{id: "ollama", name: "Ollama", typ: "ollama", descKey: "settings.providersUi.providerDescriptions.ollama", baseURL: "http://localhost:11434/v1", noAPIKey: true},
 	{id: "cloudflare-ai-gateway", name: "Cloudflare AI Gateway", typ: "cloudflare-ai-gateway", descKey: "settings.providersUi.providerDescriptions.cloudflareAiGateway", requiresBaseURL: true},

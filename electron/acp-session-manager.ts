@@ -194,7 +194,7 @@ export interface ACPSessionConfig {
         OPENAI_BASE_URL?: string;
         OPENAI_API_KEY?: string;
         // Command Code's own key (acpAgentKeyEnv)
-        COMMAND_CODE_API_KEY?: string;
+        COMMAND_CODE_API_KEY?: string; CURSOR_API_KEY?: string;
     };
     // For Codex ACP: the linked provider ID and target model selected by user
     linkedProviderId?: string;

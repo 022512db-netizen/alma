@@ -648,6 +648,9 @@ func (a *App) provACPFields(c *ui.Context, p *theme.Palette, st *provState, prov
 		// Its own key, passed as COMMAND_CODE_API_KEY in place of `cmd login` (Discord: ndemonctur).
 		a.provAPIKeyField(c, p, st, prov, "")
 		ui.Text(c.Key("commandcode"), provT("settings.providersUi.runCommandCodeLoginHint")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Wrap()
+	case "cursor-agent":
+		a.provAPIKeyField(c, p, st, prov, "")
+		ui.Text(c.Key("cursor"), provT("settings.providersUi.runCursorLoginHint")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Wrap()
 	case "agy-acp":
 		// The community adapter drives agy's TUI — what Google's FAQ warns about.
 		ui.Column(c.Key("agy")).Gap(sgTextY).Children(func() {

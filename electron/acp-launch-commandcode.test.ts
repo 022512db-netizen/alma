@@ -2,7 +2,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, chmodSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { BUILTIN_ACP_AGENTS, acpAgentKeyEnv, buildAcpEnv, clearAcpProbeCaches, resolveAcpLaunch } from './acp-launch';
+import { BUILTIN_ACP_AGENTS, acpAgentKeyEnv, acpAuthMethodFor, buildAcpEnv, clearAcpProbeCaches, resolveAcpLaunch } from './acp-launch';
 
 // Command Code serves ACP itself (`cmd acp`); the preset stores
 // acpCommand 'commandcode', its bin that isn't Windows' cmd.exe (Discord: ndemonctur).
@@ -48,5 +48,20 @@ describe('Command Code API key', () => {
         expect(acpAgentKeyEnv('commandcode', '')).toBeUndefined();
         expect(acpAgentKeyEnv('commandcode', undefined)).toBeUndefined();
         expect(acpAgentKeyEnv('gemini', 'k')).toBeUndefined();
+        expect(acpAgentKeyEnv('cursor-agent', 'ck')).toEqual({ CURSOR_API_KEY: 'ck' });
+    });
+});
+
+// `cursor-agent acp` answers session/new with "Authentication required" until
+// it is told to use its `cursor-agent login` (Discord: AAA).
+describe('Cursor CLI auth method', () => {
+    it('defaults to cursor_login', () => {
+        expect(acpAuthMethodFor('cursor-agent', undefined)).toBe('cursor_login');
+        expect(acpAuthMethodFor('agent', '')).toBe('cursor_login');
+    });
+    it('keeps a configured method, and adds none for other agents', () => {
+        expect(acpAuthMethodFor('cursor-agent', 'other')).toBe('other');
+        expect(acpAuthMethodFor('gemini', undefined)).toBeUndefined();
+        expect(acpAuthMethodFor('codex-acp', 'chatgpt')).toBe('chatgpt');
     });
 });

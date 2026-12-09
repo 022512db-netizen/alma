@@ -438,6 +438,18 @@ function isCommandOnPathUncached(binName: string): boolean {
 }
 
 /**
+ * The auth method an agent is run with: the provider's own, else the one an
+ * agent can't start a session without. The Cursor CLI answers session/new
+ * with "Authentication required" until it is told to use its `cursor-agent
+ * login` (Discord: AAA).
+ */
+export function acpAuthMethodFor(acpCommand: string | undefined, configured: string | undefined): string | undefined {
+    if (configured) return configured;
+    if (acpCommand === 'cursor-agent' || acpCommand === 'agent') return 'cursor_login';
+    return undefined;
+}
+
+/**
  * The env an agent reads its own API key from, for a key pasted on the ACP
  * provider itself: Command Code takes COMMAND_CODE_API_KEY over its
  * `cmd login` (Discord: ndemonctur). undefined for an agent without one, or
@@ -447,6 +459,7 @@ export function acpAgentKeyEnv(acpCommand: string | undefined, apiKey: string | 
     const key = apiKey?.trim();
     if (!key) return undefined;
     if (acpCommand === 'commandcode') return { COMMAND_CODE_API_KEY: key };
+    if (acpCommand === 'cursor-agent' || acpCommand === 'agent') return { CURSOR_API_KEY: key };
     return undefined;
 }
 

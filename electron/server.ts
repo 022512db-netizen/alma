@@ -315,7 +315,7 @@ import { acpMappedModelIds, resolveAcpProxyModel } from './acp-proxy-model';
 import { acpReplayBudgetBytes, acpReplayBudgetTokens, boundAcpReplayMessages } from './acp-replay-budget';
 import type { LanguageModelV3 } from '@ai-sdk/provider';
 import { lazyLanguageModelV3 } from './lazy-language-model';
-import { resolveAcpLaunch, buildAcpEnv, getAcpInstallHint, acpInitTimeoutMs, purgeAcpNpxCache, codexAcpAuthMethodId, isAgyCommand, acpAgentKeyEnv } from './acp-launch';
+import { resolveAcpLaunch, buildAcpEnv, getAcpInstallHint, acpInitTimeoutMs, purgeAcpNpxCache, codexAcpAuthMethodId, isAgyCommand, acpAgentKeyEnv, acpAuthMethodFor } from './acp-launch';
 import { AcpAgentSpawnError, acpErrorMessage, acpStartupFailureText, acpStreamError, watchAcpAgentExit } from './acp-startup-error';
 import { claudeCodeExecutableOverrides } from './acp-claude-executable';
 import { disposeAcpProvider } from './acp-dispose';
@@ -11075,8 +11075,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                                 // Ignore - will fall through to timeout with helpful error
                             }
                         }
-                    } else if (provider.acpAuthMethodId) {
-                        (acpOptions as unknown as Record<string, unknown>).authMethodId = provider.acpAuthMethodId;
+                    } else if (acpAuthMethodFor(provider.acpCommand, provider.acpAuthMethodId)) {
+                        (acpOptions as unknown as Record<string, unknown>).authMethodId = acpAuthMethodFor(provider.acpCommand, provider.acpAuthMethodId);
                     }
                     // Augment the env with PATH / isolated npm cache (for the npx fallback)
                     // on top of any auth env set above, so an un-installed agent still launches.
@@ -11568,7 +11568,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                     args: resolvedSpawn.args,
                     cwd: workspacePath || process.cwd(),
                     mcpServers,
-                    authMethodId: shouldSkipAuth ? undefined : provider.acpAuthMethodId || undefined,
+                    authMethodId: shouldSkipAuth ? undefined : acpAuthMethodFor(acpCommand, provider.acpAuthMethodId),
                 };
             };
 
@@ -12796,9 +12796,9 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                                     console.log('[ACP] Could not read ~/.codex/auth.json, skipping');
                                 }
                             }
-                        } else if (provider.acpAuthMethodId) {
+                        } else if (acpAuthMethodFor(provider.acpCommand, provider.acpAuthMethodId)) {
                             // Other ACP agents: pass configured authMethodId
-                            (acpDiscoverOptions as unknown as Record<string, unknown>).authMethodId = provider.acpAuthMethodId;
+                            (acpDiscoverOptions as unknown as Record<string, unknown>).authMethodId = acpAuthMethodFor(provider.acpCommand, provider.acpAuthMethodId);
                         }
                         const agentKeyEnv = acpAgentKeyEnv(provider.acpCommand, provider.apiKey);
                         if (agentKeyEnv) {
@@ -13420,7 +13420,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             authMethodId = provider.acpCommand === 'codex-acp' ? 'openai-api-key' : undefined;
         } else {
             // Use the configured auth method
-            authMethodId = provider.acpAuthMethodId || undefined;
+            authMethodId = acpAuthMethodFor(provider.acpCommand, provider.acpAuthMethodId);
         }
         // An agent's own key, pasted on the provider (Command Code).
         apiProviderEnv ??= acpAgentKeyEnv(provider.acpCommand, provider.apiKey);
