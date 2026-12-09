@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dashscopeSttRoute, dashscopeSynthesize, dashscopeTranscribe, dashscopeTtsRoute } from './dashscope';
+import { dashscopeSttRoute, dashscopeSynthesize, dashscopeTextPrompt, dashscopeTranscribe, dashscopeTtsRoute, dashscopeTtsTakesInstructions } from './dashscope';
 import { parseWav, pcm16ToWav } from './wav';
 import { bodyJson, fakeSocketOpener, jsonReply, mockFetch, wavFixture, type FakeSocket } from './testutil';
 
@@ -100,6 +100,9 @@ describe('dashscope model families', () => {
             'qwen3-tts-instruct-flash': 'qwen-tts',
             'qwen-audio-3.1-tts-flash': 'qwen-audio-tts',
             'qwen-audio-3.0-tts-plus': 'qwen-audio-tts',
+            'qwen-audio-3.0-tts-flash': 'qwen-audio-tts',
+            'qwen-audio-3.1-tts-plus': 'qwen-audio-tts',
+            'qwen-audio-3.1-tts-next': 'qwen-audio-tts-next',
             'cosyvoice-v3-flash': 'cosyvoice',
             'cosyvoice-v2': 'cosyvoice',
             'cosyvoice-v3.5-plus': 'cosyvoice',
@@ -346,9 +349,88 @@ describe('dashscope model families', () => {
     });
 
     it('asks for a voice where the model has no default', async () => {
-        await expect(dashscopeSynthesize({ apiKey: 'k', ttsModel: 'cosyvoice-v3.5-flash' }, 'x', mockFetch([]), { open: cosyServer() })).rejects.toThrow(
-            'cosyvoice-v3.5-flash has no default voice: set Voice to one of its voice ids'
+        await expect(dashscopeSynthesize({ apiKey: 'k', ttsModel: 'cosyvoice-v9-flash' }, 'x', mockFetch([]), { open: cosyServer() })).rejects.toThrow(
+            'cosyvoice-v9-flash has no default voice: set Voice to one of its voice ids'
         );
+    });
+
+    // X: @gpt666666 — CosyVoice v3.5 has no system voices at all: only a
+    // designed or cloned one, made for that model.
+    it('says cosyvoice-v3.5-plus needs a designed or cloned voice, and speaks with one', async () => {
+        await expect(dashscopeSynthesize({ apiKey: 'k', ttsModel: 'cosyvoice-v3.5-plus' }, 'x', mockFetch([]), { open: cosyServer() })).rejects.toThrow(
+            'cosyvoice-v3.5-plus has no system voices: create one with voice design or cloning'
+        );
+        const open = cosyServer();
+        await dashscopeSynthesize({ apiKey: 'k', ttsModel: 'cosyvoice-v3.5-plus', ttsVoice: 'cosyvoice-v3.5-plus-vd-abc123' }, '你好', mockFetch([]), { open });
+        expect(open.opened[0].sock.events[0].payload).toMatchObject({ model: 'cosyvoice-v3.5-plus', parameters: { voice: 'cosyvoice-v3.5-plus-vd-abc123' } });
+    });
+
+    // X: @gpt666666 — each Qwen-Audio-TTS model in the report reaches
+    // SpeechSynthesizer with a voice of its own generation.
+    it('gives each Qwen-Audio-TTS model its own default voice', async () => {
+        const voices: Record<string, string> = {
+            'qwen-audio-3.1-tts-plus': 'longanhuan_v3.1',
+            'qwen-audio-3.1-tts-flash': 'longanhuan_v3.1',
+            'qwen-audio-3.0-tts-flash': 'longanhuan_v3.6',
+            'qwen-audio-3.0-tts-plus': 'longanhuan_v3.6',
+        };
+        for (const [model, voice] of Object.entries(voices)) {
+            const f = mockFetch([jsonReply({ output: { audio: { url: 'https://oss/x.wav' } } }), new Response(new Uint8Array(wavFixture(2)))]);
+            await dashscopeSynthesize({ apiKey: 'k', ttsModel: model, ttsVoice: 'Cherry' }, '你好', f);
+            expect(f.calls[0].url).toBe('https://dashscope.aliyuncs.com/api/v1/services/audio/tts/SpeechSynthesizer');
+            expect([model, bodyJson(f.calls[0]).input]).toEqual([model, { text: '你好', voice, format: 'wav', sample_rate: 24000 }]);
+        }
+    });
+
+    it('passes a speaking style to Qwen-Audio-TTS as input.instruction', async () => {
+        const f = mockFetch([jsonReply({ output: { audio: { url: 'https://oss/x.wav' } } }), new Response(new Uint8Array(wavFixture(2)))]);
+        await dashscopeSynthesize({ apiKey: 'k', ttsModel: 'qwen-audio-3.1-tts-plus', ttsInstructions: ' 温柔，慢一点 ' }, '晚安', f);
+        expect(bodyJson(f.calls[0]).input).toEqual({ text: '晚安', voice: 'longanhuan_v3.1', format: 'wav', sample_rate: 24000, instruction: '温柔，慢一点' });
+    });
+
+    // X: @gpt666666 — 3.1-tts-next takes no text and no voice id: one
+    // text_prompt that says who speaks, how, and quotes the lines.
+    it('speaks with qwen-audio-3.1-tts-next through a text_prompt', async () => {
+        const f = mockFetch([
+            jsonReply({ output: { audio: { url: 'https://oss/a.wav', duration: 1 } } }),
+            new Response(new Uint8Array(wavFixture(4))),
+            jsonReply({ output: { audio: { url: 'https://oss/b.wav' } } }),
+            new Response(new Uint8Array(wavFixture(4))),
+        ]);
+        const out = await dashscopeSynthesize({ apiKey: 'k', region: 'intl', ttsModel: 'qwen-audio-3.1-tts-next', ttsVoice: 'Cherry', ttsInstructions: '一位年轻男性兴奋地喊道' }, '我们赢了！', f);
+        expect(parseWav(out).data.length).toBe(8);
+        expect(f.calls[0].url).toBe('https://dashscope-intl.aliyuncs.com/api/v1/services/audio/tts/SpeechSynthesizer');
+        expect(bodyJson(f.calls[0])).toEqual({
+            model: 'qwen-audio-3.1-tts-next',
+            input: { text_prompt: '一位年轻男性兴奋地喊道：“我们赢了！”', format: 'wav', sample_rate: 24000, channels: 1 },
+        });
+        // No style: a plain, clear voice.
+        await dashscopeSynthesize({ apiKey: 'k', ttsModel: 'qwen-audio-3.1-tts-next' }, 'Good night.', f);
+        expect(bodyJson(f.calls[2]).input.text_prompt).toBe('A woman says, in a natural, clear voice: "Good night."');
+    });
+
+    it('writes the text_prompt in the language of the lines', () => {
+        expect(dashscopeTextPrompt('你好', undefined)).toBe('一位女性用自然、清晰的语气说：“你好”');
+        expect(dashscopeTextPrompt('こんにちは', 'A calm old man says.')).toBe('A calm old man says：“こんにちは”');
+        expect(dashscopeTextPrompt('Hi', 'An excited child shouts:')).toBe('An excited child shouts: "Hi"');
+    });
+
+    it('knows which read-aloud models take a style', () => {
+        for (const m of ['qwen-audio-3.1-tts-next', 'qwen-audio-3.1-tts-plus', 'qwen-audio-3.0-tts-flash', 'qwen3-tts-instruct-flash', 'qwen3-tts-instruct-flash-realtime']) {
+            expect([m, dashscopeTtsTakesInstructions(m)]).toEqual([m, true]);
+        }
+        for (const m of ['qwen3-tts-flash', 'qwen3-tts-flash-realtime', 'cosyvoice-v3-flash', 'cosyvoice-v3.5-plus', 'qwen-audio-3.1-asr-flash', 'qwen-tts']) {
+            expect([m, dashscopeTtsTakesInstructions(m)]).toEqual([m, false]);
+        }
+    });
+
+    it('passes Qwen3-TTS-Instruct its instructions, and no style to a model without one', async () => {
+        const reply = () => [jsonReply({ output: { audio: { url: 'https://oss/x.wav' } } }), new Response(new Uint8Array(wavFixture(2)))];
+        const f = mockFetch([...reply(), ...reply()]);
+        await dashscopeSynthesize({ apiKey: 'k', ttsModel: 'qwen3-tts-instruct-flash', ttsInstructions: 'Fast, rising intonation' }, 'Hi', f);
+        expect(bodyJson(f.calls[0])).toEqual({ model: 'qwen3-tts-instruct-flash', input: { text: 'Hi', voice: 'Cherry' }, parameters: { instructions: 'Fast, rising intonation' } });
+        await dashscopeSynthesize({ apiKey: 'k', ttsModel: 'qwen3-tts-flash', ttsInstructions: 'Fast' }, 'Hi', f);
+        expect(bodyJson(f.calls[2])).toEqual({ model: 'qwen3-tts-flash', input: { text: 'Hi', voice: 'Cherry' } });
     });
 
     it('speaks with qwen-audio-3.1-tts-flash through SpeechSynthesizer, format and rate given', async () => {
@@ -375,6 +457,19 @@ describe('dashscope model families', () => {
         expect(sock.events.map(e => e.type)).toEqual(['session.update', 'input_text_buffer.append', 'input_text_buffer.commit', 'session.finish']);
         expect(sock.events[0].session).toEqual({ mode: 'commit', voice: 'Cherry', response_format: 'pcm', sample_rate: 24000 });
         expect(sock.events[1].text).toBe('Hi');
+    });
+
+    it('sends the realtime instruct model its instructions in session.update', async () => {
+        const open = realtimeServer((ev, sock) => {
+            if (ev.type === 'input_text_buffer.commit') {
+                sock.reply({ type: 'response.audio.delta', delta: Buffer.alloc(10).toString('base64') });
+                sock.reply({ type: 'response.done' });
+            }
+            if (ev.type === 'session.finish') sock.reply({ type: 'session.finished' });
+        });
+        await dashscopeSynthesize({ apiKey: 'k', ttsModel: 'qwen3-tts-instruct-flash-realtime', ttsInstructions: '语速较快' }, '你好', mockFetch([]), { open });
+        expect(open.opened[0].url).toBe('wss://dashscope.aliyuncs.com/api-ws/v1/realtime?model=qwen3-tts-instruct-flash-realtime');
+        expect(open.opened[0].sock.events[0].session).toEqual({ mode: 'commit', voice: 'Cherry', response_format: 'pcm', sample_rate: 24000, instructions: '语速较快' });
     });
 
     it('surfaces a realtime error', async () => {

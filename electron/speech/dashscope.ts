@@ -16,7 +16,12 @@
  *                                  then an async task is polled
  *   read aloud
  *     qwen3-tts-flash, qwen-tts …  multimodal-generation, { text, voice }
- *     qwen-audio-3.x-tts-*         audio/tts/SpeechSynthesizer (format, sample_rate)
+ *                                  (qwen3-tts-instruct-*: + instructions)
+ *     qwen-audio-3.x-tts-*         audio/tts/SpeechSynthesizer (format,
+ *                                  sample_rate; a style as input.instruction)
+ *     qwen-audio-3.1-tts-next      the same endpoint, but no text or voice:
+ *                                  one text_prompt describing the speaker
+ *                                  and holding the lines
  *     cosyvoice-*                  inference WebSocket
  *     *-tts-*-realtime             realtime WebSocket
  *
@@ -26,6 +31,8 @@
  * https://help.aliyun.com/zh/model-studio/qwen-speech-recognition
  * https://help.aliyun.com/zh/model-studio/qwen-tts
  * https://help.aliyun.com/zh/model-studio/get-temporary-file-url
+ * https://help.aliyun.com/zh/model-studio/qwen-audio-tts-http-api
+ * https://help.aliyun.com/zh/model-studio/audio-generation-api
  */
 
 import { randomUUID } from 'crypto';
@@ -60,6 +67,8 @@ export interface DashscopeConfig {
     sttModel?: string;
     ttsModel?: string;
     ttsVoice?: string;
+    /** A style instruction for the read-aloud models that take one. */
+    ttsInstructions?: string;
 }
 
 export interface DashscopeOptions {
@@ -80,7 +89,7 @@ export function dashscopeEndpoint(region: string | undefined): string {
 }
 
 export type DashscopeSttRoute = 'qwen-asr' | 'qwen-audio-asr' | 'stream' | 'realtime' | 'file';
-export type DashscopeTtsRoute = 'qwen-tts' | 'qwen-audio-tts' | 'cosyvoice' | 'realtime' | 'unsupported';
+export type DashscopeTtsRoute = 'qwen-tts' | 'qwen-audio-tts' | 'qwen-audio-tts-next' | 'cosyvoice' | 'realtime' | 'unsupported';
 
 /** How a speech-input model is reached. */
 export function dashscopeSttRoute(model: string): DashscopeSttRoute {
@@ -97,8 +106,27 @@ export function dashscopeTtsRoute(model: string): DashscopeTtsRoute {
     if (m.startsWith('sambert')) return 'unsupported';
     if (m.includes('realtime')) return 'realtime';
     if (m.startsWith('cosyvoice')) return 'cosyvoice';
+    if (/^qwen-audio-[\d.]+-tts-next/.test(m)) return 'qwen-audio-tts-next';
     if (/^qwen-audio-\d/.test(m)) return 'qwen-audio-tts';
     return 'qwen-tts';
+}
+
+/**
+ * Whether a read-aloud model takes a style instruction: Qwen-Audio-TTS
+ * (input.instruction; 3.1-tts-next writes it into its text_prompt) and
+ * Qwen3-TTS-Instruct (instructions). Mirrored by the desktop's
+ * dashscopeTakesInstructions (settings_speechprov.go).
+ */
+export function dashscopeTtsTakesInstructions(model: string): boolean {
+    const m = model.toLowerCase();
+    return m.startsWith('qwen3-tts-instruct') || (/^qwen-audio-\d/.test(m) && m.includes('-tts'));
+}
+
+/** Qwen-Audio-3.1-TTS-Next's text_prompt: who speaks and how, then the lines. */
+export function dashscopeTextPrompt(text: string, style: string | undefined): string {
+    const cjk = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/.test(text);
+    const who = style?.trim().replace(/[\s。.:：,，]+$/u, '') || (cjk ? '一位女性用自然、清晰的语气说' : 'A woman says, in a natural, clear voice');
+    return cjk ? `${who}：“${text}”` : `${who}: "${text}"`;
 }
 
 /** CosyVoice's and Qwen-Audio-TTS's own voice for a model, when it has one to start with. */
@@ -107,6 +135,7 @@ const SYSTEM_VOICES: Array<[RegExp, string]> = [
     [/^cosyvoice-v2/, 'longxiaochun_v2'],
     [/^cosyvoice-v1/, 'longxiaochun'],
     [/^qwen-audio-3\.1-tts/, 'longanhuan_v3.1'],
+    [/^qwen-audio-3\.0-tts/, 'longanhuan_v3.6'],
 ];
 
 /**
@@ -120,6 +149,9 @@ export function dashscopeFamilyVoice(model: string, voice: string | undefined): 
     const m = model.toLowerCase();
     const own = SYSTEM_VOICES.find(([re]) => re.test(m))?.[1];
     if (own) return own;
+    if (/^cosyvoice-v3\.5/.test(m)) {
+        throw new SpeechProviderError('DashScope', 0, `${model} has no system voices: create one with voice design or cloning for ${model} in Model Studio (Beijing), then set Voice to its id (Settings → Voice → Advanced)`);
+    }
     throw new SpeechProviderError('DashScope', 0, `${model} has no default voice: set Voice to one of its voice ids (Settings → Voice → Advanced)`);
 }
 
@@ -357,6 +389,7 @@ export async function dashscopeSynthesize(cfg: DashscopeConfig, text: string, fe
     const model = cfg.ttsModel || DASHSCOPE_TTS_MODEL;
     const host = dashscopeHost(cfg.region);
     const ws = { open: opts.open, timeoutMs: opts.timeoutMs };
+    const style = dashscopeTtsTakesInstructions(model) ? cfg.ttsInstructions?.trim() || undefined : undefined;
     let res: Response;
     switch (dashscopeTtsRoute(model)) {
         case 'unsupported':
@@ -364,21 +397,28 @@ export async function dashscopeSynthesize(cfg: DashscopeConfig, text: string, fe
         case 'cosyvoice':
             return cosyvoiceSynthesize(host, cfg.apiKey, model, dashscopeFamilyVoice(model, cfg.ttsVoice), text, ws);
         case 'realtime':
-            return dashscopeRealtimeSynthesize(host, cfg.apiKey, model, cfg.ttsVoice || DASHSCOPE_TTS_VOICE, text, ws);
-        case 'qwen-audio-tts':
+            return dashscopeRealtimeSynthesize(host, cfg.apiKey, model, cfg.ttsVoice || DASHSCOPE_TTS_VOICE, text, ws, style);
+        case 'qwen-audio-tts': {
+            const input: Record<string, unknown> = { text, voice: dashscopeFamilyVoice(model, cfg.ttsVoice), format: 'wav', sample_rate: 24000 };
+            if (style) input.instruction = style;
+            res = await fetchFn(host + DASHSCOPE_TTS_PATH, { method: 'POST', headers: jsonHeaders(cfg.apiKey), body: JSON.stringify({ model, input }) });
+            break;
+        }
+        case 'qwen-audio-tts-next':
+            // No voice ids: the prompt describes the speaker (the style, or a
+            // plain clear voice) and quotes the lines.
             res = await fetchFn(host + DASHSCOPE_TTS_PATH, {
                 method: 'POST',
                 headers: jsonHeaders(cfg.apiKey),
-                body: JSON.stringify({ model, input: { text, voice: dashscopeFamilyVoice(model, cfg.ttsVoice), format: 'wav', sample_rate: 24000 } }),
+                body: JSON.stringify({ model, input: { text_prompt: dashscopeTextPrompt(text, style), format: 'wav', sample_rate: 24000, channels: 1 } }),
             });
             break;
-        case 'qwen-tts':
-            res = await fetchFn(dashscopeEndpoint(cfg.region), {
-                method: 'POST',
-                headers: jsonHeaders(cfg.apiKey),
-                body: JSON.stringify({ model, input: { text, voice: cfg.ttsVoice || DASHSCOPE_TTS_VOICE } }),
-            });
+        case 'qwen-tts': {
+            const body: Record<string, unknown> = { model, input: { text, voice: cfg.ttsVoice || DASHSCOPE_TTS_VOICE } };
+            if (style) body.parameters = { instructions: style };
+            res = await fetchFn(dashscopeEndpoint(cfg.region), { method: 'POST', headers: jsonHeaders(cfg.apiKey), body: JSON.stringify(body) });
             break;
+        }
     }
     if (!res.ok) throw await dashscopeError(res, model);
     const json = (await res.json()) as DashscopeResponse;

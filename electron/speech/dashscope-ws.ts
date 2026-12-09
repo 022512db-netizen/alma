@@ -348,16 +348,20 @@ export async function dashscopeRealtimeSynthesize(
     model: string,
     voice: string,
     text: string,
-    opts: DashscopeWsOptions = {}
+    opts: DashscopeWsOptions = {},
+    /** A style instruction (Qwen3-TTS-Instruct realtime only). */
+    instructions?: string
 ): Promise<Buffer> {
     const pcm: Buffer[] = [];
     const wav = () => pcm16ToWav(Buffer.concat(pcm), DASHSCOPE_WS_TTS_RATE);
+    const session: Json = { mode: 'commit', voice, response_format: 'pcm', sample_rate: DASHSCOPE_WS_TTS_RATE };
+    if (instructions) session.instructions = instructions;
     const ev = (type: string, rest: Json = {}) => JSON.stringify({ event_id: `event_${randomUUID().replace(/-/g, '')}`, type, ...rest });
     return runSession<Buffer>(dashscopeRealtimeUrl(httpHost, model), { Authorization: `Bearer ${apiKey}` }, opts, model, {
         event(e, send, done) {
             switch (e.type) {
                 case 'session.created':
-                    send(ev('session.update', { session: { mode: 'commit', voice, response_format: 'pcm', sample_rate: DASHSCOPE_WS_TTS_RATE } }));
+                    send(ev('session.update', { session }));
                     send(ev('input_text_buffer.append', { text }));
                     send(ev('input_text_buffer.commit'));
                     break;
