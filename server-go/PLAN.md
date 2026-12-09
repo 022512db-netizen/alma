@@ -23625,3 +23625,13 @@ Next: rewind, recap, models, agents; the agy parser; then the server gate.
 - herdrtranscript.Tool has new `Input`, `Summary` and `NewTool` methods.
 
 Next: rewind, models, agents; the agy parser; then the server gate.
+
+## G124: agent models in Go (herdr)
+
+- herdr/agent_models.go is the Go version of agent-models.ts. Each agent's model list comes from:
+  - claude: Claude Code's `/model` aliases;
+  - codex: Codex's own catalog, `$CODEX_HOME/models_cache.json`, keeping only models whose visibility is list;
+  - pi: `pi --list-models` as provider/model, kept 5 minutes. A failed or empty list isn't kept, and callers that arrive while it runs share the one run.
+- GET /api/herdr/models is on the Go runtime. Without `?agent=` it lists the default agent's models (`defaultAgent`, read from the settings).
+
+Next: rewind, agents (installed-agents and WSL); the agy parser; then the server gate.

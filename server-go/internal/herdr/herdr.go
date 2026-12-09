@@ -98,9 +98,10 @@ type Service struct {
 	pins  pinState
 	chat  chatState
 	b88State
-	prs   prCache   // GET /api/herdr/prs, POST /api/herdr/pr/merge (prs.go)
-	sent  sentState // GET /api/herdr/sent (sent.go)
-	icons iconState // GET /api/herdr/workspace-icons (workspace_icons.go)
+	prs    prCache     // GET /api/herdr/prs, POST /api/herdr/pr/merge (prs.go)
+	sent   sentState   // GET /api/herdr/sent (sent.go)
+	icons  iconState   // GET /api/herdr/workspace-icons (workspace_icons.go)
+	models modelsState // GET /api/herdr/models (agent_models.go)
 	// uploadsPruned is when pruneUploads last ran (unix ms).
 	uploadsPruned atomic.Int64
 
