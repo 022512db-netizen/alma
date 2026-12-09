@@ -26,3 +26,23 @@ func NativeLog(fatal bool, msg string) {
 		(*fn)(fatal, msg)
 	}
 }
+
+var displayLost atomic.Pointer[func()]
+
+// SetDisplayLost sets what runs when the window system dropped the
+// app's connection and the toolkit is about to end the process (GDK on
+// Wayland: g_message, then _exit(1)); nil clears it.
+func SetDisplayLost(fn func()) {
+	if fn == nil {
+		displayLost.Store(nil)
+		return
+	}
+	displayLost.Store(&fn)
+}
+
+// DisplayLost runs the function SetDisplayLost set. Any thread.
+func DisplayLost() {
+	if fn := displayLost.Load(); fn != nil {
+		(*fn)()
+	}
+}

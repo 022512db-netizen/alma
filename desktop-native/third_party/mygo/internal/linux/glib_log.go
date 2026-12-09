@@ -26,6 +26,7 @@ const (
 	gLogLevelError    = 1 << 2
 	gLogLevelCritical = 1 << 3
 	gLogLevelWarning  = 1 << 4
+	gLogLevelMessage  = 1 << 5
 )
 
 var (
@@ -52,7 +53,11 @@ func initGLibLog() {
 // an error (g_log_structured_array with a fatal level) and never returns.
 func glibLogHandler(domain, level, msg, data ptr) {
 	lv := uint32(level)
-	if lv&(gLogLevelError|gLogLevelCritical|gLogLevelWarning) != 0 {
+	if d, m := goStr(domain), goStr(msg); gdkDisplayLost(d, lv, m) {
+		// GDK calls _exit(1) as this returns: write it down first.
+		platform.NativeLog(true, glibLogText(d, lv, m))
+		platform.DisplayLost()
+	} else if lv&(gLogLevelError|gLogLevelCritical|gLogLevelWarning) != 0 {
 		fatal := lv&(gLogLevelError|gLogFlagFatal) != 0
 		platform.NativeLog(fatal, glibLogText(goStr(domain), lv, goStr(msg)))
 	}
@@ -66,11 +71,26 @@ func glibLogText(domain string, level uint32, msg string) string {
 		kind = "ERROR"
 	case level&gLogLevelCritical != 0:
 		kind = "CRITICAL"
+	case level&(gLogLevelWarning|gLogLevelMessage) == gLogLevelMessage:
+		kind = "Message"
 	}
 	if domain != "" {
 		return domain + "-" + kind + ": " + msg
 	}
 	return kind + ": " + msg
+}
+
+// gdkDisplayLost tells GDK 3's last words on Wayland, a g_message just
+// before its _exit(1) when the compositor dropped the connection:
+// "Error flushing display: Broken pipe", "Error reading events from
+// display: …", "Error 32 (Broken pipe) dispatching to Wayland display.".
+func gdkDisplayLost(domain string, level uint32, msg string) bool {
+	if domain != "Gdk" || level&gLogLevelMessage == 0 {
+		return false
+	}
+	return strings.HasPrefix(msg, "Error flushing display") ||
+		strings.HasPrefix(msg, "Error reading events from display") ||
+		strings.HasSuffix(msg, "dispatching to Wayland display.")
 }
 
 // glibPrinterr is a GPrintFunc: g_printerr's text, which is how a failed
