@@ -24743,3 +24743,20 @@ the 500. The answer loses a code fence and wrapping quotes the speaker did not
 start with, and falls back to the original when empty. A body express.json
 would read otherwise, a cap that splits a surrogate pair, plugin/ACP models
 and plugin auto-detection defer.
+
+## G192
+
+Live translation in Go (internal/livetranslate, electron/live-translate.ts
+with server.ts's deps; route group "liveTranslate"). GET
+/api/translate/live/model answers {model, from, label}: Live translation's
+own model, else the tool model (toolModel / toolModelAuto), labelled with the
+provider's name. POST /api/translate/live: 400 for segments that are not
+non-empty strings, 413 past 40 blocks or 16000 UTF-16 units; blocks with
+nothing to translate or already in the target are skipped (the language
+detection is desktop-native/internal/livetr's port); the rest come from the
+live_translations cache (made on first use, used_at touched, pruned to 50000
+rows every 500 writes) or one model call per batch with a 25 s timeout, a
+block in flight for another request shared. A failure is null for the block.
+Plugin/ACP models, a tool model plugin providers decide, settings of a type
+Node trips over, a target named like an Object.prototype member and bodies
+express.json reads otherwise defer.
