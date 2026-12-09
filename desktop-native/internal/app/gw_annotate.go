@@ -255,14 +255,19 @@ func (a *App) gwAnnotateView(c *ui.Context, p *theme.Palette, lb *gwLb, cur *api
 			return
 		}
 	}
-	if an.sel != 0 && (root.OverlayShortcut(0, ui.KeyBackspace) || root.OverlayShortcut(0, ui.KeyDelete)) {
-		an.remove(an.sel)
-	}
-	if root.OverlayShortcut(ui.Cmd, ui.KeyZ) {
-		an.undo()
-	}
-	if root.OverlayShortcut(ui.Cmd|ui.Shift, ui.KeyZ) {
-		an.redoOne()
+	// Typing in a note (a chip's or the overall one) keeps its keys:
+	// Backspace deletes a character, not the selected mark, and ⌘Z undoes
+	// the typing, not the last mark.
+	if !c.TextFocused() {
+		if an.sel != 0 && (root.OverlayShortcut(0, ui.KeyBackspace) || root.OverlayShortcut(0, ui.KeyDelete)) {
+			an.remove(an.sel)
+		}
+		if root.OverlayShortcut(ui.Cmd, ui.KeyZ) {
+			an.undo()
+		}
+		if root.OverlayShortcut(ui.Cmd|ui.Shift, ui.KeyZ) {
+			an.redoOne()
+		}
 	}
 	labeled := an.labeled()
 	canApply := !an.applying && (labeled > 0 || strings.TrimSpace(an.note) != "")
@@ -477,6 +482,12 @@ func (a *App) gwAnnoChip(c *ui.Context, an *gwAnno, rg *gwRegion, dw, dh float32
 	chip := ui.Row(c.Key([2]any{"chip", rg.id})).Absolute().Left(x).Top(y).Height(chipH).Padding(0, 4, 0, 4).Gap(6).AlignItems(ui.Center).
 		Radius(999).Background(ui.RGBA(10, 10, 12, 0.72)).Border(1, col).BackdropBlur(12)
 	lzAnnoChip(chip, dw) // lz_annotate.go
+	// The chip sits inside the canvas, whose handler takes every press to
+	// start a mark (and focuses the canvas): one on the chip would never
+	// reach its input, which could then not be clicked into to type. The
+	// chip's own handler takes nothing, so a press on it goes to the
+	// input or the remove button as it would anywhere else.
+	chip.HandleInput(func(ui.InputEvent) bool { return false })
 	hover := chip.Hovered()
 	chip.Children(func() {
 		ui.Box(c).Size(20, 20).Radius(10).Background(col).Justify(ui.Center).AlignItems(ui.Center).Shrink(0).Children(func() {
