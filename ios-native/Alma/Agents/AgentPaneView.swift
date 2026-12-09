@@ -2980,6 +2980,8 @@ private struct AgentPromptBanner: View {
     /// The "Type something" row being written in, and what is written.
     @State private var editing: String?
     @State private var draft = ""
+    /// The row `draft` was written for.
+    @State private var draftFor: String?
     @FocusState private var draftFocused: Bool
     /// Why the answer before didn't reach the Mac.
     var notSent: String?
@@ -3082,7 +3084,11 @@ private struct AgentPromptBanner: View {
                     .lineLimit(2)
                     .transition(.opacity)
             }
-            if pendingEdit != nil || prompt?.context != nil {
+            // Writing in the "Type something" row, the card is the question
+            // and that row alone: with every choice and the context still
+            // there, the keyboard covered the rows below it and the Submit
+            // button, and nothing on the card let it go.
+            if editing == nil, pendingEdit != nil || prompt?.context != nil {
                 ScrollView(.vertical) {
                     Group {
                         if let edit = pendingEdit {
@@ -3099,7 +3105,7 @@ private struct AgentPromptBanner: View {
             if let prompt, let approval = Self.approval(prompt) {
                 approvalRow(approval, in: prompt)
             } else if let prompt {
-                ForEach(Array(prompt.options.enumerated()), id: \.element.id) { index, option in
+                ForEach(Array(prompt.options.enumerated()).filter { editing == nil || $0.element.number == editing }, id: \.element.id) { index, option in
                     Button {
                         Haptics.selection()
                         choose(index, in: prompt)
@@ -3120,6 +3126,7 @@ private struct AgentPromptBanner: View {
                                     .submitLabel(prompt.submit == nil ? .send : .done)
                                     .onSubmit { type(draft, at: index, in: prompt) }
                                     .foregroundStyle(Theme.Text.primary)
+                                    .accessibilityIdentifier("prompt-draft")
                             } else {
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text(option.label).foregroundStyle(Theme.Text.primary)
@@ -3133,6 +3140,21 @@ private struct AgentPromptBanner: View {
                                 .multilineTextAlignment(.leading)
                             }
                             Spacer(minLength: 0)
+                            if editing == option.number {
+                                // The keyboard goes, and the choices come back,
+                                // what was written kept for the row's next tap.
+                                Button { stopEditing() } label: {
+                                    Image(systemName: "keyboard.chevron.compact.down")
+                                        .font(.footnote.weight(.semibold))
+                                        .foregroundStyle(Theme.Text.secondary)
+                                        .frame(width: 30, height: 30)
+                                        .background(Theme.Text.primary.opacity(0.08), in: Circle())
+                                        .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 5 }
+                                }
+                                .buttonStyle(.pressable)
+                                .accessibilityLabel("Hide Keyboard")
+                                .transition(.scale(scale: 0.9).combined(with: .opacity))
+                            }
                             if chosen == option.number {
                                 Image(systemName: "checkmark")
                                     .font(.footnote.weight(.bold))
@@ -3150,7 +3172,7 @@ private struct AgentPromptBanner: View {
                     .optionShortcut(option.number)
                     .transition(.offset(y: 8).combined(with: .opacity).animation(Motion.snappy.delay(Double(index) * 0.04)))
                 }
-                if let submit = prompt.submit, prompt.cursor != nil {
+                if let submit = prompt.submit, prompt.cursor != nil, editing == nil {
                     submitButton(submit.label, in: prompt, ready: prompt.options.contains { o in
                         guard let sc = o.checked else { return false }
                         return pendingChecks[o.number] ?? sc
@@ -3158,7 +3180,7 @@ private struct AgentPromptBanner: View {
                 }
             }
             // The keys line under the choices, as the screen has it.
-            if let hints = prompt?.hints, !hints.isEmpty {
+            if editing == nil, let hints = prompt?.hints, !hints.isEmpty {
                 Text(hints)
                     .font(.caption)
                     .foregroundStyle(Theme.Text.secondary)
@@ -3170,6 +3192,13 @@ private struct AgentPromptBanner: View {
         // going squeezes the bottom inset for a pass, and Text then settled
         // on fewer lines.
         .padding(14)
+        // A swipe down on the card lets the keyboard go too.
+        .simultaneousGesture(DragGesture(minimumDistance: 12).onEnded { if editing != nil, $0.translation.height > 20 { stopEditing() } })
+        // The keyboard gone any other way (a tap on the conversation, the
+        // keyboard's own dismiss key): the choices come back.
+        .onChange(of: draftFocused) { _, focused in if !focused, editing != nil { stopEditing() } }
+        // Words kept for a row belong to its question.
+        .onChange(of: prompt?.question) { draftFor = nil }
         .floatingChrome(RoundedRectangle(cornerRadius: 24, style: .continuous), interactive: false)
         .padding(.horizontal, Theme.Spacing.gutter)
         .sensoryFeedback(trigger: prompt?.question) { _, new in new == nil ? nil : .warning }
@@ -3288,7 +3317,9 @@ private struct AgentPromptBanner: View {
         let option = seen.options[index]
         if seen.isFreeText(index) {
             withAnimation(Motion.snappy) {
-                draft = option.label.hasPrefix("Type something") ? "" : option.label
+                // What was written before the keyboard went comes back.
+                if draftFor != option.number { draft = option.label.hasPrefix("Type something") ? "" : option.label }
+                draftFor = option.number
                 editing = option.number
             }
             draftFocused = true
@@ -3445,11 +3476,19 @@ private struct AgentPromptBanner: View {
         return now
     }
 
+    /// Leaves the "Type something" row unsent: the keyboard goes and every
+    /// choice shows again.
+    private func stopEditing() {
+        draftFocused = false
+        withAnimation(Motion.snappy) { editing = nil }
+    }
+
     /// The user's own words on the "Type something" row: Claude Code ticks
     /// the row as text lands on it, and a single choice goes with Enter.
     private func type(_ text: String, at index: Int, in seen: PendingPrompt) {
         let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
         withAnimation(Motion.snappy) { editing = nil }
+        draftFor = nil
         guard !words.isEmpty else { return }
         Task {
             guard let now = await confirm(seen) else { return }

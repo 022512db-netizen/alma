@@ -2121,6 +2121,7 @@ private fun PromptCommand(command: String, cutAbove: Boolean, showAll: () -> Uni
 private fun move(steps: Int): List<String> = List(abs(steps)) { if (steps < 0) "up" else "down" }
 
 /** The agent's pending question and its choices, as buttons. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun AgentPromptBanner(
     agents: AgentsModel,
@@ -2165,7 +2166,26 @@ internal fun AgentPromptBanner(
     /** The "Type something" row being written in, and what is written. */
     var editing by remember { mutableStateOf<String?>(null) }
     var draft by remember { mutableStateOf("") }
+    /** The row `draft` was written for: what was written before the
+     *  keyboard went comes back on the row's next tap. */
+    var draftFor by remember { mutableStateOf<String?>(null) }
     val draftFocus = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
+    /** Leaves the "Type something" row unsent: the keyboard goes and every
+     *  choice shows again. */
+    fun stopEditing() {
+        editing = null
+        focusManager.clearFocus()
+    }
+    // The keyboard gone any other way (Back, the keyboard's own hide key):
+    // the choices come back.
+    val imeUp = WindowInsets.isImeVisible
+    var imeSeen by remember { mutableStateOf(false) }
+    LaunchedEffect(imeUp, editing) {
+        if (editing == null) imeSeen = false
+        else if (imeUp) imeSeen = true
+        else if (imeSeen) stopEditing()
+    }
 
     /** The screen, or a failure a few seconds on: a read stuck behind a
      *  dropping link held up every read after it, and the question never
@@ -2249,7 +2269,8 @@ internal fun AgentPromptBanner(
     fun choose(index: Int, seen: PendingPrompt) {
         val option = seen.options[index]
         if (seen.isFreeText(index)) {
-            draft = if (option.label.startsWith("Type something")) "" else option.label
+            if (draftFor != option.number) draft = if (option.label.startsWith("Type something")) "" else option.label
+            draftFor = option.number
             editing = option.number
             scope.launch {
                 delay(50)
@@ -2353,6 +2374,7 @@ internal fun AgentPromptBanner(
     fun type(text: String, index: Int, seen: PendingPrompt) {
         val words = text.trim()
         editing = null
+        draftFor = null
         if (words.isEmpty()) return
         scope.launch {
             val now = confirm(seen) ?: return@launch
@@ -2404,6 +2426,8 @@ internal fun AgentPromptBanner(
     LaunchedEffect(prompt?.question) {
         val q = prompt?.question
         if (q != lastQuestion && q != null) Haptics.notify(Haptics.Notify.Warning)
+        // Words kept for a row belong to its question.
+        if (q != lastQuestion) draftFor = null
         lastQuestion = q
     }
 
@@ -2490,9 +2514,14 @@ internal fun AgentPromptBanner(
                 }
             }
         }
+        // Writing in the "Type something" row, the card is the question and
+        // that row alone: with every choice and the context still there, the
+        // keyboard covered the rows below it and the Submit button.
         val edit = PendingEdit.of(pending)
-        if (edit != null) EditPreview(edit)
-        else prompt?.context?.let { PromptContextView(it) { showScreen = true } }
+        if (editing == null) {
+            if (edit != null) EditPreview(edit)
+            else prompt?.context?.let { PromptContextView(it) { showScreen = true } }
+        }
         val p = prompt
         if (optionKey != null) {
             SideEffect {
@@ -2509,6 +2538,7 @@ internal fun AgentPromptBanner(
         }
         if (p != null) {
             p.options.forEachIndexed { index, option ->
+                if (editing != null && editing != option.number) return@forEachIndexed
                 key(option.id) {
                     val appear = remember { MutableTransitionState(false) }.apply { targetState = true }
                     val px = with(LocalDensity.current) { 8.dp.roundToPx() }
@@ -2544,7 +2574,7 @@ internal fun AgentPromptBanner(
                                 BasicTextField(
                                     draft,
                                     { draft = it },
-                                    Modifier.weight(1f).focusRequester(draftFocus),
+                                    Modifier.weight(1f).focusRequester(draftFocus).semantics { testTag = "promptDraft" },
                                     textStyle = IosFont.subheadline.copy(color = textColor),
                                     cursorBrush = SolidColor(Theme.accent),
                                     keyboardOptions = KeyboardOptions(
@@ -2572,6 +2602,16 @@ internal fun AgentPromptBanner(
                                     }
                                 }
                             }
+                            if (editing == option.number) {
+                                // The keyboard goes, and the choices come back,
+                                // what was written kept for the row's next tap.
+                                Box(
+                                    Modifier.size(30.dp).clip(CircleShape).background(Theme.Text.primary.copy(alpha = 0.08f))
+                                        .pressable { stopEditing() }
+                                        .semantics { contentDescription = "Hide Keyboard" },
+                                    contentAlignment = Alignment.Center,
+                                ) { Sym("keyboard.chevron.compact.down", IosFont.footnote.semibold, Theme.Text.secondary) }
+                            }
                             AnimatedVisibility(
                                 chosen == option.number,
                                 enter = scaleIn(Motion.snappy(), initialScale = 0.3f) + fadeIn(Motion.snappy()),
@@ -2582,7 +2622,7 @@ internal fun AgentPromptBanner(
                 }
             }
             val submit = p.submit
-            if (submit != null && p.cursor != null) {
+            if (submit != null && p.cursor != null && editing == null) {
                 val ready = p.options.any { o ->
                     val sc = o.checked ?: return@any false
                     pendingChecks[o.number] ?: sc
@@ -2615,7 +2655,7 @@ internal fun AgentPromptBanner(
                     T(submit.first, IosFont.subheadline.semibold, Theme.Surface.background)
                 }
             }
-            p.hints?.let { PromptHints(it) }
+            if (editing == null) p.hints?.let { PromptHints(it) }
         }
     }
 
