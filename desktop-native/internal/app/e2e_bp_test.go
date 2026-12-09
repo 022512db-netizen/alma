@@ -53,6 +53,21 @@ func TestE2EBpBrowser(t *testing.T) {
 			b.profLoaded = true
 			e.idle(800 * time.Millisecond)
 			shot(t, tt, name("b5-cookies"))
+			// Clear browsing data (Discord: humorce): the row asks first,
+			// naming the active tab's environment.
+			if err := tt.Click("Clear browsing data…"); err != nil {
+				t.Fatalf("%v; texts: %s", err, strings.Join(tt.Texts(), " | "))
+			}
+			e.idle(600 * time.Millisecond)
+			if b.dataClr == nil || b.dataClr.ID != "env-work" || !tt.HasText("Clear browsing data of “Work”?") {
+				t.Fatalf("clear data confirm: %+v; texts: %s", b.dataClr, strings.Join(tt.Texts(), " | "))
+			}
+			shot(t, tt, name("b5c-clear-data"))
+			b.dataClr = nil
+			e.idle(600 * time.Millisecond)
+			if !b.cookieOpen {
+				t.Fatal("closing the confirm closed the popover")
+			}
 			// A browser macOS won't let Alma read is a button to Full
 			// Disk Access; one with nothing to import stays dimmed text.
 			b.profMissing = []bpMissing{{"Google Chrome", bpUnreadable}, {"Google Chrome Beta", bpNoCookies}}

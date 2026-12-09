@@ -382,7 +382,7 @@ func (a *App) bpCookieButton(c *ui.Context, p *theme.Palette, w *bpWs, t *bpTab)
 				}
 			})
 		})
-		if open && (panel.PressedOutside() || panel.OverlayShortcut(0, ui.KeyEscape)) && !b.envDlg.open && b.envDel == nil {
+		if open && (panel.PressedOutside() || panel.OverlayShortcut(0, ui.KeyEscape)) && !b.envDlg.open && b.envDel == nil && b.dataClr == nil {
 			b.cookieOpen = false
 		}
 	})
@@ -432,6 +432,7 @@ func (a *App) bpEnvSection(c *ui.Context, p *theme.Palette, w *bpWs, t *bpTab) {
 			ui.Icon(c, bpIPlus).Size(11.375, 11.375).TextColor(p.MutedForeground)
 			ui.Text(c, i18n.T("artifactsUi.envNew", "New environment")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
 		})
+		a.bpClearDataRow(c, p, t)
 	})
 }
 

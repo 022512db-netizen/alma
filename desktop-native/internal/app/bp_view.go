@@ -60,6 +60,7 @@ func (a *App) bpBrowserTab(c *ui.Context, p *theme.Palette, s *artState) bool {
 		a.bpReloadTab(w, t)
 	}
 	a.bpEnvDialogs(c, p)
+	a.bpClearDataDialog(c, p) // bp_cleardata.go
 	a.bpInspectTick(w, t)
 	a.bzBrowserOverlays(c, p, w, t) // bz_browser.go: guest menu, selection strip
 	return true

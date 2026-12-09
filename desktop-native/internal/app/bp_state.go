@@ -138,6 +138,10 @@ type bpState struct {
 	envDel  *bpEnv
 	envDelP presence
 
+	dataClr      *bpEnv // the environment whose browsing data the confirm clears (bp_cleardata.go)
+	dataClrP     presence
+	dataClearing bool
+
 	pip bpPipState
 
 	sleep bpSleepState // bp_sleep.go
