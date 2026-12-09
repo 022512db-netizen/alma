@@ -1298,8 +1298,8 @@ func (a *App) sbProjHeader(c *ui.Context, p *theme.Palette) {
 // project's folder is, the name's place and size), quieter until the
 // pointer comes. It took over from the PROJECTS header, a label over a
 // list whose folders already say what it is (the user: "这一行有点丑").
-// The project and chat counts the header showed under the pointer wait
-// here the same way (Discord: Lifesign). Dropping a folder on the
+// The project and chat counts the header showed stay at its end, quiet
+// until the pointer comes (Discord: Lifesign). Dropping a folder on the
 // sidebar adds one too (w8_dnd.go).
 func (a *App) sbProjAddView(c *ui.Context, p *theme.Palette) {
 	s := &a.sb
@@ -1323,8 +1323,10 @@ func (a *App) sbProjAddView(c *ui.Context, p *theme.Palette) {
 			})
 			ui.Text(c, label).Shrink(1).MinWidth(0).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").FontSize(sbProjHeaderFs).LineHeight(1.4).TextColor(fg)
 			ui.Spacer(c)
+			// Always there, quieter until the pointer comes: hidden under
+			// it, people took the totals for gone (Discord: Lifesign).
 			cnt := ui.Row(c.Key("sbProjCounts")).Gap(3.25).AlignItems(ui.Center).Shrink(0)
-			o := float32(0)
+			o := float32(0.6)
 			if hov {
 				o = 1
 			}
