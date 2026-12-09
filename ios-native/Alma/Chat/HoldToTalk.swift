@@ -1,5 +1,5 @@
 // Hold to talk, as in WeChat: press and hold the composer's field, speak,
-// let go and the words are sent. While held, the screen dims and blurs
+// let go and the words are sent. While held, the screen dims
 // and a semicircle rises from the bottom under the finger, with Cancel,
 // Edit and Polish above it and the words above them (HoldToTalkPanel):
 // slide the holding finger onto one and let go there, or press it with a
@@ -425,7 +425,7 @@ struct HoldToTalkStrip: View {
 }
 
 /// Puts the panel up while `active`, in a window over the app's own, so the
-/// dim and blur cover the whole screen, the composer under the finger
+/// dim covers the whole screen, the composer under the finger
 /// included. The holding finger's touch stays with the app's window (a
 /// touch belongs to the window it began in); a second finger lands on the
 /// panel's and can press its buttons.
@@ -532,11 +532,12 @@ struct HoldToTalkPanelAnchor: UIViewRepresentable {
 }
 
 /// The hold-to-talk panel, as Alex asked (Discord): the whole screen dims
-/// and blurs; a semicircle rises from the bottom under the finger (let go
-/// in it: send what was heard); above it Cancel, Edit and Polish, left to
-/// right (slide onto one and let go there); above them the words as they
-/// stream in. Monochrome: the semicircle is lit while letting go sends,
-/// and goes dark when the finger has left it.
+/// (no blur: the chat stays readable, Discord: ivan_lu); a semicircle rises
+/// from the bottom under the finger (let go in it: send what was heard);
+/// above it Cancel, Edit and Polish, left to right (slide onto one and let
+/// go there); above them the words as they stream in. Monochrome: the
+/// semicircle is lit while letting go sends, and goes dark when the finger
+/// has left it.
 struct HoldToTalkPanel: View {
     let state: HoldToTalkPanelState
     let dictation: Dictation
@@ -591,10 +592,9 @@ struct HoldToTalkPanel: View {
     }
 
     private var backdrop: some View {
-        ZStack {
-            Rectangle().fill(.ultraThinMaterial)
-            Color.black.opacity(0.42)
-        }
+        // A dim, not a blur: the chat stays readable behind the panel, to
+        // look back at while finding the words (Discord: ivan_lu).
+        Color.black.opacity(0.5)
         .ignoresSafeArea()
         .opacity(state.shown ? 1 : 0)
         .contentShape(Rectangle())

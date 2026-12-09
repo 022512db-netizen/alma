@@ -323,8 +323,9 @@ private const val PANEL_EXIT_MS = 180
 
 /**
  * The hold-to-talk panel, as Alex asked (Discord), as on iOS: the whole
- * screen dims and blurs; a semicircle rises from the bottom under the
- * finger (let go in it: send what was heard); above it Cancel, Edit and
+ * screen dims (no blur: the chat stays readable behind it, to look back
+ * at while finding the words, Discord: ivan_lu); a semicircle rises from
+ * the bottom under the finger (let go in it: send what was heard); above it Cancel, Edit and
  * Polish, left to right (slide onto one and let go there); above them the
  * words as they stream in. A window of its own over everything, which
  * takes no focus: the holding finger stays with the composer's window.
@@ -375,27 +376,12 @@ fun HoldToTalkPanel(
             tween(if (visible) PANEL_ENTER_MS else PANEL_EXIT_MS, easing = PanelOut),
             label = "hold-panel",
         )
-        // Blur what lies behind (Android 12+, where the device allows it);
-        // without it the dim goes deeper.
-        val blurs = android.os.Build.VERSION.SDK_INT >= 31 &&
-            (view.context.getSystemService(android.content.Context.WINDOW_SERVICE) as? android.view.WindowManager)?.isCrossWindowBlurEnabled == true
-        val blurPx = with(density) { 28.dp.roundToPx() }
-        val lastBlur = remember { intArrayOf(-1) }
         SideEffect {
             val w = window ?: return@SideEffect
             w.setDimAmount(0f)
             w.clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
             w.addFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
             w.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
-            if (blurs && android.os.Build.VERSION.SDK_INT >= 31) {
-                val r = (blurPx * progress).toInt()
-                if (kotlin.math.abs(r - lastBlur[0]) >= 3 || (r == 0) != (lastBlur[0] == 0)) {
-                    lastBlur[0] = r
-                    if (r > 0) w.addFlags(android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
-                    else w.clearFlags(android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
-                    w.attributes = w.attributes.apply { blurBehindRadius = r }
-                }
-            }
         }
         me.yetone.alma.design.DialogBarGlyphs(darkTop = true)
         val screen = remember { IntArray(2) }
@@ -435,7 +421,7 @@ fun HoldToTalkPanel(
             Box(
                 Modifier.fillMaxSize()
                     .graphicsLayer { alpha = progress }
-                    .background(Color.Black.copy(alpha = if (blurs) 0.42f else 0.62f))
+                    .background(Color.Black.copy(alpha = 0.5f))
                     .then(
                         if (polishing) Modifier.pointerInput(Unit) { detectTapGestures { onSkipPolish() } }
                         else Modifier
