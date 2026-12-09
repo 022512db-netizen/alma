@@ -36,7 +36,7 @@ func outViewKind(name string) int {
 	switch strings.ToLower(strings.TrimPrefix(filepath.Ext(name), ".")) {
 	case "md", "markdown", "mdx":
 		return outViewMarkdown
-	case "txt", "rst", "csv", "tsv", "log":
+	case "txt", "rst", "csv", "tsv", "log", "json", "jsonl", "yaml", "yml", "toml", "xml":
 		return outViewText
 	case "png", "jpg", "jpeg", "gif", "webp":
 		return outViewImage

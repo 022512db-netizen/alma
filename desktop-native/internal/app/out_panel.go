@@ -11,7 +11,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -19,7 +18,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
@@ -235,6 +233,7 @@ type outPanelSt struct {
 	pickP  presence
 	sub    outSubMemo
 	sel    string // the picked file's path; "" is the newest
+	focus  string // the row the arrows moved to, focused on its next frame
 	scroll ui.ScrollState
 
 	// The file open in full (out_view.go); "" is the list.
@@ -439,7 +438,10 @@ func (a *App) outFiles(c *ui.Context, p *theme.Palette, st *outPanelSt, files []
 			sel = i
 		}
 	}
-	a.outPreview(c, p, st, files[sel], ops)
+	// The list leads: a row picked opens in full with Enter or a double
+	// click, the arrows move along it, and its menu holds the rest. A card
+	// with the head of the picked file only took the room (Discord:
+	// xiaoyumuxi).
 	now := time.Now()
 	ui.Scroll(c.Key("out-files")).Grow(1).FillWidth().MinHeight(0).TrackScroll(&st.scroll).Children(func() {
 		ui.Column(c).FillWidth().Padding(0, 0, 9.75, 0).Children(func() {
@@ -450,10 +452,27 @@ func (a *App) outFiles(c *ui.Context, p *theme.Palette, st *outPanelSt, files []
 					ui.Text(c.Key("day:"+d), d).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(p.MutedForeground).
 						Padding(9.75, 6.5, 4.875, 6.5)
 				}
-				a.outFileRow(c.Key("f:"+f.path), p, st, f, i == sel)
+				switch a.outFileRow(c.Key("f:"+f.path), p, st, f, i == sel, ops) {
+				case 1:
+					if i+1 < len(files) {
+						st.sel, st.focus = files[i+1].path, files[i+1].path
+					}
+				case -1:
+					if i > 0 {
+						st.sel, st.focus = files[i-1].path, files[i-1].path
+					}
+				}
 			}
 		})
 	})
+}
+
+// outOpen opens f in full in the panel, or in the editor when the panel
+// can't show it.
+func (a *App) outOpen(st *outPanelSt, f outFile) {
+	if !a.outViewOpen(st, f) && f.abs != "" {
+		a.outEditor(f)
+	}
 }
 
 // outDay is the heading a file's day is listed under.
@@ -475,35 +494,98 @@ func outDay(t time.Time, now time.Time) string {
 	return t.Format("2006/1/2")
 }
 
-func (a *App) outFileRow(c *ui.Context, p *theme.Palette, st *outPanelSt, f outFile, on bool) {
+// outFileRow draws one file; it gives 1 or -1 when the arrows ask for the
+// next or the one before.
+func (a *App) outFileRow(c *ui.Context, p *theme.Palette, st *outPanelSt, f outFile, on bool, ops outOps) (move int) {
 	name := filepath.Base(f.rel)
 	dir := strings.TrimSuffix(filepath.Dir(f.rel), "/")
 	if dir == "." {
 		dir = ""
 	}
-	b := ui.ButtonBase(c).FillWidth().Height(42).Padding(0, 6.5).Gap(9.75).Radius(8).AlignItems(ui.Center).Label(name)
-	switch {
-	case on:
-		b.Background(p.Foreground.Alpha(.09))
-	case b.Hovered():
-		b.Background(rowHover(p))
-	}
-	b.Transition(colorFade(hoverDuration))
-	if b.Clicked() {
-		st.sel = f.path
-	}
-	b.Children(func() {
-		a.outIcon(c, p, f, 29.25)
-		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-			ui.Text(c, name).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).SingleLine().Ellipsis("…").TextAlign(ui.Start)
-			if dir != "" {
-				ui.Text(c, dir).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).SingleLine().Ellipsis("…").TextAlign(ui.Start)
+	row := ui.Row(c).FillWidth().Height(42).Radius(8).AlignItems(ui.Center).Padding(0, 4.875, 0, 0).Gap(1.625)
+	row.Transition(colorFade(hoverDuration))
+	row.Children(func() {
+		b := ui.ButtonBase(c.Key("b")).Grow(1).MinWidth(0).FillHeight().Padding(0, 6.5).Gap(9.75).Radius(8).AlignItems(ui.Center).Label(name)
+		switch {
+		case on:
+			row.Background(p.Foreground.Alpha(.09))
+		case b.Hovered():
+			row.Background(rowHover(p))
+		}
+		if st.focus == f.path {
+			st.focus = ""
+			b.Focus().ScrollIntoView()
+		}
+		if b.Clicked() {
+			st.sel = f.path
+		}
+		if b.DoubleClicked() || b.Shortcut(0, ui.KeyEnter) {
+			st.sel = f.path
+			a.outOpen(st, f)
+		}
+		if b.Shortcut(0, ui.KeyDown) {
+			move = 1
+		}
+		if b.Shortcut(0, ui.KeyUp) {
+			move = -1
+		}
+		b.ContextMenu(func(m *ui.Menu) {
+			if f.abs != "" && outViewKind(f.abs) != outViewNone && m.Item(i18n.T("artifactsUi.preview", "Preview")).Chosen() {
+				a.outViewOpen(st, f)
+			}
+			if f.abs != "" && m.Item(i18n.T("herdr.chat.openInEditor", "Open in editor")).Chosen() {
+				a.outEditor(f)
+			}
+			if ops.attach != nil && m.Item(i18n.T("outputs.attach", "Attach")).Chosen() {
+				ops.attach(f)
+			}
+			if ops.reveal != nil && f.abs != "" && m.Item(artRevealLabel()).Chosen() {
+				ops.reveal(f)
 			}
 		})
-		if !f.at.IsZero() {
-			ui.Text(c, f.at.Local().Format("15:04")).FontSize(textXs).LineHeight(lhXs).FontFeatures("tnum").TextColor(p.MutedForeground).Shrink(0)
+		b.Children(func() {
+			a.outIcon(c, p, f, 29.25)
+			ui.Column(c).Grow(1).MinWidth(0).Children(func() {
+				ui.Text(c, name).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).SingleLine().Ellipsis("…").TextAlign(ui.Start)
+				if dir != "" {
+					ui.Text(c, dir).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).SingleLine().Ellipsis("…").TextAlign(ui.Start)
+				}
+			})
+			if f.add > 0 || f.del > 0 {
+				ui.Row(c).Shrink(0).Gap(4.875).Children(func() {
+					if f.add > 0 {
+						ui.Text(c, "+"+strconv.Itoa(f.add)).Font(theme.FontMono).FontSize(textXs).LineHeight(lhXs).TextColor(msgGreen(p))
+					}
+					if f.del > 0 {
+						ui.Text(c, "−"+strconv.Itoa(f.del)).Font(theme.FontMono).FontSize(textXs).LineHeight(lhXs).TextColor(msgRed(p))
+					}
+				})
+			}
+			if !f.at.IsZero() {
+				ui.Text(c, f.at.Local().Format("15:04")).FontSize(textXs).LineHeight(lhXs).FontFeatures("tnum").TextColor(p.MutedForeground).Shrink(0)
+			}
+		})
+		// The picked row's own actions; the rest is in its menu.
+		if !on {
+			return
+		}
+		ghost := ghostIcon{w: 26, radius: 7, icon: 13, fg: p.MutedForeground, hoverFg: p.Foreground}
+		if ops.attach != nil && ghost.build(c.Key("attach"), p, artFIPaperclip, i18n.T("outputs.attach", "Attach")).Clicked() {
+			ops.attach(f)
+		}
+		if f.abs != "" && ghost.build(c.Key("open"), p, artFICode, i18n.T("herdr.chat.openInEditor", "Open in editor")).Clicked() {
+			a.outEditor(f)
 		}
 	})
+	return move
+}
+
+// outEditor opens f in the favourite editor.
+func (a *App) outEditor(f outFile) {
+	edID, _ := a.edFavorite()
+	if err := edOpenAt(edID, f.abs, f.line, 0); err != nil {
+		a.showError(err.Error())
+	}
 }
 
 // artToolActive is a tool part still running: its input streaming or
@@ -622,162 +704,6 @@ func (a *App) outImage(abs string) ui.ImageSource {
 	img := e.img
 	outImgsMu.Unlock()
 	return img
-}
-
-var (
-	outHeadsMu sync.Mutex
-	outHeads   = map[string]*string{}
-)
-
-// outTextHead is the start of a local text file the conversation made
-// without a Write (a command wrote it, a reply linked it), read in the
-// background; "" until it is, and for a file that isn't text. Only what
-// Write wrote was shown, so a generated mcp.json previewed as a bare icon
-// (Discord: Lifesign).
-func (a *App) outTextHead(abs string) string {
-	fi, err := os.Stat(abs)
-	if err != nil || fi.IsDir() {
-		return ""
-	}
-	key := abs + "\x00" + strconv.FormatInt(fi.ModTime().UnixNano(), 10)
-	outHeadsMu.Lock()
-	h, ok := outHeads[key]
-	if !ok {
-		outHeads[key] = nil
-		go func() {
-			text := ""
-			if f, err := os.Open(abs); err == nil {
-				b := make([]byte, 4<<10)
-				n, _ := io.ReadFull(f, b)
-				f.Close()
-				b = b[:n]
-				cut := n == 4<<10
-				for k := 0; k < 3 && cut && len(b) > 0 && !utf8.Valid(b); k++ {
-					b = b[:len(b)-1] // a rune cut where the read stopped
-				}
-				if !bytes.ContainsRune(b, 0) && utf8.Valid(b) {
-					text = string(b)
-				}
-			}
-			outHeadsMu.Lock()
-			outHeads[key] = &text
-			outHeadsMu.Unlock()
-			a.update(func() {})
-		}()
-	}
-	outHeadsMu.Unlock()
-	if h == nil {
-		return ""
-	}
-	return *h
-}
-
-func (a *App) outPreview(c *ui.Context, p *theme.Palette, st *outPanelSt, f outFile, ops outOps) {
-	name := filepath.Base(f.rel)
-	_, kind := outKind(name)
-	view := f.abs != "" && outViewKind(name) != outViewNone // opens in full here (out_view.go)
-	card := ui.Column(c.Key("out-card")).FillWidth().Shrink(0).Radius(12).Border(1, p.Border.Alpha(.8)).Clip()
-	card.Background(p.Background)
-	card.Children(func() {
-		// The picture, or the start of what was written.
-		var img ui.ImageSource
-		if kind == 1 && f.abs != "" && !strings.HasSuffix(strings.ToLower(name), ".svg") {
-			img = a.outImage(f.abs)
-		}
-		switch {
-		case img != nil:
-			ui.Box(c.Key("pic")).FillWidth().Height(150).Background(p.Muted.Alpha(.5)).Clip().Children(func() {
-				ui.Image(c.Key(f.abs), img).FillWidth().FillHeight().Fit(ui.Cover)
-			})
-		case f.content != "" || (kind != 1 && f.abs != "" && a.outTextHead(f.abs) != ""):
-			text := f.content
-			if text == "" {
-				text = a.outTextHead(f.abs)
-			}
-			ui.Box(c.Key("txt")).FillWidth().Height(112).Background(p.Muted.Alpha(.45)).Padding(8.125, 9.75).Clip().Children(func() {
-				ui.Text(c, outHead(text, 9)).Font(theme.FontMono).FontSize(9.75).LineHeight(1.45).TextColor(p.MutedForeground).TextAlign(ui.Start)
-			})
-		default:
-			// Nothing written to show (a file a reply linked): its icon.
-			ui.Box(c.Key("ico")).FillWidth().Height(112).Background(p.Muted.Alpha(.45)).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-				a.outIcon(c.Key(f.path), p, f, 64)
-			})
-		}
-		ui.Column(c.Key("meta")).FillWidth().Padding(9.75, 11.375, 11.375, 11.375).Gap(2).Children(func() {
-			ui.Text(c, name).FontSize(13).LineHeight(1.35).FontWeight(600).TextColor(p.Foreground).SingleLine().Ellipsis("…").TextAlign(ui.Start)
-			ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
-				if f.add > 0 {
-					ui.Text(c, "+"+strconv.Itoa(f.add)).Font(theme.FontMono).FontSize(textXs).LineHeight(lhXs).TextColor(msgGreen(p))
-				}
-				if f.del > 0 {
-					ui.Text(c, "−"+strconv.Itoa(f.del)).Font(theme.FontMono).FontSize(textXs).LineHeight(lhXs).TextColor(msgRed(p))
-				}
-				if !f.at.IsZero() {
-					ui.Text(c, f.at.Local().Format("1/2 15:04")).FontSize(textXs).LineHeight(lhXs).FontFeatures("tnum").TextColor(p.MutedForeground)
-				}
-			})
-			if ops.attach == nil && (ops.reveal == nil || f.abs == "") && f.abs == "" {
-				return
-			}
-			ui.Row(c.Key("acts")).FillWidth().Gap(6.5).Margin(8.125, 0, 0, 0).Children(func() {
-				if ops.attach != nil {
-					if outButton(c.Key("attach"), p, i18n.T("outputs.attach", "Attach"), true).Clicked() {
-						ops.attach(f)
-					}
-				}
-				if view {
-					if outButton(c.Key("view"), p, i18n.T("artifactsUi.preview", "Preview"), ops.attach == nil).Clicked() {
-						a.outViewOpen(st, f)
-					}
-				}
-				if f.abs != "" && view {
-					b := ghostIcon{w: 28, radius: 8, icon: 13, fg: p.MutedForeground, hoverFg: p.Foreground}.build(c.Key("open"), p, artFICode, i18n.T("herdr.chat.openInEditor", "Open in editor"))
-					if b.Clicked() {
-						edID, _ := a.edFavorite()
-						if err := edOpenAt(edID, f.abs, f.line, 0); err != nil {
-							a.showError(err.Error())
-						}
-					}
-				} else if f.abs != "" {
-					if outButton(c.Key("open"), p, i18n.T("herdr.chat.openInEditor", "Open in editor"), false).Clicked() {
-						edID, _ := a.edFavorite()
-						if err := edOpenAt(edID, f.abs, f.line, 0); err != nil {
-							a.showError(err.Error())
-						}
-					}
-				}
-				if ops.reveal != nil && f.abs != "" {
-					b := ghostIcon{w: 28, radius: 8, icon: 13, fg: p.MutedForeground, hoverFg: p.Foreground}.build(c.Key("reveal"), p, artFIFolderOpen, artRevealLabel())
-					if b.Clicked() {
-						ops.reveal(f)
-					}
-				}
-			})
-		})
-	})
-}
-
-// outHead is the first n lines of s.
-func outHead(s string, n int) string {
-	lines := strings.SplitN(s, "\n", n+1)
-	if len(lines) > n {
-		lines = lines[:n]
-	}
-	for i, l := range lines {
-		if len(l) > 160 {
-			lines[i] = l[:160]
-		}
-	}
-	return strings.Join(lines, "\n")
-}
-
-// outButton is the card's action: mgBtn primary for the main one (which
-// takes the room left), outline for the rest.
-func outButton(c *ui.Context, p *theme.Palette, label string, primary bool) ui.Element {
-	if primary {
-		return mgBtn(c, p, btnOpt{V: btnPrimary, Label: label}).Grow(1)
-	}
-	return mgBtn(c, p, btnOpt{V: btnOutline, Label: label})
 }
 
 // ---- herdr ----

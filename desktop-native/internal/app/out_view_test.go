@@ -50,19 +50,28 @@ func TestOutViewOpen(t *testing.T) {
 	}
 }
 
-// The card's Preview opens the document in the panel, rendered; Back
-// returns to the list.
+// A row picked opens in full with Enter, rendered in the panel; Back
+// returns to the list, the arrows move along it, and the row's menu has
+// Preview too. No card with the file's head sits over the list (Discord:
+// xiaoyumuxi).
 func TestOutViewerInPanel(t *testing.T) {
 	dir := t.TempDir()
 	md := filepath.Join(dir, "handoff.md")
 	if err := os.WriteFile(md, []byte("# Handoff notes\n\nThe **launch** checklist:\n\n- ship the build\n- reply to users\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	cfg := filepath.Join(dir, "mcp.json")
+	if err := os.WriteFile(cfg, []byte(`{"mcpServers": {"fs": {}}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	a := New()
 	t.Cleanup(a.Close)
 	p := theme.Light()
 	st := &outPanelSt{}
-	files := []outFile{{path: md, abs: md, rel: "handoff.md", at: time.Now(), content: "# Handoff notes"}}
+	files := []outFile{
+		{path: md, abs: md, rel: "handoff.md", at: time.Now(), content: "# Handoff notes"},
+		{path: cfg, abs: cfg, rel: "mcp.json", at: time.Now().Add(-time.Minute)},
+	}
 	tt := ui.NewTester(func(c *ui.Context) {
 		ui.Column(c).Width(300).Height(640).Children(func() {
 			a.outPanel(c, p, st, files, nil, outOps{reveal: func(outFile) {}})
@@ -75,13 +84,21 @@ func TestOutViewerInPanel(t *testing.T) {
 		}
 	}
 	frames()
-	artThumbShot(t, tt, "out-view-card")
-	if err := tt.Click("Preview"); err != nil {
-		t.Fatalf("no Preview on the card: %v (%s)", err, strings.Join(tt.Texts(), " | "))
+	artThumbShot(t, tt, "out-view-list")
+	if tt.HasText("Preview") || tt.HasText("Handoff notes") {
+		t.Fatalf("a card over the list: %s", strings.Join(tt.Texts(), " | "))
+	}
+	if err := tt.Click("handoff.md"); err != nil {
+		t.Fatal(err)
 	}
 	frames()
+	if st.view != "" || st.sel != md {
+		t.Fatalf("a click opened it, or did not pick it: view %q sel %q", st.view, st.sel)
+	}
+	tt.Key(0, ui.KeyEnter)
+	frames()
 	if st.view != md || st.viewKind != outViewMarkdown {
-		t.Fatalf("view %q kind %d", st.view, st.viewKind)
+		t.Fatalf("Enter: view %q kind %d", st.view, st.viewKind)
 	}
 	frames()
 	texts := strings.Join(tt.Texts(), " | ")
@@ -95,5 +112,32 @@ func TestOutViewerInPanel(t *testing.T) {
 	frames()
 	if st.view != "" || !tt.HasText("Outputs") {
 		t.Fatalf("Back did not return to the list: %s", strings.Join(tt.Texts(), " | "))
+	}
+	// The arrows: down to the config, Enter shows it as text.
+	if err := tt.Click("handoff.md"); err != nil {
+		t.Fatal(err)
+	}
+	frames()
+	tt.Key(0, ui.KeyDown)
+	frames()
+	if st.sel != cfg {
+		t.Fatalf("Down picked %q", st.sel)
+	}
+	tt.Key(0, ui.KeyEnter)
+	for i := 0; i < 100 && !tt.HasText(`{"mcpServers": {"fs": {}}}`); i++ {
+		time.Sleep(10 * time.Millisecond) // read in the background
+		frames()
+	}
+	if st.view != cfg || st.viewKind != outViewText || !tt.HasText(`{"mcpServers": {"fs": {}}}`) {
+		t.Fatalf("Enter on the config: view %q kind %d: %s", st.view, st.viewKind, strings.Join(tt.Texts(), " | "))
+	}
+	st.view = ""
+	frames()
+	if err := tt.RightClick("handoff.md"); err != nil {
+		t.Fatal(err)
+	}
+	frames()
+	if m := strings.Join(tt.Menu(), " | "); !strings.Contains(m, "Preview") || !strings.Contains(m, "Open in editor") {
+		t.Fatalf("row menu: %s", m)
 	}
 }

@@ -99,7 +99,7 @@ func TestE2EOutPanel(t *testing.T) {
 			e.idle(800 * time.Millisecond) // the dock slides open; its content shows once it is there
 			e.until(t, "outputs panel", func() bool { return tt.HasText("index.html") })
 			outNoNestedTabs(t, e)
-			// Newest first: the Edit moved launch-notes.md up; it is the preview.
+			// Newest first: the Edit moved launch-notes.md up; it is picked.
 			for _, s := range []string{"launch-notes.md", "docs/report", "Today", "Attach", "+6", "app-1.0.zip", "listing.md", "docs/store"} {
 				if !tt.HasText(s) {
 					t.Errorf("no %q in the panel: %s", s, strings.Join(tt.Texts(), " | "))
@@ -131,7 +131,7 @@ func TestE2EOutPanel(t *testing.T) {
 			}
 			e.idle(600 * time.Millisecond)
 			shot(t, tt, "out-files-"+scheme)
-			// Picking the other file previews it.
+			// Picking the other file moves its actions there.
 			// The chat's own Changed files card lists it too: the panel's row is the last.
 			all := tt.FindAll("index.html")
 			if len(all) == 0 {
@@ -140,9 +140,7 @@ func TestE2EOutPanel(t *testing.T) {
 			r := all[len(all)-1]
 			tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
 			e.idle(300 * time.Millisecond)
-			if !tt.HasText("<title>Launch report</title>") {
-				t.Errorf("the preview did not follow the pick: %s", strings.Join(tt.Texts(), " | "))
-			}
+			// The picked row's actions are its own: Attach gives that file.
 			r = e.find(t, "Attach")
 
 			tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
