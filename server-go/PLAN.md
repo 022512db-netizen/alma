@@ -24712,3 +24712,20 @@ initializeRaftBot) now wakes the Node child at boot and on a settings write
 agent never started. With Node idle there is then no bridge, and GET
 /api/raft/status is Node's stopped status, answered in Go
 (server/g189_raft.go; kill switch ALMA_NODE_GEN_LAZY_RAFT=1).
+
+## G190
+
+POST /api/workspaces/:id/github/pr/:number/checkout in Go
+(internal/workspaces/g190_prcheckout.go, server.ts checkoutWorkspacePR;
+ALMA_NODE_WS_PR_CHECKOUT=1 keeps it in Node). 404 {error:'Not found'} for an
+unknown workspace or a number that is not all digits; gh pr view's failure is
+the 500. mode "local" runs gh pr checkout in the project. Otherwise: the
+listed worktree of this project holding the PR (its number or head branch)
+when its folder exists; else `git worktree add --detach <dir>/<name>-pr-<n>`
+(-2, -3… past taken folders), gh pr checkout there, and on failure the
+worktree removed again; "already used by worktree at '<path>'" means that
+worktree. A known workspace at the path is answered (a worktree without a PR
+gets the PR's fields); else a new worktree workspace "<name> (<head>)" with
+the PR's fields, workspace_created, and the dependency setup. Windows, a gh
+that does not start before anything changed, a non-string head and a number
+past 2^1024 defer.

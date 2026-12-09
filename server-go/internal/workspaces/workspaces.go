@@ -150,6 +150,9 @@ func (s *Service) Register(r *router.Registry) {
 	if PRByNumberEnabled() {
 		h(get, ws+"/github/pr/:number", false, s.getPRByNumber)
 	}
+	if PRCheckoutEnabled() {
+		h(post, ws+"/github/pr/:number/checkout", true, s.checkoutPR) // g190_prcheckout.go
+	}
 	h(get, ws+"/favicon", false, s.favicon)
 	h(get, ws+"/github/ci-logs", false, s.ciLogs)
 	h(get, ws+"/git/rebase/status", false, s.rebaseStatus)
