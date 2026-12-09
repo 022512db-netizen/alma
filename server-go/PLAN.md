@@ -23570,3 +23570,11 @@ that builds the Runtime with Node's herdr off.
 - `POST /api/herdr/delete` is in `registerRuntime`. Pins belong to the Service: the tab's pin goes through `s.unpin`, but only when `PinsChanged` is set (Go owns the pins). `putPins`' tail is now `savePins`.
 
 Next: the server gate that builds the Runtime with Node's herdr off (RuntimeHub as the Service's Hub, /ws/herdr on JoinEvents); then the remaining Node-only routes (rewind, search, recap, models, agents).
+
+## G119: workspace folders and worktree settings on the Go runtime (herdr)
+
+- `workspace_routes.go` adds GET/PUT `/api/herdr/workspace-dirs` and GET/PUT `/api/herdr/worktree-settings` to `registerRuntime`, over the CallRouter's `Dirs` and `Worktrees`. Each PUT redecorates the hub's snapshot, the way Node's does.
+- The routes give Node's 400s ("workspace is required", the normalizers' messages). `base: null` clears the base, and a `base` key that's left out keeps it.
+- The tests' runtime setup is now `routeRuntime(t, dir, home, snap, pause)`.
+
+Next: sysinfo, computers, workspace-icons; then rewind, search, recap, models, agents; then the server gate.
