@@ -23,18 +23,28 @@ type PaneTranscript struct {
 	Detail                  *herdrtranscript.CodexSessionMiss
 }
 
-// Reader is the transcript to read, nil for an error or agy's format,
-// which Go doesn't read yet. The OpenCode and Grok copies are in Claude
-// Code's lines.
+// Reader is the transcript to read, nil for an error. The OpenCode and
+// Grok copies are in Claude Code's lines.
 func (t PaneTranscript) Reader(images *herdrtranscript.ImageStore) *herdrtranscript.Transcript {
 	if t.Code != "" {
 		return nil
 	}
 	switch t.Format {
-	case herdrtranscript.Claude, herdrtranscript.Pi, herdrtranscript.Codex, "opencode", "grok":
+	case herdrtranscript.Claude, herdrtranscript.Pi, herdrtranscript.Codex, herdrtranscript.Agy, "opencode", "grok":
 		return &herdrtranscript.Transcript{Path: t.Path, Format: t.Format, Images: images}
 	}
 	return nil
+}
+
+// branchSession is `branch ? sessionId~branch : sessionId`: a rewound agy
+// conversation is another branch, so what is kept by session (the chat's
+// page, its rail, its recaps) starts over on it.
+func branchSession(t *herdrtranscript.Transcript, session string) (string, error) {
+	branch, err := t.AgyBranch()
+	if err != nil || branch == "" {
+		return session, err
+	}
+	return session + "~" + branch, nil
 }
 
 // PaneTranscriptsOptions are what the lookup reads.

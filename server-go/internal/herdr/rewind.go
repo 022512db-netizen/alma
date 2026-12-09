@@ -22,6 +22,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -99,11 +100,14 @@ func eachLine(file string, fn func(line []byte, at int64), from int64) (int64, e
 	return base, nil
 }
 
-// RewindPoints is rewindPoints for the formats Go reads (not agy): the
-// user's messages in a session file, oldest first, with what the agent did
-// around each. Queued messages (taken in mid-turn) aren't points: the turn
-// they joined had already begun.
+// RewindPoints is rewindPoints: the user's messages in a session file,
+// oldest first, with what the agent did around each. Queued messages
+// (taken in mid-turn) aren't points: the turn they joined had already
+// begun.
 func RewindPoints(t *herdrtranscript.Transcript) ([]RewindPoint, error) {
+	if t.Format == herdrtranscript.Agy {
+		return agyPoints(t)
+	}
 	points := []RewindPoint{}
 	var lastActive *float64
 	_, err := eachLine(t.Path, func(line []byte, at int64) {
@@ -128,6 +132,32 @@ func RewindPoints(t *herdrtranscript.Transcript) ([]RewindPoint, error) {
 	}, 0)
 	if err != nil {
 		return nil, err
+	}
+	return points, nil
+}
+
+// agyPoints is agyPoints: agy's points as its chat shows them (its own
+// rewinds already applied), with no place in the file (At and End -1).
+func agyPoints(t *herdrtranscript.Transcript) ([]RewindPoint, error) {
+	page, err := t.ReadBefore(-1, math.MaxInt)
+	if err != nil {
+		return nil, err
+	}
+	points := []RewindPoint{}
+	var lastActive *float64
+	for _, it := range page.Items {
+		if it.Kind == "user" && !it.Queued {
+			points = append(points, RewindPoint{ID: it.ID, Text: it.Text, Time: it.Time, Images: it.Images, At: -1, End: -1, ActivityBefore: lastActive})
+		} else if rewindActive(it.Kind) {
+			ms, ok := cron.DateParseISO(it.Time)
+			if !ok {
+				continue
+			}
+			lastActive = &ms
+			for i := len(points) - 1; i >= 0 && points[i].ActivityAfter == nil; i-- {
+				points[i].ActivityAfter = &ms
+			}
+		}
 	}
 	return points, nil
 }
@@ -170,6 +200,71 @@ const chatTurnText = 400
 type turnIndex struct {
 	size, end int64
 	turns     []ChatTurn
+	// branch is agy's: the branch read (AgyBranch); a rewind, in the file
+	// or only in agy's index, changes it.
+	branch string
+}
+
+// clipTurn is chatTurns' clip: a rail mark carries the first
+// chatTurnText UTF-16 units of a message.
+func clipTurn(id, text string, queued bool) ChatTurn {
+	if len(u16(text)) > chatTurnText {
+		text, _ = utf16Prefix(text, chatTurnText)
+	}
+	return ChatTurn{ID: id, Text: text, Queued: queued}
+}
+
+// agyTurns is agyTurns: the messages the user sent among agy's items; one
+// taken in mid-turn is no turn of its own.
+func agyTurns(items []*herdrtranscript.Item) []ChatTurn {
+	var out []ChatTurn
+	for _, it := range items {
+		if it.Kind == "user" && !it.Queued {
+			out = append(out, clipTurn(it.ID, it.Text, false))
+		}
+	}
+	return out
+}
+
+// agyChatTurns is chatTurns' agy branch. It reads the file whole only the
+// first time, or when the file shrank or was rewound: a weeks-long agy
+// session's file parsed anew for every message sent held the server up
+// each time (X: @Orz_C). Called with x.mu held.
+func (x *TurnIndexes) agyChatTurns(t *herdrtranscript.Transcript, size int64, known *turnIndex) ([]ChatTurn, error) {
+	branch, err := t.AgyBranch()
+	if err != nil {
+		return nil, err
+	}
+	switch {
+	case known == nil || size < known.size || known.branch != branch:
+		page, err := t.ReadBefore(-1, math.MaxInt)
+		if err != nil {
+			return nil, err
+		}
+		known = &turnIndex{size: size, end: page.End, turns: agyTurns(page.Items), branch: branch}
+	case size != known.size:
+		items, next, err := t.ReadFrom(known.end, map[string]*herdrtranscript.Item{})
+		if err != nil {
+			return nil, err
+		}
+		// A step held back for its whole copy is read on the next call.
+		seen := size
+		if next < size {
+			seen = -1
+		}
+		known = &turnIndex{size: seen, end: next, turns: append(slices.Clone(known.turns), agyTurns(items)...), branch: branch}
+	default:
+		return orNoTurns(known.turns), nil
+	}
+	x.remember(t.Path, known)
+	return orNoTurns(known.turns), nil
+}
+
+func orNoTurns(turns []ChatTurn) []ChatTurn {
+	if turns == nil {
+		return []ChatTurn{}
+	}
+	return turns
 }
 
 // TurnIndexes are chatTurns' turnIndexes: what was read of each session,
@@ -194,7 +289,7 @@ func (x *TurnIndexes) remember(file string, known *turnIndex) {
 	}
 }
 
-// ChatTurns is chatTurns for the formats Go reads: every message the user
+// ChatTurns is chatTurns: every message the user
 // sent in the session, oldest first, the rail's marks. A session file only
 // grows, so what was read is kept and only what came after it is read
 // again; a file that shrank (rewritten) is read anew.
@@ -207,6 +302,9 @@ func (x *TurnIndexes) ChatTurns(t *herdrtranscript.Transcript) ([]ChatTurn, erro
 	x.mu.Lock()
 	defer x.mu.Unlock()
 	known := x.byKey[t.Path]
+	if t.Format == herdrtranscript.Agy {
+		return x.agyChatTurns(t, size, known)
+	}
 	if known == nil || size < known.size {
 		known = &turnIndex{}
 	}
@@ -219,11 +317,7 @@ func (x *TurnIndexes) ChatTurns(t *herdrtranscript.Transcript) ([]ChatTurn, erro
 			}
 			for _, it := range items {
 				if it.Kind == "user" {
-					text := it.Text
-					if len(u16(text)) > chatTurnText {
-						text, _ = utf16Prefix(text, chatTurnText)
-					}
-					turns = append(turns, ChatTurn{ID: it.ID, Text: text, Queued: it.Queued})
+					turns = append(turns, clipTurn(it.ID, it.Text, it.Queued))
 				}
 			}
 		}, known.end)
@@ -233,10 +327,7 @@ func (x *TurnIndexes) ChatTurns(t *herdrtranscript.Transcript) ([]ChatTurn, erro
 		known = &turnIndex{size: size, end: end, turns: turns}
 		x.remember(t.Path, known)
 	}
-	if known.turns == nil {
-		return []ChatTurn{}, nil
-	}
-	return known.turns, nil
+	return orNoTurns(known.turns), nil
 }
 
 // Fork is Fork: the new session, its id (Claude Code, Codex) or file

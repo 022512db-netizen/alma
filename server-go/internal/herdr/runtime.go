@@ -566,7 +566,7 @@ func (r *Runtime) transcriptPath(paneID string) (string, bool) {
 }
 
 // turnTranscript is prepareTranscript then transcriptFor, for the turn
-// namer: ok false for a lookup error, or a format Go doesn't read.
+// namer: ok false for a lookup error.
 func (r *Runtime) turnTranscript(paneID string) (TurnTailReader, string, bool, error) {
 	r.Transcripts.Prepare(paneID)
 	found := r.Transcripts.For(paneID)

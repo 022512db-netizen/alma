@@ -572,7 +572,10 @@ func (r *Runtime) RecapsFor(pane string, write bool) (out *jsonx.Object, code st
 	if t == nil {
 		return nil, "", errRecapDefer
 	}
-	session := found.SessionID
+	session, err := branchSession(t, found.SessionID)
+	if err != nil {
+		return nil, "", errRecapDefer
+	}
 	if !write {
 		return obj("session_id", session, "recaps", recapsJS(r.Recaps.Of(session))), "", nil
 	}

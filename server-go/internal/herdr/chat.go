@@ -49,7 +49,7 @@ func (s *Service) transcript(w http.ResponseWriter, r *http.Request) (q map[stri
 		httpx.JSON(w, r, http.StatusOK, obj("error", obj("code", code, "message", "no chat transcript for this pane")))
 		return nil, nil, "", true
 	}
-	if format != herdrtranscript.Claude && format != herdrtranscript.Pi && format != herdrtranscript.Codex {
+	if format != herdrtranscript.Claude && format != herdrtranscript.Pi && format != herdrtranscript.Codex && format != herdrtranscript.Agy {
 		return nil, nil, "", false
 	}
 	s.chatInit()
@@ -124,6 +124,12 @@ func (s *Service) chatPage(w http.ResponseWriter, r *http.Request, _ []byte, _ b
 	// Errors (read_failed in Node, with Node's message) are Node's to send.
 	var page *herdrtranscript.Page
 	var err error
+	// An agy rewind that only its index shows yet (Discord: OLIVERRRR).
+	if t.Format == herdrtranscript.Agy {
+		if _, err := t.AgyIndexed(herdrtranscript.AgyIndexEntry(t.Path), nil); err != nil {
+			return httpx.ErrDefer
+		}
+	}
 	if _, hasBefore := q["before"]; !hasBefore {
 		if since, ok := queryInt(q, "since"); ok && !math.IsInf(since, 0) {
 			if page, err = t.ReadSince(offsetOf(since), 2000, 32<<20); err != nil {
@@ -158,6 +164,11 @@ func (s *Service) chatPage(w http.ResponseWriter, r *http.Request, _ []byte, _ b
 		if m != nil {
 			models = m.JS()
 		}
+	}
+	// A rewound agy conversation is another branch: a client holding the
+	// abandoned one takes this page in place of what it has.
+	if sessionID, err = branchSession(t, sessionID); err != nil {
+		return httpx.ErrDefer
 	}
 	httpx.JSON(w, r, http.StatusOK, obj(
 		"session_id", sessionID,

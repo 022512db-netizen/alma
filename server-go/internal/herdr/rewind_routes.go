@@ -2,8 +2,8 @@ package herdr
 
 // GET /api/herdr/rewind/points, /api/herdr/rewind/preview and
 // /api/herdr/chat/turns (index.ts rewindInfo, rewindPreview and the chat
-// rail's turns) on the Go runtime. agy's sessions, which Go doesn't read
-// yet, and any read that fails are Node's to answer.
+// rail's turns) on the Go runtime. Any read that fails is Node's to
+// answer.
 
 import (
 	"context"
@@ -83,16 +83,27 @@ func (r *Runtime) RewindInfo(ctx context.Context, pane string) (*jsonx.Object, e
 	}
 	out := make([]any, 0, len(points))
 	anyCode := false
+	agy := hasAgent && agent == "agy"
 	for _, pt := range points {
 		after, before := CheckpointWindow(pt)
 		code := CheckpointFor(list, after, before) != nil
 		anyCode = anyCode || code
 		modes := []any{}
-		if conversation && code {
+		if agy {
+			// agy puts back the files it changed itself, so it always
+			// rewinds both; its conversation alone needs a snapshot of the
+			// code to keep.
 			modes = append(modes, "both")
-		}
-		if conversation {
-			modes = append(modes, "conversation")
+			if len(list) > 0 {
+				modes = append(modes, "conversation")
+			}
+		} else {
+			if conversation && code {
+				modes = append(modes, "both")
+			}
+			if conversation {
+				modes = append(modes, "conversation")
+			}
 		}
 		if code {
 			modes = append(modes, "code")
@@ -251,6 +262,10 @@ func (s *Service) chatTurnsRoute(w http.ResponseWriter, r *http.Request, _ []byt
 	if t == nil {
 		return httpx.ErrDefer
 	}
+	session, err := branchSession(t, found.SessionID)
+	if err != nil {
+		return httpx.ErrDefer
+	}
 	turns, err := chatTurnIndexes.ChatTurns(t)
 	if err != nil {
 		return httpx.ErrDefer
@@ -259,6 +274,6 @@ func (s *Service) chatTurnsRoute(w http.ResponseWriter, r *http.Request, _ []byt
 	for i, c := range turns {
 		l[i] = c.JS()
 	}
-	httpx.JSON(w, r, http.StatusOK, obj("session_id", found.SessionID, "turns", l))
+	httpx.JSON(w, r, http.StatusOK, obj("session_id", session, "turns", l))
 	return nil
 }

@@ -23681,3 +23681,16 @@ Go reader matches byte for byte.
 Next: PaneTranscript.Reader returns the agy reader; chatTurns' agy branch
 (agyPoints, agyTurns) and the routes' agyBranch/agyIndexed use; then agy's
 rewind, hold-park and line-scan.
+
+## G129: agy chats on the Go runtime (herdr)
+
+- `PaneTranscript.Reader` returns agy's transcript, so the content search, recaps, turn names and the rewind rail read agy sessions in Go.
+- `RewindPoints` takes agy's points from what its chat shows (`agyPoints`: its own rewinds applied, no place in the file). `ChatTurns` has agy's branch: it reads the whole file only at first, after a shrink, or when the branch changes, and otherwise reads only what came after.
+- rewind/points gives agy its modes: always `both`, `conversation` when any snapshot exists, and `code` when one fits.
+- `GET /api/herdr/chat` serves agy:
+  - it applies a rewind that only agy's index shows (`AgyIndexed`) before reading;
+  - `since` past a rewind falls back to the whole page.
+- chat, chat/turns and recaps name the branch in session_id (`<id>~<branch>`), through `branchSession`.
+- Tests are in agy_chat_test.go: incremental turns, a rewind that resets the branch, points, the chat page, the routes' modes, preview and turns, and pins on the Node lines they mirror.
+
+Next: agy's rewind action (agyRewind's keys through rewindNow), then the chat stream's agy branch watch (AGY_INDEX_TICKS), hold-park and line-scan; then the server gate.
