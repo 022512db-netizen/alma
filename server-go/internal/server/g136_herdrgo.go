@@ -11,10 +11,10 @@ package server
 // the runtime's hub watches herdr, and starts an installed Herdr Core
 // that is offline at boot.
 //
-// Not on Go yet, so off for now with the gate: the pushes (an agent that
-// needs you, live activities), followed tasks, the turn attachments, the
-// windows and Chrome hooks, and Node's readers of its service (the
-// boards' herdr host, followed chats, the self-updater's working agents).
+// Not on Go yet, so off for now with the gate: followed tasks, the turn
+// attachments, the windows and Chrome hooks, and Node's readers of its
+// service (the boards' herdr host, followed chats, the self-updater's
+// working agents). The phone pushes are Go's (G137).
 
 import (
 	"context"
@@ -62,6 +62,12 @@ func (s *Server) herdrGoRuntime(o herdr.RuntimeOptions) *herdr.Runtime {
 		o.Hub.Home = o.Home
 	}
 	o.Muted = s.herdrSvc.Muted
+	if o.OnAgentNeedsYou == nil {
+		o.OnAgentNeedsYou = s.herdrAgentPush // G137
+	}
+	if o.OnLiveActivity == nil {
+		o.OnLiveActivity = s.herdrActivityPush
+	}
 	rt := herdr.NewRuntime(o)
 	svc := s.herdrSvc
 	svc.Runtime = rt

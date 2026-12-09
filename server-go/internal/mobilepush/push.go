@@ -206,6 +206,22 @@ func (s *Sender) Notify(ctx context.Context, c Content) (*jsonx.Object, error) {
 	return frame, nil
 }
 
+// UpdateActivity is updateActivity: a Live Activity update, to the
+// activity's own push token (not a device token); false when there is no
+// relay socket to carry it.
+func (s *Sender) UpdateActivity(update *jsonx.Object) bool {
+	if update == nil {
+		return false
+	}
+	n := update.Clone()
+	n.Set("pushType", "liveactivity")
+	frame := jsonx.NewRecord(3)
+	frame.Set("t", "push")
+	frame.Set("id", s.frameID())
+	frame.Set("notifications", []any{n})
+	return s.Send != nil && s.Send(frame)
+}
+
 var (
 	deadAPNs = map[string]bool{"BadDeviceToken": true, "Unregistered": true, "DeviceTokenNotForTopic": true}
 	deadFCM  = map[string]bool{"UNREGISTERED": true, "SENDER_ID_MISMATCH": true}

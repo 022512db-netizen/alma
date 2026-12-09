@@ -23837,3 +23837,20 @@ herdr off; boards/lead/legion/personal still read boardHerdrHost).
 - Tests: TestG136HerdrGo (hooks, the three sockets on a fake herdr, closed-before-4404), TestEventQueueDrainLimit.
 
 Next: the pushes on Go's mobile push (onAgentNeedsYou, liveActivity), SleepSweep's GoesOn/WaitsOnAnswer, then the Node-only routes and Node's readers, before the gate defaults on.
+
+## G137: herdr's phone pushes on Go (server, mobilepush)
+
+With herdr on Go (ALMA_GO_HERDR=1, G136), Node builds no herdr service, so
+nothing sent the pushes its callbacks did. The runtime's OnAgentNeedsYou is
+now herdrAgentPush (firePhoneAgentNotification: devices, not at the desk,
+`herdr:<pane>` thread, kind agent, category `herdr.<actions>`, paneId and
+the screen in the data) and OnLiveActivity is herdrActivityPush
+(mobilePush.updateActivity): the new mobilepush.Sender.UpdateActivity sends
+`{t: push, notifications: [{...update, pushType: liveactivity}]}` on the
+relay socket. Both go through Go's sender whether Node is up or not. Tests:
+TestG137HerdrPush (at-desk silence, both frames byte for byte, the update
+left as it was, no sender) and the Node-source guard.
+
+Next: SleepSweep's GoesOn/WaitsOnAnswer, summarizeTurn and writeRecap on
+Go's tool model, the followed tasks, then the Node-only routes and Node's
+readers, before the gate defaults on.
