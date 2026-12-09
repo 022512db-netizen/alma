@@ -1,0 +1,394 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Catch the Cat</title>
+<style>
+:root{--fg:#1d1b19;--faint:#8c867f;--chip:rgba(29,27,25,.07);--accent:#1d1b19;--on:#fbfaf8;color-scheme:light}
+:root[data-theme="dark"]{--fg:#eeebe7;--faint:#8a847d;--chip:rgba(238,235,231,.09);--accent:#eeebe7;--on:#1c1b1a;color-scheme:dark}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html{--font:-apple-system,BlinkMacSystemFont,system-ui,"PingFang SC","Hiragino Sans","Noto Sans CJK SC",Roboto,sans-serif}
+/* iOS 27.2 WebKit draws Chinese and Japanese as boxes when -apple-system comes first, so those put their own face first */
+html:lang(zh){--font:"PingFang SC","Noto Sans CJK SC",-apple-system,system-ui,Roboto,sans-serif}
+html:lang(ja){--font:"Hiragino Sans","Noto Sans CJK JP",-apple-system,system-ui,Roboto,sans-serif}
+html,body{margin:0;height:100%;overflow:hidden;background:transparent;color:var(--fg);font:14px/1.4 sans-serif;-webkit-font-smoothing:antialiased;font-family:var(--font);user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;overscroll-behavior:none}
+body{display:flex;flex-direction:column}
+.main{position:relative;flex:1;min-height:0}
+.stage{position:absolute;inset:0;overflow:hidden;touch-action:none}
+.stage canvas{position:absolute;inset:0;width:100%;height:100%}
+.credit{position:absolute;top:10px;left:12px;font:500 11px/1 inherit;font-family:inherit;color:var(--faint);background:var(--chip);border:0;border-radius:999px;padding:5px 9px;cursor:pointer;transition:transform .12s cubic-bezier(.23,1,.32,1)}
+.credit:active{transform:scale(.97)}
+.ft{display:flex;align-items:center;gap:8px;padding:10px 14px 12px;min-height:54px}
+.ft .msg{flex:1;min-width:0;font-size:13px;color:var(--faint);font-variant-numeric:tabular-nums}
+#btns{display:flex;gap:8px}
+.btn{font:600 13px/1 inherit;font-family:inherit;color:var(--fg);background:var(--chip);border:0;border-radius:999px;padding:9px 14px;cursor:pointer;transition:transform .12s cubic-bezier(.23,1,.32,1),background-color .15s ease,color .15s ease;white-space:nowrap}
+.btn:active{transform:scale(.97)}
+.btn.main{background:var(--accent);color:var(--on)}
+@media (prefers-reduced-motion:reduce){.btn:active,.credit:active{transform:none}}
+</style>
+</head>
+<body>
+<div class="main"><div class="stage" id="stage"><canvas id="cv"></canvas></div><button class="credit" id="credit"></button></div>
+<div class="ft"><span class="msg" id="msg"></span><span id="btns"></span></div>
+<script>
+(() => {
+// Catch the Cat: a cat sits in the middle of a board of hexagonal points. Each turn
+// a stone goes on one point, then the cat takes one step along its shortest way
+// to the edge. Fence it in and it curls up; let it reach the edge and it's gone.
+// Board, cat and rules are our own drawing and code; the idea is Chat Noir's.
+
+// ---- host: the app around the page (iOS WKWebView / Android WebView), or a plain browser ----
+const Q = new URLSearchParams(location.search);
+document.documentElement.dataset.theme = Q.get('theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+const post = window.webkit && webkit.messageHandlers && webkit.messageHandlers.alma ? m => webkit.messageHandlers.alma.postMessage(m)
+  : window.AlmaHost ? m => AlmaHost.post(JSON.stringify(m)) : null;
+const LANG = (() => { const l = (Q.get('lang') || navigator.language || 'en').toLowerCase(); return l.startsWith('zh') ? 'zh' : l.startsWith('ja') ? 'ja' : 'en'; })();
+document.documentElement.lang = LANG;
+const STR = {
+  en: {score: (c, e) => `${c} caught` + (e ? ` · ${e} got away` : ''), start: 'Put stones round the cat', move: n => `Move ${n}`,
+    won: (n, b, nb) => `Caught in ${n} ${n === 1 ? 'move' : 'moves'}` + (nb ? ' · a new best' : b ? ` · best ${b}` : ''), lost: 'It got away',
+    again: 'New game', credit: 'Inspired by Chat Noir'},
+  zh: {score: (c, e) => `抓到 ${c} 只` + (e ? ` · 跑掉 ${e} 只` : ''), start: '落子，把小猫围起来', move: n => `第 ${n} 手`,
+    won: (n, b, nb) => `${n} 手围住了` + (nb ? ' · 新纪录' : b ? ` · 最快 ${b} 手` : ''), lost: '小猫溜走了',
+    again: '再来一局', credit: '灵感来自 Chat Noir'},
+  ja: {score: (c, e) => `つかまえた ${c} 匹` + (e ? ` · 逃げた ${e} 匹` : ''), start: '石を置いて、ねこを囲もう', move: n => `${n} 手目`,
+    won: (n, b, nb) => `${n} 手でつかまえた` + (nb ? ' · 新記録' : b ? ` · 最短 ${b} 手` : ''), lost: 'ねこに逃げられた',
+    again: 'もう一局', credit: 'Chat Noir に着想'},
+}[LANG];
+const CREDIT_URL = 'https://www.gamedesign.jp/sp/cat/';
+const buzz = ms => { if (post) post({t: 'haptic', ms}); else try { navigator.vibrate && navigator.vibrate(ms); } catch {} };
+
+// ---- rules ----
+const N = 11, CELLS = N*N, MID = (N >> 1)*N + (N >> 1);
+const rc = i => [i / N | 0, i % N];
+const onBoard = (r, c) => r >= 0 && r < N && c >= 0 && c < N;
+// rows are offset: odd rows sit half a point to the right
+const DIRS = [[[-1, -1], [-1, 0], [0, -1], [0, 1], [1, -1], [1, 0]], [[-1, 0], [-1, 1], [0, -1], [0, 1], [1, 0], [1, 1]]];
+// the six points round one, as [r, c, index or -1 off the board]
+function around(i) { const [r, c] = rc(i); return DIRS[r & 1].map(([dr, dc]) => { const rr = r + dr, cc = c + dc; return [rr, cc, onBoard(rr, cc) ? rr*N + cc : -1]; }); }
+const isEdge = i => { const [r, c] = rc(i); return r === 0 || c === 0 || r === N - 1 || c === N - 1; };
+// steps from each free point off the board, and how many shortest ways there are
+function paths(blocked) {
+  const dist = new Array(CELLS).fill(Infinity), ways = new Array(CELLS).fill(0), q = [];
+  for (let i = 0; i < CELLS; i++) if (!blocked[i] && isEdge(i)) { dist[i] = 1; ways[i] = 1; q.push(i); }
+  for (let h = 0; h < q.length; h++) {
+    const i = q[h];
+    for (const [, , j] of around(i)) {
+      if (j < 0 || blocked[j]) continue;
+      if (dist[j] === Infinity) { dist[j] = dist[i] + 1; q.push(j); }
+      if (dist[j] === dist[i] + 1) ways[j] += ways[i];
+    }
+  }
+  return {dist, ways};
+}
+// the cat's step: off the board from an edge; else the neighbour nearest the edge,
+// the one with the most ways out among those; null when there is no way out at all
+function catStep(blocked, cat, rand = Math.random) {
+  const {dist, ways} = paths(blocked);
+  if (dist[cat] === Infinity) return null;
+  const nb = around(cat);
+  const off = nb.filter(n => n[2] < 0);
+  if (off.length) return {to: -1, r: off[0][0], c: off[0][1], off};
+  let best = [], bd = Infinity, bw = -1;
+  for (const n of nb) {
+    const j = n[2]; if (blocked[j]) continue;
+    if (dist[j] < bd || (dist[j] === bd && ways[j] > bw)) { best = [n]; bd = dist[j]; bw = ways[j]; }
+    else if (dist[j] === bd && ways[j] === bw) best.push(n);
+  }
+  const n = best[Math.floor(rand()*best.length)];
+  return {to: n[2], r: n[0], c: n[1]};
+}
+// the free points the cat can still reach: its pen once it's fenced in
+function pen(blocked, cat) {
+  const seen = new Set([cat]), q = [cat];
+  for (let h = 0; h < q.length; h++) for (const [, , j] of around(q[h])) if (j >= 0 && !blocked[j] && !seen.has(j)) { seen.add(j); q.push(j); }
+  return seen;
+}
+function mulberry(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0)/4294967296; }; }
+
+// ---- state ----
+let save = {caught: 0, escaped: 0, best: 0};
+try { const s = window.__almaSave !== undefined ? window.__almaSave : JSON.parse((window.AlmaHost && AlmaHost.load ? AlmaHost.load() : localStorage.getItem('catProto')) || 'null');
+  if (s && typeof s === 'object') save = Object.assign(save, s); } catch {}
+// g: rocks (on the board from the start), stones (the player's), the cat, moves, over ('' | 'won' | 'lost')
+let g = null;
+const blockedOf = () => { const b = new Uint8Array(CELLS); g.rocks.forEach(i => b[i] = 1); g.stones.forEach(i => b[i] = 1); return b; };
+function persist() {
+  save.g = {rocks: g.rocks, stones: g.stones, cat: g.cat, moves: g.moves, over: g.over, face: g.face};
+  const json = JSON.stringify(save);
+  if (post) post({t: 'save', json}); else try { localStorage.setItem('catProto', json); } catch {}
+}
+function validGame(s) {
+  const ok = a => Array.isArray(a) && a.every(i => Number.isInteger(i) && i >= 0 && i < CELLS);
+  return s && ok(s.rocks) && ok(s.stones) && Number.isInteger(s.cat) && s.cat >= 0 && s.cat < CELLS && !s.rocks.includes(s.cat) && !s.stones.includes(s.cat);
+}
+function newBoard(rand) {
+  for (;;) {
+    const rocks = [], n = 10 + Math.floor(rand()*5);
+    while (rocks.length < n) { const i = Math.floor(rand()*CELLS); if (i !== MID && !rocks.includes(i)) rocks.push(i); }
+    const b = new Uint8Array(CELLS); rocks.forEach(i => b[i] = 1);
+    if (paths(b).dist[MID] !== Infinity) return {rocks, stones: [], cat: MID, moves: 0, over: '', face: 1};
+  }
+}
+
+// ---- motion ----
+// cubic-bezier as CSS draws it, solved for x by bisection
+function bezier(x1, y1, x2, y2) {
+  const at = (a, b, u) => 3*(1 - u)*(1 - u)*u*a + 3*(1 - u)*u*u*b + u*u*u;
+  return t => { if (t <= 0) return 0; if (t >= 1) return 1; let lo = 0, hi = 1, u = t;
+    for (let k = 0; k < 24; k++) { u = (lo + hi)/2; if (at(x1, x2, u) < t) lo = u; else hi = u; } return at(y1, y2, u); };
+}
+const OUT = bezier(.23, 1, .32, 1), MOVE = bezier(.77, 0, .175, 1);
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const now = () => performance.now();
+// stone index → when it was put down (or shown, for a new board's rocks)
+const born = new Map();
+let hop = null;      // {from: [x,y], to: [x,y], t0, dur, off}
+let curlT = 0;       // when the cat curled up
+let goneT = 0;       // when it left the board
+let blinkT = -1e9, pressed = -1, busy = false, penSet = null;
+
+// ---- layout ----
+const stage = document.getElementById('stage'), cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+const msgEl = document.getElementById('msg'), btnsEl = document.getElementById('btns'), creditEl = document.getElementById('credit');
+let W = 0, H = 0, DPR = 1, cw = 30, ox = 0, oy = 0;
+const ROW = Math.sqrt(3)/2;
+function layout() {
+  const r = stage.getBoundingClientRect(); W = r.width; H = r.height; DPR = Math.min(3, window.devicePixelRatio || 1);
+  cv.width = Math.round(W*DPR); cv.height = Math.round(H*DPR);
+  // room above for the credit and the cat's ears on the top row
+  const top = 44, bottom = 14;
+  cw = Math.min(48, (W - 20)/(N + .5), (H - top - bottom)/((N - 1)*ROW + 1));
+  const bw = (N + .5)*cw, bh = ((N - 1)*ROW + 1)*cw;
+  ox = (W - bw)/2; oy = top + Math.max(0, (H - top - bottom - bh)/2);
+  draw();
+}
+const xy = (r, c) => [ox + (c + ((r & 1) ? .5 : 0))*cw + cw/2, oy + r*ROW*cw + cw/2];
+const xyOf = i => xy(...rc(i));
+function hit(x, y) {
+  let best = -1, bd = cw*.6;
+  for (let i = 0; i < CELLS; i++) { const [cx, cy] = xyOf(i), d = Math.hypot(x - cx, y - cy); if (d < bd) { bd = d; best = i; } }
+  return best;
+}
+
+// ---- drawing ----
+let C = {}, FONTS = 'sans-serif';
+function colours() { const s = getComputedStyle(document.documentElement); C = {fg: s.getPropertyValue('--fg').trim(), on: s.getPropertyValue('--on').trim()}; FONTS = s.getPropertyValue('--font').trim() || 'sans-serif'; }
+function draw() {
+  if (!g || W < 60 || H < 60) return false;
+  const t = now(); let live = false;
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0); ctx.clearRect(0, 0, W, H);
+  const fenced = g.over === 'won' && penSet, fade = fenced ? OUT(Math.min(1, (t - curlT)/220)) : 0;
+  const rocks = new Set(g.rocks), stones = new Set(g.stones), last = g.stones[g.stones.length - 1];
+  // the board: hairlines between neighbouring points, a go board laid out in triangles
+  ctx.globalAlpha = .16; ctx.strokeStyle = C.fg; ctx.lineWidth = Math.max(.75, 1.5/DPR); ctx.beginPath();
+  for (let i = 0; i < CELLS; i++) { const [x, y] = xyOf(i); for (const [, , j] of around(i)) if (j > i) { const [x2, y2] = xyOf(j); ctx.moveTo(x, y); ctx.lineTo(x2, y2); } }
+  ctx.stroke();
+  for (let i = 0; i < CELLS; i++) {
+    const [x, y] = xyOf(i);
+    const isStone = rocks.has(i) || stones.has(i);
+    if (!isStone) {
+      // a finger on a point shows where the stone would go; the cat's pen, once it's caught, is dotted
+      if (i === pressed) { ctx.globalAlpha = .18; ctx.fillStyle = C.fg; dot(x, y, cw*.43); }
+      else if (fenced && penSet.has(i) && i !== g.cat) { ctx.globalAlpha = .4*fade; ctx.fillStyle = C.fg; dot(x, y, cw*.09); }
+      continue;
+    }
+    let k = 1, s = 1;
+    if (born.has(i)) { const e = (t - born.get(i))/160; if (e < 1) { live = true; k = OUT(Math.max(0, e)); s = reduce ? 1 : .92 + .08*k; } }
+    if (k <= 0) continue;
+    // stones are solid: the lines stop at their edge
+    ctx.globalAlpha = k; ctx.fillStyle = C.on; dot(x, y, cw*.43*s);
+    ctx.fillStyle = C.fg; ctx.globalAlpha = (rocks.has(i) ? .24 : 1)*k; dot(x, y, cw*.43*s);
+    // the last stone put down carries a small ring, as on a go board
+    if (i === last && !g.over) { ctx.globalAlpha = k; ctx.strokeStyle = C.on; ctx.lineWidth = Math.max(1.2, cw*.05); ctx.beginPath(); ctx.arc(x, y, cw*.13, 0, Math.PI*2); ctx.stroke(); }
+  }
+  ctx.globalAlpha = 1;
+  // the cat
+  let [cx, cy] = xyOf(g.cat), alpha = 1;
+  if (hop) {
+    const e = Math.min(1, (t - hop.t0)/hop.dur), m = reduce ? (e < 1 ? 0 : 1) : MOVE(e);
+    cx = hop.from[0] + (hop.to[0] - hop.from[0])*m; cy = hop.from[1] + (hop.to[1] - hop.from[1])*m - (reduce ? 0 : Math.sin(Math.PI*m)*cw*.28);
+    if (hop.off) alpha = 1 - OUT(e);
+    if (e < 1) live = true; else { const h = hop; hop = null; h.done(); live = true; }
+  }
+  if (g.over === 'lost' && !hop) alpha = 0;
+  if (alpha > 0) {
+    const blink = t - blinkT < 130;
+    if (g.over === 'won') {
+      const e = reduce ? 1 : OUT(Math.min(1, (t - curlT)/220)); if (e < 1) live = true;
+      ctx.globalAlpha = 1 - e; cat(cx, cy, cw*1.15, g.face, 'sit', false);
+      ctx.globalAlpha = e; cat(cx, cy, cw*1.15, g.face, 'curl', true);
+    } else { ctx.globalAlpha = alpha; cat(cx, cy, cw*1.15, g.face, 'sit', blink); }
+    if (blink) live = true;
+    ctx.globalAlpha = 1;
+  }
+  return live;
+}
+function dot(x, y, r) { ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI*2); ctx.fill(); }
+// The cat: line drawing, filled with the paper colour, one outline round the whole of it.
+// Drawn facing +x; `face` mirrors it. (x, y) is the point it sits on.
+function cat(x, y, s, face, pose, shut) {
+  ctx.save(); ctx.translate(x, y); ctx.scale(face*s, s);
+  const lw = Math.max(1.3, s*.05)/s;
+  ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+  const P = () => new Path2D();
+  let parts, tail, tailW, front;
+  if (pose === 'sit') {
+    const body = P(); body.moveTo(-.29, .31); body.bezierCurveTo(-.40, .06, -.30, -.36, .02, -.38); body.bezierCurveTo(.32, -.36, .40, .06, .29, .31); body.closePath();
+    const head = P(); head.ellipse(.05, -.56, .27, .235, 0, 0, Math.PI*2);
+    const ears = P(); ears.moveTo(-.19, -.63); ears.lineTo(-.17, -.92); ears.lineTo(.0, -.77); ears.closePath();
+    ears.moveTo(.10, -.77); ears.lineTo(.27, -.92); ears.lineTo(.29, -.63); ears.closePath();
+    parts = [ears, body, head];
+    tail = P(); tail.moveTo(-.22, .25); tail.bezierCurveTo(-.58, .30, -.62, -.04, -.47, -.22); tailW = .1; front = false;
+  } else {
+    const body = P(); body.ellipse(-.02, .12, .46, .23, 0, 0, Math.PI*2);
+    const head = P(); head.ellipse(.24, .0, .22, .19, 0, 0, Math.PI*2);
+    const ears = P(); ears.moveTo(.08, -.07); ears.lineTo(.07, -.29); ears.lineTo(.21, -.18); ears.closePath();
+    ears.moveTo(.30, -.18); ears.lineTo(.45, -.27); ears.lineTo(.43, -.05); ears.closePath();
+    parts = [ears, body, head];
+    tail = P(); tail.moveTo(-.42, .20); tail.bezierCurveTo(-.22, .44, .18, .42, .36, .27); tailW = .09; front = true;
+  }
+  const outline = () => { ctx.strokeStyle = C.fg; ctx.lineWidth = tailW + 2*lw; ctx.stroke(tail); ctx.strokeStyle = C.on; ctx.lineWidth = tailW; ctx.stroke(tail); };
+  if (!front) { ctx.strokeStyle = C.fg; ctx.lineWidth = tailW + 2*lw; ctx.stroke(tail); }
+  ctx.strokeStyle = C.fg; ctx.lineWidth = 2*lw; parts.forEach(p => ctx.stroke(p));
+  if (!front) { ctx.strokeStyle = C.on; ctx.lineWidth = tailW; ctx.stroke(tail); }
+  ctx.fillStyle = C.on; parts.forEach(p => ctx.fill(p));
+  if (front) outline();
+  // face
+  ctx.fillStyle = C.fg; ctx.strokeStyle = C.fg; ctx.lineWidth = lw*.9;
+  if (pose === 'sit') {
+    const eye = (ex, ey) => { if (shut) { ctx.beginPath(); ctx.moveTo(ex - .035, ey); ctx.lineTo(ex + .035, ey); ctx.stroke(); } else { ctx.beginPath(); ctx.ellipse(ex, ey, .028, .043, 0, 0, Math.PI*2); ctx.fill(); } };
+    eye(-.04, -.57); eye(.16, -.57);
+    ctx.beginPath(); ctx.moveTo(.035, -.505); ctx.lineTo(.085, -.505); ctx.lineTo(.06, -.475); ctx.closePath(); ctx.fill();
+    ctx.lineWidth = lw*.6; ctx.globalAlpha *= .55;
+    [[.22, -.50, .40, -.53], [.22, -.46, .39, -.43], [-.10, -.50, -.27, -.53], [-.10, -.46, -.26, -.43]].forEach(([a, b, c, d]) => { ctx.beginPath(); ctx.moveTo(a, b); ctx.lineTo(c, d); ctx.stroke(); });
+    ctx.globalAlpha /= .55;
+    ctx.lineWidth = lw*.9; ctx.beginPath(); ctx.moveTo(.05, .10); ctx.lineTo(.05, .30); ctx.stroke();
+  } else {
+    const lid = ex => { ctx.beginPath(); ctx.arc(ex, -.005, .035, .15*Math.PI, .85*Math.PI); ctx.stroke(); };
+    lid(.17); lid(.32);
+  }
+  ctx.restore();
+  // a z or two over it, drawn unscaled (canvas text at a fraction of a pixel is unreliable)
+  if (pose === 'curl') {
+    ctx.save(); ctx.fillStyle = C.fg; ctx.globalAlpha *= .4; ctx.textAlign = 'center';
+    ctx.font = `600 ${Math.round(s*.34)}px ${FONTS}`; ctx.fillText('z', x + face*s*.50, y - s*.28);
+    ctx.font = `600 ${Math.round(s*.25)}px ${FONTS}`; ctx.fillText('z', x + face*s*.70, y - s*.52);
+    ctx.restore();
+  }
+}
+
+// ---- frame loop: only while something moves ----
+let raf = 0;
+function kick() { if (!raf) raf = requestAnimationFrame(() => { raf = 0; if (draw()) kick(); }); }
+// a blink every few seconds keeps the cat alive without moving it about
+(function blinkLater() { setTimeout(() => { if (!document.hidden && g && !g.over && !hop) { blinkT = now(); kick(); } blinkLater(); }, 2600 + Math.random()*3400); })();
+
+// ---- play ----
+function place(i) {
+  const b = blockedOf(); if (b[i] || i === g.cat || busy || g.over) return false;
+  g.stones.push(i); g.moves++; born.set(i, now()); buzz(8);
+  b[i] = 1;
+  const step = catStep(b, g.cat);
+  if (!step) { win(); return true; }
+  busy = true; ui(); kick();
+  setTimeout(() => move(step), reduce ? 60 : 110);
+  return true;
+}
+function move(step) {
+  const from = xyOf(g.cat), to = xy(step.r, step.c), dx = to[0] - from[0];
+  if (Math.abs(dx) > 1) g.face = dx > 0 ? 1 : -1;
+  if (step.to < 0) {
+    hop = {from, to, t0: now(), dur: 260, off: true, done: lose};
+  } else {
+    hop = {from, to, t0: now(), dur: 200, done: () => {
+      g.cat = step.to;
+      // on the edge it doesn't wait for another stone: it's off
+      if (isEdge(g.cat)) { const next = catStep(blockedOf(), g.cat); setTimeout(() => move(next), 70); return; }
+      busy = false; persist(); ui();
+    }};
+  }
+  kick();
+}
+function win() {
+  g.over = 'won'; busy = false; curlT = now(); penSet = pen(blockedOf(), g.cat);
+  const nb = !save.best || g.moves < save.best; g.newBest = nb && save.caught > 0;
+  save.caught++; if (nb) save.best = g.moves;
+  buzz(20); setTimeout(() => buzz(12), 140);
+  persist(); ui(); kick();
+}
+function lose() { g.over = 'lost'; busy = false; goneT = now(); save.escaped++; buzz(14); persist(); ui(); kick(); }
+function newGame(rand = Math.random) {
+  g = newBoard(rand); hop = null; penSet = null; busy = false; pressed = -1; born.clear();
+  // the rocks come up one after another, from the middle out, a few ms apart
+  const t = now(); g.rocks.slice().sort((a, b) => Math.hypot(...sub(xyOf(a), xyOf(MID))) - Math.hypot(...sub(xyOf(b), xyOf(MID))))
+    .forEach((i, k) => born.set(i, t + Math.min(k, 12)*24));
+  persist(); ui(); kick();
+}
+const sub = (a, b) => [a[0] - b[0], a[1] - b[1]];
+
+// ---- header and footer ----
+let lastScore = null;
+function ui() {
+  const score = STR.score(save.caught, save.escaped);
+  if (score !== lastScore) { lastScore = score; if (post) post({t: 'score', text: score}); else document.title = score; }
+  const msg = g.over === 'won' ? STR.won(g.moves, save.best, g.newBest) : g.over === 'lost' ? STR.lost : g.moves ? STR.move(g.moves) : STR.start;
+  msgEl.textContent = msg;
+  const cls = 'btn' + (g.over ? ' main' : '');
+  if (!btnsEl.firstChild) { const b = document.createElement('button'); b.textContent = STR.again; b.onclick = () => { if (!busy) { buzz(6); newGame(); } }; btnsEl.appendChild(b); }
+  btnsEl.firstChild.className = cls;
+}
+creditEl.textContent = STR.credit;
+creditEl.onclick = () => { if (post) post({t: 'open', url: CREDIT_URL}); else window.open(CREDIT_URL, '_blank'); };
+
+// ---- input: a stone goes down where the finger lifts, if it is still on that point ----
+function pt(e) { const r = stage.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
+const free = i => i >= 0 && !g.over && !busy && i !== g.cat && !blockedOf()[i];
+stage.addEventListener('pointerdown', e => {
+  stage.setPointerCapture(e.pointerId);
+  const i = hit(...pt(e)); pressed = free(i) ? i : -1; if (pressed >= 0) buzz(3); kick();
+});
+stage.addEventListener('pointermove', e => { if (pressed >= 0 && hit(...pt(e)) !== pressed) { pressed = -1; kick(); } });
+stage.addEventListener('pointerup', () => { const i = pressed; pressed = -1; if (i >= 0) place(i); kick(); });
+stage.addEventListener('pointercancel', () => { pressed = -1; kick(); });
+
+// ---- start ----
+colours();
+window.__setTheme = t => { document.documentElement.dataset.theme = t; colours(); kick(); };
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (!Q.get('theme')) { document.documentElement.dataset.theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'; colours(); kick(); } });
+new ResizeObserver(layout).observe(stage);
+const dev = Q.get('dev');
+if (dev === 'mid' || dev === 'near' || dev === 'won') {
+  // fixed boards for stills and checks: a game under way, or one stone from caught
+  const rand = mulberry(7);
+  if (dev === 'mid') {
+    g = newBoard(rand);
+    // a fence going up round one side, the cat stepped away from it
+    g.cat = 59; g.face = -1; g.rocks = g.rocks.filter(i => i !== 59);
+    g.stones = [38, 39, 40, 51, 63, 74].filter(i => !g.rocks.includes(i)); g.moves = g.stones.length;
+  } else {
+    // the cat and the point beside it, fenced but for one gap beyond
+    const n0 = MID + 1, gap = around(n0).find(n => n[2] !== MID && n[1] > (MID % N) + 1)[2];
+    const ring = new Set([...around(MID), ...around(n0)].map(n => n[2]).filter(i => i !== MID && i !== n0 && i !== gap));
+    g = {rocks: [...ring].slice(0, 4), stones: [...ring].slice(4), cat: MID, moves: 6, over: '', face: 1, gap};
+  }
+  layout(); ui();
+  if (dev === 'won') setTimeout(() => place(g.gap), 300);
+} else {
+  if (validGame(save.g)) { g = Object.assign({moves: 0, over: '', face: 1}, save.g); if (g.over === 'won') { penSet = pen(blockedOf(), g.cat); curlT = -1e9; } }
+  else newGame();
+  layout(); ui();
+}
+window.__t = {
+  state: () => ({cat: g.cat, rocks: g.rocks.slice(), stones: g.stones.slice(), moves: g.moves, over: g.over, busy, save: JSON.parse(JSON.stringify(save)), msg: msgEl.textContent}),
+  at: i => xyOf(i), place, newGame: seed => newGame(seed == null ? Math.random : mulberry(seed)),
+  set: s => { g = Object.assign({stones: [], moves: 0, over: '', face: 1}, s); hop = null; busy = false; penSet = null; born.clear(); ui(); kick(); },
+  paths: (rocks, cat) => { const b = new Uint8Array(CELLS); rocks.forEach(i => b[i] = 1); const p = paths(b); return {dist: p.dist[cat], step: catStep(b, cat, () => 0)}; },
+  around: i => around(i).map(n => n[2]), N, MID, gap: () => g.gap,
+};
+if (post) post({t: 'ready'});
+})();
+</script>
+</body>
+</html>

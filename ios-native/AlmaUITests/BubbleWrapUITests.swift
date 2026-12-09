@@ -273,6 +273,76 @@ final class BubbleWrapUITests: XCTestCase {
                       "switching back didn't bring the bubbles")
     }
 
+    /// Catch the Cat: the page comes up with its count in the header, the
+    /// last stone round a fenced cat catches it, the count is kept after a
+    /// relaunch, and a tap on the board after New game puts a stone down.
+    func testCatchTheCat() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment = ["ALMA_DEV_SCREEN": "herdr", "ALMA_DEV_NO_SAFE_MODE": "1",
+                                 "ALMA_DEV_HERDR_OPEN": "p4", "ALMA_DEV_BUBBLES": "tip", "ALMA_DEV_CAT": "near"]
+        app.launch()
+        openGame(app)
+        let board = app.descendants(matching: .any)["catBoard"].firstMatch
+        if !board.exists {
+            pickGame(app, ["Catch the Cat", "抓小猫"])
+        }
+        XCTAssertTrue(board.waitForExistence(timeout: 5), "picking Catch the Cat didn't open it")
+        let score = app.descendants(matching: .any)["agentGameScore"].firstMatch
+        let counted = expectation(for: NSPredicate(format: "label CONTAINS 'caught' OR label CONTAINS '抓到'"), evaluatedWith: score)
+        if XCTWaiter().wait(for: [counted], timeout: 20) != .completed {
+            shot("cat-stuck")
+            XCTFail("the score reads \(score.exists ? "'\(score.label)'" : "nothing")")
+            return
+        }
+        sleep(1)
+        shot("cat-near")
+        let caught = { (label: String) in Int(label.split(whereSeparator: { !$0.isNumber }).first ?? "") ?? -1 }
+        let before = caught(score.label)
+
+        // One stone left to put down: the page's dev hook can do it (won), so
+        // relaunch with that and see the count go up.
+        app.terminate()
+        app.launchEnvironment["ALMA_DEV_CAT"] = "won"
+        app.launch()
+        openGame(app)
+        XCTAssertTrue(board.waitForExistence(timeout: 5), "Catch the Cat wasn't kept as the game")
+        let up = expectation(for: NSPredicate(format: "label CONTAINS %@ OR label CONTAINS %@", "\(before + 1) caught", "抓到 \(before + 1) 只"), evaluatedWith: score)
+        wait(for: [up], timeout: 20)
+        let page = app.webViews.firstMatch
+        let won = page.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Caught in' OR label CONTAINS '围住了'")).firstMatch
+        XCTAssertTrue(won.waitForExistence(timeout: 5), "no word that the cat was caught")
+        sleep(1)
+        shot("cat-won")
+        let shape = score.label
+
+        // The count is the app's to keep.
+        app.terminate()
+        app.launchEnvironment["ALMA_DEV_CAT"] = nil
+        app.launch()
+        openGame(app)
+        XCTAssertTrue(board.waitForExistence(timeout: 5), "Catch the Cat wasn't kept as the game")
+        let kept = expectation(for: NSPredicate(format: "label == %@", shape), evaluatedWith: score)
+        wait(for: [kept], timeout: 20)
+
+        // New game, then a point on the board takes a stone.
+        let again = page.buttons.matching(NSPredicate(format: "label IN %@", ["New game", "再来一局"])).firstMatch
+        XCTAssertTrue(again.waitForExistence(timeout: 5), "no New game button on the page")
+        again.tap()
+        let moved = page.staticTexts.matching(NSPredicate(format: "label == 'Move 1' OR label == '第 1 手'")).firstMatch
+        for p in [CGVector(dx: 0.2, dy: 0.2), CGVector(dx: 0.8, dy: 0.25), CGVector(dx: 0.25, dy: 0.7), CGVector(dx: 0.75, dy: 0.65)] {
+            page.coordinate(withNormalizedOffset: p).tap()
+            if moved.waitForExistence(timeout: 2) { break }
+        }
+        XCTAssertTrue(moved.exists, "a tap on the board put no stone down")
+        sleep(1)
+        shot("cat-move")
+
+        // Back to the bubbles, as the other tests expect to find them.
+        pickGame(app, ["Bubble Wrap", "捏泡泡"])
+        XCTAssertTrue(app.descendants(matching: .any)["bubbleWrapFilm"].firstMatch.waitForExistence(timeout: 5),
+                      "switching back didn't bring the bubbles")
+    }
+
     /// A sheet popped to the last bubble is kept: Keepsakes shows it with
     /// the others, newest first, and one tapped opens large.
     func testKeepsakes() throws {
@@ -327,9 +397,10 @@ final class BubbleWrapUITests: XCTestCase {
     }
 
     private func openGame(_ app: XCUIApplication) {
-        let tip = app.buttons["bubbleWrapTip"]
-        XCTAssertTrue(tip.waitForExistence(timeout: 30), "no hint over the working bar")
-        tip.tap()
+        // The tree can hold more than one hint; the one on screen is the one to tap.
+        let tips = app.buttons.matching(identifier: "bubbleWrapTip")
+        XCTAssertTrue(tips.firstMatch.waitForExistence(timeout: 30), "no hint over the working bar")
+        (tips.allElementsBoundByIndex.first { $0.isHittable } ?? tips.firstMatch).tap()
         XCTAssertTrue(app.buttons["bubbleWrapClose"].waitForExistence(timeout: 10), "the hint didn't open the game")
     }
 }

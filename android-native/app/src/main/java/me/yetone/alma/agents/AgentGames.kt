@@ -1,7 +1,7 @@
 // The games offered while an agent works (iOS: Agents/BubbleWrap.swift):
 // the working bar's hint, the sheet with its switcher and the agent's
 // strip, and the pop sound. The games themselves are BubbleFilm.kt
-// FirewoodWeb.kt (shapiro500's own page) and CookieChips.kt.
+// FirewoodWeb.kt (shapiro500's own page), CookieChips.kt and CatTrap.kt.
 
 package me.yetone.alma.agents
 
@@ -62,7 +62,8 @@ import java.time.Instant
 enum class AgentGame(val key: String, val title: String, val symbol: String, val tip: String) {
     Bubbles("bubbles", "Bubble Wrap", "circle.grid.2x2", "Restless? Pop some bubbles"),
     Firewood("firewood", "Firewood", "flame", "Restless? Split some firewood"),
-    Cookie("cookie", "Chocolate Chips", "circle.hexagongrid", "Restless? Pick some chocolate chips");
+    Cookie("cookie", "Chocolate Chips", "circle.hexagongrid", "Restless? Pick some chocolate chips"),
+    Cat("cat", "Catch the Cat", "cat", "Restless? Catch the cat");
 
     companion object {
         const val STORAGE_KEY = "agentGames.game"
@@ -96,8 +97,9 @@ internal object AgentGameAssets {
 /**
  * A game to play while an agent works, opened from the working bar, or from
  * the agents list's More → Games at any time: a sheet of bubble wrap to
- * squeeze, shapiro500's Firewood, played on its own page, or a cookie to
- * pick the chips out of. The header switches between them. Opened for an
+ * squeeze, shapiro500's Firewood, played on its own page, a cookie to
+ * pick the chips out of, or a cat to fence in with stones. The header
+ * switches between them. Opened for an
  * agent, the strip on top keeps it in view and says when it's done; opened
  * from Games there is no agent and no strip.
  */
@@ -125,6 +127,7 @@ fun BubbleWrapSheet(
     var rolled by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     var cookieScore by remember { mutableStateOf("") }
+    var catScore by remember { mutableStateOf("") }
     // Every sheet popped to the last bubble, kept to look back on.
     var kept by remember { BubbleKeepsakes.devFill(); mutableStateOf(BubbleKeepsakes.load()) }
     var showKept by remember { mutableStateOf(false) }
@@ -175,6 +178,7 @@ fun BubbleWrapSheet(
                             AgentGame.Bubbles -> "$popped / $count"
                             AgentGame.Firewood -> "by shapiro500"
                             AgentGame.Cookie -> cookieScore
+                            AgentGame.Cat -> catScore
                         },
                         IosFont.footnote.copy(fontFeatureSettings = "tnum"), Theme.Text.secondary,
                         Modifier.testTag("agentGameScore"), maxLines = 1,
@@ -257,6 +261,11 @@ fun BubbleWrapSheet(
                     { cookieScore = it },
                     Modifier.weight(1f).fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp)
                         .clip(RoundedCornerShape(16.dp)).testTag("cookieTable"),
+                )
+                AgentGame.Cat -> CatTrap(
+                    { catScore = it },
+                    Modifier.weight(1f).fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp)
+                        .clip(RoundedCornerShape(16.dp)).testTag("catBoard"),
                 )
             }
         }

@@ -1709,6 +1709,8 @@
 "Chocolate Chips" = "抠巧克力豆";
 "Games" = "小游戏";
 "Restless? Pick some chocolate chips" = "等得焦躁了吗？抠抠巧克力吧";
+"Catch the Cat" = "抓小猫";
+"Restless? Catch the cat" = "等得焦躁了吗？抓只小猫吧";
 
 /* Goal and loop (AgentGoal.swift) */
 "Goal" = "目标";

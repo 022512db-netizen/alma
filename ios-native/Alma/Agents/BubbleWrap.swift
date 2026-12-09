@@ -6,7 +6,7 @@ import UIKit
 
 /// The games offered while an agent works.
 enum AgentGame: String, CaseIterable {
-    case bubbles, firewood, cookie
+    case bubbles, firewood, cookie, cat
 
     static let storageKey = "agentGames.game"
 
@@ -15,6 +15,7 @@ enum AgentGame: String, CaseIterable {
         case .bubbles: "Bubble Wrap"
         case .firewood: "Firewood"
         case .cookie: "Chocolate Chips"
+        case .cat: "Catch the Cat"
         }
     }
 
@@ -23,6 +24,7 @@ enum AgentGame: String, CaseIterable {
         case .bubbles: "circle.grid.2x2"
         case .firewood: "flame"
         case .cookie: "circle.hexagongrid"
+        case .cat: "cat"
         }
     }
 
@@ -31,6 +33,7 @@ enum AgentGame: String, CaseIterable {
         case .bubbles: "Restless? Pop some bubbles"
         case .firewood: "Restless? Split some firewood"
         case .cookie: "Restless? Pick some chocolate chips"
+        case .cat: "Restless? Catch the cat"
         }
     }
 }
@@ -38,8 +41,8 @@ enum AgentGame: String, CaseIterable {
 /// A game to play while an agent works, opened from the working bar, or
 /// from the agents list's More → Games at any time:
 /// a sheet of bubble wrap to squeeze, shapiro500's Firewood, played on
-/// its own page, or a cookie to pick the chocolate chips out of. The header
-/// switches between them.
+/// its own page, a cookie to pick the chocolate chips out of, or a cat to
+/// fence in with stones. The header switches between them.
 /// Opened for an agent, the strip on top keeps it in view and says when
 /// it's done; opened from Games there is no agent and no strip.
 struct BubbleWrapSheet: View {
@@ -63,6 +66,7 @@ struct BubbleWrapSheet: View {
     @State private var rolled = false
     @State private var sound = PopSound()
     @State private var cookieScore = ""
+    @State private var catScore = ""
     /// Every sheet popped to the last bubble, kept to look back on.
     @State private var kept = BubbleKeepsakes.load()
     @State private var showKept = false
@@ -85,6 +89,7 @@ struct BubbleWrapSheet: View {
                         case .bubbles: Text(verbatim: "\(popped) / \(count)")
                         case .firewood: Text("by shapiro500")
                         case .cookie: Text(verbatim: cookieScore)
+                        case .cat: Text(verbatim: catScore)
                         }
                     }
                     .font(.footnote.monospacedDigit())
@@ -189,6 +194,12 @@ struct BubbleWrapSheet: View {
                     .padding(.horizontal, 12)
                     .padding(.bottom, 12)
                     .accessibilityIdentifier("cookieTable")
+            case .cat:
+                CatTrap(score: $catScore)
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 12)
+                    .accessibilityIdentifier("catBoard")
             }
         }
         .background(Theme.Surface.background.ignoresSafeArea())
