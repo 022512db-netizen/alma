@@ -3160,7 +3160,7 @@ let servicesOpenedFile: string | null = null;
  * coding work isn't routed to it.
  */
 export function herdrAvailable(): boolean {
-    if (!service) return false;
+    if (!service) return goHerdrState()?.available ?? false;
     // Settings → General → Use Herdr off: a herdr still running (the user's
     // own, for pi) kept taking coding work (Discord: humorce).
     if (!service.herdrWanted()) return false;
@@ -3171,8 +3171,63 @@ export function herdrAvailable(): boolean {
 
 /** herdr agents at work on this machine (the self-updater's restart waits for them). */
 export function herdrWorkingAgents(): number {
+    if (!service) return goHerdrState()?.working ?? 0;
     const panes = (service?.hub.currentSnapshot() as { panes?: { agent_status?: string | null }[] } | null)?.panes;
     return Array.isArray(panes) ? panes.filter(p => p?.agent_status === 'working').length : 0;
+}
+
+interface GoHerdrState {
+    available: boolean;
+    working: number;
+}
+
+/** How often Go is asked, and how old a copy may be before a read asks again. */
+const GO_HERDR_STATE_MS = 5_000;
+
+let goHerdr: { ask: () => Promise<unknown>; state: GoHerdrState | null; at: number; asking: boolean } | null = null;
+let goHerdrTimer: ReturnType<typeof setInterval> | null = null;
+
+/**
+ * G144: herdr on the Go server (ALMA_GO_HERDR=1) leaves this process no
+ * service, so herdrAvailable() (the herdr and board skills' offer gates)
+ * said no and herdrWorkingAgents() (the self-updater's wait) none. They
+ * read what Go last said (server-go g144_herdrstate.go), asked every few
+ * seconds and again when a read finds it old. null stops asking.
+ */
+export function setGoHerdrState(ask: (() => Promise<unknown>) | null): void {
+    if (goHerdrTimer) clearInterval(goHerdrTimer);
+    goHerdrTimer = null;
+    goHerdr = ask ? { ask, state: null, at: 0, asking: false } : null;
+    if (!goHerdr) return;
+    refreshGoHerdr();
+    goHerdrTimer = setInterval(refreshGoHerdr, GO_HERDR_STATE_MS);
+    goHerdrTimer.unref?.();
+}
+
+function refreshGoHerdr(): void {
+    const g = goHerdr;
+    if (!g || g.asking) return;
+    g.asking = true;
+    g.ask()
+        .then(v => {
+            const o = v as Partial<GoHerdrState> | null;
+            if (o && typeof o.available === 'boolean' && typeof o.working === 'number') {
+                g.state = { available: o.available, working: o.working };
+                g.at = Date.now();
+            }
+        })
+        .catch(() => {})
+        .finally(() => {
+            g.asking = false;
+        });
+}
+
+/** Go's herdr state, null with herdr here or before Go's first answer. */
+function goHerdrState(): GoHerdrState | null {
+    const g = goHerdr;
+    if (!g) return null;
+    if (Date.now() - g.at > GO_HERDR_STATE_MS) refreshGoHerdr();
+    return g.state;
 }
 
 /**

@@ -2,6 +2,8 @@ package server
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -42,6 +44,17 @@ func g143Obj(t *testing.T, s string) *jsonx.Object {
 	return v.(*jsonx.Object)
 }
 
+// g144State is what serveHerdrState answers Node.
+func g144State(t *testing.T, s *Server) string {
+	t.Helper()
+	w := httptest.NewRecorder()
+	s.serveHerdrState(w, httptest.NewRequest(http.MethodPost, herdrStatePath, strings.NewReader("{}")))
+	if w.Code != 200 || w.Header().Get("Content-Type") != "application/json" {
+		t.Fatal(w.Code, w.Header())
+	}
+	return w.Body.String()
+}
+
 // G143: with herdr on Go, the personal agent asks Go whether herdr is
 // available and which chats it follows; Node's service is not running.
 func TestG143HerdrReads(t *testing.T) {
@@ -78,6 +91,10 @@ func TestG143HerdrReads(t *testing.T) {
 	}
 	if c, err := h.HerdrChats(ctx); err != nil || jsonx.MarshalString(c) != `["node"]` {
 		t.Fatal(c, err)
+	}
+
+	if got := g144State(t, s); got != `{"available":false,"working":0}` {
+		t.Fatal(got)
 	}
 
 	// Herdr on Go, not running yet.
@@ -147,6 +164,10 @@ func TestG143HerdrReads(t *testing.T) {
 	if !h.HerdrAvailable(ctx) {
 		t.Fatal("online, not available")
 	}
+	// G144: what Node's readers are told.
+	if got := g144State(t, s); got != `{"available":true,"working":1}` {
+		t.Fatal(got)
+	}
 	// Settings → General → Use Herdr off.
 	setting := func(v string) {
 		mustExec(t, db, `INSERT OR REPLACE INTO app_settings (id, settings_data) VALUES ('default', ?)`, v)
@@ -155,8 +176,8 @@ func TestG143HerdrReads(t *testing.T) {
 	if h.HerdrAvailable(ctx) {
 		t.Fatal("available with Use Herdr off")
 	}
-	if a, _ := s.herdrGoAvailable(ctx); a {
-		t.Fatal("available with Use Herdr off")
+	if got := g144State(t, s); got != `{"available":false,"working":1}` {
+		t.Fatal(got)
 	}
 	// Settings → Coding Agent set to Built-in: herdr is there, but coding
 	// is done here (and the herdr skill is not offered).
@@ -216,8 +237,10 @@ func TestG143HerdrReadsNodeSource(t *testing.T) {
 		}
 	}
 	for file, wants := range map[string][]string{
-		"personal/policy.ts":      {"return !herdrSkillOff() && !builtinCoderChosen() && herdrAnswers();"},
-		"server.ts":               {"codingGoesToHerdr(\n                    herdrAvailable,\n                    () => skillsManager.isTurnedOff('herdr'),\n                    () => builtinCoderChosen(this.coderAgentSelection())"},
+		"personal/policy.ts": {"return !herdrSkillOff() && !builtinCoderChosen() && herdrAnswers();"},
+		"server.ts": {"codingGoesToHerdr(\n                    herdrAvailable,\n                    () => skillsManager.isTurnedOff('herdr'),\n                    () => builtinCoderChosen(this.coderAgentSelection())",
+			"process.env.ALMA_GO_HERDR === '1' && GO_PLUGIN_SET_URL ? () => goBridgePost(GO_PLUGIN_SET_URL, '" + herdrStatePath + "', {}) : null"},
+		"herdr/index.ts":          {"if (!service) return goHerdrState()?.available ?? false;", "if (!service) return goHerdrState()?.working ?? 0;"},
 		"skills/skillsManager.ts": {"return !!skill && !skill.enabled;", "return Array.from(this.skills.values()).find(s => s.name.toLowerCase() === normalizedName);"},
 	} {
 		src, err := os.ReadFile(filepath.Join("..", "..", "..", "electron", file))

@@ -134,6 +134,7 @@ import {
     herdrAvailable,
     herdrWorkingAgents,
     registerHerdrRoutes,
+    setGoHerdrState,
     syncAgentSkills,
     type HerdrAgentAlert,
 } from './herdr';
@@ -3563,6 +3564,11 @@ setPluginRegistryListener(reportPluginLiveness);
 // third to half of them (electron/herdr/client.ts setHerdrCallRelay).
 setHerdrCallRelay(GO_BRIDGE_SECRET && process.env.ALMA_GO_HERDR_CALL_URL ? { url: process.env.ALMA_GO_HERDR_CALL_URL, secret: GO_BRIDGE_SECRET } : null);
 delete process.env.ALMA_GO_HERDR_CALL_URL;
+// G144: with herdr on Go (ALMA_GO_HERDR=1) no service runs here; the readers
+// that answer at once read Go's state (electron/herdr/index.ts setGoHerdrState).
+setGoHerdrState(
+    process.env.ALMA_GO_HERDR === '1' && GO_PLUGIN_SET_URL ? () => goBridgePost(GO_PLUGIN_SET_URL, '/__alma_go/herdr-state', {}) : null
+);
 // go-bridge(sync-broadcast) G8: the Go server serves /ws/settings and
 // /ws/providers itself, with no upstream to this process, when it says so;
 // every frame this process broadcasts on them goes to Go, which sends the

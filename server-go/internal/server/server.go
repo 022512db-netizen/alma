@@ -2463,6 +2463,10 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		herdrsock.Serve(w, r)
 		return
 	}
+	if r.Method == http.MethodPost && r.URL.Path == herdrStatePath && s.fromNode(r) {
+		s.serveHerdrState(w, r) // G144
+		return
+	}
 	if s.MCP != nil && r.Method == http.MethodPost && r.URL.Path == mcpclient.BridgePath && s.fromNode(r) {
 		s.MCP.ServeBridge(w, r)
 		return

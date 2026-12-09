@@ -23998,3 +23998,20 @@ Next: Node's synchronous readers with herdr on Go (the herdr and board
 offer gates, herdrWorkingAgents for the self-updater, boardHerdrHost with
 mainThread), from a state Go keeps Node told of; saving attachments in Go;
 the windows and Chrome hooks; then the gate defaults on.
+
+## G144: herdr's state for Node's synchronous readers, with herdr on Go (server)
+
+With ALMA_GO_HERDR=1 Node runs no herdr service, so its readers that
+answer at once said herdr was off and no agent was at work: the herdr and
+board skills were never offered (server.ts offer gates), and the
+self-updater did not wait for agents at work (herdrWorkingAgents). Go
+answers `POST /__alma_go/herdr-state` (behind the bridge secret) with
+{available, working}: herdrGoAvailable, and the panes of the current
+snapshot whose agent_status is working. Node asks every 5s
+(setGoHerdrState in electron/herdr/index.ts, an unref'd timer, one ask at
+a time) and again when a read finds its copy older than that; an answer
+that isn't the state, or a failed ask, keeps the last one. Before Go's
+first answer the readers say off and none, as before.
+Next: boardHerdrHost with herdr on Go (its async methods through the Go
+runtime); saving attachments in Go; the windows and Chrome hooks; then
+the gate defaults on.
