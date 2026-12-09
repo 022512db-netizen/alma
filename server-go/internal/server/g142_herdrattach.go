@@ -3,18 +3,20 @@ package server
 // G142: a herdr task started from a conversation carries the paths of the
 // files the user sent in that turn (options.turnAttachments, server.ts
 // recordTurnAttachments). Every turn records them in its messages' metadata
-// before it generates, so Go answers from there; a file not yet saved (or a
-// message Go does not read as Node would) is saved by Node.
+// before it generates, so Go answers from there. A file not yet saved is
+// saved here (G146) when Go reads it as Node would, else by Node.
 
 import (
 	"context"
 	"database/sql"
 	"errors"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/yetone/alma/server-go/internal/attachments"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/threadshttp"
 )
@@ -36,8 +38,8 @@ func (s *Server) herdrTurnAttachments(thread string, message *string) (any, erro
 	return s.Bridge.TurnAttachments(ctx, thread, message)
 }
 
-// herdrTurnAttachmentsGo answers when every file of the turn is already
-// saved (stored paths that all exist); ok is false for Node's.
+// herdrTurnAttachmentsGo is recordTurnAttachments where Go reads every
+// message and file of the turn as Node would; ok is false for Node's.
 func (s *Server) herdrTurnAttachmentsGo(ctx context.Context, thread string, message *string) ([]any, bool) {
 	db := s.DB()
 	if db == nil {
@@ -68,33 +70,105 @@ func (s *Server) herdrTurnAttachmentsGo(ctx context.Context, thread string, mess
 	if !ok {
 		return nil, false
 	}
+	type toSave struct {
+		id    string
+		files []*attachments.TurnFile
+	}
+	var plan []toSave
+	var order []any // a stored list, or a plan's index (int)
 	for _, row := range turn {
 		parts, ok := turnFileParts(row.Val("message"))
 		if !ok {
 			return nil, false
 		}
-		if parts == 0 {
+		if len(parts) == 0 {
 			continue
 		}
 		var stored []any
 		if meta, isObj := jsonx.AsObject(row.Val("metadata")); isObj {
 			stored = storedTurnAttachments(meta.Val("attachments"))
 		}
-		if len(stored) < parts {
-			return nil, false // to be saved
-		}
+		saved := len(stored) >= len(parts)
 		for _, a := range stored {
+			if !saved {
+				break
+			}
 			p := a.(*jsonx.Object).Val("path").(string)
 			if !filepath.IsAbs(p) {
 				return nil, false // existsSync reads it from Node's cwd
 			}
 			if _, err := os.Stat(p); err != nil {
-				return nil, false
+				saved = false
 			}
 		}
-		all = append(all, stored...)
+		if saved {
+			order = append(order, stored)
+			continue
+		}
+		// G146: to be saved, here when Go reads every part as Node would.
+		id, _ := row.Val("id").(string)
+		files, ok := s.turnFilesToSave(id, parts)
+		if !ok {
+			return nil, false
+		}
+		order = append(order, len(plan))
+		plan = append(plan, toSave{id, files})
+	}
+	for _, o := range order {
+		stored, isStored := o.([]any)
+		if isStored {
+			all = append(all, stored...)
+			continue
+		}
+		p := plan[o.(int)]
+		saved := []any{}
+		for _, f := range p.files {
+			if err := f.Write(); err != nil {
+				log.Printf("[attachments] failed to save %s: %v", f.Path, err)
+				continue
+			}
+			saved = append(saved, f.Desc)
+		}
+		if len(saved) > 0 {
+			patch := jsonx.NewObject()
+			patch.Set("attachments", saved)
+			if _, err := s.trash.UpdateMessageMetadataQuiet(ctx, p.id, patch); err != nil {
+				return nil, false // Node writes it (and finds the files saved)
+			}
+		}
+		all = append(all, saved...)
 	}
 	return all, true
+}
+
+// turnFilesToSave is recordTurnAttachments' saving of a message's parts
+// (bytesOf, then saveAttachment) up to the writes; ok is false for Node's.
+func (s *Server) turnFilesToSave(id string, parts []turnPart) ([]*attachments.TurnFile, bool) {
+	if s.trash == nil || s.cfg.DataDir == "" {
+		return nil, false
+	}
+	root := filepath.Join(s.cfg.DataDir, "attachments")
+	var out []*attachments.TurnFile
+	for _, p := range parts {
+		b, ok := attachments.TurnFileBytes(s.cfg.DataDir, p.url)
+		if !ok {
+			return nil, false
+		}
+		if len(b) == 0 {
+			name := p.filename
+			if name == "" {
+				name = p.url
+			}
+			log.Printf("[attachments] no bytes for %.200s in %s", name, id)
+			continue
+		}
+		f, ok := attachments.PrepareTurnFile(root, b, p.filename, p.mediaType)
+		if !ok {
+			return nil, false
+		}
+		out = append(out, f)
+	}
+	return out, true
 }
 
 // turnUserRows is turnUserMessages(rows, messageId): the user messages after
@@ -146,23 +220,27 @@ func turnRole(m *jsonx.Object) string {
 	return ""
 }
 
-// turnFileParts counts filePartsOf(message): parts of type "file" with a
+// turnPart is a FilePartRef ("" for a mediaType or filename that is not
+// a string; every use reads the empty string as none).
+type turnPart struct{ url, mediaType, filename string }
+
+// turnFileParts is filePartsOf(message): parts of type "file" with a
 // non-empty string url. ok is false for parts Node iterates its own way
 // (a string) or throws on.
-func turnFileParts(message any) (int, bool) {
+func turnFileParts(message any) ([]turnPart, bool) {
 	msg, ok := jsonx.AsObject(message)
 	if !ok {
-		return 0, message == nil // message?.parts: a null message has none
+		return nil, message == nil // message?.parts: a null message has none
 	}
 	parts := msg.Val("parts")
 	if parts == nil {
-		return 0, true
+		return nil, true
 	}
 	list, ok := parts.([]any)
 	if !ok {
-		return 0, false
+		return nil, false
 	}
-	n := 0
+	var out []turnPart
 	for _, p := range list {
 		po, ok := jsonx.AsObject(p)
 		if !ok {
@@ -172,10 +250,12 @@ func turnFileParts(message any) (int, bool) {
 			continue
 		}
 		if u, ok := po.Val("url").(string); ok && u != "" {
-			n++
+			mt, _ := po.Val("mediaType").(string)
+			fn, _ := po.Val("filename").(string)
+			out = append(out, turnPart{u, mt, fn})
 		}
 	}
-	return n, true
+	return out, true
 }
 
 // storedTurnAttachments is storedAttachments(value): the entries with a

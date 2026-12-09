@@ -24045,3 +24045,34 @@ could neither start nor follow a chat. Now:
 
 Next: saving attachments in Go; the windows and Chrome hooks; then the
 gate defaults on; later board/swarm/lead themselves in Go.
+
+## G146: saving a turn's attachments in Go (attachments, server)
+
+A task handed to herdr names the paths of the files the user sent
+(recordTurnAttachments, electron/services/turnAttachments.ts). G142 read
+the ones already saved; a file not yet saved still took Node. Now Go saves
+it too, where it reads every part of every row to save as Node would:
+
+- attachments.TurnFileBytes is server.ts fileUrlBytes: data: URLs
+  (canonical base64, or URI-decoded text; a body decodeURIComponent throws
+  on is no bytes), plain file:///absolute paths (not on Windows), and
+  inlineLocalFileUrl's gallery-cache fast path when the file is there.
+  A loopback fetch, odd escapes or a name path.join would walk are Node's.
+- PrepareTurnFile is saveAttachment: attachments/<sha256[:16]>/<name>,
+  safeAttachmentFilename ported (a cut surrogate pair is Node's), and
+  image-size 1.1.1's PNG (incl. CgBI), JPEG (EXIF orientation 5-8 turns
+  it) and GIF sizes; any other image type is Node's. Write keeps a file
+  of the same size.
+- herdrTurnAttachmentsGo plans every row first, then writes the files and
+  the metadata quietly (UpdateMessageMetadataQuiet, as Node's
+  updateMessageMetadata: spread merge, no broadcast). A failed metadata
+  write goes back to Node, which saves into the same files.
+- Tests: TestG146ImageSizeJS / TestG146SafeAttachmentName (fixtures
+  computed by Node's image-size and attachmentFiles.ts),
+  TestG146TurnFileBytes, TestG146PrepareTurnFile,
+  TestG146TurnAttachmentsSaved (server: saved, reused, re-saved as Node
+  does after a skipped part, WebP and remote URLs to Node),
+  TestG146TurnAttachmentsNodeSource.
+
+Next: the windows and Chrome hooks; then the gate defaults on; later
+board/swarm/lead themselves in Go.
