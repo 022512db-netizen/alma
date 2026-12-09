@@ -1212,6 +1212,8 @@
 "Connection route" = "连接线路";
 "Automatic" = "自动";
 "Skip Tailscale" = "不走 Tailscale";
+"Tailscale only" = "只走 Tailscale";
+"Tailscale only: the Mac didn't answer on its Tailscale address. Check that Tailscale is on, on the phone and on the Mac." = "只走 Tailscale：Mac 的 Tailscale 地址没有应答。请确认手机和 Mac 上的 Tailscale 都已打开。";
 "Relay only" = "仅中继";
 "Send to" = "发送到";
 

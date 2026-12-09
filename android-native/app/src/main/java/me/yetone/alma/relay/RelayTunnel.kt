@@ -349,6 +349,8 @@ class RelayTunnel(private val origin: URI, private val code: String) {
 
         const val ROUTE_SWITCH_WINDOW = 8_000L
         const val ROUTE_SWITCH_REASON = "Switching connection route"
+        /** Why a "Tailscale only" connect found no road. */
+        const val TAILNET_ONLY_FAILURE = "Tailscale only: the Mac didn't answer on its Tailscale address. Check that Tailscale is on, on the phone and on the Mac."
         /** Max time a retired link stays alive to finish draining in-flight HTTP calls on route switch. */
         const val RETIRED_DRAIN_TIMEOUT = 30_000L
         /** Request bodies strictly larger than this stream as `hbody` chunks when `sb: 1` is negotiated. */
@@ -489,7 +491,15 @@ class RelayTunnel(private val origin: URI, private val code: String) {
         val started = now()
         val net = network.current(300)
         val plan = directPlan(net)
+        // "Tailscale only": the relay is never dialed, so a tailnet that
+        // doesn't answer ends the connect with that reason.
+        val useRelay = RoutePreference.current.allowsRelay
         Log.relay.info("tunnel dialing (epoch $myEpoch) on ${net ?: "no network"}: ${plan.note}")
+        if (!useRelay && plan.direct == null) {
+            Log.relay.info("connect (epoch $myEpoch): no road — ${plan.note}")
+            if (epoch != myEpoch) throw RelayError.Closed("Client disconnected")
+            throw relayFailed(RelayDialFailure.Down(TAILNET_ONLY_FAILURE))
+        }
 
         // The relay and the direct road are dialed at once and the first
         // link to finish its handshake is used; the other dial is cancelled.
@@ -498,7 +508,7 @@ class RelayTunnel(private val origin: URI, private val code: String) {
         // relay was the road that would answer.)
         // No direct dial in the race: the first time the relay fails, the
         // direct road is tried after all ([RelayFallback]).
-        val fallback = if (plan.direct == null) fallbackPlan(net) else null
+        val fallback = if (plan.direct == null && useRelay) fallbackPlan(net) else null
         val relayDown = CompletableDeferred<Unit>()
         val log = mutableListOf<String>()
         val results = Channel<RaceResult>(3)
@@ -512,7 +522,7 @@ class RelayTunnel(private val origin: URI, private val code: String) {
                 relayDown.await()
                 results.send(RaceResult.Fallback(dialFallback(myEpoch, net, fallback)))
             }
-            jobs += launch {
+            if (useRelay) jobs += launch {
                 results.send(
                     try {
                         RaceResult.Relay(dialRelay(myEpoch) { relayDown.complete(Unit) }, null)
@@ -568,7 +578,7 @@ class RelayTunnel(private val origin: URI, private val code: String) {
         if (l == null) {
             Log.relay.info("connect (epoch $myEpoch): no road after ${now() - started}ms — ${log.joinToString(", ")}")
             if (epoch != myEpoch) throw RelayError.Closed("Client disconnected")
-            throw relayFailed(relayFailure)
+            throw relayFailed(relayFailure ?: if (!useRelay) RelayDialFailure.Down(TAILNET_ONLY_FAILURE) else null)
         }
         if (epoch != myEpoch) {
             l.ws.cancel()
@@ -597,6 +607,15 @@ class RelayTunnel(private val origin: URI, private val code: String) {
      *  for the Mac once the relay is ready. */
     private fun directPlan(net: NetworkSnapshot?): DirectPlan {
         if (!RoutePreference.current.allowsDirect) return DirectPlan(null, "relay only (set in Settings)")
+        if (RoutePreference.current == RoutePreference.TailnetOnly) {
+            // Any network may reach the tailnet through Tailscale's VPN, and
+            // there is no relay to prefer or remember.
+            val candidates = directCandidates()
+                ?: return DirectPlan(null, "Tailscale only (set in Settings), but the Mac's Tailscale addresses aren't known yet")
+            if (net == null || net == NetworkSnapshot.offline) return DirectPlan(null, "Tailscale only (set in Settings), offline")
+            if (net.vpn == null) return DirectPlan(null, "Tailscale only (set in Settings), but no VPN is on (is Tailscale connected?)")
+            return DirectPlan(DirectPlan.Dial(candidates, null), "Tailscale only (set in Settings): ${candidates.tailnet.joinToString(", ")}:${candidates.port}")
+        }
         val candidates = directCandidates() ?: return DirectPlan(null, "relay (no LAN addresses from the Mac yet; direct is checked once ready)")
         if (net == null || !net.local) return DirectPlan(null, "relay (not on Wi-Fi/Ethernet or a VPN${if (candidates.publicHosts.isEmpty()) "" else "; the public road ${candidates.publicHosts.joinToString(", ")} is checked once ready"})")
         lanFailures[net.key]?.let { failed ->
@@ -623,7 +642,9 @@ class RelayTunnel(private val origin: URI, private val code: String) {
      *  (its public addresses stay: they are not Tailscale's). */
     private fun directCandidates(): LanCandidates? {
         val c = LanCandidateStore.load(code) ?: return null
-        return if (RoutePreference.current.allowsTailnet) c else c.withoutTailnet()
+        val pref = RoutePreference.current
+        if (pref == RoutePreference.TailnetOnly) return c.tailnetAlone()
+        return if (pref.allowsTailnet) c else c.withoutTailnet()
     }
 
     /** Why the relay dial gave up, settled by [connect] once the direct
@@ -742,7 +763,7 @@ class RelayTunnel(private val origin: URI, private val code: String) {
         return try {
             val l = dial(url, TunnelRoute.Direct, handshakeTimeout(net, reach.tailnet), net.copy(network = reach.network)).also { it.tailnet = reach.tailnet; it.reach = reach }
             lanFailures.remove(net.key)
-            if (reach.tailnet && !RouteChoice.preferTailnet(l.rttMs, relayRtt(net))) {
+            if (reach.tailnet && RoutePreference.current.allowsRelay && !RouteChoice.preferTailnet(l.rttMs, relayRtt(net))) {
                 Log.relay.info("route: relay (${candidates.roadLabel(host)} $host answers in ${l.rttMs}ms, the relay in ${relayRtt(net)}ms)")
                 tailnetSlow[net.key] = now()
                 l.ws.cancel()
@@ -811,6 +832,8 @@ class RelayTunnel(private val origin: URI, private val code: String) {
      *  off in Settings, slower than the relay a moment ago, or benched after
      *  failing ([TailnetBench]). */
     private fun tailnetLeftOut(net: NetworkSnapshot): Boolean {
+        // "Tailscale only" has no other road to leave it out for.
+        if (RoutePreference.current == RoutePreference.TailnetOnly) return false
         if (tailnetBench[net.key]?.benched(now()) == true) return true
         return tailnetSlow[net.key]?.let { now() - it < TAILNET_SLOW_MEMORY } ?: false
     }
@@ -1521,7 +1544,7 @@ class RelayTunnel(private val origin: URI, private val code: String) {
     /** Dial the relay beside the tailnet link and take it if it is clearly
      *  faster ([RouteChoice.relayClearlyFaster]); otherwise drop it. */
     private suspend fun tryRelay() {
-        if (state != TunnelState.Ready || route != TunnelRoute.Direct || !onTailnet || tryingDirect) return
+        if (state != TunnelState.Ready || route != TunnelRoute.Direct || !onTailnet || tryingDirect || !RoutePreference.current.allowsRelay) return
         val net = network.current ?: return
         val url = relayURL ?: return
         val directRtt = directRtts.minOrNull() ?: return
@@ -1589,13 +1612,18 @@ class RelayTunnel(private val origin: URI, private val code: String) {
         if (state != TunnelState.Ready || shutDown) return
         when (route) {
             TunnelRoute.Direct -> {
-                if (pref.allowsDirect && (!onTailscale || pref.allowsTailnet)) return
+                if (pref.allowsDirect && (!onTailscale || pref.allowsTailnet) && (onTailscale || pref != RoutePreference.TailnetOnly)) return
                 Log.relay.info("route: leaving direct (turned off in Settings); redialing")
                 routeSwitch.mark(ROUTE_SWITCH_WINDOW)
                 teardown(ROUTE_SWITCH_REASON, LinkDropCause.RouteSwitch, "direct turned off in Settings")
                 scope.launch { runCatching { connect() } }
             }
-            TunnelRoute.Relay -> tryDirect("setting")
+            TunnelRoute.Relay -> if (pref.allowsRelay) tryDirect("setting") else {
+                Log.relay.info("route: leaving the relay (Tailscale only in Settings); redialing")
+                routeSwitch.mark(ROUTE_SWITCH_WINDOW)
+                teardown(ROUTE_SWITCH_REASON, LinkDropCause.RouteSwitch, "relay turned off in Settings")
+                scope.launch { runCatching { connect() } }
+            }
             null -> Unit
         }
     }

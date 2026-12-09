@@ -429,11 +429,19 @@ actor RelayTunnel {
         let started = ContinuousClock.now
         let net = await network.current(waitingUpTo: .milliseconds(300))
         let plan = directPlan(net)
+        // "Tailscale only": the relay is never dialed, so a tailnet that
+        // doesn't answer ends the connect with that reason.
+        let useRelay = RoutePreference.current.allowsRelay
         Log.relay.info("tunnel dialing (epoch \(myEpoch)) on \(net?.description ?? "no network"): \(plan.note)")
+        if !useRelay, plan.direct == nil {
+            Log.relay.info("connect (epoch \(myEpoch)): no road — \(plan.note)")
+            guard epoch == myEpoch else { throw RelayError.closed("Client disconnected") }
+            throw relayFailed(RelayDialFailure.down(Self.tailnetOnlyFailure))
+        }
 
         // No direct dial in the race: the first time the relay fails, the
         // direct road is tried after all (see `DirectProbePlan.afterRelayFailure`).
-        let fallback: DirectProbePlan? = plan.direct == nil ? fallbackPlan(net) : nil
+        let fallback: DirectProbePlan? = plan.direct == nil && useRelay ? fallbackPlan(net) : nil
         let (relayFailures, relayFailureSignal) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
         var log: [String] = []
         let winner: Link
@@ -449,9 +457,13 @@ actor RelayTunnel {
                         return .fallback(await self.dialFallback(epoch: myEpoch, net: net, plan: fallback))
                     }
                 }
-                group.addTask {
-                    defer { relayFailureSignal.finish() }
-                    do { return .relay(.success(try await self.dialRelay(epoch: myEpoch, onFailure: { relayFailureSignal.yield() }))) } catch { return .relay(.failure(error)) }
+                if useRelay {
+                    group.addTask {
+                        defer { relayFailureSignal.finish() }
+                        do { return .relay(.success(try await self.dialRelay(epoch: myEpoch, onFailure: { relayFailureSignal.yield() }))) } catch { return .relay(.failure(error)) }
+                    }
+                } else {
+                    relayFailureSignal.finish()
                 }
                 var directOpen = plan.direct != nil || fallback != nil
                 var relayFailure: Error?
@@ -466,6 +478,7 @@ actor RelayTunnel {
                         log.append("direct failed in \(took.ms)")
                         directOpen = false
                         if let relayFailure { throw relayFailure }
+                        if !useRelay { throw RelayDialFailure.down(Self.tailnetOnlyFailure) }
                     case .fallback(let link?):
                         log.append("direct fallback \(link.host ?? "?") ok in \(took.ms)")
                         won = link
@@ -536,8 +549,14 @@ actor RelayTunnel {
     /// (its public addresses stay: they are not Tailscale's).
     private func directCandidates() -> LanCandidates? {
         guard let c = LanCandidateStore.load(code: code) else { return nil }
-        return RoutePreference.current.allowsTailnet ? c : c.withoutTailnet()
+        switch RoutePreference.current {
+        case .tailnetOnly: return c.tailnetAlone
+        case let pref: return pref.allowsTailnet ? c : c.withoutTailnet()
+        }
     }
+
+    /// Why a "Tailscale only" connect found no road.
+    static let tailnetOnlyFailure = String(localized: "Tailscale only: the Mac didn't answer on its Tailscale address. Check that Tailscale is on, on the phone and on the Mac.")
 
     private static func relayIsDown(_ error: Error) -> Bool {
         if case .down? = error as? RelayDialFailure { return true }
@@ -553,6 +572,16 @@ actor RelayTunnel {
 
     private func directPlan(_ net: NetworkSnapshot?) -> DirectPlan {
         guard RoutePreference.current.allowsDirect else { return DirectPlan(direct: nil, note: "relay only (set in Settings)") }
+        if RoutePreference.current == .tailnetOnly {
+            // Every network may reach the tailnet (a split-tunnel Tailscale
+            // rides cellular), and there is no relay to prefer or remember.
+            guard let candidates = directCandidates() else {
+                return DirectPlan(direct: nil, note: "Tailscale only (set in Settings), but the Mac's Tailscale addresses aren't known yet")
+            }
+            guard let net, net.online else { return DirectPlan(direct: nil, note: "Tailscale only (set in Settings), offline") }
+            let remembered = RouteMemory.last(code: code, network: net.key)?.host.flatMap { h in candidates.tailnet.contains(h) ? h : nil }
+            return DirectPlan(direct: .init(candidates: candidates, remembered: remembered), note: "Tailscale only (set in Settings): \(remembered ?? candidates.tailnet.joined(separator: ", ")):\(candidates.port)")
+        }
         guard let candidates = directCandidates() else { return DirectPlan(direct: nil, note: "relay (the Mac's addresses aren't known yet)") }
         guard let net, net.local else {
             return DirectPlan(direct: nil, note: "relay (not on Wi-Fi/Ethernet or a VPN\(candidates.remote.isEmpty ? "" : "; the internet road (\(candidates.remote.joined(separator: ", "))) is checked once ready"))")
@@ -672,7 +701,7 @@ actor RelayTunnel {
             reach = LanReach(host: host, tailnet: candidates.remote.contains(host))
             if reach.tailnet, tailnetLeftOut(net) { return nil }
         } else {
-            guard let found = await LanProbe.reach(candidates, timeout: Self.probeTimeout(net), overCellular: net.tunnelOnly, lanOnly: tailnetLeftOut(net)) else {
+            guard let found = await LanProbe.reach(candidates, timeout: Self.probeTimeout(net), overCellular: net.tunnelOnly || net.tailnetOnly, lanOnly: tailnetLeftOut(net)) else {
                 guard !Task.isCancelled else { return nil }
                 let suspended = AppPresence.wasBackgrounded(since: dialPresence)
                 Log.relay.info("route: Mac not reachable on the LAN (\(candidates.allHosts.joined(separator: ", ")):\(candidates.port)), probed in \((ContinuousClock.now - started).ms)\(suspended ? " (suspended)" : "")")
@@ -685,11 +714,11 @@ actor RelayTunnel {
             let host = reach.host
             guard epoch == myEpoch, !Task.isCancelled, let url = candidates.url(host: host) else { return nil }
             do {
-                var link = try await dial(url, route: .direct, timeout: Self.handshakeTimeout(net, tailnet: reach.tailnet), overCellular: net.tunnelOnly)
+                var link = try await dial(url, route: .direct, timeout: Self.handshakeTimeout(net, tailnet: reach.tailnet), overCellular: net.tunnelOnly || net.tailnetOnly)
                 link.tailnet = reach.tailnet
                 link.host = host
                 lanFailures[net.key] = nil
-                if reach.tailnet, !RouteChoice.preferTailnet(tailnetRTT: link.rtt, relayRTT: relayRTT(net)) {
+                if reach.tailnet, RoutePreference.current.allowsRelay, !RouteChoice.preferTailnet(tailnetRTT: link.rtt, relayRTT: relayRTT(net)) {
                     Log.relay.info("route: relay (\(candidates.roadLabel(host)) \(host) answers in \(link.rtt), the relay in \(self.relayRTT(net).map(String.init(describing:)) ?? "?"))")
                     tailnetSlow[net.key] = .now
                     link.cancel()
@@ -703,7 +732,7 @@ actor RelayTunnel {
                 Log.relay.info("route: direct handshake with \(host) failed after \((ContinuousClock.now - started).ms)\(suspended ? " (suspended)" : ""): \(Self.describe(error))")
                 if !suspended {
                     if plan.remembered == host { RouteMemory.forget(code: code, network: net.key) }
-                    if let next = await tailnetAfterLanMiss(reach, candidates, net: net, overCellular: net.tunnelOnly, leftOut: tailnetLeftOut(net)),
+                    if let next = await tailnetAfterLanMiss(reach, candidates, net: net, overCellular: net.tunnelOnly || net.tailnetOnly, leftOut: tailnetLeftOut(net)),
                        epoch == myEpoch, !Task.isCancelled {
                         reach = next
                         continue
@@ -785,6 +814,8 @@ actor RelayTunnel {
     /// switch that skips Tailscale drops its addresses from the candidates
     /// instead (`directCandidates`), so the public ones stay.
     private func tailnetLeftOut(_ net: NetworkSnapshot) -> Bool {
+        // "Tailscale only" has no other road to leave it out for.
+        if RoutePreference.current == .tailnetOnly { return false }
         if tailnetBench[net.key]?.benched(now: .now) == true { return true }
         guard let at = tailnetSlow[net.key] else { return false }
         return ContinuousClock.now - at < Self.tailnetSlowMemory
@@ -1585,7 +1616,7 @@ actor RelayTunnel {
     /// Dial the relay beside the tailnet link and take it if it is clearly
     /// faster (`RouteChoice.relayClearlyFaster`); otherwise drop it.
     private func tryRelay() async {
-        guard case .ready = state, route == .direct, onTailnet, !tryingDirect,
+        guard case .ready = state, route == .direct, onTailnet, !tryingDirect, RoutePreference.current.allowsRelay,
               let net = network.current, let url = relayURL, let directRTT = directRTTs.min() else { return }
         tryingDirect = true
         defer { tryingDirect = false }
@@ -1651,12 +1682,19 @@ actor RelayTunnel {
         guard case .ready = state else { return }
         switch route {
         case .direct?:
-            guard !pref.allowsDirect || (onTailscale && !pref.allowsTailnet) else { return }
+            guard !pref.allowsDirect || (onTailscale && !pref.allowsTailnet) || (pref == .tailnetOnly && !onTailscale) else { return }
             Log.relay.info("route: leaving direct (turned off in Settings); redialing")
             routeSwitch.mark(for: Self.routeSwitchWindow)
             teardown(reason: Self.routeSwitchReason, cause: .routeSwitch, detail: "direct turned off in Settings")
             Task { [weak self] in try? await self?.connect() }
         case .relay?:
+            guard pref.allowsRelay else {
+                Log.relay.info("route: leaving the relay (Tailscale only in Settings); redialing")
+                routeSwitch.mark(for: Self.routeSwitchWindow)
+                teardown(reason: Self.routeSwitchReason, cause: .routeSwitch, detail: "relay turned off in Settings")
+                Task { [weak self] in try? await self?.connect() }
+                return
+            }
             await tryDirect(trigger: "setting")
         case nil:
             break

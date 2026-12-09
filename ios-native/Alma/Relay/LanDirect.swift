@@ -31,6 +31,11 @@ enum RoutePreference: String, CaseIterable, Sendable {
     case noTailnet
     /// The relay only.
     case relayOnly
+    /// The Mac's tailnet addresses only: never the LAN, never the relay.
+    /// For a phone that reaches its Mac over Tailscale and wants nothing to
+    /// cross Alma's relay; with the tailnet down the connect fails instead
+    /// of falling back (Discord: wk_apollo).
+    case tailnetOnly
 
     static let defaultsKey = "relay.routePreference"
     static let changed = Notification.Name("alma.routePreferenceChanged")
@@ -40,7 +45,8 @@ enum RoutePreference: String, CaseIterable, Sendable {
     }
 
     var allowsDirect: Bool { self != .relayOnly }
-    var allowsTailnet: Bool { self == .automatic }
+    var allowsTailnet: Bool { self == .automatic || self == .tailnetOnly }
+    var allowsRelay: Bool { self != .tailnetOnly }
 }
 
 /// How long a tailnet road that failed is left out of the direct checks on
@@ -129,6 +135,12 @@ struct LanCandidates: Codable, Sendable, Equatable {
     /// The "Skip Tailscale" setting: the same candidates without the tailnet.
     func withoutTailnet() -> LanCandidates {
         LanCandidates(port: port, hosts: hosts, tailnet: [], publicHosts: publicHosts)
+    }
+
+    /// The "Tailscale only" setting: the tailnet addresses alone, or nil
+    /// when the Mac has reported none.
+    var tailnetAlone: LanCandidates? {
+        tailnet.isEmpty ? nil : LanCandidates(port: port, hosts: [], tailnet: tailnet, publicHosts: [])
     }
 
     /// The internet road alone (no LAN hosts).

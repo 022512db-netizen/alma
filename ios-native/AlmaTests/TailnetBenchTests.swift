@@ -41,5 +41,22 @@ final class TailnetBenchTests: XCTestCase {
         XCTAssertFalse(RoutePreference.noTailnet.allowsTailnet)
         XCTAssertFalse(RoutePreference.relayOnly.allowsDirect)
         XCTAssertFalse(RoutePreference.relayOnly.allowsTailnet)
+        XCTAssertTrue(RoutePreference.relayOnly.allowsRelay)
+        XCTAssertTrue(RoutePreference.automatic.allowsRelay)
+    }
+
+    /// "Tailscale only" dials the Mac's tailnet addresses and nothing else:
+    /// no LAN host, no public address, never the relay (Discord: wk_apollo).
+    func testTailscaleOnlyKeepsTheTailnetAlone() {
+        XCTAssertTrue(RoutePreference.tailnetOnly.allowsDirect)
+        XCTAssertTrue(RoutePreference.tailnetOnly.allowsTailnet)
+        XCTAssertFalse(RoutePreference.tailnetOnly.allowsRelay)
+        let c = LanCandidates(port: 23001, hosts: ["192.168.1.5"], tailnet: ["100.101.1.2", "mac.tail1.ts.net"], publicHosts: ["203.0.113.9"])
+        let alone = c.tailnetAlone
+        XCTAssertEqual(alone?.hosts, [])
+        XCTAssertEqual(alone?.publicHosts, [])
+        XCTAssertEqual(alone?.tailnet, ["100.101.1.2", "mac.tail1.ts.net"])
+        XCTAssertEqual(alone?.port, 23001)
+        XCTAssertNil(LanCandidates(port: 23001, hosts: ["192.168.1.5"]).tailnetAlone)
     }
 }

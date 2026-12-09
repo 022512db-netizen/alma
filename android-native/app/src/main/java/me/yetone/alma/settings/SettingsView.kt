@@ -257,22 +257,7 @@ private fun SettingsRoot(
 
             if (current != null) {
                 // Automatic: the LAN, then Tailscale, then the relay (iOS: Settings → Advanced).
-                IosSection(header = "Connection route") {
-                    var routePref by remember { mutableStateOf(me.yetone.alma.relay.RoutePreference.current) }
-                    Box(Modifier.fillMaxWidth().padding(SettingsGrid.pickerRowPadding)) {
-                        SegmentedPicker(
-                            me.yetone.alma.relay.RoutePreference.entries.toList(), routePref,
-                            {
-                                when (it) {
-                                    me.yetone.alma.relay.RoutePreference.Automatic -> "Automatic"
-                                    me.yetone.alma.relay.RoutePreference.NoTailnet -> "Skip Tailscale"
-                                    me.yetone.alma.relay.RoutePreference.RelayOnly -> "Relay only"
-                                }
-                            },
-                            { routePref = it; me.yetone.alma.relay.RoutePreference.set(it) },
-                        )
-                    }
-                }
+                IosSection { RoutePreferenceRow() }
             }
 
             IosSection(header = "Notifications", footer = notificationsFooter(app)) {
@@ -562,6 +547,39 @@ internal fun LiveTranslateSection() {
                 T("Source and target are the same language, so nothing is translated", IosFont.footnote, Sys.red)
             }
         }
+    }
+}
+
+/** The road to the Mac: a menu row, as on iOS (four choices don't fit a
+ *  segmented control on a phone; "Tailscale only", Discord: wk_apollo). */
+@Composable
+private fun RoutePreferenceRow() {
+    var pref by remember { mutableStateOf(me.yetone.alma.relay.RoutePreference.current) }
+    var open by remember { mutableStateOf(false) }
+    val label = { p: me.yetone.alma.relay.RoutePreference ->
+        when (p) {
+            me.yetone.alma.relay.RoutePreference.Automatic -> "Automatic"
+            me.yetone.alma.relay.RoutePreference.NoTailnet -> "Skip Tailscale"
+            me.yetone.alma.relay.RoutePreference.RelayOnly -> "Relay only"
+            me.yetone.alma.relay.RoutePreference.TailnetOnly -> "Tailscale only"
+        }
+    }
+    Box {
+        IosRow(onClick = { open = true }, separator = false) {
+            T("Connection route", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
+            T(label(pref), IosFont.body, Sys.secondaryLabel, maxLines = 1)
+            Spacer(Modifier.width(SettingsGrid.menuGlyphGapX))
+            Sym("chevron.up.chevron.down", IosFont.footnote, Sys.secondaryLabel)
+        }
+        IosMenu(
+            open, { open = false },
+            me.yetone.alma.relay.RoutePreference.entries.map { p ->
+                MenuItem(label(p), checked = p == pref) { pref = p; me.yetone.alma.relay.RoutePreference.set(p) }
+            },
+            offset = androidx.compose.ui.unit.DpOffset(SettingsGrid.rowMenuOffsetX, SettingsGrid.rowMenuOffsetY),
+            alignment = Alignment.TopEnd,
+            width = SettingsGrid.rowMenuW,
+        )
     }
 }
 

@@ -63,6 +63,10 @@ data class LanCandidates(
     /** The "Skip Tailscale" setting: the same candidates without the tailnet. */
     fun withoutTailnet(): LanCandidates = copy(tailnet = emptyList())
 
+    /** The "Tailscale only" setting: the tailnet addresses alone, or null
+     *  when the Mac has reported none. */
+    fun tailnetAlone(): LanCandidates? = if (tailnet.isEmpty()) null else LanCandidates(port, emptyList(), tailnet, emptyList())
+
     /** The public road alone. */
     fun publicOnly(): LanCandidates = LanCandidates(port, emptyList(), emptyList(), publicHosts)
 

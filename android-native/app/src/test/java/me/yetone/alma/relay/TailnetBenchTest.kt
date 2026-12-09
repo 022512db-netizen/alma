@@ -36,5 +36,18 @@ class TailnetBenchTest {
         assertTrue(RoutePreference.NoTailnet.allowsDirect)
         assertFalse(RoutePreference.NoTailnet.allowsTailnet)
         assertFalse(RoutePreference.RelayOnly.allowsDirect)
+        assertTrue(RoutePreference.RelayOnly.allowsRelay)
+        assertTrue(RoutePreference.Automatic.allowsRelay)
+    }
+
+    /** "Tailscale only" dials the Mac's tailnet addresses and nothing else:
+     *  no LAN host, no public address, never the relay (Discord: wk_apollo). */
+    @Test fun tailscaleOnlyKeepsTheTailnetAlone() {
+        assertTrue(RoutePreference.TailnetOnly.allowsDirect)
+        assertTrue(RoutePreference.TailnetOnly.allowsTailnet)
+        assertFalse(RoutePreference.TailnetOnly.allowsRelay)
+        val c = LanCandidates(23001, listOf("192.168.1.5"), listOf("100.101.1.2", "mac.tail1.ts.net"), listOf("203.0.113.9"))
+        assertEquals(LanCandidates(23001, emptyList(), listOf("100.101.1.2", "mac.tail1.ts.net"), emptyList()), c.tailnetAlone())
+        assertEquals(null, LanCandidates(23001, listOf("192.168.1.5")).tailnetAlone())
     }
 }

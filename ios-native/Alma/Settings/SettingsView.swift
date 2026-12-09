@@ -318,6 +318,7 @@ struct SettingsView: View {
                             Text("Automatic").tag(RoutePreference.automatic)
                             Text("Skip Tailscale").tag(RoutePreference.noTailnet)
                             Text("Relay only").tag(RoutePreference.relayOnly)
+                            Text("Tailscale only").tag(RoutePreference.tailnetOnly)
                         }
                         .onChange(of: routePreference) {
                             NotificationCenter.default.post(name: RoutePreference.changed, object: nil)

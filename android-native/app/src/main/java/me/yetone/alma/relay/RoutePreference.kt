@@ -15,10 +15,15 @@ enum class RoutePreference(val raw: String) {
     /** The LAN, then the relay: the Mac's tailnet addresses are never tried. */
     NoTailnet("noTailnet"),
     /** The relay only. */
-    RelayOnly("relayOnly");
+    RelayOnly("relayOnly"),
+    /** The Mac's tailnet addresses only: never the LAN, never the relay.
+     *  With the tailnet down the connect fails instead of falling back
+     *  (Discord: wk_apollo). Same as iOS. */
+    TailnetOnly("tailnetOnly");
 
     val allowsDirect: Boolean get() = this != RelayOnly
-    val allowsTailnet: Boolean get() = this == Automatic
+    val allowsTailnet: Boolean get() = this == Automatic || this == TailnetOnly
+    val allowsRelay: Boolean get() = this != TailnetOnly
 
     companion object {
         const val KEY = "relay.routePreference"
