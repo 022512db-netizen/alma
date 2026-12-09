@@ -255,7 +255,8 @@ func TestHdsSwitchKeysFromAField(t *testing.T) {
 
 // Herdr only: Alma's sidebar, whose ··· menu holds Settings, never shows,
 // so the herdr side's foot has a Settings button (Discord: edc: "选成 only
-// herdr 之后，首页设置入口消失了"). With Alma on, its own footer has it.
+// herdr 之后，首页设置入口消失了"). With Alma on too: switching to herdr
+// took the button away with Alma's sidebar (Discord: Ray).
 func TestHdsHerdrOnlySettingsButton(t *testing.T) {
 	hdsNoOtherComputer(t)
 	t.Setenv("ALMA_NATIVE_PREFS", t.TempDir()+"/ui-prefs.json")
@@ -287,7 +288,7 @@ func TestHdsHerdrOnlySettingsButton(t *testing.T) {
 	for range 4 {
 		tt.Frame()
 	}
-	if _, ok := tt.Find("Settings"); ok {
-		t.Error("a Settings button on herdr's side with Alma on")
+	if _, ok := tt.Find("Settings"); !ok {
+		t.Error("no Settings button on herdr's side with Alma on")
 	}
 }

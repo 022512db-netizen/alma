@@ -171,10 +171,8 @@ func (a *App) hdsSidebar(c *ui.Context, p *theme.Palette, op float32) {
 			a.hdsSearchField(c, p) // hds_search.go
 			a.hdsNav(c, p, sel)
 		}
-		if !collapsed && !a.hdsAlmaOn() {
+		if !collapsed {
 			a.hdsSettingsFooter(c, p, sel.Reg == nil)
-		} else if !collapsed {
-			a.hdsUpdateFooter(c, p, sel.Reg == nil)
 		}
 		a.sbResizeHandle(c, p)
 	})
@@ -187,28 +185,11 @@ func (a *App) hdsSidebar(c *ui.Context, p *theme.Palette, op float32) {
 	}
 }
 
-// hdsUpdateFooter is the chat sidebar's Update Badge at the foot of the
-// herdr side, so a waiting update is in sight (and a click from the
-// Software Update dialog) without going back to Alma's chats. It takes no
-// room while there is none. spacer pushes it down when nothing above grows.
-func (a *App) hdsUpdateFooter(c *ui.Context, p *theme.Palette, spacer bool) {
-	if show, _ := a.cvUpdateBadge(); !show {
-		return
-	}
-	if spacer {
-		ui.Box(c).Grow(1)
-	}
-	ui.Row(c.Key("hds-update")).Shrink(0).Padding(6.5, 9.7, 6.5, 9.7).AlignItems(ui.Center).
-		Transition(ui.ElementTransition{Duration: hdsEnter, Ease: hdsEaseOut,
-			Enter: &ui.Motion{Opacity: 0, Y: 4, Animation: &hdsEnterAnim}, Exit: &ui.Motion{Opacity: 0, Animation: &hdsLeaveAnim}}).
-		Children(func() { a.cvUpdateBadgeButton(c, p) })
-}
-
-// hdsSettingsFooter is the herdr side's foot with Use set to Herdr only:
-// Alma's sidebar, whose ··· menu holds Settings, never shows then, so
-// Settings had no way in from the window but ⌘, and the menu bar, and
-// no way back to Alma (Discord: edc). A Settings button, with the Update
-// Badge after it while there is one.
+// hdsSettingsFooter is the herdr side's foot: a Settings button, with the
+// Update Badge after it while there is one. Alma's sidebar holds Settings
+// in its ··· menu, out of reach from here: with Use set to Herdr only it
+// never shows (Discord: edc), and with both on, switching to herdr took
+// the button out from under the pointer (Discord: Ray).
 func (a *App) hdsSettingsFooter(c *ui.Context, p *theme.Palette, spacer bool) {
 	if spacer {
 		ui.Box(c).Grow(1)
