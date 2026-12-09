@@ -1607,7 +1607,8 @@
             }
         },
         "channels": {
-            "title": "渠道"
+            "title": "渠道",
+            "showInChatList": "在会话列表中显示频道对话"
         },
         "providers": {
             "title": "提供商",

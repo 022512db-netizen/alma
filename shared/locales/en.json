@@ -1608,7 +1608,8 @@
             }
         },
         "channels": {
-            "title": "Channels"
+            "title": "Channels",
+            "showInChatList": "Show channel chats in the chat list"
         },
         "providers": {
             "title": "Providers",

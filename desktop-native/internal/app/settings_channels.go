@@ -161,6 +161,7 @@ func (a *App) settingsChannels(c *ui.Context, p *theme.Palette) {
 	a.w7ChFrame(st) // w7_reentry.go: a switched-to tab mounts afresh
 	sgStack(c, func() {
 		sgBlock(c, func() { chTabsList(c, p, st) })
+		a.chShowInList(c, p)
 		sgStack(c.Key("ch-"+st.tab), func() {
 			switch st.tab {
 			case "telegram":
@@ -246,6 +247,23 @@ func chIconLabel(c *ui.Context, p *theme.Palette, icon *ui.SVG, size float32, la
 	ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
 		ui.Icon(c, icon).Size(size, size).Shrink(0).TextColor(p.MutedForeground)
 		sLabel(c, p, label)
+	})
+}
+
+// chShowInList is the sidebar's Show External Chats where the channels
+// are set up: a bot's chats (WeChat, Telegram…) stay out of the chat list
+// until it is on, and its only other home was the sidebar's More menu
+// (X: @iamforu_).
+func (a *App) chShowInList(c *ui.Context, p *theme.Palette) {
+	on := a.palExternal()
+	label := i18n.T("settings.channels.showInChatList", "Show channel chats in the chat list")
+	chCard(c.Key("ch-in-list"), p, sgStackY, func() {
+		ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Gap(sgCardListGap).Children(func() {
+			sLabel(c, p, label).Grow(1).MinWidth(0)
+			if sSwitch(c, p, label, on) {
+				a.palSetExternal(!on)
+			}
+		})
 	})
 }
 

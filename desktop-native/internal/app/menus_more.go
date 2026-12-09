@@ -128,11 +128,7 @@ func (a *App) pmScheduleClose(c *ui.Context) {
 // palMoreMenu draws the bubble above anchor (the ··· button).
 func (a *App) palMoreMenu(c *ui.Context, p *theme.Palette, anchor ui.Element) {
 	m := &a.menus
-	if !m.extLoaded {
-		m.extLoaded = true
-		m.external = pmLocalBool("alma-show-external-threads")
-		a.showExternal = m.external
-	}
+	a.palExternal()
 	a.pmwTick(c)
 	if a.pmwHost() != nil {
 		a.pmwMain(c, p, anchor) // macOS: its own window (pmw_popup.go)
@@ -311,9 +307,22 @@ func (a *App) pmContent(c *ui.Context, p *theme.Palette, open, retro bool) {
 
 type pmCogKey struct{}
 
+// palExternal is showExternalThreads, read from localStorage the first
+// time it is asked for.
+func (a *App) palExternal() bool {
+	m := &a.menus
+	if !m.extLoaded {
+		m.extLoaded = true
+		m.external = pmLocalBool("alma-show-external-threads")
+		a.showExternal = m.external
+	}
+	return m.external
+}
+
 // palSetExternal is the 'toggle-external-threads' action: the sidebar's
 // showExternalThreads, kept in localStorage alma-show-external-threads.
 func (a *App) palSetExternal(on bool) {
+	a.menus.extLoaded = true
 	a.menus.external = on
 	a.showExternal = on
 	pmLocalSet("alma-show-external-threads", on)

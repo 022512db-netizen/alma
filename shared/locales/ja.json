@@ -1569,7 +1569,8 @@
             "noAcpProviders": "ACP provider はまだ設定されていません。"
         },
         "channels": {
-            "title": "チャンネル"
+            "title": "チャンネル",
+            "showInChatList": "チャンネルの会話をチャット一覧に表示"
         },
         "providers": {
             "title": "プロバイダー",
