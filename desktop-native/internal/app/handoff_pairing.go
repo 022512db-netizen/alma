@@ -331,7 +331,7 @@ func (k *hoKeychainSealer) aead(create bool) (cipher.AEAD, error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	if k.key == nil {
-		b, err := mygo.Secrets.Get(hoKeySecret)
+		b, err := ksSecrets().Get(hoKeySecret)
 		switch {
 		case err == nil:
 			k.key, _ = base64.StdEncoding.DecodeString(string(b))
@@ -340,7 +340,7 @@ func (k *hoKeychainSealer) aead(create bool) (cipher.AEAD, error) {
 			if _, err := rand.Read(key); err != nil {
 				return nil, err
 			}
-			if err := mygo.Secrets.Set(hoKeySecret, []byte(base64.StdEncoding.EncodeToString(key))); err != nil {
+			if err := ksSecrets().Set(hoKeySecret, []byte(base64.StdEncoding.EncodeToString(key))); err != nil {
 				return nil, err
 			}
 			k.key = key
@@ -369,7 +369,7 @@ func (k *hoKeychainSealer) available() bool {
 		return ok
 	}
 	k.mu.Unlock()
-	_, err := mygo.Secrets.Get(hoKeySecret)
+	_, err := ksSecrets().Get(hoKeySecret)
 	ok := err == nil || errors.Is(err, mygo.ErrSecretNotFound)
 	k.mu.Lock()
 	k.known, k.ok = true, ok
@@ -391,6 +391,9 @@ func (k *hoKeychainSealer) seal(text string) (string, error) {
 
 func (k *hoKeychainSealer) unseal(sealed string) (string, error) {
 	g, err := k.aead(false)
+	if errors.Is(err, mygo.ErrSecretNotFound) {
+		return "", errors.New("the system keyring no longer has the key of the saved computers; pair this computer again")
+	}
 	if err != nil {
 		return "", err
 	}

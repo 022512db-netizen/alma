@@ -95,7 +95,7 @@ func SafeStorageEnv() []string {
 	go func() { cbc <- ssElectronCBCKey(dir) }()
 	ch := make(chan result, 1)
 	go func() {
-		k, err := ssServerKey(mygo.Secrets)
+		k, err := ssServerKey(ksSecrets())
 		ch <- result{k, err}
 	}()
 	deadline := time.NewTimer(ssKeyWait)
