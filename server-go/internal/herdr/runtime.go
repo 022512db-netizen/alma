@@ -138,6 +138,9 @@ type Runtime struct {
 	// moves the old herdr's chats into it.
 	Setup     MigrationSetup
 	Migration *Migration
+	// AgentSetup is the agents being installed with Herdr Core (nil: none;
+	// the server gives it where there is Herdr Core).
+	AgentSetup *AgentSetup
 	// Archive is the archived chats (archived-tabs.json).
 	Archive *HerdrArchive
 

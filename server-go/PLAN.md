@@ -23525,3 +23525,9 @@ Next: NewRuntime from the server with the /ws/herdr socket over JoinEvents.
 
 Next: the archive routes (GET/PUT settings/POST/reopen/DELETE) over the Go
 runtime, then NewRuntime from the server with /ws/herdr over JoinEvents.
+
+## G115: the b88 ops on the Go runtime (herdr)
+
+`Runtime.RuntimeHub(RuntimeHubOptions)` (runtime_hub.go) is herdrB88ForGo with go-b88-bridge.ts on the Go runtime: a `Hub` the Service's Go routes (info, workspaces, live-activity, task, follow, answer, restart-agent, prs, setup, open-url) can take in place of `Bridge.HerdrB88`, answering every op as the bridge does: state/snapshot (JSON text), call over SleepCalls with the RPC error's {rpc, code, message, text}, kick, restarting, watch/unwatch, follower, attachments, activity/activity-off, setup (install && waitOnline, start = EnsureOnline, state = SetupState with the agents), windows, local-panes, local-cwd, chrome-open. A bad op or bad fields is the bridge's 400. The server's own helpers (host name, followerOf, turnAttachments, the screen helper's windows, the Chrome Relay) come in through RuntimeHubOptions; nil is what Node answers without them. Runtime gains an AgentSetup field (nil until the server gives one).
+
+Next: the server builds a Runtime behind a gate (Node's herdr service off) and hands RuntimeHub to herdr.Service; /ws/herdr over JoinEvents; then the archive routes over the runtime.
