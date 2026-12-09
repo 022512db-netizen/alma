@@ -99,6 +99,11 @@ type hubCore struct {
 	tokenMu sync.Mutex
 	token   any // nil: not loaded (authToken === null)
 
+	evMu         sync.Mutex
+	evNext       int
+	ev           map[string][]cdpSub // OnCDPEvent's listeners, oldest first
+	phoneClosers []func(int, string) // OnClosePhones
+
 	refs     refStore // readDom's refs per tab (B71)
 	bundleMu sync.Mutex
 	bundle   string // the Readability bundle, once fetched
@@ -255,8 +260,14 @@ func (h *Hub) message(c *client, data any) {
 		}
 		return // a primitive or an array: no id, no type
 	}
+	var emit func()
 	h.mu.Lock()
-	defer h.mu.Unlock()
+	defer func() {
+		h.mu.Unlock()
+		if emit != nil {
+			emit()
+		}
+	}()
 	if c != h.cur {
 		return
 	}
@@ -293,7 +304,14 @@ func (h *Hub) message(c *client, data any) {
 		}
 		return
 	}
-	// cdp_event: Node's onCDPEvent has no listeners.
+	// cdp_event: to the Go listeners (G198), once the lock is let go.
+	if typ == "cdp_event" {
+		if method, ok := o.Val("method").(string); ok && method != "" {
+			params := field(o, "params")
+			tab, hasTab := o.Val("tabId").(float64)
+			emit = func() { h.emit(method, params, tab, hasTab) }
+		}
+	}
 }
 
 // Request is sendRequest(method, params): the extension's result
@@ -367,6 +385,12 @@ func (h *Hub) ClosePhones(code int, reason string) {
 	h.mu.Unlock()
 	for _, c := range list {
 		c.closeAfterQueued(websocket.StatusCode(code), reason)
+	}
+	h.evMu.Lock()
+	closers := append([]func(int, string){}, h.phoneClosers...)
+	h.evMu.Unlock()
+	for _, fn := range closers {
+		fn(code, reason)
 	}
 }
 

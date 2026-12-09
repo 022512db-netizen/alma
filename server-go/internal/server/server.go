@@ -44,6 +44,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/capturehost"
 	"github.com/yetone/alma/server-go/internal/channels"
 	"github.com/yetone/alma/server-go/internal/chatsend"
+	"github.com/yetone/alma/server-go/internal/chromelive"
 	"github.com/yetone/alma/server-go/internal/chromerelay"
 	"github.com/yetone/alma/server-go/internal/claudesub"
 	"github.com/yetone/alma/server-go/internal/cloudstt"
@@ -248,6 +249,7 @@ type Server struct {
 	loops       *loopTimer          // G50: Go's loop timer while Node is idle (g50_loops.go)
 	Bun        *bun.Sandbox             // the bun executions started through /api/bun/execute (B33)
 	Chrome     *chromerelay.Hub         // the Chrome extension's socket and token (B37); nil while Node owns them
+	ChromeLive *chromelive.Service      // the Remote Browser's /ws/chrome (G198); nil while Node serves it
 	Questions  *userquestion.Dispatcher // the AskUserQuestion cards; nil while Node holds them
 	Approvals  *toolapproval.Dispatcher // the tool approval cards and grants; nil while Node holds them
 	Iab        *iabhost.Hub             // the native app's in-app browser host (B66); nil while Node owns it
@@ -1821,6 +1823,7 @@ func New(cfg Config) *Server {
 		})
 		chromerelay.Register(r, s.Chrome)
 		browserrelay.Register(r, s.Chrome.Config)
+		s.startChromeLive() // G198
 	} else {
 		browserrelay.Register(r, nil)
 	}
@@ -2906,6 +2909,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 				s.Bridge.PhoneSeen()
 			}
 			s.Chrome.ServeHTTP(w, r)
+			return
+		}
+		if s.chromeLiveSocket(w, r) { // G198: the Remote Browser
 			return
 		}
 		// B66: the native app's in-app browser host, and the phone's live

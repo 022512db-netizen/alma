@@ -24858,3 +24858,31 @@ No style, a failure or a timeout is not kept, and the configured
 ttsInstructions is used instead. Still Node's: a tool model Go does not
 build (the whole voice then stays Node's), and a 2000-unit cut through a
 surrogate pair.
+
+## G198
+
+The Remote Browser (/ws/chrome, chrome-live.ts) in Go, as
+internal/chromelive. It sits beside the Chrome Relay socket it drives
+(B37). While Go owned that socket, Node's chromeRelayManager only
+mirrored it and never heard the extension's cdp_event frames. So the
+screencast sent no frames (only the still picture after 1.2 s), and a
+page's navigations showed up only at the 1.5 s poll. The hub now passes
+cdp_event frames to Go listeners (OnCDPEvent, called outside its lock).
+
+The viewer works as Node's does:
+- one screencast per tab and one ADPCM sound capture per tab, each
+  shared by every viewer;
+- the ack window (3 frames / 400 kB, 5 s stall) and the 1.5 MB buffer
+  limit;
+- queued input with scrolls merged, the scroll ledger and the
+  scrolled/extent messages;
+- the strip of remote tabs, the address bar, history, view_size layout
+  and the repaint after input;
+- rtc_start is answered as unavailable.
+
+Other paths now run here too:
+- herdr's chrome-open (herdrChromeOpen) opens the tab;
+- removing a paired phone closes that phone's /ws/chrome sockets
+  (OnClosePhones).
+
+Kill switch: ALMA_NODE_CHROME_LIVE=1 leaves the socket to Node.

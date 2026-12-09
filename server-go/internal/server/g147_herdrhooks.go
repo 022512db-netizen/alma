@@ -33,6 +33,16 @@ func (s *Server) herdrScreenWindows() (any, error) {
 // tabs it opened for a viewer (ok false: the relay is not connected). With
 // the relay's socket on Go, a relay that is not connected is answered here.
 func (s *Server) herdrChromeOpen(url string) (any, bool, error) {
+	if s.ChromeLive != nil { // G198: the tab is kept for Go's /ws/chrome
+		if !s.Chrome.Connected() {
+			return nil, false, nil
+		}
+		tab, err := s.ChromeLive.Open(url)
+		if err != nil {
+			return nil, false, err
+		}
+		return float64(tab), true, nil
+	}
 	if s.Bridge == nil || s.Chrome != nil && !s.Chrome.Connected() {
 		return nil, false, nil
 	}
