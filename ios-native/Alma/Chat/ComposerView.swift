@@ -1079,7 +1079,9 @@ struct ComposerView: View {
         if !wasEditing, voice == nil, files.isEmpty, reply?.cite == nil, Self.flies(t) {
             model.flight.start(text: t, from: wordsOrigin.rect)
         }
+        let sentText = text
         text = ""
+        TextComposition.clearLeftover(sentText) { [text = $text] in text.wrappedValue.isEmpty }
         // Typing undo recorded against the sent text must not outlive it
         // (see AgentComposerField): undone or deleted over once the field is
         // empty, it edits ranges that are gone and aborts in NSTextStorage.
@@ -1867,6 +1869,31 @@ private struct FieldEditingProbe: UIViewRepresentable {
     static func endComposition() {
         guard let input = firstResponder as? UITextInput, input.markedTextRange != nil else { return }
         input.unmarkText()
+    }
+
+    /// The field still showing the words just sent once its text was
+    /// cleared in code: SwiftUI can leave the field drawing the old text
+    /// while its binding is already empty, and then no onChange ever says
+    /// so (Discord: lxcontract). Checked on the field itself, twice, after
+    /// SwiftUI and the keyboard have had their turn, while the binding is
+    /// still empty; only the sent words are cleared, never anything typed
+    /// since or a failed send put back.
+    static func clearLeftover(_ sent: String, while empty: @escaping () -> Bool) {
+        let sent = sent.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !sent.isEmpty else { return }
+        Task { @MainActor in
+            for wait in [50, 350] {
+                try? await Task.sleep(for: .milliseconds(wait))
+                guard empty(), let input = firstResponder as? UITextInput,
+                      let all = input.textRange(from: input.beginningOfDocument, to: input.endOfDocument),
+                      let shown = input.text(in: all),
+                      shown.trimmingCharacters(in: .whitespacesAndNewlines) == sent else { continue }
+                if input.markedTextRange != nil { input.unmarkText() }
+                if let again = input.textRange(from: input.beginningOfDocument, to: input.endOfDocument) {
+                    input.replace(again, withText: "")
+                }
+            }
+        }
     }
 
     /// Forget typing undo once the field's text was replaced in code; run

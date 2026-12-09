@@ -3707,6 +3707,8 @@ private struct AgentComposer: View {
     @State private var takingPhoto = false
     @State private var attachments: [Attachment] = []
     @State private var sending = false
+    /// The words just sent, in case the keyboard types them back.
+    @State private var justSent: SentEcho?
     @State private var error: String?
     /// A quiet word after a send whose link dropped under it: delivered, or
     /// possibly delivered. Never in red, and the field stays empty.
@@ -4054,6 +4056,18 @@ private struct AgentComposer: View {
             draftFocus += 1
         }
         .onChange(of: text) { old, now in
+            // A keyboard that still held the words (Doubao's voice input,
+            // pinyin) commits them back after the send: drop them again.
+            if let sent = justSent {
+                switch sent.judge(now) {
+                case .ignore: break
+                case .drop:
+                    justSent = nil
+                    text = ""
+                    return
+                case .disarm: justSent = nil
+                }
+            }
             AgentComposerDrafts.saveText(pane.id, now, mac: mac)
             if slashClosed, AgentCommand.slashQuery(now) == nil { slashClosed = false }
         }
@@ -4433,6 +4447,7 @@ private struct AgentComposer: View {
     /// A swipe on the field: the message sent before (up) or after (down).
     private func recallHistory(older: Bool) {
         guard let recalled = ComposerHistory.herdr.step(box: pane.id, older: older, text: text), recalled != text else { return }
+        justSent = nil
         text = recalled
         Haptics.selection()
     }
@@ -4456,7 +4471,13 @@ private struct AgentComposer: View {
         if shows, quoted == nil, attached.isEmpty, Self.flies(message) {
             chat?.flight.start(text: message, from: wordsOrigin.rect)
         }
+        // Words an input method still marks (Doubao's voice input, pinyin)
+        // are settled first: cleared while marked, the keyboard committed
+        // them back once the message had gone (Discord: lxcontract).
+        TextComposition.endComposition()
+        justSent = SentEcho(text: typed.trimmingCharacters(in: .whitespacesAndNewlines), at: Date())
         text = ""
+        TextComposition.clearLeftover(typed) { [text = $text] in text.wrappedValue.isEmpty }
         attachments = []
         let shown = shows ? chat?.send(message) : nil
         if let shown { chat?.flight.claim(shown, text: message) }
@@ -4479,6 +4500,7 @@ private struct AgentComposer: View {
                 if let shown { chat?.unsend(shown) }
                 // Whatever was typed since stays; the message comes back
                 // only into an empty field.
+                justSent = nil
                 if text.isEmpty && attachments.isEmpty {
                     text = typed.isEmpty ? message : typed
                     attachments = attached
