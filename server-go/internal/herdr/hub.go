@@ -14,9 +14,12 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"fmt"
 	"io"
+	"log"
 	"regexp"
 	"runtime"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -409,6 +412,20 @@ func (h *HerdrHub) read(b Backend, name string) readResult {
 	return readResult{reason: failure, refused: refused}
 }
 
+// readSafe is read with a panic in it (a snapshot shaped in a way the
+// parsing did not expect) logged and taken as a failed read. It ran in a
+// goroutine with nothing to catch it, so one odd pane took the whole
+// server down, again on every restart (Discord: qbasic44).
+func (h *HerdrHub) readSafe(b Backend, name string) (r readResult) {
+	defer func() {
+		if e := recover(); e != nil {
+			log.Printf("[herdr] reading %s panicked: %v\n%s", name, e, debug.Stack())
+			r = readResult{reason: name + " couldn't be read: " + fmt.Sprint(e)}
+		}
+	}()
+	return h.read(b, name)
+}
+
 func (h *HerdrHub) tilde(p string) string {
 	if h.home != "" && strings.HasPrefix(p, h.home) {
 		return "~" + p[len(h.home):]
@@ -438,10 +455,10 @@ func (h *HerdrHub) refresh() {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			core = h.read(h.core, "herdr-core")
+			core = h.readSafe(h.core, "herdr-core")
 		}()
 	}
-	old = h.read(h.old, "herdr")
+	old = h.readSafe(h.old, "herdr")
 	wg.Wait()
 
 	h.mu.Lock()
