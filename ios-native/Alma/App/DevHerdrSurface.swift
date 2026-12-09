@@ -78,6 +78,16 @@ struct DevHerdrSurface: View {
             // …and on every computer.
             UserDefaults.standard.removeObject(forKey: "agents.computer")
             let env = ProcessInfo.processInfo.environment
+            // ALMA_DEV_SCREEN_TEXT=reset: a pane's screen at the default text
+            // size and layout; =fit|original|reflow: at that layout.
+            if let text = env["ALMA_DEV_SCREEN_TEXT"] {
+                UserDefaults.standard.removeObject(forKey: TerminalTextSize.defaultsKey)
+                if let mode = TerminalWidthMode(rawValue: text) {
+                    UserDefaults.standard.set(mode.rawValue, forKey: "agents.screen.layout")
+                } else {
+                    UserDefaults.standard.removeObject(forKey: "agents.screen.layout")
+                }
+            }
             let backend = FakeHerdrBackend(reachable: env["ALMA_DEV_HERDR_LINK"] != "reconnecting")
             app.useBackendForTesting(backend)
             app.devUseAgents(AgentsModel(backend: backend), snapshot: env["ALMA_DEV_HERDR_LINK"] == "reconnecting" ? DevHerdrFixture.snapshot : nil)

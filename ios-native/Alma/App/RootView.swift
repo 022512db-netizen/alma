@@ -227,6 +227,16 @@ private struct DevTerminalSurface: View {
     private let api = AlmaAPI(backend: DirectBackend(base: URL(string: ProcessInfo.processInfo.environment["ALMA_DEV_TERMINAL_URL"] ?? "http://127.0.0.1:23999")!))
     private let session = TerminalSessionInfo(["id": "dev", "name": "zsh", "cols": 40, "rows": 20])!
 
+    /// ALMA_DEV_SCREEN_TEXT=reset: at the default text size, once a launch
+    /// (the root makes this view again on every change).
+    private static let resetText: Void = {
+        if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN_TEXT"] != nil {
+            UserDefaults.standard.removeObject(forKey: TerminalTextSize.defaultsKey)
+        }
+    }()
+
+    init() { _ = Self.resetText }
+
     var body: some View {
         VStack(spacing: 0) {
             HStack {

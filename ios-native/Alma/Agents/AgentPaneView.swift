@@ -68,6 +68,9 @@ struct AgentPaneView: View {
     /// Why Lead mode couldn't switch: shown here, as the chat (and its
     /// alert) may not be on screen when the terminal is.
     @State private var leadError: String?
+    /// The pane's size in cells, as its screen last read it, for the
+    /// screen's menu in the page's header.
+    @State private var screenPaneSize: AgentScreenMenu.PaneSize?
 
     enum Mode { case chat, screen }
 
@@ -128,7 +131,7 @@ struct AgentPaneView: View {
                         // computer instead, where its sign-ins and its
                         // localhost are, in a sheet to drive it from here.
                         .environment(\.openOnComputer, { openOnComputer($0) })
-                case .screen: AgentScreenView(agents: agents, pane: pane, focusInput: mode == .screen).id(pane.id).transition(.blurReplace)
+                case .screen: AgentScreenView(agents: agents, pane: pane, focusInput: mode == .screen, paneSize: $screenPaneSize).id(pane.id).transition(.blurReplace)
                 }
             }
             .background(Theme.Surface.background.ignoresSafeArea())
@@ -290,10 +293,11 @@ struct AgentPaneView: View {
 
 extension AgentPaneView {
     /// The bar's items as the page's own header (`headerInPage`): back and
-    /// the title capsule, then Find, the view switch and More as round glass.
+    /// the title capsule, then Find (the screen's menu on the screen), the
+    /// view switch and More as round glass.
     private func paneHeader(_ agents: AgentsModel, _ pane: HerdrPane, _ current: Mode) -> some View {
         let toggles = pane.opensInChat || agents.restarts[pane.id]?.running == true
-        let trailing = CGFloat((current == .chat ? 1 : 0) + (toggles ? 1 : 0) + 1)
+        let trailing = CGFloat(1 + (toggles ? 1 : 0) + 1)
         // Back, the gap after it, the gap before the group and the group.
         let room = headerWidth > 0 ? max(120, headerWidth - 44 - 8 - 8 - trailing * 44 - 4) : nil
         return HStack(spacing: 8) {
@@ -306,6 +310,9 @@ extension AgentPaneView {
                         .buttonStyle(.pressable)
                         .accessibilityLabel("Find in Chat")
                         .accessibilityIdentifier("agentFindOpen")
+                } else {
+                    // The bar holding the screen's own menu is hidden here.
+                    AgentScreenMenu(paneSize: screenPaneSize).pageHeaderGlyph()
                 }
                 if toggles { viewSwitch(current).pageHeaderGlyph() }
                 tools(agents, pane, current, roomy: false).pageHeaderGlyph()

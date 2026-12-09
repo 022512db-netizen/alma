@@ -12,6 +12,7 @@ struct SettingsView: View {
     @AppStorage(TerminalFont.defaultsKey) private var terminalFontRaw = TerminalFont.jetbrains.rawValue
     @AppStorage(TerminalScheme.defaultsKey) private var terminalSchemeRaw = "mac"
     @AppStorage(TerminalInput.lineModeKey) private var terminalLineInput = false
+    @AppStorage(TerminalTextSize.defaultsKey) private var terminalTextSize = Double(TerminalTextSize.standard)
     @AppStorage(DictationEngine.defaultsKey) private var dictationEngineRaw = DictationEngine.alma.rawValue
     @AppStorage(VoiceOut.autoReadKey) private var voiceOutAutoRead = false
     @AppStorage(VoiceOut.phoneFirstKey) private var voiceOutPhoneFirst = false
@@ -242,6 +243,13 @@ struct SettingsView: View {
                     } label: {
                         LabeledContent("Font", value: (TerminalFont(rawValue: terminalFontRaw) ?? .jetbrains).title)
                     }
+                    // A pinch on a terminal sets it too.
+                    Stepper(value: Binding(get: { Double(TerminalTextSize.clamped(CGFloat(terminalTextSize)).rounded()) },
+                                           set: { terminalTextSize = $0 }),
+                            in: Double(TerminalTextSize.range.lowerBound)...Double(TerminalTextSize.range.upperBound)) {
+                        LabeledContent("Text Size", value: "\(Int(TerminalTextSize.clamped(CGFloat(terminalTextSize)).rounded())) pt")
+                    }
+                    .accessibilityIdentifier("settings.terminalTextSize")
                     NavigationLink {
                         TerminalSchemePicker()
                     } label: {

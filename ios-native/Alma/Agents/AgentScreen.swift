@@ -1481,6 +1481,66 @@ enum TerminalWidthMode: String, CaseIterable, Identifiable {
     }
 }
 
+/// The screen's menu: the text size a step at a time, and how the pane's
+/// width fits the phone. In the bar, or in the page's header when the page
+/// draws it (X: @Orz_C found no way to size the text: the bar was hidden).
+struct AgentScreenMenu: View {
+    struct PaneSize: Equatable { var cols: Int; var rows: Int }
+    var paneSize: PaneSize?
+    @AppStorage("agents.screen.layout") private var widthMode: TerminalWidthMode = .reflow
+    @AppStorage(TerminalTextSize.defaultsKey) private var fontSize: Double = Double(TerminalTextSize.standard)
+
+    private var size: CGFloat { TerminalTextSize.clamped(CGFloat(fontSize)) }
+
+    var body: some View {
+        Menu {
+            // Safari's text size row: smaller, the size, larger.
+            ControlGroup {
+                Button { step(-1) } label: { Label("Smaller Text", systemImage: "textformat.size.smaller") }
+                    .disabled(size <= TerminalTextSize.range.lowerBound)
+                Button {} label: { Text("\(Int(size.rounded())) pt") }
+                    .disabled(true)
+                    .accessibilityLabel(String(localized: "Text Size"))
+                    .accessibilityValue("\(Int(size.rounded())) pt")
+                Button { step(1) } label: { Label("Larger Text", systemImage: "textformat.size.larger") }
+                    .disabled(size >= TerminalTextSize.range.upperBound)
+            }
+            .controlGroupStyle(.compactMenu)
+            // A step at a time, the menu stays to take the next.
+            .menuActionDismissBehavior(.disabled)
+            Picker("Width", selection: Binding(get: { widthMode }, set: { mode in
+                Haptics.selection()
+                withAnimation(Motion.snappy) { widthMode = mode }
+            })) {
+                ForEach(TerminalWidthMode.allCases) { mode in
+                    Label(mode.title, systemImage: mode.symbol).tag(mode)
+                }
+            }
+            .pickerStyle(.inline)
+            if let paneSize {
+                Text("Pane is \(paneSize.cols) × \(paneSize.rows)")
+            }
+        } label: {
+            Image(systemName: widthMode.symbol)
+                .contentTransition(.symbolEffect(.replace))
+        }
+        .accessibilityLabel("Screen width")
+        .accessibilityIdentifier("agentScreenMenu")
+        .tint(Theme.Text.primary)
+    }
+
+    /// Shrink to Fit takes its size from the width: a step leaves it for
+    /// Wrap to Phone, at the size shown in the menu, one step on.
+    private func step(_ direction: Int) {
+        Haptics.selection()
+        let from = size
+        withAnimation(Motion.snappy) {
+            if widthMode == .fit { widthMode = .reflow }
+            fontSize = Double(TerminalTextSize.stepped(from, by: direction))
+        }
+    }
+}
+
 /// Terminal output on a fixed grid: lines never wrap, and every character
 /// keeps its column, so boxes and TUIs look as they do on the Mac.
 struct TerminalGrid: View {
@@ -1923,8 +1983,10 @@ struct AgentScreenView: View {
     /// switched here from the chat to type, not when the pane opens on its
     /// screen and the keyboard would only hide it.
     var focusInput = false
+    /// The pane's size in cells, for the screen's menu in the page's header.
+    var paneSize: Binding<AgentScreenMenu.PaneSize?> = .constant(nil)
     @AppStorage("agents.screen.layout") private var widthMode: TerminalWidthMode = .reflow
-    @AppStorage("agents.screen.fontSize") private var fontSize: Double = 12
+    @AppStorage(TerminalTextSize.defaultsKey) private var fontSize: Double = Double(TerminalTextSize.standard)
     /// The Terminal colour scheme from Settings; the Mac's themes it may
     /// follow change behind it, which `schemeTick` hears.
     @AppStorage(TerminalScheme.defaultsKey) private var schemeRaw = "mac"
@@ -1932,6 +1994,10 @@ struct AgentScreenView: View {
     @Environment(\.colorScheme) private var colorScheme
     @State private var feed = AgentScreenFeed()
     @State private var pinchBase: Double?
+    /// The scroll view's axes while a pinch goes on: the ones it began on.
+    @State private var pinchAxes: Axis.Set?
+    /// A pinch is on: false again when it ends or is cancelled.
+    @GestureState private var pinching = false
     @State private var viewport: CGSize = .zero
     /// What the keyboard typed since the last key: the hidden field's text.
     /// It goes into the pane as it is typed, so the agent's own input box
@@ -1972,30 +2038,46 @@ struct AgentScreenView: View {
     /// the size is known.
     private var columns: Int { max(feed.cols ?? 0, feed.widest, 1) }
 
-    /// The size at which `columns` fill the phone's width exactly.
-    private var fitSize: CGFloat {
+    /// The size chosen, kept in range: a size stored by an older build's
+    /// pinch (down to 4 pt) reads as the smallest now allowed.
+    private var textSize: CGFloat { TerminalTextSize.clamped(CGFloat(fontSize)) }
+
+    /// The size at which `columns` fill the phone's width, but never one
+    /// too small to read (`TerminalTextSize.fitFloor`); past it the screen
+    /// pans sideways.
+    private var fit: (size: CGFloat, clamped: Bool) {
         let perPoint = TerminalCells.cell(TerminalFont.current.uiFont(size: 100)) / 100
-        guard viewport.width > 0, perPoint > 0 else { return CGFloat(fontSize) }
-        return max(1, (viewport.width - Self.inset * 2) / (CGFloat(columns) * perPoint))
+        guard viewport.width > 0 else { return (textSize, false) }
+        return TerminalTextSize.fit(columns: columns, width: viewport.width - Self.inset * 2, perPoint: perPoint)
     }
+    private var fitSize: CGFloat { fit.size }
+
+    /// The screen is wider than the phone and pans sideways: at the pane's
+    /// own width, or fitted down to the smallest readable size.
+    private var pansSideways: Bool { widthMode == .original || (widthMode == .fit && fit.clamped) }
 
     private var scheme: TerminalScheme {
         _ = (schemeRaw, schemeTick)
         return TerminalScheme.resolved(dark: colorScheme == .dark)
     }
 
-    private var shownSize: CGFloat { widthMode == .fit ? fitSize : CGFloat(fontSize) }
+    private var shownSize: CGFloat { widthMode == .fit ? fitSize : textSize }
+
+    private var shownPaneSize: AgentScreenMenu.PaneSize? {
+        guard let cols = feed.cols, let rows = feed.rows else { return nil }
+        return AgentScreenMenu.PaneSize(cols: cols, rows: rows)
+    }
 
     /// The phone's width in cells at the chosen size.
     private var phoneColumns: Int {
-        let cell = TerminalCells.cell(TerminalFont.current.uiFont(size: CGFloat(fontSize)))
+        let cell = TerminalCells.cell(TerminalFont.current.uiFont(size: textSize))
         guard viewport.width > 0, cell > 0 else { return columns }
         return max(12, Int((viewport.width - Self.inset * 2) / cell))
     }
 
     private var screen: some View {
         ScrollViewReader { proxy in
-            ScrollView(widthMode == .original ? [.horizontal, .vertical] : .vertical) {
+            ScrollView(pinchAxes ?? (pansSideways ? [.horizontal, .vertical] : .vertical)) {
                 VStack(alignment: .leading, spacing: 0) {
                     let font = TerminalFont.current.uiFont(size: shownSize)
                     if widthMode == .reflow {
@@ -2026,7 +2108,7 @@ struct AgentScreenView: View {
             // read back: the swipe turns its wheel instead. Sideways still
             // pans a screen kept at the pane's width. A slide after a hold
             // is the arrow keys', and the screen stays put under it.
-            .scrollDisabled(arrowing || (feed.wheel && widthMode != .original))
+            .scrollDisabled(arrowing || (feed.wheel && !pansSideways))
             .simultaneousGesture(wheelDrag, including: feed.wheel ? .all : .subviews)
             .simultaneousGesture(arrowDrag, including: stripShown ? .all : .subviews)
             .onChange(of: feed.lineCount) { _, _ in
@@ -2039,21 +2121,32 @@ struct AgentScreenView: View {
             .foregroundStyle(Color(uiColor: scheme.foregroundColor))
             .background(Color(uiColor: scheme.backgroundColor))
             .onReceive(NotificationCenter.default.publisher(for: TerminalScheme.changed)) { _ in schemeTick += 1 }
+            .accessibilityIdentifier("agentScreen")
             .gesture(
                 MagnifyGesture()
+                    .updating($pinching) { _, on, _ in on = true }
                     .onChanged { value in
-                        // Pinching a fitted screen goes back to the pane's
-                        // width, starting from the size it had.
-                        if pinchBase == nil, widthMode == .fit {
-                            fontSize = Double(fitSize)
-                            widthMode = .original
+                        if pinchBase == nil {
+                            // Pinching a fitted screen goes back to the pane's
+                            // width, starting from the size it had. The scroll
+                            // view keeps its axes till the fingers lift: given
+                            // the sideways one mid-pinch, it was made anew and
+                            // the pinch died at the ~4 pt it fitted to, so a
+                            // pinch never changed the size (X: @Orz_C).
+                            pinchAxes = pansSideways ? [.horizontal, .vertical] : .vertical
+                            let start = TerminalTextSize.pinchStart(mode: widthMode, size: textSize, fitted: fitSize)
+                            if start.mode != widthMode { widthMode = start.mode }
+                            pinchBase = Double(start.size)
                         }
-                        let base = pinchBase ?? fontSize
-                        pinchBase = base
-                        fontSize = min(22, max(4, base * value.magnification))
+                        fontSize = Double(TerminalTextSize.pinched(from: CGFloat(pinchBase ?? fontSize), magnification: value.magnification))
                     }
-                    .onEnded { _ in pinchBase = nil }
             )
+            // Ended or cancelled (onEnded misses a cancel).
+            .onChange(of: pinching) { _, on in
+                guard !on else { return }
+                pinchBase = nil
+                pinchAxes = nil
+            }
         }
     }
 
@@ -2102,7 +2195,8 @@ struct AgentScreenView: View {
     private var wheelDrag: some Gesture {
         DragGesture(minimumDistance: 10)
             .onChanged { v in
-                guard !arrowing else { return }
+                // Two fingers pinching move too: the size's, not the wheel's.
+                guard !arrowing, pinchBase == nil else { return }
                 guard abs(v.translation.height) >= abs(v.translation.width) || wheelSent != 0 else { return }
                 // A turn per line and a half: what a notch moves Claude
                 // Code's transcript, so the text keeps up with the finger.
@@ -2141,28 +2235,14 @@ struct AgentScreenView: View {
         }
         .animation(Motion.snappy, value: pinchBase == nil)
         .animation(Motion.snappy, value: fontSize.rounded())
+        // The page's header carries the menu when it is drawn in the page
+        // (AgentPaneView.paneHeader), where this bar is hidden.
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Picker("Width", selection: Binding(get: { widthMode }, set: { mode in
-                        Haptics.selection()
-                        withAnimation(Motion.snappy) { widthMode = mode }
-                    })) {
-                        ForEach(TerminalWidthMode.allCases) { mode in
-                            Label(mode.title, systemImage: mode.symbol).tag(mode)
-                        }
-                    }
-                    .pickerStyle(.inline)
-                    if let cols = feed.cols, let rows = feed.rows {
-                        Text("Pane is \(cols) × \(rows)")
-                    }
-                } label: {
-                    Image(systemName: widthMode.symbol)
-                        .contentTransition(.symbolEffect(.replace))
-                }
-                .accessibilityLabel("Screen width")
+                AgentScreenMenu(paneSize: shownPaneSize)
             }
         }
+        .onChange(of: shownPaneSize, initial: true) { _, size in paneSize.wrappedValue = size }
         // The keys ride on the keyboard and go with it: with it away, the
         // screen runs to the bottom edge and only a button to bring it
         // back floats over the corner.

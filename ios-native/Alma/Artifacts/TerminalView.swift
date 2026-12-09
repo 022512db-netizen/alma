@@ -756,8 +756,14 @@ final class TerminalHostView: UIScrollView {
     private var rows: Int
     private var face = TerminalFont.current
     private let inset: CGFloat = 8
-    /// A phone-comfortable size; the grid adapts to the screen, not the font.
-    private let fontSize: CGFloat = 13
+    /// The terminals' text size (TerminalTextSize), shared with an agent's
+    /// screen; the grid adapts to the screen at it. A pinch sets it.
+    private var fontSize = TerminalTextSize.current
+    private let pinch = UIPinchGestureRecognizer()
+    private let pinchAlongside = Alongside()
+    /// The size the pinch started from, while one is going on.
+    private var pinchBase: CGFloat?
+    private nonisolated(unsafe) var sizeObserver: NSObjectProtocol?
     private var lastFit: (cols: Int, rows: Int)?
     /// Points of this view under the keyboard (or a hardware keyboard's
     /// accessory bar): the grid stops above it, so the rows being typed
@@ -780,8 +786,17 @@ final class TerminalHostView: UIScrollView {
         keyboardDismissMode = .interactive
         contentInsetAdjustmentBehavior = .never
         addSubview(terminal)
+        // Alongside this view's pan and the emulator's own: as one of them a
+        // pinch would be taken for a scroll.
+        pinch.addTarget(self, action: #selector(pinched(_:)))
+        pinch.delegate = pinchAlongside
+        addGestureRecognizer(pinch)
         applyColors()
         NotificationCenter.default.addObserver(self, selector: #selector(fontChanged), name: TerminalFont.changed, object: nil)
+        // Defaults may change on any thread; the size is read on the main one.
+        sizeObserver = NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.sizeChanged() }
+        }
         NotificationCenter.default.addObserver(self, selector: #selector(schemeChanged), name: TerminalScheme.changed, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(keyboardChanged(_:)), name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(keyboardHidden), name: UIResponder.keyboardWillHideNotification, object: nil)
@@ -819,6 +834,45 @@ final class TerminalHostView: UIScrollView {
         setNeedsLayout()
     }
 
+    deinit {
+        if let sizeObserver { NotificationCenter.default.removeObserver(sizeObserver) }
+    }
+
+    /// Settings, or a pinch on an agent's screen, set another size.
+    private func sizeChanged() {
+        let size = TerminalTextSize.current
+        guard pinchBase == nil, size != fontSize else { return }
+        fontSize = size
+        setNeedsLayout()
+    }
+
+    /// The text grows and shrinks under the fingers; the grid that fits is
+    /// asked of the Mac once they lift, not at every step.
+    @objc private func pinched(_ g: UIPinchGestureRecognizer) {
+        switch g.state {
+        case .began:
+            pinchBase = fontSize
+        case .changed:
+            let size = TerminalTextSize.pinched(from: pinchBase ?? fontSize, magnification: g.scale)
+            guard size != fontSize else { return }
+            fontSize = size
+            setNeedsLayout()
+        case .ended, .cancelled, .failed:
+            guard pinchBase != nil else { return }
+            pinchBase = nil
+            UserDefaults.standard.set(Double(fontSize), forKey: TerminalTextSize.defaultsKey)
+            Haptics.selection()
+            setNeedsLayout()
+        default:
+            break
+        }
+    }
+
+    /// Lets the pinch go with the scroll views' pans.
+    private final class Alongside: NSObject, UIGestureRecognizerDelegate {
+        func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+    }
+
     required init?(coder: NSCoder) { fatalError() }
 
     /// A vertical swipe over a full-screen program is its wheel
@@ -850,7 +904,7 @@ final class TerminalHostView: UIScrollView {
         // What this screen fits, for the server to run the PTY at (or
         // smaller, if someone else attached fits less).
         let fit = (cols: max(2, Int(availW / cell.width)), rows: max(1, Int(availH / cell.height)))
-        if lastFit == nil || lastFit! != fit {
+        if pinchBase == nil, lastFit == nil || lastFit! != fit {
             lastFit = fit
             onFit?(fit.cols, fit.rows)
         }
@@ -860,6 +914,11 @@ final class TerminalHostView: UIScrollView {
         let frame = CGRect(x: inset, y: inset, width: w, height: h)
         if terminal.frame != frame { terminal.frame = frame }
         contentSize = CGSize(width: max(bounds.width, w + inset * 2), height: max(bounds.height, h + inset * 2))
+        #if DEBUG
+        // The size a UI test reads back (TerminalTextSizeUITests).
+        accessibilityIdentifier = "terminalHost"
+        accessibilityValue = "\(Int(fontSize.rounded())) pt"
+        #endif
     }
 
     override func traitCollectionDidChange(_ previous: UITraitCollection?) {
