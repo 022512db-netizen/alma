@@ -113,11 +113,14 @@ type compactPlan struct {
 // compactSplit is compactModelMessages' split: the index the kept tail
 // starts at (0 or less: nothing to compact, the function returns null) and
 // whether it cut inside the active turn. tokens are the messages' estimates.
-func compactSplit(all []any, tokens []int, keepRecent, target float64) (int, bool, error) {
+//
+// clear is the kept tail's tool-output clearing (nil: none) and est the
+// per-message estimate it is priced with (clearingAwareKeepIndex).
+func compactSplit(all []any, tokens []int, keepRecent, target float64, est func(any) (int, error), clear func([]any) ([]any, bool)) (int, bool, error) {
 	keptBudget := keptBudgetOf(target)
-	keepStart, err := budgetAwareKeepIndex(all, math.Max(keepRecent, 1), target, tokens)
-	if err != nil {
-		return 0, false, err
+	keepStart, clearedFits, err := clearingAwareKeepIndex(all, math.Max(keepRecent, 1), target, tokens, est, clear)
+	if err != nil || clearedFits {
+		return keepStart, false, err
 	}
 	tail := make([]int, len(all)+1) // tail[i] = Σ tokens[i:]
 	for i := len(all) - 1; i >= 0; i-- {
@@ -184,7 +187,15 @@ func (c *midTurnCompaction) plan(messages, tools []ai.ModelMessage, v gateVerdic
 	pl.totalTokens = math.Max(v.measured, v.current)
 	pl.target = compactionTargetTokenLimit(c.gate.contextWindow, overhead, pl.ratio)
 
-	keepStart, within, err := compactSplit(all, pl.tokens, a.keepRecent, pl.target)
+	var clear func([]any) ([]any, bool)
+	if a.archive.Enabled && a.threadID != "" {
+		protect := compaction.ToolOutputProtectTokens(pl.target)
+		clear = func(m []any) ([]any, bool) {
+			c := compaction.ClearOldModelToolOutputs(m, protect, estimateTextTokens)
+			return c.Messages, c.Through != ""
+		}
+	}
+	keepStart, within, err := compactSplit(all, pl.tokens, a.keepRecent, pl.target, func(m any) (int, error) { return estimateModelMessageTokens(m, ws) }, clear)
 	if err != nil {
 		return nil, false
 	}
@@ -295,7 +306,8 @@ func (c *midTurnCompaction) plan(messages, tools []ai.ModelMessage, v gateVerdic
 			return nil, false
 		}
 	}
-	uiKeep, err := budgetAwareKeepIndex(ui, a.keepRecent, pl.target, uiTokens)
+	uiKeep, _, err := clearingAwareKeepIndex(ui, a.keepRecent, pl.target, uiTokens, estimateUIMessageTokens,
+		uiToolOutputClearer(a.archive.Enabled && a.threadID != "", pl.target))
 	if err != nil {
 		return nil, false
 	}

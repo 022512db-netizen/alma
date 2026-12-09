@@ -61,7 +61,7 @@ func compactSubagentMessages(ctx context.Context, messages []ai.ModelMessage, ta
 		}
 		sum += tokens[i]
 	}
-	keepStart, _, err := compactSplit(all, tokens, keepRecent, target)
+	keepStart, _, err := compactSplit(all, tokens, keepRecent, target, nil, nil)
 	if err != nil {
 		return nil, err
 	}

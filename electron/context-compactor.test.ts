@@ -17,6 +17,7 @@ import {
     compactionTargetTokenLimit,
     wireToEstimateRatio,
     getBudgetAwareKeepIndex,
+    getClearingAwareKeepIndex,
     getKeepIndexByTurns,
     firstToolCallIdOfKeptTail,
     keptAssistantStepCount,
@@ -1220,5 +1221,40 @@ describe('compactContext — summarizer failure', () => {
         expect(result.error).toBe('upstream down');
         expect(result.compactedMessages).toBe(messages);
         expect(streamTextMock).toHaveBeenCalledTimes(2);
+    });
+});
+
+describe('getClearingAwareKeepIndex (Discord: Chicring)', () => {
+    /** Turn i: a short ask, then an agent row with three ~10k-token tool outputs. */
+    function toolHeavyThread(turns: number): UIMessage[] {
+        const out: UIMessage[] = [];
+        for (let t = 0; t < turns; t++) {
+            const parts: unknown[] = [];
+            for (let k = 0; k < 3; k++) {
+                parts.push(
+                    { type: 'step-start' },
+                    { type: 'tool-Bash', toolCallId: `t${t}c${k}`, state: 'output-available', input: { command: 'cat' }, output: String.fromCharCode(97 + k).repeat(40_000) }
+                );
+            }
+            parts.push({ type: 'text', text: `done ${t}` });
+            out.push({ id: `u${t}`, role: 'user', parts: [{ type: 'text', text: `ask ${t}` }] }, { id: `a${t}`, role: 'assistant', parts } as UIMessage);
+        }
+        return out;
+    }
+
+    it('keeps the recent turns the clearing makes room for, instead of summarizing them', () => {
+        const msgs = toolHeavyThread(6);
+        const target = 100_000;
+        const raw = getBudgetAwareKeepIndex(msgs, 4, target);
+        // Priced raw, the last four turns do not fit: older ones go to the summary.
+        expect(raw).toBeGreaterThan(getKeepIndexByTurns(msgs, 4));
+        const keep = getClearingAwareKeepIndex(msgs, 4, target, 'thread-1');
+        expect(keep).toEqual({ index: getKeepIndexByTurns(msgs, 4), cleared: true });
+    });
+
+    it('is the raw boundary when nothing is cleared (no archive thread) or nothing was dropped', () => {
+        const msgs = toolHeavyThread(6);
+        expect(getClearingAwareKeepIndex(msgs, 4, 100_000, undefined)).toEqual({ index: getBudgetAwareKeepIndex(msgs, 4, 100_000), cleared: false });
+        expect(getClearingAwareKeepIndex(msgs, 4, 1_000_000, 'thread-1')).toEqual({ index: getKeepIndexByTurns(msgs, 4), cleared: false });
     });
 });

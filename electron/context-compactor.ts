@@ -342,6 +342,47 @@ export function getBudgetAwareKeepIndex(messages: UIMessage[], keepTurns: number
 }
 
 /**
+ * The kept tail's start, priced as it will be sent: with its old tool outputs
+ * cleared (tool-output-clearing.ts). budgetAwareKeepIndex prices the tail at
+ * its raw size, so in a tool-heavy thread it pushed the user's last few turns
+ * into the summary for outputs the clearing then cut to one-line notes
+ * anyway, and what the user had just said came back only as the summary's
+ * paraphrase (Discord: Chicring). `cleared` is set when the boundary is this
+ * one, not budgetAwareKeepIndex's: the clearing planned on that tail alone was
+ * checked to bring it under the budget, so no split inside the last turn is
+ * needed. Mirrored in server-go/internal/turns/compaction_format.go.
+ */
+function clearingAwareKeepIndex<T extends { role: string }>(
+    messages: T[],
+    keepTurns: number,
+    targetTokenLimit: number | undefined,
+    estimate: (message: T) => number,
+    clear: (messages: T[]) => { messages: T[]; through: string | null }
+): { index: number; cleared: boolean } {
+    const raw = budgetAwareKeepIndex(messages, keepTurns, targetTokenLimit, estimate);
+    if (!targetTokenLimit || targetTokenLimit <= 0 || raw <= getKeepIndexByTurns(messages, keepTurns)) return { index: raw, cleared: false };
+    const whole = clear(messages);
+    if (!whole.through) return { index: raw, cleared: false };
+    const index = budgetAwareKeepIndex(whole.messages, keepTurns, targetTokenLimit, estimate);
+    if (index >= raw) return { index: raw, cleared: false };
+    const tail = clear(messages.slice(index));
+    const keptBudget = Math.max(Math.floor(targetTokenLimit * 0.8), 1);
+    const tailTokens = tail.messages.reduce((sum, message) => sum + estimate(message), 0);
+    return tail.through && tailTokens <= keptBudget ? { index, cleared: true } : { index: raw, cleared: false };
+}
+
+/** clearingAwareKeepIndex for UIMessages, clearing as a compaction archiving into archiveThreadId does. */
+export function getClearingAwareKeepIndex(
+    messages: UIMessage[],
+    keepTurns: number,
+    targetTokenLimit: number | undefined,
+    archiveThreadId: string | undefined
+): { index: number; cleared: boolean } {
+    const protect = clearingProtectTokens({ archiveThreadId, targetTokenLimit: targetTokenLimit ?? 0 });
+    return clearingAwareKeepIndex(messages, keepTurns, targetTokenLimit, estimateMessageTokens, m => clearOldUIToolOutputs(m, protect));
+}
+
+/**
  * Estimate tokens for a ModelMessage on the SAME scale as the UIMessage
  * estimator (extract meaningful text; count binary payloads by data length, not
  * by their JSON-stringified base64 blowup). The old JSON.stringify approach
@@ -1339,7 +1380,8 @@ export async function compactContext(messages: UIMessage[], systemPrompt: string
 
     // Split by conversational turns (user message + all subsequent responses = 1 turn),
     // then shrink the kept tail until it fits the token budget
-    const keepStartIndex = getBudgetAwareKeepIndex(messages, keepRecentMessages, targetTokenLimit);
+    const keep = getClearingAwareKeepIndex(messages, keepRecentMessages, targetTokenLimit, options.archiveThreadId);
+    const keepStartIndex = keep.index;
 
     // The final turn is kept intact by the turn-level split — but one agentic turn
     // (a user ask followed by hundreds of tool steps in a single assistant row) can
@@ -1349,13 +1391,15 @@ export async function compactContext(messages: UIMessage[], systemPrompt: string
     // pre-send compaction "succeeds" while the effective context is still 5x the
     // window (513% after a manual compact, measured on a user's thread). Fold the
     // leading part-steps of that turn into the summary and persist the boundary.
-    const split =
-        findWithinTurnPartSplit(messages, keepStartIndex, targetTokenLimit) ??
-        findCarryOverReplySplit(messages, keepStartIndex, targetTokenLimit, estimateMessageTokens);
+    // A tail chosen with its tool outputs cleared fits once they are.
+    const split = keep.cleared
+        ? null
+        : (findWithinTurnPartSplit(messages, keepStartIndex, targetTokenLimit) ??
+          findCarryOverReplySplit(messages, keepStartIndex, targetTokenLimit, estimateMessageTokens));
 
     // When even that leaves the final (complete) turn over budget, the summary
     // has to stand in for the whole exchange; see shouldFoldEntireTail.
-    const foldEntireTail = shouldFoldEntireTail(messages, keepStartIndex, split, targetTokenLimit);
+    const foldEntireTail = !keep.cleared && shouldFoldEntireTail(messages, keepStartIndex, split, targetTokenLimit);
 
     // If nothing to compact, return as-is
     if (keepStartIndex === 0 && !split && !foldEntireTail) {
@@ -1710,7 +1754,8 @@ export async function compactModelMessages(
 
     // Split by conversational turns (always keep at least 1 turn), shrinking the kept
     // tail until it fits the token budget
-    let keepStartIndex = budgetAwareKeepIndex(messages, Math.max(keepRecentMessages, 1), targetTokenLimit, estimate);
+    const keep = clearingAwareKeepIndex(messages, Math.max(keepRecentMessages, 1), targetTokenLimit, estimate, m => clearOldModelToolOutputs(m, clearingProtectTokens(options)));
+    let keepStartIndex = keep.index;
     let splitWithinTurn = false;
 
     // A long-running agent can exceed the window without receiving another user
@@ -1720,7 +1765,7 @@ export async function compactModelMessages(
     // A tail may start at an assistant tool-call, but never at an orphaned tool
     // result; the injected continuation user message supplies the turn boundary.
     const keptTokens = messages.slice(keepStartIndex).reduce((sum, message) => sum + estimate(message), 0);
-    if (keptTokens > keptBudget) {
+    if (!keep.cleared && keptTokens > keptBudget) {
         const lastTurnIndex = getKeepIndexByTurns(messages, 1);
         const candidateStart = Math.max(keepStartIndex, lastTurnIndex);
         let bestIndex = -1;

@@ -828,7 +828,7 @@ import {
     generateSummaryText,
     estimateModelMessagesTokens,
     getKeepIndexByTurns,
-    getBudgetAwareKeepIndex,
+    getClearingAwareKeepIndex,
     compactionTargetTokenLimit,
     wireToEstimateRatio,
     firstToolCallIdOfKeptTail,
@@ -30687,7 +30687,7 @@ ${memoryList}`;
                     // budget-aware algorithm the live compaction used — the
                     // turn-based split marked a different set of rows than what
                     // was actually summarized.
-                    const keepStartIndex = getBudgetAwareKeepIndex(uiMessagesForCompaction, keepRecentMessages, stepTargetTokenLimit);
+                    const keepStartIndex = getClearingAwareKeepIndex(uiMessagesForCompaction, keepRecentMessages, stepTargetTokenLimit, threadId).index;
                     const compactedUiMessages = uiMessagesForCompaction.slice(0, keepStartIndex);
                     const compactedMessageIds = compactedUiMessages.map(m => m.id);
 

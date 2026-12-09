@@ -382,6 +382,68 @@ func budgetAwareKeepIndex(msgs []any, keepTurns, target float64, tokens []int) (
 	return start, nil
 }
 
+// clearingAwareKeepIndex is context-compactor's: the kept tail's start,
+// priced with its old tool outputs cleared, so a tool-heavy thread keeps the
+// user's last turns verbatim instead of summarizing them for outputs the
+// clearing cuts to notes anyway (Discord: Chicring). clear is the clearing
+// the compaction will apply (nil: none) and reports whether it cleared
+// anything; est prices one message. cleared is true when the boundary is this
+// one rather than budgetAwareKeepIndex's: the tail then fits once cleared,
+// so no split inside the last turn is needed.
+func clearingAwareKeepIndex(msgs []any, keepTurns, target float64, tokens []int, est func(any) (int, error), clear func([]any) ([]any, bool)) (int, bool, error) {
+	raw, err := budgetAwareKeepIndex(msgs, keepTurns, target, tokens)
+	if err != nil || clear == nil || !(target > 0) {
+		return raw, false, err
+	}
+	byTurns, err := keepIndexByTurns(msgs, keepTurns)
+	if err != nil || raw <= byTurns {
+		return raw, false, err
+	}
+	whole, ok := clear(msgs)
+	if !ok {
+		return raw, false, nil
+	}
+	wholeTokens := make([]int, len(whole))
+	for i, m := range whole {
+		if wholeTokens[i], err = est(m); err != nil {
+			return 0, false, err
+		}
+	}
+	index, err := budgetAwareKeepIndex(whole, keepTurns, target, wholeTokens)
+	if err != nil || index >= raw {
+		return raw, false, err
+	}
+	tail, ok := clear(msgs[index:])
+	if !ok {
+		return raw, false, nil
+	}
+	kept := 0
+	for _, m := range tail {
+		t, err := est(m)
+		if err != nil {
+			return 0, false, err
+		}
+		kept += t
+	}
+	if float64(kept) > keptBudgetOf(target) {
+		return raw, false, nil
+	}
+	return index, true, nil
+}
+
+// uiToolOutputClearer is the kept-tail clearing of a UI compaction that
+// archives (nil when it does not).
+func uiToolOutputClearer(archives bool, target float64) func([]any) ([]any, bool) {
+	if !archives {
+		return nil
+	}
+	protect := compaction.ToolOutputProtectTokens(target)
+	return func(m []any) ([]any, bool) {
+		c := compaction.ClearOldUIToolOutputs(m, protect, estimateTextTokens)
+		return c.Messages, c.Through != ""
+	}
+}
+
 // keptBudgetOf is Math.max(Math.floor(targetTokenLimit * 0.8), 1).
 func keptBudgetOf(target float64) float64 {
 	b := float64(int64(target * 0.8))

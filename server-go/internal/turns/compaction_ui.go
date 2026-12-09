@@ -671,20 +671,24 @@ func planUICompaction(in *UICompactInput) (*uiPlan, error) {
 		total += t
 	}
 	pl := &uiPlan{in: in, original: total + estimateTextTokens(in.SystemPrompt)}
-	keepStart, err := budgetAwareKeepIndex(msgs, in.KeepTurns, in.Target, tokens)
+	keepStart, clearedFits, err := clearingAwareKeepIndex(msgs, in.KeepTurns, in.Target, tokens, estimateUIMessageTokens,
+		uiToolOutputClearer(in.ThreadID != "" && in.Archive.Enabled, in.Target))
 	if err != nil {
 		return nil, err
 	}
-	split, err := findWithinTurnPartSplit(msgs, tokens, keepStart, in.Target)
-	if err != nil {
-		return nil, err
-	}
-	if split == nil {
-		if split, err = findCarryOverReplySplit(msgs, tokens, keepStart, in.Target); err != nil {
+	// A tail chosen with its tool outputs cleared fits once they are.
+	var split *uiSplit
+	if !clearedFits {
+		if split, err = findWithinTurnPartSplit(msgs, tokens, keepStart, in.Target); err != nil {
 			return nil, err
 		}
+		if split == nil {
+			if split, err = findCarryOverReplySplit(msgs, tokens, keepStart, in.Target); err != nil {
+				return nil, err
+			}
+		}
+		pl.foldAll = shouldFoldEntireTail(msgs, tokens, keepStart, split, in.Target)
 	}
-	pl.foldAll = shouldFoldEntireTail(msgs, tokens, keepStart, split, in.Target)
 	if keepStart == 0 && split == nil && !pl.foldAll {
 		pl.nothing = true
 		return pl, nil

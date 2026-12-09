@@ -133,7 +133,7 @@ func subagentNothingToCompact(label string, g *subagentCompactGate, o ai.Prepare
 		keep = 4
 	}
 	keep = math.Max(keep, 2)
-	keepStart, _, err := compactSplit(all, tokens, keep, compactionTargetTokenLimit(g.ContextWindow, g.Overhead, 1))
+	keepStart, _, err := compactSplit(all, tokens, keep, compactionTargetTokenLimit(g.ContextWindow, g.Overhead, 1), nil, nil)
 	if err != nil || keepStart > 0 {
 		return false
 	}
