@@ -434,7 +434,7 @@ class FakeCore {
                 return t ? ok({ text: this.readText, complete: true }) : fail('not_found');
             case 'terminal.send':
                 // hc turns a prompt away from a program waiting on its own question.
-                if (t?.status?.state === 'blocked') return fail('blocked');
+                if (t?.status?.state === 'blocked' && req.params.force !== true) return fail('blocked');
                 return t ? ok(this.sendResult) : fail('not_found');
             case 'terminal.label':
                 // Kept, as hc does; an empty value takes the label off.
@@ -2151,7 +2151,20 @@ describe('HerdrCoreSource', () => {
 
     it("says a blocked agent's prompt was turned away the way the old herdr does", async () => {
         core.terminals.set('t1', claude('t1', { status: { app: 'claude-code', state: 'blocked' } }));
+        core.readText = ['⏺ Bash(rm -rf build)', ' Do you want to proceed?', ' ❯ 1. Yes', '   2. No', ' Esc to cancel'].join('\n');
         await expect(source.call('agent.prompt', { target: 'hc:t1', text: 'blue' }, 1_000)).rejects.toMatchObject({ code: 'agent_blocked' });
+        expect(core.calls.filter(c => c.method === 'terminal.send')).toHaveLength(1);
+    });
+
+    it('sends to an agent hc still calls blocked once its question is answered and gone (Discord: Ray)', async () => {
+        core.terminals.set('t1', claude('t1', { status: { app: 'claude-code', state: 'blocked' } }));
+        core.readText = ['⏺ Bash(rm -rf build)', '  ⎿  User rejected', '────────────', '❯ ', '────────────'].join('\n');
+        core.sendResult = { started: true, status: 'working', turn: 4 };
+        expect(await source.call('agent.prompt', { target: 'hc:t1', text: 'try another way' }, 1_000)).toMatchObject({ started: true });
+        expect(core.calls.filter(c => c.method === 'terminal.send').map(c => c.params)).toEqual([
+            { terminal: 't1', text: 'try another way' },
+            { terminal: 't1', text: 'try another way', force: true },
+        ]);
     });
 
     it('shows a finished agent as idle once Herdr.app has shown it, as focusing does in the old herdr', async () => {

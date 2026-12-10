@@ -94,8 +94,9 @@ async function run(c: Case, home: string): Promise<unknown> {
                     calls.push(['keys', ms, p.terminal, p.keys]);
                     return find(p.terminal) ? Promise.resolve({ ok: true }) : fail(['not_found', `no terminal ${p.terminal}`]);
                 case 'terminal.send':
-                    calls.push(['send', ms, p.terminal, p.text]);
-                    if (step.sendError) return fail(step.sendError);
+                    calls.push(['send', ms, p.terminal, p.text, ...(p.force === true ? ['force'] : [])]);
+                    // hc types to a blocked program when forced.
+                    if (step.sendError && !(p.force === true && step.sendError[0] === 'blocked')) return fail(step.sendError);
                     return Promise.resolve(clone(step.send ?? null));
                 case 'terminal.label':
                     labels.push(['label', ms, p.terminal, p.labels]);

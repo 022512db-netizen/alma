@@ -1407,7 +1407,33 @@
      "sendError": [
       "blocked",
       "the agent asks something"
-     ]
+     ],
+     "screens": {
+      "t1": [
+       "⏺ Bash(rm -rf build)\n\n Do you want to proceed?\n ❯ 1. Yes\n   2. No\n\n Esc to cancel"
+      ]
+     }
+    },
+    {
+     "call": [
+      "agent.prompt",
+      {
+       "target": "hc:t1",
+       "text": "try another way"
+      }
+     ],
+     "sendError": [
+      "blocked",
+      "t1 is blocked (permission)"
+     ],
+     "send": {
+      "started": true
+     },
+     "screens": {
+      "t1": [
+       "⏺ Bash(rm -rf build)\n  ⎿  User rejected\n\n────────────────────────────────────────\n❯ \n────────────────────────────────────────\n  ? for shortcuts"
+      ]
+     }
     },
     {
      "call": [

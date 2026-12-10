@@ -148,8 +148,14 @@ func (h *ccall2HC) Call(method string, params any, timeout time.Duration) (any, 
 		}
 		return obj("ok", true), nil
 	case "terminal.send":
-		h.calls = append(h.calls, []any{"send", ms, term, val(p, "text")})
-		if e := asList(ccGet(h.step, "sendError")); len(e) == 2 {
+		forced := val(p, "force") == true
+		if forced {
+			h.calls = append(h.calls, []any{"send", ms, term, val(p, "text"), "force"})
+		} else {
+			h.calls = append(h.calls, []any{"send", ms, term, val(p, "text")})
+		}
+		// hc types to a blocked program when forced.
+		if e := asList(ccGet(h.step, "sendError")); len(e) == 2 && !(forced && ccStr(e[0]) == "blocked") {
 			return nil, &RPCError{Code: ccStr(e[0]), Message: ccStr(e[1])}
 		}
 		return jsonx.DeepClone(ccGet(h.step, "send")), nil
@@ -332,7 +338,9 @@ func TestCoreCall2MirrorsNode(t *testing.T) {
 		"foreground_processes: fg ? [{ pid: fg.pid, argv: fg.argv ?? [], cwd: fg.cwd }] : [],",
 		"if (!this.turns.has(address) && this.screenAskedAt.has(address)) {",
 		"for (let i = 0; term && isPiAgent(this.agentOf(term)) && i < 3; i++) {",
-		"if (err instanceof HerdrRpcError && err.code === 'blocked') throw new HerdrRpcError('agent_blocked', err.message);",
+		"if (!(err instanceof HerdrRpcError && err.code === 'blocked')) throw err;",
+		"if (!r || typeof r.text !== 'string' || waitsOnPerson(r.text)) throw new HerdrRpcError('agent_blocked', err.message);",
+		"sent = (await this.client.call('terminal.send', { terminal: address, text, force: true }, timeoutMs)) as { started?: boolean } | null;",
 		"sent?.started === false ? 0 : SUBMIT_SETTLE_MS",
 		"if (pressed) return { ...sent, started: true };",
 		"if (!/^[\\w-]+$/.test(kind)) throw new HerdrRpcError('invalid_params', 'kind is required');",

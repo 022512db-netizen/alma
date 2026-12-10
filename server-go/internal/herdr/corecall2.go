@@ -400,10 +400,22 @@ func (s *CoreSource) agentPrompt(p *jsonx.Object, timeout time.Duration) (any, e
 	sent, err := s.client.Call("terminal.send", obj("terminal", address, "text", text), timeout)
 	if err != nil {
 		// The old herdr's code for an agent waiting on its own question.
-		if e, ok := asRPCError(err); ok && e.Code == "blocked" {
+		e, ok := asRPCError(err)
+		if !ok || e.Code != "blocked" {
+			return nil, err
+		}
+		// hc goes by what the agent last said of itself: Claude Code says
+		// it is blocked when it asks, and may say nothing more once
+		// answered, so every message after was refused with no question
+		// left to answer (Discord: Ray, 2026-12-10). With no question on
+		// its screen it waits on nobody: typed anyway (core-source.ts).
+		r, _ := s.client.Call("terminal.read", obj("terminal", address, "lines", 0.0), timeout)
+		if screen, ok := strAt(objOf(r), "text"); !ok || WaitsOnPerson(screen) {
 			return nil, &RPCError{Code: "agent_blocked", Message: e.Message}
 		}
-		return nil, err
+		if sent, err = s.client.Call("terminal.send", obj("terminal", address, "text", text, "force", true), timeout); err != nil {
+			return nil, err
+		}
 	}
 	// The agent never started (hc watched for it), or doesn't say: the Enter
 	// after the paste may have been lost while the paste was still going in

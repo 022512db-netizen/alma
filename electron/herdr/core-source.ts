@@ -2113,8 +2113,18 @@ export class HerdrCoreSource {
                     sent = (await this.client.call('terminal.send', { terminal: address, text }, timeoutMs)) as { started?: boolean } | null;
                 } catch (err) {
                     // The old herdr's code for an agent waiting on its own question.
-                    if (err instanceof HerdrRpcError && err.code === 'blocked') throw new HerdrRpcError('agent_blocked', err.message);
-                    throw err;
+                    if (!(err instanceof HerdrRpcError && err.code === 'blocked')) throw err;
+                    // hc goes by what the agent last said of itself: Claude
+                    // Code says it is blocked when it asks, and may say
+                    // nothing more once answered, so every message after was
+                    // refused with no question left to answer (Discord: Ray,
+                    // 2026-12-10). With no question on its screen it waits
+                    // on nobody: typed anyway.
+                    const r = (await this.client.call('terminal.read', { terminal: address, lines: 0 }, timeoutMs).catch(() => null)) as {
+                        text?: string;
+                    } | null;
+                    if (!r || typeof r.text !== 'string' || waitsOnPerson(r.text)) throw new HerdrRpcError('agent_blocked', err.message);
+                    sent = (await this.client.call('terminal.send', { terminal: address, text, force: true }, timeoutMs)) as { started?: boolean } | null;
                 }
                 // The agent never started (hc watched for it), or doesn't
                 // say: the Enter after the paste may have been lost while
