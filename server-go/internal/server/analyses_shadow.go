@@ -47,6 +47,7 @@ func (s *Server) turnAnalysesShadow(threadID string, in *jsonx.Object) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
+	e = s.enteredToolSelection(ctx, db, threadID, e) // G248
 	a, why := s.analysesInputs(ctx, db, threadID, e, in)
 	var got *jsonx.Object
 	if why == "" {

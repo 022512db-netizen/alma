@@ -209,6 +209,7 @@ func (s *Server) turnPromptBodies(threadID string, in *jsonx.Object) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
+	e = s.enteredToolSelection(ctx, db, threadID, e) // G248
 	b := s.buildPromptBodies(ctx, db, threadID, prepareID, e, in)
 	s.prepReqs.Update(prepareID, func(q *turnprep.Request) { q.Drive.Frame("prompt") })
 	for _, k := range promptBodyKeys {

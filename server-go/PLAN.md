@@ -25891,3 +25891,49 @@ surrogates, image parts in the window).
   deferral too; lightRows and walkPath name theirs ("row scan",
   "createdAt not strict ISO", "parent cycle") instead of a bare errDefer.
 - Test: TestG246DeferLogOnce.
+
+## G247 — a history with pictures is converted in Go
+
+Node converted the whole history of a thread with file parts (the personal
+main chat's pictures and videos, every gallery-cache image): Go's runner
+had no steps for them. `turns/history_files.go` runs Node's chain after
+the conversion for parts in the local gallery cache
+(`http://localhost:<port>/api/gallery/cache/<name>`), in Node's order:
+
+- assistant file parts inlined from the cache; a user's image inlined
+  (sniffed type, else its mediaType, else image/png), audio dropped, any
+  other file saved for the tools with its `[Attachment saved: …]` note;
+- every inlined user picture gets its path note (`attachments.PrepareTurnFile`);
+- old images offloaded as before (G245's step), then the turn's files
+  recorded (`Runner.TurnFiles`, herdrTurnAttachmentsGo) last, so a
+  fallback before it leaves Node one record.
+
+Node hands it over only with vision, Go's images step, no workspace host,
+and every part a gallery-cache `file` with a mediaType that is not a PDF
+and no providerReference (`historyFilePartInGo`); Go's compose checks the
+same (`turnprep/historyfiles.go`). Any part missing on disk, a failed
+materialize or a failed record sends the conversion back to Node
+(TurnHistoryNode). Node's wire now also leaves out the images taken out of
+the context, as Go's compose does. Node keeps the pre-send compaction of
+such a history (presendInGo off with files; Go's compose agrees).
+
+- Kill switch: `ALMA_NODE_TURN_HISTORY_FILES=1`.
+- Tests: `TestG247HistoryFilesInGo`, `TestG247Helpers`,
+  `TestG247ComposeFiles`, electron/turn-history.test.ts (G247).
+
+## G248 — a pickerless send stays Go's with Node up
+
+The desktop composer sends `["__auto__"]` and no MCP servers. Node's WS
+handler reads that (resolveClientToolSelection: the thread's tools, else
+the default selection, with its MCP servers) before prepareTurn; Go's entry
+kept the frame as sent, so Go's analyses tools section had no MCP tools and
+its tools-keys no servers, and every such send on a thread with MCP servers
+stayed in Node (native.log 2026-12-10 20:22:58: `body analyses tools:
+mismatch; body tools-keys: mismatch` after `[Tools] pickerless send …
+default-auto (1 tools, 2 MCP servers)`). The analyses shadow and the prompt
+bodies now read the entered send as the handler does
+(`g248_pickerless.go`, the idle driver's idleToolSelection); a sourced send
+is left as sent, as the handler leaves it.
+
+- Kill switch: `ALMA_NODE_ENTERED_PICKERLESS=1`.
+- Test: `TestG248EnteredPickerless`.
