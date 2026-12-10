@@ -25027,6 +25027,14 @@ Node's until later.
   setting, TURN servers, and GET /api/screen-live/diag (helper ping,
   Node's key order; Node's while Go does not serve the screen).
 
-Next: G201e3 — the privacy screen, the menu bar and Dock, windows fitted
-to the phone, the clipboard and the screen-lock setting on Go; then the
-screen on Go by default.
+- G201e3: the rest of the Go screen's world: the privacy screen through
+  the native app (capturehost.ScreenPost, nativeScreenPost's errors), the
+  menu bar and Dock (osascript), windows fitted to the phone
+  (fit_window/place_window on the shared lane), the clipboard (sysclip:
+  pbcopy/pbpaste, PowerShell, wl-clipboard or xclip, a UTF-8 locale for
+  launchd starts), the Mac's own lock setting (sysadminctl -screenLock
+  status), the agent's action clock (pip.SinceAction) and the input dry
+  run.
+
+Next: G201f — the screen on Go by default (the opt-in turned around, Node
+kept behind ALMA_GO_SCREEN_LIVE=0).

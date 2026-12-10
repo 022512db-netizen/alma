@@ -422,3 +422,14 @@ func AppLabel(bundle string) string {
 	}
 	return strings.ToUpper(leaf[:n]) + leaf[n:]
 }
+
+// SinceAction is msSinceLastComputerUseAction: how long ago the agent last
+// acted (never: as long as can be).
+func (s *Service) SinceAction() time.Duration {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.lastAction.IsZero() {
+		return time.Duration(1<<63 - 1)
+	}
+	return s.opts.Now().Sub(s.lastAction)
+}

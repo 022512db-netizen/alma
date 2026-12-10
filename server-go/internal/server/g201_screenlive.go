@@ -27,9 +27,8 @@ import (
 )
 
 // G201e2: the phone's Screen tab (/ws/screen) on Go, opt-in for now
-// (ALMA_GO_SCREEN_LIVE=1, a Mac with the native app hosting the bridge).
-// The privacy screen, the menu bar and Dock, windows fitted to the phone
-// and the clipboard come next (G201e3); until then Node serves it.
+// (ALMA_GO_SCREEN_LIVE=1, a Mac with the native app hosting the bridge);
+// Node serves it otherwise.
 
 const screenLiveGroup = "screen-live"
 
@@ -52,7 +51,7 @@ func (s *Server) startScreenLive(r *router.Registry) {
 }
 
 func (s *Server) screenLiveDeps(iab *iabhost.Hub) screenlive.Deps {
-	return screenlive.Deps{
+	d := screenlive.Deps{
 		Helper:          screenHelper{s.screenLiveSt.lanes},
 		HelperAvailable: func() bool { return s.cuHelperPath() != "" },
 		Displays: func() []screenlive.Display {
@@ -102,6 +101,8 @@ func (s *Server) screenLiveDeps(iab *iabhost.Hub) screenlive.Deps {
 			OnVirtualDisplays: iab.OnVirtualDisplays,
 		}, nil, log.Printf),
 	}
+	s.screenLiveMore(&d)
+	return d
 }
 
 // screenHelper is the lanes as the session's Helper: their errors are
