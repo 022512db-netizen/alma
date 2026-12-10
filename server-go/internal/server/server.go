@@ -1839,7 +1839,7 @@ func New(cfg Config) *Server {
 			Settings:        s.Settings,
 			PushState:       s.chromePushState, // G23: not to an idle Node
 			ExtensionSource: s.chromeExtensionSource, // G22: Go's path while Node is idle
-			Markdown:        &chromerelay.Markdown{Convert: s.Bridge.ChromeRelayMarkdown, Readability: s.Bridge.ChromeRelayReadability},
+			Markdown:        chromeReadMarkdown(func() string { return s.nodeScript }, chromerelay.Markdown{Convert: s.Bridge.ChromeRelayMarkdown, Readability: s.Bridge.ChromeRelayReadability}), // G233
 			PublicPort:      cfg.PublicPort,
 			DataDir:         cfg.DataDir,
 			WaitReady:       s.goReady,

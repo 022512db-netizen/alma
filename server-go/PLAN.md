@@ -25665,3 +25665,16 @@ read differently (a non-sha256 value, an Object.prototype name that Node's
 error after the first write reads in Go's words, not Node's.
 Tests: snapshots TestG232Rollback, TestG232RollbackEdges; threadshttp
 TestG232RollbackFiles.
+
+## G233 — the Chrome Relay's read without Node
+
+`ReadContent` (POST /api/chrome-relay/read, the turn's read) asked Node
+for its two JavaScript pieces (B71): `htmlToMarkdown` (Turndown + gfm)
+and the @mozilla/readability source it injects. A read while Node was
+idle woke it; a running Node was asked on every read (the tally showed
+`ChromeRelayMarkdown`/`ChromeRelayReadability`). The markdown is now
+`htmlmd.ToMarkdown` (pinned to Node by htmlToMarkdown.go.test.ts) and
+the source is read from the node_modules `require.resolve` finds from
+the server bundle (lib/node_modules in the app, the repo root in dev).
+A non-string html and a source Go cannot find stay Node's. Kill switch
+`ALMA_NODE_CHROME_READ=1`. Test: TestG233ChromeRead.
