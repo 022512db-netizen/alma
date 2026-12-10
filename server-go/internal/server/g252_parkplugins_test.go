@@ -71,6 +71,8 @@ func TestG252bStateFeeds(t *testing.T) {
 		{"bridge nodebridge.(*Client).CaptureHost <- capturehost.(*Service).register", false},
 		{"bridge nodebridge.(*Client).CaptureHost <- capturehost.(*Service).Resync", false},
 		{"bridge nodebridge.(*Client).ChromeRelayState <- server.(*Server).chromePushState", false},
+		{"bridge nodebridge.(*Client).MCPState <- mcpclient.(*Manager).publish", false},
+		{"bridge nodebridge.(*Client).MCPEvent <- server.(*Server).mcpEvent", true},
 		{"bridge nodebridge.(*Client).ChromeRelayMarkdown <- chromerelay.(*Hub).ReadContent", true},
 		{"proxy POST /__alma_go/capture-host", true},
 	} {

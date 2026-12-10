@@ -26017,5 +26017,6 @@ A bridge call that only mirrors Go's state into Node does not hold Node up
 for the parker: the capture host (the native app registers every half
 minute: 220 `/__alma_go/capture-host` in two hours) and the Chrome Relay's
 connection state. A later child gets both itself (capture Resync when it is
-ready, G23; the relay state pull at load, B37). Kill switch
-`ALMA_NODE_PARK_FEEDS=1`. Test: TestG252bStateFeeds.
+ready, G23; the relay state pull at load, B37), and the MCP connection
+state (every answer of Go's MCP bridge carries it, from `initialize` on).
+Kill switch `ALMA_NODE_PARK_FEEDS=1`. Test: TestG252bStateFeeds.

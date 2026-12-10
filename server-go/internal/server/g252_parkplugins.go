@@ -59,11 +59,13 @@ func (s *Server) parkPluginListRead(reason string) bool {
 // registers again every half minute: 220 /__alma_go/capture-host in two
 // hours) and the Chrome Relay's connection state. A Node woken later gets
 // both on its own: Resync hands it the host when it becomes ready (G23),
-// and it pulls the relay's state at load (B37). Kill switch
+// and it pulls the relay's state at load (B37); the MCP connection state
+// too (its mcp client pulls it when it starts). Kill switch
 // ALMA_NODE_PARK_FEEDS=1.
 var parkStateFeeds = map[string]bool{
 	"nodebridge.(*Client).CaptureHost":      true,
 	"nodebridge.(*Client).ChromeRelayState": true,
+	"nodebridge.(*Client).MCPState":         true,
 }
 
 // parkStateFeed: reason is one of parkStateFeeds.
