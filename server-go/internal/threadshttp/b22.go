@@ -620,7 +620,7 @@ func (s *Service) getThread(w http.ResponseWriter, r *http.Request, _ []byte, _ 
 	var t *jsonx.Object
 	gone, stale := false, false
 	if err := readTx(r.Context(), db, func(tx dbtx) error {
-		if t, err = readGetThread(tx, id, live, win); err != nil || t == nil {
+		if t, err = readGetThreadImages(tx, id, live, s.threadImages(), win); err != nil || t == nil {
 			gone = errors.Is(err, errWindowGone)
 			var sc *staleChronology
 			if stale = errors.As(err, &sc) && ChronologyRefreshEnabled(); !stale {
@@ -634,7 +634,7 @@ func (s *Service) getThread(w http.ResponseWriter, r *http.Request, _ []byte, _ 
 		// read after a turn does not need Node.
 		var synced *jsonx.Object
 		if werr := writeTx(r.Context(), db, func(tx *sql.Tx) (err error) {
-			t, synced, err = refreshChronology(tx, id, live)
+			t, synced, err = refreshThreadChronology(tx, id, func() (*jsonx.Object, error) { return readGetThreadImages(tx, id, live, s.threadImages()) })
 			logDefer(id, err)
 			return err
 		}); werr != nil {
@@ -716,7 +716,7 @@ func (s *Service) shadowGetThread(id string, db *sql.DB, goBody []byte) {
 		var t *jsonx.Object
 		if err := readTx(context.Background(), db, func(tx dbtx) error {
 			var err error
-			t, err = readGetThread(tx, id, true)
+			t, err = readGetThreadImages(tx, id, true, s.threadImages())
 			return err
 		}); err != nil || t == nil {
 			return nil
@@ -878,6 +878,14 @@ func emptyPathMigrates(tx dbtx, id string) (bool, error) {
 // readGetThread is getThread's read: readThread plus the checks for what
 // Node's handler would write (errDefer).
 func readGetThread(tx dbtx, id string, live bool, win ...*threadWindowReq) (*jsonx.Object, error) {
+	return readGetThreadImages(tx, id, live, nil, win...)
+}
+
+// readGetThreadImages is readGetThread with getThread's image pass (G228):
+// a row with image parts is answered as extractAndPersistImages +
+// slimMessageForRenderer answer it when images says the row needs no
+// rewrite (changing it in place); nil, or a row it refuses, is Node's.
+func readGetThreadImages(tx dbtx, id string, live bool, images func(dbtx, *jsonx.Object) bool, win ...*threadWindowReq) (*jsonx.Object, error) {
 	var w *threadWindowReq
 	if len(win) > 0 {
 		w = win[0]
@@ -896,12 +904,23 @@ func readGetThread(tx dbtx, id string, live bool, win ...*threadWindowReq) (*jso
 		}
 	}
 	for _, v := range t.Val("messages").([]any) {
-		img, err := imageLike(v.(*jsonx.Object).Val("message"))
-		if err != nil || img {
+		row := v.(*jsonx.Object)
+		img, err := imageLike(row.Val("message"))
+		if err != nil || img && (images == nil || !images(tx, row)) {
 			return nil, deferWhy("image parts")
 		}
 	}
 	return t, nil
+}
+
+// threadImages is getThread's image pass: the broadcast's (same rules, same
+// gallery cache). Kill switch ALMA_NODE_GET_THREAD_IMAGES=1: image threads
+// are read by Node, as before.
+func (s *Service) threadImages() func(dbtx, *jsonx.Object) bool {
+	if os.Getenv("ALMA_NODE_GET_THREAD_IMAGES") == "1" {
+		return nil
+	}
+	return s.imageRowForBroadcast
 }
 
 // ---- branch ------------------------------------------------------------------

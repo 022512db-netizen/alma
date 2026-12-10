@@ -25604,3 +25604,17 @@ Node waking later adopts that daemon. A missing helper answers Node's
 stop, tear down, stay usable). pipClose closes the shared client.
 Kill switch `ALMA_NODE_IDLE_CUDAEMON=1`. Tests: recorder
 TestG227CUDaemonShutdown, server TestG227IdleCUDaemon (fakecu, `!windows`).
+
+## G228 — GET /api/threads/:id for threads with images read in Go
+
+Any thread with an image (a pasted screenshot, a tool's image output)
+deferred its read to Node ("image parts"), so opening it woke an idle Node.
+getThread's reads now run the broadcast's image pass (imageRowForBroadcast):
+when extractAndPersistImages would leave every row as it is (image file
+parts already on this server's gallery cache URL, no data: URL, no tool
+output still carrying image_base64, gallery_cache_meta schema 2), the
+thread is answered in Go, tool image outputs slimmed to image_url as
+slimMessageForRenderer sends them. The chronology refresh and the shadow
+compare use the same pass. A row Node would rewrite stays Node's (it
+persists the base64 to the gallery cache). Kill switch:
+ALMA_NODE_GET_THREAD_IMAGES=1. Test: threadshttp TestG228GetThreadImages.
