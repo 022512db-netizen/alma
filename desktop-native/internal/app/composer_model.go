@@ -435,10 +435,10 @@ func (a *App) cmpModelRow(c *ui.Context, p *theme.Palette, key string, it cmpMod
 				if d, ok := m.Description.(string); ok && d != "" {
 					ui.Text(c, d).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground.Alpha(0.8)).MaxLines(1).Ellipsis("…")
 				}
-				ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
+				ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(8).Children(func() {
 					cmpCapIcons(c, p, m.Capabilities)
-					ui.Text(c, m.ID).Font(theme.FontMono).FontSize(10).LineHeight(20.0 / 14).
-						TextColor(p.MutedForeground.Alpha(0.5))
+					ui.Text(c, m.ID).Font(theme.FontMono).FontSize(11).LineHeight(20.0 / 14).
+						TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0)
 				})
 			})
 		})
@@ -449,14 +449,15 @@ func (a *App) cmpModelRow(c *ui.Context, p *theme.Palette, key string, it cmpMod
 	return outer
 }
 
-// cmpCapIcons is getModelCapabilityIcons at scale-[0.75] origin-left:
-// h-2.5 icons at half opacity, gap-2, in muted/80.
+// cmpCapIcons is the model's capabilities: h-3 icons and its context
+// window in muted, gap-1.5. getModelCapabilityIcons' scale-[0.75] h-2.5 at
+// muted/40 and the id at muted/50 in 10px were too small and too faint to
+// read (Discord: ndemonctur, 这个颜色淡而且字体小，都看不清).
 func cmpCapIcons(c *ui.Context, p *theme.Palette, caps api.CmpCaps) {
-	const s = 0.75
-	fg := p.MutedForeground.Alpha(0.8 * 0.5)
-	ui.Row(c).Gap(6.5 * s).AlignItems(ui.Center).Children(func() {
+	fg := p.MutedForeground
+	ui.Row(c).Gap(4.875).AlignItems(ui.Center).Shrink(0).Children(func() {
 		icon := func(ic *ui.SVG, tip string) {
-			ui.Icon(c, ic).Size(8.125*s, 8.125*s).TextColor(fg).Tooltip(tip)
+			ui.Icon(c, ic).Size(9.75, 9.75).TextColor(fg).Tooltip(tip)
 		}
 		if caps.Vision {
 			icon(luEye, "Vision")
@@ -474,7 +475,7 @@ func cmpCapIcons(c *ui.Context, p *theme.Palette, caps api.CmpCaps) {
 			if n >= 1000000 {
 				l = fmt.Sprintf("%dM", int(math.Round(float64(n)/1000000)))
 			}
-			ui.Text(c, l).FontSize(9 * s).FontWeight(500).LineHeight(1.25).TextColor(fg).Tooltip(fmt.Sprintf("%d tokens", n))
+			ui.Text(c, l).FontSize(10.5).FontWeight(500).LineHeight(1.25).TextColor(fg).Tooltip(fmt.Sprintf("%d tokens", n))
 		}
 	})
 }
