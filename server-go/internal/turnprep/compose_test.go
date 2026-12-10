@@ -562,7 +562,7 @@ func TestG7dComposeHistory(t *testing.T) {
 	notComposed("no bridge secret")
 	env["ALMA_GO_BRIDGE_SECRET"] = "s"
 	q.Messages = append(msgs, historyMsg(historyPart("tool-BrowserScreenshot")))
-	notComposed("a BrowserScreenshot replay")
+	notComposed("a BrowserScreenshot replay with Go's image steps off")
 	q.Messages = append(msgs, historyMsg(historyPart("file")))
 	notComposed("a file part")
 	q.Messages = append(msgs, "not an object")
@@ -644,7 +644,21 @@ func TestG7dComposePresend(t *testing.T) {
 	if !c2.Owned["presendInGo"] {
 		t.Fatalf("an MCP replay, G216 on: %q", c2.Not["presendInGo"])
 	}
+	// G269: a screenshot replay likewise.
+	c2 = newComposed("historyInGo", "initialActiveTools")
+	c2.P.Tools = []nodebridge.TurnTool{{Name: "Bash", Builtin: "Bash"}}
+	c2.shotTools = []string{"ChromeRelayScreenshot"}
+	composePresend(q, c2)
+	if !c2.Owned["presendInGo"] {
+		t.Fatalf("a screenshot replay, G215 on: %q", c2.Not["presendInGo"])
+	}
 	env["ALMA_GO_TURN_PRESEND_READ"] = ""
+	c2 = newComposed("historyInGo", "initialActiveTools")
+	c2.shotTools = []string{"ChromeRelayScreenshot"}
+	composePresend(q, c2)
+	if c2.Owned["presendInGo"] || !strings.Contains(c2.Not["presendInGo"], "screenshot") {
+		t.Fatalf("a screenshot replay, off: %q", c2.Not["presendInGo"])
+	}
 	c2 = newComposed("historyInGo", "initialActiveTools")
 	c2.mcpTools = []string{"mcp__s__shot"}
 	composePresend(q, c2)

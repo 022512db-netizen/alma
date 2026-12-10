@@ -116,7 +116,7 @@ func TestG35HistoryMCPReplay(t *testing.T) {
 	}
 	text := out(`{"type":"text","text":"hi"}`, `{"type":"resource","resource":{"uri":"x://a","text":"t"}}`)
 	msgs := []any{historyMsg(part("tool-"+name, text), part("tool-Read", nil), part("tool-mcp_read_resource", out(`{"type":"image","data":"AA==","mimeType":"image/png"}`)), part("tool-"+name, text))}
-	read, mcpTools, why := historyReadTools(msgs, tools, mcp)
+	read, mcpTools, _, why := historyReadTools(msgs, tools, mcp)
 	if why != "" || !reflect.DeepEqual(read, []string{"Read"}) || !reflect.DeepEqual(mcpTools, []string{name}) {
 		t.Fatalf("got %v %v %q", read, mcpTools, why)
 	}
@@ -128,16 +128,16 @@ func TestG35HistoryMCPReplay(t *testing.T) {
 		// The binary one is a later call of a tool already seen.
 		m := append(append([]any{}, msgs...), historyMsg(part("dynamic-tool", out(bin))))
 		m[len(m)-1].(*jsonx.Object).Val("parts").([]any)[0].(*jsonx.Object).Set("toolName", name)
-		if _, _, why := historyReadTools(m, tools, mcp); !strings.Contains(why, "image, audio or blob") {
+		if _, _, _, why := historyReadTools(m, tools, mcp); !strings.Contains(why, "image, audio or blob") {
 			t.Fatalf("%s: %q", bin, why)
 		}
 	}
 	// Not selected this turn: the tool has no toModelOutput, any output.
-	if _, mt, why := historyReadTools(msgs, []string{"Read"}, mcp); why != "" || len(mt) != 0 {
+	if _, mt, _, why := historyReadTools(msgs, []string{"Read"}, mcp); why != "" || len(mt) != 0 {
 		t.Fatalf("unselected: %v %q", mt, why)
 	}
 	// Selected, but Go holds no entry: Node converts.
-	if _, _, why := historyReadTools(msgs, tools, nil); !strings.Contains(why, "not a catalog built-in") {
+	if _, _, _, why := historyReadTools(msgs, tools, nil); !strings.Contains(why, "not a catalog built-in") {
 		t.Fatalf("no entry: %q", why)
 	}
 

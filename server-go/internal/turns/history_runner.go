@@ -88,10 +88,15 @@ func applyHistoryInGo(ctx context.Context, b Bridge, p *nodebridge.TurnPrepareRe
 		if out, why = historyFilesInGo(ctx, b, &req, p.ThreadID, msgs); why == "" {
 			msgs = out
 		}
-	case req.ImageOffloadAt != nil && req.AttachmentsDir != "" && req.VisionInput != nil && *req.VisionInput:
-		// R4b: no user image (no file part), a model that sees: the offload
-		// is the one step after the conversion.
-		msgs, why = offloadOldImages(msgs, req.AttachmentsDir, *req.ImageOffloadAt)
+	case req.ImageOffloadAt != nil && req.AttachmentsDir != "":
+		// R4b: no user image (no file part), so the vision relay has
+		// nothing to describe: the offload is the step after the
+		// conversion, then the strip (a no-op for a model that sees). G269:
+		// a replayed ChromeRelay screenshot comes as an image whatever the
+		// model sees, so its history has these inputs for any model.
+		if msgs, why = offloadOldImages(msgs, req.AttachmentsDir, *req.ImageOffloadAt); why == "" {
+			msgs = stripImagesForNonVisionModel(msgs, req.VisionInput)
+		}
 	case messagesContainImages(msgs):
 		why = "images"
 	}

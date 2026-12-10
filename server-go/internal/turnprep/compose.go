@@ -18,6 +18,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"os"
 	"slices"
 	"sort"
 	"strings"
@@ -73,8 +74,9 @@ type Composed struct {
 	late []string
 	// ToolShellWhy is why P.ToolShell is nil (toolshell.go).
 	ToolShellWhy string
-	// readTools is historyInGo's readTools; mcpTools its mcpTools (G35).
-	readTools, mcpTools []string
+	// readTools is historyInGo's readTools; mcpTools its mcpTools (G35);
+	// shotTools its shotTools (G269).
+	readTools, mcpTools, shotTools []string
 	// historyFiles (G247): the history Go's runner converts has file parts.
 	historyFiles bool
 }
@@ -1102,7 +1104,7 @@ func composeHistory(q *Request, c *Composed) {
 		c.not("no data dir (galleryCacheDir)", keys...)
 		return
 	}
-	readTools, mcpTools, why := historyReadTools(q.Messages, q.Tools, q.MCPDefs)
+	readTools, mcpTools, shotTools, why := historyReadTools(q.Messages, q.Tools, q.MCPDefs)
 	if why != "" {
 		c.not(why, keys...)
 		return
@@ -1119,8 +1121,14 @@ func composeHistory(q *Request, c *Composed) {
 	}
 	// R4b: images replayed for a model that sees them go with the old-image
 	// offload's inputs (turnHistoryForGo); Go's runner offloads.
-	images := vision && (len(readTools) > 0 || len(mcpTools) > 0 || files)
+	// G269: a replayed ChromeRelay screenshot is an image for any model
+	// (Node's offload, then its strip), so its history always has them.
+	images := vision && (len(readTools) > 0 || len(mcpTools) > 0 || files) || len(shotTools) > 0
 	if images && !composeFlag(env, "ALMA_GO_TURN_HISTORY_IMAGES") {
+		if len(shotTools) > 0 {
+			c.not("a replayed screenshot may carry an image: Node converts the history", keys...)
+			return
+		}
 		if len(readTools) > 0 {
 			c.not("a replayed Read result may carry an image: Node converts the history", keys...)
 			return
@@ -1136,6 +1144,9 @@ func composeHistory(q *Request, c *Composed) {
 	w.Set("readTools", stringsAny(readTools))
 	if len(mcpTools) > 0 {
 		w.Set("mcpTools", stringsAny(mcpTools)) // G35: Node's wire has none (it converts)
+	}
+	if len(shotTools) > 0 {
+		w.Set("shotTools", stringsAny(shotTools)) // G269: Go's own, as mcpTools
 	}
 	if p.TurnVisionInput != nil {
 		w.Set("visionInput", *p.TurnVisionInput)
@@ -1158,7 +1169,7 @@ func composeHistory(q *Request, c *Composed) {
 	}
 	p.HistoryInGo = json.RawMessage(b)
 	p.ModelMessages = json.RawMessage(`[]`)
-	c.readTools, c.mcpTools = readTools, mcpTools
+	c.readTools, c.mcpTools, c.shotTools = readTools, mcpTools, shotTools
 	c.historyFiles = files
 	c.own(keys...)
 }
@@ -1166,19 +1177,20 @@ func composeHistory(q *Request, c *Composed) {
 // historyReadTools is turnHistoryWire's readTools over the turn's tools
 // (selectedTools' names) (file parts: historyFiles), or why Go has no
 // wire: the replayed tools in their first order whose
-// toModelOutput is read.ts's (Read); a replayed built-in with another
-// toModelOutput (BrowserScreenshot, ChromeRelayScreenshot) or a tool that is
-// not a catalog built-in keeps the conversion Node's.
-func historyReadTools(msgs []any, tools []string, mcp map[string]nodebridge.TurnTool) (readTools, mcpTools []string, why string) {
+// toModelOutput is read.ts's (Read), the MCP tools Go calls (mcpTools) and
+// the screenshot built-ins (shotTools, G269: BrowserScreenshot,
+// ChromeRelayScreenshot); a tool that is not a catalog built-in keeps the
+// conversion Node's.
+func historyReadTools(msgs []any, tools []string, mcp map[string]nodebridge.TurnTool) (readTools, mcpTools, shotTools []string, why string) {
 	if tools == nil {
-		return nil, nil, "no turn_tools"
+		return nil, nil, nil, "no turn_tools"
 	}
 	readTools = []string{}
 	seen := map[string]bool{}
 	for _, m := range msgs {
 		mo, ok := jsonx.AsObject(m)
 		if !ok {
-			return nil, nil, "a message that is not an object"
+			return nil, nil, nil, "a message that is not an object"
 		}
 		parts, ok := mo.Val("parts").([]any)
 		if !ok {
@@ -1187,7 +1199,7 @@ func historyReadTools(msgs []any, tools []string, mcp map[string]nodebridge.Turn
 		for _, part := range parts {
 			po, ok := jsonx.AsObject(part)
 			if !ok {
-				return nil, nil, "a part that is not an object"
+				return nil, nil, nil, "a part that is not an object"
 			}
 			typ, _ := po.Val("type").(string)
 			var name any
@@ -1203,13 +1215,13 @@ func historyReadTools(msgs []any, tools []string, mcp map[string]nodebridge.Turn
 			}
 			n, ok := name.(string)
 			if !ok {
-				return nil, nil, "a dynamic tool without a name"
+				return nil, nil, nil, "a dynamic tool without a name"
 			}
 			def, isMCP := mcp[n]
 			isMCP = isMCP && def.MCP != nil && def.MCP.Resource == "" && slices.Contains(tools, n)
 			if isMCP && mcpOutputHasBinary(po.Val("output")) {
 				// getMCPToolSet's toModelOutput makes it a file part.
-				return nil, nil, "a replayed " + n + " result with an image, audio or blob: Node converts the history"
+				return nil, nil, nil, "a replayed " + n + " result with an image, audio or blob: Node converts the history"
 			}
 			if seen[n] {
 				continue
@@ -1223,7 +1235,14 @@ func historyReadTools(msgs []any, tools []string, mcp map[string]nodebridge.Turn
 				readTools = append(readTools, n)
 				continue
 			case "BrowserScreenshot", "ChromeRelayScreenshot":
-				return nil, nil, "a replayed " + n + " result: its toModelOutput is Node's"
+				if _, ok := mcp[n]; ok || !historyShotsInGo() {
+					return nil, nil, nil, "a replayed " + n + " result: its toModelOutput is Node's"
+				}
+				if _, ok := turntools.Builtin(n); !ok {
+					return nil, nil, nil, "a replayed " + n + " result: not a catalog built-in"
+				}
+				shotTools = append(shotTools, n)
+				continue
 			}
 			if isMCP {
 				mcpTools = append(mcpTools, n)
@@ -1233,12 +1252,15 @@ func historyReadTools(msgs []any, tools []string, mcp map[string]nodebridge.Turn
 				continue // the resource tools have no toModelOutput
 			}
 			if _, ok := turntools.Builtin(n); !ok && n != "run_script" {
-				return nil, nil, "a replayed " + n + " result: not a catalog built-in"
+				return nil, nil, nil, "a replayed " + n + " result: not a catalog built-in"
 			}
 		}
 	}
-	return readTools, mcpTools, ""
+	return readTools, mcpTools, shotTools, ""
 }
+
+// historyShotsInGo is G269's kill switch (ALMA_NODE_HISTORY_SHOTS=1).
+func historyShotsInGo() bool { return os.Getenv("ALMA_NODE_HISTORY_SHOTS") != "1" }
 
 // mcpOutputHasBinary reports an MCP result whose content has an image or
 // audio item, or a resource with a blob.
@@ -1287,12 +1309,15 @@ func composePresend(q *Request, c *Composed) {
 		// G247: server.ts leaves a history with files its own pre-send.
 		c.not("a history with files: Node's pre-send compaction", k)
 		return
-	case len(c.readTools)+len(c.mcpTools) > 0 && (q.Native == nil || q.Native.Getenv == nil || !composeFlag(q.Native.Getenv, "ALMA_GO_TURN_PRESEND_READ")):
-		// G215/G216: the decision, the compaction and the conversion after
-		// it read replayed Read and MCP results as Node's do.
-		if len(c.readTools) > 0 {
+	case len(c.readTools)+len(c.mcpTools)+len(c.shotTools) > 0 && (q.Native == nil || q.Native.Getenv == nil || !composeFlag(q.Native.Getenv, "ALMA_GO_TURN_PRESEND_READ")):
+		// G215/G216/G269: the decision, the compaction and the conversion
+		// after it read replayed Read, MCP and screenshot results as Node's do.
+		switch {
+		case len(c.readTools) > 0:
 			c.not("a Read result to replay: Node compacts before it converts", k)
-		} else {
+		case len(c.shotTools) > 0:
+			c.not("a screenshot result to replay: Node compacts before it converts", k)
+		default:
 			c.not("an MCP result to replay: Node compacts before it converts", k)
 		}
 		return

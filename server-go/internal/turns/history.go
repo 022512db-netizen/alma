@@ -69,6 +69,10 @@ type TurnHistoryRequest struct {
 	// getMCPToolSet's (mcpModelOutput); Go's own field (G35), Node's wire has
 	// none.
 	MCPTools []string `json:"mcpTools,omitempty"`
+	// ShotTools (G269) names the selected BrowserScreenshot /
+	// ChromeRelayScreenshot tools whose replayed results Go converts
+	// (shotModelOutput); Go's own field, Node's wire has none.
+	ShotTools []string `json:"shotTools,omitempty"`
 	// VisionInput is the turn's visionInput (null = unknown).
 	VisionInput     *bool  `json:"visionInput"`
 	GalleryCacheDir string `json:"galleryCacheDir"`
@@ -123,6 +127,9 @@ func ConvertHistory(req *TurnHistoryRequest) ([]ai.ModelMessage, error) {
 		ts.Add(name, &ai.Tool{ToModelOutput: func(o ai.ToModelOutputOptions) (provider.ToolResultOutput, error) {
 			return mcpModelOutput(o.Output), nil
 		}})
+	}
+	for _, name := range req.ShotTools {
+		ts.Add(name, &ai.Tool{ToModelOutput: shotModelOutput(name, req.VisionInput)})
 	}
 	out, err := ai.ConvertToModelMessages(msgs, &ai.ConvertToModelMessagesOptions{Tools: ts})
 	if err != nil {

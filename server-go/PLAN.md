@@ -26305,3 +26305,24 @@ timeouts (45s/60s) and unreachable addresses. Signed-in sites stay local; with
 no DeepSeek key the default search runs (Google in the app's web view).
 Non-ASCII keys and lone surrogates fall back to Node. Kill switch
 `ALMA_NODE_WEB_DEEPSEEK=1`.
+
+## G269 — replayed screenshots are converted in Go
+
+A send whose history replays a BrowserScreenshot or ChromeRelayScreenshot
+result woke Node (`historyInGo (a replayed ChromeRelayScreenshot result: its
+toModelOutput is Node's)`, seen in a real log). Go already had both
+toModelOutputs for the live call (`browserScreenshotModelOutput`,
+`chromeRelayScreenshotModelOutput`), so:
+
+- turnprep's `historyReadTools` names the selected screenshot built-ins in
+  a new Go-only wire field, `shotTools` (an MCP namesake stays Node's), and
+  `ConvertHistory` registers `shotModelOutput` for them. An output JS would
+  read otherwise (a number, a boolean, an array, a truthy non-string
+  `image_base64`/`error`, an object caption field) is Node's conversion.
+- A relay screenshot is an image whatever the model sees (Node strips it
+  after the relay), so a history with shotTools carries the offload's
+  inputs for any model, and Go's runner now runs Node's whole tail for a
+  file-less history: offload, then `stripImagesForNonVisionModel` (the
+  vision relay reads user images only, and a file-less history has none).
+- The pre-send compaction gate (G215) covers shotTools too.
+- Kill switch: `ALMA_NODE_HISTORY_SHOTS=1`.
