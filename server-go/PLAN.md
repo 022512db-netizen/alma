@@ -26131,3 +26131,15 @@ _activePathRebuilt: false}, with Node's warning), then on a full read the
 chronology refresh (thread_updated when it changed). The read answers
 that state; the next is migrateEmptyPath's. A generating thread, a
 non-string entry, or the kill switch ALMA_NODE_DEAD_PATH=1 is Node's.
+
+## G259 — an escaped surrogate pair in a row reads in Go
+
+surrogateCols deferred any row whose stored JSON held a backslash-u
+D800–DFFF escape, so a thread with an emoji some writer had escaped as a
+pair woke Node on every open (15 threads of one install). jsonx decodes a
+well-formed pair to the character JSON.parse gives, and both serializers
+write it back raw, so only a lone surrogate (JSON.parse keeps it, jsonx
+gives U+FFFD) is Node's now: loneSurrogateEscape scans the text, skipping
+escaped backslashes. Every surrogateCols caller (GET, the compaction and
+item-id writes, reactions, failed attempts, after-turn) gains it. Kill
+switch ALMA_NODE_SURROGATE_PAIRS=1: any surrogate escape is Node's.

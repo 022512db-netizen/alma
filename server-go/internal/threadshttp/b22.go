@@ -238,9 +238,9 @@ func walkPath(all []lightRow, path []string) (rebuilt []string, reliable bool, e
 	return rebuilt, true, nil
 }
 
-// surrogateCols finds a stored \uD8xx-\uDFxx escape in the message or
-// metadata column of the given rows (JSON.parse keeps a lone surrogate
-// that Go's decoder replaces).
+// surrogateCols finds a stored lone \uD8xx-\uDFxx escape in the message
+// or metadata column of the given rows (JSON.parse keeps a lone surrogate
+// that Go's decoder replaces; a well-formed pair decodes alike, G259).
 func surrogateCols(tx dbtx, ids []string) (bool, error) {
 	if len(ids) == 0 {
 		return false, nil
@@ -261,7 +261,7 @@ func surrogateCols(tx dbtx, ids []string) (bool, error) {
 		if err := rows.Scan(&msg, &meta); err != nil {
 			return false, err
 		}
-		if surrogateEscape.MatchString(msg.String) || surrogateEscape.MatchString(meta.String) {
+		if loneSurrogateEscape(msg.String) || loneSurrogateEscape(meta.String) {
 			return true, nil
 		}
 	}
