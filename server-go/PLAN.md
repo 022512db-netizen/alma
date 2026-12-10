@@ -26500,5 +26500,11 @@ them in memory). Kill switch: ALMA_NODE_ACP_HOOKS=1.
 G279b: a Node-less ACP turn's auto-continuation after a denial is Go's
 (turns/acp.go acpContinueLocal, threadshttp.ACPContinueRow): the
 'continue' user row at the path's end, indexed and broadcast, then the
-next bubble's ids and insert options. Next: an ACP turn prepared in Go
-(buildAcpSessionConfig), which makes ACP turns Node-less.
+next bubble's ids and insert options.
+
+G279c-1: buildAcpSessionConfig + agentLaunch in Go
+(acphost.BuildTurnACPConfig; acpsession's acpAuthMethodFor, acpAgentKeyEnv,
+withAcpUserEnv, codexAcpAuthMethodId and the local MCP conversion with
+resolveMcpCommand and PATH). An SSH project's agent and a Copilot-linked
+codex-acp stay Node's (ErrConfigNode). Next: prepare's acp block composed
+with it, which makes ACP turns Node-less.
