@@ -55,5 +55,11 @@ func (s *Server) proxyPreparer() *llmproxy.Preparer {
 		},
 		Runtime:   runtime,
 		LookupEnv: os.LookupEnv,
+		Copilot: func() llmproxy.CopilotTokens { // G276
+			if s.Copilot == nil {
+				return nil
+			}
+			return s.Copilot
+		},
 	}
 }

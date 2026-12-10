@@ -1,0 +1,214 @@
+{
+ "node": "v22.22.0",
+ "platform": "darwin",
+ "arch": "arm64",
+ "cases": {
+  "anthropic": {
+   "answer": {
+    "kind": "go",
+    "route": "anthropic",
+    "stream": false,
+    "model": "gpt-x",
+    "baseUrl": "https://api.githubcopilot.com",
+    "cachedApiType": null,
+    "chat": {
+     "url": "https://api.githubcopilot.com/chat/completions",
+     "headers": [
+      [
+       "accept",
+       "application/json"
+      ],
+      [
+       "authorization",
+       "Bearer tok-test"
+      ],
+      [
+       "content-type",
+       "application/json"
+      ],
+      [
+       "copilot-integration-id",
+       "vscode-chat"
+      ],
+      [
+       "editor-plugin-version",
+       "copilot-chat/0.26.7"
+      ],
+      [
+       "editor-version",
+       "vscode/1.104.1"
+      ],
+      [
+       "openai-intent",
+       "conversation-edits"
+      ],
+      [
+       "user-agent",
+       "GitHubCopilotChat/0.26.7"
+      ],
+      [
+       "x-initiator",
+       "agent"
+      ],
+      [
+       "x-stainless-arch",
+       "arm64"
+      ],
+      [
+       "x-stainless-lang",
+       "js"
+      ],
+      [
+       "x-stainless-os",
+       "MacOS"
+      ],
+      [
+       "x-stainless-package-version",
+       "6.25.0"
+      ],
+      [
+       "x-stainless-retry-count",
+       "0"
+      ],
+      [
+       "x-stainless-runtime",
+       "node"
+      ],
+      [
+       "x-stainless-runtime-version",
+       "v22.22.0"
+      ]
+     ],
+     "body": "{\"model\":\"gpt-x\",\"messages\":[{\"role\":\"system\",\"content\":\"You are A.\\nBe brief.\"},{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"look é\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,iVBORw0KGgo=\"}}]},{\"role\":\"assistant\",\"content\":\"ok\",\"tool_calls\":[{\"id\":\"call_1\",\"type\":\"function\",\"function\":{\"name\":\"Read\",\"arguments\":\"{\\\"path\\\":\\\"/a\\\",\\\"n\\\":1.5}\"}}]},{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"next\"}]},{\"role\":\"tool\",\"tool_call_id\":\"call_1\",\"content\":\"Error: line1\\nline2\"},{\"role\":\"tool\",\"tool_call_id\":\"call_2\",\"content\":\"plain\"},{\"role\":\"tool\",\"tool_call_id\":\"call_3\",\"content\":\"\"},{\"role\":\"assistant\",\"content\":\" \",\"tool_calls\":[{\"id\":\"call_4\",\"type\":\"function\",\"function\":{\"name\":\"Ls\",\"arguments\":\"{}\"}}]},{\"role\":\"assistant\",\"content\":\"plain answer\"},{\"role\":\"user\",\"content\":\"go on\"}],\"max_completion_tokens\":8192,\"temperature\":0.5,\"top_p\":1,\"stop\":[\"END\"],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"Read\",\"description\":\"read a file\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"}}}}},{\"type\":\"function\",\"function\":{\"name\":\"Ls\",\"parameters\":{\"type\":\"object\"}}}],\"tool_choice\":\"required\"}",
+     "timeoutMs": 600000,
+     "maxRetries": 2
+    },
+    "responses": {
+     "url": "https://api.githubcopilot.com/responses",
+     "headers": [
+      [
+       "Content-Type",
+       "application/json"
+      ],
+      [
+       "Authorization",
+       "Bearer tok-test"
+      ],
+      [
+       "Copilot-Integration-Id",
+       "vscode-chat"
+      ],
+      [
+       "User-Agent",
+       "GitHubCopilotChat/0.26.7"
+      ],
+      [
+       "Editor-Version",
+       "vscode/1.104.1"
+      ],
+      [
+       "Editor-Plugin-Version",
+       "copilot-chat/0.26.7"
+      ],
+      [
+       "editor-version",
+       "vscode/1.104.1"
+      ],
+      [
+       "editor-plugin-version",
+       "copilot-chat/0.26.7"
+      ],
+      [
+       "x-initiator",
+       "agent"
+      ],
+      [
+       "Openai-Intent",
+       "conversation-edits"
+      ]
+     ],
+     "body": "{\"model\":\"gpt-x\",\"input\":[{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"look é\"},{\"type\":\"input_image\",\"image_url\":\"data:image/png;base64,iVBORw0KGgo=\"}]},{\"type\":\"function_call\",\"call_id\":\"call_1\",\"name\":\"Read\",\"arguments\":\"{\\\"path\\\":\\\"/a\\\",\\\"n\\\":1.5}\"},{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"ok\"}]},{\"type\":\"function_call_output\",\"call_id\":\"call_1\",\"output\":\"Error: line1\\nline2\"},{\"type\":\"function_call_output\",\"call_id\":\"call_2\",\"output\":\"plain\"},{\"type\":\"function_call_output\",\"call_id\":\"call_3\",\"output\":\"\"},{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"next\"}]},{\"type\":\"function_call\",\"call_id\":\"call_4\",\"name\":\"Ls\",\"arguments\":\"{}\"},{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"plain answer\"}]},{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"go on\"}]}],\"instructions\":\"You are A.\\nBe brief.\",\"max_output_tokens\":8192,\"temperature\":0.5,\"top_p\":1,\"tools\":[{\"type\":\"function\",\"name\":\"Read\",\"description\":\"read a file\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"}}}},{\"type\":\"function\",\"name\":\"Ls\",\"parameters\":{\"type\":\"object\"}}],\"stream\":false}"
+    }
+   }
+  },
+  "responses": {
+   "answer": {
+    "kind": "go",
+    "route": "responses",
+    "stream": true,
+    "chat": {
+     "url": "https://api.githubcopilot.com/chat/completions",
+     "headers": [
+      [
+       "accept",
+       "application/json"
+      ],
+      [
+       "authorization",
+       "Bearer tok-test"
+      ],
+      [
+       "content-type",
+       "application/json"
+      ],
+      [
+       "copilot-integration-id",
+       "vscode-chat"
+      ],
+      [
+       "editor-plugin-version",
+       "copilot-chat/0.26.7"
+      ],
+      [
+       "editor-version",
+       "vscode/1.104.1"
+      ],
+      [
+       "openai-intent",
+       "conversation-edits"
+      ],
+      [
+       "user-agent",
+       "GitHubCopilotChat/0.26.7"
+      ],
+      [
+       "x-initiator",
+       "agent"
+      ],
+      [
+       "x-stainless-arch",
+       "arm64"
+      ],
+      [
+       "x-stainless-lang",
+       "js"
+      ],
+      [
+       "x-stainless-os",
+       "MacOS"
+      ],
+      [
+       "x-stainless-package-version",
+       "6.25.0"
+      ],
+      [
+       "x-stainless-retry-count",
+       "0"
+      ],
+      [
+       "x-stainless-runtime",
+       "node"
+      ],
+      [
+       "x-stainless-runtime-version",
+       "v22.22.0"
+      ]
+     ],
+     "body": "{\"model\":\"gpt-x\",\"messages\":[{\"role\":\"system\",\"content\":\"You are A.\\n\\n\\n\\ndev str\"},{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"look é\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,iVBORw0KGgo=\"}}]},{\"role\":\"user\",\"content\":\"only\"},{\"role\":\"assistant\",\"content\":\"sure\"},{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"call_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"type\":\"function\",\"function\":{\"name\":\"shell\",\"arguments\":\"{\\\"cmd\\\":[\\\"ls\\\"]}\"}}]},{\"role\":\"tool\",\"content\":\"a.txt\\nb.txt\",\"tool_call_id\":\"call_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"},{\"role\":\"assistant\",\"content\":\"plain\"},{\"role\":\"assistant\",\"content\":[]},{\"role\":\"system\",\"content\":\"sys after\\n\\n\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"max_tokens\":500,\"response_format\":{\"type\":\"json_schema\",\"json_schema\":{\"description\":\"d\",\"name\":\"out_1\",\"schema\":{\"type\":\"object\",\"properties\":{\"x\":{\"type\":\"string\"}}},\"strict\":false}},\"reasoning_effort\":\"high\",\"temperature\":0.3,\"tool_choice\":\"required\",\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"shell\",\"parameters\":{\"type\":\"object\",\"properties\":{\"cmd\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"opts\":{\"type\":\"object\",\"properties\":{},\"required\":[]},\"alt\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{},\"required\":[]},{\"type\":\"null\"},true]}},\"additionalProperties\":false,\"required\":[]},\"description\":\"run\",\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"noargs\",\"parameters\":{}}}],\"top_p\":0.9}",
+     "timeoutMs": 90000,
+     "maxRetries": 2
+    }
+   }
+  }
+ }
+}

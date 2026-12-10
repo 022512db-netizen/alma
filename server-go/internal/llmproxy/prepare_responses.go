@@ -77,6 +77,19 @@ func (s *Service) prepareResponses(ctx context.Context, providerID, auth string,
 	if hasAuth && strings.HasPrefix(auth, "Bearer ") {
 		apiKey = auth[len("Bearer "):]
 	}
+	var extra [][2]string
+	if typ == "copilot" {
+		key, reply, ok := p.copilotKey(ctx, row, "[Responses API]", func(msg string) *jsonx.Object {
+			return respReplyError(msg, "internal_server_error", "server_error")
+		})
+		if !ok {
+			return nil
+		}
+		if reply != nil {
+			return reply
+		}
+		apiKey, extra = key, copilotHeaders
+	}
 	if apiKey == "" {
 		return prepReply(401, respReplyError("API key is required. Provide it via Authorization header.", "authentication_error", "missing_api_key"))
 	}
@@ -99,7 +112,7 @@ func (s *Service) prepareResponses(ctx context.Context, providerID, auth string,
 	if !ok {
 		return nil
 	}
-	chat, ok := sdkChatUpstream(baseURL, apiKey, payload, rt, respTimeoutMs)
+	chat, ok := sdkChatUpstream(baseURL, apiKey, extra, payload, rt, respTimeoutMs)
 	if !ok {
 		return nil
 	}

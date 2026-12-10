@@ -285,13 +285,14 @@ func TestG271BaseURLs(t *testing.T) {
 	if got, _ := proxyBaseURL("openai", "https://o.example.invalid"); got != "https://o.example.invalid" {
 		t.Errorf("own base: %q", got)
 	}
-	for _, typ := range []string{"copilot", "google"} {
-		if _, ok := proxyBaseURL(typ, nil); ok {
-			t.Errorf("%s: not deferred", typ)
-		}
+	if _, ok := proxyBaseURL("google", nil); ok {
+		t.Errorf("google: not deferred")
+	}
+	if got, ok := proxyBaseURL("copilot", nil); !ok || got != "https://api.githubcopilot.com" {
+		t.Errorf("copilot: %q %v", got, ok)
 	}
 	// An empty custom base is the SDK's default.
-	chat, ok := sdkChatUpstream("", "k", jsonx.NewObject(), Runtime{"v22.1.0", "linux", "amd64"}, 600000)
+	chat, ok := sdkChatUpstream("", "k", nil, jsonx.NewObject(), Runtime{"v22.1.0", "linux", "amd64"}, 600000)
 	if ok || chat != nil {
 		t.Errorf("empty base: %v", chat)
 	}

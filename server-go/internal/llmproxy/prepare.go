@@ -24,6 +24,7 @@ import (
 	"math"
 	"os"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"unicode/utf16"
@@ -119,6 +120,76 @@ type Preparer struct {
 	Runtime   func() (Runtime, bool)
 	LookupEnv func(string) (string, bool)
 	Logf      func(format string, args ...any)
+	// Copilot is copilotService, nil while Node owns the accounts (G276:
+	// a Copilot provider is then left to Node's prepare).
+	Copilot func() CopilotTokens
+}
+
+// CopilotTokens is the part of copilot.Service the Copilot route uses:
+// getTokenForAccount(id) and getToken().
+type CopilotTokens interface {
+	TokenForAccount(ctx context.Context, id string, custom [][2]string) (any, error)
+	Token(ctx context.Context, custom [][2]string) (any, error)
+}
+
+// CopilotInGo: ALMA_NODE_PROXY_COPILOT=1 leaves a Copilot provider's
+// prepare to Node again (G276).
+func CopilotInGo() bool { return os.Getenv("ALMA_NODE_PROXY_COPILOT") != "1" }
+
+// copilotHeaders is resolveProxyRoute's options.headers for a Copilot
+// provider: COPILOT_REQUEST_HEADERS (electron/copilot-service.ts), then
+// x-initiator and Openai-Intent, in the object's own order.
+var copilotHeaders = [][2]string{
+	{"Copilot-Integration-Id", "vscode-chat"},
+	{"User-Agent", "GitHubCopilotChat/0.26.7"},
+	{"Editor-Version", "vscode/1.104.1"},
+	{"Editor-Plugin-Version", "copilot-chat/0.26.7"},
+	{"editor-version", "vscode/1.104.1"},
+	{"editor-plugin-version", "copilot-chat/0.26.7"},
+	{"x-initiator", "agent"},
+	{"Openai-Intent", "conversation-edits"},
+}
+
+// copilotKey is resolveProxyRoute's Copilot step: the short-lived token
+// that replaces the API key. A failed exchange is the route's 500 (reply,
+// with errBody's shape); ok false leaves the request to Node.
+func (p *Preparer) copilotKey(ctx context.Context, row *jsonx.Object, logTag string, errBody func(string) *jsonx.Object) (key string, reply *jsonx.Object, ok bool) {
+	if p.Copilot == nil || !CopilotInGo() {
+		return "", nil, false
+	}
+	svc := p.Copilot()
+	if svc == nil {
+		return "", nil, false
+	}
+	var tok any
+	var err error
+	switch id := row.Val("copilotAccountId").(type) {
+	case nil:
+		tok, err = svc.Token(ctx, nil)
+	case string:
+		if id == "" {
+			tok, err = svc.Token(ctx, nil)
+		} else {
+			tok, err = svc.TokenForAccount(ctx, id, nil)
+		}
+	default:
+		return "", nil, false
+	}
+	if err != nil {
+		p.logf("%s Error: %v", logTag, err)
+		return "", prepReply(500, errBody(err.Error())), true
+	}
+	o, isObj := jsonx.AsObject(tok)
+	if !isObj || o == nil {
+		return "", nil, false
+	}
+	switch v := o.Val("token").(type) {
+	case nil:
+		return "", nil, true
+	case string:
+		return v, nil, true
+	}
+	return "", nil, false
 }
 
 func (p *Preparer) logf(format string, args ...any) {
@@ -188,6 +259,19 @@ func (s *Service) prepareAnthropic(ctx context.Context, providerID string, body 
 		return nil
 	}
 	apiKey, _ := row.Val("apiKey").(string)
+	var extra [][2]string
+	if typ == "copilot" {
+		key, reply, ok := p.copilotKey(ctx, row, "[Anthropic API]", func(msg string) *jsonx.Object {
+			return anthropicReplyError("api_error", msg)
+		})
+		if !ok {
+			return nil
+		}
+		if reply != nil {
+			return reply
+		}
+		apiKey, extra = key, copilotHeaders
+	}
 	if apiKey == "" {
 		return prepReply(401, anthropicReplyError("authentication_error", "Provider "+name+" has no API key configured."))
 	}
@@ -242,7 +326,7 @@ func (s *Service) prepareAnthropic(ctx context.Context, providerID string, body 
 		if a.maxTokens > modelMax {
 			p.logf("[Anthropic API] Capping max_tokens from %s to %s (model: %s)", jsonx.FormatNumber(a.maxTokens), jsonx.FormatNumber(modelMax), a.model)
 		}
-		chat, ok := sdkChatUpstream(baseURL, apiKey, anthChatPayload(a, maxTokens, a.stream, p.logf), rt, 600000)
+		chat, ok := sdkChatUpstream(baseURL, apiKey, extra, anthChatPayload(a, maxTokens, a.stream, p.logf), rt, 600000)
 		if !ok {
 			return nil
 		}
@@ -252,9 +336,13 @@ func (s *Service) prepareAnthropic(ctx context.Context, providerID string, body 
 	if instr != "" && a.stream {
 		p.logf("[Anthropic API/Responses] Detected assistant prefill %q, moved to instructions", instr)
 	}
+	rh := []any{[]any{"Content-Type", "application/json"}, []any{"Authorization", "Bearer " + apiKey}}
+	for _, h := range extra {
+		rh = append(rh, []any{h[0], h[1]})
+	}
 	ans.Set("responses", obj(
 		"url", baseURL+"/responses",
-		"headers", []any{[]any{"Content-Type", "application/json"}, []any{"Authorization", "Bearer " + apiKey}},
+		"headers", rh,
 		"body", jsonx.MarshalString(payload),
 	))
 	p.logf("[Anthropic API] Go serves the request (stream: %t)", a.stream)
@@ -273,7 +361,7 @@ func headerSafe(s string) bool {
 }
 
 // proxyBaseURL is resolveProxyRoute's base URL for the Anthropic route;
-// false for the providers Node's prepare keeps (Copilot's token, Google).
+// false for the provider Node's prepare keeps (Google).
 func proxyBaseURL(typ string, v any) (string, bool) {
 	b, _ := v.(string)
 	or := func(d string) (string, bool) {
@@ -283,8 +371,10 @@ func proxyBaseURL(typ string, v any) (string, bool) {
 		return d, true
 	}
 	switch typ {
-	case "copilot", "google":
+	case "google":
 		return "", false
+	case "copilot":
+		return or("https://api.githubcopilot.com")
 	case "openai":
 		return or("https://api.openai.com/v1")
 	case "openrouter":
@@ -911,7 +1001,11 @@ func anthResponsesPayload(a *anthReq, maxTokens float64, stream bool) (*jsonx.Ob
 // `client.chat.completions.create(payload)` sends first, for a base URL
 // the WHATWG URL parser keeps as written, with the client's timeout (the
 // SDK default, 600000, unless the route sets one).
-func sdkChatUpstream(baseURL, apiKey string, payload *jsonx.Object, rt Runtime, timeoutMs float64) (*jsonx.Object, bool) {
+//
+// extra is the client's defaultHeaders (options.headers): buildHeaders lets
+// each name in it replace the SDK's own (object keys overwrite, never
+// append), and the body's content-type comes after it.
+func sdkChatUpstream(baseURL, apiKey string, extra [][2]string, payload *jsonx.Object, rt Runtime, timeoutMs float64) (*jsonx.Object, bool) {
 	osName, arch, ok := sdkPlatform(rt)
 	if !ok || !simpleBaseURL(baseURL) {
 		return nil, false
@@ -933,6 +1027,9 @@ func sdkChatUpstream(baseURL, apiKey string, payload *jsonx.Object, rt Runtime, 
 		[]any{"x-stainless-retry-count", "0"},
 		[]any{"x-stainless-runtime", "node"},
 		[]any{"x-stainless-runtime-version", rt.NodeVersion},
+	}
+	if len(extra) > 0 {
+		hs = mergeSDKHeaders(hs, extra)
 	}
 	return obj("url", u, "headers", hs, "body", jsonx.MarshalString(payload), "timeoutMs", timeoutMs, "maxRetries", 2.0), true
 }
@@ -1026,4 +1123,29 @@ func (s *Service) markAPIType(baseURL, model, typ string) {
 		s.apiTypes[key] = "responses"
 		log.Printf("[Anthropic API] Cached: model %q requires Responses API", model)
 	}
+}
+
+// mergeSDKHeaders is buildHeaders over the SDK's headers and defaultHeaders
+// (extra), the content-type kept, in Headers' order: lower-cased, sorted.
+func mergeSDKHeaders(hs []any, extra [][2]string) []any {
+	m := map[string]string{}
+	for _, h := range hs {
+		kv := h.([]any)
+		m[kv[0].(string)] = kv[1].(string)
+	}
+	ct := m["content-type"]
+	for _, kv := range extra {
+		m[strings.ToLower(kv[0])] = strings.Trim(kv[1], " \t\r\n")
+	}
+	m["content-type"] = ct
+	names := make([]string, 0, len(m))
+	for k := range m {
+		names = append(names, k)
+	}
+	sort.Strings(names)
+	out := make([]any, 0, len(names))
+	for _, k := range names {
+		out = append(out, []any{k, m[k]})
+	}
+	return out
 }

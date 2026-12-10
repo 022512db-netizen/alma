@@ -26429,3 +26429,20 @@ Asked by the parker (parkQuiet), the gate is the parked Node's: the kill
 switch alone. The check-in's step runs in Go either way (CronStep), and
 the scheduler Node's op start started is Go's and keeps running after
 the park. Kill switch: ALMA_NODE_GEN_LAZY_CRONCRUD=1 (as before).
+
+## G276 — a Copilot provider's proxy request is prepared in Go
+
+Claude Code and Codex agents that run on a GitHub Copilot provider go
+through Alma's proxy routes (/anthropic-proxy, /proxy/…/responses). G271
+and G272 prepared those requests in Go for every provider but Copilot
+and Google: Copilot's key is a short-lived token, so each request woke
+Node for resolveProxyRoute. Go owns the token exchange already
+(internal/copilot, B16), and Node's copilotService asks Go for it.
+
+Go's prepare now takes the token from copilot.Service (the provider's
+copilotAccountId, or the first account), sets the Copilot request headers
+(COPILOT_REQUEST_HEADERS, x-initiator, Openai-Intent) as the OpenAI SDK's
+defaultHeaders do, and answers a failed exchange with the route's 500 as
+Node's catch does. testdata/g276_prepare.json is Node's prepare for the
+same bodies. Google stays Node's (its own converter). Kill switch:
+ALMA_NODE_PROXY_COPILOT=1.
