@@ -222,33 +222,39 @@ func (a *App) cvUpdaterStart() {
 }
 
 // cvUpdaterCheck is the background checkForUpdates: it leaves a download
-// or a staged update alone, and with general.autoDownloadUpdates
-// downloads what it finds. done (on the UI goroutine) says whether the
-// check got an answer, or had nothing to ask.
+// alone, and with general.autoDownloadUpdates downloads what it finds. A
+// staged update doesn't stop it (upd_latest.go): something newer
+// downloads over it. done (on the UI goroutine) says whether the check
+// got an answer, or had nothing to ask.
 func (a *App) cvUpdaterCheck(done func(answered bool)) {
 	st := a.cvApp()
 	u := &aboutUpd
-	if st.updChecking || u.downloading || u.status == "downloading" || u.status == "update-downloaded" || u.status == "checking" {
+	if st.updChecking || u.downloading || u.status == "downloading" || u.status == "checking" || u.next != nil || u.restarting {
 		done(true)
 		return
 	}
 	st.updChecking = true
-	auto := true // ux_autoupd.go: unset is on
-	if g, ok := a.settingsTree["general"].(map[string]any); ok {
-		auto = uxAutoDownload(g["autoDownloadUpdates"])
-	}
-	direct := a.settingsTree == nil && a.gd1IsClientOnly() // gd1_launch.go: no backend, the settings row
+	autoOn := a.updAutoDownloadFn() // upd_latest.go: the settings, or a client-only process's row
 	go func() {
-		if direct {
-			auto = gd1AutoDownload()
-		}
+		auto := autoOn()
 		ctx, cancel := context.WithTimeout(a.ctx, 60*time.Second)
 		defer cancel()
-		up, err := pkgCheck(ctx)
+		up, err := updFeedCheck(ctx)
 		a.update(func() {
 			st.updChecking = false
 			done(err == nil)
-			if u.downloading || u.status == "downloading" || u.status == "update-downloaded" {
+			if u.downloading || u.status == "downloading" {
+				return
+			}
+			if u.status == "update-downloaded" {
+				// The staged update stays what is shown until a newer one
+				// is staged in its place.
+				if err == nil {
+					u.checkedAt = time.Now()
+					if auto && !u.restarting {
+						a.updSupersedeAuto(up) // upd_latest.go
+					}
+				}
 				return
 			}
 			u.checkedAt = time.Now()
@@ -341,6 +347,11 @@ func (a *App) cvUpdaterDialog(c *ui.Context, p *theme.Palette) {
 	available := u.status == "update-available"
 	downloaded := u.status == "update-downloaded"
 	downloading := u.status == "downloading" || (u.downloading && !downloaded)
+	// upd_latest.go: Restart waits for a newer download, shown as one.
+	waitNext := downloaded && u.restarting && u.next != nil
+	if waitNext {
+		newVersion = u.next.Version
+	}
 	downloadErr := u.downloadErr
 	if downloadErr == "" && u.status == "error" && u.downloading {
 		downloadErr = i18n.T("updater.downloadFailed", "Download failed. Please try again.")
@@ -412,10 +423,10 @@ func (a *App) cvUpdaterDialog(c *ui.Context, p *theme.Palette) {
 							})
 						})
 					}
-					if downloading && !downloaded {
+					if (downloading && !downloaded) || waitNext {
 						cvUpdProgress(c, p, u)
 					}
-					if downloaded {
+					if downloaded && !waitNext {
 						fg := ui.Hex("#648c79")
 						if p.Dark {
 							fg = ui.Hex("#8fbca5")
@@ -428,7 +439,7 @@ func (a *App) cvUpdaterDialog(c *ui.Context, p *theme.Palette) {
 					// Footer: px-5 py-4 gap-2 bg-muted/30 border-t border-border/50.
 					ui.Box(c).Height(1).Shrink(0).Background(p.Border.Alpha(0.5))
 					ui.Row(c).Padding(13, 16.25).Gap(6.5).Justify(ui.End).AlignItems(ui.Center).Wrap().Shrink(0).Background(p.Muted.Alpha(0.3)).Children(func() {
-						if (available || downloaded) && !downloading && newVersion != "" {
+						if (available || downloaded) && !downloading && !u.restarting && newVersion != "" {
 							if cvUpdButton(c, p, "skip", btnGhost, nil, false, i18n.T("updater.skipVersion", "Skip This Version"), false).Clicked() && open {
 								cvSkipUpdateVersion(newVersion)
 								onClose()
@@ -440,6 +451,7 @@ func (a *App) cvUpdaterDialog(c *ui.Context, p *theme.Palette) {
 							later = i18n.T("updater.restartConfirm.later", "Later")
 						}
 						if cvUpdButton(c, p, "later", btnGhost, nil, false, later, false).Clicked() && open {
+							updCallOffRestart() // upd_latest.go: a restart still waiting is off
 							onClose()
 						}
 						if available && !downloading && !downloaded {
@@ -458,8 +470,10 @@ func (a *App) cvUpdaterDialog(c *ui.Context, p *theme.Palette) {
 							if cvUpdButton(c, p, "restart", btnPrimary, icon, u.restarting, label, u.restarting).Clicked() && open && !u.restarting {
 								u.restarting = true
 								if mygo.App.IsReady() {
-									lcNoteQuit("update-install:user-button", nil)
-									pkgRelaunch()
+									a.updRestartLatest(false, func() { // upd_latest.go: into the newest
+										lcNoteQuit("update-install:user-button", nil)
+										pkgRelaunch()
+									})
 								}
 							}
 						}

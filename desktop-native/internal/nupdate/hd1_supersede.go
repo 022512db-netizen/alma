@@ -42,3 +42,11 @@ func (u *Updater) hd1Stage(work, version string, cmd *exec.Cmd) {
 		os.RemoveAll(oldWork)
 	}
 }
+
+// hd1StagedDir is the staged update's work dir ("" when none), which a
+// newer download leaves alone until it replaces it (cleanStale).
+func (u *Updater) hd1StagedDir() string {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return u.staged
+}

@@ -467,10 +467,23 @@ func (a *App) updMaybeRestart() {
 				return
 			}
 			log.Printf("updater: restarting into %s (automatic, nothing running)", u.version)
-			updCountRestart(time.Now())
 			st.updArmed = false
-			u.restarting = true
-			updRelaunch()
+			// upd_latest.go: into the newest. A look at the feed and a
+			// download take a while, so whether anything would be cut off
+			// is asked again just before.
+			a.updRestartLatest(true, func() {
+				ok, why := updCanRestart(a.updBusyNow())
+				if ok && updUsedUp(a.updPrefs(), time.Now()) {
+					ok, why = false, "today's automatic updates are used up"
+				}
+				if !ok {
+					log.Printf("updater: automatic restart into %s waits: %s", u.version, why)
+					u.restarting, st.updArmed = false, true
+					return
+				}
+				updCountRestart(time.Now())
+				updRelaunch()
+			})
 		})
 	}()
 }

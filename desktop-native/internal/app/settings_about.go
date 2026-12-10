@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"math"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -61,6 +60,14 @@ type aboutUpdate struct {
 	downloading bool
 	downloadErr string
 	restarting  bool
+	// upd_latest.go: next is a newer update downloading while version
+	// stays staged, afterNext the restart waiting for it, restartCheck
+	// the restart's look at the feed, nextFailed the last newer version
+	// whose download failed.
+	next         *pkgUpdate
+	afterNext    func()
+	restartCheck bool
+	nextFailed   string
 	// the speed sample.
 	sampleAt    time.Time
 	sampleBytes int64
@@ -301,7 +308,8 @@ type abBarKey struct{}
 // the bar (transition-all 300ms, or the 1.5s indeterminate sweep) over the
 // text-xs mono numbers.
 func aboutProgress(c *ui.Context, p *theme.Palette, u *aboutUpdate) {
-	active := u.status == "downloading" || (u.downloading && u.status != "update-downloaded")
+	// upd_latest.go: also a newer update a restart waits for.
+	active := u.status == "downloading" || (u.downloading && u.status != "update-downloaded") || (u.restarting && u.next != nil)
 	if !active {
 		return
 	}
@@ -426,7 +434,7 @@ func (a *App) aboutButtons(c *ui.Context, p *theme.Palette, st *aboutPage, u *ab
 	if st.checking {
 		label = T("settings.about.checking", "Checking…")
 	}
-	if sButton(c.Key("check"), p, v, label, !supported || st.checking || u.downloading).Clicked() {
+	if sButton(c.Key("check"), p, v, label, !supported || st.checking || u.downloading || u.next != nil).Clicked() {
 		a.aboutCheck(st)
 	}
 }
@@ -435,8 +443,17 @@ func (a *App) aboutButtons(c *ui.Context, p *theme.Palette, st *aboutPage, u *ab
 // reports checking, then what it found.
 func (a *App) aboutCheck(st *aboutPage) {
 	u := &aboutUpd
+	if u.next != nil {
+		return // upd_latest.go: a newer one is downloading already
+	}
+	// A staged update stays staged through the check (upd_latest.go): the
+	// Restart button doesn't go away, and something newer downloads over
+	// it.
+	staged := u.status == "update-downloaded"
 	st.checking = true
-	u.status, u.version, u.detail = "checking", "", ""
+	if !staged {
+		u.status, u.version, u.detail = "checking", "", ""
+	}
 	auto := a.sw.on("general.autoDownloadUpdates")
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
@@ -445,6 +462,12 @@ func (a *App) aboutCheck(st *aboutPage) {
 		a.update(func() {
 			st.checking = false
 			u.checkedAt = time.Now()
+			if staged && u.status == "update-downloaded" {
+				if err == nil && auto {
+					a.updSupersede(up, nil)
+				}
+				return
+			}
 			switch {
 			case errors.Is(err, mygo.ErrUpdatesDisabled):
 				u.status, u.detail = "unsupported", err.Error()
@@ -483,24 +506,7 @@ func (a *App) aboutDownload() {
 			a.update(func() { u.pending, u.version = fresh, fresh.Version })
 		}
 		cancel()
-		var mu sync.Mutex
-		last := time.Time{}
-		err := up.Install(context.Background(), func(done, total int64) {
-			mu.Lock()
-			defer mu.Unlock()
-			now := time.Now()
-			if now.Sub(last) < 100*time.Millisecond && done < total {
-				return
-			}
-			last = now
-			a.update(func() {
-				if dt := now.Sub(u.sampleAt).Seconds(); dt >= 0.5 {
-					u.bps = float64(done-u.sampleBytes) / dt
-					u.sampleAt, u.sampleBytes = now, done
-				}
-				u.transferred, u.total = done, total
-			})
-		})
+		err := up.Install(context.Background(), a.updProgressFn()) // upd_latest.go
 		a.update(func() {
 			u.downloading = false
 			if err != nil {
@@ -567,8 +573,10 @@ func (a *App) aboutRestartDialog(c *ui.Context, p *theme.Palette, st *aboutPage,
 							st.restartOpen = false
 							u.restarting = true
 							if mygo.App.IsReady() {
-								lcNoteQuit("update-install:user-button", nil)
-								pkgRelaunch()
+								a.updRestartLatest(false, func() { // upd_latest.go: into the newest
+									lcNoteQuit("update-install:user-button", nil)
+									pkgRelaunch()
+								})
 							}
 						}
 					})

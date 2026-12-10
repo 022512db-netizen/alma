@@ -166,7 +166,7 @@ func (up *Update) x4Install(ctx context.Context, progress func(done, total int64
 	if err := os.MkdirAll(parent, 0o700); err != nil {
 		return fmt.Errorf("nupdate: %w", err)
 	}
-	cleanStale(parent, "alma-package")
+	cleanStale(parent, "alma-package", u.hd1StagedDir())
 	work, err := os.MkdirTemp(parent, ".alma-package.update-")
 	if err != nil {
 		return fmt.Errorf("nupdate: %w", err)

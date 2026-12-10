@@ -233,7 +233,7 @@ func (up *Update) Install(ctx context.Context, progress func(done, total int64))
 		}
 		parent = root
 	}
-	cleanStale(parent, filepath.Base(c.Target))
+	cleanStale(parent, filepath.Base(c.Target), u.hd1StagedDir())
 	work, err := os.MkdirTemp(parent, "."+filepath.Base(c.Target)+".update-")
 	if err != nil {
 		return fmt.Errorf("nupdate: %w", err)
@@ -376,11 +376,14 @@ func (u *Updater) download(ctx context.Context, up *Update, dst string, progress
 	return f.Close()
 }
 
-// cleanStale removes work dirs of updates that never got swapped in.
-func cleanStale(parent, base string) {
+// cleanStale removes work dirs of updates that never got swapped in,
+// except keep: the update staged now. A newer download runs beside it
+// (the app checks on while one waits), and until that one is staged
+// the older one must stay installable, however long it has waited.
+func cleanStale(parent, base, keep string) {
 	entries, _ := os.ReadDir(parent)
 	for _, e := range entries {
-		if !strings.HasPrefix(e.Name(), "."+base+".update-") {
+		if !strings.HasPrefix(e.Name(), "."+base+".update-") || filepath.Join(parent, e.Name()) == keep {
 			continue
 		}
 		if info, err := e.Info(); err == nil && time.Since(info.ModTime()) > 24*time.Hour {

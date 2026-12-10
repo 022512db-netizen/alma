@@ -128,7 +128,7 @@ func (up *Update) k2Install(ctx context.Context, progress func(done, total int64
 	u := up.u
 	c := u.Config
 	parent := filepath.Dir(c.Target)
-	cleanStale(parent, filepath.Base(c.Target))
+	cleanStale(parent, filepath.Base(c.Target), u.hd1StagedDir())
 	work, err := os.MkdirTemp(parent, "."+filepath.Base(c.Target)+".update-")
 	if err != nil {
 		return fmt.Errorf("nupdate: %w", err)

@@ -102,3 +102,60 @@ func TestSecondDownloadSupersedesFirst(t *testing.T) {
 		t.Fatalf("later swapped to %q", b)
 	}
 }
+
+// The app keeps checking while an update waits (X: @0xjingwei), so a
+// newer download now starts beside one that may have waited for days.
+// Its stale-folder sweep must leave that staged update alone: if the
+// newer download fails, the older one is still what a restart installs.
+func TestNewerDownloadKeepsOldStagedFolder(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the swap helper is PowerShell there; covered by the packaged run")
+	}
+	installDir := t.TempDir()
+	target, exe := fakeApp(t, installDir, "1.0.0")
+	next1, _ := fakeApp(t, t.TempDir(), "1.1.0")
+	next2, _ := fakeApp(t, t.TempDir(), "1.2.0")
+	zip1, zip2 := zipDir(t, next1), zipDir(t, next2)
+	ff1 := newFakeFeed(t, "1.1.0", Product, zip1, zip1)
+	ff2 := newFakeFeed(t, "1.2.0", Product, zip2, zip1) // the sha512 won't match
+
+	app := sleeper(t)
+	u := &Updater{Config: testConfig(ff1, target, exe, "1.0.0"), Pid: app.Process.Pid}
+	up, err := u.Check(context.Background())
+	must(t, err)
+	must(t, up.Install(context.Background(), nil))
+	staged := u.hd1StagedDir()
+	if staged == "" {
+		t.Fatal("nothing staged")
+	}
+	old := time.Now().Add(-48 * time.Hour)
+	must(t, os.Chtimes(staged, old, old))
+
+	u.Config.URL = ff2.srv.URL + "/feeds/"
+	up2, err := u.Check(context.Background())
+	must(t, err)
+	if err := up2.Install(context.Background(), nil); err == nil {
+		t.Fatal("a download with the wrong sha512 installed")
+	}
+	if _, err := os.Stat(staged); err != nil {
+		t.Fatalf("the staged 1.1.0 folder is gone after a failed newer download: %v", err)
+	}
+	if !u.Staged() || u.hd1StagedDir() != staged {
+		t.Fatalf("staged %q, want %q", u.hd1StagedDir(), staged)
+	}
+	// Quitting installs the one that stayed.
+	must(t, u.MarkQuit())
+	app.Process.Kill()
+	app.Wait()
+	deadline := time.Now().Add(15 * time.Second)
+	for {
+		b, _ := os.ReadFile(versionFile(target))
+		if _, err := os.Stat(staged); string(b) == "1.1.0" && os.IsNotExist(err) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("installed %q after quitting, want 1.1.0", b)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}

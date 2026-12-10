@@ -148,6 +148,7 @@ func TestUpdTickRestartsWhenIdle(t *testing.T) {
 	defer func() {
 		aboutUpd, updRelaunch, updIdleTime, updCronJobs, updAppIdle = prevUpd, prevRelaunch, prevIdle, prevCron, prevApp
 	}()
+	updFakeFeed(t, nil, nil) // upd_latest_test.go: nothing newer than the staged update
 	// Other tests drive the windows; nobody uses this one.
 	updAppIdle = func() time.Duration { return time.Hour }
 	prevPath := cvLocalPath
@@ -367,6 +368,7 @@ func TestUpdMaxPerDay(t *testing.T) {
 	defer func() {
 		aboutUpd, updRelaunch, updIdleTime, updCronJobs, updAppIdle = prevUpd, prevRelaunch, prevIdle, prevCron, prevApp
 	}()
+	updFakeFeed(t, nil, nil) // upd_latest_test.go: nothing newer than the staged update
 	updAppIdle = func() time.Duration { return time.Hour }
 	prevPath := cvLocalPath
 	dir := t.TempDir()
