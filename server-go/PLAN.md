@@ -25099,6 +25099,16 @@ Node's until later.
   keysyms for keys and text, the paced pointer, the wheel, the Shift
   wake, the hidden desktop entry and screen-sharing.log. Tests run an
   in-test helper over pipes; no python3 starts.
+- G202f: linuxscreen session, screen-linux-session.ts: the graphical
+  session for a server started outside it (systemd, ssh, tmux, the
+  deploy). The native app's report first, then logind's x11/wayland
+  sessions (active and local first, never the greeter or one closing),
+  then a wayland-N socket or an X socket this user owns; the rest
+  copied from a process on that display, else GDM's, SDDM's, mutter's
+  or ~/.Xauthority (remote sessions ~/.Xauthority first) and the user
+  bus. SessionAdopter adds only what the environment lacked and takes
+  back what a gone session added; WaylandBesideXwayland for an Xwayland
+  DISPLAY. Tests fake the machine; no loginctl or /proc is read.
 
-Next: session adoption, openLinuxScreen/openX11Screen/waylandScreen,
-typeToUnlock, and Linux on Go.
+Next: openLinuxScreen/openX11Screen/waylandScreen, typeToUnlock, the
+native host's session report, and Linux on Go.
