@@ -106,6 +106,18 @@ func TestG279c2cACPSummaryBlock(t *testing.T) {
 	if has, isTurn, why := turnSummaryInputs(ctx, db, "a:m1", "a", "m1", compact, s.acpSummaryWhy()); !has || isTurn || why != "" {
 		t.Fatalf("inputs: %v %v %q", has, isTurn, why)
 	}
+	// A compaction whose summary model Node lent: the thread's project (the
+	// manual route) or the turn's; another provider is no ACP one.
+	s.db = db
+	if a, why := s.compactACPSummary(ctx, "t1", "a", "m1", true); why != "" || a == nil || a.Config.Cwd != wsDir || a.AcpCommand != "cursor-agent" {
+		t.Fatalf("lent (thread): %+v %q", a, why)
+	}
+	if a, why := s.compactACPSummary(ctx, "t1", "a", "m1", false); why != "" || a == nil || a.Config.Cwd != wsDir {
+		t.Fatalf("lent (turn): %+v %q", a, why)
+	}
+	if a, why := s.compactACPSummary(ctx, "t1", "o", "gpt", true); a != nil || why != "" {
+		t.Fatalf("lent openai: %+v %q", a, why)
+	}
 	// A thread whose project folder is gone is Node's to report.
 	if _, err := db.Exec(`UPDATE workspaces SET path = ? WHERE id = 'w1'`, wsDir+"/gone"); err != nil {
 		t.Fatal(err)

@@ -719,6 +719,8 @@ func New(cfg Config) *Server {
 		// C9: a compaction Go runs whose summary model only Node builds
 		// (plugin, ACP) hands Node just the summary call.
 		tr.NodeSummary = s.Bridge.CompactSummarize
+		// G279c-2c: an ACP summary model Node would lend is the Go host's.
+		tr.ACPSummary = s.compactACPSummary
 		// llmRequestHints: network.llmTimeout, no retry, the request log.
 		th := s.Threads
 		// B10: network.proxy type "system" uses the proxy Node's dispatcher

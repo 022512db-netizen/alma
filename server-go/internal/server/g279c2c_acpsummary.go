@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"os"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -33,24 +34,14 @@ func (s *Server) acpSummaryBlock(ctx context.Context, db *sql.DB, threadID strin
 	}
 	providerID, _ := sum.Val("providerId").(string)
 	modelID, _ := sum.Val("modelId").(string)
-	row, err := providers.ByID(ctx, db, providerID)
-	if err != nil || row == nil {
-		return nil, "no ACP summary provider row"
-	}
 	ws := turnWorkspace(ctx, db, threadID)
 	if ws.Why != "" {
 		return nil, "workspace: " + ws.Why
 	}
-	wsPath := ""
-	if ws.Path != nil {
-		wsPath = *ws.Path
-	}
-	cfg, why := s.acpSessionConfig(ctx, db, row, modelID, wsPath)
+	a, why := s.acpSummaryACP(ctx, db, providerID, modelID, ws.Path)
 	if why != "" {
-		return nil, "ACP summary model: " + why
+		return nil, why
 	}
-	a := nodebridge.TurnACP{Config: *cfg}
-	a.AcpCommand, _ = row.Val("acpCommand").(string)
 	b, err := json.Marshal(a)
 	if err != nil {
 		return nil, "ACP summary model: " + err.Error()
@@ -65,6 +56,58 @@ func (s *Server) acpSummaryBlock(ctx context.Context, db *sql.DB, threadID strin
 	}
 	out.Set("acp", v)
 	return out, ""
+}
+
+// acpSummaryACP is the session config an ACP summary model's calls start
+// with in the project at wsPath (nil: none).
+func (s *Server) acpSummaryACP(ctx context.Context, db *sql.DB, providerID, modelID string, wsPath *string) (*nodebridge.TurnACP, string) {
+	row, err := providers.ByID(ctx, db, providerID)
+	if err != nil || row == nil {
+		return nil, "no ACP summary provider row"
+	}
+	p := ""
+	if wsPath != nil {
+		p = *wsPath
+	}
+	cfg, why := s.acpSessionConfig(ctx, db, row, modelID, p)
+	if why != "" {
+		return nil, "ACP summary model: " + why
+	}
+	a := &nodebridge.TurnACP{Config: *cfg}
+	a.AcpCommand, _ = row.Val("acpCommand").(string)
+	return a, ""
+}
+
+// compactACPSummary is turns.Runner.ACPSummary: the Go ACP host's summary
+// model for a compaction whose summary model Node lent (an ACP provider's,
+// acpSummaryModel), in the thread's project as the caller found it — the
+// manual compact route reads the thread's workspace, a turn's compaction
+// the turn's (artifacts mode's first). nil, "": not an ACP provider.
+func (s *Server) compactACPSummary(ctx context.Context, threadID, providerID, modelID string, threadWorkspace bool) (*nodebridge.TurnACP, string) {
+	db := s.DB()
+	if db == nil || !turnModelIsACP(ctx, db, providerID+":"+modelID) {
+		return nil, ""
+	}
+	if why := s.acpSummaryWhy(); why != "" {
+		return nil, why
+	}
+	if !threadWorkspace {
+		ws := turnWorkspace(ctx, db, threadID)
+		if ws.Why != "" {
+			return nil, "workspace: " + ws.Why
+		}
+		return s.acpSummaryACP(ctx, db, providerID, modelID, ws.Path)
+	}
+	var path sql.NullString
+	err := db.QueryRowContext(ctx, `SELECT w."path" FROM "chat_threads" t JOIN "workspaces" w ON w."id" = t."workspace_id" WHERE t."id" = ?`, threadID).Scan(&path)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, "workspace: " + err.Error()
+	}
+	var p *string
+	if path.Valid && path.String != "" {
+		p = &path.String
+	}
+	return s.acpSummaryACP(ctx, db, providerID, modelID, p)
 }
 
 // acpSummaryWhy is why an ACP summary model stays Node's ("" when the Go

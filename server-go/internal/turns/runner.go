@@ -258,6 +258,11 @@ type Runner struct {
 	// compaction Go runs whose summary model only Node builds. nil: such a
 	// compaction stays in Node.
 	NodeSummary func(ctx context.Context, id, instructions, prompt, transcript, previousSummary string) (string, error)
+	// ACPSummary (G279c-2c) is the ACP session config for a summary model
+	// Node lent (an ACP provider's), when the Go ACP host makes its calls;
+	// threadWorkspace: the manual route's project (the thread's), else the
+	// turn's. nil, "": not an ACP provider; a why: Node's call.
+	ACPSummary func(ctx context.Context, threadID, providerID, modelID string, threadWorkspace bool) (*nodebridge.TurnACP, string)
 	// SubagentModel replaces the subagent run's model (tests).
 	SubagentModel func(*SubagentRequest) (provider.LanguageModel, error)
 	// SubagentSummarize replaces a Node-less subagent's compaction summary

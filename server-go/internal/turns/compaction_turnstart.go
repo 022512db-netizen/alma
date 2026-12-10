@@ -137,8 +137,19 @@ func (r *Runner) planCompactFrom(threadID string, in *TurnStartInput, msgs []any
 	if in.Summary.ProviderID == "" || in.Summary.ModelID == "" {
 		return nil, nil, false
 	}
-	viaNode := in.Summary.Provider == nil && in.Summary.Node != ""
-	if viaNode && (r.NodeSummary == nil || !NodeSummaryEnabled()) || !viaNode && (in.Summary.Provider == nil || r.UsageTracking == nil || r.Fetch == nil) {
+	sm := in.Summary
+	viaNode := sm.Provider == nil && sm.Node != ""
+	if viaNode && sm.ACP == nil && r.ACPSummary != nil && r.UsageTracking != nil {
+		// G279c-2c: an ACP summary model Node lent is the Go ACP host's.
+		a, why := r.ACPSummary(context.Background(), threadID, sm.ProviderID, sm.ModelID, logPrefix == "[ManualCompact]")
+		if a != nil {
+			sm.ACP, sm.Node, viaNode = a, "", false
+		} else if why != "" {
+			log.Printf("%s thread %s: Node makes the ACP summary call (%s)", logPrefix, threadID, why)
+		}
+	}
+	if viaNode && (r.NodeSummary == nil || !NodeSummaryEnabled()) ||
+		!viaNode && (r.UsageTracking == nil || sm.ACP == nil && (sm.Provider == nil || r.Fetch == nil)) {
 		return nil, nil, false
 	}
 	if in.Archive.Enabled && in.Archive.Root == "" {
@@ -151,8 +162,8 @@ func (r *Runner) planCompactFrom(threadID string, in *TurnStartInput, msgs []any
 	if viaNode {
 		// C9: Node's own model object (usage tracking included, as Node
 		// built it); the rest of compactContext stays here.
-		id := in.Summary.Node
-		log.Printf("[compactcallback] thread %s: Go compacts, Node makes the summary call (%s:%s)", threadID, in.Summary.ProviderID, in.Summary.ModelID)
+		id := sm.Node
+		log.Printf("[compactcallback] thread %s: Go compacts, Node makes the summary call (%s:%s)", threadID, sm.ProviderID, sm.ModelID)
 		return ui, func(ctx context.Context, req compaction.Request) (string, error) {
 			// Node reads transcript only for its gap pass.
 			return r.NodeSummary(ctx, id, req.Instructions, req.Prompt, req.GapSource(), req.PreviousSummary)
@@ -160,13 +171,13 @@ func (r *Runner) planCompactFrom(threadID string, in *TurnStartInput, msgs []any
 	}
 	// go-bridge(session admission): Node builds a summary model with the
 	// thread (getAIModel's threadId: opencode-go's and claude-subscription's session).
-	m, err := r.summaryModelFor(threadID, &in.Summary)
+	m, err := r.summaryModelFor(threadID, &sm)
 	if err != nil {
 		log.Printf("%s thread %s: summary model: %v — Node compacts", logPrefix, threadID, err)
 		return nil, nil, false
 	}
 	tid := threadID
-	model := r.UsageTracking(m, "tool", in.Summary.ProviderID+":"+in.Summary.ModelID, &tid)
+	model := r.UsageTracking(m, "tool", sm.ProviderID+":"+sm.ModelID, &tid)
 	return ui, func(ctx context.Context, req compaction.Request) (string, error) {
 		return generateSummaryText(ctx, model, req)
 	}, true
