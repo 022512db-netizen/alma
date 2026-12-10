@@ -486,6 +486,8 @@ final class BubbleFilmView: UIView {
         /// firm hold (shorter with every try) before it gives, quietly.
         var soft = false
         var tries = 0
+        /// Still swelling back after a refill: it can't be pressed before.
+        var readyAt: CFTimeInterval = 0
         var rest: CGFloat { soft ? Self.softRest : 0 }
         static let softRest: CGFloat = 0.3
         let layer = CALayer()
@@ -513,6 +515,15 @@ final class BubbleFilmView: UIView {
     /// it passes this close to, however fast it goes.
     static let core: CGFloat = radius * 0.6
     nonisolated static let levels = 8
+    /// A finished sheet fills again where it lies (X: @ggnnggez): the wave
+    /// spreads out from the last bubble popped and reaches the farthest one
+    /// after `inflateSpread`; each bubble takes `inflateTime` to swell from a
+    /// flat, slightly small one past full and settle.
+    static let inflateSpread: CFTimeInterval = 0.3
+    static let inflateTime: CFTimeInterval = 0.34
+    /// Each bubble's size as it fills: under, a hair over, then full.
+    static let inflateScale: [CGFloat] = [0.9, 1.035, 1]
+    static let inflatePeak: CGFloat = 0.55
     /// ALMA_DEV_BUBBLES=soft: every bubble under-filled, for a test.
     private static let allSoft = (ProcessInfo.processInfo.environment["ALMA_DEV_BUBBLES"] ?? "").contains("soft")
 
@@ -533,6 +544,10 @@ final class BubbleFilmView: UIView {
     private let press = UIImpactFeedbackGenerator(style: .soft)
     private let burst = UIImpactFeedbackGenerator(style: .rigid)
     private var refilling = false
+    /// The finished sheet, left under the new one while it fills.
+    private var inflating: CALayer?
+    /// The wave of a refill starts here.
+    private var lastPopped: Int?
 
     // Rolled up: the film curls into a tube along its width, and wringing
     // it (the phone turned, or two fingers moved apart up and down) pops
@@ -577,6 +592,7 @@ final class BubbleFilmView: UIView {
         hold.delaysTouchesEnded = false
         addGestureRecognizer(hold)
         registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (self: BubbleFilmView, _: UITraitCollection) in
+            self.finishRefill()
             self.art = nil
             self.redraw()
         }
@@ -599,6 +615,7 @@ final class BubbleFilmView: UIView {
         let fit = Self.grid(for: bounds.size)
         guard bounds.width > 0, bounds.height > 0 else { return }
         if fit != grid || bubbles.isEmpty {
+            finishRefill()
             grid = fit
             sheet.removeFromSuperlayer()
             sheet = makeSheet(resume: true)
@@ -622,11 +639,27 @@ final class BubbleFilmView: UIView {
     private var devPlayed = false
     /// ALMA_DEV_BUBBLES=open,play: some bubbles popped and two held down
     /// part way, for a still; =open,all: every one popped, so a new sheet
-    /// comes in.
+    /// comes in; =refill: all but one popped, then that one, so the sheet
+    /// fills again (=refill,loop: again every few seconds, for a recording).
     private func devPlay() {
         let dev = ProcessInfo.processInfo.environment["ALMA_DEV_BUBBLES"] ?? ""
-        guard !devPlayed, !bubbles.isEmpty, dev.contains("play") || dev.contains("all") || dev.contains("twist") else { return }
+        guard !devPlayed, !bubbles.isEmpty, dev.contains("play") || dev.contains("all") || dev.contains("twist") || dev.contains("refill") else { return }
         devPlayed = true
+        if dev.contains("refill") {
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(1))
+                repeat {
+                    // The last one low on the left, so the wave has far to go.
+                    let last = min(bubbles.count - 1, (grid.rows * 2 / 3) * grid.cols + grid.cols / 4)
+                    for i in bubbles.indices where i != last { pop(i) }
+                    // Long enough for a test to read the count before it goes.
+                    try? await Task.sleep(for: .seconds(dev.contains("loop") ? 1.2 : 4))
+                    pop(last)
+                    try? await Task.sleep(for: .seconds(3))
+                } while dev.contains("loop") && window != nil
+            }
+            return
+        }
         if dev.contains("twist") {
             // ALMA_DEV_BUBBLES=twist: rolled up and wrung, then held twisted
             // for a still.
@@ -730,9 +763,11 @@ final class BubbleFilmView: UIView {
         return s
     }
 
-    /// The used sheet slides up and away and a new one is pushed up under it.
+    /// The used sheet slides up and away and a new one is pushed up under
+    /// it: New Sheet, a fresh one whatever was left of this.
     func newSheet() {
         guard bounds.height > 0 else { return }
+        finishRefill()
         if rolledUp || roll > 0 {
             rolledUp = false
             roll = 0
@@ -768,6 +803,144 @@ final class BubbleFilmView: UIView {
         CATransaction.commit()
         shape()
         refilling = false
+    }
+
+    /// Popped to the last bubble: the same film fills again. It's a new
+    /// sheet all the same (a new seed, the count back to none), laid over
+    /// the finished one, and each of its bubbles swells up out of the flat
+    /// one under it in a wave from the last one popped. A bubble can be
+    /// pressed once it's full.
+    func refill() {
+        guard bounds.height > 0, !bubbles.isEmpty else { return }
+        finishRefill()
+        let origin = lastPopped.flatMap { $0 < bubbles.count ? bubbles[$0].center : nil } ?? CGPoint(x: bounds.midX, y: bounds.midY)
+        let flat = bubbles
+        let old = sheet
+        sheet = makeSheet()
+        layer.addSublayer(sheet)
+        redraw()
+        report()
+        save()
+        refilling = false
+        lastPopped = nil
+        shape()
+
+        let now = CACurrentMediaTime()
+        let out = CAMediaTimingFunction(controlPoints: 0.23, 1, 0.32, 1)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        var last: CFTimeInterval = 0
+        var done: CFTimeInterval = 0.2
+        if UIAccessibility.isReduceMotionEnabled {
+            // A quick crossfade, nothing moving.
+            for (layer, from) in [(sheet, 0.0), (old, 1.0)] {
+                let fade = CABasicAnimation(keyPath: "opacity")
+                fade.fromValue = from
+                fade.toValue = 1 - from
+                fade.duration = 0.2
+                fade.timingFunction = out
+                fade.fillMode = .forwards
+                fade.isRemovedOnCompletion = false
+                layer.add(fade, forKey: "inflate")
+            }
+        } else {
+            let far = max(1, bubbles.map { hypot($0.center.x - origin.x, $0.center.y - origin.y) }.max() ?? 1)
+            for i in bubbles.indices {
+                let b = bubbles[i]
+                // Out at an even pace, a few ms either way so it reads as air
+                // finding its way back rather than a ruled line.
+                var g = SeededRandom(seed: b.seed ^ 0x5BD1_E995)
+                let d = hypot(b.center.x - origin.x, b.center.y - origin.y)
+                let delay = max(0, Self.inflateSpread * CFTimeInterval(d / far) + CFTimeInterval(g.next() - 0.5) * 0.024)
+                last = max(last, delay)
+                bubbles[i].readyAt = now + delay + Self.inflateTime
+                b.layer.add(Self.swell(b, art: art, out: out, at: b.layer.convertTime(now, from: nil) + delay), forKey: "inflate")
+                if i < flat.count {
+                    // The flat one under it goes as it fills.
+                    let gone = CABasicAnimation(keyPath: "opacity")
+                    gone.fromValue = 1
+                    gone.toValue = 0
+                    gone.duration = 0.2
+                    gone.timingFunction = out
+                    gone.beginTime = flat[i].layer.convertTime(now, from: nil) + delay
+                    gone.fillMode = .both
+                    gone.isRemovedOnCompletion = false
+                    flat[i].layer.add(gone, forKey: "inflate")
+                }
+            }
+            done = last + Self.inflateTime
+            // A soft tick as it starts, a fainter one as the wave reaches
+            // the far edge.
+            press.impactOccurred(intensity: 0.35)
+        }
+        inflating = old
+        CATransaction.commit()
+        let motion = !UIAccessibility.isReduceMotionEnabled
+        Task { @MainActor [weak self] in
+            if motion {
+                try? await Task.sleep(for: .seconds(last))
+                guard let self, self.inflating === old else { return }
+                self.press.impactOccurred(intensity: 0.2)
+            }
+            try? await Task.sleep(for: .seconds(done - (motion ? last : 0) + 0.03))
+            guard let self, self.inflating === old else { return }
+            self.finishRefill()
+        }
+    }
+
+    /// One bubble filling: it comes in flat (the most pressed picture) and a
+    /// little small, swells a hair past full and settles, its picture
+    /// rounding out on the way.
+    private static func swell(_ b: Bubble, art: BubbleArt?, out: CAMediaTimingFunction, at begin: CFTimeInterval) -> CAAnimation {
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 0
+        fade.toValue = 1
+        fade.duration = 0.14
+        fade.timingFunction = out
+        fade.fillMode = .backwards
+
+        let size = CAKeyframeAnimation(keyPath: "transform.scale")
+        size.values = inflateScale
+        size.keyTimes = [0, NSNumber(value: Double(inflatePeak)), 1]
+        size.timingFunctions = [out, CAMediaTimingFunction(controlPoints: 0.77, 0, 0.175, 1)]
+        size.duration = inflateTime
+        size.fillMode = .backwards
+
+        var parts: [CAAnimation] = [fade, size]
+        if let art {
+            // Flat to round over the first 60%, then held.
+            let rest = Int((b.rest * CGFloat(levels - 1)).rounded())
+            let steps = Array(stride(from: levels - 1, through: rest, by: -1))
+            let pictures = steps.compactMap { art.intact(seed: b.seed, level: $0) }
+            if pictures.count == steps.count, let full = pictures.last {
+                let look = CAKeyframeAnimation(keyPath: "contents")
+                look.values = pictures + [full]
+                let n = Double(max(steps.count - 1, 1))
+                look.keyTimes = steps.indices.map { NSNumber(value: 0.6 * Double($0) / n) } + [1]
+                look.duration = inflateTime
+                look.fillMode = .backwards
+                parts.append(look)
+            }
+        }
+        let group = CAAnimationGroup()
+        group.animations = parts
+        group.duration = inflateTime
+        group.beginTime = begin
+        group.fillMode = .backwards
+        return group
+    }
+
+    /// Ends a refill at once: the finished sheet goes and every bubble is
+    /// as it is.
+    private func finishRefill() {
+        guard let old = inflating else { return }
+        inflating = nil
+        old.removeFromSuperlayer()
+        sheet.removeAnimation(forKey: "inflate")
+        for i in bubbles.indices {
+            bubbles[i].layer.removeAnimation(forKey: "inflate")
+            bubbles[i].readyAt = 0
+        }
     }
 
     private func report() {
@@ -815,8 +988,8 @@ final class BubbleFilmView: UIView {
     // MARK: Touch
 
     private func index(at p: CGPoint) -> Int? {
-        let r = Self.radius + 3
-        return bubbles.firstIndex { !$0.popped && hypot($0.center.x - p.x, $0.center.y - p.y) <= r }
+        let r = Self.radius + 3, now = CACurrentMediaTime()
+        return bubbles.firstIndex { !$0.popped && $0.readyAt <= now && hypot($0.center.x - p.x, $0.center.y - p.y) <= r }
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
@@ -840,7 +1013,8 @@ final class BubbleFilmView: UIView {
             // A quick finger skips past whole bubbles between two samples:
             // each one it rolled over bursts, in the order it crossed them.
             var rolled: [(i: Int, along: CGFloat)] = []
-            for i in bubbles.indices where !bubbles[i].popped && !bubbles[i].soft && held[key] != i {
+            let now = CACurrentMediaTime()
+            for i in bubbles.indices where !bubbles[i].popped && !bubbles[i].soft && held[key] != i && bubbles[i].readyAt <= now {
                 let c = bubbles[i].center
                 guard hypot(c.x - p.x, c.y - p.y) > Self.radius + 3 else { continue }
                 let (d, along) = Self.distance(c, from, p)
@@ -941,6 +1115,7 @@ final class BubbleFilmView: UIView {
         guard !bubbles[i].popped else { return }
         bubbles[i].popped = true
         bubbles[i].pressedAt = nil
+        lastPopped = i
         held = held.filter { $0.value != i }
         let dull = bubbles[i].soft
         burst.impactOccurred(intensity: wrung || dull ? .random(in: 0.45...0.7) : .random(in: 0.75...1))
@@ -963,13 +1138,12 @@ final class BubbleFilmView: UIView {
                 try? await Task.sleep(for: .milliseconds(650))
                 guard let self, self.refilling else { return }
                 if self.rolledUp {
-                    // Wrung out: open it to show, then a new one.
+                    // Wrung out: open it to show, then fill it again.
                     self.setRolled(false, notify: true)
                     try? await Task.sleep(for: .milliseconds(900))
                     guard self.refilling else { return }
                 }
-                self.newSheet()
-                Haptics.selection()
+                self.refill()
             }
         }
     }
@@ -1014,6 +1188,7 @@ final class BubbleFilmView: UIView {
     override func willMove(toWindow newWindow: UIWindow?) {
         super.willMove(toWindow: newWindow)
         if newWindow == nil {
+            finishRefill()
             link?.invalidate()
             link = nil
             lastTick = 0
@@ -1038,6 +1213,7 @@ final class BubbleFilmView: UIView {
         rollStart = CACurrentMediaTime()
         fingers = [:]
         if on {
+            finishRefill()
             // Whatever was held lets go: the tube is wrung, not pressed.
             for k in Array(held.keys) { release(k, burst: false) }
             spin = 0

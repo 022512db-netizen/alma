@@ -26,9 +26,7 @@ final class BubbleWrapUITests: XCTestCase {
                                  "ALMA_DEV_HERDR_OPEN": "p4", "ALMA_DEV_BUBBLES": "tip"]
         app.launchArguments = ["-agentGames.game", "bubbles"]
         app.launch()
-        let tip = app.buttons["bubbleWrapTip"]
-        XCTAssertTrue(tip.waitForExistence(timeout: 30), "no hint over the working bar")
-        tip.tap()
+        openGame(app)
         sleep(1)
         shot("opened")
         let close = app.buttons["bubbleWrapClose"]
@@ -75,7 +73,7 @@ final class BubbleWrapUITests: XCTestCase {
         close.tap()
         XCTAssertTrue(film.waitForNonExistence(timeout: 5), "Close didn't put it away")
         // The hint is used for this turn.
-        XCTAssertFalse(tip.exists, "the hint came back after the bubble wrap was opened")
+        XCTAssertFalse(app.buttons.matching(identifier: "bubbleWrapTip").allElementsBoundByIndex.contains { $0.isHittable }, "the hint came back after the bubble wrap was opened")
     }
 
     /// An under-filled bubble (X: @Gyteng) only squashes under a quick
@@ -86,9 +84,7 @@ final class BubbleWrapUITests: XCTestCase {
                                  "ALMA_DEV_HERDR_OPEN": "p4", "ALMA_DEV_BUBBLES": "tip,soft"]
         app.launchArguments = ["-agentGames.game", "bubbles"]
         app.launch()
-        let tip = app.buttons["bubbleWrapTip"]
-        XCTAssertTrue(tip.waitForExistence(timeout: 30), "no hint over the working bar")
-        tip.tap()
+        openGame(app)
         let film = app.descendants(matching: .any)["bubbleWrapFilm"].firstMatch
         XCTAssertTrue(film.waitForExistence(timeout: 10), "no film in the bubble wrap")
         sleep(1)
@@ -113,6 +109,35 @@ final class BubbleWrapUITests: XCTestCase {
         shot("soft-popped")
     }
 
+    /// Popped to the last bubble, the same film fills again in place
+    /// (X: @ggnnggez): the count goes back to none, the film stays, and
+    /// once the wave has passed its bubbles pop as before.
+    func testRefillInPlace() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment = ["ALMA_DEV_SCREEN": "herdr", "ALMA_DEV_NO_SAFE_MODE": "1",
+                                 "ALMA_DEV_HERDR_OPEN": "p4", "ALMA_DEV_BUBBLES": "tip,refill"]
+        app.launchArguments = ["-agentGames.game", "bubbles"]
+        app.launch()
+        openGame(app)
+        let film = app.descendants(matching: .any)["bubbleWrapFilm"].firstMatch
+        XCTAssertTrue(film.waitForExistence(timeout: 10), "no film in the bubble wrap")
+        let score = app.staticTexts["agentGameScore"].firstMatch
+        let oneLeft = NSPredicate { _, _ in
+            let parts = score.label.split(separator: " ")
+            guard parts.count == 3, let a = Int(parts[0]), let b = Int(parts[2]) else { return false }
+            return b > 1 && a == b - 1
+        }
+        wait(for: [expectation(for: oneLeft, evaluatedWith: nil)], timeout: 20)
+        shot("one-left")
+        wait(for: [expectation(for: NSPredicate { _, _ in self.popped(app) == 0 }, evaluatedWith: nil)], timeout: 6)
+        XCTAssertTrue(film.exists, "the film went away on a refill")
+        sleep(1)
+        shot("refilled")
+        film.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 1.0)
+        sleep(1)
+        XCTAssertEqual(popped(app), 1, "the refilled sheet didn't take a press")
+    }
+
     /// Roll Up curls the film into a tube; two fingers turned on it wring
     /// it and bubbles give; Unroll lays it flat with the popped ones shown.
     func testRollAndWring() throws {
@@ -121,9 +146,7 @@ final class BubbleWrapUITests: XCTestCase {
                                  "ALMA_DEV_HERDR_OPEN": "p4", "ALMA_DEV_BUBBLES": "tip"]
         app.launchArguments = ["-agentGames.game", "bubbles"]
         app.launch()
-        let tip = app.buttons["bubbleWrapTip"]
-        XCTAssertTrue(tip.waitForExistence(timeout: 30), "no hint over the working bar")
-        tip.tap()
+        openGame(app)
         let film = app.descendants(matching: .any)["bubbleWrapFilm"].firstMatch
         XCTAssertTrue(film.waitForExistence(timeout: 10), "no film in the bubble wrap")
         sleep(1)
