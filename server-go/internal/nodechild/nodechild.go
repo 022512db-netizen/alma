@@ -72,8 +72,12 @@ type Supervisor struct {
 	gen     int // bumped per child start and exit; stale health checks lose
 
 	demanded   chan struct{} // closed by the first Demand (at once when not Lazy)
-	demandOnce sync.Once
+	isDemanded bool
 	reason     string
+	// Park (G235) puts a lazy supervisor back before its first Demand:
+	// parks counts them, childStop ends the running child.
+	parks     int
+	childStop context.CancelFunc
 
 	stopped  chan struct{} // closed once Run's ctx ends: no child starts again
 	stopOnce sync.Once
@@ -113,7 +117,8 @@ func New(cfg Config) *Supervisor {
 	}
 	s := &Supervisor{cfg: cfg, ready: make(chan struct{}), demanded: make(chan struct{}), stopped: make(chan struct{})}
 	if !cfg.Lazy {
-		s.demandOnce.Do(func() { close(s.demanded) })
+		s.isDemanded = true
+		close(s.demanded)
 	}
 	return s
 }
@@ -121,26 +126,64 @@ func New(cfg Config) *Supervisor {
 // Lazy reports whether the child waits for Demand.
 func (s *Supervisor) Lazy() bool { return s.cfg.Lazy }
 
-// Demand lets Run start the child (G19). The first call logs its reason;
-// later calls, and every call on a supervisor that is not Lazy, do nothing.
+// Demand lets Run start the child (G19). The first call (since New or the
+// last Park) logs its reason; later calls, and every call on a supervisor
+// that is not Lazy, do nothing.
 func (s *Supervisor) Demand(reason string) {
-	s.demandOnce.Do(func() {
-		s.mu.Lock()
-		s.reason = reason
+	s.mu.Lock()
+	if s.isDemanded {
 		s.mu.Unlock()
-		s.cfg.Logf("[GoLazy] wake %s", reason)
-		close(s.demanded)
-	})
+		return
+	}
+	s.isDemanded = true
+	s.reason = reason
+	ch := s.demanded
+	s.mu.Unlock()
+	s.cfg.Logf("[GoLazy] wake %s", reason)
+	close(ch)
 }
 
 // Demanded reports whether the child may start (always, unless Lazy).
 func (s *Supervisor) Demanded() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.isDemanded
+}
+
+// Park (G235) stops a lazy child that was asked for and puts the
+// supervisor back where it was before the first Demand: Idle again, no
+// Addr, Run waiting for the next Demand. The child is stopped as at
+// shutdown (stdin closed, then SIGTERM, SIGKILL after StopTimeout). false:
+// not Lazy, not demanded, or stopping.
+func (s *Supervisor) Park(reason string) bool {
 	select {
-	case <-s.demanded:
-		return true
+	case <-s.stopped:
+		return false
 	default:
+	}
+	s.mu.Lock()
+	if !s.cfg.Lazy || !s.isDemanded {
+		s.mu.Unlock()
 		return false
 	}
+	s.isDemanded = false
+	s.demanded = make(chan struct{})
+	s.reason = ""
+	s.parks++
+	stop := s.childStop
+	s.mu.Unlock()
+	s.cfg.Logf("[GoLazy] park %s", reason)
+	if stop != nil {
+		stop()
+	}
+	return true
+}
+
+// Parks counts the Parks so far.
+func (s *Supervisor) Parks() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.parks
 }
 
 // WakeReason is the first Demand's reason ("" if none yet, or not Lazy).
@@ -163,8 +206,11 @@ func (s *Supervisor) Need(ctx context.Context, reason string) error {
 
 // WaitDemanded blocks until the child has been asked for, or ctx ends.
 func (s *Supervisor) WaitDemanded(ctx context.Context) error {
+	s.mu.Lock()
+	ch := s.demanded
+	s.mu.Unlock()
 	select {
-	case <-s.demanded:
+	case <-ch:
 		return nil
 	case <-ctx.Done():
 		return ctx.Err()
@@ -269,15 +315,40 @@ func (s *Supervisor) Run(ctx context.Context) error {
 		<-ctx.Done()
 		s.stopOnce.Do(func() { close(s.stopped) })
 	}()
-	if s.WaitDemanded(ctx) != nil {
-		return nil
-	}
 	backoff := s.cfg.MinBackoff
 	for {
+		if s.WaitDemanded(ctx) != nil {
+			return nil
+		}
+		cctx, stop := context.WithCancel(ctx)
+		s.mu.Lock()
+		if !s.isDemanded {
+			// Parked between the wake and here.
+			s.mu.Unlock()
+			stop()
+			continue
+		}
+		parks := s.parks
+		s.childStop = stop
+		s.mu.Unlock()
 		started := time.Now()
-		err := s.runOnce(ctx)
+		err := s.runOnce(cctx)
+		stop()
+		s.mu.Lock()
+		s.childStop = nil
+		parked := s.parks != parks
+		if parked {
+			s.port = 0
+		}
+		s.mu.Unlock()
 		if ctx.Err() != nil {
 			return nil
+		}
+		if parked {
+			// G235: back to idle; the next Demand starts a new child.
+			s.cfg.Logf("[GoLazy] Node server parked")
+			backoff = s.cfg.MinBackoff
+			continue
 		}
 		var ee *exec.ExitError
 		if errors.As(err, &ee) && ee.ExitCode() == RelaunchExitCode {

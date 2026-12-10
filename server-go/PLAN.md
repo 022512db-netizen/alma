@@ -25693,3 +25693,14 @@ If-Modified-Since Go cannot parse stay Node's. `httpx.Fresh` (res.send)
 now also gives If-None-Match precedence, as fresh 2.0.0 does. Kill switch
 `ALMA_NODE_FILE_CONDITIONAL=1`. Tests: TestG234FileFresh,
 TestG234SendConditional.
+
+## G235 — the Node child can be parked
+
+`nodechild.Supervisor.Park(reason)` stops a lazy child that was woken and
+puts the supervisor back before its first Demand: Idle again, no Addr, Run
+waiting for the next Demand, which starts a new child ("[GoLazy] park …",
+"[GoLazy] Node server parked"). Refused when not Lazy, not demanded, or
+stopping. Nothing calls it yet: the handovers that a wake makes sticky
+(threads upEver, wshub everUp, cron/heartbeat owners, Prime/OnReady
+resyncs, the one-shot WaitDemanded watchers) must be undone before the
+server parks an idle Node (see the park audit).
