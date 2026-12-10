@@ -25071,7 +25071,15 @@ Node's until later.
   buttons, wheel with axis source), hang-up noticed; the paced pointer
   (20ms steps, 30ms between a double click's two).
 
-Next: G202c, the tools run for real (compositorOutputs, wakeOutputs,
-workspaces, grim shots, wtype) behind fake-able runners; then the X11
-grab, the Wayland virtual pointer, the portal, session adoption,
-openLinuxScreen, typeToUnlock, and Linux on Go.
+- G202c: linuxscreen.Tools, the compositor's tools behind a Runner
+  (ExecRunner: install hint for a missing tool, "gave no picture" past
+  its time): outputs per compositor (niri's focused output), wake (Sway
+  power, else dpms), cursorpos, the screencopy probe asked once, the
+  focused window, grim's focused-monitor shot (none while asleep),
+  workspaces and switching, LockedHint and lock-session, and
+  linuxDisplays (the focused monitor leads, the compositor's names,
+  logical size and fractional scale).
+
+Next: the X11 grab (x11-grab.ts), the portal, session adoption,
+openLinuxScreen/openX11Screen/waylandScreen, typeToUnlock, and Linux on
+Go.
