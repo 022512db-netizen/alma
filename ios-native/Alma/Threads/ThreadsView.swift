@@ -28,6 +28,8 @@ struct ThreadsView: View {
     /// Chats deleted a moment ago: off the list while Undo is still on
     /// offer; the Mac deletes them when the toast goes.
     @State private var removed: Set<String> = []
+    /// Select mode: the chats picked, nil when it is off (ThreadPickBar).
+    @State private var picking: Set<String>?
     @AppStorage(MacScope.active("threads.later")) private var laterRaw = ""
     @State private var snoozing: ChatThread?
     @State private var toast: UndoNote?
@@ -1223,6 +1225,13 @@ struct ThreadsView: View {
             }
         }
         .overlay(alignment: .bottom) {
+            if let picked = picking, toast == nil {
+                ThreadPickBar(count: picked.count, allFavorited: pickedAllFavorited, favorite: favoritePicked, delete: deletePicked) {
+                    Haptics.selection()
+                    withAnimation(Motion.snappy) { picking = nil }
+                }
+                .padding(.bottom, 8)
+            }
             if let toast {
                 UndoToast(text: toast.text) {
                     Haptics.selection()
@@ -1235,6 +1244,7 @@ struct ThreadsView: View {
                 .padding(.bottom, 8)
             }
         }
+        .onAppear(perform: devPick)
         .task(id: toast?.id) {
             guard toast != nil else { return }
             try? await Task.sleep(for: .seconds(ProcessInfo.processInfo.environment["ALMA_DEV_TOAST_HOLD"] != nil ? 60 : 4))
@@ -1579,6 +1589,82 @@ struct ThreadsView: View {
         toast = note
     }
 
+    /// In select mode a row is a check, not a way in.
+    @ViewBuilder
+    private func pickOrLink<L: View>(_ id: String, @ViewBuilder label: () -> L) -> some View {
+        if let picked = picking {
+            let on = picked.contains(id)
+            Button {
+                Haptics.selection()
+                if on { picking?.remove(id) } else { picking?.insert(id) }
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: on ? "checkmark.circle.fill" : "circle")
+                        .font(.title3)
+                        .foregroundStyle(on ? Theme.accent : Theme.Text.tertiary)
+                        .contentTransition(.symbolEffect(.replace))
+                    label()
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.pressableRow)
+            .accessibilityAddTraits(on ? .isSelected : [])
+        } else {
+            rowLink(id, label: label)
+        }
+    }
+
+    /// ALMA_DEV_THREADS_PICK="c1,c3": the list opens in select mode with
+    /// those picked.
+    private func devPick() {
+        #if DEBUG
+        if let ids = ProcessInfo.processInfo.environment["ALMA_DEV_THREADS_PICK"] {
+            picking = Set(ids.split(separator: ",").map(String.init))
+        }
+        #endif
+    }
+
+    private var pickedThreads: [ChatThread] {
+        guard let picked = picking else { return [] }
+        return app.threads.filter { picked.contains($0.id) }
+    }
+
+    private var pickedAllFavorited: Bool {
+        let ts = pickedThreads
+        return !ts.isEmpty && ts.allSatisfy { app.isFavorited($0) }
+    }
+
+    /// Favorites every picked chat, or unfavorites them when all already are.
+    private func favoritePicked() {
+        let ts = pickedThreads
+        guard !ts.isEmpty else { return }
+        let target = !pickedAllFavorited
+        Haptics.selection()
+        withAnimation(Motion.snappy) { picking = nil }
+        Task {
+            for t in ts where app.isFavorited(t) != target { await app.toggleFavorite(t) }
+        }
+    }
+
+    /// The picked chats off the list at once, as one Undo.
+    private func deletePicked() {
+        guard let ids = picking, !ids.isEmpty else { return }
+        Haptics.impact(.medium)
+        withAnimation(Motion.snappy) {
+            removed.formUnion(ids)
+            picking = nil
+        }
+        show(UndoNote(text: ids.count == 1 ? String(localized: "Chat deleted") : String(localized: "\(ids.count) chats deleted")) {
+            removed.subtract(ids)
+        } commit: {
+            Task {
+                for id in ids { await app.deleteThread(id) }
+                removed.subtract(ids)
+            }
+        })
+    }
+
     /// Off the list at once, deleted on the Mac when Undo is no longer on
     /// offer.
     fileprivate func delete(_ t: ChatThread) {
@@ -1865,7 +1951,7 @@ extension ThreadsView {
     /// on the page.
     @ViewBuilder
     fileprivate func row(_ t: ChatThread, showProject: Bool, probe: Bool = false, inCard: Bool = false, laterUntil: Date? = nil, unread: Bool = false) -> some View {
-        rowLink(t.id) {
+        pickOrLink(t.id) {
             ThreadRow(thread: t, project: showProject ? app.workspace(for: t)?.displayName : nil, favoritePending: app.pendingFavorites[t.id], laterUntil: laterUntil, unread: unread, hasDraft: ComposerDrafts.hasDraft(t.id, mac: app.pairing?.id))
                 .pullProbe(probe && !personalOnTop, scroll: searchCollapse) { pulled(to: $0) }
         }
@@ -1882,6 +1968,12 @@ extension ThreadsView {
             Button { copyReference(t) } label: { Label("Copy Reference", systemImage: "at") }
             Button { Task { await app.toggleFavorite(t) } } label: {
                 Label(app.isFavorited(t) ? "Unfavorite" : "Favorite", systemImage: app.isFavorited(t) ? "star.slash" : "star")
+            }
+            if picking == nil {
+                Button {
+                    Haptics.selection()
+                    withAnimation(Motion.snappy) { picking = [t.id] }
+                } label: { Label("Select", systemImage: "checkmark.circle") }
             }
             Button(role: .destructive) { delete(t) } label: { Label("Delete", systemImage: "trash") }
         }

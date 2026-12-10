@@ -164,6 +164,7 @@ fun ThreadsView(app: AppModel) {
         DevFlags.env("ALMA_DEV_ROUTE")?.takeIf { it.isNotEmpty() && it != "direct" && it != "relay" }?.let { path.push(AgentRoute.HOME); path.push(it) }
     }
     var rename by remember { mutableStateOf(RenameDraft()) }
+    var picking by remember { mutableStateOf<Set<String>?>(null) }
     var layout by remember {
         // Dev: ALMA_DEV_LAYOUT=projects|recents|gtd opens on that tab without touching the saved choice.
         val dev = DevFlags.env("ALMA_DEV_LAYOUT")
@@ -472,7 +473,13 @@ fun ThreadsView(app: AppModel) {
         open = { if (wide) path.set(listOf(it.id)) else path.push(it.id) },
         rename = { rename = RenameDraft.begin(it.id, it.title) },
         copyReference = ::copyReference,
+        picking = picking,
+        pick = { id ->
+            Haptics.selection()
+            picking = picking?.let { if (id in it) it - id else it + id } ?: setOf(id)
+        },
     )
+    androidx.activity.compose.BackHandler(enabled = picking != null) { picking = null }
 
     /** The Projects layout's menu of projects to show. */
     @Composable
@@ -814,7 +821,24 @@ fun ThreadsView(app: AppModel) {
                 // the bar up top keeps one circle a side of the title.
                 // The computer has an Alma update: a dot on Settings, where it is.
                 val updateDot = if (app.desktopUpdate?.needsAttention == true && app.desktopRestarting == null) Theme.accent else null
-                if (sidebar) {
+                val picked = picking
+                if (picked != null) {
+                    val ts = app.threads.filter { it.id in picked }
+                    val allFav = ts.isNotEmpty() && ts.all { app.isFavorited(it) }
+                    ThreadPickBar(
+                        picked.size, allFav,
+                        Modifier.align(Alignment.BottomCenter).windowInsetsPadding(iosBottomInsets).padding(bottom = 8.dp),
+                        favorite = {
+                            Haptics.selection(); picking = null
+                            app.scope.launch { for (t in ts) if (app.isFavorited(t) == allFav) app.toggleFavorite(t) }
+                        },
+                        delete = {
+                            Haptics.impact(Haptics.Impact.Medium); picking = null
+                            app.scope.launch { for (t in ts) app.deleteThread(t.id) }
+                        },
+                        done = { Haptics.selection(); picking = null },
+                    )
+                } else if (sidebar) {
                     ListSearchBar(query, { query = it }, path.ids.lastOrNull(), { searchFocused = it }, Modifier.align(Alignment.BottomCenter),
                         focusPending = searchFocusPending, onFocusTaken = { searchFocusPending = false })
                 } else {
@@ -1021,6 +1045,10 @@ internal class RowActions(
     val open: (ChatThread) -> Unit,
     val rename: (ChatThread) -> Unit,
     val copyReference: (ChatThread) -> Unit,
+    /** Select mode: the chats picked, null when it is off (ThreadPickBar). */
+    val picking: Set<String>? = null,
+    /** Starts select mode with a chat, or flips a chat in it. */
+    val pick: ((String) -> Unit)? = null,
 )
 
 private val cardShapeTop = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
@@ -1306,16 +1334,22 @@ internal fun ThreadListRow(t: ChatThread, project: String?, inCard: Boolean, fir
                     else -> Modifier.background(if (inCard) Theme.Surface.card else Theme.Surface.background)
                 },
             ) {
+                val picked = a.picking?.contains(t.id)
                 IosRow(
-                    onClick = { a.open(t) },
+                    onClick = { if (picked != null) a.pick?.invoke(t.id) else a.open(t) },
                     onLongClick = { Haptics.impact(Haptics.Impact.Medium); menu = true },
                     separator = false,
                     contentPadding = PaddingValues(start = start, end = gutter, top = 9.dp, bottom = 9.dp),
                 ) {
+                    // In select mode a row is a check, not a way in.
+                    if (picked != null) {
+                        Sym(if (picked) "checkmark.circle.fill" else "circle", IosFont.title3, if (picked) Theme.accent else Theme.Text.tertiary)
+                        Spacer(Modifier.width(12.dp))
+                    }
                     Box(Modifier.weight(1f)) {
                         ThreadRow(t, project, app.pendingFavorites[t.id], unread, me.yetone.alma.chat.ComposerDrafts.hasDraft(app.pairing?.id, t.id))
                     }
-                    if (!sidebar) {
+                    if (!sidebar && picked == null) {
                         Spacer(Modifier.width(12.dp))
                         DisclosureChevron()
                     }
@@ -1328,6 +1362,7 @@ internal fun ThreadListRow(t: ChatThread, project: String?, inCard: Boolean, fir
             if (unread) MenuItem("Mark as Read", "checkmark.message") { app.newReplies.markSeen(t.id) } else null,
             MenuItem("Copy Reference", "at") { a.copyReference(t) },
             MenuItem(if (app.isFavorited(t)) "Unfavorite" else "Favorite", if (app.isFavorited(t)) "star.slash" else "star") { app.scope.launch { app.toggleFavorite(t) } },
+            if (a.picking == null && a.pick != null) MenuItem("Select", "checkmark.circle") { a.pick.invoke(t.id) } else null,
             MenuItem("Delete", "trash", destructive = true) { app.scope.launch { app.deleteThread(t.id) } },
         ), anchor, previewBackground = if (inCard) Theme.Surface.card else Theme.Surface.background) {
             // The row itself, drawn again on its own background.
