@@ -113,6 +113,7 @@ func (t *Transcript) parsePi(buf []byte, tools map[string]*Item) []*Item {
 				msg, ok := get(m, "errorMessage").(string)
 				if !ok {
 					unsure()
+					msg = jsString(get(m, "errorMessage"))
 				}
 				p.push(&Item{ID: base + ":error", Kind: "notice", Time: time(), Text: truncate(msg, 2000)})
 			} else if get(m, "stopReason") == "aborted" {
@@ -136,10 +137,13 @@ func (t *Transcript) parsePi(buf []byte, tools map[string]*Item) []*Item {
 			cmd, ok := command.(string)
 			if !ok {
 				unsure()
+				cmd = jsString(command)
 			}
-			output, ok := orDefault(getU(m, "output"), "").(string)
+			rawOut := orDefault(getU(m, "output"), "")
+			output, ok := rawOut.(string)
 			if !ok {
 				unsure()
+				output = jsString(rawOut)
 			}
 			var isError any = undef
 			ec := getU(m, "exitCode")

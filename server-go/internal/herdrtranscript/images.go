@@ -72,10 +72,12 @@ func (s *ImageStore) Put(b64, mediaType string) string {
 		// the bytes it writes are not worth guessing.
 		if !canonicalB64.MatchString(b64) {
 			unsure()
+			return ""
 		}
 		raw, err := base64.RawStdEncoding.DecodeString(trimPad(b64))
 		if err != nil {
 			unsure()
+			return ""
 		}
 		if err := os.MkdirAll(s.Dir, 0o700); err != nil {
 			return ""

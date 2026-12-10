@@ -118,6 +118,7 @@ func readAgentSettings(buf []byte) *Settings {
 				tokens := tokenCount(get(u, "input_tokens")) + tokenCount(get(u, "cache_read_input_tokens")) + tokenCount(get(u, "cache_creation_input_tokens"))
 				if math.IsInf(tokens, 0) {
 					unsure() // JSON writes Infinity as null
+					tokens = 0
 				}
 				if tokens > 0 {
 					out.ContextTokens = &tokens

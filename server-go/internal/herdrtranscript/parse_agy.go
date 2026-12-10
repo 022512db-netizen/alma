@@ -194,6 +194,7 @@ func parseAgy(buf []byte, tools map[string]*Item, cut func(at int, step float64)
 			text, isStr := raw.(string)
 			if !isStr {
 				unsure()
+				text = jsString(raw)
 			}
 			result := agyResult(text)
 			isError := get(e, "status") == "ERROR"
@@ -821,6 +822,7 @@ func (t *Transcript) agyCut(base int64) func(rel int, step float64) bool {
 	b, err := t.agyScan()
 	if err != nil {
 		unsure() // the file went away under the read: Node's throws
+		return nil
 	}
 	agyParseMu.Lock()
 	ceiling, has := agyCeilings[t.Path]

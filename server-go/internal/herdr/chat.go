@@ -2,6 +2,7 @@ package herdr
 
 import (
 	"context"
+	"errors"
 	"math"
 	"net/http"
 	"os"
@@ -56,7 +57,9 @@ func (s *Service) transcript(w http.ResponseWriter, r *http.Request, withDetail 
 		httpx.JSON(w, r, http.StatusOK, obj("error", e))
 		return nil, nil, "", true
 	}
-	if format != herdrtranscript.Claude && format != herdrtranscript.Pi && format != herdrtranscript.Codex && format != herdrtranscript.Agy {
+	switch format {
+	case herdrtranscript.Claude, herdrtranscript.Pi, herdrtranscript.Codex, herdrtranscript.Agy, herdrtranscript.OpenCode, herdrtranscript.Grok:
+	default:
 		return nil, nil, "", false
 	}
 	s.chatInit()
@@ -126,47 +129,48 @@ func (s *Service) chatPage(w http.ResponseWriter, r *http.Request, _ []byte, _ b
 	}
 	h := home()
 	if h == "" {
-		return httpx.ErrDefer
+		return readFailed(w, r, errors.New("no home folder"))
 	}
-	// Errors (read_failed in Node, with Node's message) are Node's to send.
+	// Errors (read_failed in Node, with Node's message) are Node's to send,
+	// or, with Node's herdr routes off, this route's (readFailed).
 	var page *herdrtranscript.Page
 	var err error
 	// An agy rewind that only its index shows yet (Discord: OLIVERRRR).
 	if t.Format == herdrtranscript.Agy {
 		if _, err := t.AgyIndexed(herdrtranscript.AgyIndexEntry(t.Path), nil); err != nil {
-			return httpx.ErrDefer
+			return readFailed(w, r, err)
 		}
 	}
 	if _, hasBefore := q["before"]; !hasBefore {
 		if since, ok := queryInt(q, "since"); ok && !math.IsInf(since, 0) {
 			if page, err = t.ReadSince(offsetOf(since), 2000, 32<<20); err != nil {
-				return httpx.ErrDefer
+				return readFailed(w, r, err)
 			}
 		}
 	}
 	if page == nil {
 		if page, err = t.ReadBefore(beforeOf(q), clampInt(q, "limit", 60, 1, 400)); err != nil {
-			return httpx.ErrDefer
+			return readFailed(w, r, err)
 		}
 	}
 	if t.Format == herdrtranscript.Claude {
 		if _, err := herdrtranscript.SettleBackgroundSubagents(t.Path, page.Items, s.clock()); err != nil {
-			return httpx.ErrDefer
+			return readFailed(w, r, err)
 		}
 	}
 	queued, err := t.PendingQueue()
 	if err != nil {
-		return httpx.ErrDefer
+		return readFailed(w, r, err)
 	}
 	settings, err := t.AgentSettings()
 	if err != nil {
-		return httpx.ErrDefer
+		return readFailed(w, r, err)
 	}
 	var models any
 	if t.Format == herdrtranscript.Claude {
 		m, err := s.chat.models.Get(t.Path, sessionID, settings.Cwd)
 		if err != nil {
-			return httpx.ErrDefer
+			return readFailed(w, r, err)
 		}
 		if m != nil {
 			models = m.JS()
@@ -175,7 +179,7 @@ func (s *Service) chatPage(w http.ResponseWriter, r *http.Request, _ []byte, _ b
 	// A rewound agy conversation is another branch: a client holding the
 	// abandoned one takes this page in place of what it has.
 	if sessionID, err = branchSession(t, sessionID); err != nil {
-		return httpx.ErrDefer
+		return readFailed(w, r, err)
 	}
 	httpx.JSON(w, r, http.StatusOK, obj(
 		"session_id", sessionID,
@@ -202,7 +206,7 @@ func (s *Service) subagentPage(w http.ResponseWriter, r *http.Request, _ []byte,
 	}
 	agent, err := herdrtranscript.FindClaudeSubagent(t.Path, q["tool"])
 	if err != nil {
-		return httpx.ErrDefer
+		return readFailed(w, r, err)
 	}
 	if agent == nil {
 		httpx.JSON(w, r, http.StatusOK, obj("error", obj("code", "subagent_not_found", "message", "no transcript for this subagent")))
@@ -211,8 +215,24 @@ func (s *Service) subagentPage(w http.ResponseWriter, r *http.Request, _ []byte,
 	sub := &herdrtranscript.Transcript{Path: agent.File, Sidechain: true, Images: s.chat.images}
 	page, err := sub.ReadBefore(beforeOf(q), clampInt(q, "limit", 200, 1, 400))
 	if err != nil {
-		return httpx.ErrDefer
+		return readFailed(w, r, err)
 	}
 	httpx.JSON(w, r, http.StatusOK, obj("agent", agent.JS(), "page", page.JS()))
+	return nil
+}
+
+// readFailed is the chat routes' read_failed: Node's to send while Node
+// serves herdr, this route's when herdr runs on Go alone. Handed to Node
+// then, the request found no route and the chat said "HTTP 404" (Discord:
+// Zhu_Low_Key).
+func readFailed(w http.ResponseWriter, r *http.Request, err error) error {
+	if !herdrtranscript.Lenient() {
+		return httpx.ErrDefer
+	}
+	msg := "read failed"
+	if err != nil {
+		msg = err.Error()
+	}
+	httpx.JSON(w, r, http.StatusOK, obj("error", obj("code", "read_failed", "message", msg)))
 	return nil
 }

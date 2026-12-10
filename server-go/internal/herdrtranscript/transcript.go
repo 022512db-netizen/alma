@@ -33,12 +33,18 @@ const (
 	Pi     = "pi"
 	Codex  = "codex"
 	// Agy (parse_agy.go) is Antigravity's.
+
+	// OpenCode and Grok are the copies of an opencode or Grok Build session
+	// written as Claude Code's lines (opencodehistory.go, grok's), read as
+	// Claude Code's; only their settings take the branch from the folder.
+	OpenCode = "opencode"
+	Grok     = "grok"
 )
 
 // Transcript is HerdrTranscript: one session file.
 type Transcript struct {
 	Path string
-	// Format is Claude, Pi, Codex or Agy; "" is Claude.
+	// Format is Claude, Pi, Codex, Agy, OpenCode or Grok; "" is Claude.
 	Format string
 	// Sidechain: a subagent's own file, where every line is a sidechain line.
 	Sidechain bool
@@ -332,26 +338,27 @@ func (t *Transcript) PendingQueue() (q []QueuedMessage, err error) {
 // AgentSettings is agentSettings: what the session runs on now.
 func (t *Transcript) AgentSettings() (s *Settings, err error) {
 	defer guard(&err)
-	if f := t.format(); f != Claude && f != Pi && f != Codex {
+	f := t.format()
+	if f != Claude && f != Pi && f != Codex && f != OpenCode && f != Grok {
 		return &Settings{}, nil
 	}
 	buf, err := t.tail(settingsTail)
 	if err != nil {
 		return nil, err
 	}
-	if t.format() == Claude {
+	if f == Claude {
 		return readAgentSettings(buf), nil
 	}
-	head, err := t.head()
-	if err != nil {
+	if f == OpenCode || f == Grok {
+		s = readAgentSettings(buf)
+	} else if head, err := t.head(); err != nil {
 		return nil, err
-	}
-	if t.format() == Pi {
+	} else if f == Pi {
 		s = readPiSettings(buf, head)
 	} else {
 		s = readCodexSettings(buf, head)
 	}
-	// Neither records the branch as it is now: the folder's checkout says.
+	// None records the branch as it is now: the folder's checkout says.
 	if s.Cwd != nil {
 		if b := gitBranchOf(*s.Cwd); b != "" {
 			s.GitBranch = ptr(b)

@@ -212,6 +212,26 @@ func trimInput(input any) any {
 	return undef
 }
 
+// jsString is a value the TypeScript used as a string but isn't one, read
+// leniently: a number or a boolean as JavaScript writes it, anything else
+// as its JSON.
+func jsString(v any) string {
+	switch x := v.(type) {
+	case nil:
+		return ""
+	case string:
+		return x
+	case bool:
+		return strconv.FormatBool(x)
+	case float64:
+		return strconv.FormatFloat(x, 'f', -1, 64)
+	}
+	if _, ok := v.(undefT); ok {
+		return ""
+	}
+	return jsonx.MarshalString(v)
+}
+
 // setTrimmed is `out[k] = v`; `__proto__` would set the prototype instead.
 func setTrimmed(out *jsonx.Object, k string, v any) {
 	if k == "__proto__" {

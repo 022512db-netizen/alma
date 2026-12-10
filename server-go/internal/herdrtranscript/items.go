@@ -15,7 +15,31 @@ var ErrUnsure = errors.New("herdrtranscript: input this port does not reproduce"
 
 type unsureT struct{}
 
-func unsure() { panic(unsureT{}) }
+// unsure bails out to Node, or, with herdr on Go (lenient: no Node to take
+// it), returns and the caller reads on as best it can.
+func unsure() {
+	if lenient.Load() {
+		return
+	}
+	panic(unsureT{})
+}
+
+// lenient: herdr runs on Go and Node's herdr routes are off, so a request
+// handed to Node ended in a 404 and the chat never opened ("The computer
+// answered with HTTP 404", Discord: Zhu_Low_Key). What the port would have
+// left to Node is read here instead (SetLenient).
+var lenient atomic.Bool
+
+// SetLenient says whether there is no Node to hand an unsure input to: the
+// transcript is then read as well as it can be, a lone surrogate as U+FFFD
+// and a value of an unexpected type as its text.
+func SetLenient(on bool) {
+	lenient.Store(on)
+	replaceLoneSurrogates.Store(on)
+}
+
+// Lenient is whether there is no Node to hand a request to (SetLenient).
+func Lenient() bool { return lenient.Load() }
 
 // guard turns an unsure() panic into ErrUnsure.
 func guard(err *error) {
@@ -241,6 +265,7 @@ func nz(v any, def string) string {
 	s, ok := v.(string)
 	if !ok {
 		unsure()
+		return jsString(v)
 	}
 	return s
 }
@@ -254,6 +279,7 @@ func orStr(v any) string {
 	s, ok := v.(string)
 	if !ok {
 		unsure()
+		return jsString(v)
 	}
 	return s
 }
