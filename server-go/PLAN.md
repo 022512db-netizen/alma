@@ -25639,3 +25639,14 @@ inserted as any other, then a second updateThread write merges
 metadata.headless = true (updatedAt stamped), and thread_created carries
 that row, as createThread does. Kill switch ALMA_NODE_HEADLESS_THREAD=1.
 Test: threadshttp TestG230HeadlessThread.
+
+## G231 — a branch's copies indexed in Go while Node is idle
+
+POST /api/threads/:id/branch wrote the branch in Go but sent every copy to
+Node's threads-rt index-messages (indexInsertedMessage), which woke an idle
+Node. Now, while Node is idle, each copy is indexed as G23's inject row is:
+gallery rows deleted (a new id has none), Reindex for the FTS and links, a
+user-participation copy's time clues read in the background. An assistant
+copy that mentions an image, or one Reindex leaves, still goes to Node, in
+one index-messages call. Kill switch ALMA_NODE_BRANCH_INDEX=1.
+Test: threadshttp TestG231BranchIndex.

@@ -1226,8 +1226,10 @@ func (s *Service) branch(w http.ResponseWriter, r *http.Request, body []byte, ov
 		httpx.Error(w, r, 404, "Target message not found in source thread")
 		return nil
 	}
-	if _, err := s.threadsRT(r.Context(), "index-messages", "messageIds", copyIDs); err != nil {
-		log.Printf("[threads-b22] branch: indexing the copies: %v", err)
+	if rest := s.indexCopies(r.Context(), db, copyIDs); len(rest) > 0 {
+		if _, err := s.threadsRT(r.Context(), "index-messages", "messageIds", rest); err != nil {
+			log.Printf("[threads-b22] branch: indexing the copies: %v", err)
+		}
 	}
 	s.broadcast(r.Context(), "thread_created", branch)
 	httpx.JSON(w, r, 201, branch)
