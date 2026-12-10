@@ -80,6 +80,7 @@ type Service struct {
 	root, dir, objects, snaps, config, indexPath, history string
 
 	mu          sync.Mutex
+	op          sync.Mutex // a create and a rollback, one at a time
 	initialized bool
 	current     *jsonx.Object // nil = Node's null currentIndex
 	mtime       map[string]int64
@@ -153,7 +154,9 @@ func (s *Service) Create(message string) (*Snapshot, error) {
 		s.mu.Unlock()
 		close(c.done)
 	}()
+	s.op.Lock()
 	c.snap, c.err = s.createOnce(message)
+	s.op.Unlock()
 	return c.snap, c.err
 }
 

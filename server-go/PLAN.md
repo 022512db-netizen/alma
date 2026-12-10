@@ -25650,3 +25650,18 @@ user-participation copy's time clues read in the background. An assistant
 copy that mentions an image, or one Reindex leaves, still goes to Node, in
 one index-messages call. Kill switch ALMA_NODE_BRANCH_INDEX=1.
 Test: threadshttp TestG231BranchIndex.
+
+## G232 — a rollback's files restored in Go while Node is idle
+
+POST /api/messages/:id/rollback did its checks and the message deletes in
+Go but restored the files through threads-rt rollback-files, which woke an
+idle Node. snapshots.Rollback is rollbackToSnapshot(id, true): one scan of
+the workspace, only what differs from the snapshot backed up (backups/
+backup-<ms>), written or deleted, the current index set to the snapshot's;
+create and rollback take one per-workspace lock. While Node is idle Go
+answers; Node keeps it while it is up, for a snapshot whose index Go might
+read differently (a non-sha256 value, an Object.prototype name that Node's
+`in` sees in every index) and under ALMA_NODE_ROLLBACK_FILES=1. An I/O
+error after the first write reads in Go's words, not Node's.
+Tests: snapshots TestG232Rollback, TestG232RollbackEdges; threadshttp
+TestG232RollbackFiles.
