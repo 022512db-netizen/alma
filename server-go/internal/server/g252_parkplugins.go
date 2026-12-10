@@ -73,6 +73,10 @@ var parkStateFeeds = map[string]bool{
 // caller names it.
 var parkStateFeedCalls = map[string]bool{
 	"nodebridge.(*Client).MobileRelayRT <- server.(*Server).relayStatusFeed": true,
+	// G252e: the personal agent's broadcasts and snapshots to an awake Node
+	// (its clients'; a parked Node's clients come back to Go, and a woken
+	// one gets the snapshot with its start op).
+	"nodebridge.(*Client).Personal <- personal.(*NodeHost).feed": true,
 }
 
 // parkStateFeed: reason is one of parkStateFeeds.

@@ -327,7 +327,16 @@ func (h *NodeHost) Broadcast(typ string, data any) {
 		go h.LocalSync(typ, data)
 		return
 	}
-	go h.quick(context.Background(), "broadcast", "type", typ, "data", data)
+	go h.feed("broadcast", "type", typ, "data", data)
+}
+
+// feed sends an awake Node the agent's broadcasts and snapshots: what its
+// clients get, and a Node woken later gets with the start op (G38). Its own
+// caller name tells the parker they are not use (G252e).
+func (h *NodeHost) feed(name string, kv ...any) {
+	if _, err := h.Call(context.Background(), obj(append([]any{"op", name}, kv...)...), false); err != nil {
+		log.Printf("[Personal] host op %s failed: %v", name, err)
+	}
 }
 
 func (h *NodeHost) StateChanged(snapshot *jsonx.Object) {
@@ -342,7 +351,7 @@ func (h *NodeHost) StateChanged(snapshot *jsonx.Object) {
 		}
 		return
 	}
-	go h.quick(context.Background(), "stateChanged", "snapshot", snapshot)
+	go h.feed("stateChanged", "snapshot", snapshot)
 }
 
 // UILanguage is Settings → General → Language, "" when unread.

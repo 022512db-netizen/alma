@@ -75,6 +75,8 @@ func TestG252bStateFeeds(t *testing.T) {
 		{"bridge nodebridge.(*Client).MCPEvent <- server.(*Server).mcpEvent", true},
 		{"bridge nodebridge.(*Client).MobileRelayRT <- server.(*Server).relayStatusFeed", false}, // G252d
 		{"bridge nodebridge.(*Client).MobileRelayRT <- server.(*Server).relayRT", true},
+		{"bridge nodebridge.(*Client).Personal <- personal.(*NodeHost).feed", false}, // G252e
+		{"bridge nodebridge.(*Client).Personal <- personal.(*NodeHost).op", true},
 		{"bridge nodebridge.(*Client).ChromeRelayMarkdown <- chromerelay.(*Hub).ReadContent", true},
 		{"proxy POST /__alma_go/capture-host", true},
 	} {

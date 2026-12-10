@@ -26064,3 +26064,14 @@ threadBusy, is Go's registry's anyway (lifecycle slice B: running or a
 claim), save for a write of Node's own still in flight. Go now answers from
 its registry (Threads.Busy) whether Node is up or not. Kill switch:
 ALMA_NODE_PERSONAL_GENERATING=1 asks an awake Node again.
+
+## G252e — the personal agent's broadcasts to an awake Node are a feed
+
+NodeHost.Broadcast and StateChanged hand an awake Node the agent's events
+and snapshot for the clients Node holds (ops broadcast, stateChanged). The
+parker took each for use (native.log: Personal <- NodeHost.op), so a busy
+agent kept Node up. A parked Node's clients come back to Go, which then
+sends them itself (LocalSync), and a woken Node gets the snapshot with its
+start op (G38). Both now go through NodeHost.feed, whose call is in
+parkStateFeedCalls; the agent's other ops stay use. Kill switch:
+ALMA_NODE_PARK_FEEDS=1.
