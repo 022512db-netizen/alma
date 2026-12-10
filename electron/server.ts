@@ -646,6 +646,8 @@ import { mcpOAuthManager, captureNextAuthorizationUrl, setOAuthServerPort } from
 
 // HTTP-driven MCP OAuth flows (native app): the last flow's outcome per server.
 const mcpOAuthHttpFlows = new Map<string, { status: 'pending' | 'done'; success?: boolean; error?: string }>();
+// A waiting flow's server URL and authorization page (not part of the flow's JSON).
+const mcpOAuthHttpFlowPages = new WeakMap<object, { serverUrl: string; authUrl?: string }>();
 /** Whisper model hosts, tried in order: huggingface.co, then hf-mirror.com (server-go/internal/whisper mirrors this). */
 const WHISPER_MODEL_HOSTS = ['https://huggingface.co', 'https://hf-mirror.com'];
 /** How long a host may take to send a model's headers before the next one is tried. */
@@ -40695,6 +40697,11 @@ ${result.logs}
             const handled = mcpOAuthManager.handleOAuthCallback(state, typeof code === 'string' ? code : null, typeof error === 'string' ? error : null);
 
             if (!handled) {
+                const ended = mcpOAuthManager.endedPage(state);
+                if (ended) {
+                    res.status(ended.status).send(this.renderOAuthCallbackPage(ended.success, ended.message));
+                    return;
+                }
                 res.status(400).send(this.renderOAuthCallbackPage(false, 'Unknown authorization request'));
                 return;
             }
@@ -40898,8 +40905,19 @@ ${result.logs}
             return;
         }
         setOAuthServerPort(this.port);
+        // Authorize clicked again while a sign-in for the same server waits:
+        // its page again, so a tab already open stays the one that works
+        // (Discord: Kotori0629).
+        const waiting = mcpOAuthHttpFlows.get(id);
+        const waitingPage = waiting && mcpOAuthHttpFlowPages.get(waiting);
+        if (waiting?.status === 'pending' && waitingPage?.authUrl && waitingPage.serverUrl === serverUrl && mcpOAuthManager.hasPendingAuthorization(id)) {
+            res.json({ status: 'redirect', authUrl: waitingPage.authUrl });
+            return;
+        }
         mcpOAuthManager.cancelPendingAuthorization(id);
         const flow: { status: 'pending' | 'done'; success?: boolean; error?: string } = { status: 'pending' };
+        const page: { serverUrl: string; authUrl?: string } = { serverUrl };
+        mcpOAuthHttpFlowPages.set(flow, page);
         mcpOAuthHttpFlows.set(id, flow);
         let responded = false;
         const respond = (body: Record<string, unknown>) => {
@@ -40907,7 +40925,10 @@ ${result.logs}
             responded = true;
             res.json(body);
         };
-        const release = captureNextAuthorizationUrl(id, authUrl => respond({ status: 'redirect', authUrl }));
+        const release = captureNextAuthorizationUrl(id, authUrl => {
+            page.authUrl = authUrl;
+            respond({ status: 'redirect', authUrl });
+        });
         mcpOAuthManager
             .startOAuth(id, serverUrl)
             .then(result => {

@@ -89,14 +89,28 @@ func (m *Manager) start(w http.ResponseWriter, r *http.Request, body []byte, ove
 		return httpx.ErrDefer
 	}
 	id := router.Param(r, "id")
+	m.mu.Lock()
+	if f := m.flows[id]; f != nil && !f.done && f.authURL != "" && f.server == serverURL.href() && m.pendingFor(id) {
+		// Still waiting on the page it handed out (Discord: Kotori0629).
+		o := jsonx.NewObject()
+		o.Set("status", "redirect")
+		o.Set("authUrl", f.authURL)
+		m.mu.Unlock()
+		httpx.JSON(w, r, http.StatusOK, o)
+		return nil
+	}
+	m.mu.Unlock()
 	m.cancel(id)
-	f := &flow{}
+	f := &flow{server: serverURL.href()}
 	m.mu.Lock()
 	m.flows[id] = f
 	m.mu.Unlock()
 
 	answer := make(chan *jsonx.Object, 2)
 	release := m.captureSink(id, func(authURL string) {
+		m.mu.Lock()
+		f.authURL = authURL
+		m.mu.Unlock()
 		o := jsonx.NewObject()
 		o.Set("status", "redirect")
 		o.Set("authUrl", authURL)
@@ -187,6 +201,10 @@ func (m *Manager) getCallback(w http.ResponseWriter, r *http.Request, _ []byte, 
 		return nil
 	}
 	if !m.isPending(*state) {
+		if e, ok := m.endedPage(*state); ok {
+			sendPage(w, r, e.status, e.success, e.msg)
+			return nil
+		}
 		return httpx.ErrDefer
 	}
 	code, errp := qstr(q, "code"), qstr(q, "error")

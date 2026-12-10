@@ -41,7 +41,7 @@ start (cancel) -> 200 {"status":"redirect","authUrl":"<AS>/as/authorize?tenant=t
 cancel -> 200 {"success":true}
 flow cancelled -> 200 {"status":"done","success":false,"error":"Authorization cancelled"}
 cancel again -> 200 {"success":false}
-callback after cancel -> 400 text/html; charset=utf-8 <title>Alma - OAuth Error</title> <h1>Authorization Failed</h1> <p>Unknown authorization request</p>
+callback after cancel -> 400 text/html; charset=utf-8 <title>Alma - OAuth Error</title> <h1>Authorization Failed</h1> <p>This sign-in was cancelled or replaced by a newer one. Finish the newest sign-in page Alma opened, or go back to Alma and click Authorize again.</p>
 revoke 2 -> 200 {"success":true}
 callback no state -> 400 text/html; charset=utf-8 <title>Alma - OAuth Error</title> <h1>Authorization Failed</h1> <p>Missing state parameter</p>
 callback empty state -> 400 text/html; charset=utf-8 <title>Alma - OAuth Error</title> <h1>Authorization Failed</h1> <p>Missing state parameter</p>

@@ -15,8 +15,29 @@ import (
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
 
-// authTimeout is AUTH_TIMEOUT_MS.
-const authTimeout = 5 * time.Minute
+// authTimeout is AUTH_TIMEOUT_MS. 15 minutes, not 5: signing in to the
+// provider first (Notion's emailed code, then picking a workspace) easily
+// took longer, and the callback then met a state nobody waited for
+// (Discord: Kotori0629).
+const authTimeout = 15 * time.Minute
+
+// endedKeep is how long a callback's state is remembered once its sign-in
+// ended, so the browser coming back late, twice or to an older tab gets a
+// page that says what happened instead of "Unknown authorization request".
+const endedKeep = 30 * time.Minute
+
+const (
+	msgExpired  = "This sign-in took too long and expired. Go back to Alma and click Authorize again."
+	msgReplaced = "This sign-in was cancelled or replaced by a newer one. Finish the newest sign-in page Alma opened, or go back to Alma and click Authorize again."
+)
+
+// ended is a state whose sign-in is over: the page its callback gets now.
+type ended struct {
+	status  int
+	success bool
+	msg     string
+	at      time.Time
+}
 
 type callbackResult struct {
 	code, err *string
@@ -34,6 +55,11 @@ type flow struct {
 	success bool
 	err     string
 	hasErr  bool
+	// authURL is the sign-in page handed out, and server the MCP server URL
+	// it is for: Authorize clicked again while it waits gets the same page
+	// rather than a new state that turns the open tab's into an unknown one.
+	authURL string
+	server  string
 }
 
 // Manager is mcpOAuthManager for the flows the HTTP routes start, plus the
@@ -53,6 +79,7 @@ type Manager struct {
 	providers map[string]*provider
 	conn      map[string]*provider // G163: the connections' own, non-interactive
 	pending   map[string]*pending
+	ended     map[string]ended
 	flows     map[string]*flow
 	sinks     map[string]func(string)
 }
@@ -63,6 +90,7 @@ func (m *Manager) init() {
 		m.providers = map[string]*provider{}
 		m.conn = map[string]*provider{}
 		m.pending = map[string]*pending{}
+		m.ended = map[string]ended{}
 		m.flows = map[string]*flow{}
 		m.sinks = map[string]func(string){}
 	})
@@ -110,6 +138,11 @@ func (m *Manager) callback(state string, code, err *string) bool {
 	if p != nil {
 		p.timer.Stop()
 		delete(m.pending, state)
+		if err != nil && *err != "" {
+			m.endLocked(state, http.StatusOK, false, "Authorization failed: "+*err)
+		} else {
+			m.endLocked(state, http.StatusOK, true, "Authorization successful! You can close this window.")
+		}
 	}
 	m.mu.Unlock()
 	if p == nil {
@@ -117,6 +150,40 @@ func (m *Manager) callback(state string, code, err *string) bool {
 	}
 	p.ch <- callbackResult{code: code, err: err}
 	return true
+}
+
+// endLocked remembers how state's sign-in ended (m.mu held), dropping the
+// ones kept past endedKeep.
+func (m *Manager) endLocked(state string, status int, success bool, msg string) {
+	now := time.Now()
+	for s, e := range m.ended {
+		if now.Sub(e.at) > endedKeep {
+			delete(m.ended, s)
+		}
+	}
+	m.ended[state] = ended{status: status, success: success, msg: msg, at: now}
+}
+
+// endedPage is the page for a state whose sign-in is over, if it is one.
+func (m *Manager) endedPage(state string) (ended, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	e, ok := m.ended[state]
+	if ok && time.Since(e.at) > endedKeep {
+		delete(m.ended, state)
+		ok = false
+	}
+	return e, ok
+}
+
+// pendingFor: a callback of serverID's is waited on (m.mu held).
+func (m *Manager) pendingFor(serverID string) bool {
+	for _, p := range m.pending {
+		if p.serverID == serverID {
+			return true
+		}
+	}
+	return false
 }
 
 func (m *Manager) isPending(state string) bool {
@@ -134,6 +201,7 @@ func (m *Manager) registerPending(state, serverID string) chan callbackResult {
 		m.mu.Lock()
 		if m.pending[state] == p {
 			delete(m.pending, state)
+			m.endLocked(state, http.StatusBadRequest, false, msgExpired)
 		} else {
 			m.mu.Unlock()
 			return
@@ -156,6 +224,7 @@ func (m *Manager) cancel(serverID string) bool {
 		if p.serverID == serverID {
 			p.timer.Stop()
 			delete(m.pending, state)
+			m.endLocked(state, http.StatusBadRequest, false, msgReplaced)
 			hit = p
 			break
 		}

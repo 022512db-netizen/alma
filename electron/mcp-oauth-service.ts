@@ -23,7 +23,15 @@ import { databaseService as db } from './database-sqlite';
 const ALMA_CLIENT_NAME = 'Alma Desktop';
 const ALMA_CLIENT_URI = 'https://github.com/user/alma';
 const REDIRECT_PATH = '/mcp/oauth/callback';
-const AUTH_TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes
+const AUTH_TIMEOUT_MS = 15 * 60 * 1000; // 15 minutes: signing in to the provider first (an emailed code, a workspace to pick) took longer than 5 (Discord: Kotori0629)
+// How long a finished sign-in's callback page is remembered: a callback that
+// comes late, twice, or to an older tab says what happened instead of
+// "Unknown authorization request".
+const ENDED_KEEP_MS = 30 * 60 * 1000;
+const MSG_EXPIRED = 'This sign-in took too long and expired. Go back to Alma and click Authorize again.';
+const MSG_REPLACED =
+    'This sign-in was cancelled or replaced by a newer one. Finish the newest sign-in page Alma opened, or go back to Alma and click Authorize again.';
+export type EndedOAuthPage = { status: number; success: boolean; message: string; at: number };
 
 // Dynamic server port (set by main.ts after server starts)
 let serverPort = 23001;
@@ -302,6 +310,7 @@ const BACKGROUND_REFRESH_INTERVAL_MS = 5 * 60 * 1000;
 class MCPOAuthManager {
     private providers: Map<string, MCPServerOAuthProvider> = new Map();
     private pendingCallbacks: Map<string, PendingCallback> = new Map();
+    private ended: Map<string, EndedOAuthPage> = new Map();
     private mainWindow: BrowserWindow | null = null;
     private refreshInterval: NodeJS.Timeout | null = null;
 
@@ -433,11 +442,40 @@ class MCPOAuthManager {
         // Clear timeout
         clearTimeout(callback.timeout);
         this.pendingCallbacks.delete(state);
+        this.markEnded(
+            state,
+            200,
+            !error,
+            error ? `Authorization failed: ${error}` : 'Authorization successful! You can close this window.',
+        );
 
         // Resolve the callback - startOAuth will handle the rest including IPC notification
         callback.resolve({ code, error });
 
         return true;
+    }
+
+    private markEnded(state: string, status: number, success: boolean, message: string) {
+        const now = Date.now();
+        for (const [k, e] of this.ended) {
+            if (now - e.at > ENDED_KEEP_MS) this.ended.delete(k);
+        }
+        this.ended.set(state, { status, success, message, at: now });
+    }
+
+    /** The page for a sign-in that already ended (succeeded, failed, expired or was replaced). */
+    endedPage(state: string): EndedOAuthPage | undefined {
+        const e = this.ended.get(state);
+        if (!e || Date.now() - e.at > ENDED_KEEP_MS) return undefined;
+        return e;
+    }
+
+    /** Whether a sign-in for the server is waiting for its callback. */
+    hasPendingAuthorization(serverId: string): boolean {
+        for (const callback of this.pendingCallbacks.values()) {
+            if (callback.serverId === serverId) return true;
+        }
+        return false;
     }
 
     /**
@@ -448,6 +486,7 @@ class MCPOAuthManager {
             // Set timeout
             const timeout = setTimeout(() => {
                 this.pendingCallbacks.delete(state);
+                this.markEnded(state, 400, false, MSG_EXPIRED);
                 resolve({ code: null, error: 'Authorization timed out' });
             }, AUTH_TIMEOUT_MS);
 
@@ -469,6 +508,7 @@ class MCPOAuthManager {
             if (callback.serverId === serverId) {
                 clearTimeout(callback.timeout);
                 this.pendingCallbacks.delete(state);
+                this.markEnded(state, 400, false, MSG_REPLACED);
                 callback.resolve({ code: null, error: 'Authorization cancelled' });
                 return true;
             }
