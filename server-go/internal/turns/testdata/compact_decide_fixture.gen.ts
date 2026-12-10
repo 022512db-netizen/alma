@@ -54,6 +54,24 @@ const readImages = (id: string, n: number): UIMessage =>
         ]).flat(),
     }) as unknown as UIMessage;
 
+// One assistant row of MCP calls whose results carry images (G216).
+const mcpImages = (id: string, n: number): UIMessage =>
+    ({
+        id,
+        role: 'assistant',
+        parts: Array.from({ length: n }, (_, i) => [
+            { type: 'step-start' },
+            {
+                type: 'dynamic-tool',
+                toolName: 'mcp__shots__capture',
+                toolCallId: `${id}-m${i}`,
+                state: 'output-available',
+                input: { page: i },
+                output: { content: [{ type: 'text', text: `page ${i}` }, { type: 'image', data: 'iVBORw0KGgo'.repeat(2000), mimeType: 'image/png' }] },
+            },
+        ]).flat(),
+    }) as unknown as UIMessage;
+
 const rowsOf = (messages: UIMessage[], meta: Record<string, TurnCompactDecideRow['metadata']> = {}): TurnCompactDecideRow[] =>
     messages.map(m => ({ id: `row-${m.id}`, uiId: m.id, role: m.role, metadata: meta[m.id] ?? {} }));
 
@@ -156,6 +174,10 @@ function scenarios(): Array<{ name: string; input: TurnCompactDecideInput }> {
     const reads = [...turns(3, 'rt', 50), userMsg('r-u0'), readImages('r-a0', 6), userMsg('r-now')];
     add('read-images-heuristic', base({ rows: rowsOf(reads), messages: reads, contextWindow: 9000 }));
     add('read-images-usage', base({ rows: rowsOf(reads, { 'r-a0': { usage: usage(18000, 200) } }), messages: reads, contextWindow: 20000 }));
+    // G216: an MCP tool's image results (dynamic-tool parts).
+    const mcp = [...turns(3, 'mt', 50), userMsg('m-u0'), mcpImages('m-a0', 4), userMsg('m-now')];
+    add('mcp-images-heuristic', base({ rows: rowsOf(mcp), messages: mcp, contextWindow: 9000 }));
+    add('mcp-images-usage', base({ rows: rowsOf(mcp, { 'm-a0': { usage: usage(17000, 200) } }), messages: mcp, contextWindow: 20000 }));
     return out;
 }
 

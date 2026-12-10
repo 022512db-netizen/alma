@@ -636,7 +636,21 @@ func TestG7dComposePresend(t *testing.T) {
 	if !c2.Owned["presendInGo"] {
 		t.Fatalf("a Read replay, G215 on: %q", c2.Not["presendInGo"])
 	}
+	// G216: an MCP replay likewise (only Go's compose has one: G35).
+	c2 = newComposed("historyInGo", "initialActiveTools")
+	c2.P.Tools = []nodebridge.TurnTool{{Name: "Bash", Builtin: "Bash"}}
+	c2.mcpTools = []string{"mcp__s__shot"}
+	composePresend(q, c2)
+	if !c2.Owned["presendInGo"] {
+		t.Fatalf("an MCP replay, G216 on: %q", c2.Not["presendInGo"])
+	}
 	env["ALMA_GO_TURN_PRESEND_READ"] = ""
+	c2 = newComposed("historyInGo", "initialActiveTools")
+	c2.mcpTools = []string{"mcp__s__shot"}
+	composePresend(q, c2)
+	if c2.Owned["presendInGo"] || !strings.Contains(c2.Not["presendInGo"], "MCP") {
+		t.Fatalf("an MCP replay, off: %q", c2.Not["presendInGo"])
+	}
 	q.Entered = nil
 	if c := run("historyInGo"); c.Owned["presendInGo"] {
 		t.Fatal("not a send Go entered")

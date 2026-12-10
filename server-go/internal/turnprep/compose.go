@@ -1264,11 +1264,14 @@ func composePresend(q *Request, c *Composed) {
 	case !c.Owned["historyInGo"]:
 		c.not(orWhy(c.Not["historyInGo"], "the history is Node's"), k)
 		return
-	case len(c.readTools) > 0 && (q.Native == nil || q.Native.Getenv == nil || !composeFlag(q.Native.Getenv, "ALMA_GO_TURN_PRESEND_READ")):
-		c.not("a Read result to replay: Node compacts before it converts", k)
-		return
-	case len(c.mcpTools) > 0:
-		c.not("an MCP result to replay: Node compacts before it converts", k)
+	case len(c.readTools)+len(c.mcpTools) > 0 && (q.Native == nil || q.Native.Getenv == nil || !composeFlag(q.Native.Getenv, "ALMA_GO_TURN_PRESEND_READ")):
+		// G215/G216: the decision, the compaction and the conversion after
+		// it read replayed Read and MCP results as Node's do.
+		if len(c.readTools) > 0 {
+			c.not("a Read result to replay: Node compacts before it converts", k)
+		} else {
+			c.not("an MCP result to replay: Node compacts before it converts", k)
+		}
 		return
 	case !c.Owned["initialActiveTools"]:
 		// toolDefinitionTokens prices the active tools only.

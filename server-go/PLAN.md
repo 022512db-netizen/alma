@@ -25401,3 +25401,12 @@ conversion after it already read such a history as Node's do. Go now sets
 (`composePresend`) take a Read replay then. The decide fixture gained two
 Read-image scenarios (inline base64 and gallery-cached), both compacting,
 Go's answers equal to Node's. Kill switch: `ALMA_NODE_TURN_PRESEND_READ=1`.
+
+## G216 — pre-send compaction in Go for a history that replays MCP results
+
+Go's compose (G35, only Go's) kept a turn replaying MCP results out of
+`presendInGo`, so the idle drive left such a turn to Node. The decision and
+the compaction read dynamic-tool parts as Node's do: the decide fixture gained
+two MCP image scenarios (heuristic and measured), Go's answers equal to Node's.
+`composePresend` now takes an MCP replay under the same flag as G215
+(`ALMA_GO_TURN_PRESEND_READ`); `ALMA_NODE_TURN_PRESEND_READ=1` turns both off.
