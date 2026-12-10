@@ -279,9 +279,15 @@ fun ThreadsView(app: AppModel) {
     LaunchedEffect(Unit) {
         if (me.yetone.alma.settings.LaunchPage.launched) return@LaunchedEffect
         me.yetone.alma.settings.LaunchPage.launched = true
-        if (Defaults.string(me.yetone.alma.settings.LaunchPage.KEY) != me.yetone.alma.settings.LaunchPage.HERDR) return@LaunchedEffect
+        val page = Defaults.string(me.yetone.alma.settings.LaunchPage.KEY)
+        if (page != me.yetone.alma.settings.LaunchPage.HERDR && page != me.yetone.alma.settings.LaunchPage.CHATS) return@LaunchedEffect
         if (me.yetone.alma.support.LaunchGuard.safeMode) return@LaunchedEffect
         if (app.requestedThreadId != null || app.pendingIntent != null || app.composerIntent != null || !path.isEmpty) return@LaunchedEffect
+        // Set to Chats: the chat list over Alma's conversation (Discord: flydreamu2).
+        if (page == me.yetone.alma.settings.LaunchPage.CHATS) {
+            if (personalHome) path.set(listOf(me.yetone.alma.personal.PersonalRoute.THREADS))
+            return@LaunchedEffect
+        }
         val last = Defaults.string(me.yetone.alma.settings.LaunchPage.LAST_AGENT_KEY).orEmpty()
         path.set(listOf(AgentRoute.HOME) + (if (last.isEmpty()) emptyList() else listOf(last)))
     }

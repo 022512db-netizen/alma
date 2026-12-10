@@ -699,13 +699,18 @@ struct ThreadsView: View {
         .onChange(of: app.pendingIntent) { _, _ in openPendingIntent() }
         .task { if Self.folds { openRequestedThread() } }
         // Set to open on herdr, a cold launch goes straight to the agent
-        // that was open last, over herdr's list (back leads there).
+        // that was open last, over herdr's list (back leads there); set to
+        // Chats, on the chat list over Alma's conversation.
         .task {
             guard !Self.launched else { return }
             Self.launched = true
             // Safe mode restores nothing: the page open last may be what
             // kept the app from opening.
-            guard !LaunchGuard.shared.safeMode, launchPage == .herdr, app.requestedThreadId == nil, app.pendingIntent == nil, app.composerIntent == nil, path.isEmpty else { return }
+            guard !LaunchGuard.shared.safeMode, launchPage != .home, app.requestedThreadId == nil, app.pendingIntent == nil, app.composerIntent == nil, path.isEmpty else { return }
+            if launchPage == .chats {
+                if personalHomeShown { path = [PersonalRoute.threads] }
+                return
+            }
             path = [AgentRoute.home] + (lastAgentPage.isEmpty ? [] : [lastAgentPage])
         }
         // Another computer picked while the chat list was open: its list,
@@ -2614,7 +2619,9 @@ private struct WindowBottomInset: UIViewRepresentable {
 /// Where the app opens: Alma's home, or herdr for those who come to drive
 /// their agents.
 enum LaunchPage: String {
-    case home, herdr
+    /// Chats opens on the chat list over Alma's conversation, for those
+    /// who don't use her page (Discord: flydreamu2).
+    case home, chats, herdr
     static let key = "launch.page"
 }
 

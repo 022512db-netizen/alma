@@ -221,6 +221,7 @@ struct SettingsView: View {
                 Section {
                     Picker("Open at Launch", selection: $launchPage) {
                         Text("Alma").tag(LaunchPage.home)
+                        Text("Chats").tag(LaunchPage.chats)
                         Text("herdr").tag(LaunchPage.herdr)
                     }
                     Toggle("Games hint", isOn: Binding(get: { !gamesHintOff }, set: { gamesHintOff = !$0 }))

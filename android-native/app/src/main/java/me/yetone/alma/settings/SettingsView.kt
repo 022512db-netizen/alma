@@ -289,8 +289,8 @@ private fun SettingsRoot(
                     T("Open at Launch", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
                     Box(Modifier.width(SettingsGrid.inlinePickerW)) {
                         SegmentedPicker(
-                            listOf(LaunchPage.HOME, LaunchPage.HERDR), launch,
-                            { if (it == LaunchPage.HERDR) "herdr" else "Alma" },
+                            listOf(LaunchPage.HOME, LaunchPage.CHATS, LaunchPage.HERDR), launch,
+                            { when (it) { LaunchPage.HERDR -> "herdr"; LaunchPage.CHATS -> "Chats"; else -> "Alma" } },
                             { launch = it; me.yetone.alma.support.Defaults.set(LaunchPage.KEY, it) },
                         )
                     }
@@ -864,6 +864,8 @@ object LaunchPage {
     const val KEY = "launch.page"
     const val HOME = "home"
     const val HERDR = "herdr"
+    /** The chat list over Alma's conversation, for those who don't use her page (Discord: flydreamu2). */
+    const val CHATS = "chats"
     /** The herdr pane or tab open last, for a launch that opens on herdr. */
     const val LAST_AGENT_KEY = "launch.lastAgentPage"
     /** The launch page is opened once a run, not each time the list returns. */
