@@ -320,6 +320,8 @@ type Server struct {
 	// G28b: the background shells' resume while Node is idle (g28_bgresume.go).
 	bgResume   bgResumes
 	bgResumeOn bool
+	// A limit's turn continues when the limit lifts (limitresume.go).
+	limitResume *limitResume
 
 	// early: G18d, Go serves without waiting for Node (ready.go).
 	early atomic.Bool
@@ -588,12 +590,14 @@ func New(cfg Config) *Server {
 	if home, err := os.UserHomeDir(); err == nil {
 		todoStore.Root = compaction.ThreadsRootOfHome(home)
 	}
+	s.limitResume = &limitResume{now: time.Now, delay: time.Second, set: s.limitResumeSet, unset: s.limitResumeUnset}
 	s.Threads.OnBroadcast = func(frame []byte) {
 		todoStore.Observe(frame)
 		if s.Heartbeat != nil {
 			s.Heartbeat.Observe(frame) // G36: the end of its Go-run turn
 		}
 		s.personalLocalEvent(frame) // G38a
+		s.limitResume.observe(frame) // limitresume.go
 	}
 	s.Threads.OnTurnEnd = s.turnEndFanout // G7d step 3: Node idle
 	// The AskUserQuestion dispatcher: every turn's question cards, the

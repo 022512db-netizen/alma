@@ -10,10 +10,10 @@ package app
 //     reads "Usage limit reached", with when it resets when the provider
 //     said so (the server's details.resetAt, from Retry-After and the
 //     ratelimit headers);
-//   - "Resume at 3:40 PM" arms a retry of the failed turn at that minute;
-//     armed, the line reads "Resumes at 3:40 PM" and the button cancels
-//     it. Anything that clears the error (a new message, Retry, close)
-//     disarms it.
+//   - the server schedules a send, "Continue", for just after the reset
+//     (a backoff when the provider gave no time); the line then reads
+//     "Resumes at 3:40 PM" and "Don’t resume" cancels it. Cancelled, or
+//     from an older server, "Resume at 3:40 PM" schedules it again.
 
 import (
 	"encoding/json"
@@ -22,6 +22,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
@@ -30,7 +31,6 @@ import (
 type ux33Limit struct {
 	err     string    // the lastError it belongs to
 	resetAt time.Time // zero when the provider did not say
-	armed   bool
 }
 
 var ux33Now = time.Now
@@ -106,58 +106,71 @@ func (a *App) ux33Title(ts *threadState) string {
 	return i18n.T("errors.generationError", "Generation error")
 }
 
-// ux33Resume draws the reset line's action and runs the armed retry when
-// the limit lifts. It reports whether it drew anything.
+// ux33Resume draws the reset line's action. The server schedules a send,
+// "Continue", for when the limit lifts (server-go limitresume.go): while
+// the thread has one the action cancels it; otherwise, with a reset time
+// ahead, it schedules one. A scheduled send lives on the server, so it
+// goes out with the window closed and shows on every device.
 func (a *App) ux33Resume(c *ui.Context, p *theme.Palette, ts *threadState) bool {
 	l := a.ux33Of(ts)
-	if l == nil || l.resetAt.IsZero() {
+	if l == nil {
 		return false
 	}
-	now := ux33Now()
-	if !l.resetAt.After(now) {
-		return false
-	}
-	when := fxSysTime(l.resetAt.Local())
-	if l.armed {
+	if api.ThreadScheduledSend(a.threadByID(ts.id)) != nil {
 		if a.a1ErrAction(c, p, "resume", i18n.T("chat.cancelResume", "Don’t resume")) {
-			l.armed = false
+			a.ssCancel(ts.id)
 		}
 		return true
 	}
+	now := ux33Now()
+	if l.resetAt.IsZero() || !l.resetAt.After(now) {
+		return false
+	}
+	when := fxSysTime(l.resetAt.Local())
 	if a.a1ErrAction(c, p, "resume", i18n.T("chat.resumeAt", "Resume at {{time}}", "time", when)) {
-		a.ux33Arm(ts.id, l, l.resetAt.Sub(now))
+		a.ux33Schedule(ts.id, l.resetAt.Add(ux33Margin))
 	}
 	return true
 }
 
-// ux33Arm retries the thread's failed turn after d, wherever the window
-// is then, unless the error was cleared or the arm cancelled meanwhile.
-func (a *App) ux33Arm(threadID string, l *ux33Limit, d time.Duration) {
-	l.armed = true
-	time.AfterFunc(d, func() { a.update(func() { a.ux33Fire(threadID, l) }) })
-}
+// ux33Text is the scheduled send that continues the turn (the server's
+// limitResumeText).
+const ux33Text = "Continue"
 
-func (a *App) ux33Fire(threadID string, l *ux33Limit) {
-	ts := a.states[threadID]
-	if ts == nil || !l.armed || a.ux33[threadID] != l || a.ux33Of(ts) != l || a.generating[threadID] {
+// ux33Margin is how long after the reset the send goes out.
+const ux33Margin = 30 * time.Second
+
+// ux33Schedule sets the thread's send for at.
+func (a *App) ux33Schedule(threadID string, at time.Time) {
+	c := a.client
+	if c == nil {
 		return
 	}
-	l.armed = false
-	a.ux33Retry(ts)
+	a.ssPatchLocal(threadID, &api.ScheduledSend{Text: ux33Text, At: at.UnixMilli(), CreatedAt: ux33Now().UnixMilli()})
+	go func() {
+		if _, err := c.SetScheduledSend(a.ctx, threadID, ux33Text, at, ""); err != nil {
+			a.update(func() {
+				a.showError(err.Error())
+				a.fetchThreads()
+			})
+		}
+	}()
 }
 
-// ux33Line is the line under the title: when the limit resets, or when
-// the armed retry runs; "" for neither.
+// ux33Line is the line under the title: when the turn continues, or when
+// the limit resets; "" for neither.
 func (a *App) ux33Line(ts *threadState) string {
 	l := a.ux33Of(ts)
-	if l == nil || l.resetAt.IsZero() || !l.resetAt.After(ux33Now()) {
+	if l == nil {
 		return ""
 	}
-	when := fxSysTime(l.resetAt.Local())
-	if l.armed {
-		return i18n.T("chat.resumesAt", "Resumes at {{time}}", "time", when)
+	if s := api.ThreadScheduledSend(a.threadByID(ts.id)); s != nil {
+		return i18n.T("chat.resumesAt", "Resumes at {{time}}", "time", fxSysTime(s.Time().Local()))
 	}
-	return i18n.T("chat.usageLimitResets", "Resets at {{time}}", "time", when)
+	if l.resetAt.IsZero() || !l.resetAt.After(ux33Now()) {
+		return ""
+	}
+	return i18n.T("chat.usageLimitResets", "Resets at {{time}}", "time", fxSysTime(l.resetAt.Local()))
 }
 
 // ux33Retry runs the failed turn again, as the card's Retry.

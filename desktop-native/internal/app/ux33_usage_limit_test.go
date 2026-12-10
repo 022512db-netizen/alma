@@ -3,6 +3,8 @@ package app
 import (
 	"testing"
 	"time"
+
+	"github.com/yetone/alma/desktop-native/internal/api"
 )
 
 func TestUx33Parse(t *testing.T) {
@@ -48,22 +50,15 @@ func TestUx33State(t *testing.T) {
 	if l := a.ux33Line(ts); l == "" || l[:6] != "Resets" {
 		t.Fatalf("line %q", l)
 	}
-	l := a.ux33Of(ts)
-	l.armed = true
-	if line := a.ux33Line(ts); line[:7] != "Resumes" {
-		t.Fatalf("armed line %q", line)
+	// The server scheduled the resume: the line says when it goes out.
+	a.threads = []api.Thread{{ID: "t1", Metadata: []byte(`{"scheduledSend":{"text":"Continue","at":1763190030000,"createdAt":1763190000000}}`)}}
+	if line := a.ux33Line(ts); len(line) < 7 || line[:7] != "Resumes" {
+		t.Fatalf("scheduled line %q", line)
 	}
-	// Generating, cancelled or superseded: the armed retry does nothing.
-	a.generating["t1"] = true
-	a.ux33Fire("t1", l)
-	if !l.armed || ts.lastError == "" {
-		t.Fatal("fired while generating")
-	}
-	a.generating["t1"] = false
+	// Superseded by another error: no longer a limit.
 	ts.lastError = "another error"
-	a.ux33Fire("t1", l)
-	if !l.armed || a.ux33Of(ts) != nil {
-		t.Fatal("fired for an error no longer shown")
+	if a.ux33Of(ts) != nil || a.ux33Line(ts) != "" {
+		t.Fatal("stale limit still shown")
 	}
 	if a.ux33Title(ts) != "Generation error" {
 		t.Fatal("stale limit still titles the card")
@@ -73,7 +68,8 @@ func TestUx33State(t *testing.T) {
 	if a.ux33[ts.id] != nil {
 		t.Fatal("non-limit error kept the limit")
 	}
-	// Past the reset, nothing is offered.
+	// Past the reset, with no send set, nothing is offered.
+	a.threads[0].Metadata = nil
 	ts.lastError = "429"
 	a.ux33OnError(ts, []byte(`{"details":{"statusCode":429,"resetAt":"2026-11-15T06:00:00Z"}}`))
 	if a.ux33Line(ts) != "" {
