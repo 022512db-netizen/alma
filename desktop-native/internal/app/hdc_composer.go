@@ -662,8 +662,13 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 				a.hdcOngoingButton(c, p, ps.sel, ps) // hd_ongoing.go: set a goal or a loop
 				onModel, onCompact := a.hdcQuickCommands(ps, pane, builtins, onSent)
 				var modelMenu func(m *ui.Menu)
-				if onModel != nil && st.Settings != nil && herdr.SlashAgent(pane.Agent, pane.SessionAgent) == "claude" {
-					modelMenu = a.hdcClaudeModelMenu(ps, d, st.Settings, onCompact, onSent)
+				if onModel != nil && herdr.SlashAgent(pane.Agent, pane.SessionAgent) == "claude" {
+					// A new session has no settings yet: the menu still offers the aliases.
+					ms := st.Settings
+					if ms == nil {
+						ms = &herdr.AgentSettings{}
+					}
+					modelMenu = a.hdcClaudeModelMenu(ps, d, ms, onCompact, onSent)
 				}
 				hdcComposerInfo(c, p, st.Settings, onModel, modelMenu) // hdc_sessioninfo.go: model · effort, the mode
 				ui.Box(c.Key("spacer")).Grow(1)

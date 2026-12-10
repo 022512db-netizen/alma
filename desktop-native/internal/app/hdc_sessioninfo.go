@@ -52,11 +52,17 @@ func hdcThousands(n int) string {
 // takes a click, which sends the agent's own /model, so switching needs no
 // typing (Discord: -。-); with menu (Claude Code) the click opens it
 // instead, its models and efforts sent as /model <name> and /effort <level>.
+//
+// Before the transcript names a model (a new session: Codex writes nothing
+// until the first message) the chip still shows, as "Model", wherever it
+// takes a click, so the model can be picked before anything is sent
+// (X: @hanyitim).
 func hdcComposerInfo(c *ui.Context, p *theme.Palette, st *herdr.AgentSettings, onModel func(), menu func(m *ui.Menu)) {
 	if st == nil {
-		return
+		st = &herdr.AgentSettings{}
 	}
-	if st.Model != "" {
+	if st.Model != "" || onModel != nil {
+		name := herdr.ModelDisplayName(st.Model)
 		level := ""
 		if st.Effort != "" {
 			level = st.Effort
@@ -65,15 +71,22 @@ func hdcComposerInfo(c *ui.Context, p *theme.Palette, st *herdr.AgentSettings, o
 			}
 		}
 		title := i18n.T("herdr.info.model", "Model: {{model}}", "model", st.Model)
+		if st.Model == "" {
+			name = i18n.T("herdr.info.modelSection", "Model")
+			title, level = "", ""
+		}
 		if level != "" {
 			title += "\n" + level
 		}
 		fg := p.MutedForeground
 		var item ui.Element
 		if onModel != nil {
-			title += "\n" + i18n.T("herdr.info.switchModel", "Click to switch model")
+			if title != "" {
+				title += "\n"
+			}
+			title += i18n.T("herdr.info.switchModel", "Click to switch model")
 			b := ui.ButtonBase(c.Key("hdc-info-model")).AlignItems(ui.Center).Height(22.75).Padding(0, 4.875).MinWidth(39).Shrink(1).
-				Radius(radiusMd).Label(herdr.ModelDisplayName(st.Model))
+				Radius(radiusMd).Label(name)
 			if b.Hovered() {
 				b.Background(p.Muted)
 				fg = p.Foreground
@@ -88,7 +101,7 @@ func hdcComposerInfo(c *ui.Context, p *theme.Palette, st *herdr.AgentSettings, o
 			item = z6Title(c, p, ui.Row(c.Key("hdc-info-model")).AlignItems(ui.Center).Height(22.75).Padding(0, 4.875).MinWidth(39).Shrink(1), title) // z6: title=, the system tooltip
 		}
 		item.Children(func() {
-			spans := []ui.Span{{Text: herdr.ModelDisplayName(st.Model), Color: fg}}
+			spans := []ui.Span{{Text: name, Color: fg}}
 			if level != "" {
 				// Chrome's " · " is ~1.5px narrower than ours: tighten it.
 				spans = append(spans, ui.Span{Text: " · ", Color: fg.Alpha(.7), LetterSpacing: -.5}, ui.Span{Text: level, Color: fg.Alpha(.7)})
