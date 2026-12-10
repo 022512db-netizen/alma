@@ -383,8 +383,8 @@ struct AgentFleet {
     }
 
     /// What a new chat of `agent` in the workspace can start on, as its computer says.
-    func launchOptions(_ agent: AgentKind, forWorkspace workspaceID: String) async -> AgentLaunch? {
-        await member(for: workspaceID)?.model.launchOptions(agent)
+    func launchOptions(_ agent: AgentKind, forWorkspace workspaceID: String, cwd: String? = nil) async -> AgentLaunch? {
+        await member(for: workspaceID)?.model.launchOptions(agent, cwd: cwd)
     }
 
     /// Saves draft text for a scoped pane (used to carry follow-up text typed while its worktree was being created).

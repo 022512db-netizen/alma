@@ -1927,5 +1927,7 @@
 /* A new agent chat's model and thinking level, picked before its first message (Agents/AgentLaunchChips.swift). */
 "Use" = "使用";
 "Use “%@”" = "使用“%@”";
+"Default · %@" = "默认 · %@";
+"Compact context" = "压缩上下文";
 "Ultra" = "极致";
 "Couldn't start the chat" = "无法开始对话";

@@ -3754,8 +3754,9 @@ private struct AgentComposer: View {
     /// The mic is being held: letting go puts the words in the field.
     @State private var micHeld = false
     @State private var restored = false
-    @State private var typingModel = false
-    @State private var typedModel = ""
+    /// Claude Code's models and levels as the computer lists them, for the
+    /// chips over the field; nil until it answers, or on one too old to.
+    @State private var claudeLaunch: AgentLaunch?
     /// The agent's slash commands, read once "/" is typed.
     @State private var commands: [AgentCommand]?
     /// The reader closed the list (Esc, a tap outside): it stays closed
@@ -3826,17 +3827,30 @@ private struct AgentComposer: View {
         }
     }
 
+    /// Claude Code's model and level, as a new chat picks them
+    /// (AgentPickerChips); another agent keeps its own /model (quickMenu).
+    private var modelPicker: AgentPickerState? {
+        guard pane.agent == "claude", let chat else { return nil }
+        return .running(chat.settings, launch: claudeLaunch)
+    }
+
+    /// The replies and Ship, while nothing is being written.
+    private var showsReplies: Bool {
+        (ships || !replies.isEmpty) && text.isEmpty && attachments.isEmpty && quote.wrappedValue == nil
+    }
+
     var body: some View {
         VStack(spacing: 8) {
+            let picker = modelPicker
+            if picker != nil || showsReplies {
+                chipRow(picker).transition(.floatUp)
+            }
             if let q = quote.wrappedValue {
                 ReplyStrip(title: Text("Replying to \(pane.agent?.capitalized ?? String(localized: "the agent"))"), cite: q.cite) {
                     Haptics.selection()
                     withAnimation(Motion.snappy) { quote.wrappedValue = nil }
                 }
                 .transition(.floatUp)
-            }
-            if ships || !replies.isEmpty, text.isEmpty, attachments.isEmpty, quote.wrappedValue == nil {
-                chipRow.transition(.floatUp)
             }
             if let slash = slashQuery {
                 SlashCommandList(commands: AgentCommand.matching(slash, in: AgentCommand.withRewind(commands ?? AgentCommand.builtIn(pane.agent), rewindable))) { command in
@@ -3902,6 +3916,11 @@ private struct AgentComposer: View {
                         Divider()
                         Button("Goal or loop…", systemImage: GoalGlyph.goal) { onGoalLoop() }
                     }
+                    // Claude Code's model and level are chips over the field.
+                    if modelPicker != nil {
+                        if onGoalLoop == nil { Divider() }
+                        Button("Compact context", systemImage: "rectangle.compress.vertical") { pick("/compact") }
+                    }
                 } label: {
                     Image(systemName: "plus")
                         .font(.body.weight(.medium))
@@ -3912,9 +3931,7 @@ private struct AgentComposer: View {
                 .floatingChrome(Circle())
                 .buttonStyle(.pressable)
                 .accessibilityLabel("Attach")
-                if pane.agent == "claude", let chat {
-                    settingsMenu(chat.settings)
-                } else if !quickCommands.isEmpty {
+                if modelPicker == nil, !quickCommands.isEmpty {
                     quickMenu
                 }
                 if dictation.state != .idle {
@@ -4119,23 +4136,56 @@ private struct AgentComposer: View {
         }
     }
 
-    /// Amp's row over the composer once a turn is over: Ship (and, under
-    /// its chevron, the rest of what finishing a change takes), then the
-    /// replies, each sent with a tap. Long-pressed, a reply goes into the
-    /// field to edit instead.
-    private var chipRow: some View {
+    /// The row over the composer: Claude Code's model and level, as a new
+    /// chat has them; then, once a turn is over, Ship (and, under its
+    /// chevron, the rest of what finishing a change takes) and the replies,
+    /// each sent with a tap. Long-pressed, a reply goes into the field to
+    /// edit instead. The row keeps the replies' height while they come and
+    /// go, so the field under it stays put.
+    private func chipRow(_ picker: AgentPickerState?) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                if ships { shipButton }
-                ForEach(replies, id: \.self) { replyChip($0) }
+                if let picker {
+                    AgentPickerChips(state: picker, onModel: switchModel, onEffort: switchEffort)
+                }
+                if showsReplies {
+                    HStack(spacing: 8) {
+                        if ships { shipButton }
+                        ForEach(replies, id: \.self) { replyChip($0) }
+                    }
+                    .padding(.leading, picker == nil ? 0 : 4)
+                    .disabled(sending)
+                    .transition(.opacity)
+                }
             }
+            .frame(minHeight: Self.replyHeight)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { onChipLane($0) }
             .padding(.horizontal, Theme.Spacing.gutter)
             .padding(.vertical, 4)
         }
         .scrollClipDisabled()
-        .disabled(sending)
         .onDisappear { onChipLane(nil) }
+        .task(id: pane.agent == "claude" ? pane.cwd ?? "" : nil) {
+            guard pane.agent == "claude" else { return }
+            if let got = await agents.launchOptions(.claude, cwd: pane.cwd) { claudeLaunch = got }
+        }
+    }
+
+    private static let replyHeight: CGFloat = 38
+
+    /// `/model`, taken to be in use until the transcript says. A typed id
+    /// isn't: Claude Code checks it with the provider before it switches.
+    private func switchModel(_ id: String?, custom: Bool) {
+        let id = id ?? "default"
+        pick("/model \(id)")
+        if !custom, id != "default" { chat?.assume(model: AgentPickerState.assumed(id, aliases: chat?.settings.aliases ?? [:])) }
+    }
+
+    /// `/effort`; its default is Claude Code's `auto`.
+    private func switchEffort(_ level: String?) {
+        let level = level ?? "auto"
+        pick("/effort \(level)")
+        chat?.assume(effort: level)
     }
 
     private var shipButton: some View {
@@ -4359,70 +4409,6 @@ private struct AgentComposer: View {
         }
         withAnimation(Motion.snappy) { quote.wrappedValue = nil }
         send(HerdrQuote.compose(q.text, message: message), quoted: q)
-    }
-
-    /// Claude Code's `/model` and `/effort`, a tap away instead of typed in
-    /// the terminal. The checks follow the transcript, so they move once
-    /// Claude has taken the command.
-    private func settingsMenu(_ settings: HerdrAgentSettings) -> some View {
-        Menu {
-            // Toggles, not buttons with a Label on the chosen one: a menu
-            // keeps one checkmark column for toggles, so every name starts
-            // at the same edge whether it is chosen or not.
-            Section("Model") {
-                ForEach(settings.modelChoices) { m in
-                    Toggle(m.name, isOn: Binding(get: { m.checked }, set: { _ in
-                        guard let argument = m.argument else { return }
-                        pick("/model \(argument)")
-                        chat?.assume(model: m.assumed)
-                    }))
-                }
-                // Claude Code routed to another provider takes that
-                // provider's model IDs; it checks one with the API before
-                // it switches, so nothing is assumed until the transcript says.
-                Button("Custom model…") {
-                    typedModel = ""
-                    typingModel = true
-                }
-            }
-            Section("Effort") {
-                ForEach(HerdrAgentSettings.efforts, id: \.level) { e in
-                    Toggle(e.name, isOn: Binding(get: { settings.effort == e.level }, set: { _ in
-                        pick("/effort \(e.level)")
-                        chat?.assume(effort: e.level)
-                    }))
-                }
-            }
-            Section {
-                Button("Compact context", systemImage: "rectangle.compress.vertical") { pick("/compact") }
-            }
-            if !settings.known {
-                Section { Text("Update Alma on the computer to see which is in use") }
-            }
-        } label: {
-            Image(systemName: "brain")
-                .font(.body.weight(.medium))
-                .foregroundStyle(Theme.Text.primary)
-                .frame(width: ComposerRowLayout.control, height: ComposerRowLayout.control)
-                .contentShape(Circle())
-        }
-        .menuOrder(.fixed)
-        .floatingChrome(Circle())
-        .buttonStyle(.pressable)
-        .alert("Custom model", isPresented: $typingModel) {
-            TextField("Model ID", text: $typedModel)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-            Button("Switch") {
-                if let id = HerdrAgentSettings.customModel(typedModel) { pick("/model \(id)") }
-            }
-            .disabled(HerdrAgentSettings.customModel(typedModel) == nil)
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("A model ID your provider takes, such as glm-4.6. Claude Code checks it before switching.")
-        }
-        .accessibilityLabel("Model and effort")
-        .accessibilityValue(settings.modelName ?? "")
     }
 
     /// The agent's own /model and /compact, when it has them: what the

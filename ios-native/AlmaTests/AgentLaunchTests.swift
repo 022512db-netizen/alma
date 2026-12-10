@@ -6,6 +6,9 @@ import XCTest
 /// `agent.start`, and what is remembered per agent.
 @MainActor
 final class AgentLaunchTests: XCTestCase {
+    /// The simulator may run in another language.
+    private func L(_ s: String.LocalizationValue) -> String { String(localized: s) }
+
     private func json(_ s: String) -> JSONValue { JSONValue.parse(Data(s.utf8))! }
 
     private var claude: JSONValue {
@@ -158,6 +161,67 @@ final class AgentLaunchTests: XCTestCase {
         XCTAssertEqual(p.args, [])
     }
 
+    func testReadsWhatTheAgentStartsOn() {
+        let l = AgentLaunch(json(#"{"models":[{"id":"opus","label":"Opus"}],"efforts":["low","high"],"launch":{"model":["--model","{model}"],"effort":["--effort","{effort}"]},"current":{"model":" opus ","effort":"HIGH"}}"#))
+        XCTAssertEqual(l.current, AgentLaunch.Current(model: "opus", effort: "high"))
+        XCTAssertEqual(AgentLaunch(json(#"{"models":[],"current":{"effort":"low"}}"#)).current, AgentLaunch.Current(model: nil, effort: "low"))
+        XCTAssertEqual(AgentLaunch(json(#"{"models":[],"current":{"model":"","effort":7}}"#)).current, AgentLaunch.Current())
+        XCTAssertNil(AgentLaunch(json(#"{"models":[]}"#)).current, "an older Mac says nothing")
+        XCTAssertNil(AgentLaunch(json(#"{"models":[],"current":"opus"}"#)).current)
+        XCTAssertEqual(l.name(of: "OPUS"), "Opus", "listed, its case aside")
+        XCTAssertEqual(l.name(of: "claude-opus-5-5"), "Opus 5.5")
+        XCTAssertEqual(l.name(of: "glm-4.6"), "glm-4.6")
+    }
+
+    func testTheChipsNameWhatTheAgentStartsOnInsteadOfDefault() {
+        var l = AgentLaunch(claude)
+        l.current = .init(model: "opus", effort: "high")
+        let p = AgentLaunchPicker(agent: .claude, defaults: defaults(), launch: l)
+        XCTAssertEqual(p.modelName, "Opus")
+        XCTAssertEqual(p.effortName, L("High"))
+        XCTAssertEqual(p.state.defaultModelRow, String(localized: "Default · \("Opus")"))
+        XCTAssertEqual(p.state.defaultEffortRow, String(localized: "Default · \(L("High"))"))
+        XCTAssertFalse(p.state.modelSet, "the agent's own default stays quiet")
+        XCTAssertNil(p.state.model)
+        XCTAssertNil(p.state.unlisted)
+        XCTAssertEqual(p.args, [], "still no flags")
+
+        p.choose(model: "opusplan")
+        XCTAssertEqual(p.modelName, "Opus Plan Mode")
+        XCTAssertEqual(p.effortName, L("High"), "the config's level holds for a picked model")
+        XCTAssertEqual(p.state.model, "opusplan")
+        XCTAssertTrue(p.state.modelSet)
+        p.choose(effort: "low")
+        XCTAssertEqual(p.effortName, L("Low"))
+
+        p.choose(model: "glm-4.6", custom: true)
+        XCTAssertNil(p.state.model)
+        XCTAssertEqual(p.state.unlisted, "glm-4.6", "a typed model shows checked over the list")
+
+        // A model the config names that the list doesn't, by its name.
+        var other = AgentLaunch(claude)
+        other.current = .init(model: "claude-opus-5-5")
+        let q = AgentLaunchPicker(agent: .claude, defaults: defaults(), launch: other)
+        XCTAssertEqual(q.modelName, "Opus 5.5")
+        XCTAssertEqual(q.effortName, L("Default"), "no level known")
+        XCTAssertEqual(q.state.defaultEffortRow, L("Default"))
+    }
+
+    func testALevelFallsBackToTheModelsOwnDefault() {
+        var c = AgentLaunch(codex)
+        c.current = .init(model: "gpt-5.5-codex")
+        let p = AgentLaunchPicker(agent: .codex, defaults: defaults(), launch: c)
+        XCTAssertEqual(p.modelName, "GPT-5.5 Codex")
+        XCTAssertEqual(p.effortName, L("Medium"))
+        XCTAssertEqual(p.state.defaultEffortRow, String(localized: "Default · \(L("Medium"))"))
+
+        // Nothing known at all: Default, as before.
+        let bare = AgentLaunchPicker(agent: .codex, defaults: defaults(), launch: AgentLaunch(codex))
+        XCTAssertEqual(bare.modelName, L("Default"))
+        XCTAssertEqual(bare.effortName, L("Default"))
+        XCTAssertEqual(bare.state.defaultModelRow, L("Default"))
+    }
+
     func testTypedCommandQuotesWhatTheShellWouldRead() {
         XCTAssertEqual(AgentsModel.typedCommand(.claude, args: []), "claude")
         XCTAssertEqual(AgentsModel.typedCommand(.claude, args: ["--model", "opus[1m]", "--effort", "max"]), "claude --model 'opus[1m]' --effort max")
@@ -168,6 +232,7 @@ final class AgentLaunchTests: XCTestCase {
     private final class ModelsBackend: Backend, @unchecked Sendable {
         var answer: String
         var gets = 0
+        var paths: [String] = []
         var rpcs: [JSONValue] = []
         init(_ answer: String) { self.answer = answer }
         var displayName: String { "fake" }
@@ -175,7 +240,7 @@ final class AgentLaunchTests: XCTestCase {
         func request(_ method: String, _ path: String, headers: [String: String], body: Data?) async throws -> HTTPResponse {
             if path.hasPrefix("/api/herdr/models") {
                 gets += 1
-                XCTAssertEqual(path, "/api/herdr/models?agent=codex")
+                paths.append(path)
                 return HTTPResponse(status: 200, headers: [:], body: Data(answer.utf8))
             }
             if path == "/api/herdr/rpc" {
@@ -211,6 +276,12 @@ final class AgentLaunchTests: XCTestCase {
         let launch = await model.launchOptions(.codex)
         _ = await model.launchOptions(.codex)
         XCTAssertEqual(mac.gets, 1, "kept a few minutes")
+        XCTAssertEqual(mac.paths, ["/api/herdr/models?agent=codex"])
+        // In a folder, the project's settings count: asked, and kept, per folder.
+        _ = await model.launchOptions(.codex, cwd: "/Users/me/a+b c")
+        _ = await model.launchOptions(.codex, cwd: "/Users/me/a+b c")
+        _ = await model.launchOptions(.codex, cwd: "relative")
+        XCTAssertEqual(mac.paths, ["/api/herdr/models?agent=codex", "/api/herdr/models?agent=codex&cwd=/Users/me/a%2Bb%20c"])
         let args = try XCTUnwrap(launch).args(model: "gpt-5.5-codex", effort: "high")
 
         model.apply(.object(["type": .string("snapshot"), "snapshot": .object([

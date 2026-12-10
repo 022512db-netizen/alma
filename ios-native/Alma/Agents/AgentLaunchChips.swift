@@ -2,56 +2,77 @@ import SwiftUI
 
 /// The model and thinking level a new agent chat starts on, as two chips
 /// over its composer until the first message goes (WorktreeCreatingView).
-/// The model opens a sheet (pi and omp list hundreds, by provider); the
-/// level is a menu of what the model takes, least to most.
 struct AgentLaunchChips: View {
     let picker: AgentLaunchPicker
+
+    var body: some View {
+        HStack(spacing: 0) {
+            AgentPickerChips(state: picker.state, onModel: { model, custom in
+                Haptics.selection()
+                picker.choose(model: model, custom: custom)
+            }, onEffort: { level in
+                Haptics.selection()
+                picker.choose(effort: level)
+            })
+            Spacer(minLength: 0)
+        }
+    }
+}
+
+/// A chat's model and thinking level as two chips: a new chat's, picked
+/// for its start, and a running Claude Code chat's, switched with `/model`
+/// and `/effort` (AgentComposer). The model opens a sheet (pi and omp list
+/// hundreds, by provider); the level is a menu of what the model takes,
+/// least to most.
+struct AgentPickerChips: View {
+    let state: AgentPickerState
+    var onModel: (_ model: String?, _ custom: Bool) -> Void
+    var onEffort: (_ level: String?) -> Void
     @State private var choosingModel = false
 
     var body: some View {
         HStack(spacing: 8) {
-            if picker.showsModel {
+            if state.showsModel {
                 Button {
                     Haptics.selection()
                     choosingModel = true
                 } label: {
-                    chip(icon: "cpu", text: picker.modelName, set: picker.pick.model != nil)
+                    chip(icon: "cpu", text: state.modelName, set: state.modelSet)
                 }
                 .buttonStyle(.pressable)
                 .floatingChrome(Capsule())
                 .accessibilityLabel("Model")
-                .accessibilityValue(picker.modelName)
+                .accessibilityValue(state.modelName)
                 .accessibilityIdentifier("launchModel")
             }
-            if !picker.efforts.isEmpty {
+            if !state.efforts.isEmpty {
                 Menu {
-                    Picker("Effort", selection: Binding(get: { picker.pick.effort }, set: { level in
-                        Haptics.selection()
-                        picker.choose(effort: level)
-                    })) {
-                        Text("Default").tag(String?.none)
-                        ForEach(picker.efforts, id: \.self) { level in
+                    Picker("Effort", selection: Binding(get: { state.effort }, set: { onEffort($0) })) {
+                        Text(state.defaultEffortRow).tag(String?.none)
+                        ForEach(state.efforts, id: \.self) { level in
                             Text(AgentLaunch.effortName(level)).tag(Optional(level))
                         }
                     }
                     .pickerStyle(.inline)
+                    if state.stale {
+                        Section { Text("Update Alma on the computer to see which is in use") }
+                    }
                 } label: {
-                    chip(icon: "brain", text: picker.effortName, set: picker.pick.effort != nil)
+                    chip(icon: "brain", text: state.effortName, set: state.effortSet)
                 }
                 .menuOrder(.fixed)
                 .fixedSize()
                 .buttonStyle(.pressable)
                 .floatingChrome(Capsule())
                 .accessibilityLabel("Effort")
-                .accessibilityValue(picker.effortName)
+                .accessibilityValue(state.effortName)
                 .accessibilityIdentifier("launchEffort")
                 .transition(.opacity)
             }
-            Spacer(minLength: 0)
         }
-        .animation(Motion.enter, value: picker.efforts.isEmpty)
+        .animation(Motion.enter, value: state.efforts.isEmpty)
         .sheet(isPresented: $choosingModel) {
-            AgentModelSheet(picker: picker)
+            AgentModelSheet(state: state, onModel: onModel)
         }
         #if DEBUG
         .onAppear {
@@ -76,24 +97,28 @@ struct AgentLaunchChips: View {
                 .foregroundStyle(Theme.Text.tertiary)
         }
         .padding(.horizontal, 11)
-        .frame(height: 30)
+        .frame(height: Self.height)
         .contentShape(Capsule())
+        .animation(Motion.snappy, value: text)
     }
+
+    static let height: CGFloat = 30
 }
 
-/// The models a new chat can start on: the agent's default, then each
-/// provider's, searchable once the list is long. Typing an id the host
-/// doesn't list offers it as is.
+/// The models a chat can start on or switch to: the agent's default (a
+/// new chat), then each provider's, searchable once the list is long.
+/// Typing an id the host doesn't list offers it as is.
 struct AgentModelSheet: View {
-    let picker: AgentLaunchPicker
+    let state: AgentPickerState
+    var onModel: (_ model: String?, _ custom: Bool) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
     @State private var typing = false
     @State private var typed = ""
 
-    private var launch: AgentLaunch { picker.launch ?? AgentLaunch() }
+    private var launch: AgentLaunch { state.launch }
     private var long: Bool { launch.models.count > 12 }
-    private var picked: String? { picker.pick.model }
+    private var picked: String? { state.model }
 
     var body: some View {
         NavigationStack {
@@ -101,7 +126,7 @@ struct AgentModelSheet: View {
                 list
                     .onAppear {
                         // A long list opens where the pick is; a short one from its top.
-                        if long, let picked { proxy.scrollTo(picked, anchor: .center) }
+                        if long, let picked = picked ?? state.unlisted { proxy.scrollTo(picked, anchor: .center) }
                     }
             }
             .navigationTitle("Model")
@@ -123,6 +148,8 @@ struct AgentModelSheet: View {
             Button("Use") { choose(HerdrAgentSettings.customModel(typed), custom: true) }
                 .disabled(HerdrAgentSettings.customModel(typed).map(AgentLaunch.validModel) != true)
             Button("Cancel", role: .cancel) {}
+        } message: {
+            if let note = state.customNote { Text(note) }
         }
     }
 
@@ -135,12 +162,16 @@ struct AgentModelSheet: View {
         }
         let typedID = q.isEmpty || launch.model(q) != nil || !AgentLaunch.validModel(q) ? nil : q
         let rows = List {
-            if q.isEmpty {
+            if q.isEmpty, state.offersDefault || state.unlisted != nil {
                 Section {
-                    row(String(localized: "Default"), id: nil, description: nil, checked: picked == nil) { choose(nil) }
-                    // A typed model the host doesn't list stays where it can be seen.
-                    if let m = picked, launch.model(m) == nil {
-                        row(m, id: nil, description: nil, checked: true, mono: true) { dismiss() }
+                    if state.offersDefault {
+                        row(state.defaultModelRow, id: nil, description: nil, checked: picked == nil && state.unlisted == nil) { choose(nil) }
+                    }
+                    // A model in use, or typed, that the host doesn't list stays where it can be seen.
+                    if let m = state.unlisted {
+                        let name = HerdrAgentSettings.displayName(m)
+                        row(name, id: name == m ? nil : m, description: nil, checked: true, mono: name == m) { dismiss() }
+                            .id(m)
                     }
                 }
             }
@@ -171,6 +202,17 @@ struct AgentModelSheet: View {
                     }
                 }
             }
+            if state.stale, q.isEmpty {
+                Section {
+                    Text("Update Alma on the computer to see which is in use")
+                        .font(.footnote)
+                        .foregroundStyle(Theme.Text.secondary)
+                        .padding(.horizontal, 14)
+                        .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
+                }
+            }
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
@@ -184,8 +226,7 @@ struct AgentModelSheet: View {
     }
 
     private func choose(_ model: String?, custom: Bool = false) {
-        Haptics.selection()
-        picker.choose(model: model, custom: custom)
+        onModel(model, custom)
         dismiss()
     }
 

@@ -1742,7 +1742,7 @@ struct AgentsHomeView: View {
     static func openCreating(_ agent: AgentKind?, in ws: HerdrWorkspace, cwd: String?, agents: AgentFleet, app: AppModel, failedAway: @escaping (String) -> Void) {
         let current = agents.snapshot.workspace(ws.id) ?? ws
         let picker = agent.map { kind in
-            AgentLaunchPicker(agent: kind) { await agents.launchOptions(kind, forWorkspace: ws.id) }
+            AgentLaunchPicker(agent: kind) { await agents.launchOptions(kind, forWorkspace: ws.id, cwd: cwd) }
         }
         app.requestedThreadId = WorktreeCreations.shared.begin(
             title: ws.label,

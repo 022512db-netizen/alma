@@ -53,12 +53,38 @@ struct AgentLaunch: Equatable, Sendable {
     var efforts: [String] = []
     var modelArgs: [String] = []
     var effortArgs: [String] = []
+    /// What the agent starts on with no flags, as its own config says;
+    /// nil where the host doesn't say (an older Alma).
+    var current: Current?
 
-    init(models: [AgentLaunchModel] = [], efforts: [String] = [], modelArgs: [String] = [], effortArgs: [String] = []) {
+    /// The model (an id or alias as the config has it: "opus",
+    /// "claude-opus-5-5") and the level (lowercase); either may be unknown.
+    struct Current: Equatable, Sendable {
+        var model: String?
+        var effort: String?
+
+        init(model: String? = nil, effort: String? = nil) {
+            self.model = model
+            self.effort = effort
+        }
+
+        init?(_ j: JSONValue?) {
+            guard let j, j.object != nil else { return nil }
+            let text = { (v: JSONValue?) -> String? in
+                guard let s = v?.string?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty else { return nil }
+                return s
+            }
+            model = text(j["model"])
+            effort = text(j["effort"])?.lowercased()
+        }
+    }
+
+    init(models: [AgentLaunchModel] = [], efforts: [String] = [], modelArgs: [String] = [], effortArgs: [String] = [], current: Current? = nil) {
         self.models = models
         self.efforts = efforts
         self.modelArgs = modelArgs.contains { $0.contains("{model}") } ? modelArgs : []
         self.effortArgs = effortArgs.contains { $0.contains("{effort}") } ? effortArgs : []
+        self.current = current
     }
 
     /// The route's answer; an old host's `{models:[…]}` reads as no launch.
@@ -67,7 +93,25 @@ struct AgentLaunch: Equatable, Sendable {
         let models = (j?["models"]?.array ?? []).compactMap(AgentLaunchModel.init).filter { seen.insert($0.id).inserted }
         let strings = { (v: JSONValue?) in (v?.array ?? []).compactMap(\.string).filter { !$0.isEmpty } }
         let launch = j?["launch"]
-        self.init(models: models, efforts: strings(j?["efforts"]), modelArgs: strings(launch?["model"]), effortArgs: strings(launch?["effort"]))
+        self.init(models: models, efforts: strings(j?["efforts"]), modelArgs: strings(launch?["model"]), effortArgs: strings(launch?["effort"]),
+                  current: Current(j?["current"]))
+    }
+
+    /// Claude Code's own aliases and levels, for a running chat on a Mac
+    /// that can't list them (older than the models route).
+    static let claude = AgentLaunch(models: HerdrAgentSettings.models.map { AgentLaunchModel(id: $0.alias, label: $0.name) },
+                                    efforts: ["low", "medium", "high", "xhigh", "max"],
+                                    modelArgs: ["--model", "{model}"], effortArgs: ["--effort", "{effort}"])
+
+    /// The listed model `id` names, its case aside.
+    func listed(_ id: String) -> AgentLaunchModel? {
+        model(id) ?? models.first { $0.id.caseInsensitiveCompare(id) == .orderedSame }
+    }
+
+    /// A model as the pickers name it: the label the host lists it under,
+    /// else "claude-opus-5-5" as "Opus 5.5" and an id as it is.
+    func name(of model: String) -> String {
+        listed(model)?.name ?? HerdrAgentSettings.displayName(model)
     }
 
     var canPickModel: Bool { !modelArgs.isEmpty }
@@ -229,12 +273,31 @@ final class AgentLaunchPicker {
     /// The levels the picked model takes; empty hides the level picker.
     var efforts: [String] { launch?.efforts(for: pick.model) ?? [] }
 
-    var modelName: String {
-        guard let m = pick.model else { return String(localized: "Default") }
-        return launch?.model(m)?.name ?? m
+    /// What the chips and the sheet show and check.
+    var state: AgentPickerState {
+        let l = launch ?? AgentLaunch()
+        let current = l.current
+        // No pick is the agent's own default: named for what it is where the host says.
+        let defaultModel = current?.model.map(l.name(of:))
+        let defaultEffort = current?.effort ?? (l.model(pick.model) ?? current?.model.flatMap { l.listed($0) })?.defaultEffort
+        let listed = l.model(pick.model) != nil
+        return AgentPickerState(
+            launch: l,
+            model: listed ? pick.model : nil,
+            unlisted: listed ? nil : pick.model,
+            effort: pick.effort,
+            efforts: efforts,
+            modelName: pick.model.map(l.name(of:)) ?? defaultModel ?? String(localized: "Default"),
+            effortName: (pick.effort ?? defaultEffort).map(AgentLaunch.effortName) ?? String(localized: "Default"),
+            modelSet: pick.model != nil,
+            effortSet: pick.effort != nil,
+            defaultModel: defaultModel,
+            defaultEffort: defaultEffort.map(AgentLaunch.effortName),
+            showsModel: showsModel)
     }
 
-    var effortName: String { pick.effort.map(AgentLaunch.effortName) ?? String(localized: "Default") }
+    var modelName: String { state.modelName }
+    var effortName: String { state.effortName }
 
     /// The arguments the picks add to `agent.start`.
     var args: [String] { launch?.args(model: pick.model, effort: pick.effort) ?? [] }
@@ -259,5 +322,115 @@ final class AgentLaunchPicker {
         guard next != pick else { return }
         pick = next
         next.save(agent.rawValue, in: defaults)
+    }
+}
+
+/// What the model and level chips (AgentPickerChips) show and check, in a
+/// new chat (AgentLaunchPicker.state, remembered for its start) and in a
+/// running Claude Code chat (`running`, sent as `/model` and `/effort`):
+/// one list, one look, whichever it is.
+struct AgentPickerState: Equatable {
+    var launch: AgentLaunch
+    /// The listed model checked; nil: none of the list.
+    var model: String?
+    /// A model in use, or typed in, that the list doesn't hold: shown
+    /// checked at the top of the sheet.
+    var unlisted: String?
+    /// The level checked; nil: the default.
+    var effort: String?
+    /// The levels to offer; empty hides the level chip.
+    var efforts: [String]
+    var modelName: String
+    var effortName: String
+    /// Picked, or said by the transcript: in the primary ink. A default
+    /// stays quiet.
+    var modelSet: Bool
+    var effortSet: Bool
+    /// What the Default rows run, where it is known ("Default · Opus").
+    var defaultModel: String?
+    var defaultEffort: String?
+    var showsModel = true
+    /// The sheet starts with a Default row (a new chat: no flag).
+    var offersDefault = true
+    /// The computer is too old to say what is in use.
+    var stale = false
+    /// Said under the custom model's field.
+    var customNote: String?
+
+    var defaultModelRow: String { Self.defaultName(defaultModel) }
+    var defaultEffortRow: String { Self.defaultName(defaultEffort) }
+
+    static func defaultName(_ what: String?) -> String {
+        guard let what else { return String(localized: "Default") }
+        return String(localized: "Default · \(what)")
+    }
+
+    /// A running Claude Code chat: what the transcript says is in use,
+    /// else what the session was started with, else what Claude Code starts
+    /// on; checked in the host's list, aliases the user pointed elsewhere
+    /// named with what they run ("Sonnet → glm-4.6"), and the other models
+    /// they configured after it.
+    static func running(_ s: HerdrAgentSettings, launch: AgentLaunch?) -> AgentPickerState {
+        let base = launch.flatMap { $0.canPickModel && !$0.effortArgs.isEmpty ? $0 : nil } ?? .claude
+        var models = base.models.map { m -> AgentLaunchModel in
+            guard let target = s.aliases[m.id.lowercased()] else { return m }
+            var out = m
+            out.label = "\(m.name) → \(HerdrAgentSettings.displayName(target))"
+            return out
+        }
+        let targets = Set(s.aliases.values.map { $0.lowercased() })
+        var seen = Set(models.map { $0.id.lowercased() })
+        for c in s.configured where !targets.contains(c.lowercased()) && AgentLaunch.validModel(c) && seen.insert(c.lowercased()).inserted {
+            let name = HerdrAgentSettings.displayName(c)
+            models.append(AgentLaunchModel(id: c, label: name == c ? nil : name))
+        }
+        var l = base
+        l.models = models
+        l.current = launch?.current
+
+        let inUse = s.current ?? launch?.current?.model
+        let checked = inUse.flatMap { match($0, in: l, aliases: s.aliases) }
+        let levelInUse = s.currentEffort ?? launch?.current?.effort
+        let efforts = l.efforts(for: checked)
+        let defaultEffort = l.model(checked)?.defaultEffort
+        return AgentPickerState(
+            launch: l,
+            model: checked,
+            unlisted: checked == nil ? inUse : nil,
+            effort: levelInUse == "auto" ? nil : levelInUse,
+            efforts: efforts,
+            modelName: inUse.map(base.name(of:)) ?? String(localized: "Default"),
+            effortName: (levelInUse ?? defaultEffort).map(AgentLaunch.effortName) ?? String(localized: "Default"),
+            modelSet: s.model != nil,
+            effortSet: s.effort != nil,
+            defaultModel: nil,
+            defaultEffort: defaultEffort.map(AgentLaunch.effortName),
+            offersDefault: false,
+            stale: !s.known,
+            customNote: String(localized: "A model ID your provider takes, such as glm-4.6. Claude Code checks it before switching."))
+    }
+
+    /// The listed model `model` is: itself, the alias pointed at it, or
+    /// the alias of its family ("claude-opus-5-5", "Opus 5.5") where that
+    /// alias still runs Claude's own.
+    static func match(_ model: String, in l: AgentLaunch, aliases: [String: String]) -> String? {
+        let m = model.trimmingCharacters(in: .whitespaces)
+        let low = m.lowercased()
+        guard !low.isEmpty else { return nil }
+        if let hit = l.listed(m) { return hit.id }
+        let families = HerdrAgentSettings.models.map(\.alias)
+        if let alias = families.first(where: { aliases[$0]?.lowercased() == low }), let hit = l.listed(alias) { return hit.id }
+        let oneM = low.hasSuffix("[1m]")
+        for a in families where aliases[a] == nil && low.contains(a) {
+            if oneM, let hit = l.listed(a + "[1m]") { return hit.id }
+            if let hit = l.listed(a) { return hit.id }
+        }
+        return nil
+    }
+
+    /// What a running chat takes a pick to run, until the transcript says:
+    /// what the alias points at, else the pick itself.
+    static func assumed(_ id: String, aliases: [String: String]) -> String {
+        aliases[id.lowercased()] ?? id
     }
 }

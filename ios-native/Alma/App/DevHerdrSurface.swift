@@ -355,7 +355,6 @@ enum DevHerdrFixture {
     /// The PR each pane's folder is on, one in every state the badge shows.
     /// The models GET /api/herdr/models lists for Claude Code.
     static let launchModels: [JSONValue] = [
-        ["id": "default", "label": "Default (recommended)", "description": "Opus for complex work, Sonnet for the rest"],
         ["id": "opus", "label": "Opus"],
         ["id": "opus[1m]", "label": "Opus (1M context)"],
         ["id": "sonnet", "label": "Sonnet"],
@@ -1243,13 +1242,15 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
             json = ["ongoing": .object(map), "now": .number(Date.now.timeIntervalSince1970 * 1000)]
         } else if path.hasPrefix("/api/herdr/models") {
             // A new chat's model and level (AgentLaunchChips), as a current
-            // Mac lists Claude Code's; ALMA_DEV_HERDR_LAUNCH=none: an older
-            // Mac, models only, so no pickers.
+            // Mac lists Claude Code's, starting on Opus at high with no
+            // flags; ALMA_DEV_HERDR_LAUNCH=none: an older Mac, models only,
+            // so no pickers.
             let old = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_LAUNCH"] == "none"
             json = old ? ["models": .array(DevHerdrFixture.launchModels)] : [
                 "models": .array(DevHerdrFixture.launchModels),
                 "efforts": ["low", "medium", "high", "xhigh", "max"],
                 "launch": ["model": ["--model", "{model}"], "effort": ["--effort", "{effort}"]],
+                "current": ["model": "opus", "effort": "high"],
             ]
         } else if path.hasPrefix("/api/herdr/recap") {
             let recap = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_RECAP"] ?? ""
@@ -1323,6 +1324,11 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
                 page = .object(o)
             }
             var out: [String: JSONValue] = ["page": page, "session_id": .string("s-" + pane)]
+            // What Claude Code runs on (the composer's model and level chips);
+            // ALMA_DEV_HERDR_LAUNCH=none: an older Mac, which says nothing.
+            if ["p1", "p3", "p4", "p6", "p8"].contains(pane), ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_LAUNCH"] != "none" {
+                out["settings"] = ["model": "claude-opus-5-5", "effort": "high", "models": ["aliases": [:], "configured": [], "start": "opus", "effort": "high"]]
+            }
             if pane == "p4", ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_QUEUED"] == "1" {
                 out["queued"] = [["id": "q1", "text": "Then run the whole UI suite once."]]
             }

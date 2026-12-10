@@ -1030,14 +1030,22 @@ final class AgentsModel {
     }
 
     /// What a new chat of `agent` can start on (GET /api/herdr/models?agent=),
-    /// kept a few minutes: pi lists hundreds of models. Nil when the
-    /// computer can't say.
-    func launchOptions(_ agent: AgentKind) async -> AgentLaunch? {
-        if let hit = launchCache[agent.rawValue], hit.at.timeIntervalSinceNow > -300 { return hit.launch }
-        guard let r = try? await backend.get("/api/herdr/models?agent=\(agent.rawValue)"), r.isOK,
+    /// and on what it starts with no flags, in `cwd` where it is known (a
+    /// project's settings count); kept a few minutes per agent and folder:
+    /// pi lists hundreds of models. Nil when the computer can't say.
+    func launchOptions(_ agent: AgentKind, cwd: String? = nil) async -> AgentLaunch? {
+        let cwd = cwd.flatMap { $0.hasPrefix("/") ? $0 : nil }
+        let key = agent.rawValue + "\u{0}" + (cwd ?? "")
+        if let hit = launchCache[key], hit.at.timeIntervalSinceNow > -300 { return hit.launch }
+        var c = URLComponents()
+        c.path = "/api/herdr/models"
+        c.queryItems = [URLQueryItem(name: "agent", value: agent.rawValue)] + (cwd.map { [URLQueryItem(name: "cwd", value: $0)] } ?? [])
+        // A "+" in a folder's name would read as a space.
+        c.percentEncodedQuery = c.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        guard let path = c.string, let r = try? await backend.get(path), r.isOK,
               let j = r.json, j["models"]?.array != nil else { return nil }
         let launch = AgentLaunch(j)
-        launchCache[agent.rawValue] = (Date(), launch)
+        launchCache[key] = (Date(), launch)
         return launch
     }
 

@@ -1,7 +1,7 @@
 import XCTest
 
 /// The composer's buttons stay put as a draft grows (X: @Alex540545947):
-/// an agent's + and brain on the left and send on the right, Alma's own
+/// an agent's + on the left and send on the right, Alma's own
 /// + and send, at an empty draft, one line, just past one line and four
 /// lines. Only the field grows taller. With DESIGN_SHOTS_DIR each state is
 /// written there as a PNG.
@@ -58,13 +58,14 @@ final class ComposerStaysPutUITests: XCTestCase {
         let input = app.textViews.firstMatch
         XCTAssertTrue(input.waitForExistence(timeout: 30), "no agent composer")
         let attach = app.buttons["Attach"].firstMatch
-        let brain = app.buttons["Model and effort"].firstMatch
+        // Claude Code's model and level are chips over the field, as a new chat has them.
+        let model = app.buttons["launchModel"].firstMatch
         XCTAssertTrue(attach.waitForExistence(timeout: 10), "no +")
-        XCTAssertTrue(brain.exists, "no brain")
+        XCTAssertTrue(model.waitForExistence(timeout: 10), "no model chip")
         input.tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
         input.empty(keeping: ["Message"])
-        check(app, "agent", input: input, buttons: [("+", attach), ("brain", brain)], drafts: [
+        check(app, "agent", input: input, buttons: [("+", attach)], drafts: [
             ("one-line", "Run the tests"),
             ("past-one-line", "Run the tests on the sim"),
             ("four-lines", "Run the tests on the sim again, then archive the app for TestFlight and tell me why"),
