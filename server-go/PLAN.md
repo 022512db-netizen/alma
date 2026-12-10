@@ -26483,3 +26483,17 @@ same gate (composeAttemptInRunner) and owns the list as Node sends it
 before that push; applyAttemptCompletionInGo appends the tool. Kill switch:
 ALMA_NODE_TURN_ATTEMPT_COMPLETION=1 (or ALMA_NODE_GEN_TOOL_CATALOG=1),
 which drops the runner flag from the child's env.
+
+## G279 — a running ACP agent no longer wakes Node
+
+While Node is idle, the asks an ACP agent makes of the server (acphost
+Hooks) whose state Go holds are answered in Go (server/g279_acphooks.go):
+a tool part's stored state (message-content: startup.UpdateMessageContent
+and a message_updated broadcast), a reported context window
+(reported-window: acpsession.RecordReportedWindowFile on
+reported-context-windows.json, which Node loads when it starts) and the
+effort levels it advertised (effort-levels:
+providers.RecordACPEffortLevels, recordAcpEffortLevels). Approvals and
+questions were already Go's. With Node up they stay Node's (it holds
+them in memory). Kill switch: ALMA_NODE_ACP_HOOKS=1. Next: an ACP turn
+prepared in Go (buildAcpSessionConfig, the acp-continue row).

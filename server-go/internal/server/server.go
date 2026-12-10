@@ -210,6 +210,8 @@ type Server struct {
 	SettingsW  *wshub.Channel
 	SmallWS    *smallws.Hubs // G9: /ws/memory, /ws/skills, /ws/mcp-resources, /ws/debug-sse (nil: Node's)
 	Threads    *threads.Service
+	// acpRow is the message_updated row of an ACP tool part Go stored (G279).
+	acpRow func(context.Context, string) *jsonx.Object
 	Providers  *providers.Service
 	Caps       *modelcaps.Catalog
 	MCP        *mcpclient.Manager // nil while Node owns the MCP connections
@@ -778,7 +780,7 @@ func New(cfg Config) *Server {
 		}
 		// B102: ACP turns run their agents in Go when the acp group is on.
 		if r.Enabled(acphost.Group) {
-			s.ACP = acphost.New(acphost.Deps{Hooks: s.Bridge, Threads: s.Threads, DB: s.DB,
+			s.ACP = acphost.New(acphost.Deps{Hooks: acpHooks{s}, Threads: s.Threads, DB: s.DB,
 				APIPort: strconv.Itoa(cfg.PublicPort), Stderr: os.Stderr, Questions: s.Questions, Approvals: s.Approvals})
 		}
 		tr.ACP = func() turns.ACPHost {
@@ -896,6 +898,7 @@ func New(cfg Config) *Server {
 	ths := &threadshttp.Service{DB: s.DB, ThreadSync: s.Bridge.ThreadSync, Node: s.Bridge.ThreadsRT, NodeLong: s.Bridge.ThreadsRTLong, Tasks: s.agentTasks,
 		DataDir: s.cfg.DataDir, PublicPort: s.cfg.PublicPort, Production: childEnvValue(s.cfg.Child.Env, "NODE_ENV") == "production"}
 	s.trash = ths
+	s.acpRow = ths.TurnAssistantForBroadcast
 	ths.TrashIndex = &threadshttp.TrashIndex{Text: msgindex.Text, Tokenize: msgindex.Tokenize,
 		FTS: func(ctx context.Context, db *sql.DB, id, tid, text string) error {
 			return msgindex.WriteFTS(ctx, db, id, tid, text)
