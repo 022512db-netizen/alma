@@ -82,7 +82,7 @@ func (s *Server) screenLiveDeps(iab *iabhost.Hub) screenlive.Deps {
 			},
 		},
 		DisplaySource: func(ctx context.Context, id int64) string {
-			if !s.screenGranted() {
+			if !s.screenGranted() || nativeCaptureOff(runtime.GOOS, os.Getenv) {
 				return ""
 			}
 			return displaySourceIn(s.captureSources(ctx, "screen"), id)

@@ -25163,5 +25163,6 @@ Node's until later.
   capturehost's /screen/shot with xdotool input, loginctl's LockedHint
   (cached 1s, the native lock-screen event as fallback) and lock-session
   as the relock. nativepower.Locked is the shim's idle state "locked".
-Next: DisplaySource on linux (the native app's capture,
-ALMA_NO_LINUX_NATIVE_CAPTURE), then the /ws/iab fallback.
+- G202n: a Linux screen's video is the native app's capture (displaySource,
+  as on a Mac: the display's source, else the first) unless
+  ALMA_NO_LINUX_NATIVE_CAPTURE=1 keeps it on the screenshot pump.

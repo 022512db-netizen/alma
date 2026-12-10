@@ -251,6 +251,13 @@ func TestG202mRelock(t *testing.T) {
 	}
 }
 
+func TestG202mNativeCaptureOff(t *testing.T) {
+	off := func(string) string { return "1" }
+	if !nativeCaptureOff("linux", off) || nativeCaptureOff("darwin", off) || nativeCaptureOff("linux", func(string) string { return "" }) {
+		t.Fatal("ALMA_NO_LINUX_NATIVE_CAPTURE is Linux's")
+	}
+}
+
 func TestG202mSystemDisplays(t *testing.T) {
 	all, primary := linuxSystemDisplays(nil)
 	if len(all) != 1 || primary != 0 || all[0].Bounds.Width != 1920 || all[0].Bounds.Height != 1080 {

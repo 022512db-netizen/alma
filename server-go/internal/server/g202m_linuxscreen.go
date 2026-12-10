@@ -289,6 +289,13 @@ func (l *linuxScreen) relock(context.Context) error {
 	return l.tools.LockSession()
 }
 
+// nativeCaptureOff: ALMA_NO_LINUX_NATIVE_CAPTURE=1 keeps a Linux screen
+// on the screenshot pump instead of the native app's capture as video
+// (displaySource).
+func nativeCaptureOff(goos string, getenv func(string) string) bool {
+	return goos == "linux" && getenv("ALMA_NO_LINUX_NATIVE_CAPTURE") == "1"
+}
+
 // screenLiveLinux makes the session's grabs this computer's own.
 func (s *Server) screenLiveLinux(d *screenlive.Deps, c linuxRoutes, reach linuxReach) {
 	l := &linuxScreen{routes: c, dataDir: s.cfg.DataDir, reach: reach}
