@@ -75,6 +75,9 @@ func (s *Server) teamRead(ctx context.Context, what string, args map[string]stri
 	if o, ok := s.teamReadIdle(ctx, what); ok {
 		return o, nil
 	}
+	if o, ok := s.teamMemberRead(ctx, what); ok { // G226
+		return o, nil
+	}
 	return s.Bridge.TeamRead(ctx, what, args)
 }
 
@@ -118,7 +121,14 @@ func (s *Server) teamReadIdle(ctx context.Context, what string) (*jsonx.Object, 
 		o.Set("value", nil)
 	}
 	if what == "status" {
-		return s.teamStatusIdle(ctx, db, st, o)
+		client := jsonx.NewObject()
+		client.Set("joined", false)
+		for _, k := range []string{"hostUrl", "memberId", "name", "email", "avatar", "teamName"} {
+			client.Set(k, nil)
+		}
+		client.Set("state", "idle")
+		client.Set("lastError", nil)
+		return s.teamStatusIdle(ctx, db, st, o, client, nil)
 	}
 	return o, true
 }
@@ -214,7 +224,7 @@ func (s *Server) teamWriteIdle(ctx context.Context, body *jsonx.Object) (*jsonx.
 // is not hosting (hostStatus), the LAN addresses, the team relay (Go's
 // tunnel, stopped: teamRelayStatus) and a TeamClient with no membership.
 // Kill switch ALMA_NODE_GEN_LAZY_TEAMSTATUS=1.
-func (s *Server) teamStatusIdle(ctx context.Context, db *sql.DB, st *jsonx.Object, o *jsonx.Object) (*jsonx.Object, bool) {
+func (s *Server) teamStatusIdle(ctx context.Context, db *sql.DB, st *jsonx.Object, o *jsonx.Object, client *jsonx.Object, membership any) (*jsonx.Object, bool) {
 	if !lazyIdleOn("TEAMSTATUS") {
 		return nil, false
 	}
@@ -244,20 +254,13 @@ func (s *Server) teamStatusIdle(ctx context.Context, db *sql.DB, st *jsonx.Objec
 	relay.Set("url", nil)
 	relay.Set("state", "stopped")
 	relay.Set("lastError", nil)
-	client := jsonx.NewObject()
-	client.Set("joined", false)
-	for _, k := range []string{"hostUrl", "memberId", "name", "email", "avatar", "teamName"} {
-		client.Set(k, nil)
-	}
-	client.Set("state", "idle")
-	client.Set("lastError", nil)
 	o.Set("hostSettings", hs)
 	o.Set("hostStatus", hostStatus)
 	o.Set("lanAddresses", lanAddresses())
 	o.Set("relay", relay)
 	o.Set("client", client)
 	o.Set("hostName", hs.Val("name"))
-	o.Set("membership", nil)
+	o.Set("membership", membership)
 	return o, true
 }
 

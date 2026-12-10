@@ -155,6 +155,7 @@ func (w *Watcher) hostGet(ctx context.Context, m *Membership, path string, out a
 		return fmt.Errorf("Host unreachable — %v", err)
 	}
 	defer res.Body.Close()
+	w.noteStatus(res.StatusCode) // request()'s 401
 	body, err := io.ReadAll(io.LimitReader(res.Body, readLimit))
 	if err != nil {
 		return err

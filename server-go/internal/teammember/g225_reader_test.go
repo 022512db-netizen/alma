@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/yetone/alma/server-go/internal/refs"
 	"github.com/yetone/alma/server-go/internal/routetest"
@@ -88,8 +89,22 @@ func TestG225ReadDelivered(t *testing.T) {
 	fake.mu.Lock()
 	fake.gate["m4"] = gate
 	fake.mu.Unlock()
-	for _, text := range []string{"@Ben v1", "@Ben v2", "@Ben v3"} {
+	for i, text := range []string{"@Ben v1", "@Ben v2", "@Ben v3"} {
 		w.Handle(ctx, []byte(`{"type":"message_added","data":{"id":"m4","threadId":"c1","role":"user","timestamp":"t","parts":[{"type":"text","text":"`+text+`"}]}}`))
+		if i == 0 {
+			// v1 is being read (held at the gate) before v2 and v3 arrive.
+			for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
+				fake.mu.Lock()
+				n := len(fake.calls)
+				fake.mu.Unlock()
+				if n == 1 {
+					break
+				}
+				if time.Now().After(deadline) {
+					t.Fatal("v1 never read")
+				}
+			}
+		}
 	}
 	close(gate)
 	w.busy.Wait()

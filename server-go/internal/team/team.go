@@ -45,10 +45,16 @@ const organizerID = "organizer"
 const notMember = "Not a member of any team"
 
 type service struct {
-	read  ReadFunc
-	write WriteFunc
-	begin SignInFunc
+	read   ReadFunc
+	write  WriteFunc
+	begin  SignInFunc
+	member MemberFunc
 }
+
+// MemberFunc is a member's TeamClient.request('GET', path) in Go (G226):
+// the host's JSON (status 200), or the error fail() sends (status, msg).
+// An error leaves the route to Node.
+type MemberFunc func(ctx context.Context, path string) (data any, status int, msg string, err error)
 
 // SignInFunc begins the relay sign-in for the team host
 // (mobilerelay.OAuth.Begin with the team purpose): {url, state}.
@@ -57,7 +63,13 @@ type SignInFunc func() *jsonx.Object
 // Register adds the group's Go routes (in Express's order). A nil signIn
 // leaves the relay sign-in's flow to Node.
 func Register(r *router.Registry, read ReadFunc, write WriteFunc, signIn SignInFunc) {
-	s := &service{read: read, write: write, begin: signIn}
+	RegisterMember(r, read, write, signIn, nil)
+}
+
+// RegisterMember is Register with a member's relay in Go; a nil member
+// leaves a member's GETs to Node.
+func RegisterMember(r *router.Registry, read ReadFunc, write WriteFunc, signIn SignInFunc, member MemberFunc) {
+	s := &service{read: read, write: write, begin: signIn, member: member}
 	r.Handle(http.MethodGet, "/api/team/status", Group, false, s.status)
 	r.Handle(http.MethodGet, "/api/team/channels", Group, false, s.relayed("channels", "channels"))
 	r.Handle(http.MethodGet, "/api/team/channels/:id/messages", Group, false, s.relayed("messages", "messages"))
@@ -230,7 +242,7 @@ func (s *service) relayed(what, key string) router.Handler {
 		}
 		if o.Val("hosting") != true {
 			if o.Val("member") == true {
-				return httpx.ErrDefer // TeamClient relay
+				return s.relay(w, r, memberPath(what, args)) // TeamClient relay
 			}
 			httpx.Error(w, r, 409, notMember)
 			return nil
@@ -251,6 +263,51 @@ func (s *service) relayed(what, key string) router.Handler {
 		httpx.JSON(w, r, 200, out)
 		return nil
 	}
+}
+
+// memberPath is the host path a member's route asks for.
+func memberPath(what string, args map[string]string) string {
+	switch what {
+	case "messages":
+		return "/api/team/channels/" + EncodeURIComponent(args["id"]) + "/messages"
+	case "search":
+		return "/api/team/search?q=" + EncodeURIComponent(args["q"])
+	}
+	return "/api/team/" + what
+}
+
+// relay is res.json(await client.request('GET', path)), fail() on a throw.
+func (s *service) relay(w http.ResponseWriter, r *http.Request, path string) error {
+	if s.member == nil {
+		return httpx.ErrDefer
+	}
+	data, status, msg, err := s.member(r.Context(), path)
+	if err != nil {
+		return httpx.ErrDefer
+	}
+	if status != 200 {
+		httpx.Error(w, r, status, msg)
+		return nil
+	}
+	httpx.JSON(w, r, 200, data)
+	return nil
+}
+
+// EncodeURIComponent is JavaScript's encodeURIComponent for valid UTF-8.
+func EncodeURIComponent(s string) string {
+	const hex = "0123456789ABCDEF"
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9' || strings.IndexByte("-_.!~*'()", c) >= 0 {
+			b.WriteByte(c)
+			continue
+		}
+		b.WriteByte('%')
+		b.WriteByte(hex[c>>4])
+		b.WriteByte(hex[c&15])
+	}
+	return b.String()
 }
 
 // ---- GET /api/team/files/:name ------------------------------------------

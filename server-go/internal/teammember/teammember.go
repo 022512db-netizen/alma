@@ -121,6 +121,7 @@ type Watcher struct {
 	mu      sync.Mutex
 	titles  map[string]string      // teamChannelTitles
 	reading map[string]*postReader // indexTeamMentionClues's inFlight
+	client  clientState            // G226: TeamClient's state and lastError
 	busy    sync.WaitGroup
 }
 
@@ -145,7 +146,8 @@ func New(cfg Config) *Watcher {
 	if cfg.Broadcast == nil {
 		cfg.Broadcast = func(context.Context, string, any) {}
 	}
-	return &Watcher{cfg: cfg, titles: map[string]string{}, reading: map[string]*postReader{}}
+	// sync() at launch: connect() reads "connecting" before the dial.
+	return &Watcher{cfg: cfg, titles: map[string]string{}, reading: map[string]*postReader{}, client: clientState{state: "connecting"}}
 }
 
 // readLimit bounds one frame (a post's parts may carry inline files).
@@ -157,10 +159,12 @@ func (w *Watcher) Run(ctx context.Context) {
 	for ctx.Err() == nil {
 		db := w.cfg.DB()
 		if db == nil {
+			w.noteGone()
 			return
 		}
 		m, err := Read(ctx, db)
 		if err != nil || m == nil {
+			w.noteGone()
 			return
 		}
 		if w.session(ctx, m) {
@@ -192,6 +196,7 @@ func encodeURIComponent(s string) string {
 
 // session is one connection; revoked reports close 4001.
 func (w *Watcher) session(ctx context.Context, m *Membership) (revoked bool) {
+	w.noteConnecting()
 	dctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	conn, resp, err := websocket.Dial(dctx, wsURL(m), &websocket.DialOptions{HTTPClient: w.cfg.HTTP(m.HostURL), CompressionMode: websocket.CompressionDisabled})
 	cancel()
@@ -199,18 +204,34 @@ func (w *Watcher) session(ctx context.Context, m *Membership) (revoked bool) {
 		if resp != nil && resp.StatusCode == http.StatusUnauthorized {
 			w.cfg.Logf("[Team] token rejected by host (revoked?)")
 		}
+		if ctx.Err() == nil {
+			w.dialFailed(resp)
+		}
 		return false
 	}
 	defer conn.CloseNow()
 	conn.SetReadLimit(readLimit)
+	w.noteOpen()
 	go w.catchUp(ctx, m)
 	for {
 		_, raw, err := conn.Read(ctx)
 		if err != nil {
 			if ctx.Err() != nil {
 				_ = conn.Close(websocket.StatusNormalClosure, "leaving")
+				return false
 			}
-			return websocket.CloseStatus(err) == 4001
+			code := websocket.CloseStatus(err)
+			switch {
+			case code == 4001:
+				w.noteError("Membership revoked")
+			case code == -1:
+				// No close frame: ws may have emitted an error event first,
+				// whose message is its own.
+				w.noteTransient("", false)
+			default:
+				w.noteClosed()
+			}
+			return code == 4001
 		}
 		w.Handle(ctx, raw)
 	}
@@ -344,6 +365,7 @@ func (w *Watcher) catchUp(ctx context.Context, m *Membership) {
 		return
 	}
 	defer res.Body.Close()
+	w.noteStatus(res.StatusCode) // request()'s 401
 	body, err := io.ReadAll(io.LimitReader(res.Body, readLimit))
 	if err != nil || res.StatusCode < 200 || res.StatusCode > 299 {
 		w.cfg.Logf("[Team] mention clue catch-up failed: host returned %d", res.StatusCode)

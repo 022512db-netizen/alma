@@ -144,6 +144,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/tasks"
 	"github.com/yetone/alma/server-go/internal/team"
 	"github.com/yetone/alma/server-go/internal/teamhost"
+	"github.com/yetone/alma/server-go/internal/teammember"
 	"github.com/yetone/alma/server-go/internal/telegram"
 	"github.com/yetone/alma/server-go/internal/telegrambridge"
 	"github.com/yetone/alma/server-go/internal/teamws"
@@ -325,6 +326,8 @@ type Server struct {
 	// ensureActivityServices() in Node (GET /api/activity-recorder/config),
 	// so Node's store exists from then on; later state reads ensure it.
 	activityOwed atomic.Bool
+	// teamWatcher (G226): the member socket G47 holds while Node is idle.
+	teamWatcher atomic.Pointer[teammember.Watcher]
 	// herdrCoreOwned (herdr P1c): Go ran the boot's Herdr Core autostart
 	// (g23_herdrwatch.go), so a woken Node does not run it again.
 	herdrCoreOwned atomic.Bool
@@ -1236,7 +1239,7 @@ func New(cfg Config) *Server {
 		s.RelayOAuth = mobilerelay.NewOAuth(cfg.PublicPort)
 		teamSignIn = func() *jsonx.Object { return s.RelayOAuth.Begin(true) }
 	}
-	team.Register(r, s.teamRead, s.teamWrite, teamSignIn) // G22/G23: idle reads and writes
+	team.RegisterMember(r, s.teamRead, s.teamWrite, teamSignIn, s.teamMemberRelay) // G22/G23: idle reads and writes; G226: a member's
 	if r.Enabled(teamhost.Group) {
 		// B18: the member listener's sockets and the team relay tunnel run
 		// here; Node keeps the team tables and the turn work.

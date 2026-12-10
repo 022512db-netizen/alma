@@ -25565,3 +25565,26 @@ stays Node's. Kill: `ALMA_NODE_IDLE_LEAD=1`.
   zone) wakes Node as before.
 - Kill switch `ALMA_NODE_IDLE_TEAMCLUES=1`. Tests:
   `refs/g225_teamclues_test.go`, `teammember/g225_reader_test.go`.
+
+## G226 — a member's team status and relayed reads, in Go
+
+- Boot traces showed a membership still woke Node at launch: the first
+  `GET /api/team/status` (TeamRead) answered from Go only for "no
+  membership and not hosting". G47's watcher now keeps TeamClient's
+  `state` and `lastError` through the same events client.ts notes them
+  on (connect, open, unexpected-response 401 / other code, close 4001,
+  other close, request()'s 401), so the status of an idle member that
+  hosts nothing answers in Go (`client` and `membership` from the
+  team_membership row). A lastError whose text only Node writes (a ws
+  error event, a refused dial) leaves the read to Node.
+- The member-relayed GETs (channels, messages, search, policy, members)
+  are TeamClient.request from Go (`teammember.Relay`, `team.RegisterMember`):
+  20s timeout and Bearer token, the body read as
+  `res.json().catch(() => ({}))`, a non-ok answer sent as fail() does
+  (`data.error || Host returned N`), a timeout as "Host unreachable —
+  timed out". Any other transport error, a non-string error field, a
+  body that is not UTF-8 or too big, and a 1xx/3xx stay Node's.
+  `drafts` answers `{draft: null}` (a fresh core). Hosting too: Node's.
+- Kill switch `ALMA_NODE_IDLE_TEAMREADS=1`. Tests:
+  `teammember/g226_status_test.go`, `team/g226_member_test.go`,
+  `server/g226_teammember_test.go`.

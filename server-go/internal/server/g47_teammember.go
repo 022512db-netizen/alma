@@ -97,6 +97,7 @@ func (s *Server) teamMemberIdle(ctx context.Context) {
 		Logf:      log.Printf,
 		ReadClues: s.teamClueReader(),
 	})
+	s.teamWatcher.Store(w) // G226: its state answers GET /api/team/status
 	go w.Run(wctx)
 	log.Printf("[GoLazy] team membership: Go holds the host socket until Node wakes")
 }
