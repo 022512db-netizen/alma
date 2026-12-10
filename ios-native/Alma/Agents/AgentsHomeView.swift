@@ -198,6 +198,7 @@ struct AgentsHomeView: View {
     /// on the right.
     private var asSide: Bool { sidePick != nil && workspaceID == nil && sidebarSelection == nil }
     @State private var sideSearchShown = false
+    @State private var searchCollapse = BandCollapse(room: ThreadsView.searchRoom)
     @FocusState private var sideSearchFocused: Bool
     @State private var simulator: SimulatorDevice?
     @State private var editMode = EditMode.inactive
@@ -329,18 +330,14 @@ struct AgentsHomeView: View {
             VStack(spacing: 8) {
                 pageHeader(snapshot, agents)
                 sideSwitch(agents)
-                sideSearch
             }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
             if !headerInPage, sidePick != nil {
-                VStack(spacing: 6) {
-                    sideSwitch(agents)
-                    sideSearch
-                }
-                .padding(.horizontal, Theme.Spacing.gutter)
-                .padding(.top, 2)
-                .padding(.bottom, 6)
+                sideSwitch(agents)
+                    .padding(.horizontal, Theme.Spacing.gutter)
+                    .padding(.top, 2)
+                    .padding(.bottom, 6)
             }
         }
         .simulatorLauncher(pickerShown: $simulatorsShown, device: $simulator)
@@ -663,6 +660,21 @@ struct AgentsHomeView: View {
                 List { rows(online: agents?.herdrOnline ?? true, offlineReason: agents?.herdrOfflineReason, snapshot: snapshot, urgent: urgent, hits: hits) }
                     .listStyle(.grouped)
                     .modifier(PullPast(on: asSide) { sidePulled($0) })
+                    // The search field, at the band's foot over the rows
+                    // (BandCollapse), as over the chats' list.
+                    .onScrollMovement { if !$0, asSide { searchCollapse.settle() } }
+                    .onChange(of: sideSearchInList, initial: true) { _, on in searchCollapse.makeRoom(on) }
+                    .background { if asSide { ListScrollViewFinder { if searchCollapse.scrollView !== $0 { searchCollapse.scrollView = $0 } } } }
+                    .overlay(alignment: .top) {
+                        if sideSearchInList {
+                            SearchFieldSlot(collapse: searchCollapse, fill: Theme.Surface.background) {
+                                sideSearch
+                                    .padding(.horizontal, Theme.Spacing.gutter)
+                                    .padding(.bottom, 6)
+                            }
+                            .transition(.opacity.animation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.2)))
+                        }
+                    }
             }
         }
         .onScrolledPast(trayEnd(urgent: urgent)) { gone in
@@ -1490,18 +1502,18 @@ struct AgentsHomeView: View {
     }
 
     /// The search field over the list, once pulled down to.
-    @ViewBuilder
+    private var sideSearchInList: Bool {
+        asSide && (sideSearchShown || !query.isEmpty || !Self.pullReported)
+    }
+
     private var sideSearch: some View {
-        if asSide, sideSearchShown || !query.isEmpty || !Self.pullReported {
-            SidebarSearchField(query: $query, focused: $sideSearchFocused, identifier: "herdrSearch") {
-                query = ""
-                sideSearchFocused = false
-                withAnimation(Motion.snappy) { sideSearchShown = false }
-            }
-            .onChange(of: sideSearchFocused) { _, focused in
-                if !focused, query.isEmpty { withAnimation(Motion.snappy) { sideSearchShown = false } }
-            }
-            .transition(.opacity.combined(with: .move(edge: .top)))
+        SidebarSearchField(query: $query, focused: $sideSearchFocused, identifier: "herdrSearch") {
+            query = ""
+            sideSearchFocused = false
+            withAnimation(Motion.snappy) { sideSearchShown = false }
+        }
+        .onChange(of: sideSearchFocused) { _, focused in
+            if !focused, query.isEmpty { withAnimation(Motion.snappy) { sideSearchShown = false } }
         }
     }
 
@@ -1512,14 +1524,28 @@ struct AgentsHomeView: View {
     }
 
     /// The list pulled past its top shows the search field; scrolled away
-    /// from it unused, it goes again (as the chats' list, `pulled(to:)`).
+    /// from it unused, it goes up under the band with the rows, then goes
+    /// (as the chats' list, `pulled(to:)`; X: @Alex540545947). `d` is from
+    /// where the rows rest, under the field when it shows.
     private func sidePulled(_ d: CGFloat) {
         guard asSide else { return }
         if !sideSearchShown, d > 36 {
             Haptics.selection()
+            searchCollapse.reset()
+            searchCollapse.makeRoom(true)
             withAnimation(Motion.snappy) { sideSearchShown = true }
-        } else if sideSearchShown, !sideSearchFocused, query.isEmpty, d < -36 {
-            withAnimation(Motion.snappy) { sideSearchShown = false }
+        } else if sideSearchShown, !sideSearchFocused, query.isEmpty {
+            if searchCollapse.follow(d) {
+                searchCollapse.makeRoom(false)
+                var t = Transaction()
+                t.disablesAnimations = true
+                withTransaction(t) {
+                    sideSearchShown = false
+                    searchCollapse.reset()
+                }
+            }
+        } else {
+            searchCollapse.reset()
         }
     }
 

@@ -38,6 +38,8 @@ struct ThreadsView: View {
     /// On a phone the search field waits above the list until the list is
     /// pulled down past its top (Discord: Alex).
     @State private var searchShown = false
+    /// The field going with the rows as they scroll up from it.
+    @State private var searchCollapse = BandCollapse(room: ThreadsView.searchRoom)
     /// Settings is shown by RootView, above this view's per-computer
     /// identity: another computer picked in it leaves Settings open.
     private var showSettings: Bool {
@@ -219,6 +221,12 @@ struct ThreadsView: View {
     /// How far past the list's top a pull shows a phone's search field:
     /// well short of a refresh, which a longer pull still starts.
     private static let searchRevealPull: CGFloat = 36
+    /// The room a phone's search field takes over the list: the field and
+    /// the gap under it.
+    static let searchRoom: CGFloat = 42
+    /// A phone's search field is over the list, and the list keeps room
+    /// for it at its top.
+    private var searchInList: Bool { sidebarLike && (searchShown || searching) }
     @FocusState private var phoneSearchFocused: Bool
 
     /// A phone's search field, over the list once pulled down to.
@@ -472,17 +480,35 @@ struct ThreadsView: View {
 
     private func pulled(to y: CGFloat) {
         guard listTop > 0 else { return }
-        let d = y - listTop
+        // From where the rows rest: under the band, or under the search
+        // field over the list's top.
+        let d = y - listTop - (searchInList ? Self.searchRoom : 0)
         // A phone's search field: pulled down to past the list's top it
-        // shows; scrolled away from unused, it goes again (Discord: Alex).
+        // shows; scrolled away from unused, it goes again (Discord: Alex),
+        // up with the rows, as a system search bar goes (BandCollapse).
+        // It was in the band and went with an animation: the band's foot
+        // slid up under a held finger and every row lurched ahead of it
+        // (X: @Alex540545947, "向上滑动搜索框会消失卡顿").
         if sidebarLike {
             if !searchShown, d > Self.searchRevealPull {
                 Haptics.selection()
+                searchCollapse.reset()
+                searchCollapse.makeRoom(true)
                 withAnimation(Motion.snappy) { searchShown = true }
                 return
             }
-            if searchShown, !phoneSearchFocused, query.isEmpty, d < -Self.searchRevealPull {
-                withAnimation(Motion.snappy) { searchShown = false }
+            if searchShown, !phoneSearchFocused, query.isEmpty {
+                if searchCollapse.follow(d) {
+                    // All the way under the band: it goes, and the list's
+                    // room for it with it, the rows staying where they are.
+                    searchCollapse.makeRoom(false)
+                    withoutAnimation {
+                        searchShown = false
+                        searchCollapse.reset()
+                    }
+                }
+            } else {
+                searchCollapse.reset()
             }
         }
         guard !refreshing else { return }
@@ -493,6 +519,17 @@ struct ThreadsView: View {
             pullArmed = false
             startRefresh()
         }
+    }
+
+    /// The band's fill, and the search field's behind it.
+    private var bandFill: Color {
+        split ? .clear : personalHomeShown ? Theme.Personal.page : Theme.Surface.background
+    }
+
+    private func withoutAnimation(_ change: () -> Void) {
+        var t = Transaction()
+        t.disablesAnimations = true
+        withTransaction(t, change)
     }
 
     private func startRefresh() {
@@ -977,6 +1014,8 @@ struct ThreadsView: View {
                     List { rows }
                 }
             }
+            // Let go with the search field part way under: it settles.
+            .onScrollMovement { if !$0, sidebarLike { searchCollapse.settle() } }
             // Back from a chat by its New Replies dots: the list opens at
             // them, wherever it was left (Discord: Been, "不是回到对话列表的
             // Replies 位置").
@@ -986,11 +1025,24 @@ struct ThreadsView: View {
             }
         }
         .threadsListStyle(grouped: showsGroups, sidebar: split)
+        .onChange(of: searchInList, initial: true) { _, on in searchCollapse.makeRoom(on) }
         // A plain list pads every row up to 44pt and centres it, which
         // gave each title line a different gap above and below; the
         // rows here size themselves.
         .environment(\.defaultMinListRowHeight, 0)
         .scrollContentBackground(.hidden)
+        // A phone's search field, at the band's foot over the rows
+        // (BandCollapse).
+        .overlay(alignment: .top) {
+            if searchInList {
+                SearchFieldSlot(collapse: searchCollapse, fill: bandFill) {
+                    phoneSearchField
+                        .padding(.horizontal, Theme.Spacing.gutter)
+                        .padding(.bottom, 6)
+                }
+                .transition(.opacity.animation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.2)))
+            }
+        }
         // In an iPad's sidebar the system's glass panel is the background.
         .background {
             if !split { (personalHomeShown ? Theme.Personal.page : Theme.Surface.background).ignoresSafeArea() }
@@ -1216,12 +1268,6 @@ struct ThreadsView: View {
                     .padding(.horizontal, Theme.Spacing.gutter)
                     .padding(.top, 2)
                     .padding(.bottom, 6)
-                    if searchShown || searching {
-                        phoneSearchField
-                            .padding(.horizontal, Theme.Spacing.gutter)
-                            .padding(.bottom, 6)
-                            .transition(.opacity.combined(with: .move(edge: .top)))
-                    }
                     if layout == .projects && !app.settings.spaces.isEmpty && !searching && !app.threads.isEmpty {
                         spaceStrip
                             .transition(.opacity)
@@ -1292,8 +1338,7 @@ struct ThreadsView: View {
             // header: it fills the status bar strip too, or the edge
             // effect showed there, scrolled, as a lighter block above it
             // (Discord: Been, "上滑之后…明显的区块分隔").
-            .background(split ? .clear : personalHomeShown ? Theme.Personal.page : Theme.Surface.background,
-                        ignoresSafeAreaEdges: split ? [] : rail ? [.top, .trailing] : headerInPage ? [.top] : [])
+            .background(bandFill, ignoresSafeAreaEdges: split ? [] : rail ? [.top, .trailing] : headerInPage ? [.top] : [])
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { listTop = $0 }
         }
         .sheet(item: Binding(get: { app.pendingShare }, set: { if $0 == nil { app.pendingShare = nil } })) { p in
@@ -1361,7 +1406,7 @@ struct ThreadsView: View {
                 systemImage: !query.isEmpty ? "magnifyingglass" : filteredEmpty ? "line.3.horizontal.decrease.circle" : "bubble.left.and.text.bubble.right",
                 description: Text(!query.isEmpty ? "Try another search." : filteredEmpty ? "Clear or switch the filter to see other chats." : "Start one below.")
             )
-            .pullProbe(!personalOnTop) { pulled(to: $0) }
+            .pullProbe(!personalOnTop, scroll: searchCollapse) { pulled(to: $0) }
             .listRowSeparator(.hidden)
             .listRowBackground(Color.clear)
         } else if layout == .gtd {
@@ -1374,7 +1419,7 @@ struct ThreadsView: View {
             if !pinned.isEmpty {
                 Section {
                     GroupHeader(title: String(localized: "Pinned"), symbol: "star.fill", tint: .orange, count: nil, collapsed: nil)
-                        .pullProbe(!personalOnTop && replies.isEmpty) { pulled(to: $0) }
+                        .pullProbe(!personalOnTop && replies.isEmpty, scroll: searchCollapse) { pulled(to: $0) }
                         .background { ScrollViewFinder { projectsScroll.found($0) } }
                         .listRowInsets(Self.rowInsets)
                         .listRowBackground(Theme.Surface.card)
@@ -1424,7 +1469,7 @@ struct ThreadsView: View {
                             Button { creatingProject = true } label: { Label("New Project…", systemImage: "folder.badge.plus") }
                         }
                     }
-                    .pullProbe(!personalOnTop && replies.isEmpty && pinned.isEmpty && i == 0) { pulled(to: $0) }
+                    .pullProbe(!personalOnTop && replies.isEmpty && pinned.isEmpty && i == 0, scroll: searchCollapse) { pulled(to: $0) }
                     .background { ScrollViewFinder { projectsScroll.found($0) } }
                     .listRowInsets(Self.rowInsets)
                     .listRowBackground(Theme.Surface.card)
@@ -1493,7 +1538,7 @@ struct ThreadsView: View {
                         Label(allFolded ? "Expand All" : "Collapse All", systemImage: allFolded ? "chevron.down" : "chevron.up")
                     }
                 }
-                .pullProbe(firstProbe && i == 0) { pulled(to: $0) }
+                .pullProbe(firstProbe && i == 0, scroll: searchCollapse) { pulled(to: $0) }
                 .listRowInsets(Self.rowInsets)
                 .listRowBackground(Theme.Surface.card)
                 if !isCollapsed {
@@ -1592,7 +1637,7 @@ struct ThreadsView: View {
             Section {
                 GroupHeader(title: String(localized: "New Replies"), symbol: "bubble.left.and.text.bubble.right.fill", tint: Theme.accent, count: shown.count, collapsed: nil)
                     .id(Self.repliesAnchor)
-                    .pullProbe(!personalOnTop) { pulled(to: $0) }
+                    .pullProbe(!personalOnTop, scroll: searchCollapse) { pulled(to: $0) }
                     .listRowInsets(Self.rowInsets)
                     .listRowBackground(Theme.Surface.card)
                 ForEach(shown) { t in row(t, showProject: true, inCard: true, unread: true) }
@@ -1603,7 +1648,7 @@ struct ThreadsView: View {
                 .foregroundStyle(Theme.Text.secondary)
                 .padding(.top, 4)
                 .id(Self.repliesAnchor)
-                .pullProbe(!personalOnTop) { pulled(to: $0) }
+                .pullProbe(!personalOnTop, scroll: searchCollapse) { pulled(to: $0) }
                 .listRowInsets(pageChatInsets)
                 .listRowSeparator(.hidden)
                 .listRowBackground(Color.clear)
@@ -1635,6 +1680,7 @@ struct ThreadsView: View {
             if inAgents { path = [] }
             searchFocus &+= 1
             if sidebarLike {
+                searchCollapse.reset()
                 withAnimation(Motion.snappy) { searchShown = true }
                 phoneSearchFocused = true
             }
@@ -1754,7 +1800,7 @@ extension ThreadsView {
                              thread: id.flatMap { id in app.threads.first { $0.id == id } },
                              picked: path.first == PersonalRoute.home,
                              inCards: showsGroups)
-                .pullProbe(true) { pulled(to: $0) }
+                .pullProbe(true, scroll: searchCollapse) { pulled(to: $0) }
         }
         .accessibilityLabel("Alma, your conversation")
         .listRowInsets(showsGroups ? EdgeInsets() : EdgeInsets(top: 6, leading: side, bottom: 12, trailing: side))
@@ -1821,7 +1867,7 @@ extension ThreadsView {
     fileprivate func row(_ t: ChatThread, showProject: Bool, probe: Bool = false, inCard: Bool = false, laterUntil: Date? = nil, unread: Bool = false) -> some View {
         rowLink(t.id) {
             ThreadRow(thread: t, project: showProject ? app.workspace(for: t)?.displayName : nil, favoritePending: app.pendingFavorites[t.id], laterUntil: laterUntil, unread: unread, hasDraft: ComposerDrafts.hasDraft(t.id, mac: app.pairing?.id))
-                .pullProbe(probe && !personalOnTop) { pulled(to: $0) }
+                .pullProbe(probe && !personalOnTop, scroll: searchCollapse) { pulled(to: $0) }
         }
         .listRowInsets(inCard ? Self.cardChatInsets : pageChatInsets)
         // The page's first row meets the chrome above it with whitespace,
@@ -2110,8 +2156,11 @@ private extension View {
     /// the first row probes; the rest resolve to a constant. Global
     /// coordinates, because the chrome above the list is measured in the
     /// same space and a named space does not reach into a safe-area inset.
-    func pullProbe(_ enabled: Bool, _ report: @escaping (CGFloat) -> Void) -> some View {
+    func pullProbe(_ enabled: Bool, scroll: BandCollapse, _ report: @escaping (CGFloat) -> Void) -> some View {
         onGeometryChange(for: CGFloat.self) { enabled ? $0.frame(in: .global).minY : 0 } action: { if enabled { report($0) } }
+            // The list's scroll view, for the search field's room at its
+            // top (BandCollapse).
+            .background { if enabled { ScrollViewFinder { if scroll.scrollView !== $0 { scroll.scrollView = $0 } } } }
     }
 
     /// Recents is one plain list on the page; Projects is a stack of
