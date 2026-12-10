@@ -17,12 +17,13 @@ final class ScreenRailUITests: XCTestCase {
             .write(to: URL(fileURLWithPath: dir).appendingPathComponent("rail-\(name).png"))
     }
 
-    private func launch(side: Int?, manyApps: Bool = false, lightBg: Bool = false, trackpad: Bool = true) -> XCUIApplication {
+    private func launch(side: Int?, duo: Bool = false, manyApps: Bool = false, lightBg: Bool = false, trackpad: Bool = true) -> XCUIApplication {
         XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication()
         var env = ["ALMA_DEV_NO_SAFE_MODE": "1", "ALMA_DEV_SCREEN_FULL": "1", "ALMA_DEV_SCREEN_WINDOWS": "window",
                    "ALMA_DEV_SCREEN_PHONE_DISPLAY": "1", "ALMA_DEV_SCREEN_MOUSE": trackpad ? "cursor" : "touch"]
         if let side { env["ALMA_DEV_SCREEN_SIDE_BAR"] = "\(side)" }
+        if duo { env["ALMA_DEV_DUO"] = "1" }
         if manyApps { env["ALMA_DEV_SCREEN_MANY_APPS"] = "1" }
         if lightBg {
             env["ALMA_DEV_SCREEN_LIGHT_BG"] = "1"
@@ -184,6 +185,24 @@ final class ScreenRailUITests: XCTestCase {
         let stage = app.otherElements["screen.stage"].firstMatch.frame
         XCTAssertGreaterThanOrEqual(close.frame.minX, stage.maxX - 0.5, "the close \(close.frame) is not in the column right of \(stage)")
         save("close")
+        close.tap()
+        XCTAssertTrue(app.staticTexts["screen.left"].firstMatch.waitForExistence(timeout: 5), "the close left the page up")
+        app.terminate()
+    }
+
+    /// A Duo opened out upright keeps no status column, and had no rail:
+    /// no way off the page, no keys (photo, 2026-12-10 20:52). The rail
+    /// gets a column of its own there, and the picture keeps clear of it.
+    func testTheOpenDuoUprightHasItsOwnColumn() {
+        let app = launch(side: nil, duo: true)
+        let close = app.buttons["screen.rail.close"].firstMatch
+        XCTAssertTrue(close.waitForExistence(timeout: 10), "no rail on the Duo opened out")
+        XCTAssertTrue(close.isHittable, "the rail's close is out of reach")
+        let stage = app.otherElements["screen.stage"].firstMatch.frame
+        XCTAssertGreaterThanOrEqual(close.frame.minX, stage.maxX - 0.5, "the close \(close.frame) is over the picture \(stage)")
+        XCTAssertLessThanOrEqual(close.frame.maxX, app.windows.firstMatch.frame.maxX, "the rail runs off the screen")
+        XCTAssertFalse(app.buttons["screen.floatingClose"].firstMatch.exists, "a corner close beside the rail's")
+        save("duo-open")
         close.tap()
         XCTAssertTrue(app.staticTexts["screen.left"].firstMatch.waitForExistence(timeout: 5), "the close left the page up")
         app.terminate()

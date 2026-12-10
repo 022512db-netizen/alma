@@ -15,6 +15,8 @@ enum ScreenRailMetrics {
     nonisolated static let width: CGFloat = 50
     nonisolated static let button: CGFloat = 46
     nonisolated static let gap: CGFloat = 12
+    /// The rail's own column where the system keeps none (a Duo opened out).
+    nonisolated static let ownColumn: CGFloat = 66
 }
 
 /// The rail down the right column. The page hands in what is its own (the

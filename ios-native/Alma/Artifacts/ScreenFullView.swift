@@ -98,8 +98,16 @@ struct ScreenFullView: View {
     /// a column down the right edge, and the controls go down it under the
     /// status, Yosei's way (ScreenRail). Upright only: sideways a phone's
     /// camera makes a column of its own, too narrow a room for them.
-    private var railed: Bool {
-        flat && live.hasPicture && !landscape && housing.right >= ScreenRailMetrics.minColumn
+    private var railed: Bool { live.hasPicture && railColumn > 0 }
+    /// The rail's column down the right edge: a folded Duo's status
+    /// column, or on a Duo opened out, where the system keeps none, one of
+    /// the rail's own that the picture keeps clear of. Opened out upright
+    /// there was no rail, so no way to leave the page or reach its keys
+    /// (photo, 2026-12-10 20:52).
+    private var railColumn: CGFloat {
+        guard flat, !landscape else { return 0 }
+        if housing.right >= ScreenRailMetrics.minColumn { return housing.right }
+        return OrientationLock.isDuo ? ScreenRailMetrics.ownColumn : 0
     }
     /// The system's status column down a folded Duo's right edge, which
     /// stays there with the phone's keyboard up and the rail stood aside:
@@ -277,7 +285,7 @@ struct ScreenFullView: View {
             if railed, !live.keyboardShown {
                 ScreenRail(live: live, keysUp: showsKeys, onKeyboard: railKeyboard, onClose: close) { moreMenu(rail: true) }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-                    .padding(.trailing, max(0, (housing.right - ScreenRailMetrics.width) / 2))
+                    .padding(.trailing, max(0, (railColumn - ScreenRailMetrics.width) / 2))
                     // Its room: the apps' column scrolls in it, never runs
                     // off the top of the screen.
                     .padding(.top, housing.top + 18)
@@ -1246,8 +1254,9 @@ struct ScreenFullView: View {
                 // 2026-12-07 04:55). Sideways the housing has no top.
                 let top: CGFloat = OrientationLock.isDuo ? 0 : max(0, housing.top - frame.minY)
                 let window = Self.keyWindow
+                let right = railed ? railColumn : housing.right
                 let sides = (max(0, housing.left - frame.minX),
-                             max(0, frame.maxX - ((window?.bounds.width ?? frame.maxX) - housing.right)))
+                             max(0, frame.maxX - ((window?.bounds.width ?? frame.maxX) - right)))
                 // On the rail's screen the picture (and the pad under it)
                 // keeps clear of the rail's column.
                 let page = railed ? CGSize(width: max(1, g.size.width - sides.1), height: g.size.height) : g.size
