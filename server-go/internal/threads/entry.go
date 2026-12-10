@@ -113,6 +113,13 @@ func idleSource(raw json.RawMessage) string {
 // ALMA_NODE_GEN_SOURCED_ENTRY=1: only the idle driver enters one).
 func sourcedEntryInGo() bool { return os.Getenv("ALMA_NODE_GEN_SOURCED_ENTRY") != "1" }
 
+// editEntryInGo (G217): with Node up, Go's entry writes an edit's user row
+// too (user_save already replaces the slot in one transaction: P0 rule 9);
+// Node's prepare takes the entered row as for a plain send. A retry, a
+// regenerate or a follow-up saves no row and stays Node's.
+// Kill switch ALMA_NODE_GEN_EDIT_ENTRY=1.
+func editEntryInGo() bool { return os.Getenv("ALMA_NODE_GEN_EDIT_ENTRY") != "1" }
+
 // IdleSource is idleSource for the server's idle builder.
 func IdleSource(raw json.RawMessage) string { return idleSource(raw) }
 
@@ -157,8 +164,13 @@ func entryFallback(msg []byte, in entryInputs) string {
 	}
 	d := f.Data
 	branch := ""
-	if in.branches {
+	switch {
+	case in.branches:
 		branch = sendBranch(d.UserMessage, d.RetryOfMessageID, d.ReplaceMessageID, d.Regenerate)
+	case editEntryInGo():
+		if b := sendBranch(d.UserMessage, d.RetryOfMessageID, d.ReplaceMessageID, d.Regenerate); b == "edit" {
+			branch = b // G217: the one branch Node up takes besides a plain send
+		}
 	}
 	// G27 slice 3: a follow-up only as the steering follow-up Go starts.
 	noUserOK := branch == "retry" || branch == "regenerate" || branch == "followup" && idleSource(d.Source) == "steering-followup"
@@ -171,7 +183,7 @@ func entryFallback(msg []byte, in entryInputs) string {
 		return "decision " + in.decision
 	case !truthy(d.UserMessage) && !noUserOK:
 		return "no user message"
-	case truthy(d.Source) && !((in.branches && (branch == "plain" || branch == "followup") || !in.branches && sourcedEntryInGo()) && idleSource(d.Source) != ""):
+	case truthy(d.Source) && !((in.branches && (branch == "plain" || branch == "followup") || !in.branches && branch == "" && sourcedEntryInGo()) && idleSource(d.Source) != ""):
 		// G27: the idle driver enters a plain send of an automated source
 		// whose prepare it builds (idleSources). G213: with Node up, Go's
 		// entry writes such a send's user row too (a retry or a send with

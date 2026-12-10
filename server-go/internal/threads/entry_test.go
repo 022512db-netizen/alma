@@ -35,7 +35,10 @@ func TestEntryFallback(t *testing.T) {
 		{"auto tools", send + `,"tools":["__auto__"]}}`, nil, ""},
 		{"stop", `{"type":"stop_generation","data":{"threadId":"t"}}`, nil, "not a generate_response"},
 		{"retry", send + `,"retryOfMessageId":"a1"}}`, nil, "retry fold"},
-		{"edit", send + `,"replaceMessageId":"u0"}}`, nil, "retry fold"},
+		{"edit", send + `,"replaceMessageId":"u0"}}`, nil, ""}, // G217
+		{"edit with a retry", send + `,"replaceMessageId":"u0","retryOfMessageId":"a1"}}`, nil, "retry fold"},
+		{"edit, id not a string", send + `,"replaceMessageId":5}}`, nil, "retry fold"},
+		{"cron edit", send + `,"source":"cron","replaceMessageId":"u0"}}`, nil, "source"},
 		{"regenerate", send + `,"regenerate":true}}`, nil, "retry fold"},
 		{"fold", send + `}}`, func(i entryInputs) entryInputs { i.decision = genreg.DecisionFold; return i }, "steer"},
 		{"resume", `{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":null}}`, nil, "no user message"},
@@ -86,6 +89,10 @@ func TestEntryFallback(t *testing.T) {
 	t.Setenv("ALMA_NODE_GEN_SOURCED_ENTRY", "1")
 	if got := entryFallback([]byte(send+`,"source":"cron"}}`), base); got != "source" {
 		t.Errorf("kill switch: %q", got)
+	}
+	t.Setenv("ALMA_NODE_GEN_EDIT_ENTRY", "1")
+	if got := entryFallback([]byte(send+`,"replaceMessageId":"u0"}}`), base); got != "retry fold" {
+		t.Errorf("edit kill switch: %q", got)
 	}
 }
 

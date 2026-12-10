@@ -111,7 +111,7 @@ func (e *enteredSends) note(threadID string, frame []byte, entered bool) {
 		zone = md.Val("sentAtTimeZone") // the guide's sourceZone (group 4)
 	}
 	now := time.Now()
-	// G26: a branch send (only the idle driver enters one).
+	// G26: a branch send (the idle driver's; G217: an edit with Node up).
 	retryOf, _ := raw(f.Data.RetryOf).(string)
 	replace, _ := raw(f.Data.Replace).(string)
 	// G27 slice 5: a thread send's context (a non-string one stays in

@@ -25410,3 +25410,22 @@ the compaction read dynamic-tool parts as Node's do: the decide fixture gained
 two MCP image scenarios (heuristic and measured), Go's answers equal to Node's.
 `composePresend` now takes an MCP replay under the same flag as G215
 (`ALMA_GO_TURN_PRESEND_READ`); `ALMA_NODE_TURN_PRESEND_READ=1` turns both off.
+
+## G217 — an edit entered in Go with Node up
+
+With Node up, Go's entry (4.3 steps 1–2) read only a plain send; an edit
+(a user message replacing `replaceMessageId`'s slot) stayed "retry fold",
+so its user row was S4a's user_save asked by Node and GoDrive had no
+entered send ("not a send Go entered"). The idle driver already enters
+edits (G26): `entryUserSave` carries `replaceMessageId`, and Go's user_save
+truncates the path, inserts the replacement and appends it to activePath in
+one transaction (P0 rule 9). Node's prepare takes an entered row whatever
+the branch (`goUserSave` → `goEntered.saved`), skipping its own insert.
+
+- `entryFallback` now reads the send branch with Node up too and takes
+  `edit` besides a plain send; a retry, a regenerate, a follow-up, an edit
+  with a retry or a non-string id stay Node's ("retry fold"), and a sourced
+  edit stays "source".
+- `enteredSends.note` already records `Replace` for the body sections.
+- Kill switch `ALMA_NODE_GEN_EDIT_ENTRY=1`.
+- Tests: `threads/entry_test.go` (TestEntryFallback).
