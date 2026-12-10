@@ -1489,6 +1489,10 @@ func (m *migrator) createTables() {
 	m.try(func() {
 		m.must(`ALTER TABLE providers ADD COLUMN key_routes TEXT`)
 	})
+	// Migration: an ACP agent's own environment variables (acpUserEnv in electron/acp-launch.ts)
+	m.try(func() {
+		m.must(`ALTER TABLE providers ADD COLUMN acp_env TEXT`)
+	})
 	// Migration: Add install_url column to plugins table for update checks
 	m.try(func() {
 		m.must(`ALTER TABLE plugins ADD COLUMN install_url TEXT`)

@@ -711,6 +711,7 @@ func (a *App) provACPFields(c *ui.Context, p *theme.Palette, st *provState, prov
 		apiProvider(provOpenAICompat, "settings.providersUi.noneUseBuiltinAuth", "settings.providersUi.usesProviderKeyCodex",
 			"settings.providersUi.usesBuiltinCodexAuth", "settings.providersUi.noCompatibleProvidersOpenai")
 	}
+	a.provAcpEnvSection(c, p, st, prov) // settings_providers_acpenv.go
 	if len(st.mcp) > 0 {
 		provPickField(c, p, "mcp", provT("settings.providersUi.mcpServers"), func() {
 			ui.Scroll(c.Key("mcp-list")).MaxHeight(130).Radius(swCardRadius).Border(1, p.Border).Children(func() {

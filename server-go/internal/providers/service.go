@@ -142,7 +142,7 @@ var typeAliases = map[string]string{"gemini": "google", "google-gemini": "google
 
 // createExtraKeys are the fields createProvider applies after the insert,
 // in its order.
-var createExtraKeys = []string{"enabled", "models", "acpCommand", "acpArgs", "acpAuthMethodId", "acpMcpServerIds", "apiFormat", "isResponseAPI", "useMaxCompletionTokens", "customHeaders", "imageGenerationMode", "icon"}
+var createExtraKeys = []string{"enabled", "models", "acpCommand", "acpArgs", "acpEnv", "acpAuthMethodId", "acpMcpServerIds", "apiFormat", "isResponseAPI", "useMaxCompletionTokens", "customHeaders", "imageGenerationMode", "icon"}
 
 // stringOrFalsy returns v as a string when it is one, "" when it is falsy;
 // ok=false for a truthy non-string (Node would bind or call it oddly).

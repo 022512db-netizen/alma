@@ -46,6 +46,7 @@ var columns = []column{
 	{"apiFormat", "api_format", kText, false},
 	{"acpCommand", "acp_command", kText, false},
 	{"acpArgs", "acp_args", kJSON, false},
+	{"acpEnv", "acp_env", kJSON, false},
 	{"acpMcpServerIds", "acp_mcp_server_ids", kJSON, false},
 	{"acpAuthMethodId", "acp_auth_method_id", kText, false},
 	{"acpApiProviderId", "acp_api_provider_id", kText, false},

@@ -3636,6 +3636,8 @@
             "customHeadersHint": "随每个请求发送的可选 HTTP header（须为有效 JSON 格式）。",
             "keyRoutes": "按模型使用的 API Key",
             "keyRoutesHint": "这里列出的模型使用各自的 Key，其余模型用上面的 API Key。可用 * 通配，例如 claude-*。",
+            "acpEnv": "环境变量",
+            "acpEnvHint": "每行一个，NAME=value。智能体启动时带上这些变量，会覆盖 Alma 自己设的同名变量：例如 CLAUDE_CONFIG_DIR，或用 CLAUDE_CODE_EXECUTABLE 指向包装过的 claude。",
             "keyRouteModels": "gpt-4o, claude-*",
             "keyRouteSaved": "已保存的 Key",
             "addKeyRoute": "添加 Key",

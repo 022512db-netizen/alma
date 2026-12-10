@@ -3637,6 +3637,8 @@
             "customHeadersHint": "Optional HTTP headers to send with each request (must be valid JSON format).",
             "keyRoutes": "Per-model API keys",
             "keyRoutesHint": "Models listed here use their own key; every other model uses the API key above. Use * as a wildcard, e.g. claude-*.",
+            "acpEnv": "Environment variables",
+            "acpEnvHint": "One per line, NAME=value. The agent starts with them, over Alma's own: e.g. CLAUDE_CONFIG_DIR, or CLAUDE_CODE_EXECUTABLE for a wrapped claude.",
             "keyRouteModels": "gpt-4o, claude-*",
             "keyRouteSaved": "Saved key",
             "addKeyRoute": "Add key",

@@ -568,6 +568,28 @@ export function augmentedAcpPath(): { key: string; value: string } {
  * @param resolvedCommand the resolved launch command (used to detect `npx`)
  * @param apiProviderEnv  external API-provider env vars (may contain undefined values)
  */
+/**
+ * The environment variables set on the provider itself (Settings → Providers →
+ * the agent → Environment variables): CLAUDE_CONFIG_DIR, CLAUDE_CODE_EXECUTABLE,
+ * a wrapper's own switches and the like, without a wrapper script (Discord:
+ * Kotori0629). They go on top of what Alma sets, so the user's value wins.
+ * Anything that is not a NAME → string pair is left out.
+ */
+export function acpUserEnv(env: unknown): Record<string, string> | undefined {
+    if (!env || typeof env !== 'object' || Array.isArray(env)) return undefined;
+    const out: Record<string, string> = {};
+    for (const [k, v] of Object.entries(env as Record<string, unknown>)) {
+        if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(k) && typeof v === 'string') out[k] = v;
+    }
+    return Object.keys(out).length ? out : undefined;
+}
+
+/** {@link acpUserEnv} laid over an env Alma built (auth, linked provider). */
+export function withAcpUserEnv<T extends Record<string, string | undefined>>(env: T | undefined, userEnv: unknown): T | undefined {
+    const user = acpUserEnv(userEnv);
+    return user ? ({ ...(env ?? {}), ...user } as T) : env;
+}
+
 export function buildAcpEnv(resolvedCommand: string, apiProviderEnv?: Record<string, string | undefined>, resolvedArgs: string[] = []): Record<string, string> {
     const overrides: Record<string, string> = {};
 

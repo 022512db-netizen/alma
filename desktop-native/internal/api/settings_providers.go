@@ -33,6 +33,7 @@ type ProvConfig struct {
 	Enabled                bool              `json:"enabled"`
 	AcpCommand             string            `json:"acpCommand,omitempty"`
 	AcpArgs                []string          `json:"acpArgs,omitempty"`
+	AcpEnv                 map[string]string `json:"acpEnv,omitempty"`
 	AcpMcpServerIDs        []string          `json:"acpMcpServerIds,omitempty"`
 	AcpAuthMethodID        string            `json:"acpAuthMethodId,omitempty"`
 	AcpAPIProviderID       string            `json:"acpApiProviderId,omitempty"`

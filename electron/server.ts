@@ -321,7 +321,7 @@ import { acpMappedModelIds, resolveAcpProxyModel } from './acp-proxy-model';
 import { acpReplayBudgetBytes, acpReplayBudgetTokens, boundAcpReplayMessages } from './acp-replay-budget';
 import type { LanguageModelV3 } from '@ai-sdk/provider';
 import { acpSummaryLanguageModelV3 } from './acp-summary-model';
-import { resolveAcpLaunch, buildAcpEnv, getAcpInstallHint, acpInitTimeoutMs, purgeAcpNpxCache, codexAcpAuthMethodId, isAgyCommand, acpAgentKeyEnv, acpAuthMethodFor } from './acp-launch';
+import { resolveAcpLaunch, buildAcpEnv, getAcpInstallHint, acpInitTimeoutMs, purgeAcpNpxCache, codexAcpAuthMethodId, isAgyCommand, acpAgentKeyEnv, acpAuthMethodFor, withAcpUserEnv } from './acp-launch';
 import { AcpAgentSpawnError, acpErrorMessage, acpStartupFailureText, acpStreamError, watchAcpAgentExit } from './acp-startup-error';
 import { claudeCodeExecutableOverrides } from './acp-claude-executable';
 import { disposeAcpProvider } from './acp-dispose';
@@ -11057,6 +11057,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 models,
                 acpCommand,
                 acpArgs,
+                acpEnv,
                 acpAuthMethodId,
                 acpMcpServerIds,
                 apiFormat,
@@ -11098,6 +11099,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             if (models !== undefined) additionalUpdates.models = models;
             if (acpCommand !== undefined) additionalUpdates.acpCommand = acpCommand;
             if (acpArgs !== undefined) additionalUpdates.acpArgs = acpArgs;
+            if (acpEnv !== undefined) additionalUpdates.acpEnv = acpEnv;
             if (acpAuthMethodId !== undefined) additionalUpdates.acpAuthMethodId = acpAuthMethodId;
             if (acpMcpServerIds !== undefined) additionalUpdates.acpMcpServerIds = acpMcpServerIds;
             if (apiFormat !== undefined) additionalUpdates.apiFormat = apiFormat;
@@ -11284,7 +11286,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                         resolvedSpawn.command,
                         resolvedSpawn.args
                     );
-                    const testApiEnv = (acpOptions as unknown as Record<string, unknown>).env as Record<string, string | undefined> | undefined;
+                    const testApiEnv = withAcpUserEnv((acpOptions as unknown as Record<string, unknown>).env as Record<string, string | undefined> | undefined, provider.acpEnv);
                     (acpOptions as unknown as Record<string, unknown>).env = {
                         ...buildAcpEnv(resolvedSpawn.command, testApiEnv, resolvedSpawn.args),
                         ...(await claudeCodeExecutableOverrides(resolvedSpawn.command, resolvedSpawn.args, { env: testApiEnv })),
@@ -11768,6 +11770,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                     cwd: workspacePath || process.cwd(),
                     mcpServers,
                     authMethodId: shouldSkipAuth ? undefined : acpAuthMethodFor(acpCommand, provider.acpAuthMethodId),
+                    // The turn's env, so this reuses the thread's agent instead of restarting it.
+                    apiProviderEnv: withAcpUserEnv(acpAgentKeyEnv(acpCommand, provider.apiKey), provider.acpEnv),
                 };
             };
 
@@ -13013,7 +13017,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                         );
                         // Augment env with PATH / isolated npm cache (for the npx fallback)
                         // on top of any auth env set above.
-                        const discoverApiEnv = (acpDiscoverOptions as unknown as Record<string, unknown>).env as Record<string, string | undefined> | undefined;
+                        const discoverApiEnv = withAcpUserEnv((acpDiscoverOptions as unknown as Record<string, unknown>).env as Record<string, string | undefined> | undefined, provider.acpEnv);
                         (acpDiscoverOptions as unknown as Record<string, unknown>).env = {
                             ...buildAcpEnv(resolvedSpawn.command, discoverApiEnv, resolvedSpawn.args),
                             ...(await claudeCodeExecutableOverrides(resolvedSpawn.command, resolvedSpawn.args, { env: discoverApiEnv })),
@@ -13626,6 +13630,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         }
         // An agent's own key, pasted on the provider (Command Code).
         apiProviderEnv ??= acpAgentKeyEnv(provider.acpCommand, provider.apiKey);
+        // The provider's own environment variables, over all of the above.
+        apiProviderEnv = withAcpUserEnv(apiProviderEnv, provider.acpEnv);
 
         // Determine the actual target model for the linked provider
         // For Claude Code ACP with OpenAI-compatible providers, use model mapping

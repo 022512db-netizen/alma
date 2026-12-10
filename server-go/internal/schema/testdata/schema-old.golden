@@ -246,7 +246,7 @@ table|prompt_app_executions|prompt_app_executions|CREATE TABLE prompt_app_execut
 table|prompt_apps|prompt_apps|CREATE TABLE prompt_apps ( id TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT, icon TEXT, prompt_template TEXT NOT NULL, placeholders TEXT NOT NULL DEFAULT '[]', model TEXT, enabled INTEGER NOT NULL DEFAULT 1, shortcut TEXT, sort_order INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL , tools TEXT, reasoning_effort TEXT, expects_image_result INTEGER NOT NULL DEFAULT 0, is_incognito INTEGER NOT NULL DEFAULT 0, window_width INTEGER, window_height INTEGER, font_size INTEGER)
 table|prompts|prompts|CREATE TABLE prompts ( id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, content TEXT NOT NULL, sort_order INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL )
 table|provider_models_cache|provider_models_cache|CREATE TABLE provider_models_cache ( id TEXT PRIMARY KEY, provider_id TEXT NOT NULL, models TEXT NOT NULL, fetched_at TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL )
-table|providers|providers|CREATE TABLE providers ( id TEXT PRIMARY KEY, name TEXT NOT NULL, type TEXT NOT NULL, api_key TEXT NOT NULL, models TEXT NOT NULL, base_url TEXT, api_version TEXT, enabled BOOLEAN NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL , is_response_api INTEGER DEFAULT 0, acp_command TEXT, acp_args TEXT, acp_mcp_server_ids TEXT, acp_auth_method_id TEXT, acp_api_provider_id TEXT, acp_model_mapping TEXT, use_max_completion_tokens INTEGER DEFAULT 0, copilot_account_id TEXT, icon TEXT, key_routes TEXT, image_generation_mode TEXT DEFAULT 'sync', available_models TEXT NOT NULL DEFAULT '[]', api_format TEXT, custom_headers TEXT)
+table|providers|providers|CREATE TABLE providers ( id TEXT PRIMARY KEY, name TEXT NOT NULL, type TEXT NOT NULL, api_key TEXT NOT NULL, models TEXT NOT NULL, base_url TEXT, api_version TEXT, enabled BOOLEAN NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL , is_response_api INTEGER DEFAULT 0, acp_command TEXT, acp_args TEXT, acp_mcp_server_ids TEXT, acp_auth_method_id TEXT, acp_api_provider_id TEXT, acp_model_mapping TEXT, use_max_completion_tokens INTEGER DEFAULT 0, copilot_account_id TEXT, icon TEXT, key_routes TEXT, acp_env TEXT, image_generation_mode TEXT DEFAULT 'sync', available_models TEXT NOT NULL DEFAULT '[]', api_format TEXT, custom_headers TEXT)
 table|reference_links|reference_links|CREATE TABLE reference_links ( id INTEGER PRIMARY KEY AUTOINCREMENT, from_uri TEXT NOT NULL, to_uri TEXT NOT NULL, to_kind TEXT NOT NULL, label TEXT, thread_id TEXT, message_id TEXT, slot_id TEXT, role TEXT, source TEXT NOT NULL DEFAULT 'message', created_at TEXT NOT NULL )
 table|reference_snippets|reference_snippets|CREATE TABLE reference_snippets ( id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, message_id TEXT, slot_id TEXT, text TEXT NOT NULL, text_hash TEXT NOT NULL, title TEXT, created_at TEXT NOT NULL )
 table|remote_hosts|remote_hosts|CREATE TABLE remote_hosts ( id TEXT PRIMARY KEY, name TEXT NOT NULL, ssh_target TEXT NOT NULL, port INTEGER, identity_file TEXT, source TEXT NOT NULL DEFAULT 'manual', created_at TEXT NOT NULL, updated_at TEXT NOT NULL )
@@ -909,10 +909,11 @@ table_info providers
   18 copilot_account_id TEXT notnull=0 dflt=NULL pk=0
   19 icon TEXT notnull=0 dflt=NULL pk=0
   20 key_routes TEXT notnull=0 dflt=NULL pk=0
-  21 image_generation_mode TEXT notnull=0 dflt='sync' pk=0
-  22 available_models TEXT notnull=1 dflt='[]' pk=0
-  23 api_format TEXT notnull=0 dflt=NULL pk=0
-  24 custom_headers TEXT notnull=0 dflt=NULL pk=0
+  21 acp_env TEXT notnull=0 dflt=NULL pk=0
+  22 image_generation_mode TEXT notnull=0 dflt='sync' pk=0
+  23 available_models TEXT notnull=1 dflt='[]' pk=0
+  24 api_format TEXT notnull=0 dflt=NULL pk=0
+  25 custom_headers TEXT notnull=0 dflt=NULL pk=0
 table_info reference_links
   0 id INTEGER notnull=0 dflt=NULL pk=1
   1 from_uri TEXT notnull=1 dflt=NULL pk=0

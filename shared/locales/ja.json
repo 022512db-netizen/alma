@@ -3589,6 +3589,8 @@
             "customHeadersHint": "各リクエストに付与する任意の HTTP ヘッダー（有効な JSON 形式）。",
             "keyRoutes": "モデルごとの API キー",
             "keyRoutesHint": "ここに挙げたモデルはそれぞれのキーを使い、ほかのモデルは上の API キーを使います。* でワイルドカード（例: claude-*）。",
+            "acpEnv": "環境変数",
+            "acpEnvHint": "1 行に 1 つ、NAME=value。エージェントはこれらを付けて起動し、Alma が設定する同名の変数より優先されます。例: CLAUDE_CONFIG_DIR、ラップした claude を使うなら CLAUDE_CODE_EXECUTABLE。",
             "keyRouteModels": "gpt-4o, claude-*",
             "keyRouteSaved": "保存済みのキー",
             "addKeyRoute": "キーを追加",
