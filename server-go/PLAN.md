@@ -26143,3 +26143,15 @@ gives U+FFFD) is Node's now: loneSurrogateEscape scans the text, skipping
 escaped backslashes. Every surrogateCols caller (GET, the compaction and
 item-id writes, reactions, failed attempts, after-turn) gains it. Kill
 switch ALMA_NODE_SURROGATE_PAIRS=1: any surrogate escape is Node's.
+
+## G260 — a conversation snapshot holding a credential is written in Go
+
+A cron main-session run and a herdr follow-up hand their run the
+conversation as a snapshot file, its credentials masked by redactSecrets.
+Go left any text that might hold one (MayHoldSecret) to Node, because the
+masks name secret references only Node's store held. Since G256 Go issues
+those references and Node adopts them, so ConversationTranscript masks in Go
+through turns.RedactSecretText (redactSecrets itself: not gated on
+containsSecret, so a bearer value is masked as Node masks it). Still Node's:
+a long s or Kelvin sign Go folds otherwise, an astral char inside a keyed or
+bearer value, and anything with a secret under ALMA_NODE_SECRET_REDACT=1.

@@ -28,8 +28,8 @@ func TestConversationTranscript(t *testing.T) {
 	if !ok || got != want {
 		t.Fatalf("got %q %v\nwant %q", got, ok, want)
 	}
-	if _, ok := ConversationTranscript(parse(t, `[{"message":{"role":"user","parts":[{"type":"text","text":"my api_key: abc"}]}}]`).([]any)); ok {
-		t.Fatal("a keyed secret is Node's to mask")
+	if got, ok := ConversationTranscript(parse(t, `[{"message":{"role":"user","parts":[{"type":"text","text":"my api_key: abc"}]}}]`).([]any)); !ok || got != "## user\n\nmy api_key: abc" {
+		t.Fatalf("a keyed value that is no credential stays: %q %v", got, ok)
 	}
 	if _, ok := ConversationTranscript(parse(t, `[null]`).([]any)); ok {
 		t.Fatal("a null row throws in Node")
@@ -42,26 +42,6 @@ func TestConversationTranscript(t *testing.T) {
 	got, _ = ConversationTranscript(many)
 	if n := strings.Count(got, "## user"); n != 400 || !strings.HasPrefix(got, "## user\n\nmf") {
 		t.Fatalf("%d blocks, starts %q", n, got[:12])
-	}
-}
-
-func TestMayHoldSecret(t *testing.T) {
-	for s, want := range map[string]bool{
-		"plain words":                          false,
-		"the token is good":                    false,
-		"token: x":                             true,
-		`"apiKey" = 1`:                         true,
-		"PASSWORD =":                           true,
-		"Authorization: Bearer abc":            true,
-		"ghp_abcdefghijklmnop1234":             true,
-		"sk-ant-abcdefghijklmnopqrstu":         true,
-		"AKIA0123456789ABCDEF":                 true,
-		"AKIA0123456789ABCDEFG":                false,
-		"eyJhbGciOiJI.eyJzdWIiOiIx.SflKxwRJSM": true,
-	} {
-		if got := MayHoldSecret(s); got != want {
-			t.Errorf("MayHoldSecret(%q) = %v", s, got)
-		}
 	}
 }
 

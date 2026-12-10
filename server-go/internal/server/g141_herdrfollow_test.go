@@ -129,7 +129,7 @@ func TestG141HerdrFollow(t *testing.T) {
 	if len(files) != 1 {
 		t.Fatal(files)
 	}
-	if !strings.Contains(turn, "The main conversation so far is saved at "+files[0]) {
+	if inJSON := jsonx.MarshalString(files[0]); !strings.Contains(turn, "The main conversation so far is saved at "+inJSON[1:len(inJSON)-1]) {
 		t.Fatalf("no conversation file in %s", turn)
 	}
 	body, _ := os.ReadFile(files[0])
@@ -141,12 +141,14 @@ func TestG141HerdrFollow(t *testing.T) {
 		t.Fatal("asked Node for the file")
 	}
 
-	// A conversation with a credential in it is written by Node, which masks it.
-	mustExec(t, g.s.DB(), `UPDATE chat_messages SET message = ? WHERE id = 'main-0'`, user("my key is sk-ant-abcdefghijklmnopqrstu"))
-	if f := g.s.herdrContextFile(context.Background(), "main"); f != "/node/masked.md" {
-		t.Fatal(f)
+	// A conversation with a credential in it is written here, masked (G260).
+	mustExec(t, g.s.DB(), `UPDATE chat_messages SET message = ? WHERE id = 'main-0'`, user("my key is sk-ant-"+"abcdefghijklmnopqrstu"))
+	f := g.s.herdrContextFile(context.Background(), "main")
+	masked, _ := os.ReadFile(f)
+	if !strings.Contains(string(masked), "my key is sk-ant-…[redacted 28 chars; write {{alma-secret:59adfb9fc3}} in a tool argument to use the real value]") || strings.Contains(string(masked), "mnopqrstu") {
+		t.Fatalf("%s: %s", f, masked)
 	}
-	if !strings.Contains(g.sent(), `{"op":"conversationFile","threadId":"main","name":""}`) {
+	if strings.Contains(g.sent(), `"op":"conversationFile"`) {
 		t.Fatal(g.sent())
 	}
 	// No thread, no messages: no file (null).

@@ -13,6 +13,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/personal"
 	"github.com/yetone/alma/server-go/internal/threadshttp"
+	"github.com/yetone/alma/server-go/internal/turns"
 )
 
 // ── main-prepare: cronService.ts prepareMainSession ──
@@ -84,7 +85,7 @@ func (o *Ops) mainPrepare(ctx context.Context, b *jsonx.Object) (*jsonx.Object, 
 	messages, _ := th.Val("messages").([]any)
 	body, ok := ConversationTranscript(messages)
 	if !ok {
-		return nil, deferWhy("the conversation may hold a secret to mask") // a credential to mask: Node's masks carry its own secret refs
+		return nil, deferWhy("the conversation may hold a secret to mask") // one Go cannot mask as Node does
 	}
 	lines := []string{raw, "", instructions}
 	if body != "" {
@@ -164,9 +165,10 @@ const snapshotKeep = 7 * 24 * time.Hour
 var cronPromptRe = regexp.MustCompile(`^\[System Event - CronJob `)
 
 // ConversationTranscript is conversationTranscript(messages): the user and
-// assistant text, oldest first, the last 400 kept. ok=false when a text may
-// hold something redactSecrets would mask (Go does not issue Node's secret
-// references), so the caller leaves the snapshot to Node.
+// assistant text, oldest first, the last 400 kept, credentials masked as
+// redactSecrets masks them (G260: the references are Go's, which Node
+// adopts). ok=false when a mask is one only Node writes as Node does, so the
+// caller leaves the snapshot to Node.
 func ConversationTranscript(messages []any) (string, bool) {
 	var blocks []string
 	for _, v := range messages {
@@ -182,9 +184,9 @@ func ConversationTranscript(messages []any) (string, bool) {
 		if role != "user" && role != "assistant" {
 			continue
 		}
-		text := textOf(msg.Val("parts"))
-		if MayHoldSecret(text) {
-			return "", false
+		text, ok := turns.RedactSecretText(textOf(msg.Val("parts")))
+		if !ok {
+			return "", false // a mask only Node writes as Node does
 		}
 		if text == "" || cronPromptRe.MatchString(text) {
 			continue
@@ -289,38 +291,5 @@ func snapshotName(s string) string {
 	return b.String()
 }
 
-// ── secretRedaction.ts: whether redactSecrets could change a text ──
-
 // jsWS is JavaScript's \s.
 const jsWS = `\t\n\v\f\r \x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}\x{feff}`
-
-var secretShapes = []*regexp.Regexp{
-	// CREDENTIAL_PATTERNS (ASCII, case-sensitive: the same as Node's).
-	regexp.MustCompile(`\bgithub_pat_[A-Za-z0-9_]{20,}`),
-	regexp.MustCompile(`\bgh[pousr]_[A-Za-z0-9]{16,}`),
-	regexp.MustCompile(`\bsk-ant-[A-Za-z0-9_-]{20,}`),
-	regexp.MustCompile(`\bsk-proj-[A-Za-z0-9_-]{20,}`),
-	regexp.MustCompile(`\bsk-[A-Za-z0-9]{32,}`),
-	regexp.MustCompile(`\bxox[baprs]-[A-Za-z0-9-]{10,}`),
-	regexp.MustCompile(`\bAIza[A-Za-z0-9_-]{30,}`),
-	regexp.MustCompile(`\bBSA[A-Za-z0-9_-]{20,}`),
-	regexp.MustCompile(`\bglpat-[A-Za-z0-9_-]{16,}`),
-	regexp.MustCompile(`\bnpm_[A-Za-z0-9]{30,}`),
-	regexp.MustCompile(`\bAKIA[0-9A-Z]{16}\b`),
-	regexp.MustCompile(`\bey[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}`),
-	// KEYED_SECRET_RE and BEARER_RE, loosened to what any match needs (a
-	// key name, then : or =): a superset, whatever the value looks like.
-	regexp.MustCompile(`(?i)(api[_-]?key|apikey|token|secret|passwd|password)["']?[` + jsWS + `]*[:=]`),
-	regexp.MustCompile(`(?i)authorization[` + jsWS + `]*[:=]`),
-}
-
-// MayHoldSecret reports whether redactSecrets(text) could differ from
-// text. It may say yes where Node masks nothing, never the reverse.
-func MayHoldSecret(text string) bool {
-	for _, re := range secretShapes {
-		if re.MatchString(text) {
-			return true
-		}
-	}
-	return false
-}
