@@ -143,6 +143,9 @@ type Runner struct {
 	// notices in Go while Node is idle ("done", "consumed", "shell-start",
 	// "shell-end"): true = Go took the op, false = Node's, as before.
 	BgShells func(req nodebridge.TurnBashRequest) bool
+	// LeadBash (G222), when set, is leadBashGate: a lead chat's denial of
+	// a Bash command ("" when it may run, or the chat does not lead).
+	LeadBash func(threadID, command string) string
 	// BashPR (G30), when set, is the Bash tool's PR detection in Go
 	// (workspaces.DetectPR): true = done, false = the "pr" op goes to Node.
 	BashPR func(ctx context.Context, req nodebridge.TurnBashRequest) bool

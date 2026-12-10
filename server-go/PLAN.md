@@ -25506,3 +25506,14 @@ as prepareTurn's lead step and leadToolGate do it:
 
 With Node's leads (`ALMA_NODE_LEADS=1`) or a lead with no roster the send
 stays Node's. Kill: `ALMA_NODE_IDLE_LEAD=1`.
+
+## G222 — a lead chat's Bash, in Go
+
+- `turns.Runner.LeadBash` is bash.ts' `leadBashGate`: a lead chat's own
+  Bash (not a subagent's) is refused before the approval gate with
+  `lead.BashDenial(lead.BashRefusal(command))`, as Node throws it. It runs
+  for a remote workspace's Bash too, which had no lead limit in Go before.
+- `goBashBlock` now gives a lead thread its native block, so a lead's Bash
+  no longer wakes Node; `compareBashBlock` skips leads (Node gives none).
+- Kill switch: `ALMA_NODE_LEAD_BASH=1` (no Go block for a lead; the gate
+  on Go's remote Bash stays).

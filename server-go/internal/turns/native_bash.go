@@ -1237,6 +1237,14 @@ func (t *turn) nativeBash(ctx context.Context, b BashBridge, cfg *nodebridge.Tur
 			explicit = n
 		}
 	}
+	// G222: a lead chat's own shell runs only `alma` and text filters
+	// (bash.ts leadBashGate, before the approval gate; a subagent's is not
+	// the chat's).
+	if t.bashCtx == nil && t.r.LeadBash != nil {
+		if d := t.r.LeadBash(t.p.ThreadID, command); d != "" {
+			return nil, &nativeToolError{Msg: d}
+		}
+	}
 	bg, _ := in.Get("run_in_background")
 	if bg == true && t.nodeLess() && t.bashCtx == nil && t.r.BgShells == nil {
 		// G28a: a background shell's completion resumes the thread from

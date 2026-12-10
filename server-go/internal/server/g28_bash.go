@@ -48,8 +48,8 @@ func (s *Server) goBashBlock(ctx context.Context, db *sql.DB, threadID string) (
 	if s.nodeGetenv("ALMA_GO_NATIVE_BASH") == "0" {
 		return nil, "ALMA_GO_NATIVE_BASH=0"
 	}
-	if leadThread(threadID) {
-		return nil, "a lead thread (its limit is in Node's gate)"
+	if leadThread(threadID) && !leadBashInGo() {
+		return nil, "a lead thread (its limit is in Node's gate: ALMA_NODE_LEAD_BASH)"
 	}
 	if db == nil {
 		return nil, "no database"
@@ -385,6 +385,9 @@ func (s *Server) compareBashBlock(threadID string, node *nodebridge.TurnNativeBa
 	db := s.DB()
 	if db == nil {
 		return
+	}
+	if node == nil && leadThread(threadID) {
+		return // G222: Node gives a lead none; Go's has the lead's gate
 	}
 	goB, why := s.goBashBlock(ctx, db, threadID)
 	msg := "block agrees with Node's"
