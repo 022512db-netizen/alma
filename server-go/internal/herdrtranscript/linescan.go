@@ -3,7 +3,9 @@ package herdrtranscript
 import (
 	"bytes"
 	"io"
+	"log"
 	"os"
+	"runtime/debug"
 	"sync"
 )
 
@@ -21,7 +23,9 @@ const (
 )
 
 // lineScan is a LineScan: one file's scan and the state its lines built.
+// mu guards every field of lineScan and is never nested with lineScans.mu.
 type lineScan[S any] struct {
+	mu     sync.Mutex
 	offset int64
 	// rest is the line still being read, and restAt where it starts.
 	rest   []byte
@@ -37,7 +41,8 @@ type lineScan[S any] struct {
 }
 
 // lineScans is a scan cache (the Map of line-scan.ts), its files in the
-// order they were first scanned; one mutex guards every scan's state.
+// order they were first scanned; mu guards only m and order so scanning one
+// transcript never blocks another.
 type lineScans[S any] struct {
 	mu     sync.Mutex
 	m      map[string]*lineScan[S]
@@ -83,15 +88,12 @@ func (c *lineScans[S]) trim(limit int) {
 }
 
 // scan is scanLines: it reads the file up to its end and calls use with the
-// state, under the cache's lock. False, and use is not called, while the
+// state, under that file's lock. False, and use is not called, while the
 // file is first being read in the background or can't be read; a scan read
 // whole once is used while a later stretch is read in the background.
 func (c *lineScans[S]) scan(file string, use func(S)) bool {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	s := c.m[file]
 	given := func(s *lineScan[S]) bool {
-		if s == nil || !s.ready {
+		if !s.ready {
 			return false
 		}
 		if use != nil {
@@ -99,27 +101,68 @@ func (c *lineScans[S]) scan(file string, use func(S)) bool {
 		}
 		return true
 	}
-	if s != nil && s.reading != nil {
-		return given(s)
+	c.mu.Lock()
+	s := c.m[file]
+	c.mu.Unlock()
+	if s != nil {
+		reading, ok := func() (bool, bool) {
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			if s.reading != nil {
+				return true, given(s)
+			}
+			return false, false
+		}()
+		if reading {
+			return ok
+		}
 	}
 	f, err := os.Open(file)
 	if err != nil {
 		return false
 	}
 	defer f.Close()
-	fail := func() bool { return given(c.m[file]) }
 	sz, err := size(f)
 	if err != nil {
-		return fail()
+		if s == nil {
+			return false
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return given(s)
 	}
-	// A file that shrank was written anew: read it from the start.
-	if s == nil || sz < s.offset {
+	if s == nil {
 		var from int64
 		if c.startAt != nil {
 			from = c.startAt(f, sz)
 		}
-		s = &lineScan[S]{offset: from, restAt: from, midLine: from > 0, state: c.fresh()}
-		c.set(file, s)
+		fresh := &lineScan[S]{offset: from, restAt: from, midLine: from > 0, state: c.fresh()}
+		c.mu.Lock()
+		if existing := c.m[file]; existing != nil {
+			s = existing
+		} else {
+			s = fresh
+			c.set(file, s)
+		}
+		c.mu.Unlock()
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.reading != nil {
+		return given(s)
+	}
+	// A file that shrank was written anew: read it from the start.
+	if sz < s.offset {
+		var from int64
+		if c.startAt != nil {
+			from = c.startAt(f, sz)
+		}
+		s.offset = from
+		s.rest = nil
+		s.restAt = from
+		s.midLine = from > 0
+		s.state = c.fresh()
+		s.ready = false
 	}
 	if sz-s.offset > readAtOnce {
 		c.readInBackground(file, s)
@@ -132,7 +175,7 @@ func (c *lineScans[S]) scan(file string, use func(S)) bool {
 			s.fold(buf[:n], c.onLine)
 		}
 		if err != nil && err != io.EOF {
-			return fail()
+			return given(s)
 		}
 		if n <= 0 {
 			break
@@ -146,26 +189,57 @@ func (c *lineScans[S]) scan(file string, use func(S)) bool {
 // any) is over.
 func (c *lineScans[S]) settled(file string) {
 	c.mu.Lock()
-	var done chan struct{}
-	if s := c.m[file]; s != nil {
-		done = s.reading
-	}
+	s := c.m[file]
 	c.mu.Unlock()
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	done := s.reading
+	s.mu.Unlock()
 	if done != nil {
 		<-done
 	}
 }
 
+func (c *lineScans[S]) foldLocked(file string, s *lineScan[S], chunk []byte, skipped *int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.fold(chunk, func(state S, line []byte, at int64) {
+		defer func() {
+			if r := recover(); r != nil {
+				*skipped++
+				if *skipped == 1 {
+					if _, ok := r.(unsureT); ok {
+						log.Printf("[herdrtranscript] background scan skipped unsure line in %s at %d", file, at)
+					} else {
+						log.Printf("[herdrtranscript] background scan panicked on %s at %d: %v\n%s", file, at, r, debug.Stack())
+					}
+				}
+			}
+		}()
+		c.onLine(state, line, at)
+	})
+}
+
 // readInBackground reads the rest of the file into s a chunk at a time,
-// holding the lock only to fold each chunk in. Called with c.mu held.
+// holding only s.mu (via defer) to fold each chunk in and recovering line
+// panics so a bad line cannot leave the mutex held and self-deadlock the
+// cleanup defer. Called with s.mu held and c.mu unheld.
 func (c *lineScans[S]) readInBackground(file string, s *lineScan[S]) {
 	done := make(chan struct{})
 	s.reading = done
 	go func() {
+		skipped := 0
 		defer func() {
-			c.mu.Lock()
+			if r := recover(); r != nil {
+				log.Printf("[herdrtranscript] background scan aborted for %s: %v\n%s", file, r, debug.Stack())
+			} else if skipped > 1 {
+				log.Printf("[herdrtranscript] background scan skipped %d lines in %s", skipped, file)
+			}
+			s.mu.Lock()
 			s.reading = nil
-			c.mu.Unlock()
+			s.mu.Unlock()
 			close(done)
 		}()
 		f, err := os.Open(file)
@@ -176,11 +250,14 @@ func (c *lineScans[S]) readInBackground(file string, s *lineScan[S]) {
 		buf := make([]byte, lineChunk)
 		for {
 			c.mu.Lock()
-			current, offset := c.m[file] == s, s.offset
+			current := c.m[file] == s
 			c.mu.Unlock()
 			if !current {
 				return
 			}
+			s.mu.Lock()
+			offset := s.offset
+			s.mu.Unlock()
 			sz, err := size(f)
 			if err != nil {
 				return
@@ -199,9 +276,7 @@ func (c *lineScans[S]) readInBackground(file string, s *lineScan[S]) {
 			}
 			n, err := f.ReadAt(buf[:min(lineChunk, sz-offset)], offset)
 			if n > 0 {
-				c.mu.Lock()
-				s.fold(buf[:n], c.onLine)
-				c.mu.Unlock()
+				c.foldLocked(file, s, buf[:n], &skipped)
 			}
 			if err != nil && err != io.EOF {
 				return
@@ -210,9 +285,9 @@ func (c *lineScans[S]) readInBackground(file string, s *lineScan[S]) {
 				break
 			}
 		}
-		c.mu.Lock()
+		s.mu.Lock()
 		s.ready = true
-		c.mu.Unlock()
+		s.mu.Unlock()
 	}()
 }
 

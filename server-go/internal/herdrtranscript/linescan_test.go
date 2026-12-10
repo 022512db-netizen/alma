@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 type seenLines struct{ lines []string }
@@ -186,6 +187,142 @@ func TestBackgroundJobInALongSession(t *testing.T) {
 	JobIndexSettled(file)
 	if in := noticeTool(t, file, "n9").Input(); in.String() != `{"command":"make all"}` {
 		t.Fatal(in)
+	}
+}
+
+func TestScanLinesInBackgroundPanicDoesNotDeadlock(t *testing.T) {
+	prevLenient := Lenient()
+	SetLenient(false)
+	t.Cleanup(func() { SetLenient(prevLenient) })
+
+	for _, tc := range []struct {
+		name string
+		blow func()
+	}{
+		{"unsure", unsure},
+		{"runtime", func() { panic("boom") }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			file := filepath.Join(dir, "big.jsonl")
+			other := filepath.Join(dir, "other.jsonl")
+			pad := strings.Repeat("x", readAtOnce+10)
+			if err := os.WriteFile(file, []byte("before\nbad\n"+pad+"\nafter\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(other, []byte("ok\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			c := newLineScans(newSeen, func(s *seenLines, line []byte, at int64) {
+				if string(line) == "bad" {
+					tc.blow()
+				}
+				if len(line) < 16 {
+					onSeen(s, line, at)
+				}
+			})
+			if c.scan(file, nil) {
+				t.Fatal("expected background scan")
+			}
+			settled := make(chan struct{})
+			go func() {
+				c.settled(file)
+				close(settled)
+			}()
+			select {
+			case <-settled:
+			case <-time.After(5 * time.Second):
+				t.Fatal("background scan deadlocked after panic")
+			}
+			got := seenNow(t, c, file)
+			wantAfter := fmt.Sprintf("after@%d", len("before\nbad\n")+len(pad)+1)
+			if !slices.Equal(got, []string{"before@0", wantAfter}) {
+				t.Fatalf("got %v, want [before@0 %s]", got, wantAfter)
+			}
+			if gotOther := seenNow(t, c, other); !slices.Equal(gotOther, []string{"ok@0"}) {
+				t.Fatalf("other file got %v", gotOther)
+			}
+		})
+	}
+}
+
+func TestScanLinesPerFileIsolation(t *testing.T) {
+	dir := t.TempDir()
+	fileA := filepath.Join(dir, "a.jsonl")
+	fileB := filepath.Join(dir, "b.jsonl")
+	if err := os.WriteFile(fileA, []byte("a\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(fileB, []byte("b\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	enteredA := make(chan struct{})
+	releaseA := make(chan struct{})
+	c := newLineScans(newSeen, func(s *seenLines, line []byte, at int64) {
+		if string(line) == "a" {
+			close(enteredA)
+			<-releaseA
+		}
+		onSeen(s, line, at)
+	})
+	doneA := make(chan struct{})
+	go func() {
+		c.scan(fileA, nil)
+		close(doneA)
+	}()
+	<-enteredA
+	doneB := make(chan []string, 1)
+	go func() {
+		doneB <- seenNow(t, c, fileB)
+	}()
+	select {
+	case got := <-doneB:
+		if !slices.Equal(got, []string{"b@0"}) {
+			close(releaseA)
+			t.Fatalf("fileB got %v", got)
+		}
+	case <-time.After(5 * time.Second):
+		close(releaseA)
+		t.Fatal("scanning fileB blocked on fileA")
+	}
+	close(releaseA)
+	<-doneA
+}
+
+func TestBackgroundCallInflightClearedOnPanic(t *testing.T) {
+	prevLenient := Lenient()
+	SetLenient(false)
+	t.Cleanup(func() { SetLenient(prevLenient) })
+
+	file := writeLines(t,
+		`{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"tu_lone","name":"Bash","input":{"command":"echo \ud800"}}]}}`,
+		`{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tu_lone","content":"Command running in background with ID: jl1"}]}}`,
+	)
+	tr := &Transcript{Path: file}
+	panicked := false
+	func() {
+		defer func() {
+			if r := recover(); r != nil {
+				panicked = true
+			}
+		}()
+		tr.backgroundCall("jl1", "tu_lone", -1)
+	}()
+	if !panicked {
+		t.Fatal("expected strict lone-surrogate lookup to panic")
+	}
+	SetLenient(true)
+	done := make(chan *bgCall, 1)
+	go func() {
+		done <- tr.backgroundCall("jl1", "tu_lone", -1)
+	}()
+	select {
+	case got := <-done:
+		if got == nil || got.name != "Bash" {
+			t.Fatalf("retry after panic returned %+v", got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("subsequent backgroundCall deadlocked on stale inflight entry")
 	}
 }
 

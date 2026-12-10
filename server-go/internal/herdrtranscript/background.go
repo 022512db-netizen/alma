@@ -143,21 +143,28 @@ func (t *Transcript) backgroundCall(taskID, knownUse string, at int64) *bgCall {
 	backgroundCalls.inflight[key] = call
 	backgroundCalls.Unlock()
 
-	found := t.findBackgroundCall(useID, job, at)
-	call.val = found
+	var found *bgCall
+	completed := false
+	defer func() {
+		backgroundCalls.Lock()
+		delete(backgroundCalls.inflight, key)
+		if completed {
+			if _, exists := backgroundCalls.m[key]; !exists {
+				backgroundCalls.order = append(backgroundCalls.order, key)
+			}
+			backgroundCalls.m[key] = found
+			for len(backgroundCalls.order) > 5000 {
+				delete(backgroundCalls.m, backgroundCalls.order[0])
+				backgroundCalls.order = backgroundCalls.order[1:]
+			}
+		}
+		backgroundCalls.Unlock()
+		close(call.done)
+	}()
 
-	backgroundCalls.Lock()
-	delete(backgroundCalls.inflight, key)
-	if _, exists := backgroundCalls.m[key]; !exists {
-		backgroundCalls.order = append(backgroundCalls.order, key)
-	}
-	backgroundCalls.m[key] = found
-	for len(backgroundCalls.order) > 5000 {
-		delete(backgroundCalls.m, backgroundCalls.order[0])
-		backgroundCalls.order = backgroundCalls.order[1:]
-	}
-	backgroundCalls.Unlock()
-	close(call.done)
+	found = t.findBackgroundCall(useID, job, at)
+	call.val = found
+	completed = true
 	return found
 }
 
