@@ -339,17 +339,19 @@ fun ComposerView(model: ThreadModel, more: List<MenuItem> = emptyList()) {
     // Holding the empty field talks in every conversation, keyboard up or
     // not, as on iOS: only Alma's own had it, so a thread's empty field had
     // no way to talk and its long press brought up Autofill (Discord:
-    // tangcuyu). Not with TalkBack, for an edit, or while a reply runs that
-    // a send would not steer.
+    // tangcuyu). Not with TalkBack or for an edit. A running reply no
+    // longer turns it off: a send then steers the reply, so what is said
+    // steers it too; turned off, the long press fell to the field and
+    // brought up Autofill once a chat had started (Discord: tangcuyu).
     val touchExploring = remember(context) {
         (context.getSystemService(android.content.Context.ACCESSIBILITY_SERVICE) as? android.view.accessibility.AccessibilityManager)
             ?.isTouchExplorationEnabled == true
     }
-    val holdAvailable = !touchExploring && model.editing == null && !tapDictating && !(model.isGenerating && !personalChat)
+    val holdAvailable = !touchExploring && model.editing == null && !tapDictating
     // Words typed: the field's long press is the text's, and talking is
     // the mic at the field's end (iOS's micShown).
     val micInField = hold == null && !tapDictating && !handsFree && model.editing == null &&
-        text.isNotEmpty() && !(model.isGenerating && !personalChat)
+        text.isNotEmpty()
     LaunchedEffect(holdNote) {
         if (holdNote != null) {
             delay(3000)

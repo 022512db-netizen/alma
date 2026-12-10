@@ -152,10 +152,11 @@ struct ComposerView: View {
         return !editing && holdAvailable && text.isEmpty
     }
     /// Holding the empty field talks, keyboard up or not (as in WeChat);
-    /// not for VoiceOver, an edit, a tapped dictation, or while a reply
-    /// runs that a send would not steer.
+    /// not for VoiceOver, an edit or a tapped dictation. A running reply
+    /// no longer turns it off: a send then steers the reply, so what is
+    /// said steers it too (Discord: tangcuyu).
     private var holdAvailable: Bool {
-        !voiceOver && model.editing == nil && !tapDictating && !(model.isGenerating && !personalChat)
+        !voiceOver && model.editing == nil && !tapDictating
     }
     /// The focused field's hold (`FocusedFieldHold`): on while the keyboard
     /// is up, and through the hold it started.
