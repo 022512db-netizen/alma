@@ -266,7 +266,7 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 			list = probe.CoreSockets
 		}
 		client := NewCoreClient(list, "")
-		src := NewCoreSource(client, CoreSourceOptions{Home: r.o.Home, MirrorDir: filepath.Join(o.DataDir, "machines")})
+		src := NewCoreSource(client, coreSourceOptions(r.o.Home, o.DataDir, runtime.GOOS))
 		core = CoreBackend{Client: client, Source: src}
 	}
 	r.hasCore = core != nil
@@ -651,4 +651,14 @@ func (r *Runtime) paneMesh(id string) (core, key string, own, ok bool) {
 	core = r.CoreIds.Of(address)
 	key, own, ok = MeshOf(address, core)
 	return core, key, own, ok
+}
+
+// coreSourceOptions is the runtime's CoreSource options. Windows must say
+// so: hc names a Windows terminal's shell as its foreground program, so an
+// agent there is found under the shell in PowerShell's process list. Left
+// false, the server ran ps (absent on Windows) and took every shell's
+// terminal for one with no agent, so agy, Claude Code and Codex all showed
+// as plain terminals once herdr ran on Go (Discord: Dawson).
+func coreSourceOptions(home, dataDir, goos string) CoreSourceOptions {
+	return CoreSourceOptions{Home: home, MirrorDir: filepath.Join(dataDir, "machines"), Windows: goos == "windows"}
 }
