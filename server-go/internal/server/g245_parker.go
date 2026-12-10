@@ -21,7 +21,8 @@ package server
 // Use is a forwarded request or a bridge call (proxyDemand, bridgeDemand)
 // and every need (wake reasons). The native app's power feed (a POST every
 // few seconds) and health probes are not use: the next child gets the
-// power state from Go (G238b). Calls Node makes to Go are not use either:
+// power state from Go (G238b). Nor is a plugin list read Go keeps an
+// answer for (G252). Calls Node makes to Go are not use either:
 // what Node does on its own is one of the holds above.
 //
 // Each hold is logged once when it changes ("[GoLazy] Node kept up: ...").
@@ -83,7 +84,7 @@ func parkNotUse(reason string) bool {
 
 // parkUse records a use of Node now.
 func (s *Server) parkUse(reason string) {
-	if parkNotUse(reason) {
+	if parkNotUse(reason) || s.parkPluginListRead(reason) { // G252
 		return
 	}
 	s.park.last.Store(time.Now().UnixNano())

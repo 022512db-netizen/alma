@@ -25996,3 +25996,17 @@ own search, which found past activity Go's copy did not carry. Node's
 too (`relevantForGo`, electron/services/relevantHandoff.ts).
 
 - Tests: `relevantHandoff.test.ts`.
+
+## G252 — a plugin list read Go keeps an answer for does not hold Node up
+
+With dormant plugins enabled, the Node a need woke answered every provider
+and model list read for the rest of its life, and each read was use for
+the parker (G245): the native app reads `/api/providers` every few seconds
+(native.log: 423 `/__alma_go/plugin-providers` in two hours), so a Node
+woken at launch was never parked. A plugin list read (PluginProviders,
+PluginProvidersEmpty, PluginModels, ImagePluginModels) whose answer Go
+keeps under the current plugin set's key (pluginListCache, what an idle
+Node's reads get) is no longer use; Node still answers it while awake, Go
+from the kept answer once parked. A read with no kept answer is use, as
+before. Kill switch `ALMA_NODE_PARK_PLUGIN_LISTS=1`. Tests:
+TestG252PluginListsNotUse, TestG252PluginListKeptCache.
