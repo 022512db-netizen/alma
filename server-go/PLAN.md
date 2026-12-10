@@ -25016,5 +25016,17 @@ Node's until later.
   the socket no longer answers), the caller's ctx cancelling one request
   ("aborted"), codes and hints kept (Error.Retryable).
 
-Next: G201e2 — the displays Go keeps, the server's wiring (darwin, opt-in
-ALMA_GO_SCREEN_LIVE=1) and /api/screen-live/diag.
+- G201e2: /ws/screen on Go, opt-in (ALMA_GO_SCREEN_LIVE=1, darwin, the
+  native app hosting the bridge): the socket (screenlive.Sockets: the
+  query read as server.ts does, a write queue for text and binary frames,
+  4403 for a removed phone, its phones closed with the bridge's), the
+  native app's displays kept from the power feed (nativepower.Displays),
+  the lanes as the session's Helper (their errors HelperErrors), the
+  capture sources from the native host (capturehost.Sources, behind the
+  screen grant), the phone's display through the bridge, the re-lock
+  setting, TURN servers, and GET /api/screen-live/diag (helper ping,
+  Node's key order; Node's while Go does not serve the screen).
+
+Next: G201e3 — the privacy screen, the menu bar and Dock, windows fitted
+to the phone, the clipboard and the screen-lock setting on Go; then the
+screen on Go by default.

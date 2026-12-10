@@ -62,6 +62,9 @@ type Service struct {
 	// The grants as the shim holds them (nativeScreenAccess,
 	// nativeAccessibility): never handed off, Node up or idle (G24).
 	seenScreen, seenAX *bool
+	// The displays as the shim holds them (nativeDisplays), likewise
+	// (G201e2: the screen session in Go reads them).
+	seenDisplays []any
 	// The idle time and focus as the shim holds them, likewise (G37b:
 	// AtDesk): kept across hand-offs, Node up or idle.
 	seenIdle    float64
@@ -79,12 +82,24 @@ func (s *Service) Grants() (screen, ax bool) {
 	return s.seenScreen == nil || *s.seenScreen, s.seenAX != nil && *s.seenAX
 }
 
+// Displays is the shim's nativeDisplays: the native app's last valid list
+// of {id, label, bounds, workArea, scaleFactor, rotation, internal,
+// primary}, nil before it has sent one.
+func (s *Service) Displays() []any {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.seenDisplays
+}
+
 // observeLocked keeps the grants of an update and names its power event
 // ("" none). The shim reads the fields in this order and stops at a bad
 // one.
 func (s *Service) observeLocked(in *jsonx.Object) string {
-	if v, ok := in.Get("displays"); ok && !validDisplays(v) {
-		return ""
+	if v, ok := in.Get("displays"); ok {
+		if !validDisplays(v) {
+			return ""
+		}
+		s.seenDisplays = v.([]any)
 	}
 	if v, ok := in.Get("screenAccess"); ok {
 		t := v == true

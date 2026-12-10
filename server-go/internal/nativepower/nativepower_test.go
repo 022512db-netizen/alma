@@ -200,3 +200,39 @@ func TestAtDesk(t *testing.T) {
 		t.Fatal("focus after a bad idle value was taken")
 	}
 }
+
+// G201e2: the displays as the shim holds them, Node up or idle; a bad list
+// keeps the last good one.
+func TestDisplaysKept(t *testing.T) {
+	idle := true
+	s := &Service{
+		Idle:      func() bool { return idle },
+		WaitReady: func(context.Context) error { return nil },
+		Forward:   func(context.Context, []byte) error { return nil },
+	}
+	post := func(body string) {
+		r := httptest.NewRequest(http.MethodPost, Path, strings.NewReader(body))
+		r.RemoteAddr = "127.0.0.1:5"
+		r.Header.Set("Content-Type", "application/json")
+		_ = s.post(httptest.NewRecorder(), r, []byte(body), false)
+	}
+	if s.Displays() != nil {
+		t.Fatal("displays before the feed")
+	}
+	post(`{"displays":[{"id":1,"label":"Built-in","bounds":{"x":0,"y":0,"width":1512,"height":982},"scaleFactor":2,"primary":true}]}`)
+	d := s.Displays()
+	if len(d) != 1 {
+		t.Fatal(d)
+	}
+	s.Resync()
+	post(`{"displays":[]}`)
+	post(`{"displays":[{"id":1}]}`)
+	if len(s.Displays()) != 1 {
+		t.Fatal("a bad list replaced the last good one")
+	}
+	idle = false
+	post(`{"displays":[{"id":1,"bounds":{"x":0,"y":0,"width":1512,"height":982}},{"id":7,"bounds":{"x":1512,"y":0,"width":2560,"height":1440}}]}`)
+	if len(s.Displays()) != 2 {
+		t.Fatal(s.Displays())
+	}
+}

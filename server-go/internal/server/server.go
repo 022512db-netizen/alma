@@ -127,6 +127,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/router"
 	"github.com/yetone/alma/server-go/internal/rtkstats"
 	"github.com/yetone/alma/server-go/internal/schema"
+	"github.com/yetone/alma/server-go/internal/screenlive"
 	"github.com/yetone/alma/server-go/internal/secrets"
 	"github.com/yetone/alma/server-go/internal/settings"
 	"github.com/yetone/alma/server-go/internal/simulators"
@@ -251,6 +252,7 @@ type Server struct {
 	Chrome     *chromerelay.Hub         // the Chrome extension's socket and token (B37); nil while Node owns them
 	ChromeLive *chromelive.Service      // the Remote Browser's /ws/chrome (G198); nil while Node serves it
 	SimLive    *simulators.Live         // the Simulator screen's /ws/simulator/<iOS udid> (G199); nil while Node serves it
+	ScreenLive *screenlive.Sockets      // the phone's Screen tab, /ws/screen (G201e2); nil while Node serves it
 	Questions  *userquestion.Dispatcher // the AskUserQuestion cards; nil while Node holds them
 	Approvals  *toolapproval.Dispatcher // the tool approval cards and grants; nil while Node holds them
 	Iab        *iabhost.Hub             // the native app's in-app browser host (B66); nil while Node owns it
@@ -269,6 +271,7 @@ type Server struct {
 	cuDriver   *computeruse.Driver  // G147: herdr open-url's windows, from the screen helper
 	pipStack   *pip.Service         // G164: the PiP stack (nil: Node's)
 	pipCU      *recorder.CUDaemon   // G164: the PiP pump's daemon client
+	screenLiveSt screenLiveState    // G201e2: the Go screen's lanes and daemon
 	remoteFS   *remotehosts.Daemons // Go's own remote daemons, for a Go turn's file tools in a remote workspace
 	goTurns    bool                 // Go streams chat turns (turnsChildEnv)
 	subagents  *turns.Runner        // runs built-in subagent loops (turns.SubagentRunPath); nil while Node does
@@ -1787,6 +1790,7 @@ func New(cfg Config) *Server {
 		iabhost.RegisterComputers(r, s.Iab) // the herdr computer ops ride the same socket
 		s.startSimulatorLive()               // G199
 	}
+	s.startScreenLive(r) // G201e2: /ws/screen, opt-in
 	// G23: /ws/team's connect frame while Node is idle, for a server
 	// hosting no team and a member of none (ALMA_NODE_GEN_LAZY_TEAMWS=1).
 	s.TeamWS = teamws.New(teamws.Config{
@@ -2917,6 +2921,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if s.simulatorSocket(w, r) { // G199: an iOS simulator's screen
+			return
+		}
+		if s.screenLiveSocket(w, r) { // G201e2: the phone's Screen tab
 			return
 		}
 		// B66: the native app's in-app browser host, and the phone's live
