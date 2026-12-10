@@ -242,7 +242,7 @@ func (s *Service) prepareAnthropic(ctx context.Context, providerID string, body 
 		if a.maxTokens > modelMax {
 			p.logf("[Anthropic API] Capping max_tokens from %s to %s (model: %s)", jsonx.FormatNumber(a.maxTokens), jsonx.FormatNumber(modelMax), a.model)
 		}
-		chat, ok := sdkChatUpstream(baseURL, apiKey, anthChatPayload(a, maxTokens, a.stream, p.logf), rt)
+		chat, ok := sdkChatUpstream(baseURL, apiKey, anthChatPayload(a, maxTokens, a.stream, p.logf), rt, 600000)
 		if !ok {
 			return nil
 		}
@@ -909,8 +909,9 @@ func anthResponsesPayload(a *anthReq, maxTokens float64, stream bool) (*jsonx.Ob
 
 // sdkChatUpstream is sdkChatRequest: the request
 // `client.chat.completions.create(payload)` sends first, for a base URL
-// the WHATWG URL parser keeps as written.
-func sdkChatUpstream(baseURL, apiKey string, payload *jsonx.Object, rt Runtime) (*jsonx.Object, bool) {
+// the WHATWG URL parser keeps as written, with the client's timeout (the
+// SDK default, 600000, unless the route sets one).
+func sdkChatUpstream(baseURL, apiKey string, payload *jsonx.Object, rt Runtime, timeoutMs float64) (*jsonx.Object, bool) {
 	osName, arch, ok := sdkPlatform(rt)
 	if !ok || !simpleBaseURL(baseURL) {
 		return nil, false
@@ -933,7 +934,7 @@ func sdkChatUpstream(baseURL, apiKey string, payload *jsonx.Object, rt Runtime) 
 		[]any{"x-stainless-runtime", "node"},
 		[]any{"x-stainless-runtime-version", rt.NodeVersion},
 	}
-	return obj("url", u, "headers", hs, "body", jsonx.MarshalString(payload), "timeoutMs", 600000.0, "maxRetries", 2.0), true
+	return obj("url", u, "headers", hs, "body", jsonx.MarshalString(payload), "timeoutMs", timeoutMs, "maxRetries", 2.0), true
 }
 
 // simpleBaseURL: an http(s) base URL `new URL(base + path).toString()`

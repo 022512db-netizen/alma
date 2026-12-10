@@ -26369,3 +26369,26 @@ the WHATWG parser would rewrite, a dev build with no VERSION file,
 OPENAI_ORG_ID / OPENAI_PROJECT_ID, and the Responses route. Fixture:
 testdata/g271_prepare.json (Node's answers, vitest). Kill switch
 ALMA_NODE_PROXY_PREPARE=1.
+
+## G272 — the Responses proxy prepares in Go
+
+Codex's requests through /proxy/:providerId/v1/responses still woke Node
+for /__alma_go/proxy/prepare after G271. llmproxy prepare_responses.go now
+mirrors that route too:
+
+- resolveProxyRoute on the Responses route: the 400/404/401 replies in the
+  OpenAI error shape, the key from the Authorization header, the base URL
+  (the coding plans and Google take the OpenAI default here), and the
+  model (the Codex ACP session's choice, the request's, the first enabled
+  one) with Node's log lines.
+- createResponseParamsSchema (zod's union order, stripping and defaults),
+  buildResponseObject and buildChatCompletionPayload (developer turns as
+  system, merged system turns, call ids cut to 64, normalizeJsonSchema),
+  then the SDK's first chat request with the route's 90s timeout.
+
+Copilot (its OAuth token), plugin providers, OPENAI_ORG_ID/PROJECT_ID,
+bodies JS would read differently (`__proto__` keys, tuple `items`, raw
+items or tools zod lets through, a call id cut inside a surrogate pair, a
+tool output past the 10M truncation) and ALMA_NODE_PROXY_PREPARE=1 still
+ask Node's prepare. testdata/g272_prepare.json is Node's own answer for
+four bodies over two base URLs.

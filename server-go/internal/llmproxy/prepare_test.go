@@ -291,7 +291,7 @@ func TestG271BaseURLs(t *testing.T) {
 		}
 	}
 	// An empty custom base is the SDK's default.
-	chat, ok := sdkChatUpstream("", "k", jsonx.NewObject(), Runtime{"v22.1.0", "linux", "amd64"})
+	chat, ok := sdkChatUpstream("", "k", jsonx.NewObject(), Runtime{"v22.1.0", "linux", "amd64"}, 600000)
 	if ok || chat != nil {
 		t.Errorf("empty base: %v", chat)
 	}

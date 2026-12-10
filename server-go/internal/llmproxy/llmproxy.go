@@ -3,11 +3,12 @@
 // over a provider's Chat Completions endpoint, with the Responses API as
 // the fallback for a model that is not a chat model.
 //
-// The Anthropic route's prepare step (provider lookup, request schema, the
-// OpenAI SDK's request shape, the model API-type cache) runs in Go
-// (prepare.go, G271); the Responses route and whatever Go's prepare does
-// not mirror ask Node's /__alma_go/proxy/prepare (go-proxy-bridge.ts) for
-// the first upstream request. Go then streams and converts. Whatever Go
+// The prepare step (provider lookup, request schema, the OpenAI SDK's
+// request shape, the model API-type cache) runs in Go: prepare.go for the
+// Anthropic route (G271), prepare_responses.go for the Responses route
+// (G272); whatever Go's prepare does not mirror asks Node's
+// /__alma_go/proxy/prepare (go-proxy-bridge.ts) for the first upstream
+// request. Go then streams and converts. Whatever Go
 // cannot send (plugin and Google providers, useResponsesAPI, a "system"
 // proxy it cannot resolve, ...) is deferred to Node before anything is
 // written.
@@ -53,7 +54,7 @@ type Service struct {
 	Sleep func(ctx context.Context, d time.Duration)
 	Now   func() time.Time
 	Rand  func() float64
-	// Prepare is the Anthropic route's prepare step in Go (G271); nil asks
+	// Prepare is the routes' prepare step in Go (G271, G272); nil asks
 	// Node's for every request.
 	Prepare *Preparer
 	// NodeIdle reports a parked Node sidecar: the API type Go learns is
@@ -126,8 +127,11 @@ func (s *Service) handle(route string, w http.ResponseWriter, r *http.Request, r
 	}
 	ctx := r.Context()
 	var ans *jsonx.Object
-	if route == "anthropic" {
+	switch route {
+	case "anthropic":
 		ans = s.prepareAnthropic(ctx, router.Param(r, "providerId"), body)
+	case "responses":
+		ans = s.prepareResponses(ctx, router.Param(r, "providerId"), auth, len(auths) > 0, body)
 	}
 	if ans == nil {
 		var err error
