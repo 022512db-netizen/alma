@@ -26446,3 +26446,26 @@ defaultHeaders do, and answers a failed exchange with the route's 500 as
 Node's catch does. testdata/g276_prepare.json is Node's prepare for the
 same bodies. Google stays Node's (its own converter). Kill switch:
 ALMA_NODE_PROXY_COPILOT=1.
+
+## G277 — a Google provider's Anthropic-route request is served in Go
+
+The last provider type whose /anthropic-proxy requests woke Node was
+Google: resolveProxyRoute hands them to handleAnthropicApiViaGoogle
+(electron/google-anthropic-proxy.ts), which turns the Messages request
+into a Gemini generateContent call and the Gemini answer back into a
+Messages answer. Claude Code agents on a Gemini model went through it on
+every turn.
+
+llmproxy/google.go ports it: convertAnthropicToGemini (tool names from the
+earlier tool_use blocks, functionResponse content without the chat
+conversion's "Error: " prefix, transformSchemaForGemini's whitelist with
+JS key order), the URL (`/models/<model>:streamGenerateContent?alt=sse`)
+and x-goog-api-key, sent with globalThis.fetch's twin (Fetch.Bare); the
+streaming reader (per-line try, usage, finish reasons, text and tool_use
+blocks, "Upstream stream ended before a finish reason", the abort message)
+and convertGeminiToAnthropic for non-streaming, throws included. A model or
+base URL that WHATWG would rewrite, or a `__proto__` schema property,
+stays Node's. testdata/g277_google.json is Node's handler for 13 cases
+(request, SSE in 37-byte chunks, errors), compared byte for byte. The
+Responses route for Google was Go's already (G272). Kill switch:
+ALMA_NODE_PROXY_GOOGLE=1.

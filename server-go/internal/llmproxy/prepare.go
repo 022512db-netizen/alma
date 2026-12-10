@@ -254,8 +254,13 @@ func (s *Service) prepareAnthropic(ctx context.Context, providerID string, body 
 	if !ok1 || !ok2 {
 		return nil
 	}
-	baseURL, ok := proxyBaseURL(typ, row.Val("baseURL"))
-	if !ok {
+	var baseURL string
+	if typ == "google" {
+		if !GoogleInGo() {
+			return nil
+		}
+		baseURL = googleBaseURL(row.Val("baseURL"))
+	} else if baseURL, ok = proxyBaseURL(typ, row.Val("baseURL")); !ok {
 		return nil
 	}
 	apiKey, _ := row.Val("apiKey").(string)
@@ -289,6 +294,9 @@ func (s *Service) prepareAnthropic(ctx context.Context, providerID string, body 
 	a, ok := parseAnthropicRequest(req)
 	if !ok {
 		return nil
+	}
+	if typ == "google" {
+		return p.googleAnswer(a, baseURL, apiKey)
 	}
 	caps, ok := p.Caps(ctx, providerID, a.model)
 	if !ok || caps == nil {
@@ -361,7 +369,7 @@ func headerSafe(s string) bool {
 }
 
 // proxyBaseURL is resolveProxyRoute's base URL for the Anthropic route;
-// false for the provider Node's prepare keeps (Google).
+// false for Google, whose route is googleAnswer's (googleBaseURL).
 func proxyBaseURL(typ string, v any) (string, bool) {
 	b, _ := v.(string)
 	or := func(d string) (string, bool) {
@@ -511,6 +519,7 @@ type anthReq struct {
 	stop       any // undefined or []any
 	stream     bool
 	temp, topP any // undefined or float64
+	topK       any // undefined or float64 (Gemini's)
 	tools      []*jsonx.Object
 	toolChoice *jsonx.Object
 }
@@ -561,7 +570,7 @@ func unit(v any) bool {
 // for a body it rejects (Node answers with zod's issues) or one Go's
 // conversion would read otherwise than JS.
 func parseAnthropicRequest(b *jsonx.Object) (*anthReq, bool) {
-	r := &anthReq{stop: undefined, temp: undefined, topP: undefined}
+	r := &anthReq{stop: undefined, temp: undefined, topP: undefined, topK: undefined}
 	var ok bool
 	if r.model, ok = b.Val("model").(string); !ok {
 		return nil, false
@@ -656,11 +665,11 @@ func parseAnthropicRequest(b *jsonx.Object) (*anthReq, bool) {
 		}
 		r.topP = v
 	}
-	if !optional(b, "top_k", func(v any) bool {
-		f, ok := v.(float64)
-		return ok && safeInt(f) && f >= 0
-	}) {
-		return nil, false
+	if v, has := b.Get("top_k"); has {
+		if f, ok := v.(float64); !ok || !safeInt(f) || f < 0 {
+			return nil, false
+		}
+		r.topK = v
 	}
 	if v, has := b.Get("tools"); has {
 		a, ok := v.([]any)

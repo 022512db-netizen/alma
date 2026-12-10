@@ -181,7 +181,6 @@ func TestG271PrepareDefers(t *testing.T) {
 	}{
 		{"plugin", "plugin:x", ok, nil},
 		{"copilot", "p1", ok, func(e *g271Env) { e.row.Set("type", "copilot") }},
-		{"google", "p1", ok, func(e *g271Env) { e.row.Set("type", "google") }},
 		{"row error", "p1", ok, func(e *g271Env) { e.rowErr = errors.New("db") }},
 		{"node acp", "p1", ok, func(e *g271Env) { e.noACP = true }},
 		{"runtime", "p1", ok, func(e *g271Env) { e.rtOK = false }},

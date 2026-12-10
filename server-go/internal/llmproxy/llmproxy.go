@@ -182,6 +182,17 @@ func (s *Service) handle(route string, w http.ResponseWriter, r *http.Request, r
 		}
 		c.serveAnthropic(w, r, stream, a)
 		return nil
+	case "google":
+		if route != "anthropic" {
+			return httpx.ErrDefer
+		}
+		model, ok := ans.Val("model").(string)
+		up, ok2 := parseUpstream(ans.Val("request"))
+		if !ok || !ok2 || s.Fetch.Preflight(ctx, true, up.req) != nil {
+			return httpx.ErrDefer
+		}
+		c.serveGoogle(w, r, stream, model, up.req)
+		return nil
 	}
 	return httpx.ErrDefer
 }
