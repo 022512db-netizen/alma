@@ -26054,3 +26054,13 @@ state: a Node woken later gets the status from its startup sync (G37). The
 report now goes through relayStatusFeed, whose "call <- caller" is in
 parkStateFeedCalls; the relay's other ops (pushed, lan, handoff) are still
 use. Kill switch: ALMA_NODE_PARK_FEEDS=1, as for the other feeds.
+
+## G255 — the personal agent asks Go whether a thread is generating
+
+NodeHost.IsGenerating asked an awake Node (op isGenerating), and the agent
+polls it (waitIdle every 1.5s, reconcile, steer), so each ask counted as
+use and kept Node up (native.log: Personal isGenerating). Node's answer,
+threadBusy, is Go's registry's anyway (lifecycle slice B: running or a
+claim), save for a write of Node's own still in flight. Go now answers from
+its registry (Threads.Busy) whether Node is up or not. Kill switch:
+ALMA_NODE_PERSONAL_GENERATING=1 asks an awake Node again.

@@ -151,11 +151,16 @@ func TestG38HostWhileWaking(t *testing.T) {
 	if len(rec.get(&rec.calls)) != 0 {
 		t.Fatal("asked Node while idle")
 	}
-	// Node asked for: its answers.
+	// Node asked for: its answers, but IsGenerating stays Go's registry's
+	// (G255) unless the kill switch asks Node.
 	*idle = false
-	h.IsGenerating(ctx, "x")
+	if h.IsGenerating(ctx, "busy") != true || h.IsGenerating(ctx, "x") {
+		t.Fatal("awake: registry answers")
+	}
 	h.HerdrAvailable(ctx)
-	if got := rec.get(&rec.calls); len(got) != 2 || got[0] != "isGenerating" || got[1] != "herdrAvailable" {
+	t.Setenv("ALMA_NODE_PERSONAL_GENERATING", "1")
+	h.IsGenerating(ctx, "x")
+	if got := rec.get(&rec.calls); len(got) != 2 || got[0] != "herdrAvailable" || got[1] != "isGenerating" {
 		t.Fatalf("calls %v", got)
 	}
 

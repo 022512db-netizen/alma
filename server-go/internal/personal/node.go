@@ -195,8 +195,13 @@ func (h *NodeHost) ThreadMetadata(ctx context.Context, id string) *jsonx.Object 
 	return o
 }
 
+// IsGenerating is Go's registry's answer, Node up or not (G255): Node's
+// threadBusy reads the same registry (lifecycle slice B), only a write of
+// Node's own still in flight answered from its map. The agent polls it
+// (waitIdle every 1.5s), and each ask counted as use that kept Node up.
+// ALMA_NODE_PERSONAL_GENERATING=1 asks an awake Node again.
 func (h *NodeHost) IsGenerating(ctx context.Context, id string) bool {
-	if h.idleNow() {
+	if h.idleNow() || (h.Busy != nil && os.Getenv("ALMA_NODE_PERSONAL_GENERATING") != "1") {
 		return h.Busy != nil && h.Busy(id)
 	}
 	return h.quick(ctx, "isGenerating", "threadId", id) == true
