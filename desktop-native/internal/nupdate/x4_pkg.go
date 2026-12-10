@@ -218,7 +218,9 @@ func (up *Update) x4Install(ctx context.Context, progress func(done, total int64
 		return fmt.Errorf("nupdate: helper: %w", err)
 	}
 	go cmd.Wait()
-	u.hd1Stage(work, up.Version, cmd)
+	if err := u.hd1Stage(work, up.Version, cmd); err != nil {
+		return err // the app is going with the update staged before
+	}
 	ok = true
 	return nil
 }

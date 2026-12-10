@@ -159,3 +159,75 @@ func TestNewerDownloadKeepsOldStagedFolder(t *testing.T) {
 		time.Sleep(100 * time.Millisecond)
 	}
 }
+
+// A newer update downloaded once the app has told the staged update's
+// helper to install (MarkQuit, MarkRelaunch: it is quitting) is
+// discarded: its helper stopped and its folder removed, and the marked
+// update installs.
+func TestNewerDownloadAfterMarkIsDiscarded(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the swap helper is PowerShell there; covered by the packaged run")
+	}
+	installDir := t.TempDir()
+	target, exe := fakeApp(t, installDir, "1.0.0")
+	next1, _ := fakeApp(t, t.TempDir(), "1.1.0")
+	next2, _ := fakeApp(t, t.TempDir(), "1.2.0")
+	zip1, zip2 := zipDir(t, next1), zipDir(t, next2)
+	ff1 := newFakeFeed(t, "1.1.0", Product, zip1, zip1)
+	ff2 := newFakeFeed(t, "1.2.0", Product, zip2, zip2)
+	workDirs := func() []string {
+		entries, _ := os.ReadDir(installDir)
+		var out []string
+		for _, e := range entries {
+			if strings.HasPrefix(e.Name(), "."+filepath.Base(target)+".update-") {
+				out = append(out, filepath.Join(installDir, e.Name()))
+			}
+		}
+		return out
+	}
+
+	app := sleeper(t)
+	u := &Updater{Config: testConfig(ff1, target, exe, "1.0.0"), Pid: app.Process.Pid}
+	up, err := u.Check(context.Background())
+	must(t, err)
+	must(t, up.Install(context.Background(), nil))
+	staged := u.hd1StagedDir()
+	u.mu.Lock()
+	helper := u.helper
+	u.mu.Unlock()
+	must(t, u.MarkQuit()) // the app quits
+
+	u.Config.URL = ff2.srv.URL + "/feeds/"
+	up2, err := u.Check(context.Background())
+	must(t, err)
+	if err := up2.Install(context.Background(), nil); err == nil {
+		t.Fatal("1.2.0 staged over an update marked to install")
+	}
+	u.mu.Lock()
+	gotHelper, gotVersion := u.helper, u.stagedVersion
+	u.mu.Unlock()
+	if u.hd1StagedDir() != staged || gotHelper != helper || gotVersion != "1.1.0" {
+		t.Fatalf("staged %q %s, want %q 1.1.0 with its helper", u.hd1StagedDir(), gotVersion, staged)
+	}
+	if w := workDirs(); len(w) != 1 || w[0] != staged {
+		t.Fatalf("update folders %v, want only the marked %s", w, staged)
+	}
+
+	app.Process.Kill()
+	app.Wait()
+	deadline := time.Now().Add(15 * time.Second)
+	for {
+		b, _ := os.ReadFile(versionFile(target))
+		if string(b) == "1.1.0" && len(workDirs()) == 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("installed %q after quitting, want 1.1.0 (folders %v)", b, workDirs())
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	time.Sleep(time.Second) // nothing swaps 1.2.0 in after it
+	if b, _ := os.ReadFile(versionFile(target)); string(b) != "1.1.0" {
+		t.Fatalf("installed %q, want 1.1.0", b)
+	}
+}

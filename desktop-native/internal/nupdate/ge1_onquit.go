@@ -1,7 +1,6 @@
 package nupdate
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 )
@@ -61,11 +60,5 @@ func ge1Arm(c *Config, work string) error {
 // reopening it, unless MarkRelaunch asked for that). The app calls it from
 // its quit sequence.
 func (u *Updater) MarkQuit() error {
-	u.mu.Lock()
-	work := u.staged
-	u.mu.Unlock()
-	if work == "" {
-		return errors.New("nupdate: no update staged")
-	}
-	return os.WriteFile(filepath.Join(work, ge1QuitFile), nil, 0o644)
+	return u.hd1Mark(ge1QuitFile)
 }

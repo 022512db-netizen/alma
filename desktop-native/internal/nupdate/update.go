@@ -52,6 +52,9 @@ type Updater struct {
 	stagedVersion string
 	helper        *os.Process
 	c3InFlight    atomic.Int32 // downloads in flight (the pre-warm waits)
+	// marked: MarkRelaunch or MarkQuit told the staged update's helper
+	// to install it, so a newer download is discarded (hd1_supersede.go).
+	marked bool
 }
 
 // Update is a newer version the feed offers.
@@ -200,13 +203,7 @@ func (u *Updater) Staged() bool {
 // MarkRelaunch asks the swap helper to open the app again after it has
 // swapped the update in. The caller then quits the app.
 func (u *Updater) MarkRelaunch() error {
-	u.mu.Lock()
-	work := u.staged
-	u.mu.Unlock()
-	if work == "" {
-		return errors.New("nupdate: no update staged")
-	}
-	return os.WriteFile(filepath.Join(work, "relaunch"), nil, 0o644)
+	return u.hd1Mark("relaunch")
 }
 
 // Install downloads the update, verifies it, unpacks and checks it next to
@@ -274,7 +271,9 @@ func (up *Update) Install(ctx context.Context, progress func(done, total int64))
 	if err != nil {
 		return fmt.Errorf("nupdate: helper: %w", err)
 	}
-	u.hd1Stage(work, up.Version, cmd)
+	if err := u.hd1Stage(work, up.Version, cmd); err != nil {
+		return err // the app is going with the update staged before
+	}
 	ok = true
 	return nil
 }

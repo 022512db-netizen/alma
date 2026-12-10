@@ -1,8 +1,11 @@
 package nupdate
 
 import (
+	"errors"
+	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 )
 
 // One staged update at a time (Discord: humorce). Each Install starts a
@@ -28,10 +31,40 @@ func (u *Updater) hd1AlreadyStaged(version string) bool {
 	return err == nil
 }
 
-// hd1Stage records work (its helper cmd started) as the staged update and
-// retires the one staged before it.
-func (u *Updater) hd1Stage(work, version string, cmd *exec.Cmd) {
+// The app checks on while an update waits (app/upd_latest.go), so a newer
+// download can finish while the app quits into the one staged before.
+// Once MarkRelaunch or MarkQuit has told that helper to install, it is the
+// one that runs: a newer update staged then is discarded, its helper
+// stopped and its folder removed (Install's cleanup), rather than retiring
+// the helper the quit counts on. Marking and staging take u.mu, so one
+// always sees the other.
+
+// hd1Mark writes the file that tells the staged update's helper to
+// install it (relaunch, ge1QuitFile) and fixes that update as the one.
+func (u *Updater) hd1Mark(name string) error {
 	u.mu.Lock()
+	defer u.mu.Unlock()
+	if u.staged == "" {
+		return errors.New("nupdate: no update staged")
+	}
+	if err := os.WriteFile(filepath.Join(u.staged, name), nil, 0o644); err != nil {
+		return err
+	}
+	u.marked = true
+	return nil
+}
+
+// hd1Stage records work (its helper cmd started) as the staged update and
+// retires the one staged before it, unless that one is marked to install:
+// then work's helper is stopped and an error returned, and the caller
+// removes work.
+func (u *Updater) hd1Stage(work, version string, cmd *exec.Cmd) error {
+	u.mu.Lock()
+	if u.marked {
+		u.mu.Unlock()
+		cmd.Process.Kill() // its cmd.Wait goroutine reaps it
+		return fmt.Errorf("nupdate: %s came too late: the app is quitting into the update staged before", version)
+	}
 	oldWork, oldHelper := u.staged, u.helper
 	u.staged, u.stagedVersion, u.helper = work, version, cmd.Process
 	u.mu.Unlock()
@@ -41,6 +74,7 @@ func (u *Updater) hd1Stage(work, version string, cmd *exec.Cmd) {
 	if oldWork != "" && oldWork != work {
 		os.RemoveAll(oldWork)
 	}
+	return nil
 }
 
 // hd1StagedDir is the staged update's work dir ("" when none), which a
