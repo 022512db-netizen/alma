@@ -59,6 +59,10 @@ type slBridge struct {
 	vd     *slVDMgr
 	vdOnce sync.Once
 	vdOps  chan func()
+	// vdAsk: the latest vdisplay request per id (by vdN); an older one
+	// still queued behind it is skipped (slVDAsk).
+	vdAsk map[string]uint64
+	vdN   uint64
 }
 
 type slBridgeSess struct {
@@ -148,6 +152,50 @@ func newSlBridge(send func(m map[string]any)) *slBridge {
 	}
 }
 
+// slVDSlow: a vdisplay request taking longer is logged (the server waits 25 s).
+const slVDSlow = 5 * time.Second
+
+// vdMark records a vdisplay request for id as the latest; vdLatest says
+// whether request n still is.
+func (b *slBridge) vdMark(id string) uint64 {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.vdAsk == nil {
+		b.vdAsk = map[string]uint64{}
+	}
+	b.vdN++
+	b.vdAsk[id] = b.vdN
+	return b.vdN
+}
+
+func (b *slBridge) vdLatest(id string, n uint64) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.vdAsk[id] == n
+}
+
+// slRtcFast: a message the read loop hands over at once (it only queues
+// work of its own), never behind a capture starting or moving, which can
+// take a long while: a display request waiting behind one went unanswered
+// for minutes (2026-12-11, the phone's shape never came).
+func slRtcFast(raw json.RawMessage) bool {
+	var m struct {
+		T string `json:"t"`
+	}
+	return raw != nil && json.Unmarshal(raw, &m) == nil && (m.T == "vdisplay" || m.T == "vdwindow")
+}
+
+// slRtcType is a message's t, for the log.
+func slRtcType(raw json.RawMessage) string {
+	var m struct {
+		T string `json:"t"`
+	}
+	if json.Unmarshal(raw, &m) != nil || m.T == "" {
+		return "?"
+	}
+	return m.T
+}
+
 // vdDo runs op on the display's queue.
 func (b *slBridge) vdDo(op func()) {
 	b.vdOnce.Do(func() {
@@ -192,6 +240,9 @@ func (b *slBridge) in(raw json.RawMessage) {
 		Width     float64 `json:"width"`
 		Height    float64 `json:"height"`
 		Window    float64 `json:"window"`
+		// Seq: the server's number for a vdisplay request, echoed in the
+		// answer so a late answer is never taken for a later request's.
+		Seq *float64 `json:"seq"`
 	}
 	if json.Unmarshal(raw, &m) != nil || m.ID == "" {
 		return
@@ -199,8 +250,27 @@ func (b *slBridge) in(raw json.RawMessage) {
 	switch m.T {
 	case "vdisplay":
 		if b.vd != nil {
-			id, w, h := m.ID, m.Width, m.Height
-			b.vdDo(func() { b.send(b.vd.request(id, w, h)) })
+			id, w, h, seq := m.ID, m.Width, m.Height, m.Seq
+			n := b.vdMark(id)
+			b.vdDo(func() {
+				if !b.vdLatest(id, n) {
+					// A newer ask for id is queued behind this one. The
+					// server asks one at a time, so this one's asker has
+					// already given up: answering it would only make the
+					// Mac build a display at a shape no phone wants now
+					// (2026-12-11: a queue of them took minutes).
+					return
+				}
+				start := time.Now()
+				reply := b.vd.request(id, w, h)
+				if d := time.Since(start); d > slVDSlow {
+					log.Printf("[screen-live] phone display: %.0f×%.0f took %s", w, h, slDur(d))
+				}
+				if seq != nil {
+					reply["seq"] = *seq
+				}
+				b.send(reply)
+			})
 		}
 		return
 	case "vdwindow":
@@ -684,7 +754,11 @@ func (a *App) slRtcStart(h *api.BrIabHost) {
 			case <-a.ctx.Done():
 				return
 			case m := <-ins:
+				start := time.Now()
 				b.in(m)
+				if d := time.Since(start); d > slVDSlow {
+					log.Printf("[screen-live] bridge: a %s message held the read loop %s", slRtcType(m), slDur(d))
+				}
 			}
 		}
 	}()
@@ -694,6 +768,10 @@ func (a *App) slRtcStart(h *api.BrIabHost) {
 		if m == nil {
 			// The socket went: every session ends, ahead of anything queued.
 			b.closeAll()
+		}
+		if slRtcFast(m) {
+			b.in(m)
+			return
 		}
 		select {
 		case ins <- m:

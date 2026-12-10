@@ -104,6 +104,7 @@ type rtcState struct {
 	vdWinWaiters   map[string][]chan bool
 	vdListeners    map[int]vdListener
 	vdNext         int
+	vdSeq          int64
 	availWaiters   []chan struct{}
 }
 
@@ -114,7 +115,12 @@ type vdReply struct {
 	err  error
 }
 
-type vdWaiter struct{ ch chan vdReply }
+// vdWaiter is one vdisplay request waiting; seq is its number, echoed in
+// the bridge's answer (an older bridge echoes none: answered in order).
+type vdWaiter struct {
+	ch  chan vdReply
+	seq int64
+}
 
 // rtcReadyLocked is attachNativeHost's {t:"ready"}; back is what to call
 // once the lock is let go.

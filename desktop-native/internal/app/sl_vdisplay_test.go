@@ -3,6 +3,7 @@ package app
 import (
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/yetone/alma/desktop-native/internal/herdr"
 )
@@ -239,6 +240,77 @@ func TestSlBridgeAnswersVDisplay(t *testing.T) {
 	<-out
 	if !f.procs[0].closed {
 		t.Fatal("the socket went, the display stayed")
+	}
+}
+
+// Asks queued behind a slow one: only the newest is made and answered,
+// with its seq (2026-12-11: a queue of stale shapes took minutes, each
+// answer taken for the next ask's).
+func TestSlBridgeSkipsSupersededVDisplay(t *testing.T) {
+	out := make(chan map[string]any, 8)
+	b := newSlBridge(func(m map[string]any) { out <- m })
+	f := newFakeVD()
+	b.vd = f.m
+	gate := make(chan struct{})
+	b.vdDo(func() { <-gate })
+	b.in([]byte(`{"t":"vdisplay","id":"s1","width":382,"height":678,"seq":1}`))
+	b.in([]byte(`{"t":"vdisplay","id":"s1","width":669,"height":951,"seq":2}`))
+	b.in([]byte(`{"t":"vdisplay","id":"s2","width":400,"height":800,"seq":3}`))
+	b.in([]byte(`{"t":"vdisplay","id":"s1","width":951,"height":669,"seq":4}`))
+	close(gate)
+	got := []map[string]any{<-out, <-out}
+	b.vdDo(func() { out <- nil })
+	if m := <-out; m != nil {
+		t.Fatalf("a superseded ask was answered: %v", m)
+	}
+	if got[0]["id"] != "s2" || got[0]["seq"] != float64(3) {
+		t.Fatalf("other id: %v", got[0])
+	}
+	if got[1]["id"] != "s1" || got[1]["seq"] != float64(4) || got[1]["width"] != float64(951*2) {
+		t.Fatalf("newest: %v", got[1])
+	}
+	if len(f.procs) != 2 {
+		t.Fatalf("%d displays made, want 2 (s2's, then s1's newest)", len(f.procs))
+	}
+}
+
+// The read loop hands display asks over at once, never behind a capture.
+func TestSlRtcFast(t *testing.T) {
+	for raw, want := range map[string]bool{
+		`{"t":"vdisplay","id":"a"}`: true,
+		`{"t":"vdwindow","id":"a"}`: true,
+		`{"t":"update","id":"a"}`:   false,
+		`{"t":"create","id":"a"}`:   false,
+		`nope`:                      false,
+	} {
+		if got := slRtcFast([]byte(raw)); got != want {
+			t.Errorf("%s: %v", raw, got)
+		}
+	}
+	if slRtcFast(nil) {
+		t.Error("nil")
+	}
+}
+
+// A helper that missed an answer's deadline is stale: its late line would
+// be read as the next request's answer, so the next shape takes a new one.
+func TestSlVDExecLateHelperIsReplaced(t *testing.T) {
+	p := &slVDExec{lines: make(chan slVDLine, 4)}
+	if _, err := p.read(10 * time.Millisecond); err == nil {
+		t.Fatal("no answer, no error")
+	}
+	p.lines <- slVDLine{SlVirtualDisplayInfo: herdr.SlVirtualDisplayInfo{ID: 9}}
+	if _, err := p.Resize(400, 800); !errors.Is(err, herdr.ErrSlVDShape) {
+		t.Fatalf("a late helper resized: %v", err)
+	}
+	q := &slVDExec{lines: make(chan slVDLine, 1)}
+	q.lines <- slVDLine{SlVirtualDisplayInfo: herdr.SlVirtualDisplayInfo{ID: 3}}
+	if i, err := q.read(time.Second); err != nil || i.ID != 3 {
+		t.Fatalf("%v %v", i, err)
+	}
+	close(q.lines)
+	if _, err := q.read(time.Second); err == nil {
+		t.Fatal("an ended helper answered")
 	}
 }
 

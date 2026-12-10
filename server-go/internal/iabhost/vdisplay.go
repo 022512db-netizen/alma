@@ -111,7 +111,8 @@ func (h *Hub) VirtualDisplay(ctx context.Context, key string, width, height floa
 		return nil, errNoVirtualDisplays
 	}
 	host := h.rtc.host
-	w := &vdWaiter{ch: make(chan vdReply, 1)}
+	h.rtc.vdSeq++
+	w := &vdWaiter{ch: make(chan vdReply, 1), seq: h.rtc.vdSeq}
 	if h.rtc.vdWaiters == nil {
 		h.rtc.vdWaiters = map[string][]*vdWaiter{}
 	}
@@ -121,6 +122,7 @@ func (h *Hub) VirtualDisplay(ctx context.Context, key string, width, height floa
 	m.Set("id", key)
 	m.Set("width", jsRound(width))
 	m.Set("height", jsRound(height))
+	m.Set("seq", w.seq)
 	h.mu.Unlock()
 	postBridge(host, m)
 
@@ -271,8 +273,25 @@ func (h *Hub) vdAnswer(c *client, m *jsonx.Object) bool {
 		}
 		return h.answerVDWindowsLocked(key+":"+strconv.FormatInt(int64(wid), 10), m.Val("moved") == true)
 	}
+	// The bridge echoes the request's seq: its answer goes to that request
+	// alone, and one that came after its asker gave up goes to none (taken
+	// in order, it was the next request's answer, a display at a shape
+	// asked for before: 2026-12-11).
+	seq := int64(-1)
+	if v, ok := m.Val("seq").(float64); ok {
+		seq = int64(v)
+	}
+	answer := func(r vdReply) bool {
+		if seq < 0 {
+			return h.answerVirtualDisplaysLocked(key, r)
+		}
+		// Only this server numbers its requests (Node's never do): a late
+		// answer is ours, dropped here rather than handed on.
+		h.answerVDSeqLocked(key, seq, r)
+		return true
+	}
 	if e, ok := m.Val("error").(string); ok {
-		return h.answerVirtualDisplaysLocked(key, vdReply{err: errors.New(e)})
+		return answer(vdReply{err: errors.New(e)})
 	}
 	num := func(k string) float64 {
 		v, ok := m.Val(k).(float64)
@@ -288,7 +307,26 @@ func (h *Hub) vdAnswer(c *client, m *jsonx.Object) bool {
 			info.Scale = 2
 		}
 	}
-	return h.answerVirtualDisplaysLocked(key, vdReply{info: info})
+	return answer(vdReply{info: info})
+}
+
+// answerVDSeqLocked answers key's waiter numbered seq, if it still waits.
+func (h *Hub) answerVDSeqLocked(key string, seq int64, r vdReply) bool {
+	list := h.rtc.vdWaiters[key]
+	for i, w := range list {
+		if w.seq != seq {
+			continue
+		}
+		w.ch <- r
+		list = append(list[:i:i], list[i+1:]...)
+		if len(list) == 0 {
+			delete(h.rtc.vdWaiters, key)
+		} else {
+			h.rtc.vdWaiters[key] = list
+		}
+		return true
+	}
+	return false
 }
 
 // jsRound is Math.round.

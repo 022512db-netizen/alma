@@ -94,7 +94,7 @@ func TestG201d2VirtualDisplay(t *testing.T) {
 		return answer{}
 	}
 	a1 := ask("k", 390.4, 843.6)
-	want(t, read(t, host), `{"type":"rtc_bridge","m":{"t":"vdisplay","id":"k","width":390,"height":844}}`)
+	want(t, read(t, host), `{"type":"rtc_bridge","m":{"t":"vdisplay","id":"k","width":390,"height":844,"seq":1}}`)
 	// An answer for a key Go never asked about is Node's.
 	write(t, host, `{"type":"rtc_bridge","m":{"t":"vdisplay","id":"node","displayId":9}}`)
 	eventually(t, func() bool { return len(r.node.frames()) == 2 })
@@ -106,9 +106,9 @@ func TestG201d2VirtualDisplay(t *testing.T) {
 
 	// Two asks for one key are answered in order.
 	a2 := ask("k", 400, 800)
-	want(t, read(t, host), `{"type":"rtc_bridge","m":{"t":"vdisplay","id":"k","width":400,"height":800}}`)
+	want(t, read(t, host), `{"type":"rtc_bridge","m":{"t":"vdisplay","id":"k","width":400,"height":800,"seq":2}}`)
 	a3 := ask("k", 0, 0)
-	want(t, read(t, host), `{"type":"rtc_bridge","m":{"t":"vdisplay","id":"k","width":0,"height":0}}`)
+	want(t, read(t, host), `{"type":"rtc_bridge","m":{"t":"vdisplay","id":"k","width":0,"height":0,"seq":3}}`)
 	write(t, host, `{"type":"rtc_bridge","m":{"t":"vdisplay","id":"k","error":"no room"}}`)
 	if a := wait(a2); a.err == nil || a.err.Error() != "no room" {
 		t.Fatalf("%+v", a)
@@ -116,6 +116,28 @@ func TestG201d2VirtualDisplay(t *testing.T) {
 	write(t, host, `{"type":"rtc_bridge","m":{"t":"vdisplay","id":"k","removed":true}}`)
 	if a := wait(a3); a.err != nil || a.info != nil {
 		t.Fatalf("%+v", a)
+	}
+
+	// Numbered: an answer goes to its own ask, and one that comes after
+	// its ask gave up goes to none (not to the next ask: 2026-12-11).
+	wasVD := vdTimeout
+	vdTimeout = 30 * time.Millisecond
+	late := ask("k", 300, 600)
+	want(t, read(t, host), `{"type":"rtc_bridge","m":{"t":"vdisplay","id":"k","width":300,"height":600,"seq":4}}`)
+	if a := wait(late); a.err == nil || a.err.Error() != "the virtual display did not come up in time" {
+		t.Fatalf("%+v", a)
+	}
+	vdTimeout = wasVD
+	a5 := ask("k", 600, 300)
+	want(t, read(t, host), `{"type":"rtc_bridge","m":{"t":"vdisplay","id":"k","width":600,"height":300,"seq":5}}`)
+	nodeFrames := len(r.node.frames())
+	write(t, host, `{"type":"rtc_bridge","m":{"t":"vdisplay","id":"k","seq":4,"displayId":6,"width":600,"height":1200}}`)
+	write(t, host, `{"type":"rtc_bridge","m":{"t":"vdisplay","id":"k","seq":5,"displayId":7,"width":1200,"height":600}}`)
+	if a := wait(a5); a.err != nil || a.info == nil || a.info.ID != 7 {
+		t.Fatalf("%+v", a)
+	}
+	if n := len(r.node.frames()); n != nodeFrames {
+		t.Fatalf("a late numbered answer went to Node: %d frames, was %d", n, nodeFrames)
 	}
 
 	// The window moved, not moved, and an old bridge that never answers.
@@ -148,7 +170,7 @@ func TestG201d2VirtualDisplay(t *testing.T) {
 
 	// The host going answers what waits and tells the listeners.
 	a4 := ask("k", 390, 844)
-	want(t, read(t, host), `{"type":"rtc_bridge","m":{"t":"vdisplay","id":"k","width":390,"height":844}}`)
+	want(t, read(t, host), `{"type":"rtc_bridge","m":{"t":"vdisplay","id":"k","width":390,"height":844,"seq":6}}`)
 	_ = host.Close(websocket.StatusNormalClosure, "")
 	if a := wait(a4); a.err == nil || a.err.Error() != "native bridge closed" {
 		t.Fatalf("%+v", a)

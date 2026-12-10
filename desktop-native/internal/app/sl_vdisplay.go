@@ -270,8 +270,18 @@ func (m *slVDMgr) closeAll() {
 type slVDExec struct {
 	cmd  *exec.Cmd
 	in   io.WriteCloser
-	out  *bufio.Scanner
 	done chan struct{}
+	// lines: the helper's stdout, one reader for its life. A read that
+	// gave up leaves its line to come later, so the helper is stale
+	// after one (late: each answer would be taken for the next request's)
+	// and the next shape takes a new one.
+	lines chan slVDLine
+	late  bool
+}
+
+type slVDLine struct {
+	herdr.SlVirtualDisplayInfo
+	Error string `json:"error"`
 }
 
 // slVDSpawn runs this binary as the helper (main.go).
@@ -297,7 +307,8 @@ func slVDSpawn(w, h float64, slot int) (slVDProc, herdr.SlVirtualDisplayInfo, er
 	if err := cmd.Start(); err != nil {
 		return nil, none, err
 	}
-	p := &slVDExec{cmd: cmd, in: in, out: bufio.NewScanner(outPipe), done: make(chan struct{})}
+	p := &slVDExec{cmd: cmd, in: in, done: make(chan struct{}), lines: make(chan slVDLine, 4)}
+	go p.readLines(bufio.NewScanner(outPipe))
 	go func() { _ = cmd.Wait(); close(p.done) }()
 	// Up to 6 s for its 2× mode, 8 more for the arrangement to hold (settle).
 	info, err := p.read(18 * time.Second)
@@ -308,34 +319,42 @@ func slVDSpawn(w, h float64, slot int) (slVDProc, herdr.SlVirtualDisplayInfo, er
 	return p, info, nil
 }
 
-// read takes the helper's next line.
-func (p *slVDExec) read(limit time.Duration) (herdr.SlVirtualDisplayInfo, error) {
-	type line struct {
-		herdr.SlVirtualDisplayInfo
-		Error string `json:"error"`
-	}
-	got := make(chan line, 1)
-	go func() {
-		var l line
-		if !p.out.Scan() {
-			l.Error = "the virtual display's helper ended"
-		} else if err := json.Unmarshal(p.out.Bytes(), &l); err != nil {
+// readLines hands the helper's lines over until it ends.
+func (p *slVDExec) readLines(sc *bufio.Scanner) {
+	defer close(p.lines)
+	for sc.Scan() {
+		var l slVDLine
+		if err := json.Unmarshal(sc.Bytes(), &l); err != nil {
 			l.Error = err.Error()
 		}
-		got <- l
-	}()
+		p.lines <- l
+	}
+}
+
+// read takes the helper's next line.
+func (p *slVDExec) read(limit time.Duration) (herdr.SlVirtualDisplayInfo, error) {
+	t := time.NewTimer(limit)
+	defer t.Stop()
 	select {
-	case l := <-got:
+	case l, ok := <-p.lines:
+		if !ok {
+			return herdr.SlVirtualDisplayInfo{}, errors.New("the virtual display's helper ended")
+		}
 		if l.Error != "" {
 			return l.SlVirtualDisplayInfo, errors.New(l.Error)
 		}
 		return l.SlVirtualDisplayInfo, nil
-	case <-time.After(limit):
+	case <-t.C:
+		p.late = true
 		return herdr.SlVirtualDisplayInfo{}, errors.New("the virtual display's helper did not answer")
 	}
 }
 
 func (p *slVDExec) Resize(w, h float64) (herdr.SlVirtualDisplayInfo, error) {
+	if p.late {
+		// Its answers would come one behind: a new helper takes over.
+		return herdr.SlVirtualDisplayInfo{}, herdr.ErrSlVDShape
+	}
 	if _, err := fmt.Fprintf(p.in, "{\"w\":%g,\"h\":%g}\n", w, h); err != nil {
 		return herdr.SlVirtualDisplayInfo{}, err
 	}
