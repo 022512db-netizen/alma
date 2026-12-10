@@ -331,7 +331,7 @@ func (s *Server) turnPromptRequest(threadID, id string, in *jsonx.Object) {
 	// G7 (d) step 1: the provider options request.
 	provOpts, provOptsWhy := s.turnProviderOptsInputs(ctx, db, threadID, str("providerId"), str("modelId"), h, thread, provider, providerWhy, compact)
 	presend, presendWhy := s.turnPresendInputs(ctx, db, threadID, str("model"), thread, compact) // G7 step 4.2h
-	sumHas, sumTurn, sumWhy := turnSummaryInputs(ctx, db, str("model"), str("providerId"), str("modelId"), compact)
+	sumHas, sumTurn, sumWhy := turnSummaryInputs(ctx, db, str("model"), str("providerId"), str("modelId"), compact, s.acpSummaryWhy())
 	modelWire := s.turnModelWireInputs(ctx, db, str("model"), h, thread)                                 // G7 4.3 step 3 parts 2-3
 	offloadAt, offloadRead := imageOffloadSetting(ctx, db)                                               // G214
 	savedUser := s.turnSavedUser(threadID, h.Val("userMessage"), str("retryOfMessageId"), str("source")) // part 3
@@ -577,6 +577,9 @@ func (s *Server) turnPresendInputs(ctx context.Context, db *sql.DB, threadID, mo
 		in.StoredWireRatio = turnprep.StoredWireRatio(thread)
 	}
 	in.Summary, in.SummaryWhy = presendSummaryInputs(ctx, db, model, compact)
+	if in.SummaryWhy == "" {
+		in.Summary, in.SummaryWhy = s.acpSummaryBlock(ctx, db, threadID, in.Summary) // G279c-2c
+	}
 	return in, ""
 }
 
@@ -596,7 +599,7 @@ var summaryModelTypes = map[string]bool{
 // (summaryIsTurnModel). A why where Node's answer is not Go's to know: a
 // plugin provider (its authentication and model are Node's), a type
 // getAIModel would throw on or spawn an agent for.
-func turnSummaryInputs(ctx context.Context, db *sql.DB, model, providerID, modelID string, compact *turnprep.Compact) (has, isTurn bool, why string) {
+func turnSummaryInputs(ctx context.Context, db *sql.DB, model, providerID, modelID string, compact *turnprep.Compact, acpWhy string) (has, isTurn bool, why string) {
 	switch {
 	case compact == nil:
 		return false, false, "no compaction inputs"
@@ -637,8 +640,13 @@ func turnSummaryInputs(ctx context.Context, db *sql.DB, model, providerID, model
 	}
 	pt, _ := row.Val("type").(string)
 	switch {
+	case pt == "acp" && acpWhy != "":
+		return false, false, acpWhy
 	case pt == "acp":
-		return false, false, "an ACP summary provider"
+		// G279c-2c: the Go ACP host's per-call sessions (acpSummaryBlock),
+		// never the turn's own model: go-turn-bridge.ts makes no ACP turn's
+		// summary call itself.
+		return true, false, ""
 	case !summaryModelTypes[pt]:
 		return false, false, "summary provider type " + strconv.Quote(pt)
 	case pt == "azure" && !jsonx.Truthy(row.Val("baseURL")):

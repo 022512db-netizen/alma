@@ -63,8 +63,7 @@ func (t *turn) nodeLessSummarizer() compactSummarizer {
 	}
 	threadID := t.p.ThreadID
 	return func(ctx context.Context, req compaction.Request) (string, error) {
-		m, err := r.dbModelWith(&nodebridge.TurnPrepareResponse{ThreadID: threadID, ProviderID: sm.ProviderID, ModelID: sm.ModelID, Provider: sm.Provider,
-			AihubmixResponses: sm.AihubmixResponses}, r.Fetch, func(string, string) string { return "" })
+		m, err := r.summaryModelFor(threadID, sm)
 		if err != nil {
 			return "", err
 		}

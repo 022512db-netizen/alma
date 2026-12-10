@@ -156,6 +156,18 @@ func (s *Server) idleACP(ctx context.Context, db *sql.DB, threadID string, e tur
 			acp.FastMode = &b
 		}
 	}
+	cfg, why := s.acpSessionConfig(ctx, db, row, modelID, wsPath)
+	if why != "" {
+		return nil, why
+	}
+	acp.Config = *cfg
+	return acp, ""
+}
+
+// acpSessionConfig is buildAcpSessionConfig for a session Go starts, the
+// linked provider's models recorded for the host's proxies; a why when the
+// config is Node's to build or the agent can't start here.
+func (s *Server) acpSessionConfig(ctx context.Context, db *sql.DB, row *jsonx.Object, modelID, wsPath string) (*nodebridge.TurnACPConfig, string) {
 	cfg, err := acphost.BuildTurnACPConfig(ctx, s.acpConfigDeps(db), row, modelID, wsPath)
 	var start *acphost.AgentStartError
 	switch {
@@ -171,8 +183,7 @@ func (s *Server) idleACP(ctx context.Context, db *sql.DB, threadID string, e tur
 			m.RecordLinkedProviderModels(cfg.LinkedProviderID, cfg.TargetModelID, cfg.PassthroughModelIDs)
 		}
 	}
-	acp.Config = *cfg
-	return acp, ""
+	return cfg, ""
 }
 
 // acpTurnEffort is effectiveReasoningEffort: buildTurnProviderOptions'

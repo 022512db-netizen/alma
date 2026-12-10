@@ -20,10 +20,12 @@ package turns
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log"
 	"os"
 	"strconv"
 
+	"github.com/yetone/alma/server-go/ai/provider"
 	"github.com/yetone/alma/server-go/internal/compaction"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
@@ -52,6 +54,32 @@ type TurnStartSummaryModel struct {
 	// AihubmixResponses (go-bridge(aihubmix admission)): getAIModel's
 	// catalog answer for an aihubmix summary model.
 	AihubmixResponses bool `json:"aihubmixResponses"`
+	// ACP (G279c-2c): an ACP provider's agent session config; each summary
+	// call runs in a session of its own on the Go ACP host.
+	ACP *nodebridge.TurnACP `json:"acp,omitempty"`
+}
+
+// ACPSummaryHost is the Go ACP host's summary model (acphost.Host).
+type ACPSummaryHost interface {
+	SummaryModel(threadID, providerID, modelID string, a *nodebridge.TurnACP) provider.LanguageModel
+}
+
+// summaryModelFor is the summary model sm names, as getAIModel builds it
+// for the thread, or acpSummaryModel for an ACP provider's.
+func (r *Runner) summaryModelFor(threadID string, sm *TurnStartSummaryModel) (provider.LanguageModel, error) {
+	if sm.ACP != nil {
+		var h ACPHost
+		if r.ACP != nil {
+			h = r.ACP()
+		}
+		sh, ok := h.(ACPSummaryHost)
+		if !ok {
+			return nil, errors.New("an ACP summary model without the Go ACP host")
+		}
+		return sh.SummaryModel(threadID, sm.ProviderID, sm.ModelID, sm.ACP), nil
+	}
+	return r.dbModelWith(&nodebridge.TurnPrepareResponse{ThreadID: threadID, ProviderID: sm.ProviderID, ModelID: sm.ModelID, Provider: sm.Provider,
+		AihubmixResponses: sm.AihubmixResponses}, r.Fetch, func(string, string) string { return "" })
 }
 
 // NodeSummaryEnabled is false under ALMA_NODE_COMPACT_CALLBACK=1 (or
@@ -132,8 +160,7 @@ func (r *Runner) planCompactFrom(threadID string, in *TurnStartInput, msgs []any
 	}
 	// go-bridge(session admission): Node builds a summary model with the
 	// thread (getAIModel's threadId: opencode-go's and claude-subscription's session).
-	m, err := r.dbModelWith(&nodebridge.TurnPrepareResponse{ThreadID: threadID, ProviderID: in.Summary.ProviderID, ModelID: in.Summary.ModelID, Provider: in.Summary.Provider,
-		AihubmixResponses: in.Summary.AihubmixResponses}, r.Fetch, func(string, string) string { return "" })
+	m, err := r.summaryModelFor(threadID, &in.Summary)
 	if err != nil {
 		log.Printf("%s thread %s: summary model: %v — Node compacts", logPrefix, threadID, err)
 		return nil, nil, false
