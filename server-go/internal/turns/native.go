@@ -1152,8 +1152,9 @@ func (k *keyedLocks) lock(key string) func() {
 }
 
 // webViaDeepSeek: Settings → Web Search → DeepSeek sends WebSearch and
-// WebFetch to DeepSeek's Search and Fetch APIs, which only Node calls
-// (electron/tools/deepseekWeb.ts), so those calls go to Node.
+// WebFetch to DeepSeek's Search and Fetch APIs, and → MCP server to that
+// server's own search and fetch tools (Discord: xinmm), which only Node calls
+// (electron/tools/deepseekWeb.ts, mcpWeb.ts), so those calls go to Node.
 func webViaDeepSeek(web *nodebridge.TurnNativeWeb) bool {
-	return web != nil && web.Engine == "deepseek"
+	return web != nil && (web.Engine == "deepseek" || web.Engine == "mcp")
 }

@@ -11,8 +11,9 @@ import { toolHooksContext } from './toolHooks';
 import { iabNativeHost } from '../iab-native-host';
 import { usesNativeIabBrowser } from './nativeIabBrowser';
 import { deepSeekSearch, deepSeekWebConfig, type DeepSeekWebConfig } from './deepseekWeb';
+import { mcpWebSearch, mcpWebServer } from './mcpWeb';
 
-type SearchEngine = 'google' | 'xiaohongshu' | 'deepseek';
+type SearchEngine = 'google' | 'xiaohongshu' | 'deepseek' | 'mcp';
 
 const _require = createRequire(import.meta.url);
 const TurndownService: typeof import('turndown') = _require('turndown');
@@ -1781,6 +1782,31 @@ const performSearch = async (
     const normalizedBlocked = new Set([...DEFAULT_SKIPPED_DOMAINS, ...(blocked_domains ?? [])].map(normalizeDomain).filter(Boolean));
     const maxResults = max_results ?? 5;
 
+    // Settings → Web Search → MCP server: the server's own search tool answers (Discord: xinmm).
+    const mcpServer = mcpWebServer();
+    if (mcpServer) {
+        try {
+            const found = await mcpWebSearch(mcpServer, query, maxResults, abortSignal);
+            if (found) {
+                const linked = found.filter(r => r.url);
+                const byUrl = new Map(linked.map(r => [r.url, r]));
+                const kept =
+                    linked.length > 0
+                        ? filterSerpResults(linked, normalizedAllowed, normalizedBlocked)
+                              .slice(0, maxResults)
+                              .map(r => byUrl.get(r.url) ?? r)
+                        : found;
+                console.log(`[WebSearch] MCP server ${mcpServer} returned ${found.length} results, ${kept.length} kept`);
+                const fetchedAt = new Date().toISOString();
+                return kept.map(r => ({ ...r, summary: r.snippet, fetchedAt }));
+            }
+            console.warn(`[WebSearch] MCP server ${mcpServer} has no search tool; using the default search`);
+        } catch (error) {
+            if (abortSignal?.aborted) throw error;
+            console.warn(`[WebSearch] MCP server ${mcpServer} failed (${error instanceof Error ? error.message : String(error)}); using the default search`);
+        }
+    }
+
     if (getSearchEngineFromSettings() === 'deepseek') {
         const cfg = deepSeekWebConfig();
         if (cfg) {
@@ -1795,7 +1821,7 @@ const performSearch = async (
     const http = searchesOverHttp();
     // Xiaohongshu needs a browser engine (JS-rendered, signed-in); over HTTP the general web search runs instead.
     const setting = getSearchEngineFromSettings();
-    const searchEngine: SearchEngine = http || setting === 'deepseek' ? 'google' : setting;
+    const searchEngine: SearchEngine = http || setting === 'deepseek' || setting === 'mcp' ? 'google' : setting;
     console.log(`[WebSearch] Using search engine: ${http ? 'Google (app web view), then HTTP (DuckDuckGo, Bing)' : searchEngine}`);
 
     let serpResults: BaseResult[];

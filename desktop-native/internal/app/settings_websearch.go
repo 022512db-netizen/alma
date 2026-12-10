@@ -1,10 +1,14 @@
 package app
 
 import (
+	"regexp"
+	"slices"
+	"sort"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
@@ -36,6 +40,56 @@ type webSearchState struct {
 	message   string
 	statusGen int
 	busy      bool // a cookie action is running (cookieStatus === 'loading')
+
+	// The connected MCP servers that have a web search tool, for the
+	// MCP server engine (Discord: xinmm).
+	mcpServers []string
+	mcpLoading bool
+	mcpLoaded  bool
+}
+
+// wsSearchToolRe and wsPlainSearchRe are mcpWeb.ts's pickSearchTool: a
+// server qualifies with web_search, or a plain search tool; a memory
+// search never does.
+var (
+	wsSearchToolRe  = regexp.MustCompile(`(?i)web[_-]?search`)
+	wsPlainSearchRe = regexp.MustCompile(`(?i)^(search|google_search|bing_search|search_web)$`)
+	wsMemoryRe      = regexp.MustCompile(`(?i)memor`)
+)
+
+// wsSearchServers lists, by name, the servers whose tools include a search tool.
+func wsSearchServers(tools []api.CmpMCPTool) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, t := range tools {
+		if seen[t.ServerName] || wsMemoryRe.MatchString(t.Name) {
+			continue
+		}
+		if wsSearchToolRe.MatchString(t.Name) || wsPlainSearchRe.MatchString(t.Name) {
+			seen[t.ServerName] = true
+			out = append(out, t.ServerName)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// webSearchLoadMCP fetches the servers once per settings window.
+func (a *App) webSearchLoadMCP(st *webSearchState) {
+	if st.mcpLoaded || st.mcpLoading || a.client == nil {
+		return
+	}
+	st.mcpLoading = true
+	cl := a.client
+	go func() {
+		tools, err := cl.CmpMCPTools(a.ctx)
+		a.update(func() {
+			st.mcpLoading, st.mcpLoaded = false, true
+			if err == nil {
+				st.mcpServers = wsSearchServers(tools)
+			}
+		})
+	}()
 }
 
 // webSearchShow is showStatus: the message clears after 3s.
@@ -68,9 +122,38 @@ func (a *App) settingsWebSearch(c *ui.Context, p *theme.Palette) {
 			sCard(c, p, func() {
 				ui.Column(c).Children(func() {
 					sFieldLabel(c, p, T("settings.webSearch.selectEngine", "Select Search Engine"))
-					opts := []selOpt{{"google", "Google"}, {"xiaohongshu", T("settings.webSearch.xiaohongshu", "Xiaohongshu (RED)")}, {"deepseek", "DeepSeek"}}
+					opts := []selOpt{{"google", "Google"}, {"xiaohongshu", T("settings.webSearch.xiaohongshu", "Xiaohongshu (RED)")}, {"deepseek", "DeepSeek"}, {"mcp", T("settings.webSearch.mcp", "MCP server")}}
 					if v, ok := s.sSelect(c, p, "webSearch-engine", engine, opts); ok {
 						s.set("webSearch.engine", v)
+						if v == "mcp" && s.str("webSearch.mcpServer") == "" && len(st.mcpServers) > 0 {
+							s.set("webSearch.mcpServer", st.mcpServers[0])
+						}
+					}
+					if engine == "mcp" {
+						// WebSearch and WebFetch go through the chosen server's own tools (Discord: xinmm).
+						a.webSearchLoadMCP(st)
+						cur := s.str("webSearch.mcpServer")
+						var sopts []selOpt
+						for _, n := range st.mcpServers {
+							sopts = append(sopts, selOpt{n, n})
+						}
+						if cur != "" && !slices.Contains(st.mcpServers, cur) {
+							sopts = append(sopts, selOpt{cur, cur})
+						}
+						if len(sopts) > 0 {
+							if cur == "" {
+								cur = sopts[0].value
+								s.set("webSearch.mcpServer", cur)
+							}
+							ui.Box(c).Margin(sgFieldY, 0, 0, 0).Children(func() {
+								if v, ok := s.sSelect(c, p, "webSearch-mcpServer", cur, sopts); ok {
+									s.set("webSearch.mcpServer", v)
+								}
+							})
+						} else if st.mcpLoaded {
+							ui.Text(c, T("settings.webSearch.mcpNone", "")).FontSize(textXs).LineHeight(lhXs).
+								TextColor(p.Destructive).Margin(sgFieldY, 0, 0, 0)
+						}
 					}
 					if engine == "xiaohongshu" {
 						ui.Text(c, T("settings.webSearch.xiaohongshuWarning", "")).FontSize(textXs).LineHeight(lhXs).
@@ -79,6 +162,8 @@ func (a *App) settingsWebSearch(c *ui.Context, p *theme.Palette) {
 					if engine == "deepseek" {
 						// Search and WebFetch go through DeepSeek's APIs with the DeepSeek provider's key (Discord: me9rez).
 						sDesc(c, p, T("settings.webSearch.deepseekNote", ""), 0).Margin(sgFieldY, 0, 0, 0)
+					} else if engine == "mcp" {
+						sDesc(c, p, T("settings.webSearch.mcpNote", ""), 0).Margin(sgFieldY, 0, 0, 0)
 					} else {
 						sDesc(c, p, T("settings.webSearch.engineDescription", ""), 0).Margin(sgFieldY, 0, 0, 0)
 					}

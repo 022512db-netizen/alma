@@ -7,6 +7,7 @@ import { DEFAULT_MAX_BYTES } from './utils';
 import { toolCookieJar } from '../toolCookieJar';
 import { tagNativeTool } from './nativeTool';
 import { deepSeekFetch, deepSeekWebConfig, webEngineIsDeepSeek } from './deepseekWeb';
+import { mcpWebFetch, mcpWebServer } from './mcpWeb';
 import { networkFetch, applyProxyToSession, setupProxyAuth, TOOL_BROWSER_PARTITION, TOOL_BROWSER_USER_AGENT } from '../network';
 
 const _require = createRequire(import.meta.url);
@@ -423,6 +424,19 @@ export const webFetchTool = tool({
     inputSchema: zodSchema(webFetchInputSchema),
     outputSchema: zodSchema(webFetchOutputSchema),
     execute: async ({ url, prompt, max_bytes }, options) => {
+        // Settings → Web Search → MCP server: its fetch tool reads the page (Discord: xinmm),
+        // unless Alma holds sign-in cookies for the site; when it cannot, the page is fetched here.
+        const mcpServer = /^https?:\/\//i.test(url) && !toolCookieJar.headerFor(url) ? mcpWebServer() : null;
+        if (mcpServer) {
+            const signal = (options as { abortSignal?: AbortSignal } | undefined)?.abortSignal;
+            try {
+                const text = await mcpWebFetch(mcpServer, url, signal);
+                if (text !== null) return webFetchOutput(url, 'text/markdown', text, prompt);
+            } catch (error) {
+                if (signal?.aborted) throw error;
+                console.warn(`[WebFetch] MCP server ${mcpServer} failed (${error instanceof Error ? error.message : String(error)}); fetching it directly`);
+            }
+        }
         // Settings → Web Search → DeepSeek: the page comes from DeepSeek's Fetch API,
         // unless Alma holds sign-in cookies for the site (only a local fetch sends them).
         // When DeepSeek cannot fetch it, the page is fetched here as before.
