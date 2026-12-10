@@ -143,14 +143,6 @@ func TestG201FlowTiersAndFreezes(t *testing.T) {
 	}
 }
 
-func obj(kv ...any) *jsonx.Object {
-	o := jsonx.NewObject()
-	for i := 0; i < len(kv); i += 2 {
-		o.Set(kv[i].(string), kv[i+1])
-	}
-	return o
-}
-
 func q(maxShort float64) *VideoQuality { return &VideoQuality{MaxShort: maxShort, HasMaxShort: true} }
 
 func TestG201VideoLimits(t *testing.T) {

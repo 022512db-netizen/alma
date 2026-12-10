@@ -24953,4 +24953,13 @@ Node's until later.
   limits and grabCaptureParams, the binary frame, the cursor plan,
   captureErrorFor, scroll folding and parsing — with Node's tests.
 
-Next: G201b, the session — helper client calls, pump, status, input.
+- G201b: the session on the helper's path (screenlive.Hub/Session, not
+  yet wired) — status, the screenshot pump (shot_display/shot_window,
+  dedup, acks, retry and back-off, locked at the computer, a window that
+  closes), JPEG and binary frames, input in order (folded moves and
+  scrolls, stale moves dropped, held keys let go at the end, dry run),
+  viewer stats and frame acks, the pulse and a silent phone's end, the
+  display's mode change, diagnostics, the re-lock when the phone leaves.
+
+Next: G201c — windows list/focus/close, clipboard, focus, lock/unlock,
+the scrollbar mirror and the cursor's shape.
