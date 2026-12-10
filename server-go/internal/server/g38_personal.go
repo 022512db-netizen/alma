@@ -75,7 +75,7 @@ func (s *Server) personalNeedOf(ctx context.Context, db *sql.DB, st personal.Set
 	if personalGOOS == "darwin" && st.Routing.Notifications && main && !macNotifyGoOn(s.Registry) {
 		return "personal notifications"
 	}
-	if personalWantsCron(st, main, checkInJob) && !s.cronCanSelfStart(db) {
+	if personalWantsCron(st, main, checkInJob) && !s.cronCanSelfStart(ctx, db) {
 		return "personal check-in"
 	}
 	return ""
@@ -93,9 +93,13 @@ func threadRowExists(ctx context.Context, db *sql.DB, id string) bool {
 }
 
 // cronCanSelfStart is cronSelfStartIdle's test without the start, plus the
-// personal step Go answers once its scheduler runs.
-func (s *Server) cronCanSelfStart(db *sql.DB) bool {
-	if s.Cron == nil || s.Cron.GoOps == nil || !s.idleFor("CRONCRUD") || !lazyIdleOn("CRONBOOT") ||
+// personal step Go answers once its scheduler runs. The parker's check
+// (G275) asks it of the Node it would park: idle after the park, so the
+// CRUD gate is the kill switch alone (a woken Node otherwise held itself
+// up for good with a proactive check-in on).
+func (s *Server) cronCanSelfStart(ctx context.Context, db *sql.DB) bool {
+	idle := s.idleFor("CRONCRUD") || ctx.Value(parkQuiet{}) != nil && s.lazy() && lazyIdleOn("CRONCRUD")
+	if s.Cron == nil || s.Cron.GoOps == nil || !idle || !lazyIdleOn("CRONBOOT") ||
 		s.Personal.Node.CronStep == nil || !personal.HostReadsInGo() {
 		return false
 	}

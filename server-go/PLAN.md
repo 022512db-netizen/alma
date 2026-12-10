@@ -26415,3 +26415,17 @@ asked Node's resolveBunPath through the bridge, which woke Node. The
 workspaces service now takes the server's bunPath (G22: Go's
 resolveBunPath while Node is idle, Node's otherwise); a service without
 one still asks the bridge. Kill switch: ALMA_NODE_GEN_LAZY_BUN=1 (G22's).
+
+## G275 — a proactive check-in no longer keeps a woken Node up
+
+The parker (G245) parks Node only when an idle launch would not need it
+(lazyBootNeed). With the personal agent's proactive check-in on, that
+check always said "personal check-in": cronCanSelfStart gates on the cron
+CRUD group being Go's, which it is only while Node is idle, and the
+parker asks while Node is awake. native.log 0.4.2386: "Node kept up:
+personal check-in" from 04:26 on, Node up for the rest of the run.
+
+Asked by the parker (parkQuiet), the gate is the parked Node's: the kill
+switch alone. The check-in's step runs in Go either way (CronStep), and
+the scheduler Node's op start started is Go's and keeps running after
+the park. Kill switch: ALMA_NODE_GEN_LAZY_CRONCRUD=1 (as before).
