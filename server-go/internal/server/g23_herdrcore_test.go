@@ -83,9 +83,11 @@ func TestWatchHerdrCoreStart(t *testing.T) {
 	mu.Unlock()
 	s, _ = watchServer(t, home)
 	ctx2, cancel2 := context.WithCancel(ctx)
-	go s.watchHerdr(ctx2)
+	done2 := make(chan struct{})
+	go func() { s.watchHerdr(ctx2); close(done2) }()
 	time.Sleep(300 * time.Millisecond)
 	cancel2()
+	<-done2 // ended before the next case swaps the globals
 	if count() != 1 || s.herdrNodeEnv() != nil {
 		t.Fatalf("failed start: starts %d, env %v", count(), s.herdrNodeEnv())
 	}
@@ -103,9 +105,11 @@ func TestWatchHerdrCoreStart(t *testing.T) {
 			t.Setenv(c.kill, "1")
 		}
 		ctx3, cancel3 := context.WithCancel(ctx)
-		go s.watchHerdr(ctx3)
+		done3 := make(chan struct{})
+		go func() { s.watchHerdr(ctx3); close(done3) }()
 		time.Sleep(200 * time.Millisecond)
 		cancel3()
+		<-done3 // ended before the next case swaps the globals
 		if count() != 0 {
 			t.Fatalf("%+v: started %v", c, started)
 		}

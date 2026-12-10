@@ -79,11 +79,16 @@ func (s *Server) herdrNodeEnv() []string {
 // watchHerdr starts an installed Herdr Core that is offline at boot, and
 // wakes Node when herdr answers while Node is idle.
 func (s *Server) watchHerdr(ctx context.Context) {
+	s.watchHerdrFrom(ctx, os.Getenv(herdrCoreKill) != "1" && herdrAutostart(s.nodeGetenv))
+}
+
+// watchHerdrFrom is watchHerdr; start false skips the core's autostart
+// (G241: a park's watch, the boot's start already done).
+func (s *Server) watchHerdrFrom(ctx context.Context, start bool) {
 	if !herdrGoWatches() || s.nodeHome() == "" || s.herdrRT != nil {
 		return
 	}
 	p := s.herdrProbe(ctx)
-	start := os.Getenv(herdrCoreKill) != "1" && herdrAutostart(s.nodeGetenv)
 	for s.nodeIdle() {
 		r := p.Check()
 		if r.Online {

@@ -25793,3 +25793,13 @@ ALMA_GO_HEARTBEAT=1. Node's MCP stopAll is a no-op under go-bridge(mcp);
 its team host stop only matters when hosting, which keeps Node up anyway.
 Tests: TestG240ParkedStop, TestG240ParkHeartbeat. Next: herdr watch, tasks
 mirror, activity, then the parker.
+
+## G241
+
+A park watches herdr again (`g241_park_herdr.go`, a parkIdle hook). herdr
+P1b's watcher ends once Node is up, and a parked Node's hub is gone, so
+after a park herdr had no reader: herdr starting later woke nothing. The
+watcher starts again as at an idle boot (herdr answering wakes Node with
+"herdr online"), without the boot's Herdr Core autostart, which runs once
+per run. Use Herdr off, herdr on Go (G136) and Windows keep the boot's
+rule (no Go watch). Kill switch: ALMA_NODE_PARK_REARM=1.

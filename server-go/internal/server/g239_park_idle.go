@@ -32,7 +32,8 @@ func (s *Server) parkIdle() []func() {
 		func() { s.parkSched(ctx) },
 		func() { s.parkLoops(ctx) },
 		func() { s.bgResumeHandover(ctx) },
-		s.parkHeartbeat, // G240
+		s.parkHeartbeat,             // G240
+		func() { s.parkHerdr(ctx) }, // G241
 	}
 }
 
