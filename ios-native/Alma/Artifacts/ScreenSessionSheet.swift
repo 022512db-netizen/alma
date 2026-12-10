@@ -237,7 +237,7 @@ struct ScreenSessionSheet: View {
                 .accessibilityIdentifier("screen.session.dock")
                 .padding(.vertical, 8)
         }
-        .tint(.green)
+        .toggleStyle(.almaSwitch)
         .font(.subheadline)
         .foregroundStyle(Theme.Text.primary)
     }
@@ -391,7 +391,7 @@ private struct ScreenSessionSettings: View {
                     .foregroundStyle(Theme.Palette.foreground2)
                 }
             }
-            .tint(.green)
+            .toggleStyle(.almaSwitch)
             .listRowBackground(Color.white.opacity(0.08))
             if live.hasPicture {
                 Section {

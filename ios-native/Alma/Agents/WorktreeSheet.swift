@@ -29,6 +29,7 @@ struct WorktreeSheet: View {
                     Toggle(isOn: $on) {
                         Label("New chats get their own worktree", systemImage: "arrow.triangle.branch")
                     }
+                    .toggleStyle(.almaSwitch)
                 }
                 Section("Base branch") {
                     TextField("Default branch", text: $base)

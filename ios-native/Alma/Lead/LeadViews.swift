@@ -210,7 +210,7 @@ struct LeadSheet: View {
                 if allowsLeadMode, model.links?.lead != nil || modeOverride != nil {
                     Section {
                         Toggle(String(localized: "lead.mode", defaultValue: "Lead mode"), isOn: modeBinding)
-                            .tint(.green)
+                            .toggleStyle(.almaSwitch)
                             .listRowBackground(Theme.Surface.background)
                     }
                 }

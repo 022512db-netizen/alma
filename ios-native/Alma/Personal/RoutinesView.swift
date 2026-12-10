@@ -192,7 +192,7 @@ private struct RoutineCard: View {
             .buttonStyle(.pressableRow)
             Toggle(routine.name, isOn: Binding(get: { routine.enabled }, set: { toggle($0) }))
                 .labelsHidden()
-                .tint(Color(uiColor: .systemGreen))
+                .toggleStyle(.almaSwitch)
         }
         .padding(.leading, 12)
         .padding(.trailing, 14)

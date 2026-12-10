@@ -421,6 +421,7 @@ struct BoardSettingsSheet: View {
                     DisclosureGroup("Advanced", isExpanded: $advanced) {
                         BoardAgentPicker(agent: $agent, inherit: "Default")
                         Toggle("Auto-run To do", isOn: $autoRun)
+                            .toggleStyle(.almaSwitch)
                         if autoRun {
                             Stepper(value: $parallel, in: 1...20) {
                                 HStack {
@@ -431,6 +432,7 @@ struct BoardSettingsSheet: View {
                             }
                         }
                         Toggle("Personal agent follows", isOn: $follow)
+                            .toggleStyle(.almaSwitch)
                     }
                 }
                 if let error {

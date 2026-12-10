@@ -62,10 +62,10 @@ struct SkillsSettings: View {
             if let prefs {
                 Section {
                     Toggle("Learn skills from chats", isOn: binding(prefs.enabled) { p, v in p.enabled = v; return ("enabled", v) })
-                        .tint(.green)
+                        .toggleStyle(.almaSwitch)
                     if prefs.enabled {
                         Toggle("Save without asking", isOn: binding(prefs.autoSave) { p, v in p.autoSave = v; return ("autoSave", v) })
-                            .tint(.green)
+                            .toggleStyle(.almaSwitch)
                     }
                 } footer: {
                     Text(prefs.autoSave
@@ -85,7 +85,7 @@ struct SkillsSettings: View {
                                 Text(s.description).lineLimit(2)
                             }
                         }
-                        .tint(.green)
+                        .toggleStyle(.almaSwitch)
                     }
                 }
             } else if failure == nil {

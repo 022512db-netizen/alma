@@ -141,7 +141,7 @@ struct ScreenUnlockCard: View {
                     .font(.footnote)
                     .foregroundStyle(Theme.Text.secondary)
             }
-            .tint(.green)
+            .toggleStyle(.almaSwitch)
         }
         .padding(16)
         .floatingChrome(RoundedRectangle(cornerRadius: 18, style: .continuous), interactive: false)

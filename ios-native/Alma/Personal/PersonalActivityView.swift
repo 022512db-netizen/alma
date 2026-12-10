@@ -403,7 +403,7 @@ struct PersonalRulesView: View {
                 Text(hint).font(.system(size: 13)).foregroundStyle(Theme.Personal.muted)
             }
         }
-        .tint(Color(uiColor: .systemGreen))
+        .toggleStyle(.almaSwitch)
         .padding(.vertical, 10)
     }
 }

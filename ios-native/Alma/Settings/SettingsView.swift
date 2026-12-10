@@ -196,7 +196,7 @@ struct SettingsView: View {
                         }
                         .accessibilityIdentifier("settings.notifyLevel")
                         Toggle("Sound", isOn: $notifySound)
-                            .tint(.green)
+                            .toggleStyle(.almaSwitch)
                             .disabled(notifyLevel == .off)
                             .accessibilityIdentifier("settings.notifySound")
                         if app.pushCapable == false {
@@ -225,7 +225,7 @@ struct SettingsView: View {
                         Text("herdr").tag(LaunchPage.herdr)
                     }
                     Toggle("Games hint", isOn: Binding(get: { !gamesHintOff }, set: { gamesHintOff = !$0 }))
-                        .tint(.green)
+                        .toggleStyle(.almaSwitch)
                         .accessibilityIdentifier("settings.gamesHint")
                 } footer: {
                     Text("herdr opens on the agent you had open last.")
@@ -242,9 +242,11 @@ struct SettingsView: View {
                     }
                     .accessibilityIdentifier("settings.textSize")
                     Toggle("Visual effects", isOn: $visualEffects)
+                        .toggleStyle(.almaSwitch)
                         .accessibilityIdentifier("settings.chatWater")
                     // The water alone (Design/Effects.swift: ChatWater).
                     Toggle("Chat water", isOn: $chatWater)
+                        .toggleStyle(.almaSwitch)
                         .disabled(!visualEffects)
                         .accessibilityIdentifier("settings.chatWaterOnly")
                 }
@@ -281,7 +283,7 @@ struct SettingsView: View {
                         LabeledContent("Color scheme", value: TerminalScheme.title(of: .init(rawValue: terminalSchemeRaw)))
                     }
                     Toggle("Line input", isOn: $terminalLineInput)
-                        .tint(.green)
+                        .toggleStyle(.almaSwitch)
                 } header: {
                     Text("Terminal")
                 } footer: {
@@ -294,9 +296,9 @@ struct SettingsView: View {
                         LabeledContent("Engine", value: (DictationEngine(rawValue: dictationEngineRaw) ?? .alma).title)
                     }
                     Toggle("Read Alma's replies aloud", isOn: $voiceOutAutoRead)
-                        .tint(.green)
+                        .toggleStyle(.almaSwitch)
                     Toggle("Read with the phone's voice", isOn: $voiceOutPhoneFirst)
-                        .tint(.green)
+                        .toggleStyle(.almaSwitch)
                 } header: {
                     Text("Voice")
                 } footer: {
@@ -307,7 +309,7 @@ struct SettingsView: View {
                         // iOS 27.0 always keeps it (see ComposerPrefs.sendCanDismiss).
                         if ComposerPrefs.sendCanDismiss(ProcessInfo.processInfo.operatingSystemVersion) {
                             Toggle("Keep keyboard after sending", isOn: $keepKeyboardAfterSend)
-                                .tint(.green)
+                                .toggleStyle(.almaSwitch)
                         }
                         NavigationLink("Quick Phrases") { QuickPhrasesEditor() }
                         NavigationLink("Skills") { SkillsSettings() }
@@ -315,7 +317,7 @@ struct SettingsView: View {
                             Text("Natural scrolling")
                             Text("Remote screen in mouse mode")
                         }
-                        .tint(.green)
+                        .toggleStyle(.almaSwitch)
                         // The Mac makes a display at the phone's shape for it:
                         // no black bars. Off, or when the Mac can't, the
                         // picture is the Mac's own display, as before.
@@ -327,7 +329,7 @@ struct SettingsView: View {
                                 Text("Remote screen")
                             }
                         }
-                        .tint(.green)
+                        .toggleStyle(.almaSwitch)
                         .accessibilityIdentifier("settings.fitPhone")
                         if screenFitPhone {
                             // Nimvo's sizes: the same shape, more or less room.
