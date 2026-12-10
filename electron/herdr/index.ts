@@ -1240,11 +1240,14 @@ export class HerdrService {
     /** Tells herdr the sessions of pi panes without herdr's pi extension (see pi-session.ts). */
     private namePiSessions(snapshot: unknown): void {
         // A session Alma named is looked at again: a pi that began a newer one
-        // since (or had written none yet when first seen) moves to it.
+        // since (or had written none yet when first seen) moves to it. It is
+        // still that pane's, so no other pi takes it meanwhile.
         const panes = ((snapshot as { panes?: PaneSession[] } | null)?.panes ?? [])
             .filter(p => !isCoreId(p.pane_id))
             .map(p =>
-                isPiAgent(p.agent) && p.agent_session?.value && this.namedPi.get(p.pane_id) === p.agent_session.value ? { ...p, agent_session: null } : p
+                isPiAgent(p.agent) && p.agent_session?.value && this.namedPi.get(p.pane_id) === p.agent_session.value
+                    ? { ...p, agent_session: null, alma_named: p.agent_session.value }
+                    : p
             );
         for (const id of this.namedPi.keys())
             if (!panes.some(p => p.pane_id === id && isPiAgent(p.agent))) {

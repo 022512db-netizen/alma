@@ -237,7 +237,8 @@ func (n *SessionNamers) NamePi(snapshot any) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	// A session Alma named is looked at again: a pi that began a newer one
-	// since (or had written none yet when first seen) moves to it.
+	// since (or had written none yet when first seen) moves to it. It is
+	// still that pane's, so no other pi takes it meanwhile.
 	var panes []herdrtranscript.UnnamedPiPane
 	for _, p := range snapshotPanes(snapshot) {
 		id := jsonx.ToString(p.Val("pane_id"))
@@ -248,7 +249,7 @@ func (n *SessionNamers) NamePi(snapshot any) {
 		pp := herdrtranscript.UnnamedPiPane{PaneID: u.PaneID, Agent: u.Agent, Cwd: u.Cwd, ForegroundCwd: u.ForegroundCwd, Session: u.Session}
 		if herdrtranscript.IsPiAgent(u.Agent) && u.Session != "" {
 			if named, ok := n.namedPi[id]; ok && named == u.Session {
-				pp.Session = ""
+				pp.Session, pp.AlmaNamed = "", named
 			}
 		}
 		panes = append(panes, pp)

@@ -1865,6 +1865,20 @@ describe('HerdrCoreSource', () => {
             write(now - 2_000, 'two-new');
             for (let i = 0; i < 2; i++) expect((await sessionsOf())['hc:t1']).toBe('one');
         });
+
+        it("doesn't give an idle pi the session the other pi in its folder began later and keeps writing (X: @Orz_C)", async () => {
+            const now = Date.now();
+            write(now - 600_000, 'one', now - 200_000);
+            pi('t1', 4242, now - 600_500, 'one');
+            // t2 came up two minutes ago and has said nothing since.
+            pi('t2', 4343, now - 120_000);
+            expect((await sessionsOf())['hc:t2']).toBeNull();
+            // t1 begins another (/new) and goes on writing it.
+            for (let i = 0; i < 3; i++) {
+                write(now - 20_000, 'one-new', now - 10_000 + i * 3_000);
+                expect((await sessionsOf())['hc:t2']).toBeNull();
+            }
+        });
     });
 
     it("answers herdr's pane calls with hc's", async () => {

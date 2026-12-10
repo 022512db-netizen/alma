@@ -1280,6 +1280,16 @@ export class HerdrCoreSource {
             }
             return owner?.pane_id ?? null;
         };
+        // Whether pane q's pi was running when a session was begun at `at`,
+        // so the session may be its `/new`: from its process's start, or a
+        // minute before Alma saw one come up; one there before Alma looked,
+        // its start not known, may have begun any.
+        const ranAt = (q: (typeof piPanes)[number], at: number) => {
+            const start = startOf(q);
+            if (start !== null) return at >= start - PI_START_SLACK_MS;
+            const seen = this.pi.get(q.pane_id)!;
+            return seen <= this.piWatchFrom! || at >= seen - 60_000;
+        };
         // Pre-pass: yield any guessed label whose session file began right as
         // another live pi pane booted (e.g. stolen during a boot tick before
         // that peer appeared or its `ps` start returned), so the real owner
@@ -1411,12 +1421,15 @@ export class HerdrCoreSource {
             // Not its own: a session another pi here began as it started, and,
             // for a pi that has one, any it didn't begin as it started, since
             // with another pi in the folder a session begun later (a `/new`)
-            // may be that one's. Its screen shows its own `/new`.
+            // may be that one's. Its screen shows its own `/new`. A pi with
+            // none takes no such session either: the first pi's next one went
+            // to an idle second, whose chat showed the first's talk (X: @Orz_C).
             const notOwn = new Set(claimed);
             if (!alone) {
                 for (const f of piSessionsIn(this.home, p.cwd!, kind)) {
                     const owner = ownerOf(p.cwd!, kind, f.at);
                     if ((owner !== null && owner !== p.pane_id) || (had && owner !== p.pane_id)) notOwn.add(f.id);
+                    else if (owner === null && !had && !left && peers.some(q => q.pane_id !== p.pane_id && ranAt(q, f.at))) notOwn.add(f.id);
                 }
             }
             // A pi that has a session, or left one, moves on only to a session

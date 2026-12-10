@@ -577,6 +577,332 @@
    ]
   },
   {
+   "name": "an idle pi is not given its neighbour's /new (Orz_C)",
+   "files": {
+    ".pi/agent/sessions/--w-proj--/2001-09-09T01-36-40-000Z_s1.jsonl": "{\"type\":\"session\"}\n"
+   },
+   "mtimes": {
+    ".pi/agent/sessions/--w-proj--/2001-09-09T01-36-40-000Z_s1.jsonl": 999999800
+   },
+   "steps": [
+    {
+     "now": 1000000000000,
+     "ps": [
+      [
+       100,
+       1,
+       999999399500,
+       "pi",
+       [
+        "pi"
+       ]
+      ],
+      [
+       200,
+       1,
+       999999880000,
+       "pi",
+       [
+        "pi"
+       ]
+      ]
+     ],
+     "terminals": [
+      {
+       "address": "p1",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "pi"
+        ],
+        "cwd": "/w/proj"
+       },
+       "labels": {
+        "alma.session": "pi:id:s1"
+       }
+      },
+      {
+       "address": "p2",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 200,
+        "argv": [
+         "pi"
+        ],
+        "cwd": "/w/proj"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000002000,
+     "mtimes": {
+      ".pi/agent/sessions/--w-proj--/2001-09-09T01-46-20-000Z_s1-new.jsonl": 999999990
+     },
+     "terminals": [
+      {
+       "address": "p1",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "pi"
+        ],
+        "cwd": "/w/proj"
+       },
+       "labels": {
+        "alma.session": "pi:id:s1"
+       }
+      },
+      {
+       "address": "p2",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 200,
+        "argv": [
+         "pi"
+        ],
+        "cwd": "/w/proj"
+       }
+      }
+     ],
+     "files": {
+      ".pi/agent/sessions/--w-proj--/2001-09-09T01-46-20-000Z_s1-new.jsonl": "{\"type\":\"session\"}\n"
+     }
+    },
+    {
+     "now": 1000000005000,
+     "mtimes": {
+      ".pi/agent/sessions/--w-proj--/2001-09-09T01-46-20-000Z_s1-new.jsonl": 999999993
+     },
+     "terminals": [
+      {
+       "address": "p1",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "pi"
+        ],
+        "cwd": "/w/proj"
+       },
+       "labels": {
+        "alma.session": "pi:id:s1"
+       }
+      },
+      {
+       "address": "p2",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 200,
+        "argv": [
+         "pi"
+        ],
+        "cwd": "/w/proj"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000008000,
+     "mtimes": {
+      ".pi/agent/sessions/--w-proj--/2001-09-09T01-46-20-000Z_s1-new.jsonl": 999999996
+     },
+     "terminals": [
+      {
+       "address": "p1",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "pi"
+        ],
+        "cwd": "/w/proj"
+       },
+       "labels": {
+        "alma.session": "pi:id:s1"
+       }
+      },
+      {
+       "address": "p2",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 200,
+        "argv": [
+         "pi"
+        ],
+        "cwd": "/w/proj"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "an idle omp is not given its neighbour's /new (Orz_C)",
+   "files": {
+    ".omp/agent/sessions/--w-proj--/2001-09-09T01-36-40-000Z_s1.jsonl": "{\"type\":\"session\"}\n"
+   },
+   "mtimes": {
+    ".omp/agent/sessions/--w-proj--/2001-09-09T01-36-40-000Z_s1.jsonl": 999999800
+   },
+   "steps": [
+    {
+     "now": 1000000000000,
+     "ps": [
+      [
+       100,
+       1,
+       999999399500,
+       "omp",
+       [
+        "omp"
+       ]
+      ],
+      [
+       200,
+       1,
+       999999880000,
+       "omp",
+       [
+        "omp"
+       ]
+      ]
+     ],
+     "terminals": [
+      {
+       "address": "p1",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "omp"
+        ],
+        "cwd": "/w/proj"
+       },
+       "labels": {
+        "alma.session": "omp:id:s1"
+       }
+      },
+      {
+       "address": "p2",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 200,
+        "argv": [
+         "omp"
+        ],
+        "cwd": "/w/proj"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000002000,
+     "mtimes": {
+      ".omp/agent/sessions/--w-proj--/2001-09-09T01-46-20-000Z_s1-new.jsonl": 999999990
+     },
+     "terminals": [
+      {
+       "address": "p1",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "omp"
+        ],
+        "cwd": "/w/proj"
+       },
+       "labels": {
+        "alma.session": "omp:id:s1"
+       }
+      },
+      {
+       "address": "p2",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 200,
+        "argv": [
+         "omp"
+        ],
+        "cwd": "/w/proj"
+       }
+      }
+     ],
+     "files": {
+      ".omp/agent/sessions/--w-proj--/2001-09-09T01-46-20-000Z_s1-new.jsonl": "{\"type\":\"session\"}\n"
+     }
+    },
+    {
+     "now": 1000000005000,
+     "mtimes": {
+      ".omp/agent/sessions/--w-proj--/2001-09-09T01-46-20-000Z_s1-new.jsonl": 999999993
+     },
+     "terminals": [
+      {
+       "address": "p1",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "omp"
+        ],
+        "cwd": "/w/proj"
+       },
+       "labels": {
+        "alma.session": "omp:id:s1"
+       }
+      },
+      {
+       "address": "p2",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 200,
+        "argv": [
+         "omp"
+        ],
+        "cwd": "/w/proj"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000008000,
+     "mtimes": {
+      ".omp/agent/sessions/--w-proj--/2001-09-09T01-46-20-000Z_s1-new.jsonl": 999999996
+     },
+     "terminals": [
+      {
+       "address": "p1",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "omp"
+        ],
+        "cwd": "/w/proj"
+       },
+       "labels": {
+        "alma.session": "omp:id:s1"
+       }
+      },
+      {
+       "address": "p2",
+       "cwd": "/w/proj",
+       "foreground": {
+        "pid": 200,
+        "argv": [
+         "omp"
+        ],
+        "cwd": "/w/proj"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
    "name": "a pi run with --session is in it until a later one",
    "files": {
     ".pi/agent/sessions/--w-proj--/2001-09-09T01-46-51-000Z_a1.jsonl": "{\"type\":\"session\"}\n"

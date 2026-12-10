@@ -47,8 +47,11 @@ describe('pi sessions for herdr panes without the pi extension (Discord: oioio)'
             { pane_id: 'p1', agent: 'pi', cwd: '/home', foreground_cwd: A },
             { pane_id: 'p2', agent: 'pi', cwd: A },
         ];
-        // Two pis in the folder: only the one file begun since names one of them.
-        expect(finder.find(panes, now)).toEqual([{ paneId: 'p1', sessionId: 'new-one', agent: 'pi' }]);
+        // Two pis in the folder, both there before Alma looked: the one file
+        // begun since may be either's (a /new), so it names neither. Given to
+        // the first, an idle second one's chat showed the other's talk (X: @Orz_C).
+        expect(finder.find(panes, now)).toEqual([]);
+        expect(finder.find([panes[0]], now + 1_000)).toEqual([{ paneId: 'p1', sessionId: 'new-one', agent: 'pi' }]);
     });
 
     it('a pi alone in its folder gets the session written to last; named panes and other agents are left alone', () => {
@@ -153,6 +156,48 @@ describe('pi sessions for herdr panes without the pi extension (Discord: oioio)'
         writeOmp(now + 119_000, 'conv-c', now + 125_000);
         expect(finder.find([p1, { pane_id: 'p2', agent: 'omp', cwd: A }], now + 130_000)).toEqual([{ paneId: 'p2', sessionId: 'conv-c', agent: 'omp' }]);
     });
+
+    for (const agent of ['pi', 'omp'] as const) {
+        it(`doesn't give an idle second ${agent} in a folder the session the first began later and keeps writing (X: @Orz_C)`, () => {
+            const now = Date.parse('2026-11-01T03:00:00Z');
+            const dir = agent === 'omp' ? path.join(home, '.omp', 'agent', 'sessions', `--${A.slice(1).replace(/\//g, '-')}--`) : sessions(A);
+            const writeAt = (at: number, id: string, mtime: number) => {
+                fs.mkdirSync(dir, { recursive: true });
+                const file = path.join(dir, `${new Date(at).toISOString().replace(/:/g, '-').replace('.', '-')}_${id}.jsonl`);
+                fs.appendFileSync(file, '{}\n');
+                fs.utimesSync(file, mtime / 1000, mtime / 1000);
+            };
+            const finder = new PiSessionFinder(home);
+            expect(finder.find([], now)).toEqual([]);
+            // Pane 1's agent comes up, begins conv-a, and Alma names it.
+            expect(finder.find([{ pane_id: 'p1', agent, cwd: A }], now + 10_000)).toEqual([]);
+            writeAt(now + 9_000, 'conv-a', now + 20_000);
+            expect(finder.find([{ pane_id: 'p1', agent, cwd: A }], now + 21_000)).toEqual([{ paneId: 'p1', sessionId: 'conv-a', agent }]);
+            // From then on namePiSessions hands it in to be looked at again:
+            // no session in the look, but conv-a is still its.
+            const p1 = { pane_id: 'p1', agent, cwd: A, agent_session: null, alma_named: 'conv-a' };
+            // Pane 2's agent comes up in the same folder and sits idle, writing nothing.
+            const p2 = { pane_id: 'p2', agent, cwd: A };
+            expect(finder.find([p2, p1], now + 100_000)).toEqual([{ paneId: 'p1', sessionId: 'conv-a', agent }]);
+            // Pane 1 begins a new session (/new) and keeps writing it: none of
+            // it is pane 2's, whichever pane is looked at first.
+            for (let i = 0; i < 4; i++) {
+                writeAt(now + 200_000, 'conv-b', now + 201_000 + i * 10_000);
+                for (const panes of [
+                    [p2, p1],
+                    [p1, p2],
+                ]) {
+                    const found = finder.find(panes, now + 202_000 + i * 10_000);
+                    expect(found.filter(f => f.paneId === 'p2')).toEqual([]);
+                    expect(found.filter(f => f.paneId === 'p1').map(f => f.sessionId)).not.toContain('conv-b');
+                }
+            }
+            // Nor, once Alma has named pane 1 but its session began within a
+            // minute of pane 2 coming up, does pane 2 take it.
+            const p3 = { pane_id: 'p3', agent, cwd: A };
+            expect(finder.find([{ ...p1, alma_named: 'conv-b' }, p2, p3], now + 230_000).filter(f => f.paneId !== 'p1')).toEqual([]);
+        });
+    }
 
     it("numbers Alma's reports below the seqs of the agent's own extension, so its /new and /resume still reach herdr (X: @Orz_C)", () => {
         const seen = Date.parse('2026-11-01T03:00:00Z');

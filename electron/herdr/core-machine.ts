@@ -503,6 +503,15 @@ export class RemoteMachine {
             }
             return owner?.pane ?? null;
         };
+        // Whether pane q's pi was running when a session was begun at `at`:
+        // from its process's start, or a minute before Alma saw one come up;
+        // one there before Alma looked, its start not known, may have begun any.
+        const ranAt = (q: RemotePiPane, at: number) => {
+            const s = startOf(q);
+            if (s !== null) return at >= s - PI_START_SLACK_MS;
+            const seen = this.piSeen.get(q.pane_id)!;
+            return seen <= this.piWatchFrom! || at >= seen - 60_000;
+        };
         // Pre-pass: yield guessed labels owned by another live pi pane's boot.
         const stolen = new Set<string>();
         for (const p of mine) {
@@ -537,6 +546,14 @@ export class RemoteMachine {
             // The pane whose pi started last before a session began, within its boot.
             const ownerOf = (at: number) => ownerOfFor([p, ...others], at);
             const hadFile = had ? files.find(f => f.id === had) : undefined;
+            // A session no pi here began as it started may be this one's, but
+            // not when another pi here was running then: it may be that one's
+            // `/new`. The first pi's next session went to the idle second,
+            // whose chat showed the first's talk (X: @Orz_C).
+            const ownsFile = (f: { id: string; at: number }) => {
+                const owner = ownerOf(f.at);
+                return owner ? owner === p : f.id === had || !others.some(q => ranAt(q, f.at));
+            };
             // A pi that has a session moves on only to one of its own: not one
             // another pane was in, though that pane has closed or its pi quit
             // (alone in the folder then, it took that talk as its `/new`), nor,
@@ -555,14 +572,14 @@ export class RemoteMachine {
             // not, until it begins a later one (`/new`).
             if (p.launched && (!had || had === p.launched)) {
                 const from = files.find(f => f.id === p.launched)?.at ?? -Infinity;
-                const later = free.filter(f => f.at > from && f.at >= since && (!others.length || (ownerOf(f.at) ?? p) === p));
+                const later = free.filter(f => f.at > from && f.at >= since && (!others.length || ownsFile(f)));
                 const id = later.reduce<(typeof later)[number] | null>((a, f) => (!a || f.mtime > a.mtime ? f : a), null)?.id ?? p.launched;
                 claimed.add(id);
                 if (id !== originalHad) out.push({ paneId: p.pane_id, value: `${kindOf(p)}:id:${id}` });
                 continue;
             }
             const fits = others.length
-                ? free.filter(f => f.at >= since && (ownerOf(f.at) ?? p) === p)
+                ? free.filter(f => f.at >= since && ownsFile(f))
                 : free.filter(f => resumes || start === null || f.at >= since || f.mtime >= since);
             const pick = fits.reduce<(typeof fits)[number] | null>((a, f) => (!a || f.mtime > a.mtime ? f : a), null);
             const id = pick?.id ?? (hadFile && (resumes || start === null || hadFile.mtime >= since || hadFile.at >= since) ? had : undefined);

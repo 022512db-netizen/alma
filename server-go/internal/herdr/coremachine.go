@@ -1076,6 +1076,16 @@ func (r *RemoteMachine) PiFind(panes []RemotePiPane, heldBy func(kind, id string
 		return owner
 	}
 	sameGroup := func(p, q *RemotePiPane) bool { return q.Cwd == p.Cwd && kindOf(q) == kindOf(p) }
+	// ranAt is whether pane q's pi was running when a session was begun at
+	// at: from its process's start, or a minute before Alma saw one come up;
+	// one there before Alma looked, its start not known, may have begun any.
+	ranAt := func(q *RemotePiPane, at float64) bool {
+		if s, ok := startOf(q); ok {
+			return at >= s-piStartSlackMs
+		}
+		seen, _ := r.piSeen.Get(q.PaneID)
+		return seen <= r.piWatch || at >= seen-60_000
+	}
 	// Pre-pass: yield guessed labels owned by another live pi pane's boot.
 	stolen := map[string]bool{}
 	for _, p := range mine {
@@ -1149,13 +1159,26 @@ func (r *RemoteMachine) PiFind(panes []RemotePiPane, heldBy func(kind, id string
 		resumes := herdrtranscript.PiResumes(p.Argv)
 		// The pane whose pi started last before a session began, within its boot.
 		group := append([]*RemotePiPane{p}, others...)
-		ownerIsP := func(at float64) bool {
-			o := ownerOfFor(group, at)
-			return o == nil || o == p
-		}
 		var hadFile *sfile
 		if had != "" {
 			hadFile = find(files, had)
+		}
+		// A session no pi here began as it started may be this one's, but
+		// not when another pi here was running then: it may be that one's
+		// `/new`.
+		ownsFile := func(f sfile) bool {
+			if o := ownerOfFor(group, f.at); o != nil {
+				return o == p
+			}
+			if f.id == had {
+				return true
+			}
+			for _, q := range others {
+				if ranAt(q, f.at) {
+					return false
+				}
+			}
+			return true
 		}
 		// A pi that has a session moves on only to one of its own: not one
 		// another pane was in, though that pane has closed or its pi quit
@@ -1190,7 +1213,7 @@ func (r *RemoteMachine) PiFind(panes []RemotePiPane, heldBy func(kind, id string
 			}
 			var later []sfile
 			for _, f := range free {
-				if f.at > from && f.at >= since && (len(others) == 0 || ownerIsP(f.at)) {
+				if f.at > from && f.at >= since && (len(others) == 0 || ownsFile(f)) {
 					later = append(later, f)
 				}
 			}
@@ -1207,7 +1230,7 @@ func (r *RemoteMachine) PiFind(panes []RemotePiPane, heldBy func(kind, id string
 		var fits []sfile
 		for _, f := range free {
 			if len(others) > 0 {
-				if f.at >= since && ownerIsP(f.at) {
+				if f.at >= since && ownsFile(f) {
 					fits = append(fits, f)
 				}
 			} else if resumes || !hasStart || f.at >= since || f.mtime >= since {

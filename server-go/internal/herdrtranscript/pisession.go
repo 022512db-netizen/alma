@@ -551,6 +551,10 @@ type UnnamedPiPane struct {
 	Cwd           string
 	ForegroundCwd string
 	Session       string // agent_session.value
+	// AlmaNamed is alma_named: the session Alma named for this pane, looked
+	// at again. The pane has none in the look (Session is ""), but no other
+	// pane may take it.
+	AlmaNamed string
 }
 
 func (p UnnamedPiPane) folder() string {
@@ -620,10 +624,21 @@ func (f *PiSessionFinder) Find(panes []UnnamedPiPane, now float64) []PiFound {
 	if len(missing) == 0 {
 		return nil
 	}
-	claimed := map[string]bool{}
+	// A session Alma named is another pane's too while that pane is looked
+	// at again: left out, the next pi in the folder took it.
+	claimedBy := map[string]map[string]bool{}
+	claim := func(value, paneID string) {
+		key := piSessionKey(value)
+		if claimedBy[key] == nil {
+			claimedBy[key] = map[string]bool{}
+		}
+		claimedBy[key][paneID] = true
+	}
 	for _, p := range panes {
 		if p.Session != "" {
-			claimed[piSessionKey(p.Session)] = true
+			claim(p.Session, p.PaneID)
+		} else if p.AlmaNamed != "" {
+			claim(p.AlmaNamed, p.PaneID)
 		}
 	}
 	for _, p := range missing {
@@ -653,37 +668,61 @@ func (f *PiSessionFinder) Find(panes []UnnamedPiPane, now float64) []PiFound {
 		}
 		return owner
 	}
+	// ranAt is whether pane q's pi was running when a session was begun at
+	// at, so the session may be its `/new`.
+	ranAt := func(q UnnamedPiPane, at float64) bool {
+		seen := f.firstSeen[q.PaneID]
+		return seen <= watchFrom || at >= seen-60_000
+	}
 	var out []PiFound
 	for _, p := range missing {
 		agent, cwd := p.Agent, p.folder()
-		n := 0
+		var peers []UnnamedPiPane
 		for _, q := range missing {
-			if q.Agent == agent && q.folder() == cwd {
-				n++
+			if q.Agent == agent && q.folder() == cwd && q.PaneID != p.PaneID {
+				peers = append(peers, q)
 			}
 		}
-		alone := n == 1
-		notOwn := make(map[string]bool, len(claimed))
-		for k := range claimed {
-			notOwn[k] = true
+		alone := len(peers) == 0
+		notOwn := make(map[string]bool, len(claimedBy))
+		for k, by := range claimedBy {
+			for id := range by {
+				if id != p.PaneID {
+					notOwn[k] = true
+					break
+				}
+			}
 		}
 		if !alone {
+			// Not its own: a session another pi here began as it came up,
+			// nor one begun later while another pi here ran, which may be
+			// that one's `/new`.
 			for _, s := range PiSessionsIn(f.home, cwd, agent) {
-				if owner := ownerOf(agent, cwd, s.At); owner != "" && owner != p.PaneID {
-					notOwn[s.ID] = true
+				owner := ownerOf(agent, cwd, s.At)
+				if owner != "" {
+					if owner != p.PaneID {
+						notOwn[s.ID] = true
+					}
+					continue
+				}
+				for _, q := range peers {
+					if ranAt(q, s.At) {
+						notOwn[s.ID] = true
+						break
+					}
 				}
 			}
 		}
 		seen := f.firstSeen[p.PaneID]
 		writtenSince := math.Inf(-1)
-		if seen > f.watchFrom {
+		if seen > watchFrom {
 			writtenSince = seen - 60_000
 		}
 		id := PiSessionIn(f.home, cwd, seen-60_000, notOwn, alone, writtenSince, agent)
 		if id == "" {
 			continue
 		}
-		claimed[id] = true
+		claim(id, p.PaneID)
 		out = append(out, PiFound{PaneID: p.PaneID, SessionID: id, Agent: agent})
 	}
 	return out

@@ -146,7 +146,7 @@ async function runCase(c: Json, dir: string): Promise<unknown> {
     };
     s.piSessions = {
         find: (panes: Json[], at = Date.now()) => {
-            rec(['pi', panes.map(unnamedView), at]);
+            rec(['pi', panes.map(p => [...unnamedView(p), p.alma_named ?? '']), at]);
             return list(answer('pi')).map(([paneId, sessionId, agent]) => ({ paneId, sessionId, agent }));
         },
         seenAt: (id: string) => seen[id],

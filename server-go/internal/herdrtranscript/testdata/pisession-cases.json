@@ -1326,7 +1326,7 @@
    ]
   },
   {
-   "name": "finder: one begun file names one of two pis",
+   "name": "finder: one begun file names neither of two pis there before Alma",
    "steps": [
     {
      "write": {
@@ -1801,6 +1801,290 @@
        }
       ],
       "now": 1793502130000
+     }
+    }
+   ]
+  },
+  {
+   "name": "finder: an idle second pi is not given the first one's next session (Orz_C)",
+   "steps": [
+    {
+     "new": {
+      "home": "@DIR@/h"
+     }
+    },
+    {
+     "find": {
+      "panes": [],
+      "now": 1793502000000
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "agent": "pi",
+        "cwd": "/work/app"
+       }
+      ],
+      "now": 1793502010000
+     }
+    },
+    {
+     "write": {
+      "path": "h/.pi/agent/sessions/--work-app--/2026-11-01T03-00-09-000Z_conv-a.jsonl",
+      "text": "{}\n",
+      "mtime": 1793502020000
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "agent": "pi",
+        "cwd": "/work/app"
+       }
+      ],
+      "now": 1793502021000
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "p2",
+        "agent": "pi",
+        "cwd": "/work/app"
+       },
+       {
+        "pane_id": "p1",
+        "agent": "pi",
+        "cwd": "/work/app",
+        "agent_session": null,
+        "alma_named": "conv-a"
+       }
+      ],
+      "now": 1793502100000
+     }
+    },
+    {
+     "write": {
+      "path": "h/.pi/agent/sessions/--work-app--/2026-11-01T03-03-20-000Z_conv-b.jsonl",
+      "text": "{}\n",
+      "mtime": 1793502201000
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "p2",
+        "agent": "pi",
+        "cwd": "/work/app"
+       },
+       {
+        "pane_id": "p1",
+        "agent": "pi",
+        "cwd": "/work/app",
+        "agent_session": null,
+        "alma_named": "conv-a"
+       }
+      ],
+      "now": 1793502202000
+     }
+    },
+    {
+     "write": {
+      "path": "h/.pi/agent/sessions/--work-app--/2026-11-01T03-03-20-000Z_conv-b.jsonl",
+      "text": "{}\n",
+      "mtime": 1793502211000
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "agent": "pi",
+        "cwd": "/work/app",
+        "agent_session": null,
+        "alma_named": "conv-a"
+       },
+       {
+        "pane_id": "p2",
+        "agent": "pi",
+        "cwd": "/work/app"
+       }
+      ],
+      "now": 1793502212000
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "agent": "pi",
+        "cwd": "/work/app",
+        "agent_session": null,
+        "alma_named": "conv-b"
+       },
+       {
+        "pane_id": "p2",
+        "agent": "pi",
+        "cwd": "/work/app"
+       },
+       {
+        "pane_id": "p3",
+        "agent": "pi",
+        "cwd": "/work/app"
+       }
+      ],
+      "now": 1793502230000
+     }
+    }
+   ]
+  },
+  {
+   "name": "finder: an idle second omp is not given the first one's next session (Orz_C)",
+   "steps": [
+    {
+     "new": {
+      "home": "@DIR@/h"
+     }
+    },
+    {
+     "find": {
+      "panes": [],
+      "now": 1793502000000
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "agent": "omp",
+        "cwd": "/work/app"
+       }
+      ],
+      "now": 1793502010000
+     }
+    },
+    {
+     "write": {
+      "path": "h/.omp/agent/sessions/--work-app--/2026-11-01T03-00-09-000Z_conv-a.jsonl",
+      "text": "{}\n",
+      "mtime": 1793502020000
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "agent": "omp",
+        "cwd": "/work/app"
+       }
+      ],
+      "now": 1793502021000
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "p2",
+        "agent": "omp",
+        "cwd": "/work/app"
+       },
+       {
+        "pane_id": "p1",
+        "agent": "omp",
+        "cwd": "/work/app",
+        "agent_session": null,
+        "alma_named": "conv-a"
+       }
+      ],
+      "now": 1793502100000
+     }
+    },
+    {
+     "write": {
+      "path": "h/.omp/agent/sessions/--work-app--/2026-11-01T03-03-20-000Z_conv-b.jsonl",
+      "text": "{}\n",
+      "mtime": 1793502201000
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "p2",
+        "agent": "omp",
+        "cwd": "/work/app"
+       },
+       {
+        "pane_id": "p1",
+        "agent": "omp",
+        "cwd": "/work/app",
+        "agent_session": null,
+        "alma_named": "conv-a"
+       }
+      ],
+      "now": 1793502202000
+     }
+    },
+    {
+     "write": {
+      "path": "h/.omp/agent/sessions/--work-app--/2026-11-01T03-03-20-000Z_conv-b.jsonl",
+      "text": "{}\n",
+      "mtime": 1793502211000
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "agent": "omp",
+        "cwd": "/work/app",
+        "agent_session": null,
+        "alma_named": "conv-a"
+       },
+       {
+        "pane_id": "p2",
+        "agent": "omp",
+        "cwd": "/work/app"
+       }
+      ],
+      "now": 1793502212000
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "agent": "omp",
+        "cwd": "/work/app",
+        "agent_session": null,
+        "alma_named": "conv-b"
+       },
+       {
+        "pane_id": "p2",
+        "agent": "omp",
+        "cwd": "/work/app"
+       },
+       {
+        "pane_id": "p3",
+        "agent": "omp",
+        "cwd": "/work/app"
+       }
+      ],
+      "now": 1793502230000
      }
     }
    ]

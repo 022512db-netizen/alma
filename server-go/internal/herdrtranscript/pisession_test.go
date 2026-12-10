@@ -111,6 +111,7 @@ func psPanes(v any) []UnnamedPiPane {
 			Cwd:           csStr(get(p, "cwd")),
 			ForegroundCwd: csStr(get(p, "foreground_cwd")),
 			Session:       csStr(get(get(p, "agent_session"), "value")),
+			AlmaNamed:     csStr(get(p, "alma_named")),
 		})
 	}
 	return out

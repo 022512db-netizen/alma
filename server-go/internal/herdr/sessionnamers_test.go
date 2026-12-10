@@ -133,7 +133,7 @@ func runSessionNamersCase(t *testing.T, c *jsonx.Object) any {
 		Pi: func(panes []herdrtranscript.UnnamedPiPane, at float64) []herdrtranscript.PiFound {
 			view := []any{}
 			for _, p := range panes {
-				view = append(view, unnamedView(p.PaneID, p.Agent, p.Cwd, p.ForegroundCwd, p.Session))
+				view = append(view, append(unnamedView(p.PaneID, p.Agent, p.Cwd, p.ForegroundCwd, p.Session).([]any), p.AlmaNamed))
 			}
 			rec("pi", view, at)
 			a, _ := answer("pi")
@@ -242,7 +242,8 @@ func TestSessionNamersMirrorsNode(t *testing.T) {
 		"if (!this.claudePanes.some(p => p.agent === 'claude')) return;",
 		".call('pane.report_agent_session', claudeSessionReport(paneId, sessionId), 2_000)",
 		"look.timer = setTimeout(() => void this.lookForClaudeSessions(), 10_000);",
-		"isPiAgent(p.agent) && p.agent_session?.value && this.namedPi.get(p.pane_id) === p.agent_session.value ? { ...p, agent_session: null } : p",
+		"isPiAgent(p.agent) && p.agent_session?.value && this.namedPi.get(p.pane_id) === p.agent_session.value",
+		"? { ...p, agent_session: null, alma_named: p.agent_session.value }",
 		"if (!panes.some(p => p.pane_id === id && isPiAgent(p.agent))) {",
 		"if (this.namedPi.get(paneId) === sessionId) continue;",
 		"const seq = piReportSeq(this.piSessions.seenAt(paneId) ?? Date.now(), this.piSeq.get(paneId));",

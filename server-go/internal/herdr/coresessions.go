@@ -733,6 +733,17 @@ func (s *CoreSessions) FindSessions(terminals []*jsonx.Object) {
 		}
 		return owner
 	}
+	// ranAt is whether pane q's pi was running when a session was begun at
+	// at, so the session may be its `/new`: from its process's start, or a
+	// minute before Alma saw one come up; one there before Alma looked, its
+	// start not known, may have begun any.
+	ranAt := func(q *sessPane, at float64) bool {
+		if start, ok := startOf(q); ok {
+			return at >= start-piStartSlackMs
+		}
+		seen := s.pi[q.id]
+		return seen <= s.piWatchFrom.v || at >= seen-60_000
+	}
 	home := s.d.Home
 	// Pre-pass: yield any guessed label whose session file began right as
 	// another live pi pane booted (taken during a boot tick before that
@@ -930,7 +941,9 @@ func (s *CoreSessions) FindSessions(terminals []*jsonx.Object) {
 		// Not its own: a session another pi here began as it started, and,
 		// for a pi that has one, any it didn't begin as it started, since with
 		// another pi in the folder a session begun later (a `/new`) may be
-		// that one's.
+		// that one's. A pi with none takes no such session either: the first
+		// pi's next one went to an idle second, whose chat showed the first's
+		// talk.
 		notOwn := make(map[string]bool, len(claimed))
 		for k := range claimed {
 			notOwn[k] = true
@@ -940,6 +953,13 @@ func (s *CoreSessions) FindSessions(terminals []*jsonx.Object) {
 				owner := ownerOf(p.cwd, kind, f.At)
 				if (owner != "" && owner != p.id) || (had != "" && owner != p.id) {
 					notOwn[f.ID] = true
+				} else if owner == "" && had == "" && !hasLeft {
+					for _, q := range peers {
+						if q.id != p.id && ranAt(q, f.At) {
+							notOwn[f.ID] = true
+							break
+						}
+					}
 				}
 			}
 		}

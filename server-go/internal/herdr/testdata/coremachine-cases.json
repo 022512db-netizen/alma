@@ -1361,6 +1361,800 @@
    ]
   },
   {
+   "name": "an idle pi is not moved onto its neighbour's /new (Orz_C)",
+   "steps": [
+    {
+     "clock": 1800000000000
+    },
+    {
+     "look": [
+      "now 1800000000",
+      "home /home/u",
+      "real /home/u",
+      "tmp /tmp",
+      "E 51 10:00",
+      "E 52 2:00",
+      "S 1799999700 10 /home/u/.pi/agent/sessions/--w--/2027-01-15T07-50-01-000Z_01a1dd56-0000-7000-8000-0000000000f1.jsonl",
+      "S 1799999890 10 /home/u/.pi/agent/sessions/--w--/2027-01-15T07-58-01-000Z_01a1dd56-0000-7000-8000-0000000000f2.jsonl"
+     ]
+    },
+    {
+     "machine": "box"
+    },
+    {
+     "refresh": {
+      "pi": [
+       51,
+       52
+      ]
+     }
+    },
+    {
+     "piFind": {
+      "panes": [
+       {
+        "pane_id": "box/t1",
+        "agent": "pi",
+        "cwd": "/w",
+        "pid": 51,
+        "argv": [
+         "pi"
+        ],
+        "agent_session": {
+         "value": "01a1dd56-0000-7000-8000-0000000000f1"
+        }
+       },
+       {
+        "pane_id": "box/t2",
+        "agent": "pi",
+        "cwd": "/w",
+        "pid": 52,
+        "argv": [
+         "pi"
+        ],
+        "agent_session": {
+         "value": "01a1dd56-0000-7000-8000-0000000000f2"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "look": [
+      "now 1800000006",
+      "home /home/u",
+      "real /home/u",
+      "tmp /tmp",
+      "E 51 10:06",
+      "E 52 2:06",
+      "S 1799999700 10 /home/u/.pi/agent/sessions/--w--/2027-01-15T07-50-01-000Z_01a1dd56-0000-7000-8000-0000000000f1.jsonl",
+      "S 1799999890 10 /home/u/.pi/agent/sessions/--w--/2027-01-15T07-58-01-000Z_01a1dd56-0000-7000-8000-0000000000f2.jsonl",
+      "S 1800000005 10 /home/u/.pi/agent/sessions/--w--/2027-01-15T07-59-40-000Z_01a1dd56-0000-7000-8000-0000000000f3.jsonl"
+     ]
+    },
+    {
+     "tick": 6000
+    },
+    {
+     "refresh": {
+      "pi": [
+       51,
+       52
+      ]
+     }
+    },
+    {
+     "piFind": {
+      "panes": [
+       {
+        "pane_id": "box/t1",
+        "agent": "pi",
+        "cwd": "/w",
+        "pid": 51,
+        "argv": [
+         "pi"
+        ],
+        "agent_session": {
+         "value": "01a1dd56-0000-7000-8000-0000000000f1"
+        }
+       },
+       {
+        "pane_id": "box/t2",
+        "agent": "pi",
+        "cwd": "/w",
+        "pid": 52,
+        "argv": [
+         "pi"
+        ],
+        "agent_session": {
+         "value": "01a1dd56-0000-7000-8000-0000000000f2"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "piFind": {
+      "panes": [
+       {
+        "pane_id": "box/t2",
+        "agent": "pi",
+        "cwd": "/w",
+        "pid": 52,
+        "argv": [
+         "pi"
+        ],
+        "agent_session": {
+         "value": "01a1dd56-0000-7000-8000-0000000000f2"
+        }
+       },
+       {
+        "pane_id": "box/t1",
+        "agent": "pi",
+        "cwd": "/w",
+        "pid": 51,
+        "argv": [
+         "pi"
+        ],
+        "agent_session": {
+         "value": "01a1dd56-0000-7000-8000-0000000000f1"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "piFind": {
+      "panes": [
+       {
+        "pane_id": "box/t1",
+        "agent": "pi",
+        "cwd": "/w",
+        "pid": 51,
+        "argv": [
+         "pi"
+        ],
+        "agent_session": {
+         "value": "01a1dd56-0000-7000-8000-0000000000f1"
+        }
+       },
+       {
+        "pane_id": "box/t2",
+        "agent": "pi",
+        "cwd": "/w",
+        "pid": 52,
+        "argv": [
+         "pi"
+        ],
+        "agent_session": null
+       }
+      ]
+     }
+    },
+    {
+     "look": [
+      "now 1800000012",
+      "home /home/u",
+      "real /home/u",
+      "tmp /tmp",
+      "E 51 10:12",
+      "E 52 2:12",
+      "S 1799999700 10 /home/u/.pi/agent/sessions/--w--/2027-01-15T07-50-01-000Z_01a1dd56-0000-7000-8000-0000000000f1.jsonl",
+      "S 1799999890 10 /home/u/.pi/agent/sessions/--w--/2027-01-15T07-58-01-000Z_01a1dd56-0000-7000-8000-0000000000f2.jsonl",
+      "S 1800000011 10 /home/u/.pi/agent/sessions/--w--/2027-01-15T07-59-40-000Z_01a1dd56-0000-7000-8000-0000000000f3.jsonl"
+     ]
+    },
+    {
+     "tick": 6000
+    },
+    {
+     "refresh": {
+      "pi": [
+       51,
+       52
+      ]
+     }
+    },
+    {
+     "piFind": {
+      "panes": [
+       {
+        "pane_id": "box/t1",
+        "agent": "pi",
+        "cwd": "/w",
+        "pid": 51,
+        "argv": [
+         "pi"
+        ],
+        "agent_session": {
+         "value": "01a1dd56-0000-7000-8000-0000000000f1"
+        }
+       },
+       {
+        "pane_id": "box/t2",
+        "agent": "pi",
+        "cwd": "/w",
+        "pid": 52,
+        "argv": [
+         "pi"
+        ],
+        "agent_session": {
+         "value": "01a1dd56-0000-7000-8000-0000000000f2"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "piFind": {
+      "panes": [
+       {
+        "pane_id": "box/t2",
+        "agent": "pi",
+        "cwd": "/w",
+        "pid": 52,
+        "argv": [
+         "pi"
+        ],
+        "agent_session": {
+         "value": "01a1dd56-0000-7000-8000-0000000000f2"
+        }
+       },
+       {
+        "pane_id": "box/t1",
+        "agent": "pi",
+        "cwd": "/w",
+        "pid": 51,
+        "argv": [
+         "pi"
+        ],
+        "agent_session": {
+         "value": "01a1dd56-0000-7000-8000-0000000000f1"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "piFind": {
+      "panes": [
+       {
+        "pane_id": "box/t1",
+        "agent": "pi",
+        "cwd": "/w",
+        "pid": 51,
+        "argv": [
+         "pi"
+        ],
+        "agent_session": {
+         "value": "01a1dd56-0000-7000-8000-0000000000f1"
+        }
+       },
+       {
+        "pane_id": "box/t2",
+        "agent": "pi",
+        "cwd": "/w",
+        "pid": 52,
+        "argv": [
+         "pi"
+        ],
+        "agent_session": null
+       }
+      ]
+     }
+    },
+    {
+     "look": [
+      "now 1800000018",
+      "home /home/u",
+      "real /home/u",
+      "tmp /tmp",
+      "E 51 10:18",
+      "E 52 2:18",
+      "S 1799999700 10 /home/u/.pi/agent/sessions/--w--/2027-01-15T07-50-01-000Z_01a1dd56-0000-7000-8000-0000000000f1.jsonl",
+      "S 1799999890 10 /home/u/.pi/agent/sessions/--w--/2027-01-15T07-58-01-000Z_01a1dd56-0000-7000-8000-0000000000f2.jsonl",
+      "S 1800000017 10 /home/u/.pi/agent/sessions/--w--/2027-01-15T07-59-40-000Z_01a1dd56-0000-7000-8000-0000000000f3.jsonl"
+     ]
+    },
+    {
+     "tick": 6000
+    },
+    {
+     "refresh": {
+      "pi": [
+       51,
+       52
+      ]
+     }
+    },
+    {
+     "piFind": {
+      "panes": [
+       {
+        "pane_id": "box/t1",
+        "agent": "pi",
+        "cwd": "/w",
+        "pid": 51,
+        "argv": [
+         "pi"
+        ],
+        "agent_session": {
+         "value": "01a1dd56-0000-7000-8000-0000000000f1"
+        }
+       },
+       {
+        "pane_id": "box/t2",
+        "agent": "pi",
+        "cwd": "/w",
+        "pid": 52,
+        "argv": [
+         "pi"
+        ],
+        "agent_session": {
+         "value": "01a1dd56-0000-7000-8000-0000000000f2"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "piFind": {
+      "panes": [
+       {
+        "pane_id": "box/t2",
+        "agent": "pi",
+        "cwd": "/w",
+        "pid": 52,
+        "argv": [
+         "pi"
+        ],
+        "agent_session": {
+         "value": "01a1dd56-0000-7000-8000-0000000000f2"
+        }
+       },
+       {
+        "pane_id": "box/t1",
+        "agent": "pi",
+        "cwd": "/w",
+        "pid": 51,
+        "argv": [
+         "pi"
+        ],
+        "agent_session": {
+         "value": "01a1dd56-0000-7000-8000-0000000000f1"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "piFind": {
+      "panes": [
+       {
+        "pane_id": "box/t1",
+        "agent": "pi",
+        "cwd": "/w",
+        "pid": 51,
+        "argv": [
+         "pi"
+        ],
+        "agent_session": {
+         "value": "01a1dd56-0000-7000-8000-0000000000f1"
+        }
+       },
+       {
+        "pane_id": "box/t2",
+        "agent": "pi",
+        "cwd": "/w",
+        "pid": 52,
+        "argv": [
+         "pi"
+        ],
+        "agent_session": null
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "an idle omp is not moved onto its neighbour's /new (Orz_C)",
+   "steps": [
+    {
+     "clock": 1800000000000
+    },
+    {
+     "look": [
+      "now 1800000000",
+      "home /home/u",
+      "real /home/u",
+      "tmp /tmp",
+      "E 51 10:00",
+      "E 52 2:00",
+      "S 1799999700 10 /home/u/.omp/agent/sessions/--w--/2027-01-15T07-50-01-000Z_01a1dd56-0000-7000-8000-0000000000f1.jsonl",
+      "S 1799999890 10 /home/u/.omp/agent/sessions/--w--/2027-01-15T07-58-01-000Z_01a1dd56-0000-7000-8000-0000000000f2.jsonl"
+     ]
+    },
+    {
+     "machine": "box"
+    },
+    {
+     "refresh": {
+      "pi": [
+       51,
+       52
+      ]
+     }
+    },
+    {
+     "piFind": {
+      "panes": [
+       {
+        "pane_id": "box/t1",
+        "agent": "omp",
+        "cwd": "/w",
+        "pid": 51,
+        "argv": [
+         "omp"
+        ],
+        "agent_session": {
+         "value": "01a1dd56-0000-7000-8000-0000000000f1"
+        }
+       },
+       {
+        "pane_id": "box/t2",
+        "agent": "omp",
+        "cwd": "/w",
+        "pid": 52,
+        "argv": [
+         "omp"
+        ],
+        "agent_session": {
+         "value": "01a1dd56-0000-7000-8000-0000000000f2"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "look": [
+      "now 1800000006",
+      "home /home/u",
+      "real /home/u",
+      "tmp /tmp",
+      "E 51 10:06",
+      "E 52 2:06",
+      "S 1799999700 10 /home/u/.omp/agent/sessions/--w--/2027-01-15T07-50-01-000Z_01a1dd56-0000-7000-8000-0000000000f1.jsonl",
+      "S 1799999890 10 /home/u/.omp/agent/sessions/--w--/2027-01-15T07-58-01-000Z_01a1dd56-0000-7000-8000-0000000000f2.jsonl",
+      "S 1800000005 10 /home/u/.omp/agent/sessions/--w--/2027-01-15T07-59-40-000Z_01a1dd56-0000-7000-8000-0000000000f3.jsonl"
+     ]
+    },
+    {
+     "tick": 6000
+    },
+    {
+     "refresh": {
+      "pi": [
+       51,
+       52
+      ]
+     }
+    },
+    {
+     "piFind": {
+      "panes": [
+       {
+        "pane_id": "box/t1",
+        "agent": "omp",
+        "cwd": "/w",
+        "pid": 51,
+        "argv": [
+         "omp"
+        ],
+        "agent_session": {
+         "value": "01a1dd56-0000-7000-8000-0000000000f1"
+        }
+       },
+       {
+        "pane_id": "box/t2",
+        "agent": "omp",
+        "cwd": "/w",
+        "pid": 52,
+        "argv": [
+         "omp"
+        ],
+        "agent_session": {
+         "value": "01a1dd56-0000-7000-8000-0000000000f2"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "piFind": {
+      "panes": [
+       {
+        "pane_id": "box/t2",
+        "agent": "omp",
+        "cwd": "/w",
+        "pid": 52,
+        "argv": [
+         "omp"
+        ],
+        "agent_session": {
+         "value": "01a1dd56-0000-7000-8000-0000000000f2"
+        }
+       },
+       {
+        "pane_id": "box/t1",
+        "agent": "omp",
+        "cwd": "/w",
+        "pid": 51,
+        "argv": [
+         "omp"
+        ],
+        "agent_session": {
+         "value": "01a1dd56-0000-7000-8000-0000000000f1"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "piFind": {
+      "panes": [
+       {
+        "pane_id": "box/t1",
+        "agent": "omp",
+        "cwd": "/w",
+        "pid": 51,
+        "argv": [
+         "omp"
+        ],
+        "agent_session": {
+         "value": "01a1dd56-0000-7000-8000-0000000000f1"
+        }
+       },
+       {
+        "pane_id": "box/t2",
+        "agent": "omp",
+        "cwd": "/w",
+        "pid": 52,
+        "argv": [
+         "omp"
+        ],
+        "agent_session": null
+       }
+      ]
+     }
+    },
+    {
+     "look": [
+      "now 1800000012",
+      "home /home/u",
+      "real /home/u",
+      "tmp /tmp",
+      "E 51 10:12",
+      "E 52 2:12",
+      "S 1799999700 10 /home/u/.omp/agent/sessions/--w--/2027-01-15T07-50-01-000Z_01a1dd56-0000-7000-8000-0000000000f1.jsonl",
+      "S 1799999890 10 /home/u/.omp/agent/sessions/--w--/2027-01-15T07-58-01-000Z_01a1dd56-0000-7000-8000-0000000000f2.jsonl",
+      "S 1800000011 10 /home/u/.omp/agent/sessions/--w--/2027-01-15T07-59-40-000Z_01a1dd56-0000-7000-8000-0000000000f3.jsonl"
+     ]
+    },
+    {
+     "tick": 6000
+    },
+    {
+     "refresh": {
+      "pi": [
+       51,
+       52
+      ]
+     }
+    },
+    {
+     "piFind": {
+      "panes": [
+       {
+        "pane_id": "box/t1",
+        "agent": "omp",
+        "cwd": "/w",
+        "pid": 51,
+        "argv": [
+         "omp"
+        ],
+        "agent_session": {
+         "value": "01a1dd56-0000-7000-8000-0000000000f1"
+        }
+       },
+       {
+        "pane_id": "box/t2",
+        "agent": "omp",
+        "cwd": "/w",
+        "pid": 52,
+        "argv": [
+         "omp"
+        ],
+        "agent_session": {
+         "value": "01a1dd56-0000-7000-8000-0000000000f2"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "piFind": {
+      "panes": [
+       {
+        "pane_id": "box/t2",
+        "agent": "omp",
+        "cwd": "/w",
+        "pid": 52,
+        "argv": [
+         "omp"
+        ],
+        "agent_session": {
+         "value": "01a1dd56-0000-7000-8000-0000000000f2"
+        }
+       },
+       {
+        "pane_id": "box/t1",
+        "agent": "omp",
+        "cwd": "/w",
+        "pid": 51,
+        "argv": [
+         "omp"
+        ],
+        "agent_session": {
+         "value": "01a1dd56-0000-7000-8000-0000000000f1"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "piFind": {
+      "panes": [
+       {
+        "pane_id": "box/t1",
+        "agent": "omp",
+        "cwd": "/w",
+        "pid": 51,
+        "argv": [
+         "omp"
+        ],
+        "agent_session": {
+         "value": "01a1dd56-0000-7000-8000-0000000000f1"
+        }
+       },
+       {
+        "pane_id": "box/t2",
+        "agent": "omp",
+        "cwd": "/w",
+        "pid": 52,
+        "argv": [
+         "omp"
+        ],
+        "agent_session": null
+       }
+      ]
+     }
+    },
+    {
+     "look": [
+      "now 1800000018",
+      "home /home/u",
+      "real /home/u",
+      "tmp /tmp",
+      "E 51 10:18",
+      "E 52 2:18",
+      "S 1799999700 10 /home/u/.omp/agent/sessions/--w--/2027-01-15T07-50-01-000Z_01a1dd56-0000-7000-8000-0000000000f1.jsonl",
+      "S 1799999890 10 /home/u/.omp/agent/sessions/--w--/2027-01-15T07-58-01-000Z_01a1dd56-0000-7000-8000-0000000000f2.jsonl",
+      "S 1800000017 10 /home/u/.omp/agent/sessions/--w--/2027-01-15T07-59-40-000Z_01a1dd56-0000-7000-8000-0000000000f3.jsonl"
+     ]
+    },
+    {
+     "tick": 6000
+    },
+    {
+     "refresh": {
+      "pi": [
+       51,
+       52
+      ]
+     }
+    },
+    {
+     "piFind": {
+      "panes": [
+       {
+        "pane_id": "box/t1",
+        "agent": "omp",
+        "cwd": "/w",
+        "pid": 51,
+        "argv": [
+         "omp"
+        ],
+        "agent_session": {
+         "value": "01a1dd56-0000-7000-8000-0000000000f1"
+        }
+       },
+       {
+        "pane_id": "box/t2",
+        "agent": "omp",
+        "cwd": "/w",
+        "pid": 52,
+        "argv": [
+         "omp"
+        ],
+        "agent_session": {
+         "value": "01a1dd56-0000-7000-8000-0000000000f2"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "piFind": {
+      "panes": [
+       {
+        "pane_id": "box/t2",
+        "agent": "omp",
+        "cwd": "/w",
+        "pid": 52,
+        "argv": [
+         "omp"
+        ],
+        "agent_session": {
+         "value": "01a1dd56-0000-7000-8000-0000000000f2"
+        }
+       },
+       {
+        "pane_id": "box/t1",
+        "agent": "omp",
+        "cwd": "/w",
+        "pid": 51,
+        "argv": [
+         "omp"
+        ],
+        "agent_session": {
+         "value": "01a1dd56-0000-7000-8000-0000000000f1"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "piFind": {
+      "panes": [
+       {
+        "pane_id": "box/t1",
+        "agent": "omp",
+        "cwd": "/w",
+        "pid": 51,
+        "argv": [
+         "omp"
+        ],
+        "agent_session": {
+         "value": "01a1dd56-0000-7000-8000-0000000000f1"
+        }
+       },
+       {
+        "pane_id": "box/t2",
+        "agent": "omp",
+        "cwd": "/w",
+        "pid": 52,
+        "argv": [
+         "omp"
+        ],
+        "agent_session": null
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
    "name": "a pi keeps its session when its neighbour closes",
    "steps": [
     {

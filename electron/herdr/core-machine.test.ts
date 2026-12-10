@@ -238,6 +238,54 @@ describe('herdr-core machines', () => {
         ]);
     });
 
+    for (const agent of ['pi', 'omp'] as const)
+        it(`doesn't move an idle remote ${agent} onto the session the other one in its folder began later and keeps writing (X: @Orz_C)`, async () => {
+            const at = (ms: number) => new Date(ms).toISOString().replace(/[:.]/g, '-');
+            let t = 1_800_000_000_000;
+            const dir2 = `/home/u/.${agent}/agent/sessions/--w--`;
+            const one = '01a1dd56-0000-7000-8000-0000000000f1';
+            const two = '01a1dd56-0000-7000-8000-0000000000f2';
+            const next = '01a1dd56-0000-7000-8000-0000000000f3';
+            const files = [
+                `S ${(t - 300_000) / 1000} 10 ${dir2}/${at(t - 599_000)}_${one}.jsonl`,
+                `S ${(t - 110_000) / 1000} 10 ${dir2}/${at(t - 119_000)}_${two}.jsonl`,
+            ];
+            // The processes started 10 and 2 minutes before the first look.
+            const t0 = t;
+            const etime = (ago: number) => `${Math.floor(ago / 60_000)}:${String(Math.floor(ago / 1000) % 60).padStart(2, '0')}`;
+            const look = () =>
+                [
+                    'now ' + t / 1000,
+                    'home /home/u',
+                    'real /home/u',
+                    'tmp /tmp',
+                    `E 51 ${etime(t - t0 + 600_000)}`,
+                    `E 52 ${etime(t - t0 + 120_000)}`,
+                    ...files,
+                ].join('\n');
+            const machine = new RemoteMachine('box', fakeMachine(new Map(), look).exec, dir, () => t);
+            await machine.refresh([], [51, 52]);
+            const p1 = { pane_id: 'box/t1', agent, cwd: '/w', pid: 51, argv: [agent], agent_session: { value: one } };
+            const p2 = { pane_id: 'box/t2', agent, cwd: '/w', pid: 52, argv: [agent], agent_session: { value: two } };
+            expect(machine.piFind([p1, p2])).toEqual([]);
+            // p1 begins another (/new) and goes on writing it; p2 sits idle.
+            const begun = t - 20_000;
+            for (let i = 0; i < 3; i++) {
+                t += 6_000;
+                files[2] = `S ${(t - 1_000) / 1000} 10 ${dir2}/${at(begun)}_${next}.jsonl`;
+                await machine.refresh([], [51, 52]);
+                for (const panes of [
+                    [p1, p2],
+                    [p2, p1],
+                ])
+                    expect(machine.piFind(panes).filter(f => f.paneId === 'box/t2')).toEqual([]);
+                // Unlabelled, it gets back the one it began as it started, not p1's.
+                expect(machine.piFind([p1, { ...p2, agent_session: null }]).filter(f => f.paneId === 'box/t2')).toEqual([
+                    { paneId: 'box/t2', value: `${agent}:id:${two}` },
+                ]);
+            }
+        });
+
     it("keeps a remote pi in its session when another pi in its folder closes, not taking that one's talk", async () => {
         const at = (ms: number) => new Date(ms).toISOString().replace(/[:.]/g, '-');
         const t = 1_800_000_000_000;

@@ -16,6 +16,11 @@ export interface UnnamedPiPane {
     cwd?: string | null;
     foreground_cwd?: string | null;
     agent_session?: { value?: string } | null;
+    /**
+     * The session Alma named for this pane, looked at again: the pane has none
+     * in the look (`agent_session` is null), but no other pane may take it.
+     */
+    alma_named?: string | null;
 }
 
 export interface PiSessionFile {
@@ -362,8 +367,20 @@ export class PiSessionFinder {
         if (missing.length === 0) return [];
         // herdr's extensions name a session by its file, Alma by its ID: a
         // second omp in the folder was given the first one's session, which
-        // herdr had by its path (X: @Orz_C).
-        const claimed = new Set(panes.map(p => p.agent_session?.value).filter((v): v is string => !!v).map(piSessionKey));
+        // herdr had by its path (X: @Orz_C). A session Alma named is another
+        // pane's too while that pane is looked at again: left out, the next
+        // pi in the folder took it (X: @Orz_C, again).
+        const claimedBy = new Map<string, Set<string>>();
+        const claim = (value: string, paneId: string) => {
+            const key = piSessionKey(value);
+            const by = claimedBy.get(key) ?? new Set<string>();
+            by.add(paneId);
+            claimedBy.set(key, by);
+        };
+        for (const p of panes) {
+            if (p.agent_session?.value) claim(p.agent_session.value, p.pane_id);
+            else if (p.alma_named) claim(p.alma_named, p.pane_id);
+        }
         const folder = (p: UnnamedPiPane) => (p.foreground_cwd || p.cwd)!;
         for (const p of missing) if (!this.firstSeen.has(p.pane_id)) this.firstSeen.set(p.pane_id, now);
         // With two pis in a folder, a session begun as one of them came up is
@@ -385,16 +402,31 @@ export class PiSessionFinder {
             }
             return tie ? null : (owner?.id ?? null);
         };
+        // Whether pane q's pi was running when a session was begun at `at`,
+        // so the session may be its `/new`: one there before Alma looked may
+        // have begun any, one Alma saw come up began no earlier than a minute
+        // before.
+        const ranAt = (q: UnnamedPiPane, at: number) => {
+            const seen = this.firstSeen.get(q.pane_id)!;
+            return seen <= watchFrom || at >= seen - 60_000;
+        };
         const out: { paneId: string; sessionId: string; agent: PiAgent }[] = [];
         for (const p of missing) {
             // omp keeps its sessions apart from pi's, under ~/.omp.
             const agent = p.agent as PiAgent;
-            const alone = missing.filter(q => q.agent === agent && folder(q) === folder(p)).length === 1;
-            const notOwn = new Set(claimed);
+            const peers = missing.filter(q => q.agent === agent && folder(q) === folder(p) && q.pane_id !== p.pane_id);
+            const alone = peers.length === 0;
+            const notOwn = new Set<string>();
+            for (const [key, by] of claimedBy) if ([...by].some(id => id !== p.pane_id)) notOwn.add(key);
             if (!alone) {
+                // Not its own: a session another pi here began as it came up,
+                // nor one begun later while another pi here ran, which may be
+                // that one's `/new`. The first pi's next session went to an
+                // idle second one, whose chat then showed the first's talk
+                // (X: @Orz_C).
                 for (const f of piSessionsIn(this.home, folder(p), agent)) {
                     const owner = ownerOf(agent, folder(p), f.at);
-                    if (owner !== null && owner !== p.pane_id) notOwn.add(f.id);
+                    if (owner !== null ? owner !== p.pane_id : peers.some(q => ranAt(q, f.at))) notOwn.add(f.id);
                 }
             }
             // A pi that came up while Alma watched is in no older session
@@ -402,10 +434,10 @@ export class PiSessionFinder {
             // earlier pi's, and the new pane's chat showed that talk
             // (GitHub: alma-releases#568).
             const seen = this.firstSeen.get(p.pane_id)!;
-            const writtenSince = seen > this.watchFrom ? seen - 60_000 : -Infinity;
+            const writtenSince = seen > watchFrom ? seen - 60_000 : -Infinity;
             const id = piSessionIn(this.home, folder(p), seen - 60_000, notOwn, alone, writtenSince, agent);
             if (!id) continue;
-            claimed.add(id);
+            claim(id, p.pane_id);
             out.push({ paneId: p.pane_id, sessionId: id, agent });
         }
         return out;
