@@ -60,6 +60,8 @@ type goRec struct {
 	// The embedder's schedule.
 	embedStop func()
 	embedDue  bool
+	// embedRun is ActivityEmbedder.running: one pass at a time (G266).
+	embedRun sync.Mutex
 }
 
 // recorderInGo is the startup decision: a lazy launch of the native app
@@ -548,7 +550,9 @@ func (s *Server) embedInGo() bool {
 	embed := func(ctx context.Context, text string) ([]float32, error) {
 		return s.localEmbed.Embed(ctx, activity.EmbedModel, text)
 	}
+	s.recGo.embedRun.Lock()
 	_, err := activity.EmbedPass(ctx, db, embed, s.embedSleep, log.Printf)
+	s.recGo.embedRun.Unlock()
 	if errors.Is(err, activity.ErrEmbedModel) {
 		return false
 	}

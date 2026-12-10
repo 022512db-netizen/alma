@@ -27,6 +27,10 @@ const (
 // is not whole float32s): the search throws, so the turn gets nothing.
 var errRelBlob = errors.New("activity: embedding blob is not float32s")
 
+// errArrayLen is the RangeError search throws for a limit parseInt makes
+// NaN (G266).
+var errArrayLen = errors.New("Invalid array length")
+
 // RelevantContext is getRelevantActivityContext(store, embedder, userMessage)
 // with the query embedded by embed (G264): "" when no session passes the
 // threshold. An error other than ErrDefer is a search Node's caller would
@@ -44,7 +48,7 @@ func RelevantContext(ctx context.Context, db *sql.DB, now time.Time, userMessage
 	}
 	nowMs := float64(now.UnixMilli())
 	since := nowMs - relLookbackMs
-	matches, err := relSearch(ctx, db, text, max(relTopK*relOverFetch, 20), since, embed)
+	matches, err := relSearch(ctx, db, text, float64(max(relTopK*relOverFetch, 20)), since, embed)
 	if err != nil || len(matches) == 0 {
 		return "", err
 	}
@@ -137,6 +141,9 @@ type relMatch struct {
 	sessionID string
 	createdAt float64
 	score     float64
+	// The rest of the frame's row, as the driver reads it (G266's answer).
+	id               string
+	snapshotID, text any
 }
 
 // relSearch is ActivityEmbedder.search(query, limit, since) on its
@@ -144,7 +151,7 @@ type relMatch struct {
 // unit length in float32, scored by a four-lane dot product with the
 // unit-length float32 query, until a frame older than since; the best limit,
 // ties kept in index order.
-func relSearch(ctx context.Context, db *sql.DB, query string, limit int, since float64,
+func relSearch(ctx context.Context, db *sql.DB, query string, limit, since float64,
 	embed func(ctx context.Context, text string) ([]float32, error)) ([]relMatch, error) {
 	qv, err := embed(ctx, query)
 	if err != nil {
@@ -159,6 +166,9 @@ func relSearch(ctx context.Context, db *sql.DB, query string, limit int, since f
 	if qMag == 0 || math.IsNaN(qMag) || math.IsInf(qMag, 0) {
 		return nil, nil
 	}
+	if math.IsNaN(limit) {
+		return nil, errArrayLen // new Array(NaN)
+	}
 	invQ := 1 / qMag
 	q := make([]float32, dim)
 	for i, v := range qv {
@@ -169,7 +179,7 @@ func relSearch(ctx context.Context, db *sql.DB, query string, limit int, since f
 		return nil, err
 	}
 	defer rows.Close()
-	topK := min(max(limit, 1), 100)
+	topK := int(math.Min(math.Max(limit, 1), 100))
 	var topIDs []string
 	var topScores []float64
 	push := func(id string, sc float64) {
@@ -256,7 +266,7 @@ func relSearch(ctx context.Context, db *sql.DB, query string, limit int, since f
 	for i, id := range topIDs {
 		args[i] = id
 	}
-	frames, err := db.QueryContext(ctx, `SELECT id, session_id, created_at FROM activity_ocr_frames WHERE id IN (?`+strings.Repeat(",?", len(args)-1)+`)`, args...)
+	frames, err := db.QueryContext(ctx, `SELECT id, session_id, created_at, snapshot_id, text FROM activity_ocr_frames WHERE id IN (?`+strings.Repeat(",?", len(args)-1)+`)`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -264,8 +274,8 @@ func relSearch(ctx context.Context, db *sql.DB, query string, limit int, since f
 	byID := map[string]relMatch{}
 	for frames.Next() {
 		var id string
-		var sid, created any
-		if err := frames.Scan(&id, &sid, &created); err != nil {
+		var sid, created, snap, text any
+		if err := frames.Scan(&id, &sid, &created, &snap, &text); err != nil {
 			return nil, err
 		}
 		str, ok := sid.(string)
@@ -273,7 +283,7 @@ func relSearch(ctx context.Context, db *sql.DB, query string, limit int, since f
 		if !ok || !ok2 {
 			return nil, errDefer
 		}
-		byID[id] = relMatch{sessionID: str, createdAt: ts}
+		byID[id] = relMatch{sessionID: str, createdAt: ts, id: id, snapshotID: snap, text: text}
 	}
 	if err := frames.Err(); err != nil {
 		return nil, err

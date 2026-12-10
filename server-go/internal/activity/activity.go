@@ -73,6 +73,9 @@ type Service struct {
 	// nil answer) while the analyzer is Node's, which then serves
 	// sessions/retry-failed.
 	Analyzer func() *AnalyzerLoop
+	// SemanticGo (G266) is the embedding model search/semantic runs in Go;
+	// nil (or a nil answer) while the search is Node's.
+	SemanticGo func() *SemanticRun
 }
 
 // Register adds the group's Go routes.
@@ -578,25 +581,6 @@ func (s *Service) keyword(w http.ResponseWriter, r *http.Request, _ []byte, _ bo
 	}
 	o := jsonx.NewObject()
 	o.Set("results", results)
-	httpx.JSON(w, r, http.StatusOK, o)
-	return nil
-}
-
-// semantic answers only the empty query; a real one needs Node's embedder.
-func (s *Service) semantic(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
-	q, err := parseQuery(r)
-	if err != nil {
-		return err
-	}
-	text, _ := q.get("q")
-	if jsonx.TrimJS(text) != "" {
-		return errDefer
-	}
-	if _, err := s.state(r, true); err != nil {
-		return err
-	}
-	o := jsonx.NewObject()
-	o.Set("results", []any{})
 	httpx.JSON(w, r, http.StatusOK, o)
 	return nil
 }

@@ -1767,6 +1767,7 @@ func New(cfg Config) *Server {
 			MemoryPush: s.Bridge.ActivityMemoryPush,
 		}}
 	s.Activity.Analyzer = s.recorderAnalyzer // G24: sessions/retry-failed
+	s.Activity.SemanticGo = s.activitySemanticGo // G266: search/semantic
 	s.Activity.Register(r)
 	// B86b: the personal agent; Node's GoPersonalAgent starts it (op start).
 	personalHost := &personal.NodeHost{Call: s.Bridge.Personal, DB: s.DB,

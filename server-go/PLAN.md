@@ -26252,3 +26252,17 @@ vectors equal to transformers.js or onnxruntime to 1e-7 on most texts.
 BGE (WordPiece too, but never checked here) stays Node's. A model that fails
 to load or run still falls back to Node's worker; kill switch
 `ALMA_NODE_LOCAL_EMBED=1`.
+
+## G266 — the recorder's semantic search runs in Go
+
+`GET /api/activity-recorder/search/semantic` with a real query is answered
+in Go when the recorder is Go's and Go runs the multilingual model (G264).
+It runs `ensureActivityServices`, drains the frames still without a vector
+(EmbedPass until a pass embeds nothing, one pass at a time with the
+schedule's), then ranks the newest 5000 embedded frames against the trimmed
+query exactly as `ActivityEmbedder.search` does (unit float32 vectors, the
+four-lane dot product, ties in scan order, other dimensions skipped, limit
+by `parseInt` clamped to 1..100). A NaN limit is the same 500
+`Invalid array length`. The model failing to load, a query that does not
+embed, a blob that is not float32s or a row this port does not reproduce
+is still Node's. Kill switch `ALMA_NODE_LOCAL_EMBED=1`.
