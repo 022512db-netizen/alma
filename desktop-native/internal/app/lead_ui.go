@@ -268,7 +268,10 @@ func (a *App) leadPanelBody(c *ui.Context, p *theme.Palette, r *leadRef) {
 	if v := a.gwmChromeRightPadding(p.Dark); v > 0 && a.leadPanelRightmost() {
 		padR, ctl = v, true
 	}
-	ui.Row(c.Key("head")).Height(topBarH).Shrink(0).Padding(chromeTop, padR, 0, 16.25).AlignItems(ui.Center).Gap(6.5).DragWindow().Children(func() {
+	// Centred on the title strip's line (chromeMid), as the window's own
+	// controls and the chat's title are: a top padding of chromeTop put
+	// its title and X 5.6px under Minimize and Close (Discord: WuSix).
+	ui.Row(c.Key("head")).Height(topBarH).Shrink(0).Padding(0, padR, topBarH-2*chromeMid, 16.25).AlignItems(ui.Center).Gap(6.5).DragWindow().Children(func() {
 		ui.Icon(c, leadIcMark).Size(14, 14).TextColor(p.MutedForeground).Shrink(0)
 		ui.Text(c, i18n.T("lead.title", "Lead")).FontSize(mgText).FontWeight(600).LineHeight(lhSm).TextColor(p.Foreground).Grow(1).TextAlign(ui.Start)
 		if g3GhostIcon(c, p, gwmPanelCloseIcon(ctl, luX), 14, i18n.T("common.close", "Close"), p.MutedForeground, p.Foreground, p.Muted.Alpha(.6)).Clicked() {

@@ -56,6 +56,15 @@ func TestLeadPanelCloseClearsWindowControls(t *testing.T) {
 	if panelX.X+panelX.W > mins[0].X-6 {
 		t.Fatalf("the panel's X %+v runs into Minimize %+v", *panelX, mins[0])
 	}
+	// On one line with the window's controls (Discord: WuSix, 12-10).
+	if d := (panelX.Y + panelX.H/2) - (mins[0].Y + mins[0].H/2); d > 1 || d < -1 {
+		t.Fatalf("the panel's X %+v is %.2f off Minimize's line %+v", *panelX, d, mins[0])
+	}
+	if ts := tt.FindAll(i18n.T("lead.title", "Lead")); len(ts) > 0 {
+		if d := (ts[0].Y + ts[0].H/2) - (mins[0].Y + mins[0].H/2); d > 1.5 || d < -1.5 {
+			t.Fatalf("the panel's title %+v is %.2f off Minimize's line %+v", ts[0], d, mins[0])
+		}
+	}
 	if os.Getenv("LEAD_SHOT") != "" {
 		f, _ := os.Create(os.Getenv("LEAD_SHOT"))
 		png.Encode(f, tt.Image())
