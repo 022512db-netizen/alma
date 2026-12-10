@@ -54,7 +54,11 @@ type simRTC struct{ h *iabhost.Hub }
 func (a simRTC) Available() bool   { return a.h.RTCAvailable() }
 func (a simRTC) IceServers() []any { return a.h.IceServers() }
 func (a simRTC) Create(o simulators.RTCOptions, ev simulators.RTCEvents) (simulators.RTCSession, error) {
-	sess, err := a.h.CreateRTC(iabhost.RTCOptions(o), iabhost.RTCHandlers(ev))
+	sess, err := a.h.CreateRTC(iabhost.RTCOptions{
+		IceServers: o.IceServers, RelayOnly: o.RelayOnly,
+		Width: o.Width, Height: o.Height,
+		MaxBitrate: o.MaxBitrate, StartBitrate: o.StartBitrate, MinBitrate: o.MinBitrate,
+	}, iabhost.RTCHandlers{Offer: ev.Offer, Ice: ev.Ice, State: ev.State, Input: ev.Input, Stats: ev.Stats})
 	if err != nil {
 		return nil, err
 	}
