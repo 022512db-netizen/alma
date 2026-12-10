@@ -1434,7 +1434,7 @@ func (a *App) msgAskResultCard(c *ui.Context, p *theme.Palette, pt *api.Part) {
 	if len(qs) > 0 {
 		title = msgQTitle(qs[0])
 	}
-	ui.Column(c.Key("askph")).MaxWidth(468).MinWidth(300).Radius(mgCardRadius).Border(1, p.Border).Background(p.Card).Padding(12, 14).Children(func() {
+	ui.Column(c.Key("askph")).FillWidth().MinWidth(300).Radius(mgCardRadius).Border(1, p.Border).Background(p.Card).Padding(12, 14).Children(func() {
 		ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
 			if !errored {
 				dot := ui.Column(c).Size(6.5, 6.5).Shrink(0).Radius(999).Background(p.Primary.Alpha(.7))
@@ -1452,7 +1452,9 @@ func (a *App) msgAskResultCard(c *ui.Context, p *theme.Palette, pt *api.Part) {
 
 // msgQSummaryCard is the decision card once answered, at the tool call:
 // the question and its options, the chosen ones on the dark rim, and a
-// green check (or Dismissed).
+// green check (or Dismissed). It spans the conversation's width, as the
+// card it was asked in spanned the composer's: 468 wide, it shrank in
+// place once answered (Discord: WuSix).
 func (a *App) msgQSummaryCard(c *ui.Context, p *theme.Palette, key string, rows []msgQSummaryRow, dismissed bool) {
 	s := a.msgPending()
 	total := len(rows)
@@ -1462,7 +1464,7 @@ func (a *App) msgQSummaryCard(c *ui.Context, p *theme.Palette, key string, rows 
 	for _, l := range row.selected {
 		sel[l] = true
 	}
-	ui.Column(c.Key("asksum")).MaxWidth(468).MinWidth(320).Radius(mgCardRadius).Border(1, p.Border).Background(p.Card).Padding(12, 14).Children(func() {
+	ui.Column(c.Key("asksum")).FillWidth().MinWidth(320).Radius(mgCardRadius).Border(1, p.Border).Background(p.Card).Padding(12, 14).Children(func() {
 		ui.Row(c).Gap(10).AlignItems(ui.Start).Children(func() {
 			ui.Text(c, msgQTitle(row.q)).FontSize(13.5).LineHeight(1.4).FontWeight(600).TextColor(p.Foreground).Grow(1).Shrink(1).MinWidth(0)
 			ui.Row(c).Shrink(0).Gap(6).AlignItems(ui.Center).Height(19).Children(func() {
