@@ -63,7 +63,13 @@ func TestRunnerRunsTheDownloadedModel(t *testing.T) {
 	if _, err := r.Embed(ctx, "multilingual-e5-small", "hello"); !errors.Is(err, ErrNode) {
 		t.Fatal("not downloaded yet: Node downloads it", err)
 	}
+	if r.Runs(e5) {
+		t.Fatal("runs what is not downloaded")
+	}
 	place(t, cache, e5)
+	if !r.Runs("multilingual-e5-small") || r.Runs("") || r.Loaded(e5) {
+		t.Fatal("Runs/Loaded before a load")
+	}
 	place(t, cache, "Xenova/all-MiniLM-L6-v2")
 	for _, m := range []string{"", "all-MiniLM-L6-v2", "Xenova/bge-small-en-v1.5", "../x"} {
 		if _, err := r.Embed(ctx, m, "hello"); !errors.Is(err, ErrNode) {
@@ -86,7 +92,7 @@ func TestRunnerRunsTheDownloadedModel(t *testing.T) {
 			t.Fatal("not normalized", n)
 		}
 	}
-	if !r.Ready() || len(c.armed) != 1 || c.armed[0] != 3*time.Minute {
+	if !r.Ready() || !r.Loaded("multilingual-e5-small") || len(c.armed) != 1 || c.armed[0] != 3*time.Minute {
 		t.Fatal(r.Ready(), c.armed)
 	}
 	// Used a minute later: the sweep at three minutes keeps it and wakes
@@ -106,7 +112,7 @@ func TestRunnerRunsTheDownloadedModel(t *testing.T) {
 		t.Fatal("idle model kept", c.armed)
 	}
 	t.Setenv("ALMA_NODE_LOCAL_EMBED", "1")
-	if _, err := r.Embed(ctx, e5, "x"); !errors.Is(err, ErrNode) || r.Ready() {
+	if _, err := r.Embed(ctx, e5, "x"); !errors.Is(err, ErrNode) || r.Ready() || r.Runs(e5) {
 		t.Fatal("kill switch", err)
 	}
 }
@@ -128,13 +134,16 @@ func TestRunnerLeavesWhatItCannotLoadToNode(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if loads != 1 {
+	if loads != 1 || r.Runs(e5) {
 		t.Fatalf("the same broken file read %d times", loads)
 	}
 	// A new download is tried again.
 	place(t, cache, e5)
 	if err := os.Chtimes(file, time.Now(), time.Now().Add(time.Hour)); err != nil {
 		t.Fatal(err)
+	}
+	if !r.Runs(e5) {
+		t.Fatal("a new file is tried")
 	}
 	if _, err := r.Embed(context.Background(), e5, "x"); err != nil || loads != 2 {
 		t.Fatal(err, loads)

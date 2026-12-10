@@ -80,16 +80,8 @@ func (r *Runner) logf(format string, args ...any) {
 // Embed is generateEmbedding(text, model): the mean-pooled, normalized
 // vector. model is a catalog id or HF id; "" is the catalog's first.
 func (r *Runner) Embed(ctx context.Context, model, text string) ([]float32, error) {
-	if r == nil || os.Getenv("ALMA_NODE_LOCAL_EMBED") == "1" {
-		return nil, ErrNode
-	}
-	hfID := model
-	if model == "" {
-		hfID = Models[0].HuggingfaceID
-	} else if m, ok := Resolve(model); ok {
-		hfID = m.HuggingfaceID
-	}
-	if !GoModels[hfID] {
+	hfID, ok := r.goHF(model)
+	if !ok {
 		return nil, ErrNode
 	}
 	gm, err := r.get(hfID)
@@ -108,6 +100,55 @@ func (r *Runner) Embed(ctx context.Context, model, text string) ([]float32, erro
 	}
 	r.touch(hfID)
 	return v, nil
+}
+
+// goHF is the HF id of model when Go runs it.
+func (r *Runner) goHF(model string) (string, bool) {
+	if r == nil || os.Getenv("ALMA_NODE_LOCAL_EMBED") == "1" {
+		return "", false
+	}
+	hfID := model
+	if model == "" {
+		hfID = Models[0].HuggingfaceID
+	} else if m, ok := Resolve(model); ok {
+		hfID = m.HuggingfaceID
+	}
+	return hfID, GoModels[hfID]
+}
+
+// Runs says whether Embed would run model here rather than answer ErrNode
+// at once: Go runs it, it is downloaded, and its file has not failed to
+// load. Nothing is loaded.
+func (r *Runner) Runs(model string) bool {
+	hfID, ok := r.goHF(model)
+	if !ok {
+		return false
+	}
+	r.mu.Lock()
+	gm := r.loaded[hfID]
+	r.mu.Unlock()
+	if gm != nil {
+		return true
+	}
+	st, err := os.Stat(filepath.Join(r.CacheDir, filepath.FromSlash(hfID), embedrun.ModelFile))
+	if err != nil || !st.Mode().IsRegular() {
+		return false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	f, bad := r.failed[hfID]
+	return !bad || f != (fileStamp{st.Size(), st.ModTime()})
+}
+
+// Loaded says whether model is loaded here (isModelLoaded for it).
+func (r *Runner) Loaded(model string) bool {
+	hfID, ok := r.goHF(model)
+	if !ok {
+		return false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.loaded[hfID] != nil
 }
 
 // Ready is localEmbeddingService.isReady() for the Go side: a model is

@@ -26208,3 +26208,22 @@ Crystal's `embed-local` used to run only while Node had a model loaded,
 which the memory embeddings kept loaded; Go now sends `goReady: true` when
 its runner has a model loaded, and Node counts that as loaded.
 Kill switch `ALMA_NODE_LOCAL_EMBED=1`.
+
+## G264 — the activity recorder's embeddings and relevance search in Go
+
+With the multilingual model downloaded (G263), the recorder's 5-minute
+embed pass runs in Go (`activity.EmbedPass`): runOnce's 32 oldest
+unembedded OCR frames, four at a time with 250ms between batches, written as
+the little-endian float32 blob, model and dimension Node writes (its vector
+index notices through the row count). A first frame that fails with nothing
+embedded, or a model Go cannot run, leaves the pass to Node as before.
+
+A Go-built turn's "Relevant past activity" (`activity.RelevantContext`) is
+`getRelevantActivityContext` searched in Go while Go has the model loaded:
+the newest 5000 embedded frames back to 24h, unit-length float32 vectors and
+the same four-lane dot product, the best 20 frames, the best frame per
+session over 0.75, the top three sessions, rendered and cut at 800 UTF-16
+units as Node renders it, within the same 350ms. A Node that is up gets the
+answer (op `relevant` with `answer`) for its own prepareTurnRequest, so both
+build the same context; before this, the search needed Node's model, which
+Go's pass no longer loads. Kill switch `ALMA_NODE_LOCAL_EMBED=1` (both).

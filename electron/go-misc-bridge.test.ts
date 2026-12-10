@@ -11,6 +11,7 @@ describe('POST /__alma_go/activity/state', () => {
     let status: Record<string, unknown> | null = null;
     let failStart = false;
     const calls: unknown[][] = [];
+    const relevantArgs: unknown[][] = [];
     const ensure = vi.fn(() => {
         if (failEnsure) throw new Error('Database not initialized');
         store = true;
@@ -31,7 +32,10 @@ describe('POST /__alma_go/activity/state', () => {
             },
             stop: () => calls.push(['stop']),
             permissions: async () => ({ screen: 'denied', accessibility: false }),
-            relevant: async input => (input === 'fix the build' ? '## Relevant past activity' : null),
+            relevant: async (input, goAnswer) => {
+                relevantArgs.push([input, goAnswer]);
+                return input === 'fix the build' ? '## Relevant past activity' : null;
+            },
         });
         server = await new Promise(resolve => {
             const s = app.listen(0, '127.0.0.1', () => resolve(s));
@@ -116,6 +120,14 @@ describe('POST /__alma_go/activity/state', () => {
             expect(await (await control({ op: 'relevant', userInput: 'other' })).json()).toEqual({ relevant: null });
             expect(ensure).not.toHaveBeenCalled();
             expect((await control({ op: 'relevant', userInput: 7 })).status).toBe(400);
+            expect((await control({ op: 'relevant', userInput: 'x', answer: 7 })).status).toBe(400);
+        });
+
+        it('passes Go\'s own answer on (G264)', async () => {
+            relevantArgs.length = 0;
+            expect(await (await control({ op: 'relevant', userInput: 'fix the build', answer: null })).json()).toEqual({ relevant: '## Relevant past activity' });
+            await control({ op: 'relevant', userInput: 'q', answer: '## Go' });
+            expect(relevantArgs).toEqual([['fix the build', null], ['q', '## Go']]);
         });
 
         it('rejects an unknown op', async () => {

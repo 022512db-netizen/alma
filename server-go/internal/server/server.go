@@ -199,6 +199,7 @@ type Server struct {
 	Secret   string
 	// localEmbed runs the local embedding models Go can run (G263).
 	localEmbed *localembed.Runner
+	embedSleep func(time.Duration) // G264's pause between batches; nil: real
 
 	Settings   *settings.Service
 	Archive    *archiver.Service

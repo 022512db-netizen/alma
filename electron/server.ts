@@ -20161,7 +20161,9 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             analyzeAttempt: id => this.activityAnalyzer!.attemptById(id),
             // G212: the turn's relevance search, as prepareTurnRequest runs it
             // (null: no store, no model loaded, nothing found, slow or failed).
-            relevant: async userInput => {
+            relevant: async (userInput, goAnswer) => {
+                // G264: Go searched with its own model; that is the turn's answer.
+                if (goAnswer !== undefined) return this.relevantHandoff.put(userInput, Promise.resolve(goAnswer));
                 if (!this.activityStore || !this.activityEmbedder) return null;
                 const store = this.activityStore;
                 const embedder = this.activityEmbedder;

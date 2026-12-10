@@ -520,8 +520,12 @@ func (s *Server) embedStopNow() {
 	}
 }
 
-// embedTick is a scheduled pass: in Node when it is up, else due.
+// embedTick is a scheduled pass: in Go when it runs the model (G264), else
+// in Node when it is up, else due.
 func (s *Server) embedTick() {
+	if s.embedInGo() {
+		return
+	}
 	if s.nodeIdle() || s.Child == nil || s.Child.Addr() == "" {
 		s.recGo.mu.Lock()
 		s.recGo.embedDue = true
@@ -529,6 +533,29 @@ func (s *Server) embedTick() {
 		return
 	}
 	s.embedOp("embed-pass")
+}
+
+// embedInGo runs a pass with Go's model (G264): the multilingual model
+// downloaded and readable. false: the pass is Node's (the model is not
+// downloaded or did not load).
+func (s *Server) embedInGo() bool {
+	db := s.DB()
+	if db == nil || !s.localEmbed.Runs(activity.EmbedModel) {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	embed := func(ctx context.Context, text string) ([]float32, error) {
+		return s.localEmbed.Embed(ctx, activity.EmbedModel, text)
+	}
+	_, err := activity.EmbedPass(ctx, db, embed, s.embedSleep, log.Printf)
+	if errors.Is(err, activity.ErrEmbedModel) {
+		return false
+	}
+	if err != nil {
+		log.Printf("[ActivityEmbedder] periodic error: %v", err)
+	}
+	return true
 }
 
 func (s *Server) embedOp(op string) {

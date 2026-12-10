@@ -27,12 +27,14 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"log"
 	"os"
 	"time"
 	"unicode/utf16"
 	"unicode/utf8"
 
 	"github.com/yetone/alma/server-go/internal/activity"
+	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/turns"
 )
@@ -118,7 +120,7 @@ func (s *Server) turnActivityPart(ctx context.Context, db *sql.DB, msgs []any) (
 	if u16len(tc.UserInput) < 4 {
 		return "", ""
 	}
-	rel, err := s.activityRelevant(ctx, tc.UserInput)
+	rel, err := s.activityRelevant(ctx, db, tc.UserInput)
 	if err != nil {
 		return "", "relevance: " + err.Error()
 	}
@@ -130,10 +132,69 @@ func (s *Server) turnActivityPart(ctx context.Context, db *sql.DB, msgs []any) (
 
 var errActivityRelevant = errors.New("bad answer")
 
-// activityRelevant asks Node's embedder for the past activity relevant to
-// input ("" none, or its model not loaded). A Node that is not up has no
+// activityRelevant is the past activity relevant to input ("" none): Go's
+// search when Go has the multilingual model loaded (G264), else Node's
+// embedder's (its model not loaded: none). A Node that is not up has no
 // model loaded.
-func (s *Server) activityRelevant(ctx context.Context, input string) (string, error) {
+func (s *Server) activityRelevant(ctx context.Context, db *sql.DB, input string) (string, error) {
+	if rel, ok := s.goRelevant(ctx, db, input); ok {
+		return rel, nil
+	}
+	return s.nodeRelevant(ctx, input, nil)
+}
+
+// relevantTimeout is withTimeout(getRelevantActivityContext(...), 350).
+var relevantTimeout = 350 * time.Millisecond
+
+// goRelevant is prepareTurnRequest's relevance search in Go, run only while
+// Go has the model loaded (isModelLoaded: a turn never waits on a load),
+// cut off at 350ms. A Node that is up keeps the answer for the turn's own
+// prepareTurnRequest (G243's handoff), so both build the same context.
+// ok false: Node's (a row this port leaves to it).
+func (s *Server) goRelevant(ctx context.Context, db *sql.DB, input string) (string, bool) {
+	if db == nil || !s.localEmbed.Loaded(activity.EmbedModel) {
+		return "", false
+	}
+	now := time.Now
+	if s.activityNow != nil {
+		now = s.activityNow
+	}
+	type answer struct {
+		rel string
+		err error
+	}
+	done := make(chan answer, 1)
+	go func() {
+		rel, err := activity.RelevantContext(context.WithoutCancel(ctx), db, now(), input, func(ctx context.Context, text string) ([]float32, error) {
+			return s.localEmbed.Embed(ctx, activity.EmbedModel, text)
+		})
+		done <- answer{rel, err}
+	}()
+	rel := ""
+	select {
+	case a := <-done:
+		if errors.Is(a.err, httpx.ErrDefer) {
+			return "", false
+		}
+		if a.err != nil {
+			log.Printf("[ActivityContext] relevance failed: %v", a.err)
+		}
+		rel = a.rel
+		if a.err != nil {
+			rel = ""
+		}
+	case <-time.After(relevantTimeout):
+	case <-ctx.Done():
+	}
+	if _, err := s.nodeRelevant(ctx, input, &rel); err != nil {
+		log.Printf("[ActivityContext] relevance handoff: %v", err)
+	}
+	return rel, true
+}
+
+// nodeRelevant is op 'relevant': Node's search, or with answer, Go's kept
+// for the turn's prepareTurnRequest. Nothing when Node is not up.
+func (s *Server) nodeRelevant(ctx context.Context, input string, answer *string) (string, error) {
 	if s.Child == nil || s.nodeIdle() || s.Bridge == nil {
 		return "", nil
 	}
@@ -142,6 +203,13 @@ func (s *Server) activityRelevant(ctx context.Context, input string) (string, er
 	req := jsonx.NewObject()
 	req.Set("op", "relevant")
 	req.Set("userInput", input)
+	if answer != nil {
+		if *answer == "" {
+			req.Set("answer", nil)
+		} else {
+			req.Set("answer", *answer)
+		}
+	}
 	o, err := s.Bridge.ActivityControl(ctx, req)
 	if err != nil {
 		return "", err

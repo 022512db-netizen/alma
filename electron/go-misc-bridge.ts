@@ -37,8 +37,9 @@ export interface GoActivityHost {
     /** G212: a Go-built turn's activity part: the past activity the local
      *  embedding model finds relevant to the typed input (null: none, or
      *  the model not loaded). No ensure: the turn's own check reads the
-     *  services as they are. */
-    relevant?: (userInput: string) => Promise<string | null>;
+     *  services as they are. With goAnswer (G264): Go ran the search with
+     *  its own model; keep that answer for the turn instead. */
+    relevant?: (userInput: string, goAnswer?: string | null) => Promise<string | null>;
 }
 
 export interface GoActivityMemoryPush {
@@ -120,7 +121,11 @@ export function registerMiscGoBridge(app: express.Express, authorized: (req: exp
             } else if (op === 'analyze-attempt' && activity.analyzeAttempt && typeof req.body.sessionId === 'string') {
                 return res.json({ result: await activity.analyzeAttempt(req.body.sessionId) });
             } else if (op === 'relevant' && activity.relevant && typeof req.body.userInput === 'string') {
-                return res.json({ relevant: await activity.relevant(req.body.userInput) });
+                const goAnswer: unknown = req.body.answer;
+                if (goAnswer !== undefined && goAnswer !== null && typeof goAnswer !== 'string') {
+                    return res.status(400).json({ error: 'bad answer' });
+                }
+                return res.json({ relevant: await activity.relevant(req.body.userInput, goAnswer as string | null | undefined) });
             } else {
                 return res.status(400).json({ error: `unknown op ${String(op)}` });
             }
