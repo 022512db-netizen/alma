@@ -248,6 +248,7 @@ func gd1FocusWindow(w *mygo.Window) {
 	if w.IsMinimized() {
 		w.Restore()
 	}
+	winBringOnScreen(w) // win_onscreen.go
 	w.Show()
 	w.Focus()
 }

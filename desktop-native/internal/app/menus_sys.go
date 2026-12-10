@@ -92,6 +92,7 @@ func (a *App) menusShowWindow() {
 	if a.win.IsMinimized() {
 		a.win.Restore()
 	}
+	winBringOnScreen(a.win) // win_onscreen.go
 	a.win.Show()
 	a.win.Focus()
 }

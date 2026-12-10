@@ -98,6 +98,13 @@ func (a *App) menusLinks() {
 		}
 	}
 	mygo.App.OnOpenURL(func(u string) { a.update(func() { a.menusDeliverLink(u) }) })
+	mygo.Screen.OnDisplaysChanged(func() {
+		a.update(func() {
+			if a.menusLive() {
+				winBringOnScreen(a.win) // win_onscreen.go
+			}
+		})
+	})
 	mygo.App.OnSecondInstance(func(args []string, _ string) {
 		// mygo delivers the link itself (deliverArgs → OnOpenURL), as it does
 		// the launch arguments: delivering it here too doubled every action.
