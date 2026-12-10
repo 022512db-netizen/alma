@@ -338,8 +338,9 @@ func (a *App) threadRow(c *ui.Context, p *theme.Palette, t *api.Thread, collapse
 			// row was clicked (tangcuyu, Linux, Simple sidebar).
 			p3ClockSpinner(c).FontSize(textXs).LineHeight(lhXs).MarginEnd(4.95)
 		case show && !split:
-			a.ux28RowButton(c, p, t) // ux28_snooze.go: the hover Snooze clock
-			delClicked = a.deleteButton(c, p, id)
+			a.ux28RowButton(c, p, t)                // ux28_snooze.go: the hover Snooze clock
+			delClicked = a.sbArchiveButton(c, p, t) // ux38_archive.go
+			delClicked = a.deleteButton(c, p, id) || delClicked
 		case a.unread[id] && !(split && hovered):
 			ui.Box(c).Size(6, 6).Radius(3).Background(a.ux26DotColor(p, id)).MarginEnd(4.95).Tooltip(a.ux26DotTip(id))
 		}

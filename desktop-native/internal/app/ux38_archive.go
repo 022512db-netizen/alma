@@ -316,3 +316,27 @@ func (a *App) ux38Row(c *ui.Context, p *theme.Palette, t *api.Thread, grouped bo
 		a.navigate(id)
 	}
 }
+
+// sbArchiveButton is the row's hover Archive, beside Delete: archiving is
+// done often, and only the right-click menu had it (Discord: xiaoyumuxi).
+// Not on a scheduled thread or one already archived, as the menu. It
+// reports a click.
+func (a *App) sbArchiveButton(c *ui.Context, p *theme.Palette, t *api.Thread) bool {
+	if t == nil || sbIsCron(t) || ux38Archived(t) || a.generating[t.ID] {
+		return false
+	}
+	lbl := i18n.T("sidebar.contextMenu.archive", "Archive")
+	b := ui.ButtonBase(c.Key("sbArchive")).Size(22, 22).Radius(radiusMd).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).Label(lbl).Tooltip(lbl)
+	mpFadePresence(b, rowDuration)
+	col := p.MutedForeground.Alpha(0.4)
+	if b.Hovered() {
+		col = p.Foreground.Alpha(0.75)
+	}
+	col = fadeColor(b, mpDelFgKey{}, col, rowDuration)
+	b.Children(func() { ui.Icon(c, sbIArchive).Size(13, 13).TextColor(col) })
+	if !b.Clicked() {
+		return false
+	}
+	a.ux38Archive(t.ID)
+	return true
+}

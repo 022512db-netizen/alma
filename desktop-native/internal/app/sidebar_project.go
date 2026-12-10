@@ -1810,7 +1810,8 @@ func (a *App) sbProjRow(c *ui.Context, p *theme.Palette, it *sbProjItem, t *api.
 			// × (22) and the armed Delete would make the row taller under
 			// the pointer and push the rows below down.
 			ui.Row(c).Shrink(0).Height(16.25).MarginStart(4.875).AlignItems(ui.Center).Children(func() {
-				delClicked = a.deleteButton(c, p, id)
+				delClicked = a.sbArchiveButton(c, p, t) // ux38_archive.go
+				delClicked = a.deleteButton(c, p, id) || delClicked
 			})
 		case a.unread[id]:
 			ui.Row(c).Absolute().Right(8.125).Top(0).Bottom(0).AlignItems(ui.Center).Children(func() {
