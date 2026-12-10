@@ -116,6 +116,23 @@ func TestKeysAutoHistoryMCPArtifactsSearchSkills(t *testing.T) {
 	if !reflect.DeepEqual(res.InitialActiveTools, wantActive) {
 		t.Fatalf("active = %v\nwant %v", res.InitialActiveTools, wantActive)
 	}
+
+	// G279c: an ACP turn's keys have no artifact or skill tools and no
+	// active set (the agent's own tools run it).
+	res, err = e.svc.Keys(context.Background(), KeysRequest{
+		ThreadID: "t1", ToolKeys: anys("__auto__"), Auto: true, ACP: true,
+		AnalysisTools: anys("Grep", "Bash"), AnalysisMcpTools: anys("srv-b__one"),
+		EnabledMCPServerIDs: anys("srv-a", "srv-b"), MCPSeq: 7,
+		ToolSearchParts:    parts(t, `[{"type":"tool-ToolSearch","state":"output-available","output":{"tools":[{"id":"Glob"},{"id":"Read"}]}}]`),
+		SkillRequiredTools: anys("Bash", "Skill", "Task"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantACP := []string{"PresentationCreate", "Grep", "Bash", "srv-b__one", "srv-a__echo", "srv-a__count", "Glob", "Read"}
+	if !reflect.DeepEqual(res.EffectiveToolKeys, wantACP) || res.InitialActiveTools != nil {
+		t.Fatalf("acp: eff = %v active %v\nwant %v", res.EffectiveToolKeys, res.InitialActiveTools, wantACP)
+	}
 }
 
 // The tools earlier turns ended with active (metadata.loadedTools: a direct

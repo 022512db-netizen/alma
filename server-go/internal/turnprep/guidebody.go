@@ -7,7 +7,9 @@ import "github.com/yetone/alma/server-go/internal/jsonx"
 // 0.4.1425), so a frame Go builds alone has every section. In the tools
 // frame the catalog is not in yet (selectedTools is undefined, so
 // toolSearch is false; Go reads it off its catalog answer) and the turn is
-// not ACP's (toolsInGoFrame), so acp is false.
+// not ACP's (toolsInGoFrame). G279c: an ACP turn's guide rides in its
+// turn_prompt frame instead, acp true and no ToolSearch (its tools are the
+// agent's).
 
 // GuideInputs are the body's inputs. On: Node's process has the guide's
 // route (ALMA_GO_TURN_GUIDE_URL); without it the frame has no guide.
@@ -23,6 +25,8 @@ type GuideInputs struct {
 	Artifacts bool
 	// Workspace is turn.workspacePath (turnWorkspace).
 	Workspace *WorkspaceInputs
+	// ACP is provider?.type === 'acp'.
+	ACP bool
 }
 
 // GuideBody builds the tools frame's guide body.
@@ -56,7 +60,7 @@ func GuideBody(in *GuideInputs, why string) Body {
 	o.Set("nowMs", in.NowMs)
 	o.Set("timeZone", zone)
 	o.Set("toolSearch", false)
-	o.Set("acp", false)
+	o.Set("acp", in.ACP)
 	o.Set("artifacts", in.Artifacts)
 	o.Set("workspacePath", ws)
 	return Body{Value: o}

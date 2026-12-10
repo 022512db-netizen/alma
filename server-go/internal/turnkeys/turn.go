@@ -67,7 +67,8 @@ type Service struct {
 }
 
 // KeysRequest is op "keys": prepareTurnRequest's effectiveToolKeys and
-// initialActiveTools for a non-ACP turn.
+// initialActiveTools (an ACP turn's: no artifact tools, no skill tools, no
+// active set).
 type KeysRequest struct {
 	ThreadID string `json:"threadId"`
 	// ToolKeys is opts.toolKeys ?? [].
@@ -85,6 +86,8 @@ type KeysRequest struct {
 	// ToolSearchParts are turn.messages' tool-ToolSearch parts, in order.
 	ToolSearchParts []any `json:"toolSearchParts"`
 	NoTools         bool  `json:"noTools"`
+	// ACP is an ACP provider's turn (turnToolKeys's acp).
+	ACP bool `json:"acp,omitempty"`
 	// SkillRequiredTools is turnSkillsResult.requiredTools when the turn
 	// has skills ([] otherwise).
 	SkillRequiredTools []any `json:"skillRequiredTools"`
@@ -192,7 +195,7 @@ func strs(list []any) ([]string, error) {
 	return out, nil
 }
 
-// Keys is prepareTurnRequest's tool selection for a non-ACP turn.
+// Keys is prepareTurnRequest's tool selection (turnToolKeys).
 func (s *Service) Keys(ctx context.Context, req KeysRequest) (*KeysResult, error) {
 	db := s.db()
 	if db == nil {
@@ -229,7 +232,7 @@ func (s *Service) Keys(ctx context.Context, req KeysRequest) (*KeysResult, error
 	if err != nil {
 		return nil, err
 	}
-	if artifacts {
+	if artifacts && !req.ACP {
 		for _, t := range ArtifactTools {
 			push(t)
 		}
@@ -242,7 +245,7 @@ func (s *Service) Keys(ctx context.Context, req KeysRequest) (*KeysResult, error
 		push(t)
 	}
 	res := &KeysResult{}
-	if !req.NoTools {
+	if !req.NoTools && !req.ACP {
 		skill, err := strs(req.SkillRequiredTools)
 		if err != nil {
 			return nil, err

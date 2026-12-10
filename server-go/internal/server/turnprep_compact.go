@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yetone/alma/server-go/internal/acpsession"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/modelcaps"
 	"github.com/yetone/alma/server-go/internal/providers"
@@ -101,16 +102,15 @@ func (s *Server) turnCaps(ctx context.Context, db *sql.DB, providerID, modelID s
 		return nil, "no provider row (a plugin or built-in provider)"
 	}
 	pt, _ := row.Val("type").(string)
-	if strings.ToLower(jsonx.TrimJS(pt)) == "acp" {
-		return nil, "an ACP provider"
-	}
 	opts := jsonx.NewObject()
+	var stored *jsonx.Object
 	if models, ok := row.Val("availableModels").([]any); ok {
 		for _, m := range models {
 			mo, ok := jsonx.AsObject(m)
 			if !ok || mo.Val("id") != modelID {
 				continue
 			}
+			stored = mo
 			if mo.Has("capabilityOverrides") {
 				opts.Set("userCapabilities", mo.Val("capabilityOverrides"))
 			}
@@ -126,7 +126,65 @@ func (s *Server) turnCaps(ctx context.Context, db *sql.DB, providerID, modelID s
 		return nil, "capabilities: " + errString(err)
 	}
 	caps, _ := jsonx.AsObject(res[0])
+	if strings.ToLower(jsonx.TrimJS(pt)) == "acp" {
+		return s.acpCaps(row, stored, providerID, modelID, caps)
+	}
 	return caps, ""
+}
+
+// acpCaps is withAcpContextWindow (G279c): an ACP model's window is the
+// user's override, the one its agent reported, Claude Code's long-context
+// marker, the declared one, or Claude Code's configured one.
+func (s *Server) acpCaps(row, stored *jsonx.Object, providerID, modelID string, caps *jsonx.Object) (*jsonx.Object, string) {
+	in := acpsession.ContextWindowInput{ProviderID: providerID, ModelID: modelID}
+	acpCommand, _ := row.Val("acpCommand").(string)
+	var args []string
+	if l, ok := row.Val("acpArgs").([]any); ok {
+		for _, a := range l {
+			if a, ok := a.(string); ok {
+				args = append(args, a)
+			}
+		}
+	}
+	in.IsClaudeCode = acpsession.IsClaudeCodeAcp(acpCommand, args)
+	num := func(v any) (int, string) {
+		switch n := v.(type) {
+		case nil:
+			return 0, ""
+		case float64:
+			if n != float64(int(n)) {
+				return 0, "an ACP context window that is not a whole number"
+			}
+			return int(n), ""
+		}
+		return 0, "an ACP context window that is not a number"
+	}
+	var why string
+	if caps != nil {
+		if in.Declared, why = num(caps.Val("contextWindow")); why != "" {
+			return nil, why
+		}
+	}
+	if stored != nil {
+		in.Description, _ = stored.Val("description").(string)
+		if o, ok := jsonx.AsObject(stored.Val("capabilityOverrides")); ok {
+			if in.UserOverride, why = num(o.Val("contextWindow")); why != "" {
+				return nil, why
+			}
+		}
+	}
+	w, ok := acpsession.ResolveContextWindow(in, acpsession.ReportedWindows(s.cfg.DataDir))
+	if !ok || w == in.Declared {
+		return caps, ""
+	}
+	out := jsonx.NewObject()
+	if caps != nil {
+		for _, k := range caps.Keys() {
+			out.Set(k, caps.Val(k))
+		}
+	}
+	out.Set("contextWindow", float64(w))
+	return out, ""
 }
 
 func errString(err error) string {

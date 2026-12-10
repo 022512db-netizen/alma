@@ -19,7 +19,7 @@ func leadHolds(name string) bool { return leadAllowed[name] || slices.Contains(L
 // lead holds, the effective keys and the active list to those kept. Run
 // at the end of applyChosen, so it follows each recompute.
 func (q *Request) gateLead() {
-	if !q.Lead || q.Tools == nil || q.ToolsWhy != "" {
+	if !q.Lead || q.Tools == nil || q.ToolsWhy != "" || q.ACP != nil { // no keys gate for ACP: no lead gate
 		return
 	}
 	kept := []string{}

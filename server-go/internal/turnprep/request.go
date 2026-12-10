@@ -57,6 +57,11 @@ type Request struct {
 	// Tools are the catalog's names the turn sends, or ToolsWhy.
 	Tools    []string
 	ToolsWhy string
+	// ACP (G279c) is an ACP provider's turn Go prepared: the agent's session
+	// config and options, which the Go server's agent host runs. An ACP
+	// turn has no tool gates (gateTurnToolSet returns before them), no
+	// initialActiveTools and Node's model left unbuilt.
+	ACP *nodebridge.TurnACP
 	// Provider is the provider options' database inputs ({provider,
 	// threadEffort}), or ProviderWhy.
 	Provider    *jsonx.Object
@@ -506,7 +511,7 @@ func (q *Request) applyChosen() {
 	case q.Provider == nil:
 		q.chosenWhy = orWhy(q.ProviderWhy, "no provider (an ACP turn skips gateChosenTools)")
 	case q.Provider.Val("type") == "acp":
-		q.chosenWhy = "an ACP turn's tool keys are Node's"
+		q.chosenWhy = "an ACP turn has no picked-tools gate"
 	case q.Artifacts == nil:
 		q.chosenWhy = "no thread row (gateChosenTools' artifacts)"
 	case q.KeysWhy != "" || q.Keys == nil:

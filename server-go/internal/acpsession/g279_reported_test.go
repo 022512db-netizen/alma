@@ -36,3 +36,32 @@ func TestG279ReportedWindowFile(t *testing.T) {
 		t.Fatalf("rewritten\n%s", b)
 	}
 }
+
+// TestG279c2ReportedWindows: getReportedContextWindow over the file — the
+// plausible entries only, nothing for a missing file.
+func TestG279c2ReportedWindows(t *testing.T) {
+	dir := t.TempDir()
+	if w, ok := ReportedWindows(dir)("a:x"); ok || w != 0 {
+		t.Fatal("no file")
+	}
+	if err := os.WriteFile(filepath.Join(dir, ReportedWindowsFile), []byte(`{"a:x":{"window":200000},"bad":{"window":5},"s":{"window":"9000"}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r := ReportedWindows(dir)
+	if w, ok := r("a:x"); !ok || w != 200000 {
+		t.Fatalf("a:x = %d %v", w, ok)
+	}
+	for _, k := range []string{"bad", "s", "none"} {
+		if _, ok := r(k); ok {
+			t.Fatalf("%s reported", k)
+		}
+	}
+	in := ContextWindowInput{ProviderID: "a", ModelID: "x", Declared: 100000}
+	if w, _ := ResolveContextWindow(in, r); w != 200000 {
+		t.Fatalf("reported over declared: %d", w)
+	}
+	in.UserOverride = 50000
+	if w, _ := ResolveContextWindow(in, r); w != 50000 {
+		t.Fatalf("override: %d", w)
+	}
+}

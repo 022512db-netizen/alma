@@ -242,10 +242,7 @@ func GoModelWire(in *ModelWireInputs, node *jsonx.Object) (*jsonx.Object, []pres
 		}
 		return nil, nil, why
 	}
-	typ, _ := in.Row.Val("type").(string)
-	if typ == "acp" {
-		return nil, nil, "ACP provider"
-	}
+	typ, _ := in.Row.Val("type").(string) // G279c: an ACP provider's too
 	var borrows []presendBorrow
 	o := jsonx.NewObject()
 	o.Set("providerId", pid)

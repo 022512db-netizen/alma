@@ -74,6 +74,7 @@ func TestCheckModelWire(t *testing.T) {
 		{"custom", "custom", "custom", false, true, 0},
 		{"kimi", "kimi-coding-plan", "anthropic", false, true, 0},
 		{"opencode-go", "opencode-go", "custom", false, true, 0},
+		{"acp", "acp", "acp", false, true, 0}, // G279c: an ACP turn's wire too
 		{"openrouter", "openrouter", "openrouter", true, true, 1},
 		{"wrong type", "anthropic", "custom", false, false, 0},
 	} {
@@ -103,7 +104,6 @@ func TestCheckModelWire(t *testing.T) {
 		{"plugin", &ModelWireInputs{Model: "plugin:a:b:m"}, "plugin provider"},
 		{"bare", &ModelWireInputs{Model: "m"}, "model not parsed (an unprefixed model is resolved by Node)"},
 		{"no row", &ModelWireInputs{Model: "p:m"}, "no provider row"},
-		{"acp", &ModelWireInputs{Model: "p:m", Row: providerRow("acp")}, "ACP provider"},
 	} {
 		if o := checkModelWire(&Request{ModelWire: c.in}, modelTurn("custom", "custom")); o.Why != c.why {
 			t.Fatalf("%s: %+v", c.name, o)

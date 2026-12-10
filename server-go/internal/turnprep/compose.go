@@ -289,6 +289,10 @@ func composeSelections(q *Request, c *Composed) {
 		c.not(q.ActiveToolsWhy, "initialActiveTools")
 	case chosenWhy != "":
 		c.not(chosenWhy, "initialActiveTools")
+	case q.ACP != nil:
+		// turnToolKeys' ACP answer: no active set (the PM-011 guard skips ACP).
+		p.InitialActiveTools = nil
+		c.own("initialActiveTools")
 	case q.ActiveTools == nil:
 		c.not("the PM-011 guard is Node's", "initialActiveTools")
 	case q.Attempt == nil:
@@ -648,8 +652,16 @@ func composeFlags(q *Request, c *Composed) {
 	} else {
 		c.not(orWhy(q.AttemptWhy, "no image output"), "promptCacheInGo", "thoughtSignaturesInGo", "systemWithCache")
 	}
-	if typ == "acp" && env("ALMA_GO_ACP_URL") != "" {
-		c.not("an ACP agent", "aiModelInGo", "useWireSafeBinaryCompactionEstimate")
+	if typ == "acp" {
+		// G279c: the Go server runs the agent; Node builds no model, and
+		// the estimate keeps its wire-safe start.
+		if q.ACP == nil || env("ALMA_GO_ACP_URL") == "" {
+			c.not("an ACP agent Node prepares", "aiModelInGo", "useWireSafeBinaryCompactionEstimate", "acp")
+			return
+		}
+		p.ACP = q.ACP
+		p.AIModelInGo, p.UseWireSafeBinaryCompactionEstimate = false, true
+		c.own("acp", "aiModelInGo", "useWireSafeBinaryCompactionEstimate")
 		return
 	}
 	p.AIModelInGo = env("ALMA_GO_TURN_AI_MODEL") == "1" && GoTurnProviderType(typ, env) &&
@@ -1009,7 +1021,9 @@ func composeProviderOptions(q *Request, c *Composed) {
 	if block != nil {
 		typ, _ = block.Val("type").(string)
 	}
-	if q.Native.Getenv("ALMA_GO_TURN_PROVIDER_OPTIONS_IN_RUNNER") != "1" || typ == "acp" || typ == "openrouter" || !ProviderOptsGoExact(q.ProvOpts) {
+	// G279c: an ACP turn Go prepares has its agent's level worked out here
+	// (q.ACP.ReasoningEffort), so the runner may build its options too.
+	if q.Native.Getenv("ALMA_GO_TURN_PROVIDER_OPTIONS_IN_RUNNER") != "1" || (typ == "acp" && q.ACP == nil) || typ == "openrouter" || !ProviderOptsGoExact(q.ProvOpts) {
 		c.not("Node builds the provider options", "providerOptionsInGo")
 		return
 	}

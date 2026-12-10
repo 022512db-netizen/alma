@@ -51,3 +51,27 @@ func RecordReportedWindowFile(dataDir, key string, window float64, now time.Time
 	store.Set(key, e)
 	return os.WriteFile(path, jsonx.MarshalIndent(store, "  "), 0o644)
 }
+
+// ReportedWindows is getReportedContextWindow over the store initContextLimits
+// loads from <dataDir>/reported-context-windows.json (the plausible entries;
+// none when the file is missing or unreadable).
+func ReportedWindows(dataDir string) func(key string) (int, bool) {
+	store := map[string]int{}
+	if b, err := os.ReadFile(filepath.Join(dataDir, ReportedWindowsFile)); err == nil {
+		if v, err := jsonx.Parse(b); err == nil {
+			if o, ok := jsonx.AsObject(v); ok {
+				for _, k := range o.Keys() {
+					if e, ok := jsonx.AsObject(o.Val(k)); ok {
+						if w, ok := e.Val("window").(float64); ok && plausibleWindow(w) {
+							store[k] = int(w)
+						}
+					}
+				}
+			}
+		}
+	}
+	return func(key string) (int, bool) {
+		w, ok := store[key]
+		return w, ok
+	}
+}

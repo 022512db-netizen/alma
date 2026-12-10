@@ -34,6 +34,8 @@ type SkillsBodyInputs struct {
 	HideOthers       bool
 	Cron             bool
 	ForceNoTools     bool
+	// ACP is provider?.type === 'acp' (G279c).
+	ACP bool
 	// Allow is getSkillAllowList: the boundary's list, lowercased (nil:
 	// unrestricted).
 	Allow []string
@@ -138,7 +140,7 @@ func SkillsBody(in SkillsBodyInputs) Body {
 		b.Set("allow", nil)
 	}
 	b.Set("forceNoTools", in.ForceNoTools)
-	b.Set("acp", false) // an entered send is never ACP
+	b.Set("acp", in.ACP)
 	b.Set("enabledIds", enabled)
 	b.Set("unofferedIds", unoffered)
 	return Body{Value: b}
