@@ -284,10 +284,29 @@ func hdsWtStepText(st herdr.WorktreeStep) string {
 	return ""
 }
 
-// hdsWtLogW is the log's width: fixed, and its lines start at its left
-// edge, so the marks stand in a column and nothing moves sideways as
-// longer lines come.
+// hdsWtLogW is the most the log is wide. Its lines start at its left
+// edge, so the marks stand in a column.
 const hdsWtLogW = float32(340)
+
+// hdsWtLogWidth is how wide the log is: as its widest line so far, at
+// most hdsWtLogW, so the block it makes sits centred under the bar
+// rather than leaning left while the long lines are still to come.
+func hdsWtLogWidth(c *ui.Context, log []hdsWtLine) float32 {
+	w := float32(0)
+	for _, ln := range log {
+		text := hdsWtStepText(ln.WorktreeStep)
+		if text == "" {
+			continue
+		}
+		if tw, _ := c.MeasureText(0, ui.Span{Text: text, Size: 12}); tw > w {
+			w = tw
+		}
+	}
+	if w == 0 {
+		return 0
+	}
+	return min(11+6.5+float32(math.Ceil(float64(w))), hdsWtLogW)
+}
 
 // hdsCreatingLog is what the computer says it is doing, a line a step
 // under the bar: the steps done with a check, the one under way with a
@@ -300,7 +319,16 @@ func hdsCreatingLog(c *ui.Context, p *theme.Palette, cr *hdsCreating) {
 		off = len(lines) - hdsWtLogRows
 		lines = lines[off:]
 	}
-	ui.Column(c.Key("hds-creating-log")).Margin(16.25, 0, 0, 0).Width(hdsWtLogW).Height(lh * hdsWtLogRows).AlignItems(ui.Start).Children(func() {
+	logCol := ui.Column(c.Key("hds-creating-log")).Margin(16.25, 0, 0, 0).Height(lh * hdsWtLogRows).AlignItems(ui.Start)
+	if w := hdsWtLogWidth(c, cr.log); w > 0 {
+		// The first line sets it at once; a longer one later widens it,
+		// the block moving to stay centred.
+		if !cr.log[0].shown {
+			logCol.Jump("w", w)
+		}
+		logCol.Width(logCol.AnimateWith("w", w, 240*time.Millisecond, hdsWtMove))
+	}
+	logCol.Children(func() {
 		for i := range lines {
 			ln := &lines[i]
 			text := hdsWtStepText(ln.WorktreeStep)
@@ -341,6 +369,9 @@ type hdsWtLineKey int
 
 // hdsWtEase is the log lines' entry: a strong ease-out.
 var hdsWtEase = ui.CubicBezier(.23, 1, .32, 1)
+
+// hdsWtMove is the log widening on screen: a strong ease-in-out.
+var hdsWtMove = ui.CubicBezier(.77, 0, .175, 1)
 
 // hdsCreatingBar is a hairline with a third of it sweeping across, at a
 // constant pace.
