@@ -25009,5 +25009,12 @@ Node's until later.
   last phone left unless one is back) and privacy_screen (per-socket state
   in the status, changes sent on their own, released at the end).
 
-Next: G201e — the driver lanes, the displays Go keeps, the server's wiring
-(darwin, opt-in ALMA_GO_SCREEN_LIVE=1) and /api/screen-live/diag.
+- G201e1: the driver lanes (computeruse.Lanes): the shared connection and
+  "input"/"aside"/"session"/"unlock" each a connection of their own to the
+  same daemon (a lane that can't open is the shared one), the daemon made
+  sure of by the recorder's CUDaemon (Ensure, stale: spawned again when
+  the socket no longer answers), the caller's ctx cancelling one request
+  ("aborted"), codes and hints kept (Error.Retryable).
+
+Next: G201e2 — the displays Go keeps, the server's wiring (darwin, opt-in
+ALMA_GO_SCREEN_LIVE=1) and /api/screen-live/diag.

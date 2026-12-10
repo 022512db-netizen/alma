@@ -108,11 +108,23 @@ func newID() string {
 }
 
 func (c *conn) request(cmd string, args any, timeout time.Duration) result {
+	return c.requestCtx(nil, cmd, args, timeout)
+}
+
+// requestCtx is request with the caller's signal: a cancelled ctx settles
+// this request alone with "aborted" (nil: none).
+func (c *conn) requestCtx(done <-chan struct{}, cmd string, args any, timeout time.Duration) result {
 	c.mu.Lock()
 	if c.closed != nil {
 		e := *c.closed
 		c.mu.Unlock()
 		return result{err: &e}
+	}
+	select {
+	case <-done:
+		c.mu.Unlock()
+		return result{err: aborted(cmd)}
+	default:
 	}
 	id := newID()
 	w := &waiter{cmd: cmd, timeout: timeout, ch: make(chan result, 1)}
@@ -142,15 +154,27 @@ func (c *conn) request(cmd string, args any, timeout time.Duration) result {
 	case r := <-w.ch:
 		return r
 	case <-t.C:
-		c.mu.Lock()
-		if c.waiters[id] == w {
-			delete(c.waiters, id)
-			c.mu.Unlock()
-			return result{err: newCUError("timeout", fmt.Sprintf("computer-use %s timed out after %dms", cmd, timeout.Milliseconds()))}
-		}
-		c.mu.Unlock()
-		return <-w.ch // settled meanwhile
+		return c.drop(id, w, newCUError("timeout", fmt.Sprintf("computer-use %s timed out after %dms", cmd, timeout.Milliseconds())))
+	case <-done:
+		return c.drop(id, w, aborted(cmd))
 	}
+}
+
+// drop settles a request on the caller's side; the daemon's late answer
+// finds no waiter.
+func (c *conn) drop(id string, w *waiter, e *cuError) result {
+	c.mu.Lock()
+	if c.waiters[id] == w {
+		delete(c.waiters, id)
+		c.mu.Unlock()
+		return result{err: e}
+	}
+	c.mu.Unlock()
+	return <-w.ch // settled meanwhile
+}
+
+func aborted(cmd string) *cuError {
+	return newCUError("aborted", fmt.Sprintf("computer-use %s was cancelled", cmd))
 }
 
 func (c *conn) armHeadLocked() {

@@ -121,6 +121,23 @@ func (d *CUDaemon) Call(cmd string, args any, timeout time.Duration) (json.RawMe
 	return d.sendLocked(cmd, args, timeout)
 }
 
+// Ensure is ensureConnected for the clients of their own (the screen
+// session's lanes): a daemon vetted or spawned, and its socket. stale drops
+// this client's connection first, so a daemon gone meanwhile is spawned
+// again rather than found "connected".
+func (d *CUDaemon) Ensure(stale bool) (string, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if stale {
+		d.closeLocked()
+	}
+	if err := d.ensureLocked(); err != nil {
+		return "", err
+	}
+	sock, _ := d.socket()
+	return sock, nil
+}
+
 func (d *CUDaemon) socket() (string, string) {
 	helper := ""
 	if d.Helper != nil {
