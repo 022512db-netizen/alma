@@ -6493,6 +6493,7 @@
             "ready": "New {{name}} chat",
             "openFailed": "Couldn't open the chat",
             "defaultModel": "Default model",
+            "defaultModelOf": "Default · {{model}}",
             "modelTitle": "Model to start on",
             "effortTitle": "Thinking effort",
             "defaultEffort": "Default",

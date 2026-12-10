@@ -6429,6 +6429,7 @@
             "ready": "新しい {{name}} チャット",
             "openFailed": "チャットを開けませんでした",
             "defaultModel": "デフォルトのモデル",
+            "defaultModelOf": "デフォルト · {{model}}",
             "modelTitle": "起動するモデル",
             "effortTitle": "思考の深さ",
             "defaultEffort": "デフォルト",

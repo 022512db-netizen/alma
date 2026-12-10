@@ -6479,6 +6479,7 @@
             "ready": "新的 {{name}} 对话",
             "openFailed": "无法打开对话",
             "defaultModel": "默认模型",
+            "defaultModelOf": "默认 · {{model}}",
             "modelTitle": "启动时使用的模型",
             "effortTitle": "思考强度",
             "defaultEffort": "默认",
