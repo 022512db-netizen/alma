@@ -89,6 +89,15 @@ describe('finish state (G7 step 5)', () => {
         expect(agree.systemPrompt).toBe('sys');
     });
 
+    it('reads an undefined summaryModel as the null the wire carries', () => {
+        const settings = { enabled: true, threshold: 80, keepRecentMessages: 4 };
+        const go = goFinishStateFromWire({ ...wire, autoCompactSettings: { ...settings, summaryModel: null } })!;
+        const same = compareGoFinishState('t', go, { ...node, autoCompactSettings: { ...settings, summaryModel: undefined } }, 1000);
+        expect(same.mismatch).not.toContain('autoCompactSettings');
+        const other = compareGoFinishState('t', go, { ...node, autoCompactSettings: { ...settings, summaryModel: 'p:m' } }, 1000);
+        expect(other.mismatch).toContain('autoCompactSettings');
+    });
+
     it("adopts Go's own stream clock (goClock) on Node's performance clock", () => {
         vi.spyOn(console, 'log').mockImplementation(() => {});
         expect(goFinishStateFromWire({ ...wire, goClock: 'yes' })).toBeNull();

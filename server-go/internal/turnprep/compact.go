@@ -26,7 +26,8 @@ func finiteNumber(v any) (float64, bool) {
 }
 
 // AutoCompact is resolveAutoCompactSettings of the parsed settings (nil: no
-// row), in its key order; summaryModel is left out unless a string.
+// row), in its key order, as the turn_run frame and the prepare answer carry
+// it (go-turn-bridge.ts toWire: an undefined summaryModel crosses as null).
 func AutoCompact(settings *jsonx.Object) *jsonx.Object {
 	o := jsonx.NewObject()
 	var raw *jsonx.Object
@@ -39,6 +40,7 @@ func AutoCompact(settings *jsonx.Object) *jsonx.Object {
 		o.Set("enabled", true)
 		o.Set("threshold", 80.0)
 		o.Set("keepRecentMessages", 4.0)
+		o.Set("summaryModel", nil)
 		return o
 	}
 	if b, ok := raw.Val("enabled").(bool); ok {
@@ -58,6 +60,8 @@ func AutoCompact(settings *jsonx.Object) *jsonx.Object {
 	}
 	if s, ok := raw.Val("summaryModel").(string); ok {
 		o.Set("summaryModel", s)
+	} else {
+		o.Set("summaryModel", nil)
 	}
 	return o
 }

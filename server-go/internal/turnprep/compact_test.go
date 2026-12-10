@@ -12,12 +12,12 @@ import (
 
 func TestAutoCompactBytes(t *testing.T) {
 	for _, c := range []struct{ in, want string }{
-		{``, `{"enabled":true,"threshold":80,"keepRecentMessages":4}`},
-		{`{"chat":{}}`, `{"enabled":true,"threshold":80,"keepRecentMessages":4}`},
-		{`{"chat":{"autoCompact":[]}}`, `{"enabled":true,"threshold":80,"keepRecentMessages":4}`},
+		{``, `{"enabled":true,"threshold":80,"keepRecentMessages":4,"summaryModel":null}`},
+		{`{"chat":{}}`, `{"enabled":true,"threshold":80,"keepRecentMessages":4,"summaryModel":null}`},
+		{`{"chat":{"autoCompact":[]}}`, `{"enabled":true,"threshold":80,"keepRecentMessages":4,"summaryModel":null}`},
 		{`{"chat":{"autoCompact":{"enabled":false,"threshold":"9","keepRecentMessages":2.5,"summaryModel":"p:m"}}}`,
 			`{"enabled":false,"threshold":80,"keepRecentMessages":2.5,"summaryModel":"p:m"}`},
-		{`{"chat":{"autoCompact":{"enabled":1,"threshold":70,"summaryModel":null}}}`, `{"enabled":true,"threshold":70,"keepRecentMessages":4}`},
+		{`{"chat":{"autoCompact":{"enabled":1,"threshold":70,"summaryModel":null}}}`, `{"enabled":true,"threshold":70,"keepRecentMessages":4,"summaryModel":null}`},
 	} {
 		var o *jsonx.Object
 		if c.in != "" {
@@ -57,7 +57,7 @@ func TestCheckAutoCompactAdopts(t *testing.T) {
 	w := 128000.0
 	q := &Request{Compact: &Compact{Settings: AutoCompact(nil), Window: &w}}
 	node := 128000.0
-	p := &nodebridge.TurnPrepareResponse{AutoCompactSettings: json.RawMessage(`{"enabled":true,"threshold":80,"keepRecentMessages":4}`), ContextWindow: &node}
+	p := &nodebridge.TurnPrepareResponse{AutoCompactSettings: json.RawMessage(`{"enabled":true,"threshold":80,"keepRecentMessages":4,"summaryModel":null}`), ContextWindow: &node}
 	for _, o := range checkAutoCompact(q, p) {
 		if !o.Agrees {
 			t.Fatalf("%s: %+v", o.Part, o)
@@ -68,8 +68,8 @@ func TestCheckAutoCompactAdopts(t *testing.T) {
 	if o := checkAutoCompact(q, p)[1]; o.Agrees || o.Diff == "" {
 		t.Fatalf("a differing window agreed: %+v", o)
 	}
-	off := &Request{Compact: &Compact{Settings: parseObj(t, `{"enabled":false,"threshold":80,"keepRecentMessages":4}`)}}
-	p = &nodebridge.TurnPrepareResponse{AutoCompactSettings: json.RawMessage(`{"enabled":false,"threshold":80,"keepRecentMessages":4}`)}
+	off := &Request{Compact: &Compact{Settings: parseObj(t, `{"enabled":false,"threshold":80,"keepRecentMessages":4,"summaryModel":null}`)}}
+	p = &nodebridge.TurnPrepareResponse{AutoCompactSettings: json.RawMessage(`{"enabled":false,"threshold":80,"keepRecentMessages":4,"summaryModel":null}`)}
 	for _, o := range checkAutoCompact(off, p) {
 		if !o.Agrees {
 			t.Fatalf("off %s: %+v", o.Part, o)

@@ -173,6 +173,12 @@ export function goFinishStateFromWire(v: unknown): GoFinishState | null {
 }
 
 const sameJSON = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+// The settings cross the bridge as toWire writes them: an undefined field
+// (resolveAutoCompactSettings' summaryModel) is null there.
+const sameWire = (a: unknown, b: unknown) => {
+    const wire = (v: unknown) => JSON.stringify(v ?? null, (_k, x: unknown) => (x === undefined ? null : x));
+    return wire(a) === wire(b);
+};
 
 /**
  * G7 step 5: compares Go's finish state with the prepared request's and
@@ -202,7 +208,7 @@ export function compareGoFinishState(
     check('turnStartedAtMs', go.turnStartedAtMs === node.turnStartedAtMs, () => go.turnStartedAtMs);
     if (go.goClock) agree.generationRequestedAt = go.generationRequestedAt - perfOffsetMs;
     else check('generationRequestedAt', go.generationRequestedAt === node.generationRequestedAt + perfOffsetMs, () => node.generationRequestedAt);
-    check('autoCompactSettings', sameJSON(go.autoCompactSettings, node.autoCompactSettings), () => go.autoCompactSettings);
+    check('autoCompactSettings', sameWire(go.autoCompactSettings, node.autoCompactSettings), () => go.autoCompactSettings);
     if (go.uiMessageIds) check('uiMessagesForCompaction', sameJSON(go.uiMessageIds, node.uiMessagesForCompaction.map(m => m.id)), () => node.uiMessagesForCompaction);
     // postGenSelections reads none of an empty list (length > 0), so absent and [] are one.
     check('effectiveToolKeys', sameJSON(go.effectiveToolKeys, node.effectiveToolKeys ?? []), () => (go.effectiveToolKeys.length > 0 ? go.effectiveToolKeys : node.effectiveToolKeys));
