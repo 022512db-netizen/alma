@@ -148,7 +148,7 @@ func (s *Server) automatedTurnModel(ctx context.Context, db *sql.DB, threadID, l
 	if why != "" {
 		return "", why
 	}
-	in.enabled = enabled
+	in.enabled = append(enabled, s.pluginModelStrings(ctx)...)
 	in.resolveUnprefixed = func(id string) (string, error) { return resolveUnprefixedModel(ctx, db, id) }
 	in.recent = func() ([]string, error) { return recentThreadModels(ctx, db, threadID, 5) }
 	if _, allowed, err := s.Workspaces.ModelsBoundary(ctx, threadID); err != nil {
@@ -210,6 +210,34 @@ func enabledModelStrings(ctx context.Context, db *sql.DB) ([]string, string) {
 		return nil, "providers: " + err.Error()
 	}
 	return out, ""
+}
+
+// pluginModelStrings is listEnabledModelStrings' plugin half: each signed-in
+// (or no-auth) plugin provider's enabled models as provider:model, from the
+// same list GET /api/models shows. Node only warns when it cannot list them,
+// so a failed read is none, not a refusal.
+func (s *Server) pluginModelStrings(ctx context.Context) []string {
+	if s.Bridge == nil {
+		return nil
+	}
+	list, err := s.Bridge.PluginModels(ctx)
+	if err != nil {
+		log.Printf("[Models] listing plugin provider models failed: %v", err)
+		return nil
+	}
+	var out []string
+	for _, e := range list {
+		o, ok := e.(*jsonx.Object)
+		if !ok {
+			continue
+		}
+		pid, _ := o.Val("providerId").(string)
+		mid, _ := o.Val("id").(string)
+		if pid != "" && mid != "" {
+			out = append(out, pid+":"+mid)
+		}
+	}
+	return out
 }
 
 // resolveUnprefixedModel is Node's resolveUnprefixedModel ("" = null).
