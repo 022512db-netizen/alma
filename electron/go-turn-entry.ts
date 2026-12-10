@@ -40,13 +40,26 @@ export class NotifyingMap<K, V> extends Map<K, V> {
 /**
  * G6b: Go's plugin gate for a claimed send (server-go idlestop.go's
  * pluginGate: whether a plugin may take part in the turn), logged against
- * Node's registry. Go saying no plugin while Node has one enabled is a
- * DISAGREES line (the wide set counts them: there must be none). Returns
- * the line.
+ * Node's registry. Go saying no plugin while Node has one that may take part
+ * is a DISAGREES line (the wide set counts them: there must be none).
+ * turnPlugins are those (pluginsInTurn): since G46 a dormant plugin (one
+ * whose activation made no live call: no hook, tool or UI, such as an auth
+ * plugin that only registers a provider) takes part only through a
+ * plugin: model, so Go rightly leaves it out. Returns the line.
  */
-export function logPluginGate(threadId: string, model: string, goSays: boolean, enabledPlugins: string[], log: (line: string) => void = console.log): string {
+export function logPluginGate(threadId: string, model: string, goSays: boolean, turnPlugins: string[], log: (line: string) => void = console.log): string {
     let line = `[PluginGate] thread ${threadId} (${model}): Go says ${goSays ? 'plugins may take part' : 'no plugin takes part'}`;
-    if (!goSays && enabledPlugins.length > 0) line += ` — DISAGREES: Node has enabled plugin(s) ${enabledPlugins.join(', ')}`;
+    if (!goSays && turnPlugins.length > 0) line += ` — DISAGREES: Node has plugin(s) that may take part: ${turnPlugins.join(', ')}`;
     log(line);
     return line;
+}
+
+/**
+ * The enabled plugins that may take part in a turn on model, as Go's
+ * plugins.Set.TouchesTurn reads them: one with a live call (context.ts
+ * markPluginLive: a hook, a tool, UI), or any on a plugin: model.
+ */
+export function pluginsInTurn(model: string, enabled: string[], liveUsesOf: (id: string) => string[]): string[] {
+    if (model.startsWith('plugin:')) return enabled;
+    return enabled.filter(id => liveUsesOf(id).length > 0);
 }

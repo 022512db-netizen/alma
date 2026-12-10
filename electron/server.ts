@@ -509,7 +509,7 @@ import { goTitleOn, scheduleTitleInGo, useGoTitle } from './go-title';
 import { generateSlugInGo, useGoSlug } from './go-slug';
 import { createSnapshotInGo, useGoSnapshot } from './go-snapshot';
 import { goBridgeFetch, useGoCallFrame } from './go-call-frame';
-import { NotifyingMap, logPluginGate } from './go-turn-entry';
+import { NotifyingMap, logPluginGate, pluginsInTurn } from './go-turn-entry';
 import { compareGoHead, type GoPrepareHead, type GoPreparePiece } from './go-prepare';
 import { createAutoWorktreeInGo, useGoWorktree } from './go-worktree';
 import { generateImageInGo, useGoImageGen, type GoImageBranch } from './go-image-gen';
@@ -22031,7 +22031,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                     ...(goClaim?.entered ? { goEntered: goClaim.entered } : {}),
                 };
                 // G6b: Go's plugin gate, checked against Node's plugin registry.
-                if (goClaim?.plugins !== undefined) logPluginGate(threadId, model, goClaim.plugins, pluginManager.getEnabledPlugins().map(p => p.id));
+                if (goClaim?.plugins !== undefined) logPluginGate(threadId, model, goClaim.plugins, pluginsInTurn(model, pluginManager.getEnabledPlugins().map(p => p.id), pluginLiveUsesOf));
                 // prepareTurn stops a live generation for a retry / edit / regenerate
                 // (B27: or Go already did, tool-context/close supersede).
                 claimOutcome =
