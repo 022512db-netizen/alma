@@ -1989,6 +1989,11 @@ struct AgentScreenView: View {
     /// edge (iPhone Duo), as the page's own RailProbe has it: the keyboard
     /// button goes in the bar's column.
     var rail = false
+    /// Raised by More's Select Text (Discord: tangcuyu): with the keyboard
+    /// up a hold is the arrow keys, so the screen's text opens in a sheet
+    /// to select from either way.
+    var selectRequest = 0
+    @State private var selectingText: String?
     @AppStorage("agents.screen.layout") private var widthMode: TerminalWidthMode = .reflow
     @AppStorage(TerminalTextSize.defaultsKey) private var fontSize: Double = Double(TerminalTextSize.standard)
     /// The Terminal colour scheme from Settings; the Mac's themes it may
@@ -2349,6 +2354,12 @@ struct AgentScreenView: View {
             guard focusInput else { return }
             try? await Task.sleep(for: .milliseconds(350))
             keyboardUp = true
+        }
+        .onChange(of: selectRequest) { _, _ in
+            selectingText = ANSIText.strip(feed.history ?? feed.text).replacingOccurrences(of: "\\s+$", with: "", options: .regularExpression)
+        }
+        .sheet(isPresented: Binding(get: { selectingText != nil }, set: { if !$0 { selectingText = nil } })) {
+            SelectTextSheet(text: selectingText ?? "")
         }
     }
 

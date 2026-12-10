@@ -155,6 +155,9 @@ fun AgentPaneView(paneID: String) {
     var fileQuote by remember { mutableStateOf<AgentFileQuote?>(null) }
     var titleMenu by remember { mutableStateOf(false) }
     var moreMenu by remember { mutableStateOf(false) }
+    // The screen's text to select from (Discord: tangcuyu): with the keyboard
+    // up a hold is the arrow keys, so More reaches it either way.
+    var screenText by remember { mutableStateOf<String?>(null) }
     /** The Hand off dialog (docs/lead.md) is up. */
     var handOff by remember { mutableStateOf(false) }
     var appsMenu by remember { mutableStateOf(false) }
@@ -402,6 +405,12 @@ fun AgentPaneView(paneID: String) {
                                 buildList {
                                     // The whole title, which the bar may have cut short.
                                     add(MenuItem.Header(agents.snapshot.name(pane)))
+                                    if (current == AgentPaneMode.Screen) {
+                                        add(MenuItem("Select Text", "character.cursor.ibeam") {
+                                            Haptics.selection()
+                                            screenText = ANSIText.strip(feed.history ?: feed.text).trimEnd()
+                                        })
+                                    }
                                     val cwd = pane.cwd
                                     if (cwd != null) {
                                         add(MenuItem("Copy Path", "doc.on.doc") {
@@ -481,6 +490,7 @@ fun AgentPaneView(paneID: String) {
             }
             SimulatorLauncher(simulators)
             PRMergeDialog(agents, merging) { merging = it }
+            screenText?.let { me.yetone.alma.chat.SelectTextSheet(it) { screenText = null } }
             if (handOff) {
                 me.yetone.alma.lead.HandOffSheet(agents.backend, "herdr:" + pane.id, onDismiss = { handOff = false }) { target ->
                     handOff = false

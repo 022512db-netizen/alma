@@ -71,6 +71,8 @@ struct AgentPaneView: View {
     /// The pane's size in cells, as its screen last read it, for the
     /// screen's menu in the page's header.
     @State private var screenPaneSize: AgentScreenMenu.PaneSize?
+    /// More's Select Text on the screen, counted so each tap opens it.
+    @State private var screenSelect = 0
 
     enum Mode { case chat, screen }
 
@@ -131,7 +133,7 @@ struct AgentPaneView: View {
                         // computer instead, where its sign-ins and its
                         // localhost are, in a sheet to drive it from here.
                         .environment(\.openOnComputer, { openOnComputer($0) })
-                case .screen: AgentScreenView(agents: agents, pane: pane, focusInput: mode == .screen, paneSize: $screenPaneSize, rail: rail).id(pane.id).transition(.blurReplace)
+                case .screen: AgentScreenView(agents: agents, pane: pane, focusInput: mode == .screen, paneSize: $screenPaneSize, rail: rail, selectRequest: screenSelect).id(pane.id).transition(.blurReplace)
                 }
             }
             .background(Theme.Surface.background.ignoresSafeArea())
@@ -345,6 +347,9 @@ extension AgentPaneView {
         Menu("More", systemImage: "ellipsis") {
             // The whole title, which the bar may have cut short.
             Section(agents.snapshot.name(of: pane)) {
+                if current == .screen {
+                    Button("Select Text", systemImage: "character.cursor.ibeam") { screenSelect += 1 }
+                }
                 if let cwd = pane.cwd {
                     Button("Copy Path", systemImage: "doc.on.doc") {
                         UIPasteboard.general.string = cwd
