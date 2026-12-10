@@ -25875,3 +25875,19 @@ Go) and calls Node makes to Go.
   startup; a recorder in Node holds through `nativeRecorderInNode`).
 - Kill switch: `ALMA_NODE_NO_PARK=1`.
 - Tests: `TestG245Parker`, `TestG245ParkerClockStart`, proxy `TestG245Track`.
+
+## G246 — getThread says why it hands a read to Node
+
+A `GET /api/threads/:id` Go hands back wakes a parked Node, and the user's
+log showed one thread (the personal agent's main chat, 1577 messages) read by
+Node all day, windowed or not, generating or idle — with no reason logged
+unless ALMA_GO_LAZY_TRACE was set. Read-only SQL over the real DB ruled out
+the obvious rules (metadata, activePath, dangling/duplicate/orphan rows,
+surrogates, image parts in the window).
+
+- logDefer now logs each thread's reason once without the trace (at most 512
+  thread/reason pairs), and every reason with it.
+- The early migration check (emptyPathMigrates / treePathMigration) logs its
+  deferral too; lightRows and walkPath name theirs ("row scan",
+  "createdAt not strict ISO", "parent cycle") instead of a bare errDefer.
+- Test: TestG246DeferLogOnce.

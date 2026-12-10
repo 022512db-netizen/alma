@@ -30,6 +30,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf16"
 
@@ -104,10 +105,10 @@ func lightRows(tx dbtx, threadID string) ([]lightRow, error) {
 		var m lightRow
 		var slot, parent, tool sql.NullString
 		if err := rows.Scan(&m.id, &slot, &parent, &tool, &m.createdAt); err != nil {
-			return nil, errDefer
+			return nil, deferWhy("row scan")
 		}
 		if !strictISO.MatchString(m.createdAt) {
-			return nil, errDefer
+			return nil, deferWhy("createdAt not strict ISO")
 		}
 		m.slot, m.parent, m.hasParent, m.parentTool = slot.String, parent.String, parent.Valid, tool.String
 		out = append(out, m)
@@ -185,7 +186,7 @@ func walkPath(all []lightRow, path []string) (rebuilt []string, reliable bool, e
 			break
 		}
 		if len(rebuilt) > len(top) {
-			return nil, false, errDefer // a parent cycle: Node's walk never ends
+			return nil, false, deferWhy("parent cycle") // Node's walk never ends
 		}
 		var order []string
 		bySlot := map[string][]lightRow{}
@@ -588,6 +589,7 @@ func (s *Service) getThread(w http.ResponseWriter, r *http.Request, _ []byte, _ 
 		_, _, tree, err = treePathMigration(tx, id, live)
 		return err
 	}); err != nil {
+		logDefer(id, err)
 		return err
 	}
 	if migrate {
@@ -712,10 +714,40 @@ func (d *deferReason) Unwrap() error { return errDefer }
 var deferTrace = os.Getenv("ALMA_GO_LAZY_TRACE") == "1" || os.Getenv("ALMA_GO_BRIDGE_TRACE") == "1"
 
 func logDefer(id string, err error) {
-	var d *deferReason
-	if deferTrace && errors.As(err, &d) {
-		log.Printf("[threads-http] thread %s: GET defers to Node (%s)", id, d.why)
+	if !errors.Is(err, errDefer) {
+		return
 	}
+	why := "unnamed"
+	var d *deferReason
+	if errors.As(err, &d) {
+		why = d.why
+	}
+	// G246: without the trace, each thread's reason is logged once (a read
+	// Go hands back wakes Node, so the log says which rule did it).
+	if !deferTrace && !deferFirst(id, why) {
+		return
+	}
+	log.Printf("[threads-http] thread %s: GET defers to Node (%s)", id, why)
+}
+
+// deferSeen is the thread/reason pairs logged without the trace (at most
+// deferSeenMax; past that, nothing more is logged).
+var (
+	deferSeenMu sync.Mutex
+	deferSeen   = map[string]bool{}
+)
+
+const deferSeenMax = 512
+
+func deferFirst(id, why string) bool {
+	deferSeenMu.Lock()
+	defer deferSeenMu.Unlock()
+	k := id + "\x00" + why
+	if deferSeen[k] || len(deferSeen) >= deferSeenMax {
+		return false
+	}
+	deferSeen[k] = true
+	return true
 }
 
 // shadowGetThread (contract runs only: ALMA_CT_SHADOW_READS=1) asks Node for
