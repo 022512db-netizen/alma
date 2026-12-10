@@ -6886,6 +6886,11 @@
             "mergeTitle": "Merge pull request #{{number}}?",
             "merged": "Merged pull request #{{number}}",
             "open": "Open PR #{{number}}"
+        },
+        "landed": {
+            "dirty": "Uncommitted changes in {{count}} files, not in {{base}} yet",
+            "ahead": "Not merged into {{base}}: {{count}} commits ahead",
+            "landed": "Merged into {{base}}"
         }
     },
     "themePicker": {

@@ -225,6 +225,8 @@ type hdsState struct {
 
 	// The PRs agents' folders are on, per host (hds_prs.go).
 	prs map[string]*hdsPRHost
+	// Whether each chat's work is in origin's default branch, per host (hds_landed.go).
+	landed map[string]*hdsLandedHost
 	// wsIcons is each computer's workspace logos (hds_wsicons.go).
 	wsIcons map[string]*hdsIconHost
 	// Each chat's goal and loop, per host (hd_ongoing.go).

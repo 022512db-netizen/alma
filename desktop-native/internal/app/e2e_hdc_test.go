@@ -55,6 +55,9 @@ var hdcFakePRs = `{"prs":{` +
 	`"p1":{"number":812,"url":"https://github.com/me/alma/pull/812","title":"Keep the ledger merge-only","state":"OPEN","draft":false,"branch":"ledger","base":"main","checks":"failure","mergeable":"MERGEABLE"},` +
 	`"p2":{"number":808,"url":"https://github.com/me/alma/pull/808","title":"Group the settings by use","state":"OPEN","draft":false,"branch":"settings","base":"main","checks":"success","mergeable":"MERGEABLE"}}}`
 
+// hdcFakeLanded is what /api/herdr/landed answers ("" for {}).
+var hdcFakeLanded string
+
 // hdcFakeWsIcons is what /api/herdr/workspace-icons answers ("" for {}).
 var hdcFakeWsIcons string
 
@@ -277,6 +280,8 @@ func hdcFakeSidebar(t *testing.T) func(*http.ServeMux) {
 				w.Write([]byte(hdcFakeMutes))
 			case strings.HasSuffix(r.URL.Path, "/prs"):
 				w.Write([]byte(hdcFakePRs))
+			case strings.HasSuffix(r.URL.Path, "/landed") && hdcFakeLanded != "":
+				w.Write([]byte(hdcFakeLanded))
 			case strings.HasSuffix(r.URL.Path, "/workspace-icons") && r.Method == http.MethodPut:
 				body, _ := io.ReadAll(r.Body)
 				hdcFakeWsIconPut.Store(string(body))

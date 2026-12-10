@@ -178,6 +178,7 @@ func (a *App) hdsSidebar(c *ui.Context, p *theme.Palette, op float32) {
 	})
 	if sel.Reg != nil {
 		a.hdsPollPRs(sel)
+		a.hdsPollLanded(sel) // hds_landed.go
 		a.hdsPollWsIcons(sel)
 		a.hdsPollOngoing(sel) // hd_ongoing.go
 		a.hdsCtxMenuView(c, p, sel)
@@ -1750,7 +1751,13 @@ func (a *App) hdsRow(c *ui.Context, p *theme.Palette, sel hdsSel, cv herdr.Conve
 			}
 			return el
 		}
-		if pr, _, ok := a.hdsPRFor(sel, cv.Tab.ID); ok {
+		pr, _, hasPR := a.hdsPRFor(sel, cv.Tab.ID)
+		if l, ok := a.hdsLandedFor(sel, cv); ok && hdsLandedShown(l, hasPR) {
+			line(ui.Row(c.Key("landed-line")).Shrink(0).AlignItems(ui.Center)).Children(func() {
+				hdsLandedMark(c, p, l)
+			})
+		}
+		if hasPR {
 			line(ui.Row(c.Key("pr-line")).Shrink(0).AlignItems(ui.Center)).Children(func() {
 				hdsPRBadge(c, p, pr)
 			})

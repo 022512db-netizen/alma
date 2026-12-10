@@ -99,6 +99,7 @@ type Service struct {
 	chat  chatState
 	b88State
 	prs    prCache         // GET /api/herdr/prs, POST /api/herdr/pr/merge (prs.go)
+	landed landedCache     // GET /api/herdr/landed (landed.go)
 	sent   sentState       // GET /api/herdr/sent (sent.go)
 	icons  iconState       // GET /api/herdr/workspace-icons (workspace_icons.go)
 	custom customIconState // PUT /api/herdr/workspace-icons (custom_icons.go)
@@ -147,6 +148,7 @@ func (s *Service) Register(r *router.Registry) {
 		s.registerB88(r)
 		s.registerB100(r)
 		s.registerPRs(r) // ALMA_NODE_HERDR_PRS=1 keeps them in Node
+		s.registerLanded(r)
 		if s.Runtime != nil {
 			s.registerRuntime(r)
 		}

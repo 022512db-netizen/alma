@@ -256,6 +256,7 @@
 {"method":"POST","path":"/api/herdr/follow"},
 {"method":"GET","path":"/api/herdr/image/:name"},
 {"method":"GET","path":"/api/herdr/info"},
+{"method":"GET","path":"/api/herdr/landed"},
 {"method":"DELETE","path":"/api/herdr/live-activity"},
 {"method":"PUT","path":"/api/herdr/live-activity"},
 {"method":"GET","path":"/api/herdr/migrate"},

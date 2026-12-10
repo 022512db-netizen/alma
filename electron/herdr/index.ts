@@ -51,6 +51,7 @@ import { HerdrPins } from './pins';
 import { deleteSessionRecord, hasSessionRecord } from './delete-chat';
 import { HerdrArchive, resumableAgentOf, type ArchivedChat, type ArchivePane, type ArchiveSettings } from './archive';
 import { HerdrPRs } from './prs';
+import { HerdrLandedCache } from './landed';
 import { HerdrCustomIcons } from './custom-icons';
 import { HerdrProjectIcons, localFiles, machineFiles, type PaneSpace } from './project-icon';
 import { MACHINE_READ_MAX, machineListScript, machineReadScript, parseMachineList } from './machine-files';
@@ -3813,6 +3814,7 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
         if (on) syncAgentSkills(true);
     }, 0);
     const prs = new HerdrPRs();
+    const landed = new HerdrLandedCache();
     // A pane on another of hc's machines: its folder is read there (machine.exec).
     const projectIcons = new HerdrProjectIcons(undefined, machine => (!machine ? localFiles : svc.core ? machineFiles(svc.core.machineExec, machine) : null));
     // Workspaces `alma herdr new` opened itself (Go's task route adds to it too).
@@ -4587,6 +4589,17 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
     app.get('/api/herdr/prs', async (_req: Request, res: Response) => {
         try {
             res.json({ prs: await prs.forPanes(svc.localPaneCwds()) });
+        } catch (err) {
+            res.status(500).json({ error: { code: 'internal', message: err instanceof Error ? err.message : String(err) } });
+        }
+    });
+
+    // Whether each agent's folder has landed in the remote's default branch
+    // (landed.ts), by pane id: the sidebar marks a chat whose changes were
+    // never committed or merged.
+    app.get('/api/herdr/landed', async (_req: Request, res: Response) => {
+        try {
+            res.json({ landed: await landed.forPanes(svc.localPaneCwds()) });
         } catch (err) {
             res.status(500).json({ error: { code: 'internal', message: err instanceof Error ? err.message : String(err) } });
         }

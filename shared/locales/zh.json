@@ -898,7 +898,8 @@
         "modelPicker": {
             "favorites": "收藏",
             "favorite": "收藏模型",
-            "unfavorite": "取消收藏"
+            "unfavorite": "取消收藏",
+            "other": "其他"
         },
         "modelSelectorError": "模型选择器出错",
         "denialReasonPlaceholder": "输入拒绝原因...",
@@ -6862,6 +6863,11 @@
             "mergeTitle": "合并拉取请求 #{{number}}？",
             "merged": "已合并拉取请求 #{{number}}",
             "open": "打开 PR #{{number}}"
+        },
+        "landed": {
+            "dirty": "有未提交的改动（{{count}} 个文件），还没进入 {{base}}",
+            "ahead": "还没合并到 {{base}}：领先 {{count}} 个提交",
+            "landed": "已合并到 {{base}}"
         }
     },
     "themePicker": {

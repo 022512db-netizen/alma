@@ -889,7 +889,8 @@
         "modelPicker": {
             "favorites": "お気に入り",
             "favorite": "お気に入りに追加",
-            "unfavorite": "お気に入りから外す"
+            "unfavorite": "お気に入りから外す",
+            "other": "その他"
         },
         "modelSelectorError": "モデルセレクターエラー",
         "denialReasonPlaceholder": "拒否理由を入力...",
@@ -6812,6 +6813,11 @@
             "mergeTitle": "プルリクエスト #{{number}} をマージしますか？",
             "merged": "プルリクエスト #{{number}} をマージしました",
             "open": "PR #{{number}} を開く"
+        },
+        "landed": {
+            "dirty": "未コミットの変更（{{count}} ファイル）があり、まだ {{base}} に入っていません",
+            "ahead": "{{base}} に未マージ：{{count}} 件のコミットが先行",
+            "landed": "{{base}} にマージ済み"
         }
     },
     "themePicker": {

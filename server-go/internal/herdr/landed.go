@@ -1,0 +1,258 @@
+package herdr
+
+// GET /api/herdr/landed (electron/herdr/landed.ts, HerdrLandedCache, and its
+// route in electron/herdr/index.ts): whether each agent's folder has landed
+// in the remote's default branch, or still holds uncommitted changes or
+// commits the default branch lacks. The desktop marks each chat's sidebar
+// row with it.
+//
+// Go runs the git calls and their cache; Node's herdr service only says
+// which panes are on this computer and their folders (the b88 bridge's
+// local-panes op, as for GET /api/herdr/prs). ALMA_NODE_HERDR_PRS=1 keeps
+// this route in Node too.
+
+import (
+	"context"
+	"net/http"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/yetone/alma/server-go/internal/httpx"
+	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/router"
+)
+
+func (s *Service) registerLanded(r *router.Registry) {
+	if !PRsEnabled() {
+		return
+	}
+	r.Handle(http.MethodGet, "/api/herdr/landed", Group, false, s.getLanded)
+}
+
+// herdrLanded is HerdrLanded.
+type herdrLanded struct {
+	state   string // dirty, ahead or landed
+	branch  string
+	base    string
+	ahead   int
+	changes int
+}
+
+func (l *herdrLanded) object() *jsonx.Object {
+	o := jsonx.NewRecord(5)
+	o.Set("state", l.state)
+	o.Set("branch", l.branch)
+	o.Set("base", l.base)
+	o.Set("ahead", float64(l.ahead))
+	o.Set("changes", float64(l.changes))
+	return o
+}
+
+// gitRun runs git in a folder: its stdout, or an error on a non-zero exit.
+type gitRun func(ctx context.Context, args []string, cwd string) (string, error)
+
+// landedGit is landed.ts's defaultRun: no optional locks, so a status never
+// holds the index lock an agent's commit wants.
+func landedGit(ctx context.Context, args []string, cwd string) (string, error) {
+	return execRun(ctx, "git", append([]string{"--no-optional-locks"}, args...), cwd)
+}
+
+// landedBase is baseOf: "origin/main" and the like, "" when there is none.
+func landedBase(ctx context.Context, run gitRun, cwd string) string {
+	if out, err := run(ctx, []string{"symbolic-ref", "--short", "-q", "refs/remotes/origin/HEAD"}, cwd); err == nil {
+		if h := strings.TrimSpace(out); strings.HasPrefix(h, "origin/") {
+			return h
+		}
+	}
+	for _, ref := range []string{"origin/main", "origin/master"} {
+		if _, err := run(ctx, []string{"rev-parse", "--verify", "-q", ref + "^{commit}"}, cwd); err == nil {
+			return ref
+		}
+	}
+	return ""
+}
+
+// landedOf is landedOf: nil when cwd isn't a repository with a remote
+// default branch.
+func landedOf(ctx context.Context, run gitRun, cwd string) *herdrLanded {
+	out, err := run(ctx, []string{"rev-parse", "--abbrev-ref", "HEAD"}, cwd)
+	if err != nil {
+		return nil
+	}
+	branch := strings.TrimSpace(out)
+	if branch == "HEAD" {
+		branch = ""
+	}
+	base := landedBase(ctx, run, cwd)
+	if base == "" {
+		return nil
+	}
+	status, err := run(ctx, []string{"status", "--porcelain"}, cwd)
+	if err != nil {
+		return nil
+	}
+	changes := 0
+	for _, l := range strings.Split(status, "\n") {
+		if strings.TrimSpace(l) != "" {
+			changes++
+		}
+	}
+	ahead := 0
+	if out, err := run(ctx, []string{"rev-list", "--count", base + "..HEAD"}, cwd); err == nil {
+		ahead, _ = strconv.Atoi(strings.TrimSpace(out))
+	}
+	if ahead > 0 && mergesToNothing(ctx, run, cwd, base) {
+		ahead = 0
+	}
+	l := &herdrLanded{state: "landed", branch: branch, base: base, ahead: ahead, changes: changes}
+	switch {
+	case changes > 0:
+		l.state = "dirty"
+	case ahead > 0:
+		l.state = "ahead"
+	}
+	return l
+}
+
+// mergesToNothing is mergesToNothing: merging HEAD into base leaves base's
+// tree as it is (squashed, rebased or cherry-picked there). An older git
+// without merge-tree --write-tree, or a conflict, says no.
+func mergesToNothing(ctx context.Context, run gitRun, cwd, base string) bool {
+	out, err := run(ctx, []string{"merge-tree", "--write-tree", base, "HEAD"}, cwd)
+	if err != nil {
+		return false
+	}
+	merged := strings.TrimSpace(strings.SplitN(out, "\n", 2)[0])
+	tree, err := run(ctx, []string{"rev-parse", base + "^{tree}"}, cwd)
+	return err == nil && merged != "" && merged == strings.TrimSpace(tree)
+}
+
+const landedTTL = 15_000 // ms
+
+type landedEntry struct {
+	at    int64
+	value *herdrLanded
+	done  chan struct{} // set while a lookup runs
+}
+
+// landedCache is HerdrLandedCache: answers by folder, one lookup at a time
+// per folder, at most four at once.
+type landedCache struct {
+	once  sync.Once
+	mu    sync.Mutex
+	cache map[string]*landedEntry
+	slots chan struct{}
+
+	run   gitRun       // tests
+	nowMS func() int64 // tests
+}
+
+func (c *landedCache) init() {
+	c.once.Do(func() {
+		c.cache = map[string]*landedEntry{}
+		if c.run == nil {
+			c.run = landedGit
+		}
+		if c.nowMS == nil {
+			c.nowMS = func() int64 { return time.Now().UnixMilli() }
+		}
+		c.slots = make(chan struct{}, 4)
+	})
+}
+
+func (c *landedCache) forFolder(ctx context.Context, cwd string) *herdrLanded {
+	c.init()
+	c.mu.Lock()
+	hit := c.cache[cwd]
+	if hit != nil && hit.done != nil {
+		done := hit.done
+		c.mu.Unlock()
+		<-done
+		c.mu.Lock()
+		v := c.cache[cwd].value
+		c.mu.Unlock()
+		return v
+	}
+	if hit != nil && c.nowMS()-hit.at < landedTTL {
+		c.mu.Unlock()
+		return hit.value
+	}
+	e := &landedEntry{done: make(chan struct{})}
+	if hit != nil {
+		e.at, e.value = hit.at, hit.value
+	}
+	c.cache[cwd] = e
+	c.mu.Unlock()
+
+	c.slots <- struct{}{}
+	v := landedOf(ctx, c.run, cwd)
+	<-c.slots
+	c.mu.Lock()
+	c.cache[cwd] = &landedEntry{at: c.nowMS(), value: v}
+	c.mu.Unlock()
+	close(e.done)
+	return v
+}
+
+// forPanes is forPanes: each pane's folder's state, by pane id.
+func (c *landedCache) forPanes(ctx context.Context, panes []paneCwd) *jsonx.Object {
+	var order []string
+	byCwd := map[string][]string{}
+	for _, p := range panes {
+		if p.cwd == "" {
+			continue
+		}
+		if _, ok := byCwd[p.cwd]; !ok {
+			order = append(order, p.cwd)
+		}
+		byCwd[p.cwd] = append(byCwd[p.cwd], p.pane)
+	}
+	found := make([]*herdrLanded, len(order))
+	var wg sync.WaitGroup
+	for i, cwd := range order {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			found[i] = c.forFolder(ctx, cwd)
+		}()
+	}
+	wg.Wait()
+	out := jsonx.NewObject()
+	for i, cwd := range order {
+		if found[i] == nil {
+			continue
+		}
+		for _, id := range byCwd[cwd] {
+			out.Set(id, found[i].object())
+		}
+	}
+	return out
+}
+
+func (s *Service) getLanded(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
+	h := s.session(r)
+	o, err := h.op("local-panes", nil, false)
+	if err != nil {
+		return httpx.ErrDefer
+	}
+	list, _ := o.Val("panes").([]any)
+	panes := make([]paneCwd, 0, len(list))
+	for _, v := range list {
+		p, ok := jsonx.AsObject(v)
+		if !ok {
+			return httpx.ErrDefer
+		}
+		pane, ok1 := p.Val("pane").(string)
+		cwd, ok2 := p.Val("cwd").(string)
+		if !ok1 || !ok2 {
+			return httpx.ErrDefer
+		}
+		panes = append(panes, paneCwd{pane, cwd})
+	}
+	res := jsonx.NewObject()
+	res.Set("landed", s.landed.forPanes(h.ctx, panes))
+	httpx.JSON(w, r, http.StatusOK, res)
+	return nil
+}
