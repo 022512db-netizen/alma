@@ -25065,7 +25065,13 @@ Node's until later.
   fractional scales), xdotool/wtype keys and xdotool input, jpegSize,
   x11Displays, LockedHint, cachedCheck, isBlackFrame and withLockCheck.
 
-Next: G202b, the tools run for real (compositorOutputs, wakeOutputs,
+- G202b: wayland-pointer.ts and screen-click.ts in linuxscreen: the
+  Wayland wire protocol over the compositor's socket (registry globals,
+  zwlr_virtual_pointer_manager_v1 bound at version 2 at most, motion,
+  buttons, wheel with axis source), hang-up noticed; the paced pointer
+  (20ms steps, 30ms between a double click's two).
+
+Next: G202c, the tools run for real (compositorOutputs, wakeOutputs,
 workspaces, grim shots, wtype) behind fake-able runners; then the X11
 grab, the Wayland virtual pointer, the portal, session adoption,
 openLinuxScreen, typeToUnlock, and Linux on Go.
