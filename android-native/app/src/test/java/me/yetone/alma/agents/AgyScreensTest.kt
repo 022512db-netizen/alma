@@ -56,6 +56,26 @@ class AgyScreensTest {
         assertFalse(PendingPrompt.inputBoxShows(question))
     }
 
+    /** Discord: BigXiaXia, 2026-12-10: agy's multiple choice ticks a box
+     *  with Space; Enter answers the question, so a pick skipped it. */
+    @Test
+    fun agyMultipleChoiceTicksWithSpace() {
+        val p = PendingPrompt.parse(fixture("multi-question.txt"))
+        assertNotNull(p)
+        assertEquals("Question 1/2: Which fruits do you like?", p!!.question)
+        assertEquals(listOf("Apple", "Banana", "Cherry", "Write-in..."), p.options.map { it.label })
+        assertEquals(listOf(false, false, false, null), p.options.map { it.checked })
+        assertEquals(0, p.cursor)
+        assertTrue(p.spaceToggles)
+        assertEquals("space", p.toggleKey)
+        assertTrue(p.submitsByEnter)
+        assertEquals("↑/↓ Navigate · → Next · space Toggle · enter Submit · esc Skip", p.hints)
+        val q = PendingPrompt.parse(fixture("question.txt"))!!
+        assertFalse(q.spaceToggles)
+        assertEquals("enter", q.toggleKey)
+        assertFalse(q.submitsByEnter)
+    }
+
     @Test
     fun listAboveInputBoxIsTranscript() {
         val rule = "─".repeat(40)

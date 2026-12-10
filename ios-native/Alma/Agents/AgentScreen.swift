@@ -507,10 +507,19 @@ struct PendingPrompt: Equatable, Sendable {
     /// not read or not making sense: no cursor, and which row is which is
     /// Claude Code's numbering.
     var fromCall = false
+    /// Space ticks a box and Enter answers the question from any row, as
+    /// the keys under it say ("space Toggle · enter Submit", agy's multiple
+    /// choice). Enter on a box there skipped the question with nothing
+    /// ticked (Discord: BigXiaXia). desktop-native's PendingPrompt.SpaceToggles.
+    var spaceToggles = false
+    /// The key that ticks the box under the cursor.
+    var toggleKey: String { spaceToggles ? "space" : "enter" }
+    /// No Submit row: Enter answers the multiple choice as it is.
+    var submitsByEnter: Bool { submit == nil && spaceToggles }
 
     static func == (a: Self, b: Self) -> Bool {
         a.question == b.question && a.options == b.options && a.cursor == b.cursor && a.context == b.context && a.header == b.header && a.bare == b.bare && a.cancel == b.cancel
-            && a.hints == b.hints && a.fromCall == b.fromCall
+            && a.hints == b.hints && a.fromCall == b.fromCall && a.spaceToggles == b.spaceToggles
             && a.submit?.label == b.submit?.label && a.submit?.row == b.submit?.row
     }
 
@@ -728,7 +737,14 @@ struct PendingPrompt: Equatable, Sendable {
             let keys = raw[h].trimmingCharacters(in: frame)
             let bareKeys = keys.contains("(") ? parenRe.stringByReplacingMatches(in: keys, range: NSRange(keys.startIndex..., in: keys), withTemplate: "") : keys
             prompt.cancel = escRe.firstMatch(in: bareKeys, range: NSRange(bareKeys.startIndex..., in: bareKeys)) != nil
-            if h > best.start { prompt.hints = keys }
+            if h > best.start {
+                // The keys line right under the choices, not the status row
+                // at the bottom (agy's "esc to cancel … Gemini 4 Neon · high").
+                let k = keysRow(raw, after: best.end, before: h) ?? h
+                let shown = raw[k].trimmingCharacters(in: frame)
+                prompt.hints = shown
+                prompt.spaceToggles = spaceToggle.firstMatch(in: shown, range: NSRange(shown.startIndex..., in: shown)) != nil
+            }
         }
         if best.submit?.selected == true {
             prompt.cursor = best.submit?.after
@@ -810,6 +826,20 @@ struct PendingPrompt: Equatable, Sendable {
     private static let hint = try! NSRegularExpression(
         pattern: #"(\b(enter|return)\b|⏎|↵)\s*(to\s+)?(select|confirm|continue|submit|choose|toggle)\b|\besc(ape)?\b\s*(to\s+)?(cancel|go back|back|close|dismiss|exit|skip)\b"#,
         options: [.caseInsensitive])
+
+    private static let spaceToggle = try! NSRegularExpression(pattern: #"\bspace\s+(to\s+)?toggle\b"#, options: [.caseInsensitive])
+
+    /// The first keys line between the choices (ending on row `start`) and row `end`.
+    static func keysRow(_ lines: [String], after start: Int, before end: Int) -> Int? {
+        var i = start + 1
+        while i < end && i < lines.count {
+            let t = lines[i].trimmingCharacters(in: frame)
+            let keys = t.contains("(") ? parenRe.stringByReplacingMatches(in: t, range: NSRange(t.startIndex..., in: t), withTemplate: "") : t
+            if !t.isEmpty, hint.firstMatch(in: keys, range: NSRange(keys.startIndex..., in: keys)) != nil { return i }
+            i += 1
+        }
+        return nil
+    }
 
     /// The last line, among the screen's last few, that gives a dialog's keys.
     static func hintRow(_ lines: [String]) -> Int? {

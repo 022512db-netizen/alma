@@ -11,3 +11,7 @@ left out, and rules wider than 80 columns are cut to 80.
   @Orz_C): idle after "Conversation compacted", the answer ending in "1. 已更新
   … 2. 已通过 hc send …" with sub-bullets, in a 60-column pane. The phone showed
   the two items as choices to pick.
+- `multi-question`: agy 1.5.26's ask_question with two questions, the first a
+  multiple choice ("Question 1/2", `[ ]` boxes, "space Toggle · enter
+  Submit"). Enter on a box there answers the question with nothing ticked
+  (Discord: BigXiaXia, 2026-12-10).

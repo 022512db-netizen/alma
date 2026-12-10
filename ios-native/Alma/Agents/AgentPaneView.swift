@@ -3177,8 +3177,8 @@ private struct AgentPromptBanner: View {
                     .optionShortcut(option.number)
                     .transition(.offset(y: 8).combined(with: .opacity).animation(Motion.snappy.delay(Double(index) * 0.04)))
                 }
-                if let submit = prompt.submit, prompt.cursor != nil, editing == nil {
-                    submitButton(submit.label, in: prompt, ready: prompt.options.contains { o in
+                if editing == nil, let label = prompt.submit.flatMap({ prompt.cursor != nil ? $0.label : nil }) ?? (prompt.submitsByEnter ? String(localized: "Submit") : nil) {
+                    submitButton(label, in: prompt, ready: prompt.options.contains { o in
                         guard let sc = o.checked else { return false }
                         return pendingChecks[o.number] ?? sc
                     })
@@ -3343,7 +3343,7 @@ private struct AgentPromptBanner: View {
                 }
                 do {
                     let i = Self.index(index, of: seen, in: now)
-                    try await press(now.options[i].number, row: now.row(ofOption: i), in: now)
+                    try await tick(now.options[i].number, row: now.row(ofOption: i), in: now)
                     try? await Task.sleep(for: .milliseconds(300))
                     await reread()
                     pendingChecks.removeValue(forKey: option.number)
@@ -3426,6 +3426,16 @@ private struct AgentPromptBanner: View {
             try await agents.sendKeys(pane, Self.move(steps) + ["enter"])
         } else {
             try await agents.sendText(pane, number)
+        }
+    }
+
+    /// Ticks the box on `row`: Enter, or Space where the keys under the
+    /// choices say so (agy, whose Enter answers the question).
+    private func tick(_ number: String, row: Int, in prompt: PendingPrompt) async throws {
+        if prompt.spaceToggles, let steps = prompt.steps(to: row) {
+            try await agents.sendKeys(pane, Self.move(steps) + [prompt.toggleKey])
+        } else {
+            try await press(number, row: row, in: prompt)
         }
     }
 
@@ -3525,10 +3535,14 @@ private struct AgentPromptBanner: View {
             Haptics.selection()
             withAnimation(Motion.snappy) { submitting = true }
             Task {
-                if let now = await confirm(seen), let row = now.submit?.row, let steps = now.steps(to: row) {
-                    try? await agents.sendKeys(pane, Self.move(steps) + ["enter"])
-                    try? await Task.sleep(for: .milliseconds(400))
-                    await reread()
+                if let now = await confirm(seen) {
+                    // agy's: Enter answers from any row; else Enter on the Submit row.
+                    let keys = now.submitsByEnter ? ["enter"] : now.submit.flatMap { now.steps(to: $0.row) }.map { Self.move($0) + ["enter"] }
+                    if let keys {
+                        try? await agents.sendKeys(pane, keys)
+                        try? await Task.sleep(for: .milliseconds(400))
+                        await reread()
+                    }
                 }
                 withAnimation(Motion.snappy) { submitting = false }
             }

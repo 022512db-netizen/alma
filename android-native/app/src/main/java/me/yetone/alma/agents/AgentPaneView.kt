@@ -2234,6 +2234,13 @@ internal fun AgentPromptBanner(
         if (steps != null) agents.sendKeys(pane, move(steps) + "enter") else agents.sendText(pane, number)
     }
 
+    /** Ticks the box on `row`: Enter, or Space where the keys under the
+     *  choices say so (agy, whose Enter answers the question). */
+    suspend fun tick(number: String, row: Int, p: PendingPrompt) {
+        val steps = p.steps(row)
+        if (p.spaceToggles && steps != null) agents.sendKeys(pane, move(steps) + p.toggleKey) else press(number, row, p)
+    }
+
     /** The question on screen now, when it is still `seen`: the same
      *  question with the same options and boxes, wherever the cursor went.
      *  Anything else (answered on the computer, a new question drawn) shows
@@ -2305,7 +2312,7 @@ internal fun AgentPromptBanner(
                 }
                 try {
                     val i = seen.indexIn(now, index)
-                    press(now.options[i].number, now.row(i), now)
+                    tick(now.options[i].number, now.row(i), now)
                     delay(300)
                     reread()
                     pendingChecks = pendingChecks - option.number
@@ -2631,8 +2638,8 @@ internal fun AgentPromptBanner(
                     }
                 }
             }
-            val submit = p.submit
-            if (submit != null && p.cursor != null && editing == null) {
+            val submitLabel = p.submit?.takeIf { p.cursor != null }?.first ?: if (p.submitsByEnter) L10n.tr("Submit") else null
+            if (submitLabel != null && editing == null) {
                 val ready = p.options.any { o ->
                     val sc = o.checked ?: return@any false
                     pendingChecks[o.number] ?: sc
@@ -2646,9 +2653,10 @@ internal fun AgentPromptBanner(
                             submitting = true
                             scope.launch {
                                 val now = confirm(p)
-                                val steps = now?.submit?.let { now.steps(it.second) }
-                                if (steps != null) {
-                                    runCatching { agents.sendKeys(pane, move(steps) + "enter") }
+                                // agy's: Enter answers from any row; else Enter on the Submit row.
+                                val keys = if (now?.submitsByEnter == true) listOf("enter") else now?.submit?.let { now.steps(it.second) }?.let { move(it) + "enter" }
+                                if (keys != null) {
+                                    runCatching { agents.sendKeys(pane, keys) }
                                     delay(400)
                                     reread()
                                 }
@@ -2662,7 +2670,7 @@ internal fun AgentPromptBanner(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (submitting) Spinner(SpinnerSize.small, Theme.Surface.background)
-                    T(submit.first, IosFont.subheadline.semibold, Theme.Surface.background)
+                    T(submitLabel, IosFont.subheadline.semibold, Theme.Surface.background)
                 }
             }
             if (editing == null) p.hints?.let { PromptHints(it) }

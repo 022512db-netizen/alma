@@ -77,3 +77,26 @@ func derefStr(s *string) string {
 	}
 	return *s
 }
+
+// Discord: BigXiaXia, 2026-12-10: agy's multiple choice ticks a box with
+// Space; Enter answers the question. A pick sent Enter, so the question went
+// by with nothing ticked.
+func TestParsePromptAgyMultipleChoice(t *testing.T) {
+	p := ParsePrompt(agyScreen(t, "multi-question.txt"))
+	if p == nil || derefStr(p.Question) != "Question 1/2: Which fruits do you like?" || len(p.Options) != 4 || p.Cursor != 0 {
+		t.Fatalf("multi-question: %+v", p)
+	}
+	if p.Options[0].Checked == nil || *p.Options[0].Checked || p.Options[3].Checked != nil {
+		t.Errorf("boxes: %+v", p.Options)
+	}
+	if !p.SpaceToggles || p.ToggleKey() != "space" || !p.SubmitsByEnter() {
+		t.Errorf("keys: space toggles %v, submits by Enter %v", p.SpaceToggles, p.SubmitsByEnter())
+	}
+	if derefStr(p.Hints) != "↑/↓ Navigate · → Next · space Toggle · enter Submit · esc Skip" {
+		t.Errorf("hints %q", derefStr(p.Hints))
+	}
+	q := ParsePrompt(agyScreen(t, "question.txt"))
+	if q == nil || q.SpaceToggles || q.ToggleKey() != "enter" || q.SubmitsByEnter() {
+		t.Errorf("single choice: %+v", q)
+	}
+}

@@ -424,7 +424,17 @@ data class PendingPrompt(
      *  not read or not making sense: no cursor, and its rows go by Claude
      *  Code's numbers. */
     val fromCall: Boolean = false,
+    /** Space ticks a box and Enter answers the question from any row, as
+     *  the keys under it say ("space Toggle · enter Submit", agy's multiple
+     *  choice). Enter on a box there skipped the question with nothing
+     *  ticked (Discord: BigXiaXia). desktop-native's PendingPrompt.SpaceToggles. */
+    val spaceToggles: Boolean = false,
 ) {
+    /** The key that ticks the box under the cursor. */
+    val toggleKey: String get() = if (spaceToggles) "space" else "enter"
+    /** No Submit row: Enter answers the multiple choice as it is. */
+    val submitsByEnter: Boolean get() = submit == null && spaceToggles
+
     /** What the question is about, from the panel above it: the tool, what
      *  it does and the command, so "Do you want to proceed?" isn't asked blind. */
     data class Context(
@@ -716,7 +726,13 @@ data class PendingPrompt(
             if (h >= 0) {
                 val keys = trimFrame(raw[h])
                 prompt = prompt.copy(cancel = esc.containsMatchIn(paren.replace(keys, "")))
-                if (h > bst.first) prompt = prompt.copy(hints = keys)
+                if (h > bst.first) {
+                    // The keys line right under the choices, not the status
+                    // row at the bottom (agy's "esc to cancel … Gemini 4 Neon · high").
+                    val k = keysRow(raw, bestEnd, h)
+                    val shown = if (k >= 0) trimFrame(raw[k]) else keys
+                    prompt = prompt.copy(hints = shown, spaceToggles = spaceToggle.containsMatchIn(shown))
+                }
             }
             val s = bst.third
             if (s != null) prompt = prompt.copy(submit = s.label to s.after)
@@ -1295,6 +1311,19 @@ data class PendingPrompt(
         /** A hint in brackets belongs to a status line, not to a dialog's
          *  keys: "⠋ Thinking... (Enter/Esc to cancel)". */
         private val paren = Regex("""\([^()]*\)""")
+
+        private val spaceToggle = Regex("""(?i)\bspace\s+(to\s+)?toggle\b""")
+
+        /** The first keys line between the choices (ending on row `start`) and row `end`, or -1. */
+        private fun keysRow(lines: List<String>, start: Int, end: Int): Int {
+            var i = start + 1
+            while (i < end && i < lines.size) {
+                val t = trimFrame(lines[i])
+                if (t.isNotEmpty() && hint.containsMatchIn(paren.replace(t, ""))) return i
+                i += 1
+            }
+            return -1
+        }
 
         /** The row of the key hints under the last rows on screen, or -1. */
         private fun hintRow(lines: List<String>): Int {

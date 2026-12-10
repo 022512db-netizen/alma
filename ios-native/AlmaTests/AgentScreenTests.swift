@@ -1051,6 +1051,24 @@ final class AgyScreenTests: XCTestCase {
         XCTAssertFalse(PendingPrompt.inputBoxShows(question))
     }
 
+    /// Discord: BigXiaXia, 2026-12-10: agy's multiple choice ticks a box
+    /// with Space; Enter answers the question, so a pick skipped it.
+    func testAgyMultipleChoiceTicksWithSpace() throws {
+        let p = try XCTUnwrap(PendingPrompt.parse(try fixture("multi-question.txt")))
+        XCTAssertEqual(p.question, "Question 1/2: Which fruits do you like?")
+        XCTAssertEqual(p.options.map(\.label), ["Apple", "Banana", "Cherry", "Write-in..."])
+        XCTAssertEqual(p.options.map(\.checked), [false, false, false, nil])
+        XCTAssertEqual(p.cursor, 0)
+        XCTAssertTrue(p.spaceToggles)
+        XCTAssertEqual(p.toggleKey, "space")
+        XCTAssertTrue(p.submitsByEnter)
+        XCTAssertEqual(p.hints, "↑/↓ Navigate · → Next · space Toggle · enter Submit · esc Skip")
+        let q = try XCTUnwrap(PendingPrompt.parse(try fixture("question.txt")))
+        XCTAssertFalse(q.spaceToggles)
+        XCTAssertEqual(q.toggleKey, "enter")
+        XCTAssertFalse(q.submitsByEnter)
+    }
+
     func testListAboveInputBoxIsTranscript() {
         let rule = String(repeating: "─", count: 40)
         // A message sent as a list sits under a rule with a ">" before it, like a cursor.

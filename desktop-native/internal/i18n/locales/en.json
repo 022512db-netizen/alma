@@ -6788,7 +6788,8 @@
             "command": "Command",
             "showAll": "Show all {{count}} lines",
             "showLess": "Show less",
-            "cancel": "Cancel (Esc)"
+            "cancel": "Cancel (Esc)",
+            "submit": "Submit"
         },
         "screen": {
             "loading": "Reading the screen…",

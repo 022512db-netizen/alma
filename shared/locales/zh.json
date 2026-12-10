@@ -6773,7 +6773,8 @@
             "command": "命令",
             "showAll": "展开全部（{{count}} 行）",
             "showLess": "收起",
-            "cancel": "取消（Esc）"
+            "cancel": "取消（Esc）",
+            "submit": "提交"
         },
         "screen": {
             "loading": "正在读取屏幕…",

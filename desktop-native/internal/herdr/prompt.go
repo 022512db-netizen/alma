@@ -72,6 +72,24 @@ type PendingPrompt struct {
 	// FromCall: built from the transcript's question alone (PromptFromCall),
 	// the screen not read or making no sense; its rows go by their numbers.
 	FromCall bool
+	// SpaceToggles: Space ticks a box and Enter answers the question from
+	// any row, as the keys under it say ("space Toggle · enter Submit",
+	// agy's multiple choice). Enter on a box there skipped the question with
+	// nothing ticked (Discord: BigXiaXia).
+	SpaceToggles bool
+}
+
+// ToggleKey is the key that ticks the box under the cursor.
+func (p *PendingPrompt) ToggleKey() string {
+	if p.SpaceToggles {
+		return "space"
+	}
+	return "enter"
+}
+
+// SubmitsByEnter: no Submit row, Enter answers a multiple choice as it is.
+func (p *PendingPrompt) SubmitsByEnter() bool {
+	return p.Submit == nil && p.SpaceToggles
 }
 
 // RowOfOption is rowOfOption.
@@ -322,8 +340,14 @@ func ParsePrompt(screen string) *PendingPrompt {
 	if h := hintRow(raw); h >= 0 {
 		p.Cancel = reEsc.MatchString(reParen.ReplaceAllString(trimFrame(raw[h]), ""))
 		if h > best.start {
+			// The keys line right under the choices, not the status row
+			// at the bottom (agy's "esc to cancel … Gemini 4 Neon · high").
+			if k := keysRowAfter(raw, best.end, h); k >= 0 {
+				h = k
+			}
 			hints := trimFrame(raw[h])
 			p.Hints = &hints
+			p.SpaceToggles = reSpaceToggle.MatchString(hints)
 		}
 	}
 	if best.submit != nil && best.submit.selected {
@@ -337,6 +361,21 @@ func ParsePrompt(screen string) *PendingPrompt {
 		}
 	}
 	return p
+}
+
+// reSpaceToggle: the keys line says Space ticks a box.
+var reSpaceToggle = regexp.MustCompile(`(?i)\bspace\s+(to\s+)?toggle\b`)
+
+// keysRowAfter is the first keys line between the choices (ending on row start)
+// and row end, -1 when there is none.
+func keysRowAfter(raw []string, start, end int) int {
+	for i := start + 1; i < end && i < len(raw); i++ {
+		t := trimFrame(raw[i])
+		if t != "" && rePromptHint.MatchString(reParen.ReplaceAllString(t, "")) {
+			return i
+		}
+	}
+	return -1
 }
 
 // reQuestionHeader is agy's header over its question's choices: "Question

@@ -565,6 +565,15 @@ func hdcPromptPress(ctx context.Context, sel *hdcSel, number string, row int, p 
 	return sel.Backend.SendText(ctx, sel.Pane.ID, number)
 }
 
+// hdcPromptTick ticks the box on row: Enter, or Space where the keys under
+// the choices say so (agy, whose Enter answers the question).
+func hdcPromptTick(ctx context.Context, sel *hdcSel, number string, row int, p *herdr.PendingPrompt) error {
+	if steps, ok := p.StepsTo(row); ok && p.SpaceToggles {
+		return sel.Backend.SendKeys(ctx, sel.Pane.ID, append(herdr.MoveKeys(steps), p.ToggleKey())...)
+	}
+	return hdcPromptPress(ctx, sel, number, row, p)
+}
+
 func (pr *hdcPromptSt) effectiveChecked(o herdr.PromptOption) bool {
 	if v, ok := pr.pendingChecks[o.Number]; ok {
 		return v
@@ -620,7 +629,7 @@ func (a *App) hdcPromptChoose(ps *hdcPaneSt, index int, seen *herdr.PendingPromp
 				return
 			}
 			i := herdr.PromptIndex(index, seen, now)
-			if err := hdcPromptPress(ctx, sel, now.Options[i].Number, now.RowOfOption(i), now); err != nil {
+			if err := hdcPromptTick(ctx, sel, now.Options[i].Number, now.RowOfOption(i), now); err != nil {
 				restoreCheck(true)
 				return
 			}
@@ -757,7 +766,13 @@ func (a *App) hdcPromptSubmit(ps *hdcPaneSt, seen *herdr.PendingPrompt) {
 		defer cancel()
 		now := a.hdcPromptConfirm(ctx, ps, gen, seen)
 		var sendErr error
-		if now != nil && now.Submit != nil {
+		if now != nil && now.SubmitsByEnter() {
+			sendErr = sel.Backend.SendKeys(ctx, sel.Pane.ID, "enter")
+			if sendErr == nil {
+				hdcSleep(ctx, 400*time.Millisecond)
+				a.hdcPromptReread(ctx, ps, gen)
+			}
+		} else if now != nil && now.Submit != nil {
 			if steps, ok := now.StepsTo(now.Submit.Row); ok {
 				sendErr = sel.Backend.SendKeys(ctx, sel.Pane.ID, append(herdr.MoveKeys(steps), "enter")...)
 				if sendErr == nil {
@@ -893,8 +908,12 @@ func (a *App) hdcPromptBanner(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, on
 						a.hdcPromptOption(c.Key("o-"+prompt.Options[i].Number), p, ps, prompt, i, onChat)
 					}
 				})
-				if prompt.Submit != nil && prompt.Cursor >= 0 {
-					b := hdcPrimaryBtn(c.Key("submit"), p, prompt.Submit.Label, pr.submitting, !ready || pr.submitting)
+				if (prompt.Submit != nil && prompt.Cursor >= 0) || prompt.SubmitsByEnter() {
+					label := i18n.T("herdr.prompt.submit", "Submit")
+					if prompt.Submit != nil {
+						label = prompt.Submit.Label
+					}
+					b := hdcPrimaryBtn(c.Key("submit"), p, label, pr.submitting, !ready || pr.submitting)
 					b.Margin(4.875, 4.875, 1.625, 4.875)
 					if b.Clicked() && ready && !pr.submitting {
 						a.hdcPromptSubmit(ps, prompt)

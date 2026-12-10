@@ -6723,7 +6723,8 @@
             "command": "コマンド",
             "showAll": "すべて表示（{{count}} 行）",
             "showLess": "折りたたむ",
-            "cancel": "キャンセル（Esc）"
+            "cancel": "キャンセル（Esc）",
+            "submit": "送信"
         },
         "screen": {
             "loading": "画面を読み込み中…",
