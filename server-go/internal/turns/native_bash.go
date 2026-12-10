@@ -899,8 +899,24 @@ func bashNotify(b BashBridge, req nodebridge.TurnBashRequest) {
 	bashNotifyQueue(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		_, _ = b.TurnBash(ctx, req)
+		_, _ = bashFeedCall(ctx, b, req)
 	})
+}
+
+// shellFeed: a background shell's start or end, which Node only counts
+// (trackGoBackgroundShell); Go counts its own and hands the running ones
+// to a Node that wakes later (G28b).
+func shellFeed(op string) bool { return op == "shell-start" || op == "shell-end" }
+
+// bashFeedCall sends a shell feed on Node's TurnBashFeed (G252f: the
+// parker's state feed) where b is Node's bridge; anything else is TurnBash.
+func bashFeedCall(ctx context.Context, b BashBridge, req nodebridge.TurnBashRequest) (*nodebridge.TurnBashResponse, error) {
+	if f, ok := b.(interface {
+		TurnBashFeed(context.Context, nodebridge.TurnBashRequest) (*nodebridge.TurnBashResponse, error)
+	}); ok && shellFeed(req.Op) {
+		return f.TurnBashFeed(ctx, req)
+	}
+	return b.TurnBash(ctx, req)
 }
 
 // NotifyBash is bashNotify for the server's resume (G28b): the op takes its

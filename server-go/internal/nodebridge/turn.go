@@ -1588,6 +1588,17 @@ func (c *Client) TurnBash(ctx context.Context, req TurnBashRequest) (*TurnBashRe
 	return &out, nil
 }
 
+// TurnBashFeed is TurnBash for a background shell's "shell-start" and
+// "shell-end": the count Node mirrors of the shells Go runs. Its own name
+// tells the server's parker it is not use (G252f).
+func (c *Client) TurnBashFeed(ctx context.Context, req TurnBashRequest) (*TurnBashResponse, error) {
+	var out TurnBashResponse
+	if err := c.callJSON(ctx, "/__alma_go/turn/bash", req, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // ResolveProxy (B10) asks Node which proxy its dispatcher uses for url under
 // network.proxy type "system": a proxy URL, or "" to go direct.
 func (c *Client) ResolveProxy(ctx context.Context, url string) (string, error) {

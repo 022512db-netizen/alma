@@ -62,6 +62,11 @@ func (b localBridge) TurnBash(ctx context.Context, req nodebridge.TurnBashReques
 		// Marks a shell Node tracks as read: one Go ran is not Node's.
 		return nb.TurnBash(ctx, req)
 	}
+	if shellFeed(req.Op) && t.r.BgShells != nil {
+		// G252f: Node is up (BgShells took it otherwise); its count needs
+		// no wake of its own.
+		return bashFeedCall(ctx, nb, req)
+	}
 	if need := t.r.NeedNode; need != nil {
 		if err := need(ctx, "go turn bash "+req.Op); err != nil {
 			return nil, err

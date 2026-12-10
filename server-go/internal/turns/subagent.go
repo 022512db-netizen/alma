@@ -257,7 +257,7 @@ func (b *subagentBridge) TurnBash(ctx context.Context, req nodebridge.TurnBashRe
 	if b.parent == nil {
 		return nil, errors.New("native bash is not available")
 	}
-	return b.parent.TurnBash(ctx, req)
+	return bashFeedCall(ctx, b.parent, req) // G252f
 }
 
 func (b *subagentBridge) TurnRow(context.Context, nodebridge.TurnRowRequest) (*nodebridge.TurnRowResponse, error) {

@@ -26075,3 +26075,15 @@ sends them itself (LocalSync), and a woken Node gets the snapshot with its
 start op (G38). Both now go through NodeHost.feed, whose call is in
 parkStateFeedCalls; the agent's other ops stay use. Kill switch:
 ALMA_NODE_PARK_FEEDS=1.
+
+## G252f — a background shell's start and end are a feed
+
+Go's native Bash tells an awake Node of each background shell's start and
+end ("shell-start" / "shell-end"), which Node only counts
+(trackGoBackgroundShell, for `alma thread wait`). Go counts its own shells
+and hands the running ones to a Node that wakes later (G28b), yet the
+parker took each notice for use (native.log: TurnBash <- bashNotify), and a
+Node-less turn's notice also named a need. They now go on
+nodebridge.TurnBashFeed (bashFeedCall, through a subagent's bridge too),
+which is in parkStateFeeds, with no need of their own. "done" (Node's
+resume) and "consumed" stay TurnBash. Kill switch: ALMA_NODE_PARK_FEEDS=1.

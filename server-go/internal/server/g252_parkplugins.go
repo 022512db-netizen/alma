@@ -66,6 +66,7 @@ var parkStateFeeds = map[string]bool{
 	"nodebridge.(*Client).CaptureHost":      true,
 	"nodebridge.(*Client).ChromeRelayState": true,
 	"nodebridge.(*Client).MCPState":         true,
+	"nodebridge.(*Client).TurnBashFeed":     true, // G252f
 }
 
 // G252d: the mobile relay's status report (a Node woken later pulls it with
