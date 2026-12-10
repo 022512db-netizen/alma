@@ -2,6 +2,7 @@ package herdrtranscript
 
 import (
 	"errors"
+	"sync/atomic"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
@@ -265,16 +266,27 @@ func isArr(v any) ([]any, bool) { a, ok := v.([]any); return a, ok }
 func parseJSON(b []byte) (any, bool) { return parseJSONString(jsonx.DecodeUTF8(b)) }
 
 func parseJSONString(s string) (any, bool) {
-	if loneSurrogate(s) {
+	if !replaceLoneSurrogates.Load() && loneSurrogate(s) {
 		unsure()
 	}
 	v, err := jsonx.Parse([]byte(s))
 	return v, err == nil
 }
 
+// replaceLoneSurrogates: with herdr on Go there is no Node to hand a lone
+// surrogate to (Node's herdr routes are off and the request ended in a 404),
+// so the decoder's U+FFFD stands in for it (SetReplaceLoneSurrogates).
+var replaceLoneSurrogates atomic.Bool
+
+// SetReplaceLoneSurrogates says whether a lone surrogate escape is read as
+// U+FFFD (herdr on Go) or handed to Node as unsure.
+func SetReplaceLoneSurrogates(on bool) { replaceLoneSurrogates.Store(on) }
+
 // loneSurrogate reports a `\uD800`–`\uDFFF` escape that is not half of a
-// pair; V8 keeps it as a lone surrogate, Go's decoder writes U+FFFD. It
-// errs on the side of unsure (an escaped backslash before "u" counts too).
+// pair; V8 keeps it as a lone surrogate, Go's decoder writes U+FFFD. An
+// escaped backslash is skipped whole: `\\ud83d` is the text \ud83d, as a
+// chat about code quotes it, not a surrogate. Counting it made every page
+// of such a chat unsure, a 404 with herdr on Go (Discord: Zhu_Low_Key).
 func loneSurrogate(s string) bool {
 	hexv := func(i int) (int, bool) {
 		if i+6 > len(s) || s[i] != '\\' || s[i+1] != 'u' {
@@ -297,6 +309,10 @@ func loneSurrogate(s string) bool {
 	}
 	for i := 0; i+6 <= len(s); i++ {
 		if s[i] != '\\' {
+			continue
+		}
+		if s[i+1] == '\\' {
+			i++
 			continue
 		}
 		n, ok := hexv(i)

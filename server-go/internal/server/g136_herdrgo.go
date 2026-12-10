@@ -31,6 +31,7 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/yetone/alma/server-go/internal/herdr"
+	"github.com/yetone/alma/server-go/internal/herdrtranscript"
 	"github.com/yetone/alma/server-go/internal/terminal"
 )
 
@@ -94,6 +95,8 @@ func (s *Server) herdrGoRuntime(o herdr.RuntimeOptions) *herdr.Runtime {
 	hub.ChromeOpen = s.herdrChromeOpen
 	rt := herdr.NewRuntime(o)
 	s.herdrAgentSetup(rt) // G148: the agents a first setup installs
+	// Node's herdr routes are off: a chat with a lone surrogate is read here.
+	herdrtranscript.SetReplaceLoneSurrogates(true)
 	svc := s.herdrSvc
 	svc.Runtime = rt
 	svc.RPC = rt.PhoneRPC()
