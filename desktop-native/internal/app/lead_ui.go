@@ -261,11 +261,21 @@ func (a *App) leadPanelBody(c *ui.Context, p *theme.Palette, r *leadRef) {
 	h := a.leadHub()
 	l := r.links
 	li := l.Lead
-	ui.Row(c.Key("head")).Height(topBarH).Shrink(0).Padding(chromeTop, 9.75, 0, 16.25).AlignItems(ui.Center).Gap(6.5).DragWindow().Children(func() {
+	// The window's own controls sit over the panel's top-right corner on
+	// Windows and Linux while nothing is open to its right: its X ran under
+	// the window's close, which got the click (Discord: WuSix, Windows 11).
+	padR, ctl := float32(9.75), false
+	if v := a.gwmChromeRightPadding(p.Dark); v > 0 && a.leadPanelRightmost() {
+		padR, ctl = v, true
+	}
+	ui.Row(c.Key("head")).Height(topBarH).Shrink(0).Padding(chromeTop, padR, 0, 16.25).AlignItems(ui.Center).Gap(6.5).DragWindow().Children(func() {
 		ui.Icon(c, leadIcMark).Size(14, 14).TextColor(p.MutedForeground).Shrink(0)
 		ui.Text(c, i18n.T("lead.title", "Lead")).FontSize(mgText).FontWeight(600).LineHeight(lhSm).TextColor(p.Foreground).Grow(1).TextAlign(ui.Start)
 		if g3GhostIcon(c, p, luX, 14, i18n.T("common.close", "Close"), p.MutedForeground, p.Foreground, p.Muted.Alpha(.6)).Clicked() {
 			h.panelClose()
+		}
+		if ctl {
+			gwmCtlDivider(c, p) // apart from the window's own close
 		}
 	})
 	live, archived := leadKids(l)
@@ -557,4 +567,14 @@ func (a *App) leadThreadMenuItems(c *ui.Context, p *theme.Palette, t *api.Thread
 		close()
 		a.leadSetMode(ref, !on)
 	}
+}
+
+// leadPanelRightmost is whether the Lead panel meets the window's right
+// edge: no artifact panel or dock is open beside it (view.go's order).
+func (a *App) leadPanelRightmost() bool {
+	ap := a.apS()
+	if ap.open && len(ap.arts) > 0 && !ap.full {
+		return false
+	}
+	return !a.artS().open
 }
