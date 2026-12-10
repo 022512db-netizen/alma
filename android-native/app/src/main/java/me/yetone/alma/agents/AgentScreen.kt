@@ -38,6 +38,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -62,6 +63,8 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
@@ -2402,6 +2405,7 @@ fun AgentScreenView(
                             }
                         }
                     }
+                    .keepsBottomOnResize(vScroll)
                     .verticalScroll(vScroll, enabled = !feed.wheel || pansSideways)
                     .then(if (pansSideways) Modifier.horizontalScroll(hScroll) else Modifier),
             ) {
@@ -2516,6 +2520,31 @@ fun AgentScreenView(
             }
         }
     }
+}
+
+/** `.defaultScrollAnchor(.bottomLeading, for: .sizeChanges)`, to go before
+ *  `verticalScroll(state)`: when the page or the text changes height, the
+ *  reader stays as far from the bottom as they were, in the same layout
+ *  pass. A scroll offset is kept from the top, so a page the keyboard
+ *  resized was drawn at the old offset first and pulled down a frame later
+ *  by an effect; with the keyboard away the pane's short screen (as tall as
+ *  the rows above the keyboard) sat at offset 0, and its own height coming
+ *  back drew the first row at the top before the scroll back down — every
+ *  keyboard up or down jumped to the top and scrolled back (X: @Orz_C). */
+internal fun Modifier.keepsBottomOnResize(state: ScrollState): Modifier = layout { measurable, constraints ->
+    val (wasMax, was) = Snapshot.withoutReadObservation { state.maxValue to state.value }
+    // Measuring the scroll sets its new maxValue (and pulls a value past it back).
+    val placeable = measurable.measure(constraints)
+    Snapshot.withoutReadObservation {
+        val newMax = state.maxValue
+        if (newMax != wasMax) {
+            // Not laid out yet (maxValue starts at Int.MAX_VALUE): the bottom.
+            val want = if (wasMax == Int.MAX_VALUE) newMax else max(0, newMax - (wasMax - was))
+            val now = state.value
+            if (want != now) state.dispatchRawDelta((want - now).toFloat())
+        }
+    }
+    layout(placeable.width, placeable.height) { placeable.place(0, 0) }
 }
 
 /** Leads the hidden field, so Backspace with nothing typed still edits it. */
