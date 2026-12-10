@@ -26407,3 +26407,11 @@ waits for it (bounded by the request and 15s) before it asks for Node; a
 boot that attached the agent, or started a scheduler in Go, has the route
 served by Go. A boot that left the service to Node wakes it as before.
 Kill switch ALMA_NODE_GEN_LAZY_BOOTWAIT=1.
+
+## G274 — a bun preview takes Go's bun path
+
+POST /api/workspaces/:id/preview/start for a bun-vite or bun-dev project
+asked Node's resolveBunPath through the bridge, which woke Node. The
+workspaces service now takes the server's bunPath (G22: Go's
+resolveBunPath while Node is idle, Node's otherwise); a service without
+one still asks the bridge. Kill switch: ALMA_NODE_GEN_LAZY_BUN=1 (G22's).

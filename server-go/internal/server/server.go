@@ -1213,6 +1213,7 @@ func New(cfg Config) *Server {
 	wss := &workspaces.Service{DB: s.DB, Bridge: s.Bridge, DataDir: s.cfg.DataDir, AdmitWS: s.admitWS, Proxy: s.Proxy,
 		Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}}}
 	wss.Resolve = s.Refs.Resolve // G23: the card names its resume pointers
+	wss.BunPath = s.bunPath      // G274: Go's resolveBunPath while Node is idle
 	wss.Register(r)
 	s.Workspaces = wss
 	s.turnTools = &turnkeys.Service{DB: s.DB, Settings: s.Settings.Stored, Agents: s.Settings.ManagedAgents,

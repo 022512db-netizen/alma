@@ -1125,10 +1125,14 @@ func (s *Service) previewStart(w http.ResponseWriter, r *http.Request, raw []byt
 		return errDefer
 	}
 	if typ == "bun-vite" || typ == "bun-dev" {
-		if s.Bridge == nil {
+		bunPath := s.BunPath
+		if bunPath == nil && s.Bridge != nil {
+			bunPath = s.Bridge.BunPath
+		}
+		if bunPath == nil {
 			return errDefer
 		}
-		p, err := s.Bridge.BunPath(r.Context())
+		p, err := bunPath(r.Context())
 		if err != nil {
 			return errDefer
 		}

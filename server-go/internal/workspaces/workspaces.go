@@ -73,6 +73,9 @@ type Service struct {
 	// (turnrefs.Resolve; found=false for a non-reference). The project
 	// card names its raw resume pointers with it; nil leaves those to Node.
 	Resolve func(ctx context.Context, uri string, full bool) (*jsonx.Object, bool, error)
+	// BunPath is resolveBunPath() (G274: the server's, Go's own while Node
+	// is idle); nil asks Node's through the bridge.
+	BunPath func(ctx context.Context) (string, error)
 }
 
 var errDefer = httpx.ErrDefer
