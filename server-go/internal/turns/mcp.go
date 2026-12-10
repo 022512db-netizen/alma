@@ -665,8 +665,7 @@ var binaryContentBlockTypes = map[string]bool{"image": true, "audio": true, "fil
 
 func (c *resultCleaner) clean(result any, mode string) any {
 	if mode != "compact" || result == nil || jsjson.IsUndefined(result) {
-		c.checkSecrets(result)
-		return result
+		return c.redactSecrets(result) // G256
 	}
 	profile := defaultCleanProfile
 	if strings.Contains(c.tool, "__") {
@@ -699,8 +698,7 @@ func (c *resultCleaner) clean(result any, mode string) any {
 		scale, _ = strconv.ParseFloat(strconv.FormatFloat(scale*0.8, 'f', 2, 64), 64)
 		cleaned = c.cleanValue(result, &profile, scale, "")
 	}
-	c.checkSecrets(cleaned)
-	return cleaned
+	return c.redactSecrets(cleaned) // G256
 }
 
 // dropEchoedStructuredContent is toolResultCleaner.ts's: an MCP result whose
@@ -1116,7 +1114,8 @@ func containsSecret(text string) bool {
 	return segment(text[last:])
 }
 
-// checkSecrets walks redactInPlace's path; any secret sends the result to Node.
+// checkSecrets walks redactInPlace's path; any secret sends the result to
+// Node (G256's kill switch).
 func (c *resultCleaner) checkSecrets(v any) {
 	if c.fallback {
 		return

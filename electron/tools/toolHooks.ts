@@ -12,7 +12,7 @@ import { rearview, toolToWaypoint } from '../rearview';
 import { pluginHooks, triggerWithCancel, type ToolOnErrorOutput } from '../plugins/hooks';
 import { isToolPermissionDeniedError } from './toolErrors';
 import { cleanToolResult, redactToolResult } from './toolResultCleaner';
-import { restoreSecretRefs } from './secretRedaction';
+import { adoptGoSecretRefs, restoreSecretRefs } from './secretRedaction';
 import { beginDiagnosticOperation } from '../services/responsivenessDiagnostics';
 import { getPersonalAgent } from '../personal/personalAgent';
 
@@ -56,6 +56,20 @@ export interface ToolExecutionContext {
  * the user never chose -- so those keep the mask.
  */
 const SECRET_REF_TOOLS = new Set(['Bash', 'Edit', 'MultiEdit', 'Write', 'NotebookEdit', 'run_script']);
+
+/** The strings restoreSecretRefsInInput would restore. */
+function secretRefTexts(toolName: string, input: unknown): string[] {
+    const out: string[] = [];
+    if (!SECRET_REF_TOOLS.has(toolName)) return out;
+    const walk = (value: unknown): void => {
+        if (typeof value === 'string') {
+            if (value.includes('alma-secret:')) out.push(value);
+        } else if (Array.isArray(value)) value.forEach(walk);
+        else if (value && typeof value === 'object') Object.values(value as Record<string, unknown>).forEach(walk);
+    };
+    walk(input);
+    return out;
+}
 
 function restoreSecretRefsInInput(toolName: string, input: unknown): unknown {
     if (!SECRET_REF_TOOLS.has(toolName)) return input;
@@ -331,7 +345,9 @@ function wrapToolExecute(toolName: string, originalExecute: (...args: unknown[])
 
             // Use modified args if provided by hook, then put back any redacted
             // credential the model referenced by token (see secretRedaction).
-            const effectiveInput = restoreSecretRefsInInput(toolName, willExecuteOutput?.args ?? toolInput);
+            const rawInput = willExecuteOutput?.args ?? toolInput;
+            await adoptGoSecretRefs(secretRefTexts(toolName, rawInput));
+            const effectiveInput = restoreSecretRefsInInput(toolName, rawInput);
 
             const visionBlock = visionToolBlockReason(toolName, effectiveInput, capturedContext.visionInput);
             if (visionBlock) {

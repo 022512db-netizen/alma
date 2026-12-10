@@ -178,6 +178,7 @@ func TestMCPDirectTimeout(t *testing.T) {
 }
 
 func TestMCPDirectSecretGoesToNode(t *testing.T) {
+	t.Setenv("ALMA_NODE_SECRET_REDACT", "1") // G256's kill switch: Go masks it otherwise
 	b := newFakeBridge()
 	b.mcp = &fakeMCP{result: `{"content":[{"type":"text","text":"key ghp_abcdefghijklmnop1234"}]}`}
 	b.toolResultOut = &nodebridge.TurnToolResponse{Output: json.RawMessage(`{"content":[{"type":"text","text":"key ghp_…[redacted]"}]}`),

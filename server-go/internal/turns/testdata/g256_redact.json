@@ -1,0 +1,19 @@
+[
+ "export GITHUB_TOKEN=ghp_…[redacted 40 chars; write {{alma-secret:cc4d203bd4}} in a tool argument to use the real value]",
+ "pat github_pat_…[redacted 55 chars; write {{alma-secret:dfa44b193a}} in a tool argument to use the real value] and more",
+ "ANTHROPIC_API_KEY=sk-ant-…[redacted 53 chars; write {{alma-secret:1188b6f68a}} in a tool argument to use the real value]",
+ "k sk-proj-…[redacted 38 chars; write {{alma-secret:e0400e0d1d}} in a tool argument to use the real value] / sk-…[redacted 43 chars; write {{alma-secret:27ba1ec2ea}} in a tool argument to use the real value]",
+ "slack xoxb-…[redacted 28 chars; write {{alma-secret:b5970e98e1}} in a tool argument to use the real value]",
+ "g AIza…[redacted 39 chars; write {{alma-secret:5d80110835}} in a tool argument to use the real value] b BSA…[redacted 28 chars; write {{alma-secret:2d972d9a8f}} in a tool argument to use the real value]",
+ "gl glpat-…[redacted 26 chars; write {{alma-secret:0ae687ce0c}} in a tool argument to use the real value] npm_…[redacted 40 chars; write {{alma-secret:26141ad01e}} in a tool argument to use the real value] AKIA…[redacted 20 chars; write {{alma-secret:c5604fc297}} in a tool argument to use the real value]",
+ "jwt eyJhbG…[redacted 69 chars; write {{alma-secret:a33fa93c3d}} in a tool argument to use the real value]",
+ "{\"api_key\": \"abc…[redacted 21 chars; write {{alma-secret:f78c7baf15}} in a tool argument to use the real value]\", \"name\": \"x\"}",
+ "password=hun…[redacted 22 chars; write {{alma-secret:f15dedb163}} in a tool argument to use the real value]\nPASSWD: \"Zz9…[redacted 23 chars; write {{alma-secret:1a23a5f2e1}} in a tool argument to use the real value]\"",
+ "token = process.env.SOME_TOKEN_VALUE; secret: YOUR_SECRET_HERE_12345; auth_token: ${SECRET_VALUE_123}",
+ "Authorization: Bearer abcd…[redacted 18 chars; write {{alma-secret:2911b9e5d2}} in a tool argument to use the real value]\nauthorization = token 1234…[redacted 12 chars; write {{alma-secret:9171fc5e7c}} in a tool argument to use the real value]",
+ "img ALWhs3CNYju5EPalw7GRcny9ITep0/KVgr2BMXit4DOZkv6FQbmx8HSdoz+JUfq1ALWhs3CNYju5EPalw7GRcny9ITep0/KVgr2BMXit4DOZkv6FQbmx8HSdoz+JUfq1ALWhs3CNYju5EPalw7GRcny9ITep0/KVgr2BMXit4DOZkv6FQbmx8HSdoz+JUfq1ALWhs3CNYju5EPalw7GRcny9ITep0/KVgr2BMXit4DOZkv6FQbmx8HSdoz+JUfq1ALWhBSA6DKRYfmt07ELSZgnu18FMTaho then BSA…[redacted 28 chars; write {{alma-secret:ca4215c23a}} in a tool argument to use the real value]",
+ "secret: \"päs…[redacted 20 chars; write {{alma-secret:27a3204682}} in a tool argument to use the real value]\"",
+ "token: ghp_…[redacted 40 chars; write {{alma-secret:0123456789}} in a tool argument to use the real value]",
+ "client_secret=Wdk…[redacted 24 chars; write {{alma-secret:66ab9aa866}} in a tool argument to use the real value],access-token:jqx…[redacted 19 chars; write {{alma-secret:223eeb4a18}} in a tool argument to use the real value]",
+ "nothing here"
+]

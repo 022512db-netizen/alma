@@ -26087,3 +26087,20 @@ Node-less turn's notice also named a need. They now go on
 nodebridge.TurnBashFeed (bashFeedCall, through a subagent's bridge too),
 which is in parkStateFeeds, with no need of their own. "done" (Node's
 resume) and "consumed" stay TurnBash. Kill switch: ALMA_NODE_PARK_FEEDS=1.
+
+## G256 — a credential in a tool result is masked in Go
+
+A tool result that held a credential (a config file, an env dump) went to
+Node to be cleaned, since redactSecrets' masks name a reference token in
+Node's process-local store; each one woke an idle Node (native.log:
+cleanJSONInNode). Go now masks it itself (turns/secretredact.go: the same
+patterns, masks, UTF-16 counts and sha256 ids, a store of 500, oldest out),
+where redactInPlace would: what containsSecret finds, image payloads
+skipped. A later tool argument holding `{{alma-secret:<id>}}` still runs in
+Node (nativeInputNeedsNode); toolHooks asks Go for ids it did not issue
+(adoptGoSecretRefs -> POST /__alma_go/secret-refs, the bridge secret, the
+value's hash checked against its id) before restoreSecretRefs. What Go
+cannot write as Node does (an ſ/K fold, an astral character in a keyed or
+bearer value, a mask through a surrogate pair) still goes to Node.
+Fixture: testdata/g256_redact.json (Node's redactSecrets on generated
+inputs). Kill switch: ALMA_NODE_SECRET_REDACT=1.

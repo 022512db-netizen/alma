@@ -118,6 +118,45 @@ export function restoreSecretRefs(text: string): string {
 }
 
 /**
+ * go-bridge(turns): a Go turn masks a tool result's credentials in the Go
+ * server (server-go/internal/turns/secretredact.go), whose store holds those
+ * references. A tool argument that names one still runs here, so the ids this
+ * process never issued are asked of Go before the argument is restored.
+ */
+let goSecretRefs: { base: string; secret: string } | null = null;
+
+export function useGoSecretRefs(base: string, secret: string): void {
+    goSecretRefs = base && secret ? { base: base.replace(/\/+$/, ''), secret } : null;
+}
+
+/** Take into this store the references in `texts` that the Go server issued. */
+export async function adoptGoSecretRefs(texts: string[]): Promise<void> {
+    if (!goSecretRefs) return;
+    const ids = new Set<string>();
+    for (const text of texts) {
+        if (!text.includes('alma-secret:')) continue;
+        for (const m of text.matchAll(SECRET_REF_RE)) if (!secretRefs.has(m[1])) ids.add(m[1]);
+    }
+    if (ids.size === 0) return;
+    try {
+        const res = await fetch(`${goSecretRefs.base}/__alma_go/secret-refs`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-Alma-Go-Secret': goSecretRefs.secret },
+            body: JSON.stringify({ ids: [...ids] }),
+            signal: AbortSignal.timeout(5000),
+        });
+        if (!res.ok) return;
+        const out = (await res.json()) as { values?: Record<string, unknown> };
+        for (const [id, value] of Object.entries(out.values ?? {})) {
+            // The id is the value's hash: one that does not match is not taken.
+            if (typeof value === 'string' && ids.has(id) && createHash('sha256').update(value).digest('hex').slice(0, 10) === id) secretRefFor(value);
+        }
+    } catch {
+        // Go gone or slow: the token stays as written, which fails closed.
+    }
+}
+
+/**
  * Long base64 runs (screenshots, data: URLs, encoded files) are opaque binary,
  * not text a credential can hide in — but they are exactly the alphabet the
  * patterns above match on. A `+BSA…` inside a PNG's base64 satisfied the Brave

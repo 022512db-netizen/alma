@@ -2658,6 +2658,10 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		turns.ServeShellNode(w, r)
 		return
 	}
+	if r.Method == http.MethodPost && r.URL.Path == turns.SecretRefsPath && s.fromNode(r) { // G256
+		turns.ServeSecretRefs(w, r)
+		return
+	}
 	if s.taskMirror != nil && r.Method == http.MethodPost && r.URL.Path == tasks.MirrorPath && s.fromNode(r) {
 		s.taskMirror.ServeHTTP(w, r)
 		return

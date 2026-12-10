@@ -10,7 +10,10 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { redactSecrets, containsSecret, restoreSecretRefs, clearSecretRefs } from './secretRedaction';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { createHash } from 'node:crypto';
+import { redactSecrets, containsSecret, restoreSecretRefs, clearSecretRefs, adoptGoSecretRefs, useGoSecretRefs } from './secretRedaction';
 import { cleanToolResult } from './toolResultCleaner';
 
 // Shaped like the real thing, valid nowhere.
@@ -145,5 +148,39 @@ describe('secret reference tokens', () => {
     it('is a no-op on text with no token', () => {
         const text = 'ls -la /app';
         expect(restoreSecretRefs(text)).toBe(text);
+    });
+});
+
+describe('adoptGoSecretRefs (G256)', () => {
+    it("restores a reference the Go server issued, and only a value of that id", async () => {
+        clearSecretRefs();
+        const id = createHash('sha256').update(CLASSIC).digest('hex').slice(0, 10);
+        const asked: string[][] = [];
+        const server = createServer((req, res) => {
+            let body = '';
+            req.on('data', c => (body += c));
+            req.on('end', () => {
+                expect(req.url).toBe('/__alma_go/secret-refs');
+                expect(req.headers['x-alma-go-secret']).toBe('s3');
+                asked.push((JSON.parse(body) as { ids: string[] }).ids);
+                res.setHeader('Content-Type', 'application/json');
+                res.end(JSON.stringify({ values: { [id]: CLASSIC, '0123456789': 'not-its-value' } }));
+            });
+        });
+        await new Promise<void>(r => server.listen(0, '127.0.0.1', () => r()));
+        try {
+            useGoSecretRefs(`http://127.0.0.1:${(server.address() as AddressInfo).port}/`, 's3');
+            const command = `echo {{alma-secret:${id}}} {{alma-secret:0123456789}}`;
+            await adoptGoSecretRefs([command, 'no token']);
+            expect(asked).toEqual([[id, '0123456789']]);
+            expect(restoreSecretRefs(command)).toBe(`echo ${CLASSIC} {{alma-secret:0123456789}}`);
+            // Known now: not asked again.
+            await adoptGoSecretRefs([`x {{alma-secret:${id}}}`]);
+            expect(asked).toHaveLength(1);
+        } finally {
+            useGoSecretRefs('', '');
+            server.close();
+            clearSecretRefs();
+        }
     });
 });
