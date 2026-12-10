@@ -29,6 +29,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/store"
@@ -55,6 +56,10 @@ func RetrievalChildEnv(env []string, url string) []string {
 	}
 	return out
 }
+
+// rewriteBudget is MEMORY_REWRITE_BUDGET_MS: how long a turn's memory
+// retrieval waits for the query rewrite; tests shorten it.
+var rewriteBudget = 1500 * time.Millisecond
 
 // peopleDir is ~/.config/alma/people (resolveLinkedUserIds); tests swap it.
 var peopleDir = func() string {
@@ -184,13 +189,30 @@ func (s *Service) retrieve(ctx context.Context, req retrieveRequest, progress fu
 	}
 
 	progress("retrieving", "Retrieving memories...", nil)
+	// Nothing stored: nothing to find, so no rewrite (a tool model call)
+	// and no embedding before the reply (X: @Xezn_w). A failed check
+	// searches as before.
+	var one int
+	if err := db.QueryRowContext(ctx, `SELECT 1 FROM memory_embeddings LIMIT 1`).Scan(&one); errors.Is(err, sql.ErrNoRows) {
+		progress("ready", "No memories found", []Memory{})
+		return none, nil
+	}
 	query := req.Message
 	if jsonx.Truthy(memSetting(db, "queryRewriting", true)) {
-		q, err := s.Rewrite(WithRewriteModel(ctx, req.ToolModel), query)
-		if err != nil {
+		// The reply waits for the rewrite: past rewriteBudget, search with
+		// the user's own words (electron/pre-turn-analysis.ts).
+		rctx, cancel := context.WithTimeout(WithRewriteModel(ctx, req.ToolModel), rewriteBudget)
+		q, err := s.Rewrite(rctx, query)
+		late := rctx.Err() != nil && ctx.Err() == nil
+		cancel()
+		switch {
+		case late:
+			log.Printf("[Memory] Query rewriting took over %s, searching with the original query", rewriteBudget)
+		case err != nil:
 			return none, errDefer
+		default:
+			query = q
 		}
-		query = q
 	}
 	emb, err := s.embed(ctx, query)
 	if err != nil || emb.NoProvider {

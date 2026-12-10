@@ -776,6 +776,21 @@ Prefer keeping the store clean: when the new memory adds no genuinely new inform
         return { memory, skipped: false };
     }
 
+    /**
+     * Whether any memory has an embedding, i.e. a search could find
+     * anything. A turn with nothing to find skips the query rewrite (a tool
+     * model call) and the embedding (X: @Xezn_w). Unknown (an error) counts
+     * as yes.
+     */
+    hasSearchableMemories(): boolean {
+        if (!this.sqlite) return true;
+        try {
+            return this.sqlite.prepare('SELECT 1 FROM memory_embeddings LIMIT 1').get() !== undefined;
+        } catch {
+            return true;
+        }
+    }
+
     // Search memories by semantic similarity
     async searchMemories(queryEmbedding: number[], options?: MemorySearchOptions): Promise<MemoryWithScore[]> {
         if (!this.db || !this.sqlite) {

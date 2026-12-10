@@ -15,9 +15,12 @@ package threads
 // parallel, pushes each one's progress as Node's broadcast
 // (tool_analysis_progress {threadId, stage, message, selectedTools?},
 // memory_retrieval_progress {…, retrievedMemories?}, skill_analysis_progress
-// {…, selectedSkills?}), caps each at 30 s as prepareTurnRequest's
-// PRE_TURN_ANALYSIS_TIMEOUT_MS does (its "… timed out" broadcast), and
-// answers, after all of those broadcasts,
+// {…, selectedSkills?}), caps each as prepareTurnRequest does (its "… timed
+// out" broadcast): the memory retrieval at 30 s (PRE_TURN_ANALYSIS_TIMEOUT_MS),
+// the tool and skill picks at the frame's "waitMs":{"tools":ms,"skills":ms},
+// 2 s without one (ANALYSIS_HEAD_START_MS, electron/pre-turn-analysis.ts:
+// the reply no longer waits on the tool model, X: @Xezn_w), and answers,
+// after all of those broadcasts,
 //
 //	{"type":"__alma_go","op":"turn_analyses_done","reqId":"…",
 //	 "<section>":{"result":…}|{"fallback":"…"}|{"timeout":true}, …}
@@ -92,6 +95,29 @@ var analysisSections = []analysisSection{
 // preTurnAnalysisTimeout is PRE_TURN_ANALYSIS_TIMEOUT_MS; tests shorten it.
 var preTurnAnalysisTimeout = 30 * time.Second
 
+// analysisHeadStart is ANALYSIS_HEAD_START_MS: how long the reply waits for
+// the tool and skill picks when the frame does not say (the idle driver's).
+// The picks are a head start (everyday tools, ToolSearch and <other_skills>
+// cover a turn without them); a reply used to wait on them for up to the
+// full cap, every turn. Tests shorten it.
+var analysisHeadStart = 2 * time.Second
+
+// sectionWait is how long section key may run: the memory retrieval the full
+// cap; tools and skills the frame's waitMs[key] (a positive number of ms, at
+// most the cap), else analysisHeadStart.
+func sectionWait(in *jsonx.Object, key string) time.Duration {
+	if key == "memory" {
+		return preTurnAnalysisTimeout
+	}
+	if w, ok := jsonx.AsObject(in.Val("waitMs")); ok {
+		if ms, isNum := w.Val(key).(float64); isNum && ms > 0 {
+			d := time.Duration(ms * float64(time.Millisecond))
+			return min(d, preTurnAnalysisTimeout)
+		}
+	}
+	return min(analysisHeadStart, preTurnAnalysisTimeout)
+}
+
 func (a *TurnAnalyses) runner(key string) AnalysisRunner {
 	switch key {
 	case "tools":
@@ -164,7 +190,7 @@ func (s *Service) runTurnAnalyses(threadID string, in *jsonx.Object, push func(c
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			val := s.runAnalysisSection(threadID, sec, body, &pushMu, push)
+			val := s.runAnalysisSection(threadID, sec, body, sectionWait(in, sec.key), &pushMu, push)
 			ansMu.Lock()
 			answers = append(answers, answer{sec.key, val})
 			ansMu.Unlock()
@@ -184,7 +210,7 @@ func (s *Service) runTurnAnalyses(threadID string, in *jsonx.Object, push func(c
 }
 
 // runAnalysisSection runs one section under the pre-turn cap.
-func (s *Service) runAnalysisSection(threadID string, sec analysisSection, body any, pushMu *sync.Mutex, push func(ctx context.Context, typ string, data *jsonx.Object) error) *jsonx.Object {
+func (s *Service) runAnalysisSection(threadID string, sec analysisSection, body any, wait time.Duration, pushMu *sync.Mutex, push func(ctx context.Context, typ string, data *jsonx.Object) error) *jsonx.Object {
 	answer := func(k string, v any) *jsonx.Object {
 		o := jsonx.NewObject()
 		o.Set(k, v)
@@ -243,7 +269,7 @@ func (s *Service) runAnalysisSection(threadID string, sec analysisSection, body 
 		defer close(done)
 		run(ctx, jsonx.Marshal(body), emit)
 	}()
-	timer := time.NewTimer(preTurnAnalysisTimeout)
+	timer := time.NewTimer(wait)
 	defer timer.Stop()
 	select {
 	case <-done:
@@ -262,7 +288,7 @@ func (s *Service) runAnalysisSection(threadID string, sec analysisSection, body 
 		}
 		timedOut = true
 		mu.Unlock()
-		log.Printf("[turn-analyses] %s: %s timed out after %s, continuing without it", threadID, sec.key, preTurnAnalysisTimeout)
+		log.Printf("[turn-analyses] %s: %s timed out after %s, continuing without it", threadID, sec.key, wait)
 		data := jsonx.NewObject()
 		data.Set("threadId", threadID)
 		data.Set("stage", "ready")

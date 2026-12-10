@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yetone/alma/server-go/internal/router"
 	"github.com/yetone/alma/server-go/internal/routetest"
@@ -91,8 +92,10 @@ func TestRetrieve(t *testing.T) {
 	if strings.Join(l, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("none:\n%s", strings.Join(l, "\n"))
 	}
-	if strings.Join(e.rewrites, ",") != "qqqq" || strings.Join(e.models, ",") != "p:m" {
-		t.Fatalf("rewrites %v %v", e.rewrites, e.models)
+	// An empty store: no rewrite (a tool model call) and no embedding
+	// before the reply (X: @Xezn_w).
+	if len(e.rewrites) != 0 || strings.Join(e.f.calls, ",") != "<probe>" {
+		t.Fatalf("empty store asked: rewrites %v embeds %v", e.rewrites, e.f.calls)
 	}
 
 	add := func(body, user string) string {
@@ -106,9 +109,12 @@ func TestRetrieve(t *testing.T) {
 	a := add(`{"content":"aaaaaaa","metadata":{"tags":["x","y"],"durability":"temporary"}}`, "telegram:11")
 	b := add(`{"content":"bbbbbbbb"}`, "telegram:99")
 	c := add(`{"content":"cccccc"}`, "")
-	l = e.run(t, `{"message":"qqqq","threadId":"t1","userId":"discord:22"}`)
+	l = e.run(t, `{"message":"qqqq","threadId":"t1","userId":"discord:22","toolModel":"p:m"}`)
 	if len(l) != 3 {
 		t.Fatalf("found: %v", l)
+	}
+	if strings.Join(e.rewrites, ",") != "qqqq" || strings.Join(e.models, ",") != "p:m" {
+		t.Fatalf("rewrites %v %v", e.rewrites, e.models)
 	}
 	if l[1] != `{"type":"progress","stage":"ready","message":"Memories retrieved","retrievedMemories":[{"id":"`+a+`","content":"aaaaaaa"},{"id":"`+c+`","content":"cccccc"}]}` {
 		t.Fatalf("ready: %s", l[1])
@@ -158,6 +164,36 @@ func TestRetrieve(t *testing.T) {
 	e.settings(t, `{"memory":{"enabled":false}}`)
 	if l := e.run(t, `{"message":"x","threadId":"t1"}`); len(l) != 1 || l[0] != emptyResult {
 		t.Fatalf("no provider, memory off: %v", l)
+	}
+}
+
+// A rewrite past the budget does not hold the reply: the search goes on
+// with the user's own words (X: @Xezn_w).
+func TestRetrieveRewriteBudget(t *testing.T) {
+	old := rewriteBudget
+	rewriteBudget = 50 * time.Millisecond
+	t.Cleanup(func() { rewriteBudget = old })
+	e := rsetup(t)
+	e.settings(t, `{"memory":{"maxRetrievedMemories":3,"similarityThreshold":0}}`)
+	id := routetest.Obj(t, e.reg, "POST", "/api/memories", `{"content":"aaaa"}`, 201).Val("id").(string)
+	e.svc.Rewrite = func(ctx context.Context, q string) (string, error) {
+		select { // a tool model that answers in 10 s
+		case <-ctx.Done():
+			return "", ctx.Err()
+		case <-time.After(10 * time.Second):
+			return "too late", nil
+		}
+	}
+	start := time.Now()
+	l := e.run(t, `{"message":"aaaa","threadId":"t1"}`)
+	if d := time.Since(start); d > 2*time.Second {
+		t.Fatalf("retrieval waited %s on the rewrite", d)
+	}
+	if len(l) != 3 || !strings.Contains(l[1], `"id":"`+id+`"`) {
+		t.Fatalf("budget: %v", l)
+	}
+	if last := e.f.calls[len(e.f.calls)-1]; last != "aaaa" {
+		t.Fatalf("searched with %q, want the original words", last)
 	}
 }
 

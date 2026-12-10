@@ -378,6 +378,18 @@ func (s *Server) idleRequest(ctx context.Context, db *sql.DB, threadID string, e
 	}
 	sec.Set("prepareId", id)
 	sec.Set("threadId", threadID)
+	// Unpicked skills hidden (chat.listUnpickedSkills === false): the picks
+	// are the only way a skill reaches the turn, so the skill analysis keeps
+	// the full cap, as Node's frame says (electron/pre-turn-analysis.ts).
+	if s.Settings != nil {
+		if st, err := s.Settings.Stored(ctx); err == nil && st != nil {
+			if chat, ok := jsonx.AsObject(st.Val("chat")); ok && chat.Val("listUnpickedSkills") == false {
+				w := jsonx.NewObject()
+				w.Set("skills", 30000.0)
+				sec.Set("waitMs", w)
+			}
+		}
+	}
 	s.turnAnalysesDone(id, threadID, s.Threads.RunAnalyses(threadID, sec))
 
 	// turn_prompt.

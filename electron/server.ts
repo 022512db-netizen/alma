@@ -504,6 +504,7 @@ import { isHarnessRunning } from './tools/missionHarness';
 import { shouldAttemptSteerFold } from './generation-routing';
 import { SendDedupe, SEND_DEDUPE_TTL_MS, sendOptimisticId } from './send-dedupe';
 import { picksNewAutoSelection } from './autoSelectionOrder';
+import { analysisWaitMs, capAnalysis, MEMORY_REWRITE_BUDGET_MS } from './pre-turn-analysis';
 import { goToolAnalysisOn, useGoToolAnalysis } from './go-tool-analysis';
 import { goTitleOn, scheduleTitleInGo, useGoTitle } from './go-title';
 import { generateSlugInGo, useGoSlug } from './go-slug';
@@ -22721,7 +22722,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
      * go-bridge(turnanalyses) R7b1: asks Go to run a Go-driven turn's pre-turn
      * analyses (the sections given: each is the body its HTTP route took) on
      * the bridge socket. Go pushes their progress broadcasts and caps each at
-     * PRE_TURN_ANALYSIS_TIMEOUT_MS itself; its answer comes after them. null:
+     * PRE_TURN_ANALYSIS_TIMEOUT_MS itself (tools and skills at waitMs); its answer comes after them. null:
      * not sent (nothing asked) or no answer in time (each section is then
      * Node's to give up on).
      */
@@ -22729,7 +22730,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         opts: GenerateChatResponseOptions | undefined,
         threadId: string,
         sections: { tools?: unknown; memory?: unknown; skills?: unknown },
-        prepareId?: string
+        prepareId?: string,
+        waitMs?: { tools: number; skills: number }
     ): Promise<GoTurnAnalysesAnswer | null> | null {
         const ws = opts?.goRowWrites ? opts.sourceClient : undefined;
         if (!sections.tools && !sections.memory && !sections.skills) return null;
@@ -22750,7 +22752,18 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 },
             });
             try {
-                ws.send(JSON.stringify({ type: '__alma_go', op: 'turn_analyses', reqId, threadId, ...sections, ...(prepareId ? { prepareId } : {}) }));
+                ws.send(
+                    JSON.stringify({
+                        type: '__alma_go',
+                        op: 'turn_analyses',
+                        reqId,
+                        threadId,
+                        ...sections,
+                        ...(prepareId ? { prepareId } : {}),
+                        // How long the reply waits for the tool and skill picks (pre-turn-analysis.ts).
+                        ...(waitMs ? { waitMs } : {}),
+                    })
+                );
             } catch (err) {
                 console.warn('[GoTurnAnalyses] turn_analyses send failed:', err);
                 // Nothing was asked: every section falls back to Node.
@@ -25556,7 +25569,9 @@ Output ONLY the folder name, nothing else.`,
 
     // Rewrite user query to optimize it for memory embedding search
     // Uses the tool model to transform conversational queries into semantic search terms
-    private async rewriteQueryForMemorySearch(userMessage: string, toolModelOverride?: string): Promise<string> {
+    // budgetMs: a turn's rewrite (the reply waits for it) gives up after it
+    // and searches with the user's own words.
+    private async rewriteQueryForMemorySearch(userMessage: string, toolModelOverride?: string, budgetMs?: number): Promise<string> {
         const startTime = performance.now();
         try {
             // Use override if provided (pre-resolved for performance), otherwise resolve now
@@ -25617,6 +25632,7 @@ English only. Match the storage format. No quotes around output.`,
                         content: userMessage,
                     },
                 ],
+                ...(budgetMs ? { abortSignal: AbortSignal.timeout(budgetMs) } : {}),
             });
 
             const rewrittenQuery = result.text.trim();
@@ -25676,10 +25692,19 @@ English only. Match the storage format. No quotes around output.`,
             // Broadcast retrieving stage
             onProgress?.({ stage: 'retrieving', message: 'Retrieving memories...' });
 
+            // Nothing stored: nothing to find, so no rewrite (a tool model
+            // call) and no embedding before the reply (X: @Xezn_w).
+            if (!memoryService.hasSearchableMemories()) {
+                onProgress?.({ stage: 'ready', message: 'No memories found', retrievedMemories: [] });
+                return { context: '', usedMemories: [] };
+            }
+
             // Optionally rewrite the query for better semantic matching
             let searchQuery = userMessage;
             if (memorySettings.queryRewriting) {
-                searchQuery = await this.rewriteQueryForMemorySearch(userMessage, toolModelOverride);
+                // The reply waits for this: past the budget, search with the
+                // user's own words (pre-turn-analysis.ts, X: @Xezn_w).
+                searchQuery = await this.rewriteQueryForMemorySearch(userMessage, toolModelOverride, MEMORY_REWRITE_BUDGET_MS);
             }
 
             const queryEmbedding = await memoryService.generateEmbedding(searchQuery, embeddingProvider);
@@ -28006,10 +28031,11 @@ ${memoryList}`;
 
         const analyzesTools = !!(analyzesNewPicks && useAutoToolSelection && userTextForAnalysis.trim());
         const analyzesSkills = !!(analyzesNewPicks && useAutoSkillSelection && userTextForAnalysis.trim() && skillsForAnalysis.length > 0);
-        const runToolAnalysis = () =>
+        const runToolAnalysis = (live: () => boolean = () => true) =>
             analyzeToolsForMessage(
                 userTextForAnalysis,
                 (progress: ToolAnalysisProgress) => {
+                    if (!live()) return;
                     this.broadcastThreadSync('tool_analysis_progress', {
                         threadId,
                         stage: progress.stage,
@@ -28061,11 +28087,12 @@ ${memoryList}`;
                 preResolvedMemoryToolModel
             );
 
-        const runSkillAnalysis = async () =>
+        const runSkillAnalysis = async (live: () => boolean = () => true) =>
             analyzeSkillsForMessage(
                 userTextForAnalysis,
                 skillsForAnalysis,
                 (progress: SkillAnalysisProgress) => {
+                    if (!live()) return;
                     this.broadcastThreadSync('skill_analysis_progress', {
                         threadId,
                         stage: progress.stage,
@@ -28079,20 +28106,25 @@ ${memoryList}`;
                     .catch(() => undefined)) ?? preResolvedToolModel
             );
 
-        // Wait for all three analyses to complete in parallel.
-        // Each one is a side request (tool model, embedding provider) that
-        // the turn does not need to succeed: if its endpoint stalls without
-        // answering, the turn must go on without it instead of sitting on
-        // "Analyzing your request for relevant skills..." forever.
-        const PRE_TURN_ANALYSIS_TIMEOUT_MS = 30_000;
+        // Wait for the three analyses in parallel. Each one is a side request
+        // (tool model, embedding provider) that the turn does not need to
+        // succeed: if its endpoint stalls, the turn goes on without it. The
+        // tool and skill picks are only a head start (the everyday tools,
+        // ToolSearch and <other_skills> cover a turn without them), so the
+        // reply waits for them ANALYSIS_HEAD_START_MS, not the full cap: every
+        // reply used to start behind the tool model (X: @Xezn_w). See
+        // pre-turn-analysis.ts.
         const noMemories = { context: '', usedMemories: [] as Array<{ id: string; content: string }> };
+        const toolsWaitMs = analysisWaitMs('tools');
+        const skillsWaitMs = analysisWaitMs('skills', { hideOtherSkills });
+        const memoryWaitMs = analysisWaitMs('memory');
         const toolAnalysisTimedOut = () => {
-            console.warn(`[ParallelAnalysis] Tool analysis timed out after ${PRE_TURN_ANALYSIS_TIMEOUT_MS}ms, continuing without it`);
+            console.warn(`[ParallelAnalysis] Tool analysis not back after ${toolsWaitMs}ms, replying without it`);
             this.broadcastThreadSync('tool_analysis_progress', { threadId, stage: 'ready', message: 'Tool analysis timed out', selectedTools: [] });
             return null;
         };
         const memoryRetrievalTimedOut = () => {
-            console.warn(`[ParallelAnalysis] Memory retrieval timed out after ${PRE_TURN_ANALYSIS_TIMEOUT_MS}ms, continuing without it`);
+            console.warn(`[ParallelAnalysis] Memory retrieval timed out after ${memoryWaitMs}ms, continuing without it`);
             this.broadcastThreadSync('memory_retrieval_progress', {
                 threadId,
                 stage: 'ready',
@@ -28102,7 +28134,7 @@ ${memoryList}`;
             return noMemories;
         };
         const skillAnalysisTimedOut = () => {
-            console.warn(`[ParallelAnalysis] Skill analysis timed out after ${PRE_TURN_ANALYSIS_TIMEOUT_MS}ms, continuing without it`);
+            console.warn(`[ParallelAnalysis] Skill analysis not back after ${skillsWaitMs}ms, replying without it`);
             this.broadcastThreadSync('skill_analysis_progress', {
                 threadId,
                 stage: 'ready',
@@ -28112,29 +28144,20 @@ ${memoryList}`;
             return null;
         };
         const cappedToolAnalysis = () =>
-            withTimeout(
-                runToolAnalysis().catch(error => {
-                    console.error('Auto tool selection failed:', error);
-                    return null;
-                }),
-                PRE_TURN_ANALYSIS_TIMEOUT_MS
-            ).then(r => (r !== undefined ? r : toolAnalysisTimedOut()));
+            capAnalysis<ToolAnalysisResult | null>(runToolAnalysis, toolsWaitMs, toolAnalysisTimedOut, error => {
+                console.error('Auto tool selection failed:', error);
+                return null;
+            });
         const cappedMemoryRetrieval = () =>
-            withTimeout(
-                runMemoryRetrieval().catch(error => {
-                    console.error('Memory retrieval failed:', error);
-                    return noMemories;
-                }),
-                PRE_TURN_ANALYSIS_TIMEOUT_MS
-            ).then(r => (r !== undefined ? r : memoryRetrievalTimedOut()));
+            capAnalysis(() => runMemoryRetrieval(), memoryWaitMs, memoryRetrievalTimedOut, error => {
+                console.error('Memory retrieval failed:', error);
+                return noMemories;
+            });
         const cappedSkillAnalysis = () =>
-            withTimeout(
-                runSkillAnalysis().catch(error => {
-                    console.error('Auto skill selection failed:', error);
-                    return null;
-                }),
-                PRE_TURN_ANALYSIS_TIMEOUT_MS
-            ).then(r => (r !== undefined ? r : skillAnalysisTimedOut()));
+            capAnalysis<SkillAnalysisResult | null>(runSkillAnalysis, skillsWaitMs, skillAnalysisTimedOut, error => {
+                console.error('Auto skill selection failed:', error);
+                return null;
+            });
 
         // go-bridge(turnanalyses) R7b1: a Go-driven turn asks Go for the
         // analyses its HTTP routes would have run (not a plugin tool model)
@@ -28170,7 +28193,7 @@ ${memoryList}`;
         // G7 step 4.2c: Go keeps its analyses' answers under the prepareId of the
         // turn_prompt / turn_tools frames below (usedMemories, the selections).
         const goPrepareId = `${threadId}:gp${++this.goRowSeq}`;
-        const goAnalyses = this.goTurnAnalyses(opts, threadId, goSections, goPrepareId);
+        const goAnalyses = this.goTurnAnalyses(opts, threadId, goSections, goPrepareId, { tools: toolsWaitMs, skills: skillsWaitMs });
         // A section Go ran: its result, or (timeout) nothing, Go having said so;
         // Go's fallback runs Node's own; no answer at all gives up as the cap does.
         const viaGo = <T,>(key: 'tools' | 'memory' | 'skills', capped: () => Promise<T>, timedOut: T, lost: () => T): Promise<T> | null => {

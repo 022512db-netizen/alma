@@ -85,6 +85,61 @@ func TestTurnAnalysesSections(t *testing.T) {
 	}
 }
 
+// The tool and skill picks are a head start: the reply waits for them
+// analysisHeadStart (or the frame's waitMs), not the full cap, while the
+// memory retrieval it needs keeps the cap (X: @Xezn_w). A slow tool model is
+// cancelled, not left running.
+func TestTurnAnalysesHeadStart(t *testing.T) {
+	oldCap, oldHead := preTurnAnalysisTimeout, analysisHeadStart
+	preTurnAnalysisTimeout, analysisHeadStart = 5*time.Second, 50*time.Millisecond
+	t.Cleanup(func() { preTurnAnalysisTimeout, analysisHeadStart = oldCap, oldHead })
+	var cancelled sync.WaitGroup
+	cancelled.Add(2)
+	slow := func(ctx context.Context, raw []byte, emit func(*jsonx.Object)) {
+		defer cancelled.Done()
+		select { // a tool model that answers in 10 s
+		case <-ctx.Done():
+		case <-time.After(10 * time.Second):
+			emit(analysesObj("type", "result", "result", analysesObj("x", 1)))
+		}
+	}
+	s := &Service{Analyses: &TurnAnalyses{
+		Tools:  slow,
+		Skills: slow,
+		Memory: func(ctx context.Context, raw []byte, emit func(*jsonx.Object)) {
+			time.Sleep(150 * time.Millisecond) // past the head start, inside the cap
+			emit(analysesObj("type", "result", "result", analysesObj("context", "m")))
+		},
+	}}
+	in, _ := jsonx.Parse([]byte(`{"threadId":"t1","tools":{},"memory":{},"skills":{}}`))
+	start := time.Now()
+	out := s.runTurnAnalyses("t1", in.(*jsonx.Object), func(context.Context, string, *jsonx.Object) error { return nil })
+	if d := time.Since(start); d > 2*time.Second {
+		t.Fatalf("waited %s for the tool model", d)
+	}
+	if a := jsonx.MarshalString(out); a != `{"tools":{"timeout":true},"memory":{"result":{"context":"m"}},"skills":{"timeout":true}}` {
+		t.Fatalf("answer %s", a)
+	}
+	cancelled.Wait()
+
+	// waitMs: the frame's own wait for a section (hidden unpicked skills keep the cap).
+	w, _ := jsonx.Parse([]byte(`{"waitMs":{"skills":30000,"tools":"x"}}`))
+	wo := w.(*jsonx.Object)
+	if got := sectionWait(wo, "skills"); got != 5*time.Second {
+		t.Fatalf("skills wait %s, want the cap", got)
+	}
+	if got := sectionWait(wo, "tools"); got != 50*time.Millisecond {
+		t.Fatalf("tools wait %s, want the head start", got)
+	}
+	if got := sectionWait(wo, "memory"); got != 5*time.Second {
+		t.Fatalf("memory wait %s, want the cap", got)
+	}
+	w, _ = jsonx.Parse([]byte(`{"waitMs":{"tools":120}}`))
+	if got := sectionWait(w.(*jsonx.Object), "tools"); got != 120*time.Millisecond {
+		t.Fatalf("tools wait %s, want 120ms", got)
+	}
+}
+
 // A fallback, a run that ends with no result, and a section with no runner
 // are each answered fallback: Node runs that analysis itself.
 func TestTurnAnalysesFallback(t *testing.T) {
