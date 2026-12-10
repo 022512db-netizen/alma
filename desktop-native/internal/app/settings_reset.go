@@ -344,6 +344,11 @@ func sSegmentedTips(c *ui.Context, p *theme.Palette, id, value string, opts []se
 				fg = p.Foreground
 				if !under {
 					b.Background(activeBg).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.08))
+				} else {
+					// Selected paints the theme's accent, dark in light mode,
+					// over the pill: the label went dark on dark (Discord:
+					// Freedom). The pill beneath is the fill.
+					b.Background(ui.Color{})
 				}
 			case b.Hovered():
 				fg = p.Foreground

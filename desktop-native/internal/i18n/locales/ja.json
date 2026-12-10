@@ -7143,6 +7143,7 @@
         },
         "fromBarracks": "兵舎から追加",
         "fromBarracksEmpty": "兵舎の全員がすでにこの小隊にいます。",
+        "formationLabel": "陣形",
         "formationTip": {
             "relay": "工兵は一人ずつ：前の人が終わって確認されてから次が始まります。",
             "pincer": "タスクを領域ごとに分け、工兵全員が同時に着手。最後に査閲官が全体を確認します。",

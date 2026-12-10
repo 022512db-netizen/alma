@@ -104,7 +104,7 @@ func (a *App) lgViewSwitch(c *ui.Context, p *theme.Palette) {
 // lgFormationRow picks the formation; it sets how the commander fights.
 func (a *App) lgFormationRow(c *ui.Context, p *theme.Palette, s *api.LegionSquad) {
 	st := a.lg()
-	lgSection(c, p, "lg-sec-form", i18n.T("legion.formation", "Formation"), func() {
+	lgSection(c, p, "lg-sec-form", i18n.T("legion.formationLabel", "Formation"), func() {
 		if s.ActiveOp != nil {
 			ui.Box(c.Key("lg-form-ro-tip")).Tooltip(lgFormationTip(s.Formation)).Children(func() {
 				lgChip(c, p, "lg-form-ro", lgFormation(s.Formation))

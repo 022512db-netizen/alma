@@ -7193,6 +7193,7 @@
         },
         "fromBarracks": "从兵营添加",
         "fromBarracksEmpty": "兵营里的人都已在这支小队里。",
+        "formationLabel": "队形",
         "formationTip": {
             "relay": "一次一名工兵：上一名做完并经审查后，下一名才开始。",
             "pincer": "按区域拆分任务，所有工兵同时开工；都做完后审查官检查整体。",
