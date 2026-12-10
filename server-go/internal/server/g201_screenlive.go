@@ -26,9 +26,9 @@ import (
 	"github.com/yetone/alma/server-go/internal/terminal"
 )
 
-// G201e2: the phone's Screen tab (/ws/screen) on Go, opt-in for now
-// (ALMA_GO_SCREEN_LIVE=1, a Mac with the native app hosting the bridge);
-// Node serves it otherwise.
+// G201e2: the phone's Screen tab (/ws/screen) on Go: a Mac with the
+// native app hosting the bridge (G201f: by default; ALMA_GO_SCREEN_LIVE=0
+// or ALMA_GO_ROUTES=-screen-live leave it to Node, as do other systems).
 
 const screenLiveGroup = "screen-live"
 
@@ -41,13 +41,19 @@ type screenLiveState struct {
 
 func (s *Server) startScreenLive(r *router.Registry) {
 	r.Handle(http.MethodGet, "/api/screen-live/diag", screenLiveGroup, false, s.screenLiveDiag)
-	if runtime.GOOS != "darwin" || os.Getenv("ALMA_GO_SCREEN_LIVE") != "1" || s.Iab == nil || !r.Enabled(screenLiveGroup) {
+	if !screenLiveOnGo(runtime.GOOS, os.Getenv("ALMA_GO_SCREEN_LIVE")) || s.Iab == nil || !r.Enabled(screenLiveGroup) {
 		return
 	}
 	s.screenLiveSt.lanes = &computeruse.Lanes{Ensure: s.screenLiveEnsure}
 	s.ScreenLive = &screenlive.Sockets{Hub: screenlive.NewHub(s.screenLiveDeps(s.Iab))}
 	// A paired phone removed: its Screen tab closes too.
 	s.Iab.OnClosePhones(s.ScreenLive.ClosePhones)
+}
+
+// screenLiveOnGo: a Mac's screen is Go's (G201f) unless
+// ALMA_GO_SCREEN_LIVE=0 leaves it to Node; elsewhere it is Node's.
+func screenLiveOnGo(goos, env string) bool {
+	return goos == "darwin" && env != "0"
 }
 
 func (s *Server) screenLiveDeps(iab *iabhost.Hub) screenlive.Deps {

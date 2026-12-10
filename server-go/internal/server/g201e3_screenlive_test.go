@@ -79,3 +79,17 @@ func TestG201e3PrivacyAndClock(t *testing.T) {
 		t.Fatal(d)
 	}
 }
+
+func TestG201fScreenOnGoByDefault(t *testing.T) {
+	for _, c := range []struct {
+		goos, env string
+		want      bool
+	}{
+		{"darwin", "", true}, {"darwin", "1", true}, {"darwin", "0", false},
+		{"windows", "", false}, {"linux", "1", false},
+	} {
+		if got := screenLiveOnGo(c.goos, c.env); got != c.want {
+			t.Fatalf("%s %q: %v", c.goos, c.env, got)
+		}
+	}
+}

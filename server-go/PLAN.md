@@ -25036,5 +25036,9 @@ Node's until later.
   status), the agent's action clock (pip.SinceAction) and the input dry
   run.
 
-Next: G201f — the screen on Go by default (the opt-in turned around, Node
-kept behind ALMA_GO_SCREEN_LIVE=0).
+- G201f: a Mac's phone Screen tab is Go's by default (ALMA_GO_SCREEN_LIVE=0
+  or ALMA_GO_ROUTES=-screen-live leave it to Node; Windows and Linux stay
+  on Node's for now).
+
+Next: G201g — /ws/screen on Go for Windows and Linux (the native app's
+screen routes: shot, input, state, unlock, lock, windows).
