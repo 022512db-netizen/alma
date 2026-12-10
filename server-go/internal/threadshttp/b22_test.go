@@ -110,6 +110,9 @@ func TestB22GetThread(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			db, reg, _ := setupB22(t, nil)
 			settled(t, db)
+			if name == "lone surrogate" {
+				t.Setenv("ALMA_NODE_GET_LONE_SURROGATE", "1") // G262 reads it in Go
+			}
 			if name == "stale artifact ws" {
 				exec(t, db, `PRAGMA foreign_keys = OFF`)
 				exec(t, db, `UPDATE chat_threads SET enable_artifacts = 1, artifact_workspace_id = 'gone'`)

@@ -26168,3 +26168,17 @@ or tree-walk migration, the chronology refresh) and a dead path's drop
 (G258) in the read's own transaction, as Node does; nothing is broadcast. A
 generating thread is never repaired there. Kill switch
 ALMA_NODE_READ_REPAIR=1.
+
+## G262 — GET reads lone-surrogate rows in Go
+
+`GET /api/threads/:id` no longer defers a thread whose message rows hold a
+lone `\udXXX` escape. Node answers with `res.json`, which is
+`wellFormedJsonStringify`: the stray half is written as U+FFFD, which is what
+jsonx decodes it to, so both servers send the same bytes. The read writes no
+message row (read repairs touch only thread metadata and ids; the image pass
+answers only rows that need no rewrite), so the stored escape is kept.
+Every other reader (cron reply, crystal reads, compaction, item-id strips,
+reactions, failed attempts, after-turn, branch) still leaves such a row to
+Node, since its text goes into a prompt, a file or a row write.
+Kill switch `ALMA_NODE_GET_LONE_SURROGATE=1` (or G259's
+`ALMA_NODE_SURROGATE_PAIRS=1`).

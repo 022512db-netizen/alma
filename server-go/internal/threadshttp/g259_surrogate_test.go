@@ -75,5 +75,6 @@ func TestG259GetThreadWithEscapedPair(t *testing.T) {
 	db, reg, _ = setupB22(t, nil)
 	settled(t, db)
 	exec(t, db, `UPDATE chat_messages SET message = ? WHERE id = 'a'`, g259Esc(`{"role":"assistant","parts":[{"type":"text","text":"%d83d x"}]}`))
+	t.Setenv("ALMA_NODE_GET_LONE_SURROGATE", "1")
 	isDefer(t, reg, "GET", "/api/threads/t", "")
 }

@@ -295,6 +295,13 @@ func readThreadWindow(tx dbtx, id string, win *threadWindowReq, live ...bool) (*
 // false as Node's read does and answers in that same read: the rebuilt
 // check and the settled audit (Node's ran before its repairs) are skipped.
 func readThreadWindowAt(tx dbtx, id string, win *threadWindowReq, repaired bool, live ...bool) (*jsonx.Object, error) {
+	return readThreadWindowWF(tx, id, win, repaired, false, live...)
+}
+
+// readThreadWindowWF is readThreadWindowAt; wellFormed is a read answered
+// only as a well-formed JSON response (G262), where a lone surrogate comes
+// out as U+FFFD in Node too.
+func readThreadWindowWF(tx dbtx, id string, win *threadWindowReq, repaired, wellFormed bool, live ...bool) (*jsonx.Object, error) {
 	t, err := threadsTable.One(tx, `WHERE "id" = ?`, id)
 	if err != nil || t == nil {
 		return nil, err
@@ -391,8 +398,10 @@ func readThreadWindowAt(tx dbtx, id string, win *threadWindowReq, repaired bool,
 			return nil, errWindowGone
 		}
 	}
-	if bad, err := surrogateCols(tx, path); err != nil || bad {
-		return nil, deferWhy("surrogate column")
+	if !wellFormed || !loneSurrogateWellFormedInGo() {
+		if bad, err := surrogateCols(tx, path); err != nil || bad {
+			return nil, deferWhy("surrogate column")
+		}
 	}
 	messages := []any{}
 	if len(path) > 0 {
@@ -968,7 +977,7 @@ func readGetThreadImages(tx dbtx, id string, live bool, images func(dbtx, *jsonx
 // readGetThreadImagesAt is readGetThreadImages after a dead-path repair
 // when repaired (readThreadWindowAt).
 func readGetThreadImagesAt(tx dbtx, id string, live bool, images func(dbtx, *jsonx.Object) bool, w *threadWindowReq, repaired bool) (*jsonx.Object, error) {
-	t, err := readThreadWindowAt(tx, id, w, repaired, live)
+	t, err := readThreadWindowWF(tx, id, w, repaired, true, live)
 	if err != nil || t == nil {
 		return t, err
 	}
