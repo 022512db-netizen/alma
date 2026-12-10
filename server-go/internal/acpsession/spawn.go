@@ -126,11 +126,13 @@ func ProviderSettings(req SpawnRequest, o ModelSpawnOptions) acp.Settings {
 		Initialize:      jsjson.Obj("clientCapabilities", ClientCapabilities()),
 		AuthMethodID:    req.Config.AuthMethodID,
 		ResumeSessionID: req.ResumeSessionID,
-		PersistSession:  true,
-		Stderr:          o.Stderr,
-		Spawn:           o.Spawn,
-		ToolProxyServer: o.ToolProxyServer,
-		SpawnCwd:        req.Config.SpawnCwd,
+		// agy takes Alma's system prompt as its own append, not as "System:" user text.
+		SystemPromptAppend: IsAgyCommand(req.Config.Command) || IsAgyCommand(req.Command),
+		PersistSession:     true,
+		Stderr:             o.Stderr,
+		Spawn:              o.Spawn,
+		ToolProxyServer:    o.ToolProxyServer,
+		SpawnCwd:           req.Config.SpawnCwd,
 	}
 }
 

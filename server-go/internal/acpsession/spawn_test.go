@@ -169,3 +169,24 @@ func TestConvertMCPServersEnvList(t *testing.T) {
 		t.Fatalf("got %s\nwant %s", got, want)
 	}
 }
+
+// agy takes Alma's system prompt as its own append (X: @Xezn_w); other
+// agents keep the inline "System:" text.
+func TestProviderSettingsSystemPromptAppend(t *testing.T) {
+	for _, tc := range []struct {
+		command string
+		want    bool
+	}{
+		{"agy", true},
+		{"/Users/me/.local/bin/agy", true},
+		{`C:\Users\me\bin\agy.cmd`, true},
+		{"agy-acp", true},
+		{"claude-code-acp", false},
+		{"codex-acp", false},
+	} {
+		req := SpawnRequest{Command: tc.command, Config: SessionConfig{Command: tc.command}}
+		if got := ProviderSettings(req, ModelSpawnOptions{}).SystemPromptAppend; got != tc.want {
+			t.Errorf("%s: SystemPromptAppend %v", tc.command, got)
+		}
+	}
+}

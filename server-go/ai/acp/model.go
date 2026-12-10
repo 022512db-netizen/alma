@@ -40,6 +40,12 @@ type Settings struct {
 	// session/load; any failure, or an agent offering neither, starts a new
 	// session (fresh, so the next prompt carries the history).
 	ResumeSessionID string
+	// SystemPromptAppend hands the call's system prompt to an agent whose
+	// initialize offers _meta.antigravity.systemPrompt.append (agy) on
+	// session/new and session/resume, appended to the agent's own, instead
+	// of a "System: " text block in the first prompt (X: @Xezn_w). A changed
+	// prompt goes again through session/resume (sysprompt.go).
+	SystemPromptAppend bool
 	// PersistSession keeps the agent and session alive after a call;
 	// Cleanup is then a no-op and only ForceCleanup ends them.
 	PersistSession bool
@@ -114,10 +120,14 @@ type Model struct {
 	currentModelID  string
 	currentModeID   string
 	isFresh         bool
-	resumed         bool // ResumeSessionID was picked up
-	canLoad         bool // agentCapabilities.loadSession
-	canResume       bool // agentCapabilities.sessionCapabilities.resume
-	loading         bool // a session/load is replaying the conversation
+	resumed         bool          // ResumeSessionID was picked up
+	canLoad         bool          // agentCapabilities.loadSession
+	canResume       bool          // agentCapabilities.sessionCapabilities.resume
+	canAppendSystem bool          // agentCapabilities._meta.antigravity.systemPrompt.append
+	pendingSystem   string        // the call's system prompt, for the session's _meta
+	appliedSystem   appliedSystem // the system prompt the session holds
+	sessionMCP      []any         // the session's mcpServers, named again by a resume
+	loading         bool          // a session/load is replaying the conversation
 	toolProxy       *ToolProxyHost
 	emitter         emitter
 
@@ -455,6 +465,7 @@ func (m *Model) connectClient(ctx context.Context) error {
 	_, canResume := mustGet(sc, "resume").(*jsjson.Object)
 	m.mu.Lock()
 	m.canLoad, m.canResume = canLoad, canResume
+	m.canAppendSystem = m.settings.SystemPromptAppend && AgentTakesSystemPromptAppend(initResult)
 	m.mu.Unlock()
 	methods, _ := mustGet(initResult, "authMethods").([]any)
 	methodID := offeredAuthMethod(methods, m.settings.AuthMethodID)
@@ -527,14 +538,32 @@ func inspectNames(tools []Tool) string {
 	return "[ " + strings.Join(parts, ", ") + " ]"
 }
 
-func (m *Model) sessionParams(mcpServers []any) *jsjson.Object {
+// sessionParams is session/new's params, and the system prompt its _meta
+// carries ("" when none).
+func (m *Model) sessionParams(mcpServers []any) (*jsjson.Object, string) {
 	p := jsjson.NewObject()
 	if m.settings.Session != nil {
 		p = m.settings.Session.Clone()
 	}
 	p.Set("cwd", m.sessionCwd(false))
 	p.Set("mcpServers", mcpServers)
-	return p
+	base, _ := p.Get("_meta")
+	meta, sent := m.systemMeta(base)
+	if sent != "" {
+		p.Set("_meta", meta)
+	}
+	return p, sent
+}
+
+// newSession is session/new: the session it opens, with its params noted.
+func (m *Model) newSession(ctx context.Context, conn *ClientSideConnection, mcpServers []any) (*jsjson.Object, error) {
+	params, sent := m.sessionParams(mcpServers)
+	resp, err := conn.NewSession(ctx, params)
+	if err != nil {
+		return nil, err
+	}
+	m.noteSessionOpened(resp.GetString("sessionId"), mcpServers, sent)
+	return resp, nil
 }
 
 // withAdditionalDirectories carries the session config's
@@ -595,7 +624,7 @@ func (m *Model) startSession(ctx context.Context, tools []Tool) error {
 			m.applySessionDelay()
 			return nil
 		}
-		resp, err := conn.NewSession(ctx, m.sessionParams(mcpServers))
+		resp, err := m.newSession(ctx, conn, mcpServers)
 		if err != nil {
 			return err
 		}
@@ -620,10 +649,11 @@ func (m *Model) startSession(ctx context.Context, tools []Tool) error {
 		m.sessionResponse = jsjson.Obj("sessionId", id)
 		m.isFresh = false
 		m.mu.Unlock()
+		m.noteSessionOpened(id, mcpServers, "")
 	} else if id := m.settings.ResumeSessionID; id != "" && m.resumeSession(ctx, conn, id, mcpServers) {
 		// picked up where the reaped agent left off
 	} else {
-		resp, err := conn.NewSession(ctx, m.sessionParams(mcpServers))
+		resp, err := m.newSession(ctx, conn, mcpServers)
 		if err != nil {
 			return err
 		}
@@ -668,6 +698,14 @@ func (m *Model) resumeSession(ctx context.Context, conn *ClientSideConnection, i
 	canLoad, canResume := m.canLoad, m.canResume
 	m.mu.Unlock()
 	params := m.withAdditionalDirectories(jsjson.Obj("sessionId", id, "cwd", m.sessionCwd(false), "mcpServers", mcpServers))
+	var base any
+	if m.settings.Session != nil {
+		base, _ = m.settings.Session.Get("_meta")
+	}
+	meta, sent := m.systemMeta(base)
+	if sent != "" {
+		params.Set("_meta", meta)
+	}
 	var resp *jsjson.Object
 	var err error
 	switch {
@@ -701,6 +739,7 @@ func (m *Model) resumeSession(ctx context.Context, conn *ClientSideConnection, i
 	m.isFresh = false
 	m.resumed = true
 	m.mu.Unlock()
+	m.noteSessionOpened(id, mcpServers, sent)
 	logf("[acp-ai-provider] Resumed session %s", id)
 	return true
 }
@@ -838,6 +877,7 @@ func (m *Model) ForceCleanup() {
 	m.toolProxy, m.proc = nil, nil
 	m.conn, m.client = nil, nil
 	m.sessionID, m.sessionResponse = "", nil
+	m.canAppendSystem, m.appliedSystem, m.sessionMCP = false, appliedSystem{}, nil
 	m.mu.Unlock()
 	if proxy != nil {
 		proxy.Stop()
@@ -949,11 +989,16 @@ func (q *partQueue) next(ctx context.Context) (provider.StreamPart, bool, error)
 // through as provider-executed calls of AgentDynamicToolName. Breaking off
 // the stream, or ctx ending, is the stream's cancel: Cleanup.
 func (m *Model) DoStream(ctx context.Context, opts provider.CallOptions) (*provider.StreamResult, error) {
+	system, rest := m.takeSystemPrompt(opts.Prompt)
 	if err := m.EnsureConnected(ctx, ExtractACPTools(opts.Tools)); err != nil {
 		return nil, err
 	}
+	prompt := opts.Prompt
+	if m.applySystemPrompt(ctx, system) {
+		prompt = rest
+	}
 	m.mu.Lock()
-	content := ConvertMessagesToACP(opts.Prompt, m.isFresh)
+	content := ConvertMessagesToACP(prompt, m.isFresh)
 	m.isFresh = false
 	conn, sessionID := m.conn, m.sessionID
 	m.mu.Unlock()
