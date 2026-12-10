@@ -263,3 +263,48 @@ describe('Qwen <tool_call> and DeepSeek raw token recovery', () => {
         expect(pres.content).toEqual([{ type: 'text', text: prose }]);
     });
 });
+
+describe('<tool_call name=… arguments=…> and stray closes (Discord: WuSix)', () => {
+    const leak =
+        '\n<tool_call name="Bash" arguments={"command":"cd /d/picturea && grep -n x src/App.tsx | head -40 2>&1 > out.txt","description":"看 App 主体与配置","run_in_background":false}></tool_call>\n</tool_call>';
+    const want =
+        '{"command":"cd /d/picturea && grep -n x src/App.tsx | head -40 2>&1 > out.txt","description":"看 App 主体与配置","run_in_background":false}';
+    for (const n of [1, 2, 5, 13, 1000]) {
+        it(`runs the attribute-form call and drops the second close, chunks of ${n}`, async () => {
+            const r = await run(leak, n);
+            expect(r.calls.map((c) => [c.toolName, c.input])).toEqual([['Bash', want]]);
+            expect(r.text.trim()).toBe('');
+            expect(r.finish).toBe('tool-calls');
+        });
+    }
+    it('reads quoted arguments, a self-closed tag and a JSON body', async () => {
+        for (const payload of [
+            '<tool_call name="Bash" arguments="{\\"command\\":\\"ls\\"}"/>',
+            `<tool_call name='Bash' arguments='{"command":"ls"}'></tool_call>`,
+            '<tool_call name="Bash">{"command":"ls"}</tool_call>',
+        ]) {
+            for (const n of [1, 4, 1000]) {
+                const r = await run(payload, n);
+                expect(r.text).toBe('');
+                expect(r.calls.map((c) => c.input)).toEqual(['{"command":"ls"}']);
+            }
+        }
+    });
+    it('leaves an unknown tool and prose about the tag as text', async () => {
+        for (const payload of ['<tool_call name="Nope" arguments={"x":1}></tool_call>', 'Use <tool_call name=...> only in examples.']) {
+            const r = await run(payload, 3);
+            expect(r.text).toBe(payload);
+            expect(r.calls).toEqual([]);
+        }
+    });
+    it('keeps prose after the call', async () => {
+        const r = await run('<tool_call name="Bash" arguments={"command":"ls"}></tool_call></tool_call>\n然后继续。', 3);
+        expect(r.calls).toHaveLength(1);
+        expect(r.text.trim()).toBe('然后继续。');
+    });
+    it('reads parameters wrapped in an "arguments" parameter', () => {
+        const block =
+            '<｜DSML｜function_calls>\n<｜DSML｜invoke name="Bash">\n<｜DSML｜parameter name="arguments" string="false">\n<｜DSML｜ parameter name="description" string="true">统计状态数量与文件体积</｜DSML｜parameter>\n<｜DSML｜parameter name="command" string="true">wc -l a.txt</｜DSML｜parameter>\n</｜DSML｜parameter>\n</｜DSML｜invoke>\n</｜DSML｜function_calls>';
+        expect(parseDsmlCalls(block, known)).toEqual([{ name: 'Bash', input: '{"description":"统计状态数量与文件体积","command":"wc -l a.txt"}' }]);
+    });
+});

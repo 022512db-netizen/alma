@@ -85,10 +85,14 @@ var (
 	qwenToolCallOpenRE     = regexp.MustCompile(`(?i)^` + dsmlOpen + `\s*tool_call\s*` + dsmlClose)
 	qwenToolCallCloseRE    = regexp.MustCompile(`(?i)` + dsmlOpen + `\s*/\s*tool_call\s*` + dsmlClose)
 	qwenToolCallCloseEndRE = regexp.MustCompile(`(?i)` + dsmlOpen + `\s*/\s*tool_call\s*` + dsmlClose + `$`)
-	qwenFuncRE          = regexp.MustCompile(`(?is)` + dsmlOpen + `\s*function(?:\s*=\s*([^>＞\s]+)|\s+name\s*=\s*(?:"([^"]*)"|'([^']*)'))\s*` + dsmlClose + `(.*?)` + dsmlOpen + `\s*/\s*function\s*` + dsmlClose)
-	qwenParamRE         = regexp.MustCompile(`(?is)` + dsmlOpen + `\s*parameter(?:\s*=\s*([^>＞\s]+)|\s+name\s*=\s*(?:"([^"]*)"|'([^']*)'))\s*` + dsmlClose + `(.*?)` + dsmlOpen + `\s*/\s*parameter\s*` + dsmlClose)
-	qwenParamOpenRE     = regexp.MustCompile(`(?i)^` + dsmlOpen + `\s*parameter(?:\s*=|\s+name\s*=)`)
-	qwenParamCloseRE    = regexp.MustCompile(`(?i)` + dsmlOpen + `\s*/\s*parameter\s*` + dsmlClose)
+	// <tool_call name="Bash" arguments={…}></tool_call>: the call in the tag's attributes.
+	toolCallAttrOpenRE = regexp.MustCompile(`(?i)^` + dsmlOpen + `\s*tool_call\s+name\s*=`)
+	// A </tool_call> left over after a recovered call (models often close twice).
+	orphanToolCallCloseRE = regexp.MustCompile(`(?i)^\s*` + dsmlOpen + `\s*/\s*tool_call\s*` + dsmlClose)
+	qwenFuncRE            = regexp.MustCompile(`(?is)` + dsmlOpen + `\s*function(?:\s*=\s*([^>＞\s]+)|\s+name\s*=\s*(?:"([^"]*)"|'([^']*)'))\s*` + dsmlClose + `(.*?)` + dsmlOpen + `\s*/\s*function\s*` + dsmlClose)
+	qwenParamRE           = regexp.MustCompile(`(?is)` + dsmlOpen + `\s*parameter(?:\s*=\s*([^>＞\s]+)|\s+name\s*=\s*(?:"([^"]*)"|'([^']*)'))\s*` + dsmlClose + `(.*?)` + dsmlOpen + `\s*/\s*parameter\s*` + dsmlClose)
+	qwenParamOpenRE       = regexp.MustCompile(`(?i)^` + dsmlOpen + `\s*parameter(?:\s*=|\s+name\s*=)`)
+	qwenParamCloseRE      = regexp.MustCompile(`(?i)` + dsmlOpen + `\s*/\s*parameter\s*` + dsmlClose)
 )
 
 // dsmlOpenerMax bounds how long a partial opener is held back.
@@ -279,16 +283,189 @@ func matchToolCallOpener(rs []rune) (full, partial bool) {
 		}
 		i++
 	}
+	spaced := false
+	for i < len(rs) && isDSMLSpace(rs[i]) {
+		i++
+		spaced = true
+	}
+	if i == len(rs) {
+		return false, len(rs) < dsmlOpenerMax
+	}
+	if isDSMLClose(rs[i]) {
+		return true, false
+	}
+	if !spaced {
+		return false, false
+	}
+	// <tool_call name=…: the attribute form.
+	for _, c := range "name" {
+		if i == len(rs) {
+			return false, len(rs) < dsmlOpenerMax
+		}
+		if rs[i] != c {
+			return false, false
+		}
+		i++
+	}
 	for i < len(rs) && isDSMLSpace(rs[i]) {
 		i++
 	}
 	if i == len(rs) {
 		return false, len(rs) < dsmlOpenerMax
 	}
-	if !isDSMLClose(rs[i]) {
-		return false, false
+	return rs[i] == '=', false
+}
+
+// toolCallAttrTagEnd is the offset just past the `>` of the opening tag of
+// `<tool_call name=… arguments={…}>`, stepping over quoted values and JSON
+// (whose strings may hold `>`); -1 while the tag is still open.
+func toolCallAttrTagEnd(block string) (end int, selfClosed bool) {
+	depth := 0
+	var quote rune
+	escaped := false
+	var prev rune
+	for i, r := range block {
+		if i == 0 {
+			prev = r
+			continue
+		}
+		switch {
+		case escaped:
+			escaped = false
+		case quote != 0:
+			if r == '\\' {
+				escaped = true
+			} else if r == quote {
+				quote = 0
+			}
+		case r == '"' || (r == '\'' && depth == 0):
+			quote = r
+		case r == '{' || r == '[':
+			depth++
+		case r == '}' || r == ']':
+			if depth > 0 {
+				depth--
+			}
+		case depth == 0 && isDSMLClose(r):
+			return i + utf8.RuneLen(r), prev == '/'
+		}
+		if !isDSMLSpace(r) {
+			prev = r
+		}
 	}
-	return true, false
+	return -1, false
+}
+
+// toolCallAttrs reads the attributes of a `<tool_call …>` tag; a quoted
+// value is unescaped, a {…} or […] value is kept as written.
+func toolCallAttrs(tag string) map[string]string {
+	out := map[string]string{}
+	rs := []rune(tag)
+	i := 1
+	for i < len(rs) && (isDSMLSpace(rs[i]) || rs[i] == '/') {
+		i++
+	}
+	for i < len(rs) && !isDSMLSpace(rs[i]) && !isDSMLClose(rs[i]) {
+		i++ // tool_call
+	}
+	for i < len(rs) {
+		for i < len(rs) && isDSMLSpace(rs[i]) {
+			i++
+		}
+		if i == len(rs) || isDSMLClose(rs[i]) || rs[i] == '/' {
+			break
+		}
+		k := i
+		for i < len(rs) && rs[i] != '=' && !isDSMLSpace(rs[i]) && !isDSMLClose(rs[i]) {
+			i++
+		}
+		key := strings.ToLower(string(rs[k:i]))
+		for i < len(rs) && isDSMLSpace(rs[i]) {
+			i++
+		}
+		if i == len(rs) || rs[i] != '=' {
+			if key == "" {
+				i++
+			}
+			continue
+		}
+		i++
+		for i < len(rs) && isDSMLSpace(rs[i]) {
+			i++
+		}
+		if i == len(rs) {
+			break
+		}
+		v := i
+		switch q := rs[i]; {
+		case q == '"' || q == '\'':
+			i++
+			for i < len(rs) && rs[i] != q {
+				if rs[i] == '\\' {
+					i++
+				}
+				i++
+			}
+			raw := string(rs[v+1 : min(i, len(rs))])
+			if q == '"' {
+				var un string
+				if json.Unmarshal([]byte(`"`+raw+`"`), &un) == nil {
+					raw = un
+				}
+			}
+			out[key] = raw
+			i++
+		case q == '{' || q == '[':
+			depth := 0
+			inStr, esc := false, false
+			for ; i < len(rs); i++ {
+				c := rs[i]
+				if inStr {
+					if esc {
+						esc = false
+					} else if c == '\\' {
+						esc = true
+					} else if c == '"' {
+						inStr = false
+					}
+					continue
+				}
+				if c == '"' {
+					inStr = true
+				} else if c == '{' || c == '[' {
+					depth++
+				} else if c == '}' || c == ']' {
+					depth--
+					if depth == 0 {
+						i++
+						break
+					}
+				}
+			}
+			out[key] = string(rs[v:i])
+		default:
+			for i < len(rs) && !isDSMLSpace(rs[i]) && !isDSMLClose(rs[i]) {
+				i++
+			}
+			out[key] = strings.TrimSuffix(string(rs[v:i]), "/")
+		}
+	}
+	return out
+}
+
+// orphanToolCallClose is how many leading bytes of s are a stray
+// </tool_call> (with the space before it) to drop after a recovered call;
+// partial when s could still become one.
+func orphanToolCallClose(s string) (n int, partial bool) {
+	if loc := orphanToolCallCloseRE.FindStringIndex(s); loc != nil {
+		return loc[1], false
+	}
+	t := strings.TrimLeft(s, " \t\r\n")
+	if t == "" {
+		return 0, false
+	}
+	norm := strings.NewReplacer("＜", "<", " ", "", "\t", "").Replace(strings.ToLower(t))
+	return 0, len(norm) < len("</tool_call>") && strings.HasPrefix("</tool_call>", norm)
 }
 
 func matchAnyLeakedOpener(s string) (kind leakedBlockKind, full, partial bool) {
@@ -405,6 +582,31 @@ func stripOuterSingleNewlines(s string) string {
 }
 
 func findToolCallCloseEnd(block string) int {
+	if toolCallAttrOpenRE.MatchString(block) {
+		tagEnd, self := toolCallAttrTagEnd(block)
+		if tagEnd < 0 {
+			return -1
+		}
+		if self {
+			return tagEnd
+		}
+		rest := block[tagEnd:]
+		attrs := toolCallAttrs(block[:tagEnd])
+		_, hasArgs := attrs["arguments"]
+		if _, p := attrs["parameters"]; !hasArgs && !p {
+			// The arguments are the tag's body.
+			if loc := qwenToolCallCloseRE.FindStringIndex(rest); loc != nil {
+				return tagEnd + loc[1]
+			}
+			return -1
+		}
+		if n, partial := orphanToolCallClose(rest); n > 0 {
+			return tagEnd + n
+		} else if partial || strings.TrimSpace(rest) == "" {
+			return -1
+		}
+		return tagEnd
+	}
 	bodyStart := 0
 	if loc := qwenToolCallOpenRE.FindStringIndex(block); loc != nil {
 		bodyStart = loc[1]
@@ -497,6 +699,21 @@ func findLeakedBlockCloseEnd(kind leakedBlockKind, block string) int {
 	return -1
 }
 
+// unwrapDSMLParams drops a parameter that only wraps the others
+// (<parameter name="arguments"><parameter name="command">…), which the
+// lazy match would otherwise end at the first inner close.
+func unwrapDSMLParams(body string) string {
+	for {
+		loc := dsmlWrapperParamRE.FindStringSubmatchIndex(body)
+		if loc == nil {
+			return body
+		}
+		body = body[:loc[2]] + body[loc[3]:]
+	}
+}
+
+var dsmlWrapperParamRE = regexp.MustCompile(`(` + dsmlTag(false, `parameter`) + `\s+name\s*=\s*(?:"[^"]*"|'[^']*')[^>＞]*` + dsmlClose + `\s*)` + dsmlTag(false, `parameter`))
+
 // parseDSMLCalls reads every complete DSML invoke in block that names a known tool.
 func parseDSMLCalls(block string, known dsmlKnown) []dsmlCall {
 	var calls []dsmlCall
@@ -508,7 +725,7 @@ func parseDSMLCalls(block string, known dsmlKnown) []dsmlCall {
 		args := map[string]any{}
 		var order []string
 		sawProto := false
-		for _, pm := range dsmlParamRE.FindAllStringSubmatch(m[3], -1) {
+		for _, pm := range dsmlParamRE.FindAllStringSubmatch(unwrapDSMLParams(m[3]), -1) {
 			pname := strings.TrimSpace(firstNonEmpty(pm[1], pm[2]))
 			if pname == "" {
 				continue
@@ -633,6 +850,9 @@ func extractJSONCallObject(entry any, known dsmlKnown) (dsmlCall, bool) {
 }
 
 func parseToolCallBlock(block string, known dsmlKnown, allowJSON bool) []dsmlCall {
+	if toolCallAttrOpenRE.MatchString(block) {
+		return parseToolCallAttrBlock(block, known)
+	}
 	inner := block
 	if loc := qwenToolCallOpenRE.FindStringIndex(inner); loc != nil {
 		inner = inner[loc[1]:]
@@ -700,6 +920,42 @@ func parseToolCallBlock(block string, known dsmlKnown, allowJSON bool) []dsmlCal
 		return []dsmlCall{c}
 	}
 	return nil
+}
+
+// parseToolCallAttrBlock reads `<tool_call name="Bash" arguments={…}></tool_call>`.
+func parseToolCallAttrBlock(block string, known dsmlKnown) []dsmlCall {
+	tagEnd, _ := toolCallAttrTagEnd(block)
+	if tagEnd < 0 {
+		tagEnd = len(block)
+	}
+	attrs := toolCallAttrs(block[:tagEnd])
+	name := strings.TrimSpace(attrs["name"])
+	if name == "" || (known != nil && !known(name)) {
+		return nil
+	}
+	raw, has := attrs["arguments"]
+	if !has {
+		raw, has = attrs["parameters"]
+	}
+	if !has {
+		body := block[tagEnd:]
+		if loc := qwenToolCallCloseEndRE.FindStringIndex(body); loc != nil {
+			body = body[:loc[0]]
+		}
+		raw = body
+	}
+	if strings.TrimSpace(raw) == "" {
+		return []dsmlCall{{Name: name, Input: "{}"}}
+	}
+	parsed, ok := parseLeakedJSONSafe(raw)
+	if !ok {
+		return nil
+	}
+	obj, ok := parsed.(*jsjson.Object)
+	if !ok || hasProtoKeyDeep(parsed) {
+		return nil
+	}
+	return []dsmlCall{{Name: name, Input: jsjson.MarshalString(obj)}}
 }
 
 func parseLeakedBlockCalls(kind leakedBlockKind, block string, known dsmlKnown, allowJSON bool) []dsmlCall {
@@ -802,6 +1058,13 @@ func splitLeakedToolText(text string, known dsmlKnown, allowJSON bool) (before, 
 				after += rest[:start]
 			}
 			calls = append(calls, parsed...)
+			for {
+				n, _ := orphanToolCallClose(tail[end:])
+				if n == 0 {
+					break
+				}
+				end += n
+			}
 		} else {
 			chunk := rest[:start+end]
 			if foundFirst {
@@ -885,6 +1148,18 @@ func dsmlStreamResolved(src iter.Seq[provider.StreamPart], known dsmlKnown, allo
 			}
 			buf := st.pending + s
 			st.pending = ""
+			for len(st.calls) > 0 {
+				n, partial := orphanToolCallClose(buf)
+				if n > 0 {
+					buf = buf[n:]
+					continue
+				}
+				if partial && !final {
+					st.pending = buf
+					return true
+				}
+				break
+			}
 			start, kind, full := scanAnyLeakedOpener(buf)
 			switch {
 			case start < 0:

@@ -291,3 +291,76 @@ func TestQwenAndDeepSeekTokenRecovery(t *testing.T) {
 		t.Fatalf("aliased prose changed: text=%q calls=%+v finish=%q", text, calls, finish)
 	}
 }
+
+// Discord: WuSix — DeepSeek wrote the call in the tag's attributes and
+// closed it twice; the raw text stayed in the reply and no tool ran.
+func TestToolCallAttributeFormAndStrayClose(t *testing.T) {
+	run := func(payload string, size int, allowJSON bool) (string, []provider.StreamPart, string) {
+		src := func(yield func(provider.StreamPart) bool) {
+			parts := []provider.StreamPart{{Type: provider.StreamStreamStart}, {Type: provider.StreamTextStart, ID: "t"}}
+			for _, d := range chunked(payload, size) {
+				parts = append(parts, provider.StreamPart{Type: provider.StreamTextDelta, ID: "t", Delta: d})
+			}
+			parts = append(parts, provider.StreamPart{Type: provider.StreamTextEnd, ID: "t"},
+				provider.StreamPart{Type: provider.StreamFinish, FinishReason: &provider.FinishReason{Unified: provider.FinishStop}})
+			for _, p := range parts {
+				if !yield(p) {
+					return
+				}
+			}
+		}
+		var out []provider.StreamPart
+		for p := range dsmlStreamOpts(src, dsmlToolNames([]provider.Tool{{Name: "Bash"}}), allowJSON) {
+			out = append(out, p)
+		}
+		return summarize(out)
+	}
+	leak := "\n<tool_call name=\"Bash\" arguments={\"command\":\"cd /d/picturea && grep -n x src/App.tsx | head -40 2>&1 > out.txt\",\"description\":\"看 App 主体与配置\",\"run_in_background\":false}></tool_call>\n</tool_call>"
+	want := `{"command":"cd /d/picturea && grep -n x src/App.tsx | head -40 2>&1 > out.txt","description":"看 App 主体与配置","run_in_background":false}`
+	for _, allowJSON := range []bool{true, false} {
+		for _, n := range []int{1, 2, 5, 13, 1000} {
+			text, calls, finish := run(leak, n, allowJSON)
+			if strings.TrimSpace(text) != "" || len(calls) != 1 || calls[0].ToolName != "Bash" || calls[0].Input != want || finish != provider.FinishToolCalls {
+				t.Fatalf("allowJSON=%v n=%d: text=%q calls=%+v finish=%q", allowJSON, n, text, calls, finish)
+			}
+		}
+	}
+	// Quoted arguments and a self-closed tag.
+	for _, payload := range []string{
+		`<tool_call name="Bash" arguments="{\"command\":\"ls\"}"/>`,
+		`<tool_call name='Bash' arguments='{"command":"ls"}'></tool_call>`,
+		"<tool_call name=\"Bash\">{\"command\":\"ls\"}</tool_call>",
+	} {
+		for _, n := range []int{1, 4, 1000} {
+			text, calls, _ := run(payload, n, true)
+			if text != "" || len(calls) != 1 || calls[0].Input != `{"command":"ls"}` {
+				t.Fatalf("%s n=%d: text=%q calls=%+v", payload, n, text, calls)
+			}
+		}
+	}
+	// An unknown tool, and prose that only mentions the tag, stay text.
+	for _, payload := range []string{
+		`<tool_call name="Nope" arguments={"x":1}></tool_call>`,
+		"Use <tool_call name=...> only in examples.",
+	} {
+		text, calls, _ := run(payload, 3, true)
+		if text != payload || len(calls) != 0 {
+			t.Fatalf("%q: text=%q calls=%+v", payload, text, calls)
+		}
+	}
+	// Prose after the call survives; the stray close does not.
+	text, calls, _ := run(`<tool_call name="Bash" arguments={"command":"ls"}></tool_call></tool_call>`+"\n然后继续。", 3, true)
+	if len(calls) != 1 || strings.TrimSpace(text) != "然后继续。" {
+		t.Fatalf("after: text=%q calls=%+v", text, calls)
+	}
+}
+
+// Discord: WuSix — a DSML "arguments" parameter wrapping the real ones
+// ended at the first inner close, so Bash got {"arguments":"<｜DSML｜ parameter…"}.
+func TestDSMLWrapperParameter(t *testing.T) {
+	block := "<｜DSML｜function_calls>\n<｜DSML｜invoke name=\"Bash\">\n<｜DSML｜parameter name=\"arguments\" string=\"false\">\n<｜DSML｜ parameter name=\"description\" string=\"true\">统计状态数量与文件体积</｜DSML｜parameter>\n<｜DSML｜parameter name=\"command\" string=\"true\">wc -l a.txt</｜DSML｜parameter>\n</｜DSML｜parameter>\n</｜DSML｜invoke>\n</｜DSML｜function_calls>"
+	_, _, calls, ok := splitDSMLText(block, dsmlToolNames([]provider.Tool{{Name: "Bash"}}))
+	if !ok || len(calls) != 1 || calls[0].Input != `{"description":"统计状态数量与文件体积","command":"wc -l a.txt"}` {
+		t.Fatalf("calls=%+v ok=%v", calls, ok)
+	}
+}

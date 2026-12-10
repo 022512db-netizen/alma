@@ -67,6 +67,10 @@ const DS_TOKEN_CALL = new RegExp(
 const TOOL_CALL_OPEN = new RegExp(`^${OPEN}\\s*tool_call\\s*${CLOSE}`, 'i');
 const TOOL_CALL_CLOSE = new RegExp(`${OPEN}\\s*/\\s*tool_call\\s*${CLOSE}`, 'i');
 const TOOL_CALL_CLOSE_END = new RegExp(`${OPEN}\\s*/\\s*tool_call\\s*${CLOSE}$`, 'i');
+/** `<tool_call name="Bash" arguments={…}></tool_call>`: the call in the tag's attributes. */
+const TOOL_CALL_ATTR_OPEN = new RegExp(`^${OPEN}\\s*tool_call\\s+name\\s*=`, 'i');
+/** A `</tool_call>` left over after a recovered call (models often close twice). */
+const ORPHAN_TOOL_CALL_CLOSE = new RegExp(`^\\s*${OPEN}\\s*/\\s*tool_call\\s*${CLOSE}`, 'i');
 const QWEN_FUNC = new RegExp(
     `${OPEN}\\s*function(?:\\s*=\\s*([^>＞\\s]+)|\\s+name\\s*=\\s*(?:"([^"]*)"|'([^']*)'))\\s*${CLOSE}([\\s\\S]*?)${OPEN}\\s*/\\s*function\\s*${CLOSE}`,
     'gi'
@@ -132,10 +136,130 @@ function matchToolCallOpener(rs: string[]): { full: boolean; partial: boolean } 
         if (rs[i].toLowerCase() !== target[k]) return { full: false, partial: false };
         i++;
     }
+    let spaced = false;
+    while (i < rs.length && isSpace(rs[i])) {
+        i++;
+        spaced = true;
+    }
+    if (i === rs.length) return { full: false, partial: rs.length < OPENER_MAX };
+    if (isCloseBracket(rs[i])) return { full: true, partial: false };
+    if (!spaced) return { full: false, partial: false };
+    // <tool_call name=…: the attribute form.
+    for (const c of 'name') {
+        if (i === rs.length) return { full: false, partial: rs.length < OPENER_MAX };
+        if (rs[i] !== c) return { full: false, partial: false };
+        i++;
+    }
     while (i < rs.length && isSpace(rs[i])) i++;
     if (i === rs.length) return { full: false, partial: rs.length < OPENER_MAX };
-    if (!isCloseBracket(rs[i])) return { full: false, partial: false };
-    return { full: true, partial: false };
+    return { full: rs[i] === '=', partial: false };
+}
+
+/**
+ * The offset just past the `>` of the opening tag of
+ * `<tool_call name=… arguments={…}>`, stepping over quoted values and JSON
+ * (whose strings may hold `>`); -1 while the tag is still open.
+ */
+function toolCallAttrTagEnd(block: string): { end: number; selfClosed: boolean } {
+    let depth = 0;
+    let quote = '';
+    let escaped = false;
+    let prev = block[0] ?? '';
+    for (let i = 1; i < block.length; i++) {
+        const r = block[i];
+        if (escaped) escaped = false;
+        else if (quote) {
+            if (r === '\\') escaped = true;
+            else if (r === quote) quote = '';
+        } else if (r === '"' || (r === "'" && depth === 0)) quote = r;
+        else if (r === '{' || r === '[') depth++;
+        else if (r === '}' || r === ']') {
+            if (depth > 0) depth--;
+        } else if (depth === 0 && isCloseBracket(r)) return { end: i + 1, selfClosed: prev === '/' };
+        if (!isSpace(r)) prev = r;
+    }
+    return { end: -1, selfClosed: false };
+}
+
+/** The attributes of a `<tool_call …>` tag; a quoted value is unescaped, a {…} or […] value kept as written. */
+function toolCallAttrs(tag: string): Map<string, string> {
+    const out = new Map<string, string>();
+    const rs = Array.from(tag);
+    let i = 1;
+    while (i < rs.length && (isSpace(rs[i]) || rs[i] === '/')) i++;
+    while (i < rs.length && !isSpace(rs[i]) && !isCloseBracket(rs[i])) i++;
+    while (i < rs.length) {
+        while (i < rs.length && isSpace(rs[i])) i++;
+        if (i === rs.length || isCloseBracket(rs[i]) || rs[i] === '/') break;
+        const k = i;
+        while (i < rs.length && rs[i] !== '=' && !isSpace(rs[i]) && !isCloseBracket(rs[i])) i++;
+        const key = rs.slice(k, i).join('').toLowerCase();
+        while (i < rs.length && isSpace(rs[i])) i++;
+        if (i === rs.length || rs[i] !== '=') {
+            if (key === '') i++;
+            continue;
+        }
+        i++;
+        while (i < rs.length && isSpace(rs[i])) i++;
+        if (i === rs.length) break;
+        const v = i;
+        const q = rs[i];
+        if (q === '"' || q === "'") {
+            i++;
+            while (i < rs.length && rs[i] !== q) {
+                if (rs[i] === '\\') i++;
+                i++;
+            }
+            let raw = rs.slice(v + 1, Math.min(i, rs.length)).join('');
+            if (q === '"') {
+                try {
+                    const un = JSON.parse(`"${raw}"`);
+                    if (typeof un === 'string') raw = un;
+                } catch {
+                    /* kept as written */
+                }
+            }
+            out.set(key, raw);
+            i++;
+        } else if (q === '{' || q === '[') {
+            let depth = 0;
+            let inStr = false;
+            let esc = false;
+            for (; i < rs.length; i++) {
+                const c = rs[i];
+                if (inStr) {
+                    if (esc) esc = false;
+                    else if (c === '\\') esc = true;
+                    else if (c === '"') inStr = false;
+                    continue;
+                }
+                if (c === '"') inStr = true;
+                else if (c === '{' || c === '[') depth++;
+                else if (c === '}' || c === ']') {
+                    depth--;
+                    if (depth === 0) {
+                        i++;
+                        break;
+                    }
+                }
+            }
+            out.set(key, rs.slice(v, i).join(''));
+        } else {
+            while (i < rs.length && !isSpace(rs[i]) && !isCloseBracket(rs[i])) i++;
+            out.set(key, rs.slice(v, i).join('').replace(/\/$/, ''));
+        }
+    }
+    return out;
+}
+
+/** How many leading chars of s are a stray `</tool_call>` to drop after a recovered call; partial when s could still become one. */
+function orphanToolCallClose(s: string): { n: number; partial: boolean } {
+    const m = ORPHAN_TOOL_CALL_CLOSE.exec(s);
+    if (m) return { n: m[0].length, partial: false };
+    const t = s.replace(/^[ \t\r\n]+/, '');
+    if (t === '') return { n: 0, partial: false };
+    const norm = t.toLowerCase().replace(/＜/g, '<').replace(/[ \t]/g, '');
+    return { n: 0, partial: norm.length < '</tool_call>'.length && '</tool_call>'.startsWith(norm) };
 }
 
 function matchDsmlOnlyOpener(rs: string[]): { full: boolean; partial: boolean } {
@@ -276,6 +400,22 @@ function stripOuterSingleNewlines(raw: string): string {
 }
 
 function findToolCallCloseEnd(block: string): number {
+    if (TOOL_CALL_ATTR_OPEN.test(block)) {
+        const { end: tagEnd, selfClosed } = toolCallAttrTagEnd(block);
+        if (tagEnd < 0) return -1;
+        if (selfClosed) return tagEnd;
+        const rest = block.slice(tagEnd);
+        const attrs = toolCallAttrs(block.slice(0, tagEnd));
+        if (!attrs.has('arguments') && !attrs.has('parameters')) {
+            // The arguments are the tag's body.
+            const m = TOOL_CALL_CLOSE.exec(rest);
+            return m ? tagEnd + m.index + m[0].length : -1;
+        }
+        const o = orphanToolCallClose(rest);
+        if (o.n > 0) return tagEnd + o.n;
+        if (o.partial || rest.trim() === '') return -1;
+        return tagEnd;
+    }
     const openMatch = TOOL_CALL_OPEN.exec(block);
     const bodyStart = openMatch ? openMatch[0].length : 0;
     let i = bodyStart;
@@ -344,6 +484,23 @@ function findBlockCloseEnd(kind: BlockKind, block: string): number {
     }
 }
 
+const WRAPPER_PARAM = new RegExp(
+    `(${tag(false, 'parameter')}\\s+name\\s*=\\s*(?:"[^"]*"|'[^']*')[^>＞]*${CLOSE}\\s*)${tag(false, 'parameter')}`
+);
+
+/**
+ * Drops a parameter that only wraps the others
+ * (<parameter name="arguments"><parameter name="command">…), which the lazy
+ * match would otherwise end at the first inner close.
+ */
+function unwrapDsmlParams(body: string): string {
+    for (;;) {
+        const m = WRAPPER_PARAM.exec(body);
+        if (!m) return body;
+        body = body.slice(0, m.index) + body.slice(m.index + m[1].length);
+    }
+}
+
 /** Every complete DSML invoke in block that names a known tool. */
 export function parseDsmlCalls(block: string, known: Known): DsmlCall[] {
     const calls: DsmlCall[] = [];
@@ -352,7 +509,7 @@ export function parseDsmlCalls(block: string, known: Known): DsmlCall[] {
         if (!name || (known && !known(name))) continue;
         let args: Record<string, unknown> = {};
         let sawProto = false;
-        for (const pm of m[3].matchAll(PARAM)) {
+        for (const pm of unwrapDsmlParams(m[3]).matchAll(PARAM)) {
             const pname = (pm[1] ?? pm[2] ?? '').trim();
             if (!pname) continue;
             if (isProtoKey(pname)) {
@@ -424,7 +581,23 @@ function extractJsonCallObject(entry: unknown, known: Known): DsmlCall | null {
     return { name, input: JSON.stringify(argsObj) };
 }
 
+/** Reads `<tool_call name="Bash" arguments={…}></tool_call>`. */
+function parseToolCallAttrBlock(block: string, known: Known): DsmlCall[] {
+    let { end: tagEnd } = toolCallAttrTagEnd(block);
+    if (tagEnd < 0) tagEnd = block.length;
+    const attrs = toolCallAttrs(block.slice(0, tagEnd));
+    const name = (attrs.get('name') ?? '').trim();
+    if (!name || (known && !known(name))) return [];
+    let raw = attrs.get('arguments') ?? attrs.get('parameters');
+    if (raw === undefined) raw = block.slice(tagEnd).replace(TOOL_CALL_CLOSE_END, '');
+    if (raw.trim() === '') return [{ name, input: '{}' }];
+    const parsed = parseJsonSafe(raw);
+    if (!parsed.ok || !parsed.value || typeof parsed.value !== 'object' || Array.isArray(parsed.value)) return [];
+    return [{ name, input: JSON.stringify(parsed.value) }];
+}
+
 function parseToolCallBlock(block: string, known: Known, allowJson: boolean): DsmlCall[] {
+    if (TOOL_CALL_ATTR_OPEN.test(block)) return parseToolCallAttrBlock(block, known);
     const inner = block.replace(TOOL_CALL_OPEN, '').replace(TOOL_CALL_CLOSE_END, '');
 
     // Qwen3-Coder XML format: <function=Name><parameter=k>v</parameter></function>
@@ -498,7 +671,7 @@ export function splitDsmlText(
         }
         const tail = rest.slice(start);
         const closeEnd = findBlockCloseEnd(kind, tail);
-        const end = closeEnd >= 0 ? closeEnd : tail.length;
+        let end = closeEnd >= 0 ? closeEnd : tail.length;
         const parsed = parseBlockCalls(kind, tail.slice(0, end), known, allowJson);
         if (parsed.length > 0) {
             if (!foundFirst) {
@@ -508,6 +681,11 @@ export function splitDsmlText(
                 after += rest.slice(0, start);
             }
             calls.push(...parsed);
+            for (;;) {
+                const o = orphanToolCallClose(tail.slice(end));
+                if (o.n === 0) break;
+                end += o.n;
+            }
         } else {
             const chunk = rest.slice(0, start + end);
             if (foundFirst) after += chunk;
@@ -578,8 +756,20 @@ export function dsmlTransform(
             if (rest) feed(ctl, id, st, rest, final);
             return;
         }
-        const buf = st.pending + s;
+        let buf = st.pending + s;
         st.pending = '';
+        while (st.calls.length > 0) {
+            const o = orphanToolCallClose(buf);
+            if (o.n > 0) {
+                buf = buf.slice(o.n);
+                continue;
+            }
+            if (o.partial && !final) {
+                st.pending = buf;
+                return;
+            }
+            break;
+        }
         const { start, kind, full } = scanAnyOpener(buf);
         if (start < 0) {
             // After a recovered block, hold whitespace-only tails back.
