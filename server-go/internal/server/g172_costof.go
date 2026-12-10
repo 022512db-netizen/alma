@@ -25,7 +25,10 @@ func (s *Server) personalCostGo(h *personal.NodeHost) {
 
 // costOfGo is the costOf lambda; ok false leaves it to Node.
 func (s *Server) costOfGo(ctx context.Context, model string, usage any) (float64, bool) {
-	if s.Caps == nil || !s.idleFor("USAGE") || strings.HasPrefix(model, "plugin:") {
+	if !s.usageInGo([]string{model}, nil) { // G210: with Node up too
+		return 0, false
+	}
+	if strings.HasPrefix(model, "plugin:") {
 		return 0, false
 	}
 	u, ok := costUsage(usage)

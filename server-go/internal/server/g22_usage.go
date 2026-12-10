@@ -19,14 +19,15 @@ import (
 // errUsageNode sends a lookup Go does not follow to Node.
 var errUsageNode = errors.New("usage pricing: Node's")
 
-// usagePricer is usage.Pricer: Go's answer while Node is idle, else the
+// usagePricer is usage.Pricer: Go's answer while Node is idle, or with
+// Node up when no plugin is named (G210, g210_usagewoken.go), else the
 // bridge (kill switch ALMA_NODE_GEN_LAZY_USAGE=1).
 func (s *Server) usagePricer(ctx context.Context, models, providerIDs []string) (bool, []any, []any, error) {
-	if s.idleFor("USAGE") && s.Caps != nil {
+	if s.usageInGo(models, providerIDs) {
 		ready, pricing, plugins, err := s.idleUsagePricing(ctx, models, providerIDs)
 		if err == nil {
 			if lazyTrace {
-				log.Printf("[usage-g22] prices in Go (Node idle): %d models, ready=%v", len(models), ready)
+				log.Printf("[usage-g22] prices in Go: %d models, ready=%v", len(models), ready)
 			}
 			return ready, pricing, plugins, nil
 		}

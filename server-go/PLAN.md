@@ -25289,3 +25289,18 @@ sends back. Now a launch whose sends Go took keeps them for the whole run
   needs Go's routes (no `ALMA_NODE_GEN_LAZY_SCHEDULEDSEND=1`).
 - Test: `g209_schedown_test.go` (owner, owned tick, routes with Node up,
   deferred write proxied to an in-test Node and the timer poked).
+
+## G210 — usage pricing stays in Go after Node wakes
+
+G22 (GET /api/usage/stats' usage-pricing) and G172 (a personal reply's
+cost) priced in Go only while Node was idle, because Node's plugin provider
+registry fills in once Node runs. A lookup naming no plugin (no model and
+no provider id starting with `plugin:`, ProviderRegistry.isPluginProvider)
+reads only what Go reads too: the models.dev list, the providers table, the
+user's overrides. `usageInGo` (`g210_usagewoken.go`) prices those in Go
+with Node up; one naming a plugin goes to Node while it runs (its registry
+gives the plugin's name and SDK type).
+
+- Kill switch `ALMA_NODE_USAGE_WOKEN=1` (Node prices once up);
+  `ALMA_NODE_GEN_LAZY_USAGE=1` keeps all of it in Node.
+- Test: `g210_usagewoken_test.go`.
