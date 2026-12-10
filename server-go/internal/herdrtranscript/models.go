@@ -37,6 +37,11 @@ type ModelConfig struct {
 	Aliases    [][2]string
 	Configured []string
 	Default    *string
+	// Start is what a session starts on, an alias as is when the user
+	// didn't point it elsewhere ("opus"); Effort the effort it starts with.
+	// The chat names them until the first reply does.
+	Start  *string
+	Effort *string
 }
 
 // JS is the config as res.json writes it.
@@ -52,10 +57,15 @@ func (c *ModelConfig) JS() *jsonx.Object {
 	o := jsonx.NewObject()
 	o.Set("aliases", a)
 	o.Set("configured", conf)
-	if c.Default == nil {
-		o.Set("default", nil)
-	} else {
-		o.Set("default", *c.Default)
+	for _, kv := range []struct {
+		k string
+		v *string
+	}{{"default", c.Default}, {"start", c.Start}, {"effort", c.Effort}} {
+		if kv.v == nil {
+			o.Set(kv.k, nil)
+		} else {
+			o.Set(kv.k, *kv.v)
+		}
 	}
 	return o
 }
@@ -74,19 +84,19 @@ func text(v any) (string, bool) {
 func IsModelAlias(name string) bool { return aliasNames[jsLower(trim(name))] }
 
 // ModelConfigOf is claudeModelConfig: the config from a Claude process's
-// environment, its settings layers (lowest first) and its `--model`; nil
-// when nothing is configured.
-func ModelConfigOf(processEnv map[string]string, layers []any, argvModel *string) (c *ModelConfig, err error) {
+// environment, its settings layers (lowest first), its `--model` and its
+// `--effort`; nil when nothing is configured.
+func ModelConfigOf(processEnv map[string]string, layers []any, argvModel, argvEffort *string) (c *ModelConfig, err error) {
 	defer guard(&err)
-	return modelConfig(processEnv, layers, argvModel), nil
+	return modelConfig(processEnv, layers, argvModel, argvEffort), nil
 }
 
-func modelConfig(processEnv map[string]string, layers []any, argvModel *string) *ModelConfig {
+func modelConfig(processEnv map[string]string, layers []any, argvModel, argvEffort *string) *ModelConfig {
 	env := map[string]string{}
 	for k, v := range processEnv {
 		env[k] = v
 	}
-	var settingsModel *string
+	var settingsModel, settingsEffort *string
 	var available []string
 	for _, layer := range layers {
 		lo, ok := jsonx.AsObject(layer)
@@ -102,6 +112,9 @@ func modelConfig(processEnv map[string]string, layers []any, argvModel *string) 
 		}
 		if m, ok := text(lo.Val("model")); ok {
 			settingsModel = &m
+		}
+		if e, ok := text(lo.Val("effortLevel")); ok {
+			settingsEffort = &e
 		}
 		if arr, ok := lo.Val("availableModels").([]any); ok {
 			available = []string{}
@@ -176,7 +189,30 @@ func modelConfig(processEnv map[string]string, layers []any, argvModel *string) 
 		d := resolve(*startOn)
 		c.Default = &d
 	}
-	if len(c.Aliases) == 0 && len(c.Configured) == 0 && c.Default == nil {
+	// "default" is the account's own model, which nothing here names.
+	if startOn != nil && jsLower(*startOn) != "default" {
+		st := resolve(*startOn)
+		c.Start = &st
+	}
+	level := func(v *string) *string {
+		if v == nil {
+			return nil
+		}
+		t, ok := text(*v)
+		if !ok || jsLower(t) == "unset" {
+			return nil
+		}
+		t = jsLower(t)
+		return &t
+	}
+	c.Effort = level(argvEffort)
+	if c.Effort == nil {
+		c.Effort = level(envText("CLAUDE_CODE_EFFORT_LEVEL"))
+	}
+	if c.Effort == nil {
+		c.Effort = level(settingsEffort)
+	}
+	if len(c.Aliases) == 0 && len(c.Configured) == 0 && c.Default == nil && c.Start == nil && c.Effort == nil {
 		return nil
 	}
 	return c
@@ -240,11 +276,12 @@ func ConfigDirOfTranscript(file string) string {
 	return filepath.Dir(projects)
 }
 
-// Process is ClaudeProcess: the model variables of a Claude's environment,
-// in the order first set, and its `--model`.
+// Process is ClaudeProcess: the model and effort variables of a Claude's
+// environment, in the order first set, its `--model` and its `--effort`.
 type Process struct {
-	Env   [][2]string
-	Model *string
+	Env    [][2]string
+	Model  *string
+	Effort *string
 }
 
 func (p *Process) set(k, v string) {
@@ -280,15 +317,19 @@ func (p *Process) JS() *jsonx.Object {
 	} else {
 		o.Set("model", *p.Model)
 	}
+	if p.Effort != nil {
+		o.Set("effort", *p.Effort)
+	}
 	return o
 }
 
-const modelVar = `ANTHROPIC_(?:MODEL|SMALL_FAST_MODEL|CUSTOM_MODEL_OPTION|DEFAULT_[A-Z]+_MODEL)`
+const modelVar = `(?:ANTHROPIC_(?:MODEL|SMALL_FAST_MODEL|CUSTOM_MODEL_OPTION|DEFAULT_[A-Z]+_MODEL)|CLAUDE_CODE_EFFORT_LEVEL)`
 
 var (
 	reEnv       = re(`(?:^|\s)(` + modelVar + `)=(\S*)`)
 	reModelVar  = regexp.MustCompile(`^` + modelVar + `$`)
 	reArgvModel = re(`(?:^|\s)--model(?:=|\s+)(\S+)`)
+	reArgvEffort = re(`(?:^|\s)--effort(?:=|\s+)(\S+)`)
 	reEnvStart  = re(`\s[A-Za-z_][A-Za-z0-9_]*=`)
 )
 
@@ -305,6 +346,9 @@ func ParseProcessLine(line string) *Process {
 	}
 	if m := reArgvModel.FindStringSubmatch(argv); m != nil {
 		p.Model = &m[1]
+	}
+	if m := reArgvEffort.FindStringSubmatch(argv); m != nil && m[1] != "" {
+		p.Effort = &m[1]
 	}
 	return p
 }
@@ -328,6 +372,15 @@ func ParseProcFiles(environ, cmdline string) *Process {
 				p.Model = &m
 			} else {
 				p.Model = nil
+			}
+		} else if a == "--effort" && i+1 < len(argv) && argv[i+1] != "" {
+			e := argv[i+1]
+			p.Effort = &e
+		} else if strings.HasPrefix(a, "--effort=") {
+			if e := a[9:]; e != "" {
+				p.Effort = &e
+			} else {
+				p.Effort = nil
 			}
 		}
 	}
@@ -416,11 +469,11 @@ func (r *ModelReader) Get(transcriptPath, sessionID string, cwd *string) (c *Mod
 		} else if cwd != nil {
 			project = *cwd
 		}
-		var argv *string
+		var argv, argvEffort *string
 		if proc != nil {
-			argv = proc.Model
+			argv, argvEffort = proc.Model, proc.Effort
 		}
-		config = modelConfig(proc.envMap(), SettingsLayers(configDir, project, r.Managed), argv)
+		config = modelConfig(proc.envMap(), SettingsLayers(configDir, project, r.Managed), argv, argvEffort)
 	}
 	r.mu.Lock()
 	if _, ok := r.bySession[sessionID]; !ok {

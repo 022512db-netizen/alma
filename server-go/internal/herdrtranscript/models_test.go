@@ -40,14 +40,14 @@ func TestModelReaderLiveSession(t *testing.T) {
 	_, project, transcript := modelFixture(t)
 	now := time.Unix(1_000_000, 0)
 	reads := 0
-	model := "opus"
+	model, effort := "opus", "Max"
 	r := &ModelReader{
 		ReadProc: func(pid int) *Process {
 			reads++
 			if pid != 4242 {
 				t.Errorf("read pid %d", pid)
 			}
-			return &Process{Env: [][2]string{{"ANTHROPIC_SMALL_FAST_MODEL", "glm-4.5-air"}}, Model: &model}
+			return &Process{Env: [][2]string{{"ANTHROPIC_SMALL_FAST_MODEL", "glm-4.5-air"}}, Model: &model, Effort: &effort}
 		},
 		Alive: func(pid int) bool { return pid == 4242 },
 		Now:   func() time.Time { return now },
@@ -56,7 +56,7 @@ func TestModelReaderLiveSession(t *testing.T) {
 	if err != nil || got == nil {
 		t.Fatalf("Get: %v %v", got, err)
 	}
-	want := `{"aliases":{"opus":"glm-4.6"},"configured":["kimi-k2","glm-4.5-air"],"default":"glm-4.6"}`
+	want := `{"aliases":{"opus":"glm-4.6"},"configured":["kimi-k2","glm-4.5-air"],"default":"glm-4.6","start":"glm-4.6","effort":"max"}`
 	if s := jsonx.MarshalString(got.JS()); s != want {
 		t.Fatalf("got %s\nwant %s", s, want)
 	}
@@ -91,7 +91,7 @@ func TestModelReaderNoProcess(t *testing.T) {
 		t.Fatalf("Get: %v %v", got, err)
 	}
 	// No project folder known: the user's settings only.
-	if s := jsonx.MarshalString(got.JS()); s != `{"aliases":{"opus":"glm-4.6"},"configured":[],"default":null}` {
+	if s := jsonx.MarshalString(got.JS()); s != `{"aliases":{"opus":"glm-4.6"},"configured":[],"default":null,"start":null,"effort":null}` {
 		t.Fatalf("got %s", s)
 	}
 	// A file outside <config>/projects has no config.

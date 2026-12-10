@@ -93,6 +93,10 @@ type AgentSettings struct {
 	Aliases      map[string]string
 	Configured   []string
 	DefaultModel string
+	// What it starts on and with, an alias as is ("opus"): what the chat
+	// names until a reply or /model, /effort says.
+	StartModel  string
+	StartEffort string
 }
 
 var chatKinds = map[string]bool{"user": true, "assistant": true, "thinking": true, "tool": true, "notice": true, "recap": true, "teammate": true}
@@ -225,6 +229,10 @@ func ParseAgentSettings(v any) *AgentSettings {
 		}
 		out.DefaultModel, _ = chatJstr(m["default"])
 		out.DefaultModel = strings.TrimSpace(out.DefaultModel)
+		out.StartModel, _ = chatJstr(m["start"])
+		out.StartModel = strings.TrimSpace(out.StartModel)
+		out.StartEffort, _ = chatJstr(m["effort"])
+		out.StartEffort = strings.ToLower(strings.TrimSpace(out.StartEffort))
 	}
 	return out
 }
@@ -253,6 +261,16 @@ var reClaudeModel = regexp.MustCompile(`(?i)^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))
 func ModelDisplayName(model string) string {
 	m := reClaudeModel.FindStringSubmatch(strings.TrimSpace(model))
 	if m == nil {
+		// An alias a session starts on ("opus[1m]") reads as the menu has it.
+		base, oneM := strings.CutSuffix(strings.ToLower(strings.TrimSpace(model)), "[1m]")
+		for _, a := range ClaudeModelAliases {
+			if base == a.Alias {
+				if oneM {
+					return a.Name + " (1M)"
+				}
+				return a.Name
+			}
+		}
 		return strings.TrimSpace(model)
 	}
 	v := m[2]

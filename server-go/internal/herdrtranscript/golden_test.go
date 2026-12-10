@@ -280,14 +280,14 @@ func runCase(dir string, images *ImageStore, c any) (any, error) {
 		return o, nil
 	case "models":
 		layers := SettingsLayers(relPath(dir, get(c, "config")), relPath(dir, get(c, "project")), relPath(dir, get(c, "managed")))
-		m, err := ModelConfigOf(envOf(get(c, "env")), layers, strPtr(get(c, "argv")))
+		m, err := ModelConfigOf(envOf(get(c, "env")), layers, strPtr(get(c, "argv")), strPtr(get(c, "effort")))
 		if err != nil || m == nil {
 			return nil, err
 		}
 		return m.JS(), nil
 	case "modelsInline":
 		layers, _ := get(c, "layers").([]any)
-		m, err := ModelConfigOf(envOf(get(c, "env")), layers, strPtr(get(c, "argv")))
+		m, err := ModelConfigOf(envOf(get(c, "env")), layers, strPtr(get(c, "argv")), strPtr(get(c, "effort")))
 		if err != nil || m == nil {
 			return nil, err
 		}

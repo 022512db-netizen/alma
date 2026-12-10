@@ -7,7 +7,25 @@ import { ClaudeModelConfigReader, claudeModelConfig, claudeSettingsLayers, confi
 describe('Claude Code model config for the picker (Discord: caleas_)', () => {
     it('is null for a session on Claude’s own models, so the phone shows what it always has', () => {
         expect(claudeModelConfig({}, [])).toBeNull();
-        expect(claudeModelConfig({ ANTHROPIC_MODEL: 'opus' }, [{ model: 'sonnet' }])).toBeNull();
+        expect(claudeModelConfig({}, [{ model: 'default', effortLevel: 'unset' }])).toBeNull();
+    });
+
+    it('names the model and effort a session starts on, for before its first reply says', () => {
+        // An alias nobody pointed anywhere is still what the chat names until then.
+        expect(claudeModelConfig({ ANTHROPIC_MODEL: 'opus' }, [{ model: 'sonnet' }])).toEqual({
+            aliases: {},
+            configured: [],
+            default: null,
+            start: 'opus',
+            effort: null,
+        });
+        expect(claudeModelConfig({ ANTHROPIC_DEFAULT_OPUS_MODEL: 'glm-4.6' }, [{ model: 'opus' }])?.start).toBe('glm-4.6');
+        // --effort, then CLAUDE_CODE_EFFORT_LEVEL, then settings effortLevel, the later file winning.
+        const layers = [{ effortLevel: 'medium' }, { effortLevel: 'High' }];
+        expect(claudeModelConfig({}, layers)?.effort).toBe('high');
+        expect(claudeModelConfig({ CLAUDE_CODE_EFFORT_LEVEL: 'max' }, layers)?.effort).toBe('max');
+        expect(claudeModelConfig({ CLAUDE_CODE_EFFORT_LEVEL: 'unset' }, layers)?.effort).toBe('high');
+        expect(claudeModelConfig({ CLAUDE_CODE_EFFORT_LEVEL: 'max' }, layers, null, 'low')?.effort).toBe('low');
     });
 
     it('names what each alias runs, from the environment', () => {
@@ -15,7 +33,7 @@ describe('Claude Code model config for the picker (Discord: caleas_)', () => {
             { ANTHROPIC_DEFAULT_SONNET_MODEL: 'glm-4.6', ANTHROPIC_DEFAULT_HAIKU_MODEL: 'glm-4.5-air', ANTHROPIC_DEFAULT_FABLE_MODEL: '' },
             []
         );
-        expect(c).toEqual({ aliases: { sonnet: 'glm-4.6', haiku: 'glm-4.5-air' }, configured: [], default: null });
+        expect(c).toEqual({ aliases: { sonnet: 'glm-4.6', haiku: 'glm-4.5-air' }, configured: [], default: null, start: null, effort: null });
     });
 
     it('lays the settings files’ env over the process’s, the later file winning', () => {
@@ -50,6 +68,11 @@ describe('Claude Code model config for the picker (Discord: caleas_)', () => {
         const line =
             'claude --model kimi-k2 TERM=xterm-256color ANTHROPIC_BASE_URL=http://127.0.0.1:18765 ANTHROPIC_AUTH_TOKEN=dummy ANTHROPIC_DEFAULT_HAIKU_MODEL=glm-4.5-air HOME=/Users/a';
         expect(parseProcessLine(line)).toEqual({ env: { ANTHROPIC_DEFAULT_HAIKU_MODEL: 'glm-4.5-air' }, model: 'kimi-k2' });
+        expect(parseProcessLine('claude --effort xhigh CLAUDE_CODE_EFFORT_LEVEL=max HOME=/h')).toEqual({
+            env: { CLAUDE_CODE_EFFORT_LEVEL: 'max' },
+            model: null,
+            effort: 'xhigh',
+        });
         // A --model in the environment is not the command's.
         expect(parseProcessLine('claude FOO=--model x').model).toBeNull();
     });
@@ -59,6 +82,7 @@ describe('Claude Code model config for the picker (Discord: caleas_)', () => {
             env: { ANTHROPIC_MODEL: 'kimi-k2' },
             model: 'glm-4.6',
         });
+        expect(parseProcFiles('CLAUDE_CODE_EFFORT_LEVEL=low\0', 'claude\0--effort\0max\0')).toEqual({ env: { CLAUDE_CODE_EFFORT_LEVEL: 'low' }, model: null, effort: 'max' });
     });
 
     it('finds the config folder from a transcript path', () => {

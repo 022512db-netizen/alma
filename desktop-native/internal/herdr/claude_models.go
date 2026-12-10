@@ -24,7 +24,19 @@ func (s *AgentSettings) CurrentModel() string {
 	if s.Model != "" {
 		return s.Model
 	}
-	return s.DefaultModel
+	if s.DefaultModel != "" {
+		return s.DefaultModel
+	}
+	return s.StartModel
+}
+
+// CurrentEffort is the effort in use: the transcript's, or what the session
+// was started with.
+func (s *AgentSettings) CurrentEffort() string {
+	if s.Effort != "" {
+		return s.Effort
+	}
+	return s.StartEffort
 }
 
 // ModelChoices are the four aliases, each named with the model the user

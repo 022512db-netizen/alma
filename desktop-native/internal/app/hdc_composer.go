@@ -1130,8 +1130,9 @@ func (a *App) hdcClaudeModelMenu(ps *hdcPaneSt, d *hdcDraft, st *herdr.AgentSett
 		}
 		m.Separator()
 		m.Item(i18n.T("herdr.info.effortSection", "Thinking effort")).Disabled(true)
+		effort := st.CurrentEffort()
 		for _, lv := range herdr.ClaudeEfforts {
-			if m.Item(i18n.T("herdr.info.effort."+lv, hdcEfforts[lv])).Radio(st.Effort == lv).Chosen() && st.Effort != lv {
+			if m.Item(i18n.T("herdr.info.effort."+lv, hdcEfforts[lv])).Radio(effort == lv).Chosen() && effort != lv {
 				send("/effort " + lv)
 			}
 		}

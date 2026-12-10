@@ -116,7 +116,7 @@ function run(dir: string, images: HerdrImageStore, c: Case): unknown {
                 (c.argv as string | undefined) ?? null
             );
         case 'modelsInline':
-            return claudeModelConfig(c.env as Record<string, string>, c.layers as never, (c.argv as string | null) ?? null);
+            return claudeModelConfig(c.env as Record<string, string>, c.layers as never, (c.argv as string | null) ?? null, (c.effort as string | undefined) ?? null);
         case 'procline':
             return parseProcessLine(c.line as string);
         case 'procfiles':

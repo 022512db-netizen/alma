@@ -44,4 +44,16 @@ func TestHdcComposerInfoBeforeFirstMessage(t *testing.T) {
 	if tt := render(&herdr.AgentSettings{Model: "gpt-5.5", Effort: "high"}, onModel); !tt.HasText("gpt-5.5") || tt.HasText("Model") {
 		t.Fatalf("the transcript's model is not the label: %q", tt.Texts())
 	}
+	// A Claude that hasn't replied yet: the chip names what it was started
+	// with (settings model "opus", effortLevel "high"), not "Model".
+	started := herdr.ParseAgentSettings(map[string]any{"model": nil, "effort": nil,
+		"models": map[string]any{"aliases": map[string]any{}, "configured": []any{}, "default": nil, "start": "opus", "effort": "High"}})
+	if tt := render(started, onModel); !tt.HasText("Opus") || tt.HasText("Model") || !tt.HasText("high effort") {
+		t.Fatalf("the start model and effort are not the label: %q", tt.Texts())
+	}
+	// A reply's model and /effort win over what it started with.
+	started.Model, started.Effort = "claude-sonnet-5-5", "low"
+	if tt := render(started, onModel); !tt.HasText("Sonnet 5.5") || !tt.HasText("low effort") || tt.HasText("high effort") {
+		t.Fatalf("the transcript lost to the start settings: %q", tt.Texts())
+	}
 }

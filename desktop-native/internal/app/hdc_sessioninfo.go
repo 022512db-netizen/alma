@@ -61,17 +61,20 @@ func hdcComposerInfo(c *ui.Context, p *theme.Palette, st *herdr.AgentSettings, o
 	if st == nil {
 		st = &herdr.AgentSettings{}
 	}
-	if st.Model != "" || onModel != nil {
-		name := herdr.ModelDisplayName(st.Model)
+	// Before the first reply, what the session was started with (its
+	// --model, ANTHROPIC_MODEL, settings model and effortLevel).
+	model, effort := st.CurrentModel(), st.CurrentEffort()
+	if model != "" || onModel != nil {
+		name := herdr.ModelDisplayName(model)
 		level := ""
-		if st.Effort != "" {
-			level = st.Effort
-			if en, ok := hdcEfforts[st.Effort]; ok {
-				level = i18n.T("herdr.info.effort."+st.Effort, en)
+		if effort != "" {
+			level = effort
+			if en, ok := hdcEfforts[effort]; ok {
+				level = i18n.T("herdr.info.effort."+effort, en)
 			}
 		}
-		title := i18n.T("herdr.info.model", "Model: {{model}}", "model", st.Model)
-		if st.Model == "" {
+		title := i18n.T("herdr.info.model", "Model: {{model}}", "model", model)
+		if model == "" {
 			name = i18n.T("herdr.info.modelSection", "Model")
 			title, level = "", ""
 		}

@@ -9,6 +9,7 @@
 //   ANTHROPIC_CUSTOM_MODEL_OPTION                       an extra picker entry
 //   ANTHROPIC_SMALL_FAST_MODEL                          its background model
 //   settings `availableModels`                          the models it allows
+//   `--effort`, CLAUDE_CODE_EFFORT_LEVEL, settings `effortLevel`  its effort
 //
 // They come from the Claude process's environment and from the `env` of its
 // settings files, which Claude Code lays over that environment: user
@@ -33,6 +34,14 @@ export interface ClaudeModelConfig {
     configured: string[];
     /** What a session starts on (`--model`, ANTHROPIC_MODEL, settings `model`), an alias as the model it maps to. */
     default: string | null;
+    /**
+     * What a session starts on, an alias as is when the user didn't point it
+     * elsewhere ("opus"): what the chat names until the first reply does. An
+     * older Mac sends none.
+     */
+    start?: string | null;
+    /** The effort it starts with (`--effort`, CLAUDE_CODE_EFFORT_LEVEL, settings `effortLevel`), until a reply or /effort says. */
+    effort?: string | null;
 }
 
 type Json = Record<string, unknown>;
@@ -48,15 +57,22 @@ export function isModelAlias(name: string): boolean {
  * first) and its `--model`; null when nothing is configured, so a session on
  * Claude's own models sends what it always has.
  */
-export function claudeModelConfig(processEnv: Record<string, string | undefined>, layers: Json[], argvModel: string | null = null): ClaudeModelConfig | null {
+export function claudeModelConfig(
+    processEnv: Record<string, string | undefined>,
+    layers: Json[],
+    argvModel: string | null = null,
+    argvEffort: string | null = null
+): ClaudeModelConfig | null {
     const env: Record<string, string | undefined> = { ...processEnv };
     let settingsModel: string | null = null;
+    let settingsEffort: string | null = null;
     let available: string[] | null = null;
     for (const layer of layers) {
         if (!layer || typeof layer !== 'object') continue;
         const e = layer.env;
         if (e && typeof e === 'object') for (const [k, v] of Object.entries(e as Json)) if (typeof v === 'string') env[k] = v;
         settingsModel = text(layer.model) ?? settingsModel;
+        settingsEffort = text(layer.effortLevel) ?? settingsEffort;
         if (Array.isArray(layer.availableModels)) available = layer.availableModels.map(text).filter((m): m is string => !!m);
     }
     const aliases: Partial<Record<ModelAlias, string>> = {};
@@ -88,8 +104,12 @@ export function claudeModelConfig(processEnv: Record<string, string | undefined>
         configured.push(m);
     }
     const defaultModel = startOn && !(isModelAlias(startOn) && resolve(startOn) === startOn) ? resolve(startOn) : null;
-    if (Object.keys(aliases).length === 0 && configured.length === 0 && !defaultModel) return null;
-    return { aliases, configured, default: defaultModel };
+    // "default" is the account's own model, which nothing here names.
+    const start = startOn && startOn.toLowerCase() !== 'default' ? resolve(startOn) : null;
+    const level = (v: string | null): string | null => (v && v.toLowerCase() !== 'unset' ? v.toLowerCase() : null);
+    const effort = level(text(argvEffort)) ?? level(text(env.CLAUDE_CODE_EFFORT_LEVEL)) ?? level(settingsEffort);
+    if (Object.keys(aliases).length === 0 && configured.length === 0 && !defaultModel && !start && !effort) return null;
+    return { aliases, configured, default: defaultModel, start, effort };
 }
 
 function readJson(file: string): Json | null {
@@ -125,13 +145,16 @@ export function configDirOfTranscript(file: string): string | null {
 export interface ClaudeProcess {
     env: Record<string, string>;
     model: string | null;
+    /** Its `--effort`. */
+    effort?: string | null;
 }
 
-/** Only the variables that name models: a key or token in the same environment is never kept. */
-const MODEL_VAR = String.raw`ANTHROPIC_(?:MODEL|SMALL_FAST_MODEL|CUSTOM_MODEL_OPTION|DEFAULT_[A-Z]+_MODEL)`;
+/** Only the variables that name models or the effort: a key or token in the same environment is never kept. */
+const MODEL_VAR = String.raw`(?:ANTHROPIC_(?:MODEL|SMALL_FAST_MODEL|CUSTOM_MODEL_OPTION|DEFAULT_[A-Z]+_MODEL)|CLAUDE_CODE_EFFORT_LEVEL)`;
 const RE_ENV = new RegExp(String.raw`(?:^|\s)(${MODEL_VAR})=(\S*)`, 'g');
 const RE_MODEL_VAR = new RegExp(`^${MODEL_VAR}$`);
 const RE_ARGV_MODEL = /(?:^|\s)--model(?:=|\s+)(\S+)/;
+const RE_ARGV_EFFORT = /(?:^|\s)--effort(?:=|\s+)(\S+)/;
 
 /** macOS `ps -E` prints the command line, then the environment, space-joined: model IDs hold no spaces. */
 export function parseProcessLine(line: string): ClaudeProcess {
@@ -139,7 +162,10 @@ export function parseProcessLine(line: string): ClaudeProcess {
     const first = line.search(/\s[A-Za-z_][A-Za-z0-9_]*=/);
     for (const m of line.matchAll(RE_ENV)) env[m[1]] = m[2];
     const argv = first < 0 ? line : line.slice(0, first);
-    return { env, model: RE_ARGV_MODEL.exec(argv)?.[1] ?? null };
+    const out: ClaudeProcess = { env, model: RE_ARGV_MODEL.exec(argv)?.[1] ?? null };
+    const effort = RE_ARGV_EFFORT.exec(argv)?.[1];
+    if (effort) out.effort = effort;
+    return out;
 }
 
 /** Linux's `/proc/<pid>/environ` and `cmdline`, NUL-separated. */
@@ -151,11 +177,14 @@ export function parseProcFiles(environ: string, cmdline: string): ClaudeProcess 
     }
     const argv = cmdline.split('\0');
     let model: string | null = null;
+    let effort: string | null = null;
     for (let i = 0; i < argv.length; i++) {
         if (argv[i] === '--model' && argv[i + 1]) model = argv[i + 1];
         else if (argv[i].startsWith('--model=')) model = argv[i].slice(8) || null;
+        else if (argv[i] === '--effort' && argv[i + 1]) effort = argv[i + 1];
+        else if (argv[i].startsWith('--effort=')) effort = argv[i].slice(9) || null;
     }
-    return { env, model };
+    return effort ? { env, model, effort } : { env, model };
 }
 
 async function readProcess(pid: number): Promise<ClaudeProcess | null> {
@@ -215,7 +244,7 @@ export class ClaudeModelConfigReader {
                 }
                 proc = await p;
             }
-            config = claudeModelConfig(proc?.env ?? {}, claudeSettingsLayers(configDir, live?.cwd ?? cwd), proc?.model ?? null);
+            config = claudeModelConfig(proc?.env ?? {}, claudeSettingsLayers(configDir, live?.cwd ?? cwd), proc?.model ?? null, proc?.effort ?? null);
         }
         this.bySession.set(sessionId, { at: now, config });
         if (this.bySession.size > 64) this.bySession.delete(this.bySession.keys().next().value as string);

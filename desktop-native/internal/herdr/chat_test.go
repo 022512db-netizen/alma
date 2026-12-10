@@ -114,6 +114,8 @@ func TestModels(t *testing.T) {
 	eq(ModelDisplayName("claude-opus-4-20250514"), "Opus 4")
 	eq(ModelDisplayName("claude-sonnet-5-5[1m]"), "Sonnet 5.5 (1M)")
 	eq(ModelDisplayName("gpt-6-astra"), "gpt-6-astra")
+	eq(ModelDisplayName("opus"), "Opus")
+	eq(ModelDisplayName("Sonnet[1m]"), "Sonnet (1M)")
 	cut := TruncateMiddle("~/workspace/projects/some/deeply/nested/folder/alma", 24)
 	eq(len([]rune(cut)), 24)
 	eq(strings.HasSuffix(cut, "folder/alma") && strings.HasPrefix(cut, "~/work"), true)

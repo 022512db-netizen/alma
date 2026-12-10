@@ -524,6 +524,47 @@
    "argv": null
   },
   {
+   "name": "models/effort",
+   "op": "modelsInline",
+   "env": {
+    "CLAUDE_CODE_EFFORT_LEVEL": " Max "
+   },
+   "layers": [
+    {
+     "effortLevel": "low",
+     "model": "opus"
+    },
+    {
+     "effortLevel": "high"
+    }
+   ],
+   "argv": null
+  },
+  {
+   "name": "models/effort-argv",
+   "op": "modelsInline",
+   "env": {
+    "CLAUDE_CODE_EFFORT_LEVEL": "max"
+   },
+   "layers": [],
+   "argv": null,
+   "effort": "XHigh"
+  },
+  {
+   "name": "models/effort-unset",
+   "op": "modelsInline",
+   "env": {
+    "CLAUDE_CODE_EFFORT_LEVEL": "unset"
+   },
+   "layers": [
+    {
+     "effortLevel": "medium",
+     "model": "default"
+    }
+   ],
+   "argv": null
+  },
+  {
    "name": "procline/0",
    "op": "procline",
    "line": "/usr/local/bin/claude --model opus ANTHROPIC_MODEL=glm-4.6 PATH=/bin ANTHROPIC_API_KEY=sk HOME=/u"
@@ -554,6 +595,11 @@
    "line": "ANTHROPIC_MODEL=a claude"
   },
   {
+   "name": "procline/6",
+   "op": "procline",
+   "line": "claude --effort=high --model haiku CLAUDE_CODE_EFFORT_LEVEL=low ANTHROPIC_API_KEY=k"
+  },
+  {
    "name": "procfiles/0",
    "op": "procfiles",
    "environ": "PATH=/bin\u0000ANTHROPIC_MODEL=glm\u0000ANTHROPIC_API_KEY=k\u0000=x\u0000ANTHROPIC_DEFAULT_SONNET_MODEL=a=b\u0000",
@@ -564,6 +610,12 @@
    "op": "procfiles",
    "environ": "",
    "cmdline": "claude\u0000--model\u0000\u0000--model=haiku"
+  },
+  {
+   "name": "procfiles/2",
+   "op": "procfiles",
+   "environ": "CLAUDE_CODE_EFFORT_LEVEL=max\u0000",
+   "cmdline": "claude\u0000--effort\u0000low\u0000--effort=\u0000"
   },
   {
    "name": "configdir/0",
