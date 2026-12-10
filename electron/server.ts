@@ -4821,6 +4821,8 @@ export class APIServer {
         return true;
     }
     private heartbeatService: HeartbeatService | null = null;
+    /** server-go G211: Go held the heartbeat and handed it to this Node (op adopt). */
+    private heartbeatAdopted = false;
     private cronService: CronService | null = null;
     /** go-bridge(cron): the run observer the Go scheduler reports to (set when it started). */
     private goCronObserver: CronRunObserver | null = null;
@@ -20207,6 +20209,31 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 return res.json({});
             }
             if (op === 'status') return res.json({ lastHeartbeat: this.heartbeatService?.getLastHeartbeatTime() || null });
+            // G211: Go holds the heartbeat. adopt = a tick Go cannot run, so this
+            // (wired) service starts and the timer's ticks are sent here from now on.
+            if (op === 'adopt') {
+                this.heartbeatAdopted = true;
+                if (!this.heartbeatService) this.heartbeatService = new HeartbeatService(this.port, { externalTimer: true });
+                this.heartbeatService.restart();
+                return res.json({});
+            }
+            // The Telegram part of Go's group patrol (the bot is this Node's).
+            if (op === 'groups') {
+                void (async () => {
+                    try {
+                        const groups = ((await this.messageBridge?.getGroupChatStatus()) ?? []).map(g => ({ ...g, platform: 'telegram' as const }));
+                        res.json({ result: groups });
+                    } catch (err) {
+                        res.json({ error: err instanceof Error ? err.message : String(err) });
+                    }
+                })();
+                return;
+            }
+            if (op === 'clear-skipped') {
+                const chatId = asRecord(req.body).chatId;
+                if (typeof chatId === 'number') this.messageBridge?.clearGroupSkipped(chatId);
+                return res.json({});
+            }
             res.json({ error: `unknown op ${String(op)}` });
         });
         // The Go server wrote the settings row: PUT (previous → current) or reset.
@@ -35793,7 +35820,9 @@ ${memoryList}`;
         this.heartbeatService = null;
         this.cronService?.stop();
         this.cronService = null;
-        if (GO_HEARTBEAT_URL) void goBridgePost(GO_HEARTBEAT_URL, '/__alma_go/heartbeat-node', { op: 'stop' }).catch(() => {});
+        if (GO_HEARTBEAT_URL && (process.env.ALMA_GO_HEARTBEAT !== '1' || this.heartbeatAdopted)) {
+            void goBridgePost(GO_HEARTBEAT_URL, '/__alma_go/heartbeat-node', { op: 'stop' }).catch(() => {});
+        }
         if (GO_CRON_URL) void goBridgePost(GO_CRON_URL, '/__alma_go/cron-node', { op: 'stop' }).catch(() => {});
         this.activityRecorderService?.stop();
         this.activityRecorderService = null;
@@ -42479,6 +42508,12 @@ ${result.logs}
                 }
             });
 
+            // server-go G211: the Go server holds the heartbeat (its timer and ticks);
+            // this service starts only if Go hands it over (op adopt).
+            if (process.env.ALMA_GO_HEARTBEAT === '1') {
+                console.log('[HeartbeatService] the Go server holds the heartbeat (ALMA_GO_HEARTBEAT)');
+                return;
+            }
             this.heartbeatService.start();
             if (GO_HEARTBEAT_URL) {
                 void goBridgePost(GO_HEARTBEAT_URL, '/__alma_go/heartbeat-node', { op: 'start' }).catch(err =>

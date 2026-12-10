@@ -49,6 +49,13 @@ type Service struct {
 	// Go (G36) runs the ticks of SelfStart's timer itself; nil: they wake
 	// Node.
 	Go *GoTick
+	// Owned (G211) reports that Go holds the heartbeat for the whole run,
+	// Node up or not: its ticks are Go's and Node's HeartbeatService does
+	// not start. nil: never.
+	Owned func() bool
+	// Release (G211) hands a held heartbeat to Node (a tick Go cannot run);
+	// false: it was not Go's.
+	Release func() bool
 
 	mu      sync.Mutex
 	started bool
@@ -135,7 +142,7 @@ func (s *Service) storedConfig() *jsonx.Object {
 // idleConfig is the config a Node started now would load: nil when Node
 // is not idle.
 func (s *Service) idleConfig() *jsonx.Object {
-	if s.Idle == nil || !s.Idle() {
+	if !s.owned() && (s.Idle == nil || !s.Idle()) {
 		return nil
 	}
 	if c := s.storedConfig(); c != nil {
@@ -223,7 +230,7 @@ func (s *Service) tick() {
 	s.waking = self
 	s.mu.Unlock()
 	if self {
-		if s.goTick() { // G36
+		if s.goTick() || (s.owned() && !s.adopt()) { // G36, G211
 			s.mu.Lock()
 			s.waking = false
 			s.mu.Unlock()
@@ -361,6 +368,11 @@ func (s *Service) putConfig(w http.ResponseWriter, r *http.Request, body []byte,
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.owned() { // G211
+		s.putOwned(b)
+		httpx.JSON(w, r, http.StatusOK, s.config.Clone())
+		return nil
+	}
 	if !s.started {
 		s.started = true
 		s.config = defaultConfig()

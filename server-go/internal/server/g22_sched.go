@@ -47,6 +47,7 @@ func (s *Server) selfStartSchedulers(ctx context.Context, db *sql.DB) {
 	if !s.heartbeatSelfStarts() {
 		return
 	}
+	s.hbTake() // G211: g211_heartown.go
 	if st, err := s.Settings.Stored(ctx); err == nil && heartbeat.EnabledIn(st) {
 		s.Heartbeat.SelfStart()
 	}

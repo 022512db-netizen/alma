@@ -431,7 +431,7 @@ func (s *Server) lazyRouteStarted(group string) func() bool {
 			return s.Cron.Started
 		}
 	case heartbeat.Group:
-		if s.Heartbeat != nil {
+		if s.Heartbeat != nil && !s.hbOwned() { // G211: a held heartbeat waits for nothing
 			return s.Heartbeat.Started
 		}
 	case personal.Group:

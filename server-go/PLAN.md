@@ -25304,3 +25304,27 @@ gives the plugin's name and SDK type).
 - Kill switch `ALMA_NODE_USAGE_WOKEN=1` (Node prices once up);
   `ALMA_NODE_GEN_LAZY_USAGE=1` keeps all of it in Node.
 - Test: `g210_usagewoken_test.go`.
+
+## G211 — the heartbeat stays in Go after Node wakes
+
+G22/G36 ran Go's heartbeat timer and its ticks only while Node was idle;
+Node's `initializeHeartbeatService` then sent op start and every tick went
+to Node's `runTick`. Now the first to decide owns the heartbeat
+(`g211_heartown.go`, as G208/G209): an idle launch takes it
+(`selfStartSchedulers` → `hbTake`), a Node started first keeps it
+(`nodeMoreEnv` → `hbGoNodeEnv`).
+
+- Node told `ALMA_GO_HEARTBEAT=1` wires its HeartbeatService but does not
+  start it, and sends Go no op start or stop.
+- A held heartbeat (`heartbeat.Service.Owned`, `g211_owned.go`): every tick
+  is a Go tick; its turn goes to Node's handler with Node up and its end
+  comes back in Node's broadcast. The config and status routes answer in
+  Go (no wait for Node's start, `lazyRouteStarted`); a PUT saves and
+  restarts Go's timer without op configure.
+- Group patrol with Node up reads Node's Telegram groups (op `groups`) and
+  clears them (op `clear-skipped`); Discord / Feishu stay Go's.
+- A tick Go cannot run (a model pick or timezone G36 leaves to Node) hands
+  the heartbeat to Node for the rest of the run: op `adopt` starts Node's
+  wired service, `hbRelease`, Go's `Start`, then the woken tick.
+- Kill switch `ALMA_NODE_HEARTBEAT_WOKEN=1` (G22 as it was).
+- Tests: `heartbeat/g211_owned_test.go`, `server/g211_heartown_test.go`.
