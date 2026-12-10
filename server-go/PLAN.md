@@ -26117,3 +26117,17 @@ Other tools run with the tokens as written, as Node runs them. An id Go did
 not issue (Node's cleaning gave it), a lone surrogate, or the kill switch
 ALMA_NODE_SECRET_REDACT=1 still goes to Node. The personal gate and the
 run_script invoke path read the same input.
+
+## G258 — a thread whose path names only gone messages reads in Go
+
+A thread with no message rows whose activePath still lists ids (1427 of
+one long-used install's 7872 threads, all never reopened since the path
+migration) deferred every open to Node ("path not rebuilt"): the
+empty-thread migration only took an empty path. getThread now writes
+getThreadWithMessages' repairs for it in one transaction, as Node does:
+without _activePathRebuilt the one-time migration (updateThread's guard
+refuses every entry), then the dangling drop ({activePath: [],
+_activePathRebuilt: false}, with Node's warning), then on a full read the
+chronology refresh (thread_updated when it changed). The read answers
+that state; the next is migrateEmptyPath's. A generating thread, a
+non-string entry, or the kill switch ALMA_NODE_DEAD_PATH=1 is Node's.

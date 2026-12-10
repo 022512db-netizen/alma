@@ -287,6 +287,14 @@ func readThread(tx dbtx, id string, live ...bool) (*jsonx.Object, error) {
 // returned, with messagesOffset and messagesTotal. A window whose before-
 // anchor is not on the path returns errWindowGone.
 func readThreadWindow(tx dbtx, id string, win *threadWindowReq, live ...bool) (*jsonx.Object, error) {
+	return readThreadWindowAt(tx, id, win, false, live...)
+}
+
+// readThreadWindowAt is readThreadWindow; repaired is the read right after
+// getThread's dead-path repair (G258), which leaves _activePathRebuilt
+// false as Node's read does and answers in that same read: the rebuilt
+// check and the settled audit (Node's ran before its repairs) are skipped.
+func readThreadWindowAt(tx dbtx, id string, win *threadWindowReq, repaired bool, live ...bool) (*jsonx.Object, error) {
 	t, err := threadsTable.One(tx, `WHERE "id" = ?`, id)
 	if err != nil || t == nil {
 		return nil, err
@@ -311,7 +319,7 @@ func readThreadWindow(tx dbtx, id string, win *threadWindowReq, live ...bool) (*
 	// The one-time migration writes; a live turn's thread is Node's (its
 	// audit is skipped there and its rows are being written).
 	generating := jsonx.Truthy(t.Val("isGenerating"))
-	if !jsonx.Truthy(meta.Val("_activePathRebuilt")) {
+	if !repaired && !jsonx.Truthy(meta.Val("_activePathRebuilt")) {
 		return nil, deferWhy("path not rebuilt")
 	}
 	if generating && !(len(live) > 0 && live[0]) {
@@ -321,7 +329,7 @@ func readThreadWindow(tx dbtx, id string, win *threadWindowReq, live ...bool) (*
 	if err != nil {
 		return nil, err
 	}
-	if len(path) > 0 && !generating {
+	if len(path) > 0 && !generating && !repaired {
 		if ext, err := auditExtends(all, path); err != nil || ext {
 			return nil, deferWhy("path audit extends")
 		}
@@ -581,12 +589,15 @@ func (s *Service) getThread(w http.ResponseWriter, r *http.Request, _ []byte, _ 
 	id := router.Param(r, "id")
 	live := s.GoOwned != nil && s.GoOwned(id)
 	win := parseThreadWindow(r.URL.Query())
-	var migrate, tree bool
+	var migrate, tree, dead bool
 	if err := readTx(r.Context(), db, func(tx dbtx) (err error) {
 		if migrate, err = emptyPathMigrates(tx, id); err != nil || migrate {
 			return err
 		}
-		_, _, tree, err = treePathMigration(tx, id, live)
+		if _, _, tree, err = treePathMigration(tx, id, live); err != nil || tree {
+			return err
+		}
+		_, _, dead, err = deadPath(tx, id)
 		return err
 	}); err != nil {
 		logDefer(id, err)
@@ -618,12 +629,24 @@ func (s *Service) getThread(w http.ResponseWriter, r *http.Request, _ []byte, _ 
 				log.Printf("[threads-http] thread %s: thread_updated: %v", id, err)
 			}
 		}
+	} else if dead {
+		// G258: a thread whose path names only messages that are gone.
+		var synced *jsonx.Object
+		if err := writeTx(r.Context(), db, func(tx *sql.Tx) (err error) { synced, err = repairDeadPath(tx, id, win == nil); return err }); err != nil {
+			logDefer(id, err)
+			return err
+		}
+		if synced != nil && s.ThreadSync != nil {
+			if err := s.ThreadSync(r.Context(), "thread_updated", synced); err != nil {
+				log.Printf("[threads-http] thread %s: thread_updated: %v", id, err)
+			}
+		}
 	}
 	var t *jsonx.Object
 	gone, stale, repair := false, false, false
 	artDir := s.artifactDir()
 	if err := readTx(r.Context(), db, func(tx dbtx) error {
-		if t, err = readGetThreadImages(tx, id, live, s.threadImages(), win); err != nil || t == nil {
+		if t, err = readGetThreadImagesAt(tx, id, live, s.threadImages(), win, dead); err != nil || t == nil {
 			gone = errors.Is(err, errWindowGone)
 			var sc *staleChronology
 			var sa *staleArtifact
@@ -638,7 +661,7 @@ func (s *Service) getThread(w http.ResponseWriter, r *http.Request, _ []byte, _ 
 	}); err != nil && repair {
 		// G229: the stale artifact workspace repair in Go.
 		if werr := writeTx(r.Context(), db, func(tx *sql.Tx) (err error) {
-			t, err = repairedRead(tx, artDir, func() (*jsonx.Object, error) { return readGetThreadImages(tx, id, live, s.threadImages(), win) })
+			t, err = repairedRead(tx, artDir, func() (*jsonx.Object, error) { return readGetThreadImagesAt(tx, id, live, s.threadImages(), win, dead) })
 			logDefer(id, err)
 			return err
 		}); werr != nil {
@@ -650,7 +673,9 @@ func (s *Service) getThread(w http.ResponseWriter, r *http.Request, _ []byte, _ 
 		var synced *jsonx.Object
 		if werr := writeTx(r.Context(), db, func(tx *sql.Tx) (err error) {
 			t, synced, err = refreshThreadChronology(tx, id, func() (*jsonx.Object, error) {
-				return repairedRead(tx, artDir, func() (*jsonx.Object, error) { return readGetThreadImages(tx, id, live, s.threadImages()) })
+				return repairedRead(tx, artDir, func() (*jsonx.Object, error) {
+					return readGetThreadImagesAt(tx, id, live, s.threadImages(), nil, dead)
+				})
 			})
 			logDefer(id, err)
 			return err
@@ -937,7 +962,13 @@ func readGetThreadImages(tx dbtx, id string, live bool, images func(dbtx, *jsonx
 	if len(win) > 0 {
 		w = win[0]
 	}
-	t, err := readThreadWindow(tx, id, w, live)
+	return readGetThreadImagesAt(tx, id, live, images, w, false)
+}
+
+// readGetThreadImagesAt is readGetThreadImages after a dead-path repair
+// when repaired (readThreadWindowAt).
+func readGetThreadImagesAt(tx dbtx, id string, live bool, images func(dbtx, *jsonx.Object) bool, w *threadWindowReq, repaired bool) (*jsonx.Object, error) {
+	t, err := readThreadWindowAt(tx, id, w, repaired, live)
 	if err != nil || t == nil {
 		return t, err
 	}
