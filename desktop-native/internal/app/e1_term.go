@@ -90,6 +90,10 @@ func (a *App) e1TermTheme(p *theme.Palette) *artTermTheme {
 		magenta, cyan = h(get("base0E")), h(get("base0C"))
 		comment = e1TermCommentContrast(h(get("base03")), h(get("base00")), isDark)
 	}
+	// The scheme's selection is drawn on the app's background, not the
+	// scheme's base00: where the two are near, the selection vanished
+	// (Discord: tangcuyu). It is the text's color over the background then.
+	t.sel = termSelOn(t.sel, t.bg, t.fg)
 	black := ui.Hex("#000000")
 	if p.Dark {
 		black = t.bg
@@ -98,6 +102,15 @@ func (a *App) e1TermTheme(p *theme.Palette) *artTermTheme {
 		comment, red, green, yellow, blue, magenta, cyan, ui.Hex("#ffffff")}
 	e1TermCache[a] = &e1TermCached{key: key, th: t}
 	return t
+}
+
+// termSelOn is sel, or the text's color a quarter over bg when sel is too
+// near bg to be seen.
+func termSelOn(sel, bg, fg ui.Color) ui.Color {
+	if termRatio(sel, bg) < 1.2 {
+		return bg.Mix(fg, 0.25)
+	}
+	return sel
 }
 
 // e1TermCommentContrast is ensureCommentContrast: the comment color

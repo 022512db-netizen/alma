@@ -219,6 +219,10 @@ func (a *App) artTermGrid(c *ui.Context, p *theme.Palette, s *artState, ss *artT
 		if txt := ss.selText(); txt != "" {
 			c.WriteClipboard(txt)
 		}
+		if st.copyClear {
+			st.copyClear = false
+			ss.sel = artTermSel{}
+		}
 	}
 	if st.pasteReq {
 		st.pasteReq = false
@@ -626,6 +630,9 @@ func (a *App) artTermInput(st *artTermState, ss *artTermSession, m *artTermMetri
 	}
 	switch ev.Kind {
 	case ui.InputKeyDown:
+		if artTermClipKey(st, ss, ev) {
+			return true
+		}
 		seq, scroll := artTermKey(vt, ev)
 		if scroll != 0 {
 			vt.ScrollBy(scroll)
@@ -668,6 +675,33 @@ func (a *App) artTermInput(st *artTermState, ss *artTermSession, m *artTermMetri
 		return a.artTermPointer(st, ss, m, ev)
 	case ui.InputScroll:
 		return a.artTermWheel(ss, m, ev)
+	}
+	return false
+}
+
+// artTermClipKey is the herdr screen's clipKey in this terminal: on
+// Windows and Linux (hdtCtrlCopies) Ctrl+Shift+C copies and Ctrl+Shift+V
+// pastes, as Windows Terminal and the Linux terminals do, and Ctrl+C
+// copies a selection, letting go of it, and is ^C without one. Before,
+// only the Edit menu's Copy and Paste reached it, which the window on
+// Windows and Linux has not got: Ctrl+Shift+V typed ^V (Discord: tangcuyu).
+func artTermClipKey(st *artTermState, ss *artTermSession, ev ui.InputEvent) bool {
+	if !hdtCtrlCopies {
+		return false
+	}
+	key := ev.Key
+	if key == ui.KeyUnknown {
+		key = ev.PhysicalKey // a non-Latin layout: the key where C and V are
+	}
+	switch mods := ev.Mods & (ui.Ctrl | ui.Shift | ui.Alt | ui.Super); {
+	case key == ui.KeyC && (mods == ui.Ctrl && !ss.sel.empty() || mods == ui.Ctrl|ui.Shift):
+		if !ss.sel.empty() {
+			st.copyReq, st.copyClear = true, true
+		}
+		return true
+	case key == ui.KeyV && mods == ui.Ctrl|ui.Shift:
+		st.pasteReq = true
+		return true
 	}
 	return false
 }

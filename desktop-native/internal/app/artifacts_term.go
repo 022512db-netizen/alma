@@ -68,6 +68,7 @@ type artTermState struct {
 	wasVisible bool
 	focusReq   bool
 	copyReq    bool
+	copyClear  bool // let go of the selection once copied (artTermClipKey)
 	pasteReq   bool
 	metrics    artTermMetrics
 	close      artTermCloseAsk // ux60_term_close.go
