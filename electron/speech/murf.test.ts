@@ -10,7 +10,7 @@ describe('murf text-to-speech', () => {
         const out = await murfSynthesize({ apiKey: 'murf-key' }, 'Hello there.', f);
         const [c] = f.calls;
         expect(c.method).toBe('POST');
-        expect(c.url).toBe('https://global.api.murf.ai/v1/speech/stream');
+        expect(c.url).toBe('https://api.murf.ai/v1/speech/stream');
         expect(c.headers['api-key']).toBe('murf-key');
         expect(c.headers['content-type']).toBe('application/json');
         expect(bodyJson(c)).toEqual({ text: 'Hello there.', voiceId: 'en-US-natalie', model: 'falcon-2.1', locale: 'en-US', format: 'WAV', sampleRate: 24000, channelType: 'MONO' });

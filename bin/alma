@@ -10021,8 +10021,9 @@ Examples:
                     reason = (await resp.json())?.error || '';
                 } catch {}
                 // A cloud voice picked in Settings → Read Aloud (Deepgram,
-                // Soniox, Qwen, Doubao) failed: say what the provider said.
-                if (['deepgram', 'soniox', 'dashscope', 'doubao'].includes(provider)) {
+                // Soniox, Qwen, Doubao, MiMo, Murf) failed: say what the
+                // provider said, not that the local voice isn't set up.
+                if (['deepgram', 'soniox', 'dashscope', 'doubao', 'mimo', 'murf'].includes(provider)) {
                     console.error(`TTS failed (${resp.status})${reason ? `: ${reason}` : ''}`);
                     process.exit(1);
                 }

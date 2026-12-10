@@ -161,7 +161,7 @@ describe('synthesizeCloudWav', () => {
         const f = mockFetch([new Response(new Uint8Array(wavFixture(4)))]);
         const keys = { murf: { apiKey: 'mk' }, assemblyai: { apiKey: 'ak' }, gladia: { apiKey: 'gk' } };
         const out = await synthesizeCloudWav('Good night.', { settings: () => ({ tts: { provider: 'murf' }, speechProviders: keys }), fetch: f });
-        expect(f.calls[0].url).toBe('https://global.api.murf.ai/v1/speech/stream');
+        expect(f.calls[0].url).toBe('https://api.murf.ai/v1/speech/stream');
         expect(bodyJson(f.calls[0])).toMatchObject({ text: 'Good night.', voiceId: 'en-US-natalie', model: 'falcon-2.1' });
         expect(parseWav(out!).data.length).toBe(8);
         for (const provider of ['assemblyai', 'gladia']) {

@@ -114,21 +114,34 @@ export async function mimoTranscribe(cfg: MimoConfig, req: SttRequest, fetchFn: 
     return { text: (json.choices?.[0]?.message?.content ?? '').trim(), language: language ?? null };
 }
 
-/** A style short enough to be a tag: a few words, like 温柔、慢一点 or "Sad, tired". */
-const MIMO_TAG_MAX = 40;
+/** A tag holds at most this many styles, each a short word: 温柔 慢一点, "Sad tired". */
+const MIMO_TAG_WORDS = 4;
+const MIMO_TAG_WORD_CJK = 6;
+const MIMO_TAG_WORD_LATIN = 16;
 
 /**
  * The style as MiMo's leading (style) tag on the text it speaks. A user
  * message alone is read as an instruction or as conversation history, and
  * the model often hears it as the latter: the voice came out unchanged
  * (Discord: 慕慕珍珍). The tag at the start of the assistant text is the
- * documented style control, custom styles included; a long direction (a
- * derived one) stays in the user message only, where a tag could be spoken.
+ * documented style control, and its styles are short words, (怅然) or
+ * (风格1 风格2). A sentence in the tag gets spoken, some of it or all of it
+ * and not every time (用极度悲伤、哽咽的语气朗读，带着哭腔…, Discord: 慕慕珍珍
+ * again), so only a few short words, separated by spaces, 、 or commas, make
+ * a tag; anything longer stays in the user message only.
  */
 export function mimoStyleTag(style: string | undefined): string {
     const s = style?.replace(/\s+/g, ' ').trim().replace(/[。.！!]+$/, '');
-    if (!s || Array.from(s).length > MIMO_TAG_MAX || /[()（）[\]]/.test(s)) return '';
-    return /[\u3400-\u9fff]/.test(s) ? `（${s}）` : `(${s})`;
+    if (!s) return '';
+    const words = s.split(/[\s、,，/]+/).filter(Boolean);
+    if (words.length === 0 || words.length > MIMO_TAG_WORDS) return '';
+    for (const w of words) {
+        if (!/^[\p{L}\p{N}'-]+$/u.test(w)) return '';
+        const cjk = /[\u3400-\u9fff]/.test(w);
+        if (Array.from(w).length > (cjk ? MIMO_TAG_WORD_CJK : MIMO_TAG_WORD_LATIN)) return '';
+    }
+    const tag = words.join(' ');
+    return /[\u3400-\u9fff]/.test(tag) ? `（${tag}）` : `(${tag})`;
 }
 
 /** Speak text with MiMo TTS, in the style ttsInstructions describes (not spoken). */

@@ -66,7 +66,7 @@ describe('mimo (Xiaomi MiMo)', () => {
             model: 'mimo-v2.5-tts',
             messages: [
                 { role: 'user', content: '温柔，语速慢一点' },
-                { role: 'assistant', content: '（温柔，语速慢一点）晚安' },
+                { role: 'assistant', content: '（温柔 语速慢一点）晚安' },
             ],
             audio: { format: 'wav', voice: '冰糖' },
         });
@@ -89,11 +89,18 @@ describe('mimo (Xiaomi MiMo)', () => {
         await expect(mimoSynthesize({ apiKey: 'sk-m' }, 'x', f)).rejects.toThrow('no audio in the response');
     });
     it('puts a short style at the start of the spoken text as a (style) tag, a long direction only in the user message', () => {
-        expect(mimoStyleTag('温柔，语速慢一点。')).toBe('（温柔，语速慢一点）');
-        expect(mimoStyleTag(' Sad,  tired ')).toBe('(Sad, tired)');
+        expect(mimoStyleTag('温柔，语速慢一点。')).toBe('（温柔 语速慢一点）');
+        expect(mimoStyleTag(' Sad,  tired ')).toBe('(Sad tired)');
+        expect(mimoStyleTag('悲伤、哽咽、哭腔')).toBe('（悲伤 哽咽 哭腔）');
         expect(mimoStyleTag(undefined)).toBe('');
         expect(mimoStyleTag('   ')).toBe('');
         expect(mimoStyleTag('(唱歌)')).toBe('');
         expect(mimoStyleTag('Warm and calm, unhurried, with a gentle smile in the voice and a soft finish')).toBe('');
+    });
+    it('keeps a sentence out of the tag, where MiMo would read it aloud (Discord: 慕慕珍珍)', () => {
+        expect(mimoStyleTag('用极度悲伤、哽咽的语气朗读，带着哭腔，语速缓慢、气息不稳')).toBe('');
+        expect(mimoStyleTag('用极度悲伤、哽咽的语气朗读')).toBe('');
+        expect(mimoStyleTag('温柔：慢一点')).toBe('');
+        expect(mimoStyleTag('a b c d e')).toBe('');
     });
 });

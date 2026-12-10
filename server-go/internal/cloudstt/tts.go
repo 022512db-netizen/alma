@@ -40,8 +40,10 @@ const (
 	doubaoTTSVoice     = "zh_female_vv_uranus_bigtts"
 	doubaoTTSRate      = 24000
 	mimoTTSModel       = "mimo-v2.5-tts"
-	mimoTagMax         = 40
-	murfTTSURL         = "https://global.api.murf.ai/v1/speech/stream"
+	mimoTagWords       = 4
+	mimoTagWordCJK     = 6
+	mimoTagWordLatin   = 16
+	murfTTSURL         = "https://api.murf.ai/v1/speech/stream" // murf.ts MURF_TTS_URL: US East, not global
 	murfGenerateURL    = "https://api.murf.ai/v1/speech/generate"
 	murfTTSModel       = "falcon-2.1"
 	murfTTSVoice       = "en-US-natalie"
@@ -458,22 +460,46 @@ func (c *client) doubaoSpeak(ctx context.Context, cfg *ttsConfig, text string) (
 }
 
 var (
-	mimoStyleEnd   = regexp.MustCompile(`[。.！!]+$`)
-	mimoStyleParen = regexp.MustCompile(`[()（）\[\]]`)
-	cjkIdeograph   = regexp.MustCompile(`[\x{3400}-\x{9fff}]`)
+	mimoStyleEnd = regexp.MustCompile(`[。.！!]+$`)
+	mimoTagSplit = regexp.MustCompile(`[\s、,，/]+`)
+	mimoTagWord  = regexp.MustCompile(`^[\p{L}\p{N}'-]+$`)
+	cjkIdeograph = regexp.MustCompile(`[\x{3400}-\x{9fff}]`)
 )
 
-// mimoStyleTag is mimo.ts mimoStyleTag: a short style as MiMo's leading
-// (style) tag on the text it speaks; a long one stays out of the text.
+// mimoStyleTag is mimo.ts mimoStyleTag: a few short style words as MiMo's
+// leading (style) tag on the text it speaks; a sentence there gets read
+// aloud, so anything longer stays out of the text.
 func mimoStyleTag(style string) string {
 	s := mimoStyleEnd.ReplaceAllString(jsonx.TrimJS(jsSpaces.ReplaceAllString(style, " ")), "")
-	if s == "" || utf8.RuneCountInString(s) > mimoTagMax || mimoStyleParen.MatchString(s) {
+	if s == "" {
 		return ""
 	}
-	if cjkIdeograph.MatchString(s) {
-		return "（" + s + "）"
+	var words []string
+	for _, w := range mimoTagSplit.Split(s, -1) {
+		if w != "" {
+			words = append(words, w)
+		}
 	}
-	return "(" + s + ")"
+	if len(words) == 0 || len(words) > mimoTagWords {
+		return ""
+	}
+	for _, w := range words {
+		if !mimoTagWord.MatchString(w) {
+			return ""
+		}
+		max := mimoTagWordLatin
+		if cjkIdeograph.MatchString(w) {
+			max = mimoTagWordCJK
+		}
+		if utf8.RuneCountInString(w) > max {
+			return ""
+		}
+	}
+	tag := strings.Join(words, " ")
+	if cjkIdeograph.MatchString(tag) {
+		return "（" + tag + "）"
+	}
+	return "(" + tag + ")"
 }
 
 // mimoSpeak is mimoSynthesize, in the style ttsInstructions describes.

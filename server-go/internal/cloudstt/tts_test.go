@@ -151,8 +151,15 @@ func TestG196Helpers(t *testing.T) {
 		"  calm\n and   slow. ": "(calm and slow)",
 		"温柔地说！！":                "（温柔地说）",
 		"a (b)":                 "",
-		strings.Repeat("x", 41): "",
-		strings.Repeat("x", 40): "(" + strings.Repeat("x", 40) + ")",
+		strings.Repeat("x", 17): "",
+		strings.Repeat("x", 16): "(" + strings.Repeat("x", 16) + ")",
+		"温柔，语速慢一点。":             "（温柔 语速慢一点）",
+		"悲伤、哽咽、哭腔":              "（悲伤 哽咽 哭腔）",
+		" Sad,  tired ":         "(Sad tired)",
+		"用极度悲伤、哽咽的语气朗读，带着哭腔，语速缓慢、气息不稳": "",
+		"用极度悲伤、哽咽的语气朗读":                "",
+		"温柔：慢一点":    "",
+		"a b c d e": "",
 	} {
 		if got := mimoStyleTag(in); got != want {
 			t.Errorf("tag %q = %q, want %q", in, got, want)
@@ -358,7 +365,7 @@ func TestG196Murf(t *testing.T) {
 	wav, _, err := speak(t, speaker(t, fx), "Hallo")
 	wantWav(t, wav, err, w)
 	c := fx.f.calls[0]
-	if c.URL != "https://global.api.murf.ai/v1/speech/stream" || c.Headers["api-key"] != "mf-fake" ||
+	if c.URL != "https://api.murf.ai/v1/speech/stream" || c.Headers["api-key"] != "mf-fake" ||
 		string(c.Body) != `{"text":"Hallo","voiceId":"de-DE-matthias","model":"falcon-2.1","locale":"de-DE","format":"WAV","sampleRate":24000,"channelType":"MONO"}` {
 		t.Fatalf("%s %s", c.URL, c.Body)
 	}

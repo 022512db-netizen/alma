@@ -3,7 +3,7 @@
  * `api-key`. Read aloud only; Murf has no speech-to-text.
  *
  * https://murf.ai/api/docs/api-reference/text-to-speech/stream
- *   POST https://global.api.murf.ai/v1/speech/stream
+ *   POST https://api.murf.ai/v1/speech/stream
  *        {text (≤ 3000 characters), voiceId, model, format, sampleRate, channelType}
  *   → the audio itself, chunked (a streamed WAV's sizes are placeholders,
  *     which normalizeWav fixes).
@@ -24,7 +24,14 @@
 import { normalizeWav } from './wav';
 import { SpeechProviderError, type FetchFn } from './types';
 
-export const MURF_TTS_URL = 'https://global.api.murf.ai/v1/speech/stream';
+/**
+ * api.murf.ai (US East), not global.api.murf.ai: global sends a request to the
+ * nearest region whether the key has any quota there or not, and a
+ * pay-as-you-go key has none outside US East and India, so from China or
+ * Tokyo every piece came back 429 "Concurrency limit reached in region
+ * 'us-west-2'" with a limit of 0 (Discord: 慕慕珍珍).
+ */
+export const MURF_TTS_URL = 'https://api.murf.ai/v1/speech/stream';
 export const MURF_GENERATE_URL = 'https://api.murf.ai/v1/speech/generate';
 export const MURF_TTS_MODEL = 'falcon-2.1';
 export const MURF_TTS_VOICE = 'en-US-natalie';
