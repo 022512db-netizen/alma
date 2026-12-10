@@ -775,3 +775,26 @@ func TestG7dComposePresendRewrite(t *testing.T) {
 		t.Fatal("auto compact off")
 	}
 }
+
+// Auto tool selection: stickyTools is the turn's toolKeys having __auto__,
+// composed with the keys.
+func TestComposeStickyTools(t *testing.T) {
+	q := &Request{Keys: []string{"Bash"}, Auto: true, SkillIDs: []string{}, Memories: []any{}}
+	c := newComposed()
+	composeSelections(q, c)
+	if !c.Owned["stickyTools"] || !c.P.StickyTools {
+		t.Fatalf("auto: %v %q", c.P.StickyTools, c.Not["stickyTools"])
+	}
+	q.Auto = false
+	c = newComposed()
+	composeSelections(q, c)
+	if !c.Owned["stickyTools"] || c.P.StickyTools || strings.Contains(string(mustMarshal(c.P)), "stickyTools") {
+		t.Fatalf("picked: %v", c.P.StickyTools)
+	}
+	q.Keys, q.KeysWhy = nil, "no keys answer"
+	c = newComposed()
+	composeSelections(q, c)
+	if c.Owned["stickyTools"] || c.Not["stickyTools"] != "no keys answer" {
+		t.Fatalf("no keys: %q", c.Not["stickyTools"])
+	}
+}

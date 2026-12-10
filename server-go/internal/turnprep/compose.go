@@ -269,6 +269,15 @@ func composeSelections(q *Request, c *Composed) {
 		}
 		c.own("effectiveToolKeys")
 	}
+	// Auto tool selection: the runner reports the tools the turn ended with
+	// active (turn.opts.toolKeys has __auto__, as the turn_tools frame
+	// carries them).
+	if q.KeysWhy != "" || q.Keys == nil {
+		c.not(orWhy(q.KeysWhy, "no turn_tools"), "stickyTools")
+	} else {
+		p.StickyTools = q.Auto
+		c.own("stickyTools")
+	}
 	switch {
 	case q.KeysWhy != "" || q.Keys == nil:
 		c.not(orWhy(q.KeysWhy, "no turn_tools"), "initialActiveTools")
