@@ -29,27 +29,34 @@ func webMCPInGo(host MCPHost) bool {
 	return host != nil && os.Getenv("ALMA_NODE_WEB_MCP") != "1"
 }
 
-// mcpWebServerName is mcpWebServer(): the server Settings → Web Search
-// names when MCP is the engine ("" none), read at the call as Node reads it.
-func mcpWebServerName(ctx context.Context, dbf func() *sql.DB) string {
+// webSearchSettings is JSON.parse(settingsData)?.webSearch, read at the
+// call as Node reads it (nil: none, or not an object).
+func webSearchSettings(ctx context.Context, dbf func() *sql.DB) *jsonx.Object {
 	if dbf == nil {
-		return ""
+		return nil
 	}
 	db := dbf()
 	if db == nil {
-		return ""
+		return nil
 	}
 	var raw string
 	if err := db.QueryRowContext(ctx, `SELECT settings_data FROM app_settings WHERE id = 'default'`).Scan(&raw); err != nil || raw == "" {
-		return ""
+		return nil
 	}
 	v, err := jsonx.Parse([]byte(raw))
 	if err != nil {
-		return ""
+		return nil
 	}
 	o, _ := jsonx.AsObject(v)
-	ws, ok := jsonx.AsObject(o.Val("webSearch"))
-	if !ok || ws.Val("engine") != "mcp" {
+	ws, _ := jsonx.AsObject(o.Val("webSearch"))
+	return ws
+}
+
+// mcpWebServerName is mcpWebServer(): the server Settings → Web Search
+// names when MCP is the engine ("" none).
+func mcpWebServerName(ctx context.Context, dbf func() *sql.DB) string {
+	ws := webSearchSettings(ctx, dbf)
+	if ws == nil || ws.Val("engine") != "mcp" {
 		return ""
 	}
 	name, _ := ws.Val("mcpServer").(string)
@@ -427,6 +434,26 @@ func mcpWebKeep(found []mcpWebResult, allowed, blocked []string, maxResults int)
 	return out, true
 }
 
+// webSignedIn is !!toolCookieJar.headerFor(url): Alma holds sign-in
+// cookies for the site, so only a local fetch may read it.
+func (t *turn) webSignedIn(rawURL string) (bool, error) {
+	if t.r.ToolCookies == nil {
+		return false, nil
+	}
+	u, ok, sure := jsurl.Parse(rawURL)
+	if !sure {
+		return false, errNativeFallback
+	}
+	if !ok || (u.Protocol != "http:" && u.Protocol != "https:") {
+		return false, nil
+	}
+	cookie, err := t.r.ToolCookies(u.Protocol, u.Hostname, u.Pathname)
+	if err != nil {
+		return false, errNativeFallback
+	}
+	return cookie != "", nil
+}
+
 // httpURLPrefix is /^https?:\/\//i.
 func httpURLPrefix(s string) bool {
 	l := asciiLower(s[:min(len(s), 8)])
@@ -439,20 +466,8 @@ func (t *turn) fetchViaMCP(ctx context.Context, m *mcpWeb, rawURL, prompt string
 	if !httpURLPrefix(rawURL) {
 		return nil, false, nil
 	}
-	if t.r.ToolCookies != nil {
-		u, ok, sure := jsurl.Parse(rawURL)
-		if !sure {
-			return nil, false, errNativeFallback
-		}
-		if ok && (u.Protocol == "http:" || u.Protocol == "https:") {
-			cookie, err := t.r.ToolCookies(u.Protocol, u.Hostname, u.Pathname)
-			if err != nil {
-				return nil, false, errNativeFallback
-			}
-			if cookie != "" {
-				return nil, false, nil
-			}
-		}
+	if signed, err := t.webSignedIn(rawURL); err != nil || signed {
+		return nil, false, err
 	}
 	text, ok, err := m.fetch(ctx, rawURL)
 	if err == nil {

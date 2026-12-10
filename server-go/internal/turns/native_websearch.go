@@ -9,6 +9,7 @@ package turns
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"log"
 	"regexp"
@@ -144,11 +145,17 @@ type webSearcher struct {
 	// mcpWeb is the MCP server Settings → Web Search chose, read when the
 	// search runs (native_mcpweb.go); nil: none.
 	mcpWeb func(ctx context.Context) (*mcpWeb, error)
+	// deepSeekDB reads Settings → Web Search → DeepSeek and the DeepSeek
+	// provider when the search runs (native_deepseekweb.go); nil: never.
+	deepSeekDB func() *sql.DB
 }
 
 func (t *turn) nativeWebSearch(ctx context.Context, in *jsjson.Object, web *nodebridge.TurnNativeWeb, msgs []ai.ModelMessage) (any, error) {
 	ws := &webSearcher{get: t.webGet, userAgent: web.UserAgent, engine: web.Engine, mcpWeb: t.newMCPWeb}
-	if web.Engine == "google" && t.r.IAB != nil {
+	if webDeepSeekInGo() {
+		ws.deepSeekDB = t.r.DB
+	}
+	if (web.Engine == "google" || web.Engine == "deepseek") && t.r.IAB != nil {
 		if h := t.r.IAB(); h != nil {
 			ws.host = h
 			ws.redirect = googleRedirectTarget(t.r.DB, web.UserAgent)
@@ -354,6 +361,17 @@ func (ws *webSearcher) perform(ctx context.Context, query string, allowedIn, blo
 				return out, err
 			}
 		}
+	}
+	if ws.deepSeekDB != nil && webEngineIsDeepSeek(ctx, ws.deepSeekDB) {
+		cfg, err := deepSeekWebConfig(ctx, ws.deepSeekDB)
+		if err != nil {
+			return nil, err
+		}
+		if cfg != nil {
+			log.Printf("[WebSearch] Using search engine: DeepSeek Search API (%s)", cfg.base)
+			return searchWithDeepSeek(ctx, ws.deepSeekDB, cfg, query, allowed, blocked, maxResults, includeMarkdown, time.Now)
+		}
+		log.Printf("[WebSearch] DeepSeek is the engine but no enabled DeepSeek provider has a key; using the default search")
 	}
 	serp, err := ws.collectSerp(ctx, query)
 	if err != nil {

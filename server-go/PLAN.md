@@ -26290,3 +26290,18 @@ result, an empty fetch or a failed call searches or fetches as before; a
 cancelled call stops. JSON text with a lone surrogate escape, and a turn
 whose MCP servers are Node's, stay Node's. DeepSeek is still Node's.
 Kill switch `ALMA_NODE_WEB_MCP=1`.
+
+## G268 — Settings → Web Search → DeepSeek runs in Go
+
+`internal/turns/native_deepseekweb.go` mirrors `electron/tools/deepseekWeb.ts`
+and the DeepSeek branches of `webSearch.ts` / `webFetch.ts`: the first enabled
+DeepSeek provider with a key (newest first) gives the key and address
+(`/anthropic` or `/v1` removed), WebSearch asks `POST {base}/v1/tools/search`
+(site: prefix for one allowed domain, results through the domain filters with
+DeepSeek's summary, or its Markdown with include_markdown), WebFetch asks
+`/v1/tools/fetch` and fetches directly when DeepSeek cannot (both reasons in
+the error when that fails too). Same messages for 401/402/403/404/408/429/504,
+timeouts (45s/60s) and unreachable addresses. Signed-in sites stay local; with
+no DeepSeek key the default search runs (Google in the app's web view).
+Non-ASCII keys and lone surrogates fall back to Node. Kill switch
+`ALMA_NODE_WEB_DEEPSEEK=1`.

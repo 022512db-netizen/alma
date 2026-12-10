@@ -9,6 +9,7 @@ package turns
 
 import (
 	"context"
+	"errors"
 	"regexp"
 	"strconv"
 	"strings"
@@ -68,7 +69,26 @@ func (t *turn) nativeWebFetch(ctx context.Context, in *jsjson.Object) (any, erro
 			return out, err
 		}
 	}
-	return webFetchRun(ctx, t.webGet, in)
+	dsErr := ""
+	if webDeepSeekInGo() {
+		out, ok, msg, err := t.fetchViaDeepSeek(ctx, in.GetString("url"), in.GetString("prompt"))
+		if err != nil || ok {
+			return out, err
+		}
+		dsErr = msg
+	}
+	out, err := webFetchRun(ctx, t.webGet, in)
+	return deepSeekThenDirect(dsErr, out, err)
+}
+
+// deepSeekThenDirect: a page DeepSeek could not fetch that fails here too
+// names both reasons.
+func deepSeekThenDirect(dsErr string, out any, err error) (any, error) {
+	var te *nativeToolError
+	if dsErr != "" && errors.As(err, &te) && !te.Aborted {
+		return nil, &nativeToolError{Msg: dsErr + " Fetching it directly failed too: " + te.Msg}
+	}
+	return out, err
 }
 
 func webFetchRun(ctx context.Context, get func(context.Context, string, []providers.Header) (*providers.FetchResult, error), in *jsjson.Object) (any, error) {

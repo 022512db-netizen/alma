@@ -1152,13 +1152,13 @@ func (k *keyedLocks) lock(key string) func() {
 }
 
 // webViaNode: Settings → Web Search → DeepSeek sends WebSearch and WebFetch
-// to DeepSeek's Search and Fetch APIs, which only Node calls
-// (electron/tools/deepseekWeb.ts). → MCP server asks that server's own
+// to DeepSeek's Search and Fetch APIs, in Go (native_deepseekweb.go) unless
+// ALMA_NODE_WEB_DEEPSEEK=1. → MCP server asks that server's own
 // search and fetch tools (Discord: xinmm), in Go when the turn's MCP servers
 // are Go's (native_mcpweb.go), else in Node (mcpWeb.ts).
 func (t *turn) webViaNode(web *nodebridge.TurnNativeWeb) bool {
 	if web == nil {
 		return false
 	}
-	return web.Engine == "deepseek" || web.Engine == "mcp" && !webMCPInGo(t.mcpHost())
+	return web.Engine == "deepseek" && !webDeepSeekInGo() || web.Engine == "mcp" && !webMCPInGo(t.mcpHost())
 }

@@ -357,8 +357,8 @@ func TestG267Dispatch(t *testing.T) {
 	if tr.webViaNode(web) {
 		t.Fatal("mcp with Go's MCP servers must stay in Go")
 	}
-	if !tr.webViaNode(&nodebridge.TurnNativeWeb{Engine: "deepseek"}) || tr.webViaNode(&nodebridge.TurnNativeWeb{Engine: "google"}) || tr.webViaNode(nil) {
-		t.Fatal("deepseek is Node's, google Go's")
+	if tr.webViaNode(&nodebridge.TurnNativeWeb{Engine: "deepseek"}) || tr.webViaNode(&nodebridge.TurnNativeWeb{Engine: "google"}) || tr.webViaNode(nil) {
+		t.Fatal("deepseek and google are Go's")
 	}
 	t.Setenv("ALMA_NODE_WEB_MCP", "1")
 	if !tr.webViaNode(web) {

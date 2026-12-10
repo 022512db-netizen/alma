@@ -88,7 +88,7 @@ func isGoogleHost(host string) bool {
 // googleViaHost asks the app's web view for Google's results; nil when
 // there are none to give.
 func (ws *webSearcher) googleViaHost(ctx context.Context, query string) []serpResult {
-	if ws.engine != "google" || ws.host == nil || !ws.host.Connected() {
+	if ws.engine != "google" && ws.engine != "deepseek" || ws.host == nil || !ws.host.Connected() {
 		return nil
 	}
 	status, body := ws.host.Request(ctx, "scrape", googleScrapeBody(query))
