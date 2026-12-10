@@ -276,6 +276,8 @@ const LOCK_POLL_MS = 1500;
 /** Wrong passwords in a row before unlocking pauses (macOS adds its own delays after a few). */
 const UNLOCK_MAX_FAILURES = 3;
 const UNLOCK_COOLDOWN_MS = 60_000;
+/** How long a password typed into a Linux lock screen gets to bring the picture back. */
+const LINUX_UNLOCK_WAIT_MS = 8_000;
 
 /**
  * A Mac unlocked from the phone is locked again once the phone has been gone
@@ -827,7 +829,9 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
             ...(ownGrabs ? { unlockAtComputer: lockedAtComputer !== null } : {}),
             // Linux's lock screen can't be captured, but keys still reach it:
             // the password typed blind unlocks it (Discord: tangcuyu).
-            ...(ownGrabs && process.platform === 'linux' && lockedAtComputer !== null ? { typeToUnlock: true } : {}),
+            // typeUnlock: the phone may send {type:'unlock'} and the password
+            // is typed in for it, so it can remember it as for a Mac.
+            ...(ownGrabs && process.platform === 'linux' && lockedAtComputer !== null ? { typeToUnlock: true, ...(ownScreen ? { typeUnlock: true } : {}) } : {}),
             ...(lockedAtComputer ? { error: lockedAtComputer } : openProblem && !ownScreen ? { error: openProblem } : {}),
             ...(PRIVACY_SCREEN && !INPUT_DRY_RUN ? { privacyScreen: (privacySent = privacyScreen.stateFor(ws)) } : {}),
             ...extra,
@@ -1545,6 +1549,21 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
         lockTimer = setInterval(() => void checkLock(), LOCK_POLL_MS);
     };
 
+    /** Types the password into a Linux lock screen and waits for the
+     *  picture to come back (the pump clears lockedAtComputer). */
+    const typeUnlock = async (password: string): Promise<'unlocked' | 'not_locked' | 'still_locked'> => {
+        if (lockedAtComputer === null) return 'not_locked';
+        remote({ kind: 'text', text: password, display_id: displayId });
+        remote({ kind: 'key', key: 'return', display_id: displayId });
+        await inputQueue;
+        const until = Date.now() + LINUX_UNLOCK_WAIT_MS;
+        while (Date.now() < until && !closed) {
+            await new Promise(r => setTimeout(r, 250));
+            if (lockedAtComputer === null) return 'unlocked';
+        }
+        return lockedAtComputer === null ? 'unlocked' : 'still_locked';
+    };
+
     const unlock = async (password: string) => {
         const result = (r: Record<string, unknown>) => send({ type: 'unlock_result', ...r });
         if (unlocking) return;
@@ -1554,7 +1573,11 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
             return;
         }
         const win = winLock();
-        if (ownGrabs ? !win : process.platform !== 'darwin' || !helper) {
+        // A Linux lock screen can't be seen, but it takes keys: the password
+        // is typed into it as the phone's keyboard would, then Return, and
+        // the picture coming back says it took (Discord: tangcuyu).
+        const typeIn = ownGrabs && !win && process.platform === 'linux' && !!ownScreen;
+        if (ownGrabs ? !win && !typeIn : process.platform !== 'darwin' || !helper) {
             result({ ok: false, outcome: 'error', error: 'Unlocking is only available on macOS and Windows' });
             return;
         }
@@ -1566,7 +1589,11 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
         unlocking = true;
         let unlockedNow = false;
         try {
-            const r = win?.unlock ? { outcome: await win.unlock(password) } : await computerUseManager.unlockScreen(password);
+            const r = win?.unlock
+                ? { outcome: await win.unlock(password) }
+                : typeIn
+                  ? { outcome: await typeUnlock(password) }
+                  : await computerUseManager.unlockScreen(password);
             if (r.outcome === 'unlocked') {
                 unlockFailures = 0;
                 unlockedByPhone = true;

@@ -79,7 +79,7 @@ internal fun ScreenUnlockOverlay(live: ScreenLiveModel, modifier: Modifier = Mod
 @Composable
 internal fun ScreenUnlockAtComputerOverlay(live: ScreenLiveModel, modifier: Modifier = Modifier) {
     AnimatedVisibility(
-        visible = live.unlockAtComputer && live.connected && live.hasPicture,
+        visible = live.unlockAtComputer && !live.locked && live.connected && live.hasPicture,
         modifier = modifier,
         enter = fadeIn(Motion.snappy()) + slideInVertically(Motion.snappy()) { it / 3 },
         exit = fadeOut(Motion.snappy()) + slideOutVertically(Motion.snappy()) { it / 3 },

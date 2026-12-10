@@ -1686,9 +1686,12 @@ final class ScreenLiveModel: Identifiable {
                 displays = list.compactMap(ScreenDisplayChoice.init)
             }
             if let m = json["mode"]?.string { mode = m }
-            setLocked((json["locked"]?.bool ?? false) || DevFlags.screenLocked)
             unlockAtComputer = bound && (json["unlockAtComputer"]?.bool ?? false)
             typeToUnlock = unlockAtComputer && (json["typeToUnlock"]?.bool ?? false)
+            // A Linux lock screen the computer types the password into
+            // (`typeUnlock`, newer desktops): the same password card as a
+            // Mac's, remembered and tried by itself (Discord: tangcuyu).
+            setLocked((json["locked"]?.bool ?? false) || (typeToUnlock && json["typeUnlock"]?.bool == true) || DevFlags.screenLocked)
             windowsSupported = json["windows"]?.bool ?? false
             windowOrbSupported = json["windowOrb"]?.bool ?? (DevFlags.screenWindows != "")
             windowCloseKind = json["windowClose"]?.string ?? DevFlags.screenWindowClose

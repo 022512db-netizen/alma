@@ -974,9 +974,12 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
                 json["displayId"]?.double?.let { displayId = it.toInt() }
                 json["displays"]?.array?.let { list -> displays = list.mapNotNull(ScreenDisplayChoice::from) }
                 json["mode"]?.string?.let { mode = it }
-                applyLocked((json["locked"]?.bool ?: false) || DevFlags.screenLocked)
                 unlockAtComputer = bound && (json["unlockAtComputer"]?.bool ?: false)
                 typeToUnlock = unlockAtComputer && (json["typeToUnlock"]?.bool ?: false)
+                // A Linux lock screen the computer types the password into
+                // (`typeUnlock`, newer desktops): the same password card as a
+                // Mac's, remembered and tried by itself (Discord: tangcuyu).
+                applyLocked((json["locked"]?.bool ?: false) || (typeToUnlock && json["typeUnlock"]?.bool == true) || DevFlags.screenLocked)
                 applyWindowStatus(json)
                 json["macChrome"]?.let(ScreenMacChrome::from)?.let { macChrome = it }
                 if (bound) syncMacChrome()
