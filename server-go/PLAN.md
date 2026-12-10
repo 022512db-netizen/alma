@@ -25704,3 +25704,19 @@ stopping. Nothing calls it yet: the handovers that a wake makes sticky
 (threads upEver, wshub everUp, cron/heartbeat owners, Prime/OnReady
 resyncs, the one-shot WaitDemanded watchers) must be undone before the
 server parks an idle Node (see the park audit).
+
+## G236 — Node-less turns while Node is awake
+
+Once Node had woken for anything, every later send went to Node's prepare,
+and that turn's Bash, tool results and MCP cleanups went through Node for
+the rest of the session. Now a bridged client's plain send (no source, an
+idle thread) whose entry Go takes (no plugin touches the turn, Node holds
+no stop of the thread, the provider is not ACP) is built by the idle
+builder and run Node-less with Node up (threads/awaketurn.go): the
+client's later frames wait in its queue (intercept/drain) while it is
+prepared, a stop of that send is served at once (stopPrep), and a send the
+builder gives back reaches Node as forward sent it (claim, generation,
+plugin answer, the row Go wrote). Node's mirror hears of the generation
+(MarkLocal); broadcasts go out on the bridge. Kill switch
+`ALMA_NODE_AWAKE_TURN=1`. Tests: TestG236AwakeTurn, TestG236AwakeFallback,
+TestG236AwakeNotTaken, TestG236AwakeStopDuringPrepare.

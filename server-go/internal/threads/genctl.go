@@ -198,8 +198,17 @@ func (s *Service) intercept(st *clientState, id string, msg []byte, cl claimRef)
 	if s.ctl == nil {
 		return false
 	}
+	awake := s.awakeSend(msg, cl) // G236 (awaketurn.go)
 	st.qmu.Lock()
 	if st.busy {
+		if tid := s.prepStopOf(msg); tid != "" && len(st.q) == 0 {
+			// A stop of the send being prepared (G236): served now, as
+			// the idle driver's heldStop serves it; nothing queued
+			// before it is overtaken.
+			st.qmu.Unlock()
+			go s.stopPrep(tid)
+			return true
+		}
 		st.q = append(st.q, queued{msg: msg, claim: cl})
 		st.qmu.Unlock()
 		return true
@@ -209,7 +218,7 @@ func (s *Service) intercept(st *clientState, id string, msg []byte, cl claimRef)
 		kind = ""
 	}
 	// G6a: a stop with no generation is served in Go too (idlestop.go).
-	if kind == "" || !(s.ctl.Gen.GoOwned(f.Data.ThreadID) || kind == "stop" && (s.idleStop(f.Data.ThreadID) || s.preparing(f.Data.ThreadID))) {
+	if !awake && (kind == "" || !(s.ctl.Gen.GoOwned(f.Data.ThreadID) || kind == "stop" && (s.idleStop(f.Data.ThreadID) || s.preparing(f.Data.ThreadID)))) {
 		st.qmu.Unlock()
 		return false
 	}
@@ -282,6 +291,10 @@ func (s *Service) serve(st *clientState, id string, q queued) serveResult {
 	}
 	turnID, ok := s.ctl.Gen.GoTurn(f.Data.ThreadID)
 	if !ok {
+		if kind == "steer" && s.awakeSend(q.msg, q.claim) {
+			s.awakeTurn(st, id, q.msg, q.claim) // G236: the claim ends with the turn's start or Node's claim_end
+			return forwarded
+		}
 		if kind == "stop" && s.idleStop(f.Data.ThreadID) && s.serveIdleStop(f.Data.ThreadID) {
 			return served
 		}
@@ -690,8 +703,11 @@ func (s *Service) SendClaimed(threadID, claimID, clientID string, frame []byte) 
 // Go wrote (forwardWith's envelope). false = not a send it takes (the
 // caller sends it to Node).
 func (s *Service) idleClaimed(threadID, claimID, clientID string, frame []byte) bool {
-	if s.IdleBuild == nil || s.ctl == nil || !s.local() || !genCreateInGo() || !EntryClaimEnabled() || !entryRowInGo() || s.UserSave == nil || os.Getenv("ALMA_NODE_GO_STARTED_TURN") == "1" {
+	if s.IdleBuild == nil || s.ctl == nil || !genCreateInGo() || !EntryClaimEnabled() || !entryRowInGo() || s.UserSave == nil || os.Getenv("ALMA_NODE_GO_STARTED_TURN") == "1" {
 		return false
+	}
+	if !s.local() && !awakeStarted(frame) {
+		return false // G236: with Node up, only a send with a user message
 	}
 	if idleSendThread(frame) != threadID {
 		return false

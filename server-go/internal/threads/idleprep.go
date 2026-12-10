@@ -28,13 +28,10 @@ package threads
 
 import (
 	"context"
-	"encoding/json"
 	"log"
 	"os"
 	"sync"
 	"time"
-
-	"github.com/yetone/alma/server-go/internal/jsonx"
 )
 
 func prepStopInGo() bool { return os.Getenv("ALMA_NODE_PREP_STOP") != "1" }
@@ -139,15 +136,11 @@ func (s *Service) stopPrep(threadID string) bool {
 // its own send is prepared — only with nothing queued before it, so it
 // never overtakes an earlier frame. Called with st.amu held.
 func (s *Service) heldStop(st *clientState, msg []byte) bool {
-	if len(st.aq) > 0 || !prepStopInGo() {
+	if len(st.aq) > 0 {
 		return false
 	}
-	var f localFrame
-	if err := json.Unmarshal(msg, &f); err != nil || f.Type != "stop_generation" || f.Data == nil || jsonx.Truthy(f.Data.ExpectedCronGeneration) {
-		return false
-	}
-	tid, ok := f.Data.ThreadID.(string)
-	if !ok || !s.preparing(tid) {
+	tid := s.prepStopOf(msg) // awaketurn.go
+	if tid == "" {
 		return false
 	}
 	go s.stopPrep(tid)
