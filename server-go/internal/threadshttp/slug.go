@@ -166,7 +166,7 @@ func (s *Service) generateSlug(ctx context.Context, text string) (string, error)
 	}
 	tctx, cancel := context.WithTimeout(ctx, slugTimeout)
 	defer cancel()
-	answer, ok, err := s.Slugs.Text(tctx, pid, mid, slugInstructions, text, toolgen.Usage{})
+	answer, ok, err := s.Slugs.Text(tctx, pid, mid, slugInstructions, text, toolgen.Usage{MinReasoning: true})
 	if err != nil {
 		if errors.Is(err, toolgen.ErrNode) {
 			return "", errSlugNode

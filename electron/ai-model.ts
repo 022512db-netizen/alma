@@ -27,6 +27,7 @@ import { withLlmSession, withUsageTracking, type UsagePurpose } from './usage-tr
 import { wrapFetchWithStreamUsageFallback } from './streamUsageOption';
 import { wrapFetchWithCacheControlFallback } from './cacheControlFallback';
 import { wrapFetchWithGoogleThinkingLevelFallback } from './reasoning-provider-options';
+import { applyAuxReasoning } from './aux-reasoning';
 import { withThinkingDisabled } from './aux-thinking-off';
 import { providerForModel } from './provider-key-routes';
 
@@ -485,7 +486,22 @@ export async function getProviderTypeById(providerId: string): Promise<string | 
  * @param modelId - The model ID to use
  * @returns The AI model instance, or null if provider not found/disabled/not authenticated
  */
-export async function getAIModelByProviderId(providerId: string, modelId: string, options?: { sessionId?: string; usage?: ModelUsageOption }) {
+export async function getAIModelByProviderId(
+    providerId: string,
+    modelId: string,
+    options?: {
+        sessionId?: string;
+        usage?: ModelUsageOption;
+        /** A short tool-model call (picks, rewrite, title): ask for the least reasoning the provider allows (X: @Xezn_w). */
+        minimalReasoning?: boolean;
+    }
+) {
+    const model = await getAIModelByProviderIdRaw(providerId, modelId, options);
+    if (!model || !options?.minimalReasoning) return model;
+    return applyAuxReasoning(model, providerId, modelId);
+}
+
+async function getAIModelByProviderIdRaw(providerId: string, modelId: string, options?: { sessionId?: string; usage?: ModelUsageOption }) {
     console.log(`[AIModel] getAIModelByProviderId called: providerId=${providerId}, modelId=${modelId}, isPlugin=${isPluginProvider(providerId)}`);
     if (isPluginProvider(providerId)) {
         // Plugin provider - check authentication first

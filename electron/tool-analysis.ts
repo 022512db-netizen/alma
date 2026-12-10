@@ -392,7 +392,7 @@ export async function analyzeToolsForMessage(
     }
 
     // Get AI model (handles both database and plugin providers)
-    const aiModel = await getAIModelByProviderId(providerId, modelId);
+    const aiModel = await getAIModelByProviderId(providerId, modelId, { minimalReasoning: true });
     if (!aiModel) {
         console.warn('Tool model provider not found, disabled, or not authenticated');
         return { tools: [], mcpTools: [], reasoning: 'Tool model provider not available' };

@@ -23,6 +23,9 @@ func inferReasoningLevels(modelID string) []any {
 	return []any{"low", "medium", "high", "xhigh", "max"}
 }
 
+// HasInferredReasoningLevels reports MAX_EFFORT_MODEL_PATTERN (gpt-5.6+, gpt-6+).
+func HasInferredReasoningLevels(modelID string) bool { return inferReasoningLevels(modelID) != nil }
+
 // deepseekLevels is [...DEEPSEEK_REASONING_LEVELS].
 func deepseekLevels() []any { return []any{"low", "high", "max"} }
 

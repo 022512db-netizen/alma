@@ -1,0 +1,110 @@
+package toolgen
+
+import (
+	"context"
+	"regexp"
+	"strings"
+
+	"github.com/yetone/alma/server-go/ai"
+	"github.com/yetone/alma/server-go/ai/jsjson"
+	"github.com/yetone/alma/server-go/ai/provider"
+	"github.com/yetone/alma/server-go/internal/providers"
+	"github.com/yetone/alma/server-go/internal/turns"
+)
+
+// electron/aux-reasoning.ts for the provider types toolgen builds: a short
+// tool-model call (tool and skill picks, the memory query rewrite, title,
+// slug, branch name) asks for the least reasoning the model allows. A
+// reasoning model left at its default (OpenAI thinks at medium) blew the 2 s
+// head start on every send (X: @Xezn_w, gpt-6-luna as the tool model).
+// Anthropic and Kimi don't think unless asked; moonshot, zai, volcengine and
+// ollama get no reasoning control in Node either.
+
+var openAIReasoningPrefix = regexp.MustCompile(`^(o1|o3|o4-mini)`)
+
+// isOpenAIReasoningModelID is isOpenAIReasoningModelId.
+func isOpenAIReasoningModelID(modelID string) bool {
+	id := strings.ToLower(strings.TrimSpace(modelID))
+	if i := strings.LastIndex(id, "/"); i >= 0 {
+		id = id[i+1:]
+	}
+	if openAIReasoningPrefix.MatchString(id) {
+		return true
+	}
+	if strings.HasPrefix(id, "gpt-5") && !strings.HasPrefix(id, "gpt-5-chat") {
+		return true
+	}
+	return providers.HasInferredReasoningLevels(id)
+}
+
+// auxReasoningOptions is buildAuxReasoningProviderOptions for typ: nil when
+// nothing applies. entry is the stored model (nil when not listed).
+func auxReasoningOptions(typ, providerName, modelID string, entry *modelEntry) provider.ProviderOptions {
+	openAIID := isOpenAIReasoningModelID(modelID)
+	stored := entry != nil && entry.reasoning
+	if !stored && !openAIID {
+		return nil
+	}
+	var levels []string
+	if entry != nil {
+		levels = entry.levels
+	}
+	effort := turns.SnapReasoningLevel("low", levels)
+	switch typ {
+	case "openai":
+		o := jsjson.Obj("reasoningEffort", effort, "reasoningSummary", nil)
+		forced := turns.ForcedResponsesReasoningOptions(modelID)
+		for _, k := range forced.Keys() {
+			v, _ := forced.Get(k)
+			o.Set(k, v)
+		}
+		return provider.ProviderOptions{"openai": o}
+	case "custom":
+		po := provider.ProviderOptions{"openai": jsjson.Obj("reasoningEffort", effort, "reasoningSummary", nil)}
+		if key := strings.TrimSpace(strings.Split(providerName, ".")[0]); key != "" {
+			po[key] = jsjson.Obj("reasoningEffort", effort)
+		}
+		return po
+	}
+	return nil
+}
+
+// addAuxReasoning is addAuxReasoning: aux goes under each key the caller
+// left without a reasoning choice, the caller's own fields win.
+func addAuxReasoning(po, aux provider.ProviderOptions) provider.ProviderOptions {
+	if aux == nil {
+		return po
+	}
+	out := po.Clone()
+	if out == nil {
+		out = provider.ProviderOptions{}
+	}
+	for key, val := range aux {
+		own := out[key]
+		if own != nil && (own.Has("reasoningEffort") || own.Has("reasoning") || own.Has("thinking") || own.Has("thinkingConfig")) {
+			continue
+		}
+		merged := val.Clone()
+		if own != nil {
+			for _, k := range own.Keys() {
+				v, _ := own.Get(k)
+				merged.Set(k, v)
+			}
+		}
+		out[key] = merged
+	}
+	return out
+}
+
+// withAuxReasoning is withAuxReasoning.
+func withAuxReasoning(m provider.LanguageModel, aux provider.ProviderOptions) provider.LanguageModel {
+	if aux == nil {
+		return m
+	}
+	return ai.WrapLanguageModel(ai.WrapLanguageModelOptions{Model: m, Middleware: []ai.LanguageModelMiddleware{{
+		TransformParams: func(_ context.Context, _ ai.MiddlewareCallType, p provider.CallOptions, _ provider.LanguageModel) (provider.CallOptions, error) {
+			p.ProviderOptions = addAuxReasoning(p.ProviderOptions, aux)
+			return p, nil
+		},
+	}}})
+}

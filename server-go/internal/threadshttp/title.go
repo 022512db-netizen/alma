@@ -402,7 +402,7 @@ func (s *Service) generateTitle(ctx context.Context, db *sql.DB, job *titleJob, 
 	}
 	text, ok, err := s.Titles.Gen.TextHeaders(ctx, job.providerID, job.model, instructions,
 		"Generate a concise title for this conversation:\n\n"+job.conversation,
-		map[string]string{"x-session-id": id}, toolgen.Usage{})
+		map[string]string{"x-session-id": id}, toolgen.Usage{MinReasoning: true})
 	if err != nil || !ok {
 		if err != nil {
 			log.Printf("[TitleGen] Title generation failed: %v", err)

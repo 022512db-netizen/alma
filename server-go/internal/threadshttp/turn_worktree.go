@@ -152,7 +152,7 @@ func (s *Service) generateBranchName(ctx context.Context, m branchToolModel, tex
 		log.Print(m.why)
 		return ""
 	}
-	answer, ok, err := s.Worktrees.Gen.Text(ctx, m.pid, m.mid, branchInstructions, text, toolgen.Usage{})
+	answer, ok, err := s.Worktrees.Gen.Text(ctx, m.pid, m.mid, branchInstructions, text, toolgen.Usage{MinReasoning: true})
 	if err != nil {
 		log.Printf("[BranchGen] Failed to generate branch name: %v", err)
 		return ""

@@ -25384,7 +25384,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             }
 
             const { providerId, modelId } = parsedToolModel;
-            const aiModel = await getAIModelByProviderId(providerId, modelId);
+            const aiModel = await getAIModelByProviderId(providerId, modelId, { minimalReasoning: true });
             if (!aiModel) {
                 console.log('[BranchGen] Tool model provider not available');
                 return null;
@@ -25458,7 +25458,7 @@ Output ONLY the branch name, nothing else.`,
             }
 
             const { providerId, modelId } = parsedToolModel;
-            const aiModel = await getAIModelByProviderId(providerId, modelId);
+            const aiModel = await getAIModelByProviderId(providerId, modelId, { minimalReasoning: true });
             if (!aiModel) {
                 console.log('[SlugGen] Tool model provider not available');
                 return null;
@@ -25602,7 +25602,7 @@ Output ONLY the folder name, nothing else.`,
             const { providerId, modelId } = parsedToolModel;
 
             // Get AI model (handles both database and plugin providers)
-            const aiModel = await getAIModelByProviderId(providerId, modelId);
+            const aiModel = await getAIModelByProviderId(providerId, modelId, { minimalReasoning: true });
             if (!aiModel) {
                 console.log('[Memory] Tool model provider not found, disabled, or not authenticated for query rewriting');
                 return userMessage;
@@ -25824,7 +25824,7 @@ Do NOT use quotes around the title. Do NOT include any explanation, just output 
 
             // Get AI model (handles both database and plugin providers)
             console.log(`[TitleGen] Getting AI model for provider=${providerId}, model=${modelId}...`);
-            const aiModel = await getAIModelByProviderId(providerId, modelId);
+            const aiModel = await getAIModelByProviderId(providerId, modelId, { minimalReasoning: true });
             console.log(`[TitleGen] AI model obtained: ${aiModel ? 'yes' : 'no'}`);
             if (!aiModel) {
                 console.log('[TitleGen] Tool model provider not found, disabled, or not authenticated');

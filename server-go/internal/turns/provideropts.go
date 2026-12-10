@@ -201,6 +201,11 @@ func snapReasoningLevel(requested string, levels []string) string {
 	return best
 }
 
+// SnapReasoningLevel is snapReasoningLevel for the tool model's least effort.
+func SnapReasoningLevel(requested string, levels []string) string {
+	return snapReasoningLevel(requested, levels)
+}
+
 // ResolveReasoningEffort is resolveReasoningEffort for the turn's prepare
 // (G7 4.3 step 3 part 3: openrouter's parallel-tool gate).
 func ResolveReasoningEffort(supports bool, requested, threadEffort, projectDefault *string, levels []string) string {
@@ -336,6 +341,11 @@ func forcedResponsesReasoningOptions(modelID string) *jsjson.Object {
 		return jsjson.NewObject()
 	}
 	return jsjson.Obj("forceReasoning", true, "systemMessageMode", "system")
+}
+
+// ForcedResponsesReasoningOptions is getForcedResponsesReasoningOptions.
+func ForcedResponsesReasoningOptions(modelID string) *jsjson.Object {
+	return forcedResponsesReasoningOptions(modelID)
 }
 
 func sendsOpenAIPromptCacheKey(providerType, pluginSdkType, customAPIFormat string) bool {

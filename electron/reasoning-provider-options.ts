@@ -47,7 +47,7 @@ export function getThinkingBudget(effort: string): number {
  * supported for this model. Use thinking level instead." (Discord: OpenCode Go
  * gemini-4-argon). Gemini 2.x and unrecognized ids keep the budget.
  */
-function parseGeminiVersion(modelId: string): { major: number; minor: number; variant: string } | null {
+export function parseGeminiVersion(modelId: string): { major: number; minor: number; variant: string } | null {
     const m = /(?:^|[/:_-])gemini-(\d+)(?:\.(\d+))?(?:-([a-z]+))?/i.exec(modelId);
     if (!m) return null;
     return { major: Number(m[1]), minor: m[2] ? Number(m[2]) : 0, variant: (m[3] || '').toLowerCase() };
@@ -250,6 +250,8 @@ export type ReasoningProviderContext = {
     /** OpenCode Go per-model transport; null for other providers. */
     openCodeGoFormat: string | null;
     modelSupportsReasoning: boolean;
+    /** Thinking levels the model lists, when known (the tool model's least effort snaps to them). */
+    reasoningLevels?: string[];
 };
 
 /**
@@ -351,7 +353,9 @@ export async function resolveReasoningProviderContext(modelString: string | null
     if (!parsed) return null;
     const { providerId, modelId } = parsed;
 
-    const modelSupportsReasoning = (await resolveModelCapabilities(providerId, modelId)).reasoning === true;
+    const capabilities = await resolveModelCapabilities(providerId, modelId);
+    const modelSupportsReasoning = capabilities.reasoning === true;
+    const reasoningLevels = Array.isArray(capabilities.reasoningLevels) && capabilities.reasoningLevels.length > 0 ? [...capabilities.reasoningLevels] : undefined;
 
     if (providerRegistry.isPluginProvider(providerId)) {
         return {
@@ -363,6 +367,7 @@ export async function resolveReasoningProviderContext(modelString: string | null
             customOptionsKey: null,
             openCodeGoFormat: null,
             modelSupportsReasoning,
+            ...(reasoningLevels ? { reasoningLevels } : {}),
         };
     }
 
@@ -378,6 +383,7 @@ export async function resolveReasoningProviderContext(modelString: string | null
         customOptionsKey: provider.type === 'custom' ? getOpenAICompatibleOptionsKey(db?.name) : null,
         openCodeGoFormat: provider.type === 'opencode-go' ? getOpenCodeGoModelApiFormat(modelId, db?.availableModels) : null,
         modelSupportsReasoning,
+        ...(reasoningLevels ? { reasoningLevels } : {}),
     };
 }
 

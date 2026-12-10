@@ -56,6 +56,9 @@ type Usage struct {
 	Off      bool
 	Purpose  string
 	ThreadID *string
+	// MinReasoning is getAIModelByProviderId's `minimalReasoning`: a short
+	// call the reply or the sidebar waits on asks for the least reasoning.
+	MinReasoning bool
 }
 
 // Service builds tool models.
@@ -114,6 +117,16 @@ func (s *Service) Model(ctx context.Context, providerID, modelID string, u Usage
 	m, err := s.raw(r, modelID, models)
 	if err != nil {
 		return nil, err
+	}
+	if u.MinReasoning {
+		var entry *modelEntry
+		for i := range models {
+			if models[i].isID && models[i].id == modelID {
+				entry = &models[i]
+				break
+			}
+		}
+		m = withAuxReasoning(m, auxReasoningOptions(r.typ, r.name, modelID, entry))
 	}
 	m = withStreamingFallback(m)
 	if !u.Off {
@@ -255,6 +268,9 @@ func (s *Service) generateMsg(ctx context.Context, providerID, modelID, instruct
 type modelEntry struct {
 	id                             string
 	isID, hasHeaders, hasExtraBody bool
+	// reasoning and levels are the stored capabilities (overrides first).
+	reasoning bool
+	levels    []string
 }
 
 func parseAvailableModels(raw sql.NullString) ([]modelEntry, bool) {
@@ -282,9 +298,37 @@ func parseAvailableModels(raw sql.NullString) ([]modelEntry, bool) {
 			continue
 		}
 		id, isStr := o.Val("id").(string)
-		out = append(out, modelEntry{id: id, isID: isStr, hasHeaders: truthy(o.Val("customHeaders")), hasExtraBody: truthy(o.Val("extraBody"))})
+		e := modelEntry{id: id, isID: isStr, hasHeaders: truthy(o.Val("customHeaders")), hasExtraBody: truthy(o.Val("extraBody"))}
+		e.reasoning, e.levels = storedReasoning(o)
+		out = append(out, e)
 	}
 	return out, true
+}
+
+// storedReasoning is a stored model's reasoning capability and levels,
+// capabilityOverrides before capabilities.
+func storedReasoning(o *jsonx.Object) (bool, []string) {
+	ov, _ := jsonx.AsObject(o.Val("capabilityOverrides"))
+	caps, _ := jsonx.AsObject(o.Val("capabilities"))
+	pick := func(key string) any {
+		if ov != nil && ov.Has(key) && ov.Val(key) != nil {
+			return ov.Val(key)
+		}
+		if caps != nil {
+			return caps.Val(key)
+		}
+		return nil
+	}
+	on, _ := pick("reasoning").(bool)
+	var levels []string
+	if list, ok := pick("reasoningLevels").([]any); ok {
+		for _, l := range list {
+			if str, ok := l.(string); ok {
+				levels = append(levels, str)
+			}
+		}
+	}
+	return on, levels
 }
 
 func truthy(v any) bool {

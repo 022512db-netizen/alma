@@ -98,7 +98,7 @@ func QueryRewriter(db func() *sql.DB, gen *toolgen.Service) Rewriter {
 		if !ok {
 			return query, nil
 		}
-		text, ok, err := gen.Text(ctx, providerID, modelID, rewriteInstructions, query, toolgen.Usage{})
+		text, ok, err := gen.Text(ctx, providerID, modelID, rewriteInstructions, query, toolgen.Usage{MinReasoning: true})
 		if errors.Is(err, toolgen.ErrNode) {
 			return "", httpx.ErrDefer
 		}

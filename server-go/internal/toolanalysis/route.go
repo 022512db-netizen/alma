@@ -98,10 +98,10 @@ func providerType(ctx context.Context, db *sql.DB, id string) (typ string, ok bo
 	return t.String, true
 }
 
-// Generator is Generate over toolgen (usage purpose 'tool', no thread).
+// Generator is Generate over toolgen (usage purpose 'tool', no thread, least reasoning).
 func Generator(g *toolgen.Service) Generate {
 	return func(ctx context.Context, providerID, modelID, system, prompt string) (*Response, bool, error) {
-		res, ok, err := g.ResultReady(ctx, providerID, modelID, system, prompt, toolgen.Usage{}, func() { Ready(ctx) })
+		res, ok, err := g.ResultReady(ctx, providerID, modelID, system, prompt, toolgen.Usage{MinReasoning: true}, func() { Ready(ctx) })
 		if err != nil || !ok {
 			return nil, ok, err
 		}
