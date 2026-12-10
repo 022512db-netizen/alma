@@ -184,7 +184,7 @@ enum MessageText {
     private static let mentionRe = try! NSRegularExpression(pattern: #"@\[([^\]\n]{1,200})\]\((alma://[^\s()]+)\)"#)
     private static let skillTagRe = try! NSRegularExpression(pattern: #"<([^>\n]+)>"#)
     private static let ansiRe = try! NSRegularExpression(
-        pattern: #"[\u{1B}\u{9B}][\[()#;?]*(?:[0-9]{1,4}(?:;[0-9]{0,4})*)?[0-9A-PR-TZcf-ntqry=><~]"#
+        pattern: #"[\x{1B}\x{9B}][\[()#;?]*(?:[0-9]{1,4}(?:;[0-9]{0,4})*)?[0-9A-PR-TZcf-ntqry=><~]"#
     )
     private static let toolPlaceholderRe = try! NSRegularExpression(
         pattern: #"^[ \t]*\*?[ \t]*\[Tool:[ \t]*[\w.\- ]+\][ \t]*\*?[ \t]*$"#,
