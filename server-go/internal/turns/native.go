@@ -288,13 +288,13 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 		}
 		run = func(c context.Context) (any, error) { return chromeRelayRun(c, h, kind, in) }
 	case "WebFetch":
-		if webViaDeepSeek(nt.Web) {
+		if t.webViaNode(nt.Web) {
 			return nil, false, nil
 		}
 		run = func(c context.Context) (any, error) { return t.nativeWebFetch(c, in) }
 	case "WebSearch":
 		web := nt.Web
-		if webViaDeepSeek(web) {
+		if t.webViaNode(web) {
 			return nil, false, nil
 		}
 		run = func(c context.Context) (any, error) { return t.nativeWebSearch(c, in, web, opts.Messages) }
@@ -1151,10 +1151,14 @@ func (k *keyedLocks) lock(key string) func() {
 	}
 }
 
-// webViaDeepSeek: Settings → Web Search → DeepSeek sends WebSearch and
-// WebFetch to DeepSeek's Search and Fetch APIs, and → MCP server to that
-// server's own search and fetch tools (Discord: xinmm), which only Node calls
-// (electron/tools/deepseekWeb.ts, mcpWeb.ts), so those calls go to Node.
-func webViaDeepSeek(web *nodebridge.TurnNativeWeb) bool {
-	return web != nil && (web.Engine == "deepseek" || web.Engine == "mcp")
+// webViaNode: Settings → Web Search → DeepSeek sends WebSearch and WebFetch
+// to DeepSeek's Search and Fetch APIs, which only Node calls
+// (electron/tools/deepseekWeb.ts). → MCP server asks that server's own
+// search and fetch tools (Discord: xinmm), in Go when the turn's MCP servers
+// are Go's (native_mcpweb.go), else in Node (mcpWeb.ts).
+func (t *turn) webViaNode(web *nodebridge.TurnNativeWeb) bool {
+	if web == nil {
+		return false
+	}
+	return web.Engine == "deepseek" || web.Engine == "mcp" && !webMCPInGo(t.mcpHost())
 }

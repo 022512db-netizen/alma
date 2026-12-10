@@ -141,10 +141,13 @@ type webSearcher struct {
 	engine   string
 	host     IABHost
 	redirect func(ctx context.Context, rawURL string) string
+	// mcpWeb is the MCP server Settings → Web Search chose, read when the
+	// search runs (native_mcpweb.go); nil: none.
+	mcpWeb func(ctx context.Context) (*mcpWeb, error)
 }
 
 func (t *turn) nativeWebSearch(ctx context.Context, in *jsjson.Object, web *nodebridge.TurnNativeWeb, msgs []ai.ModelMessage) (any, error) {
-	ws := &webSearcher{get: t.webGet, userAgent: web.UserAgent, engine: web.Engine}
+	ws := &webSearcher{get: t.webGet, userAgent: web.UserAgent, engine: web.Engine, mcpWeb: t.newMCPWeb}
 	if web.Engine == "google" && t.r.IAB != nil {
 		if h := t.r.IAB(); h != nil {
 			ws.host = h
@@ -339,6 +342,18 @@ func (ws *webSearcher) perform(ctx context.Context, query string, allowedIn, blo
 	blocked, ok2 := normalizeDomains(webSearchDefaultSkipped, blockedIn)
 	if !ok1 || !ok2 {
 		return nil, errNativeFallback
+	}
+	if ws.mcpWeb != nil {
+		m, err := ws.mcpWeb(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if m != nil {
+			out, ok, err := m.searchResults(ctx, query, allowed, blocked, maxResults, time.Now)
+			if err != nil || ok {
+				return out, err
+			}
+		}
 	}
 	serp, err := ws.collectSerp(ctx, query)
 	if err != nil {

@@ -26266,3 +26266,27 @@ by `parseInt` clamped to 1..100). A NaN limit is the same 500
 `Invalid array length`. The model failing to load, a query that does not
 embed, a blob that is not float32s or a row this port does not reproduce
 is still Node's. Kill switch `ALMA_NODE_LOCAL_EMBED=1`.
+
+## G267 — WebSearch and WebFetch through an MCP server run in Go
+
+Settings → Web Search → MCP server (`electron/tools/mcpWeb.ts`, Discord:
+xinmm) no longer sends WebSearch and WebFetch to Node when the turn's MCP
+servers are Go's (`MCPDirect` with Go's manager). `native_mcpweb.go` reads
+the setting at the call as `mcpWebServer()` does (engine `mcp`, trimmed
+non-empty `mcpServer`), picks the server's search tool (`web_search` first,
+then a plain search, never a memory tool) and fetch tool, keys the query,
+count and URL arguments off the tool's `inputSchema.properties` (a
+primitive there throws in Node, so the default search runs), calls it
+through `callMCPTool` (arguments healed like `normalizeMCPToolArgs`), and
+reads rows from `structuredContent` or JSON text (`results`, `items`,
+`organic`, `data`, `web`, `.results` one level down), else the text as one
+result titled by the query. Search results are cut to `max_results`, the
+linked ones go through `filterSerpResults` with each URL's last row
+standing for it, and come back as `{title, url, snippet?, markdown?,
+summary?, fetchedAt}`. WebFetch asks the server first unless the URL is not
+http(s) or Alma holds cookies for the site, and answers with
+`webFetchOutput(url, 'text/markdown', text, prompt)`. No tool, an error
+result, an empty fetch or a failed call searches or fetches as before; a
+cancelled call stops. JSON text with a lone surrogate escape, and a turn
+whose MCP servers are Node's, stay Node's. DeepSeek is still Node's.
+Kill switch `ALMA_NODE_WEB_MCP=1`.

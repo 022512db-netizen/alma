@@ -55,6 +55,19 @@ func (t *turn) webGet(ctx context.Context, rawURL string, headers []providers.He
 }
 
 func (t *turn) nativeWebFetch(ctx context.Context, in *jsjson.Object) (any, error) {
+	if _, _, ok := intField(in, "max_bytes"); !ok {
+		return nil, errNativeFallback
+	}
+	m, err := t.newMCPWeb(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if m != nil {
+		out, ok, err := t.fetchViaMCP(ctx, m, in.GetString("url"), in.GetString("prompt"))
+		if err != nil || ok {
+			return out, err
+		}
+	}
 	return webFetchRun(ctx, t.webGet, in)
 }
 
@@ -97,6 +110,12 @@ func webFetchRun(ctx context.Context, get func(context.Context, string, []provid
 		}
 		markdown = md
 	}
+	return webFetchOutput(rawURL, contentType, markdown, prompt)
+}
+
+// webFetchOutput is webFetch.ts webFetchOutput: the page's markdown as the
+// tool's result (contentType a string, or nil for null).
+func webFetchOutput(rawURL string, contentType any, markdown, prompt string) (any, error) {
 	if htmlmd.UTF16Len(jsStripSpace(markdown)) < 50 {
 		markdown = webJSWarning + markdown
 	}
