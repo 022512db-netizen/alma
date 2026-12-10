@@ -976,7 +976,10 @@ func (a *App) sbProjectCard(c *ui.Context, p *theme.Palette, op float32) {
 		if !collapsed {
 			// 3.25 on top: the first row sits as far under the tabs as
 			// Simple's first chat (13.4 from the tab box), not 19.9.
-			ui.Column(c).Grow(1).Padding(w3Num(3.25, 6.5), 8.125, 8.125, 8.125).Children(func() {
+			// 6.5 at the start, as GTD's list: its rows, and the folder and
+			// name in them, line up under the computer picker and the
+			// Alma/Herdr toggle as GTD's do (Discord: WuSix).
+			ui.Column(c).Grow(1).Padding(w3Num(3.25, 6.5), 8.125, 8.125, w3Num(6.5, 8.125)).Children(func() {
 				if a.selectMode {
 					a.sbProjSelectBand(c, p)
 				} else {
@@ -1323,7 +1326,7 @@ func (a *App) sbProjAddView(c *ui.Context, p *theme.Palette) {
 	s := &a.sb
 	label := i18n.T("workspace.addWorkspace", "Add Project")
 	ui.Box(c.Key(sbProjItemKey{sbPKAdd, ""})).Padding(0, 0, 3.25, 0).Children(func() {
-		b := ui.ButtonBase(c.Key("sbAddProj")).Height(mgRowH).Radius(mgRowRadius).PaddingX(6.5).Gap(8).AlignItems(ui.Center).Label(label)
+		b := ui.ButtonBase(c.Key("sbAddProj")).Height(mgRowH).Radius(mgRowRadius).PaddingStart(5.4).PaddingEnd(6.5).Gap(8).AlignItems(ui.Center).Label(label)
 		hov := b.Hovered()
 		b.Border(1, ui.Color{})
 		if hov {
@@ -1520,7 +1523,7 @@ func (a *App) sbGroupHeader(c *ui.Context, p *theme.Palette, g *sbProjGroup) {
 	s := &a.sb
 	closed := s.projCollapsed[g.id] || s.mo.closeID == g.id
 	a.sbmoHeaderBox(c, g, ui.Box(c.Key(sbProjItemKey{sbPKHeader, g.id})).Padding(0, 0, w3Num(2, 3.25), 0)).Children(func() {
-		h := ui.ButtonBase(c.Key("hdr")).Height(w3Num(mgRowH, 23.5)).Radius(mgRowRadius).PaddingX(w3Num(8, 6.5)).Gap(4.875).AlignItems(ui.Center).Label(g.name)
+		h := ui.ButtonBase(c.Key("hdr")).Height(w3Num(mgRowH, 23.5)).Radius(mgRowRadius).PaddingStart(6.5).PaddingEnd(w3Num(8, 6.5)).Gap(4.875).AlignItems(ui.Center).Label(g.name)
 		hov := h.Hovered() // z6: Height 23.5 under retro: borderless 3+17.5+3
 		// Magpie's side-nav row: no edge and no ground, --pill under the
 		// pointer, open or shut alike.
