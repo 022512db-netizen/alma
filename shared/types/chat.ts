@@ -290,6 +290,13 @@ export interface ChatThreadMetadata {
      * record's presence is what stops the automation ever tagging it again.
      */
     autoTodo?: { at: string; what: string; quote: string };
+    /**
+     * The thread this one was forked from (Create Branch, /fork, a side
+     * chat). parentThreadId alone also links a channel's `/new`
+     * continuation; this is what tells a fork apart, so the sidebar can
+     * nest it under its source.
+     */
+    branchOf?: string;
 }
 
 export interface ChatThread {

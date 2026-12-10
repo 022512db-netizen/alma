@@ -4005,6 +4005,7 @@
             "findInThread": "チャット内を検索",
             "openInNewWindow": "新しいウインドウで開く",
             "copy": "コピー",
+            "copyLink": "リンクをコピー",
             "copyConversation": "チャット（Markdown）",
             "copyPath": "パス",
             "copyThreadId": "スレッド ID",

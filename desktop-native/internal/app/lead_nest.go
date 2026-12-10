@@ -26,6 +26,11 @@ type leadNest struct {
 	// The list drawn now.
 	depth map[string]int // a row's depth
 	kids  map[string]int // a lead's threads in the list (shown or folded)
+
+	// fork_nest.go: the leads' threads and the forks, together.
+	allKey sbForkKey
+	all    map[string]string
+	leads  map[string]bool // the leads among all's parents
 }
 
 // leadNestParents maps each Alma thread of an Alma lead to the lead, from
@@ -82,62 +87,96 @@ func (a *App) leadNestParents(h *leadHub) map[string]string {
 
 // leadNestRows puts each lead's threads in rows right under the lead, in
 // their own order; a folded lead's are left out but for the open one. A
-// thread whose lead is not in rows stays where it is.
+// thread whose lead is not in rows stays where it is. Forks file under
+// their source the same way (fork_nest.go).
 func (a *App) leadNestRows(rows []int) []int {
 	h := a.leadHub()
 	n := &h.nest
 	clear(n.depth)
 	clear(n.kids)
-	parent := a.leadNestParents(h)
+	parent := a.sbNestParents()
 	if len(parent) == 0 || len(rows) == 0 {
 		return rows
 	}
 	if n.depth == nil {
 		n.depth, n.kids = map[string]int{}, map[string]int{}
 	}
+	return a.sbNestOrder(rows, parent, true, func(id string, d, kids int) {
+		if d > 0 {
+			n.depth[id] = d
+		}
+		if kids > 0 {
+			n.kids[id] = kids
+		}
+	})
+}
+
+// sbNestOrder puts each row whose parent is in rows right under it, in
+// rows' order, and leaves out a folded parent's (but for the open one and
+// the rows above it when keepCurrent). mark gets each row's depth and how many rows it has under
+// it, folded or not. Past leadNestMax rows stay at that depth rather than
+// going missing.
+func (a *App) sbNestOrder(rows []int, parent map[string]string, keepCurrent bool, mark func(id string, d, kids int)) []int {
+	if len(parent) == 0 || len(rows) == 0 {
+		return rows
+	}
+	// A leaving row's ghost (ri past a.threads) neither nests nor has rows
+	// under it: it stays where it was while it goes.
+	idOf := func(ri int) string {
+		if ri < len(a.threads) {
+			return a.threads[ri].ID
+		}
+		return ""
+	}
 	shown := make(map[string]bool, len(rows))
 	for _, ri := range rows {
-		if ri < len(a.threads) {
-			shown[a.threads[ri].ID] = true
+		if id := idOf(ri); id != "" {
+			shown[id] = true
 		}
 	}
 	var kidsOf map[string][]int
 	top := make([]int, 0, len(rows))
 	for _, ri := range rows {
-		if ri < len(a.threads) {
-			if lid := parent[a.threads[ri].ID]; lid != "" && shown[lid] {
-				if kidsOf == nil {
-					kidsOf = map[string][]int{}
-				}
-				kidsOf[lid] = append(kidsOf[lid], ri)
-				continue
+		if pid := parent[idOf(ri)]; pid != "" && shown[pid] {
+			if kidsOf == nil {
+				kidsOf = map[string][]int{}
 			}
+			kidsOf[pid] = append(kidsOf[pid], ri)
+			continue
 		}
 		top = append(top, ri)
 	}
 	if kidsOf == nil {
 		return rows
 	}
+	// The open conversation, and the rows on its way up, stay under a
+	// folded row.
+	var keep map[string]bool
+	if keepCurrent && a.current != "" {
+		keep = map[string]bool{}
+		for id, d := a.current, 0; id != "" && !keep[id] && d <= len(rows); id, d = parent[id], d+1 {
+			keep[id] = true
+		}
+	}
 	out := make([]int, 0, len(rows))
+	seen := make(map[int]bool, len(rows))
 	var emit func(ri, d int)
 	emit = func(ri, d int) {
+		if seen[ri] { // a loop the parent maps let through
+			return
+		}
+		seen[ri] = true
 		out = append(out, ri)
-		if ri >= len(a.threads) {
-			return
-		}
-		id := a.threads[ri].ID
-		if d > 0 {
-			n.depth[id] = d
-		}
+		id := idOf(ri)
 		ks := kidsOf[id]
-		if len(ks) == 0 || d >= leadNestMax {
+		mark(id, d, len(ks))
+		if len(ks) == 0 {
 			return
 		}
-		n.kids[id] = len(ks)
 		fold := a.leadFolded(id)
 		for _, k := range ks {
-			if !fold || a.threads[k].ID == a.current {
-				emit(k, d+1)
+			if !fold || keep[idOf(k)] {
+				emit(k, min(d+1, leadNestMax))
 			}
 		}
 	}
@@ -154,10 +193,15 @@ func (a *App) leadNestRows(rows []int) []int {
 const leadFoldPath = "ui.foldLeadThreads"
 
 // leadFolded is whether a lead's threads are folded: the person's own
-// choice on its chevron, else the setting.
+// choice on its chevron, else the setting. A conversation that only has
+// forks under it starts open.
 func (a *App) leadFolded(id string) bool {
-	if f, ok := a.leadHub().nest.folded[id]; ok {
+	n := &a.leadHub().nest
+	if f, ok := n.folded[id]; ok {
 		return f
+	}
+	if n.leads != nil && !n.leads[id] {
+		return false
 	}
 	return truthy(a.settingAt(leadFoldPath))
 }
@@ -172,8 +216,14 @@ func leadNestIndent(d int, gap float32) float32 { return float32(d) * (12 + gap)
 // leadNestChevron is the fold on a lead's row, before its title; it
 // reports a click. Rows of leads without threads in the list draw none.
 func (a *App) leadNestChevron(c *ui.Context, p *theme.Palette, id string, fg ui.Color) bool {
+	return a.sbNestChevron(c, p, id, a.leadHub().nest.kids[id], fg)
+}
+
+// sbNestChevron is the fold before the title of a row with kids rows
+// under it (none without); it reports a click.
+func (a *App) sbNestChevron(c *ui.Context, p *theme.Palette, id string, kids int, fg ui.Color) bool {
 	n := &a.leadHub().nest
-	if n.kids[id] == 0 {
+	if kids == 0 {
 		return false
 	}
 	open := !a.leadFolded(id)
@@ -198,5 +248,6 @@ func (a *App) leadNestChevron(c *ui.Context, p *theme.Palette, id string, fg ui.
 		n.folded = map[string]bool{}
 	}
 	n.folded[id] = open
+	a.sbTouch() // the layouts that cache their rows build them again
 	return true
 }

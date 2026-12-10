@@ -4047,6 +4047,7 @@
             "findInThread": "Find in chat",
             "openInNewWindow": "Open in New Window",
             "copy": "Copy",
+            "copyLink": "Copy Link",
             "copyConversation": "Chat as Markdown",
             "copyPath": "Path",
             "copyThreadId": "Thread ID",

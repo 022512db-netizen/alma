@@ -59,8 +59,9 @@ type sbGtdItem struct {
 	flat  int // its index in the flat list of shown rows
 	more  int // hidden rows behind Show more
 	exp   bool
-	gap   bool // a header after another group's rows: air above it
-	last  bool // a group's last row (or its Show more): its rule ends short
+	gap   bool       // a header after another group's rows: air above it
+	last  bool       // a group's last row (or its Show more): its rule ends short
+	nest  sbNestMark // fork_nest.go: under its source, or the source of rows under it
 }
 
 // sbGtdMenuState is an open label-header or Labels menu: labelID ""
@@ -167,14 +168,18 @@ func (a *App) sbGtdBuild() {
 		}
 		items = append(items, it)
 	}
+	marks := map[string]sbNestMark{}
 	rows := func(list []int, sec string) {
+		clear(marks)
+		list = a.sbNestList(list, false, marks) // fork_nest.go: forks under their source
 		exp := s.gtdMore[sec]
 		n := len(list)
 		if !exp {
 			n = min(n, sbGtdMaxRows)
 		}
 		for _, ti := range list[:n] {
-			items = append(items, sbGtdItem{key: sec + "-thread-" + a.threads[ti].ID, kind: sbGKRow, sec: sec, ti: ti, flat: len(flat)})
+			id := a.threads[ti].ID
+			items = append(items, sbGtdItem{key: sec + "-thread-" + id, kind: sbGKRow, sec: sec, ti: ti, flat: len(flat), nest: marks[id]})
 			flat = append(flat, ti)
 		}
 		if len(list) > sbGtdMaxRows {
@@ -622,6 +627,10 @@ func (a *App) sbGtdRow(c *ui.Context, p *theme.Palette, it *sbGtdItem, t *api.Th
 	ui.Box(c.Key(it.key)).Padding(0, sbGtdInset, 0, sbGtdRowX()).Children(func() {
 		row := ui.ButtonBase(c.Key("row")).MinHeight(denH).Radius(mgRowRadius).PaddingStart(denPS).PaddingEnd(11.7).PaddingY(denPY).Gap(denGap)
 		row.AlignItems(ui.Center).Label(title)
+		if it.nest.depth > 0 {
+			row.MarginStart(leadNestIndent(it.nest.depth, denGap)) // fork_nest.go
+		}
+		fold := false
 		if !renaming && !sel {
 			a.w8ThreadDrag(row, id, title) // w8_dnd.go: threadDragProps
 		}
@@ -649,6 +658,7 @@ func (a *App) sbGtdRow(c *ui.Context, p *theme.Palette, it *sbGtdItem, t *api.Th
 			tfg = p.SidebarAccFg
 		}
 		row.Children(func() {
+			fold = a.sbNestChevron(c, p, id, it.nest.kids, tfg) // fork_nest.go: a source folds its forks
 			m := sbThreadMeta(t)
 			auto := !sel && m.AutoTodo != nil && m.GtdStatus == "todo"
 			var marks []sbInk // the torch lights the row's icons with its title
@@ -702,7 +712,7 @@ func (a *App) sbGtdRow(c *ui.Context, p *theme.Palette, it *sbGtdItem, t *api.Th
 				ui.Box(c).Size(4.875, 4.875).Radius(2.4375).Background(a.ux26DotColor(p, id))
 			})
 		}
-		if renaming {
+		if renaming || fold {
 			return
 		}
 		if row.RightClicked() {

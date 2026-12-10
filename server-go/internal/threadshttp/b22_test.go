@@ -147,8 +147,8 @@ func TestB22BranchKeyOrder(t *testing.T) {
 	cases := []struct {
 		name, first, order string
 	}{
-		{"user first", "user", "chronology,activePath,_activePathRebuilt"},
-		{"assistant first", "assistant", "activePath,chronology,_activePathRebuilt"},
+		{"user first", "user", "branchOf,chronology,activePath,_activePathRebuilt"},
+		{"assistant first", "assistant", "branchOf,activePath,chronology,_activePathRebuilt"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

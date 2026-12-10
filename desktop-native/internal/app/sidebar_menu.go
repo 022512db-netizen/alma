@@ -203,7 +203,11 @@ func (a *App) sbThreadMenu(c *ui.Context, p *theme.Palette) bool {
 				a.ux23RegenTitle(t.ID) // ux23_title.go
 				close()
 			}
-			sub("copy", luCopy, i18n.T("sidebar.contextMenu.copy", "Copy"))            // ux37_copy_thread.go
+			sub("copy", luCopy, i18n.T("sidebar.contextMenu.copy", "Copy")) // ux37_copy_thread.go
+			if !gtd && item("link", luLink2, p.Foreground, i18n.T("sidebar.contextMenu.copyLink", "Copy Link"), p.Foreground) {
+				a.sessionLinkCopy(t.ID) // session_link.go; GTD has it beside "Have Alma read this conversation"
+				close()
+			}
 			sub("export", apIDownload, i18n.T("sidebar.contextMenu.export", "Export")) // ex_thread_export.go
 			if !a.qwQuickChat() {
 				on := a.unread[t.ID]
@@ -276,6 +280,10 @@ func (a *App) sbThreadMenu(c *ui.Context, p *theme.Palette) bool {
 				}
 				if summ.Clicked() && open {
 					a.sbSummarize([]string{t.ID})
+					close()
+				}
+				if item("link", luLink2, p.Foreground, i18n.T("sidebar.contextMenu.copyLink", "Copy Link"), p.Foreground) {
+					a.sessionLinkCopy(t.ID) // session_link.go
 					close()
 				}
 				menuSeparator(c, p)

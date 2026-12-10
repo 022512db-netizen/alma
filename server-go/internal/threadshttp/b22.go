@@ -1107,7 +1107,9 @@ func (s *Service) branch(w http.ResponseWriter, r *http.Request, body []byte, ov
 		at := func(k int) string { return base.Add(time.Duration(k) * time.Millisecond).Format(isoLayout) }
 
 		// The final metadata, keys in the order Node's successive merges
-		// leave them: addMessage's chronology (user participations),
+		// leave them: the fork's branchOf (what nests it under its source;
+		// parentThreadId alone is also a channel's /new continuation),
+		// addMessage's chronology (user participations),
 		// the activePath append, the hydrated read's _activePathRebuilt,
 		// then the chronology refresh (in place, or appended).
 		path := make([]any, len(copies))
@@ -1134,6 +1136,7 @@ func (s *Service) branch(w http.ResponseWriter, r *http.Request, body []byte, ov
 			return err
 		}
 		meta := jsonx.NewObject()
+		meta.Set("branchOf", srcID)
 		if firstUser == 0 {
 			meta.Set("chronology", chron)
 		}

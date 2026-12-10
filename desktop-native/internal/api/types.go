@@ -27,6 +27,7 @@ type Thread struct {
 	SidebarPinSlot      *int            `json:"sidebarPinSlot,omitempty"`
 	IsIncognito         bool            `json:"isIncognito,omitempty"`
 	EnableArtifacts     bool            `json:"enableArtifacts,omitempty"`
+	ParentThreadID      *string         `json:"parentThreadId,omitempty"` // a branch's source, or the chat a channel's /new continued
 	ReasoningEffort     string          `json:"reasoningEffort,omitempty"`
 	FastMode            bool            `json:"fastMode,omitempty"`
 	SkillIDs            json.RawMessage `json:"skillIds,omitempty"`

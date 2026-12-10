@@ -16698,6 +16698,10 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 undefined,
                 sourceThreadId,
             );
+            // A fork says so: parentThreadId alone is also a channel's `/new`
+            // continuation, and only a fork nests under its source in the
+            // sidebar.
+            databaseService.updateThread(newThread.id, { metadata: { branchOf: sourceThreadId } }, { skipUpdatedAt: true });
             // ...and its reasoning level and Fast mode: a side chat asks
             // beside its thread the way that thread was asking (Discord:
             // Kayphoon), not at the column's 'medium' default.

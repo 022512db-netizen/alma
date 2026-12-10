@@ -4046,6 +4046,7 @@
             "findInThread": "在对话中查找",
             "openInNewWindow": "在新窗口打开",
             "copy": "复制",
+            "copyLink": "复制链接",
             "copyConversation": "对话",
             "copyPath": "路径",
             "copyThreadId": "会话 ID",

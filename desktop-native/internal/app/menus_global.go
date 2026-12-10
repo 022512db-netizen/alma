@@ -129,6 +129,9 @@ func (a *App) menusDeliverLink(raw string) {
 	if err != nil || !strings.EqualFold(u.Scheme, "alma") {
 		return
 	}
+	if a.sessionLinkOpen(raw) { // session_link.go: alma://thread/<id>
+		return
+	}
 	route := strings.TrimRight(u.Host+u.Path, "/")
 	switch route {
 	case "team/join":

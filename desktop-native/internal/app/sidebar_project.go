@@ -68,15 +68,16 @@ const (
 type sbProjItem struct {
 	key    any
 	kind   sbProjKind
-	g      int    // the group
-	ti     int    // sbPKRow: the index into a.threads
-	hidden int    // sbPKFold: how many the fold hides
-	sub    string // sbPKRow: "Last activity: …"
-	tip    string // sbPKRow: the subtitle's title, the conversation times
-	merged bool   // sbPKRow: a merged worktree's thread
-	idx    int    // sbPKRow: its place in the group, for the stagger
-	ago    string // sbPKRow: the short time at the line's end (sbShortAgo)
-	last   bool   // the project's last item: .nav-sub's margin under it
+	g      int        // the group
+	ti     int        // sbPKRow: the index into a.threads
+	hidden int        // sbPKFold: how many the fold hides
+	sub    string     // sbPKRow: "Last activity: …"
+	tip    string     // sbPKRow: the subtitle's title, the conversation times
+	merged bool       // sbPKRow: a merged worktree's thread
+	idx    int        // sbPKRow: its place in the group, for the stagger
+	ago    string     // sbPKRow: the short time at the line's end (sbShortAgo)
+	last   bool       // the project's last item: .nav-sub's margin under it
+	nest   sbNestMark // sbPKRow: under its source, or the source of rows under it (fork_nest.go)
 }
 
 type sbProjItemKey struct {
@@ -769,6 +770,7 @@ func (a *App) sbProjBuild() {
 	}
 
 	items := s.projItems[:0]
+	marks := map[string]sbNestMark{}
 	s.proj.projects, s.proj.total = 0, 0
 	for gi := range groups {
 		g := &groups[gi]
@@ -809,28 +811,35 @@ func (a *App) sbProjBuild() {
 			continue
 		}
 		revealed := s.projRevealed[g.id]
-		folds := len(g.threads) > recentN
+		clear(marks)
+		list := a.sbNestList(g.threads, true, marks) // fork_nest.go: forks under their source
+		nrow := func(ti, k int) sbProjItem {
+			it := row(gi, ti, k)
+			it.nest = marks[a.sbThread(ti).ID]
+			return it
+		}
+		folds := len(list) > recentN
 		if folds && !revealed {
-			for k, ti := range g.threads[:recentN] {
-				items = append(items, row(gi, ti, k))
+			for k, ti := range list[:recentN] {
+				items = append(items, nrow(ti, k))
 			}
 			pins := false
-			for k, ti := range g.threads {
+			for k, ti := range list {
 				if k >= recentN && a.sbThread(ti).ID == a.current {
-					items = append(items, row(gi, ti, k))
+					items = append(items, nrow(ti, k))
 					pins = true
 					break
 				}
 			}
-			n := len(g.threads) - recentN
+			n := len(list) - recentN
 			if pins {
 				n--
 			}
 			items = append(items, sbProjItem{key: sbProjItemKey{sbPKFold, g.id}, kind: sbPKFold, g: gi, hidden: n})
 			continue
 		}
-		for k, ti := range g.threads {
-			items = append(items, row(gi, ti, k))
+		for k, ti := range list {
+			items = append(items, nrow(ti, k))
 		}
 		if folds {
 			items = append(items, sbProjItem{key: sbProjItemKey{sbPKFold, g.id}, kind: sbPKFold, g: gi, hidden: -1})
@@ -1699,6 +1708,10 @@ func (a *App) sbProjRow(c *ui.Context, p *theme.Palette, it *sbProjItem, t *api.
 	} else { // Magpie's .nav-sub > button: 26 high, 0 10 in, 6 round
 		row.MinHeight(mgNavSubH).Radius(mgNavSubRadius).PaddingY((mgNavSubH - 16.25) / 2).PaddingStart(9).PaddingEnd(8).AlignItems(ui.Center)
 	}
+	rowGap := w3Num(6, 4.875)
+	if it.nest.depth > 0 {
+		row.MarginStart(leadNestIndent(it.nest.depth, rowGap)) // fork_nest.go
+	}
 	a.sbFleeting(c, row, id)
 	if !renaming {
 		a.w8ThreadDrag(row, id, title) // w8_dnd.go: threadDragProps
@@ -1729,7 +1742,7 @@ func (a *App) sbProjRow(c *ui.Context, p *theme.Palette, it *sbProjItem, t *api.
 	}
 	fg = w3SideRow(c, row, active, fg) // w3_retro.go
 	fg = fadeColor(row, fgKey{}, fg, 200*time.Millisecond)
-	delClicked, starClicked := false, false
+	delClicked, starClicked, foldClicked := false, false, false
 	x := a.sbExtraOf(id)
 	show := hovered || menuOpen || a.armedDelete == id
 	split := !a.sbBusy(id) && a.sbInSplit(id)
@@ -1752,7 +1765,8 @@ func (a *App) sbProjRow(c *ui.Context, p *theme.Palette, it *sbProjItem, t *api.
 			col.PaddingEnd(16)
 		}
 		col.Children(func() {
-			ui.Row(c).Gap(w3Num(6, 4.875)).AlignItems(ui.Center).Children(func() {
+			ui.Row(c).Gap(rowGap).AlignItems(ui.Center).Children(func() {
+				foldClicked = a.sbNestChevron(c, p, id, it.nest.kids, fg) // fork_nest.go: a source folds its forks
 				var star sbInk
 				if t.IsFavorited {
 					star, starClicked = a.sbStarMark(c, id, 13) // sb_marks.go: a click unfavourites
@@ -1819,7 +1833,7 @@ func (a *App) sbProjRow(c *ui.Context, p *theme.Palette, it *sbProjItem, t *api.
 			})
 		}
 	})
-	if delClicked || starClicked || renaming {
+	if delClicked || starClicked || foldClicked || renaming {
 		return
 	}
 	if row.RightClicked() {

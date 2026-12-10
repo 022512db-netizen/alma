@@ -309,7 +309,8 @@ func (a *App) cmpPaste(svc ui.Services, key, text string) bool {
 		return true
 	}
 	if text != "" {
-		return false
+		// session_link.go: a conversation's link goes in as its reference.
+		return a.sessionLinkPaste(key, text)
 	}
 	// w4_composer.go: any image/* the clipboard holds, else its PNG.
 	mt, data, ok := w4ClipImage(svc.ClipboardFormats(), func(f transfer.Format) ([]byte, error) {
