@@ -19,7 +19,7 @@ CREATE TABLE app_settings (id TEXT PRIMARY KEY, settings_data TEXT NOT NULL, cre
 CREATE TABLE providers (id TEXT PRIMARY KEY, name TEXT NOT NULL, type TEXT NOT NULL, models TEXT NOT NULL DEFAULT '[]',
  available_models TEXT NOT NULL DEFAULT '[]', api_key TEXT NOT NULL DEFAULT '', base_url TEXT, api_version TEXT, is_response_api INTEGER,
  use_max_completion_tokens INTEGER, custom_headers TEXT, image_generation_mode TEXT, api_format TEXT, acp_command TEXT, acp_args TEXT,
- acp_mcp_server_ids TEXT, acp_auth_method_id TEXT, acp_api_provider_id TEXT, acp_model_mapping TEXT, copilot_account_id TEXT, icon TEXT, key_routes TEXT,
+ acp_mcp_server_ids TEXT, acp_auth_method_id TEXT, acp_api_provider_id TEXT, acp_model_mapping TEXT, acp_env TEXT, copilot_account_id TEXT, icon TEXT, key_routes TEXT,
  enabled INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL DEFAULT 'c', updated_at TEXT NOT NULL DEFAULT 'u');
 CREATE TABLE workspaces (id TEXT PRIMARY KEY, path TEXT, name TEXT, icon TEXT, remote_host_id TEXT, is_temporary INTEGER NOT NULL DEFAULT 0,
  show_in_list INTEGER NOT NULL DEFAULT 1, is_session INTEGER NOT NULL DEFAULT 0, is_worktree INTEGER NOT NULL DEFAULT 0, parent_workspace_id TEXT,

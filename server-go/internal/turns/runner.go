@@ -286,6 +286,9 @@ type Runner struct {
 	// SteerTake removes the steers a Node-less turn's fold took from the
 	// registry's queue (steerfold.go; nil: such a fold is left undone).
 	SteerTake func(threadID string, ids []string)
+	// ACPContinueRow writes a Node-less ACP turn's 'continue' user message
+	// (threadshttp.ACPContinueRow, G279); false: nothing was written.
+	ACPContinueRow func(ctx context.Context, threadID string) bool
 	// FailureNotice writes an automated turn's failure notice row
 	// (threadshttp.FailureNotice): its index and message_added; false:
 	// nothing was written.
@@ -1923,7 +1926,7 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 				acpDenials++
 				log.Printf("[ACP] Auto-continuing after permission denial (attempt %d/%d)", acpDenials, maxACPDenialContinuations)
 				t.r.fence()
-				cr, err := t.acpContinue()
+				cr, ins, err := t.acpContinue()
 				switch {
 				case err != nil:
 					log.Printf("[turns] turn %s: ACP continuation: %v", p.TurnID, err)
@@ -1933,7 +1936,7 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 					return nil, &nodebridge.TurnError{Message: "Generation stopped", Name: "AbortError"}
 				default:
 					t.storageID, t.uiMessageID = cr.MessageStorageID, cr.UIMessageID
-					t.setInsertOptions(nil) // Node's continuation placed the bubble
+					t.setInsertOptions(ins) // nil: Node's continuation placed the bubble
 					tr, seed, latest = nil, nil, nil
 					prevReasoning = false
 					t.mu.Lock()

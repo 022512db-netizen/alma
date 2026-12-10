@@ -8,6 +8,8 @@ import (
 	"github.com/yetone/alma/server-go/ai"
 	"github.com/yetone/alma/server-go/ai/provider"
 	"github.com/yetone/alma/server-go/internal/acpsession"
+	"github.com/yetone/alma/server-go/internal/dbrow"
+	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 )
 
@@ -67,13 +69,42 @@ func (t *turn) resetWatchdog() {
 }
 
 // acpContinue has Node save the 'continue' user message and retarget the
-// turn's assistant row to the next bubble.
-func (t *turn) acpContinue() (*nodebridge.TurnACPContinueResponse, error) {
-	b, ok := t.r.Bridge.(ACPBridge)
-	if !ok {
-		return nil, errors.New("bridge has no ACP continuation")
-	}
+// turn's assistant row to the next bubble; a Node-less turn's is Go's
+// (G279), which also answers the next bubble's insert options (nil: Node
+// placed it).
+func (t *turn) acpContinue() (*nodebridge.TurnACPContinueResponse, []byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), bridgeCallTimeout)
 	defer cancel()
-	return b.TurnACPContinue(ctx, t.p.TurnID)
+	if t.nodeLess() {
+		return t.acpContinueLocal(ctx)
+	}
+	b, ok := t.r.Bridge.(ACPBridge)
+	if !ok {
+		return nil, nil, errors.New("bridge has no ACP continuation")
+	}
+	r, err := b.TurnACPContinue(ctx, t.p.TurnID)
+	return r, nil, err
+}
+
+// acpContinueLocal is goTurnAcpContinue for a turn Node holds no side of:
+// the 'continue' row (Runner.ACPContinueRow), then the next bubble's ids
+// and its place at the active path's end. The denial was cleared by
+// TakeDenial; the in-flight bubble is the turn's storage id.
+func (t *turn) acpContinueLocal(ctx context.Context) (*nodebridge.TurnACPContinueResponse, []byte, error) {
+	if t.isAborted() {
+		return &nodebridge.TurnACPContinueResponse{Aborted: true}, nil, nil
+	}
+	if t.r.ACPContinueRow == nil || t.r.DB == nil || t.r.DB() == nil {
+		return nil, nil, ErrNodeLess
+	}
+	threadID := t.p.ThreadID
+	if !t.r.ACPContinueRow(ctx, threadID) {
+		return nil, nil, errors.New("the continuation message was not written")
+	}
+	path, err := threadActivePath(ctx, t.r.DB(), threadID)
+	if err != nil {
+		return nil, nil, err
+	}
+	uiID := dbrow.NewID()
+	return &nodebridge.TurnACPContinueResponse{MessageStorageID: threadID + "--" + uiID, UIMessageID: uiID}, jsonx.Marshal(appendInsertOptions(path)), nil
 }

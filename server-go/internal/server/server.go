@@ -1027,6 +1027,13 @@ func New(cfg Config) *Server {
 				}
 				return ths.FailureNotice(ctx, threadID, uiID, text, push)
 			}
+			// G279: a Node-less ACP turn's 'continue' after a denial.
+			tr.ACPContinueRow = func(ctx context.Context, threadID string) bool {
+				push := func(ctx context.Context, typ string, data any) error {
+					return s.Threads.Broadcast(ctx, typ, json.RawMessage(jsonx.Marshal(data)), nil)
+				}
+				return ths.ACPContinueRow(ctx, threadID, push)
+			}
 			// G7 (d) step 4 part 2: a Node-less turn's live-only compaction.
 			tr.PersistLiveCompaction = func(ctx context.Context, w turns.LiveCompactionWrite) bool {
 				push := func(ctx context.Context, typ string, data any) error {

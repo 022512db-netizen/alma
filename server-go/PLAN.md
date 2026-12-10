@@ -26495,5 +26495,10 @@ reported-context-windows.json, which Node loads when it starts) and the
 effort levels it advertised (effort-levels:
 providers.RecordACPEffortLevels, recordAcpEffortLevels). Approvals and
 questions were already Go's. With Node up they stay Node's (it holds
-them in memory). Kill switch: ALMA_NODE_ACP_HOOKS=1. Next: an ACP turn
-prepared in Go (buildAcpSessionConfig, the acp-continue row).
+them in memory). Kill switch: ALMA_NODE_ACP_HOOKS=1.
+
+G279b: a Node-less ACP turn's auto-continuation after a denial is Go's
+(turns/acp.go acpContinueLocal, threadshttp.ACPContinueRow): the
+'continue' user row at the path's end, indexed and broadcast, then the
+next bubble's ids and insert options. Next: an ACP turn prepared in Go
+(buildAcpSessionConfig), which makes ACP turns Node-less.
