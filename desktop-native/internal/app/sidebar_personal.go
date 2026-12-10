@@ -3,6 +3,7 @@ package app
 import (
 	"encoding/json"
 	"errors"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -214,10 +215,12 @@ func persMainCachePut(base, id string) {
 
 // sbPersonalCard is Alma herself, alive (mascot.go): her round figure,
 // centred and two title lines tall, with no name and no box around her
-// (Discord: Alex); while her conversation is open she grows to twice that
-// and a ring circles her, back as it closes (Discord: Alex); a faint ring
-// under the pointer; the working spinner or the unread dot at the row's
-// end.
+// (Discord: Alex); while her conversation is open she grows by half again
+// (twice looked too big, Discord: WuSix) and a ring circles her, back as
+// it closes (Discord: Alex); a faint ring under the pointer. While she
+// works, an arc runs round her ring and she nods in thought, rather than
+// the row's ordinary spinner (Discord: WuSix); else the unread dot at the
+// row's end.
 func (a *App) sbPersonalCard(c *ui.Context, p *theme.Palette) {
 	ti := a.sb.pers.ti
 	id := a.sb.pers.id
@@ -241,19 +244,33 @@ func (a *App) sbPersonalCard(c *ui.Context, p *theme.Palette) {
 	// themes too (Discord: Alex); under POI's chrome she keeps her size:
 	// the ring alone says her conversation is open, and Pinned stays where
 	// it was (Discord: pseudoyu).
-	size := sbMascotSize * (1 + card.AnimateWith(sbMascotGrowKey{}, boolf(active && w3Cur.poi == nil && !a.sb.pers.small), sbMascotGrowDur, sbMascotGrowEase))
+	size := sbMascotSize * (1 + sbMascotGrow*card.AnimateWith(sbMascotGrowKey{}, boolf(active && w3Cur.poi == nil && !a.sb.pers.small), sbMascotGrowDur, sbMascotGrowEase))
+	still := c.Preferences().ReduceMotion
+	if working && !still {
+		// The ring is the arc's track while she works.
+		ring = p.Border
+	}
 	card.Children(func() {
 		// ForceRadius: her ring is round under a square theme too, not a
 		// frame around her picture.
-		ui.Box(c.Key("sbMascotRing")).Shrink(0).Padding(sbMascotRingGap).ForceRadius(size/2+sbMascotRingGap+sbMascotRingWidth).
+		rb := ui.Box(c.Key("sbMascotRing")).Shrink(0).Padding(sbMascotRingGap).ForceRadius(size/2+sbMascotRingGap+sbMascotRingWidth).
 			Border(sbMascotRingWidth, ring).Transition(colorFade(rowDuration)).PassThrough().Children(func() {
 			a.sbMascot(c, p, working, size)
 		})
+		if working && !still {
+			arc := p.Foreground.Alpha(0.85)
+			rb.DrawOver(func(pt *ui.Painter, r ui.Rect) {
+				sbMascotArc(pt, r, arc)
+				pt.AnimationFrameRate(mascotFPS)
+			})
+		}
 		switch {
-		case working:
+		case working && still:
+			// With less motion asked for, the spinner's steps say it.
 			ui.Row(c).Absolute().Right(9.75).Top(0).Bottom(0).AlignItems(ui.Center).PassThrough().Children(func() {
 				p3ClockSpinner(c).FontSize(textXs).LineHeight(lhXs)
 			})
+		case working:
 		case a.unread[id] && !active:
 			ui.Row(c).Absolute().Right(9.75).Top(0).Bottom(0).AlignItems(ui.Center).PassThrough().Children(func() {
 				ui.Box(c).Size(6, 6).Radius(3).Background(a.ux26DotColor(p, id)).Tooltip(a.ux26DotTip(id))
@@ -277,8 +294,42 @@ func (a *App) sbPersonalCard(c *ui.Context, p *theme.Palette) {
 }
 
 // sbMascotGrowKey is her growth as her conversation opens: 0 at rest, 1
-// at twice her size.
+// at her open size.
 type sbMascotGrowKey struct{}
+
+// sbMascotGrow is how much she grows while her conversation is open: by
+// half again her size.
+const sbMascotGrow = 0.5
+
+// sbMascotArc is the arc running round her ring while she works: a third
+// of the circle on the ring's line, a turn every sbMascotArcTurn, linear.
+func sbMascotArc(pt *ui.Painter, r ui.Rect, c ui.Color) {
+	rad := min(r.W, r.H)/2 - sbMascotRingWidth/2
+	if rad <= 0 {
+		return
+	}
+	turn := float64(sbMascotArcTurn)
+	t := float32(math.Mod(float64(p3ClockSince(pt.Now())), turn) / turn)
+	path := ui.Path{}
+	path.Circle(r.X+r.W/2, r.Y+r.H/2, rad)
+	from := t
+	to := from + 1.0/3
+	if to <= 1 {
+		path.Trim(from, to)
+		pt.StrokePath(&path, sbMascotRingWidth, c)
+		return
+	}
+	path.Trim(from, 1)
+	pt.StrokePath(&path, sbMascotRingWidth, c)
+	rest := ui.Path{}
+	rest.Circle(r.X+r.W/2, r.Y+r.H/2, rad)
+	rest.Trim(0, to-1)
+	pt.StrokePath(&rest, sbMascotRingWidth, c)
+}
+
+// sbMascotArcTurn is one turn of her working arc: under a second, as a
+// spinner's, so the wait feels shorter.
+const sbMascotArcTurn = 900 * time.Millisecond
 
 // She grows on screen, so she moves on a strong ease-in-out, under 300 ms;
 // with less motion asked for she changes size at once (AnimateWith).

@@ -355,7 +355,7 @@ func TestSidebarPersonalRing(t *testing.T) {
 	}
 }
 
-// Opening her conversation grows her to twice her size, smoothly, and
+// Opening her conversation grows her by half again her size, smoothly, and
 // closing it shrinks her back (Discord: Alex).
 func TestSidebarPersonalGrows(t *testing.T) {
 	prev := i18n.Language()
@@ -384,8 +384,8 @@ func TestSidebarPersonalGrows(t *testing.T) {
 	a.current = "main"
 	mid := settle(sbMascotGrowDur / 2)
 	open := settle(400 * time.Millisecond)
-	if d := open - rest; d < sbMascotSize-1 || d > sbMascotSize+1 {
-		t.Fatalf("open, her card grew by %v, want her size %v (rest %v, open %v)", d, sbMascotSize, rest, open)
+	if d, want := open-rest, float32(sbMascotSize*sbMascotGrow); d < want-1 || d > want+1 {
+		t.Fatalf("open, her card grew by %v, want %v (rest %v, open %v)", d, sbMascotSize*sbMascotGrow, rest, open)
 	}
 	if mid <= rest+1 || mid >= open-1 {
 		t.Fatalf("halfway she is %v, want between %v and %v: she jumped instead of growing", mid, rest, open)
@@ -490,5 +490,40 @@ func TestSidebarPersonalCardOffWithoutCompanion(t *testing.T) {
 	tt.Frame()
 	if !a.persCardShown() || len(a.sbVisible()) != 2 {
 		t.Fatal("no card with its switch on and Companion persona off")
+	}
+}
+
+// While she works the arc round her ring and her rocking head say so; the
+// row's ordinary braille spinner is not beside her too (Discord: WuSix).
+func TestSidebarPersonalWorkingHasNoSpinner(t *testing.T) {
+	prev := i18n.Language()
+	i18n.SetLanguage("en")
+	defer i18n.SetLanguage(prev)
+	a, _ := liveApp()
+	now := time.Now().UTC().Format(time.RFC3339)
+	a.threads = append(a.threads, api.Thread{ID: "main", Title: "Morning plans", UpdatedAt: now})
+	a.sidebarShown = true
+	a.sb.pers = sbPersonal{id: "main", asked: true}
+	a.generating = map[string]bool{"main": true}
+	a.sbTouch()
+	tt := ui.NewTester(a.View, 1100, 720)
+	for i := 0; i < 5; i++ {
+		tt.Advance(40 * time.Millisecond)
+		tt.Frame()
+	}
+	if _, ok := tt.Find("Alma"); !ok {
+		t.Fatal("no Alma card")
+	}
+	if _, ok := tt.Find("Working"); ok {
+		t.Fatal("the row's spinner is beside her while she works")
+	}
+	// Under less motion the arc holds still, so the spinner is back.
+	a.generating = map[string]bool{"main": true}
+	a.sbTouch()
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	tt.Advance(40 * time.Millisecond)
+	tt.Frame()
+	if _, ok := tt.Find("Working"); !ok {
+		t.Fatal("no spinner beside her under less motion")
 	}
 }

@@ -336,7 +336,7 @@ func TestSbStatusKeepsAlmaSmall(t *testing.T) {
 	a.generating = nil
 	a.sbTouch()
 	sbStatusFrames(tt)
-	if r, _ = tt.Find("Alma"); r.H < rest+sbMascotSize-1 {
-		t.Fatalf("open with nothing running, her card is %v tall, want her grown size %v", r.H, rest+sbMascotSize)
+	if r, _ = tt.Find("Alma"); r.H < rest+sbMascotSize*sbMascotGrow-1 {
+		t.Fatalf("open with nothing running, her card is %v tall, want her grown size %v", r.H, rest+sbMascotSize*sbMascotGrow)
 	}
 }

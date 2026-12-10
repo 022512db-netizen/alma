@@ -5,7 +5,7 @@ package app
 // same layers: her portrait without eyes, each eye as white, iris and lid,
 // and a mouth stroked live. She breathes, blinks (now and then twice),
 // glances about and tilts her head; while her conversation is working she
-// looks up in thought, and when a turn ends she smiles for a moment
+// looks up in thought, her head rocking, and when a turn ends she smiles for a moment
 // (Discord: Alex).
 //
 // Coordinates are the art's own, 1254 a side (rig.json), whatever size
@@ -172,7 +172,9 @@ func (m *mascotState) advance(now time.Time) {
 	gx, gy, roll, smile := m.gazeX, m.gazeY, 0.0, 0.0
 	switch mood {
 	case mascotThink:
-		gx, gy, roll = -0.7, -0.9, 0.07
+		// up and away in thought, her head rocking gently as she works it
+		// out, so the figure itself says she is busy (Discord: WuSix)
+		gx, gy, roll = -0.7, -0.9, 0.05+math.Sin(t*3.2)*0.06
 	case mascotHappy:
 		smile, roll = 1, math.Sin(t*2.2)*0.05
 	default:
