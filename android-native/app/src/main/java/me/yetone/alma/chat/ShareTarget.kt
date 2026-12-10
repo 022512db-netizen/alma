@@ -1,12 +1,16 @@
-// Text shared to Alma from another app (the system share sheet, a link
-// from X or the browser): the reader picks the chat, and its composer
-// takes the words after its own draft, to add a word and send. iOS:
+// Text, images and files shared to Alma from another app (the system
+// share sheet, a link from X or the browser, photos from the gallery, a
+// PDF from Files): the reader picks the chat, and its composer takes the
+// words after its own draft and the items as attachments, to add a word
+// and send. iOS:
 // the AlmaShare extension, ShareTargetSheet.swift and
 // ComposerView.takeShare (Discord: ɴᴇᴋᴏ).
 
 package me.yetone.alma.chat
 
 import android.content.Intent
+import android.net.Uri
+import android.os.Build
 import android.os.SystemClock
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -22,18 +26,24 @@ import me.yetone.alma.design.*
 
 /** What was shared, waiting for its chat. Stale after ten minutes: a
  *  share left behind while pairing shouldn't turn up much later. */
-data class SharedText(val text: String, val at: Long = SystemClock.elapsedRealtime()) {
+data class SharedText(val text: String, val uris: List<Uri> = emptyList(), val at: Long = SystemClock.elapsedRealtime()) {
     val expired: Boolean get() = SystemClock.elapsedRealtime() - at > 10 * 60_000
 }
 
 /** A share placed in a chat, on its way into that chat's composer. */
-data class ShareDraft(val threadId: String, val text: String)
+data class ShareDraft(val threadId: String, val text: String, val uris: List<Uri> = emptyList())
 
 object ShareIntent {
+    /** As many items as iOS's share extension takes. */
+    const val MAX_ITEMS = 10
+
     /** The words of an ACTION_SEND: the text, after its subject when the
-     *  sender gave one apart (a page's title beside its link). */
+     *  sender gave one apart (a page's title beside its link); and the
+     *  images or files of an ACTION_SEND / ACTION_SEND_MULTIPLE. */
     fun parse(intent: Intent?): SharedText? {
-        if (intent?.action != Intent.ACTION_SEND) return null
+        val action = intent?.action
+        if (action != Intent.ACTION_SEND && action != Intent.ACTION_SEND_MULTIPLE) return null
+        val uris = streams(intent).take(MAX_ITEMS)
         val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.trim().orEmpty()
         val subject = intent.getStringExtra(Intent.EXTRA_SUBJECT)?.trim().orEmpty()
         val words = when {
@@ -41,7 +51,24 @@ object ShareIntent {
             subject.isEmpty() || text.contains(subject) -> text
             else -> "$subject\n$text"
         }
-        return words.takeIf { it.isNotEmpty() }?.let { SharedText(it) }
+        // A file's own name is often sent as its subject: no words then.
+        val said = if (uris.isNotEmpty() && text.isEmpty()) "" else words
+        if (said.isEmpty() && uris.isEmpty()) return null
+        return SharedText(said, uris)
+    }
+
+    private fun streams(intent: Intent): List<Uri> {
+        val list: List<Uri>? = if (intent.action == Intent.ACTION_SEND_MULTIPLE) {
+            if (Build.VERSION.SDK_INT >= 33) intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)
+            else @Suppress("DEPRECATION") intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM)
+        } else {
+            val one = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+            else @Suppress("DEPRECATION") intent.getParcelableExtra(Intent.EXTRA_STREAM)
+            listOfNotNull(one)
+        }
+        val fromClip = intent.clipData?.let { c -> (0 until c.itemCount).mapNotNull { c.getItemAt(it).uri } }.orEmpty()
+        // Only another app's content: never a file:// path into Alma's own storage.
+        return (list.orEmpty() + fromClip).distinct().filter { it.scheme == "content" }
     }
 }
 
@@ -62,7 +89,8 @@ fun ShareTargetSheet(app: AppModel, share: SharedText, onDismiss: () -> Unit, pi
             Box(Modifier.align(Alignment.Center).padding(horizontal = 48.dp)) { NavTitle("Send to") }
             Box(Modifier.align(Alignment.CenterStart)) { NavCircleButton("xmark", "Cancel") { onDismiss() } }
         }
-        T(share.text, IosFont.footnote, Theme.Text.secondary,
+        val summary = share.text.ifEmpty { if (share.uris.size == 1) "1 item" else "${share.uris.size} items" }
+        T(summary, IosFont.footnote, Theme.Text.secondary,
             Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 8.dp), maxLines = 3)
         SearchField(query, { query = it }, "Search", Modifier.padding(horizontal = 16.dp, vertical = 6.dp).testTag("shareSearch"))
         val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()

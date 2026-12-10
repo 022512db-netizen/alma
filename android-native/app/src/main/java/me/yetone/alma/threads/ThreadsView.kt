@@ -958,14 +958,14 @@ fun ThreadsView(app: AppModel) {
         MoreFoldersSheet(ws.displayName, ws.folders, onDismiss = { foldersOf = null }) { app.setProjectFolders(ws.id, it) }
     }
     desktop?.let { d -> ComputerSheet(d) { desktop = null } }
-    // Text shared from another app: the chat picked opens, and its composer
-    // takes the words (ShareTarget.kt).
+    // Text or files shared from another app: the chat picked opens, and its
+    // composer takes them (ShareTarget.kt).
     app.pendingShare?.let { share ->
         if (share.expired) { SideEffect { app.pendingShare = null }; return@let }
         me.yetone.alma.chat.ShareTargetSheet(app, share, onDismiss = { app.pendingShare = null }) { id ->
             Haptics.impact(Haptics.Impact.Light)
             val target = id ?: app.newDraftThread()
-            app.shareDraft = me.yetone.alma.chat.ShareDraft(target, share.text)
+            app.shareDraft = me.yetone.alma.chat.ShareDraft(target, share.text, share.uris)
             app.pendingShare = null
             app.settingsOpen = false
             if (id == null) path.set(listOf(target)) else app.requestedThreadId = target

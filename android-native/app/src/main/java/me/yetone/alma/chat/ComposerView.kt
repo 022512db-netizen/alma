@@ -744,14 +744,23 @@ fun ComposerView(model: ThreadModel, more: List<MenuItem> = emptyList()) {
         if (intent.action == me.yetone.alma.app.PendingShortcut.Action.VoiceChat) listenForShortcut(shortcutLifecycle)
     }
 
-    // What another app shared, placed in this chat (ShareTarget.kt): after
-    // the chat's own draft, for the reader to add a word and send.
+    // What another app shared, placed in this chat (ShareTarget.kt): the
+    // words after the chat's own draft, images and files as attachments,
+    // for the reader to add a word and send.
     LaunchedEffect(app.shareDraft, model.threadId) {
         val share = app.shareDraft ?: return@LaunchedEffect
         if (share.threadId != model.threadId || model.editing != null) return@LaunchedEffect
         app.shareDraft = null
         if (text.isEmpty() && attachments.isEmpty()) restoreDraft()
-        text = if (text.isEmpty()) share.text else text + "\n" + share.text
+        if (share.text.isNotEmpty()) text = if (text.isEmpty()) share.text else text + "\n" + share.text
+        for (uri in share.uris) {
+            val type = runCatching { context.contentResolver.getType(uri) }.getOrNull().orEmpty()
+            when {
+                type.startsWith("image/") && type != "image/svg+xml" -> addImageUri(uri)
+                type.startsWith("video/") -> addVideo(uri)
+                else -> addFile(uri)
+            }
+        }
         runCatching { focusRequester.requestFocus() }
     }
 
