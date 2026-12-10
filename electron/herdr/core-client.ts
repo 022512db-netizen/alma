@@ -39,7 +39,7 @@ export function herdrCoreSocketCandidates(
             const user = env.USERNAME || safeUsername();
             const session = env.HC_SESSION && /^[\w.-]+$/.test(env.HC_SESSION) ? env.HC_SESSION : 'default';
             sessions.push(session);
-            if (user) out.push(`\\\\.\\pipe\\herdr-core-${user}-${session}.sock`);
+            if (user) out.push(`\\\\.\\pipe\\herdr-core-${corePipeUser(user)}-${session}.sock`);
         }
         const rank = (name: string) => {
             const i = sessions.findIndex(session => name.toLowerCase().endsWith(`-${session.toLowerCase()}.sock`));
@@ -75,6 +75,15 @@ function windowsPipes(): string[] {
     } catch {
         return [];
     }
+}
+
+/**
+ * The user part of hc's pipe name: hc keeps only the ASCII letters and
+ * digits of USERNAME, so "first.last" listens as herdr-core-firstlast-…
+ * (Discord: Ray).
+ */
+export function corePipeUser(user: string): string {
+    return user.replace(/[^A-Za-z0-9]/g, '');
 }
 
 function safeUsername(): string {

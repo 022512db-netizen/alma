@@ -257,7 +257,15 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 	}
 	if core == nil && o.Session == "" && !o.NoCore {
 		socks := coreSocketCandidates(r.o.Getenv, r.o.Home, runtime.GOOS)
-		client := NewCoreClient(func() []string { return socks }, "")
+		list := func() []string { return socks }
+		if runtime.GOOS == "windows" {
+			// As core-client.ts: the pipes open now too, so a core whose
+			// pipe Alma can't name (another session, or a user name hc
+			// spells otherwise) is still found.
+			probe := &Probe{Env: r.o.Getenv, Home: r.o.Home, GOOS: runtime.GOOS}
+			list = probe.CoreSockets
+		}
+		client := NewCoreClient(list, "")
 		src := NewCoreSource(client, CoreSourceOptions{Home: r.o.Home, MirrorDir: filepath.Join(o.DataDir, "machines")})
 		core = CoreBackend{Client: client, Source: src}
 	}

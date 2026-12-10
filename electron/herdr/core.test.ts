@@ -83,6 +83,11 @@ describe('herdr-core sockets', () => {
         expect(herdrCoreSocketCandidates([{ HC_SOCKET: '\\\\.\\pipe\\mine' } as unknown as NodeJS.ProcessEnv], 'win32', () => [])[0]).toBe('\\\\.\\pipe\\mine');
     });
 
+    it("names hc's pipe after the user name's letters and digits only (Discord: Ray)", () => {
+        const env = { USERNAME: 'first.last' } as unknown as NodeJS.ProcessEnv;
+        expect(herdrCoreSocketCandidates([env], 'win32', () => [])).toEqual(['\\\\.\\pipe\\herdr-core-firstlast-default.sock']);
+    });
+
     it('splits frames, keeping a partial one for later', () => {
         const a = encodeFrame(0, 0, Buffer.from('{"id":1}'));
         const b = encodeFrame(3, 2, Buffer.alloc(0));

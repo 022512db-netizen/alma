@@ -147,7 +147,7 @@ func (p *Probe) CoreSockets() []string {
 			}
 			sessions = append(sessions, session(e))
 			if u != "" {
-				out = append(out, `\\.\pipe\herdr-core-`+u+"-"+session(e)+".sock")
+				out = append(out, `\\.\pipe\herdr-core-`+corePipeUser(u)+"-"+session(e)+".sock")
 			}
 		}
 		rank := func(name string) int {

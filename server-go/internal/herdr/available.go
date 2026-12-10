@@ -178,7 +178,7 @@ func coreSocketCandidates(env func(string) string, home, goos string) []string {
 	if goos == "windows" {
 		user := env("USERNAME")
 		if user != "" {
-			out = append(out, `\\.\pipe\herdr-core-`+user+"-"+session+".sock")
+			out = append(out, `\\.\pipe\herdr-core-`+corePipeUser(user)+"-"+session+".sock")
 		}
 		return dedupe(out)
 	}
@@ -190,6 +190,19 @@ func coreSocketCandidates(env func(string) string, home, goos string) []string {
 	}
 	out = append(out, filepath.Join(home, ".local", "state", "herdr-core", "default", "default.sock"))
 	return dedupe(out)
+}
+
+// corePipeUser is core-client.ts corePipeUser: hc names its pipe after
+// USERNAME's ASCII letters and digits only, so "first.last" listens as
+// herdr-core-firstlast-… (Discord: Ray).
+func corePipeUser(user string) string {
+	b := make([]byte, 0, len(user))
+	for i := 0; i < len(user); i++ {
+		if c := user[i]; c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' {
+			b = append(b, c)
+		}
+	}
+	return string(b)
 }
 
 var configSocket = regexp.MustCompile(`(?m)^\s*socket\s*=\s*["']([^"']+)["']`)

@@ -264,3 +264,18 @@ func TestLoginShell(t *testing.T) {
 		}
 	}
 }
+
+// hc keeps only USERNAME's ASCII letters and digits in its pipe name, so a
+// "first.last" account listens on herdr-core-firstlast-… (Discord: Ray).
+func TestCorePipeDottedUser(t *testing.T) {
+	vars := map[string]string{"USERNAME": "first.last"}
+	env := func(k string) string { return vars[k] }
+	want := `\\.\pipe\herdr-core-firstlast-default.sock`
+	p := &Probe{Env: env, Home: `C:\Users\first.last`, GOOS: "windows", Pipes: func() []string { return nil }}
+	if got := p.CoreSockets(); len(got) != 1 || got[0] != want {
+		t.Fatalf("probe %v, want %s", got, want)
+	}
+	if got := coreSocketCandidates(env, `C:\Users\first.last`, "windows"); len(got) != 1 || got[0] != want {
+		t.Fatalf("candidates %v, want %s", got, want)
+	}
+}
