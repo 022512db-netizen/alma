@@ -25618,3 +25618,16 @@ slimMessageForRenderer sends them. The chronology refresh and the shadow
 compare use the same pass. A row Node would rewrite stays Node's (it
 persists the base64 to the gallery cache). Kill switch:
 ALMA_NODE_GET_THREAD_IMAGES=1. Test: threadshttp TestG228GetThreadImages.
+
+## G229 — artifact workspaces made in Go
+
+createArtifactWorkspace (userData/artifacts/<id> on disk + a workspaces row
+hidden from the list, named "Artifacts - <title>") is threadshttp's
+createArtifactWorkspace, so three reads/writes no longer wake an idle Node:
+POST /api/threads with enableArtifacts, PUT /api/threads/:id turning
+artifacts on for a chat without a live workspace, and getThread's stale
+artifact workspace repair (a new workspace stored with skipUpdatedAt, then
+the thread read again; with a chronology refresh in the same read, the
+refresh's thread_updated row is the one before the repair, as Node
+broadcasts it). Needs DataDir; kill switch ALMA_NODE_ARTIFACT_WORKSPACE=1.
+Test: threadshttp TestG229ArtifactWorkspace.

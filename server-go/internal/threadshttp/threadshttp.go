@@ -808,6 +808,12 @@ func workspaceExists(tx dbtx, id string) (bool, error) {
 // updateRow is databaseService.updateThread(id, updates, {skipUpdatedAt})
 // inside tx: nil row, the thread does not exist.
 func updateRow(tx dbtx, id string, updates *jsonx.Object, skipUpdatedAt bool) (*jsonx.Object, error) {
+	return updateRowArt(tx, id, updates, skipUpdatedAt, "")
+}
+
+// updateRowArt is updateRow that makes the artifact workspace turning
+// artifacts on needs under artDir (G229); "" leaves that to Node.
+func updateRowArt(tx dbtx, id string, updates *jsonx.Object, skipUpdatedAt bool, artDir string) (*jsonx.Object, error) {
 	if updates.Has("id") {
 		return nil, errDefer // renaming the primary key: RETURNING reads the new id
 	}
@@ -838,7 +844,15 @@ func updateRow(tx dbtx, id string, updates *jsonx.Object, skipUpdatedAt bool) (*
 			}
 		}
 		if !ok {
-			return nil, errDefer // createArtifactWorkspace: a directory and a workspaces row
+			title, named := existing.Val("title").(string)
+			if artDir == "" || !named {
+				return nil, errDefer // createArtifactWorkspace: a directory and a workspaces row
+			}
+			ws, err := createArtifactWorkspace(tx, artDir, "Artifacts - "+title) // G229
+			if err != nil {
+				return nil, err
+			}
+			updates.Set("artifactWorkspaceId", ws)
 		}
 	}
 	if !skipUpdatedAt {
@@ -880,7 +894,7 @@ func (s *Service) update(w http.ResponseWriter, r *http.Request, body []byte, ov
 		if err := markTitleByUser(tx, id, updates); err != nil {
 			return err
 		}
-		row, err = updateRow(tx, id, updates, skip)
+		row, err = updateRowArt(tx, id, updates, skip, s.artifactDir())
 		return err
 	}); err != nil {
 		return err
@@ -1130,7 +1144,9 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request, body []byte, ov
 			return httpx.ErrDefer
 		}
 	}
-	if jsonx.Truthy(in.Val("enableArtifacts")) {
+	artifacts := jsonx.Truthy(in.Val("enableArtifacts"))
+	artDir := s.artifactDir()
+	if artifacts && artDir == "" {
 		return httpx.ErrDefer // createArtifactWorkspace: a directory and a workspaces row
 	}
 	if in.Val("headless") == true {
@@ -1166,18 +1182,26 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request, body []byte, ov
 		}
 		id := dbrow.NewID()
 		now := dbrow.Now()
-		var modelArg, wsArg any
+		var modelArg, wsArg, artArg any
 		if model != "" {
 			modelArg = model
 		}
 		if wsID != "" {
 			wsArg = wsID
 		}
+		enable := 0
+		if artifacts {
+			// G229: databaseService.createThread's dedicated artifact workspace.
+			if artArg, err = createArtifactWorkspace(tx, artDir, "Artifacts - "+title); err != nil {
+				return err
+			}
+			enable = 1
+		}
 		// Every column, as Drizzle's insert binds it: the given values,
 		// the schema defaults (false, 'medium', {}), NULL for the rest.
 		if _, err := tx.Exec(`INSERT INTO "chat_threads" ("id", "title", "model", "tools", "tools_compact_view", "prompt_app_id", "workspace_id", "artifact_workspace_id", "is_generating", "is_favorited", "is_favorite_pinned", "favorite_pinned_order", "sidebar_pin_slot", "is_incognito", "enable_artifacts", "parent_thread_id", "reasoning_effort", "fast_mode", "skill_ids", "metadata", "created_at", "updated_at")
-			VALUES (?, ?, ?, NULL, NULL, NULL, ?, NULL, 0, 0, 0, NULL, NULL, 0, 0, NULL, 'medium', NULL, NULL, '{}', ?, ?)`,
-			id, title, modelArg, wsArg, now, now); err != nil {
+			VALUES (?, ?, ?, NULL, NULL, NULL, ?, ?, 0, 0, 0, NULL, NULL, 0, ?, NULL, 'medium', NULL, NULL, '{}', ?, ?)`,
+			id, title, modelArg, wsArg, artArg, enable, now, now); err != nil {
 			return err
 		}
 		initial := pEffort

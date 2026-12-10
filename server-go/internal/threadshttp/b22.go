@@ -618,23 +618,38 @@ func (s *Service) getThread(w http.ResponseWriter, r *http.Request, _ []byte, _ 
 		}
 	}
 	var t *jsonx.Object
-	gone, stale := false, false
+	gone, stale, repair := false, false, false
+	artDir := s.artifactDir()
 	if err := readTx(r.Context(), db, func(tx dbtx) error {
 		if t, err = readGetThreadImages(tx, id, live, s.threadImages(), win); err != nil || t == nil {
 			gone = errors.Is(err, errWindowGone)
 			var sc *staleChronology
-			if stale = errors.As(err, &sc) && ChronologyRefreshEnabled(); !stale {
+			var sa *staleArtifact
+			stale = errors.As(err, &sc) && ChronologyRefreshEnabled()
+			repair = errors.As(err, &sa) && artDir != ""
+			if !stale && !repair {
 				logDefer(id, err)
 			}
 			return err
 		}
 		return nil
-	}); err != nil && stale {
+	}); err != nil && repair {
+		// G229: the stale artifact workspace repair in Go.
+		if werr := writeTx(r.Context(), db, func(tx *sql.Tx) (err error) {
+			t, err = repairedRead(tx, artDir, func() (*jsonx.Object, error) { return readGetThreadImages(tx, id, live, s.threadImages(), win) })
+			logDefer(id, err)
+			return err
+		}); werr != nil {
+			return werr
+		}
+	} else if err != nil && stale {
 		// G7 part 5: getThreadWithMessages' chronology refresh in Go, so a
 		// read after a turn does not need Node.
 		var synced *jsonx.Object
 		if werr := writeTx(r.Context(), db, func(tx *sql.Tx) (err error) {
-			t, synced, err = refreshThreadChronology(tx, id, func() (*jsonx.Object, error) { return readGetThreadImages(tx, id, live, s.threadImages()) })
+			t, synced, err = refreshThreadChronology(tx, id, func() (*jsonx.Object, error) {
+				return repairedRead(tx, artDir, func() (*jsonx.Object, error) { return readGetThreadImages(tx, id, live, s.threadImages()) })
+			})
 			logDefer(id, err)
 			return err
 		}); werr != nil {
@@ -898,8 +913,15 @@ func readGetThreadImages(tx dbtx, id string, live bool, images func(dbtx, *jsonx
 	if jsonx.Truthy(t.Val("enableArtifacts")) {
 		if ws, _ := t.Val("artifactWorkspaceId").(string); ws != "" {
 			ok, err := workspaceExists(tx, ws)
-			if err != nil || !ok {
+			if err != nil {
 				return nil, deferWhy("stale artifact workspace")
+			}
+			if !ok {
+				title, named := t.Val("title").(string)
+				if !named {
+					return nil, deferWhy("stale artifact workspace")
+				}
+				return nil, &staleArtifact{deferReason{"stale artifact workspace"}, id, title, ws} // G229
 			}
 		}
 	}
