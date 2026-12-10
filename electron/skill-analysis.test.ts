@@ -33,5 +33,7 @@ describe('analyzeSkillsForMessage', () => {
 
         await expect(pending).resolves.toEqual({ skillIds: [], reasoning: 'Analysis failed' });
         expect(progress.map(p => p.stage)).toEqual(['analyzing', 'ready']);
+        // The picks ask for the tool model's least reasoning (X: @Xezn_w).
+        expect(getAIModelByProviderId).toHaveBeenLastCalledWith('provider', 'model', { minimalReasoning: true });
     });
 });

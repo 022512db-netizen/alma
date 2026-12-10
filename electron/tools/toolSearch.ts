@@ -243,7 +243,7 @@ This tool uses AI to understand your query and find matching tools semantically.
             const { providerId, modelId } = parsedModel;
 
             // Get AI model (handles both database and plugin providers)
-            const aiModel = await getAIModelByProviderId(providerId, modelId);
+            const aiModel = await getAIModelByProviderId(providerId, modelId, { minimalReasoning: true });
             if (!aiModel) {
                 return {
                     query,

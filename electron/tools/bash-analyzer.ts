@@ -429,7 +429,7 @@ export async function analyzeBashCommand(command: string, workspaceRoot?: string
     console.log('[BashAnalyzer] Using provider:', providerId, 'model:', modelId);
 
     // Get AI model (handles both database and plugin providers)
-    const aiModel = await getAIModelByProviderId(providerId, modelId);
+    const aiModel = await getAIModelByProviderId(providerId, modelId, { minimalReasoning: true });
     if (!aiModel) {
         console.warn('[BashAnalyzer] Tool model provider not found, disabled, or not authenticated');
         return {

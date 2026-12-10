@@ -688,10 +688,12 @@ func New(cfg Config) *Server {
 		}
 		// G32b: the Task setup template Go builds (checked against Node's).
 		tr.TaskTemplateEnv = s.taskTemplateEnv
-		// The native ToolSearch asks the tool model through toolgen.
+		// The native ToolSearch and the Bash permission analysis ask the tool
+		// model through toolgen, at its least reasoning: the turn waits on both
+		// (X: @Xezn_w).
 		toolText := &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}}
 		tr.ToolText = func(ctx context.Context, providerID, modelID, instructions, prompt string) (string, bool, error) {
-			text, ok, err := toolText.Text(ctx, providerID, modelID, instructions, prompt, toolgen.Usage{})
+			text, ok, err := toolText.Text(ctx, providerID, modelID, instructions, prompt, toolgen.Usage{MinReasoning: true})
 			if errors.Is(err, toolgen.ErrNode) {
 				return "", false, turns.ErrToolTextNode
 			}

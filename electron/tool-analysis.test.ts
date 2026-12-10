@@ -53,6 +53,8 @@ describe('analyzeToolsForMessage', () => {
             tools: ['Bash'],
             reasoning: 'filesystem access',
         });
+        // The picks ask for the tool model's least reasoning (X: @Xezn_w).
+        expect(getAIModelByProviderId).toHaveBeenLastCalledWith('provider', 'model', { minimalReasoning: true });
     });
 });
 
