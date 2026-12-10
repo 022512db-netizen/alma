@@ -4106,6 +4106,7 @@
         },
         "project": {
             "uncategorized": "未分類",
+            "chats": "チャット",
             "working": "作業中...",
             "showAll": "すべて表示 · 他 {{count}} 件",
             "emptyProjects": "空のプロジェクト {{count}} 件",

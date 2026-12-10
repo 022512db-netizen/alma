@@ -4147,6 +4147,7 @@
         },
         "project": {
             "uncategorized": "未分类",
+            "chats": "对话",
             "working": "工作中...",
             "showAll": "显示全部 · 还有 {{count}} 条",
             "emptyProjects": "{{count}} 个空项目",

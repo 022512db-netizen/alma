@@ -97,6 +97,7 @@ type sbProjGroup struct {
 	threads  []int
 	shown    []int // sb_filter.go: the chats the filter keeps
 	filtered bool
+	chats    bool // the built-in Default project, shown as the plain chats (sbProjChats)
 }
 
 // sbProjState holds what the project list builds and draws from.
@@ -307,6 +308,17 @@ func (a *App) sbWsThreadCount(id string) int {
 		}
 	}
 	return 0
+}
+
+// sbProjChats is whether ws is the built-in Default project, still under
+// its own name: the folder every chat started without a project goes to,
+// not one anybody made. The project list showed it as a folder named
+// "Default" beside the real ones, a folder nobody had chosen (Discord:
+// WuSix); it now reads as the plain chats, as ChatGPT's and Claude's chats
+// outside a project do, with a chat icon, after the projects. Hiding it
+// would hide every new chat with it. A name given to it is kept.
+func sbProjChats(ws *api.Workspace) bool {
+	return ws != nil && ws.IsDefault && ws.RemoteHostID == nil && (ws.Name == "" || ws.Name == "Default")
 }
 
 func sbWsName(ws *api.Workspace) string {
@@ -624,6 +636,9 @@ func (a *App) sbProjBuild() {
 			g.name = sbWsName(ws)
 			g.remote = ws.RemoteHostID != nil
 			g.proposal = sbHasProposal(ws)
+			if sbProjChats(ws) {
+				g.name, g.chats = i18n.T("sidebar.project.chats", "Chats"), true
+			}
 		} else {
 			g.name = i18n.T("sidebar.project.uncategorized", "Uncategorized")
 		}
@@ -672,6 +687,9 @@ func (a *App) sbProjBuild() {
 		group(ws.ID, ws)
 	}
 	sort.SliceStable(groups, func(i, j int) bool {
+		if groups[i].chats != groups[j].chats {
+			return groups[j].chats // the plain chats after the projects
+		}
 		return strings.Compare(strings.ToLower(groups[i].name), strings.ToLower(groups[j].name)) < 0
 	})
 	if len(uncat) > 0 {
@@ -1540,6 +1558,8 @@ func (a *App) sbGroupHeader(c *ui.Context, p *theme.Palette, g *sbProjGroup) {
 						ui.Image(c, img).Size(16, 16).Fit(ui.Contain).Radius(3.25)
 					case g.emoji:
 						ui.Text(c, g.glyph).FontSize(11).LineHeight(1)
+					case g.chats:
+						ui.Icon(c.Key("chats"), luMessageSquare).Size(13, 13).TextColor(tfg.Alpha(0.75))
 					case w3On():
 						ui.Text(c, g.glyph).FontSize(9).FontWeight(600).LineHeight(1).TextColor(tfg)
 					default:
