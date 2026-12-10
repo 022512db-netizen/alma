@@ -25040,5 +25040,11 @@ Node's until later.
   or ALMA_GO_ROUTES=-screen-live leave it to Node; Windows and Linux stay
   on Node's for now).
 
-Next: G201g — /ws/screen on Go for Windows and Linux (the native app's
-screen routes: shot, input, state, unlock, lock, windows).
+- G201g1: capturehost's native screen routes (ScreenGrab for a display or
+  one window with its x-window, ScreenInput, ScreenState, ScreenUnlock,
+  ScreenLock, ScreenWindows, ScreenFocus, ScreenCloseWindow), on one
+  screenRaw that ScreenPost now shares.
+
+Next: G201g2 — the session's own grabs (screen-windows.ts: Windows'
+shots, input, windows and lock screen through those routes), then the
+Windows default.
