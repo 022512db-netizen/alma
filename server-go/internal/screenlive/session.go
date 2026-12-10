@@ -397,11 +397,14 @@ type Session struct {
 	fitReady chan struct{}
 
 	// The display at the phone's shape (phone.go).
-	phoneWant   *Size
-	phoneShown  *VirtualDisplayInfo
-	phoneError  string
-	beforePhone *beforePhoneDisplay
-	phoneOps    opChain
+	phoneWant  *Size
+	phoneShown *VirtualDisplayInfo
+	// phoneReclaim asks for the display back when this phone is used
+	// after another took it.
+	phoneReclaim PhoneDisplayReclaim
+	phoneError   string
+	beforePhone  *beforePhoneDisplay
+	phoneOps     opChain
 	// The menu bar and Dock as last read; the privacy screen as last sent.
 	macChromeState     *MacChrome
 	privacySent        *string

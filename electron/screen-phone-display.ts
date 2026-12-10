@@ -71,6 +71,49 @@ export function parseFitParam(v: string | null): { w: number; h: number } | unde
  *  forward until Alma was quit (X: @WeekitAlex, 2026-12-09). */
 export const PHONE_DISPLAY_RELEASE_MS = 8_000;
 
+/** The message a phone gets when another phone took its display. */
+export const PHONE_DISPLAY_TAKEN = 'Another phone is showing its own display';
+
+/** How long a phone asking for its display back waits before it may ask again, its input held meanwhile. */
+export const PHONE_RECLAIM_GAP_MS = 3_000;
+
+/**
+ * A phone whose display another phone took asks for it back as soon as it
+ * is used again: a tap, a scroll, a key. There is one display at a time,
+ * and on a Mac with no screen of its own it is the only display there is,
+ * so the phone that lost it went on showing it at the other phone's
+ * shape: an iPhone's narrow strip of wallpaper on a Duo, the windows off
+ * its edges, until that phone reconnected (Discord: EC, 2026-12-10). The
+ * input that asks is dropped, and so is what follows it for a moment: it
+ * would land on a picture about to change shape.
+ */
+export class PhoneDisplayReclaim {
+    private taken = false;
+    private askedAt = Number.NEGATIVE_INFINITY;
+
+    /** The display went: taken by another phone (asked back on input), or gone with the Mac's app (not). */
+    lost(why?: string): void {
+        this.taken = why !== PHONE_DISPLAY_GONE;
+    }
+
+    /** This phone asked for its display (or for none): nothing to ask back. */
+    reset(): void {
+        this.taken = false;
+    }
+
+    /**
+     * Input from this phone; `use` for a tap, a scroll, a key (not a mere
+     * pointer move). 'ask': ask for the display back now and drop it;
+     * 'hold': drop it (an ask is on its way); 'pass': deliver it.
+     */
+    onInput(use: boolean, now: number): 'ask' | 'hold' | 'pass' {
+        if (now - this.askedAt < PHONE_RECLAIM_GAP_MS) return this.taken ? 'hold' : 'pass';
+        if (!this.taken || !use) return 'pass';
+        this.askedAt = now;
+        return 'ask';
+    }
+}
+
 export class PhoneDisplays {
     private chain: Promise<unknown> = Promise.resolve();
     private owner: { key: string; holder: PhoneDisplayHolder; released?: boolean } | null = null;
@@ -157,7 +200,7 @@ export class PhoneDisplays {
                 this.owner = null;
                 if (!prev.released) {
                     try {
-                        await prev.holder.lost('Another phone is showing its own display');
+                        await prev.holder.lost(PHONE_DISPLAY_TAKEN);
                     } catch (e) {
                         console.warn('[screen-live] phone display handover:', e instanceof Error ? e.message : e);
                     }

@@ -283,6 +283,24 @@ func (s *Session) handleInputLocked(msg *jsonx.Object) {
 			s.lastSeq = seq
 		}
 	}
+	switch typ {
+	case "pointer", "scroll", "scroll_to", "text", "key":
+		// Used again after another phone took its display: asked back.
+		use := typ != "key" || msg.Val("phase") != "up"
+		if typ == "pointer" {
+			a := msg.Val("action")
+			use = a != "move" && a != "up"
+		}
+		r := s.phoneReclaim.OnInput(use, s.now())
+		if r == "ask" && s.phoneWant != nil && !s.closed {
+			w := *s.phoneWant
+			s.d.Logf("[screen-live] phone display: used again, asking back a %s×%s display", jsonx.FormatNumber(w.W), jsonx.FormatNumber(w.H))
+			s.setPhoneDisplayLocked(&w, nil)
+		}
+		if r != "pass" {
+			return
+		}
+	}
 	var win, displayID *int64
 	if s.windowID != nil && !s.locked {
 		w := *s.windowID

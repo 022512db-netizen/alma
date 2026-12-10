@@ -26,6 +26,52 @@ const PhoneDisplayName = "Alma Phone"
 // its display along.
 const PhoneDisplayGone = "The Mac's Alma app closed and took the phone's display with it"
 
+// PhoneDisplayTaken is what a phone is told when another phone took its display.
+const PhoneDisplayTaken = "Another phone is showing its own display"
+
+// PhoneReclaimGap is how long a phone asking for its display back waits
+// before it may ask again, its input held meanwhile.
+const PhoneReclaimGap = 3 * time.Second
+
+// PhoneDisplayReclaim: a phone whose display another phone took asks for
+// it back as soon as it is used again (a tap, a scroll, a key). There is
+// one display at a time, and on a Mac with no screen of its own it is the
+// only display there is, so the phone that lost it went on showing it at
+// the other phone's shape: an iPhone's narrow strip of wallpaper on a Duo,
+// the windows off its edges, until that phone reconnected (Discord: EC,
+// 2026-12-10). The input that asks is dropped, and so is what follows it
+// for a moment: it would land on a picture about to change shape
+// (screen-phone-display.ts).
+type PhoneDisplayReclaim struct {
+	taken   bool
+	askedAt time.Time
+	asked   bool
+}
+
+// Lost: the display went, taken by another phone (asked back on input) or
+// gone with the Mac's app (not).
+func (r *PhoneDisplayReclaim) Lost(why string) { r.taken = why != PhoneDisplayGone }
+
+// Reset: this phone asked for its display (or for none); nothing to ask back.
+func (r *PhoneDisplayReclaim) Reset() { r.taken = false }
+
+// OnInput is input from this phone; use for a tap, a scroll, a key (not a
+// mere pointer move). "ask": ask for the display back now and drop it;
+// "hold": drop it (an ask is on its way); "pass": deliver it.
+func (r *PhoneDisplayReclaim) OnInput(use bool, now time.Time) string {
+	if r.asked && now.Sub(r.askedAt) < PhoneReclaimGap {
+		if r.taken {
+			return "hold"
+		}
+		return "pass"
+	}
+	if !r.taken || !use {
+		return "pass"
+	}
+	r.askedAt, r.asked = now, true
+	return "ask"
+}
+
 // PhoneDisplayRelease: how long a disconnected phone's display stays warm,
 // so a quick reconnect reuses it instead of a new CGVirtualDisplay (~3–4s).
 // Seconds, never minutes: while it stands, the Mac's windows the phone used
@@ -220,7 +266,7 @@ func (p *PhoneDisplays) Show(key string, holder PhoneDisplayHolder, w, h float64
 		}
 		p.mu.Unlock()
 		if lose != nil {
-			if e := lose.Lost("Another phone is showing its own display"); e != nil {
+			if e := lose.Lost(PhoneDisplayTaken); e != nil {
 				p.logf("[screen-live] phone display handover: %s", errMessage(e))
 			}
 		}

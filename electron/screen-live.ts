@@ -91,7 +91,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { WebSocket } from 'ws';
 import { iabRtcBridge, type RtcDisplaySource, type RtcIceServer, type RtcSession, type VirtualDisplayInfo } from './iab-rtc-bridge';
-import { parsePhoneSize, PhoneDisplays } from './screen-phone-display';
+import { parsePhoneSize, PHONE_DISPLAY_TAKEN, PhoneDisplayReclaim, PhoneDisplays } from './screen-phone-display';
 import { MacChromeControl, type MacChrome } from './screen-mac-chrome';
 import { WindowFits } from './screen-window-fit';
 import { msSinceLastComputerUseAction } from './pip/computerUseActivityClock';
@@ -1674,6 +1674,16 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
             if (stale && msg.type === 'pointer' && msg.action === 'move') return;
             if (!stale) lastSeq = msg.seq;
         }
+        if (msg.type === 'pointer' || msg.type === 'scroll' || msg.type === 'scroll_to' || msg.type === 'text' || msg.type === 'key') {
+            // Used again after another phone took its display: asked back.
+            const use = msg.type === 'pointer' ? msg.action !== 'move' && msg.action !== 'up' : msg.type !== 'key' || msg.phase !== 'up';
+            const r = phoneReclaim.onInput(use, Date.now());
+            if (r === 'ask' && phoneWant && !closed) {
+                console.log(`[screen-live] phone display: used again, asking back a ${phoneWant.w}×${phoneWant.h} display`);
+                void setPhoneDisplay(phoneWant);
+            }
+            if (r !== 'pass') return;
+        }
         const win = windowId !== undefined && !locked ? windowId : undefined;
         const display_id = win !== undefined ? windowInfo?.displayId : displayId;
         const window_id = win;
@@ -1929,10 +1939,15 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
         if (rtc && rtcArgs) void startRtc(rtcArgs.relayOnly, rtcArgs.audio, rtcArgs.hevc444);
     };
     const phoneKey = `screen-${diagId}`;
+    /** Asks for the display back when this phone is used after another took it (screen-phone-display.ts). */
+    const phoneReclaim = new PhoneDisplayReclaim();
     /** The shape the phone last asked for (null: off), asked again if the Mac's app took the display away and came back. */
     let phoneWant: { w: number; h: number } | null = null;
     const phoneHolder = {
-        lost: (why?: string) => leavePhoneDisplay(why ?? 'Another phone is showing its own display'),
+        lost: (why?: string) => {
+            phoneReclaim.lost(why);
+            return leavePhoneDisplay(why ?? PHONE_DISPLAY_TAKEN);
+        },
         regain: () => {
             if (closed || !phoneWant || phoneShown) return;
             console.log(`[screen-live] phone display: the Mac's app is back, asking again for a ${phoneWant.w}×${phoneWant.h} phone`);
@@ -1947,6 +1962,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
             .then(async () => {
                 if (closed) return;
                 if (!size) {
+                    phoneReclaim.reset();
                     phoneError = undefined;
                     windowFits.release(phoneKey);
                     if (phoneShown) await leavePhoneDisplay();
@@ -1976,6 +1992,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                     info = await phoneDisplays.show(phoneKey, phoneHolder, size.w, size.h);
                 } catch (e) {
                     // The Mac's own display goes on showing; the phone says why.
+                    phoneReclaim.reset();
                     phoneError = e instanceof Error ? e.message : String(e);
                     console.warn('[screen-live] phone display:', phoneError);
                     sendStatus();
@@ -1986,6 +2003,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                     else void phoneDisplays.release(phoneKey);
                     return;
                 }
+                phoneReclaim.reset();
                 phoneError = undefined;
                 const prev = phoneShown;
                 if (!prev) {

@@ -615,6 +615,32 @@ describe('Fit to phone screen (screen-live)', () => {
         expect(phoneDisplays.current).toBeNull();
     });
 
+    // Discord: EC, 2026-12-10. On a Mac with no screen of its own the phone
+    // display is the only one: the phone that lost it showed the other
+    // phone's shape until it reconnected.
+    it('a phone whose display another took asks for it back when tapped', async () => {
+        const a = await connected();
+        a.ws.phone({ type: 'phone_display', size: { w: 393, h: 852 } });
+        await settle();
+        const b = await connected();
+        b.ws.phone({ type: 'phone_display', size: { w: 400, h: 1100 } });
+        await settle();
+        expect(a.ws.lastStatus().phoneDisplayError).toMatch(/Another phone/);
+        const calls = h.state.vdCalls.length;
+        a.ws.phone({ type: 'pointer', action: 'move', x: 0.5, y: 0.5 });
+        await settle();
+        expect(h.state.vdCalls).toHaveLength(calls);
+        a.ws.phone({ type: 'pointer', action: 'click', x: 0.5, y: 0.5 });
+        await settle();
+        expect(h.state.vdCalls.slice(calls)).toEqual([expect.stringMatching(/ 393x852$/)]);
+        expect(a.ws.lastStatus()).toMatchObject({ phoneDisplay: true, displayId: 77 });
+        expect(a.ws.lastStatus().phoneDisplayError).toBeUndefined();
+        expect(b.ws.lastStatus().phoneDisplayError).toMatch(/Another phone/);
+        a.ws.emit('close');
+        b.ws.emit('close');
+        await settle();
+    });
+
     // 2026-12-01: with Fit to phone screen on, a window chosen on the phone
     // fell straight back to the whole desktop: the phone asks for its display
     // on every connection, the one opened for the window too, and that took

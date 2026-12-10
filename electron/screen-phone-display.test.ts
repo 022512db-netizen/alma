@@ -1,6 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { VirtualDisplayInfo } from './iab-rtc-bridge';
-import { parsePhoneSize, PHONE_DISPLAY_GONE, PhoneDisplays, type PhoneDisplayBridge } from './screen-phone-display';
+import {
+    parsePhoneSize,
+    PHONE_DISPLAY_GONE,
+    PHONE_DISPLAY_TAKEN,
+    PHONE_RECLAIM_GAP_MS,
+    PhoneDisplayReclaim,
+    PhoneDisplays,
+    type PhoneDisplayBridge,
+} from './screen-phone-display';
 
 function fakeBridge(fail?: string) {
     const calls: string[] = [];
@@ -136,5 +144,34 @@ describe('parsePhoneSize', () => {
         expect(parsePhoneSize({ w: 393, h: 9000 })).toBeNull();
         expect(parsePhoneSize({ w: '393', h: 852 })).toBeNull();
         expect(parsePhoneSize({ w: Number.NaN, h: 852 })).toBeNull();
+    });
+});
+
+describe('PhoneDisplayReclaim', () => {
+    it('asks for the display back on the first tap after another phone took it, and holds input until it is back', () => {
+        const r = new PhoneDisplayReclaim();
+        expect(r.onInput(true, 0)).toBe('pass');
+        r.lost(PHONE_DISPLAY_TAKEN);
+        expect(r.onInput(false, 1000)).toBe('pass'); // a pointer move alone
+        expect(r.onInput(true, 1000)).toBe('ask');
+        expect(r.onInput(true, 1500)).toBe('hold');
+        expect(r.onInput(false, 1600)).toBe('hold');
+        r.reset(); // shown again
+        expect(r.onInput(true, 1700)).toBe('pass');
+        expect(r.onInput(true, 9000)).toBe('pass');
+    });
+
+    it('asks again only after a pause when the ask went nowhere', () => {
+        const r = new PhoneDisplayReclaim();
+        r.lost(PHONE_DISPLAY_TAKEN);
+        expect(r.onInput(true, 0)).toBe('ask');
+        expect(r.onInput(true, PHONE_RECLAIM_GAP_MS - 1)).toBe('hold');
+        expect(r.onInput(true, PHONE_RECLAIM_GAP_MS)).toBe('ask');
+    });
+
+    it('does not ask for a display the Mac app took away with it', () => {
+        const r = new PhoneDisplayReclaim();
+        r.lost(PHONE_DISPLAY_GONE);
+        expect(r.onInput(true, 0)).toBe('pass');
     });
 });

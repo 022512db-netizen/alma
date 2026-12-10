@@ -30,10 +30,11 @@ type sessionPhone struct{ s *Session }
 func (p sessionPhone) Lost(why string) error {
 	s := p.s
 	if why == "" {
-		why = "Another phone is showing its own display"
+		why = PhoneDisplayTaken
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.phoneReclaim.Lost(why)
 	if s.leavePhoneLocked(why) {
 		s.afterPhoneLeftLocked()
 	}
@@ -92,6 +93,7 @@ func (s *Session) phoneOp(size *Size) {
 		return
 	}
 	if size == nil {
+		s.phoneReclaim.Reset()
 		s.phoneError = ""
 		if s.d.WindowFits != nil {
 			s.d.WindowFits.Release(key, nil)
@@ -132,6 +134,7 @@ func (s *Session) phoneOp(size *Size) {
 	defer s.mu.Unlock()
 	if err != nil {
 		// The Mac's own display goes on showing; the phone says why.
+		s.phoneReclaim.Reset()
 		s.phoneError = errMessage(err)
 		s.d.Logf("[screen-live] phone display: %s", s.phoneError)
 		s.sendStatusLocked(nil)
@@ -145,6 +148,7 @@ func (s *Session) phoneOp(size *Size) {
 		}
 		return
 	}
+	s.phoneReclaim.Reset()
 	s.phoneError = ""
 	prev := s.phoneShown
 	if prev == nil {
