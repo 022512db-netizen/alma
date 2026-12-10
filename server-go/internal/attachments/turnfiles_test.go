@@ -138,3 +138,20 @@ func descJSON(kv ...any) string {
 	}
 	return o.String()
 }
+
+// Materialize is materializeAttachment: the content-addressed path, kept
+// when a file of that size is there.
+func TestMaterialize(t *testing.T) {
+	root := t.TempDir()
+	b := []byte("image bytes")
+	p, ok, err := Materialize(root, b, "", "image/png")
+	if err != nil || !ok || filepath.Dir(filepath.Dir(p)) != root || filepath.Base(filepath.Dir(p)) != hash16(b) {
+		t.Fatalf("path %s ok=%t err=%v", p, ok, err)
+	}
+	if got, _ := os.ReadFile(p); !bytes.Equal(got, b) {
+		t.Fatalf("bytes %q", got)
+	}
+	if q, _, err := Materialize(root, b, "", "image/png"); q != p || err != nil {
+		t.Fatalf("again: %s %v", q, err)
+	}
+}

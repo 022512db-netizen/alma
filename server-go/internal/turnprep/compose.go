@@ -1103,8 +1103,18 @@ func composeHistory(q *Request, c *Composed) {
 		c.not(why, keys...)
 		return
 	}
-	if len(readTools) > 0 && p.TurnVisionInput != nil && *p.TurnVisionInput {
-		c.not("a replayed Read result may carry an image: Node converts the history", keys...)
+	// R4b: images replayed for a model that sees them go with the old-image
+	// offload's inputs (turnHistoryForGo); Go's runner offloads.
+	images := p.TurnVisionInput != nil && *p.TurnVisionInput && (len(readTools) > 0 || len(mcpTools) > 0)
+	if images && !composeFlag(env, "ALMA_GO_TURN_HISTORY_IMAGES") {
+		if len(readTools) > 0 {
+			c.not("a replayed Read result may carry an image: Node converts the history", keys...)
+			return
+		}
+		images = false // G35: Go's runner hands an MCP image back to Node
+	}
+	if images && (q.ImageOffloadAt == nil || q.AttachmentsDir == "") {
+		c.not("the old-image offload's inputs not read", keys...)
 		return
 	}
 	w := jsonx.NewObject()
@@ -1119,6 +1129,10 @@ func composeHistory(q *Request, c *Composed) {
 		w.Set("visionInput", nil)
 	}
 	w.Set("galleryCacheDir", q.GalleryDir)
+	if images {
+		w.Set("imageOffloadAt", float64(*q.ImageOffloadAt))
+		w.Set("attachmentsDir", q.AttachmentsDir)
+	}
 	b := jsonx.Marshal(w)
 	if !utf8.Valid(b) {
 		c.not("a lone surrogate: Node converts the history", keys...)

@@ -25372,3 +25372,20 @@ an `idleSources` source through with Node up as well:
   the send's source facts (`enteredSends.note`).
 - Kill switch `ALMA_NODE_GEN_SOURCED_ENTRY=1`.
 - Tests: `threads/entry_test.go` (TestEntryFallback, TestG26SendBranch).
+
+## G214 — the old-image offload in Go (request build R4b)
+
+A turn on a model that sees images, whose history replays Read results with
+images, kept the history conversion in Node: imageOffload.ts ran after it.
+With no file part that is the only step left (no user image for the vision
+relay; the strip keeps a seeing model's images), so Go's runner now runs it:
+
+- Node: `turnHistoryForGo` defers such a history when
+  `ALMA_GO_TURN_HISTORY_IMAGES=1`, the wire carrying `imageOffloadAt` and
+  `attachmentsDir`.
+- Go: `turns/imageoffload.go` (offloadedImageCount, isImageBlock, sourceOf,
+  the note, materializeAttachment via `attachments.Materialize`);
+  `applyHistoryInGo` offloads instead of handing an image history to Node.
+- turnprep composes the same wire (`Request.ImageOffloadAt`/`AttachmentsDir`,
+  read by the frame from `chat.imageOffloadAt`); MCP images ride along too.
+- Kill switch: `ALMA_NODE_TURN_HISTORY_IMAGES=1`.

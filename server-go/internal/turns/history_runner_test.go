@@ -78,10 +78,16 @@ func TestHistoryInRunnerChildEnv(t *testing.T) {
 	t.Setenv("ALMA_NODE_GEN_TURN_HISTORY", "")
 	t.Setenv("ALMA_NODE_GEN_OWNER", "")
 	t.Setenv("ALMA_NODE_GEN_REGISTRY", "")
-	env := HistoryInRunnerChildEnv([]string{"A=1", HistoryInRunnerEnv + "=0"}, true)
-	if len(env) != 2 || env[1] != HistoryInRunnerEnv+"=1" {
+	t.Setenv("ALMA_NODE_TURN_HISTORY_IMAGES", "")
+	env := HistoryInRunnerChildEnv([]string{"A=1", HistoryInRunnerEnv + "=0", HistoryImagesEnv + "=0"}, true)
+	if len(env) != 3 || env[1] != HistoryInRunnerEnv+"=1" || env[2] != HistoryImagesEnv+"=1" {
 		t.Errorf("env %v", env)
 	}
+	t.Setenv("ALMA_NODE_TURN_HISTORY_IMAGES", "1")
+	if env := HistoryInRunnerChildEnv([]string{"A=1"}, true); len(env) != 2 || env[1] != HistoryInRunnerEnv+"=1" {
+		t.Errorf("R4b off: %v", env)
+	}
+	t.Setenv("ALMA_NODE_TURN_HISTORY_IMAGES", "")
 	if env := HistoryInRunnerChildEnv([]string{"A=1"}, false); len(env) != 1 {
 		t.Errorf("not go turns: %v", env)
 	}

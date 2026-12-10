@@ -531,7 +531,23 @@ func TestG7dComposeHistory(t *testing.T) {
 	}
 	vision = true
 	notComposed("a Read replay with vision")
+	// G214 (R4b): with Go's image steps on, the offload's inputs ride along.
+	env["ALMA_GO_TURN_HISTORY_IMAGES"] = "1"
+	notComposed("the offload's inputs not read")
+	at := 16
+	q.ImageOffloadAt, q.AttachmentsDir = &at, "/d/attachments"
+	w.Set("visionInput", true)
+	w.Set("imageOffloadAt", 16.0)
+	w.Set("attachmentsDir", "/d/attachments")
+	if c := run(); !c.Owned["historyInGo"] || string(c.P.HistoryInGo) != string(jsonx.Marshal(w)) {
+		t.Fatalf("images wire: %q %s", c.Not["historyInGo"], c.P.HistoryInGo)
+	}
 	vision = false
+	if c := run(); !c.Owned["historyInGo"] || strings.Contains(string(c.P.HistoryInGo), "imageOffloadAt") {
+		t.Fatalf("no vision, no offload inputs: %s", c.P.HistoryInGo)
+	}
+	env["ALMA_GO_TURN_HISTORY_IMAGES"] = ""
+	q.ImageOffloadAt, q.AttachmentsDir = nil, ""
 	// G212: with the recorder on, the activity part rides in the turn
 	// contexts Go composed (owned here): the history is Go's too.
 	q.Tail.Activity = true

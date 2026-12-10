@@ -17,6 +17,12 @@ import (
 // history (request build R4).
 const HistoryInRunnerEnv = "ALMA_GO_TURN_HISTORY_IN_RUNNER"
 
+// HistoryImagesEnv tells Node that Go's runner also runs the old-image
+// offload (request build R4b), so Node defers a history whose Read results
+// carry images for a model that sees images. Kill switch
+// ALMA_NODE_TURN_HISTORY_IMAGES=1.
+const HistoryImagesEnv = "ALMA_GO_TURN_HISTORY_IMAGES"
+
 // HistoryInRunnerEnabled: R4's kill switch is ALMA_NODE_GEN_TURN_HISTORY=1
 // (and ALMA_NODE_GEN_OWNER / ALMA_NODE_GEN_REGISTRY, which keep the whole
 // generation Node's).
@@ -26,16 +32,19 @@ func HistoryInRunnerEnabled() bool {
 }
 
 // HistoryInRunnerChildEnv sets HistoryInRunnerEnv=1 when Go streams turns
-// and R4 is on.
+// and R4 is on, and HistoryImagesEnv=1 with it unless R4b is off.
 func HistoryInRunnerChildEnv(env []string, goTurns bool) []string {
 	out := env[:0:0]
 	for _, kv := range env {
-		if !strings.HasPrefix(kv, HistoryInRunnerEnv+"=") {
+		if !strings.HasPrefix(kv, HistoryInRunnerEnv+"=") && !strings.HasPrefix(kv, HistoryImagesEnv+"=") {
 			out = append(out, kv)
 		}
 	}
 	if goTurns && HistoryInRunnerEnabled() {
 		out = append(out, HistoryInRunnerEnv+"=1")
+		if os.Getenv("ALMA_NODE_TURN_HISTORY_IMAGES") != "1" {
+			out = append(out, HistoryImagesEnv+"=1")
+		}
 	}
 	return out
 }
@@ -49,10 +58,14 @@ type historyNodeBridge interface {
 // applyHistoryInGo is prepareTurnRequest's history conversion for a prepare
 // that left it to Go (HistoryInGo, turn-history.ts's bridge body): Node
 // defers only a history with no file part and no Read image, with the
-// activity recorder off, so the conversion is the whole step. A history Go
-// does not convert exactly (ConvertHistory's fallbacks), or one that carries
-// an image anyway (the relay and the strip are Node's), is converted by
-// Node's prepare code through the bridge. p.ModelMessages is the result.
+// activity recorder off, so the conversion is the whole step. With R4b a
+// history whose Read results carry images for a model that sees them comes
+// with the old-image offload's inputs (ImageOffloadAt, AttachmentsDir): with
+// no file part there is no user image for the vision relay, the strip keeps
+// a seeing model's images, and the offload runs here. A history Go does not
+// convert exactly (ConvertHistory's fallbacks), or one that carries an image
+// anyway (the relay and the strip are Node's), is converted by Node's
+// prepare code through the bridge. p.ModelMessages is the result.
 func applyHistoryInGo(ctx context.Context, b Bridge, p *nodebridge.TurnPrepareResponse) error {
 	var req TurnHistoryRequest
 	if err := json.Unmarshal(p.HistoryInGo, &req); err != nil {
@@ -64,6 +77,10 @@ func applyHistoryInGo(ctx context.Context, b Bridge, p *nodebridge.TurnPrepareRe
 	switch {
 	case err != nil:
 		why = err.Error()
+	case req.ImageOffloadAt != nil && req.AttachmentsDir != "" && req.VisionInput != nil && *req.VisionInput:
+		// R4b: no user image (no file part), a model that sees: the offload
+		// is the one step after the conversion.
+		msgs, why = offloadOldImages(msgs, req.AttachmentsDir, *req.ImageOffloadAt)
 	case messagesContainImages(msgs):
 		why = "images"
 	}

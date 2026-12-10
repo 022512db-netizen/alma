@@ -328,6 +328,7 @@ func (s *Server) turnPromptRequest(threadID, id string, in *jsonx.Object) {
 	presend, presendWhy := s.turnPresendInputs(ctx, db, threadID, str("model"), thread, compact) // G7 step 4.2h
 	sumHas, sumTurn, sumWhy := turnSummaryInputs(ctx, db, str("model"), str("providerId"), str("modelId"), compact)
 	modelWire := s.turnModelWireInputs(ctx, db, str("model"), h, thread)                                 // G7 4.3 step 3 parts 2-3
+	offloadAt, offloadRead := imageOffloadSetting(ctx, db)                                               // G214
 	savedUser := s.turnSavedUser(threadID, h.Val("userMessage"), str("retryOfMessageId"), str("source")) // part 3
 	s.prepReqs.Update(id, func(q *turnprep.Request) {
 		q.ThreadID = threadID
@@ -362,6 +363,10 @@ func (s *Server) turnPromptRequest(threadID, id string, in *jsonx.Object) {
 		q.SavedUser = savedUser
 		if s.cfg.DataDir != "" {
 			q.GalleryDir = filepath.Join(s.cfg.DataDir, "gallery_cache") // galleryCacheDir
+			q.AttachmentsDir = filepath.Join(s.cfg.DataDir, "attachments")
+		}
+		if offloadRead {
+			q.ImageOffloadAt = &offloadAt
 		}
 	})
 }

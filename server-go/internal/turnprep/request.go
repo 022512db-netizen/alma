@@ -184,6 +184,11 @@ type Request struct {
 	// GalleryDir (G7 (d) step 1) is galleryCacheDir() under Go's data dir,
 	// the history wire's galleryCacheDir ("" with no data dir).
 	GalleryDir string
+	// ImageOffloadAt (R4b) is imageOffloadAt(settings.chat.imageOffloadAt)
+	// (nil: the settings not read); AttachmentsDir is the attachments
+	// folder under Go's data dir ("" with no data dir).
+	ImageOffloadAt *int
+	AttachmentsDir string
 	// Drive (G7 (d) step 5, drive.go): the sections Go built for the
 	// dry driver's verdict.
 	Drive Drive

@@ -72,6 +72,10 @@ type TurnHistoryRequest struct {
 	// VisionInput is the turn's visionInput (null = unknown).
 	VisionInput     *bool  `json:"visionInput"`
 	GalleryCacheDir string `json:"galleryCacheDir"`
+	// ImageOffloadAt and AttachmentsDir (R4b) are the old-image offload's
+	// threshold and folder, for a history whose images Go's runner keeps.
+	ImageOffloadAt *int   `json:"imageOffloadAt,omitempty"`
+	AttachmentsDir string `json:"attachmentsDir,omitempty"`
 }
 
 // errHistoryFallback marks an input Node converts itself.

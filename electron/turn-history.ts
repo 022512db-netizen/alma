@@ -39,6 +39,9 @@ export interface TurnHistoryWire {
     readTools: string[];
     visionInput: boolean | null;
     galleryCacheDir: string;
+    /** Request build R4b: the old-image offload's threshold and folder, for Go's runner to run it. */
+    imageOffloadAt?: number;
+    attachmentsDir?: string;
 }
 
 /**
@@ -105,6 +108,32 @@ export function turnHistoryHasNoFilesOrImages(req: TurnHistoryRequest, wire: Tur
         }
     }
     return wire.readTools.length === 0 || req.visionInput !== true;
+}
+
+/** The old-image offload's inputs (imageOffload.ts): its threshold and where an image goes. */
+export interface TurnHistoryImages {
+    imageOffloadAt: number;
+    attachmentsDir: string;
+}
+
+/**
+ * Request build R4b: the history Go's runner converts, or undefined. One with
+ * no file part and no image it could carry goes as it is. With Go's image
+ * steps on (`images`), one whose replayed Read results may carry an image
+ * for a model that sees images goes too: with no file part there is no user
+ * image, so the vision relay has nothing to do and the strip keeps a seeing
+ * model's images; the old-image offload is the one step left, and Go's
+ * runner runs it with the threshold and folder the wire carries.
+ */
+export function turnHistoryForGo(req: TurnHistoryRequest, wire: TurnHistoryWire, images?: TurnHistoryImages): TurnHistoryWire | undefined {
+    if (turnHistoryHasNoFilesOrImages(req, wire)) return wire;
+    if (!images || req.visionInput !== true) return undefined;
+    for (const message of req.messages) {
+        for (const part of (message?.parts ?? []) as any[]) {
+            if (part?.type === 'file' || part?.type === 'reasoning-file') return undefined;
+        }
+    }
+    return { ...wire, imageOffloadAt: images.imageOffloadAt, attachmentsDir: images.attachmentsDir };
 }
 
 /** convertToModelMessages hands file parts a URL object. */

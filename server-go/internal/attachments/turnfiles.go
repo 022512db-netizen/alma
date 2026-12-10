@@ -170,6 +170,18 @@ func (f *TurnFile) Write() error {
 	return os.WriteFile(f.Path, f.bytes, 0o666)
 }
 
+// Materialize is materializeAttachment(root, b, filename, mediaType): the
+// content-addressed path, written unless a file of that size is there. ok
+// is false where Node's name could differ (nothing is written).
+func Materialize(root string, b []byte, filename, mediaType string) (path string, ok bool, err error) {
+	name, ok := safeAttachmentName(filename, mediaType)
+	if !ok {
+		return "", false, nil
+	}
+	f := &TurnFile{Path: filepath.Join(root, hash16(b), name), bytes: b}
+	return f.Path, true, f.Write()
+}
+
 var unsafeOnDisk = regexp.MustCompile(`[/\\:*?"<>|]`)
 var notAlnum = regexp.MustCompile(`[^a-zA-Z0-9]`)
 

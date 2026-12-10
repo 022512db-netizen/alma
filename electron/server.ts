@@ -116,7 +116,7 @@ import {
 } from './turn-provider-options';
 import { buildTurnMaxOutputTokens, turnMaxOutputTokensWireExact, useGoTurnMaxOutputTokens, type TurnMaxOutputTokensRequest } from './turn-max-output-tokens';
 import { buildTurnAttemptCompletion, turnAttemptCompletionWireExact, useGoTurnAttemptCompletion } from './turn-attempt-completion';
-import { buildTurnHistory, turnHistoryHasNoFilesOrImages, turnHistoryWire, useGoTurnHistory, type TurnHistoryWire } from './turn-history';
+import { buildTurnHistory, turnHistoryForGo, turnHistoryWire, useGoTurnHistory, type TurnHistoryWire } from './turn-history';
 import { hummingbirdGuidance, renderTurnHummingbirdContext, useGoTurnHummingbird } from './turn-hummingbird';
 import { decideTurnStartCompaction, useGoTurnCompactDecide, type TurnCompactDecideInput } from './turn-compact-decide';
 import { stepCompactionAnchor } from './stepCompactionAnchor';
@@ -4002,6 +4002,10 @@ delete process.env.ALMA_GO_TURN_PROVIDER_OPTIONS_IN_RUNNER;
 // converted by Go's runner from the UI messages prepare would have converted.
 const GO_TURN_HISTORY_IN_RUNNER = !!GO_BRIDGE_SECRET && process.env.ALMA_GO_TURN_HISTORY_IN_RUNNER === '1';
 delete process.env.ALMA_GO_TURN_HISTORY_IN_RUNNER;
+// Request build R4b: Go's runner also runs the old-image offload, so a
+// history whose Read results carry images for a seeing model is Go's too.
+const GO_TURN_HISTORY_IMAGES = GO_TURN_HISTORY_IN_RUNNER && process.env.ALMA_GO_TURN_HISTORY_IMAGES === '1';
+delete process.env.ALMA_GO_TURN_HISTORY_IMAGES;
 // go-bridge(turnsystemtail), request build R5: a Go-driven turn's system prompt
 // tail (the activity capability hint, the QuickChat Hummingbird guidance) is
 // appended by Go's runner, which also hashes the final prompt for the
@@ -28962,6 +28966,9 @@ ${memoryList}`;
         // after all if one of them stays Node's, and Node's streamTurn (or Go's
         // fallback) runs convertTurnHistory if Node ends up needing them.
         let historyInGo: TurnHistoryWire | undefined;
+        const historyImages = GO_TURN_HISTORY_IMAGES
+            ? { imageOffloadAt: imageOffloadAt(parsedSettings?.chat?.imageOffloadAt), attachmentsDir: this.attachmentsDir }
+            : undefined;
         if (attempt.goDriven === true && GO_TURN_HISTORY_IN_RUNNER && GO_TURN_PROVIDER_OPTIONS_IN_RUNNER && GO_TURN_CONTEXTS && GO_TURN_PROMPT_CACHE) {
             let activityOn = false;
             if (this.activityStore) {
@@ -28974,7 +28981,7 @@ ${memoryList}`;
                 }
             }
             const historyWire = activityOn ? null : turnHistoryWire(turnHistoryRequest);
-            if (historyWire && turnHistoryHasNoFilesOrImages(turnHistoryRequest, historyWire.wire)) historyInGo = historyWire.wire;
+            if (historyWire) historyInGo = turnHistoryForGo(turnHistoryRequest, historyWire.wire, historyImages);
         }
         // Request build R7a: a turn whose history is Go's (no file, no Read
         // tool to replay) leaves its pre-send compaction to Go's runner too
@@ -28993,7 +29000,7 @@ ${memoryList}`;
             turnHistoryRequest.messages = messagesWithMemory;
             if (historyInGo) {
                 const historyWire = turnHistoryWire(turnHistoryRequest);
-                historyInGo = historyWire && turnHistoryHasNoFilesOrImages(turnHistoryRequest, historyWire.wire) ? historyWire.wire : undefined;
+                historyInGo = historyWire ? turnHistoryForGo(turnHistoryRequest, historyWire.wire, historyImages) : undefined;
             }
         };
         let presendInGo: TurnPresendWire | undefined;
