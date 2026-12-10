@@ -81,6 +81,11 @@ func TestRetrieve(t *testing.T) {
 	if l := e.run(t, `{"message":"hi","threadId":"t1"}`); len(l) != 1 || l[0] != emptyResult {
 		t.Fatalf("off: %v", l)
 	}
+	// An MCP server as the memory source: Node asks it (Discord: xinmm).
+	e.settings(t, `{"memory":{"source":"mcp","mcpServer":"magpie"}}`)
+	if l := e.run(t, `{"message":"hi","threadId":"t1"}`); len(l) != 1 || !strings.Contains(l[0], `"type":"fallback"`) {
+		t.Fatalf("mcp source: %v", l)
+	}
 	e.settings(t, `{"memory":{"maxRetrievedMemories":3,"similarityThreshold":0}}`)
 	// No memories.
 	l := e.run(t, `{"message":"qqqq","threadId":"t1","toolModel":"p:m"}`)

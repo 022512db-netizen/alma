@@ -154,6 +154,10 @@ func (s *Service) summarizeAndStore(ctx context.Context, in TurnMemory) (created
 		log.Print("[Memory] Skipping - memory feature disabled or auto-summarize off")
 		return nil, nil, nil
 	}
+	if mcpMemorySource(db) {
+		log.Print("[Memory] Skipping - an MCP server is the memory source")
+		return nil, nil, nil
+	}
 	if in.MessageID != "" {
 		var meta sql.NullString
 		switch err := db.QueryRowContext(ctx, `SELECT "metadata" FROM "chat_messages" WHERE "id" = ? LIMIT 1`, in.MessageID).Scan(&meta); {

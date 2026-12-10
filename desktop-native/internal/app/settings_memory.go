@@ -5,6 +5,9 @@ import (
 	"fmt"
 	"log"
 	"math"
+	"regexp"
+	"slices"
+	"sort"
 	"strings"
 	"time"
 
@@ -78,6 +81,93 @@ type memState struct {
 	tool  modelPick
 	embed memEmbed
 	sl    memSleep
+
+	// The connected MCP servers with a memory search tool, for Memory
+	// source → MCP server (Discord: xinmm).
+	mcpServers []string
+	mcpLoading bool
+	mcpLoaded  bool
+}
+
+// memSearchToolRe is mcpMemory.ts's pickMemorySearchTool.
+var memSearchToolRe = regexp.MustCompile(`(?i)memor(y|ies)[_-]?search|search[_-]?memor|^(recall|recall_memories|retrieve_memories)$`)
+
+// memMCPServers lists, by name, the servers whose tools include a memory search.
+func memMCPServers(tools []api.CmpMCPTool) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, t := range tools {
+		if !seen[t.ServerName] && memSearchToolRe.MatchString(t.Name) {
+			seen[t.ServerName] = true
+			out = append(out, t.ServerName)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// memLoadMCP fetches the servers once per page mount.
+func (a *App) memLoadMCP(st *memState) {
+	if st.mcpLoaded || st.mcpLoading || a.client == nil {
+		return
+	}
+	st.mcpLoading = true
+	cl := a.client
+	go func() {
+		tools, err := cl.CmpMCPTools(a.ctx)
+		a.update(func() {
+			st.mcpLoading, st.mcpLoaded = false, true
+			if err == nil {
+				st.mcpServers = memMCPServers(tools)
+			}
+		})
+	}()
+}
+
+// memSourceRows is Memory source: Alma's own memory, or an MCP server's.
+func (a *App) memSourceRows(c *ui.Context, p *theme.Palette, s *settingsWindow, st *memState) {
+	T := i18n.T
+	src := s.str("memory.source")
+	if src != "mcp" {
+		src = "builtin"
+	}
+	ui.Column(c.Key("mem-source")).Children(func() {
+		sFieldLabel(c, p, T("settings.memory.source", "Memory Source"))
+		opts := []selOpt{{"builtin", T("settings.memory.sourceBuiltin", "Alma")}, {"mcp", T("settings.memory.sourceMcp", "MCP server")}}
+		if v, ok := s.sSelect(c, p, "memory-source", src, opts); ok {
+			s.set("memory.source", v)
+			if v == "mcp" && s.str("memory.mcpServer") == "" && len(st.mcpServers) > 0 {
+				s.set("memory.mcpServer", st.mcpServers[0])
+			}
+		}
+		if src != "mcp" {
+			return
+		}
+		a.memLoadMCP(st)
+		cur := s.str("memory.mcpServer")
+		var sopts []selOpt
+		for _, n := range st.mcpServers {
+			sopts = append(sopts, selOpt{n, n})
+		}
+		if cur != "" && !slices.Contains(st.mcpServers, cur) {
+			sopts = append(sopts, selOpt{cur, cur})
+		}
+		if len(sopts) > 0 {
+			if cur == "" {
+				cur = sopts[0].value
+				s.set("memory.mcpServer", cur)
+			}
+			ui.Box(c).Margin(sgFieldY, 0, 0, 0).Children(func() {
+				if v, ok := s.sSelect(c, p, "memory-mcpServer", cur, sopts); ok {
+					s.set("memory.mcpServer", v)
+				}
+			})
+		} else if st.mcpLoaded {
+			ui.Text(c, T("settings.memory.sourceMcpNone", "")).FontSize(textXs).LineHeight(lhXs).
+				TextColor(p.Destructive).Margin(sgFieldY, 0, 0, 0)
+		}
+		sDesc(c, p, T("settings.memory.sourceMcpNote", ""), 0).Margin(sgFieldY, 0, 0, 0)
+	})
 }
 
 // memWS is the /ws/memory socket both components open; one here.
@@ -446,10 +536,16 @@ func (a *App) settingsMemory(c *ui.Context, p *theme.Palette) {
 		sCard(c, p, func() {
 			sH3(c, p, T("settings.memory.memoryFeature", "Memory Feature"), 0)
 			memCheckRow(c, p, s, "memory.enabled", T("settings.memory.enableMemory", "Enable Memory"), T("settings.memory.enableMemoryDesc", ""))
+			if enabled {
+				ui.Box(c).Margin(sgCardGap, 0, 0, 0).Children(func() { a.memSourceRows(c, p, s, st) })
+			}
 		})
 		if !enabled {
 			return
 		}
+		// An MCP server as the memory: Alma's own retrieval tuning,
+		// summarization, sleep and models don't apply (Discord: xinmm).
+		mcp := s.str("memory.source") == "mcp"
 		// Retrieval.
 		sCard(c, p, func() {
 			sH3(c, p, T("settings.memory.retrieval", "Memory Retrieval"), 0)
@@ -459,15 +555,12 @@ func (a *App) settingsMemory(c *ui.Context, p *theme.Palette) {
 					return
 				}
 				ui.Column(c).Gap(sgCardGap).Margin(0, 0, 0, sgIndentX).Children(func() {
+					if mcp {
+						memMaxRow(c, p, s)
+						return
+					}
 					memCheckRow(c, p, s, "memory.queryRewriting", T("settings.memory.queryRewriting", "Query Rewriting"), T("settings.memory.queryRewritingDesc", ""))
-					ui.Column(c.Key("max")).Children(func() {
-						n := memNum(s.get("memory.maxRetrievedMemories"), 5)
-						sLabel(c, p, T("settings.memory.maxRetrievedMemories", "Max Retrieved Memories")+": "+g3FormatNum(n)).Margin(0, 0, sgIconX, 0)
-						if v, ok := memSlider(c, p, n, 1, 20, 1); ok {
-							s.set("memory.maxRetrievedMemories", v)
-						}
-						sDesc(c, p, T("settings.memory.maxRetrievedMemoriesDesc", ""), 0).Margin(sgTextY, 0, 0, 0)
-					})
+					memMaxRow(c, p, s)
 					ui.Column(c.Key("sim")).Children(func() {
 						v := memNum(s.get("memory.similarityThreshold"), 0.1)
 						sLabel(c, p, fmt.Sprintf("%s: %d%%", T("settings.memory.similarityThreshold", "Similarity Threshold"), int(math.Round(v*100)))).Margin(0, 0, sgIconX, 0)
@@ -483,6 +576,9 @@ func (a *App) settingsMemory(c *ui.Context, p *theme.Palette) {
 				})
 			})
 		})
+		if mcp {
+			return
+		}
 		// Summarization.
 		sCard(c, p, func() {
 			sH3(c, p, T("settings.memory.summarization", "Memory Summarization"), 0)
@@ -533,6 +629,19 @@ func (a *App) settingsMemory(c *ui.Context, p *theme.Palette) {
 				a.memClearAll(st)
 			}
 		})
+}
+
+// memMaxRow is the Max Retrieved Memories slider.
+func memMaxRow(c *ui.Context, p *theme.Palette, s *settingsWindow) {
+	T := i18n.T
+	ui.Column(c.Key("max")).Children(func() {
+		n := memNum(s.get("memory.maxRetrievedMemories"), 5)
+		sLabel(c, p, T("settings.memory.maxRetrievedMemories", "Max Retrieved Memories")+": "+g3FormatNum(n)).Margin(0, 0, sgIconX, 0)
+		if v, ok := memSlider(c, p, n, 1, 20, 1); ok {
+			s.set("memory.maxRetrievedMemories", v)
+		}
+		sDesc(c, p, T("settings.memory.maxRetrievedMemoriesDesc", ""), 0).Margin(sgTextY, 0, 0, 0)
+	})
 }
 
 // memCheckRow is the space-y-4 label-with-Checkbox over its ml-7 hint.

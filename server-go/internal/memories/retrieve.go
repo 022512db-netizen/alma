@@ -130,6 +130,16 @@ type retrieval struct {
 }
 
 // memSetting is getMemorySettings()[key]: the stored value, or def.
+// mcpMemorySource reports Settings → Memory → Memory source = MCP server:
+// that server's own memory answers, so Alma's built-in retrieval and
+// extraction stay out of it (Discord: xinmm). Mirrors mcpMemoryServer in
+// electron/mcpMemory.ts.
+func mcpMemorySource(db *sql.DB) bool {
+	src, _ := memSetting(db, "source", "").(string)
+	name, _ := memSetting(db, "mcpServer", "").(string)
+	return src == "mcp" && strings.TrimSpace(name) != ""
+}
+
 func memSetting(db *sql.DB, key string, def any) any {
 	v, err := toolmodel.Setting(db, "memory", key)
 	if err != nil || v == nil {
@@ -161,6 +171,10 @@ func (s *Service) retrieve(ctx context.Context, req retrieveRequest, progress fu
 	}
 	if !jsonx.Truthy(memSetting(db, "enabled", true)) || !jsonx.Truthy(memSetting(db, "autoRetrieve", true)) {
 		return none, nil
+	}
+	if mcpMemorySource(db) {
+		// An MCP server is the memory (Discord: xinmm): Node asks it.
+		return none, errDefer
 	}
 	probe, err := s.Embed(ctx, nil)
 	if err != nil {

@@ -518,6 +518,7 @@ import { generateImageInGo, useGoImageGen, type GoImageBranch } from './go-image
 import { gateSkillTool, searchableBuiltins } from './turn-skill-gate';
 import { goSkillAnalysisOn, useGoSkillAnalysis } from './go-skill-analysis';
 import { goMemoryRetrievalOn, retrieveMemoriesInGo, useGoMemoryRetrieval, type MemoryRetrievalProgress } from './go-memory-retrieval';
+import { formatMcpMemories, mcpMemorySearch, mcpMemoryServer } from './mcpMemory';
 import { analyzeToolsForMessage, toolPicksOrFallback, type ToolAnalysisProgress, type ToolAnalysisResult, type ContextMessage, type AnalyzableToolKey } from './tool-analysis';
 import { analyzeSkillsForMessage, type SkillAnalysisProgress, type SkillAnalysisResult, skillsToSkillInfo } from './skill-analysis';
 import { shouldEnablePresentationSkill } from './presentation-routing';
@@ -25687,6 +25688,32 @@ English only. Match the storage format. No quotes around output.`,
         }
     }
 
+    // The memories of the MCP server chosen as the memory source, searched
+    // with the user's message (electron/mcpMemory.ts, Discord: xinmm).
+    private async retrieveMcpMemories(
+        server: string,
+        userMessage: string,
+        threadId: string,
+        onProgress?: (progress: MemoryRetrievalProgress) => void
+    ): Promise<{ context: string; usedMemories: Array<{ id: string; content: string }> }> {
+        const none = { context: '', usedMemories: [] as Array<{ id: string; content: string }> };
+        if (databaseService.getThreadById(threadId)?.isIncognito) return none;
+        const memorySettings = this.getMemorySettings();
+        if (!memorySettings.enabled || !memorySettings.autoRetrieve) return none;
+        onProgress?.({ stage: 'retrieving', message: 'Retrieving memories...' });
+        try {
+            const found = await mcpMemorySearch(server, userMessage, memorySettings.maxRetrievedMemories);
+            if (found === null) throw new Error(`${server} is not connected or has no memory search tool`);
+            const usedMemories = found.map(m => ({ id: m.id, content: m.content }));
+            onProgress?.({ stage: 'ready', message: usedMemories.length ? 'Memories retrieved' : 'No memories found', retrievedMemories: usedMemories });
+            return { context: formatMcpMemories(server, found), usedMemories };
+        } catch (error) {
+            console.error(`[Memory] MCP memory search on ${server} failed:`, error);
+            onProgress?.({ stage: 'ready', message: 'Memory retrieval failed', retrievedMemories: [], error: error instanceof Error ? error.message : String(error) });
+            return none;
+        }
+    }
+
     // Retrieve relevant memories and format them for context injection
     // Returns both the formatted context and the used memory info for tracking
     private async retrieveMemoriesForContext(
@@ -25696,6 +25723,10 @@ English only. Match the storage format. No quotes around output.`,
         userId?: string,
         toolModelOverride?: string
     ): Promise<{ context: string; usedMemories: Array<{ id: string; content: string }> }> {
+        // Settings → Memory → Memory source = MCP server: that server's own
+        // memory answers instead of Alma's (Discord: xinmm).
+        const mcpMemory = mcpMemoryServer();
+        if (mcpMemory) return this.retrieveMcpMemories(mcpMemory, userMessage, threadId, onProgress);
         // go-bridge(memory-retrieval): Go runs the whole retrieval; a
         // fallback or a transport failure leaves it to the code below.
         if (goMemoryRetrievalOn()) {
@@ -26353,6 +26384,11 @@ Do NOT include any explanation, just output the title directly.${
         console.log(`[Memory] Settings - enabled: ${memorySettings.enabled}, autoSummarize: ${memorySettings.autoSummarize}`);
         if (!memorySettings.enabled || !memorySettings.autoSummarize) {
             console.log('[Memory] Skipping - memory feature disabled or auto-summarize off');
+            return emptyResult;
+        }
+        if (mcpMemoryServer()) {
+            // The MCP server is the memory; it keeps its own (Discord: xinmm).
+            console.log('[Memory] Skipping - an MCP server is the memory source');
             return emptyResult;
         }
 
