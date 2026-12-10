@@ -295,6 +295,9 @@ type msgSelAction struct{ label, prompt string }
 // trimmed and capped, unique by label, three at most.
 func (a *App) msgSelectionActions() []msgSelAction {
 	raw, _ := a.settingAt("chat.selectionActions").([]any)
+	if a.rc.parent != nil && a.rc.hostSelKnown {
+		raw = a.rc.hostSelActions // a remote chat: its host's, as its Settings edits them (rc_settings.go)
+	}
 	var out []msgSelAction
 	for _, it := range raw {
 		m, _ := it.(map[string]any)

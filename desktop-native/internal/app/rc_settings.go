@@ -96,6 +96,8 @@ func (a *App) rcAdoptSettings(tree map[string]any) {
 			a.defaultModel = m
 		}
 		a.rcTakeHostIncognito(chat["incognitoByDefault"])
+		a.rc.hostSelActions, _ = chat["selectionActions"].([]any)
+		a.rc.hostSelKnown = true
 	}
 	if fav, ok := tree["favoriteModels"].([]any); ok {
 		a.favoriteModel = a.favoriteModel[:0:0]

@@ -77,6 +77,12 @@ type rcState struct {
 	// chats start with (Discord: Alex: they followed this computer's);
 	// nil until read.
 	hostIncognito *bool
+
+	// On a remote chat: the host's chat.selectionActions, the selection
+	// pill's quick actions, which its Settings edits (Discord: jym: the
+	// pill showed this computer's); hostSelKnown once read.
+	hostSelActions []any
+	hostSelKnown   bool
 }
 
 // rcHostUIKeys are the settings.ui keys a remote chat's sidebar keeps on
@@ -434,6 +440,7 @@ func (a *App) rcLoadChatSettings(c *api.Client) {
 	var chat struct {
 		DefaultModel       string `json:"defaultModel"`
 		IncognitoByDefault any    `json:"incognitoByDefault"`
+		SelectionActions   []any  `json:"selectionActions"`
 	}
 	var fav []string
 	var hostUI map[string]any
@@ -448,6 +455,7 @@ func (a *App) rcLoadChatSettings(c *api.Client) {
 			a.toolModel, a.toolModelKnown = tm, true
 		}
 		a.rcTakeHostIncognito(chat.IncognitoByDefault)
+		a.rc.hostSelActions, a.rc.hostSelKnown = chat.SelectionActions, true
 		a.rcApplyHostUI(hostUI)
 		a.rcTakeHostEffort(hostUI)
 	})
