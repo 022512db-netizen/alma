@@ -26326,3 +26326,20 @@ toModelOutputs for the live call (`browserScreenshotModelOutput`,
   vision relay reads user images only, and a file-less history has none).
 - The pre-send compaction gate (G215) covers shotTools too.
 - Kill switch: `ALMA_NODE_HISTORY_SHOTS=1`.
+
+## G270 — replayed MCP images, audio and blobs are converted in Go
+
+G35 kept a history Node's when it replayed an MCP result with an image,
+audio item or resource blob (getMCPToolSet's toModelOutput makes each a
+file part), because Go's runner had no offload or strip then. R4b and G269
+gave it both, mirroring imageOffload.ts and stripImagesForNonVisionModel,
+which read a tool output's file parts by their mediaType (audio and
+non-image blobs pass through, as in Node); the pre-send compaction reads
+UI tool outputs by key, whatever the binary is. So:
+
+- turnprep historyReadTools no longer refuses such a result; the tool is in
+  mcpTools as any other MCP tool Go calls.
+- composeHistory puts the offload's inputs on the wire for any model when
+  MCP tools are replayed (an MCP image goes to the model whatever it sees,
+  then the strip), as G269 does for the relay screenshot.
+- Kill switch ALMA_NODE_HISTORY_MCP_BINARY=1.

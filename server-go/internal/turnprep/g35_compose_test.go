@@ -128,9 +128,15 @@ func TestG35HistoryMCPReplay(t *testing.T) {
 		// The binary one is a later call of a tool already seen.
 		m := append(append([]any{}, msgs...), historyMsg(part("dynamic-tool", out(bin))))
 		m[len(m)-1].(*jsonx.Object).Val("parts").([]any)[0].(*jsonx.Object).Set("toolName", name)
+		// G270: Go converts it; the kill switch sends it to Node.
+		if _, mt, _, why := historyReadTools(m, tools, mcp); why != "" || !reflect.DeepEqual(mt, []string{name}) {
+			t.Fatalf("%s: %v %q", bin, mt, why)
+		}
+		t.Setenv("ALMA_NODE_HISTORY_MCP_BINARY", "1")
 		if _, _, _, why := historyReadTools(m, tools, mcp); !strings.Contains(why, "image, audio or blob") {
 			t.Fatalf("%s: %q", bin, why)
 		}
+		t.Setenv("ALMA_NODE_HISTORY_MCP_BINARY", "")
 	}
 	// Not selected this turn: the tool has no toModelOutput, any output.
 	if _, mt, _, why := historyReadTools(msgs, []string{"Read"}, mcp); why != "" || len(mt) != 0 {

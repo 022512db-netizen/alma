@@ -1122,8 +1122,10 @@ func composeHistory(q *Request, c *Composed) {
 	// R4b: images replayed for a model that sees them go with the old-image
 	// offload's inputs (turnHistoryForGo); Go's runner offloads.
 	// G269: a replayed ChromeRelay screenshot is an image for any model
-	// (Node's offload, then its strip), so its history always has them.
-	images := vision && (len(readTools) > 0 || len(mcpTools) > 0 || files) || len(shotTools) > 0
+	// (Node's offload, then its strip), so its history always has them;
+	// G270: so is an MCP result's image (getMCPToolSet's toModelOutput does
+	// not ask what the model sees).
+	images := vision && (len(readTools) > 0 || files) || len(mcpTools) > 0 || len(shotTools) > 0
 	if images && !composeFlag(env, "ALMA_GO_TURN_HISTORY_IMAGES") {
 		if len(shotTools) > 0 {
 			c.not("a replayed screenshot may carry an image: Node converts the history", keys...)
@@ -1219,8 +1221,9 @@ func historyReadTools(msgs []any, tools []string, mcp map[string]nodebridge.Turn
 			}
 			def, isMCP := mcp[n]
 			isMCP = isMCP && def.MCP != nil && def.MCP.Resource == "" && slices.Contains(tools, n)
-			if isMCP && mcpOutputHasBinary(po.Val("output")) {
-				// getMCPToolSet's toModelOutput makes it a file part.
+			if isMCP && !historyMCPBinaryInGo() && mcpOutputHasBinary(po.Val("output")) {
+				// getMCPToolSet's toModelOutput makes it a file part (G270:
+				// Go's runner offloads and strips it as Node does).
 				return nil, nil, nil, "a replayed " + n + " result with an image, audio or blob: Node converts the history"
 			}
 			if seen[n] {
@@ -1261,6 +1264,10 @@ func historyReadTools(msgs []any, tools []string, mcp map[string]nodebridge.Turn
 
 // historyShotsInGo is G269's kill switch (ALMA_NODE_HISTORY_SHOTS=1).
 func historyShotsInGo() bool { return os.Getenv("ALMA_NODE_HISTORY_SHOTS") != "1" }
+
+// historyMCPBinaryInGo is G270's kill switch (ALMA_NODE_HISTORY_MCP_BINARY=1):
+// a replayed MCP result with an image, audio or blob is converted in Go.
+func historyMCPBinaryInGo() bool { return os.Getenv("ALMA_NODE_HISTORY_MCP_BINARY") != "1" }
 
 // mcpOutputHasBinary reports an MCP result whose content has an image or
 // audio item, or a resource with a blob.
