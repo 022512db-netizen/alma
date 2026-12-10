@@ -25588,3 +25588,19 @@ stays Node's. Kill: `ALMA_NODE_IDLE_LEAD=1`.
 - Kill switch `ALMA_NODE_IDLE_TEAMREADS=1`. Tests:
   `teammember/g226_status_test.go`, `team/g226_member_test.go`,
   `server/g226_teammember_test.go`.
+
+## G227 — the computer-use daemon made sure of in Go while Node is idle
+
+The boot log's next wake after G226 was `ComputerUseDaemon <-
+computerUseDaemon`: the computer-use routes asked Node's
+computerUseManager.ensureDaemon() for the daemon's socket, so the first
+agent action of a launch woke Node only to spawn the helper. While Node is
+idle the ensure is now Go's shared daemon client (`goCU`, the one the screen
+session and PiP pump use): adoptOrReplace, spawn and poll as Node does, so a
+Node waking later adopts that daemon. A missing helper answers Node's
+`helper_missing`, a quitting app `helper_stopped`; a spawn or connect error
+(text Node's own) still goes to Node. The driver's shutdown is Go's too
+(`CUDaemon.Shutdown` = computerUseManager.shutdown(): ask the daemon to
+stop, tear down, stay usable). pipClose closes the shared client.
+Kill switch `ALMA_NODE_IDLE_CUDAEMON=1`. Tests: recorder
+TestG227CUDaemonShutdown, server TestG227IdleCUDaemon (fakecu, `!windows`).

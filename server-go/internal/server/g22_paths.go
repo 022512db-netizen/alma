@@ -100,6 +100,8 @@ func (s *Server) computerUseDaemon(ctx context.Context, ensure bool) (nodebridge
 		if hp, ok := s.idleHelperPath(); ok {
 			return nodebridge.CUDaemon{HelperPath: hp}, nil
 		}
+	} else if d, ok := s.idleCUEnsure(); ok { // G227
+		return d, nil
 	}
 	return s.Bridge.ComputerUseDaemon(ctx, ensure)
 }

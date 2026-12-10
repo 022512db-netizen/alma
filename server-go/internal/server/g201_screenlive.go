@@ -138,6 +138,12 @@ func (h screenHelper) Call(ctx context.Context, lane, cmd string, args any, time
 // screenLiveEnsure is the lanes' daemon: the PiP's client when Go runs
 // the PiP, else one of the screen's own.
 func (s *Server) screenLiveEnsure(_ context.Context, stale bool) (string, error) {
+	return s.goCU().Ensure(stale)
+}
+
+// goCU is the daemon client Go's own lanes share: the PiP pump's when the
+// stack is Go's (G227: the computer-use routes' too while Node is idle).
+func (s *Server) goCU() *recorder.CUDaemon {
 	st := &s.screenLiveSt
 	st.once.Do(func() {
 		if s.pipCU != nil {
@@ -150,7 +156,7 @@ func (s *Server) screenLiveEnsure(_ context.Context, stale bool) (string, error)
 		}
 		st.cu = cu
 	})
-	return st.cu.Ensure(stale)
+	return st.cu
 }
 
 // screenGranted is getMediaAccessStatus('screen') === 'granted' in the

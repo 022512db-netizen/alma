@@ -78,4 +78,7 @@ func (s *Server) pipClose() {
 	if s.pipCU != nil {
 		s.pipCU.Close()
 	}
+	// G227: a daemon the computer-use routes had Go start (no PiP stack);
+	// later asks read "Alma is quitting.".
+	s.goCU().Close()
 }

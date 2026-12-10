@@ -319,6 +319,32 @@ func (d *CUDaemon) Close() {
 	}
 }
 
+// Shutdown is computerUseManager.shutdown() (G227): with neither a
+// connection nor a daemon of its own, nothing; otherwise the daemon is
+// asked to stop and this client torn down. Unlike Close the client stays
+// usable: the next request spawns a daemon again.
+func (d *CUDaemon) Shutdown() {
+	d.mu.Lock()
+	if d.nc == nil && d.child == nil {
+		d.mu.Unlock()
+		return
+	}
+	if d.nc == nil {
+		sock, _ := d.socket()
+		_ = d.connectLocked(sock)
+	}
+	if d.nc != nil {
+		_, _ = d.sendLocked("shutdown", map[string]any{}, 2*time.Second) // the daemon exits mid-request
+	}
+	d.closeLocked()
+	child := d.child
+	d.child = nil
+	d.mu.Unlock()
+	if child != nil && child.Process != nil {
+		_ = child.Process.Signal(sigterm)
+	}
+}
+
 // Started reports a daemon Go spawned that is still running (tests).
 func (d *CUDaemon) Started() bool {
 	d.mu.Lock()
