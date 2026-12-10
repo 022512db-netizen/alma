@@ -200,11 +200,7 @@ func WaylandScreen(o WaylandScreenOptions) *screenlive.OwnScreen {
 			}
 			name := ""
 			if outputs := readOutputs(false); outputs != nil {
-				placed := make([]Placed, len(all))
-				for i, s := range all {
-					placed[i] = Placed{ID: s.ID, X: s.Bounds.X, Y: s.Bounds.Y}
-				}
-				if m, ok := MatchOutputs(placed, outputs)[d.ID]; ok {
+				if m, ok := MatchOutputs(placedOf(all), outputs)[d.ID]; ok {
 					if m.Width > 0 && m.Height > 0 {
 						b = Rect{X: m.X, Y: m.Y, Width: m.Width, Height: m.Height}
 					}
@@ -245,6 +241,19 @@ func WaylandScreen(o WaylandScreenOptions) *screenlive.OwnScreen {
 			all, primary := o.System()
 			return t.Displays(all, primary), nil
 		},
+		Workspaces: func(_ context.Context, displayID *int64) ([]*jsonx.Object, error) {
+			all, _ := o.System()
+			list := t.Workspaces(placedOf(all), displayID)
+			if list == nil {
+				return nil, nil
+			}
+			out := make([]*jsonx.Object, len(list))
+			for i, w := range list {
+				out[i] = w.JSON()
+			}
+			return out, nil
+		},
+		SwitchWorkspace: func(_ context.Context, id string) error { return t.SwitchWorkspace(id) },
 		Input: func(_ context.Context, a *jsonx.Object) error {
 			switch a.Val("kind") {
 			case "pointer":
@@ -306,4 +315,13 @@ func WaylandScreen(o WaylandScreenOptions) *screenlive.OwnScreen {
 		// -c): in mouse mode the phone draws its own, or there was none.
 		HonorsCursor: true,
 	}
+}
+
+// placedOf: the displays where they sit, to match to the compositor's outputs.
+func placedOf(all []SystemDisplay) []Placed {
+	placed := make([]Placed, len(all))
+	for i, s := range all {
+		placed[i] = Placed{ID: s.ID, X: s.Bounds.X, Y: s.Bounds.Y}
+	}
+	return placed
 }

@@ -35,7 +35,11 @@ type OwnScreen struct {
 	SessionState func(ctx context.Context) (locked, service bool, err error)
 	Unlock       func(ctx context.Context, password string) (string, error)
 	Lock         func(ctx context.Context) error
-	Close        func()
+	// Workspaces are the shown monitor's workspaces (Linux: Hyprland,
+	// Sway), as the phone's switcher draws them; nil: none to tell.
+	Workspaces      func(ctx context.Context, displayID *int64) ([]*jsonx.Object, error)
+	SwitchWorkspace func(ctx context.Context, id string) error
+	Close           func()
 	// HonorsCursor: a shot leaves the cursor out when asked to.
 	HonorsCursor bool
 }
@@ -172,6 +176,7 @@ func (s *Session) openOwnLocked() {
 		s.windowID = nil
 		s.sendStatusLocked(nil)
 		s.scheduleLocked(0)
+		s.watchWorkspacesLocked()
 	}()
 }
 

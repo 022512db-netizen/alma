@@ -401,6 +401,10 @@ func (s *Session) handleInputLocked(msg *jsonx.Object) {
 		s.leaving = true
 	case "windows":
 		s.listWindowsLocked(msg.Val("light") == true, msg.Val("icons") != false, msg.Val("fresh") == true)
+	case "workspace":
+		if id, ok := msg.Val("id").(string); ok && id != "" {
+			s.switchWorkspaceLocked(id)
+		}
 	case "focus_previous":
 		if win != nil || s.d.DryRun {
 			break

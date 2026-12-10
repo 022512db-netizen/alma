@@ -487,6 +487,79 @@ func (s *Session) watchFocusLocked() {
 	}))
 }
 
+// ---- workspaces (Linux: Hyprland, Sway) ----
+
+// workspacePoll is WORKSPACE_POLL_MS: how often the shown monitor's
+// workspaces are read (a keyboard shortcut on the desk switches them too).
+const workspacePoll = 1500 * time.Millisecond
+
+// checkWorkspacesLocked tells the phone the shown monitor's workspaces when
+// they change (or always, force).
+func (s *Session) checkWorkspacesLocked(force bool) {
+	var list func(context.Context, *int64) ([]*jsonx.Object, error)
+	if s.own != nil {
+		list = s.own.Workspaces
+	}
+	if s.closed || list == nil || s.workspaceChecking {
+		return
+	}
+	s.workspaceChecking = true
+	var display *int64
+	if s.displayID != nil {
+		id := *s.displayID
+		display = &id
+	}
+	go func() {
+		next, err := list(s.ctx, display)
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.workspaceChecking = false
+		if s.closed || err != nil || next == nil {
+			return
+		}
+		arr := make([]any, len(next))
+		for i, w := range next {
+			arr[i] = w
+		}
+		sig := jsonx.MarshalString(arr)
+		if sig == s.lastWorkspaces && !force {
+			return
+		}
+		s.lastWorkspaces = sig
+		s.sendLocked(obj("type", "workspaces", "workspaces", arr))
+	}()
+}
+
+func (s *Session) watchWorkspacesLocked() {
+	if s.own == nil || s.own.Workspaces == nil {
+		return
+	}
+	s.checkWorkspacesLocked(true)
+	s.timers = append(s.timers, s.everyLocked(workspacePoll, func() { s.checkWorkspacesLocked(false) }))
+}
+
+// switchWorkspaceLocked shows a workspace, in turn with the input.
+func (s *Session) switchWorkspaceLocked(id string) {
+	if s.own == nil || s.own.SwitchWorkspace == nil {
+		return
+	}
+	sw := s.own.SwitchWorkspace
+	if s.d.DryRun {
+		s.d.Logf("[screen-live] dry-run workspace %s", jsonx.MarshalString(obj("id", id)))
+		return
+	}
+	s.enqueueLocked(func() {
+		err := sw(s.ctx, id)
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if err != nil {
+			s.sendErrorLocked("Couldn't switch workspace: "+errMessage(err), true, "", false)
+			return
+		}
+		s.checkWorkspacesLocked(false)
+	})
+}
+
 // ---- the lock screen ----
 
 func (s *Session) watchLockLocked() {

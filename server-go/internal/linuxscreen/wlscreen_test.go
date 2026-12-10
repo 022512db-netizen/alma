@@ -52,6 +52,7 @@ type wlRig struct {
 	now      time.Time
 	slept    []time.Duration
 	ptrs     []*fakePtr
+	out      map[string]string
 }
 
 const wlMonitors = `[{"name":"Virtual-1","width":1600,"height":900,"x":0,"y":0,"scale":1,"transform":0,"focused":false,"dpmsStatus":true},
@@ -62,6 +63,9 @@ func (r *wlRig) run(tool string, args []string, _ time.Duration) ([]byte, error)
 	defer r.mu.Unlock()
 	line := tool + " " + strings.Join(args, " ")
 	r.ran = append(r.ran, line)
+	if v, ok := r.out[line]; ok {
+		return []byte(v), nil
+	}
 	switch {
 	case line == "hyprctl -j monitors":
 		return []byte(fmt.Sprintf(wlMonitors, !r.asleep)), nil
@@ -273,5 +277,35 @@ func TestG202hWaylandInput(t *testing.T) {
 	s.Close()
 	if !r.ptrs[1].Closed() {
 		t.Fatal("not closed")
+	}
+}
+
+// G202l: the shown monitor's workspaces, and switching them.
+func TestG202lWaylandWorkspaces(t *testing.T) {
+	r, s := newWlRig(t)
+	ctx := context.Background()
+	r.out = map[string]string{
+		"hyprctl -j workspaces": `[{"id":1,"name":"1","monitor":"Virtual-1","windows":1},{"id":2,"name":"2","monitor":"HDMI-A-1","windows":0}]`,
+		"hyprctl -j clients":    `[{"class":"kitty","workspace":{"id":1},"focusHistoryID":0,"mapped":true}]`,
+	}
+	eleven := int64(11)
+	got, err := s.Workspaces(ctx, &eleven)
+	if err != nil || len(got) != 1 || got[0].Val("id") != "1" || jsonx.MarshalString(got[0].Val("apps")) != `["kitty"]` {
+		t.Fatalf("%v %v", got, err)
+	}
+	// No display given: the focused monitor's.
+	if got, err = s.Workspaces(ctx, nil); err != nil || len(got) != 1 || got[0].Val("id") != "2" {
+		t.Fatalf("%v %v", got, err)
+	}
+	// The compositor can't say: none to tell.
+	r.out["hyprctl -j workspaces"] = "not json"
+	if got, err = s.Workspaces(ctx, nil); err != nil || got != nil {
+		t.Fatalf("%v %v", got, err)
+	}
+	if err := s.SwitchWorkspace(ctx, "2"); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.last("hyprctl dispatch workspace"); !reflect.DeepEqual(got, []string{"hyprctl dispatch workspace 2"}) {
+		t.Fatal(got)
 	}
 }

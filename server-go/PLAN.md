@@ -25148,5 +25148,10 @@ Node's until later.
   into the lock screen and waits up to 8s for the picture (typeUnlock),
   and a desktop unlocked within 10s of the phone's input was unlocked by
   the phone (notePhoneUnlock), so it is locked again when the phone leaves.
+- G202l: workspaces (Hyprland, Sway) in the Go session: OwnScreen
+  Workspaces/SwitchWorkspace (the Wayland screen's, from the compositor
+  on the shown monitor), {type:"workspaces"} sent when they change (polled
+  every 1.5s once the display is shown), {type:"workspace",id} switched in
+  turn with the input, then told at once; a failed switch is an error.
 Next: wire Linux into the server (Deps.OwnGrabs/OpenOwn on linux, the
-native host's shots through capturehost, loginctl relock), workspaces.
+native host's shots through capturehost, loginctl relock).

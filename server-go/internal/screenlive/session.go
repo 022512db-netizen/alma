@@ -449,6 +449,10 @@ type Session struct {
 	focusChecking  bool
 	lastFocus      *focusState
 	focusFollowups [3]*timer
+	// The shown monitor's workspaces (Hyprland, Sway): the phone draws a
+	// switcher from them.
+	workspaceChecking bool
+	lastWorkspaces    string
 	// The lock screen.
 	lockChecking      bool
 	unlocking         bool
