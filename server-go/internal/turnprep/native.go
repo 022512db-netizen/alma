@@ -55,6 +55,10 @@ type NativeInputs struct {
 	// in Go (G33a: the idle driver's turn, server/g33_ptc.go), or nil:
 	// Node's block is borrowed.
 	PTC *nodebridge.TurnNativePTC
+	// RemoteBlock (G223), when set, is goNativeRemoteConfig built in Go for
+	// a turn whose workspace is not local: the block (nil: Node gives
+	// none), or why when Go cannot tell (Node's block is borrowed).
+	RemoteBlock func(root, hostID string) (*nodebridge.TurnNativeRemote, string)
 }
 
 func (in NativeInputs) on(k string) bool  { return in.Getenv(k) == "1" }
@@ -175,6 +179,12 @@ func BuildNative(in NativeInputs, node *nodebridge.TurnNativeTools) (*nodebridge
 		c.ToolSearch = goToolSearch(in)
 	}
 	if !local {
+		if in.RemoteBlock != nil {
+			if r, why := in.RemoteBlock(in.Root, in.HostID); why == "" {
+				c.Remote = r
+				return c, borrowed
+			}
+		}
 		c.Remote = n.Remote
 		borrow("remote", n.Remote != nil)
 		return c, borrowed

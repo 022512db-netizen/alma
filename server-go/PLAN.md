@@ -25517,3 +25517,19 @@ stays Node's. Kill: `ALMA_NODE_IDLE_LEAD=1`.
   no longer wakes Node; `compareBashBlock` skips leads (Node gives none).
 - Kill switch: `ALMA_NODE_LEAD_BASH=1` (no Go block for a lead; the gate
   on Go's remote Bash stays).
+
+## G223 — a remote workspace's turn, Node-less
+
+- The idle driver takes a thread whose workspace is on a remote (ssh)
+  host: `idleWorkspaceWhy` lets it through (no auto worktree on the
+  host, as prepareTurn's `!workspace.remoteHostId`; one without a path
+  stays Node's), the pre-generation snapshot is skipped (local-git only),
+  and turn_run no longer refuses a `workspaceHostId`.
+- `nativeTools.remote` is goNativeRemoteConfig built in Go
+  (`turnprep.NativeRemote`, `NativeInputs.RemoteBlock`): the
+  GO_REMOTE_TOOL_SWITCHES kinds, and with goNativeRemoteBashConfig
+  (`goRemoteBash`: not Windows, ALMA_GO_NATIVE_BASH≠0,
+  ALMA_NODE_REMOTE_BASH≠1, no stored secrets; Node's process.env and
+  almaScratchDir()) Bash, BashOutput and KillShell. A root with no
+  workspaceHostId keeps Node's block (Node looks its host up by path).
+- Kill switch: `ALMA_NODE_IDLE_REMOTE=1`.

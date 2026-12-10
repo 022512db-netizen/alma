@@ -343,7 +343,8 @@ func (s *Server) idleBuild(ctx context.Context, in threads.IdleSend) (turnID str
 
 	// prepareTurn's snapshot: the workspace before the reply, on the user
 	// row (Node's snapshotPromise, awaited before the stream starts).
-	if p.WorkspacePath != nil && *p.WorkspacePath != "" && in.RowID != "" {
+	// Snapshots are local-git based: a remote workspace has none.
+	if p.WorkspacePath != nil && *p.WorkspacePath != "" && in.RowID != "" && p.WorkspaceHostID == nil {
 		s.idleSnapshot(ctx, *p.WorkspacePath, in.RowID)
 	}
 	foldTaken()
@@ -454,6 +455,9 @@ func (s *Server) idleRequest(ctx context.Context, db *sql.DB, threadID string, e
 			log.Printf("[GoBash] thread %s: Node's Bash block (%s)", threadID, why)
 		}
 	}
+	if q.Native != nil && idleRemoteEnabled() { // G223: a remote workspace's block
+		q.Native.RemoteBlock = s.idleRemoteBlock(db)
+	}
 	if q.Native != nil && ptcSetupInGo() { // G33a: run_script's sandbox setup is Go's
 		var why string
 		if q.Native.PTC, why = s.goPTCSetup(); q.Native.PTC == nil {
@@ -472,7 +476,7 @@ func (s *Server) idleRequest(ctx context.Context, db *sql.DB, threadID string, e
 	if p.TurnID == "" || p.ThreadID != threadID {
 		return nil, nil, "turn_run: no turn id"
 	}
-	if p.WorkspaceHostID != nil {
+	if p.WorkspaceHostID != nil && !idleRemoteEnabled() {
 		return nil, nil, "turn_run: a remote workspace"
 	}
 	return p, nil, ""
@@ -540,7 +544,12 @@ func (s *Server) idleWorkspaceWhy(ctx context.Context, db *sql.DB, threadID stri
 	case why != "":
 		return why
 	case w != nil && w.host.Valid && w.host.String != "":
-		return "a remote workspace"
+		// G223: no auto worktree on a remote host (prepareTurn's
+		// !workspace.remoteHostId); one without a path stays Node's.
+		if !idleRemoteEnabled() || !w.path.Valid || w.path.String == "" {
+			return "a remote workspace"
+		}
+		return ""
 	case w == nil || !w.path.Valid || w.path.String == "":
 		return provision
 	case w.isWorktree.Int64 != 0:

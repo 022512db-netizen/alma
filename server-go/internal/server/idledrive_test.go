@@ -45,12 +45,13 @@ func TestIdleWorkspaceWhy(t *testing.T) {
 		`CREATE TABLE workspaces (id TEXT PRIMARY KEY, path TEXT, remote_host_id TEXT, auto_worktree INTEGER NOT NULL DEFAULT 0, is_worktree INTEGER NOT NULL DEFAULT 0)`,
 		`CREATE TABLE chat_messages (id TEXT PRIMARY KEY, thread_id TEXT NOT NULL)`,
 		`INSERT INTO workspaces VALUES ('local', '/p', NULL, 0, 0), ('remote', '/r', 'h1', 0, 0), ('auto', '/a', NULL, 1, 0),
-			('wt', '/w', NULL, 1, 1), ('nopath', '', NULL, 0, 0)`,
+			('wt', '/w', NULL, 1, 1), ('nopath', '', NULL, 0, 0), ('rauto', '/ra', 'h1', 1, 0), ('rnopath', '', 'h1', 0, 0)`,
 		`INSERT INTO chat_threads VALUES ('plain', 'local', 0, NULL, '{}'), ('none', NULL, 0, NULL, '{}'),
 			('remote', 'remote', 0, NULL, '{}'), ('nopath', 'nopath', 0, NULL, '{}'),
 			('auto1', 'auto', 0, NULL, '{}'), ('auto2', 'auto', 0, NULL, '{}'), ('autooff', 'auto', 0, NULL, '{"useWorktree":false}'),
 			('askwt', 'local', 0, NULL, '{"useWorktree":true}'), ('wt', 'wt', 0, NULL, '{}'),
-			('art', 'remote', 1, 'local', '{}'), ('artnone', 'local', 1, 'nopath', '{}')`,
+			('art', 'remote', 1, 'local', '{}'), ('artnone', 'local', 1, 'nopath', '{}'),
+			('rauto', 'rauto', 0, NULL, '{}'), ('rnopath', 'rnopath', 0, NULL, '{}')`,
 		`INSERT INTO chat_messages VALUES ('m1', 'auto1'), ('m2', 'auto2'), ('m3', 'auto2'), ('m4', 'autooff'), ('m5', 'askwt')`,
 	} {
 		if _, err := db.Exec(q); err != nil {
@@ -62,7 +63,9 @@ func TestIdleWorkspaceWhy(t *testing.T) {
 	for id, want := range map[string]string{
 		"plain":   "",
 		"none":    provision,
-		"remote":  "a remote workspace",
+		"remote":  "", // G223: Go's turn; no worktree on the host
+		"rauto":   "",
+		"rnopath": "a remote workspace",
 		"nopath":  provision,
 		"auto1":   "an auto worktree for the first message",
 		"auto2":   "", // not the first message
@@ -75,6 +78,10 @@ func TestIdleWorkspaceWhy(t *testing.T) {
 		if got := s.idleWorkspaceWhy(context.Background(), db, id); got != want {
 			t.Errorf("%s: %q, want %q", id, got, want)
 		}
+	}
+	t.Setenv("ALMA_NODE_IDLE_REMOTE", "1")
+	if got := s.idleWorkspaceWhy(context.Background(), db, "remote"); got != "a remote workspace" {
+		t.Errorf("kill switch: %q", got)
 	}
 }
 
