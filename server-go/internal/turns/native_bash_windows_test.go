@@ -111,6 +111,25 @@ func TestNativeBashWindowsFixture(t *testing.T) {
 		b, _ := json.Marshal(v)
 		return string(b)
 	}
+	// The fixture is Node's output, which reads everything as UTF-8. Go reads
+	// a native program's output in the system code page (Discord: WuSix), so
+	// on a Chinese system (936) these come out as text, not U+FFFD.
+	cpWant := map[string]string{}
+	if bashCodepage() == 936 {
+		cpWant = map[string]string{
+			"fg stdout cmd //c \"echo 中文\"":                                           "中文\r\n",
+			"fg stdout printf 'x\\xed\\xa0\\x80y\\xc0\\xafz\\xf4\\x90\\x80\\x80w\\n'": "x頎€y蜡z魫€€w\n",
+			"fg stderr cmd //c set | findstr /b /i \"zed nonascii quote ci= debian\"": "FINDSTR: 无法打开 I:/\r\nFINDSTR: 无法打开 zed nonascii quote ci= debian\r\n",
+			"bg stdout printf 'a\\r\\n\\xff\\xfeb\\n'; cmd //c \"echo 中文\"":           "a\r\n\uFFFD\uFFFDb\n中文\r\n",
+		}
+	}
+	wantOf := func(kind, cmd string, r json.RawMessage) string {
+		if w, ok := cpWant[kind+" "+cmd]; ok {
+			b, _ := json.Marshal(w)
+			return string(b)
+		}
+		return norm(r)
+	}
 	waitMarker := func(name string) bool {
 		time.Sleep(5 * time.Second)
 		_, err := os.Stat(filepath.Join(root, name))
@@ -131,10 +150,10 @@ func TestNativeBashWindowsFixture(t *testing.T) {
 			t.Errorf("fg %q: %v", c.Cmd, err)
 			continue
 		}
-		if got, want := digest(r.stdout), norm(c.Stdout); got != want {
+		if got, want := digest(r.stdout), wantOf("fg stdout", c.Cmd, c.Stdout); got != want {
 			t.Errorf("fg %q stdout\n got %s\nwant %s", c.Cmd, got, want)
 		}
-		if got, want := digest(r.stderr), norm(c.Stderr); got != want {
+		if got, want := digest(r.stderr), wantOf("fg stderr", c.Cmd, c.Stderr); got != want {
 			t.Errorf("fg %q stderr\n got %s\nwant %s", c.Cmd, got, want)
 		}
 		if r.exitCode != c.ExitCode || r.timedOut != c.TimedOut {
@@ -176,10 +195,10 @@ func TestNativeBashWindowsFixture(t *testing.T) {
 		case <-time.After(60 * time.Second):
 		}
 		snap := s.snapshot()
-		if got, want := digest(snap.stdout), norm(c.Stdout); got != want {
+		if got, want := digest(snap.stdout), wantOf("bg stdout", c.Cmd, c.Stdout); got != want {
 			t.Errorf("bg %q stdout\n got %s\nwant %s", c.Cmd, got, want)
 		}
-		if got, want := digest(snap.stderr), norm(c.Stderr); got != want {
+		if got, want := digest(snap.stderr), wantOf("bg stderr", c.Cmd, c.Stderr); got != want {
 			t.Errorf("bg %q stderr\n got %s\nwant %s", c.Cmd, got, want)
 		}
 		code := func(p *int) any {

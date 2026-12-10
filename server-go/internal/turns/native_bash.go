@@ -18,6 +18,7 @@ package turns
 // a shell an earlier turn started; an id Go does not own goes to Node.
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -549,6 +550,37 @@ func startBashProc(sp bashSpawn, onData func(int, string)) (*bashProc, error) {
 	return p, nil
 }
 
+// decodeBashOutput reads a program's output: UTF-8, or — on Windows, line by
+// line — the system code page a native program wrote in; bytes that are
+// neither come out as Node's Buffer#toString gives them.
+func decodeBashOutput(b []byte) string {
+	if utf8.Valid(b) {
+		return jsurl.DecodeUTF8(b)
+	}
+	if t, ok := bashDecodeCodepage(b); ok {
+		return t
+	}
+	if bytes.IndexByte(b, '\n') < 0 {
+		return jsurl.DecodeUTF8(b)
+	}
+	var sb strings.Builder
+	for len(b) > 0 {
+		line := b
+		if i := bytes.IndexByte(b, '\n'); i >= 0 {
+			line = b[:i+1]
+		}
+		b = b[len(line):]
+		if !utf8.Valid(line) {
+			if t, ok := bashDecodeCodepage(line); ok {
+				sb.WriteString(t)
+				continue
+			}
+		}
+		sb.WriteString(jsurl.DecodeUTF8(line))
+	}
+	return sb.String()
+}
+
 // utf8Complete: the length of b's prefix that ends on a whole character (an
 // incomplete trailing sequence waits for the next read).
 func utf8Complete(b []byte) int {
@@ -578,7 +610,7 @@ func (p *bashProc) read(r *os.File, stream int, wg *sync.WaitGroup) {
 		}
 		// Buffer#toString / StringDecoder: one U+FFFD per maximal invalid
 		// subpart (a non-UTF-8 code page's bytes come out as Node's do).
-		text := jsurl.DecodeUTF8(b)
+		text := decodeBashOutput(b)
 		p.mu.Lock()
 		if h := p.onData; h != nil {
 			h(stream, text)
@@ -590,6 +622,11 @@ func (p *bashProc) read(r *os.File, stream int, wg *sync.WaitGroup) {
 		if n > 0 {
 			data := append(pending, buf[:n]...)
 			cut := utf8Complete(data)
+			if !utf8.Valid(data[:cut]) {
+				if c, ok := bashCodepageCut(data); ok {
+					cut = c
+				}
+			}
 			deliver(data[:cut])
 			pending = append([]byte(nil), data[cut:]...)
 		}
