@@ -4,96 +4,55 @@ Basic application settings and behavior.
 
 ## Tool Model
 
-The Tool Model is a dedicated model used for background AI operations, separate from your main task model. This allows you to use a fast, cost-effective model for auxiliary tasks while using more capable (and expensive) models for conversation.
+The Tool Model is a small, fast model that does Alma's helper work, separate from the model you chat with. Several of its jobs run before a reply starts, so a slow tool model makes every reply start late.
 
-::: warning Don't confuse the Tool Model with your main task model
-The Tool Model is **not** meant to do your primary work — it's a helper only. **Never** pick a slow or expensive model for it (reasoning models, large chat models, etc.). Every tool selection, title generation, and memory operation would become both slow and costly, dragging the whole experience down.
-:::
+### What it does
 
-### What Tool Model Does
+- **Tool and skill picks**: in Auto mode, chooses the tools and skills for each message before the reply starts. Skills can have their own model in **Settings** → **Chat**.
+- **Memory**: rewrites your message into a search query before the reply, and extracts and tidies memories afterwards. **Settings** → **Memory** can set its own model.
+- **Bash risk checks**: rates a shell command's risk before it runs.
+- **ToolSearch**: finds a tool the AI asks for mid-reply.
+- **Names**: chat titles and worktree branch names.
+- **Background work**: follow-up suggestions, skill extraction, activity summaries, and the Discord, Telegram and Feishu bots.
 
-Tool Model is used for:
-- **Thread Title Generation**: Automatically generating titles for new chat threads
-- **Tool Selection**: Analyzing which tools to use for a given task
-- **Parameter Extraction**: Parsing user requests into tool parameters
-- **Memory Operations**: Processing memory storage and retrieval (unless overridden in [Memory Settings](/settings/memory))
-- **Background Tasks**: Handling auxiliary AI operations
+### Time limits
 
-### Why Use a Separate Tool Model
+- The reply waits **at most 2 seconds** for the tool and skill picks. If they're late, it starts with the everyday tools and the chat's earlier ones, and uses ToolSearch for the rest. See [How Auto works](/features/tools#how-auto-works).
+- The memory query rewrite gets **1.5 seconds**. After that, Alma searches with your message as written.
+- A Bash risk check gets 10 seconds. If it fails, Alma asks before running the command.
 
-| Benefit | Description |
-|---------|-------------|
-| **Cost Savings** | Tool operations are frequent but simple - using a cheaper model reduces costs significantly |
-| **Speed** | Smaller models respond faster, making tool operations feel instant |
-| **Efficiency** | Your main model focuses on conversation while the tool model handles mechanics |
+### Choosing a model
 
-### Why Both Speed and Quality Matter
+Pick a fast model without reasoning:
 
-A good Tool Model must balance **speed** and **generation quality**—you can't sacrifice one for the other.
+| Provider | Model |
+|----------|-------|
+| OpenAI | `gpt-4o-mini` |
+| Anthropic | `claude-haiku-4-5` |
+| Google | `gemini-2.5-flash`, `gemini-2.0-flash` |
 
-#### Why Speed Matters
+Alma asks the tool model for as little reasoning as its provider allows: low effort for OpenAI reasoning models (GPT-5, GPT-6, o-series, including through Codex), thinking off for Gemini 2.5 Flash and DeepSeek, and the minimum for Gemini 2.5 Pro and Gemini 3. Claude models don't think unless asked. Even at low effort a reasoning model thinks before it answers, so it is slower than the models above.
 
-Tool operations happen constantly during your conversation:
-- Every new chat needs a title generated
-- Every message may trigger tool selection analysis
-- Every tool call requires parameter extraction
+### Auto-detection
 
-If the Tool Model is slow (3+ seconds per operation), these micro-delays accumulate and make the entire experience feel sluggish. Users expect title generation and tool operations to feel **instant**—ideally completing in under 1 second.
+With no Tool Model set, Alma picks one from your enabled providers that have a key or sign-in:
 
-#### Why Quality Still Matters
+1. It tries OpenAI, then Anthropic, then Google providers. Plugin providers count by the API they use.
+2. It takes the provider's first preferred model: `gpt-4o-mini`, `claude-haiku-4-5`, or `gemini-2.5-flash`.
+3. A provider with a custom base URL is used only if its model list has a preferred model.
 
-Despite needing speed, the Tool Model's tasks require genuine intelligence:
+If nothing matches, there is no tool model. Auto mode then uses the everyday tools, and Bash commands ask before running. The detected model is marked **Recommended** in the picker; **Use Default Tool Model** goes back to it.
 
-| Task | What Can Go Wrong with Low Quality |
-|------|-----------------------------------|
-| **Thread Titles** | Generic titles like "Chat about code" instead of meaningful summaries like "Debugging React useEffect infinite loop" |
-| **Tool Selection** | Calling the wrong tool or missing when a tool should be used entirely |
-| **Parameter Extraction** | Misinterpreting "search for files modified last week" as searching for the literal text "last week" |
-| **Memory Operations** | Storing irrelevant information or failing to retrieve relevant context |
+### Testing
 
-A model that's fast but inaccurate will cause frustrating errors throughout your workflow. A model that's accurate but slow will make the app feel unresponsive.
+Click **Test Model** to run a real tool pick. Alma shows the picked tools, the time, and a verdict:
 
-::: tip The Sweet Spot
-The recommended models (like `gpt-4o-mini`, `claude-haiku-4-5`, `gemini-2.0-flash`) hit the sweet spot: they're small enough to respond in under 1 second, but capable enough to handle tool operations accurately.
-:::
-
-### Choosing a Tool Model
-
-**Recommended models:**
-
-| Provider | Recommended | Why |
-|----------|-------------|-----|
-| OpenAI | `gpt-4o-mini` | Fast, excellent tool support |
-| Anthropic | `claude-haiku-4-5` | Very fast, good quality |
-| Google | `gemini-2.0-flash`, `gemini-1.5-flash` | Extremely fast |
-| DeepSeek | `deepseek-chat` | Fast and cost-effective |
-
-::: danger Avoid Reasoning Models
-**Never use reasoning/thinking models as Tool Model:**
-- OpenAI `o1`, `o3` series
-- Anthropic models with extended thinking enabled
-- Any model designed for deep reasoning
-
-These models are optimized for complex problem-solving and take significantly longer to respond (10-60+ seconds), making them completely unsuitable for tool operations that need instant responses.
-:::
-
-### Auto-Detection
-
-If you don't configure a Tool Model, Alma automatically selects one based on your enabled providers:
-
-1. Checks enabled providers in priority order (OpenAI → Anthropic → Google → others)
-2. Selects the fastest recommended model available
-3. Falls back to your chat model if no suitable tool model is found
-
-### Testing Your Tool Model
-
-Use the **Test** button next to the model selector to verify performance:
-
-| Result | Response Time | Meaning |
-|--------|---------------|---------|
-| ✅ Good | < 2.5s | Optimal for tool operations |
-| ⚠️ Slow | 2.5s - 5s | Usable but may feel sluggish |
-| ❌ Unusable | > 5s | Too slow for responsive tool use |
+| Verdict | When |
+|---------|------|
+| **Model Unusable** | Over 5 seconds |
+| **Model Too Expensive** | Over $0.80 per million input tokens or $4 per million output tokens |
+| **Model Too Slow** | Over 2.5 seconds |
+| **Test Passed** | Otherwise |
 
 ## Language
 

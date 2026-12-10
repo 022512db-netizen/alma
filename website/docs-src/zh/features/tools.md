@@ -1,182 +1,74 @@
 # 工具使用
 
-Alma 包含 20+ 内置工具，让 AI 能够执行超越文本生成的操作。
+工具让 AI 能动手做事：读写文件、执行命令、搜索网页、操作浏览器。Alma 只保留一小组内置工具。其余能力（待办列表、规划模式、Notebook、记忆、定时任务、生图等）都是 [技能](/zh/features/skills)，AI 需要时通过 **Skill** 工具加载。
 
-## 工具分类
+## 内置工具
 
-### 文件操作
-
-| 工具 | 描述 |
+| 分类 | 工具 |
 |------|------|
-| **Read** | 读取文件内容 |
-| **Write** | 创建或覆盖文件 |
-| **Edit** | 精确编辑现有文件 |
-| **Glob** | 按模式查找文件 |
-| **Grep** | 用正则搜索文件内容 |
-| **NotebookEdit** | 编辑 Jupyter 笔记本 |
+| 文件 | **Read**、**Write**、**Edit**、**Glob**、**Grep** |
+| Shell | **Bash**、**BashOutput**（读取后台命令的输出）、**KillShell** |
+| 网络 | **WebSearch**、**WebFetch** |
+| 代理 | **Task** / **TaskOutput**（子代理）、**Skill**、**SlashCommand**、**ToolSearch**、**AskUserQuestion**、**AttemptCompletion** |
+| 图表与组件 | **pieChart**、**barChart**、**widgetRenderer**、**widgetReadme** |
+| 浏览器 | **BrowserOpen**、**BrowserClick**、**BrowserType**、**BrowserScreenshot**、**BrowserRead**、**BrowserReadDom**、**BrowserEval**、**BrowserBack**、**BrowserForward**、**BrowserReload**、**BrowserClose** |
+| Chrome 浏览器中继 | **ChromeRelayListTabs**、**ChromeRelayNavigate**、**ChromeRelayClick**、**ChromeRelayType**、**ChromeRelayScreenshot**、**ChromeRelayRead**、**ChromeRelayReadDom**、**ChromeRelayEval**、**ChromeRelayScroll**、**ChromeRelayBack**、**ChromeRelayForward**、**ChromeRelayUpload** |
+| 演示文稿 | **PresentationCreate**、**PresentationUpsertSlide**、**PresentationRender**、**PresentationReview** 及其辅助工具 |
 
-### Shell 和系统
+Browser 系列工具操作 Alma 打开的一个可见浏览器窗口。Chrome Relay 系列工具通过 [Chrome Relay 扩展](/zh/features/chrome-relay) 操作你自己的 Chrome，沿用已有的登录状态。它们的操作会返回一份回执（匹配到的元素、触发的跳转、新开的标签页），而不只是一个成功标志。
 
-| 工具 | 描述 |
-|------|------|
-| **Bash** | 执行 Shell 命令 |
-| **BashOutput** | 获取运行中命令的输出 |
-| **KillShell** | 终止运行中的进程 |
+**ToolSearch** 让 AI 在回复中途找到并启用一开始没给它的工具。
 
-### 网络
+来自 [MCP 服务器](/zh/features/mcp) 的工具显示为 `serverName__toolName`。
 
-| 工具 | 描述 |
-|------|------|
-| **WebFetch** | 从 URL 获取内容 |
-| **WebSearch** | 搜索网页 |
+## 选择工具
 
-### 规划和任务
+点击输入框里的 **工具**：
 
-| 工具 | 描述 |
-|------|------|
-| **Task** | 创建和管理代理任务 |
-| **TaskOutput** | 获取任务结果 |
-| **TodoWrite** | 结构化任务列表管理 |
+- **自动**：Alma 为每条消息挑选工具，这是默认设置。
+- 或者按分类（网络与搜索、项目与文件、Shell 与进程、规划与指令）勾选需要的工具。也可以用 **全选** 和 **全不选**。
 
-### 知识
+新对话的初始选择来自 **设置** → **聊天** → **默认工具选择**：自动、全部工具（所有内置工具加上已启用的 MCP 服务器）或禁用工具。iOS 和 Android 应用没有工具选择器，沿用对话保存的选择，没有则用这个默认值。
 
-| 工具 | 描述 |
-|------|------|
-| **Recall** | 从记忆系统检索 |
-| **ToolSearch** | 发现可用工具 |
+### 自动模式如何工作
 
-### 浏览器
+1. 回复开始前，[工具模型](/zh/settings/general#tool-model) 读取你的消息并挑选工具，同时查找相关技能和记忆。
+2. 回复**最多等 2 秒**。
+3. 超时的话，回复不再等待，直接带着常用工具（**Read**、**Edit**、**Write**、**Bash**、**Task**、**Skill** 及其辅助工具）和对话已有的工具开始。AI 需要别的工具时用 **ToolSearch** 启用。迟到的结果会被丢弃。
 
-| 工具 | 描述 |
-|------|------|
-| **BrowserOpen** | 打开浏览器窗口并导航 |
-| **BrowserClick** | 通过 CSS 选择器点击元素 |
-| **BrowserType** | 在输入框中输入文字 |
-| **BrowserScreenshot** | 截取浏览器截图 |
-| **BrowserRead** | 将页面内容读取为 Markdown |
-| **BrowserReadDom** | 列出可交互的 DOM 元素 |
-| **BrowserEval** | 在页面中执行 JavaScript |
-
-### Chrome 浏览器中继
-
-控制你真实的 Chrome 浏览器，保留已有的登录状态。需要安装 [Chrome Relay 扩展](/zh/features/chrome-relay)。
-
-| 工具 | 描述 |
-|------|------|
-| **ChromeRelayListTabs** | 列出所有打开的 Chrome 标签页 |
-| **ChromeRelayNavigate** | 导航 Chrome 标签页到指定 URL，返回最终的 URL 与标题 |
-| **ChromeRelayClick** | 用 `ref` 或选择器点击元素，回报点到了什么、页面发生了什么变化 |
-| **ChromeRelayType** | 在输入框中输入文字，回报真正写进去的值 |
-| **ChromeRelayScreenshot** | 截取 Chrome 标签页截图 |
-| **ChromeRelayRead** | 将 Chrome 标签页的可见内容读取为 Markdown |
-| **ChromeRelayReadDom** | 快照可交互元素，附带 `ref` 和现成的选择器 |
-| **ChromeRelayEval** | 在 Chrome 标签页中执行 JavaScript，会等待 Promise 完成 |
-| **ChromeRelayScroll** | 滚动 Chrome 标签页 |
-| **ChromeRelayBack** / **Forward** | 浏览器前进/后退 |
-
-这些操作返回的不再是一个光秃秃的成功标志，而是一份回执：匹配到并操作了哪个元素、是否触发了跳转、
-有没有打开新标签页。详见 [Chrome 浏览器中继](/zh/features/chrome-relay)。
-
-### 扩展
-
-| 工具 | 描述 |
-|------|------|
-| **Skill** | 执行自定义 Skills |
-| **SlashCommand** | 运行斜杠命令 |
-
-## 启用工具
-
-### 自动模式
-AI 根据你的请求自动选择合适的工具。推荐大多数用户使用。
-
-1. 点击消息输入框中的 **工具** 图标
-2. 选择 **自动**
-
-### 手动选择
-选择要启用的特定工具：
-
-1. 点击 **工具** 图标
-2. 选择 **手动**
-3. 勾选你想启用的工具
-
-### 全部工具
-启用所有可用工具（包括 MCP 工具）。
-
-### 无工具
-禁用所有工具，仅使用文本回复。
-
-## 工具权限
-
-某些工具在执行前需要你的批准：
-
-### 自动批准
-安全的只读操作自动运行：
-- 读取文件
-- 搜索内容
-- 网页获取
-
-### 需要权限
-可能有影响的操作会请求批准：
-- 写入文件
-- 运行 Shell 命令
-- 删除内容
-
-### 权限选项
-收到提示时，你可以：
-- **批准**：允许此特定操作
-- **全部批准**：批准所有待处理操作
-- **拒绝**：阻止该操作
-
-## Tool Model 配置
-
-Alma 使用专门的 **Tool Model** 处理工具相关操作，与你的主任务模型分开。这样可以：
-
-- **更快响应**：工具分析使用轻量级模型
-- **节省成本**：频繁的工具操作不消耗昂贵模型的 tokens
-- **更高效率**：主模型专注于对话质量
-
-**Tool Model 处理的内容：**
-- 分析你的请求需要使用哪些工具
-- 提取工具调用的参数
-- 记忆操作（存储、检索、相关性判断）
-- 自动生成对话标题
-- 后台处理任务
-
-**推荐模型**（快速 + 高质量）：
-| 服务商 | 模型 |
-|--------|------|
-| OpenAI | `gpt-4o-mini` |
-| Anthropic | `claude-haiku-4-5` |
-| Google | `gemini-2.0-flash`, `gemini-1.5-flash` |
-
-::: danger
-**永远不要使用推理模型**（o1、o3、extended thinking）作为 Tool Model - 它们对于工具操作来说太慢了。
-:::
-
-Alma 会根据你的服务商自动检测最佳 tool model。你也可以在 **设置** → **通用** → **Tool Model** 中手动配置。
+自动模式下 AI 始终拥有 **ToolSearch**、**AskUserQuestion** 以及图表和组件工具。手动勾选时只有你选中的工具，外加图表和组件工具与 **AskUserQuestion**。
 
 ::: tip
-如果工具感觉很慢，检查你的 Tool Model 配置。响应时间应该在 2.5 秒以内以获得最佳体验。
+如果自动模式下回复开始得慢，打开 **设置** → **通用** → **工具模型**，点击 **测试模型**。工具模型慢于 2 秒，每条消息都要白等满 2 秒。
 :::
 
-详见 [Tool Model 设置](/zh/settings/general#tool-model)。
+## 权限
 
-## MCP 工具
+只有 Shell 命令会先询问。读取、搜索和编辑文件都直接执行。
 
-来自 MCP 服务器的附加工具以 `serverName__toolName` 格式显示。详见 [MCP 集成](/zh/features/mcp)。
+**Bash** 命令执行前：
+
+- 普通的只读命令直接执行。
+- 命中危险规则的命令（删除或覆盖文件、改动仓库、安装软件）会询问。
+- 其他命令交给工具模型评估风险。没有工具模型或评估失败时，Alma 会询问。
+
+询问时可以选择 **允许**、**始终允许**、**拒绝** 或 **拒绝并说明原因**。
+
+在 **设置** → **通用** 中：
+
+- **自动批准所有工具请求**：所有操作都不再询问。
+- **只在高危命令时询问**：工具模型评为低或中风险的命令不再弹出询问。
+
+## 搜索引擎
+
+**设置** → **网络搜索** 可以选择 WebSearch 使用的引擎：Google（默认）、小红书或 DeepSeek。
 
 ## 故障排除
 
-### "工具不可用"
-- 检查工具是否已启用
-- 验证工作区是否已设置（用于文件工具）
-- 确保 MCP 服务器已连接（用于 MCP 工具）
+**"工具不可用"**
+- 手动勾选时，确认已勾选该工具。
+- 文件工具需要设置工作区。
+- MCP 工具需要对应服务器已连接。
 
-### "权限被拒绝"
-- 你拒绝了工具的操作
-- 尝试批准权限
-
-### "命令失败"
-- 检查命令语法
-- 验证你是否有必要的权限
-- 查看错误消息获取详情
+**回复开始得慢**
+- 按上文测试你的工具模型。
