@@ -41,10 +41,14 @@ func rig(t *testing.T) (*router.Registry, *Service, *fake, *httptest.Server) {
 	t.Cleanup(srv.Close)
 	dir := t.TempDir()
 	s := &Service{
-		Node: func(_ context.Context, op, url, token string) error {
+		Node: func(_ context.Context, op, url, token string, session map[string]string) error {
 			f.mu.Lock()
 			defer f.mu.Unlock()
-			f.node = append(f.node, op+" "+url+" "+token)
+			line := op + " " + url + " " + token
+			if session != nil {
+				line += " " + session["DISPLAY"] + " " + session["XAUTHORITY"]
+			}
+			f.node = append(f.node, line)
 			return nil
 		},
 		Now:     func() time.Time { return time.Date(2026, 3, 4, 5, 6, 7, 0, time.Local) },
@@ -151,7 +155,7 @@ func TestNodeOwned(t *testing.T) {
 
 	// Node refusing the mirror leaves the group to Node too.
 	reg2, s2, _, srv2 := rig(t)
-	s2.Node = func(context.Context, string, string, string) error { return errors.New("down") }
+	s2.Node = func(context.Context, string, string, string, map[string]string) error { return errors.New("down") }
 	if _, _, err := do(t, reg2, "/api/window-capture/native-host", `{"url":"`+srv2.URL+`","token":"`+tok+`"}`); !errors.Is(err, httpx.ErrDefer) {
 		t.Fatal(err)
 	}
@@ -165,7 +169,7 @@ func TestTimeout(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { <-block }))
 	defer srv.Close()
 	defer close(block)
-	s := &Service{Node: func(context.Context, string, string, string) error { return nil }}
+	s := &Service{Node: func(context.Context, string, string, string, map[string]string) error { return nil }}
 	h := &host{url: srv.URL, token: tok}
 	ctx, cancel := context.WithTimeoutCause(context.Background(), 50*time.Millisecond, errTimeout)
 	defer cancel()
@@ -275,7 +279,7 @@ func TestIdleRegistration(t *testing.T) {
 	reg2, s2, f2, srv2 := rig(t)
 	s2.NodeUp = func() bool { return false }
 	want(t, reg2, "/api/window-capture/native-host", `{"url":"`+srv2.URL+`","token":"`+tok+`"}`, 200, `{"success":true}`)
-	s2.Node = func(context.Context, string, string, string) error { return errors.New("down") }
+	s2.Node = func(context.Context, string, string, string, map[string]string) error { return errors.New("down") }
 	s2.Resync()
 	want(t, reg2, "/api/window-capture", `{"output":"x.png"}`, 200,
 		`{"path":"`+esc(filepath.Join(s2.TempDir(), "Alma 2026-03-04 at 05.06.07.png"))+`","bytes":7}`)
@@ -313,5 +317,41 @@ func TestScreenShot(t *testing.T) {
 	}
 	if _, err := s.ScreenShot(context.Background(), 64, 0.4); err == nil || err.Error() != "Windows is showing its lock screen" {
 		t.Fatalf("error: %v", err)
+	}
+}
+
+// The native app's graphical session (Linux) is kept with its host and
+// handed to Node, which takes the session as its own (screen-linux).
+func TestG202iSession(t *testing.T) {
+	reg, s, f, srv := rig(t)
+	up := true
+	s.NodeUp = func() bool { return up }
+	want(t, reg, "/api/window-capture/native-host", `{"url":"`+srv.URL+`","token":"`+tok+`","session":{"DISPLAY":":1","XAUTHORITY":"/run/user/1000/gdm/Xauthority","HOME":"/root"}}`, 200, `{"success":true}`)
+	if got := s.Session(); len(got) != 2 || got["DISPLAY"] != ":1" || got["XAUTHORITY"] != "/run/user/1000/gdm/Xauthority" {
+		t.Fatal(got)
+	}
+	if f.node[0] != "set "+srv.URL+" "+tok+" :1 /run/user/1000/gdm/Xauthority" {
+		t.Fatal(f.node)
+	}
+	// A copy: the caller can't change what is kept.
+	s.Session()["DISPLAY"] = ":9"
+	if s.Session()["DISPLAY"] != ":1" {
+		t.Fatal(s.Session())
+	}
+	// Registered while Node was down, handed over when it is up.
+	up = false
+	want(t, reg, "/api/window-capture/native-host", `{"url":"`+srv.URL+`","token":"`+tok+`","session":{"WAYLAND_DISPLAY":"wayland-1"}}`, 200, `{"success":true}`)
+	if got := s.Session(); len(got) != 1 || got["WAYLAND_DISPLAY"] != "wayland-1" || len(f.node) != 1 {
+		t.Fatal(got, f.node)
+	}
+	up = true
+	s.Resync()
+	if len(f.node) != 2 || f.node[1] != "set "+srv.URL+" "+tok+"  " {
+		t.Fatal(f.node)
+	}
+	// No display reported: no session.
+	want(t, reg, "/api/window-capture/native-host", `{"url":"`+srv.URL+`","token":"`+tok+`","session":{"XAUTHORITY":"/x"}}`, 200, `{"success":true}`)
+	if s.Session() != nil || f.node[2] != "set "+srv.URL+" "+tok {
+		t.Fatal(s.Session(), f.node)
 	}
 }

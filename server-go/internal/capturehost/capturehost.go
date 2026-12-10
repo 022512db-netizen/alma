@@ -46,6 +46,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/linuxscreen"
 	"github.com/yetone/alma/server-go/internal/router"
 )
 
@@ -65,9 +66,10 @@ type host struct{ url, token string }
 
 // Service holds the registration.
 type Service struct {
-	// Node mirrors a registration into Node's registry (op "set") or drops
-	// it there ("drop"); an error leaves the group to Node.
-	Node func(ctx context.Context, op, url, token string) error
+	// Node mirrors a registration into Node's registry (op "set", with the
+	// app's graphical session) or drops it there ("drop"); an error leaves
+	// the group to Node.
+	Node func(ctx context.Context, op, url, token string, session map[string]string) error
 	// NodeUp reports a running Node child; nil means always up.
 	NodeUp func() bool
 	// Client reaches the native app (nil: direct, no proxy).
@@ -78,7 +80,24 @@ type Service struct {
 
 	mu        sync.Mutex
 	host      *host
+	session   map[string]string
 	nodeOwned bool
+}
+
+// Session is the graphical session the native app reported it runs in
+// (nativeHostSession: Linux; DISPLAY, WAYLAND_DISPLAY, XAUTHORITY…), nil
+// when it reported none or no app is registered.
+func (s *Service) Session() map[string]string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.host == nil || s.session == nil {
+		return nil
+	}
+	out := make(map[string]string, len(s.session))
+	for k, v := range s.session {
+		out[k] = v
+	}
+	return out
 }
 
 // Register adds the routes.
@@ -132,15 +151,16 @@ func (s *Service) register(w http.ResponseWriter, r *http.Request, body []byte, 
 	}
 	if m == nil || s.Node == nil {
 		s.nodeOwned = true
-		s.host = nil
+		s.host, s.session = nil, nil
 		return httpx.ErrDefer
 	}
 	next := &host{url: strings.TrimRight(u, "/"), token: tok}
+	session := linuxscreen.SessionEnvFrom(in.Val("session"))
 	if !s.nodeUp() {
 		if s.host == nil || *s.host != *next {
 			go s.postKeepAwake(next)
 		}
-		s.host = next
+		s.host, s.session = next, session
 		out := jsonx.NewObject()
 		out.Set("success", true)
 		httpx.JSON(w, r, 200, out)
@@ -148,12 +168,12 @@ func (s *Service) register(w http.ResponseWriter, r *http.Request, body []byte, 
 	}
 	// Node keeps the raw url (its own replace(/\/+$/, '')), posts keep-awake
 	// on a change and lists capture sources from it.
-	if err := s.Node(r.Context(), "set", u, tok); err != nil {
+	if err := s.Node(r.Context(), "set", u, tok, session); err != nil {
 		s.nodeOwned = true
-		s.host = nil
+		s.host, s.session = nil, nil
 		return httpx.ErrDefer
 	}
-	s.host = next
+	s.host, s.session = next, session
 	out := jsonx.NewObject()
 	out.Set("success", true)
 	httpx.JSON(w, r, 200, out)
@@ -426,7 +446,7 @@ func (s *Service) Resync() {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if err := s.Node(ctx, "set", s.host.url, s.host.token); err != nil {
+	if err := s.Node(ctx, "set", s.host.url, s.host.token, s.session); err != nil {
 		log.Printf("[capturehost] handing the host to Node: %v", err)
 	}
 }
@@ -435,13 +455,13 @@ func (s *Service) drop(h *host) {
 	s.mu.Lock()
 	mine := s.host == h
 	if mine {
-		s.host = nil
+		s.host, s.session = nil, nil
 	}
 	s.mu.Unlock()
 	if mine && s.Node != nil && s.nodeUp() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		_ = s.Node(ctx, "drop", h.url, h.token)
+		_ = s.Node(ctx, "drop", h.url, h.token, nil)
 	}
 }
 

@@ -32,6 +32,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/yetone/alma/server-go/internal/jsonx"
 )
 
 // SessionEnvKeys are the variables that make up a graphical session's
@@ -78,15 +80,23 @@ type FoundSession struct {
 
 // SessionEnvFrom is a session environment reported from outside (the
 // native app), keeping only the known keys with sane values; nil without
-// a display.
+// a display. raw is a decoded JSON object, either kind.
 func SessionEnvFrom(raw any) map[string]string {
-	m, ok := raw.(map[string]any)
-	if !ok {
+	var get func(string) any
+	switch m := raw.(type) {
+	case map[string]any:
+		get = func(k string) any { return m[k] }
+	case *jsonx.Object:
+		if m == nil {
+			return nil
+		}
+		get = m.Val
+	default:
 		return nil
 	}
 	out := map[string]string{}
 	for _, k := range SessionEnvKeys {
-		if v, ok := m[k].(string); ok && v != "" && len([]rune(v)) < 4096 && !strings.Contains(v, "\x00") {
+		if v, ok := get(k).(string); ok && v != "" && len([]rune(v)) < 4096 && !strings.Contains(v, "\x00") {
 			out[k] = v
 		}
 	}

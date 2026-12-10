@@ -25127,6 +25127,11 @@ Node's until later.
   the virtual pointer across the whole layout (reconnected after the
   compositor hung up), paced clicks, wheel scroll, wtype keys and text
   with Return between lines. Tests use a fake pointer and runner.
+- G202i: the native app's graphical session (POST
+  /api/window-capture/native-host {session}) is kept with its host
+  (capturehost Session(), linuxscreen.SessionEnvFrom over a jsonx
+  object) and handed to Node with "set" and Resync. Since B98 Node got
+  url and token only, so a Linux server started outside the desktop
+  lost the app's DISPLAY/XAUTHORITY and fell back to guessing the session.
 
-Next: openLinuxScreen, typeToUnlock, the native host's session report,
-and Linux on Go.
+Next: openLinuxScreen, typeToUnlock, and Linux on Go.

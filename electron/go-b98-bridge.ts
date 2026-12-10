@@ -3,7 +3,8 @@
 // itself; this process still posts keep-awake to the host and lists its
 // capture sources, so Go mirrors the registry here. Two ops:
 //
-// 'set':  {url, token} → registerCaptureNativeHost (keep-awake on a change).
+// 'set':  {url, token, session?} → registerCaptureNativeHost (keep-awake on a
+//         change; session is the app's graphical session, Linux).
 // 'drop': {url, token} → forget that host (it did not answer Go's capture).
 
 import type express from 'express';
@@ -19,9 +20,9 @@ export function registerB98GoBridge(
 ): void {
     app.post('/__alma_go/capture-host', (req, res) => {
         if (!authorized(req)) return res.status(403).end();
-        const { op, url, token } = (req.body ?? {}) as Record<string, unknown>;
+        const { op, url, token, session } = (req.body ?? {}) as Record<string, unknown>;
         if (op === 'set') {
-            const error = registry.register(url, token);
+            const error = registry.register(url, token, session);
             return res.json({ ok: error === null, error });
         }
         if (op === 'drop' && typeof url === 'string' && typeof token === 'string') {

@@ -13,8 +13,8 @@ describe('window capture host in go mode (B98)', () => {
         const app = express();
         app.use(express.json());
         registerB98GoBridge(app, req => req.headers['x-alma-go-secret'] === 's3cret', {
-            register: (url, token) => {
-                calls.push(`set ${String(url)} ${String(token)}`);
+            register: (url, token, session) => {
+                calls.push(`set ${String(url)} ${String(token)}${session ? ` ${JSON.stringify(session)}` : ''}`);
                 return url === 'http://bad' ? 'invalid url' : null;
             },
             drop: (url, token) => calls.push(`drop ${url} ${token}`),
@@ -45,6 +45,13 @@ describe('window capture host in go mode (B98)', () => {
         expect(await (await post({ op: 'set', url: 'http://127.0.0.1:9/', token: tok })).json()).toEqual({ ok: true, error: null });
         expect(await (await post({ op: 'set', url: 'http://bad', token: tok })).json()).toEqual({ ok: false, error: 'invalid url' });
         expect(await (await post({ op: 'drop', url: 'http://127.0.0.1:9', token: tok })).json()).toEqual({ ok: true });
-        expect(calls).toEqual([`set http://127.0.0.1:9/ ${tok}`, `set http://bad ${tok}`, `drop http://127.0.0.1:9 ${tok}`]);
+        // The native app's graphical session (Linux) goes on with the host.
+        expect(await (await post({ op: 'set', url: 'http://127.0.0.1:9', token: tok, session: { DISPLAY: ':1' } })).json()).toEqual({ ok: true, error: null });
+        expect(calls).toEqual([
+            `set http://127.0.0.1:9/ ${tok}`,
+            `set http://bad ${tok}`,
+            `drop http://127.0.0.1:9 ${tok}`,
+            `set http://127.0.0.1:9 ${tok} {"DISPLAY":":1"}`,
+        ]);
     });
 });
