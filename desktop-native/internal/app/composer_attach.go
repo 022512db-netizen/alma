@@ -64,6 +64,14 @@ func cmpMediaType(name string) string {
 	return "application/octet-stream"
 }
 
+// cmpBitmap: an image the compressor turns into a picture. An SVG is
+// drawing source, so it goes as a document by its path, which the agent
+// reads; compressing it failed every one with "Failed to attach"
+// (Discord: fyqiao).
+func cmpBitmap(mt string) bool {
+	return strings.HasPrefix(mt, "image/") && mt != "image/svg+xml"
+}
+
 // cmpPickFiles is the paperclip: the system open panel, then processFile
 // for each pick.
 func (a *App) cmpPickFiles(key string) {
@@ -104,11 +112,11 @@ func (a *App) cmpAddPath(key, path string) {
 		return
 	}
 	mt := cmpMediaType(name)
-	if !strings.HasPrefix(mt, "image/") && a.rcRemote() {
+	if !cmpBitmap(mt) && a.rcRemote() {
 		a.rcAttachFile(key, path, name, mt, st.Size()) // the chat is on another computer (rc_files.go)
 		return
 	}
-	if !strings.HasPrefix(mt, "image/") {
+	if !cmpBitmap(mt) {
 		a.update(func() {
 			a.cmpAppend(key, &cmpAtt{name: name, mediaType: mt, size: st.Size(), filePath: path})
 		})
@@ -372,7 +380,7 @@ func (a *App) cmpAttachments(c *ui.Context, p *theme.Palette, key string) {
 func (a *App) cmpAttChip(c *ui.Context, p *theme.Palette, key string, at *cmpAtt) {
 	chip := ui.ButtonBase(c).Radius(radiusXl).Background(p.Muted.Alpha(0.6)).Border(1, p.Border.Alpha(0.5)).
 		Padding(4.875, 26, 4.875, 6.5).Gap(6.5).AlignItems(ui.Center).MaxWidth(162.5).Label(at.name)
-	preview := at.filePath != "" && !strings.HasPrefix(at.mediaType, "image/") // previewPath: documents only (an appshot is an image with a path)
+	preview := at.filePath != "" && !cmpBitmap(at.mediaType) // previewPath: documents only (an appshot is an image with a path)
 	if preview {
 		chip.Tooltip(i18n.T("chat.endResource.reviewInSidebar", "Review in sidebar"))
 		if chip.Hovered() {

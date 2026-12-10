@@ -810,7 +810,7 @@ func cmpParts(text string, atts []*cmpAtt) []api.Part {
 		if mt == "" {
 			mt = "application/octet-stream"
 		}
-		img := strings.HasPrefix(mt, "image/")
+		img := cmpBitmap(mt)
 		if len(at.slices) > 0 {
 			for _, sl := range at.slices {
 				smt := sl.mediaType

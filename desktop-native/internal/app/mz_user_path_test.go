@@ -9,6 +9,7 @@ func TestMzAttachedPathFromComposer(t *testing.T) {
 	for _, path := range []string{
 		"/Users/me/Downloads/My Report.pdf",
 		"/Users/me/notes.md",
+		"/Users/me/Desktop/logo.svg", // an SVG is source, not a picture (Discord: fyqiao)
 		"/home/me/Makefile",
 		`C:\Users\me\Documents\book.docx`,
 		"D:/data/sheet.xlsx",
@@ -43,6 +44,17 @@ func TestMzAttachedPathLeavesTextAlone(t *testing.T) {
 	} {
 		if got, ok := mzAttachedPath(text); ok {
 			t.Errorf("mzAttachedPath(%q) = %q; want plain text", text, got)
+		}
+	}
+}
+
+func TestCmpBitmapLeavesSVGAsDocument(t *testing.T) {
+	if mt := cmpMediaType("logo.svg"); mt != "image/svg+xml" || cmpBitmap(mt) {
+		t.Fatalf("logo.svg: %q bitmap=%v", mt, cmpBitmap(mt))
+	}
+	for _, n := range []string{"a.png", "b.JPG", "c.webp", "d.heic"} {
+		if !cmpBitmap(cmpMediaType(n)) {
+			t.Errorf("%s is no longer compressed as an image", n)
 		}
 	}
 }
