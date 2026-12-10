@@ -88,6 +88,7 @@ type Service struct {
 	inFlight    *call
 	configGlobs []*regexp.Regexp
 	indexStamp  stamp // index.json as Go last read or wrote it
+	prune       pruneState
 }
 
 // stamp is a file's modification time and size.
@@ -157,6 +158,9 @@ func (s *Service) Create(message string) (*Snapshot, error) {
 	s.op.Lock()
 	c.snap, c.err = s.createOnce(message)
 	s.op.Unlock()
+	if c.err == nil {
+		s.maybePrune()
+	}
 	return c.snap, c.err
 }
 
