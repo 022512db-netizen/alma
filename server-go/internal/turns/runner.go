@@ -954,6 +954,9 @@ type turn struct {
 	// too when prepare kept the array (no notice, plugin hook or
 	// compaction); Go cannot tell, so the finish state sends no ids then.
 	steerFolded bool
+	// startModel is chat_threads.model as the turn began: a steer that
+	// finds the thread on another model ends the turn (steermodel.go).
+	startModel string
 	// preTailSystemPrompt (G7 step 5): turn_run's systemPrompt before
 	// applySystemTailInGo, which is what bt.prepared holds until a step
 	// request carries the completed prompt (tailAdopted): Node's bridge
@@ -1423,6 +1426,7 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 	compaction := t.newCompaction(sink, statelessKeys)
 	// Run limits (runlimits.go): the turn's time and cost caps.
 	limits := t.runLimits()
+	t.startModel = t.threadModelNow()
 	for {
 		compaction.startCall()
 		current = dropHollowAssistantModelMessages(stripUnpersistedResponseItemIDs(current, statelessKeys))
@@ -1817,7 +1821,11 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 		limits.endCall(steps)
 
 		// Steering: fold the user's mid-turn messages in, continue in a new bubble.
-		if t.steeringPending() {
+		// A steer sent after a model switch is not folded: the turn ends and
+		// the follow-up turn runs it on the new model (steermodel.go).
+		pending := t.steeringPending()
+		steerSwitch := pending && t.steerModelSwitch() != ""
+		if pending && !steerSwitch {
 			t.r.fence()
 			// G4b: the fold in Go (steerfold.go); Node's take where Go would not
 			// reproduce it.
@@ -1908,7 +1916,7 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 
 		// ACP: a denied tool can end the agent's turn with nothing to say;
 		// continue so it can acknowledge the denial (at most 3 times).
-		if acpHost != nil {
+		if acpHost != nil && !steerSwitch {
 			if acpDenials < maxACPDenialContinuations && !t.isAborted() && acpHost.TakeDenial(p.ThreadID) {
 				acpDenials++
 				log.Printf("[ACP] Auto-continuing after permission denial (attempt %d/%d)", acpDenials, maxACPDenialContinuations)
@@ -1938,7 +1946,7 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 		}
 
 		// Gemini stopped without AttemptCompletion: retry in the same bubble.
-		if acpHost == nil && geminiCompletion && len(steps) > 0 {
+		if acpHost == nil && geminiCompletion && len(steps) > 0 && !steerSwitch {
 			calledOther, calledCompletion := recovery.observe(steps)
 			lastStep := steps[len(steps)-1]
 			final := hasFinalAnswer(lastStep)
@@ -1995,7 +2003,7 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 			}
 		}
 		announces := tools != nil && len(tools.Tools) > 0 && announced < maxAnnouncedContinues && announcedNextStep(last)
-		if acpHost == nil && !geminiCompletion && last != nil && autoContinues < maxAutoCont && (shouldAutoContinue(last, cut) || announces) {
+		if acpHost == nil && !geminiCompletion && last != nil && autoContinues < maxAutoCont && !steerSwitch && (shouldAutoContinue(last, cut) || announces) {
 			autoContinues++
 			nudge := "Your turn ended before the task was finished. Continue working from where you left off until it is fully complete."
 			switch {

@@ -33506,7 +33506,8 @@ ${memoryList}`;
             clearBashStreamingContextForThread(threadId);
         }
         console.log(`[turn-finish] thread ${threadId}: turn end settled by Go${followUp ? ' (follow-up turn from Go)' : ''}`);
-        return followUp ? { followUpModel: model } : {};
+        // A model switched mid-turn: the steers' follow-up runs on it (Discord: jym).
+        return followUp ? { followUpModel: thread?.model || model } : {};
     }
 
     private settleTurnEndNow(turn: TurnContext, go?: { steerQueue?: string[] }): void {
@@ -33522,8 +33523,10 @@ ${memoryList}`;
             if (lateSteers && lateSteers.length > 0) {
                 this.pendingSteeringMessages.delete(threadId);
                 console.log(`[Steering] ${lateSteers.length} steering message(s) left at turn end; starting follow-up turn for thread ${threadId}`);
+                // A model switched mid-turn: the steers run on it (Discord: jym).
+                const followUpModel = databaseService.getThreadById(threadId)?.model || model;
                 setImmediate(() => {
-                    this.generateChatResponse(threadId, model, null, { source: 'steering-followup' }).catch(err => {
+                    this.generateChatResponse(threadId, followUpModel, null, { source: 'steering-followup' }).catch(err => {
                         console.error('[Steering] follow-up generation failed:', err);
                     });
                 });

@@ -128,6 +128,11 @@ func (t *turn) settled(s *nodebridge.TurnSettle, resp *nodebridge.TurnEndStateRe
 			log.Printf("[GoRetry] mismatch settle follow-up model, thread %s: go %q, node %q", threadID, mine, model)
 		}
 	}
+	// A model switched mid-turn: the steers run on it (steermodel.go).
+	if to := modelSwitched(t.startModel, t.threadModelNow()); to != "" && to != model {
+		log.Printf("[Steering] thread %s: follow-up turn on %s, the model switched to mid-turn (was %s)", threadID, to, model)
+		model = to
+	}
 	claim, ok := t.r.Starter.ClaimIdle(threadID)
 	if !ok {
 		log.Printf("[Steering] thread %s: busy at the follow-up turn; the generation holding it has the steers in its history", threadID)
