@@ -25045,6 +25045,12 @@ Node's until later.
   ScreenLock, ScreenWindows, ScreenFocus, ScreenCloseWindow), on one
   screenRaw that ScreenPost now shares.
 
-Next: G201g2 — the session's own grabs (screen-windows.ts: Windows'
-shots, input, windows and lock screen through those routes), then the
-Windows default.
+- G201g2: screenlive's own grabs (screen-live.ts ownGrabs): Deps.OwnGrabs,
+  OpenOwn and OwnRelock; an OwnScreen opened once per session (its problem
+  in the status until then), its displays and window, display and window
+  shots, the locked-at-computer probe, input (keys down only, no
+  scrollbar), windows list/focus/close, and the Alma Screen service's lock
+  screen (state, unlock, lock, re-lock when the phone leaves).
+
+Next: G201g3 — the server wires OpenOwn to capturehost's routes on
+Windows and turns the Go session on there.

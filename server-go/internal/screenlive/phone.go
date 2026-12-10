@@ -108,7 +108,7 @@ func (s *Session) phoneOp(size *Size) {
 		s.mu.Unlock()
 		return
 	}
-	if pd == nil {
+	if pd == nil || s.ownGrabs {
 		s.phoneError = "unsupported: only a Mac can make a display at the phone's shape"
 		s.sendStatusLocked(nil)
 		s.mu.Unlock()
@@ -170,7 +170,7 @@ func (s *Session) phoneOp(size *Size) {
 // fitWindowLocked: the window shown alone, at the phone's shape (the
 // helper resizes it; WindowFits puts it back).
 func (s *Session) fitWindowLocked(size Size) {
-	if s.closed || s.windowID == nil || !s.helper || s.d.WindowFits == nil {
+	if s.closed || s.windowID == nil || !s.macHelper() || s.d.WindowFits == nil {
 		return
 	}
 	wid := *s.windowID
@@ -322,7 +322,7 @@ func (s *Session) readMacChromeLocked() {
 
 func (s *Session) macChromeMessageLocked(msg *jsonx.Object) {
 	mc := s.d.MacChrome
-	if mc == nil || s.d.DryRun {
+	if mc == nil || s.d.DryRun || s.ownGrabs {
 		return
 	}
 	var want MacChromeWant
@@ -422,8 +422,10 @@ func (s *Session) privacyMessageLocked(msg *jsonx.Object) {
 // phoneStatusLocked adds the phone display's, the menu bar's and the
 // privacy screen's fields to a status (before its error, as Node's).
 func (s *Session) phoneStatusLocked(o *jsonx.Object) {
-	o.Set("phoneDisplay", s.phoneShown != nil)
-	if s.helper {
+	if !s.ownGrabs {
+		o.Set("phoneDisplay", s.phoneShown != nil)
+	}
+	if s.macHelper() {
 		o.Set("mediaKeys", true)
 	}
 	if s.phoneError != "" {

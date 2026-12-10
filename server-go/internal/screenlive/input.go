@@ -72,8 +72,26 @@ func (s *Session) remoteLocked(args func() *jsonx.Object, isMove bool) {
 	s.enqueueLocked(func() {
 		s.mu.Lock()
 		a := args()
+		own, ownGrabs := s.own, s.ownGrabs
 		s.mu.Unlock()
 		if a == nil {
+			return
+		}
+		if ownGrabs {
+			// The computer's own app: no scrollbar to drag here.
+			if own == nil || own.Input == nil || a.Val("kind") == "scroll_to" {
+				return
+			}
+			err := own.Input(context.Background(), a)
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			if err != nil {
+				if IsWindowClosed(err) {
+					s.windowGoneLocked()
+				} else {
+					s.sendErrorLocked(errMessage(err), false, "", false)
+				}
+			}
 			return
 		}
 		r, err := s.inputCall("remote_input", a, remoteInputTimeout)
@@ -356,6 +374,15 @@ func (s *Session) handleInputLocked(msg *jsonx.Object) {
 					}
 				}
 			}
+			if s.own != nil {
+				// The app's own input has no halves: the way down is one press.
+				if phase == "down" {
+					a := obj("kind", "key", "key", key)
+					setTarget(a, displayID, win)
+					s.remoteNowLocked(a)
+				}
+				break
+			}
 			a := obj("kind", "key", "key", key, "phase", phase)
 			setTarget(a, displayID, win)
 			s.remoteNowLocked(a)
@@ -418,4 +445,4 @@ func isNaNInf(f float64) bool {
 }
 
 // scrollMirrorAvailable: the phone's scrollbar can mirror the Mac's.
-func (s *Session) scrollMirrorAvailable() bool { return s.helper && !s.d.DryRun }
+func (s *Session) scrollMirrorAvailable() bool { return s.macHelper() && !s.d.DryRun }

@@ -148,6 +148,14 @@ type Deps struct {
 	MacChrome *MacChromeControl
 	// Privacy: the privacy screen (nil: none here).
 	Privacy *PrivacyScreen
+	// OwnGrabs: the computer's own app grabs the screen and takes the
+	// input ("windows"); "": the Mac's computer-use helper does.
+	OwnGrabs string
+	// OpenOwn opens it for a session; nil and the problem when it can't.
+	OpenOwn func(ctx context.Context) (*OwnScreen, string)
+	// OwnRelock locks the computer again (unless it is locked) once the
+	// phone that unlocked it has gone.
+	OwnRelock func(ctx context.Context) error
 }
 
 func (d *Deps) fill() {
@@ -290,6 +298,16 @@ func (h *Hub) scheduleRelock(delay time.Duration, relockWhen func() (bool, error
 			return
 		}
 		ctx := context.Background()
+		if h.d.OwnGrabs != "" {
+			// Unlocked from the phone through the Alma Screen service:
+			// locked again, as a Mac is.
+			if h.d.OwnRelock != nil {
+				if err := h.d.OwnRelock(ctx); err != nil {
+					h.d.Logf("[screen-live] re-lock failed: %v", err)
+				}
+			}
+			return
+		}
 		if h.d.ScreenLockSetting != nil && h.d.ScreenLockSetting(ctx) == "off" {
 			h.d.Logf("[screen-live] not re-locking: this Mac has its lock screen turned off")
 			return
@@ -331,6 +349,11 @@ type Session struct {
 	flow     *FrameFlow
 
 	helper bool
+	// ownGrabs: the computer's own app grabs (Deps.OwnGrabs); own is its
+	// screen once opened, openProblem why it couldn't be.
+	ownGrabs    bool
+	own         *OwnScreen
+	openProblem string
 	// display: the one shown; displays: the phone's picker.
 	displayID   *int64
 	display     shownDisplay
@@ -477,10 +500,15 @@ func (h *Hub) Open(conn Conn, opts Options) *Session {
 	s.displayID = opts.DisplayID
 	s.display = s.displayInfo(s.displayID)
 	s.windowID = opts.WindowID
-	s.helper = d.HelperAvailable()
-	s.readMacChromeLocked()
+	s.ownGrabs = d.OwnGrabs != ""
+	s.helper = !s.ownGrabs && d.HelperAvailable()
+	if !s.ownGrabs {
+		s.readMacChromeLocked()
+	}
 	s.subscribePrivacyLocked()
-	if !s.helper {
+	if s.ownGrabs {
+		s.openOwnLocked()
+	} else if !s.helper {
 		s.sendStatusLocked(func(o *jsonx.Object) {
 			o.Set("bound", false)
 			o.Set("error", "The Alma Computer Use helper is not available")
@@ -654,10 +682,14 @@ func (s *Session) sendStatusLocked(extra func(o *jsonx.Object)) {
 		}
 		o.Set("displays", list)
 	}
-	if s.helper {
+	if s.windowsListable() {
 		o.Set("windows", true)
 		o.Set("windowOrb", true)
-		o.Set("windowClose", "mac")
+	}
+	if k := s.windowCloseKind(); k != "" {
+		o.Set("windowClose", k)
+	}
+	if s.focusable() {
 		o.Set("windowFocus", true)
 	}
 	if win != nil {
@@ -668,8 +700,13 @@ func (s *Session) sendStatusLocked(extra func(o *jsonx.Object)) {
 		o.Set("window", w)
 	}
 	s.phoneStatusLocked(o)
+	if s.ownGrabs {
+		o.Set("unlockAtComputer", s.lockedAtComputer != "")
+	}
 	if s.lockedAtComputer != "" {
 		o.Set("error", s.lockedAtComputer)
+	} else if s.openProblem != "" && s.own == nil {
+		o.Set("error", s.openProblem)
 	}
 	if s.privacyOn() {
 		state := s.d.Privacy.StateFor(s)

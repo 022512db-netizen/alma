@@ -121,7 +121,10 @@ func windowRows(r any) []*jsonx.Object {
 	return out
 }
 
-func (s *Session) screenWindows(icons bool, thumbWidth int) ([]*jsonx.Object, error) {
+func (s *Session) screenWindows(own *OwnScreen, icons bool, thumbWidth int) ([]*jsonx.Object, error) {
+	if own != nil && own.Windows != nil {
+		return own.Windows(s.ctx, icons, thumbWidth)
+	}
 	r, err := s.call("", "screen_windows", obj("icons", icons, "thumb_width", thumbWidth), windowsTimeout)
 	if err != nil {
 		return nil, err
@@ -158,18 +161,19 @@ func (s *Session) listWindowsLocked(light, icons, fresh bool) {
 			s.windowsListing = false
 		}
 	}
-	if !s.helper {
+	if !s.windowsListable() {
 		reply(obj("type", "windows", "windows", []any{}, "error", "Choosing a window is only available on macOS and Windows"))
 		done()
 		return
 	}
+	own := s.own
 	startFocusSeq := s.focusSeq
 	thumb := 0
 	if !light {
 		thumb = windowThumbWidth
 	}
 	go func() {
-		rows, err := s.screenWindows(icons || !light, thumb)
+		rows, err := s.screenWindows(own, icons || !light, thumb)
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		defer done()
@@ -211,13 +215,14 @@ func (s *Session) focusAndBring(wid int64) (bool, error) {
 	s.focusSeq++
 	turn := s.focusSeq
 	s.lastLightWindowsHash = ""
+	own := s.own
 	s.mu.Unlock()
-	_, err := s.call("input", "focus_window", obj("window_id", wid), focusWindowTimeout)
+	err := s.focusOne(own, wid)
 	if err == nil && s.stillTurn(turn) && s.bringOntoPhone(wid) {
 		// Moved onto the phone's display: raised again there, so macOS's
 		// separate Spaces don't leave it behind that display's front window.
 		if s.stillTurn(turn) {
-			_, err = s.call("input", "focus_window", obj("window_id", wid), focusWindowTimeout)
+			err = s.focusOne(own, wid)
 		}
 	}
 	s.mu.Lock()
@@ -233,6 +238,15 @@ func (s *Session) focusAndBring(wid int64) (bool, error) {
 	}
 	s.followFocusLocked("key")
 	return true, nil
+}
+
+// focusOne brings wid to the front, by the computer's own app or the helper.
+func (s *Session) focusOne(own *OwnScreen, wid int64) error {
+	if own != nil && own.FocusWindow != nil {
+		return own.FocusWindow(s.ctx, wid)
+	}
+	_, err := s.call("input", "focus_window", obj("window_id", wid), focusWindowTimeout)
+	return err
 }
 
 // stillTurn: focus turn is the latest, the session open (no lock held).
@@ -251,7 +265,7 @@ func (s *Session) windowErrorLocked(err error) {
 }
 
 func (s *Session) focusWindowLocked(wid int64) {
-	if !s.helper {
+	if !s.focusable() {
 		return
 	}
 	go func() {
@@ -271,17 +285,19 @@ func (s *Session) focusWindowLocked(wid int64) {
 // focusPreviousLocked: the window orb's lower half, back to the app the
 // focus was in before.
 func (s *Session) focusPreviousLocked() {
-	if !s.helper {
-		s.listWindowsLocked(true, false, false)
+	if !s.windowsListable() {
 		return
 	}
+	own := s.own
 	go func() {
-		rows, err := s.screenWindows(false, 0)
+		rows, err := s.screenWindows(own, false, 0)
 		if err == nil {
-			if prev := previousWindow(rows); prev != nil {
-				if wid, ok := intID(prev.Val("id")); ok {
-					_, err = s.focusAndBring(wid)
-				}
+			prev := previousWindow(rows)
+			if prev == nil {
+				return
+			}
+			if wid, ok := intID(prev.Val("id")); ok {
+				_, err = s.focusAndBring(wid)
 			}
 		}
 		s.mu.Lock()
@@ -299,11 +315,17 @@ func (s *Session) focusPreviousLocked() {
 // noticed by its capture.
 func (s *Session) closeWindowLocked(wid int64) {
 	s.lastLightWindowsHash = ""
-	if !s.helper {
+	if s.windowCloseKind() == "" {
 		return
 	}
+	own := s.own
 	go func() {
-		_, err := s.call("", "close_window", obj("window_id", wid), closeWindowTimeout)
+		var err error
+		if own != nil && own.CloseWindow != nil {
+			err = own.CloseWindow(s.ctx, wid)
+		} else {
+			_, err = s.call("", "close_window", obj("window_id", wid), closeWindowTimeout)
+		}
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		if err != nil && !IsWindowClosed(err) {
@@ -401,7 +423,7 @@ func (s *Session) acceptClipboardLocked(msg *jsonx.Object) {
 
 type focusState struct{ editable, secure bool }
 
-func (s *Session) focusAvailable() bool { return s.helper && !s.d.DryRun }
+func (s *Session) focusAvailable() bool { return s.macHelper() && !s.d.DryRun }
 
 // checkFocusLocked asks where the focus is and tells the phone. after
 // names what the phone just did ("click", "key"): then the answer goes out
@@ -468,7 +490,7 @@ func (s *Session) watchFocusLocked() {
 // ---- the lock screen ----
 
 func (s *Session) watchLockLocked() {
-	if !s.helper {
+	if (s.ownGrabs && s.winLock() == nil) || (!s.ownGrabs && !s.helper) {
 		return
 	}
 	s.checkLockLocked(true)
@@ -478,7 +500,8 @@ func (s *Session) watchLockLocked() {
 // checkLockLocked polls session_state, one at a time: the polls share the
 // helper with the captures, and a pile of them only makes each later.
 func (s *Session) checkLockLocked(wake bool) {
-	if s.closed || !s.helper || s.lockChecking {
+	win := s.winLock()
+	if s.closed || (s.ownGrabs && win == nil) || (!s.ownGrabs && !s.helper) || s.lockChecking {
 		return
 	}
 	s.lockChecking = true
@@ -487,24 +510,53 @@ func (s *Session) checkLockLocked(wake bool) {
 		args.Set("wake", true)
 	}
 	go func() {
-		r, err := s.call("session", "session_state", args, sessionTimeout)
+		var now bool
+		var err error
+		if win != nil {
+			var locked, service bool
+			locked, service, err = win.SessionState(s.ctx)
+			// No service: never "locked" here, the shots say it.
+			now = service && locked
+		} else {
+			var r any
+			r, err = s.call("session", "session_state", args, sessionTimeout)
+			now = lockedIn(r)
+		}
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		s.lockChecking = false
 		if err != nil || s.closed {
-			return // an older helper without session_state: never "locked"
+			return // an older helper without session_state (an older app without /screen/state): never "locked"
 		}
-		now := lockedIn(r)
-		if now == s.locked {
+		changed := now != s.locked
+		clearedAtComputer := win != nil && now && s.lockedAtComputer != ""
+		if !changed && !clearedAtComputer {
 			return
 		}
 		s.locked = now
-		s.lastSentData = ""
-		state := "unlocked"
-		if now {
-			state = "locked"
+		if clearedAtComputer {
+			s.lockedAtComputer = ""
 		}
-		s.d.Logf("[screen-live] session %s", state)
+		if changed {
+			s.lastSentData = ""
+			state := "unlocked"
+			if now {
+				state = "locked"
+			}
+			s.d.Logf("[screen-live] session %s", state)
+		}
+		if win != nil {
+			// The phone typed the password itself (its keyboard on the
+			// lock screen, not the unlock card): it unlocked it.
+			if changed && !now && s.now().Sub(s.lastInputAt) < 10*time.Second {
+				s.unlockedByPhone = true
+			}
+			if now {
+				s.unlockedByPhone = false
+			}
+			s.sendStatusLocked(nil)
+			return
+		}
 		if now {
 			// Locked again (by hand, or the Mac's own timeout): a later
 			// unlock at the desk is not ours to undo when the phone leaves.
@@ -525,7 +577,7 @@ func (s *Session) lockFlippedLocked() {
 	// The bridge's display capture goes dark behind the lock screen and
 	// comes back after it: start again so the video uses whichever source
 	// sees the screen now.
-	if s.rtc != nil && s.locked == s.rtcNative {
+	if !s.ownGrabs && s.rtc != nil && s.locked == s.rtcNative {
 		s.stopRtcLocked("closed", nil)
 	}
 	s.sendStatusLocked(nil)
@@ -553,7 +605,8 @@ func (s *Session) unlockLocked(password string) {
 		result(false, "error", "Input is in dry-run mode")
 		return
 	}
-	if !s.helper {
+	win := s.winLock()
+	if (s.ownGrabs && win == nil) || (!s.ownGrabs && !s.helper) {
 		result(false, "error", "Unlocking is only available on macOS and Windows")
 		return
 	}
@@ -563,7 +616,19 @@ func (s *Session) unlockLocked(password string) {
 	}
 	s.unlocking = true
 	go func() {
-		r, err := s.d.Helper.Call(context.Background(), "unlock", "unlock_screen", obj("password", password), unlockTimeout)
+		var outcome any
+		var err error
+		if win != nil {
+			var out string
+			out, err = win.Unlock(context.Background(), password)
+			outcome = out
+		} else {
+			var r any
+			r, err = s.d.Helper.Call(context.Background(), "unlock", "unlock_screen", obj("password", password), unlockTimeout)
+			if o, _ := jsonx.AsObject(r); o != nil {
+				outcome = o.Val("outcome")
+			}
+		}
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		s.unlocking = false
@@ -571,11 +636,6 @@ func (s *Session) unlockLocked(password string) {
 			result(false, "error", errMessage(err))
 			s.checkLockLocked(false)
 			return
-		}
-		o, _ := jsonx.AsObject(r)
-		var outcome any
-		if o != nil {
-			outcome = o.Val("outcome")
 		}
 		unlockedNow := false
 		switch outcome {
@@ -608,12 +668,18 @@ func (s *Session) unlockLocked(password string) {
 }
 
 func (s *Session) lockLocked() {
-	if s.d.DryRun || !s.helper {
+	win := s.winLock()
+	if s.d.DryRun || (win == nil || win.Lock == nil) && (s.ownGrabs || !s.helper) {
 		return
 	}
 	s.unlockedByPhone = false
 	go func() {
-		_, err := s.d.Helper.Call(context.Background(), "unlock", "lock_screen", jsonx.NewObject(), lockTimeout)
+		var err error
+		if win != nil && win.Lock != nil {
+			err = win.Lock(context.Background())
+		} else {
+			_, err = s.d.Helper.Call(context.Background(), "unlock", "lock_screen", jsonx.NewObject(), lockTimeout)
+		}
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		if err != nil {
@@ -724,7 +790,7 @@ func (s *Session) scrollKickLocked() {
 	}
 	w.reading = true
 	w.lastReadAt = s.now()
-	if s.locked || !s.helper {
+	if s.locked || !s.macHelper() {
 		s.scrollReadLocked(nil, nil)
 		return
 	}

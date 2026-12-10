@@ -76,6 +76,23 @@ func (s *Session) noteDisplayModeLocked() {
 	if next.HasID != s.display.HasID || next.ID != s.display.ID {
 		return // gone: the next capture says
 	}
+	if s.ownGrabs {
+		// The computer's own list may know a finer scale than the
+		// display feed (a fractional one): the larger is kept.
+		for _, d := range s.displays {
+			if !s.display.HasID || d.ID != s.display.ID {
+				continue
+			}
+			nowScale := next.Scale
+			if nowScale == 0 {
+				nowScale = 1
+			}
+			if d.Scale > nowScale {
+				next.Scale = d.Scale
+			}
+			break
+		}
+	}
 	if next.Width == s.display.Width && next.Height == s.display.Height && next.Scale == s.display.Scale {
 		return
 	}
@@ -215,7 +232,7 @@ func (s *Session) endLocked(gone bool) {
 	h.mu.Unlock()
 	// A key still held (a finger on the game pad as the link dropped)
 	// would repeat on the Mac for good.
-	if !s.d.DryRun && s.d.Helper != nil {
+	if !s.d.DryRun && !s.ownGrabs && s.d.Helper != nil {
 		for _, key := range s.heldOrder {
 			a := obj("kind", "key", "key", key, "phase", "up")
 			go func() { _, _ = s.inputCall("remote_input", a, remoteInputTimeout) }()
@@ -230,6 +247,9 @@ func (s *Session) endLocked(gone bool) {
 			delay = relockLeave
 		}
 		h.scheduleRelock(delay, s.opts.RelockWhenPhoneLeaves)
+	}
+	if own := s.own; own != nil {
+		go ownClose(own)
 	}
 	s.stopRtcLocked("closed", nil)
 	s.endPhoneLocked()

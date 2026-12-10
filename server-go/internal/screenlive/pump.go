@@ -45,10 +45,19 @@ func (s *Session) tickLocked() {
 	if s.closed || s.pumpBusy || s.fitFirst {
 		return
 	}
+	// The computer's own screen, until opened, has nothing to grab;
+	// opening it schedules the pump (or the status says why it can't).
+	if s.ownGrabs && s.own == nil {
+		return
+	}
 	if s.rtcConnected && s.rtcNative {
+		if s.own != nil && s.windowID == nil {
+			s.ownProbeLocked()
+			return
+		}
 		// The video streams the display; look in now and then on the
 		// window it shows, in case it moved, changed size or closed.
-		if s.windowID != nil && !s.locked {
+		if s.own == nil && s.windowID != nil && !s.locked {
 			s.pumpBusy = true
 			wid := *s.windowID
 			args := obj("out", s.tmpPath, "window_id", wid, "max_width", float64(windowProbeWidth), "quality", 0.3)
@@ -86,6 +95,30 @@ func (s *Session) tickLocked() {
 	srcW, srcH := s.videoSourceSize()
 	viewerWidth := ViewerFrameWidth(srcW, srcH, s.videoView, s.videoQuality)
 	maxWidth, quality := GrabCaptureParams(GrabParams{RTCConnected: s.rtcConnected, Tier: s.flow.Tier(), ViewerWidth: viewerWidth, Preset: s.videoQuality})
+	if s.own != nil {
+		shoot, window := s.ownShotLocked(maxWidth, quality)
+		honors := s.own.HonorsCursor
+		s.unlocked(func() {
+			frame, win, err := shoot()
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			if err == nil && frame == nil {
+				err = errors.New("The Alma app sent no picture")
+			}
+			if err != nil {
+				s.captureFailedLocked(err)
+				return
+			}
+			if window && win != nil {
+				s.noteWindowLocked(win)
+			}
+			if honors {
+				s.noteShotCursorLocked(true)
+			}
+			s.shotLandedLocked(frame, startedAt)
+		})
+		return
+	}
 	var cmd string
 	var args *jsonx.Object
 	window := s.windowID != nil && !s.locked
@@ -123,22 +156,27 @@ func (s *Session) tickLocked() {
 			_, says := o.Val("shows_cursor").(bool)
 			s.noteShotCursorLocked(says)
 		}
-		s.captureFailures = 0
-		s.hasReported = false
-		s.reportedFailure = ""
-		if s.lockedAtComputer != "" {
-			s.lockedAtComputer = ""
-			s.lastSentData = ""
-			s.d.Logf("[screen-live] the computer was unlocked: the picture is back")
-			s.hub.noteDiag("unlocked at the computer", s.id)
-			s.sendStatusLocked(nil)
-		}
-		if !s.closed {
-			s.onFrameLocked(frame)
-		}
-		s.pumpBusy = false
-		s.scheduleLocked(jpegInterval - s.now().Sub(startedAt))
+		s.shotLandedLocked(frame, startedAt)
 	})
+}
+
+// shotLandedLocked: a picture came; a computer locked at its desk is back.
+func (s *Session) shotLandedLocked(frame *Frame, startedAt time.Time) {
+	s.captureFailures = 0
+	s.hasReported = false
+	s.reportedFailure = ""
+	if s.lockedAtComputer != "" {
+		s.lockedAtComputer = ""
+		s.lastSentData = ""
+		s.d.Logf("[screen-live] the computer was unlocked: the picture is back")
+		s.hub.noteDiag("unlocked at the computer", s.id)
+		s.sendStatusLocked(nil)
+	}
+	if !s.closed {
+		s.onFrameLocked(frame)
+	}
+	s.pumpBusy = false
+	s.scheduleLocked(jpegInterval - s.now().Sub(startedAt))
 }
 
 // unlocked runs f in its own goroutine (an await): f takes mu itself.
