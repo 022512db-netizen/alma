@@ -26020,3 +26020,13 @@ connection state. A later child gets both itself (capture Resync when it is
 ready, G23; the relay state pull at load, B37), and the MCP connection
 state (every answer of Go's MCP bridge carries it, from `initialize` on).
 Kill switch `ALMA_NODE_PARK_FEEDS=1`. Test: TestG252bStateFeeds.
+
+## G253 — the computer-use helper's path is Go's with Node up too
+
+GET /api/computer-use/status and the open-url window read ask only for the
+helper's path, which Node finds with resolveHelperBinary(): a search of the
+same files Go's helperPathCandidates makes. Go answered it only while Node
+was idle, so with Node up the read went to Node and counted as use of it
+(the parker's clock restarted). Now Go answers it always (Windows has no
+Node paths in Go and still asks Node). Kill switch
+`ALMA_NODE_CU_HELPER_PATH=1`. Test: TestG253CUHelperPath.

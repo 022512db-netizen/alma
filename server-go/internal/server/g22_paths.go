@@ -94,10 +94,10 @@ func (s *Server) helperPathCandidates() (*string, bool) {
 }
 
 // computerUseDaemon is the driver's Daemon: the helper's path alone (no
-// ensure) is Go's while Node is idle.
+// ensure) is Go's, with Node up too (G253, statusHelperPath).
 func (s *Server) computerUseDaemon(ctx context.Context, ensure bool) (nodebridge.CUDaemon, error) {
 	if !ensure {
-		if hp, ok := s.idleHelperPath(); ok {
+		if hp, ok := s.statusHelperPath(); ok {
 			return nodebridge.CUDaemon{HelperPath: hp}, nil
 		}
 	} else if d, ok := s.idleCUEnsure(); ok { // G227
