@@ -6476,6 +6476,33 @@
                 "send": "Sending message"
             }
         },
+        "launch": {
+            "ready": "New {{name}} chat",
+            "openFailed": "Couldn't open the chat",
+            "defaultModel": "Default model",
+            "modelTitle": "Model to start on",
+            "effortTitle": "Thinking effort",
+            "defaultEffort": "Default",
+            "search": "Search models",
+            "noModels": "No models found",
+            "recent": "Recent",
+            "other": "Other",
+            "custom": "Custom",
+            "useTyped": "Use “{{model}}”",
+            "more": "{{count}} more — search to find them",
+            "effort": {
+                "off": "Off",
+                "none": "None",
+                "minimal": "Minimal",
+                "low": "Low",
+                "medium": "Medium",
+                "high": "High",
+                "xhigh": "Extra high",
+                "max": "Max",
+                "ultra": "Ultra",
+                "auto": "Auto"
+            }
+        },
         "close": {
             "title": "Close {{name}}?",
             "tabDescription": "The agent in this tab quits. Its session stays on the computer.",

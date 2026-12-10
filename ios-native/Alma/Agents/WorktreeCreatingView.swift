@@ -58,7 +58,15 @@ final class WorktreeCreation: Identifiable {
     let base: String
     /// True for chat-capable agents: wait for the first message before creating.
     let lazy: Bool
-    fileprivate(set) var worktree = true
+    /// The tab goes in a worktree of its own (the workspace's switch); a
+    /// lazy chat without one is made in the workspace's folder.
+    let inWorktree: Bool
+    /// The agent it starts, when known.
+    let agent: AgentKind?
+    /// The model and level the agent starts on, picked before the first
+    /// message; nil where the page offers none.
+    let picker: AgentLaunchPicker?
+    fileprivate(set) var worktree: Bool
     fileprivate(set) var busy = false
     fileprivate(set) var startedAt: Date?
     /// Why the last try failed, shown with Try Again.
@@ -102,6 +110,9 @@ final class WorktreeCreation: Identifiable {
         agentName: String?,
         base: String,
         lazy: Bool,
+        inWorktree: Bool,
+        agent: AgentKind?,
+        picker: AgentLaunchPicker?,
         make: @escaping (Bool, String?, @escaping @MainActor (WorktreeStep) -> Void) async throws -> (paneID: String, promptError: String?)?,
         open: @escaping (String, String?) -> Void,
         failedAway: @escaping (String) -> Void,
@@ -113,6 +124,10 @@ final class WorktreeCreation: Identifiable {
         self.agentName = agentName
         self.base = base
         self.lazy = lazy
+        self.inWorktree = inWorktree
+        self.agent = agent
+        self.picker = picker
+        worktree = inWorktree
         self.make = make
         self.open = open
         self.failedAway = failedAway
@@ -131,12 +146,16 @@ final class WorktreeCreations {
 
     /// Opens a pending worktree page and returns its route. When `lazy` is
     /// false (bare terminals / non-chat agents), creation begins immediately.
+    /// `worktree` false: a lazy chat made in the workspace's own folder.
     @discardableResult
     func begin(
         title: String,
         agentName: String? = nil,
         base: String,
         lazy: Bool = false,
+        worktree: Bool = true,
+        agent: AgentKind? = nil,
+        picker: AgentLaunchPicker? = nil,
         make: @escaping (Bool, String?, @escaping @MainActor (WorktreeStep) -> Void) async throws -> (paneID: String, promptError: String?)?,
         open: @escaping (String, String?) -> Void,
         failedAway: @escaping (String) -> Void,
@@ -150,6 +169,9 @@ final class WorktreeCreations {
             agentName: agentName,
             base: base.trimmingCharacters(in: .whitespaces),
             lazy: lazy,
+            inWorktree: worktree || !lazy,
+            agent: agent,
+            picker: lazy ? picker : nil,
             make: make,
             open: open,
             failedAway: failedAway,
@@ -157,7 +179,7 @@ final class WorktreeCreations {
             uploadFile: uploadFile
         )
         items[c.id] = c
-        if !lazy { run(c, worktree: true) }
+        if !lazy { run(c, worktree: true) } else { c.picker?.start() }
         return AgentRoute.creating(c.id)
     }
 
@@ -227,7 +249,7 @@ final class WorktreeCreations {
         c.draft = ""
         c.attachments = []
         c.uploadError = nil
-        return run(c, worktree: true)
+        return run(c, worktree: c.inWorktree)
     }
 
     /// Tries again (true), or opens the chat in the workspace's own folder.
@@ -327,7 +349,7 @@ struct WorktreeCreatingView: View {
                         .foregroundStyle(Theme.Text.primary)
                         .lineLimit(1)
                         .accessibilityAddTraits(.isHeader)
-                    if let c, c.lazy {
+                    if let c, c.lazy, c.inWorktree {
                         HStack(spacing: 4) {
                             Image(systemName: "arrow.triangle.branch")
                                 .font(.caption2)
@@ -336,6 +358,11 @@ struct WorktreeCreatingView: View {
                                 .lineLimit(1)
                         }
                         .foregroundStyle(Theme.Text.secondary)
+                    } else if let c, c.lazy, let agent = c.agentName {
+                        Text(agent)
+                            .font(.caption)
+                            .lineLimit(1)
+                            .foregroundStyle(Theme.Text.secondary)
                     }
                 }
                 .padding(.leading, 4)
@@ -436,6 +463,26 @@ struct WorktreeCreatingView: View {
                         withAnimation(Motion.snappy) { proxy.scrollTo("wt-card", anchor: .bottom) }
                     }
                 }
+            } else if !c.inWorktree {
+                // A chat in the workspace's own folder: nothing to explain,
+                // the agent's mark and the composer say it.
+                VStack(spacing: 10) {
+                    if let agent = c.agent {
+                        Image(agent.image)
+                            .renderingMode(.template)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: 28, height: 28)
+                            .foregroundStyle(Theme.Text.secondary.opacity(0.75))
+                    }
+                    Text("New chat")
+                        .font(.headline)
+                        .foregroundStyle(Theme.Text.primary)
+                }
+                .padding(.horizontal, Theme.Spacing.gutter)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .contentShape(Rectangle())
+                .onTapGesture { focusRequest += 1 }
             } else {
                 VStack(spacing: 8) {
                     Image(systemName: "arrow.triangle.branch")
@@ -467,11 +514,11 @@ struct WorktreeCreatingView: View {
         let failed = c.error != nil
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
-                Image(systemName: failed ? "exclamationmark.triangle" : "arrow.triangle.branch")
+                Image(systemName: failed ? "exclamationmark.triangle" : c.worktree ? "arrow.triangle.branch" : "text.bubble")
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(failed ? Theme.Text.destructive : Theme.Text.secondary)
                     .frame(width: 16)
-                Text(failed ? String(localized: "Couldn't create the worktree") : cardTitle(c))
+                Text(failed ? (c.worktree ? String(localized: "Couldn't create the worktree") : String(localized: "Couldn't start the chat")) : cardTitle(c))
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(Theme.Text.primary)
                     .lineLimit(1)
@@ -508,9 +555,11 @@ struct WorktreeCreatingView: View {
                         .padding(.top, 8)
                 }
                 HStack(spacing: 10) {
-                    Button("Open without worktree") { creations.run(c, worktree: false) }
-                        .buttonStyle(.bordered)
-                    Button("Try Again") { creations.run(c, worktree: true) }
+                    if c.inWorktree {
+                        Button("Open without worktree") { creations.run(c, worktree: false) }
+                            .buttonStyle(.bordered)
+                    }
+                    Button("Try Again") { creations.run(c, worktree: c.inWorktree) }
                         .buttonStyle(.borderedProminent)
                         .foregroundStyle(Theme.Palette.primaryForeground)
                 }
@@ -607,6 +656,13 @@ struct WorktreeCreatingView: View {
             creations.submit(c)
         }
         VStack(spacing: 6) {
+            // The model and level the agent starts on, until the first message goes.
+            if c.pendingPrompt == nil, let picker = c.picker, picker.shown {
+                AgentLaunchChips(picker: picker)
+                    .padding(.horizontal, Theme.Spacing.gutter)
+                    .padding(.bottom, 2)
+                    .transition(.opacity)
+            }
             if let uploadError = c.uploadError {
                 Text(uploadError)
                     .font(.caption)

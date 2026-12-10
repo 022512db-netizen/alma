@@ -685,6 +685,14 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
         return null
     }
 
+    /** The models [agent] can be started on here, and the flags that do it
+     *  (GET /api/herdr/models); null when the computer doesn't answer. */
+    suspend fun launchCatalog(agent: AgentKind): AgentLaunchCatalog? {
+        val r = try { backend.get("/api/herdr/models?agent=" + queryEncode(agent.raw)) } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
+        if (r == null || !r.isOK) return null
+        return AgentLaunchCatalog.decode(r.json)
+    }
+
     /** The pane's agent's own slash commands, from its folders on the computer. */
     suspend fun commands(pane: HerdrPane): List<AgentCommand> {
         val path = "/api/herdr/commands?agent=" + queryEncode(pane.agent ?: "") + "&pane=" + queryEncode(pane.id)
@@ -752,6 +760,9 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
         agent: AgentKind?,
         worktree: Boolean,
         prompt: String,
+        /** Flags the agent starts with (the model and thinking level picked
+         *  on the new chat's page, AgentLaunch.kt). */
+        args: List<String> = emptyList(),
         onStep: ((WorktreeStep) -> Unit)? = null,
     ): CreatedTab? {
         if (!worktree) onStep?.invoke(WorktreeStep("open", ""))
@@ -762,7 +773,7 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
         if (agent != null) {
             onStep?.invoke(WorktreeStep("agent", agent.shortName))
             try {
-                startAndWait(agent, paneID, fallbackOnTimeout = false)?.let { target = it }
+                startAndWait(agent, paneID, fallbackOnTimeout = false, args = args)?.let { target = it }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
@@ -820,12 +831,14 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
      *  available shell"), which in a big repo takes seconds, so it's asked
      *  again until the prompt is up; the page opens meanwhile. A herdr or
      *  Mac without it, or a shell that never settles, gets the command typed. */
-    private suspend fun startAndWait(agent: AgentKind, paneID: String, fallbackOnTimeout: Boolean): String? {
+    private suspend fun startAndWait(agent: AgentKind, paneID: String, fallbackOnTimeout: Boolean, args: List<String> = emptyList()): String? {
         val name = agent.raw + "-" + java.util.UUID.randomUUID().toString().take(8).lowercase()
         var lastError: AgentError? = null
+        val params = mutableMapOf<String, Any?>("name" to name, "kind" to agent.raw, "pane_id" to paneID)
+        if (args.isNotEmpty()) params["args"] = args
         for (attempt in 0 until 60) {
             try {
-                rpc("agent.start", mapOf("name" to name, "kind" to agent.raw, "pane_id" to paneID))
+                rpc("agent.start", params)
                 return name
             } catch (e: CancellationException) {
                 throw e
@@ -838,7 +851,7 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
             }
         }
         if (!fallbackOnTimeout && lastError != null && !lacksMethod(lastError)) throw lastError
-        rpc("pane.send_text", mapOf("pane_id" to paneID, "text" to agent.raw))
+        rpc("pane.send_text", mapOf("pane_id" to paneID, "text" to (listOf(agent.raw) + args).joinToString(" ") { shellWord(it) }))
         rpc("pane.send_keys", mapOf("pane_id" to paneID, "keys" to listOf("enter")))
         if (!fallbackOnTimeout && lastError != null) {
             // Without agent.start we cannot confirm the agent is ready yet; open

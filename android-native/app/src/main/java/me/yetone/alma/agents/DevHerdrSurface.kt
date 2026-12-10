@@ -11,6 +11,9 @@
 // more folders shown); ALMA_DEV_HERDR_FOLDERS=<workspace id> its Folders sheet.
 // ALMA_DEV_HERDR_PENDING=<n>: a new tab's Creating worktree page, the
 // computer's first n steps told (all six: 6), still at it.
+// ALMA_DEV_HERDR_LAUNCH=<agent>[:sheet|:effort]: a new chat's page for that
+// agent with its model and thinking-level chips (a fixture's models), the
+// model sheet or the level menu open.
 
 package me.yetone.alma.agents
 
@@ -74,11 +77,23 @@ fun DevHerdrSurface(app: AppModel) {
                 t
             }
         }
+        val launchPage = DevFlags.env("ALMA_DEV_HERDR_LAUNCH")?.let { raw ->
+            remember {
+                val kind = AgentKind.entries.firstOrNull { it.raw == raw.substringBefore(':') } ?: AgentKind.Claude
+                val launch = AgentLaunchChoice(kind) { null }
+                launch.devOpen = raw.substringAfter(':', "").ifEmpty { null }
+                launch.devSet(DevHerdrFixture.launchCatalog(kind))
+                PendingTabs.begin("alma", "origin/main", null, agentName = kind.shortName, lazy = true, worktree = false, agent = kind, launch = launch) { _, _, _ ->
+                    kotlinx.coroutines.awaitCancellation()
+                }
+            }
+        }
         Box(Modifier.fillMaxSize()) {
             // ALMA_DEV_HERDR_SIDE=1: as over a phone's chats, with the switch.
             val side: ((me.yetone.alma.threads.SidebarSide) -> Unit)? = if (DevFlags.env("ALMA_DEV_HERDR_SIDE") == "1") ({}) else null
             androidx.compose.runtime.CompositionLocalProvider(me.yetone.alma.threads.LocalSidePick provides side) {
-                if (pending != null) AgentPendingTabView(pending.route)
+                if (launchPage != null) AgentPendingTabView(launchPage.route)
+                else if (pending != null) AgentPendingTabView(pending.route)
                 else if (open != null) AgentRoute.Page(app, AgentRoute.PANE_PREFIX + open) else AgentsHomeView()
             }
         }
@@ -86,6 +101,42 @@ fun DevHerdrSurface(app: AppModel) {
 }
 
 internal object DevHerdrFixture {
+    /** What a computer answers for GET /api/herdr/models?agent=: Claude's
+     *  short list, or pi's long one grouped by provider. */
+    fun launchCatalog(kind: AgentKind): AgentLaunchCatalog {
+        val json = if (kind == AgentKind.Pi || kind == AgentKind.Omp) {
+            val providers = listOf(
+                "anthropic" to listOf("claude-opus-4-5" to "Claude Opus 4.5", "claude-sonnet-4-5" to "Claude Sonnet 4.5", "claude-haiku-4-5" to "Claude Haiku 4.5"),
+                "openai" to listOf("gpt-5.1" to "GPT-5.1", "gpt-5.1-codex" to "GPT-5.1 Codex", "gpt-5-mini" to "GPT-5 mini", "o4-mini" to "o4-mini"),
+                "google" to listOf("gemini-3-pro-preview" to "Gemini 3 Pro", "gemini-2.5-flash" to "Gemini 2.5 Flash"),
+                "openrouter" to listOf("deepseek/deepseek-v3.2" to "DeepSeek V3.2", "moonshotai/kimi-k2" to "Kimi K2", "qwen/qwen3-coder" to "Qwen3 Coder", "z-ai/glm-4.6" to "GLM 4.6"),
+            )
+            val models = providers.flatMap { (group, ms) ->
+                ms.map { (id, label) ->
+                    val m = mutableListOf<Pair<String, Any?>>("id" to "$group/$id", "label" to label, "group" to group)
+                    if (id == "gpt-5-mini") m += "efforts" to emptyList<String>()
+                    JsonValue.of(*m.toTypedArray())
+                }
+            }
+            JsonValue.of(
+                "models" to models,
+                "efforts" to listOf("off", "minimal", "low", "medium", "high", "xhigh"),
+                "launch" to JsonValue.of("model" to listOf("--model", "{model}"), "effort" to listOf("--thinking", "{effort}")),
+            )
+        } else {
+            JsonValue.of(
+                "models" to listOf(
+                    JsonValue.of("id" to "opus", "label" to "Opus", "description" to "The most capable model, for complex work"),
+                    JsonValue.of("id" to "sonnet", "label" to "Sonnet", "description" to "Fast and capable, for everyday work"),
+                    JsonValue.of("id" to "haiku", "label" to "Haiku", "description" to "The fastest, for quick answers", "efforts" to listOf("low", "medium", "high")),
+                ),
+                "efforts" to listOf("low", "medium", "high", "xhigh", "max"),
+                "launch" to JsonValue.of("model" to listOf("--model", "{model}"), "effort" to listOf("--effort", "{effort}")),
+            )
+        }
+        return AgentLaunchCatalog.decode(json)!!
+    }
+
     /** A computer that never answers: the list shows what it was given. */
     class Offline(override val displayName: String) : Backend {
         override val isEncrypted = false

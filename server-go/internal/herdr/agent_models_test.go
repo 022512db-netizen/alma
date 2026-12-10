@@ -14,8 +14,11 @@ import (
 
 func TestAgentModels(t *testing.T) {
 	// Codex's catalog: the listed models, not the hidden ones.
-	text := `{"models":[{"slug":"gpt-6.2-sol","display_name":"GPT-6.2-Sol","visibility":"list"},{"slug":"gpt-reserve","display_name":"GPT-Reserve","visibility":"hide"},{"slug":"gpt-6-luna","display_name":"gpt-6-luna","visibility":"list"},{"slug":"gpt-old"},7,null]}`
-	if got := CodexCatalogModels([]byte(text)); !reflect.DeepEqual(got, []AgentModel{{ID: "gpt-6.2-sol", Label: "GPT-6.2-Sol"}, {ID: "gpt-6-luna"}, {ID: "gpt-old"}}) {
+	text := `{"models":[{"slug":"gpt-6.2-sol","display_name":"GPT-6.2-Sol","visibility":"list","description":"Fast.","default_reasoning_level":"low","supported_reasoning_levels":[{"effort":"low"},{"effort":"high"},null]},{"slug":"gpt-reserve","display_name":"GPT-Reserve","visibility":"hide"},{"slug":"gpt-6-luna","display_name":"gpt-6-luna","visibility":"list"},{"slug":"gpt-old"},7,null]}`
+	if got := CodexCatalogModels([]byte(text)); !reflect.DeepEqual(got, []AgentModel{
+		{ID: "gpt-6.2-sol", Label: "GPT-6.2-Sol", Description: "Fast.", Efforts: []string{"low", "high"}, HasEfforts: true, DefaultEffort: "low"},
+		{ID: "gpt-6-luna"}, {ID: "gpt-old"},
+	}) {
 		t.Fatal(got)
 	}
 	if got := CodexCatalogModels([]byte("not json")); len(got) != 0 {
@@ -25,13 +28,39 @@ func TestAgentModels(t *testing.T) {
 	table := strings.Join([]string{
 		"provider      model                 context  max-out  thinking  images",
 		"anthropic     claude-opus-5-5       1M       128K     yes       yes",
-		"openrouter    z-ai/glm-5            200K     64K      yes       no\r",
+		"openrouter    z-ai/glm-5            200K     64K      no        no\r",
 		"anthropic     claude-opus-5-5       1M       128K     yes       yes",
 		"",
 	}, "\n")
 	if got := PiListedModels(table); !reflect.DeepEqual(got, []AgentModel{
 		{ID: "anthropic/claude-opus-5-5", Label: "claude-opus-5-5", Group: "anthropic"},
-		{ID: "openrouter/z-ai/glm-5", Label: "z-ai/glm-5", Group: "openrouter"},
+		{ID: "openrouter/z-ai/glm-5", Label: "z-ai/glm-5", Group: "openrouter", Efforts: []string{}, HasEfforts: true},
+	}) {
+		t.Fatal(got)
+	}
+	// omp's JSON by selector, chat models only.
+	ompOut := `warming up
+{"models":[{"provider":"magpie","kind":"chat","id":"agy-tui/opus","selector":"magpie/agy-tui/opus","name":"Opus","reasoning":true,"thinking":["low","high"]},{"provider":"magpie","kind":"chat","id":"orch","selector":"magpie/orch","name":"Orchestrator","reasoning":false,"thinking":[]},{"provider":"magpie","kind":"image","id":"img","selector":"magpie/img"}]}`
+	if got := OmpListedModels(ompOut); !reflect.DeepEqual(got, []AgentModel{
+		{ID: "magpie/agy-tui/opus", Label: "Opus", Group: "magpie", Efforts: []string{"low", "high"}, HasEfforts: true},
+		{ID: "magpie/orch", Label: "Orchestrator", Group: "magpie", Efforts: []string{}, HasEfforts: true},
+	}) {
+		t.Fatal(got)
+	}
+	if got := OmpListedModels("nope"); len(got) != 0 {
+		t.Fatal(got)
+	}
+	// agy's id<TAB>name lines.
+	if got := AgyListedModels("Fetching available models...\ngemini-4-neon-high\tGemini 4 Neon (High)\nbad line\nx\tx\r\n"); !reflect.DeepEqual(got, []AgentModel{
+		{ID: "gemini-4-neon-high", Label: "Gemini 4 Neon (High)"}, {ID: "x"},
+	}) {
+		t.Fatal(got)
+	}
+	// Grok Build's catalog in its order, levels least first, not the hidden ones.
+	grok := `{"models":{"grok-4.7":{"info":{"id":"grok-4.7","name":"Grok 4.7","description":"Latest","supports_reasoning_effort":true,"reasoning_efforts":[{"value":"high","default":true},{"value":"low","default":false}]}},"hidden":{"info":{"id":"hidden","hidden":true}},"fast":{"info":{"id":"grok-fast","name":"grok-fast","supports_reasoning_effort":false}}}}`
+	if got := GrokCatalogModels([]byte(grok)); !reflect.DeepEqual(got, []AgentModel{
+		{ID: "grok-4.7", Label: "Grok 4.7", Description: "Latest", Efforts: []string{"low", "high"}, HasEfforts: true, DefaultEffort: "high"},
+		{ID: "grok-fast", Efforts: []string{}, HasEfforts: true},
 	}) {
 		t.Fatal(got)
 	}
@@ -44,6 +73,14 @@ func TestAgentModels(t *testing.T) {
 	answer := ""
 	s := &Service{DataDir: dir, now: func() time.Time { return now }}
 	s.models.codexCatalog = func() string { return catalog }
+	s.models.grokCatalog = func() string { return filepath.Join(dir, "no-grok.json") }
+	s.models.list = func(name string, args ...string) (string, error) {
+		switch name {
+		case "agy":
+			return "Fetching available models...\ngemini-4-neon-high\tGemini 4 Neon (High)\n", nil
+		}
+		return "", errors.New("spawn " + name + " ENOENT")
+	}
 	s.models.listPi = func() (string, error) {
 		runs.Add(1)
 		if answer == "" {
@@ -59,10 +96,13 @@ func TestAgentModels(t *testing.T) {
 		return strings.TrimSpace(w.Body.String())
 	}
 	for q, want := range map[string]string{
-		"":             `{"models":[{"id":"opus"},{"id":"sonnet"},{"id":"haiku"},{"id":"fable"},{"id":"opusplan"},{"id":"opus[1m]"},{"id":"sonnet[1m]"}]}`,
-		"?agent=codex": `{"models":[{"id":"gpt-6.2-sol","label":"GPT-6.2-Sol"},{"id":"gpt-6-luna"},{"id":"gpt-old"}]}`,
-		"?agent=grok":  `{"models":[]}`,
-		"?agent=pi":    `{"models":[]}`,
+		"":                `{"models":[{"id":"opus","label":"Opus"},{"id":"sonnet","label":"Sonnet"},{"id":"haiku","label":"Haiku"},{"id":"fable","label":"Fable"},{"id":"opusplan","label":"Opus Plan Mode"},{"id":"opus[1m]","label":"Opus (1M context)"},{"id":"sonnet[1m]","label":"Sonnet (1M context)"}],"efforts":["low","medium","high","xhigh","max"],"launch":{"model":["--model","{model}"],"effort":["--effort","{effort}"]}}`,
+		"?agent=codex":    `{"models":[{"id":"gpt-6.2-sol","label":"GPT-6.2-Sol","description":"Fast.","efforts":["low","high"],"defaultEffort":"low"},{"id":"gpt-6-luna"},{"id":"gpt-old"}],"efforts":["low","medium","high","xhigh"],"launch":{"model":["-m","{model}"],"effort":["-c","model_reasoning_effort={effort}"]}}`,
+		"?agent=grok":     `{"models":[],"efforts":["low","medium","high","xhigh"],"launch":{"model":["-m","{model}"],"effort":["--reasoning-effort","{effort}"]}}`,
+		"?agent=pi":       `{"models":[],"efforts":["off","minimal","low","medium","high","xhigh","max"],"launch":{"model":["--model","{model}"],"effort":["--thinking","{effort}"]}}`,
+		"?agent=agy":      `{"models":[{"id":"gemini-4-neon-high","label":"Gemini 4 Neon (High)"}],"efforts":["low","medium","high","xhigh","max"],"launch":{"model":["--model","{model}"],"effort":["--effort","{effort}"]}}`,
+		"?agent=omp":      `{"models":[],"efforts":["off","minimal","low","medium","high","xhigh","max"],"launch":{"model":["--model","{model}"],"effort":["--thinking","{effort}"]}}`,
+		"?agent=opencode": `{"models":[],"efforts":[]}`,
 	} {
 		if got := get(q); got != want {
 			t.Errorf("%q: %s", q, got)
@@ -70,7 +110,7 @@ func TestAgentModels(t *testing.T) {
 	}
 	// A failed list isn't kept; a good one is, for 5 minutes.
 	answer = table
-	want := `{"models":[{"id":"anthropic/claude-opus-5-5","label":"claude-opus-5-5","group":"anthropic"},{"id":"openrouter/z-ai/glm-5","label":"z-ai/glm-5","group":"openrouter"}]}`
+	want := `{"models":[{"id":"anthropic/claude-opus-5-5","label":"claude-opus-5-5","group":"anthropic"},{"id":"openrouter/z-ai/glm-5","label":"z-ai/glm-5","group":"openrouter","efforts":[]}],"efforts":["off","minimal","low","medium","high","xhigh","max"],"launch":{"model":["--model","{model}"],"effort":["--thinking","{effort}"]}}`
 	if got := get("?agent=pi"); got != want || runs.Load() != 2 {
 		t.Fatal(got, runs.Load())
 	}
@@ -86,26 +126,31 @@ func TestAgentModels(t *testing.T) {
 		t.Fatal(runs.Load())
 	}
 	s.models.codexCatalog = func() string { return filepath.Join(dir, "none.json") }
-	if got := get("?agent=codex"); got != `{"models":[]}` {
+	if got := get("?agent=codex"); !strings.HasPrefix(got, `{"models":[],`) {
 		t.Fatal(got)
 	}
 
 	src := readNodeSource(t, "agent-models.ts")
 	for _, line := range []string{
-		"const CLAUDE_MODELS: AgentModel[] = ['opus', 'sonnet', 'haiku', 'fable', 'opusplan', 'opus[1m]', 'sonnet[1m]'].map(id => ({ id }));",
+		"{ id: 'opusplan', label: 'Opus Plan Mode' },",
+		"{ id: 'sonnet[1m]', label: 'Sonnet (1M context)' },",
 		"if (typeof o.slug !== 'string' || !o.slug || (o.visibility !== undefined && o.visibility !== 'list')) continue;",
-		"out.push({ id: o.slug, ...(typeof o.display_name === 'string' && o.display_name !== o.slug ? { label: o.display_name } : {}) });",
-		"const [provider, model] = line.trim().split(/\\s+/);",
-		"const PI_TTL_MS = 5 * 60_000;",
-		"execFile('pi', ['--list-models'], { timeout: 20_000, maxBuffer: 8 << 20, windowsHide: true, shell: process.platform === 'win32' }, (err, stdout) =>",
-		"resolve(err && !stdout ? [] : piListedModels(String(stdout)))",
-		"if (!m.length && piCache?.models === models) piCache = null;",
+		"...(levels ? { efforts: levels } : {}),",
+		"out.push({ id, label: model, group: provider, ...(thinking > 1 && cols[thinking] === 'no' ? { efforts: [] } : {}) });",
+		"const LIST_TTL_MS = 5 * 60_000;",
+		"execFile(cmd, args, { timeout: 20_000, maxBuffer: 8 << 20, windowsHide: true, shell: process.platform === 'win32' }, (err, stdout) =>",
+		"if (!m.length && listCache.get(key)?.models === models) listCache.delete(key);",
+		"return listedModels('omp', ['models', '--json'], ompListedModels);",
+		"return listedModels('agy', ['models'], agyListedModels);",
+		"codex: { efforts: ['low', 'medium', 'high', 'xhigh'], model: ['-m', '{model}'], effort: ['-c', 'model_reasoning_effort={effort}'] },",
+		"grok: { efforts: ['low', 'medium', 'high', 'xhigh'], model: ['-m', '{model}'], effort: ['--reasoning-effort', '{effort}'] },",
+		"const EFFORT_ORDER = ['off', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'];",
 	} {
 		if !strings.Contains(src, line) {
 			t.Errorf("agent-models.ts no longer has %q", line)
 		}
 	}
-	if idx := readNodeSource(t, "index.ts"); !strings.Contains(idx, "res.json({ models: await agentModels(String(req.query.agent ?? '') || defaultAgentOf(options)) });") {
+	if idx := readNodeSource(t, "index.ts"); !strings.Contains(idx, "res.json(await agentLaunch(String(req.query.agent ?? '') || defaultAgentOf(options)));") {
 		t.Error("index.ts /api/herdr/models changed")
 	}
 }

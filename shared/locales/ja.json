@@ -6412,6 +6412,33 @@
                 "send": "メッセージを送信中"
             }
         },
+        "launch": {
+            "ready": "新しい {{name}} チャット",
+            "openFailed": "チャットを開けませんでした",
+            "defaultModel": "デフォルトのモデル",
+            "modelTitle": "起動するモデル",
+            "effortTitle": "思考の深さ",
+            "defaultEffort": "デフォルト",
+            "search": "モデルを検索",
+            "noModels": "モデルが見つかりません",
+            "recent": "最近",
+            "other": "その他",
+            "custom": "カスタム",
+            "useTyped": "「{{model}}」を使う",
+            "more": "ほか {{count}} 件 — 検索して探せます",
+            "effort": {
+                "off": "オフ",
+                "none": "なし",
+                "minimal": "最小",
+                "low": "低",
+                "medium": "中",
+                "high": "高",
+                "xhigh": "特高",
+                "max": "最大",
+                "ultra": "ウルトラ",
+                "auto": "自動"
+            }
+        },
         "close": {
             "title": "{{name}} を閉じますか？",
             "tabDescription": "このタブのエージェントは終了します。セッションはコンピュータに残ります。",

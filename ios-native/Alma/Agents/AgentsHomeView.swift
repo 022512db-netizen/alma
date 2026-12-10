@@ -1681,13 +1681,15 @@ struct AgentsHomeView: View {
 
     /// Starts the agent (nil: a plain terminal) in a new tab, in the folder
     /// of the workspace's first tab, then opens it as soon as the Mac
-    /// reports the pane. In a worktree of its own, its page opens at once
-    /// and shows the worktree being made (WorktreeCreatingView).
+    /// reports the pane. A chat agent's page opens at once, ready to type,
+    /// with its model and level to pick; the tab is made (in a worktree of
+    /// its own where the workspace says so) when the first message goes
+    /// (WorktreeCreatingView).
     private func start(_ agent: AgentKind?, in ws: HerdrWorkspace, snapshot: HerdrSnapshot) {
         guard let agents = fleet, starting == nil else { return }
         let cwd = snapshot.tabs(in: ws).first.flatMap { snapshot.panes(in: $0).first?.cwd }
         Haptics.impact(.light)
-        if ws.worktreeOn {
+        if ws.worktreeOn || agent?.hasChat == true {
             let failed = $startError
             Self.openCreating(agent, in: ws, cwd: cwd, agents: agents, app: app) { failed.wrappedValue = $0 }
             return
@@ -1705,19 +1707,28 @@ struct AgentsHomeView: View {
         }
     }
 
-    /// A new tab in a worktree of its own: chat-capable agents open a ready
-    /// chat page immediately and defer creating the worktree until the first
-    /// message is sent; bare terminals start creating right away.
+    /// A new tab whose page opens before the tab is made: chat-capable
+    /// agents open a ready chat page immediately (its model and level to
+    /// pick) and defer making the tab, in a worktree of its own when the
+    /// workspace's switch is on, until the first message is sent; bare
+    /// terminals in a worktree start creating right away.
     static func openCreating(_ agent: AgentKind?, in ws: HerdrWorkspace, cwd: String?, agents: AgentFleet, app: AppModel, failedAway: @escaping (String) -> Void) {
-        let base = agents.snapshot.workspace(ws.id)?.worktree.base ?? ws.worktree.base
+        let current = agents.snapshot.workspace(ws.id) ?? ws
+        let picker = agent.map { kind in
+            AgentLaunchPicker(agent: kind) { await agents.launchOptions(kind, forWorkspace: ws.id) }
+        }
         app.requestedThreadId = WorktreeCreations.shared.begin(
             title: ws.label,
             agentName: agent?.shortName,
-            base: base,
+            base: current.worktree.base,
             lazy: agent?.hasChat == true,
+            worktree: current.worktreeOn,
+            agent: agent,
+            picker: picker,
             make: { worktree, prompt, onStep in
                 if let prompt {
-                    return try await agents.newAgentTabAndPrompt(in: ws, cwd: cwd, agent: agent, worktree: worktree, prompt: prompt, onStep: onStep)
+                    let args = picker?.args ?? []
+                    return try await agents.newAgentTabAndPrompt(in: ws, cwd: cwd, agent: agent, worktree: worktree, prompt: prompt, args: args, onStep: onStep)
                 }
                 guard let pane = try await agents.newAgentTab(in: ws, cwd: cwd, agent: agent, worktree: worktree, onStep: onStep) else { return nil }
                 return (pane, nil)
@@ -1734,7 +1745,7 @@ struct AgentsHomeView: View {
     #if DEBUG
     /// ALMA_DEV_HERDR_NEWTAB: a new tab, as its + opens one.
     static func devStart(_ agent: AgentKind?, in ws: HerdrWorkspace, agents: AgentFleet, app: AppModel) {
-        if ws.worktreeOn {
+        if ws.worktreeOn || agent?.hasChat == true {
             openCreating(agent, in: ws, cwd: nil, agents: agents, app: app) { print("new tab failed: \($0)") }
         } else {
             Task { if let pane = try? await agents.newAgentTab(in: ws, cwd: nil, agent: agent) { app.requestedThreadId = AgentRoute.pane(pane) } }

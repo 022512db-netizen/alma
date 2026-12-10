@@ -378,23 +378,31 @@ fun AgentsHomeView(workspaceID: String? = null) {
         val cwd = snapshot.tabs(ws).firstOrNull()?.let { snapshot.panes(it).firstOrNull()?.cwd }
         Haptics.impact(Haptics.Impact.Light)
         // Chat-capable agents open a ready chat page immediately and defer
-        // making the worktree until the first message is sent; bare terminals
-        // create the worktree immediately (AgentPendingTab.kt).
-        if (snapshot.workspace(ws.id)?.worktreeOn ?: ws.worktreeOn) {
+        // making the tab (and its worktree, when the workspace makes one per
+        // chat) until the first message is sent, so the model and thinking
+        // level it starts on can be picked first; bare terminals in a
+        // worktree workspace create it immediately (AgentPendingTab.kt).
+        val worktreeOn = snapshot.workspace(ws.id)?.worktreeOn ?: ws.worktreeOn
+        val lazy = agent?.hasChat == true
+        if (worktreeOn || lazy) {
             val base = (snapshot.workspace(ws.id) ?: ws).worktree.base
-            val lazy = agent?.hasChat == true
+            val launch = if (lazy && agent != null) AgentLaunchChoice(agent) { model.launchCatalog(ws, agent) } else null
+            launch?.load(app.scope)
             val t = PendingTabs.begin(
                 title = ws.label,
                 base = base,
                 nav = nav,
                 agentName = agent?.shortName,
                 lazy = lazy,
+                worktree = worktreeOn,
+                agent = agent,
+                launch = launch,
                 onFollowUpDraft = { paneID, followUp -> model.saveDraft(followUp, paneID) },
                 uploadData = { data, mime, name -> model.upload(data, mime, name, ws.id) },
                 uploadFile = { file, mime, name -> model.upload(file, mime, name, ws.id) },
             ) { worktree, prompt, onStep ->
                 if (prompt != null) {
-                    model.newAgentTabAndPrompt(ws, cwd, agent, worktree, prompt, onStep)
+                    model.newAgentTabAndPrompt(ws, cwd, agent, worktree, prompt, launch?.args.orEmpty(), onStep)
                 } else {
                     model.newAgentTab(ws, cwd, agent, worktree, onStep)?.let { CreatedTab(it) }
                 }

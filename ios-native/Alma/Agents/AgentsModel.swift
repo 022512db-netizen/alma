@@ -818,7 +818,9 @@ final class AgentsModel {
     /// already succeeded and launching or sending fails, returns the pane id
     /// with `promptError` set (and records `startFailures[paneID]`) so callers
     /// open that tab instead of creating a second worktree.
-    func newAgentTabAndPrompt(in workspace: HerdrWorkspace, cwd: String?, agent: AgentKind?, worktree: Bool, prompt: String, macScope: String? = MacScope.current, onStep: (@MainActor (WorktreeStep) -> Void)? = nil) async throws -> (paneID: String, promptError: String?)? {
+    /// `args` follow the agent's command (AgentLaunch.args: the model and
+    /// level picked on the new chat's page).
+    func newAgentTabAndPrompt(in workspace: HerdrWorkspace, cwd: String?, agent: AgentKind?, worktree: Bool, prompt: String, args: [String] = [], macScope: String? = MacScope.current, onStep: (@MainActor (WorktreeStep) -> Void)? = nil) async throws -> (paneID: String, promptError: String?)? {
         if !worktree { onStep?(WorktreeStep(step: "open", detail: "")) }
         guard let paneID = try await createTab(in: workspace, cwd: cwd, worktree: worktree, onStep: onStep) else { return nil }
         var target = paneID
@@ -827,7 +829,7 @@ final class AgentsModel {
         if let agent {
             onStep?(WorktreeStep(step: "agent", detail: agent.shortName))
             do {
-                if let name = try await startAndWait(agent, in: paneID, fallbackOnTimeout: false) {
+                if let name = try await startAndWait(agent, in: paneID, args: args, fallbackOnTimeout: false) {
                     target = name
                 }
             } catch let e as CancellationError {
@@ -938,12 +940,14 @@ final class AgentsModel {
     /// available shell"), which in a big repo takes seconds, so it's asked
     /// again until the prompt is up; the page opens meanwhile. A herdr or
     /// Mac without it, or a shell that never settles, gets the command typed.
-    private func startAndWait(_ agent: AgentKind, in paneID: String, fallbackOnTimeout: Bool) async throws -> String? {
+    private func startAndWait(_ agent: AgentKind, in paneID: String, args: [String] = [], fallbackOnTimeout: Bool) async throws -> String? {
         let name = "\(agent.rawValue)-\(UUID().uuidString.prefix(8).lowercased())"
+        var params: [String: JSONValue] = ["name": .string(name), "kind": .string(agent.rawValue), "pane_id": .string(paneID)]
+        if !args.isEmpty { params["args"] = .array(args.map(JSONValue.string)) }
         var lastError: AgentError?
         for attempt in 0..<60 {
             do {
-                try await rpc("agent.start", ["name": .string(name), "kind": .string(agent.rawValue), "pane_id": .string(paneID)])
+                try await rpc("agent.start", params)
                 return name
             } catch let e as AgentError where Self.shellNotReady(e) && attempt < 59 {
                 lastError = e
@@ -957,7 +961,7 @@ final class AgentsModel {
         if !fallbackOnTimeout, let lastError, !Self.lacksMethod(lastError) {
             throw lastError
         }
-        try await rpc("pane.send_text", ["pane_id": .string(paneID), "text": .string(agent.rawValue)])
+        try await rpc("pane.send_text", ["pane_id": .string(paneID), "text": .string(Self.typedCommand(agent, args: args))])
         try await rpc("pane.send_keys", ["pane_id": .string(paneID), "keys": ["enter"]])
         if !fallbackOnTimeout, let lastError {
             // Without agent.start we cannot tell when the agent finishes
@@ -1007,6 +1011,31 @@ final class AgentsModel {
             }
         }
     }
+
+    /// The agent's command as typed into its shell when herdr can't start
+    /// it: each argument quoted where the shell would read it otherwise
+    /// (`opus[1m]` is a glob to zsh).
+    nonisolated static func typedCommand(_ agent: AgentKind, args: [String]) -> String {
+        let plain = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_./=:,@+%")
+        let words = args.map { a in
+            !a.isEmpty && !a.hasPrefix("=") && a.unicodeScalars.allSatisfy(plain.contains) ? a : "'" + a.replacingOccurrences(of: "'", with: "'\\''") + "'"
+        }
+        return ([agent.rawValue] + words).joined(separator: " ")
+    }
+
+    /// What a new chat of `agent` can start on (GET /api/herdr/models?agent=),
+    /// kept a few minutes: pi lists hundreds of models. Nil when the
+    /// computer can't say.
+    func launchOptions(_ agent: AgentKind) async -> AgentLaunch? {
+        if let hit = launchCache[agent.rawValue], hit.at.timeIntervalSinceNow > -300 { return hit.launch }
+        guard let r = try? await backend.get("/api/herdr/models?agent=\(agent.rawValue)"), r.isOK,
+              let j = r.json, j["models"]?.array != nil else { return nil }
+        let launch = AgentLaunch(j)
+        launchCache[agent.rawValue] = (Date(), launch)
+        return launch
+    }
+
+    @ObservationIgnored private var launchCache: [String: (at: Date, launch: AgentLaunch)] = [:]
 
     /// herdr's answer to `agent.start` in a pane whose shell isn't at its
     /// prompt yet.

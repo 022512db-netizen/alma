@@ -6462,6 +6462,33 @@
                 "send": "正在发送消息"
             }
         },
+        "launch": {
+            "ready": "新的 {{name}} 对话",
+            "openFailed": "无法打开对话",
+            "defaultModel": "默认模型",
+            "modelTitle": "启动时使用的模型",
+            "effortTitle": "思考强度",
+            "defaultEffort": "默认",
+            "search": "搜索模型",
+            "noModels": "没有找到模型",
+            "recent": "最近",
+            "other": "其他",
+            "custom": "自定义",
+            "useTyped": "使用“{{model}}”",
+            "more": "还有 {{count}} 个，搜索即可找到",
+            "effort": {
+                "off": "关闭",
+                "none": "无",
+                "minimal": "最少",
+                "low": "低",
+                "medium": "中",
+                "high": "高",
+                "xhigh": "超高",
+                "max": "最高",
+                "ultra": "极致",
+                "auto": "自动"
+            }
+        },
         "close": {
             "title": "关闭 {{name}}？",
             "tabDescription": "此标签页里的 Agent 会退出，会话仍保留在电脑上。",

@@ -348,12 +348,17 @@ class AgentFleet(val members: List<Member>) {
         agent: AgentKind?,
         worktree: Boolean,
         prompt: String,
+        args: List<String> = emptyList(),
         onStep: ((WorktreeStep) -> Unit)? = null,
     ): CreatedTab? {
         val m = member(ws.id) ?: return null
-        val out = m.model.newAgentTabAndPrompt(ws.local, cwd, agent, worktree, prompt, onStep) ?: return null
+        val out = m.model.newAgentTabAndPrompt(ws.local, cwd, agent, worktree, prompt, args, onStep) ?: return null
         return CreatedTab(HerdrScope.scoped(out.paneID, m.scope), out.promptError)
     }
+
+    /** What [agent] can be started on, on the workspace's computer. */
+    suspend fun launchCatalog(ws: HerdrWorkspace, agent: AgentKind): AgentLaunchCatalog? =
+        member(ws.id)?.model?.launchCatalog(agent)
 
     /** Saves follow-up text typed while a lazy worktree chat was being created. */
     fun saveDraft(text: String, scopedPaneId: String) {

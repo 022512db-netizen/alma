@@ -353,6 +353,17 @@ enum DevHerdrFixture {
     }
 
     /// The PR each pane's folder is on, one in every state the badge shows.
+    /// The models GET /api/herdr/models lists for Claude Code.
+    static let launchModels: [JSONValue] = [
+        ["id": "default", "label": "Default (recommended)", "description": "Opus for complex work, Sonnet for the rest"],
+        ["id": "opus", "label": "Opus"],
+        ["id": "opus[1m]", "label": "Opus (1M context)"],
+        ["id": "sonnet", "label": "Sonnet"],
+        ["id": "sonnet[1m]", "label": "Sonnet (1M context)"],
+        ["id": "opusplan", "label": "Opus Plan Mode", "description": "Opus while planning, Sonnet while doing"],
+        ["id": "haiku", "label": "Haiku", "efforts": []],
+    ]
+
     static let prs: JSONValue = {
         func pr(_ n: Int, _ title: String, _ branch: String, state: String = "OPEN", checks: JSONValue, draft: Bool = false) -> JSONValue {
             ["number": .number(Double(n)), "url": .string("https://github.com/me/alma/pull/\(n)"), "title": .string(title), "state": .string(state),
@@ -1214,6 +1225,16 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
             var map = (ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_GOAL"] ?? "").isEmpty ? [:] : DevHerdrFixture.ongoing.object ?? [:]
             if let pane { map = map.filter { $0.key == pane } }
             json = ["ongoing": .object(map), "now": .number(Date.now.timeIntervalSince1970 * 1000)]
+        } else if path.hasPrefix("/api/herdr/models") {
+            // A new chat's model and level (AgentLaunchChips), as a current
+            // Mac lists Claude Code's; ALMA_DEV_HERDR_LAUNCH=none: an older
+            // Mac, models only, so no pickers.
+            let old = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_LAUNCH"] == "none"
+            json = old ? ["models": .array(DevHerdrFixture.launchModels)] : [
+                "models": .array(DevHerdrFixture.launchModels),
+                "efforts": ["low", "medium", "high", "xhigh", "max"],
+                "launch": ["model": ["--model", "{model}"], "effort": ["--effort", "{effort}"]],
+            ]
         } else if path.hasPrefix("/api/herdr/recap") {
             let recap = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_RECAP"] ?? ""
             if recap.isEmpty || recap == "none" { return HTTPResponse(status: 404, headers: [:], body: Data()) }

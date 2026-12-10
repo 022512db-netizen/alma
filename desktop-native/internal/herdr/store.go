@@ -11,6 +11,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -1003,23 +1004,32 @@ func (s *Store) NewAgentTabSteps(ctx context.Context, ws Workspace, cwd string, 
 // waits for agent to start, and delivers prompt. When tab.create succeeds and
 // starting or prompting fails, it returns the created pane id alongside the
 // error so callers can open that tab instead of making a second worktree.
-func (s *Store) NewAgentTabPromptSteps(ctx context.Context, ws Workspace, cwd string, agent AgentKind, worktree bool, prompt string, onStep func(WorktreeStep)) (string, error) {
-	emit := func(step, detail string) {
-		if onStep != nil {
-			onStep(WorktreeStep{Step: step, Detail: detail})
-		}
-	}
-	if !worktree {
-		emit("open", "")
+// launch is the arguments a new chat's model and thinking pickers add
+// (AgentLaunch.Args).
+func (s *Store) NewAgentTabPromptSteps(ctx context.Context, ws Workspace, cwd string, agent AgentKind, worktree bool, prompt string, onStep func(WorktreeStep), launch ...string) (string, error) {
+	if !worktree && onStep != nil {
+		onStep(WorktreeStep{Step: "open"})
 	}
 	paneID, err := s.createTabSteps(ctx, ws, cwd, worktree, onStep)
 	if err != nil || paneID == "" {
 		return "", err
 	}
+	return s.StartPromptSteps(ctx, paneID, agent, prompt, onStep, launch...)
+}
+
+// StartPromptSteps is NewAgentTabPromptSteps in a shell pane already open
+// (a new workspace's first): it starts agent there with launch's arguments
+// and delivers prompt, and answers paneID either way.
+func (s *Store) StartPromptSteps(ctx context.Context, paneID string, agent AgentKind, prompt string, onStep func(WorktreeStep), launch ...string) (string, error) {
+	emit := func(step, detail string) {
+		if onStep != nil {
+			onStep(WorktreeStep{Step: step, Detail: detail})
+		}
+	}
 	target := paneID
 	if agent != "" {
 		emit("agent", ChatPane{Agent: string(agent)}.AgentName())
-		name, err := s.startAgentWait(ctx, agent, paneID, false)
+		name, err := s.startAgentWait(ctx, agent, paneID, false, launch...)
 		if err != nil {
 			return paneID, err
 		}
@@ -1079,10 +1089,10 @@ func randHex8() string {
 // startAgentWait asks herdr to start agent once the shell is at its prompt;
 // a herdr without agent.start (or, when fallbackOnTimeout is true, a shell
 // that never settles) gets the command typed.
-func (s *Store) startAgentWait(ctx context.Context, agent AgentKind, paneID string, fallbackOnTimeout bool) (string, error) {
+func (s *Store) startAgentWait(ctx context.Context, agent AgentKind, paneID string, fallbackOnTimeout bool, launch ...string) (string, error) {
 	name := string(agent) + "-" + randHex8()
 	params := map[string]any{"name": name, "kind": string(agent), "pane_id": paneID}
-	args := StartArgs(agent)
+	args := append(StartArgs(agent), launch...)
 	if len(args) > 0 {
 		params["args"] = args
 	}
@@ -1114,7 +1124,7 @@ func (s *Store) startAgentWait(ctx context.Context, agent AgentKind, paneID stri
 	if !fallbackOnTimeout && !LacksMethod(lastErr) {
 		return "", lastErr
 	}
-	if _, err := s.RPC(ctx, "pane.send_text", map[string]any{"pane_id": paneID, "text": strings.Join(append([]string{string(agent)}, args...), " ")}); err != nil {
+	if _, err := s.RPC(ctx, "pane.send_text", map[string]any{"pane_id": paneID, "text": ShellWords(append([]string{string(agent)}, args...))}); err != nil {
 		return "", err
 	}
 	if _, err := s.RPC(ctx, "pane.send_keys", map[string]any{"pane_id": paneID, "keys": []string{"enter"}}); err != nil {
@@ -1127,6 +1137,10 @@ func (s *Store) startAgentWait(ctx context.Context, agent AgentKind, paneID stri
 	}
 	return "", nil
 }
+
+// StartAgent starts agent in the open shell paneID, the way a new tab's
+// is started.
+func (s *Store) StartAgent(agent AgentKind, paneID string) { s.startAgent(agent, paneID) }
 
 func (s *Store) startAgent(agent AgentKind, paneID string) {
 	if _, err := s.startAgentWait(context.Background(), agent, paneID, true); err != nil {
@@ -1202,6 +1216,22 @@ func StartArgs(kind AgentKind) []string {
 	}
 	return nil
 }
+
+// ShellWords is words as a POSIX shell reads them back (core-source.ts
+// shellQuote): a model like opus[1m] would be a glob unquoted.
+func ShellWords(words []string) string {
+	out := make([]string, len(words))
+	for i, w := range words {
+		if shellPlain.MatchString(w) {
+			out[i] = w
+		} else {
+			out[i] = "'" + strings.ReplaceAll(w, "'", `'\''`) + "'"
+		}
+	}
+	return strings.Join(out, " ")
+}
+
+var shellPlain = regexp.MustCompile(`^[\w@%+=:,./-]+$`)
 
 // RenameTab renames a tab.
 func (s *Store) RenameTab(ctx context.Context, t Tab, label string) error {

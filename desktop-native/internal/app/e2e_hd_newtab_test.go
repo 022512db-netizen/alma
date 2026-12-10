@@ -40,6 +40,8 @@ type hdNewTabHost struct {
 	// makes one; wtFail fails the next such ask with it.
 	wtDelay time.Duration
 	wtFail  string
+	// models is GET /api/herdr/models' answer by agent (hds_launch.go).
+	models map[string]any
 }
 
 func (h *hdNewTabHost) snapshot() map[string]any {
@@ -89,6 +91,14 @@ func hdNewTabFake(t *testing.T, h *hdNewTabHost) string {
 			js(w, map[string]any{"online": true})
 		case strings.HasSuffix(r.URL.Path, "/mutes"):
 			js(w, map[string]any{"workspaces": []any{}, "tabs": []any{}})
+		case strings.HasSuffix(r.URL.Path, "/models"):
+			h.mu.Lock()
+			m, ok := h.models[r.URL.Query().Get("agent")]
+			h.mu.Unlock()
+			if !ok {
+				m = map[string]any{"models": []any{}, "efforts": []any{}}
+			}
+			js(w, m)
 		case strings.HasSuffix(r.URL.Path, "/commands"):
 			js(w, map[string]any{"commands": []any{}})
 		case strings.HasSuffix(r.URL.Path, "/worktree-settings"):

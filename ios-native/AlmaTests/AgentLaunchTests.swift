@@ -1,0 +1,262 @@
+import XCTest
+@testable import Alma
+
+/// A new agent chat's model and thinking level (AgentLaunch.swift): GET
+/// /api/herdr/models read whole, the arguments the picks add to
+/// `agent.start`, and what is remembered per agent.
+@MainActor
+final class AgentLaunchTests: XCTestCase {
+    private func json(_ s: String) -> JSONValue { JSONValue.parse(Data(s.utf8))! }
+
+    private var claude: JSONValue {
+        json("""
+        {"models":[{"id":"opus","label":"Opus"},{"id":"opusplan","label":"Opus Plan Mode"},{"id":"opus[1m]","label":"Opus (1M context)"},
+                   {"id":"haiku","label":"Haiku","efforts":[]},{"id":"bad id"},{"id":"opus","label":"again"}],
+         "efforts":["low","medium","high","xhigh","max"],
+         "launch":{"model":["--model","{model}"],"effort":["--effort","{effort}"]}}
+        """)
+    }
+
+    private var codex: JSONValue {
+        json("""
+        {"models":[{"id":"gpt-5.5-codex","label":"GPT-5.5 Codex","description":"Fast","efforts":["low","medium","high","ultra"],"defaultEffort":"medium"}],
+         "efforts":["low","medium","high","xhigh"],
+         "launch":{"model":["-m","{model}"],"effort":["-c","model_reasoning_effort={effort}"]}}
+        """)
+    }
+
+    private func defaults() -> UserDefaults {
+        let name = "AgentLaunchTests-\(UUID().uuidString)"
+        let d = UserDefaults(suiteName: name)!
+        d.removePersistentDomain(forName: name)
+        return d
+    }
+
+    func testReadsModelsLevelsAndTemplates() {
+        let l = AgentLaunch(claude)
+        XCTAssertEqual(l.models.map(\.id), ["opus", "opusplan", "opus[1m]", "haiku"], "a model that isn't one word, and a repeat, are left out")
+        XCTAssertEqual(l.model("opus[1m]")?.name, "Opus (1M context)")
+        XCTAssertEqual(l.efforts, ["low", "medium", "high", "xhigh", "max"])
+        XCTAssertTrue(l.canPick)
+        XCTAssertEqual(l.efforts(for: nil), l.efforts, "the default model takes the agent's levels")
+        XCTAssertEqual(l.efforts(for: "opus"), l.efforts)
+        XCTAssertEqual(l.efforts(for: "haiku"), [], "efforts: [] is a model that doesn't think")
+        XCTAssertEqual(l.efforts(for: "typed-model"), l.efforts)
+
+        let c = AgentLaunch(codex)
+        let m = c.model("gpt-5.5-codex")
+        XCTAssertEqual(m?.description, "Fast")
+        XCTAssertEqual(m?.defaultEffort, "medium")
+        XCTAssertEqual(c.efforts(for: "gpt-5.5-codex"), ["low", "medium", "high", "ultra"], "a model's own levels override the agent's")
+    }
+
+    func testAnOldHostOrAnAgentWithoutFlagsOffersNoPickers() {
+        let old = AgentLaunch(json(#"{"models":[{"id":"opus"},{"id":"sonnet"}]}"#))
+        XCTAssertEqual(old.models.count, 2)
+        XCTAssertFalse(old.canPick)
+        XCTAssertEqual(old.args(model: "opus", effort: "high"), [])
+        XCTAssertEqual(old.efforts(for: nil), [])
+
+        let opencode = AgentLaunch(json(#"{"models":[],"efforts":[]}"#))
+        XCTAssertFalse(opencode.canPick)
+
+        // A template without its placeholder can't carry a pick.
+        let broken = AgentLaunch(json(#"{"models":[],"efforts":["low"],"launch":{"model":["--model"],"effort":["--effort","{effort}"]}}"#))
+        XCTAssertFalse(broken.canPickModel)
+        XCTAssertTrue(broken.canPick)
+        XCTAssertEqual(broken.args(model: "x", effort: "low"), ["--effort", "low"])
+    }
+
+    func testArgsSubstituteAndValidate() {
+        let l = AgentLaunch(claude)
+        XCTAssertEqual(l.args(model: nil, effort: nil), [])
+        XCTAssertEqual(l.args(model: "opus[1m]", effort: "max"), ["--model", "opus[1m]", "--effort", "max"])
+        XCTAssertEqual(l.args(model: "haiku", effort: "high"), ["--model", "haiku"], "a level the model doesn't take is left out")
+        XCTAssertEqual(l.args(model: nil, effort: "ultra"), [], "a level the agent doesn't take is left out")
+        XCTAssertEqual(l.args(model: "two words", effort: nil), [])
+        XCTAssertEqual(l.args(model: "bell\u{7}", effort: nil), [])
+        XCTAssertEqual(l.args(model: "glm-4.6", effort: nil), ["--model", "glm-4.6"], "a typed model goes as is")
+
+        let c = AgentLaunch(codex)
+        XCTAssertEqual(c.args(model: "gpt-5.5-codex", effort: "ultra"), ["-m", "gpt-5.5-codex", "-c", "model_reasoning_effort=ultra"])
+        XCTAssertEqual(c.args(model: nil, effort: "xhigh"), ["-c", "model_reasoning_effort=xhigh"])
+    }
+
+    func testSectionsKeepTheHostsOrderUngroupedFirst() {
+        let l = AgentLaunch(json("""
+        {"models":[{"id":"a/x","group":"anthropic"},{"id":"o/y","group":"openai"},{"id":"plain"},{"id":"a/z","group":"anthropic"}],
+         "efforts":[],"launch":{"model":["--model","{model}"]}}
+        """))
+        let s = l.sections
+        XCTAssertEqual(s.map(\.group), [nil, "anthropic", "openai"])
+        XCTAssertEqual(s[1].models.map(\.id), ["a/x", "a/z"])
+        XCTAssertTrue(AgentLaunch.matches(l.models[0], "ANTHRO"))
+        XCTAssertFalse(AgentLaunch.matches(l.models[1], "anthro"))
+        XCTAssertEqual(AgentLaunch.effortName("someday"), "Someday")
+    }
+
+    func testTheLastPickIsRememberedPerAgentAndOnlyWhatTheHostTakesIsApplied() {
+        let d = defaults()
+        let l = AgentLaunch(claude)
+        AgentLaunchPick(model: "opusplan", effort: "max").save("claude", in: d)
+        XCTAssertEqual(AgentLaunchPick.saved("claude", in: d), AgentLaunchPick(model: "opusplan", effort: "max"))
+        XCTAssertEqual(AgentLaunchPick.saved("codex", in: d), AgentLaunchPick(), "per agent")
+        XCTAssertEqual(AgentLaunchPick.saved("claude", in: d).applied(to: l), AgentLaunchPick(model: "opusplan", effort: "max"))
+
+        // A model the host no longer lists is dropped; a typed one is kept.
+        XCTAssertEqual(AgentLaunchPick(model: "gone", effort: "high").applied(to: l), AgentLaunchPick(model: nil, effort: "high"))
+        XCTAssertEqual(AgentLaunchPick(model: "glm-4.6", effort: "high", custom: true).applied(to: l), AgentLaunchPick(model: "glm-4.6", effort: "high", custom: true))
+        // A level the model doesn't take is dropped.
+        XCTAssertEqual(AgentLaunchPick(model: "haiku", effort: "high").applied(to: l), AgentLaunchPick(model: "haiku", effort: nil))
+        // A host that can't start on a pick keeps nothing.
+        XCTAssertEqual(AgentLaunchPick(model: "opus", effort: "high").applied(to: AgentLaunch(json(#"{"models":[{"id":"opus"}]}"#))), AgentLaunchPick())
+
+        AgentLaunchPick().save("claude", in: d)
+        XCTAssertNil(d.data(forKey: AgentLaunchPick.key("claude")), "the defaults leave nothing behind")
+    }
+
+    func testPickerAppliesTheRememberedPickAndSavesNewOnes() {
+        let d = defaults()
+        AgentLaunchPick(model: "opus", effort: "xhigh").save("claude", in: d)
+        let p = AgentLaunchPicker(agent: .claude, defaults: d, launch: AgentLaunch(claude))
+        XCTAssertTrue(p.shown)
+        XCTAssertEqual(p.modelName, "Opus")
+        XCTAssertEqual(p.args, ["--model", "opus", "--effort", "xhigh"])
+
+        p.choose(model: "haiku")
+        XCTAssertEqual(p.pick, AgentLaunchPick(model: "haiku", effort: nil), "haiku takes no level")
+        XCTAssertTrue(p.efforts.isEmpty)
+        XCTAssertEqual(p.args, ["--model", "haiku"])
+
+        p.choose(model: nil)
+        p.choose(effort: "low")
+        p.choose(effort: "ultra")
+        XCTAssertEqual(p.pick.effort, nil, "a level the model doesn't take can't be picked")
+        p.choose(effort: "high")
+        XCTAssertEqual(p.args, ["--effort", "high"])
+
+        p.choose(model: "my-proxy-model", custom: true)
+        XCTAssertEqual(AgentLaunchPick.saved("claude", in: d), AgentLaunchPick(model: "my-proxy-model", effort: "high", custom: true))
+        let again = AgentLaunchPicker(agent: .claude, defaults: d, launch: AgentLaunch(claude))
+        XCTAssertEqual(again.modelName, "my-proxy-model")
+        XCTAssertEqual(again.args, ["--model", "my-proxy-model", "--effort", "high"])
+    }
+
+    func testPickerLoadsOnceAndShowsNothingWithoutLaunch() async {
+        var asked = 0
+        let p = AgentLaunchPicker(agent: .grok, defaults: defaults()) {
+            asked += 1
+            return AgentLaunch(self.json(#"{"models":[{"id":"grok-4"}]}"#))
+        }
+        XCTAssertFalse(p.shown)
+        p.start()
+        p.start()
+        for _ in 0..<200 where p.launch == nil { try? await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertEqual(asked, 1)
+        XCTAssertNotNil(p.launch)
+        XCTAssertFalse(p.shown, "an old host: no launch, no pickers")
+        XCTAssertEqual(p.args, [])
+    }
+
+    func testTypedCommandQuotesWhatTheShellWouldRead() {
+        XCTAssertEqual(AgentsModel.typedCommand(.claude, args: []), "claude")
+        XCTAssertEqual(AgentsModel.typedCommand(.claude, args: ["--model", "opus[1m]", "--effort", "max"]), "claude --model 'opus[1m]' --effort max")
+        XCTAssertEqual(AgentsModel.typedCommand(.codex, args: ["-c", "model_reasoning_effort=high"]), "codex -c model_reasoning_effort=high")
+        XCTAssertEqual(AgentsModel.typedCommand(.pi, args: ["--model", "it's"]), "pi --model 'it'\\''s'")
+    }
+
+    private final class ModelsBackend: Backend, @unchecked Sendable {
+        var answer: String
+        var gets = 0
+        var rpcs: [JSONValue] = []
+        init(_ answer: String) { self.answer = answer }
+        var displayName: String { "fake" }
+        var isEncrypted: Bool { false }
+        func request(_ method: String, _ path: String, headers: [String: String], body: Data?) async throws -> HTTPResponse {
+            if path.hasPrefix("/api/herdr/models") {
+                gets += 1
+                XCTAssertEqual(path, "/api/herdr/models?agent=codex")
+                return HTTPResponse(status: 200, headers: [:], body: Data(answer.utf8))
+            }
+            if path == "/api/herdr/rpc" {
+                let json = body.flatMap(JSONValue.parse) ?? .null
+                rpcs.append(json)
+                switch json["method"]?.string {
+                case "tab.create":
+                    return HTTPResponse(status: 200, headers: [:], body: JSONValue.object(["result": .object(["tab": .object(["tab_id": .string("t9")]), "root_pane": .object(["pane_id": .string("p9")])])]).encoded())
+                default:
+                    return HTTPResponse(status: 200, headers: [:], body: JSONValue.object(["result": .object([:])]).encoded())
+                }
+            }
+            return HTTPResponse(status: 404, headers: [:], body: Data())
+        }
+        func stream(_ method: String, _ path: String, headers: [String: String], body: Data?) async throws -> (RelayResponseHead, AsyncThrowingStream<Data, Error>) {
+            throw RelayError.notConnected
+        }
+        func socket(path: String) async throws -> any BackendSocket { throw RelayError.notConnected }
+        func shutdown() async {}
+    }
+
+    func testTheComputerIsAskedOnceAndThePicksReachAgentStart() async throws {
+        AgentsModel.startRetry = .milliseconds(5)
+        AgentsModel.promptRetry = .milliseconds(5)
+        AgentsModel.promptSettle = .milliseconds(200)
+        defer {
+            AgentsModel.startRetry = .milliseconds(500)
+            AgentsModel.promptSettle = .seconds(30)
+            AgentsModel.promptRetry = .milliseconds(500)
+        }
+        let mac = ModelsBackend(#"{"models":[{"id":"gpt-5.5-codex"}],"efforts":["low","high"],"launch":{"model":["-m","{model}"],"effort":["-c","model_reasoning_effort={effort}"]}}"#)
+        let model = AgentsModel(backend: mac)
+        let launch = await model.launchOptions(.codex)
+        _ = await model.launchOptions(.codex)
+        XCTAssertEqual(mac.gets, 1, "kept a few minutes")
+        let args = try XCTUnwrap(launch).args(model: "gpt-5.5-codex", effort: "high")
+
+        model.apply(.object(["type": .string("snapshot"), "snapshot": .object([
+            "workspaces": .array([.object(["workspace_id": .string("w1"), "label": .string("app"), "tab_count": .number(1)])]),
+            "tabs": .array([.object(["tab_id": .string("t9"), "workspace_id": .string("w1"), "label": .string("9")])]),
+            "panes": .array([.object(["pane_id": .string("p9"), "workspace_id": .string("w1"), "tab_id": .string("t9")])]),
+        ])]))
+        let ws = try XCTUnwrap(model.snapshot.workspace("w1"))
+        let scope = "launch-test-\(UUID().uuidString)"
+        _ = try await model.newAgentTabAndPrompt(in: ws, cwd: nil, agent: .codex, worktree: false, prompt: "Hi", args: args, macScope: scope)
+        let start = try XCTUnwrap(mac.rpcs.last { $0["method"]?.string == "agent.start" }?["params"])
+        XCTAssertEqual(start["kind"]?.string, "codex")
+        XCTAssertEqual(start["args"]?.array?.compactMap(\.string), ["-m", "gpt-5.5-codex", "-c", "model_reasoning_effort=high"])
+
+        // No picks: no args key at all, as before.
+        _ = try await model.newAgentTabAndPrompt(in: ws, cwd: nil, agent: .codex, worktree: false, prompt: "Hi", macScope: scope)
+        let plain = try XCTUnwrap(mac.rpcs.last { $0["method"]?.string == "agent.start" }?["params"])
+        XCTAssertNil(plain["args"])
+        AgentComposerDrafts.saveText("p9", "", mac: scope)
+    }
+
+    func testANewChatOutsideAWorktreeWaitsForItsFirstMessageToo() async {
+        let s = WorktreeCreations()
+        var asked: [(Bool, String?)] = []
+        var answers: [Result<(paneID: String, promptError: String?), AgentError>] = [.failure(AgentError(message: "no")), .success(("p1", nil))]
+        let picker = AgentLaunchPicker(agent: .claude, defaults: defaults(), launch: AgentLaunch(claude))
+        let route = s.begin(title: "app", agentName: "Claude", base: "", lazy: true, worktree: false, agent: .claude, picker: picker,
+                            make: { wt, prompt, _ in
+                                asked.append((wt, prompt))
+                                return try answers.removeFirst().get()
+                            },
+                            open: { _, _ in },
+                            failedAway: { _ in })
+        let c = try! XCTUnwrap(s.items[String(route.dropFirst(AgentRoute.creatingPrefix.count))])
+        XCTAssertFalse(c.inWorktree)
+        XCTAssertFalse(c.worktree)
+        XCTAssertTrue(c.picker === picker)
+        XCTAssertTrue(asked.isEmpty)
+        await s.submit(c, text: "Hello")?.value
+        XCTAssertEqual(c.error, "no")
+        await s.run(c, worktree: c.inWorktree)?.value
+        XCTAssertEqual(asked.map(\.0), [false, false])
+        XCTAssertEqual(asked.map(\.1), ["Hello", "Hello"])
+
+        // A terminal (not lazy) has no picker, whatever it was handed.
+        let t = s.begin(title: "app", base: "", lazy: false, picker: picker, make: { _, _, _ in ("p2", nil) }, open: { _, _ in }, failedAway: { _ in })
+        XCTAssertNil(s.items[String(t.dropFirst(AgentRoute.creatingPrefix.count))]?.picker)
+    }
+}

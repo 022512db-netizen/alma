@@ -42,7 +42,7 @@ import { GitRepoCache, HerdrWorktreeSettings, makeWorktree, normalizeBase, Workt
 import { macDisplayName } from '../mobile-identity';
 import { sysInfo } from '../legion/sysinfo';
 import { listAgentCommands, listCodexSkills, wslCommandRoots } from './commands';
-import { agentModels } from './agent-models';
+import { agentLaunch } from './agent-models';
 import { HERDR_AGENT_KINDS, forgetInstalledAgents, installedAgentKinds, installedAgentKindsInWsl, wslDistroOfWorkspace } from './installed-agents';
 import { HerdrHub, type HerdrHubMessage, type HerdrStatusChange } from './hub';
 import { HerdrLiveActivity, type HerdrActivityPush } from './live-activity';
@@ -4559,9 +4559,11 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
     });
 
     // The models an agent can start on here (agent-models.ts), for a board's
-    // Model list; empty when the agent has none (Discord: Lifesign).
+    // Model list (empty when the agent has none, Discord: Lifesign) and a new
+    // chat's model and thinking pickers: the levels it takes and the
+    // arguments that start it on them.
     app.get('/api/herdr/models', async (req: Request, res: Response) => {
-        res.json({ models: await agentModels(String(req.query.agent ?? '') || defaultAgentOf(options)) });
+        res.json(await agentLaunch(String(req.query.agent ?? '') || defaultAgentOf(options)));
     });
 
     // The agent's own slash commands and skills on this computer, for the

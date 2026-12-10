@@ -371,10 +371,15 @@ struct AgentFleet {
 
     /// Starts an agent in a new tab of the workspace (optionally in a worktree),
     /// waits for it to launch, and delivers its first prompt.
-    func newAgentTabAndPrompt(in ws: HerdrWorkspace, cwd: String?, agent: AgentKind?, worktree: Bool, prompt: String, onStep: (@MainActor (WorktreeStep) -> Void)? = nil) async throws -> (paneID: String, promptError: String?)? {
+    func newAgentTabAndPrompt(in ws: HerdrWorkspace, cwd: String?, agent: AgentKind?, worktree: Bool, prompt: String, args: [String] = [], onStep: (@MainActor (WorktreeStep) -> Void)? = nil) async throws -> (paneID: String, promptError: String?)? {
         guard let m = member(for: ws.id) else { return nil }
-        guard let out = try await m.model.newAgentTabAndPrompt(in: ws.local, cwd: cwd, agent: agent, worktree: worktree, prompt: prompt, macScope: m.scope ?? MacScope.current, onStep: onStep) else { return nil }
+        guard let out = try await m.model.newAgentTabAndPrompt(in: ws.local, cwd: cwd, agent: agent, worktree: worktree, prompt: prompt, args: args, macScope: m.scope ?? MacScope.current, onStep: onStep) else { return nil }
         return (HerdrScope.scoped(out.paneID, m.scope), out.promptError)
+    }
+
+    /// What a new chat of `agent` in the workspace can start on, as its computer says.
+    func launchOptions(_ agent: AgentKind, forWorkspace workspaceID: String) async -> AgentLaunch? {
+        await member(for: workspaceID)?.model.launchOptions(agent)
     }
 
     /// Saves draft text for a scoped pane (used to carry follow-up text typed while its worktree was being created).

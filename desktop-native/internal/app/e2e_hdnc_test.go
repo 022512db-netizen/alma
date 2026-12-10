@@ -8,6 +8,7 @@ package app
 // default.
 
 import (
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -20,7 +21,15 @@ import (
 
 func TestE2EHdncPicker(t *testing.T) {
 	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "ui-prefs.json"))
-	h := &hdNewTabHost{delay: 100 * time.Millisecond}
+	h := &hdNewTabHost{delay: 100 * time.Millisecond, models: map[string]any{"codex": map[string]any{
+		"models": []any{
+			map[string]any{"id": "gpt-6.2-sol", "label": "GPT-6.2-Sol", "description": "Fast, go-to model for everyday work.", "efforts": []any{"low", "medium", "high", "xhigh", "ultra"}, "defaultEffort": "medium"},
+			map[string]any{"id": "gpt-6.2-sol-mini", "label": "GPT-6.2-Sol mini", "description": "Smaller and cheaper.", "efforts": []any{"low", "medium", "high"}, "defaultEffort": "medium"},
+			map[string]any{"id": "gpt-6-luna", "label": "GPT-6-Luna", "description": "Deep reasoning for hard problems.", "efforts": []any{"medium", "high", "xhigh"}, "defaultEffort": "high"},
+		},
+		"efforts": []any{"low", "medium", "high", "xhigh"},
+		"launch":  map[string]any{"model": []any{"-m", "{model}"}, "effort": []any{"-c", "model_reasoning_effort={effort}"}},
+	}}}
 	fake := hdNewTabFake(t, h)
 	p := &pump{ch: make(chan func(), 4096)}
 	a := New()
@@ -101,12 +110,62 @@ func TestE2EHdncPicker(t *testing.T) {
 	e.idle(50 * time.Millisecond)
 	shot(t, tt, "hdnc-codex")
 	tt.Key(0, ui.KeyEnter)
-	e.wait(t, "codex started in p9", func() bool {
+	// Codex's new chat waits for its first message, with the model and
+	// level to start on in the composer (hds_launch.go).
+	e.wait(t, "codex's new chat page with its pickers", func() bool {
+		return tt.HasText("New Codex chat") && tt.HasText("Default model")
+	})
+	h.mu.Lock()
+	for _, m := range h.method {
+		if m == "tab.create" || m == "agent.start" {
+			t.Errorf("%s before the first message", m)
+		}
+	}
+	h.mu.Unlock()
+	e.idle(300 * time.Millisecond)
+	shot(t, tt, "hdnc-launch")
+	if err := tt.Click("Default model"); err != nil {
+		t.Fatal(err)
+	}
+	e.idle(300 * time.Millisecond)
+	if !tt.HasText("GPT-6-Luna") || !tt.HasText("Deep reasoning for hard problems.") {
+		t.Fatalf("no model list; texts: %s", strings.Join(tt.Texts(), " | "))
+	}
+	shot(t, tt, "hdnc-launch-models")
+	tt.Type("luna")
+	e.idle(200 * time.Millisecond)
+	if tt.HasText("GPT-6.2-Sol mini") {
+		t.Errorf("the search kept GPT-6.2-Sol mini")
+	}
+	shot(t, tt, "hdnc-launch-search")
+	tt.Key(0, ui.KeyEnter)
+	e.idle(300 * time.Millisecond)
+	if cr := a.hds.creating; cr == nil || cr.launch == nil || cr.launch.model != "gpt-6-luna" {
+		t.Fatalf("↵ picked %+v", cr)
+	}
+	// Luna starts on high by itself; its levels are its own.
+	if err := tt.Click("Default"); err != nil {
+		t.Fatalf("%v; texts: %s", err, strings.Join(tt.Texts(), " | "))
+	}
+	e.idle(300 * time.Millisecond)
+	if !tt.HasText("Extra high") || tt.HasText("Low") {
+		t.Errorf("Luna's levels: %s", strings.Join(tt.Texts(), " | "))
+	}
+	shot(t, tt, "hdnc-launch-efforts")
+	if err := tt.Click("Extra high"); err != nil {
+		t.Fatal(err)
+	}
+	e.idle(300 * time.Millisecond)
+	shot(t, tt, "hdnc-launch-picked")
+	tt.Type("Look at the failing test")
+	tt.Key(0, ui.KeyEnter)
+	e.wait(t, "codex started in p9 on Luna at xhigh", func() bool {
 		h.mu.Lock()
 		defer h.mu.Unlock()
 		for i, m := range h.method {
 			if m == "agent.start" && h.params[i]["kind"] == "codex" && h.params[i]["pane_id"] == "p9" {
-				return true
+				args, _ := h.params[i]["args"].([]any)
+				return strings.Contains(fmt.Sprint(args), "-m gpt-6-luna -c model_reasoning_effort=xhigh")
 			}
 		}
 		return false
@@ -136,6 +195,12 @@ func TestE2EHdncPicker(t *testing.T) {
 	n := len(h.method)
 	h.mu.Unlock()
 	tt.Key(0, ui.Key3) // pi
+	e.wait(t, "pi's new chat page", func() bool { return tt.HasText("New pi chat") })
+	if tt.HasText("Default model") {
+		t.Errorf("pickers for an agent the host says nothing of")
+	}
+	tt.Type("hi")
+	tt.Key(0, ui.KeyEnter)
 	e.wait(t, "pi started", func() bool {
 		h.mu.Lock()
 		defer h.mu.Unlock()

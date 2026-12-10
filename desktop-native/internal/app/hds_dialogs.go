@@ -282,8 +282,16 @@ func (a *App) hdsNewWorkspaceDialog(c *ui.Context, p *theme.Palette, sel hdsSel)
 		s.newWsBusy, s.newWsErr = true, ""
 		label, folder, agent := strings.TrimSpace(s.newWsName), strings.TrimSpace(s.newWsFolder), s.newWsAgent
 		dirs := hdsDirsWithTyped(s.newWsDirs, s.newWsDirIn)
+		// A chat agent waits on its new chat page, where the model and
+		// thinking level are picked; the first send starts it in the
+		// workspace's first shell (hds_launch.go).
+		chat := herdr.AgentHasChat(string(agent))
+		start := agent
+		if chat {
+			start = ""
+		}
 		go func() {
-			pane, err := st.NewWorkspace(a.ctx, label, folder, agent, dirs)
+			pane, err := st.NewWorkspace(a.ctx, label, folder, start, dirs)
 			a.update(func() {
 				s.newWsBusy = false
 				if err != nil {
@@ -291,9 +299,29 @@ func (a *App) hdsNewWorkspaceDialog(c *ui.Context, p *theme.Palette, sel hdsSel)
 					return
 				}
 				s.newWs = false
-				if agent != "" && pane != "" {
-					a.hdsOpenNewPane(host, pane)
+				if agent == "" || pane == "" {
+					return
 				}
+				snap := st.State().Snapshot
+				var ws *herdr.Workspace
+				cwd := folder
+				if p := snap.FindPane(pane); p != nil {
+					ws = snap.FindWorkspace(p.WorkspaceID)
+					if p.Cwd != "" {
+						cwd = p.Cwd
+					}
+				}
+				if !chat || ws == nil {
+					if chat {
+						go st.StartAgent(agent, pane)
+					}
+					a.hdsOpenNewPane(host, pane)
+					return
+				}
+				cr := &hdsCreating{id: hdsCreatingID(), host: host, store: st, ws: *ws, agent: agent, cwd: cwd, lazy: true, pane: pane}
+				cr.draft = &hdcDraft{caret: -1, hov: -1, focus: true}
+				a.hds.creating = cr
+				a.navigate(herdr.PaneRoute(host, cr.id))
 			})
 		}()
 	}

@@ -877,20 +877,22 @@ func (a *App) hdsNewTab(sel hdsSel, ws herdr.Workspace, agent herdr.AgentKind) {
 		ws = *w
 	}
 	st, host := sel.Store, sel.Host.ID
-	if hdsWorktreeOn(ws) {
-		// Chat-capable agents open a ready-to-type chat page right away and
-		// defer making the worktree until the first message is sent; bare
-		// terminals have no composer, so they create the worktree immediately.
+	if wt := hdsWorktreeOn(ws); wt || herdr.AgentHasChat(string(agent)) {
+		// Chat-capable agents open a ready-to-type chat page right away,
+		// where the model and thinking level to start on are picked
+		// (hds_launch.go), and defer opening the tab (and making the
+		// worktree) until the first message is sent; bare terminals have no
+		// composer, so they create the worktree immediately.
 		s.starting = false
 		lazy := herdr.AgentHasChat(string(agent))
-		cr := &hdsCreating{id: hdsCreatingID(), host: host, store: st, ws: ws, agent: agent, cwd: cwd, worktree: true, lazy: lazy}
+		cr := &hdsCreating{id: hdsCreatingID(), host: host, store: st, ws: ws, agent: agent, cwd: cwd, worktree: wt, lazy: lazy}
 		if lazy {
 			cr.draft = &hdcDraft{caret: -1, hov: -1, focus: true}
 		}
 		s.creating = cr
 		a.navigate(herdr.PaneRoute(host, cr.id))
 		if !lazy {
-			a.hdsCreate(cr, true)
+			a.hdsCreate(cr, wt)
 		}
 		return
 	}

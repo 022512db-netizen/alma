@@ -1,7 +1,9 @@
-// A new worktree tab before its real herdr pane takes over. Chat-capable
-// agents open lazily (lazy = true) with an immediately usable chat page and
-// wait to create the worktree, start the agent, and send the prompt until
-// the first message is sent; bare terminals create the worktree immediately.
+// A new tab before its real herdr pane takes over. Chat-capable agents open
+// lazily (lazy = true) with an immediately usable chat page and wait to
+// create the tab (in a worktree when the workspace makes one per chat),
+// start the agent, and send the prompt until the first message is sent;
+// meanwhile the page offers the model and thinking level the agent starts
+// on (AgentLaunchPicker.kt). Bare terminals create the worktree immediately.
 // Desktop: hds_worktree.go (hdsCreating); iOS: WorktreeCreatingView.swift.
 
 package me.yetone.alma.agents
@@ -116,6 +118,13 @@ internal class PendingTab(
     val base: String,
     /** True for chat-capable agents: wait for the first message before creating. */
     val lazy: Boolean,
+    /** Whether the tab is asked for in a worktree of its own (the
+     *  workspace's choice); a lazy chat in a plain workspace says false. */
+    val wantsWorktree: Boolean = true,
+    /** The agent, when known. */
+    val agent: AgentKind? = null,
+    /** The model and thinking level the agent starts on, on a lazy page. */
+    val launch: AgentLaunchChoice? = null,
     /** The stack the page was pushed on. */
     val launchedFrom: NavPath?,
     private val create: suspend (worktree: Boolean, prompt: String?, onStep: (WorktreeStep) -> Unit) -> CreatedTab?,
@@ -203,12 +212,12 @@ internal class PendingTab(
         draft = ""
         attachments.clear()
         uploadError = null
-        run(scope, worktree = true)
+        run(scope, worktree = wantsWorktree)
         return true
     }
 
     /** Asks for the tab: [worktree] false opens it without one. */
-    fun run(scope: CoroutineScope, worktree: Boolean = true) {
+    fun run(scope: CoroutineScope, worktree: Boolean = wantsWorktree) {
         if (busy || pane != null) return
         val cur = ++attempt
         this.worktree = worktree
@@ -261,6 +270,9 @@ internal object PendingTabs {
         nav: NavPath?,
         agentName: String? = null,
         lazy: Boolean = false,
+        worktree: Boolean = true,
+        agent: AgentKind? = null,
+        launch: AgentLaunchChoice? = null,
         onFollowUpDraft: (paneID: String, draft: String) -> Unit = { _, _ -> },
         uploadData: (suspend (data: ByteArray, mimeType: String, name: String?) -> String)? = null,
         uploadFile: (suspend (file: java.io.File, mimeType: String, name: String) -> String)? = null,
@@ -272,6 +284,9 @@ internal object PendingTabs {
             agentName = agentName,
             base = base.trim(),
             lazy = lazy,
+            wantsWorktree = worktree,
+            agent = agent,
+            launch = launch,
             launchedFrom = nav,
             create = create,
             onFollowUpDraft = onFollowUpDraft,
@@ -390,10 +405,15 @@ fun AgentPendingTabView(route: String) {
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            Sym("arrow.triangle.branch", IosFont.caption2, Theme.Text.secondary)
-                            val branch = t.base.ifEmpty { "worktree" }
-                            val sub = if (!t.agentName.isNullOrEmpty()) "${t.agentName} · $branch" else branch
-                            T(sub, IosFont.caption, Theme.Text.secondary, maxLines = 1)
+                            if (t.wantsWorktree) {
+                                Sym("arrow.triangle.branch", IosFont.caption2, Theme.Text.secondary)
+                                val branch = t.base.ifEmpty { "worktree" }
+                                val sub = if (!t.agentName.isNullOrEmpty()) "${t.agentName} · $branch" else branch
+                                T(sub, IosFont.caption, Theme.Text.secondary, maxLines = 1)
+                            } else {
+                                AgentGlyph(t.agent?.raw, Theme.Text.secondary, 11.dp)
+                                T(t.agent?.title ?: t.agentName ?: "", IosFont.caption, Theme.Text.secondary, maxLines = 1)
+                            }
                         }
                     }
                 } else {
@@ -468,16 +488,23 @@ private fun LazyPendingTabBody(t: PendingTab, scope: CoroutineScope) {
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Sym("arrow.triangle.branch", IosFont.title3, Theme.Text.secondary.copy(alpha = 0.7f))
-                    Spacer(Modifier.height(8.dp))
-                    T("New worktree chat", IosFont.headline, Theme.Text.primary, align = TextAlign.Center)
-                    Spacer(Modifier.height(6.dp))
-                    val detail = if (t.base.isEmpty()) {
-                        "A fresh worktree from the default branch will be created when you send your first message."
+                    if (t.wantsWorktree) {
+                        Sym("arrow.triangle.branch", IosFont.title3, Theme.Text.secondary.copy(alpha = 0.7f))
+                        Spacer(Modifier.height(8.dp))
+                        T("New worktree chat", IosFont.headline, Theme.Text.primary, align = TextAlign.Center)
+                        Spacer(Modifier.height(6.dp))
+                        val detail = if (t.base.isEmpty()) {
+                            "A fresh worktree from the default branch will be created when you send your first message."
+                        } else {
+                            "A fresh worktree from ${t.base} will be created when you send your first message."
+                        }
+                        T(detail, IosFont.subheadline, Theme.Text.secondary, Modifier.widthIn(max = 320.dp), align = TextAlign.Center)
                     } else {
-                        "A fresh worktree from ${t.base} will be created when you send your first message."
+                        // A plain new chat: the agent's mark and name, nothing to explain.
+                        AgentGlyph(t.agent?.raw, Theme.Text.secondary.copy(alpha = 0.7f), 26.dp)
+                        Spacer(Modifier.height(10.dp))
+                        T(t.agent?.title ?: t.agentName ?: "", IosFont.headline, Theme.Text.primary, align = TextAlign.Center)
                     }
-                    T(detail, IosFont.subheadline, Theme.Text.secondary, Modifier.widthIn(max = 320.dp), align = TextAlign.Center)
                 }
             } else {
                 val scroll = rememberScrollState()
@@ -574,14 +601,18 @@ private fun InlineWorktreeCard(t: PendingTab, scope: CoroutineScope, modifier: M
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Box(Modifier.width(16.dp), contentAlignment = Alignment.Center) {
-                Sym(
-                    if (failed) "exclamationmark.triangle" else "arrow.triangle.branch",
-                    IosFont.subheadline.medium,
-                    if (failed) Theme.Text.destructive else Theme.Text.secondary,
-                )
+                if (failed || t.wantsWorktree) {
+                    Sym(
+                        if (failed) "exclamationmark.triangle" else "arrow.triangle.branch",
+                        IosFont.subheadline.medium,
+                        if (failed) Theme.Text.destructive else Theme.Text.secondary,
+                    )
+                } else {
+                    AgentGlyph(t.agent?.raw, Theme.Text.secondary, 13.dp)
+                }
             }
             T(
-                if (failed) "Couldn't create the worktree" else cardTitle(t),
+                if (failed) (if (t.worktree) "Couldn't create the worktree" else "Couldn't open the chat") else cardTitle(t),
                 IosFont.subheadline.medium,
                 Theme.Text.primary,
                 Modifier.weight(1f),
@@ -622,10 +653,10 @@ private fun InlineWorktreeCard(t: PendingTab, scope: CoroutineScope, modifier: M
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 itemVerticalAlignment = Alignment.CenterVertically,
             ) {
-                ProminentButton(height = 36.dp, radius = 18.dp, padding = 16.dp, enabled = !t.busy, onClick = { t.run(scope, worktree = true) }) {
+                ProminentButton(height = 36.dp, radius = 18.dp, padding = 16.dp, enabled = !t.busy, onClick = { t.run(scope, worktree = t.wantsWorktree) }) {
                     T("Try again", IosFont.footnote.medium, LocalContentColor.current)
                 }
-                UnavailableActionButton("Open without worktree") { if (!t.busy) t.run(scope, worktree = false) }
+                if (t.wantsWorktree) UnavailableActionButton("Open without worktree") { if (!t.busy) t.run(scope, worktree = false) }
             }
         }
     }
@@ -746,6 +777,10 @@ private fun LazyComposerBar(t: PendingTab, scope: CoroutineScope, focusRequest: 
         }
     }
     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        t.launch?.let { launch ->
+            // Until the first message goes: the agent isn't started yet.
+            AgentLaunchChips(launch, visible = t.pendingPrompt == null, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp))
+        }
         t.uploadError?.let { err ->
             T(err, IosFont.caption, Theme.Text.destructive, Modifier.fillMaxWidth().padding(horizontal = 16.dp))
         }

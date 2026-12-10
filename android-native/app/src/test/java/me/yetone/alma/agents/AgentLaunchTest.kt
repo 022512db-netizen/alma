@@ -1,0 +1,299 @@
+package me.yetone.alma.agents
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import me.yetone.alma.networking.Backend
+import me.yetone.alma.networking.BackendSocket
+import me.yetone.alma.networking.HttpResponse
+import me.yetone.alma.relay.RelayError
+import me.yetone.alma.relay.RelayResponseHead
+import me.yetone.alma.relay.TunnelBody
+import me.yetone.alma.support.JsonValue
+import me.yetone.alma.support.KeyValue
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+/** The model and thinking level a new agent chat starts on: what
+ *  GET /api/herdr/models?agent= says, the flags a pick becomes, what's
+ *  remembered, and agent.start carrying them. */
+class AgentLaunchTest {
+    private class Memory : KeyValue {
+        val map = HashMap<String, String>()
+        override fun get(key: String) = map[key]
+        override fun set(key: String, value: String?) { if (value == null) map.remove(key) else map[key] = value }
+        override fun contains(key: String) = key in map
+    }
+
+    private lateinit var memory: Memory
+
+    @Before fun setUp() {
+        memory = Memory()
+        AgentLaunchPrefs.store = memory
+    }
+
+    @After fun tearDown() {
+        PendingTabs.clear()
+        AgentsModel.startRetryMs = 500L
+        AgentsModel.promptSettleMs = 30_000L
+        AgentsModel.promptRetryMs = 500L
+    }
+
+    private fun catalog(text: String) = AgentLaunchCatalog.decode(JsonValue.parse(text))!!
+
+    private val claude = """{
+        "models":[
+          {"id":"opus","label":"Opus","description":"Most capable"},
+          {"id":"sonnet","label":"Sonnet"},
+          {"id":"haiku","label":"Haiku","efforts":["low","high"],"defaultEffort":"low"},
+          {"id":"instant","label":"Instant","efforts":[]}
+        ],
+        "efforts":["low","medium","high","xhigh","max"],
+        "launch":{"model":["--model","{model}"],"effort":["--effort","{effort}"]}
+    }"""
+
+    private val codex = """{
+        "models":[{"id":"gpt-5.1-codex","group":"openai"}],
+        "efforts":["low","medium","high","xhigh"],
+        "launch":{"model":["-m","{model}"],"effort":["-c","model_reasoning_effort={effort}"]}
+    }"""
+
+    @Test fun decodesAFullAnswer() {
+        val c = catalog(claude)
+        assertEquals(listOf("opus", "sonnet", "haiku", "instant"), c.models.map { it.id })
+        assertEquals("Opus", c.models[0].title)
+        assertEquals("Most capable", c.models[0].description)
+        assertEquals(listOf("low", "high"), c.models[2].efforts)
+        assertEquals("low", c.models[2].defaultEffort)
+        assertEquals(listOf("--model", "{model}"), c.modelArgs)
+        assertEquals(listOf("--effort", "{effort}"), c.effortArgs)
+        assertTrue(c.canPickModel)
+        assertTrue(c.canPickEffort(null))
+        // A model with no label is shown by its id.
+        assertEquals("gpt-5.1-codex", catalog(codex).models[0].title)
+        assertEquals("openai", catalog(codex).models[0].group)
+    }
+
+    @Test fun anOldComputersAnswerStillDecodesWithNoPickers() {
+        val c = catalog("""{"models":[{"id":"opus","label":"Opus"},{"id":"sonnet"}]}""")
+        assertEquals(2, c.models.size)
+        assertNull(c.modelArgs)
+        assertNull(c.effortArgs)
+        assertFalse(c.canPickModel)
+        assertFalse(c.canPickEffort(null))
+        assertEquals(emptyList<String>(), c.args(AgentLaunchPick("opus", "high")))
+        // Not an object at all: nothing.
+        assertNull(AgentLaunchCatalog.decode(JsonValue.parse("[1,2]")))
+        assertNull(AgentLaunchCatalog.decode(null))
+    }
+
+    @Test fun anAgentThatCantBeStartedOnAModelHasNoLaunch() {
+        val c = catalog("""{"models":[],"efforts":[]}""")
+        assertFalse(c.canPickModel)
+        assertFalse(c.canPickEffort(null))
+        // A template without its slot is no template.
+        val broken = catalog("""{"models":[{"id":"a"}],"efforts":["low"],"launch":{"model":["--model"],"effort":["--effort","{effort}"]}}""")
+        assertNull(broken.modelArgs)
+        assertEquals(listOf("--effort", "{effort}"), broken.effortArgs)
+    }
+
+    @Test fun aModelsOwnLevelsOverrideTheAgents() {
+        val c = catalog(claude)
+        assertEquals(listOf("low", "medium", "high", "xhigh", "max"), c.efforts(null))
+        assertEquals(listOf("low", "medium", "high", "xhigh", "max"), c.efforts("opus"))
+        assertEquals(listOf("low", "high"), c.efforts("haiku"))
+        assertEquals(emptyList<String>(), c.efforts("instant"))
+        assertFalse(c.canPickEffort("instant"))
+        assertTrue(c.canPickEffort("haiku"))
+        // A model the computer doesn't list: the agent's.
+        assertEquals(c.efforts, c.efforts("gone"))
+    }
+
+    @Test fun argsSubstituteTheTemplates() {
+        val c = catalog(claude)
+        assertEquals(emptyList<String>(), c.args(AgentLaunchPick()))
+        assertEquals(listOf("--model", "opus"), c.args(AgentLaunchPick("opus")))
+        assertEquals(listOf("--effort", "max"), c.args(AgentLaunchPick(null, "max")))
+        assertEquals(listOf("--model", "sonnet", "--effort", "high"), c.args(AgentLaunchPick("sonnet", "high")))
+        val x = catalog(codex)
+        assertEquals(
+            listOf("-m", "gpt-5.1-codex", "-c", "model_reasoning_effort=xhigh"),
+            x.args(AgentLaunchPick("gpt-5.1-codex", "xhigh")),
+        )
+    }
+
+    @Test fun argsValidateTheModelAndTheLevel() {
+        val c = catalog(claude)
+        // Whitespace or control characters in a model id pass no model flag.
+        assertEquals(emptyList<String>(), c.args(AgentLaunchPick("opus --dangerously-skip-permissions")))
+        assertEquals(emptyList<String>(), c.args(AgentLaunchPick("opus\n")))
+        assertEquals(emptyList<String>(), c.args(AgentLaunchPick("op\u0007us")))
+        assertEquals(emptyList<String>(), c.args(AgentLaunchPick("")))
+        // An id read as a flag passes no model flag either.
+        assertEquals(emptyList<String>(), c.args(AgentLaunchPick("--dangerously-skip-permissions")))
+        assertEquals(emptyList<String>(), c.args(AgentLaunchPick("-p")))
+        assertFalse(AgentLaunchCatalog.validModelId("-m"))
+        assertTrue(AgentLaunchCatalog.validModelId("gpt-5-mini"))
+        assertTrue(AgentLaunchCatalog.validModelId("openrouter/deepseek/deepseek-v3.2:free"))
+        // A level the model doesn't take passes no level flag.
+        assertEquals(listOf("--model", "haiku"), c.args(AgentLaunchPick("haiku", "max")))
+        assertEquals(listOf("--model", "instant"), c.args(AgentLaunchPick("instant", "low")))
+        assertEquals(emptyList<String>(), c.args(AgentLaunchPick(null, "ultra")))
+        assertEquals(listOf("--model", "haiku", "--effort", "high"), c.args(AgentLaunchPick("haiku", "high")))
+    }
+
+    @Test fun aRememberedPickIsKeptOnlyAsFarAsTheComputerHasIt() {
+        val c = catalog(claude)
+        assertEquals(AgentLaunchPick(), c.restore(null))
+        assertEquals(AgentLaunchPick("opus", "max"), c.restore(AgentLaunchPick("opus", "max")))
+        // A model no longer listed goes back to Default, its level checked against the agent's.
+        assertEquals(AgentLaunchPick(null, "high"), c.restore(AgentLaunchPick("gone", "high")))
+        assertEquals(AgentLaunchPick("haiku", null), c.restore(AgentLaunchPick("haiku", "max")))
+        // An old computer: nothing to restore.
+        assertEquals(AgentLaunchPick(), catalog("""{"models":[{"id":"opus"}]}""").restore(AgentLaunchPick("opus", "high")))
+        // Picking another model keeps the level when it takes it.
+        assertEquals(AgentLaunchPick("haiku", "high"), c.withModel(AgentLaunchPick("opus", "high"), "haiku"))
+        assertEquals(AgentLaunchPick("haiku", null), c.withModel(AgentLaunchPick("opus", "max"), "haiku"))
+    }
+
+    @Test fun sectionsGroupByProviderAndSearch() {
+        val c = catalog("""{"models":[
+            {"id":"a/x","label":"X","group":"a"},{"id":"plain"},{"id":"b/y","label":"Y","group":"b","description":"fast"},{"id":"a/z","group":"a"}
+        ]}""")
+        assertEquals(listOf(null, "a", "b"), c.sections().map { it.first })
+        assertEquals(listOf("a/x", "a/z"), c.sections()[1].second.map { it.id })
+        assertEquals(listOf("b/y"), c.sections("FAST").flatMap { it.second }.map { it.id })
+        assertEquals(listOf("a/x", "a/z"), c.sections("a/").flatMap { it.second }.map { it.id })
+        assertTrue(c.sections("nothing").isEmpty())
+    }
+
+    @Test fun thePickIsRememberedPerAgent() {
+        assertNull(AgentLaunchPrefs.load(AgentKind.Claude))
+        AgentLaunchPrefs.save(AgentKind.Claude, AgentLaunchPick("opus", "high"))
+        assertEquals("herdr.launch.claude", AgentLaunchPrefs.key(AgentKind.Claude))
+        assertNotNull(memory.map["herdr.launch.claude"])
+        assertEquals(AgentLaunchPick("opus", "high"), AgentLaunchPrefs.load(AgentKind.Claude))
+        assertNull(AgentLaunchPrefs.load(AgentKind.Codex))
+        // Back to Default forgets it.
+        AgentLaunchPrefs.save(AgentKind.Claude, AgentLaunchPick())
+        assertFalse("herdr.launch.claude" in memory.map)
+        // Junk reads as nothing.
+        memory.map["herdr.launch.pi"] = "not json"
+        assertNull(AgentLaunchPrefs.load(AgentKind.Pi))
+    }
+
+    @Test fun theChoiceRestoresWhatTheComputerStillListsAndSavesPicks() {
+        AgentLaunchPrefs.save(AgentKind.Claude, AgentLaunchPick("gone", "max"))
+        var fetches = 0
+        val choice = AgentLaunchChoice(AgentKind.Claude) { fetches++; catalog(claude) }
+        assertFalse(choice.available)
+        assertEquals(emptyList<String>(), choice.args)
+        choice.load(CoroutineScope(Dispatchers.Unconfined))
+        choice.load(CoroutineScope(Dispatchers.Unconfined))
+        assertEquals(1, fetches)
+        assertTrue(choice.available)
+        assertEquals(AgentLaunchPick(null, "max"), choice.pick)
+        assertEquals(listOf("--effort", "max"), choice.args)
+
+        choice.chooseModel("haiku")
+        assertEquals(AgentLaunchPick("haiku", null), choice.pick)
+        choice.chooseEffort("high")
+        assertEquals(listOf("--model", "haiku", "--effort", "high"), choice.args)
+        assertEquals(AgentLaunchPick("haiku", "high"), AgentLaunchPrefs.load(AgentKind.Claude))
+        choice.chooseEffort("max") // not one haiku takes
+        assertEquals(AgentLaunchPick("haiku", null), choice.pick)
+
+        // No answer: no pickers.
+        val none = AgentLaunchChoice(AgentKind.Codex) { null }
+        none.load(CoroutineScope(Dispatchers.Unconfined))
+        assertFalse(none.available)
+        assertEquals(emptyList<String>(), none.args)
+    }
+
+    @Test fun shellWordsQuoteWhatNeedsIt() {
+        assertEquals("--model", shellWord("--model"))
+        assertEquals("model_reasoning_effort=high", shellWord("model_reasoning_effort=high"))
+        assertEquals("'a b'", shellWord("a b"))
+        assertEquals("'it'\\''s'", shellWord("it's"))
+    }
+
+    /** A computer that starts agents, answers the models question, and keeps the rpcs. */
+    private class Mac : Backend {
+        val rpcs = mutableListOf<JsonValue>()
+        val gets = mutableListOf<String>()
+        var models: String? = null
+        override val displayName = "fake"
+        override val isEncrypted = false
+        override suspend fun request(method: String, path: String, headers: Map<String, String>, body: ByteArray?): HttpResponse {
+            if (method == "GET" && path.startsWith("/api/herdr/models")) {
+                gets += path
+                val m = models ?: return HttpResponse(404, emptyMap(), ByteArray(0))
+                return HttpResponse(200, emptyMap(), m.toByteArray())
+            }
+            if (path != "/api/herdr/rpc") return HttpResponse(404, emptyMap(), ByteArray(0))
+            val json = body?.let { JsonValue.parse(it) } ?: JsonValue.Null
+            rpcs += json
+            val out = when (json["method"]?.string) {
+                "tab.create" -> JsonValue.of("result" to JsonValue.of("tab" to JsonValue.of("tab_id" to "t9"), "root_pane" to JsonValue.of("pane_id" to "p9")))
+                else -> JsonValue.of("result" to JsonValue.of())
+            }
+            return HttpResponse(200, emptyMap(), out.encoded())
+        }
+        override suspend fun stream(method: String, path: String, headers: Map<String, String>, body: ByteArray?): Pair<RelayResponseHead, TunnelBody> =
+            throw RelayError.NotConnected()
+        override suspend fun socket(path: String): BackendSocket = throw RelayError.NotConnected()
+        override suspend fun shutdown() {}
+    }
+
+    private val snap = HerdrSnapshot.from(
+        JsonValue.parse(
+            """{"workspaces":[{"workspace_id":"w1","label":"app","tab_count":1,"git_repo":true}],
+            "tabs":[{"tab_id":"t9","workspace_id":"w1","label":"9"}],
+            "panes":[{"pane_id":"p9","workspace_id":"w1","tab_id":"t9"}]}""",
+        )!!,
+    )
+
+    @Test fun theModelsQuestionAndAgentStartCarryThePick() = runBlocking {
+        AgentsModel.startRetryMs = 5L
+        AgentsModel.promptRetryMs = 5L
+        AgentsModel.promptSettleMs = 200L
+        val mac = Mac()
+        val m = AgentsModel(mac, CoroutineScope(Dispatchers.Unconfined)).apply { devShow(snap, live = false) }
+        assertNull(m.launchCatalog(AgentKind.Codex))
+        mac.models = codex
+        val c = m.launchCatalog(AgentKind.Codex)!!
+        assertEquals(listOf("/api/herdr/models?agent=codex", "/api/herdr/models?agent=codex"), mac.gets)
+        assertTrue(c.canPickModel)
+
+        val ws = snap.workspace("w1")!!
+        val args = c.args(AgentLaunchPick("gpt-5.1-codex", "high"))
+        m.newAgentTabAndPrompt(ws, "/r/app", AgentKind.Codex, worktree = false, prompt = "Hi", args = args)
+        val start = mac.rpcs.last { it["method"]?.string == "agent.start" }["params"]
+        assertEquals(listOf("-m", "gpt-5.1-codex", "-c", "model_reasoning_effort=high"), start?.get("args")?.array?.map { it.string })
+        assertEquals("codex", start?.get("kind")?.string)
+
+        // Default: no args at all, as before.
+        m.newAgentTabAndPrompt(ws, "/r/app", AgentKind.Codex, worktree = false, prompt = "Hi")
+        assertNull(mac.rpcs.last { it["method"]?.string == "agent.start" }["params"]?.get("args"))
+    }
+
+    @Test fun aPlainWorkspacesLazyChatOpensWithoutAWorktree() {
+        val calls = mutableListOf<Pair<Boolean, String?>>()
+        val launch = AgentLaunchChoice(AgentKind.Claude) { null }
+        val t = PendingTabs.begin("app", "", null, agentName = "Claude", lazy = true, worktree = false, agent = AgentKind.Claude, launch = launch) { wt, prompt, _ ->
+            calls += wt to prompt
+            CreatedTab("p9")
+        }
+        assertFalse(t.wantsWorktree)
+        assertTrue(calls.isEmpty())
+        t.draft = "Hello"
+        assertTrue(t.submit(CoroutineScope(Dispatchers.Unconfined)))
+        assertEquals(listOf(false to "Hello"), calls)
+    }
+}
