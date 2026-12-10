@@ -1,7 +1,7 @@
 {
   "name": "alma",
   "private": true,
-  "version": "0.4.2218",
+  "version": "0.4.2219",
   "packageManager": "pnpm@10.14.0",
   "type": "module",
   "description": "AI agent harness and herdr GUI client for desktop and mobile",
