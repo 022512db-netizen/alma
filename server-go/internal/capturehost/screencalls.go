@@ -22,6 +22,13 @@ type ScreenFrame struct {
 	Window        *jsonx.Object
 }
 
+// HasHost is hasNativeHost: the native app has registered its routes.
+func (s *Service) HasHost() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.host != nil
+}
+
 // ScreenShotArgs are a shot's: a display (nil: the primary) or a window.
 type ScreenShotArgs struct {
 	DisplayID *int64

@@ -86,7 +86,7 @@ func TestG201fScreenOnGoByDefault(t *testing.T) {
 		want      bool
 	}{
 		{"darwin", "", true}, {"darwin", "1", true}, {"darwin", "0", false},
-		{"windows", "", false}, {"linux", "1", false},
+		{"windows", "", true}, {"windows", "0", false}, {"linux", "1", false}, {"linux", "", false},
 	} {
 		if got := screenLiveOnGo(c.goos, c.env); got != c.want {
 			t.Fatalf("%s %q: %v", c.goos, c.env, got)

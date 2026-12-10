@@ -50,10 +50,11 @@ func (s *Server) startScreenLive(r *router.Registry) {
 	s.Iab.OnClosePhones(s.ScreenLive.ClosePhones)
 }
 
-// screenLiveOnGo: a Mac's screen is Go's (G201f) unless
-// ALMA_GO_SCREEN_LIVE=0 leaves it to Node; elsewhere it is Node's.
+// screenLiveOnGo: a Mac's screen (G201f) and a Windows computer's
+// (G201g3) are Go's unless ALMA_GO_SCREEN_LIVE=0 leaves them to Node;
+// Linux's is Node's.
 func screenLiveOnGo(goos, env string) bool {
-	return goos == "darwin" && env != "0"
+	return (goos == "darwin" || goos == "windows") && env != "0"
 }
 
 func (s *Server) screenLiveDeps(iab *iabhost.Hub) screenlive.Deps {
@@ -87,7 +88,8 @@ func (s *Server) screenLiveDeps(iab *iabhost.Hub) screenlive.Deps {
 			return displaySourceIn(s.captureSources(ctx, "screen"), id)
 		},
 		WindowSource: func(ctx context.Context, id int64) string {
-			if !s.screenGranted() {
+			// One window as video is a Mac's (Windows sends its window shots).
+			if runtime.GOOS != "darwin" || !s.screenGranted() {
 				return ""
 			}
 			return windowSourceIn(s.captureSources(ctx, "window"), id)
@@ -108,6 +110,9 @@ func (s *Server) screenLiveDeps(iab *iabhost.Hub) screenlive.Deps {
 		}, nil, log.Printf),
 	}
 	s.screenLiveMore(&d)
+	if runtime.GOOS == "windows" && s.Capture != nil {
+		s.screenLiveOwn(&d, s.Capture)
+	}
 	return d
 }
 

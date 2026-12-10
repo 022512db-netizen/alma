@@ -25052,5 +25052,11 @@ Node's until later.
   scrollbar), windows list/focus/close, and the Alma Screen service's lock
   screen (state, unlock, lock, re-lock when the phone leaves).
 
-Next: G201g3 — the server wires OpenOwn to capturehost's routes on
-Windows and turns the Go session on there.
+- G201g3: a Windows computer's screen is Go's by default
+  (ALMA_GO_SCREEN_LIVE=0 leaves it to Node): openWindowsScreen over
+  capturehost's routes (HasHost is hasNativeHost), windowsDisplays' names,
+  the app's coded errors as the session's, re-lock = state then lock; one
+  window as video stays a Mac's.
+
+Next: Linux's own grabs (screen-linux.ts: X11/Wayland shots and input,
+typeToUnlock, workspaces), then Linux on Go.
