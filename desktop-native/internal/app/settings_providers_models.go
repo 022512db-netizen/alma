@@ -118,6 +118,13 @@ func (a *App) provModelsSection(c *ui.Context, p *theme.Palette, st *provState, 
 	loading := st.loadingMod[id]
 	merr, hasErr := st.modelsErr[id]
 	has := len(prov.AvailableModels) > 0 || len(prov.Models) > 0
+	// An ACP agent lists its models itself: with none yet, the card asks
+	// it once, so a key pasted on Command Code is followed by its models
+	// rather than an empty list behind a Fetch button (Discord: ndemonctur).
+	if prov.Type == "acp" && prov.Enabled && cfg.fetch && !has && !loading && !hasErr && !st.acpAsked[id] {
+		st.acpAsked[id] = true
+		a.provFetchModels(st, id)
+	}
 	models := st.provFiltered(prov)
 	ui.Column(c.Key("models-" + id)).Children(func() {
 		ui.Row(c.Key("mh")).AlignItems(ui.Center).Justify(ui.SpaceBetween).Margin(0, 0, cfg.headerMb, 0).Children(func() {
@@ -513,11 +520,19 @@ func (a *App) provFetchModels(st *provState, id string) {
 			for _, m := range ms {
 				avail = append(avail, map[string]any{"id": provMID(m), "name": provMName(m), "isManual": provBool(m["isManual"])})
 			}
-			if x := st.byID(id); x != nil {
+			x := st.byID(id)
+			if x != nil {
 				x.AvailableModels = avail
 			}
 			st.avail[id] = ms
 			st.avail[id+"\x00fetched"] = nil
+			// An ACP agent's list is the agent's own few models: with none
+			// switched on yet, all of them go on, so the chat's model menu
+			// has the agent's models without ticking each (Discord: ndemonctur).
+			if x != nil && x.Type == "acp" && len(x.Models) == 0 && len(ms) > 0 {
+				a.provSetModels(st, id, provBulkModelIDs(nil, ms, false))
+				return
+			}
 			a.provLoad(st)
 			a.provModelsChanged()
 		})

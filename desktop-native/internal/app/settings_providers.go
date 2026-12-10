@@ -135,6 +135,9 @@ type provState struct {
 	pops    map[string]*provPop
 	hoverQ  string // plugin account whose quota list is shown
 	autoACP map[string]bool
+	// acpAsked: an ACP agent with no models yet, asked for its list once
+	// when its card first shows (provModelsSection).
+	acpAsked map[string]bool
 }
 
 // provPop is one open popover (combobox, test-model picker, icon picker).
@@ -172,6 +175,7 @@ func (a *App) provState() *provState {
 		st.updating = map[string]time.Time{}
 		st.proxyOpen = map[string]bool{}
 		st.autoACP = map[string]bool{}
+		st.acpAsked = map[string]bool{}
 	}
 	return st
 }
