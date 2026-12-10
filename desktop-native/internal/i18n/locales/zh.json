@@ -898,7 +898,8 @@
         "modelPicker": {
             "favorites": "收藏",
             "favorite": "收藏模型",
-            "unfavorite": "取消收藏"
+            "unfavorite": "取消收藏",
+            "other": "其他"
         },
         "modelSelectorError": "模型选择器出错",
         "denialReasonPlaceholder": "输入拒绝原因...",

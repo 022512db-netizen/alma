@@ -899,7 +899,8 @@
         "modelPicker": {
             "favorites": "Favorites",
             "favorite": "Add to favorites",
-            "unfavorite": "Remove from favorites"
+            "unfavorite": "Remove from favorites",
+            "other": "Other"
         },
         "modelSelectorError": "Model selector error",
         "denialReasonPlaceholder": "Enter denial reason...",

@@ -102,6 +102,17 @@ type cmpState struct {
 	capsP     cmpHover
 	aspectP   cmpHover
 
+	// The group whose models are open beside the picker (cmpCascade):
+	// modelInSub says the keys move in it, at modelSubHi (X: @Xezn_w).
+	modelSub     string
+	modelInSub   bool
+	modelSubHi   int
+	modelSubKbd  bool
+	modelSubPres presence
+	modelSubList ui.ListState
+	modelSubRows []*api.CmpModel
+	modelCoyote  subCoyoteState
+
 	// GoalLoopComposerAction: its popover, the two inputs, a request in
 	// flight, and the goal parked for the next new chat (lib/pendingGoal)
 	goalP         cmpHover

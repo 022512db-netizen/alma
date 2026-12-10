@@ -889,7 +889,8 @@
         "modelPicker": {
             "favorites": "お気に入り",
             "favorite": "お気に入りに追加",
-            "unfavorite": "お気に入りから外す"
+            "unfavorite": "お気に入りから外す",
+            "other": "その他"
         },
         "modelSelectorError": "モデルセレクターエラー",
         "denialReasonPlaceholder": "拒否理由を入力...",
