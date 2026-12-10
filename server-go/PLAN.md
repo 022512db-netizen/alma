@@ -25261,3 +25261,31 @@ the G158/G162 hand-over:
 - Tests: `g208_loopsown_test.go` (owner, owned tick, list, deferred
   watch), threadshttp `g208_test.go` (owned loop-written with Node up,
   deferred write told to Go).
+
+## G209 — scheduled sends stay in Go after Node wakes
+
+G49 ran the scheduled-send timer in Go only while Node was idle; once Node
+was asked for, Go's timer ended and Node's restoreScheduledSends took the
+sends back. Now a launch whose sends Go took keeps them for the whole run
+(`g209_schedown.go`), as G208 keeps loops:
+
+- Owner = the first to decide: Go's idle launch (`scheduledSendIdle` →
+  `schedTake`) or Node's first start (`nodeMoreEnv` → `schedGoNodeEnv`).
+- Node started after Go took them gets `ALMA_GO_SCHEDSENDS=1`:
+  `restoreScheduledSends` reads nothing and `armScheduledSendTimer` arms
+  nothing.
+- Go's timer no longer ends on WaitDemanded. With Node up a due send goes
+  to Node's handler through `threads.StartTurn`'s upstream send; busy is
+  the registry mirroring Node's generations; thread_updated through
+  ThreadSync. A send nobody took is put back, Node is asked for, and it is
+  looked at again in 3 s. A read or clear that fails tries again (60 s /
+  3 s); a row whose metadata does not parse is skipped. With nothing due
+  the owned timer still looks every minute.
+- The routes stay Go's with Node up. A PUT/DELETE Go gives to Node
+  (ErrDefer: a surrogate, a non-string model, `at` forms Go does not
+  parse) is proxied in `schedDeferPoke`, which pokes Go's timer once Node
+  has answered.
+- Kill switch `ALMA_NODE_SCHEDSENDS_WOKEN=1` (G49 as it was). Ownership
+  needs Go's routes (no `ALMA_NODE_GEN_LAZY_SCHEDULEDSEND=1`).
+- Test: `g209_schedown_test.go` (owner, owned tick, routes with Node up,
+  deferred write proxied to an in-test Node and the timer poked).

@@ -7,7 +7,8 @@ package server
 // tickScheduledSends): a due send is cleared, broadcast, and goes out as a
 // turn of source "scheduled-send" through StartTurn, which the idle driver
 // runs Node-less (threads.IdleSource). When Node is asked for, Go's timer
-// stops and Node's restoreScheduledSends takes over the sends on disk.
+// stops and Node's restoreScheduledSends takes over the sends on disk
+// (G209: not when Go took them, g209_schedown.go).
 //
 // Node keeps them when ALMA_NODE_GEN_LAZY_SCHEDULEDSEND=1 (the routes) or
 // ALMA_NODE_SCHEDULEDSEND=1 (the timer: a launch with a send starts Node).
@@ -206,6 +207,7 @@ type schedDeps struct {
 	broadcast func(ctx context.Context, row *jsonx.Object)
 	need      func(reason string)
 	now       func() float64
+	owned     bool // G209: Go holds the sends for the run; a tick never stops
 }
 
 func (s *Server) schedDeps() schedDeps {
@@ -240,13 +242,18 @@ func (s *Server) scheduledSendIdle(ctx context.Context) {
 	s.schedMu.Lock()
 	s.sched = t
 	s.schedMu.Unlock()
+	d := s.schedDeps()
+	if d.owned = s.schedTake(); d.owned { // G209: g209_schedown.go
+		go schedRun(ctx, t, d, 5*time.Second)
+		return
+	}
 	wctx, cancel := context.WithCancel(ctx)
 	go func() {
 		_ = s.Child.WaitDemanded(wctx)
 		t.stop()
 		cancel()
 	}()
-	go schedRun(wctx, t, s.schedDeps(), 5*time.Second)
+	go schedRun(wctx, t, d, 5*time.Second)
 }
 
 // schedPoke is armScheduledSendTimer(0); false when Go's timer is not
@@ -293,11 +300,12 @@ func schedRun(ctx context.Context, t *schedTimer, d schedDeps, first time.Durati
 var errSchedGone = errors.New("scheduled send gone")
 
 // schedTick is tickScheduledSends over the database's sends. stop: Node
-// was asked for and has them now.
+// was asked for and has them now. Owned (G209), it never stops: what fails
+// is looked at again.
 func schedTick(ctx context.Context, d schedDeps) (wait time.Duration, armed, stop bool) {
 	db := d.db()
 	if db == nil {
-		return 0, false, true
+		return schedIdleCheck, d.owned, !d.owned
 	}
 	type found struct {
 		id   string
@@ -306,19 +314,20 @@ func schedTick(ctx context.Context, d schedDeps) (wait time.Duration, armed, sto
 	var all []found
 	rows, err := db.QueryContext(ctx, `SELECT id, metadata FROM chat_threads WHERE metadata IS NOT NULL AND instr(metadata, 'scheduledSend') > 0`)
 	if err != nil {
-		d.need("scheduled sends unreadable")
-		return 0, false, true
+		return schedUnreadable(d, err)
 	}
 	for rows.Next() {
 		var id string
 		var raw sql.NullString
-		if rows.Scan(&id, &raw) != nil {
+		if err := rows.Scan(&id, &raw); err != nil {
 			rows.Close()
-			d.need("scheduled sends unreadable")
-			return 0, false, true
+			return schedUnreadable(d, err)
 		}
 		v, err := jsonx.Parse([]byte(raw.String))
 		if err != nil {
+			if d.owned {
+				continue // Node's list reads it as no metadata
+			}
 			rows.Close()
 			d.need("scheduled sends unreadable")
 			return 0, false, true
@@ -328,9 +337,8 @@ func schedTick(ctx context.Context, d schedDeps) (wait time.Duration, armed, sto
 		}
 	}
 	rows.Close()
-	if rows.Err() != nil {
-		d.need("scheduled sends unreadable")
-		return 0, false, true
+	if err := rows.Err(); err != nil {
+		return schedUnreadable(d, err)
 	}
 
 	now := d.now()
@@ -367,6 +375,11 @@ func schedTick(ctx context.Context, d schedDeps) (wait time.Duration, armed, sto
 		}
 		if err != nil {
 			log.Printf("[ScheduledSend] thread %s: clear in Go: %v", f.id, err)
+			if d.owned { // looked at again shortly
+				holding = true
+				pending = append(pending, f.send)
+				continue
+			}
 			d.need("scheduled send")
 			return 0, false, true
 		}
@@ -397,13 +410,29 @@ func schedTick(ctx context.Context, d schedDeps) (wait time.Duration, armed, sto
 		}
 		if !busy {
 			d.need("scheduled send")
-			return 0, false, true
+			if !d.owned {
+				return 0, false, true
+			}
 		}
 		holding = true
 		pending = append(pending, f.send)
 	}
 	wait, armed = schedNextDelay(pending, d.now(), holding)
+	if !armed && d.owned {
+		wait, armed = schedIdleCheck, true
+	}
 	return wait, armed, false
+}
+
+// schedUnreadable: the sends could not be read. Owned, the next look tries
+// again; otherwise Node is asked for and has them.
+func schedUnreadable(d schedDeps, err error) (time.Duration, bool, bool) {
+	if d.owned {
+		log.Printf("[ScheduledSend] could not read scheduled sends in Go (next look tries again): %v", err)
+		return schedIdleCheck, true, false
+	}
+	d.need("scheduled sends unreadable")
+	return 0, false, true
 }
 
 // schedWrite is setScheduledSend's write: metadata.scheduledSend (null to
@@ -431,9 +460,10 @@ func schedFrame(threadID, model, text string) []byte {
 // where Node keeps it.
 var schedSurrogate = regexp.MustCompile(`\\u[dD][89a-fA-F]`)
 
-// schedRouteOK: Go answers the route (Node idle, Go's timer running).
+// schedRouteOK: Go answers the route (Node idle, or Go holding the sends,
+// G209; Go's timer running).
 func (s *Server) schedRouteOK() bool {
-	if !s.idleFor("SCHEDULEDSEND") || s.DB() == nil || s.Bridge == nil {
+	if !lazyIdleOn("SCHEDULEDSEND") || !(s.schedOwned() || s.nodeIdle()) || s.DB() == nil || s.Bridge == nil {
 		return false
 	}
 	s.schedMu.Lock()
@@ -582,6 +612,6 @@ func (s *Server) schedDeleteIdle(w http.ResponseWriter, r *http.Request, _ []byt
 // registerSchedSendIdle registers the routes (router group g22-idle).
 func (s *Server) registerSchedSendIdle(r *router.Registry) {
 	r.Handle(http.MethodGet, "/api/threads/:threadId/scheduled-send", g22IdleGroup, false, s.schedGetIdle)
-	r.Handle(http.MethodPut, "/api/threads/:threadId/scheduled-send", g22IdleGroup, true, s.schedPutIdle)
-	r.Handle(http.MethodDelete, "/api/threads/:threadId/scheduled-send", g22IdleGroup, false, s.schedDeleteIdle)
+	r.Handle(http.MethodPut, "/api/threads/:threadId/scheduled-send", g22IdleGroup, true, s.schedDeferPoke(s.schedPutIdle))
+	r.Handle(http.MethodDelete, "/api/threads/:threadId/scheduled-send", g22IdleGroup, false, s.schedDeferPoke(s.schedDeleteIdle))
 }

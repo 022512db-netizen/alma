@@ -249,6 +249,7 @@ type Server struct {
 	loopMu      sync.Mutex          // G50: guards loops
 	loops       *loopTimer          // G50: Go's loop timer while Node is idle (g50_loops.go)
 	loopOwner   atomic.Int32        // G208: who holds the loops (g208_loopsown.go)
+	schedOwner  atomic.Int32        // G209: who holds the scheduled sends (g209_schedown.go)
 	Bun        *bun.Sandbox             // the bun executions started through /api/bun/execute (B33)
 	Chrome     *chromerelay.Hub         // the Chrome extension's socket and token (B37); nil while Node owns them
 	ChromeLive *chromelive.Service      // the Remote Browser's /ws/chrome (G198); nil while Node serves it

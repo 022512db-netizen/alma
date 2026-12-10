@@ -24682,6 +24682,11 @@ Write it in the same language as the user's message. No quotes, no trailing punc
 
     /** One bounded scan at boot for sends set before the last exit; one that came due meanwhile goes out now. */
     private restoreScheduledSends(): void {
+        // server-go G209: the Go server holds the scheduled sends and runs their timer.
+        if (process.env.ALMA_GO_SCHEDSENDS === '1') {
+            console.log('[ScheduledSend] the Go server holds the scheduled sends (ALMA_GO_SCHEDSENDS)');
+            return;
+        }
         try {
             for (const thread of databaseService.getThreadListItems()) {
                 if (readScheduledSend(thread.metadata)) this.scheduledSendThreadIds.add(thread.id);
@@ -24701,6 +24706,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
      * timer when nothing is scheduled. `delay` overrides the wait once.
      */
     private armScheduledSendTimer(delay?: number): void {
+        if (process.env.ALMA_GO_SCHEDSENDS === '1') return; // server-go G209
         if (this.scheduledSendTimer) {
             clearTimeout(this.scheduledSendTimer);
             this.scheduledSendTimer = null;
