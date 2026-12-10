@@ -422,6 +422,9 @@ struct HoldToTalkStrip: View {
     /// indicator's strip.
     var bottomInset: CGFloat = 0
     var topInset: CGFloat = 0
+    /// How far the field's top is from the window's bottom: the semicircle
+    /// rises just past it (Discord: Alex). 0: not measured.
+    var fieldRise: CGFloat = 0
 }
 
 /// Puts the panel up while `active`, in a window over the app's own, so the
@@ -488,12 +491,14 @@ struct HoldToTalkPanelAnchor: UIViewRepresentable {
             removal?.cancel()
             removal = nil
             window.isUserInteractionEnabled = true
+            if let host = view.window { measure(view, in: host) }
             state.shown = true
             return
         }
         guard let host = view.window, let scene = host.windowScene else { return }
         state.bottomInset = host.safeAreaInsets.bottom
         state.topInset = host.safeAreaInsets.top
+        measure(view, in: host)
         let panel = HoldToTalkPanel(state: state, dictation: dictation,
                                     onCancel: { [weak self] in self?.actions.cancel() },
                                     onEdit: { [weak self] in self?.actions.edit() },
@@ -512,6 +517,12 @@ struct HoldToTalkPanelAnchor: UIViewRepresentable {
         self.window = window
         // A frame later, so the rise and the fade are seen.
         DispatchQueue.main.async { [weak self] in self?.state.shown = true }
+    }
+
+    /// The field's top, from the window's bottom.
+    private func measure(_ view: UIView, in host: UIWindow) {
+        let field = view.convert(view.bounds, to: host)
+        state.fieldRise = max(0, host.bounds.height - field.minY)
     }
 
     func dismiss(animated: Bool = true) {
@@ -535,7 +546,11 @@ struct HoldToTalkPanelAnchor: UIViewRepresentable {
 /// (no blur: the chat stays readable, Discord: ivan_lu); a semicircle rises
 /// from the bottom under the finger (let go in it: send what was heard);
 /// above it Cancel, Edit and Polish, left to right (slide onto one and let
-/// go there); above them the words as they stream in. Monochrome: the
+/// go there); above them, in the middle of the screen, the words as they
+/// stream in. The semicircle is low, its top just over the field's
+/// (Discord: Alex: the first one rose too high), and the panel comes up in
+/// steps rather than all at once: the semicircle, then the buttons one
+/// after another, rising into place, and the words. Monochrome: the
 /// semicircle is lit while letting go sends, and goes dark when the finger
 /// has left it.
 struct HoldToTalkPanel: View {
@@ -551,6 +566,17 @@ struct HoldToTalkPanel: View {
     static let enter = 0.28
     static let exit = 0.18
     private static let button: CGFloat = 64
+    /// How far the semicircle's top stands over the field's.
+    static let domeOver: CGFloat = 18
+
+    /// The semicircle's height, the home indicator's strip included: just
+    /// over the field, never lower than its words need, never taller than
+    /// the first one was.
+    static func domeHeight(width w: CGFloat, fieldRise: CGFloat, bottomInset: CGFloat) -> CGFloat {
+        let cap = min(w * 0.42, 176) + bottomInset
+        guard fieldRise > 0 else { return cap }
+        return min(max(fieldRise + domeOver, bottomInset + 84), cap)
+    }
 
     private var aim: HoldToTalk.Aim { state.aim }
     private var busy: Bool { state.sending || state.polishing }
@@ -560,20 +586,19 @@ struct HoldToTalkPanel: View {
     var body: some View {
         GeometryReader { geo in
             let w = geo.size.width
-            let dome = min(w * 0.42, 176) + state.bottomInset
+            let dome = Self.domeHeight(width: w, fieldRise: state.fieldRise, bottomInset: state.bottomInset)
             ZStack(alignment: .bottom) {
                 backdrop
                 VStack(spacing: 0) {
+                    // The words in the middle of what is left above the buttons.
                     Spacer(minLength: state.topInset + 24)
                     bubble
                         .padding(.horizontal, 24)
-                        .opacity(state.shown ? 1 : 0)
-                        .scaleEffect(state.shown || reduceMotion ? 1 : 0.95, anchor: .bottom)
+                        .modifier(PanelRise(shown: state.shown, delay: 0.07, lift: 10, scale: 0.94, anchor: .center))
+                    Spacer(minLength: 24)
                     buttons(width: w)
-                        .padding(.top, 28)
-                        .padding(.bottom, 22)
-                        .opacity(state.shown && !busy ? 1 : 0)
-                        .scaleEffect(state.shown || reduceMotion ? 1 : 0.95, anchor: .bottom)
+                        .padding(.bottom, 18)
+                        .opacity(busy ? 0 : 1)
                     semicircle(width: w, height: dome)
                         .offset(y: state.shown || reduceMotion ? 0 : dome)
                         .opacity(state.shown ? 1 : 0)
@@ -637,15 +662,20 @@ struct HoldToTalkPanel: View {
     // MARK: Buttons
 
     private func buttons(width: CGFloat) -> some View {
+        // One after another, left to right, 30 ms apart, as the semicircle
+        // comes up under them.
         HStack(alignment: .top, spacing: 0) {
             PanelButton(title: HoldToTalkWords.cancel, symbol: "xmark", id: "holdToTalkCancel",
                         target: .cancelButton, armed: aim == .cancelButton, action: onCancel)
+                .modifier(PanelRise(shown: state.shown, delay: 0.04, lift: 22, scale: 0.9, anchor: .bottom))
                 .frame(maxWidth: .infinity)
             PanelButton(title: HoldToTalkWords.edit, symbol: "character.cursor.ibeam", id: "holdToTalkEdit",
                         target: .editButton, armed: aim == .editButton, action: onEdit)
+                .modifier(PanelRise(shown: state.shown, delay: 0.07, lift: 22, scale: 0.9, anchor: .bottom))
                 .frame(maxWidth: .infinity)
             PanelButton(title: HoldToTalkWords.polish, symbol: "wand.and.stars", id: "holdToTalkPolish",
                         target: .polishButton, armed: aim == .polishButton, action: onPolish)
+                .modifier(PanelRise(shown: state.shown, delay: 0.10, lift: 22, scale: 0.9, anchor: .bottom))
                 .frame(maxWidth: .infinity)
         }
         .padding(.horizontal, max(12, width * 0.06))
@@ -671,7 +701,7 @@ struct HoldToTalkPanel: View {
                     .scaleEffect(1.3)
                     .frame(height: 24)
             }
-            .padding(.top, max(28, (dome - state.bottomInset) * 0.34))
+            .padding(.top, max(20, (dome - state.bottomInset) * 0.24))
         }
         .frame(width: w, height: dome, alignment: .top)
         .clipped()
@@ -687,6 +717,29 @@ struct HoldToTalkPanel: View {
         case .polishButton: return HoldToTalkWords.releaseToPolish
         case .none: return dictation.state == .starting ? HoldToTalkWords.starting : HoldToTalkWords.release
         }
+    }
+}
+
+/// Comes up into place when the panel shows, `delay` after the semicircle
+/// starts; goes at once, all together, when it closes. Reduce Motion: the
+/// fade alone.
+private struct PanelRise: ViewModifier {
+    let shown: Bool
+    let delay: Double
+    let lift: CGFloat
+    let scale: CGFloat
+    let anchor: UnitPoint
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        let still = shown || reduceMotion
+        content
+            .opacity(shown ? 1 : 0)
+            .scaleEffect(still ? 1 : scale, anchor: anchor)
+            .offset(y: still ? 0 : lift)
+            .animation(shown ? .timingCurve(0.23, 1, 0.32, 1, duration: HoldToTalkPanel.enter).delay(delay)
+                             : .timingCurve(0.23, 1, 0.32, 1, duration: HoldToTalkPanel.exit),
+                       value: shown)
     }
 }
 

@@ -1380,6 +1380,7 @@ fun ComposerView(model: ThreadModel, more: List<MenuItem> = emptyList()) {
                             onMove = ::aimHold,
                             onRelease = ::endHold,
                             onInterrupted = ::interruptHold,
+                            onPlaced = { holdTargets.fieldTop = it },
                         ),
                     )
                 }

@@ -7,6 +7,8 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
@@ -204,6 +206,8 @@ fun Modifier.holdToTalkZone(
     onMove: (finger: Offset, dy: Float) -> Unit,
     onRelease: () -> Unit,
     onInterrupted: () -> Unit,
+    /** The field's top on screen, in px: the panel's semicircle rises just past it. */
+    onPlaced: (top: Float) -> Unit = {},
 ): Modifier = composed {
     val origin = remember { arrayOf(Offset.Zero) }
     val view = LocalView.current
@@ -213,11 +217,13 @@ fun Modifier.holdToTalkZone(
     val move by rememberUpdatedState(onMove)
     val release by rememberUpdatedState(onRelease)
     val interrupted by rememberUpdatedState(onInterrupted)
+    val placed by rememberUpdatedState(onPlaced)
     Modifier
         .onGloballyPositioned {
             // On screen, as the panel (a window of its own) places its buttons.
             view.getLocationOnScreen(screen)
             origin[0] = it.positionInRoot() + Offset(screen[0].toFloat(), screen[1].toFloat())
+            placed(origin[0].y)
         }
         .pointerInput(Unit) {
             awaitEachGesture {
@@ -313,6 +319,8 @@ class HoldToTalkTargets {
     var edit by mutableStateOf<Rect?>(null)
     var polish by mutableStateOf<Rect?>(null)
     var arc by mutableStateOf<Rect?>(null)
+    /** The field's top on screen, px; 0: not measured. Kept across holds. */
+    var fieldTop by mutableStateOf(0f)
 
     fun clear() { cancel = null; edit = null; polish = null; arc = null }
 }
@@ -320,14 +328,22 @@ class HoldToTalkTargets {
 private val PanelOut = CubicBezierEasing(0.23f, 1f, 0.32f, 1f)
 private const val PANEL_ENTER_MS = 280
 private const val PANEL_EXIT_MS = 180
+/** How far the semicircle's top stands over the field's. */
+private val DOME_OVER = 18.dp
+/** The buttons and the words come up this long after the semicircle starts. */
+private val RISE_DELAYS_MS = intArrayOf(40, 70, 100)
+private const val WORDS_DELAY_MS = 70
 
 /**
  * The hold-to-talk panel, as Alex asked (Discord), as on iOS: the whole
  * screen dims (no blur: the chat stays readable behind it, to look back
  * at while finding the words, Discord: ivan_lu); a semicircle rises from
  * the bottom under the finger (let go in it: send what was heard); above it Cancel, Edit and
- * Polish, left to right (slide onto one and let go there); above them the
- * words as they stream in. A window of its own over everything, which
+ * Polish, left to right (slide onto one and let go there); above them, in
+ * the middle of the screen, the words as they stream in. The semicircle is
+ * low, its top just over the field's (Discord: Alex: the first one rose
+ * too high), and the panel comes up in steps: the semicircle, then the
+ * buttons one after another, rising into place, and the words. A window of its own over everything, which
  * takes no focus: the holding finger stays with the composer's window.
  * Kept up a moment after [active] ends, to fade out.
  */
@@ -376,6 +392,10 @@ fun HoldToTalkPanel(
             tween(if (visible) PANEL_ENTER_MS else PANEL_EXIT_MS, easing = PanelOut),
             label = "hold-panel",
         )
+        // Each button and the words a little after the semicircle; all go at once.
+        val buttonRise = RISE_DELAYS_MS.mapIndexed { i, d -> panelRise(visible, d, "hold-button-$i") }
+        val wordsRise by panelRise(visible, WORDS_DELAY_MS, "hold-words")
+        var panelBottom by remember { mutableStateOf(0f) }
         SideEffect {
             val w = window ?: return@SideEffect
             w.setDimAmount(0f)
@@ -412,11 +432,18 @@ fun HoldToTalkPanel(
         val topInset = with(density) { WindowInsets.statusBars.getTop(this).toDp() }
 
         BoxWithConstraints(
-            Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }.testTag("holdToTalkPanel"),
+            Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }.testTag("holdToTalkPanel")
+                .onGloballyPositioned { panelBottom = place(it).bottom },
             contentAlignment = Alignment.BottomCenter,
         ) {
             val w = maxWidth
-            val dome = minOf(w * 0.42f, 176.dp) + bottomInset
+            // Just over the field; never lower than its words need, never
+            // taller than the first one was.
+            val cap = minOf(w * 0.42f, 176.dp) + bottomInset
+            val fieldRise = with(density) { (panelBottom - targets.fieldTop).toDp() }
+            val dome = if (targets.fieldTop > 0f && panelBottom > 0f && fieldRise > 0.dp) {
+                minOf(maxOf(fieldRise + DOME_OVER, bottomInset + 84.dp), cap)
+            } else cap
             // The dim; a tap on it while Polish works takes the words as said.
             Box(
                 Modifier.fillMaxSize()
@@ -432,14 +459,15 @@ fun HoldToTalkPanel(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Bottom,
             ) {
-                val rise = if (reduce) 1f else 0.95f + 0.05f * progress
-                // The words.
+                // The words, in the middle of what is left above the buttons.
+                Spacer(Modifier.weight(1f))
                 Box(
                     Modifier.padding(horizontal = 24.dp)
                         .graphicsLayer {
-                            alpha = progress
-                            scaleX = rise; scaleY = rise
-                            transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)
+                            alpha = wordsRise
+                            val k = if (reduce) 1f else 0.94f + 0.06f * wordsRise
+                            scaleX = k; scaleY = k
+                            translationY = if (reduce) 0f else (1f - wordsRise) * 10.dp.toPx()
                         }
                         .widthIn(min = 120.dp)
                         .background(bubbleFill, RoundedCornerShape(22.dp))
@@ -459,21 +487,26 @@ fun HoldToTalkPanel(
                         )
                     }
                 }
-                // Cancel, Edit, Polish.
+                Spacer(Modifier.weight(1f).heightIn(min = 24.dp))
+                // Cancel, Edit, Polish: one after another, rising into place.
+                fun Modifier.rising(i: Int) = graphicsLayer {
+                    val p = buttonRise[i].value
+                    alpha = p
+                    val k = if (reduce) 1f else 0.9f + 0.1f * p
+                    scaleX = k; scaleY = k
+                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)
+                    translationY = if (reduce) 0f else (1f - p) * 22.dp.toPx()
+                }
                 Row(
                     Modifier.fillMaxWidth()
-                        .padding(top = 28.dp, bottom = 22.dp)
+                        .padding(bottom = 18.dp)
                         .padding(horizontal = maxOf(12.dp, w * 0.06f))
-                        .graphicsLayer {
-                            alpha = progress * buttonsAlpha
-                            scaleX = rise; scaleY = rise
-                            transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)
-                        },
+                        .graphicsLayer { alpha = buttonsAlpha },
                     verticalAlignment = Alignment.Top,
                 ) {
-                    PanelButton(HoldToTalk.Words.cancel, "xmark", aim == HoldToTalk.Aim.CancelButton, "holdToTalkCancel", Modifier.weight(1f)) { targets.cancel = place(it) }
-                    PanelButton(HoldToTalk.Words.edit, "character.cursor.ibeam", aim == HoldToTalk.Aim.EditButton, "holdToTalkEdit", Modifier.weight(1f)) { targets.edit = place(it) }
-                    PanelButton(HoldToTalk.Words.polish, "wand.and.rays", aim == HoldToTalk.Aim.PolishButton, "holdToTalkPolish", Modifier.weight(1f)) { targets.polish = place(it) }
+                    PanelButton(HoldToTalk.Words.cancel, "xmark", aim == HoldToTalk.Aim.CancelButton, "holdToTalkCancel", Modifier.weight(1f).rising(0)) { targets.cancel = place(it) }
+                    PanelButton(HoldToTalk.Words.edit, "character.cursor.ibeam", aim == HoldToTalk.Aim.EditButton, "holdToTalkEdit", Modifier.weight(1f).rising(1)) { targets.edit = place(it) }
+                    PanelButton(HoldToTalk.Words.polish, "wand.and.rays", aim == HoldToTalk.Aim.PolishButton, "holdToTalkPolish", Modifier.weight(1f).rising(2)) { targets.polish = place(it) }
                 }
                 // The semicircle: the top half of an ellipse wider than the screen.
                 Box(
@@ -489,7 +522,7 @@ fun HoldToTalkPanel(
                             .onGloballyPositioned { targets.arc = place(it) },
                     ) { drawOval(domeFill) }
                     Column(
-                        Modifier.padding(top = maxOf(28.dp, (dome - bottomInset) * 0.34f)),
+                        Modifier.padding(top = maxOf(20.dp, (dome - bottomInset) * 0.24f)),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
@@ -506,6 +539,14 @@ fun HoldToTalkPanel(
         }
     }
 }
+
+/** 0 to 1 as the panel comes up, [delayMs] after the semicircle starts; back at once as it goes. */
+@Composable
+private fun panelRise(visible: Boolean, delayMs: Int, label: String) = animateFloatAsState(
+    if (visible) 1f else 0f,
+    if (visible) tween(PANEL_ENTER_MS, delayMillis = delayMs, easing = PanelOut) else tween(PANEL_EXIT_MS, easing = PanelOut),
+    label = label,
+)
 
 /** Cancel, Edit or Polish: a round button with its name under it, lit
  *  (white, a size up) while the holding finger is on it. */
