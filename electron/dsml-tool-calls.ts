@@ -835,6 +835,18 @@ function asToolCalls<T>(finishReason: T): T {
     return finishReason;
 }
 
+/**
+ * A DSML or DeepSeek-token call the stream ended inside, with a second tag
+ * past its opener: a call's markup broken off, never prose (Discord: WuSix).
+ * It is dropped, not shown; the Go runner (dsml.go) also has the call issued
+ * again.
+ */
+function dropsBrokenLeak(kind: BlockKind, block: string): boolean {
+    if (kind === 'dsml') return block.split('DSML').length - 1 >= 2;
+    if (kind === 'ds-calls' || kind === 'ds-call') return block.split('｜').length - 1 >= 4;
+    return false;
+}
+
 interface TextState {
     pending: string;
     block: string;
@@ -845,7 +857,7 @@ interface TextState {
 /** A TransformStream converting leaked DeepSeek/Qwen markup in text parts to tool calls. */
 export function dsmlTransform(
     known: Known,
-    options?: DsmlToolCallOptions & { canonicalize?: (name: string) => string }
+    options?: DsmlToolCallOptions & { canonicalize?: (name: string) => string; onBrokenCall?: () => void }
 ): TransformStream<Part, Part> {
     const allowJson = options?.allowJsonToolCall !== false;
     const canonicalize = options?.canonicalize;
@@ -868,6 +880,7 @@ export function dsmlTransform(
             st.kind = null;
             const calls = parseBlockCalls(kind, block, known, allowJson);
             if (calls.length > 0) st.calls.push(...calls);
+            else if (closeEnd < 0 && dropsBrokenLeak(kind, block)) options?.onBrokenCall?.();
             else text(ctl, id, block);
             if (rest) feed(ctl, id, st, rest, final);
             return;

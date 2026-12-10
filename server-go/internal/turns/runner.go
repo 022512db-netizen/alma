@@ -1385,6 +1385,7 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 		autoContinues int
 		maxAutoCont   = maxAutoContinue()
 		announced     int
+		brokenLeaks   int
 		cutStreak     int
 		prevReasoning bool
 		acpDenials    int
@@ -1465,6 +1466,7 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 			stopWhen = []ai.StopCondition{func(steps []*ai.StepResult) bool { return len(steps) >= 1 }}
 			streamCtx = acpsession.WithTurn(iterCtx, p.ThreadID, t.storageID)
 		}
+		streamCtx, brokenLeak := withDSMLBroken(streamCtx)
 		result := ai.StreamText(streamCtx, ai.StreamTextOptions{
 			Model: model,
 			PromptOptions: ai.PromptOptions{
@@ -2003,10 +2005,14 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 			}
 		}
 		announces := tools != nil && len(tools.Tools) > 0 && announced < maxAnnouncedContinues && announcedNextStep(last)
-		if acpHost == nil && !geminiCompletion && last != nil && autoContinues < maxAutoCont && !steerSwitch && (shouldAutoContinue(last, cut) || announces) {
+		rewrite := brokenLeak.Load() && brokenLeaks < maxBrokenLeakContinues
+		if acpHost == nil && !geminiCompletion && last != nil && autoContinues < maxAutoCont && !steerSwitch && (shouldAutoContinue(last, cut) || announces || rewrite) {
 			autoContinues++
 			nudge := "Your turn ended before the task was finished. Continue working from where you left off until it is fully complete."
 			switch {
+			case rewrite && cut == "":
+				brokenLeaks++
+				nudge = brokenLeakNudge
 			case announces && !shouldAutoContinue(last, cut):
 				announced++
 				nudge = announcedNudge
@@ -2136,6 +2142,12 @@ func copyMap[K comparable](m map[K]float64) map[K]float64 {
 
 // maxAnnouncedContinues caps consecutive announcedNextStep continuations (reset whenever a step calls a tool).
 const maxAnnouncedContinues = 4
+
+// brokenLeakNudge follows a tool call the model wrote as broken text markup
+// (withDSMLBroken); maxBrokenLeakContinues bounds the retries in a turn.
+const brokenLeakNudge = "Your previous message ended in a tool call written as text markup that was broken off, so it never ran and was not shown. Issue that call again through the tool-call mechanism, not as text."
+
+const maxBrokenLeakContinues = 2
 
 // maxCutOffContinues is MAX_CUT_OFF_CONTINUES (electron/cutOffStreak.ts): a
 // tool call cut off in transit is issued again this many times in a row, and

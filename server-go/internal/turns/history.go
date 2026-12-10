@@ -105,6 +105,16 @@ func ConvertHistory(req *TurnHistoryRequest) ([]ai.ModelMessage, error) {
 		return nil, err
 	}
 	rehydrateCachedToolImages(msgs, req.GalleryCacheDir)
+	for i := range msgs {
+		if msgs[i].Role != "assistant" {
+			continue
+		}
+		for j := range msgs[i].Parts {
+			if msgs[i].Parts[j].Type == "text" {
+				msgs[i].Parts[j].Text = stripBrokenLeakTail(msgs[i].Parts[j].Text)
+			}
+		}
+	}
 	ts := &ai.ToolSet{Tools: map[string]*ai.Tool{}}
 	for _, name := range req.ReadTools {
 		ts.Add(name, &ai.Tool{ToModelOutput: readToolModelOutput(req.VisionInput)})

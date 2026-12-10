@@ -352,3 +352,17 @@ describe('generative-UI tools written as tags (Discord: WuSix)', () => {
         expect(r.calls).toEqual([]);
     });
 });
+
+describe('a broken-off DSML call (Discord: WuSix)', () => {
+    for (const n of [1, 3, 1000]) {
+        it(`is dropped, not shown, chunks of ${n}`, async () => {
+            const r = await run('查完就给结论。\n\n<｜｜DSML｜｜ calls>\n<｜DSML｜ parameter name="command" string="true"', n);
+            expect(r.text).toBe('查完就给结论。\n\n');
+            expect(r.calls).toEqual([]);
+        });
+        it(`keeps prose that only names the opener, chunks of ${n}`, async () => {
+            const r = await run('<｜DSML｜ calls> but no invoke at all', n);
+            expect(r.text).toBe('<｜DSML｜ calls> but no invoke at all');
+        });
+    }
+});

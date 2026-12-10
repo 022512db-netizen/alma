@@ -631,7 +631,10 @@ func (p *bashProc) read(r *os.File, stream int, wg *sync.WaitGroup) {
 			pending = append([]byte(nil), data[cut:]...)
 		}
 		if err != nil {
-			deliver(pending)
+			// What is still held is the start of a character the output
+			// ended inside (`head -c` cuts through one): it has nothing to
+			// decode to, so it is left out rather than shown as U+FFFD
+			// (Discord: WuSix).
 			return
 		}
 	}

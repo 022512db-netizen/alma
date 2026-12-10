@@ -328,3 +328,17 @@ func TestClipOutputForModel(t *testing.T) {
 	}
 	_ = filepath.Join
 }
+
+// `head -c` cut through a character (Discord: WuSix): its first bytes are
+// left out, not shown as U+FFFD.
+func TestNativeBashOutputEndsInsideACharacter(t *testing.T) {
+	tr, _, _ := newBashTestTurn(t)
+	v, err := runNative(t, tr, "Bash", bashIn("command", `printf '中文' | head -c 5; printf 'x\344\270' >&2`, "description", "d"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := v.(*jsjson.Object)
+	if o.GetString("stdout") != "中" || o.GetString("stderr") != "x" {
+		t.Fatalf("result %s", jsjson.MarshalString(o))
+	}
+}

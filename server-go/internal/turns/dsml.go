@@ -1284,10 +1284,73 @@ func dsmlStream(src iter.Seq[provider.StreamPart], known dsmlKnown) iter.Seq[pro
 }
 
 func dsmlStreamOpts(src iter.Seq[provider.StreamPart], known dsmlKnown, allowJSON bool) iter.Seq[provider.StreamPart] {
-	return dsmlStreamResolved(src, known, allowJSON, nil)
+	return dsmlStreamResolved(src, known, allowJSON, nil, nil)
 }
 
-func dsmlStreamResolved(src iter.Seq[provider.StreamPart], known dsmlKnown, allowJSON bool, canonicalize func(string) string) iter.Seq[provider.StreamPart] {
+// A DSML or DeepSeek-token call the model broke off (Discord: WuSix): a
+// block with no invoke, or one the stream ended inside, used to be released
+// as text, so the reply ended in raw markup, no tool ran and the turn ended
+// as if done; and the markup, read back as history, taught the model to
+// write more of it. Such markup is never prose, so it is dropped and the
+// turn's flag (withDSMLBroken) set, for the runner to have the call issued
+// again.
+type dsmlBrokenKey struct{}
+
+// withDSMLBroken gives a model call a flag the DSML layer sets when it drops
+// a broken leaked call.
+func withDSMLBroken(ctx context.Context) (context.Context, *atomic.Bool) {
+	b := new(atomic.Bool)
+	return context.WithValue(ctx, dsmlBrokenKey{}, b), b
+}
+
+func dsmlBrokenFlag(ctx context.Context) *atomic.Bool {
+	if ctx == nil {
+		return nil
+	}
+	b, _ := ctx.Value(dsmlBrokenKey{}).(*atomic.Bool)
+	return b
+}
+
+// stripBrokenLeakTail cuts a broken-off call's markup from the end of an
+// assistant text read back as history: replies from before dsmlStreamResolved
+// dropped it still hold it, and a model shown its own markup writes more of
+// it (Discord: WuSix). The stored message is left as it is; a text that would
+// be left empty is kept whole.
+func stripBrokenLeakTail(s string) string {
+	for off := 0; off < len(s); {
+		start, kind, full := scanAnyLeakedOpener(s[off:])
+		if start < 0 || !full || kind == blockNone {
+			return s
+		}
+		at := off + start
+		if end := findLeakedBlockCloseEnd(kind, s[at:]); end >= 0 {
+			off = at + end
+			continue
+		}
+		if !dropsBrokenLeak(kind, s[at:]) {
+			return s
+		}
+		if kept := strings.TrimRight(s[:at], " \t\r\n"); kept != "" {
+			return kept
+		}
+		return s
+	}
+	return s
+}
+
+// dropsBrokenLeak: the block is a call's markup broken off, not prose that
+// names an opener — past the opener there is a second tag of its kind.
+func dropsBrokenLeak(kind leakedBlockKind, block string) bool {
+	switch kind {
+	case blockDSML:
+		return strings.Count(block, "DSML") >= 2
+	case blockDSTokenCalls, blockDSTokenCall:
+		return strings.Count(block, "｜") >= 4
+	}
+	return false
+}
+
+func dsmlStreamResolved(src iter.Seq[provider.StreamPart], known dsmlKnown, allowJSON bool, canonicalize func(string) string, broken *atomic.Bool) iter.Seq[provider.StreamPart] {
 	return func(yield func(provider.StreamPart) bool) {
 		states := map[string]*dsmlTextState{}
 		converted := 0
@@ -1329,6 +1392,12 @@ func dsmlStreamResolved(src iter.Seq[provider.StreamPart], known dsmlKnown, allo
 					st.block, st.kind = "", blockNone
 					if calls := parseLeakedBlockCalls(kind, block, known, allowJSON); len(calls) > 0 {
 						st.calls = append(st.calls, calls...)
+						return true
+					}
+					if dropsBrokenLeak(kind, block) {
+						if broken != nil {
+							broken.Store(true)
+						}
 						return true
 					}
 					return text(id, block)
@@ -1531,14 +1600,14 @@ func withDSMLToolCallsOpts(m provider.LanguageModel, allowJSON bool) provider.La
 			known, canonicalize := dsmlToolResolver(w.Params.Tools)
 			return dsmlGenerateResolved(res, known, allowJSON, canonicalize), nil
 		},
-		WrapStream: func(_ context.Context, w ai.WrapCall) (*provider.StreamResult, error) {
+		WrapStream: func(ctx context.Context, w ai.WrapCall) (*provider.StreamResult, error) {
 			res, err := w.DoStream()
 			if err != nil || res == nil || len(w.Params.Tools) == 0 {
 				return res, err
 			}
 			known, canonicalize := dsmlToolResolver(w.Params.Tools)
 			out := *res
-			out.Stream = dsmlStreamResolved(res.Stream, known, allowJSON, canonicalize)
+			out.Stream = dsmlStreamResolved(res.Stream, known, allowJSON, canonicalize, dsmlBrokenFlag(ctx))
 			return &out, nil
 		},
 	}}})
