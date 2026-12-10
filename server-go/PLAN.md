@@ -25803,3 +25803,14 @@ watcher starts again as at an idle boot (herdr answering wakes Node with
 "herdr online"), without the boot's Herdr Core autostart, which runs once
 per run. Use Herdr off, herdr on Go (G136) and Windows keep the boot's
 rule (no Go watch). Kill switch: ALMA_NODE_PARK_REARM=1.
+
+## G242
+
+The organizer's lists while Node is idle (`g242_team_lists.go`,
+`teamhost/g242_lists.go`): readTeamForGo's host-invites and host-members
+reads are svc.listInvites()/listMembers() over the team tables plus the ids
+connected to TeamCore's host, which hosts only with settings.team.host
+enabled (a boot wake), so an idle Node's is no one. A team member's launch
+asked for them (the team page) and woke Node at boot (native.log
+2026-12-10 15:37:29 "wake bridge TeamRead"). Kill switch
+ALMA_NODE_GEN_LAZY_TEAMLISTS=1.
