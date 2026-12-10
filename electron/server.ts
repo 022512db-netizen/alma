@@ -790,6 +790,7 @@ import { getManagedAgentCatalogPrompt, subagentsEnabled, withoutSubagents } from
 import { normalizeManagedAgentsSettings, type AgentOrchestrationSettings } from '../shared/lib/managedAgents';
 import { workspaceFileWatcher, buildFileTreeShared, getFileContent, touchFile, writeTextFile, type FileChangeEvent } from './fileWatcher';
 import { relativeInsideWorkspace } from './workspaceShadow';
+import { provisionSessionWorkspaceOrTemporary, workspaceFailureText } from './workspace-provision';
 import { isPathWithin, isSafePathSegment, joinWithin, realPathWithin, resolveWorkspaceEntry, freeUploadName } from './pathContainment';
 import { parseSidebarPinSlot } from '../shared/lib/sidebarPins';
 import { terminalManager, stripTerminalAnsi } from './terminalManager';
@@ -27416,50 +27417,71 @@ ${memoryList}`;
         // happen regardless of message count: a tool-running turn without a real
         // workspace would otherwise fall back to the app's own directory (DEFAULT).
         if (!workspacePath) {
-            // Provision a Codex-style per-chat session workspace named after the first
-            // user message: <root>/<YYYY-MM-DD>/<slug>/{outputs,work,tmp}. Incognito
-            // threads stay in an ephemeral temp dir so they leave no browsable footprint.
-            let provisioned;
-            if (thread?.isIncognito) {
-                provisioned = databaseService.createTemporaryWorkspace();
-            } else {
-                let hint = thread?.title && thread.title !== 'New Chat' ? thread.title : '';
-                if (!hint && userMessage) {
-                    try {
-                        hint = this.extractTextFromUIMessage({
-                            id: 'temp',
-                            role: userMessage.role,
-                            parts: userMessage.parts,
-                        } as UIMessage);
-                    } catch {
-                        hint = '';
+            try {
+                // Provision a Codex-style per-chat session workspace named after the first
+                // user message: <root>/<YYYY-MM-DD>/<slug>/{outputs,work,tmp}. Incognito
+                // threads stay in an ephemeral temp dir so they leave no browsable footprint.
+                let provisioned;
+                if (thread?.isIncognito) {
+                    provisioned = databaseService.createTemporaryWorkspace();
+                } else {
+                    let hint = thread?.title && thread.title !== 'New Chat' ? thread.title : '';
+                    if (!hint && userMessage) {
+                        try {
+                            hint = this.extractTextFromUIMessage({
+                                id: 'temp',
+                                role: userMessage.role,
+                                parts: userMessage.parts,
+                            } as UIMessage);
+                        } catch {
+                            hint = '';
+                        }
                     }
+                    // Derive a semantic, filesystem-friendly folder slug via the tool
+                    // model instead of dumping the raw message as the directory name
+                    // (e.g. "你会思考吗？"). Falls back to a local slugify on failure.
+                    let slugOverride: string | undefined;
+                    const slugSource = hint.trim();
+                    if (slugSource) {
+                        const inGo = await generateSlugInGo(slugSource);
+                        const generated = inGo !== undefined ? inGo : await this.generateSlugFromUserMessage(slugSource);
+                        if (generated) slugOverride = generated;
+                    }
+                    provisioned = provisionSessionWorkspaceOrTemporary(
+                        () => databaseService.createSessionWorkspace(hint, slugOverride),
+                        () => databaseService.createTemporaryWorkspace()
+                    );
                 }
-                // Derive a semantic, filesystem-friendly folder slug via the tool
-                // model instead of dumping the raw message as the directory name
-                // (e.g. "你会思考吗？"). Falls back to a local slugify on failure.
-                let slugOverride: string | undefined;
-                const slugSource = hint.trim();
-                if (slugSource) {
-                    const inGo = await generateSlugInGo(slugSource);
-                    const generated = inGo !== undefined ? inGo : await this.generateSlugFromUserMessage(slugSource);
-                    if (generated) slugOverride = generated;
-                }
-                provisioned = databaseService.createSessionWorkspace(hint, slugOverride);
+                console.log(`[Workspace] Provisioned session workspace: id=${provisioned.id}, path=${provisioned.path}`);
+                const updateResult = databaseService.updateThread(threadId, { workspaceId: provisioned.id });
+                console.log(`[Workspace] Thread update result: workspaceId=${updateResult?.workspaceId}`);
+                workspacePath = provisioned.path;
+                // Broadcast workspace update to clients (thread_workspace_set updates the
+                // thread's mapping; workspace_created lets the sidebar/list learn the row).
+                this.broadcastThreadSync('thread_workspace_set', {
+                    id: threadId,
+                    workspaceId: provisioned.id,
+                    workspacePath: provisioned.path,
+                });
+                this.broadcastThreadSync('workspace_created', provisioned);
+                console.log(`[Workspace] Session workspace ready for thread ${threadId}: ${workspacePath}`);
+            } catch (error) {
+                // No folder could be made for the chat (Windows Defender's Controlled
+                // Folder Access refusing Documents, a full or read-only disk). The
+                // thread is already marked generating: end the turn with the reason
+                // instead of leaving it "thinking" for good (Discord: bang).
+                console.error(`[Workspace] Could not create a workspace for thread ${threadId}:`, error);
+                if (this.activeGenerations.get(threadId) === abortController) this.activeGenerations.delete(threadId);
+                databaseService.updateThread(threadId, { isGenerating: false });
+                this.broadcastThreadSync('thread_generating', { id: threadId, isGenerating: false });
+                this.broadcastThreadSync('generation_error', {
+                    threadId,
+                    source: opts?.source,
+                    model,
+                    error: workspaceFailureText(error),
+                });
+                throw error;
             }
-            console.log(`[Workspace] Provisioned session workspace: id=${provisioned.id}, path=${provisioned.path}`);
-            const updateResult = databaseService.updateThread(threadId, { workspaceId: provisioned.id });
-            console.log(`[Workspace] Thread update result: workspaceId=${updateResult?.workspaceId}`);
-            workspacePath = provisioned.path;
-            // Broadcast workspace update to clients (thread_workspace_set updates the
-            // thread's mapping; workspace_created lets the sidebar/list learn the row).
-            this.broadcastThreadSync('thread_workspace_set', {
-                id: threadId,
-                workspaceId: provisioned.id,
-                workspacePath: provisioned.path,
-            });
-            this.broadcastThreadSync('workspace_created', provisioned);
-            console.log(`[Workspace] Session workspace ready for thread ${threadId}: ${workspacePath}`);
         }
 
         console.log(`[Workspace] Final workspacePath for thread ${threadId}: ${workspacePath || 'null'}`);
