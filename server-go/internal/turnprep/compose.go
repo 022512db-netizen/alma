@@ -1264,7 +1264,7 @@ func composePresend(q *Request, c *Composed) {
 	case !c.Owned["historyInGo"]:
 		c.not(orWhy(c.Not["historyInGo"], "the history is Node's"), k)
 		return
-	case len(c.readTools) > 0:
+	case len(c.readTools) > 0 && (q.Native == nil || q.Native.Getenv == nil || !composeFlag(q.Native.Getenv, "ALMA_GO_TURN_PRESEND_READ")):
 		c.not("a Read result to replay: Node compacts before it converts", k)
 		return
 	case len(c.mcpTools) > 0:

@@ -627,6 +627,16 @@ func TestG7dComposePresend(t *testing.T) {
 	if c2.Owned["presendInGo"] {
 		t.Fatal("a Read replay")
 	}
+	// G215: with ALMA_GO_TURN_PRESEND_READ the runner compacts it too.
+	env["ALMA_GO_TURN_PRESEND_READ"] = "1"
+	c2 = newComposed("historyInGo", "initialActiveTools")
+	c2.P.Tools = []nodebridge.TurnTool{{Name: "Bash", Builtin: "Bash"}}
+	c2.readTools = []string{"Read"}
+	composePresend(q, c2)
+	if !c2.Owned["presendInGo"] {
+		t.Fatalf("a Read replay, G215 on: %q", c2.Not["presendInGo"])
+	}
+	env["ALMA_GO_TURN_PRESEND_READ"] = ""
 	q.Entered = nil
 	if c := run("historyInGo"); c.Owned["presendInGo"] {
 		t.Fatal("not a send Go entered")

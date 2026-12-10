@@ -42,6 +42,12 @@ import (
 // PresendCompactInRunnerEnv tells the Node child the runner compacts before the send.
 const PresendCompactInRunnerEnv = "ALMA_GO_TURN_PRESEND_COMPACT_IN_RUNNER"
 
+// PresendReadEnv (G215) tells the Node child the runner also compacts a
+// history that replays Read results: the decision, the compaction and the
+// conversion after it read such a history as Node's do. Kill switch
+// ALMA_NODE_TURN_PRESEND_READ=1.
+const PresendReadEnv = "ALMA_GO_TURN_PRESEND_READ"
+
 // PresendCompactInRunnerEnabled: R7a's kill switch is
 // ALMA_NODE_GEN_PRESEND_COMPACT=1 (and ALMA_NODE_GEN_OWNER /
 // ALMA_NODE_GEN_REGISTRY, which keep the whole generation Node's).
@@ -51,16 +57,20 @@ func PresendCompactInRunnerEnabled() bool {
 }
 
 // PresendCompactInRunnerChildEnv sets PresendCompactInRunnerEnv=1 when Go
-// streams turns and R7a is on.
+// streams turns and R7a is on, and PresendReadEnv=1 with it unless G215 is
+// off.
 func PresendCompactInRunnerChildEnv(env []string, goTurns bool) []string {
 	out := env[:0:0]
 	for _, kv := range env {
-		if !strings.HasPrefix(kv, PresendCompactInRunnerEnv+"=") {
+		if !strings.HasPrefix(kv, PresendCompactInRunnerEnv+"=") && !strings.HasPrefix(kv, PresendReadEnv+"=") {
 			out = append(out, kv)
 		}
 	}
 	if goTurns && PresendCompactInRunnerEnabled() {
 		out = append(out, PresendCompactInRunnerEnv+"=1")
+		if os.Getenv("ALMA_NODE_TURN_PRESEND_READ") != "1" {
+			out = append(out, PresendReadEnv+"=1")
+		}
 	}
 	return out
 }

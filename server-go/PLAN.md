@@ -25389,3 +25389,15 @@ relay; the strip keeps a seeing model's images), so Go's runner now runs it:
 - turnprep composes the same wire (`Request.ImageOffloadAt`/`AttachmentsDir`,
   read by the frame from `chat.imageOffloadAt`); MCP images ride along too.
 - Kill switch: `ALMA_NODE_TURN_HISTORY_IMAGES=1`.
+
+## G215 — pre-send compaction in Go for a history that replays Read
+
+R7a kept a turn whose history replays Read results out of Go's pre-send
+compaction (`readTools.length === 0`), a precaution from before the history
+gates settled: the decision (compactdecide), the compaction (C5) and the
+conversion after it already read such a history as Node's do. Go now sets
+`ALMA_GO_TURN_PRESEND_READ=1` in Node's env with R7a's
+(`turns.PresendCompactInRunnerChildEnv`); Node's gate and Go's compose
+(`composePresend`) take a Read replay then. The decide fixture gained two
+Read-image scenarios (inline base64 and gallery-cached), both compacting,
+Go's answers equal to Node's. Kill switch: `ALMA_NODE_TURN_PRESEND_READ=1`.

@@ -4018,6 +4018,9 @@ delete process.env.ALMA_GO_TURN_SYSTEM_PROMPT_IN_RUNNER;
 // the turn's trace. ALMA_NODE_GEN_PRESEND_COMPACT=1 on the Go side keeps it here.
 const GO_TURN_PRESEND_COMPACT_IN_RUNNER = !!GO_BRIDGE_SECRET && process.env.ALMA_GO_TURN_PRESEND_COMPACT_IN_RUNNER === '1';
 delete process.env.ALMA_GO_TURN_PRESEND_COMPACT_IN_RUNNER;
+// G215: Go's runner also compacts a history that replays Read results.
+const GO_TURN_PRESEND_READ = GO_TURN_PRESEND_COMPACT_IN_RUNNER && process.env.ALMA_GO_TURN_PRESEND_READ === '1';
+delete process.env.ALMA_GO_TURN_PRESEND_READ;
 // go-bridge(turnanalyses), request build R7b1: a Go-driven turn's pre-turn
 // analyses (auto tools, memory retrieval, auto skills) are asked of Go in one
 // turn_analyses frame on the bridge socket (threads/analyses.go), which also
@@ -28983,8 +28986,8 @@ ${memoryList}`;
             const historyWire = activityOn ? null : turnHistoryWire(turnHistoryRequest);
             if (historyWire) historyInGo = turnHistoryForGo(turnHistoryRequest, historyWire.wire, historyImages);
         }
-        // Request build R7a: a turn whose history is Go's (no file, no Read
-        // tool to replay) leaves its pre-send compaction to Go's runner too
+        // Request build R7a: a turn whose history is Go's (no file; a Read
+        // tool to replay only with G215 on) leaves its pre-send compaction to Go's runner too
         // when Go builds the summary model itself and decides and persists as
         // Node does (presendInGo); the system prompt's tail must be Go's as
         // well (the stale-thinking ledger entries ship before Go compacts —
@@ -29008,7 +29011,7 @@ ${memoryList}`;
             presendCompaction &&
             presendDecideInput &&
             historyInGo &&
-            historyInGo.readTools.length === 0 &&
+            (historyInGo.readTools.length === 0 || GO_TURN_PRESEND_READ) &&
             GO_TURN_PRESEND_COMPACT_IN_RUNNER &&
             GO_TURN_SYSTEM_PROMPT_IN_RUNNER &&
             !opts?.ephemeralModel

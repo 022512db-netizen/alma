@@ -125,10 +125,16 @@ func TestPresendChildEnv(t *testing.T) {
 	t.Setenv("ALMA_NODE_GEN_PRESEND_COMPACT", "")
 	t.Setenv("ALMA_NODE_GEN_OWNER", "")
 	t.Setenv("ALMA_NODE_GEN_REGISTRY", "")
-	env := PresendCompactInRunnerChildEnv([]string{"A=1", PresendCompactInRunnerEnv + "=0"}, true)
-	if strings.Join(env, " ") != "A=1 "+PresendCompactInRunnerEnv+"=1" {
+	t.Setenv("ALMA_NODE_TURN_PRESEND_READ", "")
+	env := PresendCompactInRunnerChildEnv([]string{"A=1", PresendCompactInRunnerEnv + "=0", PresendReadEnv + "=0"}, true)
+	if strings.Join(env, " ") != "A=1 "+PresendCompactInRunnerEnv+"=1 "+PresendReadEnv+"=1" {
 		t.Fatalf("env %v", env)
 	}
+	t.Setenv("ALMA_NODE_TURN_PRESEND_READ", "1")
+	if env := PresendCompactInRunnerChildEnv(nil, true); strings.Join(env, " ") != PresendCompactInRunnerEnv+"=1" {
+		t.Fatalf("G215 off: env %v", env)
+	}
+	t.Setenv("ALMA_NODE_TURN_PRESEND_READ", "")
 	for _, k := range []string{"ALMA_NODE_GEN_PRESEND_COMPACT", "ALMA_NODE_GEN_OWNER", "ALMA_NODE_GEN_REGISTRY"} {
 		t.Setenv(k, "1")
 		if env := PresendCompactInRunnerChildEnv(nil, true); len(env) != 0 {

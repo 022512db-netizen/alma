@@ -34,6 +34,26 @@ const agentic = (id: string, steps: number): UIMessage =>
         ]).flat(),
     }) as unknown as UIMessage;
 
+// One assistant row of Read calls on images (G215): half inline, half cached.
+const readImages = (id: string, n: number): UIMessage =>
+    ({
+        id,
+        role: 'assistant',
+        parts: Array.from({ length: n }, (_, i) => [
+            { type: 'step-start' },
+            {
+                type: 'tool-Read',
+                toolCallId: `${id}-r${i}`,
+                state: 'output-available',
+                input: { file_path: `/x/shot${i}.png` },
+                output:
+                    i % 2 === 0
+                        ? { is_image: true, mime_type: 'image/png', content: 'Image', image_base64: 'iVBORw0KGgo'.repeat(3000) }
+                        : { is_image: true, mime_type: 'image/png', content: 'Image', image_cache_file: `shot${i}.png` },
+            },
+        ]).flat(),
+    }) as unknown as UIMessage;
+
 const rowsOf = (messages: UIMessage[], meta: Record<string, TurnCompactDecideRow['metadata']> = {}): TurnCompactDecideRow[] =>
     messages.map(m => ({ id: `row-${m.id}`, uiId: m.id, role: m.role, metadata: meta[m.id] ?? {} }));
 
@@ -132,6 +152,10 @@ function scenarios(): Array<{ name: string; input: TurnCompactDecideInput }> {
     add('wire-ratio-measured', base({ rows: rowsOf(wide, { 'w-a4': { usage: usage(27345, 120) } }), messages: wide, contextWindow: 40000 }));
     add('wire-ratio-clamped', base({ rows: rowsOf(wide, { 'w-a4': { usage: usage(150000, 120) } }), messages: wide, contextWindow: 400000 }));
     add('wire-ratio-below-one', base({ rows: rowsOf(wide, { 'w-a4': { usage: usage(9000, 120) } }), messages: wide, contextWindow: 40000, wireRatio: 1.4 }));
+    // G215: Read results that carry images (inline and from the gallery cache).
+    const reads = [...turns(3, 'rt', 50), userMsg('r-u0'), readImages('r-a0', 6), userMsg('r-now')];
+    add('read-images-heuristic', base({ rows: rowsOf(reads), messages: reads, contextWindow: 9000 }));
+    add('read-images-usage', base({ rows: rowsOf(reads, { 'r-a0': { usage: usage(18000, 200) } }), messages: reads, contextWindow: 20000 }));
     return out;
 }
 
