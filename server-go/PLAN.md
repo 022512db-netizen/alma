@@ -26104,3 +26104,16 @@ cannot write as Node does (an ſ/K fold, an astral character in a keyed or
 bearer value, a mask through a surrogate pair) still goes to Node.
 Fixture: testdata/g256_redact.json (Node's redactSecrets on generated
 inputs). Kill switch: ALMA_NODE_SECRET_REDACT=1.
+
+## G257 — a tool argument naming Go's reference runs in Go
+
+A Bash, Edit, Write, MultiEdit, NotebookEdit or run_script argument
+holding `{{alma-secret:<id>}}` (or the whole mask pasted back) went to Node,
+whose hooks put the value back (restoreSecretRefsInInput), so every use of a
+credential G256 masked woke an idle Node. nativeInputFor now restores, as
+restoreSecretRefs does (MASK_RE, then the token; testdata/g257_restore.json),
+the ids Go's own store holds, in a copy: the call's input keeps the token.
+Other tools run with the tokens as written, as Node runs them. An id Go did
+not issue (Node's cleaning gave it), a lone surrogate, or the kill switch
+ALMA_NODE_SECRET_REDACT=1 still goes to Node. The personal gate and the
+run_script invoke path read the same input.

@@ -27,6 +27,7 @@ import (
 	"strings"
 	"sync"
 	"unicode/utf16"
+	"unicode/utf8"
 
 	"github.com/yetone/alma/server-go/ai/jsjson"
 )
@@ -311,4 +312,123 @@ func ServeSecretRefs(w http.ResponseWriter, r *http.Request) {
 	}
 	secretRefs.Unlock()
 	_ = json.NewEncoder(w).Encode(map[string]any{"values": values})
+}
+
+// G257: a tool argument naming a reference Go issued runs in Go. Node put
+// the value back (toolHooks restoreSecretRefsInInput, after its hooks, for
+// SECRET_REF_TOOLS only), so every such call went to Node, waking it. Go
+// now restores what its own store holds; an id it did not issue (one Node's
+// cleaning gave) still goes to Node, which may hold it.
+
+// secretRefTools are SECRET_REF_TOOLS: the tools whose arguments are restored.
+var secretRefTools = map[string]bool{"Bash": true, "Edit": true, "MultiEdit": true, "Write": true, "NotebookEdit": true, "run_script": true}
+
+var (
+	// secretMaskRe is MASK_RE: the whole mask pasted back.
+	secretMaskRe = regexp.MustCompile(`[^` + jsSpace + `"'` + "`" + `]*…\[redacted \d+ chars; write \{\{alma-secret:([0-9a-f]{10})\}\} in a tool argument to use the real value\]`)
+	// secretTokenRe is SECRET_REF_RE.
+	secretTokenRe = regexp.MustCompile(`\{\{alma-secret:([0-9a-f]{10})\}\}`)
+)
+
+func secretRefValue(id string) (string, bool) {
+	secretRefs.Lock()
+	defer secretRefs.Unlock()
+	v, ok := secretRefs.m[id]
+	return v, ok
+}
+
+// restoreSecretText is restoreSecretRefs; !ok: an id Go does not hold.
+func restoreSecretText(s string) (string, bool) {
+	if !strings.Contains(s, "alma-secret:") {
+		return s, true
+	}
+	ok := true
+	look := func(g []string) string {
+		v, found := secretRefValue(g[1])
+		if !found {
+			ok = false
+			return g[0]
+		}
+		return v
+	}
+	out := replaceSubmatches(secretMaskRe, s, look)
+	out = replaceSubmatches(secretTokenRe, out, look)
+	return out, ok
+}
+
+// nativeInputFor is the input a tool Go runs gets: as Node's hooks would
+// hand it over, references restored for SECRET_REF_TOOLS. !ok: Node's (a
+// lone surrogate Go's decoding replaced, an id Go did not issue, the kill
+// switch).
+func nativeInputFor(name string, in any) (any, bool) {
+	if !nativeInputNeedsNode(in) {
+		return in, true
+	}
+	if !secretRedactInGo() {
+		return in, false
+	}
+	return restoreSecretInput(in, secretRefTools[name])
+}
+
+func restoreSecretInput(v any, restore bool) (any, bool) {
+	switch x := v.(type) {
+	case string:
+		if strings.ContainsRune(x, utf8.RuneError) {
+			return x, false
+		}
+		if !restore {
+			return x, true
+		}
+		return restoreSecretText(x)
+	case []any:
+		var out []any
+		for i, e := range x {
+			ne, ok := restoreSecretInput(e, restore)
+			if !ok {
+				return v, false
+			}
+			if out == nil && !sameValue(ne, e) {
+				out = make([]any, len(x))
+				copy(out, x[:i])
+			}
+			if out != nil {
+				out[i] = ne
+			}
+		}
+		if out == nil {
+			return x, true
+		}
+		return out, true
+	case *jsjson.Object:
+		if x == nil {
+			return x, true
+		}
+		var out *jsjson.Object
+		keys := x.Keys()
+		for i, k := range keys {
+			if strings.ContainsRune(k, utf8.RuneError) {
+				return v, false
+			}
+			e, _ := x.Get(k)
+			ne, ok := restoreSecretInput(e, restore)
+			if !ok {
+				return v, false
+			}
+			if out == nil && !sameValue(ne, e) {
+				out = jsjson.NewObject()
+				for _, pk := range keys[:i] {
+					pv, _ := x.Get(pk)
+					out.Set(pk, pv)
+				}
+			}
+			if out != nil {
+				out.Set(k, ne)
+			}
+		}
+		if out == nil {
+			return x, true
+		}
+		return out, true
+	}
+	return v, true
 }

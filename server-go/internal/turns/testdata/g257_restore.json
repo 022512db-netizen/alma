@@ -1,0 +1,22 @@
+[
+ [
+  "echo {{alma-secret:8829295575}}",
+  "echo <V0>"
+ ],
+ [
+  "TOKEN=ghp_…[redacted 40 chars; write {{alma-secret:8829295575}} in a tool argument to use the real value]",
+  "<V0>"
+ ],
+ [
+  "x=\"hp_…[redacted 40 chars; write {{alma-secret:8829295575}} in a tool argument to use the real value]\" && y='{{alma-secret:7b6da3a305}}'",
+  "x=\"<V0>\" && y='<V1>'"
+ ],
+ [
+  "curl -H \"Authorization: Bearer {{alma-secret:8829295575}}\"\napi_key: \"Q9m…[redacted 24 chars; write {{alma-secret:7b6da3a305}} in a tool argument to use the real value]\"",
+  "curl -H \"Authorization: Bearer <V0>\"\napi_key: \"<V1>\""
+ ],
+ [
+  "no {{alma-secret:XYZ}} here, alma-secret: alone",
+  "no {{alma-secret:XYZ}} here, alma-secret: alone"
+ ]
+]

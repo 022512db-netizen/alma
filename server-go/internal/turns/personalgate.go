@@ -43,9 +43,9 @@ func personalVisionBlocks(name string, input any, visionInput *bool) bool {
 // personalPreGate runs the personal ack and gate for one call Go may run
 // itself (an MCP or native tool). blocked: block is the call's result (the
 // gate's message, which those tools give the model as text). A call Go
-// cannot gate exactly is left to Node's hooks: one whose input Node restores first
-// ({{alma-secret:…}} references, lone surrogates; Go hands every such
-// non-MCP call to Node) and one the vision block stops.
+// cannot gate exactly is left to Node's hooks: one whose input only Node
+// restores ({{alma-secret:…}} references Go did not issue, lone surrogates;
+// nativeInputFor) and one the vision block stops.
 func (t *turn) personalPreGate(def nodebridge.TurnTool, input any, opts ai.ToolExecutionOptions) (block string, blocked bool) {
 	pg := t.p.PersonalGate
 	if pg == nil || t.r == nil || t.r.PersonalGate == nil || t.p.ThreadID == "" {
@@ -55,7 +55,14 @@ func (t *turn) personalPreGate(def nodebridge.TurnTool, input any, opts ai.ToolE
 	if def.MCP == nil && def.Native == nil {
 		return "", false // Node runs it, hooks and all
 	}
-	if def.MCP == nil && nativeInputNeedsNode(input) || personalVisionBlocks(name, input, t.p.TurnVisionInput) {
+	if def.MCP == nil { // G257: the gate reads the input as the tool gets it
+		ri, ok := nativeInputFor(name, input)
+		if !ok {
+			return "", false
+		}
+		input = ri
+	}
+	if personalVisionBlocks(name, input, t.p.TurnVisionInput) {
 		return "", false
 	}
 	raw, err := jsjson.Marshal(input)

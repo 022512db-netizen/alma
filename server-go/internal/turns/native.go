@@ -106,9 +106,14 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 		return nil, false, nil
 	}
 	in, ok := input.(*jsjson.Object)
-	if !ok || in == nil || nativeInputNeedsNode(in) {
+	if !ok || in == nil {
 		return nil, false, nil
 	}
+	ri, ok := nativeInputFor(def.Name, in) // G257: Go's references restored
+	if !ok {
+		return nil, false, nil
+	}
+	in = ri.(*jsjson.Object)
 	ctx := opts.Ctx
 	if ctx == nil {
 		ctx = t.ctx

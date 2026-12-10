@@ -156,7 +156,7 @@ func TestG178PreGateLeavesNodeToolsAndSecrets(t *testing.T) {
 	}
 	// A native call with a secret reference: Node restores it, then gates.
 	bash := nodebridge.TurnTool{Name: "Bash", Native: &nodebridge.TurnNativeTool{Kind: "Bash"}}
-	if _, blocked := tr.personalPreGate(bash, jsjson.Obj("command", "echo {{alma-secret:k}}"), opts); blocked || len(g.calls) != 0 {
+	if _, blocked := tr.personalPreGate(bash, jsjson.Obj("command", "echo {{alma-secret:fedcba9876}}"), opts); blocked || len(g.calls) != 0 { // an id Go did not issue
 		t.Fatalf("secret call gated in Go: %+v", g.calls)
 	}
 	if out, blocked := tr.personalPreGate(bash, jsjson.Obj("command", "ls"), opts); !blocked || out != "x" || len(g.calls) != 1 || g.calls[0].source != "cron" {

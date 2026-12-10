@@ -77,7 +77,7 @@ func (t *turn) ptcInvoke(ctx context.Context, c ptchost.Context, body []byte) ([
 			in = healed
 		}
 	}
-	if nativeInputNeedsNode(in) || kind == "Read" && readNeedsNode(in) {
+	if _, ok := nativeInputFor(name, in); !ok || kind == "Read" && readNeedsNode(in) { // G257: tokens as written
 		return nil, nil, false
 	}
 	argsPreview, ok := uiPreview(in, 600)
