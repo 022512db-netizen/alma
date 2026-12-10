@@ -166,6 +166,11 @@ private val Swell = 18.dp
 private val Reach = 26.dp
 private val TouchWidth = 30.dp
 private val CardHeight = 112.dp
+/** At rest a long chat shows this many ticks, the page holding the one
+ *  being read; the whole rail, packed close, only while held. Hundreds of
+ *  them at rest made a long grey bar down the edge (Discord: tangcuyu).
+ *  iOS: TurnRail.restTicks. */
+private const val RestTicks = 21
 private val Radius = 18.dp
 
 /** The turn rail over a conversation, when it has two messages sent or more. */
@@ -230,6 +235,8 @@ private fun TurnRailBody(marks: List<TurnRailMark>, current: Int?, jump: (String
         fingerY?.let { lastFingerBox[0] = it }
         val lastFinger = lastFingerBox[0]
         val ink = Theme.Text.primary
+        val resting = pick == null && fingerY == null && n > RestTicks
+        val restStart = if (resting) min(((current ?: (n - 1)) / RestTicks) * RestTicks, n - RestTicks) else 0
         Canvas(Modifier.fillMaxSize()) {
             val tick = Tick.toPx()
             val litTick = LitTick.toPx()
@@ -237,6 +244,29 @@ private fun TurnRailBody(marks: List<TurnRailMark>, current: Int?, jump: (String
             val reach = Reach.toPx()
             val edge = Edge.toPx()
             val thick = if (step < 5.dp.toPx()) 1.5.dp.toPx() else 2.dp.toPx()
+            if (resting) {
+                // A page of RestTicks around the one being read, at the
+                // usual spacing; its ends fade where the chat goes on.
+                val gap = Gap.toPx()
+                val top = (h - gap * (RestTicks - 1)) / 2
+                for (k in 0 until RestTicks) {
+                    val i = restStart + k
+                    val fromTop = if (restStart > 0) k else RestTicks
+                    val fromBottom = if (restStart + RestTicks < n) RestTicks - 1 - k else RestTicks
+                    val fade = min(1f, (min(fromTop, fromBottom) + 1) / 4f)
+                    val on = (1f - abs(i - litAt)).coerceIn(0f, 1f)
+                    val width = tick + (litTick - tick) * on
+                    val alpha = 0.28f * fade * (1 - on) + 0.95f * on
+                    val y = top + k * gap
+                    drawRoundRect(
+                        ink.copy(alpha = alpha),
+                        topLeft = Offset(w - edge - width, y - 1.dp.toPx()),
+                        size = Size(width, 2.dp.toPx()),
+                        cornerRadius = CornerRadius(1.dp.toPx()),
+                    )
+                }
+                return@Canvas
+            }
             for (i in 0 until n) {
                 val y = tickY(i)
                 val d = (y - lastFinger) / reach

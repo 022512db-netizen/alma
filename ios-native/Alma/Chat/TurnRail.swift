@@ -622,9 +622,18 @@ struct TurnRail: View {
     /// chat, and the phone lagged and ran hot (X: @Orz_C).
     static let viewTicks = 80
 
+    /// At rest a long conversation shows this many ticks, a page of them
+    /// around the one being read, at the usual spacing; the whole rail,
+    /// packed close, only while held. Alma's own conversation runs to
+    /// hundreds of messages, and packed into one column at rest its ticks
+    /// made a long grey bar down the screen's edge (Discord: tangcuyu).
+    static let restTicks = 21
+
     @ViewBuilder
     private func ticks(_ rail: (top: CGFloat, step: CGFloat), _ size: CGSize) -> some View {
-        if marks.count > Self.viewTicks {
+        if pick == nil, fingerY == nil, marks.count > Self.restTicks {
+            restingTicks(size)
+        } else if marks.count > Self.viewTicks {
             drawnTicks(rail, size)
         } else {
             tickViews(rail, size)
@@ -672,6 +681,40 @@ struct TurnRail: View {
                     .frame(width: litWidth, height: height)
                     .position(x: size.width - Self.edge - litWidth / 2, y: litY)
                     .animation(reduceMotion ? nil : Self.glide, value: lit)
+            }
+        }
+        .allowsHitTesting(false)
+    }
+
+    /// The page of `restTicks` that holds the lit tick, centred where the
+    /// rail is; the page turns only when the reader leaves it, and its
+    /// ends fade where the conversation goes on past them.
+    private func restingTicks(_ size: CGSize) -> some View {
+        let count = marks.count
+        let cap = Self.restTicks
+        let lit = current ?? count - 1
+        let start = min((lit / cap) * cap, count - cap)
+        let top = (size.height - Self.gap * CGFloat(cap - 1)) / 2
+        let color = Theme.Text.primary
+        let fade: (Int) -> Double = { k in
+            let fromTop = start > 0 ? k : cap
+            let fromBottom = start + cap < count ? cap - 1 - k : cap
+            return min(1, Double(min(fromTop, fromBottom) + 1) / 4)
+        }
+        return ZStack(alignment: .topLeading) {
+            Canvas { context, _ in
+                for k in 0..<cap where start + k != current {
+                    let ty = top + CGFloat(k) * Self.gap
+                    let rect = CGRect(x: size.width - Self.edge - Self.tick, y: ty - 1, width: Self.tick, height: 2)
+                    context.fill(Path(roundedRect: rect, cornerRadius: 1), with: .color(color.opacity(0.28 * fade(k))))
+                }
+            }
+            if let current, current >= start, current < start + cap {
+                Capsule()
+                    .fill(color.opacity(0.95))
+                    .frame(width: Self.litTick, height: 2)
+                    .position(x: size.width - Self.edge - Self.litTick / 2, y: top + CGFloat(current - start) * Self.gap)
+                    .animation(reduceMotion ? nil : Self.glide, value: current)
             }
         }
         .allowsHitTesting(false)
