@@ -687,8 +687,5 @@ func (s *Service) snapshotFile(w http.ResponseWriter, r *http.Request, _ []byte,
 		}
 		return errDefer
 	}
-	if team.Conditional(r) {
-		return errDefer
-	}
 	return team.SendFileCC(w, r, resolved, httpx.Common, "public, max-age=0")
 }

@@ -375,9 +375,10 @@ func (s *service) file(w http.ResponseWriter, r *http.Request, _ []byte, _ bool)
 }
 
 // FileDeferred reports a files request whose send() answer is not
-// reproduced (Windows paths, conditional and ranged requests).
+// reproduced: Windows paths, and validators or ranges under the kill switch
+// (G234: sendRegular answers send's 304 and defers the rest itself).
 func FileDeferred(r *http.Request) bool {
-	return runtime.GOOS == "windows" || conditional(r)
+	return runtime.GOOS == "windows" || (conditional(r) && httpx.ConditionalInNode())
 }
 
 // SendFile is res.sendFile(file) behind Cache-Control: private,
@@ -404,7 +405,7 @@ func Conditional(r *http.Request) bool { return conditional(r) }
 // send() would answer differently (a dot segment, another type, a file gone
 // since the caller looked) is ErrDefer, before a write.
 func SendFileCC(w http.ResponseWriter, r *http.Request, file string, common func(http.Header), cc string) error {
-	if !filepath.IsAbs(file) || containsDotFile(file) || conditional(r) {
+	if !filepath.IsAbs(file) || containsDotFile(file) || (conditional(r) && httpx.ConditionalInNode()) {
 		return httpx.ErrDefer
 	}
 	return sendRegular(w, r, file, common, cc, func() error { return httpx.ErrDefer })
@@ -449,13 +450,25 @@ func sendRegular(w http.ResponseWriter, r *http.Request, file string, common fun
 	if st, err = f.Stat(); err != nil || !st.Mode().IsRegular() {
 		return httpx.ErrDefer
 	}
+	ms := statMs(st.ModTime())
+	lastModified := time.UnixMilli(ms).UTC().Format(http.TimeFormat)
+	etag := `W/"` + strconv.FormatInt(st.Size(), 16) + "-" + strconv.FormatInt(ms, 16) + `"`
+	// G234: send's conditional GET (its 304) in Go; a precondition or a
+	// range it would answer otherwise stays Node's.
+	fresh, ok := httpx.FileFresh(r, etag, lastModified)
+	if !ok || (conditional(r) && httpx.ConditionalInNode()) {
+		return httpx.ErrDefer
+	}
 	h := w.Header()
 	common(h)
 	h.Set("Cache-Control", cc)
 	h.Set("Accept-Ranges", "bytes")
-	ms := statMs(st.ModTime())
-	h.Set("Last-Modified", time.UnixMilli(ms).UTC().Format(http.TimeFormat))
-	h.Set("ETag", `W/"`+strconv.FormatInt(st.Size(), 16)+"-"+strconv.FormatInt(ms, 16)+`"`)
+	h.Set("Last-Modified", lastModified)
+	h.Set("ETag", etag)
+	if fresh {
+		httpx.NotModified(w)
+		return nil
+	}
 	h.Set("Content-Type", typ)
 	h.Set("Content-Length", strconv.FormatInt(st.Size(), 10))
 	w.WriteHeader(http.StatusOK)

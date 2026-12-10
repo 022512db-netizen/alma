@@ -11,6 +11,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -101,7 +102,7 @@ func Fresh(r *http.Request, status int, etag string) bool {
 	if !(status >= 200 && status < 300) && status != http.StatusNotModified {
 		return false
 	}
-	noneMatch := r.Header.Get("If-None-Match")
+	noneMatch := noneMatchHeader(r)
 	modifiedSince := r.Header.Get("If-Modified-Since")
 	if noneMatch == "" && modifiedSince == "" {
 		return false
@@ -109,21 +110,82 @@ func Fresh(r *http.Request, status int, etag string) bool {
 	if noCacheRe.MatchString(r.Header.Get("Cache-Control")) {
 		return false
 	}
-	if noneMatch != "" && noneMatch != "*" {
-		matched := false
-		for _, m := range strings.Split(noneMatch, ",") {
-			m = strings.TrimSpace(m)
-			if m == etag || m == "W/"+etag || "W/"+m == etag {
-				matched = true
-				break
-			}
-		}
-		if !matched {
-			return false
-		}
+	// fresh 2: If-None-Match takes precedence over If-Modified-Since.
+	if noneMatch != "" {
+		return etagMatches(noneMatch, etag)
 	}
 	// If-Modified-Since against a response with no Last-Modified is stale.
-	return modifiedSince == ""
+	return false
+}
+
+// noneMatchHeader is req.headers['if-none-match']: Node joins repeated
+// lines with ", ".
+func noneMatchHeader(r *http.Request) string {
+	return strings.Join(r.Header.Values("If-None-Match"), ", ")
+}
+
+// etagMatches is fresh's If-None-Match test: "*", or a token of the list
+// (parseTokenList: split on commas, spaces around each dropped) equal to
+// etag, weak or not.
+func etagMatches(noneMatch, etag string) bool {
+	if noneMatch == "*" {
+		return true
+	}
+	if etag == "" {
+		return false
+	}
+	for _, m := range strings.Split(noneMatch, ",") {
+		m = strings.Trim(m, " ")
+		if m == etag || m == "W/"+etag || "W/"+m == etag {
+			return true
+		}
+	}
+	return false
+}
+
+// FileFresh is send()'s conditional GET for a file it answers 200 with
+// these ETag and Last-Modified (fresh, from the fresh package): fresh=true
+// is its 304. ok=false is a request Go leaves to Node: If-Match or
+// If-Unmodified-Since (send's 412 check), a Range on an answer that is not
+// fresh (206/416), or an If-Modified-Since date Go cannot read.
+func FileFresh(r *http.Request, etag, lastModified string) (fresh, ok bool) {
+	h := r.Header
+	if h.Get("If-Match") != "" || h.Get("If-Unmodified-Since") != "" {
+		return false, false
+	}
+	noneMatch, since := noneMatchHeader(r), h.Get("If-Modified-Since")
+	switch {
+	case noneMatch == "" && since == "":
+	case noCacheRe.MatchString(h.Get("Cache-Control")):
+	case noneMatch != "":
+		// fresh 2: If-None-Match takes precedence over If-Modified-Since.
+		fresh = etagMatches(noneMatch, etag)
+	default:
+		lm, err := http.ParseTime(lastModified)
+		ims, err2 := http.ParseTime(since)
+		if err != nil || err2 != nil {
+			return false, false
+		}
+		fresh = !lm.After(ims)
+	}
+	if !fresh && h.Get("Range") != "" {
+		return false, false
+	}
+	return fresh, true
+}
+
+// ConditionalInNode is the kill switch ALMA_NODE_FILE_CONDITIONAL=1: a
+// file request with a validator or a range is Node's again (G234).
+func ConditionalInNode() bool { return os.Getenv("ALMA_NODE_FILE_CONDITIONAL") == "1" }
+
+// NotModified is send()'s 304: the headers already set, less the
+// Content-* ones, and no body.
+func NotModified(w http.ResponseWriter) {
+	h := w.Header()
+	for _, k := range []string{"Content-Encoding", "Content-Language", "Content-Length", "Content-Range", "Content-Type"} {
+		h.Del(k)
+	}
+	w.WriteHeader(http.StatusNotModified)
 }
 
 // ReadBody reads at most limit+1 bytes. over reports a body past the

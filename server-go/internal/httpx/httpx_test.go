@@ -33,7 +33,10 @@ func TestSendConditional(t *testing.T) {
 		{"GET", map[string]string{"If-None-Match": tag}, 304, ""},
 		{"GET", map[string]string{"If-None-Match": `"x", ` + tag}, 304, ""},
 		{"GET", map[string]string{"If-None-Match": tag, "Cache-Control": "no-cache"}, 200, string(body)},
-		{"GET", map[string]string{"If-None-Match": tag, "If-Modified-Since": "Mon, 01 Jan 2024 00:00:00 GMT"}, 200, string(body)},
+		// fresh 2 (G234): If-None-Match takes precedence over If-Modified-Since.
+		{"GET", map[string]string{"If-None-Match": tag, "If-Modified-Since": "Mon, 01 Jan 2024 00:00:00 GMT"}, 304, ""},
+		{"GET", map[string]string{"If-None-Match": "*", "If-Modified-Since": "x"}, 304, ""},
+		{"GET", map[string]string{"If-Modified-Since": "Mon, 01 Jan 2024 00:00:00 GMT"}, 200, string(body)},
 		{"PUT", map[string]string{"If-None-Match": tag}, 200, string(body)},
 	} {
 		r := httptest.NewRequest(c.method, "/x", nil)

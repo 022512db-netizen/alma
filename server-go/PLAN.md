@@ -25678,3 +25678,18 @@ the source is read from the node_modules `require.resolve` finds from
 the server bundle (lib/node_modules in the app, the repo root in dev).
 A non-string html and a source Go cannot find stay Node's. Kill switch
 `ALMA_NODE_CHROME_READ=1`. Test: TestG233ChromeRead.
+
+## G234 — revalidated files without Node
+
+A file answer with a validator (If-None-Match, If-Modified-Since) was
+Node's: the gallery cache, activity screenshots and team files (herdr's
+file routes went to Go in 33a198d36). Each revalidation by a client cache
+woke Node, or was proxied once it was up. `httpx.FileFresh` is send
+1.2.0's conditional GET over fresh 2.0.0 (If-None-Match takes precedence;
+`*`; parseTokenList; no-cache), and `httpx.NotModified` is its 304
+(Content-* removed). Go answers the 304 or the plain 200; If-Match /
+If-Unmodified-Since (send's 412), a range on a stale answer and an
+If-Modified-Since Go cannot parse stay Node's. `httpx.Fresh` (res.send)
+now also gives If-None-Match precedence, as fresh 2.0.0 does. Kill switch
+`ALMA_NODE_FILE_CONDITIONAL=1`. Tests: TestG234FileFresh,
+TestG234SendConditional.

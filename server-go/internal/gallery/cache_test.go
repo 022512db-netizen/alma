@@ -75,9 +75,22 @@ func TestCacheConditionalDefers(t *testing.T) {
 	os.WriteFile(filepath.Join(data, "gallery_cache", "a.png"), []byte("x"), 0o644)
 	reg := router.New("")
 	RegisterCache(reg, data)
-	for _, hd := range []string{"If-None-Match", "If-Modified-Since", "Range", "If-Range", "If-Match", "If-Unmodified-Since"} {
+	// G234: send's 304/200 for validators is Go's; a precondition, a range
+	// on a stale answer and a date Go cannot read stay Node's.
+	for _, hd := range []string{"If-Modified-Since", "Range", "If-Match", "If-Unmodified-Since"} {
 		if err := serve(reg, "/api/gallery/cache/a.png", hd); !errors.Is(err, httpx.ErrDefer) {
 			t.Errorf("%s: want defer, got %v", hd, err)
+		}
+	}
+	for _, hd := range []string{"If-None-Match", "If-Range"} {
+		if err := serve(reg, "/api/gallery/cache/a.png", hd); err != nil {
+			t.Errorf("%s: want Go's 200, got %v", hd, err)
+		}
+	}
+	t.Setenv("ALMA_NODE_FILE_CONDITIONAL", "1")
+	for _, hd := range []string{"If-None-Match", "If-Range"} {
+		if err := serve(reg, "/api/gallery/cache/a.png", hd); !errors.Is(err, httpx.ErrDefer) {
+			t.Errorf("kill switch %s: want defer, got %v", hd, err)
 		}
 	}
 }

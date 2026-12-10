@@ -63,14 +63,14 @@ func RegisterCache(r *router.Registry, dataDir string) {
 }
 
 // cacheRel is the file path below the mount for a request serve-static
-// answers like a plain file read: no conditional or Range headers, and a
-// raw path with nothing to decode or normalize (no '%', backslash, colon,
+// answers like a file read (validators and ranges as team.SendStatic
+// answers them), from a raw path with nothing to decode or normalize (no '%', backslash, colon,
 // empty, dot or dot-leading segment, no trailing slash).
 func cacheRel(r *http.Request) (string, bool) {
-	for _, h := range []string{"If-None-Match", "If-Modified-Since", "If-Match", "If-Unmodified-Since", "Range", "If-Range"} {
-		if r.Header.Get(h) != "" {
-			return "", false
-		}
+	// G234: send's 304 is team.SendStatic's; a precondition or a range it
+	// would answer otherwise is deferred there.
+	if team.Conditional(r) && httpx.ConditionalInNode() {
+		return "", false
 	}
 	raw := r.RequestURI
 	if i := strings.IndexByte(raw, '?'); i >= 0 {
