@@ -25429,3 +25429,17 @@ the branch (`goUserSave` → `goEntered.saved`), skipping its own insert.
 - `enteredSends.note` already records `Replace` for the body sections.
 - Kill switch `ALMA_NODE_GEN_EDIT_ENTRY=1`.
 - Tests: `threads/entry_test.go` (TestEntryFallback).
+
+## G218 — the personal main conversation's reply push, in Go
+
+- With Node idle, a reply in the personal agent's main conversation no
+  longer wakes Node for its phone push: `personalReplyNotify` reports the
+  main conversation, and once the preview is known `personalRepeatOf`
+  runs G168's `cronops.RepeatedReply` over the active path (Node's
+  `getPersonalAgent()?.repeatOf`). A repeat sends nothing; otherwise the
+  push goes out as for any other thread.
+- An active path Go does not read as Node does (`personalActivePath` not
+  ok) still asks Node.
+- Kill switches: `ALMA_NODE_PERSONAL_REPLY_NOTIFY=1`, or
+  `ALMA_NODE_PERSONAL_NOTICES=1`.
+- Tests: `server/g218_replynotify_test.go` (migrated temp DB, fake push).

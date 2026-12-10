@@ -36,7 +36,12 @@ func pushServer(t *testing.T) (*Server, *sql.DB, *[]string) {
 func pushServerWith(t *testing.T, schema string) (*Server, *sql.DB, *[]string) {
 	t.Helper()
 	t.Setenv("ALMA_USER_DATA_DIR", t.TempDir()) // no personal state.json
-	db := routetest.DB(t, schema)
+	return pushServerOn(t, routetest.DB(t, schema))
+}
+
+// pushServerOn is pushServerWith on a database already made.
+func pushServerOn(t *testing.T, db *sql.DB) (*Server, *sql.DB, *[]string) {
+	t.Helper()
 	if _, err := db.Exec(`INSERT INTO mobile_push_devices (token, created_at, updated_at) VALUES (?, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')`, strings.Repeat("a", 64)); err != nil {
 		t.Fatal(err)
 	}

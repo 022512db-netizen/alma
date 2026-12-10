@@ -161,7 +161,8 @@ INSERT INTO chat_messages (id, message) VALUES ('m', '{"parts":[{"type":"text","
 	if s.Personal.Current() == nil {
 		t.Fatal("not attached")
 	}
-	// The main conversation: repeatOf is Node's.
+	// The main conversation, its active path not read as Node reads it
+	// (G218: TestG218PersonalMainReplyNotify): Node's.
 	if err := run("main"); !errors.Is(err, errReplyNotifyNode) {
 		t.Fatalf("main: %v", err)
 	}

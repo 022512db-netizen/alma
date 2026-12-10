@@ -207,16 +207,16 @@ func replyText(ctx context.Context, db *sql.DB, messageID string) (string, error
 }
 
 // replyNotifyGo is fireBackgroundReplyNotification's phone push, built
-// here while Node is idle. errReplyNotifyNode: Node's to send (the personal
-// main conversation, whose repeatOf only Node knows).
+// here while Node is idle. errReplyNotifyNode: Node's to send.
 func (s *Server) replyNotifyGo(ctx context.Context, db *sql.DB, threadID, messageID, overview string) error {
 	// G38a: the agent Go attached answers ownsNotification here.
-	if skip, err := s.personalReplyNotify(ctx, threadID); err != nil || skip {
+	skip, personalMain, err := s.personalReplyNotify(ctx, threadID)
+	if err != nil || skip {
 		return err
 	}
 	// Channel-driven threads deliver the reply inside that app.
 	var one int
-	err := db.QueryRowContext(ctx, `SELECT 1 FROM channel_mappings WHERE thread_id = ? LIMIT 1`, threadID).Scan(&one)
+	err = db.QueryRowContext(ctx, `SELECT 1 FROM channel_mappings WHERE thread_id = ? LIMIT 1`, threadID).Scan(&one)
 	if err == nil {
 		return nil
 	}
@@ -238,6 +238,13 @@ func (s *Server) replyNotifyGo(ctx context.Context, db *sql.DB, threadID, messag
 	}
 	if preview == "" {
 		return nil
+	}
+	// Alma restating the reply she just sent (personal main chat): the
+	// clients hide it, so nobody is buzzed for it either.
+	if personalMain {
+		if of, err := s.personalRepeatOf(ctx, threadID, messageID); err != nil || of != "" {
+			return err
+		}
 	}
 	title, err := threadTitle(ctx, db, threadID)
 	if err != nil {
