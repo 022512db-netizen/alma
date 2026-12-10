@@ -114,6 +114,10 @@ type Request struct {
 	chosenKeys   []string
 	chosenGated  bool
 	chosenWhy    string
+	// Lead (G221) is a lead chat's turn: leadToolGate cuts its tools to
+	// what a lead holds (gateLead, after every other gate).
+	Lead      bool
+	leadGated bool
 	// Compact is autoCompactSettings and contextWindow (compact.go, 4.2d).
 	Compact *Compact
 	// RetryOf is the turn's retryOfMessageId; Insert its insertOptions,
@@ -478,6 +482,9 @@ func (q *Request) effectiveKeys() []string {
 	if q.chosenGated {
 		return q.chosenKeys
 	}
+	if q.leadGated && q.Keys != nil {
+		return keptIn(q.Keys, q.Tools)
+	}
 	return q.Keys
 }
 
@@ -488,6 +495,8 @@ func (q *Request) effectiveKeys() []string {
 // tools) there is no gate and Tools are that catalog. Recomputed from
 // Chosen on each call: the turn_prompt's provider and row may come later.
 func (q *Request) applyChosen() {
+	defer q.gateLead()
+	q.leadGated = false
 	g := q.Chosen
 	if g == nil {
 		return

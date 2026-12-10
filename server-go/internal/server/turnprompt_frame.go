@@ -786,8 +786,11 @@ func (s *Server) turnToolsRequest(id string, in, out *jsonx.Object) {
 	}
 	keys, auto, keysWhy := turnprep.KeysAnswer(out.Val("keys"), in.Val("toolKeys"))
 	mcpDefs, mcpDefsWhy := s.turnMCPDefs(in, res) // G35
+	tid, _ := in.Val("threadId").(string)
+	lead := tid != "" && leadThread(tid) // G221: leadToolGate
 	s.prepReqs.Update(id, func(q *turnprep.Request) {
 		q.Tools, q.ToolsWhy = names, why
+		q.Lead = lead
 		q.MCPDefs, q.MCPDefsWhy = mcpDefs, mcpDefsWhy
 		q.Catalog = nil
 		if res != nil {

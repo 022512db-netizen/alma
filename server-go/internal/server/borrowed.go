@@ -36,7 +36,8 @@ const borrowedClockSlack = 5 * time.Second
 //     send; a client's entered send carries none);
 //   - the background-completion drain (drainBgCompletionsForUserTurn) and
 //     the resumable-harness notice, for a send with a text part, after it;
-//   - personalAgent.contextFor, put first.
+//   - personalAgent.contextFor, put first;
+//   - a lead chat's leadService.contextFor, before that (G221).
 //
 // The drain's queue and isHarnessRunning are Node's: with no Node they are
 // empty and false, and while Node runs Go reads them so too (the check
@@ -63,6 +64,17 @@ func (s *Server) goEphemeral(ctx context.Context, db *sql.DB, threadID string, h
 				} else {
 					e = p
 				}
+			}
+		}
+	}
+	// G221: a lead chat's roster and standing instructions, put first
+	// (prepareTurn's lead step, after the personal one).
+	if s.leads != nil {
+		if l, ok := s.leads.ContextFor(threadID); ok && l != "" {
+			if e != "" {
+				e = l + "\n\n" + e
+			} else {
+				e = l
 			}
 		}
 	}

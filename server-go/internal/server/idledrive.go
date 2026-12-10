@@ -135,6 +135,9 @@ func idleFrameWhy(frame []byte) string {
 	return ""
 }
 
+// idleLeadEnabled: a lead chat's turn is prepared Node-less (G221).
+func idleLeadEnabled() bool { return os.Getenv("ALMA_NODE_IDLE_LEAD") != "1" }
+
 // leadThread is LeadService.isLeadThread from its store
 // (<userData>/leads/leads.json, leads["alma:"+id].active === true). A
 // missing or unreadable store is no lead, as Node's load.
@@ -175,10 +178,19 @@ func (s *Server) idleBuild(ctx context.Context, in threads.IdleSend) (turnID str
 	if why := idleFrameWhy(in.Frame); why != "" {
 		return "", nil, nil, "the send has " + why
 	}
-	if leadThread(in.ThreadID) {
-		// prepareTurn's lead step (leadService.contextFor): the lead's
-		// tools and standing instructions are Node's.
-		return "", nil, nil, "lead thread"
+	lead := leadThread(in.ThreadID)
+	if lead {
+		// G221: prepareTurn's lead step is Go's while the leads are
+		// (G159); with Node's leads its roster is Node's.
+		switch {
+		case !idleLeadEnabled():
+			return "", nil, nil, "lead thread (ALMA_NODE_IDLE_LEAD)"
+		case s.leads == nil:
+			return "", nil, nil, "lead thread (the leads are Node's)"
+		}
+		if _, ok := s.leads.ContextFor(in.ThreadID); !ok {
+			return "", nil, nil, "lead thread (no roster)"
+		}
 	}
 	quick, snippet, why := s.idleQuickChat(ctx, in.Frame)
 	if why != "" {
@@ -252,6 +264,17 @@ func (s *Server) idleBuild(ctx context.Context, in threads.IdleSend) (turnID str
 	} else if inherited {
 		log.Printf("[GoIdle] thread %s: %s turn inherits the last interactive turn's settings", in.ThreadID, e.Source())
 		s.entered.retarget(in.ThreadID, e)
+	}
+	if lead {
+		// prepareTurn's lead step: the lead's tools, no MCP servers (its
+		// roster joins the ephemeral context in goEphemeral).
+		keys := make([]any, len(turnprep.LeadToolKeys))
+		for i, k := range turnprep.LeadToolKeys {
+			keys[i] = k
+		}
+		e.ToolKeys, e.EnabledMCP = keys, []any{}
+		s.entered.retarget(in.ThreadID, e)
+		log.Printf("[GoIdle] thread %s: lead turn, its tools and roster set in Go", in.ThreadID)
 	}
 	// G28b: completions pending for the thread join a user's send
 	// (drainBgCompletionsForUserTurn), taken once the turn is Go's.

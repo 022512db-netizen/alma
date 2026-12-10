@@ -25487,3 +25487,22 @@ on the idle driver only; with Node up (`!branches`) and for a retry the
 send stays Node's. feishu, lark and raft are not admitted. Kill switch
 `ALMA_NODE_IDLE_CHANNEL=1`. Tests: `threads/g220_channel_test.go`,
 `turnprep/g220_channeleffort_test.go`, `server/g220_idlechannel_test.go`.
+
+## G221 — a lead chat's turn, Node-less
+
+A thread in lead mode (docs/lead.md) sent the idle driver to Node ("lead
+thread"). While the leads are Go's (G159), its turn is now prepared in Go,
+as prepareTurn's lead step and leadToolGate do it:
+
+- `idleBuild`: after the capture-or-inherit, the send asks for
+  `turnprep.LeadToolKeys` (LEAD_TOOL_KEYS) with no MCP servers.
+- `goEphemeral`: `lead.Service.ContextFor` (the lead's roster and standing
+  instructions) goes first, before the personal agent's.
+- `turnprep.Request.Lead` (set from the turn_tools frame's thread):
+  `gateLead`, at the end of `applyChosen`, cuts the tools to LEAD_ALLOWED and
+  the effective keys and active list to those kept.
+- Bash stays on Node's tool shell (`goBashBlock` gives a lead none), where
+  `leadBashGate` limits it to `alma` and text filters.
+
+With Node's leads (`ALMA_NODE_LEADS=1`) or a lead with no roster the send
+stays Node's. Kill: `ALMA_NODE_IDLE_LEAD=1`.

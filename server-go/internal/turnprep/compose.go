@@ -250,7 +250,7 @@ func composeSelections(q *Request, c *Composed) {
 	// narrows the active list and the effective keys to its catalog.
 	chosenWhy, gatedActive := q.chosenWhy, q.chosenActive
 	var gated []string
-	if q.chosenGated {
+	if q.chosenGated || q.leadGated { // G221: leadToolGate's cut too
 		gated = q.Tools
 	}
 	switch {
@@ -295,6 +295,8 @@ func composeSelections(q *Request, c *Composed) {
 		l := append([]string{}, q.ActiveTools...)
 		if q.Chosen != nil {
 			l = gatedActive
+		} else if q.leadGated {
+			l = keptIn(l, q.Tools)
 		}
 		p.InitialActiveTools = &l
 		c.own("initialActiveTools")
