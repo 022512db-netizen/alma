@@ -25201,3 +25201,13 @@ bridge token" (a revoked device's socket stays Node's, which closes it
 `device_revoked` first). Kill switch `ALMA_NODE_IAB_RTC_PAGE=1`. Contract:
 TestIabRtcBridgeToken, TestWsIabRtcBridgeBadToken. The runtime-bound list
 in routes.sh / ROUTES.md drops the page and G203's clipboard and fetch.
+
+## G206 — what a running Node is still used for
+
+G19 logs only the reason Node woke. Once it is up, every later need (a
+route Go hands back, a bridge call, a WebSocket frame) went to it unseen,
+so the user's native.log could not say what keeps Node in use after
+launch. Each distinct later reason is now logged once per run, `[GoLazy]
+Node also needed: <reason>` (ids folded as in the proxy trace), up to 64
+reasons; after that the need path is as cheap as before. Kill switch
+`ALMA_GO_NEED_TALLY=0`. This tally drives the next ports.

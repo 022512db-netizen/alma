@@ -336,6 +336,8 @@ type Server struct {
 	// lazyResets counts the generations the startup steps reset, which
 	// Node's resume pass picks up (G19: a reason to start Node at boot).
 	lazyResets int
+	// needs is G206's tally of what a running Node is still used for.
+	needs      needTally
 	bootResets []startup.Reset // G51: those threads, for Go's recovery pass
 	recov      recoveryState   // G51
 	appReady   appReadyState   // G52

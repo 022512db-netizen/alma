@@ -93,7 +93,9 @@ func (s *Server) nodeIdle() bool { return s.lazy() && s.Child.Idle() }
 
 // lazyWants reports whether a need should be named now: before the wake,
 // or always with the trace on.
-func (s *Server) lazyWants() bool { return s.lazy() && (lazyTrace || s.Child.Idle()) }
+func (s *Server) lazyWants() bool {
+	return s.lazy() && (lazyTrace || s.Child.Idle() || s.needs.open()) // G206: and while the tally takes reasons
+}
 
 // need asks for the Node child (no wait).
 func (s *Server) need(reason string) {
@@ -102,6 +104,8 @@ func (s *Server) need(reason string) {
 	}
 	if lazyTrace {
 		log.Printf("[GoLazy] need %s", reason)
+	} else if !s.Child.Idle() {
+		s.tallyNeed(reason) // G206
 	}
 	s.Child.Demand(reason)
 }
