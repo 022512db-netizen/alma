@@ -26343,3 +26343,29 @@ UI tool outputs by key, whatever the binary is. So:
   MCP tools are replayed (an MCP image goes to the model whatever it sees,
   then the strip), as G269 does for the relay screenshot.
 - Kill switch ALMA_NODE_HISTORY_MCP_BINARY=1.
+
+## G271 — the Anthropic proxy prepares in Go
+
+Every request Claude Code sent through /anthropic-proxy/:providerId woke
+Node for /__alma_go/proxy/prepare: the provider lookup, the request schema,
+the OpenAI SDK's request shape and the model API-type cache were Node's.
+llmproxy prepare.go now mirrors them for the Anthropic route:
+
+- resolveProxyRoute: the 400/404/401 replies, the base URL per provider
+  type (aihubmix's inferera rewrite included) and the model choice
+  (resolveAcpProxyModel over the ACP manager Go runs, the request's model,
+  the first enabled model).
+- anthropicMessagesRequestSchema, buildAnthropicChatPayload (capped
+  max_tokens from Go's capability resolution) and
+  buildAnthropicResponsesRequest, assistant prefill included.
+- sdkChatRequest: openai 6.25.0's URL and headers (sorted, lower-case),
+  from the bundled runtime's VERSION file; Go sends the SDK's real class
+  name in User-Agent where the minified bundle sends its renamed one.
+- The API-type cache lives in Go; Node is told only when it is awake.
+
+Node's prepare keeps plugin, Copilot and Google providers, ACP while Node
+owns it, a body the schema rejects (zod's issues in the 400), a base URL
+the WHATWG parser would rewrite, a dev build with no VERSION file,
+OPENAI_ORG_ID / OPENAI_PROJECT_ID, and the Responses route. Fixture:
+testdata/g271_prepare.json (Node's answers, vitest). Kill switch
+ALMA_NODE_PROXY_PREPARE=1.

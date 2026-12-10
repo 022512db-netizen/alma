@@ -3,12 +3,14 @@
 // over a provider's Chat Completions endpoint, with the Responses API as
 // the fallback for a model that is not a chat model.
 //
-// Node keeps the provider lookup, the request schemas, the OpenAI SDK's
-// request shape and the model API-type cache (go-proxy-bridge.ts): Go asks
-// /__alma_go/proxy/prepare for the first upstream request, then streams
-// and converts. Whatever Go cannot send (plugin and Google providers,
-// useResponsesAPI, a "system" proxy it cannot resolve, ...) is deferred to
-// Node before anything is written.
+// The Anthropic route's prepare step (provider lookup, request schema, the
+// OpenAI SDK's request shape, the model API-type cache) runs in Go
+// (prepare.go, G271); the Responses route and whatever Go's prepare does
+// not mirror ask Node's /__alma_go/proxy/prepare (go-proxy-bridge.ts) for
+// the first upstream request. Go then streams and converts. Whatever Go
+// cannot send (plugin and Google providers, useResponsesAPI, a "system"
+// proxy it cannot resolve, ...) is deferred to Node before anything is
+// written.
 package llmproxy
 
 import (
@@ -16,6 +18,7 @@ import (
 	"math"
 	"math/rand/v2"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/httpx"
@@ -50,6 +53,15 @@ type Service struct {
 	Sleep func(ctx context.Context, d time.Duration)
 	Now   func() time.Time
 	Rand  func() float64
+	// Prepare is the Anthropic route's prepare step in Go (G271); nil asks
+	// Node's for every request.
+	Prepare *Preparer
+	// NodeIdle reports a parked Node sidecar: the API type Go learns is
+	// then kept in Go only, not sent to wake it.
+	NodeIdle func() bool
+
+	typesMu  sync.Mutex
+	apiTypes map[string]string
 }
 
 func (s *Service) sleep(ctx context.Context, d time.Duration) {
@@ -113,9 +125,15 @@ func (s *Service) handle(route string, w http.ResponseWriter, r *http.Request, r
 		auth = auths[0]
 	}
 	ctx := r.Context()
-	ans, err := s.Bridge.ProxyPrepare(ctx, route, router.Param(r, "providerId"), auth, len(auths) > 0, body)
-	if err != nil {
-		return httpx.ErrDefer
+	var ans *jsonx.Object
+	if route == "anthropic" {
+		ans = s.prepareAnthropic(ctx, router.Param(r, "providerId"), body)
+	}
+	if ans == nil {
+		var err error
+		if ans, err = s.Bridge.ProxyPrepare(ctx, route, router.Param(r, "providerId"), auth, len(auths) > 0, body); err != nil {
+			return httpx.ErrDefer
+		}
 	}
 	switch ans.Val("kind") {
 	case "reply":
@@ -253,6 +271,10 @@ func anthropicError(err error) *jsonx.Object {
 
 // apiType records what the request learned about the model (Node's cache).
 func (c *conv) apiType(a *anthropicPlan, typ string) {
+	c.svc.markAPIType(a.baseURL, a.modelName, typ)
+	if c.svc.NodeIdle != nil && c.svc.NodeIdle() {
+		return
+	}
 	_ = c.svc.Bridge.ProxyAPIType(context.WithoutCancel(c.ctx), a.baseURL, a.modelName, typ)
 }
 

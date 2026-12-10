@@ -1,0 +1,865 @@
+{
+ "node": "v22.22.0",
+ "platform": "darwin",
+ "arch": "arm64",
+ "cases": {
+  "full https://up.example.invalid/v1": {
+   "body": {
+    "model": "gpt-x",
+    "max_tokens": 20000,
+    "temperature": 0.5,
+    "top_p": 1,
+    "stop_sequences": [
+     "END"
+    ],
+    "system": [
+     {
+      "type": "text",
+      "text": "You are A."
+     },
+     {
+      "type": "text",
+      "text": "Be brief."
+     }
+    ],
+    "metadata": {
+     "user_id": "u1"
+    },
+    "tools": [
+     {
+      "name": "Read",
+      "description": "read a file",
+      "input_schema": {
+       "type": "object",
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       }
+      }
+     },
+     {
+      "name": "Ls",
+      "input_schema": {
+       "type": "object"
+      }
+     }
+    ],
+    "tool_choice": {
+     "type": "any"
+    },
+    "messages": [
+     {
+      "role": "user",
+      "content": "  "
+     },
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "look é"
+       },
+       {
+        "type": "image",
+        "source": {
+         "type": "base64",
+         "media_type": "image/png",
+         "data": "iVBORw0KGgo="
+        }
+       }
+      ]
+     },
+     {
+      "role": "assistant",
+      "content": [
+       {
+        "type": "text",
+        "text": "ok"
+       },
+       {
+        "type": "text",
+        "text": " "
+       },
+       {
+        "type": "tool_use",
+        "id": "call_1",
+        "name": "Read",
+        "input": {
+         "path": "/a",
+         "n": 1.5
+        }
+       }
+      ]
+     },
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "tool_result",
+        "tool_use_id": "call_1",
+        "content": [
+         {
+          "type": "text",
+          "text": "line1"
+         },
+         {
+          "type": "image",
+          "source": {}
+         },
+         {
+          "type": "text",
+          "text": "line2"
+         }
+        ],
+        "is_error": true
+       },
+       {
+        "type": "tool_result",
+        "tool_use_id": "call_2",
+        "content": "plain"
+       },
+       {
+        "type": "tool_result",
+        "tool_use_id": "call_3"
+       },
+       {
+        "type": "text",
+        "text": "next"
+       }
+      ]
+     },
+     {
+      "role": "assistant",
+      "content": [
+       {
+        "type": "tool_use",
+        "id": "call_4",
+        "name": "Ls",
+        "input": {}
+       }
+      ]
+     },
+     {
+      "role": "assistant",
+      "content": "plain answer"
+     },
+     {
+      "role": "user",
+      "content": "go on"
+     }
+    ]
+   },
+   "answer": {
+    "kind": "go",
+    "route": "anthropic",
+    "stream": false,
+    "model": "gpt-x",
+    "baseUrl": "https://up.example.invalid/v1",
+    "cachedApiType": null,
+    "chat": {
+     "url": "https://up.example.invalid/v1/chat/completions",
+     "headers": [
+      [
+       "accept",
+       "application/json"
+      ],
+      [
+       "authorization",
+       "Bearer k-test"
+      ],
+      [
+       "content-type",
+       "application/json"
+      ],
+      [
+       "user-agent",
+       "OpenAI/JS 6.25.0"
+      ],
+      [
+       "x-stainless-arch",
+       "arm64"
+      ],
+      [
+       "x-stainless-lang",
+       "js"
+      ],
+      [
+       "x-stainless-os",
+       "MacOS"
+      ],
+      [
+       "x-stainless-package-version",
+       "6.25.0"
+      ],
+      [
+       "x-stainless-retry-count",
+       "0"
+      ],
+      [
+       "x-stainless-runtime",
+       "node"
+      ],
+      [
+       "x-stainless-runtime-version",
+       "v22.22.0"
+      ]
+     ],
+     "body": "{\"model\":\"gpt-x\",\"messages\":[{\"role\":\"system\",\"content\":\"You are A.\\nBe brief.\"},{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"look é\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,iVBORw0KGgo=\"}}]},{\"role\":\"assistant\",\"content\":\"ok\",\"tool_calls\":[{\"id\":\"call_1\",\"type\":\"function\",\"function\":{\"name\":\"Read\",\"arguments\":\"{\\\"path\\\":\\\"/a\\\",\\\"n\\\":1.5}\"}}]},{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"next\"}]},{\"role\":\"tool\",\"tool_call_id\":\"call_1\",\"content\":\"Error: line1\\nline2\"},{\"role\":\"tool\",\"tool_call_id\":\"call_2\",\"content\":\"plain\"},{\"role\":\"tool\",\"tool_call_id\":\"call_3\",\"content\":\"\"},{\"role\":\"assistant\",\"content\":\" \",\"tool_calls\":[{\"id\":\"call_4\",\"type\":\"function\",\"function\":{\"name\":\"Ls\",\"arguments\":\"{}\"}}]},{\"role\":\"assistant\",\"content\":\"plain answer\"},{\"role\":\"user\",\"content\":\"go on\"}],\"max_completion_tokens\":8192,\"temperature\":0.5,\"top_p\":1,\"stop\":[\"END\"],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"Read\",\"description\":\"read a file\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"}}}}},{\"type\":\"function\",\"function\":{\"name\":\"Ls\",\"parameters\":{\"type\":\"object\"}}}],\"tool_choice\":\"required\"}",
+     "timeoutMs": 600000,
+     "maxRetries": 2
+    },
+    "responses": {
+     "url": "https://up.example.invalid/v1/responses",
+     "headers": [
+      [
+       "Content-Type",
+       "application/json"
+      ],
+      [
+       "Authorization",
+       "Bearer k-test"
+      ]
+     ],
+     "body": "{\"model\":\"gpt-x\",\"input\":[{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"look é\"},{\"type\":\"input_image\",\"image_url\":\"data:image/png;base64,iVBORw0KGgo=\"}]},{\"type\":\"function_call\",\"call_id\":\"call_1\",\"name\":\"Read\",\"arguments\":\"{\\\"path\\\":\\\"/a\\\",\\\"n\\\":1.5}\"},{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"ok\"}]},{\"type\":\"function_call_output\",\"call_id\":\"call_1\",\"output\":\"Error: line1\\nline2\"},{\"type\":\"function_call_output\",\"call_id\":\"call_2\",\"output\":\"plain\"},{\"type\":\"function_call_output\",\"call_id\":\"call_3\",\"output\":\"\"},{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"next\"}]},{\"type\":\"function_call\",\"call_id\":\"call_4\",\"name\":\"Ls\",\"arguments\":\"{}\"},{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"plain answer\"}]},{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"go on\"}]}],\"instructions\":\"You are A.\\nBe brief.\",\"max_output_tokens\":8192,\"temperature\":0.5,\"top_p\":1,\"tools\":[{\"type\":\"function\",\"name\":\"Read\",\"description\":\"read a file\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"}}}},{\"type\":\"function\",\"name\":\"Ls\",\"parameters\":{\"type\":\"object\"}}],\"stream\":false}"
+    }
+   }
+  },
+  "full http://127.0.0.1:8080/api/": {
+   "body": {
+    "model": "gpt-x",
+    "max_tokens": 20000,
+    "temperature": 0.5,
+    "top_p": 1,
+    "stop_sequences": [
+     "END"
+    ],
+    "system": [
+     {
+      "type": "text",
+      "text": "You are A."
+     },
+     {
+      "type": "text",
+      "text": "Be brief."
+     }
+    ],
+    "metadata": {
+     "user_id": "u1"
+    },
+    "tools": [
+     {
+      "name": "Read",
+      "description": "read a file",
+      "input_schema": {
+       "type": "object",
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       }
+      }
+     },
+     {
+      "name": "Ls",
+      "input_schema": {
+       "type": "object"
+      }
+     }
+    ],
+    "tool_choice": {
+     "type": "any"
+    },
+    "messages": [
+     {
+      "role": "user",
+      "content": "  "
+     },
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "look é"
+       },
+       {
+        "type": "image",
+        "source": {
+         "type": "base64",
+         "media_type": "image/png",
+         "data": "iVBORw0KGgo="
+        }
+       }
+      ]
+     },
+     {
+      "role": "assistant",
+      "content": [
+       {
+        "type": "text",
+        "text": "ok"
+       },
+       {
+        "type": "text",
+        "text": " "
+       },
+       {
+        "type": "tool_use",
+        "id": "call_1",
+        "name": "Read",
+        "input": {
+         "path": "/a",
+         "n": 1.5
+        }
+       }
+      ]
+     },
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "tool_result",
+        "tool_use_id": "call_1",
+        "content": [
+         {
+          "type": "text",
+          "text": "line1"
+         },
+         {
+          "type": "image",
+          "source": {}
+         },
+         {
+          "type": "text",
+          "text": "line2"
+         }
+        ],
+        "is_error": true
+       },
+       {
+        "type": "tool_result",
+        "tool_use_id": "call_2",
+        "content": "plain"
+       },
+       {
+        "type": "tool_result",
+        "tool_use_id": "call_3"
+       },
+       {
+        "type": "text",
+        "text": "next"
+       }
+      ]
+     },
+     {
+      "role": "assistant",
+      "content": [
+       {
+        "type": "tool_use",
+        "id": "call_4",
+        "name": "Ls",
+        "input": {}
+       }
+      ]
+     },
+     {
+      "role": "assistant",
+      "content": "plain answer"
+     },
+     {
+      "role": "user",
+      "content": "go on"
+     }
+    ]
+   },
+   "answer": {
+    "kind": "go",
+    "route": "anthropic",
+    "stream": false,
+    "model": "gpt-x",
+    "baseUrl": "http://127.0.0.1:8080/api/",
+    "cachedApiType": null,
+    "chat": {
+     "url": "http://127.0.0.1:8080/api/chat/completions",
+     "headers": [
+      [
+       "accept",
+       "application/json"
+      ],
+      [
+       "authorization",
+       "Bearer k-test"
+      ],
+      [
+       "content-type",
+       "application/json"
+      ],
+      [
+       "user-agent",
+       "OpenAI/JS 6.25.0"
+      ],
+      [
+       "x-stainless-arch",
+       "arm64"
+      ],
+      [
+       "x-stainless-lang",
+       "js"
+      ],
+      [
+       "x-stainless-os",
+       "MacOS"
+      ],
+      [
+       "x-stainless-package-version",
+       "6.25.0"
+      ],
+      [
+       "x-stainless-retry-count",
+       "0"
+      ],
+      [
+       "x-stainless-runtime",
+       "node"
+      ],
+      [
+       "x-stainless-runtime-version",
+       "v22.22.0"
+      ]
+     ],
+     "body": "{\"model\":\"gpt-x\",\"messages\":[{\"role\":\"system\",\"content\":\"You are A.\\nBe brief.\"},{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"look é\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,iVBORw0KGgo=\"}}]},{\"role\":\"assistant\",\"content\":\"ok\",\"tool_calls\":[{\"id\":\"call_1\",\"type\":\"function\",\"function\":{\"name\":\"Read\",\"arguments\":\"{\\\"path\\\":\\\"/a\\\",\\\"n\\\":1.5}\"}}]},{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"next\"}]},{\"role\":\"tool\",\"tool_call_id\":\"call_1\",\"content\":\"Error: line1\\nline2\"},{\"role\":\"tool\",\"tool_call_id\":\"call_2\",\"content\":\"plain\"},{\"role\":\"tool\",\"tool_call_id\":\"call_3\",\"content\":\"\"},{\"role\":\"assistant\",\"content\":\" \",\"tool_calls\":[{\"id\":\"call_4\",\"type\":\"function\",\"function\":{\"name\":\"Ls\",\"arguments\":\"{}\"}}]},{\"role\":\"assistant\",\"content\":\"plain answer\"},{\"role\":\"user\",\"content\":\"go on\"}],\"max_completion_tokens\":8192,\"temperature\":0.5,\"top_p\":1,\"stop\":[\"END\"],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"Read\",\"description\":\"read a file\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"}}}}},{\"type\":\"function\",\"function\":{\"name\":\"Ls\",\"parameters\":{\"type\":\"object\"}}}],\"tool_choice\":\"required\"}",
+     "timeoutMs": 600000,
+     "maxRetries": 2
+    },
+    "responses": {
+     "url": "http://127.0.0.1:8080/api//responses",
+     "headers": [
+      [
+       "Content-Type",
+       "application/json"
+      ],
+      [
+       "Authorization",
+       "Bearer k-test"
+      ]
+     ],
+     "body": "{\"model\":\"gpt-x\",\"input\":[{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"look é\"},{\"type\":\"input_image\",\"image_url\":\"data:image/png;base64,iVBORw0KGgo=\"}]},{\"type\":\"function_call\",\"call_id\":\"call_1\",\"name\":\"Read\",\"arguments\":\"{\\\"path\\\":\\\"/a\\\",\\\"n\\\":1.5}\"},{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"ok\"}]},{\"type\":\"function_call_output\",\"call_id\":\"call_1\",\"output\":\"Error: line1\\nline2\"},{\"type\":\"function_call_output\",\"call_id\":\"call_2\",\"output\":\"plain\"},{\"type\":\"function_call_output\",\"call_id\":\"call_3\",\"output\":\"\"},{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"next\"}]},{\"type\":\"function_call\",\"call_id\":\"call_4\",\"name\":\"Ls\",\"arguments\":\"{}\"},{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"plain answer\"}]},{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"go on\"}]}],\"instructions\":\"You are A.\\nBe brief.\",\"max_output_tokens\":8192,\"temperature\":0.5,\"top_p\":1,\"tools\":[{\"type\":\"function\",\"name\":\"Read\",\"description\":\"read a file\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"}}}},{\"type\":\"function\",\"name\":\"Ls\",\"parameters\":{\"type\":\"object\"}}],\"stream\":false}"
+    }
+   }
+  },
+  "prefill https://up.example.invalid/v1": {
+   "body": {
+    "model": "gpt-y",
+    "max_tokens": 100,
+    "stream": true,
+    "system": "Sys",
+    "tool_choice": {
+     "type": "tool",
+     "name": "Read"
+    },
+    "tools": [
+     {
+      "name": "Read",
+      "input_schema": {}
+     }
+    ],
+    "messages": [
+     {
+      "role": "user",
+      "content": "json please"
+     },
+     {
+      "role": "assistant",
+      "content": [
+       {
+        "type": "text",
+        "text": " {"
+       }
+      ]
+     }
+    ]
+   },
+   "answer": {
+    "kind": "go",
+    "route": "anthropic",
+    "stream": true,
+    "model": "gpt-y",
+    "baseUrl": "https://up.example.invalid/v1",
+    "cachedApiType": null,
+    "chat": {
+     "url": "https://up.example.invalid/v1/chat/completions",
+     "headers": [
+      [
+       "accept",
+       "application/json"
+      ],
+      [
+       "authorization",
+       "Bearer k-test"
+      ],
+      [
+       "content-type",
+       "application/json"
+      ],
+      [
+       "user-agent",
+       "OpenAI/JS 6.25.0"
+      ],
+      [
+       "x-stainless-arch",
+       "arm64"
+      ],
+      [
+       "x-stainless-lang",
+       "js"
+      ],
+      [
+       "x-stainless-os",
+       "MacOS"
+      ],
+      [
+       "x-stainless-package-version",
+       "6.25.0"
+      ],
+      [
+       "x-stainless-retry-count",
+       "0"
+      ],
+      [
+       "x-stainless-runtime",
+       "node"
+      ],
+      [
+       "x-stainless-runtime-version",
+       "v22.22.0"
+      ]
+     ],
+     "body": "{\"model\":\"gpt-y\",\"messages\":[{\"role\":\"system\",\"content\":\"Sys\\n\\nIMPORTANT: Your response must start with \\\"{\\\" and be valid JSON.\"},{\"role\":\"user\",\"content\":\"json please\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"max_completion_tokens\":100,\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"Read\",\"parameters\":{}}}],\"tool_choice\":{\"type\":\"function\",\"function\":{\"name\":\"Read\"}}}",
+     "timeoutMs": 600000,
+     "maxRetries": 2
+    },
+    "responses": {
+     "url": "https://up.example.invalid/v1/responses",
+     "headers": [
+      [
+       "Content-Type",
+       "application/json"
+      ],
+      [
+       "Authorization",
+       "Bearer k-test"
+      ]
+     ],
+     "body": "{\"model\":\"gpt-y\",\"input\":[{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"json please\"}]}],\"instructions\":\"Sys\\n\\nIMPORTANT: Your response must start with \\\"{\\\" and be valid JSON.\",\"max_output_tokens\":100,\"tools\":[{\"type\":\"function\",\"name\":\"Read\",\"parameters\":{}}],\"stream\":true}"
+    }
+   }
+  },
+  "prefill http://127.0.0.1:8080/api/": {
+   "body": {
+    "model": "gpt-y",
+    "max_tokens": 100,
+    "stream": true,
+    "system": "Sys",
+    "tool_choice": {
+     "type": "tool",
+     "name": "Read"
+    },
+    "tools": [
+     {
+      "name": "Read",
+      "input_schema": {}
+     }
+    ],
+    "messages": [
+     {
+      "role": "user",
+      "content": "json please"
+     },
+     {
+      "role": "assistant",
+      "content": [
+       {
+        "type": "text",
+        "text": " {"
+       }
+      ]
+     }
+    ]
+   },
+   "answer": {
+    "kind": "go",
+    "route": "anthropic",
+    "stream": true,
+    "model": "gpt-y",
+    "baseUrl": "http://127.0.0.1:8080/api/",
+    "cachedApiType": null,
+    "chat": {
+     "url": "http://127.0.0.1:8080/api/chat/completions",
+     "headers": [
+      [
+       "accept",
+       "application/json"
+      ],
+      [
+       "authorization",
+       "Bearer k-test"
+      ],
+      [
+       "content-type",
+       "application/json"
+      ],
+      [
+       "user-agent",
+       "OpenAI/JS 6.25.0"
+      ],
+      [
+       "x-stainless-arch",
+       "arm64"
+      ],
+      [
+       "x-stainless-lang",
+       "js"
+      ],
+      [
+       "x-stainless-os",
+       "MacOS"
+      ],
+      [
+       "x-stainless-package-version",
+       "6.25.0"
+      ],
+      [
+       "x-stainless-retry-count",
+       "0"
+      ],
+      [
+       "x-stainless-runtime",
+       "node"
+      ],
+      [
+       "x-stainless-runtime-version",
+       "v22.22.0"
+      ]
+     ],
+     "body": "{\"model\":\"gpt-y\",\"messages\":[{\"role\":\"system\",\"content\":\"Sys\\n\\nIMPORTANT: Your response must start with \\\"{\\\" and be valid JSON.\"},{\"role\":\"user\",\"content\":\"json please\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"max_completion_tokens\":100,\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"Read\",\"parameters\":{}}}],\"tool_choice\":{\"type\":\"function\",\"function\":{\"name\":\"Read\"}}}",
+     "timeoutMs": 600000,
+     "maxRetries": 2
+    },
+    "responses": {
+     "url": "http://127.0.0.1:8080/api//responses",
+     "headers": [
+      [
+       "Content-Type",
+       "application/json"
+      ],
+      [
+       "Authorization",
+       "Bearer k-test"
+      ]
+     ],
+     "body": "{\"model\":\"gpt-y\",\"input\":[{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"json please\"}]}],\"instructions\":\"Sys\\n\\nIMPORTANT: Your response must start with \\\"{\\\" and be valid JSON.\",\"max_output_tokens\":100,\"tools\":[{\"type\":\"function\",\"name\":\"Read\",\"parameters\":{}}],\"stream\":true}"
+    }
+   }
+  },
+  "auto https://up.example.invalid/v1": {
+   "body": {
+    "model": "gpt-z",
+    "max_tokens": 5,
+    "stream": false,
+    "tool_choice": {
+     "type": "auto"
+    },
+    "system": "",
+    "messages": [
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "hi"
+       }
+      ]
+     },
+     {
+      "role": "assistant",
+      "content": "["
+     }
+    ]
+   },
+   "answer": {
+    "kind": "go",
+    "route": "anthropic",
+    "stream": false,
+    "model": "gpt-z",
+    "baseUrl": "https://up.example.invalid/v1",
+    "cachedApiType": null,
+    "chat": {
+     "url": "https://up.example.invalid/v1/chat/completions",
+     "headers": [
+      [
+       "accept",
+       "application/json"
+      ],
+      [
+       "authorization",
+       "Bearer k-test"
+      ],
+      [
+       "content-type",
+       "application/json"
+      ],
+      [
+       "user-agent",
+       "OpenAI/JS 6.25.0"
+      ],
+      [
+       "x-stainless-arch",
+       "arm64"
+      ],
+      [
+       "x-stainless-lang",
+       "js"
+      ],
+      [
+       "x-stainless-os",
+       "MacOS"
+      ],
+      [
+       "x-stainless-package-version",
+       "6.25.0"
+      ],
+      [
+       "x-stainless-retry-count",
+       "0"
+      ],
+      [
+       "x-stainless-runtime",
+       "node"
+      ],
+      [
+       "x-stainless-runtime-version",
+       "v22.22.0"
+      ]
+     ],
+     "body": "{\"model\":\"gpt-z\",\"messages\":[{\"role\":\"system\",\"content\":\"\\n\\nIMPORTANT: Your response must start with \\\"[\\\" and be valid JSON.\"},{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"hi\"}]}],\"max_completion_tokens\":5,\"tool_choice\":\"auto\"}",
+     "timeoutMs": 600000,
+     "maxRetries": 2
+    },
+    "responses": {
+     "url": "https://up.example.invalid/v1/responses",
+     "headers": [
+      [
+       "Content-Type",
+       "application/json"
+      ],
+      [
+       "Authorization",
+       "Bearer k-test"
+      ]
+     ],
+     "body": "{\"model\":\"gpt-z\",\"input\":[{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"hi\"}]}],\"instructions\":\"\\n\\nIMPORTANT: Your response must start with \\\"[\\\" and be valid JSON.\",\"max_output_tokens\":5,\"stream\":false}"
+    }
+   }
+  },
+  "auto http://127.0.0.1:8080/api/": {
+   "body": {
+    "model": "gpt-z",
+    "max_tokens": 5,
+    "stream": false,
+    "tool_choice": {
+     "type": "auto"
+    },
+    "system": "",
+    "messages": [
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "hi"
+       }
+      ]
+     },
+     {
+      "role": "assistant",
+      "content": "["
+     }
+    ]
+   },
+   "answer": {
+    "kind": "go",
+    "route": "anthropic",
+    "stream": false,
+    "model": "gpt-z",
+    "baseUrl": "http://127.0.0.1:8080/api/",
+    "cachedApiType": null,
+    "chat": {
+     "url": "http://127.0.0.1:8080/api/chat/completions",
+     "headers": [
+      [
+       "accept",
+       "application/json"
+      ],
+      [
+       "authorization",
+       "Bearer k-test"
+      ],
+      [
+       "content-type",
+       "application/json"
+      ],
+      [
+       "user-agent",
+       "OpenAI/JS 6.25.0"
+      ],
+      [
+       "x-stainless-arch",
+       "arm64"
+      ],
+      [
+       "x-stainless-lang",
+       "js"
+      ],
+      [
+       "x-stainless-os",
+       "MacOS"
+      ],
+      [
+       "x-stainless-package-version",
+       "6.25.0"
+      ],
+      [
+       "x-stainless-retry-count",
+       "0"
+      ],
+      [
+       "x-stainless-runtime",
+       "node"
+      ],
+      [
+       "x-stainless-runtime-version",
+       "v22.22.0"
+      ]
+     ],
+     "body": "{\"model\":\"gpt-z\",\"messages\":[{\"role\":\"system\",\"content\":\"\\n\\nIMPORTANT: Your response must start with \\\"[\\\" and be valid JSON.\"},{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"hi\"}]}],\"max_completion_tokens\":5,\"tool_choice\":\"auto\"}",
+     "timeoutMs": 600000,
+     "maxRetries": 2
+    },
+    "responses": {
+     "url": "http://127.0.0.1:8080/api//responses",
+     "headers": [
+      [
+       "Content-Type",
+       "application/json"
+      ],
+      [
+       "Authorization",
+       "Bearer k-test"
+      ]
+     ],
+     "body": "{\"model\":\"gpt-z\",\"input\":[{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"hi\"}]}],\"instructions\":\"\\n\\nIMPORTANT: Your response must start with \\\"[\\\" and be valid JSON.\",\"max_output_tokens\":5,\"stream\":false}"
+    }
+   }
+  }
+ }
+}

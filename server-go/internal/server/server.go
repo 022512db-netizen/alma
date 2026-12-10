@@ -1494,8 +1494,10 @@ func New(cfg Config) *Server {
 	gallery.RegisterCache(r, s.cfg.DataDir) // B32
 	genui.Register(r)                       // B32
 	// B36: the Responses / Anthropic proxy routes over Chat Completions
-	// (Node's prepare keeps the provider lookup and hands the rest back).
-	(&llmproxy.Service{Bridge: s.Bridge, Fetch: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}}).Register(r)
+	// (G271: the Anthropic route prepares in Go; Node's prepare keeps the
+	// rest and hands it back).
+	(&llmproxy.Service{Bridge: s.Bridge, Fetch: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy},
+		Prepare: s.proxyPreparer(), NodeIdle: s.nodeIdle}).Register(r)
 	(&presentations.Service{DB: s.DB, Bridge: s.Bridge}).Register(r)
 	cloudsync.Register(r, s.DB)
 	att := &attachments.Service{DataDir: s.cfg.DataDir, PublicPort: s.cfg.PublicPort}
