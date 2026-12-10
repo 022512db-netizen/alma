@@ -6819,6 +6819,8 @@
             "send": "Send",
             "showKeys": "Show keys",
             "hideKeys": "Hide keys",
+            "selectAll": "Select All",
+            "shiftDrag": "The program has the mouse: hold Shift and drag to select",
             "rightClickToApp": "Send right-clicks to the program"
         },
         "subagent": {

@@ -6804,6 +6804,8 @@
             "send": "发送",
             "showKeys": "显示按键",
             "hideKeys": "隐藏按键",
+            "selectAll": "全选",
+            "shiftDrag": "程序占用了鼠标：按住 Shift 拖动来选取",
             "rightClickToApp": "右键发送给程序"
         },
         "subagent": {

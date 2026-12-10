@@ -6754,6 +6754,8 @@
             "send": "送信",
             "showKeys": "キーを表示",
             "hideKeys": "キーを隠す",
+            "selectAll": "すべて選択",
+            "shiftDrag": "プログラムがマウスを使用中：Shift を押しながらドラッグして選択",
             "rightClickToApp": "右クリックをプログラムに送る"
         },
         "subagent": {

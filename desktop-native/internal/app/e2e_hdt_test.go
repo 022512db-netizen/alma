@@ -407,7 +407,7 @@ func TestE2EHdtScreenClipboard(t *testing.T) {
 	// the opt-in to send right-clicks to a program that takes the mouse.
 	tt.RightClickAt(100, 652)
 	hdtSettle(p, tt, 100*time.Millisecond)
-	if got := tt.Menu(); !slices.Equal(got, []string{"Copy", "Paste", "-", "Send right-clicks to the program"}) {
+	if got := tt.Menu(); !slices.Equal(got, []string{"Copy", "Select All", "Paste", "-", "Send right-clicks to the program"}) {
 		t.Fatalf("the menu is %q", got)
 	}
 	if err := tt.ChooseMenuItem("Copy"); err == nil {
@@ -433,6 +433,20 @@ func TestE2EHdtScreenClipboard(t *testing.T) {
 		t.Fatal(err)
 	}
 	pastedText("the menu's Paste")
+	// Select All, for a program that takes the drag (Discord: aicetwo31).
+	tt.CloseMenu()
+	tt.RightClickAt(x, y)
+	hdtSettle(p, tt, 100*time.Millisecond)
+	if err := tt.ChooseMenuItem("Select All"); err != nil {
+		t.Fatal(err)
+	}
+	hdtSettle(p, tt, 100*time.Millisecond)
+	tt.SetClipboard("")
+	tt.Key(ui.Ctrl, ui.KeyC)
+	quiet("Ctrl+C on Select All")
+	if got := tt.Clipboard(); !strings.Contains(got, "README.md") || !strings.Contains(got, "\n") {
+		t.Errorf("Select All then Ctrl+C copied %q", got)
+	}
 
 	// macOS: Ctrl+C is the program's, selection or not; Command+C and
 	// Command+V are the Edit menu's.

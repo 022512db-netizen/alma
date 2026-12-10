@@ -692,8 +692,21 @@ func (a *App) hdtScreen(c *ui.Context, p *theme.Palette, pane *hdtPane) {
 		}
 		g.HandleInput(func(ev ui.InputEvent) bool { return a.hdtScreenInput(st, pane, ev) })
 		g.ContextMenu(func(m *ui.Menu) {
+			// A program that asked for the mouse (a coding agent's TUI) takes a
+			// plain drag, so nothing gets selected and Copy stays off: say how
+			// to select, and Select All copies without dragging; Windows and
+			// Linux have no Edit menu, and Ctrl+A is the program's (Discord:
+			// aicetwo31).
+			if st.sel.empty() && st.appMouse != nil {
+				m.Item(i18n.T("herdr.screen.shiftDrag", "The program has the mouse: hold Shift and drag to select")).Disabled(true)
+			}
 			if m.Item(i18n.T("herdr.screen.copy", "Copy")).Disabled(st.sel.empty()).Chosen() {
 				st.copyReq, st.copyClear = true, hdtCtrlCopies
+			}
+			if m.Item(i18n.T("herdr.screen.selectAll", "Select All")).Disabled(len(st.rows) == 0).Chosen() {
+				if n := len(st.rows); n > 0 {
+					st.sel = hdtSel{on: true, a: [2]int{0, 0}, b: [2]int{n - 1, len(st.rows[n-1].text)}}
+				}
 			}
 			if m.Item(i18n.T("herdr.screen.paste", "Paste")).Chosen() {
 				st.pasteReq, st.focusReq = true, true
