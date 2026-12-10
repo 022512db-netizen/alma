@@ -25735,3 +25735,24 @@ is wanted (a crash, a restart) keeps the hub Node's. Kill switch
 `ALMA_NODE_PARK_REARM=1`. Tests: TestG237ParkedHubBackInGo,
 TestG237Rearm. Next: the other sticky handovers (personal, cron/heartbeat
 owners, OnReady resyncs, WaitDemanded one-shots), then a parker.
+
+## G238 — parkNode, and what a park hands back to Go
+
+`Server.parkNode(reason)` is the one way to park the lazy child:
+`Supervisor.Park`, then the rearm hooks (`parkRearms`) for the handovers the
+bridge drop does not undo by itself (the threads hub and ws channels rearm
+on the drop, G237):
+
+- personal: `Service.Parked` makes the agent Go's alone again (`Pending`,
+  as after `AttachIdle`): Go's hub feeds it the ends of Go's turns, a reply
+  notification is checked in Go, and the next wake's start op finds this
+  agent (`bootSnapshot`) whether Go attached it or Node's start built it;
+- terminal: `Manager.Parked` marks every live session unknown to Node (its
+  mirror died with it): a session's end broadcasts `terminal_closed` from
+  Go instead of waking Node, and the next wake's `Resync` rebuilds the
+  mirror.
+
+Kill switch `ALMA_NODE_PARK_REARM=1` (with G237's). Nothing calls
+`parkNode` yet. Tests: TestG238ParkNode, personal TestG238Parked, terminal
+TestG238Parked. Next: NativePower / activator / capture resyncs, the cron
+and heartbeat owners, the WaitDemanded one-shots, then a parker.

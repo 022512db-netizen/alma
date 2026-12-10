@@ -6,6 +6,7 @@ import (
 	"log"
 	"math"
 	"math/big"
+	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -729,6 +730,26 @@ func (q *writeQueue) stop() {
 	q.items = nil
 	q.cond.Signal()
 	q.mu.Unlock()
+}
+
+// Parked (G238): the lazy Node child was parked, its mirror gone with it.
+// Every live session is unknown to Node again, as if opened while Node was
+// idle: its end broadcasts terminal_closed from Go (no wake), and the next
+// wake's Resync gives Node its entry. Kill switch ALMA_NODE_PARK_REARM=1.
+func (m *Manager) Parked() {
+	if os.Getenv("ALMA_NODE_PARK_REARM") == "1" || m.Idle == nil || m.Broadcast == nil {
+		return
+	}
+	m.resync.Lock()
+	defer m.resync.Unlock()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.shutdown {
+		return
+	}
+	for _, s := range m.order {
+		s.nodeKnows = false
+	}
 }
 
 // Resync (G22) gives a Node child that just came up the mirror entries of

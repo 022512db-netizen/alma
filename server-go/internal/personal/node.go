@@ -610,6 +610,20 @@ func (s *Service) WaitNode(ctx context.Context) bool {
 // to Node as they are (it answers "not ready" without its agent).
 func (s *Service) GiveUp() { s.nodeIn.Store(true) }
 
+// Parked (G238): the lazy Node child was parked, so the agent is Go's
+// alone again, as after AttachIdle: Pending once more (Go's hub feeds it
+// the ends of Go's turns, a reply notification is checked in Go), and the
+// next wake's start op finds this agent (bootSnapshot) instead of building
+// another. No agent: nothing to hand back. Kill switch
+// ALMA_NODE_PARK_REARM=1.
+func (s *Service) Parked() {
+	if os.Getenv("ALMA_NODE_PARK_REARM") == "1" || s.agent() == nil {
+		return
+	}
+	s.goBoot.Store(true)
+	s.nodeIn.Store(false)
+}
+
 // bootSnapshotWait bounds start's wait for the agent's lock: an op that
 // holds it may be waiting for this very start (Wake), so past it the last
 // snapshot answers (its seq orders it before every later one).
