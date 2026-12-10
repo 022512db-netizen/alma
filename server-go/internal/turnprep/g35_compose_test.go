@@ -67,6 +67,12 @@ func TestG35ComposeMCPTools(t *testing.T) {
 		t.Fatalf("not allowed: %q", c.Not["tools"])
 	}
 	q.Native.Allowed = true
+	native := q.Native
+	q.Native, q.NativeWhy = nil, "plugins may take part"
+	if c := run(); c.Owned["tools"] || c.Not["tools"] != "MCP tool "+name+": Node calls it (plugins may take part)" {
+		t.Fatalf("no native inputs: %q", c.Not["tools"])
+	}
+	q.Native, q.NativeWhy = native, ""
 	direct = nil
 	if c := run(); c.Owned["tools"] || !strings.Contains(c.Not["tools"], "no mcpDirect") {
 		t.Fatalf("no mcpDirect: %q", c.Not["tools"])

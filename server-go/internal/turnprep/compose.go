@@ -482,7 +482,10 @@ func composeTools(q *Request, c *Composed) {
 			// written from the connections Go holds.
 			mode, ok := MCPSafety.Mode(n)
 			switch {
-			case q.Native == nil || !q.Native.Allowed:
+			case q.Native == nil:
+				c.not("MCP tool "+n+": Node calls it ("+orWhy(q.NativeWhy, "no native inputs")+")", "tools", "nativeTools")
+				return
+			case !q.Native.Allowed:
 				c.not("MCP tool "+n+": Node calls it (mcpDirectAllowed)", "tools", "nativeTools")
 				return
 			case p.MCPDirect == nil:
