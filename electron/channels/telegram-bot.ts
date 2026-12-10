@@ -12,6 +12,7 @@ import * as path from 'path';
 import * as os from 'os';
 // go-bridge(telegram, B19): Bot API requests go through the Go server when it sends them.
 import { telegramFetch as networkFetch, goTelegramEnabled, postGoTelegramBrain, startGoPoll, stopGoPoll } from './telegram-wire';
+import { withRichText } from './telegram-rich-text';
 import { databaseService } from '../database-sqlite';
 import { getAIModelByProviderId } from '../ai-model';
 
@@ -909,6 +910,8 @@ export class TelegramBot {
 
         const msg = update.message;
         if (!msg || !msg.from) return;
+        // A rich message (Bot API 10.1) has its words in rich_message only: give it a text before anything reads text || caption.
+        withRichText(msg);
 
         // Debug: log raw reply_to_message from Telegram API
         if (msg.reply_to_message) {

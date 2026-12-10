@@ -306,6 +306,9 @@ func (b *Bot) ownedUpdate(ctx context.Context, u any) {
 	if msg == nil || get(msg, "from") == nil {
 		return
 	}
+	// A rich message (Bot API 10.1) has its words in rich_message only: give
+	// it a text before anything (Node's group branch too) reads text || caption.
+	withRichText(msg)
 	chatType := str(get(msg, "chat", "type"))
 	if chatType == "group" || chatType == "supergroup" {
 		if !b.groupInGo() {
