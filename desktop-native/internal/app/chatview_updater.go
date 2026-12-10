@@ -302,7 +302,16 @@ func cvReleaseNotes(notes string) string {
 	if notes == "" {
 		return ""
 	}
-	s := cvUpdHTML.ReplaceAllString(notes, "")
+	// Only markup outside code spans goes: a tag written as code
+	// (`<barChart>`) is the note's text, and stripping it left 「以 、 或」
+	// (Discord: tangcuyu).
+	parts := strings.Split(notes, "`")
+	for i := range parts {
+		if i%2 == 0 || i == len(parts)-1 {
+			parts[i] = cvUpdHTML.ReplaceAllString(parts[i], "")
+		}
+	}
+	s := strings.Join(parts, "`")
 	s = strings.NewReplacer("&nbsp;", " ", "&amp;", "&", "&lt;", "<", "&gt;", ">").Replace(s)
 	return strings.TrimSpace(s)
 }
