@@ -84,7 +84,7 @@ func parkNotUse(reason string) bool {
 
 // parkUse records a use of Node now.
 func (s *Server) parkUse(reason string) {
-	if parkNotUse(reason) || s.parkPluginListRead(reason) { // G252
+	if parkNotUse(reason) || s.parkPluginListRead(reason) || parkStateFeed(reason) { // G252
 		return
 	}
 	s.park.last.Store(time.Now().UnixNano())

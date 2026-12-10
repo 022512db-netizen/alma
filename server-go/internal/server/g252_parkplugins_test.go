@@ -53,3 +53,33 @@ func TestG252PluginListKeptCache(t *testing.T) {
 		t.Fatal("kept with no cache")
 	}
 }
+
+// TestG252bStateFeeds: a capture host or Chrome Relay state mirror is not
+// use; the relay's reads and the kill switch are.
+func TestG252bStateFeeds(t *testing.T) {
+	s := &Server{Child: nodechild.New(nodechild.Config{Lazy: true, Logf: t.Logf})}
+	use := func(reason string) bool {
+		t.Helper()
+		s.park.last.Store(0)
+		s.parkUse(reason)
+		return s.park.last.Load() != 0
+	}
+	for _, c := range []struct {
+		reason string
+		use    bool
+	}{
+		{"bridge nodebridge.(*Client).CaptureHost <- capturehost.(*Service).register", false},
+		{"bridge nodebridge.(*Client).CaptureHost <- capturehost.(*Service).Resync", false},
+		{"bridge nodebridge.(*Client).ChromeRelayState <- server.(*Server).chromePushState", false},
+		{"bridge nodebridge.(*Client).ChromeRelayMarkdown <- chromerelay.(*Hub).ReadContent", true},
+		{"proxy POST /__alma_go/capture-host", true},
+	} {
+		if got := use(c.reason); got != c.use {
+			t.Errorf("%s: use %v, want %v", c.reason, got, c.use)
+		}
+	}
+	t.Setenv("ALMA_NODE_PARK_FEEDS", "1")
+	if !use("bridge nodebridge.(*Client).CaptureHost <- capturehost.(*Service).register") {
+		t.Error("kill switch: a capture host mirror is not use")
+	}
+}

@@ -53,3 +53,25 @@ func (s *Server) parkPluginListRead(reason string) bool {
 	path, ok := parkPluginListPaths[call]
 	return ok && parkPluginListKept(s, path)
 }
+
+// G252b: a bridge call that only mirrors Go's state into Node is not use
+// either: the capture host a registration hands Node (the native app
+// registers again every half minute: 220 /__alma_go/capture-host in two
+// hours) and the Chrome Relay's connection state. A Node woken later gets
+// both on its own: Resync hands it the host when it becomes ready (G23),
+// and it pulls the relay's state at load (B37). Kill switch
+// ALMA_NODE_PARK_FEEDS=1.
+var parkStateFeeds = map[string]bool{
+	"nodebridge.(*Client).CaptureHost":      true,
+	"nodebridge.(*Client).ChromeRelayState": true,
+}
+
+// parkStateFeed: reason is one of parkStateFeeds.
+func parkStateFeed(reason string) bool {
+	call, ok := strings.CutPrefix(reason, "bridge ")
+	if !ok || os.Getenv("ALMA_NODE_PARK_FEEDS") == "1" {
+		return false
+	}
+	call, _, _ = strings.Cut(call, " <- ")
+	return parkStateFeeds[call]
+}

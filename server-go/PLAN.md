@@ -26010,3 +26010,12 @@ Node's reads get) is no longer use; Node still answers it while awake, Go
 from the kept answer once parked. A read with no kept answer is use, as
 before. Kill switch `ALMA_NODE_PARK_PLUGIN_LISTS=1`. Tests:
 TestG252PluginListsNotUse, TestG252PluginListKeptCache.
+
+## G252b — state mirrors into Node are not use
+
+A bridge call that only mirrors Go's state into Node does not hold Node up
+for the parker: the capture host (the native app registers every half
+minute: 220 `/__alma_go/capture-host` in two hours) and the Chrome Relay's
+connection state. A later child gets both itself (capture Resync when it is
+ready, G23; the relay state pull at load, B37). Kill switch
+`ALMA_NODE_PARK_FEEDS=1`. Test: TestG252bStateFeeds.
