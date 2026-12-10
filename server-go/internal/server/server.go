@@ -2592,6 +2592,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	// which can beat the child's ready signal (OnReady opens the
 	// database): the database Node already migrated is opened here first,
 	// or the scheduler would start without settings and threads.
+	if s.parkedStop(w, r) { // G240
+		return
+	}
 	if s.Cron != nil && r.Method == http.MethodPost && r.URL.Path == cron.NodeBridgePath && s.fromNode(r) {
 		s.openDB()
 		s.Cron.ServeNode(w, r)

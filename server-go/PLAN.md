@@ -25778,3 +25778,18 @@ The capture host needs no hook (its Resync hands the host to every ready
 child); its nodeOwned case is for the parker to refuse. Test:
 TestG239ParkIdle. Next: cron/heartbeat owners and Node's SIGTERM stop ops,
 herdr watch, tasks mirror, activity, then the parker.
+
+## G240
+
+A park ends Node the way a quit does (stdin closes, then SIGTERM), and
+Node's server.stop() posts {op:"stop"} to Go's cron and, when it held it,
+the heartbeat. `parkedStop` (ahead of the cron/heartbeat bridge routes)
+answers such a stop with {} without obeying it while the supervisor is idle
+again (parked); a quit, the supervisor still demanded, stops them as
+before. Cron runs on in Go as on an idle launch and the next child's op
+start adopts it. A heartbeat Node held is Go's again (`parkHeartbeat` in
+parkIdle: owner Node → none → hbTake), so a later Node is told
+ALMA_GO_HEARTBEAT=1. Node's MCP stopAll is a no-op under go-bridge(mcp);
+its team host stop only matters when hosting, which keeps Node up anyway.
+Tests: TestG240ParkedStop, TestG240ParkHeartbeat. Next: herdr watch, tasks
+mirror, activity, then the parker.
