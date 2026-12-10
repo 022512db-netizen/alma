@@ -25080,6 +25080,16 @@ Node's until later.
   linuxDisplays (the focused monitor leads, the compositor's names,
   logical size and fractional scale).
 
-Next: the X11 grab (x11-grab.ts), the portal, session adoption,
+- G202d: linuxscreen.X11Grabber, x11-grab.ts: a pure-Go X11 client.
+  $DISPLAY parsed, the MIT cookie picked from $XAUTHORITY or
+  ~/.Xauthority as libXau would (wildcard, renamed host), the setup and
+  its refusals, the root's size asked again before each grab, GetImage
+  in 4 MB strips pipelined, ZPixmap of 16/24/32 bpp to RGBA, an
+  averaging downscale and a JPEG, the black-root flag, Xwayland seen by
+  its extension, RandR 1.5 monitors by name, X errors by name, and
+  timeouts for a server that never answers. Tests talk to an in-test X
+  server on a net.Pipe.
+
+Next: the portal, session adoption,
 openLinuxScreen/openX11Screen/waylandScreen, typeToUnlock, and Linux on
 Go.
