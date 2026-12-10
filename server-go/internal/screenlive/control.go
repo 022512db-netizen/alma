@@ -213,6 +213,13 @@ func (s *Session) focusAndBring(wid int64) (bool, error) {
 	s.lastLightWindowsHash = ""
 	s.mu.Unlock()
 	_, err := s.call("input", "focus_window", obj("window_id", wid), focusWindowTimeout)
+	if err == nil && s.stillTurn(turn) && s.bringOntoPhone(wid) {
+		// Moved onto the phone's display: raised again there, so macOS's
+		// separate Spaces don't leave it behind that display's front window.
+		if s.stillTurn(turn) {
+			_, err = s.call("input", "focus_window", obj("window_id", wid), focusWindowTimeout)
+		}
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	// Light window dedup cleared: the phone's optimistic reorder always
@@ -226,6 +233,13 @@ func (s *Session) focusAndBring(wid int64) (bool, error) {
 	}
 	s.followFocusLocked("key")
 	return true, nil
+}
+
+// stillTurn: focus turn is the latest, the session open (no lock held).
+func (s *Session) stillTurn(turn int) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return !s.closed && turn == s.focusSeq
 }
 
 func (s *Session) windowErrorLocked(err error) {

@@ -142,6 +142,12 @@ type Deps struct {
 	WindowSource  func(ctx context.Context, windowID int64) string
 	// PhoneDisplays is the display at the phone's shape (nil: none).
 	PhoneDisplays *PhoneDisplays
+	// WindowFits: windows shown alone at the phone's shape (nil: none).
+	WindowFits *WindowFits
+	// MacChrome: the menu bar and Dock (nil: not a Mac, or a dry run).
+	MacChrome *MacChromeControl
+	// Privacy: the privacy screen (nil: none here).
+	Privacy *PrivacyScreen
 }
 
 func (d *Deps) fill() {
@@ -207,9 +213,11 @@ type Hub struct {
 	d           *Deps
 	liveSockets int
 	relock      *timer
-	nextID      int
-	sessions    map[int]*Session
-	events      []diagEvent
+	// macChromeRestore puts the menu bar and Dock back once the last phone has gone.
+	macChromeRestore *timer
+	nextID           int
+	sessions         map[int]*Session
+	events           []diagEvent
 	// The Mac's cursor shape, read for the sockets in mouse mode.
 	shapeWatchers map[int]func(*jsonx.Object)
 	shape         *jsonx.Object
@@ -365,6 +373,17 @@ type Session struct {
 	// fitReady closes once ?fit='s display is made (or FitFirstWait went by).
 	fitReady chan struct{}
 
+	// The display at the phone's shape (phone.go).
+	phoneWant   *Size
+	phoneShown  *VirtualDisplayInfo
+	phoneError  string
+	beforePhone *beforePhoneDisplay
+	phoneOps    opChain
+	// The menu bar and Dock as last read; the privacy screen as last sent.
+	macChromeState     *MacChrome
+	privacySent        *string
+	unsubscribePrivacy func()
+
 	// The pointer.
 	phonePointer     bool
 	videoHidesCursor bool
@@ -449,6 +468,8 @@ func (h *Hub) Open(conn Conn, opts Options) *Session {
 	h.mu.Lock()
 	h.liveSockets++
 	h.sessions[id] = s
+	h.macChromeRestore.cancel()
+	h.macChromeRestore = nil
 	h.mu.Unlock()
 
 	s.mu.Lock()
@@ -457,6 +478,8 @@ func (h *Hub) Open(conn Conn, opts Options) *Session {
 	s.display = s.displayInfo(s.displayID)
 	s.windowID = opts.WindowID
 	s.helper = d.HelperAvailable()
+	s.readMacChromeLocked()
+	s.subscribePrivacyLocked()
 	if !s.helper {
 		s.sendStatusLocked(func(o *jsonx.Object) {
 			o.Set("bound", false)
@@ -478,6 +501,8 @@ func (h *Hub) Open(conn Conn, opts Options) *Session {
 				}
 				s.scheduleLocked(0)
 			}()
+		} else if opts.Fit != nil && d.PhoneDisplays != nil && d.PhoneDisplays.Available() {
+			s.beginFitFirstLocked(*opts.Fit)
 		} else {
 			s.sendStatusLocked(nil)
 			s.scheduleLocked(0)
@@ -642,12 +667,14 @@ func (s *Session) sendStatusLocked(extra func(o *jsonx.Object)) {
 		}
 		o.Set("window", w)
 	}
-	o.Set("phoneDisplay", false)
-	if s.helper {
-		o.Set("mediaKeys", true)
-	}
+	s.phoneStatusLocked(o)
 	if s.lockedAtComputer != "" {
 		o.Set("error", s.lockedAtComputer)
+	}
+	if s.privacyOn() {
+		state := s.d.Privacy.StateFor(s)
+		s.privacySent = &state
+		o.Set("privacyScreen", state)
 	}
 	if extra != nil {
 		extra(o)
@@ -657,6 +684,16 @@ func (s *Session) sendStatusLocked(extra func(o *jsonx.Object)) {
 
 // displayInfo: the display asked for while it exists, else the primary.
 func (s *Session) displayInfo(id *int64) shownDisplay {
+	// The phone's display, before (and while) the Mac's list has it.
+	if pd := s.d.PhoneDisplays; pd != nil && id != nil {
+		if p := pd.Current(); p != nil && p.ID == *id {
+			scale := p.Scale
+			if scale == 0 {
+				scale = 2
+			}
+			return shownDisplay{ID: p.ID, HasID: true, Width: p.Width, Height: p.Height, Scale: scale}
+		}
+	}
 	all := s.d.Displays()
 	pick := func(d Display) shownDisplay {
 		return shownDisplay{ID: d.ID, HasID: d.HasID, Width: d.Width, Height: d.Height, Scale: d.Scale}
@@ -687,6 +724,16 @@ func (s *Session) macDisplays() []ScreenDisplay {
 	}
 	primary := s.displayInfo(nil)
 	out := make([]ScreenDisplay, 0, len(all))
+	// The phone's display is not one to pick.
+	if pd := s.d.PhoneDisplays; pd != nil {
+		kept := make([]Display, 0, len(all))
+		for _, d := range all {
+			if !(d.HasID && pd.WasPhoneDisplay(d.ID, d.Label)) {
+				kept = append(kept, d)
+			}
+		}
+		all = kept
+	}
 	for i, d := range all {
 		name := d.Label
 		if name == "" {
@@ -751,11 +798,19 @@ func (s *Session) windowGoneLocked() {
 		return
 	}
 	s.d.Logf("[screen-live] window closed, showing the display")
+	if s.d.WindowFits != nil {
+		wid := *s.windowID
+		s.d.WindowFits.Release(s.phoneKey(), &wid)
+	}
 	s.windowID = nil
 	s.window = nil
 	// Always a new rtcGeneration, so a startRtc for this window in flight stops too.
 	s.stopRtcLocked("closed", nil)
 	s.sendStatusLocked(func(o *jsonx.Object) { o.Set("windowClosed", true) })
+	// Back on the desktop: at the phone's shape, if the phone asked for it.
+	if s.phoneWant != nil && s.phoneShown == nil {
+		s.setPhoneDisplayLocked(s.phoneWant, nil)
+	}
 }
 
 func (s *Session) announceViewportLocked(f *Frame) {

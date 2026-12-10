@@ -64,6 +64,9 @@ func (s *Session) noteDisplayModeLocked() {
 	if s.windowID != nil && !s.locked {
 		return
 	}
+	if s.phoneShown != nil && s.display.HasID && s.phoneShown.ID == s.display.ID {
+		return
+	}
 	var id *int64
 	if s.display.HasID {
 		v := s.display.ID
@@ -229,6 +232,9 @@ func (s *Session) endLocked(gone bool) {
 		h.scheduleRelock(delay, s.opts.RelockWhenPhoneLeaves)
 	}
 	s.stopRtcLocked("closed", nil)
+	s.endPhoneLocked()
+	s.endPhoneDisplayLocked()
+	h.macChromeRestoreLater(s.leaving)
 	path := s.tmpPath
 	go func() { _ = s.d.RemoveFile(path) }()
 }

@@ -402,6 +402,12 @@ func (s *Session) handleInputLocked(msg *jsonx.Object) {
 		}
 	case "lock":
 		s.lockLocked()
+	case "phone_display":
+		s.setPhoneDisplayLocked(ParsePhoneSize(msg.Val("size")), nil)
+	case "mac_chrome":
+		s.macChromeMessageLocked(msg)
+	case "privacy_screen":
+		s.privacyMessageLocked(msg)
 	default:
 		s.rtcMessageLocked(msg)
 	}

@@ -24997,5 +24997,17 @@ Node's until later.
   watchdog (retry), refits on resize/quality/display mode, the cursor
   update, the lock flip, and the data channel's input.
 
-Next: G201d2c — the phone's display (fitFirst, setPhoneDisplay, moveVideo,
-bringWindow), window fits, mac_chrome and privacy_screen in the Session.
+- G201d2c: the session's share of the shared parts (phone.go): phone_display
+  (setPhoneDisplay on its own op chain, the display shown and left, what
+  showed before it, why it went: another phone, the Mac's app gone, asked
+  again once the app is back), ?fit= first (the first status and picture
+  are of the phone's display, FitFirstWait at most, the video waits too),
+  a window shown alone fitted to the phone's shape instead and put back
+  when it goes, the video moved onto and off the phone's display on the
+  same connection, a dock app brought onto it, the picker leaving it out;
+  mac_chrome (read at open, set, the error, put back 20s/1.5s after the
+  last phone left unless one is back) and privacy_screen (per-socket state
+  in the status, changes sent on their own, released at the end).
+
+Next: G201e — the driver lanes, the displays Go keeps, the server's wiring
+(darwin, opt-in ALMA_GO_SCREEN_LIVE=1) and /api/screen-live/diag.

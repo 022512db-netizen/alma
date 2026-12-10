@@ -167,6 +167,7 @@ type rig struct {
 	files  map[string][]byte
 	rmMu   sync.Mutex
 	rm     []string
+	logMu  sync.Mutex
 }
 
 var jpegA = base64.StdEncoding.EncodeToString([]byte("\xff\xd8jpeg-A"))
@@ -176,7 +177,6 @@ func newRig(t *testing.T, displays []Display) *rig {
 	t.Helper()
 	t.Setenv("ALMA_USER_DATA_DIR", t.TempDir())
 	r := &rig{helper: &fakeHelper{}, conn: &fakeConn{}, clock: newFakeClock(), logs: &[]string{}, files: map[string][]byte{}}
-	var logMu sync.Mutex
 	r.hub = NewHub(Deps{
 		Helper:          r.helper,
 		HelperAvailable: func() bool { return true },
@@ -192,8 +192,8 @@ func newRig(t *testing.T, displays []Display) *rig {
 		RemoveFile: func(p string) error { r.rmMu.Lock(); defer r.rmMu.Unlock(); r.rm = append(r.rm, p); return nil },
 		TempDir:    t.TempDir(),
 		Logf: func(f string, a ...any) {
-			logMu.Lock()
-			defer logMu.Unlock()
+			r.logMu.Lock()
+			defer r.logMu.Unlock()
 			*r.logs = append(*r.logs, fmt.Sprintf(f, a...))
 		},
 	})
