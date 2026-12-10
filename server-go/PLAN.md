@@ -25089,7 +25089,16 @@ Node's until later.
   its extension, RandR 1.5 monitors by name, X errors by name, and
   timeouts for a server that never answers. Tests talk to an in-test X
   server on a net.Pipe.
+- G202e: linuxscreen.OpenPortalScreen, screen-portal.ts: GNOME and KDE
+  on Wayland through the remote desktop portal. screen-portal.py is
+  embedded (a test keeps it equal to electron/), run as python3 -I -c
+  with the token file and the monitor layout; its JSON lines and frame
+  bytes read, JPEGs passed through and raw BGRx/RGBx encoded, the 5s
+  first-frame wait and stuck-helper timeout, KDE's Full Workspace
+  stream cut into its monitors (Displays, the shown monitor for input),
+  keysyms for keys and text, the paced pointer, the wheel, the Shift
+  wake, the hidden desktop entry and screen-sharing.log. Tests run an
+  in-test helper over pipes; no python3 starts.
 
-Next: the portal, session adoption,
-openLinuxScreen/openX11Screen/waylandScreen, typeToUnlock, and Linux on
-Go.
+Next: session adoption, openLinuxScreen/openX11Screen/waylandScreen,
+typeToUnlock, and Linux on Go.

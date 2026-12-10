@@ -326,6 +326,8 @@ type SystemDisplay struct {
 	Label  string
 	Bounds Rect
 	Scale  float64
+	// Primary is the desktop's main display, where the platform says.
+	Primary bool
 }
 
 // Displays are the displays to offer. Wayland has no "primary" display
