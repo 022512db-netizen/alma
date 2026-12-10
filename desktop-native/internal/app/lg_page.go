@@ -22,7 +22,6 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
-	"github.com/yetone/alma/desktop-native/internal/herdr"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
@@ -373,11 +372,11 @@ func lgTemplates() []selOpt {
 
 // ---- the sidebar entry ----
 
-// lgEntry is Legion's row in the herdr sidebar, under Boards.
+// lgEntry is Legion's row in the herdr sidebar, under Boards. It is there
+// with another computer's agents on show too: squads live on this
+// computer's server, but their members may be that computer's panes, and
+// the entry gone there read as Legion missing (Discord: jym).
 func (a *App) lgEntry(c *ui.Context, p *theme.Palette, sel hdsSel) {
-	if sel.Host != nil && sel.Host.ID != herdr.LocalHostID {
-		return // squads live on this computer's server
-	}
 	st := a.lg()
 	if st.unsupported || a.client == nil {
 		return
