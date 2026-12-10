@@ -24971,5 +24971,15 @@ Node's until later.
   an older helper stops it); the cursor's shape, one hub poll for every
   phone in mouse mode.
 
-Next: G201d — RTC through iabhost, the phone's display (fitFirst,
-bringWindow), window fit, mac chrome, privacy, lock/message hooks.
+- G201d1: the shared screen-live pieces, standalone (screenlive
+  fits.go, macchrome.go, privacy.go, phonedisplay.go) — WindowFits (a
+  window fitted to the phone goes back 4s after the last holder, unless
+  moved at the computer; a reconnect keeps the first frame), the Mac's
+  menu bar / Dock (read from defaults, the Mac's own settings put back),
+  the privacy curtain (2s heartbeat, 8s ttl, re-raise after a lift, an
+  off queued behind an on), the phone-shaped virtual display (one at a
+  time, handover, 8s warm release, gone/back with the native app);
+  opChain for the promise chains.
+
+Next: G201d2 — RTC through iabhost, these pieces wired into the Session
+(fitFirst, bringWindow, chrome, privacy), lock/message hooks.
