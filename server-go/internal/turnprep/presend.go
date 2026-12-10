@@ -154,7 +154,30 @@ func goToolDefinitionTokens(q *Request, p *nodebridge.TurnPrepareResponse) (floa
 			return 0, "tools not Go's"
 		}
 	}
-	return ToolDefinitionTokens(p.Tools, p.InitialActiveTools)
+	return ToolDefinitionTokens(mcpKnown(q, p.Tools), p.InitialActiveTools)
+}
+
+// mcpKnown marks the MCP tools Node sent without their mcp entry (Node
+// calls them itself this turn) that Go's catalog has as written (q.MCPDefs):
+// getMCPToolSet's tool object is the same either way, so Go prices them.
+// The resource tools stay as Node sent them.
+func mcpKnown(q *Request, tools []nodebridge.TurnTool) []nodebridge.TurnTool {
+	var out []nodebridge.TurnTool
+	for i, t := range tools {
+		def, ok := q.MCPDefs[t.Name]
+		if t.MCP != nil || t.Builtin != "" || !ok || def.MCP == nil || def.MCP.Tool == "" || def.Type != t.Type || def.Description != t.Description ||
+			!bytes.Equal(def.InputSchema, t.InputSchema) {
+			continue
+		}
+		if out == nil {
+			out = append([]nodebridge.TurnTool{}, tools...)
+		}
+		out[i].MCP = def.MCP
+	}
+	if out == nil {
+		return tools
+	}
+	return out
 }
 
 func checkPresend(q *Request, p *nodebridge.TurnPrepareResponse) Outcome {

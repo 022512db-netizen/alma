@@ -1458,7 +1458,7 @@ func composeOverhead(q *Request, c *Composed) {
 		c.not(why, k)
 		return
 	}
-	entries, why := PriceTools(p.Tools)
+	entries, why := PriceTools(mcpKnown(q, p.Tools))
 	if entries == nil {
 		c.not(why, k)
 		return
