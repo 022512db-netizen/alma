@@ -136,6 +136,13 @@ type Service struct {
 	// looping set and timer in Go while Node is idle: false when Go's loop
 	// timer is not running (Node's has the loops). nil = Node's.
 	IdleLoopWritten func(threadID string, active, written bool) bool
+	// LoopsOwned (G208) is whether Go's loop timer holds the loops whether
+	// Node runs or not: loop-written is then Go's with Node up too. nil =
+	// only while Node is idle.
+	LoopsOwned func() bool
+	// LoopDeferred (G208) is told of a loop write Go gave to Node, so Go's
+	// timer finds Node's write. nil = none.
+	LoopDeferred func(threadID string)
 	// IdleGauge (G23) is threads-rt context-gauge answered in Go while
 	// Node is idle; nil = Node's.
 	IdleGauge func(ctx context.Context, threadID, providerID, modelID string) *jsonx.Object

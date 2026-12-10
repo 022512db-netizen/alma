@@ -63,15 +63,18 @@ func (s *Service) goalWrittenIdle(ctx context.Context, db *sql.DB, threadID stri
 	return true
 }
 
-// loopWrittenIdle is threads-rt loop-written for a write that does not
-// start the timer; false = Node answers it.
+// loopWrittenIdle is threads-rt loop-written in Go: Go's loop timer has
+// the write (Node idle, or G208 with Node up), or Node is idle and the
+// write starts no timer; false = Node answers it.
 func (s *Service) loopWrittenIdle(ctx context.Context, threadID string, loop any, written, start bool) bool {
-	if !s.rtIdle() {
+	// G208: Go's timer holds the loops with Node up too.
+	owned := s.LoopsOwned != nil && s.LoopsOwned() && s.ThreadSync != nil
+	if !owned && !s.rtIdle() {
 		return false
 	}
 	// G50: Go's loop timer keeps the set and starts on a new loop.
 	inGo := s.IdleLoopWritten != nil && s.IdleLoopWritten(threadID, loopActive(loop), written)
-	if start && !inGo {
+	if !inGo && (start || !s.rtIdle()) {
 		return false
 	}
 	if written {
@@ -80,7 +83,9 @@ func (s *Service) loopWrittenIdle(ctx context.Context, threadID string, loop any
 		ev.Set("loop", loop)
 		s.broadcast(ctx, "loop_updated", ev)
 	}
-	if inGo {
+	if inGo && owned {
+		log.Printf("[threads-g23] loop thread %s: Go's loop timer has it", threadID)
+	} else if inGo {
 		log.Printf("[threads-g23] loop thread %s: loop_updated broadcast in Go (Node idle, Go's loop timer)", threadID)
 	} else {
 		log.Printf("[threads-g23] loop thread %s: loop_updated broadcast in Go (Node idle, timer off)", threadID)

@@ -24554,6 +24554,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
      * rather than queued, because ten missed polls should produce one check.
      */
     private ensureLoopTimer(): void {
+        // server-go G208: the Go server's timer holds this launch's loops.
+        if (process.env.ALMA_GO_LOOPS === '1') return;
         if (this.loopTimer || this.loopingThreadIds.size === 0) return;
         this.loopTimer = setInterval(() => {
             void this.tickLoops().catch(err => console.error('[Loop] tick failed:', err));
@@ -24571,6 +24573,10 @@ Write it in the same language as the user's message. No quotes, no trailing punc
 
     /** One bounded scan at boot to find loops that outlived the last run. */
     private restoreLoops(): void {
+        if (process.env.ALMA_GO_LOOPS === '1') {
+            console.log('[Loop] the Go server holds the loops (ALMA_GO_LOOPS)');
+            return;
+        }
         try {
             for (const thread of databaseService.getThreadListItems()) {
                 const meta = (thread.metadata || {}) as Record<string, unknown>;

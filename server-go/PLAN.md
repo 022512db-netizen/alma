@@ -25231,3 +25231,33 @@ shared with Discord's voiceSmart.
 - Speaking stays Node's: the voice itself is sherpa-onnx (`voice-send`).
 - Test: `voicesmart_test.go` (private and group prompts, cuts, voice
   input, kill switch, no service).
+
+## G208 — thread loops stay in Go after Node wakes
+
+G50 ran the loop timer in Go only while Node was idle; the moment Node was
+asked for (a plugin, a speech engine), Go's timer ended and Node's
+restoreLoops scanned the threads and took the loops back. Now a launch
+whose loops Go took keeps them for the whole run (`g208_loopsown.go`),
+the G158/G162 hand-over:
+
+- Owner = the first to decide: Go's idle launch (`loopTimerIdle` →
+  `loopsTake`) or Node's first start (`nodeMoreEnv` → `loopGoNodeEnv`). A
+  launch that starts Node at once leaves them Node's, as before.
+- Node started after Go took them gets `ALMA_GO_LOOPS=1`: `restoreLoops`
+  reads nothing and `ensureLoopTimer` starts no timer.
+- Go's timer no longer ends on WaitDemanded. With Node up, a fire goes to
+  Node's handler through `threads.StartTurn`'s upstream send, busy is the
+  registry that mirrors Node's generations, loop_updated goes through
+  ThreadSync. A fire nobody took (Node still starting) is put back and
+  asks for Node; the next tick fires it. A loop Go cannot read is left
+  alone; a failed tick tries again on the next.
+- Loop writes: B45's reach Go's set through threads-rt loop-written in Go
+  with Node up too (`LoopsOwned`); a write B45 gives to Node (ErrDefer)
+  puts the thread in the set under a 60 s watch (`LoopDeferred`,
+  `loopTimer.watch/settle`), so the tick finds Node's write once it lands.
+- GET /api/loops answers from Go's set whether Node is idle or not.
+- Kill switch `ALMA_NODE_LOOPS_WOKEN=1` (G50 as it was). Ownership needs
+  B45 (`threads-http`) on.
+- Tests: `g208_loopsown_test.go` (owner, owned tick, list, deferred
+  watch), threadshttp `g208_test.go` (owned loop-written with Node up,
+  deferred write told to Go).

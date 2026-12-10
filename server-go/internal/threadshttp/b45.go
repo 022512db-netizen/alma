@@ -16,7 +16,8 @@ package threadshttp
 // stays in Node (one in-memory timer over the set of looping threads), so
 // after a loop write threads-rt `loop-written` keeps that set, broadcasts
 // loop_updated and starts or stops the timer, as setLoop and
-// ensureLoopTimer/stopLoopTimerIfIdle do. Metadata Go does not read the
+// ensureLoopTimer/stopLoopTimerIfIdle do (G50/G208: Go's timer when it
+// holds the loops, g23rt.go). Metadata Go does not read the
 // same way (not an object, a lone surrogate) stays Node's.
 
 import (
@@ -39,8 +40,20 @@ import (
 
 func registerB45(r *router.Registry, s *Service) {
 	r.Handle(http.MethodDelete, "/api/threads/:id/goal", Group, false, s.goalClear)
-	r.Handle(http.MethodPut, "/api/threads/:id/loop", Group, true, s.loopSet)
-	r.Handle(http.MethodDelete, "/api/threads/:id/loop", Group, false, s.loopClear)
+	r.Handle(http.MethodPut, "/api/threads/:id/loop", Group, true, s.loopDeferWatch(s.loopSet))
+	r.Handle(http.MethodDelete, "/api/threads/:id/loop", Group, false, s.loopDeferWatch(s.loopClear))
+}
+
+// loopDeferWatch tells Go's loop timer of a loop write Node answers (G208:
+// Node runs no loop timer then).
+func (s *Service) loopDeferWatch(h router.Handler) router.Handler {
+	return func(w http.ResponseWriter, r *http.Request, body []byte, over bool) error {
+		err := h(w, r, body, over)
+		if errors.Is(err, httpx.ErrDefer) && s.LoopDeferred != nil {
+			s.LoopDeferred(router.Param(r, "id"))
+		}
+		return err
+	}
 }
 
 // electron/loop.ts constants.

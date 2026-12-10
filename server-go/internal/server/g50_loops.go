@@ -20,7 +20,7 @@ package server
 //   - GET /api/loops lists the set as listLoopsApi does.
 //
 // When Node is asked for, Go's timer ends and Node's restoreLoops reads the
-// loops back. A fire the idle driver cannot start puts the loop back as it
+// loops back (G208: not when Go took them, g208_loopsown.go). A fire the idle driver cannot start puts the loop back as it
 // was and asks for Node, which fires it on its own timer. Kill switch
 // ALMA_NODE_LOOPS=1: Node's timer, started at launch for an active loop.
 
@@ -54,10 +54,11 @@ func (s *Server) loopsInGo() bool {
 
 // loopTimer is Go's loopingThreadIds and loopTimer while Node is idle.
 type loopTimer struct {
-	kick chan struct{}
-	mu   sync.Mutex
-	dead bool
-	ids  []string // the Set, in insertion order
+	kick  chan struct{}
+	mu    sync.Mutex
+	dead  bool
+	ids   []string           // the Set, in insertion order
+	grace map[string]float64 // G208: a loop write Node answered, kept until (ms)
 }
 
 func newLoopTimer(ids []string) *loopTimer {
@@ -113,6 +114,41 @@ func (t *loopTimer) written(id string, active, written bool) bool {
 	default:
 	}
 	return true
+}
+
+// watch (G208) keeps a thread whose loop write Node answered in the set
+// until the deadline (ms): a tick before Node's write lands finds no
+// active loop yet and must not drop it.
+func (t *loopTimer) watch(id string, until float64) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.dead {
+		return false
+	}
+	t.setLocked(id, true)
+	if t.grace == nil {
+		t.grace = map[string]float64{}
+	}
+	t.grace[id] = until
+	select {
+	case t.kick <- struct{}{}:
+	default:
+	}
+	return true
+}
+
+// settle is the tick's verdict on a thread: active ends its watch; an
+// inactive one leaves the set unless watched until after now.
+func (t *loopTimer) settle(id string, active bool, now float64) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	until, watched := t.grace[id]
+	if active || !watched || now >= until {
+		delete(t.grace, id)
+	}
+	if !active && (!watched || now >= until) {
+		t.setLocked(id, false)
+	}
 }
 
 func (t *loopTimer) alive() bool {
@@ -228,6 +264,7 @@ type loopDeps struct {
 	broadcast func(ctx context.Context, threadID string, loop *jsonx.Object)
 	need      func(reason string)
 	now       func() float64
+	owned     bool // G208: Go holds the loops whether Node runs or not
 }
 
 func (s *Server) loopDeps() loopDeps {
@@ -282,26 +319,38 @@ func (s *Server) loopTimerIdle(ctx context.Context) {
 	if db == nil {
 		return
 	}
+	owned := s.loopsTake() // G208: g208_loopsown.go
 	ids, err := restoreLoopIDs(ctx, db)
-	if err != nil {
+	switch {
+	case err != nil && owned:
+		// restoreLoops' catch: warned, no loops.
+		log.Printf("[Loop] could not restore loops in Go: %v", err)
+	case err != nil:
 		log.Printf("[Loop] could not restore loops in Go: %v", err)
 		s.need("thread loops unreadable")
 		return
-	}
-	if len(ids) > 0 {
+	case len(ids) > 0 && owned:
+		log.Printf("[Loop] restored %d loop(s) from disk (Go holds the loops)", len(ids))
+	case len(ids) > 0:
 		log.Printf("[Loop] restored %d loop(s) from disk (Go, Node idle)", len(ids))
 	}
 	t := newLoopTimer(ids)
 	s.loopMu.Lock()
 	s.loops = t
 	s.loopMu.Unlock()
+	d := s.loopDeps()
+	d.owned = owned
+	if owned {
+		go loopRun(ctx, t, d, loopTickEvery)
+		return
+	}
 	wctx, cancel := context.WithCancel(ctx)
 	go func() {
 		_ = s.Child.WaitDemanded(wctx)
 		t.stop()
 		cancel()
 	}()
-	go loopRun(wctx, t, s.loopDeps(), loopTickEvery)
+	go loopRun(wctx, t, d, loopTickEvery)
 }
 
 // liveLoops is Go's loop timer while it runs; nil = Node's.
@@ -367,17 +416,21 @@ type loopStep struct {
 	write *jsonx.Object // setLoop's loop, broadcast
 	drop  bool          // leaves the set
 	fire  bool
+	live  bool          // an active loop was read
 	prev  *jsonx.Object // the loop before markFired
 	model string
 	l     loopState
+	// unreadable: an active loop Go would not read as JS does (writeTx
+	// gives every error back as its own).
+	unreadable bool
 }
 
 // loopTick is tickLoops over Go's set. stop: Node was asked for and has
-// the loops now.
+// the loops now (never while Go holds them: G208).
 func loopTick(ctx context.Context, t *loopTimer, d loopDeps) (stop bool) {
 	db := d.db()
 	if db == nil {
-		return true
+		return !d.owned
 	}
 	for _, id := range t.list() {
 		var st loopStep
@@ -396,7 +449,9 @@ func loopTick(ctx context.Context, t *loopTimer, d loopDeps) (stop bool) {
 				st.drop = true
 				return nil
 			}
+			st.live = true
 			if !sure {
+				st.unreadable = true
 				return errLoopUnreadable
 			}
 			now := d.now()
@@ -430,13 +485,28 @@ func loopTick(ctx context.Context, t *loopTimer, d loopDeps) (stop bool) {
 			st.write = next
 			return nil
 		})
+		if err != nil && d.owned {
+			if st.unreadable {
+				// Node's timer is off: tickLoops would not fire it either
+				// (decideLoopTick over numbers that are not numbers).
+				log.Printf("[Loop] thread %s: a loop Go cannot read is left alone: %v", id, err)
+				t.set(id, false)
+			} else {
+				log.Printf("[Loop] thread %s: tick in Go: %v (next tick tries again)", id, err)
+			}
+			continue
+		}
 		if err != nil {
 			log.Printf("[Loop] thread %s: tick in Go: %v", id, err)
 			d.need("thread loops unreadable")
 			return true
 		}
-		if st.drop {
+		if st.drop && st.write == nil {
+			t.settle(id, false, d.now())
+		} else if st.drop {
 			t.set(id, false)
+		} else if st.live {
+			t.settle(id, true, d.now())
 		}
 		if st.write != nil {
 			d.broadcast(ctx, id, st.write)
@@ -459,6 +529,11 @@ func loopTick(ctx context.Context, t *loopTimer, d loopDeps) (stop bool) {
 			log.Printf("[Loop] thread %s: restore in Go: %v", id, err)
 		} else {
 			d.broadcast(ctx, id, st.prev)
+		}
+		if !busy && d.owned {
+			// G208: Node, asked for, takes the turn on a later tick.
+			d.need("thread loop")
+			continue
 		}
 		if !busy {
 			d.need("thread loop")

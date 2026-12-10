@@ -73,6 +73,11 @@ func loopsBootNeed(ctx context.Context, db *sql.DB) string {
 // running.
 func (s *Server) loopsIdle(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
 	db := s.DB()
+	if s.loopsOwned() && db != nil { // G208: Go's whether Node runs or not
+		if done, err := s.loopsListIdle(w, r, db); done {
+			return err
+		}
+	}
 	if !s.idleFor("LOOPS") || db == nil {
 		return httpx.ErrDefer
 	}
