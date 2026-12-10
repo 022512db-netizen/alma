@@ -489,8 +489,24 @@ final class ScreenLiveModel: Identifiable {
             guard quality != oldValue else { return }
             UserDefaults.standard.set(quality.rawValue, forKey: ScreenQuality.key)
             if quality != .saver { UserDefaults.standard.set(quality.rawValue, forKey: ScreenQuality.lastFullKey) }
-            sendQuality(["quality": quality.json])
+            if !settingPicture { sendQuality(["quality": qualityJSON]) }
         }
+    }
+    /// The preset's size is held: a slow link costs frames, not sharpness
+    /// (the session's HD and Native, Discord: Axel Burks).
+    private(set) var qualityHold = UserDefaults.standard.bool(forKey: ScreenQuality.holdKey)
+    @ObservationIgnored private var settingPicture = false
+    var qualityJSON: JSONValue { quality.json(hold: qualityHold) }
+
+    /// The session's Picture choice: a preset, held or left to the link.
+    func setPicture(_ q: ScreenQuality, hold: Bool) {
+        guard q != quality || hold != qualityHold else { return }
+        settingPicture = true
+        qualityHold = hold
+        UserDefaults.standard.set(hold, forKey: ScreenQuality.holdKey)
+        quality = q
+        settingPicture = false
+        sendQuality(["quality": qualityJSON])
     }
     /// The Mac encoder's own numbers, every couple of seconds while video streams.
     private(set) var link: ScreenLinkStats?
@@ -517,6 +533,10 @@ final class ScreenLiveModel: Identifiable {
     @ObservationIgnored private var pendingSeq: Int?
     @ObservationIgnored private var scrollRemainder = CGVector(dx: 0, dy: 0)
     @ObservationIgnored private var lastFrameAt: Date?
+    /// The still pictures' bytes over the last few seconds: the link's
+    /// speed when no video reports one (a relay, Discord: Axel Burks).
+    @ObservationIgnored private var stillBytes: [(at: Date, bytes: Int)] = []
+    private(set) var stillKbps = 0
     /// The device pixels the picture is shown in, zoom included: the Mac
     /// sends no more than that (and refines the still picture after).
     @ObservationIgnored private var viewPixels: CGSize?
@@ -748,7 +768,10 @@ final class ScreenLiveModel: Identifiable {
     func pictureStatus(detail: Bool) -> String {
         let size = displaySize
         let dims = size.width > 0 ? "\(Int(size.width)) × \(Int(size.height))" : String(localized: "Display")
-        guard rtcActive else { return dims }
+        guard rtcActive else {
+            guard stillKbps > 0, let at = stillBytes.last?.at, Date().timeIntervalSince(at) < 5 else { return dims }
+            return "\(dims) · \(ScreenLinkStats.rate(stillKbps))"
+        }
         guard let link else { return String(localized: "\(dims) · Live") }
         return detail ? link.detail : "\(dims) · \(link.brief)"
     }
@@ -1955,7 +1978,7 @@ final class ScreenLiveModel: Identifiable {
         }
         rtc = peer
         watchConnecting(peer)
-        var start: [String: JSONValue] = ["type": "rtc_start", "relayOnly": .bool(DevFlags.rtcRelayOnly), "audio": .bool(true), "quality": quality.json]
+        var start: [String: JSONValue] = ["type": "rtc_start", "relayOnly": .bool(DevFlags.rtcRelayOnly), "audio": .bool(true), "quality": qualityJSON]
         if let view = viewJSON { start["view"] = view }
         sendOnSocket(.object(start))
     }
@@ -2174,7 +2197,7 @@ final class ScreenLiveModel: Identifiable {
             Log.view.info("screen video: asked the computer for \(Int(rounded.width))×\(Int(rounded.height)) px")
             // The preset goes with it: a picture the JPEG carries (no
             // video) is held to it too, and no rtc_start told it (X: @heyiwei5).
-            sendQuality(["view": view, "quality": self.quality.json])
+            sendQuality(["view": view, "quality": self.qualityJSON])
         }
     }
 
@@ -2308,6 +2331,7 @@ final class ScreenLiveModel: Identifiable {
     // MARK: - Frames
 
     private func enqueue(_ base64: String, seq: Int? = nil) {
+        noteStill(bytes: base64.utf8.count * 3 / 4)
         pendingFrame = base64
         pendingFrameData = nil
         pendingSeq = seq
@@ -2317,12 +2341,27 @@ final class ScreenLiveModel: Identifiable {
     }
 
     private func enqueue(data: Data, seq: Int? = nil) {
+        noteStill(bytes: data.count)
         pendingFrameData = data
         pendingFrame = nil
         pendingSeq = seq
         guard !decoding else { return }
         decoding = true
         Task { await drainFrames() }
+    }
+
+    /// Counts a still picture's bytes into `stillKbps`, the rate over the
+    /// last four seconds, published when it moves by a tenth.
+    private func noteStill(bytes: Int) {
+        let now = Date()
+        stillBytes.append((now, bytes))
+        stillBytes.removeAll { now.timeIntervalSince($0.at) > 4 }
+        guard let first = stillBytes.first else { return }
+        let span = max(1, now.timeIntervalSince(first.at))
+        let kbps = Int(Double(stillBytes.reduce(0) { $0 + $1.bytes }) * 8 / 1000 / span)
+        if stillKbps == 0 || abs(kbps - stillKbps) * 10 > stillKbps || stillBytes.count == 1 {
+            stillKbps = kbps
+        }
     }
 
     private func drainFrames() async {
@@ -2754,7 +2793,9 @@ struct ScreenLinkStats: Equatable {
     }
 
     /// "4.2 Mbit/s" (what is actually arriving right now).
-    var brief: String {
+    var brief: String { Self.rate(kbps) }
+
+    static func rate(_ kbps: Int) -> String {
         kbps >= 1000 ? String(format: "%.1f Mbit/s", Double(kbps) / 1000) : "\(kbps) kbit/s"
     }
 

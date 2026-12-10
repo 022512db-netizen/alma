@@ -50,6 +50,14 @@ const SLOW_DELIVERY_MS = 900;
 /** One taking less than this, for a while, steps it up again. */
 const FAST_DELIVERY_MS = 300;
 const STEP_DOWN_GAP_MS = 2_000;
+/**
+ * The link's own round trip (a relay's, say) is no sign of a picture too big
+ * for it: the quickest recent delivery, up to RTT_ALLOWANCE_MS, is added to
+ * both marks. Without it a relay's delay alone stepped the picture down and
+ * never let it back up (Discord: Axel Burks).
+ */
+const RTT_ALLOWANCE_MS = 400;
+const RTT_SAMPLES = 16;
 const STEP_UP_GAP_MS = 6_000;
 
 export const FREEZE_BUCKETS_MS = [250, 500, 1_000, 2_000, 5_000, 10_000] as const;
@@ -92,6 +100,7 @@ export class FrameFlow {
     private skipped = 0;
     private readonly gaps = new Array<number>(FREEZE_BUCKETS_MS.length + 1).fill(0);
     private worstGap = 0;
+    private recent: number[] = [];
 
     /** acks: the viewer said it acks (`/ws/screen?ack=1`). */
     constructor(
@@ -117,7 +126,7 @@ export class FrameFlow {
         this.expire();
         // A slow link carries one picture at a time: a second one queued
         // behind it would only arrive older.
-        const most = this.deliveryEwma >= SLOW_DELIVERY_MS / 2 ? 1 : FLOW_MAX_IN_FLIGHT;
+        const most = this.deliveryEwma >= this.slowMark() / 2 ? 1 : FLOW_MAX_IN_FLIGHT;
         if (this.inFlight.size >= most) return false;
         let bytes = 0;
         for (const f of this.inFlight.values()) bytes += f.bytes;
@@ -153,6 +162,8 @@ export class FrameFlow {
         this.lastDelivery = delivery;
         this.deliveryEwma = this.deliveryEwma === 0 ? delivery : this.deliveryEwma * 0.7 + delivery * 0.3;
         this.adapt(now);
+        this.recent.push(delivery);
+        if (this.recent.length > RTT_SAMPLES) this.recent.shift();
         let freeze: { gapMs: number } | undefined;
         if (this.deliveredAt > 0) {
             const gap = now - this.deliveredAt;
@@ -204,7 +215,7 @@ export class FrameFlow {
         // A picture still on its way after SLOW_DELIVERY_MS: the next one is
         // taken smaller, without waiting to hear how slow this one was.
         const oldest = Math.min(...[...this.inFlight.values()].map(f => f.at));
-        if (now - oldest > SLOW_DELIVERY_MS) this.stepDown(now);
+        if (now - oldest > this.slowMark()) this.stepDown(now);
         for (const [s, f] of this.inFlight) {
             if (now - f.at < FLOW_ACK_TIMEOUT_MS) continue;
             this.inFlight.delete(s);
@@ -214,13 +225,22 @@ export class FrameFlow {
         }
     }
 
+    /** The quickest of the recent deliveries, up to RTT_ALLOWANCE_MS. */
+    private rtt(): number {
+        return this.recent.length === 0 ? 0 : Math.min(RTT_ALLOWANCE_MS, ...this.recent);
+    }
+
+    private slowMark(): number {
+        return SLOW_DELIVERY_MS + this.rtt();
+    }
+
     private adapt(now: number): void {
-        if (this.deliveryEwma > SLOW_DELIVERY_MS) {
+        if (this.deliveryEwma > this.slowMark()) {
             this.fastSince = 0;
             this.stepDown(now);
             return;
         }
-        if (this.deliveryEwma >= FAST_DELIVERY_MS) {
+        if (this.deliveryEwma >= FAST_DELIVERY_MS + this.rtt()) {
             this.fastSince = 0;
             return;
         }

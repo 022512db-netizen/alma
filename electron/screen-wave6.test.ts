@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { encodeBinaryScreenFrame, grabCaptureParams, SCREEN_BIN_FRAME_MARKER } from './screen-live';
+import { parseVideoQuality, videoLimits } from './screen-video-limits';
 
 describe('encodeBinaryScreenFrame', () => {
     it('packs 9-byte big-endian header followed by raw JPEG bytes', () => {
@@ -62,5 +63,16 @@ describe('grabCaptureParams (Linux/Omarchy quality presets)', () => {
             maxWidth: 1280,
             quality: 0.55,
         });
+    });
+
+    it('a held preset keeps its size on a slow link; Automatic steps down (Discord: Axel Burks)', () => {
+        const preset = parseVideoQuality({ fps: 60, kbps: 16000, maxShort: 1440, hold: true });
+        expect(preset?.hold).toBe(true);
+        expect(grabCaptureParams({ rtcConnected: false, tier: slowTier, viewerWidth: 3840, qualityPreset: preset })).toEqual({ maxWidth: 1920, quality: 0.78 });
+        expect(grabCaptureParams({ rtcConnected: false, tier: slowTier, viewerWidth: 3840, qualityPreset: { ...preset, hold: false } }).maxWidth).toBe(800);
+        const limits = videoLimits(2560, 1440, undefined, preset);
+        expect(limits.minBitrate).toBe(8_000_000);
+        expect(limits.startBitrate).toBeGreaterThanOrEqual(limits.minBitrate);
+        expect(parseVideoQuality({ maxShort: 1080 })?.hold).toBeUndefined();
     });
 });

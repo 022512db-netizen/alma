@@ -334,3 +334,59 @@ func TestG201Scroll(t *testing.T) {
 		}
 	}
 }
+
+// A relay's round trip alone (every picture ~650ms) neither steps the
+// picture down nor keeps it from climbing back (Discord: Axel Burks).
+func TestFlowRelayRoundTrip(t *testing.T) {
+	c := newClock()
+	f := NewFrameFlow(c.now, true)
+	seq := int64(0)
+	deliver := func(ms int64) {
+		seq++
+		f.NoteSent(seq, 10)
+		c.advance(ms)
+		f.Ack(seq)
+	}
+	deliver(1500)
+	deliver(1500)
+	deliver(1500)
+	if f.Tier() != FlowTiers[2] {
+		t.Fatal("a congested link steps down", f.Tier())
+	}
+	for i := 0; i < 200; i++ {
+		deliver(650)
+	}
+	if f.Tier() != FlowTiers[0] {
+		t.Fatal("a relay's delay kept the picture small", f.Tier())
+	}
+	for i := 0; i < 50; i++ {
+		deliver(1200)
+	}
+	if f.Tier() != FlowTiers[0] {
+		t.Fatal("a steady relay delay stepped the picture down", f.Tier())
+	}
+}
+
+// A held preset keeps its size and the bitrate's floor on a slow link.
+func TestHeldQuality(t *testing.T) {
+	q := ParseVideoQuality(obj("fps", 60.0, "kbps", 16000.0, "maxShort", 1440.0, "hold", true))
+	if q == nil || !q.Hold {
+		t.Fatal("hold not parsed", q)
+	}
+	slow := FlowTier{640, 0.4}
+	if w, qq := GrabCaptureParams(GrabParams{Tier: slow, ViewerWidth: 3840, Preset: q}); w != 1920 || qq != 0.78 {
+		t.Fatal("held preset stepped down", w, qq)
+	}
+	q.Hold = false
+	if w, _ := GrabCaptureParams(GrabParams{Tier: slow, ViewerWidth: 3840, Preset: q}); w != 640 {
+		t.Fatal("automatic did not step down", w)
+	}
+	q.Hold = true
+	l := Limits(2560, 1440, nil, q, false)
+	if l.MinBitrate != 8_000_000 || l.StartBitrate < l.MinBitrate {
+		t.Fatal(l)
+	}
+	if ParseVideoQuality(obj("maxShort", 1080.0)).Hold {
+		t.Fatal("hold without asking")
+	}
+}

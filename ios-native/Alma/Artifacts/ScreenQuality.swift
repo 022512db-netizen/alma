@@ -15,6 +15,8 @@ enum ScreenQuality: String, CaseIterable, Identifiable {
 
     /// The last preset that wasn't Data Saver: what Automatic goes back to.
     static let lastFullKey = "screen.qualityFull"
+    /// Whether the preset is held (HD, Native) rather than left to the link.
+    static let holdKey = "screen.qualityHold"
     static var lastFull: ScreenQuality? {
         UserDefaults.standard.string(forKey: lastFullKey).flatMap(ScreenQuality.init(rawValue:))
     }
@@ -78,8 +80,10 @@ enum ScreenQuality: String, CaseIterable, Identifiable {
         }
     }
 
-    var json: JSONValue {
-        ["fps": .number(Double(fps)), "kbps": .number(Double(kbps)), "maxShort": .number(Double(maxShort))]
+    func json(hold: Bool = false) -> JSONValue {
+        var o: [String: JSONValue] = ["fps": .number(Double(fps)), "kbps": .number(Double(kbps)), "maxShort": .number(Double(maxShort))]
+        if hold { o["hold"] = .bool(true) }
+        return .object(o)
     }
 }
 

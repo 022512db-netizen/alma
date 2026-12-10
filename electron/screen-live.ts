@@ -211,7 +211,8 @@ export function grabCaptureParams(opts: {
         return { maxWidth: Math.min(JPEG_RTC_MAX_WIDTH, viewerWidth), quality: JPEG_RTC_QUALITY };
     }
     // JPEG mode over WS: only lift above FLOW_TIERS[0] when the link is healthy (top tier).
-    if (tier.maxWidth >= JPEG_MAX_WIDTH && maxShort !== undefined) {
+    // A held preset keeps its size on a slow link; the flow sends fewer pictures instead.
+    if (maxShort !== undefined && (tier.maxWidth >= JPEG_MAX_WIDTH || qualityPreset?.hold)) {
         if (maxShort === 0) {
             return { maxWidth: Math.min(2560, viewerWidth), quality: 0.85 };
         }

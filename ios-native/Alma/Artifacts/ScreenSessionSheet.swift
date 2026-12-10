@@ -281,12 +281,23 @@ struct ScreenSessionSheet: View {
 
     private var picture: some View {
         section("Picture") {
-            Picker("Picture", selection: Binding(get: { live.quality != .saver }, set: { auto in
+            // HD and Native hold their size on a slow link (Discord: Axel
+            // Burks); Automatic and Low Data follow the link.
+            Picker("Picture", selection: Binding(get: { () -> ScreenQuality? in
+                if live.quality == .saver { return .saver }
+                return live.qualityHold && (live.quality == .hd || live.quality == .native) ? live.quality : nil
+            }, set: { (q: ScreenQuality?) in
                 Haptics.selection()
-                live.quality = auto ? (ScreenQuality.lastFull ?? .smooth) : .saver
+                switch q {
+                case .hd?, .native?: live.setPicture(q!, hold: true)
+                case .saver?: live.setPicture(.saver, hold: false)
+                default: live.setPicture(.smooth, hold: false)
+                }
             })) {
-                Text("Automatic").tag(true)
-                Text("Low Data").tag(false)
+                Text("Automatic").tag(ScreenQuality?.none)
+                Text(ScreenQuality.hd.title).tag(ScreenQuality?.some(.hd))
+                Text(ScreenQuality.native.title).tag(ScreenQuality?.some(.native))
+                Text("Low Data").tag(ScreenQuality?.some(.saver))
             }
             .pickerStyle(.segmented)
             .accessibilityIdentifier("screen.session.picture")

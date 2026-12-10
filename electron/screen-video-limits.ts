@@ -30,6 +30,8 @@ export interface ScreenVideoQuality {
     fps?: number;
     kbps?: number;
     maxShort?: number;
+    /** The viewer chose this picture to stay sharp: a slow link costs frames, not pixels. */
+    hold?: boolean;
 }
 export interface ScreenVideoLimits {
     /** The capture box (both sides): the source's long edge, scaled. */
@@ -50,13 +52,15 @@ export function parseVideoView(v: unknown): ScreenVideoView | undefined {
 
 export function parseVideoQuality(q: unknown): ScreenVideoQuality | undefined {
     if (!q || typeof q !== 'object') return undefined;
-    const { fps, kbps, maxShort } = q as Record<string, unknown>;
+    const { fps, kbps, maxShort, hold } = q as Record<string, unknown>;
     const out: ScreenVideoQuality = {};
     if (finite(fps)) out.fps = Math.min(120, Math.max(1, Math.round(fps)));
     if (finite(kbps)) out.kbps = Math.min(50_000, Math.max(300, Math.round(kbps)));
     if (typeof maxShort === 'number' && Number.isFinite(maxShort) && maxShort >= 0)
         out.maxShort = maxShort === 0 ? 0 : Math.max(VIDEO_MIN_SHORT, Math.round(maxShort));
-    return Object.keys(out).length > 0 ? out : undefined;
+    if (Object.keys(out).length === 0) return undefined;
+    if (hold === true) out.hold = true;
+    return out;
 }
 
 /**
@@ -81,13 +85,19 @@ export function videoLimits(srcW: number, srcH: number, view?: ScreenVideoView, 
     }
     const maxBitrate = quality?.kbps ? quality.kbps * 1000 : VIDEO_MAX_BITRATE;
     const fps = background ? VIDEO_BACKGROUND_FPS : (quality?.fps ?? 30);
-    return {
+    const limits = {
         edge: Math.max(2, edge),
         fps,
         maxBitrate,
         startBitrate: Math.min(VIDEO_START_BITRATE, maxBitrate),
         minBitrate: Math.min(VIDEO_MIN_BITRATE, Math.round(maxBitrate / 2)),
     };
+    if (quality?.hold && !background) {
+        // A held picture: the estimate may not take the rate below half the preset's.
+        limits.minBitrate = Math.round(maxBitrate / 2);
+        limits.startBitrate = Math.max(limits.startBitrate, limits.minBitrate);
+    }
+    return limits;
 }
 
 /**

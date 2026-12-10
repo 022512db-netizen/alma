@@ -40,13 +40,21 @@ enum class ScreenQuality(val title: String, private val shape: String, val maxSh
     /** The stored raw value, the same strings as iOS. */
     val raw: String get() = name.lowercase()
 
-    val json: JsonValue get() = JsonValue.of("fps" to fps, "kbps" to kbps, "maxShort" to maxShort)
+    val json: JsonValue get() = json(false)
+
+    /** hold: the Mac keeps this size on a slow link and sends fewer
+     *  pictures instead (Discord: Axel Burks). */
+    fun json(hold: Boolean): JsonValue =
+        if (hold) JsonValue.of("fps" to fps, "kbps" to kbps, "maxShort" to maxShort, "hold" to true)
+        else JsonValue.of("fps" to fps, "kbps" to kbps, "maxShort" to maxShort)
 
     companion object {
         const val KEY = "screen.quality"
         fun of(raw: String?): ScreenQuality = entries.firstOrNull { it.raw == raw } ?: Smooth
         /** The last preset that wasn't Data Saver: what Automatic goes back to. */
         const val LAST_FULL_KEY = "screen.qualityFull"
+        /** Whether the preset is held (HD, Native) rather than left to the link. */
+        const val HOLD_KEY = "screen.qualityHold"
         val lastFull: ScreenQuality get() = of(me.yetone.alma.support.Defaults.string(LAST_FULL_KEY))
         /** 1200 → "1.2 Mbps", 8000 → "8 Mbps". */
         fun mbps(kbps: Int): String =

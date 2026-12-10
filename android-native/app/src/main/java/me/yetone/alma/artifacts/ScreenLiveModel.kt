@@ -383,12 +383,24 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
     var quality: ScreenQuality by mutableStateOf(ScreenQuality.of(Defaults.string(ScreenQuality.KEY)))
         private set
 
-    fun chooseQuality(q: ScreenQuality) {
-        if (q == quality) return
+    fun chooseQuality(q: ScreenQuality) = setPicture(q, qualityHold)
+
+    /** The preset's size is held: a slow link costs frames, not sharpness
+     *  (the session's HD and Native, Discord: Axel Burks). */
+    var qualityHold: Boolean by mutableStateOf(Defaults.bool(ScreenQuality.HOLD_KEY))
+        private set
+
+    val qualityJson: JsonValue get() = quality.json(qualityHold)
+
+    /** The session's Picture choice: a preset, held or left to the link. */
+    fun setPicture(q: ScreenQuality, hold: Boolean) {
+        if (q == quality && hold == qualityHold) return
         quality = q
+        qualityHold = hold
         Defaults.set(ScreenQuality.KEY, q.raw)
+        Defaults.set(ScreenQuality.HOLD_KEY, hold)
         if (q != ScreenQuality.Saver) Defaults.set(ScreenQuality.LAST_FULL_KEY, q.raw)
-        sendQuality("quality" to q.json)
+        sendQuality("quality" to qualityJson)
     }
 
     /** The device pixels the picture is shown in, zoom included: the Mac
@@ -508,7 +520,7 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
             delay(300)
             // The preset goes with it: a picture the JPEG carries (no
             // video) is held to it too, and no rtc_start told it (X: @heyiwei5).
-            viewJson?.let { sendQuality("view" to it, "quality" to quality.json) }
+            viewJson?.let { sendQuality("view" to it, "quality" to qualityJson) }
         }
     }
 
@@ -558,6 +570,11 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
     private var reportedAt = 0L
     private var reportedPictures = 0
     private var lastFrameAt: Instant? = null
+    /** The still pictures' bytes over the last few seconds: the link's
+     *  speed when no video reports one (a relay, Discord: Axel Burks). */
+    private val stillBytes = ArrayDeque<Pair<Long, Int>>()
+    var stillKbps by mutableStateOf(0)
+        private set
 
     /** The status line's word on the picture: the display's size, and once
      *  video streams the rate it arrives at; `detail` spells out codec,
@@ -565,7 +582,11 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
     fun pictureStatus(detail: Boolean): String {
         val size = displaySize
         val dims = if (size.width > 0) "${size.width.toInt()} × ${size.height.toInt()}" else "Display"
-        if (!rtcActive) return dims
+        if (!rtcActive) {
+            val at = stillBytes.lastOrNull()?.first ?: return dims
+            if (stillKbps <= 0 || SystemClock.elapsedRealtime() - at > 5000) return dims
+            return "$dims · ${ScreenLinkStats.rate(stillKbps)}"
+        }
         val link = link ?: return "$dims · Live"
         return if (detail) link.detail else "$dims · ${link.brief}"
     }
@@ -1159,7 +1180,7 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
         // ignores the field and sends the picture alone).
         // `view`/`quality`: no more pixels, frames or bits than the phone
         // shows and its preset allows (an older desktop ignores them).
-        sendOnSocket(JsonValue.of("type" to "rtc_start", "relayOnly" to DevFlags.rtcRelayOnly, "audio" to true, "quality" to quality.json, "view" to viewJson))
+        sendOnSocket(JsonValue.of("type" to "rtc_start", "relayOnly" to DevFlags.rtcRelayOnly, "audio" to true, "quality" to qualityJson, "view" to viewJson))
     }
 
     /** The Mac stops sending stills once the link connects, so a video the
@@ -1300,7 +1321,19 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
 
     // MARK: - Frames
 
+    /** Counts a still picture's bytes into `stillKbps`, the rate over the
+     *  last four seconds, published when it moves by a tenth. */
+    private fun noteStill(bytes: Int) {
+        val now = SystemClock.elapsedRealtime()
+        stillBytes.addLast(now to bytes)
+        while (stillBytes.isNotEmpty() && now - stillBytes.first().first > 4000) stillBytes.removeFirst()
+        val span = maxOf(1000L, now - stillBytes.first().first) / 1000.0
+        val kbps = (stillBytes.sumOf { it.second } * 8 / 1000.0 / span).toInt()
+        if (stillKbps == 0 || kotlin.math.abs(kbps - stillKbps) * 10 > stillKbps || stillBytes.size == 1) stillKbps = kbps
+    }
+
     private fun enqueue(data: ByteArray, seq: Int? = null) {
+        noteStill(data.size)
         pendingFrame = data
         pendingFrameB64 = null
         pendingSeq = seq
@@ -1310,6 +1343,7 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
     }
 
     private fun enqueueBase64(b64: String, seq: Int? = null) {
+        noteStill(b64.length * 3 / 4)
         pendingFrame = null
         pendingFrameB64 = b64
         pendingSeq = seq
@@ -1994,8 +2028,7 @@ data class ScreenLinkStats(
         }
 
     /** "4.2 Mbit/s" (what is actually arriving right now). */
-    val brief: String
-        get() = if (kbps >= 1000) String.format(Locale.US, "%.1f Mbit/s", kbps / 1000.0) else "$kbps kbit/s"
+    val brief: String get() = rate(kbps)
 
     private val codecName: String
         get() {
@@ -2030,6 +2063,10 @@ data class ScreenLinkStats(
         }
 
     companion object {
+        /** "4.2 Mbit/s", "640 kbit/s". */
+        fun rate(kbps: Int): String =
+            if (kbps >= 1000) String.format(Locale.US, "%.1f Mbit/s", kbps / 1000.0) else "$kbps kbit/s"
+
         fun from(json: JsonValue) = ScreenLinkStats(
             width = json["width"]?.int ?: 0,
             height = json["height"]?.int ?: 0,

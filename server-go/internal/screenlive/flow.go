@@ -54,6 +54,12 @@ var FlowTiers = []FlowTier{
 const (
 	slowDeliveryMs = 900
 	fastDeliveryMs = 300
+	// The link's own round trip (a relay's, say) is no sign of a picture too
+	// big for it: the quickest recent delivery, up to rttAllowanceMs, is
+	// added to both marks. Without it a relay's delay alone stepped the
+	// picture down and never let it back up (Discord: Axel Burks).
+	rttAllowanceMs = 400
+	rttSamples     = 16
 	stepDownGapMs  = 2_000
 	stepUpGapMs    = 6_000
 	// FreezeLogMs: a gap this long or longer is a freeze worth a log line.
@@ -85,6 +91,7 @@ type FrameFlow struct {
 	lost, skipped int
 	gaps          []int
 	worstGap      int64
+	recent        []int64
 }
 
 // NewFrameFlow: acks, the viewer said it acks (`?ack=1`); now in ms (nil:
@@ -124,7 +131,7 @@ func (f *FrameFlow) CanSend(buffered int) bool {
 	}
 	f.expire()
 	most := FlowMaxInFlight
-	if f.deliveryEwma >= slowDeliveryMs/2 {
+	if f.deliveryEwma >= f.slowMark()/2 {
 		most = 1
 	}
 	if len(f.inFlight) >= most {
@@ -179,6 +186,10 @@ func (f *FrameFlow) Ack(seq int64) (gapMs int64) {
 		f.deliveryEwma = f.deliveryEwma*0.7 + float64(delivery)*0.3
 	}
 	f.adapt(now)
+	f.recent = append(f.recent, delivery)
+	if len(f.recent) > rttSamples {
+		f.recent = f.recent[len(f.recent)-rttSamples:]
+	}
 	if f.deliveredAt > 0 {
 		gap := now - f.deliveredAt
 		f.countGap(gap)
@@ -273,7 +284,7 @@ func (f *FrameFlow) expire() {
 				oldest = fl.at
 			}
 		}
-		if now-oldest > slowDeliveryMs {
+		if float64(now-oldest) > f.slowMark() {
 			f.stepDown(now)
 		}
 	}
@@ -293,13 +304,27 @@ func (f *FrameFlow) expire() {
 	}
 }
 
+// rtt: the quickest of the recent deliveries, up to rttAllowanceMs.
+func (f *FrameFlow) rtt() float64 {
+	if len(f.recent) == 0 {
+		return 0
+	}
+	least := f.recent[0]
+	for _, d := range f.recent[1:] {
+		least = min(least, d)
+	}
+	return float64(min(least, rttAllowanceMs))
+}
+
+func (f *FrameFlow) slowMark() float64 { return slowDeliveryMs + f.rtt() }
+
 func (f *FrameFlow) adapt(now int64) {
-	if f.deliveryEwma > slowDeliveryMs {
+	if f.deliveryEwma > f.slowMark() {
 		f.fastSince = 0
 		f.stepDown(now)
 		return
 	}
-	if f.deliveryEwma >= fastDeliveryMs {
+	if f.deliveryEwma >= fastDeliveryMs+f.rtt() {
 		f.fastSince = 0
 		return
 	}

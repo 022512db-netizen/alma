@@ -90,6 +90,24 @@ describe('FrameFlow', () => {
         expect(f.tier()).toBe(FLOW_TIERS[0]);
     });
 
+    it("a relay's round trip alone neither steps the picture down nor keeps it small (Discord: Axel Burks)", () => {
+        const c = clock();
+        const f = new FrameFlow(c.now);
+        f.ack(0);
+        let seq = 0;
+        const deliver = (ms: number) => {
+            f.noteSent(++seq, 10);
+            c.advance(ms);
+            f.ack(seq);
+        };
+        for (let i = 0; i < 3; i++) deliver(1500);
+        expect(f.tier()).toBe(FLOW_TIERS[2]);
+        for (let i = 0; i < 200; i++) deliver(650);
+        expect(f.tier()).toBe(FLOW_TIERS[0]);
+        for (let i = 0; i < 50; i++) deliver(1200);
+        expect(f.tier()).toBe(FLOW_TIERS[0]);
+    });
+
     it('sorts the gaps between pictures and says which are freezes', () => {
         const c = clock();
         const f = new FrameFlow(c.now);

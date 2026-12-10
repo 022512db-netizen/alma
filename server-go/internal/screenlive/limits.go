@@ -40,6 +40,9 @@ type VideoView struct{ W, H float64 }
 type VideoQuality struct {
 	FPS, Kbps, MaxShort          float64
 	HasFPS, HasKbps, HasMaxShort bool
+	// Hold: the viewer chose this picture to stay sharp (a fixed quality,
+	// Discord: Axel Burks): a slow link costs frames, not pixels.
+	Hold bool
 }
 
 // VideoLimits are the video's limits.
@@ -91,6 +94,7 @@ func ParseVideoQuality(v any) *VideoQuality {
 	if !q.HasFPS && !q.HasKbps && !q.HasMaxShort {
 		return nil
 	}
+	q.Hold = o.Val("hold") == true
 	return &q
 }
 
@@ -127,13 +131,20 @@ func Limits(srcW, srcH float64, view *VideoView, q *VideoQuality, background boo
 	} else if q != nil && q.HasFPS {
 		fps = q.FPS
 	}
-	return VideoLimits{
+	l := VideoLimits{
 		Edge:         math.Max(2, edge),
 		FPS:          fps,
 		MaxBitrate:   maxBitrate,
 		StartBitrate: math.Min(videoStartBitrate, maxBitrate),
 		MinBitrate:   math.Min(videoMinBitrate, jsRound(maxBitrate/2)),
 	}
+	if q != nil && q.Hold && !background {
+		// A held picture: the estimate may not take the rate below half
+		// the preset's, where the picture went soft.
+		l.MinBitrate = jsRound(maxBitrate / 2)
+		l.StartBitrate = math.Max(l.StartBitrate, l.MinBitrate)
+	}
+	return l
 }
 
 // ViewerFrameWidth is viewerFrameWidth: the widest picture the viewer's
@@ -199,7 +210,9 @@ func GrabCaptureParams(p GrabParams) (maxWidth, quality float64) {
 		}
 		return math.Min(jpegRTCMaxWidth, p.ViewerWidth), jpegRTCQuality
 	}
-	if tierW >= jpegMaxWidth && has {
+	// The tier steps down on a slow link; a held preset keeps its size and
+	// the flow sends fewer pictures instead.
+	if has && (tierW >= jpegMaxWidth || p.Preset.Hold) {
 		switch {
 		case maxShort == 0:
 			return math.Min(2560, p.ViewerWidth), 0.85
