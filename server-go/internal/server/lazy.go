@@ -514,6 +514,30 @@ func (s *Server) personalIdle() *personal.Agent {
 	return personal.New(dir, nil)
 }
 
+// lazyBootWait bounds a route's wait for the launch's lazyBoot.
+const lazyBootWait = 15 * time.Second
+
+// awaitLazyBoot (G273): a request that comes while Run is still in
+// lazyBoot (Go serves from the first moment, G18d) waits for it, bounded
+// by ctx and lazyBootWait, since the boot may yet start the service in Go
+// (the personal agent of a state.json, a scheduler Go starts itself). A
+// personal read that came before personalAttachIdle woke Node for nothing.
+// true: it waited. Kill switch ALMA_NODE_GEN_LAZY_BOOTWAIT=1.
+func (s *Server) awaitLazyBoot(ctx context.Context) bool {
+	if !s.bootPending.Load() || !lazyIdleOn("BOOTWAIT") {
+		return false
+	}
+	end := time.Now().Add(lazyBootWait)
+	for s.bootPending.Load() && time.Now().Before(end) {
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+	return true
+}
+
 // lazyRoute asks for Node before a route whose service only Node starts,
 // and waits (bounded by ctx) for that start.
 func (s *Server) lazyRoute(ctx context.Context, group string) error {
@@ -522,6 +546,9 @@ func (s *Server) lazyRoute(ctx context.Context, group string) error {
 	}
 	started := s.lazyRouteStarted(group)
 	if started == nil || started() {
+		return nil
+	}
+	if s.awaitLazyBoot(ctx) && started() { // G273
 		return nil
 	}
 	if group == cron.Group && s.cronSelfStartIdle() { // g23_cron.go

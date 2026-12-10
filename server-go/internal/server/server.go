@@ -328,6 +328,9 @@ type Server struct {
 
 	// early: G18d, Go serves without waiting for Node (ready.go).
 	early atomic.Bool
+	// bootPending (G273): Run has not finished lazyBoot, so a route of a
+	// service the boot may still attach in Go waits for it (lazyRoute).
+	bootPending atomic.Bool
 	// activityOwed (G23): an idle answer stood in for a route that runs
 	// ensureActivityServices() in Node (GET /api/activity-recorder/config),
 	// so Node's store exists from then on; later state reads ensure it.
@@ -2279,8 +2282,10 @@ func (s *Server) awaitHandovers(ctx context.Context) {
 // ends, after the child has stopped.
 func (s *Server) Run(ctx context.Context) error {
 	s.parkCtx.Store(&ctx)
+	s.bootPending.Store(true)
 	s.migrateSchema(ctx)
 	s.lazyBoot(ctx) // G19: start Node now only when this launch needs it
+	s.bootPending.Store(false)
 	s.parkerStart(ctx) // G245: an unused Node is parked again
 	s.herdrGoStart(ctx) // G136
 	if s.swarms != nil {

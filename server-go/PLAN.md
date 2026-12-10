@@ -26392,3 +26392,18 @@ items or tools zod lets through, a call id cut inside a surrogate pair, a
 tool output past the 10M truncation) and ALMA_NODE_PROXY_PREPARE=1 still
 ask Node's prepare. testdata/g272_prepare.json is Node's own answer for
 four bodies over two base URLs.
+
+## G273 — a route that comes during the boot waits for it
+
+Go serves from the first moment (G18d), while Run is still in lazyBoot.
+A personal read (`GET /api/personal`, what the desktop asks at launch)
+that came before personalAttachIdle saw no agent, so lazyRoute woke Node
+for a launch that needed none (native.log on 0.4.2386: "wake route
+personal" at 04:50:28, the same second as "Node not started"; at 04:15 the
+attach won the race and Node stayed down).
+
+Run now marks the boot pending until lazyBoot returns, and lazyRoute
+waits for it (bounded by the request and 15s) before it asks for Node; a
+boot that attached the agent, or started a scheduler in Go, has the route
+served by Go. A boot that left the service to Node wakes it as before.
+Kill switch ALMA_NODE_GEN_LAZY_BOOTWAIT=1.
