@@ -287,6 +287,14 @@ func (s *CoreSource) hcExec(machine, line string, timeoutS int) (MachineResult, 
 // project's logo is read there this way).
 func (s *CoreSource) MachineExec() MachineExec { return s.exec }
 
+// IsWslMachine is isWslMachine: whether hc's machine name is a WSL
+// distro, this computer's own.
+func (s *CoreSource) IsWslMachine(name string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.wslNames[name]
+}
+
 func (s *CoreSource) machine(name string) *RemoteMachine {
 	s.mu.Lock()
 	defer s.mu.Unlock()

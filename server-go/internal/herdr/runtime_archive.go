@@ -104,7 +104,7 @@ func (r *Runtime) ArchivePane(paneID string) (*jsonx.Object, error) {
 	if !jsonx.Truthy(session) {
 		return nil, &RPCError{Code: "no_agent_session", Message: "the agent has no session to open again"}
 	}
-	if r.Router.remoteAddress(paneID) != "" {
+	if r.Router.elsewhere(paneID) != "" {
 		return nil, &RPCError{Code: "unsupported", Message: "chats on another computer stay open"}
 	}
 	snap := r.snapshot()

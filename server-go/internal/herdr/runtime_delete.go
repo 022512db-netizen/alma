@@ -20,7 +20,7 @@ func (r *Runtime) DeletePane(ctx context.Context, paneID string, sessionRecord b
 	if p == nil {
 		return nil, &RPCError{Code: "not_found", Message: "no herdr chat " + paneID}
 	}
-	if r.Router.remoteAddress(paneID) != "" {
+	if r.Router.elsewhere(paneID) != "" {
 		return nil, &RPCError{Code: "unsupported", Message: "chats on another computer are deleted there"}
 	}
 	// p.agent === 'omp' ? 'omp' : (p.agent_session?.agent ?? p.agent ?? null)

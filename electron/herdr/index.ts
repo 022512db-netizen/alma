@@ -2333,7 +2333,7 @@ export class HerdrService {
         if (!agent || !isResumable(agent))
             throw new HerdrRpcError('unsupported_agent', `${p.agent ?? 'a shell'} can't be opened again later, so it can't be archived`);
         if (!session) throw new HerdrRpcError('no_agent_session', 'the agent has no session to open again');
-        if (this.remoteAddress(paneId)) throw new HerdrRpcError('unsupported', 'chats on another computer stay open');
+        if (this.elsewhere(paneId)) throw new HerdrRpcError('unsupported', 'chats on another computer stay open');
         const snap = this.hub.currentSnapshot();
         const ws = listWorkspaces(snap).find(w => w.workspace_id === p.workspace_id);
         const tab = ((snap as { tabs?: { tab_id: string; label?: string | null }[] } | null)?.tabs ?? []).find(t => t.tab_id === p.tab_id);
@@ -2393,7 +2393,7 @@ export class HerdrService {
     async deletePane(paneId: string, sessionRecord: boolean): Promise<{ removed: string[] }> {
         const p = this.paneSession(paneId) as (PaneSession & { tab_id: string }) | null;
         if (!p) throw new HerdrRpcError('not_found', `no herdr chat ${paneId}`);
-        if (this.remoteAddress(paneId)) throw new HerdrRpcError('unsupported', 'chats on another computer are deleted there');
+        if (this.elsewhere(paneId)) throw new HerdrRpcError('unsupported', 'chats on another computer are deleted there');
         const agent = p.agent === 'omp' ? 'omp' : (p.agent_session?.agent ?? p.agent ?? null);
         const session = p.agent_session?.value || this.sleep.get(paneId)?.agent_session.value || '';
         const snap = this.hub.currentSnapshot() as { panes?: (PaneSession & { tab_id: string })[] } | null;
@@ -2899,6 +2899,16 @@ export class HerdrService {
         if (!this.core || !isCoreId(paneId)) return null;
         const address = fromCoreId(paneId);
         return machineOf(address) ? address : null;
+    }
+
+    /**
+     * remoteAddress, but a pane in a WSL distro is this computer's: its
+     * tab closes here and opens again in the same folder, which a tab in
+     * \\wsl.localhost runs in the distro (Discord: Ray).
+     */
+    private elsewhere(paneId: string): string | null {
+        const address = this.remoteAddress(paneId);
+        return address && this.core?.isWslMachine(machineOf(address) ?? '') ? null : address;
     }
 
     /**

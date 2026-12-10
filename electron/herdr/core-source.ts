@@ -543,6 +543,11 @@ export class HerdrCoreSource {
 
     /** hc's machines that are WSL distros (`wsl.exe -d …`), by name. */
     private wslNames = new Set<string>();
+
+    /** Whether hc's machine `name` is a WSL distro: this computer's own. */
+    isWslMachine(name: string): boolean {
+        return this.wslNames.has(name);
+    }
     private machinesListed = { at: 0, names: new Set<string>() };
 
     /**

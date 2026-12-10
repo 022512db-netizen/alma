@@ -284,6 +284,17 @@ func (r *CallRouter) remoteAddress(paneID string) string {
 	return address
 }
 
+// elsewhere is elsewhere: remoteAddress, but a pane in a WSL distro is
+// this computer's: its tab closes here and opens again in the same folder,
+// which a tab in \\wsl.localhost runs in the distro (Discord: Ray).
+func (r *CallRouter) elsewhere(paneID string) string {
+	address := r.remoteAddress(paneID)
+	if w, ok := r.Core.(interface{ IsWslMachine(string) bool }); ok && address != "" && w.IsWslMachine(MachineOf(address)) {
+		return ""
+	}
+	return address
+}
+
 func (r *CallRouter) snapshotPanes() []any {
 	if r.Snapshot == nil {
 		return nil

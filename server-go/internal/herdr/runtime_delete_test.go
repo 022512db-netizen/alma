@@ -116,7 +116,7 @@ func TestDeleteChatRoute(t *testing.T) {
 func TestDeleteChatRouteMirrorsNode(t *testing.T) {
 	src := readNodeSource(t, "index.ts")
 	for _, line := range []string{
-		"if (this.remoteAddress(paneId)) throw new HerdrRpcError('unsupported', 'chats on another computer are deleted there');",
+		"if (this.elsewhere(paneId)) throw new HerdrRpcError('unsupported', 'chats on another computer are deleted there');",
 		"const agent = p.agent === 'omp' ? 'omp' : (p.agent_session?.agent ?? p.agent ?? null);",
 		"const session = p.agent_session?.value || this.sleep.get(paneId)?.agent_session.value || '';",
 		"const others = (snap?.panes ?? []).filter(q => q.tab_id === p.tab_id && q.pane_id !== paneId);",
