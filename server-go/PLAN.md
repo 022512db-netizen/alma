@@ -26469,3 +26469,17 @@ stays Node's. testdata/g277_google.json is Node's handler for 13 cases
 (request, SSE in 37-byte chunks, errors), compared byte for byte. The
 Responses route for Google was Go's already (G272). Kill switch:
 ALMA_NODE_PROXY_GOOGLE=1.
+
+## G278 — a Gemini model's turn runs without Node
+
+While Node was idle, every turn whose model id contains "gemini" (Google,
+OpenRouter google/gemini-*, Copilot Gemini) woke Node: compose left the
+turn's initialActiveTools to Node because AttemptCompletion may be pushed
+onto it. Node's prepareTurnRequest already leaves that push to Go's runner
+(request build R6, attemptCompletionInGo) when the tool is in the turn's
+catalog, ALMA_GO_TURN_TOOL_CATALOG_IN_RUNNER is set, active tools are set
+and the request is wire-exact (ASCII model id). compose now applies the
+same gate (composeAttemptInRunner) and owns the list as Node sends it
+before that push; applyAttemptCompletionInGo appends the tool. Kill switch:
+ALMA_NODE_TURN_ATTEMPT_COMPLETION=1 (or ALMA_NODE_GEN_TOOL_CATALOG=1),
+which drops the runner flag from the child's env.

@@ -293,7 +293,7 @@ func composeSelections(q *Request, c *Composed) {
 		c.not("the PM-011 guard is Node's", "initialActiveTools")
 	case q.Attempt == nil:
 		c.not("no attempt section", "initialActiveTools")
-	case composeMayAddAttemptCompletion(q.Attempt):
+	case composeMayAddAttemptCompletion(q.Attempt) && !composeAttemptInRunner(q):
 		c.not("a Gemini text model's AttemptCompletion is Node's", "initialActiveTools")
 	default:
 		l := append([]string{}, q.ActiveTools...)
@@ -956,6 +956,40 @@ func composeMayAddAttemptCompletion(a *jsonx.Object) bool {
 		}
 	}
 	return strings.Contains(strings.ToLower(id), "gemini")
+}
+
+// composeAttemptInRunner is prepareTurnRequest's attemptCompletionInGo
+// gate (request build R6, G278): a Go-driven turn whose catalog has the
+// tool already, with active tools set and a request that survives JSON,
+// leaves the decision and the tool's push into initialActiveTools to Go's
+// runner (applyAttemptCompletionInGo), so the list composed here is the
+// one Node sends before that push. The flag is the Node child's
+// (ALMA_NODE_TURN_ATTEMPT_COMPLETION=1 and ALMA_NODE_GEN_TOOL_CATALOG=1
+// drop it).
+func composeAttemptInRunner(q *Request) bool {
+	if q.AttemptWhy != "" || q.Attempt == nil || q.ToolsWhy != "" || !slices.Contains(q.Tools, "AttemptCompletion") {
+		return false
+	}
+	if q.Native == nil || q.Native.Getenv == nil || !composeFlag(q.Native.Getenv, "ALMA_GO_TURN_TOOL_CATALOG_IN_RUNNER") {
+		return false
+	}
+	id, ok := q.Attempt.Val("modelId").(string)
+	if !ok {
+		return false
+	}
+	for i := 0; i < len(id); i++ {
+		if id[i] >= 0x80 {
+			return false
+		}
+	}
+	if _, ok := q.Attempt.Val("imageOutput").(bool); !ok {
+		return false
+	}
+	switch q.Attempt.Val("providerType").(type) {
+	case nil, string:
+		return true
+	}
+	return false
 }
 
 // composeProviderOptions is providerOptionsInGo: the request when Node's
