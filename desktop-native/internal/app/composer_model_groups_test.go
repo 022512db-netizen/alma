@@ -323,3 +323,85 @@ func TestModelPickerCascadeUI(t *testing.T) {
 		t.Fatalf("↵ in the group picked %q", m)
 	}
 }
+
+// The pointer slid over the group rows, up and down, in and out of their
+// models, with ← / → between: the picker keeps one menu of models open and
+// never panics (X: @Xezn_w — 鼠标在模型的折叠一级菜单滑动…一定时间后会触发整个
+// Alma 闪退). A group opened below the open one used to build a second
+// menu of models in the same frame, both on modelSubList: mygo's "a
+// ListState shown by two Lists" panic, which took the whole app down.
+func TestModelPickerCascadeHoverSlide(t *testing.T) {
+	a := cmpRouterApp(t)
+	defer a.Close()
+	// More providers, so the list scrolls and its rows are recycled.
+	for i := range 6 {
+		a.cmp.models = append(a.cmp.models, cmpTestModels(fmt.Sprintf("p%d", i), fmt.Sprintf("Provider %d", i), fmt.Sprintf("m%d-a", i), fmt.Sprintf("m%d-b", i))...)
+	}
+	tt := ui.NewTester(a.View, 1280, 820)
+	frame := func() {
+		tt.Advance(8 * time.Millisecond)
+		tt.Frame()
+	}
+	frames := func(n int) {
+		for range n {
+			frame()
+		}
+	}
+	frames(20)
+	tt.Key(ui.Cmd|ui.Shift, ui.KeyM)
+	frames(30)
+	if !a.cmp.modelOpen {
+		t.Fatal("⌘⇧M did not open the model menu")
+	}
+	rowAt := func(name string) ui.Rect {
+		r, ok := tt.Find(name)
+		if !ok {
+			t.Fatalf("no %q row: %q", name, tt.Texts())
+		}
+		return r
+	}
+	top := rowAt("Local")
+	x := top.X + top.W/2
+	// From the first group row down the list's 300 points.
+	y0, y1 := top.Y+top.H/2, top.Y+250
+	opened := map[string]bool{}
+	slide := func(from, to float32, step float32, dwell int) {
+		if to < from {
+			step = -step
+		}
+		for y := from; (step > 0 && y <= to) || (step < 0 && y >= to); y += step {
+			tt.Move(x, y)
+			frames(dwell)
+			if a.cmp.modelSub != "" {
+				opened[a.cmp.modelSub] = true
+			}
+			if !a.cmp.modelOpen {
+				t.Fatal("the picker closed while the pointer slid over it")
+			}
+		}
+	}
+	for round := range 12 {
+		step := float32(3 + round%4*5)
+		dwell := 1 + round%3*4 // slow enough, at times, for the grace to run out
+		slide(y0, y1, step, dwell)
+		slide(y1, y0, step, dwell)
+		// Into the open group's models and back.
+		if a.cmp.modelSub != "" {
+			if b := a.cmp.modelCoyote.subRect; b.W > 0 {
+				tt.Move(b.X+b.W/2, b.Y+20)
+				frames(10)
+				tt.Move(b.X+b.W/2, b.Y+b.H-20)
+				frames(10)
+			}
+		}
+		tt.Wheel(x, (y0+y1)/2, 0, float32(40-round%2*80))
+		frames(4)
+		for _, k := range []ui.Key{ui.KeyDown, ui.KeyRight, ui.KeyDown, ui.KeyLeft, ui.KeyUp, ui.KeyRight, ui.KeyLeft} {
+			tt.Key(0, k)
+			frames(2)
+		}
+	}
+	if len(opened) < 4 {
+		t.Fatalf("sliding opened only %d groups: %v", len(opened), opened)
+	}
+}

@@ -323,7 +323,6 @@ func (a *App) cmpModelMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, k
 				a.cmp.modelSubHi = len(subMs) - 1
 			}
 		}
-		a.cmp.modelSubPres.shown(subAt >= 0) // a group opened from none plays its enter
 		if a.cmp.modelHi >= len(sel) {
 			a.cmp.modelHi = max(len(sel)-1, 0)
 		}
@@ -469,6 +468,13 @@ func (a *App) cmpModelMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, k
 				a.cmpCloseSub()
 				return true
 			}
+			// The open group's row, where its models open once the rows are
+			// built: a row the pointer reaches below the open one opens its
+			// group mid-build, after the open one's row was built, and two
+			// menus of models in one frame share the "model-sub" key and
+			// modelSubList, a panic that took the app down (X: @Xezn_w).
+			var subAnchor ui.Element
+			var subItem cmpModelItem
 			ui.List(c.Key("model-list"), &a.cmp.modelList, len(items), func(i int) {
 				if i >= len(items) {
 					return
@@ -511,7 +517,7 @@ func (a *App) cmpModelMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, k
 						}
 					})
 					if it.group == a.cmp.modelSub {
-						a.cmpModelSub(gc, p, col, key, cur, it)
+						subAnchor, subItem = col, it
 					}
 					return
 				}
@@ -532,6 +538,13 @@ func (a *App) cmpModelMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, k
 					}
 				})
 			}).Height(listH).FillWidth()
+			// One menu of models: the group open now, beside its row while
+			// the list shows it (a group opened from none plays its enter).
+			subOn := subItem.group != "" && subItem.group == a.cmp.modelSub && subAnchor.Valid()
+			a.cmp.modelSubPres.shown(subOn)
+			if subOn {
+				a.cmpModelSub(c, p, subAnchor, key, cur, subItem)
+			}
 		})
 	})
 	if open && !shown {
