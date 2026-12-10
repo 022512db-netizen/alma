@@ -25211,3 +25211,23 @@ launch. Each distinct later reason is now logged once per run, `[GoLazy]
 Node also needed: <reason>` (ids folded as in the proxy trace), up to 64
 reasons; after that the need path is as cheap as before. Kill switch
 `ALMA_GO_NEED_TALLY=0`. This tally drives the next ports.
+
+## G207 — Telegram's smart voice decision in Go
+
+With Settings → TTS on `smart`, every Telegram reply asked Node
+(`voice-smart`) whether to speak it, which woke a lazy Node for a
+tool-model call alone. `telegrambridge.(*Bot).voiceSmart` is
+MessageBridge.shouldSendVoiceSmart now: in a group the ledger's last five
+lines (`[from]: text.substring(0, 100)`), then tts-utils
+shouldSendVoiceSmart (voice input answers voice; no tool model answers
+text; the tool model's `VOICE`/`TEXT` with max 8 tokens, the reply cut at
+200 UTF-16 units). The instructions moved to `chanops.VoiceSmartInstructions`,
+shared with Discord's voiceSmart.
+
+- Node is still asked when the answer could differ: the signals kill switch
+  (`ALMA_NODE_TG_SIGNALS=1`), the ledger kept by Node, a ledger line that
+  is not a string or a cut through a surrogate pair, no tool-model service,
+  or a model Go cannot build (ErrNode).
+- Speaking stays Node's: the voice itself is sherpa-onnx (`voice-send`).
+- Test: `voicesmart_test.go` (private and group prompts, cuts, voice
+  input, kill switch, no service).

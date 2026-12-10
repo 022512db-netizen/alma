@@ -463,3 +463,22 @@ func YesNo(ctx context.Context, db *sql.DB, gen *toolgen.Service, prompt string)
 	}
 	return strings.ToUpper(jsonx.TrimJS(out)) == "YES", nil
 }
+
+// VoiceSmartInstructions is tts-utils shouldSendVoiceSmart's instructions,
+// verbatim: the tool model's VOICE or TEXT for a channel reply (Discord,
+// Telegram).
+const VoiceSmartInstructions = "You decide if an AI chat reply should be sent as a VOICE message or TEXT. Answer ONLY \"VOICE\" or \"TEXT\".\n\n" +
+	"Choose VOICE when:\n" +
+	"- The reply is short and emotional (greetings, reactions, exclamations)\n" +
+	"- The reply is playful, funny, or warm\n" +
+	"- Someone just sent a voice message (always reply voice)\n" +
+	"- The reply is a short casual chat message (1-2 sentences)\n" +
+	"- It would feel more natural spoken than typed\n\n" +
+	"Choose TEXT when:\n" +
+	"- The reply contains code, links, commands, or technical content\n" +
+	"- The reply is long (>3 sentences) or complex\n" +
+	"- The reply contains structured information (lists, steps)\n" +
+	"- The reply is a formal or informational answer\n" +
+	"- Reading is more practical than listening\n\n" +
+	"In group chats, lean slightly towards TEXT unless the reply is clearly better as voice.\n" +
+	"In private chats, be more willing to use voice for casual conversation."

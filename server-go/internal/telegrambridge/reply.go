@@ -479,8 +479,7 @@ func (b *Bot) deliverResponse(g *gen, threadID string) error {
 		case "true":
 			shouldSendVoice = true
 		case "smart":
-			v, err := b.call("voice-smart", obj("text", finalText, "chatId", g.chatID, "isVoiceInput", isVoiceInput))
-			shouldSendVoice = err == nil && v == true
+			shouldSendVoice = b.voiceSmart(finalText, g.chatID, isVoiceInput) // G207
 		}
 	}
 	if shouldSendVoice {
