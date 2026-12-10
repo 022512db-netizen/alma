@@ -994,6 +994,7 @@ func New(cfg Config) *Server {
 			return out
 		}
 		s.Threads.SteerSave = ths.SaveSteerUser // G4b: a steer's row
+		s.Threads.BusyFork = s.personalBusyFork(ths, s.personalAgentOf) // G249: g249_personalbusy.go
 		if tr, ok := s.Threads.Turns.(*turns.Runner); ok && tr != nil {
 			tr.TurnRows = ths // G7 (d) step 2: the assistant row's first/stopped ops
 			// G7 (d) step 4: a Node-less turn's message_updated and estimate.

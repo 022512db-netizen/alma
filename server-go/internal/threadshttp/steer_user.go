@@ -37,6 +37,22 @@ var steerNow = func() int64 { return time.Now().UnixMilli() }
 func (s *Service) SaveSteerUser(ctx context.Context, threadID string, userMessage, metadata json.RawMessage,
 	push func(ctx context.Context, typ string, data any) error, committed func(threadID, rowID, message string),
 ) (out, msg *jsonx.Object, participation bool, why string) {
+	return s.saveSteerUser(ctx, threadID, userMessage, metadata, push, committed, false)
+}
+
+// SavePersonalBusyUser (G249) is SaveSteerUser for forkBusyMainTurn's
+// row: the message as sent, metadata {...messageOriginMetadata(meta),
+// steering: true, personalBusy: true}, appended at the main path's end.
+// A voice note (withNormalizedVoice) is Node's.
+func (s *Service) SavePersonalBusyUser(ctx context.Context, threadID string, userMessage, metadata json.RawMessage,
+	push func(ctx context.Context, typ string, data any) error, committed func(threadID, rowID, message string),
+) (out, msg *jsonx.Object, participation bool, why string) {
+	return s.saveSteerUser(ctx, threadID, userMessage, metadata, push, committed, true)
+}
+
+func (s *Service) saveSteerUser(ctx context.Context, threadID string, userMessage, metadata json.RawMessage,
+	push func(ctx context.Context, typ string, data any) error, committed func(threadID, rowID, message string), busy bool,
+) (out, msg *jsonx.Object, participation bool, why string) {
 	v, err := jsonx.Parse(userMessage)
 	um, isObj := jsonx.AsObject(v)
 	if err != nil || !isObj {
@@ -52,6 +68,12 @@ func (s *Service) SaveSteerUser(ctx context.Context, threadID string, userMessag
 	meta, why := steerMetadata(metadata)
 	if why != "" {
 		return nil, nil, false, why
+	}
+	if busy {
+		if meta.Has("voice") {
+			return nil, nil, false, "voice note"
+		}
+		meta.Set("personalBusy", true)
 	}
 	id := fmt.Sprintf("user-steer-%d", steerNow())
 	msg = jsonx.NewObject()

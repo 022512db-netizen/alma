@@ -102,6 +102,9 @@ type Service struct {
 	ReadTimeClues ReadTimeCluesFunc
 	// SteerSave writes a steer's row for a live Go turn (G4b, steeradd.go).
 	SteerSave SteerSaveFunc
+	// BusyFork forks a send to the personal agent's busy main
+	// conversation (G249, busyfork.go); nil: Node's.
+	BusyFork BusyForkFunc
 	// Analyses runs a Go turn's pre-turn analyses (R7b1, analyses.go);
 	// nil = each is a fallback, Node runs it.
 	Analyses *TurnAnalyses

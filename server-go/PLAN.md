@@ -25937,3 +25937,32 @@ is left as sent, as the handler leaves it.
 
 - Kill switch: `ALMA_NODE_ENTERED_PICKERLESS=1`.
 - Test: `TestG248EnteredPickerless`.
+
+## G249 — the personal main conversation's busy fork in Go
+
+A message sent to the personal agent's main conversation while a Go turn
+ran there was handed to Node ("steer of go turn … handed to Node
+(personal-main)"), whose WS handler forked it (forkBusyMainTurn): every
+such message woke Node. Go forks it now (`threads/busyfork.go`,
+`server/g249_personalbusy.go`), in the steer of the live Go turn:
+
+- the user's row: the steer row's write plus `personalBusy: true`
+  (`threadshttp.SavePersonalBusyUser`), appended at the main path's end;
+  the conversation context (`cronops.RecentConversation`) read before it;
+- then, off the client's goroutine, answerBusyMainTurn: the agent's side
+  reply (`SideReplyFor`), said as an assistant row quoting the message
+  (`threadshttp.PersonalSay`, `Agent.ReplyTarget`); work becomes a
+  background run (`DispatchWhileBusy`, the conversation file written by
+  Go), `personalDispatch` stamped and the run's words said under it;
+- no run (the same request as the turn in progress, none could start):
+  `personalBusy: false`, and the row goes to the running generation's
+  queue (`steer_queued` for a Node-up turn, `queueLocalSteer` for a
+  Node-less one), or a follow-up turn when none runs.
+
+A sourced send, or one the fork does not take (an attachment, no text), is
+a steer, as forkBusyMainTurn's false; a voice note, a quote replyExcerpt
+would change and a text that is not a string stay Node's.
+
+- Kill switch: `ALMA_NODE_PERSONAL_BUSY=1`.
+- Tests: `TestG249BusyForkRoute`, `TestG249PersonalBusyFork`,
+  `TestG249RecentConversation`.

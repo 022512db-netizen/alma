@@ -5,7 +5,7 @@ package threads
 // /__alma_go/turn/steering (goTurnSteerAdd → steerGoTurn):
 //
 //   - the checks goTurnSteerAdd made: the personal agent's main conversation
-//     forks (Node's), a plain generate_response does not fold into a
+//     forks (Go's since G249, busyfork.go), a plain generate_response does not fold into a
 //     background-resume turn (Node's), a turn that is no longer live is
 //     a new send (Node's);
 //   - the steering row: written, indexed and broadcast by Go (SteerSave,
@@ -67,10 +67,20 @@ func (s *Service) serveSteerInGo(f *clientFrame, turnID string) (served bool, wh
 	switch {
 	case !known:
 		return false, "personal agent"
-	case main == threadID:
+	case main == threadID && !s.busyForkInGo():
 		return false, "personal-main"
 	}
 	live, bg := tr.SteerTurn(turnID)
+	if main == threadID && live && !truthy(f.Data.Source) && (!s.nodeLessTurn(turnID) || localSteerInGo()) {
+		// G249: the main conversation never makes the user wait; a send
+		// the fork does not take is a steer, as forkBusyMainTurn's false.
+		switch forked, why := s.busyFork(ctx, f, turnID); {
+		case forked:
+			return true, ""
+		case why != "":
+			return false, "personal-main"
+		}
+	}
 	switch {
 	case f.Type != "steer_generation" && bg:
 		return false, "bg-resume"
@@ -95,20 +105,27 @@ func (s *Service) serveSteerInGo(f *clientFrame, turnID string) (served bool, wh
 		s.queueLocalSteer(threadID, turnID, rowID, msg, out.Val("broadcast") == true, readClues)
 		return true, ""
 	}
+	s.queueNodeSteer(ctx, threadID, rowID, msg, out.Val("broadcast") == true, readClues)
+	return true, ""
+}
+
+// queueNodeSteer hands a steering row Go wrote to Node's queue
+// (steer_queued, goSteerQueued).
+func (s *Service) queueNodeSteer(ctx context.Context, threadID, rowID string, msg *jsonx.Object, broadcast, readClues bool) {
 	frame := jsonx.NewObject()
 	frame.Set("type", "__alma_go")
 	frame.Set("op", "steer_queued")
 	frame.Set("threadId", threadID)
 	frame.Set("rowId", rowID)
 	frame.Set("userMessage", msg)
-	frame.Set("broadcast", out.Val("broadcast") == true)
+	frame.Set("broadcast", broadcast)
 	frame.Set("timeClues", readClues)
 	if err := s.Channel.SendUpstream(ctx, jsonx.Marshal(frame)); err != nil {
 		// The row is written: Node never learns of the queue entry. The
 		// turn ends without it, as a steer Node lost; logged, not retried
 		// (a second write would duplicate the row).
 		log.Printf("[genctl] thread %s: steer_queued of %s: %v", threadID, rowID, err)
-		return true, ""
+		return
 	}
 	if err := s.Fence(ctx); err != nil {
 		log.Printf("[genctl] thread %s: fence after steer_queued: %v", threadID, err)
@@ -121,5 +138,4 @@ func (s *Service) serveSteerInGo(f *clientFrame, turnID string) (served bool, wh
 	if readClues {
 		go s.readTimeClues(rowID)
 	}
-	return true, ""
 }

@@ -754,6 +754,14 @@ func (a *Agent) Dispatch(ctx context.Context, in DispatchInput) (*jsonx.Object, 
 	return run.Clone(), nil
 }
 
+// ReplyTarget is replyTarget(): the quote a row in threadID carries; nil
+// for none (G249: the busy main conversation's side replies).
+func (a *Agent) ReplyTarget(ctx context.Context, threadID string, opts *jsonx.Object) any {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.replyTargetLocked(ctx, threadID, opts)
+}
+
 func (a *Agent) replyTargetLocked(ctx context.Context, threadID string, opts *jsonx.Object) any {
 	if a.host == nil {
 		return nil
