@@ -103,7 +103,7 @@ func TestLoadRejectsWhatItDoesNotReproduce(t *testing.T) {
 	}
 	for name, edit := range map[string]func(m map[string]any){
 		"wordpiece": func(m map[string]any) { m["model"].(map[string]any)["type"] = "WordPiece" },
-		"lstrip":    func(m map[string]any) { m["added_tokens"].([]any)[4].(map[string]any)["lstrip"] = true },
+		"bpe":       func(m map[string]any) { m["model"].(map[string]any)["type"] = "BPE" },
 		"first":     func(m map[string]any) { m["pre_tokenizer"].(map[string]any)["prepend_scheme"] = "first" },
 		"nfc":       func(m map[string]any) { m["normalizer"] = map[string]any{"type": "NFC"} },
 	} {
@@ -188,15 +188,26 @@ func TestPool(t *testing.T) {
 	}
 }
 
-// TestE5Parity runs the real multilingual-e5-small against vectors
-// transformers.js and onnxruntime (optimizations off) computed for the
-// same texts. Opt-in: ALMA_EMBEDRUN_E5_DIR
-// names a copy of the model folder (Xenova/multilingual-e5-small).
-func TestE5Parity(t *testing.T) {
-	dir := os.Getenv("ALMA_EMBEDRUN_E5_DIR")
-	if dir == "" {
-		t.Skip("ALMA_EMBEDRUN_E5_DIR not set")
+// TestParity runs each real model Go runs against vectors transformers.js
+// and onnxruntime (optimizations off) computed for the same texts. Opt-in:
+// each variable names a copy of the model folder (Xenova/<model>).
+func TestParity(t *testing.T) {
+	for _, c := range []struct{ env, fixture string }{
+		{"ALMA_EMBEDRUN_E5_DIR", "e5_fixture.json"},
+		{"ALMA_EMBEDRUN_MINILM_DIR", "minilm_fixture.json"},
+		{"ALMA_EMBEDRUN_PMINILM_DIR", "pminilm_fixture.json"},
+	} {
+		t.Run(c.env, func(t *testing.T) {
+			dir := os.Getenv(c.env)
+			if dir == "" {
+				t.Skip(c.env + " not set")
+			}
+			parity(t, dir, filepath.Join("testdata", c.fixture))
+		})
 	}
+}
+
+func parity(t *testing.T, dir, fixture string) {
 	m, err := Load(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -207,7 +218,7 @@ func TestE5Parity(t *testing.T) {
 		Vec  []float64 `json:"vec"`
 		ORT  []float64 `json:"ort"`
 	}
-	readJSON(t, filepath.Join("testdata", "e5_fixture.json"), &cases)
+	readJSON(t, fixture, &cases)
 	exact := 0
 	defer func() {
 		// Most texts land on one reference to the last digit: the same
@@ -239,9 +250,9 @@ func TestE5Parity(t *testing.T) {
 		// Int8 activations are chaotic: an ulp in a LayerNorm sum flips a
 		// value at a rounding tie and the change spreads. transformers.js
 		// (onnxruntime-node 1.21) and onnxruntime 1.24 differ by up to
-		// 0.998 on these texts, onnxruntime with and without graph
-		// optimizations by 0.992.
-		if js < 0.995 || rt < 0.995 {
+		// 0.998 on these texts for e5 and 0.989 for the paraphrase model,
+		// onnxruntime with and without graph optimizations by 0.992.
+		if max(js, rt) < 0.995 || min(js, rt) < 0.985 {
 			t.Errorf("%.40q: cosine js %f ort %f", c.Text, js, rt)
 		}
 	}

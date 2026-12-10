@@ -70,7 +70,9 @@ func TestRunnerRunsTheDownloadedModel(t *testing.T) {
 	if !r.Runs("multilingual-e5-small") || r.Runs("") || r.Loaded(e5) {
 		t.Fatal("Runs/Loaded before a load")
 	}
-	place(t, cache, "Xenova/all-MiniLM-L6-v2")
+	// MiniLM (the default) is Go's but not downloaded; BGE is downloaded
+	// but Node's.
+	place(t, cache, "Xenova/bge-small-en-v1.5")
 	for _, m := range []string{"", "all-MiniLM-L6-v2", "Xenova/bge-small-en-v1.5", "../x"} {
 		if _, err := r.Embed(ctx, m, "hello"); !errors.Is(err, ErrNode) {
 			t.Fatalf("%q: %v", m, err)

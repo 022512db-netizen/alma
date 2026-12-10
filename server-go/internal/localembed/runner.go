@@ -16,10 +16,14 @@ import (
 // downloads it), not one Go runs, or Go could not load it.
 var ErrNode = errors.New("localembed: Node's model")
 
-// GoModels are the models Go runs itself (G263), each checked against
-// transformers.js on real text (embedrun TestE5Parity). The WordPiece
-// ones (MiniLM, BGE) and the paraphrase model stay in Node's worker.
-var GoModels = map[string]bool{"Xenova/multilingual-e5-small": true}
+// GoModels are the models Go runs itself (G263, G265), each checked
+// against transformers.js on real text (embedrun TestParity). BGE, never
+// checked, stays in Node's worker.
+var GoModels = map[string]bool{
+	"Xenova/multilingual-e5-small":                 true,
+	"Xenova/all-MiniLM-L6-v2":                      true,
+	"Xenova/paraphrase-multilingual-MiniLM-L12-v2": true,
+}
 
 // Runner is localEmbeddingService.generateEmbedding for GoModels: the
 // downloaded model is loaded from <cacheDir>/<hfId> and run in Go, so a

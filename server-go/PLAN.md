@@ -26227,3 +26227,28 @@ units as Node renders it, within the same 350ms. A Node that is up gets the
 answer (op `relevant` with `answer`) for its own prepareTurnRequest, so both
 build the same context; before this, the search needed Node's model, which
 Go's pass no longer loads. Kill switch `ALMA_NODE_LOCAL_EMBED=1` (both).
+
+## G265 — MiniLM and the paraphrase model run in Go too
+
+`embedrun` now reproduces the other two tokenizers of the downloaded local
+models, so memory embeddings (all-MiniLM-L6-v2 is the default) and anything
+else set to a local model run in Go once the model is on disk:
+
+- WordPiece (all-MiniLM-L6-v2): BertNormalizer (clean_text, CJK spacing by
+  UTF-16 unit as transformers.js walks it, String.toLowerCase with the
+  dotted I and final sigma, NFD accent stripping), BertPreTokenizer
+  (JavaScript whitespace, `\p{P}` and the ASCII symbols), greedy
+  longest-match pieces with `##`, a word over max_input_chars_per_word is
+  `[UNK]`, no unknown fusing.
+- paraphrase-multilingual-MiniLM-L12-v2: the Unigram model with a bare
+  Precompiled normalizer and WhitespaceSplit before Metaspace (unknown runs
+  fused across the section's words), and added tokens that strip (its
+  `<mask>` has lstrip).
+
+Same graph ops as e5. Checked against transformers.js on tiny synthetic
+tokenizers (48 and 47 texts) and, opt-in (`ALMA_EMBEDRUN_MINILM_DIR`,
+`ALMA_EMBEDRUN_PMINILM_DIR`), on the real models: every id equal and the
+vectors equal to transformers.js or onnxruntime to 1e-7 on most texts.
+BGE (WordPiece too, but never checked here) stays Node's. A model that fails
+to load or run still falls back to Node's worker; kill switch
+`ALMA_NODE_LOCAL_EMBED=1`.

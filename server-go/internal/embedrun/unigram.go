@@ -12,10 +12,12 @@ import (
 	"golang.org/x/text/unicode/norm"
 )
 
-// tokenizer is a SentencePiece Unigram tokenizer as transformers.js builds
-// it from tokenizer.json (the XLM-RoBERTa family: multilingual-e5): added
-// tokens split out first, the nmt_nfkc normalizer, Metaspace, Viterbi over
-// the vocab and <s> ... </s> around the pieces.
+// tokenizer is a tokenizer.json as transformers.js runs it: added tokens
+// split out first, then per section a normalizer, a pre-tokenizer and the
+// model, and the template's special tokens around the ids. Two families are
+// reproduced: SentencePiece Unigram (the XLM-RoBERTa family: multilingual-e5,
+// paraphrase-multilingual-MiniLM) with the nmt_nfkc normalizer and
+// Metaspace, and BERT WordPiece (all-MiniLM-L6-v2, wordpiece.go).
 type tokenizer struct {
 	ids        map[string]int // tokens_to_ids, added tokens included
 	scores     []float64
@@ -30,6 +32,10 @@ type tokenizer struct {
 	repl       string
 	bos, eos   int
 	maxLen     int
+	wsSplit    bool // WhitespaceSplit runs before Metaspace
+	lstrip     map[string]bool
+	rstrip     map[string]bool
+	wp         *wordPiece // the WordPiece model; nil for Unigram
 }
 
 type tokJSON struct {
@@ -49,11 +55,14 @@ type tokJSON struct {
 			} `json:"pattern"`
 			Content string `json:"content"`
 		} `json:"normalizers"`
+		CleanText    bool  `json:"clean_text"`
+		Chinese      bool  `json:"handle_chinese_chars"`
+		StripAccents *bool `json:"strip_accents"`
+		Lowercase    bool  `json:"lowercase"`
 	} `json:"normalizer"`
 	PreTokenizer *struct {
-		Type          string  `json:"type"`
-		Replacement   string  `json:"replacement"`
-		PrependScheme *string `json:"prepend_scheme"`
+		preTokJSON
+		PreTokenizers []preTokJSON `json:"pretokenizers"`
 	} `json:"pre_tokenizer"`
 	PostProcessor *struct {
 		Type   string `json:"type"`
@@ -67,10 +76,19 @@ type tokJSON struct {
 		} `json:"single"`
 	} `json:"post_processor"`
 	Model struct {
-		Type  string            `json:"type"`
-		UnkID *int              `json:"unk_id"`
-		Vocab []json.RawMessage `json:"vocab"`
+		Type     string          `json:"type"`
+		UnkID    *int            `json:"unk_id"`
+		Vocab    json.RawMessage `json:"vocab"`
+		UnkToken *string         `json:"unk_token"`
+		Prefix   *string         `json:"continuing_subword_prefix"`
+		MaxChars *float64        `json:"max_input_chars_per_word"`
 	} `json:"model"`
+}
+
+type preTokJSON struct {
+	Type          string  `json:"type"`
+	Replacement   string  `json:"replacement"`
+	PrependScheme *string `json:"prepend_scheme"`
 }
 
 func loadTokenizer(path string, maxLen int) (*tokenizer, error) {
@@ -81,69 +99,105 @@ func loadTokenizer(path string, maxLen int) (*tokenizer, error) {
 	return parseTokenizer(b, maxLen)
 }
 
-// parseTokenizer accepts only the shape it reproduces: anything else (a
-// WordPiece or BPE model, another normalizer or pre-tokenizer, added tokens
-// that strip) is an error, so a model it would tokenize differently is
-// never run.
+// parseTokenizer accepts only the shapes it reproduces: anything else (a
+// BPE model, another normalizer or pre-tokenizer) is an error, so a model
+// it would tokenize differently is never run.
 func parseTokenizer(b []byte, maxLen int) (*tokenizer, error) {
 	var j tokJSON
 	if err := json.Unmarshal(b, &j); err != nil {
 		return nil, err
 	}
-	if j.Model.Type != "Unigram" || j.Model.UnkID == nil {
-		return nil, fmt.Errorf("embedrun: tokenizer model %q", j.Model.Type)
+	t := &tokenizer{ids: map[string]int{}, addedSet: map[string]bool{}, lstrip: map[string]bool{}, rstrip: map[string]bool{}, maxLen: maxLen}
+	var err error
+	switch j.Model.Type {
+	case "Unigram":
+		err = t.parseUnigram(&j)
+	case "WordPiece":
+		err = t.parseWordPiece(&j)
+	default:
+		err = fmt.Errorf("embedrun: tokenizer model %q", j.Model.Type)
 	}
-	t := &tokenizer{ids: map[string]int{}, unkID: *j.Model.UnkID, addedSet: map[string]bool{}, maxLen: maxLen}
-	vocab := make([]string, len(j.Model.Vocab))
-	t.scores = make([]float64, len(j.Model.Vocab))
-	for i, raw := range j.Model.Vocab {
+	if err != nil {
+		return nil, err
+	}
+	// tokens_to_ids then takes the added tokens' ids; added_tokens_map
+	// keeps the last of a repeated content.
+	for _, a := range j.AddedTokens {
+		t.ids[a.Content] = a.ID
+		t.lstrip[a.Content], t.rstrip[a.Content] = a.Lstrip, a.Rstrip
+		if a.Content != "" && !t.addedSet[a.Content] {
+			t.added = append(t.added, a.Content)
+			t.addedSet[a.Content] = true
+		}
+	}
+	pp := j.PostProcessor
+	if pp == nil || pp.Type != "TemplateProcessing" || len(pp.Single) != 3 || pp.Single[0].SpecialToken == nil || pp.Single[1].Sequence == nil || pp.Single[2].SpecialToken == nil {
+		return nil, fmt.Errorf("embedrun: tokenizer post-processor")
+	}
+	t.bos, t.eos = t.id(pp.Single[0].SpecialToken.ID), t.id(pp.Single[2].SpecialToken.ID)
+	return t, nil
+}
+
+func (t *tokenizer) parseUnigram(j *tokJSON) error {
+	var entries []json.RawMessage
+	if j.Model.UnkID == nil || json.Unmarshal(j.Model.Vocab, &entries) != nil {
+		return fmt.Errorf("embedrun: tokenizer model %q", j.Model.Type)
+	}
+	t.unkID = *j.Model.UnkID
+	vocab := make([]string, len(entries))
+	t.scores = make([]float64, len(entries))
+	for i, raw := range entries {
 		var pair []any
 		if err := json.Unmarshal(raw, &pair); err != nil || len(pair) != 2 {
-			return nil, fmt.Errorf("embedrun: vocab entry %d", i)
+			return fmt.Errorf("embedrun: vocab entry %d", i)
 		}
 		s, ok1 := pair[0].(string)
 		f, ok2 := pair[1].(float64)
 		if !ok1 || !ok2 {
-			return nil, fmt.Errorf("embedrun: vocab entry %d", i)
+			return fmt.Errorf("embedrun: vocab entry %d", i)
 		}
 		vocab[i], t.scores[i] = s, f
 		t.ids[s] = i
 		t.maxPiece = max(t.maxPiece, utf8.RuneCountInString(s))
 	}
 	if t.unkID < 0 || t.unkID >= len(vocab) || len(vocab) == 0 {
-		return nil, fmt.Errorf("embedrun: unk_id %d", t.unkID)
+		return fmt.Errorf("embedrun: unk_id %d", t.unkID)
 	}
 	lo := math.Inf(1)
 	for _, s := range t.scores {
 		lo = min(lo, s)
 	}
 	t.scores[t.unkID] = lo - 10
-	// The trie holds the vocab as read; tokens_to_ids then takes the added
-	// tokens' ids.
 	t.trie(vocab)
-	for _, a := range j.AddedTokens {
-		if a.Lstrip || a.Rstrip {
-			return nil, fmt.Errorf("embedrun: added token %q strips", a.Content)
-		}
-		t.ids[a.Content] = a.ID
-		if a.Content != "" && !t.addedSet[a.Content] {
-			t.added = append(t.added, a.Content)
-			t.addedSet[a.Content] = true
-		}
-	}
+	// The normalizer is Precompiled alone or followed by the Replace that
+	// collapses spaces.
 	n := j.Normalizer
-	if n == nil || n.Type != "Sequence" || len(n.Normalizers) == 0 || n.Normalizers[0].Type != "Precompiled" {
-		return nil, fmt.Errorf("embedrun: tokenizer normalizer")
-	}
-	for _, x := range n.Normalizers[1:] {
-		if x.Type != "Replace" || x.Pattern.Regex == nil || *x.Pattern.Regex != " {2,}" || t.collapse != nil {
-			return nil, fmt.Errorf("embedrun: tokenizer normalizer %s", x.Type)
+	switch {
+	case n != nil && n.Type == "Precompiled":
+	case n != nil && n.Type == "Sequence" && len(n.Normalizers) > 0 && n.Normalizers[0].Type == "Precompiled":
+		for _, x := range n.Normalizers[1:] {
+			if x.Type != "Replace" || x.Pattern.Regex == nil || *x.Pattern.Regex != " {2,}" || t.collapse != nil {
+				return fmt.Errorf("embedrun: tokenizer normalizer %s", x.Type)
+			}
+			t.collapse, t.collapseTo = regexp.MustCompile(` {2,}`), x.Content
 		}
-		t.collapse, t.collapseTo = regexp.MustCompile(` {2,}`), x.Content
+	default:
+		return fmt.Errorf("embedrun: tokenizer normalizer")
 	}
-	p := j.PreTokenizer
-	if p == nil || p.Type != "Metaspace" || p.Replacement == "" {
-		return nil, fmt.Errorf("embedrun: tokenizer pre-tokenizer")
+	// The pre-tokenizer is Metaspace, alone or after WhitespaceSplit.
+	if j.PreTokenizer == nil {
+		return fmt.Errorf("embedrun: tokenizer pre-tokenizer")
+	}
+	p := j.PreTokenizer.preTokJSON
+	if p.Type == "Sequence" {
+		seq := j.PreTokenizer.PreTokenizers
+		if len(seq) != 2 || seq[0].Type != "WhitespaceSplit" {
+			return fmt.Errorf("embedrun: tokenizer pre-tokenizer")
+		}
+		t.wsSplit, p = true, seq[1]
+	}
+	if p.Type != "Metaspace" || p.Replacement == "" {
+		return fmt.Errorf("embedrun: tokenizer pre-tokenizer")
 	}
 	t.repl = p.Replacement
 	switch {
@@ -152,14 +206,9 @@ func parseTokenizer(b []byte, maxLen int) (*tokenizer, error) {
 	case *p.PrependScheme == "never":
 	default:
 		// "first" prepends on the first section only; not reproduced.
-		return nil, fmt.Errorf("embedrun: prepend_scheme %q", *p.PrependScheme)
+		return fmt.Errorf("embedrun: prepend_scheme %q", *p.PrependScheme)
 	}
-	pp := j.PostProcessor
-	if pp == nil || pp.Type != "TemplateProcessing" || len(pp.Single) != 3 || pp.Single[0].SpecialToken == nil || pp.Single[1].Sequence == nil || pp.Single[2].SpecialToken == nil {
-		return nil, fmt.Errorf("embedrun: tokenizer post-processor")
-	}
-	t.bos, t.eos = t.id(pp.Single[0].SpecialToken.ID), t.id(pp.Single[2].SpecialToken.ID)
-	return t, nil
+	return nil
 }
 
 // trie is kept as the vocab map plus the longest piece: a prefix search
@@ -183,6 +232,24 @@ func (t *tokenizer) score(id int) float64 {
 		return math.NaN()
 	}
 	return t.scores[id]
+}
+
+// sections is text cut at the added tokens, with the whitespace next to an
+// added token that strips trimmed away (_encode_text).
+func (t *tokenizer) sections(text string) []string {
+	secs := t.split(text)
+	for i := range secs {
+		if !t.addedSet[secs[i]] {
+			continue
+		}
+		if t.lstrip[secs[i]] && i > 0 {
+			secs[i-1] = strings.TrimRightFunc(secs[i-1], jsSpace)
+		}
+		if t.rstrip[secs[i]] && i < len(secs)-1 {
+			secs[i+1] = strings.TrimLeftFunc(secs[i+1], jsSpace)
+		}
+	}
+	return secs
 }
 
 // split cuts the added tokens out of text, the longest match at each
@@ -329,24 +396,58 @@ func (t *tokenizer) fuseUnk(arr []string) []string {
 	return fused
 }
 
+// metaspace is the Metaspace pre-tokenizer on one piece.
+func (t *tokenizer) metaspace(x string) string {
+	x = strings.ReplaceAll(x, " ", t.repl)
+	if t.prefix && !strings.HasPrefix(x, t.repl) {
+		x = t.repl + x
+	}
+	return x
+}
+
+// unigramTokens is one normalized section through the pre-tokenizer and
+// the Unigram model: the pieces of every word, unknown runs fused across
+// the section.
+func (t *tokenizer) unigramTokens(x string) []string {
+	words := []string{x}
+	if t.wsSplit {
+		words = strings.FieldsFunc(x, jsSpace)
+	}
+	var out []string
+	for _, w := range words {
+		out = append(out, t.pieces(t.metaspace(w))...)
+	}
+	return t.fuseUnk(out)
+}
+
 // encode is the input ids the feature-extraction pipeline feeds the model
-// for one text: <s> pieces </s>, cut to maxLen.
+// for one text: the template's tokens around the section tokens, cut to
+// maxLen.
 func (t *tokenizer) encode(text string) []int64 {
 	ids := []int64{int64(t.bos)}
-	for _, sec := range t.split(text) {
+	for _, sec := range t.sections(text) {
+		if sec == "" {
+			continue
+		}
 		if t.addedSet[sec] {
 			ids = append(ids, int64(t.id(sec)))
 			continue
 		}
-		x := t.normalize(sec)
-		if x == "" {
-			continue
+		var toks []string
+		if t.wp != nil {
+			x := t.wp.normalize(sec)
+			if x == "" {
+				continue
+			}
+			toks = t.wp.tokens(bertWords(x), t.ids)
+		} else {
+			x := t.normalize(sec)
+			if x == "" {
+				continue
+			}
+			toks = t.unigramTokens(x)
 		}
-		x = strings.ReplaceAll(x, " ", t.repl)
-		if t.prefix && !strings.HasPrefix(x, t.repl) {
-			x = t.repl + x
-		}
-		for _, p := range t.fuseUnk(t.pieces(x)) {
+		for _, p := range toks {
 			ids = append(ids, int64(t.id(p)))
 		}
 	}
