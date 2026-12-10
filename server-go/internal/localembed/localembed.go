@@ -65,6 +65,7 @@ func Resolve(id string) (Model, bool) {
 type Service struct {
 	DataDir string
 	Bridge  Bridge
+	Runner  *Runner // the models Go runs (G263); nil: none
 }
 
 // CacheDir is the service's cacheDir.
@@ -137,6 +138,7 @@ func (s *Service) delete(w http.ResponseWriter, r *http.Request, _ []byte, _ boo
 		}
 		return httpx.ErrDefer
 	}
+	s.Runner.Release(m.HuggingfaceID)
 	for _, d := range s.dirs(m.HuggingfaceID) {
 		// rmSync(dir, {recursive, force}) after existsSync: a missing
 		// directory is not an error.

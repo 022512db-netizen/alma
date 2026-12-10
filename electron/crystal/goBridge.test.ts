@@ -108,6 +108,9 @@ describe('POST /__alma_go/crystal', () => {
     it('embed-local: never loads a model; a throw is a null vector', async () => {
         ready = false;
         expect(await (await call({ op: 'embed-local', texts: ['abc'] })).json()).toEqual({ ready: false });
+        expect(await (await call({ op: 'embed-local', texts: ['abc'], goReady: 'yes' })).json()).toEqual({ ready: false });
+        // Go has the memory's local model loaded (G263): as if this one were
+        expect(await (await call({ op: 'embed-local', texts: ['abc'], goReady: true })).json()).toEqual({ ready: true, vectors: [[3, 1]] });
         ready = true;
         expect(await (await call({ op: 'embed-local', texts: ['abc', 'bad'] })).json()).toEqual({ ready: true, vectors: [[3, 1], null] });
         expect((await call({ op: 'embed-local', texts: [1] })).status).toBe(400);

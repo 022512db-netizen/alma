@@ -41,6 +41,14 @@ type crystalReads struct {
 	DB  func() *sql.DB
 	Gen *toolgen.Service // the tool model's generateText (small-text)
 	Now func() time.Time
+	// GoEmbedReady is localembed.Runner.Ready (G263); nil: false.
+	GoEmbedReady func() bool
+}
+
+// CrystalEmbedLocal is op 'embed-local', told whether Go has a local
+// model loaded.
+func (c *crystalReads) CrystalEmbedLocal(ctx context.Context, texts []string) ([][]float64, bool, error) {
+	return c.Client.CrystalEmbedLocalGo(ctx, texts, c.GoEmbedReady != nil && c.GoEmbedReady())
 }
 
 // readThread is getThreadWithMessages(id): ok false sends the op to Node.

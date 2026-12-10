@@ -4,9 +4,10 @@
 // providers, and memoryService.generateEmbedding's OpenAI-compatible and
 // Google calls (electron/memory-service.ts), made through networkFetch.
 //
-// The local model (provider "__local__", transformers.js in Node) is not
-// ported: Embed answers ErrNode for it, and the caller asks Node's
-// /__alma_go/memory-embedding bridge instead. ErrNode is also the answer
+// The local model (provider "__local__") runs in Go when the Local runner
+// given to MemoryEmbedder and EmbedVia can run it (localembed.Runner,
+// G263); otherwise Embed answers ErrNode for it, and the caller asks
+// Node's /__alma_go/memory-embedding bridge instead. ErrNode is also the answer
 // wherever this port is not sure it would do what Node does: a URL whose
 // WHATWG validity Go cannot vouch for, a request networkFetch's Go port
 // does not reproduce, or a provider answer of an unexpected shape (Node
@@ -368,11 +369,35 @@ func Embed(ctx context.Context, db func() *sql.DB, p *Provider, text string) (*R
 	return &Result{Vector: out, JSON: string(jsonx.Marshal(arr))}, nil
 }
 
+// Local runs a local model in Go (localembed.Runner.Embed); an error
+// leaves the text to Node.
+type Local func(ctx context.Context, model, text string) ([]float32, error)
+
+// local is generateEmbedding for the local provider, in Go.
+func local(ctx context.Context, run Local, p *Provider, text string) (*nodebridge.MemoryEmbedding, bool) {
+	if run == nil {
+		return nil, false
+	}
+	v, err := run(ctx, p.Model, text)
+	if err != nil || len(v) == 0 {
+		return nil, false
+	}
+	arr := make([]any, len(v))
+	for i, x := range v {
+		f := float64(x)
+		if math.IsInf(f, 0) || math.IsNaN(f) {
+			return nil, false
+		}
+		arr[i] = f
+	}
+	return &nodebridge.MemoryEmbedding{JSON: string(jsonx.Marshal(arr)), Dims: len(arr)}, true
+}
+
 // MemoryEmbedder is Node's /__alma_go/memory-embedding answered in Go
 // (getEmbeddingProvider, then generateEmbedding): a nil text only probes
-// for a provider. The local model and every ErrNode case go to node, the
-// bridge itself.
-func MemoryEmbedder(db func() *sql.DB, node func(ctx context.Context, text *string) (*nodebridge.MemoryEmbedding, error)) func(ctx context.Context, text *string) (*nodebridge.MemoryEmbedding, error) {
+// for a provider. The local model runs in run when it can; it and every
+// ErrNode case otherwise go to node, the bridge itself.
+func MemoryEmbedder(db func() *sql.DB, node func(ctx context.Context, text *string) (*nodebridge.MemoryEmbedding, error), run Local) func(ctx context.Context, text *string) (*nodebridge.MemoryEmbedding, error) {
 	return func(ctx context.Context, text *string) (*nodebridge.MemoryEmbedding, error) {
 		d := db()
 		if d == nil {
@@ -388,6 +413,11 @@ func MemoryEmbedder(db func() *sql.DB, node func(ctx context.Context, text *stri
 		if text == nil {
 			return &nodebridge.MemoryEmbedding{}, nil
 		}
+		if p.Type == "local" {
+			if e, ok := local(ctx, run, p, *text); ok {
+				return e, nil
+			}
+		}
 		res, err := Embed(ctx, db, p, *text)
 		if err != nil {
 			return node(ctx, text)
@@ -400,11 +430,14 @@ func MemoryEmbedder(db func() *sql.DB, node func(ctx context.Context, text *stri
 }
 
 // EmbedVia is generateEmbedding(text, p) for a provider resolved once (the
-// rebuild's): Go for the remote providers, node for the local model and
-// every ErrNode case.
-func EmbedVia(db func() *sql.DB, node func(ctx context.Context, text *string) (*nodebridge.MemoryEmbedding, error)) func(ctx context.Context, p *Provider, text string) (*nodebridge.MemoryEmbedding, error) {
+// rebuild's): Go for the remote providers and the local models run can
+// run, node for the other local models and every ErrNode case.
+func EmbedVia(db func() *sql.DB, node func(ctx context.Context, text *string) (*nodebridge.MemoryEmbedding, error), run Local) func(ctx context.Context, p *Provider, text string) (*nodebridge.MemoryEmbedding, error) {
 	return func(ctx context.Context, p *Provider, text string) (*nodebridge.MemoryEmbedding, error) {
 		if p.Type == "local" {
+			if e, ok := local(ctx, run, p, text); ok {
+				return e, nil
+			}
 			return node(ctx, &text)
 		}
 		res, err := Embed(ctx, db, p, text)

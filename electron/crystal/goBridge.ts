@@ -71,7 +71,9 @@ export function registerCrystalGoBridge(app: Express, authorized: (req: Request)
         if (op === 'embed-local') {
             const texts: unknown = req.body?.texts;
             if (!Array.isArray(texts) || !texts.every(t => typeof t === 'string')) return res.status(400).end();
-            if (!deps.embedder.isReady()) return res.json({ ready: false }); // never force a model load
+            // never force a model load; goReady: Go has the memory's local model
+            // loaded (G263), which used to keep this one loaded here
+            if (!deps.embedder.isReady() && req.body?.goReady !== true) return res.json({ ready: false });
             const vectors: (number[] | null)[] = [];
             for (const text of texts) {
                 try {

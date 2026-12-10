@@ -1,0 +1,358 @@
+package embedrun
+
+import (
+	"encoding/json"
+	"fmt"
+	"math"
+	"os"
+	"regexp"
+	"strings"
+	"unicode/utf8"
+
+	"golang.org/x/text/unicode/norm"
+)
+
+// tokenizer is a SentencePiece Unigram tokenizer as transformers.js builds
+// it from tokenizer.json (the XLM-RoBERTa family: multilingual-e5): added
+// tokens split out first, the nmt_nfkc normalizer, Metaspace, Viterbi over
+// the vocab and <s> ... </s> around the pieces.
+type tokenizer struct {
+	ids        map[string]int // tokens_to_ids, added tokens included
+	scores     []float64
+	vocab      map[string]bool // the pieces the lattice may use
+	maxPiece   int             // longest vocab piece, in code points
+	unkID      int
+	added      []string
+	addedSet   map[string]bool
+	collapse   *regexp.Regexp // the Replace normalizer, nil if none
+	collapseTo string
+	prefix     bool // Metaspace prepends the replacement char
+	repl       string
+	bos, eos   int
+	maxLen     int
+}
+
+type tokJSON struct {
+	AddedTokens []struct {
+		ID      int    `json:"id"`
+		Content string `json:"content"`
+		Lstrip  bool   `json:"lstrip"`
+		Rstrip  bool   `json:"rstrip"`
+	} `json:"added_tokens"`
+	Normalizer *struct {
+		Type        string `json:"type"`
+		Normalizers []struct {
+			Type    string `json:"type"`
+			Pattern struct {
+				Regex  *string `json:"Regex"`
+				String *string `json:"String"`
+			} `json:"pattern"`
+			Content string `json:"content"`
+		} `json:"normalizers"`
+	} `json:"normalizer"`
+	PreTokenizer *struct {
+		Type          string  `json:"type"`
+		Replacement   string  `json:"replacement"`
+		PrependScheme *string `json:"prepend_scheme"`
+	} `json:"pre_tokenizer"`
+	PostProcessor *struct {
+		Type   string `json:"type"`
+		Single []struct {
+			SpecialToken *struct {
+				ID string `json:"id"`
+			} `json:"SpecialToken"`
+			Sequence *struct {
+				ID string `json:"id"`
+			} `json:"Sequence"`
+		} `json:"single"`
+	} `json:"post_processor"`
+	Model struct {
+		Type  string            `json:"type"`
+		UnkID *int              `json:"unk_id"`
+		Vocab []json.RawMessage `json:"vocab"`
+	} `json:"model"`
+}
+
+func loadTokenizer(path string, maxLen int) (*tokenizer, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	return parseTokenizer(b, maxLen)
+}
+
+// parseTokenizer accepts only the shape it reproduces: anything else (a
+// WordPiece or BPE model, another normalizer or pre-tokenizer, added tokens
+// that strip) is an error, so a model it would tokenize differently is
+// never run.
+func parseTokenizer(b []byte, maxLen int) (*tokenizer, error) {
+	var j tokJSON
+	if err := json.Unmarshal(b, &j); err != nil {
+		return nil, err
+	}
+	if j.Model.Type != "Unigram" || j.Model.UnkID == nil {
+		return nil, fmt.Errorf("embedrun: tokenizer model %q", j.Model.Type)
+	}
+	t := &tokenizer{ids: map[string]int{}, unkID: *j.Model.UnkID, addedSet: map[string]bool{}, maxLen: maxLen}
+	vocab := make([]string, len(j.Model.Vocab))
+	t.scores = make([]float64, len(j.Model.Vocab))
+	for i, raw := range j.Model.Vocab {
+		var pair []any
+		if err := json.Unmarshal(raw, &pair); err != nil || len(pair) != 2 {
+			return nil, fmt.Errorf("embedrun: vocab entry %d", i)
+		}
+		s, ok1 := pair[0].(string)
+		f, ok2 := pair[1].(float64)
+		if !ok1 || !ok2 {
+			return nil, fmt.Errorf("embedrun: vocab entry %d", i)
+		}
+		vocab[i], t.scores[i] = s, f
+		t.ids[s] = i
+		t.maxPiece = max(t.maxPiece, utf8.RuneCountInString(s))
+	}
+	if t.unkID < 0 || t.unkID >= len(vocab) || len(vocab) == 0 {
+		return nil, fmt.Errorf("embedrun: unk_id %d", t.unkID)
+	}
+	lo := math.Inf(1)
+	for _, s := range t.scores {
+		lo = min(lo, s)
+	}
+	t.scores[t.unkID] = lo - 10
+	// The trie holds the vocab as read; tokens_to_ids then takes the added
+	// tokens' ids.
+	t.trie(vocab)
+	for _, a := range j.AddedTokens {
+		if a.Lstrip || a.Rstrip {
+			return nil, fmt.Errorf("embedrun: added token %q strips", a.Content)
+		}
+		t.ids[a.Content] = a.ID
+		if a.Content != "" && !t.addedSet[a.Content] {
+			t.added = append(t.added, a.Content)
+			t.addedSet[a.Content] = true
+		}
+	}
+	n := j.Normalizer
+	if n == nil || n.Type != "Sequence" || len(n.Normalizers) == 0 || n.Normalizers[0].Type != "Precompiled" {
+		return nil, fmt.Errorf("embedrun: tokenizer normalizer")
+	}
+	for _, x := range n.Normalizers[1:] {
+		if x.Type != "Replace" || x.Pattern.Regex == nil || *x.Pattern.Regex != " {2,}" || t.collapse != nil {
+			return nil, fmt.Errorf("embedrun: tokenizer normalizer %s", x.Type)
+		}
+		t.collapse, t.collapseTo = regexp.MustCompile(` {2,}`), x.Content
+	}
+	p := j.PreTokenizer
+	if p == nil || p.Type != "Metaspace" || p.Replacement == "" {
+		return nil, fmt.Errorf("embedrun: tokenizer pre-tokenizer")
+	}
+	t.repl = p.Replacement
+	switch {
+	case p.PrependScheme == nil || *p.PrependScheme == "always":
+		t.prefix = true
+	case *p.PrependScheme == "never":
+	default:
+		// "first" prepends on the first section only; not reproduced.
+		return nil, fmt.Errorf("embedrun: prepend_scheme %q", *p.PrependScheme)
+	}
+	pp := j.PostProcessor
+	if pp == nil || pp.Type != "TemplateProcessing" || len(pp.Single) != 3 || pp.Single[0].SpecialToken == nil || pp.Single[1].Sequence == nil || pp.Single[2].SpecialToken == nil {
+		return nil, fmt.Errorf("embedrun: tokenizer post-processor")
+	}
+	t.bos, t.eos = t.id(pp.Single[0].SpecialToken.ID), t.id(pp.Single[2].SpecialToken.ID)
+	return t, nil
+}
+
+// trie is kept as the vocab map plus the longest piece: a prefix search
+// tries each length in turn.
+func (t *tokenizer) trie(vocab []string) {
+	t.vocab = make(map[string]bool, len(vocab))
+	for _, s := range vocab {
+		t.vocab[s] = true
+	}
+}
+
+func (t *tokenizer) id(piece string) int {
+	if id, ok := t.ids[piece]; ok {
+		return id
+	}
+	return t.unkID
+}
+
+func (t *tokenizer) score(id int) float64 {
+	if id < 0 || id >= len(t.scores) {
+		return math.NaN()
+	}
+	return t.scores[id]
+}
+
+// split cuts the added tokens out of text, the longest match at each
+// position (DictionarySplitter).
+func (t *tokenizer) split(text string) []string {
+	var out []string
+	start := 0
+	for i := 0; i < len(text); {
+		match := ""
+		for _, a := range t.added {
+			if len(a) > len(match) && strings.HasPrefix(text[i:], a) {
+				match = a
+			}
+		}
+		if match == "" {
+			i++
+			continue
+		}
+		if i > start {
+			out = append(out, text[start:i])
+		}
+		out = append(out, match)
+		i += len(match)
+		start = i
+	}
+	if start < len(text) {
+		out = append(out, text[start:])
+	}
+	return out
+}
+
+var (
+	ctlDrop  = regexp.MustCompile(`[\x{1}-\x{8}\x{B}\x{E}-\x{1F}\x{7F}\x{8F}\x{9F}]`)
+	ctlSpace = regexp.MustCompile(`[\x{9}\x{A}\x{C}\x{D}\x{A0}\x{1680}\x{2000}-\x{200F}\x{2028}\x{2029}\x{202F}\x{205F}\x{2581}\x{3000}\x{FEFF}\x{FFFD}]`)
+)
+
+// fullTilde stays as it is: sentencepiece does not fold it to ~.
+const fullTilde = rune(0xFF5E)
+
+// normalize is the Precompiled (nmt_nfkc) normalizer as transformers.js
+// applies it, then the Replace that collapses runs of spaces.
+func (t *tokenizer) normalize(s string) string {
+	s = ctlDrop.ReplaceAllString(s, "")
+	s = ctlSpace.ReplaceAllString(s, " ")
+	if strings.Contains(s, "～") {
+		parts := strings.Split(s, "～")
+		for i, p := range parts {
+			parts[i] = norm.NFKC.String(p)
+		}
+		s = strings.Join(parts, "～")
+	} else {
+		s = norm.NFKC.String(s)
+	}
+	if t.collapse != nil {
+		s = t.collapse.ReplaceAllLiteralString(s, t.collapseTo)
+	}
+	return s
+}
+
+type latNode struct {
+	id, pos, n int
+	score      float64
+	prev       int // index into the lattice, -1 for none
+	back       float64
+}
+
+// pieces is the Viterbi segmentation of one pre-tokenized section.
+func (t *tokenizer) pieces(s string) []string {
+	chars := []rune(s)
+	L := len(chars)
+	nodes := []latNode{{id: -1, prev: -1}, {id: -1, pos: L, prev: -1}}
+	begin := make([][]int, L+1)
+	end := make([][]int, L+1)
+	begin[L] = append(begin[L], 1)
+	end[0] = append(end[0], 0)
+	insert := func(pos, n int, score float64, id int) {
+		nodes = append(nodes, latNode{id: id, pos: pos, n: n, score: score, prev: -1})
+		k := len(nodes) - 1
+		begin[pos] = append(begin[pos], k)
+		end[pos+n] = append(end[pos+n], k)
+	}
+	for pos := range L {
+		single := false
+		for n := 1; n <= t.maxPiece && pos+n <= L; n++ {
+			piece := string(chars[pos : pos+n])
+			if !t.vocab[piece] {
+				continue
+			}
+			id := t.id(piece)
+			insert(pos, n, t.score(id), id)
+			if n == 1 {
+				single = true
+			}
+		}
+		if !single {
+			insert(pos, 1, t.scores[t.unkID], t.unkID)
+		}
+	}
+	for pos := 0; pos <= L; pos++ {
+		if len(begin[pos]) == 0 {
+			return nil
+		}
+		for _, r := range begin[pos] {
+			best, bestScore := -1, 0.0
+			for _, l := range end[pos] {
+				sc := nodes[l].back + nodes[r].score
+				if best < 0 || sc > bestScore {
+					best, bestScore = l, sc
+				}
+			}
+			if best < 0 {
+				return nil
+			}
+			nodes[r].prev, nodes[r].back = best, bestScore
+		}
+	}
+	var out []string
+	for k := nodes[1].prev; k >= 0 && nodes[k].prev >= 0; k = nodes[k].prev {
+		out = append(out, string(chars[nodes[k].pos:nodes[k].pos+nodes[k].n]))
+	}
+	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
+		out[i], out[j] = out[j], out[i]
+	}
+	return out
+}
+
+// fuseUnk joins runs of unknown pieces into one (fuse_unk).
+func (t *tokenizer) fuseUnk(arr []string) []string {
+	known := func(p string) bool { return t.id(p) != t.unkID }
+	var fused []string
+	for i := 0; i < len(arr); {
+		fused = append(fused, arr[i])
+		if known(arr[i]) {
+			i++
+			continue
+		}
+		for i++; i < len(arr) && !known(arr[i]); i++ {
+			last := fused[len(fused)-1]
+			if id, ok := t.ids[last]; !ok || id != t.unkID {
+				fused[len(fused)-1] = last + arr[i]
+			}
+		}
+	}
+	return fused
+}
+
+// encode is the input ids the feature-extraction pipeline feeds the model
+// for one text: <s> pieces </s>, cut to maxLen.
+func (t *tokenizer) encode(text string) []int64 {
+	ids := []int64{int64(t.bos)}
+	for _, sec := range t.split(text) {
+		if t.addedSet[sec] {
+			ids = append(ids, int64(t.id(sec)))
+			continue
+		}
+		x := t.normalize(sec)
+		if x == "" {
+			continue
+		}
+		x = strings.ReplaceAll(x, " ", t.repl)
+		if t.prefix && !strings.HasPrefix(x, t.repl) {
+			x = t.repl + x
+		}
+		for _, p := range t.fuseUnk(t.pieces(x)) {
+			ids = append(ids, int64(t.id(p)))
+		}
+	}
+	ids = append(ids, int64(t.eos))
+	if t.maxLen > 0 && len(ids) > t.maxLen {
+		ids = ids[:t.maxLen]
+	}
+	return ids
+}

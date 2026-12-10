@@ -197,6 +197,8 @@ type Server struct {
 	Proxy    *proxy.Proxy
 	Bridge   *nodebridge.Client
 	Secret   string
+	// localEmbed runs the local embedding models Go can run (G263).
+	localEmbed *localembed.Runner
 
 	Settings   *settings.Service
 	Archive    *archiver.Service
@@ -1142,7 +1144,8 @@ func New(cfg Config) *Server {
 		}
 		return s.Threads.Fence(ctx)
 	})
-	(&localembed.Service{DataDir: s.cfg.DataDir, Bridge: s.Bridge.LocalEmbeddings}).Register(r) // B81
+	s.localEmbed = &localembed.Runner{CacheDir: filepath.Join(s.cfg.DataDir, "embedding-models"), Logf: log.Printf} // G263
+	(&localembed.Service{DataDir: s.cfg.DataDir, Bridge: s.Bridge.LocalEmbeddings, Runner: s.localEmbed}).Register(r) // B81
 	s.Caps = &modelcaps.Catalog{DB: s.DB, Fetch: func(ctx context.Context, url string, headers [][2]string) (any, error) {
 		return providers.NetFetchJSON(ctx, s.DB, s.Bridge.ResolveProxy, url, headers)
 	}}
@@ -1499,7 +1502,7 @@ func New(cfg Config) *Server {
 	att.RegisterVoice(r) // B99
 	planmode.Register(r)
 	(&plan.Service{DB: s.DB, Bridge: s.Bridge}).Register(r)
-	crReads := &crystalReads{Client: s.Bridge, DB: s.DB, Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}}}
+	crReads := &crystalReads{Client: s.Bridge, DB: s.DB, Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}}, GoEmbedReady: s.localEmbed.Ready}
 	s.Briefs = &threadbriefs.Service{DB: s.DB, Settings: s.Settings, ThreadSync: s.Bridge.ThreadSync, Node: s.Bridge.ThreadsRT,
 		Accept: &threadbriefs.AcceptHooks{ // B50
 			ThreadExists: ths.ThreadExists, ProjectAt: wss.ProjectAt, ConfirmCard: wss.ConfirmCard, LinkThread: ths.LinkWorkspace,
@@ -1965,14 +1968,14 @@ func New(cfg Config) *Server {
 	// service said it initialized (ALMA_NODE_MEMORY_STATUS=1: always Node).
 	memRebuild := &memories.Rebuild{
 		Provider: func(ctx context.Context) (*embeddings.Provider, error) { return embeddings.Resolve(ctx, s.DB()) },
-		Embed:    embeddings.EmbedVia(s.DB, s.Bridge.MemoryEmbed),
+		Embed:    embeddings.EmbedVia(s.DB, s.Bridge.MemoryEmbed, s.localEmbed.Embed),
 		Progress: s.memoryRebuildProgress,
 	}
 	memReady := &memories.Readiness{Ask: s.memoryState, NodeReady: s.Bridge.MemoryReady, Epoch: s.Child.Starts, Rebuild: memRebuild}
 	memRebuild.State = memReady.State
 	s.memories = &memories.Service{
 		DB: s.DB, Ready: memReady.Ready,
-		Embed:   embeddings.MemoryEmbedder(s.DB, s.Bridge.MemoryEmbed),
+		Embed:   embeddings.MemoryEmbedder(s.DB, s.Bridge.MemoryEmbed, s.localEmbed.Embed),
 		Rewrite: memories.QueryRewriter(s.DB, memGen),
 		Sleep:   s.MemSleep,
 		Rebuild: memRebuild,

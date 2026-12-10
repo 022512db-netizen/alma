@@ -4,7 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -176,7 +178,7 @@ func TestMemoryEmbedder(t *testing.T) {
 		nodeCalls++
 		return &nodebridge.MemoryEmbedding{JSON: "[9]", Dims: 1}, nil
 	}
-	e := MemoryEmbedder(func() *sql.DB { return db }, node)
+	e := MemoryEmbedder(func() *sql.DB { return db }, node, nil)
 	text := "hi"
 	if m, _ := e(context.Background(), &text); !m.NoProvider {
 		t.Fatal(m)
@@ -193,8 +195,56 @@ func TestMemoryEmbedder(t *testing.T) {
 		t.Fatal(m, nodeCalls)
 	}
 	// No database yet: Node.
-	e = MemoryEmbedder(func() *sql.DB { return nil }, node)
+	e = MemoryEmbedder(func() *sql.DB { return nil }, node, nil)
 	if m, _ := e(context.Background(), &text); m.JSON != "[9]" || nodeCalls != 2 {
 		t.Fatal(m, nodeCalls)
+	}
+}
+
+// G263: a local model Go can run is run in Go, its float32 vector
+// written as JSON.stringify(Array.from(Float32Array)) writes it; a model
+// it cannot run goes to Node.
+func TestLocalInGo(t *testing.T) {
+	db := routetest.DB(t, schema)
+	nodeCalls := 0
+	node := func(context.Context, *string) (*nodebridge.MemoryEmbedding, error) {
+		nodeCalls++
+		return &nodebridge.MemoryEmbedding{JSON: "[9]", Dims: 1}, nil
+	}
+	var asked []string
+	run := func(_ context.Context, model, text string) ([]float32, error) {
+		asked = append(asked, model+"|"+text)
+		if model != "multilingual-e5-small" {
+			return nil, errors.New("Node's")
+		}
+		return []float32{0.1, -0.25, 1}, nil
+	}
+	setModel(t, db, `{"memory":{"embeddingModel":"__local__:multilingual-e5-small"}}`)
+	text := "hi"
+	e := MemoryEmbedder(func() *sql.DB { return db }, node, run)
+	if m, _ := e(context.Background(), nil); m.NoProvider || m.JSON != "" || len(asked) != 0 {
+		t.Fatal(m, asked) // a probe embeds nothing
+	}
+	if m, _ := e(context.Background(), &text); m.JSON != "[0.10000000149011612,-0.25,1]" || m.Dims != 3 || nodeCalls != 0 {
+		t.Fatal(m, nodeCalls)
+	}
+	via := EmbedVia(func() *sql.DB { return db }, node, run)
+	if m, _ := via(context.Background(), &Provider{Type: "local", Model: "multilingual-e5-small"}, "x"); m.Dims != 3 || nodeCalls != 0 {
+		t.Fatal(m, nodeCalls)
+	}
+	if m, _ := via(context.Background(), &Provider{Type: "local", Model: "bge-small-en-v1.5"}, "x"); m.JSON != "[9]" || nodeCalls != 1 {
+		t.Fatal(m, nodeCalls)
+	}
+	setModel(t, db, `{"memory":{"embeddingModel":"__local__:bge"}}`)
+	if m, _ := e(context.Background(), &text); m.JSON != "[9]" || nodeCalls != 2 {
+		t.Fatal(m, nodeCalls)
+	}
+	if want := []string{"multilingual-e5-small|hi", "multilingual-e5-small|x", "bge-small-en-v1.5|x", "bge|hi"}; strings.Join(asked, ",") != strings.Join(want, ",") {
+		t.Fatal(asked)
+	}
+	// A NaN (no finite vector) is not stored from Go.
+	nan := func(context.Context, string, string) ([]float32, error) { return []float32{float32(math.NaN())}, nil }
+	if m, _ := EmbedVia(func() *sql.DB { return db }, node, nan)(context.Background(), &Provider{Type: "local"}, "x"); m.JSON != "[9]" {
+		t.Fatal(m)
 	}
 }

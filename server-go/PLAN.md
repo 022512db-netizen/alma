@@ -26182,3 +26182,29 @@ reactions, failed attempts, after-turn, branch) still leaves such a row to
 Node, since its text goes into a prompt, a file or a row write.
 Kill switch `ALMA_NODE_GET_LONE_SURROGATE=1` (or G259's
 `ALMA_NODE_SURROGATE_PAIRS=1`).
+
+## G263 — the multilingual local embedding model runs in Go
+
+`internal/embedrun` is a pure-Go runner for the quantized
+`Xenova/multilingual-e5-small` (`onnx/model_quantized.onnx`, the 22 ONNX
+ops that graph uses) with transformers.js's Unigram/Metaspace tokenizer,
+mean pooling and normalization. `localembed.Runner` loads it from the
+cache transformers.js downloads into (`<userData>/embedding-models`), keeps
+at most two models, drops one after 3 minutes idle (Node's
+`IDLE_UNLOAD_MS`), and never retries a file it failed to read until the file
+changes. Memory embeddings (`MemoryEmbedder`, `EmbedVia`) for a local
+provider try it first; a model Go does not run (MiniLM, the default; bge;
+paraphrase), one not downloaded yet, or a failed load goes to Node as before.
+Deleting a model in Settings also drops it from Go.
+
+Parity: ids match transformers.js exactly; vectors are within cosine 0.995 of
+both transformers.js (onnxruntime-node 1.21) and onnxruntime 1.24 with
+optimizations off, and match one of them within 1e-6 on most texts (int8
+DynamicQuantizeLinear ties round differently between ORT versions, which
+moves those two apart by as much). `TestE5Parity` runs on the real model
+when `ALMA_EMBEDRUN_E5_DIR` names a copy.
+
+Crystal's `embed-local` used to run only while Node had a model loaded,
+which the memory embeddings kept loaded; Go now sends `goReady: true` when
+its runner has a model loaded, and Node counts that as loaded.
+Kill switch `ALMA_NODE_LOCAL_EMBED=1`.

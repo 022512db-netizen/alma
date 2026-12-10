@@ -99,8 +99,19 @@ func (c *Client) CrystalSmallText(ctx context.Context, system, prompt string) (s
 // each text in order. ready false: not loaded, nothing was embedded. A
 // nil vector is a text whose generateEmbedding threw.
 func (c *Client) CrystalEmbedLocal(ctx context.Context, texts []string) ([][]float64, bool, error) {
+	return c.CrystalEmbedLocalGo(ctx, texts, false)
+}
+
+// CrystalEmbedLocalGo is CrystalEmbedLocal when goReady says whether Go has
+// a local model loaded (localembed.Runner.Ready): the memory's local model
+// runs in Go now, where it used to keep Node's loaded, so Node counts it
+// as its own for the "never force a load" check.
+func (c *Client) CrystalEmbedLocalGo(ctx context.Context, texts []string, goReady bool) ([][]float64, bool, error) {
 	body := jsonx.NewObject()
 	body.Set("op", "embed-local")
+	if goReady {
+		body.Set("goReady", true)
+	}
 	list := make([]any, len(texts))
 	for i, t := range texts {
 		list[i] = t
