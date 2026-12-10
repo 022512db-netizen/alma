@@ -125,8 +125,11 @@ func TestLocalFinishSuccess(t *testing.T) {
 	reason := "stop"
 	o := &nodebridge.TurnOutcome{MessageStorageID: "th--a", TotalUsage: usageJSON(5000), AlmaNotificationOverview: &overview,
 		TurnEndReason: &reason, AllSteps: json.RawMessage(`[{"finishReason":"stop"}]`), AfterTurnByGo: []string{"memory", "skill"}}
+	envLocale(t)
 	t.Setenv("LC_ALL", "")
 	t.Setenv("LC_MESSAGES", "")
+	os.Unsetenv("LC_ALL")
+	os.Unsetenv("LC_MESSAGES")
 	t.Setenv("LANG", "en_US.UTF-8")
 	tr.r.HostZone = func() string { return "Asia/Shanghai" }
 	resp, err := (localBridge{tr}).TurnFinish(ctx, nodebridge.TurnFinishRequest{Outcome: o,
@@ -143,7 +146,7 @@ func TestLocalFinishSuccess(t *testing.T) {
 	}
 	at := resp.AfterTurn
 	if at == nil || at.MessageID != "th--a" || strings.Join(at.Steps, ",") != "memory,skill" || at.HostZone != "Asia/Shanghai" ||
-		strings.Join(at.TimeSamples, "|") != "4:05:06 AM|3:04:05 PM" {
+		strings.Join(at.TimeSamples, "|") != "4:05:06 AM|3:04:05 PM" {
 		t.Fatalf("after turn %+v", at)
 	}
 	if len(*notes) != 1 || (*notes)[0] != (notified{"th", "th--a", overview}) {
@@ -226,19 +229,41 @@ func TestIsHeartbeatOKText(t *testing.T) {
 	}
 }
 
+// envLocale reads the locale from the environment on every OS (Windows'
+// ICU reads the user's locale).
+func envLocale(t *testing.T) {
+	prev := icuDefaultLocale
+	icuDefaultLocale = envICULocale
+	t.Cleanup(func() { icuDefaultLocale = prev })
+}
+
 func TestNodeTimeSamples(t *testing.T) {
+	envLocale(t)
+	// "-": unset; "": set to "" (ICU takes it, as it takes C).
 	for _, c := range []struct{ all, msgs, lang, want string }{
-		{"", "", "", "4:05:06 AM|3:04:05 PM"},
-		{"", "", "en_US.UTF-8", "4:05:06 AM|3:04:05 PM"},
-		{"C", "", "zh_CN.UTF-8", "4:05:06 AM|3:04:05 PM"},
-		{"", "zh_CN.UTF-8", "en_US.UTF-8", "04:05:06|15:04:05"},
-		{"", "", "de_DE.UTF-8", "04:05:06|15:04:05"},
-		{"", "", "ja_JP.UTF-8", "4:05:06|15:04:05"},
-		{"", "", "ko_KR.UTF-8", ""},
+		{"-", "-", "-", "4:05:06 AM|3:04:05 PM"},
+		{"-", "-", "en_US.UTF-8", "4:05:06 AM|3:04:05 PM"},
+		{"C", "-", "-", "4:05:06 AM|3:04:05 PM"},
+		{"C", "-", "zh_CN.UTF-8", ""},
+		{"", "-", "zh_CN.UTF-8", ""},
+		{"-", "", "zh_CN.UTF-8", ""},
+		{"-", "zh_CN.UTF-8", "en_US.UTF-8", "04:05:06|15:04:05"},
+		{"-", "-", "de_DE.UTF-8", "04:05:06|15:04:05"},
+		{"-", "-", "ja_JP.UTF-8", "4:05:06|15:04:05"},
+		{"-", "-", "en_SG.UTF-8", "4:05:06 am|3:04:05 pm"},
+		{"-", "-", "en-SG", "4:05:06 am|3:04:05 pm"},
+		{"-", "-", "en_CA.UTF-8@x", "4:05:06 a.m.|3:04:05 p.m."},
+		{"-", "-", "zh_TW.UTF-8", "上午4:05:06|下午3:04:05"},
+		{"-", "-", "ko_KR.UTF-8", "오전 4:05:06|오후 3:04:05"},
+		{"-", "-", "id_ID.UTF-8", "04.05.06|15.04.05"},
+		{"-", "-", "ar_SA.UTF-8", ""},
 	} {
-		t.Setenv("LC_ALL", c.all)
-		t.Setenv("LC_MESSAGES", c.msgs)
-		t.Setenv("LANG", c.lang)
+		for k, v := range map[string]string{"LC_ALL": c.all, "LC_MESSAGES": c.msgs, "LANG": c.lang} {
+			t.Setenv(k, v)
+			if v == "-" {
+				os.Unsetenv(k)
+			}
+		}
 		if got := strings.Join(nodeTimeSamples(), "|"); got != c.want {
 			t.Errorf("%+v: %q", c, got)
 		}

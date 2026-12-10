@@ -25966,3 +25966,20 @@ would change and a text that is not a string stay Node's.
 - Kill switch: `ALMA_NODE_PERSONAL_BUSY=1`.
 - Tests: `TestG249BusyForkRoute`, `TestG249PersonalBusyFork`,
   `TestG249RecentConversation`.
+
+## G250 — the memory step's clock under every locale Node writes
+
+A Go turn's memory step went to Node ("memory to Node (memories: Node runs
+the memory step: time samples)", 11 times on 2026-12-10) whenever the
+process's locale was not one of five Go knew: the app runs with
+LANG=en_SG.UTF-8, whose toLocaleTimeString() is "4:05:06 am". The samples
+Go writes for a Node-less turn (`turns.nodeTimeSamples`) are now a table
+measured from the bundled Node (v22.23, ICU 78) per LANG, plain spaces as
+it writes them (not U+202F); a C or empty LC_ALL / LC_MESSAGES over a later
+LANG is Node's (ICU takes the region from it). On Windows ICU reads the
+user's locale (GetUserDefaultLocaleName), not LANG
+(`localfinish_locale_windows.go`). `memories.localClock` reads any 12-hour
+clock whose markers hold no digits (am, a.m., 上午, 오전) and a 24-hour clock
+split by ":" or ".", so Node's own samples (a Node-up turn) are read too.
+
+- Tests: `TestNodeTimeSamples`, `TestWindowsICULocale`, `TestLocalClock`.

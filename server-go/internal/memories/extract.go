@@ -32,6 +32,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/yetone/alma/server-go/ai/jsjson"
 	"github.com/yetone/alma/server-go/internal/dbrow"
@@ -815,26 +816,57 @@ func dateParse(s string) (int64, bool) {
 }
 
 // localClock reads Node's toLocaleTimeString() from its samples (local
-// 04:05:06 and 15:04:05): en-US's h:mm:ss AM/PM (either space ICU
-// writes) or a 24-hour clock, padded or not.
+// 04:05:06 and 15:04:05): a 12-hour clock, its hour unpadded between
+// markers with no digits in them (4:05:06 AM, 4:05:06 am, 4:05:06 a.m.,
+// 上午4:05:06, 오전 4:05:06; the markers differ; 12 at noon and midnight,
+// as ICU's h), or a 24-hour clock, padded or not, its fields split by ":"
+// or ".".
 func localClock(samples []string) (func(time.Time) string, bool) {
 	if len(samples) != 2 {
 		return nil, false
 	}
 	am, pm := samples[0], samples[1]
-	for _, sep := range []string{" ", " "} {
-		if am == "4:05:06"+sep+"AM" && pm == "3:04:05"+sep+"PM" {
-			return func(t time.Time) string { return t.Format("3:04:05") + sep + t.Format("PM") }, true
+	for _, sep := range []string{":", "."} {
+		if pm != "15"+sep+"04"+sep+"05" {
+			continue
 		}
-	}
-	if pm != "15:04:05" {
+		switch am {
+		case "04" + sep + "05" + sep + "06":
+			return func(t time.Time) string {
+				return twoDigits(t.Hour()) + sep + twoDigits(t.Minute()) + sep + twoDigits(t.Second())
+			}, true
+		case "4" + sep + "05" + sep + "06":
+			return func(t time.Time) string {
+				return strconv.Itoa(t.Hour()) + sep + twoDigits(t.Minute()) + sep + twoDigits(t.Second())
+			}, true
+		}
 		return nil, false
 	}
-	switch am {
-	case "04:05:06":
-		return func(t time.Time) string { return t.Format("15:04:05") }, true
-	case "4:05:06":
-		return func(t time.Time) string { return strconv.Itoa(t.Hour()) + t.Format(":04:05") }, true
+	preA, postA, okA := strings.Cut(am, "4:05:06")
+	preP, postP, okP := strings.Cut(pm, "3:04:05")
+	if !okA || !okP || preA+"|"+postA == preP+"|"+postP || hasDigit(preA+postA+preP+postP) {
+		return nil, false
 	}
-	return nil, false
+	return func(t time.Time) string {
+		h := t.Hour() % 12
+		if h == 0 {
+			h = 12
+		}
+		clock := strconv.Itoa(h) + ":" + twoDigits(t.Minute()) + ":" + twoDigits(t.Second())
+		if t.Hour() < 12 {
+			return preA + clock + postA
+		}
+		return preP + clock + postP
+	}, true
+}
+
+func twoDigits(n int) string {
+	if n < 10 {
+		return "0" + strconv.Itoa(n)
+	}
+	return strconv.Itoa(n)
+}
+
+func hasDigit(s string) bool {
+	return strings.IndexFunc(s, unicode.IsDigit) >= 0
 }

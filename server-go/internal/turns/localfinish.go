@@ -545,28 +545,76 @@ func isHeartbeatOKText(text string) bool {
 
 // nodeTimeSamples is [04:05:06, 15:04:05].toLocaleTimeString() as Node
 // writes them under this process's locale (ICU reads LC_ALL, LC_MESSAGES,
-// LANG, the first set); nil where Go does not know the format (the memory
-// step then names its time samples as the reason it goes to Node).
+// LANG, the first set, even to ""); nil where Go does not know the format
+// (the memory step then names its time samples as the reason it goes to
+// Node). A C or empty locale over a later LANG is nil too: ICU takes the
+// region from it (und-CN writes 15:04:05).
 func nodeTimeSamples() []string {
-	loc := ""
-	for _, k := range []string{"LC_ALL", "LC_MESSAGES", "LANG"} {
-		if v := os.Getenv(k); v != "" {
-			loc = v
-			break
-		}
+	loc, ok := icuDefaultLocale()
+	if !ok {
+		return nil
 	}
-	if i := strings.IndexAny(loc, ".@"); i >= 0 {
-		loc = loc[:i]
-	}
-	switch loc {
-	case "", "C", "POSIX", "en_US":
-		return []string{"4:05:06 AM", "3:04:05 PM"}
-	case "zh_CN", "en_GB", "de_DE", "fr_FR":
-		return []string{"04:05:06", "15:04:05"}
-	case "ja_JP":
-		return []string{"4:05:06", "15:04:05"}
+	if s, ok := icuTimeSamples[loc]; ok {
+		return []string{s[0], s[1]}
 	}
 	return nil
+}
+
+// icuDefaultLocale is the locale Node's ICU starts in, as icuLocale writes
+// it ("": none, en-US's clock); !ok: Go cannot tell. Windows' ICU reads the
+// user's locale instead (localfinish_locale_windows.go).
+var icuDefaultLocale = envICULocale
+
+func envICULocale() (string, bool) {
+	keys := []string{"LC_ALL", "LC_MESSAGES", "LANG"}
+	for i, k := range keys {
+		v, ok := os.LookupEnv(k)
+		if !ok {
+			continue
+		}
+		loc := icuLocale(v)
+		if loc == "" || loc == "C" || loc == "POSIX" {
+			for _, later := range keys[i+1:] {
+				if os.Getenv(later) != "" {
+					return "", false
+				}
+			}
+		}
+		return loc, true
+	}
+	return "", true
+}
+
+// icuLocale is a POSIX locale name without its encoding or modifier, in
+// the underscore form (en_SG.UTF-8, en-SG: en_SG).
+func icuLocale(v string) string {
+	if i := strings.IndexAny(v, ".@"); i >= 0 {
+		v = v[:i]
+	}
+	return strings.ReplaceAll(v, "-", "_")
+}
+
+// icuTimeSamples is what the bundled Node (ICU 78) writes for 04:05:06 and
+// 15:04:05 under each LANG, as measured; a locale not here is Node's.
+var icuTimeSamples = map[string][2]string{
+	"": {"4:05:06 AM", "3:04:05 PM"}, "C": {"4:05:06 AM", "3:04:05 PM"}, "POSIX": {"4:05:06 AM", "3:04:05 PM"},
+	"en": {"4:05:06 AM", "3:04:05 PM"}, "en_US_POSIX": {"4:05:06 AM", "3:04:05 PM"}, "en_US": {"4:05:06 AM", "3:04:05 PM"}, "en_PH": {"4:05:06 AM", "3:04:05 PM"},
+	"en_SG": {"4:05:06 am", "3:04:05 pm"}, "en_AU": {"4:05:06 am", "3:04:05 pm"}, "en_IN": {"4:05:06 am", "3:04:05 pm"},
+	"en_HK": {"4:05:06 am", "3:04:05 pm"}, "en_NZ": {"4:05:06 am", "3:04:05 pm"}, "en_MY": {"4:05:06 am", "3:04:05 pm"},
+	"hi_IN": {"4:05:06 am", "3:04:05 pm"},
+	"en_CA": {"4:05:06 a.m.", "3:04:05 p.m."}, "es_MX": {"4:05:06 a.m.", "3:04:05 p.m."},
+	"zh_TW": {"上午4:05:06", "下午3:04:05"}, "zh_Hant_TW": {"上午4:05:06", "下午3:04:05"}, "zh_Hant_HK": {"上午4:05:06", "下午3:04:05"},
+	"zh_Hans_SG": {"上午4:05:06", "下午3:04:05"}, "ko": {"오전 4:05:06", "오후 3:04:05"}, "ja": {"4:05:06", "15:04:05"}, "zh_HK": {"上午4:05:06", "下午3:04:05"}, "zh_SG": {"上午4:05:06", "下午3:04:05"},
+	"ko_KR": {"오전 4:05:06", "오후 3:04:05"},
+	"en_GB": {"04:05:06", "15:04:05"}, "en_IE": {"04:05:06", "15:04:05"}, "en_ZA": {"04:05:06", "15:04:05"},
+	"zh": {"04:05:06", "15:04:05"}, "zh_CN": {"04:05:06", "15:04:05"}, "zh_Hans_CN": {"04:05:06", "15:04:05"}, "zh_Hans": {"04:05:06", "15:04:05"},
+	"de": {"04:05:06", "15:04:05"}, "de_DE": {"04:05:06", "15:04:05"}, "fr_FR": {"04:05:06", "15:04:05"},
+	"it_IT": {"04:05:06", "15:04:05"}, "pt_BR": {"04:05:06", "15:04:05"}, "pt_PT": {"04:05:06", "15:04:05"},
+	"ru_RU": {"04:05:06", "15:04:05"}, "nl_NL": {"04:05:06", "15:04:05"}, "sv_SE": {"04:05:06", "15:04:05"},
+	"pl_PL": {"04:05:06", "15:04:05"}, "tr_TR": {"04:05:06", "15:04:05"}, "vi_VN": {"04:05:06", "15:04:05"},
+	"th_TH": {"04:05:06", "15:04:05"},
+	"ja_JP": {"4:05:06", "15:04:05"}, "es_ES": {"4:05:06", "15:04:05"}, "he_IL": {"4:05:06", "15:04:05"},
+	"id_ID": {"04.05.06", "15.04.05"},
 }
 
 // localEndState is /turn/end-state's answer for a Node-less turn: Node's

@@ -44,9 +44,22 @@ func TestLocalClock(t *testing.T) {
 		{[]string{"4:05:06 AM", "3:04:05 PM"}, true, "7:08:09 AM", "7:08:09 PM"},
 		{[]string{"04:05:06", "15:04:05"}, true, "07:08:09", "19:08:09"},
 		{[]string{"4:05:06", "15:04:05"}, true, "7:08:09", "19:08:09"},
+		// Every pair turns' icuTimeSamples writes.
+		{[]string{"4:05:06 am", "3:04:05 pm"}, true, "7:08:09 am", "7:08:09 pm"},
+		{[]string{"4:05:06 a.m.", "3:04:05 p.m."}, true, "7:08:09 a.m.", "7:08:09 p.m."},
+		{[]string{"上午4:05:06", "下午3:04:05"}, true, "上午7:08:09", "下午7:08:09"},
+		{[]string{"오전 4:05:06", "오후 3:04:05"}, true, "오전 7:08:09", "오후 7:08:09"},
+		{[]string{"04.05.06", "15.04.05"}, true, "07.08.09", "19.08.09"},
 		{[]string{"04:05:06 ص", "3:04:05 م"}, false, "", ""},
+		{[]string{"04:05:06 AM", "03:04:05 PM"}, false, "", ""},
+		{[]string{"4:05:06", "3:04:05"}, false, "", ""},
+		{[]string{"4.05.06", "15:04:05"}, false, "", ""},
 		{[]string{"4:05:06 AM"}, false, "", ""},
 		{nil, false, "", ""},
+	}
+	if f, ok := localClock([]string{"4:05:06 am", "3:04:05 pm"}); !ok ||
+		f(time.Date(2026, 3, 4, 0, 1, 2, 0, time.UTC)) != "12:01:02 am" || f(time.Date(2026, 3, 4, 12, 1, 2, 0, time.UTC)) != "12:01:02 pm" {
+		t.Error("noon and midnight are 12")
 	}
 	for _, c := range cases {
 		f, ok := localClock(c.samples)
