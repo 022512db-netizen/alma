@@ -85,6 +85,14 @@ func (s *Service) Grants() (screen, ax bool) {
 // Displays is the shim's nativeDisplays: the native app's last valid list
 // of {id, label, bounds, workArea, scaleFactor, rotation, internal,
 // primary}, nil before it has sent one.
+// Locked: the screen is locked, as the native app's lock-screen and
+// unlock-screen events say (the shim's getSystemIdleState(0) "locked").
+func (s *Service) Locked() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.locked
+}
+
 func (s *Service) Displays() []any {
 	s.mu.Lock()
 	defer s.mu.Unlock()

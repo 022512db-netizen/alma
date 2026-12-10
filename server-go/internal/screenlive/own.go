@@ -44,6 +44,21 @@ type OwnScreen struct {
 	HonorsCursor bool
 }
 
+type askingKey struct{}
+
+// AskingFrom is what OpenOwn calls when the computer asks at the desk
+// before it shares the screen (the portal's dialog): the phone is told to
+// approve it there. A no-op outside a session.
+func AskingFrom(ctx context.Context) func() {
+	if f, ok := ctx.Value(askingKey{}).(func()); ok {
+		return f
+	}
+	return func() {}
+}
+
+// askingMessage is what the phone shows while the portal asks.
+const askingMessage = "Approve screen sharing on the computer itself, with Allow Remote Interaction on: it asks only once"
+
 // pickDisplay: the one asked for, else the primary, else the first.
 func pickDisplay(list []ScreenDisplay, requested *int64) *ScreenDisplay {
 	if requested != nil {
@@ -106,7 +121,18 @@ func (s *Session) openOwnLocked() {
 		var own *OwnScreen
 		problem := "Can't open this computer's screen"
 		if open != nil {
-			own, problem = open(s.ctx)
+			ctx := context.WithValue(s.ctx, askingKey{}, func() {
+				s.mu.Lock()
+				defer s.mu.Unlock()
+				if s.closed {
+					return
+				}
+				s.sendStatusLocked(func(o *jsonx.Object) {
+					o.Set("bound", false)
+					o.Set("error", askingMessage)
+				})
+			})
+			own, problem = open(ctx)
 		}
 		if own == nil {
 			s.mu.Lock()

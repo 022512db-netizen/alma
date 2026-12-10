@@ -25153,5 +25153,15 @@ Node's until later.
   on the shown monitor), {type:"workspaces"} sent when they change (polled
   every 1.5s once the display is shown), {type:"workspace",id} switched in
   turn with the input, then told at once; a failed switch is an error.
-Next: wire Linux into the server (Deps.OwnGrabs/OpenOwn on linux, the
-native host's shots through capturehost, loginctl relock).
+- G202m: a Linux computer's /ws/screen is Go's (screenLiveOnGo linux;
+  ALMA_GO_SCREEN_LIVE=0 leaves it to Node). server/g202m_linuxscreen.go is
+  openLinuxScreen's callers: the session adopted once per server, the
+  native app's session and displays (NativePower; else 1920x1080), the
+  capture host waited for 100ms at a time, the wlroots pointer, the portal
+  (userData/screen-portal-token, logs/screen-sharing.log, the asking status
+  through screenlive.AskingFrom), the X display, the hosted shots through
+  capturehost's /screen/shot with xdotool input, loginctl's LockedHint
+  (cached 1s, the native lock-screen event as fallback) and lock-session
+  as the relock. nativepower.Locked is the shim's idle state "locked".
+Next: DisplaySource on linux (the native app's capture,
+ALMA_NO_LINUX_NATIVE_CAPTURE), then the /ws/iab fallback.

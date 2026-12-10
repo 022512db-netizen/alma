@@ -50,11 +50,11 @@ func (s *Server) startScreenLive(r *router.Registry) {
 	s.Iab.OnClosePhones(s.ScreenLive.ClosePhones)
 }
 
-// screenLiveOnGo: a Mac's screen (G201f) and a Windows computer's
-// (G201g3) are Go's unless ALMA_GO_SCREEN_LIVE=0 leaves them to Node;
-// Linux's is Node's.
+// screenLiveOnGo: a Mac's screen (G201f), a Windows computer's (G201g3)
+// and a Linux one's (G202m) are Go's unless ALMA_GO_SCREEN_LIVE=0 leaves
+// them to Node.
 func screenLiveOnGo(goos, env string) bool {
-	return (goos == "darwin" || goos == "windows") && env != "0"
+	return (goos == "darwin" || goos == "windows" || goos == "linux") && env != "0"
 }
 
 func (s *Server) screenLiveDeps(iab *iabhost.Hub) screenlive.Deps {
@@ -112,6 +112,9 @@ func (s *Server) screenLiveDeps(iab *iabhost.Hub) screenlive.Deps {
 	s.screenLiveMore(&d)
 	if runtime.GOOS == "windows" && s.Capture != nil {
 		s.screenLiveOwn(&d, s.Capture)
+	}
+	if runtime.GOOS == "linux" && s.Capture != nil {
+		s.screenLiveLinux(&d, s.Capture, hostLinuxReach())
 	}
 	return d
 }
