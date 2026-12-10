@@ -557,8 +557,20 @@ func (a *App) hdcPromptConfirm(ctx context.Context, ps *hdcPaneSt, gen int, seen
 }
 
 // hdcPromptPress is press: Enter on row, or the option's number when the
-// cursor can't be seen.
+// cursor can't be seen; the option's own keys when it has them (agy's
+// approval panel), a pause between their groups.
 func hdcPromptPress(ctx context.Context, sel *hdcSel, number string, row int, p *herdr.PendingPrompt) error {
+	if keys := p.OptionKeys(number); len(keys) > 0 {
+		for i, group := range keys {
+			if i > 0 && !hdcSleep(ctx, 700*time.Millisecond) {
+				return ctx.Err()
+			}
+			if err := sel.Backend.SendKeys(ctx, sel.Pane.ID, group...); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
 	if steps, ok := p.StepsTo(row); ok {
 		return sel.Backend.SendKeys(ctx, sel.Pane.ID, append(herdr.MoveKeys(steps), "enter")...)
 	}

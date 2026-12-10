@@ -332,6 +332,9 @@ func (a *App) hdcPrompt(ps *hdcPaneSt, message string, interrupt bool, done func
 		err := b.Prompt(ctx, pane, message)
 		cancel()
 		a.update(func() {
+			if herdr.AgentBlocked(err) {
+				err = a.hdcBlockedError(ps, err)
+			}
 			if pending != "" {
 				if err != nil {
 					store.Unsend(pending)
@@ -342,6 +345,18 @@ func (a *App) hdcPrompt(ps *hdcPaneSt, message string, interrupt bool, done func
 			done(err)
 		})
 	}()
+}
+
+// hdcBlockedError: the agent waits on the person, so herdr refused the
+// message. Its words ("t13 is blocked (permission)") say nothing to the
+// user: the line says who waits and where to answer, and the question
+// comes up over the composer even while the screen reads as finished
+// (X: @_Orion0o).
+func (a *App) hdcBlockedError(ps *hdcPaneSt, err error) error {
+	ps.refused = true
+	ae := &herdr.ChatAgentError{Code: "agent_blocked"}
+	ae.Msg = i18n.T("herdr.composer.blocked", "{{name}} is waiting for you to confirm an action. Answer it above first.", "name", ps.sel.Pane.AgentName())
+	return ae
 }
 
 // hdcCanSend: nothing still uploading, and something to send.

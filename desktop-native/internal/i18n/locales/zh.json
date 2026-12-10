@@ -6740,7 +6740,8 @@
             "tooBig": "{{name}} 超过 30 MB。",
             "empty": "{{name}} 是空文件。",
             "suggestionHint": "点击发送，右键可先编辑。",
-            "interruptHint": "{{keys}} 打断当前任务并发送"
+            "interruptHint": "{{keys}} 打断当前任务并发送",
+            "blocked": "{{name}} 在等你确认一个操作，先在上面回答它"
         },
         "annotate": {
             "action": "标注",

@@ -184,6 +184,10 @@ type hdcPaneSt struct {
 	// boxShows: an agy said blocked shows its input box, so nothing waits
 	// on the person (hdc_screenask.go).
 	boxShows bool
+	// refused: herdr refused a message as the agent waits on the person, so
+	// the question shows while it stays blocked, whatever the screen and the
+	// chat say (hdcBlockedError).
+	refused bool
 	// focusComposer: PromptBanner's onChat; the composer takes focus.
 	focusComposer bool
 	// newUntil, newShown: a pane Alma just made (n3b_screen.go) opens on

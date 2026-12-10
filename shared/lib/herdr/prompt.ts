@@ -280,6 +280,28 @@ export function underInputBox(lines: string[], h: number): boolean {
     return false;
 }
 
+/** The keys row of agy's approval panel for a subagent's call. */
+const AGY_APPROVAL_KEYS = /^ctrl\+k approve\b.*\balt\+j manage\b/;
+
+/**
+ * The keys row of agy's approval panel when one stands right over its input box, -1 otherwise: a
+ * subagent's call waits in a "┃" bar ("┃ self needs approval for Bash … ┃ ctrl+k approve · alt+j
+ * manage") with the input box still up under it, so the box says nothing of a question then (X:
+ * @_Orion0o). As desktop-native's herdr.agyApprovalRow.
+ */
+export function agyApprovalRow(lines: string[]): number {
+    for (let i = lines.length - 1; i >= 0 && i >= lines.length - 40; i--) {
+        if (!lines[i].trimStart().startsWith('┃') || !AGY_APPROVAL_KEYS.test(lines[i].replace(FRAME, ''))) continue;
+        for (let j = i + 1; j < lines.length; j++) {
+            const t = lines[j].replace(FRAME, '');
+            if (!t) continue;
+            return isRule(t) ? i : -1;
+        }
+        return -1;
+    }
+    return -1;
+}
+
 /** agy's footer when it gives no keys: "? for shortcuts", or "Press up to edit queued messages" while a message waits. */
 const AGY_FOOTER = /^(\? for shortcuts|Press up to edit queued messages)\b/;
 
@@ -291,6 +313,7 @@ const AGY_FOOTER = /^(\? for shortcuts|Press up to edit queued messages)\b/;
  */
 export function inputBoxShows(screen: string): boolean {
     const lines = blankHcNotes(screen.split(/\r?\n/));
+    if (agyApprovalRow(lines) >= 0) return false;
     let h = hintRow(lines);
     if (h < 0) {
         for (let i = lines.length - 1; i >= 0; i--) {

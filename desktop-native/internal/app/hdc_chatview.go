@@ -309,6 +309,10 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 	switch {
 	case restart != nil && restart.Phase != hdcRestartDone:
 		bar = "restart"
+	// herdr refused a message: the agent waits on the person, whatever
+	// the screen or the chat say (hdcBlockedError, X: @_Orion0o).
+	case pane.AgentStatus == "blocked" && ps.refused:
+		bar = "prompt"
 	// The chat, from the agent's session file, has the last word: at work on
 	// its next step with no call waiting, it asks nothing, whatever the
 	// screen or an Alma reading it says (herdr.ChatBusy, X: @Orz_C).

@@ -470,9 +470,15 @@ data class PendingPrompt(
         /** What the choice means, from the agent's transcript (an
          *  AskUserQuestion option's `description`). */
         val detail: String? = null,
+        /** What answers it in place of its number: groups of keys, a pause
+         *  between them (agy's approval panel, [agyApprovalOptions]). */
+        val keys: List<List<String>>? = null,
     ) {
         val id: String get() = number
     }
+
+    /** The keys an option takes in place of its number or a move to its row. */
+    fun keys(number: String): List<List<String>>? = options.firstOrNull { it.number == number }?.keys
 
     /** The prompt in the agent's own words. The screen is drawn for a
      *  terminal, and a panel beside the choices (a question's preview, a
@@ -660,6 +666,7 @@ data class PendingPrompt(
             // reach the top of the screen (a long command), so the whole
             // screen is kept.
             var whole = blankHcNotes(screen.split("\n"))
+            agyApproval(whole)?.let { return it }
             val off = maxOf(0, whole.size - 40)
             var raw = whole.subList(off, whole.size)
             // A panel beside the prompt (Claude Code's diff view) shares its rows:
@@ -806,6 +813,8 @@ data class PendingPrompt(
          *  herdr.InputBoxShows. */
         fun inputBoxShows(screen: String): Boolean {
             val lines = blankHcNotes(screen.split("\n"))
+            // agy's approval panel stands over its input box ([agyApproval]).
+            if (agyApprovalRow(lines) >= 0) return false
             var h = hintRow(lines)
             if (h < 0) {
                 val last = lines.indexOfLast { trimFrame(it).isNotEmpty() }
@@ -996,6 +1005,7 @@ data class PendingPrompt(
          *  herdr.ScreenDialog. */
         fun screenDialog(screen: String): Boolean {
             val lines = blankHcNotes(screen.split("\n"))
+            if (agyApprovalRow(lines) >= 0) return true
             val h = hintRow(lines)
             // Keys above the input box are the transcript's: a dialog takes its place.
             return h >= 0 && !underInputBox(lines, h) && !inputBoxBelow(lines, h)
@@ -1007,6 +1017,74 @@ data class PendingPrompt(
         fun screenAsks(plain: String): Boolean = screenDialog(plain) && parse(plain) != null
 
         private fun isRule(t: String) = codePointLen(t) >= 3 && allIn(t, "─━═")
+
+        /** agy (Antigravity) asks for a subagent's call in a panel of its
+         *  own, a "┃" bar over its input box, the box still up under it:
+         *
+         *      ┃ self needs approval for Bash
+         *      ┃ ──────────────────────────────
+         *      ┃ ● Bash(touch s5.txt)
+         *      ┃ ctrl+k approve · alt+j manage
+         *      ──────────────────────────────────
+         *      >
+         *
+         *  No numbers, no cursor: ctrl+k approves, and a No goes through the
+         *  subagent's page (alt+j), whose own question is "1. Yes, approve /
+         *  2. No, deny". The input box under it read as no question up, so
+         *  the chat showed the turn finished, and the next message met
+         *  herdr-core's "is blocked (permission)" (X: @_Orion0o). Port of
+         *  desktop-native's herdr.agyApproval.
+         *
+         *  The answers, each the keys it takes, a pause between the groups:
+         *  the subagent's page has to open before its question takes a number. */
+        val agyApprovalOptions: List<Option> = listOf(
+            Option("1", "Yes, approve", selected = false, keys = listOf(listOf("ctrl+k"))),
+            Option("2", "No, deny", selected = false, keys = listOf(listOf("alt+j"), listOf("2"), listOf("esc"))),
+        )
+        private val agyApprovalKeys = Regex("""^ctrl\+k approve\b.*\balt\+j manage\b""")
+        private val agyApprovalCall = Regex("""^[●•]\s*([\w.:-]+)\((.*)\)$""", RegexOption.DOT_MATCHES_ALL)
+
+        private fun agyBar(line: String) = line.trimStart(' ').startsWith("┃")
+
+        /** The keys row of agy's approval panel when one stands right over
+         *  the input box, -1 otherwise. */
+        fun agyApprovalRow(lines: List<String>): Int {
+            var i = lines.size - 1
+            while (i >= 0 && i >= lines.size - 40) {
+                if (agyBar(lines[i]) && agyApprovalKeys.containsMatchIn(trimFrame(lines[i]))) {
+                    for (j in i + 1 until lines.size) {
+                        val t = trimFrame(lines[j])
+                        if (t.isEmpty()) continue
+                        return if (isRule(t)) i else -1
+                    }
+                    return -1
+                }
+                i--
+            }
+            return -1
+        }
+
+        /** The question in agy's approval panel, null without one. */
+        fun agyApproval(lines: List<String>): PendingPrompt? {
+            val k = agyApprovalRow(lines)
+            if (k < 0) return null
+            var top = k
+            while (top > 0 && agyBar(lines[top - 1])) top--
+            var question: String? = null
+            val body = mutableListOf<String>()
+            for (i in top until k) {
+                val t = trimFrame(lines[i])
+                if (isRule(t)) continue
+                if (question != null) body.add(t) else if (t.isNotEmpty()) question = t
+            }
+            while (body.firstOrNull() == "") body.removeAt(0)
+            while (body.lastOrNull() == "") body.removeAt(body.size - 1)
+            val context = if (body.isEmpty()) null else {
+                val m = agyApprovalCall.find(body.joinToString("\n"))
+                if (m != null) Context(m.groupValues[1], command = m.groupValues[2]) else Context("", detail = body.toList())
+            }
+            return PendingPrompt(question ?: "Approve this action?", agyApprovalOptions, context = context)
+        }
 
         private val hcOpen = Regex("""<hc(\s[^>]*)?>""")
 

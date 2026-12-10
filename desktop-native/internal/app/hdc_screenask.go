@@ -18,6 +18,9 @@ func (a *App) hdcScreenAskEffect(sel *hdcSel, ps *hdcPaneSt) {
 	pane := sel.Pane
 	dep := pane.ID + "|" + pane.Agent + "|" + pane.AgentStatus
 	b, id := sel.Backend, pane.ID
+	if pane.AgentStatus != "blocked" {
+		ps.refused = false
+	}
 	if pane.Agent == "agy" && pane.AgentStatus == "blocked" {
 		// Blocked while its input box is up: an Alma on another computer
 		// from before the agy fix judged it (herdr.InputBoxShows).

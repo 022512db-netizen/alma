@@ -6690,7 +6690,8 @@
             "tooBig": "{{name}} は 30 MB を超えています。",
             "empty": "{{name}} は空のファイルです。",
             "suggestionHint": "クリックで送信、右クリックで編集してから送信。",
-            "interruptHint": "{{keys}} でエージェントを止めて送信"
+            "interruptHint": "{{keys}} でエージェントを止めて送信",
+            "blocked": "{{name}} が操作の確認を待っています。先に上で答えてください。"
         },
         "annotate": {
             "action": "注釈",

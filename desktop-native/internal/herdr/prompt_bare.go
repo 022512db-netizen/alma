@@ -42,6 +42,9 @@ var (
 // 2026-11-25).
 func ScreenDialog(screen string) bool {
 	lines := blankHcNotes(strings.Split(PromptStripAnsi(screen), "\n"))
+	if agyApprovalRow(lines) >= 0 {
+		return true
+	}
 	h := hintRow(lines)
 	// Keys above the input box are the transcript's: a dialog takes its place.
 	return h >= 0 && !underInputBox(lines, h) && !InputBoxBelow(lines, h)
@@ -57,6 +60,10 @@ func ScreenDialog(screen string) bool {
 // queued messages" while a message waits for the turn to end (agy 1.5.25).
 func InputBoxShows(screen string) bool {
 	lines := blankHcNotes(strings.Split(PromptStripAnsi(screen), "\n"))
+	// agy's approval panel stands over its input box (agyApproval).
+	if agyApprovalRow(lines) >= 0 {
+		return false
+	}
 	h := hintRow(lines)
 	if h < 0 {
 		h = agyFooterRow(lines)

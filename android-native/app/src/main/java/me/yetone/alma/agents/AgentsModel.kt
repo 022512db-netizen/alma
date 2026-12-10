@@ -29,7 +29,17 @@ import me.yetone.alma.relay.SocketMessage
 import me.yetone.alma.support.JsonValue
 import kotlin.coroutines.coroutineContext
 
-class AgentError(override val message: String, val code: String? = null) : Exception(message)
+class AgentError(override val message: String, val code: String? = null) : Exception(message) {
+    /** The message was refused because the agent waits on the person
+     *  (`agent_blocked`; herdr-core's own "t13 is blocked (permission)").
+     *  Those words are herdr-core's, never the user's to read (X: @_Orion0o). */
+    val agentBlocked: Boolean
+        get() = code == "agent_blocked" || code == "blocked" || hcBlocked.matches(message)
+
+    private companion object {
+        val hcBlocked = Regex("""\S+ is blocked \([\w-]+\)""")
+    }
+}
 
 /** Outcome of [AgentsModel.newAgentTabAndPrompt] once `tab.create` returned a pane. */
 data class CreatedTab(val paneID: String, val promptError: String? = null)

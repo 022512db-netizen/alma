@@ -905,6 +905,10 @@ private struct AgentChatView: View {
     /// agy blocked when its answer ends in a numbered list, and nothing waits
     /// (X: @Orz_C). desktop-native's hdcPaneSt.boxShows.
     @State private var boxShows = false
+    /// herdr refused a message as the agent waits on the person: the card
+    /// shows while it stays blocked, whatever the screen and the chat say
+    /// (X: @_Orion0o). desktop-native's hdcPaneSt.refused.
+    @State private var refused = false
     /// Where the header ends, on screen: a prompt card grows up to it.
     @State private var headerBottom: CGFloat?
     @State private var viewport: CGFloat = 0
@@ -1406,7 +1410,8 @@ private struct AgentChatView: View {
                                   focusRequest: composerFocus, restoredPrompt: restoredPrompt, quote: $quote, fileReference: $fileQuote,
                                   rewindable: rewindable, rewound: rewound, onRewind: { rewinding = RewindRequest(messageID: nil) }, onChipLane: { chipLane = $0 },
                                   command: goalCommand,
-                                  onGoalLoop: GoalCommand.supports(pane.agent) && agents.ongoingSupported ? { goalSheet = GoalSheetRequest(draft: GoalDraft()) } : nil) { message in
+                                  onGoalLoop: GoalCommand.supports(pane.agent) && agents.ongoingSupported ? { goalSheet = GoalSheetRequest(draft: GoalDraft()) } : nil,
+                                  onBlocked: { refused = true }) { message in
                         if pane.commandShowsOnScreen(message) { showScreen() }
                         suggestion = nil
                         sentCount += 1
@@ -1761,12 +1766,14 @@ private struct AgentChatView: View {
     /// reading it says (HerdrChatItem.busy, X: @Orz_C). A message sent from
     /// here and not in the transcript yet is the newest word too.
     private var asking: Bool {
-        (pane.agentStatus == .blocked && !boxShows || asksPerson || screenAsks) && !HerdrChatItem.busy(model.items + model.sending)
+        pane.agentStatus == .blocked && refused
+            || (pane.agentStatus == .blocked && !boxShows || asksPerson || screenAsks) && !HerdrChatItem.busy(model.items + model.sending)
     }
 
     /// Reads the screen for a question the agent doesn't report itself
     /// blocked on, as the desktop's hdcScreenAskEffect.
     private func watchScreenAsk() async {
+        if pane.agentStatus != .blocked { refused = false }
         if pane.agent == "agy", pane.agentStatus == .blocked {
             // Blocked while its input box is up: an Alma on the computer
             // from before the agy fix judged it (PendingPrompt.inputBoxShows).
@@ -3420,8 +3427,17 @@ private struct AgentPromptBanner: View {
             ?? i
     }
 
-    /// Enter on `row`, or the option's number when the cursor can't be seen.
+    /// Enter on `row`, or the option's number when the cursor can't be seen;
+    /// the option's own keys when it has them (agy's approval panel), a
+    /// pause between their groups.
     private func press(_ number: String, row: Int, in prompt: PendingPrompt) async throws {
+        if let keys = prompt.keys(of: number), !keys.isEmpty {
+            for (i, group) in keys.enumerated() {
+                if i > 0 { try await Task.sleep(for: .milliseconds(700)) }
+                try await agents.sendKeys(pane, group)
+            }
+            return
+        }
         if let steps = prompt.steps(to: row) {
             try await agents.sendKeys(pane, Self.move(steps) + ["enter"])
         } else {
@@ -3711,6 +3727,8 @@ private struct AgentComposer: View {
     var command: ComposerCommand? = nil
     /// Opens the goal and loop editor; nil for an agent without them.
     var onGoalLoop: (() -> Void)? = nil
+    /// The message was refused: the agent waits on a question.
+    var onBlocked: () -> Void = {}
     var onSent: (String) -> Void = { _ in }
 
     /// Carries an image annotated in the viewer to this field.
@@ -4507,6 +4525,11 @@ private struct AgentComposer: View {
             let outcome: HerdrSendOutcome
             do {
                 outcome = .of(try await agents.prompt(pane, message))
+            } catch let e as AgentError where e.agentBlocked {
+                // herdr's "t13 is blocked (permission)": who waits, and where
+                // to answer; the question comes up over the field.
+                onBlocked()
+                outcome = .notSent(String(localized: "\(pane.agentName) is waiting for you to confirm an action. Answer it above first."))
             } catch {
                 outcome = .of(error)
             }

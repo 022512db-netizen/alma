@@ -28,6 +28,9 @@ type PromptOption struct {
 	// Detail: what the choice means, from the agent's transcript (an
 	// AskUserQuestion option's description; AlignPrompt).
 	Detail string `json:"detail,omitempty"`
+	// Keys: what answers it in place of its number, groups of keys with a
+	// pause between them (agy's approval panel; AgyApprovalOptions).
+	Keys [][]string `json:"keys,omitempty"`
 }
 
 // PromptContext is what the question is about.
@@ -230,6 +233,9 @@ func ParsePrompt(screen string) *PendingPrompt {
 	// The choices are among the last 40 rows; what they are about may reach
 	// the top of the screen (a long command), so the whole screen is kept.
 	whole := blankHcNotes(strings.Split(screen, "\n"))
+	if p := agyApproval(whole); p != nil {
+		return p
+	}
 	off := max(0, len(whole)-40)
 	raw := whole[off:]
 	d, ok := DividerColumn(raw)

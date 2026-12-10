@@ -181,6 +181,18 @@ func TestAgentStatusAlert(t *testing.T) {
 	if got := js(alertOf(&statusRig{pane: agy, screen: box, agy: AgyTurnState{Pending: true}}, "blocked")); got != `{"paneId":"p1","title":"api · Fix the bug","body":"Needs your input · alma"}` {
 		t.Errorf("agy pending: %s", got)
 	}
+	// X: @_Orion0o: a subagent's call waits in agy's approval panel over
+	// the input box, which is no finished turn.
+	raw, err = os.ReadFile(filepath.Join("..", "..", "..", "desktop-native", "internal", "herdr", "testdata", "agy-screens", "subagent-approval.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if InputBoxShows(string(raw)) {
+		t.Error("subagent-approval.txt read as agy at its input box")
+	}
+	if got := js(alertOf(&statusRig{pane: agy, screen: string(raw)}, "blocked")); got != `{"paneId":"p1","title":"api · Fix the bug","body":"Needs your input · alma"}` {
+		t.Errorf("agy approval panel: %s", got)
+	}
 	r := &statusRig{}
 	o := r.options()
 	o.TurnTitle = func(string) string { return "Fix login" }

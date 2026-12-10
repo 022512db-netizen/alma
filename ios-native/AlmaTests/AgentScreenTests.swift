@@ -1069,6 +1069,49 @@ final class AgyScreenTests: XCTestCase {
         XCTAssertFalse(q.submitsByEnter)
     }
 
+    /// X: @_Orion0o, 2026-12-10: a subagent's call waits in agy's "┃"
+    /// approval panel over its input box; the box read as no question up,
+    /// and a message met herdr-core's "t13 is blocked (permission)".
+    func testAgySubagentApprovalPanelIsAQuestion() throws {
+        let s = try fixture("subagent-approval.txt")
+        XCTAssertFalse(PendingPrompt.inputBoxShows(s))
+        XCTAssertTrue(PendingPrompt.screenDialog(s))
+        let p = try XCTUnwrap(PendingPrompt.parse(s))
+        XCTAssertEqual(p.question, "self needs approval for Bash")
+        XCTAssertEqual(p.options.map(\.label), ["Yes, approve", "No, deny"])
+        XCTAssertNil(p.cursor)
+        XCTAssertEqual(p.context?.title, "Bash")
+        XCTAssertEqual(p.context?.command, "touch s5.txt")
+        XCTAssertEqual(p.keys(of: "1"), [["ctrl+k"]])
+        XCTAssertEqual(p.keys(of: "2"), [["alt+j"], ["2"], ["esc"]])
+
+        // Without the subagents' list under the box, the same.
+        let bare = s.replacingOccurrences(of: "  ● Agent(self: S5 Shell Runner)  Blocked · Bash · 6s\n", with: "")
+        XCTAssertFalse(PendingPrompt.inputBoxShows(bare))
+        XCTAssertEqual(PendingPrompt.parse(bare)?.question, "self needs approval for Bash")
+
+        // The panel's words in a reply, not over the input box, ask nothing.
+        let quoted = "┃ ctrl+k approve · alt+j manage\nthat is what it said.\n────────────────────\n> \n────────────────────\n? for shortcuts\n"
+        XCTAssertNil(PendingPrompt.parse(quoted))
+        XCTAssertTrue(PendingPrompt.inputBoxShows(quoted))
+    }
+
+    func testAgyFilePermissionStillReads() throws {
+        let s = try fixture("file-permission.txt")
+        let p = try XCTUnwrap(PendingPrompt.parse(s))
+        XCTAssertEqual(p.question, "Allow creation of this file?")
+        XCTAssertEqual(p.options.count, 3)
+        XCTAssertEqual(p.cursor, 0)
+        XCTAssertNil(p.keys(of: "1"))
+        XCTAssertFalse(PendingPrompt.inputBoxShows(s))
+    }
+
+    func testHcBlockedRefusalIsKnown() {
+        XCTAssertTrue(AgentError(message: "t13 is blocked (permission)").agentBlocked)
+        XCTAssertTrue(AgentError(message: "whatever", code: "agent_blocked").agentBlocked)
+        XCTAssertFalse(AgentError(message: "pane not found").agentBlocked)
+    }
+
     func testListAboveInputBoxIsTranscript() {
         let rule = String(repeating: "─", count: 40)
         // A message sent as a list sits under a rule with a ">" before it, like a cursor.

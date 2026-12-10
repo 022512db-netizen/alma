@@ -9,6 +9,8 @@ package herdr
 import (
 	"regexp"
 	"strings"
+
+	"github.com/yetone/alma/server-go/internal/jsonx"
 )
 
 var (
@@ -66,6 +68,9 @@ var agyFooter = regexp.MustCompile(`^(\? for shortcuts|Press up to edit queued m
 // input box's place.
 func InputBoxShows(screen string) bool {
 	lines := BlankHcNotes(crlf.Split(screen, -1))
+	if AgyApprovalRow(lines) >= 0 {
+		return false
+	}
 	h := hintRow(lines)
 	if h < 0 {
 		for i := len(lines) - 1; i >= 0; i-- {
@@ -80,4 +85,32 @@ func InputBoxShows(screen string) bool {
 		}
 	}
 	return h >= 0 && underInputBox(lines, h)
+}
+
+// agyApprovalKeys is the keys row of agy's approval panel for a subagent's
+// call.
+var agyApprovalKeys = regexp.MustCompile(`^ctrl\+k approve\b.*\balt\+j manage\b`)
+
+// AgyApprovalRow is prompt.ts agyApprovalRow: the keys row of agy's
+// approval panel when one stands right over its input box, -1 otherwise. A
+// subagent's call waits in a "┃" bar with the input box still up under it,
+// so the box says nothing of a question then (X: @_Orion0o).
+func AgyApprovalRow(lines []string) int {
+	for i := len(lines) - 1; i >= 0 && i >= len(lines)-40; i-- {
+		if !strings.HasPrefix(strings.TrimLeftFunc(lines[i], jsonx.IsJSSpace), "┃") || !agyApprovalKeys.MatchString(strings.TrimFunc(lines[i], isFrame)) {
+			continue
+		}
+		for j := i + 1; j < len(lines); j++ {
+			t := strings.TrimFunc(lines[j], isFrame)
+			if t == "" {
+				continue
+			}
+			if isRule(t) {
+				return i
+			}
+			return -1
+		}
+		return -1
+	}
+	return -1
 }

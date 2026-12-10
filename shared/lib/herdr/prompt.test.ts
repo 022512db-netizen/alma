@@ -34,6 +34,15 @@ describe('a numbered list the agent wrote is no question', () => {
         for (const name of ['approval.txt', 'question.txt']) expect(inputBoxShows(agy(name)), name).toBe(false);
     });
 
+    // X: @_Orion0o, 2026-12-10: a subagent's call waits in agy's approval panel over the input box; the box
+    // under it read as agy finished, and the push said so.
+    it('reads no input box under agy\'s approval panel for a subagent', () => {
+        expect(inputBoxShows(agy('subagent-approval.txt'))).toBe(false);
+        expect(inputBoxShows(agy('file-permission.txt'))).toBe(false);
+        const quoted = ['┃ ctrl+k approve · alt+j manage', 'that is what it said.', '─'.repeat(20), '> ', '─'.repeat(20), '? for shortcuts'].join('\n');
+        expect(inputBoxShows(quoted)).toBe(true);
+    });
+
     it('reads a list above an input box as the transcript, a cursor on it or not', () => {
         // A message sent as a list sits under a rule with a ">" before it, like a cursor.
         const screen = ['> 1. fix the build', '  2. ship it', '', '● Done.', '', '─'.repeat(40), '> ', '─'.repeat(40), '? for shortcuts'].join('\n');

@@ -1,8 +1,11 @@
 package herdr
 
 import (
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -98,5 +101,72 @@ func TestParsePromptAgyMultipleChoice(t *testing.T) {
 	q := ParsePrompt(agyScreen(t, "question.txt"))
 	if q == nil || q.SpaceToggles || q.ToggleKey() != "enter" || q.SubmitsByEnter() {
 		t.Errorf("single choice: %+v", q)
+	}
+}
+
+// X: @_Orion0o, 2026-12-10: a subagent's call waits on agy's approval panel
+// over the input box. The box under it read as no question up, so the chat
+// showed the turn finished, and a message sent met herdr-core's "is blocked
+// (permission)".
+func TestParsePromptAgySubagentApproval(t *testing.T) {
+	s := agyScreen(t, "subagent-approval.txt")
+	if InputBoxShows(s) {
+		t.Error("input box taken for no question up")
+	}
+	if !ScreenDialog(s) {
+		t.Error("approval panel not read as a dialog")
+	}
+	p := ParsePrompt(s)
+	if p == nil || derefStr(p.Question) != "self needs approval for Bash" || len(p.Options) != 2 || p.Cursor != -1 {
+		t.Fatalf("approval: %+v", p)
+	}
+	if p.Context == nil || p.Context.Title != "Bash" || derefStr(p.Context.Command) != "touch s5.txt" {
+		t.Errorf("context: %+v", p.Context)
+	}
+	yes, no := p.OptionKeys("1"), p.OptionKeys("2")
+	if len(yes) != 1 || yes[0][0] != "ctrl+k" || len(no) != 3 || no[0][0] != "alt+j" || no[1][0] != "2" || no[2][0] != "esc" {
+		t.Errorf("keys: yes %v, no %v", yes, no)
+	}
+	// Without the subagents' list under the input box, too.
+	bare := strings.Replace(s, "  ● Agent(self: S5 Shell Runner)  Blocked · Bash · 6s\n", "", 1)
+	if InputBoxShows(bare) || ParsePrompt(bare) == nil {
+		t.Error("panel over a bare input box not read")
+	}
+	// The panel's words in a reply, not over the input box, ask nothing.
+	quoted := "┃ ctrl+k approve · alt+j manage\nthat is what it said.\n────────────────────\n> \n────────────────────\n? for shortcuts\n"
+	if p := ParsePrompt(quoted); p != nil {
+		t.Errorf("quoted panel read as a prompt: %+v", p)
+	}
+	if !InputBoxShows(quoted) {
+		t.Error("quoted panel hid the input box")
+	}
+}
+
+func TestParsePromptAgyFilePermission(t *testing.T) {
+	s := agyScreen(t, "file-permission.txt")
+	p := ParsePrompt(s)
+	if p == nil || derefStr(p.Question) != "Allow creation of this file?" || len(p.Options) != 3 || p.Cursor != 0 || p.Options[2].Label != "No, deny creation" || p.Options[0].Keys != nil {
+		t.Fatalf("file permission: %+v", p)
+	}
+	if InputBoxShows(s) {
+		t.Error("input box seen in the dialog's place")
+	}
+}
+
+func TestAgentBlocked(t *testing.T) {
+	for _, err := range []error{
+		&ChatAgentError{Msg: "t13 is blocked (permission)", Code: "agent_blocked"},
+		&ChatAgentError{Msg: "The agent is waiting on a choice: answer the question on screen first.", Code: "agent_blocked"},
+		&ChatAgentError{Msg: "t13 is blocked (permission)"},
+		fmt.Errorf("send: %w", &ChatAgentError{Msg: "w1:t2 is blocked (auth)", Code: "blocked"}),
+	} {
+		if !AgentBlocked(err) {
+			t.Errorf("%v: not read as blocked", err)
+		}
+	}
+	for _, err := range []error{nil, errors.New("t13 is blocked (permission)"), &ChatAgentError{Msg: "The computer answered with HTTP 500."}} {
+		if AgentBlocked(err) {
+			t.Errorf("%v: read as blocked", err)
+		}
 	}
 }

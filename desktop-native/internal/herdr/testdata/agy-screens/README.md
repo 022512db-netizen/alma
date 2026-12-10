@@ -15,3 +15,10 @@ left out, and rules wider than 80 columns are cut to 80.
   multiple choice ("Question 1/2", `[ ]` boxes, "space Toggle · enter
   Submit"). Enter on a box there answers the question with nothing ticked
   (Discord: BigXiaXia, 2026-12-10).
+- `subagent-approval`: agy 1.5.27, a subagent's Bash call waiting in the
+  "┃ self needs approval for Bash … ctrl+k approve · alt+j manage" panel over
+  the input box, the subagents' list under it (X: @_Orion0o, 2026-12-10:
+  herdr-core refused messages with "is blocked (permission)" while the chat
+  showed the turn finished).
+- `file-permission`: agy 1.5.27's "Allow creation of this file?" for a file
+  outside the workspace, three numbered choices, the input box gone.

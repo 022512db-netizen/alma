@@ -813,7 +813,12 @@ private fun AgentChatView(
      *  agy blocked when its answer ends in a numbered list, and nothing
      *  waits (X: @Orz_C). As the desktop's hdcPaneSt.boxShows. */
     var boxShows by remember(pane.id) { mutableStateOf(false) }
+    /** herdr refused a message as the agent waits on the person: the
+     *  banner shows while it stays blocked, whatever the screen and the chat
+     *  say (X: @_Orion0o). As the desktop's hdcPaneSt.refused. */
+    var refused by remember(pane.id) { mutableStateOf(false) }
     LaunchedEffect(pane.id, pane.agent, pane.agentStatus) {
+        if (pane.agentStatus != AgentStatus.Blocked) refused = false
         if (pane.agent == "agy" && pane.agentStatus == AgentStatus.Blocked) {
             // Blocked while its input box is up: an Alma on the computer
             // from before the agy fix judged it (PendingPrompt.inputBoxShows).
@@ -946,7 +951,8 @@ private fun AgentChatView(
     // A message sent from here and not in the transcript yet is the newest
     // word too.
     val chatBusy = HerdrChatItem.busy(model.items + model.sending)
-    val showsBanner = !showsRestart && (pane.agentStatus == AgentStatus.Blocked && !boxShows || asksPerson || screenAsks) && !chatBusy && answered == null
+    val showsBanner = !showsRestart && answered == null &&
+        (pane.agentStatus == AgentStatus.Blocked && refused || (pane.agentStatus == AgentStatus.Blocked && !boxShows || asksPerson || screenAsks) && !chatBusy)
     val showsTray = !showsRestart && !showsBanner &&
         (showsWorking || subagents.isNotEmpty() || pane.agentStatus == AgentStatus.Blocked && chatBusy)
     val showsStop = showsTray && showsWorking
@@ -1208,6 +1214,7 @@ private fun AgentChatView(
                     onRewind = if (canRewind) ({ openRewind(null) }) else null,
                     endArrow = endArrow,
                     onGoalLoop = if (GoalLoopCommands.agent(pane.agent) != null) onGoalLoopEdit else null,
+                    onBlocked = { refused = true },
                 ) { message ->
                     if (pane.commandShowsOnScreen(message)) showScreen()
                     suggestion = null
@@ -2228,8 +2235,18 @@ internal fun AgentPromptBanner(
         parsed = next
     }
 
-    /** Enter on `row`, or the option's number when the cursor can't be seen. */
+    /** Enter on `row`, or the option's number when the cursor can't be seen;
+     *  the option's own keys when it has them (agy's approval panel), a
+     *  pause between their groups. */
     suspend fun press(number: String, row: Int, p: PendingPrompt) {
+        val keys = p.keys(number)
+        if (!keys.isNullOrEmpty()) {
+            keys.forEachIndexed { i, group ->
+                if (i > 0) delay(700)
+                agents.sendKeys(pane, group)
+            }
+            return
+        }
         val steps = p.steps(row)
         if (steps != null) agents.sendKeys(pane, move(steps) + "enter") else agents.sendText(pane, number)
     }
@@ -2730,6 +2747,8 @@ private fun AgentComposer(
     endArrow: AgentEndArrow? = null,
     /** "Goal or loop…" in the "+" menu; null where the agent has neither. */
     onGoalLoop: (() -> Unit)? = null,
+    /** The message was refused: the agent waits on a question. */
+    onBlocked: () -> Unit = {},
     onSent: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -2983,6 +3002,16 @@ private fun AgentComposer(
                     HerdrSendOutcome.of(agents.prompt(pane, message))
                 } catch (e: CancellationException) {
                     throw e
+                } catch (e: AgentError) {
+                    if (e.agentBlocked) {
+                        // herdr's "t13 is blocked (permission)": who waits,
+                        // and where to answer; the question comes up over
+                        // the field.
+                        onBlocked()
+                        HerdrSendOutcome.NotSent("${pane.agentName} is waiting for you to confirm an action. Answer it above first.")
+                    } else {
+                        HerdrSendOutcome.of(e)
+                    }
                 } catch (e: Throwable) {
                     HerdrSendOutcome.of(e)
                 }

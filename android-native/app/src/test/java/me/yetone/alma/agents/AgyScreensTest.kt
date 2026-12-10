@@ -89,4 +89,60 @@ class AgyScreensTest {
         assertEquals(2, PendingPrompt.parse(listOf("Pick one:", "1. Build", "2. Test").joinToString("\n"))?.options?.size)
         assertEquals(2, PendingPrompt.parse(listOf("Pick one:", "1. Build", "2. Test", "", "Note.", "Enter to select · Esc to cancel").joinToString("\n"))?.options?.size)
     }
+    /** X: @_Orion0o, 2026-12-10: a subagent's call waits in agy's "┃"
+     *  approval panel over its input box; the box read as no question up,
+     *  and a message met herdr-core's "t13 is blocked (permission)". */
+    @Test
+    fun agySubagentApprovalPanelIsAQuestion() {
+        val s = fixture("subagent-approval.txt")
+        assertFalse(PendingPrompt.inputBoxShows(s))
+        assertTrue(PendingPrompt.screenDialog(s))
+        val p = PendingPrompt.parse(s)
+        assertNotNull(p)
+        assertEquals("self needs approval for Bash", p!!.question)
+        assertEquals(listOf("Yes, approve", "No, deny"), p.options.map { it.label })
+        assertNull(p.cursor)
+        assertEquals("Bash", p.context?.title)
+        assertEquals("touch s5.txt", p.context?.command)
+        assertEquals(listOf(listOf("ctrl+k")), p.keys("1"))
+        assertEquals(listOf(listOf("alt+j"), listOf("2"), listOf("esc")), p.keys("2"))
+
+        // Without the subagents' list under the box, the same.
+        val bare = s.replace("  ● Agent(self: S5 Shell Runner)  Blocked · Bash · 6s\n", "")
+        assertFalse(PendingPrompt.inputBoxShows(bare))
+        assertEquals("self needs approval for Bash", PendingPrompt.parse(bare)?.question)
+
+        // A panel quoted in the transcript, the box not right under it, asks nothing.
+        val quoted = listOf(
+            " ┃ self needs approval for Bash",
+            " ┃ ctrl+k approve · alt+j manage",
+            "",
+            "● It asked me to approve.",
+            "─".repeat(40),
+            ">",
+            "─".repeat(40),
+            "? for shortcuts",
+        ).joinToString("\n")
+        assertNull(PendingPrompt.parse(quoted))
+        assertTrue(PendingPrompt.inputBoxShows(quoted))
+    }
+
+    @Test
+    fun agyFilePermissionStillReads() {
+        val s = fixture("file-permission.txt")
+        val p = PendingPrompt.parse(s)
+        assertNotNull(p)
+        assertEquals("Allow creation of this file?", p!!.question)
+        assertEquals(3, p.options.size)
+        assertEquals(0, p.cursor)
+        assertNull(p.keys("1"))
+        assertFalse(PendingPrompt.inputBoxShows(s))
+    }
+
+    @Test
+    fun hcBlockedRefusalIsKnown() {
+        assertTrue(AgentError("t13 is blocked (permission)").agentBlocked)
+        assertTrue(AgentError("whatever", code = "agent_blocked").agentBlocked)
+        assertFalse(AgentError("pane not found").agentBlocked)
+    }
 }

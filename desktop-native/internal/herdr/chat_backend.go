@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -117,8 +118,9 @@ func (b *ChatBackend) Post(ctx context.Context, path string, body any) (ChatResp
 	return b.Request(ctx, "POST", path, body, "")
 }
 
-// ChatAgentError is the TS ChatAgentError: a message for the user.
-type ChatAgentError struct{ Msg string }
+// ChatAgentError is the TS ChatAgentError: a message for the user, and the
+// server's code for it when it gave one.
+type ChatAgentError struct{ Msg, Code string }
 
 func (e *ChatAgentError) Error() string { return e.Msg }
 
@@ -138,10 +140,11 @@ func (b *ChatBackend) RPC(ctx context.Context, method string, params map[string]
 		if msg == "" {
 			msg = "herdr error"
 		}
-		return nil, &ChatAgentError{msg}
+		code, _ := e["code"].(string)
+		return nil, &ChatAgentError{Msg: msg, Code: code}
 	}
 	if !r.OK {
-		return nil, &ChatAgentError{fmt.Sprintf("The computer answered with HTTP %d.", r.Status)}
+		return nil, &ChatAgentError{Msg: fmt.Sprintf("The computer answered with HTTP %d.", r.Status)}
 	}
 	return chatJmap(r.JSON)["result"], nil
 }
@@ -208,12 +211,12 @@ func (b *ChatBackend) Upload(ctx context.Context, data []byte, mimeType, name st
 		return p, nil
 	}
 	if r.Status == 415 && name != "" {
-		return "", &ChatAgentError{"Update Alma on that computer to send files."}
+		return "", &ChatAgentError{Msg: "Update Alma on that computer to send files."}
 	}
 	if s, ok := chatJmap(r.JSON)["error"].(string); ok {
-		return "", &ChatAgentError{s}
+		return "", &ChatAgentError{Msg: s}
 	}
-	return "", &ChatAgentError{fmt.Sprintf("Upload failed (HTTP %d).", r.Status)}
+	return "", &ChatAgentError{Msg: fmt.Sprintf("Upload failed (HTTP %d).", r.Status)}
 }
 
 // RestartAgent is the request half of AgentsStore.restartAgent: one
@@ -311,4 +314,19 @@ func (b *ChatBackend) SubagentTail(ctx context.Context, paneID, toolID string, l
 	out.Finished = a["finished"] == true
 	out.Done = out.Finished
 	return out
+}
+
+// reHcBlocked is herdr-core's own refusal, "t13 is blocked (permission)",
+// from an Alma that passes it on without a code.
+var reHcBlocked = regexp.MustCompile(`^\S+ is blocked \([\w-]+\)$`)
+
+// AgentBlocked: the message was refused because the agent waits on the
+// person (agent_blocked; herdr-core's "is blocked (permission)"). Its words
+// are herdr-core's, never the user's to read (X: @_Orion0o).
+func AgentBlocked(err error) bool {
+	var ae *ChatAgentError
+	if !errors.As(err, &ae) {
+		return false
+	}
+	return ae.Code == "agent_blocked" || ae.Code == "blocked" || reHcBlocked.MatchString(ae.Msg)
 }

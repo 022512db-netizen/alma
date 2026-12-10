@@ -462,6 +462,9 @@ struct PendingPrompt: Equatable, Sendable {
         /// What the choice means, from the agent's transcript (an
         /// AskUserQuestion option's `description`).
         var detail: String? = nil
+        /// What answers it in place of its number: groups of keys, a pause
+        /// between them (agy's approval panel, `agyApprovalOptions`).
+        var keys: [[String]]? = nil
         var id: String { number }
     }
 
@@ -677,6 +680,7 @@ struct PendingPrompt: Equatable, Sendable {
         // reach the top of the screen (a long command), so the whole screen
         // is kept.
         var whole = blankHcNotes(screen.components(separatedBy: "\n"))
+        if let approval = agyApproval(whole) { return approval }
         let off = max(0, whole.count - 40)
         var raw = Array(whole[off...])
         // A panel beside the prompt (Claude Code's diff view) shares its rows:
@@ -810,6 +814,8 @@ struct PendingPrompt: Equatable, Sendable {
     /// (X: @Orz_C). desktop-native's herdr.InputBoxShows.
     static func inputBoxShows(_ screen: String) -> Bool {
         let lines = blankHcNotes(screen.components(separatedBy: "\n"))
+        // agy's approval panel stands over its input box (`agyApproval`).
+        if agyApprovalRow(lines) != nil { return false }
         var h = hintRow(lines)
         if h == nil, let last = lines.lastIndex(where: { !$0.trimmingCharacters(in: frame).isEmpty }),
            lines[last].trimmingCharacters(in: frame).prefixMatch(of: /(\? for shortcuts|Press up to edit queued messages)\b/) != nil {
@@ -861,6 +867,7 @@ struct PendingPrompt: Equatable, Sendable {
     /// its input box all through a turn. desktop-native's herdr.ScreenDialog.
     static func screenDialog(_ screen: String) -> Bool {
         let lines = blankHcNotes(screen.components(separatedBy: "\n"))
+        if agyApprovalRow(lines) != nil { return true }
         guard let h = hintRow(lines) else { return false }
         // Keys above the input box are the transcript's: a dialog takes its place.
         return !underInputBox(lines, h) && !inputBoxBelow(lines, h)
@@ -3049,4 +3056,78 @@ private struct KeepPlaceAboveHistory: ViewModifier {
     nonisolated static func kept(old: (height: CGFloat, y: CGFloat), newHeight: CGFloat) -> CGFloat {
         newHeight - (old.height - old.y)
     }
+}
+
+/// agy (Antigravity) asks for a subagent's call in a panel of its own, a "┃"
+/// bar over its input box, the box still up under it:
+///
+///     ┃ self needs approval for Bash
+///     ┃ ──────────────────────────────
+///     ┃ ● Bash(touch s5.txt)
+///     ┃ ctrl+k approve · alt+j manage
+///     ──────────────────────────────────
+///     >
+///
+/// No numbers, no cursor: ctrl+k approves, and a No goes through the
+/// subagent's page (alt+j), whose own question is "1. Yes, approve /
+/// 2. No, deny". The input box under it read as no question up, so the chat
+/// showed the turn finished, and the next message met herdr-core's "is
+/// blocked (permission)" (X: @_Orion0o). desktop-native's herdr.agyApproval.
+extension PendingPrompt {
+    /// The answers, each the keys it takes, a pause between the groups: the
+    /// subagent's page has to open before its question takes a number.
+    static let agyApprovalOptions: [Option] = [
+        Option(number: "1", label: "Yes, approve", selected: false, keys: [["ctrl+k"]]),
+        Option(number: "2", label: "No, deny", selected: false, keys: [["alt+j"], ["2"], ["esc"]]),
+    ]
+
+    private static func agyBar(_ line: String) -> Bool { line.drop { $0 == " " }.hasPrefix("┃") }
+
+    /// The keys row of agy's approval panel when one stands right over the
+    /// input box.
+    static func agyApprovalRow(_ lines: [String]) -> Int? {
+        for i in lines.indices.reversed().prefix(40) {
+            let t = lines[i].trimmingCharacters(in: frame)
+            guard agyBar(lines[i]), t.prefixMatch(of: /ctrl\+k approve\b.*\balt\+j manage\b/) != nil else { continue }
+            for j in (i + 1)..<lines.count {
+                let u = lines[j].trimmingCharacters(in: frame)
+                if u.isEmpty { continue }
+                return isRule(u) ? i : nil
+            }
+            return nil
+        }
+        return nil
+    }
+
+    /// The question in agy's approval panel.
+    static func agyApproval(_ lines: [String]) -> PendingPrompt? {
+        guard let k = agyApprovalRow(lines) else { return nil }
+        var top = k
+        while top > 0 && agyBar(lines[top - 1]) { top -= 1 }
+        var question: String?
+        var body: [String] = []
+        for i in top..<k {
+            let t = lines[i].trimmingCharacters(in: frame)
+            if isRule(t) { continue }
+            if question != nil {
+                body.append(t)
+            } else if !t.isEmpty {
+                question = t
+            }
+        }
+        while body.first == "" { body.removeFirst() }
+        while body.last == "" { body.removeLast() }
+        var p = PendingPrompt(question: question ?? "Approve this action?", options: agyApprovalOptions)
+        if !body.isEmpty {
+            if let m = body.joined(separator: "\n").wholeMatch(of: /[●•]\s*([\w.:-]+)\((.*)\)/.dotMatchesNewlines()) {
+                p.context = Context(title: String(m.output.1), command: String(m.output.2))
+            } else {
+                p.context = Context(title: "", detail: body)
+            }
+        }
+        return p
+    }
+
+    /// The keys an option takes in place of its number or a move to its row.
+    func keys(of number: String) -> [[String]]? { options.first { $0.number == number }?.keys }
 }

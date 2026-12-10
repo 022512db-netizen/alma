@@ -38,6 +38,12 @@ struct AgentError: LocalizedError {
         self.code = code
     }
     var errorDescription: String? { message }
+    /// The message was refused because the agent waits on the person
+    /// (`agent_blocked`; herdr-core's own "t13 is blocked (permission)").
+    /// Those words are herdr-core's, never the user's to read (X: @_Orion0o).
+    var agentBlocked: Bool {
+        code == "agent_blocked" || code == "blocked" || message.wholeMatch(of: /\S+ is blocked \([\w-]+\)/) != nil
+    }
 }
 
 @MainActor
