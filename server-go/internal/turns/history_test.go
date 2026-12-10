@@ -6,6 +6,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/yetone/alma/server-go/ai"
+	"github.com/yetone/alma/server-go/ai/jsjson"
 )
 
 func historyJSON(t *testing.T, req *TurnHistoryRequest) string {
@@ -96,5 +99,28 @@ func TestHistoryChildEnv(t *testing.T) {
 	t.Setenv("ALMA_NODE_TURN_HISTORY", "1")
 	if env := HistoryChildEnv(nil, "http://x"); len(env) != 0 {
 		t.Fatalf("kill switch env %v", env)
+	}
+}
+
+func TestProviderToolName(t *testing.T) {
+	for in, want := range map[string]string{
+		"git status && git diff --stat": "git_status_git_diff_--stat",
+		"读取文件":                          "tool",
+		"Read /x/y.ts":                  "Read_x_y_ts",
+		"mcp__srv__tool-1":              "mcp__srv__tool-1",
+	} {
+		if got := providerToolName(in); got != want {
+			t.Errorf("providerToolName(%q) = %q, want %q", in, got, want)
+		}
+	}
+	if got := providerToolName(strings.Repeat("a", 80)); len(got) != 64 {
+		t.Errorf("len = %d", len(got))
+	}
+	msgs := sanitizeModelMessages([]ai.ModelMessage{
+		{Role: "assistant", Parts: []ai.ModelPart{{Type: "tool-call", ToolCallID: "c1", ToolName: "git status && ls", Input: jsjson.NewObject()}}},
+		{Role: "tool", Parts: []ai.ModelPart{{Type: "tool-result", ToolCallID: "c1", ToolName: "git status && ls"}}},
+	})
+	if msgs[0].Parts[0].ToolName != "git_status_ls" || msgs[1].Parts[0].ToolName != "git_status_ls" {
+		t.Errorf("got %q / %q", msgs[0].Parts[0].ToolName, msgs[1].Parts[0].ToolName)
 	}
 }

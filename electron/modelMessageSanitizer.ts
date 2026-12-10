@@ -124,7 +124,17 @@ export function sanitizeModelMessages(messages: ModelMessage[]): { messages: Mod
     // blank text) is rejected by strict providers on every later turn; see
     // assistant-content.ts.
     const withoutHollow = dropHollowAssistantModelMessages(withInputs.messages);
-    return { messages: withoutHollow, stats: { dropped } };
+
+    // An ACP agent names a call by its title ("git status && git diff"),
+    // which is what the stored part carries. Switched to an
+    // OpenAI-compatible model, that history goes out as
+    // function.name = "git status && …" and every request after is HTTP 400
+    // (Discord: JohnWangggg). Providers only take [a-zA-Z0-9_-]{1,64}.
+    const withNames = sanitizeToolCallNames(withoutHollow);
+    if (withNames.renamed > 0) {
+        console.warn(`[modelMessageSanitizer] renamed ${withNames.renamed} tool call(s) whose name a provider would reject`);
+    }
+    return { messages: withNames.messages, stats: { dropped } };
 }
 
 /** Convenience wrapper for call sites that only want the messages. */
@@ -182,4 +192,38 @@ function fillMissingToolCallInputs(messages: ModelMessage[]): { messages: ModelM
         return touched ? ({ ...message, content } as ModelMessage) : message;
     });
     return { messages: filled > 0 ? out : messages, filled };
+}
+
+const VALID_TOOL_NAME = /^[a-zA-Z0-9_-]{1,64}$/;
+
+/** A tool name every provider accepts: invalid runs become "_", at most 64 characters. */
+export function providerToolName(name: string): string {
+    if (VALID_TOOL_NAME.test(name)) return name;
+    const cleaned = name
+        .replace(/[^a-zA-Z0-9_-]+/g, '_')
+        .replace(/^_+|_+$/g, '')
+        .slice(0, 64)
+        .replace(/_+$/, '');
+    return cleaned || 'tool';
+}
+
+/** Give tool calls and their results a name providers accept. */
+function sanitizeToolCallNames(messages: ModelMessage[]): { messages: ModelMessage[]; renamed: number } {
+    let renamed = 0;
+    let changed = false;
+    const out = messages.map(message => {
+        if ((message.role !== 'assistant' && message.role !== 'tool') || !Array.isArray(message.content)) return message;
+        let touched = false;
+        const content = (message.content as unknown[]).map(part => {
+            const p = part as { type?: unknown; toolName?: unknown };
+            if ((p.type !== 'tool-call' && p.type !== 'tool-result') || typeof p.toolName !== 'string') return part;
+            const name = providerToolName(p.toolName);
+            if (name === p.toolName) return part;
+            touched = changed = true;
+            if (p.type === 'tool-call') renamed++;
+            return { ...(part as object), toolName: name };
+        });
+        return touched ? ({ ...message, content } as ModelMessage) : message;
+    });
+    return { messages: changed ? out : messages, renamed };
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ModelMessage } from 'ai';
-import { isCleanBase64, sanitizeModelMessages } from './modelMessageSanitizer';
+import { isCleanBase64, providerToolName, sanitizeModelMessages } from './modelMessageSanitizer';
 
 const CLEAN = `iVBORw0KGgo${'A'.repeat(400)}==`;
 // What a redaction pass left behind in the wedged thread: a marker written into
@@ -160,5 +160,34 @@ describe('sanitizeModelMessages — tool call input that is not an object', () =
         for (const bad of ['ls -la', '{"command":"l', '[1,2]', '"ls"', [1, 2], 3, true]) {
             expect(inputOf(sanitizeModelMessages(call(bad)).messages)).toEqual({});
         }
+    });
+});
+
+describe('sanitizeModelMessages — tool names a provider rejects (Discord: JohnWangggg)', () => {
+    it('renames an ACP title used as the tool name, on the call and its result', () => {
+        const name = 'git status && git diff --stat';
+        const messages = [
+            { role: 'user', content: 'hi' },
+            { role: 'assistant', content: [{ type: 'tool-call', toolCallId: 'c1', toolName: name, input: {} }] },
+            { role: 'tool', content: [{ type: 'tool-result', toolCallId: 'c1', toolName: name, output: { type: 'text', value: 'ok' } }] },
+        ] as ModelMessage[];
+        const out = sanitizeModelMessages(messages).messages;
+        expect((out[1].content as any)[0].toolName).toBe('git_status_git_diff_--stat');
+        expect((out[2].content as any)[0].toolName).toBe('git_status_git_diff_--stat');
+    });
+
+    it('leaves valid names and the array alone', () => {
+        const messages = [
+            { role: 'user', content: 'hi' },
+            { role: 'assistant', content: [{ type: 'tool-call', toolCallId: 'c1', toolName: 'Bash', input: {} }] },
+        ] as ModelMessage[];
+        expect(sanitizeModelMessages(messages).messages).toBe(messages);
+    });
+
+    it('caps at 64 characters and never returns an empty name', () => {
+        expect(providerToolName('读取文件')).toBe('tool');
+        expect(providerToolName('a'.repeat(80))).toHaveLength(64);
+        expect(providerToolName('Read /x/y.ts')).toBe('Read_x_y_ts');
+        expect(providerToolName('mcp__srv__tool-1')).toBe('mcp__srv__tool-1');
     });
 });

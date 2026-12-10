@@ -485,7 +485,55 @@ func sanitizeModelMessages(msgs []ai.ModelMessage) []ai.ModelMessage {
 			}
 		}
 	}
-	return dropHollowAssistantModelMessages(msgs)
+	msgs = dropHollowAssistantModelMessages(msgs)
+	// An ACP agent names a call by its title ("git status && git diff"),
+	// which the stored part carries; replayed to an OpenAI-compatible model
+	// it is function.name and every request after is HTTP 400 (Discord:
+	// JohnWangggg). Providers only take [a-zA-Z0-9_-]{1,64}.
+	renamed := 0
+	for mi := range msgs {
+		m := &msgs[mi]
+		if m.Role != "assistant" && m.Role != "tool" {
+			continue
+		}
+		for pi := range m.Parts {
+			p := &m.Parts[pi]
+			if p.Type != "tool-call" && p.Type != "tool-result" {
+				continue
+			}
+			if n := providerToolName(p.ToolName); n != p.ToolName {
+				p.ToolName = n
+				if p.Type == "tool-call" {
+					renamed++
+				}
+			}
+		}
+	}
+	if renamed > 0 {
+		log.Printf("[modelMessageSanitizer] renamed %d tool call(s) whose name a provider would reject", renamed)
+	}
+	return msgs
+}
+
+var (
+	validToolName   = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,64}$`)
+	invalidToolRune = regexp.MustCompile(`[^a-zA-Z0-9_-]+`)
+)
+
+// providerToolName is modelMessageSanitizer.ts's: a tool name every provider
+// accepts.
+func providerToolName(name string) string {
+	if validToolName.MatchString(name) {
+		return name
+	}
+	s := strings.Trim(invalidToolRune.ReplaceAllString(name, "_"), "_")
+	if len(s) > 64 {
+		s = s[:64]
+	}
+	if s = strings.TrimRight(s, "_"); s == "" {
+		return "tool"
+	}
+	return s
 }
 
 // historyFileURLs collects the file parts' URLs. Node only sends URLs that
