@@ -357,9 +357,12 @@ func (h *Hub) hostMessage(c *client, b *bridge, data []byte) {
 			if m.Val("t") == "ready" {
 				kind = "ready"
 				h.mu.Lock()
-				failed := h.rtcReadyLocked(c, m)
+				failed, back := h.rtcReadyLocked(c, m)
 				h.mu.Unlock()
 				failSessions(failed)
+				for _, f := range back {
+					safeCall(f)
+				}
 			} else if h.rtcFrame(c, m) {
 				return
 			}

@@ -24981,5 +24981,12 @@ Node's until later.
   time, handover, 8s warm release, gone/back with the native app);
   opChain for the promise chains.
 
-Next: G201d2 — RTC through iabhost, these pieces wired into the Session
-(fitFirst, bringWindow, chrome, privacy), lock/message hooks.
+- G201d2a: what screen-live needs of the native app's bridge (iabhost
+  rtc.go, vdisplay.go): create's source/maxWidth/fps/cursor/hevc444/audio,
+  Update(limits), the source and retarget frames, ready's virtualDisplay,
+  VirtualDisplay (25s) and MoveWindowOnto (1.5s → true) answered in order
+  per key (unasked answers stay Node's), OnVirtualDisplays gone/back,
+  WhenAvailable; the host going answers the waiters and says gone.
+
+Next: G201d2b — RTC in the screenlive Session over those (startRtc/stopRtc,
+the rtc messages), with fitFirst, bringWindow, chrome and privacy wired in.
