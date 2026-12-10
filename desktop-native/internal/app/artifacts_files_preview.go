@@ -69,21 +69,36 @@ func (a *App) artPreview(c *ui.Context, p *theme.Palette, s *artState) {
 					FontSize(11).LineHeight(1.4).TextColor(fg)
 			})
 		}
+		modeKey := "code"
 		switch {
 		case st.editing:
-			a.artEditor(c, p, s)
+			modeKey = "edit"
 		case v.content.Content == "":
-			artCentered(c.Key("art-pv-none"), func() {
-				ui.Icon(c, artFIFileCode).Size(39, 39).TextColor(p.MutedForeground.Alpha(0.5)).Margin(0, 0, 6.5, 0)
-				ui.Text(c, i18n.T("artifactsUi.noContent", "No content")).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
-			})
+			modeKey = "empty"
 		case artIsMarkdown(v.path) && !st.mdCode && !a.c1ArtViewStreaming(v):
-			a.artMarkdownView(c, p, s)
+			modeKey = "md"
 		case artIsDelimited(v.path) && !st.mdCode && !a.c1ArtViewStreaming(v):
-			a.ux23CsvView(c, p, s) // ux23_csv.go
-		default:
-			a.artCodeView(c, p, s)
+			modeKey = "csv"
 		}
+		pane := ui.Column(c.Key("art-pv-mode")).Grow(1).FillWidth().MinHeight(0)
+		mcContentSwap(c, pane, v.path+"|"+modeKey)
+		pane.Children(func() {
+			switch modeKey {
+			case "edit":
+				a.artEditor(c, p, s)
+			case "empty":
+				artCentered(c.Key("art-pv-none"), func() {
+					ui.Icon(c, artFIFileCode).Size(39, 39).TextColor(p.MutedForeground.Alpha(0.5)).Margin(0, 0, 6.5, 0)
+					ui.Text(c, i18n.T("artifactsUi.noContent", "No content")).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
+				})
+			case "md":
+				a.artMarkdownView(c, p, s)
+			case "csv":
+				a.ux23CsvView(c, p, s) // ux23_csv.go
+			default:
+				a.artCodeView(c, p, s)
+			}
+		})
 	case a.apHasPreview(v.kind):
 		a.apFilePreview(c, p, s) // ap_preview.go
 	case v.kind != artKindText && v.kind != artKindImage:
@@ -215,18 +230,25 @@ func (a *App) artPreviewHeader(c *ui.Context, p *theme.Palette, s *artState) {
 // artMdSegment is markdown's Preview | Code.
 func (a *App) artMdSegment(c *ui.Context, p *theme.Palette, s *artState) {
 	st := &s.files
-	ui.Row(c.Key("pv-seg")).Height(18.25).Shrink(0).Border(1, p.Border).Radius(radiusMd).Clip().AlignItems(ui.Stretch).Children(func() {
+	row := ui.Row(c.Key("pv-seg")).Height(18.25).Shrink(0).Border(1, p.Border).Radius(radiusMd).Clip().AlignItems(ui.Stretch)
+	pill := mcBeginPill(row, radiusMd-1, p.Muted, false)
+	row.Children(func() {
 		seg := func(key string, icon *ui.SVG, label string, on bool) bool {
 			b := ui.ButtonBase(c.Key(key)).Padding(0, 6.5).Gap(3.25).AlignItems(ui.Center).Label(label)
+			under := pill.item(b, on)
 			fg := p.MutedForeground
 			switch {
 			case on:
-				b.Background(p.Muted)
+				if !under {
+					b.Background(p.Muted)
+				}
 				fg = p.Foreground
 			case b.Hovered():
 				b.Background(rowHover(p))
+				fg = p.Foreground
 			}
-			b.Children(func() {
+			fg = fadeColor(b, fgKey{}, fg, hoverDuration)
+			b.Transition(colorFade(hoverDuration)).Children(func() {
 				ui.Icon(c, icon).Size(9.75, 9.75).TextColor(fg)
 				ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).TextColor(fg).NoWrap()
 			})
@@ -239,6 +261,7 @@ func (a *App) artMdSegment(c *ui.Context, p *theme.Palette, s *artState) {
 			st.mdCode = true
 		}
 	})
+	pill.end(c, row)
 }
 
 // artSaveDraft writes the draft back.

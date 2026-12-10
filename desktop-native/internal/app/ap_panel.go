@@ -410,14 +410,38 @@ func (a *App) apHeader(c *ui.Context, p *theme.Palette, s *apState, art *apArtif
 				NoWrap().Ellipsis("…").MinWidth(0).Shrink(1)
 		})
 		ui.Row(c).Gap(3.25).AlignItems(ui.Center).Shrink(0).Children(func() {
-			ui.Row(c.Key("ap-mode")).AlignItems(ui.Center).Border(1, p.Border).Radius(radiusMd).Padding(1.625).Margin(0, 6.5, 0, 0).Children(func() {
-				if a.apIconBtn(c.Key("ap-m-prev"), p, apIEye, i18n.T("artifact.viewMode.preview", "Preview"), s.mode == "preview", ui.Color{}).Clicked() {
+			modeRow := ui.Row(c.Key("ap-mode")).AlignItems(ui.Center).Border(1, p.Border).Radius(radiusMd).Padding(1.625).Margin(0, 6.5, 0, 0)
+			modePill := mcBeginPill(modeRow, radiusMd-1, p.Secondary, false)
+			modeRow.Children(func() {
+				glide := glideOn()
+				prevOn := s.mode == "preview"
+				prevFg := ui.Color{}
+				if prevOn && glide {
+					prevFg = p.SecondaryFg
+				}
+				pb := a.apIconBtn(c.Key("ap-m-prev"), p, apIEye, i18n.T("artifact.viewMode.preview", "Preview"), prevOn && !glide, prevFg)
+				if prevOn && glide {
+					pb.Background(ui.Transparent)
+				}
+				modePill.item(pb, prevOn)
+				if pb.Clicked() {
 					s.mode = "preview"
 				}
-				if a.apIconBtn(c.Key("ap-m-code"), p, apICode2, i18n.T("artifact.viewMode.code", "Code"), s.mode == "code", ui.Color{}).Clicked() {
+				codeOn := s.mode == "code"
+				codeFg := ui.Color{}
+				if codeOn && glide {
+					codeFg = p.SecondaryFg
+				}
+				cb := a.apIconBtn(c.Key("ap-m-code"), p, apICode2, i18n.T("artifact.viewMode.code", "Code"), codeOn && !glide, codeFg)
+				if codeOn && glide {
+					cb.Background(ui.Transparent)
+				}
+				modePill.item(cb, codeOn)
+				if cb.Clicked() {
 					s.mode = "code"
 				}
 			})
+			modePill.end(c, modeRow)
 			copied := !s.copiedAt.IsZero() && c.Now().Sub(s.copiedAt) < apCopiedFor
 			if copied {
 				c.After(apCopiedFor - c.Now().Sub(s.copiedAt))
@@ -473,8 +497,9 @@ func (a *App) apIconBtn(c *ui.Context, p *theme.Palette, icon *ui.SVG, label str
 			fg = p.SecondaryFg
 		}
 	}
+	mgPress(b, .9, b.Pressed())
 	b.Background(fadeColor(b, "bg", bg, hoverDuration))
-	b.Children(func() { ui.Icon(c, icon).Size(11.375, 11.375).TextColor(fg) })
+	b.Children(func() { mcIconSwap(c, "ap-ic", icon, 11.375, fg, 0, 0, 0) })
 	apTip(c, p, b, label) // every frame, so its exit plays (mr_tips.go)
 	return b
 }
@@ -589,23 +614,29 @@ func (a *App) apContent(c *ui.Context, p *theme.Palette, s *apState, art *apArti
 	if s.mode == "preview" {
 		s.shown = true
 	}
-	if s.mode == "code" {
-		a.apCodeRenderer(c.Key("ap-code:"+art.id), p, s, art)
-		return
+	host := ui.Column(c.Key("ap-body")).Grow(1).FillWidth().MinHeight(0)
+	if s.mode == "code" || (art.typ != "html" && art.typ != "react") {
+		mcContentSwap(c, host, art.id+":"+s.mode)
 	}
-	ui.Column(c.Key("ap-prev:" + art.id)).Grow(1).FillWidth().MinHeight(0).Children(func() {
-		switch art.typ {
-		case "html", "react":
-			a.apWebRenderer(c, p, s, art)
-		case "mermaid":
-			a.apMermaidRenderer(c, p, s, art)
-		case "svg":
-			a.apSvgRenderer(c, p, s, art)
-		case "script":
-			a.apScriptRenderer(c, p, s, art)
-		default:
-			a.apCodeRenderer(c.Key("ap-code-prev:"+art.id), p, s, art)
+	host.Children(func() {
+		if s.mode == "code" {
+			a.apCodeRenderer(c.Key("ap-code:"+art.id), p, s, art)
+			return
 		}
+		ui.Column(c.Key("ap-prev:" + art.id)).Grow(1).FillWidth().MinHeight(0).Children(func() {
+			switch art.typ {
+			case "html", "react":
+				a.apWebRenderer(c, p, s, art)
+			case "mermaid":
+				a.apMermaidRenderer(c, p, s, art)
+			case "svg":
+				a.apSvgRenderer(c, p, s, art)
+			case "script":
+				a.apScriptRenderer(c, p, s, art)
+			default:
+				a.apCodeRenderer(c.Key("ap-code-prev:"+art.id), p, s, art)
+			}
+		})
 	})
 }
 

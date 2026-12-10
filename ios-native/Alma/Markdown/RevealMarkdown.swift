@@ -21,7 +21,7 @@ struct RevealMarkdown: View {
     /// display's rate, re-laying the whole reply, for as long as it streamed).
     @State private var idle = false
 
-    static let catchUp = 0.7
+    static let catchUp = 0.38
     static let minRate = 240.0
     static let tail = 24.0
     static let settle = 0.3

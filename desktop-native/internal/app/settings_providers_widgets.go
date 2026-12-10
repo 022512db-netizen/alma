@@ -281,7 +281,7 @@ func provIconBtn(c *ui.Context, p *theme.Palette, icon *ui.SVG, iconSize float32
 	fg := provBtnSurface(b, p, v, disabled)
 	return b.Children(func() {
 		if icon != nil {
-			ui.Icon(c, icon).Size(iconSize, iconSize).Shrink(0).TextColor(fg)
+			mcIconSwap(c, "prov-ic", icon, iconSize, fg, 0, 0, 0)
 		}
 	})
 }

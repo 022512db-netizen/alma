@@ -52,4 +52,21 @@ final class RevealMarkdownTests: XCTestCase {
         XCTAssertGreaterThan(start, 200, "the start of the line is drawn solid")
         XCTAssertLessThan(end, start / 2, "the newest characters are still faint")
     }
+
+    func testCopySweepAlphaCascadesHoldsAndSettles() {
+        let top = Motion.copySweepAlpha(elapsed: 0.10, index: 0, count: 6, reduce: false)
+        let bot = Motion.copySweepAlpha(elapsed: 0.10, index: 5, count: 6, reduce: false)
+        XCTAssertGreaterThan(top, 0.8)
+        XCTAssertEqual(bot, 0, accuracy: 0.0001)
+        let holdAt = Motion.sweepCascade + Motion.sweepHold / 2
+        for i in 0..<6 {
+            XCTAssertGreaterThan(Motion.copySweepAlpha(elapsed: holdAt, index: i, count: 6, reduce: false), 0.99)
+        }
+        XCTAssertEqual(Motion.copySweepAlpha(elapsed: Motion.sweepTotal, index: 5, count: 6, reduce: false), 0, accuracy: 0.0001)
+        let r0 = Motion.copySweepAlpha(elapsed: 0, index: 0, count: 6, reduce: true)
+        let r5 = Motion.copySweepAlpha(elapsed: 0, index: 5, count: 6, reduce: true)
+        XCTAssertEqual(r0, r5, accuracy: 0.0001)
+        XCTAssertGreaterThan(r0, 0)
+        XCTAssertEqual(Motion.copySweepAlpha(elapsed: Motion.sweepReduceTotal, index: 0, count: 6, reduce: true), 0, accuracy: 0.0001)
+    }
 }

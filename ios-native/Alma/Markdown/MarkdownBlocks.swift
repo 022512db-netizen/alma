@@ -592,7 +592,10 @@ extension MarkdownUI.Theme {
 struct CodeBlockView: View {
     let source: String
     var streaming = false
+    @Environment(\.colorScheme) private var scheme
     @State private var copied = false
+    @State private var copiedAt: Date?
+    @State private var copyTask: Task<Void, Never>?
 
     private var parsed: (lang: String, code: String) {
         var lines = source.split(separator: "\n", omittingEmptySubsequences: false)
@@ -614,34 +617,52 @@ struct CodeBlockView: View {
                 Button {
                     UIPasteboard.general.string = p.code
                     Haptics.impact(.light)
-                    copied = true
-                    Task { try? await Task.sleep(for: .seconds(1.2)); copied = false }
+                    copyTask?.cancel()
+                    copiedAt = .now
+                    withAnimation(Motion.pop) { copied = true }
+                    copyTask = Task {
+                        try? await Task.sleep(for: .seconds(1.5))
+                        guard !Task.isCancelled else { return }
+                        withAnimation(Motion.enter) { copied = false }
+                    }
                 } label: {
-                    Image(systemName: copied ? "checkmark" : "doc.on.doc")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 28, height: 24)
-                        .contentShape(Rectangle())
+                    HStack(spacing: 4) {
+                        if copied {
+                            Text("Copied")
+                                .font(.caption.weight(.medium))
+                                .transition(.opacity.combined(with: .scale(scale: 0.94)))
+                        }
+                        Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                            .font(.caption.weight(.semibold))
+                            .contentTransition(.symbolEffect(.replace))
+                            .frame(width: 18, height: 24)
+                    }
+                    .foregroundStyle(copied ? Motion.copiedTint(scheme) : Color.secondary)
+                    .padding(.horizontal, 5)
+                    .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PressableStyle(scale: 0.92, dim: 0.75))
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
             Theme.Surface.codeEdge.frame(height: 0.5)
-            if Self.wraps(p.code, language: p.lang) {
-                HighlightedCode(code: p.code, language: p.lang, streaming: streaming)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(12)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            } else {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    // Its full height: in a horizontal ScrollView the text was
-                    // proposed too little and lost its last line to "…".
+            Group {
+                if Self.wraps(p.code, language: p.lang) {
                     HighlightedCode(code: p.code, language: p.lang, streaming: streaming)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        // Its full height: in a horizontal ScrollView the text was
+                        // proposed too little and lost its last line to "…".
+                        HighlightedCode(code: p.code, language: p.lang, streaming: streaming)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(12)
+                    }
                 }
             }
+            .copySweep(triggeredAt: copiedAt)
         }
         .background(Theme.Surface.codeBlock)
         .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.code, style: .continuous))

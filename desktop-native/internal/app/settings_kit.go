@@ -167,13 +167,15 @@ func mgBtn(c *ui.Context, p *theme.Palette, o btnOpt) ui.Element {
 	b.Transition(colorFade(hoverDuration))
 	return b.Children(func() {
 		if o.Icon != nil {
-			ic := ui.Icon(c, o.Icon).Size(13, 13).TextColor(fg)
+			var spin time.Duration
 			if o.Spin {
-				ic.Rotate(spinDeg(ic, "spin", 900*time.Millisecond))
+				spin = 900 * time.Millisecond
 			}
+			mcIconSwap(c, "btn-ic", o.Icon, 13, fg, 0, 0, spin)
 		}
 		if !o.IconOnly {
-			ui.Text(c, o.Label).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(fg).MaxLines(1)
+			lbl := ui.Text(c.Key("btn-lbl"), o.Label).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(fg).MaxLines(1)
+			mcBlurSettle(c, lbl, o.Label, true)
 		}
 	})
 }
@@ -227,17 +229,32 @@ func mgSwitch(c *ui.Context, p *theme.Palette, b ui.Element, on bool, h, knobD f
 		}
 	}
 	b.Background(bg).Transition(colorFade(hoverDuration))
+	maxX := b.Bounds().W - 2*inset - knobD
+	if maxX <= 0 { // the first frame, before layout
+		maxX = knobD * 13 / 15
+	}
 	x := float32(0)
 	if on {
-		x = b.Bounds().W - 2*inset - knobD
-		if x <= 0 { // the first frame, before layout
-			x = knobD * 13 / 15
-		}
+		x = maxX
 	}
-	x = fadeValue(b, switchThumbKey{}, x, hoverDuration)
+	stretch := float32(0)
+	if c.Preferences().ReduceMotion {
+		x = b.Jump(switchThumbKey{}, x)
+	} else {
+		x = b.Spring(switchThumbKey{}, x, mcSpringSwitch)
+		if b.Pressed() {
+			stretch = 2.5
+		}
+		stretch = max(0, b.Spring(mcSwitchStretchKey{}, stretch, mcSpringSnappy))
+	}
+	frac := float32(0)
+	if maxX > 0 {
+		frac = min(max(x/maxX, 0), 1)
+	}
+	drawX := max(-0.5, min(x-stretch*frac, maxX-stretch+0.5))
 	b.Children(func() {
-		ui.Box(c).Size(knobD, knobD).Radius(knobD/2).Background(knob).
-			Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.25)).Translate(x, 0)
+		ui.Box(c).Size(knobD+stretch, knobD).Radius(knobD/2).Background(knob).
+			Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.25)).Translate(drawX, 0)
 	})
 	return b.Clicked()
 }
@@ -287,12 +304,10 @@ func sCheckbox(c *ui.Context, p *theme.Palette, label string, on, dim bool) bool
 				box.Background(p.Input.Alpha(0.3))
 			}
 		}
+		box.Transition(colorFade(hoverDuration))
+		mgPress(box, .9, row.Pressed() && !dim)
 		if !z6rCheckbox(c, box, on) { // z6: the retro checkbox (z6r_controls.go)
-			box.Children(func() {
-				if on {
-					ui.Icon(c, siCheck).Size(11.375, 11.375).TextColor(p.PrimaryForeground)
-				}
-			})
+			mcCheckMark(c, box, siCheck, 11.375, p.PrimaryForeground, on)
 		}
 		ui.Text(c, label).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground)
 	})
@@ -366,6 +381,7 @@ func (s *settingsWindow) sSelect(c *ui.Context, p *theme.Palette, id, value stri
 	if hot {
 		bg, fg = pillHover(p), p.Foreground
 	}
+	mgPress(trig, .98, trig.Pressed())
 	trig.Background(bg).Transition(colorFade(hoverDuration))
 	z6rSelect(trig) // z6: the retro white field (z6r_controls.go)
 	trig.Children(func() {
@@ -378,8 +394,10 @@ func (s *settingsWindow) sSelect(c *ui.Context, p *theme.Palette, id, value stri
 		if value == "" {
 			tc = p.MutedForeground
 		}
-		ui.Text(c, cur).FontSize(12).LineHeight(1.35).TextColor(tc).MaxLines(1).Ellipsis("…").Grow(1).TextAlign(ui.Start)
-		ui.Icon(c, siChevronDown).Size(12, 12).TextColor(fg).Opacity(0.7)
+		lbl := ui.Text(c.Key("val"), cur).FontSize(12).LineHeight(1.35).TextColor(tc).MaxLines(1).Ellipsis("…").Grow(1).TextAlign(ui.Start)
+		mcBlurSettle(c, lbl, cur, false)
+		ch := ui.Icon(c.Key("chev"), siChevronDown).Size(12, 12).TextColor(fg).Opacity(0.7)
+		mcChevron(c, ch, st.open)
 	})
 	if trig.Clicked() {
 		st.open = !st.open

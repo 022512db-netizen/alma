@@ -372,22 +372,35 @@ func (a *App) cmpAttChip(c *ui.Context, p *theme.Palette, key string, at *cmpAtt
 		chip.Transition(colorFade(hoverDuration))
 	}
 	chip.Children(func() {
-		if at.failed { // ux_attretry.go
-			a.attFailedThumb(c, p, at)
-		} else if at.uploading { // ux24_upload.go
-			ui.Box(c).Size(32.5, 32.5).Radius(cmpRadiusLg).Shrink(0).Background(p.Muted).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-				pjSpinner(c, 16.25, p.MutedForeground)
-			})
-		} else if at.thumb != nil {
-			ui.Box(c).Size(32.5, 32.5).Shrink(0).Children(func() {
-				ui.Image(c, at.thumb).Size(32.5, 32.5).Radius(cmpRadiusLg)
-				a.asChipBadge(c, p, at) // the Appshot's source-app icon (as_composer.go)
-			})
-		} else {
-			ui.Box(c).Size(32.5, 32.5).Radius(cmpRadiusLg).Shrink(0).Background(ui.Hex("#b38094")).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-				ui.Icon(c, cmpFileGlyph).Size(16.25, 16.25).TextColor(colorWhite)
-			})
+		thumbState := "file"
+		switch {
+		case at.failed:
+			thumbState = "failed"
+		case at.uploading:
+			thumbState = "uploading"
+		case at.thumb != nil:
+			thumbState = "image"
 		}
+		slot := ui.Box(c.Key("att-slot")).Size(32.5, 32.5).Shrink(0)
+		mcContentSwap(c, slot, thumbState)
+		slot.Children(func() {
+			if at.failed { // ux_attretry.go
+				a.attFailedThumb(c, p, at)
+			} else if at.uploading { // ux24_upload.go
+				ui.Box(c).Size(32.5, 32.5).Radius(cmpRadiusLg).Shrink(0).Background(p.Muted).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+					pjSpinner(c, 16.25, p.MutedForeground)
+				})
+			} else if at.thumb != nil {
+				ui.Box(c).Size(32.5, 32.5).Shrink(0).Children(func() {
+					ui.Image(c, at.thumb).Size(32.5, 32.5).Radius(cmpRadiusLg)
+					a.asChipBadge(c, p, at) // the Appshot's source-app icon (as_composer.go)
+				})
+			} else {
+				ui.Box(c).Size(32.5, 32.5).Radius(cmpRadiusLg).Shrink(0).Background(ui.Hex("#b38094")).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+					ui.Icon(c, cmpFileGlyph).Size(16.25, 16.25).TextColor(colorWhite)
+				})
+			}
+		})
 		ui.Column(c).Shrink(1).MinWidth(0).Children(func() {
 			ui.Text(c, at.name).FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(p.Foreground).MaxLines(1).Ellipsis("…")
 			if at.failed {

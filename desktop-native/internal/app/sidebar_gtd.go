@@ -288,9 +288,9 @@ func (a *App) sbGtdCard(c *ui.Context, p *theme.Palette, op float32) {
 			return
 		}
 		a.sbGtdBuild()
-		if a.selectMode {
+		a.msgCollapse(c, "sb-gtd-sel-hdr", a.selectMode, func() {
 			a.sbGtdSelectHeader(c, p)
-		}
+		})
 		if !a.selectMode && a.persCardShown() {
 			ui.Box(c).Shrink(0).Padding(6.5, 6.5, 0, 6.5).Children(func() { a.sbPersonalCard(c, p) }) // sidebar_personal.go
 		}
@@ -361,9 +361,17 @@ func (a *App) sbSelectedIDs() []string {
 func (a *App) sbGtdSelectHeader(c *ui.Context, p *theme.Palette) {
 	n := len(a.sbSelectedIDs())
 	all := n == len(a.sb.gtdFlat)
-	ui.Row(c.Key("sbGtdSelHdr")).Shrink(0).Padding(6.5, 9.75).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Background(p.Muted.Alpha(0.5)).AlignItems(ui.Center).Children(func() {
+	hdr := ui.Row(c.Key("sbGtdSelHdr")).Shrink(0).Padding(6.5, 9.75).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Background(p.Muted.Alpha(0.5)).AlignItems(ui.Center)
+	lastN := ui.Local(hdr, mcGtdLastCountKey{}, func() int { return n })
+	if a.selectMode {
+		*lastN = n
+	} else if *lastN > 0 {
+		n = *lastN
+	}
+	hdr.Children(func() {
 		ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, i18n.T("sidebar.gtd.selected", "{{count}} selected", "count", n)).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(p.Foreground).NoWrap()
+			selText := i18n.T("sidebar.gtd.selected", "{{count}} selected", "count", n)
+			mgRoll(c, "sel-cnt", selText, textXs, lhXs, p.Foreground)
 			label := i18n.T("sidebar.gtd.selectAll", "Select All")
 			if all {
 				label = i18n.T("sidebar.gtd.deselectAll", "Deselect All")
@@ -371,7 +379,8 @@ func (a *App) sbGtdSelectHeader(c *ui.Context, p *theme.Palette) {
 			b := ui.ButtonBase(c.Key("sbGtdAll")).Label(label)
 			hov := b.Hovered()
 			b.Children(func() {
-				t := ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).TextColor(p.Primary).NoWrap()
+				t := ui.Text(c.Key("lbl"), label).FontSize(textXs).LineHeight(lhXs).TextColor(p.Primary).NoWrap()
+				mcBlurSettle(c, t, label, false)
 				if hov {
 					t.Underline()
 				}
@@ -632,10 +641,15 @@ func (a *App) sbGtdRow(c *ui.Context, p *theme.Palette, it *sbGtdItem, t *api.Th
 				mark(b, ink)
 			}
 			switch {
-			case sel && on:
-				ui.Icon(c, luSquareCheckBig).Size(13, 13).TextColor(p.Primary).Shrink(0)
 			case sel:
-				mark(ui.Icon(c, sbISquare).Size(13, 13).TextColor(p.MutedForeground).Shrink(0), p.MutedForeground)
+				ic, col := sbISquare, p.MutedForeground
+				if on {
+					ic, col = luSquareCheckBig, p.Primary
+				}
+				box := mcIconSwap(c, "gtd-pick", ic, 13, col, 0, 0, 0)
+				if !on {
+					mark(box, p.MutedForeground)
+				}
 			case t.IsFavorited:
 				ink := sbAmber.Alpha(0.5)
 				mark(ui.Icon(c, sbIStarFill).Size(13, 13).TextColor(ink).Shrink(0), ink) // the Button's [&_svg]:size-4

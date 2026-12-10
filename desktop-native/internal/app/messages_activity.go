@@ -801,7 +801,7 @@ func (a *App) msgActivity(c *ui.Context, p *theme.Palette, m *api.Message, g *ms
 					}
 					ic := ui.Icon(c, msgIcChevronDown).Size(11.375, 11.375).Shrink(0).TextColor(p.MutedForeground.Alpha(.6))
 					ic.Opacity(fadeValue(ic, "op", boolf(lb.Hovered() || !railOpen), hoverDuration))
-					ic.Rotate(180 * fadeValue(ic, "rot", boolf(railOpen), hoverDuration))
+					mcChevron(c, ic, railOpen)
 				})
 				if f := ui.ButtonBase(c).Grow(1).Shrink(1).MinWidth(0).FillHeight().Unselectable(); f.Clicked() {
 					liveToggle()
@@ -836,7 +836,7 @@ func (a *App) msgActivity(c *ui.Context, p *theme.Palette, m *api.Message, g *ms
 				}
 				ic := ui.Icon(c, msgIcChevronDown).Size(11.375, 11.375).Shrink(0).TextColor(p.MutedForeground.Alpha(.6))
 				ic.Opacity(fadeValue(ic, "op", boolf(railOpen || hdrHover), hoverDuration))
-				ic.Rotate(180 * fadeValue(ic, "rot", boolf(railOpen), hoverDuration))
+				mcChevron(c, ic, railOpen)
 			})
 			if !allThinking && len(phases) > 1 && railOpen && !held {
 				tb := ui.ButtonBase(c).Size(19.5, 19.5).Shrink(0).Radius(radiusXs).Justify(ui.Center).AlignItems(ui.Center).
@@ -1071,7 +1071,7 @@ func (a *App) msgToolRow(c *ui.Context, p *theme.Palette, r msgRowLabel, open bo
 		ic := ui.Icon(c, msgIcChevronDown).Size(11.375, 11.375).TextColor(p.MutedForeground.Alpha(.5))
 		mark(ic, 11.375)
 		ic.Opacity(fadeValue(ic, "op", boolf(open || hov), hoverDuration))
-		ic.Rotate(180 * fadeValue(ic, "rot", boolf(open), hoverDuration))
+		mcChevron(c, ic, open)
 	})
 	return b
 }
@@ -1126,32 +1126,40 @@ func (a *App) msgCollapse(c *ui.Context, key string, open bool, body func()) {
 		st.mounted = true
 	}
 	w := ui.Column(c.Key(key)).ClipY()
-	hd, od := 240*time.Millisecond, 180*time.Millisecond
-	if a.turnFoldSnaps(c, key) { // turnfold.go: a whole turn at once doesn't ease
-		hd, od = 0, 0
+	target := boolf(open)
+	snap := a.turnFoldSnaps(c, key) || c.Preferences().ReduceMotion || w3On()
+	var v, o float32
+	if snap {
+		v = w.Jump(msgCollapseKey{}, target)
+		o = w.Jump(msgCollapseFade{}, target)
+	} else {
+		od := 130 * time.Millisecond
+		if open {
+			od = 200 * time.Millisecond
+		}
+		v = w.Spring(msgCollapseKey{}, target, mcSpringSoft)
+		o = w.AnimateWith(msgCollapseFade{}, target, od, hdcEaseOut)
 	}
-	v := w.AnimateWith(msgCollapseKey{}, boolf(open), hd, msgCollapseEase)
-	o := w.AnimateWith(msgCollapseFade{}, boolf(open), od, cssEase)
-	if !open && v <= 0 {
+	if !open && (v <= 0.002 || w.Settled(msgCollapseKey{})) {
 		st.mounted = false
 	}
 	if !st.mounted {
 		w.Height(0)
 		return
 	}
-	if v < 1 {
-		w.Height(st.h * v)
+	if v < 0.999 {
+		w.Height(max(0, st.h*v))
 	}
-	if o < 1 {
-		w.Opacity(o)
+	if o < 0.999 {
+		w.Opacity(min(max(o, 0), 1))
 	}
 	w.Children(func() {
 		in := ui.Column(c.Key("in")).Shrink(0)
 		if h := in.LayoutBounds().H; h > 0 {
 			st.h = h
 		}
-		if v < 1 {
-			in.Translate(0, -2*(1-v))
+		if v < 0.999 && !snap {
+			in.Translate(0, -3*(1-v))
 		}
 		in.Children(body)
 	})

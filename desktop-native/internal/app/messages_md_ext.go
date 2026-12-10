@@ -13,16 +13,17 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
-// msgWordFadeEase is CSS's ease-out, the curve of almaWordFadeIn.
-var msgWordFadeEase = ui.CubicBezier(0, 0, .58, 1)
+// msgWordFadeEase is the crisp ease-out curve for newly streamed words.
+var msgWordFadeEase = ui.CubicBezier(.23, 1, .32, 1)
 
 // msgMdExtras adjusts the derived Markdown options after msgMarkdown
 // builds them (s.prose, s.think, s.summary, s.code).
 func (a *App) msgMdExtras(p *theme.Palette, s *msgUIState) {
-	// .streaming-response .alma-fade-word: almaWordFadeIn 0.6s ease-out,
-	// a word at a time (none with reduced motion, as mygo does).
+	// Reveal words quickly with a crisp 320ms opacity settle (disabled under
+	// reduced motion inside mygo/ui/markdown).
 	if a.md.Reveal != nil {
-		a.md.Reveal.Fade = 600 * time.Millisecond
+		a.md.Reveal.CatchUp = 180 * time.Millisecond
+		a.md.Reveal.Fade = 320 * time.Millisecond
 		a.md.Reveal.Ease = msgWordFadeEase
 	}
 	code := map[string]func(c *ui.Context, b *markdown.CodeBlockView){}

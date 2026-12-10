@@ -41,6 +41,8 @@ struct MermaidBlockView: View {
     @State private var showCode = false
     @State private var full = false
     @State private var copied = false
+    @State private var copiedAt: Date?
+    @State private var copyTask: Task<Void, Never>?
 
     private var code: String { CodeBlockView.body(of: source) }
     private var key: String { MermaidCache.key(code, dark: scheme == .dark) }
@@ -56,8 +58,10 @@ struct MermaidBlockView: View {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HighlightedCode(code: code, language: "mermaid", streaming: false).padding(12)
                     }
+                    .copySweep(triggeredAt: copiedAt)
                 } else {
                     diagram
+                        .copySweep(triggeredAt: copiedAt)
                 }
             }
             .background(Theme.Surface.code)
@@ -78,11 +82,17 @@ struct MermaidBlockView: View {
             headerButton(showCode ? "point.3.connected.trianglepath.dotted" : "chevron.left.forwardslash.chevron.right") {
                 showCode.toggle()
             }
-            headerButton(copied ? "checkmark" : "doc.on.doc") {
+            headerButton(copied ? "checkmark" : "doc.on.doc", tint: copied ? Motion.copiedTint(scheme) : nil) {
                 UIPasteboard.general.string = code
                 Haptics.impact(.light)
-                copied = true
-                Task { try? await Task.sleep(for: .seconds(1.2)); copied = false }
+                copyTask?.cancel()
+                copiedAt = .now
+                withAnimation(Motion.pop) { copied = true }
+                copyTask = Task {
+                    try? await Task.sleep(for: .seconds(1.5))
+                    guard !Task.isCancelled else { return }
+                    withAnimation(Motion.enter) { copied = false }
+                }
             }
         }
         .padding(.horizontal, 12)
@@ -90,15 +100,17 @@ struct MermaidBlockView: View {
         .background(Theme.Surface.code.opacity(0.6))
     }
 
-    private func headerButton(_ icon: String, action: @escaping () -> Void) -> some View {
+    private func headerButton(_ icon: String, tint: Color? = nil, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: icon)
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(tint ?? Color.secondary)
+                .contentTransition(.symbolEffect(.replace))
+                .animation(Motion.pop, value: icon)
                 .frame(width: 28, height: 24)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressableStyle(scale: 0.92, dim: 0.75))
     }
 
     private var diagram: some View {

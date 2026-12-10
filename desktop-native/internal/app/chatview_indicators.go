@@ -234,10 +234,10 @@ func cvIndPulse(e ui.Element) {
 	e.Opacity(1 - 0.5*e.Loop(cvIndPulseKey{}, 2*time.Second, cvIndPulseEase))
 }
 
-// cvIndChevron is ChevronUp turned 180° while collapsed, over duration-200.
+// cvIndChevron is ChevronUp turned 180° while collapsed on mcSpringSnappy.
 func cvIndChevron(c *ui.Context, p *theme.Palette, expanded bool) {
 	ch := ui.Icon(c, cviiChevronUp).Size(13, 13).TextColor(p.MutedForeground).Shrink(0)
-	ch.Rotate(ch.AnimateWith(cvIndChevKey{}, 180*boolf(!expanded), 200*time.Millisecond, twDefault))
+	mcChevron(c, ch, !expanded)
 }
 
 type cvIndColSt struct {
@@ -246,10 +246,8 @@ type cvIndColSt struct {
 	moving bool
 }
 
-// cvIndCollapse is the AnimatePresence motion.div (initial={false}):
-// height 0 <-> auto and opacity 0 <-> 1 over 0.2s along
-// [0.33, 1, 0.68, 1]. The content is kept built while closed so its
-// height is known when it opens.
+// cvIndCollapse reveals or hides a card body between height 0 and auto using
+// mcSpringSoft with an asymmetric fade so rapid toggles stay continuous.
 func cvIndCollapse(c *ui.Context, key string, open bool, fn func()) {
 	outer := ui.Column(c.Key(key)).Shrink(0).Clip()
 	st := ui.Local(outer, cvIndColStKey{}, func() cvIndColSt { return cvIndColSt{open: open} })
@@ -265,17 +263,26 @@ func cvIndCollapse(c *ui.Context, key string, open bool, fn func()) {
 		st.h = h
 	}
 	target, op := st.h*boolf(open), boolf(open)
-	if !st.moving {
+	snap := !st.moving || c.Preferences().ReduceMotion || w3On()
+	if snap {
 		outer.Jump(cvIndColHKey{}, target)
 		outer.Jump(cvIndColOKey{}, op)
+		st.moving = false
 		if !open {
 			outer.Height(0).Opacity(0)
 		}
 		return
 	}
-	h := outer.AnimateWith(cvIndColHKey{}, target, cvIndCollapseD, cvIndCollapseEase)
-	o := outer.AnimateWith(cvIndColOKey{}, op, cvIndCollapseD, cvIndCollapseEase)
-	outer.Height(h).Opacity(o)
+	od := 130 * time.Millisecond
+	if open {
+		od = 200 * time.Millisecond
+	}
+	h := outer.Spring(cvIndColHKey{}, target, mcSpringSoft)
+	o := outer.AnimateWith(cvIndColOKey{}, op, od, hdcEaseOut)
+	outer.Height(max(0, h)).Opacity(min(max(o, 0), 1))
+	if st.h > 0 && h < st.h {
+		inner.Translate(0, -3*(1-min(max(h/st.h, 0), 1)))
+	}
 	if outer.Settled(cvIndColHKey{}) && outer.Settled(cvIndColOKey{}) {
 		st.moving = false
 	}
@@ -337,52 +344,68 @@ func (a *App) cvTodoList(c *ui.Context, p *theme.Palette, id string, t *cvIndT, 
 						if s == "" {
 							s = current.Content
 						}
-						cvIndText(c, s, textSm, 16.25, p.Foreground).MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0)
-						cvIndText(c, "("+strconv.Itoa(done)+"/"+strconv.Itoa(len(todos))+")", textSm, 16.25, p.MutedForeground).Shrink(0)
+						lbl := cvIndText(c.Key("cur"), s, textSm, 16.25, p.Foreground).MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0)
+						mcBlurSettle(c, lbl, s, true)
+						mgRoll(c, "todo-ratio", "("+strconv.Itoa(done)+"/"+strconv.Itoa(len(todos))+")", textSm, 16.25/textSm, p.MutedForeground)
 					})
 					return
 				}
-				ui.Row(c).AlignItems(ui.Center).Gap(6.5).Children(func() {
+				ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
 					cvIndChevron(c, p, open)
-					cvIndText(c, i18n.T("chat.todo.progress", "{{completed}} out of {{total}} tasks completed",
-						"completed", strconv.Itoa(done), "total", strconv.Itoa(len(todos))), textSm, 16.25, p.Foreground).FontWeight(500)
+					progText := i18n.T("chat.todo.progress", "{{completed}} out of {{total}} tasks completed",
+						"completed", strconv.Itoa(done), "total", strconv.Itoa(len(todos)))
+					mgRoll(c, "todo-prog", progText, textSm, 16.25/textSm, p.Foreground)
 				})
 			})
-			x := ui.ButtonBase(c.Key("cvind-todo-clear")).Size(19.5, 19.5).Margin(0, 0, 0, 6.5).Radius(3.25).Justify(ui.Center).AlignItems(ui.Center).
-				Shrink(0).Label(i18n.T("chat.todo.clear", "Clear todo list")).Tooltip(i18n.T("chat.todo.clear", "Clear todo list"))
-			fg := p.MutedForeground
-			if x.Hovered() {
-				x.Background(rowHover(p))
-				fg = p.Foreground
-			}
-			x.Transition(colorFade(hoverDuration))
-			x.Children(func() { ui.Icon(c, cviiX).Size(13, 13).TextColor(fg) })
-			if x.Clicked() {
-				a.cvInd().cleared[id] = true
-			}
+			ui.Row(c).AlignItems(ui.Center).Gap(6.5).Margin(0, 0, 0, 6.5).Shrink(0).Children(func() {
+				trackA := float32(0.20)
+				if p.Dark {
+					trackA = 0.24
+				}
+				mcProgressRing(c, "todo-ring", 16, done, len(todos), p.Foreground.Alpha(trackA), p.Foreground.Alpha(0.84), msgGreen(p))
+				x := ui.ButtonBase(c.Key("cvind-todo-clear")).Size(19.5, 19.5).Radius(3.25).Justify(ui.Center).AlignItems(ui.Center).
+					Shrink(0).Label(i18n.T("chat.todo.clear", "Clear todo list")).Tooltip(i18n.T("chat.todo.clear", "Clear todo list"))
+				fg := p.MutedForeground
+				if x.Hovered() {
+					x.Background(rowHover(p))
+					fg = p.Foreground
+				}
+				x.Transition(colorFade(hoverDuration))
+				x.Children(func() { ui.Icon(c, cviiX).Size(13, 13).TextColor(fg) })
+				if x.Clicked() {
+					a.cvInd().cleared[id] = true
+				}
+			})
 		})
 		cvIndCollapse(c, "cvind-todo-list", open, func() {
-			ui.Column(c).Padding(0, 13, 9.75, 13).Gap(6.5).Children(func() {
+			ui.Column(c).Padding(0, 9.75, 9.75, 9.75).Gap(2.5).Children(func() {
 				for i := range todos {
 					td := &todos[i]
-					ui.Row(c).AlignItems(ui.Start).Gap(6.5).Children(func() {
+					active := td.Status == "in_progress"
+					row := ui.Row(c.Key(i)).AlignItems(ui.Start).Gap(6.5).Padding(3, 5).Radius(radiusSm)
+					if active {
+						row.Background(p.Foreground.Alpha(0.045))
+					}
+					row.Transition(colorFade(hoverDuration))
+					row.Children(func() {
 						col, s := p.MutedForeground, td.Content
+						icon, iconCol, spin := cviiCircle, p.MutedForeground.Alpha(0.5), time.Duration(0)
 						switch td.Status {
 						case "completed":
-							ui.Icon(c, cviiCircleCheck).Size(13, 13).TextColor(p.Primary).Shrink(0)
+							icon, iconCol = cviiCircleCheck, msgGreen(p)
 						case "in_progress":
 							if generating {
-								cvIndSpin(c, p, 13)
-							} else {
-								ui.Icon(c, cviiCircle).Size(13, 13).TextColor(p.MutedForeground.Alpha(0.5)).Shrink(0)
+								icon, iconCol = cviiLoaderCircle, p.MutedForeground
+								if !cvCrewSpinStill {
+									spin = time.Second
+								}
 							}
 							col = p.Foreground
 							if td.ActiveForm != "" {
 								s = td.ActiveForm
 							}
-						default:
-							ui.Icon(c, cviiCircle).Size(13, 13).TextColor(p.MutedForeground.Alpha(0.5)).Shrink(0)
 						}
+						mcIconSwap(c, "st", icon, 13, iconCol, 0, 0, spin)
 						tx := cvIndText(c, s, textSm, textSm*1.25, col).Shrink(1)
 						if td.Status == "completed" {
 							tx.Strikethrough()
@@ -467,14 +490,23 @@ func (a *App) cvPlanWeave(c *ui.Context, p *theme.Palette, t *cvIndT, generating
 		b.Children(func() {
 			ui.Row(c).AlignItems(ui.Center).Gap(8.125).MinWidth(0).Shrink(1).Children(func() {
 				ui.Icon(c, cviiWaypoints).Size(13, 13).TextColor(p.MutedForeground).Shrink(0)
+				head := pl.Title
+				weight := 500
 				if !open && current != "" {
-					cvIndText(c, current, textSm, 16.25, p.Foreground).MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0)
-				} else {
-					cvIndText(c, pl.Title, textSm, 16.25, p.Foreground).FontWeight(500).MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0)
+					head, weight = current, 400
 				}
-				cvIndText(c, "("+strconv.Itoa(done)+"/"+strconv.Itoa(total)+")", textSm, 16.25, p.MutedForeground).Shrink(0)
+				lbl := cvIndText(c.Key("plan-lbl"), head, textSm, 16.25, p.Foreground).FontWeight(weight).MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0)
+				mcBlurSettle(c, lbl, head, true)
+				mgRoll(c, "plan-ratio", "("+strconv.Itoa(done)+"/"+strconv.Itoa(total)+")", textSm, 16.25/textSm, p.MutedForeground)
 			})
-			cvIndChevron(c, p, open)
+			ui.Row(c).AlignItems(ui.Center).Gap(6.5).Shrink(0).Children(func() {
+				trackA := float32(0.20)
+				if p.Dark {
+					trackA = 0.24
+				}
+				mcProgressRing(c, "plan-ring", 16, done, total, p.Foreground.Alpha(trackA), p.Foreground.Alpha(0.84), msgGreen(p))
+				cvIndChevron(c, p, open)
+			})
 		})
 		if fb := pl.OpenFeedback; fb != nil {
 			fg := ui.Hex("#b28a71")

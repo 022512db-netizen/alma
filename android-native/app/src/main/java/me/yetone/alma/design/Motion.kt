@@ -4,8 +4,10 @@
 
 package me.yetone.alma.design
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -17,6 +19,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -24,6 +27,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.unit.Dp
+import kotlin.math.ceil
+import kotlin.math.max
+import kotlin.math.min
 import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.nativeCanvas
@@ -59,9 +70,43 @@ object Motion {
     fun <T> settle(): FiniteAnimationSpec<T> = iosSpring(0.42, 1.0)
     /** Only after a flick or drag hand-off, where momentum is expected. */
     fun <T> bouncy(): FiniteAnimationSpec<T> = iosSpring(0.4, 0.8)
+    /** Small stateful confirmations (copy checkmarks, icon morphs), synced with desktop mcSpringPop. */
+    fun <T> pop(): FiniteAnimationSpec<T> = iosSpring(0.30, 0.86)
     fun <T> spring(response: Double, damping: Double): FiniteAnimationSpec<T> = iosSpring(response, damping)
 
+    /** Restrained desaturated sage matching desktop msgGreen (#62846d / #8db19a). */
+    fun copiedTint(dark: Boolean): Color = if (dark) Color(0xFF8DB19A) else Color(0xFF62846D)
+
+    const val SWEEP_CASCADE_MS = 340f
+    const val SWEEP_LINE_FADE_MS = 110f
+    const val SWEEP_HOLD_MS = 200f
+    const val SWEEP_OUT_MS = 420f
+    const val SWEEP_TOTAL_MS = SWEEP_CASCADE_MS + SWEEP_HOLD_MS + SWEEP_OUT_MS
+    const val SWEEP_REDUCE_TOTAL_MS = 320f
+    const val SWEEP_MAX_BANDS = 48
+
+    /** Normalized opacity [0, 1] for band [index] of [count] at [elapsedMs] after copying. */
+    fun copySweepAlpha(elapsedMs: Float, index: Int, count: Int, reduce: Boolean): Float {
+        if (elapsedMs < 0f || count <= 0) return 0f
+        if (reduce) {
+            if (elapsedMs >= SWEEP_REDUCE_TOTAL_MS) return 0f
+            return 0.55f * (1f - enter.transform((elapsedMs / SWEEP_REDUCE_TOTAL_MS).coerceIn(0f, 1f)))
+        }
+        if (elapsedMs >= SWEEP_TOTAL_MS) return 0f
+        val inWindow = SWEEP_CASCADE_MS - SWEEP_LINE_FADE_MS
+        val start = if (count > 1) inWindow * index.toFloat() / (count - 1).toFloat() else 0f
+        if (elapsedMs <= start) return 0f
+        val fadeIn = if (elapsedMs < start + SWEEP_LINE_FADE_MS) {
+            enter.transform(((elapsedMs - start) / SWEEP_LINE_FADE_MS).coerceIn(0f, 1f))
+        } else 1f
+        val fadeStart = SWEEP_CASCADE_MS + SWEEP_HOLD_MS
+        if (elapsedMs <= fadeStart) return fadeIn
+        val fadeOut = 1f - enter.transform(((elapsedMs - fadeStart) / SWEEP_OUT_MS).coerceIn(0f, 1f))
+        return fadeIn * fadeOut
+    }
+
     val snappyOffset: FiniteAnimationSpec<IntOffset> = iosSpring(0.32, 1.0, IntOffset(1, 1))
+    val snappySize: FiniteAnimationSpec<IntSize> = iosSpring(0.32, 1.0, IntSize(1, 1))
     val settleSize: FiniteAnimationSpec<IntSize> = iosSpring(0.42, 1.0, IntSize(1, 1))
     /** `.easeOut(duration:)`. */
     fun <T> easeOut(ms: Int): AnimationSpec<T> = tween(ms, easing = androidx.compose.animation.core.FastOutSlowInEasing)
@@ -358,6 +403,63 @@ object IosIndication : androidx.compose.foundation.IndicationNodeFactory {
             drawContext.canvas.saveLayer(androidx.compose.ui.geometry.Rect(androidx.compose.ui.geometry.Offset.Zero, size), paint)
             drawContent()
             drawContext.canvas.restore()
+        }
+    }
+}
+
+/**
+ * Flat monochrome top-to-bottom line cascade painted over a copied code block.
+ * Runs strictly once per positive increment of [triggerSeq] (zero idle work).
+ */
+fun Modifier.copySweep(
+    triggerSeq: Int,
+    dark: Boolean,
+    padY: Dp = 10.dp,
+    linePitch: Dp = 20.dp,
+): Modifier = composed {
+    val reduce = LocalReduceMotion.current || plainEffects
+    val elapsed = remember { Animatable(-1f) }
+    val totalMs = if (reduce) Motion.SWEEP_REDUCE_TOTAL_MS else Motion.SWEEP_TOTAL_MS
+    LaunchedEffect(triggerSeq, reduce) {
+        if (triggerSeq <= 0) return@LaunchedEffect
+        elapsed.snapTo(0f)
+        elapsed.animateTo(totalMs, tween(totalMs.toInt(), easing = LinearEasing))
+        elapsed.snapTo(-1f)
+    }
+    drawWithContent {
+        drawContent()
+        val ms = elapsed.value
+        if (ms < 0f || ms >= totalMs || size.width <= 0f || size.height <= 0f) return@drawWithContent
+        val tint = if (dark) Color.White else Color.Black
+        val peak = if (dark) 0.125f else 0.105f
+        if (reduce) {
+            val a = Motion.copySweepAlpha(ms, 0, 1, reduce = true)
+            if (a > 0.004f) drawRect(tint.copy(alpha = peak * a))
+            return@drawWithContent
+        }
+        val padYPx = padY.toPx()
+        val hasInset = size.height - 2f * padYPx >= 12.dp.toPx()
+        val usableH = if (hasInset) size.height - 2f * padYPx else size.height
+        val top = if (hasInset) padYPx else 0f
+        val pitchPx = max(linePitch.toPx(), 16.dp.toPx())
+        val count = min(Motion.SWEEP_MAX_BANDS, max(1, ceil(usableH / pitchPx).toInt()))
+        val bandH = usableH / count.toFloat()
+        val padXPx = min(8.dp.toPx(), size.width * 0.04f)
+        val w = size.width - 2f * padXPx
+        val gap = if (bandH > 6.dp.toPx()) 1.dp.toPx() else 0f
+        val radius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
+        for (i in 0 until count) {
+            val a = Motion.copySweepAlpha(ms, i, count, reduce = false)
+            if (a <= 0.004f) continue
+            val y = top + i * bandH
+            val h = min(bandH - gap, top + usableH - y)
+            if (h <= 0f) continue
+            drawRoundRect(
+                color = tint.copy(alpha = peak * a),
+                topLeft = Offset(padXPx, y),
+                size = Size(w, h),
+                cornerRadius = radius,
+            )
         }
     }
 }

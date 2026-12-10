@@ -196,45 +196,41 @@ func (a *App) srcSourcesList(c *ui.Context, p *theme.Palette, key string, result
 		trig := ui.ButtonBase(c).Gap(6.5).AlignItems(ui.Center).Label(mzUsedSources(len(results)))
 		trig.Children(func() {
 			ui.Text(c, mzUsedSources(len(results))).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(p.Primary).Unselectable()
-			ui.Icon(c, srcIcChevronDown).Size(13, 13).TextColor(p.Primary)
+			ch := ui.Icon(c.Key(srcChevKey{}), srcIcChevronDown).Size(13, 13).TextColor(p.Primary)
+			mcChevron(c, ch, st.open)
 		})
 		if trig.Clicked() {
 			st.open = !st.open
 		}
-		if !st.pres.shown(st.open) {
-			return
-		}
-		// mt-3 flex w-fit flex-col gap-2; animate-in slide-in-from-top-2,
-		// animate-out fade-out-0 slide-out-to-top-2, 150ms.
-		body := ui.Column(c).Margin(9.75, 0, 0, 0).Gap(6.5).AlignItems(ui.Start)
-		v := st.pres.progress(body, st.open, radixDuration, cssEase)
-		if v < 1 {
-			body.Translate(0, -slide*(1-v))
-			if !st.open {
-				body.Opacity(v)
-			}
-		}
-		body.Children(func() {
-			for i := range results {
-				r := &results[i]
-				row := ui.ButtonBase(c.Key(fmt.Sprint("r", i))).Gap(6.5).AlignItems(ui.Center).Tooltip(r.Title).Label(r.Title).Cursor(ui.CursorPointer)
-				hov := row.Hovered()
-				row.Children(func() {
-					a.srcFavicon(c, r.URL, 13)
-					ui.Text(c, r.Title).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(p.Primary).
-						MaxWidth(300).SingleLine().Unselectable()
-					ui.Text(c, "("+srcHostname(r.URL)+")").FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Shrink(0).Unselectable()
-					ic := ui.Icon(c, srcIcExternalLink).Size(9.75, 9.75).Shrink(0).TextColor(p.Primary)
-					o := float32(0)
+		a.msgCollapse(c, "src:"+key, st.open, func() {
+			body := ui.Column(c).Margin(6.5, 0, 0, 0).Gap(2).AlignItems(ui.Start)
+			body.Children(func() {
+				for i := range results {
+					r := &results[i]
+					row := ui.ButtonBase(c.Key(fmt.Sprint("r", i))).Gap(6.5).Padding(2.5, 6).Margin(0, -6).Radius(radiusSm).
+						AlignItems(ui.Center).Tooltip(r.Title).Label(r.Title).Cursor(ui.CursorPointer)
+					hov := row.Hovered()
 					if hov {
-						o = 1
+						row.Background(rowHover(p))
 					}
-					ic.Opacity(fadeValue(ic, srcExtKey{}, o, hoverDuration))
-				})
-				if row.Clicked() {
-					a.mxOpenHTTP(r.URL, c.Modifiers())
+					row.Transition(colorFade(hoverDuration))
+					row.Children(func() {
+						a.srcFavicon(c, r.URL, 13)
+						ui.Text(c, r.Title).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(p.Primary).
+							MaxWidth(300).SingleLine().Unselectable()
+						ui.Text(c, "("+srcHostname(r.URL)+")").FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Shrink(0).Unselectable()
+						ic := ui.Icon(c, srcIcExternalLink).Size(9.75, 9.75).Shrink(0).TextColor(p.Primary)
+						o := float32(0)
+						if hov {
+							o = 1
+						}
+						ic.Opacity(fadeValue(ic, srcExtKey{}, o, hoverDuration))
+					})
+					if row.Clicked() {
+						a.mxOpenHTTP(r.URL, c.Modifiers())
+					}
 				}
-			}
+			})
 		})
 	})
 }

@@ -144,29 +144,21 @@ func (a *App) w5Reasoning(c *ui.Context, p *theme.Palette, ts *threadState, m *a
 			default:
 				ui.Text(c, i18n.T("reasoning.thought", "Thought")).FontSize(textSm).LineHeight(lhSm).TextColor(fg).MaxLines(1)
 			}
-			rot := float32(0)
-			if b.open {
-				rot = 180
-			}
 			ch := ui.Box(c).Size(13, 13).Shrink(0)
-			rot = ch.AnimateWith("w5rot", rot, 150*time.Millisecond, ui.CubicBezier(.4, 0, .2, 1))
-			ch.Rotate(rot).Children(func() { ui.Icon(c, luChevronDown).Size(13, 13).TextColor(fg) })
+			mcChevron(c, ch, b.open)
+			ch.Children(func() { ui.Icon(c, luChevronDown).Size(13, 13).TextColor(fg) })
 		})
-		if !b.open {
-			return
-		}
-		// CollapsibleContent: animate-in fade-in slide-in-from-top-2.
-		body := ui.Column(c.Key("w5rbody")).Margin(13, 0, 0, 0).PaddingStart(13).BorderWidth(0, 0, 0, 2).BorderColor(w5Gray300()).Gap(6.5).
-			Transition(ui.ElementTransition{Duration: 150 * time.Millisecond, Ease: ui.CubicBezier(.4, 0, .2, 1), Colors: true,
-				Enter: &ui.Motion{Y: -6.5}, Exit: &ui.Motion{Y: -6.5}})
-		body.Children(func() {
-			shown, cut := msgCapText(rp.Text) // msg_huge.go
-			markdown.View(c, shown, a.w5ReasonOptions(p))
-			if cut {
-				a.msgHugeNote(c, p, p.MutedForeground, m.ID+"-r"+itoa(g.start), shown, rp.Text)
-			}
-			ui.Box(c).Margin(6.5, 0, 0, 0).AlignSelf(ui.Start).MaxWidthPercent(100).Children(func() {
-				a.msgImage(c, p, ts, ip.URL, ip.Filename, 208, 8.125, true)
+		a.msgCollapse(c, "w5rbody:"+key, b.open, func() {
+			body := ui.Column(c.Key("w5rbody")).Margin(13, 0, 0, 0).PaddingStart(13).BorderWidth(0, 0, 0, 2).BorderColor(w5Gray300()).Gap(6.5)
+			body.Children(func() {
+				shown, cut := msgCapText(rp.Text) // msg_huge.go
+				markdown.View(c, shown, a.w5ReasonOptions(p))
+				if cut {
+					a.msgHugeNote(c, p, p.MutedForeground, m.ID+"-r"+itoa(g.start), shown, rp.Text)
+				}
+				ui.Box(c).Margin(6.5, 0, 0, 0).AlignSelf(ui.Start).MaxWidthPercent(100).Children(func() {
+					a.msgImage(c, p, ts, ip.URL, ip.Filename, 208, 8.125, true)
+				})
 			})
 		})
 	})

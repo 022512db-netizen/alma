@@ -89,13 +89,11 @@ func (a *App) sxStickyNow() string {
 	return g.id
 }
 
-// sxMotionPolish turns back on the row motion sidebar_sbmo.go plays over
-// Electron's (exit folds, the new row's unfold, the batch stagger). Off:
-// rows move as Sidebar.tsx moves them — a deleted row smokes in place for
-// MESSAGE_SMOKE_DURATION_MS, a row removed otherwise (archive, remote
-// delete, batch delete) holds still and inert as long, and then the rows
-// under it jump; a new row just appears.
-const sxMotionPolish = false
+// sxMotionPolish enables sidebar_sbmo.go's smooth row motion: exit height
+// folds on delete/archive (so neighboring rows close smoothly instead of
+// jumping), joining/restored rows unfolding from nothing, and staggered
+// batch delete smoke.
+const sxMotionPolish = true
 
 // sxMarkStatic marks a batch-deleted row: handleBatchDelete only calls
 // markThreadDeleting, so its snapshot holds still rather than smoking.

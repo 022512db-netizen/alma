@@ -317,23 +317,29 @@ func sSegmented(c *ui.Context, p *theme.Palette, id, value string, opts []selOpt
 	if p.Dark {
 		track = p.Input.Alpha(0.5)
 	}
-	ui.Row(c.Key("seg-" + id)).Padding(sgStep2).Gap(sgStep2).Radius(radiusMd + 1).Background(track).Shrink(0).Children(func() {
+	activeBg := p.Background
+	if p.Dark {
+		activeBg = p.Input
+	}
+	row := ui.Row(c.Key("seg-" + id)).Padding(sgStep2).Gap(sgStep2).Radius(radiusMd + 1).Background(track).Shrink(0)
+	pill := mcBeginPill(row, radiusMd-1, activeBg, true)
+	row.Children(func() {
 		for i, o := range opts {
 			on := o.value == value
 			b := ui.ButtonBase(c.Key(o.value)).Height(swControlH-4.875).Padding(0, sgStep10).Radius(radiusMd - 1).Gap(sgStep4).
 				Justify(ui.Center).AlignItems(ui.Center).Label(o.label).Selected(on)
+			under := pill.item(b, on)
 			fg := p.MutedForeground
 			switch {
 			case on:
 				fg = p.Foreground
-				bg := p.Background
-				if p.Dark {
-					bg = p.Input
+				if !under {
+					b.Background(activeBg).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.08))
 				}
-				b.Background(bg).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.08))
 			case b.Hovered():
 				fg = p.Foreground
 			}
+			mgPress(b, .97, b.Pressed() && !on)
 			fg = fadeColor(b, sSegItemKey{}, fg, hoverDuration)
 			b.Transition(colorFade(hoverDuration)).Children(func() {
 				if i < len(icons) && icons[i] != nil {
@@ -346,5 +352,6 @@ func sSegmented(c *ui.Context, p *theme.Palette, id, value string, opts []selOpt
 			}
 		}
 	})
+	pill.end(c, row)
 	return picked, ok
 }

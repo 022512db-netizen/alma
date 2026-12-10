@@ -12,6 +12,47 @@ enum Motion {
     static let settle = Animation.spring(response: 0.42, dampingFraction: 1.0)
     /// Only after a flick or drag hand-off, where momentum is expected.
     static let bouncy = Animation.spring(response: 0.4, dampingFraction: 0.8)
+    /// Small stateful confirmations (copy checkmarks, icon morphs), synced with desktop mcSpringPop.
+    static let pop = Animation.spring(response: 0.30, dampingFraction: 0.86)
+    /// Front-loaded ease-out matching cubic-bezier(0.23, 1, 0.32, 1).
+    static let enter = Animation.timingCurve(0.23, 1, 0.32, 1, duration: 0.18)
+
+    /// Restrained desaturated sage matching desktop msgGreen (#62846d / #8db19a).
+    static func copiedTint(_ scheme: ColorScheme) -> Color {
+        scheme == .dark
+            ? Color(red: 0x8d / 255.0, green: 0xb1 / 255.0, blue: 0x9a / 255.0)
+            : Color(red: 0x62 / 255.0, green: 0x84 / 255.0, blue: 0x6d / 255.0)
+    }
+
+    static let sweepCascade = 0.34
+    static let sweepLineFade = 0.11
+    static let sweepHold = 0.20
+    static let sweepOut = 0.42
+    static let sweepTotal = sweepCascade + sweepHold + sweepOut
+    static let sweepReduceTotal = 0.32
+    static let sweepMaxBands = 48
+
+    /// Normalized opacity [0, 1] for horizontal line band `index` of `count`
+    /// at `elapsed` seconds after copying, matching desktop mcCopySweepAlpha.
+    static func copySweepAlpha(elapsed: TimeInterval, index: Int, count: Int, reduce: Bool) -> Double {
+        guard elapsed >= 0, count > 0 else { return 0 }
+        let easeOut: (Double) -> Double = { t in
+            let u = 1 - min(max(t, 0), 1)
+            return 1 - u * u * u
+        }
+        if reduce {
+            guard elapsed < sweepReduceTotal else { return 0 }
+            return 0.55 * (1 - easeOut(elapsed / sweepReduceTotal))
+        }
+        guard elapsed < sweepTotal else { return 0 }
+        let inWindow = sweepCascade - sweepLineFade
+        let start = count > 1 ? inWindow * Double(index) / Double(count - 1) : 0
+        guard elapsed > start else { return 0 }
+        let fadeIn = elapsed < start + sweepLineFade ? easeOut((elapsed - start) / sweepLineFade) : 1
+        let fadeStart = sweepCascade + sweepHold
+        if elapsed <= fadeStart { return fadeIn }
+        return fadeIn * (1 - easeOut((elapsed - fadeStart) / sweepOut))
+    }
 }
 
 /// Touch-down feedback for any tappable surface: a small scale + dim that
@@ -572,5 +613,80 @@ private struct BottomPageFade: View {
         .ignoresSafeArea(edges: [.bottom, .horizontal])
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+}
+
+/// Flat monochrome top-to-bottom line cascade confirming a code block copy.
+/// Driven only for `Motion.sweepTotal` after `triggeredAt` changes (zero idle
+/// frames once finished) and never uses `PhaseAnimator`.
+private struct CopySweepOverlay: ViewModifier {
+    let triggeredAt: Date?
+    var padY: CGFloat = 10
+    var linePitch: CGFloat = 20
+
+    @PlainEffects private var plain
+    @Environment(\.colorScheme) private var scheme
+    @State private var active = false
+
+    func body(content: Content) -> some View {
+        content
+            .overlay {
+                if active, let origin = triggeredAt {
+                    TimelineView(.animation(paused: !active)) { ctx in
+                        Canvas { g, size in
+                            let elapsed = ctx.date.timeIntervalSince(origin)
+                            let peak = scheme == .dark ? 0.125 : 0.105
+                            if plain {
+                                let a = Motion.copySweepAlpha(elapsed: elapsed, index: 0, count: 1, reduce: true)
+                                if a > 0.004 {
+                                    g.fill(Path(CGRect(origin: .zero, size: size)), with: .color(Color.primary.opacity(peak * a)))
+                                }
+                                return
+                            }
+                            let hasInset = size.height - 2 * padY >= 12
+                            let usableH = hasInset ? size.height - 2 * padY : size.height
+                            let top = hasInset ? padY : 0
+                            let pitch = max(linePitch, 16)
+                            let count = min(Motion.sweepMaxBands, max(1, Int(ceil(usableH / pitch))))
+                            let bandH = usableH / CGFloat(count)
+                            let padX = min(8, size.width * 0.04)
+                            let w = size.width - 2 * padX
+                            let gap: CGFloat = bandH > 6 ? 1 : 0
+                            for i in 0..<count {
+                                let a = Motion.copySweepAlpha(elapsed: elapsed, index: i, count: count, reduce: false)
+                                if a <= 0.004 { continue }
+                                let y = top + CGFloat(i) * bandH
+                                let h = min(bandH - gap, top + usableH - y)
+                                if h <= 0 { continue }
+                                let rect = CGRect(x: padX, y: y, width: w, height: h)
+                                g.fill(Path(roundedRect: rect, cornerRadius: 4, style: .continuous), with: .color(Color.primary.opacity(peak * a)))
+                            }
+                        }
+                    }
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                }
+            }
+            .task(id: triggeredAt) {
+                guard let origin = triggeredAt else {
+                    active = false
+                    return
+                }
+                let limit = plain ? Motion.sweepReduceTotal : Motion.sweepTotal
+                let remaining = limit - Date.now.timeIntervalSince(origin)
+                guard remaining > 0 else {
+                    active = false
+                    return
+                }
+                active = true
+                try? await Task.sleep(for: .seconds(remaining))
+                if !Task.isCancelled { active = false }
+            }
+    }
+}
+
+extension View {
+    func copySweep(triggeredAt: Date?, padY: CGFloat = 10, linePitch: CGFloat = 20) -> some View {
+        modifier(CopySweepOverlay(triggeredAt: triggeredAt, padY: padY, linePitch: linePitch))
     }
 }

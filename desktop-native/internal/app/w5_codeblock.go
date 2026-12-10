@@ -57,7 +57,8 @@ func (a *App) w5Page(p *theme.Palette) ui.Color {
 // there too and not a lighter square cut into it.
 func (a *App) w5CodeBlockOn(c *ui.Context, b *markdown.CodeBlockView, p *theme.Palette, bg ui.Color) bool {
 	key := fmt.Sprintf("code:%p:%d", &a.md, b.Index)
-	copied := !a.copiedAt[key].IsZero() && c.Now().Sub(a.copiedAt[key]) < 2*time.Second
+	copiedAt := a.copiedAt[key]
+	copied := !copiedAt.IsZero() && c.Now().Sub(copiedAt) < 2*time.Second
 	fill := w5CodeFill(p)
 	col := ui.Column(c).Background(fill).Radius(w5CodeRadius).Clip()
 	// Sticky only when the block is taller than the list showing it.
@@ -83,6 +84,7 @@ func (a *App) w5CodeBlockOn(c *ui.Context, b *markdown.CodeBlockView, p *theme.P
 			size = textSm // classic: a step under the 13px text, as before
 		}
 		body.Children(func() { b.Body(c).FontSize(size) })
+		mcCopySweep(c, col, copiedAt, mcSweepFill(p), 13.75, size*msgProseCodeLine)
 		a.w5CodeCopy(c, p, b, key, copied, tall, hov, col, fill.Over(bg), choice)
 	})
 	return true
@@ -126,13 +128,18 @@ func (a *App) w5CodeCopy(c *ui.Context, p *theme.Palette, b *markdown.CodeBlockV
 			wrap.Sticky(6)
 		}
 		stuck := tall && wrap.Bounds().Y > col.Bounds().Y+5.5
-		// 8px before the language label; with no label the button sits in
-		// the middle of its patch (it sat 3.5px right of the middle).
+		// 8px before the language or copied label; with no label the button sits
+		// in the middle of its patch (it sat 3.5px right of the middle).
 		lang := b.Language != "" && !stuck
-		if lang {
+		showCopiedCaption := copied && !stuck
+		if lang || showCopiedCaption {
 			wrap.PaddingStart(8)
 		}
 		g := ghostIcon{w: 22, radius: radiusSm, icon: 12.5, fg: p.MutedForeground, hoverFg: p.Foreground, hoverBg: p.MutedForeground.Alpha(.1)}
+		if copied {
+			okFg := msgGreen(p)
+			g.fg, g.hoverFg = okFg, okFg
+		}
 		if stuck {
 			g.hoverBg = surface.Alpha(0)
 		} else {
@@ -155,8 +162,15 @@ func (a *App) w5CodeCopy(c *ui.Context, p *theme.Palette, b *markdown.CodeBlockV
 		}
 		rest = wrap.AnimateWith("rest", rest, 150*time.Millisecond, ease)
 		wrap.Children(func() {
-			if lang {
-				ui.Text(c, b.Language).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Unselectable().Opacity(rest)
+			if lang || showCopiedCaption {
+				caption, capFg := b.Language, p.MutedForeground
+				if showCopiedCaption {
+					caption = strings.TrimRight(i18n.T("codeBlock.copied", "Copied!"), "!！")
+					capFg = msgGreen(p)
+				}
+				capEl := ui.Text(c.Key("w5cap"), caption).FontSize(textXs).LineHeight(lhXs).
+					TextColor(fadeColor(wrap, "capfg", capFg, hoverDuration)).Unselectable().Opacity(rest)
+				mcBlurSettle(c, capEl, caption, false)
 			}
 			if choice != nil && (b.Wrap || b.Overflows || *choice != 0) {
 				wl := i18n.T("codeBlock.wrap", "Wrap lines")

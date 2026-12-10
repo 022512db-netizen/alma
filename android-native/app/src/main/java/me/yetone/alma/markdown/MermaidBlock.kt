@@ -18,6 +18,13 @@ import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -37,6 +44,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -45,6 +53,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -54,15 +63,18 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import me.yetone.alma.design.Hairline
 import me.yetone.alma.design.IosFont
 import me.yetone.alma.design.LocalDark
+import me.yetone.alma.design.Motion
 import me.yetone.alma.design.Sym
 import me.yetone.alma.design.Sys
 import me.yetone.alma.design.T
 import me.yetone.alma.design.Theme
+import me.yetone.alma.design.copySweep
 import me.yetone.alma.design.hairlineWidth
 import me.yetone.alma.design.medium
 import me.yetone.alma.design.pressable
@@ -91,6 +103,8 @@ fun MermaidBlockView(source: String, code: String) {
     var showCode by remember { mutableStateOf(false) }
     var full by remember { mutableStateOf(false) }
     var copied by remember { mutableStateOf(false) }
+    var copySeq by remember { mutableIntStateOf(0) }
+    var copyJob by remember { mutableStateOf<Job?>(null) }
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
 
@@ -109,24 +123,27 @@ fun MermaidBlockView(source: String, code: String) {
             T("mermaid", IosFont.caption.medium, Sys.secondaryLabel)
             Spacer(Modifier.weight(1f))
             HeaderButton(if (showCode) "point.3.connected.trianglepath.dotted" else "chevron.left.forwardslash.chevron.right") { showCode = !showCode }
-            HeaderButton(if (copied) "checkmark" else "doc.on.doc") {
+            HeaderButton(if (copied) "checkmark" else "doc.on.doc", if (copied) Motion.copiedTint(dark) else null) {
                 clipboard.setText(AnnotatedString(code))
                 Haptics.impact(Haptics.Impact.Light)
+                copyJob?.cancel()
+                copySeq += 1
                 copied = true
-                scope.launch { delay(1200); copied = false }
+                copyJob = scope.launch { delay(1500); copied = false }
             }
         }
         Hairline()
-        if (showCode) {
-            Box(Modifier.horizontalScroll(rememberScrollState())) {
-                Box(Modifier.padding(12.dp)) { HighlightedCode(code, "mermaid", false) }
-            }
-        } else {
-            // The page draws the picture; touches belong to the row, so the
-            // chat scrolls through it and a tap opens it full screen.
-            Box(
-                Modifier.fillMaxWidth()
-                    .height(if (height > 0) height.dp else 120.dp)
+        Box(Modifier.fillMaxWidth().copySweep(copySeq, dark)) {
+            if (showCode) {
+                Box(Modifier.horizontalScroll(rememberScrollState())) {
+                    Box(Modifier.padding(12.dp)) { HighlightedCode(code, "mermaid", false) }
+                }
+            } else {
+                // The page draws the picture; touches belong to the row, so the
+                // chat scrolls through it and a tap opens it full screen.
+                Box(
+                    Modifier.fillMaxWidth()
+                        .height(if (height > 0) height.dp else 120.dp)
                     .semantics { contentDescription = "Diagram"; testTag = "mermaidDiagram" }
                     .pressable(scale = 1f, dim = 1f) { full = true },
                 contentAlignment = Alignment.Center,
@@ -146,14 +163,24 @@ fun MermaidBlockView(source: String, code: String) {
                 if (height == 0) CircularProgressIndicator(Modifier.size(20.dp), color = Sys.secondaryLabel, strokeWidth = 2.dp)
             }
         }
+        }
     }
     if (full) MermaidFullView(code, dark) { full = false }
 }
 
 @Composable
-private fun HeaderButton(symbol: String, action: () -> Unit) {
-    Box(Modifier.size(28.dp, 24.dp).pressable(scale = 1f, dim = 0.7f, onClick = action), contentAlignment = Alignment.Center) {
-        Sym(symbol, IosFont.caption.semibold, Sys.secondaryLabel)
+private fun HeaderButton(symbol: String, tint: Color? = null, action: () -> Unit) {
+    Box(Modifier.size(28.dp, 24.dp).pressable(scale = 0.92f, dim = 0.75f, onClick = action), contentAlignment = Alignment.Center) {
+        AnimatedContent(
+            targetState = symbol,
+            transitionSpec = {
+                (scaleIn(initialScale = 0.65f, animationSpec = Motion.pop()) + fadeIn(tween(150, easing = Motion.enter)))
+                    .togetherWith(scaleOut(targetScale = 0.65f, animationSpec = tween(110)) + fadeOut(tween(110)))
+            },
+            label = "mermaid-hdr-ic",
+        ) { sym ->
+            Sym(sym, IosFont.caption.semibold, tint ?: Sys.secondaryLabel)
+        }
     }
 }
 

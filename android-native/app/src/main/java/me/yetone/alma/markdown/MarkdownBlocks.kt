@@ -7,6 +7,16 @@
 
 package me.yetone.alma.markdown
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -33,6 +43,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -67,6 +78,7 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import me.yetone.alma.design.Hairline
@@ -76,10 +88,12 @@ import me.yetone.alma.design.sysFont
 import me.yetone.alma.design.LocalDark
 import me.yetone.alma.design.Mono
 import me.yetone.alma.design.MonoTracking
+import me.yetone.alma.design.Motion
 import me.yetone.alma.design.Sym
 import me.yetone.alma.design.Sys
 import me.yetone.alma.design.T
 import me.yetone.alma.design.Theme
+import me.yetone.alma.design.copySweep
 import me.yetone.alma.design.medium
 import me.yetone.alma.design.pressable
 import me.yetone.alma.design.semibold
@@ -1080,10 +1094,14 @@ fun CodeBlockView(source: String, streaming: Boolean = false, diagram: Boolean =
         return
     }
     var copied by remember { mutableStateOf(false) }
+    var copySeq by remember { mutableIntStateOf(0) }
+    var copyJob by remember { mutableStateOf<Job?>(null) }
+    val dark = LocalDark.current
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
     val p = remember(source) { parseFence(source) }
     val shape = RoundedCornerShape(Theme.Radius.code)
+    val copyTint = if (copied) Motion.copiedTint(dark) else Sys.secondaryLabel
     Column(
         Modifier.fillMaxWidth()
             .clip(shape)
@@ -1097,18 +1115,43 @@ fun CodeBlockView(source: String, streaming: Boolean = false, diagram: Boolean =
         ) {
             T(p.first.ifEmpty { "code" }, IosFont.caption.medium, Sys.secondaryLabel)
             Spacer(Modifier.weight(1f))
-            Box(
-                Modifier.size(28.dp, 24.dp).pressable(scale = 1f, dim = 0.7f) {
-                    clipboard.setText(AnnotatedString(p.second))
-                    Haptics.impact(Haptics.Impact.Light)
-                    copied = true
-                    scope.launch { delay(1200); copied = false }
-                },
-                contentAlignment = Alignment.Center,
-            ) { Sym(if (copied) "checkmark" else "doc.on.doc", IosFont.caption.semibold, Sys.secondaryLabel) }
+            Row(
+                Modifier.height(24.dp)
+                    .padding(horizontal = 4.dp)
+                    .pressable(scale = 0.92f, dim = 0.75f) {
+                        clipboard.setText(AnnotatedString(p.second))
+                        Haptics.impact(Haptics.Impact.Light)
+                        copyJob?.cancel()
+                        copySeq += 1
+                        copied = true
+                        copyJob = scope.launch { delay(1500); copied = false }
+                    },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                AnimatedVisibility(
+                    visible = copied,
+                    enter = fadeIn(tween(150, easing = Motion.enter)) + expandHorizontally(Motion.snappySize),
+                    exit = fadeOut(tween(110)) + shrinkHorizontally(Motion.snappySize),
+                ) {
+                    T("Copied", IosFont.caption.medium, copyTint)
+                }
+                Box(Modifier.size(18.dp, 24.dp), contentAlignment = Alignment.Center) {
+                    AnimatedContent(
+                        targetState = copied,
+                        transitionSpec = {
+                            (scaleIn(initialScale = 0.65f, animationSpec = Motion.pop()) + fadeIn(tween(150, easing = Motion.enter)))
+                                .togetherWith(scaleOut(targetScale = 0.65f, animationSpec = tween(110)) + fadeOut(tween(110)))
+                        },
+                        label = "code-copy-ic",
+                    ) { isCopied ->
+                        Sym(if (isCopied) "checkmark" else "doc.on.doc", IosFont.caption.semibold, copyTint)
+                    }
+                }
+            }
         }
         Hairline()
-        Box(Modifier.horizontalScroll(rememberScrollState())) {
+        Box(Modifier.fillMaxWidth().copySweep(copySeq, dark).horizontalScroll(rememberScrollState())) {
             Box(Modifier.padding(12.dp)) { HighlightedCode(p.second, p.first, streaming) }
         }
     }

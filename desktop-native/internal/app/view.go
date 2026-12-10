@@ -287,15 +287,15 @@ func (g ghostIcon) build(c *ui.Context, p *theme.Palette, icon *ui.SVG, label st
 	}
 	// Button's disabled:opacity-50 is Disabled's own half alpha (mygo
 	// ownAlpha); m3: an Opacity(0.5) here dimmed it twice.
-	sc := g.scale
-	if sc == 0 {
-		sc = 1
-	}
-	if sc = fadeValue(b, scaleKey{}, sc, d); sc != 1 {
-		b.TransformOrigin(0.5, 0.5).Scale(sc, sc)
+	if g.scale != 0 {
+		if sc := fadeValue(b, scaleKey{}, g.scale, d); sc != 1 {
+			b.TransformOrigin(0.5, 0.5).Scale(sc, sc)
+		}
+	} else {
+		mgPress(b, .92, b.Pressed() && !g.disabled)
 	}
 	return b.Children(func() {
-		ui.Icon(c, icon).Size(g.icon, g.icon).TextColor(fg)
+		mcIconSwap(c, "mc-ic", icon, g.icon, fg, 0, 0, 0)
 	})
 }
 

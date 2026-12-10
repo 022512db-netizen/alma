@@ -138,10 +138,9 @@ func (a *App) msgTableOverlay(p *theme.Palette) func(c *ui.Context, d *parser.Do
 		btn := ghostIcon{w: 22, radius: radiusSm, icon: 13, fg: p.MutedForeground, hoverFg: p.Foreground}
 		bar := ui.Row(c.Key(key)).Absolute().Top(5).Right(5).Gap(1).Padding(1).
 			Background(p.Background).Border(1, p.Border).Radius(radiusMd)
-		copied := false
-		if t := a.copiedAt[key]; !t.IsZero() && c.Now().Sub(t) < 2*time.Second {
-			copied = true
-		}
+		copiedAt := a.copiedAt[key]
+		copied := !copiedAt.IsZero() && c.Now().Sub(copiedAt) < 2*time.Second
+		mcCopySweep(c, box, copiedAt, mcSweepFill(p), 4, 28)
 		op := float32(0)
 		if box.Hovered() || bar.FocusWithin() || copied {
 			op = 1
@@ -150,11 +149,12 @@ func (a *App) msgTableOverlay(p *theme.Palette) func(c *ui.Context, d *parser.Do
 		op = bar.AnimateWith("op", op, 150*time.Millisecond, ui.CubicBezier(.25, .1, .25, 1))
 		bar.Opacity(op)
 		bar.Children(func() {
-			icon := luCopy
+			copyBtn, icon := btn, luCopy
 			if copied {
-				icon = luCheck
+				okFg := msgGreen(p)
+				copyBtn.fg, copyBtn.hoverFg, icon = okFg, okFg, luCheck
 			}
-			if btn.build(c.Key("copy"), p, icon, i18n.T("streamdown.copyTable", "Copy table")).Clicked() {
+			if copyBtn.build(c.Key("copy"), p, icon, i18n.T("streamdown.copyTable", "Copy table")).Clicked() {
 				c.WriteClipboard(strings.TrimRight(src[b.Start:b.End], "\n"))
 				a.copiedAt[key] = c.Now()
 				c.After(2 * time.Second)

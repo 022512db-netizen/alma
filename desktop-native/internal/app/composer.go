@@ -526,18 +526,18 @@ func (a *App) cmpSubmitButton(c *ui.Context, p *theme.Palette, status string, di
 		bg = p.Primary.Alpha(0.85)
 	}
 	bg, fg = fa7RetroSubmit(b, status, disabled, hovered, bg, fg) // fa7_retro.go
+	mgPress(b, .9, b.Pressed() && !disabled)
 	b.Background(bg).Transition(colorFade(150 * time.Millisecond)).Children(func() {
+		icon, sz, dx, dy, spin := luSend, float32(iconSize), float32(-1), float32(1), time.Duration(0)
 		switch status {
 		case "streaming":
-			ui.Icon(c, cmpSquareFill).Size(11.4, 11.4).TextColor(fg)
+			icon, sz, dx, dy = cmpSquareFill, 11.4, 0, 0
 		case "error": // fa5_qc.go: XIcon size-4
-			ui.Icon(c, luX).Size(iconSize, iconSize).TextColor(fg)
+			icon, sz, dx, dy = luX, iconSize, 0, 0
 		case "submitted":
-			ic := ui.Icon(c, cmpLoader2).Size(iconSize, iconSize).TextColor(fg)
-			ic.Rotate(spinDeg(ic, "spin", time.Second))
-		default:
-			ui.Icon(c, luSend).Size(iconSize, iconSize).TextColor(fg).Translate(-1, 1)
+			icon, sz, dx, dy, spin = cmpLoader2, iconSize, 0, 0, time.Second
 		}
+		mcIconSwap(c, "submit-ic", icon, sz, fg, dx, dy, spin)
 	})
 	if b.Clicked() && !disabled {
 		fn()
@@ -589,10 +589,12 @@ func (a *App) cmpModelChip(c *ui.Context, p *theme.Palette, key, cur string, sho
 	// truncates) when the toolbar is narrow.
 	b := ui.ButtonBase(c).Height(29.3).Radius(radiusMd).PaddingStart(9.7).PaddingEnd(9.8).AlignItems(ui.Center).Label("Model: " + label).MinWidth(0).Shrink(1)
 	fg := p.Foreground.Alpha(0.8)
-	if b.Hovered() || (a.cmp.modelOpen && a.cmp.modelFor == key) {
+	open := a.cmp.modelOpen && a.cmp.modelFor == key
+	if b.Hovered() || open {
 		b.Background(rowHover(p))
 		fg = p.Foreground
 	}
+	mgPress(b, .97, b.Pressed())
 	b.Transition(colorFade(150 * time.Millisecond)).Children(func() {
 		if ptype == "" {
 			// m2: ProviderLogo draws nothing without a provider type.
@@ -604,10 +606,12 @@ func (a *App) cmpModelChip(c *ui.Context, p *theme.Palette, key, cur string, sho
 		// what gives up room in a narrow toolbar (truncate): it ends in an
 		// ellipsis instead of being cut off at the toolbar's edge.
 		if showLabel || ptype == "" {
-			ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(fg).MarginStart(m2If(ptype != "", float32(5), 0)).MaxLines(1).Ellipsis("…").MaxWidth(200).MinWidth(0)
+			lbl := ui.Text(c.Key("lbl"), label).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(fg).MarginStart(m2If(ptype != "", float32(5), 0)).MaxLines(1).Ellipsis("…").MaxWidth(200).MinWidth(0)
+			mcBlurSettle(c, lbl, label, false)
 		}
 		if showLabel {
-			ui.Icon(c, luChevronDown).Size(iconSize, iconSize).TextColor(p.Foreground).Opacity(0.4).MarginStart(4.9).Shrink(0)
+			ch := ui.Icon(c.Key("chev"), luChevronDown).Size(iconSize, iconSize).TextColor(p.Foreground).Opacity(0.4).MarginStart(4.9).Shrink(0)
+			mcChevron(c, ch, open)
 		}
 	})
 	if b.Clicked() {
@@ -666,17 +670,25 @@ func (a *App) contextGauge(c *ui.Context, p *theme.Palette) {
 		b.Background(p.Muted)
 	}
 	b.Children(func() {
-		ui.Box(c).Size(14, 14).Draw(func(pt *ui.Painter, r ui.Rect) {
+		targetDeg := float32(math.Min(max(pct, 0), 100)) * 3.6
+		gauge := ui.Box(c.Key("ctx-ring")).Size(14, 14)
+		deg := targetDeg
+		if c.Preferences().ReduceMotion || w3On() {
+			deg = gauge.Jump(mcCtxGaugeKey{}, targetDeg)
+		} else {
+			deg = gauge.Spring(mcCtxGaugeKey{}, targetDeg, mcSpringSoft)
+		}
+		gauge.Draw(func(pt *ui.Painter, r ui.Rect) {
 			cx, cy := r.X+r.W/2, r.Y+r.H/2
 			ring(pt, cx, cy, 5, 0, 360, cvGaugeTrack(col))
-			if pct > 0 {
-				ring(pt, cx, cy, 5, 0, float32(math.Min(pct, 100))*3.6, col)
+			if deg > 0.5 {
+				ring(pt, cx, cy, 5, 0, min(deg, 360), col)
 			}
 		})
 		// The ring alone says how full it is; the figure joins it only as
 		// the window nears its end, and the card on hover has the rest.
 		if shown >= cmpGaugeShowPct {
-			ui.Text(c, fmt.Sprintf("%d%%", shown)).FontSize(textXs).LineHeight(lhXs).FontWeight(500).FontFeatures("tnum").TextColor(col)
+			mgRoll(c, "ctx-pct", fmt.Sprintf("%d%%", shown), textXs, lhXs, col)
 		}
 	})
 	a.cvGauge(c, p, b, u) // chatview_gauge.go: hover tone, popover

@@ -192,12 +192,12 @@ func (a *App) toaster(c *ui.Context, p *theme.Palette) {
 				move, fade := toastMove, toastMove
 				switch {
 				case removed && isFront:
-					y, op = -own, 0
+					y, op, sc = -own*0.65, 0, 0.96
 				case removed && expanded:
-					y, op = before+float32(live)*toastGap-own, 0
+					y, op, sc = before+float32(live)*toastGap-own*0.65, 0, 0.96
 				case removed:
-					y, op = own*0.4, 0
-					move, fade = 500*time.Millisecond, 200*time.Millisecond
+					y, op, sc = own*0.35, 0, 0.94
+					move, fade = 500*time.Millisecond, 150*time.Millisecond
 				case expanded:
 					y = before + float32(live)*toastGap
 				case !isFront:
@@ -209,21 +209,44 @@ func (a *App) toaster(c *ui.Context, p *theme.Palette) {
 				t := ui.Column(c.Key(it.id)).Absolute().Top(0).Left(0).Width(z2ToastW(it))
 				y, op = m1ToastSwipeHold(t, y, op) // m1_toast_swipe.go
 				if it.h == 0 {
-					// Mounting: from translateY(-100%), transparent.
-					t.Jump(toastY{}, -own)
+					// Mounting: lift in smoothly from above with a subtle scale settle.
+					t.Jump(toastY{}, -own*0.85)
 					t.Jump(toastOpacity{}, 0)
 					t.Jump(toastHeight{}, h)
 					t.Jump(toastContent{}, content)
+					t.Jump(mpToastScale{}, 0.95)
 				}
-				y = t.AnimateWith(toastY{}, y, move, cssEase)
-				op = t.AnimateWith(toastOpacity{}, op, fade, cssEase)
-				h = t.AnimateWith(toastHeight{}, h, toastMove, cssEase)
-				content = t.AnimateWith(toastContent{}, content, toastMove, cssEase)
-				sc = t.AnimateWith(mpToastScale{}, sc, toastMove, cssEase) // mp_tips.go: sonner eases transform
+				reduce := c.Preferences().ReduceMotion
+				switch {
+				case reduce:
+					y = t.Jump(toastY{}, y)
+					h = t.Jump(toastHeight{}, h)
+					sc = t.Jump(mpToastScale{}, sc)
+					op = t.AnimateWith(toastOpacity{}, op, 120*time.Millisecond, hdcEaseOut)
+					content = t.AnimateWith(toastContent{}, content, 120*time.Millisecond, hdcEaseOut)
+				case removed:
+					_ = move
+					y = t.AnimateWith(toastY{}, y, toastUnmount, menuEase)
+					op = t.AnimateWith(toastOpacity{}, op, min(fade, 170*time.Millisecond), menuEase)
+					h = t.AnimateWith(toastHeight{}, h, toastUnmount, menuEase)
+					content = t.AnimateWith(toastContent{}, content, 140*time.Millisecond, menuEase)
+					sc = t.AnimateWith(mpToastScale{}, sc, toastUnmount, menuEase)
+				default:
+					y = t.Spring(toastY{}, y, mcSpringSoft)
+					op = t.AnimateWith(toastOpacity{}, op, 180*time.Millisecond, hdcEaseOut)
+					h = t.Spring(toastHeight{}, h, mcSpringSoft)
+					content = t.AnimateWith(toastContent{}, content, 200*time.Millisecond, hdcEaseOut)
+					sc = t.Spring(mpToastScale{}, sc, mcSpringSoft)
+				}
 				y, op = m1ToastSwipe(c, t, it, own, y, op)
-				t.Height(h).Padding(toastPadding).Radius(8).Background(bg).Border(1, border).
+				t.Height(max(0, h)).Padding(toastPadding).Radius(8).Background(bg).Border(1, border).
 					Shadow(0, 4, 12, 0, ui.RGBA(0, 0, 0, 0.1)).Justify(ui.Center).
-					TransformOrigin(0.5, 0.5).Scale(sc, sc).Translate(0, y).Opacity(op)
+					TransformOrigin(0.5, 0.5).Scale(sc, sc).Translate(0, y).Opacity(min(max(op, 0), 1))
+				if removed && !reduce {
+					if blur := (1 - min(max(op, 0), 1)) * 1.2; blur > 0.1 {
+						t.Blur(blur)
+					}
+				}
 				if !removed && t.Hovered() {
 					hover = true
 				}

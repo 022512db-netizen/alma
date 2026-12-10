@@ -675,14 +675,14 @@ func (a *App) artTabThumb(c *ui.Context, strip ui.Element, p *theme.Palette, s *
 		s.thumbSliding = s.thumbFor != ""
 		s.thumbFor = s.tab
 	}
-	if s.thumbSliding {
-		tx, tw := x, w
-		x = strip.AnimateWith(artThumbXKey{}, tx, artThumbSlide, hdcEaseInOut)
-		w = strip.AnimateWith(artThumbWKey{}, tw, artThumbSlide, hdcEaseInOut)
-		s.thumbSliding = x != tx || w != tw
+	if s.thumbSliding && !c.Preferences().ReduceMotion && !w3On() {
+		x = strip.Spring(artThumbXKey{}, x, artTabSpring)
+		w = strip.Spring(artThumbWKey{}, w, artTabSpring)
+		s.thumbSliding = !strip.Settled(artThumbXKey{}) || !strip.Settled(artThumbWKey{})
 	} else {
 		strip.Jump(artThumbXKey{}, x)
 		strip.Jump(artThumbWKey{}, w)
+		s.thumbSliding = false
 	}
 	fill := artThumbFill(p)
 	strip.Draw(func(pa *ui.Painter, b ui.Rect) {
@@ -713,8 +713,11 @@ func artTabHoverFill(p *theme.Palette) ui.Color {
 type artThumbXKey struct{}
 type artThumbWKey struct{}
 
-// artThumbSlide is how long the open tab's fill takes to move.
+// artThumbSlide is the test window's reference duration; artTabSpring settles
+// well inside it across wide dock tab jumps while staying interruptible.
 const artThumbSlide = 220 * time.Millisecond
+
+var artTabSpring = hdsFramerSpring(280*time.Millisecond, 0)
 
 // artTabButton is a tab; the open one's fill is the strip's (artTabThumb).
 func (a *App) artTabButton(c *ui.Context, p *theme.Palette, s *artState, t artTab) ui.Element {
@@ -746,6 +749,7 @@ func (a *App) artTabButton(c *ui.Context, p *theme.Palette, s *artState, t artTa
 		a.f6.tabReq = false
 		b.FocusFromKeyboard()
 	}
+	mgPress(b, .97, b.Pressed() && !active)
 	b.Transition(colorFade(hoverDuration))
 	fg = fadeColor(b, fgKey{}, fg, hoverDuration)
 	b.Children(func() { a.artTabBody(c, p, s, t, s.compact, fg) })

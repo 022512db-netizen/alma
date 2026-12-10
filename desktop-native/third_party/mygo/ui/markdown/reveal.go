@@ -260,8 +260,9 @@ func (rs *revealState) fadeAt(now time.Time, reduceMotion bool, r *Reveal) func(
 		}
 		age := now.Sub(marks[lo-1].t)
 		a := float32(age) / float32(fade)
-		// Quantized, so that the spans of text alike stay one.
-		return min(1, float32(int(ease(min(a, 1))*16))/16)
+		// Quantized to 32 rounded steps so same-age spans coalesce without
+		// truncating early fade frames to invisible.
+		return min(1, float32(int(ease(min(a, 1))*32+0.5))/32)
 	}
 }
 
