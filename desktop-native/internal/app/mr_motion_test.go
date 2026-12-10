@@ -159,7 +159,7 @@ func TestMrBrailleSpinner(t *testing.T) {
 	for _, k := range []struct {
 		ms   int64
 		want int
-	}{{0, 0}, {79, 0}, {80, 1}, {559, 6}, {640, 0}} {
+	}{{0, 0}, {79, 0}, {80, 1}, {559, 6}, {640, 8}, {800, 0}} {
 		if f := mrBrailleFrame(k.ms*int64(time.Millisecond), tick); f != k.want {
 			t.Errorf("%dms: frame %d, want %d", k.ms, f, k.want)
 		}

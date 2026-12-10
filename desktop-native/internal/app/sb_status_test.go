@@ -340,3 +340,38 @@ func TestSbStatusKeepsAlmaSmall(t *testing.T) {
 		t.Fatalf("open with nothing running, her card is %v tall, want her grown size %v", r.H, rest+sbMascotSize*sbMascotGrow)
 	}
 }
+
+// A chat opened from Running stays listed while it runs, so the group is
+// not gone the moment it is clicked; one that starts while open keeps out
+// (Discord: ndemonctur, 有正在执行的任务，但是不显示了).
+func TestSbStatusOpenedStaysListed(t *testing.T) {
+	a, tt := sbStatusApp(t)
+	a.generating = map[string]bool{"c5": true}
+	a.sbTouch()
+	sbStatusFrames(tt)
+	if _, ok := tt.Find("Running"); !ok {
+		t.Fatalf("no Running group; texts: %q", tt.Texts())
+	}
+	a.ux21OpenRow("c5")
+	a.sbTouch()
+	sbStatusFrames(tt)
+	if a.current != "c5" {
+		t.Fatalf("current %q, want c5", a.current)
+	}
+	if _, ok := tt.Find("Running"); !ok {
+		t.Fatalf("the Running group went when its chat was opened; texts: %q", tt.Texts())
+	}
+	if r := a.sbStatusRows(); len(r) != 1 || r[0].t.ID != "c5" {
+		t.Fatalf("the group lists %v, want c5 still running", r)
+	}
+	// Done, it leaves; run again while open, it keeps out.
+	a.generating = map[string]bool{}
+	a.sbTouch()
+	sbStatusFrames(tt)
+	a.generating = map[string]bool{"c5": true}
+	a.sbTouch()
+	sbStatusFrames(tt)
+	if _, ok := tt.Find("Running"); ok {
+		t.Fatalf("a run started in the open chat listed it; texts: %q", tt.Texts())
+	}
+}

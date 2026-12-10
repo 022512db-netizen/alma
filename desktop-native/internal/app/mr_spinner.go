@@ -8,9 +8,11 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
-// mrBrailleFrames is WorkingIndicator's FRAMES, ora's "dots": seven of
-// eight braille dots lit, the missing one going round.
-var mrBrailleFrames = [...]string{"⣾", "⣽", "⣻", "⢿", "⡿", "⣟", "⣯", "⣷"}
+// mrBrailleFrames is ora's "dots": three or four dots running round the
+// cell. WorkingIndicator's seven of eight lit, the gap going round, held
+// still read as a drag grip and barely moved (Discord: INNOKSADK,
+// ndemonctur, running 那个动效还是很不明显).
+var mrBrailleFrames = [...]string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
 
 // mrBrailleGlyphs caches each frame's glyphs, shaped once.
 var mrBrailleGlyphs [len(mrBrailleFrames)][]ui.Glyph
@@ -54,7 +56,10 @@ func mrBrailleSpinner(c *ui.Context) ui.Element {
 		// leading-none: a 12px line box centred in the 9.75px box.
 		top := r.Y + (r.H-mrBrailleFont.Size)/2
 		base := top + (mrBrailleFont.Size-m.Ascent-m.Descent)/2 + m.Ascent
-		col := pt.Theme().TextMuted
-		pt.Glyphs(g, r.X+(r.W-adv)/2, base, col.Alpha(float32(col.A)/255*0.6))
+		// The sidebar's working mark: foreground at 70%, not muted at 60%,
+		// which on a dark sidebar read as a smudge, the dot going round
+		// lost in it (Discord: INNOKSADK, ndemonctur).
+		col := pt.Theme().Text
+		pt.Glyphs(g, r.X+(r.W-adv)/2, base, col.Alpha(float32(col.A)/255*0.7))
 	})
 }

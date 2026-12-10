@@ -50,13 +50,23 @@ func (a *App) sbStatusRows() []sbStatusRow {
 			}
 		}
 	}
+	listed := a.sb.proj.statusListed
 	if len(needs) == 0 && len(a.generating) == 0 && len(a.unread) == 0 {
+		if len(listed) > 0 {
+			a.sb.proj.statusListed = nil
+		}
 		return nil
 	}
 	var n, r, u []sbStatusRow
 	for i := range a.threads {
 		t := &a.threads[i]
-		if t.ID == a.current || t.ID == a.sb.pers.id && a.persCardShown() { // Alma's own card shows its spinner
+		// A chat opened from the group stays in it while its state lasts:
+		// clicked, a Running row went from the list, and the group with it
+		// when it was the only one, so a chat still working read as nowhere
+		// (Discord: ndemonctur, 有正在执行的任务，但是不显示了). One that starts
+		// while open (a send there) still keeps out, so the list never
+		// shifts under the composer.
+		if t.ID == a.current && !listed[t.ID] || t.ID == a.sb.pers.id && a.persCardShown() { // Alma's own card shows its spinner
 			continue
 		}
 		switch {
@@ -68,7 +78,22 @@ func (a *App) sbStatusRows() []sbStatusRow {
 			u = append(u, sbStatusRow{*t, sbStUnread})
 		}
 	}
-	return append(append(n, r...), u...)
+	rows := append(append(n, r...), u...)
+	if len(rows) != len(listed) || func() bool {
+		for _, x := range rows {
+			if !listed[x.t.ID] {
+				return true
+			}
+		}
+		return false
+	}() {
+		m := make(map[string]bool, len(rows))
+		for _, x := range rows {
+			m[x.t.ID] = true
+		}
+		a.sb.proj.statusListed = m
+	}
+	return rows
 }
 
 // sbStatusSection draws the group; it glides open and shut on its
@@ -168,12 +193,16 @@ func (a *App) sbStatusRow(c *ui.Context, p *theme.Palette, r sbStatusRow) {
 	id := t.ID
 	row := ui.ButtonBase(c.Key("st" + id)).Height(mgNavSubH).Radius(mgNavSubRadius).PaddingX(8).Gap(8).AlignItems(ui.Center).Label(sbTitle(t))
 	hovered := row.Hovered()
-	if hovered {
+	active := a.current == id
+	switch {
+	case active:
+		row.Background(mgNavHl(p))
+	case hovered:
 		row.Background(sbHoverFill(p).Alpha(0.6))
 	}
 	row.Transition(colorFade(rowDuration))
 	fg := mgCtlFg(p)
-	if hovered {
+	if hovered || active {
 		fg = p.Foreground
 	}
 	fg = fadeColor(row, fgKey{}, fg, hoverDuration)
@@ -197,7 +226,7 @@ func (a *App) sbStatusRow(c *ui.Context, p *theme.Palette, r sbStatusRow) {
 		a.gwcRedact(ui.Text(c, a.sbWsDisplayName(t.WorkspaceID)).MaxLines(1).Ellipsis("…").Shrink(2).MinWidth(0).MaxWidth(90).
 			FontSize(mgTextLabel).LineHeight(1.43).TextColor(p.MutedForeground), p.MutedForeground, gwcBar)
 	})
-	if row.Clicked() {
+	if row.Clicked() && !active {
 		a.ux21OpenRow(id)
 		// The group lists chats of every workspace: the footer's workspace
 		// follows to the one the chat is in, and the tree below opens on

@@ -102,18 +102,19 @@ type sbProjGroup struct {
 
 // sbProjState holds what the project list builds and draws from.
 type sbProjState struct {
-	groups      []sbProjGroup
-	rev         int // collapse / reveal toggles
-	projects    int
-	total       int
-	pinH        float32
-	pinMenu     *sbMenuState
-	pinMenuLast sbMenuState
-	pinMenuPres presence
-	pluginN     int
-	pluginAsked bool
-	statusH     float32       // sb_status.go: the status group's measured height
-	statusLast  []sbStatusRow // and its rows, kept while it glides shut
+	groups       []sbProjGroup
+	rev          int // collapse / reveal toggles
+	projects     int
+	total        int
+	pinH         float32
+	pinMenu      *sbMenuState
+	pinMenuLast  sbMenuState
+	pinMenuPres  presence
+	pluginN      int
+	pluginAsked  bool
+	statusH      float32         // sb_status.go: the status group's measured height
+	statusLast   []sbStatusRow   // and its rows, kept while it glides shut
+	statusListed map[string]bool // the chats the group lists: one opened from it stays
 }
 
 // sbParseISOFast parses the common UTC ISO-8601 / SQLite timestamps
