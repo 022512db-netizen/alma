@@ -109,6 +109,13 @@ class BrowserRTC(val onAudio: ((AudioTrack) -> Unit)? = null, val onEvent: (Even
     private var motion: DataChannel? = null
     private var remoteSet = false
     private val pendingIce = mutableListOf<IceCandidate>()
+    /** Our own candidates gathered before the answer went out (main). The
+     *  Java API reports setLocalDescription's success after the first (LAN)
+     *  candidates, and a Mac takes none before the answer: sent first,
+     *  they were lost and the link fell back to the relay on a shared LAN
+     *  (Discord: haohaolalahao). */
+    private var answerSent = false
+    private val earlyIce = mutableListOf<JsonValue>()
     private var closed = false
 
     // MARK: - Signaling
@@ -162,6 +169,9 @@ class BrowserRTC(val onAudio: ((AudioTrack) -> Unit)? = null, val onEvent: (Even
             setDescription(pc, answer, remote = false)
             if (closed) return
             onEvent(Event.Answer(answer.description))
+            answerSent = true
+            for (c in earlyIce) onEvent(Event.Ice(c))
+            earlyIce.clear()
         } catch (e: Throwable) {
             fail("negotiation: ${e.message}")
         }
@@ -303,7 +313,7 @@ class BrowserRTC(val onAudio: ((AudioTrack) -> Unit)? = null, val onEvent: (Even
             )
             main.launch {
                 if (closed) return@launch
-                onEvent(Event.Ice(json))
+                if (!answerSent) earlyIce.add(json) else onEvent(Event.Ice(json))
             }
         }
 

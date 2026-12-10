@@ -210,6 +210,11 @@ type Z4RTCSend struct {
 	audioTx *webrtc.RTPSender
 	// audioOff: the phone's answer declined the sound (mu).
 	audioOff bool
+	// early: the phone's candidates that came before its answer (iceMu);
+	// answered: the answer is set and candidates go straight in.
+	iceMu    sync.Mutex
+	early    []webrtc.ICECandidateInit
+	answered bool
 	sender   *webrtc.RTPSender
 	profile  string // what the encoder would make before negotiation
 
@@ -639,16 +644,39 @@ func (s *Z4RTCSend) Answer(sdp string) {
 		}
 		sdp = Z4MungeOpus(sdp)
 	}
+	s.iceMu.Lock()
+	defer s.iceMu.Unlock()
 	if err := s.pc.SetRemoteDescription(webrtc.SessionDescription{Type: webrtc.SDPTypeAnswer, SDP: sdp}); err != nil {
 		s.log("answer: " + err.Error())
+		return
 	}
+	s.answered = true
+	for _, c := range s.early {
+		if err := s.pc.AddICECandidate(c); err != nil {
+			s.log("ice: " + err.Error())
+		}
+	}
+	s.early = nil
 }
 
 // AddICE takes one of the phone's candidates ({candidate, sdpMid, ...}).
+// One that comes before the answer waits for it: pion refuses a candidate
+// with no remote description, and Android's WebRTC hands its first
+// candidates (the LAN ones) out before its answer is ready, so they were
+// lost and a phone beside the Mac could only get through the relay
+// (Discord: haohaolalahao).
 func (s *Z4RTCSend) AddICE(v any) {
 	b, _ := json.Marshal(v)
 	var c webrtc.ICECandidateInit
 	if json.Unmarshal(b, &c) != nil || c.Candidate == "" {
+		return
+	}
+	s.iceMu.Lock()
+	defer s.iceMu.Unlock()
+	if !s.answered {
+		if len(s.early) < 64 {
+			s.early = append(s.early, c)
+		}
 		return
 	}
 	if err := s.pc.AddICECandidate(c); err != nil {
