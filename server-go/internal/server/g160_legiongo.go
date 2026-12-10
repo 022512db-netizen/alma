@@ -67,9 +67,11 @@ func (h *legionHost) host() legion.Host {
 		ProjectAt:       func(cwd string) *legion.Project { return h.project(`"path" = ? AND "remote_host_id" IS NULL`, cwd) },
 		InstalledAgents: h.lh.InstalledAgents,
 		Computers:       h.computers,
-		CreateThread:    h.lh.CreateThread,
+		CreateThread: func(ctx context.Context, title, projectID, model string) (string, error) {
+			return h.lh.CreateThread(ctx, title, projectID, model, "")
+		},
 		SendAlma: func(ctx context.Context, threadID, text, model string) (int, any) {
-			return h.lh.SendAlma(ctx, threadID, text, "", model)
+			return h.lh.SendAlma(ctx, threadID, text, "", model, "")
 		},
 		StartHerdr: h.startHerdr,
 		StartLead:  h.startLead,

@@ -425,7 +425,7 @@ const LeadSkill = "---\n" +
 	"| Command | What it is for |\n" +
 	"|---|---|\n" +
 	"| `alma lead start [--goal \"…\"]` | This conversation leads. |\n" +
-	"| `alma lead spawn [--agent alma\\|claude\\|codex\\|pi\\|agy] [--computer NAME] [--cwd DIR] [--model M] \"<title>\" --file -` | Start a thread; the brief comes on stdin. Prints `#n` and its ref. |\n" +
+	"| `alma lead spawn [--agent alma\\|claude\\|codex\\|pi\\|agy] [--computer NAME] [--cwd DIR] [--model M] [--effort E] \"<title>\" --file -` | Start a thread; the brief comes on stdin. Prints `#n` and its ref. |\n" +
 	"| `alma lead wait [#n …] [--any] [--timeout 9m]` | Block until the threads stop; prints their last replies. |\n" +
 	"| `alma lead send #n \"<text>\"` | A follow-up or a correction. |\n" +
 	"| `alma lead read #n [--limit 40]` | The thread's conversation, when its last reply is not enough. |\n" +

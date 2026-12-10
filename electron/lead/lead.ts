@@ -46,6 +46,9 @@ export class LeadError extends Error {
     }
 }
 
+/** The reasoning efforts `alma lead spawn --effort` takes. */
+export const LEAD_EFFORTS: readonly string[] = ['off', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
+
 export interface LeadMessage {
     role: string;
     text: string;
@@ -53,10 +56,14 @@ export interface LeadMessage {
 
 export interface LeadHost {
     /** An Alma chat's title and project, or null when it is gone. */
-    thread(threadId: string): { id: string; title: string; projectId: string | null; cwd: string | null } | null;
-    createThread(title: string, opts: { projectId?: string | null; model?: string }): string;
+    thread(threadId: string): { id: string; title: string; projectId: string | null; cwd: string | null; effort?: string | null } | null;
+    createThread(title: string, opts: { projectId?: string | null; model?: string; effort?: string }): string;
     /** `alma thread send`'s path: a turn in the chat with `text` as its user message. */
-    sendAlma(threadId: string, text: string, opts: { fromThreadId?: string; model?: string }): Promise<{ status: number; body: unknown }>;
+    sendAlma(
+        threadId: string,
+        text: string,
+        opts: { fromThreadId?: string; model?: string; reasoningEffort?: string },
+    ): Promise<{ status: number; body: unknown }>;
     /** run-status (threadFanout.ts): its state, last reply, and whether anything answered yet. */
     almaStatus(threadId: string): { state: string; reply: string | null; answered: boolean } | null;
     waitsOnUser(threadId: string): Promise<boolean>;
@@ -587,14 +594,23 @@ export class LeadService {
         const n = l.children.reduce((m, x) => Math.max(m, x.n), 0) + 1;
         const text = childBrief({ leadTitle: this.info(l).title, leadRef, title, brief, n });
         const model = str(b.model);
+        const effort = str(b.effort);
+        if (effort && !LEAD_EFFORTS.includes(effort)) throw new LeadError(400, `effort is ${LEAD_EFFORTS.join(', ')}`);
         let ref: string;
         if (agent === 'alma') {
             const projectId = str(b.projectId) ?? leadDesc.projectId;
-            const threadId = this.host.createThread(title, { projectId, ...(model ? { model } : {}) });
+            // The lead chat's reasoning effort, unless --effort says otherwise
+            // (children ran at the default medium under a high lead; Discord: theearlywinter).
+            const childEffort = effort ?? (leadP.kind === 'alma' ? (this.host.thread(leadP.threadId)?.effort ?? undefined) : undefined);
+            const threadId = this.host.createThread(title, { projectId, ...(model ? { model } : {}), ...(childEffort ? { effort: childEffort } : {}) });
             ref = almaRef(threadId);
             const child = this.addChild(l, { ref, agent, computer: null, title, origin: 'spawn', brief });
             this.save();
-            const r = await this.host.sendAlma(threadId, text, { ...(leadP.kind === 'alma' ? { fromThreadId: leadP.threadId } : {}), ...(model ? { model } : {}) });
+            const r = await this.host.sendAlma(threadId, text, {
+                ...(leadP.kind === 'alma' ? { fromThreadId: leadP.threadId } : {}),
+                ...(model ? { model } : {}),
+                ...(childEffort ? { reasoningEffort: childEffort } : {}),
+            });
             if (r.status >= 400) {
                 const msg = (r.body as { error?: string })?.error ?? `HTTP ${r.status}`;
                 this.live.set(ref, { state: 'error', lastReply: msg, updatedAt: this.now() });
@@ -660,7 +676,12 @@ export class LeadService {
         const leadP = parseRef(l.ref);
         c.reportedState = '';
         if (p.kind === 'alma') {
-            const r = await this.host.sendAlma(p.threadId, text, leadP?.kind === 'alma' ? { fromThreadId: leadP.threadId } : {});
+            // The child's own effort: not the lead's, which the inherited tool settings carry.
+            const effort = this.host.thread(p.threadId)?.effort ?? undefined;
+            const r = await this.host.sendAlma(p.threadId, text, {
+                ...(leadP?.kind === 'alma' ? { fromThreadId: leadP.threadId } : {}),
+                ...(effort ? { reasoningEffort: effort } : {}),
+            });
             if (r.status >= 400) throw new LeadError(r.status, (r.body as { error?: string })?.error ?? `HTTP ${r.status}`);
             this.live.set(c.ref, { ...(this.live.get(c.ref) ?? { lastReply: null }), state: 'working', updatedAt: this.now() });
             this.save();

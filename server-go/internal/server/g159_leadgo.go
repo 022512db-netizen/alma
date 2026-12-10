@@ -204,22 +204,22 @@ func (h *leadHost) Thread(ctx context.Context, id string) *lead.Thread {
 	if db == nil {
 		return nil
 	}
-	var title, wsID, path, remote sql.NullString
+	var title, wsID, path, remote, effort sql.NullString
 	var temp sql.NullInt64
-	err := db.QueryRowContext(ctx, `SELECT t."title", t."workspace_id", w."path", w."remote_host_id", w."is_temporary"
+	err := db.QueryRowContext(ctx, `SELECT t."title", t."workspace_id", w."path", w."remote_host_id", w."is_temporary", t."reasoning_effort"
 		FROM "chat_threads" t LEFT JOIN "workspaces" w ON w."id" = t."workspace_id" WHERE t."id" = ?`, id).
-		Scan(&title, &wsID, &path, &remote, &temp)
+		Scan(&title, &wsID, &path, &remote, &temp, &effort)
 	if err != nil {
 		return nil
 	}
-	t := &lead.Thread{ID: id, Title: title.String, ProjectID: wsID.String}
+	t := &lead.Thread{ID: id, Title: title.String, ProjectID: wsID.String, Effort: effort.String}
 	if path.Valid && remote.String == "" && temp.Int64 == 0 {
 		t.Cwd = path.String
 	}
 	return t
 }
 
-func (h *leadHost) CreateThread(ctx context.Context, title, projectID, model string) (string, error) {
+func (h *leadHost) CreateThread(ctx context.Context, title, projectID, model, effort string) (string, error) {
 	db := h.db()
 	if db == nil {
 		return "", errors.New("the database is not open")
@@ -249,6 +249,11 @@ func (h *leadHost) CreateThread(ctx context.Context, title, projectID, model str
 	if err != nil {
 		return "", err
 	}
+	if effort != "" && effort != "medium" {
+		if err := chanops.UpdateThread(ctx, db, id, "reasoningEffort", effort); err != nil {
+			log.Printf("[lead] thread %s: reasoning effort %s: %v", id, effort, err)
+		}
+	}
 	if h.s.Threads != nil {
 		if tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true}); err == nil {
 			row, err := threadshttp.ThreadRow(tx, id)
@@ -267,7 +272,7 @@ func threadPath(id, rest string) string {
 	return "/api/threads/" + url.PathEscape(id) + rest
 }
 
-func (h *leadHost) SendAlma(ctx context.Context, id, text, fromThreadID, model string) (int, any) {
+func (h *leadHost) SendAlma(ctx context.Context, id, text, fromThreadID, model, effort string) (int, any) {
 	b := jsonx.NewObject()
 	b.Set("text", text)
 	if fromThreadID != "" {
@@ -275,6 +280,9 @@ func (h *leadHost) SendAlma(ctx context.Context, id, text, fromThreadID, model s
 	}
 	if model != "" {
 		b.Set("model", model)
+	}
+	if effort != "" {
+		b.Set("reasoningEffort", effort)
 	}
 	return h.s.selfCall(ctx, http.MethodPost, threadPath(id, "/send"), b)
 }

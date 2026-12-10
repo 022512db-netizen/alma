@@ -801,7 +801,7 @@ Usage:
                                        thinking and tool calls) or JSON; stdout unless -o
   alma thread notify <id> [--no-context] <text>  Add a visible notice to a thread without running the model
                                        (the model reads it next turn as a separate notice; --no-context: never)
-  alma thread send <id> [--model m] <prompt>  Run a prompt in another thread as if the user typed it (returns at once)
+  alma thread send <id> [--model m] [--effort e] <prompt>  Run a prompt in another thread as if the user typed it (returns at once)
   alma thread spawn [--project id] <title> <prompt>  Create a thread and send it the prompt; prints the new id
   alma thread wait <id>... [--timeout 2h]  Block until the threads are idle; print status + last reply of each
   alma thread switch <id>              Switch current chat to a different thread
@@ -2010,7 +2010,7 @@ Environment:
                 }
                 return words.join(' ').trim();
             };
-            const sendTo = async (threadId, text, model) => {
+            const sendTo = async (threadId, text, model, effort) => {
                 // Between two turns of a busy thread the server answers 409; retry for a while.
                 const deadline = Date.now() + 120_000;
                 for (;;) {
@@ -2019,6 +2019,7 @@ Environment:
                         r = await fetchJson('POST', `/api/threads/${encodeURIComponent(threadId)}/send`, {
                             text,
                             ...(model ? { model } : {}),
+                            ...(effort ? { reasoningEffort: effort } : {}),
                             ...(self ? { fromThreadId: self } : {}),
                         });
                     } catch (err) {
@@ -2044,15 +2045,16 @@ Environment:
 
             if (subcmd === 'send') {
                 const model = takeFlag('--model');
+                const effort = takeFlag('--effort');
                 const file = takeFlag('--file');
                 const threadId = rest.shift();
                 const text = threadId ? readPrompt(rest, file) : '';
                 if (!threadId || !text) {
-                    console.error('Usage: alma thread send <thread-id> [--model provider:model] (<prompt> | --file <path|->)');
+                    console.error('Usage: alma thread send <thread-id> [--model provider:model] [--effort low|medium|high|xhigh|max] (<prompt> | --file <path|->)');
                     process.exit(1);
                 }
                 refuseSelf([threadId]);
-                const result = await sendTo(threadId, text, model);
+                const result = await sendTo(threadId, text, model, effort);
                 if (result.steered) console.log(`✅ Sent to ${threadId} (it was mid-turn; the message joins that turn)`);
                 else console.log(`✅ Started a turn in ${threadId}${result.model ? ` with ${result.model}` : ''}. Join it with: alma thread wait ${threadId}`);
                 return;
@@ -2060,26 +2062,33 @@ Environment:
 
             if (subcmd === 'spawn') {
                 const model = takeFlag('--model');
+                let effort = takeFlag('--effort');
                 const file = takeFlag('--file');
                 let workspaceId = takeFlag('--project');
                 const title = rest.shift();
                 const text = title ? readPrompt(rest, file) : '';
                 if (!title || !text) {
-                    console.error('Usage: alma thread spawn [--project <id>] [--model provider:model] <title> (<prompt> | --file <path|->)');
+                    console.error('Usage: alma thread spawn [--project <id>] [--model provider:model] [--effort low|medium|high|xhigh|max] <title> (<prompt> | --file <path|->)');
                     process.exit(1);
                 }
-                // Same project as the calling thread unless told otherwise.
-                if (!workspaceId && self) {
+                // Same project and reasoning effort as the calling thread unless told otherwise.
+                if ((!workspaceId || !effort) && self) {
                     try {
                         const r = await fetchJson('GET', `/api/threads/${encodeURIComponent(self)}?tail=1`);
-                        if (r.ok && r.json?.workspaceId) workspaceId = r.json.workspaceId;
+                        if (!workspaceId && r.ok && r.json?.workspaceId) workspaceId = r.json.workspaceId;
+                        if (!effort && r.ok && typeof r.json?.reasoningEffort === 'string') effort = r.json.reasoningEffort;
                     } catch {
                         /* create without a project */
                     }
                 }
                 let created;
                 try {
-                    created = await fetchJson('POST', '/api/threads', { title, ...(workspaceId ? { workspaceId } : {}), ...(model ? { model } : {}) });
+                    created = await fetchJson('POST', '/api/threads', {
+                        title,
+                        ...(workspaceId ? { workspaceId } : {}),
+                        ...(model ? { model } : {}),
+                        ...(effort ? { reasoningEffort: effort } : {}),
+                    });
                 } catch (err) {
                     console.error(describeConnectError(err));
                     process.exit(1);
@@ -2089,7 +2098,7 @@ Environment:
                     console.error(`❌ Could not create the thread: HTTP ${created.status}${created.json?.error ? ' — ' + created.json.error : ''}`);
                     process.exit(1);
                 }
-                await sendTo(newId, text, model);
+                await sendTo(newId, text, model, effort);
                 // stdout is just the id, for `id=$(alma thread spawn …)`.
                 console.log(newId);
                 console.error(`✅ Spawned "${title}" (${newId}). Join it with: alma thread wait ${newId}`);
@@ -6067,7 +6076,9 @@ Without --squad: the squad for this folder, or the only one.`;
   stop                                            lead mode off (its threads stay listed)
   goal "<text>"                                   set the goal
   spawn [--agent alma|claude|codex|pi|agy] [--computer NAME] [--cwd DIR | --workspace WS | --project ID]
-        [--model M] "<title>" ("<brief>" | --file <path|->)    start a thread; prints its ref
+        [--model M] [--effort low|medium|high|xhigh|max] "<title>" ("<brief>" | --file <path|->)
+                                                  start a thread; prints its ref. An Alma chat thinks at
+                                                  the lead chat's reasoning effort unless --effort says otherwise
   send <thread> ("<text>" | --file <path|->)      a follow-up to a thread
   wait [<thread>…] [--any] [--timeout 9m]         until threads stop (default: all that are running)
   status [--json]                                 every thread and its state
@@ -6159,14 +6170,15 @@ Without --squad: the squad for this folder, or the only one.`;
             const workspace = flag('--workspace');
             const projectId = flag('--project');
             const model = flag('--model');
+            const effort = flag('--effort');
             const file = bodyText();
             const title = rest.shift();
             const brief = file ?? rest.join(' ');
             if (!title || !brief.trim()) {
-                console.error('Usage: alma lead spawn [--agent A] [--computer NAME] [--cwd DIR] "<title>" ("<brief>" | --file <path|->)');
+                console.error('Usage: alma lead spawn [--agent A] [--computer NAME] [--cwd DIR] [--model M] [--effort E] "<title>" ("<brief>" | --file <path|->)');
                 process.exit(1);
             }
-            const c = await call('POST', '/api/lead/spawn', { lead: needLead(), agent, computer, cwd: cwd ? _path.resolve(cwd) : undefined, workspace, projectId, model, title, brief });
+            const c = await call('POST', '/api/lead/spawn', { lead: needLead(), agent, computer, cwd: cwd ? _path.resolve(cwd) : undefined, workspace, projectId, model, effort, title, brief });
             console.log(`Started #${c.n} ${c.title} — ${label(c)} (${c.ref})`);
             return;
         }

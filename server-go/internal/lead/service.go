@@ -50,6 +50,20 @@ func (e *RPCError) Error() string { return e.Message }
 // Thread is an Alma chat as a lead sees it; "" fields are null.
 type Thread struct {
 	ID, Title, ProjectID, Cwd string
+	// Effort is its reasoning effort ("" when unknown).
+	Effort string
+}
+
+// Efforts are the reasoning efforts alma lead spawn --effort takes.
+var Efforts = []string{"off", "low", "medium", "high", "xhigh", "max", "ultra"}
+
+func isEffort(e string) bool {
+	for _, x := range Efforts {
+		if x == e {
+			return true
+		}
+	}
+	return false
 }
 
 // AlmaStatus is run-status: its state, last reply (nil for none), and
@@ -88,10 +102,11 @@ type Herdr interface {
 type Host interface {
 	// Thread is an Alma chat's title and project; nil when it is gone.
 	Thread(ctx context.Context, id string) *Thread
-	CreateThread(ctx context.Context, title, projectID, model string) (string, error)
+	// CreateThread makes an Alma chat; effort != "": its reasoning effort.
+	CreateThread(ctx context.Context, title, projectID, model, effort string) (string, error)
 	// SendAlma is alma thread send's path: a turn in the chat with text as
-	// its user message. The body is the route's answer.
-	SendAlma(ctx context.Context, id, text, fromThreadID, model string) (int, any)
+	// its user message, at effort when not "". The body is the route's answer.
+	SendAlma(ctx context.Context, id, text, fromThreadID, model, effort string) (int, any)
 	AlmaStatus(ctx context.Context, id string) *AlmaStatus
 	WaitsOnUser(ctx context.Context, id string) (bool, error)
 	// AlmaMessages is the chat's latest lines; nil when it is gone.
@@ -1192,12 +1207,24 @@ func (s *Service) Spawn(ctx context.Context, b *jsonx.Object) (*jsonx.Object, er
 	text := childBrief(str(s.info(ctx, l).Val("title")), leadRef, title, brief, nextN(l))
 	s.mu.Unlock()
 	model := trimmed(b.Val("model"))
+	effort := trimmed(b.Val("effort"))
+	if effort != "" && !isEffort(effort) {
+		return nil, errf(400, "effort is %s", strings.Join(Efforts, ", "))
+	}
 	if agent == "alma" {
 		projectID := trimmed(b.Val("projectId"))
 		if projectID == "" {
 			projectID = leadDesc.projectID
 		}
-		threadID, err := s.host().CreateThread(ctx, title, projectID, model)
+		// The lead chat's reasoning effort, unless --effort says otherwise
+		// (children ran at the default medium under a high lead; Discord:
+		// theearlywinter).
+		if effort == "" && leadP.Kind == "alma" {
+			if t := s.host().Thread(ctx, leadP.ThreadID); t != nil {
+				effort = t.Effort
+			}
+		}
+		threadID, err := s.host().CreateThread(ctx, title, projectID, model, effort)
 		if err != nil {
 			return nil, err
 		}
@@ -1214,7 +1241,7 @@ func (s *Service) Spawn(ctx context.Context, b *jsonx.Object) (*jsonx.Object, er
 		if leadP.Kind == "alma" {
 			from = leadP.ThreadID
 		}
-		status, body := s.host().SendAlma(ctx, threadID, text, from, model)
+		status, body := s.host().SendAlma(ctx, threadID, text, from, model, effort)
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		if status >= 400 {
@@ -1380,7 +1407,13 @@ func (s *Service) Send(ctx context.Context, b *jsonx.Object) (*jsonx.Object, err
 		if leadP != nil && leadP.Kind == "alma" {
 			from = leadP.ThreadID
 		}
-		status, body := s.host().SendAlma(ctx, p.ThreadID, text, from, "")
+		// The child's own effort: not the lead's, which the inherited tool
+		// settings carry.
+		effort := ""
+		if t := s.host().Thread(ctx, p.ThreadID); t != nil {
+			effort = t.Effort
+		}
+		status, body := s.host().SendAlma(ctx, p.ThreadID, text, from, "", effort)
 		if status >= 400 {
 			return nil, errf(status, "%s", orHTTP(errorOf(body), status))
 		}

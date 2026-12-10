@@ -250,12 +250,12 @@ func (s *Service) Handoff(ctx context.Context, b *jsonx.Object) (*jsonx.Object, 
 		if projectID == "" {
 			projectID = d.projectID
 		}
-		threadID, err := s.host().CreateThread(ctx, title, projectID, model)
+		threadID, err := s.host().CreateThread(ctx, title, projectID, model, "")
 		if err != nil {
 			return nil, err
 		}
 		toRef = AlmaRef(threadID)
-		status, body := s.host().SendAlma(ctx, threadID, brief, "", model)
+		status, body := s.host().SendAlma(ctx, threadID, brief, "", model, "")
 		if status >= 400 {
 			return nil, errf(status, "%s", orHTTP(errorOf(body), status))
 		}

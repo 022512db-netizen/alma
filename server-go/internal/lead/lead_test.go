@@ -166,6 +166,7 @@ func TestReportAndContext(t *testing.T) {
 
 type fakeThread struct {
 	title, projectID, cwd, state string
+	effort                       string
 	reply                        *string
 	messages                     []Message
 }
@@ -177,6 +178,7 @@ type fake struct {
 	threads     map[string]*fakeThread
 	panes       []Pane
 	sent        []sentAlma
+	sentEfforts []string
 	leadTurns   []sentAlma
 	notices     []sentAlma
 	herdrStarts []*jsonx.Object
@@ -196,22 +198,23 @@ func (f *fake) Thread(_ context.Context, id string) *Thread {
 	if t == nil {
 		return nil
 	}
-	return &Thread{ID: id, Title: t.title, ProjectID: t.projectID, Cwd: t.cwd}
+	return &Thread{ID: id, Title: t.title, ProjectID: t.projectID, Cwd: t.cwd, Effort: t.effort}
 }
 
-func (f *fake) CreateThread(_ context.Context, title, projectID, _ string) (string, error) {
+func (f *fake) CreateThread(_ context.Context, title, projectID, _, effort string) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.nextID++
 	id := "t" + strconv.Itoa(f.nextID)
-	f.threads[id] = &fakeThread{title: title, projectID: projectID, state: "idle"}
+	f.threads[id] = &fakeThread{title: title, projectID: projectID, state: "idle", effort: effort}
 	return id, nil
 }
 
-func (f *fake) SendAlma(_ context.Context, id, text, from, _ string) (int, any) {
+func (f *fake) SendAlma(_ context.Context, id, text, from, _, effort string) (int, any) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.sent = append(f.sent, sentAlma{id, text, from})
+	f.sentEfforts = append(f.sentEfforts, effort)
 	t := f.threads[id]
 	t.state = "running"
 	t.messages = append(t.messages, Message{Role: "user", Text: text})

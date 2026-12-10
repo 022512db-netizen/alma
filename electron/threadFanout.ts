@@ -32,7 +32,12 @@ export interface ThreadSendInput {
     model?: string;
     /** The thread that sent it (the coordinating session), when there is one. */
     fromThreadId?: string;
+    /** This turn's reasoning effort, over the one the tool settings carry. */
+    reasoningEffort?: ThreadSendEffort;
 }
+
+export const THREAD_SEND_EFFORTS = ['off', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'] as const;
+export type ThreadSendEffort = (typeof THREAD_SEND_EFFORTS)[number];
 
 export function parseThreadSend(body: unknown, targetThreadId: string): ThreadSendInput {
     const b = body && typeof body === 'object' ? (body as Record<string, unknown>) : {};
@@ -44,7 +49,16 @@ export function parseThreadSend(body: unknown, targetThreadId: string): ThreadSe
     // Sending to yourself folds the text into your own running turn: never what
     // a coordinating session means, and with `wait` after it, a deadlock.
     if (fromThreadId && fromThreadId === targetThreadId) throw new ThreadSendError(400, 'cannot send to the calling thread itself');
-    return { text, ...(model ? { model } : {}), ...(fromThreadId ? { fromThreadId } : {}) };
+    const effort = typeof b.reasoningEffort === 'string' ? b.reasoningEffort.trim() : '';
+    if (effort && !(THREAD_SEND_EFFORTS as readonly string[]).includes(effort)) {
+        throw new ThreadSendError(400, `reasoningEffort is ${THREAD_SEND_EFFORTS.join(', ')}`);
+    }
+    return {
+        text,
+        ...(model ? { model } : {}),
+        ...(fromThreadId ? { fromThreadId } : {}),
+        ...(effort ? { reasoningEffort: effort as ThreadSendEffort } : {}),
+    };
 }
 
 /**

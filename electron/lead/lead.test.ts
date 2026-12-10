@@ -72,9 +72,13 @@ describe('lead core', () => {
 type Pane = { pane_id: string; agent: string | null; agent_status: string; turn_title?: string; cwd?: string };
 
 function fakeHost() {
-    const threads = new Map<string, { title: string; projectId: string | null; cwd: string | null; state: string; reply: string | null; messages: { role: string; text: string }[] }>();
+    const threads = new Map<
+        string,
+        { title: string; projectId: string | null; cwd: string | null; state: string; reply: string | null; messages: { role: string; text: string }[]; effort?: string }
+    >();
     const panes: Pane[] = [];
     const sent: { threadId: string; text: string; fromThreadId?: string }[] = [];
+    const sentEfforts: (string | undefined)[] = [];
     const leadTurns: { threadId: string; text: string }[] = [];
     const notices: { threadId: string; text: string }[] = [];
     const herdrStarts: Record<string, unknown>[] = [];
@@ -84,14 +88,15 @@ function fakeHost() {
     const host: LeadHost = {
         thread: id => {
             const t = threads.get(id);
-            return t ? { id, title: t.title, projectId: t.projectId, cwd: t.cwd } : null;
+            return t ? { id, title: t.title, projectId: t.projectId, cwd: t.cwd, effort: t.effort ?? null } : null;
         },
         createThread: (title, opts) => {
             const id = `t${++nextId}`;
-            threads.set(id, { title, projectId: opts.projectId ?? null, cwd: null, state: 'idle', reply: null, messages: [] });
+            threads.set(id, { title, projectId: opts.projectId ?? null, cwd: null, state: 'idle', reply: null, messages: [], ...(opts.effort ? { effort: opts.effort } : {}) });
             return id;
         },
         sendAlma: async (threadId, text, opts) => {
+            sentEfforts.push(opts.reasoningEffort);
             sent.push({ threadId, text, ...(opts.fromThreadId ? { fromThreadId: opts.fromThreadId } : {}) });
             const t = threads.get(threadId)!;
             t.state = 'running';
@@ -150,6 +155,7 @@ function fakeHost() {
         threads,
         panes,
         sent,
+        sentEfforts,
         leadTurns,
         notices,
         herdrStarts,
@@ -263,6 +269,22 @@ describe('LeadService', () => {
         await svc.sweep();
         expect(f.leadTurns).toHaveLength(1);
         expect(f.leadTurns[0].text).toContain('stopped with an error');
+    });
+
+    it("gives an Alma child the lead's reasoning effort, or --effort's", async () => {
+        const { f, svc } = make();
+        f.threads.get('lead1')!.effort = 'high';
+        svc.startLead({ ref: 'alma:lead1' });
+        const a = await svc.spawn({ lead: 'alma:lead1', title: 'A', brief: 'a' });
+        expect(f.threads.get(a.open.threadId!)!.effort).toBe('high');
+        expect(f.sentEfforts[0]).toBe('high');
+        const b = await svc.spawn({ lead: 'alma:lead1', title: 'B', brief: 'b', effort: 'low' });
+        expect(f.threads.get(b.open.threadId!)!.effort).toBe('low');
+        expect(f.sentEfforts[1]).toBe('low');
+        await expect(svc.spawn({ lead: 'alma:lead1', title: 'C', brief: 'c', effort: 'huge' })).rejects.toThrow(/effort is/);
+        // A follow-up runs at the child's own effort.
+        await svc.send({ lead: 'alma:lead1', child: '#2', text: 'more' });
+        expect(f.sentEfforts.at(-1)).toBe('low');
     });
 
     it('spawns coding agents here and on another computer', async () => {

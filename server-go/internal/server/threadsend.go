@@ -18,7 +18,9 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -40,7 +42,12 @@ var threadSendDefaultTools = []string{"Bash", "BashOutput", "KillShell", "Read",
 // threadSendInput is ThreadSendInput.
 type threadSendInput struct {
 	text, model, fromThreadID string
+	// effort is this turn's reasoning effort, over the one the tool
+	// settings carry ("" for theirs).
+	effort string
 }
+
+var threadSendEfforts = []string{"off", "low", "medium", "high", "xhigh", "max", "ultra"}
 
 // parseThreadSend is threadFanout.ts parseThreadSend; status != 0 is its
 // ThreadSendError.
@@ -59,6 +66,12 @@ func parseThreadSend(b *jsonx.Object, target string) (in threadSendInput, status
 	in.model, in.fromThreadID = str("model"), str("fromThreadId")
 	if in.fromThreadID != "" && in.fromThreadID == target {
 		return in, http.StatusBadRequest, "cannot send to the calling thread itself"
+	}
+	if e := str("reasoningEffort"); e != "" {
+		if !slices.Contains(threadSendEfforts, e) {
+			return in, http.StatusBadRequest, "reasoningEffort is " + strings.Join(threadSendEfforts, ", ")
+		}
+		in.effort = e
 	}
 	return in, 0, ""
 }
@@ -250,6 +263,9 @@ func (s *Server) threadSendIdle(w http.ResponseWriter, r *http.Request, b []byte
 	}
 	if settings.effort != nil {
 		data.Set("reasoningEffort", settings.effort)
+	}
+	if in.effort != "" {
+		data.Set("reasoningEffort", in.effort)
 	}
 	if ephemeral != "" {
 		data.Set("ephemeralContext", ephemeral)

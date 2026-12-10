@@ -20,7 +20,7 @@ import { ANNOUNCED_NUDGE, announcedNextStep, MAX_ANNOUNCED_CONTINUES } from './a
 import { CompletionRecovery } from './completionRecovery';
 import { mergeEndResources, parseThreadFileDelivery, prepareThreadFileResource, resolveThreadFileMessage, ThreadFileDeliveryError } from './threadFileDelivery';
 import { noticesForModel, parseThreadNotice, threadNoticeMessage, threadNoticeNoContext, ThreadNoticeError } from './threadNotice';
-import { lastReplyOnPath, parseThreadSend, threadRunStatus, threadSendContext, ThreadSendError, TurnOutcomeLog, type ThreadActivity } from './threadFanout';
+import { lastReplyOnPath, parseThreadSend, threadRunStatus, threadSendContext, ThreadSendError, TurnOutcomeLog, type ThreadActivity, type ThreadSendEffort } from './threadFanout';
 import { isUserParticipation, messageOriginMetadata } from '../shared/lib/conversationTime';
 import { isRecoveryInjected } from '../shared/lib/recoveryMessage';
 import { normalizeReplyTo, replyContextText, withNormalizedReplyTo } from '../shared/lib/messageReply';
@@ -9644,11 +9644,18 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                     const t = databaseService.getThreadById(threadId);
                     if (!t) return null;
                     const ws = t.workspaceId ? databaseService.getWorkspaceById(t.workspaceId) : undefined;
-                    return { id: t.id, title: t.title || '', projectId: t.workspaceId ?? null, cwd: ws && !ws.remoteHostId && !ws.isTemporary ? ws.path : null };
+                    return {
+                        id: t.id,
+                        title: t.title || '',
+                        projectId: t.workspaceId ?? null,
+                        cwd: ws && !ws.remoteHostId && !ws.isTemporary ? ws.path : null,
+                        effort: t.reasoningEffort ?? null,
+                    };
                 },
                 createThread: (title, opts) => {
                     const project = opts.projectId ? databaseService.getWorkspaceById(opts.projectId) : undefined;
                     const thread = databaseService.createThread(title, opts.model, (project ?? databaseService.getOrCreateDefaultWorkspace()).id);
+                    if (opts.effort) databaseService.updateThread(thread.id, { reasoningEffort: opts.effort as ThreadSendEffort });
                     this.broadcastThreadSync('thread_created', databaseService.getThreadById(thread.id) ?? thread);
                     return thread.id;
                 },
@@ -21085,6 +21092,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 source: 'thread-send',
                 userMessageMetadata: metadata,
                 ...settings,
+                ...(input.reasoningEffort ? { reasoningEffort: input.reasoningEffort } : {}),
                 ...(ephemeralContext ? { ephemeralContext } : {}),
             })
                 .catch(err => {
