@@ -329,9 +329,9 @@ class AgentFleet(val members: List<Member>) {
 
     /** Starts an agent in a new tab of the workspace, on its computer; the
      *  new pane's id as the list knows it. */
-    suspend fun newAgentTab(ws: HerdrWorkspace, cwd: String?, agent: AgentKind?, worktree: Boolean? = null): String? {
+    suspend fun newAgentTab(ws: HerdrWorkspace, cwd: String?, agent: AgentKind?, worktree: Boolean? = null, onStep: ((WorktreeStep) -> Unit)? = null): String? {
         val m = member(ws.id) ?: return null
-        return m.model.newAgentTab(ws.local, cwd, agent, worktree)?.let { HerdrScope.scoped(it, m.scope) }
+        return m.model.newAgentTab(ws.local, cwd, agent, worktree, onStep)?.let { HerdrScope.scoped(it, m.scope) }
     }
 
     fun kick() { for (m in members) m.model.kick() }

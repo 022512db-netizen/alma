@@ -72,7 +72,7 @@ class AgentPendingTabTest {
         val gate = CompletableDeferred<String?>()
         val nav = NavPath(listOf(AgentRoute.HOME))
         val asked = mutableListOf<Boolean>()
-        val t = PendingTabs.begin("app", " develop ", nav) { asked += it; gate.await() }
+        val t = PendingTabs.begin("app", " develop ", nav) { w, _ -> asked += w; gate.await() }
         assertEquals("develop", t.base)
         nav.push(t.route)
         t.shown = 1
@@ -93,7 +93,7 @@ class AgentPendingTabTest {
         var fail: String? = "fatal: invalid reference: develop"
         val nav = NavPath(listOf(AgentRoute.HOME))
         val asked = mutableListOf<Boolean>()
-        val t = PendingTabs.begin("app", "develop", nav) { asked += it; fail?.let { throw AgentError(it) } ?: "p9" }
+        val t = PendingTabs.begin("app", "develop", nav) { w, _ -> asked += w; fail?.let { throw AgentError(it) } ?: "p9" }
         nav.push(t.route)
         t.shown = 1
         t.run(now)
@@ -113,10 +113,32 @@ class AgentPendingTabTest {
         assertEquals(listOf(AgentRoute.HOME, AgentRoute.pane("p9")), nav.ids)
     }
 
+    @Test fun thePageLogsTheStepsOfThisTryOnly() {
+        val gate = CompletableDeferred<String?>()
+        var tell: ((WorktreeStep) -> Unit)? = null
+        val nav = NavPath(listOf(AgentRoute.HOME))
+        val t = PendingTabs.begin("app", "", nav) { _, onStep -> tell = onStep; gate.await() }
+        nav.push(t.route)
+        t.shown = 1
+        t.run(now)
+        tell!!(WorktreeStep("repo", "app"))
+        tell!!(WorktreeStep("someday", "x")) // a step this app doesn't know
+        tell!!(WorktreeStep("fetch", "origin"))
+        assertEquals(listOf("repo", "fetch"), t.log.map { it.step })
+        repeat(20) { tell!!(WorktreeStep("dir", "~/x$it")) }
+        assertEquals("kept to a dozen", 12, t.log.size)
+
+        gate.completeExceptionally(AgentError("fatal: no remote"))
+        tell!!(WorktreeStep("open", "late"))
+        assertEquals("nothing after the try", 12, t.log.size)
+        t.run(now, worktree = false)
+        assertTrue("a new try starts a new log", t.log.isEmpty())
+    }
+
     @Test fun aPageLeftDoesNotSwapAndAFailureGoesToTheList() {
         val gate = CompletableDeferred<String?>()
         val nav = NavPath(listOf(AgentRoute.HOME))
-        val t = PendingTabs.begin("app", "", nav) { gate.await() }
+        val t = PendingTabs.begin("app", "", nav) { _, _ -> gate.await() }
         assertEquals("", t.base)
         nav.push(t.route)
         t.shown = 1
@@ -133,7 +155,7 @@ class AgentPendingTabTest {
 
         // Succeeding after Back: the tab is simply in the list.
         val g2 = CompletableDeferred<String?>()
-        val t2 = PendingTabs.begin("app", "", nav) { g2.await() }
+        val t2 = PendingTabs.begin("app", "", nav) { _, _ -> g2.await() }
         nav.push(t2.route)
         t2.run(now)
         nav.pop()
@@ -145,7 +167,7 @@ class AgentPendingTabTest {
     @Test fun besideTheListTheTabOpensBesideIt() {
         val root = NavPath(emptyList())
         val list = SidebarPath(root, listOf(AgentRoute.HOME)) {}
-        val t = PendingTabs.begin("app", "", list) { "p9" }
+        val t = PendingTabs.begin("app", "", list) { _, _ -> "p9" }
         list.push(t.route)
         assertEquals(t.route, list.shown)
         t.run(now)

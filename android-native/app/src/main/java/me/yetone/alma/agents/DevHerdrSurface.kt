@@ -9,6 +9,8 @@
 // ALMA_DEV_HERDR_RAIL=1, p3's chat is a long one for the turn rail.
 // ALMA_DEV_HERDR_NEWWS=1|dirs|browse opens New Workspace (dirs: with its
 // more folders shown); ALMA_DEV_HERDR_FOLDERS=<workspace id> its Folders sheet.
+// ALMA_DEV_HERDR_PENDING=<n>: a new tab's Creating worktree page, the
+// computer's first n steps told (all six: 6), still at it.
 
 package me.yetone.alma.agents
 
@@ -56,11 +58,28 @@ fun DevHerdrSurface(app: AppModel) {
     }
     androidx.compose.runtime.CompositionLocalProvider(me.yetone.alma.app.LocalApp provides app) {
         val open = DevFlags.env("ALMA_DEV_HERDR_OPEN")
+        val pending = DevFlags.env("ALMA_DEV_HERDR_PENDING")?.toIntOrNull()?.let { n ->
+            remember {
+                val t = PendingTabs.begin("alma", "origin/main", null) { _, onStep ->
+                    listOf(
+                        "repo" to "alma", "fetch" to "origin", "base" to "origin/main",
+                        "dir" to "~/alma/worktrees/alma/brave-otter", "branch" to "brave-otter", "open" to "brave-otter",
+                    ).take(n).forEach { (step, detail) ->
+                        kotlinx.coroutines.delay(500)
+                        onStep(WorktreeStep(step, detail))
+                    }
+                    kotlinx.coroutines.awaitCancellation()
+                }
+                t.run(app.scope)
+                t
+            }
+        }
         Box(Modifier.fillMaxSize()) {
             // ALMA_DEV_HERDR_SIDE=1: as over a phone's chats, with the switch.
             val side: ((me.yetone.alma.threads.SidebarSide) -> Unit)? = if (DevFlags.env("ALMA_DEV_HERDR_SIDE") == "1") ({}) else null
             androidx.compose.runtime.CompositionLocalProvider(me.yetone.alma.threads.LocalSidePick provides side) {
-                if (open != null) AgentRoute.Page(app, AgentRoute.PANE_PREFIX + open) else AgentsHomeView()
+                if (pending != null) AgentPendingTabView(pending.route)
+                else if (open != null) AgentRoute.Page(app, AgentRoute.PANE_PREFIX + open) else AgentsHomeView()
             }
         }
     }

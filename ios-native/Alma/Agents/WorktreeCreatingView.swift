@@ -1,5 +1,26 @@
 import SwiftUI
 
+/// A step the computer took making a worktree, as its worktree_progress
+/// said it: repo, fetch, base, dir, branch, then open (electron/herdr/worktree.ts).
+struct WorktreeStep: Equatable, Sendable {
+    let step: String
+    let detail: String
+
+    /// The step as the page's log says it; nil for one this app doesn't know.
+    var text: String? {
+        let d = detail
+        switch step {
+        case "repo": return String(localized: "Checking repository \(d)")
+        case "fetch": return String(localized: "Pulling the latest from \(d)")
+        case "base": return String(localized: "Starting from \(d)")
+        case "dir": return String(localized: "Creating folder \(d)")
+        case "branch": return String(localized: "Checking out branch \(d)")
+        case "open": return String(localized: "Opening the tab")
+        default: return nil
+        }
+    }
+}
+
 /// A new chat opened in a worktree of its own. Making the worktree takes
 /// the computer seconds (a fetch, a checkout), so its page opens at once and
 /// shows it being made, then turns into the chat (desktop: hds_worktree.go).
@@ -13,15 +34,17 @@ final class WorktreeCreation: Identifiable {
     fileprivate(set) var busy = false
     /// Why the last try failed, shown with Try again.
     fileprivate(set) var error: String?
+    /// What the computer said it is doing this try, oldest first.
+    fileprivate(set) var log: [WorktreeStep] = []
     /// Its page is on screen (it opens with it): the chat takes its place once made.
     var shown = true
-    /// Makes the tab (true: in a worktree); its pane, scoped.
-    fileprivate let make: (Bool) async throws -> String?
+    /// Makes the tab (true: in a worktree), telling each step it hears; its pane, scoped.
+    fileprivate let make: (Bool, @escaping @MainActor (WorktreeStep) -> Void) async throws -> String?
     fileprivate let open: (String) -> Void
     /// A failure after the page was left: told the way a failed start is.
     fileprivate let failedAway: (String) -> Void
 
-    fileprivate init(id: String, title: String, base: String, make: @escaping (Bool) async throws -> String?, open: @escaping (String) -> Void, failedAway: @escaping (String) -> Void) {
+    fileprivate init(id: String, title: String, base: String, make: @escaping (Bool, @escaping @MainActor (WorktreeStep) -> Void) async throws -> String?, open: @escaping (String) -> Void, failedAway: @escaping (String) -> Void) {
         self.id = id
         self.title = title
         self.base = base
@@ -41,7 +64,7 @@ final class WorktreeCreations {
 
     /// Starts making one; the route of its page.
     @discardableResult
-    func begin(title: String, base: String, make: @escaping (Bool) async throws -> String?, open: @escaping (String) -> Void, failedAway: @escaping (String) -> Void) -> String {
+    func begin(title: String, base: String, make: @escaping (Bool, @escaping @MainActor (WorktreeStep) -> Void) async throws -> String?, open: @escaping (String) -> Void, failedAway: @escaping (String) -> Void) -> String {
         seq += 1
         let c = WorktreeCreation(id: "\(seq)-\(Int(Date().timeIntervalSince1970 * 1000))", title: title, base: base, make: make, open: open, failedAway: failedAway)
         items[c.id] = c
@@ -55,9 +78,13 @@ final class WorktreeCreations {
         guard !c.busy else { return nil }
         c.busy = true
         c.error = nil
+        c.log = []
         return Task { @MainActor in
             do {
-                let pane = try await c.make(worktree)
+                let pane = try await c.make(worktree) { [weak c] step in
+                    guard let c, c.busy, step.text != nil, c.log.count < 12 else { return }
+                    c.log.append(step)
+                }
                 c.busy = false
                 guard let pane else {
                     finish(c, failed: String(localized: "The computer didn't open the tab."))
@@ -161,9 +188,57 @@ struct WorktreeCreatingView: View {
                     .frame(width: 160, height: 2)
                     .padding(.top, 10)
                     .accessibilityHidden(true)
+                WorktreeLog(log: c.log)
+                    .padding(.top, 12)
             }
         }
         .animation(Motion.snappy, value: c.error)
+    }
+}
+
+/// What the computer says it is doing, a line a step under the bar: the
+/// steps done with a check, the one under way with a breathing dot. Each
+/// line rises into place as it comes; its height is held from the start,
+/// so the page above never moves (desktop: hdsCreatingLog).
+private struct WorktreeLog: View {
+    let log: [WorktreeStep]
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private static let rows = 6
+    private static let rowHeight: CGFloat = 20
+
+    var body: some View {
+        let from = max(0, log.count - Self.rows)
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(from..<log.count), id: \.self) { i in
+                row(log[i], last: i == log.count - 1)
+                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 4)))
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: Self.rowHeight * CGFloat(Self.rows), maxHeight: Self.rowHeight * CGFloat(Self.rows), alignment: .topLeading)
+        .animation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.22), value: log.count)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func row(_ step: WorktreeStep, last: Bool) -> some View {
+        HStack(spacing: 7) {
+            ZStack {
+                if last {
+                    BreathingDot(color: Theme.Text.primary, size: 4, breathing: true, low: 0.35, high: 0.7, period: 0.7)
+                } else {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(Theme.Text.secondary.opacity(0.6))
+                }
+            }
+            .frame(width: 11, height: 11)
+            .accessibilityHidden(true)
+            Text(step.text ?? "")
+                .font(.footnote)
+                .foregroundStyle(last ? Theme.Text.primary.opacity(0.75) : Theme.Text.secondary.opacity(0.7))
+                .lineLimit(1)
+                .truncationMode(.middle)
+        }
+        .frame(height: Self.rowHeight)
     }
 }
 

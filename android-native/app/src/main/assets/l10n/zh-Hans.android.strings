@@ -348,6 +348,12 @@
 "Couldn't create the worktree" = "无法创建 Worktree";
 "Try again" = "重试";
 "Open without worktree" = "不用 Worktree 打开";
+"Checking repository %@" = "正在检查仓库 %@";
+"Pulling the latest from %@" = "正在从 %@ 拉取最新代码";
+"Starting from %@" = "基于 %@";
+"Creating folder %@" = "正在创建目录 %@";
+"Checking out branch %@" = "正在检出分支 %@";
+"Opening the tab" = "正在打开标签页";
 
 /* Settings → Notifications (app/NotifyPrefs.kt): what reaches the phone, whether it rings, and how often. */
 "Notify" = "通知内容";

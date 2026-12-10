@@ -483,12 +483,15 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
         }
     }
 
+    /** Who hears a worktree's steps, by the progress id its tab.create sent. */
+    private val worktreeSteps = java.util.concurrent.ConcurrentHashMap<String, (WorktreeStep) -> Unit>()
+
     /** The last whole snapshot this socket holds, and its seq, for deltas. */
     private var rawSnapshot: JsonValue? = null
     private var snapshotSeq = 0.0
 
     /** False when a delta doesn't fit what is held. */
-    private fun apply(j: JsonValue): Boolean {
+    internal fun apply(j: JsonValue): Boolean {
         when (j["type"]?.string) {
             "snapshot" -> {
                 val raw = j["snapshot"] ?: JsonValue.Null
@@ -530,6 +533,9 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
             "moved" -> HerdrMoved.from(j)?.let { takeMoved(it) }
             // How many chats are archived, on connect and whenever the list changes.
             "archived" -> j["count"]?.int?.let { takeArchivedCount(it) }
+            // A step of a worktree being made, for the page that asked.
+            "worktree_progress" -> j["id"]?.string?.let { worktreeSteps[it] }
+                ?.invoke(WorktreeStep(j["step"]?.string ?: "", j["detail"]?.string ?: ""))
             // Status changes reach the phone as push notifications.
             else -> {}
         }
@@ -688,9 +694,20 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
      *  tab stays a plain terminal) and returns its pane once the snapshot
      *  shows it, so a page can open on it. [worktree]: null asks for one
      *  when the workspace's choice is on; false opens the tab without one
-     *  (the pending page's "Open without worktree"). */
-    suspend fun newAgentTab(workspace: HerdrWorkspace, cwd: String?, agent: AgentKind? = AgentKind.Claude, worktree: Boolean? = null): String? {
-        val res = rpc("tab.create", tabCreateParams(workspace, cwd, worktree ?: (snapshot.workspace(workspace.id)?.worktreeOn ?: workspace.worktreeOn)))
+     *  (the pending page's "Open without worktree"). [onStep] hears the
+     *  computer's steps making the worktree. */
+    suspend fun newAgentTab(
+        workspace: HerdrWorkspace, cwd: String?, agent: AgentKind? = AgentKind.Claude, worktree: Boolean? = null,
+        onStep: ((WorktreeStep) -> Unit)? = null,
+    ): String? {
+        val wt = worktree ?: (snapshot.workspace(workspace.id)?.worktreeOn ?: workspace.worktreeOn)
+        val progress = if (wt && onStep != null) worktreeProgressId() else null
+        if (progress != null && onStep != null) worktreeSteps[progress] = onStep
+        val res = try {
+            rpc("tab.create", tabCreateParams(workspace, cwd, wt, progress))
+        } finally {
+            if (progress != null) worktreeSteps.remove(progress)
+        }
         val paneID = first("pane_id", res) ?: return null
         if (agent != null) start(agent, paneID)
         // A tab on another machine reaches the snapshot seconds later.
@@ -1371,12 +1388,18 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
         /** `tab.create`'s params: a workspace whose worktree is on asks the
          *  computer's Alma for one (electron/herdr/worktree.ts), which makes
          *  it and opens the tab in it. */
-        fun tabCreateParams(workspace: HerdrWorkspace, cwd: String?, worktree: Boolean): Map<String, Any?> {
+        /** [progress]: the id the computer tells the worktree's steps to
+         *  (worktree_progress); a computer before 0.4.2120 just makes it. */
+        fun tabCreateParams(workspace: HerdrWorkspace, cwd: String?, worktree: Boolean, progress: String? = null): Map<String, Any?> {
             val params = mutableMapOf<String, Any?>("workspace_id" to workspace.id, "focus" to false)
             if (cwd != null) params["cwd"] = cwd
-            if (worktree) params["worktree"] = true
+            if (worktree) params["worktree"] = if (progress != null) mapOf("progress" to progress) else true
             return params
         }
+
+        /** A worktree's progress id: "wt-" and 16 hex digits. */
+        fun worktreeProgressId(): String =
+            "wt-" + java.util.UUID.randomUUID().toString().replace("-", "").take(16)
 
         /** How long a dropped socket may redial before the page says so. */
         const val DROP_GRACE_MS = 5_000L

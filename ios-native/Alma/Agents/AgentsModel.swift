@@ -402,6 +402,9 @@ final class AgentsModel {
         }
     }
 
+    /// Who hears a worktree's steps, by the progress id its tab.create sent.
+    private var worktreeSteps: [String: @MainActor (WorktreeStep) -> Void] = [:]
+
     /// The last whole snapshot this socket holds, and its seq, for deltas.
     private var rawSnapshot: JSONValue?
     private var snapshotSeq: Double = 0
@@ -445,6 +448,11 @@ final class AgentsModel {
             if m != migration { migration = m }
         case "moved":
             if let m = HerdrMoved(j) { takeMoved(m) }
+        case "worktree_progress":
+            // A step of a worktree being made, for the page that asked.
+            if let id = j["id"]?.string, let hear = worktreeSteps[id] {
+                hear(WorktreeStep(step: j["step"]?.string ?? "", detail: j["detail"]?.string ?? ""))
+            }
         case "archived":
             let count = j["count"]?.int ?? 0
             if count != archivedCount { archivedCount = count }
@@ -748,13 +756,25 @@ final class AgentsModel {
     /// shows it, so a page can open on it. `worktree`: nil goes by the
     /// workspace's switch; false opens it in the workspace's own folder.
     @discardableResult
-    func newAgentTab(in workspace: HerdrWorkspace, cwd: String?, agent: AgentKind? = .claude, worktree: Bool? = nil) async throws -> String? {
+    func newAgentTab(in workspace: HerdrWorkspace, cwd: String?, agent: AgentKind? = .claude, worktree: Bool? = nil, onStep: (@MainActor (WorktreeStep) -> Void)? = nil) async throws -> String? {
         var params: [String: JSONValue] = ["workspace_id": .string(workspace.id), "focus": false]
         if let cwd { params["cwd"] = .string(cwd) }
         // In a worktree of its own when the workspace says so, as it is now
-        // (its switch may have just moved); the computer makes it.
+        // (its switch may have just moved); the computer makes it, and
+        // tells `onStep` each step under a progress id of this call's.
         let ws = snapshot.workspaces.first { $0.id == workspace.id } ?? workspace
-        if worktree ?? ws.worktreeOn { params["worktree"] = true }
+        var progress: String?
+        if worktree ?? ws.worktreeOn {
+            if let onStep {
+                let id = Self.worktreeProgressID()
+                progress = id
+                worktreeSteps[id] = onStep
+                params["worktree"] = ["progress": .string(id)]
+            } else {
+                params["worktree"] = true
+            }
+        }
+        defer { if let progress { worktreeSteps[progress] = nil } }
         let res = try await rpc("tab.create", params)
         guard let paneID = Self.first("pane_id", in: res) else { return nil }
         if let agent { start(agent, in: paneID) }
@@ -763,6 +783,11 @@ final class AgentsModel {
             try await Task.sleep(for: .milliseconds(100))
         }
         return paneID
+    }
+
+    /// A worktree's progress id: "wt-" and 16 hex digits.
+    nonisolated static func worktreeProgressID() -> String {
+        "wt-" + String(UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(16)).lowercased()
     }
 
     /// Opens a workspace in `cwd` and, when asked, starts an agent in its

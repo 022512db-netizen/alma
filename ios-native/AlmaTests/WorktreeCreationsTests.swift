@@ -12,12 +12,17 @@ final class WorktreeCreationsTests: XCTestCase {
         var failedAway: [String] = []
         /// What each try answers, in turn: a pane, or an error's message.
         var answers: [Result<String, AgentError>] = []
+        /// The steps the computer tells during each try.
+        var steps: [WorktreeStep] = []
+        var tell: ((WorktreeStep) -> Void)?
     }
 
     private func begin(_ s: WorktreeCreations, _ log: Log, base: String = "") -> String {
         let route = s.begin(title: "alma", base: base,
-                            make: { wt in
+                            make: { wt, step in
                                 log.asked.append(wt)
+                                log.tell = step
+                                log.steps.forEach(step)
                                 try await Task.sleep(for: .milliseconds(20))
                                 return try log.answers.removeFirst().get()
                             },
@@ -60,6 +65,28 @@ final class WorktreeCreationsTests: XCTestCase {
         XCTAssertNil(c.error)
         XCTAssertEqual(log.opened, ["p10"])
         XCTAssertNil(s.items[id])
+    }
+
+    func testThePageLogsTheStepsOfThisTryOnly() async {
+        let s = WorktreeCreations(), log = Log()
+        log.answers = [.failure(AgentError(message: "fatal: no remote")), .success("p14")]
+        log.steps = [WorktreeStep(step: "repo", detail: "alma"), WorktreeStep(step: "someday", detail: "x"),
+                     WorktreeStep(step: "fetch", detail: "origin")]
+        let id = begin(s, log)
+        let c = try! XCTUnwrap(s.items[id])
+        for _ in 0..<200 where log.tell == nil { try? await Task.sleep(for: .milliseconds(1)) }
+        XCTAssertEqual(c.log.map(\.step), ["repo", "fetch"], "a step this app doesn't know is left out")
+        XCTAssertTrue(c.log.last?.text?.contains("origin") == true, "the remote in the line, in either language")
+        for i in 0..<20 { log.tell?(WorktreeStep(step: "dir", detail: "~/x\(i)")) }
+        XCTAssertEqual(c.log.count, 12, "kept to a dozen")
+        await settle(c)
+        log.tell?(WorktreeStep(step: "open", detail: "late"))
+        XCTAssertEqual(c.log.count, 12, "nothing after the try")
+
+        log.steps = []
+        let again = s.run(c, worktree: true)
+        XCTAssertTrue(c.log.isEmpty, "a new try starts a new log")
+        await again?.value
     }
 
     func testOpenWithoutWorktreeAsksForNone() async {

@@ -1710,7 +1710,7 @@ struct AgentsHomeView: View {
     static func openCreating(_ agent: AgentKind?, in ws: HerdrWorkspace, cwd: String?, agents: AgentFleet, app: AppModel, failedAway: @escaping (String) -> Void) {
         app.requestedThreadId = WorktreeCreations.shared.begin(
             title: ws.label, base: ws.worktree.base,
-            make: { try await agents.newAgentTab(in: ws, cwd: cwd, agent: agent, worktree: $0) },
+            make: { try await agents.newAgentTab(in: ws, cwd: cwd, agent: agent, worktree: $0, onStep: $1) },
             open: { app.requestedThreadId = AgentRoute.pane($0) },
             failedAway: failedAway)
     }

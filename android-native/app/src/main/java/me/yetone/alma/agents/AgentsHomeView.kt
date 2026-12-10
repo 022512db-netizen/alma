@@ -380,8 +380,8 @@ fun AgentsHomeView(workspaceID: String? = null) {
         // A worktree takes the computer a while: the tab's page opens now
         // and says so, and the tab takes its place (AgentPendingTab.kt).
         if (snapshot.workspace(ws.id)?.worktreeOn ?: ws.worktreeOn) {
-            val t = PendingTabs.begin(ws.label, (snapshot.workspace(ws.id) ?: ws).worktree.base, nav) { worktree ->
-                model.newAgentTab(ws, cwd, agent, worktree)
+            val t = PendingTabs.begin(ws.label, (snapshot.workspace(ws.id) ?: ws).worktree.base, nav) { worktree, onStep ->
+                model.newAgentTab(ws, cwd, agent, worktree, onStep)
             }
             nav?.push(t.route)
             t.run(app.scope)

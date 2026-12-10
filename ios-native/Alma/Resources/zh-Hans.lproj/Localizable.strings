@@ -1866,6 +1866,12 @@
 "Couldn't create the worktree" = "无法创建 worktree";
 "Open without worktree" = "不用 worktree 打开";
 "The computer didn't open the tab." = "电脑没有打开这个标签页。";
+"Checking repository %@" = "正在检查仓库 %@";
+"Pulling the latest from %@" = "正在从 %@ 拉取最新代码";
+"Starting from %@" = "基于 %@";
+"Creating folder %@" = "正在创建目录 %@";
+"Checking out branch %@" = "正在检出分支 %@";
+"Opening the tab" = "正在打开标签页";
 "Collapse All Projects" = "折叠所有项目";
 "Expand All Projects" = "展开所有项目";
 "Collapse All" = "全部收起";

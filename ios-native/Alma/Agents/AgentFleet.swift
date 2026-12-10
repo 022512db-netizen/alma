@@ -364,9 +364,9 @@ struct AgentFleet {
 
     /// Starts an agent in a new tab of the workspace, on its computer;
     /// the new pane's id as the list knows it.
-    func newAgentTab(in ws: HerdrWorkspace, cwd: String?, agent: AgentKind?, worktree: Bool? = nil) async throws -> String? {
+    func newAgentTab(in ws: HerdrWorkspace, cwd: String?, agent: AgentKind?, worktree: Bool? = nil, onStep: (@MainActor (WorktreeStep) -> Void)? = nil) async throws -> String? {
         guard let m = member(for: ws.id) else { return nil }
-        return try await m.model.newAgentTab(in: ws.local, cwd: cwd, agent: agent, worktree: worktree).map { HerdrScope.scoped($0, m.scope) }
+        return try await m.model.newAgentTab(in: ws.local, cwd: cwd, agent: agent, worktree: worktree, onStep: onStep).map { HerdrScope.scoped($0, m.scope) }
     }
 
     /// The workspace's more folders, set on its computer.

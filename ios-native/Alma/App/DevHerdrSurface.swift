@@ -1343,16 +1343,34 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
                 echo(text, pane: pane)
             }
             // A new tab: in a worktree it takes the Mac seconds
-            // (ALMA_DEV_HERDR_WT_MS, 4000 by default), and fails with
+            // (ALMA_DEV_HERDR_WT_MS, 4000 by default), telling its steps
+            // over that time to a progress id, and fails with
             // ALMA_DEV_HERDR_WT_FAIL's message, once; it opens as p1.
             if method == "tab.create" {
                 let env = ProcessInfo.processInfo.environment
-                if params?["worktree"]?.bool == true {
-                    try? await Task.sleep(for: .milliseconds(Int(env["ALMA_DEV_HERDR_WT_MS"] ?? "") ?? 4000))
-                    if let fail = env["ALMA_DEV_HERDR_WT_FAIL"], !Self.wtFailed {
+                let wt = params?["worktree"]
+                if wt?.bool == true || wt?["progress"] != nil {
+                    let total = Int(env["ALMA_DEV_HERDR_WT_MS"] ?? "") ?? 4000
+                    let fails = env["ALMA_DEV_HERDR_WT_FAIL"].map { !$0.isEmpty && !Self.wtFailed } ?? false
+                    var steps: [(String, String)] = [("repo", "alma"), ("fetch", "origin"), ("base", "origin/main"),
+                                                     ("dir", "~/alma/worktrees/alma/brave-otter"), ("branch", "brave-otter")]
+                    if fails { steps.removeLast() }
+                    let progress = wt?["progress"]?.string
+                    let say = { [lock, weak self] (step: String, detail: String) in
+                        guard let progress, let events = lock.withLock({ self?.events }) else { return }
+                        let msg: JSONValue = ["type": "worktree_progress", "id": .string(progress), "step": .string(step), "detail": .string(detail)]
+                        events.push(String(decoding: msg.encoded(), as: UTF8.self))
+                    }
+                    for (step, detail) in steps {
+                        say(step, detail)
+                        try? await Task.sleep(for: .milliseconds(total / steps.count))
+                    }
+                    if fails, let fail = env["ALMA_DEV_HERDR_WT_FAIL"] {
                         Self.wtFailed = true
                         return HTTPResponse(status: 200, headers: ["content-type": "application/json"], body: (["error": ["message": .string(fail)]] as JSONValue).encoded())
                     }
+                    say("open", "brave-otter")
+                    try? await Task.sleep(for: .milliseconds(600))
                 }
                 return HTTPResponse(status: 200, headers: ["content-type": "application/json"], body: (["result": ["tab": ["tab_id": "t1"], "root_pane": ["pane_id": "p1"]]] as JSONValue).encoded())
             }

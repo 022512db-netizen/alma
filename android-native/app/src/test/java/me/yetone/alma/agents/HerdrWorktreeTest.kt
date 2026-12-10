@@ -28,6 +28,8 @@ class HerdrWorktreeTest {
         var refuse: Int? = null
         val puts = mutableListOf<JsonValue>()
         val rpcs = mutableListOf<JsonValue>()
+        /** Told each tab.create's progress id while it runs, as the socket would. */
+        var steps: ((String) -> Unit)? = null
         override val displayName = "fake"
         override val isEncrypted = false
 
@@ -48,6 +50,7 @@ class HerdrWorktreeTest {
                 }
                 "/api/herdr/rpc" -> {
                     rpcs += json
+                    json["params"]?.get("worktree")?.get("progress")?.string?.let { steps?.invoke(it) }
                     ok(JsonValue.of("result" to JsonValue.of("tab" to JsonValue.of("tab_id" to "t9"), "root_pane" to JsonValue.of("pane_id" to "p9"))))
                 }
                 else -> HttpResponse(404, emptyMap(), ByteArray(0))
@@ -108,6 +111,31 @@ class HerdrWorktreeTest {
         assertEquals("tab.create", mac.rpcs[0]["method"]?.string)
         assertEquals(true, mac.rpcs[0]["params"]?.get("worktree")?.bool)
         assertNull(mac.rpcs[1]["params"]?.get("worktree"))
+    }
+
+    @Test fun aNewTabHearsTheComputersStepsUnderItsOwnId() = runBlocking {
+        val mac = Mac()
+        val m = model(mac)
+        val heard = mutableListOf<WorktreeStep>()
+        mac.steps = { id ->
+            assertTrue(id, Regex("wt-[0-9a-f]{16}").matches(id))
+            m.apply(JsonValue.of("type" to "worktree_progress", "id" to "wt-someone-else", "step" to "repo", "detail" to "x"))
+            m.apply(JsonValue.of("type" to "worktree_progress", "id" to id, "step" to "fetch", "detail" to "origin"))
+            m.apply(JsonValue.of("type" to "worktree_progress", "id" to id, "step" to "dir", "detail" to "~/wt/app/brave-otter"))
+        }
+        assertEquals("p9", m.newAgentTab(snap.workspace("w1")!!, "/r/app", agent = null, worktree = true) { heard += it })
+        assertEquals(listOf(WorktreeStep("fetch", "origin"), WorktreeStep("dir", "~/wt/app/brave-otter")), heard)
+        assertEquals("Pulling the latest from origin", heard[0].text)
+        val id = mac.rpcs[0]["params"]?.get("worktree")?.get("progress")?.string!!
+        // Done: a late step goes nowhere.
+        m.apply(JsonValue.of("type" to "worktree_progress", "id" to id, "step" to "open", "detail" to "b"))
+        assertEquals(2, heard.size)
+
+        // Without a worktree, nothing to hear: no progress asked for.
+        m.newAgentTab(snap.workspace("w1")!!, "/r/app", agent = null, worktree = false) { heard += it }
+        assertNull(mac.rpcs[1]["params"]?.get("worktree"))
+        // Nobody listening: the plain ask an old computer knows.
+        assertEquals(true, AgentsModel.tabCreateParams(snap.workspace("w1")!!, null, worktree = true)["worktree"])
     }
 
     @Test fun aRefusalPutsTheSwitchBack() = runBlocking {
