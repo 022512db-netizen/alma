@@ -92,7 +92,15 @@ func (a *App) cmpAddPath(key, path string) {
 	}
 	name := filepath.Base(path)
 	st, err := os.Stat(path)
-	if err != nil || st.IsDir() {
+	if err != nil {
+		return
+	}
+	if st.IsDir() {
+		// A folder is no attachment: its path goes into the message, for the
+		// agent to work in (Discord: ivan_lu). It was dropped without a word.
+		if !a.rcRemote() {
+			a.update(func() { a.draft[key] = cmpDraftWithPath(a.draft[key], path) })
+		}
 		return
 	}
 	mt := cmpMediaType(name)
@@ -455,3 +463,15 @@ var cmpZapFill = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg"
 
 // cmpSquareFill is Square with fill-current (the stop button).
 var cmpSquareFill = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"></rect></svg>`))
+
+// cmpDraftWithPath appends path to the draft, quoted when it has a space,
+// with a space on each side.
+func cmpDraftWithPath(draft, path string) string {
+	if strings.ContainsAny(path, " \t") {
+		path = `"` + path + `"`
+	}
+	if draft != "" && !strings.HasSuffix(draft, " ") && !strings.HasSuffix(draft, "\n") {
+		draft += " "
+	}
+	return draft + path + " "
+}

@@ -8,6 +8,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 
@@ -381,11 +382,17 @@ func (a *App) artLoadFile(s *artState, path string, unlimited bool) {
 	}
 }
 
+// artNotFound: the server looked and the file is not there. Only its
+// "File not found" answer says so; any other 404 (a workspace or route it
+// does not know, a relay or proxy in between) or failure is not proof, and
+// shows as an error with Retry rather than "moved or deleted" (Discord:
+// Festria).
 func artNotFound(err error) bool {
-	if e, ok := err.(*api.Error); ok {
-		return e.Status == 404
+	var e *api.Error
+	if !errors.As(err, &e) || e.Status != 404 {
+		return false
 	}
-	return strings.Contains(err.Error(), "404") || strings.Contains(strings.ToLower(err.Error()), "not found")
+	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(e.Message)), "file not found")
 }
 
 // artCloseFile is the preview's X.

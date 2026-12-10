@@ -52,6 +52,11 @@ func (a *App) artPreview(c *ui.Context, p *theme.Palette, s *artState) {
 	case v.err != "":
 		artCentered(c.Key("art-pv-err"), func() {
 			ui.Text(c, v.err).FontSize(textXs).LineHeight(lhXs).TextColor(p.Destructive).MaxWidth(280).TextAlign(ui.Center)
+			b := mgBtn(c.Key("pv-retry"), p, btnOpt{V: btnOutline, Sm: true, Label: i18n.T("common.retry", "Retry")}).
+				Margin(8.125, 0, 0, 0)
+			if b.Clicked() {
+				a.artLoadFile(s, v.path, v.unlimited)
+			}
 		})
 	case v.kind == artKindImage && v.img != nil:
 		a.artImageView(c, p, s)
