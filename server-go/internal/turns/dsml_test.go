@@ -364,3 +364,60 @@ func TestDSMLWrapperParameter(t *testing.T) {
 		t.Fatalf("calls=%+v ok=%v", calls, ok)
 	}
 }
+
+// Discord: WuSix — a chart written as a tag of the tool's name
+// (<barChart …>) stayed in the reply as text and no chart was drawn.
+func TestGenUITagForm(t *testing.T) {
+	run := func(payload string, size int) (string, []provider.StreamPart, string) {
+		src := func(yield func(provider.StreamPart) bool) {
+			parts := []provider.StreamPart{{Type: provider.StreamStreamStart}, {Type: provider.StreamTextStart, ID: "t"}}
+			for _, d := range chunked(payload, size) {
+				parts = append(parts, provider.StreamPart{Type: provider.StreamTextDelta, ID: "t", Delta: d})
+			}
+			parts = append(parts, provider.StreamPart{Type: provider.StreamTextEnd, ID: "t"},
+				provider.StreamPart{Type: provider.StreamFinish, FinishReason: &provider.FinishReason{Unified: provider.FinishStop}})
+			for _, p := range parts {
+				if !yield(p) {
+					return
+				}
+			}
+		}
+		var out []provider.StreamPart
+		tools := []provider.Tool{{Name: "Bash"}, {Name: "barChart"}, {Name: "pieChart"}, {Name: "widgetRenderer"}}
+		for p := range dsmlStreamOpts(src, dsmlToolNames(tools), true) {
+			out = append(out, p)
+		}
+		return summarize(out)
+	}
+	chart := `{"title":"销量","description":"按季度 > 0","data":[{"label":"Q1","value":3},{"label":"Q2","value":5}]}`
+	for _, c := range []struct{ payload, name, want string }{
+		{`<barChart title="销量" description="按季度 > 0" data=[{"label":"Q1","value":3},{"label":"Q2","value":5}] />`, "barChart", chart},
+		{`<barChart title="销量" description="按季度 > 0" data='[{"label":"Q1","value":3},{"label":"Q2","value":5}]'></barChart>`, "barChart", chart},
+		{`<barChart title="销量" description="按季度 > 0" data=[{"label":"Q1","value":3},{"label":"Q2","value":5}]>`, "barChart", chart},
+		{"<pieChart>\n" + chart + "\n</pieChart>", "pieChart", chart},
+		{`<pieChart arguments=` + chart + `/>`, "pieChart", chart},
+		{"<widgetRenderer title=\"T\" description=\"D\">\n<div class=\"a\">x > y</div>\n</widgetRenderer>", "widgetRenderer", `{"title":"T","description":"D","html":"<div class=\"a\">x > y</div>"}`},
+	} {
+		for _, n := range []int{1, 3, 7, 1000} {
+			text, calls, finish := run("看图：\n"+c.payload+"\n就这些。", n)
+			if len(calls) != 1 || calls[0].ToolName != c.name || calls[0].Input != c.want || finish != provider.FinishToolCalls ||
+				!strings.HasPrefix(text, "看图：") || !strings.HasSuffix(strings.TrimSpace(text), "就这些。") || strings.Contains(text, "Chart") {
+				t.Fatalf("%s n=%d: text=%q calls=%+v finish=%q", c.payload, n, text, calls, finish)
+			}
+		}
+	}
+	// Prose that names a tag, an undeclared one, and html-ish text stay text.
+	for _, payload := range []string{
+		"用 <barChart> 画柱状图。",
+		`<lineChart title="x" data=[]/>`,
+		"<b>bold</b> and <bar>x</bar>",
+		"a <pie> b",
+	} {
+		for _, n := range []int{1, 4, 1000} {
+			text, calls, _ := run(payload, n)
+			if text != payload || len(calls) != 0 {
+				t.Fatalf("%q n=%d: text=%q calls=%+v", payload, n, text, calls)
+			}
+		}
+	}
+}

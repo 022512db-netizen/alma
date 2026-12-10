@@ -18,7 +18,7 @@ function chunked(s: string, n: number): string[] {
     return out;
 }
 
-async function run(text: string, n: number) {
+async function run(text: string, n: number, isKnown: (n: string) => boolean = known) {
     const parts: any[] = [{ type: 'stream-start', warnings: [] }, { type: 'text-start', id: 't' }];
     for (const d of chunked(text, n)) parts.push({ type: 'text-delta', id: 't', delta: d });
     parts.push({ type: 'text-end', id: 't' }, { type: 'finish', finishReason: { unified: 'stop', raw: 'stop' }, usage: {} });
@@ -29,7 +29,7 @@ async function run(text: string, n: number) {
         },
     });
     const out: any[] = [];
-    const reader = src.pipeThrough(dsmlTransform(known)).getReader();
+    const reader = src.pipeThrough(dsmlTransform(isKnown)).getReader();
     for (;;) {
         const { done, value } = await reader.read();
         if (done) break;
@@ -306,5 +306,49 @@ describe('<tool_call name=… arguments=…> and stray closes (Discord: WuSix)',
         const block =
             '<｜DSML｜function_calls>\n<｜DSML｜invoke name="Bash">\n<｜DSML｜parameter name="arguments" string="false">\n<｜DSML｜ parameter name="description" string="true">统计状态数量与文件体积</｜DSML｜parameter>\n<｜DSML｜parameter name="command" string="true">wc -l a.txt</｜DSML｜parameter>\n</｜DSML｜parameter>\n</｜DSML｜invoke>\n</｜DSML｜function_calls>';
         expect(parseDsmlCalls(block, known)).toEqual([{ name: 'Bash', input: '{"description":"统计状态数量与文件体积","command":"wc -l a.txt"}' }]);
+    });
+});
+
+describe('generative-UI tools written as tags (Discord: WuSix)', () => {
+    const uiKnown = (n: string) => ['Bash', 'barChart', 'pieChart', 'widgetRenderer'].includes(n);
+    const chart = '{"title":"销量","description":"按季度 > 0","data":[{"label":"Q1","value":3},{"label":"Q2","value":5}]}';
+    const cases: [string, string, string][] = [
+        ['<barChart title="销量" description="按季度 > 0" data=[{"label":"Q1","value":3},{"label":"Q2","value":5}] />', 'barChart', chart],
+        [`<barChart title="销量" description="按季度 > 0" data='[{"label":"Q1","value":3},{"label":"Q2","value":5}]'></barChart>`, 'barChart', chart],
+        ['<barChart title="销量" description="按季度 > 0" data=[{"label":"Q1","value":3},{"label":"Q2","value":5}]>', 'barChart', chart],
+        ['<pieChart>\n' + chart + '\n</pieChart>', 'pieChart', chart],
+        ['<pieChart arguments=' + chart + '/>', 'pieChart', chart],
+        [
+            '<widgetRenderer title="T" description="D">\n<div class="a">x > y</div>\n</widgetRenderer>',
+            'widgetRenderer',
+            '{"title":"T","description":"D","html":"<div class=\\"a\\">x > y</div>"}',
+        ],
+    ];
+    it('runs the tool and keeps the prose around it', async () => {
+        for (const [payload, name, want] of cases) {
+            for (const n of [1, 3, 7, 1000]) {
+                const r = await run('看图：\n' + payload + '\n就这些。', n, uiKnown);
+                expect(
+                    r.calls.map((c) => [c.toolName, c.input]),
+                    `${payload} n=${n}`
+                ).toEqual([[name, want]]);
+                expect(r.finish).toBe('tool-calls');
+                expect(r.text.startsWith('看图：')).toBe(true);
+                expect(r.text.trim().endsWith('就这些。')).toBe(true);
+                expect(r.text).not.toContain('Chart');
+            }
+        }
+    });
+    it('leaves prose, an undeclared tag and plain HTML as text', async () => {
+        for (const payload of ['用 <barChart> 画柱状图。', '<lineChart title="x" data=[]/>', '<b>bold</b> and <bar>x</bar>', 'a <pie> b']) {
+            for (const n of [1, 4, 1000]) {
+                const r = await run(payload, n, uiKnown);
+                expect(r.text).toBe(payload);
+                expect(r.calls).toEqual([]);
+            }
+        }
+        const r = await run('<barChart title="x" data=[]/>', 3);
+        expect(r.text).toBe('<barChart title="x" data=[]/>');
+        expect(r.calls).toEqual([]);
     });
 });

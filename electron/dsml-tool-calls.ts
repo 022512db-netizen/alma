@@ -27,6 +27,11 @@
  *      us so hermes retains exact ownership of its own `<tool_call>` JSON):
  *        <tool_call>{"name": "Bash", "arguments": {"command": "ls"}}</tool_call>
  *
+ * 4. A generative-UI tool written as a tag of its own name, its input in the
+ *    attributes or the body (Discord: WuSix):
+ *        <barChart title="Sales" description="Q3" data=[{"label":"a","value":1}] />
+ *        <pieChart>{"title": "…", "description": "…", "data": […]}</pieChart>
+ *
  * This is the Node half of server-go/internal/turns/dsml.go. Markup is held
  * back while streaming, parsed when its block closes, and emitted as tool
  * calls ONLY when the call names a declared tool of the request. Prose that
@@ -81,6 +86,11 @@ const QWEN_PARAM = new RegExp(
 );
 const QWEN_PARAM_OPEN = new RegExp(`^${OPEN}\\s*parameter(?:\\s*=|\\s+name\\s*=)`, 'i');
 const QWEN_PARAM_CLOSE = new RegExp(`${OPEN}\\s*/\\s*parameter\\s*${CLOSE}`, 'i');
+/** Generative-UI tools a model may write as a tag of their name (Discord: WuSix). */
+const GENUI_TAG_NAMES = ['barChart', 'pieChart', 'widgetRenderer'];
+const GENUI_TAG_OPEN = new RegExp(`^${OPEN}\\s*(${GENUI_TAG_NAMES.join('|')})(?:\\s+[A-Za-z_][\\w-]*\\s*=|\\s*${CLOSE})`);
+const genUITagClose = (name: string, anchored: boolean) =>
+    new RegExp(`${anchored ? '^\\s*' : ''}${OPEN}\\s*/\\s*${name}\\s*${CLOSE}`);
 const FENCE_RE = /^```(?:json|jsonc|json5)?[ \t]*\r?\n([\s\S]*?)\r?\n?```$/i;
 
 /** How long a partial opener is held back. */
@@ -88,7 +98,7 @@ const OPENER_MAX = 64;
 const KEYWORDS = ['calls', 'function_calls', 'invoke'];
 const DS_TOKEN_KEYWORDS = ['tool_calls_begin', 'tool_call_begin'];
 
-type BlockKind = 'dsml' | 'ds-calls' | 'ds-call' | 'tool-call';
+type BlockKind = 'dsml' | 'ds-calls' | 'ds-call' | 'tool-call' | 'genui-tag';
 
 const isBar = (c: string) => c === '|' || c === '｜';
 const isSpace = (c: string) => c === ' ' || c === '\t' || c === '\n' || c === '\r';
@@ -153,6 +163,34 @@ function matchToolCallOpener(rs: string[]): { full: boolean; partial: boolean } 
     while (i < rs.length && isSpace(rs[i])) i++;
     if (i === rs.length) return { full: false, partial: rs.length < OPENER_MAX };
     return { full: rs[i] === '=', partial: false };
+}
+
+/** `<barChart attr=` or `<barChart>`. */
+function matchGenUITagOpener(rs: string[]): { full: boolean; partial: boolean } {
+    if (GENUI_TAG_OPEN.test(rs.join(''))) return { full: true, partial: false };
+    if (rs.length >= OPENER_MAX) return { full: false, partial: false };
+    let i = 1;
+    while (i < rs.length && isSpace(rs[i])) i++;
+    for (const name of GENUI_TAG_NAMES) {
+        let j = i;
+        let k = 0;
+        while (k < name.length && j < rs.length && rs[j] === name[k]) {
+            j++;
+            k++;
+        }
+        if (j === rs.length) {
+            if (k > 0 || i === rs.length) return { full: false, partial: true };
+            continue;
+        }
+        if (k < name.length) continue;
+        // The name; then an attribute up to its `=`, or nothing yet.
+        if (!isSpace(rs[j])) continue;
+        while (j < rs.length && isSpace(rs[j])) j++;
+        while (j < rs.length && /[\p{L}\p{N}_-]/u.test(rs[j])) j++;
+        while (j < rs.length && isSpace(rs[j])) j++;
+        if (j === rs.length) return { full: false, partial: true };
+    }
+    return { full: false, partial: false };
 }
 
 /**
@@ -298,7 +336,9 @@ function matchAnyOpener(s: string): { kind?: BlockKind; full: boolean; partial: 
     if (t.full) return { kind: t.kind, full: true, partial: false };
     const q = matchToolCallOpener(rs);
     if (q.full) return { kind: 'tool-call', full: true, partial: false };
-    return { full: false, partial: d.partial || t.partial || q.partial };
+    const g = matchGenUITagOpener(rs);
+    if (g.full) return { kind: 'genui-tag', full: true, partial: false };
+    return { full: false, partial: d.partial || t.partial || q.partial || g.partial };
 }
 
 /**
@@ -481,7 +521,81 @@ function findBlockCloseEnd(kind: BlockKind, block: string): number {
         }
         case 'tool-call':
             return findToolCallCloseEnd(block);
+        case 'genui-tag':
+            return findGenUITagEnd(block);
     }
+}
+
+/** The tag has no attributes, or is a widgetRenderer without an html one, so its body is part of the input. */
+function genUITagBodyIsInput(name: string, attrs: Map<string, string>): boolean {
+    if (attrs.size === 0) return true;
+    return name === 'widgetRenderer' && !attrs.has('html');
+}
+
+function findGenUITagEnd(block: string): number {
+    const m = GENUI_TAG_OPEN.exec(block);
+    if (!m) return -1;
+    const name = m[1];
+    const { end: tagEnd, selfClosed } = toolCallAttrTagEnd(block);
+    if (tagEnd < 0) return -1;
+    if (selfClosed) return tagEnd;
+    const rest = block.slice(tagEnd);
+    if (genUITagBodyIsInput(name, toolCallAttrs(block.slice(0, tagEnd)))) {
+        const c = genUITagClose(name, false).exec(rest);
+        return c ? tagEnd + c.index + c[0].length : -1;
+    }
+    const c = genUITagClose(name, true).exec(rest);
+    if (c) return tagEnd + c.index + c[0].length;
+    const t = rest.replace(/^[ \t\r\n]+/, '');
+    const norm = t.replace(/＜/g, '<').replace(/＞/g, '>').replace(/[ \t]/g, '');
+    if (t === '' || `</${name}>`.startsWith(norm)) return -1; // its close may still come
+    return tagEnd;
+}
+
+/** Reads `<barChart title="…" data=[…] />` and its kin. */
+function parseGenUITagBlock(block: string, known: Known): DsmlCall[] {
+    const m = GENUI_TAG_OPEN.exec(block);
+    if (!m) return [];
+    const name = m[1];
+    if (known && !known(name)) return [];
+    const { end: tagEnd, selfClosed } = toolCallAttrTagEnd(block);
+    if (tagEnd < 0) return [];
+    const attrs = toolCallAttrs(block.slice(0, tagEnd));
+    let body = '';
+    if (!selfClosed) {
+        const rest = block.slice(tagEnd);
+        const c = genUITagClose(name, false).exec(rest);
+        if (c) body = rest.slice(0, c.index);
+    }
+    // No attributes: the body is the input's JSON; one arguments= is too.
+    let raw = body;
+    let wrapped = attrs.size === 0;
+    for (const k of ['arguments', 'parameters']) {
+        const v = attrs.get(k);
+        if (v !== undefined && attrs.size === 1) {
+            raw = v;
+            wrapped = true;
+        }
+    }
+    if (wrapped) {
+        const parsed = parseJsonSafe(raw);
+        if (!parsed.ok || !parsed.value || typeof parsed.value !== 'object' || Array.isArray(parsed.value)) return [];
+        return [{ name, input: JSON.stringify(parsed.value) }];
+    }
+    const args: Record<string, unknown> = {};
+    for (const [k, v] of attrs) {
+        if (isProtoKey(k)) return [];
+        const t = v.trim();
+        if (t.startsWith('{') || t.startsWith('[')) {
+            const parsed = parseJsonSafe(t);
+            if (!parsed.ok) return [];
+            args[k] = parsed.value;
+            continue;
+        }
+        args[k] = v;
+    }
+    if (genUITagBodyIsInput(name, attrs) && body.trim() !== '') args.html = stripOuterSingleNewlines(body);
+    return [{ name, input: JSON.stringify(args) }];
 }
 
 const WRAPPER_PARAM = new RegExp(
@@ -647,6 +761,8 @@ function parseBlockCalls(kind: BlockKind, block: string, known: Known, allowJson
             return parseDsTokenCalls(block, known);
         case 'tool-call':
             return parseToolCallBlock(block, known, allowJson);
+        case 'genui-tag':
+            return parseGenUITagBlock(block, known);
     }
 }
 

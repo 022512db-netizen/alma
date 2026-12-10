@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/yetone/alma/server-go/ai"
@@ -52,6 +53,12 @@ import (
 //      hermes retains exact ownership of its own `<tool_call>` JSON):
 //	<tool_call>{"name": "Bash", "arguments": {"command": "ls"}}</tool_call>
 //
+// 4. A generative-UI tool written as a tag of its own name, its input in
+//    the attributes or the body (Discord: WuSix):
+//	<barChart title="Sales" description="Q3" data=[{"label":"a","value":1}] />
+//	<pieChart>{"title": "…", "description": "…", "data": […]}</pieChart>
+//	<widgetRenderer title="…" description="…">…html…</widgetRenderer>
+//
 // Text that only starts like markup is released unchanged, and so is a block
 // whose calls name no declared tool of the call (a model quoting markup in
 // prose is not calling a tool).
@@ -93,7 +100,20 @@ var (
 	qwenParamRE           = regexp.MustCompile(`(?is)` + dsmlOpen + `\s*parameter(?:\s*=\s*([^>＞\s]+)|\s+name\s*=\s*(?:"([^"]*)"|'([^']*)'))\s*` + dsmlClose + `(.*?)` + dsmlOpen + `\s*/\s*parameter\s*` + dsmlClose)
 	qwenParamOpenRE       = regexp.MustCompile(`(?i)^` + dsmlOpen + `\s*parameter(?:\s*=|\s+name\s*=)`)
 	qwenParamCloseRE      = regexp.MustCompile(`(?i)` + dsmlOpen + `\s*/\s*parameter\s*` + dsmlClose)
+
+	genUITagOpenRE = regexp.MustCompile(`^` + dsmlOpen + `\s*(` + strings.Join(genUITagNames, "|") + `)(?:\s+[A-Za-z_][\w-]*\s*=|\s*` + dsmlClose + `)`)
 )
+
+// genUITagNames are the tools a model may write as a tag of their name.
+var genUITagNames = []string{"barChart", "pieChart", "widgetRenderer"}
+
+func genUITagCloseRE(name string, anchored bool) *regexp.Regexp {
+	a := ``
+	if anchored {
+		a = `^\s*`
+	}
+	return regexp.MustCompile(a + dsmlOpen + `\s*/\s*` + name + `\s*` + dsmlClose)
+}
 
 // dsmlOpenerMax bounds how long a partial opener is held back.
 const dsmlOpenerMax = 64
@@ -111,6 +131,7 @@ const (
 	blockDSTokenCalls
 	blockDSTokenCall
 	blockToolCall
+	blockGenUITag
 )
 
 func isDSMLBar(r rune) bool   { return r == '|' || r == '｜' }
@@ -316,6 +337,53 @@ func matchToolCallOpener(rs []rune) (full, partial bool) {
 	return rs[i] == '=', false
 }
 
+// matchGenUITagOpener: `<barChart attr=` or `<barChart>`.
+func matchGenUITagOpener(rs []rune) (full, partial bool) {
+	if genUITagOpenRE.MatchString(string(rs)) {
+		return true, false
+	}
+	if len(rs) >= dsmlOpenerMax {
+		return false, false
+	}
+	i := 1
+	for i < len(rs) && isDSMLSpace(rs[i]) {
+		i++
+	}
+	for _, name := range genUITagNames {
+		j, k := i, 0
+		for k < len(name) && j < len(rs) && rs[j] == rune(name[k]) {
+			j++
+			k++
+		}
+		if j == len(rs) {
+			if k > 0 || i == len(rs) {
+				return false, true
+			}
+			continue
+		}
+		if k < len(name) {
+			continue
+		}
+		// The name; then an attribute up to its `=`, or nothing yet.
+		if !isDSMLSpace(rs[j]) {
+			continue
+		}
+		for j < len(rs) && isDSMLSpace(rs[j]) {
+			j++
+		}
+		for j < len(rs) && (rs[j] == '_' || rs[j] == '-' || unicode.IsLetter(rs[j]) || unicode.IsDigit(rs[j])) {
+			j++
+		}
+		for j < len(rs) && isDSMLSpace(rs[j]) {
+			j++
+		}
+		if j == len(rs) {
+			return false, true
+		}
+	}
+	return false, false
+}
+
 // toolCallAttrTagEnd is the offset just past the `>` of the opening tag of
 // `<tool_call name=… arguments={…}>`, stepping over quoted values and JSON
 // (whose strings may hold `>`); -1 while the tag is still open.
@@ -360,6 +428,15 @@ func toolCallAttrTagEnd(block string) (end int, selfClosed bool) {
 // value is unescaped, a {…} or […] value is kept as written.
 func toolCallAttrs(tag string) map[string]string {
 	out := map[string]string{}
+	for _, kv := range toolCallAttrPairs(tag) {
+		out[kv[0]] = kv[1]
+	}
+	return out
+}
+
+// toolCallAttrPairs is toolCallAttrs in the order written.
+func toolCallAttrPairs(tag string) [][2]string {
+	var out [][2]string
 	rs := []rune(tag)
 	i := 1
 	for i < len(rs) && (isDSMLSpace(rs[i]) || rs[i] == '/') {
@@ -413,7 +490,7 @@ func toolCallAttrs(tag string) map[string]string {
 					raw = un
 				}
 			}
-			out[key] = raw
+			out = append(out, [2]string{key, raw})
 			i++
 		case q == '{' || q == '[':
 			depth := 0
@@ -442,12 +519,12 @@ func toolCallAttrs(tag string) map[string]string {
 					}
 				}
 			}
-			out[key] = string(rs[v:i])
+			out = append(out, [2]string{key, string(rs[v:i])})
 		default:
 			for i < len(rs) && !isDSMLSpace(rs[i]) && !isDSMLClose(rs[i]) {
 				i++
 			}
-			out[key] = strings.TrimSuffix(string(rs[v:i]), "/")
+			out = append(out, [2]string{key, strings.TrimSuffix(string(rs[v:i]), "/")})
 		}
 	}
 	return out
@@ -482,6 +559,11 @@ func matchAnyLeakedOpener(s string) (kind leakedBlockKind, full, partial bool) {
 	}
 	if f, p := matchToolCallOpener(rs); f {
 		return blockToolCall, true, false
+	} else if p {
+		partial = true
+	}
+	if f, p := matchGenUITagOpener(rs); f {
+		return blockGenUITag, true, false
 	} else if p {
 		partial = true
 	}
@@ -695,8 +777,113 @@ func findLeakedBlockCloseEnd(kind leakedBlockKind, block string) int {
 		}
 	case blockToolCall:
 		return findToolCallCloseEnd(block)
+	case blockGenUITag:
+		return findGenUITagEnd(block)
 	}
 	return -1
+}
+
+// genUITagBodyIsInput: the tag has no attributes, or is a widgetRenderer
+// without an html one, so its body is part of the input.
+func genUITagBodyIsInput(name string, attrs map[string]string) bool {
+	if len(attrs) == 0 {
+		return true
+	}
+	_, hasHTML := attrs["html"]
+	return name == "widgetRenderer" && !hasHTML
+}
+
+func findGenUITagEnd(block string) int {
+	m := genUITagOpenRE.FindStringSubmatch(block)
+	if m == nil {
+		return -1
+	}
+	name := m[1]
+	tagEnd, self := toolCallAttrTagEnd(block)
+	if tagEnd < 0 {
+		return -1
+	}
+	if self {
+		return tagEnd
+	}
+	rest := block[tagEnd:]
+	if genUITagBodyIsInput(name, toolCallAttrs(block[:tagEnd])) {
+		if loc := genUITagCloseRE(name, false).FindStringIndex(rest); loc != nil {
+			return tagEnd + loc[1]
+		}
+		return -1
+	}
+	if loc := genUITagCloseRE(name, true).FindStringIndex(rest); loc != nil {
+		return tagEnd + loc[1]
+	}
+	t := strings.TrimLeft(rest, " \t\r\n")
+	norm := strings.NewReplacer("＜", "<", "＞", ">", " ", "", "\t", "").Replace(t)
+	if t == "" || strings.HasPrefix("</"+name+">", norm) {
+		return -1 // its close may still come
+	}
+	return tagEnd
+}
+
+// parseGenUITagBlock reads `<barChart title="…" data=[…] />` and its kin.
+func parseGenUITagBlock(block string, known dsmlKnown) []dsmlCall {
+	m := genUITagOpenRE.FindStringSubmatch(block)
+	if m == nil {
+		return nil
+	}
+	name := m[1]
+	if known != nil && !known(name) {
+		return nil
+	}
+	tagEnd, self := toolCallAttrTagEnd(block)
+	if tagEnd < 0 {
+		return nil
+	}
+	attrs := toolCallAttrs(block[:tagEnd])
+	body := ""
+	if !self {
+		body = block[tagEnd:]
+		if loc := genUITagCloseRE(name, false).FindStringIndex(body); loc != nil {
+			body = body[:loc[0]]
+		} else {
+			body = ""
+		}
+	}
+	// No attributes: the body is the input's JSON; one arguments= is too.
+	raw, wrapped := body, len(attrs) == 0
+	for _, k := range []string{"arguments", "parameters"} {
+		if v, ok := attrs[k]; ok && len(attrs) == 1 {
+			raw, wrapped = v, true
+		}
+	}
+	if wrapped {
+		parsed, ok := parseLeakedJSONSafe(raw)
+		obj, isObj := parsed.(*jsjson.Object)
+		if !ok || !isObj || hasProtoKeyDeep(parsed) {
+			return nil
+		}
+		return []dsmlCall{{Name: name, Input: jsjson.MarshalString(obj)}}
+	}
+	args := jsjson.NewObject()
+	for _, kv := range toolCallAttrPairs(block[:tagEnd]) {
+		k, raw := kv[0], kv[1]
+		if isLeakedProtoKey(k) {
+			return nil
+		}
+		t := strings.TrimSpace(raw)
+		if strings.HasPrefix(t, "{") || strings.HasPrefix(t, "[") {
+			v, ok := parseLeakedJSONSafe(t)
+			if !ok || hasProtoKeyDeep(v) {
+				return nil
+			}
+			args.Set(k, v)
+			continue
+		}
+		args.Set(k, raw)
+	}
+	if genUITagBodyIsInput(name, attrs) && strings.TrimSpace(body) != "" {
+		args.Set("html", stripOuterSingleNewlines(body))
+	}
+	return []dsmlCall{{Name: name, Input: jsjson.MarshalString(args)}}
 }
 
 // unwrapDSMLParams drops a parameter that only wraps the others
@@ -966,6 +1153,8 @@ func parseLeakedBlockCalls(kind leakedBlockKind, block string, known dsmlKnown, 
 		return parseDSTokenCalls(block, known)
 	case blockToolCall:
 		return parseToolCallBlock(block, known, allowJSON)
+	case blockGenUITag:
+		return parseGenUITagBlock(block, known)
 	}
 	return nil
 }
