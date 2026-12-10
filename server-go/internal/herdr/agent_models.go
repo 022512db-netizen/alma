@@ -345,6 +345,9 @@ type modelsState struct {
 	list         func(name string, args ...string) (string, error)
 	codexCatalog func() string
 	grokCatalog  func() string
+	// roots is where agents' configs are read for `current` (nil: this
+	// server's environment and home).
+	roots func(cwd string) AgentConfigRoots
 }
 
 func runListCommand(name string, args ...string) (string, error) {
@@ -455,7 +458,7 @@ func (s *Service) AgentModels(agent string) []AgentModel {
 // agentLaunchJS is agentLaunch(): the route's answer, the models with the
 // levels the agent takes and the arguments that start it on them; an agent
 // with no launch can't be started on a pick.
-func (s *Service) agentLaunchJS(agent string) *jsonx.Object {
+func (s *Service) agentLaunchJS(agent, cwd string) *jsonx.Object {
 	list := s.AgentModels(agent)
 	models := make([]any, 0, len(list))
 	for _, m := range list {
@@ -472,7 +475,15 @@ func (s *Service) agentLaunchJS(agent string) *jsonx.Object {
 	if l.effort != nil {
 		launch.Set("effort", anyStrings(l.effort))
 	}
-	return obj("models", models, "efforts", anyStrings(l.efforts), "launch", launch)
+	out := obj("models", models, "efforts", anyStrings(l.efforts), "launch", launch)
+	roots := liveConfigRoots
+	if s.models.roots != nil {
+		roots = s.models.roots
+	}
+	if c := AgentCurrentOf(agent, roots(cwd)).JS(); c != nil {
+		out.Set("current", c)
+	}
+	return out
 }
 
 // agentModelsRoute is GET /api/herdr/models?agent=: the models an agent
@@ -486,6 +497,11 @@ func (s *Service) agentModelsRoute(w http.ResponseWriter, r *http.Request, _ []b
 	if agent == "" {
 		agent = s.defaultAgent(r.Context())
 	}
-	httpx.JSON(w, r, http.StatusOK, s.agentLaunchJS(agent))
+	// `current` reads the chat's folder (cwd=, absolute) for its project settings.
+	cwd := q["cwd"]
+	if !filepath.IsAbs(cwd) {
+		cwd = ""
+	}
+	httpx.JSON(w, r, http.StatusOK, s.agentLaunchJS(agent, cwd))
 	return nil
 }

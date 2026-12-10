@@ -4562,8 +4562,12 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
     // Model list (empty when the agent has none, Discord: Lifesign) and a new
     // chat's model and thinking pickers: the levels it takes and the
     // arguments that start it on them.
+    // `current` is what the agent's own config starts it on, read with the
+    // chat's folder (cwd=, absolute) for its project settings.
     app.get('/api/herdr/models', async (req: Request, res: Response) => {
-        res.json(await agentLaunch(String(req.query.agent ?? '') || defaultAgentOf(options)));
+        const asked = String(req.query.cwd ?? '');
+        const cwd = path.isAbsolute(asked) ? asked : null;
+        res.json(await agentLaunch(String(req.query.agent ?? '') || defaultAgentOf(options), { cwd }));
     });
 
     // The agent's own slash commands and skills on this computer, for the

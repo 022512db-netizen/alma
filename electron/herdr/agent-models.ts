@@ -17,6 +17,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { codexCatalogPath } from '../codex-model-catalog';
+import { claudeModelConfig, claudeSettingsLayers } from './claude-models';
 
 export interface AgentModel {
     /** What `--model` takes. */
@@ -43,6 +44,22 @@ export interface AgentLaunch {
     models: AgentModel[];
     efforts: string[];
     launch?: { model?: string[]; effort?: string[] };
+    /** What the agent starts on with no flags, as its own config says, so a new chat names it rather than "Default". */
+    current?: AgentCurrent;
+}
+
+/** A model and a thinking level an agent's config starts it on; either may be unknown. */
+export interface AgentCurrent {
+    model?: string;
+    effort?: string;
+}
+
+/** Where an agent's config is read from: the server's environment and home, and the chat's folder. */
+export interface AgentConfigRoots {
+    env?: Record<string, string | undefined>;
+    home?: string;
+    cwd?: string | null;
+    managed?: string | null;
 }
 
 const LAUNCH: Record<string, { efforts: string[]; model?: string[]; effort?: string[] }> = {
@@ -272,10 +289,102 @@ export async function agentModels(agent: string): Promise<AgentModel[]> {
     }
 }
 
-/** GET /api/herdr/models' answer for agent. */
-export async function agentLaunch(agent: string): Promise<AgentLaunch> {
+/**
+ * The top-level `key = "value"` pairs of a TOML file, and those of each
+ * `[table]` under its dotted name. Enough of TOML for Codex's own
+ * `model` / `model_reasoning_effort` / `profile`.
+ */
+export function tomlStrings(text: string): Map<string, Map<string, string>> {
+    const out = new Map<string, Map<string, string>>([['', new Map()]]);
+    let table = '';
+    for (const raw of text.split(/\r?\n/)) {
+        const line = raw.trim();
+        if (!line || line.startsWith('#')) continue;
+        const t = /^\[\s*([^\[\]]+?)\s*\]\s*(?:#.*)?$/.exec(line);
+        if (t) {
+            table = t[1].split('.').map(p => p.trim().replace(/^"(.*)"$/, '$1')).join('.');
+            if (!out.has(table)) out.set(table, new Map());
+            continue;
+        }
+        if (line.startsWith('[')) {
+            table = '\u0000'; // an array of tables: not read
+            continue;
+        }
+        const kv = /^([A-Za-z0-9_-]+)\s*=\s*(?:"((?:[^"\\]|\\.)*)"|'([^']*)')\s*(?:#.*)?$/.exec(line);
+        if (kv && table !== '\u0000') out.get(table)?.set(kv[1], kv[2] !== undefined ? kv[2].replace(/\\(.)/g, '$1') : kv[3]);
+    }
+    return out;
+}
+
+function readText(file: string): string | null {
+    try {
+        return fs.readFileSync(file, 'utf8');
+    } catch {
+        return null;
+    }
+}
+
+/**
+ * What Codex starts on: `model` and `model_reasoning_effort` from
+ * `$CODEX_HOME/config.toml`, then the folder's `.codex/config.toml`, a
+ * `profile` set there taking its `[profiles.<name>]` values over the rest.
+ */
+export function codexCurrent(roots: AgentConfigRoots = {}): AgentCurrent {
+    const env = roots.env ?? process.env;
+    const home = env.CODEX_HOME?.trim() || path.join(roots.home ?? os.homedir(), '.codex');
+    const files = [path.join(home, 'config.toml')];
+    if (roots.cwd) files.push(path.join(roots.cwd, '.codex', 'config.toml'));
+    // The files merge key by key, the folder's last; a profile is looked up once, in the merged tables.
+    const merged = new Map<string, Map<string, string>>();
+    for (const f of files) {
+        const text = readText(f);
+        if (text == null) continue;
+        for (const [table, kv] of tomlStrings(text)) {
+            const into = merged.get(table) ?? new Map<string, string>();
+            for (const [k, v] of kv) into.set(k, v);
+            merged.set(table, into);
+        }
+    }
+    const top = merged.get('') ?? new Map<string, string>();
+    const profile = top.get('profile')?.trim();
+    const prof = profile ? merged.get(`profiles.${profile}`) : undefined;
+    const model = (prof?.get('model') ?? top.get('model'))?.trim() || undefined;
+    const effort = (prof?.get('model_reasoning_effort') ?? top.get('model_reasoning_effort'))?.trim().toLowerCase() || undefined;
+    return { ...(model ? { model } : {}), ...(effort ? { effort } : {}) };
+}
+
+/**
+ * What Claude Code starts on with no `--model` / `--effort`: its settings'
+ * `model` and `effortLevel` (user, then the folder's project and local
+ * files, then managed), under `ANTHROPIC_MODEL` and
+ * `CLAUDE_CODE_EFFORT_LEVEL`; an alias mapped to another model by
+ * `ANTHROPIC_DEFAULT_*_MODEL` is that model. "default" names nothing.
+ */
+export function claudeCurrent(roots: AgentConfigRoots = {}): AgentCurrent {
+    const env = roots.env ?? process.env;
+    const configDir = env.CLAUDE_CONFIG_DIR?.trim() || path.join(roots.home ?? os.homedir(), '.claude');
+    const layers = roots.managed === undefined ? claudeSettingsLayers(configDir, roots.cwd ?? null) : claudeSettingsLayers(configDir, roots.cwd ?? null, roots.managed);
+    const c = claudeModelConfig(env, layers);
+    return { ...(c?.start ? { model: c.start } : {}), ...(c?.effort ? { effort: c.effort } : {}) };
+}
+
+/** What agent starts on with no flags, where its config can be read. */
+export function agentCurrent(agent: string, roots: AgentConfigRoots = {}): AgentCurrent {
+    if (agent === 'claude') return claudeCurrent(roots);
+    if (agent === 'codex') return codexCurrent(roots);
+    return {};
+}
+
+/** GET /api/herdr/models' answer for agent; cwd is the chat's folder, for its project settings. */
+export async function agentLaunch(agent: string, roots: AgentConfigRoots = {}): Promise<AgentLaunch> {
     const models = await agentModels(agent);
     const l = LAUNCH[agent];
     if (!l) return { models, efforts: [] };
-    return { models, efforts: l.efforts, launch: { ...(l.model ? { model: l.model } : {}), ...(l.effort ? { effort: l.effort } : {}) } };
+    const current = agentCurrent(agent, roots);
+    return {
+        models,
+        efforts: l.efforts,
+        launch: { ...(l.model ? { model: l.model } : {}), ...(l.effort ? { effort: l.effort } : {}) },
+        ...(current.model || current.effort ? { current } : {}),
+    };
 }

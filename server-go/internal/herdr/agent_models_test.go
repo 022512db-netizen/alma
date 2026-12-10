@@ -3,6 +3,7 @@ package herdr
 import (
 	"errors"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -73,6 +74,10 @@ func TestAgentModels(t *testing.T) {
 	answer := ""
 	s := &Service{DataDir: dir, now: func() time.Time { return now }}
 	s.models.codexCatalog = func() string { return catalog }
+	none := ""
+	s.models.roots = func(cwd string) AgentConfigRoots {
+		return AgentConfigRoots{Env: map[string]string{}, Home: filepath.Join(dir, "home"), Cwd: cwd, Managed: &none}
+	}
 	s.models.grokCatalog = func() string { return filepath.Join(dir, "no-grok.json") }
 	s.models.list = func(name string, args ...string) (string, error) {
 		switch name {
@@ -150,7 +155,33 @@ func TestAgentModels(t *testing.T) {
 			t.Errorf("agent-models.ts no longer has %q", line)
 		}
 	}
-	if idx := readNodeSource(t, "index.ts"); !strings.Contains(idx, "res.json(await agentLaunch(String(req.query.agent ?? '') || defaultAgentOf(options)));") {
+	// The folder's settings count, and what it starts on is in the answer.
+	os.MkdirAll(filepath.Join(dir, "home", ".claude"), 0o755)
+	os.WriteFile(filepath.Join(dir, "home", ".claude", "settings.json"), []byte(`{"model":"opus","effortLevel":"High"}`), 0o644)
+	proj := filepath.Join(dir, "proj")
+	os.MkdirAll(filepath.Join(proj, ".claude"), 0o755)
+	os.WriteFile(filepath.Join(proj, ".claude", "settings.local.json"), []byte(`{"model":"sonnet"}`), 0o644)
+	if got := get("?agent=claude"); !strings.HasSuffix(got, `"current":{"model":"opus","effort":"high"}}`) {
+		t.Error(got)
+	}
+	if got := get("?agent=claude&cwd=" + url.QueryEscape(proj)); !strings.HasSuffix(got, `"current":{"model":"sonnet","effort":"high"}}`) {
+		t.Error(got)
+	}
+	if got := get("?agent=claude&cwd=rel"); !strings.HasSuffix(got, `"current":{"model":"opus","effort":"high"}}`) {
+		t.Error(got)
+	}
+	for _, line := range []string{
+		"...(current.model || current.effort ? { current } : {}),",
+		"if (agent === 'codex') return codexCurrent(roots);",
+		"const prof = profile ? merged.get(`profiles.${profile}`) : undefined;",
+		"const effort = (prof?.get('model_reasoning_effort') ?? top.get('model_reasoning_effort'))?.trim().toLowerCase() || undefined;",
+		"const configDir = env.CLAUDE_CONFIG_DIR?.trim() || path.join(roots.home ?? os.homedir(), '.claude');",
+	} {
+		if !strings.Contains(src, line) {
+			t.Errorf("agent-models.ts no longer has %q", line)
+		}
+	}
+	if idx := readNodeSource(t, "index.ts"); !strings.Contains(idx, "const cwd = path.isAbsolute(asked) ? asked : null;\n        res.json(await agentLaunch(String(req.query.agent ?? '') || defaultAgentOf(options), { cwd }));") {
 		t.Error("index.ts /api/herdr/models changed")
 	}
 }

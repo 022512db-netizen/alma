@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { agentLaunch, agyListedModels, codexCatalogModels, grokCatalogModels, ompListedModels, piListedModels } from './agent-models';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import { agentCurrent, agentLaunch, agyListedModels, codexCatalogModels, grokCatalogModels, ompListedModels, piListedModels, tomlStrings } from './agent-models';
 
 describe('agent models', () => {
     it("lists the models Codex's catalog shows, not the hidden ones, with their levels", () => {
@@ -91,5 +94,50 @@ describe('agent models', () => {
         expect(claude.launch).toEqual({ model: ['--model', '{model}'], effort: ['--effort', '{effort}'] });
         expect((await agentLaunch('devin')).launch).toBeUndefined();
         expect((await agentLaunch('opencode')).launch).toBeUndefined();
+    });
+
+    it('names what an agent starts on with no flags, from its own config', async () => {
+        const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-current-'));
+        const project = path.join(home, 'proj');
+        const write = (f: string, s: string) => {
+            fs.mkdirSync(path.dirname(f), { recursive: true });
+            fs.writeFileSync(f, s);
+        };
+        const roots = { env: {}, home, managed: null };
+        // Nothing set: nothing named, and the answer has no current.
+        expect(agentCurrent('claude', roots)).toEqual({});
+        expect(agentCurrent('codex', roots)).toEqual({});
+        expect((await agentLaunch('claude', roots)).current).toBeUndefined();
+
+        write(path.join(home, '.claude', 'settings.json'), JSON.stringify({ model: 'opus', effortLevel: 'High' }));
+        expect(agentCurrent('claude', roots)).toEqual({ model: 'opus', effort: 'high' });
+        expect((await agentLaunch('claude', roots)).current).toEqual({ model: 'opus', effort: 'high' });
+        // The folder's settings over the user's; the environment over both; an alias mapped elsewhere is that model.
+        write(path.join(project, '.claude', 'settings.local.json'), JSON.stringify({ model: 'sonnet' }));
+        expect(agentCurrent('claude', { ...roots, cwd: project })).toEqual({ model: 'sonnet', effort: 'high' });
+        expect(agentCurrent('claude', { ...roots, cwd: project, env: { ANTHROPIC_DEFAULT_SONNET_MODEL: 'glm-4.6', CLAUDE_CODE_EFFORT_LEVEL: 'low' } })).toEqual({
+            model: 'glm-4.6',
+            effort: 'low',
+        });
+        expect(agentCurrent('claude', { ...roots, env: { ANTHROPIC_MODEL: 'default', CLAUDE_CODE_EFFORT_LEVEL: 'unset' } })).toEqual({ effort: 'high' });
+
+        write(
+            path.join(home, '.codex', 'config.toml'),
+            ['# Codex', 'model = "gpt-5.5-codex"', "model_reasoning_effort = 'High'", '', '[profiles.fast]', 'model = "gpt-5.5-mini"', '[mcp_servers.x]', 'model = "nope"'].join('\n')
+        );
+        expect(agentCurrent('codex', roots)).toEqual({ model: 'gpt-5.5-codex', effort: 'high' });
+        // A profile picks its own; the folder's file over the user's; CODEX_HOME moves it.
+        write(path.join(project, '.codex', 'config.toml'), 'profile = "fast"\n');
+        expect(agentCurrent('codex', { ...roots, cwd: project })).toEqual({ model: 'gpt-5.5-mini', effort: 'high' });
+        expect(agentCurrent('codex', { ...roots, env: { CODEX_HOME: path.join(home, 'none') } })).toEqual({});
+        expect(agentCurrent('pi', roots)).toEqual({});
+    });
+
+    it('reads the strings of a TOML file by table', () => {
+        const t = tomlStrings('a = "x" # c\n[t]\nb = \'y\'\n[[arr]]\nc = "z"\n["q"]\nd = "w\\"v"');
+        expect(t.get('')!.get('a')).toBe('x');
+        expect(t.get('t')!.get('b')).toBe('y');
+        expect([...t.keys()]).toEqual(['', 't', 'q']);
+        expect(t.get('q')!.get('d')).toBe('w"v');
     });
 });
