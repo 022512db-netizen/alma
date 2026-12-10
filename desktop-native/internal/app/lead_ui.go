@@ -141,9 +141,9 @@ func (a *App) leadStripBody(c *ui.Context, p *theme.Palette, r *leadRef) {
 	})
 	if b.Clicked() {
 		if open {
-			h.panelRef = ""
+			h.panelClose()
 		} else {
-			h.panelRef = r.ref
+			h.panelRef, h.panelBack = r.ref, ""
 			a.leadRefresh(r.ref)
 		}
 	}
@@ -197,17 +197,33 @@ func (a *App) leadBannerRow(c *ui.Context, p *theme.Palette, bn leadBanner) {
 
 // ---- The panel ----
 
+// panelFollow keeps the panel with its conversation: a card opens its
+// thread and the panel closes, and back on the lead's conversation it is
+// open again, where it was; it had stayed closed (Discord: starryard).
+// Only its X, Esc and the strip close it for good (panelClose).
+func (h *leadHub) panelFollow() (*leadRef, bool) {
+	on := func(r *leadRef) bool { return r != nil && r.want == h.frame && r.links != nil && r.links.Lead != nil }
+	if h.panelRef == "" && h.panelBack != "" && on(h.refs[h.panelBack]) {
+		h.panelRef, h.panelBack = h.panelBack, ""
+	}
+	r := h.refs[h.panelRef]
+	open := on(r)
+	if h.panelRef != "" && !open {
+		h.panelBack, h.panelRef = h.panelRef, ""
+	}
+	return r, open
+}
+
+// panelClose closes the panel by the person's hand: it stays closed.
+func (h *leadHub) panelClose() { h.panelRef, h.panelBack = "", "" }
+
 // leadPanel is the right panel of the conversation whose strip was
 // clicked: the goal, Lead mode (Alma chats, herdr chats here), a card a thread, the archived
 // ones folded. It closes with its X, Esc, the strip, or when its
 // conversation leaves the screen.
 func (a *App) leadPanel(c *ui.Context, p *theme.Palette) {
 	h := a.leadHub()
-	r := h.refs[h.panelRef]
-	open := r != nil && r.want == h.frame && r.links != nil && r.links.Lead != nil
-	if h.panelRef != "" && !open {
-		h.panelRef = ""
-	}
+	r, open := h.panelFollow()
 	if open {
 		h.panelShown = r
 	}
@@ -216,7 +232,7 @@ func (a *App) leadPanel(c *ui.Context, p *theme.Palette) {
 	}
 	r = h.panelShown
 	if open && c.Shortcut(0, ui.KeyEscape) {
-		h.panelRef = ""
+		h.panelClose()
 	}
 	box := ui.Column(c.Key("lead-panel")).FillHeight().Shrink(0).Clip()
 	if h.panelPres.entering {
@@ -249,7 +265,7 @@ func (a *App) leadPanelBody(c *ui.Context, p *theme.Palette, r *leadRef) {
 		ui.Icon(c, leadIcMark).Size(14, 14).TextColor(p.MutedForeground).Shrink(0)
 		ui.Text(c, i18n.T("lead.title", "Lead")).FontSize(mgText).FontWeight(600).LineHeight(lhSm).TextColor(p.Foreground).Grow(1).TextAlign(ui.Start)
 		if g3GhostIcon(c, p, luX, 14, i18n.T("common.close", "Close"), p.MutedForeground, p.Foreground, p.Muted.Alpha(.6)).Clicked() {
-			h.panelRef = ""
+			h.panelClose()
 		}
 	})
 	live, archived := leadKids(l)

@@ -69,6 +69,9 @@ type leadHub struct {
 	panelRef   string
 	panelShown *leadRef
 	panelPres  presence
+	// panelBack: the panel's conversation while it is off the screen; the
+	// panel opens again when it comes back (leadHub.panelFollow).
+	panelBack string
 
 	nest leadNest // the sidebar's lead threads under their lead (lead_nest.go)
 
