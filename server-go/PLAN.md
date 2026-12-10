@@ -25134,4 +25134,13 @@ Node's until later.
   url and token only, so a Linux server started outside the desktop
   lost the app's DISPLAY/XAUTHORITY and fell back to guessing the session.
 
-Next: openLinuxScreen, typeToUnlock, and Linux on Go.
+- G202j: openLinuxScreen (linuxscreen/openlinux.go). OpenLinuxScreen
+  tries Node's ways in order with every one injected: adopt the session
+  (the native app's first), WAYLAND_DISPLAY → the wlroots pointer or else
+  the portal, no DISPLAY → NoSessionMessage, the native host (now or
+  within NativeHostGrace 2s) → its shots, else the server's own X11 grab;
+  Xwayland → WaylandBesideXwayland sets WAYLAND_DISPLAY (other keys only
+  where unset) and tries once more. PortalOwn wraps a PortalScreen as an
+  OwnScreen behind WithLockCheck (a repeated picture is the same frame).
+Next: wire Linux into the server (Deps.OwnGrabs/OpenOwn on linux, the
+native host's shots through capturehost), typeToUnlock.
