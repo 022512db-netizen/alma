@@ -105,10 +105,12 @@ type (
 	toastContent struct{}
 )
 
-// sonnerColors are the light and dark --normal-* and description colors.
+// sonnerColors are the light --normal-* and description colors. Dark
+// takes the theme's popover: sonner's pure black sat on the dark themes'
+// grey like a hole cut in the window (Discord: Kotori0629).
 func sonnerColors(p *theme.Palette) (bg, border, text, desc ui.Color) {
 	if p.Dark {
-		return ui.Hex("#000000"), ui.Hex("#333333"), ui.Hex("#fcfcfc"), ui.Hex("#e8e8e8")
+		return p.Popover, p.Border, p.PopoverForeground, p.PopoverForeground.Alpha(0.82)
 	}
 	return ui.Hex("#ffffff"), ui.Hex("#ededed"), ui.Hex("#171717"), ui.Hex("#3f3f3f")
 }
