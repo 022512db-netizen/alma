@@ -25353,3 +25353,22 @@ recorder's part to dynamicContext. Go now builds that part itself
 - Kill switch `ALMA_NODE_TURN_ACTIVITY_PART=1`.
 - Tests: `server/g212_turnactivity_test.go`, `turnprep/contexts_test.go`,
   `turnprep/compose_test.go`, `electron/go-misc-bridge.test.ts`.
+
+## G213 — automated sends entered in Go with Node up
+
+Go's entry (4.3 steps 1–2) took a sourced send only from the idle driver
+(G27); with Node up a cron, goal, loop, heartbeat, scheduled or personal
+send stayed "source" at the entry, so its user row was Node's and GoDrive
+had no entered send (today: 15 of the day's cron turns). The row Go
+writes already names the source (`entryUserSave`: origin, participation,
+the sources' metadata marks), and Node's prepare takes an entered row
+whatever the source (`goUserSave`). So the gate now lets a plain send of
+an `idleSources` source through with Node up as well:
+
+- a retry, an edit, a regenerate or a send with no user message stays
+  Node's (the gates before it); a channel source (telegram, team, …), an
+  ephemeral or QuickChat send stays Node's as before;
+- Node prepares the turn; Go's sections compare as for an app send, with
+  the send's source facts (`enteredSends.note`).
+- Kill switch `ALMA_NODE_GEN_SOURCED_ENTRY=1`.
+- Tests: `threads/entry_test.go` (TestEntryFallback, TestG26SendBranch).

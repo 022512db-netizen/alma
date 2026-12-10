@@ -40,6 +40,12 @@ func TestEntryFallback(t *testing.T) {
 		{"fold", send + `}}`, func(i entryInputs) entryInputs { i.decision = genreg.DecisionFold; return i }, "steer"},
 		{"resume", `{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":null}}`, nil, "no user message"},
 		{"channel", send + `,"source":"telegram"}}`, nil, "source"},
+		// G213: an automated source's plain send with Node up.
+		{"cron", send + `,"source":"cron","userMessageMetadata":{"sentAtTimeZone":"UTC","cronRunId":"r","cronAttemptId":"a"}}}`, nil, ""},
+		{"loop", send + `,"source":"loop","userMessageMetadata":{"almaLoopTurn":true}}}`, nil, ""},
+		{"cron retry", send + `,"source":"cron","retryOfMessageId":"a1"}}`, nil, "retry fold"},
+		{"team", send + `,"source":"team"}}`, nil, "source"},
+		{"thread send", send + `,"source":"thread-send","userMessageMetadata":{"automated":true},"ephemeralContext":"x"}}`, nil, "ephemeral turn"},
 		{"quick chat", send + `,"fromQuickChat":true}}`, nil, "QuickChat"},
 		{"hand tools", send + `,"tools":["Bash"]}}`, nil, ""}, // gateChosenTools is Go's (turnprep applyChosen)
 		{"ephemeral", send + `,"ephemeralModel":true}}`, nil, "ephemeral turn"},
@@ -76,6 +82,10 @@ func TestEntryFallback(t *testing.T) {
 		if got := entryFallback([]byte(c.msg), in); got != c.want {
 			t.Errorf("%s: %q, want %q", c.name, got, c.want)
 		}
+	}
+	t.Setenv("ALMA_NODE_GEN_SOURCED_ENTRY", "1")
+	if got := entryFallback([]byte(send+`,"source":"cron"}}`), base); got != "source" {
+		t.Errorf("kill switch: %q", got)
 	}
 }
 
@@ -317,8 +327,12 @@ func TestG26SendBranch(t *testing.T) {
 	if got := entryFallback([]byte(`{"type":"generate_response","data":{"threadId":"t","model":"p:m","retryOfMessageId":"a1"}}`), in); got != "retry fold" {
 		t.Errorf("forwarded retry: %q", got)
 	}
-	if got := entryFallback([]byte(`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":{"id":"u"},"source":"cron"}}`), in); got != "source" {
+	// G213: a plain cron send is entered with Node up too.
+	if got := entryFallback([]byte(`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":{"id":"u"},"source":"cron"}}`), in); got != "" {
 		t.Errorf("forwarded cron send: %q", got)
+	}
+	if got := entryFallback([]byte(`{"type":"generate_response","data":{"threadId":"t","model":"p:m","source":"steering-followup"}}`), in); got != "no user message" {
+		t.Errorf("forwarded follow-up: %q", got)
 	}
 	if got := entryFallback([]byte(`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":{"id":"u"},"ephemeralContext":"x"}}`), in); got != "ephemeral turn" {
 		t.Errorf("forwarded ephemeral send: %q", got)

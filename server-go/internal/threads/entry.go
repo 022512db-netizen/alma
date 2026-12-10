@@ -108,6 +108,11 @@ func idleSource(raw json.RawMessage) string {
 	return v
 }
 
+// sourcedEntryInGo (G213): Go's entry takes a plain send of an
+// idleSources source with Node up (kill switch
+// ALMA_NODE_GEN_SOURCED_ENTRY=1: only the idle driver enters one).
+func sourcedEntryInGo() bool { return os.Getenv("ALMA_NODE_GEN_SOURCED_ENTRY") != "1" }
+
 // IdleSource is idleSource for the server's idle builder.
 func IdleSource(raw json.RawMessage) string { return idleSource(raw) }
 
@@ -166,9 +171,11 @@ func entryFallback(msg []byte, in entryInputs) string {
 		return "decision " + in.decision
 	case !truthy(d.UserMessage) && !noUserOK:
 		return "no user message"
-	case truthy(d.Source) && !(in.branches && (branch == "plain" || branch == "followup") && idleSource(d.Source) != ""):
+	case truthy(d.Source) && !((in.branches && (branch == "plain" || branch == "followup") || !in.branches && sourcedEntryInGo()) && idleSource(d.Source) != ""):
 		// G27: the idle driver enters a plain send of an automated source
-		// whose prepare it builds (idleSources).
+		// whose prepare it builds (idleSources). G213: with Node up, Go's
+		// entry writes such a send's user row too (a retry or a send with
+		// no user message stayed Node's above); Node prepares the turn.
 		return "source"
 	case (truthy(d.FromQuickChat) || truthy(d.HummingbirdContext)) && !in.branches:
 		// G27 slice 4: the idle driver renders the Hummingbird context.
