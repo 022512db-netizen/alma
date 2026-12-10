@@ -621,10 +621,7 @@ func (a *App) artTabBar(c *ui.Context, p *theme.Palette, s *artState, winW, effW
 			a.artSetFill(!filled)
 		}
 		close := ghostIcon{w: 22.75, h: 22.75, radius: radiusMd, icon: 13, fg: p.MutedForeground, hoverFg: p.Foreground, hoverBg: p.Muted.Alpha(0.5)}
-		cicon := artIX
-		if ctl { // beside the window's ×: the panel's own glyph, then a divider
-			cicon = hdtIconPanelRightClose
-		}
+		cicon := gwmPanelCloseIcon(ctl, artIX) // beside the window's ×: the panel's own glyph, then a divider
 		if close.build(c.Key("art-dock-close"), p, cicon, i18n.T("common.close", "Close")).Clicked() {
 			a.artSetOpen(false)
 		}

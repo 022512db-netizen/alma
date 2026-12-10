@@ -271,7 +271,7 @@ func (a *App) leadPanelBody(c *ui.Context, p *theme.Palette, r *leadRef) {
 	ui.Row(c.Key("head")).Height(topBarH).Shrink(0).Padding(chromeTop, padR, 0, 16.25).AlignItems(ui.Center).Gap(6.5).DragWindow().Children(func() {
 		ui.Icon(c, leadIcMark).Size(14, 14).TextColor(p.MutedForeground).Shrink(0)
 		ui.Text(c, i18n.T("lead.title", "Lead")).FontSize(mgText).FontWeight(600).LineHeight(lhSm).TextColor(p.Foreground).Grow(1).TextAlign(ui.Start)
-		if g3GhostIcon(c, p, luX, 14, i18n.T("common.close", "Close"), p.MutedForeground, p.Foreground, p.Muted.Alpha(.6)).Clicked() {
+		if g3GhostIcon(c, p, gwmPanelCloseIcon(ctl, luX), 14, i18n.T("common.close", "Close"), p.MutedForeground, p.Foreground, p.Muted.Alpha(.6)).Clicked() {
 			h.panelClose()
 		}
 		if ctl {

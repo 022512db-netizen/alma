@@ -186,6 +186,18 @@ func gwmCtlDivider(c *ui.Context, p *theme.Palette) {
 	ui.Box(c.Key("gwm-ctl-div")).Width(1).Height(15).Margin(0, 6.5, 0, 6.5).Shrink(0).Background(p.Border).PassThrough()
 }
 
+// gwmPanelCloseIcon is a side panel's close glyph: its own X, or, when the
+// button ends a header that meets the window's controls (ctl), the
+// collapse-right-panel glyph. Two X's side by side, the panel's and the
+// window's, made people stop and pick (Discord: WuSix, Windows 11); the
+// Artifacts dock had this already, the Lead and Artifact panels now too.
+func gwmPanelCloseIcon(ctl bool, x *ui.SVG) *ui.SVG {
+	if ctl {
+		return hdtIconPanelRightClose
+	}
+	return x
+}
+
 // gwmRetroControlsRoom is the room of gwmWin98Controls at the window's top
 // right: its 6px inset, 4px right margin, three 16px buttons with 2px
 // before close, and a 6px gap before what sits left of it.

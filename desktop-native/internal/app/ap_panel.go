@@ -467,7 +467,7 @@ func (a *App) apHeader(c *ui.Context, p *theme.Palette, s *apState, art *apArtif
 			if a.apIconBtn(c.Key("ap-fs"), p, fsIcon, fsLabel, false, ui.Color{}).Clicked() {
 				s.full = !s.full
 			}
-			if a.apIconBtn(c.Key("ap-close"), p, apIX, i18n.T("common.close", "Close"), false, ui.Color{}).Clicked() {
+			if a.apIconBtn(c.Key("ap-close"), p, gwmPanelCloseIcon(!gwmBareCorner(), apIX), i18n.T("common.close", "Close"), false, ui.Color{}).Clicked() {
 				s.open, s.full = false, false
 			}
 			if !gwmBareCorner() {
