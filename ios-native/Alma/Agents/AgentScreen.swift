@@ -1689,6 +1689,16 @@ final class AgentScreenFeed {
     /// Bumped by `dropHistory`: a read that set out before it is stale (the
     /// reader is back at the live screen) and must not cover it.
     @ObservationIgnored private var historyEpoch = 0
+    /// Bumped each time a read puts more lines above the reader: the
+    /// screen's next growth is theirs, and the reader stays on the lines
+    /// they were reading (`KeepPlaceAboveHistory`).
+    @ObservationIgnored private(set) var historyLanded = 0
+    /// The reader's finger is on the glass, or the scroll still moves (a
+    /// bounce back from past the top takes the offset back as it goes): a
+    /// scroll can't be moved then, so lines read meanwhile wait
+    /// (`pendingHistory`) for it to come to rest.
+    @ObservationIgnored private var held = false
+    @ObservationIgnored private var pendingHistory: (text: String, lines: Int, full: Bool)?
 
     /// The program scrolls itself: a full-screen agent (Claude Code) keeps
     /// no lines above the screen for the phone to read back, and moves its
@@ -1780,7 +1790,7 @@ final class AgentScreenFeed {
     /// Reads the lines above the screen; at the top of what it read, reads
     /// again asking for more (500, 2000, 8000, 20000), as desktop does.
     func loadHistory(_ agents: AgentsModel, paneID: String) async {
-        guard !loadingHistory else { return }
+        guard !loadingHistory, pendingHistory == nil else { return }
         var lines = Self.historyFirst
         if history != nil {
             guard historyFull else { return }
@@ -1810,14 +1820,30 @@ final class AgentScreenFeed {
         let n = t.components(separatedBy: "\n").count
         guard n > shown else { return }
         if let had = history, t.count <= had.count { historyFull = false; return }
-        history = t
-        historyLines = lines
-        historyFull = n >= lines
+        let read = (text: t, lines: lines, full: n >= lines)
+        if held { pendingHistory = read } else { land(read) }
+    }
+
+    private func land(_ read: (text: String, lines: Int, full: Bool)) {
+        historyLanded += 1
+        history = read.text
+        historyLines = read.lines
+        historyFull = read.full
+    }
+
+    /// The scroll started moving, or came to rest.
+    func hold(_ on: Bool) {
+        held = on
+        if !on, let read = pendingHistory {
+            pendingHistory = nil
+            land(read)
+        }
     }
 
     /// Back at the bottom: the live screen again.
     func dropHistory() {
         historyEpoch += 1
+        pendingHistory = nil
         history = nil
         historyLines = 0
         historyFull = false
@@ -2938,7 +2964,9 @@ private struct HistoryOnTop: ViewModifier {
 
     func body(content: Content) -> some View {
         if #available(iOS 18, *) {
-            content.onScrollPhaseChange { _, phase in
+            content.modifier(KeepPlaceAboveHistory(feed: feed))
+            .onScrollPhaseChange { _, phase in
+                feed.hold(phase != .idle)
                 guard phase == .interacting else { return }
                 dragged = true
                 // Already at the top when the drag began: no edge change
@@ -2970,5 +2998,55 @@ private struct HistoryOnTop: ViewModifier {
         } else {
             content
         }
+    }
+}
+
+/// Lines read from above the screen go in above the reader, who stays on
+/// the line they were reading. The bottom anchor for size changes was to
+/// keep them there, but the read lands while the finger that reached the
+/// top is still on the glass, or the scroll still settles from its bounce,
+/// and then the offset stayed put: the reader was thrown to the first of
+/// the 500 lines, and the next little scroll up, at that top again, read
+/// 2000 and threw them to the first of those (X: @Orz_C). The growth the
+/// read made is measured and the offset moved down by it; a read that
+/// comes back under the finger, or in the bounce, lands once the scroll
+/// rests (`AgentScreenFeed.hold`).
+@available(iOS 18, *)
+private struct KeepPlaceAboveHistory: ViewModifier {
+    let feed: AgentScreenFeed
+    @State private var position = ScrollPosition()
+    /// The read last kept to.
+    @State private var kept = 0
+
+    private struct Geometry: Equatable {
+        var height: CGFloat
+        var y: CGFloat
+        var inset: CGFloat
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .scrollPosition($position)
+            .onScrollGeometryChange(for: Geometry.self) { g in
+                Geometry(height: g.contentSize.height, y: g.contentOffset.y, inset: g.contentInsets.top)
+            } action: { old, new in
+                let landed = feed.historyLanded
+                guard landed != kept else { return }
+                // The swap's own pass; a live screen that changed under the
+                // reader waits for it.
+                guard feed.history != nil, new.height > old.height else { return }
+                kept = landed
+                let y = Self.kept(old: (old.height, old.y), newHeight: new.height)
+                guard abs(y - new.y) > 0.5 else { return }
+                // Never scroll from inside this callback (PastEndWatch).
+                // `scrollTo(y:)` counts from below the top inset (the bar).
+                Task { @MainActor in position.scrollTo(y: y + new.inset) }
+            }
+    }
+
+    /// The offset that keeps the reader as far from the bottom as before
+    /// the content grew from `old.height` to `newHeight` above them.
+    nonisolated static func kept(old: (height: CGFloat, y: CGFloat), newHeight: CGFloat) -> CGFloat {
+        newHeight - (old.height - old.y)
     }
 }

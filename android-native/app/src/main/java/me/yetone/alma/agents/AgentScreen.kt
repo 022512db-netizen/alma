@@ -2187,7 +2187,23 @@ fun AgentScreenView(
             // of those. Back at the bottom: the live screen again.
             LaunchedEffect(pane.id) {
                 var wasAway = false
+                var lastMax = vScroll.maxValue
                 snapshotFlow { Triple(vScroll.value, vScroll.maxValue, vScroll.isScrollInProgress) }.collect { (v, m, moving) ->
+                    val grew = m != lastMax
+                    lastMax = m
+                    // Lines read from above went in above the reader: they stay
+                    // as far from the bottom as they were. The read lands while
+                    // the finger that reached the top is still down or the fling
+                    // still runs, where the effect above can't scroll and the
+                    // reader's place was taken from the new height at the old
+                    // offset — the first of the 500 lines, and the next little
+                    // scroll up, at that top again, the first of 2000 (X: @Orz_C).
+                    // A raw delta moves the offset under a held finger too.
+                    if (feed.history != null && grew) {
+                        val want = max(0, m - fromBottom)
+                        if (want != v) vScroll.dispatchRawDelta((want - v).toFloat())
+                        return@collect
+                    }
                     if (feed.history != null && moving) fromBottom = m - v
                     if (!moving) return@collect
                     if (v <= 0 && m > 0 || m == 0) {

@@ -25,6 +25,10 @@ import SwiftUI
 /// by file name (the pictures of an ALMA_DEV_HERDR_CHAT_FILE chat).
 /// ALMA_DEV_HERDR_BLOCK=<seconds>: p1 works, then asks, that many seconds on.
 /// ALMA_DEV_HERDR_READ_MS=<ms>: each screen read takes that long.
+/// ALMA_DEV_HERDR_HISTORY=<n>: p1 has n lines above its screen ("hist 0000"
+/// on), read with source "recent" as the Mac's scrollback.
+/// ALMA_DEV_HERDR_TICK=1: p1's screen gains a line that changes every read,
+/// an agent at work.
 /// ALMA_DEV_HERDR_ECHO=1: a message sent goes as on a real Mac — the pane
 /// turns working 1.5s on, the transcript has the message 1.5s after that,
 /// a reply follows 2.5s later and the pane is done.
@@ -1441,6 +1445,15 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
                     let row = screen.components(separatedBy: "\n").count - 1
                     cursor = ["row": .number(Double(row)), "col": .number(Double(2 + TerminalCells.width(of: echo.input))), "visible": true]
                 }
+            }
+            if paneID == "p1", ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_TICK"] == "1" {
+                screen += (screen.isEmpty ? "" : "\n") + "tick \(Int(Date().timeIntervalSince1970 * 4) % 10000)"
+            }
+            if method == "pane.read", paneID == "p1", params?["source"]?.string == "recent",
+               let n = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_HISTORY"].flatMap(Int.init) {
+                let want = Int(params?["lines"]?.double ?? 500)
+                let all = (0..<n).map { String(format: "hist %04d", $0) } + screen.components(separatedBy: "\n")
+                screen = all.suffix(want).joined(separator: "\n")
             }
             if let w = lock.withLock({ wheel[paneID] }) {
                 screen += (screen.isEmpty ? "" : "\n") + "wheel ↑\(w.up) ↓\(w.down)"
