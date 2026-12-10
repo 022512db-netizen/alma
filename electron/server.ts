@@ -319,7 +319,7 @@ import { isCodexAcpCommand, readCodexCatalog, withCodexCatalog } from './codex-m
 import { acpMappedModelIds, resolveAcpProxyModel } from './acp-proxy-model';
 import { acpReplayBudgetBytes, acpReplayBudgetTokens, boundAcpReplayMessages } from './acp-replay-budget';
 import type { LanguageModelV3 } from '@ai-sdk/provider';
-import { lazyLanguageModelV3 } from './lazy-language-model';
+import { acpSummaryLanguageModelV3 } from './acp-summary-model';
 import { resolveAcpLaunch, buildAcpEnv, getAcpInstallHint, acpInitTimeoutMs, purgeAcpNpxCache, codexAcpAuthMethodId, isAgyCommand, acpAgentKeyEnv, acpAuthMethodFor } from './acp-launch';
 import { AcpAgentSpawnError, acpErrorMessage, acpStartupFailureText, acpStreamError, watchAcpAgentExit } from './acp-startup-error';
 import { claudeCodeExecutableOverrides } from './acp-claude-executable';
@@ -13691,6 +13691,18 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         }
     }
 
+    /**
+     * An ACP provider's summary model: every summariser call in an agent
+     * session of its own, never the thread's (acp-summary-model.ts).
+     */
+    private acpSummaryModel(provider: Provider, modelId: string, threadId: string, workspacePath?: string): LanguageModel {
+        return acpSummaryLanguageModelV3(
+            { provider: 'acp', modelId, threadId },
+            async sessionKey => (await this.getAIModel(provider, modelId, { threadId: sessionKey, workspacePath })) as unknown as LanguageModelV3,
+            sessionKey => acpSessionManager.cleanupLocalSessions(sessionKey)
+        ) as unknown as LanguageModel;
+    }
+
     private async getAIModel(
         provider: Provider,
         modelId: string,
@@ -17287,10 +17299,12 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 summaryAiModel = await getAIModelByProviderId(summaryParsed.providerId, summaryParsed.modelId);
             } else if (summaryProvider.dbProvider) {
                 summaryAiModel = withUsageTracking(
-                    await this.getAIModel(summaryProvider.dbProvider, summaryParsed.modelId, {
-                        threadId,
-                        workspacePath: workspacePath || undefined,
-                    }),
+                    summaryProvider.dbProvider.type === 'acp'
+                        ? this.acpSummaryModel(summaryProvider.dbProvider, summaryParsed.modelId, threadId, workspacePath || undefined)
+                        : await this.getAIModel(summaryProvider.dbProvider, summaryParsed.modelId, {
+                              threadId,
+                              workspacePath: workspacePath || undefined,
+                          }),
                     { purpose: 'tool', modelString: `${summaryParsed.providerId}:${summaryParsed.modelId}`, threadId }
                 );
             }
@@ -28566,13 +28580,11 @@ ${memoryList}`;
                                     workspacePath: turn.workspacePath || undefined,
                                 });
                             summaryAiModel = withUsageTracking(
-                                // An ACP model is the thread's agent session: built here it
-                                // started a Node agent and stopped the Go turn's on every
-                                // turn, so it is built when a summary is made (lazy-language-model.ts).
+                                // An ACP model starts no agent here (built here it stopped the Go
+                                // turn's on every turn): each summary call gets an agent session
+                                // of its own, not the thread's (acp-summary-model.ts).
                                 dbSummaryProvider.type === 'acp'
-                                    ? (lazyLanguageModelV3({ provider: 'acp', modelId: parsedSummaryModel.modelId }, async () =>
-                                          (await buildSummaryModel()) as unknown as LanguageModelV3
-                                      ) as unknown as LanguageModel)
+                                    ? this.acpSummaryModel(dbSummaryProvider, parsedSummaryModel.modelId, threadId, turn.workspacePath || undefined)
                                     : await buildSummaryModel(),
                                 { purpose: 'tool', modelString: `${parsedSummaryModel.providerId}:${parsedSummaryModel.modelId}`, threadId }
                             );
@@ -33091,10 +33103,12 @@ ${memoryList}`;
                                 summaryAiModel = await getAIModelByProviderId(summaryParsed.providerId, summaryParsed.modelId);
                             } else if (summaryProvider.dbProvider) {
                                 summaryAiModel = withUsageTracking(
-                                    await this.getAIModel(summaryProvider.dbProvider, summaryParsed.modelId, {
-                                        threadId,
-                                        workspacePath: turn.workspacePath || undefined,
-                                    }),
+                                    summaryProvider.dbProvider.type === 'acp'
+                                        ? this.acpSummaryModel(summaryProvider.dbProvider, summaryParsed.modelId, threadId, turn.workspacePath || undefined)
+                                        : await this.getAIModel(summaryProvider.dbProvider, summaryParsed.modelId, {
+                                              threadId,
+                                              workspacePath: turn.workspacePath || undefined,
+                                          }),
                                     { purpose: 'tool', modelString: `${summaryParsed.providerId}:${summaryParsed.modelId}`, threadId }
                                 );
                             }
