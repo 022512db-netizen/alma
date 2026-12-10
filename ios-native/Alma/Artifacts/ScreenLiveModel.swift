@@ -378,6 +378,11 @@ final class ScreenLiveModel: Identifiable {
     @ObservationIgnored private var shapeHoldEnd: Task<Void, Never>?
     @ObservationIgnored private var phoneFit = ScreenPhoneFit()
     @ObservationIgnored private var phoneReport: Task<Void, Never>?
+    /// The Mac's display still not of the shape told it a while after
+    /// (checkPhoneShape), and the shape already asked again for.
+    @ObservationIgnored private var phoneShapeCheck: Task<Void, Never>?
+    @ObservationIgnored private var phoneShapeRetried: CGSize?
+    @ObservationIgnored private var phoneDisplayMacError: String?
     /// The computer's monitors when it has several to choose from (empty
     /// when it has one, or is an Alma that doesn't offer a choice).
     private(set) var displays: [ScreenDisplayChoice] = []
@@ -1704,6 +1709,8 @@ final class ScreenLiveModel: Identifiable {
             }
             if wasShown != phoneDisplayShown { holdShape(before) }
             if bound { notePhoneDisplayError(json["phoneDisplayError"]?.string) }
+            phoneDisplayMacError = json["phoneDisplayError"]?.string
+            checkPhoneShape()
             if let id = json["displayId"]?.double { displayId = Int(id) }
             if let list = json["displays"]?.array {
                 displays = list.compactMap(ScreenDisplayChoice.init)
@@ -2093,6 +2100,41 @@ final class ScreenLiveModel: Identifiable {
         #if DEBUG
         debugAnswerPhoneDisplay(want)
         #endif
+    }
+
+    /// The Mac's display is not of the shape told it, and still isn't a
+    /// while later (a display remade takes 3–5 s): the ask went missing or
+    /// the reshape failed there and the old display stayed, so the picture
+    /// sat in black bars on an opened-out Duo (photo, 2026-12-10 19:59).
+    /// Asked once more, once per shape: a Mac that can't, or a phone whose
+    /// display another phone took, isn't asked over and over.
+    private func checkPhoneShape() {
+        guard mismatchedPhoneShape() != nil else {
+            phoneShapeCheck?.cancel()
+            phoneShapeCheck = nil
+            return
+        }
+        guard phoneShapeCheck == nil else { return }
+        phoneShapeCheck = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(6))
+            guard let self, !Task.isCancelled else { return }
+            phoneShapeCheck = nil
+            guard phoneReport == nil, let told = mismatchedPhoneShape() else { return }
+            phoneShapeRetried = told
+            Log.view.info("screen: the Mac's display is still \(VideoLog.text(displaySize)), not the \(VideoLog.text(told)) told: asked again")
+            phoneFit.sent = nil
+            syncPhoneDisplay()
+        }
+    }
+
+    /// The shape told the Mac, while its display is of another and that
+    /// shape hasn't been asked again for.
+    private func mismatchedPhoneShape() -> CGSize? {
+        guard Self.fitPhone, connected, bound, phoneDisplayOffered, currentWindow == nil,
+              let told = phoneCanvasTold, told != phoneShapeRetried, displaySize != .zero,
+              !["Another phone", "unsupported", "headless"].contains(where: { phoneDisplayMacError?.hasPrefix($0) == true }),
+              !ScreenPhoneFit.drawn(displaySize, fits: told) else { return nil }
+        return told
     }
 
     /// Keeps Settings' reason up to date: the Mac's, or that it can't at all.

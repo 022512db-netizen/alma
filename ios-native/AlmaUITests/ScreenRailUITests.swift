@@ -54,6 +54,7 @@ final class ScreenRailUITests: XCTestCase {
         XCTAssertFalse(app.descendants(matching: .any)["screen.windowOrb"].exists, "the window orb doubles the rail's app")
         // The bar's own keyboard button is the rail's: no corner button.
         XCTAssertFalse(app.buttons["screen.keyboardButton"].exists, "the corner keyboard button is still there")
+        XCTAssertFalse(app.buttons["screen.floatingClose"].exists, "the corner Close doubles the rail's")
 
         // The app in front opens into a column of apps.
         let apps = rail.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Apps'")).firstMatch

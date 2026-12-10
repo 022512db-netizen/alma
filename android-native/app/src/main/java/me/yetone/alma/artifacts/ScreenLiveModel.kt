@@ -234,6 +234,11 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
     private var shapeHoldEnd: Job? = null
     private val phoneFit = ScreenPhoneFit()
     private var phoneReport: Job? = null
+    /** The Mac's display still not of the shape told it a while after
+     *  (checkPhoneShape), and the shape already asked again for. */
+    private var phoneShapeCheck: Job? = null
+    private var phoneShapeRetried: Size? = null
+    private var phoneDisplayMacError: String? = null
     /** The computer's monitors when it has several to choose from (empty
      *  when it has one, or is an Alma that doesn't offer a choice). */
     var displays: List<ScreenDisplayChoice> by mutableStateOf(emptyList())
@@ -449,6 +454,40 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
             phoneReport = null
             syncPhoneDisplay()
         }
+    }
+
+    /** The Mac's display is not of the shape told it, and still isn't a
+     *  while later (a display remade takes 3–5 s): the ask went missing or
+     *  the reshape failed there and the old display stayed, so the picture
+     *  sat in black bars on an opened-out foldable (photo of a Duo,
+     *  2026-12-10 19:59). Asked once more, once per shape: a Mac that can't,
+     *  or a phone whose display another phone took, isn't asked over and
+     *  over (iOS: checkPhoneShape). */
+    private fun checkPhoneShape() {
+        if (mismatchedPhoneShape() == null) { phoneShapeCheck?.cancel(); phoneShapeCheck = null; return }
+        if (phoneShapeCheck != null) return
+        phoneShapeCheck = app.scope.launch {
+            delay(6000)
+            phoneShapeCheck = null
+            if (phoneReport != null) return@launch
+            val told = mismatchedPhoneShape() ?: return@launch
+            phoneShapeRetried = told
+            Log.view.info("screen: the Mac's display is still ${displaySize.width.toInt()}×${displaySize.height.toInt()}, not the ${told.width.toInt()}×${told.height.toInt()} told: asked again")
+            phoneFit.sent = null
+            syncPhoneDisplay()
+        }
+    }
+
+    /** The shape told the Mac, while its display is of another and that
+     *  shape hasn't been asked again for. */
+    private fun mismatchedPhoneShape(): Size? {
+        if (!ScreenFitPhone.on || !connected || !bound || !phoneDisplayOffered || window != null) return null
+        val told = phoneFit.sent?.size ?: return null
+        if (told == phoneShapeRetried || displaySize.width <= 0f || displaySize.height <= 0f) return null
+        val err = phoneDisplayMacError
+        if (err != null && listOf("Another phone", "unsupported", "headless").any { err.startsWith(it) }) return null
+        if (ScreenPhoneFit.drawn(displaySize.width.toInt(), displaySize.height.toInt(), told)) return null
+        return told
     }
 
     /** Tells the Mac what the setting wants, if it changed since it was last told. */
@@ -992,6 +1031,8 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
                         else json["phoneDisplayError"]?.string?.let(ScreenFitPhone::reason),
                     )
                 }
+                phoneDisplayMacError = json["phoneDisplayError"]?.string
+                checkPhoneShape()
                 json["displayId"]?.double?.let { displayId = it.toInt() }
                 json["displays"]?.array?.let { list -> displays = list.mapNotNull(ScreenDisplayChoice::from) }
                 json["mode"]?.string?.let { mode = it }

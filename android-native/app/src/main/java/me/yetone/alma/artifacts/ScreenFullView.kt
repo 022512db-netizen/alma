@@ -574,30 +574,52 @@ private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
             }
         }
     }
-    // The keyboard button in the bottom-left corner, flat with the keys put
-    // away: the keys and the phone's keyboard come up together.
-    AnimatedVisibility(
-        flat && live.bound && live.hasPicture && !showsKeys && !live.fullBarShown && !dictating &&
-            !live.locked && !live.unlockAtComputer && game != ScreenGameMode.Keys,
-        modifier = Modifier.align(Alignment.BottomStart)
+    // The bottom-left corner, flat with the keys put away: a Close always in
+    // sight (the bar's waits behind the handle; an open Duo showed the
+    // picture with no way out to be seen, photo 2026-12-10 19:59), and the
+    // keyboard button under it: the keys and the phone's keyboard come up
+    // together.
+    val cornerEnter = fadeIn(androidx.compose.animation.core.tween(200, easing = Motion.enter)) +
+        androidx.compose.animation.scaleIn(androidx.compose.animation.core.tween(200, easing = Motion.enter), initialScale = 0.92f,
+            transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 1f))
+    val cornerExit = fadeOut(androidx.compose.animation.core.tween(150, easing = Motion.enter))
+    Column(
+        Modifier.align(Alignment.BottomStart)
             .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Start))
             .padding(start = 14.dp, bottom = 8.dp),
-        enter = fadeIn(androidx.compose.animation.core.tween(200, easing = Motion.enter)) +
-            androidx.compose.animation.scaleIn(androidx.compose.animation.core.tween(200, easing = Motion.enter), initialScale = 0.92f,
-                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 1f)),
-        exit = fadeOut(androidx.compose.animation.core.tween(150, easing = Motion.enter)),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Box(
-            Modifier.size(36.dp).floatingChrome(CircleShape, tint = OverBlackGlass)
-                .clickable(remember { MutableInteractionSource() }, null) {
-                    Haptics.selection()
-                    setKeys(true)
-                    live.setKeyboard(true)
-                }
-                .semanticsLabel("Keyboard")
-                .testTag("screen.keyboardButton"),
-            contentAlignment = Alignment.Center,
-        ) { Sym("keyboard", IosFont.footnote.semibold, Theme.Text.primary) }
+        AnimatedVisibility(
+            flat && live.hasPicture && !showsKeys && !live.fullBarShown && !live.keyboardShown && game != ScreenGameMode.Keys,
+            enter = cornerEnter,
+            exit = cornerExit,
+        ) {
+            Box(
+                Modifier.size(36.dp).floatingChrome(CircleShape, tint = OverBlackGlass)
+                    .clickable(remember { MutableInteractionSource() }, null) { close() }
+                    .semanticsLabel("Close")
+                    .testTag("screen.floatingClose"),
+                contentAlignment = Alignment.Center,
+            ) { Sym("xmark", IosFont.footnote.semibold, Theme.Text.primary) }
+        }
+        AnimatedVisibility(
+            flat && live.bound && live.hasPicture && !showsKeys && !live.fullBarShown && !dictating &&
+                !live.locked && !live.unlockAtComputer && game != ScreenGameMode.Keys,
+            enter = cornerEnter,
+            exit = cornerExit,
+        ) {
+            Box(
+                Modifier.size(36.dp).floatingChrome(CircleShape, tint = OverBlackGlass)
+                    .clickable(remember { MutableInteractionSource() }, null) {
+                        Haptics.selection()
+                        setKeys(true)
+                        live.setKeyboard(true)
+                    }
+                    .semanticsLabel("Keyboard")
+                    .testTag("screen.keyboardButton"),
+                contentAlignment = Alignment.Center,
+            ) { Sym("keyboard", IosFont.footnote.semibold, Theme.Text.primary) }
+        }
     }
     // Games: held keys over the picture, or a controller's note while none
     // is connected. Out of the way of typing.

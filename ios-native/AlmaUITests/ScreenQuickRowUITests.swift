@@ -59,6 +59,25 @@ final class ScreenQuickRowUITests: XCTestCase {
         shot("end-2-bottom")
     }
 
+    /// The full page shows a Close in the corner, above the keyboard
+    /// button, with the bar put away, and it closes the page: an open Duo
+    /// showed the picture with no way out to be seen (photo, 2026-12-10).
+    func testCornerCloseLeaves() {
+        let app = launch(phoneShaped: true)
+        XCTAssertTrue(app.otherElements["screen.stage"].firstMatch.waitForExistence(timeout: 30), "no stage")
+        let close = app.buttons["screen.floatingClose"].firstMatch
+        let keys = app.buttons["screen.keyboardButton"].firstMatch
+        XCTAssertTrue(close.waitForExistence(timeout: 6) && close.isHittable, "no Close in sight")
+        XCTAssertTrue(keys.waitForExistence(timeout: 6), "no floating keyboard button")
+        XCTAssertLessThan(close.frame.maxY, keys.frame.minY, "Close is not above the keyboard button")
+        XCTAssertEqual(close.frame.minX, keys.frame.minX, accuracy: 1, "Close and the keyboard button don't line up")
+        shot("corner-close")
+        close.tap()
+        let gone = NSPredicate(format: "exists == false")
+        expectation(for: gone, evaluatedWith: app.otherElements["screen.stage"].firstMatch)
+        waitForExpectations(timeout: 6)
+    }
+
     func testKeyboardStaysDownOnFocusAndOpensByHand() {
         let app = launch(phoneShaped: false, fieldFocusAfter: "1")
         XCTAssertTrue(app.otherElements["screen.stage"].firstMatch.waitForExistence(timeout: 30), "no stage")

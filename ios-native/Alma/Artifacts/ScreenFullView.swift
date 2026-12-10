@@ -256,12 +256,21 @@ struct ScreenFullView: View {
             .animation(.timingCurve(0.23, 1, 0.32, 1, duration: chromeUp ? 0.26 : 0.2), value: chromeUp)
         }
         .overlay(alignment: .bottomLeading) {
-            if keyboardButtonShown {
-                floatingKeyboardButton
-                    .transition(.opacity.combined(with: .scale(scale: 0.92, anchor: .bottomLeading)))
+            VStack(alignment: .leading, spacing: 8) {
+                if floatingCloseShown {
+                    floatingCloseButton
+                        .transition(.opacity.combined(with: .scale(scale: 0.92, anchor: .bottomLeading)))
+                }
+                if keyboardButtonShown {
+                    floatingKeyboardButton
+                        .transition(.opacity.combined(with: .scale(scale: 0.92, anchor: .bottomLeading)))
+                }
             }
+            .padding(.leading, housing.left > 0 ? 8 : 14)
+            .padding(.bottom, 8)
         }
         .animation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.2), value: keyboardButtonShown)
+        .animation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.2), value: floatingCloseShown)
         .overlay {
             // The phone's keyboard up, the row over it has the same
             // buttons: the rail would stand half under the keyboard.
@@ -842,10 +851,31 @@ struct ScreenFullView: View {
         .buttonStyle(.pressable)
         .foregroundStyle(Theme.Text.primary)
         .floatingChrome(Circle(), interactive: false)
-        .padding(.leading, housing.left > 0 ? 8 : 14)
-        .padding(.bottom, 8)
         .accessibilityLabel("Keyboard")
         .accessibilityIdentifier("screen.keyboardButton")
+    }
+
+    /// A way out that is always in sight, flat with the bar put away: the
+    /// bar's Close waits behind the handle, and an open Duo (no rail, so no
+    /// close at a rail's head) showed the picture with no exit to be seen
+    /// (photo, 2026-12-10 19:59). Folded, the rail has its own.
+    private var floatingCloseShown: Bool {
+        flat && live.hasPicture && !showsKeys && !chromeShown && !railed && !live.keyboardShown
+            && game != .keys
+    }
+
+    private var floatingCloseButton: some View {
+        Button(action: close) {
+            Image(systemName: "xmark")
+                .font(.footnote.weight(.semibold))
+                .frame(width: 36, height: 36)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.pressable)
+        .foregroundStyle(Theme.Text.primary)
+        .floatingChrome(Circle(), interactive: false)
+        .accessibilityLabel("Close")
+        .accessibilityIdentifier("screen.floatingClose")
     }
 
     /// The bar in the lid's top band, folded: close and the status at the

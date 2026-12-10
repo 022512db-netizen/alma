@@ -1122,6 +1122,12 @@ struct ScreenStage: View {
             .onChange(of: live.rtcActive) { _, on in Log.view.info("screen video: link \(on ? "active" : "inactive")") }
             .onChange(of: drewTrack) { _, now in Log.view.info("screen video: \(now == nil ? "still picture shown" : "video shown over the still")") }
             .onChange(of: tellsCanvas) { tellCanvas() }
+            // Back on screen (the page moved to the other display as a Duo
+            // opened out): its room was taken away when it went, and a room
+            // that hadn't changed since was never told again, so the Mac
+            // kept the folded shape and an open Duo showed it in black bars
+            // (photo, 2026-12-10 19:59).
+            .onAppear { if canvas != .zero { tellCanvas() } }
             .onDisappear { live.dropPhoneCanvas(stageID) }
         } else {
             Color.clear
