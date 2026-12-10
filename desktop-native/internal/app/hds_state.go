@@ -71,6 +71,11 @@ type hdsDrag struct {
 }
 
 type hdsState struct {
+	// merge is the herdr agents listed in Alma's sidebar (hds_merge.go).
+	merge hdsMergeState
+	// inMerge: the rows being drawn are Alma's sidebar's (hds_merge.go);
+	// mergeStay: an agent opened from them keeps that sidebar beside it.
+	inMerge, mergeStay bool
 	// ob is the agents' setup card (hds_onboard.go).
 	ob hdsOnboardState
 	// migrateClosed: the hosts whose note about moving into Herdr Core
@@ -548,6 +553,9 @@ func (a *App) hdsShortcuts(c *ui.Context) {
 	} else if a.routeAlive(route) {
 		a.hds.lastAlma = route
 	}
+	if a.hds.mergeStay && !a.hdsMergeHeld() {
+		a.hds.mergeStay = false // left the agent opened from Alma's sidebar (hds_merge.go)
+	}
 	if off := a.hds.screenOff; off != "" && route != herdr.ScreenRoute(off) {
 		a.hds.screenOff = "" // left the page: the next visit connects
 	}
@@ -582,7 +590,9 @@ func (a *App) hdsShortcuts(c *ui.Context) {
 		return
 	}
 	if cmdShiftA {
-		if agents {
+		if a.hdsMergeHeld() {
+			a.hds.mergeStay = false // Alma's sidebar beside an agent: Herdr's is the other side (hds_merge.go)
+		} else if agents {
 			a.navigate(a.hdsSidePath(false))
 		} else {
 			r.navigate(r.hdsSidePath(true))

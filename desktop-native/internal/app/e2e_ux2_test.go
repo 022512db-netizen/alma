@@ -159,7 +159,7 @@ func TestE2EUx3(t *testing.T) {
 		}
 		shot(t, tt, "ux3-held-"+name)
 	}
-	want := a.ux3.order[1]
+	want := a.ux3.order[1].Thread
 	tt.Key(ui.Cmd, ui.Key2)
 	tt.Frame()
 	if a.current != want {

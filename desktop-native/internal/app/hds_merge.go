@@ -1,0 +1,259 @@
+package app
+
+// Herdr agents in Alma's sidebar (X: @xyb): with ui.sidebarMergeAgents on
+// (Settings > User Interface > Advanced, off by default), Alma's sidebar
+// lists the selected computer's agents above its threads, in herdr's rows
+// with herdr's cues (Needs input, the spinner, the done dot). Opening one
+// shows its herdr chat as the Herdr side does, with Alma's sidebar kept
+// beside it; the Herdr side is still a click (or ⌘⇧A) away. While herdr
+// is off, unreachable, not set up or has no agents, nothing shows.
+
+import (
+	"cmp"
+	"slices"
+	"strconv"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/herdr"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
+
+const (
+	hdsMergePath     = "ui.sidebarMergeAgents"
+	hdsMergeDefault  = false
+	hdsMergeFoldPref = "alma.sidebar.herdrFolded"
+	// hdsMergeTray is how many agents show before "N more".
+	hdsMergeTray = 5
+	// hdsMergeMaxH bounds the opened list, so Alma's threads keep room.
+	hdsMergeMaxH = 360
+)
+
+type hdsMergeState struct {
+	prefsRead, folded, all bool
+}
+
+// hdsMergeOn is ui.sidebarMergeAgents, while both sides are in use.
+func (a *App) hdsMergeOn() bool {
+	r := a.rcRoot()
+	v := r.settingAt(hdsMergePath)
+	if v == nil {
+		v = hdsMergeDefault
+	}
+	return truthy(v) && r.hdsHerdrOn() && r.hdsAlmaOn()
+}
+
+// hdsMergeHeld: an agent opened from Alma's sidebar keeps that sidebar
+// beside its chat until the route leaves the agent's pane or the Herdr
+// side is picked.
+func (a *App) hdsMergeHeld() bool {
+	if !a.hds.mergeStay {
+		return false
+	}
+	_, pane, screen := hdsRouteOf(a.cvRoute())
+	return pane != "" && !screen && a.hdsMergeOn()
+}
+
+// hdsSidebarOn: the window's sidebar is the herdr side's.
+func (a *App) hdsSidebarOn() bool { return a.hdsOn() && !a.hdsMergeHeld() }
+
+// hdsShownSide is the side the sidebar shows, for the toggle.
+func (a *App) hdsShownSide() int {
+	if a.hdsMergeHeld() {
+		return hdsSideAlma
+	}
+	return hdsSideOf(a.cvRoute())
+}
+
+// hdsMergeOrder is the agents the merged list shows, a unit (hds_nest.go)
+// at a time: waiting on you, then working, in herdr's order so they hold
+// still while they run; then the finished and unread, then the rest, each
+// newest first. A shell (no agent) stays on the Herdr side.
+func hdsMergeOrder(list []herdr.Conversation) []hdsUnit {
+	var agents []herdr.Conversation
+	for _, cv := range list {
+		if cv.Pane.Agent != "" || cv.Pane.SessionAgent != "" {
+			agents = append(agents, cv)
+		}
+	}
+	units := hdsUnits(agents)
+	rank := func(u hdsUnit) int {
+		r := 3
+		for _, cv := range u.rows() {
+			switch hdsRowStatus(cv) {
+			case herdr.StatusBlocked:
+				r = min(r, 0)
+			case herdr.StatusWorking:
+				r = min(r, 1)
+			case herdr.StatusDone:
+				r = min(r, 2)
+			}
+		}
+		return r
+	}
+	slices.SortStableFunc(units, func(x, y hdsUnit) int {
+		rx, ry := rank(x), rank(y)
+		if rx != ry {
+			return rx - ry
+		}
+		if rx <= 1 {
+			return 0
+		}
+		return cmp.Compare(y.time(), x.time())
+	})
+	return units
+}
+
+// hdsMergeShown is the units the list draws: the first few, unless
+// opened to all, and the open agent's wherever it stands.
+func hdsMergeShown(units []hdsUnit, all bool, activeTab string) []hdsUnit {
+	if all || len(units) <= hdsMergeTray {
+		return units
+	}
+	shown := slices.Clip(units[:hdsMergeTray])
+	for _, u := range units[hdsMergeTray:] {
+		for _, cv := range u.rows() {
+			if activeTab != "" && cv.RowID() == activeTab {
+				shown = append(shown, u)
+				break
+			}
+		}
+	}
+	return shown
+}
+
+// hdsMergeUnits is the selected computer and its agents for the merged
+// list; false when there is nothing to show.
+func (a *App) hdsMergeUnits() (hdsSel, []hdsUnit, bool) {
+	if a.rc.parent != nil || a.hds.reg == nil || !a.hdsMergeOn() {
+		return hdsSel{}, nil, false
+	}
+	sel := a.hdsSelected()
+	st := sel.State
+	if sel.Host == nil || sel.Store == nil || sel.Activity == nil || st.Available != herdr.AvailYes || !st.HerdrOnline {
+		return hdsSel{}, nil, false
+	}
+	act := sel.Activity.State()
+	units := hdsMergeOrder(a.hdsConversations(sel, &act, ""))
+	return sel, units, len(units) > 0
+}
+
+// hdsMergeSection is the agents' fold in Alma's sidebar, over its threads.
+func (a *App) hdsMergeSection(c *ui.Context, p *theme.Palette) {
+	sel, units, ok := a.hdsMergeUnits()
+	if !ok {
+		return
+	}
+	s := &a.hds
+	m := &s.merge
+	if !m.prefsRead {
+		m.prefsRead = true
+		var v string
+		m.folded = artPrefGet(hdsMergeFoldPref, &v) && v == "1"
+	}
+	snap := sel.State.Snapshot
+	activeTab := ""
+	if pane := snap.FindPane(hdsActivePane(sel, a.cvRoute())); pane != nil {
+		activeTab = herdr.ConversationRowID(snap, pane.ID)
+	}
+	shown := hdsMergeShown(units, m.all, activeTab)
+	var rows []herdr.Conversation
+	for _, u := range shown {
+		rows = append(rows, u.rows()...)
+	}
+	blocked := false
+	for _, u := range units {
+		for _, cv := range u.rows() {
+			if hdsRowStatus(cv) == herdr.StatusBlocked {
+				blocked = true
+			}
+		}
+	}
+	now := c.Now()
+	s.accW = hdsAccWidthGroups(c, now.UnixMilli(), rows)
+	s.snip = hdsSnip{}
+	s.inMerge = true
+	defer func() { s.inMerge = false }()
+	c.After(time.Minute - time.Duration(now.UnixNano())%time.Minute) // the times move on
+	ui.Column(c.Key("mg-herdr")).Shrink(0).Margin(0, 0, 6.5, 0).Children(func() {
+		if a.hdsFoldHead(c, p, "mg-herdr", "Herdr", len(units), blocked, m.folded) {
+			m.folded = !m.folded
+			hdsPrefFlag(hdsMergeFoldPref, m.folded)
+		}
+		hdsReveal(c, "mg-herdr-reveal", !m.folded, func(body ui.Element) {
+			body.Children(func() {
+				list := func() {
+					for _, u := range shown {
+						u := u
+						space := ""
+						if w := snap.FindWorkspace(u.Lead.Tab.WorkspaceID); w != nil {
+							space = w.Title()
+						}
+						ui.Column(c.Key("row:" + u.Lead.RowID())).Shrink(0).Radius(7).Transition(hdsItem()).Children(func() {
+							a.hdsUnitRows(c, p, sel, u, space, true, activeTab, now.UnixMilli(), false)
+						})
+					}
+				}
+				col := ui.Column(c.Key("mg-herdr-rows")).Shrink(0).Padding(2, 0, 0, 0)
+				col.Children(func() {
+					if m.all && len(units) > hdsMergeTray {
+						ui.Scroll(c.Key("mg-herdr-scroll")).FillWidth().MaxHeight(hdsMergeMaxH).Children(func() {
+							ui.Column(c.Key("mg-herdr-in")).FillWidth().Children(list)
+						})
+					} else {
+						list()
+					}
+					if len(units) > hdsMergeTray {
+						label := i18n.T("herdr.chat.moreFiles", "{{count}} more", "count", strconv.Itoa(len(units)-hdsMergeTray))
+						if m.all {
+							label = i18n.T("sidebar.gtd.showLess", "Show less")
+						}
+						if hdsMoreRow(c, p, "mg-herdr-more", label) {
+							m.all = !m.all
+						}
+					}
+				})
+			})
+		})
+	})
+}
+
+// hdsMergeOverlays is what the herdr side draws over itself for its rows:
+// their context menu and dialogs, and the polls behind their badges. The
+// computers' dialogs are rcOverlays' on Alma's routes.
+func (a *App) hdsMergeOverlays(c *ui.Context, p *theme.Palette) {
+	sel, _, ok := a.hdsMergeUnits()
+	if !ok {
+		return
+	}
+	a.hdsPollPRs(sel)
+	a.hdsPollLanded(sel)
+	a.hdsPollOngoing(sel)
+	a.hdsCtxMenuView(c, p, sel)
+	a.hdsChatDialogs(c, p, sel)
+	if a.hdsOn() {
+		a.hdmDialogs(c, p, sel)
+	}
+}
+
+// hdsMoreRow is the "N more" / "Show less" row under a short list.
+func hdsMoreRow(c *ui.Context, p *theme.Palette, key, label string) bool {
+	b := ui.ButtonBase(c.Key(key)).FillWidth().Shrink(0).Height(w3Num(26, 28)).Radius(mgRowRadius).Padding(0, 8).AlignItems(ui.Center).Label(label)
+	fg := hdsPick(p.MutedForeground, p.Foreground.Alpha(0.45))
+	if b.Hovered() {
+		fg = hdsPick(p.Foreground, p.Foreground.Alpha(0.7))
+	}
+	fg = fadeColor(b, fgKey{}, fg, 150*time.Millisecond)
+	b.Children(func() {
+		ui.Text(c.Key(key+"-t"), label).FontSize(hdsSubFs()).LineHeight(17.0 / 11.5).TextColor(fg)
+	})
+	return b.Clicked()
+}
+
+// hdsMergeShows: the merged list has agents to show.
+func (a *App) hdsMergeShows() bool {
+	_, _, ok := a.hdsMergeUnits()
+	return ok
+}

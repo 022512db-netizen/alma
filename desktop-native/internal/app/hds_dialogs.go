@@ -56,6 +56,13 @@ func hdsInstalled(st *herdr.Store) []herdr.AgentKind {
 }
 
 func (a *App) hdsDialogs(c *ui.Context, p *theme.Palette, sel hdsSel) {
+	a.hdsChatDialogs(c, p, sel)
+	a.hdmDialogs(c, p, sel)
+}
+
+// hdsChatDialogs is hdsDialogs but the computers' (hdmDialogs), for the
+// agents in Alma's sidebar (hds_merge.go).
+func (a *App) hdsChatDialogs(c *ui.Context, p *theme.Palette, sel hdsSel) {
 	s := &a.hds
 	if s.pending != nil {
 		s.pendingShown = s.pending
@@ -80,7 +87,6 @@ func (a *App) hdsDialogs(c *ui.Context, p *theme.Palette, sel hdsSel) {
 	a.hdsFoldersDialog(c, p, sel)
 	a.hdsWorktreeDialog(c, p, sel)
 	a.hdsArchiveDialog(c, p, sel)
-	a.hdmDialogs(c, p, sel)
 }
 
 // hdsRenameDialog is RenameDialog: max-w-[400px], one field, Enter renames.

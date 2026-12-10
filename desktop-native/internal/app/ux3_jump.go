@@ -5,15 +5,28 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/yetone/alma/desktop-native/internal/herdr"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
-// ⌘1–⌘9 (Ctrl elsewhere) open the sidebar's first nine visible threads, as
-// T3Code's: holding the modifier alone shows each row's number in place of
-// its status, so the jump can be read before it is made.
+// ⌘1–⌘9 (Ctrl elsewhere) open the sidebar's first nine visible
+// conversations, as T3Code's: holding the modifier alone shows each row's
+// number in place of its status, so the jump can be read before it is
+// made. The rows are whatever the sidebar shows, in its order: Alma's
+// threads, the herdr side's agents (X: @xyb, where ⌘n did nothing), or
+// both with the agents merged into Alma's (hds_merge.go).
+
+// ux3Target is a row ⌘n opens: an Alma thread, or a herdr agent's pane.
+type ux3Target struct {
+	Thread     string
+	Host, Pane string
+	// Merged: the agent's row is in Alma's sidebar, which stays when it
+	// opens (hds_merge.go).
+	Merged bool
+}
 
 type ux3State struct {
-	order, next []string // the thread rows drawn last frame, and this frame
+	order, next []ux3Target // the rows drawn last frame, and this frame
 }
 
 // ux3Begin starts a sidebar frame's row list.
@@ -21,24 +34,73 @@ func (a *App) ux3Begin() {
 	a.ux3.order, a.ux3.next = a.ux3.next, a.ux3.order[:0]
 }
 
-// ux3Row records a drawn row; it returns the row's number (1–9), or 0.
+// ux3Row records a drawn thread row; it returns the row's number (1–9),
+// or 0.
 func (a *App) ux3Row(id string) int {
-	a.ux3.next = append(a.ux3.next, id)
-	if n := len(a.ux3.next); n <= 9 {
+	return a.ux3Add(ux3Target{Thread: id})
+}
+
+// ux3Agent records a drawn agent row. An agent listed twice (Needs you and
+// its workspace) keeps the number it was first given.
+func (a *App) ux3Agent(host, pane string, merged bool) int {
+	for i, t := range a.ux3.next {
+		if t.Thread == "" && t.Host == host && t.Pane == pane {
+			return ux3Num(i + 1)
+		}
+	}
+	return a.ux3Add(ux3Target{Host: host, Pane: pane, Merged: merged})
+}
+
+func (a *App) ux3Add(t ux3Target) int {
+	a.ux3.next = append(a.ux3.next, t)
+	return ux3Num(len(a.ux3.next))
+}
+
+func ux3Num(n int) int {
+	if n <= 9 {
 		return n
 	}
 	return 0
 }
 
+// ux3Pick is the nth row (1–9) of order.
+func ux3Pick(order []ux3Target, n int) (ux3Target, bool) {
+	if n < 1 || n > 9 || n > len(order) {
+		return ux3Target{}, false
+	}
+	return order[n-1], true
+}
+
 // ux3Held: only the primary modifier is down, the badges show.
 func ux3Held(c *ui.Context) bool { return c.Modifiers() == ui.Cmd }
 
-// ux3Shortcuts opens the nth thread on ⌘n.
+// ux3Shortcuts opens the nth row on ⌘n. A terminal with the focus keeps
+// the chords it uses: ⌘ is never a terminal's, and off the Mac Ctrl+2–8
+// are control codes it handles before the app sees them.
 func (a *App) ux3Shortcuts(c *ui.Context) {
 	for i := 0; i < 9; i++ {
-		if c.Shortcut(ui.Cmd, ui.Key1+ui.Key(i)) && i < len(a.ux3.order) && a.ux3.order[i] != a.current {
-			a.navigate(a.ux3.order[i])
+		if !c.Shortcut(ui.Cmd, ui.Key1+ui.Key(i)) {
+			continue
 		}
+		if t, ok := ux3Pick(a.ux3.order, i+1); ok {
+			a.ux3Open(t)
+		}
+	}
+}
+
+// ux3Open opens a row's conversation, unless it is the one shown.
+func (a *App) ux3Open(t ux3Target) {
+	if t.Thread != "" {
+		if t.Thread != a.current {
+			a.navigate(t.Thread)
+		}
+		return
+	}
+	if t.Merged {
+		a.hds.mergeStay = true // Alma's sidebar stays beside it (hds_merge.go)
+	}
+	if a.cvRoute() != herdr.PaneRoute(t.Host, t.Pane) {
+		a.hdsOpenPane(t.Host, t.Pane)
 	}
 }
 

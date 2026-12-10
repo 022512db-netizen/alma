@@ -1816,6 +1816,7 @@
             "useSystemCaret": "Use System Caret",
             "useSystemCaretDesc": "Use native system caret instead of custom animated caret in the input area",
             "sidebarSwitcherTrack": "Sidebar Switcher Background",
+            "sidebarMergeAgents": "Herdr Agents in Alma's Sidebar",
             "foldLeadThreads": "Fold a Lead's Chats Under It",
             "projectRecentLimit": "Recent Chats per Project",
             "largeWindowCorners": "Large Window Corners (26px)",
@@ -2465,7 +2466,8 @@
                 "useModifiers": "Use Cmd (⌘) on macOS or Ctrl on Windows/Linux for system shortcuts",
                 "escapeToCancel": "Press Escape while recording to cancel",
                 "backspaceToClear": "Press Backspace or Delete while recording to clear the shortcut",
-                "systemShortcuts": "Some system shortcuts may not be available or may be overridden"
+                "systemShortcuts": "Some system shortcuts may not be available or may be overridden",
+                "jumpToChat": "{{first}}–{{last}} open the first nine chats in the sidebar"
             }
         },
         "advanced": {

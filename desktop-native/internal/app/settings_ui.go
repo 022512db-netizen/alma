@@ -52,6 +52,7 @@ func init() {
 		settingsDefaults[k] = v
 	}
 	settingsDefaults["ui.sidebarSwitcherTrack"] = hdsTrackDefault
+	settingsDefaults[hdsMergePath] = hdsMergeDefault
 }
 
 // uiSPage is the section's own state: the system font list, the two font
@@ -100,6 +101,7 @@ var uiAdvancedAnchors = map[string]bool{
 	"settings-ui-confirm-close":    true,
 	"settings-ui-terminal-shell":   true,
 	"settings-ui-switcher-track":   true,
+	"settings-ui-merge-agents":     true,
 	"settings-ui-fold-lead":        true,
 	"settings-ui-project-recent":   true,
 	"settings-ui-large-corners":    true,
@@ -294,6 +296,9 @@ func (a *App) settingsUI(c *ui.Context, p *theme.Palette) {
 					})
 				}}))
 			switchRow("settings-ui-switcher-track", "ui.sidebarSwitcherTrack", T("settings.ui.sidebarSwitcherTrack", "Sidebar Switcher Background"), "")
+			if a.hdsHerdrOn() && a.hdsAlmaOn() { // both sides in use (hds_merge.go)
+				switchRow("settings-ui-merge-agents", hdsMergePath, T("settings.ui.sidebarMergeAgents", "Herdr Agents in Alma's Sidebar"), "")
+			}
 			switchRow("settings-ui-fold-lead", leadFoldPath, T("settings.ui.foldLeadThreads", "Fold a Lead's Chats Under It"), "")
 			if n1LargeCornersOffered() { // n1_wincorners.go
 				switchRow("settings-ui-large-corners", "ui.largeWindowCorners", T("settings.ui.largeWindowCorners", "Large Window Corners (26px)"), "")

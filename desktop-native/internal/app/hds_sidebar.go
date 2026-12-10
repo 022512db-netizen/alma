@@ -1403,16 +1403,7 @@ func (a *App) hdsNeedsYou(c *ui.Context, p *theme.Palette, sel hdsSel, needs []h
 						if s.needsYouAll {
 							label = i18n.T("sidebar.gtd.showLess", "Show less")
 						}
-						b := ui.ButtonBase(c.Key("ny-more")).FillWidth().Shrink(0).Height(w3Num(26, 28)).Radius(mgRowRadius).Padding(0, 8).AlignItems(ui.Center).Label(label)
-						fg := hdsPick(p.MutedForeground, p.Foreground.Alpha(0.45))
-						if b.Hovered() {
-							fg = hdsPick(p.Foreground, p.Foreground.Alpha(0.7))
-						}
-						fg = fadeColor(b, fgKey{}, fg, 150*time.Millisecond)
-						b.Children(func() {
-							ui.Text(c.Key("ny-more-t"), label).FontSize(hdsSubFs()).LineHeight(17.0 / 11.5).TextColor(fg)
-						})
-						if b.Clicked() {
+						if hdsMoreRow(c, p, "ny-more", label) { // hds_merge.go
 							s.needsYouAll = !s.needsYouAll
 						}
 					}
@@ -1685,6 +1676,14 @@ func (a *App) hdsRow(c *ui.Context, p *theme.Palette, sel hdsSel, cv herdr.Conve
 	if a.hds.deleting[cv.Pane.ID] {
 		b.Opacity(.45).Disabled(true)
 	}
+	// ⌘1–9 (ux3_jump.go): the row's place in the list as drawn, its
+	// number shown in the status's place while ⌘ alone is held.
+	jump := 0
+	if sel.Host != nil && cv.Pane.ID != "" && a.sidebarShown {
+		if n := a.ux3Agent(sel.Host.ID, cv.Pane.ID, s.inMerge); ux3Held(c) && !a.lgOwnsDigits() {
+			jump = n
+		}
+	}
 	agent := cv.Pane.SessionAgent
 	if agent == "" {
 		agent = cv.Pane.Agent
@@ -1778,8 +1777,10 @@ func (a *App) hdsRow(c *ui.Context, p *theme.Palette, sel hdsSel, cv herdr.Conve
 			})
 		}
 		acc := "time"
-		switch status {
-		case herdr.StatusBlocked, herdr.StatusWorking, herdr.StatusDone:
+		switch {
+		case jump > 0:
+			acc = "jump"
+		case status == herdr.StatusBlocked, status == herdr.StatusWorking, status == herdr.StatusDone:
 			acc = string(status)
 		}
 		box := ui.Row(c.Key("acc-" + acc)).Shrink(0).AlignItems(ui.Center).Justify(ui.End).MinWidth(a.hds.accW).Transition(hdsPop(.8))
@@ -1801,6 +1802,8 @@ func (a *App) hdsRow(c *ui.Context, p *theme.Palette, sel hdsSel, cv herdr.Conve
 		}
 		box.Children(func() {
 			switch acc {
+			case "jump":
+				ux3Badge(c, p, jump)
 			case string(herdr.StatusBlocked):
 				ui.Row(c).Gap(5).AlignItems(ui.Center).Children(func() {
 					hdsStatusDot(c, p, herdr.StatusBlocked, "row:"+cv.RowID())
@@ -1825,6 +1828,9 @@ func (a *App) hdsRow(c *ui.Context, p *theme.Palette, sel hdsSel, cv herdr.Conve
 		a.hdsSplitDragRow(b, p, sel.Host.ID, cv, agent) // hdc_split_drag.go: drag it beside a chat
 	}
 	if b.Clicked() && time.Since(s.dragged) > 300*time.Millisecond && sel.Host != nil {
+		if s.inMerge {
+			s.mergeStay = true // Alma's sidebar stays beside it (hds_merge.go)
+		}
 		a.hdsOpenPane(sel.Host.ID, cv.Pane.ID)
 	}
 	if b.RightClicked() {

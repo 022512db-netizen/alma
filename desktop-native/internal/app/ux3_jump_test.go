@@ -22,7 +22,7 @@ func TestUx3Jump(t *testing.T) {
 	if len(a.ux3.order) < 2 {
 		t.Fatalf("rows drawn: %v", a.ux3.order)
 	}
-	want := a.ux3.order[1]
+	want := a.ux3.order[1].Thread
 	tt.HoldModifiers(ui.Cmd)
 	tt.Frame()
 	if !tt.HasText(ux3Label(2)) {

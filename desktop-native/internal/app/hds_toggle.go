@@ -114,7 +114,7 @@ func (a *App) hdsToggle(c *ui.Context, p *theme.Palette, top float32) {
 		return
 	}
 	hdsBitmaps()
-	side := hdsSideOf(r.cvRoute())
+	side := r.hdsShownSide() // an agent opened from Alma's sidebar keeps it (hds_merge.go)
 	waiting := 0
 	if side != hdsSideHerdr {
 		if sel := r.hdsSelected(); sel.Store != nil {
@@ -342,8 +342,10 @@ func (a *App) hdsSegment(c *ui.Context, p *theme.Palette, cur, side int, key, la
 	hovered := b.Hovered()
 	if b.Clicked() && !on {
 		r := a.rcRoot()
-		switch side {
-		case hdsSideScreen:
+		switch {
+		case side == hdsSideHerdr && r.hdsMergeHeld():
+			r.hds.mergeStay = false // its chat is shown: the sidebar turns to Herdr's (hds_merge.go)
+		case side == hdsSideScreen:
 			r.navigate(r.hdsScreenPath())
 		default:
 			r.navigate(r.hdsSidePath(side == hdsSideHerdr))

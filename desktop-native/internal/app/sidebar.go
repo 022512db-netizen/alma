@@ -19,7 +19,7 @@ func (a *App) sidebar(c *ui.Context, p *theme.Palette, op float32) {
 	a.sbMotionTick(c)
 	a.f6.inSide = false
 	a.ux3Begin()   // ⌘1–9 (ux3_jump.go)
-	if a.hdsOn() { // herdr: the agents' sidebar (hds_sidebar.go)
+	if a.hdsSidebarOn() { // herdr: the agents' sidebar (hds_sidebar.go)
 		a.hdsSidebar(c, p, op)
 		return
 	}
@@ -55,6 +55,9 @@ func (a *App) sidebar(c *ui.Context, p *theme.Palette, op float32) {
 		}
 		a.sbResizeHandle(c, p)
 	})
+	if !collapsed {
+		a.hdsMergeOverlays(c, p) // the merged agents' menu and dialogs (hds_merge.go)
+	}
 }
 
 // sbFooter is the Simple footer: the More menu and the plan gem.
@@ -104,7 +107,13 @@ func (a *App) threadListView(c *ui.Context, p *theme.Palette, collapsed bool) {
 		})
 		return
 	case len(vis) == 0 && pers:
-		ui.Column(c).Grow(1).Padding(6.5).Children(func() { a.sbPersonalCard(c, p) })
+		ui.Column(c).Grow(1).Padding(6.5).Children(func() {
+			a.sbPersonalCard(c, p)
+			a.hdsMergeSection(c, p) // hds_merge.go
+		})
+		return
+	case len(vis) == 0 && !collapsed && a.hdsMergeShows():
+		ui.Column(c).Grow(1).Padding(6.5).Children(func() { a.hdsMergeSection(c, p) })
 		return
 	case len(vis) == 0:
 		ui.Column(c).Grow(1).Padding(26+6.5, 6.5, 0, 6.5).AlignItems(ui.Center).Gap(3.25).Children(func() { // z6: p-2 sides; m3: the list box's p-2 above py-8 (ref y 112.3)
@@ -133,6 +142,9 @@ func (a *App) threadListView(c *ui.Context, p *theme.Palette, collapsed bool) {
 		}
 		if pers {
 			a.sbPersonalCard(c, p) // sidebar_personal.go
+		}
+		if !a.selectMode && !collapsed {
+			a.hdsMergeSection(c, p) // herdr's agents over the threads (hds_merge.go)
 		}
 		if len(work)+inbox.extra > 0 {
 			a.inboxHeader(c, p, len(work)+inbox.extra)

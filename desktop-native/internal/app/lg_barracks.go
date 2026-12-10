@@ -911,11 +911,15 @@ func (a *App) lgRecruitDialog(c *ui.Context, p *theme.Palette) {
 // first threads.
 func (a *App) lgRecruitSources() []selOpt {
 	out := []selOpt{{"", i18n.T("legion.unit.fromNone", "None, a fresh recruit")}}
-	for i, id := range a.ux3.order {
-		if i >= 12 {
+	n := 0
+	for _, t := range a.ux3.order {
+		if t.Thread == "" { // a herdr agent in the merged sidebar (hds_merge.go)
+			continue
+		}
+		if n++; n > 12 {
 			break
 		}
-		out = append(out, selOpt{leadAlmaRef(id), a.lgRefTitle(leadAlmaRef(id))})
+		out = append(out, selOpt{leadAlmaRef(t.Thread), a.lgRefTitle(leadAlmaRef(t.Thread))})
 	}
 	return out
 }

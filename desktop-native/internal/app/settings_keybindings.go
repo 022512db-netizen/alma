@@ -371,6 +371,9 @@ func kbSTips(c *ui.Context, p *theme.Palette) {
 			} {
 				ui.Text(c, "• "+T("settings.keybindings.tips."+k[0], k[1])).FontSize(textSm).LineHeight(lhSm).TextColor(text)
 			}
+			// ⌘1–⌘9 are fixed, so they are told here (ux3_jump.go).
+			ui.Text(c, "• "+T("settings.keybindings.tips.jumpToChat", "{{first}}–{{last}} open the first nine chats in the sidebar",
+				"first", ux3Label(1), "last", ux3Label(9))).FontSize(textSm).LineHeight(lhSm).TextColor(text)
 		})
 	})
 }

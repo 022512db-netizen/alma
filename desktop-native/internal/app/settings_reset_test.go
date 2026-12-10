@@ -223,6 +223,8 @@ var movedSearchCases = []searchCase{
 	{"reset layout", "ui", "settings-ui-reset-layout", ""},
 	{"minimap", "ui", "settings-ui-minimap", ""},
 	{"switcher background", "ui", "settings-ui-switcher-track", ""},
+	{"agents in alma's sidebar", "ui", "settings-ui-merge-agents", ""},
+	{"fold a lead", "ui", "settings-ui-fold-lead", ""},
 	{"recent chats per project", "ui", "settings-ui-project-recent", ""},
 	{"system caret", "ui", "settings-ui-system-caret", ""},
 	{"persist terminals", "ui", "settings-ui-persist-terminal", ""},

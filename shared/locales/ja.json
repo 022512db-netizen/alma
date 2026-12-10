@@ -1776,6 +1776,7 @@
             "useSystemCaret": "システムカーソルを使用",
             "useSystemCaretDesc": "入力エリアでカスタムアニメーションカーソルの代わりにネイティブのシステムカーソルを使用",
             "sidebarSwitcherTrack": "サイドバー切り替えの背景",
+            "sidebarMergeAgents": "Alma のサイドバーに Herdr のエージェントを表示",
             "foldLeadThreads": "リードのチャットを折りたたんでおく",
             "projectRecentLimit": "プロジェクトごとの最近のチャット数",
             "largeWindowCorners": "大きな角丸ウィンドウ（26px）",
@@ -2417,7 +2418,8 @@
                 "useModifiers": "macOSではCmd (⌘)、Windows/LinuxではCtrlをシステムショートカットに使用",
                 "escapeToCancel": "記録中にEscapeを押すとキャンセル",
                 "backspaceToClear": "記録中にBackspaceまたはDeleteを押すとショートカットを削除",
-                "systemShortcuts": "一部のシステムショートカットは利用できないか上書きされる場合があります"
+                "systemShortcuts": "一部のシステムショートカットは利用できないか上書きされる場合があります",
+                "jumpToChat": "{{first}}–{{last}} でサイドバーの最初の 9 件のチャットを開く"
             }
         },
         "advanced": {

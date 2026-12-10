@@ -1815,6 +1815,7 @@
             "useSystemCaret": "使用系统光标",
             "useSystemCaretDesc": "在输入区域使用系统原生光标，而非自定义动画光标",
             "sidebarSwitcherTrack": "侧边栏切换胶囊背景",
+            "sidebarMergeAgents": "在 Alma 侧边栏中显示 Herdr Agent",
             "foldLeadThreads": "子会话默认收在主会话下",
             "projectRecentLimit": "每个项目显示的最近对话数",
             "largeWindowCorners": "大圆角窗口（26px）",
@@ -2464,7 +2465,8 @@
                 "useModifiers": "在 macOS 上使用 Cmd (⌘)，在 Windows/Linux 上使用 Ctrl 作为系统快捷键",
                 "escapeToCancel": "录制时按 Escape 取消",
                 "backspaceToClear": "录制时按 Backspace 或 Delete 可清除快捷键",
-                "systemShortcuts": "某些系统快捷键可能不可用或被覆盖"
+                "systemShortcuts": "某些系统快捷键可能不可用或被覆盖",
+                "jumpToChat": "{{first}}–{{last}} 打开侧边栏中的前九个会话"
             }
         },
         "advanced": {
