@@ -1793,6 +1793,7 @@ func New(cfg Config) *Server {
 		})
 		iabhost.Register(r, s.Iab)
 		iabhost.RegisterComputers(r, s.Iab) // the herdr computer ops ride the same socket
+		s.registerIabFetch(r, cookieJar)    // G203
 		s.startSimulatorLive()               // G199
 	}
 	s.startScreenLive(r) // G201e2: /ws/screen, opt-in

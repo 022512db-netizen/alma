@@ -25166,3 +25166,14 @@ Node's until later.
 - G202n: a Linux screen's video is the native app's capture (displaySource,
   as on a Mac: the display's source, else the first) unless
   ALMA_NO_LINUX_NATIVE_CAPTURE=1 keeps it on the screenshot pump.
+- G203: POST /api/iab/fetch (`alma iab fetch`) and POST /api/iab/clipboard
+  are Go's (internal/iabfetch, iabFetch.ts; ALMA_NODE_IAB_FETCH=1 leaves
+  both to Node). Each URL loads in the native app's hidden web view (the
+  "scrape" host op, env from the request or the agent's tab), else over
+  networkFetch with the tool UA and the default environment's tool
+  cookies; the text is visibleText over the parsed HTML, the charset from
+  the header, a <meta> in the first 4KB, else utf-8. Three at once,
+  results in order. The headless clipboard reads empty and takes writes.
+  Node keeps: "fetch failed" with its undici cause, unsure URLs (ftp:,
+  file://host), legacy decodes with unmapped bytes, utf-16, CDATA, a jar
+  or settings Go cannot read, non-string urls/workspace/env.
