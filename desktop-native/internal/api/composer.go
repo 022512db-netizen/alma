@@ -237,9 +237,21 @@ func (c *Client) CmpCompact(ctx context.Context, threadID, model string) (CmpCom
 	if model != "" {
 		body["model"] = model
 	}
-	slow := &Client{Base: c.Base, HTTP: &http.Client{Timeout: 10 * time.Minute}}
-	err := slow.do(ctx, http.MethodPost, "/api/threads/"+url.PathEscape(threadID)+"/compact", body, &out)
+	err := c.slowClient().do(ctx, http.MethodPost, "/api/threads/"+url.PathEscape(threadID)+"/compact", body, &out)
 	return out, err
+}
+
+// slowClient is c for a long LLM call: the same server and transport,
+// with a ten-minute timeout in place of the default 60s.
+func (c *Client) slowClient() *Client {
+	slow := *c
+	h := http.Client{}
+	if c.HTTP != nil {
+		h = *c.HTTP
+	}
+	h.Timeout = 10 * time.Minute
+	slow.HTTP = &h
+	return &slow
 }
 
 // CmpMCPTool is one GET /api/mcp-client/tools row: id is

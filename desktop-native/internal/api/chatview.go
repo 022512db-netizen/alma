@@ -43,7 +43,10 @@ func (c *Client) CVCompact(ctx context.Context, threadID, model string) (*CVComp
 		body["model"] = model
 	}
 	var out CVCompactResult
-	if err := c.do(ctx, "POST", "/api/threads/"+url.PathEscape(threadID)+"/compact", body, &out); err != nil {
+	// A long LLM call: the default client's 60s cut a big thread's
+	// compaction off mid-way (Discord: xiaoyumuxi), so this runs on
+	// CmpCompact's ten-minute client.
+	if err := c.slowClient().do(ctx, "POST", "/api/threads/"+url.PathEscape(threadID)+"/compact", body, &out); err != nil {
 		return nil, err
 	}
 	return &out, nil
