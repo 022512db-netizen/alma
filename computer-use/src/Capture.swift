@@ -365,18 +365,38 @@ enum Capture {
         // polling (~1-3 ms vs 100-250 ms per-frame SCScreenshotManager stream
         // setup/teardown). Auto-tears down after 6s idle; disable with
         // ALMA_CU_NO_LIVE_STREAM=1.
-        if ProcessInfo.processInfo.environment["ALMA_CU_NO_LIVE_STREAM"] != "1" {
-            if let liveImg = await LiveDisplayStream.shared.grab(
-                display: display, excluding: excluded, width: targetW, height: targetH, showsCursor: showsCursor
-            ) {
-                return try finishJPEG(liveImg, outputPath: outputPath, quality: quality, showsCursor: showsCursor, inline: inline)
-            }
-        }
         config.width = targetW
         config.height = targetH
         config.showsCursor = showsCursor
         config.capturesAudio = false
         config.minimumFrameInterval = CMTime(value: 1, timescale: 60)
+
+        let id = display.displayID
+        if ProcessInfo.processInfo.environment["ALMA_CU_NO_LIVE_STREAM"] != "1", !StreamTruth.shared.broken(id) {
+            if let liveImg = await LiveDisplayStream.shared.grab(
+                display: display, excluding: excluded, width: targetW, height: targetH, showsCursor: showsCursor
+            ) {
+                // A stream of a display other than the main one may show
+                // the main one's picture instead (StreamTruth): held
+                // against a still before its frames are trusted.
+                if id == CGMainDisplayID() || StreamTruth.shared.trusted(id) {
+                    return try finishJPEG(liveImg, outputPath: outputPath, quality: quality, showsCursor: showsCursor, inline: inline)
+                }
+                if #available(macOS 14.0, *),
+                   let still = try? await SCKWatch.shared.track("display capture", {
+                       try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+                   }) {
+                    let diff = StreamTruth.difference(liveImg, still)
+                    let right = diff <= StreamTruth.limit
+                    StreamTruth.shared.record(id, right: right)
+                    if !right {
+                        FileHandle.standardError.write(Data("[alma-cu] display \(id): its stream shows another display (differs from a still by \(diff)): stills instead\n".utf8))
+                    }
+                    return try finishJPEG(right ? liveImg : still, outputPath: outputPath, quality: quality, showsCursor: showsCursor, inline: inline)
+                }
+                return try finishJPEG(liveImg, outputPath: outputPath, quality: quality, showsCursor: showsCursor, inline: inline)
+            }
+        }
 
         let image: CGImage
         do {
@@ -394,6 +414,87 @@ enum Capture {
 
         return try finishJPEG(image, outputPath: outputPath, quality: quality, showsCursor: showsCursor, inline: inline)
     }
+
+/// Whether a display's stream shows that display. On some Macs a continuous
+/// capture (SCStream) of a virtual display hands the main display's picture,
+/// letterboxed into the virtual one's shape, while a still of it
+/// (SCScreenshotManager) is right: seen on a Mac whose only screen is a
+/// remote-desktop tool's virtual display, where Fit to phone screen showed
+/// the Mac's landscape screen with black bars instead of the phone-shaped
+/// display made for it. A display other than the main one has its first
+/// stream frame held against a still; one whose stream differs gets stills.
+final class StreamTruth: @unchecked Sendable {
+    static let shared = StreamTruth()
+    /// Mean difference per colour channel (of 255) above which the stream
+    /// shows something else: the same screen read twice differs by a few, a
+    /// different one by tens.
+    static let limit = 32
+    /// How long a stream found right is trusted before it is checked again.
+    static let trustFor: TimeInterval = 30
+
+    private let lock = NSLock()
+    private var verdicts: [CGDirectDisplayID: (right: Bool, at: Date)] = [:]
+
+    func broken(_ id: CGDirectDisplayID) -> Bool {
+        lock.withLock { verdicts[id].map { !$0.right } ?? false }
+    }
+
+    func trusted(_ id: CGDirectDisplayID) -> Bool {
+        lock.withLock {
+            guard let v = verdicts[id] else { return false }
+            return v.right && Date().timeIntervalSince(v.at) < Self.trustFor
+        }
+    }
+
+    func record(_ id: CGDirectDisplayID, right: Bool) {
+        lock.withLock { verdicts[id] = (right, Date()) }
+    }
+
+    /// The mean difference per colour channel of two pictures, each drawn
+    /// at 16 cells across (its shape kept) and averaged down from 16 times
+    /// that, so one pixel of the screen doesn't stand for a whole cell.
+    static func difference(_ a: CGImage, _ b: CGImage) -> Int {
+        let cols = 16, fine = 16
+        let rows = min(max(Int(Double(cols) * Double(a.height) / Double(max(a.width, 1)) + 0.5), 4), 64)
+        guard let pa = cells(a, cols: cols, rows: rows, fine: fine),
+              let pb = cells(b, cols: cols, rows: rows, fine: fine) else { return 0 }
+        var sum = 0
+        for i in stride(from: 0, to: pa.count, by: 4) {
+            for c in 0..<3 { sum += abs(Int(pa[i + c]) - Int(pb[i + c])) }
+        }
+        return sum / max(pa.count / 4 * 3, 1)
+    }
+
+    private static func cells(_ img: CGImage, cols: Int, rows: Int, fine: Int) -> [UInt8]? {
+        let fw = cols * fine, fh = rows * fine
+        var px = [UInt8](repeating: 0, count: fw * fh * 4)
+        let drawn: Bool = px.withUnsafeMutableBytes { buf in
+            guard let ctx = CGContext(
+                data: buf.baseAddress, width: fw, height: fh, bitsPerComponent: 8, bytesPerRow: fw * 4,
+                space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+            ) else { return false }
+            ctx.interpolationQuality = .high
+            ctx.draw(img, in: CGRect(x: 0, y: 0, width: fw, height: fh))
+            return true
+        }
+        guard drawn else { return nil }
+        var out = [UInt8](repeating: 0, count: cols * rows * 4)
+        for y in 0..<rows {
+            for x in 0..<cols {
+                var s = [0, 0, 0, 0]
+                for j in 0..<fine {
+                    let row = ((y * fine + j) * fw + x * fine) * 4
+                    for i in 0..<fine {
+                        for c in 0..<4 { s[c] += Int(px[row + i * 4 + c]) }
+                    }
+                }
+                for c in 0..<4 { out[(y * cols + x) * 4 + c] = UInt8(s[c] / (fine * fine)) }
+            }
+        }
+        return out
+    }
+}
 
 /// Persistent single-display `SCStream` frame grabber for continuous remote
 /// screen streaming (`shot_display`). Avoids creating and tearing down a full

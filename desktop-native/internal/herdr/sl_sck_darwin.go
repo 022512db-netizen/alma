@@ -185,7 +185,7 @@ func slLoadSCK() error {
 }
 
 func init() {
-	slStartCapture = slStartSCK
+	slStartCapture = slStartChecked
 	slListSources = slListSCK
 	slMainDisplay = func() uint32 {
 		if slLoadVD() != nil {
