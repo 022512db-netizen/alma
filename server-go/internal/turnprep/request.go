@@ -47,6 +47,13 @@ type Request struct {
 	// Tail, or TailWhy.
 	Tail    *nodebridge.TurnSystemTail
 	TailWhy string
+	// G212: with Tail.Activity, the dynamic context's activity part
+	// (prepareTurnRequest's Activity Recorder injection: a greeting's digest
+	// and hint, or the past activity Node's embedder found relevant), or
+	// ActivityWhy; ActivityRead is false when nobody built it.
+	ActivityExtra string
+	ActivityWhy   string
+	ActivityRead  bool
 	// Tools are the catalog's names the turn sends, or ToolsWhy.
 	Tools    []string
 	ToolsWhy string

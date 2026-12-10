@@ -34,6 +34,11 @@ export interface GoActivityHost {
     embedPass?: () => Promise<{ embedded: number }>;
     embedDrain?: () => Promise<{ embedded: number }>;
     analyzeAttempt?: (sessionId: string) => Promise<string | null>;
+    /** G212: a Go-built turn's activity part: the past activity the local
+     *  embedding model finds relevant to the typed input (null: none, or
+     *  the model not loaded). No ensure: the turn's own check reads the
+     *  services as they are. */
+    relevant?: (userInput: string) => Promise<string | null>;
 }
 
 export interface GoActivityMemoryPush {
@@ -114,6 +119,8 @@ export function registerMiscGoBridge(app: express.Express, authorized: (req: exp
                 return res.json(await (op === 'embed-pass' ? activity.embedPass() : activity.embedDrain()));
             } else if (op === 'analyze-attempt' && activity.analyzeAttempt && typeof req.body.sessionId === 'string') {
                 return res.json({ result: await activity.analyzeAttempt(req.body.sessionId) });
+            } else if (op === 'relevant' && activity.relevant && typeof req.body.userInput === 'string') {
+                return res.json({ relevant: await activity.relevant(req.body.userInput) });
             } else {
                 return res.status(400).json({ error: `unknown op ${String(op)}` });
             }

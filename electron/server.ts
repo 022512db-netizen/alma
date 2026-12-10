@@ -20126,6 +20126,17 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             embedPass: () => this.activityEmbedder!.runOnce(),
             embedDrain: () => this.activityEmbedder!.drain(),
             analyzeAttempt: id => this.activityAnalyzer!.attemptById(id),
+            // G212: the turn's relevance search, as prepareTurnRequest runs it
+            // (null: no store, no model loaded, nothing found, slow or failed).
+            relevant: async userInput => {
+                if (!this.activityStore || !this.activityEmbedder || !this.activityEmbedder.isModelLoaded()) return null;
+                try {
+                    return (await withTimeout(getRelevantActivityContext(this.activityStore, this.activityEmbedder, userInput), 350)) || null;
+                } catch (err) {
+                    console.error('[ActivityContext] relevance for Go failed:', err);
+                    return null;
+                }
+            },
         });
         this.app.post('/__alma_go/plugin-models', async (req, res) => {
             if (!authorized(req)) return res.status(403).end();

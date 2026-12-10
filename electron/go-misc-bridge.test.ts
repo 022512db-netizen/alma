@@ -31,6 +31,7 @@ describe('POST /__alma_go/activity/state', () => {
             },
             stop: () => calls.push(['stop']),
             permissions: async () => ({ screen: 'denied', accessibility: false }),
+            relevant: async input => (input === 'fix the build' ? '## Relevant past activity' : null),
         });
         server = await new Promise(resolve => {
             const s = app.listen(0, '127.0.0.1', () => resolve(s));
@@ -107,6 +108,14 @@ describe('POST /__alma_go/activity/state', () => {
 
         it('answers the permission state', async () => {
             expect(await (await control({ op: 'permissions' })).json()).toEqual({ screen: 'denied', accessibility: false });
+        });
+
+        it('answers the relevance search of a Go-built turn without initializing', async () => {
+            ensure.mockClear();
+            expect(await (await control({ op: 'relevant', userInput: 'fix the build' })).json()).toEqual({ relevant: '## Relevant past activity' });
+            expect(await (await control({ op: 'relevant', userInput: 'other' })).json()).toEqual({ relevant: null });
+            expect(ensure).not.toHaveBeenCalled();
+            expect((await control({ op: 'relevant', userInput: 7 })).status).toBe(400);
         });
 
         it('rejects an unknown op', async () => {

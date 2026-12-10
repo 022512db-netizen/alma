@@ -532,8 +532,12 @@ func TestG7dComposeHistory(t *testing.T) {
 	vision = true
 	notComposed("a Read replay with vision")
 	vision = false
+	// G212: with the recorder on, the activity part rides in the turn
+	// contexts Go composed (owned here): the history is Go's too.
 	q.Tail.Activity = true
-	notComposed("the activity recorder")
+	if c := run(); !c.Owned["historyInGo"] || !c.Owned["modelMessages"] {
+		t.Fatalf("the activity recorder: %q", c.Not["historyInGo"])
+	}
 	q.Tail.Activity = false
 	env["ALMA_GO_TURN_CONTEXTS"] = ""
 	notComposed("a gate off")

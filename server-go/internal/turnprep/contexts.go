@@ -94,8 +94,12 @@ func buildContexts(q *Request, p *nodebridge.TurnPrepareResponse) (*nodebridge.T
 		return nil, "no file memory in the prompt answer"
 	case !q.MemoryContextOK:
 		return nil, "memory context is Node's"
-	case q.Tail == nil || q.Tail.Activity:
+	case q.Tail == nil:
+		return nil, orWhy(q.TailWhy, "the activity recorder not read")
+	case q.Tail.Activity && !q.ActivityRead:
 		return nil, "the activity context is Node's"
+	case q.Tail.Activity && q.ActivityWhy != "":
+		return nil, "the activity context: " + q.ActivityWhy
 	case q.MessagesWhy != "":
 		return nil, "messages: " + q.MessagesWhy
 	case p.GoPrepare.Edited != "":
@@ -105,7 +109,11 @@ func buildContexts(q *Request, p *nodebridge.TurnPrepareResponse) (*nodebridge.T
 	if !ok {
 		return nil, "a message that is not an object"
 	}
-	return &nodebridge.TurnContextsWire{UserIDs: ids, Memory: q.MemoryContext, Dynamic: q.Head.DynamicContext, FileMemory: q.FileMemory}, ""
+	dynamic := q.Head.DynamicContext
+	if q.Tail.Activity {
+		dynamic += q.ActivityExtra // G212: dynamicContext += the activity part
+	}
+	return &nodebridge.TurnContextsWire{UserIDs: ids, Memory: q.MemoryContext, Dynamic: dynamic, FileMemory: q.FileMemory}, ""
 }
 
 func checkContexts(q *Request, p *nodebridge.TurnPrepareResponse) Outcome {

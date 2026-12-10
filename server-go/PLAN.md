@@ -25328,3 +25328,28 @@ to Node's `runTick`. Now the first to decide owns the heartbeat
   wired service, `hbRelease`, Go's `Start`, then the woken tick.
 - Kill switch `ALMA_NODE_HEARTBEAT_WOKEN=1` (G22 as it was).
 - Tests: `heartbeat/g211_owned_test.go`, `server/g211_heartown_test.go`.
+
+## G212 — the activity part of a turn in Go
+
+With the activity recorder on, Go left the turn contexts (and with them the
+history conversion) to Node, because prepareTurnRequest appends the
+recorder's part to dynamicContext. Go now builds that part itself
+(`g212_turnactivity.go`):
+
+- the last user message of Go's converted history (`turns.ConvertHistory`)
+  is read as `buildTurnActivity` reads Node's model messages;
+- a bare greeting gets the recent-activity digest and its hint
+  (`activity.ComputeTurnContext`); a message of 4+ UTF-16 units gets the
+  past activity the local embedding model finds relevant. The embedder is
+  Node's (on demand): activity/control op `relevant` runs
+  `getRelevantActivityContext` with Node's 350 ms timeout and answers null
+  while no model is loaded. A Node that is not up has no model: no search;
+- `turnprep` appends the part to the dynamic context it compares with
+  Node's frame; `composeHistory` no longer blocks on the recorder (the
+  owned turn contexts carry the part);
+- anything Go cannot read as Node (a lone surrogate, a context error, a
+  bridge failure or an old Node without the op) leaves the part and the
+  turn contexts to Node.
+- Kill switch `ALMA_NODE_TURN_ACTIVITY_PART=1`.
+- Tests: `server/g212_turnactivity_test.go`, `turnprep/contexts_test.go`,
+  `turnprep/compose_test.go`, `electron/go-misc-bridge.test.ts`.

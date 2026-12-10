@@ -292,6 +292,13 @@ func (s *Server) turnPromptRequest(threadID, id string, in *jsonx.Object) {
 	if h.Val("activityRecorder") == true {
 		tail.Activity = activityRecorderOn(ctx, db)
 	}
+	// G212: the activity part of the dynamic context, from Go's history.
+	var activityPart, activityWhy string
+	activityRead := false
+	if tail.Activity && err == nil && res != nil {
+		activityPart, activityWhy = s.turnActivityPart(ctx, db, res.Messages)
+		activityRead = true
+	}
 	var provider *jsonx.Object
 	providerWhy := ""
 	if res == nil {
@@ -330,6 +337,7 @@ func (s *Server) turnPromptRequest(threadID, id string, in *jsonx.Object) {
 			q.Messages = res.Messages
 		}
 		q.Tail = tail
+		q.ActivityExtra, q.ActivityWhy, q.ActivityRead = activityPart, activityWhy, activityRead
 		q.Provider, q.ProviderWhy = provider, providerWhy
 		q.Stream, q.StreamWhy = stream, streamWhy
 		q.MCPDirect = &mcp

@@ -45,8 +45,22 @@ func TestContextsCheckBytes(t *testing.T) {
 		t.Fatalf("a missing user id agreed: %+v", o)
 	}
 	q.Tail.Activity = true
-	if o := checkContexts(q, p); o.Why == "" {
-		t.Fatalf("activity on but built: %+v", o)
+	if o := checkContexts(q, p); o.Why != "the activity context is Node's" {
+		t.Fatalf("activity on, part not read: %+v", o)
+	}
+	// G212: the activity part Go built goes after the dynamic context.
+	q.ActivityRead, q.ActivityWhy = true, "relevance: bridge failed"
+	if o := checkContexts(q, p); o.Why != "the activity context: relevance: bridge failed" {
+		t.Fatalf("activity part Node's: %+v", o)
+	}
+	q.ActivityWhy, q.ActivityExtra = "", "\n\n## Recent activity context"
+	p.TurnContexts = &nodebridge.TurnContextsWire{UserIDs: []string{"u1", "u3"}, Memory: "m<1", Dynamic: "dyn\n\n## Recent activity context", FileMemory: "\n\nFM"}
+	if o := checkContexts(q, p); !o.Agrees || p.TurnContexts.Dynamic != "dyn\n\n## Recent activity context" {
+		t.Fatalf("activity part: %+v", o)
+	}
+	p.TurnContexts = &nodebridge.TurnContextsWire{UserIDs: []string{"u1", "u3"}, Memory: "m<1", Dynamic: "dyn", FileMemory: "\n\nFM"}
+	if o := checkContexts(q, p); o.Agrees || o.Diff == "" {
+		t.Fatalf("Node without the part agreed: %+v", o)
 	}
 }
 

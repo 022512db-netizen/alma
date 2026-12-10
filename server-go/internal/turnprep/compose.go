@@ -1032,7 +1032,9 @@ func nodeTailInGo(q *Request, c *Composed) bool {
 // composeHistory is prepare's R4 handoff (server.ts historyInGo): a
 // Go-driven attempt leaves the conversion to Go's runner when Node's gates
 // are on (HISTORY_IN_RUNNER, PROVIDER_OPTIONS_IN_RUNNER, CONTEXTS,
-// PROMPT_CACHE), the activity recorder is off, turnHistoryWire takes the
+// PROMPT_CACHE), the activity part is Go's (G212: the turn contexts Go
+// composed carry it; Node's own prepare converts with the recorder on),
+// turnHistoryWire takes the
 // history and turnHistoryHasNoFilesOrImages holds; a later step that stays
 // Node's (the provider options, the turn contexts, the cache markers, a
 // Gemini image model's thought signatures: promptCacheInGo implies those)
@@ -1059,9 +1061,6 @@ func composeHistory(q *Request, c *Composed) {
 		return
 	case q.TailWhy != "" || q.Tail == nil:
 		c.not(orWhy(q.TailWhy, "the activity recorder not read"), keys...)
-		return
-	case q.Tail.Activity:
-		c.not("the activity recorder is on: Node converts the history", keys...)
 		return
 	case q.MessagesWhy != "" || q.Messages == nil:
 		c.not(orWhy(q.MessagesWhy, "no history section"), keys...)
