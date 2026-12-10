@@ -1,0 +1,447 @@
+{
+ "inputs": [
+  "e763d011bc20680f429421b88023c58d932f88d0c07e0d207d3291a289735af0",
+  "a6df35ed42a857bc42867e5aa7cc15596a981252299b195c8f25a326fb7d02f2",
+  "2d9018de690e511074388fc612cba2554e74984c61ea2ff8552d637431599c88",
+  "841c186eff095dc34127a9bdb8a6c17443794fce59b0bbdc174fd425b900fa2a",
+  "4a71dfb53619beb1a41c6381f0487652814d69844235c3d3309c4b605d34f962",
+  "d81b8efe2b4e55a0681dbf780091044463249c4f38ba2ebffaf503e15470ded4",
+  "3166b66012536b82e5377eb79acd786e3fc1262f3025e3a4222c5ea1a364a1b7",
+  "4ef0d1f97c9b13f5929f8e4cc38e9c9b0352726989cdcc0e6bf47fd397390d2a",
+  "d275e08663ed2c58ae4f892456d8c4f33ae66aab1ba5d04eda4979ad275c4680"
+ ],
+ "cases": [
+  {
+   "tool": "BrowserRead",
+   "input": 0,
+   "length": 91,
+   "sha": "e763d011bc20680f429421b88023c58d932f88d0c07e0d207d3291a289735af0"
+  },
+  {
+   "tool": "BrowserRead",
+   "input": 1,
+   "length": 20993,
+   "sha": "2c85b5161f21386559dd6d65e08c30ab534e98ff1b6bfd1ef7eb6eeead9cfc6a"
+  },
+  {
+   "tool": "BrowserRead",
+   "input": 2,
+   "length": 20071,
+   "sha": "5d2e83193cda9c4504d77fcc4bd1c2d02c51fb8d959e354cc0f9e174b6e1ad46"
+  },
+  {
+   "tool": "BrowserRead",
+   "input": 3,
+   "length": 1686,
+   "sha": "8970027f0ea0057508961b8c3c35b877f0b5179c115ef4af302b2848b95209f5"
+  },
+  {
+   "tool": "BrowserRead",
+   "input": 4,
+   "length": 1617,
+   "sha": "beb6dcd877ffbb6cae36832a5b57543812147f5fbbc1db9591c7eebe8e0172b7"
+  },
+  {
+   "tool": "BrowserRead",
+   "input": 5,
+   "length": 1970,
+   "sha": "b21a2edfc34da566189700a7145ea5cc88a0ae8b7965d72a44eb990023a6a86f"
+  },
+  {
+   "tool": "BrowserRead",
+   "input": 6,
+   "length": 11911,
+   "sha": "3166b66012536b82e5377eb79acd786e3fc1262f3025e3a4222c5ea1a364a1b7"
+  },
+  {
+   "tool": "BrowserRead",
+   "input": 7,
+   "length": 1868,
+   "sha": "2d9ed5c5c5a035db229a1bef217e8cd8512fbfdb9c3dba7cef83d6a2d4c673fd"
+  },
+  {
+   "tool": "BrowserRead",
+   "input": 8,
+   "length": 24711,
+   "sha": "ba9d266d51ef678ee57d6c78cbf70c09546eb5ca06b970d3b7584f28a55198f2"
+  },
+  {
+   "tool": "ChromeRelayRead",
+   "input": 0,
+   "length": 91,
+   "sha": "e763d011bc20680f429421b88023c58d932f88d0c07e0d207d3291a289735af0"
+  },
+  {
+   "tool": "ChromeRelayRead",
+   "input": 1,
+   "length": 20993,
+   "sha": "2c85b5161f21386559dd6d65e08c30ab534e98ff1b6bfd1ef7eb6eeead9cfc6a"
+  },
+  {
+   "tool": "ChromeRelayRead",
+   "input": 2,
+   "length": 20071,
+   "sha": "5d2e83193cda9c4504d77fcc4bd1c2d02c51fb8d959e354cc0f9e174b6e1ad46"
+  },
+  {
+   "tool": "ChromeRelayRead",
+   "input": 3,
+   "length": 1686,
+   "sha": "8970027f0ea0057508961b8c3c35b877f0b5179c115ef4af302b2848b95209f5"
+  },
+  {
+   "tool": "ChromeRelayRead",
+   "input": 4,
+   "length": 1617,
+   "sha": "beb6dcd877ffbb6cae36832a5b57543812147f5fbbc1db9591c7eebe8e0172b7"
+  },
+  {
+   "tool": "ChromeRelayRead",
+   "input": 5,
+   "length": 1970,
+   "sha": "b21a2edfc34da566189700a7145ea5cc88a0ae8b7965d72a44eb990023a6a86f"
+  },
+  {
+   "tool": "ChromeRelayRead",
+   "input": 6,
+   "length": 11911,
+   "sha": "3166b66012536b82e5377eb79acd786e3fc1262f3025e3a4222c5ea1a364a1b7"
+  },
+  {
+   "tool": "ChromeRelayRead",
+   "input": 7,
+   "length": 1868,
+   "sha": "2d9ed5c5c5a035db229a1bef217e8cd8512fbfdb9c3dba7cef83d6a2d4c673fd"
+  },
+  {
+   "tool": "ChromeRelayRead",
+   "input": 8,
+   "length": 24711,
+   "sha": "ba9d266d51ef678ee57d6c78cbf70c09546eb5ca06b970d3b7584f28a55198f2"
+  },
+  {
+   "tool": "BrowserReadDom",
+   "input": 0,
+   "length": 91,
+   "sha": "e763d011bc20680f429421b88023c58d932f88d0c07e0d207d3291a289735af0"
+  },
+  {
+   "tool": "BrowserReadDom",
+   "input": 1,
+   "length": 1914,
+   "sha": "0c9e30303e39abc098a8ac9e3c189309310f0fcfbbf44f96074db0afb89fb67b"
+  },
+  {
+   "tool": "BrowserReadDom",
+   "input": 2,
+   "length": 1571,
+   "sha": "b83e01013b7bd6ed883ae2daaa11bf5cee1fd7163d3edc67521a9763c6d293b6"
+  },
+  {
+   "tool": "BrowserReadDom",
+   "input": 3,
+   "length": 20505,
+   "sha": "99b20057fed6997ebfa78e61e5cf4c31fe7091adaa7ec5ad77579897c6cf1cbe"
+  },
+  {
+   "tool": "BrowserReadDom",
+   "input": 4,
+   "length": 20017,
+   "sha": "0201619fe436696b762a8bea7aeb61e07f91e8dd183786d69e2f928c259667be"
+  },
+  {
+   "tool": "BrowserReadDom",
+   "input": 5,
+   "length": 1970,
+   "sha": "b21a2edfc34da566189700a7145ea5cc88a0ae8b7965d72a44eb990023a6a86f"
+  },
+  {
+   "tool": "BrowserReadDom",
+   "input": 6,
+   "length": 11911,
+   "sha": "3166b66012536b82e5377eb79acd786e3fc1262f3025e3a4222c5ea1a364a1b7"
+  },
+  {
+   "tool": "BrowserReadDom",
+   "input": 7,
+   "length": 1868,
+   "sha": "2d9ed5c5c5a035db229a1bef217e8cd8512fbfdb9c3dba7cef83d6a2d4c673fd"
+  },
+  {
+   "tool": "BrowserReadDom",
+   "input": 8,
+   "length": 24711,
+   "sha": "ba9d266d51ef678ee57d6c78cbf70c09546eb5ca06b970d3b7584f28a55198f2"
+  },
+  {
+   "tool": "ChromeRelayReadDom",
+   "input": 0,
+   "length": 91,
+   "sha": "e763d011bc20680f429421b88023c58d932f88d0c07e0d207d3291a289735af0"
+  },
+  {
+   "tool": "ChromeRelayReadDom",
+   "input": 1,
+   "length": 1914,
+   "sha": "0c9e30303e39abc098a8ac9e3c189309310f0fcfbbf44f96074db0afb89fb67b"
+  },
+  {
+   "tool": "ChromeRelayReadDom",
+   "input": 2,
+   "length": 1571,
+   "sha": "b83e01013b7bd6ed883ae2daaa11bf5cee1fd7163d3edc67521a9763c6d293b6"
+  },
+  {
+   "tool": "ChromeRelayReadDom",
+   "input": 3,
+   "length": 20505,
+   "sha": "99b20057fed6997ebfa78e61e5cf4c31fe7091adaa7ec5ad77579897c6cf1cbe"
+  },
+  {
+   "tool": "ChromeRelayReadDom",
+   "input": 4,
+   "length": 20017,
+   "sha": "0201619fe436696b762a8bea7aeb61e07f91e8dd183786d69e2f928c259667be"
+  },
+  {
+   "tool": "ChromeRelayReadDom",
+   "input": 5,
+   "length": 1970,
+   "sha": "b21a2edfc34da566189700a7145ea5cc88a0ae8b7965d72a44eb990023a6a86f"
+  },
+  {
+   "tool": "ChromeRelayReadDom",
+   "input": 6,
+   "length": 11911,
+   "sha": "3166b66012536b82e5377eb79acd786e3fc1262f3025e3a4222c5ea1a364a1b7"
+  },
+  {
+   "tool": "ChromeRelayReadDom",
+   "input": 7,
+   "length": 1868,
+   "sha": "2d9ed5c5c5a035db229a1bef217e8cd8512fbfdb9c3dba7cef83d6a2d4c673fd"
+  },
+  {
+   "tool": "ChromeRelayReadDom",
+   "input": 8,
+   "length": 24711,
+   "sha": "ba9d266d51ef678ee57d6c78cbf70c09546eb5ca06b970d3b7584f28a55198f2"
+  },
+  {
+   "tool": "BrowserEval",
+   "input": 0,
+   "length": 91,
+   "sha": "e763d011bc20680f429421b88023c58d932f88d0c07e0d207d3291a289735af0"
+  },
+  {
+   "tool": "BrowserEval",
+   "input": 1,
+   "length": 1914,
+   "sha": "0c9e30303e39abc098a8ac9e3c189309310f0fcfbbf44f96074db0afb89fb67b"
+  },
+  {
+   "tool": "BrowserEval",
+   "input": 2,
+   "length": 1571,
+   "sha": "b83e01013b7bd6ed883ae2daaa11bf5cee1fd7163d3edc67521a9763c6d293b6"
+  },
+  {
+   "tool": "BrowserEval",
+   "input": 3,
+   "length": 1686,
+   "sha": "8970027f0ea0057508961b8c3c35b877f0b5179c115ef4af302b2848b95209f5"
+  },
+  {
+   "tool": "BrowserEval",
+   "input": 4,
+   "length": 1617,
+   "sha": "beb6dcd877ffbb6cae36832a5b57543812147f5fbbc1db9591c7eebe8e0172b7"
+  },
+  {
+   "tool": "BrowserEval",
+   "input": 5,
+   "length": 1970,
+   "sha": "b21a2edfc34da566189700a7145ea5cc88a0ae8b7965d72a44eb990023a6a86f"
+  },
+  {
+   "tool": "BrowserEval",
+   "input": 6,
+   "length": 11911,
+   "sha": "3166b66012536b82e5377eb79acd786e3fc1262f3025e3a4222c5ea1a364a1b7"
+  },
+  {
+   "tool": "BrowserEval",
+   "input": 7,
+   "length": 1868,
+   "sha": "2d9ed5c5c5a035db229a1bef217e8cd8512fbfdb9c3dba7cef83d6a2d4c673fd"
+  },
+  {
+   "tool": "BrowserEval",
+   "input": 8,
+   "length": 11711,
+   "sha": "3f38a9fa546f3e41f4d6ec3b27dc3a923b58512e4e496354192ffabd95ba75a9"
+  },
+  {
+   "tool": "ChromeRelayEval",
+   "input": 0,
+   "length": 91,
+   "sha": "e763d011bc20680f429421b88023c58d932f88d0c07e0d207d3291a289735af0"
+  },
+  {
+   "tool": "ChromeRelayEval",
+   "input": 1,
+   "length": 1914,
+   "sha": "0c9e30303e39abc098a8ac9e3c189309310f0fcfbbf44f96074db0afb89fb67b"
+  },
+  {
+   "tool": "ChromeRelayEval",
+   "input": 2,
+   "length": 1571,
+   "sha": "b83e01013b7bd6ed883ae2daaa11bf5cee1fd7163d3edc67521a9763c6d293b6"
+  },
+  {
+   "tool": "ChromeRelayEval",
+   "input": 3,
+   "length": 1686,
+   "sha": "8970027f0ea0057508961b8c3c35b877f0b5179c115ef4af302b2848b95209f5"
+  },
+  {
+   "tool": "ChromeRelayEval",
+   "input": 4,
+   "length": 1617,
+   "sha": "beb6dcd877ffbb6cae36832a5b57543812147f5fbbc1db9591c7eebe8e0172b7"
+  },
+  {
+   "tool": "ChromeRelayEval",
+   "input": 5,
+   "length": 1970,
+   "sha": "b21a2edfc34da566189700a7145ea5cc88a0ae8b7965d72a44eb990023a6a86f"
+  },
+  {
+   "tool": "ChromeRelayEval",
+   "input": 6,
+   "length": 11911,
+   "sha": "3166b66012536b82e5377eb79acd786e3fc1262f3025e3a4222c5ea1a364a1b7"
+  },
+  {
+   "tool": "ChromeRelayEval",
+   "input": 7,
+   "length": 1868,
+   "sha": "2d9ed5c5c5a035db229a1bef217e8cd8512fbfdb9c3dba7cef83d6a2d4c673fd"
+  },
+  {
+   "tool": "ChromeRelayEval",
+   "input": 8,
+   "length": 11711,
+   "sha": "3f38a9fa546f3e41f4d6ec3b27dc3a923b58512e4e496354192ffabd95ba75a9"
+  },
+  {
+   "tool": "Read",
+   "input": 0,
+   "length": 91,
+   "sha": "e763d011bc20680f429421b88023c58d932f88d0c07e0d207d3291a289735af0"
+  },
+  {
+   "tool": "Read",
+   "input": 1,
+   "length": 1914,
+   "sha": "0c9e30303e39abc098a8ac9e3c189309310f0fcfbbf44f96074db0afb89fb67b"
+  },
+  {
+   "tool": "Read",
+   "input": 2,
+   "length": 1571,
+   "sha": "b83e01013b7bd6ed883ae2daaa11bf5cee1fd7163d3edc67521a9763c6d293b6"
+  },
+  {
+   "tool": "Read",
+   "input": 3,
+   "length": 1686,
+   "sha": "8970027f0ea0057508961b8c3c35b877f0b5179c115ef4af302b2848b95209f5"
+  },
+  {
+   "tool": "Read",
+   "input": 4,
+   "length": 1617,
+   "sha": "beb6dcd877ffbb6cae36832a5b57543812147f5fbbc1db9591c7eebe8e0172b7"
+  },
+  {
+   "tool": "Read",
+   "input": 5,
+   "length": 1970,
+   "sha": "b21a2edfc34da566189700a7145ea5cc88a0ae8b7965d72a44eb990023a6a86f"
+  },
+  {
+   "tool": "Read",
+   "input": 6,
+   "length": 11911,
+   "sha": "3166b66012536b82e5377eb79acd786e3fc1262f3025e3a4222c5ea1a364a1b7"
+  },
+  {
+   "tool": "Read",
+   "input": 7,
+   "length": 1867,
+   "sha": "11d2e15dc89104769e1c551791d0352fb24577c41f54f5090b30eee863d83e5c"
+  },
+  {
+   "tool": "Read",
+   "input": 8,
+   "length": 11711,
+   "sha": "3f38a9fa546f3e41f4d6ec3b27dc3a923b58512e4e496354192ffabd95ba75a9"
+  },
+  {
+   "tool": "plugin_lookup",
+   "input": 0,
+   "length": 91,
+   "sha": "e763d011bc20680f429421b88023c58d932f88d0c07e0d207d3291a289735af0"
+  },
+  {
+   "tool": "plugin_lookup",
+   "input": 1,
+   "length": 1914,
+   "sha": "0c9e30303e39abc098a8ac9e3c189309310f0fcfbbf44f96074db0afb89fb67b"
+  },
+  {
+   "tool": "plugin_lookup",
+   "input": 2,
+   "length": 1571,
+   "sha": "b83e01013b7bd6ed883ae2daaa11bf5cee1fd7163d3edc67521a9763c6d293b6"
+  },
+  {
+   "tool": "plugin_lookup",
+   "input": 3,
+   "length": 1686,
+   "sha": "8970027f0ea0057508961b8c3c35b877f0b5179c115ef4af302b2848b95209f5"
+  },
+  {
+   "tool": "plugin_lookup",
+   "input": 4,
+   "length": 1617,
+   "sha": "beb6dcd877ffbb6cae36832a5b57543812147f5fbbc1db9591c7eebe8e0172b7"
+  },
+  {
+   "tool": "plugin_lookup",
+   "input": 5,
+   "length": 1970,
+   "sha": "b21a2edfc34da566189700a7145ea5cc88a0ae8b7965d72a44eb990023a6a86f"
+  },
+  {
+   "tool": "plugin_lookup",
+   "input": 6,
+   "length": 11911,
+   "sha": "3166b66012536b82e5377eb79acd786e3fc1262f3025e3a4222c5ea1a364a1b7"
+  },
+  {
+   "tool": "plugin_lookup",
+   "input": 7,
+   "length": 1868,
+   "sha": "2d9ed5c5c5a035db229a1bef217e8cd8512fbfdb9c3dba7cef83d6a2d4c673fd"
+  },
+  {
+   "tool": "plugin_lookup",
+   "input": 8,
+   "length": 11711,
+   "sha": "3f38a9fa546f3e41f4d6ec3b27dc3a923b58512e4e496354192ffabd95ba75a9"
+  }
+ ]
+}

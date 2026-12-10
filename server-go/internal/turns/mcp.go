@@ -601,6 +601,7 @@ func derivedCleanProfile(maxSerialized int, strs, lines map[string]int) cleanPro
 // pageReadProfile (WebFetch) and webSearchProfile in toolResultCleaner.ts.
 var (
 	pageReadCleanProfile  = derivedCleanProfile(25000, map[string]int{"markdown": 20000, "summary": 240}, map[string]int{"markdown": 1500})
+	domCleanProfile       = derivedCleanProfile(25000, map[string]int{"elements": 20000}, map[string]int{"elements": 1500}) // G254: domProfile
 	webSearchCleanProfile = derivedCleanProfile(3400, map[string]int{"snippet": 220, "summary": 220, "markdown": 500}, map[string]int{"markdown": 60})
 	// runScriptProfile.
 	runScriptCleanProfile = derivedCleanProfile(24000, map[string]int{"stdout": 16000, "stderr": 2000}, map[string]int{"stdout": 400, "stderr": 120})
@@ -677,18 +678,21 @@ func (c *resultCleaner) clean(result any, mode string) any {
 		profile = globCleanProfile
 	} else if c.tool == "Bash" || c.tool == "BashOutput" {
 		profile = bashCleanProfile
-	} else if c.tool == "WebFetch" {
+	} else if c.tool == "WebFetch" || c.tool == "BrowserRead" || c.tool == "ChromeRelayRead" {
 		profile = pageReadCleanProfile
+	} else if c.tool == "BrowserReadDom" || c.tool == "ChromeRelayReadDom" { // G254
+		profile = domCleanProfile
 	} else if c.tool == "WebSearch" {
 		profile = webSearchCleanProfile
 	} else if c.tool == "run_script" {
 		profile = runScriptCleanProfile
-	} else if turnprep.CompactTool(c.tool) || c.tool == "Read" {
-		// Read's compaction marker carries a hint Go doesn't write.
-		// Not an MCP tool's profile; Node owns those.
+	} else if os.Getenv("ALMA_NODE_CLEAN_DEFAULT_PROFILE") == "1" {
+		// G254's kill switch: any other compact tool (BrowserEval,
+		// ChromeRelayEval, a tool an override made compact) is Node's.
 		c.fallback = true
 		return result
 	}
+	// G254: any other compact tool gets getProfileForTool's defaultProfile.
 	scale := 1.0
 	cleaned := c.cleanValue(result, &profile, scale, "")
 	for serializedLen(cleaned) > profile.maxSerialized && scale > 0.35 {
@@ -858,9 +862,10 @@ func (c *resultCleaner) compactionMarker(leaf string, removed int, spill *spillR
 	if spill != nil {
 		return "\n...[alma compacted " + strconv.Itoa(removed) + " chars — INCOMPLETE MODEL-VISIBLE OUTPUT; source EOF/page counts are NOT read coverage. Full output (" + strconv.FormatInt(spill.lines, 10) + " lines, " + strconv.FormatInt(spill.bytes, 10) + " bytes) saved to " + spill.path + ". For full coverage, Read this existing archive with offset/limit through every page; grep/sed only establishes excerpt coverage. Do not re-fetch]...\n"
 	}
-	// The Read hint never applies to the tools Go cleans.
 	hint := ""
-	if (c.tool == "Bash" || c.tool == "BashOutput") && (leaf == "stdout" || leaf == "stderr") {
+	if c.tool == "Read" && leaf == "content" { // G254: Read made compact by an override
+		hint = "; use offset/limit for the next slice"
+	} else if (c.tool == "Bash" || c.tool == "BashOutput") && (leaf == "stdout" || leaf == "stderr") {
 		hint = "; rerun narrower commands or use BashOutput filter"
 	} else if c.tool == "WebSearch" && leaf == "markdown" {
 		hint = "; reduce max_results or disable include_markdown"

@@ -26030,3 +26030,17 @@ was idle, so with Node up the read went to Node and counted as use of it
 (the parker's clock restarted). Now Go answers it always (Windows has no
 Node paths in Go and still asks Node). Kill switch
 `ALMA_NODE_CU_HELPER_PATH=1`. Test: TestG253CUHelperPath.
+
+## G254 — the browser reads' and evals' results are cleaned in Go
+
+A compact tool without a Go profile (BrowserRead, ChromeRelayRead,
+BrowserReadDom, ChromeRelayReadDom, BrowserEval, ChromeRelayEval, a Read
+or plugin tool an override made compact) fell back to Node's
+/turn/tool-result, which woke Node mid-turn. Go now has getProfileForTool's
+whole table: the page reads take pageReadProfile, the DOM reads a new
+domCleanProfile (domProfile), every other compact tool defaultProfile, and
+a compact Read's marker carries the offset/limit hint.
+testdata/clean_profiles_fixture.json (made by its .gen.ts from
+cleanToolResult) pins all eight tools on nine inputs byte for byte.
+Kill switch ALMA_NODE_CLEAN_DEFAULT_PROFILE=1: the default-profile tools are
+Node's again.
