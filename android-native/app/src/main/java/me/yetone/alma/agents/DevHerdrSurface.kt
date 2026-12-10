@@ -48,6 +48,17 @@ fun DevHerdrSurface(app: AppModel) {
         val scope = CoroutineScope(Dispatchers.Main)
         val here = AgentsModel(DevHerdrFixture.Offline("Mac mini"), scope)
         here.devShow(DevHerdrFixture.here())
+        // Each chat's work against origin/main: uncommitted, 3 commits
+        // ahead, merged, 1 ahead. ALMA_DEV_HERDR_LANDED=none: no marks.
+        if (DevFlags.env("ALMA_DEV_HERDR_LANDED") != "none") {
+            val states = listOf(
+                HerdrLanded(HerdrLanded.State.Dirty, "fleet", "origin/main", ahead = 1, changes = 2),
+                HerdrLanded(HerdrLanded.State.Ahead, "fleet-android", "origin/main", ahead = 3),
+                HerdrLanded(HerdrLanded.State.Landed, "main", "origin/main"),
+                HerdrLanded(HerdrLanded.State.Ahead, "settings", "origin/main", ahead = 1),
+            )
+            here.devLanded(here.snapshot.panes.zip(states).associate { (p, l) -> p.id to l })
+        }
         app.devUseAgents(here, asBackend = DevFlags.env("ALMA_DEV_HERDR_RAIL") == "1")
         for ((i, raw) in (DevFlags.env("ALMA_DEV_HERDR_PEERS") ?: "").split(',').filter { it.isNotBlank() }.withIndex()) {
             val offline = raw.endsWith("!")

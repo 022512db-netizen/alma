@@ -230,6 +230,12 @@ class AgentFleet(val members: List<Member>) {
         return pr to pane.scoped(m.scope)
     }
 
+    /** Whether a tab's work is in origin's default branch, from the computer it is on. */
+    fun landed(tab: HerdrTab): HerdrLanded? {
+        val m = member(tab.id) ?: return null
+        return m.model.landed(tab.local)
+    }
+
     /** The computer a PR's pane is on, to merge it or fix its CI there. */
     fun prModel(pane: HerdrPane): AgentsModel? = member(pane.id)?.model
 

@@ -1018,6 +1018,7 @@ fun AgentsHomeView(workspaceID: String? = null) {
                 read = agents?.isReadDone(tab) == true,
                 note = note(tab),
                 pr = pr?.pr,
+                landed = agents?.landed(tab),
                 goalLoop = goal?.first,
                 goalLoopSkew = goal?.second ?: 0L,
                 open = { nav?.push(route) },
@@ -1374,6 +1375,8 @@ internal fun TabListRow(
     /** The chat's goal and loop (AgentGoal.kt), and its computer's clock less the phone's. */
     goalLoop: HerdrGoalLoop? = null,
     goalLoopSkew: Long = 0L,
+    /** Whether its work is in origin's default branch. */
+    landed: HerdrLanded? = null,
 ) {
     var menu by remember { mutableStateOf(false) }
     val anchor = rememberContextMenuAnchor()
@@ -1393,7 +1396,7 @@ internal fun TabListRow(
                     // iOS: a 68pt row, the separator 18.7pt above the next title's ink.
                     separator = false, contentPadding = PaddingValues(start = HomeMargin, end = HomeMargin, top = 14.7.dp, bottom = 15.3.dp),
                 ) {
-                    TabRow(snapshot, tab, muted, read, note, pr, time, snippet, query, computer, offline, goalLoop, goalLoopSkew)
+                    TabRow(snapshot, tab, muted, read, note, pr, time, snippet, query, computer, offline, goalLoop, goalLoopSkew, landed)
                     Spacer(Modifier.width(8.dp))
                     Disclosure()
                 }
@@ -1403,6 +1406,8 @@ internal fun TabListRow(
         IosContextMenu(
             menu, { menu = false },
             listOfNotNull(
+                // What the row's branch or merge mark means, in words.
+                landed?.let { MenuItem.Header(landedSummary(it)) },
                 pin,
                 MenuItem("Rename", "pencil", action = rename),
                 mute,
@@ -1415,7 +1420,7 @@ internal fun TabListRow(
             anchor, previewBackground = Theme.Surface.background,
         ) {
             Row(Modifier.fillMaxSize().padding(horizontal = HomeMargin), verticalAlignment = Alignment.CenterVertically) {
-                TabRow(snapshot, tab, muted, read, note, pr, time, snippet, query, computer, offline, goalLoop, goalLoopSkew)
+                TabRow(snapshot, tab, muted, read, note, pr, time, snippet, query, computer, offline, goalLoop, goalLoopSkew, landed)
                 Spacer(Modifier.width(8.dp))
                 Disclosure()
             }
@@ -1488,6 +1493,8 @@ internal fun RowScope.TabRow(
     offline: Boolean = false,
     goalLoop: HerdrGoalLoop? = null,
     goalLoopSkew: Long = 0L,
+    /** An orange branch until its work is in origin's default branch, a quiet merge once it is. */
+    landed: HerdrLanded? = null,
 ) {
     val panes = snapshot.panes(tab)
     val lead = panes.firstOrNull { it.agent != null } ?: panes.firstOrNull()
@@ -1525,6 +1532,12 @@ internal fun RowScope.TabRow(
                         var last by remember { mutableStateOf(marked) }
                         if (marked != null) last = marked
                         last?.let { GoalLoopRowMark(it, goalLoopSkew) }
+                    }
+                    val mark = landed?.takeIf { it.shown(withPR = pr != null) }
+                    AnimatedVisibility(mark != null, enter = fadeIn(Motion.snappy()), exit = fadeOut(Motion.snappy())) {
+                        var last by remember { mutableStateOf(mark) }
+                        if (mark != null) last = mark
+                        last?.let { LandedMark(it) }
                     }
                     AnimatedVisibility(pr != null, enter = fadeIn(Motion.snappy()), exit = fadeOut(Motion.snappy())) {
                         var last by remember { mutableStateOf(pr) }

@@ -364,6 +364,22 @@ enum DevHerdrFixture {
         ["id": "haiku", "label": "Haiku", "efforts": []],
     ]
 
+    /// GET /api/herdr/landed: p1 has uncommitted changes beside its PR, p5's
+    /// branch is 3 commits ahead of origin/main, p8's work is all in.
+    /// ALMA_DEV_HERDR_LANDED=none turns the route off.
+    static let landed: JSONValue = {
+        func l(_ state: String, _ branch: String, ahead: Int = 0, changes: Int = 0) -> JSONValue {
+            ["state": .string(state), "branch": .string(branch), "base": "origin/main", "ahead": .number(Double(ahead)), "changes": .number(Double(changes))]
+        }
+        return [
+            "p1": l("dirty", "fix-ios-archive", ahead: 1, changes: 2),
+            "p3": l("landed", "settings-redesign"),
+            "p5": l("ahead", "search-index", ahead: 3),
+            "p2": l("ahead", "relay-1.4", ahead: 1),
+            "p8": l("landed", "main"),
+        ]
+    }()
+
     static let prs: JSONValue = {
         func pr(_ n: Int, _ title: String, _ branch: String, state: String = "OPEN", checks: JSONValue, draft: Bool = false) -> JSONValue {
             ["number": .number(Double(n)), "url": .string("https://github.com/me/alma/pull/\(n)"), "title": .string(title), "state": .string(state),
@@ -1244,6 +1260,9 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
             var recaps = DevHerdrFixture.recaps
             if method != "POST" { recaps.removeLast() }
             json = ["session_id": .string("s-" + pane), "recaps": .array(recaps), "made": .bool(method == "POST")]
+        } else if path.hasPrefix("/api/herdr/landed") {
+            if ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_LANDED"] == "none" { return HTTPResponse(status: 404, headers: [:], body: Data()) }
+            json = ["landed": DevHerdrFixture.landed]
         } else if path.hasPrefix("/api/herdr/prs") {
             json = ["prs": DevHerdrFixture.prs]
         } else if path.hasPrefix("/api/herdr/pr/merge") {

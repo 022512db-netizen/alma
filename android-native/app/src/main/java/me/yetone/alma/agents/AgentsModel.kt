@@ -240,6 +240,8 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
 
     /** Design mockups and tests: [snap] as if the computer had sent it; not
      *  [live], the computer isn't answering and this is last time's. */
+    internal fun devLanded(m: Map<String, HerdrLanded>) { landed = m }
+
     internal fun devShow(snap: HerdrSnapshot, live: Boolean = true) {
         snapshot = snap
         available = true
@@ -379,6 +381,7 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
         if (loop != null) return
         loop = scope.launch { run() }
         prLoop = scope.launch { pollPRs() }
+        landedLoop = scope.launch { pollLanded() }
         iconLoop = scope.launch { pollIcons() }
         swarmLoop = scope.launch { pollSwarms() }
         goalLoop = scope.launch { pollGoalLoops() }
@@ -391,6 +394,8 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
         dropTimer = null
         prLoop?.cancel()
         prLoop = null
+        landedLoop?.cancel()
+        landedLoop = null
         iconLoop?.cancel()
         iconLoop = null
         swarmLoop?.cancel()
@@ -941,7 +946,61 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
     }
 
     /** Ask again now: after a resume, a pull to refresh, a merge. */
-    fun refreshPRs() { prAsk += 1 }
+    fun refreshPRs() {
+        prAsk += 1
+        landedAsk += 1
+    }
+
+    /** Whether each pane's folder has landed in origin's default branch, by
+     *  pane id. Empty from an older Alma, or outside a repository with a remote. */
+    var landed by mutableStateOf<Map<String, HerdrLanded>>(emptyMap()); private set
+    private var landedLoop: Job? = null
+    private var landedSeq = 0
+    private var landedAsk = 0
+    private var landedSupported = true
+
+    /** Whether a tab's work is in origin's default branch: its agent's pane's
+     *  folder, else any of its panes'. */
+    fun landed(tab: HerdrTab): HerdrLanded? {
+        val panes = snapshot.panes(tab)
+        val ordered = panes.filter { it.agent != null } + panes.filter { it.agent == null }
+        for (p in ordered) landed[p.id]?.let { return it }
+        return null
+    }
+
+    /** Every 20 seconds while connected (git only, no network, cached a while
+     *  by the computer), sooner when asked or when a pane opens in a folder
+     *  not yet asked about. */
+    private suspend fun pollLanded() {
+        var folders: Set<String> = emptySet()
+        var asked = landedAsk
+        while (coroutineContext.isActive && landedSupported) {
+            if (available == true && connected && herdrOnline) {
+                folders = snapshot.panes.mapNotNull { it.cwd }.toSet()
+                asked = landedAsk
+                loadLanded()
+            }
+            for (i in 0 until 10) {
+                delay(2_000)
+                if (landedAsk != asked) break
+                if (connected && !folders.containsAll(snapshot.panes.mapNotNull { it.cwd })) break
+            }
+        }
+    }
+
+    private suspend fun loadLanded() {
+        val seq = ++landedSeq
+        val r = try { backend.get("/api/herdr/landed") } catch (e: CancellationException) { throw e } catch (_: Throwable) { null } ?: return
+        if (seq != landedSeq) return
+        val map = r.json?.get("landed")?.obj
+        if (!r.isOK || map == null) {
+            // An older Alma answers with its web app, or 404.
+            if (r.status == 404 || (r.isOK && r.json?.get("landed") == null)) landedSupported = false
+            return
+        }
+        val next = map.mapNotNull { (k, v) -> HerdrLanded.from(v)?.let { k to it } }.toMap()
+        if (next != landed) landed = next
+    }
 
     /** Once a minute while connected, sooner when asked or when a pane opens
      *  in a folder not yet asked about. */

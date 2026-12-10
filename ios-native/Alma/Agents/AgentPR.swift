@@ -36,7 +36,7 @@ struct PRBadge: View {
         }
     }
 
-    private static let merged = Color(uiColor: UIColor { traits in
+    static let merged = Color(uiColor: UIColor { traits in
         traits.userInterfaceStyle == .dark
             ? UIColor(red: 0.62, green: 0.58, blue: 0.76, alpha: 1)
             : UIColor(red: 0.47, green: 0.42, blue: 0.64, alpha: 1)
@@ -53,6 +53,32 @@ struct PRBadge: View {
             case .pending: return String(localized: "Pull request \(pr.number), checks running")
             case .success, nil: return String(localized: "Pull request \(pr.number)")
             }
+        }
+    }
+}
+
+/// Whether a chat's work is in origin's default branch, beside its title:
+/// an orange branch while its folder holds uncommitted changes or commits
+/// the default branch lacks, a faint merge once it is all in. So a chat
+/// whose changes were never merged, and so never released, doesn't slip by.
+struct LandedMark: View {
+    let landed: HerdrLanded
+
+    var body: some View {
+        let out = landed.state != .landed
+        Image(systemName: out ? "arrow.triangle.branch" : "arrow.triangle.merge")
+            .font(.caption2.weight(.semibold))
+            .foregroundStyle(out ? Color.orange : PRBadge.merged.opacity(0.6))
+            .accessibilityLabel(Text(Self.summary(landed)))
+    }
+
+    /// What it means, in words: the mark's label, and the row's menu.
+    static func summary(_ l: HerdrLanded) -> String {
+        let base = l.base.isEmpty ? "origin" : l.base
+        switch l.state {
+        case .dirty: return String(localized: "Uncommitted changes in \(l.changes) files, not in \(base) yet")
+        case .ahead: return String(localized: "Not merged into \(base): \(l.ahead) commits ahead")
+        case .landed: return String(localized: "Merged into \(base)")
         }
     }
 }

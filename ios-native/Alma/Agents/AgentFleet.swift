@@ -282,6 +282,11 @@ struct AgentFleet {
         return (PRTarget(pr: found.pr, pane: found.pane), m.model)
     }
 
+    /// Whether a tab's work is in origin's default branch, from the computer it is on.
+    func landed(for tab: HerdrTab) -> HerdrLanded? {
+        member(for: tab.id)?.model.landed(for: tab.local)
+    }
+
     /// The goal or loop on a tab's row, from the computer it is on.
     func rowOngoing(for tab: HerdrTab) -> HerdrOngoing? {
         member(for: tab.id)?.model.rowOngoing(for: tab.local)

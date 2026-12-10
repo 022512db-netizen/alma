@@ -562,6 +562,34 @@ struct HerdrPR: Hashable, Sendable {
     var canMerge: Bool { isOpen && !draft && mergeable != "CONFLICTING" && (checks == nil || checks == .success) }
 }
 
+/// Whether a pane's folder has landed in the remote's default branch, as
+/// the computer's git sees it (GET /api/herdr/landed): uncommitted changes,
+/// commits origin's default branch lacks, or neither. No fetch: as fresh as
+/// the folder's last fetch or push.
+struct HerdrLanded: Hashable, Sendable {
+    enum State: String, Sendable { case dirty, ahead, landed }
+
+    var state: State
+    var branch: String
+    /// The branch compared against, e.g. "origin/main".
+    var base: String
+    var ahead: Int
+    var changes: Int
+
+    init?(_ j: JSONValue) {
+        guard let st = j["state"]?.string.flatMap(State.init(rawValue:)) else { return nil }
+        state = st
+        branch = j["branch"]?.string ?? ""
+        base = j["base"]?.string ?? ""
+        ahead = j["ahead"]?.int ?? 0
+        changes = j["changes"]?.int ?? 0
+    }
+
+    /// Shown beside a PR's badge only for uncommitted changes: the badge
+    /// already tells an open branch from a merged one.
+    func shown(withPR: Bool) -> Bool { !withPR || state == .dirty }
+}
+
 // MARK: - Chat
 
 /// An image the transcript refers to, as a path the backend serves.

@@ -77,6 +77,34 @@ private fun prLabel(pr: HerdrPR): String = when (pr.state) {
     }
 }
 
+/** Whether a chat's work is in origin's default branch, beside its title,
+ *  as on iOS (LandedMark): an orange branch while its folder holds
+ *  uncommitted changes or commits the default branch lacks, a faint merge
+ *  once it is all in. */
+@Composable
+fun LandedMark(landed: HerdrLanded) {
+    val out = landed.state != HerdrLanded.State.Landed
+    val merged = if (LocalDark.current) Color(0.62f, 0.58f, 0.76f) else Color(0.47f, 0.42f, 0.64f)
+    me.yetone.alma.design.Sym(
+        if (out) "arrow.triangle.branch" else "arrow.triangle.merge",
+        IosFont.caption2.copy(fontWeight = FontWeight.SemiBold),
+        if (out) Sys.orange else merged.copy(alpha = 0.6f),
+        contentDescription = landedSummary(landed),
+    )
+}
+
+/** What the mark means, in words: its label, and the row's menu. */
+fun landedSummary(l: HerdrLanded): String {
+    val base = l.base.ifEmpty { "origin" }
+    return L10n.tr(
+        when (l.state) {
+            HerdrLanded.State.Dirty -> "Uncommitted changes in ${l.changes} files, not in $base yet"
+            HerdrLanded.State.Ahead -> "Not merged into $base: ${l.ahead} commits ahead"
+            HerdrLanded.State.Landed -> "Merged into $base"
+        },
+    )
+}
+
 /** A PR and the pane whose folder is on it: what the actions act on. */
 data class PRTarget(
     val pr: HerdrPR,

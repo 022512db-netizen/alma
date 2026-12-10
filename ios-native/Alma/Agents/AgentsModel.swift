@@ -123,6 +123,9 @@ final class AgentsModel {
     /// The pull request each pane's folder is on, by pane id. Empty from an
     /// older Alma, or a computer without `gh`.
     private(set) var prs: [String: HerdrPR] = [:]
+    /// Whether each pane's folder has landed in origin's default branch, by
+    /// pane id. Empty from an older Alma, or outside a repository with a remote.
+    private(set) var landed: [String: HerdrLanded] = [:]
     /// Each workspace's own logo, found by the computer's Alma in the folder
     /// its panes are in (an app icon, a logo, a favicon), by workspace id:
     /// the cards show it in place of the letter. Empty from an older Alma.
@@ -293,6 +296,7 @@ final class AgentsModel {
         guard loop == nil else { return }
         loop = Task { [weak self] in await self?.run() }
         prLoop = Task { [weak self] in await self?.pollPRs() }
+        landedLoop = Task { [weak self] in await self?.pollLanded() }
         iconLoop = Task { [weak self] in await self?.pollIcons() }
         swarmLoop = Task { [weak self] in await self?.pollSwarms() }
         ongoingLoop = Task { [weak self] in await self?.pollOngoing() }
@@ -307,6 +311,8 @@ final class AgentsModel {
         dropTimer = nil
         prLoop?.cancel()
         prLoop = nil
+        landedLoop?.cancel()
+        landedLoop = nil
         iconLoop?.cancel()
         iconLoop = nil
         swarmLoop?.cancel()
@@ -1066,7 +1072,10 @@ final class AgentsModel {
     }
 
     /// Ask again now: after a resume, a pull to refresh, a merge.
-    func refreshPRs() { prAsk += 1 }
+    func refreshPRs() {
+        prAsk += 1
+        landedAsk += 1
+    }
 
     /// Once a minute while connected, sooner when asked or when a pane opens
     /// in a folder not yet asked about.
@@ -1100,6 +1109,57 @@ final class AgentsModel {
         }
         let next = map.compactMapValues(HerdrPR.init)
         if next != prs { prs = next }
+    }
+
+    // MARK: Landed in the default branch
+
+    @ObservationIgnored private var landedLoop: Task<Void, Never>?
+    @ObservationIgnored private var landedAsk = 0
+    @ObservationIgnored private var landedSupported = true
+    @ObservationIgnored private var landedSeq = 0
+
+    /// Whether a tab's work is in origin's default branch: its agent's
+    /// pane's folder, else any of its panes'.
+    func landed(for tab: HerdrTab) -> HerdrLanded? {
+        let panes = snapshot.panes(in: tab)
+        let ordered = panes.filter { $0.agent != nil } + panes.filter { $0.agent == nil }
+        for p in ordered { if let l = landed[p.id] { return l } }
+        return nil
+    }
+
+    /// Every 20 seconds while connected (git only, no network, cached a
+    /// while by the computer), sooner when asked or when a pane opens in a
+    /// folder not yet asked about.
+    private func pollLanded() async {
+        var folders: Set<String> = []
+        var asked = landedAsk
+        while !Task.isCancelled, landedSupported {
+            if available == true, connected, herdrOnline {
+                folders = Set(snapshot.panes.compactMap(\.cwd))
+                asked = landedAsk
+                await loadLanded()
+            }
+            for _ in 0..<10 {
+                try? await Task.sleep(for: .seconds(2))
+                if Task.isCancelled { return }
+                if landedAsk != asked { break }
+                if connected, !Set(snapshot.panes.compactMap(\.cwd)).isSubset(of: folders) { break }
+            }
+        }
+    }
+
+    private func loadLanded() async {
+        landedSeq += 1
+        let seq = landedSeq
+        guard let r = try? await backend.get("/api/herdr/landed") else { return }
+        guard seq == landedSeq else { return }
+        guard r.isOK, let map = r.json?["landed"]?.object else {
+            // An older Alma answers with its web app, or 404.
+            if r.status == 404 || (r.isOK && r.json?["landed"] == nil) { landedSupported = false }
+            return
+        }
+        let next = map.compactMapValues(HerdrLanded.init)
+        if next != landed { landed = next }
     }
 
     // MARK: Workspace logos

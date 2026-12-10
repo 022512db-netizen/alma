@@ -1264,7 +1264,7 @@ struct AgentsHomeView: View {
         let pr = found.map { PRTarget(pr: $0.target.pr, pane: $0.target.pane, agents: $0.agents) }
         let at = time ? snapshot.lastActive(of: tab).map { AgentTimeSection.rowTime($0, now: clock) } : nil
         return pick(route) {
-            TabRow(snapshot: snapshot, tab: tab, muted: agents?.tabMuted(tab) == true, read: agents?.isReadDone(tab) == true, note: note(tab, snapshot: snapshot), pr: pr?.pr, ongoing: agents?.rowOngoing(for: tab), time: at, snippet: snippet, query: snippet == nil ? nil : query,
+            TabRow(snapshot: snapshot, tab: tab, muted: agents?.tabMuted(tab) == true, read: agents?.isReadDone(tab) == true, note: note(tab, snapshot: snapshot), pr: pr?.pr, landed: agents?.landed(for: tab), ongoing: agents?.rowOngoing(for: tab), time: at, snippet: snippet, query: snippet == nil ? nil : query,
                    computer: agents?.computer(of: tab.id), offline: agents?.many == true && agents?.isOffline(tab.id) == true)
                 .padding(.horizontal, rowInset)
         }
@@ -1293,6 +1293,7 @@ struct AgentsHomeView: View {
                 }
             }
             .contextMenu {
+                if let landed = agents?.landed(for: tab) { Text(LandedMark.summary(landed)) }
                 pinButton(tab)
                 Button("Rename", systemImage: "pencil") { renaming = tab }
                 muteButton(tab)
@@ -2007,6 +2008,9 @@ private struct TabRow: View {
     var read = false
     var note: RowNote?
     var pr: HerdrPR?
+    /// Whether its work is in origin's default branch: an orange branch
+    /// until it is, a quiet merge once it is.
+    var landed: HerdrLanded?
     /// Its goal and loop: ◎ or an amber ⏸ beside the title, and the loop's
     /// next run where the time goes.
     var ongoing: HerdrOngoing?
@@ -2050,6 +2054,7 @@ private struct TabRow: View {
                             .foregroundStyle(Theme.Text.tertiary)
                             .accessibilityLabel(String(localized: "Unsent draft"))
                     }
+                    if let landed, landed.shown(withPR: pr != nil) { LandedMark(landed: landed).transition(.opacity) }
                     if let pr { PRBadge(pr: pr).transition(.opacity) }
                     if let loop = ongoing?.loop {
                         Spacer(minLength: 6)
@@ -2064,6 +2069,7 @@ private struct TabRow: View {
                     }
                 }
                 .animation(Motion.snappy, value: pr)
+                .animation(Motion.snappy, value: landed?.state)
                 .animation(Motion.snappy, value: ongoing)
                 .animation(Motion.snappy, value: lead?.sleeping)
                 HStack(spacing: 4) {

@@ -440,6 +440,37 @@ data class HerdrSnapshot(
     }
 }
 
+/** Whether a pane's folder has landed in the remote's default branch, as
+ *  the computer's git sees it (GET /api/herdr/landed): uncommitted changes,
+ *  commits origin's default branch lacks, or neither. As iOS's HerdrLanded. */
+data class HerdrLanded(
+    val state: State,
+    val branch: String = "",
+    /** The branch compared against, e.g. "origin/main". */
+    val base: String = "",
+    val ahead: Int = 0,
+    val changes: Int = 0,
+) {
+    enum class State(val raw: String) { Dirty("dirty"), Ahead("ahead"), Landed("landed") }
+
+    /** Shown beside a PR's badge only for uncommitted changes: the badge
+     *  already tells an open branch from a merged one. */
+    fun shown(withPR: Boolean): Boolean = !withPR || state == State.Dirty
+
+    companion object {
+        fun from(j: JsonValue): HerdrLanded? {
+            val st = j["state"]?.string?.let { s -> State.entries.firstOrNull { it.raw == s } } ?: return null
+            return HerdrLanded(
+                state = st,
+                branch = j["branch"]?.string ?: "",
+                base = j["base"]?.string ?: "",
+                ahead = j["ahead"]?.int ?: 0,
+                changes = j["changes"]?.int ?: 0,
+            )
+        }
+    }
+}
+
 /** A folder's pull request, as the Mac's `gh` reports it for the
  *  branch checked out there. */
 data class HerdrPR(
