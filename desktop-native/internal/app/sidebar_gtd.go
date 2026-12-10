@@ -196,13 +196,13 @@ func (a *App) sbGtdBuild() {
 	items = append(items, sbGtdItem{key: "status-section-header", kind: sbGKSection, title: i18n.T("sidebar.gtd.status", "Status")})
 	for _, st := range sbGtdStatuses {
 		list := byStatus[st.id]
-		if len(list) == 0 {
+		if len(list) == 0 && !s.gtdDragAll {
 			continue
 		}
 		sec := "status-" + st.id
 		open := a.sbGtdOpen(sec)
 		header(sbGtdItem{key: sec, kind: sbGKHeader, sec: sec, title: i18n.T(st.key, st.en), icon: st.icon, count: len(list), open: open})
-		if open {
+		if open && len(list) > 0 {
 			rows(list, sec)
 		}
 	}
@@ -286,6 +286,21 @@ func (a *App) sbGtdCard(c *ui.Context, p *theme.Palette, op float32) {
 			ui.Box(c).Grow(1)
 			a.sbResizeHandle(c, p)
 			return
+		}
+		// A conversation dragging shows the empty statuses to drop it on;
+		// they stay a frame past the release, when the drop is read.
+		d, on := ui.DraggedValue[cvSplitDrag](c)
+		switch on = on && d.ThreadID != ""; {
+		case on:
+			s.gtdLinger = 2
+		case s.gtdLinger > 0:
+			s.gtdLinger--
+			on = true
+			c.Invalidate()
+		}
+		if on != s.gtdDragAll {
+			s.gtdDragAll = on
+			s.gtdRev++
 		}
 		a.sbGtdBuild()
 		a.msgCollapse(c, "sb-gtd-sel-hdr", a.selectMode, func() {
@@ -544,7 +559,10 @@ func (a *App) sbGtdHeader(c *ui.Context, p *theme.Palette, it *sbGtdItem) {
 	b := ui.ButtonBase(c.Key(it.key)).Margin(0, sbGtdInset).Height(mgRowH).Shrink(0).PaddingStart(ps).PaddingEnd(8).
 		Radius(mgRowRadius).Gap(sbGtdSlotGap).AlignItems(ui.Center).Label(it.title)
 	hov := b.Hovered()
-	if hov {
+	switch {
+	case a.sbGtdDropOn(b, it.sec):
+		b.Background(p.Primary.Alpha(0.14))
+	case hov:
 		b.Background(sbHoverFill(p))
 	}
 	b.Transition(colorFade(hoverDuration))
@@ -608,6 +626,9 @@ func (a *App) sbGtdRow(c *ui.Context, p *theme.Palette, it *sbGtdItem, t *api.Th
 			a.w8ThreadDrag(row, id, title) // w8_dnd.go: threadDragProps
 		}
 		hovered := row.Hovered()
+		if !sel && a.sbGtdDropOn(row, it.sec) {
+			row.Shadow(0, 0, 0, 1.5, p.Primary.Alpha(0.5))
+		}
 		if a.sb.mo.hl == id {
 			row.Shadow(0, 0, 0, 2, p.Primary.Alpha(0.5)) // ring-2 ring-primary/50
 		}
@@ -715,6 +736,44 @@ func (a *App) sbGtdRow(c *ui.Context, p *theme.Palette, it *sbGtdItem, t *api.Th
 			a.renaming, a.renameText = id, title
 		}
 	})
+}
+
+// sbGtdDropOn makes a status or label section's header, or a row in it,
+// take a conversation dragged from the list: on a status it moves there
+// (Inbox to To Do or Done), on a label it gets the label (Discord:
+// starryard). It reports one hovering that the drop would change.
+func (a *App) sbGtdDropOn(el ui.Element, sec string) bool {
+	status, isStatus := strings.CutPrefix(sec, "status-")
+	label, isLabel := strings.CutPrefix(sec, "label-")
+	if !isStatus && !isLabel {
+		return false
+	}
+	changes := func(d cvSplitDrag) bool {
+		t := a.threadByID(d.ThreadID)
+		if t == nil {
+			return false
+		}
+		m := sbThreadMeta(t)
+		if isStatus {
+			return m.GtdStatus != status
+		}
+		for _, l := range m.LabelIDs {
+			if l == label {
+				return false
+			}
+		}
+		return true
+	}
+	if d, ok := ui.Drop[cvSplitDrag](el); ok && changes(d) {
+		if isStatus {
+			a.sbPatchMeta(d.ThreadID, map[string]any{"gtdStatus": status})
+		} else {
+			a.sbToggleLabel([]string{d.ThreadID}, label)
+		}
+		return false
+	}
+	d, over := ui.DragOver[cvSplitDrag](el)
+	return over && changes(d)
 }
 
 // sbSetStatus moves threads to a status; from the batch menu it also

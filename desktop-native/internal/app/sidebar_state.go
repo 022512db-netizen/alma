@@ -73,6 +73,8 @@ type sbState struct {
 	gtdItems    []sbGtdItem
 	gtdList     ui.ListState
 	gtdRev      int
+	gtdDragAll  bool                 // a conversation drags: every status shows, empty ones too, to drop it on
+	gtdLinger   int                  // frames the empty statuses stay past a drag
 	gtdLabels   []api.UISThreadLabel // the labels the items were built from
 	gtdFlat     []int                // the shown rows' threads, for Shift ranges
 	gtdMenu     *sbGtdMenuState

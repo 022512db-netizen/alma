@@ -115,6 +115,7 @@ var btnGuardAllow = map[string]bool{
 	"settings_themeconfig_editor.go:tcSelect":         true,
 	"settings_themeconfig_editor.go:tcSimpleMode":     true,
 	"settings_ui_font.go:uiSFontCombo":                true,
+	"sidebar_gtd.go:sbGtdHeader":                      true,
 	"sidebar_gtd.go:sbGtdSelectHeader":                true,
 	"sidebar_personal.go:sbPersonalCard":              true,
 	"sidebar_project.go:sbPinnedRow":                  true,
