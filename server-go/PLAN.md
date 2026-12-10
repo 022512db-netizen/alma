@@ -25983,3 +25983,16 @@ clock whose markers hold no digits (am, a.m., 上午, 오전) and a 24-hour cloc
 split by ":" or ".", so Node's own samples (a Node-up turn) are read too.
 
 - Tests: `TestNodeTimeSamples`, `TestWindowsICULocale`, `TestLocalClock`.
+
+## G251 — a cold activity model is the turn's answer too
+
+Every half-hourly background run left Go with "stays in Node: turn_run
+modelMessages: mismatch; turn_run turnContexts: mismatch" (11 times on
+2026-12-10): Go's relevance ask (G212) met the e5 model unloaded for idle
+and got null, the recorder's embed pass loaded the model, and
+prepareTurnRequest, finding no handoff (G243 kept only a search), ran its
+own search, which found past activity Go's copy did not carry. Node's
+`relevant` op now keeps the cold model's null for the turn that follows
+too (`relevantForGo`, electron/services/relevantHandoff.ts).
+
+- Tests: `relevantHandoff.test.ts`.

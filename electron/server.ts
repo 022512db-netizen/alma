@@ -733,7 +733,7 @@ import { goAnalyzeSession } from './services/activityGoBridge';
 import { ActivityEmbedder } from './services/activityEmbedder';
 import { generateDailySummary, generateWeeklySummary, getCachedDailySummary, getCachedWeeklySummary } from './services/activitySummary';
 import { renderCapabilityHint, renderRichDigest, getRelevantActivityContext } from './services/activityContext';
-import { RelevantHandoff } from './services/relevantHandoff';
+import { RelevantHandoff, relevantForGo } from './services/relevantHandoff';
 import { probeFocusedWindow, type FrontAppContext, type TraversalResult } from './services/focusedWindowProbe';
 import { generateActivityReport } from './services/activityReport';
 import { pluginHooks } from './plugins/hooks';
@@ -20159,21 +20159,17 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             // G212: the turn's relevance search, as prepareTurnRequest runs it
             // (null: no store, no model loaded, nothing found, slow or failed).
             relevant: async userInput => {
-                if (!this.activityStore || !this.activityEmbedder || !this.activityEmbedder.isModelLoaded()) return null;
+                if (!this.activityStore || !this.activityEmbedder) return null;
                 const store = this.activityStore;
                 const embedder = this.activityEmbedder;
-                // G243: the turn that follows takes this search (relevantHandoff).
-                return this.relevantHandoff.put(
-                    userInput,
-                    (async () => {
-                        try {
-                            return (await withTimeout(getRelevantActivityContext(store, embedder, userInput), 350)) || null;
-                        } catch (err) {
-                            console.error('[ActivityContext] relevance for Go failed:', err);
-                            return null;
-                        }
-                    })()
-                );
+                return relevantForGo(this.relevantHandoff, userInput, embedder.isModelLoaded(), async () => {
+                    try {
+                        return (await withTimeout(getRelevantActivityContext(store, embedder, userInput), 350)) || null;
+                    } catch (err) {
+                        console.error('[ActivityContext] relevance for Go failed:', err);
+                        return null;
+                    }
+                });
             },
         });
         this.app.post('/__alma_go/plugin-models', async (req, res) => {

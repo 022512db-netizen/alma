@@ -39,3 +39,18 @@ export class RelevantHandoff {
         for (const [k, v] of this.searches) if (v.at < cutoff) this.searches.delete(k);
     }
 }
+
+/**
+ * Go's ask (activity/control "relevant"): the search, kept for the turn that
+ * follows. A cold model answers null and keeps that too: the embed pass can
+ * load the model between Go's ask and prepareTurnRequest's check, whose own
+ * search would then find what Go's could not.
+ */
+export function relevantForGo(
+    handoff: RelevantHandoff,
+    userInput: string,
+    modelLoaded: boolean,
+    search: () => Promise<string | null>
+): Promise<string | null> {
+    return handoff.put(userInput, modelLoaded ? search() : Promise.resolve(null));
+}
