@@ -606,7 +606,11 @@ func (s *Session) unlockLocked(password string) {
 		return
 	}
 	win := s.winLock()
-	if (s.ownGrabs && win == nil) || (!s.ownGrabs && !s.helper) {
+	// A Linux lock screen can't be seen, but it takes keys: the password
+	// is typed into it as the phone's keyboard would, then Return, and the
+	// picture coming back says it took.
+	typeIn := s.ownGrabs && win == nil && s.linuxOwn() && s.own != nil
+	if (s.ownGrabs && win == nil && !typeIn) || (!s.ownGrabs && !s.helper) {
 		result(false, "error", "Unlocking is only available on macOS and Windows")
 		return
 	}
@@ -622,6 +626,8 @@ func (s *Session) unlockLocked(password string) {
 			var out string
 			out, err = win.Unlock(context.Background(), password)
 			outcome = out
+		} else if typeIn {
+			outcome = s.typeUnlock(password)
 		} else {
 			var r any
 			r, err = s.d.Helper.Call(context.Background(), "unlock", "unlock_screen", obj("password", password), unlockTimeout)
@@ -665,6 +671,47 @@ func (s *Session) unlockLocked(password string) {
 			s.checkLockLocked(false)
 		}
 	}()
+}
+
+// linuxUnlockWait is LINUX_UNLOCK_WAIT_MS: how long a password typed into
+// a Linux lock screen gets to bring the picture back.
+const linuxUnlockWait = 8 * time.Second
+
+// typeUnlock types the password into a Linux lock screen and waits for the
+// picture to come back (the pump clears lockedAtComputer).
+func (s *Session) typeUnlock(password string) string {
+	s.mu.Lock()
+	if s.lockedAtComputer == "" {
+		s.mu.Unlock()
+		return "not_locked"
+	}
+	in := func(kv ...any) *jsonx.Object {
+		a := obj(kv...)
+		if s.displayID != nil {
+			a.Set("display_id", *s.displayID)
+		}
+		return a
+	}
+	s.remoteNowLocked(in("kind", "text", "text", password))
+	s.remoteNowLocked(in("kind", "key", "key", "return"))
+	typed := s.drainedLocked()
+	s.mu.Unlock()
+	<-typed
+	until := s.now().Add(linuxUnlockWait)
+	for {
+		s.mu.Lock()
+		cleared, closed := s.lockedAtComputer == "", s.closed
+		s.mu.Unlock()
+		if cleared {
+			return "unlocked"
+		}
+		if closed || !s.now().Before(until) {
+			return "still_locked"
+		}
+		tick := make(chan struct{})
+		s.d.AfterFunc(250*time.Millisecond, func() { close(tick) })
+		<-tick
+	}
 }
 
 func (s *Session) lockLocked() {

@@ -203,6 +203,7 @@ func (s *Session) ownProbeLocked() {
 		if err == nil {
 			if s.lockedAtComputer != "" {
 				s.lockedAtComputer = ""
+				s.notePhoneUnlockLocked()
 				s.hub.noteDiag("unlocked at the computer", s.id)
 				s.sendStatusLocked(nil)
 			}

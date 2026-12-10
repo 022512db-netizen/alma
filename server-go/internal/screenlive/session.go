@@ -499,7 +499,10 @@ func (h *Hub) Open(conn Conn, opts Options) *Session {
 	defer s.mu.Unlock()
 	s.displayID = opts.DisplayID
 	s.display = s.displayInfo(s.displayID)
-	s.windowID = opts.WindowID
+	// One window is a Mac's and a Windows computer's; Linux shows the display.
+	if d.OwnGrabs != "linux" {
+		s.windowID = opts.WindowID
+	}
 	s.ownGrabs = d.OwnGrabs != ""
 	s.helper = !s.ownGrabs && d.HelperAvailable()
 	if !s.ownGrabs {
@@ -611,6 +614,20 @@ func (s *Session) everyLocked(dur time.Duration, f func()) *timer {
 
 func (s *Session) now() time.Time { return s.d.Now() }
 
+// linuxOwn: a Linux desktop's own screen (linuxscreen).
+func (s *Session) linuxOwn() bool { return s.d.OwnGrabs == "linux" }
+
+// notePhoneUnlockLocked: a Linux desktop unlocked just after the phone
+// typed into its lock screen (the password, typed blind) was unlocked by
+// the phone, so it is locked again when the phone leaves, as a Mac is.
+// Windows' lock screen takes no input from the phone without the Alma
+// Screen service: someone at the desk unlocked it, and it stays theirs.
+func (s *Session) notePhoneUnlockLocked() {
+	if s.linuxOwn() && s.now().Sub(s.lastInputAt) < 10*time.Second {
+		s.unlockedByPhone = true
+	}
+}
+
 func (s *Session) sendLocked(o *jsonx.Object) {
 	if s.closed {
 		return
@@ -702,6 +719,16 @@ func (s *Session) sendStatusLocked(extra func(o *jsonx.Object)) {
 	s.phoneStatusLocked(o)
 	if s.ownGrabs {
 		o.Set("unlockAtComputer", s.lockedAtComputer != "")
+	}
+	// Linux's lock screen can't be captured, but keys still reach it: the
+	// password typed blind unlocks it. typeUnlock: the phone may send
+	// {type:"unlock"} and the password is typed in for it, so it can
+	// remember it as for a Mac.
+	if s.linuxOwn() && s.lockedAtComputer != "" {
+		o.Set("typeToUnlock", true)
+		if s.own != nil {
+			o.Set("typeUnlock", true)
+		}
 	}
 	if s.lockedAtComputer != "" {
 		o.Set("error", s.lockedAtComputer)

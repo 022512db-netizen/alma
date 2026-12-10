@@ -168,6 +168,7 @@ func (s *Session) shotLandedLocked(frame *Frame, startedAt time.Time) {
 	if s.lockedAtComputer != "" {
 		s.lockedAtComputer = ""
 		s.lastSentData = ""
+		s.notePhoneUnlockLocked()
 		s.d.Logf("[screen-live] the computer was unlocked: the picture is back")
 		s.hub.noteDiag("unlocked at the computer", s.id)
 		s.sendStatusLocked(nil)

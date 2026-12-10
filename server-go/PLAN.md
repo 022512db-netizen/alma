@@ -25142,5 +25142,11 @@ Node's until later.
   Xwayland → WaylandBesideXwayland sets WAYLAND_DISPLAY (other keys only
   where unset) and tries once more. PortalOwn wraps a PortalScreen as an
   OwnScreen behind WithLockCheck (a repeated picture is the same frame).
+- G202k: the session on a Linux desktop (Deps.OwnGrabs "linux"): no
+  window sessions (the display), status typeToUnlock/typeUnlock while
+  locked at the computer, {type:"unlock"} types the password and Return
+  into the lock screen and waits up to 8s for the picture (typeUnlock),
+  and a desktop unlocked within 10s of the phone's input was unlocked by
+  the phone (notePhoneUnlock), so it is locked again when the phone leaves.
 Next: wire Linux into the server (Deps.OwnGrabs/OpenOwn on linux, the
-native host's shots through capturehost), typeToUnlock.
+native host's shots through capturehost, loginctl relock), workspaces.
