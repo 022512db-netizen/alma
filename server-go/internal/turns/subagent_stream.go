@@ -66,9 +66,12 @@ type subagentStream struct {
 	parts     []any // nil until added or the first delta
 	live      bool  // an accumulator exists (added, or a delta)
 	lastSeq   float64
+	pending   map[float64]*jsjson.Object
 	lastWrite time.Time
 	logged    bool
 }
+
+const maxSubagentPendingDeltas = 512
 
 func (r *Runner) newSubagentStream(c subagentStreamCtx, overflowDir string, overflow bool) *subagentStream {
 	return &subagentStream{r: r, ctx: c, spill: &resultCleaner{tool: "storage", dir: overflowDir, spill: overflow}}
@@ -284,7 +287,25 @@ func applyDelta(parts []any, d *jsjson.Object) []any {
 		}
 	case "part_add":
 		part, _ := d.Get("part")
-		parts = append(parts, cloneJS(part))
+		cloned := cloneJS(part)
+		if po, ok := cloned.(*jsjson.Object); ok {
+			if tc := po.GetString("toolCallId"); tc != "" {
+				dup := false
+				for _, existing := range parts {
+					if eo, ok := existing.(*jsjson.Object); ok && eo.GetString("toolCallId") == tc {
+						dup = true
+						break
+					}
+				}
+				if dup {
+					break
+				}
+			}
+		}
+		if idx, ok := partIndexOf(d); ok && idx >= 0 && idx < len(parts) {
+			break
+		}
+		parts = append(parts, cloned)
 	case "part_update":
 		i, ok := partIndexOf(d)
 		if !ok {
@@ -382,7 +403,7 @@ func (s *subagentStream) Added(message *jsjson.Object) {
 	if parts == nil {
 		parts = []any{}
 	}
-	s.parts, s.live, s.lastSeq, s.lastWrite = cloneJS(parts).([]any), true, 0, time.Time{}
+	s.parts, s.live, s.lastSeq, s.pending, s.lastWrite = cloneJS(parts).([]any), true, 0, nil, time.Time{}
 	s.r.subStreams.Store(s.ctx.SubagentMessageID, s)
 	// The insert stores the parts as they came (no storage truncation).
 	s.writeRow(jsjson.Obj("id", s.ctx.SubagentMessageID, "role", "assistant", "parts", parts), true, true)
@@ -419,13 +440,43 @@ func (s *subagentStream) Delta(deltas []any) {
 	}
 	seqOf := func(d *jsjson.Object) float64 { f, _ := mustGet(d, "seq").(float64); return f }
 	sort.SliceStable(sorted, func(i, j int) bool { return seqOf(sorted[i]) < seqOf(sorted[j]) })
+	isOutOfBand := func(d *jsjson.Object) bool {
+		typ := d.GetString("type")
+		if typ == "tool_output_streaming" {
+			return true
+		}
+		idx, ok := partIndexOf(d)
+		return typ == "part_update" && ok && idx == -1 && d.GetString("toolCallId") != ""
+	}
 	for _, d := range sorted {
+		if isOutOfBand(d) {
+			s.parts = applyDelta(s.parts, d)
+			continue
+		}
 		seq := seqOf(d)
-		if seq <= s.lastSeq || (s.lastSeq > 0 && seq > s.lastSeq+1) {
+		if seq <= s.lastSeq {
+			continue
+		}
+		if s.lastSeq > 0 && seq > s.lastSeq+1 {
+			if s.pending == nil {
+				s.pending = make(map[float64]*jsjson.Object)
+			}
+			if len(s.pending) < maxSubagentPendingDeltas {
+				s.pending[seq] = d
+			}
 			continue
 		}
 		s.parts = applyDelta(s.parts, d)
 		s.lastSeq = seq
+		for len(s.pending) > 0 {
+			next, ok := s.pending[s.lastSeq+1]
+			if !ok {
+				break
+			}
+			delete(s.pending, s.lastSeq+1)
+			s.parts = applyDelta(s.parts, next)
+			s.lastSeq = seqOf(next)
+		}
 	}
 	if now := time.Now(); now.Sub(s.lastWrite) >= time.Second {
 		s.lastWrite = now
@@ -447,6 +498,7 @@ func (s *subagentStream) Completed(final *jsjson.Object) {
 		s.writeRow(s.truncateMessage(final), false, true)
 	}
 	s.live = false
+	s.pending = nil
 	s.r.subStreams.CompareAndDelete(s.ctx.SubagentMessageID, s)
 }
 

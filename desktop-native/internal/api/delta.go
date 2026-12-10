@@ -8,15 +8,17 @@ import (
 
 // Delta is one streaming delta (electron/streaming-delta-types.ts).
 type Delta struct {
-	Type       string `json:"type"`
-	MessageID  string `json:"messageId"`
-	ThreadID   string `json:"threadId"`
-	Seq        int64  `json:"seq"`
-	PartIndex  int    `json:"partIndex"`
-	PartType   string `json:"partType,omitempty"`
-	Text       string `json:"text,omitempty"`
-	Part       *Part  `json:"part,omitempty"`
-	ToolCallID string `json:"toolCallId,omitempty"`
+	Type         string `json:"type"`
+	MessageID    string `json:"messageId"`
+	ThreadID     string `json:"threadId"`
+	StreamEpoch  string `json:"streamEpoch,omitempty"`
+	Seq          int64  `json:"seq"`
+	PartIndex    int    `json:"partIndex"`
+	HasPartIndex bool   `json:"-"`
+	PartType     string `json:"partType,omitempty"`
+	Text         string `json:"text,omitempty"`
+	Part         *Part  `json:"part,omitempty"`
+	ToolCallID   string `json:"toolCallId,omitempty"`
 
 	Updates  map[string]json.RawMessage `json:"updates,omitempty"`
 	InputKey string                     `json:"inputKey,omitempty"`
@@ -32,8 +34,65 @@ type Delta struct {
 	Metadata map[string]json.RawMessage `json:"metadata,omitempty"`
 }
 
+// UnmarshalJSON tracks whether "partIndex" was explicitly supplied on the wire
+// so part_add can treat an explicit in-range index idempotently while legacy
+// payloads omitting partIndex continue appending.
+func (d *Delta) UnmarshalJSON(data []byte) error {
+	type alias Delta
+	var raw struct {
+		alias
+		PartIndex *int `json:"partIndex"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	*d = Delta(raw.alias)
+	if raw.PartIndex != nil {
+		d.PartIndex = *raw.PartIndex
+		d.HasPartIndex = true
+	}
+	return nil
+}
+
 // MaxStreamTail bounds streamingOutput stdout/stderr (characters).
 const MaxStreamTail = 100_000
+
+// MaxPendingDeltas bounds out-of-order / early deltas buffered per message.
+const MaxPendingDeltas = 512
+
+// MessageStreamWatermark extracts the authoritative server-side (streamEpoch,
+// streamSeq) attached to a live-overlaid snapshot. hasSeq reports whether the
+// snapshot explicitly carried a numeric streamSeq (including 0 for an empty
+// initial assistant message).
+func MessageStreamWatermark(m *Message) (epoch string, seq int64, hasSeq bool) {
+	if m == nil || len(m.Metadata.Extra) == 0 {
+		return "", 0, false
+	}
+	if raw, ok := m.Metadata.Extra["streamEpoch"]; ok {
+		_ = json.Unmarshal(raw, &epoch)
+	}
+	if raw, ok := m.Metadata.Extra["streamSeq"]; ok {
+		var n int64
+		if json.Unmarshal(raw, &n) == nil && n >= 0 {
+			seq = n
+			hasSeq = true
+		} else {
+			var f float64
+			if json.Unmarshal(raw, &f) == nil && f >= 0 {
+				seq = int64(f)
+				hasSeq = true
+			}
+		}
+	}
+	return epoch, seq, hasSeq
+}
+
+// isOutOfBandDelta reports deltas emitted asynchronously outside the message's
+// StreamingDeltaTracker sequence space (stdout/stderr chunks and Bash tool
+// side-channel part_update with partIndex == -1, numbered by bashDeltaSeq).
+func isOutOfBandDelta(d Delta) bool {
+	return d.Type == "tool_output_streaming" || (d.Type == "part_update" && d.PartIndex == -1 && d.ToolCallID != "")
+}
 
 func appendTail(s, add string) string {
 	s += add
@@ -45,18 +104,63 @@ func appendTail(s, add string) string {
 }
 
 // Accumulator rebuilds one streaming message from deltas, honouring the
-// server's seq ordering (src/lib/deltaAccumulator.ts).
+// server's (streamEpoch, seq) ordering (src/lib/deltaAccumulator.ts).
 type Accumulator struct {
 	Msg     Message
+	Epoch   string
 	LastSeq int64
+	seeded  bool
 	pending map[int64]Delta
 	// streaming output for tool parts that have not been added yet
 	pendingStream map[string]*StreamOutput
+	// monotonic read-only diagnostic counters for this accumulator
+	PartAddDeduped int64
+	StaleSnapshots int64
 }
 
-// NewAccumulator starts from a (cloned) message.
+// NewAccumulator starts from a (cloned) message, seeding its watermark when
+// the snapshot carries streamEpoch / streamSeq.
 func NewAccumulator(m Message) *Accumulator {
-	return &Accumulator{Msg: m.Clone(), pending: map[int64]Delta{}, pendingStream: map[string]*StreamOutput{}}
+	cloned := m.Clone()
+	epoch, seq, hasSeq := MessageStreamWatermark(&cloned)
+	return &Accumulator{
+		Msg:           cloned,
+		Epoch:         epoch,
+		LastSeq:       seq,
+		seeded:        hasSeq,
+		pending:       map[int64]Delta{},
+		pendingStream: map[string]*StreamOutput{},
+	}
+}
+
+// HasGap reports whether at least one out-of-order delta is stalled waiting
+// for an earlier sequence number.
+func (a *Accumulator) HasGap() bool { return len(a.pending) > 0 }
+
+// PendingCount returns how many deltas are buffered behind a missing seq.
+func (a *Accumulator) PendingCount() int { return len(a.pending) }
+
+// AdoptSnapshotEarly attaches deltas that arrived before a row was first
+// discovered via an authoritative HTTP fetch (when message_added was lost).
+// Watermarked snapshots filter and replay strictly by seq; legacy snapshots
+// step over buffered gaps while rescuing terminal tool states.
+func (a *Accumulator) AdoptSnapshotEarly(early []Delta) bool {
+	if len(early) == 0 {
+		return false
+	}
+	if a.seeded || a.LastSeq > 0 || a.Epoch != "" {
+		return a.Apply(early)
+	}
+	for _, d := range early {
+		if isOutOfBandDelta(d) {
+			a.apply(d)
+			continue
+		}
+		if d.Seq > 0 && len(a.pending) < MaxPendingDeltas {
+			a.pending[d.Seq] = d
+		}
+	}
+	return a.ReconcileSnapshot(a.Msg, true)
 }
 
 // Apply folds in a batch and reports whether the message changed.
@@ -65,32 +169,53 @@ func (a *Accumulator) Apply(batch []Delta) bool {
 	sort.SliceStable(ds, func(i, j int) bool { return ds[i].Seq < ds[j].Seq })
 	changed := false
 	for _, d := range ds {
-		if d.Type == "tool_output_streaming" {
+		if isOutOfBandDelta(d) {
+			if d.StreamEpoch != "" && a.Epoch != "" && d.StreamEpoch != a.Epoch {
+				continue
+			}
 			a.apply(d)
 			changed = true
 			continue
 		}
+		if d.StreamEpoch != "" {
+			if a.Epoch == "" {
+				a.Epoch = d.StreamEpoch
+			} else if d.StreamEpoch != a.Epoch {
+				continue
+			}
+		}
 		if d.Seq <= a.LastSeq {
 			continue
 		}
-		if a.LastSeq > 0 && d.Seq > a.LastSeq+1 {
-			a.pending[d.Seq] = d
+		if (a.LastSeq > 0 || a.seeded) && d.Seq > a.LastSeq+1 {
+			if _, exists := a.pending[d.Seq]; exists || len(a.pending) < MaxPendingDeltas {
+				a.pending[d.Seq] = d
+			}
 			continue
 		}
 		a.apply(d)
 		a.LastSeq = d.Seq
 		changed = true
-		for {
-			n, ok := a.pending[a.LastSeq+1]
-			if !ok {
-				break
-			}
-			delete(a.pending, n.Seq)
-			a.apply(n)
-			a.LastSeq = n.Seq
+		if a.drainPending() {
+			changed = true
 		}
 	}
 	return changed
+}
+
+func (a *Accumulator) drainPending() bool {
+	drained := false
+	for len(a.pending) > 0 {
+		n, ok := a.pending[a.LastSeq+1]
+		if !ok {
+			break
+		}
+		delete(a.pending, n.Seq)
+		a.apply(n)
+		a.LastSeq = n.Seq
+		drained = true
+	}
+	return drained
 }
 
 func (a *Accumulator) findTool(id string) int {
@@ -98,6 +223,16 @@ func (a *Accumulator) findTool(id string) int {
 		if a.Msg.Message.Parts[i].ToolCallID == id && id != "" {
 			return i
 		}
+	}
+	return -1
+}
+
+func (a *Accumulator) resolveIndex(d Delta) int {
+	if d.PartIndex >= 0 && d.PartIndex < len(a.Msg.Message.Parts) {
+		return d.PartIndex
+	}
+	if d.ToolCallID != "" {
+		return a.findTool(d.ToolCallID)
 	}
 	return -1
 }
@@ -117,7 +252,7 @@ func (a *Accumulator) apply(d Delta) {
 			p.State = "streaming"
 		}
 	case "text_done":
-		if p := a.part(d.PartIndex); p != nil {
+		if p := a.part(a.resolveIndex(d)); p != nil {
 			p.State = "done"
 		}
 	case "part_add":
@@ -125,6 +260,14 @@ func (a *Accumulator) apply(d Delta) {
 			return
 		}
 		np := *d.Part
+		if np.ToolCallID != "" && a.findTool(np.ToolCallID) >= 0 {
+			a.PartAddDeduped++
+			return
+		}
+		if d.HasPartIndex && d.PartIndex >= 0 && d.PartIndex < len(a.Msg.Message.Parts) {
+			a.PartAddDeduped++
+			return
+		}
 		if s, ok := a.pendingStream[np.ToolCallID]; ok && np.ToolCallID != "" {
 			c := *s
 			np.Stream = &c
@@ -152,7 +295,7 @@ func (a *Accumulator) apply(d Delta) {
 		in[d.InputKey] = cur + d.Text
 		p.Input, _ = json.Marshal(in)
 	case "tool_output_set":
-		p := a.part(d.PartIndex)
+		p := a.part(a.resolveIndex(d))
 		if p == nil || !p.IsToolPrefixed() {
 			return
 		}
@@ -240,97 +383,203 @@ func textLen(m *Message) int {
 	return n
 }
 
-// MergeSnapshot folds an authoritative message (message_updated or a
-// refetch) into the accumulator. A snapshot that is behind the deltas
-// (DB saves are throttled) only contributes what the stream lacks.
-func (a *Accumulator) MergeSnapshot(s Message) {
-	snap := s.Clone()
-	acc := &a.Msg
-	if a.LastSeq > 0 && textLen(acc) >= textLen(&snap) && len(acc.Message.Parts) >= len(snap.Message.Parts) {
-		if b, err := json.Marshal(snap.Metadata); err == nil {
-			up := map[string]json.RawMessage{}
-			if json.Unmarshal(b, &up) == nil {
-				_ = acc.Metadata.Merge(up)
-			}
+func mergeMetadataAndTools(acc, snap *Message) {
+	if b, err := json.Marshal(snap.Metadata); err == nil {
+		up := map[string]json.RawMessage{}
+		if json.Unmarshal(b, &up) == nil {
+			delete(up, "streamEpoch")
+			delete(up, "streamSeq")
+			_ = acc.Metadata.Merge(up)
 		}
-		for _, sp := range snap.Message.Parts {
-			if sp.ToolCallID == "" {
-				continue
-			}
-			for i := range acc.Message.Parts {
-				ap := &acc.Message.Parts[i]
-				if ap.ToolCallID != sp.ToolCallID {
-					continue
-				}
-				up := map[string]json.RawMessage{}
-				if ap.State != sp.State && !stateRegresses(ap.State, sp.State) {
-					up["state"], _ = json.Marshal(sp.State)
-					if len(sp.Output) > 0 {
-						up["output"] = sp.Output
-					}
-					if sp.ErrorText != "" {
-						up["errorText"], _ = json.Marshal(sp.ErrorText)
-					}
-				}
-				var si map[string]any
-				if len(sp.Input) > 0 && json.Unmarshal(sp.Input, &si) == nil && si != nil {
-					old := map[string]any{}
-					if len(ap.Input) > 0 {
-						_ = json.Unmarshal(ap.Input, &old)
-					}
-					for k, v := range si {
-						old[k] = v
-					}
-					up["input"], _ = json.Marshal(old)
-				}
-				if len(up) > 0 {
-					_ = ap.Merge(up)
-				}
-				break
-			}
-		}
-	} else {
-		// Replace, but keep live stdout/stderr tails the DB row may lack,
-		// and a finished tool finished: an older copy never runs it again.
-		live := map[string]*Part{}
-		for i := range acc.Message.Parts {
-			if p := &acc.Message.Parts[i]; p.ToolCallID != "" {
-				live[p.ToolCallID] = p
-			}
-		}
-		for i := range snap.Message.Parts {
-			p := &snap.Message.Parts[i]
-			old, ok := live[p.ToolCallID]
-			if !ok || p.ToolCallID == "" {
-				continue
-			}
-			if old.Stream != nil && p.Stream == nil {
-				p.Stream = old.Stream
-			}
-			if stateRegresses(old.State, p.State) {
-				up := map[string]json.RawMessage{}
-				up["state"], _ = json.Marshal(old.State)
-				if len(old.Output) > 0 {
-					up["output"] = old.Output
-				}
-				if old.ErrorText != "" {
-					up["errorText"], _ = json.Marshal(old.ErrorText)
-				}
-				_ = p.Merge(up)
-			}
-		}
-		a.Msg = snap
 	}
-	a.pending = map[int64]Delta{}
+	for _, sp := range snap.Message.Parts {
+		if sp.ToolCallID == "" {
+			continue
+		}
+		for i := range acc.Message.Parts {
+			ap := &acc.Message.Parts[i]
+			if ap.ToolCallID != sp.ToolCallID {
+				continue
+			}
+			up := map[string]json.RawMessage{}
+			if ap.State != sp.State && !stateRegresses(ap.State, sp.State) {
+				up["state"], _ = json.Marshal(sp.State)
+				if len(sp.Output) > 0 {
+					up["output"] = sp.Output
+				}
+				if sp.ErrorText != "" {
+					up["errorText"], _ = json.Marshal(sp.ErrorText)
+				}
+			}
+			var si map[string]any
+			if len(sp.Input) > 0 && json.Unmarshal(sp.Input, &si) == nil && si != nil {
+				old := map[string]any{}
+				if len(ap.Input) > 0 {
+					_ = json.Unmarshal(ap.Input, &old)
+				}
+				for k, v := range si {
+					old[k] = v
+				}
+				up["input"], _ = json.Marshal(old)
+			}
+			if len(up) > 0 {
+				_ = ap.Merge(up)
+			}
+			break
+		}
+	}
 }
 
-// Finalize marks every still-streaming text/reasoning part done (turn end).
-func (a *Accumulator) Finalize() {
+func preserveLiveToolParts(acc, snap *Message) {
+	live := map[string]*Part{}
+	for i := range acc.Message.Parts {
+		if p := &acc.Message.Parts[i]; p.ToolCallID != "" {
+			live[p.ToolCallID] = p
+		}
+	}
+	for i := range snap.Message.Parts {
+		p := &snap.Message.Parts[i]
+		old, ok := live[p.ToolCallID]
+		if !ok || p.ToolCallID == "" {
+			continue
+		}
+		if old.Stream != nil && p.Stream == nil {
+			p.Stream = old.Stream
+		}
+		if stateRegresses(old.State, p.State) {
+			up := map[string]json.RawMessage{}
+			up["state"], _ = json.Marshal(old.State)
+			if len(old.Output) > 0 {
+				up["output"] = old.Output
+			}
+			if old.ErrorText != "" {
+				up["errorText"], _ = json.Marshal(old.ErrorText)
+			}
+			_ = p.Merge(up)
+		}
+	}
+}
+
+// MergeSnapshot folds a non-authoritative message_updated snapshot into the
+// accumulator while preserving newer streamed state and buffered gaps.
+func (a *Accumulator) MergeSnapshot(s Message) {
+	a.ReconcileSnapshot(s, false)
+}
+
+// ReconcileSnapshot folds a server message snapshot into the accumulator.
+//
+// When the snapshot carries an authoritative (streamEpoch, streamSeq) watermark:
+//   - A new epoch replaces the base state and discards pending deltas from the
+//     old epoch.
+//   - A strictly older seq (snapSeq < LastSeq) only merges metadata and
+//     non-regressing tool fields, leaving streamed parts and pending intact.
+//   - A current or newer seq (snapSeq >= LastSeq) replaces the base state (even
+//     if text became shorter), preserves client-only streaming stdout/stderr
+//     tails and terminal tool states, advances LastSeq to snapSeq, drops pending
+//     entries <= snapSeq, and immediately drains contiguous pending deltas above
+//     snapSeq so no in-flight text or part_add is skipped.
+//
+// Legacy snapshots without streamSeq fall back to length/part comparison when
+// non-authoritative (without dropping pending gaps) and step past buffered gaps
+// while rescuing terminal tool_output_set deltas when authoritative.
+func (a *Accumulator) ReconcileSnapshot(s Message, authoritative bool) bool {
+	snap := s.Clone()
+	acc := &a.Msg
+	snapEpoch, snapSeq, snapHasSeq := MessageStreamWatermark(&snap)
+
+	if snapEpoch != "" && a.Epoch != "" && snapEpoch != a.Epoch {
+		a.Msg = snap
+		a.Epoch = snapEpoch
+		a.LastSeq = snapSeq
+		a.seeded = snapHasSeq
+		a.pending = map[int64]Delta{}
+		a.pendingStream = map[string]*StreamOutput{}
+		return true
+	}
+
+	if snapHasSeq && (snapSeq > 0 || snapEpoch != "") {
+		if a.Epoch == "" && snapEpoch != "" {
+			a.Epoch = snapEpoch
+		}
+		a.seeded = true
+		if a.Epoch != "" {
+			for seq, d := range a.pending {
+				if d.StreamEpoch != "" && d.StreamEpoch != a.Epoch {
+					delete(a.pending, seq)
+				}
+			}
+		}
+		if snapSeq < a.LastSeq {
+			a.StaleSnapshots++
+			mergeMetadataAndTools(acc, &snap)
+			return true
+		}
+		preserveLiveToolParts(acc, &snap)
+		a.Msg = snap
+		a.LastSeq = snapSeq
+		for seq := range a.pending {
+			if seq <= snapSeq {
+				delete(a.pending, seq)
+			}
+		}
+		a.drainPending()
+		return true
+	}
+
+	if a.Epoch == "" && snapEpoch != "" {
+		a.Epoch = snapEpoch
+	}
+
+	ahead := a.LastSeq > 0 && textLen(acc) >= textLen(&snap) && len(acc.Message.Parts) >= len(snap.Message.Parts)
+	if ahead && !authoritative {
+		a.StaleSnapshots++
+		mergeMetadataAndTools(acc, &snap)
+		return true
+	}
+
+	var finished []Delta
+	if len(a.pending) > 0 {
+		var newest int64
+		for seq, d := range a.pending {
+			if seq > newest {
+				newest = seq
+			}
+			if d.Type == "tool_output_set" && terminalToolState(d.State) {
+				finished = append(finished, d)
+			}
+		}
+		sort.SliceStable(finished, func(i, j int) bool { return finished[i].Seq < finished[j].Seq })
+		if newest > a.LastSeq {
+			a.LastSeq = newest
+		}
+		a.pending = map[int64]Delta{}
+	}
+	preserveLiveToolParts(acc, &snap)
+	if len(snap.Message.Parts) > 0 || !ahead {
+		a.Msg = snap
+	} else {
+		mergeMetadataAndTools(acc, &snap)
+	}
+	for _, d := range finished {
+		p := a.part(a.resolveIndex(d))
+		if p != nil && p.IsToolPrefixed() && !terminalToolState(p.State) {
+			a.apply(d)
+		}
+	}
+	return true
+}
+
+// Finalize marks every still-streaming text/reasoning part done (turn end) and
+// reports whether any part transitioned out of the streaming state.
+func (a *Accumulator) Finalize() bool {
+	changed := false
 	for i := range a.Msg.Message.Parts {
 		if a.Msg.Message.Parts[i].State == "streaming" {
 			a.Msg.Message.Parts[i].State = "done"
+			changed = true
 		}
 	}
+	return changed
 }
 
 // stateRegresses: a snapshot older than the stream would put a finished tool

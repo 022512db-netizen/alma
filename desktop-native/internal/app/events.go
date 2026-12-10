@@ -93,17 +93,7 @@ func (a *App) handleEvent(ev api.Event) {
 			a.gb1GenCompleted(ev)
 		}
 		if ts := a.states[id]; ts != nil {
-			for mid, acc := range ts.accs {
-				delete(ts.accs, mid)
-				// Only rows still on the path: an accumulator for a message a
-				// slot replacement dropped (the regenerated-away version) must
-				// not live-write it back over its replacement.
-				if ts.data == nil || indexOf(ts.data.Messages, mid) < 0 {
-					continue
-				}
-				acc.Finalize()
-				a.writeLive(ts, acc.Msg)
-			}
+			a.finalizeThreadAccs(ts, false)
 		}
 
 	case "generation_error", "error":
@@ -132,6 +122,9 @@ func (a *App) handleEvent(ev api.Event) {
 			ts.lastError = msg
 			ts.lastErrKey = a1AuthErrorProvider(ev.Data)
 			a.ux33OnError(ts, ev.Data) // ux33_usage_limit.go
+			if ev.Type == "generation_error" {
+				a.finalizeThreadAccs(ts, false)
+			}
 		}
 
 	case "message_added", "message_updated":
@@ -267,11 +260,24 @@ func (a *App) onMessage(m api.Message, added bool) {
 		acc = api.NewAccumulator(m)
 		ts.accs[m.ID] = acc
 		if early := ts.early[m.ID]; len(early) > 0 {
+			beforeDedup := acc.PartAddDeduped
 			acc.Apply(early)
+			if delta := acc.PartAddDeduped - beforeDedup; delta > 0 {
+				streamDiagCounters.partAddDeduped.Add(delta)
+			}
 			delete(ts.early, m.ID)
 		}
 	} else {
-		acc.MergeSnapshot(m)
+		beforeStale := acc.StaleSnapshots
+		acc.ReconcileSnapshot(m, false)
+		if delta := acc.StaleSnapshots - beforeStale; delta > 0 {
+			streamDiagCounters.staleSnapshots.Add(delta)
+		}
+	}
+	if acc.HasGap() {
+		a.scheduleGapResync(m.ThreadID, m.ID)
+	} else {
+		a.clearGapResync(m.ThreadID, m.ID)
 	}
 	if !added {
 		// message_updated for a row that is not in the list is ignored by
@@ -305,11 +311,42 @@ func (a *App) onDeltas(threadID, messageID string, ds []api.Delta) {
 			}
 		}
 		if acc == nil {
-			ts.early[messageID] = append(ts.early[messageID], ds...)
+			cur := ts.early[messageID]
+			wasEmpty := len(cur) == 0
+			room := api.MaxPendingDeltas - len(cur)
+			if room > 0 {
+				if len(ds) > room {
+					streamDiagCounters.earlyDropped.Add(int64(len(ds) - room))
+					ds = ds[:room]
+				}
+				ts.early[messageID] = append(cur, ds...)
+			} else if len(ds) > 0 {
+				streamDiagCounters.earlyDropped.Add(int64(len(ds)))
+			}
+			if wasEmpty && len(ts.early[messageID]) > 0 {
+				streamDiagCounters.earlyOrphans.Add(1)
+			}
+			if len(ts.early[messageID]) > 0 {
+				a.scheduleGapResync(threadID, messageID)
+			}
 			return
 		}
 	}
-	if acc.Apply(ds) {
+	hadGap := acc.HasGap()
+	beforeDedup := acc.PartAddDeduped
+	changed := acc.Apply(ds)
+	if delta := acc.PartAddDeduped - beforeDedup; delta > 0 {
+		streamDiagCounters.partAddDeduped.Add(delta)
+	}
+	if acc.HasGap() {
+		if !hadGap {
+			streamDiagCounters.deltaGaps.Add(1)
+		}
+		a.scheduleGapResync(threadID, messageID)
+	} else if hadGap {
+		a.clearGapResync(threadID, messageID)
+	}
+	if changed {
 		a.writeLive(ts, acc.Msg)
 		a.polSynthOnDeltas(threadID, messageID, ds)
 	}
@@ -353,6 +390,8 @@ func (a *App) removeMessages(ts *threadState, ids []string, reason string) {
 	for _, id := range ids {
 		ts.ledger.AddTombstone(id)
 		delete(ts.accs, id)
+		delete(ts.early, id)
+		a.clearGapResync(ts.id, id)
 		gone[id] = true
 	}
 	if ts.data == nil {
@@ -376,12 +415,30 @@ func (a *App) onTurnFinished(threadID string) {
 	if threadID == a.current {
 		a.fetchContextUsage(threadID, a.pickModel())
 	}
-	// The unread mark is generation_completed's (w8OnCompleted).
+	// The unread mark is generation_completed's (w8OnCompleted). Finalize
+	// before dropping accumulators in case thread_generating:false arrived
+	// ahead of generation_completed.
 	if ts := a.states[threadID]; ts != nil {
-		for id := range ts.accs {
-			delete(ts.accs, id)
-		}
+		a.finalizeThreadAccs(ts, true)
 	}
+}
+
+func (a *App) finalizeThreadAccs(ts *threadState, countUnfinalized bool) {
+	for mid, acc := range ts.accs {
+		delete(ts.accs, mid)
+		// Only rows still on the path: an accumulator for a message a
+		// slot replacement dropped (the regenerated-away version) must
+		// not live-write it back over its replacement.
+		if ts.data == nil || indexOf(ts.data.Messages, mid) < 0 {
+			continue
+		}
+		if acc.Finalize() && countUnfinalized {
+			streamDiagCounters.unfinalizedOnTurnEnd.Add(1)
+		}
+		a.writeLive(ts, acc.Msg)
+	}
+	clear(ts.early)
+	a.clearThreadGapResyncs(ts.id)
 }
 
 func indexOf(ms []api.Message, id string) int {

@@ -280,7 +280,7 @@ func (a *App) msgCompaction(c *ui.Context, p *theme.Palette, m *api.Message) {
 	msgMeta(m, "compactedTokens", &comp)
 	msgMeta(m, "compactionSummary", &summary)
 	open := s.compact[m.ID]
-	ui.Column(c).Padding(13).AlignItems(ui.Center).Children(func() {
+	ui.Column(c.Key("msg-cmp-"+m.ID)).Padding(13).AlignItems(ui.Center).Children(func() {
 		b := ui.ButtonBase(c).Height(28).Padding(0, 13).Gap(9.75).AlignItems(ui.Center).Radius(999).
 			Border(1, p.Border.Alpha(.5)).Label(i18n.T("chat.autoCompact.indicatorTitle", "Context Compacted"))
 		bg := p.Muted.Alpha(.5)
@@ -380,8 +380,9 @@ func (a *App) msgAssistant(c *ui.Context, p *theme.Palette, ts *threadState, m *
 					a.mzSegImages(c, p, ts, m, g) // mz_tools.go
 				case msgGroupText:
 					pt := &m.Message.Parts[g.start]
+					groupKey := "msg-txt-" + strconv.Itoa(g.start)
 					if shown, cut := msgCapText(pt.Text); cut { // msg_huge.go: its start, the rest as a file
-						ui.Column(c).Padding(6.5, 0).Children(func() {
+						ui.Column(c.Key(groupKey+"-huge")).Padding(6.5, 0).Children(func() {
 							func() {
 								defer a.findMD(&s.prose, m.ID, "t"+strconv.Itoa(g.start))() // ux12_find.go
 								markdown.View(c, shown, &s.prose)
@@ -393,7 +394,7 @@ func (a *App) msgAssistant(c *ui.Context, p *theme.Palette, ts *threadState, m *
 					if pieces := cvChristmasSplit(pt.Text); len(pieces) > 1 && m.Role() == "assistant" {
 						// chatview_christmas.go: the marker is the stocking, never text
 						// (ChatMessageCard's renderTextWithChristmasControl).
-						ui.Column(c).Padding(6.5, 0).Children(func() {
+						ui.Column(c.Key(groupKey+"-xmas")).Padding(6.5, 0).Children(func() {
 							for i, piece := range pieces {
 								if strings.TrimSpace(piece) != "" {
 									key := "t" + strconv.Itoa(g.start) + "-" + strconv.Itoa(i)
@@ -416,7 +417,7 @@ func (a *App) msgAssistant(c *ui.Context, p *theme.Palette, ts *threadState, m *
 					if a.msgTextPart(c, p, ts, m, g.start, streaming && last) {
 						break
 					}
-					ui.Column(c).Padding(6.5, 0).Children(func() {
+					ui.Column(c.Key(groupKey)).Padding(6.5, 0).Children(func() {
 						defer a.findMD(&s.prose, m.ID, "t"+strconv.Itoa(g.start))() // ux12_find.go
 						defer a.ctMarkMD(c, p, &s.prose, m.ID)()                    // ct_cite.go: a cite's jump marks its passage
 						if streaming && last && pt.State != "done" {

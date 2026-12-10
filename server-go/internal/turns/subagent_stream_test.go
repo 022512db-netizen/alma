@@ -224,8 +224,8 @@ func TestSubagentStreamFlow(t *testing.T) {
 	}
 	s.lastWrite = time.Now().Add(-2 * time.Second)
 	s.Delta(jsList(t, `[{"type":"text_append","seq":5,"partIndex":0,"text":"d"}]`))
-	if msg, _, _, _ := row(); !strings.Contains(msg, `"abcd"`) {
-		t.Errorf("write after a second: %s", msg)
+	if msg, _, _, _ := row(); !strings.Contains(msg, `"abcdGAP"`) {
+		t.Errorf("write after gap drained: %s", msg)
 	}
 	if len(reindexed) != 1 {
 		t.Errorf("deltas skip FTS: %v", reindexed)

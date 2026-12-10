@@ -18,6 +18,7 @@ import (
 // a length with one they computed themselves, and the stream only appends
 // whole strings, so the slices stay on character boundaries.
 type tracker struct {
+	epoch   string
 	seq     int
 	parts   []partSnap
 	nextOut int
@@ -299,11 +300,16 @@ func (t *tracker) deltas(messageID, threadID string, parts []ai.UIMessagePart) [
 	}
 	base := func(typ string) *jsjson.Object {
 		t.seq++
-		return jsjson.Obj("type", typ, "messageId", messageID, "threadId", threadID, "seq", t.seq)
+		o := jsjson.Obj("type", typ, "messageId", messageID, "threadId", threadID, "seq", t.seq)
+		if t.epoch != "" {
+			o.Set("streamEpoch", t.epoch)
+		}
+		return o
 	}
 	prev := t.parts
 	for i := len(prev); i < len(parts); i++ {
 		o := base("part_add")
+		o.Set("partIndex", i)
 		o.Set("part", partJSON(parts[i]))
 		emit(o)
 	}

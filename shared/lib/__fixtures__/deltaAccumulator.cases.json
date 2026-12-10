@@ -1,0 +1,413 @@
+{
+  "version": 1,
+  "description": "Cross-client streaming DeltaAccumulator contract cases shared by Desktop (Go), iOS (Swift), and Android (Kotlin).",
+  "cases": [
+    {
+      "name": "ordered_append_and_done",
+      "initial": {
+        "id": "m1",
+        "threadId": "t1",
+        "message": { "role": "assistant", "parts": [] }
+      },
+      "steps": [
+        {
+          "op": "apply",
+          "deltas": [
+            { "type": "part_add", "seq": 1, "partIndex": 0, "streamEpoch": "e1", "part": { "type": "text", "text": "Hi", "state": "streaming" } },
+            { "type": "text_append", "seq": 2, "partIndex": 0, "streamEpoch": "e1", "text": " there" },
+            { "type": "text_done", "seq": 3, "partIndex": 0, "streamEpoch": "e1" }
+          ]
+        }
+      ],
+      "expect": {
+        "hasGap": false,
+        "parts": [
+          { "type": "text", "text": "Hi there", "state": "done" }
+        ]
+      }
+    },
+    {
+      "name": "out_of_order_buffers_and_drains",
+      "initial": {
+        "id": "m1",
+        "threadId": "t1",
+        "message": { "role": "assistant", "parts": [{ "type": "text", "text": "", "state": "streaming" }] }
+      },
+      "steps": [
+        { "op": "apply", "deltas": [{ "type": "text_append", "seq": 1, "partIndex": 0, "text": "A" }] },
+        { "op": "apply", "deltas": [{ "type": "text_append", "seq": 3, "partIndex": 0, "text": "C" }] },
+        { "op": "assert", "hasGap": true, "pendingCount": 1, "parts": [{ "type": "text", "text": "A", "state": "streaming" }] },
+        { "op": "apply", "deltas": [{ "type": "text_append", "seq": 2, "partIndex": 0, "text": "B" }] }
+      ],
+      "expect": {
+        "hasGap": false,
+        "pendingCount": 0,
+        "parts": [
+          { "type": "text", "text": "ABC", "state": "streaming" }
+        ]
+      }
+    },
+    {
+      "name": "duplicate_seq_ignored",
+      "initial": {
+        "id": "m1",
+        "threadId": "t1",
+        "message": { "role": "assistant", "parts": [{ "type": "text", "text": "", "state": "streaming" }] }
+      },
+      "steps": [
+        { "op": "apply", "deltas": [{ "type": "text_append", "seq": 1, "partIndex": 0, "text": "hello" }] },
+        { "op": "apply", "deltas": [{ "type": "text_append", "seq": 1, "partIndex": 0, "text": "hello" }] },
+        { "op": "apply", "deltas": [{ "type": "text_append", "seq": 2, "partIndex": 0, "text": "!" }] }
+      ],
+      "expect": {
+        "hasGap": false,
+        "parts": [
+          { "type": "text", "text": "hello!", "state": "streaming" }
+        ]
+      }
+    },
+    {
+      "name": "part_add_with_existing_part_index_is_idempotent",
+      "initial": {
+        "id": "m1",
+        "threadId": "t1",
+        "message": { "role": "assistant", "parts": [{ "type": "reasoning", "text": "think", "state": "streaming" }] }
+      },
+      "steps": [
+        {
+          "op": "apply",
+          "deltas": [
+            { "type": "part_add", "seq": 2, "partIndex": 0, "part": { "type": "reasoning", "text": "think", "state": "streaming" } },
+            { "type": "part_add", "seq": 3, "partIndex": 1, "part": { "type": "text", "text": "ans", "state": "streaming" } },
+            { "type": "text_append", "seq": 4, "partIndex": 1, "text": "wer" }
+          ]
+        }
+      ],
+      "expect": {
+        "hasGap": false,
+        "parts": [
+          { "type": "reasoning", "text": "think", "state": "streaming" },
+          { "type": "text", "text": "answer", "state": "streaming" }
+        ]
+      }
+    },
+    {
+      "name": "part_add_with_duplicate_tool_call_id_is_idempotent",
+      "initial": {
+        "id": "m1",
+        "threadId": "t1",
+        "message": { "role": "assistant", "parts": [{ "type": "tool-Read", "toolCallId": "tc1", "state": "input-available" }] }
+      },
+      "steps": [
+        {
+          "op": "apply",
+          "deltas": [
+            { "type": "part_add", "seq": 2, "part": { "type": "tool-Read", "toolCallId": "tc1", "state": "input-available" } },
+            { "type": "part_add", "seq": 3, "part": { "type": "text", "text": "done", "state": "streaming" } }
+          ]
+        }
+      ],
+      "expect": {
+        "hasGap": false,
+        "parts": [
+          { "type": "tool-Read", "toolCallId": "tc1", "state": "input-available" },
+          { "type": "text", "text": "done", "state": "streaming" }
+        ]
+      }
+    },
+    {
+      "name": "seeded_watermark_skips_replayed_deltas",
+      "initial": {
+        "id": "m1",
+        "threadId": "t1",
+        "metadata": { "streamEpoch": "e1", "streamSeq": 3 },
+        "message": { "role": "assistant", "parts": [{ "type": "text", "text": "ABC", "state": "streaming" }] }
+      },
+      "steps": [
+        {
+          "op": "apply",
+          "deltas": [
+            { "type": "text_append", "seq": 2, "partIndex": 0, "streamEpoch": "e1", "text": "B" },
+            { "type": "text_append", "seq": 3, "partIndex": 0, "streamEpoch": "e1", "text": "C" },
+            { "type": "text_append", "seq": 4, "partIndex": 0, "streamEpoch": "e1", "text": "D" }
+          ]
+        }
+      ],
+      "expect": {
+        "hasGap": false,
+        "parts": [
+          { "type": "text", "text": "ABCD", "state": "streaming" }
+        ]
+      }
+    },
+    {
+      "name": "stale_watermarked_snapshot_preserves_text_and_pending",
+      "initial": {
+        "id": "m1",
+        "threadId": "t1",
+        "metadata": { "streamEpoch": "e1", "streamSeq": 1 },
+        "message": { "role": "assistant", "parts": [{ "type": "text", "text": "A", "state": "streaming" }] }
+      },
+      "steps": [
+        {
+          "op": "apply",
+          "deltas": [
+            { "type": "text_append", "seq": 2, "partIndex": 0, "streamEpoch": "e1", "text": "B" },
+            { "type": "text_append", "seq": 4, "partIndex": 0, "streamEpoch": "e1", "text": "D" }
+          ]
+        },
+        {
+          "op": "reconcile",
+          "authoritative": true,
+          "snapshot": {
+            "id": "m1",
+            "threadId": "t1",
+            "metadata": { "streamEpoch": "e1", "streamSeq": 1 },
+            "message": { "role": "assistant", "parts": [{ "type": "text", "text": "A", "state": "streaming" }] }
+          }
+        },
+        { "op": "assert", "hasGap": true, "pendingCount": 1, "parts": [{ "type": "text", "text": "AB", "state": "streaming" }] },
+        { "op": "apply", "deltas": [{ "type": "text_append", "seq": 3, "partIndex": 0, "streamEpoch": "e1", "text": "C" }] }
+      ],
+      "expect": {
+        "hasGap": false,
+        "pendingCount": 0,
+        "parts": [
+          { "type": "text", "text": "ABCD", "state": "streaming" }
+        ]
+      }
+    },
+    {
+      "name": "watermarked_snapshot_rewrites_shorter_text_and_replays_pending_tail",
+      "initial": {
+        "id": "m1",
+        "threadId": "t1",
+        "metadata": { "streamEpoch": "e1", "streamSeq": 1 },
+        "message": { "role": "assistant", "parts": [{ "type": "text", "text": "LONG-DRAFT", "state": "streaming" }] }
+      },
+      "steps": [
+        {
+          "op": "apply",
+          "deltas": [
+            { "type": "text_append", "seq": 4, "partIndex": 0, "streamEpoch": "e1", "text": " world" },
+            { "type": "text_append", "seq": 5, "partIndex": 0, "streamEpoch": "e1", "text": "!" }
+          ]
+        },
+        {
+          "op": "reconcile",
+          "authoritative": true,
+          "snapshot": {
+            "id": "m1",
+            "threadId": "t1",
+            "metadata": { "streamEpoch": "e1", "streamSeq": 3 },
+            "message": { "role": "assistant", "parts": [{ "type": "text", "text": "hi", "state": "streaming" }] }
+          }
+        }
+      ],
+      "expect": {
+        "hasGap": false,
+        "pendingCount": 0,
+        "parts": [
+          { "type": "text", "text": "hi world!", "state": "streaming" }
+        ]
+      }
+    },
+    {
+      "name": "new_stream_epoch_snapshot_resets_and_drops_old_epoch_deltas",
+      "initial": {
+        "id": "m1",
+        "threadId": "t1",
+        "metadata": { "streamEpoch": "e1", "streamSeq": 2 },
+        "message": { "role": "assistant", "parts": [{ "type": "text", "text": "old text", "state": "streaming" }] }
+      },
+      "steps": [
+        { "op": "apply", "deltas": [{ "type": "text_append", "seq": 4, "partIndex": 0, "streamEpoch": "e1", "text": " stale" }] },
+        {
+          "op": "reconcile",
+          "authoritative": true,
+          "snapshot": {
+            "id": "m1",
+            "threadId": "t1",
+            "metadata": { "streamEpoch": "e2", "streamSeq": 1 },
+            "message": { "role": "assistant", "parts": [{ "type": "text", "text": "fresh", "state": "streaming" }] }
+          }
+        },
+        {
+          "op": "apply",
+          "deltas": [
+            { "type": "text_append", "seq": 2, "partIndex": 0, "streamEpoch": "e1", "text": " WRONG" },
+            { "type": "text_append", "seq": 2, "partIndex": 0, "streamEpoch": "e2", "text": " start" }
+          ]
+        }
+      ],
+      "expect": {
+        "hasGap": false,
+        "pendingCount": 0,
+        "parts": [
+          { "type": "text", "text": "fresh start", "state": "streaming" }
+        ]
+      }
+    },
+    {
+      "name": "legacy_non_authoritative_stale_snapshot_keeps_pending",
+      "initial": {
+        "id": "m1",
+        "threadId": "t1",
+        "message": { "role": "assistant", "parts": [{ "type": "text", "text": "A", "state": "streaming" }] }
+      },
+      "steps": [
+        {
+          "op": "apply",
+          "deltas": [
+            { "type": "text_append", "seq": 1, "partIndex": 0, "text": "B" },
+            { "type": "text_append", "seq": 3, "partIndex": 0, "text": "D" }
+          ]
+        },
+        {
+          "op": "reconcile",
+          "authoritative": false,
+          "snapshot": {
+            "id": "m1",
+            "threadId": "t1",
+            "message": { "role": "assistant", "parts": [{ "type": "text", "text": "A", "state": "streaming" }] }
+          }
+        },
+        { "op": "assert", "hasGap": true, "pendingCount": 1, "parts": [{ "type": "text", "text": "AB", "state": "streaming" }] },
+        { "op": "apply", "deltas": [{ "type": "text_append", "seq": 2, "partIndex": 0, "text": "C" }] }
+      ],
+      "expect": {
+        "hasGap": false,
+        "pendingCount": 0,
+        "parts": [
+          { "type": "text", "text": "ABCD", "state": "streaming" }
+        ]
+      }
+    },
+    {
+      "name": "legacy_authoritative_snapshot_steps_over_gap_preserving_terminal_tool",
+      "initial": {
+        "id": "m1",
+        "threadId": "t1",
+        "message": {
+          "role": "assistant",
+          "parts": [
+            { "type": "text", "text": "Run", "state": "streaming" },
+            { "type": "tool-Read", "toolCallId": "c1", "state": "input-available" }
+          ]
+        }
+      },
+      "steps": [
+        {
+          "op": "apply",
+          "deltas": [
+            { "type": "text_append", "seq": 1, "partIndex": 0, "text": "ning" },
+            { "type": "tool_output_set", "seq": 3, "partIndex": 1, "state": "output-available", "output": "ok" }
+          ]
+        },
+        {
+          "op": "reconcile",
+          "authoritative": true,
+          "snapshot": {
+            "id": "m1",
+            "threadId": "t1",
+            "message": {
+              "role": "assistant",
+              "parts": [
+                { "type": "text", "text": "Running check", "state": "done" },
+                { "type": "tool-Read", "toolCallId": "c1", "state": "input-available" }
+              ]
+            }
+          }
+        },
+        { "op": "apply", "deltas": [{ "type": "part_add", "seq": 4, "partIndex": 2, "part": { "type": "text", "text": "done", "state": "streaming" } }] }
+      ],
+      "expect": {
+        "hasGap": false,
+        "pendingCount": 0,
+        "parts": [
+          { "type": "text", "text": "Running check", "state": "done" },
+          { "type": "tool-Read", "toolCallId": "c1", "state": "output-available" },
+          { "type": "text", "text": "done", "state": "streaming" }
+        ]
+      }
+    },
+    {
+      "name": "seeded_zero_watermark_buffers_missing_first_seq",
+      "initial": {
+        "id": "m1",
+        "threadId": "t1",
+        "metadata": { "streamEpoch": "e1", "streamSeq": 0 },
+        "message": { "role": "assistant", "parts": [] }
+      },
+      "steps": [
+        {
+          "op": "apply",
+          "deltas": [
+            { "type": "text_append", "seq": 2, "partIndex": 0, "streamEpoch": "e1", "text": " world" }
+          ]
+        },
+        { "op": "assert", "hasGap": true, "pendingCount": 1, "parts": [] },
+        {
+          "op": "apply",
+          "deltas": [
+            { "type": "part_add", "seq": 1, "partIndex": 0, "streamEpoch": "e1", "part": { "type": "text", "text": "hello", "state": "streaming" } }
+          ]
+        }
+      ],
+      "expect": {
+        "hasGap": false,
+        "pendingCount": 0,
+        "parts": [
+          { "type": "text", "text": "hello world", "state": "streaming" }
+        ]
+      }
+    },
+    {
+      "name": "out_of_band_bash_part_update_bypasses_seq_gate",
+      "initial": {
+        "id": "m1",
+        "threadId": "t1",
+        "metadata": { "streamEpoch": "e1", "streamSeq": 2 },
+        "message": {
+          "role": "assistant",
+          "parts": [
+            { "type": "tool-Bash", "toolCallId": "c1", "state": "input-streaming" },
+            { "type": "text", "text": "hi", "state": "streaming" }
+          ]
+        }
+      },
+      "steps": [
+        {
+          "op": "apply",
+          "deltas": [
+            { "type": "part_update", "seq": 99, "partIndex": -1, "toolCallId": "c1", "updates": { "state": "input-available" } }
+          ]
+        },
+        {
+          "op": "assert",
+          "hasGap": false,
+          "pendingCount": 0,
+          "parts": [
+            { "type": "tool-Bash", "toolCallId": "c1", "state": "input-available" },
+            { "type": "text", "text": "hi", "state": "streaming" }
+          ]
+        },
+        {
+          "op": "apply",
+          "deltas": [
+            { "type": "part_update", "seq": 1, "partIndex": -1, "toolCallId": "c1", "updates": { "state": "output-available" } },
+            { "type": "text_append", "seq": 3, "partIndex": 1, "streamEpoch": "e1", "text": "!" }
+          ]
+        }
+      ],
+      "expect": {
+        "hasGap": false,
+        "pendingCount": 0,
+        "parts": [
+          { "type": "tool-Bash", "toolCallId": "c1", "state": "output-available" },
+          { "type": "text", "text": "hi!", "state": "streaming" }
+        ]
+      }
+    }
+  ]
+}

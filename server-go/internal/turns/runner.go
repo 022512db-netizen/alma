@@ -302,6 +302,10 @@ type Runner struct {
 	// subStreams: a Node-less run's subagent message accumulators
 	// (subagent_stream.go), subagent message id → *subagentStream.
 	subStreams sync.Map
+	// liveMsgs: active main-thread assistant message parts and exact
+	// (epoch, seq) watermark (live_stream.go), storage id → *liveMsgState.
+	liveMsgs  sync.Map
+	liveEpoch atomic.Uint64
 	// localTaskRuns: Node's side of a Node-less turn's Task runs
 	// (task_local.go), task id → *localTaskRun; subagentBashSeq numbers
 	// their Bash streams' deltas (server.ts's subagentBashSeq).
@@ -1361,6 +1365,7 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 
 	var (
 		tr            *tracker
+		trStorageID   string
 		seed          *ai.UIMessage
 		latest        *ai.UIMessage
 		hasVisible    bool
@@ -1377,6 +1382,11 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 		firstWaiting *ai.UIMessage
 		firstEnded   bool
 	)
+	defer func() {
+		if tr != nil {
+			t.r.clearLiveMsg(trStorageID, tr.epoch)
+		}
+	}()
 
 	// sanitizeStatelessResponseMessages: Node strips the prepared messages;
 	// each streamText call and step input is stripped again here.
@@ -1635,8 +1645,13 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 					stored = eff
 				}
 			}
-			tr = &tracker{}
+			if tr != nil {
+				t.r.clearLiveMsg(trStorageID, tr.epoch)
+			}
+			tr = &tracker{epoch: t.r.nextStreamEpoch(p.TurnID)}
+			trStorageID = t.storageID
 			tr.init(stored)
+			t.r.setLiveMsg(p.ThreadID, t.storageID, tr.epoch, int64(tr.seq), stored)
 			return false, nil
 		}
 		var loops loopGuard
@@ -1669,8 +1684,14 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 				notification = n
 			}
 			eff := mergeInjectedParts(parts, t.getInjected())
+			emittedDelta := false
 			if tr != nil && t.inActivePath() {
 				if deltas := tr.deltas(t.storageID, p.ThreadID, eff); len(deltas) > 0 {
+					emittedDelta = true
+					// Publish the watermarked live snapshot before broadcasting
+					// so a client resyncing immediately upon seeing a later seq
+					// observes at least this seq even on loopback.
+					t.r.setLiveMsg(p.ThreadID, t.storageID, tr.epoch, int64(tr.seq), eff)
 					types := make([]string, len(eff))
 					for i := range eff {
 						types[i] = eff[i].Type
@@ -1686,6 +1707,9 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 			t.applyApprovals(eff)
 			t.annotateToolDurations(eff)
 			t.annotateReasoningDurations(eff)
+			if emittedDelta && tr != nil {
+				t.r.setLiveMsg(p.ThreadID, t.storageID, tr.epoch, int64(tr.seq), eff)
+			}
 			store := ai.UIMessage{ID: t.uiMessageID, Role: msg.Role, Metadata: msg.Metadata, Parts: eff}
 			if hasUserVisibleOutput(eff) {
 				hasVisible = true

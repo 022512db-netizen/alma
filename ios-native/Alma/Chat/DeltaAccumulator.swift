@@ -7,52 +7,138 @@ import Foundation
 struct MessageDelta: Sendable {
     let type: String
     let seq: Int
+    let streamEpoch: String?
+    let explicitPartIndex: Int?
     let json: JSONValue
 
     init?(_ json: JSONValue) {
         guard let type = json["type"]?.string else { return nil }
         self.type = type
         seq = json["seq"]?.int ?? 0
+        if let ep = json["streamEpoch"]?.string, !ep.isEmpty {
+            streamEpoch = ep
+        } else {
+            streamEpoch = nil
+        }
+        explicitPartIndex = json["partIndex"]?.int
         self.json = json
     }
 }
 
+/// Exponential backoff matching Android's GapResync (3 s -> 60 s).
+struct GapResync: Sendable {
+    static let debounceNs: UInt64 = 300_000_000
+    static let baseSeconds: TimeInterval = 3
+    static let maxSeconds: TimeInterval = 60
+
+    private var last: [String: Date] = [:]
+    private var tries: [String: Int] = [:]
+
+    mutating func due(_ id: String, now: Date = Date()) -> Bool {
+        let n = tries[id] ?? 0
+        let wait = n == 0 ? 0 : min(Self.maxSeconds, Self.baseSeconds * pow(2, Double(min(n - 1, 5))))
+        if let prev = last[id], now.timeIntervalSince(prev) < wait { return false }
+        last[id] = now
+        tries[id] = n + 1
+        if last.count > 32, let drop = last.keys.first(where: { $0 != id }) {
+            last.removeValue(forKey: drop)
+            tries.removeValue(forKey: drop)
+        }
+        return true
+    }
+
+    mutating func reset(_ id: String) {
+        last.removeValue(forKey: id)
+        tries.removeValue(forKey: id)
+    }
+
+    mutating func resetAll() {
+        last.removeAll()
+        tries.removeAll()
+    }
+
+    func count(_ id: String) -> Int { tries[id] ?? 0 }
+}
+
 struct DeltaAccumulator: Sendable {
     static let maxStreamingTail = 100_000
+    static let maxPendingDeltas = 512
 
     private(set) var message: ChatMessage
-    private var lastSeq = 0
+    private(set) var epoch: String?
+    private(set) var lastSeq = 0
+    private var seeded = false
     private var pending: [Int: MessageDelta] = [:]
     private var orphanStreaming: [String: [MessageDelta]] = [:]
 
-    init(message: ChatMessage) { self.message = message }
+    static func watermark(of message: ChatMessage) -> (epoch: String?, seq: Int, hasSeq: Bool) {
+        let rawEpoch = message.metadata.raw["streamEpoch"]?.string
+        let epoch = (rawEpoch?.isEmpty == false) ? rawEpoch : nil
+        if let rawSeq = message.metadata.raw["streamSeq"]?.int, rawSeq >= 0 {
+            return (epoch, rawSeq, true)
+        }
+        return (epoch, 0, false)
+    }
+
+    private static func isOutOfBand(_ d: MessageDelta) -> Bool {
+        if d.type == "tool_output_streaming" { return true }
+        return d.type == "part_update" && d.explicitPartIndex == -1 && !(d.json["toolCallId"]?.string?.isEmpty ?? true)
+    }
+
+    init(message: ChatMessage) {
+        self.message = message
+        let wm = Self.watermark(of: message)
+        epoch = wm.epoch
+        lastSeq = wm.seq
+        seeded = wm.hasSeq
+    }
+
+    /// True whenever at least one delta is queued behind a missing sequence number.
+    var hasGap: Bool { !pending.isEmpty }
+    var pendingCount: Int { pending.count }
 
     /// A delta that never arrived (the socket dropped mid-turn) leaves every
     /// later one waiting in `pending` for good: the reasoning stops at its
     /// first token and the tool rows spin until the turn's final snapshot.
     /// Past this many waiting deltas the gap is not a reordering; the owner
-    /// refetches and `reconcile(authoritative:)` steps over it.
+    /// refetches immediately (smaller gaps still recover via the 300 ms timer).
     var isStalled: Bool { pending.count >= 20 }
 
     /// Apply a batch; returns true when the message changed.
     mutating func apply(_ deltas: [MessageDelta]) -> Bool {
         var changed = false
         for d in deltas.sorted(by: { $0.seq < $1.seq }) {
-            if d.type == "tool_output_streaming" {
+            if Self.isOutOfBand(d) {
+                if let de = d.streamEpoch, let cur = epoch, de != cur { continue }
                 changed = applyOne(d) || changed
                 continue
             }
-            if lastSeq > 0 && d.seq <= lastSeq { continue }
-            if lastSeq > 0 && d.seq > lastSeq + 1 {
-                pending[d.seq] = d
+            if let de = d.streamEpoch {
+                if epoch == nil {
+                    epoch = de
+                } else if de != epoch {
+                    continue
+                }
+            }
+            if (lastSeq > 0 || seeded) && d.seq <= lastSeq { continue }
+            if (lastSeq > 0 || seeded) && d.seq > lastSeq + 1 {
+                if pending[d.seq] != nil || pending.count < Self.maxPendingDeltas {
+                    pending[d.seq] = d
+                }
                 continue
             }
             changed = applyOne(d) || changed
             lastSeq = d.seq
-            while let next = pending.removeValue(forKey: lastSeq + 1) {
-                changed = applyOne(next) || changed
-                lastSeq = next.seq
-            }
+            if drainPending() { changed = true }
+        }
+        return changed
+    }
+
+    private mutating func drainPending() -> Bool {
+        var changed = false
+        while let next = pending.removeValue(forKey: lastSeq + 1) {
+            changed = applyOne(next) || changed
+            lastSeq = next.seq
         }
         return changed
     }
@@ -85,6 +171,13 @@ struct DeltaAccumulator: Sendable {
         case "part_add":
             guard let pj = d.json["part"] else { return false }
             let p = Part(pj, index: message.parts.count)
+            if let callId = p.toolCallId, !callId.isEmpty,
+               message.parts.contains(where: { $0.toolCallId == callId }) {
+                return false
+            }
+            if let explicit = d.explicitPartIndex, explicit >= 0, explicit < message.parts.count {
+                return false
+            }
             message.parts.append(p)
             if let callId = p.toolCallId, let queued = orphanStreaming.removeValue(forKey: callId) {
                 for q in queued { _ = applyOne(q) }
@@ -157,42 +250,100 @@ struct DeltaAccumulator: Sendable {
     /// in a fetch. The deltas buffered for it wait as behind a gap, and the
     /// fetched row steps over them, as `reconcile` does for any gap.
     mutating func adopt(_ early: [MessageDelta], row: ChatMessage) {
-        for d in early where d.type != "tool_output_streaming" { pending[d.seq] = d }
+        let wm = Self.watermark(of: row)
+        if wm.hasSeq || wm.epoch != nil {
+            reconcile(snapshot: row, authoritative: true)
+            _ = apply(early)
+            return
+        }
+        for d in early where !Self.isOutOfBand(d) {
+            if pending[d.seq] != nil || pending.count < Self.maxPendingDeltas {
+                pending[d.seq] = d
+            }
+        }
         reconcile(snapshot: row, authoritative: true)
     }
 
-    /// message_updated / message_sync: the DB snapshot lags the deltas.
-    /// Merge when we are ahead, replace when the snapshot is ahead.
+    private mutating func mergeMetadataAndTools(from snapshot: ChatMessage, appendTrailing: Bool) {
+        if var obj = snapshot.metadata.raw.object {
+            obj.removeValue(forKey: "streamEpoch")
+            obj.removeValue(forKey: "streamSeq")
+            message.metadata.merge(.object(obj))
+        } else {
+            message.metadata.merge(snapshot.metadata.raw)
+        }
+        for sp in snapshot.parts where sp.isTool {
+            if let idx = message.parts.firstIndex(where: { $0.toolCallId == sp.toolCallId && sp.toolCallId != nil }) {
+                if message.parts[idx].state != sp.state && !Self.regresses(message.parts[idx].state, sp.state) {
+                    message.parts[idx].state = sp.state
+                    message.parts[idx].output = sp.output
+                    message.parts[idx].errorText = sp.errorText
+                }
+                message.parts[idx].input = message.parts[idx].input.merging(sp.input)
+            }
+        }
+        if appendTrailing && snapshot.parts.count > message.parts.count {
+            for sp in snapshot.parts[message.parts.count...] {
+                var p = sp
+                p.index = message.parts.count
+                message.parts.append(p)
+            }
+        }
+    }
+
+    private func carryingLiveToolParts(into snapshot: ChatMessage) -> ChatMessage {
+        var next = snapshot
+        for i in next.parts.indices {
+            if let old = message.parts.first(where: { $0.toolCallId == next.parts[i].toolCallId && $0.toolCallId != nil }) {
+                next.parts[i].streamingOutput = old.streamingOutput
+                if Self.regresses(old.state, next.parts[i].state) {
+                    next.parts[i].state = old.state
+                    next.parts[i].output = old.output
+                    next.parts[i].errorText = old.errorText
+                }
+            }
+        }
+        return next
+    }
+
+    /// message_updated / message_sync / fetched snapshot reconciliation.
+    /// Uses authoritative (streamEpoch, streamSeq) watermarks whenever supplied
+    /// by the server so pending deltas above snapSeq are replayed losslessly.
     mutating func reconcile(snapshot: ChatMessage, authoritative: Bool) {
+        let wm = Self.watermark(of: snapshot)
+        if let se = wm.epoch, let cur = epoch, se != cur {
+            message = snapshot
+            epoch = se
+            lastSeq = wm.seq
+            seeded = wm.hasSeq
+            pending.removeAll()
+            orphanStreaming.removeAll()
+            return
+        }
+        if wm.hasSeq && (wm.seq > 0 || wm.epoch != nil) {
+            if epoch == nil { epoch = wm.epoch }
+            seeded = true
+            if let cur = epoch {
+                pending = pending.filter { $0.value.streamEpoch == nil || $0.value.streamEpoch == cur }
+            }
+            if wm.seq < lastSeq {
+                mergeMetadataAndTools(from: snapshot, appendTrailing: false)
+                return
+            }
+            message = carryingLiveToolParts(into: snapshot)
+            lastSeq = wm.seq
+            pending = pending.filter { $0.key > wm.seq }
+            _ = drainPending()
+            return
+        }
+        if epoch == nil { epoch = wm.epoch }
+
         let accText = message.parts.reduce(0) { $0 + $1.text.count }
         let snapText = snapshot.parts.reduce(0) { $0 + $1.text.count }
         let ahead = lastSeq > 0 && accText >= snapText && message.parts.count >= snapshot.parts.count
         if ahead && !authoritative {
-            message.metadata.merge(snapshot.metadata.raw)
-            for sp in snapshot.parts where sp.isTool {
-                if let idx = message.parts.firstIndex(where: { $0.toolCallId == sp.toolCallId && sp.toolCallId != nil }) {
-                    if message.parts[idx].state != sp.state && !Self.regresses(message.parts[idx].state, sp.state) {
-                        message.parts[idx].state = sp.state
-                        message.parts[idx].output = sp.output
-                        message.parts[idx].errorText = sp.errorText
-                    }
-                    message.parts[idx].input = message.parts[idx].input.merging(sp.input)
-                }
-            }
-            if snapshot.parts.count > message.parts.count {
-                for sp in snapshot.parts[message.parts.count...] {
-                    var p = sp
-                    p.index = message.parts.count
-                    message.parts.append(p)
-                }
-            }
+            mergeMetadataAndTools(from: snapshot, appendTrailing: true)
         } else {
-            // A fetched snapshot is the new base: deltas stuck behind a gap
-            // are already in it, so continue from the newest one seen.
-            // Not all of them: the database is written a beat behind the
-            // stream, so a tool that finished just before the fetch is still
-            // running in it, and dropping its result left the row on
-            // "Reading…" for the rest of the turn (Discord: tangcuyu).
             var finished: [MessageDelta] = []
             if authoritative, let newest = pending.keys.max() {
                 lastSeq = max(lastSeq, newest)
@@ -201,20 +352,7 @@ struct DeltaAccumulator: Sendable {
                     .sorted { $0.seq < $1.seq }
                 pending.removeAll()
             }
-            var next = snapshot
-            // Keep client-only streaming tails, and a finished tool finished:
-            // an older copy never puts it back to running.
-            for i in next.parts.indices {
-                if let old = message.parts.first(where: { $0.toolCallId == next.parts[i].toolCallId && $0.toolCallId != nil }) {
-                    next.parts[i].streamingOutput = old.streamingOutput
-                    if Self.regresses(old.state, next.parts[i].state) {
-                        next.parts[i].state = old.state
-                        next.parts[i].output = old.output
-                        next.parts[i].errorText = old.errorText
-                    }
-                }
-            }
-            message = next
+            message = carryingLiveToolParts(into: snapshot)
             for d in finished {
                 guard let idx = resolveIndex(d), message.parts[idx].isTool, !Self.isTerminal(message.parts[idx].state) else { continue }
                 _ = applyOne(d)

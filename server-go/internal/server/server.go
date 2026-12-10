@@ -274,6 +274,7 @@ type Server struct {
 	screenLiveSt screenLiveState    // G201e2: the Go screen's lanes and daemon
 	remoteFS   *remotehosts.Daemons // Go's own remote daemons, for a Go turn's file tools in a remote workspace
 	goTurns    bool                 // Go streams chat turns (turnsChildEnv)
+	turns      *turns.Runner        // main chat turn runner (live stream snapshot overlay)
 	subagents  *turns.Runner        // runs built-in subagent loops (turns.SubagentRunPath); nil while Node does
 	compactor  *turns.Runner        // the manual compact route's compactContext (turns.CompactManualPath); nil while Node does
 	stopGate   *turns.Runner        // lifecycle C: Node's stop gate (turns.StopGatePath); nil while Node holds the finalize window
@@ -615,6 +616,7 @@ func New(cfg Config) *Server {
 	s.remoteFS = &remotehosts.Daemons{DB: s.DB, Report: s.Bridge.RemoteHostReport}
 	if s.goTurns {
 		tr := turns.New(s.Bridge, s.DB, s.Threads)
+		s.turns = tr
 		tr.DataDir, tr.PublicPort = s.cfg.DataDir, s.cfg.PublicPort
 		// G7 (d) step 5: a Node-less turn's tool call starts the lazy child.
 		tr.NeedNode = s.Child.Need
@@ -883,6 +885,9 @@ func New(cfg Config) *Server {
 	}
 	if gen := s.Threads.Gen(); gen != nil {
 		ths.Busy = s.Threads.Busy
+		if s.turns != nil {
+			ths.OverlayLive = s.turns.OverlayLiveMessages
+		}
 		ths.BusyIDs = s.Threads.BusyIDs       // B29: batch delete
 		ths.BeginWrite = s.Threads.BeginWrite // B30: the notice row
 		ths.NodeIdle = func() bool { return s.Bridge.Idle != nil && s.Bridge.Idle() }

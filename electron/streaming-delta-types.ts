@@ -26,6 +26,7 @@ export interface BaseDelta {
     messageId: string;
     threadId: string;
     seq: number; // Sequence number for ordering and gap detection
+    streamEpoch?: string; // Unique epoch for one streaming tracker instance
 }
 
 /**
@@ -52,6 +53,7 @@ export interface TextDoneDelta extends BaseDelta {
  */
 export interface PartAddDelta extends BaseDelta {
     type: 'part_add';
+    partIndex?: number; // Explicit target index for idempotent insertion
     part: UIPart; // Complete new part
 }
 

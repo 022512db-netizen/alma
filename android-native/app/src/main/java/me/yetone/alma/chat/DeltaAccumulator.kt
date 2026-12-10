@@ -6,11 +6,18 @@ package me.yetone.alma.chat
 
 import me.yetone.alma.support.JsonValue
 
-class MessageDelta private constructor(val type: String, val seq: Int, val json: JsonValue) {
+class MessageDelta private constructor(
+    val type: String,
+    val seq: Int,
+    val streamEpoch: String?,
+    val explicitPartIndex: Int?,
+    val json: JsonValue,
+) {
     companion object {
         fun from(json: JsonValue): MessageDelta? {
             val type = json["type"]?.string ?: return null
-            return MessageDelta(type, json["seq"]?.int ?: 0, json)
+            val epoch = json["streamEpoch"]?.string?.takeIf { it.isNotEmpty() }
+            return MessageDelta(type, json["seq"]?.int ?: 0, epoch, json["partIndex"]?.int, json)
         }
     }
 }
@@ -18,20 +25,34 @@ class MessageDelta private constructor(val type: String, val seq: Int, val json:
 class DeltaAccumulator(message: ChatMessage) {
     var message: ChatMessage = message
         private set
-    private var lastSeq = 0
+    var epoch: String? = null
+        private set
+    var lastSeq = 0
+        private set
+    private var seeded = false
     private val pending = HashMap<Int, MessageDelta>()
     private val orphanStreaming = HashMap<String, MutableList<MessageDelta>>()
 
     private val parts: MutableList<Part> = message.parts.toMutableList()
 
+    init {
+        val wm = watermarkOf(message)
+        epoch = wm.epoch
+        lastSeq = wm.seq
+        seeded = wm.hasSeq
+    }
+
     private fun commit() { message = message.copy(parts = parts.toList()) }
+
+    val hasGap: Boolean get() = pending.isNotEmpty()
+    val pendingCount: Int get() = pending.size
 
     /**
      * A delta that never arrived (the socket dropped mid-turn) leaves every
      * later one waiting in [pending] for good: the reasoning stops at its
      * first token and the tool rows spin until the turn's final snapshot.
-     * Past this many waiting deltas the gap is not a reordering; the owner
-     * refetches and `reconcile(authoritative = true)` steps over it.
+     * Past this many waiting deltas the owner refetches immediately (smaller
+     * gaps still recover via the debounced resync timer).
      */
     val isStalled: Boolean get() = pending.size >= 20
 
@@ -39,21 +60,37 @@ class DeltaAccumulator(message: ChatMessage) {
     fun apply(deltas: List<MessageDelta>): Boolean {
         var changed = false
         for (d in deltas.sortedBy { it.seq }) {
-            if (d.type == "tool_output_streaming") {
+            if (isOutOfBand(d)) {
+                if (d.streamEpoch != null && epoch != null && d.streamEpoch != epoch) continue
                 changed = applyOne(d) || changed
                 continue
             }
-            if (lastSeq > 0 && d.seq <= lastSeq) continue
-            if (lastSeq > 0 && d.seq > lastSeq + 1) { pending[d.seq] = d; continue }
+            if (d.streamEpoch != null) {
+                if (epoch == null) epoch = d.streamEpoch
+                else if (d.streamEpoch != epoch) continue
+            }
+            if ((lastSeq > 0 || seeded) && d.seq <= lastSeq) continue
+            if ((lastSeq > 0 || seeded) && d.seq > lastSeq + 1) {
+                if (pending.containsKey(d.seq) || pending.size < MAX_PENDING_DELTAS) {
+                    pending[d.seq] = d
+                }
+                continue
+            }
             changed = applyOne(d) || changed
             lastSeq = d.seq
-            while (true) {
-                val next = pending.remove(lastSeq + 1) ?: break
-                changed = applyOne(next) || changed
-                lastSeq = next.seq
-            }
+            if (drainPending()) changed = true
         }
         if (changed) commit()
+        return changed
+    }
+
+    private fun drainPending(): Boolean {
+        var changed = false
+        while (true) {
+            val next = pending.remove(lastSeq + 1) ?: break
+            changed = applyOne(next) || changed
+            lastSeq = next.seq
+        }
         return changed
     }
 
@@ -82,8 +119,11 @@ class DeltaAccumulator(message: ChatMessage) {
             "part_add" -> {
                 val pj = d.json["part"] ?: return false
                 val p = Part.from(pj, parts.size)
-                parts.add(p)
                 val callId = p.toolCallId
+                if (!callId.isNullOrEmpty() && parts.any { it.toolCallId == callId }) return false
+                val explicit = d.explicitPartIndex
+                if (explicit != null && explicit >= 0 && explicit < parts.size) return false
+                parts.add(p)
                 if (callId != null) orphanStreaming.remove(callId)?.forEach { applyOne(it) }
                 return true
             }
@@ -148,53 +188,107 @@ class DeltaAccumulator(message: ChatMessage) {
      * fetched row steps over them, as [reconcile] does for any gap.
      */
     fun adopt(early: List<MessageDelta>, row: ChatMessage) {
-        for (d in early) if (d.type != "tool_output_streaming") pending[d.seq] = d
+        val wm = watermarkOf(row)
+        if (wm.hasSeq || wm.epoch != null) {
+            reconcile(row, authoritative = true)
+            apply(early)
+            return
+        }
+        for (d in early) {
+            if (!isOutOfBand(d) && (pending.containsKey(d.seq) || pending.size < MAX_PENDING_DELTAS)) {
+                pending[d.seq] = d
+            }
+        }
         reconcile(row, authoritative = true)
     }
 
-    /** message_updated / message_sync: merge when ahead, replace when the snapshot is ahead. */
+    private fun mergeMetadataAndTools(snapshot: ChatMessage, appendTrailing: Boolean) {
+        val rawMeta = snapshot.metadata.raw.obj?.let { map ->
+            if (map.containsKey("streamEpoch") || map.containsKey("streamSeq")) {
+                JsonValue.Obj(map.filterKeys { it != "streamEpoch" && it != "streamSeq" })
+            } else {
+                snapshot.metadata.raw
+            }
+        } ?: snapshot.metadata.raw
+        message = message.copy(metadata = message.metadata.merge(rawMeta))
+        for (sp in snapshot.parts) {
+            if (!sp.isTool || sp.toolCallId == null) continue
+            val idx = parts.indexOfFirst { it.toolCallId == sp.toolCallId }
+            if (idx < 0) continue
+            var p = parts[idx]
+            if (p.state != sp.state && !regresses(p.state, sp.state)) {
+                p = p.copy(state = sp.state, output = sp.output, errorText = sp.errorText)
+            }
+            parts[idx] = p.copy(input = p.input.merging(sp.input))
+        }
+        if (appendTrailing && snapshot.parts.size > parts.size) {
+            for (sp in snapshot.parts.drop(parts.size)) parts.add(sp.copy(index = parts.size))
+        }
+        commit()
+    }
+
+    private fun replacePreservingLiveTools(snapshot: ChatMessage) {
+        val next = snapshot.parts.map { np ->
+            val old = parts.firstOrNull { it.toolCallId != null && it.toolCallId == np.toolCallId }
+            when {
+                old == null -> np
+                regresses(old.state, np.state) -> np.copy(state = old.state, output = old.output, errorText = old.errorText, streamingOutput = old.streamingOutput)
+                else -> np.copy(streamingOutput = old.streamingOutput)
+            }
+        }
+        parts.clear()
+        parts.addAll(next)
+        message = snapshot.copy(parts = parts.toList())
+    }
+
+    /** message_updated / message_sync / fetched snapshot reconciliation. */
     fun reconcile(snapshot: ChatMessage, authoritative: Boolean) {
+        val wm = watermarkOf(snapshot)
+        val snapEpoch = wm.epoch
+        val snapSeq = wm.seq
+        if (snapEpoch != null && epoch != null && snapEpoch != epoch) {
+            epoch = snapEpoch
+            lastSeq = snapSeq
+            seeded = wm.hasSeq
+            pending.clear()
+            orphanStreaming.clear()
+            parts.clear()
+            parts.addAll(snapshot.parts)
+            message = snapshot.copy(parts = parts.toList())
+            return
+        }
+        if (wm.hasSeq && (snapSeq > 0 || snapEpoch != null)) {
+            if (epoch == null) epoch = snapEpoch
+            seeded = true
+            val curEpoch = epoch
+            if (curEpoch != null) {
+                pending.entries.removeIf { it.value.streamEpoch != null && it.value.streamEpoch != curEpoch }
+            }
+            if (snapSeq < lastSeq) {
+                mergeMetadataAndTools(snapshot, appendTrailing = false)
+                return
+            }
+            replacePreservingLiveTools(snapshot)
+            lastSeq = snapSeq
+            pending.keys.removeIf { it <= snapSeq }
+            if (drainPending()) commit()
+            return
+        }
+        if (epoch == null) epoch = snapEpoch
+
         val accText = parts.sumOf { it.text.length }
         val snapText = snapshot.parts.sumOf { it.text.length }
         val ahead = lastSeq > 0 && accText >= snapText && parts.size >= snapshot.parts.size
         if (ahead && !authoritative) {
-            message = message.copy(metadata = message.metadata.merge(snapshot.metadata.raw))
-            for (sp in snapshot.parts) {
-                if (!sp.isTool || sp.toolCallId == null) continue
-                val idx = parts.indexOfFirst { it.toolCallId == sp.toolCallId }
-                if (idx < 0) continue
-                var p = parts[idx]
-                if (p.state != sp.state && !regresses(p.state, sp.state)) p = p.copy(state = sp.state, output = sp.output, errorText = sp.errorText)
-                parts[idx] = p.copy(input = p.input.merging(sp.input))
-            }
-            if (snapshot.parts.size > parts.size) {
-                for (sp in snapshot.parts.drop(parts.size)) parts.add(sp.copy(index = parts.size))
-            }
-            commit()
+            mergeMetadataAndTools(snapshot, appendTrailing = true)
         } else {
-            // A fetched snapshot is the new base: deltas stuck behind a gap
-            // are already in it, so continue from the newest one seen.
-            // Not all of them: the database is written a beat behind the
-            // stream, so a tool that finished just before the fetch is still
-            // running in it, and dropping its result left the row on
-            // "Reading…" for the rest of the turn (Discord: tangcuyu).
             var finished = emptyList<MessageDelta>()
             if (authoritative) pending.keys.maxOrNull()?.let { newest ->
                 lastSeq = maxOf(lastSeq, newest)
                 finished = pending.values.filter { it.type == "tool_output_set" && isTerminal(it.json["state"]?.string) }.sortedBy { it.seq }
                 pending.clear()
             }
-            val next = snapshot.parts.map { np ->
-                val old = parts.firstOrNull { it.toolCallId != null && it.toolCallId == np.toolCallId }
-                when {
-                    old == null -> np
-                    // A finished tool is never running again in an older copy.
-                    regresses(old.state, np.state) -> np.copy(state = old.state, output = old.output, errorText = old.errorText, streamingOutput = old.streamingOutput)
-                    else -> np.copy(streamingOutput = old.streamingOutput)
-                }
-            }
-            parts.clear()
-            parts.addAll(next)
+            replacePreservingLiveTools(snapshot)
             for (d in finished) {
                 val idx = resolveIndex(d) ?: continue
                 if (parts[idx].isTool && !isTerminal(parts[idx].state)) applyOne(d)
@@ -203,9 +297,22 @@ class DeltaAccumulator(message: ChatMessage) {
         }
     }
 
+    data class StreamWatermark(val epoch: String?, val seq: Int, val hasSeq: Boolean)
+
     companion object {
         const val MAX_STREAMING_TAIL = 100_000
+        const val MAX_PENDING_DELTAS = 512
         private val TERMINAL = setOf("output-available", "output-error", "output-denied")
+        fun watermarkOf(message: ChatMessage): StreamWatermark {
+            val epoch = message.metadata.raw["streamEpoch"]?.string?.takeIf { it.isNotEmpty() }
+            val rawSeq = message.metadata.raw["streamSeq"]?.int
+            return if (rawSeq != null && rawSeq >= 0) StreamWatermark(epoch, rawSeq, true)
+            else StreamWatermark(epoch, 0, false)
+        }
+        private fun isOutOfBand(d: MessageDelta): Boolean {
+            if (d.type == "tool_output_streaming") return true
+            return d.type == "part_update" && d.explicitPartIndex == -1 && !d.json["toolCallId"]?.string.isNullOrEmpty()
+        }
         fun isTerminal(state: String?) = state in TERMINAL
         /** A snapshot older than the stream would put a finished tool back to running. */
         fun regresses(from: String?, to: String?) = isTerminal(from) && !isTerminal(to)

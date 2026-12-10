@@ -134,7 +134,8 @@ final class ThreadModel {
     private var ledger = ThreadLedger()
     private var accumulators: [String: DeltaAccumulator] = [:]
     private var earlyDeltas: [String: [MessageDelta]] = [:]
-    private var lastGapResync = Date.distantPast
+    private var gapResync = GapResync()
+    private var gapResyncTask: Task<Void, Never>?
     private var activePath: [String] = []
     private var loadTask: Task<Void, Never>?
     private var creation: Task<Bool, Never>?
@@ -391,8 +392,40 @@ final class ThreadModel {
     private func endTurnFromSync() {
         isGenerating = false
         for id in accumulators.keys { finalizeStreaming(id) }
+        earlyDeltas.removeAll()
+        gapResyncTask?.cancel()
+        gapResyncTask = nil
+        gapResync.resetAll()
         scheduleCacheSave()
         drainQueue()
+    }
+
+    private func scheduleGapResync(id: String) {
+        if let acc = accumulators[id], acc.isStalled, gapResync.due(id) {
+            gapResyncTask?.cancel()
+            gapResyncTask = nil
+            Log.chat.info("delta gap for …\(id.suffix(6)): resync (#\(self.gapResync.count(id)))")
+            resync()
+            return
+        }
+        if (earlyDeltas[id]?.count ?? 0) >= 20, gapResync.due(id) {
+            gapResyncTask?.cancel()
+            gapResyncTask = nil
+            Log.chat.info("deltas for unseen …\(id.suffix(6)): resync (#\(self.gapResync.count(id)))")
+            resync()
+            return
+        }
+        guard gapResyncTask == nil else { return }
+        gapResyncTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: GapResync.debounceNs)
+            guard let self, !Task.isCancelled else { return }
+            self.gapResyncTask = nil
+            let stalledIds = self.accumulators.compactMap { $0.value.hasGap ? $0.key : nil }
+            let orphanIds = self.earlyDeltas.compactMap { !$0.value.isEmpty ? $0.key : nil }
+            guard let target = (stalledIds + orphanIds).first(where: { self.gapResync.due($0) }) else { return }
+            Log.chat.info("delta gap timer for …\(target.suffix(6)): resync (#\(self.gapResync.count(target)))")
+            self.resync()
+        }
     }
 
     /// A "reply finished" notification for this thread arrived at `at`.
@@ -519,17 +552,37 @@ final class ThreadModel {
             messages = merged
             earlierCount = earlier
             activePath = t.activePath
+            let rawById = Dictionary(snapshot.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
             for m in merged where accumulators[m.id] != nil {
-                accumulators[m.id]?.reconcile(snapshot: m, authoritative: true)
+                let raw = rawById[m.id]
+                let hadGap = accumulators[m.id]?.hasGap == true
+                let wm = raw.map(DeltaAccumulator.watermark(of:))
+                let hasWatermark = wm?.epoch != nil || (wm?.hasSeq == true)
+                let source = (raw != nil && (hadGap || hasWatermark)) ? raw! : m
+                accumulators[m.id]?.reconcile(snapshot: source, authoritative: true)
+                if let updated = accumulators[m.id] {
+                    replace(updated.message)
+                    if updated.hasGap {
+                        scheduleGapResync(id: m.id)
+                    } else {
+                        gapResync.reset(m.id)
+                    }
+                }
             }
             // Rows streaming in whose message_added was missed: the fetch
             // brought them, with the deltas buffered for them behind.
             for m in merged where accumulators[m.id] == nil {
                 guard let early = earlyDeltas.removeValue(forKey: m.id) else { continue }
-                var acc = DeltaAccumulator(message: m)
-                acc.adopt(early, row: m)
+                let source = rawById[m.id] ?? m
+                var acc = DeltaAccumulator(message: source)
+                acc.adopt(early, row: source)
                 accumulators[m.id] = acc
                 replace(acc.message)
+                if acc.hasGap {
+                    scheduleGapResync(id: m.id)
+                } else {
+                    gapResync.reset(m.id)
+                }
             }
             if let changed = generatingChangedAt, changed > requestedAt {
                 // A live event (or a send) moved the flag while this was in flight.
@@ -1345,6 +1398,10 @@ final class ThreadModel {
             if on { noteStreamActivity() }
             if !on && reason != "reset" {
                 for id in accumulators.keys { finalizeStreaming(id) }
+                earlyDeltas.removeAll()
+                gapResyncTask?.cancel()
+                gapResyncTask = nil
+                gapResync.resetAll()
                 turnEndTick &+= 1
                 scheduleCacheSave()
                 drainQueue()
@@ -1364,6 +1421,11 @@ final class ThreadModel {
                 if let early = earlyDeltas.removeValue(forKey: m.id) { _ = acc.apply(early) }
                 accumulators[m.id] = acc
                 replace(acc.message)
+                if acc.hasGap {
+                    scheduleGapResync(id: m.id)
+                } else {
+                    gapResync.reset(m.id)
+                }
             }
         case "message_delta":
             noteStreamActivity()
@@ -1375,16 +1437,15 @@ final class ThreadModel {
                 if let existing = messages.first(where: { $0.id == id }) {
                     accumulators[id] = DeltaAccumulator(message: existing)
                 } else {
-                    earlyDeltas[id, default: []].append(contentsOf: deltas)
-                    // A stream sends only deltas: a message_added lost while
-                    // the socket was down (a long compaction) left the reply
-                    // missing for the whole turn (Discord: Asty). Past a
-                    // reordering's worth, fetch the row.
-                    if (earlyDeltas[id]?.count ?? 0) >= 20, Date().timeIntervalSince(lastGapResync) > 3 {
-                        lastGapResync = Date()
-                        Log.chat.info("deltas for unseen …\(id.suffix(6)): resync")
-                        resync()
+                    let cur = earlyDeltas[id]?.count ?? 0
+                    let room = DeltaAccumulator.maxPendingDeltas - cur
+                    if room > 0 {
+                        earlyDeltas[id, default: []].append(contentsOf: deltas.prefix(room))
                     }
+                    // A stream sends only deltas: even a short burst for an
+                    // unseen row (when message_added was dropped) must trigger
+                    // a debounced/backed-off refetch.
+                    scheduleGapResync(id: id)
                     break
                 }
             }
@@ -1392,10 +1453,10 @@ final class ThreadModel {
                 replace(accumulators[id]!.message)
                 streamTick &+= 1
             }
-            if accumulators[id]!.isStalled, Date().timeIntervalSince(lastGapResync) > 3 {
-                lastGapResync = Date()
-                Log.chat.info("delta gap for …\(id.suffix(6)): resync")
-                resync()
+            if accumulators[id]!.hasGap {
+                scheduleGapResync(id: id)
+            } else {
+                gapResync.reset(id)
             }
         case "message_updated", "message_sync", "message_streaming":
             guard let m = ChatMessage(e.data) else { break }
@@ -1404,6 +1465,11 @@ final class ThreadModel {
             if accumulators[m.id] != nil {
                 accumulators[m.id]!.reconcile(snapshot: m, authoritative: e.type == "message_sync")
                 replace(accumulators[m.id]!.message)
+                if accumulators[m.id]!.hasGap {
+                    scheduleGapResync(id: m.id)
+                } else {
+                    gapResync.reset(m.id)
+                }
             } else {
                 ledger.merge(m, into: &messages)
             }
@@ -1446,6 +1512,11 @@ final class ThreadModel {
         case "generation_error":
             lastError = e.data["error"]?.string
             isGenerating = false
+            for id in accumulators.keys { finalizeStreaming(id) }
+            earlyDeltas.removeAll()
+            gapResyncTask?.cancel()
+            gapResyncTask = nil
+            gapResync.resetAll()
             // After a failed reply, what waits is the reader's to send.
             if !queued.isEmpty { holdQueue = true }
         case "generation_completed":

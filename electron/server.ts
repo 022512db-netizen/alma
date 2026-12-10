@@ -3101,9 +3101,21 @@ interface PartSnapshot {
 interface DeltaTrackerState {
     messageId: string;
     threadId: string;
+    storageId?: string;
+    epoch: string;
     lastSeq: number;
     lastParts: PartSnapshot[];
 }
+
+interface LiveStreamSnapshot {
+    threadId: string;
+    messageId: string;
+    epoch: string;
+    seq: number;
+    parts: UIPart[];
+}
+
+const MAX_SUBAGENT_PENDING_DELTAS = 512;
 
 /**
  * StreamingDeltaTracker computes deltas between consecutive streaming updates.
@@ -3115,6 +3127,8 @@ interface DeltaTrackerState {
  */
 class StreamingDeltaTracker {
     private states = new Map<string, DeltaTrackerState>();
+    private liveByStorageId = new Map<string, LiveStreamSnapshot>();
+    private nextEpoch = 0;
     private syncInterval: number;
 
     /** WeakMap-based output identity tracking — avoids retaining large output objects */
@@ -3152,11 +3166,55 @@ class StreamingDeltaTracker {
      * Initialize tracking for a new message
      */
     initMessage(messageId: string, threadId: string): void {
+        const prev = this.states.get(messageId);
+        if (prev?.storageId) {
+            const live = this.liveByStorageId.get(prev.storageId);
+            if (live && live.epoch === prev.epoch) {
+                this.liveByStorageId.delete(prev.storageId);
+            }
+        }
         this.states.set(messageId, {
             messageId,
             threadId,
+            epoch: `node-${Date.now()}-${++this.nextEpoch}`,
             lastSeq: 0,
             lastParts: [],
+        });
+    }
+
+    getWatermark(messageId: string): { streamEpoch: string; streamSeq: number } | undefined {
+        const state = this.states.get(messageId);
+        if (!state) return undefined;
+        return { streamEpoch: state.epoch, streamSeq: state.lastSeq };
+    }
+
+    getLiveForMessage(threadId: string, storageMessageId: string): LiveStreamSnapshot | undefined {
+        const live = this.liveByStorageId.get(storageMessageId);
+        if (!live || live.threadId !== threadId) return undefined;
+        return live;
+    }
+
+    private recordLive(state: DeltaTrackerState, storageId: string, currentParts: UIPart[]): void {
+        state.storageId = storageId;
+        // Clone each part shell (and plain input object shell) without copying
+        // immutable strings or large tool outputs: readUIMessageStream is
+        // de-cloned (scripts/patch-ai-clone.mjs) and mutates part objects in
+        // place before the next computeDeltas advances state.lastSeq.
+        const parts = currentParts.map(part => {
+            if (!part || typeof part !== 'object') return part;
+            const rec = part as Record<string, unknown>;
+            const input = rec.input;
+            if (input && typeof input === 'object' && !Array.isArray(input)) {
+                return { ...rec, input: { ...(input as Record<string, unknown>) } } as UIPart;
+            }
+            return { ...rec } as UIPart;
+        });
+        this.liveByStorageId.set(storageId, {
+            threadId: state.threadId,
+            messageId: storageId,
+            epoch: state.epoch,
+            seq: state.lastSeq,
+            parts,
         });
     }
 
@@ -3197,6 +3255,7 @@ class StreamingDeltaTracker {
             this.initMessage(messageId, threadId);
             const newState = this.states.get(messageId)!;
             newState.lastParts = this.snapshotParts(currentParts);
+            this.recordLive(newState, deltaMessageId, currentParts);
             return [];
         }
 
@@ -3211,6 +3270,7 @@ class StreamingDeltaTracker {
                 messageId: deltaMessageId,
                 threadId,
                 seq: state.lastSeq,
+                partIndex: i,
                 part: currentParts[i],
             } as PartAddDelta);
         }
@@ -3388,8 +3448,13 @@ class StreamingDeltaTracker {
             }
         }
 
+        for (const delta of deltas) {
+            delta.streamEpoch = state.epoch;
+        }
+
         // Update snapshot in place — reuse existing objects to reduce GC pressure
         this.updateSnapshot(state, currentParts);
+        this.recordLive(state, deltaMessageId, currentParts);
 
         return deltas;
     }
@@ -3398,6 +3463,13 @@ class StreamingDeltaTracker {
      * Clean up tracking for a completed message
      */
     cleanup(messageId: string): void {
+        const state = this.states.get(messageId);
+        if (state?.storageId) {
+            const live = this.liveByStorageId.get(state.storageId);
+            if (live && live.epoch === state.epoch) {
+                this.liveByStorageId.delete(state.storageId);
+            }
+        }
         this.states.delete(messageId);
     }
 
@@ -4493,6 +4565,7 @@ export class APIServer {
             message: { id: string; role: 'assistant'; parts: any[] };
             parentToolCallId: string;
             lastSeq: number;
+            pending: Map<number, MessageDelta>;
             lastDbWriteMs: number;
         }
     >();
@@ -16195,7 +16268,16 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 `[getThread] id=${id} dbTime=${dbTime}ms extractTime=${extractTime}ms totalTime=${totalTime}ms messageCount=${thread.messages.length}${window ? ` window=${JSON.stringify(window)}` : ''}`
             );
 
-            res.json({ ...thread, messages: messagesWithExtractedImages.map(message => this.slimMessageForRenderer(message)) });
+            const overlayLive = (message: (typeof messagesWithExtractedImages)[number]) => {
+                const live = streamingDeltaTracker.getLiveForMessage(id, message.id);
+                if (!live) return message;
+                return {
+                    ...message,
+                    message: { ...message.message, parts: live.parts },
+                    metadata: { ...(message.metadata || {}), streamEpoch: live.epoch, streamSeq: live.seq },
+                };
+            };
+            res.json({ ...thread, messages: messagesWithExtractedImages.map(message => this.slimMessageForRenderer(overlayLive(message))) });
         } catch (error) {
             console.error('Error getting thread:', error);
             res.status(500).json({ error: `Failed to get thread: ${error instanceof Error ? error.message : String(error)}` });
@@ -17764,6 +17846,13 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             }
 
             case 'part_add': {
+                const toolCallId = (delta.part as { toolCallId?: string } | undefined)?.toolCallId;
+                if (toolCallId && parts.some((p: { toolCallId?: string }) => p?.toolCallId === toolCallId)) {
+                    break;
+                }
+                if (typeof delta.partIndex === 'number' && delta.partIndex >= 0 && delta.partIndex < parts.length) {
+                    break;
+                }
                 parts.push(structuredClone(delta.part));
                 break;
             }
@@ -17850,6 +17939,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                     },
                     parentToolCallId: addedPayload.context.parentToolCallId,
                     lastSeq: 0,
+                    pending: new Map(),
                     lastDbWriteMs: 0,
                 });
 
@@ -17896,6 +17986,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                     },
                     parentToolCallId: deltaPayload.context.parentToolCallId,
                     lastSeq: 0,
+                    pending: new Map(),
                     lastDbWriteMs: 0,
                 };
                 this.subagentAccumulators.set(accKey, acc);
@@ -17903,11 +17994,29 @@ Write it in the same language as the user's message. No quotes, no trailing punc
 
             const sorted = [...deltaPayload.deltas].sort((a, b) => a.seq - b.seq);
             for (const delta of sorted) {
+                const isOutOfBand =
+                    delta.type === 'tool_output_streaming' || (delta.type === 'part_update' && delta.partIndex === -1 && Boolean(delta.toolCallId));
+                if (isOutOfBand) {
+                    this.applyDeltaToPartsArray(acc.message.parts as any[], delta);
+                    continue;
+                }
                 if (delta.seq <= acc.lastSeq) continue;
-                if (acc.lastSeq > 0 && delta.seq > acc.lastSeq + 1) continue;
+                if (acc.lastSeq > 0 && delta.seq > acc.lastSeq + 1) {
+                    if (acc.pending.size < MAX_SUBAGENT_PENDING_DELTAS) {
+                        acc.pending.set(delta.seq, delta);
+                    }
+                    continue;
+                }
 
                 this.applyDeltaToPartsArray(acc.message.parts as any[], delta);
                 acc.lastSeq = delta.seq;
+                while (acc.pending.size > 0) {
+                    const next = acc.pending.get(acc.lastSeq + 1);
+                    if (!next) break;
+                    acc.pending.delete(acc.lastSeq + 1);
+                    this.applyDeltaToPartsArray(acc.message.parts as any[], next);
+                    acc.lastSeq = next.seq;
+                }
             }
 
             // Throttle DB writes like the main stream loop does: the UI is already
@@ -31963,27 +32072,30 @@ ${memoryList}`;
                     prevIsReasoning = isReasoning;
 
                     if (!exists) {
-                        // Broadcast message_added so the message appears in the thread
-                        // Note: Don't check isInActivePath here - new messages aren't in the path yet
+                        // Initialize delta tracking before broadcasting message_added so the row carries its exact watermark.
+                        streamingDeltaTracker.initMessage(uiMessageId, threadId);
+                        streamingDeltaTracker.computeDeltas(uiMessageId, threadId, m.message.parts || [], m.id);
+                        const wm = streamingDeltaTracker.getWatermark(uiMessageId);
                         const mForBroadcast = this.extractAndPersistImages(m);
                         const enrichedMessage = this.enrichMessageForBroadcast(mForBroadcast);
-                        this.broadcastThreadSync('message_added', enrichedMessage);
-                        // Initialize delta tracking for this message (use uiMessageId for consistency)
-                        streamingDeltaTracker.initMessage(uiMessageId, threadId);
-                        // Set initial state with current parts
-                        streamingDeltaTracker.computeDeltas(uiMessageId, threadId, m.message.parts || []);
+                        this.broadcastThreadSync(
+                            'message_added',
+                            wm ? { ...enrichedMessage, metadata: { ...(enrichedMessage.metadata || {}), ...wm } } : enrichedMessage
+                        );
                     } else {
                         // Edge case: tracker doesn't have message but DB says it exists
                         // This can happen with ACP providers or retries
                         // IMPORTANT: Frontend needs message_added to initialize deltaAccumulator
                         // so we must send it even if the message exists in DB
+                        streamingDeltaTracker.initMessage(uiMessageId, threadId);
+                        streamingDeltaTracker.computeDeltas(uiMessageId, threadId, m.message.parts || [], m.id);
+                        const wm = streamingDeltaTracker.getWatermark(uiMessageId);
                         const mForBroadcast = this.extractAndPersistImages(m);
                         const enrichedMessage = this.enrichMessageForBroadcast(mForBroadcast);
-                        this.broadcastThreadSync('message_added', enrichedMessage);
-                        // Initialize delta tracking
-                        streamingDeltaTracker.initMessage(uiMessageId, threadId);
-                        // Set initial state with current parts
-                        streamingDeltaTracker.computeDeltas(uiMessageId, threadId, m.message.parts || []);
+                        this.broadcastThreadSync(
+                            'message_added',
+                            wm ? { ...enrichedMessage, metadata: { ...(enrichedMessage.metadata || {}), ...wm } } : enrichedMessage
+                        );
                     }
                 }
 

@@ -675,6 +675,9 @@ func (s *Service) getThread(w http.ResponseWriter, r *http.Request, _ []byte, _ 
 			}
 		}
 	}
+	if s.OverlayLive != nil && s.OverlayLive(id, t) {
+		body = jsonx.Marshal(t)
+	}
 	httpx.Send(w, r, 200, "application/json; charset=utf-8", body)
 	return nil
 }

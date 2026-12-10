@@ -664,17 +664,80 @@ func (a *App) applySnapshot(ts *threadState, snap *api.ThreadWithMessages, reque
 	genuine := ledger.IsGenuineEntryFetch(snap.ID, ts.id, &requestedAt, ts.entryFence, ts.lastApplied)
 	switch ledger.DecideSnapshotApplication(genuine, ts.data != nil, false) {
 	case ledger.Reconcile:
+		snapByID := make(map[string]api.Message, len(snap.Messages))
+		for i := range snap.Messages {
+			snapByID[snap.Messages[i].ID] = snap.Messages[i]
+		}
 		next, _ := ts.ledger.ReconcileSnapshot(ts.data, snap, requestedAt)
+		// Adopt deltas buffered for rows whose message_added was lost, and
+		// reconcile active accumulators against the raw server snapshot (not
+		// the ledger-held live copy, which cannot clear a delta gap) then write
+		// the protected live view back into next.Messages so streaming tails
+		// and terminal tool states never flash backwards until the next delta.
+		for i := range next.Messages {
+			m := next.Messages[i]
+			slot := m.Metadata.SlotID
+			if acc := ts.accs[m.ID]; acc != nil {
+				raw, hasRaw := snapByID[m.ID]
+				hadGap := acc.HasGap()
+				rawEpoch, rawSeq, rawHasSeq := "", int64(0), false
+				if hasRaw {
+					rawEpoch, rawSeq, rawHasSeq = api.MessageStreamWatermark(&raw)
+				}
+				hasWatermark := rawEpoch != "" || (rawHasSeq && rawSeq >= 0)
+				lt, hasLive := ts.ledger.LiveWriteTime(m.ID)
+				snapCurrent := !hasLive || lt <= requestedAt
+				src := m
+				if hasRaw && (hadGap || hasWatermark) {
+					src = raw
+				}
+				beforeStale := acc.StaleSnapshots
+				acc.ReconcileSnapshot(src, hadGap || hasWatermark || snapCurrent)
+				if delta := acc.StaleSnapshots - beforeStale; delta > 0 {
+					streamDiagCounters.staleSnapshots.Add(delta)
+				}
+				mergedMsg := acc.Msg.Clone()
+				if slot != "" && mergedMsg.Metadata.SlotID != slot {
+					mergedMsg.Metadata.SlotID = slot
+				}
+				next.Messages[i] = mergedMsg
+				streamDiagCounters.snapshotWritebacks.Add(1)
+				if acc.HasGap() {
+					a.scheduleGapResync(ts.id, m.ID)
+				} else {
+					a.clearGapResync(ts.id, m.ID)
+				}
+				continue
+			}
+			if early := ts.early[m.ID]; len(early) > 0 {
+				delete(ts.early, m.ID)
+				src := m
+				if raw, hasRaw := snapByID[m.ID]; hasRaw {
+					src = raw
+				}
+				acc := api.NewAccumulator(src)
+				beforeDedup := acc.PartAddDeduped
+				acc.AdoptSnapshotEarly(early)
+				if delta := acc.PartAddDeduped - beforeDedup; delta > 0 {
+					streamDiagCounters.partAddDeduped.Add(delta)
+				}
+				ts.accs[m.ID] = acc
+				mergedMsg := acc.Msg.Clone()
+				if slot != "" && mergedMsg.Metadata.SlotID != slot {
+					mergedMsg.Metadata.SlotID = slot
+				}
+				next.Messages[i] = mergedMsg
+				streamDiagCounters.snapshotWritebacks.Add(1)
+				if acc.HasGap() {
+					a.scheduleGapResync(ts.id, m.ID)
+				} else {
+					a.clearGapResync(ts.id, m.ID)
+				}
+			}
+		}
 		a.setMessages(ts, next, "fetch")
 		ra := requestedAt
 		ts.lastApplied = &ra
-		// Accumulators follow the authoritative rows they exist for.
-		for i := range next.Messages {
-			m := next.Messages[i]
-			if acc := ts.accs[m.ID]; acc != nil {
-				acc.MergeSnapshot(m)
-			}
-		}
 	case ledger.CacheMetadata:
 		a.setMessages(ts, ts.ledger.ApplyCacheMetadata(ts.data, snap), "metadata")
 	case ledger.Block:

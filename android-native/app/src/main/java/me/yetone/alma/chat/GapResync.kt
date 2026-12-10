@@ -22,9 +22,20 @@ class GapResync(private val now: () -> Long = System::currentTimeMillis) {
         return true
     }
 
+    fun reset(id: String) {
+        last.remove(id)
+        tries.remove(id)
+    }
+
+    fun resetAll() {
+        last.clear()
+        tries.clear()
+    }
+
     fun count(id: String): Int = tries[id] ?: 0
 
     companion object {
+        const val DEBOUNCE_MS = 300L
         const val BASE_MS = 3_000L
         const val MAX_MS = 60_000L
     }

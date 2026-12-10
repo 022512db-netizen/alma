@@ -125,6 +125,7 @@ class ThreadModel private constructor(
     private val accumulators = HashMap<String, DeltaAccumulator>()
     private val earlyDeltas = HashMap<String, MutableList<MessageDelta>>()
     private val gapResync = GapResync()
+    private var gapResyncJob: Job? = null
     /** Streamed messages stuck behind a lost delta when the running fetch
      *  was asked for: its snapshot is their new base. */
     private var gapIds: Set<String> = emptySet()
@@ -432,8 +433,34 @@ class ThreadModel private constructor(
     private var resyncQueued = false
 
     private fun gapResyncNow(ids: Set<String>) {
+        gapResyncJob?.cancel()
+        gapResyncJob = null
         gapIds = ids
         loadJob = app.scope.launch { fetch(tail = GAP_TAIL) }
+    }
+
+    private fun scheduleGapResync(id: String) {
+        val acc = accumulators[id]
+        val immediateGap = acc != null && acc.isStalled
+        val immediateEarly = (earlyDeltas[id]?.size ?: 0) >= EARLY_DELTAS_FETCH
+        if ((immediateGap || immediateEarly) && loadJob?.isActive != true && gapResync.due(id)) {
+            val targets = if (immediateGap) accumulators.filterValues { it.hasGap }.keys else setOf(id)
+            Log.chat.info("delta gap for …${id.takeLast(6)}: resync (#${gapResync.count(id)})")
+            gapResyncNow(targets)
+            return
+        }
+        if (gapResyncJob?.isActive == true) return
+        gapResyncJob = app.scope.launch {
+            delay(GapResync.DEBOUNCE_MS)
+            gapResyncJob = null
+            if (loadJob?.isActive == true) return@launch
+            val stalledIds = accumulators.filterValues { it.hasGap }.keys
+            val orphanIds = earlyDeltas.filterValues { it.isNotEmpty() }.keys
+            val all = stalledIds + orphanIds
+            val target = all.firstOrNull { gapResync.due(it) } ?: return@launch
+            Log.chat.info("delta gap timer for …${target.takeLast(6)}: resync (#${gapResync.count(target)})")
+            gapResyncNow(all)
+        }
     }
 
     /** No page holds this model any more: a first load still in flight is
@@ -495,15 +522,18 @@ class ThreadModel private constructor(
             messages = r.messages
             earlierCount = earlier
             takeServerPath(t.activePath, r.activePath)
+            val rawById = snapshot.associateBy { it.id }
             // Rows streaming in whose message_added was missed: the fetch
             // brought them, with the deltas buffered for them behind.
             for (id in earlyDeltas.keys.toList()) {
                 if (accumulators.containsKey(id)) continue
                 val row = r.messages.firstOrNull { it.id == id } ?: continue
-                val acc = DeltaAccumulator(row)
-                acc.adopt(earlyDeltas.remove(id) ?: emptyList(), row)
+                val source = rawById[id] ?: row
+                val acc = DeltaAccumulator(source)
+                acc.adopt(earlyDeltas.remove(id) ?: emptyList(), source)
                 accumulators[id] = acc
                 replace(acc.message)
+                if (acc.hasGap) scheduleGapResync(id) else gapResync.reset(id)
             }
             // A stream written after the request is ahead of this snapshot.
             val gap = gapIds
@@ -513,14 +543,18 @@ class ThreadModel private constructor(
                 // The ledger keeps the live row for a message still streaming,
                 // so reconciling with it could never fill the gap: the loop
                 // refetched every 3s for the rest of the turn. The gap's
-                // fix is the server's copy.
-                val fromServer = if (m.id in gap) snapshot.firstOrNull { it.id == m.id } else null
-                if (fromServer != null) {
-                    acc.reconcile(fromServer, authoritative = true)
-                    replace(acc.message)
+                // fix is the server's copy (preferring watermarked overlays).
+                val raw = rawById[m.id]
+                val wm = raw?.let { DeltaAccumulator.watermarkOf(it) }
+                val hasWatermark = wm != null && (wm.epoch != null || wm.hasSeq)
+                val useRaw = raw != null && (m.id in gap || acc.hasGap || hasWatermark)
+                if (useRaw) {
+                    acc.reconcile(raw!!, authoritative = true)
                 } else {
                     acc.reconcile(m, authoritative = ledger.snapshotIsCurrent(m.id, requestedAt))
                 }
+                replace(acc.message)
+                if (acc.hasGap) scheduleGapResync(m.id) else gapResync.reset(m.id)
             }
             healCompaction()
             Log.chat.info("fetch $threadId ok: snapshot=${snapshot.size} merged=${r.messages.size} wasLoaded=$loaded title=${t.title} ${page.bytes / 1024}KB ${secs(requestedAt)}")
@@ -1267,6 +1301,10 @@ class ThreadModel private constructor(
                 if (on) noteStreamActivity()
                 if (!on && reason != "reset") {
                     for (id in accumulators.keys.toList()) finalizeStreaming(id)
+                    earlyDeltas.clear()
+                    gapResyncJob?.cancel()
+                    gapResyncJob = null
+                    gapResync.resetAll()
                     turnEndTick += 1
                     scheduleCacheSave()
                     drainQueue()
@@ -1288,6 +1326,7 @@ class ThreadModel private constructor(
                     earlyDeltas.remove(m.id)?.let { acc.apply(it) }
                     accumulators[m.id] = acc
                     replace(acc.message)
+                    if (acc.hasGap) scheduleGapResync(m.id) else gapResync.reset(m.id)
                 }
             }
             "message_delta" -> {
@@ -1301,15 +1340,12 @@ class ThreadModel private constructor(
                     val existing = messages.firstOrNull { it.id == id }
                     if (existing == null) {
                         val early = earlyDeltas.getOrPut(id) { mutableListOf() }
-                        early.addAll(deltas)
-                        // A stream sends only deltas: a message_added lost
-                        // while the socket was down (a long compaction) left
-                        // the reply missing for the whole turn (Discord:
-                        // Asty). Past a reordering's worth, fetch the row.
-                        if (early.size >= EARLY_DELTAS_FETCH && loadJob?.isActive != true && gapResync.due(id)) {
-                            Log.chat.info("deltas for unseen …${id.takeLast(6)}: fetching the row (#${gapResync.count(id)})")
-                            gapResyncNow(setOf(id))
-                        }
+                        val room = DeltaAccumulator.MAX_PENDING_DELTAS - early.size
+                        if (room > 0) early.addAll(deltas.take(room))
+                        // A stream sends only deltas: even a short burst for an
+                        // unseen row (when message_added was dropped) triggers
+                        // a debounced/backed-off refetch.
+                        scheduleGapResync(id)
                         return
                     }
                     acc = DeltaAccumulator(existing)
@@ -1321,10 +1357,7 @@ class ThreadModel private constructor(
                 }
                 // Not while a fetch is in flight: restarting it every 3s
                 // starves a slow (long-thread) fetch so none ever lands.
-                if (acc.isStalled && loadJob?.isActive != true && gapResync.due(id)) {
-                    Log.chat.info("delta gap for …${id.takeLast(6)}: resync (#${gapResync.count(id)})")
-                    gapResyncNow(accumulators.filterValues { it.isStalled }.keys)
-                }
+                if (acc.hasGap) scheduleGapResync(id) else gapResync.reset(id)
             }
             "message_updated", "message_sync", "message_streaming" -> {
                 val m = ChatMessage.from(e.data) ?: return
@@ -1334,6 +1367,7 @@ class ThreadModel private constructor(
                 if (acc != null) {
                     acc.reconcile(m, authoritative = e.type == "message_sync")
                     replace(acc.message)
+                    if (acc.hasGap) scheduleGapResync(m.id) else gapResync.reset(m.id)
                 } else {
                     mergeLive(m)
                 }
@@ -1370,6 +1404,11 @@ class ThreadModel private constructor(
             "generation_error" -> {
                 lastError = e.data["error"]?.string
                 isGenerating = false
+                for (id in accumulators.keys.toList()) finalizeStreaming(id)
+                earlyDeltas.clear()
+                gapResyncJob?.cancel()
+                gapResyncJob = null
+                gapResync.resetAll()
                 // After a failed reply, what waits is the reader's to send.
                 if (queued.isNotEmpty()) holdQueue = true
             }

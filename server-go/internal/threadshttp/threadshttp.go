@@ -77,6 +77,10 @@ type Service struct {
 	// as on a busy thread, without asking Node first. nil = Node's check
 	// alone.
 	Busy func(threadID string) bool
+	// OverlayLive splices active in-memory assistant parts and exact
+	// (streamEpoch, streamSeq) watermarks into GET /api/threads/:id replies,
+	// reporting whether any message row was updated.
+	OverlayLive func(threadID string, thread *jsonx.Object) bool
 	// BusyIDs (B29, ALMA_GO_TURNS=1) is every thread Busy holds: batch
 	// delete's skip list. nil = the route defers to Node.
 	BusyIDs func() []string
