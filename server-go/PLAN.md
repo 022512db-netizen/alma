@@ -25546,3 +25546,22 @@ stays Node's. Kill: `ALMA_NODE_IDLE_LEAD=1`.
   Lark chat runs on Settings → Channels → its Reasoning effort.
 - Kill switch `ALMA_NODE_IDLE_FEISHU=1`. Tests: `threads/g220_channel_test.go`,
   `server/g224_idlefeishu_test.go`.
+
+## G225 — a team post that addresses me, read in Go
+
+- A member's idle launch held the host socket in Go (G47) but woke Node
+  for every post that addressed me, only for Node to read its time
+  clues. `refs.IndexTeamPostClues` is readTeamPostClues: the "current"
+  check (same source hash, read by the model: server.ts always registers
+  the generator), the tool model's reading, the grammar without a usable
+  answer, and the team_time_clues rows, stale rows' receipts, the channel
+  title and `time_clue_index_state` in one transaction.
+- The watcher (`teammember/reader.go`) reads every delivered post as
+  onTeamMemberEvent does (time_clues_changed when it yielded a clue or it
+  was an edit), one reading per post with the newest delivery read after
+  it, keeps team_channels_changed's titles, and on connect runs
+  catchUpTeamMentionClues (channels + search, newest first, at most 20
+  unread). A post Go cannot read (a plugin tool model, an odd anchor or
+  zone) wakes Node as before.
+- Kill switch `ALMA_NODE_IDLE_TEAMCLUES=1`. Tests:
+  `refs/g225_teamclues_test.go`, `teammember/g225_reader_test.go`.

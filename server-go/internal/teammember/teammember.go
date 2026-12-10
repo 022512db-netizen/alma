@@ -22,6 +22,12 @@
 //   - on each (re)connect, the same search Node's catch-up runs: a post
 //     that addressed me while nothing listened wakes Node.
 //
+// G225: with Config.ReadClues set, the posts are read here instead, as
+// onTeamMemberEvent and catchUpTeamMentionClues read them
+// (refs.IndexTeamPostClues: the tool model, the grammar without a usable
+// answer); Node is woken only for a post Go cannot read. Kill switch
+// ALMA_NODE_IDLE_TEAMCLUES=1 (Config.ReadClues nil: G47 as before).
+//
 // Nothing subscribes to this instance's /ws/team while Node is idle (the
 // hub hands the socket of a member to Node), so no frame is relayed. When
 // Node wakes the socket closes and Node's TeamClient takes over.
@@ -43,12 +49,14 @@ import (
 	"os"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
 
 	"github.com/coder/websocket"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/refs"
 )
 
 // Kill is G47's kill switch.
@@ -101,11 +109,26 @@ type Config struct {
 	Logf      func(format string, args ...any)
 	// Retry is the reconnect delay (client.ts: 5 s).
 	Retry time.Duration
+	// ReadClues reads a post's time clues (G225: refs.IndexTeamPostClues);
+	// nil leaves a post that addresses me to Node.
+	ReadClues func(ctx context.Context, db *sql.DB, p refs.TeamPost, channelTitle string) (refs.TimeClueResult, error)
 }
 
 // Watcher is one member socket.
 type Watcher struct {
 	cfg Config
+
+	mu      sync.Mutex
+	titles  map[string]string      // teamChannelTitles
+	reading map[string]*postReader // indexTeamMentionClues's inFlight
+	busy    sync.WaitGroup
+}
+
+// postReader is one post's reading: the newest delivery while it runs
+// is read after it.
+type postReader struct {
+	next    *jsonx.Object
+	updated bool
 }
 
 // New returns a watcher.
@@ -122,7 +145,7 @@ func New(cfg Config) *Watcher {
 	if cfg.Broadcast == nil {
 		cfg.Broadcast = func(context.Context, string, any) {}
 	}
-	return &Watcher{cfg: cfg}
+	return &Watcher{cfg: cfg, titles: map[string]string{}, reading: map[string]*postReader{}}
 }
 
 // readLimit bounds one frame (a post's parts may carry inline files).
@@ -211,6 +234,13 @@ func (w *Watcher) Handle(ctx context.Context, raw []byte) {
 		return
 	}
 	switch typ {
+	case "team_channels_changed":
+		if data == nil || w.cfg.ReadClues == nil {
+			return
+		}
+		if chans, ok := data.Val("channels").([]any); ok {
+			w.noteChannels(chans)
+		}
 	case "team_hello", "team_members_changed":
 		if data == nil {
 			return
@@ -242,6 +272,10 @@ func (w *Watcher) Handle(ctx context.Context, raw []byte) {
 		}
 		m, err := Read(ctx, db)
 		if err != nil || m == nil {
+			return
+		}
+		if w.cfg.ReadClues != nil {
+			w.enqueue(ctx, data, typ == "message_updated")
 			return
 		}
 		changed, err := w.post(ctx, db, data, m)
@@ -290,6 +324,10 @@ func (w *Watcher) post(ctx context.Context, db *sql.DB, p *jsonx.Object, m *Memb
 // while nothing listened?
 func (w *Watcher) catchUp(ctx context.Context, m *Membership) {
 	if m.Name == "" {
+		return
+	}
+	if w.cfg.ReadClues != nil {
+		w.catchUpRead(ctx, m)
 		return
 	}
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
