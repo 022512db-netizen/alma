@@ -729,3 +729,26 @@ function safeStringify(v: unknown): string {
         return '';
     }
 }
+
+/**
+ * Why a background turn that ended with turnEndReason (the last step's raw
+ * finish reason) did not come to a conclusion, or null when it ended as a
+ * turn should. A content filter's cut, a turn left on a tool call (the
+ * step limit, a tool call that never came back) and a reply cut at the
+ * output limit were all marked done, with the provider's stock sentence
+ * or "Nothing to report" as the conclusion (Discord: 南京最清纯).
+ */
+export function turnEndFailure(reason: string | null | undefined, zh: boolean): string | null {
+    const r = (reason ?? '').trim().toLowerCase().replace(/-/g, '_');
+    if (!r) return null;
+    if (/^(content_filter|safety|prohibited_content|blocklist|spii|recitation|refusal|image_safety|sensitive)$/.test(r)) {
+        return zh ? `被服务商的内容过滤中断（${reason}），没有得出结论` : `the provider's content filter stopped it (${reason}) before it reached a conclusion`;
+    }
+    if (/^(tool_calls|tool_use|function_call)$/.test(r)) {
+        return zh ? `停在了工具调用上（${reason}），没有得出结论` : `it stopped on a tool call (${reason}) before it reached a conclusion`;
+    }
+    if (/^(length|max_tokens|max_output_tokens)$/.test(r)) {
+        return zh ? `回复到了输出上限被截断（${reason}）` : `its reply was cut off at the output limit (${reason})`;
+    }
+    return null;
+}

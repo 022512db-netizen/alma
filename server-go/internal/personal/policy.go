@@ -920,3 +920,39 @@ func jsRound(x float64) float64 {
 	}
 	return f
 }
+
+var (
+	turnEndFilterRE = regexp.MustCompile(`^(content_filter|safety|prohibited_content|blocklist|spii|recitation|refusal|image_safety|sensitive)$`)
+	turnEndToolRE   = regexp.MustCompile(`^(tool_calls|tool_use|function_call)$`)
+	turnEndLengthRE = regexp.MustCompile(`^(length|max_tokens|max_output_tokens)$`)
+)
+
+// TurnEndFailure is turnEndFailure: why a background turn that ended with
+// reason (the last step's raw finish reason) came to no conclusion, or ""
+// when it ended as a turn should. A content filter's cut, a turn left on a
+// tool call and a reply cut at the output limit were all marked done, with
+// the provider's stock sentence or "Nothing to report" as the conclusion
+// (Discord: 南京最清纯).
+func TurnEndFailure(reason string, zh bool) string {
+	r := strings.ReplaceAll(strings.ToLower(strings.TrimSpace(reason)), "-", "_")
+	switch {
+	case r == "":
+		return ""
+	case turnEndFilterRE.MatchString(r):
+		if zh {
+			return "被服务商的内容过滤中断（" + reason + "），没有得出结论"
+		}
+		return "the provider's content filter stopped it (" + reason + ") before it reached a conclusion"
+	case turnEndToolRE.MatchString(r):
+		if zh {
+			return "停在了工具调用上（" + reason + "），没有得出结论"
+		}
+		return "it stopped on a tool call (" + reason + ") before it reached a conclusion"
+	case turnEndLengthRE.MatchString(r):
+		if zh {
+			return "回复到了输出上限被截断（" + reason + "）"
+		}
+		return "its reply was cut off at the output limit (" + reason + ")"
+	}
+	return ""
+}

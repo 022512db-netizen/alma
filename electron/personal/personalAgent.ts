@@ -65,6 +65,7 @@ import {
     type SideReply,
     stringField,
     systemReminder,
+    turnEndFailure,
 } from './policy';
 
 export type RunKind = 'routine' | 'dispatch' | 'inbound';
@@ -219,6 +220,8 @@ export interface ThreadMeta {
 export interface ThreadEventData {
     threadId: string;
     source?: string;
+    /** The last step's raw finish reason (generation_completed). */
+    turnEndReason?: string;
     model?: string;
     providerId?: string;
     usage?: Record<string, number | undefined>;
@@ -1533,6 +1536,13 @@ export class PersonalAgent implements PersonalAgentApi {
             return;
         }
         const text = data.assistantMessageId ? host.messageText(data.assistantMessageId) : null;
+        // A turn cut short (a content filter, left on a tool call, the
+        // output limit) failed: its words are no conclusion, and it says why.
+        const cut = turnEndFailure(data.turnEndReason, this.speaksCJK(run.title));
+        if (cut) {
+            this.finishRun(run, 'failed', isQuietRunReply(text) ? undefined : reportOf(text), cut, true);
+            return;
+        }
         // A run with nothing to tell — no text at all (it only used tools), or
         // the no-output sentinel in any wording (a herdr chat it answered for
         // the user) — stays quiet: no bubble, no placeholder.

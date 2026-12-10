@@ -448,6 +448,18 @@ describe('PersonalAgent', () => {
         expect(await agent.herdrStopped({ ...stop, watch: { ...stop.watch, threadId: 'other' } })).toBeNull();
     });
 
+    it('fails a run whose turn a content filter cut, or that stopped on a tool call, and says why (Discord: 南京最清纯)', async () => {
+        const { agent, posted } = setup();
+        const watch = { paneId: 'w1:p2', threadId: 'main', task: 'Fix it', workspace: 'alma', workspaceId: 'w1', agent: 'claude', stops: 1, startedAt: 0 };
+        const run = await agent.herdrStopped({ watch, status: 'done', lastReply: 'Done.', question: null, prompt: null });
+        agent.onThreadEvent('generation_completed', { threadId: run!.threadId!, source: 'dispatch', assistantMessageId: 'a1', turnEndReason: 'content_filter' });
+        expect(agent.getRun(run!.id)).toMatchObject({ status: 'failed', error: expect.stringContaining('content filter') });
+        expect(posted.at(-1)?.text).toMatch(/content filter/);
+        const other = await agent.herdrStopped({ watch: { ...watch, paneId: 'w1:p3' }, status: 'done', lastReply: 'Done.', question: null, prompt: null });
+        agent.onThreadEvent('generation_completed', { threadId: other!.threadId!, source: 'dispatch', turnEndReason: 'tool-calls' });
+        expect(agent.getRun(other!.id)).toMatchObject({ status: 'failed', error: expect.stringContaining('tool call') });
+    });
+
     it("names the herdr chat on a follow-up's messages, so the phone can open the chat itself", async () => {
         const { agent, posted } = setup();
         const watch = { paneId: 'w1:p2', threadId: 'main', task: 'Fix it', workspace: 'alma', workspaceId: 'w1', agent: 'claude', stops: 1, startedAt: 0 };
