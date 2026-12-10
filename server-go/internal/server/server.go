@@ -1035,6 +1035,12 @@ func New(cfg Config) *Server {
 			tr.RememberOverhead = ths.RememberFixedOverhead        // G4c: a step's remembered overhead
 			tr.PresendPersisted = ths.PresendPersisted             // G7 (d) step 7: a Node-less turn's compaction
 			tr.FinishFacts = s.finishFacts                         // G7 (c)
+			tr.TurnFiles = func() func(context.Context, string) bool { // G247
+				return func(ctx context.Context, thread string) bool {
+					_, ok := s.herdrTurnAttachmentsGo(ctx, thread, nil)
+					return ok
+				}
+			}
 			tr.RetryAttempt = s.entered.retake                     // G7 (d) step 5
 			tr.LocalRetry = s.idleRetry                            // G25
 			tr.FixStuck = ths.FixStuckToolStates                   // G25

@@ -4010,6 +4010,9 @@ delete process.env.ALMA_GO_TURN_HISTORY_IN_RUNNER;
 // history whose Read results carry images for a seeing model is Go's too.
 const GO_TURN_HISTORY_IMAGES = GO_TURN_HISTORY_IN_RUNNER && process.env.ALMA_GO_TURN_HISTORY_IMAGES === '1';
 delete process.env.ALMA_GO_TURN_HISTORY_IMAGES;
+// G247: Go's runner also runs the steps after the conversion of a history with gallery-cache file parts (turn-history.ts).
+const GO_TURN_HISTORY_FILES = GO_TURN_HISTORY_IMAGES && process.env.ALMA_GO_TURN_HISTORY_FILES === '1';
+delete process.env.ALMA_GO_TURN_HISTORY_FILES;
 // go-bridge(turnsystemtail), request build R5: a Go-driven turn's system prompt
 // tail (the activity capability hint, the QuickChat Hummingbird guidance) is
 // appended by Go's runner, which also hashes the final prompt for the
@@ -29069,9 +29072,37 @@ ${memoryList}`;
         // after all if one of them stays Node's, and Node's streamTurn (or Go's
         // fallback) runs convertTurnHistory if Node ends up needing them.
         let historyInGo: TurnHistoryWire | undefined;
-        const historyImages = GO_TURN_HISTORY_IMAGES
-            ? { imageOffloadAt: imageOffloadAt(parsedSettings?.chat?.imageOffloadAt), attachmentsDir: this.attachmentsDir }
-            : undefined;
+        // G247: with no remote workspace (withRemoteCopy), Go's runner also
+        // runs the steps after a history with gallery-cache file parts.
+        const historyImages = () =>
+            GO_TURN_HISTORY_IMAGES
+                ? {
+                      imageOffloadAt: imageOffloadAt(parsedSettings?.chat?.imageOffloadAt),
+                      attachmentsDir: this.attachmentsDir,
+                      ...(GO_TURN_HISTORY_FILES && !getWorkspaceHostId()
+                          ? {
+                                files: {
+                                    recordAttachments: turnUserMessages(messagesWithMemory.map(m => ({ id: m.id, message: m }))).some(
+                                        r => filePartsOf(r.message).length
+                                    ),
+                                },
+                            }
+                          : {}),
+                  }
+                : undefined;
+        // The history Go converts is the one convertTurnHistory converts: the
+        // images the user took out of the context already notes (as Go's compose).
+        const historyForGo = () => {
+            const req = {
+                ...turnHistoryRequest,
+                messages: withoutExcludedContextImages(
+                    turnHistoryRequest.messages,
+                    contextImageExclusions(databaseService.getThreadById(threadId)?.metadata)
+                ),
+            };
+            const historyWire = turnHistoryWire(req);
+            return historyWire ? turnHistoryForGo(req, historyWire.wire, historyImages()) : undefined;
+        };
         if (attempt.goDriven === true && GO_TURN_HISTORY_IN_RUNNER && GO_TURN_PROVIDER_OPTIONS_IN_RUNNER && GO_TURN_CONTEXTS && GO_TURN_PROMPT_CACHE) {
             let activityOn = false;
             if (this.activityStore) {
@@ -29087,8 +29118,7 @@ ${memoryList}`;
             // recorder's part (G212) and the part below reads the last user
             // message converted on its own. ALMA_NODE_TURN_ACTIVITY_PART=1 (Go's
             // part left to Node) keeps the conversion here.
-            const historyWire = activityOn && process.env.ALMA_NODE_TURN_ACTIVITY_PART === '1' ? null : turnHistoryWire(turnHistoryRequest);
-            if (historyWire) historyInGo = turnHistoryForGo(turnHistoryRequest, historyWire.wire, historyImages);
+            if (!(activityOn && process.env.ALMA_NODE_TURN_ACTIVITY_PART === '1')) historyInGo = historyForGo();
         }
         // Request build R7a: a turn whose history is Go's (no file; a Read
         // tool to replay only with G215 on) leaves its pre-send compaction to Go's runner too
@@ -29105,16 +29135,14 @@ ${memoryList}`;
             normalizedUserIds = messagesWithMemory.filter(m => m.role === 'user' && m.parts).map(m => m.id);
             if (presendTurnContexts) presendTurnContexts.userIds = normalizedUserIds;
             turnHistoryRequest.messages = messagesWithMemory;
-            if (historyInGo) {
-                const historyWire = turnHistoryWire(turnHistoryRequest);
-                historyInGo = historyWire ? turnHistoryForGo(turnHistoryRequest, historyWire.wire, historyImages) : undefined;
-            }
+            if (historyInGo) historyInGo = historyForGo();
         };
         let presendInGo: TurnPresendWire | undefined;
         if (
             presendCompaction &&
             presendDecideInput &&
             historyInGo &&
+            !historyInGo.files &&
             (historyInGo.readTools.length === 0 || GO_TURN_PRESEND_READ) &&
             GO_TURN_PRESEND_COMPACT_IN_RUNNER &&
             GO_TURN_SYSTEM_PROMPT_IN_RUNNER &&

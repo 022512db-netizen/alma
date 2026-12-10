@@ -75,6 +75,8 @@ type Composed struct {
 	ToolShellWhy string
 	// readTools is historyInGo's readTools; mcpTools its mcpTools (G35).
 	readTools, mcpTools []string
+	// historyFiles (G247): the history Go's runner converts has file parts.
+	historyFiles bool
 }
 
 func (c *Composed) own(keys ...string) {
@@ -1105,9 +1107,19 @@ func composeHistory(q *Request, c *Composed) {
 		c.not(why, keys...)
 		return
 	}
+	msgs := contextimages.Without(q.Messages, q.ImageExclusions)
+	vision := p.TurnVisionInput != nil && *p.TurnVisionInput
+	// G247: file parts go only as turnHistoryForGo hands them over.
+	filesOn := vision && composeFlag(env, "ALMA_GO_TURN_HISTORY_IMAGES") && composeFlag(env, "ALMA_GO_TURN_HISTORY_FILES") &&
+		(p.WorkspaceHostID == nil || *p.WorkspaceHostID == "")
+	files, why := historyFiles(msgs, filesOn)
+	if why != "" {
+		c.not(why, keys...)
+		return
+	}
 	// R4b: images replayed for a model that sees them go with the old-image
 	// offload's inputs (turnHistoryForGo); Go's runner offloads.
-	images := p.TurnVisionInput != nil && *p.TurnVisionInput && (len(readTools) > 0 || len(mcpTools) > 0)
+	images := vision && (len(readTools) > 0 || len(mcpTools) > 0 || files)
 	if images && !composeFlag(env, "ALMA_GO_TURN_HISTORY_IMAGES") {
 		if len(readTools) > 0 {
 			c.not("a replayed Read result may carry an image: Node converts the history", keys...)
@@ -1120,7 +1132,7 @@ func composeHistory(q *Request, c *Composed) {
 		return
 	}
 	w := jsonx.NewObject()
-	w.Set("messages", contextimages.Without(q.Messages, q.ImageExclusions))
+	w.Set("messages", msgs)
 	w.Set("readTools", stringsAny(readTools))
 	if len(mcpTools) > 0 {
 		w.Set("mcpTools", stringsAny(mcpTools)) // G35: Node's wire has none (it converts)
@@ -1135,6 +1147,10 @@ func composeHistory(q *Request, c *Composed) {
 		w.Set("imageOffloadAt", float64(*q.ImageOffloadAt))
 		w.Set("attachmentsDir", q.AttachmentsDir)
 	}
+	if files {
+		w.Set("files", true)
+		w.Set("recordAttachments", turnHasFiles(q.Messages))
+	}
 	b := jsonx.Marshal(w)
 	if !utf8.Valid(b) {
 		c.not("a lone surrogate: Node converts the history", keys...)
@@ -1143,12 +1159,13 @@ func composeHistory(q *Request, c *Composed) {
 	p.HistoryInGo = json.RawMessage(b)
 	p.ModelMessages = json.RawMessage(`[]`)
 	c.readTools, c.mcpTools = readTools, mcpTools
+	c.historyFiles = files
 	c.own(keys...)
 }
 
 // historyReadTools is turnHistoryWire's readTools over the turn's tools
-// (selectedTools' names) and turnHistoryHasNoFilesOrImages' file test, or
-// why Go has no wire: the replayed tools in their first order whose
+// (selectedTools' names) (file parts: historyFiles), or why Go has no
+// wire: the replayed tools in their first order whose
 // toModelOutput is read.ts's (Read); a replayed built-in with another
 // toModelOutput (BrowserScreenshot, ChromeRelayScreenshot) or a tool that is
 // not a catalog built-in keeps the conversion Node's.
@@ -1176,7 +1193,7 @@ func historyReadTools(msgs []any, tools []string, mcp map[string]nodebridge.Turn
 			var name any
 			switch {
 			case typ == "file" || typ == "reasoning-file":
-				return nil, nil, "a file part: Node converts the history"
+				continue // historyFiles (G247)
 			case strings.HasPrefix(typ, "tool-"):
 				name = strings.TrimPrefix(typ, "tool-")
 			case typ == "dynamic-tool":
@@ -1265,6 +1282,10 @@ func composePresend(q *Request, c *Composed) {
 		return
 	case !c.Owned["historyInGo"]:
 		c.not(orWhy(c.Not["historyInGo"], "the history is Node's"), k)
+		return
+	case c.historyFiles:
+		// G247: server.ts leaves a history with files its own pre-send.
+		c.not("a history with files: Node's pre-send compaction", k)
 		return
 	case len(c.readTools)+len(c.mcpTools) > 0 && (q.Native == nil || q.Native.Getenv == nil || !composeFlag(q.Native.Getenv, "ALMA_GO_TURN_PRESEND_READ")):
 		// G215/G216: the decision, the compaction and the conversion after

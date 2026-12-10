@@ -76,6 +76,11 @@ type TurnHistoryRequest struct {
 	// threshold and folder, for a history whose images Go's runner keeps.
 	ImageOffloadAt *int   `json:"imageOffloadAt,omitempty"`
 	AttachmentsDir string `json:"attachmentsDir,omitempty"`
+	// Files (G247) is a history with gallery-cache file parts Go's runner
+	// processes (history_files.go); RecordAttachments, that the turn's user
+	// messages have files to record first.
+	Files             bool `json:"files,omitempty"`
+	RecordAttachments bool `json:"recordAttachments,omitempty"`
 }
 
 // errHistoryFallback marks an input Node converts itself.

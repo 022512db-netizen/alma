@@ -79,10 +79,16 @@ func TestHistoryInRunnerChildEnv(t *testing.T) {
 	t.Setenv("ALMA_NODE_GEN_OWNER", "")
 	t.Setenv("ALMA_NODE_GEN_REGISTRY", "")
 	t.Setenv("ALMA_NODE_TURN_HISTORY_IMAGES", "")
-	env := HistoryInRunnerChildEnv([]string{"A=1", HistoryInRunnerEnv + "=0", HistoryImagesEnv + "=0"}, true)
-	if len(env) != 3 || env[1] != HistoryInRunnerEnv+"=1" || env[2] != HistoryImagesEnv+"=1" {
+	t.Setenv("ALMA_NODE_TURN_HISTORY_FILES", "")
+	env := HistoryInRunnerChildEnv([]string{"A=1", HistoryInRunnerEnv + "=0", HistoryImagesEnv + "=0", HistoryFilesEnv + "=0"}, true)
+	if len(env) != 4 || env[1] != HistoryInRunnerEnv+"=1" || env[2] != HistoryImagesEnv+"=1" || env[3] != HistoryFilesEnv+"=1" {
 		t.Errorf("env %v", env)
 	}
+	t.Setenv("ALMA_NODE_TURN_HISTORY_FILES", "1")
+	if env := HistoryInRunnerChildEnv([]string{"A=1"}, true); len(env) != 3 || env[2] != HistoryImagesEnv+"=1" {
+		t.Errorf("G247 off: %v", env)
+	}
+	t.Setenv("ALMA_NODE_TURN_HISTORY_FILES", "")
 	t.Setenv("ALMA_NODE_TURN_HISTORY_IMAGES", "1")
 	if env := HistoryInRunnerChildEnv([]string{"A=1"}, true); len(env) != 2 || env[1] != HistoryInRunnerEnv+"=1" {
 		t.Errorf("R4b off: %v", env)

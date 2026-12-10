@@ -119,6 +119,10 @@ type Runner struct {
 	// offers a turn and how it runs the due ones for a stored message
 	// (internal/afterturn.Service).
 	AfterTurn AfterTurnHost
+	// TurnFiles (G247), when it returns non-nil, records a turn's files
+	// under attachments/ and in their messages (recordTurnAttachments, the
+	// server's G142 recorder); false leaves the history's steps to Node.
+	TurnFiles func() func(ctx context.Context, threadID string) bool
 	// OnEnd (B24) runs when a turn's runner returns, after TurnFinish.
 	OnEnd func(threadID, turnID string)
 	// FinishFacts (G7 (c), finishanswer.go), when set, reads the Node

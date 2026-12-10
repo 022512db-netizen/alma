@@ -36,4 +36,42 @@ describe('turnHistoryForGo (request build R4b)', () => {
         const r = req([{ type: 'tool-Read' }, { type: 'file', mediaType: 'image/png', url: 'data:image/png;base64,aGk=' }], true);
         expect(turnHistoryForGo(r, wire(r, ['Read']), images)).toBeUndefined();
     });
+
+    it('G247: sends gallery-cache file parts with files and recordAttachments when Go runs the file steps', () => {
+        const gallery = 'http://localhost:23001/api/gallery/cache/';
+        const r = req(
+            [
+                { type: 'file', mediaType: 'image/png', url: gallery + 'inline-1' },
+                { type: 'file', mediaType: 'video/mp4', url: gallery + 'upload-2' },
+            ],
+            true
+        );
+        expect(turnHistoryForGo(r, wire(r, []), images)).toBeUndefined();
+        const w = turnHistoryForGo(r, wire(r, []), { ...images, files: { recordAttachments: true } });
+        expect(w).toEqual({ ...wire(r, []), ...images, files: true, recordAttachments: true });
+        expect(Object.keys(w!)).toEqual([
+            'messages',
+            'readTools',
+            'visionInput',
+            'galleryCacheDir',
+            'imageOffloadAt',
+            'attachmentsDir',
+            'files',
+            'recordAttachments',
+        ]);
+        const blind = req(r.messages[0].parts as any[], false);
+        expect(turnHistoryForGo(blind, wire(blind, []), { ...images, files: { recordAttachments: false } })).toBeUndefined();
+        for (const bad of [
+            { type: 'file', mediaType: 'application/pdf', url: gallery + 'x' },
+            { type: 'file', mediaType: '', url: gallery + 'x' },
+            { type: 'file', mediaType: 'image/png', url: 'data:image/png;base64,aGk=' },
+            { type: 'file', mediaType: 'image/png', url: 'http://example.invalid/api/gallery/cache/x' },
+            { type: 'file', mediaType: 'image/png', url: gallery + '..' },
+            { type: 'file', mediaType: 'image/png', url: gallery + 'x', providerReference: 'r' },
+            { type: 'reasoning-file', mediaType: 'image/png', url: gallery + 'x' },
+        ]) {
+            const b = req([bad], true);
+            expect(turnHistoryForGo(b, wire(b, []), { ...images, files: { recordAttachments: false } })).toBeUndefined();
+        }
+    });
 });

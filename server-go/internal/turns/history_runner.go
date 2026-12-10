@@ -32,11 +32,13 @@ func HistoryInRunnerEnabled() bool {
 }
 
 // HistoryInRunnerChildEnv sets HistoryInRunnerEnv=1 when Go streams turns
-// and R4 is on, and HistoryImagesEnv=1 with it unless R4b is off.
+// and R4 is on, and HistoryImagesEnv=1 with it unless R4b is off (and
+// HistoryFilesEnv=1 with that unless G247 is off).
 func HistoryInRunnerChildEnv(env []string, goTurns bool) []string {
 	out := env[:0:0]
 	for _, kv := range env {
-		if !strings.HasPrefix(kv, HistoryInRunnerEnv+"=") && !strings.HasPrefix(kv, HistoryImagesEnv+"=") {
+		if !strings.HasPrefix(kv, HistoryInRunnerEnv+"=") && !strings.HasPrefix(kv, HistoryImagesEnv+"=") &&
+			!strings.HasPrefix(kv, HistoryFilesEnv+"=") {
 			out = append(out, kv)
 		}
 	}
@@ -44,6 +46,9 @@ func HistoryInRunnerChildEnv(env []string, goTurns bool) []string {
 		out = append(out, HistoryInRunnerEnv+"=1")
 		if os.Getenv("ALMA_NODE_TURN_HISTORY_IMAGES") != "1" {
 			out = append(out, HistoryImagesEnv+"=1")
+			if os.Getenv("ALMA_NODE_TURN_HISTORY_FILES") != "1" {
+				out = append(out, HistoryFilesEnv+"=1") // G247
+			}
 		}
 	}
 	return out
@@ -77,6 +82,12 @@ func applyHistoryInGo(ctx context.Context, b Bridge, p *nodebridge.TurnPrepareRe
 	switch {
 	case err != nil:
 		why = err.Error()
+	case req.Files:
+		// G247: the steps after the conversion of a history with files.
+		var out []ai.ModelMessage
+		if out, why = historyFilesInGo(ctx, b, &req, p.ThreadID, msgs); why == "" {
+			msgs = out
+		}
 	case req.ImageOffloadAt != nil && req.AttachmentsDir != "" && req.VisionInput != nil && *req.VisionInput:
 		// R4b: no user image (no file part), a model that sees: the offload
 		// is the one step after the conversion.

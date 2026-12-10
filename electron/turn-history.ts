@@ -42,6 +42,9 @@ export interface TurnHistoryWire {
     /** Request build R4b: the old-image offload's threshold and folder, for Go's runner to run it. */
     imageOffloadAt?: number;
     attachmentsDir?: string;
+    /** G247: gallery-cache file parts Go's runner processes (historyFilePartInGo), and whether the turn has files to record first. */
+    files?: true;
+    recordAttachments?: boolean;
 }
 
 /**
@@ -114,6 +117,27 @@ export function turnHistoryHasNoFilesOrImages(req: TurnHistoryRequest, wire: Tur
 export interface TurnHistoryImages {
     imageOffloadAt: number;
     attachmentsDir: string;
+    /**
+     * G247: Go's runner also runs the steps after the conversion of a history
+     * with file parts (no remote workspace): recordTurnAttachments (when
+     * `recordAttachments`), processFilePartsToText and the offload.
+     */
+    files?: { recordAttachments: boolean };
+}
+
+/** This server's gallery cache, a plain name: the file URL Go's runner reads from disk. */
+const GALLERY_FILE_URL = /^http:\/\/(localhost|127\.0\.0\.1):[0-9]+\/api\/gallery\/cache\/([A-Za-z0-9._-]+)$/;
+
+/**
+ * G247: a file part Go's runner processes as processFilePartsToText does: a
+ * user or assistant `file` part (never `reasoning-file`) with no provider
+ * reference, a gallery-cache URL and a declared type other than PDF.
+ */
+export function historyFilePartInGo(part: any): boolean {
+    if (part?.type !== 'file' || part.providerReference != null) return false;
+    const m = typeof part.url === 'string' ? GALLERY_FILE_URL.exec(part.url) : null;
+    if (!m || m[2] === '.' || m[2] === '..') return false;
+    return typeof part.mediaType === 'string' && part.mediaType !== '' && part.mediaType !== 'application/pdf';
 }
 
 /**
@@ -128,12 +152,21 @@ export interface TurnHistoryImages {
 export function turnHistoryForGo(req: TurnHistoryRequest, wire: TurnHistoryWire, images?: TurnHistoryImages): TurnHistoryWire | undefined {
     if (turnHistoryHasNoFilesOrImages(req, wire)) return wire;
     if (!images || req.visionInput !== true) return undefined;
+    let files = false;
     for (const message of req.messages) {
         for (const part of (message?.parts ?? []) as any[]) {
-            if (part?.type === 'file' || part?.type === 'reasoning-file') return undefined;
+            if (part?.type === 'file' || part?.type === 'reasoning-file') {
+                if (!images.files || !historyFilePartInGo(part)) return undefined;
+                files = true;
+            }
         }
     }
-    return { ...wire, imageOffloadAt: images.imageOffloadAt, attachmentsDir: images.attachmentsDir };
+    const out: TurnHistoryWire = { ...wire, imageOffloadAt: images.imageOffloadAt, attachmentsDir: images.attachmentsDir };
+    if (files) {
+        out.files = true;
+        out.recordAttachments = images.files!.recordAttachments;
+    }
+    return out;
 }
 
 /** convertToModelMessages hands file parts a URL object. */
