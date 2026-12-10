@@ -79,10 +79,13 @@ func chatStrings(l []any) []string {
 // the arguments that pick them ({model}, {effort} stand for the picks). A
 // host that doesn't say (an older one, or an agent with no flag for it)
 // leaves ModelArgs empty, and a new chat offers no pickers.
+// CurrentModel and CurrentEffort are what the agent starts on with no
+// flags, as its own config says ("" where it doesn't, or the host is older).
 type AgentLaunch struct {
-	Models                []AgentModelOption
-	Efforts               []string
-	ModelArgs, EffortArgs []string
+	Models                      []AgentModelOption
+	Efforts                     []string
+	ModelArgs, EffortArgs       []string
+	CurrentModel, CurrentEffort string
 }
 
 // CanPick is whether the agent can be started on a model of the person's choosing.
@@ -96,6 +99,71 @@ func (l AgentLaunch) Model(id string) *AgentModelOption {
 		}
 	}
 	return nil
+}
+
+// Listed is the listed model id names, matched as the agent does (case
+// aside), or nil.
+func (l AgentLaunch) Listed(id string) *AgentModelOption {
+	if m := l.Model(id); m != nil {
+		return m
+	}
+	for i := range l.Models {
+		if id != "" && strings.EqualFold(l.Models[i].ID, id) {
+			return &l.Models[i]
+		}
+	}
+	return nil
+}
+
+// ModelName is how a picker names model: the list's name for it where the
+// host lists it, else its display name ("claude-opus-5-5" → "Opus 5.5").
+func (l AgentLaunch) ModelName(id string) string {
+	if m := l.Listed(id); m != nil {
+		return m.Name()
+	}
+	return ModelDisplayName(id)
+}
+
+// StartModel is the model the agent starts on with model picked ("" =
+// none): the pick, else what its config says; "" when nothing is known.
+func (l AgentLaunch) StartModel(model string) string {
+	if model != "" {
+		return model
+	}
+	return l.CurrentModel
+}
+
+// StartEffort is the level the agent starts on with model and effort
+// picked ("" = none): the pick, else its config's level where the model
+// takes it, else the level the model starts on by itself; "" when nothing
+// is known.
+func (l AgentLaunch) StartEffort(model, effort string) string {
+	if effort != "" {
+		return effort
+	}
+	m := l.Listed(l.StartModel(model))
+	if e := l.CurrentEffort; e != "" {
+		if m == nil || !m.HasEfforts || slices.Contains(m.Efforts, e) {
+			return e
+		}
+	}
+	if m != nil {
+		return m.DefaultEffort
+	}
+	return ""
+}
+
+// Levels is the levels model takes as a running agent switches between
+// them: its own where the host lists them, else the agent's, else
+// fallback (what the agent's own command takes).
+func (l AgentLaunch) Levels(model string, fallback []string) []string {
+	if m := l.Listed(model); m != nil && m.HasEfforts {
+		return m.Efforts
+	}
+	if len(l.Efforts) > 0 {
+		return l.Efforts
+	}
+	return fallback
 }
 
 // EffortsFor is the levels model takes ("" = the agent's default model):
@@ -136,9 +204,14 @@ func (l AgentLaunch) Args(model, effort string) []string {
 }
 
 // AgentLaunchOf is GET /api/herdr/models?agent= read whole; ok is false when
-// the host couldn't be asked.
-func (b *ChatBackend) AgentLaunchOf(ctx context.Context, agent string) (AgentLaunch, bool) {
-	r, err := b.Get(ctx, "/api/herdr/models?agent="+chatEncodeURI(agent))
+// the host couldn't be asked. cwd ("" = none) is the folder the agent runs
+// in, so its project settings count in what it says the agent starts on.
+func (b *ChatBackend) AgentLaunchOf(ctx context.Context, agent, cwd string) (AgentLaunch, bool) {
+	path := "/api/herdr/models?agent=" + chatEncodeURI(agent)
+	if cwd != "" {
+		path += "&cwd=" + chatEncodeURI(cwd)
+	}
+	r, err := b.Get(ctx, path)
 	if err != nil || !r.OK {
 		return AgentLaunch{}, false
 	}
@@ -158,6 +231,13 @@ func ParseAgentLaunch(v any) AgentLaunch {
 	}
 	if t, ok := launch["effort"].([]any); ok {
 		l.EffortArgs = chatStrings(t)
+	}
+	cur := chatJmap(m["current"])
+	if s, ok := chatJstr(cur["model"]); ok {
+		l.CurrentModel = strings.TrimSpace(s)
+	}
+	if s, ok := chatJstr(cur["effort"]); ok {
+		l.CurrentEffort = strings.ToLower(strings.TrimSpace(s))
 	}
 	if !slices.ContainsFunc(l.ModelArgs, func(a string) bool { return strings.Contains(a, "{model}") }) {
 		l.ModelArgs = nil

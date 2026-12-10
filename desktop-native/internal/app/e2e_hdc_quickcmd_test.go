@@ -2,8 +2,10 @@
 
 package app
 
-// The tool row's model · effort sends the agent's own /model, and the
-// context count beside Send sends /compact (Discord: -。-).
+// The tool row's model and effort chips are the new chat's pickers
+// (hds_picker.go): a pick sends Claude Code's own /model <id> and
+// /effort <level>, and the context count beside Send sends /compact
+// (Discord: -。-).
 
 import (
 	"bytes"
@@ -99,6 +101,26 @@ func TestE2EHdcQuickCommands(t *testing.T) {
 		})
 		e.idle(300 * time.Millisecond)
 	}
-	press(model, "/model")
+	open := func(chip, shotName string) {
+		t.Helper()
+		if err := tt.Click(chip); err != nil {
+			t.Fatalf("%s: %v; texts: %v", chip, err, tt.Texts())
+		}
+		e.idle(300 * time.Millisecond)
+		if dir := os.Getenv("HDC_QUICK_SHOTS"); dir != "" {
+			f, _ := os.Create(filepath.Join(dir, shotName+".png"))
+			_ = png.Encode(f, tt.Image())
+			f.Close()
+		}
+	}
+	// The host here lists no models: Claude Code's own aliases, the one
+	// the transcript's model is of checked.
+	open(model, "models")
+	if !tt.HasText("Sonnet") || !tt.HasText("Haiku") {
+		t.Fatalf("no model list; texts: %v", tt.Texts())
+	}
+	press("Sonnet", "/model sonnet")
+	open("Medium", "efforts")
+	press("High", "/effort high")
 	press("Compact context", "/compact")
 }

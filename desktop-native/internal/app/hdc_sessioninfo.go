@@ -47,17 +47,17 @@ func hdcThousands(n int) string {
 // the send button (hdcContextMeter), and the branch and folder go up to
 // the title (hdcBranch), so the composer reads as one quiet box.
 
-// hdcComposerInfo is the model · effort and, when it isn't the default,
-// the permission mode, after the attach button. With onModel, the model
-// takes a click, which sends the agent's own /model, so switching needs no
-// typing (Discord: -。-); with menu (Claude Code) the click opens it
-// instead, its models and efforts sent as /model <name> and /effort <level>.
+// hdcComposerInfo is the model · effort after the attach button, for an
+// agent whose model the chat can't pick from its list (Claude Code's and
+// Codex's are the pickers, hdc_picker.go). With onModel, the model takes a
+// click, which sends the agent's own /model, so switching needs no typing
+// (Discord: -。-).
 //
 // Before the transcript names a model (a new session: Codex writes nothing
 // until the first message) the chip still shows, as "Model", wherever it
 // takes a click, so the model can be picked before anything is sent
 // (X: @hanyitim).
-func hdcComposerInfo(c *ui.Context, p *theme.Palette, st *herdr.AgentSettings, onModel func(), menu func(m *ui.Menu)) {
+func hdcComposerInfo(c *ui.Context, p *theme.Palette, st *herdr.AgentSettings, onModel func()) {
 	if st == nil {
 		st = &herdr.AgentSettings{}
 	}
@@ -94,9 +94,7 @@ func hdcComposerInfo(c *ui.Context, p *theme.Palette, st *herdr.AgentSettings, o
 				b.Background(p.Muted)
 				fg = p.Foreground
 			}
-			if menu != nil {
-				b.Menu(menu)
-			} else if b.Clicked() {
+			if b.Clicked() {
 				onModel()
 			}
 			item = z6Title(c, p, b, title)
@@ -111,6 +109,14 @@ func hdcComposerInfo(c *ui.Context, p *theme.Palette, st *herdr.AgentSettings, o
 			}
 			ui.RichText(c, spans...).FontSize(textXs).LineHeight(lhXs).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1).TextAlign(ui.Start)
 		})
+	}
+}
+
+// hdcModeChip is the permission mode, when it isn't the default, after the
+// model.
+func hdcModeChip(c *ui.Context, p *theme.Palette, st *herdr.AgentSettings) {
+	if st == nil {
+		return
 	}
 	if st.PermissionMode != "" && st.PermissionMode != "default" {
 		label := st.PermissionMode

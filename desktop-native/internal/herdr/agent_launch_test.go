@@ -65,3 +65,73 @@ func TestShellWords(t *testing.T) {
 		t.Error(got)
 	}
 }
+
+// The answer's current is what the agent starts on with no flags, from its
+// own config; the pickers name it instead of "Default". Either half may be
+// missing, and an older host sends none.
+func TestAgentLaunchCurrent(t *testing.T) {
+	var v any
+	json.Unmarshal([]byte(`{"models":[
+		{"id":"opus","label":"Opus"},
+		{"id":"gpt-6-luna","label":"GPT-6-Luna","efforts":["medium","high","xhigh"],"defaultEffort":"high"},
+		{"id":"gpt-6.2-sol","label":"GPT-6.2-Sol","efforts":["low","medium"],"defaultEffort":"medium"},
+		{"id":"glm","efforts":[]}],
+		"efforts":["low","medium","high","xhigh","max"],
+		"launch":{"model":["--model","{model}"],"effort":["--effort","{effort}"]},
+		"current":{"model":" opus ","effort":"High"}}`), &v)
+	l := ParseAgentLaunch(v)
+	if l.CurrentModel != "opus" || l.CurrentEffort != "high" {
+		t.Fatalf("current %q %q", l.CurrentModel, l.CurrentEffort)
+	}
+	for _, c := range []struct{ id, want string }{
+		{"opus", "Opus"},
+		{"OPUS", "Opus"},
+		{"claude-opus-5-5", "Opus 5.5"},
+		{"sonnet[1m]", "Sonnet (1M)"},
+		{"glm", "glm"},
+		{"some-model", "some-model"},
+	} {
+		if got := l.ModelName(c.id); got != c.want {
+			t.Errorf("ModelName(%q) = %q, want %q", c.id, got, c.want)
+		}
+	}
+	if l.StartModel("") != "opus" || l.StartModel("gpt-6-luna") != "gpt-6-luna" {
+		t.Errorf("StartModel")
+	}
+	for _, c := range []struct{ model, effort, want string }{
+		{"", "", "high"},              // the config's
+		{"", "low", "low"},            // a pick wins
+		{"gpt-6-luna", "", "high"},    // the config's, which Luna takes
+		{"gpt-6.2-sol", "", "medium"}, // Sol doesn't take high: its own default
+		{"glm", "", ""},               // doesn't think
+		{"custom-model", "", "high"},  // unlisted: the config's
+	} {
+		if got := l.StartEffort(c.model, c.effort); got != c.want {
+			t.Errorf("StartEffort(%q, %q) = %q, want %q", c.model, c.effort, got, c.want)
+		}
+	}
+	if got := l.Levels("gpt-6.2-sol", nil); !reflect.DeepEqual(got, []string{"low", "medium"}) {
+		t.Errorf("Sol's levels %q", got)
+	}
+	if got := l.Levels("opus", nil); len(got) != 5 {
+		t.Errorf("Opus' levels %q", got)
+	}
+	if got := (AgentLaunch{}).Levels("x", CodexEfforts); !reflect.DeepEqual(got, CodexEfforts) {
+		t.Errorf("fallback levels %q", got)
+	}
+
+	// Only the effort known: the model chip has nothing to name, the
+	// effort chip still has.
+	json.Unmarshal([]byte(`{"models":[{"id":"gpt-6-luna","efforts":["medium","high"],"defaultEffort":"high"}],"efforts":["low"],
+		"launch":{"model":["-m","{model}"]},"current":{"effort":"medium"}}`), &v)
+	l = ParseAgentLaunch(v)
+	if l.CurrentModel != "" || l.StartEffort("", "") != "medium" || l.StartEffort("gpt-6-luna", "") != "medium" {
+		t.Errorf("effort only: %+v", l)
+	}
+	// An older host: nothing current, and a model's own default still says.
+	json.Unmarshal([]byte(`{"models":[{"id":"gpt-6-luna","efforts":["medium","high"],"defaultEffort":"high"}]}`), &v)
+	l = ParseAgentLaunch(v)
+	if l.CurrentModel != "" || l.CurrentEffort != "" || l.StartEffort("", "") != "" || l.StartEffort("gpt-6-luna", "") != "high" {
+		t.Errorf("older host: %+v", l)
+	}
+}

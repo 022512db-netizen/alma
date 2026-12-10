@@ -1,0 +1,244 @@
+package app
+
+import (
+	"context"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/herdr"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
+
+// A running chat's model and thinking pickers: the new chat's
+// (hds_picker.go), the same chips and the same lists, for an agent that
+// switches model mid-chat. A pick is sent as the agent's own command:
+// Claude Code's /model <id> and /effort <level>, Codex's
+// "/model <slug> --reasoning=<level>". A bare /model opened the agent's
+// own picker on the terminal, which the chat doesn't show, so the chip
+// seemed to do nothing (Discord: edc, Miracle-).
+
+// hdcPicker is a running chat's pickers: their drawing state, and what
+// the host said the agent takes, asked again every few minutes.
+type hdcPicker struct {
+	hdsPicker
+	opts   herdr.AgentLaunch
+	askFor string
+	askAt  time.Time
+}
+
+// hdcFetchModels asks the computer what the agent takes (GET
+// /api/herdr/models, its catalog and what its config starts it on).
+func (a *App) hdcFetchModels(ps *hdcPaneSt, d *hdcDraft, agent, cwd string) {
+	b := ps.sel.Backend
+	key := b.HostID + "\x00" + agent + "\x00" + cwd
+	k := &d.picker
+	if k.askFor == key && time.Since(k.askAt) < 5*time.Minute {
+		return
+	}
+	if k.askFor != key {
+		k.opts = herdr.AgentLaunch{} // another agent's list never shows for this one
+	}
+	k.askFor, k.askAt = key, time.Now()
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		opts, ok := b.AgentLaunchOf(ctx, agent, cwd)
+		cancel()
+		a.update(func() {
+			if k.askFor == key && ok {
+				k.opts = opts
+			}
+		})
+	}()
+}
+
+// hdcClaudeModels is Claude Code's list as its /model takes it: the
+// host's (its aliases, else ours), each alias named with the model the
+// user pointed it at ("Sonnet → glm-4.6"), then the other models set up.
+func hdcClaudeModels(l herdr.AgentLaunch, st *herdr.AgentSettings) herdr.AgentLaunch {
+	models := l.Models
+	if len(models) == 0 {
+		for _, m := range herdr.ClaudeModelAliases {
+			models = append(models, herdr.AgentModelOption{ID: m.Alias, Label: m.Name})
+		}
+	}
+	out := make([]herdr.AgentModelOption, 0, len(models)+len(st.Configured))
+	seen := map[string]bool{}
+	for _, t := range st.Aliases {
+		seen[strings.ToLower(t)] = true
+	}
+	for _, m := range models {
+		if t, ok := st.Aliases[m.ID]; ok {
+			m.Label = m.Name() + " → " + herdr.ModelDisplayName(t)
+		}
+		seen[strings.ToLower(m.ID)] = true
+		out = append(out, m)
+	}
+	for _, id := range st.Configured {
+		if seen[strings.ToLower(id)] || strings.ContainsAny(id, " \t") {
+			continue
+		}
+		seen[strings.ToLower(id)] = true
+		o := herdr.AgentModelOption{ID: id}
+		if n := herdr.ModelDisplayName(id); n != id {
+			o.Label = n
+		}
+		out = append(out, o)
+	}
+	l.Models = out
+	return l
+}
+
+// hdcCheckedModel is the entry of l a running model is: the one listed
+// by its id, else (Claude Code) the alias it is or is of, as the phone's
+// menu checks it; else the model itself, listed as Custom.
+func hdcCheckedModel(l herdr.AgentLaunch, st *herdr.AgentSettings, cur string, claude bool) string {
+	if cur == "" {
+		return ""
+	}
+	if m := l.Listed(cur); m != nil {
+		return m.ID
+	}
+	if claude {
+		s := *st
+		s.Model = cur
+		for _, ch := range s.ModelChoices() {
+			if ch.Checked && ch.Argument != "" {
+				if m := l.Listed(ch.Argument); m != nil {
+					return m.ID
+				}
+			}
+		}
+	}
+	return cur
+}
+
+// hdcModelPickers draws the running chat's pickers for an agent that can
+// switch model mid-chat (Claude Code, Codex); false for any other, whose
+// chip stays hdcComposerInfo's. While the agent works (onModel nil) the
+// chips still name its model, and take no click.
+func (a *App) hdcModelPickers(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, d *hdcDraft, pane herdr.ChatPane, st *herdr.AgentSettings,
+	onModel, onCompact func(), onSent func(string), showScreen func()) bool {
+	agent := herdr.SlashAgent(pane.Agent, pane.SessionAgent)
+	if (agent != "claude" && agent != "codex") || ps.sel == nil || ps.sel.Backend == nil {
+		return false
+	}
+	if st == nil {
+		st = &herdr.AgentSettings{} // a new session: nothing in its transcript yet
+	}
+	cwd := st.Cwd
+	if cwd == "" {
+		cwd = pane.Cwd
+	}
+	a.hdcFetchModels(ps, d, agent, cwd)
+	opts := d.picker.opts
+	// The transcript's model and effort (before a reply, what the session
+	// was started with), else what the agent's config starts it on.
+	cur := st.CurrentModel()
+	if cur == "" {
+		cur = opts.CurrentModel
+	}
+	effort := st.CurrentEffort()
+	if effort == "" {
+		effort = opts.StartEffort(cur, "")
+	}
+	title := i18n.T("herdr.info.modelSection", "Model")
+	if cur != "" {
+		title = i18n.T("herdr.info.model", "Model: {{model}}", "model", cur)
+	}
+	v := hdsPickerView{
+		agent: herdr.AgentKind(agent), model: cur, effort: effort, busy: onModel == nil,
+		modelTitle: title, fallback: i18n.T("herdr.info.modelSection", "Model"),
+	}
+	if agent == "claude" {
+		send := func(cmd string) {
+			a.hdcPrompt(ps, cmd, false, func(err error) {
+				if err != nil {
+					a.showError(err.Error())
+					return
+				}
+				onSent(cmd)
+			})
+		}
+		v.opts = hdcClaudeModels(opts, st)
+		v.checked = hdcCheckedModel(v.opts, st, cur, true)
+		v.levels = herdr.ClaudeEfforts // what /effort takes
+		v.setModel = func(id string) {
+			hdsRememberRecent(v.agent, id)
+			send("/model " + id)
+		}
+		v.setEffort = func(lv string) { send("/effort " + lv) }
+	} else {
+		v.opts = opts
+		v.checked = hdcCheckedModel(opts, st, cur, false)
+		if cur != "" {
+			v.levels = opts.Levels(cur, herdr.CodexEfforts) // /model needs the model a level goes with
+		}
+		switchTo := a.hdcCodexSwitch(ps, opts, showScreen)
+		v.setModel = func(id string) {
+			hdsRememberRecent(v.agent, id)
+			switchTo(id, "")
+		}
+		v.setEffort = func(lv string) { switchTo(cur, lv) }
+		if onModel != nil {
+			v.actions = append(v.actions, hdsPickerAction{key: "more", label: i18n.T("herdr.info.moreModels", "More in Codex…"), icon: hdciSquareTerminal, do: onModel})
+		}
+	}
+	if onCompact != nil {
+		v.actions = append(v.actions, hdsPickerAction{key: "compact", label: i18n.T("herdr.info.compactLabel", "Compact context"), icon: hdciLayers, do: onCompact})
+	}
+	a.hdsPickers(c, p, &d.picker.hdsPicker, v)
+	return true
+}
+
+// hdcCodexSwitch sends Codex's "/model <slug> --reasoning=<level>", which
+// codex takes without opening its picker. When codex doesn't say it
+// switched (an older codex takes no argument), the terminal shows what it
+// said; More in Codex… still opens codex's own picker.
+func (a *App) hdcCodexSwitch(ps *hdcPaneSt, opts herdr.AgentLaunch, showScreen func()) func(model, effort string) {
+	return func(model, effort string) {
+		b, paneID := ps.sel.Backend, ps.sel.Pane.ID
+		cmd := herdr.CodexModelCommand(model, effort)
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			defer cancel()
+			before, _ := b.Screen(ctx, paneID, false)
+			a.update(func() {
+				a.hdcPrompt(ps, cmd, false, func(err error) {
+					if err != nil {
+						a.showError(err.Error())
+						return
+					}
+					ps.sent++
+					ps.following, ps.wheelLeft = true, false
+					go func() {
+						ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+						defer cancel()
+						ok := false
+						for i := 0; i < 6 && !ok; i++ {
+							if !hdcSleep(ctx, 400*time.Millisecond) {
+								break
+							}
+							if after, err := b.Screen(ctx, paneID, false); err == nil {
+								ok = herdr.CodexModelSwitched(before, after)
+							}
+						}
+						a.update(func() {
+							if !ok {
+								showScreen()
+								return
+							}
+							name := opts.ModelName(model)
+							if effort != "" {
+								name += " · " + hdsEffortName(effort)
+							}
+							a.showToast(i18n.T("herdr.info.model", "Model: {{model}}", "model", name))
+						})
+					}()
+				})
+			})
+		}()
+	}
+}

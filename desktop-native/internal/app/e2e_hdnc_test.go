@@ -29,6 +29,8 @@ func TestE2EHdncPicker(t *testing.T) {
 		},
 		"efforts": []any{"low", "medium", "high", "xhigh"},
 		"launch":  map[string]any{"model": []any{"-m", "{model}"}, "effort": []any{"-c", "model_reasoning_effort={effort}"}},
+		// What codex's config.toml starts it on: the chips name it, not "Default".
+		"current": map[string]any{"model": "gpt-6.2-sol", "effort": "low"},
 	}}}
 	fake := hdNewTabFake(t, h)
 	p := &pump{ch: make(chan func(), 4096)}
@@ -111,10 +113,14 @@ func TestE2EHdncPicker(t *testing.T) {
 	shot(t, tt, "hdnc-codex")
 	tt.Key(0, ui.KeyEnter)
 	// Codex's new chat waits for its first message, with the model and
-	// level to start on in the composer (hds_launch.go).
+	// level to start on in the composer (hds_launch.go), named as its
+	// config has them.
 	e.wait(t, "codex's new chat page with its pickers", func() bool {
-		return tt.HasText("New Codex chat") && tt.HasText("Default model")
+		return tt.HasText("New Codex chat") && tt.HasText("GPT-6.2-Sol") && tt.HasText("Low")
 	})
+	if tt.HasText("Default model") {
+		t.Errorf("a chip says Default with the config known: %s", strings.Join(tt.Texts(), " | "))
+	}
 	h.mu.Lock()
 	for _, m := range h.method {
 		if m == "tab.create" || m == "agent.start" {
@@ -124,11 +130,11 @@ func TestE2EHdncPicker(t *testing.T) {
 	h.mu.Unlock()
 	e.idle(300 * time.Millisecond)
 	shot(t, tt, "hdnc-launch")
-	if err := tt.Click("Default model"); err != nil {
+	if err := tt.Click("GPT-6.2-Sol"); err != nil {
 		t.Fatal(err)
 	}
 	e.idle(300 * time.Millisecond)
-	if !tt.HasText("GPT-6-Luna") || !tt.HasText("Deep reasoning for hard problems.") {
+	if !tt.HasText("Default · GPT-6.2-Sol") || !tt.HasText("GPT-6-Luna") || !tt.HasText("Deep reasoning for hard problems.") {
 		t.Fatalf("no model list; texts: %s", strings.Join(tt.Texts(), " | "))
 	}
 	shot(t, tt, "hdnc-launch-models")
@@ -143,8 +149,9 @@ func TestE2EHdncPicker(t *testing.T) {
 	if cr := a.hds.creating; cr == nil || cr.launch == nil || cr.launch.model != "gpt-6-luna" {
 		t.Fatalf("↵ picked %+v", cr)
 	}
-	// Luna starts on high by itself; its levels are its own.
-	if err := tt.Click("Default"); err != nil {
+	// Luna doesn't take the config's low: it starts on high by itself, and
+	// its levels are its own.
+	if err := tt.Click("High"); err != nil {
 		t.Fatalf("%v; texts: %s", err, strings.Join(tt.Texts(), " | "))
 	}
 	e.idle(300 * time.Millisecond)

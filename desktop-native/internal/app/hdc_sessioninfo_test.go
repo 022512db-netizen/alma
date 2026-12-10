@@ -1,7 +1,10 @@
 package app
 
 import (
+	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -16,7 +19,7 @@ func TestHdcComposerInfoBeforeFirstMessage(t *testing.T) {
 	p := theme.Light()
 	render := func(st *herdr.AgentSettings, onModel func()) *ui.Tester {
 		tt := ui.NewTester(func(c *ui.Context) {
-			ui.Row(c).Width(600).Children(func() { hdcComposerInfo(c, p, st, onModel, nil) })
+			ui.Row(c).Width(600).Children(func() { hdcComposerInfo(c, p, st, onModel) })
 		}, 700, 100)
 		tt.Frame()
 		return tt
@@ -55,5 +58,151 @@ func TestHdcComposerInfoBeforeFirstMessage(t *testing.T) {
 	started.Model, started.Effort = "claude-sonnet-5-5", "low"
 	if tt := render(started, onModel); !tt.HasText("Sonnet 5.5") || !tt.HasText("low effort") || tt.HasText("high effort") {
 		t.Fatalf("the transcript lost to the start settings: %q", tt.Texts())
+	}
+}
+
+// Claude Code's and Codex's chips in a running chat are the new chat's
+// pickers (hds_picker.go), and they name the model and effort the agent
+// is on: the transcript's, else what its config starts it on (the models
+// route's current), and "Model" only when nothing says.
+func TestHdcModelPickersNames(t *testing.T) {
+	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "ui-prefs.json"))
+	a := New()
+	defer a.Close()
+	p := theme.Light()
+	opts := herdr.AgentLaunch{Models: []herdr.AgentModelOption{
+		{ID: "opus", Label: "Opus"}, {ID: "sonnet", Label: "Sonnet"},
+		{ID: "gpt-6-luna", Label: "GPT-6-Luna", HasEfforts: true, Efforts: []string{"medium", "high", "xhigh"}, DefaultEffort: "high"},
+	}}
+	render := func(agent string, st *herdr.AgentSettings, cur herdr.AgentLaunch, onModel func()) (*ui.Tester, bool) {
+		pane := herdr.ChatPane{ID: "p", Agent: agent, Cwd: "/w", AgentStatus: "idle"}
+		ps := &hdcPaneSt{sel: &hdcSel{HostID: "local", Backend: herdr.NewChatBackend("local", "http://127.0.0.1:1"), Pane: pane}}
+		d := &hdcDraft{}
+		cwd := "/w"
+		if st != nil && st.Cwd != "" {
+			cwd = st.Cwd
+		}
+		d.picker.opts, d.picker.askFor, d.picker.askAt = cur, "local\x00"+agent+"\x00"+cwd, time.Now()
+		drew := false
+		tt := ui.NewTester(func(c *ui.Context) {
+			ui.Row(c).Width(600).Children(func() {
+				drew = a.hdcModelPickers(c, p, ps, d, pane, st, onModel, nil, func(string) {}, func() {})
+			})
+		}, 700, 100)
+		tt.Frame()
+		return tt, drew
+	}
+	onModel := func() {}
+	texts := func(tt *ui.Tester) string { return strings.Join(tt.Texts(), " | ") }
+
+	// The transcript's model, in full, and its /effort.
+	cur := opts
+	cur.CurrentModel, cur.CurrentEffort = "sonnet", "low"
+	tt, _ := render("claude", &herdr.AgentSettings{Model: "claude-opus-5-5", Effort: "medium"}, cur, onModel)
+	if !tt.HasText("Opus 5.5") || !tt.HasText("Medium") || tt.HasText("Sonnet") || tt.HasText("Default") {
+		t.Errorf("transcript: %s", texts(tt))
+	}
+	// A new session, its transcript silent: what the config starts it on.
+	cur.CurrentModel, cur.CurrentEffort = "opus", "high"
+	if tt, _ := render("claude", nil, cur, onModel); !tt.HasText("Opus") || !tt.HasText("High") || tt.HasText("Default") || tt.HasText("Model") {
+		t.Errorf("config: %s", texts(tt))
+	}
+	// Codex on a listed model with no level in its config: the model's own.
+	cur.CurrentModel, cur.CurrentEffort = "gpt-6-luna", ""
+	if tt, _ := render("codex", nil, cur, onModel); !tt.HasText("GPT-6-Luna") || !tt.HasText("High") {
+		t.Errorf("codex: %s", texts(tt))
+	}
+	// Nothing known: "Model" while it can switch, nothing while it works.
+	if tt, _ := render("claude", nil, opts, onModel); !tt.HasText("Model") {
+		t.Errorf("nothing known: %s", texts(tt))
+	}
+	if tt, _ := render("claude", nil, opts, nil); tt.HasText("Model") || tt.HasText("Default") {
+		t.Errorf("nothing known, working: %s", texts(tt))
+	}
+	// While it works the chips still say what it is on.
+	if tt, _ := render("claude", &herdr.AgentSettings{Model: "claude-sonnet-5-5", Effort: "high"}, opts, nil); !tt.HasText("Sonnet 5.5") || !tt.HasText("High") {
+		t.Errorf("working: %s", texts(tt))
+	}
+	// An agent that can't switch mid-chat keeps hdcComposerInfo.
+	if _, drew := render("pi", &herdr.AgentSettings{Model: "x"}, opts, onModel); drew {
+		t.Errorf("pi got the pickers")
+	}
+}
+
+// The running list checks the entry the model is: by its id, else the
+// alias a transcript names in full, else the model itself as Custom; a
+// remapped alias says where it goes.
+func TestHdcCheckedModel(t *testing.T) {
+	l := herdr.AgentLaunch{Models: []herdr.AgentModelOption{{ID: "opus", Label: "Opus"}, {ID: "sonnet", Label: "Sonnet"}, {ID: "opus[1m]", Label: "Opus (1M context)"}}}
+	st := &herdr.AgentSettings{Aliases: map[string]string{"sonnet": "glm-4.6"}, Configured: []string{"kimi-k3", "glm-4.6"}}
+	cl := hdcClaudeModels(l, st)
+	if m := cl.Model("sonnet"); m == nil || m.Label != "Sonnet → glm-4.6" {
+		t.Errorf("remapped alias: %+v", m)
+	}
+	if cl.Model("kimi-k3") == nil || cl.Model("glm-4.6") != nil {
+		t.Errorf("configured: %+v", cl.Models)
+	}
+	for _, c := range []struct{ cur, want string }{
+		{"", ""},
+		{"opus[1m]", "opus[1m]"},
+		{"claude-opus-5-5", "opus"},
+		{"glm-4.6", "sonnet"},
+		{"kimi-k3", "kimi-k3"},
+		{"claude-custom-thing", "claude-custom-thing"},
+	} {
+		if got := hdcCheckedModel(cl, st, c.cur, true); got != c.want {
+			t.Errorf("checked(%q) = %q, want %q", c.cur, got, c.want)
+		}
+	}
+	if got := hdcCheckedModel(l, &herdr.AgentSettings{}, "OPUS", false); got != "opus" {
+		t.Errorf("codex case: %q", got)
+	}
+	// With no list from the host, Claude Code's own aliases.
+	if cl := hdcClaudeModels(herdr.AgentLaunch{}, &herdr.AgentSettings{}); cl.Model("opus") == nil || cl.Model("haiku") == nil {
+		t.Errorf("fallback: %+v", cl.Models)
+	}
+}
+
+// A new chat with no pick names what the agent will start on: the chips
+// say the config's model and level, the Default row says what it is, and
+// "Default" stays only where nothing is known.
+func TestHdsLaunchPickerNames(t *testing.T) {
+	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "ui-prefs.json"))
+	a := New()
+	defer a.Close()
+	p := theme.Light()
+	l := &hdsLaunch{agent: "claude", loaded: true, opts: herdr.AgentLaunch{
+		Models:    []herdr.AgentModelOption{{ID: "opus", Label: "Opus"}, {ID: "sonnet", Label: "Sonnet"}},
+		Efforts:   []string{"low", "medium", "high", "xhigh", "max"},
+		ModelArgs: []string{"--model", "{model}"}, EffortArgs: []string{"--effort", "{effort}"},
+		CurrentModel: "opus", CurrentEffort: "high",
+	}}
+	render := func() *ui.Tester {
+		tt := ui.NewTester(func(c *ui.Context) {
+			ui.Row(c).Width(600).Children(func() { a.hdsLaunchPickers(c, p, l, false) })
+		}, 700, 100)
+		tt.Frame()
+		return tt
+	}
+	if tt := render(); !tt.HasText("Opus") || !tt.HasText("High") || tt.HasText("Default") || tt.HasText("Default model") {
+		t.Errorf("no pick: %q", tt.Texts())
+	}
+	v := hdsPickerView{opts: l.opts, launch: true}
+	if got := hdsRowName(&v, hdsLaunchRow{def: true}); got != "Default · Opus" {
+		t.Errorf("Default row %q", got)
+	}
+	l.model, l.effort = "sonnet", "low"
+	if tt := render(); !tt.HasText("Sonnet") || !tt.HasText("Low") {
+		t.Errorf("picked: %q", tt.Texts())
+	}
+	// An older host: nothing current.
+	l.model, l.effort = "", ""
+	l.opts.CurrentModel, l.opts.CurrentEffort = "", ""
+	if tt := render(); !tt.HasText("Default model") || !tt.HasText("Default") {
+		t.Errorf("nothing known: %q", tt.Texts())
+	}
+	v = hdsPickerView{opts: l.opts, launch: true}
+	if got := hdsRowName(&v, hdsLaunchRow{def: true}); got != "Default model" {
+		t.Errorf("Default row, nothing known: %q", got)
 	}
 }

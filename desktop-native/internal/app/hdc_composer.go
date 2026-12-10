@@ -59,17 +59,14 @@ type hdcDraft struct {
 	mentions    []herdr.SlashCommand
 	mentionsFor string
 	mentionsAt  time.Time
-	// Codex's models for the model chip's menu (hdcCodexModelMenu), asked
-	// for as own is.
-	codexModels    []herdr.AgentModelOption
-	codexModelsFor string
-	codexModelsAt  time.Time
-	sel            int
-	hov            int
-	scroll         bool
-	closed         bool
-	closedAt       string
-	pop            cmpHover
+	// picker: the model and thinking pickers (hdc_picker.go).
+	picker   hdcPicker
+	sel      int
+	hov      int
+	scroll   bool
+	closed   bool
+	closedAt string
+	pop      cmpHover
 
 	caret int // set the caret here next frame; -1: leave it
 	focus bool
@@ -687,23 +684,13 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 				}
 				a.hdcOngoingButton(c, p, ps.sel, ps) // hd_ongoing.go: set a goal or a loop
 				onModel, onCompact := a.hdcQuickCommands(ps, pane, builtins, onSent)
-				var modelMenu func(m *ui.Menu)
-				if onModel != nil && herdr.SlashAgent(pane.Agent, pane.SessionAgent) == "claude" {
-					// A new session has no settings yet: the menu still offers the aliases.
-					ms := st.Settings
-					if ms == nil {
-						ms = &herdr.AgentSettings{}
-					}
-					modelMenu = a.hdcClaudeModelMenu(ps, d, ms, onCompact, onSent)
-				} else if onModel != nil && herdr.SlashAgent(pane.Agent, pane.SessionAgent) == "codex" {
-					ms := st.Settings
-					if ms == nil {
-						ms = &herdr.AgentSettings{}
-					}
-					a.hdcFetchCodexModels(ps, d)
-					modelMenu = a.hdcCodexModelMenu(ps, d, ms, onModel, onCompact, onSent, showScreen)
+				// hdc_picker.go: the same model and thinking pickers as a new
+				// chat's; hdc_sessioninfo.go: model · effort for an agent that
+				// can't switch them from here.
+				if !a.hdcModelPickers(c, p, ps, d, pane, st.Settings, onModel, onCompact, onSent, showScreen) {
+					hdcComposerInfo(c, p, st.Settings, onModel)
 				}
-				hdcComposerInfo(c, p, st.Settings, onModel, modelMenu) // hdc_sessioninfo.go: model · effort, the mode
+				hdcModeChip(c, p, st.Settings) // the permission mode
 				ui.Box(c.Key("spacer")).Grow(1)
 				hdcContextMeter(c, p, st.Settings, onCompact)
 				a.hdcSendButton(c, p, d, pane.AgentStatus == "working", func() {
@@ -983,164 +970,4 @@ func (a *App) hdcQuickCommands(ps *hdcPaneSt, pane herdr.ChatPane, builtins []he
 		}
 	}
 	return onModel, onCompact
-}
-
-// hdcFetchCodexModels asks the computer for Codex's models (its catalog,
-// what its own picker lists) once every few minutes.
-func (a *App) hdcFetchCodexModels(ps *hdcPaneSt, d *hdcDraft) {
-	b := ps.sel.Backend
-	key := ps.sel.Backend.HostID
-	if d.codexModelsFor == key && time.Since(d.codexModelsAt) < 5*time.Minute {
-		return
-	}
-	d.codexModelsFor, d.codexModelsAt = key, time.Now()
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		list := b.AgentModels(ctx, "codex")
-		cancel()
-		a.update(func() {
-			if d.codexModelsFor == key && list != nil {
-				d.codexModels = list
-			}
-		})
-	}()
-}
-
-// hdcCodexModelMenu is Codex's /model as a menu, as Claude Code's is
-// (hdcClaudeModelMenu): its models and reasoning levels, sent as
-// "/model <slug> --reasoning=<level>", which codex takes without opening its
-// picker. A bare /model put codex's own list on the terminal, so the chip
-// turned the chat into the terminal (Discord: Miracle-). When codex doesn't
-// say it switched (an older codex takes no argument), the terminal shows
-// what it said; "More…" still opens codex's own picker.
-func (a *App) hdcCodexModelMenu(ps *hdcPaneSt, d *hdcDraft, st *herdr.AgentSettings, onModel, onCompact func(), onSent func(string), showScreen func()) func(m *ui.Menu) {
-	switchTo := func(model, effort string) {
-		b, paneID := ps.sel.Backend, ps.sel.Pane.ID
-		cmd := herdr.CodexModelCommand(model, effort)
-		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-			defer cancel()
-			before, _ := b.Screen(ctx, paneID, false)
-			a.update(func() {
-				a.hdcPrompt(ps, cmd, false, func(err error) {
-					if err != nil {
-						a.showError(err.Error())
-						return
-					}
-					ps.sent++
-					ps.following, ps.wheelLeft = true, false
-					go func() {
-						ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-						defer cancel()
-						ok := false
-						for i := 0; i < 6 && !ok; i++ {
-							if !hdcSleep(ctx, 400*time.Millisecond) {
-								break
-							}
-							if after, err := b.Screen(ctx, paneID, false); err == nil {
-								ok = herdr.CodexModelSwitched(before, after)
-							}
-						}
-						a.update(func() {
-							if !ok {
-								showScreen()
-								return
-							}
-							name := model
-							for _, m := range d.codexModels {
-								if strings.EqualFold(m.ID, model) {
-									name = m.Name()
-								}
-							}
-							if effort != "" {
-								name += " · " + i18n.T("herdr.info.effort."+effort, hdcEfforts[effort])
-							}
-							a.showToast(i18n.T("herdr.info.model", "Model: {{model}}", "model", name))
-						})
-					}()
-				})
-			})
-		}()
-	}
-	return func(m *ui.Menu) {
-		cur := strings.ToLower(strings.TrimSpace(st.Model))
-		m.Item(i18n.T("herdr.info.modelSection", "Model")).Disabled(true)
-		listed := false
-		for _, md := range d.codexModels {
-			on := cur != "" && strings.ToLower(md.ID) == cur
-			listed = listed || on
-			if m.Item(md.Name()).Radio(on).Chosen() && !on {
-				switchTo(md.ID, "")
-			}
-		}
-		if !listed && st.Model != "" {
-			m.Item(st.Model).Radio(true)
-		}
-		if st.Model != "" {
-			m.Separator()
-			m.Item(i18n.T("herdr.info.effortSection", "Thinking effort")).Disabled(true)
-			for _, lv := range herdr.CodexEfforts {
-				on := st.Effort == lv
-				if m.Item(i18n.T("herdr.info.effort."+lv, hdcEfforts[lv])).Radio(on).Chosen() && !on {
-					switchTo(st.Model, lv)
-				}
-			}
-		}
-		m.Separator()
-		if m.Item(i18n.T("herdr.info.moreModels", "More in Codex…")).Chosen() {
-			onModel() // codex's own picker, on the terminal
-		}
-		if onCompact != nil {
-			if m.Item(i18n.T("herdr.info.compactLabel", "Compact context")).Chosen() {
-				onCompact()
-			}
-		}
-	}
-}
-
-// hdcClaudeModelMenu is Claude Code's /model and /effort a click away, as
-// the phone's brain menu has them: a bare /model opens Claude's own picker
-// in the terminal, which the chat doesn't show, so the model chip seemed to
-// do nothing (Discord: edc). Custom model… puts "/model " in the box for
-// an ID the provider takes.
-func (a *App) hdcClaudeModelMenu(ps *hdcPaneSt, d *hdcDraft, st *herdr.AgentSettings, onCompact func(), onSent func(string)) func(m *ui.Menu) {
-	send := func(cmd string) {
-		a.hdcPrompt(ps, cmd, false, func(err error) {
-			if err != nil {
-				a.showError(err.Error())
-				return
-			}
-			onSent(cmd)
-		})
-	}
-	return func(m *ui.Menu) {
-		m.Item(i18n.T("herdr.info.modelSection", "Model")).Disabled(true)
-		for _, ch := range st.ModelChoices() {
-			it := m.Item(ch.Name).Radio(ch.Checked)
-			if ch.Argument == "" {
-				it.Disabled(true)
-			}
-			if it.Chosen() && ch.Argument != "" && !ch.Checked {
-				send("/model " + ch.Argument)
-			}
-		}
-		if m.Item(i18n.T("herdr.info.customModel", "Custom model…")).Chosen() {
-			d.text = "/model "
-			d.caret, d.focus = utf8.RuneCountInString(d.text), true
-		}
-		m.Separator()
-		m.Item(i18n.T("herdr.info.effortSection", "Thinking effort")).Disabled(true)
-		effort := st.CurrentEffort()
-		for _, lv := range herdr.ClaudeEfforts {
-			if m.Item(i18n.T("herdr.info.effort."+lv, hdcEfforts[lv])).Radio(effort == lv).Chosen() && effort != lv {
-				send("/effort " + lv)
-			}
-		}
-		if onCompact != nil {
-			m.Separator()
-			if m.Item(i18n.T("herdr.info.compactLabel", "Compact context")).Chosen() {
-				onCompact()
-			}
-		}
-	}
 }
