@@ -68,11 +68,21 @@ var parkStateFeeds = map[string]bool{
 	"nodebridge.(*Client).MCPState":         true,
 }
 
+// G252d: the mobile relay's status report (a Node woken later pulls it with
+// its startup sync, G37). Its call carries the other relay ops too, so the
+// caller names it.
+var parkStateFeedCalls = map[string]bool{
+	"nodebridge.(*Client).MobileRelayRT <- server.(*Server).relayStatusFeed": true,
+}
+
 // parkStateFeed: reason is one of parkStateFeeds.
 func parkStateFeed(reason string) bool {
 	call, ok := strings.CutPrefix(reason, "bridge ")
 	if !ok || os.Getenv("ALMA_NODE_PARK_FEEDS") == "1" {
 		return false
+	}
+	if parkStateFeedCalls[call] {
+		return true
 	}
 	call, _, _ = strings.Cut(call, " <- ")
 	return parkStateFeeds[call]

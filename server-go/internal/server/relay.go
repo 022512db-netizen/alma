@@ -123,8 +123,17 @@ func (s *Server) runRelaySync(ctx context.Context) {
 // first sync's answer carries the status), so a report never wakes Node —
 // Go's boot sync applies before Node, if ever, starts (G37).
 func (s *Server) relayRT(ctx context.Context, body *jsonx.Object) (*jsonx.Object, error) {
-	if body != nil && body.Val("op") == "status" && s.nodeIdle() {
-		return jsonx.NewObject(), nil
+	if body != nil && body.Val("op") == "status" {
+		if s.nodeIdle() {
+			return jsonx.NewObject(), nil
+		}
+		return s.relayStatusFeed(ctx, body)
 	}
+	return s.Bridge.MobileRelayRT(ctx, body)
+}
+
+// relayStatusFeed hands an awake Node the relay's status: its own caller
+// name, so the parker can tell it from the other ops (G252d).
+func (s *Server) relayStatusFeed(ctx context.Context, body *jsonx.Object) (*jsonx.Object, error) {
 	return s.Bridge.MobileRelayRT(ctx, body)
 }

@@ -26044,3 +26044,13 @@ testdata/clean_profiles_fixture.json (made by its .gen.ts from
 cleanToolResult) pins all eight tools on nine inputs byte for byte.
 Kill switch ALMA_NODE_CLEAN_DEFAULT_PROFILE=1: the default-profile tools are
 Node's again.
+
+## G252d — the mobile relay's status report is a state feed
+
+relayRT hands an awake Node each status change of the relay runtime (op
+status, debounced), and the parker counted every one as use (native.log:
+MobileRelayRT on every reconnect and link change). It only mirrors Go's
+state: a Node woken later gets the status from its startup sync (G37). The
+report now goes through relayStatusFeed, whose "call <- caller" is in
+parkStateFeedCalls; the relay's other ops (pushed, lan, handoff) are still
+use. Kill switch: ALMA_NODE_PARK_FEEDS=1, as for the other feeds.
