@@ -25834,3 +25834,16 @@ recorder on stay in Node: `turn_run modelMessages: mismatch` and
 - Kill switch: `ALMA_NODE_TURN_ACTIVITY_PART=1` keeps the conversion in
   Node (with Go's part off, as before).
 - Tests: `electron/services/relevantHandoff.test.ts`.
+
+## G244 — the native skills list is the turn's workspace's
+
+`[GoPrepare] mismatch native tools` (2026-12-10, cron runs in the Default
+workspace): Go's `skills.list` put `actionbook` where Node had the
+workspace's own `test-skill` (`<workspace>/.alma/skills`). turnNativeSkills
+read Go's skills cache as it was last loaded, and a turn of another
+workspace (cron jobs fire together) had loaded it in between. It now loads
+the skills section's `workspacePath` (prepareTurn's `loadSkills`), before
+the turn's skill names are read from the same cache.
+
+- Kill switch: `ALMA_NODE_NATIVE_SKILLS_CACHE=1` (the cache as it was).
+- Tests: `TestG244NativeSkillsTurnWorkspace`.

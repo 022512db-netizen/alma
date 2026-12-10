@@ -152,13 +152,14 @@ func (s *Server) turnPromptHead(threadID string, in, out *jsonx.Object) {
 	})
 	out.Set("stream", st.Answer())
 	ids, skillsWhy := turnprep.SkillsAnswer(out.Val("skills"))
+	// First: it loads the turn's workspace's skills, which the names read (G244).
+	natSkills, natSkillsWhy := s.turnNativeSkills(threadID, in.Val("skills"), ids, skillsWhy)
 	var name func(string) string
 	if skillsWhy == "" && len(ids) > 0 {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		name = s.turnSkillNames(ctx)
 		cancel()
 	}
-	natSkills, natSkillsWhy := s.turnNativeSkills(threadID, in.Val("skills"), ids, skillsWhy)
 	s.prepReqs.Update(id, func(q *turnprep.Request) {
 		q.SkillIDs, q.SkillsWhy, q.SkillName = ids, skillsWhy, name   // G7 step 4.2c
 		q.SkillsRequired = turnprep.SkillsRequired(out.Val("skills")) // group 3
@@ -843,7 +844,10 @@ func (s *Server) turnNativeSkills(threadID string, body any, ids []string, skill
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	_, sorted, err := s.Skills.Cache(ctx)
+	// G244: the turn's own workspace's skills (prepareTurn's loadSkills), not
+	// whatever the cache last loaded: a turn of another workspace in between
+	// (cron jobs fire together) left its list here, and Node's differed.
+	sorted, err := s.turnNativeSkillList(ctx, req)
 	if err != nil {
 		return nil, "skills cache: " + err.Error()
 	}
@@ -852,6 +856,18 @@ func (s *Server) turnNativeSkills(threadID string, body any, ids []string, skill
 		return nil, "skills boundary: " + err.Error()
 	}
 	return turnprep.NativeSkills(sorted, req, ids, name, list)
+}
+
+// turnNativeSkillList is the skills list goNativeSkillsConfig reads: the
+// skills section's workspace loaded (G244); ALMA_NODE_NATIVE_SKILLS_CACHE=1
+// reads the cache as it was.
+func (s *Server) turnNativeSkillList(ctx context.Context, req *jsonx.Object) ([]*jsonx.Object, error) {
+	if s.nodeGetenv("ALMA_NODE_NATIVE_SKILLS_CACHE") == "1" {
+		_, sorted, err := s.Skills.Cache(ctx)
+		return sorted, err
+	}
+	ws, _ := req.Val("workspacePath").(string)
+	return s.Skills.TurnSkills(ctx, ws)
 }
 
 // turnSkillNames is skillsManager.getSkillById(id)?.name over Go's skills
