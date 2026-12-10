@@ -34,10 +34,16 @@ struct TurnStatusCapsules: View {
                         .font(.footnote.weight(.semibold))
                     if let startedAt {
                         TimelineView(.periodic(from: startedAt, by: 1)) { ctx in
-                            Text(Self.elapsed(from: startedAt, to: ctx.date))
-                                .font(.footnote)
-                                .monospacedDigit()
-                                .foregroundStyle(.secondary)
+                            HStack(spacing: 7) {
+                                Text(Self.elapsed(from: startedAt, to: ctx.date))
+                                if let rate = model.speed.rate(at: ctx.date) {
+                                    Text("\(Int(rate.rounded())) tok/s")
+                                        .transition(.opacity)
+                                }
+                            }
+                            .font(.footnote)
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
                         }
                     }
                 }

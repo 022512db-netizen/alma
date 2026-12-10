@@ -55,6 +55,7 @@ final class ThreadModel {
                 generatingSince = generatingChangedAt
                 armStreamLivenessWatchdog()
             } else {
+                speed.reset()
                 streamLivenessTask?.cancel()
                 streamLivenessTask = nil
                 stopReconcileTask?.cancel()
@@ -65,6 +66,8 @@ final class ThreadModel {
     /// Liveness: if a generating turn sees no WS activity for 25s (e.g. missed
     /// `thread_generating:false`), trigger one quiet reconciliation fetch.
     @ObservationIgnored private var lastStreamActivityAt = Date.distantPast
+    /// The running reply's speed, read by the Working capsule once a second.
+    @ObservationIgnored private(set) var speed = StreamSpeed()
     @ObservationIgnored private var streamLivenessTask: Task<Void, Never>?
     @ObservationIgnored private var stopReconcileTask: Task<Void, Never>?
     static let streamStallSeconds: TimeInterval = 25
@@ -1433,6 +1436,9 @@ final class ThreadModel {
             let deltas = (e.data["deltas"]?.array ?? []).compactMap(MessageDelta.init)
             guard !deltas.isEmpty else { break }
             ledger.markLiveWrite(id)
+            for d in deltas where d.type == "text_append" {
+                if let text = d.json["text"]?.string { speed.note(text) }
+            }
             if accumulators[id] == nil {
                 if let existing = messages.first(where: { $0.id == id }) {
                     accumulators[id] = DeltaAccumulator(message: existing)

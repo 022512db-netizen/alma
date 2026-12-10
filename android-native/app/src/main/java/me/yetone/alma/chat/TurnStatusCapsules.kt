@@ -17,7 +17,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -37,6 +41,7 @@ import me.yetone.alma.design.pressable
 import me.yetone.alma.design.semibold
 import me.yetone.alma.support.Haptics
 import java.time.Instant
+import kotlinx.coroutines.delay
 
 /** When the running turn began: the last message you sent. */
 internal fun turnStartedAt(messages: List<ChatMessage>): Instant? =
@@ -72,6 +77,7 @@ fun TurnStatusCapsules(model: ThreadModel, openSubagents: () -> Unit, modifier: 
                 ThinkingOrb(14.dp)
                 T("Working", IosFont.footnote.semibold, Theme.Text.primary)
                 turnStartedAt(model.messages)?.let { ElapsedText(it, IosFont.footnote, Theme.Text.secondary) }
+                LiveSpeed(model.speed)
             }
         }
         AnimatedVisibility(subagents > 0, enter = enter, exit = exit) {
@@ -92,6 +98,20 @@ fun TurnStatusCapsules(model: ThreadModel, openSubagents: () -> Unit, modifier: 
             }
         }
     }
+}
+
+/** The running reply's tokens a second, beside the elapsed time; nothing
+ *  while no text is streaming. */
+@Composable
+private fun LiveSpeed(speed: StreamSpeed) {
+    var rate by remember(speed) { mutableStateOf<Int?>(null) }
+    LaunchedEffect(speed) {
+        while (true) {
+            rate = speed.rate()?.let { Math.round(it).toInt() }
+            delay(1_000 - (System.currentTimeMillis() % 1_000))
+        }
+    }
+    rate?.let { T("$it tok/s", IosFont.footnote.copy(fontFeatureSettings = "tnum"), Theme.Text.secondary, maxLines = 1) }
 }
 
 /** "Branching…" over the composer while a Branch is on its way: a long

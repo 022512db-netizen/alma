@@ -94,6 +94,8 @@ class ThreadModel private constructor(
     /** What [allTurns] answers: the last message sent that is held. */
     private var turnsKey: String? = null
     var isGenerating by mutableStateOf(false); private set
+    /** The running reply's speed, read by the Working capsule once a second. */
+    val speed = StreamSpeed()
     /** Liveness: last wire activity during generation + stall watchdog. */
     private var lastStreamActivityMs: Long = 0L
     private var streamLivenessJob: Job? = null
@@ -1335,6 +1337,7 @@ class ThreadModel private constructor(
                 val deltas = (e.data["deltas"]?.array ?: emptyList()).mapNotNull { MessageDelta.from(it) }
                 if (deltas.isEmpty()) return
                 ledger.markLiveWrite(id)
+                for (d in deltas) if (d.type == "text_append") d.json["text"]?.string?.let { speed.note(it) }
                 var acc = accumulators[id]
                 if (acc == null) {
                     val existing = messages.firstOrNull { it.id == id }
