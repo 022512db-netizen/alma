@@ -40,6 +40,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"os"
 	"regexp"
 	"sort"
 	"strings"
@@ -1149,7 +1150,8 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request, body []byte, ov
 	if artifacts && artDir == "" {
 		return httpx.ErrDefer // createArtifactWorkspace: a directory and a workspaces row
 	}
-	if in.Val("headless") == true {
+	headless := in.Val("headless") == true && os.Getenv("ALMA_NODE_HEADLESS_THREAD") != "1"
+	if in.Val("headless") == true && !headless {
 		return httpx.ErrDefer // `alma run`'s thread: Node sets metadata.headless
 	}
 	effortIn, _ := in.Val("reasoningEffort").(string)
@@ -1225,6 +1227,20 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request, body []byte, ov
 		}
 		if row == nil {
 			return errDefer
+		}
+		if headless {
+			// G230: `alma run` asks for a headless thread, a second write
+			// (metadata merged, updatedAt stamped) as Node makes it.
+			u := jsonx.NewObject()
+			meta := jsonx.NewObject()
+			meta.Set("headless", true)
+			u.Set("metadata", meta)
+			if row, err = updateRow(tx, id, u, false); err != nil {
+				return err
+			}
+			if row == nil {
+				return errDefer
+			}
 		}
 		return nil
 	}); err != nil {

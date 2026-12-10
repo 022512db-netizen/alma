@@ -158,7 +158,6 @@ func TestCreate(t *testing.T) {
 		t.Fatalf("noProject row = %s", jsonx.Marshal(row))
 	}
 	isDefer(t, reg, "POST", "/api/threads", `{"title":"A","enableArtifacts":true}`)
-	isDefer(t, reg, "POST", "/api/threads", `{"title":"A","headless":true}`)
 	isDefer(t, reg, "POST", "/api/threads", `{"title":5}`)
 	isDefer(t, reg, "POST", "/api/threads", `{"title":"\ud800"}`)
 }

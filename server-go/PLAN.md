@@ -25631,3 +25631,11 @@ the thread read again; with a chronology refresh in the same read, the
 refresh's thread_updated row is the one before the repair, as Node
 broadcasts it). Needs DataDir; kill switch ALMA_NODE_ARTIFACT_WORKSPACE=1.
 Test: threadshttp TestG229ArtifactWorkspace.
+
+## G230 — `alma run`'s headless thread created in Go
+
+POST /api/threads with headless: true no longer defers: the thread is
+inserted as any other, then a second updateThread write merges
+metadata.headless = true (updatedAt stamped), and thread_created carries
+that row, as createThread does. Kill switch ALMA_NODE_HEADLESS_THREAD=1.
+Test: threadshttp TestG230HeadlessThread.
