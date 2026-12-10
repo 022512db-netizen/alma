@@ -219,6 +219,7 @@ var settingsExtra = []struct {
 	{"general", "settings-general-notification-sound", "herdr.notify.sound", "Notification sound", "notification sound chime", ""},
 	{"general", "settings-general-screen-context", "settings.generalUi.injectScreenContext", "Inject live screen context", "quick chat screen context ocr", "darwin"},
 	{"general", "settings-general-ambient-mode", "settings.generalUi.ambientMode", "Start in ambient (click-through) mode", "quick chat ambient click-through", ""},
+	{"general", "settings-general-title-follows", "settings.toolModel.titleFollows", "Update titles as the conversation moves on", "thread title follows conversation rename auto", ""},
 	{"general", "settings-general-title-instructions", "settings.toolModel.titleInstructions", "Title instructions", "thread title naming prompt", ""},
 	{"general", "settings-general-plugin-badge", "settings.plugins.sidebarBadge", "Show plugin update badge in the sidebar", "plugin update badge sidebar 插件 更新 プラグイン", ""},
 	{"general", "settings-general-logs", "settings.general.openLogFolder", "Open Log Folder", "logs log folder debug crash 日志 ログ", ""},

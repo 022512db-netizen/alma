@@ -210,6 +210,10 @@ func (a *App) settingsGeneral(c *ui.Context, p *theme.Palette) {
 			}
 			s.toggleRow(c, p, "settings-general-ambient-mode", "general.quickChatClickThroughDefault",
 				T("settings.generalUi.ambientMode", "Start in ambient (click-through) mode"), quick, false)
+			// The tool model renames a thread it named as the topic moves on
+			// (followThreadTitle in electron/server.ts; Discord: 南京最清纯).
+			s.toggleRow(c, p, "settings-general-title-follows", "chat.titleFollowsConversation",
+				T("settings.toolModel.titleFollows", "Update titles as the conversation moves on"), "", false)
 			a.ux25TitleInstructions(c, p) // ux25_titleprompt.go
 			a.hslRow(c, p)                // hds_sleep_setting.go
 			badge := T("settings.plugins.sidebarBadge", "Show plugin update badge in the sidebar")

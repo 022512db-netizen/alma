@@ -101,6 +101,9 @@ export interface AppSettings {
         selectionActions?: Array<{ label: string; prompt: string }>;
         // Extra instructions for naming threads (the tool model's title prompt).
         titleInstructions?: string;
+        // Rename a thread whose title the tool model chose as its topic moves on
+        // (never one a person named).
+        titleFollowsConversation?: boolean;
         // Auto suggestions settings
         autoSuggestions: {
             enabled: boolean; // Enable automatic quick reply suggestions

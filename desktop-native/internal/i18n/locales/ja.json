@@ -1523,6 +1523,7 @@
             "selectModel": "ツールモデルを選択",
             "titleInstructions": "タイトルの指示",
             "titleInstructionsPlaceholder": "例：常に英語で、5語以内、絵文字なし",
+            "titleFollows": "会話の流れに合わせてタイトルを更新",
             "noProviders": "プロバイダーが設定されていません",
             "noProvidersDesc": "ツールモデル機能を使用するには、少なくとも1つのAIプロバイダーを設定してください。",
             "configureProviders": "プロバイダーを設定",

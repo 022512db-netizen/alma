@@ -86,6 +86,33 @@ type titleJob struct {
 	conversation      string
 	custom            string
 	fallback          *string // deriveThreadTitleFallback(messages)
+	userTurns         int     // the user messages the title is drawn from
+}
+
+// titleUpdate is the row update that names a thread title: the title, and
+// in metadata the title the generator chose and the user turns it saw, so
+// following the conversation (followThreadTitle in electron/server.ts)
+// renames only a title no person has changed since.
+func titleUpdate(title string, turns int) *jsonx.Object {
+	u := jsonx.NewObject()
+	u.Set("title", title)
+	m := jsonx.NewObject()
+	m.Set("autoTitle", title)
+	m.Set("autoTitleTurns", turns)
+	u.Set("metadata", m)
+	return u
+}
+
+// writeTitle names the thread id; a metadata column updateRow will not
+// merge into still gets the title.
+func writeTitle(tx dbtx, id, title string, turns int) error {
+	_, err := updateRow(tx, id, titleUpdate(title, turns), false)
+	if errors.Is(err, errDefer) {
+		u := jsonx.NewObject()
+		u.Set("title", title)
+		_, err = updateRow(tx, id, u, false)
+	}
+	return err
 }
 
 // u16len is a string's JS length.
@@ -178,6 +205,9 @@ func (t *Titles) prepareTitle(ctx context.Context, db *sql.DB, threadID string, 
 			return nil, errTitleNode
 		}
 		objs[i] = o
+		if o.Val("role") == "user" {
+			job.userTurns++
+		}
 	}
 
 	// deriveThreadTitleFallback
@@ -398,10 +428,7 @@ func (s *Service) generateTitle(ctx context.Context, db *sql.DB, job *titleJob, 
 				return nil
 			}
 		}
-		u := jsonx.NewObject()
-		u.Set("title", title)
-		_, err = updateRow(tx, id, u, false)
-		return err
+		return writeTitle(tx, id, title, job.userTurns)
 	})
 	if err != nil {
 		log.Printf("[TitleGen] Title update failed for %s", id)
@@ -556,9 +583,7 @@ func (s *Service) scheduleTitle(ctx context.Context, threadID string, msgs []any
 			if err != nil || cur == nil || cur.Val("title") != "New Chat" {
 				return err
 			}
-			u := jsonx.NewObject()
-			u.Set("title", fb)
-			if _, err := updateRow(tx, threadID, u, false); err != nil {
+			if err := writeTitle(tx, threadID, fb, 1); err != nil {
 				return err
 			}
 			wrote = true

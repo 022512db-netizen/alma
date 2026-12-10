@@ -4329,6 +4329,9 @@ async function ctFinishHold(turn: { messages: unknown[]; turnId?: unknown }): Pr
     console.log(`[turn] finish held ${ms} ms (contract)`);
     await new Promise(resolve => setTimeout(resolve, ms));
 }
+// User turns between two checks of whether a thread's title still fits (followThreadTitle).
+const THREAD_TITLE_FOLLOW_TURNS = 4;
+
 export class APIServer {
     private app: express.Application;
     private server: import('http').Server | null = null;
@@ -25784,10 +25787,21 @@ Do NOT use quotes around the title. Do NOT include any explanation, just output 
      * generateThreadTitle names the thread from its conversation. With
      * `from`, it renames a thread already named `from` (Regenerate title):
      * the conversation is its opening and its latest turns, as the topic
-     * may have moved on, and a name chosen meanwhile still wins.
+     * may have moved on, and a name chosen meanwhile still wins. With
+     * `follow` (Settings → Title follows the conversation) it is a quiet
+     * check: the model keeps the title unless the topic has clearly moved
+     * on, and nothing is broadcast unless the name changes.
      */
-    private async generateThreadTitle(threadId: string, messages: UIMessage[], opts?: { from?: string }): Promise<string | null> {
+    private async generateThreadTitle(threadId: string, messages: UIMessage[], opts?: { from?: string; follow?: boolean }): Promise<string | null> {
         const expected = opts?.from ?? 'New Chat';
+        const follow = opts?.follow === true && opts.from !== undefined;
+        // The title the generator wrote, and how many user turns it had
+        // seen: a title still equal to autoTitle is the model's, not one a
+        // person chose, so following the conversation may rename it.
+        const autoMeta = (title: string) => ({
+            autoTitle: title,
+            autoTitleTurns: messages.filter(m => m.role === 'user' && !isRecoveryInjected(m)).length,
+        });
         const startTime = performance.now();
         console.log(`[TitleGen] Starting title generation for thread ${threadId}`);
         try {
@@ -25820,14 +25834,17 @@ Do NOT use quotes around the title. Do NOT include any explanation, just output 
             console.log(`[TitleGen] Generating title for thread ${threadId} using ${toolModelResult.model} (auto-detected: ${toolModelResult.isAutoDetected})`);
 
             // Broadcast that title generation has started
-            this.broadcastThreadSync('title_generating', { id: threadId, isGeneratingTitle: true });
+            if (!follow) this.broadcastThreadSync('title_generating', { id: threadId, isGeneratingTitle: true });
 
             // Extract conversation content for title generation
             // A startup-recovery injection says nothing about the topic.
             messages = messages.filter(m => !isRecoveryInjected(m));
-            const picked = opts?.from !== undefined && messages.length > 6
-                ? [...messages.slice(0, 2), ...messages.slice(-4)]
-                : messages.slice(0, 4); // Use first few messages for context
+            const latest = follow ? 6 : 4;
+            const picked = opts?.from !== undefined && messages.length > 2 + latest
+                ? [...messages.slice(0, 2), ...messages.slice(-latest)]
+                : opts?.from !== undefined && follow
+                  ? messages
+                  : messages.slice(0, 4); // Use first few messages for context
             const conversationText = picked
                 .map(m => {
                     const text = this.extractTextFromUIMessage(m);
@@ -25856,11 +25873,15 @@ Generate a short title (3-8 words) that captures the main topic or purpose of th
 The title should be clear and informative, not generic.
 IMPORTANT: The title MUST be in the same language as the user's message. If the user writes in Chinese, respond with a Chinese title. If the user writes in Japanese, respond with a Japanese title. If the user writes in English, respond with an English title. And so on for any other language.
 Do NOT use quotes around the title.
-Do NOT include any explanation, just output the title directly.${custom ? `\n\nThe user's own instructions for titles, which take precedence over the above:\n${custom}` : ''}`,
+Do NOT include any explanation, just output the title directly.${
+                    follow
+                        ? `\n\nThe conversation already has a title. If it still fits what the conversation is now mainly about, output the current title exactly as it is. Only when the main task or topic has clearly changed, output a new title.`
+                        : ''
+                }${custom ? `\n\nThe user's own instructions for titles, which take precedence over the above:\n${custom}` : ''}`,
                 messages: [
                     {
                         role: 'user',
-                        content: `Generate a concise title for this conversation:\n\n${conversationText}${titleLanguageHint(
+                        content: `${follow ? `Current title: ${expected}\n\nKeep it or give a new title for this conversation:` : 'Generate a concise title for this conversation:'}\n\n${conversationText}${titleLanguageHint(
                             picked.filter(m => m.role === 'user').map(m => this.extractTextFromUIMessage(m))
                         )}`,
                     },
@@ -25881,10 +25902,15 @@ Do NOT include any explanation, just output the title directly.${custom ? `\n\nT
                 const current = databaseService.getThreadById(threadId);
                 if (current && current.title !== expected) {
                     console.log(`[TitleGen] Thread was renamed meanwhile ("${current.title}"), keeping it`);
-                    this.broadcastThreadSync('title_generating', { id: threadId, isGeneratingTitle: false });
+                    if (!follow) this.broadcastThreadSync('title_generating', { id: threadId, isGeneratingTitle: false });
                     return current.title;
                 }
-                databaseService.updateThread(threadId, { title });
+                if (follow && title.trim() === expected.trim()) {
+                    // Still fits: only note how far the check got.
+                    databaseService.updateThread(threadId, { metadata: autoMeta(expected) }, { skipUpdatedAt: true });
+                    return null;
+                }
+                databaseService.updateThread(threadId, { title, metadata: autoMeta(title) }, follow ? { skipUpdatedAt: true } : undefined);
 
                 // Broadcast title generation complete with the new title
                 this.broadcastThreadSync('title_generated', { id: threadId, title, isGeneratingTitle: false });
@@ -25893,15 +25919,41 @@ Do NOT include any explanation, just output the title directly.${custom ? `\n\nT
 
             console.log(`[TitleGen] Title invalid or empty, not updating thread`);
             // Broadcast that title generation has finished (even if no title was generated)
-            this.broadcastThreadSync('title_generating', { id: threadId, isGeneratingTitle: false });
+            if (!follow) this.broadcastThreadSync('title_generating', { id: threadId, isGeneratingTitle: false });
             return null;
         } catch (error) {
             const duration = ((performance.now() - startTime) / 1000).toFixed(2);
             console.error(`[TitleGen] Title generation failed after ${duration}s:`, error);
             // Broadcast that title generation has finished due to error
-            this.broadcastThreadSync('title_generating', { id: threadId, isGeneratingTitle: false });
+            if (!follow) this.broadcastThreadSync('title_generating', { id: threadId, isGeneratingTitle: false });
             return null;
         }
+    }
+
+    /**
+     * followThreadTitle (Settings → General → Title follows the conversation,
+     * off by default): every few user turns, ask the tool model whether the
+     * title the model chose still fits, and rename the thread when the topic
+     * has clearly moved on. A title a person chose (it no longer equals
+     * metadata.autoTitle) is never touched (Discord: 南京最清纯).
+     */
+    private followThreadTitle(threadId: string, messages: UIMessage[]): void {
+        try {
+            if (parseStoredSettings(databaseService.getSettings())?.chat?.titleFollowsConversation !== true) return;
+        } catch {
+            return;
+        }
+        const thread = databaseService.getThreadById(threadId);
+        if (!thread || thread.title === 'New Chat' || this.threadTitleGenerationInFlight.has(threadId)) return;
+        const meta = (thread.metadata ?? {}) as { autoTitle?: unknown; autoTitleTurns?: unknown };
+        if (meta.autoTitle !== thread.title) return;
+        const turns = messages.filter(m => m.role === 'user' && !isRecoveryInjected(m)).length;
+        const seen = typeof meta.autoTitleTurns === 'number' ? meta.autoTitleTurns : 1;
+        if (turns < seen + THREAD_TITLE_FOLLOW_TURNS) return;
+        this.threadTitleGenerationInFlight.add(threadId);
+        void this.generateThreadTitle(threadId, messages, { from: thread.title, follow: true })
+            .catch(error => console.error('[TitleGen] Following the conversation failed:', error))
+            .finally(() => this.threadTitleGenerationInFlight.delete(threadId));
     }
 
     /** POST /api/threads/:id/regenerate-title: a fresh name from the conversation as it stands. */
@@ -25981,7 +26033,7 @@ Do NOT include any explanation, just output the title directly.${custom ? `\n\nT
                 const fallback = deriveThreadTitleFallback(messages);
                 const current = databaseService.getThreadById(threadId);
                 if (fallback && current?.title === 'New Chat') {
-                    databaseService.updateThread(threadId, { title: fallback });
+                    databaseService.updateThread(threadId, { title: fallback, metadata: { autoTitle: fallback, autoTitleTurns: 1 } });
                     this.broadcastThreadSync('title_generated', { id: threadId, title: fallback, isGeneratingTitle: false });
                     this.threadTitleGenerationAttempts.delete(threadId);
                 }
@@ -30315,6 +30367,7 @@ ${memoryList}`;
             } else {
                 this.scheduleThreadTitleGeneration(threadId, freshMessages);
             }
+            this.followThreadTitle(threadId, freshMessages);
         }
 
         // === CONTEXT USAGE: Broadcast current context usage and check for overflow ===

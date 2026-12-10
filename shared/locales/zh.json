@@ -1422,6 +1422,7 @@
             "selectModel": "选择工具模型",
             "titleInstructions": "标题生成指令",
             "titleInstructionsPlaceholder": "例如：始终用英文，不超过五个词，不要表情",
+            "titleFollows": "标题随对话更新",
             "noProviders": "未配置提供商",
             "noProvidersDesc": "请至少配置一个 AI 提供商以使用工具模型功能。",
             "configureProviders": "配置提供商",

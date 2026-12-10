@@ -1423,6 +1423,7 @@
             "selectModel": "Select Tool Model",
             "titleInstructions": "Title instructions",
             "titleInstructionsPlaceholder": "e.g. Always in English, under five words, no emoji",
+            "titleFollows": "Update titles as the conversation moves on",
             "noProviders": "No providers configured",
             "noProvidersDesc": "Please configure at least one AI provider to use the tool model feature.",
             "configureProviders": "Configure Providers",
