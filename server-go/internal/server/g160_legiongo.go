@@ -15,7 +15,6 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -39,8 +38,9 @@ func (s *Server) legionGoRegister(r *router.Registry) {
 		return
 	}
 	h := &legionHost{s: s, lh: &leadHost{s: s}, sys: s.herdrSysInfo()}
+	adoptConfigStore(s.legionFile(), "legion", mergeLegion)
 	s.legion = legion.New(legion.Options{
-		File: filepath.Join(userConfigDir("legion"), "legion.json"),
+		File: s.legionFile(),
 		Host: h.host(),
 	})
 	s.legion.Register(r, herdr.Group)

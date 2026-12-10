@@ -22,7 +22,6 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
-	"path/filepath"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/chanops"
@@ -53,8 +52,9 @@ func (s *Server) leadGoRegister(r *router.Registry) {
 		return
 	}
 	h := &leadHost{s: s}
+	adoptConfigStore(s.leadsFile(), "leads", mergeLeads)
 	s.leads = lead.New(lead.Options{
-		File:   filepath.Join(userConfigDir("leads"), "leads.json"),
+		File:   s.leadsFile(),
 		Host:   h,
 		APIURL: s.leadAPIURL,
 	})

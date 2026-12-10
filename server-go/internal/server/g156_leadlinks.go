@@ -12,7 +12,6 @@ import (
 	"crypto/sha1"
 	"encoding/hex"
 	"net/http"
-	"path/filepath"
 	"regexp"
 	"strings"
 
@@ -33,7 +32,7 @@ func (s *Server) leadLinksIdle(w http.ResponseWriter, r *http.Request, _ []byte,
 	if !ok {
 		return httpx.ErrDefer
 	}
-	st, ok := leadStoreIdle(filepath.Join(userConfigDir("leads"), "leads.json"))
+	st, ok := leadStoreIdle(s.leadsFile())
 	if !ok || st.oddText {
 		return httpx.ErrDefer
 	}

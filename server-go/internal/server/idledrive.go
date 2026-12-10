@@ -139,7 +139,7 @@ func idleFrameWhy(frame []byte) string {
 // (<userData>/leads/leads.json, leads["alma:"+id].active === true). A
 // missing or unreadable store is no lead, as Node's load.
 func leadThread(threadID string) bool {
-	b, err := os.ReadFile(filepath.Join(userConfigDir("leads"), "leads.json"))
+	b, err := os.ReadFile(filepath.Join(userDataDir("", "leads"), "leads.json"))
 	if err != nil {
 		return false
 	}

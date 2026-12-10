@@ -62,7 +62,7 @@ func TestG160LegionGoRegister(t *testing.T) {
 	if env := strings.Join(s.herdrGoNodeEnv(), " "); !strings.Contains(env, "ALMA_GO_LEGION=1") || !strings.Contains(env, "ALMA_GO_LEADS=1") {
 		t.Fatal(env)
 	}
-	if want := filepath.Join(os.Getenv("ALMA_USER_DATA_DIR"), "legion"); !strings.HasPrefix(filepath.Join(userConfigDir("legion"), "legion.json"), want) {
+	if want := filepath.Join(os.Getenv("ALMA_USER_DATA_DIR"), "legion"); !strings.HasPrefix(s.legionFile(), want) {
 		t.Fatal("store outside", want)
 	}
 }

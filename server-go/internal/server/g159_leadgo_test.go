@@ -72,7 +72,7 @@ func TestG159LeadGoRegister(t *testing.T) {
 		}
 	}
 	// The store lives with the user's data, as Node's did.
-	if want := filepath.Join(os.Getenv("ALMA_USER_DATA_DIR"), "leads"); !strings.HasPrefix(filepath.Join(userConfigDir("leads"), "leads.json"), want) {
+	if want := filepath.Join(os.Getenv("ALMA_USER_DATA_DIR"), "leads"); !strings.HasPrefix(s.leadsFile(), want) {
 		t.Fatal("store outside", want)
 	}
 }

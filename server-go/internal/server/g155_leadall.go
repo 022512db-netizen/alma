@@ -11,7 +11,6 @@ package server
 import (
 	"net/http"
 	"os"
-	"path/filepath"
 	"strings"
 	"unicode/utf8"
 
@@ -28,7 +27,7 @@ func (s *Server) leadAllIdle(w http.ResponseWriter, r *http.Request, _ []byte, _
 	if !s.idleFor("LEADS") {
 		return httpx.ErrDefer
 	}
-	if !noLeadShownIdle(filepath.Join(userConfigDir("leads"), "leads.json")) {
+	if !noLeadShownIdle(s.leadsFile()) {
 		return httpx.ErrDefer
 	}
 	o := jsonx.NewRecord(1)
