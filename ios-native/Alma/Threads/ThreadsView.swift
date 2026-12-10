@@ -808,6 +808,10 @@ struct ThreadsView: View {
                 .toolbar { emptyPageTools }
                 .navigationDestination(for: String.self) { page($0) }
             }
+            .computerCover(item: held($desktop, onPage: true)) { desktop in
+                ComputerSheet(live: desktop) { self.desktop = nil }
+            }
+            .addMacSheet(held($addingMac, onPage: true))
         }
     }
 
@@ -849,9 +853,31 @@ struct ThreadsView: View {
     /// A narrow list keeps Settings, the devices and the computer in its
     /// gear menu; with no chat open the page beside it stood empty, so they
     /// move out here, a tap each, and the list keeps just its sidebar button.
-    /// Only beside the list (its sheets hang off it), and only in the chats.
+    /// Only in the chats. With the list hidden they stay on the page, the
+    /// only way to them then, and the page holds the list's sheets
+    /// (pageHoldsSheets). Not while the list slides in over the page (an
+    /// open Duo held upright): the page lies under the dimming then, and a
+    /// tap on its buttons only closed the list, which had given its gear
+    /// menu up; the list keeps them in its gear menu until it slides away
+    /// again (Discord: Axel Burks).
     private var toolsBeside: Bool {
-        narrowBar && path.isEmpty && !inAgents && (Self.folds ? duo.sidebarShown : columns != .detailOnly)
+        narrowBar && path.isEmpty && !inAgents && (Self.folds ? !duo.collapsed && (!duo.sidebarShown || duo.layout.sideBySide) : true)
+    }
+
+    /// The list is out of sight, and a sheet hung off it wouldn't show: the
+    /// page shows the computer and the pairing sheet instead.
+    private var pageHoldsSheets: Bool {
+        Self.folds ? !duo.collapsed && !duo.sidebarShown : split && columns == .detailOnly
+    }
+
+    /// One presenter's view of a sheet's binding: the list's while it is in
+    /// sight, the page's while it isn't, so the sheet shows once.
+    private func held<T>(_ b: Binding<T?>, onPage: Bool) -> Binding<T?> {
+        Binding(get: { pageHoldsSheets == onPage ? b.wrappedValue : nil }, set: { b.wrappedValue = $0 })
+    }
+
+    private func held(_ b: Binding<Bool>, onPage: Bool) -> Binding<Bool> {
+        Binding(get: { pageHoldsSheets == onPage && b.wrappedValue }, set: { b.wrappedValue = $0 })
     }
 
     @ToolbarContentBuilder
@@ -1273,11 +1299,11 @@ struct ThreadsView: View {
         .sheet(item: Binding(get: { app.pendingShare }, set: { if $0 == nil { app.pendingShare = nil } })) { p in
             ShareTargetSheet(payload: p) { id in placeShare(p, in: id) }
         }
-        .computerCover(item: $desktop) { desktop in
+        .computerCover(item: held($desktop, onPage: false)) { desktop in
             ComputerSheet(live: desktop) { self.desktop = nil }
         }
         .sheet(isPresented: $reordering) { ProjectOrderView() }
-        .addMacSheet($addingMac)
+        .addMacSheet(held($addingMac, onPage: false))
         .sheet(isPresented: $creatingProject) {
             // The new project opens as a new chat in it, and shows in the list.
             NewProjectSheet { ws in newChat(in: ws.id) }

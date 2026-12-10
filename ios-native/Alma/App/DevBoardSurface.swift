@@ -79,6 +79,8 @@ struct DevBoardSurface: View {
             app.devListen(backend)
             if env["ALMA_DEV_BOARD_REAL"] == "1" {
                 real = true
+                // ALMA_DEV_BOARD_HOME=chats: the chat list with nothing open.
+                if env["ALMA_DEV_BOARD_HOME"] == "chats" { return }
                 if env["ALMA_DEV_BOARD_HOME"] == "1" {
                     Task {
                         try? await Task.sleep(for: .seconds(1))
