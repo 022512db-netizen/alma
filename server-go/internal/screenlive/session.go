@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -127,7 +128,9 @@ type Deps struct {
 	TempDir           string
 	DryRun            bool
 	NoDedup           bool
-	Logf              func(format string, args ...any)
+	// NoWindowsDedup is ALMA_NO_SCREEN_WINDOWS_DEDUP.
+	NoWindowsDedup bool
+	Logf           func(format string, args ...any)
 }
 
 func (d *Deps) fill() {
@@ -154,6 +157,12 @@ func (d *Deps) fill() {
 	}
 	if d.TempDir == "" {
 		d.TempDir = os.TempDir()
+	}
+	if d.ReadClipboard == nil {
+		d.ReadClipboard = func(context.Context) (string, bool) { return "", false }
+	}
+	if d.WriteClipboard == nil {
+		d.WriteClipboard = func(context.Context, string) error { return errors.New("no clipboard here") }
 	}
 	if d.ClipboardTransient == nil {
 		d.ClipboardTransient = func() bool { return false }
@@ -190,8 +199,12 @@ type Hub struct {
 	nextID      int
 	sessions    map[int]*Session
 	events      []diagEvent
-	// cursorHiders: the sockets hiding the Mac's cursor.
-	cursorHiders map[int]bool
+	// The Mac's cursor shape, read for the sockets in mouse mode.
+	shapeWatchers map[int]func(*jsonx.Object)
+	shape         *jsonx.Object
+	shapeTimer    *timer
+	shapeReading  bool
+	shapeFailures int
 }
 
 type diagEvent struct {
@@ -203,7 +216,7 @@ type diagEvent struct {
 // NewHub makes the sessions' shared state.
 func NewHub(d Deps) *Hub {
 	d.fill()
-	return &Hub{d: &d, sessions: map[int]*Session{}, cursorHiders: map[int]bool{}}
+	return &Hub{d: &d, sessions: map[int]*Session{}, shapeWatchers: map[int]func(*jsonx.Object){}}
 }
 
 func (h *Hub) noteDiag(event string, session int) {
@@ -359,14 +372,30 @@ type Session struct {
 	leaving         bool
 	// timers: the session's other intervals (clipboard, lock, focus).
 	timers []*timer
-	// Hooks the later slices fill in (focus, scrollbar, lock, video).
-	onFollowFocus  func(after string)
-	onPointerMoved func()
-	onScrolled     func()
-	onScrolledTo   func(scroll any)
-	onMouseMode    func(on bool)
-	onMessage      func(msg *jsonx.Object, displayID, windowID *int64)
-	onEnd          func()
+
+	// Windows (the phone's Control panel and dock).
+	windowsListing, lightListing bool
+	lastLightWindowsHash         string
+	focusSeq                     int
+	// The clipboard.
+	clipReading bool
+	lastClip    *string
+	// The keyboard focus.
+	focusChecking  bool
+	lastFocus      *focusState
+	focusFollowups [3]*timer
+	// The lock screen.
+	lockChecking      bool
+	unlocking         bool
+	unlockFailures    int
+	unlockPausedUntil time.Time
+	// The scrollbar under the phone's pointer.
+	scroll scrollWatch
+
+	// Hooks the video slice (G201d) fills in.
+	onLockChanged func()
+	onMessage     func(msg *jsonx.Object, displayID, windowID *int64)
+	onEnd         func()
 	// lockedAtComputer: the capture's own "locked" (the Mac locked at its
 	// desk while shown); its message is the status's error.
 	lockedAtComputer string
@@ -435,6 +464,9 @@ func (h *Hub) Open(conn Conn, opts Options) *Session {
 			s.scheduleLocked(0)
 		}
 	}
+	s.watchClipboardLocked()
+	s.watchLockLocked()
+	s.watchFocusLocked()
 	s.pulse = s.everyLocked(pulseEvery, s.pulseTick)
 	return s
 }

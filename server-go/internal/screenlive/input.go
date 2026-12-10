@@ -87,11 +87,13 @@ func (s *Session) remoteLocked(args func() *jsonx.Object, isMove bool) {
 			}
 			return
 		}
-		if a.Val("kind") == "scroll_to" && s.onScrolledTo != nil {
+		if a.Val("kind") == "scroll_to" {
 			o, _ := jsonx.AsObject(r)
+			var scroll any
 			if o != nil {
-				s.onScrolledTo(o.Val("scroll"))
+				scroll = o.Val("scroll")
 			}
+			s.scrollNoteLocked(scroll)
 		}
 	})
 }
@@ -299,9 +301,7 @@ func (s *Session) handleInputLocked(msg *jsonx.Object) {
 		} else {
 			s.remoteNowLocked(a)
 		}
-		if s.onPointerMoved != nil {
-			s.onPointerMoved()
-		}
+		s.scrollMovedLocked()
 		if action == "click" || action == "double" || action == "up" {
 			s.followFocusLocked("click")
 		}
@@ -309,15 +309,18 @@ func (s *Session) handleInputLocked(msg *jsonx.Object) {
 		// The phone draws its own pointer: the Mac's stays out of the picture.
 		s.phonePointer = msg.Val("on") == true
 		s.applyCursorPlanLocked()
-		if s.onMouseMode != nil {
-			s.onMouseMode(s.phonePointer)
+		// …and draws it in the Mac's current shape.
+		s.watchCursorShapeLocked(s.phonePointer)
+		// …and its scrollbar mirrors the one under the pointer.
+		if s.phonePointer && s.scrollMirrorAvailable() {
+			s.scrollStartLocked()
+		} else {
+			s.scrollStopLocked()
 		}
 	case "scroll":
 		s.pointerAt = [2]float64{frac(msg.Val("x")), frac(msg.Val("y"))}
 		s.queueScrollLocked(scrollStep{PendingScroll: PendingScroll{X: s.pointerAt[0], Y: s.pointerAt[1], DX: num(msg.Val("dx")), DY: num(msg.Val("dy"))}, DisplayID: displayID, WindowID: win})
-		if s.onScrolled != nil {
-			s.onScrolled()
-		}
+		s.scrollScrolledLocked()
 	case "scroll_to":
 		if !s.scrollMirrorAvailable() {
 			break
@@ -369,6 +372,36 @@ func (s *Session) handleInputLocked(msg *jsonx.Object) {
 		}
 	case "leave":
 		s.leaving = true
+	case "windows":
+		s.listWindowsLocked(msg.Val("light") == true, msg.Val("icons") != false, msg.Val("fresh") == true)
+	case "focus_previous":
+		if win != nil || s.d.DryRun {
+			break
+		}
+		s.focusPreviousLocked()
+	case "focus_window":
+		// An app from the phone's dock, the whole desktop shown: its
+		// window comes to the front (restored if minimised), as a click
+		// on its Dock icon would bring it.
+		wid, ok := intID(msg.Val("id"))
+		if !ok || win != nil || s.d.DryRun {
+			break
+		}
+		s.focusWindowLocked(wid)
+	case "close_window":
+		wid, ok := intID(msg.Val("id"))
+		if !ok || s.d.DryRun {
+			break
+		}
+		s.closeWindowLocked(wid)
+	case "clipboard":
+		s.acceptClipboardLocked(msg)
+	case "unlock":
+		if p, ok := msg.Val("password").(string); ok && p != "" {
+			s.unlockLocked(p)
+		}
+	case "lock":
+		s.lockLocked()
 	case "rtc_quality":
 		if msg.Has("view") {
 			if v := ParseVideoView(msg.Val("view")); v != nil {
@@ -395,11 +428,3 @@ func isNaNInf(f float64) bool {
 
 // scrollMirrorAvailable: the phone's scrollbar can mirror the Mac's.
 func (s *Session) scrollMirrorAvailable() bool { return s.helper && !s.d.DryRun }
-
-// followFocusLocked: where the focus went after a click or a key (G201c
-// wires the helper's remote_focus in).
-func (s *Session) followFocusLocked(after string) {
-	if s.onFollowFocus != nil {
-		s.onFollowFocus(after)
-	}
-}

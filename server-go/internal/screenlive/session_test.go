@@ -591,6 +591,8 @@ func TestG201bPulseSilenceAndRelock(t *testing.T) {
 	if r.hub.LiveSockets() != 0 {
 		t.Fatal("still counted")
 	}
+	settle(t, "lock polls done", func() bool { s.mu.Lock(); defer s.mu.Unlock(); return !s.lockChecking })
+	polls := len(r.helper.of("session_state"))
 	// Gone silent counts as leaving: re-locked 1.5s on.
 	r.clock.advance(1499 * time.Millisecond)
 	if len(r.helper.of("lock_screen")) != 0 {
@@ -598,7 +600,7 @@ func TestG201bPulseSilenceAndRelock(t *testing.T) {
 	}
 	r.clock.advance(time.Millisecond)
 	settle(t, "relocked", func() bool { return len(r.helper.of("lock_screen")) == 1 })
-	if c := r.helper.of("session_state"); len(c) != 1 || c[0].Lane != "session" {
+	if c := r.helper.of("session_state"); len(c) != polls+1 || c[polls].Lane != "session" {
 		t.Fatal(c)
 	}
 	if c := r.helper.of("lock_screen")[0]; c.Lane != "unlock" {

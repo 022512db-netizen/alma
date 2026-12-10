@@ -172,6 +172,14 @@ func (s *Session) endLocked(gone bool) {
 		t.cancel()
 	}
 	s.timers = nil
+	for i := range s.focusFollowups {
+		s.focusFollowups[i].cancel()
+		s.focusFollowups[i] = nil
+	}
+	s.scrollStopLocked()
+	if s.d.HelperAvailable() {
+		s.hub.watchCursorShape(s.id, nil)
+	}
 	s.d.Logf("%s", s.summaryLocked())
 	if s.onEnd != nil {
 		s.onEnd()

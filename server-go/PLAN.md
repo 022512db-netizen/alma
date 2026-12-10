@@ -24961,5 +24961,15 @@ Node's until later.
   viewer stats and frame acks, the pulse and a silent phone's end, the
   display's mode change, diagnostics, the re-lock when the phone leaves.
 
-Next: G201c — windows list/focus/close, clipboard, focus, lock/unlock,
-the scrollbar mirror and the cursor's shape.
+- G201c: the phone's controls (screenlive control.go) — the window list
+  (light/full, rounded sizes, the dock's "unchanged" dedup), focus a
+  window and the previous app's, close a window; the clipboard both ways
+  (only changes after open, the phone's typing not echoed, 64K cap,
+  paste after set); the keyboard focus (follow-ups after a click or a
+  focus key, the 1.5s poll); the lock poll, unlock with the 3-strikes
+  minute's pause, lock; the scrollbar mirror (settle/busy/idle reads,
+  an older helper stops it); the cursor's shape, one hub poll for every
+  phone in mouse mode.
+
+Next: G201d — RTC through iabhost, the phone's display (fitFirst,
+bringWindow), window fit, mac chrome, privacy, lock/message hooks.
