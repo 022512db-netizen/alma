@@ -520,6 +520,7 @@ export class HerdrCoreSource {
         this.lastTerminals = new Map(terminals.map(t => [t.address, t.foreground?.pid ?? t.pid ?? 0]));
         this.localTerminals = terminals.filter(t => (t.state === 'live' || t.state === undefined) && !machineOf(t.address));
         await this.lookAtMachines(terminals);
+        await this.noteWslMachines(terminals);
         this.noticeTitles(terminals);
         this.dropLeftStatus(terminals);
         this.findSessions(terminals);
@@ -534,9 +535,30 @@ export class HerdrCoreSource {
                 (t, agent) => this.sessionOf(t, agent),
                 this.home,
                 new Set(terminals.filter(t => seen.terminals.has(t.address) && (t.status_ms ?? 0) <= seen.at).map(t => t.address)),
-                t => this.agentOf(t)
+                t => this.agentOf(t),
+                this.wslNames
             ),
         };
+    }
+
+    /** hc's machines that are WSL distros (`wsl.exe -d …`), by name. */
+    private wslNames = new Set<string>();
+    private machinesListed = { at: 0, names: new Set<string>() };
+
+    /**
+     * Learns which of the terminals' machines are WSL distros, from
+     * machine.list: again when one it hasn't listed shows up, at most once
+     * every 30 seconds.
+     */
+    private async noteWslMachines(terminals: CoreTerminal[]): Promise<void> {
+        const names = new Set(terminals.map(t => machineOf(t.address)).filter((n): n is string => !!n));
+        const listed = this.machinesListed;
+        if (![...names].some(n => !listed.names.has(n)) || Date.now() - listed.at < 30_000) return;
+        listed.at = Date.now();
+        const got = (await this.client.call('machine.list', {}, 5_000).catch(() => null)) as { machines?: { name: string; target?: string }[] } | null;
+        if (!got?.machines) return;
+        this.machinesListed = { at: listed.at, names: new Set(got.machines.map(m => m.name)) };
+        this.wslNames = new Set(got.machines.filter(m => /^wsl\.exe -d /.test(m.target ?? '')).map(m => m.name));
     }
 
     /**

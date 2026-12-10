@@ -367,7 +367,7 @@ type CoreSnap struct {
 
 // CoreSnapshot is core-snapshot.ts coreSnapshot. sessionOf gives a pane's
 // agent_session (nil: null); agentOf nil is CoreAgentOf.
-func CoreSnapshot(terminals []any, layout any, sessionOf func(t *jsonx.Object, agent string) any, home string, seen map[string]bool, agentOf func(*jsonx.Object) string) CoreSnap {
+func CoreSnapshot(terminals []any, layout any, sessionOf func(t *jsonx.Object, agent string) any, home string, seen map[string]bool, agentOf func(*jsonx.Object) string, wslMachines ...map[string]bool) CoreSnap {
 	if agentOf == nil {
 		agentOf = CoreAgentOf
 	}
@@ -529,6 +529,14 @@ func CoreSnapshot(terminals []any, layout any, sessionOf func(t *jsonx.Object, a
 				m := ""
 				if k := strings.IndexByte(address, '/'); k > 0 {
 					m = address[:k]
+				}
+				// A WSL distro is a machine to hc, but its folders are this
+				// computer's (\\wsl.localhost): the dock, browser, Changes and
+				// commits work on it as here (Discord: Ray).
+				for _, w := range wslMachines {
+					if w[m] {
+						m = ""
+					}
 				}
 				if !machines[m] {
 					machines[m] = true

@@ -233,7 +233,9 @@ export function coreSnapshot(
     sessionOf: (t: CoreTerminal, agent: string | null) => AgentSession | null,
     home: string,
     seen: ReadonlySet<string> = new Set(),
-    agentOf: (t: CoreTerminal) => string | null = coreAgentOf
+    agentOf: (t: CoreTerminal) => string | null = coreAgentOf,
+    /** hc machines that are this computer's own: a WSL distro on Windows. */
+    wslMachines: ReadonlySet<string> = new Set()
 ): { workspaces: unknown[]; tabs: unknown[]; panes: unknown[]; layouts: unknown[] } {
     const live = new Map(terminals.filter(t => t.state === undefined || t.state === 'live').map(t => [t.address, t]));
     const placed = new Set<string>();
@@ -292,7 +294,11 @@ export function coreSnapshot(
                 const t = live.get(address);
                 if (!t || placed.has(address)) continue;
                 placed.add(address);
-                machines.add(/^([^/]+)\//.exec(address)?.[1] ?? '');
+                const machine = /^([^/]+)\//.exec(address)?.[1] ?? '';
+                // A WSL distro is a machine to hc, but its folders are this
+                // computer's (\\wsl.localhost): the dock, browser, Changes and
+                // commits work on it as here (Discord: Ray).
+                machines.add(wslMachines.has(machine) ? '' : machine);
                 const agent = agentOf(t);
                 const status = coreStatusOf(t, agent, seen.has(address));
                 const cwd = t.foreground?.cwd || t.cwd || null;

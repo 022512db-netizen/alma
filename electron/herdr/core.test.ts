@@ -244,6 +244,29 @@ describe('coreSnapshot', () => {
         ]);
     });
 
+    it("keeps a WSL distro's workspace this computer's, though hc runs it as a machine (Discord: Ray)", () => {
+        const snap = coreSnapshot(
+            [term('t1'), term('wsl-ubuntu/t4', { labels: { 'herdr.space': 'sp2' } }), term('mac2/t5', { labels: { 'herdr.space': 'sp3' } })],
+            {
+                spaces: [
+                    ...layout.spaces,
+                    { id: 'sp2', folder: '/home/me/app', name: 'app', tabs: [] },
+                    { id: 'sp3', folder: '/home/me/web', name: 'web', tabs: [] },
+                ],
+            },
+            () => null,
+            home,
+            new Set(),
+            undefined,
+            new Set(['wsl-ubuntu'])
+        );
+        expect(snap.workspaces).toEqual([
+            expect.not.objectContaining({ machine: expect.anything() }),
+            expect.not.objectContaining({ machine: expect.anything() }),
+            expect.objectContaining({ workspace_id: 'hc:sp3', machine: 'mac2' }),
+        ]);
+    });
+
     it('lists the helpers an agent started under it, in its tab (Discord: deepdream)', () => {
         const snap = coreSnapshot(
             [

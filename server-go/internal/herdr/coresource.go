@@ -82,6 +82,11 @@ type CoreSource struct {
 	// machines: the other machines hc is connected to, in the order first seen.
 	machines     map[string]*RemoteMachine
 	machineOrder []string
+	// wslNames: hc's machines that are WSL distros; machinesListed, every
+	// machine machine.list named when last asked (noteWslMachines).
+	wslNames         map[string]bool
+	machinesListed   map[string]bool
+	machinesListedAt time.Time
 	// lastTerminals: each terminal's agent pid, from the last snapshot.
 	lastTerminals map[string]float64
 	// localTerminals: this machine's terminals in the last snapshot.
@@ -490,6 +495,7 @@ func (s *CoreSource) Snapshot() (*jsonx.Object, error) {
 	s.lastTerminals, s.localTerminals = last, local
 	s.mu.Unlock()
 	s.lookAtMachines(terminals)
+	wsl := s.noteWslMachines(terminals)
 	s.Status.NoticeTitles(terminals)
 	s.Status.DropLeftStatus(terminals)
 	s.Sessions.FindSessions(terminals)
@@ -519,8 +525,54 @@ func (s *CoreSource) Snapshot() (*jsonx.Object, error) {
 			return o
 		}
 		return nil
-	}, s.home, seen, s.Claude.AgentOf)
+	}, s.home, seen, s.Claude.AgentOf, wsl)
 	return snap.Object(), nil
+}
+
+// noteWslMachines is noteWslMachines: which of the terminals' machines are
+// WSL distros (`wsl.exe -d …`), from machine.list, asked again when one it
+// hasn't listed shows up, at most once every 30 seconds.
+func (s *CoreSource) noteWslMachines(terminals []*jsonx.Object) map[string]bool {
+	s.mu.Lock()
+	listedAt, listed, wsl := s.machinesListedAt, s.machinesListed, s.wslNames
+	s.mu.Unlock()
+	fresh := false
+	for _, t := range terminals {
+		if n := MachineOf(addressOf(t)); n != "" && !listed[n] {
+			fresh = true
+			break
+		}
+	}
+	if !fresh || time.Since(listedAt) < 30*time.Second {
+		return wsl
+	}
+	s.mu.Lock()
+	s.machinesListedAt = time.Now()
+	s.mu.Unlock()
+	r, err := s.client.Call("machine.list", obj(), 5*time.Second)
+	if err != nil {
+		return wsl
+	}
+	l, ok := val(objOf(r), "machines").([]any)
+	if !ok {
+		return wsl
+	}
+	names, wsl := map[string]bool{}, map[string]bool{}
+	for _, v := range l {
+		m := objOf(v)
+		if m == nil {
+			continue
+		}
+		n, _ := strAt(m, "name")
+		names[n] = true
+		if strings.HasPrefix(targetOf(m), "wsl.exe -d ") {
+			wsl[n] = true
+		}
+	}
+	s.mu.Lock()
+	s.machinesListed, s.wslNames = names, wsl
+	s.mu.Unlock()
+	return wsl
 }
 
 // HasFeature is hasFeature: whether the core says it can do name; asked
