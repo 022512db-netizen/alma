@@ -29,7 +29,10 @@ import me.yetone.alma.relay.SocketMessage
 import me.yetone.alma.support.JsonValue
 import kotlin.coroutines.coroutineContext
 
-class AgentError(override val message: String) : Exception(message)
+class AgentError(override val message: String, val code: String? = null) : Exception(message)
+
+/** Outcome of [AgentsModel.newAgentTabAndPrompt] once `tab.create` returned a pane. */
+data class CreatedTab(val paneID: String, val promptError: String? = null)
 
 /** Herdr Core on the computer while herdr isn't running there. */
 data class HerdrSetup(val phase: Phase, /** What went wrong with the last install or start. */ val error: String? = null) {
@@ -605,7 +608,7 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
         val r = if (keyed) backend.post("/api/herdr/rpc", body, Idempotency.newKey()) else backend.post("/api/herdr/rpc", body)
         val json = r.json
         val e = json?.get("error")
-        if (e != null) throw AgentError(e["message"]?.string ?: "herdr error")
+        if (e != null) throw AgentError(e["message"]?.string ?: "herdr error", e["code"]?.string)
         if (!r.isOK) throw AgentError("The computer answered with HTTP ${r.status}.")
         return (json?.get("result") ?: JsonValue.Null) to r.interrupted
     }
@@ -690,32 +693,97 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
         return res["read"]?.get("text")?.string ?: ""
     }
 
-    /** Opens a tab in the workspace, starts the agent in it (none: the
-     *  tab stays a plain terminal) and returns its pane once the snapshot
-     *  shows it, so a page can open on it. [worktree]: null asks for one
-     *  when the workspace's choice is on; false opens the tab without one
-     *  (the pending page's "Open without worktree"). [onStep] hears the
-     *  computer's steps making the worktree. */
-    suspend fun newAgentTab(
-        workspace: HerdrWorkspace, cwd: String?, agent: AgentKind? = AgentKind.Claude, worktree: Boolean? = null,
-        onStep: ((WorktreeStep) -> Unit)? = null,
-    ): String? {
-        val wt = worktree ?: (snapshot.workspace(workspace.id)?.worktreeOn ?: workspace.worktreeOn)
-        val progress = if (wt && onStep != null) worktreeProgressId() else null
-        if (progress != null && onStep != null) worktreeSteps[progress] = onStep
-        val res = try {
-            rpc("tab.create", tabCreateParams(workspace, cwd, wt, progress))
+    private suspend fun createTab(workspace: HerdrWorkspace, cwd: String?, worktree: Boolean?, onStep: ((WorktreeStep) -> Unit)?): String? {
+        val wantWorktree = worktree ?: (snapshot.workspace(workspace.id)?.worktreeOn ?: workspace.worktreeOn)
+        val progressID = if (wantWorktree && onStep != null) worktreeProgressId() else null
+        if (progressID != null && onStep != null) worktreeSteps[progressID] = onStep
+        return try {
+            val res = rpc("tab.create", tabCreateParams(workspace, cwd, wantWorktree, progressID))
+            first("pane_id", res)
         } finally {
-            if (progress != null) worktreeSteps.remove(progress)
+            if (progressID != null) worktreeSteps.remove(progressID)
         }
-        val paneID = first("pane_id", res) ?: return null
-        if (agent != null) start(agent, paneID)
+    }
+
+    private suspend fun waitForPane(paneID: String) {
         // A tab on another machine reaches the snapshot seconds later.
         for (i in 0 until 120) {
             if (snapshot.pane(paneID) != null) break
             delay(100)
         }
+    }
+
+    /** Opens a tab in the workspace, starts the agent in it (none: the
+     *  tab stays a plain terminal) and returns its pane once the snapshot
+     *  shows it, so a page can open on it. [worktree]: null asks for one
+     *  when the workspace's choice is on; false opens the tab without one
+     *  (the pending page's "Open without worktree"). */
+    suspend fun newAgentTab(
+        workspace: HerdrWorkspace,
+        cwd: String?,
+        agent: AgentKind? = AgentKind.Claude,
+        worktree: Boolean? = null,
+        onStep: ((WorktreeStep) -> Unit)? = null,
+    ): String? {
+        val paneID = createTab(workspace, cwd, worktree, onStep) ?: return null
+        if (agent != null) start(agent, paneID)
+        waitForPane(paneID)
         return paneID
+    }
+
+    /** Opens a tab in the workspace (optionally in a fresh worktree), waits
+     *  for [agent] to launch, and delivers the first [prompt]. If `tab.create`
+     *  already succeeded and launching or sending fails, returns [CreatedTab]
+     *  with `promptError` populated (and records `startFailures[paneID]`) so
+     *  callers open that tab instead of making a second worktree. */
+    suspend fun newAgentTabAndPrompt(
+        workspace: HerdrWorkspace,
+        cwd: String?,
+        agent: AgentKind?,
+        worktree: Boolean,
+        prompt: String,
+        onStep: ((WorktreeStep) -> Unit)? = null,
+    ): CreatedTab? {
+        if (!worktree) onStep?.invoke(WorktreeStep("open", ""))
+        val paneID = createTab(workspace, cwd, worktree, onStep) ?: return null
+        var target = paneID
+        var promptError: String? = null
+        var deliveryUnknown = false
+        if (agent != null) {
+            onStep?.invoke(WorktreeStep("agent", agent.shortName))
+            try {
+                startAndWait(agent, paneID, fallbackOnTimeout = false)?.let { target = it }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                promptError = e.message ?: e.toString()
+            }
+        }
+        if (promptError == null && prompt.isNotEmpty()) {
+            onStep?.invoke(WorktreeStep("send", ""))
+            try {
+                promptStarted(paneID, target, prompt)
+                if (!prompt.trimStart().startsWith("/")) {
+                    val chat = chatModel(paneID)
+                    chat.sent(chat.send(prompt), scope)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: DeliveryUnknown) {
+                deliveryUnknown = true
+                promptError = e.message ?: e.toString()
+            } catch (e: Throwable) {
+                promptError = e.message ?: e.toString()
+            }
+        }
+        if (promptError != null) {
+            startFailures[paneID] = promptError
+            if (!deliveryUnknown && prompt.isNotEmpty()) {
+                AgentComposerDrafts.saveText(pairingId, paneID, prompt)
+            }
+        }
+        waitForPane(paneID)
+        return CreatedTab(paneID, promptError)
     }
 
     /** Opens a workspace in `cwd` and, when asked, starts an agent in its
@@ -742,28 +810,76 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
      *  available shell"), which in a big repo takes seconds, so it's asked
      *  again until the prompt is up; the page opens meanwhile. A herdr or
      *  Mac without it, or a shell that never settles, gets the command typed. */
+    private suspend fun startAndWait(agent: AgentKind, paneID: String, fallbackOnTimeout: Boolean): String? {
+        val name = agent.raw + "-" + java.util.UUID.randomUUID().toString().take(8).lowercase()
+        var lastError: AgentError? = null
+        for (attempt in 0 until 60) {
+            try {
+                rpc("agent.start", mapOf("name" to name, "kind" to agent.raw, "pane_id" to paneID))
+                return name
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: AgentError) {
+                lastError = e
+                if (shellNotReady(e) && attempt < 59) { delay(startRetryMs); continue }
+                // A question the shell's startup still waits on would take the typed command.
+                if (lacksMethod(e) || (shellNotReady(e) && "the shell asks" !in e.message)) break
+                throw e
+            }
+        }
+        if (!fallbackOnTimeout && lastError != null && !lacksMethod(lastError)) throw lastError
+        rpc("pane.send_text", mapOf("pane_id" to paneID, "text" to agent.raw))
+        rpc("pane.send_keys", mapOf("pane_id" to paneID, "keys" to listOf("enter")))
+        if (!fallbackOnTimeout && lastError != null) {
+            // Without agent.start we cannot confirm the agent is ready yet; open
+            // the tab with the draft intact instead of pasting into sh.
+            throw lastError
+        }
+        return null
+    }
+
     private fun start(agent: AgentKind, paneID: String) {
         scope.launch {
-            val name = agent.raw + "-" + java.util.UUID.randomUUID().toString().take(8).lowercase()
-            for (attempt in 0 until 60) {
-                try {
-                    rpc("agent.start", mapOf("name" to name, "kind" to agent.raw, "pane_id" to paneID))
-                    return@launch
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: AgentError) {
-                    if (shellNotReady(e) && attempt < 59) { delay(500); continue }
-                    // A question the shell's startup still waits on would take the typed command.
-                    if (lacksMethod(e) || (shellNotReady(e) && "the shell asks" !in e.message)) break
-                    startFailures[paneID] = e.message
-                    return@launch
-                } catch (e: Throwable) {
-                    startFailures[paneID] = e.message ?: e.toString()
-                    return@launch
-                }
+            try {
+                startAndWait(agent, paneID, fallbackOnTimeout = true)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                startFailures[paneID] = e.message ?: e.toString()
             }
-            runCatching { rpc("pane.send_text", mapOf("pane_id" to paneID, "text" to agent.raw)) }
-            runCatching { rpc("pane.send_keys", mapOf("pane_id" to paneID, "keys" to listOf("enter"))) }
+        }
+    }
+
+    private suspend fun promptStarted(paneID: String, target: String, text: String) {
+        val deadline = System.currentTimeMillis() + promptSettleMs
+        while (true) {
+            try {
+                call("agent.prompt", mapOf("target" to target, "text" to text), keyed = true)
+                return
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: AgentError) {
+                val warming = e.code == "agent_not_ready" || ((e.code == "unavailable" || e.code == null) && "still starting" in e.message)
+                if (warming && System.currentTimeMillis() < deadline) {
+                    delay(promptRetryMs)
+                    continue
+                }
+                if (warming || notReady(e)) {
+                    call("pane.send_text", mapOf("pane_id" to paneID, "text" to "\u001b[200~$text\u001b[201~"), keyed = true)
+                    try {
+                        delay(150)
+                        call("pane.send_keys", mapOf("pane_id" to paneID, "keys" to listOf("enter")), keyed = true)
+                        return
+                    } catch (e2: CancellationException) {
+                        throw e2
+                    } catch (e2: DeliveryUnknown) {
+                        throw e2
+                    } catch (e2: Throwable) {
+                        throw DeliveryUnknown(e2.message ?: "")
+                    }
+                }
+                throw e
+            }
         }
     }
 
@@ -1385,6 +1501,10 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
     }
 
     companion object {
+        internal var startRetryMs = 500L
+        internal var promptSettleMs = 30_000L
+        internal var promptRetryMs = 500L
+
         /** `tab.create`'s params: a workspace whose worktree is on asks the
          *  computer's Alma for one (electron/herdr/worktree.ts), which makes
          *  it and opens the tab in it. */

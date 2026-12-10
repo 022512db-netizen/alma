@@ -3593,7 +3593,7 @@ enum class ShipAction(private val labelKey: String, val icon: String, private va
 }
 
 @Composable
-private fun AttachmentPreview(a: ComposerAttachment) {
+internal fun AttachmentPreview(a: ComposerAttachment) {
     val thumbnail = a.thumbnail
     if (thumbnail != null) {
         Box(contentAlignment = Alignment.Center) {

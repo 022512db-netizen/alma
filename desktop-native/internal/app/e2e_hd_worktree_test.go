@@ -93,19 +93,43 @@ func TestE2EHdWorktree(t *testing.T) {
 	e.wait(t, "worktree on again", func() bool { return w1().Worktree.On })
 	e.idle(200 * time.Millisecond)
 
-	// ↵ starts Claude Code in a new tab that asks for a worktree: its page
-	// opens at once and says the worktree is being made; a failure stays
-	// there with what git said, and Try again makes it.
+	countMethod := func(name string) int {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		n := 0
+		for _, m := range h.method {
+			if m == name {
+				n++
+			}
+		}
+		return n
+	}
+
+	// ↵ opens Claude Code's new worktree chat immediately without creating
+	// the worktree yet; sending the first message starts the worktree and
+	// streams its steps inline beneath the message bubble. A failure keeps
+	// the steps with what git said, and Try again makes it and delivers the prompt.
 	h.mu.Lock()
 	h.wtDelay, h.wtFail = 1500*time.Millisecond, "git couldn’t make the worktree: fatal: a branch named 'x' already exists"
 	h.mu.Unlock()
 	tt.Key(0, ui.KeyEnter)
 	e.idle(250 * time.Millisecond)
-	if !tt.HasText("Creating worktree…") || !tt.HasText("From the default branch") {
-		t.Fatalf("no creating page; texts: %s", strings.Join(tt.Texts(), " | "))
+	if !tt.HasText("New worktree chat") || !tt.HasText("A fresh worktree from the default branch will be created when you send your first message.") {
+		t.Fatalf("no lazy worktree chat page; texts: %s", strings.Join(tt.Texts(), " | "))
 	}
-	if a.hds.creating == nil || a.cvRoute() != herdr.PaneRoute(herdr.LocalHostID, a.hds.creating.id) {
+	if a.hds.creating == nil || !a.hds.creating.lazy || a.cvRoute() != herdr.PaneRoute(herdr.LocalHostID, a.hds.creating.id) {
 		t.Fatalf("route %q, creating %+v", a.cvRoute(), a.hds.creating)
+	}
+	if n := countMethod("tab.create"); n != 0 {
+		t.Fatalf("tab.create fired before first message (%d calls)", n)
+	}
+	shot(t, tt, "hdwt-ready")
+
+	tt.Type("Fix the flaky build")
+	tt.Key(0, ui.KeyEnter)
+	e.idle(250 * time.Millisecond)
+	if !tt.HasText("Fix the flaky build") || !tt.HasText("Creating worktree…") || !tt.HasText("From the default branch") {
+		t.Fatalf("no inline creating state; texts: %s", strings.Join(tt.Texts(), " | "))
 	}
 	shot(t, tt, "hdwt-creating")
 	// The computer's steps come in under the bar, a line each.
@@ -119,6 +143,9 @@ func TestE2EHdWorktree(t *testing.T) {
 	}
 	shot(t, tt, "hdwt-creating-log")
 	e.wait(t, "the failure", func() bool { return tt.HasText("Couldn't create the worktree") })
+	if !tt.HasText("Creating folder ~/alma/worktrees/alma/brave-otter") {
+		t.Errorf("failed attempt's log disappeared on error")
+	}
 	e.idle(200 * time.Millisecond)
 	shot(t, tt, "hdwt-failed")
 	if err := tt.Click("Try again"); err != nil {
@@ -126,7 +153,7 @@ func TestE2EHdWorktree(t *testing.T) {
 	}
 	e.idle(250 * time.Millisecond)
 	if !tt.HasText("Creating worktree…") {
-		t.Fatalf("no creating page on retry; texts: %s", strings.Join(tt.Texts(), " | "))
+		t.Fatalf("no creating card on retry; texts: %s", strings.Join(tt.Texts(), " | "))
 	}
 	if tt.HasText("Creating folder ~/alma/worktrees/alma/brave-otter") {
 		t.Errorf("the failed try's log stayed on the retry")
@@ -137,17 +164,33 @@ func TestE2EHdWorktree(t *testing.T) {
 	e.wait(t, "the new tab's page", func() bool {
 		return a.hds.creating == nil && a.cvRoute() == herdr.PaneRoute(herdr.LocalHostID, "p9")
 	})
-	e.wait(t, "tab.create with a worktree", func() bool {
+	if !tt.HasText("Fix the flaky build") {
+		t.Errorf("sent user bubble lost on handover to real pane; texts: %s", strings.Join(tt.Texts(), " | "))
+	}
+	e.wait(t, "tab.create with worktree and first prompt", func() bool {
 		h.mu.Lock()
 		defer h.mu.Unlock()
+		var hasTab, hasStart, hasPrompt bool
 		for i, m := range h.method {
-			if m == "tab.create" {
+			switch m {
+			case "tab.create":
 				wt, _ := h.params[i]["worktree"].(map[string]any)
 				id, _ := wt["progress"].(string)
-				return strings.HasPrefix(id, "wt-") && h.params[i]["workspace_id"] == "w1"
+				if strings.HasPrefix(id, "wt-") && h.params[i]["workspace_id"] == "w1" {
+					hasTab = true
+				}
+			case "agent.start":
+				if h.params[i]["pane_id"] == "p9" && h.params[i]["kind"] == "claude" {
+					hasStart = true
+				}
+			case "agent.prompt":
+				target, _ := h.params[i]["target"].(string)
+				if strings.HasPrefix(target, "claude-") && h.params[i]["text"] == "Fix the flaky build" {
+					hasPrompt = true
+				}
 			}
 		}
-		return false
+		return hasTab && hasStart && hasPrompt
 	})
 	h.mu.Lock()
 	if n := len(h.puts); n != 3 {
@@ -179,13 +222,22 @@ func TestE2EHdWorktree(t *testing.T) {
 		t.Errorf("dialog put %v", last)
 	}
 
-	// A failure's other way out: the tab without a worktree.
+	// A failure's other way out: send without a worktree.
 	e.idle(500 * time.Millisecond) // the dialog leaves
+	beforeSecond := countMethod("tab.create")
 	h.mu.Lock()
-	h.wtDelay, h.wtFail = 2*time.Second, "git couldn’t make the worktree: no free name"
+	h.wtDelay, h.wtFail = 1500*time.Millisecond, "git couldn’t make the worktree: no free name"
 	h.mu.Unlock()
 	a.hdsNewTab(a.hdsSelected(), w1(), "claude")
-	e.wait(t, "the base on the creating page", func() bool { return tt.HasText("From develop") })
+	e.wait(t, "the base on the lazy page", func() bool {
+		return tt.HasText("A fresh worktree from develop will be created when you send your first message.")
+	})
+	if countMethod("tab.create") != beforeSecond {
+		t.Fatalf("second lazy chat triggered tab.create before sending")
+	}
+	tt.Type("Ship it")
+	tt.Key(0, ui.KeyEnter)
+	e.wait(t, "the base on the creating card", func() bool { return tt.HasText("From develop") })
 	e.wait(t, "the second failure", func() bool { return tt.HasText("Couldn't create the worktree") })
 	if err := tt.Click("Open without worktree"); err != nil {
 		t.Fatal(err)
@@ -194,15 +246,32 @@ func TestE2EHdWorktree(t *testing.T) {
 		return a.hds.creating == nil && a.cvRoute() == herdr.PaneRoute(herdr.LocalHostID, "p9")
 	})
 	h.mu.Lock()
-	defer h.mu.Unlock()
-	lastP := h.params[len(h.params)-1]
+	var lastTab, lastPrompt map[string]any
 	for i := len(h.method) - 1; i >= 0; i-- {
-		if h.method[i] == "tab.create" {
-			lastP = h.params[i]
-			break
+		if lastTab == nil && h.method[i] == "tab.create" {
+			lastTab = h.params[i]
+		}
+		if lastPrompt == nil && h.method[i] == "agent.prompt" {
+			lastPrompt = h.params[i]
 		}
 	}
-	if _, ok := lastP["worktree"]; ok {
-		t.Errorf("without a worktree, tab.create %v", lastP)
+	h.mu.Unlock()
+	if _, ok := lastTab["worktree"]; ok {
+		t.Errorf("without a worktree, tab.create %v", lastTab)
 	}
+	if lastPrompt["text"] != "Ship it" {
+		t.Errorf("without a worktree, last prompt %v", lastPrompt)
+	}
+
+	// Bare terminals have no composer, so they keep creating immediately.
+	h.mu.Lock()
+	h.wtDelay = 300 * time.Millisecond
+	h.mu.Unlock()
+	a.hdsNewTab(a.hdsSelected(), w1(), "")
+	e.wait(t, "immediate terminal worktree page", func() bool {
+		return a.hds.creating != nil && !a.hds.creating.lazy && tt.HasText("Creating worktree…")
+	})
+	e.wait(t, "terminal pane ready", func() bool {
+		return a.hds.creating == nil && a.cvRoute() == herdr.PaneRoute(herdr.LocalHostID, "p9")
+	})
 }

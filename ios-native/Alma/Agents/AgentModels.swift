@@ -1057,6 +1057,29 @@ enum AgentKind: String, CaseIterable, Identifiable {
         }
     }
 
+    /// Whether Alma shows this agent as a chat with a composer rather than a terminal only.
+    var hasChat: Bool {
+        switch self {
+        case .claude, .codex, .pi, .omp, .agy, .opencode, .grok: true
+        case .amp, .devin: false
+        }
+    }
+
+    /// The agent's short name in a sentence ("Starting Claude…", "Message Claude").
+    var shortName: String {
+        switch self {
+        case .claude: "Claude"
+        case .codex: "Codex"
+        case .pi: "pi"
+        case .omp: "omp"
+        case .amp: "Amp"
+        case .opencode: "OpenCode"
+        case .devin: "Devin"
+        case .agy: "Antigravity"
+        case .grok: "Grok"
+        }
+    }
+
     /// The agent's monochrome mark in the asset catalog.
     var image: String {
         switch self {

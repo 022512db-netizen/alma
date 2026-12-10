@@ -6456,13 +6456,21 @@
             "createFailed": "Couldn't create the worktree",
             "retry": "Try again",
             "without": "Open without worktree",
+            "ready": "New worktree chat",
+            "readyDefault": "A fresh worktree from the default branch will be created when you send your first message.",
+            "readyBase": "A fresh worktree from {{base}} will be created when you send your first message.",
+            "opening": "Opening chat…",
+            "startingAgent": "Starting {{name}}…",
+            "sendingMessage": "Sending message…",
             "step": {
                 "repo": "Checking repository {{name}}",
                 "fetch": "Pulling the latest from {{remote}}",
                 "base": "Starting from {{ref}}",
                 "dir": "Creating folder {{path}}",
                 "branch": "Checking out branch {{branch}}",
-                "open": "Opening the tab"
+                "open": "Opening the tab",
+                "agent": "Starting {{name}}",
+                "send": "Sending message"
             }
         },
         "close": {

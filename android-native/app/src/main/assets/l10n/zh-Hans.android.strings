@@ -348,12 +348,20 @@
 "Couldn't create the worktree" = "无法创建 Worktree";
 "Try again" = "重试";
 "Open without worktree" = "不用 Worktree 打开";
+"New worktree chat" = "新建 Worktree 对话";
+"A fresh worktree from the default branch will be created when you send your first message." = "发送第一条消息时，将基于默认分支创建新的 Worktree。";
+"A fresh worktree from %@ will be created when you send your first message." = "发送第一条消息时，将基于 %@ 创建新的 Worktree。";
+"Opening chat…" = "正在打开对话…";
+"Starting %@…" = "正在启动 %@…";
+"Sending message…" = "正在发送消息…";
 "Checking repository %@" = "正在检查仓库 %@";
 "Pulling the latest from %@" = "正在从 %@ 拉取最新代码";
 "Starting from %@" = "基于 %@";
 "Creating folder %@" = "正在创建目录 %@";
 "Checking out branch %@" = "正在检出分支 %@";
 "Opening the tab" = "正在打开标签页";
+"Starting %@" = "正在启动 %@";
+"Sending message" = "正在发送消息";
 
 /* Settings → Notifications (app/NotifyPrefs.kt): what reaches the phone, whether it rings, and how often. */
 "Notify" = "通知内容";

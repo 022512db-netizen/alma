@@ -6442,13 +6442,21 @@
             "createFailed": "无法创建 Worktree",
             "retry": "重试",
             "without": "不用 Worktree 打开",
+            "ready": "新建 Worktree 对话",
+            "readyDefault": "发送第一条消息时，将基于默认分支创建新的 Worktree。",
+            "readyBase": "发送第一条消息时，将基于 {{base}} 创建新的 Worktree。",
+            "opening": "正在打开对话…",
+            "startingAgent": "正在启动 {{name}}…",
+            "sendingMessage": "正在发送消息…",
             "step": {
                 "repo": "正在检查仓库 {{name}}",
                 "fetch": "正在从 {{remote}} 拉取最新代码",
                 "base": "基于 {{ref}}",
                 "dir": "正在创建目录 {{path}}",
                 "branch": "正在检出分支 {{branch}}",
-                "open": "正在打开标签页"
+                "open": "正在打开标签页",
+                "agent": "正在启动 {{name}}",
+                "send": "正在发送消息"
             }
         },
         "close": {

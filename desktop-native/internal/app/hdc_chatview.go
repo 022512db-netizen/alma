@@ -469,7 +469,8 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 						// yet, dimmed (herdr/chat_sending.go).
 						for i := range st.Sending {
 							it := &st.Sending[i]
-							hdcRise(c, "sending:"+it.ID, 10, 320*time.Millisecond, true, func() {
+							animate := it.ID != s.handedSending[ps.key]
+							hdcRise(c, "sending:"+it.ID, 10, 320*time.Millisecond, animate, func() {
 								ui.Column(c.Key("dim")).FillWidth().Opacity(.6).Children(func() {
 									a.hdcUserBubble(c, p, ps, it)
 								})

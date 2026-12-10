@@ -1,42 +1,90 @@
-// A new tab in a workspace whose worktree is on: making the worktree takes
-// the computer a while (a fetch, a checkout), so the tab's page opens at
-// once and says so, and the tab's own page takes its place when it is
-// there. A failure stays on the page with Try again and Open without
-// worktree. Desktop: hds_worktree.go (hdsCreating); iOS: AgentsHomeView.
+// A new worktree tab before its real herdr pane takes over. Chat-capable
+// agents open lazily (lazy = true) with an immediately usable chat page and
+// wait to create the worktree, start the agent, and send the prompt until
+// the first message is sent; bare terminals create the worktree immediately.
+// Desktop: hds_worktree.go (hdsCreating); iOS: WorktreeCreatingView.swift.
 
 package me.yetone.alma.agents
 
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.ImageDecoder
+import android.net.Uri
+import android.provider.OpenableColumns
+import android.webkit.MimeTypeMap
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInVertically
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import me.yetone.alma.design.*
+import me.yetone.alma.personal.personalGlass
 import me.yetone.alma.support.ErrorText
 import me.yetone.alma.support.Haptics
+import java.io.ByteArrayOutputStream
+import kotlin.math.abs
+
+private const val MAX_PENDING_ATTACHMENTS = 6
+
+private val WtStepEase = CubicBezierEasing(0.23f, 1f, 0.32f, 1f)
 
 /** A step the computer took making a worktree, as its worktree_progress
- *  said it: repo, fetch, base, dir, branch, then open (electron/herdr/worktree.ts). */
+ *  said it: repo, fetch, base, dir, branch, then open (electron/herdr/worktree.ts);
+ *  a lazy chat's page adds agent (starting it) and send (its first message). */
 data class WorktreeStep(val step: String, val detail: String) {
     /** The step as the page's log says it; null for one this app doesn't know. */
     val text: String?
@@ -47,27 +95,69 @@ data class WorktreeStep(val step: String, val detail: String) {
             "dir" -> "Creating folder $detail"
             "branch" -> "Checking out branch $detail"
             "open" -> "Opening the tab"
+            "agent" -> "Starting $detail"
+            "send" -> "Sending message"
             else -> null
         }
 }
 
-/** One new tab on its way. [create] opens it (with a worktree or not),
- *  telling each step it hears, and gives the pane's id as the list knows it. */
+internal data class WorktreeLogLine(val index: Int, val step: WorktreeStep)
+
+/** One new worktree tab awaiting the first message or on its way. [create]
+ *  opens it (with a worktree or not); when `prompt` is non-null it also waits
+ *  for the agent to launch and sends that prompt. */
 internal class PendingTab(
     val id: String,
     /** The workspace's name: the page's title. */
     val title: String,
+    /** Short name of the chat agent when known ("Claude", "Codex", …). */
+    val agentName: String?,
     /** The branch the worktree starts from; empty for the default. */
     val base: String,
+    /** True for chat-capable agents: wait for the first message before creating. */
+    val lazy: Boolean,
     /** The stack the page was pushed on. */
     val launchedFrom: NavPath?,
-    private val create: suspend (worktree: Boolean, onStep: (WorktreeStep) -> Unit) -> String?,
+    private val create: suspend (worktree: Boolean, prompt: String?, onStep: (WorktreeStep) -> Unit) -> CreatedTab?,
+    private val onFollowUpDraft: (paneID: String, draft: String) -> Unit = { _, _ -> },
+    val uploadData: (suspend (data: ByteArray, mimeType: String, name: String?) -> String)? = null,
+    val uploadFile: (suspend (file: java.io.File, mimeType: String, name: String) -> String)? = null,
 ) {
-    /** What the computer said it is doing this try, oldest first. */
-    val log = mutableStateListOf<WorktreeStep>()
     val route: String get() = AgentRoute.NEW_PREFIX + id
+    var worktree by mutableStateOf(true)
+        private set
+    /** Full wire prompt (quoted attachment paths + trimmed text) queued on a lazy page. */
+    var pendingPrompt by mutableStateOf<String?>(null)
+        private set
+    /** Display-only parts of the queued first message so thumbnails show instead of raw paths. */
+    var pendingText by mutableStateOf("")
+        private set
+    var pendingImages by mutableStateOf<List<ImageBitmap>>(emptyList())
+        private set
+    var pendingFileNames by mutableStateOf<List<String>>(emptyList())
+        private set
+    /** Live draft in the composer (first message before submit, or follow-up while preparing). */
+    var draft by mutableStateOf("")
+    /** Attachments staged in the lazy composer. */
+    val attachments = mutableStateListOf<ComposerAttachment>()
+    /** Last attachment upload error shown above the composer. */
+    var uploadError by mutableStateOf<String?>(null)
+    val canUpload: Boolean get() = uploadData != null
+    val canSend: Boolean
+        get() = !busy && pane == null && attachments.all { it.path != null } &&
+            (draft.isNotBlank() || attachments.isNotEmpty())
+    /** Steps streamed for the active (or just-failed) attempt, oldest first. */
+    var steps by mutableStateOf<List<WorktreeLogLine>>(emptyList())
+        private set
+    /** The steps alone, oldest first. */
+    val log: List<WorktreeStep> get() = steps.map { it.step }
+    var startedAtMs by mutableStateOf(0L)
+        private set
     /** Why the last try failed; null while it runs or once it worked. */
     var failed by mutableStateOf<String?>(null)
+        private set
+    /** Post-`tab.create` start/prompt error when the user navigated away. */
+    internal var awayError: String? = null
         private set
     /** The tab's page, once it is open. */
     var pane by mutableStateOf<String?>(null)
@@ -78,22 +168,70 @@ internal class PendingTab(
     var swapped = false
     /** The stack the page sits in, as the page last saw it. */
     var nav: NavPath? = null
+    private var attempt = 0
     private var job: Job? = null
     val busy: Boolean get() = job?.isActive == true
+
+    /** Uploads raw attachment bytes to the workspace's computer. */
+    suspend fun uploadBytes(thumbnail: ImageBitmap?, data: ByteArray, mimeType: String, name: String? = null) {
+        val uploader = uploadData ?: return
+        if (attachments.size >= MAX_PENDING_ATTACHMENTS) return
+        uploadError = null
+        val attachment = ComposerAttachment(thumbnail, name)
+        attachments.add(attachment)
+        try {
+            attachment.path = uploader(data, mimeType, name)
+        } catch (e: CancellationException) {
+            attachments.removeAll { it.id == attachment.id }
+            throw e
+        } catch (e: Throwable) {
+            attachments.removeAll { it.id == attachment.id }
+            uploadError = ErrorText.of(e, e.toString())
+        }
+    }
+
+    /** Submits [text] (default: [draft]) and uploaded attachments on a lazy page and starts creating the worktree. */
+    fun submit(scope: CoroutineScope, text: String? = null): Boolean {
+        if (busy || pane != null || attachments.any { it.path == null }) return false
+        val trimmed = (text ?: draft).trim()
+        val message = PendingTabs.composeMessage(attachments.mapNotNull { it.path }, trimmed)
+        if (message.isEmpty()) return false
+        pendingPrompt = message
+        pendingText = trimmed
+        pendingImages = attachments.mapNotNull { it.thumbnail }
+        pendingFileNames = attachments.mapNotNull { if (it.thumbnail == null) (it.name ?: "File") else null }
+        draft = ""
+        attachments.clear()
+        uploadError = null
+        run(scope, worktree = true)
+        return true
+    }
 
     /** Asks for the tab: [worktree] false opens it without one. */
     fun run(scope: CoroutineScope, worktree: Boolean = true) {
         if (busy || pane != null) return
+        val cur = ++attempt
+        this.worktree = worktree
         failed = null
-        log.clear()
+        awayError = null
+        steps = emptyList()
+        startedAtMs = System.currentTimeMillis()
+        val prompt = if (lazy) pendingPrompt else null
         job = scope.launch {
             val error = try {
-                val p = create(worktree) { step ->
-                    // From the herdr socket's loop, on the main thread.
-                    if (busy && step.text != null && log.size < 12) log.add(step)
+                val out = create(worktree, prompt) { st ->
+                    // Only this try's, while it runs (a late one after a failure goes nowhere).
+                    if (attempt == cur && failed == null && pane == null && steps.size < 12 && st.text != null) {
+                        steps = steps + WorktreeLogLine(steps.size, st)
+                    }
                 }
-                if (p != null) {
-                    pane = AgentRoute.pane(p)
+                if (out != null) {
+                    if (out.promptError == null) {
+                        val followUp = PendingTabs.composeMessage(attachments.mapNotNull { it.path }, draft)
+                        if (followUp.isNotEmpty()) onFollowUpDraft(out.paneID, followUp)
+                    }
+                    awayError = out.promptError
+                    pane = AgentRoute.pane(out.paneID)
                     null
                 } else "That computer isn't answering."
             } catch (e: CancellationException) {
@@ -107,7 +245,7 @@ internal class PendingTab(
     }
 }
 
-/** Every new tab whose page is up or whose computer is still at it. */
+/** Every new tab awaiting send, whose page is up, or whose computer is still at it. */
 internal object PendingTabs {
     private val all = mutableStateMapOf<String, PendingTab>()
     private var next = 0L
@@ -117,10 +255,37 @@ internal object PendingTabs {
 
     operator fun get(id: String): PendingTab? = all[id]
 
-    fun begin(title: String, base: String, nav: NavPath?, create: suspend (worktree: Boolean, onStep: (WorktreeStep) -> Unit) -> String?): PendingTab {
-        val t = PendingTab("wt" + (++next).toString(36) + "-" + System.nanoTime().toString(36), title, base.trim(), nav, create)
+    fun begin(
+        title: String,
+        base: String,
+        nav: NavPath?,
+        agentName: String? = null,
+        lazy: Boolean = false,
+        onFollowUpDraft: (paneID: String, draft: String) -> Unit = { _, _ -> },
+        uploadData: (suspend (data: ByteArray, mimeType: String, name: String?) -> String)? = null,
+        uploadFile: (suspend (file: java.io.File, mimeType: String, name: String) -> String)? = null,
+        create: suspend (worktree: Boolean, prompt: String?, onStep: (WorktreeStep) -> Unit) -> CreatedTab?,
+    ): PendingTab {
+        val t = PendingTab(
+            id = "wt" + (++next).toString(36) + "-" + System.nanoTime().toString(36),
+            title = title,
+            agentName = agentName,
+            base = base.trim(),
+            lazy = lazy,
+            launchedFrom = nav,
+            create = create,
+            onFollowUpDraft = onFollowUpDraft,
+            uploadData = uploadData,
+            uploadFile = uploadFile,
+        )
         all[t.id] = t
         return t
+    }
+
+    fun composeMessage(paths: List<String>, text: String): String {
+        val quoted = paths.map { if (' ' in it) "\"$it\"" else it }
+        val trimmed = text.trim()
+        return (quoted + trimmed).filter { it.isNotEmpty() }.joinToString(" ")
     }
 
     /** A try ended: the tab's page takes the pending one's place; with
@@ -133,7 +298,10 @@ internal object PendingTabs {
                 t.swapped = true
                 return
             }
-            if (t.shown == 0) all.remove(t.id)
+            if (t.shown == 0) {
+                all.remove(t.id)
+                if (t.awayError != null) lost = t.awayError
+            }
             return
         }
         if (t.shown == 0) {
@@ -146,6 +314,8 @@ internal object PendingTabs {
     fun left(t: PendingTab) {
         if (t.shown == 0 && !t.busy) all.remove(t.id)
     }
+
+    fun stepText(st: WorktreeStep): String = st.text ?: ""
 
     internal fun clear() { all.clear(); lost = null }
 }
@@ -165,7 +335,7 @@ internal fun swapPage(nav: NavPath?, from: String, to: String): Boolean {
     return true
 }
 
-/** The page of a new tab while its worktree is made. */
+/** The page of a new tab awaiting deferred worktree creation or while its worktree is made. */
 @Composable
 fun AgentPendingTabView(route: String) {
     val nav = LocalNav.current
@@ -206,34 +376,30 @@ fun AgentPendingTabView(route: String) {
     // The app's: a try outlives the page (Back while it runs).
     val scope = app?.scope ?: own
     Box(Modifier.fillMaxSize().background(Theme.Surface.background)) {
-        Crossfade(failed, Modifier.align(Alignment.Center), animationSpec = tween(200), label = "pending") { error ->
-            Column(
-                Modifier.widthIn(max = 320.dp).padding(horizontal = 32.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                if (error == null) {
-                    T("Creating worktree…", IosFont.body.medium, Theme.Text.primary, maxLines = 1)
-                    Spacer(Modifier.height(4.dp))
-                    T(if (t.base.isEmpty()) "From the default branch" else "From ${t.base}", IosFont.footnote, Theme.Text.secondary, maxLines = 1)
-                    Spacer(Modifier.height(20.dp))
-                    WorktreeProgress()
-                    Spacer(Modifier.height(14.dp))
-                    WorktreeLog(t.log)
-                } else {
-                    T("Couldn't create the worktree", IosFont.body.medium, Theme.Text.primary, align = TextAlign.Center)
-                    Spacer(Modifier.height(6.dp))
-                    T(error, IosFont.footnote, Theme.Text.secondary, maxLines = 6, align = TextAlign.Center)
-                    Spacer(Modifier.height(20.dp))
-                    ProminentButton(height = 44.dp, radius = 22.dp, padding = 22.dp, onClick = { t.run(scope) }) {
-                        T("Try again", IosFont.body.medium, LocalContentColor.current)
-                    }
-                    Spacer(Modifier.height(14.dp))
-                    UnavailableActionButton("Open without worktree") { t.run(scope, worktree = false) }
-                }
-            }
+        if (t.lazy) {
+            LazyPendingTabBody(t, scope)
+        } else {
+            CenteredPendingTabBody(t, failed, scope, Modifier.align(Alignment.Center))
         }
         NavBar(
-            title = { NavTitle(t.title) },
+            title = {
+                if (t.lazy) {
+                    Column(horizontalAlignment = Alignment.Start) {
+                        Text(t.title, color = Theme.Text.primary, style = IosFont.headline, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Sym("arrow.triangle.branch", IosFont.caption2, Theme.Text.secondary)
+                            val branch = t.base.ifEmpty { "worktree" }
+                            val sub = if (!t.agentName.isNullOrEmpty()) "${t.agentName} · $branch" else branch
+                            T(sub, IosFont.caption, Theme.Text.secondary, maxLines = 1)
+                        }
+                    }
+                } else {
+                    NavTitle(t.title)
+                }
+            },
             leading = {
                 if (nav != null && nav.canPop) NavCircleButton("chevron.left", "Back") { nav.pop() }
                 SidebarBackButton()
@@ -242,67 +408,558 @@ fun AgentPendingTabView(route: String) {
     }
 }
 
-private const val LOG_ROWS = 6
-
-/** What the computer says it is doing, a line a step under the bar: the
- *  steps done with a check, the one under way with a breathing dot. Each
- *  line rises into place as it comes; its height is held from the start,
- *  so the page above never moves (desktop: hdsCreatingLog; iOS: WorktreeLog). */
 @Composable
-private fun WorktreeLog(log: List<WorktreeStep>) {
-    val from = maxOf(0, log.size - LOG_ROWS)
-    Column(Modifier.fillMaxWidth().height(20.dp * LOG_ROWS)) {
-        for (i in from until log.size) {
-            key(i) { WorktreeLogRow(log[i], last = i == log.size - 1) }
+private fun CenteredPendingTabBody(t: PendingTab, failed: String?, scope: CoroutineScope, modifier: Modifier) {
+    Crossfade(failed, modifier, animationSpec = tween(200), label = "pending") { error ->
+        Column(
+            Modifier.widthIn(max = 340.dp).padding(horizontal = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            if (error == null) {
+                Sym("arrow.triangle.branch", IosFont.title3, Theme.Text.secondary.copy(alpha = 0.75f))
+                Spacer(Modifier.height(8.dp))
+                T("Creating worktree…", IosFont.body.medium, Theme.Text.primary, maxLines = 1)
+                Spacer(Modifier.height(4.dp))
+                T(fromText(t), IosFont.footnote, Theme.Text.secondary, maxLines = 1)
+                Spacer(Modifier.height(16.dp))
+                WorktreeProgress(Modifier.size(160.dp, 2.dp))
+                Spacer(Modifier.height(16.dp))
+                WorktreeStepLog(t.steps, maxRows = 6, reserveHeight = true, failed = false, modifier = Modifier.widthIn(max = 320.dp).fillMaxWidth())
+            } else {
+                Sym("exclamationmark.triangle", IosFont.title3, Theme.Text.destructive)
+                Spacer(Modifier.height(8.dp))
+                T("Couldn't create the worktree", IosFont.body.medium, Theme.Text.primary, align = TextAlign.Center)
+                Spacer(Modifier.height(6.dp))
+                SelectionContainer {
+                    T(error, IosFont.footnote, Theme.Text.secondary, maxLines = 6, align = TextAlign.Center)
+                }
+                Spacer(Modifier.height(20.dp))
+                ProminentButton(height = 44.dp, radius = 22.dp, padding = 22.dp, onClick = { t.run(scope) }) {
+                    T("Try again", IosFont.body.medium, LocalContentColor.current)
+                }
+                Spacer(Modifier.height(14.dp))
+                UnavailableActionButton("Open without worktree") { t.run(scope, worktree = false) }
+            }
         }
     }
 }
 
 @Composable
-private fun WorktreeLogRow(step: WorktreeStep, last: Boolean) {
-    val reduce = LocalReduceMotion.current
-    val shown = remember { androidx.compose.animation.core.Animatable(0f) }
-    LaunchedEffect(Unit) {
-        shown.animateTo(1f, tween(220, easing = androidx.compose.animation.core.CubicBezierEasing(0.23f, 1f, 0.32f, 1f)))
+private fun LazyPendingTabBody(t: PendingTab, scope: CoroutineScope) {
+    var focusRequest by remember { mutableIntStateOf(0) }
+    LaunchedEffect(t.id) {
+        if (t.pendingPrompt == null) focusRequest += 1
     }
-    val rise = with(androidx.compose.ui.platform.LocalDensity.current) { 4.dp.toPx() }
-    Row(
-        Modifier.height(20.dp).graphicsLayer {
-            alpha = shown.value
-            translationY = if (reduce) 0f else (1f - shown.value) * rise
-        },
-        verticalAlignment = Alignment.CenterVertically,
+    val topInset = LocalSheetToolbarInset.current + 54.dp
+    Column(
+        Modifier.fillMaxSize()
+            .statusBarsPadding()
+            .padding(top = topInset)
+            .imePadding()
+            .navigationBarsPadding(),
     ) {
-        Box(Modifier.size(11.dp), contentAlignment = Alignment.Center) {
-            if (last) BreathingDot() else Sym("checkmark", 9.dp, Theme.Text.secondary.copy(alpha = 0.6f))
+        val prompt = t.pendingPrompt
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            if (prompt == null) {
+                Column(
+                    Modifier.fillMaxSize()
+                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { focusRequest += 1 }
+                        .padding(horizontal = 24.dp),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Sym("arrow.triangle.branch", IosFont.title3, Theme.Text.secondary.copy(alpha = 0.7f))
+                    Spacer(Modifier.height(8.dp))
+                    T("New worktree chat", IosFont.headline, Theme.Text.primary, align = TextAlign.Center)
+                    Spacer(Modifier.height(6.dp))
+                    val detail = if (t.base.isEmpty()) {
+                        "A fresh worktree from the default branch will be created when you send your first message."
+                    } else {
+                        "A fresh worktree from ${t.base} will be created when you send your first message."
+                    }
+                    T(detail, IosFont.subheadline, Theme.Text.secondary, Modifier.widthIn(max = 320.dp), align = TextAlign.Center)
+                }
+            } else {
+                val scroll = rememberScrollState()
+                LaunchedEffect(t.steps.size, t.failed) {
+                    scroll.animateScrollTo(scroll.maxValue)
+                }
+                var entered by remember(t.id) { mutableStateOf(false) }
+                LaunchedEffect(prompt) { entered = true }
+                val enter by animateFloatAsState(if (entered) 1f else 0f, tween(280, easing = WtStepEase), label = "wtEnter")
+                Column(
+                    Modifier.fillMaxSize()
+                        .verticalScroll(scroll)
+                        .padding(horizontal = 16.dp, vertical = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(18.dp),
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth().graphicsLayer {
+                            alpha = enter * 0.6f
+                            translationY = (1f - enter) * 10.dp.toPx()
+                        },
+                        horizontalArrangement = Arrangement.End,
+                    ) {
+                        Spacer(Modifier.width(48.dp))
+                        Column(
+                            Modifier.weight(1f, fill = false),
+                            horizontalAlignment = Alignment.End,
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            t.pendingImages.forEach { img ->
+                                Image(
+                                    bitmap = img,
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier.sizeIn(maxWidth = 220.dp, maxHeight = 220.dp)
+                                        .clip(RoundedCornerShape(Theme.Radius.bubble)),
+                                )
+                            }
+                            t.pendingFileNames.forEach { name ->
+                                Row(
+                                    Modifier.clip(RoundedCornerShape(10.dp))
+                                        .background(Theme.Text.primary.copy(alpha = 0.06f))
+                                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                ) {
+                                    Sym("doc", IosFont.caption, Theme.Text.secondary)
+                                    Text(name, color = Theme.Text.primary, style = IosFont.footnote, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+                                }
+                            }
+                            if (t.pendingText.isNotEmpty()) {
+                                Box(
+                                    Modifier.background(Theme.Bubble.user, RoundedCornerShape(Theme.Radius.bubble))
+                                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                                ) {
+                                    Text(t.pendingText, color = Theme.Bubble.userText, style = IosFont.message)
+                                }
+                            }
+                        }
+                    }
+                    InlineWorktreeCard(
+                        t = t,
+                        scope = scope,
+                        modifier = Modifier.graphicsLayer {
+                            alpha = enter
+                            translationY = (1f - enter) * 8.dp.toPx()
+                        },
+                    )
+                }
+            }
         }
-        Spacer(Modifier.width(7.dp))
-        T(
-            step.text ?: "", IosFont.footnote,
-            if (last) Theme.Text.primary.copy(alpha = 0.75f) else Theme.Text.secondary.copy(alpha = 0.7f),
-            maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.MiddleEllipsis,
-        )
+        LazyComposerBar(t, scope, focusRequest) { focusRequest += 1 }
     }
 }
 
-/** The step under way: a small dot whose ink breathes, linearly. */
+@Composable
+private fun InlineWorktreeCard(t: PendingTab, scope: CoroutineScope, modifier: Modifier = Modifier) {
+    val error = t.failed
+    val failed = error != null
+    val shape = RoundedCornerShape(14.dp)
+    val ink = Theme.Text.primary
+    val border = if (failed) Theme.Text.destructive.copy(alpha = 0.35f) else ink.copy(alpha = 0.12f)
+    Column(
+        modifier
+            .widthIn(max = 400.dp)
+            .fillMaxWidth()
+            .clip(shape)
+            .background(ink.copy(alpha = 0.035f))
+            .border(0.5.dp, border, shape)
+            .padding(horizontal = 14.dp, vertical = 13.dp),
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Box(Modifier.width(16.dp), contentAlignment = Alignment.Center) {
+                Sym(
+                    if (failed) "exclamationmark.triangle" else "arrow.triangle.branch",
+                    IosFont.subheadline.medium,
+                    if (failed) Theme.Text.destructive else Theme.Text.secondary,
+                )
+            }
+            T(
+                if (failed) "Couldn't create the worktree" else cardTitle(t),
+                IosFont.subheadline.medium,
+                Theme.Text.primary,
+                Modifier.weight(1f),
+                maxLines = 1,
+            )
+            if (!failed && t.startedAtMs > 0L) {
+                ElapsedText(t.startedAtMs)
+            }
+        }
+        if (t.worktree) {
+            T(
+                fromText(t),
+                IosFont.caption,
+                Theme.Text.secondary,
+                Modifier.fillMaxWidth().padding(top = 2.dp, start = 24.dp),
+                maxLines = 1,
+            )
+        }
+        if (!failed) {
+            Spacer(Modifier.height(11.dp))
+            WorktreeProgress(Modifier.fillMaxWidth().height(2.dp))
+        }
+        if (t.steps.isNotEmpty()) {
+            Spacer(Modifier.height(10.dp))
+            WorktreeStepLog(t.steps, maxRows = 8, reserveHeight = false, failed = failed, modifier = Modifier.fillMaxWidth())
+        }
+        if (error != null) {
+            if (error.isNotEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                SelectionContainer {
+                    T(error, IosFont.footnote, Theme.Text.secondary, maxLines = 6)
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            @OptIn(ExperimentalLayoutApi::class)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
+                ProminentButton(height = 36.dp, radius = 18.dp, padding = 16.dp, enabled = !t.busy, onClick = { t.run(scope, worktree = true) }) {
+                    T("Try again", IosFont.footnote.medium, LocalContentColor.current)
+                }
+                UnavailableActionButton("Open without worktree") { if (!t.busy) t.run(scope, worktree = false) }
+            }
+        }
+    }
+}
+
+private fun pendingThumbnail(bitmap: Bitmap): ImageBitmap {
+    val scale = minOf(1f, 192f / maxOf(bitmap.width, bitmap.height))
+    val small = if (scale < 1f) Bitmap.createScaledBitmap(bitmap, maxOf(1, (bitmap.width * scale).toInt()), maxOf(1, (bitmap.height * scale).toInt()), true) else bitmap
+    return small.asImageBitmap()
+}
+
+private suspend fun attachPendingBitmap(t: PendingTab, image: Bitmap) {
+    val png = withContext(Dispatchers.Default) { ByteArrayOutputStream().also { image.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray() }
+    val thumb = pendingThumbnail(image)
+    if (png.size < 8_000_000) {
+        t.uploadBytes(thumb, png, "image/png")
+    } else {
+        val jpeg = withContext(Dispatchers.Default) { ByteArrayOutputStream().also { image.compress(Bitmap.CompressFormat.JPEG, 85, it) }.toByteArray() }
+        t.uploadBytes(thumb, jpeg, "image/jpeg")
+    }
+}
+
+private suspend fun attachPendingPhoto(context: Context, t: PendingTab, uri: Uri) {
+    val resolver = context.contentResolver
+    val data = withContext(Dispatchers.IO) { runCatching { resolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull() } ?: return
+    val image = withContext(Dispatchers.Default) {
+        runCatching { ImageDecoder.decodeBitmap(ImageDecoder.createSource(data)) { d, _, _ -> d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE } }.getOrNull()
+    } ?: return
+    val thumb = pendingThumbnail(image)
+    if (resolver.getType(uri) == "image/png") {
+        t.uploadBytes(thumb, data, "image/png")
+    } else {
+        val jpeg = withContext(Dispatchers.Default) { ByteArrayOutputStream().also { image.compress(Bitmap.CompressFormat.JPEG, 85, it) }.toByteArray() }
+        t.uploadBytes(thumb, jpeg, "image/jpeg")
+    }
+}
+
+private suspend fun attachPendingVideo(context: Context, t: PendingTab, uri: Uri) {
+    val uploader = t.uploadFile ?: return
+    if (t.attachments.size >= MAX_PENDING_ATTACHMENTS) return
+    t.uploadError = null
+    val attachment = ComposerAttachment(null, null, isVideo = true)
+    t.attachments.add(attachment)
+    var video: me.yetone.alma.chat.ExportedVideo? = null
+    try {
+        val v = me.yetone.alma.chat.VideoExport.mp4(context, uri)
+        video = v
+        if (v.bytes > 200_000_000) throw AgentError("${v.name} is over 200 MB.")
+        if (t.attachments.none { it.id == attachment.id }) return
+        attachment.thumbnail = v.thumbnail?.let { pendingThumbnail(it) }
+        attachment.name = v.name
+        attachment.path = uploader(v.file, "video/mp4", v.name)
+    } catch (e: CancellationException) {
+        t.attachments.removeAll { it.id == attachment.id }
+        throw e
+    } catch (e: Throwable) {
+        t.attachments.removeAll { it.id == attachment.id }
+        t.uploadError = ErrorText.of(e, e.toString())
+    } finally {
+        video?.let { v -> withContext(NonCancellable + Dispatchers.IO) { v.discard() } }
+    }
+}
+
+private suspend fun attachPendingFile(context: Context, t: PendingTab, uri: Uri) {
+    val resolver = context.contentResolver
+    val name = withContext(Dispatchers.IO) {
+        runCatching {
+            resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) c.getString(0) else null
+            }
+        }.getOrNull()
+    } ?: uri.lastPathSegment?.substringAfterLast('/') ?: "file"
+    val data = withContext(Dispatchers.IO) { runCatching { resolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull() }
+    if (data == null) {
+        t.uploadError = "Couldn't read $name."
+        return
+    }
+    if (data.size > 30_000_000) {
+        t.uploadError = "$name is over 30 MB."
+        return
+    }
+    val ext = name.substringAfterLast('.', "").lowercase()
+    val mime = resolver.getType(uri)
+        ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
+        ?: "application/octet-stream"
+    t.uploadBytes(null, data, mime, name)
+}
+
+@Composable
+private fun LazyComposerBar(t: PendingTab, scope: CoroutineScope, focusRequest: Int, onRequestFocus: () -> Unit) {
+    val context = LocalContext.current
+    var attachMenu by remember { mutableStateOf(false) }
+    var takingPhoto by remember { mutableStateOf(false) }
+    val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MAX_PENDING_ATTACHMENTS)) { uris ->
+        val room = (MAX_PENDING_ATTACHMENTS - t.attachments.size).coerceAtLeast(0)
+        for (uri in uris.take(room)) {
+            Haptics.selection()
+            scope.launch {
+                if (context.contentResolver.getType(uri)?.startsWith("video/") == true) attachPendingVideo(context, t, uri)
+                else attachPendingPhoto(context, t, uri)
+            }
+        }
+    }
+    val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        val room = (MAX_PENDING_ATTACHMENTS - t.attachments.size).coerceAtLeast(0)
+        for (uri in uris.take(room)) {
+            Haptics.selection()
+            scope.launch { attachPendingFile(context, t, uri) }
+        }
+    }
+    val busy = t.busy
+    val canSend = t.canSend
+    val placeholder = if (!t.agentName.isNullOrEmpty()) "Message ${t.agentName}" else "Message"
+    val submit = {
+        if (t.canSend) {
+            Haptics.impact(Haptics.Impact.Light)
+            t.submit(scope)
+        }
+    }
+    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        t.uploadError?.let { err ->
+            T(err, IosFont.caption, Theme.Text.destructive, Modifier.fillMaxWidth().padding(horizontal = 16.dp))
+        }
+        if (t.attachments.isNotEmpty()) {
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                t.attachments.forEach { a ->
+                    key(a.id) {
+                        val appear = remember { MutableTransitionState(false) }.apply { targetState = true }
+                        AnimatedVisibility(appear, enter = scaleIn(Motion.snappy(), initialScale = 0.7f) + fadeIn(Motion.snappy())) {
+                            Box(Modifier.padding(top = 6.dp, end = 6.dp)) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    AttachmentPreview(a)
+                                    if (a.path == null) Spinner()
+                                }
+                                Box(
+                                    Modifier.align(Alignment.TopEnd).offset(6.dp, (-6).dp).size(20.dp)
+                                        .clip(CircleShape).background(Color.Black.copy(alpha = 0.6f))
+                                        .pressable { t.attachments.removeAll { it.id == a.id } }
+                                        .semantics { contentDescription = if (a.isVideo) "Remove video" else if (a.thumbnail == null) "Remove file" else "Remove photo" },
+                                    contentAlignment = Alignment.Center,
+                                ) { Sym("xmark", 10.dp, Color.White) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (t.canUpload) {
+                val full = t.attachments.size >= MAX_PENDING_ATTACHMENTS
+                Box {
+                    Box(
+                        Modifier.size(40.dp).personalGlass(CircleShape)
+                            .pressable(enabled = !full) { attachMenu = true }
+                            .semantics { contentDescription = "Attach" },
+                        contentAlignment = Alignment.Center,
+                    ) { Sym("plus", IosFont.body.medium, if (full) Theme.Text.secondary else Theme.Text.primary) }
+                    IosMenu(
+                        attachMenu,
+                        { attachMenu = false },
+                        buildList {
+                            add(MenuItem("Photos & Videos", "photo.on.rectangle") {
+                                photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+                            })
+                            if (context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_CAMERA_ANY)) {
+                                add(MenuItem("Take Photo", "camera") { takingPhoto = true })
+                            }
+                            add(MenuItem("Files", "folder") { files.launch(arrayOf("*/*")) })
+                        },
+                        alignment = Alignment.BottomStart,
+                    )
+                    FullScreenCover(takingPhoto, onDismiss = { takingPhoto = false }, darkTop = true) {
+                        me.yetone.alma.chat.CameraPicker { bmp ->
+                            takingPhoto = false
+                            if (bmp != null) {
+                                Haptics.selection()
+                                scope.launch {
+                                    val jpeg = withContext(Dispatchers.Default) { me.yetone.alma.chat.AttachmentImage.jpeg(bmp) } ?: return@launch
+                                    t.uploadBytes(pendingThumbnail(bmp), jpeg, "image/jpeg")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            AgentComposerField(
+                text = t.draft,
+                onTextChange = { t.draft = it },
+                placeholder = placeholder,
+                modifier = Modifier.weight(1f)
+                    .personalGlass(RoundedCornerShape(Theme.Radius.composer))
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onRequestFocus() }
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                focusRequest = focusRequest,
+                onReturn = submit,
+                onPasteImages = { images ->
+                    if (!t.canUpload) return@AgentComposerField
+                    val room = (MAX_PENDING_ATTACHMENTS - t.attachments.size).coerceAtLeast(0)
+                    for (image in images.take(room)) {
+                        Haptics.selection()
+                        scope.launch { attachPendingBitmap(t, image) }
+                    }
+                },
+            )
+            val pulse = if (busy) rememberInfiniteTransition(label = "wtSend")
+                .animateFloat(1f, 0.4f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "a") else null
+            Box(
+                Modifier.size(40.dp)
+                    .then(if (canSend) Modifier.floatingChrome(CircleShape, tint = Theme.accent) else Modifier.personalGlass(CircleShape))
+                    .pressable(enabled = canSend) { submit() }
+                    .semantics { contentDescription = "Send" },
+                contentAlignment = Alignment.Center,
+            ) {
+                Sym(
+                    "arrow.up",
+                    IosFont.body.bold,
+                    if (canSend) Theme.Palette.primaryForeground else Theme.Text.secondary,
+                    Modifier.alpha(pulse?.value ?: 1f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ElapsedText(sinceMs: Long) {
+    var sec by remember(sinceMs) { mutableIntStateOf(((System.currentTimeMillis() - sinceMs) / 1000L).toInt().coerceAtLeast(0)) }
+    LaunchedEffect(sinceMs) {
+        while (true) {
+            delay(1000L)
+            sec = ((System.currentTimeMillis() - sinceMs) / 1000L).toInt().coerceAtLeast(0)
+        }
+    }
+    if (sec >= 1) {
+        val label = if (sec < 60) "${sec}s" else "%dm %02ds".format(sec / 60, sec % 60)
+        T(label, IosFont.caption.copy(fontFeatureSettings = "tnum"), Theme.Text.secondary.copy(alpha = 0.75f), maxLines = 1)
+    }
+}
+
+@Composable
+private fun WorktreeStepLog(
+    lines: List<WorktreeLogLine>,
+    maxRows: Int,
+    reserveHeight: Boolean,
+    failed: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val rowHeight = 20.dp
+    val shown = if (lines.size > maxRows) lines.takeLast(maxRows) else lines
+    Column(
+        modifier.then(if (reserveHeight) Modifier.heightIn(min = rowHeight * maxRows) else Modifier),
+        horizontalAlignment = Alignment.Start,
+    ) {
+        shown.forEachIndexed { idx, line ->
+            key(line.index) {
+                val last = idx == shown.lastIndex
+                var visible by remember { mutableStateOf(false) }
+                LaunchedEffect(Unit) { visible = true }
+                AnimatedVisibility(
+                    visible = visible,
+                    enter = fadeIn(tween(220, easing = WtStepEase)) + slideInVertically(tween(220, easing = WtStepEase)) { it / 3 },
+                    exit = fadeOut(tween(120)),
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth().height(rowHeight),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    ) {
+                        Box(Modifier.size(12.dp), contentAlignment = Alignment.Center) {
+                            when {
+                                last && failed -> Sym("xmark", 9.dp, Theme.Text.destructive.copy(alpha = 0.85f))
+                                last -> BreathingDot()
+                                else -> Sym("checkmark", 10.dp, Theme.Text.secondary.copy(alpha = 0.65f))
+                            }
+                        }
+                        val color = when {
+                            last && failed -> Theme.Text.destructive.copy(alpha = 0.85f)
+                            last -> Theme.Text.primary.copy(alpha = 0.85f)
+                            else -> Theme.Text.secondary.copy(alpha = 0.65f)
+                        }
+                        T(PendingTabs.stepText(line.step), IosFont.caption, color, Modifier.weight(1f), maxLines = 1)
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun BreathingDot() {
-    val breath = rememberInfiniteTransition(label = "dot")
-    val a by breath.animateFloat(0.35f, 0.7f, infiniteRepeatable(tween(700, easing = LinearEasing), RepeatMode.Reverse), label = "a")
-    val ink = Theme.Text.primary
-    Box(Modifier.size(4.dp).drawBehind { drawCircle(ink.copy(alpha = a)) })
+    val reduce = LocalReduceMotion.current
+    val alpha = if (reduce) {
+        0.6f
+    } else {
+        val tr = rememberInfiniteTransition(label = "wtDot")
+        val p by tr.animateFloat(0f, 1f, infiniteRepeatable(tween(1400, easing = LinearEasing), RepeatMode.Restart), label = "p")
+        0.35f + 0.35f * (1f - abs(2f * p - 1f))
+    }
+    Box(Modifier.size(4.5.dp).clip(CircleShape).background(Theme.Text.primary.copy(alpha = alpha)))
+}
+
+private fun fromText(t: PendingTab): String =
+    if (t.base.isEmpty()) "From the default branch" else "From ${t.base}"
+
+private fun cardTitle(t: PendingTab): String {
+    when (t.steps.lastOrNull()?.step?.step) {
+        "send" -> return "Sending message…"
+        "agent" -> if (!t.agentName.isNullOrEmpty()) return "Starting ${t.agentName}…"
+    }
+    return if (t.worktree) "Creating worktree…" else "Opening chat…"
 }
 
 /** An indeterminate bar: a third of it sweeps across, steadily. */
 @Composable
-private fun WorktreeProgress() {
+private fun WorktreeProgress(modifier: Modifier = Modifier) {
+    val reduce = LocalReduceMotion.current
     val sweep = rememberInfiniteTransition(label = "worktree")
     val p by sweep.animateFloat(0f, 1f, infiniteRepeatable(tween(1200, easing = LinearEasing), RepeatMode.Restart), label = "p")
     val ink = Theme.Text.primary
     Box(
-        Modifier.size(160.dp, 2.dp).clip(RoundedCornerShape(1.dp)).background(ink.copy(alpha = 0.08f))
+        modifier.clip(RoundedCornerShape(1.dp)).background(ink.copy(alpha = 0.08f))
             .drawBehind {
+                if (reduce) {
+                    val alpha = 0.15f + 0.3f * (1f - abs(2f * p - 1f))
+                    drawRect(ink.copy(alpha = alpha), Offset.Zero, size)
+                    return@drawBehind
+                }
                 val w = size.width / 3
                 drawRect(ink.copy(alpha = 0.5f), Offset(-w + p * (size.width + w), 0f), Size(w, size.height))
             },

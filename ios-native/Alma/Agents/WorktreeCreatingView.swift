@@ -1,7 +1,10 @@
+import PhotosUI
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// A step the computer took making a worktree, as its worktree_progress
-/// said it: repo, fetch, base, dir, branch, then open (electron/herdr/worktree.ts).
+/// said it: repo, fetch, base, dir, branch, then open (electron/herdr/worktree.ts);
+/// a deferred chat adds agent (starting it) and send (its first message).
 struct WorktreeStep: Equatable, Sendable {
     let step: String
     let detail: String
@@ -16,45 +19,109 @@ struct WorktreeStep: Equatable, Sendable {
         case "dir": return String(localized: "Creating folder \(d)")
         case "branch": return String(localized: "Checking out branch \(d)")
         case "open": return String(localized: "Opening the tab")
+        case "agent": return String(localized: "Starting \(d)")
+        case "send": return String(localized: "Sending message")
         default: return nil
         }
     }
 }
 
-/// A new chat opened in a worktree of its own. Making the worktree takes
-/// the computer seconds (a fetch, a checkout), so its page opens at once and
-/// shows it being made, then turns into the chat (desktop: hds_worktree.go).
+/// A new worktree tab before its real herdr pane takes over. Chat-capable
+/// agents open lazily (`lazy == true`) with a ready-to-type chat page and wait
+/// to make the worktree, start the agent, and send the prompt until the first
+/// message is sent; bare terminals start creating immediately (desktop:
+/// hds_worktree.go, Android: AgentPendingTab.kt).
 @MainActor @Observable
 final class WorktreeCreation: Identifiable {
+    struct LogLine: Identifiable, Equatable {
+        let index: Int
+        let step: WorktreeStep
+        var id: Int { index }
+    }
+
+    struct Attachment: Identifiable {
+        let id = UUID()
+        var thumbnail: UIImage?
+        var name: String?
+        var isVideo = false
+        var path: String?
+    }
+
+    static let maxAttachments = 6
+
     let id: String
     /// The workspace's name, for the page's title.
     let title: String
+    /// Short name of the chat agent when known ("Claude", "Codex", …).
+    let agentName: String?
     /// The branch it starts from; empty: the repository's default.
     let base: String
+    /// True for chat-capable agents: wait for the first message before creating.
+    let lazy: Bool
+    fileprivate(set) var worktree = true
     fileprivate(set) var busy = false
-    /// Why the last try failed, shown with Try again.
+    fileprivate(set) var startedAt: Date?
+    /// Why the last try failed, shown with Try Again.
     fileprivate(set) var error: String?
-    /// What the computer said it is doing this try, oldest first.
-    fileprivate(set) var log: [WorktreeStep] = []
+    /// Full wire prompt (quoted attachment paths + trimmed text) queued on a lazy page.
+    fileprivate(set) var pendingPrompt: String?
+    /// Display-only parts of the queued first message so thumbnails render instead of raw paths.
+    fileprivate(set) var pendingText = ""
+    fileprivate(set) var pendingImages: [UIImage] = []
+    fileprivate(set) var pendingFileNames: [String] = []
+    /// Live draft in the composer (the first prompt before submit, or follow-up text while preparing).
+    var draft = ""
+    /// Pending uploads attached in the lazy composer.
+    var attachments: [Attachment] = []
+    /// Last upload failure message shown above the lazy composer.
+    var uploadError: String?
+    /// Progress lines emitted during the current attempt, oldest first.
+    fileprivate(set) var steps: [LogLine] = []
+    fileprivate var attempt = 0
     /// Its page is on screen (it opens with it): the chat takes its place once made.
     var shown = true
-    /// Makes the tab (true: in a worktree), telling each step it hears; its pane, scoped.
-    fileprivate let make: (Bool, @escaping @MainActor (WorktreeStep) -> Void) async throws -> String?
-    fileprivate let open: (String) -> Void
+    /// Makes the tab (true: in a worktree); when `prompt` is non-nil also starts the agent and sends it.
+    /// Returns the scoped pane id and whether delivering the prompt failed (in which case follow-up draft is not written over it).
+    fileprivate let make: (Bool, String?, @escaping @MainActor (WorktreeStep) -> Void) async throws -> (paneID: String, promptError: String?)?
+    fileprivate let open: (String, String?) -> Void
     /// A failure after the page was left: told the way a failed start is.
     fileprivate let failedAway: (String) -> Void
+    fileprivate let uploadData: ((Data, String, String?) async throws -> String)?
+    fileprivate let uploadFile: ((URL, String, String) async throws -> String)?
 
-    fileprivate init(id: String, title: String, base: String, make: @escaping (Bool, @escaping @MainActor (WorktreeStep) -> Void) async throws -> String?, open: @escaping (String) -> Void, failedAway: @escaping (String) -> Void) {
+    var canUpload: Bool { uploadData != nil }
+
+    var canSend: Bool {
+        !busy && attachments.allSatisfy { $0.path != nil } &&
+            (!draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty)
+    }
+
+    fileprivate init(
+        id: String,
+        title: String,
+        agentName: String?,
+        base: String,
+        lazy: Bool,
+        make: @escaping (Bool, String?, @escaping @MainActor (WorktreeStep) -> Void) async throws -> (paneID: String, promptError: String?)?,
+        open: @escaping (String, String?) -> Void,
+        failedAway: @escaping (String) -> Void,
+        uploadData: ((Data, String, String?) async throws -> String)?,
+        uploadFile: ((URL, String, String) async throws -> String)?
+    ) {
         self.id = id
         self.title = title
+        self.agentName = agentName
         self.base = base
+        self.lazy = lazy
         self.make = make
         self.open = open
         self.failedAway = failedAway
+        self.uploadData = uploadData
+        self.uploadFile = uploadFile
     }
 }
 
-/// The worktrees being made, by their pages' ids.
+/// The worktrees awaiting creation or being made, by their pages' ids.
 @MainActor @Observable
 final class WorktreeCreations {
     static let shared = WorktreeCreations()
@@ -62,36 +129,142 @@ final class WorktreeCreations {
     private(set) var items: [String: WorktreeCreation] = [:]
     private var seq = 0
 
-    /// Starts making one; the route of its page.
+    /// Opens a pending worktree page and returns its route. When `lazy` is
+    /// false (bare terminals / non-chat agents), creation begins immediately.
     @discardableResult
-    func begin(title: String, base: String, make: @escaping (Bool, @escaping @MainActor (WorktreeStep) -> Void) async throws -> String?, open: @escaping (String) -> Void, failedAway: @escaping (String) -> Void) -> String {
+    func begin(
+        title: String,
+        agentName: String? = nil,
+        base: String,
+        lazy: Bool = false,
+        make: @escaping (Bool, String?, @escaping @MainActor (WorktreeStep) -> Void) async throws -> (paneID: String, promptError: String?)?,
+        open: @escaping (String, String?) -> Void,
+        failedAway: @escaping (String) -> Void,
+        uploadData: ((Data, String, String?) async throws -> String)? = nil,
+        uploadFile: ((URL, String, String) async throws -> String)? = nil
+    ) -> String {
         seq += 1
-        let c = WorktreeCreation(id: "\(seq)-\(Int(Date().timeIntervalSince1970 * 1000))", title: title, base: base, make: make, open: open, failedAway: failedAway)
+        let c = WorktreeCreation(
+            id: "\(seq)-\(Int(Date().timeIntervalSince1970 * 1000))",
+            title: title,
+            agentName: agentName,
+            base: base.trimmingCharacters(in: .whitespaces),
+            lazy: lazy,
+            make: make,
+            open: open,
+            failedAway: failedAway,
+            uploadData: uploadData,
+            uploadFile: uploadFile
+        )
         items[c.id] = c
-        run(c, worktree: true)
+        if !lazy { run(c, worktree: true) }
         return AgentRoute.creating(c.id)
+    }
+
+    static func composeMessage(paths: [String], text: String) -> String {
+        let quoted = paths.map { $0.contains(" ") ? "\"\($0)\"" : $0 }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return (quoted + [trimmed]).filter { !$0.isEmpty }.joined(separator: " ")
+    }
+
+    /// Uploads raw bytes to the workspace's computer for a lazy worktree chat.
+    func upload(_ c: WorktreeCreation, image: UIImage?, data: Data, mimeType: String, name: String? = nil) async {
+        guard let uploader = c.uploadData, c.attachments.count < WorktreeCreation.maxAttachments else { return }
+        c.uploadError = nil
+        let thumb = image.map { $0.preparingThumbnail(of: CGSize(width: 192, height: 192)) ?? $0 }
+        let attachment = WorktreeCreation.Attachment(thumbnail: thumb, name: name)
+        c.attachments.append(attachment)
+        Haptics.selection()
+        do {
+            let path = try await uploader(data, mimeType, name)
+            if let i = c.attachments.firstIndex(where: { $0.id == attachment.id }) {
+                c.attachments[i].path = path
+            }
+        } catch {
+            c.attachments.removeAll { $0.id == attachment.id }
+            c.uploadError = error.localizedDescription
+        }
+    }
+
+    /// Exports and uploads a picked video as a 720p MP4 for a lazy worktree chat.
+    func uploadVideo(_ c: WorktreeCreation, item: PhotosPickerItem) async {
+        guard let uploader = c.uploadFile, c.attachments.count < WorktreeCreation.maxAttachments else { return }
+        c.uploadError = nil
+        let attachment = WorktreeCreation.Attachment(isVideo: true)
+        c.attachments.append(attachment)
+        Haptics.selection()
+        do {
+            let video = try await VideoExport.mp4(from: item)
+            defer { video.discard() }
+            guard video.bytes <= 200_000_000 else {
+                throw AgentError(message: String(localized: "\(video.name) is over 200 MB."))
+            }
+            guard let i = c.attachments.firstIndex(where: { $0.id == attachment.id }) else { return }
+            c.attachments[i].thumbnail = video.thumbnail
+            c.attachments[i].name = video.name
+            let path = try await uploader(video.url, "video/mp4", video.name)
+            if let j = c.attachments.firstIndex(where: { $0.id == attachment.id }) {
+                c.attachments[j].path = path
+            }
+        } catch {
+            c.attachments.removeAll { $0.id == attachment.id }
+            c.uploadError = error.localizedDescription
+        }
+    }
+
+    /// Submits `text` (default: `c.draft`) and uploaded attachments on a lazy page and starts creating the worktree.
+    @discardableResult
+    func submit(_ c: WorktreeCreation, text: String? = nil) -> Task<Void, Never>? {
+        guard !c.busy, c.attachments.allSatisfy({ $0.path != nil }) else { return nil }
+        let raw = text ?? c.draft
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let message = Self.composeMessage(paths: c.attachments.compactMap(\.path), text: trimmed)
+        guard !message.isEmpty else { return nil }
+        c.pendingPrompt = message
+        c.pendingText = trimmed
+        c.pendingImages = c.attachments.compactMap(\.thumbnail)
+        c.pendingFileNames = c.attachments.compactMap { $0.thumbnail == nil ? ($0.name ?? String(localized: "File")) : nil }
+        c.draft = ""
+        c.attachments = []
+        c.uploadError = nil
+        return run(c, worktree: true)
     }
 
     /// Tries again (true), or opens the chat in the workspace's own folder.
     @discardableResult
     func run(_ c: WorktreeCreation, worktree: Bool) -> Task<Void, Never>? {
         guard !c.busy else { return nil }
+        c.attempt += 1
+        let attempt = c.attempt
+        c.worktree = worktree
         c.busy = true
         c.error = nil
-        c.log = []
+        c.steps = []
+        c.startedAt = Date()
+        let prompt = c.lazy ? c.pendingPrompt : nil
         return Task { @MainActor in
             do {
-                let pane = try await c.make(worktree) { [weak c] step in
-                    guard let c, c.busy, step.text != nil, c.log.count < 12 else { return }
-                    c.log.append(step)
+                let out = try await c.make(worktree, prompt) { step in
+                    guard c.busy, c.attempt == attempt, c.steps.count < 16 else { return }
+                    guard !Self.stepText(step).isEmpty else { return }
+                    withAnimation(Motion.snappy) {
+                        c.steps.append(.init(index: c.steps.count, step: step))
+                    }
                 }
                 c.busy = false
-                guard let pane else {
+                guard let out else {
                     finish(c, failed: String(localized: "The computer didn't open the tab."))
                     return
                 }
+                let followUp = out.promptError == nil
+                    ? Self.composeMessage(paths: c.attachments.compactMap(\.path), text: c.draft)
+                    : ""
                 items[c.id] = nil
-                if c.shown { c.open(pane) }
+                if c.shown {
+                    c.open(out.paneID, followUp.isEmpty ? nil : followUp)
+                } else if let err = out.promptError {
+                    c.failedAway(err)
+                }
             } catch {
                 c.busy = false
                 finish(c, failed: error.localizedDescription)
@@ -114,40 +287,445 @@ final class WorktreeCreations {
             c.failedAway(message)
         }
     }
+
+    static func stepText(_ st: WorktreeStep) -> String { st.text ?? "" }
 }
 
-/// The page of a chat whose worktree is being made.
+/// The page of a chat awaiting deferred worktree creation or while its worktree is made.
 struct WorktreeCreatingView: View {
     let id: String
     @Environment(\.chatHeaderInPage) private var headerInPage
+    @State private var focusRequest = 0
+    @State private var choosingPhotos = false
+    @State private var takingPhoto = false
+    @State private var choosingFiles = false
+    @State private var picks: [PhotosPickerItem] = []
     private var creations: WorktreeCreations { .shared }
 
     var body: some View {
         let c = creations.items[id]
         ZStack {
             Theme.Surface.background.ignoresSafeArea()
-            if let c { content(c).frame(maxWidth: 320).padding(.horizontal, Theme.Spacing.gutter) }
+            if let c {
+                if c.lazy {
+                    lazyContent(c)
+                } else {
+                    centeredContent(c)
+                        .frame(maxWidth: 340)
+                        .padding(.horizontal, Theme.Spacing.gutter)
+                }
+            }
         }
         .navigationTitle(c?.title ?? "")
         .navigationBarTitleDisplayMode(.inline)
         .headerInPage(headerInPage) {
             HStack(spacing: 8) {
                 PageHeaderBack()
-                Text(c?.title ?? "")
-                    .font(.headline)
-                    .foregroundStyle(Theme.Text.primary)
-                    .lineLimit(1)
-                    .padding(.leading, 4)
-                    .accessibilityAddTraits(.isHeader)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(c?.title ?? "")
+                        .font(.headline)
+                        .foregroundStyle(Theme.Text.primary)
+                        .lineLimit(1)
+                        .accessibilityAddTraits(.isHeader)
+                    if let c, c.lazy {
+                        HStack(spacing: 4) {
+                            Image(systemName: "arrow.triangle.branch")
+                                .font(.caption2)
+                            Text(headerSubtitle(c))
+                                .font(.caption)
+                                .lineLimit(1)
+                        }
+                        .foregroundStyle(Theme.Text.secondary)
+                    }
+                }
+                .padding(.leading, 4)
                 Spacer(minLength: 0)
             }
         }
-        .onAppear { c?.shown = true }
+        .onAppear {
+            guard let c else { return }
+            c.shown = true
+            if c.lazy && c.pendingPrompt == nil { focusRequest += 1 }
+        }
         .onDisappear { if let c { creations.left(c) } }
     }
 
+    private func headerSubtitle(_ c: WorktreeCreation) -> String {
+        let branch = c.base.isEmpty ? String(localized: "worktree") : c.base
+        if let agent = c.agentName, !agent.isEmpty { return "\(agent) · \(branch)" }
+        return branch
+    }
+
+    private func fromText(_ c: WorktreeCreation) -> String {
+        c.base.isEmpty ? String(localized: "From the default branch") : String(localized: "From \(c.base)")
+    }
+
+    private func readyDetail(_ c: WorktreeCreation) -> String {
+        c.base.isEmpty
+            ? String(localized: "A fresh worktree from the default branch will be created when you send your first message.")
+            : String(localized: "A fresh worktree from \(c.base) will be created when you send your first message.")
+    }
+
+    private func cardTitle(_ c: WorktreeCreation) -> String {
+        if let last = c.steps.last?.step.step {
+            if last == "send" { return String(localized: "Sending message…") }
+            if last == "agent", let name = c.agentName, !name.isEmpty {
+                return String(localized: "Starting \(name)…")
+            }
+        }
+        return c.worktree ? String(localized: "Creating worktree…") : String(localized: "Opening chat…")
+    }
+
     @ViewBuilder
-    private func content(_ c: WorktreeCreation) -> some View {
+    private func lazyContent(_ c: WorktreeCreation) -> some View {
+        Group {
+            if c.pendingPrompt != nil {
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 18) {
+                            HStack {
+                                Spacer(minLength: 48)
+                                VStack(alignment: .trailing, spacing: 6) {
+                                    ForEach(Array(c.pendingImages.enumerated()), id: \.offset) { _, img in
+                                        Image(uiImage: img)
+                                            .resizable()
+                                            .scaledToFit()
+                                            .frame(maxWidth: 220, maxHeight: 220)
+                                            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.bubble, style: .continuous))
+                                    }
+                                    ForEach(Array(c.pendingFileNames.enumerated()), id: \.offset) { _, name in
+                                        HStack(spacing: 5) {
+                                            Image(systemName: "doc")
+                                                .font(.caption)
+                                                .foregroundStyle(Theme.Text.secondary)
+                                            Text(name)
+                                                .font(.footnote)
+                                                .foregroundStyle(Theme.Text.primary)
+                                                .lineLimit(1)
+                                                .truncationMode(.middle)
+                                        }
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 6)
+                                        .background(Theme.Text.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                    }
+                                    if !c.pendingText.isEmpty {
+                                        Text(c.pendingText)
+                                            .font(.message)
+                                            .foregroundStyle(Theme.Bubble.userText)
+                                            .padding(.horizontal, 14)
+                                            .padding(.vertical, 10)
+                                            .background(Theme.Bubble.user, in: RoundedRectangle(cornerRadius: Theme.Radius.bubble, style: .continuous))
+                                    }
+                                }
+                                .opacity(0.6)
+                            }
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+
+                            inlineCard(c)
+                                .id("wt-card")
+                                .transition(.move(edge: .bottom).combined(with: .opacity))
+                        }
+                        .padding(.horizontal, Theme.Spacing.gutter)
+                        .padding(.vertical, 16)
+                    }
+                    .scrollDismissesKeyboard(.interactively)
+                    .onChange(of: c.steps.count) { _, _ in
+                        withAnimation(Motion.snappy) { proxy.scrollTo("wt-card", anchor: .bottom) }
+                    }
+                    .onChange(of: c.error) { _, _ in
+                        withAnimation(Motion.snappy) { proxy.scrollTo("wt-card", anchor: .bottom) }
+                    }
+                }
+            } else {
+                VStack(spacing: 8) {
+                    Image(systemName: "arrow.triangle.branch")
+                        .font(.title3)
+                        .foregroundStyle(Theme.Text.secondary.opacity(0.75))
+                    Text("New worktree chat")
+                        .font(.headline)
+                        .foregroundStyle(Theme.Text.primary)
+                    Text(readyDetail(c))
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.Text.secondary)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: 320)
+                }
+                .padding(.horizontal, Theme.Spacing.gutter)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .contentShape(Rectangle())
+                .onTapGesture { focusRequest += 1 }
+            }
+        }
+        .animation(Motion.snappy, value: c.pendingPrompt != nil)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            composerBar(c)
+        }
+    }
+
+    @ViewBuilder
+    private func inlineCard(_ c: WorktreeCreation) -> some View {
+        let failed = c.error != nil
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                Image(systemName: failed ? "exclamationmark.triangle" : "arrow.triangle.branch")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(failed ? Theme.Text.destructive : Theme.Text.secondary)
+                    .frame(width: 16)
+                Text(failed ? String(localized: "Couldn't create the worktree") : cardTitle(c))
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(Theme.Text.primary)
+                    .lineLimit(1)
+                Spacer(minLength: 6)
+                if !failed, let started = c.startedAt {
+                    ElapsedLabel(since: started)
+                }
+            }
+            if c.worktree {
+                Text(fromText(c))
+                    .font(.caption)
+                    .foregroundStyle(Theme.Text.secondary)
+                    .lineLimit(1)
+                    .padding(.top, 2)
+                    .padding(.leading, 24)
+            }
+            if !failed {
+                SweepBar()
+                    .frame(height: 2)
+                    .padding(.top, 11)
+                    .accessibilityHidden(true)
+            }
+            if !c.steps.isEmpty {
+                StepLog(lines: c.steps, maxRows: 8, reserveHeight: false, failed: failed)
+                    .padding(.top, 10)
+            }
+            if let error = c.error {
+                if !error.isEmpty {
+                    Text(error)
+                        .font(.footnote)
+                        .foregroundStyle(Theme.Text.secondary)
+                        .lineLimit(6)
+                        .textSelection(.enabled)
+                        .padding(.top, 8)
+                }
+                HStack(spacing: 10) {
+                    Button("Open without worktree") { creations.run(c, worktree: false) }
+                        .buttonStyle(.bordered)
+                    Button("Try Again") { creations.run(c, worktree: true) }
+                        .buttonStyle(.borderedProminent)
+                        .foregroundStyle(Theme.Palette.primaryForeground)
+                }
+                .controlSize(.small)
+                .disabled(c.busy)
+                .padding(.top, 12)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 13)
+        .frame(maxWidth: 400, alignment: .leading)
+        .background(
+            Theme.Text.primary.opacity(0.035),
+            in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder((failed ? Theme.Text.destructive : Theme.Text.primary).opacity(failed ? 0.35 : 0.1), lineWidth: 0.5)
+        )
+        .animation(Motion.snappy, value: c.error)
+    }
+
+    @ViewBuilder
+    private func attachmentPreview(_ a: WorktreeCreation.Attachment) -> some View {
+        if let thumbnail = a.thumbnail {
+            Image(uiImage: thumbnail)
+                .resizable()
+                .scaledToFill()
+                .frame(width: 64, height: 64)
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay { if a.isVideo && a.path != nil { VideoBadge() } }
+        } else if a.isVideo {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(Theme.Text.primary.opacity(0.06))
+                .frame(width: 64, height: 64)
+        } else {
+            VStack(spacing: 4) {
+                Image(systemName: "doc").font(.title3).foregroundStyle(Theme.Text.secondary)
+                Text(a.name ?? String(localized: "File"))
+                    .font(.caption2)
+                    .foregroundStyle(Theme.Text.primary)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.center)
+                    .truncationMode(.middle)
+            }
+            .padding(6)
+            .frame(width: 88, height: 64)
+            .background(Theme.Text.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+    }
+
+    private func attachPhoto(_ c: WorktreeCreation, item: PhotosPickerItem) async {
+        if VideoExport.isVideo(item) {
+            await creations.uploadVideo(c, item: item)
+            return
+        }
+        guard let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) else { return }
+        let (body, mime): (Data, String) = item.supportedContentTypes.contains(.png)
+            ? (data, "image/png") : (image.jpegData(compressionQuality: 0.85) ?? data, "image/jpeg")
+        await creations.upload(c, image: image, data: body, mimeType: mime)
+    }
+
+    private func attachImage(_ c: WorktreeCreation, image: UIImage) async {
+        if let data = image.pngData(), data.count < 8_000_000 {
+            await creations.upload(c, image: image, data: data, mimeType: "image/png")
+        } else if let data = image.jpegData(compressionQuality: 0.85) {
+            await creations.upload(c, image: image, data: data, mimeType: "image/jpeg")
+        }
+    }
+
+    private func attachFile(_ c: WorktreeCreation, url: URL) async {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        guard let data = try? Data(contentsOf: url) else {
+            c.uploadError = String(localized: "Couldn't read \(url.lastPathComponent).")
+            return
+        }
+        guard data.count <= 30_000_000 else {
+            c.uploadError = String(localized: "\(url.lastPathComponent) is over 30 MB.")
+            return
+        }
+        let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
+        await creations.upload(c, image: nil, data: data, mimeType: mime, name: url.lastPathComponent)
+    }
+
+    @ViewBuilder
+    private func composerBar(_ c: WorktreeCreation) -> some View {
+        @Bindable var bindable = c
+        let canSend = c.canSend
+        let placeholder = c.agentName.map { String(localized: "Message \($0)") } ?? String(localized: "Message")
+        let submit = {
+            guard c.canSend else { return }
+            Haptics.impact(.light)
+            creations.submit(c)
+        }
+        VStack(spacing: 6) {
+            if let uploadError = c.uploadError {
+                Text(uploadError)
+                    .font(.caption)
+                    .foregroundStyle(Theme.Text.destructive)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, Theme.Spacing.gutter)
+            }
+            if !c.attachments.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack {
+                        ForEach(c.attachments) { a in
+                            attachmentPreview(a)
+                                .transition(.scale(scale: 0.7).combined(with: .opacity))
+                                .overlay { if a.path == nil { ProgressView() } }
+                                .overlay(alignment: .topTrailing) {
+                                    Button { c.attachments.removeAll { $0.id == a.id } } label: {
+                                        Image(systemName: "xmark.circle.fill")
+                                            .symbolRenderingMode(.palette)
+                                            .foregroundStyle(.white, .black.opacity(0.6))
+                                    }
+                                    .offset(x: 6, y: -6)
+                                    .accessibilityLabel(a.isVideo ? "Remove video" : a.thumbnail == nil ? "Remove file" : "Remove photo")
+                                }
+                        }
+                    }
+                    .padding(.horizontal, Theme.Spacing.gutter)
+                    .padding(.vertical, 6)
+                }
+                .animation(Motion.snappy, value: c.attachments.count)
+            }
+            HStack(alignment: .bottom, spacing: 8) {
+                if c.canUpload {
+                    let full = c.attachments.count >= WorktreeCreation.maxAttachments
+                    Menu {
+                        Button("Photos & Videos", systemImage: "photo.on.rectangle") { choosingPhotos = true }
+                        if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                            Button("Take Photo", systemImage: "camera") { takingPhoto = true }
+                        }
+                        Button("Files", systemImage: "folder") { choosingFiles = true }
+                    } label: {
+                        Image(systemName: "plus")
+                            .font(.body.weight(.medium))
+                            .foregroundStyle(full ? Theme.Text.secondary : Theme.Text.primary)
+                            .frame(width: ComposerRowLayout.control, height: ComposerRowLayout.control)
+                            .contentShape(Circle())
+                    }
+                    .floatingChrome(Circle())
+                    .buttonStyle(.pressable)
+                    .disabled(full)
+                    .accessibilityLabel("Attach")
+                }
+
+                AgentComposerField(
+                    text: $bindable.draft,
+                    placeholder: placeholder,
+                    focusRequest: focusRequest,
+                    onReturn: submit,
+                    onPasteImages: { images in
+                        guard c.canUpload else { return }
+                        let room = max(0, WorktreeCreation.maxAttachments - c.attachments.count)
+                        for image in images.prefix(room) {
+                            Task { await attachImage(c, image: image) }
+                        }
+                    }
+                )
+                .padding(.horizontal, 14)
+                .padding(.vertical, 11)
+                .frame(minHeight: ComposerRowLayout.control)
+                .background {
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .onTapGesture { focusRequest += 1 }
+                }
+                .floatingChrome(RoundedRectangle(cornerRadius: ComposerRowLayout.control / 2, style: .continuous), interactive: false)
+
+                Button(action: submit) {
+                    Image(systemName: "arrow.up")
+                        .font(.body.weight(.bold))
+                        .foregroundStyle(canSend ? Theme.Palette.primaryForeground : Theme.Text.secondary)
+                        .frame(width: ComposerRowLayout.glassLabel, height: ComposerRowLayout.glassLabel)
+                        .symbolEffect(.pulse, isActive: c.busy)
+                }
+                .glassButton(.circle, tint: canSend ? Theme.accent : nil)
+                .frame(width: ComposerRowLayout.control, height: ComposerRowLayout.control)
+                .disabled(!canSend)
+                .animation(Motion.snappy, value: canSend)
+                .accessibilityLabel("Send")
+            }
+            .padding(.horizontal, Theme.Spacing.gutter)
+        }
+        .padding(.top, 8)
+        .padding(.bottom, 8)
+        .photosPicker(isPresented: $choosingPhotos, selection: $picks, maxSelectionCount: max(1, WorktreeCreation.maxAttachments - c.attachments.count), matching: .any(of: [.images, .videos]))
+        .onChange(of: picks) { _, items in
+            guard !items.isEmpty else { return }
+            picks = []
+            let room = max(0, WorktreeCreation.maxAttachments - c.attachments.count)
+            for item in items.prefix(room) {
+                Task { await attachPhoto(c, item: item) }
+            }
+        }
+        .fileImporter(isPresented: $choosingFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+            guard case .success(let urls) = result else { return }
+            let room = max(0, WorktreeCreation.maxAttachments - c.attachments.count)
+            for url in urls.prefix(room) {
+                Task { await attachFile(c, url: url) }
+            }
+        }
+        .fullScreenCover(isPresented: $takingPhoto) {
+            CameraPicker { ui in
+                guard let ui, let data = AttachmentImage.jpeg(from: ui) else { return }
+                Task { await creations.upload(c, image: ui, data: data, mimeType: "image/jpeg") }
+            }
+            .ignoresSafeArea()
+        }
+    }
+
+    @ViewBuilder
+    private func centeredContent(_ c: WorktreeCreation) -> some View {
         VStack(spacing: 10) {
             if let error = c.error {
                 Image(systemName: "exclamationmark.triangle")
@@ -180,7 +758,7 @@ struct WorktreeCreatingView: View {
                 Text("Creating worktree…")
                     .font(.headline)
                     .foregroundStyle(Theme.Text.primary)
-                Text(c.base.isEmpty ? String(localized: "From the default branch") : String(localized: "From \(c.base)"))
+                Text(fromText(c))
                     .font(.subheadline)
                     .foregroundStyle(Theme.Text.secondary)
                     .lineLimit(1)
@@ -188,57 +766,77 @@ struct WorktreeCreatingView: View {
                     .frame(width: 160, height: 2)
                     .padding(.top, 10)
                     .accessibilityHidden(true)
-                WorktreeLog(log: c.log)
-                    .padding(.top, 12)
+                StepLog(lines: c.steps, maxRows: 6, reserveHeight: true, failed: false)
+                    .frame(maxWidth: 320, alignment: .leading)
+                    .padding(.top, 14)
             }
         }
         .animation(Motion.snappy, value: c.error)
     }
 }
 
-/// What the computer says it is doing, a line a step under the bar: the
-/// steps done with a check, the one under way with a breathing dot. Each
-/// line rises into place as it comes; its height is held from the start,
-/// so the page above never moves (desktop: hdsCreatingLog).
-private struct WorktreeLog: View {
-    let log: [WorktreeStep]
+private struct ElapsedLabel: View {
+    let since: Date
+
+    var body: some View {
+        TimelineView(.periodic(from: since, by: 1)) { tl in
+            let sec = Int(tl.date.timeIntervalSince(since))
+            if sec >= 1 {
+                Text(sec < 60 ? "\(sec)s" : String(format: "%dm %02ds", sec / 60, sec % 60))
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(Theme.Text.secondary.opacity(0.75))
+            }
+        }
+    }
+}
+
+private struct StepLog: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    private static let rows = 6
+    let lines: [WorktreeCreation.LogLine]
+    let maxRows: Int
+    let reserveHeight: Bool
+    let failed: Bool
     private static let rowHeight: CGFloat = 20
 
     var body: some View {
-        let from = max(0, log.count - Self.rows)
+        let shown = Array(lines.suffix(maxRows))
         VStack(alignment: .leading, spacing: 0) {
-            ForEach(Array(from..<log.count), id: \.self) { i in
-                row(log[i], last: i == log.count - 1)
-                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 4)))
-            }
-        }
-        .frame(maxWidth: .infinity, minHeight: Self.rowHeight * CGFloat(Self.rows), maxHeight: Self.rowHeight * CGFloat(Self.rows), alignment: .topLeading)
-        .animation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.22), value: log.count)
-        .accessibilityElement(children: .combine)
-    }
-
-    private func row(_ step: WorktreeStep, last: Bool) -> some View {
-        HStack(spacing: 7) {
-            ZStack {
-                if last {
-                    BreathingDot(color: Theme.Text.primary, size: 4, breathing: true, low: 0.35, high: 0.7, period: 0.7)
-                } else {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 9, weight: .semibold))
-                        .foregroundStyle(Theme.Text.secondary.opacity(0.6))
+            ForEach(Array(shown.enumerated()), id: \.element.id) { idx, line in
+                let last = idx == shown.count - 1
+                HStack(spacing: 7) {
+                    ZStack {
+                        if last && failed {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 8.5, weight: .bold))
+                                .foregroundStyle(Theme.Text.destructive.opacity(0.85))
+                        } else if last {
+                            BreathingDot(color: Theme.Text.primary, size: 4.5, breathing: !reduceMotion, low: 0.35, high: 0.7, period: 0.7)
+                                .frame(width: 4.5, height: 4.5)
+                        } else {
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 9.5, weight: .semibold))
+                                .foregroundStyle(Theme.Text.secondary.opacity(0.65))
+                        }
+                    }
+                    .frame(width: 12, height: 12)
+                    Text(WorktreeCreations.stepText(line.step))
+                        .font(.caption)
+                        .foregroundStyle(
+                            last && failed ? Theme.Text.destructive.opacity(0.85)
+                            : last ? Theme.Text.primary.opacity(0.85)
+                            : Theme.Text.secondary.opacity(0.65)
+                        )
+                        .lineLimit(1)
+                        .truncationMode(.tail)
                 }
+                .frame(height: Self.rowHeight, alignment: .center)
+                .transition(.asymmetric(
+                    insertion: .opacity.combined(with: .offset(y: 4)),
+                    removal: .opacity
+                ))
             }
-            .frame(width: 11, height: 11)
-            .accessibilityHidden(true)
-            Text(step.text ?? "")
-                .font(.footnote)
-                .foregroundStyle(last ? Theme.Text.primary.opacity(0.75) : Theme.Text.secondary.opacity(0.7))
-                .lineLimit(1)
-                .truncationMode(.middle)
         }
-        .frame(height: Self.rowHeight)
+        .frame(maxWidth: .infinity, minHeight: reserveHeight ? Self.rowHeight * CGFloat(maxRows) : nil, alignment: .topLeading)
     }
 }
 

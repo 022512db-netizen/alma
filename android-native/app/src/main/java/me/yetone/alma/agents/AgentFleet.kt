@@ -329,9 +329,49 @@ class AgentFleet(val members: List<Member>) {
 
     /** Starts an agent in a new tab of the workspace, on its computer; the
      *  new pane's id as the list knows it. */
-    suspend fun newAgentTab(ws: HerdrWorkspace, cwd: String?, agent: AgentKind?, worktree: Boolean? = null, onStep: ((WorktreeStep) -> Unit)? = null): String? {
+    suspend fun newAgentTab(
+        ws: HerdrWorkspace,
+        cwd: String?,
+        agent: AgentKind?,
+        worktree: Boolean? = null,
+        onStep: ((WorktreeStep) -> Unit)? = null,
+    ): String? {
         val m = member(ws.id) ?: return null
         return m.model.newAgentTab(ws.local, cwd, agent, worktree, onStep)?.let { HerdrScope.scoped(it, m.scope) }
+    }
+
+    /** Starts an agent in a new tab of the workspace (optionally in a worktree),
+     *  waits for it to launch, and delivers its first prompt. */
+    suspend fun newAgentTabAndPrompt(
+        ws: HerdrWorkspace,
+        cwd: String?,
+        agent: AgentKind?,
+        worktree: Boolean,
+        prompt: String,
+        onStep: ((WorktreeStep) -> Unit)? = null,
+    ): CreatedTab? {
+        val m = member(ws.id) ?: return null
+        val out = m.model.newAgentTabAndPrompt(ws.local, cwd, agent, worktree, prompt, onStep) ?: return null
+        return CreatedTab(HerdrScope.scoped(out.paneID, m.scope), out.promptError)
+    }
+
+    /** Saves follow-up text typed while a lazy worktree chat was being created. */
+    fun saveDraft(text: String, scopedPaneId: String) {
+        val (scope, local) = HerdrScope.split(scopedPaneId)
+        val pid = scope ?: member(scopedPaneId)?.model?.pairingId
+        AgentComposerDrafts.saveText(pid, local, text)
+    }
+
+    /** Uploads raw attachment bytes to the computer owning [workspaceId]. */
+    suspend fun upload(data: ByteArray, mimeType: String, name: String? = null, workspaceId: String): String {
+        val m = member(workspaceId) ?: throw AgentError("That computer isn't answering.")
+        return m.model.upload(data, mimeType, name)
+    }
+
+    /** Uploads a large local file (e.g. transcoded video) to the computer owning [workspaceId]. */
+    suspend fun upload(file: java.io.File, mimeType: String, name: String, workspaceId: String): String {
+        val m = member(workspaceId) ?: throw AgentError("That computer isn't answering.")
+        return m.model.upload(file, mimeType, name)
     }
 
     fun kick() { for (m in members) m.model.kick() }

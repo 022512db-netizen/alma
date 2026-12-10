@@ -8,11 +8,15 @@ package app
 // menu and the ⌘N picker; the base branch in the workspace's Worktree…
 
 import (
+	"context"
+	"fmt"
 	"math"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/herdr"
@@ -147,23 +151,37 @@ func (a *App) hdsWorktreeDialog(c *ui.Context, p *theme.Palette, sel hdsSel) {
 // made: no herdr pane is named so.
 const hdsCreatingPrefix = "~wt-"
 
-// hdsCreating is a new tab whose worktree its computer is making. Its page
-// shows at once (hdsCreatingPage) and gives way to the tab's own once
-// herdr names it; a failure stays on it, with a retry.
+// hdsCreating is a new worktree tab before its real herdr pane takes over.
+// Chat-capable agents open lazily (lazy == true): an empty chat page with a
+// live composer appears immediately, and creating the worktree, launching
+// the agent, and sending the prompt wait until the first message is sent.
+// Bare terminals create the worktree immediately on the centered wait page.
 type hdsCreating struct {
 	id, host string
 	store    *herdr.Store
 	ws       herdr.Workspace
 	agent    herdr.AgentKind
 	cwd      string
+	worktree bool
+	lazy     bool
 	busy     bool
+	attempt  int
+	started  time.Time
 	err      string
-	// log is what the computer said it is doing, oldest first.
+	// log is what the computer (and then agent launch / send) reported, oldest first.
 	log []hdsWtLine
+
+	// Pending first message state when lazy is true.
+	pending      string
+	pendingTyped string
+	pendingAtts  []*hdcAtt
+	pendingItem  herdr.ChatItem
+	pinBottom    bool
+	draft        *hdcDraft
+	ps           *hdcPaneSt
 }
 
-// hdsWtLine is a step in the creating page's log; shown once it has
-// played its entry.
+// hdsWtLine is a step in the creating log; shown once it has played its entry.
 type hdsWtLine struct {
 	herdr.WorktreeStep
 	shown bool
@@ -173,30 +191,122 @@ func hdsCreatingID() string {
 	return hdsCreatingPrefix + strconv.FormatInt(time.Now().UnixNano(), 36)
 }
 
-// hdsCreate asks for cr's tab, in a worktree or not; once herdr names it,
-// its page takes cr's place, if cr's is still the one shown.
-func (a *App) hdsCreate(cr *hdsCreating, worktree bool) {
+func (cr *hdsCreating) paneSt(a *App, sel hdsSel) *hdcPaneSt {
+	if cr.ps == nil {
+		cr.ps = &hdcPaneSt{
+			key:       cr.host + ":" + cr.id,
+			following: true,
+			atBottom:  true,
+			known:     map[string]bool{},
+			arrivedAt: map[string]time.Time{},
+			open:      map[string]bool{},
+			effects:   map[string]*hdcEffect{},
+			modeFade:  1,
+		}
+	}
+	cr.ps.sel = &hdcSel{
+		HostID:   cr.host,
+		HostName: hdsHostName(sel.Host),
+		Remote:   sel.Host != nil && sel.Host.Remote,
+		Backend:  a.hdg().chatOf(cr.store.Backend),
+		Pane: herdr.ChatPane{
+			ID:             cr.id,
+			WorkspaceID:    cr.ws.ID,
+			Cwd:            cr.cwd,
+			Agent:          string(cr.agent),
+			WorkspaceLabel: cr.ws.Title(),
+		},
+		Store: cr.store,
+	}
+	return cr.ps
+}
+
+func (a *App) hdsSeedFresh(cr *hdsCreating, id string, worktree bool) {
+	if cr.store.State().Snapshot.FindPane(id) != nil {
+		return
+	}
+	cwd := cr.cwd
+	if worktree {
+		cwd = "" // the worktree's, as the snapshot will show
+	}
 	s := &a.hds
-	cr.busy, cr.err, cr.log = true, "", nil
+	s.fresh, s.freshHost, s.freshUntil = herdr.Pane{ID: id, WorkspaceID: cr.ws.ID, Cwd: cwd, Agent: string(cr.agent), Scrollback: -1}, cr.host, time.Now().Add(hdsFreshFor)
+	time.AfterFunc(hdsFreshFor, func() { a.update(func() {}) })
+}
+
+// hdsCreate asks for cr's tab, in a worktree or not; for lazy chat tabs it
+// also waits for the agent to start and delivers the queued first prompt.
+// Once ready, the real pane replaces cr's route if cr is still shown.
+func (a *App) hdsCreate(cr *hdsCreating, worktree bool) {
+	if cr.busy {
+		return
+	}
+	s := &a.hds
+	cr.attempt++
+	attempt := cr.attempt
+	cr.worktree, cr.busy, cr.err, cr.log = worktree, true, "", nil
+	cr.started = time.Now()
+	cr.pinBottom = true
+	if cr.draft != nil {
+		cr.draft.sending = true
+	}
+	lazy, prompt, typed, atts := cr.lazy, cr.pending, cr.pendingTyped, cr.pendingAtts
 	onStep := func(st herdr.WorktreeStep) {
 		a.update(func() {
-			if cr.busy && len(cr.log) < 12 {
+			if cr.busy && cr.attempt == attempt && len(cr.log) < 16 {
 				cr.log = append(cr.log, hdsWtLine{WorktreeStep: st})
+				cr.pinBottom = true
 			}
 		})
 	}
-	if !worktree {
+	if !worktree && !lazy {
 		onStep = nil
 	}
 	go func() {
-		id, err := cr.store.NewAgentTabSteps(a.ctx, cr.ws, cr.cwd, cr.agent, worktree, onStep)
+		var (
+			id  string
+			err error
+		)
+		if lazy {
+			ctx, cancel := context.WithTimeout(a.ctx, 3*time.Minute)
+			id, err = cr.store.NewAgentTabPromptSteps(ctx, cr.ws, cr.cwd, cr.agent, worktree, prompt, onStep)
+			cancel()
+		} else {
+			id, err = cr.store.NewAgentTabSteps(a.ctx, cr.ws, cr.cwd, cr.agent, worktree, onStep)
+		}
 		a.update(func() {
 			cr.busy = false
+			if cr.draft != nil {
+				cr.draft.sending = false
+			}
 			mine := s.creating == cr
 			here := mine && a.cvRoute() == herdr.PaneRoute(cr.host, cr.id)
 			if err != nil {
+				// If tab.create already succeeded for a lazy chat, open that
+				// pane with the unsent draft restored instead of risking a
+				// duplicate worktree on retry (e.g. an agent trust prompt).
+				if lazy && id != "" {
+					if mine {
+						s.creating = nil
+					}
+					a.hdsSeedFresh(cr, id, worktree)
+					d := a.hdcSt().draft(cr.host + ":" + id)
+					if d.text == "" && len(d.atts) == 0 {
+						d.text, d.atts, d.caret = typed, atts, utf8.RuneCountInString(typed)
+					}
+					d.err = err.Error()
+					if here {
+						a.hdsReplace(herdr.PaneRoute(cr.host, id))
+						a.hdsFollowPane(cr.host, id)
+						n3bRequestNewPaneFocus(id, time.Now())
+					} else {
+						a.pushToast(toastError, err.Error(), "")
+					}
+					return
+				}
 				if here {
 					cr.err = err.Error()
+					cr.pinBottom = true
 					return
 				}
 				if mine {
@@ -211,13 +321,31 @@ func (a *App) hdsCreate(cr *hdsCreating, worktree bool) {
 			if id == "" {
 				return
 			}
-			if cr.store.State().Snapshot.FindPane(id) == nil {
-				cwd := cr.cwd
-				if worktree {
-					cwd = "" // the worktree's, as the snapshot will show
+			a.hdsSeedFresh(cr, id, worktree)
+			if lazy {
+				key := cr.host + ":" + id
+				hdc := a.hdcSt()
+				hdcHistory.Add(key, typed)
+				if cr.draft != nil && (cr.draft.text != "" || len(cr.draft.atts) > 0) {
+					next := hdc.draft(key)
+					if next.text == "" && len(next.atts) == 0 {
+						next.text, next.atts, next.caret = cr.draft.text, cr.draft.atts, utf8.RuneCountInString(cr.draft.text)
+					}
 				}
-				s.fresh, s.freshHost, s.freshUntil = herdr.Pane{ID: id, WorkspaceID: cr.ws.ID, Cwd: cwd, Agent: string(cr.agent), Scrollback: -1}, cr.host, time.Now().Add(hdsFreshFor)
-				time.AfterFunc(hdsFreshFor, func() { a.update(func() {}) })
+				if prompt != "" && !strings.HasPrefix(strings.TrimSpace(prompt), "/") {
+					cb := a.hdg().chatOf(cr.store.Backend)
+					cs := hdc.ux57Take(cb, id)
+					pid := cs.Send(prompt)
+					cs.Sent(pid)
+					hdc.ux57Keep(cs)
+					if hdc.handedSending == nil {
+						hdc.handedSending = map[string]string{}
+					}
+					hdc.handedSending[key] = pid
+				}
+				if here && (herdr.ChatPane{Agent: string(cr.agent)}).CommandShowsOnScreen(prompt) {
+					a.hdcShowAgentTerm()
+				}
 			}
 			if here {
 				a.hdsReplace(herdr.PaneRoute(cr.host, id))
@@ -228,21 +356,93 @@ func (a *App) hdsCreate(cr *hdsCreating, worktree bool) {
 	}()
 }
 
-// hdsCreatingPage is the new tab while its worktree is made: what is
-// happening and a sweeping hairline; a failure, with what git said.
+func (a *App) hdsLazySubmit(cr *hdsCreating, sel hdsSel) {
+	d := cr.draft
+	if d == nil {
+		return
+	}
+	if cr.busy && strings.TrimSpace(d.text) != "" {
+		a.showToast(i18n.T("herdr.dock.stillSending", "The last message is still being sent. Send this one when it's through."))
+		return
+	}
+	if !d.canSend() {
+		return
+	}
+	typed, atts := d.text, d.atts
+	msg := hdcJoinMessage(atts, typed)
+	if msg == "" {
+		return
+	}
+	if w := sel.State.Snapshot.FindWorkspace(cr.ws.ID); w != nil {
+		cr.ws = *w
+	}
+	cr.pending = msg
+	cr.pendingTyped = typed
+	cr.pendingAtts = atts
+	cr.pendingItem = herdr.ChatItem{ID: "sending:wt", Kind: herdr.KindUser, Text: msg, Time: time.Now()}
+	d.text, d.atts, d.caret, d.err = "", nil, 0, ""
+	a.hdsCreate(cr, true)
+}
+
+func hdsWtFromText(cr *hdsCreating) string {
+	if b := strings.TrimSpace(cr.ws.Worktree.Base); b != "" {
+		return i18n.T("herdr.worktree.fromBase", "From {{base}}", "base", b)
+	}
+	return i18n.T("herdr.worktree.fromDefault", "From the default branch")
+}
+
+func hdsWtReadyDetail(cr *hdsCreating) string {
+	if b := strings.TrimSpace(cr.ws.Worktree.Base); b != "" {
+		return i18n.T("herdr.worktree.readyBase", "A fresh worktree from {{base}} will be created when you send your first message.", "base", b)
+	}
+	return i18n.T("herdr.worktree.readyDefault", "A fresh worktree from the default branch will be created when you send your first message.")
+}
+
+func hdsWtCardTitle(cr *hdsCreating, pane herdr.ChatPane) string {
+	if len(cr.log) > 0 {
+		switch cr.log[len(cr.log)-1].Step {
+		case "send":
+			return i18n.T("herdr.worktree.sendingMessage", "Sending message…")
+		case "agent":
+			return i18n.T("herdr.worktree.startingAgent", "Starting {{name}}…", "name", pane.AgentName())
+		}
+	}
+	if !cr.worktree {
+		return i18n.T("herdr.worktree.opening", "Opening chat…")
+	}
+	return i18n.T("herdr.worktree.creating", "Creating worktree…")
+}
+
+func hdsWtElapsed(since time.Time) string {
+	if since.IsZero() {
+		return ""
+	}
+	sec := int(time.Since(since).Seconds())
+	if sec < 1 {
+		return ""
+	}
+	if sec < 60 {
+		return fmt.Sprintf("%ds", sec)
+	}
+	return fmt.Sprintf("%dm %02ds", sec/60, sec%60)
+}
+
+// hdsCreatingPage is the new tab while its worktree awaits creation or is
+// being made: an immediately usable chat page for chat-capable agents, and
+// a centered progress page for bare terminal tabs.
 func (a *App) hdsCreatingPage(c *ui.Context, p *theme.Palette, sel hdsSel, cr *hdsCreating) {
+	if cr.lazy {
+		a.hdsLazyPage(c, p, sel, cr)
+		return
+	}
 	ui.Column(c.Key("hds-creating")).Grow(1).FillWidth().MinHeight(0).Padding(0, 19.5).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
 		ui.Column(c).Width(320).Gap(6.5).Padding(32.5, 0).AlignItems(ui.Center).Children(func() {
 			if cr.err == "" {
 				ui.Icon(c, hdciGitBranch).Size(19.5, 19.5).TextColor(p.MutedForeground.Alpha(0.7))
 				ui.Text(c, i18n.T("herdr.worktree.creating", "Creating worktree…")).FontSize(14).FontWeight(500).LineHeight(1.4).TextColor(p.Foreground).TextAlign(ui.Center)
-				from := i18n.T("herdr.worktree.fromDefault", "From the default branch")
-				if b := strings.TrimSpace(cr.ws.Worktree.Base); b != "" {
-					from = i18n.T("herdr.worktree.fromBase", "From {{base}}", "base", b)
-				}
-				ui.Text(c, from).MaxWidth(320).FontSize(12.5).LineHeight(1.4).TextColor(p.MutedForeground).TextAlign(ui.Center).MaxLines(1).Ellipsis("…")
-				hdsCreatingBar(c, p)
-				hdsCreatingLog(c, p, cr)
+				ui.Text(c, hdsWtFromText(cr)).MaxWidth(320).FontSize(12.5).LineHeight(1.4).TextColor(p.MutedForeground).TextAlign(ui.Center).MaxLines(1).Ellipsis("…")
+				hdsCreatingBar(c, p, 160)
+				hdsCreatingLogRows(c, p, cr, hdsWtLogRows, hdsWtLogW, true, false)
 				return
 			}
 			ui.Icon(c, apIAlertCircle).Size(19.5, 19.5).TextColor(p.Destructive)
@@ -260,8 +460,278 @@ func (a *App) hdsCreatingPage(c *ui.Context, p *theme.Palette, sel hdsSel, cr *h
 	})
 }
 
-// hdsWtLogRows is how many steps the log has room for: its height is held
-// from the start, so the page above it never moves as lines come.
+func (a *App) hdsLazyPage(c *ui.Context, p *theme.Palette, sel hdsSel, cr *hdsCreating) {
+	if !cr.busy && cr.pending == "" {
+		if w := sel.State.Snapshot.FindWorkspace(cr.ws.ID); w != nil {
+			cr.ws = *w
+		}
+	}
+	if cr.draft == nil {
+		cr.draft = &hdcDraft{caret: -1, hov: -1, focus: true}
+	}
+	ps := cr.paneSt(a, sel)
+	pane := ps.sel.Pane
+	ui.Column(c.Key("hdc-main")).Grow(1).FillWidth().FillHeight().MinHeight(0).MinWidth(0).Children(func() {
+		a.hdsLazyHeader(c, p, cr, pane)
+		chatCol := ui.Column(c.Key("hdc-chat")).Grow(1).MinHeight(0).FillWidth().Padding(0, 0, 9.75, 9.75)
+		rowsL, rowsR, botL, botR := a.hdcColumn(chatCol.LayoutBounds().W)
+		chatCol.Children(func() {
+			if cr.pending == "" {
+				ui.Column(c.Key("hds-wt-ready")).Grow(1).FillWidth().MinHeight(0).Padding(0, rowsR, 0, rowsL).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+					ui.Column(c).MaxWidth(360).Gap(6.5).Padding(24, 0).AlignItems(ui.Center).Children(func() {
+						ui.Icon(c, hdciGitBranch).Size(18, 18).TextColor(p.MutedForeground.Alpha(0.6))
+						ui.Text(c, i18n.T("herdr.worktree.ready", "New worktree chat")).FontSize(14).FontWeight(500).LineHeight(1.4).TextColor(p.Foreground).TextAlign(ui.Center)
+						ui.Text(c, hdsWtReadyDetail(cr)).MaxWidth(340).FontSize(12.5).LineHeight(1.45).TextColor(p.MutedForeground).TextAlign(ui.Center)
+					})
+				})
+			} else {
+				sc := &ps.scroll
+				if cr.pinBottom {
+					sc.Y = math.MaxFloat32
+					cr.pinBottom = false
+				}
+				wrap := ui.Box(c.Key("hdc-scroll-wrap")).Grow(1).MinHeight(0).FillWidth()
+				wrap.Children(func() {
+					ui.Scroll(c.Key("hdc-scroll")).TrackScroll(sc).Absolute().Left(0).Top(0).Right(0).Bottom(0).Children(func() {
+						ui.Column(c.Key("hdc-rows")).FillWidth().Gap(18).Padding(19.5, rowsR, 19.5, rowsL).LineHeight(1.4).Children(func() {
+							hdcRise(c, "pending-msg", 10, 320*time.Millisecond, true, func() {
+								ui.Column(c.Key("dim")).FillWidth().Opacity(.6).Children(func() {
+									a.hdcUserBubble(c, p, ps, &cr.pendingItem)
+								})
+							})
+							hdcRise(c, "wt-progress", 8, 280*time.Millisecond, true, func() {
+								a.hdsLazyCard(c, p, cr, pane)
+							})
+						})
+					})
+				})
+			}
+			ui.Column(c.Key("hdc-bottom")).FillWidth().Shrink(0).Padding(0, botR, 0, botL).Children(func() {
+				a.hdsLazyComposer(c, p, sel, cr, ps, pane)
+			})
+		})
+	})
+}
+
+func (a *App) hdsLazyHeader(c *ui.Context, p *theme.Palette, cr *hdsCreating, pane herdr.ChatPane) {
+	head := ui.Row(c.Key("hdc-head")).Height(39).Shrink(0).AlignItems(ui.Center).Gap(9.75).PaddingStart(22).PaddingEnd(18)
+	if a.cv.barStart > 0 && sbNavInCluster() {
+		head.Margin(-topBarH+chromeMid-39/2, 0, 0, 0).PaddingStart(max(a.cv.barStart, 22)).PaddingEnd(a.hdcHeadEnd(p.Dark)).DragWindow()
+	}
+	head.Children(func() {
+		ui.Row(c.Key("hdc-title")).MinWidth(0).Shrink(1).AlignItems(ui.Center).Gap(6.5).Children(func() {
+			if pane.WorkspaceLabel != "" {
+				ui.Text(c, pane.WorkspaceLabel).FontSize(13).LineHeight(16.25 / 13).TextColor(p.MutedForeground).Shrink(0).SingleLine()
+				ui.Text(c, "/").FontSize(12).TextColor(p.MutedForeground.Alpha(.5)).Shrink(0)
+			}
+			ui.Text(c, pane.ConversationTitle()).FontSize(13).LineHeight(16.25 / 13).FontWeight(500).TextColor(p.Foreground).
+				SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
+		})
+		tag := strings.TrimSpace(cr.ws.Worktree.Base)
+		if tag == "" {
+			tag = i18n.T("herdr.worktree.hint", "worktree")
+		}
+		z6Title(c, p, ui.Row(c.Key("hdc-branch")).AlignItems(ui.Center).Gap(3.25).MinWidth(39).Shrink(2), hdsWtFromText(cr)).Children(func() {
+			ui.Icon(c, hdciGitBranch).Size(9.75, 9.75).TextColor(p.MutedForeground).Shrink(0)
+			ui.Text(c, tag).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
+		})
+		ui.Spacer(c.Key("hdc-head-spacer")).Grow(1)
+	})
+}
+
+// hdsLazyCard sits directly beneath the queued first message while the
+// worktree is made and the agent boots, streaming each step into place; on
+// worktree failure it retains the steps so the failing phase stays visible.
+func (a *App) hdsLazyCard(c *ui.Context, p *theme.Palette, cr *hdsCreating, pane herdr.ChatPane) {
+	failed := cr.err != ""
+	bg := p.Foreground.Alpha(0.025)
+	if p.Dark {
+		bg = p.Foreground.Alpha(0.04)
+	}
+	border := p.Border.Alpha(0.65)
+	if failed {
+		border = p.Destructive.Alpha(0.35)
+	}
+	card := ui.Column(c.Key("hds-creating")).FillWidth().MaxWidth(400).Radius(12).Background(bg).Border(1, border).Padding(13, 14.5).AlignItems(ui.Start)
+	card.Children(func() {
+		ui.Row(c.Key("head")).FillWidth().AlignItems(ui.Center).Gap(7).Children(func() {
+			if failed {
+				ui.Icon(c, apIAlertCircle).Size(14, 14).Shrink(0).TextColor(p.Destructive)
+				ui.Text(c, i18n.T("herdr.worktree.createFailed", "Couldn't create the worktree")).Grow(1).Shrink(1).MinWidth(0).FontSize(13).FontWeight(500).LineHeight(1.35).TextColor(p.Foreground).TextAlign(ui.Start)
+				return
+			}
+			ui.Icon(c, hdciGitBranch).Size(14, 14).Shrink(0).TextColor(p.MutedForeground.Alpha(0.8))
+			ui.Text(c, hdsWtCardTitle(cr, pane)).Grow(1).Shrink(1).MinWidth(0).FontSize(13).FontWeight(500).LineHeight(1.35).TextColor(p.Foreground).TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
+			if el := hdsWtElapsed(cr.started); el != "" {
+				ui.Text(c, el).Shrink(0).FontSize(11.5).LineHeight(1.3).FontFeatures("tnum").TextColor(p.MutedForeground.Alpha(0.65)).SingleLine()
+			}
+		})
+		if cr.worktree {
+			ui.Text(c, hdsWtFromText(cr)).Padding(2.5, 0, 0, 21).FillWidth().FontSize(11.5).LineHeight(1.35).TextColor(p.MutedForeground.Alpha(0.75)).TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
+		}
+		if !failed {
+			hdsCreatingBar(c, p, 0)
+		}
+		if len(cr.log) > 0 {
+			hdsCreatingLogRows(c, p, cr, 8, 0, false, failed)
+		}
+		if failed {
+			ui.Text(c, cr.err).Margin(8, 0, 0, 0).FillWidth().FontSize(12).LineHeight(1.45).TextColor(p.MutedForeground).TextAlign(ui.Start).MaxLines(6).Ellipsis("…").Selectable()
+			ui.Row(c).Margin(11, 0, 0, 0).Gap(8).Children(func() {
+				if g4Btn(c, p, g4B{v: g4Outline, label: i18n.T("herdr.worktree.without", "Open without worktree"), disabled: cr.busy}).Clicked() && !cr.busy {
+					a.hdsCreate(cr, false)
+				}
+				if g4Btn(c, p, g4B{v: g4Primary, label: i18n.T("herdr.worktree.retry", "Try again"), disabled: cr.busy}).Clicked() && !cr.busy {
+					a.hdsCreate(cr, true)
+				}
+			})
+		}
+	})
+}
+
+func (a *App) hdsLazyComposer(c *ui.Context, p *theme.Palette, sel hdsSel, cr *hdsCreating, ps *hdcPaneSt, pane herdr.ChatPane) {
+	d := cr.draft
+	if !a.hds.worktree.open {
+		a.hdcRedirect(c, ps, d)
+	}
+	agent := herdr.SlashAgent(pane.Agent, "")
+	builtins := herdr.BuiltinSlashCommands(agent)
+	query, asked := "", false
+	if len(d.atts) == 0 {
+		query, asked = herdr.SlashQuery(d.text)
+	}
+	var matches []herdr.SlashCommand
+	if asked {
+		matches = herdr.MatchSlashCommands(builtins, query)
+	}
+	if d.closed && d.closedAt != d.text {
+		d.closed = false
+	}
+	commandsOpen := len(matches) > 0 && !d.closed
+	if d.sel >= len(matches) {
+		d.sel = 0
+	}
+	pick := func(cmd herdr.SlashCommand) {
+		d.text = "/" + cmd.Name + " "
+		d.caret, d.focus = utf8.RuneCountInString(d.text), true
+	}
+
+	col := ui.Column(c.Key("hdc-composer")).FillWidth().Gap(6.5)
+	dragging := col.FileDragOver()
+	if files := col.DroppedFiles(); len(files) > 0 {
+		a.hdcAttachPaths(ps, d, files)
+	}
+	col.Children(func() {
+		if d.err != "" {
+			ui.Text(c.Key("err"), d.err).FontSize(12).TextColor(p.Destructive).Padding(0, 3.25).TextAlign(ui.Start).FillWidth()
+		}
+		card := ui.Column(c.Key("card")).FillWidth()
+		cardR := n1ConcentricRadius(c, card.Bounds(), 14)
+		card.Radius(cardR)
+		bg := p.Background
+		if p.Dark {
+			bg = p.Foreground.Alpha(.04)
+		}
+		ring, lift := float32(.5), float32(.04)
+		if card.FocusWithin() {
+			ring, lift = 1, .06
+		}
+		card.Background(bg).Shadow(0, 0, 0, ring, p.Border).Shadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, lift))
+		w3Composer(card)
+		if dragging {
+			card.Border(1, p.Foreground.Alpha(.4)).BorderStyle(ui.BorderDashed)
+		}
+		card.Children(func() {
+			glEdgeOverlay(c, p, cardR, cr.busy && !dragging)
+			anchor := ui.Box(c.Key("slash-anchor")).Absolute().Top(0).Left(0).Size(0, 0).PassThrough()
+			a.hdcSlashPicker(c, p, d, anchor, matches, commandsOpen, "/", pick)
+			hdcReveal(c, "atts", len(d.atts) > 0, func() {
+				ui.ScrollHorizontal(c.Key("atts-scroll")).FillWidth().Children(func() {
+					row := ui.Row(c.Key("atts-row")).Gap(6.5).Padding(9.75, 9.75, 0, 9.75)
+					kept := hdcKeepOn(c, row, d.atts, func(x *hdcAtt) string { return x.id }, hdcLeaveD)
+					keys := make([]string, 0, len(kept))
+					for _, k := range kept {
+						if !k.Leaving {
+							keys = append(keys, k.Key)
+						}
+					}
+					flip := hdcFlipOn(c, row, keys, false)
+					row.Children(func() {
+						for _, k := range kept {
+							a.hdcAttTile(c.Key(k.Key), p, ps, d, k.V, k.Leaving, row, flip)
+						}
+					})
+					flip.Done()
+				})
+			})
+			ph := i18n.T("herdr.composer.placeholder", "Message {{name}}", "name", pane.AgentName())
+			ta := ui.TextAreaBase(c.Key("ta"), &d.text).Lines(1, 9).MinHeight(44).FillWidth().
+				Placeholder(ph).Label(ph).
+				PlaceholderColor(p.MutedForeground.Alpha(.6)).TextColor(p.Foreground).FontSize(textBody).LineHeight(1.5).
+				Padding(9.75, 13, 3.25, 13).Background(ui.Transparent).BorderWidth(0).
+				OnPaste(func(t string) bool { return a.hdcPaste(ps, d, t) }).
+				OnTextKey(func(k ui.TextKey) bool {
+					if k.Composing() {
+						return false
+					}
+					if commandsOpen {
+						n := len(matches)
+						switch {
+						case k.Key == ui.KeyDown || k.Key == ui.KeyTab && k.Mods&ui.Shift == 0 || k.Key == ui.KeyN && k.Mods == ui.Ctrl:
+							d.sel, d.scroll = (d.sel+1)%n, true
+							return true
+						case k.Key == ui.KeyUp || k.Key == ui.KeyTab || k.Key == ui.KeyP && k.Mods == ui.Ctrl:
+							d.sel, d.scroll = (d.sel-1+n)%n, true
+							return true
+						case k.Key == ui.KeyEnter:
+							pick(matches[d.sel])
+							k.SetText(d.text)
+							return true
+						case k.Key == ui.KeyEscape:
+							d.closed, d.closedAt = true, k.Text()
+							return true
+						}
+					}
+					if k.Key == ui.KeyEnter && k.Mods&ui.Shift == 0 {
+						d.text = k.Text()
+						a.hdsLazySubmit(cr, sel)
+						return true
+					}
+					return false
+				})
+			w3Field(ta)
+			if d.caret >= 0 {
+				ta.SetTextSelection(d.caret, d.caret)
+				d.caret = -1
+			}
+			if d.focus {
+				ta.Focus()
+				d.focus = false
+			}
+			ui.Row(c.Key("tools")).FillWidth().AlignItems(ui.Center).Gap(3.25).Padding(0, 6.5, 6.5, 6.5).Children(func() {
+				attach := ghostIcon{w: 22.75, radius: 11.375, icon: 13, fg: p.Foreground, disabled: len(d.atts) >= hdcMaxAtts}.
+					build(c.Key("attach"), p, hdciPaperclip, i18n.T("herdr.composer.attach", "Attach files"))
+				if attach.Clicked() && len(d.atts) < hdcMaxAtts && a.win != nil {
+					win := a.win
+					go func() {
+						paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: win, Multiple: true})
+						if err != nil || len(paths) == 0 {
+							return
+						}
+						a.update(func() { a.hdcAttachPaths(ps, d, paths) })
+					}()
+				}
+				ui.Box(c.Key("spacer")).Grow(1)
+				a.hdcSendButton(c, p, d, false, func() {
+					a.hdsLazySubmit(cr, sel)
+				})
+			})
+		})
+	})
+}
+
+// hdsWtLogRows is how many steps the centered log reserves room for, so the
+// heading above it never shifts as lines arrive.
 const hdsWtLogRows = 6
 
 // hdsWtStepText is a step as the log says it.
@@ -280,12 +750,16 @@ func hdsWtStepText(st herdr.WorktreeStep) string {
 		return i18n.T("herdr.worktree.step.branch", "Checking out branch {{branch}}", "branch", d)
 	case "open":
 		return i18n.T("herdr.worktree.step.open", "Opening the tab")
+	case "agent":
+		return i18n.T("herdr.worktree.step.agent", "Starting {{name}}", "name", d)
+	case "send":
+		return i18n.T("herdr.worktree.step.send", "Sending message")
 	}
 	return ""
 }
 
-// hdsWtLogW is the most the log is wide. Its lines start at its left
-// edge, so the marks stand in a column.
+// hdsWtLogW is the most the centred log is wide. Its lines start at its
+// left edge, so the marks stand in a column.
 const hdsWtLogW = float32(340)
 
 // hdsWtLogWidth is how wide the log is: as its widest line so far, at
@@ -308,27 +782,36 @@ func hdsWtLogWidth(c *ui.Context, log []hdsWtLine) float32 {
 	return min(11+6.5+float32(math.Ceil(float64(w))), hdsWtLogW)
 }
 
-// hdsCreatingLog is what the computer says it is doing, a line a step
-// under the bar: the steps done with a check, the one under way with a
-// breathing dot. Each line rises into place as it comes; the newest stay
-// when there are more than it has room for.
-func hdsCreatingLog(c *ui.Context, p *theme.Palette, cr *hdsCreating) {
+// hdsCreatingLogRows renders each step line with its status mark: completed
+// steps show a check, the active step a breathing dot, and (when failed is
+// true) the last step a destructive cross. With a width it is the centred
+// log under the bar, as wide as its widest line up to that width; with none
+// it fills the card it is in.
+func hdsCreatingLogRows(c *ui.Context, p *theme.Palette, cr *hdsCreating, maxRows int, width float32, reserveHeight, failed bool) {
 	const lh = float32(19.5)
 	lines, off := cr.log, 0
-	if len(lines) > hdsWtLogRows {
-		off = len(lines) - hdsWtLogRows
+	if len(lines) > maxRows {
+		off = len(lines) - maxRows
 		lines = lines[off:]
 	}
-	logCol := ui.Column(c.Key("hds-creating-log")).Margin(16.25, 0, 0, 0).Height(lh * hdsWtLogRows).AlignItems(ui.Start)
-	if w := hdsWtLogWidth(c, cr.log); w > 0 {
-		// The first line sets it at once; a longer one later widens it,
-		// the block moving to stay centred.
-		if !cr.log[0].shown {
-			logCol.Jump("w", w)
+	list := ui.Column(c.Key("hds-creating-log")).AlignItems(ui.Start)
+	if width > 0 {
+		list.Margin(16.25, 0, 0, 0)
+		if w := min(hdsWtLogWidth(c, cr.log), width); w > 0 {
+			// The first line sets it at once; a longer one later widens
+			// it, the block moving to stay centred.
+			if !cr.log[0].shown {
+				list.Jump("w", w)
+			}
+			list.Width(list.AnimateWith("w", w, 240*time.Millisecond, hdsWtMove))
 		}
-		logCol.Width(logCol.AnimateWith("w", w, 240*time.Millisecond, hdsWtMove))
+	} else {
+		list.Margin(9.75, 0, 0, 0).FillWidth()
 	}
-	logCol.Children(func() {
+	if reserveHeight {
+		list.Height(lh * float32(maxRows))
+	}
+	list.Children(func() {
 		for i := range lines {
 			ln := &lines[i]
 			text := hdsWtStepText(ln.WorktreeStep)
@@ -336,7 +819,12 @@ func hdsCreatingLog(c *ui.Context, p *theme.Palette, cr *hdsCreating) {
 				continue
 			}
 			last := i == len(lines)-1
-			row := ui.Row(c.Key(hdsWtLineKey(off + i))).Height(lh).MaxWidth(hdsWtLogW).Gap(6.5).AlignItems(ui.Center)
+			row := ui.Row(c.Key(hdsWtLineKey(off + i))).Height(lh).Gap(6.5).AlignItems(ui.Center)
+			if width > 0 {
+				row.MaxWidth(width)
+			} else {
+				row.FillWidth()
+			}
 			if !ln.shown {
 				row.Jump("in", 0)
 				ln.shown = true
@@ -345,6 +833,10 @@ func hdsCreatingLog(c *ui.Context, p *theme.Palette, cr *hdsCreating) {
 			row.Opacity(v).Translate(0, (1-v)*4)
 			row.Children(func() {
 				ui.Box(c.Key("mark")).Size(11, 11).Shrink(0).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+					if last && failed {
+						ui.Icon(c, hdciXBold).Size(8.5, 8.5).TextColor(p.Destructive.Alpha(0.85))
+						return
+					}
 					if last {
 						dot := ui.Box(c.Key("dot")).Size(4, 4).Radius(2)
 						t := dot.Loop("breathe", 1400*time.Millisecond, ui.Linear)
@@ -355,8 +847,10 @@ func hdsCreatingLog(c *ui.Context, p *theme.Palette, cr *hdsCreating) {
 					ui.Icon(c, hdciCheck).Size(11, 11).TextColor(p.MutedForeground.Alpha(0.6))
 				})
 				col := p.MutedForeground.Alpha(0.6)
-				if last {
-					col = p.Foreground.Alpha(0.75)
+				if last && failed {
+					col = p.Destructive.Alpha(0.85)
+				} else if last {
+					col = p.Foreground.Alpha(0.8)
 				}
 				ui.Text(c, text).Shrink(1).MinWidth(0).FontSize(12).LineHeight(lh / 12).TextColor(col).MaxLines(1).Ellipsis("…")
 			})
@@ -374,13 +868,22 @@ var hdsWtEase = ui.CubicBezier(.23, 1, .32, 1)
 var hdsWtMove = ui.CubicBezier(.77, 0, .175, 1)
 
 // hdsCreatingBar is a hairline with a third of it sweeping across, at a
-// constant pace.
-func hdsCreatingBar(c *ui.Context, p *theme.Palette) {
-	const w, h = float32(160), float32(2)
-	track := ui.Box(c.Key("hds-creating-bar")).Margin(11.375, 0, 0, 0).Width(w).Height(h).Radius(h / 2).Clip().Background(p.Foreground.Alpha(0.08))
+// constant pace. width <= 0 spans the parent container's width.
+func hdsCreatingBar(c *ui.Context, p *theme.Palette, width float32) {
+	const h = float32(2)
+	track := ui.Box(c.Key("hds-creating-bar")).Height(h).Radius(h / 2).Clip().Background(p.Foreground.Alpha(0.08))
+	if width > 0 {
+		track.Margin(11.375, 0, 0, 0).Width(width)
+	} else {
+		track.Margin(10, 0, 0, 0).FillWidth()
+		width = track.LayoutBounds().W
+		if width <= 0 {
+			width = 360
+		}
+	}
 	track.Children(func() {
 		t := track.Loop("sweep", 1200*time.Millisecond, ui.Linear)
-		bw := w / 3
-		ui.Box(c).Absolute().Left(0).Top(0).Width(bw).Height(h).Radius(h/2).Background(p.Foreground.Alpha(0.5)).Translate(-bw+t*(w+bw), 0)
+		bw := width / 3
+		ui.Box(c).Absolute().Left(0).Top(0).Width(bw).Height(h).Radius(h/2).Background(p.Foreground.Alpha(0.5)).Translate(-bw+t*(width+bw), 0)
 	})
 }

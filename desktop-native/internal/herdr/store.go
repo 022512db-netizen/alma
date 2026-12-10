@@ -333,9 +333,13 @@ var (
 
 const startAttempts = 60
 
-// startRetryFor is the wait between agent.start asks while the new shell
-// comes up; tests shorten it.
-var startRetryFor = 500 * time.Millisecond
+var (
+	// startRetryFor is the wait between agent.start asks while the new
+	// shell comes up; tests shorten it.
+	startRetryFor = 500 * time.Millisecond
+	promptSettle  = 30 * time.Second
+	promptRetry   = 500 * time.Millisecond
+)
 
 // Store is the coding agents on one herdr host: state over /ws/herdr,
 // actions over /api/herdr/rpc (agentsStore.ts).
@@ -670,27 +674,34 @@ func (s *Store) apply(j map[string]any) {
 
 // ---- actions ----
 
-// RPC calls a herdr method; the result is the decoded "result".
-func (s *Store) RPC(ctx context.Context, method string, params map[string]any) (any, error) {
+func (s *Store) rpc(ctx context.Context, method string, params map[string]any) (any, string, error) {
 	if params == nil {
 		params = map[string]any{}
 	}
 	r, err := s.Backend.Post(ctx, "/api/herdr/rpc", map[string]any{"method": method, "params": params})
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	j := jobj(r.JSON)
 	if e, ok := j["error"]; ok && e != nil {
-		msg, _ := jobj(e)["message"].(string)
+		eo := jobj(e)
+		code, _ := eo["code"].(string)
+		msg, _ := eo["message"].(string)
 		if msg == "" {
 			msg = "herdr error"
 		}
-		return nil, &AgentError{msg}
+		return nil, code, &AgentError{msg}
 	}
 	if !r.OK {
-		return nil, &AgentError{fmt.Sprintf("The computer answered with HTTP %d.", r.Status)}
+		return nil, "", &AgentError{fmt.Sprintf("The computer answered with HTTP %d.", r.Status)}
 	}
-	return j["result"], nil
+	return j["result"], "", nil
+}
+
+// RPC calls a herdr method; the result is the decoded "result".
+func (s *Store) RPC(ctx context.Context, method string, params map[string]any) (any, error) {
+	res, _, err := s.rpc(ctx, method, params)
+	return res, err
 }
 
 // InstallCore asks the host's Alma to install Herdr Core and start it.
@@ -945,9 +956,7 @@ func (s *Store) NewAgentTab(ctx context.Context, ws Workspace, cwd string, agent
 	return s.NewAgentTabSteps(ctx, ws, cwd, agent, worktree, nil)
 }
 
-// NewAgentTabSteps is NewAgentTab, with onStep hearing each step of making
-// the worktree as the host's Alma takes it (an older one says nothing).
-func (s *Store) NewAgentTabSteps(ctx context.Context, ws Workspace, cwd string, agent AgentKind, worktree bool, onStep func(WorktreeStep)) (string, error) {
+func (s *Store) createTabSteps(ctx context.Context, ws Workspace, cwd string, worktree bool, onStep func(WorktreeStep)) (string, error) {
 	params := map[string]any{"workspace_id": ws.ID, "focus": false}
 	if cwd != "" {
 		params["cwd"] = cwd
@@ -974,12 +983,55 @@ func (s *Store) NewAgentTabSteps(ctx context.Context, ws Workspace, cwd string, 
 	if err != nil {
 		return "", err
 	}
-	paneID := FirstString("pane_id", res)
-	if paneID == "" {
-		return "", nil
+	return FirstString("pane_id", res), nil
+}
+
+// NewAgentTabSteps is NewAgentTab, with onStep hearing each step of making
+// the worktree as the host's Alma takes it (an older one says nothing).
+func (s *Store) NewAgentTabSteps(ctx context.Context, ws Workspace, cwd string, agent AgentKind, worktree bool, onStep func(WorktreeStep)) (string, error) {
+	paneID, err := s.createTabSteps(ctx, ws, cwd, worktree, onStep)
+	if err != nil || paneID == "" {
+		return paneID, err
 	}
 	if agent != "" {
 		go s.startAgent(agent, paneID)
+	}
+	return paneID, nil
+}
+
+// NewAgentTabPromptSteps opens a tab in ws (optionally in a fresh worktree),
+// waits for agent to start, and delivers prompt. When tab.create succeeds and
+// starting or prompting fails, it returns the created pane id alongside the
+// error so callers can open that tab instead of making a second worktree.
+func (s *Store) NewAgentTabPromptSteps(ctx context.Context, ws Workspace, cwd string, agent AgentKind, worktree bool, prompt string, onStep func(WorktreeStep)) (string, error) {
+	emit := func(step, detail string) {
+		if onStep != nil {
+			onStep(WorktreeStep{Step: step, Detail: detail})
+		}
+	}
+	if !worktree {
+		emit("open", "")
+	}
+	paneID, err := s.createTabSteps(ctx, ws, cwd, worktree, onStep)
+	if err != nil || paneID == "" {
+		return "", err
+	}
+	target := paneID
+	if agent != "" {
+		emit("agent", ChatPane{Agent: string(agent)}.AgentName())
+		name, err := s.startAgentWait(ctx, agent, paneID, false)
+		if err != nil {
+			return paneID, err
+		}
+		if name != "" {
+			target = name
+		}
+	}
+	if prompt != "" {
+		emit("send", "")
+		if err := s.promptStarted(ctx, paneID, target, prompt); err != nil {
+			return paneID, err
+		}
 	}
 	return paneID, nil
 }
@@ -1024,41 +1076,95 @@ func randHex8() string {
 	return hex.EncodeToString(b[:])
 }
 
-// startAgent asks herdr to start agent once the shell is at its prompt;
-// a herdr without agent.start, or a shell that never settles, gets the
-// command typed.
-func (s *Store) startAgent(agent AgentKind, paneID string) {
-	ctx := context.Background()
+// startAgentWait asks herdr to start agent once the shell is at its prompt;
+// a herdr without agent.start (or, when fallbackOnTimeout is true, a shell
+// that never settles) gets the command typed.
+func (s *Store) startAgentWait(ctx context.Context, agent AgentKind, paneID string, fallbackOnTimeout bool) (string, error) {
 	name := string(agent) + "-" + randHex8()
 	params := map[string]any{"name": name, "kind": string(agent), "pane_id": paneID}
 	args := StartArgs(agent)
 	if len(args) > 0 {
 		params["args"] = args
 	}
+	var lastErr error
 	for attempt := 0; ; attempt++ {
 		_, err := s.RPC(ctx, "agent.start", params)
 		if err == nil {
-			return
+			return name, nil
 		}
+		lastErr = err
 		if ShellNotReady(err) && attempt < startAttempts-1 {
-			time.Sleep(startRetryFor)
+			sleepCtx(ctx, startRetryFor)
+			if ctx.Err() != nil {
+				return "", ctx.Err()
+			}
 			continue
 		}
 		if !LacksMethod(err) && !ShellNotReady(err) {
 			log.Printf("[herdr] agent.start %s in %s failed: %v", agent, paneID, err)
-			startFailed(agent, paneID, err)
-			return
+			return "", err
 		}
 		if ShellNotReady(err) && strings.Contains(errMsg(err), "the shell asks") {
 			// A question the shell's startup still waits on would take the
 			// typed command's first letter: the person answers it.
-			startFailed(agent, paneID, err)
-			return
+			return "", err
 		}
 		break
 	}
-	_, _ = s.RPC(ctx, "pane.send_text", map[string]any{"pane_id": paneID, "text": strings.Join(append([]string{string(agent)}, args...), " ")})
-	_, _ = s.RPC(ctx, "pane.send_keys", map[string]any{"pane_id": paneID, "keys": []string{"enter"}})
+	if !fallbackOnTimeout && !LacksMethod(lastErr) {
+		return "", lastErr
+	}
+	if _, err := s.RPC(ctx, "pane.send_text", map[string]any{"pane_id": paneID, "text": strings.Join(append([]string{string(agent)}, args...), " ")}); err != nil {
+		return "", err
+	}
+	if _, err := s.RPC(ctx, "pane.send_keys", map[string]any{"pane_id": paneID, "keys": []string{"enter"}}); err != nil {
+		return "", err
+	}
+	if !fallbackOnTimeout {
+		// Without agent.start we cannot confirm the agent is ready yet; let the
+		// caller open the tab with the draft preserved instead of pasting into sh.
+		return "", lastErr
+	}
+	return "", nil
+}
+
+func (s *Store) startAgent(agent AgentKind, paneID string) {
+	if _, err := s.startAgentWait(context.Background(), agent, paneID, true); err != nil {
+		startFailed(agent, paneID, err)
+	}
+}
+
+// promptStarted sends the first prompt to an agent just launched by
+// startAgentWait, waiting out brief startup delays before falling back to
+// bracketed paste when herdr cannot target it by name.
+func (s *Store) promptStarted(ctx context.Context, paneID, target, text string) error {
+	deadline := time.Now().Add(promptSettle)
+	for {
+		_, code, err := s.rpc(ctx, "agent.prompt", map[string]any{"target": target, "text": text})
+		if err == nil {
+			return nil
+		}
+		notReady := code == "agent_not_ready" || ((code == "unavailable" || code == "") && strings.Contains(err.Error(), "still starting"))
+		if notReady && time.Now().Before(deadline) {
+			sleepCtx(ctx, promptRetry)
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			continue
+		}
+		if notReady || PromptNotReady(err) {
+			if _, err := s.RPC(ctx, "pane.send_text", map[string]any{"pane_id": paneID, "text": "\x1b[200~" + text + "\x1b[201~"}); err != nil {
+				return err
+			}
+			sleepCtx(ctx, 150*time.Millisecond)
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			_, err = s.RPC(ctx, "pane.send_keys", map[string]any{"pane_id": paneID, "keys": []string{"enter"}})
+			return err
+		}
+		return err
+	}
 }
 
 var onStartFailed atomic.Pointer[func(agent AgentKind, paneID string, err error)]

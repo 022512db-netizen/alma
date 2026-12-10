@@ -31,6 +31,9 @@ type hdcState struct {
 	drafts map[string]*hdcDraft
 	// draftProbe caches disk-checked empty keys so sidebar rows don't re-read prefs every frame.
 	draftProbe map[string]bool
+	// handedSending names the pending sending item id already risen into view
+	// on the lazy worktree page, per host:pane, so handover does not animate it twice.
+	handedSending map[string]string
 	// rewind: the Rewind dialog (hdc_rewind.go).
 	rewind hdcRewindSt
 }

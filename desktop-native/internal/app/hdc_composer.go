@@ -357,6 +357,26 @@ func (d *hdcDraft) canSend() bool {
 	return strings.TrimSpace(d.text) != "" || len(d.atts) > 0 || d.quote != nil
 }
 
+// hdcJoinMessage combines uploaded attachment paths (quoting ones with spaces)
+// and trimmed composer text into the prompt sent to an agent.
+func hdcJoinMessage(atts []*hdcAtt, text string) string {
+	var parts []string
+	for _, x := range atts {
+		if x.path == "" {
+			continue
+		}
+		if strings.Contains(x.path, " ") {
+			parts = append(parts, `"`+x.path+`"`)
+		} else {
+			parts = append(parts, x.path)
+		}
+	}
+	if t := strings.TrimSpace(text); t != "" {
+		parts = append(parts, t)
+	}
+	return strings.Join(parts, " ")
+}
+
 // hdcSubmit quotes a path with a space in it, so it stays one path.
 func (a *App) hdcSubmit(ps *hdcPaneSt, d *hdcDraft, onSent func(string)) {
 	if herdr.IsRewindCommand(d.text) && len(d.atts) == 0 && hdcRewindable(ps.sel) {
@@ -388,21 +408,7 @@ func (a *App) hdcSubmit(ps *hdcPaneSt, d *hdcDraft, onSent func(string)) {
 		}
 		sent(msg)
 	}
-	var parts []string
-	for _, x := range d.atts {
-		if x.path == "" {
-			continue
-		}
-		if strings.Contains(x.path, " ") {
-			parts = append(parts, `"`+x.path+`"`)
-		} else {
-			parts = append(parts, x.path)
-		}
-	}
-	if t := strings.TrimSpace(d.text); t != "" {
-		parts = append(parts, t)
-	}
-	msg := strings.Join(parts, " ")
+	msg := hdcJoinMessage(d.atts, d.text)
 	if cite != nil { // hdc_cite.go: the passage as a Markdown quote in front
 		msg = hdcCiteSend(cite.ct.Text, msg)
 		hdcCiteSent(ps, cite)

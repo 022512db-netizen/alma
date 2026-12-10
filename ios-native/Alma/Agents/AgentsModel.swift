@@ -32,6 +32,11 @@ struct HerdrSetup: Equatable {
 
 struct AgentError: LocalizedError {
     let message: String
+    let code: String?
+    init(message: String, code: String? = nil) {
+        self.message = message
+        self.code = code
+    }
     var errorDescription: String? { message }
 }
 
@@ -408,6 +413,10 @@ final class AgentsModel {
     /// The last whole snapshot this socket holds, and its seq, for deltas.
     private var rawSnapshot: JSONValue?
     private var snapshotSeq: Double = 0
+    /// Retry pacing for freshly spawned tabs; tests shorten these.
+    static var startRetry: Duration = .milliseconds(500)
+    static var promptSettle: Duration = .seconds(30)
+    static var promptRetry: Duration = .milliseconds(500)
 
     /// False when a delta doesn't fit what is held.
     @discardableResult
@@ -545,7 +554,7 @@ final class AgentsModel {
             ? try await backend.post("/api/herdr/rpc", json: body, idempotencyKey: Idempotency.newKey())
             : try await backend.post("/api/herdr/rpc", json: body)
         let json = r.json
-        if let e = json?["error"] { throw AgentError(message: e["message"]?.string ?? "herdr error") }
+        if let e = json?["error"] { throw AgentError(message: e["message"]?.string ?? "herdr error", code: e["code"]?.string) }
         guard r.isOK else { throw AgentError(message: String(localized: "The computer answered with HTTP \(r.status).")) }
         return (json?["result"] ?? .null, r.interrupted)
     }
@@ -751,12 +760,7 @@ final class AgentsModel {
         return res["read"]?["text"]?.string ?? ""
     }
 
-    /// Opens a tab in the workspace, starts the agent in it (nil: the tab
-    /// stays a plain terminal) and returns its pane once the snapshot
-    /// shows it, so a page can open on it. `worktree`: nil goes by the
-    /// workspace's switch; false opens it in the workspace's own folder.
-    @discardableResult
-    func newAgentTab(in workspace: HerdrWorkspace, cwd: String?, agent: AgentKind? = .claude, worktree: Bool? = nil, onStep: (@MainActor (WorktreeStep) -> Void)? = nil) async throws -> String? {
+    private func createTab(in workspace: HerdrWorkspace, cwd: String?, worktree: Bool?, onStep: (@MainActor (WorktreeStep) -> Void)?) async throws -> String? {
         var params: [String: JSONValue] = ["workspace_id": .string(workspace.id), "focus": false]
         if let cwd { params["cwd"] = .string(cwd) }
         // In a worktree of its own when the workspace says so, as it is now
@@ -776,18 +780,81 @@ final class AgentsModel {
         }
         defer { if let progress { worktreeSteps[progress] = nil } }
         let res = try await rpc("tab.create", params)
-        guard let paneID = Self.first("pane_id", in: res) else { return nil }
-        if let agent { start(agent, in: paneID) }
+        return Self.first("pane_id", in: res)
+    }
+
+    private func waitForPane(_ paneID: String) async throws {
         // A tab on another machine reaches the snapshot seconds later.
         for _ in 0..<120 where snapshot.pane(paneID) == nil {
             try await Task.sleep(for: .milliseconds(100))
         }
+    }
+
+    /// Opens a tab in the workspace, starts the agent in it (nil: the tab
+    /// stays a plain terminal) and returns its pane once the snapshot
+    /// shows it, so a page can open on it. `worktree`: nil goes by the
+    /// workspace's switch; false opens it in the workspace's own folder.
+    @discardableResult
+    func newAgentTab(in workspace: HerdrWorkspace, cwd: String?, agent: AgentKind? = .claude, worktree: Bool? = nil, onStep: (@MainActor (WorktreeStep) -> Void)? = nil) async throws -> String? {
+        guard let paneID = try await createTab(in: workspace, cwd: cwd, worktree: worktree, onStep: onStep) else { return nil }
+        if let agent { start(agent, in: paneID) }
+        try await waitForPane(paneID)
         return paneID
     }
 
     /// A worktree's progress id: "wt-" and 16 hex digits.
     nonisolated static func worktreeProgressID() -> String {
         "wt-" + String(UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(16)).lowercased()
+    }
+
+    /// Opens a tab in the workspace (optionally in a fresh worktree), waits
+    /// for `agent` to launch, and delivers the first `prompt`. If `tab.create`
+    /// already succeeded and launching or sending fails, returns the pane id
+    /// with `promptError` set (and records `startFailures[paneID]`) so callers
+    /// open that tab instead of creating a second worktree.
+    func newAgentTabAndPrompt(in workspace: HerdrWorkspace, cwd: String?, agent: AgentKind?, worktree: Bool, prompt: String, macScope: String? = MacScope.current, onStep: (@MainActor (WorktreeStep) -> Void)? = nil) async throws -> (paneID: String, promptError: String?)? {
+        if !worktree { onStep?(WorktreeStep(step: "open", detail: "")) }
+        guard let paneID = try await createTab(in: workspace, cwd: cwd, worktree: worktree, onStep: onStep) else { return nil }
+        var target = paneID
+        var promptError: String?
+        var deliveryUnknown = false
+        if let agent {
+            onStep?(WorktreeStep(step: "agent", detail: agent.shortName))
+            do {
+                if let name = try await startAndWait(agent, in: paneID, fallbackOnTimeout: false) {
+                    target = name
+                }
+            } catch let e as CancellationError {
+                throw e
+            } catch {
+                promptError = (error as? AgentError)?.message ?? error.localizedDescription
+            }
+        }
+        if promptError == nil, !prompt.isEmpty {
+            onStep?(WorktreeStep(step: "send", detail: ""))
+            do {
+                try await promptStarted(paneID: paneID, target: target, text: prompt)
+                if !prompt.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("/") {
+                    let chat = chatModel(for: paneID)
+                    chat.sent(chat.send(prompt))
+                }
+            } catch let e as CancellationError {
+                throw e
+            } catch let e as DeliveryUnknown {
+                deliveryUnknown = true
+                promptError = e.localizedDescription
+            } catch {
+                promptError = (error as? AgentError)?.message ?? error.localizedDescription
+            }
+        }
+        if let promptError {
+            startFailures[paneID] = promptError
+            if !deliveryUnknown, !prompt.isEmpty {
+                AgentComposerDrafts.saveText(paneID, prompt, mac: macScope)
+            }
+        }
+        try await waitForPane(paneID)
+        return (paneID, promptError)
     }
 
     /// Opens a workspace in `cwd` and, when asked, starts an agent in its
@@ -865,25 +932,73 @@ final class AgentsModel {
     /// available shell"), which in a big repo takes seconds, so it's asked
     /// again until the prompt is up; the page opens meanwhile. A herdr or
     /// Mac without it, or a shell that never settles, gets the command typed.
+    private func startAndWait(_ agent: AgentKind, in paneID: String, fallbackOnTimeout: Bool) async throws -> String? {
+        let name = "\(agent.rawValue)-\(UUID().uuidString.prefix(8).lowercased())"
+        var lastError: AgentError?
+        for attempt in 0..<60 {
+            do {
+                try await rpc("agent.start", ["name": .string(name), "kind": .string(agent.rawValue), "pane_id": .string(paneID)])
+                return name
+            } catch let e as AgentError where Self.shellNotReady(e) && attempt < 59 {
+                lastError = e
+                try await Task.sleep(for: Self.startRetry)
+            } catch let e as AgentError where Self.lacksMethod(e) || (Self.shellNotReady(e) && !e.message.contains("the shell asks")) {
+                // A question the shell's startup still waits on would take the typed command.
+                lastError = e
+                break
+            }
+        }
+        if !fallbackOnTimeout, let lastError, !Self.lacksMethod(lastError) {
+            throw lastError
+        }
+        try await rpc("pane.send_text", ["pane_id": .string(paneID), "text": .string(agent.rawValue)])
+        try await rpc("pane.send_keys", ["pane_id": .string(paneID), "keys": ["enter"]])
+        if !fallbackOnTimeout, let lastError {
+            // Without agent.start we cannot tell when the agent finishes
+            // launching; open the tab with the draft intact instead of pasting into sh.
+            throw lastError
+        }
+        return nil
+    }
+
     private func start(_ agent: AgentKind, in paneID: String) {
         Task {
-            let name = "\(agent.rawValue)-\(UUID().uuidString.prefix(8).lowercased())"
-            for attempt in 0..<60 {
-                do {
-                    try await rpc("agent.start", ["name": .string(name), "kind": .string(agent.rawValue), "pane_id": .string(paneID)])
-                    return
-                } catch let e as AgentError where Self.shellNotReady(e) && attempt < 59 {
-                    try? await Task.sleep(for: .milliseconds(500))
-                } catch let e as AgentError where Self.lacksMethod(e) || (Self.shellNotReady(e) && !e.message.contains("the shell asks")) {
-                    // A question the shell's startup still waits on would take the typed command.
-                    break
-                } catch {
-                    startFailures[paneID] = (error as? AgentError)?.message ?? error.localizedDescription
-                    return
-                }
+            do {
+                _ = try await startAndWait(agent, in: paneID, fallbackOnTimeout: true)
+            } catch {
+                startFailures[paneID] = (error as? AgentError)?.message ?? error.localizedDescription
             }
-            try? await rpc("pane.send_text", ["pane_id": .string(paneID), "text": .string(agent.rawValue)])
-            try? await rpc("pane.send_keys", ["pane_id": .string(paneID), "keys": ["enter"]])
+        }
+    }
+
+    private func promptStarted(paneID: String, target: String, text: String) async throws {
+        let deadline = ContinuousClock.now + Self.promptSettle
+        while true {
+            do {
+                _ = try await call("agent.prompt", ["target": .string(target), "text": .string(text)], keyed: true)
+                return
+            } catch let e as AgentError {
+                let warming = e.code == "agent_not_ready" || ((e.code == "unavailable" || e.code == nil) && e.message.contains("still starting"))
+                if warming, ContinuousClock.now < deadline {
+                    try await Task.sleep(for: Self.promptRetry)
+                    continue
+                }
+                if warming || Self.notReady(e) {
+                    _ = try await call("pane.send_text", ["pane_id": .string(paneID), "text": .string("\u{1b}[200~\(text)\u{1b}[201~")], keyed: true)
+                    do {
+                        try await Task.sleep(for: .milliseconds(150))
+                        _ = try await call("pane.send_keys", ["pane_id": .string(paneID), "keys": ["enter"]], keyed: true)
+                        return
+                    } catch let e as CancellationError {
+                        throw e
+                    } catch let e as DeliveryUnknown {
+                        throw e
+                    } catch {
+                        throw DeliveryUnknown(reason: error.localizedDescription)
+                    }
+                }
+                throw e
+            }
         }
     }
 

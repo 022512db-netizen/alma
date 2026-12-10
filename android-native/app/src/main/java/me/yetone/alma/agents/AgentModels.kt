@@ -921,6 +921,27 @@ enum class AgentKind(val raw: String) {
             Grok -> "Grok Build"
         }
 
+    /** Whether Alma shows this agent as a chat with a composer rather than a terminal only. */
+    val hasChat: Boolean
+        get() = when (this) {
+            Claude, Codex, Pi, Omp, Agy, OpenCode, Grok -> true
+            Amp, Devin -> false
+        }
+
+    /** The agent's short name in a sentence ("Starting Claude…", "Message Claude"). */
+    val shortName: String
+        get() = when (this) {
+            Claude -> "Claude"
+            Codex -> "Codex"
+            Pi -> "pi"
+            Omp -> "omp"
+            Amp -> "Amp"
+            OpenCode -> "OpenCode"
+            Devin -> "Devin"
+            Agy -> "Antigravity"
+            Grok -> "Grok"
+        }
+
     /** The agent's monochrome mark (an SF-style symbol name AgentGlyph draws). */
     val image: String
         get() = when (this) {

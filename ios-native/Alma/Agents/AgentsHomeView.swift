@@ -1705,14 +1705,30 @@ struct AgentsHomeView: View {
         }
     }
 
-    /// A new tab in a worktree of its own: its page opens at once, and the
-    /// chat takes its place once the computer has made the worktree.
+    /// A new tab in a worktree of its own: chat-capable agents open a ready
+    /// chat page immediately and defer creating the worktree until the first
+    /// message is sent; bare terminals start creating right away.
     static func openCreating(_ agent: AgentKind?, in ws: HerdrWorkspace, cwd: String?, agents: AgentFleet, app: AppModel, failedAway: @escaping (String) -> Void) {
+        let base = agents.snapshot.workspace(ws.id)?.worktree.base ?? ws.worktree.base
         app.requestedThreadId = WorktreeCreations.shared.begin(
-            title: ws.label, base: ws.worktree.base,
-            make: { try await agents.newAgentTab(in: ws, cwd: cwd, agent: agent, worktree: $0, onStep: $1) },
-            open: { app.requestedThreadId = AgentRoute.pane($0) },
-            failedAway: failedAway)
+            title: ws.label,
+            agentName: agent?.shortName,
+            base: base,
+            lazy: agent?.hasChat == true,
+            make: { worktree, prompt, onStep in
+                if let prompt {
+                    return try await agents.newAgentTabAndPrompt(in: ws, cwd: cwd, agent: agent, worktree: worktree, prompt: prompt, onStep: onStep)
+                }
+                guard let pane = try await agents.newAgentTab(in: ws, cwd: cwd, agent: agent, worktree: worktree, onStep: onStep) else { return nil }
+                return (pane, nil)
+            },
+            open: { pane, followUp in
+                if let followUp, !followUp.isEmpty { agents.saveDraft(followUp, forScopedPane: pane) }
+                app.requestedThreadId = AgentRoute.pane(pane)
+            },
+            failedAway: failedAway,
+            uploadData: { data, mime, name in try await agents.upload(data, mimeType: mime, name: name, forWorkspace: ws.id) },
+            uploadFile: { url, mime, name in try await agents.upload(file: url, mimeType: mime, name: name, forWorkspace: ws.id) })
     }
 
     #if DEBUG

@@ -377,14 +377,30 @@ fun AgentsHomeView(workspaceID: String? = null) {
         if (starting != null) return
         val cwd = snapshot.tabs(ws).firstOrNull()?.let { snapshot.panes(it).firstOrNull()?.cwd }
         Haptics.impact(Haptics.Impact.Light)
-        // A worktree takes the computer a while: the tab's page opens now
-        // and says so, and the tab takes its place (AgentPendingTab.kt).
+        // Chat-capable agents open a ready chat page immediately and defer
+        // making the worktree until the first message is sent; bare terminals
+        // create the worktree immediately (AgentPendingTab.kt).
         if (snapshot.workspace(ws.id)?.worktreeOn ?: ws.worktreeOn) {
-            val t = PendingTabs.begin(ws.label, (snapshot.workspace(ws.id) ?: ws).worktree.base, nav) { worktree, onStep ->
-                model.newAgentTab(ws, cwd, agent, worktree, onStep)
+            val base = (snapshot.workspace(ws.id) ?: ws).worktree.base
+            val lazy = agent?.hasChat == true
+            val t = PendingTabs.begin(
+                title = ws.label,
+                base = base,
+                nav = nav,
+                agentName = agent?.shortName,
+                lazy = lazy,
+                onFollowUpDraft = { paneID, followUp -> model.saveDraft(followUp, paneID) },
+                uploadData = { data, mime, name -> model.upload(data, mime, name, ws.id) },
+                uploadFile = { file, mime, name -> model.upload(file, mime, name, ws.id) },
+            ) { worktree, prompt, onStep ->
+                if (prompt != null) {
+                    model.newAgentTabAndPrompt(ws, cwd, agent, worktree, prompt, onStep)
+                } else {
+                    model.newAgentTab(ws, cwd, agent, worktree, onStep)?.let { CreatedTab(it) }
+                }
             }
             nav?.push(t.route)
-            t.run(app.scope)
+            if (!lazy) t.run(app.scope)
             return
         }
         starting = ws.id

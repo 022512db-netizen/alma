@@ -369,6 +369,32 @@ struct AgentFleet {
         return try await m.model.newAgentTab(in: ws.local, cwd: cwd, agent: agent, worktree: worktree, onStep: onStep).map { HerdrScope.scoped($0, m.scope) }
     }
 
+    /// Starts an agent in a new tab of the workspace (optionally in a worktree),
+    /// waits for it to launch, and delivers its first prompt.
+    func newAgentTabAndPrompt(in ws: HerdrWorkspace, cwd: String?, agent: AgentKind?, worktree: Bool, prompt: String, onStep: (@MainActor (WorktreeStep) -> Void)? = nil) async throws -> (paneID: String, promptError: String?)? {
+        guard let m = member(for: ws.id) else { return nil }
+        guard let out = try await m.model.newAgentTabAndPrompt(in: ws.local, cwd: cwd, agent: agent, worktree: worktree, prompt: prompt, macScope: m.scope ?? MacScope.current, onStep: onStep) else { return nil }
+        return (HerdrScope.scoped(out.paneID, m.scope), out.promptError)
+    }
+
+    /// Saves draft text for a scoped pane (used to carry follow-up text typed while its worktree was being created).
+    func saveDraft(_ text: String, forScopedPane scopedID: String) {
+        let (scope, local) = HerdrScope.split(scopedID)
+        AgentComposerDrafts.saveText(local, text, mac: scope ?? MacScope.current)
+    }
+
+    /// Uploads raw attachment bytes to the computer owning `workspaceID`.
+    func upload(_ data: Data, mimeType: String, name: String? = nil, forWorkspace workspaceID: String) async throws -> String {
+        guard let m = member(for: workspaceID) else { throw AgentError(message: String(localized: "That computer isn't connected.")) }
+        return try await m.model.upload(data, mimeType: mimeType, name: name)
+    }
+
+    /// Uploads a large local file (e.g. transcoded video) to the computer owning `workspaceID`.
+    func upload(file url: URL, mimeType: String, name: String, forWorkspace workspaceID: String) async throws -> String {
+        guard let m = member(for: workspaceID) else { throw AgentError(message: String(localized: "That computer isn't connected.")) }
+        return try await m.model.upload(file: url, mimeType: mimeType, name: name)
+    }
+
     /// The workspace's more folders, set on its computer.
     @discardableResult
     func setWorkspaceDirs(_ ws: HerdrWorkspace, _ dirs: [String]) async throws -> [String] {

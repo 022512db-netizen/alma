@@ -60,7 +60,7 @@ fun DevHerdrSurface(app: AppModel) {
         val open = DevFlags.env("ALMA_DEV_HERDR_OPEN")
         val pending = DevFlags.env("ALMA_DEV_HERDR_PENDING")?.toIntOrNull()?.let { n ->
             remember {
-                val t = PendingTabs.begin("alma", "origin/main", null) { _, onStep ->
+                val t = PendingTabs.begin("alma", "origin/main", null) { _, _, onStep ->
                     listOf(
                         "repo" to "alma", "fetch" to "origin", "base" to "origin/main",
                         "dir" to "~/alma/worktrees/alma/brave-otter", "branch" to "brave-otter", "open" to "brave-otter",
