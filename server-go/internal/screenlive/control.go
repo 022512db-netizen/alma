@@ -508,8 +508,11 @@ func (s *Session) checkLockLocked(wake bool) {
 // lockFlippedLocked: the picture starts over for the lock screen, or for
 // what it hid.
 func (s *Session) lockFlippedLocked() {
-	if s.onLockChanged != nil {
-		s.onLockChanged()
+	// The bridge's display capture goes dark behind the lock screen and
+	// comes back after it: start again so the video uses whichever source
+	// sees the screen now.
+	if s.rtc != nil && s.locked == s.rtcNative {
+		s.stopRtcLocked("closed", nil)
 	}
 	s.sendStatusLocked(nil)
 	s.pump.cancel()

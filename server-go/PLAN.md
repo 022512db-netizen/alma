@@ -24988,5 +24988,14 @@ Node's until later.
   per key (unasked answers stay Node's), OnVirtualDisplays gone/back,
   WhenAvailable; the host going answers the waiters and says gone.
 
-Next: G201d2b — RTC in the screenlive Session over those (startRtc/stopRtc,
-the rtc messages), with fitFirst, bringWindow, chrome and privacy wired in.
+- G201d2b: the video in the screenlive Session (rtc.go): rtc_start/answer/
+  ice/quality/stop, startRtc's generations (stale starts drop out), the
+  bridge's 3s wait and "unavailable", TURN for relay-only, the display or
+  window source (none behind the lock screen) or the pump's pictures, offer
+  with motion, source moves (the lost display), connected/disconnected/
+  failed with the JPEG fallback, stats and the pulse's frames, the 8s stats
+  watchdog (retry), refits on resize/quality/display mode, the cursor
+  update, the lock flip, and the data channel's input.
+
+Next: G201d2c — the phone's display (fitFirst, setPhoneDisplay, moveVideo,
+bringWindow), window fits, mac_chrome and privacy_screen in the Session.

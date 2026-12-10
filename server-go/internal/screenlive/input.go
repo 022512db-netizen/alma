@@ -402,23 +402,8 @@ func (s *Session) handleInputLocked(msg *jsonx.Object) {
 		}
 	case "lock":
 		s.lockLocked()
-	case "rtc_quality":
-		if msg.Has("view") {
-			if v := ParseVideoView(msg.Val("view")); v != nil {
-				s.videoView = v
-			}
-		}
-		if msg.Has("quality") {
-			s.videoQuality = ParseVideoQuality(msg.Val("quality"))
-		}
-		s.lastSentData = ""
-		if !s.rtcConnected {
-			s.scheduleLocked(0)
-		}
 	default:
-		if s.onMessage != nil {
-			s.onMessage(msg, displayID, win)
-		}
+		s.rtcMessageLocked(msg)
 	}
 }
 

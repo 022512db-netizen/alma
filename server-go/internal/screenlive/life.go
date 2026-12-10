@@ -15,6 +15,7 @@ func (s *Session) summaryLocked() string {
 	f := s.flow.Snapshot()
 	line := fmt.Sprintf("[screen-live] %s: jpeg %d sent/%d drawn/%d skipped, %dpx, delivery %dms, worst gap %dms",
 		s.mode(), f.Sent, f.Acked, f.Skipped, f.MaxWidth, f.DeliveryMs, f.WorstGapMs)
+	line += s.videoSummary()
 	if s.captureFailures > 0 {
 		line += fmt.Sprintf("; %d capture failures", s.captureFailures)
 	}
@@ -32,7 +33,17 @@ func (s *Session) pulseTick() {
 	}
 	s.noteDisplayModeLocked()
 	now := s.now()
-	s.sendLocked(obj("type", "pulse", "mode", s.mode(), "seq", s.seq))
+	p := obj("type", "pulse", "mode", s.mode(), "seq", s.seq)
+	if s.rtcConnected && s.rtcNative && s.lastLive != nil {
+		if f, ok := s.lastLive.Val("frames").(float64); ok {
+			p.Set("frames", f)
+		}
+		if a, ok := s.lastLive.Val("captureAgeMs").(float64); ok {
+			p.Set("captureAgeMs", a)
+		}
+	}
+	s.sendLocked(p)
+	s.rtcWatchdogLocked(now)
 	if now.Sub(s.summaryAt) >= summaryLogEvery {
 		s.summaryAt = now
 		s.d.Logf("%s", s.summaryLocked())
@@ -67,6 +78,7 @@ func (s *Session) noteDisplayModeLocked() {
 	}
 	s.display = next
 	s.sendStatusLocked(nil)
+	s.refitVideoLocked(true)
 }
 
 // Diag is the session's entry in GET /api/screen-live/diag.
@@ -97,7 +109,19 @@ func (s *Session) Diag() *jsonx.Object {
 		jpeg.Set(k, snap.Val(k))
 	}
 	o.Set("jpeg", jpeg)
-	o.Set("video", obj("rebuilds", 0))
+	if s.rtc != nil {
+		age := int64(-1)
+		if !s.lastLiveAt.IsZero() {
+			age = s.now().Sub(s.lastLiveAt).Milliseconds()
+		}
+		var stats any
+		if s.lastLive != nil {
+			stats = s.lastLive
+		}
+		o.Set("video", obj("connected", s.rtcConnected, "native", s.rtcNative, "statsAgeMs", age, "stats", stats, "rebuilds", s.rtcRebuilds))
+	} else {
+		o.Set("video", obj("rebuilds", s.rtcRebuilds))
+	}
 	if s.viewer != nil {
 		o.Set("viewer", s.viewer)
 	}
@@ -181,9 +205,6 @@ func (s *Session) endLocked(gone bool) {
 		s.hub.watchCursorShape(s.id, nil)
 	}
 	s.d.Logf("%s", s.summaryLocked())
-	if s.onEnd != nil {
-		s.onEnd()
-	}
 	h := s.hub
 	h.mu.Lock()
 	delete(h.sessions, s.id)
@@ -207,6 +228,7 @@ func (s *Session) endLocked(gone bool) {
 		}
 		h.scheduleRelock(delay, s.opts.RelockWhenPhoneLeaves)
 	}
+	s.stopRtcLocked("closed", nil)
 	path := s.tmpPath
 	go func() { _ = s.d.RemoveFile(path) }()
 }

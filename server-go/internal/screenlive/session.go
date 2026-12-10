@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yetone/alma/server-go/internal/iabhost"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
 
@@ -104,6 +105,8 @@ type Options struct {
 	Ack, Bin  bool
 	// RelockWhenPhoneLeaves reads Settings → Remote Access; nil: locked again.
 	RelockWhenPhoneLeaves func() (bool, error)
+	// IceServers are the TURN servers for the video (nil or none: STUN only).
+	IceServers func(ctx context.Context) ([]any, error)
 }
 
 // Deps are what a session reaches outside itself; tests fake every one.
@@ -131,6 +134,14 @@ type Deps struct {
 	// NoWindowsDedup is ALMA_NO_SCREEN_WINDOWS_DEDUP.
 	NoWindowsDedup bool
 	Logf           func(format string, args ...any)
+	// RTC is the native app's video bridge; zero: no video.
+	RTC RTCBridge
+	// DisplaySource and WindowSource are desktopCapturer's: the bridge's
+	// capture id for a display or a window ("": none, or no permission).
+	DisplaySource func(ctx context.Context, displayID int64) string
+	WindowSource  func(ctx context.Context, windowID int64) string
+	// PhoneDisplays is the display at the phone's shape (nil: none).
+	PhoneDisplays *PhoneDisplays
 }
 
 func (d *Deps) fill() {
@@ -336,11 +347,23 @@ type Session struct {
 	lastSentW       float64
 	lastSentH       float64
 
-	// Video (G201d fills these in).
-	rtcConnected bool
-	rtcNative    bool
-	videoView    *VideoView
-	videoQuality *VideoQuality
+	// Video.
+	rtc             RTCVideo
+	rtcArgs         *rtcStartArgs
+	rtcCaptures     bool
+	rtcConnected    bool
+	rtcNative       bool
+	rtcGeneration   int
+	rtcCursorSent   *bool
+	rtcConnectedAt  time.Time
+	rtcRebuilds     int
+	lastLive        *jsonx.Object
+	lastLiveAt      time.Time
+	videoView       *VideoView
+	videoQuality    *VideoQuality
+	videoBackground bool
+	// fitReady closes once ?fit='s display is made (or FitFirstWait went by).
+	fitReady chan struct{}
 
 	// The pointer.
 	phonePointer     bool
@@ -392,10 +415,6 @@ type Session struct {
 	// The scrollbar under the phone's pointer.
 	scroll scrollWatch
 
-	// Hooks the video slice (G201d) fills in.
-	onLockChanged func()
-	onMessage     func(msg *jsonx.Object, displayID, windowID *int64)
-	onEnd         func()
 	// lockedAtComputer: the capture's own "locked" (the Mac locked at its
 	// desk while shown); its message is the status's error.
 	lockedAtComputer string
@@ -711,9 +730,18 @@ func (s *Session) noteWindowLocked(raw any) {
 	}
 	w := s.window
 	changed := w == nil || w.Width != next.Width || w.Height != next.Height || w.Title != next.Title || w.DisplayID != next.DisplayID
+	resized := s.rtc != nil
+	if w != nil {
+		resized = w.Width != next.Width || w.Height != next.Height || w.DisplayID != next.DisplayID
+	}
 	s.window = next
 	if changed {
 		s.sendStatusLocked(nil)
+	}
+	// The video was sized for the window as it was: refit it, or the
+	// window is drawn into the old size, top-left, black beside it.
+	if resized {
+		s.refitVideoLocked(true)
 	}
 }
 
@@ -725,6 +753,8 @@ func (s *Session) windowGoneLocked() {
 	s.d.Logf("[screen-live] window closed, showing the display")
 	s.windowID = nil
 	s.window = nil
+	// Always a new rtcGeneration, so a startRtc for this window in flight stops too.
+	s.stopRtcLocked("closed", nil)
 	s.sendStatusLocked(func(o *jsonx.Object) { o.Set("windowClosed", true) })
 }
 
@@ -768,6 +798,9 @@ func (s *Session) sendFrameLocked(f *Frame) {
 
 func (s *Session) onFrameLocked(f *Frame) {
 	s.latestFrame = f
+	if s.rtc != nil && !s.rtcNative {
+		s.rtc.SendFrame(f.Data, int(f.Width), int(f.Height))
+	}
 	if s.rtcConnected {
 		s.announceViewportLocked(f)
 		return
@@ -787,6 +820,11 @@ func (s *Session) applyCursorPlanLocked() {
 		v := plan.PhoneDraws
 		s.phoneDrawsSent = &v
 		s.sendLocked(obj("type", "pointer", "phone", v))
+	}
+	if s.rtc != nil && s.rtcCaptures && (s.rtcCursorSent == nil || *s.rtcCursorSent != plan.VideoCursor) {
+		c := plan.VideoCursor
+		s.rtcCursorSent = &c
+		s.rtc.Update(iabhost.RTCLimits{Cursor: &c})
 	}
 }
 
