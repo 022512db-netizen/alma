@@ -61,18 +61,32 @@ const (
 	// Refining a still picture (Airhand's pipeline.rs): a big change (a
 	// window switch, a scroll) gets about one frame's worth of bits, so its
 	// text is soft, and a capture that only delivers changes would leave
-	// it so. Once the picture has held still this long the last frame is
-	// encoded again, up to z4RefineFrames times: the encoder only adds the
-	// residual, and within a few frames the picture is close to the
-	// source. It stops early once a frame comes out smaller than
-	// z4RefineDoneBytes (nothing left to add). A pass the encoder's rate
-	// control skips (it does, for a while after a picture far over a
-	// frame's budget) is not spent: it goes again after z4RTCRedo, up to
-	// z4RefineSkips times a picture.
+	// it so. Once the picture has held still z4RefineAfter, the last frame
+	// is encoded again every z4RefineEvery: the encoder only adds the
+	// residual, and the picture closes in on the source.
+	//
+	// The encoder adds it at its own pace, not per pass. After a picture
+	// far over a frame's budget, VideoToolbox skips passes or puts out
+	// ~120-byte ones until its rate control has paid the picture off (on
+	// time stamps, not on passes), then adds a big step, then waits again:
+	// a 1440p page at 1 Mbit/s (a relay link's estimate floor) gave
+	// nothing for 4 s, and reached 38 dB PSNR from 23 dB in 12 s. Passes
+	// a frame apart that stopped at the first small one (as they did)
+	// stopped there: the phone kept the blurry picture for good (Discord:
+	// Axel Burks). So refinement goes on while passes still add: it ends
+	// once none has come out at z4RefineDoneBytes or more for twice the
+	// time the biggest frame of the picture takes at the current rate
+	// (z4RefineQuietMin..z4RefineQuietMax) and z4RefineIdle passes came
+	// out (a skipped one says the encoder is still paying), and at most
+	// z4RefineFor after the picture. A pass that adds nothing costs ~120
+	// bytes.
 	z4RefineAfter     = 200 * time.Millisecond
-	z4RefineFrames    = 8
+	z4RefineEvery     = 100 * time.Millisecond
+	z4RefineFor       = 30 * time.Second
 	z4RefineDoneBytes = 512
-	z4RefineSkips     = 16
+	z4RefineQuietMin  = 250 * time.Millisecond
+	z4RefineQuietMax  = 10 * time.Second
+	z4RefineIdle      = 2
 )
 
 // Z4RTCHandlers are told what the peer connection does (iab-rtc-bridge.ts
@@ -255,13 +269,19 @@ type Z4RTCSend struct {
 	natSeq    int
 	inputWait bool
 	// fresh: the pending picture is a new capture (not a key frame or a
-	// redo of the same one); refineLeft/refineAt: how many more times the
-	// still picture is encoded again, and from when (mu).
+	// redo of the same one); refineAt: when the still picture is encoded
+	// again next; refineEnd: when that stops at the latest (zero: none);
+	// refineGain: when the picture or the last pass that added came
+	// out; refineBig: the biggest frame of the picture so far, in bytes;
+	// refineIdle: passes that came out since, adding nothing.
 	fresh      bool
-	refineLeft int
 	refineAt   time.Time
+	refineEnd  time.Time
+	refineGain time.Time
+	refineBig  int
+	refineIdle int
+	refineFor  time.Duration // z4RefineFor, unless a test sets it
 	refineWait bool
-	refineSkip int // passes the encoder skipped and that went again
 	// refining: the picture in the encoder is a refinement (mu).
 	refining bool
 	started  time.Time
@@ -800,6 +820,21 @@ func (s *Z4RTCSend) setRate(bps int) {
 }
 
 // gap is the least time between two encodes (mu held).
+// refineOn is whether the still picture is still refined at now (mu
+// held): within its window, and a pass added something lately, lately
+// being twice what the picture's biggest frame takes at the current rate,
+// or too few passes have come out since to tell.
+func (s *Z4RTCSend) refineOn(now time.Time) bool {
+	if s.refineEnd.IsZero() || !now.Before(s.refineEnd) {
+		return false
+	}
+	quiet := z4RefineQuietMax
+	if s.bitrate > 0 {
+		quiet = min(max(time.Duration(float64(2*8*s.refineBig)/float64(s.bitrate)*float64(time.Second)), z4RefineQuietMin), z4RefineQuietMax)
+	}
+	return now.Sub(s.refineGain) < quiet || s.refineIdle < z4RefineIdle
+}
+
 func (s *Z4RTCSend) gap() time.Duration {
 	return time.Second / time.Duration(min(max(s.opts.FPS, 1), z4RTCMaxFPS))
 }
@@ -875,7 +910,8 @@ func (s *Z4RTCSend) loop() {
 		refine := false
 		if !s.dirty {
 			// Nothing new: refine the still picture when it is due.
-			if s.refineLeft <= 0 {
+			if !s.refineOn(time.Now()) {
+				s.refineEnd = time.Time{}
 				s.mu.Unlock()
 				continue
 			}
@@ -906,16 +942,20 @@ func (s *Z4RTCSend) loop() {
 		if nat != nil {
 			nat.Retain() // a newer frame may replace it while it is encoded
 		}
+		now := time.Now()
 		if refine {
-			s.refineLeft--
-			s.refineAt = time.Now().Add(s.gap())
+			s.refineAt = now.Add(max(s.gap(), z4RefineEvery))
 		} else if s.fresh || key {
 			// A new picture (or a key frame) starts the refinement over.
-			s.refineLeft, s.refineSkip = z4RefineFrames, 0
-			s.refineAt = time.Now().Add(z4RefineAfter)
+			window := s.refineFor
+			if window <= 0 {
+				window = z4RefineFor
+			}
+			s.refineAt, s.refineEnd = now.Add(z4RefineAfter), now.Add(window)
+			s.refineGain, s.refineBig, s.refineIdle = now, 0, 0
 		}
 		s.refining = refine
-		if s.refineLeft > 0 {
+		if !s.refineEnd.IsZero() {
 			s.wakeAfter(&s.refineWait, time.Until(s.refineAt))
 		}
 		s.dirty, s.key, s.fresh = false, false, false
@@ -1429,19 +1469,10 @@ func (s *Z4RTCSend) out(au []byte, key bool) {
 	if au == nil {
 		// The encoder's rate control skipped the picture: a page that then
 		// holds still would never show it, so it goes again shortly. A
-		// refinement pass needn't: the picture is up, and the pass itself
-		// goes again (a redo on top of it only resent the picture). After
-		// a big picture the encoder skips for most of a second, and the
-		// passes, a frame apart, were all spent in it: the picture never
-		// sharpened.
+		// refinement pass needn't: the picture is up, and the next pass
+		// comes anyway (a redo on top of it only resent the picture).
 		s.mu.Lock()
 		refining := s.refining
-		if refining && s.refineSkip < z4RefineSkips && !s.closed {
-			s.refineSkip++
-			s.refineLeft++
-			s.refineAt = time.Now().Add(z4RTCRedo)
-			s.wakeAfter(&s.refineWait, z4RTCRedo)
-		}
 		s.mu.Unlock()
 		if refining {
 			return
@@ -1465,8 +1496,12 @@ func (s *Z4RTCSend) out(au []byte, key bool) {
 	}
 	_ = s.track.writeAU(au, time.Now())
 	s.mu.Lock()
-	if s.refining && !key && len(au) < z4RefineDoneBytes {
-		s.refineLeft = 0 // nothing left to add
+	if !s.refining || key || len(au) >= z4RefineDoneBytes {
+		s.refineGain = time.Now() // the picture, or a pass that added
+		s.refineBig = max(s.refineBig, len(au))
+		s.refineIdle = 0
+	} else {
+		s.refineIdle++
 	}
 	s.frames++
 	s.bytes += len(au)

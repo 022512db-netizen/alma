@@ -170,19 +170,19 @@ func TestZ4RTCSendLoop(t *testing.T) {
 	}
 	wait("probe", probed)
 	// A picture that holds still is encoded again (Airhand's refine) —
-	// at most z4RefineFrames more times, and a flat one stops as soon as
-	// a pass adds next to nothing.
+	// while passes add, within its window (shortened here), and a flat
+	// one stops soon after its first pass adds next to nothing.
 	// Settled: no picture or pass left to encode, and none came out for
 	// a while (the encoder's rate control may skip passes for most of a
 	// second after a big picture, and those go again).
 	frames := func() (int, bool) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		return s.frames, !s.dirty && s.refineLeft <= 0
+		return s.frames, !s.dirty && !s.refineOn(time.Now())
 	}
 	settle := func() int {
 		n, _ := frames()
-		for end := time.Now().Add(5 * time.Second); time.Now().Before(end); {
+		for end := time.Now().Add(12 * time.Second); time.Now().Before(end); {
 			time.Sleep(400 * time.Millisecond)
 			m, idle := frames()
 			if m == n && idle {
@@ -192,6 +192,9 @@ func TestZ4RTCSendLoop(t *testing.T) {
 		}
 		return n
 	}
+	s.mu.Lock()
+	s.refineFor = 8 * time.Second // the encoder may add nothing for seconds
+	s.mu.Unlock()
 	before := settle()
 	detail := flat(1280, 720, blue)
 	for i := range detail.Pix {
@@ -205,7 +208,7 @@ func TestZ4RTCSendLoop(t *testing.T) {
 	refreshes := func() int { s.mu.Lock(); defer s.mu.Unlock(); return s.refreshes }
 	k := refreshes()
 	s.Frame(detail)
-	if got, most := settle()-before, (1+refreshes()-k)*(1+z4RefineFrames); got < 2 || got > most {
+	if got, most := settle()-before, (1+refreshes()-k)*(2+int(8*time.Second/z4RefineEvery)); got < 2 || got > most {
 		t.Errorf("a still detailed picture went %d times, want 2..%d", got, most)
 	}
 	before, k = settle(), refreshes()
@@ -217,22 +220,49 @@ func TestZ4RTCSendLoop(t *testing.T) {
 }
 
 // After a picture far over a frame's budget the encoder's rate control
-// skips pictures for most of a second; refinement passes it skips go again
-// rather than being spent, so the picture still sharpens (a bounded number
-// of times).
-func TestZ4RTCRefineSkipGoesAgain(t *testing.T) {
-	s := &Z4RTCSend{wake: make(chan struct{}, 1), refining: true, refineLeft: 3}
-	passes := 0
-	for s.refineLeft > 0 && passes < 100 {
-		s.refineLeft-- // the loop spends a pass, and the encoder skips it
-		passes++
-		s.out(nil, false)
-		if passes == 1 && time.Until(s.refineAt) <= 0 {
-			t.Fatal("the pass that goes again is not timed")
-		}
+// skips passes or puts out tiny ones for seconds before it adds detail
+// (VideoToolbox at 1 Mbit/s: 4 s for a 1440p page), so refinement goes on
+// while the biggest frame's debt may still be paid, and ends once passes
+// have added nothing for twice that (Discord: Axel Burks).
+func TestZ4RTCRefineOn(t *testing.T) {
+	now := time.Now()
+	s := &Z4RTCSend{wake: make(chan struct{}, 1), bitrate: 1_000_000}
+	if s.refineOn(now) {
+		t.Fatal("refining with no picture")
 	}
-	if passes != z4RefineSkips+3 || s.refineSkip != z4RefineSkips {
-		t.Fatalf("%d passes, %d went again; want %d, %d", passes, s.refineSkip, z4RefineSkips+3, z4RefineSkips)
+	// A 1440p page's key frame at 1 Mbit/s: ~5 Mbit, so ~10 s of quiet.
+	s.refineEnd, s.refineGain, s.refineBig, s.refineIdle = now.Add(z4RefineFor), now, 629_014, z4RefineIdle
+	if !s.refineOn(now.Add(9 * time.Second)) {
+		t.Fatal("stopped while the key frame's debt may still be paid")
+	}
+	if s.refineOn(now.Add(11 * time.Second)) {
+		t.Fatal("went on past the quiet time")
+	}
+	// A skipped pass doesn't send the picture again; skipped passes alone
+	// (the encoder still paying) don't end refinement.
+	s.refining = true
+	s.out(nil, false)
+	if s.dirty || !s.refineOn(now.Add(time.Second)) {
+		t.Fatal("a skipped pass changed refinement")
+	}
+	s.refineIdle = 0
+	if !s.refineOn(now.Add(11 * time.Second)) {
+		t.Fatal("ended with no pass out to tell")
+	}
+	s.refineIdle = z4RefineIdle
+	// The window ends it whatever passes add.
+	if s.refineOn(now.Add(z4RefineFor)) {
+		t.Fatal("went on past the window")
+	}
+	// A flat picture (a small frame) stops soon.
+	s.refineBig = 2_000
+	if s.refineOn(now.Add(z4RefineQuietMin)) {
+		t.Fatal("a flat picture refined on")
+	}
+	// The same frame at a fast rate pays off sooner.
+	s.refineBig, s.bitrate = 629_014, 8_000_000
+	if s.refineOn(now.Add(1500 * time.Millisecond)) {
+		t.Fatal("quiet time not scaled by the rate")
 	}
 }
 
