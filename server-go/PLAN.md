@@ -25058,5 +25058,14 @@ Node's until later.
   the app's coded errors as the session's, re-lock = state then lock; one
   window as video stays a Mac's.
 
-Next: Linux's own grabs (screen-linux.ts: X11/Wayland shots and input,
-typeToUnlock, workspaces), then Linux on Go.
+- G202a: internal/linuxscreen, screen-linux.ts' pure half: the Hyprland,
+  Sway and niri outputs, workspaces and focused window, matchOutputs,
+  wlrootsCompositor, the display waker (DPMS, idle nudge, asleep error),
+  hyprctl's classic/Lua dispatch forms remembered, grim argv (sharp at
+  fractional scales), xdotool/wtype keys and xdotool input, jpegSize,
+  x11Displays, LockedHint, cachedCheck, isBlackFrame and withLockCheck.
+
+Next: G202b, the tools run for real (compositorOutputs, wakeOutputs,
+workspaces, grim shots, wtype) behind fake-able runners; then the X11
+grab, the Wayland virtual pointer, the portal, session adoption,
+openLinuxScreen, typeToUnlock, and Linux on Go.
