@@ -39,13 +39,21 @@ export function parseAgyUsage(out: string): AgyUsageWindow[] {
     return rows;
 }
 
-/** Runs `agy usage`; rejects when agy is missing or prints no quota. */
+/**
+ * Runs `agy usage`; rejects when agy is missing or prints no quota.
+ *
+ * AGY_CLI_DISABLE_AUTO_UPDATE: when its last update check is over 15
+ * minutes old, agy spawns a background updater that opens a console
+ * window of its own on Windows (windowsHide can't reach it), so opening an
+ * Antigravity provider in Settings flashed a window (X: @Xezn_w). Chat
+ * sessions (`agy acp`) still update.
+ */
 export function readAgyUsage(timeoutMs = 20_000): Promise<AgyUsageWindow[]> {
     const { key, value } = augmentedAcpPath();
     const bin = resolveAgyCliPath(value);
     if (!bin) return Promise.reject(new Error('agy is not installed'));
     return new Promise((resolve, reject) => {
-        execFile(bin, ['usage'], { timeout: timeoutMs, windowsHide: true, env: { ...process.env, [key]: value } }, (err, stdout, stderr) => {
+        execFile(bin, ['usage'], { timeout: timeoutMs, windowsHide: true, env: { ...process.env, [key]: value, AGY_CLI_DISABLE_AUTO_UPDATE: 'true' } }, (err, stdout, stderr) => {
             const rows = parseAgyUsage(String(stdout ?? ''));
             if (rows.length) return resolve(rows);
             const why = String(stderr ?? '').trim().split('\n').pop() || (err instanceof Error ? err.message : 'no quota in agy usage');

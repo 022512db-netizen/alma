@@ -96,7 +96,8 @@ func TestG186AgyUsageRoute(t *testing.T) {
 	if got := get(200); got != `{"windows":`+usageJSON+`}` {
 		t.Fatal(got)
 	}
-	if gotBin != agy || !reflect.DeepEqual(gotArgs, []string{"usage"}) || gotEnv[0] != "KEEP=1" || !strings.HasPrefix(gotEnv[len(gotEnv)-1], "PATH=") {
+	if gotBin != agy || !reflect.DeepEqual(gotArgs, []string{"usage"}) || gotEnv[0] != "KEEP=1" || !strings.HasPrefix(gotEnv[len(gotEnv)-2], "PATH=") ||
+		gotEnv[len(gotEnv)-1] != "AGY_CLI_DISABLE_AUTO_UPDATE=true" {
 		t.Fatalf("ran %s %v %v", gotBin, gotArgs, gotEnv)
 	}
 

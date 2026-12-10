@@ -157,6 +157,13 @@ func runCommand(ctx context.Context, bin string, args, env []string) (string, st
 	return stdout.String(), stderr.String(), err
 }
 
+// agyNoUpdateEnv keeps `agy usage` from starting agy's background
+// updater. When its last check is over 15 minutes old, agy spawns the
+// updater, which opens a console window of its own on Windows (no flag
+// of ours hides it), so opening an Antigravity provider in Settings
+// flashed a window (X: @Xezn_w). Chat sessions (`agy acp`) still update.
+const agyNoUpdateEnv = "AGY_CLI_DISABLE_AUTO_UPDATE"
+
 type deferErr struct{}
 
 func (deferErr) Error() string { return "left to Node" }
@@ -187,7 +194,8 @@ func (s *Service) ReadAgyUsage(ctx context.Context) ([]Window, error) {
 	if run == nil {
 		run = runCommand
 	}
-	stdout, stderr, err := run(ctx, bin, []string{"usage"}, withEnv(environ, key, value, s.Host.GOOS == "windows"))
+	win := s.Host.GOOS == "windows"
+	stdout, stderr, err := run(ctx, bin, []string{"usage"}, withEnv(withEnv(environ, key, value, win), agyNoUpdateEnv, "true", win))
 	rows, ok := ParseAgyUsage(stdout)
 	if !ok {
 		return nil, deferErr{}
