@@ -230,6 +230,33 @@ func skillDirs(dir string) ([]namedFile, bool) {
 	return out, true
 }
 
+// ancestorsToRepoTop is ancestorsToRepoTop in commands.ts: start and its
+// parents, up to the first holding .git (all of them when none does).
+func ancestorsToRepoTop(start string) []string {
+	var chain []string
+	dir, err := filepath.Abs(start)
+	if err != nil {
+		dir = filepath.Clean(start)
+	}
+	for {
+		chain = append(chain, dir)
+		if len(chain) >= 64 {
+			return chain
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			break
+		}
+		dir = parent
+	}
+	for i, d := range chain {
+		if _, err := os.Stat(filepath.Join(d, ".git")); err == nil {
+			return chain[:i+1]
+		}
+	}
+	return chain
+}
+
 var skillOwnName = regexp.MustCompile(`^[A-Za-z0-9_:.-]+$`)
 
 // claudePlugin is a Claude Code plugin's folder and the name its commands
@@ -423,6 +450,20 @@ func listAgentCommands(agent string, roots commandRoots) ([]agentCommand, bool) 
 		cmds, g := markdownCommands(filepath.Join(roots.home, ".pi", "agent", "prompts"), false, "", 0)
 		add(cmds, g, "prompt", nil)
 		sk, g := skillDirs(filepath.Join(roots.home, ".pi", "agent", "skills"))
+		add(sk, g, "skill", skill)
+		// The shared .agents ones pi reads too: the project's and its
+		// parents' up to the repository's top, then the user's (Discord:
+		// earthchen).
+		userAgents := filepath.Join(roots.home, ".agents", "skills")
+		if project != "" {
+			for _, dir := range ancestorsToRepoTop(project) {
+				if shared := filepath.Join(dir, ".agents", "skills"); shared != userAgents {
+					sk, g := skillDirs(shared)
+					add(sk, g, "skill", skill)
+				}
+			}
+		}
+		sk, g = skillDirs(userAgents)
 		add(sk, g, "skill", skill)
 	case "omp":
 		// oh-my-pi's own .omp folders, then .agents/.agent, then Claude
