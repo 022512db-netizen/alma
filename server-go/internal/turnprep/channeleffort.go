@@ -17,6 +17,13 @@ var channelEffortSections = map[string]string{
 // channelEfforts is channel-effort.ts EFFORTS.
 var channelEfforts = map[string]bool{"off": true, "low": true, "medium": true, "high": true, "xhigh": true, "max": true, "ultra": true}
 
+// ChannelEffortSource: source has a channel effort section (Feishu, Lark
+// and Raft too, which have no channel prompt section: ChannelSource).
+func ChannelEffortSource(source string) bool {
+	_, ok := channelEffortSections[source]
+	return ok
+}
+
 // ChannelEffort is channelReasoningEffort(source, settings) over the stored
 // settings: the channel's Settings → Channels → Reasoning effort, nil when
 // source is no channel's or the setting is unset or not an effort (G220).

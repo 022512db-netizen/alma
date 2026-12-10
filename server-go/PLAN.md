@@ -25533,3 +25533,16 @@ stays Node's. Kill: `ALMA_NODE_IDLE_LEAD=1`.
   almaScratchDir()) Bash, BashOutput and KillShell. A root with no
   workspaceHostId keeps Node's block (Node looks its host up by path).
 - Kill switch: `ALMA_NODE_IDLE_REMOTE=1`.
+
+## G224 — a Feishu or Lark message, Node-less
+
+- `channelIdleSources` takes `feishu` and `lark` (Go's feishubridge turns):
+  Node's turn for them differs from Telegram's only in having no channel
+  prompt section (turn-channel.ts CHANNEL_SOURCES leaves them out; Go's
+  `turnprep.ChannelSource` too). Raft stays out: its bridge is Node's.
+- The channel's effort: Node's WS handler fills it for every source in
+  CHANNEL_SECTION_BY_SOURCE; `idleChannelEffort` now gates on that map
+  (`turnprep.ChannelEffortSource`), not on CHANNEL_SOURCES, so a Feishu or
+  Lark chat runs on Settings → Channels → its Reasoning effort.
+- Kill switch `ALMA_NODE_IDLE_FEISHU=1`. Tests: `threads/g220_channel_test.go`,
+  `server/g224_idlefeishu_test.go`.

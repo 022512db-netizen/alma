@@ -23,7 +23,10 @@ func TestG220ChannelEntry(t *testing.T) {
 		{"telegram group", send + `,"source":"telegram-group"}}`, idle, ""},
 		{"discord", send + `,"source":"discord","ephemeralContext":"ctx"}}`, idle, ""},
 		{"weixin", send + `,"source":"weixin"}}`, idle, ""},
-		{"feishu", send + `,"source":"feishu"}}`, idle, "source"},
+		{"feishu", send + `,"source":"feishu","ephemeralContext":"[quoted]"}}`, idle, ""}, // G224
+		{"lark", send + `,"source":"lark"}}`, idle, ""},
+		{"raft", send + `,"source":"raft"}}`, idle, "source"}, // its bridge is Node's
+		{"feishu, Node up", send + `,"source":"feishu"}}`, up, "source"},
 		{"team", send + `,"source":"team"}}`, idle, "source"},
 		{"object context", send + `,"source":"telegram","ephemeralContext":{"a":1}}}`, idle, "ephemeral turn"},
 		{"retry", `{"type":"generate_response","data":{"threadId":"t","model":"p:m","retryOfMessageId":"a1","source":"telegram"}}`, idle, "source"},
@@ -33,8 +36,12 @@ func TestG220ChannelEntry(t *testing.T) {
 			t.Errorf("%s: %q, want %q", c.name, got, c.want)
 		}
 	}
-	if IdleSource([]byte(`"discord"`)) != "discord" || IdleSource([]byte(`"feishu"`)) != "" || IdleSource([]byte(`"cron"`)) != "cron" {
+	if IdleSource([]byte(`"discord"`)) != "discord" || IdleSource([]byte(`"feishu"`)) != "feishu" || IdleSource([]byte(`"raft"`)) != "" || IdleSource([]byte(`"cron"`)) != "cron" {
 		t.Error("IdleSource")
+	}
+	t.Setenv("ALMA_NODE_IDLE_FEISHU", "1")
+	if IdleSource([]byte(`"lark"`)) != "" || IdleSource([]byte(`"discord"`)) != "discord" {
+		t.Error("G224 kill switch")
 	}
 	t.Setenv("ALMA_NODE_IDLE_CHANNEL", "1")
 	if got := entryFallback([]byte(send+`,"source":"telegram"}}`), idle); got != "source" {
