@@ -674,15 +674,20 @@ func (a *App) msgActivity(c *ui.Context, p *theme.Palette, m *api.Message, g *ms
 	// it is opened, tools and all: gated on thinking alone, the first tool
 	// call laid out the whole thinking and every tool until the turn ended,
 	// which in a tool-heavy turn is the whole turn (Discord: Freedom, #869).
-	// A tool waiting for approval still opens it (below).
+	// A tool waiting for approval still opens it (below). The step running
+	// now still shows, alone: folded to one line it hid the progress, and
+	// laid out with every step before it the run was hard to find one's
+	// way in (Discord: 光明).
+	focusLive := false
 	if seg := a.w5ActSeg(key); !turnStreaming {
 		seg.opened = false
 	} else if !seg.opened && truthy(a.settingAt("chat.autoCollapseReasoning")) {
 		held = false
+		focusLive = live && !seg.dismissed
 	}
 	liveActive := live && !msgPhaseSettled(m, &phases[last])
 	openIdx := st.selected
-	if live && held {
+	if live && held || focusLive && openIdx < 0 {
 		openIdx = last
 	}
 	// A phase holding a tool that waits for approval stays open.
@@ -769,6 +774,8 @@ func (a *App) msgActivity(c *ui.Context, p *theme.Palette, m *api.Message, g *ms
 					a.w5ActAnchorStart(c, key) // w5_activity.go
 					if held {
 						a.w5ActLeave(key, held, live)
+					} else if focusLive {
+						a.w5ActSeg(key).dismissed = true
 					} else {
 						a.w5ActResume(key)
 					}

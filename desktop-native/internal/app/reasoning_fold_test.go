@@ -136,8 +136,8 @@ func TestReasoningFoldsWhenAnswerStarts(t *testing.T) {
 	}
 }
 
-// Auto-collapse reasoning keeps the live thinking closed until it is
-// opened by hand.
+// Auto-collapse reasoning shows the step running now, alone, so the
+// progress stays in sight (Discord: 光明); its header folds it.
 func TestReasoningAutoCollapseSetting(t *testing.T) {
 	prev := i18n.Language()
 	i18n.SetLanguage("en")
@@ -151,21 +151,29 @@ func TestReasoningAutoCollapseSetting(t *testing.T) {
 	ts.data.Messages = []api.Message{mustMsg("u1", "user", "Design it", 0), asst}
 	tt := ui.NewTester(a.View, 900, 640)
 	rfFrames(tt, 30)
+	if !tt.HasText(rfThought) {
+		t.Fatalf("auto-collapse: the thinking running now is hidden: %q", tt.Texts())
+	}
+	if err := tt.Click("Collapse activity"); err != nil {
+		t.Fatal(err)
+	}
+	rfFrames(tt, 30)
 	if tt.HasText(rfThought) {
-		t.Fatal("auto-collapse: the live thinking opened by itself")
+		t.Fatal("auto-collapse: the header did not fold the live thinking")
 	}
 	if err := tt.Click("Expand activity"); err != nil {
 		t.Fatal(err)
 	}
 	rfFrames(tt, 30)
 	if !tt.HasText(rfThought) {
-		t.Fatal("auto-collapse: the header did not open the thinking")
+		t.Fatal("auto-collapse: the header did not open the thinking again")
 	}
 }
 
-// With auto-collapse on, a turn that calls tools stays one line too: the
-// first tool call used to lay out the whole thinking and every tool until
-// the turn ended (Discord: Freedom, #869).
+// With auto-collapse on, a turn that calls tools shows only the step
+// running now: the first tool call used to lay out the whole thinking and
+// every tool until the turn ended (Discord: Freedom, #869); the thinking
+// before it stays folded (Discord: 光明).
 func TestReasoningAutoCollapseWithTools(t *testing.T) {
 	prev := i18n.Language()
 	i18n.SetLanguage("en")
@@ -185,6 +193,16 @@ func TestReasoningAutoCollapseWithTools(t *testing.T) {
 	rfFrames(tt, 30)
 	if tt.HasText(rfThought) {
 		t.Fatalf("auto-collapse: a tool call laid the thinking out: %q", tt.Texts())
+	}
+	if !tt.HasText("needle-pattern") {
+		t.Fatalf("auto-collapse with tools: the tool running now is hidden: %q", tt.Texts())
+	}
+	if err := tt.Click("Collapse activity"); err != nil {
+		t.Fatalf("auto-collapse with tools: no header to fold it: %v (%q)", err, tt.Texts())
+	}
+	rfFrames(tt, 30)
+	if tt.HasText("needle-pattern") {
+		t.Fatalf("auto-collapse with tools: the header did not fold the activity: %q", tt.Texts())
 	}
 	if err := tt.Click("Expand activity"); err != nil {
 		t.Fatalf("auto-collapse with tools: no header to open it: %v (%q)", err, tt.Texts())
