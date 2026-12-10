@@ -8,7 +8,6 @@ package server
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"log"
 	"os"
@@ -45,12 +44,7 @@ func (s *Server) herdrTurnAttachmentsGo(ctx context.Context, thread string, mess
 	if db == nil {
 		return nil, false
 	}
-	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-	if err != nil {
-		return nil, false
-	}
-	th, err := threadshttp.ReadThreadLive(tx, thread)
-	tx.Rollback()
+	th, err := threadshttp.ReadThreadRepaired(ctx, db, thread)
 	if err != nil {
 		return nil, false
 	}

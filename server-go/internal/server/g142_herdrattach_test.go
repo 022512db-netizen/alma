@@ -70,8 +70,8 @@ func TestG142HerdrTurnAttachments(t *testing.T) {
 		`{"role":"user","parts":[{"type":"text","text":"look"},`+file("http://localhost:23001/api/gallery/cache/u.png")+`,`+file("data:text/plain,hi")+`,{"type":"file","url":""},null,"x"]}`,
 		`{"role":"user","parts":[{"type":"text","text":"and fix it"}]}`,
 		`{"role":"assistant","parts":[]}`)
-	a1 := `{"path":"` + png + `","mediaType":"image/png","size":1,"width":3,"height":4,"filename":"shot.png"}`
-	a2 := `{"path":"` + txt + `","mediaType":"text/plain","size":1}`
+	a1 := `{"path":` + jsonx.MarshalString(png) + `,"mediaType":"image/png","size":1,"width":3,"height":4,"filename":"shot.png"}`
+	a2 := `{"path":` + jsonx.MarshalString(txt) + `,"mediaType":"text/plain","size":1}`
 	setMeta := func(id, attachments string) {
 		t.Helper()
 		mustExec(t, db, `UPDATE chat_messages SET metadata = ? WHERE id = ?`, `{"other":1,"attachments":`+attachments+`}`, id)

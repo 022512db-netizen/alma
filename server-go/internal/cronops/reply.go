@@ -240,12 +240,7 @@ func (o *Ops) replyTo(ctx context.Context, b *jsonx.Object) (*jsonx.Object, erro
 	if db == nil {
 		return nil, errDefer
 	}
-	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-	if err != nil {
-		return nil, errDefer
-	}
-	defer tx.Rollback()
-	th, err := threadshttp.ReadThreadLive(tx, main)
+	th, err := threadshttp.ReadThreadRepaired(ctx, db, main)
 	if err != nil {
 		return nil, errDefer
 	}

@@ -2,7 +2,6 @@ package cronops
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -38,14 +37,9 @@ func (o *Ops) mainPrepare(ctx context.Context, b *jsonx.Object) (*jsonx.Object, 
 	if !ok {
 		return nil, deferWhy("input Go does not read as Node: 4") // job.payload.x throws in Node
 	}
-	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	th, err := threadshttp.ReadThreadRepaired(ctx, db, threadID)
 	if err != nil {
-		return nil, deferWhy("input Go does not read as Node: 5")
-	}
-	th, err := threadshttp.ReadThreadLive(tx, threadID)
-	tx.Rollback()
-	if err != nil {
-		return nil, deferWhy("reading the thread writes in Node: its lazy activePath repair")
+		return nil, deferWhy("reading the thread: a repair or a read only Node makes")
 	}
 	if th == nil {
 		return obj("found", false), nil

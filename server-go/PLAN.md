@@ -26155,3 +26155,16 @@ through turns.RedactSecretText (redactSecrets itself: not gated on
 containsSecret, so a bearer value is masked as Node masks it). Still Node's:
 a long s or Kelvin sign Go folds otherwise, an astral char inside a keyed or
 bearer value, and anything with a secret under ALMA_NODE_SECRET_REDACT=1.
+
+## G261 — reads outside GET make Node's lazy repairs in Go
+
+A cron routine's prompt and reply, a herdr follow-up's snapshot and
+attachments, the personal agent's notices and crystal's extractor read the
+thread with ReadThreadLive, which defers wherever getThreadWithMessages
+would write first. A thread not yet migrated therefore woke Node on every
+such read, though GET has made the same writes in Go for a while.
+threadshttp.ReadThreadRepaired makes them first (RepairForRead: the empty
+or tree-walk migration, the chronology refresh) and a dead path's drop
+(G258) in the read's own transaction, as Node does; nothing is broadcast. A
+generating thread is never repaired there. Kill switch
+ALMA_NODE_READ_REPAIR=1.

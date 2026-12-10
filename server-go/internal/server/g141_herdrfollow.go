@@ -7,7 +7,6 @@ package server
 
 import (
 	"context"
-	"database/sql"
 	"log"
 	"path/filepath"
 	"time"
@@ -137,14 +136,9 @@ func (s *Server) herdrContextFileGo(ctx context.Context, thread, name string) (s
 	if db == nil || s.cfg.DataDir == "" {
 		return "", false
 	}
-	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	th, err := threadshttp.ReadThreadRepaired(ctx, db, thread)
 	if err != nil {
-		return "", false
-	}
-	th, err := threadshttp.ReadThreadLive(tx, thread)
-	tx.Rollback()
-	if err != nil {
-		return "", false // its lazy activePath repair writes, in Node
+		return "", false // a repair or a read only Node makes
 	}
 	if th == nil {
 		return "", true // no messages: nothing to write

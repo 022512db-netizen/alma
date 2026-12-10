@@ -11,7 +11,6 @@ package server
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"log"
@@ -123,12 +122,7 @@ func (s *Server) personalActivePath(ctx context.Context, threadID string) ([]any
 	if db == nil {
 		return nil, false
 	}
-	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-	if err != nil {
-		return nil, false
-	}
-	defer tx.Rollback()
-	th, err := threadshttp.ReadThreadLive(tx, threadID)
+	th, err := threadshttp.ReadThreadRepaired(ctx, db, threadID)
 	if err != nil {
 		return nil, false
 	}
