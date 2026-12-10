@@ -46,6 +46,16 @@ enum SendOutbox {
         store(all, mac, defaults)
     }
 
+    /// A draft's entries, once the chat it was got its id on the computer.
+    static func rename(_ from: String, to: String, mac: String?, defaults: UserDefaults = .standard) {
+        guard from != to else { return }
+        var all = load(mac, defaults)
+        guard let moved = all.removeValue(forKey: from) else { return }
+        let there = all[to] ?? []
+        all[to] = there + moved.filter { m in !there.contains { $0.id == m.id } }
+        store(all, mac, defaults)
+    }
+
     private static func load(_ mac: String?, _ defaults: UserDefaults) -> [String: [Entry]] {
         guard let data = defaults.data(forKey: MacScope.key(base, mac)) else { return [:] }
         do {

@@ -194,6 +194,8 @@ final class ThreadModel {
             thread = t
             let from = threadId
             threadId = t.id
+            // A send waiting on this creation keeps its disk copy.
+            SendOutbox.rename(from, to: t.id, mac: mac)
             // What was sent from the draft is this chat's history now: a
             // swipe up in it brings back its first message (ComposerHistory).
             ComposerHistory.alma.rename(from, to: t.id)
@@ -652,6 +654,12 @@ final class ThreadModel {
             // The composer's words fly into this bubble (SendFlight); it is
             // hidden from the frame it is added in until they land.
             flight.claim(optimisticId, text: text)
+            // On disk from this moment, not only once the chat row exists
+            // and the photos are up: on a weak network those can take long
+            // enough for the app to be closed or killed, and the words lived
+            // only in memory (Discord: pancras.lu.xox). The entry follows
+            // the chat to its id once a draft is created.
+            SendOutbox.put(threadId, id: optimisticId, text: text, voice: voice, mac: mac)
         } else {
             flight.land()
         }
@@ -667,6 +675,11 @@ final class ThreadModel {
         // message the reader typed is never silently thrown away.
         func fail(_ reason: String) {
             pendingSend = optimisticId.map { PendingSend(optimisticId: $0, text: text, files: files, attempt: attempt, replyTo: replyTo, voice: voice) }
+            // An edit has no bubble of its own: its words go back into the
+            // field, still as the edit, instead of being gone.
+            if let replacing, editing == nil {
+                editing = EditTarget(id: replacing, text: text, replyTo: replyTo)
+            }
             // A failed steer leaves the running reply running.
             if !steer { isGenerating = false }
             lastError = reason

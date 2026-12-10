@@ -48,6 +48,16 @@ object SendOutbox {
         store(pairingId, all)
     }
 
+    /** A draft's entries, once the chat it was got its id on the computer. */
+    fun rename(pairingId: String?, from: String, to: String) {
+        if (from == to) return
+        val all = load(pairingId).toMutableMap()
+        val moved = all.remove(from) ?: return
+        val there = all[to] ?: emptyList()
+        all[to] = there + moved.filter { m -> there.none { it.id == m.id } }
+        store(pairingId, all)
+    }
+
     /** Threads holding messages a switch left behind for this computer. */
     fun heldThreadIds(pairingId: String?): Set<String> = load(pairingId).filterValues { l -> l.any { it.held } }.keys
 

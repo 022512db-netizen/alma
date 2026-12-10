@@ -83,6 +83,17 @@ class PairingScopedTest {
         assertNull("an empty outbox leaves no key", mem.map["chat.outbox.a"])
     }
 
+    // A message sent from a new chat is on disk before the chat exists on the
+    // computer; it follows the chat to its id (Discord: pancras.lu.xox).
+    @Test fun theOutboxFollowsADraftToItsChat() {
+        SendOutbox.put("a", "draft-1", "o1", "a long message")
+        SendOutbox.rename("a", "draft-1", "t9")
+        assertTrue(SendOutbox.entries("a", "draft-1").isEmpty())
+        assertEquals(listOf("a long message"), SendOutbox.entries("a", "t9").map { it.text })
+        SendOutbox.rename("a", "draft-2", "t9")
+        assertEquals(listOf("o1"), SendOutbox.entries("a", "t9").map { it.id })
+    }
+
     @Test fun aMessageLeftByASwitchIsHeldForItsComputer() {
         SendOutbox.put("a", "t1", "o1", "sent, unacknowledged")
         SendOutbox.hold("a", "t1", "o1", "sent, unacknowledged")

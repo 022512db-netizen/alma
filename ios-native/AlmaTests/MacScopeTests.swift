@@ -40,6 +40,18 @@ final class MacScopeTests: XCTestCase {
         XCTAssertEqual(SendOutbox.entries("t1", mac: "a", defaults: defaults).map(\.id), ["o1"])
     }
 
+    // A message sent from a new chat is on disk before the chat exists on
+    // the computer; it follows the chat to its id (Discord: pancras.lu.xox).
+    func testOutboxFollowsADraftToItsChat() {
+        SendOutbox.put("draft-1", id: "o1", text: "a long message", mac: "a", defaults: defaults)
+        SendOutbox.rename("draft-1", to: "t9", mac: "a", defaults: defaults)
+        XCTAssertTrue(SendOutbox.entries("draft-1", mac: "a", defaults: defaults).isEmpty)
+        XCTAssertEqual(SendOutbox.entries("t9", mac: "a", defaults: defaults).map(\.text), ["a long message"])
+        // Nothing for the draft: nothing moves.
+        SendOutbox.rename("draft-2", to: "t9", mac: "a", defaults: defaults)
+        XCTAssertEqual(SendOutbox.entries("t9", mac: "a", defaults: defaults).map(\.id), ["o1"])
+    }
+
     func testDraftsAreKeptPerComputer() {
         ComposerDrafts.save("t1", "half a thought", mac: "a", defaults: defaults)
         XCTAssertEqual(ComposerDrafts.load("t1", mac: "a", defaults: defaults), "half a thought")

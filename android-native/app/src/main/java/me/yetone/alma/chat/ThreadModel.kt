@@ -220,6 +220,8 @@ class ThreadModel private constructor(
         thread = t
         val from = threadId
         threadId = t.id
+        // A send waiting on this creation keeps its disk copy.
+        SendOutbox.rename(pairingId, from, t.id)
         // What was sent from the draft is this chat's history now: a swipe
         // up in it brings back its first message (ComposerHistory).
         ComposerHistory.alma.rename(from, t.id)
@@ -669,6 +671,12 @@ class ThreadModel private constructor(
             // the flying words hide it. Keyed by the send key it keeps when
             // the server's copy replaces it (postmortem/364).
             flight.claim(optimisticId, text)
+            // On disk from this moment, not only once the chat row exists and
+            // the photos are up: on a weak network those can take long enough
+            // for the app to be closed or killed, and the words lived only in
+            // memory (Discord: pancras.lu.xox). The entry follows the chat to
+            // its id once a draft is created.
+            SendOutbox.put(pairingId, threadId, optimisticId, text, voice = voice)
         } else flight.land()
         setGeneratingLive(true)
         lastError = null
@@ -677,6 +685,9 @@ class ThreadModel private constructor(
         Log.chat.info("send: optimistic ${optimisticId ?: "none (edit)"} messages=${messages.size}")
         fun fail(reason: String) {
             pendingSend = optimisticId?.let { PendingSend(it, text, files, attempt, replyTo, voice) }
+            // An edit has no bubble of its own: its words go back into the
+            // field, still as the edit, instead of being gone.
+            if (replacing != null && editing == null) editing = EditTarget(replacing, text, replyTo)
             if (!steer) setGeneratingLive(false)
             lastError = reason
         }
