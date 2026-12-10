@@ -20,6 +20,12 @@ final class TouchRipples {
     struct State {
         var heights: Image?
         var grid = CGSize(width: 1, height: 1)
+        /// Where the water moves, in window points (with the cells a slope
+        /// reads either side): a line outside it is drawn as it is, with no
+        /// layer effect. Every line on screen through a layer effect at
+        /// every tick dropped frames while a finger scrolled (Discord:
+        /// testForCat); the wake covers a few lines.
+        var wet: CGRect = .null
     }
 
     private(set) var state = State()
@@ -49,6 +55,10 @@ final class TouchRipples {
     @ObservationIgnored private var lastTick: CFTimeInterval = 0
     @ObservationIgnored private var owed: Double = 0
     @ObservationIgnored private var peak: Float = 0
+    @ObservationIgnored private var lastPublish: CFTimeInterval = 0
+    /// The surface the shaders read changes at most this often; the wave
+    /// still steps at `rate`.
+    static let publishRate: Double = 60
     #if DEBUG
     @ObservationIgnored private var stroke: (from: CGPoint, to: CGPoint, at: CFTimeInterval)?
     #endif
@@ -174,7 +184,8 @@ final class TouchRipples {
         }
         if finger == nil && peak < 0.004 {
             calm()
-        } else {
+        } else if now - lastPublish >= 1 / Self.publishRate - 0.002 {
+            lastPublish = now
             publish()
         }
     }
@@ -208,13 +219,27 @@ final class TouchRipples {
 
     private func publish() {
         let count = cols * rows
+        let cols = cols
+        // Below this a cell's alpha is within a level of still water.
+        let dry: Float = 0.006
+        var x0 = Int.max, y0 = Int.max, x1 = -1, y1 = -1
         height.withUnsafeBufferPointer { h in
             pixels.withUnsafeMutableBufferPointer { px in
                 for i in 0..<count {
-                    px[i * 4 + 3] = UInt8(min(1, max(0, 0.5 + h[i] * 0.5)) * 255 + 0.5)
+                    let v = h[i]
+                    px[i * 4 + 3] = UInt8(min(1, max(0, 0.5 + v * 0.5)) * 255 + 0.5)
+                    if abs(v) > dry {
+                        let x = i % cols, y = i / cols
+                        x0 = min(x0, x); x1 = max(x1, x)
+                        y0 = min(y0, y); y1 = max(y1, y)
+                    }
                 }
             }
         }
+        let c = Self.cell
+        let wet = x1 < 0 ? CGRect.null
+            : CGRect(x: CGFloat(x0 - 2) * c, y: CGFloat(y0 - 2) * c,
+                     width: CGFloat(x1 - x0 + 5) * c, height: CGFloat(y1 - y0 + 5) * c)
         // Black with the height in its alpha: no colour to manage, the
         // alpha reaches the shader as it is.
         guard let provider = CGDataProvider(data: Data(pixels) as CFData),
@@ -223,7 +248,7 @@ final class TouchRipples {
                                   bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
                                   provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
         else { return }
-        state = State(heights: Image(decorative: image, scale: 1), grid: CGSize(width: cols, height: rows))
+        state = State(heights: Image(decorative: image, scale: 1), grid: CGSize(width: cols, height: rows), wet: wet)
     }
 
     private func calm() {
@@ -303,6 +328,7 @@ struct TouchRippleLeaf: ViewModifier {
         let state = ripples?.state ?? TouchRipples.State()
         let heights = state.heights
         let grid = state.grid
+        let wet = state.wet
         #if DEBUG
         let _ = heights.map { _ in Self.devBodies += 1 }
         #endif
@@ -310,7 +336,9 @@ struct TouchRippleLeaf: ViewModifier {
         content.visualEffect { line, proxy in
             let frame = proxy.frame(in: .global)
             // Past a GPU texture's side the text would draw blank.
-            let on = heights != nil && RippleLeafLimit.fits(frame, scale: scale, margin: TouchRipples.maxShift)
+            let on = heights != nil
+                && frame.insetBy(dx: -TouchRipples.maxShift, dy: -TouchRipples.maxShift).intersects(wet)
+                && RippleLeafLimit.fits(frame, scale: scale, margin: TouchRipples.maxShift)
             return line.layerEffect(
                 ShaderLibrary.touchRipple(.float2(frame.origin), .float(TouchRipples.cell), .float2(grid),
                                           .image(heights ?? TouchRippleLeaf.still)),
