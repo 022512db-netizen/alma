@@ -37,8 +37,23 @@ func (s *Service) activateInGo(ctx context.Context, id string) bool {
 		return true
 	}
 	// Held until here: a hand-over in flight (ResyncActive) lands first.
-	s.active.owed = false
+	// G238b: the thread is kept, Node's to activate, for a park to hand on.
+	s.active.id, s.active.owed = id, false
 	return false
+}
+
+// Parked (G238b): the lazy Node child was parked and its active thread
+// went with it. Activations are Go's again while the child is idle, and
+// the next healthy child is handed the last thread activated (set-active),
+// whoever activated it. Kill switch ALMA_NODE_PARK_REARM=1.
+func (s *Service) Parked() {
+	if os.Getenv("ALMA_NODE_PARK_REARM") == "1" {
+		return
+	}
+	s.active.mu.Lock()
+	defer s.active.mu.Unlock()
+	s.active.synced = false
+	s.active.owed = s.active.id != ""
 }
 
 // ResyncActive hands Node the thread activated while it was idle; server.go

@@ -30,5 +30,11 @@ func (s *Server) parkRearms() []func() {
 	if s.Terminal != nil {
 		hooks = append(hooks, s.Terminal.Parked)
 	}
+	if s.NativePower != nil {
+		hooks = append(hooks, s.NativePower.Parked)
+	}
+	if s.activator != nil {
+		hooks = append(hooks, s.activator.Parked)
+	}
 	return hooks
 }

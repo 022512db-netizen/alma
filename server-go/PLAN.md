@@ -25754,5 +25754,13 @@ on the drop, G237):
 
 Kill switch `ALMA_NODE_PARK_REARM=1` (with G237's). Nothing calls
 `parkNode` yet. Tests: TestG238ParkNode, personal TestG238Parked, terminal
-TestG238Parked. Next: NativePower / activator / capture resyncs, the cron
-and heartbeat owners, the WaitDemanded one-shots, then a parker.
+TestG238Parked.
+
+G238b adds two hooks: the activator (`threadshttp.Service.Parked`:
+activations are Go's again while the child is idle, and the next child is
+handed the last thread activated, Node's own activations now kept for it)
+and the power feed (`nativepower.Service.Parked`: what the shim holds is
+owed again, so the next child starts from the native app's displays,
+grants, idle time and focus, not from none). Tests: TestG238bParked,
+TestG238bActivateParked. Next: capture host, the cron and heartbeat owners,
+the WaitDemanded one-shots, then a parker.

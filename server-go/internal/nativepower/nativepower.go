@@ -19,6 +19,7 @@ import (
 	"math"
 	"net"
 	"net/http"
+	"os"
 	"sync"
 	"time"
 
@@ -347,6 +348,36 @@ func (s *Service) flushLocked(ctx context.Context) {
 		return
 	}
 	log.Printf("[nativepower] power feed kept while Node was idle handed to Node")
+}
+
+// Parked (G238b): the lazy Node child was parked and the power feed it was
+// handed went with it. What the shim holds (the seen fields, kept Node up
+// or idle) is owed again, so the next healthy child starts from the native
+// app's state rather than none. Kill switch ALMA_NODE_PARK_REARM=1.
+func (s *Service) Parked() {
+	if os.Getenv("ALMA_NODE_PARK_REARM") == "1" {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.seenDisplays != nil {
+		s.displays, s.owed = s.seenDisplays, true
+	}
+	if s.seenScreen != nil {
+		t := *s.seenScreen
+		s.screenAccess, s.owed = &t, true
+	}
+	if s.seenAX != nil {
+		t := *s.seenAX
+		s.accessibility, s.owed = &t, true
+	}
+	if s.hasSeenIdle {
+		s.idleSeconds, s.idleAt, s.hasIdle, s.owed = s.seenIdle, s.seenIdleAt, true, true
+	}
+	if s.seenFocused { // a fresh child's focus is false already
+		t := true
+		s.focused, s.owed = &t, true
+	}
 }
 
 // Resync hands a Node child that just became ready the state kept.
