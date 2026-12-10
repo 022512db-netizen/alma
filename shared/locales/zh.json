@@ -6683,7 +6683,8 @@
             "compactLabel": "压缩上下文",
             "modelSection": "模型",
             "effortSection": "思考强度",
-            "customModel": "自定义模型…"
+            "customModel": "自定义模型…",
+            "moreModels": "在 Codex 里选更多…"
         },
         "chat": {
             "loadEarlier": "加载更早的消息",

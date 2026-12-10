@@ -6697,7 +6697,8 @@
             "compactLabel": "Compact context",
             "modelSection": "Model",
             "effortSection": "Thinking effort",
-            "customModel": "Custom model…"
+            "customModel": "Custom model…",
+            "moreModels": "More in Codex…"
         },
         "chat": {
             "loadEarlier": "Load earlier messages",

@@ -6633,7 +6633,8 @@
             "compactLabel": "コンテキストを圧縮",
             "modelSection": "モデル",
             "effortSection": "思考の強さ",
-            "customModel": "カスタムモデル…"
+            "customModel": "カスタムモデル…",
+            "moreModels": "Codex でさらに選ぶ…"
         },
         "chat": {
             "loadEarlier": "以前のメッセージを読み込む",
