@@ -16,8 +16,9 @@ func TestIdleFrameWhy(t *testing.T) {
 		{`{"type":"generate_response","data":{"threadId":"t","regenerate":false,"source":""}}`, ""},
 		{`{"type":"generate_response","data":{"threadId":"t","retryOfMessageId":"m"}}`, ""}, // G26
 		{`{"type":"generate_response","data":{"threadId":"t","regenerate":true,"replaceMessageId":"u"}}`, ""},
-		{`{"type":"generate_response","data":{"threadId":"t","source":"cron"}}`, ""}, // G27
-		{`{"type":"generate_response","data":{"threadId":"t","source":"telegram"}}`, "source"},
+		{`{"type":"generate_response","data":{"threadId":"t","source":"cron"}}`, ""},     // G27
+		{`{"type":"generate_response","data":{"threadId":"t","source":"telegram"}}`, ""}, // G220
+		{`{"type":"generate_response","data":{"threadId":"t","source":"team"}}`, "source"},
 		{`{"type":"generate_response","data":{"threadId":"t","source":"goal","goalStart":true}}`, ""},                                // G27 slice 2
 		{`{"type":"generate_response","data":{"threadId":"t","userMessage":null,"source":"steering-followup","goSettle":true}}`, ""}, // G27 slice 3
 		{`{"type":"generate_response","data":{"threadId":"t","noTools":true}}`, "noTools"},

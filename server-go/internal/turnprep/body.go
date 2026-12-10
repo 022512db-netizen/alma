@@ -204,10 +204,12 @@ func PromptBodies(e EnteredSend, in BodyInputs) map[string]Body {
 		b.Set("headless", in.Headless)
 		return Body{Value: b}
 	})
-	// turnChannelGoBody: a body only for a channel source; an entered
-	// send's source is none (threads.IdleSource).
+	// turnChannelGoBody: a body only for a channel source (G220: an idle
+	// channel send's, threads.IdleSource).
 	if ChannelSource(e.Source()) {
-		out["channel"] = Body{Why: "a channel source"}
+		b := jsonx.NewObject()
+		b.Set("source", e.Source())
+		out["channel"] = Body{Value: b}
 	} else {
 		out["channel"] = Body{Absent: true}
 	}

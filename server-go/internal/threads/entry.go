@@ -120,8 +120,35 @@ func sourcedEntryInGo() bool { return os.Getenv("ALMA_NODE_GEN_SOURCED_ENTRY") !
 // Kill switch ALMA_NODE_GEN_EDIT_ENTRY=1.
 func editEntryInGo() bool { return os.Getenv("ALMA_NODE_GEN_EDIT_ENTRY") != "1" }
 
-// IdleSource is idleSource for the server's idle builder.
-func IdleSource(raw json.RawMessage) string { return idleSource(raw) }
+// channelIdleSources (G220) are the chat channels' sources (turn-channel.ts
+// CHANNEL_SOURCES: the Go bridges' Telegram, Discord and WeChat turns),
+// whose plain send the idle driver prepares too: their prompt section is
+// turnprompt.Channel, their effort the channel's (channelReasoningEffort),
+// the legacy context strip TurnMessages'. With Node up the send stays
+// Node's (the WS handler fills the effort).
+var channelIdleSources = map[string]bool{"telegram": true, "telegram-group": true, "discord": true, "weixin": true}
+
+// channelIdleEnabled: G220's kill switch, ALMA_NODE_IDLE_CHANNEL=1.
+func channelIdleEnabled() bool { return os.Getenv("ALMA_NODE_IDLE_CHANNEL") != "1" }
+
+// idleChannel is the send's source when it is a channel's the idle driver
+// prepares, else "".
+func idleChannel(raw json.RawMessage) string {
+	var v string
+	if !channelIdleEnabled() || json.Unmarshal(raw, &v) != nil || !channelIdleSources[v] {
+		return ""
+	}
+	return v
+}
+
+// IdleSource is idleSource for the server's idle builder, a channel's
+// source too (G220).
+func IdleSource(raw json.RawMessage) string {
+	if v := idleSource(raw); v != "" {
+		return v
+	}
+	return idleChannel(raw)
+}
 
 // sendBranch is the kind of send a generate_response's fields make, as
 // Node's prepareTurn on an idle thread reads them: "plain" (a user message,
@@ -183,11 +210,13 @@ func entryFallback(msg []byte, in entryInputs) string {
 		return "decision " + in.decision
 	case !truthy(d.UserMessage) && !noUserOK:
 		return "no user message"
-	case truthy(d.Source) && !((in.branches && (branch == "plain" || branch == "followup") || !in.branches && branch == "" && sourcedEntryInGo()) && idleSource(d.Source) != ""):
+	case truthy(d.Source) && !((in.branches && (branch == "plain" || branch == "followup") || !in.branches && branch == "" && sourcedEntryInGo()) && idleSource(d.Source) != "") &&
+		!(in.branches && branch == "plain" && idleChannel(d.Source) != ""):
 		// G27: the idle driver enters a plain send of an automated source
 		// whose prepare it builds (idleSources). G213: with Node up, Go's
 		// entry writes such a send's user row too (a retry or a send with
 		// no user message stayed Node's above); Node prepares the turn.
+		// G220: the idle driver enters a channel's plain send too.
 		return "source"
 	case (truthy(d.FromQuickChat) || truthy(d.HummingbirdContext)) && !in.branches:
 		// G27 slice 4: the idle driver renders the Hummingbird context.

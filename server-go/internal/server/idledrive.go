@@ -232,6 +232,12 @@ func (s *Server) idleBuild(ctx context.Context, in threads.IdleSend) (turnID str
 	if _, _, ok := turnprep.SplitModel(e.Model); !ok {
 		return "", nil, nil, "model " + fmt.Sprintf("%q", e.Model) + " not provider:model"
 	}
+	// G220: a channel's turn without its own effort takes the channel's.
+	if set, why := s.idleChannelEffort(ctx, &e); why != "" {
+		return "", nil, nil, why
+	} else if set {
+		s.entered.retarget(in.ThreadID, e)
+	}
 	if !e.Sourced() && turnprep.PickerlessSend(e.ToolKeys, e.EnabledMCP) {
 		var res string
 		if e.ToolKeys, e.EnabledMCP, res, why = s.idleToolSelection(ctx, db, in.ThreadID, e.ToolKeys, e.EnabledMCP); why != "" {

@@ -25461,3 +25461,29 @@ the branch (`goUserSave` → `goEntered.saved`), skipping its own insert.
 - Kill switch: `ALMA_NODE_IDLE_WORKTREE=1`.
 - Tests: `server/g219_idleworktree_test.go` (migrated temp DB, fake
   Create/Rename, no git or model).
+
+## G220 — a chat channel's message, in a Node-less turn
+
+A Telegram, Discord or WeChat message (the Go bridges' `generate_response`
+with `source` telegram / telegram-group / discord / weixin) woke Node on an
+idle thread: the idle driver fell back on "source". Everything the channel
+changes in Node's turn was already Go's except two pieces, now ported:
+
+- **The channel's effort** (`channel-effort.ts` channelReasoningEffort):
+  `turnprep.ChannelEffort` over the stored settings, filled by
+  `server.idleChannelEffort` when the send names none, before the
+  capture-or-inherit step (Node's WS handler fills it first too).
+- **The turn_prompt channel section**: `turnprep.PromptBodies` now builds
+  `turnChannelGoBody`'s `{source}` instead of a Why, answered in process by
+  `turnprompt.ServeChannel`.
+
+The refs section's history now carries the send's source, so it is built
+from the legacy-stripped messages as Node's `turn.messages` is. The legacy
+strip, memUserId, the personal context, tool approval and channelMapped
+were already Go's.
+
+Admission (`threads.IdleSource` / `entryFallback`): a channel's plain send
+on the idle driver only; with Node up (`!branches`) and for a retry the
+send stays Node's. feishu, lark and raft are not admitted. Kill switch
+`ALMA_NODE_IDLE_CHANNEL=1`. Tests: `threads/g220_channel_test.go`,
+`turnprep/g220_channeleffort_test.go`, `server/g220_idlechannel_test.go`.
