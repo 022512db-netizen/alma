@@ -733,6 +733,7 @@ import { goAnalyzeSession } from './services/activityGoBridge';
 import { ActivityEmbedder } from './services/activityEmbedder';
 import { generateDailySummary, generateWeeklySummary, getCachedDailySummary, getCachedWeeklySummary } from './services/activitySummary';
 import { renderCapabilityHint, renderRichDigest, getRelevantActivityContext } from './services/activityContext';
+import { RelevantHandoff } from './services/relevantHandoff';
 import { probeFocusedWindow, type FrontAppContext, type TraversalResult } from './services/focusedWindowProbe';
 import { generateActivityReport } from './services/activityReport';
 import { pluginHooks } from './plugins/hooks';
@@ -4851,6 +4852,8 @@ export class APIServer {
     private activityStore: ActivityStore | null = null;
     private activityAnalyzer: ActivityAnalyzer | null = null;
     private activityEmbedder: ActivityEmbedder | null = null;
+    /** G243: Go's relevance search, taken by the turn it was asked for. */
+    private relevantHandoff = new RelevantHandoff();
     private activitySuggestionsCache: { suggestions: string[]; expiresAt: number; modelKey: string } | null = null;
     private galleryCacheDir: string;
     /** Byte-only attachments the model can't take inline, saved under their real names (see attachmentFiles.ts). */
@@ -20154,12 +20157,20 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             // (null: no store, no model loaded, nothing found, slow or failed).
             relevant: async userInput => {
                 if (!this.activityStore || !this.activityEmbedder || !this.activityEmbedder.isModelLoaded()) return null;
-                try {
-                    return (await withTimeout(getRelevantActivityContext(this.activityStore, this.activityEmbedder, userInput), 350)) || null;
-                } catch (err) {
-                    console.error('[ActivityContext] relevance for Go failed:', err);
-                    return null;
-                }
+                const store = this.activityStore;
+                const embedder = this.activityEmbedder;
+                // G243: the turn that follows takes this search (relevantHandoff).
+                return this.relevantHandoff.put(
+                    userInput,
+                    (async () => {
+                        try {
+                            return (await withTimeout(getRelevantActivityContext(store, embedder, userInput), 350)) || null;
+                        } catch (err) {
+                            console.error('[ActivityContext] relevance for Go failed:', err);
+                            return null;
+                        }
+                    })()
+                );
             },
         });
         this.app.post('/__alma_go/plugin-models', async (req, res) => {
@@ -29072,7 +29083,11 @@ ${memoryList}`;
                     // Both activity blocks below do nothing on a parse failure.
                 }
             }
-            const historyWire = activityOn ? null : turnHistoryWire(turnHistoryRequest);
+            // G243: with the recorder on, the history is Go's too: Go builds the
+            // recorder's part (G212) and the part below reads the last user
+            // message converted on its own. ALMA_NODE_TURN_ACTIVITY_PART=1 (Go's
+            // part left to Node) keeps the conversion here.
+            const historyWire = activityOn && process.env.ALMA_NODE_TURN_ACTIVITY_PART === '1' ? null : turnHistoryWire(turnHistoryRequest);
             if (historyWire) historyInGo = turnHistoryForGo(turnHistoryRequest, historyWire.wire, historyImages);
         }
         // Request build R7a: a turn whose history is Go's (no file; a Read
@@ -29410,7 +29425,22 @@ ${memoryList}`;
         // Output is appended to dynamicContext (which gets prefixed to
         // the last user message), keeping the system prompt cache intact.
         let activityCapabilityHint: string | null = null;
-        if (this.activityStore && modelMessages.length > 0) {
+        // G243: a turn whose history is Go's has no converted messages here;
+        // the part reads its last user message converted alone, as Go's does.
+        let activityMessages: ModelMessage[] = modelMessages;
+        if (this.activityStore && historyInGo && activityMessages.length === 0) {
+            const lastUser = [...turnHistoryRequest.messages].reverse().find(m => m.role === 'user' && m.parts);
+            if (lastUser) {
+                try {
+                    activityMessages = await buildTurnHistory({ ...turnHistoryRequest, messages: [lastUser] }, async () =>
+                        convertToModelMessages(normalizeMessagesForConversion([lastUser]))
+                    );
+                } catch (err) {
+                    console.error('[ActivityContext] last user message not converted:', err);
+                }
+            }
+        }
+        if (this.activityStore && activityMessages.length > 0) {
             try {
                 const settingsRow = databaseService.getSettings();
                 const parsedSettings = settingsRow ? JSON.parse(settingsRow.settingsData) : {};
@@ -29418,14 +29448,22 @@ ${memoryList}`;
                 if (!(ar && ar.enabled === false)) {
                     // go-bridge(turnactivity): the typed input, the greeting
                     // test and a greeting's digest + hint (electron/turn-activity.ts).
-                    const activity = await buildTurnActivity(modelMessages, this.activityStore);
+                    const activity = await buildTurnActivity(activityMessages, this.activityStore);
                     activityCapabilityHint = activity.capabilityHint;
                     const userInput = activity.userInput;
+                    let goRelevant: Promise<string | null> | undefined;
 
                     if (activity.greeting) {
                         if (activity.digest) {
                             dynamicContext += `\n\n${activity.digest}\n\n${activity.hint}`;
                             console.log(`[ActivityContext] Greeting detected — injected recent digest (${activity.digest.length} chars)`);
+                        }
+                    } else if (userInput.length >= 4 && (goRelevant = this.relevantHandoff.take(userInput))) {
+                        // G243: Go asked for this turn's search; its answer is the turn's.
+                        const relevant = await goRelevant;
+                        if (relevant) {
+                            dynamicContext += `\n\n${relevant}`;
+                            console.log(`[ActivityContext] Injected relevant past activity (${relevant.length} chars, Go's search)`);
                         }
                     } else if (this.activityEmbedder && this.activityEmbedder.isModelLoaded() && userInput.length >= 4) {
                         // Substantive message path: semantic relevance retrieval.

@@ -25814,3 +25814,23 @@ enabled (a boot wake), so an idle Node's is no one. A team member's launch
 asked for them (the team page) and woke Node at boot (native.log
 2026-12-10 15:37:29 "wake bridge TeamRead"). Kill switch
 ALMA_NODE_GEN_LAZY_TEAMLISTS=1.
+
+## G243 — a turn with the activity recorder on stays Go's
+
+The user's log (2026-12-10) showed every cron run and most sends with the
+recorder on stay in Node: `turn_run modelMessages: mismatch` and
+`turnContexts: mismatch`. Two causes, both on Node's side of the bridge:
+
+- Node gave Go no history (`historyInGo`) whenever the recorder was on,
+  because its part of the dynamic context read the converted messages.
+  G212 moved the part to Go but left that gate. Now the history goes to Go
+  with the recorder on, and Node's part reads the last user message
+  converted alone (as Go's `activityLastUser` does).
+- The relevance search ran twice, Go's ask first: a cold local model made
+  Go's ask time out at 350 ms (loading it), and Node's own search then
+  found it warm and injected `## Relevant past activity`. Go's ask now
+  leaves its search in `RelevantHandoff` (electron/services/relevantHandoff.ts)
+  and the turn takes it, so both copies carry what one search found.
+- Kill switch: `ALMA_NODE_TURN_ACTIVITY_PART=1` keeps the conversion in
+  Node (with Go's part off, as before).
+- Tests: `electron/services/relevantHandoff.test.ts`.
