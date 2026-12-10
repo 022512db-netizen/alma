@@ -670,7 +670,7 @@ var (
 
 // lgExportUnit saves a unit as a file someone else can import.
 func (a *App) lgExportUnit(id, callsign string) {
-	cl := a.client
+	cl := a.lgClient()
 	if cl == nil {
 		return
 	}
@@ -704,7 +704,7 @@ func (a *App) lgExportUnit(id, callsign string) {
 
 // lgImportUnit takes a unit someone exported onto the roster.
 func (a *App) lgImportUnit() {
-	cl := a.client
+	cl := a.lgClient()
 	if cl == nil {
 		return
 	}
@@ -938,7 +938,7 @@ func (a *App) lgRefTitle(ref string) string {
 // lgBasesWant is the bases, fetched when shown and at most every 10 s.
 func (a *App) lgBasesWant() *api.LegionBases {
 	x := a.lgx()
-	cl := a.client
+	cl := a.lgClient()
 	if cl != nil && !x.basesLoading && time.Since(x.basesAt) > 10*time.Second {
 		x.basesLoading = true
 		go func() {

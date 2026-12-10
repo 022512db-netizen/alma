@@ -22,6 +22,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/herdr"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
@@ -41,6 +42,7 @@ var (
 
 // lgState is the page's state (UI thread).
 type lgState struct {
+	host              string // the computer whose squads these are ("" = this one)
 	fetched, fetching bool
 	unsupported       bool // a server without /api/legion (an older Alma)
 	err               string
@@ -72,20 +74,66 @@ type lgDeployForm struct {
 	scoutOnly bool
 }
 
+type lgKey struct {
+	a    *App
+	host string
+}
+
 var (
 	lgStatesMu sync.Mutex
-	lgStates   = map[*App]*lgState{}
+	lgStates   = map[lgKey]*lgState{}
+	lgHosts    = map[*App]string{} // the computer each App's Legion shows
 )
 
+// lg is the Legion of the computer the herdr sidebar shows: squads live
+// on each computer's own server, so with another computer's agents on
+// show the page is that computer's squads, not this one's — this one's
+// read as an empty Legion there (Discord: jym).
 func (a *App) lg() *lgState {
+	h := a.lgHost()
 	lgStatesMu.Lock()
 	defer lgStatesMu.Unlock()
-	st := lgStates[a]
+	st := lgStates[lgKey{a, h}]
 	if st == nil {
-		st = &lgState{}
-		lgStates[a] = st
+		st = &lgState{host: h}
+		lgStates[lgKey{a, h}] = st
 	}
 	return st
+}
+
+// lgHost is the computer whose Legion is in play: the one the herdr side
+// shows while it is on screen (the page, its sidebar); an Alma chat's
+// own computer's otherwise.
+func (a *App) lgHost() string {
+	if !herdr.IsAgentsPath(a.cvRoute()) {
+		return ""
+	}
+	lgStatesMu.Lock()
+	defer lgStatesMu.Unlock()
+	return lgHosts[a]
+}
+
+// lgUseHost makes host's Legion the one shown.
+func (a *App) lgUseHost(host string) {
+	if host == herdr.LocalHostID {
+		host = ""
+	}
+	lgStatesMu.Lock()
+	lgHosts[a] = host
+	lgStatesMu.Unlock()
+}
+
+// lgClient is the server of the Legion shown: this computer's, or the
+// remembered computer's through its chat's tunnel; nil until it can be had.
+func (a *App) lgClient() *api.Client {
+	h := a.lg().host
+	if h == "" {
+		return a.client
+	}
+	if k := a.rcRoot().rcKid(h); k != nil {
+		return k.client
+	}
+	return nil
 }
 
 // ---- data ----
@@ -93,7 +141,7 @@ func (a *App) lg() *lgState {
 // lgFetch refetches the squads and the roster.
 func (a *App) lgFetch() {
 	st := a.lg()
-	cl := a.client
+	cl := a.lgClient()
 	if cl == nil || st.fetching {
 		return
 	}
@@ -189,7 +237,7 @@ func (a *App) lgPut(s *api.LegionSquad) {
 // to name until it lands; done runs on the UI thread with its error.
 func (a *App) lgDo(name string, run func(ctx context.Context, cl *api.Client) error, done func(err error)) {
 	st := a.lg()
-	cl := a.client
+	cl := a.lgClient()
 	if cl == nil || st.busy != "" {
 		return
 	}
@@ -372,13 +420,18 @@ func lgTemplates() []selOpt {
 
 // ---- the sidebar entry ----
 
-// lgEntry is Legion's row in the herdr sidebar, under Boards. It is there
-// with another computer's agents on show too: squads live on this
-// computer's server, but their members may be that computer's panes, and
-// the entry gone there read as Legion missing (Discord: jym).
+// lgEntry is Legion's row in the herdr sidebar, under Boards. With
+// another computer's agents on show it is that computer's Legion
+// (Discord: jym: the entry was gone there, then it opened this
+// computer's, empty).
 func (a *App) lgEntry(c *ui.Context, p *theme.Palette, sel hdsSel) {
+	if sel.Host != nil {
+		a.lgUseHost(sel.Host.ID)
+	} else {
+		a.lgUseHost("")
+	}
 	st := a.lg()
-	if st.unsupported || a.client == nil {
+	if st.unsupported || a.lgClient() == nil {
 		return
 	}
 	if !st.fetched {
@@ -926,11 +979,11 @@ func (a *App) lgDeployDialog(c *ui.Context, p *theme.Palette) {
 	close := func() { f.open = false }
 	send := func() {
 		task := strings.TrimSpace(f.task)
-		if task == "" || f.busy || s == nil || a.client == nil {
+		if task == "" || f.busy || s == nil || a.lgClient() == nil {
 			return
 		}
 		f.busy, f.err = true, ""
-		cl, id, scout := a.client, s.ID, f.scoutOnly && lgHasScout(s)
+		cl, id, scout := a.lgClient(), s.ID, f.scoutOnly && lgHasScout(s)
 		go func() {
 			ctx, cancel := context.WithTimeout(a.ctx, 2*time.Minute)
 			defer cancel()

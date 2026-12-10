@@ -70,16 +70,17 @@ type lgBattleState struct {
 
 var (
 	lgBattlesMu sync.Mutex
-	lgBattles   = map[*App]*lgBattleState{}
+	lgBattles   = map[lgKey]*lgBattleState{}
 )
 
 func (a *App) lgb() *lgBattleState {
+	k := lgKey{a, a.lgHost()} // each computer's operations (lg_page.go)
 	lgBattlesMu.Lock()
 	defer lgBattlesMu.Unlock()
-	st := lgBattles[a]
+	st := lgBattles[k]
 	if st == nil {
 		st = &lgBattleState{ops: map[string]*lgOpEntry{}, ui: map[string]*lgOpUI{}}
-		lgBattles[a] = st
+		lgBattles[k] = st
 	}
 	return st
 }
@@ -103,7 +104,7 @@ const lgOpRefresh = 8 * time.Second
 // fetching it when it is not here yet or is stale. nil while it loads or
 // when there is none.
 func (a *App) lgOpWant(key string) *api.LegionOpView {
-	if key == "ref:" || key == "op:" || a.client == nil || a.lg().unsupported {
+	if key == "ref:" || key == "op:" || a.lgClient() == nil || a.lg().unsupported {
 		return nil
 	}
 	st := a.lgb()
@@ -122,7 +123,7 @@ func (a *App) lgOpWant(key string) *api.LegionOpView {
 }
 
 func (a *App) lgOpFetch(key string, e *lgOpEntry) {
-	cl := a.client
+	cl := a.lgClient()
 	e.fetching, e.stale = true, false
 	e.seq++
 	seq := e.seq
@@ -188,7 +189,7 @@ func (a *App) lgOpStale() {
 // replaces the view. busy names the button that spins.
 func (a *App) lgOpDo(v *api.LegionOpView, busy, action string, body map[string]any, done func()) {
 	st := a.lgb()
-	cl := a.client
+	cl := a.lgClient()
 	if cl == nil || v == nil || st.busy != "" {
 		return
 	}
@@ -239,13 +240,31 @@ func (a *App) lgHere() *api.LegionOpView {
 
 // lgOpenRef opens a member's or the commander's chat: an Alma thread, or a
 // herdr pane here or on another computer.
+//
+// On another computer's Legion a ref is that computer's: its Alma chat,
+// shown through its remote chat, or a pane of its herdr.
 func (a *App) lgOpenRef(ref string) {
+	on := a.lg().host
 	switch {
 	case strings.HasPrefix(ref, "alma:"):
-		a.navigate(strings.TrimPrefix(ref, "alma:"))
+		route := strings.TrimPrefix(ref, "alma:")
+		if on == "" {
+			a.navigate(route)
+			return
+		}
+		r := a.rcRoot()
+		k := r.rcKid(on)
+		if k == nil {
+			return
+		}
+		r.rcPick(on, false) // leaves Herdr for Alma's side, showing that computer
+		k.navigate(route)
 	case strings.HasPrefix(ref, "herdr:"):
 		rest := strings.TrimPrefix(ref, "herdr:")
 		host := herdr.LocalHostID
+		if on != "" {
+			host = on
+		}
 		if i := strings.Index(rest, "/"); i > 0 {
 			host, rest = rest[:i], rest[i+1:]
 		}
@@ -1165,7 +1184,7 @@ func (a *App) lgDebriefCard(c *ui.Context, p *theme.Palette, v *api.LegionOpView
 
 func (a *App) lgFollowup(op, kind string) {
 	st := a.lgb()
-	cl := a.client
+	cl := a.lgClient()
 	if cl == nil || st.busy != "" {
 		return
 	}
@@ -1346,7 +1365,7 @@ func (a *App) lgPerkDialog(c *ui.Context, p *theme.Palette) {
 	}
 	close := func() { st.perk = "" }
 	pick := func(choice string) {
-		cl := a.client
+		cl := a.lgClient()
 		if cl == nil || st.busy != "" || u == nil {
 			return
 		}
