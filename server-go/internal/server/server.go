@@ -251,6 +251,7 @@ type Server struct {
 	loops       *loopTimer          // G50: Go's loop timer while Node is idle (g50_loops.go)
 	loopOwner   atomic.Int32        // G208: who holds the loops (g208_loopsown.go)
 	schedOwner  atomic.Int32        // G209: who holds the scheduled sends (g209_schedown.go)
+	parkCtx     atomic.Pointer[context.Context] // G239: Run's context, for what a park starts again
 	hbOwner     atomic.Int32        // G211: who holds the heartbeat (g211_heartown.go)
 	activityNow func() time.Time    // G212: the digest's clock (tests; nil = time.Now)
 	Bun        *bun.Sandbox             // the bun executions started through /api/bun/execute (B33)
@@ -2258,6 +2259,7 @@ func (s *Server) awaitHandovers(ctx context.Context) {
 // Run starts the child and the WebSocket upstreams; it returns when ctx
 // ends, after the child has stopped.
 func (s *Server) Run(ctx context.Context) error {
+	s.parkCtx.Store(&ctx)
 	s.migrateSchema(ctx)
 	s.lazyBoot(ctx) // G19: start Node now only when this launch needs it
 	s.herdrGoStart(ctx) // G136

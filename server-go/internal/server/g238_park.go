@@ -36,5 +36,5 @@ func (s *Server) parkRearms() []func() {
 	if s.activator != nil {
 		hooks = append(hooks, s.activator.Parked)
 	}
-	return hooks
+	return append(hooks, s.parkIdle()...) // G239
 }

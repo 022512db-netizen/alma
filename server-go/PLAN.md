@@ -25764,3 +25764,17 @@ owed again, so the next child starts from the native app's displays,
 grants, idle time and focus, not from none). Tests: TestG238bParked,
 TestG238bActivateParked. Next: capture host, the cron and heartbeat owners,
 the WaitDemanded one-shots, then a parker.
+
+## G239
+
+The idle launch's one-shots start again at a park (`parkIdle`, part of
+parkRearms; Run's context is kept in `parkCtx`): scheduled sends and loops
+a Node that started first held are Go's again for the rest of the run
+(owner Node → none → Go's idle take, so a later Node is told
+ALMA_GO_SCHEDSENDS / ALMA_GO_LOOPS; with the G49/G50 kill switches the
+idle-only timer runs to the next wake), the team member's socket comes back
+to Go, and the background-resume handover waits for the next wake again.
+The capture host needs no hook (its Resync hands the host to every ready
+child); its nodeOwned case is for the parker to refuse. Test:
+TestG239ParkIdle. Next: cron/heartbeat owners and Node's SIGTERM stop ops,
+herdr watch, tasks mirror, activity, then the parker.
