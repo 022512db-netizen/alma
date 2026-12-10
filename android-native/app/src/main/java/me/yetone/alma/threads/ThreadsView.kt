@@ -142,6 +142,12 @@ fun ThreadsView(app: AppModel) {
         }
     }
     LaunchedEffect(path.ids) { app.chatListOpen = path.ids.firstOrNull() == me.yetone.alma.personal.PersonalRoute.THREADS }
+    // A phone's chat list is a page over Alma's conversation; unfolded to two
+    // columns the list is the left column, so that page goes, or the right
+    // side drew a second list beside it (Discord: ɴᴇᴋᴏ, Galaxy Z Fold 7).
+    if (wide && path.ids.firstOrNull() == me.yetone.alma.personal.PersonalRoute.THREADS) {
+        SideEffect { if (path.ids.firstOrNull() == me.yetone.alma.personal.PersonalRoute.THREADS) path.set(path.ids.drop(1)) }
+    }
     LaunchedEffect(Unit) {
         when (DevFlags.env("ALMA_DEV_SCREEN")) {
             "settings", "addmac", "voiceinput", "termfont", "scheme", "connlog" -> app.settingsOpen = true
@@ -952,6 +958,19 @@ fun ThreadsView(app: AppModel) {
         MoreFoldersSheet(ws.displayName, ws.folders, onDismiss = { foldersOf = null }) { app.setProjectFolders(ws.id, it) }
     }
     desktop?.let { d -> ComputerSheet(d) { desktop = null } }
+    // Text shared from another app: the chat picked opens, and its composer
+    // takes the words (ShareTarget.kt).
+    app.pendingShare?.let { share ->
+        if (share.expired) { SideEffect { app.pendingShare = null }; return@let }
+        me.yetone.alma.chat.ShareTargetSheet(app, share, onDismiss = { app.pendingShare = null }) { id ->
+            Haptics.impact(Haptics.Impact.Light)
+            val target = id ?: app.newDraftThread()
+            app.shareDraft = me.yetone.alma.chat.ShareDraft(target, share.text)
+            app.pendingShare = null
+            app.settingsOpen = false
+            if (id == null) path.set(listOf(target)) else app.requestedThreadId = target
+        }
+    }
     RenameThreadSheet(app, rename) { rename = it }
     PaletteLayer(app, palette, { palette = false }) { palette = false; newChat(null) }
 }

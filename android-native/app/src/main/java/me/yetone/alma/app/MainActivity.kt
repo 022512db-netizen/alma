@@ -213,6 +213,7 @@ class MainActivity : ComponentActivity() {
 
     private fun handle(intent: Intent?) {
         if (PushCenter.handleTap(app, intent)) return
+        me.yetone.alma.chat.ShareIntent.parse(intent)?.let { app.pendingShare = it; return }
         AlmaShortcuts.parse(intent)?.let { action ->
             Log.app.info("shortcut $action")
             app.pendingIntent = PendingShortcut(action)

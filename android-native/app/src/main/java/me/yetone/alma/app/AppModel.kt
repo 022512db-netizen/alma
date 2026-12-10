@@ -211,6 +211,11 @@ class AppModel {
     var pendingIntent by mutableStateOf<PendingShortcut?>(null)
     /** Alma's conversation is on screen for a shortcut: its composer listens. */
     var composerIntent by mutableStateOf<PendingShortcut?>(null)
+    /** Text shared from another app, waiting for the reader to pick its
+     *  chat (ShareTarget.kt). */
+    var pendingShare by mutableStateOf<me.yetone.alma.chat.SharedText?>(null)
+    /** A shared text on its way into a chat's composer. */
+    var shareDraft by mutableStateOf<me.yetone.alma.chat.ShareDraft?>(null)
     var landOnAnswerThreadId by mutableStateOf<String?>(null)
 
     /** The model and effort picked for the computer on screen: each
@@ -482,6 +487,7 @@ class AppModel {
         requestedThreadId = null
         requestedPush = false
         composerIntent = null
+        shareDraft = null
         landOnAnswerThreadId = null
         visibleThread = null
         pushCapable = null

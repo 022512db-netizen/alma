@@ -744,6 +744,17 @@ fun ComposerView(model: ThreadModel, more: List<MenuItem> = emptyList()) {
         if (intent.action == me.yetone.alma.app.PendingShortcut.Action.VoiceChat) listenForShortcut(shortcutLifecycle)
     }
 
+    // What another app shared, placed in this chat (ShareTarget.kt): after
+    // the chat's own draft, for the reader to add a word and send.
+    LaunchedEffect(app.shareDraft, model.threadId) {
+        val share = app.shareDraft ?: return@LaunchedEffect
+        if (share.threadId != model.threadId || model.editing != null) return@LaunchedEffect
+        app.shareDraft = null
+        if (text.isEmpty() && attachments.isEmpty()) restoreDraft()
+        text = if (text.isEmpty()) share.text else text + "\n" + share.text
+        runCatching { focusRequester.requestFocus() }
+    }
+
     /** The words as the panel's Polish left them (null: it couldn't; the
      *  words as said) go into the field to look over, as Edit puts them. */
     fun placePolished(polished: String?) {
