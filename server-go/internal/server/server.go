@@ -1796,6 +1796,7 @@ func New(cfg Config) *Server {
 		s.registerIabFetch(r, cookieJar)    // G203
 		s.startSimulatorLive()               // G199
 	}
+	registerIabRTCPage(r) // G205: the bridge window's page, refused
 	s.startScreenLive(r) // G201e2: /ws/screen, opt-in
 	// G23: /ws/team's connect frame while Node is idle, for a server
 	// hosting no team and a member of none (ALMA_NODE_GEN_LAZY_TEAMWS=1).
@@ -2930,6 +2931,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if s.screenLiveSocket(w, r) { // G201e2: the phone's Screen tab
+			return
+		}
+		if s.iabRTCSocket(w, r) { // G205: the bridge window's socket, refused
 			return
 		}
 		// B66: the native app's in-app browser host, and the phone's live

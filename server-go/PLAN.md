@@ -25189,3 +25189,15 @@ surrogate pair, no database, or a write error leaves it to Node's
 `writeTeamForGo` (which gained the same op). Kill switch
 `ALMA_NODE_TEAM_INVITE_REVOKE=1`. Contract: TestCtTeamB38
 `invite revoke none`.
+
+## G205 — /iab-rtc-bridge and /ws/iab-rtc-bridge in Go
+
+iab-rtc-bridge.ts serves the bridge page and takes its socket only for its
+per-run token, which only its hidden BrowserWindow ever gets; the headless
+server has no such window (the native app is the bridge). So every request
+gets Node's refusal, and Go gives it without starting Node: GET
+/iab-rtc-bridge is 403 with an empty body, the socket closes 4403 "bad
+bridge token" (a revoked device's socket stays Node's, which closes it
+`device_revoked` first). Kill switch `ALMA_NODE_IAB_RTC_PAGE=1`. Contract:
+TestIabRtcBridgeToken, TestWsIabRtcBridgeBadToken. The runtime-bound list
+in routes.sh / ROUTES.md drops the page and G203's clipboard and fetch.
