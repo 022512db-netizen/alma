@@ -25720,3 +25720,18 @@ plugin answer, the row Go wrote). Node's mirror hears of the generation
 (MarkLocal); broadcasts go out on the bridge. Kill switch
 `ALMA_NODE_AWAKE_TURN=1`. Tests: TestG236AwakeTurn, TestG236AwakeFallback,
 TestG236AwakeNotTaken, TestG236AwakeStopDuringPrepare.
+
+## G237 — after a Node park, the hubs are Go's again
+
+Nothing parked the lazy child yet, and a wake was one-way: `/ws/threads`
+kept `upEver` and every `wshub.Channel` kept `everUp`, so after the first
+send Go's hub never served a client alone again. Now a bridge that drops
+while the child is idle (`nodechild.Supervisor.Park`) rearms both:
+threads' `onParked` clears `upEver` (and the compaction / turn-end fan-out
+state Node owned), and `Channel.rearm` clears `everUp` / `handoverDown`, so
+the clients Node's drop closed reconnect to Go's hub, and the next send that
+needs Node wakes it and hands over as at the first wake. A drop while Node
+is wanted (a crash, a restart) keeps the hub Node's. Kill switch
+`ALMA_NODE_PARK_REARM=1`. Tests: TestG237ParkedHubBackInGo,
+TestG237Rearm. Next: the other sticky handovers (personal, cron/heartbeat
+owners, OnReady resyncs, WaitDemanded one-shots), then a parker.

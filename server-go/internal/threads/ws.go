@@ -248,6 +248,7 @@ func New(upstream func() string, secret string, waitReady func(context.Context) 
 			s.forgetStopHolds()
 			s.onBridgeDown()
 			s.Channel.CloseAll(websocket.StatusGoingAway, "")
+			s.onParked()
 		},
 	}
 	return s

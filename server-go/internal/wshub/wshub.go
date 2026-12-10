@@ -254,6 +254,18 @@ func (ch *Channel) AwaitHandover(ctx context.Context) {
 	}
 }
 
+// rearm (G237): an upstream that dropped because the lazy Node child was
+// parked (Idle again) leaves the channel as it was before Node first came:
+// the next wake hands over again (AwaitHandover waits for the upstream
+// once more). Kill switch ALMA_NODE_PARK_REARM=1.
+func (ch *Channel) rearm() {
+	if ch.Idle == nil || !ch.Idle() || os.Getenv("ALMA_NODE_PARK_REARM") == "1" {
+		return
+	}
+	ch.everUp.Store(false)
+	ch.handoverDown.Store(false)
+}
+
 // WaitUpstream blocks until the upstream is connected (or ctx ends).
 func (ch *Channel) WaitUpstream(ctx context.Context) error {
 	ch.mu.Lock()
@@ -433,6 +445,7 @@ func (ch *Channel) RunUpstream(ctx context.Context) {
 		if ch.OnUpstreamDown != nil {
 			ch.OnUpstreamDown()
 		}
+		ch.rearm()
 		if ctx.Err() == nil && !errors.Is(err, context.Canceled) {
 			log.Printf("[wshub] %s upstream dropped: %v", ch.Name, err)
 		}

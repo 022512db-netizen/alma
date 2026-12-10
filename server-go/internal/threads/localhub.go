@@ -46,6 +46,7 @@ import (
 	"context"
 	"encoding/json"
 	"log"
+	"os"
 	"time"
 
 	"github.com/coder/websocket"
@@ -65,6 +66,26 @@ func (s *Service) LocalOpen() bool { return s.local() }
 
 // onUpstreamUp: the bridge connected; Node's hub from here on.
 func (s *Service) onUpstreamUp() { s.upEver.Store(true) }
+
+// onParked (G237): the bridge dropped and the lazy child is idle again
+// (nodechild.Supervisor.Park): the hub is Go's again, as before Node first
+// came. Every bridged client was just closed (OnUpstreamDown), so each one
+// that reconnects is opened by Go's hub; the next send that needs Node
+// wakes it and hands over as at the first wake. A drop while Node is
+// wanted (a crash, a restart) keeps the hub Node's. Kill switch
+// ALMA_NODE_PARK_REARM=1.
+func (s *Service) onParked() {
+	if s.LocalHub == nil || !s.LocalHub() || os.Getenv("ALMA_NODE_PARK_REARM") == "1" {
+		return
+	}
+	s.localMu.Lock()
+	s.compacting = nil
+	s.turnEndFanned = nil
+	s.localMu.Unlock()
+	if s.upEver.Swap(false) {
+		log.Printf("[GoLazy] threads hub back in Go (Node parked)")
+	}
+}
 
 // localSnapshot is generatingSnapshotMessage() as a Node started now would
 // send it; s.localMu is held.
