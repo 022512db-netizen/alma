@@ -7212,6 +7212,14 @@
             "rev": "Reviewer",
             "sco": "Scout"
         },
+        "fromBarracks": "From barracks",
+        "fromBarracksEmpty": "Everyone in the barracks is already in this squad.",
+        "formationTip": {
+            "relay": "One engineer at a time: each starts when the one before has finished and been checked.",
+            "pincer": "The task is split by area and every engineer starts at once; the reviewer checks the whole at the end.",
+            "race": "Every engineer takes the same task at once, each in its own worktree; the reviewer compares them and the best one is kept.",
+            "cover": "The engineer does one step, the reviewer checks it, then the next. Never two steps unchecked."
+        },
         "formation": {
             "relay": "Relay",
             "pincer": "Pincer",

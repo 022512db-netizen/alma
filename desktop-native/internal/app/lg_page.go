@@ -333,6 +333,21 @@ func lgFormation(f string) string {
 	return f
 }
 
+// lgFormationTip is a formation's play, as the commander is told it.
+func lgFormationTip(f string) string {
+	switch f {
+	case "relay":
+		return i18n.T("legion.formationTip.relay", "One engineer at a time: each starts when the one before has finished and been checked.")
+	case "pincer":
+		return i18n.T("legion.formationTip.pincer", "The task is split by area and every engineer starts at once; the reviewer checks the whole at the end.")
+	case "race":
+		return i18n.T("legion.formationTip.race", "Every engineer takes the same task at once, each in its own worktree; the reviewer compares them and the best one is kept.")
+	case "cover":
+		return i18n.T("legion.formationTip.cover", "The engineer does one step, the reviewer checks it, then the next. Never two steps unchecked.")
+	}
+	return ""
+}
+
 func lgRank(level int, name string) string {
 	keys := []string{"recruit", "corporal", "sergeant", "secondLieutenant", "lieutenant", "captain", "major", "colonel"}
 	if level >= 0 && level < len(keys) {
@@ -449,6 +464,7 @@ func (a *App) lgPage(c *ui.Context, p *theme.Palette) {
 	// the Barracks, where no battle is drawn).
 	a.lgPerkDialog(c, p)
 	a.lgRecruitDialog(c, p)
+	a.lgPickDialog(c, p)
 	a.lgDeployDialog(c, p)
 	a.lgDeleteDialog(c, p)
 }
@@ -660,9 +676,16 @@ func (a *App) lgBody(c *ui.Context, p *theme.Palette) {
 				}
 				if s.ActiveOp == nil {
 					x := a.lgx()
-					if g4Btn(c.Key("lg-add"), p, g4B{v: g4Ghost, sm: true, icon: bdIPlus, iconSize: 12, label: i18n.T("legion.recruit", "Recruit")}).Clicked() {
-						x.recruit = lgRecruitForm{open: true, pres: x.recruit.pres, role: "eng", agent: "claude"}
-					}
+					ui.Row(c.Key("lg-add-row")).Gap(4).AlignItems(ui.Center).Children(func() {
+						if g4Btn(c.Key("lg-add"), p, g4B{v: g4Ghost, sm: true, icon: bdIPlus, iconSize: 12, label: i18n.T("legion.recruit", "Recruit")}).Clicked() {
+							x.recruit = lgRecruitForm{open: true, pres: x.recruit.pres, role: "eng", agent: "claude"}
+						}
+						// Someone already in the barracks joins from here, without
+						// going over to the barracks for them (Discord: Freedom).
+						if g4Btn(c.Key("lg-pick"), p, g4B{v: g4Ghost, sm: true, label: i18n.T("legion.fromBarracks", "From barracks")}).Clicked() {
+							x.pickOpen = true
+						}
+					})
 				}
 			})
 			a.lgFormationRow(c, p, s)
@@ -730,7 +753,7 @@ func lgSlotCard(c *ui.Context, p *theme.Palette, i int, sl api.LegionSlot) bool 
 	if u != nil {
 		name = lgCallsign(u.Callsign)
 	}
-	b := ui.ButtonBase(c.Key("slot-"+strconv.Itoa(i))).Column().Width(190).Grow(1).MaxWidth(260).Gap(6).Padding(10, 12).Radius(9).Border(1, p.Border).Label(name)
+	b := ui.ButtonBase(c.Key("slot-"+strconv.Itoa(i))).Column().FillWidth().FillHeight().AlignItems(ui.Start).Gap(6).Padding(10, 12).Radius(9).Border(1, p.Border).Label(name)
 	if b.Hovered() {
 		b.Background(p.Foreground.Alpha(.035))
 	}

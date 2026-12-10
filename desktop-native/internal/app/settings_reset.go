@@ -312,6 +312,12 @@ type sSegItemKey struct{}
 // returns the picked value and whether one was picked. icons, when set,
 // leads each label with its icon.
 func sSegmented(c *ui.Context, p *theme.Palette, id, value string, opts []selOpt, icons ...*ui.SVG) (string, bool) {
+	return sSegmentedTips(c, p, id, value, opts, nil, icons...)
+}
+
+// sSegmentedTips is sSegmented with a tooltip on each segment, tips[i] for
+// opts[i] ("" for none): what a choice does where its name alone can't say.
+func sSegmentedTips(c *ui.Context, p *theme.Palette, id, value string, opts []selOpt, tips []string, icons ...*ui.SVG) (string, bool) {
 	picked, ok := "", false
 	track := p.Muted
 	if p.Dark {
@@ -328,6 +334,9 @@ func sSegmented(c *ui.Context, p *theme.Palette, id, value string, opts []selOpt
 			on := o.value == value
 			b := ui.ButtonBase(c.Key(o.value)).Height(swControlH-4.875).Padding(0, sgStep10).Radius(radiusMd - 1).Gap(sgStep4).
 				Justify(ui.Center).AlignItems(ui.Center).Label(o.label).Selected(on)
+			if i < len(tips) && tips[i] != "" {
+				b.Tooltip(tips[i])
+			}
 			under := pill.item(b, on)
 			fg := p.MutedForeground
 			switch {

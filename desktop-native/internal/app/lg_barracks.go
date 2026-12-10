@@ -41,6 +41,11 @@ type lgxState struct {
 	modelBuf string
 	modelFor string
 	recruit  lgRecruitForm
+	slotsW   float32 // the slot grid's width, last frame
+
+	// the squad's From barracks dialog
+	pickOpen bool
+	pickPres presence
 
 	// bases
 	bases        *api.LegionBases
@@ -101,12 +106,19 @@ func (a *App) lgFormationRow(c *ui.Context, p *theme.Palette, s *api.LegionSquad
 	st := a.lg()
 	lgSection(c, p, "lg-sec-form", i18n.T("legion.formation", "Formation"), func() {
 		if s.ActiveOp != nil {
-			lgChip(c, p, "lg-form-ro", lgFormation(s.Formation))
+			ui.Box(c.Key("lg-form-ro-tip")).Tooltip(lgFormationTip(s.Formation)).Children(func() {
+				lgChip(c, p, "lg-form-ro", lgFormation(s.Formation))
+			})
 			return
 		}
-		if v, ok := sSegmented(c, p, "lg-form-seg", s.Formation, []selOpt{
-			{"relay", lgFormation("relay")}, {"pincer", lgFormation("pincer")}, {"race", lgFormation("race")}, {"cover", lgFormation("cover")},
-		}); ok && st.busy == "" {
+		// Each formation's play on hover: the names alone don't tell them
+		// apart (Discord: Freedom).
+		forms := []string{"relay", "pincer", "race", "cover"}
+		opts, tips := make([]selOpt, len(forms)), make([]string, len(forms))
+		for i, f := range forms {
+			opts[i], tips[i] = selOpt{f, lgFormation(f)}, lgFormationTip(f)
+		}
+		if v, ok := sSegmentedTips(c, p, "lg-form-seg", s.Formation, opts, tips); ok && st.busy == "" {
 			a.lgSquadSet(s, "formation", map[string]any{"formation": v})
 		}
 	})
@@ -126,32 +138,48 @@ func (a *App) lgSquadSet(s *api.LegionSquad, busy string, body map[string]any) {
 	})
 }
 
-// lgSlots is the squad's slots, left to right, the commander first; a
-// short line between two marks a support link (they win more together).
+// lgSlots is the squad's slots, the commander first, in a grid of equal
+// columns: cards of one width whose rows line up. They were a wrapping row
+// of cards that grew to fill each line, so a short last line's cards came
+// out wider than the ones above them and out of step with them (Discord:
+// Freedom). A short line between two marks a support link (they win more
+// together); it sits in the gap, and only between cards on one line.
 func (a *App) lgSlots(c *ui.Context, p *theme.Palette, s *api.LegionSquad) {
 	x := a.lgx()
-	ui.Row(c.Key("lg-slots")).FillWidth().Wrap().GapY(8).AlignItems(ui.Center).Children(func() {
+	cols := lgSlotCols(x.slotsW)
+	grid := ui.Grid(c.Key("lg-slots")).Columns(cols).Gap(lgSlotGap).FillWidth()
+	if b := grid.Bounds(); b.W > 0 && b.W != x.slotsW {
+		x.slotsW = b.W
+		c.AnimationFrame()
+	}
+	grid.Children(func() {
 		for i, sl := range s.Slots {
-			if i > 0 {
-				link := slices.Contains(s.Links, i-1)
-				ui.Box(c.Key("lk-"+strconv.Itoa(i))).Width(10).Height(2).Shrink(0).Radius(1).Margin(0, 2).
-					Background(func() ui.Color {
-						if link {
-							return p.Foreground.Alpha(.6)
-						}
-						return ui.Color{}
-					}()).Tooltip(func() string {
-					if link {
-						return i18n.T("legion.support.tip", "Support: these two win more side by side")
-					}
-					return ""
-				}())
-			}
-			if lgSlotCard(c, p, i, sl) && sl.Unit != nil {
-				x.unit = sl.Unit.ID
-			}
+			ui.Box(c.Key("cell-" + strconv.Itoa(i))).FillWidth().FillHeight().MinWidth(0).Children(func() {
+				if lgSlotCard(c, p, i, sl) && sl.Unit != nil {
+					x.unit = sl.Unit.ID
+				}
+				if i > 0 && i%cols != 0 && slices.Contains(s.Links, i-1) {
+					ui.Box(c.Key("lk")).Absolute().Left(-lgSlotGap+2).Top(20).Size(lgSlotGap-4, 2).Radius(1).
+						Background(p.Foreground.Alpha(.6)).Tooltip(i18n.T("legion.support.tip", "Support: these two win more side by side"))
+				}
+			})
 		}
 	})
+}
+
+const (
+	lgSlotGap   = 12
+	lgSlotTrack = 190 // a card's least width
+)
+
+// lgSlotCols is how many slot columns fit w: as many lgSlotTrack-wide ones
+// as fit, at least one. A squad of fewer keeps the same columns, so its
+// cards are as wide as a full squad's.
+func lgSlotCols(w float32) int {
+	if w <= 0 {
+		return 3
+	}
+	return max(1, int((w+lgSlotGap)/(lgSlotTrack+lgSlotGap)))
 }
 
 // lgOrdersEdit is the standing orders: the five used most, the rest under
@@ -607,12 +635,7 @@ func (a *App) lgUnitDialog(c *ui.Context, p *theme.Palette) {
 			}
 			if s := st.squad(); s != nil && u != nil && s.ActiveOp == nil && !slices.ContainsFunc(s.Slots, func(sl api.LegionSlot) bool { return sl.UnitID == u.ID }) {
 				if g4Btn(c.Key("u-join"), p, g4B{v: g4Primary, label: i18n.T("legion.join", "Add to {{name}}", "name", s.Name), disabled: st.busy != ""}).Clicked() {
-					slots := []map[string]any{}
-					for _, sl := range s.Slots {
-						slots = append(slots, map[string]any{"unitId": sl.UnitID, "area": sl.Area})
-					}
-					slots = append(slots, map[string]any{"unitId": u.ID})
-					a.lgSquadSet(s, "slots", map[string]any{"slots": slots})
+					a.lgSquadSet(s, "slots", map[string]any{"slots": lgSlotsWith(s, u.ID)})
 					close()
 				}
 			} else if s != nil && u != nil && s.ActiveOp == nil {
@@ -723,6 +746,83 @@ func (a *App) lgImportUnit() {
 }
 
 // lgRecruitDialog recruits a unit: from a role's template, or from a chat
+// lgPickDialog is the squad's From barracks: everyone in the barracks who
+// is not in this squad yet, each added with a click; the list stays open
+// for the next.
+func (a *App) lgPickDialog(c *ui.Context, p *theme.Palette) {
+	st := a.lg()
+	x := a.lgx()
+	s := st.squad()
+	open := x.pickOpen && s != nil && s.ActiveOp == nil && x.view == lgViewSquad
+	close := func() { x.pickOpen = false }
+	bdDialog(c, p, "lg-pick-dlg", &x.pickPres, open, close, 460, func() {
+		if s == nil {
+			return
+		}
+		g4DlgHeader(c, p, i18n.T("legion.fromBarracks", "From barracks"), "")
+		free := lgNotIn(st.roster, s)
+		ui.Scroll(c.Key("lg-pick-scroll")).MaxHeight(420).FillWidth().Children(func() {
+			ui.Column(c).FillWidth().Gap(2).Padding(4, 13, 13, 13).Children(func() {
+				if len(free) == 0 {
+					ui.Text(c, i18n.T("legion.fromBarracksEmpty", "Everyone in the barracks is already in this squad.")).
+						FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).Padding(6.5)
+					return
+				}
+				for _, u := range free {
+					b := ui.ButtonBase(c.Key("pk-"+u.ID)).FillWidth().Gap(10).AlignItems(ui.Center).Padding(8, 10).Radius(7).Label(lgCallsign(u.Callsign))
+					if st.busy != "" {
+						b.Disabled(true)
+					}
+					if b.Hovered() {
+						b.Background(p.Foreground.Alpha(.05))
+					}
+					b.Transition(colorFade(hoverDuration)).Children(func() {
+						ui.Text(c, lgCallsign(u.Callsign)).FontSize(textSm).FontWeight(600).LineHeight(lhSm).TextColor(p.Foreground).Shrink(0)
+						who := lgAgent(u.Agent)
+						if u.Model != "" {
+							who += " · " + u.Model
+						}
+						ui.Text(c, who).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
+						ui.Spacer(c).Grow(1)
+						lgPips(c, p, u.Rank)
+						ui.Text(c, lgRole(u.Role)).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Shrink(0)
+					})
+					if b.Clicked() && st.busy == "" {
+						a.lgSquadSet(s, "slots", map[string]any{"slots": lgSlotsWith(s, u.ID)})
+					}
+				}
+			})
+		})
+		g4DlgFooter(c, func() {
+			ui.Box(c).Grow(1)
+			if g4Btn(c.Key("pk-done"), p, g4B{v: g4Outline, label: i18n.T("common.close", "Close")}).Clicked() {
+				close()
+			}
+		})
+	})
+}
+
+// lgNotIn is the roster less the squad's members, in roster order.
+func lgNotIn(roster []api.LegionUnit, s *api.LegionSquad) []api.LegionUnit {
+	out := []api.LegionUnit{}
+	for _, u := range roster {
+		if !slices.ContainsFunc(s.Slots, func(sl api.LegionSlot) bool { return sl.UnitID == u.ID }) {
+			out = append(out, u)
+		}
+	}
+	return out
+}
+
+// lgSlotsWith is the squad's slots, as the server takes them, with unit
+// added at the end.
+func lgSlotsWith(s *api.LegionSquad, unit string) []map[string]any {
+	slots := []map[string]any{}
+	for _, sl := range s.Slots {
+		slots = append(slots, map[string]any{"unitId": sl.UnitID, "area": sl.Area})
+	}
+	return append(slots, map[string]any{"unitId": unit})
+}
+
 // that went well.
 func (a *App) lgRecruitDialog(c *ui.Context, p *theme.Palette) {
 	st := a.lg()
