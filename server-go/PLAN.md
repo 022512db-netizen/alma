@@ -25118,6 +25118,15 @@ Node's until later.
   wakes the display (Shift, at most every 15s) and fails "black";
   xdotool input placed by the X monitors; WithLockCheck over it all.
   Tests use an in-test X source.
+- G202h: linuxscreen WaylandScreen, waylandScreen: a wlroots desktop the
+  server reaches itself. grim shoots the output by name at its real
+  (fractional) scale, or the region when ALMA_NO_LINUX_SHARP_CAPTURE=1;
+  the outputs are known for 2s; asleep monitors are woken first, and a
+  failed grim wakes them and tries once more only when something woke;
+  the wake ends in a one-pixel pointer jiggle back to the cursor. Input:
+  the virtual pointer across the whole layout (reconnected after the
+  compositor hung up), paced clicks, wheel scroll, wtype keys and text
+  with Return between lines. Tests use a fake pointer and runner.
 
-Next: openLinuxScreen/waylandScreen, typeToUnlock, the native host's
-session report, and Linux on Go.
+Next: openLinuxScreen, typeToUnlock, the native host's session report,
+and Linux on Go.
