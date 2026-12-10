@@ -692,55 +692,26 @@ data class HerdrAgentSettings(
     val aliases: Map<String, String> = emptyMap(),
     /** Other model IDs the user configured (ANTHROPIC_MODEL, settings `model`…). */
     val configured: List<String> = emptyList(),
-    /** What the session starts on, for before its first reply names the model. */
+    /** What the session starts on, for before its first reply names the
+     *  model: an alias as the model it maps to. */
     val defaultModel: String? = null,
+    /** What the session was started on (`models.start`), an alias as is
+     *  ("opus"), and the level (`models.effort`); an older computer sends neither. */
+    val start: String? = null,
+    val startEffort: String? = null,
 ) {
-    /** The model in use: the transcript's, or before any reply what the session starts on. */
-    val current: String? get() = model ?: defaultModel
-
-    /** The alias of the family the model belongs to, if it is one of [models]. */
-    val family: String? get() {
-        val m = current?.lowercase() ?: return null
-        return models.firstOrNull { m.contains(it.first) }?.first
-    }
-
-    /** "claude-opus-5-5" reads "Opus 5.5"; a name, or another provider's ID, stays as it is. */
-    val modelName: String? get() = current?.let(::displayName)
-
-    /** One entry of the picker's Model section. [argument] follows `/model`; null for a printed name that can't be sent. */
-    data class ModelChoice(val argument: String?, val name: String, val checked: Boolean, val assumed: String?)
-
-    /** The four aliases, each named with the model the user pointed it at
-     *  ("Sonnet → glm-4.6"); then the model in use when it is none of them;
-     *  then the other models configured. One entry is always checked. */
-    val modelChoices: List<ModelChoice> get() {
-        val now = current?.trim()?.lowercase()
-        val same = { m: String -> now != null && m.lowercase() == now }
-        val exactAlias = models.firstOrNull { aliases[it.first]?.let(same) ?: false }?.first
-        val exactConfigured = if (exactAlias == null) configured.firstOrNull(same) else null
-        val familyAlias = if (exactAlias == null && exactConfigured == null) family?.takeIf { aliases[it] == null } else null
-        val out = models.map { (alias, name) ->
-            val checked = alias == exactAlias || alias == familyAlias
-            val target = aliases[alias]
-            if (target != null) ModelChoice(alias, "$name → ${displayName(target)}", checked, target)
-            else ModelChoice(alias, if (checked) modelName ?: name else name, checked, name)
-        }.toMutableList()
-        val mapped = aliases.values.map { it.lowercase() }.toSet()
-        val others = configured.filter { it.lowercase() !in mapped }.distinctBy { it.lowercase() }
-        val model = current?.trim()
-        if (exactAlias == null && exactConfigured == null && familyAlias == null && !model.isNullOrEmpty()) {
-            out += ModelChoice(model.takeUnless { ' ' in it }, displayName(model), true, model)
-        }
-        out += others.map { ModelChoice(it, displayName(it), it == exactConfigured, it) }
-        return out
-    }
-
     companion object {
         fun from(j: JsonValue?): HerdrAgentSettings {
             val config = j?.get("models")
             val aliases = (config?.get("aliases")?.obj ?: emptyMap()).mapNotNull { (k, v) -> v.string?.trim()?.takeIf { it.isNotEmpty() }?.let { k to it } }.toMap()
             val configured = (config?.get("configured")?.array ?: emptyList()).mapNotNull { it.string?.trim()?.takeIf { s -> s.isNotEmpty() } }
-            return HerdrAgentSettings(j?.get("model")?.string, j?.get("effort")?.string, known = j != null, aliases = aliases, configured = configured, defaultModel = config?.get("default")?.string)
+            val text = { v: JsonValue? -> v?.string?.trim()?.takeIf { it.isNotEmpty() } }
+            return HerdrAgentSettings(
+                j?.get("model")?.string, j?.get("effort")?.string, known = j != null, aliases = aliases, configured = configured,
+                defaultModel = config?.get("default")?.string,
+                start = text(config?.get("start")),
+                startEffort = text(config?.get("effort"))?.lowercase(),
+            )
         }
 
         private val claudeModelRe = Regex("""claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?(\[1m\])?""")
@@ -755,9 +726,8 @@ data class HerdrAgentSettings(
         /** A model ID typed in for `/model`, or null when it can't be one. */
         fun customModel(typed: String): String? = typed.trim().takeIf { it.isNotEmpty() && it.none(Char::isWhitespace) }
 
-        /** The aliases Claude Code's `/model` takes, and the levels `/effort` takes. */
+        /** The aliases Claude Code's `/model` takes. */
         val models = listOf("fable" to "Fable", "opus" to "Opus", "sonnet" to "Sonnet", "haiku" to "Haiku")
-        val efforts = listOf("low" to "Low", "medium" to "Medium", "high" to "High", "xhigh" to "Extra high", "max" to "Max", "auto" to "Auto")
     }
 }
 

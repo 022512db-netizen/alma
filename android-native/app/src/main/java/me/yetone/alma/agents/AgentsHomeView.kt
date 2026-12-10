@@ -386,7 +386,7 @@ fun AgentsHomeView(workspaceID: String? = null) {
         val lazy = agent?.hasChat == true
         if (worktreeOn || lazy) {
             val base = (snapshot.workspace(ws.id) ?: ws).worktree.base
-            val launch = if (lazy && agent != null) AgentLaunchChoice(agent) { model.launchCatalog(ws, agent) } else null
+            val launch = if (lazy && agent != null) AgentLaunchChoice(agent) { model.launchCatalog(ws, agent, cwd) } else null
             launch?.load(app.scope)
             val t = PendingTabs.begin(
                 title = ws.label,

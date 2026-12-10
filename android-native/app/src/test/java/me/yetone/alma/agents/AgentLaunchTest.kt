@@ -216,6 +216,101 @@ class AgentLaunchTest {
         assertEquals(emptyList<String>(), none.args)
     }
 
+    @Test fun theCurrentModelAndLevelAreRead() {
+        val c = catalog(claude.replace("\"models\":[", "\"current\":{\"model\":\" opus \",\"effort\":\"XHigh\"},\"models\":["))
+        assertEquals(AgentLaunchCurrent("opus", "xhigh"), c.current)
+        // Either may be missing; neither, or not an object, is nothing.
+        assertEquals(AgentLaunchCurrent(null, "high"), catalog("""{"models":[],"current":{"effort":"high"}}""").current)
+        assertEquals(AgentLaunchCurrent("claude-opus-5-5", null), catalog("""{"models":[],"current":{"model":"claude-opus-5-5","effort":""}}""").current)
+        assertNull(catalog("""{"models":[],"current":{}}""").current)
+        assertNull(catalog("""{"models":[],"current":"opus"}""").current)
+        assertNull(catalog(claude).current)
+    }
+
+    @Test fun modelsAreNamedAndFoundByWhatTheAgentCallsThem() {
+        val c = catalog("""{"models":[{"id":"opus","label":"Opus"},{"id":"opus[1m]","label":"Opus (1M)"},{"id":"sonnet"},{"id":"opusplan","label":"Opus Plan"}],"efforts":[]}""")
+        assertEquals("opus", c.listed("opus")?.id)
+        assertEquals("opus", c.listed("OPUS")?.id)
+        assertEquals("opus", c.listed("claude-opus-5-5")?.id)
+        assertEquals("opus[1m]", c.listed("claude-opus-5-5[1m]")?.id)
+        assertEquals("opusplan", c.listed("opusplan")?.id)
+        assertEquals("sonnet", c.listed("Sonnet 4.5")?.id)
+        assertNull(c.listed("glm-4.6"))
+        assertNull(c.listed(" "))
+        // The list's name, else Claude's id read as a name, else the id.
+        assertEquals("Opus", c.name("opus"))
+        assertEquals("sonnet", c.name("sonnet"))
+        assertEquals("Opus 5.5", c.name("claude-opus-5-5"))
+        assertEquals("glm-4.6", c.name("glm-4.6"))
+    }
+
+    @Test fun defaultIsNamedForWhatItStarts() {
+        val c = catalog(claude.replace("\"models\":[", "\"current\":{\"model\":\"claude-sonnet-4-5\",\"effort\":\"max\"},\"models\":["))
+        // Claude's full id, read as a name.
+        assertEquals("Sonnet 4.5", c.currentModelName)
+        assertEquals("max", c.currentEffort(null))
+        assertEquals("max", c.currentEffort("opus"))
+        // A model that doesn't take the config's level: its own default.
+        assertEquals("low", c.currentEffort("haiku"))
+        assertNull(c.currentEffort("instant"))
+        // No level in the config: the default model's own.
+        val bare = catalog("""{"models":[{"id":"haiku","label":"Haiku","defaultEffort":"low"}],"efforts":["low","high"],"current":{"model":"haiku"}}""")
+        assertEquals("Haiku", bare.currentModelName)
+        assertEquals("low", bare.currentEffort(null))
+        // An old computer: nothing known.
+        assertNull(catalog(claude).currentModelName)
+        assertNull(catalog(claude).currentEffort(null))
+    }
+
+    @Test fun theChipsNameTheModelEvenWithNoPick() = runBlocking {
+        val c = catalog(claude.replace("\"models\":[", "\"current\":{\"model\":\"opus\",\"effort\":\"high\"},\"models\":["))
+        val choice = AgentLaunchChoice(AgentKind.Claude) { c }
+        // Before the answer: Default.
+        assertNull(choice.modelLabel)
+        assertNull(choice.effortLevel)
+        choice.load(CoroutineScope(Dispatchers.Unconfined))
+        assertEquals("Opus", choice.modelLabel)
+        assertEquals("Opus", choice.defaultModelName)
+        assertEquals("high", choice.effortLevel)
+        assertNull(choice.checkedModel)
+        assertNull(choice.checkedEffort)
+        choice.chooseModel("haiku")
+        assertEquals("Haiku", choice.modelLabel)
+        // high is one haiku takes, so the config's still applies.
+        assertEquals("high", choice.effortLevel)
+        choice.chooseModel("instant")
+        assertNull(choice.effortLevel)
+        choice.chooseEffort("low")
+        assertNull(choice.effortLevel) // not one instant takes
+        choice.chooseModel("sonnet")
+        choice.chooseEffort("max")
+        assertEquals("max", choice.effortLevel)
+        assertEquals("max", choice.checkedEffort)
+    }
+
+    @Test fun aTypedModelIsKeptAsCustom() {
+        val c = catalog(claude)
+        val typed = c.withModel(AgentLaunchPick(null, "high"), "glm-4.6", custom = true)
+        assertEquals(AgentLaunchPick("glm-4.6", "high", custom = true), typed)
+        assertEquals(listOf("--model", "glm-4.6", "--effort", "high"), c.args(typed))
+        // A listed id is never custom; a flag is never a model.
+        assertEquals(AgentLaunchPick("opus", null), c.withModel(AgentLaunchPick(), "opus", custom = true))
+        assertEquals(AgentLaunchPick(), c.withModel(AgentLaunchPick(), "-p", custom = true))
+        // Remembered: a custom one survives, an unlisted uncustom one doesn't.
+        val back = AgentLaunchPick.decode(typed.encoded())
+        assertEquals(typed, back)
+        assertEquals(typed, c.restore(back))
+        assertEquals(AgentLaunchPick(null, "high"), c.restore(AgentLaunchPick("glm-4.6", "high")))
+        assertFalse(AgentLaunchPick.decode(AgentLaunchPick("opus").encoded())!!.custom)
+        // Shown by its id.
+        val choice = AgentLaunchChoice(AgentKind.Claude) { c }
+        choice.load(CoroutineScope(Dispatchers.Unconfined))
+        choice.chooseModel("glm-4.6", custom = true)
+        assertEquals("glm-4.6", choice.modelLabel)
+        assertEquals("glm-4.6", choice.checkedModel)
+        assertTrue(choice.pick.custom)
+    }
+
     @Test fun shellWordsQuoteWhatNeedsIt() {
         assertEquals("--model", shellWord("--model"))
         assertEquals("model_reasoning_effort=high", shellWord("model_reasoning_effort=high"))

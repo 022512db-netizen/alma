@@ -690,10 +690,12 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
         return null
     }
 
-    /** The models [agent] can be started on here, and the flags that do it
-     *  (GET /api/herdr/models); null when the computer doesn't answer. */
-    suspend fun launchCatalog(agent: AgentKind): AgentLaunchCatalog? {
-        val r = try { backend.get("/api/herdr/models?agent=" + queryEncode(agent.raw)) } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
+    /** The models [agent] can be started on here, the flags that do it, and
+     *  what it starts on by itself in [cwd]'s config (GET /api/herdr/models);
+     *  null when the computer doesn't answer. */
+    suspend fun launchCatalog(agent: AgentKind, cwd: String? = null): AgentLaunchCatalog? {
+        val path = "/api/herdr/models?agent=" + queryEncode(agent.raw) + (cwd?.takeIf { it.isNotBlank() }?.let { "&cwd=" + queryEncode(it) } ?: "")
+        val r = try { backend.get(path) } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
         if (r == null || !r.isOK) return null
         return AgentLaunchCatalog.decode(r.json)
     }

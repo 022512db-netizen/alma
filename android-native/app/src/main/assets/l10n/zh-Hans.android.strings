@@ -377,3 +377,6 @@
 "Ultra" = "极高";
 "Couldn't open the chat" = "无法打开对话";
 "Send to" = "发送到";
+"Default · %@" = "默认 · %@";
+"Use" = "使用";
+"Compact context" = "压缩上下文";

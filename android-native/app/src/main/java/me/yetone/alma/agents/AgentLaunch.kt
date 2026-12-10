@@ -5,11 +5,17 @@
 // (electron/herdr/agent-models.ts, server-go/internal/herdr/agent_models.go):
 //
 //   { "models": [{ "id", "label"?, "group"?, "description"?, "efforts"?, "defaultEffort"? }],
-//     "efforts": ["low", …], "launch"?: { "model"?: ["--model", "{model}"], "effort"?: [...] } }
+//     "efforts": ["low", …], "launch"?: { "model"?: ["--model", "{model}"], "effort"?: [...] },
+//     "current"?: { "model"?, "effort"? } }
 //
 // No `launch` (an older computer, or an agent like OpenCode that can't be
 // started on one): no pickers. The flags go after any of the computer's own
-// in agent.start's `args`; "Default" passes none.
+// in agent.start's `args`; "Default" passes none. `current` is what the
+// agent starts on with no flags, from its own config, so Default can say
+// what it is ("Default · Opus"); an older computer doesn't send it.
+//
+// A running Claude chat uses the same list and chips (AgentSessionPick):
+// there a pick sends `/model` or `/effort` instead.
 
 package me.yetone.alma.agents
 
@@ -53,16 +59,38 @@ data class AgentModelOption(
 }
 
 /** What's picked: null is "Default", no flag. */
-data class AgentLaunchPick(val model: String? = null, val effort: String? = null) {
+data class AgentLaunchPick(
+    val model: String? = null,
+    val effort: String? = null,
+    /** The model was typed in, not picked from the list: kept even where
+     *  the computer doesn't list it. */
+    val custom: Boolean = false,
+) {
     val isDefault: Boolean get() = model == null && effort == null
 
-    fun encoded(): String = JsonValue.of("model" to model, "effort" to effort).text
+    fun encoded(): String = JsonValue.of("model" to model, "effort" to effort, "custom" to (if (custom) true else null)).text
 
     companion object {
         fun decode(text: String?): AgentLaunchPick? {
             val j = text?.let { JsonValue.parse(it) } ?: return null
             if (j !is JsonValue.Obj) return null
-            return AgentLaunchPick(j["model"]?.string?.takeIf { it.isNotBlank() }, j["effort"]?.string?.takeIf { it.isNotBlank() })
+            val model = j["model"]?.string?.takeIf { it.isNotBlank() }
+            return AgentLaunchPick(model, j["effort"]?.string?.takeIf { it.isNotBlank() }, custom = model != null && j["custom"]?.bool == true)
+        }
+    }
+}
+
+/** What the agent starts on with no flags, as its own config says
+ *  (`current`): a model id or alias as written there, and a level. */
+data class AgentLaunchCurrent(val model: String? = null, val effort: String? = null) {
+    companion object {
+        fun from(j: JsonValue?): AgentLaunchCurrent? {
+            if (j !is JsonValue.Obj) return null
+            val c = AgentLaunchCurrent(
+                j["model"]?.string?.trim()?.takeIf { it.isNotEmpty() },
+                j["effort"]?.string?.trim()?.lowercase()?.takeIf { it.isNotEmpty() },
+            )
+            return c.takeIf { it.model != null || it.effort != null }
         }
     }
 }
@@ -76,8 +104,41 @@ data class AgentLaunchCatalog(
     val modelArgs: List<String>? = null,
     /** `launch.effort`: the flags that set its thinking level, `{effort}` in them. */
     val effortArgs: List<String>? = null,
+    /** What it starts on with nothing picked; null where the computer doesn't say. */
+    val current: AgentLaunchCurrent? = null,
 ) {
     fun model(id: String?): AgentModelOption? = id?.let { m -> models.firstOrNull { it.id == m } }
+
+    /** The listed model [name] is: by its id (in any case), else, for
+     *  Claude's full ids and the names `/model` prints ("claude-opus-5-5",
+     *  "Opus 5.5"), the alias of its family — the 1M one where it says so. */
+    fun listed(name: String?): AgentModelOption? {
+        val n = name?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        model(n)?.let { return it }
+        val lower = n.lowercase()
+        models.firstOrNull { it.id.lowercase() == lower }?.let { return it }
+        val family = models.filter { FAMILY.matches(it.id) && lower.contains(it.id) }.maxByOrNull { it.id.length } ?: return null
+        if ("[1m]" in lower || "(1m)" in lower) model(family.id + "[1m]")?.let { return it }
+        return family
+    }
+
+    /** What to call [model]: the list's name for that id, else Claude's id
+     *  read as a name ("claude-opus-5-5" is "Opus 5.5"), else the id. */
+    fun name(model: String): String =
+        (model(model) ?: models.firstOrNull { it.id.equals(model, ignoreCase = true) })?.title ?: HerdrAgentSettings.displayName(model)
+
+    /** The model Default starts, by name; null where the config doesn't say. */
+    val currentModelName: String? get() = current?.model?.let(::name)
+
+    /** The level the agent thinks at with [model] picked (null: Default)
+     *  and no level picked: its config's, where the model takes it, else
+     *  the model's own default (the one Default starts, with none picked). */
+    fun currentEffort(model: String?): String? {
+        val levels = efforts(model)
+        current?.effort?.takeIf { it in levels }?.let { return it }
+        val m = if (model != null) this.model(model) else listed(current?.model)
+        return m?.defaultEffort?.takeIf { levels.isEmpty() || it in levels }
+    }
 
     /** The model picker shows. */
     val canPickModel: Boolean get() = modelArgs != null && models.isNotEmpty()
@@ -106,15 +167,17 @@ data class AgentLaunchCatalog(
      *  doesn't take. */
     fun restore(saved: AgentLaunchPick?): AgentLaunchPick {
         if (saved == null) return AgentLaunchPick()
-        val m = saved.model?.takeIf { canPickModel && model(it) != null && validModelId(it) }
+        val m = saved.model?.takeIf { canPickModel && validModelId(it) && (model(it) != null || saved.custom) }
         val effort = saved.effort?.takeIf { effortArgs != null && it in efforts(m) }
-        return AgentLaunchPick(m, effort)
+        return AgentLaunchPick(m, effort, custom = m != null && saved.custom && model(m) == null)
     }
 
-    /** [pick] with [model] chosen: its level kept when the new model takes it. */
-    fun withModel(pick: AgentLaunchPick, model: String?): AgentLaunchPick {
-        val effort = pick.effort?.takeIf { it in efforts(model) }
-        return AgentLaunchPick(model, effort)
+    /** [pick] with [model] chosen: its level kept when the new model takes
+     *  it. A [custom] one is typed in: kept though the list doesn't have it. */
+    fun withModel(pick: AgentLaunchPick, model: String?, custom: Boolean = false): AgentLaunchPick {
+        val m = model?.takeIf { validModelId(it) }
+        val effort = pick.effort?.takeIf { it in efforts(m) }
+        return AgentLaunchPick(m, effort, custom = m != null && custom && model(m) == null)
     }
 
     /** The models in the picker's sections: those with no provider first,
@@ -143,8 +206,18 @@ data class AgentLaunchCatalog(
                 val parts = a.map { it.string ?: return null }
                 return parts.takeIf { p -> p.isNotEmpty() && p.any { slot in it } }
             }
-            return AgentLaunchCatalog(models, efforts, template("model", "{model}"), template("effort", "{effort}"))
+            return AgentLaunchCatalog(models, efforts, template("model", "{model}"), template("effort", "{effort}"), AgentLaunchCurrent.from(j["current"]))
         }
+
+        /** A Claude family's alias ("opus"): what a full id is matched by. */
+        private val FAMILY = Regex("[a-z]{4,}")
+
+        /** Claude Code's `/model` aliases and `/effort` levels, for a
+         *  running chat on a computer too old to list them. */
+        val claudeFallback = AgentLaunchCatalog(
+            HerdrAgentSettings.models.map { (id, name) -> AgentModelOption(id, name) },
+            listOf("low", "medium", "high", "xhigh", "max"),
+        )
 
         /** A model id fit for a command line's argument, never read as a flag. */
         fun validModelId(id: String): Boolean =
@@ -164,13 +237,45 @@ object AgentLaunchPrefs {
     fun save(agent: AgentKind, pick: AgentLaunchPick) = store.set(key(agent), if (pick.isDefault) null else pick.encoded())
 }
 
+/** What the model and thinking-level chips and the model sheet work on
+ *  (AgentLaunchPicker.kt): a new chat's pick before it starts
+ *  ([AgentLaunchChoice]), or a running Claude chat's `/model` and
+ *  `/effort` ([AgentSessionPick]). */
+interface AgentModelPicking {
+    /** The list; null until the computer answers. */
+    val catalog: AgentLaunchCatalog?
+    val canPickModel: Boolean
+    val canPickEffort: Boolean
+    /** Anything to pick at all. */
+    val available: Boolean get() = canPickModel || canPickEffort
+    /** The levels the model takes, least to most. */
+    val efforts: List<String>
+    /** The sheet's check: a model's id, or one typed in; null on Default. */
+    val checkedModel: String?
+    /** The level menu's check; null on Default. */
+    val checkedEffort: String?
+    /** What the model chip says; null: "Default", nothing being known. */
+    val modelLabel: String?
+    /** The level the effort chip says; null: "Default". */
+    val effortLevel: String?
+    /** What Default runs, for "Default · Opus"; null where nobody says. */
+    val defaultModelName: String?
+    val defaultEffort: String?
+    /** The computer is too old to say which model is in use. */
+    val outdated: Boolean get() = false
+    fun chooseModel(id: String?, custom: Boolean = false)
+    fun chooseEffort(level: String?)
+    /** Screenshot rigs: "sheet" or "effort" opens that picker at once. */
+    val devOpen: String? get() = null
+}
+
 /** One new chat's pick, while its page waits for the first message. */
 class AgentLaunchChoice(
     val agent: AgentKind,
     private val fetch: suspend () -> AgentLaunchCatalog?,
-) {
+) : AgentModelPicking {
     /** What the computer offers; null until it answers (or if it can't). */
-    var catalog by mutableStateOf<AgentLaunchCatalog?>(null)
+    override var catalog by mutableStateOf<AgentLaunchCatalog?>(null)
         private set
     var pick by mutableStateOf(AgentLaunchPick())
         private set
@@ -179,12 +284,18 @@ class AgentLaunchChoice(
     private var touched = false
     private var loading = false
 
-    val canPickModel: Boolean get() = catalog?.canPickModel == true
-    val canPickEffort: Boolean get() = catalog?.canPickEffort(pick.model) == true
-    /** Anything to pick at all. */
-    val available: Boolean get() = canPickModel || canPickEffort
-    val efforts: List<String> get() = catalog?.efforts(pick.model).orEmpty()
+    override val canPickModel: Boolean get() = catalog?.canPickModel == true
+    override val canPickEffort: Boolean get() = catalog?.canPickEffort(pick.model) == true
+    override val efforts: List<String> get() = catalog?.efforts(pick.model).orEmpty()
     val model: AgentModelOption? get() = catalog?.model(pick.model)
+
+    override val checkedModel: String? get() = pick.model
+    override val checkedEffort: String? get() = pick.effort
+    /** The pick's name, else the model the agent starts on by itself. */
+    override val modelLabel: String? get() = pick.model?.let { catalog?.name(it) ?: it } ?: defaultModelName
+    override val effortLevel: String? get() = pick.effort ?: defaultEffort
+    override val defaultModelName: String? get() = catalog?.currentModelName
+    override val defaultEffort: String? get() = catalog?.currentEffort(pick.model)
 
     /** The flags the agent starts with. */
     val args: List<String> get() = catalog?.args(pick).orEmpty()
@@ -207,27 +318,149 @@ class AgentLaunchChoice(
         }
     }
 
-    fun chooseModel(id: String?) {
+    override fun chooseModel(id: String?, custom: Boolean) {
         val c = catalog ?: return
         touched = true
-        pick = c.withModel(pick, id)
+        pick = c.withModel(pick, id, custom)
         AgentLaunchPrefs.save(agent, pick)
     }
 
-    fun chooseEffort(level: String?) {
+    override fun chooseEffort(level: String?) {
         val c = catalog ?: return
         touched = true
-        pick = AgentLaunchPick(pick.model, level?.takeIf { it in c.efforts(pick.model) })
+        pick = pick.copy(effort = level?.takeIf { it in c.efforts(pick.model) })
         AgentLaunchPrefs.save(agent, pick)
     }
 
-    /** Screenshot rigs: "sheet" or "effort" opens that picker at once. */
-    internal var devOpen: String? = null
+    override var devOpen: String? = null
+        internal set
 
     /** Test and screenshot rigs: a catalog as if the computer had answered. */
     internal fun devSet(c: AgentLaunchCatalog, p: AgentLaunchPick = c.restore(AgentLaunchPrefs.load(agent))) {
         catalog = c
         pick = p
+    }
+}
+
+/** A running Claude chat's model and level, read against the picker's
+ *  list: what the transcript says, else what the session was started on
+ *  (`models.start` / `models.effort`), else what Claude's config starts on
+ *  (`current`). An older computer that lists nothing gets Claude's aliases. */
+class AgentSessionModels(server: AgentLaunchCatalog?, val settings: HerdrAgentSettings) {
+    /** The list: aliases the user pointed elsewhere named with what they
+     *  run ("Sonnet → glm-4.6"), then the other models configured. */
+    val catalog: AgentLaunchCatalog = run {
+        val base = server?.takeIf { it.models.isNotEmpty() } ?: AgentLaunchCatalog.claudeFallback.copy(current = server?.current)
+        val named = base.models.map { m ->
+            settings.aliases[m.id]?.let { t -> m.copy(label = m.title + " → " + HerdrAgentSettings.displayName(t)) } ?: m
+        }
+        val taken = (base.models.map { it.id } + settings.aliases.values).map { it.lowercase() }.toSet()
+        val extra = settings.configured.filter { it.lowercase() !in taken }.distinctBy { it.lowercase() }
+            .filter { AgentLaunchCatalog.validModelId(it) }
+            .map { AgentModelOption(it, HerdrAgentSettings.displayName(it).takeIf { n -> n != it }) }
+        base.copy(models = named + extra)
+    }
+
+    /** The model the session runs on; null on Default (`/model default`). */
+    val model: String? = settings.model.let { m ->
+        if (m != null) m.trim().takeUnless { it.isEmpty() || it.equals("default", ignoreCase = true) }
+        else settings.start ?: settings.defaultModel
+    }
+
+    /** The row it is: the alias pointed at it, else the listed one (an
+     *  alias pointed elsewhere never by its family's name), else itself. */
+    val checkedModel: String? = model?.let { m ->
+        settings.aliases.entries.firstOrNull { it.value.equals(m, ignoreCase = true) && catalog.model(it.key) != null }?.key
+            ?: catalog.listed(m)?.takeIf { it.id.equals(m, ignoreCase = true) || settings.aliases[it.id.removeSuffix("[1m]")] == null }?.id
+            ?: m
+    }
+
+    /** The listed model it is, for the levels it takes. */
+    private val listedID: String? get() = checkedModel?.takeIf { catalog.model(it) != null }
+
+    /** The level it runs at; null on Default (`/effort auto`). */
+    val effort: String? = settings.effort.let { e ->
+        if (e != null) e.trim().lowercase().takeUnless { it.isEmpty() || it == "auto" } else settings.startEffort
+    }
+
+    val efforts: List<String> get() = catalog.efforts(listedID)
+    val modelLabel: String? get() = model?.let(catalog::name) ?: catalog.currentModelName
+    val defaultEffort: String? get() = catalog.currentEffort(listedID)
+    val effortLevel: String? get() = effort ?: defaultEffort
+
+    companion object {
+        /** `/model`'s argument for a pick: the id (null: "default"), or a
+         *  typed one when it can be one. */
+        fun modelCommand(id: String?, custom: Boolean): String? {
+            if (id == null) return "/model default"
+            val m = if (custom) HerdrAgentSettings.customModel(id) else id.takeIf { AgentLaunchCatalog.validModelId(it) }
+            return m?.let { "/model $it" }
+        }
+
+        fun effortCommand(level: String?): String = "/effort " + (level ?: "auto")
+    }
+}
+
+/** A running Claude chat's picker: the same list and chips as a new chat,
+ *  where a pick sends Claude Code's `/model` or `/effort` and the chat
+ *  assumes it until the transcript says so itself. */
+class AgentSessionPick(
+    private val fetch: suspend () -> AgentLaunchCatalog?,
+    private val chat: AgentChatModel,
+    private val send: (String) -> Unit,
+) : AgentModelPicking {
+    private var server by mutableStateOf<AgentLaunchCatalog?>(null)
+    private var loading = false
+
+    private val now: AgentSessionModels get() = AgentSessionModels(server, chat.settings)
+
+    override val catalog: AgentLaunchCatalog get() = now.catalog
+    override val canPickModel: Boolean get() = true
+    override val canPickEffort: Boolean get() = now.efforts.isNotEmpty()
+    override val efforts: List<String> get() = now.efforts
+    override val checkedModel: String? get() = now.checkedModel
+    override val checkedEffort: String? get() = now.effort
+    override val modelLabel: String? get() = now.modelLabel
+    override val effortLevel: String? get() = now.effortLevel
+    override val defaultModelName: String? get() = now.catalog.currentModelName
+    override val defaultEffort: String? get() = now.defaultEffort
+    override val outdated: Boolean get() = !chat.settings.known
+
+    /** Asks the computer once (again after a failure). */
+    fun load(scope: CoroutineScope) {
+        if (server != null || loading) return
+        loading = true
+        scope.launch {
+            try {
+                server = fetch()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+            } finally {
+                loading = false
+            }
+        }
+    }
+
+    override fun chooseModel(id: String?, custom: Boolean) {
+        val command = AgentSessionModels.modelCommand(id, custom) ?: return
+        send(command)
+        // A typed id Claude Code checks with the provider before it
+        // switches: nothing is assumed.
+        if (!custom) chat.assume(model = id?.let { chat.settings.aliases[it] ?: it } ?: "default")
+    }
+
+    override fun chooseEffort(level: String?) {
+        send(AgentSessionModels.effortCommand(level))
+        chat.assume(effort = level ?: "auto")
+    }
+
+    override var devOpen: String? = null
+        internal set
+
+    /** Test and screenshot rigs: the list as if the computer had answered. */
+    internal fun devSet(c: AgentLaunchCatalog?) {
+        server = c
     }
 }
 

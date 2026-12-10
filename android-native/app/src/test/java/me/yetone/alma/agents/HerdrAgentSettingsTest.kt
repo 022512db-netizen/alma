@@ -2,44 +2,168 @@ package me.yetone.alma.agents
 
 import me.yetone.alma.support.JsonValue
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The Claude Code model picker, for sessions routed to another provider (Discord: caleas_). */
+/** A running Claude chat's model and level, read against the picker's list:
+ *  the transcript, then what the session started on, then Claude's config;
+ *  sessions routed to another provider too (Discord: caleas_). */
 class HerdrAgentSettingsTest {
     private fun settings(json: String) = HerdrAgentSettings.from(JsonValue.parse(json))
-    private fun names(s: HerdrAgentSettings) = s.modelChoices.map { it.name }
-    private fun checked(s: HerdrAgentSettings) = s.modelChoices.filter { it.checked }.map { it.name }
+    private fun session(json: String, server: AgentLaunchCatalog? = null) = AgentSessionModels(server, settings(json))
+    private fun ids(s: AgentSessionModels) = s.catalog.models.map { it.id }
+    private fun names(s: AgentSessionModels) = s.catalog.models.map { it.title }
 
-    @Test fun aComputerThatSendsNoConfigShowsTheFourAliases() {
-        val s = settings("""{"model":"claude-opus-5-5","effort":"high"}""")
-        assertEquals(listOf("Fable", "Opus 5.5", "Sonnet", "Haiku"), names(s))
-        assertEquals(listOf("Opus 5.5"), checked(s))
+    private val claude = AgentLaunchCatalog.decode(
+        JsonValue.parse(
+            """{"models":[{"id":"opus","label":"Opus"},{"id":"sonnet","label":"Sonnet"},{"id":"haiku","label":"Haiku","efforts":["low","high"],"defaultEffort":"low"},
+                {"id":"opus[1m]","label":"Opus (1M context)"},{"id":"opusplan","label":"Opus Plan Mode"}],
+               "efforts":["low","medium","high","xhigh","max"],
+               "launch":{"model":["--model","{model}"],"effort":["--effort","{effort}"]},
+               "current":{"model":"opus","effort":"xhigh"}}""",
+        ),
+    )
+
+    @Test fun anOlderComputerThatListsNothingGetsClaudesAliases() {
+        val s = session("""{"model":"claude-opus-5-5","effort":"high"}""")
+        assertEquals(listOf("fable", "opus", "sonnet", "haiku"), ids(s))
+        assertEquals(listOf("low", "medium", "high", "xhigh", "max"), s.efforts)
+        // The transcript's model, checked by its family's alias, named as Claude says it.
+        assertEquals("opus", s.checkedModel)
+        assertEquals("Opus 5.5", s.modelLabel)
+        assertEquals("high", s.effort)
+        assertEquals("high", s.effortLevel)
     }
 
-    @Test fun anotherProvidersModelIsShownChecked() {
-        val s = settings("""{"model":"glm-4.6"}""")
-        assertEquals(listOf("Fable", "Opus", "Sonnet", "Haiku", "glm-4.6"), names(s))
-        assertEquals(listOf("glm-4.6"), checked(s))
-        assertEquals("glm-4.6", s.modelChoices.last().argument)
+    @Test fun theComputersListIsUsedAndItsWideModelChecked() {
+        val s = session("""{"model":"claude-opus-5-5[1m]","effort":"max"}""", claude)
+        assertEquals("opus[1m]", s.checkedModel)
+        assertEquals("Opus 5.5 (1M)", s.modelLabel)
+        // A printed name finds its alias too.
+        assertEquals("sonnet", session("""{"model":"Sonnet 4.5"}""", claude).checkedModel)
+        assertEquals("opusplan", session("""{"model":"opusplan"}""", claude).checkedModel)
+        assertEquals("Opus Plan Mode", session("""{"model":"opusplan"}""", claude).modelLabel)
+    }
+
+    @Test fun anotherProvidersModelIsItsOwnCheckedRow() {
+        val s = session("""{"model":"glm-4.6"}""")
+        assertEquals("glm-4.6", s.checkedModel)
+        assertNull(s.catalog.listed("glm-4.6"))
+        assertEquals("glm-4.6", s.modelLabel)
     }
 
     @Test fun aliasesAreNamedWithWhatTheyRun() {
-        val s = settings("""{"model":"glm-4.6","models":{"aliases":{"sonnet":"glm-4.6","haiku":"glm-4.5-air"},"configured":["kimi-k2","GLM-4.6"]}}""")
+        val s = session("""{"model":"glm-4.6","models":{"aliases":{"sonnet":"glm-4.6","haiku":"glm-4.5-air"},"configured":["kimi-k2","GLM-4.6"]}}""")
         assertEquals(listOf("Fable", "Opus", "Sonnet → glm-4.6", "Haiku → glm-4.5-air", "kimi-k2"), names(s))
-        assertEquals(listOf("Sonnet → glm-4.6"), checked(s))
-        assertEquals("sonnet", s.modelChoices[2].argument)
-        assertEquals("glm-4.6", s.modelChoices[2].assumed)
+        assertEquals("sonnet", s.checkedModel)
     }
 
     @Test fun aMappedAliasIsNotCheckedByItsFamilyName() {
-        val s = settings("""{"model":"claude-sonnet-4-5","models":{"aliases":{"sonnet":"glm-4.6"}}}""")
-        assertEquals(listOf("Sonnet 4.5"), checked(s))
+        val s = session("""{"model":"claude-sonnet-4-5","models":{"aliases":{"sonnet":"glm-4.6"}}}""")
+        assertEquals("claude-sonnet-4-5", s.checkedModel)
+        assertEquals("Sonnet 4.5", s.modelLabel)
     }
 
-    @Test fun beforeAnyReplyTheStartModelIsInUse() {
-        val s = settings("""{"model":null,"models":{"aliases":{},"configured":["deepseek-chat"],"default":"deepseek-chat"}}""")
-        assertEquals(listOf("deepseek-chat"), checked(s))
+    @Test fun beforeAnyReplyWhatTheSessionStartedOn() {
+        // models.start and models.effort: what it was started with.
+        val s = session("""{"model":null,"effort":null,"models":{"start":"sonnet","effort":"MAX","default":"claude-sonnet-4-5"}}""", claude)
+        assertEquals("sonnet", s.model)
+        assertEquals("sonnet", s.checkedModel)
+        assertEquals("Sonnet", s.modelLabel)
+        assertEquals("max", s.effort)
+        // An older computer: the start model it did send.
+        val old = session("""{"model":null,"models":{"aliases":{},"configured":["deepseek-chat"],"default":"deepseek-chat"}}""")
+        assertEquals("deepseek-chat", old.checkedModel)
+        // The transcript wins over both.
+        val replied = session("""{"model":"claude-opus-5-5","effort":"low","models":{"start":"sonnet","effort":"max"}}""", claude)
+        assertEquals("claude-opus-5-5", replied.model)
+        assertEquals("opus", replied.checkedModel)
+        assertEquals("low", replied.effort)
+    }
+
+    @Test fun nothingKnownFallsBackToClaudesConfigThenDefault() {
+        val s = session("""{"model":null}""", claude)
+        assertNull(s.checkedModel)
+        assertEquals("Opus", s.modelLabel)
+        assertNull(s.effort)
+        assertEquals("xhigh", s.effortLevel)
+        // A computer that says nothing at all: "Default".
+        val bare = session("""{"model":null}""")
+        assertNull(bare.modelLabel)
+        assertNull(bare.effortLevel)
+        // An older Mac's notice: no settings at all.
+        assertFalse(HerdrAgentSettings.from(null).known)
+        assertTrue(settings("""{"model":null}""").known)
+    }
+
+    @Test fun defaultAndAutoAreDefault() {
+        val s = session("""{"model":"default","effort":"auto","models":{"start":"sonnet","effort":"max"}}""", claude)
+        assertNull(s.model)
+        assertNull(s.checkedModel)
+        assertEquals("Opus", s.modelLabel)
+        assertNull(s.effort)
+        assertEquals("xhigh", s.effortLevel)
+    }
+
+    @Test fun theLevelsFollowTheListedModel() {
+        val s = session("""{"model":"claude-haiku-4-5"}""", claude)
+        assertEquals("haiku", s.checkedModel)
+        assertEquals(listOf("low", "high"), s.efforts)
+        // Claude's config level isn't one haiku takes: haiku's own default.
+        assertEquals("low", s.effortLevel)
+    }
+
+    @Test fun picksBecomeClaudesCommands() {
+        assertEquals("/model opus", AgentSessionModels.modelCommand("opus", false))
+        assertEquals("/model default", AgentSessionModels.modelCommand(null, false))
+        assertEquals("/model glm-4.6", AgentSessionModels.modelCommand("  glm-4.6\n", true))
+        assertNull(AgentSessionModels.modelCommand("glm 4.6", true))
+        assertNull(AgentSessionModels.modelCommand("-p", false))
+        assertEquals("/effort high", AgentSessionModels.effortCommand("high"))
+        assertEquals("/effort auto", AgentSessionModels.effortCommand(null))
+    }
+
+    @Test fun aSessionPickSendsAndAssumes() {
+        val chat = AgentChatModel("p1")
+        val sent = mutableListOf<String>()
+        val pick = AgentSessionPick({ claude }, chat) { sent += it }
+        pick.devSet(claude)
+        assertTrue(pick.available)
+        assertEquals("Opus", pick.modelLabel)
+        assertEquals("Opus", pick.defaultModelName)
+        assertEquals("xhigh", pick.defaultEffort)
+        // A chat whose computer sends no settings: the notice.
+        assertTrue(pick.outdated)
+        pick.chooseModel("sonnet")
+        pick.chooseEffort("max")
+        assertEquals(listOf("/model sonnet", "/effort max"), sent)
+        assertEquals("sonnet", pick.checkedModel)
+        assertEquals("Sonnet", pick.modelLabel)
+        assertEquals("max", pick.checkedEffort)
+        pick.chooseModel(null)
+        pick.chooseEffort(null)
+        assertEquals("/model default", sent[2])
+        assertEquals("/effort auto", sent[3])
+        assertNull(pick.checkedModel)
+        assertNull(pick.checkedEffort)
+        assertEquals("Opus", pick.modelLabel)
+        // A typed id goes as is and nothing is assumed: Claude checks it first.
+        pick.chooseModel("glm-4.6", custom = true)
+        assertEquals("/model glm-4.6", sent[4])
+        assertNull(pick.checkedModel)
+    }
+
+    @Test fun anAliasPickAssumesWhatItRuns() {
+        val chat = AgentChatModel("p1")
+        val pick = AgentSessionPick({ null }, chat) {}
+        // An older computer: Claude's aliases, there before any answer.
+        assertTrue(pick.available)
+        assertEquals(listOf("fable", "opus", "sonnet", "haiku"), pick.catalog.models.map { it.id })
+        assertNull(pick.modelLabel)
+        pick.chooseModel("opus")
+        assertEquals("opus", pick.checkedModel)
     }
 
     @Test fun customModelIds() {

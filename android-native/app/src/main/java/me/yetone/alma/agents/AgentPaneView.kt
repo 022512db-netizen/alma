@@ -2766,8 +2766,6 @@ private fun AgentComposer(
     var attachMenu by remember { mutableStateOf(false) }
     var takingPhoto by remember { mutableStateOf(false) }
     var settingsMenu by remember { mutableStateOf(false) }
-    var typingModel by remember { mutableStateOf(false) }
-    var typedModel by remember { mutableStateOf("") }
     var draftFocus by remember { mutableIntStateOf(0) }
     /** The agent's slash commands, read once "/" is typed. */
     var commands by remember(pane.id) { mutableStateOf<List<AgentCommand>?>(null) }
@@ -3066,6 +3064,17 @@ private fun AgentComposer(
         }
     }
 
+    // A running Claude chat's model and level: the new chat's picker, where
+    // a pick sends `/model` or `/effort` (AgentSessionPick).
+    val latestPick = rememberUpdatedState<(String) -> Unit> { pick(it) }
+    val sessionPick = chat?.takeIf { pane.agent == "claude" }?.let { c ->
+        remember(pane.id, c) {
+            AgentSessionPick({ agents.launchCatalog(AgentKind.Claude, pane.cwd) }, c) { latestPick.value(it) }
+                .also { it.devOpen = me.yetone.alma.support.DevFlags.env("ALMA_DEV_HERDR_PICK") }
+        }
+    }
+    LaunchedEffect(sessionPick) { sessionPick?.load(this) }
+
     fun submit() {
         // Alma's own /rewind opens its sheet; it never reaches the agent.
         if (onRewind != null && attachments.isEmpty() && HerdrRewind.isCommand(text)) {
@@ -3150,6 +3159,10 @@ private fun AgentComposer(
                 }
             }
         }
+        // Claude's model and level, the same chips as a new chat's, there
+        // from the start (Claude's own aliases until the computer lists its
+        // models), so the field never moves when the list comes in.
+        sessionPick?.let { AgentLaunchChips(it, visible = true, modifier = Modifier.fillMaxWidth().padding(horizontal = Theme.Spacing.gutter)) }
         val shownError = error
         val shownNotice = notice
         if (shownError != null) {
@@ -3212,7 +3225,12 @@ private fun AgentComposer(
                             if (context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_CAMERA_ANY)) takingPhoto = true
                         },
                         MenuItem("Files", "folder") { files.launch(arrayOf("*/*")) },
-                    ) + listOfNotNull(onGoalLoop?.let { MenuItem("Goal or loop…", "target") { it() } }),
+                    ) + listOfNotNull(
+                        onGoalLoop?.let { MenuItem("Goal or loop…", "target") { it() } },
+                        // Claude's model and level are the chips over the
+                        // field; compacting stays a tap away here.
+                        if (sessionPick != null) MenuItem("Compact context", "rectangle.compress.vertical") { pick("/compact") } else null,
+                    ),
                     alignment = Alignment.BottomStart,
                 )
                 // A photo taken here goes up as JPEG, as from the Alma chat's composer (Discord: closedai777).
@@ -3224,70 +3242,6 @@ private fun AgentComposer(
                             upload(bmp, jpeg, "image/jpeg")
                         }
                     }
-                }
-            }
-            val agentChat = chat
-            if (pane.agent == "claude" && agentChat != null) {
-                // Claude Code's `/model` and `/effort`, a tap away instead of
-                // typed in the terminal. The checks follow the transcript, so
-                // they move once Claude has taken the command.
-                val settings = agentChat.settings
-                Box {
-                    Box(
-                        Modifier.size(40.dp).composerGlass(CircleShape)
-                            .pressable { settingsMenu = true }
-                            .semantics { contentDescription = "Model and effort" },
-                        contentAlignment = Alignment.Center,
-                    ) { Sym("brain", IosFont.body.medium, Theme.Text.primary) }
-                    IosMenu(
-                        settingsMenu,
-                        { settingsMenu = false },
-                        buildList {
-                            add(MenuItem.Header("Model"))
-                            for (m in settings.modelChoices) {
-                                add(MenuItem(m.name, checked = m.checked) {
-                                    val argument = m.argument ?: return@MenuItem
-                                    pick("/model $argument")
-                                    agentChat.assume(model = m.assumed)
-                                })
-                            }
-                            // Claude Code routed to another provider takes that
-                            // provider's model IDs; it checks one with the API
-                            // before it switches, so nothing is assumed.
-                            add(MenuItem("Custom model…") {
-                                typedModel = ""
-                                typingModel = true
-                            })
-                            add(MenuItem.Divider)
-                            add(MenuItem.Header("Effort"))
-                            for ((level, name) in HerdrAgentSettings.efforts) {
-                                add(MenuItem(name, checked = settings.effort == level) {
-                                    pick("/effort $level")
-                                    agentChat.assume(effort = level)
-                                })
-                            }
-                            add(MenuItem.Divider)
-                            add(MenuItem("Compact context", "rectangle.compress.vertical") { pick("/compact") })
-                            if (!settings.known) {
-                                add(MenuItem.Divider)
-                                add(MenuItem("Update Alma on the computer to see which is in use", enabled = false))
-                            }
-                        },
-                        // Over the button, as iOS opens it.
-                        alignment = Alignment.BottomStart,
-                    )
-                }
-                if (typingModel) {
-                    IosAlert(
-                        title = "Custom model",
-                        message = "A model ID your provider takes, such as glm-4.6. Claude Code checks it before switching.",
-                        buttons = listOf(
-                            AlertButton("Cancel", AlertButton.Role.Cancel),
-                            AlertButton("Switch") { HerdrAgentSettings.customModel(typedModel)?.let { pick("/model $it") } },
-                        ),
-                        onDismiss = { typingModel = false },
-                        field = AlertField("Model ID", typedModel, { typedModel = it }, autocap = false),
-                    )
                 }
             }
             val quick = AgentCommand.builtIn(pane.agent).map { it.name }.filter { it == "model" || it == "compact" }

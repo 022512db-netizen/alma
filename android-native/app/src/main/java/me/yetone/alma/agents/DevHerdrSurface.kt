@@ -11,6 +11,8 @@
 // more folders shown); ALMA_DEV_HERDR_FOLDERS=<workspace id> its Folders sheet.
 // ALMA_DEV_HERDR_PENDING=<n>: a new tab's Creating worktree page, the
 // computer's first n steps told (all six: 6), still at it.
+// ALMA_DEV_HERDR_PICK=sheet|effort: an open Claude chat's model list or
+// level menu, open.
 // ALMA_DEV_HERDR_LAUNCH=<agent>[:sheet|:effort]: a new chat's page for that
 // agent with its model and thinking-level chips (a fixture's models), the
 // model sheet or the level menu open.
@@ -114,8 +116,10 @@ fun DevHerdrSurface(app: AppModel) {
 internal object DevHerdrFixture {
     /** What a computer answers for GET /api/herdr/models?agent=: Claude's
      *  short list, or pi's long one grouped by provider. */
-    fun launchCatalog(kind: AgentKind): AgentLaunchCatalog {
-        val json = if (kind == AgentKind.Pi || kind == AgentKind.Omp) {
+    fun launchCatalog(kind: AgentKind): AgentLaunchCatalog = AgentLaunchCatalog.decode(launchJson(kind))!!
+
+    fun launchJson(kind: AgentKind): JsonValue {
+        return if (kind == AgentKind.Pi || kind == AgentKind.Omp) {
             val providers = listOf(
                 "anthropic" to listOf("claude-opus-4-5" to "Claude Opus 4.5", "claude-sonnet-4-5" to "Claude Sonnet 4.5", "claude-haiku-4-5" to "Claude Haiku 4.5"),
                 "openai" to listOf("gpt-5.1" to "GPT-5.1", "gpt-5.1-codex" to "GPT-5.1 Codex", "gpt-5-mini" to "GPT-5 mini", "o4-mini" to "o4-mini"),
@@ -143,9 +147,10 @@ internal object DevHerdrFixture {
                 ),
                 "efforts" to listOf("low", "medium", "high", "xhigh", "max"),
                 "launch" to JsonValue.of("model" to listOf("--model", "{model}"), "effort" to listOf("--effort", "{effort}")),
+                // What Claude's config starts on, for Default's name.
+                "current" to JsonValue.of("model" to "opus", "effort" to "xhigh"),
             )
         }
-        return AgentLaunchCatalog.decode(json)!!
     }
 
     /** A computer that never answers: the list shows what it was given. */
@@ -153,7 +158,13 @@ internal object DevHerdrFixture {
         override val isEncrypted = false
         override suspend fun request(method: String, path: String, headers: Map<String, String>, body: ByteArray?): HttpResponse {
             if (path.startsWith("/api/herdr/chat") && path.contains("pane=p3") && DevFlags.env("ALMA_DEV_HERDR_RAIL") == "1") {
-                return HttpResponse(200, mapOf("content-type" to "application/json"), JsonValue.of("page" to railChat(), "session_id" to "dev-rail").encoded())
+                // A Claude session the computer reads as Opus 5.5 at high.
+                val settings = JsonValue.of("model" to "claude-opus-5-5", "effort" to "high")
+                return HttpResponse(200, mapOf("content-type" to "application/json"), JsonValue.of("page" to railChat(), "session_id" to "dev-rail", "settings" to settings).encoded())
+            }
+            // The running chat's model chips: Claude's list, as the computer answers it.
+            if (path.startsWith("/api/herdr/models") && DevFlags.env("ALMA_DEV_HERDR_RAIL") == "1") {
+                return HttpResponse(200, mapOf("content-type" to "application/json"), launchJson(AgentKind.Claude).encoded())
             }
             // ALMA_DEV_HERDR_RECAP=1 (with the rail's chat): a recap Alma wrote
             // of it, after its last answer.
