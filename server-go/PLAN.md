@@ -25443,3 +25443,21 @@ the branch (`goUserSave` → `goEntered.saved`), skipping its own insert.
 - Kill switches: `ALMA_NODE_PERSONAL_REPLY_NOTIFY=1`, or
   `ALMA_NODE_PERSONAL_NOTICES=1`.
 - Tests: `server/g218_replynotify_test.go` (migrated temp DB, fake push).
+
+## G219 — the first message's auto worktree, in a Node-less turn
+
+- With Node idle, the first message of a thread whose project works in
+  worktrees (`useWorktree`, the workspace's `auto_worktree`, or
+  `general.autoWorktreeAll`) no longer hands the send to Node: after the
+  early generating mark, `idleWorktree` runs threadshttp's
+  `AutoWorktreeTurn` (turn begin S3's code, now shared with
+  `ServeWorktree`): the worktree and its workspace row, the thread pointed
+  at it, `workspace_created` and `thread_updated`, the branch renamed in
+  the background. A project that is not a git repository, or a failed
+  attempt, keeps the project's own folder, as Node's catch does.
+- Still Node's: a tool model Go cannot call for the branch name
+  (`toolmodel`), a message whose text read throws in Node (non-array
+  `parts`, a null part), an escaped surrogate in the send.
+- Kill switch: `ALMA_NODE_IDLE_WORKTREE=1`.
+- Tests: `server/g219_idleworktree_test.go` (migrated temp DB, fake
+  Create/Rename, no git or model).

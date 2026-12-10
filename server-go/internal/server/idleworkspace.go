@@ -149,3 +149,82 @@ func (s *Server) idleGenerating(ctx context.Context, db *sql.DB, threadID, model
 		log.Printf("[GoIdle] thread %s: early thread_generating: %v", threadID, err)
 	}
 }
+
+// idleAutoWorktree is idleWorkspaceWhy's answer for the first message of a
+// thread whose project works in worktrees (prepareTurn's auto worktree).
+const idleAutoWorktree = "an auto worktree for the first message"
+
+// idleWorktreeEnabled: G219, Go makes a Node-less turn's auto worktree.
+// ALMA_NODE_IDLE_WORKTREE=1 leaves such a send to Node.
+func idleWorktreeEnabled() bool { return os.Getenv("ALMA_NODE_IDLE_WORKTREE") != "1" }
+
+// idleWorktreeText is extractTextFromUIMessage on the send's userMessage
+// for createAutoWorktreeInGo's userText; ok=false where Node's call throws
+// (parts truthy but not an array, a null part), which fails Node's turn.
+func idleWorktreeText(frame []byte) (string, bool) {
+	v, err := jsonx.Parse(frame)
+	if err != nil {
+		return "", false
+	}
+	o, _ := jsonx.AsObject(v)
+	d, _ := jsonx.AsObject(o.Val("data"))
+	if d == nil {
+		return "", false
+	}
+	m, _ := jsonx.AsObject(d.Val("userMessage"))
+	if m == nil {
+		// userMessage ? … : '' (a primitive has no parts either).
+		return "", true
+	}
+	pv := m.Val("parts")
+	if !jsonx.Truthy(pv) {
+		return "", true
+	}
+	parts, ok := pv.([]any)
+	if !ok {
+		return "", false
+	}
+	var texts []string
+	for _, p := range parts {
+		if p == nil {
+			return "", false
+		}
+		po, _ := jsonx.AsObject(p)
+		if po == nil {
+			continue
+		}
+		if t, ok := po.Val("text").(string); ok && po.Val("type") == "text" {
+			texts = append(texts, t)
+		}
+	}
+	return strings.Join(texts, "\n"), true
+}
+
+// idleWorktree is prepareTurn's auto worktree for a Node-less turn
+// (createAutoWorktreeInGo answered in process): the worktree and its
+// workspace row, the thread pointed at it, workspace_created and
+// thread_updated, the branch renamed in the background. Not a git
+// repository or a failed attempt leaves the project's own folder, as
+// Node's catch does. A why means nothing was made and Node prepares the
+// turn (it makes the worktree itself).
+func (s *Server) idleWorktree(ctx context.Context, db *sql.DB, threadID string, frame []byte) string {
+	if idleEscapedSurrogate.Match(frame) {
+		return idleAutoWorktree + ", an escaped surrogate in the send"
+	}
+	text, ok := idleWorktreeText(frame)
+	if !ok {
+		return idleAutoWorktree + ", a message Node's text read throws on"
+	}
+	var wsID sql.NullString
+	if err := db.QueryRowContext(ctx, `SELECT "workspace_id" FROM "chat_threads" WHERE "id" = ?`, threadID).Scan(&wsID); err != nil || !wsID.Valid || wsID.String == "" {
+		return idleAutoWorktree + ", thread row"
+	}
+	// git's fetch can outlast the build's bound; the rows it writes after
+	// must not fail on it.
+	path, fallback := s.worktrees.AutoWorktreeTurn(context.WithoutCancel(ctx), threadID, wsID.String, text)
+	if fallback != "" {
+		return idleAutoWorktree + ", " + fallback
+	}
+	log.Printf("[GoIdle] thread %s: auto worktree in Go, workspace path %v", threadID, path)
+	return ""
+}

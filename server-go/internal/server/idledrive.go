@@ -189,13 +189,18 @@ func (s *Server) idleBuild(ctx context.Context, in threads.IdleSend) (turnID str
 	if db == nil {
 		return "", nil, nil, "no database"
 	}
-	provision := false
+	provision, worktree := false, false
 	switch why := s.idleWorkspaceWhy(ctx, db, in.ThreadID); why {
 	case "":
 	case idleNoWorkspace:
 		provision = idleProvisionEnabled()
 		if !provision {
 			return "", nil, nil, why + " (ALMA_NODE_SESSION_WORKSPACE)"
+		}
+	case idleAutoWorktree:
+		// G219: Go makes it (turn begin S3's code) after the early mark.
+		if worktree = idleWorktreeEnabled() && s.worktrees != nil; !worktree {
+			return "", nil, nil, why
 		}
 	default:
 		return "", nil, nil, why
@@ -288,8 +293,14 @@ func (s *Server) idleBuild(ctx context.Context, in threads.IdleSend) (turnID str
 		return "", nil, nil, "stopped during prepare"
 	}
 
-	// prepareTurn's workspace step: a thread with no workspace path gets
-	// its session (or, incognito, temporary) workspace.
+	// prepareTurn's workspace step: the first message of a thread whose
+	// project works in worktrees gets its own (G219), a thread with no
+	// workspace path its session (or, incognito, temporary) workspace.
+	if worktree {
+		if why := s.idleWorktree(ctx, db, in.ThreadID, in.Frame); why != "" {
+			return "", nil, nil, why
+		}
+	}
 	if provision {
 		if why := s.idleProvision(ctx, db, in.ThreadID, in.Frame); why != "" {
 			return "", nil, nil, why
@@ -537,7 +548,7 @@ func (s *Server) idleWorkspaceWhy(ctx context.Context, db *sql.DB, threadID stri
 		return "messages: " + err.Error()
 	}
 	if n <= 1 {
-		return "an auto worktree for the first message"
+		return idleAutoWorktree
 	}
 	return ""
 }

@@ -191,51 +191,52 @@ func (s *Service) ServeWorktree(w http.ResponseWriter, r *http.Request) {
 		answer()
 		return
 	}
+	path, fallback := s.AutoWorktreeTurn(r.Context(), threadID, workspaceID, text)
+	if fallback != "" {
+		o.Set("fallback", fallback)
+	} else {
+		o.Set("workspacePath", path)
+	}
+	answer()
+}
+
+// AutoWorktreeTurn is the auto worktree step of a thread's first turn
+// (ServeWorktree's work, and G219's Node-less turn): path is the turn's
+// workspace path, the worktree's or (not a git repository, a failure) the
+// project's own, nil for none; fallback != "" means nothing was done and
+// Node makes it (db, workspace, toolmodel).
+func (s *Service) AutoWorktreeTurn(ctx context.Context, threadID, workspaceID, text string) (path any, fallback string) {
 	db, err := s.writeDB()
 	if err != nil || s.Worktrees == nil || s.Worktrees.Create == nil || s.Worktrees.Rename == nil {
-		o.Set("fallback", "db")
-		answer()
-		return
+		return nil, "db"
 	}
-	ctx := r.Context()
 	parent, err := workspacePath(ctx, db, workspaceID)
 	if err != nil {
-		o.Set("fallback", "workspace")
-		answer()
-		return
+		return nil, "workspace"
 	}
 	var model branchToolModel
 	if text != "" {
 		m, ok := s.resolveBranchModel(ctx, db)
 		if !ok {
-			o.Set("fallback", "toolmodel")
-			answer()
-			return
+			return nil, "toolmodel"
 		}
 		model = m
 	}
 	log.Printf("[AutoWorktree] in Go for thread %s", threadID)
 	// Node's workspace?.path || null.
-	own := func() {
+	own := func() (any, string) {
 		if parent == "" {
-			o.Set("workspacePath", nil)
-		} else {
-			o.Set("workspacePath", parent)
+			return nil, ""
 		}
-		answer()
-	}
-	fail := func(err error) {
-		log.Printf("[AutoWorktree] Failed to create worktree: %v", err)
-		own()
+		return parent, ""
 	}
 	aw, err := s.Worktrees.Create(ctx, db, workspaceID)
 	if err != nil {
-		fail(err)
-		return
+		log.Printf("[AutoWorktree] Failed to create worktree: %v", err)
+		return own()
 	}
 	if aw == nil {
-		own()
-		return
+		return own()
 	}
 	upd := jsonx.NewObject()
 	upd.Set("workspaceId", aw.ID)
@@ -244,8 +245,8 @@ func (s *Service) ServeWorktree(w http.ResponseWriter, r *http.Request) {
 		thread, err = updateRow(tx, threadID, upd, false)
 		return err
 	}); err != nil {
-		fail(err)
-		return
+		log.Printf("[AutoWorktree] Failed to create worktree: %v", err)
+		return own()
 	}
 	s.broadcast(ctx, "workspace_created", aw.Workspace)
 	if thread != nil {
@@ -255,8 +256,7 @@ func (s *Service) ServeWorktree(w http.ResponseWriter, r *http.Request) {
 	if text != "" {
 		go s.renameAutoWorktree(db, model, aw, text, threadID)
 	}
-	o.Set("workspacePath", aw.Path)
-	answer()
+	return aw.Path, ""
 }
 
 // renameAutoWorktree is prepareTurn's background branch rename.
