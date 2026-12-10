@@ -83,6 +83,9 @@ type EnteredSend struct {
 	// (alma thread send's note naming the coordinating thread), which
 	// prepareTurn's fold-ins append to and the personal context prepends to.
 	Ephemeral string
+	// FastMode is data.fastMode (nil: absent; an ACP agent's Fast choice,
+	// G279c).
+	FastMode any
 }
 
 // SplitModel is parseModelString for a database provider's model string

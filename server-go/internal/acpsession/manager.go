@@ -309,6 +309,22 @@ func (m *Manager) GetOrCreate(threadID, providerID string, cfg SessionConfig) (*
 	return s, nil
 }
 
+// RecordLinkedProviderModels is recordLinkedProviderModels: a turn's
+// session config's linked-provider models, for the Anthropic / Responses
+// proxies (GetOrCreate records them for a session it starts; a turn Go
+// prepared records them each time, as Node's prepare did).
+func (m *Manager) RecordLinkedProviderModels(linkedID, targetModelID string, passthrough []string) {
+	if linkedID == "" {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if targetModelID != "" {
+		m.linkedModel[linkedID] = targetModelID
+	}
+	m.passthrough[linkedID] = append([]string{}, passthrough...)
+}
+
 // Prompt runs one prompt turn under the Stop guard (guardAcpModel).
 func (m *Manager) Prompt(ctx context.Context, s *Session, sessionID string, prompt func() (any, error)) (any, error) {
 	var tid, mid string

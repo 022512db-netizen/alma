@@ -249,6 +249,10 @@ func (s *Server) turnToolsGuide(ctx context.Context, in, out *jsonx.Object) {
 	if keys, ok := in.Val("toolKeys").([]any); ok && !slices.Contains(keys, any("__auto__")) {
 		toolSearch = false
 	}
+	// G279c: an ACP turn's tools are its MCP tools (no ToolSearch).
+	if g.Val("acp") == true {
+		toolSearch = false
+	}
 	body := g.Clone()
 	body.Set("toolSearch", toolSearch)
 	sec := s.turnPromptSection(ctx, "guide", body)
@@ -789,6 +793,11 @@ func (s *Server) turnToolsRequest(id string, in, out *jsonx.Object) {
 	mcpDefs, mcpDefsWhy := s.turnMCPDefs(in, res) // G35
 	tid, _ := in.Val("threadId").(string)
 	lead := tid != "" && leadThread(tid) // G221: leadToolGate
+	if kb, _ := jsonx.AsObject(in.Val("keys")); kb != nil && kb.Val("acp") == true {
+		// G279c: an ACP turn has no catalog, gate or lead gate.
+		names, why = acpTurnTools(kb, keys, keysWhy, mcpDefs, mcpDefsWhy)
+		isChosen, lead = false, false
+	}
 	s.prepReqs.Update(id, func(q *turnprep.Request) {
 		q.Tools, q.ToolsWhy = names, why
 		q.Lead = lead
@@ -808,6 +817,35 @@ func (s *Server) turnToolsRequest(id string, in, out *jsonx.Object) {
 			}
 		}
 	})
+}
+
+// acpTurnTools is prepareTurnRequest's ACP branch: the keys' MCP tools
+// (serverName__toolName) the MCP tool set has, in key order, which the
+// runner hands the agent through acpTools; none (no tools, or no MCP tool
+// among the keys) leaves the agent its own tools only.
+func acpTurnTools(keysBody *jsonx.Object, keys []string, keysWhy string, mcpDefs map[string]nodebridge.TurnTool, mcpDefsWhy string) ([]string, string) {
+	if keysBody.Val("noTools") == true {
+		return []string{}, ""
+	}
+	if keysWhy != "" {
+		return nil, keysWhy
+	}
+	if keys == nil {
+		return nil, "no keys answer"
+	}
+	names := []string{}
+	for _, k := range keys {
+		if !strings.Contains(k, "__") {
+			continue
+		}
+		if mcpDefsWhy != "" {
+			return nil, "an ACP turn's MCP tools: " + mcpDefsWhy
+		}
+		if _, ok := mcpDefs[k]; ok && !slices.Contains(names, k) {
+			names = append(names, k)
+		}
+	}
+	return names, ""
 }
 
 // turnAnalysesDone (G7 step 4.2c) keeps Go's memory answer to a tagged

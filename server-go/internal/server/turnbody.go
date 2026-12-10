@@ -70,6 +70,7 @@ func (e *enteredSends) note(threadID string, frame []byte, entered bool) {
 			Replace    json.RawMessage `json:"replaceMessageId"`
 			Regenerate json.RawMessage `json:"regenerate"`
 			Ephemeral  json.RawMessage `json:"ephemeralContext"`
+			FastMode   json.RawMessage `json:"fastMode"`
 		} `json:"data"`
 	}
 	if json.Unmarshal(frame, &f) != nil {
@@ -120,7 +121,7 @@ func (e *enteredSends) note(threadID string, frame []byte, entered bool) {
 	e.m[threadID] = enteredSend{send: turnprep.EnteredSend{Model: f.Data.Model, Effort: raw(f.Data.Effort), ToolKeys: raw(f.Data.Tools),
 		EnabledMCP: raw(f.Data.EnabledMCP), HasText: hasText, AtMs: now.UnixMilli(), Facts: facts, SentAtZone: zone,
 		RetryOf: retryOf, Replace: replace, Regenerate: raw(f.Data.Regenerate) == true, NoUser: !jsonx.Truthy(raw(f.Data.User)),
-		Ephemeral: eph}, at: now}
+		Ephemeral: eph, FastMode: raw(f.Data.FastMode)}, at: now}
 }
 
 // take is the thread's entered send, read once: the send's first
@@ -294,8 +295,9 @@ func (s *Server) buildPromptBodies(ctx context.Context, db *sql.DB, threadID, pr
 	if turnprep.BodyToolsInGo() {
 		tf, why := s.turnToolsFrameInputs(ctx, db, threadID, e, res)
 		if tf != nil { // group 4: the guide the frame carries
+			tf.ACP = turnModelIsACP(ctx, db, e.Model) // G279c
 			tf.Guide = &turnprep.GuideInputs{On: s.nodeGetenv("ALMA_GO_TURN_GUIDE_URL") != "", NowMs: bi.NowMs,
-				SentAtZone: e.SentAtZone, HostZone: threadshttp.HostZone(), Workspace: bi.Workspace}
+				SentAtZone: e.SentAtZone, HostZone: threadshttp.HostZone(), Workspace: bi.Workspace, ACP: tf.ACP}
 			if res.Thread != nil {
 				tf.Guide.Artifacts = jsonx.Truthy(res.Thread.Val("enableArtifacts"))
 			}
@@ -394,7 +396,8 @@ func (s *Server) turnSkillsBody(ctx context.Context, db *sql.DB, threadID, prepa
 	if !ok {
 		return turnprep.Body{Why: "not a database provider's model"}
 	}
-	in := turnprep.SkillsBodyInputs{ThreadID: threadID, HasThread: res.Thread != nil, ForceNoTools: settings.IsImageOnlyModelName(modelID)}
+	in := turnprep.SkillsBodyInputs{ThreadID: threadID, HasThread: res.Thread != nil, ForceNoTools: settings.IsImageOnlyModelName(modelID),
+		ACP: turnModelIsACP(ctx, db, e.Model)} // G279c
 	if bi.Workspace.Path != nil {
 		in.WorkspacePath = *bi.Workspace.Path
 	}

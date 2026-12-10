@@ -76,7 +76,7 @@ func TestEntryFallback(t *testing.T) {
 		{"bare model", `{"type":"generate_response","data":{"threadId":"t","model":"m","userMessage":{"id":"u"}}}`, nil, "no provider in model"},
 		{"no row", `{"type":"generate_response","data":{"threadId":"t","model":"x:m","userMessage":{"id":"u"}}}`, nil, "no provider row"},
 		{"row unread", `{"type":"generate_response","data":{"threadId":"t","model":"bad:m","userMessage":{"id":"u"}}}`, nil, "provider row unread"},
-		{"acp", `{"type":"generate_response","data":{"threadId":"t","model":"a:m","userMessage":{"id":"u"}}}`, nil, "ACP provider"},
+		{"acp", `{"type":"generate_response","data":{"threadId":"t","model":"a:m","userMessage":{"id":"u"}}}`, nil, ""},
 	} {
 		in := base
 		if c.in != nil {
@@ -85,6 +85,10 @@ func TestEntryFallback(t *testing.T) {
 		if got := entryFallback([]byte(c.msg), in); got != c.want {
 			t.Errorf("%s: %q, want %q", c.name, got, c.want)
 		}
+	}
+	t.Setenv("ALMA_NODE_ACP_PREPARE", "1")
+	if got := entryFallback([]byte(`{"type":"generate_response","data":{"threadId":"t","model":"a:m","userMessage":{"id":"u"}}}`), base); got != "ACP provider" {
+		t.Errorf("ALMA_NODE_ACP_PREPARE=1: %q", got)
 	}
 	t.Setenv("ALMA_NODE_GEN_SOURCED_ENTRY", "1")
 	if got := entryFallback([]byte(send+`,"source":"cron"}}`), base); got != "source" {

@@ -75,6 +75,9 @@ type ToolsFrameInputs struct {
 	// Guide is the guide body's inputs (group 4), or GuideWhy.
 	Guide    *GuideInputs
 	GuideWhy string
+	// ACP is provider?.type === 'acp' (G279c): the keys body's acp, no
+	// skill tools.
+	ACP bool
 }
 
 // ToolsFrameBodies builds the sections, each a Body for CompareBody.
@@ -174,7 +177,7 @@ func toolsKeysBody(in ToolsFrameInputs, tk []any, isList bool) Body {
 	}
 	noTools := in.ForceNoTools
 	required := []any{}
-	if len(in.SkillIDs) > 0 && !noTools {
+	if len(in.SkillIDs) > 0 && !noTools && !in.ACP {
 		for _, t := range in.RequiredTools {
 			required = append(required, t)
 		}
@@ -190,6 +193,9 @@ func toolsKeysBody(in ToolsFrameInputs, tk []any, isList bool) Body {
 	b.Set("toolSearchParts", parts)
 	b.Set("noTools", noTools)
 	b.Set("skillRequiredTools", required)
+	if in.ACP {
+		b.Set("acp", true)
+	}
 	return Body{Value: b}
 }
 

@@ -476,6 +476,11 @@ func (s *Server) idleRequest(ctx context.Context, db *sql.DB, threadID string, e
 			log.Printf("[GoPTC] thread %s: Node's run_script setup (%s)", threadID, why)
 		}
 	}
+	if a, why := s.idleACP(ctx, db, threadID, e, q); why != "" { // G279c-2b
+		return nil, nil, "acp: " + why
+	} else {
+		q.ACP = a
+	}
 	c := turnprep.Compose(q)
 	if gaps := turnprep.IdleGaps(c); len(gaps) > 0 {
 		return nil, nil, "turn_run: " + strings.Join(gaps, "; ")

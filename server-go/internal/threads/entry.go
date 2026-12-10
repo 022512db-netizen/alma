@@ -266,7 +266,9 @@ func entryFallback(msg []byte, in entryInputs) string {
 		return "provider row unread"
 	case !found:
 		return "no provider row"
-	case typ == "acp":
+	case typ == "acp" && os.Getenv("ALMA_NODE_ACP_PREPARE") == "1":
+		// G279c-2b: Go prepares an ACP turn too (its agent config, level,
+		// Fast); the switch keeps it Node's.
 		return "ACP provider"
 	}
 	return ""

@@ -101,6 +101,12 @@ func TestToolsFrameBodies(t *testing.T) {
 	if got := string(jsonx.Marshal(keys(in).Val("skillRequiredTools"))); got != `[]` {
 		t.Fatalf("noTools skillRequiredTools = %s", got)
 	}
+	// G279c: an ACP turn's keys carry acp and no skill tools.
+	in.ForceNoTools = false
+	in.ACP = true
+	if k := keys(in); string(jsonx.Marshal(k.Val("skillRequiredTools"))) != `[]` || k.Val("acp") != true {
+		t.Fatalf("acp keys = %s", jsonx.Marshal(k))
+	}
 	in = base()
 	if b := ToolsFrameBodies(in)["dropSkill"]; !b.Absent {
 		t.Fatal("dropSkill with auto skills")
