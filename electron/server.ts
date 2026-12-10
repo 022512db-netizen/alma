@@ -483,6 +483,7 @@ import { withInferredReasoningLevels } from './reasoning-levels';
 import { DEEPSEEK_REASONING_LEVELS, createDeepSeekLanguageModel } from './deepseek-language-model';
 import { withUniversalMultimodalInput } from './multimodal-input';
 import { withDsmlToolCalls } from './dsml-tool-calls';
+import { splitToolCallMiddleware } from './hermes-split-tool-calls';
 import { getStatelessResponseProviderKeys, stripUnpersistedResponseItemIds } from './stateless-responses';
 import {
     createOpenCodeGoFetch,
@@ -14172,10 +14173,12 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             const hasFunctionCalling = resolvedCapabilities.functionCalling === true;
             if (!hasFunctionCalling) {
                 console.log(`[Server] Model ${modelId} doesn't support function calling natively, wrapping with tool middleware`);
+                // hermes outermost; under it, a <tool_call> a thinking model opened in
+                // its reasoning and closed in the answer is stitched back into the text
+                // hermes reads (hermes-split-tool-calls.ts, Discord: WuSix).
                 model = wrapLanguageModel({
                     model,
-
-                    middleware: hermesToolMiddleware as any,
+                    middleware: [hermesToolMiddleware as any, splitToolCallMiddleware],
                 });
                 usedHermes = true;
             }

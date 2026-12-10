@@ -14,6 +14,7 @@ import {
 } from 'ai';
 import { describeEmptySubagentResult, budgetStep } from './emptySubagentResult';
 import { hermesToolMiddleware } from '@ai-sdk-tool/parser';
+import { splitToolCallMiddleware } from '../hermes-split-tool-calls';
 import { withDsmlToolCalls } from '../dsml-tool-calls';
 
 import type { SubagentType, TaskRecord } from './taskManager';
@@ -219,7 +220,7 @@ export async function resolvePreferredBuiltinModel(
         if (!supportsTools) {
             preferredModel = wrapLanguageModel({
                 model: preferredModel as Parameters<typeof wrapLanguageModel>[0]['model'],
-                middleware: hermesToolMiddleware as LanguageModelMiddleware,
+                middleware: [hermesToolMiddleware as LanguageModelMiddleware, splitToolCallMiddleware as LanguageModelMiddleware],
             });
         }
         preferredModel = withDsmlToolCalls(preferredModel, { allowJsonToolCall: supportsTools });

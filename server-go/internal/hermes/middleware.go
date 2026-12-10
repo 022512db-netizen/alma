@@ -139,7 +139,7 @@ func wrapStream(ctx context.Context, inner provider.LanguageModel, params provid
 		return res, err
 	}
 	out := *res
-	out.Stream = transformStream(res.Stream, tools, extraWarnings)
+	out.Stream = transformStream(stitchSplitToolCalls(res.Stream), tools, extraWarnings)
 	return &out, nil
 }
 
