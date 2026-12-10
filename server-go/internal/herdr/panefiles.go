@@ -9,15 +9,12 @@ package herdr
 import (
 	"context"
 	"database/sql"
-	"io"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
-	"strconv"
 	"strings"
-	"time"
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/workspaces"
@@ -198,8 +195,7 @@ var sendTypes = map[string]string{
 const paneBinaryLimit = 50 * 1024 * 1024
 
 func (s *Service) paneFileBinary(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
-	// send's 304/206/412 and HEAD answers, and Windows paths, stay in Node.
-	if r.Method != http.MethodGet || runtime.GOOS == "windows" || conditional(r) {
+	if (r.Method != http.MethodGet && r.Method != http.MethodHead) || runtime.GOOS == "windows" {
 		return httpx.ErrDefer
 	}
 	q, root, err := s.paneRoot(w, r)
@@ -231,16 +227,6 @@ func (s *Service) paneFileBinary(w http.ResponseWriter, r *http.Request, _ []byt
 	if st, err = f.Stat(); err != nil || !st.Mode().IsRegular() {
 		return httpx.ErrDefer
 	}
-	h := w.Header()
-	httpx.Common(h)
-	h.Set("Cache-Control", "no-store")
-	h.Set("Accept-Ranges", "bytes")
-	ms := statMs(st.ModTime())
-	h.Set("Last-Modified", time.UnixMilli(ms).UTC().Format(http.TimeFormat))
-	h.Set("ETag", `W/"`+hexInt(st.Size())+"-"+hexInt(ms)+`"`)
-	h.Set("Content-Type", typ)
-	h.Set("Content-Length", strconv.FormatInt(st.Size(), 10))
-	w.WriteHeader(http.StatusOK)
-	_, _ = io.CopyN(w, f, st.Size())
+	serveStaticFile(w, r, f, st, typ, "no-store")
 	return nil
 }

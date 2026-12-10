@@ -22,10 +22,9 @@
 // restart-agent run here (b88.go, task.go, prompt.go, restart.go); Node
 // keeps the hub's own state, one bridge op at a time.
 //
-// Handlers return httpx.ErrDefer for what they do not reproduce: HEAD,
-// conditional and range requests on the GET routes (send's 304/206/412
-// logic), repeated or malformed query keys, compressed or oversized upload
-// bodies, a file system error, and Windows paths for the GET routes.
+// Handlers return httpx.ErrDefer for what they do not reproduce: repeated or
+// malformed query keys, compressed or oversized upload bodies, a file system
+// error, and Windows paths on the path-based GET routes.
 package herdr
 
 import (
@@ -193,15 +192,31 @@ func text(w http.ResponseWriter, r *http.Request, status int, msg string) {
 	httpx.Send(w, r, status, "text/html; charset=utf-8", []byte(msg))
 }
 
-// conditional reports a header that makes send (or a client cache) answer
-// something other than the plain 200.
-func conditional(r *http.Request) bool {
-	for _, h := range []string{"If-None-Match", "If-Modified-Since", "If-Match", "If-Unmodified-Since", "Range", "If-Range"} {
-		if r.Header.Get(h) != "" {
-			return true
-		}
+var noCacheDirective = regexp.MustCompile(`(?:^|,)\s*?no-cache\s*?(?:,|$)`)
+
+// serveStaticFile answers GET or HEAD for an already-opened regular file with
+// Express send's weak size-mtime ETag and http.ServeContent for conditional
+// and range requests. Under ALMA_GO_HERDR=1 (G136/G150) Node skips
+// registerHerdrRoutes, so deferring those requests there returned 404.
+func serveStaticFile(w http.ResponseWriter, r *http.Request, f *os.File, st os.FileInfo, contentType, cacheControl string) {
+	h := w.Header()
+	httpx.Common(h)
+	h.Set("Cache-Control", cacheControl)
+	h.Set("Accept-Ranges", "bytes")
+	ms := statMs(st.ModTime())
+	modTime := time.UnixMilli(ms).UTC()
+	h.Set("Last-Modified", modTime.Format(http.TimeFormat))
+	h.Set("ETag", `W/"`+hexInt(st.Size())+"-"+hexInt(ms)+`"`)
+	h.Set("Content-Type", contentType)
+	req := r
+	if noCacheDirective.MatchString(r.Header.Get("Cache-Control")) &&
+		(r.Header.Get("If-None-Match") != "" || r.Header.Get("If-Modified-Since") != "") {
+		cp := r.Clone(r.Context())
+		cp.Header.Del("If-None-Match")
+		cp.Header.Del("If-Modified-Since")
+		req = cp
 	}
-	return false
+	http.ServeContent(w, req, st.Name(), modTime, f)
 }
 
 // ---- GET /api/herdr/image/:name ------------------------------------------
@@ -212,7 +227,7 @@ var imageTypes = map[string]string{".png": "image/png", ".jpg": "image/jpeg", ".
 
 // containsDotFile is send's check on the file's path parts.
 func containsDotFile(p string) bool {
-	for _, part := range strings.Split(p, "/") {
+	for _, part := range strings.Split(filepath.ToSlash(p), "/") {
 		if len(part) > 1 && part[0] == '.' {
 			return true
 		}
@@ -221,7 +236,7 @@ func containsDotFile(p string) bool {
 }
 
 func (s *Service) image(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
-	if r.Method != http.MethodGet || runtime.GOOS == "windows" || s.DataDir == "" || conditional(r) {
+	if (r.Method != http.MethodGet && r.Method != http.MethodHead) || s.DataDir == "" {
 		return httpx.ErrDefer
 	}
 	name := router.Param(r, "name")
@@ -248,17 +263,7 @@ func (s *Service) image(w http.ResponseWriter, r *http.Request, _ []byte, _ bool
 	if st, err = f.Stat(); err != nil || !st.Mode().IsRegular() {
 		return httpx.ErrDefer
 	}
-	h := w.Header()
-	httpx.Common(h)
-	h.Set("Cache-Control", "private, max-age=31536000, immutable")
-	h.Set("Accept-Ranges", "bytes")
-	ms := statMs(st.ModTime())
-	h.Set("Last-Modified", time.UnixMilli(ms).UTC().Format(http.TimeFormat))
-	h.Set("ETag", `W/"`+hexInt(st.Size())+"-"+hexInt(ms)+`"`)
-	h.Set("Content-Type", imageTypes[filepath.Ext(name)])
-	h.Set("Content-Length", decInt(st.Size()))
-	w.WriteHeader(http.StatusOK)
-	_, _ = io.CopyN(w, f, st.Size())
+	serveStaticFile(w, r, f, st, imageTypes[filepath.Ext(name)], "private, max-age=31536000, immutable")
 	return nil
 }
 
@@ -345,7 +350,7 @@ func imagePathAllowed(p, home, tmp string, extraAllowed ...string) bool {
 }
 
 func (s *Service) file(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
-	if r.Method != http.MethodGet || runtime.GOOS == "windows" || conditional(r) {
+	if (r.Method != http.MethodGet && r.Method != http.MethodHead) || runtime.GOOS == "windows" {
 		return httpx.ErrDefer
 	}
 	q, ok := query(r)
@@ -406,6 +411,9 @@ func (s *Service) file(w http.ResponseWriter, r *http.Request, _ []byte, _ bool)
 	h.Set("Content-Type", typ)
 	h.Set("Cache-Control", "private, max-age=60")
 	w.WriteHeader(http.StatusOK)
+	if r.Method == http.MethodHead {
+		return nil
+	}
 	if fl, ok := w.(http.Flusher); ok {
 		fl.Flush() // a piped stream: chunked, no Content-Length
 	}

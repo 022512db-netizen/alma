@@ -248,15 +248,17 @@ func TestFile(t *testing.T) {
 			t.Fatal(target, err)
 		}
 	}
-	if _, err := do(t, reg, "GET", "/api/herdr/file?path=~/shot.PNG", "", "", "If-None-Match", "x"); err != httpx.ErrDefer {
-		t.Fatal(err)
+	w, err := do(t, reg, "GET", "/api/herdr/file?path=~/shot.PNG", "", "", "If-None-Match", "x")
+	if err != nil || w.Code != 200 || w.Body.String() != "img" {
+		t.Fatal(w.Code, w.Body.String(), err)
+	}
+	w, err = do(t, reg, "HEAD", "/api/herdr/file?path=~/shot.PNG", "", "")
+	if err != nil || w.Code != 200 || w.Body.Len() != 0 || w.Header().Get("Content-Type") != "image/png" {
+		t.Fatal(w.Code, w.Body.Len(), w.Header(), err)
 	}
 }
 
 func TestImage(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("the file routes defer to Node on Windows")
-	}
 	reg, s := setup(t)
 	name := strings.Repeat("ab", 16) + ".webp"
 	dir := filepath.Join(s.DataDir, "herdr", "images")
@@ -277,13 +279,32 @@ func TestImage(t *testing.T) {
 		t.Fatal(w.Body.String())
 	}
 	want(t, reg, "GET", "/api/herdr/image/x.png", "", "", 404)
-	for _, hv := range []string{"If-None-Match", "If-Modified-Since", "Range"} {
-		if _, err := do(t, reg, "GET", "/api/herdr/image/"+name, "", "", hv, "x"); err != httpx.ErrDefer {
-			t.Fatal(hv, err)
-		}
+	const etag = `W/"8-19b7ca98c8e"`
+	const lastMod = "Fri, 02 Jan 2026 03:04:05 GMT"
+	w, err := do(t, reg, "GET", "/api/herdr/image/"+name, "", "", "If-None-Match", etag)
+	if err != nil || w.Code != 304 || w.Body.Len() != 0 || w.Header().Get("ETag") != etag ||
+		w.Header().Get("Cache-Control") != "private, max-age=31536000, immutable" {
+		t.Fatal(w.Code, w.Body.Len(), w.Header(), err)
 	}
-	if _, err := do(t, reg, "HEAD", "/api/herdr/image/"+name, "", ""); err != httpx.ErrDefer {
-		t.Fatal(err)
+	w, err = do(t, reg, "GET", "/api/herdr/image/"+name, "", "", "If-None-Match", `"other"`)
+	if err != nil || w.Code != 200 || w.Body.String() != "webpdata" {
+		t.Fatal(w.Code, w.Body.String(), err)
+	}
+	w, err = do(t, reg, "GET", "/api/herdr/image/"+name, "", "", "If-None-Match", etag, "Cache-Control", "no-cache")
+	if err != nil || w.Code != 200 || w.Body.String() != "webpdata" {
+		t.Fatal(w.Code, w.Body.String(), err)
+	}
+	w, err = do(t, reg, "GET", "/api/herdr/image/"+name, "", "", "If-Modified-Since", lastMod)
+	if err != nil || w.Code != 304 || w.Body.Len() != 0 {
+		t.Fatal(w.Code, w.Body.Len(), w.Header(), err)
+	}
+	w, err = do(t, reg, "GET", "/api/herdr/image/"+name, "", "", "Range", "bytes=1-3")
+	if err != nil || w.Code != 206 || w.Body.String() != "ebp" || w.Header().Get("Content-Range") != "bytes 1-3/8" {
+		t.Fatal(w.Code, w.Body.String(), w.Header(), err)
+	}
+	w, err = do(t, reg, "HEAD", "/api/herdr/image/"+name, "", "")
+	if err != nil || w.Code != 200 || w.Body.Len() != 0 || w.Header().Get("Content-Length") != "8" || w.Header().Get("ETag") != etag {
+		t.Fatal(w.Code, w.Body.Len(), w.Header(), err)
 	}
 }
 

@@ -171,8 +171,15 @@ func TestB62PaneFiles(t *testing.T) {
 	if _, err := do(t, reg, "GET", "/api/herdr/files/binary?pane=p&path=x.weird", "", ""); !errors.Is(err, httpx.ErrDefer) {
 		t.Fatalf("unknown type: %v", err)
 	}
-	if _, err := do(t, reg, "GET", "/api/herdr/files/binary?pane=p&path=img.png", "", "", "Range", "bytes=0-1"); !errors.Is(err, httpx.ErrDefer) {
-		t.Fatalf("range: %v", err)
+	etag := w.Header().Get("ETag")
+	if rw, err := do(t, reg, "GET", "/api/herdr/files/binary?pane=p&path=img.png", "", "", "Range", "bytes=0-1"); err != nil || rw.Code != 206 || rw.Body.String() != "PN" {
+		t.Fatalf("range: %d %q %v", rw.Code, rw.Body.String(), err)
+	}
+	if rw, err := do(t, reg, "GET", "/api/herdr/files/binary?pane=p&path=img.png", "", "", "If-None-Match", etag); err != nil || rw.Code != 304 || rw.Body.Len() != 0 {
+		t.Fatalf("revalidate: %d %q %v", rw.Code, rw.Body.String(), err)
+	}
+	if rw, err := do(t, reg, "HEAD", "/api/herdr/files/binary?pane=p&path=img.png", "", ""); err != nil || rw.Code != 200 || rw.Body.Len() != 0 || rw.Header().Get("Content-Length") != "3" {
+		t.Fatalf("head: %d %d %v %v", rw.Code, rw.Body.Len(), rw.Header(), err)
 	}
 	// No database: the tree's remote check is Node's.
 	if _, err := do(t, reg, "GET", "/api/herdr/files?pane=p", "", ""); !errors.Is(err, httpx.ErrDefer) {
