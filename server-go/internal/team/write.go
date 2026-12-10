@@ -44,6 +44,7 @@ func registerWrites(r *router.Registry, s *service) {
 	r.Handle(http.MethodPost, "/api/team/host/invites", Group, true, s.createInvite)
 	r.Handle(http.MethodPut, "/api/team/host/relay", Group, true, s.putRelay)
 	r.Handle(http.MethodPost, "/api/team/host/relay/sign-in", Group, true, s.signIn)
+	r.Handle(http.MethodDelete, "/api/team/host/invites/:id", Group, true, s.revokeInvite)
 	r.Handle(http.MethodPost, "/api/team/host/members/:id/revoke", Group, true, s.revoke)
 	r.Handle(http.MethodPost, "/api/team/host/channels", Group, true, s.createChannel)
 	r.Handle(http.MethodPost, "/api/team/host/channels/share", Group, true, s.share)
@@ -672,6 +673,22 @@ func (s *service) revoke(w http.ResponseWriter, r *http.Request, raw []byte, ove
 	}
 	out := jsonx.NewObject()
 	out.Set("member", v)
+	httpx.JSON(w, r, 200, out)
+	return nil
+}
+
+// revokeInvite takes back an open invite: its link stops working.
+func (s *service) revokeInvite(w http.ResponseWriter, r *http.Request, raw []byte, over bool) error {
+	if _, ok := reqBody(r, raw, over); !ok {
+		return httpx.ErrDefer
+	}
+	in := newOp("invite-revoke")
+	in.Set("id", router.Param(r, "id"))
+	if _, handled, err := s.op(w, r, in); handled {
+		return err
+	}
+	out := jsonx.NewObject()
+	out.Set("ok", true)
 	httpx.JSON(w, r, 200, out)
 	return nil
 }

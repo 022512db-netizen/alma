@@ -284,6 +284,9 @@ export async function writeTeamForGo(deps: TeamApiDeps, body: Record<string, unk
             }
             case 'sign-in':
                 return { value: deps.beginRelaySignIn() };
+            case 'invite-revoke':
+                if (!svc.revokeInvite(id)) throw Object.assign(new Error('No such open invite'), { status: 404 });
+                return { value: true };
             case 'revoke': {
                 const member = core.revokeMember(id);
                 if (!member) throw Object.assign(new Error('No such member'), { status: 404 });

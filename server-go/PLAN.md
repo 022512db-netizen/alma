@@ -25177,3 +25177,15 @@ Node's until later.
   Node keeps: "fetch failed" with its undici cause, unsure URLs (ftp:,
   file://host), legacy decodes with unmapped bytes, utf-16, CDATA, a jar
   or settings Go cannot read, non-string urls/workspace/env.
+
+## G204 — DELETE /api/team/host/invites/:id in Go
+
+Taking back an open invite (`svc.revokeInvite`) is one `team_invites` row
+and its `invite.revoke` audit row, no TeamCore state, so Go runs it with
+Node up or not: `team` sends the new `invite-revoke` op, and the server's
+`teamWrite` answers it through `teamhost.RevokeInvite` (200 `{ok:true}`,
+404 `No such open invite`). An id whose 12-unit audit cut would split a
+surrogate pair, no database, or a write error leaves it to Node's
+`writeTeamForGo` (which gained the same op). Kill switch
+`ALMA_NODE_TEAM_INVITE_REVOKE=1`. Contract: TestCtTeamB38
+`invite revoke none`.

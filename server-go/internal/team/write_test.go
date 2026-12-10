@@ -226,6 +226,13 @@ func TestHostRoutes(t *testing.T) {
 	doWrite(t, reg, "POST", "/api/team/host/members/m%201/revoke", ``, 404, `{"error":"No such member"}`)
 	lastOp(t, f, `{"op":"revoke","id":"m 1"}`)
 
+	f.answer = `{"error":{"status":404,"message":"No such open invite"}}`
+	doWrite(t, reg, "DELETE", "/api/team/host/invites/ab%20c", ``, 404, `{"error":"No such open invite"}`)
+	lastOp(t, f, `{"op":"invite-revoke","id":"ab c"}`)
+	f.answer = `{"value":true}`
+	doWrite(t, reg, "DELETE", "/api/team/host/invites/ab", `{}`, 200, `{"ok":true}`)
+	lastOp(t, f, `{"op":"invite-revoke","id":"ab"}`)
+
 	f.answer = `{"value":{"threadId":"t"}}`
 	doWrite(t, reg, "POST", "/api/team/host/channels", `{"name":" "}`, 400, `{"error":"name required"}`)
 	doWrite(t, reg, "POST", "/api/team/host/channels", `{"name":" c ","workspaceId":1}`, 200, `{"channel":{"threadId":"t"}}`)

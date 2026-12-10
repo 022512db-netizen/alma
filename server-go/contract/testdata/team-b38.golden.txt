@@ -33,6 +33,7 @@ relay {"enabled":"true"} -> 400 {"error":"enabled must be a boolean"}
 relay {"enabled":null} -> 400 {"error":"enabled must be a boolean"}
 archived none -> 409 {"error":"Enable hosting first"}
 revoke none -> 404 {"error":"No such member"}
+invite revoke none -> 404 {"error":"No such open invite"}
 channels {} -> 400 {"error":"name required"}
 channels {"name":"  "} -> 400 {"error":"name required"}
 channels {"name":5} -> 400 {"error":"name required"}

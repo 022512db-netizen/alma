@@ -135,10 +135,36 @@ func (s *Server) teamReadIdle(ctx context.Context, what string) (*jsonx.Object, 
 // The rest (me, join, leave, enable, the channel and member writes) change
 // settings, rows or the client, and are Node's.
 func (s *Server) teamWrite(ctx context.Context, body *jsonx.Object) (*jsonx.Object, error) {
+	if o, ok := s.teamInviteRevoke(ctx, body); ok {
+		return o, nil
+	}
 	if o, ok := s.teamWriteIdle(ctx, body); ok {
 		return o, nil
 	}
 	return s.Bridge.TeamWrite(ctx, body)
+}
+
+// teamInviteRevoke runs the invite-revoke op in Go, Node up or not: it
+// is one row of team_invites and its audit row, no TeamCore state.
+func (s *Server) teamInviteRevoke(ctx context.Context, body *jsonx.Object) (*jsonx.Object, bool) {
+	if op, _ := body.Val("op").(string); op != "invite-revoke" {
+		return nil, false
+	}
+	id, _ := body.Val("id").(string)
+	revoked, ok := teamhost.RevokeInvite(ctx, s.DB(), id)
+	if !ok {
+		return nil, false
+	}
+	o := jsonx.NewObject()
+	if revoked {
+		o.Set("value", true)
+		return o, true
+	}
+	e := jsonx.NewObject()
+	e.Set("status", float64(404))
+	e.Set("message", "No such open invite")
+	o.Set("error", e)
+	return o, true
 }
 
 func (s *Server) teamWriteIdle(ctx context.Context, body *jsonx.Object) (*jsonx.Object, bool) {

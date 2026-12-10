@@ -9,6 +9,7 @@ const svc = vi.hoisted(() => ({
     membership: null as null | { memberId: string; avatar: string | null },
     getMembership: vi.fn(() => svc.membership),
     createInvite: vi.fn((name?: string) => ({ code: 'K', name: name ?? null })),
+    revokeInvite: vi.fn((id: string) => id === 'open'),
     redeemInvite: vi.fn((code: string, name: string, avatar: string | null) => {
         if (code === 'used') throw Object.assign(new Error('Invite already used'), { status: 403 });
         return { token: 'tok', member: { id: 'm1', name, avatar } };
@@ -111,6 +112,8 @@ describe('writeTeamForGo', () => {
         expect(invite.value).toMatchObject({ invite: { code: 'K', name: 'x' }, port: 4000 });
         expect(await writeTeamForGo(d, { op: 'revoke', id: 'zz' })).toEqual({ error: { status: 404, message: 'No such member' } });
         expect(await writeTeamForGo(d, { op: 'unshare', id: 't1' })).toEqual({ value: true });
+        expect(await writeTeamForGo(d, { op: 'invite-revoke', id: 'open' })).toEqual({ value: true });
+        expect(await writeTeamForGo(d, { op: 'invite-revoke', id: 'gone' })).toEqual({ error: { status: 404, message: 'No such open invite' } });
     });
 
     it('enable refuses for a member; an unknown op is a bridge error', async () => {

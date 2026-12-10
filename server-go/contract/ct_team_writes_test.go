@@ -79,6 +79,8 @@ func TestCtTeamB38(t *testing.T) {
 	rec.resp("archived none", c.put("/api/team/host/channels/x/archived", raw(`{"archived":"no"}`)), false)
 	// route: POST /api/team/host/members/:id/revoke
 	rec.resp("revoke none", c.post("/api/team/host/members/nope/revoke", nil), false)
+	// route: DELETE /api/team/host/invites/:id
+	rec.resp("invite revoke none", c.del("/api/team/host/invites/nope"), false)
 	// route: POST /api/team/host/channels
 	for _, b := range []string{`{}`, `{"name":"  "}`, `{"name":5}`} {
 		rec.resp("channels "+b, c.post("/api/team/host/channels", raw(b)), false)
