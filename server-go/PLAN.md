@@ -25110,5 +25110,14 @@ Node's until later.
   back what a gone session added; WaylandBesideXwayland for an Xwayland
   DISPLAY. Tests fake the machine; no loginctl or /proc is read.
 
-Next: openLinuxScreen/openX11Screen/waylandScreen, typeToUnlock, the
-native host's session report, and Linux on Go.
+- G202g: linuxscreen OpenX11Screen, openX11Screen: the headless server's
+  own grab of the X display. Xwayland and open failures say why (the
+  Xwayland one so the caller can look for the compositor); a dropped
+  connection is opened again on the next shot, never after Close; the
+  monitors are read again when the root's size changes; a black picture
+  wakes the display (Shift, at most every 15s) and fails "black";
+  xdotool input placed by the X monitors; WithLockCheck over it all.
+  Tests use an in-test X source.
+
+Next: openLinuxScreen/waylandScreen, typeToUnlock, the native host's
+session report, and Linux on Go.
