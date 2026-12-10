@@ -102,6 +102,7 @@ func (s *Server) need(reason string) {
 	if !s.lazy() {
 		return
 	}
+	s.parkUse(reason) // G245
 	if lazyTrace {
 		log.Printf("[GoLazy] need %s", reason)
 	} else if !s.Child.Idle() {
@@ -123,15 +124,25 @@ func (s *Server) needWait(reason string) func(ctx context.Context) error {
 
 // proxyDemand is the proxy's ask before it waits for Node.
 func (s *Server) proxyDemand(r *http.Request) {
+	if !s.lazy() {
+		return
+	}
+	reason := "proxy " + r.Method + " " + proxy.TracePath(r.URL.Path)
+	s.parkUse(reason) // G245
 	if s.lazyWants() {
-		s.need("proxy " + r.Method + " " + proxy.TracePath(r.URL.Path))
+		s.need(reason)
 	}
 }
 
 // bridgeDemand is nodeAddr's ask (one frame below it: proxy.BridgeCall).
 func (s *Server) bridgeDemand() {
+	if !s.lazy() {
+		return
+	}
+	reason := "bridge " + proxy.BridgeCall()
+	s.parkUse(reason) // G245
 	if s.lazyWants() {
-		s.need("bridge " + proxy.BridgeCall())
+		s.need(reason)
 	}
 }
 
@@ -141,6 +152,7 @@ func (s *Server) lazyWire() {
 		return
 	}
 	s.Proxy.Demand = s.proxyDemand
+	s.Proxy.Track = s.parkTrack // G245
 	s.Bridge.Idle = s.nodeIdle
 	// A threads-rt call pushed on the threads bridge while Node is waking
 	// (or up before every channel's upstream joined) waits for the
@@ -253,7 +265,7 @@ func (s *Server) lazyBootNeed(ctx context.Context, db *sql.DB) string {
 	if !set.NodeFree() {
 		return "plugins enabled"
 	}
-	if d := set.Dormant(); len(d) > 0 { // G46b: each wakes Node when used
+	if d := set.Dormant(); len(d) > 0 && ctx.Value(parkQuiet{}) == nil { // G46b: each wakes Node when used (G245: the parker's checks say it once)
 		log.Printf("[GoLazy] plugins dormant until used: %s", strings.Join(d, ", "))
 	}
 	st, err := s.Settings.Stored(ctx)

@@ -346,6 +346,7 @@ type Server struct {
 	lazyResets int
 	// needs is G206's tally of what a running Node is still used for.
 	needs      needTally
+	park       parkState // G245: when Node was last used, for the parker
 	bootResets []startup.Reset // G51: those threads, for Go's recovery pass
 	recov      recoveryState   // G51
 	appReady   appReadyState   // G52
@@ -2262,6 +2263,7 @@ func (s *Server) Run(ctx context.Context) error {
 	s.parkCtx.Store(&ctx)
 	s.migrateSchema(ctx)
 	s.lazyBoot(ctx) // G19: start Node now only when this launch needs it
+	s.parkerStart(ctx) // G245: an unused Node is parked again
 	s.herdrGoStart(ctx) // G136
 	if s.swarms != nil {
 		s.swarms.Start() // G158

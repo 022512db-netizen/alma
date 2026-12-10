@@ -32,6 +32,10 @@ type Proxy struct {
 	// Demand, when set, asks for the Node server before the wait (G19:
 	// a lazy child starts on the first request it must answer).
 	Demand func(r *http.Request)
+	// Track, when set, is told of each request before it is forwarded; the
+	// func it gives back (nil: none) runs once the answer is done (G245:
+	// the parker leaves a Node that is answering up).
+	Track func(r *http.Request) func()
 
 	rp *httputil.ReverseProxy
 }
@@ -91,6 +95,11 @@ func (p *Proxy) errorHandler(w http.ResponseWriter, r *http.Request, err error) 
 // ServeHTTP forwards r to Node, first waiting (bounded) for a child that is
 // starting or restarting.
 func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if p.Track != nil {
+		if done := p.Track(r); done != nil {
+			defer done()
+		}
+	}
 	if p.Demand != nil {
 		p.Demand(r)
 	}

@@ -25847,3 +25847,31 @@ the turn's skill names are read from the same cache.
 
 - Kill switch: `ALMA_NODE_NATIVE_SKILLS_CACHE=1` (the cache as it was).
 - Tests: `TestG244NativeSkillsTurnWorkspace`.
+
+## G245 — the parker: an unused Node is parked
+
+A Node woken for one need stayed up for the rest of the run. G235–G244
+made a park safe; `g245_parker.go` now parks a Node nothing used for a
+while. Use is a request forwarded to it (`proxyDemand`, open until its
+answer ends: `Proxy.Track`), a bridge call (`bridgeDemand`) and every wake
+reason (`need`). Not use: the native app's power feed (`POST
+/api/native-power`, every 5 s; the next child gets the state from Go,
+G238b), `GET /api/health`, WebSocket upgrades (their clients reconnect to
+Go) and calls Node makes to Go.
+
+- The wait: 10 min of no use before the first park, doubled after each
+  park up to 80 min (`parkWindow`), so a need that comes back now and then
+  does not start Node over and over. Checked every minute.
+- Holds (logged once each, `[GoLazy] Node kept up: …`): a forwarded
+  request open; a thread with a generation or a claim (genreg, either
+  owner); a task record Node's agent runs (`tasks.Mirror.NodeRuns`); the
+  capture host Node's (`capturehost.NodeOwned`); anything that would start
+  Node at a launch (`lazyBootNeed`: plugins that are not dormant, services
+  in the settings, a recorder in Node, the team, self-update, Node's loops,
+  sends, cron or heartbeat, herdr Core, an active swarm…).
+- The audit's last two: the tasks mirror needs no rearm (Go's copy stays
+  ready with Node's last snapshot and tasks.json, so Adopt works; Node's
+  live runs hold), nor the activity recorder (its owner is decided at
+  startup; a recorder in Node holds through `nativeRecorderInNode`).
+- Kill switch: `ALMA_NODE_NO_PARK=1`.
+- Tests: `TestG245Parker`, `TestG245ParkerClockStart`, proxy `TestG245Track`.
