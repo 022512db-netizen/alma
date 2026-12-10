@@ -809,9 +809,9 @@ func (a *App) msgQuestionCards(c *ui.Context, p *theme.Palette, ts *threadState)
 	if len(list) == 0 {
 		return
 	}
-	ui.Column(c.Key("pending-questions")).Gap(9.75).Padding(0, 0, 13, 9.75).Children(func() {
+	ui.Column(c.Key("pending-questions")).Gap(9.75).Padding(0, 0, 10, 0).Children(func() {
 		for _, q := range list {
-			ui.Row(c.Key(q.RequestID)).Children(func() { a.msgQuestionCard(c, p, q) })
+			ui.Row(c.Key(q.RequestID)).AlignItems(ui.Stretch).Children(func() { a.msgQuestionCard(c, p, q) })
 		}
 	})
 }
@@ -930,7 +930,10 @@ func (a *App) msgQuestionCard(c *ui.Context, p *theme.Palette, q *api.QuestionRe
 	for i := range q.Questions {
 		all = all && msgQAnswered(d, i)
 	}
-	card := ui.Column(c.Key("qcard")).Width(468).MinWidth(320).Shrink(1).Radius(mgCardRadius).Border(1, p.Border).Background(p.Card)
+	// As wide as the composer under it, the options' descriptions beside
+	// their labels: a card 468 wide left the composer's right half empty
+	// and stood tall over the conversation (Discord: chdwf).
+	card := ui.Column(c.Key("qcard")).Grow(1).MinWidth(320).Shrink(1).Radius(mgCardRadius).Border(1, p.Border).Background(p.Card)
 	card.Children(func() {
 		ui.Row(c.Key("qhead")).Padding(9, 8, 9, 14).Gap(8).AlignItems(ui.Center).Children(func() {
 			ui.Column(c).Size(22, 22).Shrink(0).Radius(6).Background(p.Muted).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
@@ -959,7 +962,7 @@ func (a *App) msgQuestionCard(c *ui.Context, p *theme.Palette, q *api.QuestionRe
 			}
 		})
 		ui.Column(c).Height(1).Background(lineSoft(p))
-		ui.Column(c.Key("qbody")).Padding(13, 14, 0, 14).Children(func() {
+		ui.Column(c.Key("qbody")).Padding(11, 14, 0, 14).Children(func() {
 			ui.Text(c, msgQTitle(cur)).FontSize(15).LineHeight(1.4).FontWeight(600).TextColor(p.Foreground).Selectable()
 			if e := s.qErr[rid]; e != "" {
 				ui.Text(c, e).FontSize(textXs).LineHeight(lhXs).TextColor(p.Destructive).Margin(6, 0, 0, 0)
@@ -973,7 +976,7 @@ func (a *App) msgQuestionCard(c *ui.Context, p *theme.Palette, q *api.QuestionRe
 			// Next with it (Discord: minori): the options scroll inside what
 			// the window leaves over the title bar, the composer and the
 			// card's own head and foot.
-			ui.Scroll(c.Key("qopts"+itoa(d.idx))).Margin(12, 0, 0, 0).MaxHeight(msgQOptsMaxH(c)).Shrink(1).MinHeight(0).Children(func() {
+			ui.Scroll(c.Key("qopts"+itoa(d.idx))).Margin(10, 0, 0, 0).MaxHeight(msgQOptsMaxH(c)).Shrink(1).MinHeight(0).Children(func() {
 				for n, o := range cur.Options {
 					checked := false
 					for _, l := range d.sel[d.idx] {
@@ -991,7 +994,7 @@ func (a *App) msgQuestionCard(c *ui.Context, p *theme.Palette, q *api.QuestionRe
 				}
 			})
 		})
-		ui.Row(c.Key("qfoot")).Padding(12, 10, 10, 8).Gap(6).AlignItems(ui.Center).Children(func() {
+		ui.Row(c.Key("qfoot")).Padding(10, 10, 8, 8).Gap(6).AlignItems(ui.Center).Children(func() {
 			lb := i18n.T("askUserQuestion.later", "Later")
 			later := mgBtn(c.Key("later"), p, btnOpt{V: btnGhost, Icon: cmpClock, Label: lb})
 			if later.Clicked() {
@@ -1028,25 +1031,26 @@ func (a *App) msgQuestionCard(c *ui.Context, p *theme.Palette, q *api.QuestionRe
 
 // msgQOptsMaxH is how tall the options may stand: the window less the
 // title bar, the composer, the card's head, question and foot, and a band
-// of the conversation; never below a few rows.
+// of the conversation, at most about a third of the window so the
+// conversation stays in sight; never below a few rows.
 func msgQOptsMaxH(c *ui.Context) float32 {
 	_, wh := c.Size()
 	if wh <= 0 {
 		return 320
 	}
-	return max(132, wh-430)
+	return max(132, min(wh-430, wh*.36))
 }
 
 // msgQRailRow is one option on the rail: the thin line down the left
 // with a tick into the option's first line; the last one ends the line.
 func msgQRailRow(c *ui.Context, key string, col ui.Color, last bool, body func()) {
-	gap := float32(6)
+	gap := float32(4)
 	if last {
 		gap = 0
 	}
 	ui.Row(c.Key(key)).AlignItems(ui.Stretch).Padding(0, 0, gap, 0).Children(func() {
 		ui.Column(c.Key("rail")).Width(14).Shrink(0).Children(func() {
-			ui.Column(c).Margin(0, 0, 0, 2).Width(1).Height(18).Background(col)
+			ui.Column(c).Margin(0, 0, 0, 2).Width(1).Height(16).Background(col)
 			ui.Column(c).Margin(0, 0, 0, 2).Width(10).Height(1).Background(col)
 			if !last {
 				ui.Column(c).Margin(0, 0, 0, 2).Width(1).Grow(1).Background(col)
@@ -1090,39 +1094,35 @@ func msgQChip(c *ui.Context, p *theme.Palette, n int, multi, checked bool) {
 	})
 }
 
-// msgQDesc is an option's description under its label: what it does and
-// what it costs, a line that starts with "- " as a bullet.
+// msgQDesc is an option's description, on the label's line after it:
+// what it does and what it costs, its lines (bullets too) run together
+// with " · ", two lines at most, the whole of it on hover.
 func msgQDesc(c *ui.Context, p *theme.Palette, desc string) {
-	ui.Column(c.Key("desc")).Margin(3, 0, 0, 26).Gap(2).Children(func() {
-		for i, ln := range strings.Split(desc, "\n") {
-			ln = strings.TrimSpace(ln)
-			if ln == "" {
-				continue
+	var parts []string
+	for _, ln := range strings.Split(desc, "\n") {
+		ln = strings.TrimSpace(ln)
+		for _, b := range []string{"- ", "• ", "* ", "· "} {
+			if strings.HasPrefix(ln, b) {
+				ln = strings.TrimSpace(ln[len(b):])
+				break
 			}
-			rest, bullet := "", false
-			for _, b := range []string{"- ", "• ", "* ", "· "} {
-				if strings.HasPrefix(ln, b) {
-					rest, bullet = strings.TrimSpace(ln[len(b):]), true
-					break
-				}
-			}
-			if !bullet {
-				ui.Text(c.Key(i), ln).FontSize(textSm).LineHeight(1.5).TextColor(p.MutedForeground)
-				continue
-			}
-			ui.Row(c.Key(i)).Gap(7).AlignItems(ui.Start).Children(func() {
-				ui.Text(c, "•").FontSize(textSm).LineHeight(1.5).TextColor(p.MutedForeground.Alpha(.6)).Shrink(0)
-				ui.Text(c, rest).FontSize(textSm).LineHeight(1.5).TextColor(p.MutedForeground).Grow(1).Shrink(1).MinWidth(0)
-			})
 		}
-	})
+		if ln != "" {
+			parts = append(parts, ln)
+		}
+	}
+	if len(parts) == 0 {
+		return
+	}
+	ui.Text(c.Key("desc"), strings.Join(parts, " · ")).FontSize(textSm).LineHeight(1.456).TextColor(p.MutedForeground).
+		Grow(1).Shrink(1).MinWidth(0).MaxLines(2).Ellipsis("…").Tooltip(desc)
 }
 
 // msgQOption is one option of the decision card: number, label, the
 // Recommended mark, and its description; the chosen one on a dark rim.
 func (a *App) msgQOption(c *ui.Context, p *theme.Palette, o api.QuestionOption, multi, checked, disabled bool, n int) ui.Element {
 	label, rec := msgQRecommended(o.Label)
-	b := ui.ButtonBase(c.Key("opt"+o.Label)).Padding(9, 11).Radius(10).Background(p.Card).Label(label).Grow(1).Shrink(1).MinWidth(0)
+	b := ui.ButtonBase(c.Key("opt"+o.Label)).Padding(7, 10).Radius(10).Background(p.Card).Label(label).Grow(1).Shrink(1).MinWidth(0)
 	hov := b.Hovered() && !disabled
 	border := p.Border
 	switch {
@@ -1138,26 +1138,34 @@ func (a *App) msgQOption(c *ui.Context, p *theme.Palette, o api.QuestionOption, 
 		b.Opacity(.6).Cursor(ui.CursorNotAllowed)
 	}
 	b.Children(func() {
-		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				msgQChip(c, p, n, multi, checked)
-				ui.Text(c, label).FontSize(13).LineHeight(1.4).FontWeight(500).TextColor(p.Foreground).Grow(1).Shrink(1).MinWidth(0).MaxLines(2).Ellipsis("…")
-				if rec {
-					ui.Row(c.Key("rec")).Shrink(0).Gap(4).Padding(1.5, 7).Radius(999).Background(p.Muted).AlignItems(ui.Center).Children(func() {
-						ui.Icon(c, msgIcSparkles).Size(10, 10).TextColor(mgCtlFg(p))
-						ui.Text(c, i18n.T("askUserQuestion.recommended", "Recommended")).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(mgCtlFg(p))
-					})
-				}
-				if o.Preview != "" {
-					info := ui.Column(c.Key("info")).Shrink(0).Tooltip(o.Preview)
-					fg := p.MutedForeground.Alpha(.6)
-					if info.Hovered() {
-						fg = p.MutedForeground
+		desc := strings.TrimSpace(o.Description)
+		ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Gap(8).AlignItems(ui.Start).Children(func() {
+			ui.Column(c).Height(18.2).Shrink(0).Justify(ui.Center).Children(func() { msgQChip(c, p, n, multi, checked) })
+			lt := ui.Text(c, label).FontSize(13).LineHeight(1.4).FontWeight(500).TextColor(p.Foreground).MinWidth(0).MaxLines(2).Ellipsis("…")
+			if desc == "" {
+				lt.Grow(1).Shrink(1)
+			} else {
+				lt.Shrink(0).MaxWidth(260)
+			}
+			if rec || o.Preview != "" {
+				ui.Row(c).Height(18.2).Shrink(0).Gap(6).AlignItems(ui.Center).Children(func() {
+					if rec {
+						ui.Row(c.Key("rec")).Shrink(0).Gap(4).Padding(1.5, 7).Radius(999).Background(p.Muted).AlignItems(ui.Center).Children(func() {
+							ui.Icon(c, msgIcSparkles).Size(10, 10).TextColor(mgCtlFg(p))
+							ui.Text(c, i18n.T("askUserQuestion.recommended", "Recommended")).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(mgCtlFg(p))
+						})
 					}
-					info.Children(func() { ui.Icon(c, msgIcInfo).Size(12, 12).TextColor(fg) })
-				}
-			})
-			if desc := strings.TrimSpace(o.Description); desc != "" {
+					if o.Preview != "" {
+						info := ui.Column(c.Key("info")).Shrink(0).Tooltip(o.Preview)
+						fg := p.MutedForeground.Alpha(.6)
+						if info.Hovered() {
+							fg = p.MutedForeground
+						}
+						info.Children(func() { ui.Icon(c, msgIcInfo).Size(12, 12).TextColor(fg) })
+					}
+				})
+			}
+			if desc != "" {
 				msgQDesc(c, p, desc)
 			}
 		})
@@ -1174,13 +1182,13 @@ func (a *App) msgQOther(c *ui.Context, p *theme.Palette, q *api.QuestionRequest,
 	var in ui.Element
 	box := ui.Row(c.Key("other")).Grow(1).Shrink(1).MinWidth(0).Gap(8).Padding(0, 11).Radius(10).Background(p.Card).AlignItems(ui.Start)
 	box.Children(func() {
-		ui.Column(c).Padding(9, 0, 0, 0).Shrink(0).Children(func() { msgQChip(c, p, n, false, written) })
+		ui.Column(c).Padding(7, 0, 0, 0).Shrink(0).Children(func() { msgQChip(c, p, n, false, written) })
 		// Enter answers and moves on (submits on the last question);
 		// Shift+Enter breaks the line. A secret stays on one line.
 		if cur.IsSecret {
-			in = ui.TextInputBase(c.Key("custom"), &d.custom[i]).Password().Height(36).Padding(0, 0)
+			in = ui.TextInputBase(c.Key("custom"), &d.custom[i]).Password().Height(32).Padding(0, 0)
 		} else {
-			in = ui.TextAreaBase(c.Key("custom"), &d.custom[i]).Lines(1, 6).MinHeight(36).Padding(9, 0).
+			in = ui.TextAreaBase(c.Key("custom"), &d.custom[i]).Lines(1, 6).MinHeight(32).Padding(7, 0).
 				OnTextKey(func(k ui.TextKey) bool {
 					// Enter while an input method composes commits the word.
 					return k.Key == ui.KeyEnter && k.Mods == 0 && !k.Composing() && a.msgQCustomEnter(rid, i, k.Text())
@@ -1220,7 +1228,7 @@ func (a *App) msgQOther(c *ui.Context, p *theme.Palette, q *api.QuestionRequest,
 func (a *App) msgQFolded(c *ui.Context, p *theme.Palette, q *api.QuestionRequest, d *msgQDraft) {
 	s := a.msgPending()
 	title := msgQTitle(q.Questions[d.idx])
-	b := ui.ButtonBase(c.Key("qfold")).Width(468).MinWidth(320).Shrink(1).Height(40).Padding(0, 10, 0, 9).Gap(8).
+	b := ui.ButtonBase(c.Key("qfold")).Grow(1).MinWidth(320).Shrink(1).Height(40).Padding(0, 10, 0, 9).Gap(8).
 		Radius(mgCardRadius).Background(p.Card).AlignItems(ui.Center).Label(title)
 	bd := p.Border
 	if b.Hovered() {
