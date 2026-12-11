@@ -27549,3 +27549,15 @@ that table and hostTimeZone answers Node's spelling (Asia/Calcutta,
 Europe/Kiev, UTC). Windows' windowsZones ids were already ICU's but for
 Etc/UTC. The zone still has to load in Go (embedded tzdata has the old
 names), and a zone of another shape (US/Pacific, a file) stays Node's.
+
+## G352: why a thread send woke Node
+
+"ws /ws/threads generate_response" (5 users in four days) said only that
+a send on a Go-opened client went to Node. The reason now names the step
+that gave it up, as fixed words: the idle driver's checks (no idle driver,
+kill switch, not a thread send, sent before, thread busy, no generation),
+or "given back: <step>" from the idle turn (entry, user row not broadcast,
+no turn built, registry, builder). The builder's own why can name a tool
+or a model, so it is never sent (its log line keeps it). The personal
+agent's host ops name their method too ("Personal <- personal.(*NodeHost).
+HerdrChats"): op, quick and str join G350's bridgeWrappers.

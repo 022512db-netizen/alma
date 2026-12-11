@@ -86,6 +86,10 @@ var bridgeWrappers = map[string]bool{
 	"threadshttp.(*Service).threadsRTLong": true,
 	"server.(*Server).pluginsHost":         true,
 	"plugins.(*Service).op":                true,
+	// G352: the personal agent's host ops (feed calls Call itself).
+	"personal.(*NodeHost).op":    true,
+	"personal.(*NodeHost).quick": true,
+	"personal.(*NodeHost).str":   true,
 }
 
 // shortFunc drops the import path: "nodebridge.(*Client).Get".

@@ -61,35 +61,39 @@ type preClaim struct {
 
 // idleSend starts the idle driver for a generate_response on a Go-opened
 // client while Node is idle; false = not a send it takes (the caller hands
-// the client to Node as before).
-func (s *Service) idleSend(st *clientState, id string, msg []byte) bool {
-	if s.IdleBuild == nil || s.ctl == nil || !s.local() || !genCreateInGo() || !EntryClaimEnabled() || !entryRowInGo() || s.UserSave == nil {
-		return false
+// the client to Node as before), and why says which check, a fixed phrase
+// for the wake reason (G352).
+func (s *Service) idleSend(st *clientState, id string, msg []byte) (taken bool, why string) {
+	if s.IdleBuild == nil || s.ctl == nil || !s.local() || s.UserSave == nil {
+		return false, "no idle driver"
+	}
+	if !genCreateInGo() || !EntryClaimEnabled() || !entryRowInGo() {
+		return false, "kill switch"
 	}
 	threadID := idleSendThread(msg)
 	if threadID == "" {
-		return false
+		return false, "not a thread send"
 	}
 	// The dedupe key needs an optimistic id; a send without one (an API
 	// client's) is claimed as dispatch claims it, unkeyed.
 	key, keyed := sendKeyOf(msg)
 	if keyed && s.sends.seen(key) {
-		return false
+		return false, "sent before"
 	}
 	cid, ok := s.ClaimIdle(threadID)
 	if !ok {
-		return false
+		return false, "thread busy"
 	}
 	cl := claimRef{ID: cid, Decision: genreg.DecisionTurn, ThreadID: threadID, Gid: s.reserveGen(threadID, cid)}
 	if cl.Gid == 0 {
 		s.ctl.Gen.Release(cid, "not sent")
-		return false
+		return false, "no generation"
 	}
 	if keyed {
 		s.sends.take(key, cl.ID)
 	}
 	go s.idleTurn(st, id, msg, cl)
-	return true
+	return true, ""
 }
 
 // idleSendThread is the thread of a send the idle driver takes: a plain new
@@ -130,11 +134,21 @@ func (s *Service) idleTurn(st *clientState, id string, msg []byte, cl claimRef) 
 		st.amu.Lock()
 		st.pre = &preClaim{msg: msg, cl: cl, plugins: plugins, row: fwd}
 		st.amu.Unlock()
-		s.attach(st, id, "generate_response")
+		s.attach(st, id, "generate_response (given back: "+givenBackWhy(why)+")")
 	}
 	if s.idleRun(msg, cl, row, toNode) {
 		s.idleDrain(st, id)
 	}
+}
+
+// givenBackWhy is why's fixed phrase for the wake reason (G352): the
+// builder's own why can name a tool or a model, so it is "builder".
+func givenBackWhy(why string) string {
+	switch why {
+	case "entry", "user row not broadcast", "no turn built", "registry":
+		return why
+	}
+	return "builder"
 }
 
 // idleRun builds and starts the Node-less turn of a send Go entered (row)

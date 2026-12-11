@@ -106,7 +106,7 @@ func TestLocalHubWhileNodeIdle(t *testing.T) {
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
-	if r, _ := demanded.Load().(string); r != "ws /ws/threads generate_response" {
+	if r, _ := demanded.Load().(string); r != "ws /ws/threads generate_response (no idle driver)" { // G352: the check that refused it
 		t.Fatalf("demand reason %q", r)
 	}
 	if svc.LocalOpen() {
