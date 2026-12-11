@@ -31,9 +31,10 @@ func ptcSetupInGo() bool { return os.Getenv("ALMA_NODE_GEN_PTC") != "1" }
 func (s *Server) goPTCSetup() (*nodebridge.TurnNativePTC, string) {
 	// getApiBaseUrl(): ALMA_API_URL, else this.port (ALMA_PORT, the port
 	// this server listens on; Node listens on ALMA_LISTEN_PORT).
-	api := s.nodeGetenv("ALMA_API_URL")
+	getenv := s.nodeGetenvOS()
+	api := getenv("ALMA_API_URL")
 	if api == "" {
-		port := s.nodeGetenv("ALMA_PORT")
+		port := getenv("ALMA_PORT")
 		if n, err := strconv.Atoi(port); err != nil || n <= 0 {
 			return nil, "no ALMA_PORT"
 		}
@@ -50,12 +51,12 @@ func (s *Server) goPTCSetup() (*nodebridge.TurnNativePTC, string) {
 // ALMA_BIN, <cwd>/bin/alma and the bundle's ../../bin/alma and
 // ../../../bin/alma that exists, else 'alma'. Node's cwd is this process's.
 func (s *Server) almaBin() (string, string) {
-	paths, ok := s.nodePaths()
+	paths, getenv, ok := s.nodePathsOS() // G296: Windows too
 	if !ok {
 		return "", "no Node bundle path"
 	}
 	var c []string
-	if v := s.nodeGetenv("ALMA_BIN"); v != "" {
+	if v := getenv("ALMA_BIN"); v != "" {
 		c = append(c, v)
 	}
 	if wd, err := os.Getwd(); err == nil {
@@ -72,7 +73,7 @@ func (s *Server) almaBin() (string, string) {
 
 // defaultWorkspaceRoot is DEFAULT_WORKSPACE_ROOT: APP_ROOT, else Node's cwd.
 func (s *Server) defaultWorkspaceRoot() string {
-	if r := s.nodeGetenv("APP_ROOT"); r != "" {
+	if r := s.nodeGetenvOS()("APP_ROOT"); r != "" {
 		abs, _ := filepath.Abs(r)
 		return abs
 	}

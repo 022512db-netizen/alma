@@ -3,7 +3,6 @@ package server
 import (
 	"os"
 	"path/filepath"
-	"runtime"
 	"testing"
 
 	"github.com/yetone/alma/server-go/internal/nodebridge"
@@ -12,9 +11,6 @@ import (
 
 func g33Server(t *testing.T, env ...string) (*Server, string) {
 	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("Node's bundle path is not read on Windows")
-	}
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

@@ -68,7 +68,8 @@ export function tagNativeTool<T extends object>(
  * On Windows the Go turn runs only the tools whose win32 paths it matches
  * (native_path_windows.go, pinned by nativeWindows.go.test.ts; Bash under
  * Git Bash by native_bash_windows.go, pinned by nativeBashWindows.go.test.ts;
- * WebFetch, WebSearch and ToolSearch, which touch no paths, as everywhere);
+ * WebFetch, WebSearch and ToolSearch, which touch no paths, as everywhere;
+ * run_script in Go's Bun sandbox, with libuv's required variables);
  * Skill, SlashCommand, Task, TaskOutput and the browsers stay Node's there.
  * Bash under PowerShell is never sent to Go.
  */
@@ -94,6 +95,7 @@ const WINDOWS_NATIVE_KINDS: ReadonlySet<string> = new Set([
     'WebFetch',
     'WebSearch',
     'ToolSearch',
+    'run_script',
 ]);
 
 /** Go may run this kind on this platform. */

@@ -340,6 +340,9 @@ func (s *Sandbox) start(ctx context.Context, cfg RunConfig) (string, *execution,
 		cmd.Dir = cfg.WorkDir
 	}
 	cmd.Env = withEnv(buildEnv(), cfg.Env)
+	if runtime.GOOS == "windows" { // G296
+		cmd.Env = libuvEnv(cmd.Env, os.LookupEnv)
+	}
 	cmd.WaitDelay = waitDelay
 	ex := &execution{sess: sess, cmd: cmd, tempDir: dir, timeout: timeout, subs: map[*subscriber]struct{}{}, done: make(chan struct{})}
 	cmd.Stdout = &outWriter{s: s, ex: ex, typ: "stdout"}
@@ -373,6 +376,31 @@ func (s *Sandbox) start(ctx context.Context, cfg RunConfig) (string, *execution,
 
 	go s.wait(ex, stdin)
 	return id, ex, nil
+}
+
+// libuvRequired are libuv's required_vars on Windows: uv_spawn copies each
+// from the parent into the child's block when the env given lacks it.
+var libuvRequired = []string{"HOMEDRIVE", "HOMEPATH", "LOGONSERVER", "PATH", "SYSTEMDRIVE", "SYSTEMROOT", "TEMP", "USERDOMAIN",
+	"USERNAME", "USERPROFILE", "WINDIR"}
+
+// libuvEnv is what Node's spawn on win32 adds to env (G296): the required
+// variables it lacks (names compared case-insensitively) that this
+// process has.
+func libuvEnv(env []string, lookup func(string) (string, bool)) []string {
+	have := map[string]bool{}
+	for _, kv := range env {
+		k, _, _ := strings.Cut(kv, "=")
+		have[strings.ToUpper(k)] = true
+	}
+	for _, k := range libuvRequired {
+		if have[k] {
+			continue
+		}
+		if v, ok := lookup(k); ok {
+			env = append(env, k+"="+v)
+		}
+	}
+	return env
 }
 
 // withEnv is Object.assign(env, extra) on KEY=value pairs.

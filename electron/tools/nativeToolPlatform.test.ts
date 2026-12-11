@@ -22,6 +22,7 @@ describe('native tools per platform', () => {
             'WebFetch',
             'WebSearch',
             'ToolSearch',
+            'run_script',
         ]) {
             expect(nativeKindOnPlatform(kind, 'win32')).toBe(true);
         }

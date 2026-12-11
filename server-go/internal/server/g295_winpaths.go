@@ -55,3 +55,12 @@ func (s *Server) nodePathsOS() (skills.NodePaths, func(string) string, bool) {
 	p, ok := s.nodePaths()
 	return p, s.nodeGetenv, ok
 }
+
+// nodeGetenvOS reads the child's variables as its platform names them
+// (case-insensitively on Windows).
+func (s *Server) nodeGetenvOS() func(string) string {
+	if runtime.GOOS == "windows" {
+		return s.nodeGetenvFold
+	}
+	return s.nodeGetenv
+}

@@ -26708,3 +26708,16 @@ ALMA_RESOURCES_PATH / ALMA_APP_PATH by case-insensitive name, else the
 inherited cwd as spelled. `nodePathsOS` picks it on Windows for those
 three callers only; nodePaths' other callers keep its Windows gate.
 Kill switch `ALMA_NODE_WIN_PATHS=1`.
+
+## G296 — run_script runs in Go on Windows
+
+run_script was left to Node on Windows (WINDOWS_NATIVE_KINDS), and a
+Node-less turn there had no setup for it (almaBin read nodePaths). Now:
+
+- `bun.Sandbox` adds what Node's spawn on win32 adds: libuv's required
+  variables (HOMEDRIVE … WINDIR) the env lacks, from this process.
+- goPTCSetup and almaBin read the child's variables by case-insensitive
+  name and its paths through G295's nodePathsOS; the G33 tests run on
+  Windows too.
+- nativeTool.ts and turnprep add run_script to the Windows kinds together.
+  ALMA_NODE_WIN_NATIVE_TOOLS=1 / ALMA_NODE_WIN_PATHS=1 undo it.
