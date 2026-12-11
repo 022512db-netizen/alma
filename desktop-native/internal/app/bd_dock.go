@@ -461,6 +461,9 @@ func (a *App) bdCardMenu(m *ui.Menu, st *bdState, id string) {
 		if a.bdCanCreateIssue(st, cd) && m.Item(i18n.T("board.createIssue", "Create issue")).Chosen() {
 			a.bdCreateIssue(st, id)
 		}
+		if a.bdCanAddItem(st, cd) && m.Item(i18n.T("board.addToProject", "Add to Project")).Chosen() {
+			a.bdAddItem(st, id)
+		}
 	}
 	if m.Item(i18n.T("common.edit", "Edit")).Chosen() {
 		a.bdDockWith(st, func() { a.bdOpenCard(id) })

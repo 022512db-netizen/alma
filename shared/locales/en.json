@@ -7038,6 +7038,12 @@
         "closeIssues": "Close issues when done",
         "createIssue": "Create issue",
         "syncNow": "Sync issues now",
+        "syncProject": "Sync with Project",
+        "syncProjectNow": "Sync with Project now",
+        "projectOff": "Off",
+        "projectsLoading": "Loading…",
+        "noProjects": "No projects",
+        "addToProject": "Add to Project",
         "deleteBoard": "Delete board",
         "deleteBoardTitle": "Delete “{{name}}”?",
         "deleteBoardDesc": "Its cards go too. Their chats stay open.",
@@ -7059,7 +7065,9 @@
             "sendFailed": "Couldn't send: {{error}}",
             "deleteFailed": "Couldn't delete: {{error}}",
             "issueFailed": "Couldn't create the issue: {{error}}",
-            "syncFailed": "Couldn't sync issues: {{error}}"
+            "syncFailed": "Couldn't sync issues: {{error}}",
+            "itemFailed": "Couldn't add to the project: {{error}}",
+            "projectSyncFailed": "Couldn't sync with the project: {{error}}"
         },
         "files": {
             "add": "Add files",

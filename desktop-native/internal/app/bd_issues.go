@@ -127,35 +127,47 @@ func bdIssueLink(c *ui.Context, p *theme.Palette, key string, is *bdIssue, size 
 // bdIssuesError is the board's last failed sync, under its header: what
 // went wrong and the command that fixes it.
 func bdIssuesError(c *ui.Context, p *theme.Palette, bd *bdBoard) {
-	if bd == nil || bd.Issues == nil || bd.IssuesError == "" {
+	if bd == nil {
 		return
 	}
-	ui.Row(c.Key("bd-issues-err")).Shrink(0).Gap(6.5).AlignItems(ui.Start).Padding(0, 18, 6.5, 22).Children(func() {
-		ui.Icon(c, bdIAlert).Size(11, 11).Margin(1.5, 0, 0, 0).Shrink(0).TextColor(p.Destructive)
-		ui.Text(c, bd.IssuesError).Grow(1).MinWidth(0).Selectable().FontSize(textXs).LineHeight(lhXs).TextColor(p.Destructive).TextAlign(ui.Start).MaxLines(3).Ellipsis("…")
-	})
+	if bd.Issues != nil {
+		bdSyncError(c, p, "bd-issues-err", bd.IssuesError)
+	}
+	if bd.ProjectSync != nil && bd.ProjectSyncError != bd.IssuesError {
+		bdSyncError(c, p, "bd-project-err", bd.ProjectSyncError)
+	}
 }
 
-// bdSyncIssues asks the server to sync the shown board's issues now; the
-// board it answers with (its issuesError) replaces the one shown. said:
-// the user pressed sync, so a failure is a toast too.
+// bdSyncIssues asks the server to sync the shown board's issues and its
+// project now (bd_projects.go), the issues first so their cards are there
+// for the project's items; the board it answers with (its issuesError,
+// projectSyncError) replaces the one shown. said: the user pressed sync,
+// so a failure is a toast too.
 func (a *App) bdSyncIssues(st *bdState, said bool) {
 	bd := st.board()
-	if bd == nil || bd.Issues == nil || st.syncing || a.bdBackend(st) == nil {
+	if bd == nil || (bd.Issues == nil && bd.ProjectSync == nil) || st.syncing || a.bdBackend(st) == nil {
 		return
 	}
-	id := bd.ID
+	id, issues, project := bd.ID, bd.Issues != nil, bd.ProjectSync != nil
 	st.syncing = true
 	go func() {
 		var out struct {
 			Board bdBoard `json:"board"`
 		}
-		err := a.bdCall(st, http.MethodPost, bdPath(id, "issues", "sync"), nil, &out)
+		var err error
+		failed, fallback := "board.toast.syncFailed", "Couldn't sync issues: {{error}}"
+		if issues {
+			err = a.bdCall(st, http.MethodPost, bdPath(id, "issues", "sync"), nil, &out)
+		}
+		if err == nil && project {
+			err = a.bdCall(st, http.MethodPost, bdPath(id, "project", "sync"), nil, &out)
+			failed, fallback = "board.toast.projectSyncFailed", "Couldn't sync with the project: {{error}}"
+		}
 		a.update(func() {
 			st.syncing = false
 			if err != nil {
 				if said {
-					a.pushToast(toastError, i18n.T("board.toast.syncFailed", "Couldn't sync issues: {{error}}", "error", err.Error()), "")
+					a.pushToast(toastError, i18n.T(failed, fallback, "error", err.Error()), "")
 				}
 				return
 			}

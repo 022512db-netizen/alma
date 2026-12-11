@@ -6966,6 +6966,12 @@
         "closeIssues": "完了したら Issue を閉じる",
         "createIssue": "Issue を作成",
         "syncNow": "今すぐ Issue を同期",
+        "syncProject": "Project と同期",
+        "syncProjectNow": "今すぐ Project と同期",
+        "projectOff": "オフ",
+        "projectsLoading": "読み込み中…",
+        "noProjects": "Project がありません",
+        "addToProject": "Project に追加",
         "deleteBoard": "ボードを削除",
         "deleteBoardTitle": "「{{name}}」を削除しますか？",
         "deleteBoardDesc": "カードも削除されます。チャットは残ります。",
@@ -6987,7 +6993,9 @@
             "sendFailed": "送信できませんでした：{{error}}",
             "deleteFailed": "削除できませんでした：{{error}}",
             "issueFailed": "Issue を作成できませんでした：{{error}}",
-            "syncFailed": "Issue を同期できませんでした：{{error}}"
+            "syncFailed": "Issue を同期できませんでした：{{error}}",
+            "itemFailed": "Project に追加できませんでした：{{error}}",
+            "projectSyncFailed": "Project と同期できませんでした：{{error}}"
         },
         "files": {
             "add": "ファイルを追加",

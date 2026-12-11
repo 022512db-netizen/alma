@@ -101,6 +101,7 @@ func (a *App) bdOpenSettings() {
 	}
 	st.form = bdForm{name: bd.Name, place: bdPlaceOf(bd.Workspace, bd.Cwd), agent: bd.Agent, model: bd.Model, parallel: bd.Parallel, pause: bd.Pause, follow: bd.Follow, archiveDone: bd.ArchiveDone, project: bd.ProjectDir != ""}
 	bdIssuesForm(&st.form, bd.Issues)
+	bdProjectForm(&st.form, bd.ProjectSync)
 	st.settings, st.newBoard = true, false
 }
 
@@ -157,14 +158,19 @@ func (a *App) bdBoardDialog(c *ui.Context, p *theme.Palette) {
 		}
 		wasProject := false
 		var wasIssues *bdIssues
+		var wasLink *bdProjectLink
 		if bd := st.board(); bd != nil && !creating {
 			wasProject = bd.ProjectDir != ""
 			wasIssues = bd.Issues
+			wasLink = bd.ProjectSync
 		}
 		body := bdBoardBody(f, name, creating, wasProject)
 		if !creating {
 			if v, ok := bdIssuesBody(f, wasIssues); ok {
 				body["issues"] = v
+			}
+			if v, ok := bdProjectBody(f, wasLink); ok {
+				body["projectSync"] = v
 			}
 		}
 		f.busy, f.err = true, ""
@@ -263,6 +269,9 @@ func (a *App) bdBoardDialog(c *ui.Context, p *theme.Palette) {
 				}
 				if bd := st.board(); bd != nil && !creating && bd.IssueRemote != nil {
 					bdIssuesFields(c, p, f, save)
+				}
+				if bd := st.board(); bd != nil && !creating && (bd.IssueRemote != nil || bd.ProjectSync != nil) {
+					a.bdProjectField(c, p, st, bd, f)
 				}
 			})
 			if f.err != "" {
@@ -558,6 +567,12 @@ func (a *App) bdCardDialog(c *ui.Context, p *theme.Palette) {
 				if g4Btn(c.Key("bd-det-issue-new"), p, g4B{v: g4Ghost, label: i18n.T("board.createIssue", "Create issue"),
 					spin: st.acting == "issue", disabled: st.acting != ""}).Clicked() {
 					a.bdCreateIssue(st, cd.ID)
+				}
+			}
+			if a.bdCanAddItem(st, cd) {
+				if g4Btn(c.Key("bd-det-item-new"), p, g4B{v: g4Ghost, label: i18n.T("board.addToProject", "Add to Project"),
+					spin: st.acting == "item", disabled: st.acting != ""}).Clicked() {
+					a.bdAddItem(st, cd.ID)
 				}
 			}
 			ui.Box(c).Grow(1)

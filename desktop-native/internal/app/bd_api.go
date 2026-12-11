@@ -55,8 +55,12 @@ type bdBoard struct {
 	Issues      *bdIssues    `json:"issues,omitempty"`      // its repo's issues come in as cards (bd_issues.go); nil = off
 	IssueRemote *bdIssueRepo `json:"issueRemote,omitempty"` // the repo of its folder whose issues it can sync; nil = none
 	IssuesError string       `json:"issuesError,omitempty"` // why the last sync failed, with the command that fixes it
-	CreatedAt   string       `json:"createdAt"`
-	UpdatedAt   string       `json:"updatedAt"`
+
+	ProjectSync      *bdProjectLink `json:"projectSync,omitempty"`      // the project its cards sync with (bd_projects.go); nil = none
+	ProjectSyncError string         `json:"projectSyncError,omitempty"` // why the last project sync failed, with the command that fixes it
+
+	CreatedAt string `json:"createdAt"`
+	UpdatedAt string `json:"updatedAt"`
 }
 
 type bdChat struct {
@@ -90,6 +94,7 @@ type bdCard struct {
 
 	Attachments []bdAttachment `json:"attachments"`     // bd_files.go
 	Issue       *bdIssue       `json:"issue,omitempty"` // the issue it stands for (bd_issues.go)
+	Item        *bdItem        `json:"item,omitempty"`  // its item in the board's project (bd_projects.go)
 }
 
 // bdForm is the board form (new board, board settings) and the card form
@@ -110,6 +115,11 @@ type bdForm struct {
 	busy                     bool
 	err                      string
 	placeSel                 selectState // the place Select (bd_page.go)
+	proj                     string      // the project picked (bdProjectKey); "" = none
+	projects                 []bdProject // the projects it can sync with
+	projLoading, projLoaded  bool
+	projErr                  string      // why the list failed
+	projSel                  selectState // the project Select (bd_projects.go)
 	ups                      []*bdUp     // files going up (bd_files.go)
 }
 
@@ -177,7 +187,7 @@ type bdState struct {
 	delCard    bool
 	delPres    presence
 	acting     string // the action under way in the details
-	syncing    bool   // a sync of the board's issues on its way (bd_issues.go)
+	syncing    bool   // a sync of the board's issues and project on its way (bd_issues.go)
 
 	// the card's text: its source being edited, the field to focus, and
 	// whether it had the focus last frame (bd_text.go)

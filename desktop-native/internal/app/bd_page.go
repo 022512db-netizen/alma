@@ -173,7 +173,7 @@ func (a *App) bdPage(c *ui.Context, p *theme.Palette) {
 	if g3Mounted(root) && st.probed { // entered: catch up with what changed while away
 		a.bdRefreshList()
 		a.bdFetchBoard()
-		a.bdSyncIssues(st, false) // and with its issues
+		a.bdSyncIssues(st, false) // and with its issues and project
 	}
 	if !st.probed {
 		a.bdProbe()
@@ -247,8 +247,12 @@ func (a *App) bdHeader(c *ui.Context, p *theme.Palette) {
 		}
 		ui.Spacer(c).Grow(1)
 		g := ghostIcon{w: 26, radius: radiusMd, icon: 14, fg: p.MutedForeground, hoverFg: p.Foreground}
-		if bd != nil && bd.Issues != nil {
-			sb := g.build(c.Key("bd-sync"), p, bdISync, i18n.T("board.syncNow", "Sync issues now"))
+		if bd != nil && (bd.Issues != nil || bd.ProjectSync != nil) {
+			tip := i18n.T("board.syncNow", "Sync issues now")
+			if bd.Issues == nil {
+				tip = i18n.T("board.syncProjectNow", "Sync with Project now")
+			}
+			sb := g.build(c.Key("bd-sync"), p, bdISync, tip)
 			if st.syncing {
 				sb.Opacity(.5)
 			}

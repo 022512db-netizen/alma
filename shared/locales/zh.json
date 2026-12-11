@@ -7015,6 +7015,12 @@
         "closeIssues": "完成后关闭 Issue",
         "createIssue": "创建 Issue",
         "syncNow": "立即同步 Issue",
+        "syncProject": "与 Project 同步",
+        "syncProjectNow": "立即与 Project 同步",
+        "projectOff": "关闭",
+        "projectsLoading": "加载中…",
+        "noProjects": "没有 Project",
+        "addToProject": "加入 Project",
         "deleteBoard": "删除看板",
         "deleteBoardTitle": "删除“{{name}}”？",
         "deleteBoardDesc": "它的卡片也会删除，对话会保留。",
@@ -7036,7 +7042,9 @@
             "sendFailed": "无法发送：{{error}}",
             "deleteFailed": "无法删除：{{error}}",
             "issueFailed": "无法创建 Issue：{{error}}",
-            "syncFailed": "无法同步 Issue：{{error}}"
+            "syncFailed": "无法同步 Issue：{{error}}",
+            "itemFailed": "无法加入 Project：{{error}}",
+            "projectSyncFailed": "无法与 Project 同步：{{error}}"
         },
         "files": {
             "add": "添加文件",
