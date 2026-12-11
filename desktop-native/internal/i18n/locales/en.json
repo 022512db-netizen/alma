@@ -7008,6 +7008,7 @@
         "runHere": "Run in this chat",
         "cardTitle": "Title",
         "cardBody": "Details",
+        "editBody": "Edit text",
         "place": "Workspace or folder",
         "placeHint": "alma or ~/code/app",
         "placePh": "Choose a workspace",

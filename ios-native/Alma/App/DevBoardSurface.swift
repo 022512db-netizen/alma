@@ -137,8 +137,11 @@ final class FakeBoardBackend: Backend, @unchecked Sendable {
             card("c3", "todo", "Japanese strings for the boards page"),
             card("c4", "doing", "Fix the iOS archive", "Archiving fails since the SQLite bump.", chat: ("p1", "blocked", "Rebuild the vendored SQLite")),
             card("c5", "doing", "Deflake the menu test", chat: ("p4", "working", "Find why the menu test flakes")),
-            card("c6", "review", "Group the settings by use", chat: ("p3", "done", "Group the settings by use"),
-                 reply: "Settings are now grouped into General, Chats and Agents. The build passes and the UI tests are green; screenshots are in the PR."),
+            // Markdown, as a synced issue and an agent write it (X: @JonahFu).
+            card("c6", "review", "Group the settings by use",
+                 "## Why\n\nSettings is **one long list**; people [scroll past](https://alma.now/docs) what they need.\n\n- [ ] General\n- [ ] Chats and Agents\n\n```swift\nSection(\"General\") { … }\n```",
+                 chat: ("p3", "done", "Group the settings by use"),
+                 reply: "Settings are now grouped into **General**, **Chats** and **Agents**.\n\n1. The build passes\n2. The UI tests are green; screenshots are in the PR"),
             card("c7", "done", "Release notes for 0.4.670", chat: ("p6", "idle", "Draft notes for 0.4.670")),
             card("c8", "done", "Ship relay 1.4", chat: ("p2", "gone", "")),
             card("c9", "todo", "Rewrite the hero copy", board: "b_site"),

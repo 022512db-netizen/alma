@@ -43,6 +43,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -773,7 +774,8 @@ private fun CardFace(card: BoardCard, modifier: Modifier, lifted: Boolean) {
             chat == null && card.body.isNotBlank() -> card.body
             else -> null
         }
-        if (preview != null) Raw(preview.trim(), IosFont.subheadline, Theme.Text.secondary, maxLines = 3)
+        // Markdown, kept to its words in a column (BoardText.kt, X: @JonahFu).
+        if (preview != null) Raw(BoardText.plain(preview), IosFont.subheadline, Theme.Text.secondary, maxLines = 3)
         card.error?.let { e ->
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Sym("exclamationmark.triangle.fill", 12.dp, Sys.red, Modifier.padding(top = 3.dp))
@@ -905,6 +907,8 @@ private fun CardSheet(
     var issueError by remember(card.id) { mutableStateOf<String?>(null) }
     var title by remember(card.id) { mutableStateOf(card.title) }
     var body by remember(card.id) { mutableStateOf(card.body) }
+    var editingBody by remember(card.id) { mutableStateOf(card.body.isBlank()) }
+    var focusBody by remember(card.id) { mutableStateOf(false) }
     var workspace by remember(card.id) { mutableStateOf(card.workspace ?: "") }
     var cwd by remember(card.id) { mutableStateOf(card.cwd ?: "") }
     var agent by remember(card.id) { mutableStateOf(card.agent) }
@@ -936,7 +940,27 @@ private fun CardSheet(
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(top = 8.dp).iosBottomSafeArea().imePadding()) {
             IosSection {
                 IosRow { FormField(title, { title = it }, "Title") }
-                IosRow(separator = false) { FormArea(body, { body = it }, "What should the agent do?", minHeight = 88.dp) }
+                // Markdown, as the chat draws it; its source behind a pencil
+                // (BoardText.kt, X: @JonahFu). No text opens on the field.
+                IosRow(separator = false) {
+                    if (editingBody) {
+                        val focus = remember { FocusRequester() }
+                        var had by remember { mutableStateOf(false) }
+                        FormArea(
+                            body, { body = it }, "What should the agent do?", minHeight = 88.dp,
+                            Modifier.focusRequester(focus).onFocusChanged { f ->
+                                // The field let go: back to the drawn text.
+                                if (had && !f.isFocused && body.isNotBlank()) editingBody = false
+                                had = f.isFocused
+                            },
+                        )
+                        LaunchedEffect(focusBody) {
+                            if (focusBody) { runCatching { focus.requestFocus() }; focusBody = false }
+                        }
+                    } else {
+                        BoardCardText(body, Modifier.weight(1f)) { editingBody = true; focusBody = true }
+                    }
+                }
             }
             if (card.attachments.isNotEmpty()) CardFiles(card, api, lightbox)
             val chat = card.chat
@@ -970,7 +994,7 @@ private fun CardSheet(
             card.lastReply?.let { reply ->
                 IosSection(header = "Last Reply") {
                     IosRow(separator = false) {
-                        SelectionContainer(Modifier.weight(1f)) { Text(reply, color = Theme.Text.primary, style = IosFont.subheadline) }
+                        Box(Modifier.weight(1f)) { me.yetone.alma.markdown.MarkdownText(reply.trim()) }
                     }
                 }
             }
@@ -1551,10 +1575,12 @@ private fun AgentPicker(agent: AgentKind?, onChange: (AgentKind?) -> Unit, last:
 
 /** A `TextField(axis: .vertical)`: grows with its text, a grey prompt. */
 @Composable
-private fun RowScope.FormArea(value: String, onChange: (String) -> Unit, prompt: String, minHeight: androidx.compose.ui.unit.Dp) {
+private fun RowScope.FormArea(
+    value: String, onChange: (String) -> Unit, prompt: String, minHeight: androidx.compose.ui.unit.Dp, modifier: Modifier = Modifier,
+) {
     val style = IosFont.body.copy(color = Theme.Text.primary)
     BasicTextField(
-        value, onChange, Modifier.weight(1f).heightIn(min = minHeight),
+        value, onChange, Modifier.weight(1f).heightIn(min = minHeight).then(modifier),
         textStyle = style,
         cursorBrush = SolidColor(Theme.accent),
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),

@@ -154,6 +154,30 @@ final class BoardShotsUITests: XCTestCase {
         shot("file-preview")
     }
 
+    /// A card's text and last reply are Markdown (X: @JonahFu): drawn on
+    /// its page, never their `**`/`##` source; the pencil opens the source.
+    func testCardMarkdown() throws {
+        let app = launch()
+        XCTAssertTrue(card(app, "Add a dark variant of the app icon").waitForExistence(timeout: 30), "the board didn't open")
+        show(app, "Review")
+        let row = card(app, "Group the settings by use")
+        XCTAssertTrue(row.waitForExistence(timeout: 5), "no review card")
+        XCTAssertFalse(row.label.contains("**"), "the row shows Markdown source: \(row.label)")
+        row.tap()
+        let heading = app.staticTexts["Why"].firstMatch
+        XCTAssertTrue(heading.waitForExistence(timeout: 5), "the card's text isn't drawn as Markdown")
+        let raw = app.staticTexts.matching(NSPredicate(format: "label CONTAINS '**' OR label BEGINSWITH '## ' OR label CONTAINS '](http'"))
+        XCTAssertEqual(raw.count, 0, "Markdown source on the card's page: \(raw.allElementsBoundByIndex.map { $0.label })")
+        sleep(2)
+        shot("card-markdown")
+        app.buttons["boardCardEdit"].firstMatch.tap()
+        let field = app.descendants(matching: .any).matching(identifier: "boardCardSource").firstMatch
+        let opened = field.waitForExistence(timeout: 5)
+        shot("card-markdown-edit")
+        XCTAssertTrue(opened, "the pencil didn't open the source")
+        XCTAssertTrue((field.value as? String ?? "").hasPrefix("## Why"), "the field doesn't hold the source: \(field.value ?? "")")
+    }
+
     func testNoBoards() throws {
         let app = launch(["ALMA_DEV_BOARD_EMPTY": "1"])
         XCTAssertTrue(app.staticTexts["No boards"].firstMatch.waitForExistence(timeout: 30))

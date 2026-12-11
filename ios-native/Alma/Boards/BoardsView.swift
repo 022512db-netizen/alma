@@ -526,7 +526,7 @@ struct BoardCardRow: View {
             }
             BoardChatLine(card: card)
             if card.column == .review, let reply = card.lastReply {
-                Text(reply)
+                Text(verbatim: BoardText.plain(reply))
                     .font(.footnote)
                     .foregroundStyle(Theme.Text.secondary)
                     .lineLimit(2)

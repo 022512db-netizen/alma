@@ -179,6 +179,10 @@ type bdState struct {
 	acting     string // the action under way in the details
 	syncing    bool   // a sync of the board's issues on its way (bd_issues.go)
 
+	// the card's text: its source being edited, the field to focus, and
+	// whether it had the focus last frame (bd_text.go)
+	detEdit, detFocus, detFocused bool
+
 	// the card's files (bd_files.go): pictures fetched, the image open
 	// over the page (lbCard, lbID) and the one shown while it leaves
 	pics        map[string]*cvTeamPic

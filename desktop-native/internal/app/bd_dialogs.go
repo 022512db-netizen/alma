@@ -387,6 +387,7 @@ func (a *App) bdOpenCard(id string) {
 	st.detail, st.detFor = id, id
 	st.detForm = bdForm{name: cd.Title, body: cd.Body, place: bdPlaceOf(cd.Workspace, cd.Cwd), agent: cd.Agent, model: cd.Model}
 	st.note, st.noteOn = "", false
+	st.detEdit, st.detFocus, st.detFocused = false, false, false // bd_text.go: it opens rendered
 }
 
 // bdCardEdits is what the details changed, as PATCH fields.
@@ -512,7 +513,7 @@ func (a *App) bdCardDialog(c *ui.Context, p *theme.Palette) {
 			})
 			title := g3Input(c.Key("bd-det-title"), p, &f.name, i18n.T("board.cardTitle", "Title"))
 			title.FontSize(13).FontWeight(500).OnPaste(paste)
-			g3Textarea(c.Key("bd-det-body"), p, &f.body, i18n.T("board.cardBody", "Details"), 10).OnPaste(paste)
+			a.bdCardBody(c, p, st, f, paste) // bd_text.go: Markdown, its source behind a pencil
 			if cardID != "" {
 				a.bdCardFiles(c, p, cd, up) // bd_files.go
 				if f.err != "" {
@@ -532,7 +533,7 @@ func (a *App) bdCardDialog(c *ui.Context, p *theme.Palette) {
 				ui.Column(c.Key("bd-reply")).Gap(4.875).Children(func() {
 					bdFieldLabel(c, p, i18n.T("board.lastReply", "Last reply"))
 					ui.Scroll(c.Key("bd-reply-scroll")).MaxHeight(180).Radius(8).Background(p.Foreground.Alpha(.04)).Children(func() {
-						ui.Text(c, strings.TrimSpace(cd.LastReply)).Padding(8, 9.75).Selectable().FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground.Alpha(.85)).TextAlign(ui.Start)
+						a.bdReplyBody(c, p, cd.LastReply) // bd_text.go
 					})
 				})
 			}

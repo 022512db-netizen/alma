@@ -480,7 +480,7 @@ func (a *App) bdCardTile(c *ui.Context, p *theme.Palette, cd *bdCard) {
 		}
 		a.bdTileFiles(c, p, cd) // bd_files.go
 		if cd.Column == "review" && cd.LastReply != "" {
-			ui.Text(c, bdOneLine(cd.LastReply)).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).TextAlign(ui.Start).MaxLines(2).Ellipsis("…")
+			ui.Text(c, bdPlain(cd.LastReply)).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).TextAlign(ui.Start).MaxLines(2).Ellipsis("…")
 		}
 		label, status, ok := bdStatus(cd)
 		ok = ok && !cd.NeedsYou

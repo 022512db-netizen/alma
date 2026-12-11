@@ -6935,6 +6935,7 @@
         "runHere": "このチャットで実行",
         "cardTitle": "タイトル",
         "cardBody": "詳細",
+        "editBody": "テキストを編集",
         "place": "ワークスペースまたはフォルダ",
         "placeHint": "alma または ~/code/app",
         "placePh": "ワークスペースを選択",

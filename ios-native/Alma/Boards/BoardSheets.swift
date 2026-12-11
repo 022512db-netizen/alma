@@ -150,6 +150,7 @@ struct BoardCardDetail: View {
     @State private var folder = ""
     @State private var agent = ""
     @State private var loaded = false
+    @State private var editingDetail = false
     @State private var advanced = false
     @State private var note = ""
     @State private var busy = false
@@ -202,8 +203,9 @@ struct BoardCardDetail: View {
                 TextField("Title", text: $title, axis: .vertical)
                     .lineLimit(1...4)
                     .font(.headline)
-                TextField("What to do", text: $detail, axis: .vertical)
-                    .lineLimit(3...14)
+                // Markdown, as the chat draws it; its source behind a pencil
+                // (BoardText.swift, X: @JonahFu).
+                BoardCardText(text: $detail, editing: $editingDetail)
             }
             BoardAttachmentsSection(card: card, lightbox: lightbox)
             // Board issue sync (X: @JonahFu)
@@ -249,9 +251,8 @@ struct BoardCardDetail: View {
             }
             if let reply = card.lastReply {
                 Section("Last Reply") {
-                    Text(reply)
-                        .font(.callout)
-                        .textSelection(.enabled)
+                    MarkdownText(text: reply.trimmingCharacters(in: .whitespacesAndNewlines))
+                        .equatable()
                 }
             }
             actions(card)
@@ -313,6 +314,8 @@ struct BoardCardDetail: View {
         loaded = true
         title = card.title
         detail = card.body
+        // A card with no text opens on the field; one with text, drawn.
+        editingDetail = card.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         workspace = card.workspace ?? ""
         folder = card.cwd ?? ""
         agent = card.agent ?? ""

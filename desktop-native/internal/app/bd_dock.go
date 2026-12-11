@@ -378,7 +378,7 @@ func (a *App) bdDockTile(c *ui.Context, p *theme.Palette, st *bdState, cd *bdCar
 		} else {
 			title()
 		}
-		if body := bdOneLine(cd.Body); body != "" {
+		if body := bdPlain(cd.Body); body != "" {
 			ui.Text(c, body).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).TextAlign(ui.Start).MaxLines(2).Ellipsis("…")
 		}
 		if label, status, ok := bdStatus(cd); ok {
