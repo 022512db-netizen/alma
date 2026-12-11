@@ -4,9 +4,9 @@
 // withStreamingFallback and withUsageTracking wrappers, and generateText.
 //
 // Only the provider types whose construction this port reproduces are
-// served: openai, anthropic, custom (OpenAI-compatible chat) and the plain
-// compatible ones (moonshot, zai-coding-plan, kimi-coding-plan, ollama,
-// volcengine). Anything else — a plugin provider, another type, custom
+// served: openai, anthropic, custom (OpenAI-compatible chat), opencode-go
+// and the plain compatible ones (moonshot, zai-coding-plan,
+// kimi-coding-plan, ollama, volcengine). Anything else — a plugin provider, another type, custom
 // headers Go does not send the way undici does, a per-model header or body
 // override, a request networkFetch's port cannot send — is ErrNode, and the
 // caller leaves the whole route to Node. ErrNode is only ever returned
@@ -122,6 +122,12 @@ func (s *Service) Model(ctx context.Context, providerID, modelID string, u Usage
 	if err != nil {
 		return nil, err
 	}
+	// A tool-model call to DeepSeek on OpenCode Go runs without thinking
+	// (Discord: Bmj0yp).
+	if !u.Off && (u.Purpose == "" || u.Purpose == "tool") && r.typ == "opencode-go" && turns.IsOpenCodeGoDeepSeek(modelID) &&
+		turns.OpenCodeGoFormat(modelID, r.availableModels.String) == "openai-chat" {
+		m = withThinkingDisabled(m, "opencode-go")
+	}
 	if u.MinReasoning {
 		var entry *modelEntry
 		for i := range models {
@@ -130,7 +136,11 @@ func (s *Service) Model(ctx context.Context, providerID, modelID string, u Usage
 				break
 			}
 		}
-		m = withAuxReasoning(m, auxReasoningOptions(r.typ, r.name, modelID, entry))
+		aux := auxReasoningOptions(r.typ, r.name, modelID, entry)
+		if r.typ == "opencode-go" {
+			aux = openCodeGoAuxReasoning(modelID, r.availableModels.String, entry)
+		}
+		m = withAuxReasoning(m, aux)
 	}
 	m = withStreamingFallback(m)
 	if !u.Off {
@@ -396,6 +406,8 @@ func (s *Service) raw(r row, modelID string, models []modelEntry) (provider.Lang
 		return compat("ollama", "http://localhost:11434/v1"), nil
 	case "custom":
 		return s.custom(r, modelID, models)
+	case "opencode-go": // G354
+		return turns.OpenCodeGoModel(key, base, modelID, r.availableModels.String, net)
 	}
 	return nil, nodeBecause("provider type " + typeWord(r.typ))
 }

@@ -108,3 +108,91 @@ func withAuxReasoning(m provider.LanguageModel, aux provider.ProviderOptions) pr
 		},
 	}}})
 }
+
+// auxGoogleThinkingConfig is auxGoogleThinkingConfig: Gemini 3+ at its
+// low floor, 2.5 Flash off (Pro floors at 128), older ids nil.
+func auxGoogleThinkingConfig(modelID string) *jsjson.Object {
+	major, minor, variant, ok := turns.ParseGeminiVersion(modelID)
+	if !ok {
+		return nil
+	}
+	if major >= 3 {
+		return jsjson.Obj("thinkingLevel", "low", "includeThoughts", false)
+	}
+	if major == 2 && minor == 5 {
+		budget := 0
+		if variant == "pro" {
+			budget = 128
+		}
+		return jsjson.Obj("thinkingBudget", budget, "includeThoughts", false)
+	}
+	return nil
+}
+
+// thinkingOff is buildDeepSeekProviderOptions('off').
+func thinkingOff() *jsjson.Object { return jsjson.Obj("thinking", jsjson.Obj("type", "disabled")) }
+
+// openCodeGoAuxReasoning is buildAuxReasoningProviderOptions for an
+// opencode-go model (G354), keyed by the format the model is served in.
+func openCodeGoAuxReasoning(modelID, availableModels string, entry *modelEntry) provider.ProviderOptions {
+	stored := entry != nil && entry.reasoning
+	if !stored && !isOpenAIReasoningModelID(modelID) {
+		return nil
+	}
+	var levels []string
+	if entry != nil {
+		levels = entry.levels
+	}
+	effort := turns.SnapReasoningLevel("low", levels)
+	po := provider.ProviderOptions{}
+	switch format := turns.OpenCodeGoFormat(modelID, availableModels); format {
+	case "google":
+		if tc := auxGoogleThinkingConfig(modelID); tc != nil {
+			po["google"] = jsjson.Obj("thinkingConfig", tc)
+		}
+	case "openai-responses":
+		o := jsjson.Obj("reasoningEffort", effort, "reasoningSummary", nil)
+		forced := turns.ForcedResponsesReasoningOptions(modelID)
+		for _, k := range forced.Keys() {
+			v, _ := forced.Get(k)
+			o.Set(k, v)
+		}
+		po["openai"] = o
+	case "anthropic":
+	default:
+		if turns.IsOpenCodeGoDeepSeek(modelID) {
+			po["opencode-go"] = thinkingOff()
+		} else {
+			po["opencode-go"] = jsjson.Obj("reasoningEffort", effort)
+		}
+	}
+	if len(po) == 0 {
+		return nil
+	}
+	return po
+}
+
+// withThinkingDisabled is aux-thinking-off.ts withThinkingDisabled: the
+// call's own thinking choice under key wins.
+func withThinkingDisabled(m provider.LanguageModel, key string) provider.LanguageModel {
+	return ai.WrapLanguageModel(ai.WrapLanguageModelOptions{Model: m, Middleware: []ai.LanguageModelMiddleware{{
+		TransformParams: func(_ context.Context, _ ai.MiddlewareCallType, p provider.CallOptions, _ provider.LanguageModel) (provider.CallOptions, error) {
+			own := p.ProviderOptions[key]
+			if own != nil && own.Has("thinking") {
+				return p, nil
+			}
+			out := p.ProviderOptions.Clone()
+			if out == nil {
+				out = provider.ProviderOptions{}
+			}
+			merged := jsjson.Obj()
+			if own != nil {
+				merged = own.Clone()
+			}
+			merged.Set("thinking", jsjson.Obj("type", "disabled"))
+			out[key] = merged
+			p.ProviderOptions = out
+			return p, nil
+		},
+	}}})
+}

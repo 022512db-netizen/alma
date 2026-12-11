@@ -27572,3 +27572,16 @@ lookup, logs a partial catalog, and falls back to the four fixed ids when
 neither answers. A truthy non-string id or modalities that are not an
 array still go to Node. aihubmix (its metadata catalog), opencode-go,
 copilot, claude-subscription and acp still defer.
+
+## G354: an OpenCode Go tool model runs in Go
+
+PostHog: activity suggestions woke Node with "tool model: provider type
+opencode-go". toolgen now builds opencode-go through turns.OpenCodeGoModel
+(createOpenCodeGoLanguageModel: anthropic, google, openai-responses or
+openai-chat by the model's format; x-opencode-session with a fresh alma-
+session, Alma-Desktop/1.0). getAIModelByProviderIdRaw's tool-call rule
+comes along: DeepSeek served over chat gets thinking disabled
+(withThinkingDisabled) for purpose tool. buildAuxReasoningProviderOptions'
+opencode-go branch (openCodeGoAuxReasoning): Gemini's low thinking config,
+the openai options for Responses, nothing for anthropic, else
+reasoningEffort under "opencode-go" (DeepSeek: thinking off).

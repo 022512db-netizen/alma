@@ -233,3 +233,18 @@ func openCodeGoModel(pr typedProvider, modelID string, fetch providerutils.Fetch
 func OpenCodeGoFormat(modelID, availableModels string) string {
 	return openCodeGoFormat(modelID, availableModels)
 }
+
+// OpenCodeGoModel is createOpenCodeGoLanguageModel for the tool model
+// (toolgen, G354): a fresh session per model, as Node's tool calls pass
+// none.
+func OpenCodeGoModel(apiKey, baseURL, modelID, availableModels string, fetch providerutils.FetchFunc) (provider.LanguageModel, error) {
+	return openCodeGoModel(typedProvider{Type: "opencode-go", APIKey: &apiKey, BaseURL: baseURL, AvailableModels: availableModels}, modelID, fetch)
+}
+
+// IsOpenCodeGoDeepSeek is isOpenCodeGoDeepSeek.
+func IsOpenCodeGoDeepSeek(modelID string) bool { return isOpenCodeGoDeepSeek(modelID) }
+
+// ParseGeminiVersion is reasoning-provider-options.ts parseGeminiVersion.
+func ParseGeminiVersion(modelID string) (major, minor float64, variant string, ok bool) {
+	return parseGeminiVersion(modelID)
+}
