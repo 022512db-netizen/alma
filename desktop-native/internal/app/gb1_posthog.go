@@ -483,6 +483,7 @@ func Gb1Start(a *App) {
 	gb1InstallHooks()
 	if p := gb1PHGet(); p != nil && a != nil && a.win != nil {
 		p.desktop()
+		gb1WatchWakes() // G342
 	}
 }
 

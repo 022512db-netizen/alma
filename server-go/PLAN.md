@@ -27406,3 +27406,18 @@ that init never ran. Go runs the same backfill on a Node-less launch
 (providers.BackfillCodexCatalog from the lazy boot; a model that already ran
 a turn keeps what the live session said; no broadcast, as Node's).
 ALMA_NODE_CODEX_CATALOG=1 leaves it to Node.
+
+## G342 — what wakes Node, from every app with analytics on
+
+Choosing what to port next went by one user's native.log. Now every wake of
+the lazy Node child (`[GoLazy] wake <reason>`) also goes into a 64-entry
+ring with its reason cleaned of user data: error tails cut, UUIDs, long ids,
+IPs, host names, file paths and emails folded, and a proxied path keeps
+only the fixed segments of Node's routes (routeWords, generated from
+contract/ROUTES.md; `go test -run TestG342RouteWords -g342update`). GET
+/api/server/node-wakes?run=&after= (lazy-idle, never wakes Node) hands it
+out. The native app polls the local server two minutes after start and then
+every fifteen, and sends each new wake as `server_node_woke` {kind, reason,
+wakeAgeSec} through its opt-in PostHog client (nothing when analytics are
+off). ALMA_GO_NODE_WAKES=0 turns the ring off (the route answers 404 and the
+app stops asking).

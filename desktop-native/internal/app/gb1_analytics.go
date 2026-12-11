@@ -67,6 +67,9 @@ func gb1Bind(a *App, c *api.Client, s *api.Socket) {
 	wa := weak.Make(a)
 	gb1Owners.Store(weak.Make(c), wa)
 	gb1Owners.Store(weak.Make(s), wa)
+	if c != nil && !c.Remote {
+		gb1WakeClient.Store(c) // gb1_nodewakes.go
+	}
 }
 
 func gb1OwnerOf(k any) *App {

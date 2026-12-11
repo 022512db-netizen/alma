@@ -177,6 +177,7 @@ func (s *Server) registerLazyIdle(r *router.Registry) {
 	s.registerLeadLinksIdle(r)  // g156_leadlinks.go
 	s.registerSubagentsIdle(r)  // g188_subagents.go
 	s.registerRaftIdle(r)       // g189_raft.go
+	s.registerNodeWakes(r)      // g342_nodewakes.go
 }
 
 // g22IdleGroup is the router group of the G22 idle answers that have no Go

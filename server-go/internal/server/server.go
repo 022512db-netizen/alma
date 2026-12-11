@@ -198,6 +198,9 @@ type Server struct {
 	Proxy    *proxy.Proxy
 	Bridge   *nodebridge.Client
 	Secret   string
+
+	nodeWakes *wakeRing // G342: what woke Node, for the app's analytics
+
 	// localEmbed runs the local embedding models Go can run (G263).
 	localEmbed *localembed.Runner
 	embedSleep func(time.Duration) // G264's pause between batches; nil: real
@@ -553,6 +556,7 @@ func New(cfg Config) *Server {
 		s.recoveryHandBack()
 		s.taskSweepWait()
 	}
+	s.nodeWakes = s.wireNodeWakes(&cfg.Child) // G342
 	s.Child = nodechild.New(cfg.Child)
 	s.Proxy = proxy.New(s.Child.Addr, s.nodeWait)
 	s.Bridge = nodebridge.New(s.nodeAddr, s.Secret)

@@ -55,6 +55,9 @@ type Config struct {
 	// until Prime returns.
 	Prime func(ctx context.Context, port int)
 	Logf  func(format string, args ...any)
+	// OnWake (G342) is told each wake's reason: the Demand that lets a
+	// lazy child start (the one Demand logs), after the log line.
+	OnWake func(reason string)
 	// Lazy (G19, ALMA_GO_LAZY_NODE=1) holds the first start back until
 	// Demand: the Go server answers alone until something needs Node.
 	Lazy bool
@@ -140,6 +143,9 @@ func (s *Supervisor) Demand(reason string) {
 	ch := s.demanded
 	s.mu.Unlock()
 	s.cfg.Logf("[GoLazy] wake %s", reason)
+	if s.cfg.OnWake != nil {
+		s.cfg.OnWake(reason)
+	}
 	close(ch)
 }
 
