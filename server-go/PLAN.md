@@ -27511,3 +27511,11 @@ headers or body, available models, model key route, unported request:
 request URL / method / header / request log on / system proxy). A why is
 a fixed phrase from the code; a provider type is named only when it is a
 plain lower-case word, else "other".
+
+G349 (cont.) — "boot: plugins unknown" says why too. It was the most
+common boot wake left on 0.4.2483+, and Go's plugin read has several
+ways to give up (the directory or a manifest unreadable, a manifest not
+UTF-8 or with a surrogate escape, a manifest field Go cannot vouch for
+such as a homepage URL, two directories with one id, the DB's plugin or
+permission rows). plugins.Set.Why names which one; a field is named by
+the schema's own top-level name, never a manifest's value.

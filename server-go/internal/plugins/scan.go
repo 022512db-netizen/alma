@@ -33,24 +33,24 @@ func readManifest(dir string) (m *jsonx.Object, skip bool, err error) {
 		return nil, true, nil
 	}
 	if err != nil {
-		return nil, false, httpx.ErrDefer
+		return nil, false, httpx.DeferBecause("manifest stat")
 	}
 	if st.IsDir() {
 		return nil, true, nil // readFileSync: EISDIR → null
 	}
 	if !st.Mode().IsRegular() {
-		return nil, false, httpx.ErrDefer
+		return nil, false, httpx.DeferBecause("manifest not a file")
 	}
 	data, err := os.ReadFile(p)
 	if err != nil {
-		return nil, false, httpx.ErrDefer
+		return nil, false, httpx.DeferBecause("manifest unreadable")
 	}
 	m, vd := parseManifest(data)
 	switch vd {
 	case invalid:
 		return nil, true, nil
 	case unsure:
-		return nil, false, httpx.ErrDefer
+		return nil, false, httpx.DeferBecause(manifestUnsureWhy(data)) // G349
 	}
 	return m, false, nil
 }
@@ -65,7 +65,7 @@ func scan(dir string) (map[string]*disk, []*disk, error) {
 		return byID, nil, nil
 	}
 	if err != nil {
-		return nil, nil, httpx.ErrDefer
+		return nil, nil, httpx.DeferBecause("plugins dir unreadable")
 	}
 	var list []*disk
 	for _, e := range ents {
@@ -82,7 +82,7 @@ func scan(dir string) (map[string]*disk, []*disk, error) {
 		}
 		p := &disk{dir: d, m: m}
 		if byID[p.id()] != nil {
-			return nil, nil, httpx.ErrDefer
+			return nil, nil, httpx.DeferBecause("duplicate plugin id")
 		}
 		byID[p.id()] = p
 		list = append(list, p)

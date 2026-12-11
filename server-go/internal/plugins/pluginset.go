@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"os"
 	"strings"
+
+	"github.com/yetone/alma/server-go/internal/httpx"
 )
 
 // G1 (PLAN.md): the enabled-plugin set, read by Go from the plugins
@@ -42,6 +44,9 @@ type Set struct {
 	Providers bool
 	Tools     bool
 	Hooks     bool // an enabled plugin that is not dormant (G46)
+	// Why is, when Known is false, why Go cannot tell: a fixed phrase for
+	// the Node wake reason (G349).
+	Why string
 
 	dormant []*LiveEntry // per Enabled: its report when dormant, else nil
 	sigs    []string     // per Enabled: its permissions and settings
@@ -89,17 +94,17 @@ func (s Set) TouchesTurn(model string) bool {
 func ReadSet(ctx context.Context, db *sql.DB, dir string) Set {
 	_, list, err := scan(dir)
 	if err != nil {
-		return Set{}
+		return Set{Why: httpx.DeferWhy(err)}
 	}
 	if len(list) == 0 {
 		return Set{Known: true}
 	}
 	if db == nil {
-		return Set{}
+		return Set{Why: "no DB"}
 	}
 	states, err := rows(ctx, db)
 	if err != nil {
-		return Set{}
+		return Set{Why: "plugin rows"}
 	}
 	out := Set{Known: true}
 	for _, d := range list {
@@ -110,7 +115,7 @@ func ReadSet(ctx context.Context, db *sql.DB, dir string) Set {
 		}
 		stored, err := permissionStatuses(ctx, db, id)
 		if err != nil {
-			return Set{}
+			return Set{Why: "permission rows"}
 		}
 		manifest := map[string]bool{}
 		perms, _ := d.m.Val("permissions").([]any)

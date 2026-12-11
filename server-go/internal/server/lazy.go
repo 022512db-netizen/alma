@@ -275,6 +275,9 @@ func (s *Server) lazyBootNeed(ctx context.Context, db *sql.DB) string {
 	}
 	set := plugins.ReadSet(ctx, db, dir)
 	if !set.Known {
+		if set.Why != "" { // G349
+			return "plugins unknown (" + set.Why + ")"
+		}
 		return "plugins unknown"
 	}
 	if !set.NodeFree() {

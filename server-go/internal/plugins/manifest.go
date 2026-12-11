@@ -239,7 +239,10 @@ var pluginTypes = []string{"tool", "ui", "theme", "provider", "transform", "inte
 
 var str = zString
 
-var manifestSchema = func() schema {
+var manifestSchema = zObject(manifestFields...)
+
+// manifestFields are the manifest's top-level fields (manifestSchema).
+var manifestFields = func() []field {
 	author := zUnion(zString, zObject(req("name", str), opt("email", zEmail), opt("url", zURL)))
 	contributes := zObject(
 		opt("tools", zArray(zObject(req("id", str), req("name", str), req("description", str)))),
@@ -265,7 +268,7 @@ var manifestSchema = func() schema {
 		))))),
 		opt("locales", zArray(str)),
 	)
-	return zObject(
+	return []field{
 		req("id", zPluginID),
 		req("name", zNonEmpty),
 		req("version", zVersion),
@@ -283,7 +286,7 @@ var manifestSchema = func() schema {
 		opt("contributes", contributes),
 		opt("dependencies", zRecord(str)),
 		opt("activationEvents", zArray(str)),
-	)
+	}
 }()
 
 var loneSurrogateEscape = regexp.MustCompile(`\\u[dD][89a-fA-F]`)
@@ -307,6 +310,32 @@ func parseManifest(data []byte) (*jsonx.Object, verdict) {
 	}
 	m, _ := jsonx.AsObject(out)
 	return m, valid
+}
+
+// manifestUnsureWhy names, for the Node wake reason (G349), why
+// parseManifest is unsure of data: a fixed phrase, or the top-level field
+// it cannot vouch for (a schema's own name, never the manifest's value).
+func manifestUnsureWhy(data []byte) string {
+	if !utf8.Valid(data) {
+		return "manifest not UTF-8"
+	}
+	if loneSurrogateEscape.Match(data) {
+		return "manifest surrogate escape"
+	}
+	v, err := jsonx.Parse(data)
+	if err != nil {
+		return "manifest unsure"
+	}
+	if o, ok := jsonx.AsObject(v); ok {
+		for _, f := range manifestFields {
+			if x, has := o.Get(f.name); has {
+				if _, vd := f.s(x); vd == unsure {
+					return "manifest unsure: " + f.name
+				}
+			}
+		}
+	}
+	return "manifest unsure"
 }
 
 // authorName is `typeof author === 'string' ? author : author.name`.
