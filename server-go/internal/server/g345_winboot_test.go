@@ -68,12 +68,12 @@ func TestG345WindowsZone(t *testing.T) {
 		want string
 	}{
 		{nil, winZoneInfo{key: "China Standard Time", region: "US"}, true, "Asia/Shanghai"},
-		{nil, winZoneInfo{key: "India Standard Time", region: "IN"}, true, ""}, // renamed: Node
-		{nil, winZoneInfo{key: "UTC"}, true, ""},                               // Etc/ is Node's
+		{nil, winZoneInfo{key: "India Standard Time", region: "IN"}, true, "Asia/Calcutta"}, // G351: ICU's id is Node's
+		{nil, winZoneInfo{key: "UTC"}, true, "UTC"},                               // G351: Etc/UTC is UTC
 		{nil, winZoneInfo{key: "China Standard Time"}, false, ""},
 		{nil, winZoneInfo{key: "W. Europe Standard Time", dstOff: true}, true, ""},
 		{[]string{"TZ=Europe/Paris"}, winZoneInfo{key: "China Standard Time"}, true, "Europe/Paris"},
-		{[]string{"TZ=Asia/Calcutta"}, winZoneInfo{key: "China Standard Time"}, true, ""}, // a renamed zone in TZ stays with Node
+		{[]string{"TZ=Asia/Kolkata"}, winZoneInfo{key: "China Standard Time"}, true, "Asia/Calcutta"}, // G351: as Node names it
 		{[]string{"TZ=Bogus/Zone"}, winZoneInfo{key: "China Standard Time"}, true, ""},
 	} {
 		z, read := c.z, c.read

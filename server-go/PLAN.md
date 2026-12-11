@@ -27535,3 +27535,17 @@ kill switch), as fixed words, never a plugin id. The official registry's
 hook plugins (token-counter, tool-monitor) also hold a status bar item
 and thread.activated, so deferring turn-only hooks to the first turn
 waits on what the field reports show.
+
+## G351: zones named as Node names them
+
+"boot: cron jobs" was the wake for users whose zone Go would not name:
+hostTimeZone refused the zones ICU spells otherwise (Asia/Kolkata,
+Asia/Ho_Chi_Minh, Europe/Kyiv, Asia/Kathmandu), every three-part zone
+(America/Argentina/Salta) and Etc/UTC, so Go's cron could not self-start
+and the personal agent and refs went to Node too. V8 answers ICU's
+canonical id; the bundled Node 22.23.4 and Node 24.24.0 name the same 80
+zones otherwise and every other zone as given, so g351_nodezones.go holds
+that table and hostTimeZone answers Node's spelling (Asia/Calcutta,
+Europe/Kiev, UTC). Windows' windowsZones ids were already ICU's but for
+Etc/UTC. The zone still has to load in Go (embedded tzdata has the old
+names), and a zone of another shape (US/Pacific, a file) stays Node's.

@@ -17,7 +17,6 @@ package server
 import (
 	"context"
 	"os"
-	"regexp"
 	"runtime"
 	"strings"
 	"time"
@@ -161,26 +160,11 @@ func (s *Server) refsMCPIdle(ctx context.Context) ([]any, bool) {
 	return out, true
 }
 
-var ianaZone = regexp.MustCompile(`^(Africa|America|Antarctica|Asia|Atlantic|Australia|Europe|Indian|Pacific)/[A-Za-z_]+$`)
-
-// icuRenamed are zones whose ICU canonical id (what V8's Intl may answer)
-// and IANA name differ, both spellings: those go to Node.
-var icuRenamed = map[string]bool{
-	"Asia/Kolkata": true, "Asia/Calcutta": true, "Asia/Kathmandu": true, "Asia/Katmandu": true,
-	"Asia/Ho_Chi_Minh": true, "Asia/Saigon": true, "Asia/Yangon": true, "Asia/Rangoon": true,
-	"America/Nuuk": true, "America/Godthab": true, "Europe/Kyiv": true, "Europe/Kiev": true,
-	"Atlantic/Faroe": true, "Atlantic/Faeroe": true, "Pacific/Kanton": true, "Pacific/Enderbury": true,
-	"Pacific/Chuuk": true, "Pacific/Truk": true, "Pacific/Pohnpei": true, "Pacific/Ponape": true,
-	"Africa/Asmara": true, "Africa/Asmera": true, "America/Coral_Harbour": true, "America/Atikokan": true,
-	"Asia/Dhaka": true, "Asia/Dacca": true, "Asia/Thimphu": true, "Asia/Thimbu": true,
-	"Asia/Ulaanbaatar": true, "Asia/Ulan_Bator": true, "Asia/Macau": true, "Asia/Macao": true,
-	"Atlantic/Reykjavik": true, "Pacific/Pago_Pago": true, "America/Ciudad_Juarez": true,
-}
-
 // hostTimeZone is Intl.DateTimeFormat().resolvedOptions().timeZone for the
 // child: its TZ when that names a zone, else the zone /etc/localtime links
-// to, or on Windows ICU's windowsZones entry (G345). A zone ICU spells
-// otherwise, an offset or a file goes to Node.
+// to, or on Windows ICU's windowsZones entry (G345), spelled as Node
+// spells it (G351: g351_nodezones.go). An offset, a file or a zone of
+// another shape goes to Node.
 func (s *Server) hostTimeZone() (string, bool) {
 	z := s.nodeGetenv("TZ")
 	if z == "" && runtime.GOOS == "windows" {
@@ -198,11 +182,14 @@ func (s *Server) hostTimeZone() (string, bool) {
 			return "", false
 		}
 	}
-	if !ianaZone.MatchString(z) || icuRenamed[z] {
+	if !nodeZoneShape.MatchString(z) {
 		return "", false
 	}
 	if _, err := time.LoadLocation(z); err != nil {
 		return "", false
+	}
+	if n, ok := nodeZoneNames[z]; ok {
+		return n, true
 	}
 	return z, true
 }
