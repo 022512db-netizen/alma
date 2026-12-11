@@ -39,6 +39,10 @@ type LiveEntry struct {
 	FP       string            `json:"fp"`
 	Live     []string          `json:"live"`
 	Commands []json.RawMessage `json:"commands"`
+	// G361: Live leaves out the manifest's themes (a Node that says so in
+	// its report). An entry without it may hold ui.theme.register from
+	// that auto-register, which a report with it drops once.
+	ManifestThemes bool `json:"manifestThemes,omitempty"`
 }
 
 // LiveStore keeps the reports in a file of the data directory.
@@ -101,6 +105,8 @@ func (st *LiveStore) get(id string) *LiveEntry {
 type LiveReport struct {
 	ID   string
 	Live []string
+	// ManifestThemes: Node no longer counts the manifest's themes (G361).
+	ManifestThemes bool
 }
 
 // NoteLive records Node's report: each activated plugin's live calls (a
@@ -141,9 +147,13 @@ func NoteLive(pluginsDir string, reports []LiveReport, commands []json.RawMessag
 		if fp == "" {
 			continue
 		}
-		e := &LiveEntry{FP: fp, Live: union(nil, r.Live), Commands: byPlugin[r.ID]}
+		e := &LiveEntry{FP: fp, Live: union(nil, r.Live), Commands: byPlugin[r.ID], ManifestThemes: r.ManifestThemes}
 		if old := st.entries[r.ID]; old != nil && old.FP == fp {
-			e.Live = union(old.Live, r.Live)
+			was := old.Live
+			if r.ManifestThemes && !old.ManifestThemes {
+				was = dropLive(was, "ui.theme.register")
+			}
+			e.Live = union(was, r.Live)
 		}
 		if e.Commands == nil {
 			e.Commands = []json.RawMessage{}
@@ -172,6 +182,17 @@ func union(a, b []string) []string {
 		out = append(out, s)
 	}
 	sort.Strings(out)
+	return out
+}
+
+// dropLive is live without kind.
+func dropLive(live []string, kind string) []string {
+	var out []string
+	for _, k := range live {
+		if k != kind {
+			out = append(out, k)
+		}
+	}
 	return out
 }
 

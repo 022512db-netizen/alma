@@ -127,14 +127,45 @@ func (s *Server) registerPluginsIdle(r *router.Registry) {
 		httpx.JSON(w, r, http.StatusOK, cmds)
 		return nil
 	})
-	r.Handle(http.MethodGet, "/api/plugin-themes", g22IdleGroup, false, s.pluginsIdleRead(func() any {
-		o := jsonx.NewRecord(4)
-		o.Set("themes", []any{})
-		o.Set("darkThemes", []any{})
-		o.Set("lightThemes", []any{})
-		o.Set("currentThemeId", nil)
-		return o
-	}))
+	r.Handle(http.MethodGet, "/api/plugin-themes", g22IdleGroup, false, s.pluginThemesIdle)
+}
+
+// pluginThemesIdle is GET /api/plugin-themes while pluginsIdle: the
+// dormant plugins' manifest themes (G361), none applied (themeManager's
+// current theme is null until an apply, which is Node's).
+func (s *Server) pluginThemesIdle(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
+	themes, ok := s.dormantThemes(r.Context())
+	if !ok {
+		return httpx.ErrDefer
+	}
+	all, dark, light := []any{}, []any{}, []any{}
+	for _, t := range themes {
+		info := plugins.ThemeInfo(t)
+		all = append(all, info)
+		switch t.Val("type") {
+		case "dark":
+			dark = append(dark, info)
+		case "light":
+			light = append(light, info)
+		}
+	}
+	o := jsonx.NewRecord(4)
+	o.Set("themes", all)
+	o.Set("darkThemes", dark)
+	o.Set("lightThemes", light)
+	o.Set("currentThemeId", nil)
+	httpx.JSON(w, r, http.StatusOK, o)
+	return nil
+}
+
+// dormantThemes is the themes an idle Node's plugins would have
+// registered; ok=false: Node's.
+func (s *Server) dormantThemes(ctx context.Context) ([]*jsonx.Object, bool) {
+	set, ok := s.pluginsIdleSet(ctx)
+	if !ok {
+		return nil, false
+	}
+	return plugins.DormantThemes(set)
 }
 
 func (s *Server) pluginsIdleRead(answer func() any) router.Handler {

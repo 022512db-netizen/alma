@@ -79,7 +79,8 @@ func (s *Server) servePluginLive(w http.ResponseWriter, r *http.Request) {
 			ID   string   `json:"id"`
 			Live []string `json:"live"`
 		} `json:"plugins"`
-		Commands []json.RawMessage `json:"commands"`
+		Commands       []json.RawMessage `json:"commands"`
+		ManifestThemes bool              `json:"manifestThemes"` // G361
 	}
 	if err := json.Unmarshal(body, &rep); err != nil {
 		http.Error(w, "bad body", http.StatusBadRequest)
@@ -90,7 +91,7 @@ func (s *Server) servePluginLive(w http.ResponseWriter, r *http.Request) {
 		reports := make([]plugins.LiveReport, 0, len(rep.Plugins))
 		for _, p := range rep.Plugins {
 			if p.ID != "" {
-				reports = append(reports, plugins.LiveReport{ID: p.ID, Live: p.Live})
+				reports = append(reports, plugins.LiveReport{ID: p.ID, Live: p.Live, ManifestThemes: rep.ManifestThemes})
 			}
 		}
 		if err := plugins.NoteLive(dir, reports, rep.Commands); err != nil {

@@ -3638,6 +3638,7 @@ const reportPluginLiveness = (): void => {
             if (pluginsActivating()) return reportPluginLiveness(); // report the finished activation
             const body = {
                 epoch: PLUGIN_SET_EPOCH,
+                manifestThemes: true, // G361: a manifest's themes are not in live
                 plugins: pluginManager.getActivePluginIds().map(id => ({ id, live: pluginLiveUsesOf(id) })),
                 commands: getAllCommands().map(cmd => ({ id: cmd.id, pluginId: cmd.pluginId, title: cmd.title, description: cmd.description })),
             };

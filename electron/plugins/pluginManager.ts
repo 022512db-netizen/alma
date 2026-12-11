@@ -19,7 +19,7 @@ import {
 } from './types';
 import { pluginHooks } from './hooks';
 import { resolveBunPath } from '../bunPath';
-import { createPluginContext, setPluginActivating, type PluginContext, type Thread, type Message } from './context';
+import { createPluginContext, setPluginActivating, setPluginManifestThemes, type PluginContext, type Thread, type Message } from './context';
 import type { PluginThemeColors } from './themeManager';
 import { networkFetch } from '../network';
 
@@ -682,24 +682,29 @@ export default _default;
             const contributedThemes = plugin.manifest.contributes?.themes;
             if (contributedThemes && Array.isArray(contributedThemes)) {
                 const disposables = this.pluginDisposables.get(id) || [];
-                for (const themeConfig of contributedThemes) {
-                    try {
-                        // Transform simplified manifest colors to full PluginThemeColors
-                        const themeType = (themeConfig.type as 'dark' | 'light') || 'dark';
-                        const fullColors = transformManifestColors(themeConfig.colors || {}, themeType);
+                setPluginManifestThemes(id, true); // G361: Go reads these itself
+                try {
+                    for (const themeConfig of contributedThemes) {
+                        try {
+                            // Transform simplified manifest colors to full PluginThemeColors
+                            const themeType = (themeConfig.type as 'dark' | 'light') || 'dark';
+                            const fullColors = transformManifestColors(themeConfig.colors || {}, themeType);
 
-                        const disposable = context.ui.theme.register({
-                            name: themeConfig.id,
-                            displayName: themeConfig.label,
-                            type: themeType,
-                            colors: fullColors,
-                            description: plugin.description,
-                        });
-                        disposables.push(disposable);
-                        console.log(`[Plugins] Auto-registered theme: ${themeConfig.id} from ${plugin.name}`);
-                    } catch (err) {
-                        console.error(`[Plugins] Failed to register theme ${themeConfig.id}:`, err);
+                            const disposable = context.ui.theme.register({
+                                name: themeConfig.id,
+                                displayName: themeConfig.label,
+                                type: themeType,
+                                colors: fullColors,
+                                description: plugin.description,
+                            });
+                            disposables.push(disposable);
+                            console.log(`[Plugins] Auto-registered theme: ${themeConfig.id} from ${plugin.name}`);
+                        } catch (err) {
+                            console.error(`[Plugins] Failed to register theme ${themeConfig.id}:`, err);
+                        }
                     }
+                } finally {
+                    setPluginManifestThemes(id, false);
                 }
                 this.pluginDisposables.set(id, disposables);
             }

@@ -56,6 +56,7 @@ type Set struct {
 
 	dormant []*LiveEntry // per Enabled: its report when dormant, else nil
 	sigs    []string     // per Enabled: its permissions and settings
+	disks   []*disk      // per Enabled: its directory and manifest (G361)
 }
 
 // NodeFree is a known set whose every enabled plugin is dormant (G46), or
@@ -144,6 +145,7 @@ func ReadSet(ctx context.Context, db *sql.DB, dir string) Set {
 		// last activated its code.
 		e := dormantEntry(d)
 		out.dormant = append(out.dormant, e)
+		out.disks = append(out.disks, d)
 		sig := permSig(stored)
 		if r := states[id]; r != nil {
 			sig += "\x00" + r.Settings // context.settings.get

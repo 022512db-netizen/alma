@@ -27678,3 +27678,19 @@ The file-writes and diff-stats deferrals got names.
 readTx and writeTx used to flatten every error to a bare errDefer, so
 getThread's whys never reached the wake reason either; they now keep a
 deferral's own error (keepWhy).
+
+## G361 — manifest themes keep a plugin dormant
+
+Boot wakes on 0.4.2498+ were mostly "plugins enabled (theme)": the
+auto-register of a manifest's contributes.themes went through the
+instrumented ui.theme.register and marked the plugin live. Node now
+brackets that loop with setPluginManifestThemes, so only a theme the
+plugin's code registers makes it live. While Node is idle and every
+enabled plugin is dormant, Go answers GET /api/plugin-themes and
+/api/plugin-themes/:id from the manifests (plugins.DormantThemes, a port
+of transformManifestColors; golden from Node in g361_themes_test.go).
+Apply stays Node's ("plugin theme apply"). Live kinds are unioned per
+fingerprint, so an entry an older Node wrote may hold the auto-register's
+ui.theme.register forever: Node's report now says manifestThemes: true,
+and NoteLive drops that kind once from an entry without the flag.
+Kill switches: ALMA_NODE_GEN_LAZY_DORMANT=1 / ALMA_NODE_GEN_LAZY_PLUGINS=1.

@@ -13,7 +13,9 @@ package server
 //     failure is only logged);
 //   - POST /api/plugin-sign-in/prompts/:id/complete: completeCallback's
 //     "already finished or timed out", :id/cancel: {ok:false};
-//   - GET /api/plugin-themes/:id and POST :id/apply: 404 "Theme not found";
+//   - GET /api/plugin-themes/:id and POST :id/apply: 404 "Theme not found"
+//     (G361: a dormant plugin's manifest theme, read from Go, applied by
+//     Node);
 //   - POST /api/plugin-themes/clear: the plugin_theme_cleared broadcast and
 //     {success:true};
 //   - POST /api/hooks/app-will-quit: {hooks:0,cancel:false}, when hooks.json
@@ -55,9 +57,8 @@ func (s *Server) registerPluginsIdleG23(r *router.Registry) {
 	r.Handle(http.MethodPost, "/api/plugin-sign-in/prompts/:id/cancel", g22IdleGroup, true, s.pluginsIdlePost("", func(string) (int, any) {
 		return http.StatusOK, g23Rec("ok", false)
 	}))
-	noTheme := func(string) (int, any) { return http.StatusNotFound, g23Rec("error", "Theme not found") }
-	r.Handle(http.MethodGet, "/api/plugin-themes/:id", g22IdleGroup, false, s.pluginsIdlePost("", noTheme))
-	r.Handle(http.MethodPost, "/api/plugin-themes/:id/apply", g22IdleGroup, true, s.pluginsIdlePost("", noTheme))
+	r.Handle(http.MethodGet, "/api/plugin-themes/:id", g22IdleGroup, false, s.pluginThemeIdle(false))
+	r.Handle(http.MethodPost, "/api/plugin-themes/:id/apply", g22IdleGroup, true, s.pluginThemeIdle(true))
 	r.Handle(http.MethodPost, "/api/plugin-themes/clear", g22IdleGroup, true, s.pluginsIdlePost("", func(string) (int, any) {
 		msg := jsonx.NewRecord(2)
 		msg.Set("type", "plugin_theme_cleared")
@@ -77,6 +78,40 @@ func (s *Server) pluginsNoneIdle(h router.Handler) router.Handler {
 			return httpx.ErrDefer
 		}
 		return h(w, r, b, over)
+	}
+}
+
+// pluginThemeIdle is GET /api/plugin-themes/:id (apply false) and POST
+// :id/apply while pluginsIdle: a dormant plugin's manifest theme (G361),
+// whose apply is Node's (it holds the current theme), else 404 "Theme not
+// found".
+func (s *Server) pluginThemeIdle(apply bool) router.Handler {
+	return func(w http.ResponseWriter, r *http.Request, b []byte, over bool) error {
+		if apply && surrogateEscape.Match(b) {
+			return httpx.ErrDefer
+		}
+		themes, ok := s.dormantThemes(r.Context())
+		if !ok {
+			return httpx.ErrDefer
+		}
+		id := router.Param(r, "id")
+		for _, t := range themes {
+			if t.Val("id") != id {
+				continue
+			}
+			if apply {
+				return httpx.DeferBecause("plugin theme apply") // G360: the wake says why
+			}
+			httpx.JSON(w, r, http.StatusOK, t)
+			return nil
+		}
+		if apply {
+			if _, ok := pipBody(r, b, over); !ok {
+				return httpx.ErrDefer
+			}
+		}
+		httpx.JSON(w, r, http.StatusNotFound, g23Rec("error", "Theme not found"))
+		return nil
 	}
 }
 

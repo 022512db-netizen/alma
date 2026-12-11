@@ -114,6 +114,16 @@ export function setPluginActivating(pluginId: string, on: boolean): void {
     }
 }
 
+// G361: plugins registering their manifest's themes (pluginManager's
+// auto-register). Go reads those from the manifest itself, so they do not
+// make a plugin live; a theme its code registers still does.
+const manifestThemePlugins = new Set<string>();
+
+export function setPluginManifestThemes(pluginId: string, on: boolean): void {
+    if (on) manifestThemePlugins.add(pluginId);
+    else manifestThemePlugins.delete(pluginId);
+}
+
 export function pluginsActivating(): boolean {
     return activatingPlugins.size > 0;
 }
@@ -139,7 +149,7 @@ function instrumentLiveness(context: PluginContext, pluginId: string): void {
         const fn = rec[key];
         if (typeof fn !== 'function') return;
         rec[key] = function (this: unknown, ...args: unknown[]) {
-            if (always || activatingPlugins.has(pluginId)) markPluginLive(pluginId, what);
+            if ((always || activatingPlugins.has(pluginId)) && !manifestThemePlugins.has(pluginId)) markPluginLive(pluginId, what);
             return (fn as (...a: unknown[]) => unknown).apply(this, args);
         };
     };
