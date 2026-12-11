@@ -451,6 +451,9 @@ func New(cfg Config) *Server {
 	cfg.Child.Env = groupChildEnv(cfg.Child.Env, s.Registry, plugins.Group, "ALMA_GO_PLUGIN_UPDATES")         // B94
 	// Auto-archive inactive chats: Go sweeps, Node's ThreadAutoArchiver idles.
 	cfg.Child.Env = groupChildEnv(cfg.Child.Env, s.Registry, threadshttp.Group, threadshttp.AutoArchiveEnv)
+	if threadshttp.WorktreeCleanupInGo() { // G336: Go sweeps finished worktrees, Node's WorktreeAutoCleaner idles
+		cfg.Child.Env = groupChildEnv(cfg.Child.Env, s.Registry, threadshttp.Group, threadshttp.WorktreeCleanupEnv)
+	}
 	cfg.Child.Env = groupChildEnv(cfg.Child.Env, gatewayLimitsRegistry(s.Registry), providers.Group, providers.GatewayLimitsEnv) // G19b
 	cfg.Child.Env = groupChildEnv(cfg.Child.Env, s.Registry, threads.Group, "ALMA_GO_DB_READS")               // Node's page cache shrinks
 	cfg.Child.Env, s.goTurns = turnsChildEnv(cfg.Child.Env, s.Registry)
@@ -904,6 +907,9 @@ func New(cfg Config) *Server {
 	ths := &threadshttp.Service{DB: s.DB, ThreadSync: s.Bridge.ThreadSync, Node: s.Bridge.ThreadsRT, NodeLong: s.Bridge.ThreadsRTLong, Tasks: s.agentTasks,
 		DataDir: s.cfg.DataDir, PublicPort: s.cfg.PublicPort, Production: childEnvValue(s.cfg.Child.Env, "NODE_ENV") == "production"}
 	s.trash = ths
+	if threadshttp.WorktreeCleanupInGo() {
+		ths.RemoveWorktree = workspaces.RemoveWorktree // G336
+	}
 	s.acpRow = ths.TurnAssistantForBroadcast
 	ths.TrashIndex = &threadshttp.TrashIndex{Text: msgindex.Text, Tokenize: msgindex.Tokenize,
 		FTS: func(ctx context.Context, db *sql.DB, id, tid, text string) error {
@@ -1724,6 +1730,10 @@ func New(cfg Config) *Server {
 			if threadshttp.AutoArchiveDays(previous) != threadshttp.AutoArchiveDays(current) {
 				s.trash.KickAutoArchive()
 			}
+			// G336: general.autoCleanupWorktrees turned on runs a pass at once.
+			if s.trash.RemoveWorktree != nil && !threadshttp.AutoCleanupWorktrees(previous) && threadshttp.AutoCleanupWorktrees(current) {
+				s.trash.KickWorktreeCleanup()
+			}
 		}
 	}
 	// The WeChat bot's brain (WeixinBridge) runs here unless
@@ -2420,6 +2430,12 @@ func (s *Server) Run(ctx context.Context) error {
 				return 0, err
 			}
 			return threadshttp.AutoArchiveDays(st), nil
+		})
+	}
+	if s.trash != nil && s.trash.RemoveWorktree != nil && s.Registry.Enabled(threadshttp.Group) {
+		go s.trash.RunWorktreeCleanup(ctx, s.goReady, func(ctx context.Context) bool { // G336
+			st, err := s.Settings.Stored(ctx)
+			return err == nil && threadshttp.AutoCleanupWorktrees(st)
 		})
 	}
 	if s.Registry.Enabled(plugins.Group) && s.Plugins != nil {

@@ -27330,3 +27330,17 @@ go to Node (which ends the turn with workspaceFailureText).
 
 - Kill switch: `ALMA_NODE_SESSION_FALLBACK=1`.
 - Test: `TestG335SessionFallback`.
+
+## G336 — finished-worktree cleanup in Go
+
+`electron/worktree-auto-cleanup.ts` (general.autoCleanupWorktrees, off by
+default) ran only in Node, so a parked Node never swept. Go now runs it
+(`threadshttp.SweepWorktrees` / `RunWorktreeCleanup`, a pass a minute after
+ready, then every 15 min, plus a kick when the setting turns on), with
+`workspaces.RemoveWorktree` (`git worktree remove` without --force, then
+prune). Same rules: local, non-temporary worktrees only; every chat
+archived, none generating or busy, none touched and the worktree not made
+within the hour; git refusing keeps it. Chats move to the parent project,
+the row goes, `workspace_deleted` broadcast. Go passes
+`ALMA_GO_WORKTREE_CLEANUP` so Node's cleaner idles;
+`ALMA_NODE_WORKTREE_CLEANUP=1` leaves it to Node.

@@ -230,6 +230,7 @@ var nodeDeletedEnv = []string{
 	"ALMA_GO_ARCHIVE_URL", "ALMA_GO_USAGE_MIGRATION",
 	"ALMA_GO_GATEWAY_LIMITS", "ALMA_GO_MEMORY_SLEEP",
 	"ALMA_GO_THREAD_AUTO_ARCHIVE", "ALMA_GO_PLUGIN_UPDATES",
+	"ALMA_GO_WORKTREE_CLEANUP",
 }
 
 // nodeProcessEnv is a booted Node child's process.env: the environment Go

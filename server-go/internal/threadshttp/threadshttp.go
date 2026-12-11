@@ -167,6 +167,12 @@ type Service struct {
 
 	// aa is the auto-archive sweep's kick (autoarchive.go).
 	aa aaClock
+	// RemoveWorktree (G336) is gitService.deleteWorktree(parentPath,
+	// worktreePath, false): git worktree remove without --force, run in
+	// the parent. nil = no worktree cleanup sweep.
+	RemoveWorktree func(ctx context.Context, parentPath, worktreePath string) error
+	// wtc is the worktree cleanup sweep's kick (worktreecleanup.go).
+	wtc aaClock
 }
 
 var threadsTable = &dbrow.Table{Name: "chat_threads", Cols: []dbrow.Col{

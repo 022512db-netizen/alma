@@ -4140,6 +4140,9 @@ if (GO_MEMORY_SLEEP) memorySleepService.disableForGo();
 // The Go server runs the inactive-chat auto-archive sweep (thread-auto-archive.ts).
 const GO_THREAD_AUTO_ARCHIVE = !!(GO_BRIDGE_SECRET && process.env.ALMA_GO_THREAD_AUTO_ARCHIVE);
 delete process.env.ALMA_GO_THREAD_AUTO_ARCHIVE;
+/** G336: the Go server sweeps finished worktrees (general.autoCleanupWorktrees); Node's WorktreeAutoCleaner idles. */
+const GO_WORKTREE_CLEANUP = !!(GO_BRIDGE_SECRET && process.env.ALMA_GO_WORKTREE_CLEANUP);
+delete process.env.ALMA_GO_WORKTREE_CLEANUP;
 // B94: the Go server runs the scheduled plugin update checks.
 const GO_PLUGIN_UPDATES = !!(GO_BRIDGE_SECRET && process.env.ALMA_GO_PLUGIN_UPDATES);
 delete process.env.ALMA_GO_PLUGIN_UPDATES;
@@ -35527,7 +35530,7 @@ ${memoryList}`;
                     [
                         'worktreeAutoCleanup',
                         () => {
-                            if (this.worktreeAutoCleaner) return;
+                            if (GO_WORKTREE_CLEANUP || this.worktreeAutoCleaner) return;
                             this.worktreeAutoCleaner = new WorktreeAutoCleaner({
                                 enabled: () => autoCleanupWorktrees(parseStoredSettings(databaseService.getSettings())),
                                 store: () => {

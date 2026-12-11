@@ -20,8 +20,9 @@
  * The sweep runs a minute after start, then every 15 minutes (a pass is a few
  * queries), so turning it on works soon even when the Go server saved the
  * setting; kick() runs one at
- * once (the setting turned on). Node runs it whether or not the Go server is
- * in front: removing a worktree is Node's (gitService) on both paths.
+ * once (the setting turned on). With the Go server in front (G336) Go runs
+ * the sweep, so it goes on while Node is parked, and this one idles
+ * (ALMA_GO_WORKTREE_CLEANUP).
  */
 
 export const WORKTREE_CLEANUP_SETTING = 'general.autoCleanupWorktrees';
