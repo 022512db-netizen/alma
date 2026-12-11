@@ -27585,3 +27585,17 @@ comes along: DeepSeek served over chat gets thinking disabled
 opencode-go branch (openCodeGoAuxReasoning): Gemini's low thinking config,
 the openai options for Responses, nothing for anthropic, else
 reasoningEffort under "opencode-go" (DeepSeek: thinking off).
+
+## G355: OpenCode Go's model list is fetched in Go
+
+POST /api/providers/:id/models/fetch for opencode-go no longer defers.
+providers/g355_opencodego.go ports opencode-go-provider.ts's
+resolveOpenCodeGoBaseURL (OpenCodeGoBase, legacy Zen URLs to the Go
+endpoint), the family and catalog-hint protocol pick and
+parseOpenCodeGoModels (data, models or a bare array; per-field trimmed
+strings, limits, attachment/modalities vision, reasoning, tool calls).
+Capabilities are looked up as anthropic or custom by the model's protocol,
+for the catalog, manual models and the overrides merge; a model's
+description is stored and answered. Create and update of an opencode-go
+provider resolve its baseURL in Go too; turns' resolver and family pick
+now call the providers ones.

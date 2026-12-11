@@ -186,14 +186,19 @@ func (s *Service) Create(w http.ResponseWriter, r *http.Request, body []byte, ov
 	if a, ok := typeAliases[lower]; ok {
 		typ = a
 	}
-	if typ == "opencode-go" {
-		return errDefer // resolveOpenCodeGoBaseURL
-	}
 	id, ok1 := stringOrFalsy(b.Val("id"))
 	apiKey, ok2 := stringOrFalsy(b.Val("apiKey"))
 	baseURL, ok3 := stringOrFalsy(b.Val("baseURL"))
 	if !ok1 || !ok2 || !ok3 {
 		return errDefer
+	}
+	if typ == "opencode-go" { // G355
+		if v := b.Val("baseURL"); v != nil {
+			if _, isStr := v.(string); !isStr {
+				return errDefer // baseURL?.trim() throws
+			}
+		}
+		baseURL = OpenCodeGoBase(baseURL)
 	}
 	if MultipleAPIKeys(apiKey) {
 		return errDefer // several keys are stored joined by commas (server.ts)
@@ -300,6 +305,7 @@ func (s *Service) Update(w http.ResponseWriter, r *http.Request, body []byte, ov
 	// Drizzle's set(): the keys that are columns, in the body's order.
 	var cols []string
 	var args []any
+	baseAt := -1
 	for _, k := range updates.Keys() {
 		c, isCol := columnByKey[k]
 		if !isCol || k == "updatedAt" {
@@ -312,6 +318,9 @@ func (s *Service) Update(w http.ResponseWriter, r *http.Request, body []byte, ov
 		dv, ok := toDriver(c, v)
 		if !ok {
 			return errDefer
+		}
+		if k == "baseURL" {
+			baseAt = len(args)
 		}
 		cols = append(cols, `"`+c.name+`" = ?`)
 		args = append(args, dv)
@@ -332,8 +341,16 @@ func (s *Service) Update(w http.ResponseWriter, r *http.Request, body []byte, ov
 		return errDefer
 	}
 	newBase, hasBase := updates.Get("baseURL")
-	if old != nil && old.Val("type") == "opencode-go" && hasBase {
-		return errDefer // resolveOpenCodeGoBaseURL
+	if old != nil && old.Val("type") == "opencode-go" && hasBase { // G355
+		v, isStr := newBase.(string)
+		if baseAt < 0 {
+			return errDefer
+		}
+		if newBase != nil && !isStr {
+			return errDefer // baseURL?.trim() throws
+		}
+		newBase = OpenCodeGoBase(v)
+		args[baseAt] = newBase
 	}
 	baseChanging := old != nil && hasBase && !strictEqual(old.Val("baseURL"), newBase)
 	if old == nil {

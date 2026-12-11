@@ -18,63 +18,28 @@ import (
 	"github.com/yetone/alma/server-go/ai/provider"
 	"github.com/yetone/alma/server-go/ai/providerutils"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/providers"
 )
 
 // opencode-go-provider.ts: OpenCode Go serves each model family over its own
 // protocol, picked from the stored catalog entry or the family.
 
 const (
-	openCodeGoBaseURL   = "https://opencode.ai/inference/go/v1"
-	openCodeGoUserAgent = "Alma-Desktop/1.0"
+	openCodeGoBaseURL   = providers.OpenCodeGoBaseURL
+	openCodeGoUserAgent = providers.OpenCodeGoUserAgent
 )
 
-// legacyOpenCodeBaseURLs are endpoints older configs still carry; they map
-// to openCodeGoBaseURL.
-var legacyOpenCodeBaseURLs = map[string]bool{
-	"https://opencode.ai/zen/go/v1":    true,
-	"https://opencode.ai/zen/v1":       true,
-	"https://opencode.ai/inference/v1": true,
-}
-
 var (
-	openCodeClaudeRE    = regexp.MustCompile(`(?i)^claude-`)
-	openCodeAnthropicRE = []*regexp.Regexp{regexp.MustCompile(`(?i)^minimax-`), regexp.MustCompile(`(?i)^qwen`), openCodeClaudeRE}
-	openCodeResponsesRE = []*regexp.Regexp{regexp.MustCompile(`(?i)^muse-spark`), regexp.MustCompile(`(?i)^grok-`), regexp.MustCompile(`(?i)^gpt-`)}
-	openCodeGoogleRE    = regexp.MustCompile(`(?i)^gemini-`)
-	trailingSlashesRE   = regexp.MustCompile(`/+$`)
+	openCodeClaudeRE  = regexp.MustCompile(`(?i)^claude-`)
+	trailingSlashesRE = regexp.MustCompile(`/+$`)
 )
 
 // openCodeGoBase is resolveOpenCodeGoBaseURL.
-func openCodeGoBase(baseURL string) string {
-	n := trailingSlashesRE.ReplaceAllString(strings.TrimSpace(baseURL), "")
-	if n == "" || legacyOpenCodeBaseURLs[n] {
-		return openCodeGoBaseURL
-	}
-	return n
-}
-
-func anyMatch(res []*regexp.Regexp, s string) bool {
-	for _, re := range res {
-		if re.MatchString(s) {
-			return true
-		}
-	}
-	return false
-}
+func openCodeGoBase(baseURL string) string { return providers.OpenCodeGoBase(baseURL) }
 
 // openCodeGoFamilyFormat is resolveOpenCodeGoApiFormat without catalog
 // metadata (a turn never passes any).
-func openCodeGoFamilyFormat(modelID string) string {
-	switch {
-	case anyMatch(openCodeAnthropicRE, modelID):
-		return "anthropic"
-	case anyMatch(openCodeResponsesRE, modelID):
-		return "openai-responses"
-	case openCodeGoogleRE.MatchString(modelID):
-		return "google"
-	}
-	return "openai-chat"
-}
+func openCodeGoFamilyFormat(modelID string) string { return providers.OpenCodeGoFamilyFormat(modelID) }
 
 // openCodeGoFormat is getOpenCodeGoModelApiFormat over the provider's
 // available_models JSON.

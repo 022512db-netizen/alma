@@ -57,8 +57,11 @@ type fetched struct {
 	name any
 	caps *jsonx.Object
 	// apiFormat is the stored model's apiFormat ("" for none): a custom
-	// gateway's Responses-native model (GatewayModelAPIFormat).
+	// gateway's Responses-native model (GatewayModelAPIFormat), an
+	// opencode-go model's protocol.
 	apiFormat string
+	// description is the model's subtitle ("" for none): opencode-go.
+	description string
 }
 
 // get is networkFetch: a *thrown for a rejection, errDefer for anything
@@ -247,9 +250,8 @@ var (
 )
 
 // deferredFetchTypes need Node: catalog files (aihubmix),
-// OAuth tokens (copilot, claude-subscription), ACP agent processes, the
-// opencode-go URL resolver.
-var deferredFetchTypes = map[string]bool{"aihubmix": true, "opencode-go": true, "copilot": true, "claude-subscription": true, "acp": true}
+// OAuth tokens (copilot, claude-subscription), ACP agent processes.
+var deferredFetchTypes = map[string]bool{"aihubmix": true, "copilot": true, "claude-subscription": true, "acp": true}
 
 // FetchModels is POST /api/providers/:id/models/fetch.
 func (s *Service) FetchModels(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
@@ -320,6 +322,9 @@ func (s *Service) FetchModels(w http.ResponseWriter, r *http.Request, _ []byte, 
 		o := jsonx.NewObject()
 		o.Set("id", f.id)
 		o.Set("name", f.name)
+		if f.description != "" {
+			o.Set("description", f.description)
+		}
 		o.Set("capabilities", f.caps)
 		if f.apiFormat != "" {
 			o.Set("apiFormat", f.apiFormat)
@@ -358,7 +363,7 @@ func (s *Service) FetchModels(w http.ResponseWriter, r *http.Request, _ []byte, 
 			autos[i] = c
 			continue
 		}
-		ops = append(ops, modelcaps.Op{Fn: "forApi", ModelID: mid, ProviderType: typ})
+		ops = append(ops, modelcaps.Op{Fn: "forApi", ModelID: mid, ProviderType: capTypeFor(typ, m.Val("apiFormat"))})
 		at = append(at, i)
 	}
 	res, err := s.caps(ctx, false, ops)
@@ -370,7 +375,7 @@ func (s *Service) FetchModels(w http.ResponseWriter, r *http.Request, _ []byte, 
 	}
 	ops = make([]modelcaps.Op, len(toStore))
 	for i, m := range toStore {
-		ops[i] = modelcaps.Op{Fn: "withOverrides", ModelID: m.Val("id").(string), ProviderType: typ, Options: forProvider(overrideOptions(m, autos[i], true), row)}
+		ops[i] = modelcaps.Op{Fn: "withOverrides", ModelID: m.Val("id").(string), ProviderType: capTypeFor(typ, m.Val("apiFormat")), Options: forProvider(overrideOptions(m, autos[i], true), row)}
 	}
 	merged, err := s.caps(ctx, false, ops)
 	if err != nil {
@@ -400,6 +405,7 @@ func (s *Service) FetchModels(w http.ResponseWriter, r *http.Request, _ []byte, 
 		o := jsonx.NewObject()
 		o.Set("id", m.Val("id"))
 		copyIfPresent(o, m, "name")
+		copyIfPresent(o, m, "description")
 		o.Set("capabilities", merged[i])
 		o.Set("autoDetectedCapabilities", autos[i])
 		copyIfPresent(o, m, "isManual")
@@ -562,6 +568,9 @@ func (s *Service) fetchList(ctx context.Context, row *jsonx.Object, typ, apiKey,
 			},
 			static([]string{"gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-pro", "gemini-1.5-flash", "gemini-1.0-pro"}, nil, "google"))
 		return list, "", er, err
+
+	case "opencode-go": // G355
+		return s.fetchOpenCodeGo(ctx, row, apiKey, baseURL)
 
 	case "openrouter": // G353
 		list, err := s.fetchOpenRouter(ctx, row, apiKey, baseURL)
