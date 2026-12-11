@@ -27703,3 +27703,14 @@ link. The gauge, the turn builders (history, prompt frame, analyses,
 context estimate) and the memory step's hostZone now read
 Server.hostZone, which is hostTimeZone: the zone Windows' ICU detects
 (G345), spelled as Node does (G351).
+
+## G363 — plugin update checks under the system proxy
+
+With network.proxy type "system", the update round's registry and
+manifest fetches gave ErrUnportedFetch, so every round (each half hour)
+fell back to check-updates and woke Node ("Plugins <- checkRound", macOS
+and Windows). plugins.Service now takes ResolveSystemProxy (the server's
+systemProxy, G359), as do the zipball download and GET
+/api/mcp-marketplace, through providers.NetFetchVia. A round that still
+defers hands its why ("registry fetch", "manifest fetch", "update
+check") to the wake.

@@ -1518,7 +1518,7 @@ func New(cfg Config) *Server {
 	})
 	skillspath.Register(r)
 	pluginspath.Register(r)
-	s.Plugins = &plugins.Service{DB: s.DB, Host: s.pluginsHost} // B94; G22: idle answers
+	s.Plugins = &plugins.Service{DB: s.DB, Host: s.pluginsHost, ResolveSystemProxy: s.systemProxy} // B94; G22: idle answers; G363
 	plugins.Register(r, s.Plugins)
 	fsbrowse.Register(r)
 	rtkstats.Register(r)
@@ -1967,7 +1967,7 @@ func New(cfg Config) *Server {
 		oauthMgr.Reconnect = s.MCP.Reconnect
 		mcpoauth.Register(r, oauthMgr)
 	}
-	mcpmarketplace.Register(r, s.DB)
+	mcpmarketplace.Register(r, s.DB, s.systemProxy) // G363
 	if r.Enabled(cron.Group) {
 		s.Cron = &cron.Service{
 			DB:       s.DB,

@@ -3,6 +3,7 @@
 package mcpmarketplace
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"math"
@@ -22,14 +23,15 @@ const Group = "mcp-marketplace"
 // RegistryURL is the registry Node reads.
 var RegistryURL = "https://ravitemer.github.io/mcp-registry/registry.json"
 
-// Register adds the route.
-func Register(r *router.Registry, db func() *sql.DB) {
+// Register adds the route. resolve answers network.proxy type "system"
+// (G363); nil leaves the fetch to Node under it.
+func Register(r *router.Registry, db func() *sql.DB, resolve func(ctx context.Context, target string) (string, error)) {
 	r.Handle(http.MethodGet, "/api/mcp-marketplace", Group, false, func(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
 		fail := func(msg string) error {
 			httpx.Error(w, r, 500, "Failed to fetch MCP marketplace: "+msg)
 			return nil
 		}
-		res, err := providers.NetFetch(r.Context(), db, RegistryURL, []providers.Header{{Name: "User-Agent", Value: "Alma-Desktop-App"}})
+		res, err := providers.NetFetchVia(r.Context(), db, resolve, RegistryURL, []providers.Header{{Name: "User-Agent", Value: "Alma-Desktop-App"}})
 		if errors.Is(err, providers.ErrUnportedFetch) {
 			return httpx.ErrDefer
 		}

@@ -56,9 +56,9 @@ func templ(v any, has bool) (string, bool) {
 // as a string (for…of over its characters).
 func (s *Service) registry(ctx context.Context) (map[string]regEntry, error) {
 	reg := map[string]regEntry{}
-	res, err := providers.NetFetch(ctx, s.DB, RegistryURL, nil)
+	res, err := s.netFetch(ctx, RegistryURL)
 	if errors.Is(err, providers.ErrUnportedFetch) {
-		return nil, httpx.ErrDefer
+		return nil, httpx.DeferBecause("registry fetch")
 	}
 	if err != nil {
 		log.Printf("[Plugins] Failed to fetch marketplace registry: %v", err)
@@ -146,9 +146,9 @@ func (s *Service) latestFromGitHub(ctx context.Context, url string) (any, bool, 
 	if ref.path != "" {
 		p = ref.path + "/"
 	}
-	res, err := providers.NetFetch(ctx, s.DB, fmt.Sprintf("%s/%s/%s/%s/%smanifest.json", RawBase, ref.owner, ref.repo, ref.branch, p), nil)
+	res, err := s.netFetch(ctx, fmt.Sprintf("%s/%s/%s/%s/%smanifest.json", RawBase, ref.owner, ref.repo, ref.branch, p))
 	if errors.Is(err, providers.ErrUnportedFetch) {
-		return nil, false, httpx.ErrDefer
+		return nil, false, httpx.DeferBecause("manifest fetch")
 	}
 	if err != nil || !res.OK() {
 		return nil, false, nil
@@ -272,7 +272,11 @@ func (s *Service) checkRound(ctx context.Context) {
 		log.Printf("[Plugins] Scheduled update check failed: %v", err)
 		return
 	}
-	o, err := s.op(ctx, "check-updates", nil)
+	why := httpx.DeferWhy(err)
+	if why == "" {
+		why = "update check"
+	}
+	o, err := s.op(httpx.WithDeferWhy(ctx, why), "check-updates", nil) // G363: the wake says why
 	if err != nil {
 		log.Printf("[Plugins] Scheduled update check failed: %v", err)
 		return
@@ -280,4 +284,11 @@ func (s *Service) checkRound(ctx context.Context) {
 	if list, ok := o.Val("updates").([]any); ok {
 		s.updates = list
 	}
+}
+
+// netFetch is networkFetch(url) with the stored network settings, the
+// "system" proxy resolved in Go (G363): under it every update round used
+// to defer, and its check-updates fallback woke Node each half hour.
+func (s *Service) netFetch(ctx context.Context, url string) (*providers.FetchResult, error) {
+	return providers.NetFetchVia(ctx, s.DB, s.ResolveSystemProxy, url, nil)
 }

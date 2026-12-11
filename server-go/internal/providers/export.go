@@ -44,6 +44,17 @@ func NetFetch(ctx context.Context, db func() *sql.DB, url string, headers []Head
 	return res, err
 }
 
+// NetFetchVia is NetFetch with network.proxy "system" resolved through
+// resolve (G363), as Node's networkFetch asks Go for it (G359); nil
+// leaves it to Node (ErrUnportedFetch), as NetFetch does.
+func NetFetchVia(ctx context.Context, db func() *sql.DB, resolve func(ctx context.Context, target string) (string, error), url string, headers []Header) (*FetchResult, error) {
+	res, err := (&netFetcher{DB: db, ResolveSystemProxy: resolve}).Fetch(ctx, url, headers)
+	if errors.Is(err, errUnported) || errors.Is(err, errSystemProxy) {
+		return nil, ErrUnportedFetch
+	}
+	return res, err
+}
+
 // NetRequest is networkFetch(url, { method, headers, body }) for a caller
 // that owns the request (B16's token refresh and account endpoints), so
 // it cannot defer to Node: network.proxy "system" resolves through

@@ -46,6 +46,10 @@ type Service struct {
 	Host Host
 	// Dir is the global plugins directory (pluginspath.Dir when nil).
 	Dir func() (string, bool)
+	// ResolveSystemProxy answers network.proxy type "system" for the
+	// registry, manifest and zipball fetches (G363); nil leaves those
+	// fetches to Node.
+	ResolveSystemProxy func(ctx context.Context, target string) (string, error)
 
 	mu      sync.Mutex // one management op at a time, as Node's awaits interleave
 	updates []any      // the last check's result (Node's knownUpdates)

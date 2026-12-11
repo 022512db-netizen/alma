@@ -14,7 +14,6 @@ import (
 	"syscall"
 
 	"github.com/yetone/alma/server-go/internal/httpx"
-	"github.com/yetone/alma/server-go/internal/providers"
 )
 
 // GitHubBase and RawBase are the hosts downloadFromGitHub and
@@ -90,7 +89,7 @@ func (s *Service) download(ctx context.Context, url string) (string, error) {
 	if !ok {
 		return "", fatalf("Invalid GitHub URL: %s", url)
 	}
-	res, err := providers.NetFetch(ctx, s.DB, fmt.Sprintf("%s/%s/%s/archive/refs/heads/%s.zip", GitHubBase, ref.owner, ref.repo, ref.branch), nil)
+	res, err := s.netFetch(ctx, fmt.Sprintf("%s/%s/%s/archive/refs/heads/%s.zip", GitHubBase, ref.owner, ref.repo, ref.branch))
 	if err != nil {
 		return "", httpx.ErrDefer
 	}
