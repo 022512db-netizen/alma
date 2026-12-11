@@ -27118,3 +27118,22 @@ Tests: TestG324ThreadKinds, TestG324ThreadKindsDefer, TestG324Locale,
 TestG324LocaleFormat (golden toLocaleString output from the bundled Node
 for 35 locales in 3 zones), TestG324ParseArtifacts (cases checked against
 the real artifactParser.ts), TestG324Files and TestG324Dirname.
+
+## G325: a park keeps the plugin model list (server)
+
+native.log on 0.4.2419: "Node parked" at 20:00:21, then "wake bridge
+nodebridge.(*Client).PluginModels <- providers.(*Service).Models" two
+seconds later. go-plugin-lists.json held the provider list only. The kept
+lists are keyed on what the dormant plugins depend on outside Node, their
+storage included; the codex and antigravity sign-in plugins write their
+storage on activation (20:00:26 to 20:00:32 there), after the woken Node
+had answered the model list. The next provider read (the app's, every 16
+seconds) found a new key and reset the file to the provider list alone,
+and nothing read the model list again before the park, so the first model
+read after it woke Node, whose activation wrote the storage again.
+
+pluginListCache.Put now notes the lists a key change drops and, once the
+lock is free, asks the Node that is up for them again (refresh, which also
+asks for the image model list when that was dropped). A parked Node is
+never asked. Test: TestG325KeyChangeRefetches (an httptest Node, the key
+changed through a plugin-provider setting).

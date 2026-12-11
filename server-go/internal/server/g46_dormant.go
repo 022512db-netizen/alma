@@ -143,6 +143,8 @@ type pluginListCache struct {
 	loaded bool
 	file   pluginListsData
 	timer  *time.Timer
+	// stale: the lists a key change dropped, for refresh to ask again.
+	stale map[string]bool
 }
 
 type pluginListsData struct {
@@ -220,9 +222,21 @@ func (c *pluginListCache) Get(ctx context.Context, path string) ([]any, int, boo
 	return e.List, e.Count, true
 }
 
-// Put keeps a settled answer under the current key.
+// Put keeps a settled answer under the current key. A key change drops
+// the other lists the file held; the Node that is up is asked for them
+// again (refresh). The native app reads the provider list every few
+// seconds but the model list seldom, so a plugin whose activation writes
+// its storage (a token refresh: native.log 0.4.2419, "wake bridge
+// PluginModels" two seconds after a park) left the next park with no
+// model list, and the first model read woke Node again.
 func (c *pluginListCache) Put(ctx context.Context, path string, list []any, count int) {
 	k := c.key(ctx)
+	again := false
+	defer func() {
+		if again {
+			c.refreshSoon()
+		}
+	}()
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.load()
@@ -234,8 +248,20 @@ func (c *pluginListCache) Put(ctx context.Context, path string, list []any, coun
 		return
 	}
 	if c.file.Key != k {
+		if c.file.Key != "" {
+			for other := range c.file.Lists {
+				if other != path {
+					if c.stale == nil {
+						c.stale = map[string]bool{}
+					}
+					c.stale[other] = true
+					again = true
+				}
+			}
+		}
 		c.file = pluginListsData{Key: k}
 	}
+	delete(c.stale, path)
 	if c.file.Lists == nil {
 		c.file.Lists = map[string]pluginListEntry{}
 	}
@@ -261,8 +287,13 @@ func (c *pluginListCache) refreshSoon() {
 	c.timer = time.AfterFunc(dormantRefreshDelay, c.refresh)
 }
 
+// pluginListNodeUp: a Node runs to ask (asking an idle one would wake it).
+var pluginListNodeUp = func(s *Server) bool {
+	return s.Child != nil && !s.nodeIdle() && s.Child.Ready()
+}
+
 func (c *pluginListCache) refresh() {
-	if c.s.Child == nil || c.s.nodeIdle() || !c.s.Child.Ready() {
+	if !pluginListNodeUp(c.s) {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -270,7 +301,17 @@ func (c *pluginListCache) refresh() {
 	if c.key(ctx) == "" {
 		return
 	}
+	c.mu.Lock()
+	image := c.stale[pluginImageModelsPath]
+	c.mu.Unlock()
 	// Each answer is kept when Node gives it settled (nodebridge list).
 	_, _ = c.s.Bridge.PluginProviders(ctx)
 	_, _ = c.s.Bridge.PluginModels(ctx)
+	if image {
+		_, _ = c.s.Bridge.ImagePluginModels(ctx)
+	}
 }
+
+// pluginImageModelsPath is the image model list's path (nodebridge
+// ImagePluginModels), asked again only when a key change dropped it.
+const pluginImageModelsPath = "/__alma_go/image/plugin-models"
