@@ -61,7 +61,7 @@ func TestG279c2cACPSummaryBlock(t *testing.T) {
 	}
 	sum := func(pid, mid string) *jsonx.Object {
 		row := g279c2cRow(t, db, pid)
-		o, why := turnprep.PresendSummary(pid, mid, row)
+		o, why := turnprep.PresendSummary(pid, mid, row, nil)
 		if why != "" {
 			t.Fatal(why)
 		}

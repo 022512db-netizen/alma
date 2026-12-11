@@ -217,19 +217,23 @@ func jsTrim(s string) string {
 
 // PresendSummary is goPresendSpec's summary block for a database provider
 // row: {providerId, modelId, provider, ...goSubagentModelFlags(type,
-// modelId, false)}, or why Go leaves it Node's.
-func PresendSummary(providerID, modelID string, row *jsonx.Object) (*jsonx.Object, string) {
+// modelId, false)}, or why Go leaves it Node's. aihubmixResponses is
+// AIHubMix's catalog answer (G370); nil leaves an aihubmix model Node's.
+func PresendSummary(providerID, modelID string, row *jsonx.Object, aihubmixResponses func(modelID string) bool) (*jsonx.Object, string) {
 	if row == nil {
 		return nil, "no provider row for the summary model"
 	}
 	pt, _ := row.Val("type").(string)
-	if pt == "aihubmix" {
+	if pt == "aihubmix" && aihubmixResponses == nil {
 		return nil, "aihubmix summary model (the Responses lookup is Node's)"
 	}
 	o := jsonx.NewObject()
 	o.Set("providerId", providerID)
 	o.Set("modelId", modelID)
 	o.Set("provider", PublicProviderConfig(row))
+	if pt == "aihubmix" && aihubmixResponses(modelID) {
+		o.Set("aihubmixResponses", true) // not preferred: no aihubmixNoOutput128k
+	}
 	return o, "" // google and custom: no flags when not preferred; others none
 }
 

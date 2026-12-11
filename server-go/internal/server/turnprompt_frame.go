@@ -576,7 +576,11 @@ func (s *Server) turnPresendInputs(ctx context.Context, db *sql.DB, threadID, mo
 	} else {
 		in.StoredWireRatio = turnprep.StoredWireRatio(thread)
 	}
-	in.Summary, in.SummaryWhy = presendSummaryInputs(ctx, db, model, compact)
+	var ahm func(string) bool
+	if s.Caps != nil { // G370
+		ahm = func(id string) bool { return s.Caps.AihubmixResponses(ctx, id) }
+	}
+	in.Summary, in.SummaryWhy = presendSummaryInputs(ctx, db, model, compact, ahm)
 	if in.SummaryWhy == "" {
 		in.Summary, in.SummaryWhy = s.acpSummaryBlock(ctx, db, threadID, in.Summary) // G279c-2c
 	}
@@ -657,7 +661,7 @@ func turnSummaryInputs(ctx context.Context, db *sql.DB, model, providerID, model
 
 // presendSummaryInputs is goPresendSpec's summary block: the summary model
 // (autoCompactSettings.summaryModel || model) on its database provider.
-func presendSummaryInputs(ctx context.Context, db *sql.DB, model string, compact *turnprep.Compact) (*jsonx.Object, string) {
+func presendSummaryInputs(ctx context.Context, db *sql.DB, model string, compact *turnprep.Compact, aihubmixResponses func(string) bool) (*jsonx.Object, string) {
 	if compact == nil || compact.Settings == nil {
 		return nil, "auto compact settings not built"
 	}
@@ -676,7 +680,7 @@ func presendSummaryInputs(ctx context.Context, db *sql.DB, model string, compact
 	if err != nil {
 		return nil, "summary provider row: " + err.Error()
 	}
-	return turnprep.PresendSummary(pid, mid, row)
+	return turnprep.PresendSummary(pid, mid, row, aihubmixResponses)
 }
 
 // turnAttemptInputs (G7 step 4.2g) is prepareTurnRequest's AttemptCompletion

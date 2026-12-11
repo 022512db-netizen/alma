@@ -27778,4 +27778,5 @@ that list with the catalog it already fetches (modelcaps `ahmResp`,
   `turns.AihubmixRawModel`) once the server sets `toolgen.SetAihubmixLookup`;
   without it the call stays Node's ("provider type aihubmix").
 
-Still Node's: turnprep/wirestate's aihubmix summary model.
+The presend summary block (turnprep.PresendSummary) adds goSubagentModelFlags'
+`aihubmixResponses` from the same lookup, so an aihubmix summary model is Go's too.

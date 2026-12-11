@@ -77,7 +77,7 @@ func TestPresendBuildsBorrowedFields(t *testing.T) {
 	tdt, _ := ToolDefinitionTokens([]nodebridge.TurnTool{bash}, nil)
 	win := 1000.0
 	row := parseObj(t, `{"id":"p1","name":"P","type":"openai","apiKey":"k","baseURL":null,"apiVersion":null,"isResponseAPI":false,"useMaxCompletionTokens":true,"apiFormat":null,"enabled":true,"customHeaders":" \n"}`)
-	sum, why := PresendSummary("p1", "m2", row)
+	sum, why := PresendSummary("p1", "m2", row, nil)
 	if why != "" {
 		t.Fatal(why)
 	}
