@@ -478,6 +478,7 @@ const attachmentUnavailable = "[attachment unavailable: the stored payload is no
 
 // sanitizeModelMessages is modelMessageSanitizer.ts's.
 func sanitizeModelMessages(msgs []ai.ModelMessage) []ai.ModelMessage {
+	filled := 0
 	for mi := range msgs {
 		m := &msgs[mi]
 		switch m.Role {
@@ -501,11 +502,18 @@ func sanitizeModelMessages(msgs []ai.ModelMessage) []ai.ModelMessage {
 		case "assistant":
 			for pi := range m.Parts {
 				p := &m.Parts[pi]
-				if p.Type == "tool-call" && (p.Input == nil || jsjson.IsUndefined(p.Input) || ai.IsJSNull(p.Input)) {
-					p.Input = jsjson.NewObject()
+				if p.Type != "tool-call" {
+					continue
+				}
+				if in := toolCallInputObject(p.Input); in != nil {
+					p.Input = in
+					filled++
 				}
 			}
 		}
+	}
+	if filled > 0 {
+		log.Printf("[modelMessageSanitizer] gave %d tool call(s) without an object input an object one", filled)
 	}
 	msgs = dropHollowAssistantModelMessages(msgs)
 	// An ACP agent names a call by its title ("git status && git diff"),
@@ -535,6 +543,33 @@ func sanitizeModelMessages(msgs []ai.ModelMessage) []ai.ModelMessage {
 		log.Printf("[modelMessageSanitizer] renamed %d tool call(s) whose name a provider would reject", renamed)
 	}
 	return msgs
+}
+
+// toolCallInputObject is modelMessageSanitizer.ts's (G337): the input a
+// replayed tool call can carry is an object. A call with none (stopped
+// mid-stream) gets {}. A call whose arguments were never a JSON object (a
+// model in function-calling mode now and then writes text, a truncated
+// object or an array there, and the SDK keeps the raw value) went out as a
+// JSON string, which strict OpenAI-compatible upstreams answer with HTTP
+// 400 on every later request (Discord: zxg). A string holding an object is
+// that object; anything else is {}. nil: it is an object already.
+func toolCallInputObject(input any) any {
+	if raw, ok := input.(json.RawMessage); ok {
+		v, err := jsjson.Decode(raw)
+		if err != nil {
+			return jsjson.NewObject()
+		}
+		input = v
+	}
+	if jsjson.IsObjectLike(input) {
+		return nil
+	}
+	if str, ok := input.(string); ok {
+		if v, err := jsjson.DecodeString(str); err == nil && jsjson.IsObjectLike(v) {
+			return v
+		}
+	}
+	return jsjson.NewObject()
 }
 
 var (

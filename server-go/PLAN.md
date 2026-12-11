@@ -27344,3 +27344,13 @@ within the hour; git refusing keeps it. Chats move to the parent project,
 the row goes, `workspace_deleted` broadcast. Go passes
 `ALMA_GO_WORKTREE_CLEANUP` so Node's cleaner idles;
 `ALMA_NODE_WORKTREE_CLEANUP=1` leaves it to Node.
+
+## G337 — replayed tool calls always carry an object input
+
+Drift from b17c133f2 (modelMessageSanitizer.ts toolCallInputObject): Go's
+`sanitizeModelMessages` gave only a missing input `{}`. A tool call whose
+arguments were never a JSON object (text, a truncated object, an array)
+went out as a JSON string, and strict OpenAI-compatible upstreams reject
+every later request with HTTP 400 (Discord: zxg). Now, as in Node: a string
+holding an object is that object; anything else that is not an object is
+`{}`. The count is logged as Node logs it.
