@@ -2,6 +2,7 @@
 // are accent bubbles. The list is bottom-anchored and follows streaming
 // only while the reader is already at the bottom.
 
+import GameController
 import SwiftUI
 import UIKit
 
@@ -732,13 +733,49 @@ struct ChatView: View {
             // (1.28, iOS 27: threads opening blank after the newest
             // exchange moved into the lazy stack). Only a fresh scroll
             // view lays the page out again from its bottom anchor.
-            guard !model.messages.isEmpty, rowsOffScreen, rescueGeneration < 2 else { return }
+            // At most one rebuild every few seconds, never a cap for the
+            // page's life: a page open for an hour can go blank more than
+            // twice (the keyboard, a return to the app, the history window
+            // folding back), and once the cap was spent it stayed blank
+            // until the next message happened to look again.
+            guard !model.messages.isEmpty, rowsOffScreen, Date().timeIntervalSince(scrollMemo.rebuiltAt) > 5 else { return }
+            scrollMemo.rebuiltAt = Date()
             rescueGeneration += 1
             Log.view.error("rows still off screen \(model.threadId.suffix(8)); rebuilding the page (\(rescueGeneration))")
             try? await Task.sleep(for: .milliseconds(500))
             logLayout("after rebuild")
             rescueBlankRows(nil)
         }
+    }
+
+    /// The page may have gone blank while the reader sat on it: the last row
+    /// left the screen, a scroll came to rest, the keyboard resized the
+    /// page, or the app came back. Until now only opening the page, a new
+    /// message or a finished reply looked, so a page that went blank in
+    /// between stayed blank until one of those came along ("chat 里的消息列表
+    /// 会突然空白掉，过一会儿才出现"). Looked at once things have settled;
+    /// never under a finger or a running scroll, which realize rows of
+    /// their own.
+    private func checkBlankSoon(_ why: String, after ms: Int = 350) {
+        scrollMemo.blankCheck?.cancel()
+        scrollMemo.blankCheck = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(ms))
+            // Only the page in sight: one with a page pushed over it lost
+            // its rows to `onDisappear`, not to a layout gone wrong, and a
+            // rescue there would take the reader's place away for Back.
+            guard !Task.isCancelled, !dragging, !scrollMemo.scrolling,
+                  app.visibleThread === model, scenePhase == .active,
+                  !model.messages.isEmpty, rowsOffScreen else { return }
+            Log.view.error("page went blank (\(why)) \(model.threadId.suffix(8))")
+            rescueBlankRows(nil)
+        }
+    }
+
+    /// A row's report that it is on screen or no longer: the last one
+    /// leaving asks whether the page is blank.
+    private func rowShown(_ id: String, _ on: Bool) {
+        scrollMemo.row(id, shown: on)
+        if !on, scrollMemo.shown.isEmpty { checkBlankSoon("no row shown") }
     }
 
     /// The conversation's frame says no row can be visible: it is too short
@@ -796,26 +833,58 @@ struct ChatView: View {
     /// drawn over it.
     @ViewBuilder
     private func toEndButton(inBand: Bool) -> some View {
-        if !follow, inBand != Self.composerInBar {
-            let showCount = !model.isGenerating && unseenBelow > 0
-            let labelText = model.isGenerating ? "Follow live reply" : showCount ? "Jump to \(unseenBelow) new" : "Scroll to bottom"
-            Button {
-                Haptics.selection()
-                pinToBubble = false
-                unseenBelow = 0
-                withAnimation(Motion.snappy) { follow = true }
-                toEndTick &+= 1
-            } label: {
-                toEndButtonLabel(showCount: showCount)
+        if inBand != Self.composerInBar {
+            HStack(spacing: 8) {
+                if showsHideKeyboard {
+                    Button {
+                        Haptics.selection()
+                        hideKeyboard()
+                    } label: {
+                        Image(systemName: "keyboard.chevron.compact.down")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(Theme.Text.primary)
+                            .frame(width: 36, height: 36)
+                            .floatingChrome(Circle(), interactive: false)
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.pressable)
+                    .transition(.scale(scale: 0.9, anchor: .bottom).combined(with: .opacity))
+                    .accessibilityLabel("Hide Keyboard")
+                    .accessibilityIdentifier("chatHideKeyboard")
+                }
+                if !follow {
+                    let showCount = !model.isGenerating && unseenBelow > 0
+                    let labelText = model.isGenerating ? "Follow live reply" : showCount ? "Jump to \(unseenBelow) new" : "Scroll to bottom"
+                    Button {
+                        Haptics.selection()
+                        pinToBubble = false
+                        unseenBelow = 0
+                        withAnimation(Motion.snappy) { follow = true }
+                        toEndTick &+= 1
+                    } label: {
+                        toEndButtonLabel(showCount: showCount)
+                    }
+                    .buttonStyle(.pressable)
+                    .transition(.scale(scale: 0.6).combined(with: .opacity))
+                    .accessibilityLabel(labelText)
+                }
             }
-            .buttonStyle(.pressable)
+            .animation(Motion.snappy, value: showsHideKeyboard)
             .padding(.trailing, 16)
             // Its bottom 8pt above the band's top.
             .padding(.bottom, inBand ? 0 : 8)
             .offset(y: inBand ? -(36 + 8) : 0)
-            .transition(.scale(scale: 0.6).combined(with: .opacity))
-            .accessibilityLabel(labelText)
         }
+    }
+
+    /// An iPhone's keyboard has no key that puts it away, and a new chat
+    /// (which opens with it up) has no conversation to tap or drag to let it
+    /// go: a button over the composer's corner does, while the field is
+    /// being typed in. Not with a hardware keyboard (nothing on screen to
+    /// put away), nor over an iPad's docked keyboard, which has its own key.
+    private var showsHideKeyboard: Bool {
+        guard model.composerFocused, GCKeyboard.coalesced == nil else { return false }
+        return UIDevice.current.userInterfaceIdiom != .pad || !keyboardDocked
     }
 
     @ViewBuilder
@@ -972,8 +1041,8 @@ struct ChatView: View {
                                         .background { ReplyFlash(on: flashedRow == m.id, impactToken: impactRow == m.id ? impactToken : 0) }
                                         .id(r.id)
                                         .turnRailProbe(m.role == .user ? m.id : nil, in: "chatScroll") { railReport($0, $1, marks, firstLoadedUserId: firstLoadedUserId) }
-                                        .onRowShown { scrollMemo.row(m.id, shown: $0) }
-                                        .onDisappear { scrollMemo.row(m.id, shown: false) }
+                                        .onRowShown { rowShown(m.id, $0) }
+                                        .onDisappear { rowShown(m.id, false) }
                                 }
                                 ZStack(alignment: .top) {
                                     // The hold: while the newest exchange is
@@ -1006,8 +1075,8 @@ struct ChatView: View {
                                                 // in the newest exchange where they were.
                                                 .onRowVisibility { scrollMemo.anchor.tailRow(m.id, visible: $0, now: Date()) }
                                                 .onDisappear { scrollMemo.anchor.tailRow(m.id, visible: false, now: Date()) }
-                                                .onRowShown { scrollMemo.row(m.id, shown: $0) }
-                                                .onDisappear { scrollMemo.row(m.id, shown: false) }
+                                                .onRowShown { rowShown(m.id, $0) }
+                                                .onDisappear { rowShown(m.id, false) }
                                         }
                                         // A pat with no message after it yet.
                                         PersonalPatLines(count: pats.tail.count)
@@ -1178,7 +1247,10 @@ struct ChatView: View {
                 // A fresh identity re-runs the whole layout from the bottom
                 // anchor; only `rescueBlankRows` ever changes it.
                 .id(rescueGeneration)
-                .onScrollMovement { scrollMemo.scrolling = $0 }
+                .onScrollMovement { moving in
+                    scrollMemo.scrolling = moving
+                    if !moving, scrollMemo.shown.isEmpty { checkBlankSoon("scroll at rest") }
+                }
                 .onVisibleRows { scrollMemo.anchor.headRows($0, now: Date()) }
                 // The scroll view's own pan often never reaches the drag
                 // gesture above, and then every streamed token pinned the
@@ -1239,6 +1311,10 @@ struct ChatView: View {
                                 repin(proxy)
                             }
                         }
+                        // The lazy stack re-resolving against estimated
+                        // heights can leave the page above or below every
+                        // row; look once the keyboard's resize has played.
+                        checkBlankSoon("viewport", after: 700)
                     }
                 }
                 .onChange(of: model.streamTick) { _, _ in
@@ -1644,6 +1720,10 @@ struct ChatView: View {
                 ReadMarks.markSeen(model)
                 // Out of sight: the page comes back laid out from the end.
                 rewindHistory(nil)
+            } else if phase == .active {
+                // The history window folded back while away, with no proxy
+                // to pin or look with: look now.
+                checkBlankSoon("back in the app", after: 500)
             }
         }
         // A reply the Mac posts whole after the turn (or with none running).
@@ -1949,6 +2029,10 @@ final class ScrollMemo {
     /// Rows showing any sliver on screen (iOS 18+). Empty with messages in
     /// the model is a blank page, whatever the content's frame says.
     var shown: Set<String> = []
+    /// The last time a blank page was rebuilt (`rescueBlankRows`).
+    var rebuiltAt = Date.distantPast
+    /// A pending look for a blank page (`checkBlankSoon`).
+    var blankCheck: Task<Void, Never>?
     func row(_ id: String, shown on: Bool) {
         if on { shown.insert(id) } else { shown.remove(id) }
     }
