@@ -27862,3 +27862,13 @@ downloaded", "local model not run in Go", "local model failed to load",
 model error" / "local model empty vector" / "local model bad vector".
 Never a model id or an error's text. Tests: embeddings TestG374bWakeWhys,
 localembed TestG374bNodeWhys.
+
+## G374c — a rearview milestone no longer wakes Node
+
+With the rearview ledger Go's, each milestone (every 100 lines) called
+Node's /__alma_go/rearview/milestone to show a notification
+("RearviewMilestone <- server.New.func116", 0.4.2509). Node's showMilestone
+uses the headless electron-shim Notification, whose isSupported() is false:
+the wake did nothing. The milestone is now Go's alone (lastMilestone is
+still written and the pending ack still shows in Settings). Kill switch:
+ALMA_NODE_REARVIEW_MILESTONE=1. Test: server TestG374cMilestoneNoWake.

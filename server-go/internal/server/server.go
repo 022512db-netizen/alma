@@ -1844,11 +1844,7 @@ func New(cfg Config) *Server {
 	}}
 	rvChain := s.Bridge.RearviewChain
 	if rearviewOwned(r) { // go-bridge(rearview ledger)
-		s.RearviewLedger = &rearview.Ledger{UserData: s.cfg.DataDir, Milestone: func(hit float64) {
-			if err := s.Bridge.RearviewMilestone(context.Background(), hit); err != nil {
-				log.Printf("[Rearview] milestone %v: %v", hit, err)
-			}
-		}}
+		s.RearviewLedger = &rearview.Ledger{UserData: s.cfg.DataDir, Milestone: s.rearviewMilestone}
 		rv.Ledger = s.RearviewLedger
 		rvChain = func(_ context.Context, op, key, root, waypoint, mark string) error {
 			s.RearviewLedger.Chain(op, key, root, waypoint, mark)
