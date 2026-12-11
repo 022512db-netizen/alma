@@ -16,6 +16,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
@@ -30,13 +31,16 @@ import (
 // runStatusIdle is the route while Node is idle.
 func (s *Server) runStatusIdle(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
 	db := s.DB()
-	if !s.idleFor("RUNSTATUS") || db == nil || s.Threads == nil || s.Threads.Gen() == nil {
+	if !s.idleFor("RUNSTATUS") {
 		return httpx.ErrDefer
+	}
+	if db == nil || s.Threads == nil || s.Threads.Gen() == nil {
+		return httpx.DeferBecause("no turn registry")
 	}
 	threadID := router.Param(r, "threadId")
 	toNode := func(why string) error {
 		log.Printf("[run-status] thread %s: answered by Node (%s)", threadID, why)
-		return httpx.ErrDefer
+		return httpx.DeferBecause(why) // G373: the wake says why
 	}
 	if turns.BashNotifyPending() {
 		return toNode("bash notify pending")
@@ -54,7 +58,7 @@ func (s *Server) runStatusIdle(w http.ResponseWriter, r *http.Request, _ []byte,
 		httpx.Error(w, r, http.StatusNotFound, "Thread not found")
 		return nil
 	}
-	tasks, ok := idleBackgroundTasks(threadID)
+	tasks, ok := s.runStatusTasks(threadID)
 	if !ok {
 		return toNode("tasks")
 	}
@@ -141,6 +145,38 @@ func readRunStatusThread(ctx context.Context, db *sql.DB, id string) (*runStatus
 		}
 	}
 	return t, true
+}
+
+// runStatusTasks is the backgroundTasks count. G373: once Go's copy of
+// taskManager's records is ready, a background subagent Go runs is in it
+// (and in tasks.json, as running), so the count reads the copy as the
+// subagents routes do: a record that says running counts while a run is
+// behind it (Go's, or Node's, which keeps Node from parking); one with
+// nothing behind it is what a Node started now settles, so it does not.
+// Before, every poll of a thread whose subagent Go ran woke Node. Kill
+// switch ALMA_NODE_RUNSTATUS_MIRROR=1: tasks.json alone, as before.
+func (s *Server) runStatusTasks(threadID string) (int, bool) {
+	if !s.taskMirror.Ready() || os.Getenv("ALMA_NODE_RUNSTATUS_MIRROR") == "1" {
+		return idleBackgroundTasks(threadID)
+	}
+	if !lazyIdleOn("AGENTS") {
+		return 0, false
+	}
+	recs, ok := s.subagentRecordsIdle()
+	if !ok {
+		return 0, false
+	}
+	n := 0
+	for _, t := range recs {
+		if p, _ := t.Val("parentThreadId").(string); p != threadID || !jsonx.Truthy(t.Val("runInBackground")) {
+			continue
+		}
+		id, _ := t.Val("id").(string)
+		if st, _ := t.Val("status").(string); (st == "created" || st == "running" || st == "resumed") && s.taskMirror.Running(id) {
+			n++
+		}
+	}
+	return n, true
 }
 
 // idleBackgroundTasks counts listTaskRecords() of a Node started now

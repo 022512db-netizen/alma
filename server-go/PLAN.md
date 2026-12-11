@@ -27814,3 +27814,15 @@ Node (0.4.2515, Windows). It now makes them as ReadThreadRepaired does
 nothing broadcast, as Node's route sends nothing. Kill switch
 ALMA_NODE_READ_REPAIR=1 (and the migration's own switches): the read
 alone, as before. TestG373ContextUsageMigrates.
+
+## G373b — run-status counts a subagent Go runs from Go's task copy
+
+A background subagent Go runs is in Go's copy of taskManager's records
+(tasks.Mirror), which writes tasks.json with it as running. run-status read
+tasks.json only, took that record for one a restart cut off, and handed
+every poll (`alma thread wait`) to Node while the subagent ran (0.4.2514,
+Windows; the wake carried no why). With the copy ready it now counts as
+the subagents routes read it: a running record counts while a run is
+behind it, one with nothing behind it does not (a Node started now settles
+it). Each hand-off to Node now carries its why. Kill switch
+ALMA_NODE_RUNSTATUS_MIRROR=1. TestG373RunStatusTasks.
