@@ -26869,3 +26869,20 @@ PATH entry, name.com before name.exe, PATHEXT never read), and their
 consoles stay hidden. PATH with quotes or relative entries defers, as in
 G307. PR checkout (G190) stays Node's on Windows. Kill switch:
 ALMA_NODE_WIN_GH=1 (shared with G307).
+
+## G310 — /api/herdr/file and files/binary on Windows (a 404 fix)
+
+Both routes deferred on every Windows call, but Node mounts no herdr
+route while Go runs herdr (ALMA_GO_HERDR=1), so the deferral was an
+"Unmatched route" 404: agent screenshots in chat and pane file previews
+never loaded on Windows. /api/herdr/file is Go's there now as Node
+answers it: path.win32 for ~/, isAbsolute, normalize and extname;
+fs.realpathSync's JS walk, which keeps the path as written (case, 8.3
+names) and only rewrites links; imagePathAllowed's case-sensitive prefix
+test with backslashes, the uploads folder, the home folder minus Library,
+os.tmpdir() (TEMP before TMP) and a rooted path, /tmp, /private/tmp and
+/private/var/folders resolved on the cwd's drive. Where the walk meets a
+link or other reparse point (Go's ModeSymlink or ModeIrregular, OneDrive
+placeholders included), or the path is UNC or a device path, Go's
+EvalSymlinks stands in for it. files/binary drops its Windows gate: it
+uses paneFilePath, as files and files/content already did there.

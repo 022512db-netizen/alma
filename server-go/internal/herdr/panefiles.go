@@ -13,7 +13,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 
 	"github.com/yetone/alma/server-go/internal/httpx"
@@ -195,7 +194,8 @@ var sendTypes = map[string]string{
 const paneBinaryLimit = 50 * 1024 * 1024
 
 func (s *Service) paneFileBinary(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
-	if (r.Method != http.MethodGet && r.Method != http.MethodHead) || runtime.GOOS == "windows" {
+	// Windows too (G310): Node mounts no herdr route while Go runs herdr.
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		return httpx.ErrDefer
 	}
 	q, root, err := s.paneRoot(w, r)

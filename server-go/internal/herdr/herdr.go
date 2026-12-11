@@ -350,8 +350,11 @@ func imagePathAllowed(p, home, tmp string, extraAllowed ...string) bool {
 }
 
 func (s *Service) file(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
-	if (r.Method != http.MethodGet && r.Method != http.MethodHead) || runtime.GOOS == "windows" {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		return httpx.ErrDefer
+	}
+	if runtime.GOOS == "windows" {
+		return s.winFile(w, r) // winfile.go
 	}
 	q, ok := query(r)
 	if !ok {
@@ -396,6 +399,12 @@ func (s *Service) file(w http.ResponseWriter, r *http.Request, _ []byte, _ bool)
 		text(w, r, http.StatusForbidden, "not a place agents keep images")
 		return nil
 	}
+	return serveImage(w, r, real, typ)
+}
+
+// serveImage is the route's end: 404 for what is not a file of at most
+// 50 MB, else the file as typ.
+func serveImage(w http.ResponseWriter, r *http.Request, real, typ string) error {
 	st, err := os.Stat(real)
 	if err != nil || !st.Mode().IsRegular() || st.Size() > 50*1024*1024 {
 		end(w, http.StatusNotFound)
