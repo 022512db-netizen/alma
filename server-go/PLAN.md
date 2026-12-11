@@ -27354,3 +27354,20 @@ went out as a JSON string, and strict OpenAI-compatible upstreams reject
 every later request with HTTP 400 (Discord: zxg). Now, as in Node: a string
 holding an object is that object; anything else that is not an object is
 `{}`. The count is logged as Node logs it.
+
+## G338 — per-model API keys (key routes) in Go-built models
+
+Drift from e7a27687c (provider-key-routes.ts, alma-releases#894): a
+provider may hold key routes, each a key for listed models or `*` patterns.
+Node swaps the route's key in (providerForModel) in getRawAIModel and the
+turn's getAIModel, but the models Go builds itself (idle and Go-composed
+turns, completions, tool-model calls) sent the provider's own key, so a
+gateway with a key per model family answered 401. `providers.ModelAPIKey`
+now picks the route as Node does (an exact listing first, then a pattern,
+case-insensitive) and opens its key with the server's
+ALMA_SAFE_STORAGE_KEY (`secrets.OpenKey`, G332's opening); a key it cannot
+open falls back to the provider's, as Node's does. A key only Node opens
+(Electron safeStorage) is an error: the turn fails over and the tool model
+wakes Node rather than sending the wrong key. The column is read on its
+own (`KeyRoutesOf`), so a database from before it reads no routes. Writes
+stay with Node. A bug fix, no kill switch.

@@ -173,6 +173,19 @@ func openValue(key []byte, stored string) (string, error) {
 	return "", nil
 }
 
+// OpenKey is provider-key-routes.ts openKey: a per-model API key's stored
+// form ("enc:" sealed with key, "plain:", or the key itself) opened; ""
+// when it cannot be. errNodeOnly when only Node reads it as Node does.
+func OpenKey(key []byte, stored string) (string, error) {
+	if strings.HasPrefix(stored, encPrefix) || strings.HasPrefix(stored, plainPrefix) {
+		return openValue(key, stored)
+	}
+	return stored, nil
+}
+
+// IsNodeOnly reports an error of a value only Node opens.
+func IsNodeOnly(err error) bool { return errors.Is(err, errNodeOnly) }
+
 // sealValue is set()'s stored form: encryptValue (sealed, and checked to
 // open to the same value), else the plain fallback.
 func sealValue(key []byte, value string) (string, error) {

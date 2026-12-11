@@ -417,6 +417,14 @@ func (r *Runner) dbModelWith(p *nodebridge.TurnPrepareResponse, fetch providerut
 	if err != nil {
 		return nil, fmt.Errorf("provider %s: %w", p.ProviderID, err)
 	}
+	// G338: providerForModel, a per-model key in place of the provider's.
+	routed, err := providers.ModelAPIKey(key.String, providers.KeyRoutesOf(db, p.ProviderID), p.ModelID)
+	if err != nil {
+		return nil, fmt.Errorf("provider %s: %w", p.ProviderID, err)
+	}
+	if routed != key.String {
+		key = sql.NullString{String: routed, Valid: true}
+	}
 	base := baseURL.String
 	if p.Provider != nil && p.Provider.BaseURL != "" {
 		base = p.Provider.BaseURL

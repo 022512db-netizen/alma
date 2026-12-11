@@ -114,6 +114,10 @@ func (s *Service) Model(ctx context.Context, providerID, modelID string, u Usage
 	if !r.enabled.Valid || !r.enabled.Bool {
 		return nil, nil
 	}
+	// G338: providerForModel, a per-model key in place of the provider's.
+	if r.apiKey, err = providers.ModelAPIKey(r.apiKey, providers.KeyRoutesOf(db, providerID), modelID); err != nil {
+		return nil, ErrNode
+	}
 	m, err := s.raw(r, modelID, models)
 	if err != nil {
 		return nil, err
