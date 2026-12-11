@@ -27519,3 +27519,10 @@ UTF-8 or with a surrogate escape, a manifest field Go cannot vouch for
 such as a homepage URL, two directories with one id, the DB's plugin or
 permission rows). plugins.Set.Why names which one; a field is named by
 the schema's own top-level name, never a manifest's value.
+
+G350 — a bridge wake names the op's own function. Every threads-rt op
+went through threadshttp's threadsRT (and every plugin host op through
+plugins' op and the server's pluginsHost), so the wake said only
+"ThreadsRT <- threadsRT". proxy.bridgeCall now walks past those
+wrappers (and a method value's -fm frame) to the function that called
+them. The park tables that match on callers name none of the wrappers.

@@ -64,16 +64,28 @@ func bridgeCall(skip int) (call, caller string) {
 	for {
 		f, more := frames.Next()
 		if strings.Contains(f.Function, "/internal/nodebridge.") {
-			call = shortFunc(f.Function)
+			call = strings.TrimSuffix(shortFunc(f.Function), "-fm")
 		} else if call != "" {
 			caller = shortFunc(f.Function)
-			break
+			if !bridgeWrappers[strings.TrimSuffix(caller, "-fm")] {
+				break
+			}
 		}
 		if !more {
 			break
 		}
 	}
 	return call, caller
+}
+
+// bridgeWrappers pass every op of one Node host through (G350): the wake
+// reason names the function that called them instead, as "ThreadsRT <-
+// threadsRT" said nothing of which thread op woke Node.
+var bridgeWrappers = map[string]bool{
+	"threadshttp.(*Service).threadsRT":     true,
+	"threadshttp.(*Service).threadsRTLong": true,
+	"server.(*Server).pluginsHost":         true,
+	"plugins.(*Service).op":                true,
 }
 
 // shortFunc drops the import path: "nodebridge.(*Client).Get".
