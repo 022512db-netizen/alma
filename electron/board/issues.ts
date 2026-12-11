@@ -458,6 +458,11 @@ export class IssueCli {
 
     constructor(private readonly run: CliRunner) {}
 
+    /** The Gitea CLI on this computer: gt when it answers as Gitea's, else tea. */
+    giteaCli(cwd?: string): Promise<'gt' | 'tea'> {
+        return this.cli('gitea', cwd) as Promise<'gt' | 'tea'>;
+    }
+
     private async cli(provider: IssueProvider, cwd?: string): Promise<Cli> {
         if (provider === 'github') return 'gh';
         if (this.gtIsGitea) return 'gt';

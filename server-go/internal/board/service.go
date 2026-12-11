@@ -125,6 +125,17 @@ type Service struct {
 	viewed map[string]int64
 	// remotes is each folder's repo, as last read (remoteOf).
 	remotes map[string]remoteHit
+
+	projectCLI *ProjectCLI
+	// projectRuns is when each board's project was last synced,
+	// projectBusy the syncs running (closed when done), projectAgain the
+	// boards whose cards moved during one.
+	projectRuns  map[string]time.Time
+	projectBusy  map[string]chan struct{}
+	projectAgain map[string]bool
+	// fromProject: a project sync is moving cards, so those moves are the
+	// project's, not the person's.
+	fromProject bool
 }
 
 // New loads the boards and drops stale uploads.
@@ -135,12 +146,14 @@ func New(o Options) *Service {
 		projects: map[string]*projectState{}, absent: map[string]bool{},
 		issueRuns: map[string]time.Time{}, issueBusy: map[string]chan struct{}{}, finishing: map[string]bool{},
 		viewed: map[string]int64{}, remotes: map[string]remoteHit{},
+		projectRuns: map[string]time.Time{}, projectBusy: map[string]chan struct{}{}, projectAgain: map[string]bool{},
 	}
 	run := o.RunCLI
 	if run == nil {
 		run = RunCLI
 	}
 	s.issueCLI = NewIssueCLI(run)
+	s.projectCLI = NewProjectCLI(run, s.issueCLI)
 	s.filesDir = o.FilesDir
 	if s.filesDir == "" && o.File != "" {
 		s.filesDir = joinDir(dirOf(o.File), "boards")
@@ -578,6 +591,9 @@ func (s *Service) CreateBoard(in *jsonx.Object) (*jsonx.Object, error) {
 	if b.Issues != nil {
 		s.issueSync(b.ID)
 	}
+	if b.ProjectSync != nil {
+		s.projectRun(b.ID)
+	}
 	return s.boardView(b, s.panes()), nil
 }
 
@@ -650,6 +666,9 @@ func (s *Service) UpdateBoard(idOrName string, in *jsonx.Object) (*jsonx.Object,
 	if in.Has("issues") && b.Issues != nil {
 		s.issueSync(b.ID)
 	}
+	if in.Has("projectSync") && b.ProjectSync != nil {
+		s.projectRun(b.ID)
+	}
 	return s.boardView(b, s.panes()), nil
 }
 
@@ -706,7 +725,12 @@ func (s *Service) applyBoard(b *Board, in *jsonx.Object) error {
 		b.Pause = strings.Join(parts, ", ")
 	}
 	if in.Has("issues") {
-		return s.applyIssues(b, in.Val("issues"))
+		if err := s.applyIssues(b, in.Val("issues")); err != nil {
+			return err
+		}
+	}
+	if in.Has("projectSync") {
+		return s.applyProjectSync(b, in.Val("projectSync"))
 	}
 	return nil
 }
@@ -1020,6 +1044,8 @@ func (s *Service) DeleteCard(id string) error {
 	if err != nil {
 		return err
 	}
+	// Its item is not taken again; its issue, still open, neither.
+	skipItem(s.boardOf(c), c)
 	skipIssue(s.boardOf(c), c)
 	var cards []*Card
 	for _, x := range s.cards {
@@ -1459,6 +1485,7 @@ func (s *Service) sweep() {
 	// A pull or a teammate's edit shows up within a tick.
 	s.syncProjects()
 	s.syncIssuesDue()
+	s.projectsDue()
 	panes := s.panes()
 	if panes == nil {
 		return
@@ -1601,6 +1628,15 @@ func (s *Service) place(c *Card, column string, index int) {
 	if from != column {
 		s.renumber(c.BoardID, from)
 		s.log(c, Event{Event: "moved", From: from, To: column})
+		// Moved here (by the person, or its chat's work): its item follows.
+		if c.Item != nil && !s.fromProject {
+			next := *c.Item
+			next.MovedAt = s.nowIso()
+			c.Item = &next
+			if b := s.boardOf(c); b != nil && b.ProjectSync != nil {
+				s.projectRun(c.BoardID)
+			}
+		}
 	}
 }
 

@@ -37,6 +37,28 @@ import {
     type IssueSync,
     type RemoteIssue,
 } from './issues';
+import {
+    PROJECT_COLUMNS,
+    PROJECT_SKIP_MAX,
+    ProjectCli,
+    columnFor,
+    draftKey,
+    itemKey,
+    itemRefFrom,
+    itemSig,
+    optionFor,
+    parseProjectRef,
+    projectLinkFrom,
+    reconcileItem,
+    sameProject,
+    statusNorm,
+    type ItemRef,
+    type ProjectLink,
+    type ProjectOption,
+    type RemoteItem,
+    type ProjectSummary,
+    type RemoteProject,
+} from './projects';
 
 export const COLUMNS = ['todo', 'doing', 'review', 'done'] as const;
 export type Column = (typeof COLUMNS)[number];
@@ -67,6 +89,10 @@ export interface Board {
     issues?: IssueSync;
     /** Why the last issue sync failed, with the command that fixes it. */
     issuesError?: string;
+    /** The GitHub Project or Gitea project board its columns follow (projects.ts); absent = off. */
+    projectSync?: ProjectLink;
+    /** Why the last project sync failed, with the command that fixes it. */
+    projectSyncError?: string;
     createdAt: string;
     updatedAt: string;
 }
@@ -127,6 +153,8 @@ export interface Card {
     attachments?: CardAttachment[];
     /** The GitHub or Gitea issue the card stands for. */
     issue?: IssueRef;
+    /** The item of the board's project the card stands for. */
+    item?: ItemRef;
 }
 
 /** A card as clients get it: its chat's live status, and whether it waits on the person. */
@@ -267,6 +295,21 @@ function idList(v: unknown, field: string): string[] {
 const newId = (prefix: string) => `${prefix}_${randomBytes(4).readUInt32BE(0).toString(36).padStart(6, '0').slice(-6)}`;
 const nowIso = () => new Date().toISOString();
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+/** An item's title and body as its card has them. */
+const itemText = (i: RemoteItem) => ({ title: clip(i.title.trim(), TITLE_MAX) || (i.number ? `#${i.number}` : 'Untitled'), body: clip(i.body, BODY_MAX) });
+
+/** Why a board's columns cannot follow a project's statuses (a mapping naming what the project lacks, or nothing matching); null when they can. */
+function mapProblem(board: Board, link: ProjectLink, project: RemoteProject): string | null {
+    const what = link.provider === 'github' ? `field "${link.field || 'Status'}"` : 'the project';
+    const names = project.options.map(o => `"${o.name}"`).join(', ') || 'none';
+    for (const c of PROJECT_COLUMNS) {
+        const named = link.map?.[c];
+        if (named && !optionFor(project.options, c, link.map)) return `${what} has no option "${named}" for ${c} (it has ${names}): fix it with \`alma board set ${board.id} --project-map ${c}=<option>\``;
+    }
+    if (PROJECT_COLUMNS.some(c => optionFor(project.options, c, link.map))) return null;
+    return `no option of ${what} matches a column (it has ${names}): map them with \`alma board set ${board.id} --project-map todo=<option>,doing=<option>,done=<option>\``;
+}
+
 /** An issue's title and body as its card has them. */
 const issueText = (i: RemoteIssue) => ({ title: clip(i.title.trim(), TITLE_MAX) || `#${i.number}`, body: clip(i.body, BODY_MAX) });
 
@@ -478,11 +521,19 @@ export class BoardService {
     private readonly finishing = new Set<string>();
     /** When a linked card missing from the open list was last looked up (ms): the least recent go first. */
     private readonly viewed = new Map<string, number>();
+    private readonly projectCli: ProjectCli;
+    /** When each board's project was last synced (ms), the syncs running, and boards whose cards moved during one. */
+    private readonly projectRuns = new Map<string, number>();
+    private readonly projectBusy = new Map<string, Promise<void>>();
+    private readonly projectAgain = new Set<string>();
+    /** A project sync is moving cards: those moves are the project's, not the person's. */
+    private fromProject = false;
     /** Each folder's repo, as last read (remoteOf). */
     private readonly remotes = new Map<string, { at: number; remote: IssueRemote | null }>();
 
     constructor(private readonly options: BoardServiceOptions) {
         this.issueCli = new IssueCli(options.runCli ?? runCli);
+        this.projectCli = new ProjectCli(options.runCli ?? runCli, this.issueCli);
         this.filesDir = options.attachmentsDir !== undefined ? options.attachmentsDir : options.file ? path.join(path.dirname(options.file), 'boards') : null;
         this.load();
         this.syncProjects();
@@ -649,6 +700,7 @@ export class BoardService {
         }
         this.options.changed();
         if (board.issues) void this.issueSync(board.id);
+        if (board.projectSync) void this.projectRun(board.id);
         return this.boardView(board, this.panes());
     }
 
@@ -695,6 +747,7 @@ export class BoardService {
         this.options.changed(board.id);
         void this.autoRun(board.id);
         if (input.issues !== undefined && board.issues) void this.issueSync(board.id);
+        if (input.projectSync !== undefined && board.projectSync) void this.projectRun(board.id);
         return this.boardView(board, this.panes());
     }
 
@@ -723,6 +776,78 @@ export class BoardService {
             setOptional(board, 'pause', ranges.length ? ranges.map(formatRange).join(', ') : null);
         }
         if (input.issues !== undefined) this.applyIssues(board, input.issues);
+        if (input.projectSync !== undefined) this.applyProjectSync(board, input.projectSync);
+    }
+
+    /**
+     * Links a board to a project ({ owner, number, repo, title, field, map }, or
+     * a reference such as "acme/5" or the project's address) or unlinks it
+     * (false). Linking another project drops the cards' items of the old one.
+     */
+    private applyProjectSync(board: Board, v: unknown): void {
+        const drop = () => {
+            for (const c of this.cards) if (c.boardId === board.id) delete c.item;
+        };
+        if (v === false || v === null) {
+            if (board.projectSync) drop();
+            delete board.projectSync;
+            delete board.projectSyncError;
+            return;
+        }
+        if (typeof v === 'number') v = String(v);
+        if (typeof v === 'string') {
+            const ref = parseProjectRef(v);
+            if (!ref) throw new BoardError(400, 'bad_request', `"${clip(v, 120)}" is not a project: give its number, owner/number, owner/repo/number or its address`);
+            v = ref;
+        }
+        if (!v || typeof v !== 'object' || Array.isArray(v)) throw new BoardError(400, 'bad_request', 'projectSync is { owner, number, field, map } or false');
+        const o = v as Record<string, unknown>;
+        const cur = board.projectSync;
+        const remote = board.issues ?? this.remoteOf(board);
+        if (!cur && !remote) throw new BoardError(400, 'no_remote', NO_REMOTE);
+        const provider = cur?.provider ?? remote!.provider;
+        const host = cur?.host ?? remote!.host;
+        const name = (x: unknown, what: string) => {
+            if (typeof x !== 'string' || !/^[^/\s]+$/.test(x.trim())) throw new BoardError(400, 'bad_request', `projectSync.${what} is a user or organization name`);
+            return x.trim();
+        };
+        const owner = o.owner !== undefined && o.owner !== null && o.owner !== '' ? name(o.owner, 'owner') : (cur?.owner ?? remote!.repo.split('/')[0]);
+        let number = cur?.number;
+        if (o.number !== undefined) {
+            const n = Number(o.number);
+            if (!Number.isInteger(n) || n <= 0) throw new BoardError(400, 'bad_request', "projectSync.number is the project's number");
+            number = n;
+        }
+        if (!number) throw new BoardError(400, 'bad_request', "projectSync.number is the project's number");
+        const next: ProjectLink = { provider, host, owner, number };
+        let repo = o.repo !== undefined ? o.repo : cur && cur.owner === owner && cur.number === number ? cur.repo : undefined;
+        if (repo !== undefined && repo !== null && repo !== '') {
+            if (typeof repo !== 'string' || !/^[^/\s]+\/[^/\s]+$/.test(repo)) throw new BoardError(400, 'bad_request', 'projectSync.repo is owner/repo');
+            if (provider === 'gitea') next.repo = repo;
+        }
+        const same = sameProject(cur, next);
+        const title = o.title !== undefined ? o.title : same ? cur?.title : undefined;
+        if (typeof title === 'string' && title.trim()) next.title = clip(title.trim(), 200);
+        const field = o.field !== undefined ? o.field : cur?.field;
+        if (field !== undefined && field !== null && typeof field !== 'string') throw new BoardError(400, 'bad_request', 'projectSync.field is the name of a single-select field');
+        if (typeof field === 'string' && field.trim() && provider === 'github') next.field = clip(field.trim(), 100);
+        let map: Record<string, string> = { ...(cur?.map ?? {}) };
+        if (o.map === null) map = {};
+        else if (o.map !== undefined) {
+            if (!o.map || typeof o.map !== 'object' || Array.isArray(o.map)) throw new BoardError(400, 'bad_request', 'projectSync.map is { todo, doing, review, done } option names');
+            for (const [k, x] of Object.entries(o.map as Record<string, unknown>)) {
+                if (!(PROJECT_COLUMNS as readonly string[]).includes(k)) throw new BoardError(400, 'bad_request', `projectSync.map has no column "${clip(k, 40)}": columns are ${PROJECT_COLUMNS.join(', ')}`);
+                if (x === null || x === '') delete map[k];
+                else if (typeof x === 'string' && x.trim()) map[k] = clip(x.trim(), 100);
+                else throw new BoardError(400, 'bad_request', `projectSync.map.${k} is an option name`);
+            }
+        }
+        // In column order, as projectLinkFrom reads it back.
+        if (Object.keys(map).length) next.map = Object.fromEntries(PROJECT_COLUMNS.filter(c => map[c]).map(c => [c, map[c]]));
+        if (same && cur?.skip?.length) next.skip = cur.skip;
+        if (cur && !same) drop();
+        if (!same || !sameJson(cur, next)) delete board.projectSyncError;
+        board.projectSync = next;
     }
 
     /** Turns a board's issue sync on (true, or { label, close }) or off (false). */
@@ -889,6 +1014,11 @@ export class BoardService {
         this.syncProjects();
         const card = this.findCard(id);
         const board = this.boards.find(b => b.id === card.boardId);
+        // Its item is not taken again.
+        if (board?.projectSync && card.item) {
+            const skip = [...new Set([...(board.projectSync.skip ?? []), card.item.id])].sort().slice(-PROJECT_SKIP_MAX);
+            board.projectSync = { ...board.projectSync, skip };
+        }
         // Its issue, still open, is not taken again.
         if (board?.issues && card.issue && !card.issue.closed && sameRepo(card.issue, board.issues)) {
             const skip = [...new Set([...(board.issues.skip ?? []), card.issue.number])].sort((a, b) => a - b).slice(-ISSUE_SKIP_MAX);
@@ -1105,6 +1235,7 @@ export class BoardService {
         // A pull or a teammate's edit shows up within a tick.
         this.syncProjects();
         this.syncIssuesDue();
+        this.projectsDue();
         const panes = this.panes();
         if (!panes) return;
         const boards = new Set<string>();
@@ -1425,6 +1556,286 @@ export class BoardService {
         }
     }
 
+    // ── Projects (projects.ts) ─────────────────────────────────────
+
+    /** Syncs the project of each board whose last project sync is ISSUE_SYNC_MS old. */
+    private projectsDue(): void {
+        const now = this.now();
+        for (const b of this.boards) {
+            if (!b.projectSync || this.absent.has(b.id) || this.projectBusy.has(b.id)) continue;
+            const last = this.projectRuns.get(b.id);
+            if (last !== undefined && now - last < ISSUE_SYNC_MS) continue;
+            void this.projectRun(b.id);
+        }
+    }
+
+    /** Syncs a board with its project now (`alma board sync`, a client's refresh): the board as it is after. */
+    async syncWithProject(idOrName: string): Promise<BoardView> {
+        this.syncProjects();
+        const board = this.findBoard(idOrName);
+        if (!board.projectSync) throw new BoardError(400, 'bad_request', `board "${board.name}" does not sync with a project; link one with \`alma board set ${board.id} --project <number>\``);
+        await this.projectRun(board.id);
+        // A card moved while it ran is sent by the run after.
+        while (this.projectBusy.has(board.id)) await this.projectBusy.get(board.id);
+        return this.boardView(this.findBoard(board.id), this.panes());
+    }
+
+    /** One project sync per board at a time; an ask while one runs runs once more after it. */
+    private projectRun(boardId: string): Promise<void> {
+        const running = this.projectBusy.get(boardId);
+        if (running) {
+            this.projectAgain.add(boardId);
+            return running;
+        }
+        this.projectRuns.set(boardId, this.now());
+        const run = this.runProjectSync(boardId)
+            .catch(err => console.warn('[board] syncing a project:', err instanceof Error ? err.message : err))
+            .finally(() => {
+                this.projectBusy.delete(boardId);
+                if (this.projectAgain.delete(boardId)) void this.projectRun(boardId);
+            });
+        this.projectBusy.set(boardId, run);
+        return run;
+    }
+
+    /** The board, while it is still linked to `link`'s project (a CLI call takes a while). */
+    private linked(boardId: string, link: ProjectLink): Board | undefined {
+        const b = this.boards.find(x => x.id === boardId);
+        return b && !this.absent.has(b.id) && sameProject(b.projectSync, link) ? b : undefined;
+    }
+
+    /**
+     * The project's items come in as cards (an issue's is the card issue sync
+     * makes for it, never a second); each card and its item then agree on a
+     * column (reconcileItem): an item moved there moves its card, a card moved
+     * here sets its item's status. A card whose item left the project keeps
+     * its place and loses the link.
+     */
+    private async runProjectSync(boardId: string): Promise<void> {
+        let board = this.boards.find(b => b.id === boardId);
+        const link = board?.projectSync;
+        if (!board || !link || this.absent.has(boardId)) return;
+        const cwd = this.issueDir(board);
+        const read = await this.projectCli.read(link, cwd);
+        board = this.linked(boardId, link);
+        if (!board) return;
+        if ('error' in read) return this.projectFailed(board, read.error);
+        const project = read.project;
+        const unmatched = mapProblem(board, link, project);
+        if (unmatched) return this.projectFailed(board, unmatched);
+        const map = link.map;
+        let changed = this.dedupeIssueCards(board);
+        const pushes: { cardId: string; itemId: string; option: ProjectOption }[] = [];
+        const seen = new Set<string>();
+        const skip = new Set(link.skip ?? []);
+        this.fromProject = true;
+        try {
+            for (const item of project.items) {
+                if (seen.has(item.id)) continue;
+                seen.add(item.id);
+                const found = this.itemCard(board, link, item);
+                // A card a project file no longer shows still holds its item.
+                if (found === 'hidden') continue;
+                if (!found) {
+                    if (skip.has(item.id)) continue;
+                    this.addItemCard(board, link, item, project);
+                    changed = true;
+                    continue;
+                }
+                const c = found;
+                if (c.item?.id !== item.id) {
+                    c.item = { id: item.id };
+                    changed = true;
+                }
+                const key = item.kind === 'issue' ? itemKey(link.host, item) : undefined;
+                if (key && !c.issue) {
+                    c.issue = { provider: link.provider, host: link.host, repo: item.repo!, number: item.number!, url: item.url ?? '', sig: issueSig(c.title, c.body), ...(item.closed ? { closed: true } : {}) };
+                    changed = true;
+                }
+                changed = this.takeItemText(c, item) || changed;
+                const ref = c.item!;
+                const r = reconcileItem(c.column, ref, item, project.options, map);
+                const status = item.status ?? '';
+                if (r.act === 'push') {
+                    pushes.push({ cardId: c.id, itemId: item.id, option: r.option });
+                    continue;
+                }
+                if (r.act === 'hold') continue;
+                if (r.act === 'move') {
+                    const was = c.column;
+                    this.place(c, r.column);
+                    c.updatedAt = nowIso();
+                    this.log(c, { event: 'project', note: `its item moved to ${status}` });
+                    if (r.column === 'done' && was !== 'done') {
+                        c.finishedAt = c.updatedAt;
+                        void this.archiveChat(c);
+                    }
+                    changed = true;
+                }
+                if (ref.status !== status) {
+                    c.item = { ...c.item!, status };
+                    changed = true;
+                }
+            }
+            // Gone from the project (removed there, or archived): the card stays, unlinked.
+            if (project.complete) {
+                for (const c of this.cards) {
+                    if (c.boardId !== boardId || !this.shown(c) || !c.item || seen.has(c.item.id)) continue;
+                    delete c.item;
+                    this.log(c, { event: 'project', note: 'its item left the project' });
+                    changed = true;
+                }
+            }
+        } finally {
+            this.fromProject = false;
+        }
+        if (board.projectSyncError !== undefined) {
+            delete board.projectSyncError;
+            changed = true;
+        }
+        if (changed) {
+            this.save();
+            this.options.changed(boardId);
+        }
+        for (const p of pushes) {
+            const r = await this.projectCli.move(link, project, p.itemId, p.option, cwd);
+            board = this.linked(boardId, link);
+            if (!board) return;
+            if ('error' in r) return this.projectFailed(board, r.error);
+            const c = this.cards.find(x => x.id === p.cardId && x.item?.id === p.itemId);
+            // Moved again since: the next run sends that.
+            if (!c || statusNorm(optionFor(project.options, c.column, map)?.name) !== statusNorm(p.option.name)) continue;
+            c.item = { ...c.item!, status: p.option.name };
+            this.log(c, { event: 'project', note: `set its item to ${p.option.name}` });
+            this.save();
+            this.options.changed(boardId);
+        }
+    }
+
+    private projectFailed(board: Board, error: string): void {
+        if (board.projectSyncError === error) return;
+        board.projectSyncError = error;
+        this.save();
+        this.options.changed(board.id);
+    }
+
+    /** The card of an item: the one linked to it, else its issue's card, else the card its id would make; 'hidden' when that card is out of its project file. */
+    private itemCard(board: Board, link: ProjectLink, item: RemoteItem): Card | 'hidden' | undefined {
+        const mine = this.cards.filter(c => c.boardId === board.id);
+        const pick = (c: Card | undefined) => (c ? (this.shown(c) ? c : 'hidden') : undefined);
+        const linked = mine.find(c => c.item?.id === item.id);
+        if (linked) return pick(linked);
+        const key = itemKey(link.host, item);
+        if (key && item.kind === 'issue') {
+            const byIssue = mine.filter(c => c.issue && issueKey(c.issue) === key).sort((a, b) => Number(!!a.item) - Number(!!b.item) || byId(a.id, b.id))[0];
+            if (byIssue) return pick(byIssue);
+        }
+        const id = issueCardId(board.id, key ?? draftKey(item.id));
+        return pick(mine.find(c => c.id === id && !c.item));
+    }
+
+    private addItemCard(board: Board, link: ProjectLink, item: RemoteItem, project: RemoteProject): void {
+        const key = itemKey(link.host, item);
+        let id = issueCardId(board.id, key ?? draftKey(item.id));
+        if (this.cards.some(c => c.id === id)) id = newId('c');
+        const { title, body } = itemText(item);
+        const column = columnFor(project.options, item.status, link.map) ?? 'todo';
+        const at = nowIso();
+        const card: Card = {
+            id,
+            boardId: board.id,
+            title,
+            body,
+            column,
+            order: this.cardsOf(board.id, column).length,
+            createdAt: at,
+            updatedAt: at,
+            ...(column === 'done' ? { finishedAt: at } : {}),
+            item: { id: item.id, status: item.status ?? '', sig: itemSig(title, body) },
+        };
+        if (key && item.kind === 'issue') {
+            card.issue = { provider: link.provider, host: link.host, repo: item.repo!, number: item.number!, url: item.url ?? '', sig: issueSig(title, body), ...(item.closed ? { closed: true } : {}) };
+        }
+        const from = item.number ? `${item.repo}#${item.number}` : 'a draft';
+        this.log(card, { event: 'created', to: column, note: `from project item ${from}` });
+        this.cards.push(card);
+    }
+
+    /** An item's title and body, for its card unless the card was edited here since it last took them. */
+    private takeItemText(c: Card, item: RemoteItem): boolean {
+        const { title, body } = itemText(item);
+        const sig = itemSig(title, body);
+        const ref = c.item!;
+        if (c.title === title && c.body === body) {
+            if (ref.sig === sig) return false;
+            c.item = { ...ref, sig };
+            return true;
+        }
+        if (!ref.sig || ref.sig === sig || itemSig(c.title, c.body) !== ref.sig) return false;
+        c.title = title;
+        c.body = body;
+        c.item = { ...ref, sig };
+        c.updatedAt = nowIso();
+        return true;
+    }
+
+    /** The projects a board can follow: its repo owner's (or `owner`'s). */
+    async listProjects(idOrName: string, owner?: unknown): Promise<{ projects: ProjectSummary[] }> {
+        this.syncProjects();
+        const board = this.findBoard(idOrName);
+        const remote = board.issues ?? this.remoteOf(board);
+        if (!remote) throw new BoardError(400, 'no_remote', NO_REMOTE);
+        const who = typeof owner === 'string' && owner.trim() ? owner.trim() : remote.repo.split('/')[0];
+        if (!/^[^/\s]+$/.test(who)) throw new BoardError(400, 'bad_request', 'owner is a user or organization name');
+        const r = await this.projectCli.list(remote, who, this.issueDir(board));
+        if ('error' in r) throw new BoardError(400, 'project_failed', r.error);
+        return { projects: r.projects };
+    }
+
+    /**
+     * Puts a card in its board's project at its column's status: as its issue
+     * when it has one, else as a draft (GitHub) or, on Gitea, which has no
+     * drafts, as an issue opened for it first.
+     */
+    async addToProject(id: string): Promise<{ card: CardView }> {
+        this.syncProjects();
+        let card = this.findCard(id);
+        const board = this.boards.find(b => b.id === card.boardId)!;
+        const link = board.projectSync;
+        if (!link) throw new BoardError(400, 'bad_request', `board "${board.name}" does not sync with a project; link one with \`alma board set ${board.id} --project <number>\``);
+        if (card.item) throw new BoardError(409, 'exists', `${card.id} is already in the project`);
+        if (!card.issue && link.provider === 'gitea') {
+            await this.createIssue(id);
+            card = this.findCard(id);
+        }
+        if (this.finishing.has(id)) throw new BoardError(409, 'busy', `${card.id} is being added`);
+        this.finishing.add(id);
+        try {
+            const cwd = this.issueDir(board);
+            const read = await this.projectCli.read(link, cwd, false);
+            if ('error' in read) throw new BoardError(400, 'project_failed', read.error);
+            const c = this.findCard(id);
+            const option = optionFor(read.project.options, c.column, link.map);
+            const issue = c.issue;
+            const r = await this.projectCli.add(
+                link,
+                read.project,
+                issue ? { url: issue.url || `https://${issue.host}/${issue.repo}/issues/${issue.number}`, repo: issue.repo, number: issue.number, title: c.title, body: c.body } : { title: c.title, body: c.body },
+                option,
+                cwd
+            );
+            if ('error' in r) throw new BoardError(400, 'project_failed', r.error);
+            const after = this.findCard(id);
+            after.item = { id: r.id, ...(option ? { status: option.name } : {}), sig: itemSig(after.title, after.body) };
+            this.log(after, { event: 'project', note: option ? `added to the project as ${option.name}` : 'added to the project' });
+            this.save();
+            this.options.changed(after.boardId);
+            return { card: this.card(id) };
+        } finally {
+            this.finishing.delete(id);
+        }
+    }
+
     /** Sends `changed` for each board whose cards' chats show a different status or title than last time. */
     announceChatChanges(): void {
         const panes = this.panes();
@@ -1589,6 +2000,11 @@ export class BoardService {
         if (from !== column) {
             this.renumber(card.boardId, from);
             this.log(card, { event: 'moved', from, to: column });
+            // Moved here (by the person, or its chat's work): its item follows.
+            if (card.item && !this.fromProject) {
+                card.item = { ...card.item, movedAt: nowIso() };
+                if (this.boards.find(b => b.id === card.boardId)?.projectSync) queueMicrotask(() => void this.projectRun(card.boardId));
+            }
         }
     }
 
@@ -1763,6 +2179,8 @@ export class BoardService {
         put(board, 'archiveDone', typeof e.archiveDone === 'boolean' ? e.archiveDone : undefined);
         putJson(board, 'issues', issueSyncFrom(e.issues));
         if (!board.issues) delete board.issuesError;
+        putJson(board, 'projectSync', projectLinkFrom(e.projectSync));
+        if (!board.projectSync) delete board.projectSyncError;
         keep(board, 'createdAt', e.createdAt);
         keep(board, 'updatedAt', e.updatedAt);
 
@@ -1789,6 +2207,7 @@ export class BoardService {
             put(card, 'agent', agentFrom(ce.agent));
             put(card, 'model', str(ce.model));
             putJson(card, 'issue', issueRefFrom(ce.issue));
+            putJson(card, 'item', itemRefFrom(ce.item));
             keep(card, 'createdAt', ce.createdAt);
             keep(card, 'updatedAt', ce.updatedAt);
             put(card, 'startedAt', str(ce.startedAt));
@@ -1821,12 +2240,13 @@ export class BoardService {
                     agent: c.agent,
                     model: c.model,
                     issue: c.issue,
+                    item: c.item,
                     createdAt: c.createdAt,
                     updatedAt: c.updatedAt,
                     startedAt: c.startedAt,
                     finishedAt: c.finishedAt,
                 }));
-            entries.push({ id: b.id, name: b.name, agent: b.agent, model: b.model, pause: b.pause, archiveDone: b.archiveDone, issues: b.issues, createdAt: b.createdAt, updatedAt: b.updatedAt, cards });
+            entries.push({ id: b.id, name: b.name, agent: b.agent, model: b.model, pause: b.pause, archiveDone: b.archiveDone, issues: b.issues, projectSync: b.projectSync, createdAt: b.createdAt, updatedAt: b.updatedAt, cards });
         }
         for (const [id, e] of this.projects.get(dir)?.foreign ?? []) if (!own.has(id)) entries.push(e);
         return entries.length ? renderProjectFile(entries) : '';

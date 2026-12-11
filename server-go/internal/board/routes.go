@@ -83,6 +83,9 @@ func (s *Service) Register(r *router.Registry, group string) {
 	route(http.MethodPost, "/api/boards/cards/:cardId/issue", func(req *http.Request, _ *jsonx.Object) (any, error) {
 		return s.CreateIssue(router.Param(req, "cardId"))
 	})
+	route(http.MethodPost, "/api/boards/cards/:cardId/item", func(req *http.Request, _ *jsonx.Object) (any, error) {
+		return s.AddToProject(router.Param(req, "cardId"))
+	})
 	route(http.MethodGet, "/api/boards/cards/:cardId", func(req *http.Request, _ *jsonx.Object) (any, error) {
 		return s.CardWithBoard(router.Param(req, "cardId"))
 	})
@@ -113,6 +116,18 @@ func (s *Service) Register(r *router.Registry, group string) {
 	})
 	route(http.MethodPost, "/api/boards/:boardId/issues/sync", func(req *http.Request, _ *jsonx.Object) (any, error) {
 		v, err := s.SyncIssues(router.Param(req, "boardId"))
+		return wrap("board", v, err)
+	})
+	route(http.MethodGet, "/api/boards/:boardId/projects", func(req *http.Request, _ *jsonx.Object) (any, error) {
+		// Express's req.query.owner: a string only when it is given once.
+		var owner any
+		if list := req.URL.Query()["owner"]; len(list) == 1 {
+			owner = list[0]
+		}
+		return s.ListProjects(router.Param(req, "boardId"), owner)
+	})
+	route(http.MethodPost, "/api/boards/:boardId/project/sync", func(req *http.Request, _ *jsonx.Object) (any, error) {
+		v, err := s.SyncWithProject(router.Param(req, "boardId"))
 		return wrap("board", v, err)
 	})
 }

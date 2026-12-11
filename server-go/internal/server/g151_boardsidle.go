@@ -9,7 +9,7 @@ package server
 //
 // Node is still woken where starting it does work of its own: a board with
 // a card In progress (the service follows its chat), one whose auto-run
-// would start a To do card or one that syncs its issues, and a swarm that is still active (lazyBootNeed
+// would start a To do card or one that syncs its issues or a project, and a swarm that is still active (lazyBootNeed
 // starts Node for one at boot). Anything this port does not read as Node
 // does goes to Node too. Kill switch ALMA_NODE_GEN_LAZY_BOARDS=1.
 
@@ -160,8 +160,8 @@ func boardsIdleLoad(file string) (boards, cards []*jsonx.Object, ok bool) {
 		if jsonx.Truthy(o.Val("projectDir")) {
 			return nil, nil, false
 		}
-		// Its issues are synced on Node's tick.
-		if jsonx.Truthy(o.Val("issues")) {
+		// Its issues or its project are synced on Node's tick.
+		if jsonx.Truthy(o.Val("issues")) || jsonx.Truthy(o.Val("projectSync")) {
 			return nil, nil, false
 		}
 		if cwd, _ := o.Val("cwd").(string); board.HasProjectFile(cwd) {

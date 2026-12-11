@@ -74,8 +74,14 @@ type Board struct {
 	// IssuesError is why the last issue sync failed, with the command that
 	// fixes it.
 	IssuesError string
-	CreatedAt   string
-	UpdatedAt   string
+	// ProjectSync is the GitHub Project or Gitea project board its columns
+	// follow (projects.go); nil = off.
+	ProjectSync *ProjectLink
+	// ProjectSyncError is why the last project sync failed, with the
+	// command that fixes it.
+	ProjectSyncError string
+	CreatedAt        string
+	UpdatedAt        string
 }
 
 // Chat is the herdr chat a card started.
@@ -123,6 +129,8 @@ type Card struct {
 	Attachments []Attachment
 	// Issue is the GitHub or Gitea issue the card stands for.
 	Issue *IssueRef
+	// Item is the item of the board's project the card stands for.
+	Item *ItemRef
 }
 
 // Error is BoardError: the HTTP status, a code and the message.

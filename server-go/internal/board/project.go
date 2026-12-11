@@ -455,6 +455,13 @@ func (s *Service) mergeBoard(b *Board, e *jsonx.Object) bool {
 	if b.Issues == nil {
 		b.IssuesError = ""
 	}
+	if link := ProjectLinkFrom(e.Val("projectSync")); !sameLink(b.ProjectSync, link) {
+		b.ProjectSync = link
+		changed = true
+	}
+	if b.ProjectSync == nil {
+		b.ProjectSyncError = ""
+	}
 	keep(&b.CreatedAt, e, "createdAt")
 	keep(&b.UpdatedAt, e, "updatedAt")
 
@@ -511,6 +518,10 @@ func (s *Service) mergeBoard(b *Board, e *jsonx.Object) bool {
 			c.Issue = ref
 			changed = true
 		}
+		if ref := ItemRefFrom(ce.Val("item")); !sameItemRef(c.Item, ref) {
+			c.Item = ref
+			changed = true
+		}
 		keep(&c.CreatedAt, ce, "createdAt")
 		keep(&c.UpdatedAt, ce, "updatedAt")
 		put(&c.StartedAt, sharedStr(ce, "startedAt"))
@@ -551,6 +562,9 @@ func (s *Service) projectEntry(b *Board) *jsonx.Object {
 		if c.Issue != nil {
 			o.Set("issue", c.Issue.json())
 		}
+		if c.Item != nil {
+			o.Set("item", c.Item.json())
+		}
 		o.Set("createdAt", c.CreatedAt)
 		o.Set("updatedAt", c.UpdatedAt)
 		for _, f := range [][2]string{{"startedAt", c.StartedAt}, {"finishedAt", c.FinishedAt}} {
@@ -573,6 +587,9 @@ func (s *Service) projectEntry(b *Board) *jsonx.Object {
 	}
 	if b.Issues != nil {
 		o.Set("issues", b.Issues.json())
+	}
+	if b.ProjectSync != nil {
+		o.Set("projectSync", b.ProjectSync.json())
 	}
 	o.Set("createdAt", b.CreatedAt)
 	o.Set("updatedAt", b.UpdatedAt)

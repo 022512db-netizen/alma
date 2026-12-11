@@ -113,6 +113,7 @@ export function registerBoardRoutes(app: Application, boards: BoardService): voi
     route('post', '/api/boards/cards/:cardId/run', req => boards.runCard(req.params.cardId, body(req), from(req)));
     route('post', '/api/boards/cards/:cardId/send', req => boards.sendCard(req.params.cardId, body(req), from(req)));
     route('post', '/api/boards/cards/:cardId/issue', req => boards.createIssue(req.params.cardId));
+    route('post', '/api/boards/cards/:cardId/item', req => boards.addToProject(req.params.cardId));
     route('get', '/api/boards/cards/:cardId', req => boards.cardWithBoard(req.params.cardId));
     // The card a herdr chat works on (its pane id): `{ card: null, board: null }` for a chat no card started.
     route('get', '/api/boards/by-pane/:paneId', req => boards.byPane(req.params.paneId));
@@ -127,4 +128,6 @@ export function registerBoardRoutes(app: Application, boards: BoardService): voi
     });
     route('post', '/api/boards/:boardId/cards', req => boards.addCard(req.params.boardId, body(req), from(req)));
     route('post', '/api/boards/:boardId/issues/sync', async req => ({ board: await boards.syncIssues(req.params.boardId) }));
+    route('get', '/api/boards/:boardId/projects', req => boards.listProjects(req.params.boardId, req.query.owner));
+    route('post', '/api/boards/:boardId/project/sync', async req => ({ board: await boards.syncWithProject(req.params.boardId) }));
 }

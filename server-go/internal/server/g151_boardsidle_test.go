@@ -75,7 +75,7 @@ func TestG151BoardsIdleList(t *testing.T) {
 	}
 	// Node's to answer: a card In progress, a card auto-run would start,
 	// an id this port does not compare as Node does, a board that syncs
-	// its issues.
+	// its issues or a project.
 	for name, c := range map[string]string{
 		"doing":        strings.Replace(boards, "%s", `,{"id":"c7","boardId":"b2","column":"doing"}`, 1),
 		"auto-run":     strings.Replace(strings.Replace(boards, "%s", "", 1), `"parallel":0`, `"parallel":2`, 1),
@@ -83,6 +83,7 @@ func TestG151BoardsIdleList(t *testing.T) {
 		"numbered id":  strings.Replace(strings.Replace(boards, "%s", "", 1), `{"id":"","name":"no id"}`, `{"id":7,"name":"seven"}`, 1),
 		"todo waiting": strings.Replace(boards, "%s", `,{"id":"c8","boardId":"b1","column":"todo"}`, 1),
 		"issues":       strings.Replace(strings.Replace(boards, "%s", "", 1), `"name":"Side",`, `"name":"Side","issues":{"provider":"github","host":"github.com","repo":"acme/app"},`, 1),
+		"project":      strings.Replace(strings.Replace(boards, "%s", "", 1), `"name":"Side",`, `"name":"Side","projectSync":{"provider":"github","host":"github.com","owner":"acme","number":5},`, 1),
 	} {
 		write(c)
 		if got, ok := list(); ok {

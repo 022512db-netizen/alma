@@ -54,6 +54,12 @@ func (b *Board) json() *jsonx.Object {
 	if b.IssuesError != "" {
 		o.Set("issuesError", b.IssuesError)
 	}
+	if b.ProjectSync != nil {
+		o.Set("projectSync", b.ProjectSync.json())
+	}
+	if b.ProjectSyncError != "" {
+		o.Set("projectSyncError", b.ProjectSyncError)
+	}
 	return o
 }
 
@@ -146,6 +152,9 @@ func (c *Card) fields(view bool) *jsonx.Object {
 	if c.Issue != nil {
 		o.Set("issue", c.Issue.json())
 	}
+	if c.Item != nil {
+		o.Set("item", c.Item.json())
+	}
 	return o
 }
 
@@ -209,6 +218,10 @@ func (s *Service) load() {
 		if b.Issues != nil {
 			b.IssuesError = str(o, "issuesError")
 		}
+		b.ProjectSync = ProjectLinkFrom(o.Val("projectSync"))
+		if b.ProjectSync != nil {
+			b.ProjectSyncError = str(o, "projectSyncError")
+		}
 		ids[b.ID] = true
 		s.boards = append(s.boards, b)
 	}
@@ -225,6 +238,7 @@ func (s *Service) load() {
 			StartedAt: str(o, "startedAt"), FinishedAt: str(o, "finishedAt"),
 		}
 		c.Issue = IssueRefFrom(o.Val("issue"))
+		c.Item = ItemRefFrom(o.Val("item"))
 		if ch, ok := jsonx.AsObject(o.Val("chat")); ok {
 			c.Chat = &Chat{PaneID: str(ch, "paneId"), WorkspaceID: str(ch, "workspaceId"), Workspace: str(ch, "workspace"), Agent: str(ch, "agent")}
 		}
