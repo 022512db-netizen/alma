@@ -164,7 +164,7 @@ func (s *Server) lazyWire() {
 			s.activityFollowWrite(previous, current) // G23
 		}
 		s.herdrSkillsWritten(previous, current) // herdr P1
-		if r := nodeServiceReason(current, s.nativeRecorderInNode(), s.feishuBotGo(), s.discordBotGo(), s.relayGo(), s.telegramBotGo(), s.weixinBotGo(), s.teamHostGo(context.Background(), current)); r != "" {
+		if r := nodeServiceReason(current, s.nativeRecorderInNode(), s.feishuBotGo(), s.discordBotGo(), s.relayGo(), s.telegramBotGo(), s.weixinBotGo(), s.teamHostGo(context.Background(), current), s.raftGo()); r != "" {
 			s.need("settings " + r)
 			return
 		}
@@ -278,7 +278,7 @@ func (s *Server) lazyBootNeed(ctx context.Context, db *sql.DB) string {
 	if s.selfUpdating() {
 		return "self-update"
 	}
-	if r := nodeServiceReason(st, s.nativeRecorderInNode(), s.feishuBotGo(), s.discordBotGo(), s.relayGo(), s.telegramBotGo(), s.weixinBotGo(), s.teamHostGo(ctx, st)); r != "" {
+	if r := nodeServiceReason(st, s.nativeRecorderInNode(), s.feishuBotGo(), s.discordBotGo(), s.relayGo(), s.telegramBotGo(), s.weixinBotGo(), s.teamHostGo(ctx, st), s.raftGo()); r != "" {
 		return r
 	}
 	// initializeActivityRecorder upgrades a stored config in place (G24:
@@ -359,8 +359,8 @@ func activeSwarm(dir string, now time.Time) bool {
 // feishuGo (G21a): the Feishu / Lark bots run in Go, so an enabled one
 // needs no Node. relayGo (G37c): the relay settings, LAN direct and the
 // phone pushes are Go's, so a paired relay needs no Node either. weixinGo
-// (G45): the WeChat bot is Go's.
-func nodeServiceReason(st *jsonx.Object, native, feishuGo, discordGo, relayGo, telegramGo, weixinGo, teamGo bool) string {
+// (G45): the WeChat bot is Go's. raftGo (G284): the raft.build agent is.
+func nodeServiceReason(st *jsonx.Object, native, feishuGo, discordGo, relayGo, telegramGo, weixinGo, teamGo, raftGo bool) string {
 	sec := func(k string) *jsonx.Object { o, _ := jsonx.AsObject(field(st, k)); return o }
 	on := func(o *jsonx.Object, k string) bool { return jsonx.Truthy(field(o, k)) }
 	for _, k := range []string{"telegram", "discord"} {
@@ -382,8 +382,9 @@ func nodeServiceReason(st *jsonx.Object, native, feishuGo, discordGo, relayGo, t
 			return k
 		}
 	}
-	// initializeRaftBot: the raft.build agent is Node's (G189).
-	if o := sec("raft"); on(o, "enabled") && on(o, "credential") {
+	// initializeRaftBot: the raft.build agent is Node's (G189), unless Go
+	// owns it (G284, raftbridge).
+	if o := sec("raft"); !raftGo && on(o, "enabled") && on(o, "credential") {
 		return "raft"
 	}
 	if o := sec("mobileRelay"); !relayGo && field(o, "enabled") == true {

@@ -44,36 +44,44 @@ func TestNodeServiceReason(t *testing.T) {
 		{`{"activityRecorder":{"enabled":false}}`, true, ""},
 		{`{"activityRecorder":{"enabled":true}}`, true, "activityRecorder"},
 	} {
-		if got := nodeServiceReason(parse(c.st), c.native, false, false, false, false, false, false); got != c.want {
+		if got := nodeServiceReason(parse(c.st), c.native, false, false, false, false, false, false, false); got != c.want {
 			t.Errorf("nodeServiceReason(%s, native=%v) = %q, want %q", c.st, c.native, got, c.want)
 		}
 	}
 	// G21a: with the Feishu / Lark bots in Go, only WeChat still needs Node.
-	if got := nodeServiceReason(parse(`{"feishu":{"enabled":true},"lark":{"enabled":true}}`), false, true, false, false, false, false, false); got != "" {
+	if got := nodeServiceReason(parse(`{"feishu":{"enabled":true},"lark":{"enabled":true}}`), false, true, false, false, false, false, false, false); got != "" {
 		t.Errorf("feishu in Go: %q", got)
 	}
-	if got := nodeServiceReason(parse(`{"lark":{"enabled":true},"weixin":{"enabled":true}}`), false, true, false, false, false, false, false); got != "weixin" {
+	if got := nodeServiceReason(parse(`{"lark":{"enabled":true},"weixin":{"enabled":true}}`), false, true, false, false, false, false, false, false); got != "weixin" {
 		t.Errorf("weixin with feishu in Go: %q", got)
 	}
-	if got := nodeServiceReason(parse(`{"discord":{"enabled":true,"botToken":"t"},"telegram":{"enabled":false}}`), false, false, true, false, false, false, false); got != "" {
+	if got := nodeServiceReason(parse(`{"discord":{"enabled":true,"botToken":"t"},"telegram":{"enabled":false}}`), false, false, true, false, false, false, false, false); got != "" {
 		t.Errorf("discord with the bot in Go = %q, want none", got)
 	}
 	// G37c: with the relay and its pushes in Go, a paired relay needs no Node.
-	if got := nodeServiceReason(parse(`{"mobileRelay":{"enabled":true,"serverUrl":"https://r","connectCode":"c"}}`), false, false, false, true, false, false, false); got != "" {
+	if got := nodeServiceReason(parse(`{"mobileRelay":{"enabled":true,"serverUrl":"https://r","connectCode":"c"}}`), false, false, false, true, false, false, false, false); got != "" {
 		t.Errorf("relay in Go = %q, want none", got)
 	}
-	if got := nodeServiceReason(parse(`{"telegram":{"enabled":true,"botToken":"t"}}`), false, false, false, false, true, false, false); got != "" {
+	if got := nodeServiceReason(parse(`{"telegram":{"enabled":true,"botToken":"t"}}`), false, false, false, false, true, false, false, false); got != "" {
 		t.Errorf("a Go-owned Telegram bot needs no Node: %q", got)
 	}
-	if got := nodeServiceReason(parse(`{"weixin":{"enabled":true}}`), false, false, false, false, false, true, false); got != "" {
+	if got := nodeServiceReason(parse(`{"weixin":{"enabled":true}}`), false, false, false, false, false, true, false, false); got != "" {
 		t.Errorf("weixin owned by Go: %q", got)
 	}
-	if got := nodeServiceReason(nil, false, false, false, false, false, false, false); got != "" {
+	if got := nodeServiceReason(nil, false, false, false, false, false, false, false, false); got != "" {
 		t.Errorf("nil settings: %q", got)
 	}
 	// G283: a team Go hosts while Node is idle needs no Node.
-	if got := nodeServiceReason(parse(`{"team":{"host":{"enabled":true}}}`), false, false, false, false, false, false, true); got != "" {
+	if got := nodeServiceReason(parse(`{"team":{"host":{"enabled":true}}}`), false, false, false, false, false, false, true, false); got != "" {
 		t.Errorf("team host in Go: %q", got)
+	}
+	// G284: an enabled raft.build agent wakes Node only while Node owns it.
+	raft := parse(`{"raft":{"enabled":true,"credential":"sk_agent_t"}}`)
+	if got := nodeServiceReason(raft, false, false, false, false, false, false, false, false); got != "raft" {
+		t.Fatalf("raft in Node: %q", got)
+	}
+	if got := nodeServiceReason(raft, false, false, false, false, false, false, false, true); got != "" {
+		t.Fatalf("raft in Go: %q", got)
 	}
 }
 

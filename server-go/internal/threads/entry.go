@@ -130,9 +130,11 @@ func editEntryInGo() bool { return os.Getenv("ALMA_NODE_GEN_EDIT_ENTRY") != "1" 
 // G224: Feishu and Lark too (the Go bridge's feishubridge turns). Node's
 // turn has no channel section for them (CHANNEL_SOURCES leaves them out)
 // and their effort is the channel's (CHANNEL_SECTION_BY_SOURCE), so their
-// prepare differs from Telegram's only in that missing section. Raft is
-// not here: its bridge is Node's, so Node is up for its sends.
-var channelIdleSources = map[string]bool{"telegram": true, "telegram-group": true, "discord": true, "weixin": true, "feishu": true, "lark": true}
+// prepare differs from Telegram's only in that missing section.
+//
+// G284: Raft too (raftbridge's turns), like Feishu: no channel section,
+// the effort the channel's. Kill switch ALMA_NODE_IDLE_RAFT=1.
+var channelIdleSources = map[string]bool{"telegram": true, "telegram-group": true, "discord": true, "weixin": true, "feishu": true, "lark": true, "raft": true}
 
 // feishuIdleEnabled: G224's kill switch, ALMA_NODE_IDLE_FEISHU=1.
 func feishuIdleEnabled() bool { return os.Getenv("ALMA_NODE_IDLE_FEISHU") != "1" }
@@ -148,6 +150,9 @@ func idleChannel(raw json.RawMessage) string {
 		return ""
 	}
 	if (v == "feishu" || v == "lark") && !feishuIdleEnabled() {
+		return ""
+	}
+	if v == "raft" && os.Getenv("ALMA_NODE_IDLE_RAFT") == "1" {
 		return ""
 	}
 	return v

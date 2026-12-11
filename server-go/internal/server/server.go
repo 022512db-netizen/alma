@@ -121,6 +121,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/proxy"
 	"github.com/yetone/alma/server-go/internal/ptchost"
 	"github.com/yetone/alma/server-go/internal/ptcstats"
+	"github.com/yetone/alma/server-go/internal/raftbridge"
 	"github.com/yetone/alma/server-go/internal/rearview"
 	"github.com/yetone/alma/server-go/internal/refs"
 	"github.com/yetone/alma/server-go/internal/remotehosts"
@@ -236,6 +237,7 @@ type Server struct {
 	DiscordBrain *discordbridge.Service // the Discord bot's DiscordBridge, unless ALMA_NODE_DISCORD=1
 	FeishuBrain  *feishubridge.Service  // the Feishu / Lark bot's FeishuBridge, unless ALMA_NODE_FEISHU=1
 	WeixinBrain  *weixinbridge.Service  // the WeChat bot's WeixinBridge, unless ALMA_NODE_WEIXIN=1
+	Raft         *raftbridge.Service    // the raft.build agent's RaftBridge (G284), unless ALMA_NODE_RAFT_BOT=1
 	Crystal    *crystal.Service         // 结晶 routes and turn-end extractor (B21)
 	Briefs     *threadbriefs.Service    // the brief pipeline (B85)
 	Activity   *activity.Service        // the activity-recorder routes (B34, B87a)
@@ -385,6 +387,7 @@ func New(cfg Config) *Server {
 	cfg.Child.Env = discordChildEnv(cfg.Child.Env, s.Registry, cfg.PublicPort)
 	cfg.Child.Env = feishuChildEnv(cfg.Child.Env, s.Registry, cfg.PublicPort)
 	cfg.Child.Env = weixinChildEnv(cfg.Child.Env, s.Registry, cfg.PublicPort)
+	cfg.Child.Env = raftChildEnv(cfg.Child.Env, s.Registry)
 	cfg.Child.Env = crystalChildEnv(cfg.Child.Env, s.Registry, cfg.PublicPort)
 	cfg.Child.Env = refsChildEnv(cfg.Child.Env, s.Registry, cfg.PublicPort)
 	cfg.Child.Env = rearviewChildEnv(cfg.Child.Env, s.Registry, cfg.PublicPort)
@@ -1742,6 +1745,26 @@ func New(cfg Config) *Server {
 			}
 		}
 	}
+	// G284: the raft.build agent (RaftBridge) is Go's; Node makes none.
+	if raftOwned(r) {
+		home, _ := os.UserHomeDir()
+		s.Raft = raftbridge.New(raftbridge.Config{
+			DB:       s.DB,
+			Settings: s.Settings.Stored,
+			DataDir:  s.cfg.DataDir,
+			WSURL:    func() string { return "ws://127.0.0.1:" + strconv.Itoa(cfg.PublicPort) + "/ws/threads" },
+			Home:     home,
+			Logf:     log.Printf,
+			Owned:    true,
+		})
+		prev := s.Settings.AfterWrite
+		s.Settings.AfterWrite = func(previous, current *jsonx.Object) {
+			if prev != nil {
+				prev(previous, current)
+			}
+			s.Raft.SettingsWritten(previous, current)
+		}
+	}
 	wx := &weixin.Service{DataDir: s.cfg.DataDir, Node: s.Bridge.Weixin, NodeUp: nodeUp}
 	if s.WeixinBrain != nil && s.WeixinBrain.BotInGo() {
 		wx.Bot = s.WeixinBrain
@@ -2395,6 +2418,13 @@ func (s *Server) Run(ctx context.Context) error {
 			}
 		}()
 	}
+	if s.raftGo() {
+		go func() { // G284: the boot's initializeRaftBot
+			if s.goReady(ctx) == nil {
+				s.Raft.Boot()
+			}
+		}()
+	}
 	if s.DiscordBrain != nil && s.DiscordBrain.BotInGo() {
 		go func() { // G21b: the boot's initializeDiscordBot
 			if s.goReady(ctx) == nil {
@@ -2550,6 +2580,9 @@ func (s *Server) stopServices(budget time.Duration) {
 	}
 	if s.WeixinBrain != nil {
 		stop("weixin", s.WeixinBrain.Close)
+	}
+	if s.Raft != nil {
+		stop("raft", s.Raft.Close)
 	}
 	if s.Chrome != nil {
 		stop("chrome", s.Chrome.Close)

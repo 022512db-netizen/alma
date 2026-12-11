@@ -4,7 +4,8 @@ package server
 // agent (channels/raft-bridge.ts) is Node's, and an enabled one with a
 // credential wakes Node (nodeServiceReason "raft"), so idle there is no
 // bridge: Node's answer is the stopped status. Kill switch
-// ALMA_NODE_GEN_LAZY_RAFT=1.
+// ALMA_NODE_GEN_LAZY_RAFT=1. G284: while Go owns the agent
+// (internal/raftbridge) the status is always Go's.
 
 import (
 	"net/http"
@@ -19,6 +20,10 @@ func (s *Server) registerRaftIdle(r *router.Registry) {
 }
 
 func (s *Server) raftStatusIdle(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
+	if s.raftGo() { // G284: the agent is Go's
+		httpx.JSON(w, r, http.StatusOK, s.Raft.Status())
+		return nil
+	}
 	if !s.idleFor("RAFT") {
 		return httpx.ErrDefer
 	}

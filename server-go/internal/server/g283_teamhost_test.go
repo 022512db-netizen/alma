@@ -71,7 +71,7 @@ func TestG283TeamHostIdle(t *testing.T) {
 	if s.teamHostGo(ctx, st()) {
 		t.Fatal("no channel yet: Node creates general")
 	}
-	if got := nodeServiceReason(st(), false, false, false, false, false, false, s.teamHostGo(ctx, st())); got != "team host" {
+	if got := nodeServiceReason(st(), false, false, false, false, false, false, s.teamHostGo(ctx, st()), false); got != "team host" {
 		t.Fatalf("reason %q", got)
 	}
 	if _, err := db.Exec(`INSERT INTO team_channels (thread_id, name, kind, created_at) VALUES ('c1', 'general', 'channel', '2026-12-01T00:00:00.000Z')`); err != nil {

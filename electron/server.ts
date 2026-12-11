@@ -42674,6 +42674,8 @@ ${result.logs}
 
     // ── Raft (raft.build) External Agent ─────────────────────────────
     private initializeRaftBot(): void {
+        // G284: the Go server owns the agent (server-go/internal/raftbridge).
+        if (process.env.ALMA_GO_RAFT_OWNED === '1') return;
         try {
             const settingsRow = databaseService.getSettings();
             if (!settingsRow) return;
