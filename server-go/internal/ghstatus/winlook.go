@@ -20,10 +20,17 @@ func LookGhIn(dir string) (path string, found, ok bool) {
 		if os.Getenv("ALMA_NODE_WIN_GH") == "1" {
 			return "", false, false
 		}
-		_, noCwd := os.LookupEnv("NoDefaultCurrentDirectoryInExePath")
-		return winLookGh(dir, os.Getenv("PATH"), !noCwd, notDir)
+		return LookWinIn("gh", dir)
 	}
 	return lookGh()
+}
+
+// LookWinIn is libuv's Windows search for spawn(name) without a shell
+// and with cwd dir (G309: git for the workspace PR routes too). name has
+// no extension. ok=false: a lookup Go does not reproduce.
+func LookWinIn(name, dir string) (path string, found, ok bool) {
+	_, noCwd := os.LookupEnv("NoDefaultCurrentDirectoryInExePath")
+	return winLook(name, dir, os.Getenv("PATH"), !noCwd, notDir)
 }
 
 // winAbsDir is a directory libuv uses without the cwd: X:\ or X:/ ahead,
@@ -40,6 +47,10 @@ func winAbsDir(d string) bool {
 }
 
 func winLookGh(cwd, pathEnv string, withCwd bool, exists func(string) bool) (string, bool, bool) {
+	return winLook("gh", cwd, pathEnv, withCwd, exists)
+}
+
+func winLook(name, cwd, pathEnv string, withCwd bool, exists func(string) bool) (string, bool, bool) {
 	if strings.ContainsAny(pathEnv, `"'`) || strings.ContainsRune(pathEnv+cwd, 0) {
 		return "", false, false
 	}
@@ -64,7 +75,7 @@ func winLookGh(cwd, pathEnv string, withCwd bool, exists func(string) bool) (str
 			d += `\`
 		}
 		for _, ext := range []string{".com", ".exe"} {
-			if p := d + "gh" + ext; exists(p) {
+			if p := d + name + ext; exists(p) {
 				return p, true, true
 			}
 		}

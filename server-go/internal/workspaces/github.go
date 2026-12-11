@@ -28,8 +28,7 @@ import (
 // spawn gh and git with the same arguments and environment as Node.
 //
 // Go defers whatever it cannot answer the way Node would, as long as no
-// side effect has happened yet: Windows (libuv's executable search),
-// remote workspaces, a workspace folder that is missing or relative, a gh
+// side effect has happened yet: remote workspaces, a workspace folder that is missing or relative, a gh
 // lookup ghstatus would not reproduce, a spawn that fails to start, a body
 // express or the spawn would read differently, and gh output that is not
 // valid UTF-8, holds a \uD8xx–\uDFxx escape, or is JSON whose parse error
@@ -37,6 +36,11 @@ import (
 // has run, Go cannot hand over: a failure Node would describe with such a
 // message answers 500 with the route's own fallback ("Failed to create PR")
 // instead (a documented deviation; real gh never prints such output).
+//
+// G309: on Windows gh and git are found as libuv finds them
+// (ghstatus.LookWinIn: the workspace folder, then PATH, .com before
+// .exe), and their consoles stay hidden where Node's would flash up.
+// ALMA_NODE_WIN_GH=1 leaves the routes to Node there.
 
 // prFields is the --json field list githubService asks gh for.
 const prFields = "number,url,title,body,state,isDraft,mergeable,headRefName,baseRefName,additions,deletions,changedFiles,reviewDecision,statusCheckRollup"
@@ -93,6 +97,7 @@ func spawnIn(dir string, env []string, max int, name string, args ...string) (pr
 	cmd := exec.CommandContext(context.Background(), name, args...)
 	cmd.Dir = dir
 	cmd.Env = env
+	hideWindow(cmd)
 	out := &capWriter{max: max}
 	out.kill = func() { _ = cmd.Process.Kill() }
 	var errb bytes.Buffer
@@ -329,9 +334,6 @@ func prNumber(ws *workspace) (s string, truthy, ok bool) {
 // ghWorkspace loads the :id workspace for a PR route. ws is nil after a
 // 404; errDefer for what Node answers differently.
 func (s *Service) ghWorkspace(w http.ResponseWriter, r *http.Request) (*sql.DB, *workspace, *gh, error) {
-	if runtime.GOOS == "windows" {
-		return nil, nil, nil, errDefer
-	}
 	db := s.db()
 	if db == nil {
 		return nil, nil, nil, errDefer
@@ -357,11 +359,22 @@ func ghFor(ws *workspace) (*gh, error) {
 	if fi, err := os.Stat(p); err != nil || !fi.IsDir() {
 		return nil, errDefer // spawn's cwd would fail: ENOENT
 	}
-	path, found, ok := ghstatus.LookGh()
+	path, found, ok := ghstatus.LookGhIn(p)
 	if !ok || (found && !filepath.IsAbs(path)) {
 		return nil, errDefer
 	}
 	return &gh{path: path, found: found, dir: p}, nil
+}
+
+// gitIn is spawn('git') with cwd dir: libuv's search on Windows (G309).
+// ok=false defers.
+func gitIn(dir string) (string, bool) {
+	if runtime.GOOS == "windows" {
+		p, found, ok := ghstatus.LookWinIn("git", dir)
+		return p, ok && found
+	}
+	p, err := exec.LookPath("git")
+	return p, err == nil && filepath.IsAbs(p)
 }
 
 // PRByNumberEnabled is false under ALMA_NODE_WS_PR_NUMBER=1, which keeps
@@ -375,9 +388,6 @@ var allDigits = regexp.MustCompile(`^[0-9]+$`)
 // is not all digits, gh pr view's PRInfo, else 404 with runGh's message.
 // gh pr view gets Number(number).toString(): "007" asks for 7.
 func (s *Service) getPRByNumber(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
-	if runtime.GOOS == "windows" {
-		return errDefer
-	}
 	db := s.db()
 	if db == nil {
 		return errDefer
@@ -584,8 +594,8 @@ func (s *Service) createPR(w http.ResponseWriter, r *http.Request, raw []byte, o
 	if !isStr || strings.ContainsRune(branch, 0) {
 		return errDefer
 	}
-	git, err := exec.LookPath("git")
-	if err != nil || !filepath.IsAbs(git) {
+	git, ok := gitIn(g.dir)
+	if !ok {
 		return errDefer
 	}
 

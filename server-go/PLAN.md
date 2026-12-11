@@ -26857,3 +26857,15 @@ order on Windows) and fatigueService's HOME || USERPROFILE for
 fatigue.json; on Unix both are HOME. A home that is not a drive or UNC
 path, one long enough for Go's \\?\ paths, and a chat's context file of
 248 bytes or more defer. Kill switch: ALMA_NODE_WIN_MOOD=1.
+
+## G309 — the workspace PR routes on Windows
+
+The workspace PR routes (GET pr, pr/refresh, pr/:number, ci-logs; POST
+pr, pr/merge, pr/close) and a Go turn's Bash PR detection deferred on
+every Windows call. They are Go's there now: gh and git are found as
+libuv finds them for spawn without a shell (ghstatus.LookWinIn: the
+spawn's cwd unless NoDefaultCurrentDirectoryInExePath is set, then each
+PATH entry, name.com before name.exe, PATHEXT never read), and their
+consoles stay hidden. PATH with quotes or relative entries defers, as in
+G307. PR checkout (G190) stays Node's on Windows. Kill switch:
+ALMA_NODE_WIN_GH=1 (shared with G307).

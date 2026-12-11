@@ -4,8 +4,8 @@ package workspaces
 // detectAndPersistPRFromOutput, the "pr" bash op of a Go turn) done in Go,
 // so a Node-less turn's `gh pr create` does not wake Node. Node's function
 // only logs when something is missing or fails; Go does the same. What Go
-// would not read as Node does (Windows' executable search, a stored
-// prNumber drizzle would not hand back as a number, a PR number past 2^53,
+// would not read as Node does (a gh lookup ghstatus.LookGhIn does not
+// reproduce, a stored prNumber drizzle would not hand back as a number, a PR number past 2^53,
 // gh JSON only V8 parses that way) is left to Node: DetectPR answers false
 // before anything is written. Kill switch ALMA_NODE_BASH_PR=1.
 
@@ -16,7 +16,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strconv"
 	"strings"
 
@@ -33,7 +32,7 @@ func DetectPREnabled() bool { return os.Getenv("ALMA_NODE_BASH_PR") != "1" }
 // DetectPR is detectAndPersistPRFromOutput for a Go turn's Bash call;
 // handled=false leaves it to Node.
 func DetectPR(ctx context.Context, db *sql.DB, stdout, stderr, cwd, threadID string) (handled bool) {
-	if runtime.GOOS == "windows" || db == nil {
+	if db == nil {
 		return false
 	}
 	m := prOutputURL.FindStringSubmatch(stdout + "\n" + stderr)
@@ -86,7 +85,7 @@ func DetectPR(ctx context.Context, db *sql.DB, stdout, stderr, cwd, threadID str
 	if !filepath.IsAbs(cwd) || strings.ContainsRune(cwd, 0) {
 		return false
 	}
-	path, found, ok := ghstatus.LookGh()
+	path, found, ok := ghstatus.LookGhIn(cwd)
 	if !ok || (found && !filepath.IsAbs(path)) {
 		return false
 	}
