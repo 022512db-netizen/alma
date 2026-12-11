@@ -13,8 +13,9 @@
 // Anything whose JavaScript behavior is not reproduced defers before a
 // byte is written: a lone surrogate, a non-ISO date, a substring cut that
 // splits a surrogate pair, a value a mapping would throw on, probe output
-// that is not UTF-8 or overflows execFile's maxBuffer, and Windows (where
-// Node locates the agents with `where`).
+// that is not UTF-8 or overflows execFile's maxBuffer. On Windows (G305)
+// Node locates the agents with `where` and execFile starts what libuv's
+// search finds (winSpawnTarget); kill switch ALMA_NODE_WIN_AGENTS=1.
 package agents
 
 import (
@@ -106,7 +107,11 @@ func (s *Service) discover(ctx context.Context, def agentDef) (*jsonx.Object, bo
 	o.Set("bin", def.bin)
 	o.Set("type", def.typ)
 	o.Set("icon", def.icon)
-	out, ok, sure := s.probe(ctx, "which", []string{def.bin}, 3*time.Second)
+	locator := "which"
+	if runtime.GOOS == "windows" {
+		locator = "where" // G305
+	}
+	out, ok, sure := s.probe(ctx, locator, []string{def.bin}, 3*time.Second)
 	if !sure {
 		return nil, false
 	}
@@ -117,12 +122,18 @@ func (s *Service) discover(ctx context.Context, def agentDef) (*jsonx.Object, bo
 				return nil, false // execFile would look a bare name up on PATH
 			}
 			version := ""
-			vout, vok, vsure := s.probe(ctx, bin, []string{"--version"}, 5*time.Second)
-			if !vsure {
-				return nil, false
+			target, run := bin, true
+			if runtime.GOOS == "windows" {
+				target, run = winSpawnTarget(bin)
 			}
-			if vok {
-				version = jsonx.TrimJS(string(vout))
+			if run {
+				vout, vok, vsure := s.probe(ctx, target, []string{"--version"}, 5*time.Second)
+				if !vsure {
+					return nil, false
+				}
+				if vok {
+					version = jsonx.TrimJS(string(vout))
+				}
 			}
 			o.Set("installed", true)
 			o.Set("path", bin)
@@ -149,7 +160,7 @@ func isRunning(st any) bool {
 }
 
 func (s *Service) list(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
-	if runtime.GOOS == "windows" || s.Tasks == nil {
+	if (runtime.GOOS == "windows" && os.Getenv("ALMA_NODE_WIN_AGENTS") == "1") || s.Tasks == nil {
 		return httpx.ErrDefer
 	}
 	ctx := r.Context()

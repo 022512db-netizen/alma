@@ -148,15 +148,29 @@ func newService(t *testing.T, f fakeTasks) *Service {
 }
 
 func TestListShapes(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("Node locates agents with where")
-	}
 	s := newService(t, fakeTasks{list: `[
 		{"id":"a","status":"running","createdAt":"2027-01-15T07:59:00.000Z","subagentType":"x"},
 		{"id":"b","status":"completed","updatedAt":"2026-01-01T00:00:00.000Z","result":{"success":true,"completedAt":"c"}},
 		{"id":"c","status":"failed","updatedAt":"2026-02-01T00:00:00.000Z","result":"oops"},
 		{"id":"d","status":"completed","updatedAt":"2026-01-01T00:00:00.000Z"}
 	]`})
+	codex := "/opt/codex"
+	if runtime.GOOS == "windows" { // G305: where, then what libuv would start
+		dir := t.TempDir()
+		codex = filepath.Join(dir, "codex")
+		if err := os.WriteFile(codex+".exe", nil, 0o644); err != nil { // never run
+			t.Fatal(err)
+		}
+		s.Probe = func(_ context.Context, name string, args []string, _ time.Duration) ([]byte, bool, bool) {
+			if name == "where" && args[0] == "codex" {
+				return []byte(codex + "\r\n" + codex + ".cmd\r\n"), true, true
+			}
+			if name == codex+".exe" {
+				return []byte("codex 1.0\r\n"), true, true
+			}
+			return nil, false, true
+		}
+	}
 	w := serve(t, s, "GET", "/api/agents")
 	if w.Code != 200 {
 		t.Fatalf("code %d", w.Code)
@@ -170,7 +184,7 @@ func TestListShapes(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
 		t.Fatal(err)
 	}
-	if got.Discovered[2]["path"] != "/opt/codex" || got.Discovered[2]["version"] != "codex 1.0" || got.Discovered[0]["installed"] != false {
+	if got.Discovered[2]["path"] != codex || got.Discovered[2]["version"] != "codex 1.0" || got.Discovered[0]["installed"] != false {
 		t.Fatalf("discovered %v", got.Discovered)
 	}
 	if got.Running[0]["runMinutes"] != float64(1) || got.Running[0]["type"] != "x" {
@@ -242,5 +256,36 @@ func TestDetailAndResume(t *testing.T) {
 	}
 	if w := serve(t, s, "POST", "/api/agents/tasks/ctx/resume"); w.Code != -1 {
 		t.Fatalf("resume with context: code %d", w.Code)
+	}
+}
+
+// G305: the file execFile starts on Windows, per libuv's search_path and
+// Node's batch-file refusal (empty stand-ins, never run).
+func TestG305WinSpawnTarget(t *testing.T) {
+	dir := t.TempDir()
+	for _, f := range []string{"a.exe", "b", "b.com", "b.exe", "c.cmd", "d.v1", "e."} {
+		if err := os.WriteFile(filepath.Join(dir, f), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Mkdir(filepath.Join(dir, "f.exe"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	j := func(n string) string { return filepath.Join(dir, n) }
+	for in, want := range map[string]string{
+		"a":     j("a.exe"),
+		"a.exe": j("a.exe"),
+		"b":     j("b.com"), // the bare file is never tried
+		"d.v1":  j("d.v1"),
+		"c.cmd": "",
+		"C.CMD": "",
+		"e.":    "", // a trailing dot is no extension
+		"f":     "", // a directory
+		"g":     "",
+	} {
+		got, ok := winSpawnTarget(j(in))
+		if ok != (want != "") || got != want {
+			t.Errorf("%s: %q %v, want %q", in, got, ok, want)
+		}
 	}
 }

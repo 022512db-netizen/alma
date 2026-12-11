@@ -26810,3 +26810,13 @@ asked), `~/x` is path.win32.join(USERPROFILE, x) and a relative candidate
 path.win32.resolve(workspace, x). A drive-relative candidate on another
 drive (D:x) would read that drive's cwd in Node; Go skips it with a log.
 Kill switch: ALMA_NODE_WIN_END_RESOURCES=1.
+
+## G305 — the agents list on Windows
+
+GET /api/agents deferred on every Windows call because Node finds the CLI
+agents with `where` there. Go runs `where` too, takes its first line, and
+probes `--version` on the file execFile would start: libuv's search_path
+tries the path itself only when its name has an extension, then .com and
+.exe, and Node refuses a .bat or .cmd (no version, as in Node). The probe
+is started hidden and its timeout kills the child (TerminateProcess, what
+libuv's SIGTERM is there). Kill switch: ALMA_NODE_WIN_AGENTS=1.
