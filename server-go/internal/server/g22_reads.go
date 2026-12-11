@@ -157,6 +157,9 @@ func (s *Server) teamWrite(ctx context.Context, body *jsonx.Object) (*jsonx.Obje
 	if o, ok := s.teamWriteIdle(ctx, body); ok {
 		return o, nil
 	}
+	if o, ok := s.teamOrgWrite(ctx, body); ok {
+		return o, nil
+	}
 	return s.Bridge.TeamWrite(ctx, body)
 }
 

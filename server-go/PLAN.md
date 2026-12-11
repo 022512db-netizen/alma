@@ -26568,3 +26568,18 @@ settings_updated broadcast). Settings whose team or host is not an object
 still start Node. Kill switch ALMA_NODE_GEN_LAZY_TEAMHOSTPREP=1. The
 herdr gate that kept Windows on Node's watcher is gone too: Go watches
 herdr on every OS unless ALMA_NODE_GEN_LAZY_HERDRBOOT=1.
+
+## G287 — the organizer's Team-page writes run in Go while Go hosts
+
+Creating a channel, sharing or unsharing a thread, archiving a channel and
+making an invite no longer start Node when Go hosts the team with Node
+idle (the teamHostStatusIdle gate: hosting on, not a member, the idle
+listener up). teamhost/orgwrites.go is TeamCore.createChannel,
+shareThread, unshareThread, setChannelArchived and service.ts
+createInvite, each in one transaction with its audit row; the errors are
+TeamCore's (404 No such thread, 400 Cron threads cannot be shared, 400 Not
+a shared thread, 404 Not a team channel). Go then fans
+team_channels_changed out to the connected members and sends the
+thread_updated a share or unshare makes to the organizer's windows (Go's
+hub while Node is idle). Anything else, or a row Go does not read as Node
+does, still goes to Node. Kill switch ALMA_NODE_TEAM_HOST_ORGWRITES=1.

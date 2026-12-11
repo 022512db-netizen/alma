@@ -29,35 +29,58 @@ func EnsureGeneral(ctx context.Context, db *sql.DB) (created string, err error) 
 		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM team_channels`).Scan(&n); err != nil || n > 0 {
 			return err
 		}
-		id, err := chanops.CreateThreadTx(ctx, tx, "general", nil, nil, nil)
-		if err != nil {
-			return err
-		}
-		meta := jsonx.NewObject()
-		meta.Set("teamChannel", true)
-		upd := jsonx.NewObject()
-		upd.Set("metadata", meta)
-		if _, err := threadshttp.UpdateThread(tx, id, upd, true); err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO team_channels (thread_id, name, kind, created_at) VALUES (?, ?, ?, ?)`,
-			id, "general", "channel", nowISO()); err != nil {
-			return err
-		}
-		detail := jsonx.NewObject()
-		detail.Set("threadId", id)
-		detail.Set("name", "general")
-		if _, err := tx.ExecContext(ctx, `INSERT INTO team_audit (ts, actor, action, detail) VALUES (?, ?, ?, ?)`,
-			nowISO(), "organizer", "channel.create", jsonx.MarshalString(detail)); err != nil {
-			return err
-		}
+		id, err := createChannelTx(ctx, tx, "general", nil)
 		created = id
-		return nil
+		return err
 	})
 	if err != nil {
 		created = ""
 	}
 	return created, err
+}
+
+// createChannelTx is TeamCore.createChannel's writes for a title already
+// cut: createThread, the teamChannel flag (skipUpdatedAt) and
+// registerChannel (the row and its channel.create audit row).
+func createChannelTx(ctx context.Context, tx *sql.Tx, title string, workspaceID any) (string, error) {
+	id, err := chanops.CreateThreadTx(ctx, tx, title, nil, workspaceID, nil)
+	if err != nil {
+		return "", err
+	}
+	meta := jsonx.NewObject()
+	meta.Set("teamChannel", true)
+	upd := jsonx.NewObject()
+	upd.Set("metadata", meta)
+	if _, err := threadshttp.UpdateThread(tx, id, upd, true); err != nil {
+		return "", err
+	}
+	if err := registerChannelTx(ctx, tx, id, title, "channel"); err != nil {
+		return "", err
+	}
+	return id, nil
+}
+
+// registerChannelTx is service.ts registerChannel (its audit row too).
+func registerChannelTx(ctx context.Context, tx *sql.Tx, threadID, name, kind string) error {
+	if _, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO team_channels (thread_id, name, kind, created_at) VALUES (?, ?, ?, ?)`,
+		threadID, name, kind, nowISO()); err != nil {
+		return err
+	}
+	action := "channel.create"
+	if kind == "thread" {
+		action = "thread.share"
+	}
+	detail := jsonx.NewObject()
+	detail.Set("threadId", threadID)
+	detail.Set("name", name)
+	return auditTx(ctx, tx, action, detail)
+}
+
+// auditTx is audit(ORGANIZER_ID, …) inside a write's transaction.
+func auditTx(ctx context.Context, tx *sql.Tx, action string, detail *jsonx.Object) error {
+	_, err := tx.ExecContext(ctx, `INSERT INTO team_audit (ts, actor, action, detail) VALUES (?, ?, ?, ?)`,
+		nowISO(), "organizer", action, jsonx.MarshalString(detail))
+	return err
 }
 
 // NewRelayCode is generateConnectCode: 32 random bytes, base64url.
