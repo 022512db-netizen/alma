@@ -27659,3 +27659,11 @@ booted Node at launch, and Discord's gateway, REST wire and sends
 deferred to Node under it. Both now resolve it in Go
 (SystemGlobalTransport with `s.systemProxy`; discord.Config.SystemProxyGo).
 ALMA_NODE_SYSTEM_PROXY=1 restores the deferrals.
+
+### G359c — the "system" proxy test runs in Go
+
+Settings › Network › Test with type "system" deferred to Node. It now
+runs in Go (providers.Service.ResolveSystemProxy = s.systemProxy): each
+request (the test URL, then the country lookup) goes through the proxy
+resolved for its own origin, or direct with the IPv4 pin and custom CA,
+as getSystemProxyDispatcher does.

@@ -4,7 +4,9 @@ package providers
 // network.ts testProxyConnection. The proxy from the body (not the
 // stored one) carries a bare fetch of the test URL, then the country
 // lookup of the IP it answered; both share one abortable timer. The
-// "system" type (Chromium's per-host resolution) stays in Node.
+// "system" type resolves each request's proxy through
+// Service.ResolveSystemProxy (G359c: the OS settings read in Go), as Node
+// runs it through getSystemProxyDispatcher; with none set it stays in Node.
 
 import (
 	"context"
@@ -14,6 +16,7 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf16"
 
@@ -95,10 +98,10 @@ func (s *Service) TestProxy(w http.ResponseWriter, r *http.Request, body []byte,
 	if p.Type != "system" && p.Host == "" {
 		return fail("Proxy host/port required")
 	}
-	if p.Type == "system" || p.Port < 0 {
+	if (p.Type == "system" && s.ResolveSystemProxy == nil) || (p.Type != "system" && p.Port < 0) {
 		return errDefer
 	}
-	if p.Type != "socks5" && !proxyHostOK(strings.ToLower(p.Host)) {
+	if p.Type != "system" && p.Type != "socks5" && !proxyHostOK(strings.ToLower(p.Host)) {
 		return errDefer // new URL() would throw (a 500) or rewrite the host
 	}
 	testURL := defaultProxyTestURL
@@ -126,18 +129,28 @@ func (s *Service) TestProxy(w http.ResponseWriter, r *http.Request, body []byte,
 	}
 
 	key := transportKey{proxy: p}
+	preferIPv4 := false
 	if s.DB != nil && s.DB() != nil {
 		ns := loadNetSettings(r.Context(), s.DB())
 		key.ca = resolveCaCertPath(ns.CACertPath)
 		if customCAPool(key.ca) == nil {
 			key.ca = ""
 		}
+		preferIPv4 = ns.PreferIPv4
 	}
-	tr := newTransport(key)
 	// A fresh dispatcher, closed after: undici opens a new tunnel for a
 	// redirect (the 3xx body is still unread), so no connection is reused.
-	tr.DisableKeepAlives = true
-	defer tr.CloseIdleConnections()
+	var tr http.RoundTripper
+	if p.Type == "system" {
+		st := &systemProbe{resolve: s.ResolveSystemProxy, ca: key.ca, ipv4: preferIPv4}
+		defer st.close()
+		tr = st
+	} else {
+		t := newTransport(key)
+		t.DisableKeepAlives = true
+		defer t.CloseIdleConnections()
+		tr = t
+	}
 	client := &http.Client{Transport: tr, CheckRedirect: checkRedirect}
 
 	ctx, cancel := context.WithCancelCause(context.WithoutCancel(r.Context()))
@@ -255,4 +268,45 @@ func encodeURIComponent(s string) string {
 		b.WriteByte(hex[c&15])
 	}
 	return b.String()
+}
+
+// systemProbe is getSystemProxyDispatcher for one proxy test: each
+// request goes through the proxy resolved for its origin, or direct (the
+// IPv4 pin and the custom CA kept) when there is none or the lookup fails.
+type systemProbe struct {
+	resolve func(ctx context.Context, target string) (string, error)
+	ca      string
+	ipv4    bool
+	mu      sync.Mutex
+	m       map[transportKey]*http.Transport
+}
+
+func (st *systemProbe) RoundTrip(req *http.Request) (*http.Response, error) {
+	key := transportKey{ca: st.ca}
+	if !isLoopbackHost(req.URL.Hostname()) {
+		key.proxy = LLMFetchOptions{ResolveSystemProxy: st.resolve}.systemProxy(req)
+	}
+	if !key.proxy.Enabled {
+		key.ipv4 = st.ipv4
+	}
+	st.mu.Lock()
+	if st.m == nil {
+		st.m = map[transportKey]*http.Transport{}
+	}
+	t := st.m[key]
+	if t == nil {
+		t = newTransport(key)
+		t.DisableKeepAlives = true
+		st.m[key] = t
+	}
+	st.mu.Unlock()
+	return t.RoundTrip(req)
+}
+
+func (st *systemProbe) close() {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	for _, t := range st.m {
+		t.CloseIdleConnections()
+	}
 }

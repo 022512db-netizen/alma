@@ -59,6 +59,10 @@ type Service struct {
 	TestInternal ai.Internal
 	Now          func() time.Time
 
+	// ResolveSystemProxy answers the proxy test's "system" type (the
+	// proxy for a target, "" for direct); nil leaves that test to Node.
+	ResolveSystemProxy func(ctx context.Context, target string) (string, error)
+
 	enabled bool
 	mu      sync.Mutex // serializes this process's provider writes
 	fetch   *netFetcher
