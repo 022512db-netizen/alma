@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -453,6 +454,12 @@ func (a *App) bdCardMenu(m *ui.Menu, st *bdState, id string) {
 		}
 		if cd.Column == "review" && m.Item(i18n.T("board.accept", "Accept")).Chosen() {
 			a.bdDockAccept(st, id)
+		}
+		if cd.Issue != nil && cd.Issue.URL != "" && m.Item(fmt.Sprintf("#%d", cd.Issue.Number)).Chosen() {
+			go openExternal(cd.Issue.URL)
+		}
+		if a.bdCanCreateIssue(st, cd) && m.Item(i18n.T("board.createIssue", "Create issue")).Chosen() {
+			a.bdCreateIssue(st, id)
 		}
 	}
 	if m.Item(i18n.T("common.edit", "Edit")).Chosen() {

@@ -100,6 +100,7 @@ func (a *App) bdOpenSettings() {
 		return
 	}
 	st.form = bdForm{name: bd.Name, place: bdPlaceOf(bd.Workspace, bd.Cwd), agent: bd.Agent, model: bd.Model, parallel: bd.Parallel, pause: bd.Pause, follow: bd.Follow, archiveDone: bd.ArchiveDone, project: bd.ProjectDir != ""}
+	bdIssuesForm(&st.form, bd.Issues)
 	st.settings, st.newBoard = true, false
 }
 
@@ -155,10 +156,17 @@ func (a *App) bdBoardDialog(c *ui.Context, p *theme.Palette) {
 			return
 		}
 		wasProject := false
+		var wasIssues *bdIssues
 		if bd := st.board(); bd != nil && !creating {
 			wasProject = bd.ProjectDir != ""
+			wasIssues = bd.Issues
 		}
 		body := bdBoardBody(f, name, creating, wasProject)
+		if !creating {
+			if v, ok := bdIssuesBody(f, wasIssues); ok {
+				body["issues"] = v
+			}
+		}
 		f.busy, f.err = true, ""
 		method, path := http.MethodPost, bdPath()
 		if !creating {
@@ -252,6 +260,9 @@ func (a *App) bdBoardDialog(c *ui.Context, p *theme.Palette) {
 							f.project = !f.project
 						}
 					})
+				}
+				if bd := st.board(); bd != nil && !creating && bd.IssueRemote != nil {
+					bdIssuesFields(c, p, f, save)
 				}
 			})
 			if f.err != "" {
@@ -496,6 +507,8 @@ func (a *App) bdCardDialog(c *ui.Context, p *theme.Palette) {
 						ui.Text(c, i18n.T("board.needsYou", "Needs you")).FontSize(textXs).LineHeight(lhXs).FontWeight(600).TextColor(hdsOrange500).NoWrap()
 					})
 				}
+				ui.Box(c).Grow(1)
+				bdIssueLink(c, p, "bd-det-issue", cd.Issue, textSm)
 			})
 			title := g3Input(c.Key("bd-det-title"), p, &f.name, i18n.T("board.cardTitle", "Title"))
 			title.FontSize(13).FontWeight(500).OnPaste(paste)
@@ -539,6 +552,12 @@ func (a *App) bdCardDialog(c *ui.Context, p *theme.Palette) {
 			if g4Btn(c.Key("bd-det-del"), p, g4B{v: g4Ghost, icon: bdITrash, iconSize: 13, fg: p.Destructive, iconOnly: true,
 				tip: i18n.T("board.deleteCard", "Delete card")}).Clicked() {
 				st.delCard = true
+			}
+			if a.bdCanCreateIssue(st, cd) {
+				if g4Btn(c.Key("bd-det-issue-new"), p, g4B{v: g4Ghost, label: i18n.T("board.createIssue", "Create issue"),
+					spin: st.acting == "issue", disabled: st.acting != ""}).Clicked() {
+					a.bdCreateIssue(st, cd.ID)
+				}
 			}
 			ui.Box(c).Grow(1)
 			switch cd.Column {

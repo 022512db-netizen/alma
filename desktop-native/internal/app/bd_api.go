@@ -51,8 +51,12 @@ type bdBoard struct {
 	ArchiveDone bool     `json:"archiveDone"`          // a card moved to Done has its chat archived
 	ProjectDir  string   `json:"projectDir,omitempty"` // the project folder whose .alma/boards.json keeps it; "" = Alma's own file
 	Counts      bdCounts `json:"counts"`
-	CreatedAt   string   `json:"createdAt"`
-	UpdatedAt   string   `json:"updatedAt"`
+
+	Issues      *bdIssues    `json:"issues,omitempty"`      // its repo's issues come in as cards (bd_issues.go); nil = off
+	IssueRemote *bdIssueRepo `json:"issueRemote,omitempty"` // the repo of its folder whose issues it can sync; nil = none
+	IssuesError string       `json:"issuesError,omitempty"` // why the last sync failed, with the command that fixes it
+	CreatedAt   string       `json:"createdAt"`
+	UpdatedAt   string       `json:"updatedAt"`
 }
 
 type bdChat struct {
@@ -84,7 +88,8 @@ type bdCard struct {
 	StartedAt  string  `json:"startedAt"`
 	FinishedAt string  `json:"finishedAt"`
 
-	Attachments []bdAttachment `json:"attachments"` // bd_files.go
+	Attachments []bdAttachment `json:"attachments"`     // bd_files.go
+	Issue       *bdIssue       `json:"issue,omitempty"` // the issue it stands for (bd_issues.go)
 }
 
 // bdForm is the board form (new board, board settings) and the card form
@@ -96,9 +101,12 @@ type bdForm struct {
 	parallel                 int
 	pause                    string // bdBoard.Pause
 	follow                   bool
-	archiveDone              bool // bdBoard.ArchiveDone
-	project                  bool // kept in its project (bdBoard.ProjectDir != "")
-	adv                      bool // Advanced unfolded
+	archiveDone              bool   // bdBoard.ArchiveDone
+	project                  bool   // kept in its project (bdBoard.ProjectDir != "")
+	issues                   bool   // syncs its repo's issues (bdBoard.Issues != nil)
+	issueLabel               string // only issues with this label
+	closeIssues              bool   // a card reaching Done closes its issue
+	adv                      bool   // Advanced unfolded
 	busy                     bool
 	err                      string
 	placeSel                 selectState // the place Select (bd_page.go)
@@ -169,6 +177,7 @@ type bdState struct {
 	delCard    bool
 	delPres    presence
 	acting     string // the action under way in the details
+	syncing    bool   // a sync of the board's issues on its way (bd_issues.go)
 
 	// the card's files (bd_files.go): pictures fetched, the image open
 	// over the page (lbCard, lbID) and the one shown while it leaves

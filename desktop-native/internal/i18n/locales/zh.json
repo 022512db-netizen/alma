@@ -7009,6 +7009,12 @@
         "follow": "个人智能体跟进",
         "archiveDone": "验收后归档卡片的对话",
         "storeInProject": "存到项目里",
+        "syncIssues": "同步 Issue",
+        "issueLabel": "只要带此标签的",
+        "issueLabelPh": "任意标签",
+        "closeIssues": "完成后关闭 Issue",
+        "createIssue": "创建 Issue",
+        "syncNow": "立即同步 Issue",
         "deleteBoard": "删除看板",
         "deleteBoardTitle": "删除“{{name}}”？",
         "deleteBoardDesc": "它的卡片也会删除，对话会保留。",
@@ -7028,7 +7034,9 @@
             "startFailed": "无法开始这张卡片：{{error}}",
             "moveFailed": "无法移动卡片：{{error}}",
             "sendFailed": "无法发送：{{error}}",
-            "deleteFailed": "无法删除：{{error}}"
+            "deleteFailed": "无法删除：{{error}}",
+            "issueFailed": "无法创建 Issue：{{error}}",
+            "syncFailed": "无法同步 Issue：{{error}}"
         },
         "files": {
             "add": "添加文件",

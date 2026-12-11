@@ -6959,6 +6959,12 @@
         "follow": "パーソナルエージェントが追跡",
         "archiveDone": "完了したカードのチャットをアーカイブ",
         "storeInProject": "プロジェクトに保存",
+        "syncIssues": "Issue を同期",
+        "issueLabel": "ラベルで絞り込む",
+        "issueLabelPh": "すべてのラベル",
+        "closeIssues": "完了したら Issue を閉じる",
+        "createIssue": "Issue を作成",
+        "syncNow": "今すぐ Issue を同期",
         "deleteBoard": "ボードを削除",
         "deleteBoardTitle": "「{{name}}」を削除しますか？",
         "deleteBoardDesc": "カードも削除されます。チャットは残ります。",
@@ -6978,7 +6984,9 @@
             "startFailed": "カードを開始できませんでした：{{error}}",
             "moveFailed": "カードを移動できませんでした：{{error}}",
             "sendFailed": "送信できませんでした：{{error}}",
-            "deleteFailed": "削除できませんでした：{{error}}"
+            "deleteFailed": "削除できませんでした：{{error}}",
+            "issueFailed": "Issue を作成できませんでした：{{error}}",
+            "syncFailed": "Issue を同期できませんでした：{{error}}"
         },
         "files": {
             "add": "ファイルを追加",

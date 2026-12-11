@@ -7032,6 +7032,12 @@
         "follow": "Personal agent follows",
         "archiveDone": "Archive a card's chat once it's done",
         "storeInProject": "Store in project",
+        "syncIssues": "Sync issues",
+        "issueLabel": "Only with label",
+        "issueLabelPh": "Any label",
+        "closeIssues": "Close issues when done",
+        "createIssue": "Create issue",
+        "syncNow": "Sync issues now",
         "deleteBoard": "Delete board",
         "deleteBoardTitle": "Delete “{{name}}”?",
         "deleteBoardDesc": "Its cards go too. Their chats stay open.",
@@ -7051,7 +7057,9 @@
             "startFailed": "Couldn't start the card: {{error}}",
             "moveFailed": "Couldn't move the card: {{error}}",
             "sendFailed": "Couldn't send: {{error}}",
-            "deleteFailed": "Couldn't delete: {{error}}"
+            "deleteFailed": "Couldn't delete: {{error}}",
+            "issueFailed": "Couldn't create the issue: {{error}}",
+            "syncFailed": "Couldn't sync issues: {{error}}"
         },
         "files": {
             "add": "Add files",

@@ -173,6 +173,7 @@ func (a *App) bdPage(c *ui.Context, p *theme.Palette) {
 	if g3Mounted(root) && st.probed { // entered: catch up with what changed while away
 		a.bdRefreshList()
 		a.bdFetchBoard()
+		a.bdSyncIssues(st, false) // and with its issues
 	}
 	if !st.probed {
 		a.bdProbe()
@@ -187,6 +188,7 @@ func (a *App) bdPage(c *ui.Context, p *theme.Palette) {
 			a.bdNoBoards(c, p)
 		default:
 			a.bdHeader(c, p)
+			bdIssuesError(c, p, st.board())
 			a.bdColumns(c, p, root.LayoutBounds().W)
 		}
 	})
@@ -245,6 +247,15 @@ func (a *App) bdHeader(c *ui.Context, p *theme.Palette) {
 		}
 		ui.Spacer(c).Grow(1)
 		g := ghostIcon{w: 26, radius: radiusMd, icon: 14, fg: p.MutedForeground, hoverFg: p.Foreground}
+		if bd != nil && bd.Issues != nil {
+			sb := g.build(c.Key("bd-sync"), p, bdISync, i18n.T("board.syncNow", "Sync issues now"))
+			if st.syncing {
+				sb.Opacity(.5)
+			}
+			if sb.Clicked() {
+				a.bdSyncIssues(st, true)
+			}
+		}
 		if g.build(c.Key("bd-settings"), p, bdISettings, i18n.T("board.settings", "Board settings")).Clicked() && bd != nil {
 			a.bdOpenSettings()
 		}
@@ -471,10 +482,16 @@ func (a *App) bdCardTile(c *ui.Context, p *theme.Palette, cd *bdCard) {
 		if cd.Column == "review" && cd.LastReply != "" {
 			ui.Text(c, bdOneLine(cd.LastReply)).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).TextAlign(ui.Start).MaxLines(2).Ellipsis("…")
 		}
-		if label, status, ok := bdStatus(cd); ok && !cd.NeedsYou {
+		label, status, ok := bdStatus(cd)
+		ok = ok && !cd.NeedsYou
+		if ok || cd.Issue != nil {
 			ui.Row(c).Gap(5.5).AlignItems(ui.Center).Children(func() {
-				bdStatusMark(c, p, status, cd.ID)
-				ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).NoWrap()
+				if ok {
+					bdStatusMark(c, p, status, cd.ID)
+					ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).NoWrap()
+				}
+				ui.Box(c).Grow(1)
+				bdIssueLink(c, p, "bd-card-issue", cd.Issue, textXs)
 			})
 		}
 	})
