@@ -1509,12 +1509,21 @@ func composeThinkingLedger(q *Request, c *Composed) {
 	case !c.Owned["uiMessagesForCompaction"]:
 		c.not(orWhy(c.Not["uiMessagesForCompaction"], "uiMessagesForCompaction not composed"), k)
 		return
-	case len(UIThinkingSignatures(q.Messages)) > 0:
+	case len(UIThinkingSignatures(q.Messages)) > 0 && !idleThinkingInGo(q):
 		c.not("Node's in-memory ledger", k)
 		return
 	}
+	// No signatures, or no Node to hold any: a woken Node answers a Go
+	// turn with its own entries only (it pulls Go's for its own turns), and
+	// a new process has none. Go's runner checks goThinkingLedger as well.
 	c.P.ThinkingLedger = &nodebridge.ThinkingLedgerEntries{Invalid: []string{}, Recorded: map[string]string{}}
 	c.own(k)
+}
+
+// idleThinkingInGo: G334 — with no Node process the ledger Node would
+// answer is empty (ALMA_NODE_IDLE_THINKING=1 leaves it to a woken Node).
+func idleThinkingInGo(q *Request) bool {
+	return q.NodeLedgerGone && (q.Native == nil || q.Native.Getenv == nil || q.Native.Getenv("ALMA_NODE_IDLE_THINKING") != "1")
 }
 
 // UIThinkingSignatures is thinkingBinding.ts's signaturesInUIMessages.

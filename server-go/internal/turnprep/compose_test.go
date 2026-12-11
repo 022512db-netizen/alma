@@ -436,7 +436,8 @@ func TestG7dComposeOverhead(t *testing.T) {
 }
 
 // TestG7dComposeThinkingLedger: with the tail and history Go's, a history
-// with no signature has an empty ledger; one with signatures is Node's.
+// with no signature has an empty ledger; one with signatures is Node's
+// while a Node process runs (G334: empty with none).
 func TestG7dComposeThinkingLedger(t *testing.T) {
 	part := jsonx.NewObject()
 	part.Set("type", "reasoning")
@@ -470,6 +471,20 @@ func TestG7dComposeThinkingLedger(t *testing.T) {
 	if c := run("systemTailInGo", "historyInGo", "uiMessagesForCompaction"); c.Owned["thinkingLedger"] || c.Not["thinkingLedger"] != "Node's in-memory ledger" {
 		t.Fatalf("signed: %q", c.Not["thinkingLedger"])
 	}
+	// G334: with no Node process, the ledger a woken Node would answer is empty.
+	q.NodeLedgerGone = true
+	if c := run("systemTailInGo", "historyInGo", "uiMessagesForCompaction"); !c.Owned["thinkingLedger"] || string(jsonx.Marshal(c.P.ThinkingLedger)) != `{"invalid":[],"recorded":{}}` {
+		t.Fatalf("signed, Node down: %q", c.Not["thinkingLedger"])
+	}
+	env["ALMA_NODE_IDLE_THINKING"] = "1"
+	if c := run("systemTailInGo", "historyInGo", "uiMessagesForCompaction"); c.Owned["thinkingLedger"] {
+		t.Fatal("signed, Node down, kill switch")
+	}
+	env["ALMA_NODE_IDLE_THINKING"] = ""
+	if c := run("systemTailInGo", "uiMessagesForCompaction"); c.Owned["thinkingLedger"] {
+		t.Fatal("signed, Node down, Node's history")
+	}
+	q.NodeLedgerGone = false
 	if got := UIThinkingSignatures(q.Messages); len(got) != 1 || got[0] != "sig1" {
 		t.Fatalf("signatures: %v", got)
 	}

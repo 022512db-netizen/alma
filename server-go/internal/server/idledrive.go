@@ -481,6 +481,7 @@ func (s *Server) idleRequest(ctx context.Context, db *sql.DB, threadID string, e
 	} else {
 		q.ACP = a
 	}
+	q.NodeLedgerGone = s.nodeIdle() // G334
 	c := turnprep.Compose(q)
 	if gaps := turnprep.IdleGaps(c); len(gaps) > 0 {
 		return nil, nil, "turn_run: " + strings.Join(gaps, "; ")

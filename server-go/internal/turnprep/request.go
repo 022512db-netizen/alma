@@ -37,6 +37,10 @@ type Request struct {
 	// QuickSnippet (G27 slice 4) is an idle QuickChat send's Hummingbird
 	// context (nil: not one the idle driver rendered).
 	QuickSnippet *string
+	// NodeLedgerGone (G334): no Node process runs (an idle or parked lazy
+	// child), so Node's in-memory thinking ledger is empty, as a woken
+	// Node's is when it answers a Go turn's thinkingLedger.
+	NodeLedgerGone bool
 	// Messages (*jsonx.Object UIMessages), or MessagesWhy.
 	Messages    []any
 	MessagesWhy string

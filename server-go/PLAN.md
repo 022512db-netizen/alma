@@ -27300,3 +27300,20 @@ gate).
 
 - Kill switch: `ALMA_NODE_PRESEND_FILES=1` (both sides).
 - Test: `TestG7dComposePresend` (G333 cases).
+
+## G334: an idle turn with Claude thinking signatures stays in Go
+
+A Go turn's turn_run carries `thinkingLedger`, Node's
+`thinkingBindingLedger.entries(signatures)` for the history's signed
+reasoning parts. Go's compose answered it only for a history with no
+signature ("Node's in-memory ledger"), so every idle send on a thread that
+had used Claude with extended thinking woke the parked Node. That ledger
+lives in Node's memory only: a parked (stopped) or never-started child has
+none, and a woken Node answers a Go turn with its own entries without
+pulling Go's (it pulls only for the turns it streams itself). With no Node
+process (`s.nodeIdle()`, `Request.NodeLedgerGone`) the idle driver composes
+the empty ledger Node would send; Go's runner checks goThinkingLedger at
+each step as before.
+
+- Kill switch: `ALMA_NODE_IDLE_THINKING=1`.
+- Test: `TestG7dComposeThinkingLedger` (G334 cases).
