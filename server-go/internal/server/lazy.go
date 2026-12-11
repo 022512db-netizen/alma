@@ -233,7 +233,11 @@ func (s *Server) lazyBoot(ctx context.Context) {
 	// G24: initializeActivityRecorder, Go's whether Node starts now or not.
 	defer s.recorderBoot(ctx)
 	if !s.early.Load() {
-		s.need("boot: startup steps left to Node")
+		reason := "boot: startup steps left to Node"
+		if s.earlyWhy != "" { // G371: which step, or which switch
+			reason += " (" + s.earlyWhy + ")"
+		}
+		s.need(reason)
 		return
 	}
 	db := s.DB()

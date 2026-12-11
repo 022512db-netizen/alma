@@ -91,9 +91,13 @@ func (s *Server) markStartupDone(allDone bool) {
 	path := filepath.Join(s.cfg.DataDir, goStartupDoneFile)
 	if !allDone || !readyInGo() {
 		_ = os.Remove(path)
+		if allDone {
+			s.earlyWhy = "ready off" // G371
+		}
 		return
 	}
 	if err := os.WriteFile(path, []byte("1"), 0o600); err != nil {
+		s.earlyWhy = "marker not written"
 		return
 	}
 	s.early.Store(true)

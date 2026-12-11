@@ -27780,3 +27780,10 @@ that list with the catalog it already fetches (modelcaps `ahmResp`,
 
 The presend summary block (turnprep.PresendSummary) adds goSubagentModelFlags'
 `aihubmixResponses` from the same lookup, so an aihubmix summary model is Go's too.
+
+## G371 — the boot wake says which startup step stayed Node's
+
+"boot: startup steps left to Node" (seen on Windows 0.4.2506) now carries why
+early serving stayed off: "schema off", "migration failed", "schema left:
+<step>", "steps off", "step left: <step>", "ready off" or "marker not
+written". Step names are the code's own (Server.earlyWhy).

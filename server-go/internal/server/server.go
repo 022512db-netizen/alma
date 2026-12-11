@@ -338,6 +338,9 @@ type Server struct {
 
 	// early: G18d, Go serves without waiting for Node (ready.go).
 	early atomic.Bool
+	// earlyWhy (G371): why early stayed off, a fixed phrase for the boot
+	// wake ("schema left: <step>", "steps off", ...); set before lazyBoot.
+	earlyWhy string
 	// bootPending (G273): Run has not finished lazyBoot, so a route of a
 	// service the boot may still attach in Go waits for it (lazyRoute).
 	bootPending atomic.Bool
@@ -2281,16 +2284,19 @@ func (s *Server) migrateSchema(ctx context.Context) {
 		s.markStartupDone(false) // a marker a crashed launch left
 	}
 	if !schema.InGo() || s.cfg.DataDir == "" {
+		s.earlyWhy = "schema off"
 		return
 	}
 
 	res, err := schema.Migrate(ctx, filepath.Join(s.cfg.DataDir, store.DBFile))
 	if err != nil {
 		log.Printf("[alma-server] migrate database: %v (Node migrates it)", err)
+		s.earlyWhy = "migration failed"
 		return
 	}
 	if len(res.Pending) > 0 {
 		log.Printf("[alma-server] database: %s left to Node; opened after Node", strings.Join(res.Pending, ", "))
+		s.earlyWhy = "schema left: " + res.Pending[0] // a step name of the code
 		return
 	}
 	log.Printf("[alma-server] database migrated in Go (new=%v); opened before Node", res.New)
@@ -2306,9 +2312,13 @@ func (s *Server) migrateSchema(ctx context.Context) {
 func (s *Server) runStartupSteps(ctx context.Context) {
 	db := s.DB()
 	if !startup.InGo() || db == nil {
+		s.earlyWhy = "steps off"
 		return
 	}
 	res := startup.Run(ctx, db, time.Now())
+	if len(res.Left) > 0 {
+		s.earlyWhy = "step left: " + res.Left[0] // G371: a step name of the code
+	}
 	s.lazyResets = len(res.Resets) // G19: Node's resume pass runs them
 	s.bootResets = res.Resets      // G51: or Go's, while Node is idle
 	s.markStartupDone(len(res.Left) == 0) // G18d
