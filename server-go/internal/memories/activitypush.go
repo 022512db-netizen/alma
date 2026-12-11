@@ -14,6 +14,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/dbrow"
 	"github.com/yetone/alma/server-go/internal/embeddings"
+	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/store"
@@ -56,7 +57,7 @@ func (s *Service) ActivityMemoryPush(embed ActivityEmbed, isNode func(error) boo
 		// push wakes a parked Node, and the log is how a wake is traced.
 		toNode := func(why string) error {
 			log.Printf("[ActivityAnalyzer] memory push left to Node: %s", why)
-			return node(ctx, body)
+			return node(httpx.WithDeferWhy(ctx, activityWhy(why)), body)
 		}
 		if os.Getenv("ALMA_NODE_ACTIVITY_MEMORY") == "1" || embed == nil || s.Gen == nil || loneSurrogate.Match(body) {
 			return toNode("kill switch, or no embedder or tool model")
@@ -112,7 +113,7 @@ func (s *Service) ActivityMemoryPush(embed ActivityEmbed, isNode func(error) boo
 				tail = append(tail, c.raw)
 			}
 			out.Set("candidates", tail)
-			return node(ctx, json.RawMessage(jsonx.Marshal(out)))
+			return node(httpx.WithDeferWhy(ctx, why), json.RawMessage(jsonx.Marshal(out)))
 		}
 
 		// The bridge: parseModelString, then getAIModelByProviderId.
@@ -148,7 +149,11 @@ func (s *Service) ActivityMemoryPush(embed ActivityEmbed, isNode func(error) boo
 			}
 			vec, err := embed(ctx, content)
 			if err != nil && isNode != nil && isNode(err) {
-				return rest(i, "the embedding model is Node's")
+				why := "the embedding model is Node's"
+				if d := httpx.DeferWhy(err); d != "" {
+					why += ": " + d // G374d: which case, a fixed phrase
+				}
+				return rest(i, why)
 			}
 			emb, vecOK := activityEmbedding(vec)
 			if err != nil || !vecOK {
@@ -185,6 +190,17 @@ func (s *Service) ActivityMemoryPush(embed ActivityEmbed, isNode func(error) boo
 		}
 		return nil
 	}
+}
+
+// activityWhy is the wake reason's why for a push left to Node (G374d): the
+// logged why without an error's text.
+func activityWhy(why string) string {
+	for _, k := range []string{"tool model", "readiness"} {
+		if strings.HasPrefix(why, k+": ") {
+			return k
+		}
+	}
+	return why
 }
 
 // activityEmbedding is JSON.stringify(embedding) of a vector sqlite-vec

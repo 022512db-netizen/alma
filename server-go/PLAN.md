@@ -27872,3 +27872,12 @@ uses the headless electron-shim Notification, whose isSupported() is false:
 the wake did nothing. The milestone is now Go's alone (lastMilestone is
 still written and the pending ack still shows in Settings). Kill switch:
 ALMA_NODE_REARVIEW_MILESTONE=1. Test: server TestG374cMilestoneNoWake.
+
+## G374d — an activity memory push handed to Node says why
+
+"bridge ActivityMemoryPush <- ActivityMemoryPush.func1.2" (0.4.2511) had no
+why: the push's toNode and rest paths now put their logged reason into the
+wake reason (httpx.WithDeferWhy), without an error's text ("tool model",
+"readiness"), and an embedding the local model leaves to Node names the
+localembed case (G374b: "local model not downloaded", ...). Test: memories
+TestG374dActivityWhys.
