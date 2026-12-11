@@ -179,6 +179,17 @@ func readConfig(st *jsonx.Object) (config, bool) {
 	return c, true
 }
 
+// TeamRelayAccount is teamRelayConfig's shared half (G283): the relay
+// server (DEFAULT_MOBILE_RELAY_URL when none is stored) and the
+// registration key ("" for none) the team tunnel signs in with.
+func TeamRelayAccount(st *jsonx.Object) (serverURL, registrationKey string) {
+	c, _ := readConfig(st)
+	if c.serverURL == "" {
+		c.serverURL = defaultRelayURL
+	}
+	return c.serverURL, c.registrationKey
+}
+
 // ConnectCode is readMobileRelaySettings().connectCode: the stored pairing
 // code, "" for none (G37b: the push's `mac`).
 func ConnectCode(st *jsonx.Object) string {

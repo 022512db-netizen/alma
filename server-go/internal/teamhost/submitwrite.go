@@ -362,6 +362,7 @@ func (l *listener) submitWrite(w http.ResponseWriter, r *http.Request, id, membe
 	in.Set("op", "submit-added")
 	in.Set("threadId", id)
 	in.Set("messageId", rowID)
+	in.Set("userPart", userPart) // G283: Go's own index reads it; Node ignores it
 	if _, err := rt.call(context.WithoutCancel(ctx), in); err != nil {
 		log.Printf("[team-host] submit %s: Node's index and broadcast of %s did not answer: %v", id, rowID, err)
 	}

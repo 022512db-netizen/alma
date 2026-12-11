@@ -606,6 +606,7 @@ func New(cfg Config) *Server {
 		}
 		s.personalLocalEvent(frame) // G38a
 		s.limitResume.observe(frame) // limitresume.go
+		s.TeamHost.ThreadEvent(frame) // G283: the members, while Node is idle
 	}
 	s.Threads.OnTurnEnd = s.turnEndFanout // G7d step 3: Node idle
 	// The AskUserQuestion dispatcher: every turn's question cards, the
@@ -1288,6 +1289,12 @@ func New(cfg Config) *Server {
 			// The channel views rewrite Node's gallery URLs.
 			PublicPort: cfg.PublicPort,
 			BeginWrite: s.Threads.BeginWrite, // a member's post that Team Alma does not answer
+			// G283: the listener while Node is idle (g283_teamhost.go).
+			NodeIdle: s.nodeIdle,
+			Wake:     s.teamHostWake,
+			Busy:     s.Threads.Busy,
+			Added:    s.teamHostAdded,
+			Parked:   s.teamHostParked,
 		})
 	}
 	if r.Enabled(mobilerelay.Group) {

@@ -121,7 +121,7 @@ func (s *Server) idleRelayLive(ctx context.Context, sync bool, extra *jsonx.Obje
 	}
 	if sync {
 		st, err := s.Settings.Stored(ctx)
-		if err != nil || nodeServiceReason(st, s.nativeRecorderInNode(), s.feishuBotGo(), s.discordBotGo(), s.relayGo(), s.telegramBotGo(), s.weixinBotGo()) != "" {
+		if err != nil || nodeServiceReason(st, s.nativeRecorderInNode(), s.feishuBotGo(), s.discordBotGo(), s.relayGo(), s.telegramBotGo(), s.weixinBotGo(), s.teamHostGo(ctx, st)) != "" {
 			return nil, false
 		}
 	}

@@ -26508,3 +26508,22 @@ withAcpUserEnv, codexAcpAuthMethodId and the local MCP conversion with
 resolveMcpCommand and PATH). An SSH project's agent and a Copilot-linked
 codex-acp stay Node's (ErrConfigNode). Next: prepare's acp block composed
 with it, which makes ACP turns Node-less.
+
+## G283 — hosting a team no longer keeps Node up
+
+A desktop with team hosting on used to start Node at boot and keep it up
+(nodeServiceReason "team host"). While the lazy child is idle Go now
+hosts on its own (teamhost/idle.go, server/g283_teamhost.go): the member
+listener binds with no backend (StartIdle), the team relay tunnel runs
+with syncTeamRelay's config (teamRelayIdleConfig), and the ops the
+listener asks of Node are answered in Go: presence and members-changed
+(membersView fanned out), busy (Threads.Busy), submit-added
+(threadshttp.TeamPostAdded: index, time clues, message_added), and Go's
+thread broadcasts reach the members as TeamCore.onThreadEvent sends them
+(ThreadEvent, a deleted channel unregistered with its audit row). The
+host's status read is Go's too (teamHostStatusIdle), so the sidebar does
+not wake Node. Anything else (a proxied route, an op only Node answers)
+wakes Node and waits up to 60s; Node's startHost on the same port adopts
+the listener with the sockets kept, and a parked child's stop hands it
+back (Detach). Node still starts at once to mint a relay code or create
+'general'. Kill switch: ALMA_NODE_GEN_LAZY_TEAMHOST=1.

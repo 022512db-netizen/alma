@@ -81,6 +81,9 @@ func (s *Server) teamRead(ctx context.Context, what string, args map[string]stri
 	if o, ok := s.teamHostListIdle(ctx, what); ok { // G242
 		return o, nil
 	}
+	if o, ok := s.teamHostStatusIdle(ctx, what); ok { // G283
+		return o, nil
+	}
 	return s.Bridge.TeamRead(ctx, what, args)
 }
 

@@ -79,7 +79,7 @@ func TestGoSubmitWrites(t *testing.T) {
 		Scan(&id, &parent, &slot, &depth, &msg, &meta); err != nil {
 		t.Fatal(err)
 	}
-	if added[0] != `submit-added {"op":"submit-added","threadId":"c1","messageId":"`+id+`"}` || slot != id || parent != "c1-a" || depth != 2 {
+	if added[0] != `submit-added {"op":"submit-added","threadId":"c1","messageId":"`+id+`","userPart":true}` || slot != id || parent != "c1-a" || depth != 2 {
 		t.Fatalf("row %s parent %s slot %s depth %d / %v", id, parent, slot, depth, added)
 	}
 	uiID := strings.TrimPrefix(id, "c1--")

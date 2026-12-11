@@ -17,6 +17,8 @@ package teamhost
 import (
 	"context"
 	"database/sql"
+	"errors"
+	"log"
 	"net/http"
 	"sync"
 	"time"
@@ -77,6 +79,23 @@ type Config struct {
 	BeginWrite func(threadID string) (end func(), ok bool)
 	// relayTiming shortens the relay client's timers in tests.
 	newRelay func(mobilerelay.ClientConfig) *mobilerelay.Client
+
+	// G283 (idle.go): the listener with no Node behind it.
+	//
+	// NodeIdle reports the lazy Node child idle (no relay status reports
+	// then: one would wake it).
+	NodeIdle func() bool
+	// Wake asks for the Node child (no wait); nil: an idle listener never
+	// wakes it.
+	Wake func(reason string)
+	// Busy is threadBusy(id, 'team') while Node is idle; nil: Node answers.
+	Busy func(threadID string) bool
+	// Added indexes and broadcasts a member's post Go wrote (the
+	// submit-added op) while Node is idle; false: Node does.
+	Added func(ctx context.Context, threadID, messageID string, userPart bool) bool
+	// Parked reports a stop from a child being parked: the listener and its
+	// member sockets stay, answered here until the next child adopts them.
+	Parked func() bool
 }
 
 // Runtime is the listener (while hosting) and the relay client.
@@ -93,6 +112,8 @@ type Runtime struct {
 	notifyMu      sync.Mutex
 	notifyPending bool
 	notifyTimer   *time.Timer
+
+	events eventQueue // G283: thread events fanned out while idle
 }
 
 // New makes an idle runtime.
@@ -106,6 +127,16 @@ func New(cfg Config) *Runtime {
 func (rt *Runtime) Start(port int, backend string) error {
 	rt.mu.Lock()
 	old := rt.host
+	// G283: Node's listener app takes over the idle listener on its port;
+	// the member sockets stay, and Node hears who is connected.
+	if old != nil && backend != "" && old.port == port && old.adopt(backend) {
+		rt.mu.Unlock()
+		log.Printf("[team-host] Node took over the listener on port %d (%d member socket(s))", port, len(old.memberIDs()))
+		if len(old.memberIDs()) > 0 {
+			go func() { _, _ = old.reportPresence() }()
+		}
+		return nil
+	}
 	rt.host = nil
 	closed := rt.closed
 	rt.mu.Unlock()
@@ -245,8 +276,8 @@ func (rt *Runtime) Close() {
 
 // notify tells Node the tunnel's status changed (coalesced).
 func (rt *Runtime) notify() {
-	if rt.cfg.RT == nil {
-		return
+	if rt.cfg.RT == nil || rt.cfg.NodeIdle != nil && rt.cfg.NodeIdle() {
+		return // G283: the next Node's relay op reads the status
 	}
 	rt.notifyMu.Lock()
 	defer rt.notifyMu.Unlock()
@@ -269,6 +300,18 @@ func (rt *Runtime) notify() {
 
 // call is one RT call with a deadline.
 func (rt *Runtime) call(ctx context.Context, body *jsonx.Object) (*jsonx.Object, error) {
+	if l := rt.listener(); l != nil && l.backendAddr() == "" {
+		// G283: no Node behind the listener; what Go cannot answer waits
+		// for one.
+		out, err := rt.callIdle(ctx, l, body)
+		if !errors.Is(err, errDefer) {
+			return out, err
+		}
+		op, _ := body.Val("op").(string)
+		if !l.awaitBackend(ctx, "team host "+op) {
+			return nil, errNoNode
+		}
+	}
 	if rt.cfg.RT == nil {
 		return nil, errNoNode
 	}
@@ -318,7 +361,11 @@ func (rt *Runtime) ServeNode(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	case "stop":
-		rt.Stop()
+		if rt.cfg.Parked != nil && rt.cfg.Parked() {
+			rt.Detach() // G283
+		} else {
+			rt.Stop()
+		}
 		out.Set("ok", true)
 	case "broadcast":
 		raw, ok := in.Val("raw").(string)

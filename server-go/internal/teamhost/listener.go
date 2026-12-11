@@ -37,15 +37,17 @@ var listenerGen atomic.Int64
 
 // listener is TeamHostListener's socket half: one per startHost.
 type listener struct {
-	rt      *Runtime
-	gen     int64
-	port    int
-	backend string
-	ln      net.Listener
-	srv     *http.Server
-	proxy   *httputil.ReverseProxy
+	rt    *Runtime
+	gen   int64
+	port  int
+	ln    net.Listener
+	srv   *http.Server
+	proxy *httputil.ReverseProxy
+	done  chan struct{} // closed by stop
 
 	mu      sync.Mutex
+	backend string        // Node's listener app ("" while Go hosts alone, G283)
+	adopted chan struct{} // closed once backend is set
 	socks   []*memberSock
 	stopped bool
 
@@ -61,7 +63,10 @@ func startListener(rt *Runtime, port int, backend string) (*listener, error) {
 	if err != nil {
 		return nil, err
 	}
-	l := &listener{rt: rt, gen: listenerGen.Add(1), port: port, backend: backend, ln: ln}
+	l := &listener{rt: rt, gen: listenerGen.Add(1), port: port, backend: backend, ln: ln, done: make(chan struct{}), adopted: make(chan struct{})}
+	if backend != "" {
+		close(l.adopted)
+	}
 	l.proxy = &httputil.ReverseProxy{
 		Rewrite:       l.rewrite,
 		FlushInterval: -1,
@@ -80,6 +85,9 @@ func startListener(rt *Runtime, port int, backend string) (*listener, error) {
 // server and its connections close.
 func (l *listener) stop() {
 	l.mu.Lock()
+	if !l.stopped {
+		close(l.done)
+	}
 	l.stopped = true
 	socks := l.socks
 	l.socks = nil
@@ -174,12 +182,18 @@ func (l *listener) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if l.serveNative(w, r) {
 		return
 	}
+	if !l.awaitBackend(r.Context(), "team host request "+r.Method+" "+rawPath(r)) { // G283
+		if r.Context().Err() == nil {
+			l.proxyError(w, r, errNoNode)
+		}
+		return
+	}
 	l.proxy.ServeHTTP(w, r)
 }
 
 func (l *listener) rewrite(pr *httputil.ProxyRequest) {
 	pr.Out.URL.Scheme = "http"
-	pr.Out.URL.Host = l.backend
+	pr.Out.URL.Host = l.backendAddr()
 	pr.Out.Host = pr.In.Host
 	for _, k := range []string{"X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto"} {
 		if v, ok := pr.In.Header[k]; ok {

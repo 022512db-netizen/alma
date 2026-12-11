@@ -164,9 +164,11 @@ func (s *Server) lazyWire() {
 			s.activityFollowWrite(previous, current) // G23
 		}
 		s.herdrSkillsWritten(previous, current) // herdr P1
-		if r := nodeServiceReason(current, s.nativeRecorderInNode(), s.feishuBotGo(), s.discordBotGo(), s.relayGo(), s.telegramBotGo(), s.weixinBotGo()); r != "" {
+		if r := nodeServiceReason(current, s.nativeRecorderInNode(), s.feishuBotGo(), s.discordBotGo(), s.relayGo(), s.telegramBotGo(), s.weixinBotGo(), s.teamHostGo(context.Background(), current)); r != "" {
 			s.need("settings " + r)
+			return
 		}
+		s.teamHostIdle(context.Background()) // G283
 	}
 	wake := func(reason string) {
 		if s.lazyWants() {
@@ -228,6 +230,7 @@ func (s *Server) lazyBoot(ctx context.Context) {
 	}
 	log.Printf("[GoLazy] Node not started: serving in Go alone")
 	s.teamMemberIdle(ctx)    // G47: the member's socket to its host
+	s.teamHostIdle(ctx)      // G283: the host's listener and tunnel
 	s.scheduledSendIdle(ctx) // G49: the scheduled-send timer
 	s.loopTimerIdle(ctx)     // G50: the loop timer
 	s.recoveryIdle(ctx, db)  // G51: startup recovery
@@ -275,7 +278,7 @@ func (s *Server) lazyBootNeed(ctx context.Context, db *sql.DB) string {
 	if s.selfUpdating() {
 		return "self-update"
 	}
-	if r := nodeServiceReason(st, s.nativeRecorderInNode(), s.feishuBotGo(), s.discordBotGo(), s.relayGo(), s.telegramBotGo(), s.weixinBotGo()); r != "" {
+	if r := nodeServiceReason(st, s.nativeRecorderInNode(), s.feishuBotGo(), s.discordBotGo(), s.relayGo(), s.telegramBotGo(), s.weixinBotGo(), s.teamHostGo(ctx, st)); r != "" {
 		return r
 	}
 	// initializeActivityRecorder upgrades a stored config in place (G24:
@@ -357,7 +360,7 @@ func activeSwarm(dir string, now time.Time) bool {
 // needs no Node. relayGo (G37c): the relay settings, LAN direct and the
 // phone pushes are Go's, so a paired relay needs no Node either. weixinGo
 // (G45): the WeChat bot is Go's.
-func nodeServiceReason(st *jsonx.Object, native, feishuGo, discordGo, relayGo, telegramGo, weixinGo bool) string {
+func nodeServiceReason(st *jsonx.Object, native, feishuGo, discordGo, relayGo, telegramGo, weixinGo, teamGo bool) string {
 	sec := func(k string) *jsonx.Object { o, _ := jsonx.AsObject(field(st, k)); return o }
 	on := func(o *jsonx.Object, k string) bool { return jsonx.Truthy(field(o, k)) }
 	for _, k := range []string{"telegram", "discord"} {
@@ -390,8 +393,8 @@ func nodeServiceReason(st *jsonx.Object, native, feishuGo, discordGo, relayGo, t
 			return "mobileRelay"
 		}
 	}
-	if host, _ := jsonx.AsObject(field(sec("team"), "host")); field(host, "enabled") == true {
-		return "team host"
+	if host, _ := jsonx.AsObject(field(sec("team"), "host")); field(host, "enabled") == true && !teamGo {
+		return "team host" // G283: unless Go hosts while Node is idle
 	}
 	// shouldAutoStartActivityRecorder, for Node's headless entry: opt-in
 	// everywhere (X: @AnderLu29).

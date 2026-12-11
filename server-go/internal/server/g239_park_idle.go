@@ -29,6 +29,7 @@ func (s *Server) parkIdle() []func() {
 	ctx := *p
 	return []func(){
 		func() { s.teamMemberIdle(ctx) },
+		func() { s.teamHostIdle(ctx) }, // G283
 		func() { s.parkSched(ctx) },
 		func() { s.parkLoops(ctx) },
 		func() { s.bgResumeHandover(ctx) },

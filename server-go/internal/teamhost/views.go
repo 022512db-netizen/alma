@@ -212,6 +212,9 @@ type viewer struct {
 	ctx    context.Context
 	host   *jsonx.Object // {memberId:'organizer', name, avatar}, read once
 	prefix string        // galleryFileNameFromUrl's
+	// event: a broadcast message (onThreadEvent's toView, G283): no
+	// renderer slim to defer to, and no metadata reads as {}.
+	event bool
 }
 
 func (rt *Runtime) newViewer(ctx context.Context) (*viewer, error) {
@@ -245,6 +248,9 @@ func (v *viewer) view(row *jsonx.Object) (*jsonx.Object, error) {
 		return nil, errDefer
 	}
 	meta, ok := jsonx.AsObject(row.Val("metadata"))
+	if !ok && v.event && !jsonx.Truthy(row.Val("metadata")) {
+		meta, ok = jsonx.NewObject(), true
+	}
 	if !ok {
 		return nil, errDefer
 	}
@@ -309,7 +315,7 @@ func (v *viewer) teamFileUrls(parts any) (any, error) {
 			continue
 		}
 		if out, ok := jsonx.AsObject(p.Val("output")); ok && (out.Has("image_base64") || out.Has("image_cache_file")) {
-			if t, _ := p.Val("type").(string); strings.HasPrefix(t, "tool-") || t == "dynamic-tool" {
+			if t, _ := p.Val("type").(string); !v.event && (strings.HasPrefix(t, "tool-") || t == "dynamic-tool") {
 				return nil, errDefer // slimMessageImagesForRenderer
 			}
 		}
