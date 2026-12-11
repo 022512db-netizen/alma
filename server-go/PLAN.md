@@ -27975,3 +27975,14 @@ relative path is posix-joined to the workspace and must stay inside it
 CALL_TIMEOUT_MS). An empty path, an encoded trailing slash and an odd
 stat/read shape defer; kill switch ALMA_NODE_REMOTE_FILES=1. Test
 TestG380RemoteFileContent.
+
+## G381: a remote workspace's /ws/workspace socket in Go
+
+The file explorer's live socket went to Node for every remote workspace.
+Node's handler for one sends buildFileTreeShared under the row's host (the
+daemon's tree call) on connect and on set_show_hidden_files, hash-deduped,
+and starts no watcher ("clients refresh on demand"). workspaceConn gains
+remote (Service.RemoteTree, G379) and a cancel for its call on close; the
+local fswatch is skipped, a failed build logs and sends nothing. No
+daemons, an empty path or ALMA_NODE_REMOTE_TREE=1 still hand the socket to
+Node. Test TestG381RemoteWorkspaceSocket.

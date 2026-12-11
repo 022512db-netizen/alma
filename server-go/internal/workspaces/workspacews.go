@@ -24,8 +24,10 @@ import (
 // last one, the tree again. set_show_hidden_files rebuilds it at once.
 // An unknown id gets {type:'error'} and a close without a status (1005).
 //
-// Node keeps remote-host workspaces (their tree comes from the daemon) and
-// whatever Go cannot look up (no database yet).
+// A remote-host workspace's tree is its daemon's tree call (G381, as
+// Node: no watcher, the client refreshes on demand). Node keeps whatever
+// Go cannot look up (no database yet), and a remote workspace when Go has
+// no daemons, no path or ALMA_NODE_REMOTE_TREE=1.
 // ALMA_NODE_GEN_WORKSPACE_WS=1, or ALMA_NODE_GEN_OWNER=1, leaves the
 // socket to Node.
 
@@ -94,12 +96,18 @@ func (s *Service) WorkspaceSocket(fallback http.Handler) http.Handler {
 		}
 		id := workspaceWSID(r)
 		ws, err := byID(r.Context(), db, id)
-		if err != nil || ws != nil && ws.RemoteHostID() != "" {
+		if err != nil || ws != nil && ws.RemoteHostID() != "" && (s.RemoteTree == nil || ws.Path() == "" || os.Getenv("ALMA_NODE_REMOTE_TREE") == "1") {
 			fallback.ServeHTTP(w, r)
 			return
 		}
 		if ws != nil {
 			wc := &workspaceConn{id: id, path: ws.Path(), wake: make(chan struct{}, 1), stop: make(chan struct{})}
+			if host := ws.RemoteHostID(); host != "" {
+				ctx, cancel := context.WithCancel(context.Background())
+				wc.cancel = cancel
+				p := ws.Path()
+				wc.remote = func(hidden bool) (any, error) { return s.RemoteTree(ctx, host, p, hidden) }
+			}
 			r = r.WithContext(context.WithValue(r.Context(), workspaceCtxKey{}, wc))
 		}
 		ch.ServeHTTP(w, r)
@@ -117,6 +125,9 @@ type workspaceConn struct {
 	id, path string
 	client   *wshub.Client
 	sub      *fswatch.Sub
+	// remote builds a remote workspace's tree (G381); cancel ends its call.
+	remote func(hidden bool) (any, error)
+	cancel context.CancelFunc
 
 	mu           sync.Mutex
 	hidden       bool
@@ -134,7 +145,9 @@ func (wc *workspaceConn) start() {
 	wc.stopped.Add(1)
 	go wc.builder()
 	wc.sendTree()
-	wc.sub = Watcher.Start(wc.id, wc.path, wc.onChange)
+	if wc.remote == nil {
+		wc.sub = Watcher.Start(wc.id, wc.path, wc.onChange)
+	}
 }
 
 // sendTree is sendFileTree: the flag is read when it is asked for.
@@ -167,10 +180,20 @@ func (wc *workspaceConn) builder() {
 			hidden := wc.queue[0]
 			wc.queue = wc.queue[1:]
 			wc.mu.Unlock()
-			files, ok := buildTree(wc.path, hidden, treeMaxEntries)
-			if !ok {
-				log.Printf("[Workspace WS] Failed to build file tree: %s cannot be read", wc.path)
-				continue
+			var files any
+			if wc.remote != nil {
+				var err error
+				if files, err = wc.remote(hidden); err != nil {
+					log.Printf("[Workspace WS] Failed to build file tree: %v", err)
+					continue
+				}
+			} else {
+				tree, ok := buildTree(wc.path, hidden, treeMaxEntries)
+				if !ok {
+					log.Printf("[Workspace WS] Failed to build file tree: %s cannot be read", wc.path)
+					continue
+				}
+				files = tree
 			}
 			payload := []byte(jsonx.MarshalString(obj("type", "file_tree_sync", "files", files)))
 			if os.Getenv("ALMA_NO_WS_TREE_DEDUP") != "1" {
@@ -233,6 +256,9 @@ func (wc *workspaceConn) close() {
 	wc.mu.Unlock()
 	if wc.sub != nil {
 		Watcher.Remove(wc.id, wc.sub)
+	}
+	if wc.cancel != nil {
+		wc.cancel()
 	}
 	close(wc.stop)
 	wc.stopped.Wait()
