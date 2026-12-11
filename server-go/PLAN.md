@@ -27046,3 +27046,23 @@ is not a string, an unset HOME, and an errno outside dirsError's map.
   A bare UNC share as the project finds nothing, as in Node (resolve
   keeps the share's separator, so root + sep never matches).
 - Tests: g321_test.go (Windows, href by href through the route).
+
+## G322: the activity recorder's memory push in Go
+
+- The analyzer's memory candidates went to Node every hour
+  (/__alma_go/activity/memory-push), which woke it on an idle Mac. Go
+  now runs pushActivityMemory + addMemoryWithLLMDedup itself
+  (memories/activitypush.go): the bridge's parseModelString and
+  getAIModelByProviderId, memoryService.isReady, then per candidate the
+  trimmed content embedded with the default local model, a search for 5
+  similar memories (threshold 0.3, every user's), the tool model's
+  dedup prompt (as addOp's), and the insert with
+  {source auto, tags [type, project:<p>], importance, rationale,
+  activitySource, activitySessionId}, no thread, message or user.
+- Node takes the push, or its rest from the candidate Go stopped at,
+  when the local model is Node's (not downloaded, not Go-run, failed to
+  load), the model is a plugin's or an unported request, the store's
+  readiness errs, or the push has another shape. Kill switch:
+  ALMA_NODE_ACTIVITY_MEMORY=1.
+- Tests: memories/g322_test.go (fake local model, mockllm dedup, the
+  Node hand-off of the rest).

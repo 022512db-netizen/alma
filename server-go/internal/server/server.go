@@ -1816,7 +1816,7 @@ func New(cfg Config) *Server {
 		Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}},
 		Model: activity.Model{
 			Tool:       &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}},
-			MemoryPush: s.Bridge.ActivityMemoryPush,
+			MemoryPush: s.activityMemoryPush, // G322
 		}}
 	s.Activity.Analyzer = s.recorderAnalyzer // G24: sessions/retry-failed
 	s.Activity.SemanticGo = s.activitySemanticGo // G266: search/semantic

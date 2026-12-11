@@ -1,0 +1,314 @@
+package memories
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"math"
+	"os"
+	"strconv"
+	"strings"
+
+	"github.com/yetone/alma/server-go/internal/dbrow"
+	"github.com/yetone/alma/server-go/internal/embeddings"
+	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/nodebridge"
+	"github.com/yetone/alma/server-go/internal/store"
+	"github.com/yetone/alma/server-go/internal/toolgen"
+)
+
+// go-bridge(activity-memory): G322. The activity analyzer's memory push
+// (pushActivityMemory in electron/services/activityAnalyzer.ts, reached
+// through /__alma_go/activity/memory-push) runs here: each candidate is
+// embedded with the default local model, checked against similar memories
+// by the tool model (addMemoryWithLLMDedup) and stored. It woke Node once
+// an hour on an idle Mac.
+//
+// Node still takes the push, or the rest of it from the candidate Go
+// stopped at, when:
+//   - ALMA_NODE_ACTIVITY_MEMORY=1 (the kill switch);
+//   - Go does not run the default local model, or it is not downloaded
+//     (Node downloads it);
+//   - the model is a plugin provider's, or a request Go does not port;
+//   - the memory store is not Go's to read (no DB, a readiness error);
+//   - the push has a shape the analyzer does not send.
+
+// ActivityEmbed is the default local model (localembed.Runner.Embed with
+// model ""): an error wrapping localembed.ErrNode leaves the text to Node.
+type ActivityEmbed func(ctx context.Context, text string) ([]float32, error)
+
+var importanceByType = map[string]float64{"feedback": 0.8, "user": 0.8, "project": 0.7, "reference": 0.7}
+
+type activityCandidate struct {
+	typ, content string
+	why          *string
+	raw          any
+}
+
+// ActivityMemoryPush answers the analyzer's push in Go; node is the bridge
+// (nodebridge.ActivityMemoryPush) and isNode says an embed error is Node's.
+func (s *Service) ActivityMemoryPush(embed ActivityEmbed, isNode func(error) bool, node func(ctx context.Context, body json.RawMessage) error) func(ctx context.Context, body json.RawMessage) error {
+	return func(ctx context.Context, body json.RawMessage) error {
+		if os.Getenv("ALMA_NODE_ACTIVITY_MEMORY") == "1" || embed == nil || s.Gen == nil || loneSurrogate.Match(body) {
+			return node(ctx, body)
+		}
+		v, err := jsonx.Parse(body)
+		if err != nil {
+			return node(ctx, body)
+		}
+		push, ok := jsonx.AsObject(v)
+		if !ok {
+			return node(ctx, body)
+		}
+		sessionID, ok1 := push.Val("sessionId").(string)
+		model, ok2 := push.Val("model").(string)
+		list, ok3 := push.Val("candidates").([]any)
+		var project string
+		switch p := push.Val("project").(type) {
+		case nil:
+		case string:
+			project = jsonx.TrimJS(p)
+		default:
+			ok1 = false
+		}
+		if !ok1 || !ok2 || !ok3 {
+			return node(ctx, body)
+		}
+		cands := make([]activityCandidate, len(list))
+		for i, e := range list {
+			o, ok := jsonx.AsObject(e)
+			if !ok {
+				return node(ctx, body)
+			}
+			c := activityCandidate{raw: e}
+			c.typ, ok1 = o.Val("type").(string)
+			c.content, ok2 = o.Val("content").(string)
+			if _, known := importanceByType[c.typ]; !ok1 || !ok2 || !known {
+				return node(ctx, body)
+			}
+			switch w := o.Val("why").(type) {
+			case nil:
+			case string:
+				c.why = &w
+			default:
+				return node(ctx, body)
+			}
+			cands[i] = c
+		}
+		rest := func(i int) error {
+			out := push.Clone()
+			tail := make([]any, 0, len(cands)-i)
+			for _, c := range cands[i:] {
+				tail = append(tail, c.raw)
+			}
+			out.Set("candidates", tail)
+			return node(ctx, json.RawMessage(jsonx.Marshal(out)))
+		}
+
+		// The bridge: parseModelString, then getAIModelByProviderId.
+		pid, mid, ok := embeddings.ParseModelString(model)
+		if !ok {
+			return nil
+		}
+		if m, err := s.Gen.Model(ctx, pid, mid, toolgen.Usage{}); err != nil {
+			return node(ctx, body)
+		} else if m == nil {
+			return nil
+		}
+		// memoryService.isReady()
+		if s.DB == nil || s.Ready == nil {
+			return node(ctx, body)
+		}
+		db := s.DB()
+		if db == nil {
+			return node(ctx, body)
+		}
+		ready, err := s.Ready(ctx)
+		if err != nil {
+			return node(ctx, body)
+		}
+		if !ready || len(cands) == 0 {
+			return nil
+		}
+		p := &activityPush{s: s, db: db, pid: pid, mid: mid}
+		for i, c := range cands {
+			content := jsonx.TrimJS(c.content)
+			if content == "" {
+				continue
+			}
+			vec, err := embed(ctx, content)
+			if err != nil && isNode != nil && isNode(err) {
+				return rest(i)
+			}
+			emb, vecOK := activityEmbedding(vec)
+			if err != nil || !vecOK {
+				if err == nil {
+					return rest(i) // a vector Node would write as JSON nulls
+				}
+				log.Printf("[ActivityAnalyzer] local embedding unavailable, skipping memory push: %v", err)
+				return nil
+			}
+			meta := jsonx.NewObject()
+			meta.Set("source", "auto")
+			if project != "" {
+				meta.Set("tags", []any{c.typ, "project:" + project})
+			} else {
+				meta.Set("tags", []any{c.typ})
+			}
+			meta.Set("importance", importanceByType[c.typ])
+			if c.why != nil {
+				if why := jsonx.TrimJS(*c.why); why != "" {
+					meta.Set("rationale", why)
+				}
+			}
+			meta.Set("activitySource", "activity_session")
+			meta.Set("activitySessionId", sessionID)
+			skipped, reason, err := p.add(ctx, content, emb, vec, meta)
+			switch {
+			case errors.Is(err, errDefer):
+				return rest(i)
+			case err != nil:
+				log.Printf("[ActivityAnalyzer] addMemoryWithLLMDedup failed: %v", err)
+			case skipped:
+				log.Printf("[ActivityAnalyzer] dedup skipped candidate (%s): %s", c.typ, reason)
+			}
+		}
+		return nil
+	}
+}
+
+// activityEmbedding is JSON.stringify(embedding) of a vector sqlite-vec
+// reads back as the same floats.
+func activityEmbedding(v []float32) (*nodebridge.MemoryEmbedding, bool) {
+	if len(v) == 0 {
+		return nil, false
+	}
+	arr := make([]any, len(v))
+	for i, x := range v {
+		f := float64(x)
+		if math.IsInf(f, 0) || math.IsNaN(f) {
+			return nil, false
+		}
+		arr[i] = f
+	}
+	return &nodebridge.MemoryEmbedding{JSON: string(jsonx.Marshal(arr)), Dims: len(arr)}, true
+}
+
+type activityPush struct {
+	s        *Service
+	db       *sql.DB
+	pid, mid string
+}
+
+// add is memoryService.addMemoryWithLLMDedup(content, embedding, llmModel,
+// {metadata}): no thread, message or user, and every user's memories are
+// candidates (userIds undefined).
+func (p *activityPush) add(ctx context.Context, content string, emb *nodebridge.MemoryEmbedding, vec []float32, meta *jsonx.Object) (skipped bool, reason string, err error) {
+	var results []any
+	err = writeTx(ctx, p.db, func(tx *sql.Tx) error {
+		return store.WithScanCache(tx, func() (err error) {
+			results, err = searchTx(p.db, tx, vec, searchOpts{limit: 5, threshold: 0.3})
+			return err
+		})
+	})
+	if err != nil {
+		return false, "", err
+	}
+	if len(results) > 0 {
+		cands := make([]*sleepMemory, len(results))
+		lines := make([]string, len(results))
+		log.Printf("[Memory] Dedup: %d similar candidate(s)", len(results))
+		for i, r := range results {
+			m, err := toSleepMemory(r)
+			if err != nil {
+				return false, "", errDefer
+			}
+			cands[i] = m
+			tag, err := durabilityTag(m)
+			if err != nil {
+				return false, "", err
+			}
+			score, _ := m.row.Val("score").(float64)
+			log.Printf("[Memory]   %d. score=%s: %q...", i+1, strconv.FormatFloat(score, 'f', 3, 64), jsSubstring(m.content, 60))
+			lines[i] = strconv.Itoa(i+1) + ". " + tag + " " + m.content + " " + memoryTemporalContext(m)
+		}
+		self := &sleepMemory{createdAt: dbrow.Now(), metadata: meta}
+		prompt := memoryTimeRules + "\n\nNew memory to add: \"" + content + "\" " + memoryTemporalContext(self) + "\n\nExisting memories in the database:\n" + strings.Join(lines, "\n") + dedupTail
+		text, ok, err := p.s.Gen.Prompt(ctx, p.pid, p.mid, prompt, toolgen.Usage{})
+		switch {
+		case errors.Is(err, toolgen.ErrNode):
+			return false, "", errDefer
+		case err == nil && !ok:
+			err = errors.New("tool model unavailable")
+		}
+		if err != nil {
+			log.Printf("[Memory] Dedup LLM call failed, proceeding with add: %v", err)
+		} else {
+			log.Printf("[Memory] Dedup LLM response: %s", text)
+			if span := objectSpan.FindString(text); span != "" {
+				v, err := jsonx.Parse([]byte(span))
+				if err != nil {
+					log.Print("[Memory] Failed to parse dedup response, proceeding with add")
+				} else if o, ok := jsonx.AsObject(v); ok && o.Val("isDuplicate") == true {
+					reason := dupReason(o, cands)
+					log.Printf("[Memory] Skipping duplicate — %s", reason)
+					return true, reason, nil
+				}
+			}
+		}
+	}
+	err = writeTx(ctx, p.db, func(tx *sql.Tx) error {
+		_, err := insertMemory(tx, content, emb, addOpts{metadata: meta})
+		return err
+	})
+	return false, "", err
+}
+
+// dupReason is `parsed.reason || (dup ? 'duplicate of #N' : 'LLM marked
+// as duplicate')`.
+func dupReason(o *jsonx.Object, cands []*sleepMemory) string {
+	switch r := o.Val("reason").(type) {
+	case string:
+		if r != "" {
+			return r
+		}
+	case float64:
+		if r != 0 && !math.IsNaN(r) {
+			return jsNumber(r)
+		}
+	case bool:
+		if r {
+			return "true"
+		}
+	case nil:
+	default:
+		return string(jsonx.Marshal(r))
+	}
+	if n, ok := o.Val("duplicateOf").(float64); ok && n-1 >= 0 && n == math.Trunc(n) && int(n-1) < len(cands) {
+		return fmt.Sprintf("duplicate of #%d", int(n))
+	}
+	return "LLM marked as duplicate"
+}
+
+func jsNumber(f float64) string {
+	return string(jsonx.Marshal(f))
+}
+
+// jsSubstring is s.substring(0, n) in UTF-16 units.
+func jsSubstring(s string, n int) string {
+	units := 0
+	for i, r := range s {
+		w := 1
+		if r > 0xFFFF {
+			w = 2
+		}
+		if units+w > n {
+			return s[:i]
+		}
+		units += w
+	}
+	return s
+}
