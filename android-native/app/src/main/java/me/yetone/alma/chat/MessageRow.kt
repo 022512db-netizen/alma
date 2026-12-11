@@ -1606,11 +1606,17 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.longPres
         if (ended) return@awaitEachGesture
         Haptics.impact(Haptics.Impact.Medium)
         onLongPress()
-        // Swallow the rest of this touch before the children see it.
+        // Swallow the rest of this finger's touch before the children see
+        // it — this finger's only, and only while it is down. Swallowing
+        // every pointer until none was pressed held on to the row when the
+        // menu took the touch away or another finger stayed: every touch
+        // after landed in this loop, was consumed before the list saw it,
+        // and the thread wouldn't scroll again (X: @Orz_C).
         while (true) {
             val ev = awaitPointerEvent(PointerEventPass.Initial)
-            ev.changes.forEach { it.consume() }
-            if (ev.changes.none { it.pressed }) break
+            val c = ev.changes.firstOrNull { it.id == down.id } ?: break
+            c.consume()
+            if (!c.pressed) break
         }
     }
 }

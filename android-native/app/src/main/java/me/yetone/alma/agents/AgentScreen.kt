@@ -85,6 +85,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
@@ -1610,17 +1611,23 @@ fun TerminalGrid(raw: String, fontSize: Float, columns: Int, selectable: Boolean
     // A Text per line, not one for the screen: a frame usually changes a
     // line or two, and only those are laid out again. One Text for a whole
     // Claude Code screen was laid out again on every pushed frame.
-    val grid = @Composable {
-        Column(Modifier.widthIn(min = cellDp * columns)) {
-            lines.forEachIndexed { i, line ->
-                key(i) {
-                    Text(line, style = face, color = Theme.Text.primary, softWrap = false, maxLines = 1)
+    // Moved, not made again, in and out of the selection: the keyboard going
+    // up or down turns selection off and on, and every line of a long
+    // history was made and laid out again in that one frame — the screen
+    // stalled, then flashed (X: @Orz_C).
+    val grid = remember {
+        movableContentOf { ls: List<AnnotatedString>, style: TextStyle, min: Dp ->
+            Column(Modifier.widthIn(min = min)) {
+                ls.forEachIndexed { i, line ->
+                    key(i) {
+                        Text(line, style = style, color = Theme.Text.primary, softWrap = false, maxLines = 1)
+                    }
                 }
             }
         }
     }
     // While typing, a long press is the arrow keys' (AgentScreenView), not a selection's.
-    if (selectable) SelectionContainer { grid() } else grid()
+    if (selectable) SelectionContainer { grid(lines, face, cellDp * columns) } else grid(lines, face, cellDp * columns)
 }
 
 /** Splits styled text at its line breaks; an empty line keeps a space so
@@ -1657,6 +1664,9 @@ class AgentScreenFeed {
      *  screen, shown in its place until they scroll back to the bottom. */
     var history by mutableStateOf<String?>(null); private set
     private var historyLines = 0
+    /** The pane's rows when the history was read: its last rows were the
+     *  live screen then. */
+    private var historyRows = 0
     /** The read came back with all the lines asked for: there may be more. */
     private var historyFull = false
     private var loadingHistory = false
@@ -1682,7 +1692,12 @@ class AgentScreenFeed {
             val n = t.split("\n").size
             if (n <= shown) return
             val had = history
+            // The reader stays as far from the bottom as they were: what the
+            // agent wrote since the last read goes, or it carried them past
+            // a stretch of the conversation they never saw (X: @Orz_C).
+            if (had != null) anchoredRead(had, t, historyRows)?.let { t = it }
             if (had != null && t.length <= had.length) { historyFull = false; return }
+            if (had == null) historyRows = rows ?: 0
             history = t
             historyLines = lines
             historyFull = n >= lines
@@ -1696,6 +1711,11 @@ class AgentScreenFeed {
      *  own transcript on the mouse wheel. A swipe goes to it as wheel turns
      *  then, as a trackpad's would on the Mac. */
     val wheel: Boolean get() = wheelGoesToApp(agentName, linesAbove, alt, sgrMouse)
+    /** The lines a notch of the wheel moves the agent's transcript: a line
+     *  and a half in Claude Code; three in Antigravity's full screen, which a
+     *  turn per line and a half sent twice as far as the finger, in jumps
+     *  (X: @Orz_C). */
+    val wheelLines: Float get() = if (agentName == "agy") 3f else 1.5f
     /** What pane.get last said: the agent, and the lines herdr keeps above
      *  the screen (null: not said, as herdr-core never does). */
     private var agentName by mutableStateOf<String?>(null)
@@ -1751,6 +1771,8 @@ class AgentScreenFeed {
     private var ownRows: Int? = null
     /** The screen socket while it is open, to ask on. */
     private var live: BackendSocket? = null
+    /** When the pane was last asked for a size or given its own back. */
+    @Volatile private var resizedAt = 0L
 
     private fun sizeMessage(size: Pair<Int, Int>): String =
         JsonValue.of("type" to "size", "cols" to size.first, "rows" to size.second, "typing" to true).text
@@ -1776,10 +1798,16 @@ class AgentScreenFeed {
         if (want == null) {
             ownCols = null
             ownRows = null
-            if (had != null && s != null) say(s, JsonValue.of("type" to "release").text)
+            if (had != null && s != null) {
+                resizedAt = System.nanoTime()
+                say(s, JsonValue.of("type" to "release").text)
+            }
         } else {
             if (had == null) { ownCols = cols; ownRows = rows }
-            if (s != null) say(s, sizeMessage(want))
+            if (s != null) {
+                resizedAt = System.nanoTime()
+                say(s, sizeMessage(want))
+            }
         }
     }
 
@@ -1787,6 +1815,7 @@ class AgentScreenFeed {
     fun dropHistory() {
         history = null
         historyLines = 0
+        historyRows = 0
         historyFull = false
     }
 
@@ -1803,6 +1832,52 @@ class AgentScreenFeed {
             if (keyboardRows != null) r = minOf(r, max(2, keyboardRows))
             return if (c == own.first && r == own.second) null else c to r
         }
+
+        /** A bigger read of the lines above ([new]), cut where the one shown
+         *  ([old]) ended. The reader is kept as far from the bottom as they
+         *  were, so whatever the agent wrote between the reads, left at the
+         *  bottom, carried them down past a stretch of the conversation they
+         *  never saw — a long reply streaming while they read back threw
+         *  them whole pages on (X: @Orz_C). The old read's last [liveRows]
+         *  were the live screen, redrawn since, so the lines just above them
+         *  find its place. Null when they aren't there (the agent cleared
+         *  and drew it all again, as agy does on a resize). */
+        fun anchoredRead(old: String, new: String, liveRows: Int): String? {
+            val o = ANSIText.strip(old).split("\n")
+            val raw = new.split("\n")
+            val n = ANSIText.strip(new).split("\n")
+            if (n.size != raw.size) return null
+            val live = liveRows.coerceIn(0, o.size)
+            val end = o.size - live
+            val size = min(ANCHOR_LINES, end)
+            val block = o.subList(end - size, end)
+            // Too few lines, or too plain to be found in one place.
+            if (block.count { it.isNotBlank() } < 3) return null
+            var j = n.size - size
+            while (j >= 0) {
+                if (n[j] == block[0] && n.subList(j, j + size) == block) {
+                    val cut = min(raw.size, j + size + live)
+                    return if (cut == raw.size) new else raw.subList(0, cut).joinToString("\n")
+                }
+                j -= 1
+            }
+            return null
+        }
+        private const val ANCHOR_LINES = 12
+
+        /** A frame pushed right after a resize that is far emptier than the
+         *  screen shown, for a pane of [rows]: the agent caught between
+         *  clearing its screen and drawing it again. */
+        fun tornRedraw(shown: String, next: String, rows: Int?): Boolean {
+            fun written(t: String) = ANSIText.strip(t).split("\n").count { it.isNotBlank() }
+            val had = written(shown)
+            if (had < 4) return false
+            val want = if (rows != null && rows > 0) min(had, rows) else had
+            return written(next) * 3 < want
+        }
+        /** How long after a resize a frame may be held, and for how long. */
+        const val REDRAW_WINDOW_NS = 2_000_000_000L
+        const val REDRAW_HOLD_NS = 400_000_000L
 
         /** Agents that draw full-screen and take the wheel. A program that
          *  doesn't ask for the mouse would get the turns as typed text, so
@@ -1899,7 +1974,41 @@ class AgentScreenFeed {
         }
         live = s
         // A socket that dropped gave the size back: ask again.
-        asked?.let { say(s, sizeMessage(it)) }
+        asked?.let {
+            resizedAt = System.nanoTime()
+            say(s, sizeMessage(it))
+        }
+        // A frame held back while the agent draws itself again after a
+        // resize, and since when frames have been.
+        var held: Job? = null
+        var heldSince = 0L
+        fun show(read: JsonValue?, cursor: TerminalCursor?) {
+            held?.cancel()
+            held = null
+            val raw = read?.get("text")?.string ?: ""
+            val now = System.nanoTime()
+            // The keyboard went up or down and the pane was resized: an
+            // agent that clears its screen and draws it all again (agy) is
+            // caught by a push or two half-drawn, or blank, and the whole
+            // screen flashed (X: @Orz_C). Such a frame waits a moment for
+            // the drawn one; one still there after it is shown.
+            if (now - resizedAt < REDRAW_WINDOW_NS && tornRedraw(text, raw, rows) &&
+                (heldSince == 0L || now - heldSince < REDRAW_HOLD_NS)
+            ) {
+                if (heldSince == 0L) heldSince = now
+                val wait = (REDRAW_HOLD_NS - (now - heldSince)) / 1_000_000
+                held = outer.launch {
+                    delay(max(0L, wait))
+                    heldSince = 0L
+                    apply(raw, cursor)
+                    applyModes(read)
+                }
+                return
+            }
+            heldSince = 0L
+            apply(raw, cursor)
+            applyModes(read)
+        }
         try {
             var seq = 0.0
             for (m in s.messages) {
@@ -1913,8 +2022,7 @@ class AgentScreenFeed {
                         if (n <= seq) continue
                         seq = n
                         apply(j["cols"]?.double, j["rows"]?.double)
-                        apply(j["read"]?.get("text")?.string ?: "", TerminalCursor.from(j["cursor"] ?: j["read"]?.get("cursor")))
-                        applyModes(j["read"])
+                        show(j["read"], TerminalCursor.from(j["cursor"] ?: j["read"]?.get("cursor")))
                     }
                     "closed" -> return FollowEnd.Gone
                 }
@@ -1923,6 +2031,7 @@ class AgentScreenFeed {
             throw e
         } catch (_: Throwable) {
         } finally {
+            held?.cancel()
             if (live === s) live = null
             watchdog.cancel()
             withContext(NonCancellable + Dispatchers.IO) { runCatching { s.close() } }
@@ -2036,6 +2145,8 @@ fun AgentScreenView(
     var epoch by remember { mutableIntStateOf(0) }
     /** What the input method is composing; it goes in once picked. */
     var preedit by remember { mutableStateOf("") }
+    /** The composing row's height, with its gap. */
+    var preeditPx by remember { mutableIntStateOf(0) }
     /** The hidden field's value: a zero-width space, then `line`. Backspace
      *  on nothing deletes the space, which is how it is heard at all. */
     var keyField by remember { mutableStateOf(TextFieldValue(KEY_SENTINEL, TextRange(1))) }
@@ -2169,10 +2280,14 @@ fun AgentScreenView(
     val lineHeightPx = remember(shownSize, family) {
         measurer.measure("M", terminalFace(shownSize.toFloat())).size.height
     }
+    // The composing row (pinyin, kana) over the strip is left out: it comes
+    // and goes with every word, and each time the pane was sized again and
+    // the agent drew its whole screen again, a flash (X: @Orz_C).
+    val room = viewport.height + if (preedit.isNotEmpty()) preeditPx else 0
     val rowsAbove = if (stripShown && viewport.height > 0 && lineHeightPx > 0)
-        max(2, ((viewport.height - insetPx * 2) / lineHeightPx).toInt()) else null
+        max(2, ((room - insetPx * 2) / lineHeightPx).toInt()) else null
     val phoneGrid = if (widthMode == TerminalWidthMode.Reflow && feed.alt && viewport.height > 0 && lineHeightPx > 0)
-        phoneColumns to max(2, ((viewport.height - insetPx * 2) / lineHeightPx).toInt()) else null
+        phoneColumns to max(2, ((room - insetPx * 2) / lineHeightPx).toInt()) else null
     LaunchedEffect(rowsAbove, feed.cols, phoneGrid) {
         // The keyboard slides in a frame at a time, a pinch or rotation
         // settles: ask once it has.
@@ -2286,15 +2401,25 @@ fun AgentScreenView(
                         return@collect
                     }
                     if (feed.history != null && moving) fromBottom = m - v
-                    if (!moving) return@collect
+                    // Back at the bottom once the finger and the fling have
+                    // stopped there. Not on the way: with the keyboard up the
+                    // live screen is about the window, a drag down and up again
+                    // crossed the bottom, and the live screen (lines on from
+                    // the history's end) swapped in under the finger, then the
+                    // history again from a fresh read — the page jumped in
+                    // chunks instead of following the finger (X: @Orz_C).
+                    if (!moving) {
+                        if (feed.history != null && wasAway && m - v <= 4) {
+                            wasAway = false
+                            feed.dropHistory()
+                        }
+                        return@collect
+                    }
                     if (v <= 0 && m > 0 || m == 0) {
                         fromBottom = m - v
                         launch { feed.loadHistory(agents, pane.id) }
                     }
-                    if (feed.history != null) {
-                        if (m - v > 4) wasAway = true
-                        else if (wasAway) { wasAway = false; feed.dropHistory() }
-                    }
+                    if (feed.history != null && m - v > 4) wasAway = true
                 }
             }
             Box(
@@ -2385,11 +2510,11 @@ fun AgentScreenView(
                     }
                     // A program that scrolls itself has nothing above its
                     // screen to read back: the swipe turns its wheel instead.
-                    .pointerInput(feed.wheel, shownSize) {
+                    .pointerInput(feed.wheel, shownSize, feed.wheelLines) {
                         if (!feed.wheel) return@pointerInput
-                        // A turn per line and a half: what a notch moves
-                        // Claude Code's transcript, so the text keeps up.
-                        val step = (shownSize.toFloat() * 1.25f).sp.toPx() * 1.5f
+                        // A turn per notch's worth of lines, so the text
+                        // keeps up with the finger and no faster.
+                        val step = (shownSize.toFloat() * 1.25f).sp.toPx() * feed.wheelLines
                         var moved = 0f
                         var sent = 0f
                         detectVerticalDragGestures(onDragStart = { moved = 0f; sent = 0f }) { change, dy ->
@@ -2467,7 +2592,8 @@ fun AgentScreenView(
                     preedit,
                     IosFont.body.monospaced,
                     Theme.Text.primary,
-                    Modifier.padding(horizontal = Theme.Spacing.gutter)
+                    Modifier.onSizeChanged { preeditPx = it.height + with(density) { 8.dp.roundToPx() } }
+                        .padding(horizontal = Theme.Spacing.gutter)
                         .floatingChrome(CircleShape).padding(horizontal = 12.dp, vertical = 6.dp),
                     maxLines = 1,
                 )

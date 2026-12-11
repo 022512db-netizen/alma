@@ -77,6 +77,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.composed
+import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.offset
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
@@ -1000,14 +1003,17 @@ private fun AgentChatView(
             label = "goal-chip",
         )
         val top = barBottom + goalRoom + leadRoom
-        val insetDp = with(density) { insetHeight.toDp() }
+        // Read where it is laid out, not here: the composer's height follows
+        // the keyboard a frame at a time, and reading it here composed the
+        // whole pane and its transcript again on every one of those frames.
+        val insetDp = remember(density) { { with(density) { insetHeight.toDp() } } }
         when {
             phase is AgentChatModel.Phase.Loading && model.items.isEmpty() && model.sending.isEmpty() ->
-                Box(Modifier.fillMaxSize().padding(top = top, bottom = insetDp), contentAlignment = Alignment.Center) { Spinner() }
+                Box(Modifier.fillMaxSize().padding(top = top).bottomInset(insetDp), contentAlignment = Alignment.Center) { Spinner() }
             // A new chat's first message shows the moment it's sent, before
             // the agent has written a transcript.
             phase is AgentChatModel.Phase.Unavailable && model.sending.isEmpty() ->
-                Box(Modifier.fillMaxSize().padding(top = top, bottom = insetDp), contentAlignment = Alignment.Center) {
+                Box(Modifier.fillMaxSize().padding(top = top).bottomInset(insetDp), contentAlignment = Alignment.Center) {
                     ContentUnavailable(
                         "No conversation yet",
                         "bubble.left.and.text.bubble.right",
@@ -1030,7 +1036,7 @@ private fun AgentChatView(
                     )
                 }
             phase is AgentChatModel.Phase.Failed && model.items.isEmpty() && model.sending.isEmpty() ->
-                Box(Modifier.fillMaxSize().padding(top = top, bottom = insetDp), contentAlignment = Alignment.Center) {
+                Box(Modifier.fillMaxSize().padding(top = top).bottomInset(insetDp), contentAlignment = Alignment.Center) {
                     ContentUnavailable("Couldn't load the chat", "wifi.exclamationmark", phase.message)
                 }
             else -> CompositionLocalProvider(LocalSendFlight provides model.flight, LocalHerdrSendPrompt provides sendPrompt, LocalHerdrRewind provides if (canRewind) ({ id: String -> openRewind(id) }) else null) {
@@ -1252,7 +1258,7 @@ private fun AgentChatView(
 
 @Composable
 private fun AgentTranscript(
-    app: AppModel, model: AgentChatModel, restart: AgentRestart?, sentCount: Int, ripple: SendRipple, top: androidx.compose.ui.unit.Dp, inset: androidx.compose.ui.unit.Dp, working: Boolean,
+    app: AppModel, model: AgentChatModel, restart: AgentRestart?, sentCount: Int, ripple: SendRipple, top: androidx.compose.ui.unit.Dp, inset: () -> androidx.compose.ui.unit.Dp, working: Boolean,
     /** Quote a passage of an agent message (from Select Text). */
     onQuote: (AgentQuote) -> Unit = {},
     find: AgentFindState = remember { AgentFindState() },
@@ -1334,8 +1340,9 @@ private fun AgentTranscript(
             if (!scrolling && !following) following = endGap() <= with(density) { 2.dp.toPx() }
         }
     }
-    // The end stays in view while following, as rows arrive and grow.
-    LaunchedEffect(model.items, model.sending, inset, following) {
+    // The end stays in view while following, as rows arrive and grow. (The
+    // keyboard's frames are pinned where the list is laid out, below.)
+    LaunchedEffect(model.items, model.sending, following) {
         if (!following || model.items.isEmpty()) return@LaunchedEffect
         list.scrollToItem(lastIndex, Int.MAX_VALUE / 2)
     }
@@ -1561,11 +1568,13 @@ private fun AgentTranscript(
         LocalHerdrCites provides cites,
         LocalHerdrQuote provides onQuote,
         LocalCiteJumper provides jumper,
-        me.yetone.alma.chat.LocalListScrolling provides { list.isScrollInProgress },
+        // The same lambda each time: a new one, through a static local,
+        // composed every row again whenever the transcript did.
+        me.yetone.alma.chat.LocalListScrolling provides remember(list) { { list.isScrollInProgress } },
     ) {
         LazyColumn(
             state = list,
-            modifier = Modifier.fillMaxSize().glassSource().sendRipple(ripple).touchRipple().interactiveKeyboardDismiss().pointerInput(Unit) {
+            modifier = Modifier.fillMaxSize().pinsEndOnInset(list, inset) { following }.glassSource().sendRipple(ripple).touchRipple().interactiveKeyboardDismiss().pointerInput(Unit) {
                 // A tap on the conversation puts the keyboard away, as in Alma's own chats.
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false)
@@ -1575,11 +1584,11 @@ private fun AgentTranscript(
                     }
                 }
             },
-            contentPadding = PaddingValues(start = Theme.Spacing.gutter, end = Theme.Spacing.gutter, top = top + 12.dp, bottom = inset + 11.dp),
+            contentPadding = remember(top, inset) { InsetPadding(Theme.Spacing.gutter, top + 12.dp) { inset() + 11.dp } },
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             if (model.hasOlder) {
-                item("older") {
+                item("older", contentType = "older") {
                     Box(
                         Modifier.fillMaxWidth().padding(vertical = 6.dp).pressable {
                             val backend = app.backend(computer) ?: return@pressable
@@ -1604,7 +1613,8 @@ private fun AgentTranscript(
                 }
             }
             // Tool calls and thinking between two messages fold into one line.
-            items(groups, key = { it.id }) { group ->
+            // Rows of a kind reuse each other's nodes as they scroll in.
+            items(groups, key = { it.id }, contentType = { if (it.isSteps) "steps" else it.items[0].kind.name }) { group ->
                 val marked = citeMark?.takeIf { c -> markedRow != null && group.items.any { it.id == markedRow } }
                 val citeMarks: TextMarker? = remember(marked, markColor) { marked?.let { c -> citeMarker(c, markColor) { markLevel } } }
                 // Only what was said and what the agent answered is searched.
@@ -1633,7 +1643,7 @@ private fun AgentTranscript(
             // Sent from here and not in the transcript yet. It moves in, but
             // goes in the frame the real message takes its place: fading it
             // out drew the message twice and slid the chat about.
-            items(model.sending, key = { it.id }) { item ->
+            items(model.sending, key = { it.id }, contentType = { "sending" }) { item ->
                 // Words flown in land as they stay: no fade under them.
                 val flown = model.flight.key == item.id
                 Box(Modifier.animateItem(fadeInSpec = if (flown) null else Motion.snappy(), placementSpec = Motion.snappyOffset, fadeOutSpec = null)) {
@@ -1655,10 +1665,15 @@ private fun AgentTranscript(
     /** The list row of a sent message: its own group, or its row among
      *  those being sent; null while it's on a page not loaded. Read from
      *  the model as it is now, for a jump that loads pages on the way. */
+    // By id: the rail asks for every mark's row on each frame of a scroll,
+    // and a search through the groups for each was most of a long chat's
+    // scroll frame (X: @Orz_C).
+    val groupRows = remember(groups) { HashMap<String, Int>(groups.size * 2).apply { groups.forEachIndexed { i, g -> put(g.id, i) } } }
     fun railRow(id: String): Int? {
         val older = if (model.hasOlder) 1 else 0
-        val gs = if (model.items === groupsOf) groups else AgentChatGroup.grouping(model.items)
-        val g = gs.indexOfFirst { it.id == id }
+        val now = model.items === groupsOf
+        val gs = if (now) groups else AgentChatGroup.grouping(model.items)
+        val g = if (now) groupRows[id] ?: -1 else gs.indexOfFirst { it.id == id }
         if (g >= 0) return g + older
         val s = model.sending.indexOfFirst { it.id == id }
         return if (s >= 0) older + gs.size + s else null
@@ -1668,7 +1683,7 @@ private fun AgentTranscript(
     me.yetone.alma.chat.TurnRail(
         if (find.open) emptyList() else railMarks,
         railCurrent,
-        Modifier.padding(top = top, bottom = inset),
+        Modifier.padding(top = top).bottomInset(inset),
     ) { id ->
         railJumpJob?.cancel()
         following = false
@@ -1708,7 +1723,7 @@ private fun AgentTranscript(
         }
     }
     DisposableEffect(endArrow) { onDispose { endArrow.away = false } }
-    Box(Modifier.fillMaxSize().padding(bottom = inset), contentAlignment = Alignment.BottomEnd) {
+    Box(Modifier.fillMaxSize().bottomInset(inset), contentAlignment = Alignment.BottomEnd) {
         AnimatedVisibility(
             away && !endArrow.onChips,
             enter = scaleIn(Motion.snappy(), initialScale = 0.6f) + fadeIn(Motion.snappy()),
@@ -3665,4 +3680,54 @@ private fun sessionMissText(pane: HerdrPane, miss: AgentChatModel.SessionMiss?):
         }
     }
     return why + "\n\n" + where.joinToString("\n")
+}
+
+/** Padding at the bottom read while laid out ([bottom] reads state), so the
+ *  keyboard's frames lay the list out again without composing it. */
+@androidx.compose.runtime.Stable
+internal class InsetPadding(
+    private val sides: androidx.compose.ui.unit.Dp,
+    private val top: androidx.compose.ui.unit.Dp,
+    private val bottom: () -> androidx.compose.ui.unit.Dp,
+) : PaddingValues {
+    override fun calculateLeftPadding(layoutDirection: androidx.compose.ui.unit.LayoutDirection) = sides
+    override fun calculateRightPadding(layoutDirection: androidx.compose.ui.unit.LayoutDirection) = sides
+    override fun calculateTopPadding() = top
+    override fun calculateBottomPadding() = bottom()
+}
+
+/** `padding(bottom = inset())`, read while laid out. */
+internal fun Modifier.bottomInset(inset: () -> androidx.compose.ui.unit.Dp): Modifier = layout { measurable, constraints ->
+    val b = inset().roundToPx().coerceAtLeast(0)
+    val p = measurable.measure(constraints.offset(vertical = -b))
+    layout(p.width, constraints.constrainHeight(p.height + b)) { p.place(0, 0) }
+}
+
+/**
+ * While following, the end stays in sight in the same layout pass that the
+ * bottom inset (the composer riding the keyboard) changes. An effect closed
+ * the gap a frame later, so every frame of the keyboard drew the end under
+ * the composer and then pulled it up — the conversation shook all the way
+ * up and down (X: @Orz_C). requestScrollToItem is applied by the list's
+ * measure, which comes right after this.
+ */
+internal fun Modifier.pinsEndOnInset(
+    list: androidx.compose.foundation.lazy.LazyListState,
+    inset: () -> androidx.compose.ui.unit.Dp,
+    following: () -> Boolean,
+): Modifier = composed {
+    val seen = remember { intArrayOf(Int.MIN_VALUE) }
+    layout { measurable, constraints ->
+        val b = inset().roundToPx()
+        if (b != seen[0]) {
+            val first = seen[0] == Int.MIN_VALUE
+            seen[0] = b
+            androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation {
+                val n = list.layoutInfo.totalItemsCount
+                if (!first && n > 0 && following() && !list.isScrollInProgress) list.requestScrollToItem(n - 1, Int.MAX_VALUE / 2)
+            }
+        }
+        val p = measurable.measure(constraints)
+        layout(p.width, p.height) { p.place(0, 0) }
+    }
 }

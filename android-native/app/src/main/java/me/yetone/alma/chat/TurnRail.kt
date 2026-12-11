@@ -442,6 +442,12 @@ private class RailGripNode(
 
     override fun onPointerEvent(pointerEvent: PointerEvent, pass: PointerEventPass, bounds: IntSize) {
         if (pass != PointerEventPass.Initial) return
+        // A finger whose lift never came (the touch went to a menu's window)
+        // is let go when a new one lands, so the rail doesn't keep holding
+        // a touch that is over.
+        if (finger != null && pointerEvent.changes.none { it.id == finger } &&
+            pointerEvent.changes.any { it.changedToDownIgnoreConsumed() }
+        ) end(lifted = false)
         val id = finger
         if (id == null) {
             val down = pointerEvent.changes.firstOrNull { it.changedToDownIgnoreConsumed() } ?: return

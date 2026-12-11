@@ -79,9 +79,17 @@ fun AgentChatItemView(item: HerdrChatItem, run: Int = 1) {
  *  thinking between two messages. `run`: which time this row's slash
  *  command came round (iOS keeps CommandRuns in the environment; the pane
  *  groups every item it has loaded in one pass, so it is counted here). */
+@androidx.compose.runtime.Immutable
 class AgentChatGroup(val items: List<HerdrChatItem>, val run: Int = 1) {
     val id: String get() = items[0].id
     val isSteps: Boolean get() = items[0].isStep
+
+    // Grouped again on every transcript update: a group with the same items
+    // is the same group, so its row is skipped instead of composed again —
+    // every row on screen was, for each word streamed (X: @Orz_C).
+    override fun equals(other: Any?): Boolean =
+        this === other || other is AgentChatGroup && run == other.run && items == other.items
+    override fun hashCode(): Int = items.hashCode() * 31 + run
 
     companion object {
         fun grouping(items: Iterable<HerdrChatItem>): List<AgentChatGroup> {
@@ -293,7 +301,6 @@ private fun AssistantText(text: String, id: String = "") {
     var menu by remember { mutableStateOf(false) }
     val anchor = rememberContextMenuAnchor()
     var selecting by remember { mutableStateOf(false) }
-    val items = MessageMenu(text) { selecting = true }
     // A long press is the message's menu (Copy, Select Text, Share), so the
     // markdown hosts no selection of its own; Select Text picks any part.
     // chat/LiveTranslate.kt: an agent's reply may show its translation.
@@ -304,6 +311,9 @@ private fun AssistantText(text: String, id: String = "") {
         }
     }
     if (menu) {
+        // Made when it opens: its links are read from the whole text, which
+        // every row did on every frame of a scroll or a streamed word.
+        val items = MessageMenu(text) { selecting = true }
         MessageContextMenu(items, alignEnd = false, anchor = anchor, onDismiss = { menu = false }) { MessagePreview(text, user = false) }
     }
     val quote = LocalHerdrQuote.current?.takeIf { id.isNotEmpty() }
@@ -332,7 +342,7 @@ private fun UserBubble(item: HerdrChatItem) {
             item.images.forEach { key(it.url) { RemoteImage(HerdrMedia.url(it.url), 220.dp) } }
             HerdrMedia.imagePaths(item.text ?: "").forEach { key(it) { RemoteImage(HerdrMedia.url(it), 220.dp) } }
             // What Alma added under a card's task folds under the bubble.
-            val (text, boardContext) = BoardContext.split(item.text ?: "")
+            val (text, boardContext) = remember(item.text) { BoardContext.split(item.text ?: "") }
             if (text.isNotEmpty()) {
                 var menu by remember { mutableStateOf(false) }
                 val anchor = rememberContextMenuAnchor()
@@ -340,9 +350,6 @@ private fun UserBubble(item: HerdrChatItem) {
                 // A sent message the chat can go back to before (AgentRewind.kt);
                 // not one still on its way.
                 val rewind = LocalHerdrRewind.current?.takeIf { !item.id.startsWith("sending-") }
-                val items = MessageMenu(text) { selecting = true }.let { base ->
-                    if (rewind == null) base else base + MenuItem("Rewind to here", "arrow.uturn.backward") { rewind(item.id) }
-                }
                 // A quote on top reads as its card, the rest below it.
                 val cite = LocalHerdrCites.current[item.id]
                 val rest = if (cite == null) text else HerdrQuote.split(text)?.second ?: text
@@ -364,6 +371,9 @@ private fun UserBubble(item: HerdrChatItem) {
                     }
                 }
                 if (menu) {
+                    val items = MessageMenu(text) { selecting = true }.let { base ->
+                        if (rewind == null) base else base + MenuItem("Rewind to here", "arrow.uturn.backward") { rewind(item.id) }
+                    }
                     MessageContextMenu(items, alignEnd = true, anchor = anchor, onDismiss = { menu = false }) { MessagePreview(text, user = true) }
                 }
                 if (selecting) SelectTextSheet(text) { selecting = false }

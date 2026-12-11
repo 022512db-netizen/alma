@@ -762,11 +762,20 @@ object HerdrMedia {
      *  ("全开：/tmp/a.png") but not a word or another path, and "//" is a
      *  URL's, not a path; CJK punctuation ends one. */
     fun imagePaths(text: String): List<String> {
+        if (text.isEmpty()) return emptyList()
+        synchronized(pathsSeen) { pathsSeen[text] }?.let { return it }
         val seen = HashSet<String>()
-        return imagePattern.findAll(text).mapNotNull { m ->
+        val out = imagePattern.findAll(text).mapNotNull { m ->
             val p = m.groupValues[1]
             if (seen.add(p)) p else null
         }.toList()
+        synchronized(pathsSeen) { pathsSeen[text] = out }
+        return out
+    }
+    /** The paths last found, by text: every row on screen looked through its
+     *  whole message again on each frame it was composed (X: @Orz_C). */
+    private val pathsSeen = object : java.util.LinkedHashMap<String, List<String>>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<String>>?) = size > 128
     }
 }
 

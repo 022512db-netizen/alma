@@ -120,18 +120,27 @@ fun Modifier.interactiveKeyboardDismiss(): Modifier {
                 // Grabbed only by a finger that crosses the edge moving down,
                 // not one that lands on it.
                 var armed = false
-                while (true) {
-                    val event = awaitPointerEvent(PointerEventPass.Initial)
-                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                    if (!change.pressed) break
-                    tracker.addPosition(change.uptimeMillis, change.position)
-                    val y = change.position.y + origin[0]
-                    val keyboardTop = rootHeight - (grab.controller?.currentInsets?.bottom ?: grab.imeBottom)
-                    if (!armed && y < keyboardTop) armed = true
-                    if (armed && grab.controller == null && grab.signal == null && grab.imeBottom > 0 && y > keyboardTop) grab.take()
-                    grab.follow(rootHeight - y)
+                var released = false
+                try {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) break
+                        tracker.addPosition(change.uptimeMillis, change.position)
+                        val y = change.position.y + origin[0]
+                        val keyboardTop = rootHeight - (grab.controller?.currentInsets?.bottom ?: grab.imeBottom)
+                        if (!armed && y < keyboardTop) armed = true
+                        if (armed && grab.controller == null && grab.signal == null && grab.imeBottom > 0 && y > keyboardTop) grab.take()
+                        grab.follow(rootHeight - y)
+                    }
+                    released = true
+                    grab.release(tracker.calculateVelocity().y) { clear.value() }
+                } finally {
+                    // A touch cut off (the gesture restarted, the screen
+                    // left) still lets the keyboard go: one held by a
+                    // finger that never lifted kept the window's insets.
+                    if (!released) grab.release(0f) { clear.value() }
                 }
-                grab.release(tracker.calculateVelocity().y) { clear.value() }
             }
         }
 }
