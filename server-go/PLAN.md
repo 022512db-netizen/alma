@@ -26626,3 +26626,30 @@ LAN host given as an IPv4 address (no proxy agent, one address, so no
 autoSelectFamily aggregate) is `connect ECONNREFUSED|EHOSTUNREACH|ENETUNREACH
 ip:port`, net.connect's text (Winsock's numbers too). Hostnames, proxied
 hosts and timeouts stay Node's.
+
+## G292 — a Windows send no longer wakes Node for the prompt's shell fact
+
+Every idle send on Windows handed its turn to Node: the turn_prompt
+"prompt" body was not built in Go ("the shell fact on Windows"), because
+turn-prompt.ts shellFact() is getShellInfo() (electron/shellDetector.ts),
+which only Node resolved.
+
+- `internal/winshell` is shellDetector.ts's win32 half: `Pref` is
+  configureWindowsShellPreference's reading of general.windowsShell,
+  `GitBashPath` is getWindowsGitBashPath (git.exe / git.cmd on PATH, then
+  the usual install folders), `PowerShellPath` is getWindowsPowerShellPath
+  (pwsh.exe on PATH, its install folders, else powershell.exe), `IsPwsh`,
+  and `Resolve` is getShellInfo on win32.
+- `server/g292_winshell.go`: `winShellPref` reads the stored settings as
+  Node's process applies them (at start, after each write and reset): no
+  row or a non-object general is "auto"; a row that does not parse leaves
+  it to Node, which keeps whatever preference it had. The env is the Node
+  child's, read case-insensitively (`nodeGetenvFold`: Path is PATH).
+- `turnprep.BodyInputs` carries `WinShell` / `WinShellWhy`; the prompt
+  body's `shell` is `{type, path, pwsh}` on Windows, null elsewhere.
+- Node caches its getShellInfo for the process; Go resolves it per send.
+  They differ only when Git or pwsh is installed or removed while a Node
+  is up, and an idle Node resolves afresh when it starts anyway.
+- Kill switch `ALMA_NODE_WIN_SHELL=1`: the prompt body is Node's again.
+- Still Node's on Windows: the Bash tool's block (goBashBlock), run_script's
+  setup (nodePaths), and the tools outside WINDOWS_NATIVE_KINDS.

@@ -141,9 +141,12 @@ type BodyInputs struct {
 	Headless bool
 	// PromptWhy: why the prompt body's inputs were not read ("" = read).
 	PromptWhy string
-	// Windows: the host is Windows (the prompt body's shell fact is
-	// getShellInfo's, not built in Go).
-	Windows bool
+	// Windows: the host is Windows; its prompt body carries WinShell,
+	// turn-prompt.ts shellFact() ({type, path, pwsh}, G292), or not built
+	// (WinShellWhy) when nil.
+	Windows     bool
+	WinShell    *jsonx.Object
+	WinShellWhy string
 	// Messages: the turn's messages as Node's turn.messages holds them at
 	// the frame (threadshttp.TurnMessagesResult.Prompt), nil with MessagesWhy.
 	Messages    []*jsonx.Object
@@ -183,8 +186,8 @@ func PromptBodies(e EnteredSend, in BodyInputs) map[string]Body {
 		switch {
 		case in.PromptWhy != "":
 			return Body{Why: in.PromptWhy}
-		case in.Windows:
-			return Body{Why: "the shell fact on Windows"}
+		case in.Windows && in.WinShell == nil:
+			return Body{Why: orWhy(in.WinShellWhy, "the shell fact on Windows")}
 		case in.Workspace == nil:
 			return Body{Why: "no workspace read"}
 		case in.Workspace.Why != "":
@@ -203,7 +206,11 @@ func PromptBodies(e EnteredSend, in BodyInputs) map[string]Body {
 		b.Set("workspaceHostId", host)
 		b.Set("nowMs", in.NowMs)
 		b.Set("crewCatalog", in.CrewCatalog)
-		b.Set("shell", nil)
+		if in.Windows {
+			b.Set("shell", in.WinShell)
+		} else {
+			b.Set("shell", nil)
+		}
 		b.Set("headless", in.Headless)
 		return Body{Value: b}
 	})

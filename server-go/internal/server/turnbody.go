@@ -25,6 +25,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/turnprep"
 	"github.com/yetone/alma/server-go/internal/turnprompt"
 	"github.com/yetone/alma/server-go/internal/turnrefs"
+	"github.com/yetone/alma/server-go/internal/winshell"
 	"github.com/yetone/alma/server-go/internal/workspaces"
 )
 
@@ -252,6 +253,9 @@ type promptBuild struct {
 // takes Go's own.
 func (s *Server) buildPromptBodies(ctx context.Context, db *sql.DB, threadID, prepareID string, e turnprep.EnteredSend, node *jsonx.Object) promptBuild {
 	bi := turnprep.BodyInputs{ThreadID: threadID, Windows: runtime.GOOS == "windows", Sections: s.bodySections(), Activity: false}
+	if bi.Windows { // G292: getShellInfo in Go
+		bi.WinShell, bi.WinShellWhy = s.winShellFact(ctx, db, winshell.FileExists)
+	}
 	borrowedWhy := ""
 	if node != nil {
 		// The clock, the activity store and the ephemeral context are Node's
