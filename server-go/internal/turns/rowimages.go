@@ -107,6 +107,34 @@ func PersistUIMessageImages(norm []byte, dataDir string, publicPort int) ([]byte
 	return row.stored, true
 }
 
+// RewriteImageRow is databaseService.updateMessageContent for a row whose
+// image URLs getThread just pointed at the gallery cache (G376): the row
+// (message, updatedAt) and its gallery rows, in tx. The text is unchanged,
+// so the caller refreshes the FTS row after commit. ok=false: a shape Go
+// leaves to Node (prepareImageRow's), before a write; the caller rolls back
+// on an error.
+func RewriteImageRow(ctx context.Context, tx *sql.Tx, dataDir string, publicPort int, threadID, id string, msg *jsonx.Object, updatedAt string) (bool, error) {
+	norm := jsonx.Marshal(msg)
+	img := (&Runner{DataDir: dataDir, PublicPort: publicPort}).prepareImageRow(norm)
+	if img == nil || !bytes.Equal(img.stored, norm) {
+		return false, nil
+	}
+	res, err := tx.ExecContext(ctx, `UPDATE chat_messages SET message = ?, updated_at = ? WHERE id = ?`, string(norm), updatedAt, id)
+	if err != nil {
+		return false, err
+	}
+	if n, err := res.RowsAffected(); err != nil || n != 1 {
+		return false, err
+	}
+	if err := img.syncGallery(ctx, tx, threadID, id); err != nil {
+		if errors.Is(err, errGalleryToNode) {
+			return false, nil
+		}
+		return false, err
+	}
+	return true, nil
+}
+
 // prepareImageRow applies persistUIMessageImages to norm (the JSON.stringify
 // text of the snapshot), writing the cache files, and lists the gallery
 // images of the result. nil: Node writes the row.

@@ -27904,3 +27904,17 @@ imageRowWhy names it: "image data URL", "stale gallery URL",
 "no public port", a part's shape. The wake reads
 "(image parts: <case>)", so the next port (Node's rewrite in Go) starts
 from the case users hit. Test: threadshttp TestG375bImageWhys.
+
+## G376 — getThread's gallery URL rewrite in Go
+
+An image file part whose gallery row (`${id}-${n}`) has a file on disk but
+whose url is not `localhost:<port>/api/gallery/cache/` (the server came up
+on another port, or a data: URL already cached) made every read of its
+thread wake Node (`image parts: stale gallery URL`). getThread now reads
+again in a write transaction and rewrites the url as extractAndPersistImages
+does, persisting it as updateMessageContent does (message and updatedAt,
+gallery re-sync with prior sizes kept via turns.RewriteImageRow, FTS row
+after commit); the response keeps the old updatedAt. The repair and
+chronology write paths use the same pass. Data URLs with no cache file,
+inline PDFs and tool image_base64 stay Node's. Kill switch
+ALMA_NODE_GALLERY_URL_FIX=1.

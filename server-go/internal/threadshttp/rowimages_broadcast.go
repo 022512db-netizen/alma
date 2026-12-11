@@ -37,6 +37,16 @@ func (s *Service) imageRowForBroadcast(tx dbtx, row *jsonx.Object) bool {
 // imageRowWhy is imageRowForBroadcast saying why a row is Node's: a fixed
 // phrase for the wake reason (G375b), "" when Go answers it.
 func (s *Service) imageRowWhy(tx dbtx, row *jsonx.Object) string {
+	return s.imageRowPass(tx, row, nil)
+}
+
+// imageRowPass is imageRowWhy; with fix set (getThread in a write
+// transaction, G376) an image file part whose gallery row has a file on disk
+// but whose url is not this server's gallery cache URL (a stale port, or a
+// data: URL already cached) is rewritten to that URL as
+// extractAndPersistImages does, and fix persists the message
+// (updateMessageContent) before the renderer pass.
+func (s *Service) imageRowPass(tx dbtx, row *jsonx.Object, fix func(id string, msg *jsonx.Object) error) string {
 	if s.PublicPort == 0 {
 		return "no public port"
 	}
@@ -74,7 +84,8 @@ func (s *Service) imageRowWhy(tx dbtx, row *jsonx.Object) string {
 
 	// extractAndPersistImages: nothing to rewrite.
 	imageIndex := 0
-	for _, p := range list {
+	rewritten := false
+	for i, p := range list {
 		po, ok := jsonx.AsObject(p)
 		if !ok {
 			return "part not an object"
@@ -99,12 +110,19 @@ func (s *Service) imageRowWhy(tx dbtx, row *jsonx.Object) string {
 				if strings.Contains(url, marker) {
 					continue
 				}
-				_, has, err := galleryFile(n)
+				fp, has, err := galleryFile(n)
 				if err != nil {
 					return "gallery row read"
 				}
 				if has {
-					return "stale gallery URL" // a gallery file at another port
+					if fix == nil {
+						return staleGalleryWhy // a gallery file at another port
+					}
+					np := po.Clone()
+					np.Set("url", "http://"+marker+filepath.Base(fp))
+					list[i] = np
+					rewritten = true
+					continue
 				}
 				if strings.HasPrefix(url, "data:") {
 					return "image data URL"
@@ -126,6 +144,13 @@ func (s *Service) imageRowWhy(tx dbtx, row *jsonx.Object) string {
 			if _, ok := out.Val("image_base64").(string); ok {
 				return "tool image base64"
 			}
+		}
+	}
+
+	if rewritten {
+		msg.Set("parts", list)
+		if err := fix(id, msg); err != nil {
+			return "gallery URL rewrite"
 		}
 	}
 

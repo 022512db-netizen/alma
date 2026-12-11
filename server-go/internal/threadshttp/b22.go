@@ -652,16 +652,19 @@ func (s *Service) getThread(w http.ResponseWriter, r *http.Request, _ []byte, _ 
 		}
 	}
 	var t *jsonx.Object
-	gone, stale, repair := false, false, false
+	gone, stale, repair, gallery := false, false, false, false
+	var fixed []string // G376: the rows a write transaction below rewrote
 	artDir := s.artifactDir()
 	if err := readTx(r.Context(), db, func(tx dbtx) error {
 		if t, err = readGetThreadImagesAt(tx, id, live, s.threadImages(), win, dead); err != nil || t == nil {
 			gone = errors.Is(err, errWindowGone)
 			var sc *staleChronology
 			var sa *staleArtifact
+			var sg *staleGallery
 			stale = errors.As(err, &sc) && ChronologyRefreshEnabled()
 			repair = errors.As(err, &sa) && artDir != ""
-			if !stale && !repair {
+			gallery = errors.As(err, &sg) && s.galleryFixOn()
+			if !stale && !repair && !gallery {
 				logDefer(id, err)
 			}
 			return err
@@ -670,20 +673,36 @@ func (s *Service) getThread(w http.ResponseWriter, r *http.Request, _ []byte, _ 
 	}); err != nil && repair {
 		// G229: the stale artifact workspace repair in Go.
 		if werr := writeTx(r.Context(), db, func(tx *sql.Tx) (err error) {
-			t, err = repairedRead(tx, artDir, func() (*jsonx.Object, error) { return readGetThreadImagesAt(tx, id, live, s.threadImages(), win, dead) })
+			fixed = fixed[:0]
+			t, err = repairedRead(tx, artDir, func() (*jsonx.Object, error) {
+				return readGetThreadImagesAt(tx, id, live, s.galleryFixImages(r.Context(), tx, &fixed), win, dead)
+			})
 			logDefer(id, err)
 			return err
 		}); werr != nil {
 			return werr
 		}
+		s.reindexFixed(r.Context(), db, fixed)
+	} else if err != nil && gallery {
+		// G376: extractAndPersistImages' gallery URL rewrite in Go.
+		if werr := writeTx(r.Context(), db, func(tx *sql.Tx) (err error) {
+			fixed = fixed[:0]
+			t, err = readGetThreadImagesAt(tx, id, live, s.galleryFixImages(r.Context(), tx, &fixed), win, dead)
+			logDefer(id, err)
+			return err
+		}); werr != nil {
+			return werr
+		}
+		s.reindexFixed(r.Context(), db, fixed)
 	} else if err != nil && stale {
 		// G7 part 5: getThreadWithMessages' chronology refresh in Go, so a
 		// read after a turn does not need Node.
 		var synced *jsonx.Object
 		if werr := writeTx(r.Context(), db, func(tx *sql.Tx) (err error) {
+			fixed = fixed[:0]
 			t, synced, err = refreshThreadChronology(tx, id, func() (*jsonx.Object, error) {
 				return repairedRead(tx, artDir, func() (*jsonx.Object, error) {
-					return readGetThreadImagesAt(tx, id, live, s.threadImages(), nil, dead)
+					return readGetThreadImagesAt(tx, id, live, s.galleryFixImages(r.Context(), tx, &fixed), nil, dead)
 				})
 			})
 			logDefer(id, err)
@@ -691,6 +710,7 @@ func (s *Service) getThread(w http.ResponseWriter, r *http.Request, _ []byte, _ 
 		}); werr != nil {
 			return werr
 		}
+		s.reindexFixed(r.Context(), db, fixed)
 		if synced != nil && s.ThreadSync != nil {
 			if err := s.ThreadSync(r.Context(), "thread_updated", synced); err != nil {
 				log.Printf("[threads-http] thread %s: thread_updated: %v", id, err)
@@ -1014,6 +1034,9 @@ func readGetThreadImagesAt(tx dbtx, id string, live bool, images func(dbtx, *jso
 			return nil, deferWhy("image parts")
 		}
 		if why := images(tx, row); why != "" {
+			if why == staleGalleryWhy {
+				return nil, &staleGallery{deferReason{"image parts: " + why}} // G376
+			}
 			return nil, deferWhy("image parts: " + why) // G375b: which case
 		}
 	}
