@@ -652,6 +652,22 @@ func TestG7dComposePresend(t *testing.T) {
 	if !c2.Owned["presendInGo"] {
 		t.Fatalf("a screenshot replay, G215 on: %q", c2.Not["presendInGo"])
 	}
+	// G333: a history with files too; ALMA_NODE_PRESEND_FILES=1 keeps it Node's.
+	c2 = newComposed("historyInGo", "initialActiveTools")
+	c2.P.Tools = []nodebridge.TurnTool{{Name: "Bash", Builtin: "Bash"}}
+	c2.historyFiles = true
+	composePresend(q, c2)
+	if !c2.Owned["presendInGo"] {
+		t.Fatalf("a history with files: %q", c2.Not["presendInGo"])
+	}
+	env["ALMA_NODE_PRESEND_FILES"] = "1"
+	c2 = newComposed("historyInGo", "initialActiveTools")
+	c2.historyFiles = true
+	composePresend(q, c2)
+	if c2.Owned["presendInGo"] || !strings.Contains(c2.Not["presendInGo"], "files") {
+		t.Fatalf("a history with files, kill switch: %q", c2.Not["presendInGo"])
+	}
+	env["ALMA_NODE_PRESEND_FILES"] = ""
 	env["ALMA_GO_TURN_PRESEND_READ"] = ""
 	c2 = newComposed("historyInGo", "initialActiveTools")
 	c2.shotTools = []string{"ChromeRelayScreenshot"}

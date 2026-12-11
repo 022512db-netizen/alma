@@ -1359,8 +1359,9 @@ func composePresend(q *Request, c *Composed) {
 	case !c.Owned["historyInGo"]:
 		c.not(orWhy(c.Not["historyInGo"], "the history is Node's"), k)
 		return
-	case c.historyFiles:
-		// G247: server.ts leaves a history with files its own pre-send.
+	case c.historyFiles && !presendFilesInGo(q):
+		// G247: server.ts left a history with files its own pre-send; G333
+		// hands it to Go's runner as any other (ALMA_NODE_PRESEND_FILES=1).
 		c.not("a history with files: Node's pre-send compaction", k)
 		return
 	case len(c.readTools)+len(c.mcpTools)+len(c.shotTools) > 0 && (q.Native == nil || q.Native.Getenv == nil || !composeFlag(q.Native.Getenv, "ALMA_GO_TURN_PRESEND_READ")):
@@ -1412,6 +1413,14 @@ func composePresend(q *Request, c *Composed) {
 	}
 	p.PresendInGo = json.RawMessage(b)
 	c.own(k)
+}
+
+// presendFilesInGo: G333 is on — Go's runner runs the pre-send compaction
+// of a history with files (the decision and the compaction were Go's
+// already; Node only ran them before its conversion, as Go's runner runs
+// them before its own).
+func presendFilesInGo(q *Request) bool {
+	return q.Native == nil || q.Native.Getenv == nil || q.Native.Getenv("ALMA_NODE_PRESEND_FILES") != "1"
 }
 
 // PresendDecide is turns.DecideTurnStartCompaction's shouldCompact (set by

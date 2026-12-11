@@ -27281,3 +27281,22 @@ Go now reads and writes safe-storage.ts's format (`enc:` + base64 of
 Left to Node: values Electron Alma sealed (`v10`/`v11`), bytes that are not
 UTF-8 (the block then says why), remote Bash and ACP's secrets env.
 Kill switch ALMA_NODE_SECRET_VALUES=1.
+
+## G333: a history with files keeps its pre-send compaction in Go
+
+With auto compaction on, a thread whose history has pictures (the
+personal main chat's, any gallery-cache image G247 converts in Go) left
+presendInGo to Node: server.ts ran the pre-send compaction itself before
+its conversion, and Go's compose agreed, so the idle driver's composed
+turn_run was never whole and every send on such a thread woke a parked
+Node. The decision (compact-decide) and the compaction (compact_turnstart)
+were Go's already, file parts included (`[File attached: …]`,
+isContentBearingUIPart); only the order around them was Node's. Go's
+runner runs them in the same order (presend, then the conversion with
+G247's file steps over what was kept, TurnHistoryNode carrying the
+presend state when the conversion falls back), so both sides now hand a
+history with files to Go's runner (`presendFilesInGo`, server.ts R7a's
+gate).
+
+- Kill switch: `ALMA_NODE_PRESEND_FILES=1` (both sides).
+- Test: `TestG7dComposePresend` (G333 cases).

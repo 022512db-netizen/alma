@@ -29166,7 +29166,7 @@ ${memoryList}`;
             // part left to Node) keeps the conversion here.
             if (!(activityOn && process.env.ALMA_NODE_TURN_ACTIVITY_PART === '1')) historyInGo = historyForGo();
         }
-        // Request build R7a: a turn whose history is Go's (no file; a Read
+        // Request build R7a: a turn whose history is Go's (files too since G333; a Read
         // tool to replay only with G215 on) leaves its pre-send compaction to Go's runner too
         // when Go builds the summary model itself and decides and persists as
         // Node does (presendInGo); the system prompt's tail must be Go's as
@@ -29188,7 +29188,9 @@ ${memoryList}`;
             presendCompaction &&
             presendDecideInput &&
             historyInGo &&
-            !historyInGo.files &&
+            // G333: a history with files too (Go's runner converts it after its
+            // compaction, as this one did); ALMA_NODE_PRESEND_FILES=1 keeps it here.
+            (!historyInGo.files || process.env.ALMA_NODE_PRESEND_FILES !== '1') &&
             (historyInGo.readTools.length === 0 || GO_TURN_PRESEND_READ) &&
             GO_TURN_PRESEND_COMPACT_IN_RUNNER &&
             GO_TURN_SYSTEM_PROMPT_IN_RUNNER &&

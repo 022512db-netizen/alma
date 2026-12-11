@@ -51,7 +51,7 @@ func TestG247ComposeFiles(t *testing.T) {
 		t.Fatalf("files wire: %q\n got %s\nwant %s", c.Not["historyInGo"], c.P.HistoryInGo, wire(true))
 	}
 	if c := run(); !c.historyFiles {
-		t.Fatal("historyFiles not set (composePresend leaves it to Node)")
+		t.Fatal("historyFiles not set")
 	}
 	// The user's files are an earlier turn's: nothing to record.
 	q.Messages = []any{user, asst}
