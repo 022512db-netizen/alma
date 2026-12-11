@@ -125,6 +125,7 @@
 "Auto-run To do" = "自动运行待办";
 "At once" = "同时运行";
 "Personal agent follows" = "个人 Agent 跟进";
+"Store in project" = "存到项目里";
 "Delete Board" = "删除看板";
 "Delete this board?" = "删除这个看板？";
 "Its cards go too. Their chats stay open." = "卡片会一起删除，它们的对话会保留。";

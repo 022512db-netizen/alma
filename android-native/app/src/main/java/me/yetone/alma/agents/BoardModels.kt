@@ -64,6 +64,9 @@ data class Board(
     val follow: Boolean = false,
     val counts: BoardCounts = BoardCounts(),
     val updatedAt: Instant? = null,
+    /** The project folder whose `.alma/boards.json` keeps the board; null =
+     *  kept only in Alma's own boards.json. */
+    val projectDir: String? = null,
 ) {
     companion object {
         fun from(j: JsonValue?): Board? {
@@ -73,6 +76,7 @@ data class Board(
                 j["workspace"]?.string?.takeIf { it.isNotBlank() }, j["cwd"]?.string?.takeIf { it.isNotBlank() },
                 AgentKind.of(j["agent"]?.string), j["parallel"]?.int ?: 0, j["follow"]?.bool ?: false,
                 BoardCounts.from(j["counts"]), Iso.parse(j["updatedAt"]?.string),
+                j["projectDir"]?.string?.takeIf { it.isNotBlank() },
             )
         }
     }
@@ -262,8 +266,9 @@ suspend fun AlmaApi.board(id: String): BoardDetail {
     return BoardDetail(board, j["cards"]?.array?.mapNotNull { BoardCard.from(it) } ?: emptyList())
 }
 
-/** Fields of a board to save: name, workspace, cwd, agent, parallel, follow.
- *  A null clears it. */
+/** Fields of a board to save: name, workspace, cwd, agent, parallel, follow,
+ *  project (true = keep it in its project's `.alma/boards.json`). A null
+ *  clears it. */
 suspend fun AlmaApi.createBoard(fields: Map<String, Any?>): Board =
     Board.from(boardCheck(json("POST", "/api/boards", JsonValue.wrap(fields)))["board"]) ?: throw ApiError(200, "No board in the answer")
 

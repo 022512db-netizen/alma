@@ -47,6 +47,13 @@ class BoardModelsTest {
         assertTrue(b.follow)
         assertEquals(3, b.counts[BoardColumn.Todo])
         assertEquals(1, b.counts.needsYou)
+        assertNull(b.projectDir)
+    }
+
+    @Test fun parsesProjectDir() {
+        val b = Board.from(JsonValue.of("id" to "b2", "name" to "App", "cwd" to "~/code/app", "projectDir" to "/Users/me/code/app"))!!
+        assertEquals("/Users/me/code/app", b.projectDir)
+        assertNull(Board.from(JsonValue.of("id" to "b3", "projectDir" to ""))!!.projectDir)
     }
 
     @Test fun parsesCardAndChat() {

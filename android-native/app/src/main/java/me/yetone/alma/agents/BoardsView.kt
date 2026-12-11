@@ -1202,6 +1202,8 @@ internal fun BoardSettingsSheet(
     // range). With only the switch it was always five (Discord: lwaay).
     var parallel by remember { mutableIntStateOf(board?.parallel?.takeIf { it > 0 } ?: AutoRunCount) }
     var follow by remember { mutableStateOf(board?.follow ?: false) }
+    // Keep the board in its project's .alma/boards.json (shared through git).
+    var project by remember { mutableStateOf(board?.projectDir != null) }
     var advanced by remember { mutableStateOf(advancedOpen) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -1228,6 +1230,8 @@ internal fun BoardSettingsSheet(
         }
     }
 
+    val hasPlace = workspace.isNotBlank() || cwd.isNotBlank()
+
     fun submit() {
         if (name.isBlank() || busy) return
         val fields = buildMap<String, Any?> {
@@ -1237,6 +1241,9 @@ internal fun BoardSettingsSheet(
             put("agent", agent?.raw)
             put("parallel", if (!autoRun) 0 else parallel.coerceIn(1, MaxParallel))
             put("follow", follow)
+            // The server finds the folder; send it only when it means something:
+            // on for a new board, changed for an existing one.
+            if (hasPlace && (if (board == null) project else project != (board.projectDir != null))) put("project", project)
         }
         work { save(if (board == null) fields.filterValues { it != null } else fields) }
     }
@@ -1272,10 +1279,17 @@ internal fun BoardSettingsSheet(
                         CountStepper(parallel, 1, MaxParallel) { parallel = it }
                     }
                 }
-                IosRow(separator = false) {
+                IosRow(separator = hasPlace) {
                     T("Personal agent follows", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 2)
                     Spacer(Modifier.width(10.dp))
                     IosToggle(follow, { follow = it })
+                }
+                if (hasPlace) {
+                    IosRow(separator = false) {
+                        T("Store in project", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 2)
+                        Spacer(Modifier.width(10.dp))
+                        IosToggle(project, { project = it })
+                    }
                 }
             }
             error?.let { e -> IosSection { IosRow(separator = false) { Raw(e, IosFont.body, Theme.Text.destructive, Modifier.weight(1f)) } } }
