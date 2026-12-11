@@ -95,6 +95,12 @@ func (p *Proxy) errorHandler(w http.ResponseWriter, r *http.Request, err error) 
 // ServeHTTP forwards r to Node, first waiting (bounded) for a child that is
 // starting or restarting.
 func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.Context().Err() != nil {
+		// G347: the client is gone (a phone's dropped link) before Go
+		// handed the request over; forwarding it fails on the context
+		// anyway, so it must not wake a parked Node.
+		return
+	}
 	if p.Track != nil {
 		if done := p.Track(r); done != nil {
 			defer done()

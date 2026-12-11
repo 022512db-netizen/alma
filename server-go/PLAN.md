@@ -27483,3 +27483,11 @@ spelled out), and a plain http(s) URL as new URL would (a dotted name
 ending in a letter label, no xn-- label, a port up to 65535, printable
 ASCII after it), keeping the trimmed value; any other URL stays unsure
 and Node keeps that case. Verdicts were taken from zod 4.3.6.
+
+G347 — a request whose client has gone no longer wakes Node. The proxy
+asked a parked Node to start for any request a Go handler deferred, even
+one whose context was already cancelled: a phone on a dropping relay
+link left GET /api/workspaces mid-read, the read failed on the cancelled
+context, the handler deferred, and Node woke for nobody. Proxy.ServeHTTP
+now returns at once for such a request, before Track, Demand and the
+wait; forwarding it would have failed on the context anyway.
