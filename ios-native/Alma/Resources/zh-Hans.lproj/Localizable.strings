@@ -1940,7 +1940,7 @@
 "Open in Safari" = "在 Safari 中打开";
 "%@ is waiting for you to confirm an action. Answer it above first." = "%@ 在等你确认一个操作，先在上面回答它";
 
-/* A new agent chat's model and thinking level, picked before its first message (Agents/AgentLaunchChips.swift). */
+/* A new agent chat's model and thinking level, picked before its first message (Agents/AgentPickerMenu.swift). */
 "Use" = "使用";
 "Use “%@”" = "使用“%@”";
 "Default · %@" = "默认 · %@";

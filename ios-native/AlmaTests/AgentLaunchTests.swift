@@ -173,7 +173,7 @@ final class AgentLaunchTests: XCTestCase {
         XCTAssertEqual(l.name(of: "glm-4.6"), "glm-4.6")
     }
 
-    func testTheChipsNameWhatTheAgentStartsOnInsteadOfDefault() {
+    func testTheMenuNamesWhatTheAgentStartsOnInsteadOfDefault() {
         var l = AgentLaunch(claude)
         l.current = .init(model: "opus", effort: "high")
         let p = AgentLaunchPicker(agent: .claude, defaults: defaults(), launch: l)
@@ -182,7 +182,9 @@ final class AgentLaunchTests: XCTestCase {
         XCTAssertEqual(p.state.defaultModelRow, String(localized: "Default · \("Opus")"))
         XCTAssertEqual(p.state.defaultEffortRow, String(localized: "Default · \(L("High"))"))
         XCTAssertFalse(p.state.modelSet, "the agent's own default stays quiet")
-        XCTAssertNil(p.state.model)
+        XCTAssertEqual(p.state.model, "opus", "the brain menu checks what runs, not a Default row")
+        XCTAssertEqual(p.state.effort, "high")
+        XCTAssertFalse(p.state.offersDefault)
         XCTAssertNil(p.state.unlisted)
         XCTAssertEqual(p.args, [], "still no flags")
 
@@ -194,6 +196,15 @@ final class AgentLaunchTests: XCTestCase {
         p.choose(effort: "low")
         XCTAssertEqual(p.effortName, L("Low"))
 
+        // Picking what runs anyway is no pick: no flag.
+        p.choose(model: "opus")
+        XCTAssertNil(p.pick.model)
+        XCTAssertEqual(p.state.model, "opus")
+        p.choose(effort: "high")
+        XCTAssertNil(p.pick.effort)
+        XCTAssertEqual(p.args, [])
+        p.choose(effort: "low")
+
         p.choose(model: "glm-4.6", custom: true)
         XCTAssertNil(p.state.model)
         XCTAssertEqual(p.state.unlisted, "glm-4.6", "a typed model shows checked over the list")
@@ -203,6 +214,8 @@ final class AgentLaunchTests: XCTestCase {
         other.current = .init(model: "claude-opus-5-5")
         let q = AgentLaunchPicker(agent: .claude, defaults: defaults(), launch: other)
         XCTAssertEqual(q.modelName, "Opus 5.5")
+        XCTAssertEqual(q.state.unlisted, "claude-opus-5-5", "checked over the list")
+        XCTAssertFalse(q.state.offersDefault)
         XCTAssertEqual(q.effortName, L("Default"), "no level known")
         XCTAssertEqual(q.state.defaultEffortRow, L("Default"))
     }
@@ -214,12 +227,14 @@ final class AgentLaunchTests: XCTestCase {
         XCTAssertEqual(p.modelName, "GPT-5.5 Codex")
         XCTAssertEqual(p.effortName, L("Medium"))
         XCTAssertEqual(p.state.defaultEffortRow, String(localized: "Default · \(L("Medium"))"))
+        XCTAssertEqual(p.state.effort, p.efforts.contains("medium") ? "medium" : nil)
 
         // Nothing known at all: Default, as before.
         let bare = AgentLaunchPicker(agent: .codex, defaults: defaults(), launch: AgentLaunch(codex))
         XCTAssertEqual(bare.modelName, L("Default"))
         XCTAssertEqual(bare.effortName, L("Default"))
         XCTAssertEqual(bare.state.defaultModelRow, L("Default"))
+        XCTAssertTrue(bare.state.offersDefault, "only an old computer keeps the Default row")
     }
 
     func testTypedCommandQuotesWhatTheShellWouldRead() {

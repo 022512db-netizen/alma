@@ -777,10 +777,6 @@ private fun LazyComposerBar(t: PendingTab, scope: CoroutineScope, focusRequest: 
         }
     }
     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        t.launch?.let { launch ->
-            // Until the first message goes: the agent isn't started yet.
-            AgentLaunchChips(launch, visible = t.pendingPrompt == null, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp))
-        }
         t.uploadError?.let { err ->
             T(err, IosFont.caption, Theme.Text.destructive, Modifier.fillMaxWidth().padding(horizontal = 16.dp))
         }
@@ -852,6 +848,15 @@ private fun LazyComposerBar(t: PendingTab, scope: CoroutineScope, focusRequest: 
                         }
                     }
                 }
+            }
+            // The model and level the agent starts on, until the first
+            // message goes: the brain by +, as a running chat has it.
+            t.launch?.let { launch ->
+                AnimatedVisibility(
+                    t.pendingPrompt == null && launch.available,
+                    enter = fadeIn(tween(150)),
+                    exit = fadeOut(tween(100)),
+                ) { AgentPickerMenu(launch) }
             }
             AgentComposerField(
                 text = t.draft,

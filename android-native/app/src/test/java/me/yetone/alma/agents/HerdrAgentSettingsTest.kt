@@ -3,6 +3,7 @@ package me.yetone.alma.agents
 import me.yetone.alma.support.JsonValue
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -85,12 +86,16 @@ class HerdrAgentSettingsTest {
 
     @Test fun nothingKnownFallsBackToClaudesConfigThenDefault() {
         val s = session("""{"model":null}""", claude)
-        assertNull(s.checkedModel)
+        // What Claude's config starts on is checked, never a Default row.
+        assertEquals("opus", s.checkedModel)
         assertEquals("Opus", s.modelLabel)
         assertNull(s.effort)
         assertEquals("xhigh", s.effortLevel)
-        // A computer that says nothing at all: "Default".
+        assertEquals("xhigh", s.checkedEffort)
+        // A computer that says nothing at all: "Default", nothing checked.
         val bare = session("""{"model":null}""")
+        assertNull(bare.checkedModel)
+        assertNull(bare.checkedEffort)
         assertNull(bare.modelLabel)
         assertNull(bare.effortLevel)
         // An older Mac's notice: no settings at all.
@@ -101,10 +106,11 @@ class HerdrAgentSettingsTest {
     @Test fun defaultAndAutoAreDefault() {
         val s = session("""{"model":"default","effort":"auto","models":{"start":"sonnet","effort":"max"}}""", claude)
         assertNull(s.model)
-        assertNull(s.checkedModel)
+        assertEquals("the model default runs", "opus", s.checkedModel)
         assertEquals("Opus", s.modelLabel)
         assertNull(s.effort)
         assertEquals("xhigh", s.effortLevel)
+        assertEquals("auto: the level it runs at", "xhigh", s.checkedEffort)
     }
 
     @Test fun theLevelsFollowTheListedModel() {
@@ -113,6 +119,7 @@ class HerdrAgentSettingsTest {
         assertEquals(listOf("low", "high"), s.efforts)
         // Claude's config level isn't one haiku takes: haiku's own default.
         assertEquals("low", s.effortLevel)
+        assertEquals("low", s.checkedEffort)
     }
 
     @Test fun picksBecomeClaudesCommands() {
@@ -134,6 +141,11 @@ class HerdrAgentSettingsTest {
         assertEquals("Opus", pick.modelLabel)
         assertEquals("Opus", pick.defaultModelName)
         assertEquals("xhigh", pick.defaultEffort)
+        assertEquals("opus", pick.checkedModel)
+        assertEquals("xhigh", pick.checkedEffort)
+        // A running chat has no Default row; a typed id gets Claude's note.
+        assertFalse(pick.offersDefault)
+        assertNotNull(pick.customNote)
         // A chat whose computer sends no settings: the notice.
         assertTrue(pick.outdated)
         pick.chooseModel("sonnet")
@@ -146,13 +158,14 @@ class HerdrAgentSettingsTest {
         pick.chooseEffort(null)
         assertEquals("/model default", sent[2])
         assertEquals("/effort auto", sent[3])
-        assertNull(pick.checkedModel)
-        assertNull(pick.checkedEffort)
+        // Back on Claude's own: what that runs is checked.
+        assertEquals("opus", pick.checkedModel)
+        assertEquals("xhigh", pick.checkedEffort)
         assertEquals("Opus", pick.modelLabel)
         // A typed id goes as is and nothing is assumed: Claude checks it first.
         pick.chooseModel("glm-4.6", custom = true)
         assertEquals("/model glm-4.6", sent[4])
-        assertNull(pick.checkedModel)
+        assertEquals("opus", pick.checkedModel)
     }
 
     @Test fun anAliasPickAssumesWhatItRuns() {

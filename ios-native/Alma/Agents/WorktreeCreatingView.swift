@@ -656,13 +656,6 @@ struct WorktreeCreatingView: View {
             creations.submit(c)
         }
         VStack(spacing: 6) {
-            // The model and level the agent starts on, until the first message goes.
-            if c.pendingPrompt == nil, let picker = c.picker, picker.shown {
-                AgentLaunchChips(picker: picker)
-                    .padding(.horizontal, Theme.Spacing.gutter)
-                    .padding(.bottom, 2)
-                    .transition(.opacity)
-            }
             if let uploadError = c.uploadError {
                 Text(uploadError)
                     .font(.caption)
@@ -713,6 +706,12 @@ struct WorktreeCreatingView: View {
                     .buttonStyle(.pressable)
                     .disabled(full)
                     .accessibilityLabel("Attach")
+                }
+                // The model and level the agent starts on, until the first
+                // message goes: the brain by +, as a running chat has it.
+                if c.pendingPrompt == nil, let picker = c.picker, picker.shown {
+                    AgentLaunchMenu(picker: picker)
+                        .transition(.opacity)
                 }
 
                 AgentComposerField(

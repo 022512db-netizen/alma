@@ -101,7 +101,7 @@ final class HerdrAgentSettingsTests: XCTestCase {
         XCTAssertNil(s.unlisted)
         XCTAssertEqual(s.modelName, L("Default"))
         XCTAssertEqual(s.effortName, L("Default"))
-        XCTAssertNil(state(["effort": "auto"]).effort, "auto is the Default row")
+        XCTAssertNil(state(["effort": "auto"]).effort, "auto: no level named, nothing checked")
     }
 
     func testAliasesReadAsClaudeCodesMenuHasThem() {

@@ -3755,7 +3755,7 @@ private struct AgentComposer: View {
     @State private var micHeld = false
     @State private var restored = false
     /// Claude Code's models and levels as the computer lists them, for the
-    /// chips over the field; nil until it answers, or on one too old to.
+    /// brain menu; nil until it answers, or on one too old to.
     @State private var claudeLaunch: AgentLaunch?
     /// The agent's slash commands, read once "/" is typed.
     @State private var commands: [AgentCommand]?
@@ -3827,30 +3827,24 @@ private struct AgentComposer: View {
         }
     }
 
-    /// Claude Code's model and level, as a new chat picks them
-    /// (AgentPickerChips); another agent keeps its own /model (quickMenu).
+    /// Claude Code's model and level, in the brain menu a new chat has
+    /// (AgentPickerMenu); another agent keeps its own /model (quickMenu).
     private var modelPicker: AgentPickerState? {
         guard pane.agent == "claude", let chat else { return nil }
         return .running(chat.settings, launch: claudeLaunch)
     }
 
-    /// The replies and Ship, while nothing is being written.
-    private var showsReplies: Bool {
-        (ships || !replies.isEmpty) && text.isEmpty && attachments.isEmpty && quote.wrappedValue == nil
-    }
-
     var body: some View {
         VStack(spacing: 8) {
-            let picker = modelPicker
-            if picker != nil || showsReplies {
-                chipRow(picker).transition(.floatUp)
-            }
             if let q = quote.wrappedValue {
                 ReplyStrip(title: Text("Replying to \(pane.agent?.capitalized ?? String(localized: "the agent"))"), cite: q.cite) {
                     Haptics.selection()
                     withAnimation(Motion.snappy) { quote.wrappedValue = nil }
                 }
                 .transition(.floatUp)
+            }
+            if ships || !replies.isEmpty, text.isEmpty, attachments.isEmpty, quote.wrappedValue == nil {
+                chipRow.transition(.floatUp)
             }
             if let slash = slashQuery {
                 SlashCommandList(commands: AgentCommand.matching(slash, in: AgentCommand.withRewind(commands ?? AgentCommand.builtIn(pane.agent), rewindable))) { command in
@@ -3916,11 +3910,6 @@ private struct AgentComposer: View {
                         Divider()
                         Button("Goal or loop…", systemImage: GoalGlyph.goal) { onGoalLoop() }
                     }
-                    // Claude Code's model and level are chips over the field.
-                    if modelPicker != nil {
-                        if onGoalLoop == nil { Divider() }
-                        Button("Compact context", systemImage: "rectangle.compress.vertical") { pick("/compact") }
-                    }
                 } label: {
                     Image(systemName: "plus")
                         .font(.body.weight(.medium))
@@ -3931,7 +3920,16 @@ private struct AgentComposer: View {
                 .floatingChrome(Circle())
                 .buttonStyle(.pressable)
                 .accessibilityLabel("Attach")
-                if modelPicker == nil, !quickCommands.isEmpty {
+                if let picker = modelPicker {
+                    AgentPickerMenu(state: picker, onModel: switchModel, onEffort: switchEffort) {
+                        Section {
+                            Button("Compact context", systemImage: "rectangle.compress.vertical") { pick("/compact") }
+                        }
+                    }
+                    .task(id: pane.cwd ?? "") {
+                        if let got = await agents.launchOptions(.claude, cwd: pane.cwd) { claudeLaunch = got }
+                    }
+                } else if !quickCommands.isEmpty {
                     quickMenu
                 }
                 if dictation.state != .idle {
@@ -4136,42 +4134,24 @@ private struct AgentComposer: View {
         }
     }
 
-    /// The row over the composer: Claude Code's model and level, as a new
-    /// chat has them; then, once a turn is over, Ship (and, under its
-    /// chevron, the rest of what finishing a change takes) and the replies,
-    /// each sent with a tap. Long-pressed, a reply goes into the field to
-    /// edit instead. The row keeps the replies' height while they come and
-    /// go, so the field under it stays put.
-    private func chipRow(_ picker: AgentPickerState?) -> some View {
+    /// Amp's row over the composer once a turn is over: Ship (and, under
+    /// its chevron, the rest of what finishing a change takes), then the
+    /// replies, each sent with a tap. Long-pressed, a reply goes into the
+    /// field to edit instead.
+    private var chipRow: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                if let picker {
-                    AgentPickerChips(state: picker, onModel: switchModel, onEffort: switchEffort)
-                }
-                if showsReplies {
-                    HStack(spacing: 8) {
-                        if ships { shipButton }
-                        ForEach(replies, id: \.self) { replyChip($0) }
-                    }
-                    .padding(.leading, picker == nil ? 0 : 4)
-                    .disabled(sending)
-                    .transition(.opacity)
-                }
+                if ships { shipButton }
+                ForEach(replies, id: \.self) { replyChip($0) }
             }
-            .frame(minHeight: Self.replyHeight)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { onChipLane($0) }
             .padding(.horizontal, Theme.Spacing.gutter)
             .padding(.vertical, 4)
         }
         .scrollClipDisabled()
+        .disabled(sending)
         .onDisappear { onChipLane(nil) }
-        .task(id: pane.agent == "claude" ? pane.cwd ?? "" : nil) {
-            guard pane.agent == "claude" else { return }
-            if let got = await agents.launchOptions(.claude, cwd: pane.cwd) { claudeLaunch = got }
-        }
     }
-
-    private static let replyHeight: CGFloat = 38
 
     /// `/model`, taken to be in use until the transcript says. A typed id
     /// isn't: Claude Code checks it with the provider before it switches.

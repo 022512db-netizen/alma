@@ -1,24 +1,19 @@
-// The model and thinking level of an agent chat: two quiet chips over its
-// composer. A new chat's pick is what the agent starts on, until the first
-// message goes (AgentLaunch.kt); a running Claude chat's sends `/model` or
-// `/effort` (AgentSessionPick). The model opens a sheet — searchable when
-// the list is long, grouped by provider, a typed id taken as is — and the
-// level a menu of what the model takes, least to most. With nothing picked
-// the chips name what the agent runs by itself; "Default" alone only when
-// nobody says. Desktop: hds_launch.go; iOS: AgentLaunchChips.swift.
+// The model and thinking level of an agent chat: a brain button right of
+// the composer's +, opening a menu. A new chat's pick is what the agent
+// starts on, until the first message goes (AgentLaunch.kt); a running
+// Claude chat's sends `/model` or `/effort` (AgentSessionPick). The checks
+// sit on what runs: a pick, else what the agent starts on by itself, never
+// "Default" where the computer says what that is. A short list is the
+// menu's own rows; a long one (pi and omp list hundreds, by provider) opens
+// the sheet — searchable, grouped by provider, a typed id taken as is.
+// Desktop: hds_launch.go; iOS: AgentPickerMenu.swift.
 
 package me.yetone.alma.agents
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -26,10 +21,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import me.yetone.alma.chat.effortLabel
 import me.yetone.alma.design.*
+import me.yetone.alma.personal.personalGlass
 import me.yetone.alma.support.Haptics
 import me.yetone.alma.support.L10n
 
@@ -37,78 +32,100 @@ import me.yetone.alma.support.L10n
 internal fun launchEffortLabel(level: String): String =
     if (level == "ultra") L10n.tr("Ultra") else effortLabel(level)
 
-private val enterEase = CubicBezierEasing(0.23f, 1f, 0.32f, 1f)
-
 /** "Default · Opus", or "Default" when what it runs isn't known. */
 internal fun defaultLabel(runs: String?): String =
     if (runs == null) L10n.tr("Default") else L10n.tr("Default · $runs")
 
-/** The chips; [visible] false once the first message is on its way. */
+/** The models fit in the menu: a short list in one group. */
+internal fun AgentLaunchCatalog.fitsInMenu(): Boolean = models.size <= 10 && sections().size <= 1
+
+/** The brain button, the size and glass of the + beside it, and its menu:
+ *  Model, then Effort, then [extra] (a running chat's Compact context). */
 @Composable
-fun AgentLaunchChips(launch: AgentModelPicking, visible: Boolean, modifier: Modifier = Modifier) {
+fun AgentPickerMenu(launch: AgentModelPicking, modifier: Modifier = Modifier, extra: List<MenuItem> = emptyList()) {
+    var open by remember { mutableStateOf(launch.devOpen == "menu") }
     var showSheet by remember { mutableStateOf(launch.devOpen == "sheet") }
-    AnimatedVisibility(
-        visible && launch.available,
-        modifier,
-        enter = fadeIn(tween(200, easing = enterEase)) + expandVertically(tween(200, easing = enterEase), expandFrom = Alignment.Top),
-        exit = fadeOut(tween(140, easing = enterEase)) + shrinkVertically(tween(160, easing = enterEase)),
-    ) {
-        Row(Modifier.testTag("agentLaunchChips"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-            if (launch.canPickModel) {
-                val name = launch.modelLabel ?: L10n.tr("Default")
-                LaunchChip(L10n.tr("Model, $name"), Modifier.weight(1f, fill = false).testTag("agentLaunchModel"), { showSheet = true }) {
-                    Sym("cpu", 13.dp, chipInk)
-                    T(name, IosFont.footnote.medium, chipInk, Modifier.weight(1f, fill = false), maxLines = 1)
-                    Sym("chevron.down", 8.dp, Theme.Personal.ink.copy(alpha = 0.4f))
-                }
-            }
-            if (launch.canPickEffort) LaunchEffortChip(launch)
-        }
+    var typing by remember { mutableStateOf(false) }
+    var typed by remember { mutableStateOf("") }
+    val catalog = launch.catalog
+    val chooseModel: (String?, Boolean) -> Unit = { id, custom ->
+        if (id != launch.checkedModel) Haptics.selection()
+        launch.chooseModel(id, custom)
     }
-    if (showSheet && launch.catalog != null) {
+    Box(modifier) {
+        Box(
+            Modifier.size(40.dp).personalGlass(CircleShape)
+                .pressable { open = true }
+                .semantics { contentDescription = "Model and effort" }
+                .testTag("agentPicker"),
+            contentAlignment = Alignment.Center,
+        ) { Sym("brain", IosFont.body.medium, Theme.Text.primary) }
+        IosMenu(
+            open,
+            { open = false },
+            buildList {
+                if (launch.canPickModel && catalog != null) {
+                    add(MenuItem.Header("Model"))
+                    if (catalog.fitsInMenu()) {
+                        val picked = launch.checkedModel
+                        val checked = catalog.listed(picked)?.id
+                        // A model in use that the list doesn't hold stays where it can be seen.
+                        if (picked != null && checked == null) add(MenuItem(HerdrAgentSettings.displayName(picked), checked = true))
+                        // Only a computer too old to name its default keeps the row.
+                        if (launch.offersDefault) add(MenuItem(defaultLabel(launch.defaultModelName), checked = picked == null) { chooseModel(null, false) })
+                        catalog.models.forEach { m -> add(MenuItem(m.title, checked = m.id == checked) { chooseModel(m.id, false) }) }
+                        add(MenuItem("Custom model…") {
+                            typed = ""
+                            typing = true
+                        })
+                    } else {
+                        add(MenuItem(launch.modelLabel ?: L10n.tr("Default"), "cpu") { showSheet = true })
+                    }
+                }
+                if (launch.canPickEffort) {
+                    if (isNotEmpty()) add(MenuItem.Divider)
+                    add(MenuItem.Header("Effort"))
+                    val checked = launch.checkedEffort
+                    launch.efforts.forEach { level ->
+                        add(MenuItem(launchEffortLabel(level), checked = level == checked) {
+                            if (level != checked) Haptics.selection()
+                            launch.chooseEffort(level)
+                        })
+                    }
+                }
+                if (extra.isNotEmpty()) {
+                    if (isNotEmpty()) add(MenuItem.Divider)
+                    addAll(extra)
+                }
+                if (launch.outdated) {
+                    if (isNotEmpty()) add(MenuItem.Divider)
+                    add(MenuItem("Update Alma on the computer to see which is in use", enabled = false))
+                }
+            },
+            // Over the button, as iOS opens it.
+            alignment = Alignment.BottomStart,
+        )
+    }
+    if (showSheet && catalog != null) {
         AgentModelSheet(launch, onDismiss = { showSheet = false })
     }
-}
-
-private val chipInk @Composable get() = Theme.Personal.ink.copy(alpha = 0.75f)
-
-@Composable
-private fun LaunchChip(label: String, modifier: Modifier, onClick: () -> Unit, content: @Composable RowScope.() -> Unit) {
-    Row(
-        modifier.defaultMinSize(minHeight = 30.dp)
-            .pressable(scale = 0.97f, dim = 0.7f) { Haptics.selection(); onClick() }
-            .semantics { contentDescription = label }
-            .padding(horizontal = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-    ) { content() }
-}
-
-@Composable
-private fun LaunchEffortChip(launch: AgentModelPicking) {
-    var open by remember { mutableStateOf(launch.devOpen == "effort") }
-    val checked = launch.checkedEffort
-    val name = launch.effortLevel?.let { launchEffortLabel(it) } ?: L10n.tr("Default")
-    Box {
-        LaunchChip(L10n.tr("Reasoning effort, $name"), Modifier.testTag("agentLaunchEffort"), { open = true }) {
-            Sym("brain", 13.dp, chipInk)
-            T(name, IosFont.footnote.medium, chipInk, maxLines = 1)
-        }
-        // Opens upward, its first row nearest the chip: Default, then the
-        // levels least to most.
-        val items = listOf(
-            MenuItem(defaultLabel(launch.defaultEffort?.let { launchEffortLabel(it) }), checked = checked == null) { launch.chooseEffort(null) },
-            MenuItem.Divider,
-        ) + launch.efforts.map { level -> MenuItem(launchEffortLabel(level), checked = level == checked) { launch.chooseEffort(level) } }
-        IosMenu(
-            open, { open = false }, items.reversed(),
-            offset = DpOffset(0.dp, (-36).dp), alignment = Alignment.BottomStart, width = 220.dp, focusable = false,
+    if (typing) {
+        val id = HerdrAgentSettings.customModel(typed)?.takeIf { AgentLaunchCatalog.validModelId(it) }
+        IosAlert(
+            title = "Custom model",
+            message = launch.customNote,
+            buttons = listOf(
+                AlertButton("Cancel", AlertButton.Role.Cancel),
+                AlertButton("Use") { if (id != null) chooseModel(id, catalog?.model(id) == null) },
+            ),
+            onDismiss = { typing = false },
+            field = AlertField("Model ID", typed, { typed = it }, autocap = false),
         )
     }
 }
 
-/** The models to pick from: Default, then each provider's; a typed id the
- *  list doesn't have is offered as is. */
+/** The models to pick from: Default (on an old computer only), then each
+ *  provider's; a typed id the list doesn't have is offered as is. */
 @Composable
 fun AgentModelSheet(launch: AgentModelPicking, onDismiss: () -> Unit, initialQuery: String = "") {
     val catalog = launch.catalog ?: return
@@ -137,7 +154,10 @@ fun AgentModelSheet(launch: AgentModelPicking, onDismiss: () -> Unit, initialQue
         val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false), contentPadding = PaddingValues(top = 4.dp, bottom = navBottom + 16.dp)) {
             if (q.isEmpty()) {
-                item("default") { LaunchModelRow(defaultLabel(launch.defaultModelName), null, null, picked == null) { pick(null, false) } }
+                // Only a computer too old to name its default keeps the row.
+                if (launch.offersDefault) {
+                    item("default") { LaunchModelRow(defaultLabel(launch.defaultModelName), null, null, picked == null) { pick(null, false) } }
+                }
                 // A model the list doesn't have (typed in, or what the
                 // session runs) stays where it can be seen.
                 if (picked != null && checked == null) {

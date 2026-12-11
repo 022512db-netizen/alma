@@ -1241,7 +1241,7 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
             if let pane { map = map.filter { $0.key == pane } }
             json = ["ongoing": .object(map), "now": .number(Date.now.timeIntervalSince1970 * 1000)]
         } else if path.hasPrefix("/api/herdr/models") {
-            // A new chat's model and level (AgentLaunchChips), as a current
+            // A new chat's model and level (AgentLaunchMenu), as a current
             // Mac lists Claude Code's, starting on Opus at high with no
             // flags; ALMA_DEV_HERDR_LAUNCH=none: an older Mac, models only,
             // so no pickers.

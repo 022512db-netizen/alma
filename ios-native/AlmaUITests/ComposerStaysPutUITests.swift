@@ -58,10 +58,10 @@ final class ComposerStaysPutUITests: XCTestCase {
         let input = app.textViews.firstMatch
         XCTAssertTrue(input.waitForExistence(timeout: 30), "no agent composer")
         let attach = app.buttons["Attach"].firstMatch
-        // Claude Code's model and level are chips over the field, as a new chat has them.
-        let model = app.buttons["launchModel"].firstMatch
+        // Claude Code's model and level are the brain by +, as a new chat has them.
+        let model = app.buttons["agentPicker"].firstMatch
         XCTAssertTrue(attach.waitForExistence(timeout: 10), "no +")
-        XCTAssertTrue(model.waitForExistence(timeout: 10), "no model chip")
+        XCTAssertTrue(model.waitForExistence(timeout: 10), "no brain menu")
         input.tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
         input.empty(keeping: ["Message"])

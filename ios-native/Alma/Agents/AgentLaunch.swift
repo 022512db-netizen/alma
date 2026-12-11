@@ -273,27 +273,39 @@ final class AgentLaunchPicker {
     /// The levels the picked model takes; empty hides the level picker.
     var efforts: [String] { launch?.efforts(for: pick.model) ?? [] }
 
-    /// What the chips and the sheet show and check.
+    /// What the brain menu and the sheet show and check. With nothing
+    /// picked the agent starts on its own default, checked as the model and
+    /// level that is (`current`), so the menu names what runs, never
+    /// "Default"; only a computer too old to say keeps a Default row.
     var state: AgentPickerState {
         let l = launch ?? AgentLaunch()
-        let current = l.current
-        // No pick is the agent's own default: named for what it is where the host says.
-        let defaultModel = current?.model.map(l.name(of:))
-        let defaultEffort = current?.effort ?? (l.model(pick.model) ?? current?.model.flatMap { l.listed($0) })?.defaultEffort
+        let current = l.current?.model.flatMap { AgentLaunch.validModel($0) ? $0 : nil }
+        let defaultID = current.flatMap { l.listed($0)?.id }
         let listed = l.model(pick.model) != nil
+        let runs = pick.model ?? current
+        let level = pick.effort ?? defaultEffort(for: pick.model)
         return AgentPickerState(
             launch: l,
-            model: listed ? pick.model : nil,
-            unlisted: listed ? nil : pick.model,
-            effort: pick.effort,
+            model: pick.model == nil ? defaultID : (listed ? pick.model : nil),
+            unlisted: pick.model == nil ? (defaultID == nil ? current : nil) : (listed ? nil : pick.model),
+            effort: level.flatMap { efforts.contains($0) ? $0 : nil },
             efforts: efforts,
-            modelName: pick.model.map(l.name(of:)) ?? defaultModel ?? String(localized: "Default"),
-            effortName: (pick.effort ?? defaultEffort).map(AgentLaunch.effortName) ?? String(localized: "Default"),
+            modelName: runs.map(l.name(of:)) ?? String(localized: "Default"),
+            effortName: level.map(AgentLaunch.effortName) ?? String(localized: "Default"),
             modelSet: pick.model != nil,
             effortSet: pick.effort != nil,
-            defaultModel: defaultModel,
-            defaultEffort: defaultEffort.map(AgentLaunch.effortName),
-            showsModel: showsModel)
+            defaultModel: current.map(l.name(of:)),
+            defaultEffort: defaultEffort(for: pick.model).map(AgentLaunch.effortName),
+            showsModel: showsModel,
+            offersDefault: current == nil)
+    }
+
+    /// The level a chat on `model` (nil: the agent's default) starts on
+    /// with no flag: the configured one, else the model's own.
+    private func defaultEffort(for model: String?) -> String? {
+        guard let l = launch else { return nil }
+        let current = l.current?.model.flatMap { l.listed($0)?.id }
+        return l.current?.effort ?? l.model(model ?? current)?.defaultEffort
     }
 
     var modelName: String { state.modelName }
@@ -306,6 +318,10 @@ final class AgentLaunchPicker {
         guard let launch else { return }
         var next = pick
         next.model = model.flatMap { AgentLaunch.validModel($0) ? $0 : nil }
+        // The model the agent starts on anyway is no pick: no flag, so a
+        // later change to its settings still counts.
+        if let m = next.model, let c = launch.current?.model,
+           m.caseInsensitiveCompare(c) == .orderedSame || launch.listed(c)?.id == m { next.model = nil }
         next.custom = next.model != nil && custom && launch.model(next.model) == nil
         // A level the new model doesn't take goes back to its default.
         if let e = next.effort, !launch.efforts(for: next.model).contains(e) { next.effort = nil }
@@ -315,6 +331,7 @@ final class AgentLaunchPicker {
     func choose(effort: String?) {
         var next = pick
         next.effort = effort.flatMap { efforts.contains($0) ? $0 : nil }
+        if next.effort == defaultEffort(for: pick.model) { next.effort = nil }
         set(next)
     }
 
@@ -325,7 +342,7 @@ final class AgentLaunchPicker {
     }
 }
 
-/// What the model and level chips (AgentPickerChips) show and check, in a
+/// What the brain menu (AgentPickerMenu) shows and checks, in a
 /// new chat (AgentLaunchPicker.state, remembered for its start) and in a
 /// running Claude Code chat (`running`, sent as `/model` and `/effort`):
 /// one list, one look, whichever it is.
@@ -397,7 +414,7 @@ struct AgentPickerState: Equatable {
             launch: l,
             model: checked,
             unlisted: checked == nil ? inUse : nil,
-            effort: levelInUse == "auto" ? nil : levelInUse,
+            effort: ((levelInUse == "auto" ? nil : levelInUse) ?? defaultEffort).flatMap { efforts.contains($0) ? $0 : nil },
             efforts: efforts,
             modelName: inUse.map(base.name(of:)) ?? String(localized: "Default"),
             effortName: (levelInUse ?? defaultEffort).map(AgentLaunch.effortName) ?? String(localized: "Default"),

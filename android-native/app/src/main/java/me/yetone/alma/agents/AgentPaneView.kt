@@ -3079,8 +3079,8 @@ private fun AgentComposer(
         }
     }
 
-    // A running Claude chat's model and level: the new chat's picker, where
-    // a pick sends `/model` or `/effort` (AgentSessionPick).
+    // A running Claude chat's model and level: the new chat's brain menu,
+    // where a pick sends `/model` or `/effort` (AgentSessionPick).
     val latestPick = rememberUpdatedState<(String) -> Unit> { pick(it) }
     val sessionPick = chat?.takeIf { pane.agent == "claude" }?.let { c ->
         remember(pane.id, c) {
@@ -3174,10 +3174,6 @@ private fun AgentComposer(
                 }
             }
         }
-        // Claude's model and level, the same chips as a new chat's, there
-        // from the start (Claude's own aliases until the computer lists its
-        // models), so the field never moves when the list comes in.
-        sessionPick?.let { AgentLaunchChips(it, visible = true, modifier = Modifier.fillMaxWidth().padding(horizontal = Theme.Spacing.gutter)) }
         val shownError = error
         val shownNotice = notice
         if (shownError != null) {
@@ -3240,12 +3236,7 @@ private fun AgentComposer(
                             if (context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_CAMERA_ANY)) takingPhoto = true
                         },
                         MenuItem("Files", "folder") { files.launch(arrayOf("*/*")) },
-                    ) + listOfNotNull(
-                        onGoalLoop?.let { MenuItem("Goal or loop…", "target") { it() } },
-                        // Claude's model and level are the chips over the
-                        // field; compacting stays a tap away here.
-                        if (sessionPick != null) MenuItem("Compact context", "rectangle.compress.vertical") { pick("/compact") } else null,
-                    ),
+                    ) + listOfNotNull(onGoalLoop?.let { MenuItem("Goal or loop…", "target") { it() } }),
                     alignment = Alignment.BottomStart,
                 )
                 // A photo taken here goes up as JPEG, as from the Alma chat's composer (Discord: closedai777).
@@ -3260,7 +3251,15 @@ private fun AgentComposer(
                 }
             }
             val quick = AgentCommand.builtIn(pane.agent).map { it.name }.filter { it == "model" || it == "compact" }
-            if (pane.agent != "claude" && quick.isNotEmpty()) {
+            if (sessionPick != null) {
+                // Claude's model and level: the brain a new chat has, there
+                // from the start (Claude's own aliases until the computer
+                // lists its models), with compacting a tap away.
+                AgentPickerMenu(
+                    sessionPick,
+                    extra = listOf(MenuItem("Compact context", "rectangle.compress.vertical") { pick("/compact") }),
+                )
+            } else if (quick.isNotEmpty()) {
                 // Another agent's own /model (its picker shows as its
                 // question) and /compact, a tap away (Discord: -。-).
                 Box {

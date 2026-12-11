@@ -1,78 +1,74 @@
 import SwiftUI
 
-/// The model and thinking level a new agent chat starts on, as two chips
-/// over its composer until the first message goes (WorktreeCreatingView).
-struct AgentLaunchChips: View {
-    let picker: AgentLaunchPicker
-
-    var body: some View {
-        HStack(spacing: 0) {
-            AgentPickerChips(state: picker.state, onModel: { model, custom in
-                Haptics.selection()
-                picker.choose(model: model, custom: custom)
-            }, onEffort: { level in
-                Haptics.selection()
-                picker.choose(effort: level)
-            })
-            Spacer(minLength: 0)
-        }
-    }
-}
-
-/// A chat's model and thinking level as two chips: a new chat's, picked
-/// for its start, and a running Claude Code chat's, switched with `/model`
-/// and `/effort` (AgentComposer). The model opens a sheet (pi and omp list
-/// hundreds, by provider); the level is a menu of what the model takes,
-/// least to most.
-struct AgentPickerChips: View {
+/// A chat's model and thinking level behind the brain button to the right
+/// of +: a new chat's, picked for its start (WorktreeCreatingView), and a
+/// running Claude Code chat's, switched with `/model` and `/effort`
+/// (AgentComposer); one menu, whichever it is. The checks sit on what
+/// runs: a pick, else what the agent starts on with no flags. A short list
+/// is the menu's own rows; a long one (pi and omp list hundreds, by
+/// provider) opens the searchable sheet. `extra` adds a running chat's own
+/// rows (Compact context).
+struct AgentPickerMenu<Extra: View>: View {
     let state: AgentPickerState
     var onModel: (_ model: String?, _ custom: Bool) -> Void
     var onEffort: (_ level: String?) -> Void
+    @ViewBuilder var extra: () -> Extra
     @State private var choosingModel = false
+    @State private var typing = false
+    @State private var typed = ""
+
+    /// The models fit in the menu: a short list in one group.
+    private var inline: Bool {
+        state.launch.models.count <= 10 && state.launch.sections.count <= 1
+    }
 
     var body: some View {
-        HStack(spacing: 8) {
+        Menu {
             if state.showsModel {
-                Button {
-                    Haptics.selection()
-                    choosingModel = true
-                } label: {
-                    chip(icon: "cpu", text: state.modelName, set: state.modelSet)
-                }
-                .buttonStyle(.pressable)
-                .floatingChrome(Capsule())
-                .accessibilityLabel("Model")
-                .accessibilityValue(state.modelName)
-                .accessibilityIdentifier("launchModel")
-            }
-            if !state.efforts.isEmpty {
-                Menu {
-                    Picker("Effort", selection: Binding(get: { state.effort }, set: { onEffort($0) })) {
-                        Text(state.defaultEffortRow).tag(String?.none)
-                        ForEach(state.efforts, id: \.self) { level in
-                            Text(AgentLaunch.effortName(level)).tag(Optional(level))
+                Section("Model") {
+                    if inline { modelRows } else {
+                        Button { choosingModel = true } label: {
+                            Label(state.modelName, systemImage: "cpu")
                         }
                     }
-                    .pickerStyle(.inline)
-                    if state.stale {
-                        Section { Text("Update Alma on the computer to see which is in use") }
-                    }
-                } label: {
-                    chip(icon: "brain", text: state.effortName, set: state.effortSet)
                 }
-                .menuOrder(.fixed)
-                .fixedSize()
-                .buttonStyle(.pressable)
-                .floatingChrome(Capsule())
-                .accessibilityLabel("Effort")
-                .accessibilityValue(state.effortName)
-                .accessibilityIdentifier("launchEffort")
-                .transition(.opacity)
             }
+            if !state.efforts.isEmpty {
+                Section("Effort") {
+                    ForEach(state.efforts, id: \.self) { level in
+                        toggle(AgentLaunch.effortName(level), on: state.effort == level) { onEffort(level) }
+                    }
+                }
+            }
+            extra()
+            if state.stale {
+                Section { Text("Update Alma on the computer to see which is in use") }
+            }
+        } label: {
+            Image(systemName: "brain")
+                .font(.body.weight(.medium))
+                .foregroundStyle(Theme.Text.primary)
+                .frame(width: ComposerRowLayout.control, height: ComposerRowLayout.control)
+                .contentShape(Circle())
         }
-        .animation(Motion.enter, value: state.efforts.isEmpty)
+        .menuOrder(.fixed)
+        .floatingChrome(Circle())
+        .buttonStyle(.pressable)
+        .accessibilityLabel("Model and effort")
+        .accessibilityValue(state.efforts.isEmpty ? state.modelName : "\(state.modelName) · \(state.effortName)")
+        .accessibilityIdentifier("agentPicker")
         .sheet(isPresented: $choosingModel) {
             AgentModelSheet(state: state, onModel: onModel)
+        }
+        .alert("Custom model", isPresented: $typing) {
+            TextField("Model ID", text: $typed)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            Button("Use") { onModel(HerdrAgentSettings.customModel(typed), true) }
+                .disabled(HerdrAgentSettings.customModel(typed).map(AgentLaunch.validModel) != true)
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            if let note = state.customNote { Text(note) }
         }
         #if DEBUG
         .onAppear {
@@ -81,28 +77,52 @@ struct AgentPickerChips: View {
         #endif
     }
 
-    /// A pick reads in the primary ink; the agent's own default stays quiet.
-    private func chip(icon: String, text: String, set: Bool) -> some View {
-        HStack(spacing: 5) {
-            Image(systemName: icon)
-                .font(.caption.weight(.medium))
-                .foregroundStyle(Theme.Text.secondary)
-            Text(text)
-                .font(.footnote.weight(.medium))
-                .foregroundStyle(set ? Theme.Text.primary : Theme.Text.secondary)
-                .lineLimit(1)
-                .truncationMode(.middle)
-            Image(systemName: "chevron.up.chevron.down")
-                .font(.system(size: 9, weight: .semibold))
-                .foregroundStyle(Theme.Text.tertiary)
+    @ViewBuilder
+    private var modelRows: some View {
+        // A model in use that the list doesn't hold stays where it can be seen.
+        if let m = state.unlisted {
+            toggle(HerdrAgentSettings.displayName(m), on: true) {}
         }
-        .padding(.horizontal, 11)
-        .frame(height: Self.height)
-        .contentShape(Capsule())
-        .animation(Motion.snappy, value: text)
+        // Only a computer too old to name its default keeps the row.
+        if state.offersDefault {
+            toggle(state.defaultModelRow, on: state.model == nil && state.unlisted == nil) { onModel(nil, false) }
+        }
+        ForEach(state.launch.models) { m in
+            toggle(m.name, on: m.id == state.model) { onModel(m.id, false) }
+        }
+        Button("Custom model…") {
+            typed = ""
+            typing = true
+        }
     }
 
-    static let height: CGFloat = 30
+    /// Toggles, not buttons with a Label on the chosen one: a menu keeps
+    /// one checkmark column for toggles, so every name starts at the same
+    /// edge whether it is chosen or not.
+    private func toggle(_ name: String, on: Bool, _ action: @escaping () -> Void) -> some View {
+        Toggle(name, isOn: Binding(get: { on }, set: { _ in action() }))
+    }
+}
+
+extension AgentPickerMenu where Extra == EmptyView {
+    init(state: AgentPickerState, onModel: @escaping (_ model: String?, _ custom: Bool) -> Void, onEffort: @escaping (_ level: String?) -> Void) {
+        self.init(state: state, onModel: onModel, onEffort: onEffort, extra: { EmptyView() })
+    }
+}
+
+/// A new chat's brain button: the picks are kept for its start.
+struct AgentLaunchMenu: View {
+    let picker: AgentLaunchPicker
+
+    var body: some View {
+        AgentPickerMenu(state: picker.state, onModel: { model, custom in
+            Haptics.selection()
+            picker.choose(model: model, custom: custom)
+        }, onEffort: { level in
+            Haptics.selection()
+            picker.choose(effort: level)
+        })
+    }
 }
 
 /// The models a chat can start on or switch to: the agent's default (a

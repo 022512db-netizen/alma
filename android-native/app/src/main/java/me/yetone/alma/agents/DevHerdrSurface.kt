@@ -11,11 +11,11 @@
 // more folders shown); ALMA_DEV_HERDR_FOLDERS=<workspace id> its Folders sheet.
 // ALMA_DEV_HERDR_PENDING=<n>: a new tab's Creating worktree page, the
 // computer's first n steps told (all six: 6), still at it.
-// ALMA_DEV_HERDR_PICK=sheet|effort: an open Claude chat's model list or
-// level menu, open.
-// ALMA_DEV_HERDR_LAUNCH=<agent>[:sheet|:effort]: a new chat's page for that
-// agent with its model and thinking-level chips (a fixture's models), the
-// model sheet or the level menu open.
+// ALMA_DEV_HERDR_PICK=menu|sheet: an open Claude chat's brain menu (model
+// and level) or model sheet, open.
+// ALMA_DEV_HERDR_LAUNCH=<agent>[:menu|:sheet]: a new chat's page for that
+// agent with its brain menu by + (a fixture's models), the menu or the
+// model sheet open.
 
 package me.yetone.alma.agents
 
@@ -162,7 +162,7 @@ internal object DevHerdrFixture {
                 val settings = JsonValue.of("model" to "claude-opus-5-5", "effort" to "high")
                 return HttpResponse(200, mapOf("content-type" to "application/json"), JsonValue.of("page" to railChat(), "session_id" to "dev-rail", "settings" to settings).encoded())
             }
-            // The running chat's model chips: Claude's list, as the computer answers it.
+            // The running chat's brain menu: Claude's list, as the computer answers it.
             if (path.startsWith("/api/herdr/models") && DevFlags.env("ALMA_DEV_HERDR_RAIL") == "1") {
                 return HttpResponse(200, mapOf("content-type" to "application/json"), launchJson(AgentKind.Claude).encoded())
             }

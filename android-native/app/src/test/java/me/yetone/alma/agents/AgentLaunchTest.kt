@@ -262,7 +262,7 @@ class AgentLaunchTest {
         assertNull(catalog(claude).currentEffort(null))
     }
 
-    @Test fun theChipsNameTheModelEvenWithNoPick() = runBlocking {
+    @Test fun theMenuNamesWhatTheAgentStartsOnInsteadOfDefault() = runBlocking {
         val c = catalog(claude.replace("\"models\":[", "\"current\":{\"model\":\"opus\",\"effort\":\"high\"},\"models\":["))
         val choice = AgentLaunchChoice(AgentKind.Claude) { c }
         // Before the answer: Default.
@@ -272,8 +272,23 @@ class AgentLaunchTest {
         assertEquals("Opus", choice.modelLabel)
         assertEquals("Opus", choice.defaultModelName)
         assertEquals("high", choice.effortLevel)
-        assertNull(choice.checkedModel)
-        assertNull(choice.checkedEffort)
+        // The brain menu checks what runs, not a Default row.
+        assertEquals("opus", choice.checkedModel)
+        assertEquals("high", choice.checkedEffort)
+        assertFalse(choice.offersDefault)
+        assertEquals(AgentLaunchPick(), choice.pick)
+        assertEquals(emptyList<String>(), choice.args)
+        // Picking what runs anyway is no pick: no flag.
+        choice.chooseModel("opus")
+        assertNull(choice.pick.model)
+        choice.chooseModel("OPUS", custom = true)
+        assertEquals(AgentLaunchPick(), choice.pick)
+        choice.chooseEffort("low")
+        assertEquals("low", choice.pick.effort)
+        choice.chooseEffort("high")
+        assertNull(choice.pick.effort)
+        assertEquals(emptyList<String>(), choice.args)
+        assertNull(AgentLaunchPrefs.load(AgentKind.Claude))
         choice.chooseModel("haiku")
         assertEquals("Haiku", choice.modelLabel)
         // high is one haiku takes, so the config's still applies.
@@ -286,6 +301,27 @@ class AgentLaunchTest {
         choice.chooseEffort("max")
         assertEquals("max", choice.effortLevel)
         assertEquals("max", choice.checkedEffort)
+    }
+
+    @Test fun aModelTheListLacksIsCheckedOverIt() {
+        // Claude's config starts on a full id the list names by family: that row.
+        val full = AgentLaunchChoice(AgentKind.Claude) { null }
+        full.devSet(catalog(claude.replace("\"models\":[", "\"current\":{\"model\":\"claude-opus-5-5\"},\"models\":[")), AgentLaunchPick())
+        assertEquals("claude-opus-5-5", full.checkedModel)
+        assertEquals("opus", full.catalog!!.listed(full.checkedModel)?.id)
+        assertEquals("Opus 5.5", full.modelLabel)
+        assertFalse(full.offersDefault)
+        // Another provider's: its own row, checked.
+        val other = AgentLaunchChoice(AgentKind.Claude) { null }
+        other.devSet(catalog(claude.replace("\"models\":[", "\"current\":{\"model\":\"glm-4.6\"},\"models\":[")), AgentLaunchPick())
+        assertEquals("glm-4.6", other.checkedModel)
+        assertNull(other.catalog!!.listed(other.checkedModel))
+        // An old computer that doesn't say: the Default row, nothing checked.
+        val old = AgentLaunchChoice(AgentKind.Claude) { null }
+        old.devSet(catalog(claude), AgentLaunchPick())
+        assertTrue(old.offersDefault)
+        assertNull(old.checkedModel)
+        assertNull(old.checkedEffort)
     }
 
     @Test fun aTypedModelIsKeptAsCustom() {
