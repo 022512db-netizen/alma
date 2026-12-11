@@ -19,6 +19,18 @@ package threads
 // (intercept, drain), as a served control's do; a stop of the thread being
 // prepared is served at once (stopPrep), as the idle driver serves it.
 // Kill switch: ALMA_NODE_AWAKE_TURN=1.
+//
+// G326: an edit, a retry and a regenerate too. Until then only a plain
+// send ran Node-less with Node up; a retry or a regenerate went to Node's
+// handler whole, and an edit Go entered (G217) to Node's prepare, so the
+// turn and its Bash, tools and MCP cleanups ran through Node. Each is
+// entered as the idle driver enters it (entryClaimAs with branches: a
+// retry or a regenerate saves no user row, an edit's row takes its
+// target's slot) and built by the same builder, which reads the retried
+// row and the thread from the database whether Node is up or not. One the
+// builder gives back reaches Node with the claim, and with the row only
+// when Go wrote one (the idle driver's toNode). Kill switch:
+// ALMA_NODE_AWAKE_BRANCH=1 (only a plain send, as G236 left it).
 
 import (
 	"encoding/json"
@@ -34,9 +46,27 @@ import (
 // up goes to Node's prepare, as before).
 func awakeTurnInGo() bool { return os.Getenv("ALMA_NODE_AWAKE_TURN") != "1" }
 
+// awakeBranchesInGo: G326 is on.
+func awakeBranchesInGo() bool { return os.Getenv("ALMA_NODE_AWAKE_BRANCH") != "1" }
+
+// awakeBranch is the branch of a send the driver tries with Node up
+// (sendBranch): a plain send, and (G326) an edit, a retry or a
+// regenerate; "" for any other.
+func awakeBranch(f clientFrame) string {
+	switch b := sendBranch(f.Data.UserMessage, f.Data.RetryOfMessageID, f.Data.ReplaceMessageID, f.Data.Regenerate); b {
+	case "plain":
+		return b
+	case "edit", "retry", "regenerate":
+		if awakeBranchesInGo() {
+			return b
+		}
+	}
+	return ""
+}
+
 // awakeSend reports whether a claimed send of a bridged client is one the
-// driver tries while Node is up: a plain new message, with no source, on
-// an idle thread (the claim decided a turn), with Go's generation minted.
+// driver tries while Node is up: a plain new message (G326: or an edit, a
+// retry or a regenerate), with no source, on an idle thread (the claim decided a turn), with Go's generation minted.
 func (s *Service) awakeSend(msg []byte, cl claimRef) bool {
 	if !awakeTurnInGo() || s.IdleBuild == nil || s.ctl == nil || s.UserSave == nil || !genCreateInGo() || !EntryClaimEnabled() || !entryRowInGo() {
 		return false
@@ -48,7 +78,7 @@ func (s *Service) awakeSend(msg []byte, cl claimRef) bool {
 	if json.Unmarshal(msg, &f) != nil || f.Type != "generate_response" || f.Data.ThreadID != cl.ThreadID || truthy(f.Data.Source) {
 		return false
 	}
-	return sendBranch(f.Data.UserMessage, f.Data.RetryOfMessageID, f.Data.ReplaceMessageID, f.Data.Regenerate) == "plain"
+	return awakeBranch(f) != ""
 }
 
 // awakeTurn is forward for a send awakeSend took: entered as forward
@@ -60,7 +90,9 @@ func (s *Service) awakeTurn(st *clientState, id string, msg []byte, cl claimRef)
 		}
 	}
 	plugins := s.pluginGate(msg, cl)
-	row := s.entryClaim(msg, cl, plugins)
+	var f clientFrame
+	branches := json.Unmarshal(msg, &f) == nil && awakeBranch(f) != "plain"
+	row := s.entryClaimAs(msg, cl, plugins, branches)
 	if row == nil {
 		s.forwardWith(st.c, id, msg, cl, plugins, nil) // entry stays in Node: forward's send
 		return
@@ -70,7 +102,11 @@ func (s *Service) awakeTurn(st *clientState, id string, msg []byte, cl claimRef)
 	}
 	ok := s.idleRun(msg, cl, row, func(why string) {
 		log.Printf("[GoAwake] send %s on thread %s: Node prepares it (%s)", cl.ID, cl.ThreadID, why)
-		s.forwardWith(st.c, id, msg, cl, plugins, row)
+		fwd := row
+		if fwd.ID == "" {
+			fwd = nil // a retry or a regenerate: no row for Node to take
+		}
+		s.forwardWith(st.c, id, msg, cl, plugins, fwd)
 	})
 	if ok {
 		log.Printf("[GoAwake] send %s on thread %s: run Node-less with Node up", cl.ID, cl.ThreadID)

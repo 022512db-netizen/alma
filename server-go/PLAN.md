@@ -27137,3 +27137,22 @@ lock is free, asks the Node that is up for them again (refresh, which also
 asks for the image model list when that was dropped). A parked Node is
 never asked. Test: TestG325KeyChangeRefetches (an httptest Node, the key
 changed through a plugin-provider setting).
+
+## G326: an edit, a retry and a regenerate run in Go with Node up
+
+G236 ran only a plain send Node-less while Node was up. A retry or a
+regenerate went to Node's handler whole, and an edit Go entered (G217) to
+Node's prepare, so after any wake (a plugin read, a team read) each retry
+and edit ran its turn, Bash, tool results and MCP cleanups through Node
+until the next park. Now awakeSend takes those branches too
+(threads/awaketurn.go awakeBranch), and serve hands them to awakeTurn
+(controlOf names no control for them). They are entered as the idle
+driver enters them (entryClaimAs with branches: no user row for a retry or
+a regenerate, the edit's row at its target's slot) and built by the same
+builder, which reads the retried row and the thread from the database. A
+send the builder gives back reaches Node with the claim, and with the row
+only when Go wrote one. A retry over a running generation (a supersede)
+and a sourced branch stay Node's. Kill switch `ALMA_NODE_AWAKE_BRANCH=1`.
+Tests: TestG326AwakeBranches, TestG326AwakeBranchFallback,
+TestG326AwakeBranchNotTaken (and TestG236AwakeNotTaken's retry case under
+the kill switch).

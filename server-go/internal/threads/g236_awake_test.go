@@ -172,6 +172,9 @@ func TestG236AwakeNotTaken(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Setenv("ALMA_NODE_AWAKE_TURN", c.env)
+			if c.name == "retry" {
+				t.Setenv("ALMA_NODE_AWAKE_BRANCH", "1") // G326 takes a retry
+			}
 			builds := make(chan struct{}, 1)
 			h := awakeHarness(t, func(ctx context.Context, in IdleSend) (string, func(), func(), string) {
 				builds <- struct{}{}

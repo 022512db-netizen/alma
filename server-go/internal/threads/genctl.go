@@ -287,6 +287,10 @@ const (
 func (s *Service) serve(st *clientState, id string, q queued) serveResult {
 	kind, f := controlOf(q.msg, q.claim.Decision)
 	if kind == "" {
+		if s.awakeSend(q.msg, q.claim) {
+			s.awakeTurn(st, id, q.msg, q.claim) // G326: an edit, a retry or a regenerate with Node up
+			return forwarded
+		}
 		return notServed
 	}
 	turnID, ok := s.ctl.Gen.GoTurn(f.Data.ThreadID)
