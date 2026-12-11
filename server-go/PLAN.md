@@ -27756,3 +27756,11 @@ POST /api/providers/:id/test handed opencode-go to Node ("provider type")
 because getAIModel there is given a session id. CompletionModelWith now
 names the same session, alma-provider-test-<id>, for an opencode-go row,
 and the type joins testModelTypes.
+
+## G369 — a plugins read handed to Node says why
+
+GET /api/plugins/ui-host, /api/plugin-sign-in/prompts, /api/plugins/commands
+and /api/plugin-themes woke Node with no why (a bare ErrDefer).
+pluginsIdleWhy now names it in fixed phrases: not idle, plugin set off,
+no plugins dir, plugin set unknown, plugin hooks, plugin commands unknown,
+plugin themes unknown.

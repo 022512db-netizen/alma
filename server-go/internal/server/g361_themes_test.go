@@ -103,7 +103,7 @@ func TestG361DormantThemes(t *testing.T) {
 	}
 
 	// Never reported: Node's.
-	deferred(http.MethodGet, "/api/plugin-themes", "")
+	deferred(http.MethodGet, "/api/plugin-themes", "plugin hooks") // G369
 	const newNode = `{"manifestThemes":true,"plugins":[{"id":"cat","live":[]},{"id":"sun","live":[]}],"commands":[]}`
 	report(newNode)
 	same("/api/plugin-themes", g361GoldList)
@@ -120,22 +120,22 @@ func TestG361DormantThemes(t *testing.T) {
 	// A report from a Node before G361 counted the manifest's themes:
 	// live, and kept so while the files are unchanged.
 	report(`{"plugins":[{"id":"cat","live":[]},{"id":"sun","live":["ui.theme.register"]}],"commands":[]}`)
-	deferred(http.MethodGet, "/api/plugin-themes", "")
+	deferred(http.MethodGet, "/api/plugin-themes", "plugin hooks")
 	deferred(http.MethodGet, "/api/plugin-themes/cat:mocha", "")
 	report(`{"plugins":[{"id":"cat","live":[]},{"id":"sun","live":[]}],"commands":[]}`)
-	deferred(http.MethodGet, "/api/plugin-themes", "")
+	deferred(http.MethodGet, "/api/plugin-themes", "plugin hooks")
 	// A G361 Node drops that once.
 	report(newNode)
 	same("/api/plugin-themes", g361GoldList)
 
 	// Node asked for: its themeManager answers.
 	s.Child.Demand("test")
-	deferred(http.MethodGet, "/api/plugin-themes", "")
+	deferred(http.MethodGet, "/api/plugin-themes", "not idle")
 	s.Child = nodechild.New(nodechild.Config{Lazy: true})
 
 	// A theme the code registered: live, and kept until the files change.
 	report(`{"manifestThemes":true,"plugins":[{"id":"cat","live":["ui.theme.register"]},{"id":"sun","live":[]}],"commands":[]}`)
-	deferred(http.MethodGet, "/api/plugin-themes", "")
+	deferred(http.MethodGet, "/api/plugin-themes", "plugin hooks")
 	report(newNode)
-	deferred(http.MethodGet, "/api/plugin-themes", "")
+	deferred(http.MethodGet, "/api/plugin-themes", "plugin hooks")
 }

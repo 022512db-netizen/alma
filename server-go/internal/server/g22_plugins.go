@@ -39,15 +39,31 @@ func (s *Server) pluginsIdle(ctx context.Context) bool {
 
 // pluginsIdleSet is pluginsIdle and the set it read.
 func (s *Server) pluginsIdleSet(ctx context.Context) (plugins.Set, bool) {
-	if !s.idleFor("PLUGINS") || plugins.SetKill() {
-		return plugins.Set{}, false
+	set, why := s.pluginsIdleWhy(ctx)
+	return set, why == ""
+}
+
+// pluginsIdleWhy is pluginsIdleSet with, when Node answers, a fixed phrase
+// saying why (G369), for the wake reason.
+func (s *Server) pluginsIdleWhy(ctx context.Context) (plugins.Set, string) {
+	if !s.idleFor("PLUGINS") {
+		return plugins.Set{}, "not idle"
+	}
+	if plugins.SetKill() {
+		return plugins.Set{}, "plugin set off"
 	}
 	dir, ok := pluginspath.Dir()
 	if !ok {
-		return plugins.Set{}, false
+		return plugins.Set{}, "no plugins dir"
 	}
 	set := plugins.ReadSet(ctx, s.DB(), dir)
-	return set, set.NodeFree()
+	switch {
+	case !set.Known:
+		return set, "plugin set unknown"
+	case !set.NodeFree():
+		return set, "plugin hooks"
+	}
+	return set, ""
 }
 
 // pluginsHost is the B94 host: the idle answers above, else Node's.
@@ -116,13 +132,13 @@ func (s *Server) registerPluginsIdle(r *router.Registry) {
 	// activated them (getAllCommands' order: activation order, which is
 	// scan order).
 	r.Handle(http.MethodGet, "/api/plugins/commands", g22IdleGroup, false, func(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
-		set, ok := s.pluginsIdleSet(r.Context())
-		if !ok {
-			return httpx.ErrDefer
+		set, why := s.pluginsIdleWhy(r.Context())
+		if why != "" {
+			return httpx.DeferBecause(why) // G369
 		}
 		cmds, ok := plugins.DormantCommands(set)
 		if !ok {
-			return httpx.ErrDefer
+			return httpx.DeferBecause("plugin commands unknown") // G369
 		}
 		httpx.JSON(w, r, http.StatusOK, cmds)
 		return nil
@@ -134,9 +150,13 @@ func (s *Server) registerPluginsIdle(r *router.Registry) {
 // dormant plugins' manifest themes (G361), none applied (themeManager's
 // current theme is null until an apply, which is Node's).
 func (s *Server) pluginThemesIdle(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
-	themes, ok := s.dormantThemes(r.Context())
+	set, why := s.pluginsIdleWhy(r.Context())
+	if why != "" {
+		return httpx.DeferBecause(why) // G369
+	}
+	themes, ok := plugins.DormantThemes(set)
 	if !ok {
-		return httpx.ErrDefer
+		return httpx.DeferBecause("plugin themes unknown") // G369
 	}
 	all, dark, light := []any{}, []any{}, []any{}
 	for _, t := range themes {
@@ -170,8 +190,8 @@ func (s *Server) dormantThemes(ctx context.Context) ([]*jsonx.Object, bool) {
 
 func (s *Server) pluginsIdleRead(answer func() any) router.Handler {
 	return func(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
-		if !s.pluginsIdle(r.Context()) {
-			return httpx.ErrDefer
+		if _, why := s.pluginsIdleWhy(r.Context()); why != "" {
+			return httpx.DeferBecause(why) // G369
 		}
 		httpx.JSON(w, r, http.StatusOK, answer())
 		return nil
