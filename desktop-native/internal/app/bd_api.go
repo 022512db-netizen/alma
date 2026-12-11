@@ -162,6 +162,7 @@ type bdState struct {
 	dockSwitcherPres presence
 	dockScope        string // the chat the dock last followed (bdDockFollow)
 	dockFollowN      int    // how many boards there were then
+	dockNone         bool   // none of the boards is that chat's: the dock offers New board
 
 	newBoard     bool
 	newPres      presence

@@ -574,6 +574,37 @@ func bdE2E(t *testing.T, dark bool) {
 	e.idle(700 * time.Millisecond)
 	away()
 	e.idle(300 * time.Millisecond)
+	// p5 is in workspace herdr, the board is alma's: the dock shows none
+	// for it, with New board, not alma's board kept from the chat before
+	// (X: @JonahFu).
+	if _, ok := tt.Find("Write the 0.5 release notes"); ok || !a.bdDockSt().dockNone {
+		t.Fatalf("beside a chat in workspace herdr the dock shows alma's board (none %v)", a.bdDockSt().dockNone)
+	}
+	if !tt.HasText("New board") {
+		t.Fatal("no New board in the dock beside a workspace without a board")
+	}
+	shot(t, tt, name("10a-dock-none"))
+	dockPick := func(board string) {
+		t.Helper()
+		click("Switch board")
+		var at ui.Rect // the dock's switcher: rightmost
+		for _, r := range tt.FindAll(board) {
+			if r.X > at.X {
+				at = r
+			}
+		}
+		if at.W == 0 {
+			t.Fatalf("%q is not in the dock's switcher", board)
+		}
+		tt.ClickAt(at.X+at.W/2, at.Y+at.H/2)
+		e.idle(500 * time.Millisecond)
+		if a.bdDockSt().dockNone {
+			t.Fatalf("the dock still shows none after %q was picked", board)
+		}
+	}
+	dockPick("Alma 0.5") // remembered for workspace herdr from now on
+	away()
+	e.idle(300 * time.Millisecond)
 	shot(t, tt, name("10-dock"))
 	sel := a.hdcSelection()
 	ph := i18n.T("herdr.composer.placeholder", "Message {{name}}", "name", sel.Pane.AgentName())
@@ -622,6 +653,10 @@ func bdE2E(t *testing.T, dark bool) {
 	})
 	a.artOpen(artTabBoard)
 	e.idle(700 * time.Millisecond)
+	if a.bdDockSt().dockNone { // the chat's project has no board
+		shot(t, tt, name("13b-dock-none"))
+		dockPick("Alma 0.5")
+	}
 	shot(t, tt, name("13a-dock"))
 	if _, ok := tt.Find("Add card"); !ok {
 		t.Fatalf("no Add card beside the chat: route %q, chat %q, dock owner %q", a.cvRoute(), a.current, a.artOwner())

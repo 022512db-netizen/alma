@@ -13,7 +13,12 @@ import (
 // chat's project folder on this one. A board follows the project it is
 // opened from, so New board starts there and the Boards entry shows that
 // project's board (Discord: Sloan).
-type bdHereAt struct{ ws, cwd string }
+type bdHereAt struct {
+	ws, cwd string
+	// host: the other computer a herdr chat in the dock is on ("" for this
+	// one), so the dock keeps its board apart (bdDockScope).
+	host string
+}
 
 func (a *App) bdHere(st *bdState) bdHereAt {
 	var h bdHereAt

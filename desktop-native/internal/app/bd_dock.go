@@ -137,17 +137,10 @@ func (a *App) artBoardTab(c *ui.Context, p *theme.Palette, s *artState) {
 		case !st.avail:
 			hdsEmpty(c, p, bdIKanban, false, i18n.T("board.unavailable", "Boards aren't available"), "")
 		case len(st.boards) == 0:
-			ui.Column(c.Key("bd-dock-none")).Grow(1).AlignItems(ui.Center).Justify(ui.Center).Gap(13).Padding(24).Children(func() {
-				ui.Icon(c, bdIKanban).Size(20, 20).TextColor(p.MutedForeground.Alpha(0.7))
-				ui.Text(c, i18n.T("board.empty.title", "Plan work for your agents")).FontSize(13).FontWeight(500).LineHeight(1.4).TextColor(p.Foreground)
-				if g4Btn(c.Key("bd-dock-new"), p, g4B{v: g4Primary, icon: bdIPlus, label: i18n.T("board.new", "New board")}).Clicked() {
-					a.bdDockOpenPage("")
-					a.bdOpenNewBoard()
-					if !s.hd {
-						st.form.place = a.bdDockHere(s).place()
-					}
-				}
-			})
+			a.bdDockEmpty(c, p, s, st)
+		case st.dockNone: // boards, none of them this chat's
+			a.bdDockHeader(c, p, st)
+			a.bdDockEmpty(c, p, s, st)
 		default:
 			a.bdDockHeader(c, p, st)
 			a.bdDockCards(c, p, st)
@@ -162,6 +155,23 @@ func (a *App) artBoardTab(c *ui.Context, p *theme.Palette, s *artState) {
 	}
 }
 
+// bdDockEmpty is the dock with no board for its chat: New board, its place
+// the chat's workspace or folder.
+func (a *App) bdDockEmpty(c *ui.Context, p *theme.Palette, s *artState, st *bdState) {
+	ui.Column(c.Key("bd-dock-none")).Grow(1).AlignItems(ui.Center).Justify(ui.Center).Gap(13).Padding(24).Children(func() {
+		ui.Icon(c, bdIKanban).Size(20, 20).TextColor(p.MutedForeground.Alpha(0.7))
+		ui.Text(c, i18n.T("board.empty.title", "Plan work for your agents")).FontSize(13).FontWeight(500).LineHeight(1.4).TextColor(p.Foreground)
+		if g4Btn(c.Key("bd-dock-new"), p, g4B{v: g4Primary, icon: bdIPlus, label: i18n.T("board.new", "New board")}).Clicked() {
+			place := a.bdDockHere(s).place() // read before the route leaves the chat
+			a.bdDockOpenPage("")
+			a.bdOpenNewBoard()
+			if place != "" {
+				st.form.place = place
+			}
+		}
+	})
+}
+
 // bdDockOpenPage opens the board page on this computer's boards, on card
 // id's details when one is given.
 func (a *App) bdDockOpenPage(id string) {
@@ -172,18 +182,49 @@ func (a *App) bdDockOpenPage(id string) {
 	}
 }
 
-// bdDockHere is where the dock's chat is: a herdr chat's pane, as the
-// Boards entry takes it; an Alma chat's own project — never the herdr
+// bdDockHere is where the dock's chat is: a herdr chat's own pane, the one
+// the dock belongs to; an Alma chat's own project — never the herdr
 // conversation last shown, which made every Alma chat show the board of
 // whatever herdr pane was open last (Discord: Sloan).
 func (a *App) bdDockHere(s *artState) bdHereAt {
 	if s.hd {
-		return a.bdHere(a.bdDockSt())
+		return a.bdDockHereHd()
 	}
 	if ws := a.threadProjectWS(a.current); ws != nil && ws.RemoteHostID == nil {
 		return bdHereAt{ws: ws.Name, cwd: ws.Path}
 	}
 	return bdHereAt{}
+}
+
+// bdDockHereHd is the herdr chat the dock is beside: the pane the dock
+// belongs to (hdcSelection), not bdHere's pane last seen live on this
+// computer, which stayed on the conversation before for one not listed
+// yet and never moved for one on another computer, so the dock kept the
+// board of the workspace before (X: @JonahFu).
+func (a *App) bdDockHereHd() bdHereAt {
+	sel := a.hdcSelection()
+	if sel == nil {
+		return bdHereAt{}
+	}
+	var snap herdr.Snapshot
+	if sel.Store != nil {
+		snap = sel.Store.State().Snapshot
+	}
+	return bdPaneHere(snap, sel.HostID, sel.Raw)
+}
+
+// bdPaneHere is where a herdr pane is: its workspace's name and its
+// folder. A pane on another computer is keyed by that computer too, and
+// its folder, which is there, is left out.
+func bdPaneHere(snap herdr.Snapshot, host string, pn herdr.Pane) bdHereAt {
+	h := bdHereAt{cwd: pn.Cwd}
+	if w := snap.SpaceOf(pn.WorkspaceID); w != nil {
+		h.ws = w.Label
+	}
+	if host != "" && host != herdr.LocalHostID {
+		h.host, h.cwd = host, ""
+	}
+	return h
 }
 
 // bdDockScope keys the board the dock remembers: one per Alma project,
@@ -192,6 +233,9 @@ func bdDockScope(hd bool, h bdHereAt) string {
 	k := "alma:"
 	if hd {
 		k = "herdr:"
+	}
+	if h.host != "" {
+		k += "host:" + h.host + ":"
 	}
 	if h.ws != "" {
 		return k + "ws:" + h.ws
@@ -205,7 +249,8 @@ func bdDockScope(hd bool, h bdHereAt) string {
 func bdDockPrefKey(scope string) string { return "alma.board.dock." + scope }
 
 // bdDockPick is the board the dock shows for a chat: the one last picked
-// there, else the one whose place is that project, else "" (stay).
+// there, else the one whose place is that project, else "" (none: the
+// dock says so, rather than keep the board of the chat before).
 func bdDockPick(boards []bdBoard, remembered string, h bdHereAt) string {
 	if remembered != "" {
 		for _, bd := range boards {
@@ -219,30 +264,45 @@ func bdDockPick(boards []bdBoard, remembered string, h bdHereAt) string {
 
 // bdDockFollow puts the dock on the board of the chat it is beside, each
 // time it moves to another project or between Alma and herdr, or the
-// boards first arrive.
+// boards first arrive. With none there the dock shows none: it kept the
+// board of the workspace before, which read as this one's (X: @JonahFu).
 func (a *App) bdDockFollow(st *bdState, s *artState) {
-	if !st.probed || len(st.boards) == 0 {
-		return
-	}
-	h := a.bdDockHere(s)
-	scope := bdDockScope(s.hd, h)
-	if scope == st.dockScope && st.dockFollowN == len(st.boards) {
-		return
-	}
-	st.dockScope, st.dockFollowN = scope, len(st.boards)
-	var remembered string
-	artPrefGet(bdDockPrefKey(scope), &remembered)
-	if id := bdDockPick(st.boards, remembered, h); id != "" && id != st.boardID {
+	if id := st.dockFollow(s.hd, a.bdDockHere(s), bdDockRecall); id != "" && id != st.boardID {
 		a.bdSelectOf(st, id)
 	}
+}
+
+func bdDockRecall(scope string) string {
+	var id string
+	artPrefGet(bdDockPrefKey(scope), &id)
+	return id
+}
+
+// dockFollow works out the dock's board for a chat at h, when its scope or
+// the boards changed: the board to show, "" with dockNone set when the
+// chat has none, "" as well when nothing changed.
+func (st *bdState) dockFollow(hd bool, h bdHereAt, recall func(scope string) string) string {
+	if !st.probed || len(st.boards) == 0 {
+		return ""
+	}
+	scope := bdDockScope(hd, h)
+	if scope == st.dockScope && st.dockFollowN == len(st.boards) {
+		return ""
+	}
+	st.dockScope, st.dockFollowN = scope, len(st.boards)
+	id := bdDockPick(st.boards, recall(scope), h)
+	st.dockNone = id == ""
+	return id
 }
 
 func (a *App) bdDockHeader(c *ui.Context, p *theme.Palette, st *bdState) {
 	bd := st.board()
 	ui.Row(c.Key("bd-dock-head")).Height(36).Shrink(0).AlignItems(ui.Center).Gap(6).Padding(0, 8, 0, 8).Children(func() {
-		name := ""
-		if bd != nil {
+		name, nameFg := "", p.Foreground
+		if bd != nil && !st.dockNone {
 			name = bd.Name
+		} else {
+			name, nameFg = i18n.T("board.switch", "Switch board"), p.MutedForeground
 		}
 		sw := ui.ButtonBase(c.Key("bd-dock-switch")).MinWidth(0).Shrink(1).Padding(3.25, 6.5).Gap(4.875).Radius(radiusMd).
 			AlignItems(ui.Center).Label(i18n.T("board.switch", "Switch board"))
@@ -251,7 +311,7 @@ func (a *App) bdDockHeader(c *ui.Context, p *theme.Palette, st *bdState) {
 		}
 		sw.Transition(colorFade(hoverDuration))
 		sw.Children(func() {
-			ui.Text(c, name).FontSize(13).LineHeight(16.25 / 13).FontWeight(500).TextColor(p.Foreground).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
+			ui.Text(c, name).FontSize(13).LineHeight(16.25 / 13).FontWeight(500).TextColor(nameFg).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
 			rot := float32(0)
 			if st.dockSwitcher {
 				rot = 180
@@ -270,12 +330,12 @@ func (a *App) bdDockHeader(c *ui.Context, p *theme.Palette, st *bdState) {
 					if b.Counts.NeedsYou > 0 {
 						bdNeedsCount(c, p, b.Counts.NeedsYou)
 					}
-					if b.ID == st.boardID {
+					if b.ID == st.boardID && !st.dockNone {
 						ui.Icon(c, bdICheck).Size(13, 13).Shrink(0).TextColor(p.Foreground)
 					}
 				})
 				if it.Clicked() {
-					st.dockSwitcher = false
+					st.dockSwitcher, st.dockNone = false, false
 					a.bdSelectOf(st, b.ID)
 					if st.dockScope != "" {
 						artPrefSet(bdDockPrefKey(st.dockScope), b.ID)
