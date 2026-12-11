@@ -30,12 +30,7 @@ func names(v any) string {
 
 func TestBrowse(t *testing.T) {
 	if runtime.GOOS == "windows" {
-		reg := router.New("")
-		Register(reg)
-		if _, err := routetest.Do(t, reg, "GET", "/api/fs/browse", ""); !errors.Is(err, httpx.ErrDefer) {
-			t.Fatalf("windows: want defer, got %v", err)
-		}
-		return
+		t.Skip("posix paths; Windows is TestG306WinBrowse")
 	}
 	home := t.TempDir()
 	home, _ = filepath.EvalSymlinks(home)

@@ -18,10 +18,7 @@ func TestMkdir(t *testing.T) {
 	reg := router.New("")
 	Register(reg)
 	if runtime.GOOS == "windows" {
-		if _, err := routetest.Do(t, reg, "POST", "/api/fs/mkdir", `{"name":"a"}`); !errors.Is(err, httpx.ErrDefer) {
-			t.Fatalf("windows: want defer, got %v", err)
-		}
-		return
+		t.Skip("posix paths; Windows is TestG306WinMkdir")
 	}
 	home, _ := filepath.EvalSymlinks(t.TempDir())
 	t.Setenv("HOME", home)

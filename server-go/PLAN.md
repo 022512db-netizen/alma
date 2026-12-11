@@ -26820,3 +26820,17 @@ tries the path itself only when its name has an extension, then .com and
 .exe, and Node refuses a .bat or .cmd (no version, as in Node). The probe
 is started hidden and its timeout kills the child (TerminateProcess, what
 libuv's SIGTERM is there). Kill switch: ALMA_NODE_WIN_AGENTS=1.
+
+## G306 — folder browse and mkdir on Windows
+
+GET /api/fs/browse and POST /api/fs/mkdir (the phone's folder picker)
+deferred on every Windows call. They are Go's there now (fsbrowse/paths.go):
+path.win32 resolve, join and dirname (nodepath.Win32Join and Win32Dirname,
+goldens from Node 22), This PC above a drive root and the drive list C: to
+Z:, libuv's Windows dirent types (any reparse point is a link that stat
+decides), the file system's own readdir order, the win32 name check, and
+libuv's names for Windows errors (not found, path not found and an invalid
+name are ENOENT, except mkdir's invalid name, which is EINVAL and defers;
+access denied is EPERM; already exists is EEXIST). A drive-relative path
+needing another drive's cwd, a device path, and a path of 248 bytes or more
+(where Go switches to \\?\ paths) defer. Kill switch: ALMA_NODE_WIN_FS=1.

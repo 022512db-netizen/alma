@@ -4,22 +4,19 @@
 //
 // Go answers when it reproduces Node exactly and defers otherwise: names
 // outside printable ASCII (Node sorts with ICU's localeCompare, whose
-// tables Go's collator only matches on plain ASCII), Windows paths (Node's
-// win32 path.resolve), homes that are not clean absolute paths, and stat or
-// readdir errors other than ENOENT, EACCES, EPERM and ENOTDIR.
+// tables Go's collator only matches on plain ASCII), homes that are not
+// clean absolute paths, and stat or readdir errors other than ENOENT,
+// EACCES, EPERM and ENOTDIR. Windows (G306, paths.go) follows path.win32
+// and lists the drives as This PC; kill switch ALMA_NODE_WIN_FS=1.
 package fsbrowse
 
 import (
-	"errors"
-	"io/fs"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"strings"
-	"syscall"
 	"unicode/utf8"
 
 	"golang.org/x/text/collate"
@@ -152,7 +149,7 @@ func plainASCII(s string) bool {
 }
 
 func browse(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
-	if runtime.GOOS == "windows" {
+	if winOff() {
 		return httpx.ErrDefer
 	}
 	q, ok := query(r)
@@ -163,21 +160,20 @@ func browse(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
 	sh, _ := single(q, "showHidden")
 	showHidden := sh == "true" || sh == "1"
 
-	home, err := os.UserHomeDir()
-	if err != nil || !filepath.IsAbs(home) || filepath.Clean(home) != home {
+	home, ok := homeDir()
+	if !ok {
 		return httpx.ErrDefer
 	}
 	raw := strings.TrimFunc(target, jsonx.IsJSSpace)
 	if strings.ContainsRune(raw, 0) {
 		return httpx.ErrDefer
 	}
-	dir := home
-	switch {
-	case raw == "" || raw == "~":
-	case strings.HasPrefix(raw, "~/") || strings.HasPrefix(raw, `~\`):
-		dir = resolve(home, raw[2:])
-	default:
-		dir = resolve(home, raw)
+	if isWin && raw == thisPC {
+		return browseDrives(w, r, home)
+	}
+	dir, ok := resolveTarget(home, raw)
+	if !ok {
+		return httpx.ErrDefer
 	}
 
 	ents, err := readDirs(dir)
@@ -190,10 +186,18 @@ func browse(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
 		if !showHidden && strings.HasPrefix(name, ".") {
 			continue
 		}
+		isDir, isLink, ok := entryKind(e)
+		if !ok {
+			return httpx.ErrDefer
+		}
 		switch {
-		case e.IsDir():
-		case e.Type()&fs.ModeSymlink != 0:
-			st, err := os.Stat(filepath.Join(dir, name))
+		case isDir:
+		case isLink:
+			p, ok := joinName(dir, name)
+			if !ok {
+				return httpx.ErrDefer
+			}
+			st, err := os.Stat(p)
 			if err != nil || !st.IsDir() {
 				continue
 			}
@@ -213,17 +217,14 @@ func browse(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
 
 	out := jsonx.NewObject()
 	out.Set("path", dir)
-	if parent := filepath.Dir(dir); parent != dir {
-		out.Set("parent", parent)
-	} else {
-		out.Set("parent", nil)
-	}
+	out.Set("parent", parentOf(dir))
 	out.Set("home", home)
 	entries := make([]any, 0, min(len(names), limit))
 	for _, n := range names[:min(len(names), limit)] {
 		e := jsonx.NewObject()
 		e.Set("name", n)
-		e.Set("path", filepath.Join(dir, n))
+		p, _ := joinName(dir, n) // output only: no file call takes it
+		e.Set("path", p)
 		entries = append(entries, e)
 	}
 	out.Set("entries", entries)
@@ -240,34 +241,41 @@ func resolve(home, p string) string {
 	return filepath.Join(home, p)
 }
 
-// readDirs is Node's stat + not-a-directory check + readdir.
-func readDirs(dir string) ([]fs.DirEntry, error) {
-	st, err := os.Stat(dir)
-	if err != nil {
-		return nil, err
+// browseDrives is the This PC listing: the drive roots, never a folder to
+// pick.
+func browseDrives(w http.ResponseWriter, r *http.Request, home string) error {
+	entries := []any{}
+	for _, root := range listDrives() {
+		e := jsonx.NewObject()
+		e.Set("name", strings.TrimSuffix(root, `\`))
+		e.Set("path", root)
+		entries = append(entries, e)
 	}
-	if !st.IsDir() {
-		return nil, syscall.ENOTDIR
-	}
-	return os.ReadDir(dir)
+	out := jsonx.NewObject()
+	out.Set("path", thisPC)
+	out.Set("parent", nil)
+	out.Set("home", home)
+	out.Set("entries", entries)
+	out.Set("truncated", false)
+	out.Set("drives", true)
+	httpx.JSON(w, r, 200, out)
+	return nil
 }
 
 func browseError(w http.ResponseWriter, r *http.Request, err error, dir string) error {
-	var errno syscall.Errno
-	if !errors.As(err, &errno) {
+	code, ok := errCode(err, false)
+	if !ok {
 		return httpx.ErrDefer
 	}
 	var status int
-	var code, msg string
-	switch errno {
-	case syscall.ENOENT:
-		status, code, msg = 404, "ENOENT", "Folder not found: "+dir
-	case syscall.EACCES:
-		status, code, msg = 403, "EACCES", "No permission to read: "+dir
-	case syscall.EPERM:
-		status, code, msg = 403, "EPERM", "No permission to read: "+dir
-	case syscall.ENOTDIR:
-		status, code, msg = 400, "ENOTDIR", "Not a folder: "+dir
+	var msg string
+	switch code {
+	case "ENOENT":
+		status, msg = 404, "Folder not found: "+dir
+	case "EACCES", "EPERM":
+		status, msg = 403, "No permission to read: "+dir
+	case "ENOTDIR":
+		status, msg = 400, "Not a folder: "+dir
 	default:
 		return httpx.ErrDefer
 	}
