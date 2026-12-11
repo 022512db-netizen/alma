@@ -27918,3 +27918,16 @@ after commit); the response keeps the old updatedAt. The repair and
 chronology write paths use the same pass. Data URLs with no cache file,
 inline PDFs and tool image_base64 stay Node's. Kill switch
 ALMA_NODE_GALLERY_URL_FIX=1.
+
+## G377: git on a workspace whose folder is gone
+
+A project or worktree deleted from disk stays in the list, and the app keeps
+polling its git status; gitWorkspace deferred every such call, so each poll
+woke Node. Node's spawn fails with ENOENT for a missing cwd (message
+"spawn git ENOENT" on macOS, Linux and Windows), which every caller catches
+like any other git failure. gitWorkspace now gives an absolute path that does
+not exist a runner whose commands fail with that message, without starting
+git: status and diff-stats answer the empty shapes, is-repo false, the others
+their "Failed to ...: spawn git ENOENT" 500s. A path that is a file (Node's
+synchronous ENOTDIR), a relative path, an empty path and remote workspaces
+still defer. Kill switch ALMA_NODE_GIT_GONE_DIR=1. Test TestG377GitGoneDir.

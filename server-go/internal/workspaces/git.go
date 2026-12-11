@@ -20,8 +20,17 @@ import (
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
 
-// git runs commands in one local working directory.
-type git struct{ cwd string }
+// git runs commands in one local working directory. gone marks a folder
+// that is not there (G377): Node's spawn then fails with ENOENT, which its
+// callers catch as any other git failure, so Go answers as they do.
+type git struct {
+	cwd  string
+	gone bool
+}
+
+// spawnENOENT is the message of Node's spawn error event for a cwd that does
+// not exist (the same on macOS, Linux and Windows).
+const spawnENOENT = "spawn git ENOENT"
 
 // gitError is a failed git command; its message is what Node's Error carries.
 type gitError struct{ msg string }
@@ -43,6 +52,9 @@ func (g *git) runAllowed(allowed []int, timeout time.Duration, args ...string) (
 		if strings.ContainsRune(a, 0) {
 			return "", errSpawn
 		}
+	}
+	if g.gone {
+		return "", &gitError{spawnENOENT}
 	}
 	cmd := exec.Command("git", args...)
 	cmd.Dir = g.cwd

@@ -7,6 +7,7 @@ package workspaces
 import (
 	"database/sql"
 	"errors"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -18,8 +19,11 @@ import (
 )
 
 // gitWorkspace loads :id (404 when missing) and the git runner for it. It
-// defers for a remote workspace (Node runs git over ssh) and for a folder
-// that is not there (Node's spawn fails with its own error text).
+// defers for a remote workspace (Node runs git over ssh) and for a path that
+// is not a folder Go can vouch for. A folder that is not there (a deleted
+// project or worktree the app still polls) gets a runner whose every command
+// fails as Node's spawn does, with ENOENT (G377; kill switch
+// ALMA_NODE_GIT_GONE_DIR=1).
 func (s *Service) gitWorkspace(w http.ResponseWriter, r *http.Request, db *sql.DB) (*workspace, *git, error) {
 	ws, err := s.localWorkspace(w, r, db)
 	if err != nil || ws == nil {
@@ -28,7 +32,11 @@ func (s *Service) gitWorkspace(w http.ResponseWriter, r *http.Request, db *sql.D
 	if ws.Path() == "" {
 		return nil, nil, errDefer
 	}
-	if st, err := os.Stat(ws.Path()); err != nil || !st.IsDir() {
+	st, err := os.Stat(ws.Path())
+	if err != nil && errors.Is(err, fs.ErrNotExist) && filepath.IsAbs(ws.Path()) && os.Getenv("ALMA_NODE_GIT_GONE_DIR") != "1" {
+		return ws, &git{cwd: ws.Path(), gone: true}, nil
+	}
+	if err != nil || !st.IsDir() {
 		return nil, nil, errDefer
 	}
 	return ws, &git{cwd: ws.Path()}, nil
