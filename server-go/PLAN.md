@@ -26947,3 +26947,15 @@ is not a string, an unset HOME, and an errno outside dirsError's map.
 - Still deferred (no phone sends them): a compressed body, one past 30 MB,
   a repeated query key, another spelling of the path.
 - Tests: herdr/g313_test.go, herdr_test.go (TestUploadName, the parts).
+
+## G314: herdr "$" mentions (codex skills) in Go
+
+- GET /api/herdr/commands?kind=mentions deferred to Node, which mounts no
+  herdr route while Go runs herdr: the phone's "$" list for a codex pane
+  was a 404. codexSkills is listCodexSkills: .codex and .agents skills
+  from the pane's folder up to the repository's top, CODEX_HOME's (or
+  ~/.codex's), ~/.agents', the bundled skills/.system and /etc/codex
+  (not on Windows); the first of a name wins, no hint.
+- Another agent's mentions: []; any other kind: the "/" list.
+- Tests: herdr/g314_test.go (temp home, CODEX_HOME, project; /etc/codex
+  replaced by a temp folder).

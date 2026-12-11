@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"unicode/utf8"
 
@@ -510,6 +511,60 @@ func listAgentCommands(agent string, roots commandRoots) ([]agentCommand, bool) 
 	return out, ok
 }
 
+// etcCodexSkills is the machine's codex skills folder (a variable for tests).
+var etcCodexSkills = "/etc/codex/skills"
+
+// codexSkills is listCodexSkills: the "$" list of codex's TUI. The project's
+// .codex and .agents skills from the folder up to the repository's top,
+// then CODEX_HOME's, the user's .agents, codex's bundled .system ones and
+// the machine's; the first of a name wins. ok=false when Go would not give
+// Node's answer.
+func codexSkills(roots commandRoots) ([]agentCommand, bool) {
+	var found []agentCommand
+	seen := map[string]bool{}
+	ok := true
+	add := func(dir string) {
+		items, good := skillDirs(dir)
+		if !good {
+			ok = false
+		}
+		for _, it := range items {
+			if len(found) >= maxCommandEntries {
+				return
+			}
+			name, desc, _, fine := describeCommand(commandHead(it.file))
+			if !fine {
+				ok = false
+			}
+			if name == "" || !skillOwnName.MatchString(name) {
+				name = it.name
+			}
+			if seen[name] {
+				continue
+			}
+			seen[name] = true
+			found = append(found, agentCommand{name: name, description: desc, source: "skill"})
+		}
+	}
+	if roots.cwd != "" {
+		for _, dir := range ancestorsToRepoTop(roots.cwd) {
+			add(filepath.Join(dir, ".codex", "skills"))
+			add(filepath.Join(dir, ".agents", "skills"))
+		}
+	}
+	h := roots.codexHome
+	if h == "" {
+		h = filepath.Join(roots.home, ".codex")
+	}
+	add(filepath.Join(h, "skills"))
+	add(filepath.Join(roots.home, ".agents", "skills"))
+	add(filepath.Join(h, "skills", ".system"))
+	if runtime.GOOS != "windows" {
+		add(etcCodexSkills)
+	}
+	return found, ok
+}
+
 func contains(xs []string, x string) bool {
 	for _, y := range xs {
 		if y == x {
@@ -526,9 +581,6 @@ func (s *Service) commands(w http.ResponseWriter, r *http.Request, _ []byte, _ b
 	q, ok := paneQuery(r)
 	if !ok {
 		return httpx.ErrDefer
-	}
-	if _, ok := q["kind"]; ok {
-		return httpx.ErrDefer // kind=mentions, codex's "$" skills: Node's listCodexSkills
 	}
 	agent := q["agent"]
 	if agent != "claude" && agent != "codex" && agent != "pi" && agent != "omp" {
@@ -554,7 +606,14 @@ func (s *Service) commands(w http.ResponseWriter, r *http.Request, _ []byte, _ b
 	if roots.home, err = os.UserHomeDir(); err != nil || roots.home == "" {
 		return httpx.ErrDefer
 	}
-	list, ok := listAgentCommands(agent, roots)
+	// kind=mentions: the "$" list, codex's skills (Discord: xsw).
+	list, ok := []agentCommand(nil), true
+	switch {
+	case q["kind"] == "mentions" && agent == "codex":
+		list, ok = codexSkills(roots)
+	case q["kind"] != "mentions":
+		list, ok = listAgentCommands(agent, roots)
+	}
 	if !ok {
 		return httpx.ErrDefer
 	}
