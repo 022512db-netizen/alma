@@ -896,7 +896,7 @@ func New(cfg Config) *Server {
 	}
 	themes.Register(r)
 	secrets.Register(r, s.DB)
-	secrets.RegisterWrites(r, s.DB, s.Bridge.SecretsWritten) // B52
+	secrets.RegisterKeyedWrites(r, s.DB, s.Bridge.SecretsWritten, func() string { return s.nodeGetenvOS()("ALMA_SAFE_STORAGE_KEY") }) // B52, G332
 	prompts.Register(r, s.DB)
 	customthemes.Register(r, s.DB)
 	(&agents.Service{DB: s.DB, Tasks: s.agentTasks, Task: s.agentTask}).Register(r) // B35

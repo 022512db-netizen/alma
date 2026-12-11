@@ -27256,3 +27256,28 @@ none (nodeRelevant answers nothing when Node is not up) and a turn Node
 prepares holds Node through genreg, so the call is a state feed now
 (`parkStateFeedCalls`). Kill switch ALMA_NODE_PARK_FEEDS=1 (with the other
 feeds).
+
+## G332: stored secrets' values in Go
+
+Any stored secret (Settings → Secrets) handed every Bash call of a Node-less
+turn to Node (goBashBlock refused: "secrets are set"), a POST with a value
+was deferred, and with plain values a boot started Node only to seal them.
+Go now reads and writes safe-storage.ts's format (`enc:` + base64 of
+`\0an1` | 12-byte nonce | AES-256-GCM | tag, with ALMA_SAFE_STORAGE_KEY;
+`plain:` + base64 without it), checked against a value Node sealed:
+
+- `secrets/g332_values.go`: Key (takeKey), openValue (decrypt; a failed
+  open is Node's null), sealValue (encryptValue with its round-trip check),
+  Values (loadCache, table order), SealPlain (encryptStoredSecrets).
+- `secrets/b52.go`: POST with a value is secretsService.set (validateName's
+  messages, note/env kept as Node keeps them, ISO times, dropCache).
+- `server/g28_bash.go`: the Bash block carries the values
+  (`TurnNativeBash.Secrets`, never sent over the bridge);
+  `turns/native_bash.go` puts the env ones under the rest of the env
+  (shellManager's order) and masks every value of 6+ UTF-16 units in the
+  output, streamed chunks included (redactChunk).
+- `server/g23_bootneed.go`: plainSecretsNeed seals in Go.
+
+Left to Node: values Electron Alma sealed (`v10`/`v11`), bytes that are not
+UTF-8 (the block then says why), remote Bash and ACP's secrets env.
+Kill switch ALMA_NODE_SECRET_VALUES=1.

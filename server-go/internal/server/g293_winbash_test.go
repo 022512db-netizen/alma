@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/schema"
 	"github.com/yetone/alma/server-go/internal/store"
 )
@@ -170,6 +171,14 @@ func TestG293WinBashBlock(t *testing.T) {
 	}
 	if b, _ := s.goBashBlock(ctx, db, "t1"); b == nil || b.Rtk != nil {
 		t.Fatalf("rtk off: %+v", b)
+	}
+	// G332: stored secrets go into the block (a made-up key and value).
+	s.nodeEnv = append(s.nodeEnv, "ALMA_SAFE_STORAGE_KEY=AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=")
+	if _, err := db.Exec(`INSERT INTO secrets (name, encrypted_value, note, env, created_at, updated_at) VALUES ('GH_TOKEN', 'plain:bWFkZS11cC12YWx1ZQ==', NULL, 1, 'c', 'u')`); err != nil {
+		t.Fatal(err)
+	}
+	if b, why := s.goBashBlock(ctx, db, "t1"); b == nil || len(b.Secrets) != 1 || b.Secrets[0] != (nodebridge.TurnSecret{Name: "GH_TOKEN", Value: "made-up-value", Env: true}) {
+		t.Fatalf("secrets: %+v %q", b, why)
 	}
 	t.Setenv("ALMA_NODE_WIN_BASH", "1")
 	if b, why := s.goBashBlock(ctx, db, "t1"); b != nil || !strings.Contains(why, "ALMA_NODE_WIN_BASH") {

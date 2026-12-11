@@ -52,6 +52,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/herdr"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/mcpclient"
+	"github.com/yetone/alma/server-go/internal/secrets"
 )
 
 // bootNeedMore is the rest of lazyBootNeed: C1, C2, C4 and C7.
@@ -212,6 +213,15 @@ func lastInterrupted(raw string) bool {
 func plainSecretsNeed(ctx context.Context, db *sql.DB, key string) string {
 	if !safeStorageKey(key) {
 		return ""
+	}
+	if secrets.ValuesInGo() { // G332: Go seals them itself
+		n, err := secrets.SealPlain(ctx, db, secrets.Key(key))
+		if err == nil {
+			if n > 0 {
+				log.Printf("[secrets-g332] sealed %d stored secret(s) in Go", n)
+			}
+			return ""
+		}
 	}
 	var one int
 	switch err := db.QueryRowContext(ctx, `SELECT 1 FROM secrets WHERE substr(encrypted_value, 1, 6) = 'plain:' AND length(encrypted_value) > 6 LIMIT 1`).Scan(&one); err {

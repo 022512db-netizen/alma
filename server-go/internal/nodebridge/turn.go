@@ -314,6 +314,17 @@ type TurnNativeBash struct {
 	// ShellType is getShellInfo().type: "" or "bash", or "powershell" (G300,
 	// set by the Go server on Windows only).
 	ShellType string `json:"shellType,omitempty"`
+	// Secrets (G332) are the stored secrets the Go server opened for the
+	// turn: the env ones go into its shells under Env, and every one is
+	// masked out of their output. Set by the Go server only, never sent.
+	Secrets []TurnSecret `json:"-"`
+}
+
+// TurnSecret is one stored secret's value (secretsService's cache entry).
+type TurnSecret struct {
+	Name  string
+	Value string
+	Env   bool
 }
 
 // TurnNativeRtk is rtkBridge.ts rtkNativeConfig.

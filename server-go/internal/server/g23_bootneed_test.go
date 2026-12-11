@@ -172,6 +172,7 @@ func TestLastInterrupted(t *testing.T) {
 }
 
 func TestPlainSecretsNeed(t *testing.T) {
+	t.Setenv("ALMA_NODE_SECRET_VALUES", "1") // Node seals them (G332 off)
 	ctx := context.Background()
 	db := g23DB(t)
 	key := base64.StdEncoding.EncodeToString(make([]byte, 32))

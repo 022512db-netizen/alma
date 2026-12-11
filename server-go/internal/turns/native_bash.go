@@ -429,6 +429,8 @@ type bashSpawn struct {
 	cwd  string
 	env  []string
 	kind string // getShellInfo().type; "" is bash
+	// redact masks the stored secrets out of the output (G332).
+	redact func(string) string
 }
 
 // label is buildShellSpawn's `${path} (type: ${type})`.
@@ -452,7 +454,13 @@ func newBashSpawn(cfg *nodebridge.TurnNativeBash, root, command string, extra ma
 		command = "export PATH=" + shellQuote(bashPathEntry(cfg.CliDir)) + `:"$PATH"; ` + command
 	}
 	args := append(append([]string(nil), cfg.ShellArgs...), command)
-	env := make(map[string]string, len(cfg.Env)+len(extra))
+	env := make(map[string]string, len(cfg.Env)+len(extra)+len(cfg.Secrets))
+	// G332: buildShellSpawn's env is {...getEnvSecrets(), ...getEnhancedEnv(extraEnv), CI, DEBIAN_FRONTEND}.
+	for _, sec := range cfg.Secrets {
+		if sec.Env {
+			env[sec.Name] = sec.Value
+		}
+	}
 	for k, v := range cfg.Env {
 		env[k] = v
 	}
@@ -463,7 +471,12 @@ func newBashSpawn(cfg *nodebridge.TurnNativeBash, root, command string, extra ma
 	if kind == "bash" {
 		kind = ""
 	}
-	return bashSpawn{file: cfg.Shell, args: args, cwd: resolveBashCwd(root, cfg.ScratchDir), env: bashEnvList(env), kind: kind}
+	sp := bashSpawn{file: cfg.Shell, args: args, cwd: resolveBashCwd(root, cfg.ScratchDir), env: bashEnvList(env), kind: kind}
+	if len(cfg.Secrets) > 0 {
+		vals := cfg.Secrets
+		sp.redact = func(text string) string { return redactStoredSecrets(vals, text) }
+	}
+	return sp
 }
 
 // resolveBashCwd is resolveSpawnCwd.
@@ -493,6 +506,7 @@ type bashProc struct {
 
 	mu         sync.Mutex
 	onData     func(stream int, text string)
+	redact     func(string) string // shellManager's redactChunk (G332)
 	onClose    func()
 	closedFlag bool
 
@@ -544,7 +558,7 @@ func startBashProc(sp bashSpawn, onData func(int, string)) (*bashProc, error) {
 	outW.Close()
 	errW.Close()
 	bashAfterStart(cmd.Process)
-	p := &bashProc{cmd: cmd, start: time.Now(), onData: onData, exited: make(chan struct{}), closed: make(chan struct{})}
+	p := &bashProc{cmd: cmd, start: time.Now(), onData: onData, redact: sp.redact, exited: make(chan struct{}), closed: make(chan struct{})}
 	var wg sync.WaitGroup
 	wg.Add(2)
 	go p.read(outR, bashStdout, &wg)
@@ -634,6 +648,9 @@ func (p *bashProc) read(r *os.File, stream int, wg *sync.WaitGroup) {
 		// Buffer#toString / StringDecoder: one U+FFFD per maximal invalid
 		// subpart (a non-UTF-8 code page's bytes come out as Node's do).
 		text := decodeBashOutput(b)
+		if p.redact != nil {
+			text = p.redact(text)
+		}
 		p.mu.Lock()
 		if h := p.onData; h != nil {
 			h(stream, text)
@@ -1591,4 +1608,22 @@ func RunningBackgroundShells(threadID string) int {
 		s.mu.Unlock()
 	}
 	return n
+}
+
+// redactStoredSecrets is secretsService.redactSecretValues (G332): each
+// value of 6 or more UTF-16 units, in the table's order, replaced by
+// [REDACTED:NAME].
+func redactStoredSecrets(vals []nodebridge.TurnSecret, text string) string {
+	if text == "" {
+		return text
+	}
+	for _, s := range vals {
+		if len(utf16.Encode([]rune(s.Value))) < 6 {
+			continue
+		}
+		if strings.Contains(text, s.Value) {
+			text = strings.ReplaceAll(text, s.Value, "[REDACTED:"+s.Name+"]")
+		}
+	}
+	return text
 }

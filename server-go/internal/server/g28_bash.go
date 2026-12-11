@@ -63,9 +63,29 @@ func (s *Server) goBashBlock(ctx context.Context, db *sql.DB, threadID string) (
 	if err != nil {
 		return nil, "secrets: " + err.Error()
 	}
+	var vals []nodebridge.TurnSecret
 	if len(list) > 0 {
-		return nil, "secrets are set (Node's shellManager injects them)"
+		if !secrets.ValuesInGo() {
+			return nil, "secrets are set (Node's shellManager injects them)"
+		}
+		// G332: Go opens them, injects the env ones and masks the output.
+		got, why := secrets.Values(db, secrets.Key(getenv("ALMA_SAFE_STORAGE_KEY")))
+		if why != "" {
+			return nil, "secrets: " + why
+		}
+		for _, v := range got {
+			vals = append(vals, nodebridge.TurnSecret{Name: v.Name, Value: v.Value, Env: v.Env})
+		}
 	}
+	b, why := s.goBashBlockFor(ctx, db, threadID, win)
+	if b != nil {
+		b.Secrets = vals
+	}
+	return b, why
+}
+
+// goBashBlockFor is goBashBlock's block, without the stored secrets.
+func (s *Server) goBashBlockFor(ctx context.Context, db *sql.DB, threadID string, win bool) (*nodebridge.TurnNativeBash, string) {
 	if win { // G293
 		return s.goBashBlockWin(ctx, db, threadID)
 	}
@@ -79,6 +99,7 @@ func (s *Server) goBashBlock(ctx context.Context, db *sql.DB, threadID string) (
 	}
 	home := e.get("HOME")
 	if home == "" {
+		var err error
 		if home, err = os.UserHomeDir(); err != nil {
 			return nil, "no home dir"
 		}
@@ -435,6 +456,8 @@ func (s *Server) compareBashBlock(threadID string, node *nodebridge.TurnNativeBa
 		return
 	case goB == nil:
 		msg = "Node has a Bash block, Go none (" + why + ")"
+	case node == nil && len(goB.Secrets) > 0:
+		return // G332: Node keeps a turn with stored secrets on its own shell
 	case node == nil:
 		msg = "Go has a Bash block, Node none"
 	default:
