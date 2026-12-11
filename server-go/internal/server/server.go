@@ -689,7 +689,7 @@ func New(cfg Config) *Server {
 		// built here from Node's inputs; ALMA_NODE_SUBAGENT_PROMPT=1 keeps
 		// Node's string.
 		if subagentprompt.Enabled() {
-			spb := &subagentprompt.Builder{DB: s.DB, Agents: s.Settings.ManagedAgents,
+			spb := &subagentprompt.Builder{DB: s.DB, Agents: s.Settings.ManagedAgents, WinShell: s.winShellInfo,
 				Skills: func(ctx context.Context, ws string, enabled, unoffered []string) (string, error) {
 					if s.Skills == nil {
 						return "", subagentprompt.ErrNode

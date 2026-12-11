@@ -73,3 +73,15 @@ func (s *Server) winShellFact(ctx context.Context, db *sql.DB, exists winshell.E
 	o.Set("pwsh", winshell.IsPwsh(sh.Path))
 	return o, ""
 }
+
+// winShellInfo is getShellInfo() on Windows for the subagent prompt (G298).
+func (s *Server) winShellInfo(ctx context.Context) (winshell.Info, bool) {
+	if os.Getenv("ALMA_NODE_WIN_SHELL") == "1" {
+		return winshell.Info{}, false
+	}
+	pref, ok := winShellPref(ctx, s.DB())
+	if !ok {
+		return winshell.Info{}, false
+	}
+	return winshell.Resolve(pref, s.nodeGetenvFold, winshell.FileExists), true
+}

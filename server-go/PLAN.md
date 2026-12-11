@@ -26731,3 +26731,15 @@ Node-less turn there had no setup for it (almaBin read nodePaths). Now:
   libuv files it as a link.
 - nativeTool.ts and turnprep add Skill and SlashCommand to the Windows
   kinds together; Task, TaskOutput and the browsers remain Node's there.
+
+## G298 — Task and TaskOutput run in Go on Windows
+
+- subagentprompt builds buildSubagentEnvironmentNote's win32 line (Git Bash
+  with its path and drive spellings, or PowerShell 7 / Windows PowerShell
+  5.1) from getShellInfo in Go (G292's winshell, Builder.WinShell →
+  Server.winShellInfo); before, a Windows subagent's prompt was Node's.
+- nativeTool.ts and turnprep add Task and TaskOutput to the Windows kinds
+  together; only the browsers (Browser*, ChromeRelay*) and PresentationValidate
+  stay Node's there, and Bash under PowerShell.
+- ALMA_NODE_WIN_SHELL=1 leaves the note to Node again;
+  ALMA_NODE_WIN_NATIVE_TOOLS=1 keeps every tool in Node.

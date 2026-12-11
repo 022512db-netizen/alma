@@ -39,7 +39,7 @@ func TestBuildNativeLocal(t *testing.T) {
 	if !NativeAllowed("EditHashline", cfg, true, "darwin") || NativeAllowed("Skill", &nodebridge.TurnNativeTools{Root: "/w"}, false, "darwin") {
 		t.Fatal("allowed")
 	}
-	if NativeAllowed("Task", cfg, true, "windows") || !NativeAllowed("Skill", cfg, true, "windows") || !NativeAllowed("Bash", cfg, true, "windows") || !NativeAllowed("WebFetch", cfg, true, "windows") ||
+	if NativeAllowed("BrowserOpen", cfg, true, "windows") || !NativeAllowed("Skill", cfg, true, "windows") || !NativeAllowed("Bash", cfg, true, "windows") || !NativeAllowed("WebFetch", cfg, true, "windows") ||
 		!NativeAllowed("run_script", cfg, true, "windows") {
 		t.Fatal("windows kinds")
 	}

@@ -70,8 +70,9 @@ export function tagNativeTool<T extends object>(
  * Git Bash by native_bash_windows.go, pinned by nativeBashWindows.go.test.ts;
  * WebFetch, WebSearch and ToolSearch, which touch no paths, as everywhere;
  * run_script in Go's Bun sandbox, with libuv's required variables; Skill
- * and SlashCommand, /ls in the file system's order);
- * Task, TaskOutput and the browsers stay Node's there.
+ * and SlashCommand, /ls in the file system's order; Task and TaskOutput,
+ * the subagent's environment note naming Git Bash or PowerShell);
+ * the browsers stay Node's there.
  * Bash under PowerShell is never sent to Go.
  */
 const WINDOWS_NATIVE_KINDS: ReadonlySet<string> = new Set([
@@ -99,6 +100,8 @@ const WINDOWS_NATIVE_KINDS: ReadonlySet<string> = new Set([
     'run_script',
     'Skill',
     'SlashCommand',
+    'Task',
+    'TaskOutput',
 ]);
 
 /** Go may run this kind on this platform. */

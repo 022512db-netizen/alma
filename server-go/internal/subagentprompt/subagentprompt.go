@@ -6,7 +6,8 @@
 // go-bridge(subagent prompt): Node still builds its own string and sends it
 // as the run's systemPrompt, with the inputs (systemPromptInput). Go builds
 // the same text from them and its own state (settings `agents`, the skills
-// cache); a case it does not reproduce exactly (Windows shells, a remote or
+// cache); a case it does not reproduce exactly (a Windows shell Go cannot
+// tell, a remote or
 // unregistered-host workspace, a skills cache that differs from Node's, a
 // value the TS code would print oddly) returns ErrNode and Node's string is
 // used. ALMA_NODE_SUBAGENT_PROMPT=1 keeps Node's string.
@@ -25,6 +26,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/settings"
+	"github.com/yetone/alma/server-go/internal/winshell"
 )
 
 // KillEnv set to 1 keeps Node's string.
@@ -100,6 +102,9 @@ type Builder struct {
 	Skills func(ctx context.Context, workspacePath string, enabledIDs, unofferedIDs []string) (string, error)
 	// GOOS defaults to runtime.GOOS (Node's process.platform on this host).
 	GOOS string
+	// WinShell is getShellInfo() on Windows (G298); nil or not ok leaves
+	// the prompt to Node.
+	WinShell func(ctx context.Context) (winshell.Info, bool)
 }
 
 const (
@@ -141,28 +146,49 @@ func (b *Builder) local(ctx context.Context, p string) (bool, error) {
 	return !remote, nil
 }
 
-// environment is buildSubagentEnvironmentNote for a local, non-Windows
-// workspace.
+// environment is buildSubagentEnvironmentNote for a local workspace.
 func (b *Builder) environment(ctx context.Context, workspacePath string) (string, error) {
 	goos := b.GOOS
 	if goos == "" {
 		goos = runtime.GOOS
 	}
-	if goos == "windows" || workspacePath == "" {
-		// Windows: getShellInfo's Git Bash / PowerShell detection.
-		// No workspacePath: getWorkspaceRoot()/getWorkspaceHostId() read
-		// executeAgent's async context.
+	if workspacePath == "" {
+		// getWorkspaceRoot()/getWorkspaceHostId() read executeAgent's
+		// async context.
 		return "", ErrNode
 	}
 	ok, err := b.local(ctx, workspacePath)
 	if err != nil || !ok {
 		return "", ErrNode
 	}
-	platform := "Linux"
-	if goos == "darwin" {
-		platform = "macOS"
+	line := "Platform: Linux."
+	switch goos {
+	case "darwin":
+		line = "Platform: macOS."
+	case "windows":
+		if b.WinShell == nil {
+			return "", ErrNode
+		}
+		sh, ok := b.WinShell(ctx)
+		if !ok {
+			return "", ErrNode
+		}
+		line = winShellLine(sh)
 	}
-	return "\n\n<environment>\nWorking directory: " + workspacePath + "\nPlatform: " + platform + ".\n</environment>", nil
+	return "\n\n<environment>\nWorking directory: " + workspacePath + "\n" + line + "\n</environment>", nil
+}
+
+// winShellLine is the note's win32 line for the shell Bash runs through.
+func winShellLine(sh winshell.Info) string {
+	if sh.Type == "bash" {
+		return "Platform: Windows. Bash runs through Git Bash (" + sh.Path + "); use POSIX syntax there. Git Bash prints drives as /c/Users/... — " +
+			`file tools (Read/Edit/Write/Glob/Grep) accept that spelling as well as C:\Users\...; relative paths resolve against the working directory.`
+	}
+	ps := "Windows PowerShell 5.1"
+	if winshell.IsPwsh(sh.Path) {
+		ps = "PowerShell 7"
+	}
+	return "Platform: Windows. Bash runs through " + ps + " (" + sh.Path + "); use PowerShell syntax there."
 }
 
 // Build returns the system prompt executeAgent builds for in, or ErrNode.

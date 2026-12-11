@@ -240,7 +240,7 @@ var windowsNativeKinds = map[string]bool{
 	"widgetReadme": true, "widgetRenderer": true, "pieChart": true, "barChart": true,
 	"AskUserQuestion": true, "PresentationListDesigns": true, "PresentationListLayouts": true,
 	"PresentationListIcons": true, "WebFetch": true, "WebSearch": true, "ToolSearch": true,
-	"run_script": true, "Skill": true, "SlashCommand": true,
+	"run_script": true, "Skill": true, "SlashCommand": true, "Task": true, "TaskOutput": true,
 }
 
 // NativeKindOnPlatform is nativeKindOnPlatform: on Windows Go runs only
