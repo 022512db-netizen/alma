@@ -27317,3 +27317,16 @@ each step as before.
 
 - Kill switch: `ALMA_NODE_IDLE_THINKING=1`.
 - Test: `TestG7dComposeThinkingLedger` (G334 cases).
+
+## G335: a session folder Go cannot make falls back to a temporary one
+
+Node 4d2c390f2 (provisionSessionWorkspaceOrTemporary): a new chat whose
+session folder cannot be made (Windows Controlled Folder Access refusing
+Documents\Alma, a full or read-only disk) takes a temporary folder under
+userData. Go's idleProvision returned a why on the failure, so such a send
+woke Node, which then did the fallback. Now Go falls back to
+workspaces.CreateTemporary itself; only when that fails too does the send
+go to Node (which ends the turn with workspaceFailureText).
+
+- Kill switch: `ALMA_NODE_SESSION_FALLBACK=1`.
+- Test: `TestG335SessionFallback`.

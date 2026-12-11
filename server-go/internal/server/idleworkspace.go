@@ -23,6 +23,11 @@ const idleNoWorkspace = "no workspace path"
 // turn. ALMA_NODE_SESSION_WORKSPACE=1 leaves such a send to Node.
 func idleProvisionEnabled() bool { return os.Getenv("ALMA_NODE_SESSION_WORKSPACE") != "1" }
 
+// sessionFallbackInGo: G335, a session folder Go cannot make falls back to
+// a temporary one here (Node's provisionSessionWorkspaceOrTemporary).
+// ALMA_NODE_SESSION_FALLBACK=1 leaves such a send to Node.
+func sessionFallbackInGo() bool { return os.Getenv("ALMA_NODE_SESSION_FALLBACK") != "1" }
+
 var idleEscapedSurrogate = regexp.MustCompile(`\\u[dD][89a-fA-F]`)
 
 // idleMessageText is extractTextFromUIMessage on the send's userMessage
@@ -105,6 +110,15 @@ func (s *Server) idleProvision(ctx context.Context, db *sql.DB, threadID string,
 			}
 		}
 		ws, err = workspaces.CreateSession(ctx, db, root, name, slug)
+		if err != nil && s.cfg.DataDir != "" && sessionFallbackInGo() {
+			// G335: provisionSessionWorkspaceOrTemporary — Controlled
+			// Folder Access refusing Documents, a full or read-only disk:
+			// the temporary folder under userData, as Node's fallback.
+			log.Printf("[Workspace] Session workspace could not be created, using a temporary one: %v", err)
+			if tw, terr := workspaces.CreateTemporary(ctx, db, s.cfg.DataDir); terr == nil {
+				ws, err = tw, nil
+			}
+		}
 	}
 	if err != nil {
 		return "no workspace path, session workspace: " + err.Error()
