@@ -66,6 +66,15 @@ struct Board: Identifiable, Hashable, Sendable {
     /// through git); nil = kept only in Alma's own boards.json.
     var projectDir: String?
     var counts: BoardCounts
+    // Board issue sync (X: @JonahFu)
+    /// Its repo's issues come in as cards, and cards reaching Done close
+    /// them; nil = off (or a Mac whose Alma predates it).
+    var issues: BoardIssueSync?
+    /// The GitHub or Gitea repo of its folder, whose issues it can sync;
+    /// nil when it has none, so there is nothing to turn on.
+    var issueRemote: IssueRemote?
+    /// Why the last sync failed (the CLI missing or logged out), while it does.
+    var issuesError: String?
 
     init?(_ j: JSONValue) {
         guard let id = j["id"]?.string else { return nil }
@@ -78,7 +87,82 @@ struct Board: Identifiable, Hashable, Sendable {
         follow = j["follow"]?.bool ?? false
         projectDir = j["projectDir"]?.string.trimmedNonEmpty
         counts = BoardCounts(j["counts"])
+        issues = BoardIssueSync(j["issues"])
+        issueRemote = IssueRemote(j["issueRemote"])
+        issuesError = j["issuesError"]?.string.trimmedNonEmpty
     }
+}
+
+// Board issue sync (X: @JonahFu)
+/// A repo on GitHub or a Gitea, as the Mac's `gh`, `gt` or `tea` reach it.
+struct IssueRemote: Hashable, Sendable {
+    /// github or gitea.
+    var provider: String
+    var host: String
+    /// owner/name.
+    var repo: String
+
+    init?(_ j: JSONValue?) {
+        guard let j, let repo = j["repo"]?.string.trimmedNonEmpty else { return nil }
+        self.repo = repo
+        provider = j["provider"]?.string ?? "github"
+        host = j["host"]?.string ?? ""
+    }
+}
+
+/// A board's issue sync: which repo, which label it takes, and whether a
+/// card reaching Done closes its issue.
+struct BoardIssueSync: Hashable, Sendable {
+    var remote: IssueRemote
+    /// Only issues with this label come in; nil = every open issue.
+    var label: String?
+    /// A card reaching Done closes its issue (the default).
+    var close: Bool
+    /// Issues whose cards were deleted: never taken again.
+    var skip: [Int]
+
+    init?(_ j: JSONValue?) {
+        guard let j, let remote = IssueRemote(j) else { return nil }
+        self.remote = remote
+        label = j["label"]?.string.trimmedNonEmpty
+        close = j["close"]?.bool ?? true
+        skip = (j["skip"]?.array ?? []).compactMap(\.int)
+    }
+
+    /// What a board's settings send as `issues` when saved (nil: nothing
+    /// changed): false turns it off; true, or the label and close that
+    /// differ, turn it on or change it.
+    static func patch(was: BoardIssueSync?, on: Bool, label: String, close: Bool) -> JSONValue? {
+        guard on else { return was == nil ? nil : .bool(false) }
+        let label = label.trimmingCharacters(in: .whitespacesAndNewlines)
+        var o: [String: JSONValue] = [:]
+        if label != (was?.label ?? "") { o["label"] = .string(label) }
+        if close != (was?.close ?? true) { o["close"] = .bool(close) }
+        if was == nil { return o.isEmpty ? .bool(true) : .object(o) }
+        return o.isEmpty ? nil : .object(o)
+    }
+}
+
+/// The issue a card stands for.
+struct CardIssue: Hashable, Sendable {
+    var remote: IssueRemote
+    var number: Int
+    var url: URL?
+    /// What the card was last synced from.
+    var sig: String?
+    var closed: Bool
+
+    init?(_ j: JSONValue?) {
+        guard let j, let remote = IssueRemote(j), let number = j["number"]?.int else { return nil }
+        self.remote = remote
+        self.number = number
+        url = j["url"]?.string.trimmedNonEmpty.flatMap(URL.init(string:))
+        sig = j["sig"]?.string.trimmedNonEmpty
+        closed = j["closed"]?.bool ?? false
+    }
+
+    /// "#123".
+    var tag: String { "#\(number)" }
 }
 
 struct BoardChat: Hashable, Sendable {
@@ -143,6 +227,8 @@ struct BoardCard: Identifiable, Hashable, Sendable {
     var error: String?
     /// Oldest first; empty from a Mac whose Alma predates them.
     var attachments: [BoardAttachment]
+    /// The GitHub or Gitea issue it came from or made (Board issue sync, X: @JonahFu).
+    var issue: CardIssue?
 
     init?(_ j: JSONValue) {
         guard let id = j["id"]?.string else { return nil }
@@ -160,6 +246,7 @@ struct BoardCard: Identifiable, Hashable, Sendable {
         lastReply = j["lastReply"]?.string.trimmedNonEmpty
         error = j["error"]?.string.trimmedNonEmpty
         attachments = (j["attachments"]?.array ?? []).compactMap(BoardAttachment.init)
+        issue = CardIssue(j["issue"])
     }
 
     /// What its chat is doing, as the card shows it.
@@ -305,6 +392,18 @@ struct BoardAPI: Sendable {
     func send(_ id: String, text: String) async throws -> (BoardCard?, String?) {
         let j = try await call("POST", "/api/boards/cards/\(Self.id(id))/send", ["text": .string(text)])
         return (j["card"].flatMap(BoardCard.init), Self.message(j["error"]))
+    }
+
+    // Board issue sync (X: @JonahFu)
+    /// Syncs the board's issues now (a refresh): the board as it is after,
+    /// with `issuesError` when the CLI failed.
+    func syncIssues(board: String) async throws -> Board? {
+        try await call("POST", "/api/boards/\(Self.id(board))/issues/sync", .object([:]))["board"].flatMap(Board.init)
+    }
+
+    /// Opens an issue for the card in its board's repo: the card, now with its `issue`.
+    func createIssue(card: String) async throws -> BoardCard? {
+        try await call("POST", "/api/boards/cards/\(Self.id(card))/issue", .object([:]))["card"].flatMap(BoardCard.init)
     }
 
     /// The card whose chat is this pane, and its board; nil when the pane

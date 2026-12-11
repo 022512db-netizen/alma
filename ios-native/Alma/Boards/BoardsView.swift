@@ -35,7 +35,10 @@ struct BoardsView: View {
         let board = store.board
         Group {
             if wide {
-                BoardColumnsView(store: store, open: open, menu: { cardMenu($0) }, add: { adding = true }, move: move)
+                VStack(spacing: 0) {
+                    if let e = board?.issuesError { BoardIssuesErrorLine(message: e).padding(.horizontal, Theme.Spacing.gutter) }
+                    BoardColumnsView(store: store, open: open, menu: { cardMenu($0) }, add: { adding = true }, move: move)
+                }
             } else {
                 compact
             }
@@ -130,9 +133,16 @@ struct BoardsView: View {
             }
         }
         .topBand {
-            if store.board != nil {
-                BoardColumnBar(store: store, selected: $column)
-                    .padding(.vertical, 6)
+            if let board = store.board {
+                VStack(spacing: 0) {
+                    BoardColumnBar(store: store, selected: $column)
+                        .padding(.vertical, 6)
+                    if let e = board.issuesError {
+                        BoardIssuesErrorLine(message: e)
+                            .padding(.horizontal, Theme.Spacing.gutter)
+                            .padding(.bottom, 6)
+                    }
+                }
             }
         }
     }
@@ -166,6 +176,12 @@ struct BoardsView: View {
             ForEach(BoardColumn.allCases.filter { $0 != card.column }) { c in
                 Button(c.title) { move(card.id, c, nil) }
             }
+        }
+        // Board issue sync (X: @JonahFu)
+        if let issue = card.issue, let url = issue.url {
+            Link(destination: url) { Label(String(localized: "Open Issue \(issue.tag)"), systemImage: "arrow.up.right.square") }
+        } else if card.issue == nil, store.board?.issueRemote != nil {
+            Button("Create Issue", systemImage: "plus.circle") { createIssue(card) }
         }
         Divider()
         Button("Delete", systemImage: "trash", role: .destructive) { deleting = card }
@@ -216,7 +232,22 @@ struct BoardsView: View {
 
     private func reload() async {
         await store.refreshList(api: app.api)
+        // Board issue sync (X: @JonahFu): new issues come in on a pull.
+        await store.syncIssues(shownID, api: app.api)
         await store.open(shownID, api: app.api)
+    }
+
+    private func createIssue(_ card: BoardCard) {
+        Haptics.impact(.light)
+        Task {
+            do {
+                try await store.createIssue(card.id, api: app.api)
+                Haptics.notify(.success)
+            } catch {
+                Haptics.notify(.error)
+                problem = Problem(title: String(localized: "Couldn't create the issue"), message: error.localizedDescription)
+            }
+        }
     }
 
     private func open(_ card: BoardCard) {
@@ -461,6 +492,14 @@ struct BoardCardRow: View {
                     .lineLimit(3)
                     .multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                if let issue = card.issue {
+                    // Board issue sync (X: @JonahFu)
+                    Text(verbatim: issue.tag)
+                        .font(.footnote.monospacedDigit())
+                        .foregroundStyle(Theme.Text.tertiary)
+                        .strikethrough(issue.closed, color: Theme.Text.tertiary)
+                        .fixedSize()
+                }
                 if !card.attachments.isEmpty {
                     HStack(spacing: 2) {
                         Image(systemName: "paperclip")
@@ -497,6 +536,24 @@ struct BoardCardRow: View {
         .padding(.vertical, 2)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// Why the board's issues couldn't sync (the CLI missing or logged out):
+/// one quiet line above the cards (Board issue sync, X: @JonahFu).
+struct BoardIssuesErrorLine: View {
+    let message: String
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 5) {
+            Image(systemName: "exclamationmark.circle").imageScale(.small)
+            Text(message)
+                .textSelection(.enabled)
+        }
+        .font(.footnote)
+        .foregroundStyle(Theme.Text.secondary)
+        .lineLimit(2)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

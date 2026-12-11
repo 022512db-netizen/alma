@@ -10,10 +10,13 @@ final class BoardStoreTests: XCTestCase {
     private final class Scripted: Backend, @unchecked Sendable {
         var routes: [String: (Int, JSONValue)] = [:]
         private(set) var calls: [String] = []
+        /// Each call's JSON body, by "METHOD path" (the last one sent).
+        private(set) var bodies: [String: JSONValue] = [:]
         var displayName: String { "test" }
         var isEncrypted: Bool { false }
         func request(_ method: String, _ path: String, headers: [String: String], body: Data?) async throws -> HTTPResponse {
             calls.append("\(method) \(path)")
+            if let body, let j = JSONValue.parse(body) { bodies["\(method) \(path)"] = j }
             guard let route = routes["\(method) \(path)"] else {
                 return HTTPResponse(status: 404, headers: [:], body: Data("Cannot \(method) \(path)".utf8))
             }
@@ -185,5 +188,171 @@ final class BoardStoreTests: XCTestCase {
         // The answer is the card alone; where it went is the phone's.
         _ = try await store.move("c3", to: .todo, index: 1, api: api)
         XCTAssertEqual(store.cards(in: .todo).map(\.id), ["c1", "c3", "c2"])
+    }
+
+    // MARK: Board issue sync (X: @JonahFu)
+
+    private static let remote: JSONValue = ["provider": "github", "host": "github.com", "repo": "me/app"]
+
+    /// A board with a repo has `issueRemote`; one that syncs has `issues`
+    /// (close on unless false) and, while the CLI fails, `issuesError`. An
+    /// older Mac sends none of them.
+    func testIssueFieldsDecode() throws {
+        guard case .object(var b) = Self.board else { return XCTFail() }
+        let old = try XCTUnwrap(Board(.object(b)))
+        XCTAssertNil(old.issues)
+        XCTAssertNil(old.issueRemote)
+        XCTAssertNil(old.issuesError)
+
+        b["issueRemote"] = Self.remote
+        b["issues"] = ["provider": "gitea", "host": "git.example.com", "repo": "me/app", "label": "alma", "close": false, "skip": [3, 7]]
+        b["issuesError"] = "`gh` is not logged in to github.com: run `gh auth login --hostname github.com`"
+        let board = try XCTUnwrap(Board(.object(b)))
+        XCTAssertEqual(board.issueRemote?.repo, "me/app")
+        XCTAssertEqual(board.issueRemote?.provider, "github")
+        XCTAssertEqual(board.issues?.remote.provider, "gitea")
+        XCTAssertEqual(board.issues?.remote.host, "git.example.com")
+        XCTAssertEqual(board.issues?.label, "alma")
+        XCTAssertEqual(board.issues?.close, false)
+        XCTAssertEqual(board.issues?.skip, [3, 7])
+        XCTAssertTrue(board.issuesError?.hasPrefix("`gh` is not logged in") == true)
+
+        // close absent = on; a label of "" = every issue; no repo = no sync.
+        b["issues"] = ["provider": "github", "host": "github.com", "repo": "me/app", "label": ""]
+        b["issuesError"] = .null
+        let plain = try XCTUnwrap(Board(.object(b)))
+        XCTAssertEqual(plain.issues?.close, true)
+        XCTAssertNil(plain.issues?.label)
+        XCTAssertNil(plain.issuesError)
+        b["issues"] = ["provider": "github"]
+        b["issueRemote"] = "nonsense"
+        let broken = try XCTUnwrap(Board(.object(b)))
+        XCTAssertNil(broken.issues)
+        XCTAssertNil(broken.issueRemote)
+
+        guard case .object(var c) = Self.card("c", "todo") else { return XCTFail() }
+        XCTAssertNil(BoardCard(.object(c))?.issue)
+        c["issue"] = ["provider": "github", "host": "github.com", "repo": "me/app", "number": 123, "url": "https://github.com/me/app/issues/123", "sig": "abc", "closed": true]
+        let issue = try XCTUnwrap(BoardCard(.object(c))?.issue)
+        XCTAssertEqual(issue.number, 123)
+        XCTAssertEqual(issue.tag, "#123")
+        XCTAssertEqual(issue.url?.absoluteString, "https://github.com/me/app/issues/123")
+        XCTAssertEqual(issue.sig, "abc")
+        XCTAssertTrue(issue.closed)
+        c["issue"] = ["provider": "github", "host": "github.com", "repo": "me/app", "number": 5, "url": "https://github.com/me/app/issues/5", "sig": "x"]
+        XCTAssertEqual(BoardCard(.object(c))?.issue?.closed, false)
+        // No number: not an issue.
+        c["issue"] = ["provider": "github", "repo": "me/app"]
+        XCTAssertNil(BoardCard(.object(c))?.issue)
+    }
+
+    /// What the settings send as `issues`: true to turn it on, false to turn
+    /// it off, `{label}` / `{close}` for what changed, and nothing when
+    /// nothing did.
+    func testIssuePatchBodies() throws {
+        typealias S = BoardIssueSync
+        // Off, staying off.
+        XCTAssertNil(S.patch(was: nil, on: false, label: "", close: true))
+        // On with the defaults; on with a label and closing off.
+        XCTAssertEqual(S.patch(was: nil, on: true, label: "", close: true), .bool(true))
+        XCTAssertEqual(S.patch(was: nil, on: true, label: " alma ", close: false), ["label": "alma", "close": false])
+
+        let on = try XCTUnwrap(S(["provider": "github", "host": "github.com", "repo": "me/app", "label": "alma"]))
+        XCTAssertNil(S.patch(was: on, on: true, label: "alma", close: true))
+        XCTAssertEqual(S.patch(was: on, on: false, label: "alma", close: true), .bool(false))
+        XCTAssertEqual(S.patch(was: on, on: true, label: "bug", close: true), ["label": "bug"])
+        XCTAssertEqual(S.patch(was: on, on: true, label: "", close: true), ["label": ""])
+        XCTAssertEqual(S.patch(was: on, on: true, label: "alma", close: false), ["close": false])
+    }
+
+    /// The settings' PATCH reaches the Mac as is, and the board it answers
+    /// is the one shown.
+    func testUpdateBoardSendsIssues() async throws {
+        let mac = Scripted()
+        guard case .object(var b) = Self.board else { return XCTFail() }
+        b["issueRemote"] = Self.remote
+        mac.routes["GET /api/boards"] = (200, ["boards": [.object(b)]])
+        mac.routes["GET /api/boards/b1"] = (200, ["board": .object(b), "cards": []])
+        var synced = b
+        synced["issues"] = ["provider": "github", "host": "github.com", "repo": "me/app", "label": "alma"]
+        mac.routes["PATCH /api/boards/b1"] = (200, ["board": .object(synced)])
+        let store = BoardStore()
+        let api = AlmaAPI(backend: mac)
+        await store.refreshList(api: api)
+        await store.open("b1", api: api)
+        try await store.updateBoard("b1", ["issues": ["label": "alma"]], api: api)
+        XCTAssertEqual(mac.bodies["PATCH /api/boards/b1"], ["issues": ["label": "alma"]])
+        XCTAssertEqual(store.board?.issues?.label, "alma")
+        XCTAssertEqual(store.boards.first?.issues?.label, "alma")
+
+        // No remote: the Mac's message is the error.
+        mac.routes["PATCH /api/boards/b1"] = (400, ["error": ["code": "no_remote", "message": "the board's folder has no GitHub or Gitea remote"]])
+        do {
+            try await store.updateBoard("b1", ["issues": true], api: api)
+            XCTFail("no error")
+        } catch let e as BoardError {
+            XCTAssertEqual(e.code, "no_remote")
+            XCTAssertEqual(e.localizedDescription, "the board's folder has no GitHub or Gitea remote")
+        }
+    }
+
+    /// A refresh syncs a board that syncs issues, and only such a board;
+    /// its error comes back on the board.
+    func testRefreshSyncsIssues() async throws {
+        let mac = Scripted()
+        guard case .object(var b) = Self.board else { return XCTFail() }
+        b["issueRemote"] = Self.remote
+        mac.routes["GET /api/boards"] = (200, ["boards": [.object(b)]])
+        mac.routes["GET /api/boards/b1"] = (200, ["board": .object(b), "cards": []])
+        let store = BoardStore()
+        let api = AlmaAPI(backend: mac)
+        await store.refreshList(api: api)
+        await store.open("b1", api: api)
+        await store.syncIssues("b1", api: api)
+        XCTAssertFalse(mac.calls.contains("POST /api/boards/b1/issues/sync"), "a board that doesn't sync issues isn't synced")
+
+        b["issues"] = ["provider": "github", "host": "github.com", "repo": "me/app"]
+        mac.routes["GET /api/boards"] = (200, ["boards": [.object(b)]])
+        var failed = b
+        failed["issuesError"] = "GitHub CLI `gh` is not installed: get it from https://cli.github.com, then run `gh auth login`"
+        mac.routes["POST /api/boards/b1/issues/sync"] = (200, ["board": .object(failed)])
+        await store.refreshList(api: api)
+        await store.syncIssues("b1", api: api)
+        XCTAssertTrue(mac.calls.contains("POST /api/boards/b1/issues/sync"))
+        XCTAssertEqual(store.board?.issuesError, failed["issuesError"]?.string)
+        XCTAssertNotNil(store.boards.first?.issuesError)
+
+        // A Mac that refuses (an older one, a sync just turned off): nothing changes.
+        mac.routes["POST /api/boards/b1/issues/sync"] = nil
+        await store.syncIssues("b1", api: api)
+        XCTAssertNotNil(store.board?.issuesError)
+    }
+
+    /// Create Issue: the card comes back with its `#123`, or the CLI's
+    /// message is the error.
+    func testCreateIssue() async throws {
+        let mac = Scripted()
+        guard case .object(var b) = Self.board else { return XCTFail() }
+        b["issueRemote"] = Self.remote
+        mac.routes["GET /api/boards"] = (200, ["boards": [.object(b)]])
+        mac.routes["GET /api/boards/b1"] = (200, ["board": .object(b), "cards": [Self.card("c1", "todo"), Self.card("c2", "todo")]])
+        guard case .object(var c) = Self.card("c1", "todo") else { return XCTFail() }
+        c["issue"] = ["provider": "github", "host": "github.com", "repo": "me/app", "number": 42, "url": "https://github.com/me/app/issues/42", "sig": "s"]
+        mac.routes["POST /api/boards/cards/c1/issue"] = (200, ["card": .object(c)])
+        mac.routes["POST /api/boards/cards/c2/issue"] = (400, ["error": ["code": "issue_failed", "message": "`gh` is not logged in to github.com: run `gh auth login --hostname github.com`"]])
+        let store = BoardStore()
+        let api = AlmaAPI(backend: mac)
+        await store.refreshList(api: api)
+        await store.open("b1", api: api)
+        try await store.createIssue("c1", api: api)
+        XCTAssertEqual(store.card("c1")?.issue?.tag, "#42")
+        XCTAssertEqual(store.cards(in: .todo).map(\.id), ["c1", "c2"])
+        do {
+            try await store.createIssue("c2", api: api)
+            XCTFail("no error")
+        } catch {
+            XCTAssertEqual(error.localizedDescription, "`gh` is not logged in to github.com: run `gh auth login --hostname github.com`")
+        }
+        XCTAssertNil(store.card("c2")?.issue)
     }
 }

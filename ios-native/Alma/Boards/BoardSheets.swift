@@ -206,6 +206,21 @@ struct BoardCardDetail: View {
                     .lineLimit(3...14)
             }
             BoardAttachmentsSection(card: card, lightbox: lightbox)
+            // Board issue sync (X: @JonahFu)
+            if let issue = card.issue, let url = issue.url {
+                Section {
+                    Link(destination: url) {
+                        HStack {
+                            Text(verbatim: issue.tag).monospacedDigit()
+                                .strikethrough(issue.closed)
+                            Spacer(minLength: 8)
+                            Text(verbatim: issue.remote.repo)
+                                .foregroundStyle(Theme.Text.secondary)
+                                .lineLimit(1)
+                        }
+                    }
+                }
+            }
             // A card waiting on you says so where its chat is, and the one
             // button there answers it.
             if let e = card.error {
@@ -258,6 +273,9 @@ struct BoardCardDetail: View {
                     }
                 } label: {
                     Label("Move to", systemImage: "arrow.right.square")
+                }
+                if card.issue == nil, app.boards.board?.issueRemote != nil {
+                    Button("Create Issue", systemImage: "plus.circle") { createIssue(card) }
                 }
                 Button("Delete Card", systemImage: "trash", role: .destructive) { confirmingDelete = true }
                     .foregroundStyle(Theme.Text.destructive)
@@ -358,6 +376,16 @@ struct BoardCardDetail: View {
         perform { try await app.boards.move(card.id, to: column, api: app.api) }
     }
 
+    /// Stays open: the card's new `#123` shows here, or the CLI's error does.
+    private func createIssue(_ card: BoardCard) {
+        Haptics.impact(.light)
+        perform({
+            try await app.boards.createIssue(card.id, api: app.api)
+            Haptics.notify(.success)
+            return nil
+        }, close: false)
+    }
+
     private func delete() {
         busy = true
         Task {
@@ -404,6 +432,10 @@ struct BoardSettingsSheet: View {
     @State private var follow = false
     /// Kept in its project's `.alma/boards.json` rather than Alma's own file.
     @State private var project = false
+    // Board issue sync (X: @JonahFu)
+    @State private var syncIssues = false
+    @State private var issueLabel = ""
+    @State private var closeIssues = true
     @State private var advanced = false
     @State private var saving = false
     @State private var error: String?
@@ -438,6 +470,19 @@ struct BoardSettingsSheet: View {
                         if hasPlace {
                             Toggle("Store in project", isOn: $project)
                                 .toggleStyle(.almaSwitch)
+                        }
+                        // Board issue sync (X: @JonahFu): only for a board
+                        // whose folder has a GitHub or Gitea remote.
+                        if board?.issueRemote != nil {
+                            Toggle("Sync issues", isOn: $syncIssues)
+                                .toggleStyle(.almaSwitch)
+                            if syncIssues {
+                                TextField("Label", text: $issueLabel, prompt: Text("All issues"))
+                                    .textInputAutocapitalization(.never)
+                                    .autocorrectionDisabled()
+                                Toggle("Close issues when done", isOn: $closeIssues)
+                                    .toggleStyle(.almaSwitch)
+                            }
                         }
                     }
                 }
@@ -482,6 +527,9 @@ struct BoardSettingsSheet: View {
                 if board.parallel > 0 { parallel = board.parallel }
                 follow = board.follow
                 project = board.projectDir != nil
+                syncIssues = board.issues != nil
+                issueLabel = board.issues?.label ?? ""
+                closeIssues = board.issues?.close ?? true
             }
         }
         .presentationDetents([.medium, .large])
@@ -515,6 +563,10 @@ struct BoardSettingsSheet: View {
             f["agent"] = .string(agent)
             if let board, project != (board.projectDir != nil), hasPlace || !project {
                 f["project"] = .bool(project)
+            }
+            if let board, board.issueRemote != nil || board.issues != nil,
+               let issues = BoardIssueSync.patch(was: board.issues, on: syncIssues, label: issueLabel, close: closeIssues) {
+                f["issues"] = issues
             }
         }
         saving = true

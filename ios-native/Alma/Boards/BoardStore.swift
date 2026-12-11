@@ -93,6 +93,20 @@ final class BoardStore {
         }
     }
 
+    // Board issue sync (X: @JonahFu)
+    /// A refresh of a board that syncs issues asks the Mac to sync them now
+    /// (its own sync waits minutes). The board comes back with
+    /// `issuesError` when the CLI failed; any other failure says nothing new.
+    func syncIssues(_ id: String?, api: AlmaAPI?) async {
+        guard let id, let api else { return }
+        // The list is the newest (a refresh fetches it first), then the board open.
+        let known = boards.first { $0.id == id } ?? (board?.id == id ? board : nil)
+        guard known?.issues != nil else { return }
+        guard let b = try? await BoardAPI(backend: api.backend).syncIssues(board: id) else { return }
+        if let i = boards.firstIndex(where: { $0.id == id }) { boards[i] = b }
+        if openID == id { board = b }
+    }
+
     /// Which card's chat the pane is, if any. A failed lookup keeps what was known.
     func lookUp(pane: String, api: AlmaAPI?) async {
         guard let api else { return }
@@ -226,6 +240,12 @@ final class BoardStore {
         let (card, error) = try await editing(api) { try await $0.send(id, text: text) }
         put(card)
         return error
+    }
+
+    /// Opens an issue for the card in its board's repo (Board issue sync, X: @JonahFu).
+    func createIssue(_ id: String, api: AlmaAPI?) async throws {
+        let card = try await editing(api) { try await $0.createIssue(card: id) }
+        put(card)
     }
 
     func deleteCard(_ id: String, api: AlmaAPI?) async throws {

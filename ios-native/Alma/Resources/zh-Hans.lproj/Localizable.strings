@@ -1270,6 +1270,15 @@
 "At once" = "同时运行";
 "Personal agent follows" = "个人 Agent 跟进";
 "Store in project" = "存到项目里";
+
+/* Board issue sync (X: @JonahFu): a board's GitHub or Gitea issues as cards (BoardSheets.swift, BoardsView.swift). */
+"Sync issues" = "同步 Issue";
+"Label" = "标签";
+"All issues" = "全部 Issue";
+"Close issues when done" = "完成时关闭 Issue";
+"Create Issue" = "创建 Issue";
+"Open Issue %@" = "打开 Issue %@";
+"Couldn't create the issue" = "无法创建 Issue";
 "Export log" = "导出日志";
 "Range" = "范围";
 "Last 10 Minutes" = "最近 10 分钟";
