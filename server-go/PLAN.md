@@ -27035,3 +27035,14 @@ is not a string, an unset HOME, and an errno outside dirsError's map.
   "Choose a drive or a folder in it." after the remote host check.
 - Tests: g320_test.go (basename per OS, the checkout route through the
   G309 fake gh, This PC on Windows).
+
+## G321: project icon hrefs on Windows
+
+- GET /api/workspaces/:id/favicon deferred on Windows for any href with
+  a backslash, a colon or a leading / after the first. Go answers now
+  for backslashes and a rooted href (path.win32.resolve: the project's
+  drive, so it is outside the project and found nowhere); a colon (a
+  drive or a stream) or a UNC start (two separators) is still Node's.
+  A bare UNC share as the project finds nothing, as in Node (resolve
+  keeps the share's separator, so root + sep never matches).
+- Tests: g321_test.go (Windows, href by href through the route).

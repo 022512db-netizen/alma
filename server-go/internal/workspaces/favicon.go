@@ -148,9 +148,13 @@ func jsTrim(s string) string {
 // faviconRead is getWorkspaceFavicon's read(rel).
 func faviconRead(root, rel string) string {
 	file := rel
-	if !filepath.IsAbs(rel) {
+	switch {
+	case runtime.GOOS == "windows" && rel != "" && os.IsPathSeparator(rel[0]):
+		// path.win32.resolve: a rooted path takes the root's drive.
+		file = filepath.VolumeName(root) + filepath.Clean(rel)
+	case !filepath.IsAbs(rel):
 		file = filepath.Join(root, rel)
-	} else {
+	default:
 		file = filepath.Clean(rel)
 	}
 	if file != root && !strings.HasPrefix(file, root+string(filepath.Separator)) {
@@ -198,6 +202,11 @@ func (s *Service) favicon(w http.ResponseWriter, r *http.Request, _ []byte, _ bo
 		return answer("")
 	}
 	root := filepath.Clean(ws.Path())
+	if runtime.GOOS == "windows" && strings.HasPrefix(root, `\\`) && filepath.VolumeName(root) == root {
+		// path.resolve keeps a share's root separator, so Node's
+		// root + sep check never holds there: nothing is found.
+		root += `\`
+	}
 	for _, rel := range faviconCandidates {
 		if url := faviconRead(root, filepath.FromSlash(rel)); url != "" {
 			return answer(url)
@@ -220,7 +229,10 @@ func (s *Service) favicon(w http.ResponseWriter, r *http.Request, _ []byte, _ bo
 			continue
 		}
 		clean := strings.TrimPrefix(jsTrim(href), "/")
-		if runtime.GOOS == "windows" && (strings.ContainsAny(clean, `\:`) || strings.HasPrefix(clean, "/")) {
+		// A colon (a drive, a stream) or a UNC start is left to Node;
+		// either separator is one, as in path.win32.
+		if runtime.GOOS == "windows" && (strings.Contains(clean, ":") ||
+			len(clean) >= 2 && os.IsPathSeparator(clean[0]) && os.IsPathSeparator(clean[1])) {
 			return errDefer
 		}
 		dir := filepath.Dir(filepath.FromSlash(rel))
