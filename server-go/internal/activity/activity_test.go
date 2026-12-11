@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"math"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -294,9 +295,6 @@ func TestDigest(t *testing.T) {
 }
 
 func TestSnapshotFile(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("defers on Windows")
-	}
 	f := setup(t)
 	if got := f.get(t, "/api/activity-recorder/snapshot-file", 400); got != `{"error":"path required"}` {
 		t.Fatal(got)
@@ -331,7 +329,7 @@ func TestSnapshotFile(t *testing.T) {
 	rec.Set("config", cfg)
 	f.st.Recorder = rec
 	q := func(p string) string {
-		return "/api/activity-recorder/snapshot-file?path=" + strings.ReplaceAll(p, "%", "%25")
+		return "/api/activity-recorder/snapshot-file?path=" + url.QueryEscape(p)
 	}
 	for p, code := range map[string]int{
 		filepath.Join(outside, "b.png"):      403,
@@ -353,6 +351,17 @@ func TestSnapshotFile(t *testing.T) {
 		t.Fatal(err, w.Code, w.Body, w.Header())
 	}
 	f.deferred(t, q("rel/a.png"))
+	if runtime.GOOS == "windows" {
+		// path.win32: either separator, any case of the folders, the drive
+		// letter required (a rooted path is on Node's cwd's drive).
+		for _, p := range []string{filepath.ToSlash(img), strings.ToUpper(root) + `\a.png`, strings.ToLower(root) + `\sub\..\a.png`} {
+			if w, err := routetest.Do(t, f.reg, "GET", q(p), ""); err != nil || w.Code != 200 || w.Body.String() != "PNG" {
+				t.Fatal(p, err, w.Code, w.Body)
+			}
+		}
+		f.deferred(t, q(img[2:]))
+		f.get(t, q(strings.ToUpper(outside)+`\b.png`), 403)
+	}
 	if err := os.WriteFile(filepath.Join(root, "a.txt"), []byte("t"), 0o644); err != nil {
 		t.Fatal(err)
 	}

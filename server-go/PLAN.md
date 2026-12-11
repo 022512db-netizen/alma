@@ -27008,3 +27008,16 @@ is not a string, an unset HOME, and an errno outside dirsError's map.
   Windows (a lone surrogate) is still Node's. The depth count splits on
   path.sep, which is the same in both.
 - Tests: workspaces/g318_test.go (order per OS, links, both routes).
+
+## G319: activity recorder snapshot-file (Windows)
+
+- GET /api/activity-recorder/snapshot-file deferred on every Windows call.
+  It is Go's there now for a drive path (X:\ or X:/), root and file
+  alike; a rooted, drive-relative or UNC path is still Node's (resolved
+  on its cwd). Containment is path.win32.relative's: case-insensitive,
+  both separators. realPathSync.native is libuv's on Windows
+  (GetFinalPathNameByHandle, VOLUME_NAME_DOS, \\?\ dropped, \\?\UNC\ back
+  to \\), activity/finalpath_windows.go. A non-ASCII letter with case
+  defers (JS toLowerCase and Go's ToLower differ on a few).
+- Tests: TestSnapshotFile runs on Windows too (either separator, any case,
+  a rooted path deferred, a link out refused); g319_test.go (every OS).

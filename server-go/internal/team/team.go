@@ -330,7 +330,6 @@ func conditional(r *http.Request) bool {
 	return false
 }
 
-// containsDotFile is send's check on the file's path parts.
 // containsDotFile is send's check over normalize(path).split(sep): on
 // Windows both separators split.
 func containsDotFile(p string) bool {

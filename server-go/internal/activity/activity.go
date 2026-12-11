@@ -27,7 +27,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -630,9 +629,6 @@ func (s *Service) snapshotFile(w http.ResponseWriter, r *http.Request, _ []byte,
 		httpx.Error(w, r, http.StatusBadRequest, "path required")
 		return nil
 	}
-	if runtime.GOOS == "windows" {
-		return errDefer // path.resolve's drive and UNC rules are not reproduced
-	}
 	st, err := s.state(r, false)
 	if err != nil {
 		return err
@@ -653,7 +649,7 @@ func (s *Service) snapshotFile(w http.ResponseWriter, r *http.Request, _ []byte,
 		httpx.Error(w, r, http.StatusServiceUnavailable, "recorder not configured")
 		return nil
 	}
-	if !strings.HasPrefix(root, "/") || !strings.HasPrefix(file, "/") {
+	if !nodeAbs(root) || !nodeAbs(file) {
 		return errDefer // resolved against Node's cwd
 	}
 	resolved, ok, err := realPathWithin(root, file)
