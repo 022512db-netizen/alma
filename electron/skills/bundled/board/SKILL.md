@@ -56,6 +56,19 @@ alma board set "<board>" --parallel 3 --follow on
 
 `--project` (on `board new`, or `board set … --project on|off`) keeps the board in its project's `.alma/boards.json` too, so the team shares it through git; only when the user asks for that.
 
+## GitHub and Gitea issues
+
+When the user wants a repo's issues on a board ("work through our issues", "sync issues"):
+
+```bash
+alma board set "<board>" --issues on [--issue-label alma]   # its folder's repo; open issues come in as To do cards every 3 minutes
+alma board sync "<board>"                                   # sync now
+alma board issue <card>                                     # open an issue from a card, and link the two
+alma board set "<board>" --close-issues off                 # Done no longer comments on and closes the issue
+```
+
+It works through the user's own `gh` (GitHub) or `gt` / `tea` (Gitea) login; Alma keeps no token. A card from an issue shows `#123`; moving it to Done comments a summary on the issue and closes it. If `alma board` shows `issues: …` (not installed, not logged in), tell the user the command it names; don't try to log in for them. Auto-run starts imported cards too, so suggest a label on a busy repo.
+
 Only move a card to `done` when it is done the way the user counts it (for code they ship: merged and released, not a branch or an open PR), or when the user accepted it. When you are unsure, leave it in Review for the user.
 
 ## Following a board

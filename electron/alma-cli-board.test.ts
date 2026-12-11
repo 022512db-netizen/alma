@@ -22,13 +22,23 @@ afterEach(async () => {
 const board = { id: 'b_0s7wqr', name: 'Alma', counts: { todo: 1, doing: 0, review: 0, done: 0, needsYou: 0 }, workspace: 'alma', parallel: 0 };
 const card = { id: 'c_fa1gcb', boardId: board.id, title: 'Fix it', column: 'todo', history: [] };
 
-/** A server with one board and one card; records the paths asked for. */
-async function fakeAlma(): Promise<{ url: string; paths: string[] }> {
+const synced = { ...board, issues: { provider: 'github', host: 'github.com', repo: 'acme/app', label: 'alma' } };
+const linked = { ...card, issue: { provider: 'github', host: 'github.com', repo: 'acme/app', number: 9, url: 'https://github.com/acme/app/issues/9', sig: 's' } };
+
+/** A server with one board and one card; records the paths asked for, and the bodies sent. */
+async function fakeAlma(): Promise<{ url: string; paths: string[]; bodies: Record<string, unknown>[] }> {
     const paths: string[] = [];
-    server = createServer((req, res) => {
+    const bodies: Record<string, unknown>[] = [];
+    server = createServer(async (req, res) => {
         const p = decodeURIComponent(new URL(req.url ?? '/', 'http://x').pathname);
         paths.push(p);
+        let raw = '';
+        for await (const chunk of req) raw += chunk;
+        if (raw) bodies.push(JSON.parse(raw));
         res.setHeader('Content-Type', 'application/json');
+        if (p === `/api/boards/${board.id}/issues/sync`) return res.end(JSON.stringify({ board: synced }));
+        if (p === `/api/boards/cards/${card.id}/issue`) return res.end(JSON.stringify({ card: linked }));
+        if (req.method === 'PATCH' && p === `/api/boards/${board.id}`) return res.end(JSON.stringify({ board: synced }));
         if (p === '/api/boards') return res.end(JSON.stringify({ boards: [board] }));
         if (p === `/api/boards/${board.id}` || p === '/api/boards/Alma') return res.end(JSON.stringify({ board, cards: [card] }));
         if (p === `/api/boards/cards/${card.id}`) return res.end(JSON.stringify({ card, board }));
@@ -38,7 +48,7 @@ async function fakeAlma(): Promise<{ url: string; paths: string[] }> {
     await new Promise<void>(resolve => server!.listen(0, '127.0.0.1', resolve));
     const a = server.address();
     if (!a || typeof a === 'string') throw new Error('no port');
-    return { url: `http://127.0.0.1:${a.port}`, paths };
+    return { url: `http://127.0.0.1:${a.port}`, paths, bodies };
 }
 
 async function run(url: string, ...args: string[]) {
@@ -91,5 +101,27 @@ describe('alma board options', () => {
         const r = await run(alma.url, 'show', 'Alma');
         expect(r.code).toBe(0);
         expect(r.stdout).toContain('b_0s7wqr  "Alma"');
+    });
+});
+
+describe('alma board and issues', () => {
+    it('set --issues sends the sync, its label and whether Done closes', async () => {
+        const alma = await fakeAlma();
+        let r = await run(alma.url, 'set', board.id, '--issues', 'on', '--issue-label', 'alma');
+        expect(r.code).toBe(0);
+        expect(r.stdout).toContain('syncs issues of acme/app labelled alma');
+        r = await run(alma.url, 'set', board.id, '--close-issues', 'off');
+        r = await run(alma.url, 'set', board.id, '--issues', 'off');
+        expect(alma.bodies.map(b => b.issues)).toEqual([{ label: 'alma' }, { close: false }, false]);
+    });
+
+    it('sync and issue call the board and the card', async () => {
+        const alma = await fakeAlma();
+        const s = await run(alma.url, 'sync', board.id);
+        expect(s.code).toBe(0);
+        expect(alma.paths).toContain(`/api/boards/${board.id}/issues/sync`);
+        const i = await run(alma.url, 'issue', card.id);
+        expect(i.code).toBe(0);
+        expect(i.stdout).toContain('is issue #9: https://github.com/acme/app/issues/9');
     });
 });

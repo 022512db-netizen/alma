@@ -80,6 +80,9 @@ func (s *Service) Register(r *router.Registry, group string) {
 	route(http.MethodPost, "/api/boards/cards/:cardId/send", func(req *http.Request, b *jsonx.Object) (any, error) {
 		return s.SendCard(router.Param(req, "cardId"), b, fromOf(b))
 	})
+	route(http.MethodPost, "/api/boards/cards/:cardId/issue", func(req *http.Request, _ *jsonx.Object) (any, error) {
+		return s.CreateIssue(router.Param(req, "cardId"))
+	})
 	route(http.MethodGet, "/api/boards/cards/:cardId", func(req *http.Request, _ *jsonx.Object) (any, error) {
 		return s.CardWithBoard(router.Param(req, "cardId"))
 	})
@@ -107,6 +110,10 @@ func (s *Service) Register(r *router.Registry, group string) {
 	})
 	route(http.MethodPost, "/api/boards/:boardId/cards", func(req *http.Request, b *jsonx.Object) (any, error) {
 		return s.AddCard(req.Context(), router.Param(req, "boardId"), b, fromOf(b))
+	})
+	route(http.MethodPost, "/api/boards/:boardId/issues/sync", func(req *http.Request, _ *jsonx.Object) (any, error) {
+		v, err := s.SyncIssues(router.Param(req, "boardId"))
+		return wrap("board", v, err)
 	})
 }
 

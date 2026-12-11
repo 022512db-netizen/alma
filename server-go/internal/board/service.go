@@ -73,6 +73,9 @@ type Options struct {
 	Tick time.Duration
 	// After runs f after d (time.AfterFunc); stop cancels it.
 	After func(d time.Duration, f func()) (stop func() bool)
+	// RunCLI runs gh / gt / tea for issue sync (tests give a fake); nil is
+	// RunCLI.
+	RunCLI CLIRunner
 }
 
 type settleTimer struct{ stop func() bool }
@@ -109,6 +112,19 @@ type Service struct {
 	draining bool
 
 	wg sync.WaitGroup
+
+	issueCLI *IssueCLI
+	// issueRuns is when each board's issues were last synced; issueBusy
+	// the syncs running (closed when done).
+	issueRuns map[string]time.Time
+	issueBusy map[string]chan struct{}
+	// finishing is the cards whose issue is being closed or opened now.
+	finishing map[string]bool
+	// viewed is when a linked card missing from the open list was last
+	// looked up (ms): the least recent go first.
+	viewed map[string]int64
+	// remotes is each folder's repo, as last read (remoteOf).
+	remotes map[string]remoteHit
 }
 
 // New loads the boards and drops stale uploads.
@@ -117,7 +133,14 @@ func New(o Options) *Service {
 		o: o, settle: map[string]*settleTimer{}, missing: map[string]int{}, starting: map[string]bool{},
 		autoRunning: map[string]bool{}, seen: map[string]string{}, stopped: make(chan struct{}),
 		projects: map[string]*projectState{}, absent: map[string]bool{},
+		issueRuns: map[string]time.Time{}, issueBusy: map[string]chan struct{}{}, finishing: map[string]bool{},
+		viewed: map[string]int64{}, remotes: map[string]remoteHit{},
 	}
+	run := o.RunCLI
+	if run == nil {
+		run = RunCLI
+	}
+	s.issueCLI = NewIssueCLI(run)
 	s.filesDir = o.FilesDir
 	if s.filesDir == "" && o.File != "" {
 		s.filesDir = joinDir(dirOf(o.File), "boards")
@@ -501,6 +524,11 @@ func (s *Service) boardView(b *Board, panes map[string]*Pane) *jsonx.Object {
 		co.Set(k, counts[k])
 	}
 	o.Set("counts", co)
+	if b.Issues != nil {
+		o.Set("issueRemote", b.Issues.IssueRemote.json())
+	} else if r, ok := s.remoteOf(b); ok {
+		o.Set("issueRemote", r.json())
+	}
 	return o
 }
 
@@ -547,6 +575,9 @@ func (s *Service) CreateBoard(in *jsonx.Object) (*jsonx.Object, error) {
 		return nil, &Error{400, "project_unwritable", failed}
 	}
 	s.changed("")
+	if b.Issues != nil {
+		s.issueSync(b.ID)
+	}
 	return s.boardView(b, s.panes()), nil
 }
 
@@ -616,6 +647,9 @@ func (s *Service) UpdateBoard(idOrName string, in *jsonx.Object) (*jsonx.Object,
 	}
 	s.changed(b.ID)
 	s.autoRun(b.ID)
+	if in.Has("issues") && b.Issues != nil {
+		s.issueSync(b.ID)
+	}
 	return s.boardView(b, s.panes()), nil
 }
 
@@ -670,6 +704,9 @@ func (s *Service) applyBoard(b *Board, in *jsonx.Object) error {
 			parts[i] = formatRange(r)
 		}
 		b.Pause = strings.Join(parts, ", ")
+	}
+	if in.Has("issues") {
+		return s.applyIssues(b, in.Val("issues"))
 	}
 	return nil
 }
@@ -939,6 +976,7 @@ func (s *Service) UpdateCard(id string, in *jsonx.Object, from From) (*jsonx.Obj
 	}
 	if column == "done" && was != "done" {
 		s.archiveChat(c)
+		s.finishIssue(c.ID)
 	}
 	s.autoRun(c.BoardID)
 	return s.result(c, errMsg)
@@ -982,6 +1020,7 @@ func (s *Service) DeleteCard(id string) error {
 	if err != nil {
 		return err
 	}
+	skipIssue(s.boardOf(c), c)
 	var cards []*Card
 	for _, x := range s.cards {
 		if x != c {
@@ -1419,6 +1458,7 @@ func (s *Service) toReview(c *Card, reply string) {
 func (s *Service) sweep() {
 	// A pull or a teammate's edit shows up within a tick.
 	s.syncProjects()
+	s.syncIssuesDue()
 	panes := s.panes()
 	if panes == nil {
 		return

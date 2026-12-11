@@ -3,8 +3,8 @@
  *
  * A board with `projectDir` lives in `<projectDir>/.alma/boards.json` as well as
  * in Alma's own boards.json. The project file holds what a team shares through
- * git — the board's name and settings, its cards' ids, titles, bodies, columns,
- * order, agent/model and times — written with sorted keys, boards and cards
+ * git — the board's name and settings (with its issue sync), its cards' ids,
+ * titles, bodies, columns, order, agent/model, issues and times — written with sorted keys, boards and cards
  * sorted by id and two-space indents, so a change is a small diff. What only
  * this computer knows (the chats, last replies, errors, history, files, the
  * workspace/folder overrides, auto-run and follow) stays in Alma's own file.
@@ -18,9 +18,9 @@ export const PROJECT_BOARDS_FILE = path.join('.alma', 'boards.json');
 export const PROJECT_FILE_VERSION = 1;
 
 /** The board fields the project file shares (besides `id` and `cards`). */
-export const SHARED_BOARD_FIELDS = ['name', 'agent', 'model', 'pause', 'archiveDone', 'createdAt', 'updatedAt'] as const;
+export const SHARED_BOARD_FIELDS = ['name', 'agent', 'model', 'pause', 'archiveDone', 'issues', 'createdAt', 'updatedAt'] as const;
 /** The card fields the project file shares (besides `id`). */
-export const SHARED_CARD_FIELDS = ['title', 'body', 'column', 'order', 'agent', 'model', 'createdAt', 'updatedAt', 'startedAt', 'finishedAt'] as const;
+export const SHARED_CARD_FIELDS = ['title', 'body', 'column', 'order', 'agent', 'model', 'issue', 'createdAt', 'updatedAt', 'startedAt', 'finishedAt'] as const;
 
 export const projectFile = (dir: string) => path.join(dir, PROJECT_BOARDS_FILE);
 

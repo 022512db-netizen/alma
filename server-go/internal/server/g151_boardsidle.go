@@ -8,8 +8,8 @@ package server
 // would (list() right after load()).
 //
 // Node is still woken where starting it does work of its own: a board with
-// a card In progress (the service follows its chat) or one whose auto-run
-// would start a To do card, and a swarm that is still active (lazyBootNeed
+// a card In progress (the service follows its chat), one whose auto-run
+// would start a To do card or one that syncs its issues, and a swarm that is still active (lazyBootNeed
 // starts Node for one at boot). Anything this port does not read as Node
 // does goes to Node too. Kill switch ALMA_NODE_GEN_LAZY_BOARDS=1.
 
@@ -43,7 +43,7 @@ func (s *Server) boardsIdle(w http.ResponseWriter, r *http.Request, _ []byte, _ 
 	if s.projectBoardsInHerdr() {
 		return httpx.ErrDefer
 	}
-	list, ok := boardsIdleList(filepath.Join(store.DataDir(), "boards.json"))
+	list, ok := boardsIdleList(filepath.Join(store.DataDir(), "boards.json"), s.idleWorkspaces)
 	if !ok {
 		return httpx.ErrDefer
 	}
@@ -69,6 +69,20 @@ func (s *Server) projectBoardsInHerdr() bool {
 	return false
 }
 
+// idleWorkspaces is herdr's workspaces and their folders, as the board
+// service's workspaces() has them; none while herdr is Node's.
+func (s *Server) idleWorkspaces() []board.Workspace {
+	rt := s.herdrRT
+	if rt == nil || rt.Hub == nil {
+		return nil
+	}
+	var out []board.Workspace
+	for _, w := range herdr.WorkspaceFolders(rt.Hub.CurrentSnapshot()) {
+		out = append(out, board.Workspace{ID: w.ID, Label: w.Label, Folder: w.Folder})
+	}
+	return out
+}
+
 // boardColumnsG151 is board.ts COLUMNS.
 var boardColumnsG151 = []string{"todo", "doing", "review", "done"}
 
@@ -76,21 +90,22 @@ var boardColumnsG151 = []string{"todo", "doing", "review", "done"}
 // Node started now would follow a chat or start a card, or where this port
 // is unsure. With no card In progress, no card waits on the person, so
 // needsYou is 0 and herdr's panes are not read.
-func boardsIdleList(file string) ([]any, bool) {
+func boardsIdleList(file string, workspaces func() []board.Workspace) ([]any, bool) {
 	boards, cards, ok := boardsIdleLoad(file)
 	if !ok {
 		return nil, false
 	}
 	out := []any{}
 	for _, b := range boards {
-		out = append(out, boardViewIdle(b, cards))
+		out = append(out, boardViewIdle(b, cards, workspaces))
 	}
 	return out, true
 }
 
 // boardViewIdle is boardView(b) with no card In progress, so none that
-// needs you.
-func boardViewIdle(b *jsonx.Object, cards []*jsonx.Object) *jsonx.Object {
+// needs you; issueRemote is its folder's repo (workspaces nil: herdr's
+// workspaces unknown, so a board with only a workspace shows none).
+func boardViewIdle(b *jsonx.Object, cards []*jsonx.Object, workspaces func() []board.Workspace) *jsonx.Object {
 	counts := jsonx.NewRecord(5)
 	n := map[string]float64{}
 	for _, c := range cards {
@@ -104,6 +119,14 @@ func boardViewIdle(b *jsonx.Object, cards []*jsonx.Object) *jsonx.Object {
 	counts.Set("needsYou", float64(0))
 	v := b.Clone()
 	v.Set("counts", counts)
+	if workspaces == nil {
+		workspaces = func() []board.Workspace { return nil }
+	}
+	cwd, _ := b.Val("cwd").(string)
+	ws, _ := b.Val("workspace").(string)
+	if r, ok := board.FolderIssueRemote(cwd, ws, workspaces); ok {
+		v.Set("issueRemote", r)
+	}
 	return v
 }
 
@@ -135,6 +158,10 @@ func boardsIdleLoad(file string) (boards, cards []*jsonx.Object, ok bool) {
 		}
 		// Kept in a project, or beside one: Node reads its file.
 		if jsonx.Truthy(o.Val("projectDir")) {
+			return nil, nil, false
+		}
+		// Its issues are synced on Node's tick.
+		if jsonx.Truthy(o.Val("issues")) {
 			return nil, nil, false
 		}
 		if cwd, _ := o.Val("cwd").(string); board.HasProjectFile(cwd) {

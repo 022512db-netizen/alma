@@ -4,6 +4,7 @@ import path from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BoardHerdrHost } from '../herdr';
 import { BOARD_CONTEXT_MARKER, BoardError, BoardService, DEFAULT_PARALLEL, SETTLE_MS, cardPrompt, parsePause, pausedAt, taskText } from './board';
+import { issueCardId, type CliResult, type CliRunner } from './issues';
 import { renderProjectFile } from './project';
 
 /** The task the person wrote: what a chat's text says before Alma's board context. */
@@ -802,6 +803,260 @@ describe('boards kept in their project', () => {
         expect(svc.list()).toEqual([]);
     });
 });
+
+describe('a board syncing its issues', () => {
+    let herdr: ReturnType<typeof fakeHerdr>;
+    let root: string;
+    let proj: string;
+    let file: string;
+    let gh: ReturnType<typeof fakeGh>;
+    let clock: number;
+    const projFile = () => path.join(proj, '.alma', 'boards.json');
+    const read = () => JSON.parse(fs.readFileSync(projFile(), 'utf8'));
+    let bumps = 0;
+    const edit = (f: (raw: any) => void) => {
+        const raw = read();
+        f(raw);
+        fs.writeFileSync(projFile(), `${JSON.stringify(raw, null, 2)}\n`);
+        const later = new Date(Date.now() + 5000 * ++bumps);
+        fs.utimesSync(projFile(), later, later);
+    };
+    const settle = async () => {
+        for (let i = 0; i < 20; i++) await new Promise(r => setImmediate(r));
+    };
+    const service = (global = file) => new BoardService({ file: global, herdr: () => herdr.host, changed: () => {}, runCli: gh.run, now: () => clock });
+
+    /** gh as GitHub answers it: open and closed issues, and every call made. */
+    function fakeGh() {
+        const issues = new Map<number, { title: string; body: string; open: boolean }>();
+        const calls: string[][] = [];
+        let fail: CliResult | null = null;
+        let failClose: CliResult | null = null;
+        const json = (n: number) => {
+            const i = issues.get(n)!;
+            return { number: n, title: i.title, body: i.body, url: `https://github.com/acme/app/issues/${n}`, state: i.open ? 'OPEN' : 'CLOSED' };
+        };
+        const ok = (v: unknown): CliResult => ({ code: 0, stdout: typeof v === 'string' ? v : JSON.stringify(v), stderr: '' });
+        const run: CliRunner = async (cmd, args) => {
+            calls.push([cmd, ...args]);
+            if (fail) return fail;
+            const [, verb] = args;
+            if (verb === 'list') {
+                const label = args.includes('--label') ? args[args.indexOf('--label') + 1] : null;
+                return ok([...issues.keys()].filter(n => issues.get(n)!.open && (!label || issues.get(n)!.title.includes(label))).sort((a, b) => b - a).map(json));
+            }
+            if (verb === 'view') {
+                const n = Number(args[2]);
+                return issues.has(n) ? ok(json(n)) : { code: 1, stdout: '', stderr: 'GraphQL: Could not resolve to an issue' };
+            }
+            if (verb === 'close') {
+                if (failClose) return failClose;
+                const i = issues.get(Number(args[2]))!;
+                if (!i.open) return { code: 0, stdout: '', stderr: '! already closed' };
+                i.open = false;
+                return ok('');
+            }
+            if (verb === 'create') {
+                const n = Math.max(0, ...issues.keys()) + 1;
+                issues.set(n, { title: args[args.indexOf('--title') + 1], body: args[args.indexOf('--body') + 1], open: true });
+                return ok(`https://github.com/acme/app/issues/${n}\n`);
+            }
+            return { code: 1, stdout: '', stderr: `unknown ${args.join(' ')}` };
+        };
+        return {
+            run,
+            issues,
+            calls,
+            open: (n: number, title: string, body = '') => issues.set(n, { title, body, open: true }),
+            failWith: (r: CliResult | null) => (fail = r),
+            failCloseWith: (r: CliResult | null) => (failClose = r),
+            closes: () => calls.filter(c => c[2] === 'close'),
+        };
+    }
+
+    beforeEach(() => {
+        herdr = fakeHerdr();
+        gh = fakeGh();
+        clock = 1_000_000;
+        root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'issueboards-')));
+        proj = path.join(root, 'app');
+        fs.mkdirSync(path.join(proj, '.git'), { recursive: true });
+        fs.writeFileSync(path.join(proj, '.git', 'config'), '[remote "origin"]\n\turl = git@github.com:acme/app.git\n');
+        file = path.join(root, 'userData', 'boards.json');
+    });
+    afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
+
+    const key = (n: number) => `github.com/acme/app#${n}`;
+
+    it('imports open issues once, shares them through the project file, and takes their edits', async () => {
+        gh.open(1, 'Fix login', 'Safari');
+        gh.open(2, 'Dark mode');
+        const svc = service();
+        const b = svc.createBoard({ name: 'Ship', cwd: proj, project: true, parallel: 0, issues: true });
+        expect(b.issues).toEqual({ provider: 'github', host: 'github.com', repo: 'acme/app' });
+        expect(b.issueRemote).toEqual({ provider: 'github', host: 'github.com', repo: 'acme/app' });
+        await svc.syncIssues('Ship');
+        let cards = svc.get(b.id).cards;
+        expect(cards.map(c => [c.id, c.title, c.body, c.column, c.issue?.number])).toEqual([
+            [issueCardId(b.id, key(1)), 'Fix login', 'Safari', 'todo', 1],
+            [issueCardId(b.id, key(2)), 'Dark mode', '', 'todo', 2],
+        ]);
+        expect(gh.calls[0]).toEqual(['gh', 'issue', 'list', '--repo', 'acme/app', '--state', 'open', '--limit', '100', '--json', 'number,title,body,url,state']);
+
+        // The project file keeps the sync and each card's issue.
+        const entry = read().boards[0];
+        expect(entry.issues).toEqual({ host: 'github.com', provider: 'github', repo: 'acme/app' });
+        const ref = entry.cards.find((c: any) => c.issue.number === 1).issue;
+        expect(Object.keys(ref)).toEqual(['host', 'number', 'provider', 'repo', 'sig', 'url']);
+        expect(ref.url).toBe('https://github.com/acme/app/issues/1');
+
+        // A teammate's computer reads them back, and its sync makes no second card.
+        herdr.host.snapshot = () => ({ panes: [], workspaces: [{ workspace_id: 'w7', label: 'app', worktree: { repo_root: proj } }] });
+        const other = service(path.join(root, 'other', 'boards.json'));
+        expect(other.get('Ship').cards.map(c => [c.id, c.issue?.number, c.issue?.sig])).toEqual(cards.map(c => [c.id, c.issue?.number, c.issue?.sig]));
+        await other.syncIssues('Ship');
+        expect(other.get('Ship').cards).toHaveLength(2);
+
+        // An edit there comes in; a card edited here keeps its edit.
+        await svc.updateCard(cards[1].id, { title: 'Dark mode, mine' });
+        gh.open(1, 'Fix login on Safari', 'Safari 18');
+        gh.open(2, 'Dark mode everywhere');
+        gh.open(3, 'New one');
+        await svc.syncIssues('Ship');
+        cards = svc.get(b.id).cards;
+        expect(cards.map(c => [c.title, c.body])).toEqual([
+            ['Fix login on Safari', 'Safari 18'],
+            ['Dark mode, mine', ''],
+            ['New one', ''],
+        ]);
+
+        // Two computers linked #3 to cards of their own: one stays.
+        edit(raw => raw.boards[0].cards.push({ ...raw.boards[0].cards.find((c: any) => c.issue?.number === 3), id: 'c_000000' }));
+        expect(svc.get(b.id).cards.filter(c => c.issue?.number === 3)).toHaveLength(2);
+        await svc.syncIssues('Ship');
+        expect(svc.get(b.id).cards.filter(c => c.issue?.number === 3).map(c => c.id)).toEqual(['c_000000']);
+    });
+
+    it('moves a card to Done when its issue is closed, and back when it is reopened', async () => {
+        gh.open(4, 'Close me');
+        const svc = service();
+        const b = svc.createBoard({ name: 'Close', cwd: proj, project: true, parallel: 0, issues: true });
+        await svc.syncIssues(b.id);
+        const id = issueCardId(b.id, key(4));
+        gh.issues.get(4)!.open = false;
+        await svc.syncIssues(b.id);
+        expect(svc.card(id)).toMatchObject({ column: 'done', issue: { closed: true } });
+        expect(gh.calls.some(c => c[2] === 'view' && c[3] === '4')).toBe(true);
+        expect(gh.closes()).toEqual([]);
+        expect(read().boards[0].cards[0].issue.closed).toBe(true);
+        gh.open(4, 'Close me');
+        await svc.syncIssues(b.id);
+        expect(svc.card(id).column).toBe('todo');
+        expect(svc.card(id).issue?.closed).toBeUndefined();
+    });
+
+    it('comments on and closes an issue when its card reaches Done (unless told not to)', async () => {
+        gh.open(5, 'Ship it');
+        gh.open(6, 'Keep open');
+        const svc = service();
+        const b = svc.createBoard({ name: 'Done', cwd: proj, parallel: 0, issues: true });
+        await svc.syncIssues(b.id);
+        const five = issueCardId(b.id, key(5));
+        await svc.updateCard(five, { column: 'done' });
+        await settle();
+        expect(gh.closes()).toEqual([['gh', 'issue', 'close', '5', '--repo', 'acme/app', '--comment', 'Done in Alma (board "Done").']]);
+        expect(svc.card(five).issue?.closed).toBe(true);
+        expect(gh.issues.get(5)!.open).toBe(false);
+
+        svc.updateBoard(b.id, { issues: { close: false } });
+        expect(svc.get(b.id).board.issues?.close).toBe(false);
+        await svc.updateCard(issueCardId(b.id, key(6)), { column: 'done' });
+        await settle();
+        expect(gh.closes()).toHaveLength(1);
+
+        // A close that fails says so on the card, and the next sync tries again.
+        svc.updateBoard(b.id, { issues: { close: true } });
+        gh.failCloseWith({ code: 1, stdout: '', stderr: 'HTTP 403: Resource not accessible' });
+        await svc.syncIssues(b.id);
+        await settle();
+        expect(svc.card(issueCardId(b.id, key(6))).error).toContain('`gh issue close` failed: HTTP 403');
+        gh.failCloseWith(null);
+        clock += 10 * 60_000;
+        svc.sweep();
+        await settle();
+        expect(svc.card(issueCardId(b.id, key(6)))).toMatchObject({ issue: { closed: true } });
+        expect(svc.card(issueCardId(b.id, key(6))).error).toBeUndefined();
+    });
+
+    it('says what to run when gh is missing or logged out, and never throws from the tick', async () => {
+        const svc = service();
+        const b = svc.createBoard({ name: 'Err', cwd: proj, parallel: 0, issues: true });
+        gh.failWith({ code: -1, stdout: '', stderr: '', missing: true });
+        await svc.syncIssues(b.id);
+        expect(svc.get(b.id).board.issuesError).toBe('GitHub CLI `gh` is not installed: get it from https://cli.github.com, then run `gh auth login`');
+        gh.failWith({ code: 4, stdout: '', stderr: 'To get started with GitHub CLI, please run:  gh auth login' });
+        clock += ISSUE_SYNC;
+        expect(() => svc.sweep()).not.toThrow();
+        await settle();
+        expect(svc.get(b.id).board.issuesError).toBe('`gh` is not logged in to github.com: run `gh auth login --hostname github.com`');
+        // The error is this computer's: not in the project's file.
+        expect(fs.existsSync(projFile())).toBe(false);
+        gh.failWith(null);
+        await svc.syncIssues(b.id);
+        expect(svc.get(b.id).board.issuesError).toBeUndefined();
+    });
+
+    it('syncs on the tick every few minutes', async () => {
+        const svc = service();
+        const b = svc.createBoard({ name: 'Tick', cwd: proj, parallel: 0, issues: { label: 'alma' } });
+        await settle();
+        const lists = () => gh.calls.filter(c => c[2] === 'list').length;
+        expect(lists()).toBe(1);
+        expect(gh.calls[0].slice(-2)).toEqual(['--label', 'alma']);
+        svc.sweep();
+        await settle();
+        expect(lists()).toBe(1);
+        gh.open(7, 'alma: tick');
+        clock += ISSUE_SYNC;
+        svc.sweep();
+        await settle();
+        expect(lists()).toBe(2);
+        expect(svc.get(b.id).cards.map(c => c.title)).toEqual(['alma: tick']);
+    });
+
+    it('does not take back an issue whose card was deleted, and opens an issue from a card', async () => {
+        gh.open(8, 'Not for us');
+        const svc = service();
+        const b = svc.createBoard({ name: 'Skip', cwd: proj, project: true, parallel: 0, issues: true });
+        await svc.syncIssues(b.id);
+        svc.deleteCard(issueCardId(b.id, key(8)));
+        await svc.syncIssues(b.id);
+        expect(svc.get(b.id).cards).toEqual([]);
+        expect(read().boards[0].issues.skip).toEqual([8]);
+
+        const card = (await svc.addCard(b.id, { title: 'From Alma', body: 'Details' })).card;
+        const { card: linked } = await svc.createIssue(card.id);
+        expect(linked.issue).toMatchObject({ provider: 'github', number: 9, url: 'https://github.com/acme/app/issues/9' });
+        expect(gh.issues.get(9)).toEqual({ title: 'From Alma', body: 'Details', open: true });
+        await expect(svc.createIssue(card.id)).rejects.toThrow(/already issue #9/);
+        await svc.syncIssues(b.id);
+        expect(svc.get(b.id).cards.map(c => c.title)).toEqual(['From Alma']);
+    });
+
+    it('needs a GitHub or Gitea remote', () => {
+        const bare = path.join(root, 'bare');
+        fs.mkdirSync(bare);
+        const svc = service();
+        expect(() => svc.createBoard({ name: 'Bare', cwd: bare, issues: true })).toThrow(/no GitHub or Gitea remote/);
+        const b = svc.createBoard({ name: 'Bare', cwd: bare });
+        expect(b.issueRemote).toBeUndefined();
+        expect(() => svc.updateBoard(b.id, { issues: 'yes' })).toThrow(/true, false/);
+        expect(svc.createBoard({ name: 'Off', cwd: proj, issues: true }).issues).toBeTruthy();
+        expect(svc.updateBoard('Off', { issues: false }).issues).toBeUndefined();
+    });
+});
+
+const ISSUE_SYNC = 3 * 60_000;
 
 describe('renderProjectFile', () => {
     it('is the same bytes as the Go server writes', () => {

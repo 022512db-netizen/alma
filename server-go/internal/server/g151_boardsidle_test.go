@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -20,7 +21,7 @@ func TestG151BoardsIdleList(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "boards.json")
 	list := func() (string, bool) {
 		t.Helper()
-		l, ok := boardsIdleList(file)
+		l, ok := boardsIdleList(file, nil)
 		return jsonx.MarshalString(l), ok
 	}
 	if got, ok := list(); !ok || got != `[]` {
@@ -59,14 +60,29 @@ func TestG151BoardsIdleList(t *testing.T) {
 	if got, ok := list(); !ok || got != want {
 		t.Fatalf("got %v %s\nwant %s", ok, got, want)
 	}
+	// A board whose folder's remote is on GitHub says so.
+	repo := filepath.Join(t.TempDir(), "app")
+	if err := os.MkdirAll(filepath.Join(repo, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, ".git", "config"), []byte("[remote \"origin\"]\n\turl = git@github.com:acme/app.git\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cwd, _ := json.Marshal(repo)
+	write(strings.Replace(strings.Replace(boards, "%s", "", 1), `"name":"Side",`, `"name":"Side","cwd":`+string(cwd)+`,`, 1))
+	if got, ok := list(); !ok || !strings.HasSuffix(got, `"needsYou":0},"issueRemote":{"provider":"github","host":"github.com","repo":"acme/app"}}]`) {
+		t.Fatalf("issueRemote: %v %s", ok, got)
+	}
 	// Node's to answer: a card In progress, a card auto-run would start,
-	// an id this port does not compare as Node does.
+	// an id this port does not compare as Node does, a board that syncs
+	// its issues.
 	for name, c := range map[string]string{
 		"doing":        strings.Replace(boards, "%s", `,{"id":"c7","boardId":"b2","column":"doing"}`, 1),
 		"auto-run":     strings.Replace(strings.Replace(boards, "%s", "", 1), `"parallel":0`, `"parallel":2`, 1),
 		"undefined":    strings.Replace(strings.Replace(boards, "%s", "", 1), `"parallel":0,`, ``, 1),
 		"numbered id":  strings.Replace(strings.Replace(boards, "%s", "", 1), `{"id":"","name":"no id"}`, `{"id":7,"name":"seven"}`, 1),
 		"todo waiting": strings.Replace(boards, "%s", `,{"id":"c8","boardId":"b1","column":"todo"}`, 1),
+		"issues":       strings.Replace(strings.Replace(boards, "%s", "", 1), `"name":"Side",`, `"name":"Side","issues":{"provider":"github","host":"github.com","repo":"acme/app"},`, 1),
 	} {
 		write(c)
 		if got, ok := list(); ok {
@@ -178,6 +194,8 @@ func TestG151BoardsIdleNodeSource(t *testing.T) {
 			"needsYou: status === 'blocked' && c.column === 'doing',",
 			"const counts = { todo: 0, doing: 0, review: 0, done: 0, needsYou: 0 };",
 			"return { ...b, counts };",
+			"const remote = b.issues ? { provider: b.issues.provider, host: b.issues.host, repo: b.issues.repo } : this.remoteOf(b);",
+			"if (remote) return { ...b, counts, issueRemote: remote };",
 			"if (!board || board.parallel <= 0 || this.absent.has(boardId) || this.autoRunning.has(boardId)) return;",
 			"const next = this.cardsOf(boardId, 'todo').find(c => !c.error && !this.starting.has(c.id));",
 			"if (c.column !== 'doing' || !c.chat || this.starting.has(c.id)) continue;",

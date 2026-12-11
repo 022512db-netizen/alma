@@ -68,8 +68,14 @@ type Board struct {
 	// ProjectDir is the project folder whose .alma/boards.json keeps the
 	// board too (project.go); "" = only boards.json.
 	ProjectDir string
-	CreatedAt  string
-	UpdatedAt  string
+	// Issues: its repo's issues come in as cards, and cards reaching Done
+	// close them (issues.go); nil = off.
+	Issues *IssueSync
+	// IssuesError is why the last issue sync failed, with the command that
+	// fixes it.
+	IssuesError string
+	CreatedAt   string
+	UpdatedAt   string
 }
 
 // Chat is the herdr chat a card started.
@@ -115,6 +121,8 @@ type Card struct {
 	FinishedAt  string
 	History     []Event
 	Attachments []Attachment
+	// Issue is the GitHub or Gitea issue the card stands for.
+	Issue *IssueRef
 }
 
 // Error is BoardError: the HTTP status, a code and the message.

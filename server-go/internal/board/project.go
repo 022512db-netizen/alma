@@ -183,20 +183,26 @@ func (s *Service) workspaces() []Workspace {
 // projectDirOf is the folder a board's project file goes in: its folder,
 // else its herdr workspace's; or why there is none.
 func (s *Service) projectDirOf(b *Board) (string, error) {
-	dir := FolderPath(b.Cwd)
-	if dir == "" && b.Workspace != "" {
-		dir = FolderPath(b.Workspace)
+	return BoardFolder(b.Cwd, b.Workspace, s.workspaces)
+}
+
+// BoardFolder is projectDirOf for a board's cwd and workspace, with
+// herdr's workspaces read only when they are needed.
+func BoardFolder(cwd, workspace string, workspaces func() []Workspace) (string, error) {
+	dir := FolderPath(cwd)
+	if dir == "" && workspace != "" {
+		dir = FolderPath(workspace)
 		if dir == "" {
-			all := s.workspaces()
+			all := workspaces()
 			var ws *Workspace
 			for i := range all {
-				if all[i].ID == b.Workspace {
+				if all[i].ID == workspace {
 					ws = &all[i]
 					break
 				}
 			}
 			if ws == nil {
-				q := strings.ToLower(b.Workspace)
+				q := strings.ToLower(workspace)
 				for i := range all {
 					if strings.ToLower(all[i].Label) == q {
 						ws = &all[i]
@@ -442,6 +448,13 @@ func (s *Service) mergeBoard(b *Board, e *jsonx.Object) bool {
 		b.ArchiveDone = nil
 		changed = true
 	}
+	if sync := IssueSyncFrom(e.Val("issues")); !sameSync(b.Issues, sync) {
+		b.Issues = sync
+		changed = true
+	}
+	if b.Issues == nil {
+		b.IssuesError = ""
+	}
 	keep(&b.CreatedAt, e, "createdAt")
 	keep(&b.UpdatedAt, e, "updatedAt")
 
@@ -494,6 +507,10 @@ func (s *Service) mergeBoard(b *Board, e *jsonx.Object) bool {
 		}
 		put(&c.Agent, sharedAgent(ce))
 		put(&c.Model, sharedStr(ce, "model"))
+		if ref := IssueRefFrom(ce.Val("issue")); !sameRef(c.Issue, ref) {
+			c.Issue = ref
+			changed = true
+		}
 		keep(&c.CreatedAt, ce, "createdAt")
 		keep(&c.UpdatedAt, ce, "updatedAt")
 		put(&c.StartedAt, sharedStr(ce, "startedAt"))
@@ -531,6 +548,9 @@ func (s *Service) projectEntry(b *Board) *jsonx.Object {
 				o.Set(f[0], f[1])
 			}
 		}
+		if c.Issue != nil {
+			o.Set("issue", c.Issue.json())
+		}
 		o.Set("createdAt", c.CreatedAt)
 		o.Set("updatedAt", c.UpdatedAt)
 		for _, f := range [][2]string{{"startedAt", c.StartedAt}, {"finishedAt", c.FinishedAt}} {
@@ -550,6 +570,9 @@ func (s *Service) projectEntry(b *Board) *jsonx.Object {
 	}
 	if b.ArchiveDone != nil {
 		o.Set("archiveDone", *b.ArchiveDone)
+	}
+	if b.Issues != nil {
+		o.Set("issues", b.Issues.json())
 	}
 	o.Set("createdAt", b.CreatedAt)
 	o.Set("updatedAt", b.UpdatedAt)

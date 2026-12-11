@@ -941,7 +941,7 @@ Usage:
   alma swarm add <name> --brief B      Swarm (inside a herdr chat): add a worker agent in its own chat; the first add makes you the coordinator. See: alma swarm help
   alma swarm post|read|wait|status     Talk on the swarm's board (@name wakes a member), read it, wait for a post, list members
   alma board                           Boards: coding tasks as cards, each run in its own herdr chat (counts per column)
-  alma board new <name> [--workspace W|--cwd D] [--agent A] [--model M] [--parallel N] [--follow] [--project]   A new board; it runs its To-do cards by itself, N at a time (default 5, 0 = only by hand); --model: the model its chats' agent starts on; --project: kept in the project's .alma/boards.json too, to share through git
+  alma board new <name> [--workspace W|--cwd D] [--agent A] [--model M] [--parallel N] [--follow] [--project] [--issues] [--issue-label L]   A new board; it runs its To-do cards by itself, N at a time (default 5, 0 = only by hand); --model: the model its chats' agent starts on; --project: kept in the project's .alma/boards.json too, to share through git; --issues: its folder's GitHub/Gitea issues (only those labelled L) come in as cards
   alma board show <board> [--json]     Its cards by column: To do, In progress, Review, Done (a card id: that card)
   alma board card [<card>] [--json]    One card in full: its board, column, chat, history (no id: the card this herdr chat works on)
   alma board add <board> <title> [--body B] [--agent A] [--model M] [--attach FILE]… [--run]   Add a card to To do (--attach: images/files its chat gets by path; --run: start it now)
@@ -950,7 +950,9 @@ Usage:
   alma board send <card> <text>        Send a card's chat more work; the card goes back to In progress
   alma board edit <card> [--title T] [--body B] [--workspace W] [--cwd D] [--agent A] [--model M] [--attach FILE]… [--detach ID]…
   alma board rm <card> | alma board delete <board>
-  alma board set <board> [--name N] [--workspace W] [--cwd D] [--agent A] [--model M] [--parallel N] [--follow on|off] [--project on|off] [--pause "14:00-18:00, 20:00-02:00"|off]   --pause: hours (local) auto-run starts no card, e.g. a provider's peak
+  alma board set <board> [--name N] [--workspace W] [--cwd D] [--agent A] [--model M] [--parallel N] [--follow on|off] [--project on|off] [--pause "14:00-18:00, 20:00-02:00"|off] [--issues on|off] [--issue-label L|off] [--close-issues on|off]   --pause: hours (local) auto-run starts no card, e.g. a provider's peak; --issues: the folder's GitHub/Gitea issues come in as To do cards (through your gh / gt / tea), a card reaching Done closes its issue
+  alma board sync <board>              Sync a board's issues now (it also syncs every 3 minutes)
+  alma board issue <card>              Open a GitHub/Gitea issue from a card, and link the two
   alma personal                        Personal agent: main conversation, today's spend, waiting approvals
   alma personal dispatch [--title T] [--model provider:model] <task>   Hand a big job to its own work thread (on that model; the default model is left as it is); its conclusion comes back here
   alma personal send <id> <message>    Add to, change or ask a job already handed off (it takes it at once, or picks the job up again)
@@ -6531,15 +6533,25 @@ Without --squad: the squad for this folder, or the only one.`;
             const st = c.needsYou ? 'WAITS ON THE USER' : c.chat.status;
             return `  [${c.chat.paneId} ${c.chat.agent} ${st}${c.chat.title ? ` — ${c.chat.title}` : ''}]`;
         };
-        const cardLine = c => `  ${c.id}  ${c.title}${c.attachments?.length ? `  📎${c.attachments.length}` : ''}${chatLine(c)}${c.error ? `\n          error: ${c.error}` : ''}`;
+        const issueTag = c => (c.issue ? `  #${c.issue.number}${c.issue.closed ? ' (closed)' : ''}` : '');
+        const cardLine = c => `  ${c.id}  ${c.title}${issueTag(c)}${c.attachments?.length ? `  📎${c.attachments.length}` : ''}${chatLine(c)}${c.error ? `\n          error: ${c.error}` : ''}`;
         const where = b =>
             [b.workspace && `workspace ${b.workspace}`, b.cwd && `folder ${b.cwd}`, b.projectDir && `kept in ${b.projectDir}/.alma/boards.json`].filter(Boolean).join(', ') || 'no workspace or folder set';
         const boardLine = b =>
-            `${b.id}  "${b.name}"  ${b.counts.todo} to do · ${b.counts.doing} in progress${b.counts.needsYou ? ` (${b.counts.needsYou} waiting on the user)` : ''} · ${b.counts.review} to review · ${b.counts.done} done   (${where(b)}${b.parallel ? `, runs ${b.parallel} at a time` : ''}${b.follow ? ', followed by the personal agent' : ''})`;
+            `${b.id}  "${b.name}"  ${b.counts.todo} to do · ${b.counts.doing} in progress${b.counts.needsYou ? ` (${b.counts.needsYou} waiting on the user)` : ''} · ${b.counts.review} to review · ${b.counts.done} done   (${where(b)}${b.parallel ? `, runs ${b.parallel} at a time` : ''}${b.follow ? ', followed by the personal agent' : ''}${b.issues ? `, syncs issues of ${b.issues.host === 'github.com' ? '' : `${b.issues.host}/`}${b.issues.repo}${b.issues.label ? ` labelled ${b.issues.label}` : ''}` : ''})${b.issuesError ? `\n  issues: ${b.issuesError}` : ''}`;
         const showCard = (o, verb) => {
             const c = o.card;
             console.log(`✅ ${verb}: ${c.id} "${c.title}" → ${COL[c.column]}${chatLine(c)}`);
             if (o.error) console.log(`It could not start: ${o.error}`);
+        };
+        const isOn = v => v === 'on' || v === 'true' || v === 'yes';
+        // --issues off turns the sync off; anything else turns it on (or keeps it on) with the label and close given.
+        const issuesBody = (onOff, label, close) => {
+            if (onOff !== undefined && !isOn(onOff)) return false;
+            const o = {};
+            if (label !== undefined) o.label = label === 'off' || label === 'none' ? '' : label;
+            if (close !== undefined) o.close = isOn(close);
+            return Object.keys(o).length ? o : true;
         };
         const placeOpts = () => {
             const o = {};
@@ -6578,9 +6590,12 @@ Without --squad: the squad for this folder, or the only one.`;
         }
         if (sub === 'new' || sub === 'create') {
             const parallel = flag('--parallel');
+            const issueLabel = flag('--issue-label');
+            const issues = has('--issues') || issueLabel !== undefined;
             const body = { ...placeOpts(), follow: has('--follow') || undefined, project: has('--project') || undefined, parallel: parallel !== undefined ? Number(parallel) : undefined, name: rest.join(' ').trim() };
+            if (issues) body.issues = issuesBody('on', issueLabel, undefined);
             if (!body.name) {
-                console.error('Usage: alma board new "<name>" [--workspace W | --cwd DIR] [--agent claude|codex|pi|agy] [--model M] [--parallel N] [--follow] [--project]');
+                console.error('Usage: alma board new "<name>" [--workspace W | --cwd DIR] [--agent claude|codex|pi|agy] [--model M] [--parallel N] [--follow] [--project] [--issues] [--issue-label L]');
                 process.exit(1);
             }
             const { board } = await call('POST', '/api/boards', body);
@@ -6638,6 +6653,7 @@ Without --squad: the squad for this folder, or the only one.`;
             if (place.length) console.log(`Runs:  ${place.join(', ')}`);
             if (c.chat) console.log(`Chat:  ${chatLine(c).trim()}${pane && c.chat.paneId === pane ? '  (this chat)' : ''}`);
             else console.log('Chat:  not started');
+            if (c.issue) console.log(`Issue: #${c.issue.number} ${c.issue.url}${c.issue.closed ? ' (closed)' : ''}`);
             if (c.error) console.log(`Error: ${c.error}`);
             console.log(`\nTask:\n${c.body && c.body.trim() ? `${c.title}\n\n${c.body.trim()}` : c.title}`);
             if (c.attachments?.length) console.log(`\nFiles (${c.attachments.length}, on the computer this card's chat runs on — read them by path):\n${filesLines(c).join('\n')}`);
@@ -6737,22 +6753,47 @@ Without --squad: the squad for this folder, or the only one.`;
             console.log(`✅ Removed ${card} (its herdr chat, if any, stays open)`);
             return;
         }
+        if (sub === 'sync') {
+            const q = rest.join(' ').trim();
+            if (!q) {
+                console.error('Usage: alma board sync <board>');
+                process.exit(1);
+            }
+            const { board } = await call('POST', `/api/boards/${enc(q)}/issues/sync`, {});
+            console.log(`${board.issuesError ? '⚠️' : '✅'} ${boardLine(board)}`);
+            if (board.issuesError) process.exit(1);
+            return;
+        }
+        if (sub === 'issue') {
+            const card = rest.join(' ').trim();
+            if (!card) {
+                console.error('Usage: alma board issue <card>');
+                process.exit(1);
+            }
+            const { card: c } = await call('POST', `/api/boards/cards/${enc(card)}/issue`, {});
+            console.log(`✅ ${c.id} "${c.title}" is issue #${c.issue.number}: ${c.issue.url}`);
+            return;
+        }
         if (sub === 'set') {
             const name = flag('--name');
             const parallel = flag('--parallel');
             const follow = flag('--follow');
             const project = flag('--project');
             const pause = flag('--pause');
+            const issues = flag('--issues');
+            const issueLabel = flag('--issue-label');
+            const closeIssues = flag('--close-issues');
             const opts = placeOpts();
             const q = rest.join(' ').trim();
             if (!q) {
-                console.error('Usage: alma board set <board> [--name N] [--workspace W] [--cwd DIR] [--agent A] [--model M] [--parallel N] [--follow on|off] [--project on|off] [--pause "14:00-18:00, 20:00-02:00"|off]');
+                console.error('Usage: alma board set <board> [--name N] [--workspace W] [--cwd DIR] [--agent A] [--model M] [--parallel N] [--follow on|off] [--project on|off] [--pause "14:00-18:00, 20:00-02:00"|off] [--issues on|off] [--issue-label L|off] [--close-issues on|off]');
                 process.exit(1);
             }
             const body = { ...opts, name, parallel: parallel !== undefined ? Number(parallel) : undefined };
             if (follow !== undefined) body.follow = follow === 'on' || follow === 'true' || follow === 'yes';
             if (project !== undefined) body.project = project === 'on' || project === 'true' || project === 'yes';
             if (pause !== undefined) body.pause = pause === 'off' || pause === 'none' ? '' : pause;
+            if (issues !== undefined || issueLabel !== undefined || closeIssues !== undefined) body.issues = issuesBody(issues, issueLabel, closeIssues);
             const { board } = await call('PATCH', `/api/boards/${enc(q)}`, body);
             console.log(`✅ ${boardLine(board)}`);
             return;
@@ -6767,7 +6808,7 @@ Without --squad: the squad for this folder, or the only one.`;
             console.log(`✅ Deleted the board "${q}" and its cards (their herdr chats stay open)`);
             return;
         }
-        console.error(`Unknown: alma board ${sub}. Try: alma board | new | show | card | add | move | run | send | edit | rm | set | delete`);
+        console.error(`Unknown: alma board ${sub}. Try: alma board | new | show | card | add | move | run | send | edit | rm | set | sync | issue | delete`);
         process.exit(1);
     }
 

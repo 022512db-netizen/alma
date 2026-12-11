@@ -82,7 +82,7 @@ func boardByPaneIdle(boards, cards []*jsonx.Object, id string, panesOf func() (m
 		return nil, false // load() keeps no such card
 	}
 	o.Set("card", boardCardViewIdle(card, panes))
-	o.Set("board", boardViewIdle(board, cards))
+	o.Set("board", boardViewIdle(board, cards, nil))
 	return o, true
 }
 

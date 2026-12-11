@@ -50,11 +50,11 @@ All bodies are JSON. Errors: `{ "error": { "code", "message" } }` (HTTP 400/404,
 
 ```
 GET    /api/boards                      → { boards: Board[] }          (each with counts)
-POST   /api/boards                      { name, workspace?, cwd?, agent?, parallel?, follow?, project? } → { board }
+POST   /api/boards                      { name, workspace?, cwd?, agent?, parallel?, follow?, project?, issues? } → { board }
 GET    /api/boards/:boardId             → { board: Board, cards: Card[] }   (cards in column, then order; :boardId = id or name)
 GET    /api/boards/cards/:cardId        → { card, board }               (card with its history)
 GET    /api/boards/by-pane/:paneId      → { card, board }               (the card herdr pane :paneId works on; both null when none)
-PATCH  /api/boards/:boardId             { name?, workspace?, cwd?, agent?, parallel?, follow?, project? } → { board }
+PATCH  /api/boards/:boardId             { name?, workspace?, cwd?, agent?, parallel?, follow?, project?, issues? } → { board }
 DELETE /api/boards/:boardId             → { ok: true }                 (its cards too; chats are left alone)
 
 POST   /api/boards/:boardId/cards       { title, body?, column?, workspace?, cwd?, agent?, attach?: [id] } → { card, error? }
@@ -62,6 +62,8 @@ PATCH  /api/boards/cards/:cardId        { title?, body?, column?, index?, worksp
 DELETE /api/boards/cards/:cardId        → { ok: true }
 POST   /api/boards/cards/:cardId/run    { pane? } → { card, error? }   start now (a new chat, or continue free chat `pane`)
 POST   /api/boards/cards/:cardId/send   { text } → { card, error? }    send its chat a follow-up ("not yet: …"); card → doing
+POST   /api/boards/cards/:cardId/issue  → { card }                     open an issue from the card and link them (see Issues)
+POST   /api/boards/:boardId/issues/sync → { board }                    sync the board's issues now
 
 POST   /api/boards/attachments?name=<file name>   raw bytes (any Content-Type, ≤ 50 MB) → { attachment }   (staged, see Attachments)
 GET    /api/boards/cards/:cardId/attachments/:attachmentId[?thumb=256|512|1024]   the file (thumb: a JPEG of an image, long side ≤ that)
@@ -96,6 +98,12 @@ the column changes, unchanged otherwise. A PATCH that moves a card into
 - `projectDir`: the project folder whose `.alma/boards.json` keeps the board
   too (below); absent = only Alma's own file. Requests set it with
   `project: true` (into the project of the board's place) or `false` (out).
+- `issueRemote`: `{ provider: "github"|"gitea", host, repo }`, the repo of
+  the board's folder when its git remote is on GitHub or Gitea (absent
+  otherwise): the apps show the "Sync issues" switch only then.
+- `issues`: present while the board syncs that repo's issues (see Issues),
+  `{ provider, host, repo, label?, close?: false, skip?: [n] }`;
+  `issuesError`: why the last sync failed, with the command that fixes it.
 
 ### Card
 
@@ -125,6 +133,8 @@ the column changes, unchanged otherwise. A PATCH that moves a card into
   `{ at, event: created|moved|started|sent|attached|detached|error, from?, to?, paneId?, note? }`.
 - `attachments`: always a list (empty for a card without files), oldest first,
   `{ id: "a_…", name, path, kind: "image"|"file", bytes, mime?, addedAt }`.
+- `issue`: the GitHub or Gitea issue the card stands for,
+  `{ provider, host, repo, number, url, sig, closed? }` (absent = none).
 
 ### Attachments
 
@@ -224,6 +234,51 @@ A board can be kept in its project, to share it through git: `project: true`
   moves it to the new place's project. Deleting the board removes it from the
   file.
 
+## Issues
+
+A board can follow its repo's GitHub or Gitea issues: `issues: true` (or
+`{ label, close }`) on a board, the "Sync issues" switch under Advanced in a
+board's settings, `alma board new … --issues [--issue-label L]` or
+`alma board set … --issues on|off [--issue-label L|off] [--close-issues on|off]`.
+
+- **No token in Alma.** Everything goes through the user's own logged-in CLI:
+  `gh` for GitHub (github.com, and Enterprise hosts `gh` is logged in to);
+  for Gitea, `gt` — [Gitea's official CLI](https://gitea.com/gitea/cli),
+  for Gitea 28 and newer, which replaces `tea`
+  ([migrating from tea](https://gitea.com/gitea/cli/src/branch/main/docs/migrating-from-tea.md))
+  — and else [`tea`](https://gitea.com/gitea/tea). A `gt` that is not Gitea's
+  (Graphite's has the same name) is passed over for `tea`.
+- **The repo** is the git remote (`upstream`, else `origin`, else the first)
+  of the board's project folder, else its folder or its workspace's.
+  github.com, a host in `gh`'s `hosts.yml`, a host `gt`/`tea` is logged in to,
+  and hosts named for GitHub, Gitea, Forgejo or Codeberg are recognised.
+  A board's `issueRemote` says which; turning issues on without one is a 400
+  (`no_remote`).
+- **Issues → cards.** Every 3 minutes (on the board's tick) and on
+  `POST /api/boards/:boardId/issues/sync` (`alma board sync`, a client's
+  refresh), the open issues (with the label, when one is set; at most 100)
+  come in as To do cards, oldest first. An issue makes one card on every
+  computer (its id comes from the board and the issue), and two cards linked to
+  the same issue are made one. A new title or body comes in unless the card was
+  edited here since it last took them. An issue closed moves its card to Done;
+  one reopened moves it back to To do. A card deleted keeps its issue from
+  coming back (`skip`).
+- **Cards → issues.** A card reaching Done gets its issue a comment
+  (`Done in Alma (board "…")`, the chat's last reply, a pull request it links)
+  and closes it, unless the board says `close: false`. A close that fails says
+  why on the card and is tried again at the next sync.
+  `POST /api/boards/cards/:cardId/issue` (`alma board issue`, "Create issue"
+  on a card) opens an issue from a card's title and body and links them.
+- **Errors** (CLI missing, not logged in, a rate limit) go in the board's
+  `issuesError` with the command that fixes it (`gh auth login --hostname …`,
+  `gt auth login --host …`, `tea login add --url …`), never break the tick, and
+  clear at the next good sync.
+- **Shared through the project.** In a project file the board's `issues` and
+  each card's `issue` are shared, so a teammate's Alma syncs the same issues
+  into the same cards; `issuesError` is this computer's.
+- Auto-run starts cards that came from issues like any other: give a busy repo
+  a label (`--issue-label alma`) or turn auto-run off.
+
 ## Live updates
 
 `/ws/threads` broadcasts `{ "type": "board_changed", "data": { "boardId": "b_…" } }`
@@ -243,7 +298,7 @@ Phones already talk to one computer at a time: they show that computer's.
 
 ```
 alma board                                   boards, with counts
-alma board new "<name>" [--workspace W | --cwd DIR] [--agent A] [--parallel N (default 5)] [--follow] [--project]
+alma board new "<name>" [--workspace W | --cwd DIR] [--agent A] [--parallel N (default 5)] [--follow] [--project] [--issues] [--issue-label L]
 alma board show <board>                      its cards by column (board = id or name)
 alma board card [<card>]                     one card in full: board, column, chat, history, other open cards
                                              (no id, inside a herdr chat: the card that chat works on)
@@ -255,4 +310,7 @@ alma board edit <card> [--title T] [--body B] [--workspace W] [--cwd DIR] [--age
 alma board rm <card>
 alma board delete <board>
 alma board set <board> [--parallel N] [--follow on|off] [--project on|off] [--workspace W] [--cwd DIR] [--agent A] [--name N]
+                         [--issues on|off] [--issue-label L|off] [--close-issues on|off]
+alma board sync <board>                      sync its issues now
+alma board issue <card>                      open an issue from a card and link them
 ```
