@@ -15,14 +15,27 @@ import (
 func TestGitHubStatus(t *testing.T) {
 	reg := router.New("")
 	Register(reg)
+	dir := t.TempDir()
+	t.Setenv("PATH", dir)
 	if runtime.GOOS == "windows" {
+		// G307: nothing is ever run here; only the not-installed answer
+		// and the defers.
+		t.Setenv("ALMA_NODE_WIN_GH", "")
+		w, err := routetest.Do(t, reg, "GET", "/api/github/status", "")
+		if err != nil || w.Body.String() != `{"isInstalled":false,"isAuthenticated":false,"error":"GitHub CLI (gh) is not installed"}` {
+			t.Fatalf("windows no gh: %v %s", err, w.Body)
+		}
+		t.Setenv("PATH", "rel;"+dir)
 		if _, err := routetest.Do(t, reg, "GET", "/api/github/status", ""); !errors.Is(err, httpx.ErrDefer) {
-			t.Fatalf("windows: want defer, got %v", err)
+			t.Fatalf("relative entry: want defer, got %v", err)
+		}
+		t.Setenv("PATH", dir)
+		t.Setenv("ALMA_NODE_WIN_GH", "1")
+		if _, err := routetest.Do(t, reg, "GET", "/api/github/status", ""); !errors.Is(err, httpx.ErrDefer) {
+			t.Fatalf("kill switch: want defer, got %v", err)
 		}
 		return
 	}
-	dir := t.TempDir()
-	t.Setenv("PATH", dir)
 	body := func() string {
 		t.Helper()
 		w, err := routetest.Do(t, reg, "GET", "/api/github/status", "")

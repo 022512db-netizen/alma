@@ -3,8 +3,8 @@
 // whether the GitHub CLI is installed and logged in, from `gh --version`
 // and `gh auth status`.
 //
-// Go defers what it does not reproduce: Windows (libuv's own executable
-// search, which looks in the working directory first and skips PATHEXT),
+// Go defers what it does not reproduce: on Windows a PATH entry libuv
+// would join with the working directory (its search is winlook.go, G307),
 // a gh on PATH that Go's lookup rejects (libuv would fail with EACCES, not
 // ENOENT), spawn failures other than not-found, a gh killed by a signal,
 // and output that is not valid UTF-8 or past Node's limits.
@@ -18,7 +18,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strconv"
 	"unicode/utf8"
 
@@ -84,6 +83,7 @@ func LookGh() (path string, found, ok bool) { return lookGh() }
 
 func run(r *http.Request, gh string, args ...string) (result, bool) {
 	cmd := exec.CommandContext(r.Context(), gh, args...)
+	hideWindow(cmd)
 	var out, errb bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &errb
@@ -112,10 +112,11 @@ func run(r *http.Request, gh string, args ...string) (result, bool) {
 }
 
 func get(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
-	if runtime.GOOS == "windows" {
+	cwd, err := os.Getwd() // process.cwd(): Node inherits Go's
+	if err != nil {
 		return errDefer
 	}
-	gh, found, ok := lookGh()
+	gh, found, ok := LookGhIn(cwd)
 	if !ok {
 		return errDefer
 	}

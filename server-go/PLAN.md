@@ -26834,3 +26834,15 @@ name are ENOENT, except mkdir's invalid name, which is EINVAL and defers;
 access denied is EPERM; already exists is EEXIST). A drive-relative path
 needing another drive's cwd, a device path, and a path of 248 bytes or more
 (where Go switches to \\?\ paths) defer. Kill switch: ALMA_NODE_WIN_FS=1.
+
+## G307 — GitHub CLI status on Windows
+
+GET /api/github/status deferred on every Windows call. It is Go's there now
+(ghstatus/winlook.go): libuv's own executable search, as spawn('gh') runs
+it without a shell. The working directory comes first unless
+NoDefaultCurrentDirectoryInExePath is set, then each non-empty PATH entry;
+in each, gh.com and then gh.exe (never a bare gh, never PATHEXT); the first
+whose attributes do not mark a directory is started (a link is not
+followed). gh runs with a hidden console. A relative or drive-relative PATH
+entry, or one rooted without a drive (libuv would join it with the cwd),
+and PATH with quotes defer. Kill switch: ALMA_NODE_WIN_GH=1.
