@@ -124,7 +124,8 @@ type Catalog struct {
 	lastFail  time.Time
 	inflight  chan struct{}
 
-	ahm         map[string]*object // AIHubMix capabilities by lowered model_id; nil: no cache
+	ahm         map[string]*object   // AIHubMix capabilities by lowered model_id; nil: no cache
+	ahmNames    map[string][2]string // G356: the same entries' name and description
 	ahmAt       time.Time
 	ahmFail     time.Time
 	ahmInflight chan struct{}

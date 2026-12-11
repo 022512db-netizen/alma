@@ -249,9 +249,9 @@ var (
 	versionSuffix   = regexp.MustCompile(`(?i)/v\d+[a-z]*$`)
 )
 
-// deferredFetchTypes need Node: catalog files (aihubmix),
-// OAuth tokens (copilot, claude-subscription), ACP agent processes.
-var deferredFetchTypes = map[string]bool{"aihubmix": true, "copilot": true, "claude-subscription": true, "acp": true}
+// deferredFetchTypes need Node: OAuth tokens (copilot,
+// claude-subscription), ACP agent processes.
+var deferredFetchTypes = map[string]bool{"copilot": true, "claude-subscription": true, "acp": true}
 
 // FetchModels is POST /api/providers/:id/models/fetch.
 func (s *Service) FetchModels(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
@@ -567,6 +567,10 @@ func (s *Service) fetchList(ctx context.Context, row *jsonx.Object, typ, apiKey,
 				return list, nil
 			},
 			static([]string{"gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-pro", "gemini-1.5-flash", "gemini-1.0-pro"}, nil, "google"))
+		return list, "", er, err
+
+	case "aihubmix": // G356
+		list, er, err := s.fetchAihubmix(ctx, apiKey, baseURL)
 		return list, "", er, err
 
 	case "opencode-go": // G355

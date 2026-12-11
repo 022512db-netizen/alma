@@ -27599,3 +27599,12 @@ for the catalog, manual models and the overrides merge; a model's
 description is stored and answered. Create and update of an opencode-go
 provider resolve its baseURL in Go too; turns' resolver and family pick
 now call the providers ones.
+
+## G356: AIHubMix's model list is fetched in Go
+
+POST /api/providers/:id/models/fetch for aihubmix no longer defers. The
+key's list comes from resolveAihubmixOpenAIBaseURL's /models with the
+APP-Code header; each model's name and description come from the detailed
+catalog modelcaps already keeps (Catalog.AihubmixMeta, the same cache and
+backoff as its capabilities). Any failure falls back to the fixed list, as
+Node's catch does; a model without a string id still defers.

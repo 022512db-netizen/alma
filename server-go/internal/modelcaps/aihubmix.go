@@ -119,6 +119,7 @@ func ParseAihubmixCatalog(payload any) map[string]*object {
 // aihubmixRefresh is refreshCatalog; it keeps the old catalog on failure.
 func (c *Catalog) aihubmixRefresh() {
 	var models map[string]*object
+	var names map[string][2]string
 	err := func() error {
 		if c.Fetch == nil {
 			return context.Canceled
@@ -131,6 +132,7 @@ func (c *Catalog) aihubmixRefresh() {
 			return err
 		}
 		models = ParseAihubmixCatalog(v)
+		names = aihubmixNames(v)
 		return nil
 	}()
 	c.mu.Lock()
@@ -140,7 +142,7 @@ func (c *Catalog) aihubmixRefresh() {
 		log.Printf("[AIHubMix] Detailed model catalog unavailable: %v", err)
 		return
 	}
-	c.ahm, c.ahmAt, c.ahmFail = models, c.now(), time.Time{}
+	c.ahm, c.ahmNames, c.ahmAt, c.ahmFail = models, names, c.now(), time.Time{}
 }
 
 // aihubmixCatalog is getAihubmixModelCatalog: a stale catalog is served
@@ -203,4 +205,49 @@ func (c *Catalog) aihubmixCached(id string) *object {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.ahm[jsLower(trimJS(id))]
+}
+
+// aihubmixNames is parseAihubmixModelCatalog's name (model_name trimmed,
+// else the id) and description (desc trimmed) by lowered model_id (G356).
+func aihubmixNames(payload any) map[string][2]string {
+	out := map[string][2]string{}
+	root, _ := jsonx.AsObject(payload)
+	var rows []any
+	if root != nil {
+		rows, _ = root.Val("data").([]any)
+	}
+	for _, raw := range rows {
+		m, ok := jsonx.AsObject(raw)
+		if !ok {
+			continue
+		}
+		idv, _ := m.Val("model_id").(string)
+		id := trimJS(idv)
+		if id == "" {
+			continue
+		}
+		nv, _ := m.Val("model_name").(string)
+		name := trimJS(nv)
+		if name == "" {
+			name = id
+		}
+		dv, _ := m.Val("desc").(string)
+		out[jsLower(id)] = [2]string{name, trimJS(dv)}
+	}
+	return out
+}
+
+// AihubmixMeta is getAihubmixModelMetadata's name and description ("" for
+// none); found is false when the catalog has no such model (G356).
+func (c *Catalog) AihubmixMeta(ctx context.Context, id string) (name, description string, found bool) {
+	if id == "" || c.aihubmixCatalog(ctx) == nil {
+		return "", "", false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.ahm[jsLower(trimJS(id))] == nil {
+		return "", "", false
+	}
+	e, ok := c.ahmNames[jsLower(trimJS(id))]
+	return e[0], e[1], ok
 }
