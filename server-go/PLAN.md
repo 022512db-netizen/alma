@@ -27948,3 +27948,16 @@ defer a remote workspace, as do an empty path and a host Go cannot load
 (why "remote workspace host"). Kill switch ALMA_NODE_REMOTE_GIT=1. Tests
 TestG378RemoteGitArgs (the script, byte for byte with Node's) and
 TestG378RemoteGit (the test binary stands in for ssh).
+
+## G379: a remote workspace's file tree in Go
+
+GET /api/workspaces/:id/files deferred every remote workspace, so a remote
+project's open file panel woke Node. Node's buildFileTree for a remote path
+is one getRemoteDaemon(hostId).call('tree', {path, showHidden}), which Go
+already makes for herdr (G312, herdrRemoteTree over remotehosts.Daemons).
+Service.RemoteTree takes it; the answer is {files, workspacePath}, a
+failure (deleted host, daemon start, timeout) the route's 500 "Failed to
+get workspace files: <message>", as Node. An empty path defers (why
+"remote workspace tree"); kill switch ALMA_NODE_REMOTE_TREE=1. File
+content, writes and the /ws/workspace watcher of a remote workspace stay
+Node's. Test TestG379RemoteTree.

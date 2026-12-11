@@ -1281,6 +1281,7 @@ func New(cfg Config) *Server {
 	wss.BunPath = s.bunPath      // G274: Go's resolveBunPath while Node is idle
 	if s.remoteFS != nil {
 		wss.RemoteGit = s.remoteFS.GitSpawner // G378: remote workspaces' git over ssh
+		wss.RemoteTree = s.herdrRemoteTree   // G379: their file tree from the host's daemon
 	}
 	wss.Register(r)
 	s.Workspaces = wss

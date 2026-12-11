@@ -79,6 +79,9 @@ type Service struct {
 	// RemoteGit is buildRemoteGitArgs for a remote workspace's host
 	// (remotehosts.Daemons.GitSpawner, G378); nil leaves remote git to Node.
 	RemoteGit func(hostID, cwd string) (func(args []string) (file string, argv []string), error)
+	// RemoteTree is getRemoteDaemon(hostId).call('tree', {path, showHidden})
+	// (G379); nil leaves a remote workspace's file tree to Node.
+	RemoteTree func(ctx context.Context, hostID, path string, showHidden bool) (any, error)
 }
 
 var errDefer = httpx.ErrDefer

@@ -169,13 +169,34 @@ func (s *Service) files(w http.ResponseWriter, r *http.Request, _ []byte, _ bool
 	if !ok {
 		return errDefer
 	}
-	ws, err := s.localWorkspace(w, r, db)
+	ws, err := s.lookup(w, r, db)
 	if err != nil || ws == nil {
 		return err
+	}
+	if host := ws.RemoteHostID(); host != "" {
+		return s.remoteFiles(w, r, ws, host, qtrue(q, "showHiddenFiles"))
 	}
 	tree, ok := buildTree(ws.Path(), qtrue(q, "showHiddenFiles"), treeMaxEntries)
 	if !ok {
 		return errDefer
+	}
+	httpx.JSON(w, r, 200, obj("files", tree, "workspacePath", ws.Path()))
+	return nil
+}
+
+// remoteFiles is buildFileTree for a remote workspace (G379): the host's
+// daemon walks the tree in one call, and a failure is the route's 500.
+func (s *Service) remoteFiles(w http.ResponseWriter, r *http.Request, ws *workspace, host string, showHidden bool) error {
+	if s.RemoteTree == nil || ws.Path() == "" || os.Getenv("ALMA_NODE_REMOTE_TREE") == "1" {
+		return httpx.DeferBecause("remote workspace tree")
+	}
+	tree, err := s.RemoteTree(r.Context(), host, ws.Path(), showHidden)
+	if err != nil {
+		if r.Context().Err() != nil {
+			return nil
+		}
+		httpx.Error(w, r, 500, "Failed to get workspace files: "+err.Error())
+		return nil
 	}
 	httpx.JSON(w, r, 200, obj("files", tree, "workspacePath", ws.Path()))
 	return nil
