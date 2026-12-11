@@ -26527,3 +26527,29 @@ wakes Node and waits up to 60s; Node's startHost on the same port adopts
 the listener with the sockets kept, and a parked child's stop hands it
 back (Detach). Node still starts at once to mint a relay code or create
 'general'. Kill switch: ALMA_NODE_GEN_LAZY_TEAMHOST=1.
+
+## G284 — the Raft agent runs in Go
+
+An enabled raft.build agent (settings.raft: enabled + credential) used to
+start Node at boot and keep it up (initializeRaftBot). Go now owns it
+(internal/raftbridge, a port of electron/channels/raft-bridge.ts and
+raft-status.ts): the Raft agent-API client and its state file
+(~/.config/alma/raft-state-<hash>.json, the same schema), the wake-hint
+stream that cuts the inbox's idle sleep short, the inbox check with its
+cursor ack, the channel_mappings row (platform raft) and thread, the turn
+sent on Go's /ws/threads hub as an ephemeral-context send (or a steer
+while one runs), the reply sent with v2/send (held → retried with the
+same key) and the activity reports. The child gets ALMA_GO_RAFT_OWNED=1
+and Node's initializeRaftBot returns at once; nodeServiceReason skips the
+raft section; /api/raft/status answers from Go; "raft" is an idle channel
+source, so its turns run while Node is idle. Kill switches:
+ALMA_NODE_RAFT_BOT=1 (Node's agent, as before), ALMA_NODE_IDLE_RAFT=1
+(the turn wakes Node).
+
+## G285 — a request before Run waits for the boot
+
+main started hs.Serve and srv.Run in two goroutines, so the desktop app's
+first personal read could reach lazyRoute before Run marked the boot
+pending (G273), find the agent unattached and wake Node at every launch
+("wake route personal", then "personal check-in" once Node was up). main
+now calls srv.Booting() before it serves.
