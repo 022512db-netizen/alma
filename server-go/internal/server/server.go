@@ -1448,12 +1448,14 @@ func New(cfg Config) *Server {
 	// gateway WebSocket and the REST requests run here (served only while
 	// the group is on).
 	dcCfg := discord.Config{DB: s.DB, RT: s.Bridge.DiscordRT, Gone: nodebridge.ErrDiscordGone, Route: s.Bridge.DiscordRoute, Logf: log.Printf}
-	if discordBotInGo(r) {
-		// G21b: no Node to ask for the system proxy; Go resolves it.
+	if discordBotInGo(r) || !nodeSystemProxy() {
+		// G21b: no Node to ask for the system proxy; Go resolves it
+		// (G359: from the OS settings, for Node's discord.js wire too).
 		dcCfg.HTTP = &http.Client{
 			Transport:     providers.SystemGlobalTransport{DB: s.DB, Resolve: s.systemProxy},
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		}
+		dcCfg.SystemProxyGo = !nodeSystemProxy()
 	}
 	// G23: with the bot Go's, Node never has a DiscordBridge to report;
 	// while it is idle Go says so itself.

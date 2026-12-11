@@ -98,6 +98,9 @@ type Config struct {
 	NodeNoBridge func() bool
 	// Now is Date.now() for the send dedup (nil: the clock).
 	Now func() float64
+	// SystemProxyGo (G359): HTTP resolves network.proxy "system" itself
+	// (the OS settings, read by Go), so nothing defers to Node for it.
+	SystemProxyGo bool
 }
 
 // Runtime holds the running gateway strategies and REST managers.
@@ -214,7 +217,13 @@ func (rt *Runtime) defers(ctx context.Context, gateway string) bool {
 	if err != nil {
 		return false
 	}
-	return providers.SystemProxy(ctx, rt.cfg.DB, u.Hostname())
+	return rt.systemProxyNode(ctx, u.Hostname())
+}
+
+// systemProxyNode: host goes through the "system" proxy and only Node
+// resolves it (not when Go reads the OS settings, G359).
+func (rt *Runtime) systemProxyNode(ctx context.Context, host string) bool {
+	return !rt.cfg.SystemProxyGo && providers.SystemProxy(ctx, rt.cfg.DB, host)
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
@@ -255,7 +264,7 @@ func (rt *Runtime) ServeWire(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad target", http.StatusBadRequest)
 		return
 	}
-	if providers.SystemProxy(r.Context(), rt.cfg.DB, u.Hostname()) {
+	if rt.systemProxyNode(r.Context(), u.Hostname()) {
 		w.Header().Set(hWire, "defer")
 		w.WriteHeader(http.StatusOK)
 		return

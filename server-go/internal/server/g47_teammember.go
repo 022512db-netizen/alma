@@ -6,9 +6,10 @@ package server
 // addresses me wakes Node, whose TeamClient then reads it as before.
 //
 // Node still starts at launch for a member when the kill switch
-// ALMA_NODE_GEN_LAZY_TEAMMEMBER=1 is set, when this instance also hosts a
-// team, or when the host is reached through the "system" proxy (Chromium
-// resolves it, in Node).
+// ALMA_NODE_GEN_LAZY_TEAMMEMBER=1 is set, or when this instance also hosts
+// a team. The "system" proxy is Go's reading of the OS settings (G359);
+// with ALMA_NODE_SYSTEM_PROXY=1 it is Node's again, and a member whose host
+// goes through it starts Node.
 
 import (
 	"context"
@@ -45,7 +46,7 @@ func (s *Server) teamMemberBootNeed(ctx context.Context, db *sql.DB, st *jsonx.O
 		if err != nil || u.Host == "" {
 			return "team membership (host address)"
 		}
-		if providers.SystemProxy(ctx, s.DB, u.Hostname()) {
+		if nodeSystemProxy() && providers.SystemProxy(ctx, s.DB, u.Hostname()) {
 			return "team membership (system proxy)"
 		}
 	}
@@ -55,12 +56,12 @@ func (s *Server) teamMemberBootNeed(ctx context.Context, db *sql.DB, st *jsonx.O
 var teamDirectTransport = &http.Transport{Proxy: nil, ForceAttemptHTTP2: true, IdleConnTimeout: 90 * time.Second}
 
 // teamMemberHTTP is client.ts's proxy rule: the configured proxy for a
-// public host, never for one on this LAN.
+// public host, never for one on this LAN; "system" is the OS's (G359).
 func (s *Server) teamMemberHTTP(hostURL string) *http.Client {
 	if teammember.PrivateHost(hostURL) {
 		return &http.Client{Transport: teamDirectTransport}
 	}
-	return &http.Client{Transport: providers.GlobalTransport{DB: s.DB}}
+	return &http.Client{Transport: providers.SystemGlobalTransport{DB: s.DB, Resolve: s.systemProxy}}
 }
 
 // teamMemberIdle starts the watcher of an idle launch; it ends when Node

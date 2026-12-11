@@ -44,7 +44,6 @@ import (
 	"github.com/yetone/alma/server-go/internal/authbase"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
-	"github.com/yetone/alma/server-go/internal/providers"
 	"github.com/yetone/alma/server-go/internal/router"
 )
 
@@ -200,7 +199,7 @@ func (rt *Runtime) state(ctx context.Context, route string, fields map[string]an
 		st := nodeState{Inactive: true, NoBot: true}
 		return &routeCall{rt: rt, ctx: context.WithoutCancel(ctx), st: &st, route: route}, false, nil
 	}
-	if rt.owned.Load() == nil && providers.SystemProxy(ctx, rt.cfg.DB, "discord.com") {
+	if rt.owned.Load() == nil && rt.systemProxyNode(ctx, "discord.com") {
 		return nil, false, errDefer // Chromium's proxy: Node's client sends
 	}
 	op := map[string]any{"op": "state", "route": route}

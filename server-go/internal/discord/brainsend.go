@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/yetone/alma/server-go/internal/authbase"
-	"github.com/yetone/alma/server-go/internal/providers"
 )
 
 // G20c: the brain's own sends (internal/discordbridge). Node hands the
@@ -31,7 +30,7 @@ func (rt *Runtime) brainCall(ctx context.Context, raw BrainState, channelID stri
 	if len(raw) == 0 || !reID.MatchString(channelID) {
 		return nil, false, ErrDefer
 	}
-	if rt.owned.Load() == nil && providers.SystemProxy(ctx, rt.cfg.DB, "discord.com") {
+	if rt.owned.Load() == nil && rt.systemProxyNode(ctx, "discord.com") {
 		return nil, false, ErrDefer
 	}
 	var st nodeState

@@ -27651,3 +27651,11 @@ asks Go at `POST /__alma_go/system-proxy` (ALMA_GO_SYSTEM_PROXY_URL).
 Kill switch: ALMA_NODE_SYSTEM_PROXY=1 (Go asks Node again; Node is not
 told to ask Go). nodeDeletedEnv also picked up the missing
 ALMA_GO_TURN_HISTORY_FILES and the server.ts order.
+
+### G359b — team membership and Discord use Go's system proxy
+
+A team member whose public host went through the "system" proxy still
+booted Node at launch, and Discord's gateway, REST wire and sends
+deferred to Node under it. Both now resolve it in Go
+(SystemGlobalTransport with `s.systemProxy`; discord.Config.SystemProxyGo).
+ALMA_NODE_SYSTEM_PROXY=1 restores the deferrals.

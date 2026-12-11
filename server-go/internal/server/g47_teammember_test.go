@@ -65,8 +65,13 @@ CREATE TABLE app_settings (id TEXT PRIMARY KEY, settings_data TEXT NOT NULL);`)
 		t.Fatalf("public host, http proxy: %q", r)
 	}
 	network(`{"enabled":true,"type":"system"}`)
+	t.Setenv("ALMA_NODE_SYSTEM_PROXY", "")
+	if r := need(`{}`); r != "" {
+		t.Fatalf("public host, system proxy read by Go (G359): %q", r)
+	}
+	t.Setenv("ALMA_NODE_SYSTEM_PROXY", "1")
 	if r := need(`{}`); r == "" {
-		t.Fatal("public host, system proxy")
+		t.Fatal("public host, system proxy in Node")
 	}
 	member("http://10.0.0.5:23001")
 	if r := need(`{}`); r != "" {
