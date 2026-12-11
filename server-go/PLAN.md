@@ -26987,3 +26987,13 @@ is not a string, an unset HOME, and an errno outside dirsError's map.
 - Tests: telegram/g316_test.go (folder order per OS), teamhost/g316_test.go
   and team/g316_test.go. teamhost TestGoReads and
   TestHostIdentityFallbacks pass on Windows now.
+
+## G317: Discord send-photo / send-file (Windows)
+
+- POST /api/discord/channels/:id/send-photo and send-file went to Node
+  on Windows (path module). The path is an absolute one Go cleans as
+  path.resolve does (a rooted or relative one is still Node's), and the
+  attachment name is path.win32.basename there (nodeBasename: either
+  separator, a drive letter in front skipped).
+- Tests: discord/g317_test.go, plus TestRouteSendPhotoMultipart on Windows
+  (a forward-slash path, a name without quotes).

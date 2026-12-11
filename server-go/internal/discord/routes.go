@@ -842,8 +842,8 @@ func (rt *Runtime) sendAttachment(w http.ResponseWriter, r *http.Request, b []by
 	}
 	path, isStr := fp.(string)
 	// resolveFile fetches an http(s) URL and resolves a relative path
-	// against Node's cwd; Windows paths are Node's path module's.
-	if !isStr || runtime.GOOS == "windows" || strings.HasPrefix(path, "http://") || strings.HasPrefix(path, "https://") || !filepath.IsAbs(path) {
+	// against Node's cwd (and, on Windows, a rooted one against its drive).
+	if !isStr || strings.HasPrefix(path, "http://") || strings.HasPrefix(path, "https://") || !filepath.IsAbs(path) {
 		return errDefer
 	}
 	var caption *string
@@ -904,8 +904,16 @@ func (rt *Runtime) sendAttachment(w http.ResponseWriter, r *http.Request, b []by
 	return nil
 }
 
-// nodeBasename is path.posix.basename.
+// nodeBasename is path.basename: path.win32's on Windows (either
+// separator, a drive letter in front skipped), else path.posix's.
 func nodeBasename(p string) string {
+	if runtime.GOOS == "windows" {
+		if len(p) >= 2 && p[1] == ':' && (p[0]|0x20) >= 'a' && (p[0]|0x20) <= 'z' {
+			p = p[2:]
+		}
+		p = strings.TrimRight(p, `/\`)
+		return p[strings.LastIndexAny(p, `/\`)+1:]
+	}
 	p = strings.TrimRight(p, "/")
 	if p == "" {
 		return ""

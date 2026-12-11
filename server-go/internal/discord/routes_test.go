@@ -313,12 +313,16 @@ func TestRouteSendFetchesChannel(t *testing.T) {
 }
 
 func TestRouteSendPhotoMultipart(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("send-photo defers to Node on Windows (path module semantics)")
-	}
 	dir := t.TempDir()
-	png := filepath.Join(dir, `a "b".png`)
+	name, sent := `a "b".png`, `a %22b%22.png`
+	if runtime.GOOS == "windows" { // no quotes in NTFS names; "/" is a separator too
+		name, sent = "a b.png", "a b.png"
+	}
+	png := filepath.Join(dir, name)
 	os.WriteFile(png, []byte("\x89PNG\r\n\x1a\nrest"), 0o644)
+	if runtime.GOOS == "windows" {
+		png = filepath.ToSlash(png)
+	}
 	h := newHarness(t, map[string]any{"channel": textChannel})
 	h.api.on("POST /channels/700/messages", 200, `{"id":"77","channel_id":"700"}`)
 	body, _ := json.Marshal(map[string]any{"filePath": png, "caption": "look"})
@@ -328,7 +332,7 @@ func TestRouteSendPhotoMultipart(t *testing.T) {
 	if hit.header.Get("Content-Type") != "multipart/form-data; boundary="+b {
 		t.Fatal(hit.header)
 	}
-	want := "--" + b + "\r\nContent-Disposition: form-data; name=\"files[0]\"; filename=\"a %22b%22.png\"\r\nContent-Type: image/png\r\n\r\n\x89PNG\r\n\x1a\nrest\r\n" +
+	want := "--" + b + "\r\nContent-Disposition: form-data; name=\"files[0]\"; filename=\"" + sent + "\"\r\nContent-Type: image/png\r\n\r\n\x89PNG\r\n\x1a\nrest\r\n" +
 		"--" + b + "\r\nContent-Disposition: form-data; name=\"payload_json\"\r\n\r\n" +
 		`{"content":"look","tts":false,"enforce_nonce":false,"attachments":[{"id":"0"}]}` + "\r\n--" + b + "--\r\n"
 	if hit.body != want {
@@ -340,7 +344,7 @@ func TestRouteSendPhotoMultipart(t *testing.T) {
 
 	// A file that is not there fails after the channel lookup.
 	h2 := newHarness(t, map[string]any{"channel": textChannel})
-	h2.want(t, "POST", "/api/discord/channels/700/send-file", `{"filePath":"`+dir+`/missing.txt"}`, 500, `{"error":"Failed to send file to channel"}`)
+	h2.want(t, "POST", "/api/discord/channels/700/send-file", `{"filePath":"`+filepath.ToSlash(dir)+`/missing.txt"}`, 500, `{"error":"Failed to send file to channel"}`)
 	eqPaths(t, h2.api.paths())
 }
 
