@@ -205,7 +205,7 @@ func (w *Watcher) session(ctx context.Context, m *Membership) (revoked bool) {
 			w.cfg.Logf("[Team] token rejected by host (revoked?)")
 		}
 		if ctx.Err() == nil {
-			w.dialFailed(resp)
+			w.dialFailed(resp, err, m.HostURL)
 		}
 		return false
 	}
@@ -224,9 +224,13 @@ func (w *Watcher) session(ctx context.Context, m *Membership) (revoked bool) {
 			switch {
 			case code == 4001:
 				w.noteError("Membership revoked")
+			case code == -1 && socketGone(err):
+				// G291: the socket ended or failed under an open ws (ws's
+				// socketOnError emits no error event): close 1006 alone.
+				w.noteClosed()
 			case code == -1:
-				// No close frame: ws may have emitted an error event first,
-				// whose message is its own.
+				// No close frame: ws emitted an error event first (a frame
+				// it could not read), whose message is its own.
 				w.noteTransient("", false)
 			default:
 				w.noteClosed()

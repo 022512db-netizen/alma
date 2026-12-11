@@ -3,10 +3,15 @@ package teammember
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -97,10 +102,12 @@ func TestG226ClientState(t *testing.T) {
 	if got := g226State(w); got != "connecting|"+tokenRejected {
 		t.Fatalf("reconnect: %q", got)
 	}
-	// A drop with no close frame: ws's own error text, Node's.
+	// G291: a drop with no close frame under an open socket is ws's close
+	// 1006 alone (socketOnError emits no error): reconnecting, the error
+	// cleared by the open.
 	set("drop")
 	w.session(ctx, m)
-	if got := g226State(w); got != "unknown" {
+	if got := g226State(w); got != "connecting|" {
 		t.Fatalf("drop: %q", got)
 	}
 	set("revoke")
@@ -110,11 +117,51 @@ func TestG226ClientState(t *testing.T) {
 	if got := g226State(w); got != "error|Membership revoked" {
 		t.Fatalf("revoke: %q", got)
 	}
-	// A refused dial: ws's text.
+	// G291: a refused dial of a LAN address is net.connect's text.
 	srv.Close()
 	w.session(ctx, m)
-	if got := g226State(w); got != "unknown" {
-		t.Fatalf("refused: %q", got)
+	if got, want := g226State(w), "connecting|connect ECONNREFUSED "+strings.TrimPrefix(srv.URL, "http://"); got != want {
+		t.Fatalf("refused: %q, want %q", got, want)
+	}
+}
+
+// G291: the dial errors Go writes as Node does, and those it leaves.
+func TestG291DialErrors(t *testing.T) {
+	refused := &net.OpError{Op: "dial", Net: "tcp", Err: os.NewSyscallError("connect", syscall.ECONNREFUSED)}
+	unreach := &net.OpError{Op: "dial", Net: "tcp", Err: os.NewSyscallError("connect", syscall.EHOSTUNREACH)}
+	win := &net.OpError{Op: "dial", Net: "tcp", Err: os.NewSyscallError("connectex", syscall.Errno(10061))}
+	wrapped := fmt.Errorf("failed to WebSocket dial: failed to send handshake request: %w", refused)
+	for _, c := range []struct {
+		err  error
+		host string
+		want string
+	}{
+		{wrapped, "http://10.0.0.5:4567", "connect ECONNREFUSED 10.0.0.5:4567"},
+		{unreach, "http://192.168.1.20", "connect EHOSTUNREACH 192.168.1.20:80"},
+		{refused, "https://172.16.0.9", "connect ECONNREFUSED 172.16.0.9:443"},
+		{win, "http://10.0.0.5:4567", "connect ECONNREFUSED 10.0.0.5:4567"},
+		{refused, "http://localhost:4567", ""},             // a name: autoSelectFamily's
+		{refused, "https://relay.example.invalid/c/x", ""}, // a proxy agent may dial it
+		{refused, "http://[::1]:4567", ""},
+		{errors.New("context deadline exceeded"), "http://10.0.0.5:4567", ""},
+		{nil, "http://10.0.0.5:4567", ""},
+	} {
+		if got := connectRefused(c.err, c.host); got != c.want {
+			t.Errorf("connectRefused(%v, %s) = %q, want %q", c.err, c.host, got, c.want)
+		}
+	}
+	for _, c := range []struct {
+		err  error
+		want bool
+	}{
+		{fmt.Errorf("failed to get reader: failed to read frame header: %w", io.EOF), true},
+		{fmt.Errorf("read: %w", io.ErrUnexpectedEOF), true},
+		{&net.OpError{Op: "read", Net: "tcp", Err: os.NewSyscallError("read", syscall.ECONNRESET)}, true},
+		{errors.New("failed to read frame header: received header with unexpected rsv bits set"), false},
+	} {
+		if got := socketGone(c.err); got != c.want {
+			t.Errorf("socketGone(%v) = %v", c.err, got)
+		}
 	}
 }
 

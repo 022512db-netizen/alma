@@ -26613,3 +26613,16 @@ leaves it to Node.
 - writeHostSettings in Go: `PersistHost` in `Settings.Mutate`, settings_updated, then `teamHostIdle` (syncTeamHostFromSettings: EnsureGeneral, relay code, listener, tunnel, or stop).
 - Pre-checked on a deep clone: an enabled result must pass `teamHostGo`, and a port change while hosting goes to Node (stopHost + startHost).
 - Answer = hostParts (hostSettings, hostStatus, + lanAddresses/relay for enable and relay). Start/stop send TeamCore's team_status (`teamStatusLocal`); a stop with a running tunnel adds broadcastTeamStatus. team-name runs MembersChanged.
+
+## G291 — a member's dropped or refused socket no longer sends GET /api/team/status to Node
+
+While Go holds the member socket (G226), a read with no close frame and a
+failed dial both left TeamClient's state "unknown", so the status read woke
+Node. ws 8's socketOnError emits no error event under an open socket: a
+connection that ended or failed (EOF, reset, any net.OpError) is close 1006
+alone, i.e. `noteClosed` (reconnecting, lastError as the open left it). A
+frame ws itself rejects still leaves the text to Node. A dial refused by a
+LAN host given as an IPv4 address (no proxy agent, one address, so no
+autoSelectFamily aggregate) is `connect ECONNREFUSED|EHOSTUNREACH|ENETUNREACH
+ip:port`, net.connect's text (Winsock's numbers too). Hostnames, proxied
+hosts and timeouts stay Node's.

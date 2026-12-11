@@ -16,7 +16,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/url"
+	"strings"
+	"syscall"
 	"time"
 	"unicode/utf8"
 
@@ -105,7 +109,7 @@ func (w *Watcher) ClientState() (state string, lastError any, ok bool) {
 // dialFailed reads a failed handshake as the ws events would: a non-101
 // answer (no redirect followed) is unexpected-response, anything else an
 // error event whose message is ws's own.
-func (w *Watcher) dialFailed(resp *http.Response) {
+func (w *Watcher) dialFailed(resp *http.Response, err error, hostURL string) {
 	if resp != nil && resp.StatusCode != http.StatusSwitchingProtocols && (resp.Request == nil || resp.Request.Response == nil) {
 		if resp.StatusCode == http.StatusUnauthorized {
 			w.noteError(tokenRejected)
@@ -114,7 +118,70 @@ func (w *Watcher) dialFailed(resp *http.Response) {
 		}
 		return
 	}
+	if msg := connectRefused(err, hostURL); msg != "" {
+		w.noteTransient(msg, true)
+		return
+	}
 	w.noteTransient("", false)
+}
+
+// connectRefused is the error event ws emits for a connect that failed
+// (G291), when Go can write its message as Node does: a LAN host (no
+// proxy agent) given as an IPv4 address, so net.connect dials that one
+// address and its error is "connect ECONNREFUSED 10.0.0.5:4567". A
+// hostname may resolve to several addresses (autoSelectFamily's
+// aggregate error); "" leaves the text to Node.
+func connectRefused(err error, hostURL string) string {
+	if err == nil || !PrivateHost(hostURL) {
+		return ""
+	}
+	u, perr := url.Parse(hostURL)
+	if perr != nil {
+		return ""
+	}
+	ip := net.ParseIP(u.Hostname())
+	if ip == nil || ip.To4() == nil || strings.Contains(u.Hostname(), ":") {
+		return ""
+	}
+	port := u.Port()
+	if port == "" {
+		switch u.Scheme {
+		case "http":
+			port = "80"
+		case "https":
+			port = "443"
+		default:
+			return ""
+		}
+	}
+	code := ""
+	switch {
+	case isErrno(err, syscall.ECONNREFUSED, 10061): // WSAECONNREFUSED
+		code = "ECONNREFUSED"
+	case isErrno(err, syscall.EHOSTUNREACH, 10065): // WSAEHOSTUNREACH
+		code = "EHOSTUNREACH"
+	case isErrno(err, syscall.ENETUNREACH, 10051): // WSAENETUNREACH
+		code = "ENETUNREACH"
+	default:
+		return ""
+	}
+	return "connect " + code + " " + ip.To4().String() + ":" + port
+}
+
+// isErrno is errors.Is(err, e), or Windows' own number for it.
+func isErrno(err error, e syscall.Errno, winsock uintptr) bool {
+	if errors.Is(err, e) {
+		return true
+	}
+	var n syscall.Errno
+	return errors.As(err, &n) && uintptr(n) == winsock
+}
+
+// socketGone is a read that failed in the connection under the socket:
+// it ended (EOF) or the network failed, not a frame ws would reject.
+func socketGone(err error) bool {
+	var op *net.OpError
+	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, net.ErrClosed) || errors.As(err, &op)
 }
 
 // RelayResult is TeamClient.request's outcome: the host's JSON, or the
