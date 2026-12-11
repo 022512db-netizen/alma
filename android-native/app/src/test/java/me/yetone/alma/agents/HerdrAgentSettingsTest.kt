@@ -184,4 +184,38 @@ class HerdrAgentSettingsTest {
         assertNull(HerdrAgentSettings.customModel("  "))
         assertNull(HerdrAgentSettings.customModel("glm 4.6"))
     }
+
+    /** agy lists a model once per level; a running agy chat's menu lists
+     *  each once and its levels beside it (X: @liukaybee). */
+    @Test fun agyListsEachModelOnceWithItsLevels() {
+        val agy = AgentLaunchCatalog.decode(
+            JsonValue.parse(
+                """{"models":[{"id":"gemini-4-neon-xhigh","label":"Gemini 4 Neon (XHigh)"},{"id":"gemini-4-neon-high","label":"Gemini 4 Neon (High)"},
+                    {"id":"gemini-4-neon-low","label":"Gemini 4 Neon (Low)"},{"id":"gemini-4-carbon-medium","label":"Gemini 4 Carbon (Medium)"},
+                    {"id":"gemini-4-carbon-high","label":"Gemini 4 Carbon (High)"},{"id":"orchestrator","label":"Orchestrator (Neon/Carbon/Argon)"},
+                    {"id":"claude-opus-5-5-low"}],
+                   "efforts":["low","medium","high","xhigh","max"],
+                   "launch":{"model":["--model","{model}"],"effort":["--effort","{effort}"]}}""",
+            ),
+        )
+        val s = AgentAgyModels(agy, settings("""{"model":"Gemini 4 Neon","effort":"low"}"""))
+        assertEquals(listOf("Gemini 4 Neon", "Gemini 4 Carbon", "Orchestrator (Neon/Carbon/Argon)", "claude-opus-5-5"), s.catalog.models.map { it.title })
+        assertEquals(listOf("gemini-4-neon-low", "gemini-4-carbon-high", "orchestrator", "claude-opus-5-5-low"), s.catalog.models.map { it.id })
+        assertEquals("gemini-4-neon-low", s.checkedModel)
+        assertEquals("Gemini 4 Neon", s.modelLabel)
+        assertEquals(listOf("low", "high", "xhigh"), s.efforts)
+        assertEquals("low", s.checkedEffort)
+        val byID = AgentAgyModels(agy, settings("""{"model":"gemini-4-carbon","effort":"medium"}"""))
+        assertEquals("gemini-4-carbon-medium", byID.checkedModel)
+        assertEquals(listOf("medium", "high"), byID.efforts)
+        val none = AgentAgyModels(agy, settings("""{"model":"Orchestrator (Neon/Carbon/Argon)"}"""))
+        assertEquals("orchestrator", none.checkedModel)
+        assertEquals(emptyList<String>(), none.efforts)
+        val other = AgentAgyModels(agy, settings("""{"model":"Gemini 9","effort":"high"}"""))
+        assertEquals("Gemini 9", other.checkedModel)
+        assertEquals("Gemini 9", other.modelLabel)
+        assertEquals(AgentAgyModels.LEVELS, other.efforts)
+        assertEquals("gemini-4-neon", AgentAgyModels.base("gemini-4-neon-xhigh"))
+        assertEquals("orchestrator", AgentAgyModels.base("orchestrator"))
+    }
 }

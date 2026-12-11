@@ -3079,12 +3079,13 @@ private fun AgentComposer(
         }
     }
 
-    // A running Claude chat's model and level: the new chat's brain menu,
+    // A running Claude or agy chat's model and level: the new chat's brain menu,
     // where a pick sends `/model` or `/effort` (AgentSessionPick).
     val latestPick = rememberUpdatedState<(String) -> Unit> { pick(it) }
-    val sessionPick = chat?.takeIf { pane.agent == "claude" }?.let { c ->
-        remember(pane.id, c) {
-            AgentSessionPick({ agents.launchCatalog(AgentKind.Claude, pane.cwd) }, c) { latestPick.value(it) }
+    val sessionPick = chat?.takeIf { pane.agent == "claude" || pane.agent == "agy" }?.let { c ->
+        val agy = pane.agent == "agy"
+        remember(pane.id, c, agy) {
+            AgentSessionPick({ agents.launchCatalog(if (agy) AgentKind.Agy else AgentKind.Claude, pane.cwd) }, c, agy) { latestPick.value(it) }
                 .also { it.devOpen = me.yetone.alma.support.DevFlags.env("ALMA_DEV_HERDR_PICK") }
         }
     }

@@ -123,6 +123,13 @@ func TestHdcModelPickersNames(t *testing.T) {
 	if tt, _ := render("claude", &herdr.AgentSettings{Model: "claude-sonnet-5-5", Effort: "high"}, opts, nil); !tt.HasText("Sonnet 5.5") || !tt.HasText("High") {
 		t.Errorf("working: %s", texts(tt))
 	}
+	// agy: each model once, its level on the effort chip (X: @liukaybee).
+	agy := herdr.AgentLaunch{Efforts: herdr.AgyEfforts, Models: []herdr.AgentModelOption{
+		{ID: "gemini-4-neon-high", Label: "Gemini 4 Neon (High)"}, {ID: "gemini-4-neon-low", Label: "Gemini 4 Neon (Low)"},
+	}}
+	if tt, drew := render("agy", &herdr.AgentSettings{Model: "Gemini 4 Neon", Effort: "high", PermissionMode: "auto"}, agy, onModel); !drew || !tt.HasText("Gemini 4 Neon") || !tt.HasText("High") || tt.HasText("Gemini 4 Neon (High)") {
+		t.Errorf("agy: %s", texts(tt))
+	}
 	// An agent that can't switch mid-chat keeps hdcComposerInfo.
 	if _, drew := render("pi", &herdr.AgentSettings{Model: "x"}, opts, onModel); drew {
 		t.Errorf("pi got the pickers")

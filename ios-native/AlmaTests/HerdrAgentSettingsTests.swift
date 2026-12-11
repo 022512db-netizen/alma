@@ -127,4 +127,35 @@ final class HerdrAgentSettingsTests: XCTestCase {
         XCTAssertNil(HerdrAgentSettings.customModel("   "))
         XCTAssertNil(HerdrAgentSettings.customModel("glm 4.6"))
     }
+
+    /// agy lists a model once per level; a running agy chat's menu lists
+    /// each once and its levels beside it (X: @liukaybee).
+    func testAgyListsEachModelOnceWithItsLevels() {
+        let agy = AgentLaunch(models: [AgentLaunchModel(id: "gemini-4-neon-xhigh", label: "Gemini 4 Neon (XHigh)"),
+                                       AgentLaunchModel(id: "gemini-4-neon-high", label: "Gemini 4 Neon (High)"),
+                                       AgentLaunchModel(id: "gemini-4-neon-low", label: "Gemini 4 Neon (Low)"),
+                                       AgentLaunchModel(id: "gemini-4-carbon-medium", label: "Gemini 4 Carbon (Medium)"),
+                                       AgentLaunchModel(id: "gemini-4-carbon-high", label: "Gemini 4 Carbon (High)"),
+                                       AgentLaunchModel(id: "orchestrator", label: "Orchestrator (Neon/Carbon/Argon)"),
+                                       AgentLaunchModel(id: "claude-opus-5-5-low")],
+                              efforts: AgentPickerState.agyEfforts, modelArgs: ["--model", "{model}"], effortArgs: ["--effort", "{effort}"])
+        let s = AgentPickerState.agyRunning(HerdrAgentSettings(["model": "Gemini 4 Neon", "effort": "low"]), launch: agy)
+        XCTAssertEqual(names(s), ["Gemini 4 Neon", "Gemini 4 Carbon", "Orchestrator (Neon/Carbon/Argon)", "claude-opus-5-5"])
+        XCTAssertEqual(s.launch.models.map(\.id), ["gemini-4-neon-low", "gemini-4-carbon-high", "orchestrator", "claude-opus-5-5-low"])
+        XCTAssertEqual(s.model, "gemini-4-neon-low")
+        XCTAssertEqual(s.modelName, "Gemini 4 Neon")
+        XCTAssertEqual(s.efforts, ["low", "high", "xhigh"])
+        XCTAssertEqual(s.effort, "low")
+        XCTAssertEqual(s.effortName, L("Low"))
+        let byID = AgentPickerState.agyRunning(HerdrAgentSettings(["model": "gemini-4-carbon", "effort": "medium"]), launch: agy)
+        XCTAssertEqual(byID.model, "gemini-4-carbon-medium", "the transcript's id, its level cut off")
+        XCTAssertEqual(byID.efforts, ["medium", "high"])
+        let none = AgentPickerState.agyRunning(HerdrAgentSettings(["model": "Orchestrator (Neon/Carbon/Argon)"]), launch: agy)
+        XCTAssertEqual(none.model, "orchestrator")
+        XCTAssertEqual(none.efforts, [], "a model listed without levels offers none")
+        let other = AgentPickerState.agyRunning(HerdrAgentSettings(["model": "Gemini 9", "effort": "high"]), launch: agy)
+        XCTAssertNil(other.model)
+        XCTAssertEqual(other.unlisted, "Gemini 9")
+        XCTAssertEqual(other.efforts, AgentPickerState.agyEfforts)
+    }
 }

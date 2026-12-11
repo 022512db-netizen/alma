@@ -427,6 +427,88 @@ struct AgentPickerState: Equatable {
             customNote: String(localized: "A model ID your provider takes, such as glm-4.6. Claude Code checks it before switching."))
     }
 
+    /// A running Antigravity (agy) chat: `agy models` lists a model once
+    /// per level ("Gemini 4 Neon (High)", gemini-4-neon-high); here each
+    /// model is listed once, its id the one at the level in use where it
+    /// takes it (so a switch keeps the level), and its levels on the level
+    /// rows. agy takes `/model <id>` and `/effort <level>` mid-chat
+    /// (X: @liukaybee; desktop: herdr.AgyRunningModels).
+    static func agyRunning(_ s: HerdrAgentSettings, launch: AgentLaunch?) -> AgentPickerState {
+        let inUse = s.current ?? launch?.current?.model
+        let levelInUse = s.currentEffort ?? launch?.current?.effort
+        let (l, checked) = agyModels(launch ?? AgentLaunch(), model: inUse, effort: levelInUse)
+        let efforts = checked.flatMap { l.model($0)?.efforts } ?? (levelInUse == nil ? [] : agyEfforts)
+        return AgentPickerState(
+            launch: l,
+            model: checked,
+            unlisted: checked == nil ? inUse : nil,
+            effort: levelInUse.flatMap { efforts.contains($0) ? $0 : nil },
+            efforts: efforts,
+            modelName: checked.map(l.name(of:)) ?? inUse ?? String(localized: "Default"),
+            effortName: levelInUse.map(AgentLaunch.effortName) ?? String(localized: "Default"),
+            modelSet: s.model != nil,
+            effortSet: s.effort != nil,
+            defaultModel: nil,
+            defaultEffort: nil,
+            offersDefault: false,
+            stale: !s.known,
+            customNote: nil)
+    }
+
+    /// The levels agy's `/effort` takes, lowest first.
+    static let agyEfforts = ["low", "medium", "high", "xhigh", "max"]
+
+    /// agy's list with each model once, and the entry `model` (a name,
+    /// "Gemini 4 Neon", or an id, "gemini-4-neon") is.
+    static func agyModels(_ l: AgentLaunch, model: String?, effort: String?) -> (AgentLaunch, String?) {
+        struct Group { var name: String; var base: String; var first: String; var ids: [String: String] = [:] }
+        var groups: [Group] = []
+        for m in l.models {
+            let (name, level) = agyNameLevel(m)
+            var i = groups.firstIndex(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame })
+            if i == nil {
+                groups.append(Group(name: name, base: agyBase(m.id), first: m.id))
+                i = groups.count - 1
+            }
+            if let i, let level, groups[i].ids[level] == nil { groups[i].ids[level] = m.id }
+        }
+        var out = l
+        var checked: String?
+        out.models = groups.map { g in
+            let id = effort.flatMap { g.ids[$0] } ?? g.ids["high"] ?? g.first
+            let entry = AgentLaunchModel(id: id, label: g.name, efforts: agyEfforts.filter { g.ids[$0] != nil })
+            let same = { (a: String, b: String) in a.caseInsensitiveCompare(b) == .orderedSame }
+            if checked == nil, let model, same(model, g.name) || same(model, g.base) || same(model, g.first) || same(agyBase(model), g.base) {
+                checked = id
+            }
+            return entry
+        }
+        return (out, checked)
+    }
+
+    /// A listed agy model's name and level: the label's "(High)", else the
+    /// id's "-high"; no level for a model listed without one.
+    static func agyNameLevel(_ m: AgentLaunchModel) -> (String, String?) {
+        var name = m.label
+        var level: String?
+        if let label = m.label, let open = label.lastIndex(of: "("), label.hasSuffix(")") {
+            let lv = label[label.index(after: open)..<label.index(before: label.endIndex)].lowercased()
+            let head = label[..<open].trimmingCharacters(in: .whitespaces)
+            if agyEfforts.contains(lv), !head.isEmpty { name = head; level = lv }
+        }
+        if let dash = m.id.lastIndex(of: "-"), agyEfforts.contains(String(m.id[m.id.index(after: dash)...])) {
+            if name == nil { name = String(m.id[..<dash]) }
+            if level == nil { level = String(m.id[m.id.index(after: dash)...]) }
+        }
+        return (name ?? m.id, level)
+    }
+
+    /// An agy id without its level.
+    static func agyBase(_ id: String) -> String {
+        guard let dash = id.lastIndex(of: "-"), dash > id.startIndex, agyEfforts.contains(String(id[id.index(after: dash)...])) else { return id }
+        return String(id[..<dash])
+    }
+
     /// The listed model `model` is: itself, the alias pointed at it, or
     /// the alias of its family ("claude-opus-5-5", "Opus 5.5") where that
     /// alias still runs Claude's own.

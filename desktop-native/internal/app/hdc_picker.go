@@ -15,7 +15,7 @@ import (
 // A running chat's model and thinking pickers: the new chat's
 // (hds_picker.go), the same chips and the same lists, for an agent that
 // switches model mid-chat. A pick is sent as the agent's own command:
-// Claude Code's /model <id> and /effort <level>, Codex's
+// Claude Code's and agy's /model <id> and /effort <level>, Codex's
 // "/model <slug> --reasoning=<level>". A bare /model opened the agent's
 // own picker on the terminal, which the chat doesn't show, so the chip
 // seemed to do nothing (Discord: edc, Miracle-).
@@ -116,13 +116,13 @@ func hdcCheckedModel(l herdr.AgentLaunch, st *herdr.AgentSettings, cur string, c
 }
 
 // hdcModelPickers draws the running chat's pickers for an agent that can
-// switch model mid-chat (Claude Code, Codex); false for any other, whose
+// switch model mid-chat (Claude Code, Codex, agy); false for any other, whose
 // chip stays hdcComposerInfo's. While the agent works (onModel nil) the
 // chips still name its model, and take no click.
 func (a *App) hdcModelPickers(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, d *hdcDraft, pane herdr.ChatPane, st *herdr.AgentSettings,
 	onModel, onCompact func(), onSent func(string), showScreen func()) bool {
 	agent := herdr.SlashAgent(pane.Agent, pane.SessionAgent)
-	if (agent != "claude" && agent != "codex") || ps.sel == nil || ps.sel.Backend == nil {
+	if (agent != "claude" && agent != "codex" && agent != "agy") || ps.sel == nil || ps.sel.Backend == nil {
 		return false
 	}
 	if st == nil {
@@ -152,16 +152,31 @@ func (a *App) hdcModelPickers(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, d 
 		agent: herdr.AgentKind(agent), model: cur, effort: effort, busy: onModel == nil,
 		modelTitle: title, fallback: i18n.T("herdr.info.modelSection", "Model"),
 	}
-	if agent == "claude" {
-		send := func(cmd string) {
-			a.hdcPrompt(ps, cmd, false, func(err error) {
-				if err != nil {
-					a.showError(err.Error())
-					return
-				}
-				onSent(cmd)
-			})
+	send := func(cmd string) {
+		a.hdcPrompt(ps, cmd, false, func(err error) {
+			if err != nil {
+				a.showError(err.Error())
+				return
+			}
+			onSent(cmd)
+		})
+	}
+	switch agent {
+	case "agy":
+		// agy lists a model once per level; the chip names it once, its
+		// level on the effort chip (X: @liukaybee).
+		v.opts, v.checked, v.levels = herdr.AgyRunningModels(opts, cur, effort)
+		if v.checked != "" {
+			v.model = v.checked
+		} else if effort != "" {
+			v.levels = herdr.AgyEfforts // a model agy doesn't list (yet)
 		}
+		v.setModel = func(id string) {
+			hdsRememberRecent(v.agent, id)
+			send("/model " + id)
+		}
+		v.setEffort = func(lv string) { send("/effort " + lv) }
+	case "claude":
 		v.opts = hdcClaudeModels(opts, st)
 		v.checked = hdcCheckedModel(v.opts, st, cur, true)
 		v.levels = herdr.ClaudeEfforts // what /effort takes
@@ -170,7 +185,7 @@ func (a *App) hdcModelPickers(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, d 
 			send("/model " + id)
 		}
 		v.setEffort = func(lv string) { send("/effort " + lv) }
-	} else {
+	default:
 		v.opts = opts
 		v.checked = hdcCheckedModel(opts, st, cur, false)
 		if cur != "" {

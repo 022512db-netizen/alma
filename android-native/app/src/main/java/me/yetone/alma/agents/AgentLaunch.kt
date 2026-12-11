@@ -364,10 +364,21 @@ class AgentLaunchChoice(
  *  list: what the transcript says, else what the session was started on
  *  (`models.start` / `models.effort`), else what Claude's config starts on
  *  (`current`). An older computer that lists nothing gets Claude's aliases. */
-class AgentSessionModels(server: AgentLaunchCatalog?, val settings: HerdrAgentSettings) {
+/** A running chat's list and what it is on, as its picker shows them. */
+interface AgentRunningModels {
+    val catalog: AgentLaunchCatalog
+    val checkedModel: String?
+    val efforts: List<String>
+    val checkedEffort: String?
+    val modelLabel: String?
+    val effortLevel: String?
+    val defaultEffort: String?
+}
+
+class AgentSessionModels(server: AgentLaunchCatalog?, val settings: HerdrAgentSettings) : AgentRunningModels {
     /** The list: aliases the user pointed elsewhere named with what they
      *  run ("Sonnet → glm-4.6"), then the other models configured. */
-    val catalog: AgentLaunchCatalog = run {
+    override val catalog: AgentLaunchCatalog = run {
         val base = server?.takeIf { it.models.isNotEmpty() } ?: AgentLaunchCatalog.claudeFallback.copy(current = server?.current)
         val named = base.models.map { m ->
             settings.aliases[m.id]?.let { t -> m.copy(label = m.title + " → " + HerdrAgentSettings.displayName(t)) } ?: m
@@ -391,7 +402,7 @@ class AgentSessionModels(server: AgentLaunchCatalog?, val settings: HerdrAgentSe
 
     /** The row it is: the alias pointed at it, else the listed one (an
      *  alias pointed elsewhere never by its family's name), else itself. */
-    val checkedModel: String? = inUse?.let { m ->
+    override val checkedModel: String? = inUse?.let { m ->
         settings.aliases.entries.firstOrNull { it.value.equals(m, ignoreCase = true) && catalog.model(it.key) != null }?.key
             ?: catalog.listed(m)?.takeIf { it.id.equals(m, ignoreCase = true) || settings.aliases[it.id.removeSuffix("[1m]")] == null }?.id
             ?: m
@@ -405,12 +416,12 @@ class AgentSessionModels(server: AgentLaunchCatalog?, val settings: HerdrAgentSe
         if (e != null) e.trim().lowercase().takeUnless { it.isEmpty() || it == "auto" } else settings.startEffort
     }
 
-    val efforts: List<String> get() = catalog.efforts(listedID)
-    val modelLabel: String? get() = model?.let(catalog::name) ?: catalog.currentModelName
-    val defaultEffort: String? get() = catalog.currentEffort(listedID)
-    val effortLevel: String? get() = effort ?: defaultEffort
+    override val efforts: List<String> get() = catalog.efforts(listedID)
+    override val modelLabel: String? get() = model?.let(catalog::name) ?: catalog.currentModelName
+    override val defaultEffort: String? get() = catalog.currentEffort(listedID)
+    override val effortLevel: String? get() = effort ?: defaultEffort
     /** The level checked: in use, else the default one, where the model takes it. */
-    val checkedEffort: String? get() = effortLevel?.takeIf { it in efforts }
+    override val checkedEffort: String? get() = effortLevel?.takeIf { it in efforts }
 
     companion object {
         /** `/model`'s argument for a pick: the id (null: "default"), or a
@@ -425,18 +436,91 @@ class AgentSessionModels(server: AgentLaunchCatalog?, val settings: HerdrAgentSe
     }
 }
 
+/** A running Antigravity (agy) chat's list: `agy models` lists a model
+ *  once per level ("Gemini 4 Neon (High)", gemini-4-neon-high); here each
+ *  model is listed once, its id the one at the level in use where it
+ *  takes it (so a switch keeps the level), with its own levels. agy takes
+ *  `/model <id>` and `/effort <level>` mid-chat (X: @liukaybee; iOS:
+ *  AgentPickerState.agyRunning). */
+class AgentAgyModels(server: AgentLaunchCatalog?, settings: HerdrAgentSettings) : AgentRunningModels {
+    private val inUse: String? = settings.model?.trim()?.takeIf { it.isNotEmpty() } ?: settings.start ?: settings.defaultModel
+    private val level: String? = settings.effort?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: settings.startEffort
+
+    override val catalog: AgentLaunchCatalog
+    override val checkedModel: String?
+
+    init {
+        val l = server ?: AgentLaunchCatalog(emptyList(), LEVELS)
+        val groups = LinkedHashMap<String, Group>()
+        for (m in l.models) {
+            val (name, lv) = nameLevel(m)
+            val g = groups.getOrPut(name.lowercase()) { Group(name, base(m.id), m.id) }
+            if (lv != null) g.ids.putIfAbsent(lv, m.id)
+        }
+        var checked: String? = null
+        val models = groups.values.map { g ->
+            val id = level?.let { g.ids[it] } ?: g.ids["high"] ?: g.first
+            val m = inUse
+            if (checked == null && m != null && (listOf(g.name, g.base, g.first).any { it.equals(m, true) } || base(m).equals(g.base, true))) checked = id
+            AgentModelOption(id, g.name, efforts = LEVELS.filter { it in g.ids })
+        }
+        catalog = l.copy(models = models)
+        checkedModel = checked ?: inUse
+    }
+
+    private val listed: AgentModelOption? get() = catalog.model(checkedModel)
+    override val efforts: List<String> get() = listed?.efforts ?: if (level != null) LEVELS else emptyList()
+    override val modelLabel: String? get() = listed?.title ?: inUse
+    override val effortLevel: String? get() = level
+    override val defaultEffort: String? get() = null
+    override val checkedEffort: String? get() = level?.takeIf { it in efforts }
+
+    private class Group(val name: String, val base: String, val first: String) {
+        val ids = HashMap<String, String>()
+    }
+
+    companion object {
+        /** The levels agy's `/effort` takes, lowest first. */
+        val LEVELS = listOf("low", "medium", "high", "xhigh", "max")
+        private val LABEL_LEVEL = Regex("""^(.*\S)\s*\(([A-Za-z]+)\)$""")
+        private val ID_LEVEL = Regex("""^(.+)-([a-z]+)$""")
+
+        /** A listed model's name and level: the label's "(High)", else the
+         *  id's "-high"; no level for one listed without any. */
+        fun nameLevel(m: AgentModelOption): Pair<String, String?> {
+            var name = m.label?.trim()?.takeIf { it.isNotEmpty() }
+            var level: String? = null
+            LABEL_LEVEL.find(name ?: "")?.let { g ->
+                val lv = g.groupValues[2].lowercase()
+                if (lv in LEVELS) { name = g.groupValues[1]; level = lv }
+            }
+            ID_LEVEL.find(m.id)?.takeIf { it.groupValues[2] in LEVELS }?.let { g ->
+                if (name == null) name = g.groupValues[1]
+                if (level == null) level = g.groupValues[2]
+            }
+            return (name ?: m.id) to level
+        }
+
+        /** An agy id without its level. */
+        fun base(id: String): String = ID_LEVEL.find(id)?.takeIf { it.groupValues[2] in LEVELS }?.groupValues?.get(1) ?: id
+    }
+}
+
 /** A running Claude chat's picker: the same list and menu as a new chat,
  *  where a pick sends Claude Code's `/model` or `/effort` and the chat
  *  assumes it until the transcript says so itself. */
 class AgentSessionPick(
     private val fetch: suspend () -> AgentLaunchCatalog?,
     private val chat: AgentChatModel,
+    /** agy's list (AgentAgyModels), else Claude's. */
+    private val agy: Boolean = false,
     private val send: (String) -> Unit,
 ) : AgentModelPicking {
     private var server by mutableStateOf<AgentLaunchCatalog?>(null)
     private var loading = false
 
-    private val now: AgentSessionModels get() = AgentSessionModels(server, chat.settings)
+    private val now: AgentRunningModels
+        get() = if (agy) AgentAgyModels(server, chat.settings) else AgentSessionModels(server, chat.settings)
 
     override val catalog: AgentLaunchCatalog get() = now.catalog
     override val canPickModel: Boolean get() = true
@@ -449,7 +533,7 @@ class AgentSessionPick(
     override val defaultModelName: String? get() = now.catalog.currentModelName
     override val defaultEffort: String? get() = now.defaultEffort
     override val outdated: Boolean get() = !chat.settings.known
-    override val customNote: String get() = "A model ID your provider takes, such as glm-4.6. Claude Code checks it before switching."
+    override val customNote: String? get() = if (agy) null else "A model ID your provider takes, such as glm-4.6. Claude Code checks it before switching."
 
     /** Asks the computer once (again after a failure). */
     fun load(scope: CoroutineScope) {
@@ -472,7 +556,7 @@ class AgentSessionPick(
         send(command)
         // A typed id Claude Code checks with the provider before it
         // switches: nothing is assumed.
-        if (!custom) chat.assume(model = id?.let { chat.settings.aliases[it] ?: it } ?: "default")
+        if (!custom) chat.assume(model = id?.let { chat.settings.aliases[it] ?: if (agy) AgentAgyModels.base(it) else it } ?: "default")
     }
 
     override fun chooseEffort(level: String?) {

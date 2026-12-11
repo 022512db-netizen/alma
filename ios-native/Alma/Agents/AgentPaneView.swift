@@ -3754,8 +3754,9 @@ private struct AgentComposer: View {
     /// The mic is being held: letting go puts the words in the field.
     @State private var micHeld = false
     @State private var restored = false
-    /// Claude Code's models and levels as the computer lists them, for the
-    /// brain menu; nil until it answers, or on one too old to.
+    /// Claude Code's (or, in an agy chat, agy's) models and levels as the
+    /// computer lists them, for the brain menu; nil until it answers, or on
+    /// one too old to.
     @State private var claudeLaunch: AgentLaunch?
     /// The agent's slash commands, read once "/" is typed.
     @State private var commands: [AgentCommand]?
@@ -3827,11 +3828,16 @@ private struct AgentComposer: View {
         }
     }
 
-    /// Claude Code's model and level, in the brain menu a new chat has
-    /// (AgentPickerMenu); another agent keeps its own /model (quickMenu).
+    /// Claude Code's and agy's model and level, in the brain menu a new
+    /// chat has (AgentPickerMenu); another agent keeps its own /model
+    /// (quickMenu).
     private var modelPicker: AgentPickerState? {
-        guard pane.agent == "claude", let chat else { return nil }
-        return .running(chat.settings, launch: claudeLaunch)
+        guard let chat else { return nil }
+        switch pane.agent {
+        case "claude": return .running(chat.settings, launch: claudeLaunch)
+        case "agy": return .agyRunning(chat.settings, launch: claudeLaunch)
+        default: return nil
+        }
     }
 
     var body: some View {
@@ -3926,8 +3932,8 @@ private struct AgentComposer: View {
                             Button("Compact context", systemImage: "rectangle.compress.vertical") { pick("/compact") }
                         }
                     }
-                    .task(id: pane.cwd ?? "") {
-                        if let got = await agents.launchOptions(.claude, cwd: pane.cwd) { claudeLaunch = got }
+                    .task(id: (pane.agent ?? "") + "\u{0}" + (pane.cwd ?? "")) {
+                        if let got = await agents.launchOptions(pane.agent == "agy" ? .agy : .claude, cwd: pane.cwd) { claudeLaunch = got }
                     }
                 } else if !quickCommands.isEmpty {
                     quickMenu
