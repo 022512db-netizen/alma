@@ -115,6 +115,7 @@ func (s *Service) idleTurn(st *clientState, id string, msg []byte, cl claimRef) 
 			log.Printf("[genctl] send %s on thread %s: waited %v for a Go write", cl.ID, cl.ThreadID, waited.Round(time.Millisecond))
 		}
 	}
+	msg = s.withModel(msg) // G330
 	plugins := s.pluginGate(msg, cl)
 	row := s.entryClaimAs(msg, cl, plugins, true)
 	if s.OnEntry != nil {

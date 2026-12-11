@@ -96,8 +96,12 @@ type entryInputs struct {
 // (server/g50_loops.go); dispatch, routed, webhook and personal-followup
 // (G179) are the personal agent's (server/g179_personalstart.go);
 // lead-report (G180) is a lead's report turn (server/g159_leadgo.go).
+// system-commitment-followup (G330) is the Telegram bridge's nudge to do
+// what a reply promised (telegrambridge/reply.go): not a channel's source
+// (turn-channel.ts leaves it out), so its prepare is a plain one's.
 var idleSources = map[string]bool{"cron": true, "goal": true, "steering-followup": true, "thread-send": true, "background-resume": true, "heartbeat": true, "scheduled-send": true, "loop": true, "recovery": true,
-	"dispatch": true, "routed": true, "webhook": true, "personal-followup": true, "lead-report": true}
+	"dispatch": true, "routed": true, "webhook": true, "personal-followup": true, "lead-report": true,
+	"system-commitment-followup": true}
 
 // idleSource is the send's source when it is one of idleSources, else "".
 func idleSource(raw json.RawMessage) string {

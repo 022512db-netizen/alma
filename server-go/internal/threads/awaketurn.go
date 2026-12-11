@@ -133,6 +133,7 @@ func (s *Service) awakeTurn(st *clientState, id string, msg []byte, cl claimRef)
 			log.Printf("[genctl] send %s on thread %s: waited %v for a Go write", cl.ID, cl.ThreadID, waited.Round(time.Millisecond))
 		}
 	}
+	msg = s.withModel(msg) // G330
 	plugins := s.pluginGate(msg, cl)
 	var f clientFrame
 	// G329: a sourced plain send is entered as the idle driver enters it.

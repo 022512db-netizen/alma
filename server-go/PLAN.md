@@ -27198,3 +27198,49 @@ pluginsHost").
   is not shown again.
 - Kill switch `ALMA_NODE_PARK_PLUGIN_CHECKS=1`.
 - Tests: plugins/g328_check_test.go, server/g328_plugincheck_test.go.
+
+
+## G329: a channel bot's send runs in Go with Node up
+
+The Telegram, Discord, WeChat, Feishu/Lark and Raft bridges are Go's and
+send each message's turn over /ws/threads, a bridged client while Node is
+up. G327 took an automated source's send, but a channel's stayed Node's:
+once Node had woken for anything, every message a bot took ran its turn
+(and its Bash, tools and MCP cleanups) through Node's prepare.
+
+- threads/awaketurn.go `awakeSourced`: a channel's plain send
+  (channelIdleSources) is tried too, and a sourced plain send is entered
+  as the idle driver enters it (entryClaimAs with branches), so a
+  channel's string ephemeral context (and a thread send's note) is Go's.
+  The builder prepares it as with Node idle (G220/G224/G284: the
+  channel's effort). A channel's retry or regenerate stays Node's.
+- Kill switch `ALMA_NODE_AWAKE_CHANNEL=1`.
+- Tests: g329_awakechannel_test.go (Telegram, Discord and Raft sends built
+  and run Node-less; kill switch and a channel retry forwarded unbuilt; a
+  send the builder gives back reaches Node with Go's row; the rule table).
+
+
+## G330: a send with no model is given Node's model in Go
+
+The Telegram and Discord bridges' commitment follow-up (a reply that
+promised an action is nudged to do it) sends no model, as the Node bridges
+do; Node's /ws/threads handler resolves the frame's model, else the
+thread's, else chat.defaultModel, then an unprefixed one to the first
+provider that lists it. Go's entry took a send only with a provider:model,
+so each follow-up woke a parked Node, or ran through an awake one's
+prepare. Telegram's follow-up also has its own source,
+system-commitment-followup, which no list took.
+
+- threads/modelfill.go `withModel`: the idle and awake drivers give such a
+  frame the resolved model before the plugin gate and the entry
+  (Service.ModelFill, server/g330_modelfill.go `sendModelFill`). A failed
+  read or a value that is not a string leaves the frame to Node.
+- threads/entry.go: system-commitment-followup joins idleSources (not a
+  channel's: turn-channel.ts leaves it out, so its prepare is a plain
+  one's).
+- Kill switch `ALMA_NODE_MODEL_FILL=1`.
+- Tests: threads/g330_modelfill_test.go (Discord and Telegram follow-ups
+  filled and run Node-less with Node up; kill switch and a fill left to
+  Node forwarded as they came; a provider:model not looked up),
+  server/g330_modelfill_test.go (frame, thread, default, unprefixed,
+  unreadable settings).

@@ -2107,6 +2107,7 @@ func New(cfg Config) *Server {
 		s.Threads.OnEntry = s.entered.note // G7 part 6c(b)
 		if idleTurnEnabled() {
 			s.Threads.IdleBuild = s.idleBuild // G7 (d) step 7 (idledrive.go)
+			s.Threads.ModelFill = s.sendModelFill // G330 (g330_modelfill.go)
 		}
 	}
 	if s.Threads != nil && s.goTurns && threads.GoCallEnabled() { // request build R7b4

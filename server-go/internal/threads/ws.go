@@ -97,6 +97,11 @@ type Service struct {
 	// (G7 part 6c(b): the server keeps the send Go entered, whose
 	// turn_prompt bodies it builds); nil = nothing does.
 	OnEntry func(threadID string, frame []byte, entered bool)
+
+	// ModelFill (G330, modelfill.go) is the WS handler's model resolution
+	// for a send whose frame names no model or an unprefixed one; ok =
+	// false leaves the frame as it came (Node resolves it).
+	ModelFill func(ctx context.Context, threadID string, model any) (string, bool)
 	// ReadTimeClues reads the time clues of a user row UserSave saved (S4b,
 	// usersave.go); nil = Node does.
 	ReadTimeClues ReadTimeCluesFunc
