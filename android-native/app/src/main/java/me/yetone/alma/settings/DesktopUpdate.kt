@@ -243,7 +243,7 @@ fun DesktopUpdateNote(app: AppModel, enter: androidx.compose.animation.EnterTran
             Sym("arrow.down.circle", IosFont.subheadline, Theme.accent)
             Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 T("Alma $v is ready", IosFont.subheadline.semibold, Theme.Text.primary, maxLines = 1)
-                T("On your computer", IosFont.caption, Sys.secondaryLabel, maxLines = 1)
+                T(desktopUpdateWhere(pairing?.name), IosFont.caption, Sys.secondaryLabel, maxLines = 1)
             }
             Box(
                 Modifier
@@ -261,3 +261,15 @@ fun DesktopUpdateNote(app: AppModel, enter: androidx.compose.animation.EnterTran
 }
 
 private const val SEEN_KEY = "desktopUpdateNoteSeen"
+
+/**
+ * The note's second line: which computer, when the phone knows its name
+ * (several can be paired; a relay pairing's host is the relay's, so it never
+ * stands in). iOS's key is "On %@", too short for L10n's pattern table, so
+ * the Chinese is built here.
+ */
+internal fun desktopUpdateWhere(name: String?, zh: Boolean = me.yetone.alma.support.L10n.chinese): String = when {
+    name.isNullOrBlank() -> "On your computer"
+    zh -> "在 $name 上"
+    else -> "On $name"
+}

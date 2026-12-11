@@ -1319,6 +1319,7 @@
 "This version of Alma on the computer asks there before it restarts. Updates after this one can be finished from the phone." = "电脑上这个版本的 Alma 会先在电脑上询问再重启。之后的更新就可以直接在手机上完成了。";
 "Alma %@ is ready" = "Alma %@ 已就绪";
 "On your computer" = "在你的电脑上";
+"On %@" = "在 %@ 上";
 "Restart" = "重启";
 "Computer restarting to update" = "电脑正在重启以完成更新";
 

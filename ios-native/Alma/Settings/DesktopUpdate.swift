@@ -303,8 +303,14 @@ struct DesktopUpdateNote: View {
                     VStack(alignment: .leading, spacing: 1) {
                         Text("Alma \(v) is ready")
                             .font(.subheadline.weight(.semibold))
-                        Text("On your computer")
+                        Group {
+                            // Which computer, when the phone knows its name
+                            // (several can be paired; a relay pairing's
+                            // host is the relay's, so it never stands in).
+                            if let name = app.pairing?.name, !name.isEmpty { Text("On \(name)") } else { Text("On your computer") }
+                        }
                             .font(.caption)
+                            .lineLimit(1)
                             .foregroundStyle(.secondary)
                     }
                     Button("Restart") {
