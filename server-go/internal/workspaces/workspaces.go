@@ -76,6 +76,9 @@ type Service struct {
 	// BunPath is resolveBunPath() (G274: the server's, Go's own while Node
 	// is idle); nil asks Node's through the bridge.
 	BunPath func(ctx context.Context) (string, error)
+	// RemoteGit is buildRemoteGitArgs for a remote workspace's host
+	// (remotehosts.Daemons.GitSpawner, G378); nil leaves remote git to Node.
+	RemoteGit func(hostID, cwd string) (func(args []string) (file string, argv []string), error)
 }
 
 var errDefer = httpx.ErrDefer

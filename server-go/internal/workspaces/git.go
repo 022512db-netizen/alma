@@ -26,6 +26,9 @@ import (
 type git struct {
 	cwd  string
 	gone bool
+	// ssh is buildRemoteGitArgs for a remote workspace (G378): git runs on
+	// the host over ssh, with no local cwd.
+	ssh func(args []string) (file string, argv []string)
 }
 
 // spawnENOENT is the message of Node's spawn error event for a cwd that does
@@ -56,9 +59,16 @@ func (g *git) runAllowed(allowed []int, timeout time.Duration, args ...string) (
 	if g.gone {
 		return "", &gitError{spawnENOENT}
 	}
-	cmd := exec.Command("git", args...)
-	cmd.Dir = g.cwd
-	cmd.Env = wslGitEnv(g.cwd, append(os.Environ(), "GIT_TERMINAL_PROMPT=0"))
+	var cmd *exec.Cmd
+	if g.ssh != nil {
+		file, argv := g.ssh(args)
+		cmd = exec.Command(file, argv...)
+		cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	} else {
+		cmd = exec.Command("git", args...)
+		cmd.Dir = g.cwd
+		cmd.Env = wslGitEnv(g.cwd, append(os.Environ(), "GIT_TERMINAL_PROMPT=0"))
+	}
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Start(); err != nil {

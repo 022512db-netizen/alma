@@ -27931,3 +27931,20 @@ git: status and diff-stats answer the empty shapes, is-repo false, the others
 their "Failed to ...: spawn git ENOENT" 500s. A path that is a file (Node's
 synchronous ENOTDIR), a relative path, an empty path and remote workspaces
 still defer. Kill switch ALMA_NODE_GIT_GONE_DIR=1. Test TestG377GitGoneDir.
+
+## G378: git of a remote (ssh) workspace in Go
+
+Every git route deferred a remote workspace, so a remote project's open
+commit panel woke Node and kept it up with its status polls. Node runs that
+git as buildRemoteGitArgs(hostId, path, args): the local ssh with
+buildSshArgs, the target, and `sh -c` over "export GIT_TERMINAL_PROMPT=0;
+cd <path> || exit 96; exec git <args quoted>", no local cwd. remotehosts
+gains GitSpawner (that argv; shq and remoteCdExpr already mirrored), and the
+read-only git routes (status, is-repo, diff, diff-stats, log, commit detail,
+branches, remotes) take it through gitReadWorkspace; the error paths are
+the local runner's (stderr, then stdout, then the exit code). Routes that
+touch the workspace's files (init, resolve, rebase state, conflicts) still
+defer a remote workspace, as do an empty path and a host Go cannot load
+(why "remote workspace host"). Kill switch ALMA_NODE_REMOTE_GIT=1. Tests
+TestG378RemoteGitArgs (the script, byte for byte with Node's) and
+TestG378RemoteGit (the test binary stands in for ssh).
