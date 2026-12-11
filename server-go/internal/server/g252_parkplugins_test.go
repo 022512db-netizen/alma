@@ -77,6 +77,8 @@ func TestG252bStateFeeds(t *testing.T) {
 		{"bridge nodebridge.(*Client).MobileRelayRT <- server.(*Server).relayRT", true},
 		{"bridge nodebridge.(*Client).Personal <- personal.(*NodeHost).feed", false}, // G252e
 		{"bridge nodebridge.(*Client).TurnBashFeed <- turns.bashFeedCall", false}, // G252f
+		{"bridge nodebridge.(*Client).ActivityControl <- server.(*Server).nodeRelevant", false}, // G331
+		{"bridge nodebridge.(*Client).ActivityControl <- server.(*Server).activityControl", true},
 		{"bridge nodebridge.(*Client).TurnBash <- turns.bashNotify.func1", true},
 		{"bridge nodebridge.(*Client).Personal <- personal.(*NodeHost).op", true},
 		{"bridge nodebridge.(*Client).ChromeRelayMarkdown <- chromerelay.(*Hub).ReadContent", true},

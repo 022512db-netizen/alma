@@ -82,6 +82,12 @@ var parkStateFeedCalls = map[string]bool{
 	// park takes back (g328_plugincheck.go).
 	"nodebridge.(*Client).Plugins <- server.(*Server).pluginsCheckFeed": true,
 	"nodebridge.(*Client).Plugins <- server.(*Server).parkPluginKnown":  true,
+	// G331: a turn's activity relevance (g212_turnactivity.go). Go's own
+	// answer handed to Node's prepare, or Node's search while Go's model is
+	// not loaded: each turn's call kept a Node nothing else used up for
+	// another window. A parked Node's answer is none (nodeRelevant), and a
+	// turn Node prepares holds Node anyway (genreg).
+	"nodebridge.(*Client).ActivityControl <- server.(*Server).nodeRelevant": true,
 }
 
 // parkStateFeed: reason is one of parkStateFeeds.

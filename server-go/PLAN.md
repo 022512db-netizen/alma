@@ -27244,3 +27244,15 @@ system-commitment-followup, which no list took.
   Node forwarded as they came; a provider:model not looked up),
   server/g330_modelfill_test.go (frame, thread, default, unprefixed,
   unreadable settings).
+
+## G331: a turn's activity relevance call is not park use
+
+With the activity recorder on, every turn's dynamic context asks Node for
+the relevance search (`nodeRelevant`): Go's own answer handed to Node's
+prepare, or Node's search while Go's model is not loaded. The parker counted
+each call as use, so a user chatting kept a Node nothing else needed up for
+another 10–80 minute window after every message. A parked Node's answer is
+none (nodeRelevant answers nothing when Node is not up) and a turn Node
+prepares holds Node through genreg, so the call is a state feed now
+(`parkStateFeedCalls`). Kill switch ALMA_NODE_PARK_FEEDS=1 (with the other
+feeds).
