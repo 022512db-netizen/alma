@@ -72,3 +72,24 @@ func TestRealPipes(t *testing.T) {
 		t.Fatal("a missing pipe answered")
 	}
 }
+
+// TestRealCore probes a real Herdr Core server the caller started under
+// its own session (ALMA_HERDR_REAL_CORE_SESSION, e.g. `$env:HC_SESSION=x;
+// hc server start`), as Node's hub would. Skipped without one.
+func TestRealCore(t *testing.T) {
+	session := os.Getenv("ALMA_HERDR_REAL_CORE_SESSION")
+	if session == "" {
+		t.Skip("no ALMA_HERDR_REAL_CORE_SESSION")
+	}
+	p := &Probe{Env: func(k string) string {
+		if k == "HC_SESSION" {
+			return session
+		}
+		return os.Getenv(k)
+	}, Home: os.Getenv("USERPROFILE"), GOOS: "windows"}
+	r := p.Check()
+	t.Logf("probe: %+v; candidates %v; pipes %v", r, p.CoreSockets(), windowsPipes())
+	if !r.Online {
+		t.Fatal("a running core is offline to the probe")
+	}
+}

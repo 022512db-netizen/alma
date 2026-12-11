@@ -34,17 +34,11 @@ const herdrBootKill = "ALMA_NODE_GEN_LAZY_HERDRBOOT"
 // Node to start it (P1c off).
 const herdrCoreKill = "ALMA_NODE_GEN_LAZY_HERDRCORE"
 
-// herdrGOOS is runtime.GOOS for the Windows gate (tests swap it).
-var herdrGOOS = runtime.GOOS
-
 // herdrGoWatches: Go watches herdr and starts its core at a lazy boot
-// (P1b, P1c). Not on Windows yet: the pipe probe (ipc_windows.go) has only
-// run against fakes, and a probe that is wrong there would leave herdr
-// offline for good. Until ipc_windows_test.go's TestRealPipes has passed on
-// a real Windows machine, Windows keeps the boot wake it had before P1b,
-// as with herdrBootKill.
+// (P1b, P1c). Windows too: the pipe probe (ipc_windows.go) has found a
+// real Herdr Core 0.1.23 there (ipc_windows_test.go TestRealCore).
 func herdrGoWatches() bool {
-	return os.Getenv(herdrBootKill) != "1" && herdrGOOS != "windows"
+	return os.Getenv(herdrBootKill) != "1"
 }
 
 // herdrPoll and herdrIdlePoll are hub.ts POLL_MS and IDLE_POLL_MS.

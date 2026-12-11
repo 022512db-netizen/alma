@@ -85,14 +85,6 @@ func TestHerdrBootNeed(t *testing.T) {
 	delete(vars, "ALMA_HERDR_SESSION")
 	t.Setenv(herdrCoreKill, "")
 	os.Remove(bin)
-	// Windows, until its pipe probe has passed a real run: anything of
-	// herdr wakes Node, as before P1b.
-	herdrGOOS = "windows"
-	if got := need(); got != "herdr present" {
-		herdrGOOS = runtime.GOOS
-		t.Fatalf("Windows, herdr-core state: %q", got)
-	}
-	herdrGOOS = runtime.GOOS
 	// The kill switch: anything of herdr wakes Node, as before.
 	t.Setenv(herdrBootKill, "1")
 	if got := need(); got != "herdr present" {

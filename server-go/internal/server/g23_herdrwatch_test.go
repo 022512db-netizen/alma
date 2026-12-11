@@ -109,23 +109,6 @@ func TestWatchHerdr(t *testing.T) {
 		t.Fatalf("wakes %v", w)
 	}
 
-	// Windows, until its pipe probe has passed a real run: no watching
-	// (the boot wakes Node instead, as before P1b).
-	herdrGOOS = "windows"
-	t.Cleanup(func() { herdrGOOS = runtime.GOOS })
-	s, wakes = watchServer(t, home)
-	done = make(chan struct{})
-	go func() { s.watchHerdr(ctx); close(done) }()
-	select {
-	case <-done:
-	case <-time.After(time.Second):
-		t.Fatal("Windows: the watcher ran")
-	}
-	if w := wakes(); len(w) != 0 {
-		t.Fatalf("Windows woke %v", w)
-	}
-	herdrGOOS = runtime.GOOS
-
 	// The kill switch: no watching.
 	t.Setenv(herdrBootKill, "1")
 	s, wakes = watchServer(t, home)

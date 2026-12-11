@@ -115,25 +115,4 @@ func TestWatchHerdrCoreStart(t *testing.T) {
 		}
 	}
 	t.Setenv(herdrCoreKill, "")
-
-	// Windows, until its pipe probe has passed a real run: Go neither
-	// starts the core nor watches herdr (the boot wakes Node, as before
-	// P1b), even with herdr answering.
-	herdrGOOS = "windows"
-	t.Cleanup(func() { herdrGOOS = runtime.GOOS })
-	listenHerdr(t, filepath.Join(home, ".config", "herdr", "herdr.sock"))
-	mu.Lock()
-	started, fail = nil, nil
-	mu.Unlock()
-	s, wakes = watchServer(t, home)
-	done = make(chan struct{})
-	go func() { s.watchHerdr(ctx); close(done) }()
-	select {
-	case <-done:
-	case <-time.After(time.Second):
-		t.Fatal("Windows: the watcher ran")
-	}
-	if w := wakes(); count() != 0 || len(w) != 0 || s.herdrNodeEnv() != nil {
-		t.Fatalf("Windows: starts %d, wakes %v, env %v", count(), w, s.herdrNodeEnv())
-	}
 }

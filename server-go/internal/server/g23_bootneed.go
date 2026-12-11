@@ -11,8 +11,6 @@ package server
 //     outside ALMA_HERDR_SESSION), Go does (watchHerdr), which also wakes
 //     Node when herdr answers. ALMA_NODE_GEN_LAZY_HERDRCORE=1 wakes Node for
 //     the autostart again, ALMA_NODE_GEN_LAZY_HERDRBOOT=1 for any herdr.
-//     Not on Windows yet: there any herdr still wakes Node at boot, until
-//     the pipe probe has passed a real Windows run (herdrGoWatches).
 //   - interrupted tool calls to resume (C2): resetStuckGenerations also
 //     resumes a thread that was not generating, written within 30 minutes,
 //     whose last message is an assistant's with an interrupted tool call
@@ -86,9 +84,9 @@ func (s *Server) bootNeedMore(ctx context.Context, db *sql.DB, now time.Time) st
 	return ""
 }
 
-// herdrBootNeed (C1): Herdr Core to start. With the kill switch, and on
-// Windows for now (herdrGoWatches), any herdr on this machine wakes Node,
-// as before herdr P1b.
+// herdrBootNeed (C1): Herdr Core to start. With the kill switch
+// (herdrGoWatches), any herdr on this machine wakes Node, as before herdr
+// P1b.
 func herdrBootNeed(env func(string) string, home string) string {
 	if home == "" {
 		return "herdr (no HOME)"
