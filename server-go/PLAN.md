@@ -26583,3 +26583,18 @@ team_channels_changed out to the connected members and sends the
 thread_updated a share or unshare makes to the organizer's windows (Go's
 hub while Node is idle). Anything else, or a row Go does not read as Node
 does, still goes to Node. Kill switch ALMA_NODE_TEAM_HOST_ORGWRITES=1.
+
+## G288 — the organizer's Team page socket stays in Go while Go hosts
+
+The desktop Team page opens /ws/team; while Go hosted the team with Node
+idle (G283), that socket was still proxied to Node, so opening the page
+started Node. teamws now also takes it in that state (the gate is the
+status read Go answers, teamHostStatusIdle; never a phone's socket): the
+fresh TeamClient's status frame, as before, then Node's emitTeamLocal —
+every teamhost fanOut frame (Config.Local → Hub.Broadcast, members
+connected or not, so ChannelsChanged no longer needs a member) and
+broadcastTeamStatus after a tunnel status change (Config.StatusChanged:
+`{...hostStatus, relay}` as team_status on /ws/threads and the socket).
+A connect frame always precedes a Broadcast (joinMu). When Node wakes,
+the socket is handed over as in G23. ALMA_NODE_GEN_LAZY_TEAMHOSTWS=1
+leaves it to Node.

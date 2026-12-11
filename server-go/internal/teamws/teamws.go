@@ -15,9 +15,14 @@
 // request that reaches the just-woken Node first waits for that
 // (AwaitHandover), as for the other sockets Go took while Node was idle.
 //
-// Everything else (Node running, a membership or a hosted team, a phone's
-// socket, whose removal Node closes) goes to Node through the proxy, as
-// before. ALMA_NODE_GEN_LAZY_TEAMWS=1 does that always.
+// G288: a server hosting its team in Go while Node is idle, a member of
+// none, is taken the same way: the organizer's TeamClient is the fresh
+// one too, and Go's fanOut frames (Node's emitTeamLocal) reach the socket
+// through Broadcast until Node has it.
+//
+// Everything else (Node running, a membership, a phone's socket, whose
+// removal Node closes) goes to Node through the proxy, as before.
+// ALMA_NODE_GEN_LAZY_TEAMWS=1 does that always.
 package teamws
 
 import (
@@ -54,6 +59,8 @@ type Hub struct {
 	cfg     Config
 	mu      sync.Mutex
 	pending map[*websocket.Conn]chan struct{} // closed once attached or gone
+	// joinMu orders a socket's connect frame before any Broadcast to it.
+	joinMu sync.Mutex
 }
 
 // New returns a hub.
@@ -103,10 +110,23 @@ func (h *Hub) TryServe(w http.ResponseWriter, r *http.Request) bool {
 		return true
 	}
 	ctx, cancel := context.WithCancel(context.Background())
+	// The connect frame first: Broadcast reaches the socket only once it
+	// is pending, as Node sends nothing before it.
+	h.joinMu.Lock()
+	wctx, wcancel := context.WithTimeout(ctx, 10*time.Second)
+	err = conn.Write(wctx, websocket.MessageText, StatusFrame(IdleStatus(), time.Now()))
+	wcancel()
+	if err != nil {
+		h.joinMu.Unlock()
+		cancel()
+		conn.CloseNow()
+		return true
+	}
 	done := make(chan struct{})
 	h.mu.Lock()
 	h.pending[conn] = done
 	h.mu.Unlock()
+	h.joinMu.Unlock()
 	finish := func() {
 		h.mu.Lock()
 		if h.pending[conn] == done {
@@ -114,15 +134,6 @@ func (h *Hub) TryServe(w http.ResponseWriter, r *http.Request) bool {
 			close(done)
 		}
 		h.mu.Unlock()
-	}
-	wctx, wcancel := context.WithTimeout(ctx, 10*time.Second)
-	err = conn.Write(wctx, websocket.MessageText, StatusFrame(IdleStatus(), time.Now()))
-	wcancel()
-	if err != nil {
-		finish()
-		cancel()
-		conn.CloseNow()
-		return true
 	}
 	// Node reads nothing on this socket: the client's frames are dropped,
 	// and its close ends the wait for Node.
@@ -192,6 +203,31 @@ func (h *Hub) attachLater(ctx context.Context, cancel context.CancelFunc, conn *
 		}
 	}
 }
+
+// Broadcast is emitTeamLocal while Go hosts the team with Node idle
+// (G288): frame to every socket Go holds that Node does not have yet.
+// Once a socket is Node's, Node's own emitTeamLocal reaches it.
+func (h *Hub) Broadcast(frame []byte) {
+	if h == nil {
+		return
+	}
+	h.joinMu.Lock() // a connect frame being written goes first
+	h.mu.Lock()
+	conns := make([]*websocket.Conn, 0, len(h.pending))
+	for c := range h.pending {
+		conns = append(conns, c)
+	}
+	h.mu.Unlock()
+	h.joinMu.Unlock()
+	for _, c := range conns {
+		ctx, cancel := context.WithTimeout(context.Background(), broadcastWait)
+		_ = c.Write(ctx, websocket.MessageText, frame) // a closing socket is skipped, as ws.send's throw is
+		cancel()
+	}
+}
+
+// broadcastWait bounds one Broadcast write.
+const broadcastWait = 5 * time.Second
 
 func isStatus(v any) bool {
 	o, ok := jsonx.AsObject(v)

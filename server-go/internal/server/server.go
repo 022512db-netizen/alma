@@ -1298,6 +1298,9 @@ func New(cfg Config) *Server {
 			Busy:     s.Threads.Busy,
 			Added:    s.teamHostAdded,
 			Parked:   s.teamHostParked,
+			// G288: the organizer's /ws/team while Go hosts (g288_teamws.go).
+			Local:         func(frame []byte) { s.TeamWS.Broadcast(frame) },
+			StatusChanged: s.teamHostStatusChanged,
 		})
 	}
 	if r.Enabled(mobilerelay.Group) {
@@ -1881,13 +1884,7 @@ func New(cfg Config) *Server {
 	// G23: /ws/team's connect frame while Node is idle, for a server
 	// hosting no team and a member of none (ALMA_NODE_GEN_LAZY_TEAMWS=1).
 	s.TeamWS = teamws.New(teamws.Config{
-		Idle: func(r *http.Request) bool {
-			if !s.idleFor("TEAMWS") || isPhoneRequest(r.Header) {
-				return false
-			}
-			_, _, none := s.teamNone(r.Context())
-			return none
-		},
+		Idle:      s.teamWSIdle, // G288: also while Go hosts
 		NodeReady: s.waitReady,
 		Dial: func(ctx context.Context, h http.Header) (*websocket.Conn, error) {
 			hdr := http.Header{}

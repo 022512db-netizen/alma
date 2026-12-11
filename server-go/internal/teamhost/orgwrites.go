@@ -247,10 +247,11 @@ func CreateInvite(ctx context.Context, db *sql.DB, name any, now time.Time) (*js
 }
 
 // ChannelsChanged is TeamCore's fanOut('team_channels_changed', {channels})
-// to the members connected to the idle listener.
+// to the members connected to the idle listener and the organizer's own
+// /ws/team sockets (Local).
 func (rt *Runtime) ChannelsChanged(ctx context.Context) {
 	l := rt.listener()
-	if l == nil || len(l.memberIDs()) == 0 {
+	if l == nil || l.backendAddr() != "" || len(l.memberIDs()) == 0 && rt.cfg.Local == nil {
 		return
 	}
 	chans, err := rt.channelsView(ctx)

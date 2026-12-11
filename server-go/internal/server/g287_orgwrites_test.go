@@ -32,6 +32,12 @@ type g287Sync struct {
 // thread-sync broadcasts are recorded.
 func g287Host(t *testing.T) (*Server, *sql.DB, int, *[]g287Sync) {
 	t.Helper()
+	return g287HostWith(t, nil)
+}
+
+// g287HostWith is g287Host with the Runtime's config edited by edit.
+func g287HostWith(t *testing.T, edit func(s *Server, c *teamhost.Config)) (*Server, *sql.DB, int, *[]g287Sync) {
+	t.Helper()
 	t.Setenv("ALMA_USER_DATA_DIR", t.TempDir())
 	t.Setenv("ALMA_NODE_GEN_LAZY_TEAMHOST", "")
 	t.Setenv("ALMA_NODE_GEN_LAZY_TEAMHOSTPREP", "")
@@ -61,7 +67,11 @@ func g287Host(t *testing.T) (*Server, *sql.DB, int, *[]g287Sync) {
 		synced = append(synced, g287Sync{typ, data})
 	}}
 	s.Settings = &settings.Service{DB: func() *sql.DB { return db }}
-	s.TeamHost = teamhost.New(teamhost.Config{ListenHost: "127.0.0.1", DB: s.DB, DataDir: t.TempDir(), NodeIdle: s.nodeIdle})
+	cfg := teamhost.Config{ListenHost: "127.0.0.1", DB: s.DB, DataDir: t.TempDir(), NodeIdle: s.nodeIdle}
+	if edit != nil {
+		edit(s, &cfg)
+	}
+	s.TeamHost = teamhost.New(cfg)
 	t.Cleanup(s.TeamHost.Close)
 	s.teamHostIdle(ctx)
 	if !s.TeamHost.Idle() {

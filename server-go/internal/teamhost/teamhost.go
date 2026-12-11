@@ -96,6 +96,13 @@ type Config struct {
 	// Parked reports a stop from a child being parked: the listener and its
 	// member sockets stay, answered here until the next child adopts them.
 	Parked func() bool
+	// Local gets every frame fanOut sends to the members (G288): Node's
+	// emitLocal, for the organizer's own /ws/team sockets Go holds while
+	// Node is idle.
+	Local func(frame []byte)
+	// StatusChanged reports a tunnel status change while Node is idle
+	// (G288): what Node's relay-status op runs, broadcastTeamStatus.
+	StatusChanged func()
 }
 
 // Runtime is the listener (while hosting) and the relay client.
@@ -276,8 +283,16 @@ func (rt *Runtime) Close() {
 
 // notify tells Node the tunnel's status changed (coalesced).
 func (rt *Runtime) notify() {
-	if rt.cfg.RT == nil || rt.cfg.NodeIdle != nil && rt.cfg.NodeIdle() {
-		return // G283: the next Node's relay op reads the status
+	if rt.cfg.NodeIdle != nil && rt.cfg.NodeIdle() {
+		// G283: the next Node's relay op reads the status; G288: the
+		// organizer's windows hear of it now.
+		if rt.cfg.StatusChanged != nil {
+			go rt.cfg.StatusChanged()
+		}
+		return
+	}
+	if rt.cfg.RT == nil {
+		return
 	}
 	rt.notifyMu.Lock()
 	defer rt.notifyMu.Unlock()

@@ -190,14 +190,18 @@ func (rt *Runtime) callIdle(ctx context.Context, l *listener, body *jsonx.Object
 }
 
 // fanOut is TeamCore.fanOut: one frame to every member socket, a revoked
-// member's closed.
+// member's closed, and to the organizer's own sockets (Local).
 func (rt *Runtime) fanOut(ctx context.Context, l *listener, typ string, data any) {
 	raw := jsonx.NewObject()
 	raw.Set("type", typ)
 	raw.Set("data", data)
 	raw.Set("timestamp", nowISO())
 	raw.Set("team", true)
-	l.broadcast(jsonx.Marshal(raw), rt.revokeList(ctx, l))
+	frame := jsonx.Marshal(raw)
+	l.broadcast(frame, rt.revokeList(ctx, l))
+	if rt.cfg.Local != nil {
+		rt.cfg.Local(frame) // deps.emitLocal(raw)
+	}
 }
 
 // revokeList is GoTeamLink.broadcast's isRevoked over the connected ids:
