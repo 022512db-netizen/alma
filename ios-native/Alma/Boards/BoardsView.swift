@@ -36,7 +36,7 @@ struct BoardsView: View {
         Group {
             if wide {
                 VStack(spacing: 0) {
-                    if let e = board?.issuesError { BoardIssuesErrorLine(message: e).padding(.horizontal, Theme.Spacing.gutter) }
+                    ForEach(board?.syncErrors ?? [], id: \.self) { BoardIssuesErrorLine(message: $0).padding(.horizontal, Theme.Spacing.gutter) }
                     BoardColumnsView(store: store, open: open, menu: { cardMenu($0) }, add: { adding = true }, move: move)
                 }
             } else {
@@ -137,7 +137,7 @@ struct BoardsView: View {
                 VStack(spacing: 0) {
                     BoardColumnBar(store: store, selected: $column)
                         .padding(.vertical, 6)
-                    if let e = board.issuesError {
+                    ForEach(board.syncErrors, id: \.self) { e in
                         BoardIssuesErrorLine(message: e)
                             .padding(.horizontal, Theme.Spacing.gutter)
                             .padding(.bottom, 6)
@@ -182,6 +182,10 @@ struct BoardsView: View {
             Link(destination: url) { Label(String(localized: "Open Issue \(issue.tag)"), systemImage: "arrow.up.right.square") }
         } else if card.issue == nil, store.board?.issueRemote != nil {
             Button("Create Issue", systemImage: "plus.circle") { createIssue(card) }
+        }
+        // Board project sync (X: @JonahFu)
+        if store.board?.canAddToProject(card) == true {
+            Button("Add to Project", systemImage: "rectangle.stack.badge.plus") { addToProject(card) }
         }
         Divider()
         Button("Delete", systemImage: "trash", role: .destructive) { deleting = card }
@@ -234,6 +238,8 @@ struct BoardsView: View {
         await store.refreshList(api: app.api)
         // Board issue sync (X: @JonahFu): new issues come in on a pull.
         await store.syncIssues(shownID, api: app.api)
+        // Board project sync (X: @JonahFu): and the project's moves.
+        await store.syncProject(shownID, api: app.api)
         await store.open(shownID, api: app.api)
     }
 
@@ -246,6 +252,19 @@ struct BoardsView: View {
             } catch {
                 Haptics.notify(.error)
                 problem = Problem(title: String(localized: "Couldn't create the issue"), message: error.localizedDescription)
+            }
+        }
+    }
+
+    private func addToProject(_ card: BoardCard) {
+        Haptics.impact(.light)
+        Task {
+            do {
+                try await store.addToProject(card.id, api: app.api)
+                Haptics.notify(.success)
+            } catch {
+                Haptics.notify(.error)
+                problem = Problem(title: String(localized: "Couldn't add to the project"), message: error.localizedDescription)
             }
         }
     }

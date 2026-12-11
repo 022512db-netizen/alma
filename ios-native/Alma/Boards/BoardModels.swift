@@ -75,6 +75,11 @@ struct Board: Identifiable, Hashable, Sendable {
     var issueRemote: IssueRemote?
     /// Why the last sync failed (the CLI missing or logged out), while it does.
     var issuesError: String?
+    // Board project sync (X: @JonahFu)
+    /// The GitHub Project or Gitea project board it syncs with; nil = none.
+    var projectSync: BoardProjectSync?
+    /// Why the last project sync failed, with the command that fixes it.
+    var projectSyncError: String?
 
     init?(_ j: JSONValue) {
         guard let id = j["id"]?.string else { return nil }
@@ -90,6 +95,20 @@ struct Board: Identifiable, Hashable, Sendable {
         issues = BoardIssueSync(j["issues"])
         issueRemote = IssueRemote(j["issueRemote"])
         issuesError = j["issuesError"]?.string.trimmedNonEmpty
+        projectSync = BoardProjectSync(j["projectSync"])
+        projectSyncError = j["projectSyncError"]?.string.trimmedNonEmpty
+    }
+
+    /// A project is reached through the folder's remote, so the control
+    /// shows only with one (or while a link made elsewhere is on).
+    var canSyncProject: Bool { issueRemote != nil || projectSync != nil }
+
+    /// "Add to Project": a linked board's card that isn't in it yet.
+    func canAddToProject(_ card: BoardCard) -> Bool { projectSync != nil && card.item == nil }
+
+    /// Why its syncs failed, issues first: one quiet line each.
+    var syncErrors: [String] {
+        [issuesError, projectSyncError].compactMap { $0 }.reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
     }
 }
 
@@ -165,6 +184,107 @@ struct CardIssue: Hashable, Sendable {
     var tag: String { "#\(number)" }
 }
 
+// Board project sync (X: @JonahFu)
+/// The project a board syncs with: a GitHub Project (v2) of `owner`, or a
+/// Gitea project board of `owner` or of `repo`.
+struct BoardProjectSync: Hashable, Sendable {
+    /// github or gitea.
+    var provider: String
+    var host: String
+    var owner: String
+    var number: Int
+    /// owner/name, for a Gitea repo's project.
+    var repo: String?
+    var title: String?
+
+    init?(_ j: JSONValue?) {
+        guard let j, let owner = j["owner"]?.string.trimmedNonEmpty, let number = j["number"]?.int else { return nil }
+        self.owner = owner
+        self.number = number
+        provider = j["provider"]?.string ?? "github"
+        host = j["host"]?.string ?? ""
+        repo = j["repo"]?.string.trimmedNonEmpty
+        title = j["title"]?.string.trimmedNonEmpty
+    }
+
+    /// What a board's settings send as `projectSync` when saved (nil:
+    /// nothing changed): false unlinks, the picked project links it.
+    static func patch(was: BoardProjectSync?, picked: BoardProject?) -> JSONValue? {
+        guard let picked else { return was == nil ? nil : .bool(false) }
+        if let was, picked.isLinked(was) { return nil }
+        return picked.link
+    }
+}
+
+/// A project the board's owner has, as the Mac lists it.
+struct BoardProject: Identifiable, Hashable, Sendable {
+    var owner: String
+    /// owner/name, for a Gitea repo's project.
+    var repo: String?
+    var number: Int
+    var title: String
+    var url: URL?
+    var closed: Bool
+
+    init?(_ j: JSONValue) {
+        guard let owner = j["owner"]?.string.trimmedNonEmpty, let number = j["number"]?.int else { return nil }
+        self.owner = owner
+        self.number = number
+        repo = j["repo"]?.string.trimmedNonEmpty
+        title = j["title"]?.string.trimmedNonEmpty ?? ""
+        url = j["url"]?.string.trimmedNonEmpty.flatMap(URL.init(string:))
+        closed = j["closed"]?.bool ?? false
+    }
+
+    /// The one a board is linked to, as its settings show it.
+    init(_ s: BoardProjectSync) {
+        owner = s.owner
+        repo = s.repo
+        number = s.number
+        title = s.title ?? ""
+        closed = false
+    }
+
+    var id: String { ref }
+
+    /// "owner/5", or "owner/repo/5" for a repo's.
+    var ref: String { "\(repo ?? owner)/\(number)" }
+
+    /// Its title, else its ref.
+    var name: String { title.isEmpty ? ref : title }
+
+    /// The `projectSync` that links a board to it.
+    var link: JSONValue {
+        var o: [String: JSONValue] = ["owner": .string(owner), "number": .number(Double(number))]
+        if let repo { o["repo"] = .string(repo) }
+        if !title.isEmpty { o["title"] = .string(title) }
+        return .object(o)
+    }
+
+    func isLinked(_ s: BoardProjectSync?) -> Bool {
+        guard let s else { return false }
+        return s.owner == owner && s.number == number && s.repo == repo
+    }
+}
+
+/// A card's item in its board's project.
+struct CardItem: Hashable, Sendable {
+    var id: String
+    /// The status both sides last agreed on.
+    var status: String?
+    /// When the card last moved here.
+    var movedAt: String?
+    var sig: String?
+
+    init?(_ j: JSONValue?) {
+        guard let j, let id = j["id"]?.string.trimmedNonEmpty else { return nil }
+        self.id = id
+        status = j["status"]?.string.trimmedNonEmpty
+        movedAt = j["movedAt"]?.string.trimmedNonEmpty
+        sig = j["sig"]?.string.trimmedNonEmpty
+    }
+}
+
 struct BoardChat: Hashable, Sendable {
     var paneId: String
     var workspace: String?
@@ -229,6 +349,8 @@ struct BoardCard: Identifiable, Hashable, Sendable {
     var attachments: [BoardAttachment]
     /// The GitHub or Gitea issue it came from or made (Board issue sync, X: @JonahFu).
     var issue: CardIssue?
+    /// Its item in the board's project (Board project sync, X: @JonahFu).
+    var item: CardItem?
 
     init?(_ j: JSONValue) {
         guard let id = j["id"]?.string else { return nil }
@@ -247,6 +369,7 @@ struct BoardCard: Identifiable, Hashable, Sendable {
         error = j["error"]?.string.trimmedNonEmpty
         attachments = (j["attachments"]?.array ?? []).compactMap(BoardAttachment.init)
         issue = CardIssue(j["issue"])
+        item = CardItem(j["item"])
     }
 
     /// What its chat is doing, as the card shows it.
@@ -404,6 +527,23 @@ struct BoardAPI: Sendable {
     /// Opens an issue for the card in its board's repo: the card, now with its `issue`.
     func createIssue(card: String) async throws -> BoardCard? {
         try await call("POST", "/api/boards/cards/\(Self.id(card))/issue", .object([:]))["card"].flatMap(BoardCard.init)
+    }
+
+    // Board project sync (X: @JonahFu)
+    /// The projects of the board's repo owner it can sync with.
+    func projects(board: String) async throws -> [BoardProject] {
+        try await call("GET", "/api/boards/\(Self.id(board))/projects")["projects"]?.array?.compactMap(BoardProject.init) ?? []
+    }
+
+    /// Syncs the board with its project now: the board as it is after,
+    /// with `projectSyncError` when that failed.
+    func syncProject(board: String) async throws -> Board? {
+        try await call("POST", "/api/boards/\(Self.id(board))/project/sync", .object([:]))["board"].flatMap(Board.init)
+    }
+
+    /// Puts the card in its board's project: the card, now with its `item`.
+    func addToProject(card: String) async throws -> BoardCard? {
+        try await call("POST", "/api/boards/cards/\(Self.id(card))/item", .object([:]))["card"].flatMap(BoardCard.init)
     }
 
     /// The card whose chat is this pane, and its board; nil when the pane

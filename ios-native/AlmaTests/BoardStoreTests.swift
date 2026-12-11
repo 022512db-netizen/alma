@@ -355,4 +355,222 @@ final class BoardStoreTests: XCTestCase {
         }
         XCTAssertNil(store.card("c2")?.issue)
     }
+
+    // MARK: Board project sync (X: @JonahFu)
+
+    /// A linked board has `projectSync` and, while a sync fails,
+    /// `projectSyncError`; a card in the project has its `item`. An older
+    /// Mac sends none of them.
+    func testProjectFieldsDecode() throws {
+        guard case .object(var b) = Self.board else { return XCTFail() }
+        let old = try XCTUnwrap(Board(.object(b)))
+        XCTAssertNil(old.projectSync)
+        XCTAssertNil(old.projectSyncError)
+        XCTAssertEqual(old.syncErrors, [])
+
+        b["projectSync"] = ["provider": "gitea", "host": "git.example.com", "owner": "me", "number": 3, "repo": "me/app", "title": "Roadmap",
+                            "field": "Stage", "map": ["doing": "Building"], "skip": ["PVTI_1"]]
+        b["projectSyncError"] = "`gh` may not use GitHub Projects yet: run `gh auth refresh -s project`"
+        b["issuesError"] = "`gh` is not logged in to github.com: run `gh auth login --hostname github.com`"
+        let board = try XCTUnwrap(Board(.object(b)))
+        let link = try XCTUnwrap(board.projectSync)
+        XCTAssertEqual(link.provider, "gitea")
+        XCTAssertEqual(link.host, "git.example.com")
+        XCTAssertEqual(link.owner, "me")
+        XCTAssertEqual(link.number, 3)
+        XCTAssertEqual(link.repo, "me/app")
+        XCTAssertEqual(link.title, "Roadmap")
+        XCTAssertEqual(board.projectSyncError, "`gh` may not use GitHub Projects yet: run `gh auth refresh -s project`")
+        // Both errors show, issues first.
+        XCTAssertEqual(board.syncErrors.count, 2)
+        XCTAssertTrue(board.syncErrors[1].contains("gh auth refresh -s project"))
+        // What the settings row shows: the title, else owner/number.
+        XCTAssertEqual(BoardProject(link).name, "Roadmap")
+        b["projectSync"] = ["provider": "github", "host": "github.com", "owner": "acme", "number": 5]
+        XCTAssertEqual(Board(.object(b))?.projectSync.map { BoardProject($0) }?.name, "acme/5")
+        // No owner or number: not a link.
+        b["projectSync"] = ["provider": "github", "owner": "acme"]
+        XCTAssertNil(Board(.object(b))?.projectSync)
+        b["projectSync"] = false
+        XCTAssertNil(Board(.object(b))?.projectSync)
+
+        guard case .object(var c) = Self.card("c", "todo") else { return XCTFail() }
+        XCTAssertNil(BoardCard(.object(c))?.item)
+        c["item"] = ["id": "PVTI_lADO", "status": "In Progress", "movedAt": "2026-12-11T05:00:00.000Z", "sig": "s1"]
+        let item = try XCTUnwrap(BoardCard(.object(c))?.item)
+        XCTAssertEqual(item.id, "PVTI_lADO")
+        XCTAssertEqual(item.status, "In Progress")
+        XCTAssertEqual(item.movedAt, "2026-12-11T05:00:00.000Z")
+        XCTAssertEqual(item.sig, "s1")
+        c["item"] = ["id": "7"]
+        XCTAssertNil(BoardCard(.object(c))?.item?.status)
+        c["item"] = ["status": "Done"]
+        XCTAssertNil(BoardCard(.object(c))?.item)
+    }
+
+    /// The list of projects decodes, an entry without a number is dropped,
+    /// and the Mac's message (the missing scope) is the error.
+    func testProjectsList() async throws {
+        let mac = Scripted()
+        mac.routes["GET /api/boards/b1/projects"] = (200, ["projects": [
+            ["owner": "acme", "number": 5, "title": "Roadmap", "url": "https://github.com/orgs/acme/projects/5"],
+            ["owner": "me", "repo": "me/app", "number": 2, "title": "", "closed": true],
+            ["owner": "acme", "title": "no number"],
+        ]])
+        let store = BoardStore()
+        let api = AlmaAPI(backend: mac)
+        let list = try await store.projects("b1", api: api)
+        XCTAssertEqual(list.map(\.ref), ["acme/5", "me/app/2"])
+        XCTAssertEqual(list[0].name, "Roadmap")
+        XCTAssertEqual(list[0].url?.absoluteString, "https://github.com/orgs/acme/projects/5")
+        XCTAssertEqual(list[1].name, "me/app/2")
+        XCTAssertTrue(list[1].closed)
+
+        mac.routes["GET /api/boards/b1/projects"] = (400, ["error": ["code": "project_failed", "message": "`gh` may not use GitHub Projects yet: run `gh auth refresh -s project`"]])
+        do {
+            _ = try await store.projects("b1", api: api)
+            XCTFail("no error")
+        } catch {
+            XCTAssertEqual(error.localizedDescription, "`gh` may not use GitHub Projects yet: run `gh auth refresh -s project`")
+        }
+    }
+
+    /// What the settings send as `projectSync`: the picked project's
+    /// `{owner, number, repo?, title}` to link, false to unlink, nothing
+    /// when the pick is the one linked.
+    func testProjectPatchBodies() throws {
+        typealias S = BoardProjectSync
+        let roadmap = try XCTUnwrap(BoardProject(["owner": "acme", "number": 5, "title": "Roadmap", "url": "https://github.com/orgs/acme/projects/5"]))
+        let gitea = try XCTUnwrap(BoardProject(["owner": "me", "repo": "me/app", "number": 2, "title": "Sprint"]))
+        XCTAssertNil(S.patch(was: nil, picked: nil))
+        XCTAssertEqual(S.patch(was: nil, picked: roadmap), ["owner": "acme", "number": 5, "title": "Roadmap"])
+        XCTAssertEqual(S.patch(was: nil, picked: gitea), ["owner": "me", "repo": "me/app", "number": 2, "title": "Sprint"])
+
+        let linked = try XCTUnwrap(S(["provider": "github", "host": "github.com", "owner": "acme", "number": 5, "title": "Roadmap", "map": ["done": "Shipped"]]))
+        XCTAssertNil(S.patch(was: linked, picked: roadmap))
+        // The settings start from the link itself: unchanged, nothing sent.
+        XCTAssertNil(S.patch(was: linked, picked: BoardProject(linked)))
+        XCTAssertEqual(S.patch(was: linked, picked: nil), .bool(false))
+        XCTAssertEqual(S.patch(was: linked, picked: gitea), gitea.link)
+        // A repo's project #5 is another project than the owner's #5.
+        let repo5 = try XCTUnwrap(BoardProject(["owner": "acme", "repo": "acme/app", "number": 5, "title": "App"]))
+        XCTAssertNotNil(S.patch(was: linked, picked: repo5))
+    }
+
+    /// The PATCH that links and the one that unlinks reach the Mac as is,
+    /// and the board it answers is the one shown.
+    func testUpdateBoardSendsProjectSync() async throws {
+        let mac = Scripted()
+        guard case .object(var b) = Self.board else { return XCTFail() }
+        b["issueRemote"] = Self.remote
+        mac.routes["GET /api/boards"] = (200, ["boards": [.object(b)]])
+        mac.routes["GET /api/boards/b1"] = (200, ["board": .object(b), "cards": []])
+        var linked = b
+        linked["projectSync"] = ["provider": "github", "host": "github.com", "owner": "acme", "number": 5, "title": "Roadmap"]
+        mac.routes["PATCH /api/boards/b1"] = (200, ["board": .object(linked)])
+        let store = BoardStore()
+        let api = AlmaAPI(backend: mac)
+        await store.refreshList(api: api)
+        await store.open("b1", api: api)
+        let roadmap = try XCTUnwrap(BoardProject(["owner": "acme", "number": 5, "title": "Roadmap"]))
+        let link = try XCTUnwrap(BoardProjectSync.patch(was: store.board?.projectSync, picked: roadmap))
+        try await store.updateBoard("b1", ["projectSync": link], api: api)
+        XCTAssertEqual(mac.bodies["PATCH /api/boards/b1"], ["projectSync": ["owner": "acme", "number": 5, "title": "Roadmap"]])
+        XCTAssertEqual(store.board?.projectSync?.number, 5)
+        XCTAssertEqual(store.boards.first?.projectSync?.title, "Roadmap")
+
+        mac.routes["PATCH /api/boards/b1"] = (200, ["board": .object(b)])
+        let off = try XCTUnwrap(BoardProjectSync.patch(was: store.board?.projectSync, picked: nil))
+        try await store.updateBoard("b1", ["projectSync": off], api: api)
+        XCTAssertEqual(mac.bodies["PATCH /api/boards/b1"], ["projectSync": false])
+        XCTAssertNil(store.board?.projectSync)
+    }
+
+    /// The control shows only with a remote (or a link made elsewhere);
+    /// "Add to Project" only on a linked board, for a card not in it.
+    func testProjectGating() throws {
+        guard case .object(var b) = Self.board else { return XCTFail() }
+        let plain = try XCTUnwrap(Board(.object(b)))
+        XCTAssertFalse(plain.canSyncProject)
+        b["issueRemote"] = Self.remote
+        let remote = try XCTUnwrap(Board(.object(b)))
+        XCTAssertTrue(remote.canSyncProject)
+        b["issueRemote"] = nil
+        b["projectSync"] = ["provider": "github", "host": "github.com", "owner": "acme", "number": 5]
+        let linked = try XCTUnwrap(Board(.object(b)))
+        XCTAssertTrue(linked.canSyncProject)
+
+        guard case .object(var c) = Self.card("c", "todo") else { return XCTFail() }
+        let loose = try XCTUnwrap(BoardCard(.object(c)))
+        c["item"] = ["id": "PVTI_1", "status": "Todo"]
+        let inside = try XCTUnwrap(BoardCard(.object(c)))
+        XCTAssertTrue(linked.canAddToProject(loose))
+        XCTAssertFalse(linked.canAddToProject(inside))
+        XCTAssertFalse(remote.canAddToProject(loose))
+        XCTAssertFalse(plain.canAddToProject(loose))
+    }
+
+    /// A refresh syncs a linked board's project, and only a linked one; its
+    /// error comes back on the board.
+    func testRefreshSyncsProject() async throws {
+        let mac = Scripted()
+        guard case .object(var b) = Self.board else { return XCTFail() }
+        b["issueRemote"] = Self.remote
+        mac.routes["GET /api/boards"] = (200, ["boards": [.object(b)]])
+        mac.routes["GET /api/boards/b1"] = (200, ["board": .object(b), "cards": []])
+        let store = BoardStore()
+        let api = AlmaAPI(backend: mac)
+        await store.refreshList(api: api)
+        await store.open("b1", api: api)
+        await store.syncProject("b1", api: api)
+        XCTAssertFalse(mac.calls.contains("POST /api/boards/b1/project/sync"), "a board with no project isn't synced")
+
+        b["projectSync"] = ["provider": "github", "host": "github.com", "owner": "acme", "number": 5]
+        mac.routes["GET /api/boards"] = (200, ["boards": [.object(b)]])
+        var failed = b
+        failed["projectSyncError"] = "`gh` may not use GitHub Projects yet: run `gh auth refresh -s project`"
+        mac.routes["POST /api/boards/b1/project/sync"] = (200, ["board": .object(failed)])
+        await store.refreshList(api: api)
+        await store.syncProject("b1", api: api)
+        XCTAssertTrue(mac.calls.contains("POST /api/boards/b1/project/sync"))
+        XCTAssertEqual(store.board?.projectSyncError, failed["projectSyncError"]?.string)
+        XCTAssertEqual(store.boards.first?.syncErrors, [failed["projectSyncError"]?.string ?? ""])
+
+        // A Mac that refuses: nothing changes.
+        mac.routes["POST /api/boards/b1/project/sync"] = nil
+        await store.syncProject("b1", api: api)
+        XCTAssertNotNil(store.board?.projectSyncError)
+    }
+
+    /// Add to Project: the card comes back with its item; a 409 (already in
+    /// it, or being added) is no error; a 400 is the Mac's message.
+    func testAddToProject() async throws {
+        let mac = Scripted()
+        guard case .object(var b) = Self.board else { return XCTFail() }
+        b["issueRemote"] = Self.remote
+        b["projectSync"] = ["provider": "gitea", "host": "git.example.com", "owner": "me", "repo": "me/app", "number": 2]
+        mac.routes["GET /api/boards"] = (200, ["boards": [.object(b)]])
+        mac.routes["GET /api/boards/b1"] = (200, ["board": .object(b), "cards": [Self.card("c1", "todo"), Self.card("c2", "todo"), Self.card("c3", "todo")]])
+        guard case .object(var c) = Self.card("c1", "todo") else { return XCTFail() }
+        c["item"] = ["id": "PVTI_9", "status": "Todo"]
+        mac.routes["POST /api/boards/cards/c1/item"] = (200, ["card": .object(c)])
+        mac.routes["POST /api/boards/cards/c2/item"] = (409, ["error": ["code": "exists", "message": "c2 is already in the project"]])
+        let gitea = "a Gitea project takes issues only: open an issue for the card first"
+        mac.routes["POST /api/boards/cards/c3/item"] = (400, ["error": ["code": "bad_request", "message": .string(gitea)]])
+        let store = BoardStore()
+        let api = AlmaAPI(backend: mac)
+        await store.refreshList(api: api)
+        await store.open("b1", api: api)
+        try await store.addToProject("c1", api: api)
+        XCTAssertEqual(store.card("c1")?.item?.id, "PVTI_9")
+        XCTAssertEqual(store.cards(in: .todo).map(\.id), ["c1", "c2", "c3"])
+        try await store.addToProject("c2", api: api)
+        do {
+            try await store.addToProject("c3", api: api)
+            XCTFail("no error")
+        } catch {
+            XCTAssertEqual(error.localizedDescription, gitea)
+        }
+        XCTAssertNil(store.card("c3")?.item)
+    }
 }

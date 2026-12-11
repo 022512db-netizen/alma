@@ -107,6 +107,25 @@ final class BoardStore {
         if openID == id { board = b }
     }
 
+    // Board project sync (X: @JonahFu)
+    /// The same for a board linked to a project: the Mac syncs it now, and
+    /// the board comes back with `projectSyncError` when that failed.
+    func syncProject(_ id: String?, api: AlmaAPI?) async {
+        guard let id, let api else { return }
+        let known = boards.first { $0.id == id } ?? (board?.id == id ? board : nil)
+        guard known?.projectSync != nil else { return }
+        guard let b = try? await BoardAPI(backend: api.backend).syncProject(board: id) else { return }
+        if let i = boards.firstIndex(where: { $0.id == id }) { boards[i] = b }
+        if openID == id { board = b }
+    }
+
+    /// The projects a board can sync with; the Mac's message when it can't
+    /// list them (the `project` scope missing, say).
+    func projects(_ id: String, api: AlmaAPI?) async throws -> [BoardProject] {
+        guard let api else { throw BoardError(status: 0, code: nil, message: String(localized: "Not connected")) }
+        return try await BoardAPI(backend: api.backend).projects(board: id)
+    }
+
     /// Which card's chat the pane is, if any. A failed lookup keeps what was known.
     func lookUp(pane: String, api: AlmaAPI?) async {
         guard let api else { return }
@@ -246,6 +265,15 @@ final class BoardStore {
     func createIssue(_ id: String, api: AlmaAPI?) async throws {
         let card = try await editing(api) { try await $0.createIssue(card: id) }
         put(card)
+    }
+
+    /// Puts the card in its board's project (Board project sync, X: @JonahFu).
+    /// A 409 (already in it, or being added) only refetches the board.
+    func addToProject(_ id: String, api: AlmaAPI?) async throws {
+        do {
+            let card = try await editing(api) { try await $0.addToProject(card: id) }
+            put(card)
+        } catch let e as BoardError where e.status == 409 {}
     }
 
     func deleteCard(_ id: String, api: AlmaAPI?) async throws {

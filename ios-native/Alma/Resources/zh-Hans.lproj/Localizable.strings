@@ -1279,6 +1279,12 @@
 "Create Issue" = "创建 Issue";
 "Open Issue %@" = "打开 Issue %@";
 "Couldn't create the issue" = "无法创建 Issue";
+
+/* Board project sync (X: @JonahFu): a board linked to a GitHub Project or Gitea project board (BoardSheets.swift, BoardsView.swift). */
+"Sync with Project" = "与 Project 同步";
+"No projects" = "没有 Project";
+"Add to Project" = "加入 Project";
+"Couldn't add to the project" = "无法加入 Project";
 "Export log" = "导出日志";
 "Range" = "范围";
 "Last 10 Minutes" = "最近 10 分钟";

@@ -278,6 +278,9 @@ struct BoardCardDetail: View {
                 if card.issue == nil, app.boards.board?.issueRemote != nil {
                     Button("Create Issue", systemImage: "plus.circle") { createIssue(card) }
                 }
+                if app.boards.board?.canAddToProject(card) == true {
+                    Button("Add to Project", systemImage: "rectangle.stack.badge.plus") { addToProject(card) }
+                }
                 Button("Delete Card", systemImage: "trash", role: .destructive) { confirmingDelete = true }
                     .foregroundStyle(Theme.Text.destructive)
             }
@@ -389,6 +392,16 @@ struct BoardCardDetail: View {
         }, close: false)
     }
 
+    /// Stays open, as Create Issue does (Board project sync, X: @JonahFu).
+    private func addToProject(_ card: BoardCard) {
+        Haptics.impact(.light)
+        perform({
+            try await app.boards.addToProject(card.id, api: app.api)
+            Haptics.notify(.success)
+            return nil
+        }, close: false)
+    }
+
     private func delete() {
         busy = true
         Task {
@@ -439,6 +452,8 @@ struct BoardSettingsSheet: View {
     @State private var syncIssues = false
     @State private var issueLabel = ""
     @State private var closeIssues = true
+    // Board project sync (X: @JonahFu)
+    @State private var syncProject: BoardProject?
     @State private var advanced = false
     @State private var saving = false
     @State private var error: String?
@@ -487,6 +502,14 @@ struct BoardSettingsSheet: View {
                                     .toggleStyle(.almaSwitch)
                             }
                         }
+                        // Board project sync (X: @JonahFu): through the same remote.
+                        if let board, board.canSyncProject {
+                            NavigationLink {
+                                BoardProjectPicker(boardID: board.id, selection: $syncProject)
+                            } label: {
+                                LabeledContent("Sync with Project", value: syncProject?.name ?? String(localized: "Off"))
+                            }
+                        }
                     }
                 }
                 if let error {
@@ -533,6 +556,7 @@ struct BoardSettingsSheet: View {
                 syncIssues = board.issues != nil
                 issueLabel = board.issues?.label ?? ""
                 closeIssues = board.issues?.close ?? true
+                syncProject = board.projectSync.map { BoardProject($0) }
             }
         }
         .presentationDetents([.medium, .large])
@@ -571,6 +595,10 @@ struct BoardSettingsSheet: View {
                let issues = BoardIssueSync.patch(was: board.issues, on: syncIssues, label: issueLabel, close: closeIssues) {
                 f["issues"] = issues
             }
+            if let board, board.canSyncProject,
+               let link = BoardProjectSync.patch(was: board.projectSync, picked: syncProject) {
+                f["projectSync"] = link
+            }
         }
         saving = true
         error = nil
@@ -605,6 +633,89 @@ struct BoardSettingsSheet: View {
                 Haptics.notify(.error)
                 withAnimation(Motion.snappy) { self.error = error.localizedDescription }
             }
+        }
+    }
+}
+
+// MARK: - Project picker (Board project sync, X: @JonahFu)
+
+/// The projects of the board's repo owner, "Off" first; picking one goes
+/// back to the settings, which link it on Save.
+private struct BoardProjectPicker: View {
+    @AppEnvironment private var app
+    let boardID: String
+    @Binding var selection: BoardProject?
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var projects: [BoardProject]?
+    @State private var error: String?
+
+    /// The list, with the one linked first when the list lacks it.
+    private var shown: [BoardProject] {
+        let list = projects ?? []
+        guard let selection, !list.contains(where: { $0.id == selection.id }) else { return list }
+        return [selection] + list
+    }
+
+    var body: some View {
+        Form {
+            Section {
+                row(nil)
+                ForEach(shown) { row($0) }
+            }
+            if let error {
+                Section {
+                    Text(error)
+                        .foregroundStyle(Theme.Text.secondary)
+                        .textSelection(.enabled)
+                }
+            } else if projects == nil {
+                Section {
+                    ProgressView().frame(maxWidth: .infinity)
+                }
+            } else if projects?.isEmpty == true {
+                Section {
+                    Text("No projects").foregroundStyle(Theme.Text.secondary)
+                }
+            }
+        }
+        .navigationTitle("Sync with Project")
+        .navigationBarTitleDisplayMode(.inline)
+        .task { await load() }
+    }
+
+    private func row(_ p: BoardProject?) -> some View {
+        Button {
+            Haptics.selection()
+            selection = p
+            dismiss()
+        } label: {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(p?.name ?? String(localized: "Off"))
+                    if let p {
+                        Text(verbatim: p.ref)
+                            .font(.footnote)
+                            .foregroundStyle(Theme.Text.secondary)
+                    }
+                }
+                Spacer(minLength: 8)
+                if selection?.id == p?.id {
+                    Image(systemName: "checkmark").foregroundStyle(Theme.accent)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .foregroundStyle(Theme.Text.primary)
+    }
+
+    private func load() async {
+        do {
+            projects = try await app.boards.projects(boardID, api: app.api)
+            error = nil
+        } catch {
+            guard !error.isCancellation else { return }
+            self.error = error.localizedDescription
         }
     }
 }
