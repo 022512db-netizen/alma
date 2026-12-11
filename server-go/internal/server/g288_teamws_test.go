@@ -25,6 +25,7 @@ func g288WS(t *testing.T) (*Server, *httptest.Server, *[]g287Sync) {
 	t.Setenv("ALMA_NODE_GEN_LAZY_TEAMHOSTWS", "")
 	s, _, _, synced := g287HostWith(t, func(s *Server, c *teamhost.Config) {
 		c.Busy = func(string) bool { return false }
+		c.Settings = s.Settings.Stored
 		c.Local = func(frame []byte) { s.TeamWS.Broadcast(frame) }
 		c.StatusChanged = func() {} // a stopped tunnel's notify, as Node's applyTeamRelay broadcasts
 	})

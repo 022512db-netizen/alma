@@ -26598,3 +26598,11 @@ broadcastTeamStatus after a tunnel status change (Config.StatusChanged:
 A connect frame always precedes a Broadcast (joinMu). When Node wakes,
 the socket is handed over as in G23. ALMA_NODE_GEN_LAZY_TEAMHOSTWS=1
 leaves it to Node.
+
+## G289 — organizer policy, revoke and me while Go hosts (Node idle)
+
+- `teamOrgAdmin` (server/g289_orgadmin.go), after G287's `teamOrgWrite`, same gate (`teamHostStatusIdle`) and kill switch (`ALMA_NODE_TEAM_HOST_ORGWRITES=1`).
+- policy: `teamhost.SetPolicy` = setPolicy (merge over the stored row, normalizePolicy, upsert, `policy.update` audit), then `Runtime.OrgFanOut("team_policy")` to members and the organizer's /ws/team.
+- revoke: `teamhost.RevokeMember` (UPDATE, `member.revoke` audit for any id, 404 "No such member"), then `Disconnect`, team_status (hostStatus, no relay) on /ws/threads + /ws/team, `MembersChanged`.
+- me: `PersistHost(patch)` in `Settings.Mutate`, settings_updated, `teamHostIdle`, `MembersChanged`; answers `{id: organizer, name, email, avatar}`. Keys other than name/email strings go to Node.
+- invite-revoke was Go's already (`teamInviteRevoke`).

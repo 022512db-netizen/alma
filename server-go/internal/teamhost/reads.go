@@ -328,8 +328,18 @@ func (rt *Runtime) readPolicy(ctx context.Context) (*jsonx.Object, error) {
 	if err != nil {
 		return nil, err
 	}
+	return policyRow(ctx, db)
+}
+
+// rowQuerier is a *sql.DB or a *sql.Tx.
+type rowQuerier interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+// policyRow is service.ts getPolicy over q.
+func policyRow(ctx context.Context, q rowQuerier) (*jsonx.Object, error) {
 	var data, updated any
-	err = db.QueryRowContext(ctx, `SELECT data, updated_at FROM team_policy WHERE id = 1`).Scan(&data, &updated)
+	err := q.QueryRowContext(ctx, `SELECT data, updated_at FROM team_policy WHERE id = 1`).Scan(&data, &updated)
 	if errors.Is(err, sql.ErrNoRows) {
 		return normalizePolicy(jsonx.NewObject(), nil)
 	}
