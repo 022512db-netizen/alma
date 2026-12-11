@@ -27156,3 +27156,25 @@ and a sourced branch stay Node's. Kill switch `ALMA_NODE_AWAKE_BRANCH=1`.
 Tests: TestG326AwakeBranches, TestG326AwakeBranchFallback,
 TestG326AwakeBranchNotTaken (and TestG236AwakeNotTaken's retry case under
 the kill switch).
+
+## G327: a cron run's send runs in Go with Node up
+
+CronService (Go) sends each run over its own /ws/threads socket. While
+Node is up that socket is a bridged client, and G236/G326 took only a send
+with no source: a cron run's send went to Node's prepare. On the user's
+log a job every half hour (20:37, 21:07, ...) ran its turn through Node,
+each turn's bridge calls (Bash streams, ends) counted as use, and Node
+never parked again after its 20:00 wake.
+
+- threads/awaketurn.go `awakeSourced`: a plain send whose source is one of
+  idleSources (cron, goal, heartbeat, thread-send, ...) is tried like a
+  sourceless one. Go's entry already writes its row with Node up (G213),
+  the builder prepares it as with Node idle (G27), and idleRun records the
+  cron run's identity (setCronOwner) so the run's timeout stop is served
+  against the Node-less turn (genctl cronstop). A channel's source (G220),
+  an unknown source, and a sourced retry, edit or follow-up stay Node's.
+- Kill switch `ALMA_NODE_AWAKE_SOURCED=1`.
+- Tests: g327_awakesourced_test.go (a cron send built and run Node-less
+  with its owner kept; kill switch, channel, unknown source and a cron
+  retry forwarded unbuilt; the rule table).
+

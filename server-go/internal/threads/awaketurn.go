@@ -31,6 +31,16 @@ package threads
 // builder gives back reaches Node with the claim, and with the row only
 // when Go wrote one (the idle driver's toNode). Kill switch:
 // ALMA_NODE_AWAKE_BRANCH=1 (only a plain send, as G236 left it).
+//
+// G327: a plain send with a source the idle driver prepares (idleSources:
+// a cron run's above all) too. CronService sends its run over its own
+// /ws/threads socket, which is a bridged client while Node is up, and a
+// source kept the send Node's: a job every half hour ran its turn through
+// Node's prepare, and the use kept Node from ever parking. Go's entry
+// already writes such a send's row with Node up (G213), and the builder
+// prepares it as it does with Node idle (G27); a cron run's stop is served
+// against the Node-less turn (cronowner.go, genctl cronstop). A channel's
+// send stays Node's (G220). Kill switch: ALMA_NODE_AWAKE_SOURCED=1.
 
 import (
 	"encoding/json"
@@ -49,6 +59,18 @@ func awakeTurnInGo() bool { return os.Getenv("ALMA_NODE_AWAKE_TURN") != "1" }
 // awakeBranchesInGo: G326 is on.
 func awakeBranchesInGo() bool { return os.Getenv("ALMA_NODE_AWAKE_BRANCH") != "1" }
 
+// awakeSourcedInGo: G327 is on.
+func awakeSourcedInGo() bool { return os.Getenv("ALMA_NODE_AWAKE_SOURCED") != "1" }
+
+// awakeSourced reports whether a send's source still lets the driver try
+// it with Node up: none, or (G327) one of idleSources on a plain send.
+func awakeSourced(f clientFrame) bool {
+	if !truthy(f.Data.Source) {
+		return true
+	}
+	return awakeSourcedInGo() && idleSource(f.Data.Source) != "" && awakeBranch(f) == "plain"
+}
+
 // awakeBranch is the branch of a send the driver tries with Node up
 // (sendBranch): a plain send, and (G326) an edit, a retry or a
 // regenerate; "" for any other.
@@ -66,7 +88,9 @@ func awakeBranch(f clientFrame) string {
 
 // awakeSend reports whether a claimed send of a bridged client is one the
 // driver tries while Node is up: a plain new message (G326: or an edit, a
-// retry or a regenerate), with no source, on an idle thread (the claim decided a turn), with Go's generation minted.
+// retry or a regenerate), with no source (G327: or an idle driver's source
+// on a plain one), on an idle thread (the claim decided a turn), with Go's
+// generation minted.
 func (s *Service) awakeSend(msg []byte, cl claimRef) bool {
 	if !awakeTurnInGo() || s.IdleBuild == nil || s.ctl == nil || s.UserSave == nil || !genCreateInGo() || !EntryClaimEnabled() || !entryRowInGo() {
 		return false
@@ -75,7 +99,7 @@ func (s *Service) awakeSend(msg []byte, cl claimRef) bool {
 		return false
 	}
 	var f clientFrame
-	if json.Unmarshal(msg, &f) != nil || f.Type != "generate_response" || f.Data.ThreadID != cl.ThreadID || truthy(f.Data.Source) {
+	if json.Unmarshal(msg, &f) != nil || f.Type != "generate_response" || f.Data.ThreadID != cl.ThreadID || !awakeSourced(f) {
 		return false
 	}
 	return awakeBranch(f) != ""
