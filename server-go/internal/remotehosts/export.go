@@ -41,3 +41,6 @@ func Shq(s string) string { return shq(s) }
 
 // RemoteCdExpr is remoteCdExpr(path).
 func RemoteCdExpr(p string) string { return remoteCdExpr(p) }
+
+// SSHBin is sshBin(): ALMA_SSH_BIN or the ssh on PATH.
+func SSHBin() string { return sshBin() }

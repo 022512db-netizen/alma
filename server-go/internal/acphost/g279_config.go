@@ -17,8 +17,8 @@ import (
 // (electron/server.ts, acp-session-manager.ts), the session config an ACP
 // turn's prepare hands the Go host, worked out in Go.
 
-// ErrConfigNode: a config this port leaves to Node (an SSH project's agent,
-// a Copilot account's token).
+// ErrConfigNode: a config this port leaves to Node (an SSH project whose
+// host Go can't read, a Copilot account Node owns).
 var ErrConfigNode = errors.New("acphost: the agent's session config is Node's")
 
 // ConfigDeps are what the config reads besides the ACP provider's row.
@@ -35,7 +35,10 @@ type ConfigDeps struct {
 	// CopilotToken is copilotService's token for an account ("" the first
 	// one's); nil leaves a Copilot-linked agent to Node.
 	CopilotToken func(ctx context.Context, accountID string) (string, error)
-	Host         acpsession.Host
+	// RemoteHost is getRemoteHost(id) for an SSH project's agent; nil, or
+	// ok false, leaves the agent to Node.
+	RemoteHost func(ctx context.Context, id string) (r RemoteSSH, ok bool)
+	Host       acpsession.Host
 	// Cwd is process.cwd(); Exists is fs.existsSync; Inspect reads a launch
 	// file (nil: the disk).
 	Cwd     func() string
@@ -206,14 +209,29 @@ func BuildTurnACPConfig(ctx context.Context, d ConfigDeps, provider *jsonx.Objec
 	if acpCommand == "claude-code-acp" {
 		c.PassthroughModelIDs = acpsession.MappedModelIDs(modelMapping(mapping))
 	}
-	// agentLaunch: an SSH project's agent runs on its host (Node's); a local
-	// project's folder must be here.
+	// agentLaunch: an SSH project's agent runs on its host, over ssh, as
+	// configured (not resolved here) and started from the home folder; a
+	// local project's folder must be here.
 	if workspacePath != "" && d.Workspace != nil {
 		host, additional := d.Workspace(ctx, workspacePath)
-		if host != "" {
-			return nil, ErrConfigNode
-		}
 		c.AdditionalDirectories = additional
+		if host != "" {
+			if d.RemoteHost == nil {
+				return nil, ErrConfigNode
+			}
+			r, ok := d.RemoteHost(ctx, host)
+			if !ok {
+				return nil, ErrConfigNode
+			}
+			c.Command = r.Bin
+			c.Args = remoteAgentArgs(r, remoteAgentScript(cwd, acpCommand, args, c.APIProviderEnv))
+			c.SpawnCwd = d.Host.Home
+			if c.SpawnCwd == "" {
+				c.SpawnCwd, _ = os.UserHomeDir()
+			}
+			c.MCPServers = acpsession.ConvertMCPServers(servers)
+			return c, nil
+		}
 	}
 	exists := d.Exists
 	if exists == nil {

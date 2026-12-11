@@ -13,6 +13,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/llmproxy"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/providers"
+	"github.com/yetone/alma/server-go/internal/remotehosts"
 	"github.com/yetone/alma/server-go/internal/turnprep"
 	"github.com/yetone/alma/server-go/internal/turns"
 	"github.com/yetone/alma/server-go/internal/workspaces"
@@ -75,6 +76,13 @@ func (s *Server) acpConfigDeps(db *sql.DB) acphost.ConfigDeps {
 		},
 		Workspace: func(ctx context.Context, path string) (string, []string) {
 			return acpWorkspaceAt(ctx, db, path)
+		},
+		RemoteHost: func(ctx context.Context, id string) (acphost.RemoteSSH, bool) {
+			h, err := remotehosts.LookupHost(db, id)
+			if err != nil || h == nil {
+				return acphost.RemoteSSH{}, false
+			}
+			return acphost.RemoteSSH{Bin: remotehosts.SSHBin(), Args: h.SSHArgs(), Target: h.Target(), Name: h.Name()}, true
 		},
 		Host:         acpPrepHost(),
 		CopilotToken: s.acpCopilotToken(),
