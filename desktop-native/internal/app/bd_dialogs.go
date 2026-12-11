@@ -99,8 +99,42 @@ func (a *App) bdOpenSettings() {
 	if bd == nil {
 		return
 	}
-	st.form = bdForm{name: bd.Name, place: bdPlaceOf(bd.Workspace, bd.Cwd), agent: bd.Agent, model: bd.Model, parallel: bd.Parallel, pause: bd.Pause, follow: bd.Follow, archiveDone: bd.ArchiveDone}
+	st.form = bdForm{name: bd.Name, place: bdPlaceOf(bd.Workspace, bd.Cwd), agent: bd.Agent, model: bd.Model, parallel: bd.Parallel, pause: bd.Pause, follow: bd.Follow, archiveDone: bd.ArchiveDone, project: bd.ProjectDir != ""}
 	st.settings, st.newBoard = true, false
+}
+
+// bdBoardBody is what New board (POST) and Board settings (PATCH) send.
+// project goes only when on for a new board and only when changed for an
+// existing one, and never as true without a place to find the project by.
+func bdBoardBody(f *bdForm, name string, creating, wasProject bool) map[string]any {
+	ws, cwd := bdPlace(f.place)
+	model := strings.TrimSpace(f.model)
+	body := map[string]any{"name": name, "workspace": ws, "cwd": cwd, "agent": f.agent, "model": model, "parallel": f.parallel, "pause": strings.TrimSpace(f.pause), "follow": f.follow, "archiveDone": f.archiveDone}
+	hasPlace := ws != "" || cwd != ""
+	if creating {
+		delete(body, "workspace")
+		delete(body, "cwd")
+		delete(body, "agent")
+		delete(body, "model")
+		if ws != "" {
+			body["workspace"] = ws
+		}
+		if cwd != "" {
+			body["cwd"] = cwd
+		}
+		if f.agent != "" {
+			body["agent"] = f.agent
+		}
+		if model != "" {
+			body["model"] = model
+		}
+		if f.project && hasPlace {
+			body["project"] = true
+		}
+	} else if f.project != wasProject && (hasPlace || !f.project) {
+		body["project"] = f.project
+	}
+	return body
 }
 
 // bdBoardDialog is New board and Board settings: name and where its chats
@@ -120,28 +154,12 @@ func (a *App) bdBoardDialog(c *ui.Context, p *theme.Palette) {
 		if name == "" || f.busy {
 			return
 		}
-		ws, cwd := bdPlace(f.place)
-		model := strings.TrimSpace(f.model)
-		body := map[string]any{"name": name, "workspace": ws, "cwd": cwd, "agent": f.agent, "model": model, "parallel": f.parallel, "pause": strings.TrimSpace(f.pause), "follow": f.follow, "archiveDone": f.archiveDone}
-		f.busy, f.err = true, ""
-		if creating {
-			delete(body, "workspace")
-			delete(body, "cwd")
-			delete(body, "agent")
-			delete(body, "model")
-			if ws != "" {
-				body["workspace"] = ws
-			}
-			if cwd != "" {
-				body["cwd"] = cwd
-			}
-			if f.agent != "" {
-				body["agent"] = f.agent
-			}
-			if model != "" {
-				body["model"] = model
-			}
+		wasProject := false
+		if bd := st.board(); bd != nil && !creating {
+			wasProject = bd.ProjectDir != ""
 		}
+		body := bdBoardBody(f, name, creating, wasProject)
+		f.busy, f.err = true, ""
 		method, path := http.MethodPost, bdPath()
 		if !creating {
 			method, path = http.MethodPatch, bdPath(st.boardID)
@@ -225,6 +243,16 @@ func (a *App) bdBoardDialog(c *ui.Context, p *theme.Palette) {
 						f.archiveDone = !f.archiveDone
 					}
 				})
+				// The board kept in its project's .alma/boards.json, shared through git.
+				if strings.TrimSpace(f.place) != "" {
+					ui.Row(c.Key("bd-project")).FillWidth().Gap(9.75).AlignItems(ui.Center).Children(func() {
+						label := i18n.T("board.storeInProject", "Store in project")
+						ui.Text(c, label).Grow(1).MinWidth(0).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).TextAlign(ui.Start)
+						if cmpSwitch(c, p, label, f.project, false) {
+							f.project = !f.project
+						}
+					})
+				}
 			})
 			if f.err != "" {
 				g4Xs(c, f.err, p.Destructive)

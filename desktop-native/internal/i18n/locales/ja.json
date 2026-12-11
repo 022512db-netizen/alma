@@ -6958,6 +6958,7 @@
         "parallelMore": "増やす",
         "follow": "パーソナルエージェントが追跡",
         "archiveDone": "完了したカードのチャットをアーカイブ",
+        "storeInProject": "プロジェクトに保存",
         "deleteBoard": "ボードを削除",
         "deleteBoardTitle": "「{{name}}」を削除しますか？",
         "deleteBoardDesc": "カードも削除されます。チャットは残ります。",

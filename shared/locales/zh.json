@@ -7008,6 +7008,7 @@
         "parallelMore": "增加",
         "follow": "个人智能体跟进",
         "archiveDone": "验收后归档卡片的对话",
+        "storeInProject": "存到项目里",
         "deleteBoard": "删除看板",
         "deleteBoardTitle": "删除“{{name}}”？",
         "deleteBoardDesc": "它的卡片也会删除，对话会保留。",
