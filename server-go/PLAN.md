@@ -27986,3 +27986,15 @@ remote (Service.RemoteTree, G379) and a cancel for its call on close; the
 local fswatch is skipped, a failed build logs and sends nothing. No
 daemons, an empty path or ALMA_NODE_REMOTE_TREE=1 still hand the socket to
 Node. Test TestG381RemoteWorkspaceSocket.
+
+## G382: a remote workspace's binary files in Go
+
+GET /api/workspaces/:id/files-binary/*filePath (images, PDFs, media in the
+file viewer) deferred a remote workspace. Node reads the bytes with the
+host daemon's readFile (path.posix.join of the workspace and the path,
+absolute or not; 403 outside it), writes them to a temp file and serves
+that with serveFileBytes. Go serves them from memory through the same
+serveContent the local route uses (split out of serveBytes: whole file or
+one satisfiable Range, typed by the path). ENOENT is 404, any other daemon
+error 500 "Failed to get file content: <message>". Same defers and kill
+switch as G380 (ALMA_NODE_REMOTE_FILES=1). Test TestG382RemoteFileBinary.

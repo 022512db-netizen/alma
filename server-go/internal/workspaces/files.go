@@ -1,6 +1,7 @@
 package workspaces
 
 import (
+	"bytes"
 	"database/sql"
 	"encoding/base64"
 	"encoding/json"
@@ -529,9 +530,12 @@ func (s *Service) fileBinary(w http.ResponseWriter, r *http.Request, _ []byte, _
 		httpx.Error(w, r, 400, "File path is required")
 		return nil
 	}
-	ws, err := s.localWorkspace(w, r, db)
+	ws, err := s.lookup(w, r, db)
 	if err != nil || ws == nil {
 		return err
+	}
+	if host := ws.RemoteHostID(); host != "" {
+		return s.remoteFileBinary(w, r, ws, host, filePath)
 	}
 	full, inside, unsure := containedPath(ws.Path(), filePath, false, followAll)
 	if unsure {
@@ -542,6 +546,43 @@ func (s *Service) fileBinary(w http.ResponseWriter, r *http.Request, _ []byte, _
 		return nil
 	}
 	return serveBytes(w, r, full, filePath)
+}
+
+// remoteFileBinary is getWorkspaceFileBinary for a remote workspace (G382):
+// the bytes come from the host daemon's readFile and are served as a local
+// file's. The path is always posix-joined to the workspace, as Node.
+func (s *Service) remoteFileBinary(w http.ResponseWriter, r *http.Request, ws *workspace, host, filePath string) error {
+	if s.RemoteCall == nil || ws.Path() == "" || strings.HasSuffix(filePath, "/") || os.Getenv("ALMA_NODE_REMOTE_FILES") == "1" {
+		return httpx.DeferBecause("remote workspace file")
+	}
+	remotePath := path.Join(ws.Path(), filePath)
+	if !posixWithin(ws.Path(), remotePath) {
+		httpx.Error(w, r, 403, "Access denied")
+		return nil
+	}
+	raw, err := s.RemoteCall(r.Context(), host, "readFile", map[string]any{"path": remotePath}, 60*time.Second)
+	if err != nil {
+		var de *remotehosts.DaemonError
+		switch {
+		case r.Context().Err() != nil:
+		case errors.As(err, &de) && de.Code == "ENOENT":
+			httpx.Error(w, r, 404, "File not found")
+		default:
+			httpx.Error(w, r, 500, "Failed to get file content: "+err.Error())
+		}
+		return nil
+	}
+	var file struct {
+		B64 *string `json:"b64"`
+	}
+	if json.Unmarshal(raw, &file) != nil || file.B64 == nil {
+		return httpx.DeferBecause("remote read shape")
+	}
+	data, err := base64.StdEncoding.DecodeString(*file.B64)
+	if err != nil {
+		return httpx.DeferBecause("remote read shape")
+	}
+	return serveContent(w, r, bytes.NewReader(data), int64(len(data)), filePath)
 }
 
 // serveBytes is Node's serveFileBytes after a 404 check for a missing file;
@@ -560,11 +601,16 @@ func serveBytes(w http.ResponseWriter, r *http.Request, full, filePath string) e
 		return errDefer
 	}
 	defer f.Close()
+	return serveContent(w, r, f, st.Size(), filePath)
+}
+
+// serveContent is the body of serveFileBytes: the whole file or one
+// satisfiable Range of it, typed by filePath.
+func serveContent(w http.ResponseWriter, r *http.Request, f io.ReadSeeker, size int64, filePath string) error {
 	ct := mimeTypes[strings.ToLower(extname(filePath))]
 	if ct == "" {
 		ct = "application/octet-stream"
 	}
-	size := st.Size()
 	h := w.Header()
 	rangeHdr := r.Header.Values("Range")
 	if len(rangeHdr) > 1 {
