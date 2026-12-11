@@ -5,10 +5,17 @@ package herdr
 // in electron/herdr/index.ts. The folder is the pane's cwd in the hub's
 // snapshot (asked of Node); the containment check, the tree, the text
 // preview and the bytes are Go's.
+//
+// G312: Node mounts no herdr route while Go runs herdr (ALMA_GO_HERDR=1),
+// so every defer here was a 404. One folder at a time (`dir`, which the
+// iOS and Android file browsers always send), a remote host's tree, the
+// 500s with Node's fs error text and any file extension are Go's now.
 
 import (
 	"context"
 	"database/sql"
+	"errors"
+	"io/fs"
 	"net/http"
 	"net/url"
 	"os"
@@ -95,11 +102,13 @@ func (s *Service) paneRoot(w http.ResponseWriter, r *http.Request) (q map[string
 		httpx.Error(w, r, http.StatusNotFound, "no folder for this pane")
 		return nil, "", nil
 	}
-	// A relative folder resolves against Node's working directory.
-	if !filepath.IsAbs(cwd) {
-		return nil, "", httpx.ErrDefer
-	}
 	return q, cwd, nil
+}
+
+// paneFail is the routes' catch: 500 {error: err.message}.
+func paneFail(w http.ResponseWriter, r *http.Request, msg string) error {
+	httpx.Error(w, r, http.StatusInternalServerError, msg)
+	return nil
 }
 
 func (s *Service) paneFiles(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
@@ -112,27 +121,60 @@ func (s *Service) paneFiles(w http.ResponseWriter, r *http.Request, _ []byte, _ 
 		httpx.Error(w, r, http.StatusNotFound, "folder not found")
 		return nil
 	}
-	// One folder at a time (`dir`, Discord: xsw) is Node's for now.
-	if r.URL.Query().Has("dir") {
-		return httpx.ErrDefer
+	showHidden := q["showHiddenFiles"] == "true"
+	// `dir`: that one folder's entries, read as the phone opens it, its
+	// subfolders' children left empty (Discord: xsw). The answer echoes
+	// dir, so a phone knows a whole tree came back from an older Alma.
+	dir, oneLevel := q["dir"]
+	start, depth := "", -1
+	if oneLevel {
+		start, depth = strings.Trim(strings.ReplaceAll(dir, `\`, "/"), "/"), 1
+		folder := paneFilePath(root, start)
+		if st, err := os.Stat(folder); folder == "" || err != nil || !st.IsDir() {
+			httpx.Error(w, r, http.StatusNotFound, "folder not found")
+			return nil
+		}
 	}
-	// A remote host's workspace is walked by its daemon.
+	var files any
+	if host := s.remoteHost(r.Context(), real); host != "" && start == "" {
+		// A remote host's workspace: its daemon walks the whole tree.
+		if s.RemoteTree == nil {
+			return httpx.ErrDefer
+		}
+		if files, err = s.RemoteTree(r.Context(), host, real, showHidden); err != nil {
+			return paneFail(w, r, err.Error())
+		}
+	} else {
+		tree, err := workspaces.TreeAt(real, start, showHidden, depth)
+		if err != nil {
+			var pe *fs.PathError
+			if errors.As(err, &pe) {
+				return paneFail(w, r, nodeFSError(err, "scandir", pe.Path).msg)
+			}
+			return paneFail(w, r, err.Error())
+		}
+		files = tree
+	}
+	o := obj("files", files, "root", root)
+	if oneLevel {
+		o.Set("dir", start)
+	}
+	httpx.JSON(w, r, http.StatusOK, o)
+	return nil
+}
+
+// remoteHost is resolveHostIdForPath: "" for a local folder, and when the
+// database cannot say.
+func (s *Service) remoteHost(ctx context.Context, p string) string {
 	var db *sql.DB
 	if s.DB != nil {
 		db = s.DB()
 	}
 	if db == nil {
-		return httpx.ErrDefer
+		return ""
 	}
-	if remote, err := workspaces.RemotePath(r.Context(), db, real); err != nil || remote {
-		return httpx.ErrDefer
-	}
-	tree, ok := workspaces.Tree(real, q["showHiddenFiles"] == "true")
-	if !ok {
-		return httpx.ErrDefer // the 500 carries Node's fs error text
-	}
-	httpx.JSON(w, r, http.StatusOK, obj("files", tree, "root", root))
-	return nil
+	host, _ := workspaces.RemoteHost(ctx, db, p)
+	return host
 }
 
 func (s *Service) paneFileContent(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
@@ -153,42 +195,22 @@ func (s *Service) paneFileContent(w http.ResponseWriter, r *http.Request, _ []by
 	if !ok {
 		return httpx.ErrDefer
 	}
-	res, ok := workspaces.Preview(file, maxBytes)
-	if !ok {
-		return httpx.ErrDefer // Node's 500 with the fs error
+	res, err := workspaces.PreviewErr(file, maxBytes)
+	switch {
+	case err == nil:
+		httpx.JSON(w, r, http.StatusOK, res)
+		return nil
+	case errors.Is(err, httpx.ErrDefer):
+		if st, serr := os.Stat(file); serr == nil && st.IsDir() {
+			return paneFail(w, r, "EISDIR: illegal operation on a directory, read")
+		}
+		return httpx.ErrDefer // a pipe or device: Node would block reading it
 	}
-	httpx.JSON(w, r, http.StatusOK, res)
-	return nil
-}
-
-// sendTypes is mime-types' contentType(extname) as send 1.2 asks it, for
-// the extensions checked against Node; any other extension is left to it.
-var sendTypes = map[string]string{
-	"":      "application/octet-stream",
-	".png":  "image/png",
-	".jpg":  "image/jpeg",
-	".jpeg": "image/jpeg",
-	".gif":  "image/gif",
-	".webp": "image/webp",
-	".svg":  "image/svg+xml",
-	".heic": "image/heic",
-	".pdf":  "application/pdf",
-	".zip":  "application/zip",
-	".mp4":  "application/mp4",
-	".mov":  "video/quicktime",
-	".webm": "video/webm",
-	".mp3":  "audio/mpeg",
-	".wav":  "audio/wav",
-	".txt":  "text/plain; charset=utf-8",
-	".log":  "text/plain; charset=utf-8",
-	".md":   "text/markdown; charset=utf-8",
-	".csv":  "text/csv; charset=utf-8",
-	".html": "text/html; charset=utf-8",
-	".css":  "text/css; charset=utf-8",
-	".js":   "text/javascript; charset=utf-8",
-	".json": "application/json; charset=utf-8",
-	".py":   "application/octet-stream",
-	".go":   "application/octet-stream",
+	var pe *fs.PathError
+	if errors.As(err, &pe) {
+		return paneFail(w, r, nodeFSError(err, pe.Op, pe.Path).msg)
+	}
+	return paneFail(w, r, err.Error())
 }
 
 const paneBinaryLimit = 50 * 1024 * 1024
@@ -217,15 +239,16 @@ func (s *Service) paneFileBinary(w http.ResponseWriter, r *http.Request, _ []byt
 	}
 	typ, ok := sendTypes[strings.ToLower(extname(file))]
 	if !ok {
-		return httpx.ErrDefer
+		typ = "application/octet-stream"
 	}
 	f, err := os.Open(file)
-	if err != nil {
-		return httpx.ErrDefer
+	if err == nil {
+		defer f.Close()
+		st, err = f.Stat()
 	}
-	defer f.Close()
-	if st, err = f.Stat(); err != nil || !st.Mode().IsRegular() {
-		return httpx.ErrDefer
+	if err != nil || !st.Mode().IsRegular() {
+		httpx.Error(w, r, http.StatusNotFound, "File not found") // gone since
+		return nil
 	}
 	serveStaticFile(w, r, f, st, typ, "no-store")
 	return nil

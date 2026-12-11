@@ -66,7 +66,11 @@ type Service struct {
 	RPC     RPC    // the hub call for POST /api/herdr/rpc; nil leaves the route to Node
 	// PaneCwd is a pane's folder (B62); nil leaves commands and files to Node.
 	PaneCwd PaneCwd
-	DB      func() *sql.DB // workspaces, for the remote check of a pane's tree
+	// RemoteTree is getRemoteDaemon(host).call('tree', {path, showHidden})
+	// for a pane whose folder is a remote host's workspace (G312); nil
+	// leaves that tree to Node.
+	RemoteTree func(ctx context.Context, host, path string, showHidden bool) (any, error)
+	DB         func() *sql.DB // workspaces, for the remote check of a pane's tree
 	// MutesChanged tells Node's herdr service the new mute list (B77); nil
 	// leaves the mutes routes to Node.
 	MutesChanged MutesChanged

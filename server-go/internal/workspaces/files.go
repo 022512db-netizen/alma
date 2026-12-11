@@ -79,14 +79,23 @@ func nodesJSON(ns []*treeNode) []any {
 // breadth-first, capped at 20000 entries, directories first and then by
 // localeCompare. ok=false when the root cannot be read (Node answers 500).
 func buildTree(root string, showHidden bool, maxEntries int) ([]any, bool) {
-	var top []*treeNode
+	tree, err := buildTreeAt(root, "", showHidden, maxEntries, -1)
+	return tree, err == nil
+}
+
+// buildTreeAt is buildFileTree(root, start, {maxDepth}): the tree below
+// root/start, at most maxDepth levels (-1: all). Paths use / on every OS
+// (#553). err is the start folder's read error.
+func buildTreeAt(root, start string, showHidden bool, maxEntries, maxDepth int) ([]any, error) {
+	top := []*treeNode{}
 	type level struct {
 		rel   string
 		nodes *[]*treeNode
 	}
 	left := maxEntries
-	cur := []level{{"", &top}}
-	for len(cur) > 0 && left > 0 {
+	cur := []level{{start, &top}}
+	for len(cur) > 0 && left > 0 && maxDepth != 0 {
+		maxDepth--
 		var next []level
 		for _, dir := range cur {
 			if left <= 0 {
@@ -95,8 +104,8 @@ func buildTree(root string, showHidden bool, maxEntries int) ([]any, bool) {
 			full := filepath.Join(root, dir.rel)
 			entries, err := os.ReadDir(full)
 			if err != nil {
-				if dir.rel == "" {
-					return nil, false
+				if dir.nodes == &top {
+					return nil, err
 				}
 				continue
 			}
@@ -115,7 +124,10 @@ func buildTree(root string, showHidden bool, maxEntries int) ([]any, bool) {
 				if t.IsDir() && dir.rel == "" && shadowRootNames[name] {
 					continue
 				}
-				rel := filepath.Join(dir.rel, name)
+				rel := name
+				if dir.rel != "" {
+					rel = dir.rel + "/" + name
+				}
 				switch {
 				case t.IsDir():
 					left--
@@ -145,7 +157,7 @@ func buildTree(root string, showHidden bool, maxEntries int) ([]any, bool) {
 		}
 		cur = next
 	}
-	return nodesJSON(top), true
+	return nodesJSON(top), nil
 }
 
 func (s *Service) files(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {

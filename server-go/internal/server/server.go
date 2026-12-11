@@ -1268,6 +1268,7 @@ func New(cfg Config) *Server {
 	s.herdrRem = herdrremote.New()
 	s.herdrRem.Register(r) // ALMA_NODE_HERDR_REMOTE_HTTP=1 keeps the route in Node
 	s.herdrSvc = &herdr.Service{DataDir: s.cfg.DataDir, RPC: s.Bridge.HerdrRPC, PaneCwd: s.Bridge.HerdrPaneCwd, MutesChanged: s.Bridge.HerdrMutes, PinsChanged: s.Bridge.HerdrPins, Transcript: s.Bridge.HerdrTranscript, Hub: s.Bridge.HerdrB88, DB: s.DB, Idle: s.herdrIdle, SysInfo: s.herdrSysInfo()} // G22: Idle; G120: SysInfo
+	s.herdrSvc.RemoteTree = s.herdrRemoteTree // G312
 	// G136: the runtime first, so Register adds the routes it answers
 	// (G150: they were left to Node before).
 	s.herdrRT = s.herdrGoRuntime(herdr.RuntimeOptions{})

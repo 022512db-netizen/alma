@@ -168,8 +168,8 @@ func TestB62PaneFiles(t *testing.T) {
 	if w.Body.String() != "PNG" || w.Header().Get("Content-Type") != "image/png" || w.Header().Get("Cache-Control") != "no-store" {
 		t.Fatalf("binary %v %q", w.Header(), w.Body.String())
 	}
-	if _, err := do(t, reg, "GET", "/api/herdr/files/binary?pane=p&path=x.weird", "", ""); !errors.Is(err, httpx.ErrDefer) {
-		t.Fatalf("unknown type: %v", err)
+	if w := want(t, reg, "GET", "/api/herdr/files/binary?pane=p&path=x.weird", "", "", 200); w.Header().Get("Content-Type") != "application/octet-stream" {
+		t.Fatalf("unknown type: %v", w.Header())
 	}
 	etag := w.Header().Get("ETag")
 	if rw, err := do(t, reg, "GET", "/api/herdr/files/binary?pane=p&path=img.png", "", "", "Range", "bytes=0-1"); err != nil || rw.Code != 206 || rw.Body.String() != "PN" {
@@ -181,14 +181,10 @@ func TestB62PaneFiles(t *testing.T) {
 	if rw, err := do(t, reg, "HEAD", "/api/herdr/files/binary?pane=p&path=img.png", "", ""); err != nil || rw.Code != 200 || rw.Body.Len() != 0 || rw.Header().Get("Content-Length") != "3" {
 		t.Fatalf("head: %d %d %v %v", rw.Code, rw.Body.Len(), rw.Header(), err)
 	}
-	// No database: the tree's remote check is Node's.
-	if _, err := do(t, reg, "GET", "/api/herdr/files?pane=p", "", ""); !errors.Is(err, httpx.ErrDefer) {
-		t.Fatalf("tree without db: %v", err)
-	}
-	cwd = "rel"
-	if _, err := do(t, reg, "GET", "/api/herdr/files?pane=p", "", ""); !errors.Is(err, httpx.ErrDefer) {
-		t.Fatalf("relative cwd: %v", err)
-	}
+	// No database: a local folder (G312).
+	want(t, reg, "GET", "/api/herdr/files?pane=p", "", "", 200)
+	cwd = "no-such-relative-folder"
+	want(t, reg, "GET", "/api/herdr/files?pane=p", "", "", 404)
 }
 
 // Claude Code's plugins: an installed one's skills and commands are typed

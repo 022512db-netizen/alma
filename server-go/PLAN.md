@@ -26909,3 +26909,24 @@ is not a string, an unset HOME, and an errno outside dirsError's map.
 - Tests: herdr/g311_test.go (winFolder and drives on every OS with a fake
   probe; the routes on Windows with a temp USERPROFILE, symlinks for the
   link and legacy cases), dirs_test.go updated.
+
+## G312 — the phones' agent file browser (a 404 fix, every OS)
+
+- Node mounts no herdr route while Go runs herdr, so each defer in
+  herdr/panefiles.go was a 404. iOS and Android always send `dir` to
+  /api/herdr/files (one folder at a time, Discord: xsw): their file
+  browser 404'd on every OS (seen live on HQ: 200 without dir, 404 with).
+- `dir`: `\` to `/`, slashes trimmed, paneFilePath-checked folder (404
+  'folder not found'), buildFileTree(real, dir, {maxDepth: 1}) as
+  workspaces.TreeAt, answer {files, root, dir}. Tree paths use `/` on every
+  OS (Node #553), the workspace route's too.
+- resolveHostIdForPath for the pane folder (workspaces.RemoteHost; no
+  database or an error reads as local): a remote host's whole tree, and
+  dir '' too, through its daemon's `tree` call (Service.RemoteTree, 60 s).
+- Node's 500s: the start folder's scandir error text, a folder read as
+  text (EISDIR), a daemon error's message. A relative pane cwd resolves
+  against the process cwd as realpathSync does.
+- files/binary: Content-Type for every extension from mime-types 3.0.1
+  (the lockfile's, under send 1.2.0) in herdr/sendtypes.go, generated;
+  any other is application/octet-stream.
+- Tests: herdr/g312_test.go (every OS), commands_test.go B62 updated.
