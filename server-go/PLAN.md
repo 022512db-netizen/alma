@@ -27826,3 +27826,11 @@ the subagents routes read it: a running record counts while a run is
 behind it, one with nothing behind it does not (a Node started now settles
 it). Each hand-off to Node now carries its why. Kill switch
 ALMA_NODE_RUNSTATUS_MIRROR=1. TestG373RunStatusTasks.
+
+## G373c — a turn given back for turn_run says which keys
+
+"given back: turn run" (0.4.2514) named no key, since each gap's why may
+quote anything. idleWhyKind now keeps the keys ("turn run: system,
+toolShell"): a key is a field name of the composer, checked against a
+plain-identifier pattern, and at most four are named. "no turn id" and "a
+remote workspace" are named whole. TestG365IdleWhyKind.

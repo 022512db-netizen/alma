@@ -1,6 +1,9 @@
 package server
 
-import "strings"
+import (
+	"regexp"
+	"strings"
+)
 
 // G365: a send the idle driver gives back to Node woke it as "given back:
 // builder", since idleBuild's why can quote a model, a tool or an error.
@@ -21,7 +24,6 @@ var idleWhyFamilies = []struct{ prefix, kind string }{
 	{"analyses", "analyses"},
 	{"head: ", "head"},
 	{"acp: ", "acp"},
-	{"turn_run: ", "turn run"},
 }
 
 // idleWhyHeads are whole whys, or the part before ":", " (" or ",", that
@@ -37,6 +39,9 @@ var idleWhyHeads = map[string]bool{
 }
 
 func idleWhyKind(why string) string {
+	if rest, ok := strings.CutPrefix(why, "turn_run: "); ok {
+		return turnRunKind(rest)
+	}
 	for _, f := range idleWhyFamilies {
 		if strings.HasPrefix(why, f.prefix) {
 			return f.kind
@@ -52,4 +57,34 @@ func idleWhyKind(why string) string {
 		return head
 	}
 	return ""
+}
+
+// turnRunKey is a turn_run key as the composer names it (a field name of
+// the code); anything else is left out.
+var turnRunKey = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]{0,39}$`)
+
+// turnRunKind is G373's "turn run" kind with the keys the composer could
+// not fill ("<key> (<why>)" joined by "; "): the why after each key may
+// quote anything, the key itself is a field name, so the wake says which
+// keys without the rest.
+func turnRunKind(gaps string) string {
+	if gaps == "no turn id" || gaps == "a remote workspace" {
+		return "turn run: " + gaps
+	}
+	var keys []string
+	for _, g := range strings.Split(gaps, "; ") {
+		k, _, _ := strings.Cut(g, " (")
+		if !turnRunKey.MatchString(k) {
+			continue
+		}
+		if len(keys) == 4 {
+			keys = append(keys, "more")
+			break
+		}
+		keys = append(keys, k)
+	}
+	if len(keys) == 0 {
+		return "turn run"
+	}
+	return "turn run: " + strings.Join(keys, ", ")
 }
