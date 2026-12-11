@@ -1773,6 +1773,100 @@
      }
     }
    ]
+  },
+  {
+   "name": "log settings: the last model name and mode a log sets",
+   "steps": [
+    {
+     "logSettings": "I1211 17:02:00.166652     573 model_config_manager.go:379] Propagating selected model override to backend: label=\"Gemini 4 Neon (High)\"\nI1211 17:02:21.759275       1 manager.go:2051] SetCycleMode called: auto\nI1211 17:02:21.759275       1 manager.go:2051] SetCycleMode called: plan\nI1211 17:02:00.166652     573 model_config_manager.go:379] Propagating selected model override to backend: label=\"Gemini 4 Hydrogen (Low)\"\n"
+    },
+    {
+     "logSettings": "I1211 17:02:21.759275       1 manager.go:2051] SetCycleMode called: \nSetCycleMode called: plan\n"
+    },
+    {
+     "logSettings": "I1211 17:02:00 x.go:1] nothing here\r\n"
+    },
+    {
+     "logSettings": "I1211 17:02:21.759275       1 manager.go:2051] SetCycleMode called: accept-edits\r\nI1211 17:02:00.166652     573 model_config_manager.go:379] Propagating selected model override to backend: label=\"Claude Opus 5.5 (Medium)\"\n"
+    }
+   ]
+  },
+  {
+   "name": "live settings: the newest log in the conversation, read as it grows",
+   "steps": [
+    {
+     "write": {
+      "path": "r/brain/7d1c3b52-6a0e-4c4f-9a51-2f3e8d9b0a11/.system_generated/logs/transcript.jsonl",
+      "text": "{}\n"
+     }
+    },
+    {
+     "live": "r/brain/7d1c3b52-6a0e-4c4f-9a51-2f3e8d9b0a11/.system_generated/logs/transcript.jsonl"
+    },
+    {
+     "write": {
+      "path": "r/log/cli-20261210_090000.log",
+      "text": "I1211 17:01:57.256875      82 server.go:3345] Starting language server process with pid 41000\nI1211 17:02:00.166652     573 model_config_manager.go:379] Propagating selected model override to backend: label=\"Claude Opus 5.5 (Low)\"\nI1211 17:02:49.981293    1309 conversation_manager.go:1788] Streaming conversation 7d1c3b52-6a0e-4c4f-9a51-2f3e8d9b0a11\nI1211 17:02:21.759275       1 manager.go:2051] SetCycleMode called: plan\n"
+     }
+    },
+    {
+     "live": "r/brain/7d1c3b52-6a0e-4c4f-9a51-2f3e8d9b0a11/.system_generated/logs/transcript.jsonl"
+    },
+    {
+     "write": {
+      "path": "r/log/cli-20261211_170157.log",
+      "text": "I1211 17:01:57.256875      82 server.go:3345] Starting language server process with pid 78252\nI1211 17:02:00.166652     573 model_config_manager.go:379] Propagating selected model override to backend: label=\"Gemini 4 Neon (High)\"\nI1211 17:02:21.759275       1 manager.go:2051] SetCycleMode called: auto\nI1211 17:02:21.759275       1 manager.go:2051] SetCycleMode called: \nI1211 17:02:00.166652     573 model_config_manager.go:379] Propagating selected model override to backend: label=\"Gemini 4 Neon (Medium)\"\nI1211 17:02:49.981293    1309 conversation_manager.go:1788] Streaming conversation 7D1C3B52-6A0E-4C4F-9A51-2F3E8D9B0A11\n"
+     }
+    },
+    {
+     "write": {
+      "path": "r/log/cli-20261211_171716.log",
+      "text": "I1211 17:01:57.256875      82 server.go:3345] Starting language server process with pid 78300\nI1211 17:02:00.166652     573 model_config_manager.go:379] Propagating selected model override to backend: label=\"Orchestrator (Neon)\"\nI1211 17:02:21.759275       1 manager.go:2051] SetCycleMode called: auto\n"
+     }
+    },
+    {
+     "write": {
+      "path": "r/log/cli-20261211_180000.log",
+      "text": "not started yet"
+     }
+    },
+    {
+     "live": "r/brain/7d1c3b52-6a0e-4c4f-9a51-2f3e8d9b0a11/.system_generated/logs/transcript.jsonl"
+    },
+    {
+     "append": {
+      "path": "r/log/cli-20261211_170157.log",
+      "text": "I1211 17:02:00.166652     573 model_config_manager.go:379] Propagating selected model override to backend: label=\"Gemini 4 Hydrogen ✦ (XHigh)\"\nI1211 17:04:00.000000       1 manager.go:2051] SetCycleMode called: accept-ed"
+     }
+    },
+    {
+     "live": "r/brain/7d1c3b52-6a0e-4c4f-9a51-2f3e8d9b0a11/.system_generated/logs/transcript.jsonl"
+    },
+    {
+     "append": {
+      "path": "r/log/cli-20261211_170157.log",
+      "text": "its\n"
+     }
+    },
+    {
+     "live": "r/brain/7d1c3b52-6a0e-4c4f-9a51-2f3e8d9b0a11/.system_generated/logs/transcript.jsonl"
+    },
+    {
+     "append": {
+      "path": "r/log/cli-20261211_170157.log",
+      "text": "I1211 17:02:49.981293    1309 conversation_manager.go:1788] Streaming conversation 0a1b2c3d-1111-4222-8333-444455556666\n"
+     }
+    },
+    {
+     "live": "r/brain/7d1c3b52-6a0e-4c4f-9a51-2f3e8d9b0a11/.system_generated/logs/transcript.jsonl"
+    },
+    {
+     "live": "r/brain/not-a-uuid/.system_generated/logs/transcript.jsonl"
+    },
+    {
+     "live": "elsewhere/brain/7d1c3b52-6a0e-4c4f-9a51-2f3e8d9b0a11/.system_generated/logs/transcript.jsonl"
+    }
+   ]
   }
  ]
 }

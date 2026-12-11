@@ -5,8 +5,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
     AgySessions,
     agyDataDirs,
+    agyLiveSettings,
     agyLogConversation,
     agyLogPid,
+    agyLogSettings,
     agyLookFromLogs,
     agyPaneOf,
     agyTime,
@@ -18,7 +20,18 @@ import {
     type AgyLook,
 } from './agy-session';
 import { chatTurns } from './rewind';
-import { HerdrImageStore, HerdrTranscript, agyTool, agyUserText, type HerdrChatItem } from './transcript';
+import {
+    HerdrImageStore,
+    HerdrTranscript,
+    agyModelIdOf,
+    agyModelOf,
+    agyPermissionMode,
+    agyTool,
+    agyUserText,
+    readAgySettings,
+    withAgyLive,
+    type HerdrChatItem,
+} from './transcript';
 
 const dirs: string[] = [];
 
@@ -629,5 +642,96 @@ describe("agy's own log, where its process can't be asked (Windows; Discord: suk
         await vi.waitFor(() => expect(s.get('hc:t1')).toEqual({ id: A, sure: true }));
         expect(changes).toBe(1);
         s.panes([]);
+    });
+});
+
+// The composer's model, effort and mode for an agy chat, as its status
+// line has them ("auto · Gemini 4 Neon · high"; X: @liukaybee).
+describe("agy's model, effort and mode", () => {
+    const ID = '7d1c3b52-6a0e-4c4f-9a51-2f3e8d9b0a11';
+    const label = (l: string) => `I1211 17:02:00.166652     573 model_config_manager.go:379] Propagating selected model override to backend: label="${l}"\n`;
+    const mode = (m: string) => `I1211 17:02:21.759275       1 manager.go:2051] SetCycleMode called: ${m}\n`;
+    const head = (pid: number) => `I1211 17:01:57.256875      82 server.go:3345] Starting language server process with pid ${pid}\n`;
+    const streaming = (id: string) => `I1211 17:02:49.981293    1309 conversation_manager.go:1788] Streaming conversation ${id}\n`;
+    const changed = (to: string, from = 'None') =>
+        `<USER_REQUEST>\nhi\n</USER_REQUEST>\n<USER_SETTINGS_CHANGE>\nThe user changed setting \`Model Selection\` from ${from} to ${to}. No need to comment on this change if the user doesn't ask about it.\n</USER_SETTINGS_CHANGE>`;
+
+    it('splits a model name or ID into the model and its level', () => {
+        expect(agyModelOf('Gemini 4 Neon (High)')).toEqual({ model: 'Gemini 4 Neon', effort: 'high' });
+        expect(agyModelOf(' Gemini 4 Hydrogen (XHigh) ')).toEqual({ model: 'Gemini 4 Hydrogen', effort: 'xhigh' });
+        expect(agyModelOf('Orchestrator (Neon)')).toEqual({ model: 'Orchestrator (Neon)', effort: null });
+        expect(agyModelOf('Claude Sonnet 4.6 (Thinking)')).toEqual({ model: 'Claude Sonnet 4.6 (Thinking)', effort: null });
+        expect(agyModelIdOf('gemini-4-neon-high')).toEqual({ model: 'gemini-4-neon', effort: 'high' });
+        expect(agyModelIdOf('gemini-pro-orchestrator-neon')).toEqual({ model: 'gemini-pro-orchestrator-neon', effort: null });
+    });
+
+    it("names the mode as Claude Code's permission modes do", () => {
+        expect(agyPermissionMode('')).toBe('default');
+        expect(agyPermissionMode('accept-edits')).toBe('acceptEdits');
+        expect(agyPermissionMode('auto')).toBe('auto');
+        expect(agyPermissionMode('plan')).toBe('plan');
+    });
+
+    it("reads the latest turn's model, level and context from the transcript", () => {
+        const buf = (lines: string[]) => Buffer.from(lines.join('\n') + '\n');
+        const plain = buf([
+            step(0, 'USER_INPUT', { content: changed('Gemini 3.8 Flash (High)') }),
+            step(1, 'PLANNER_RESPONSE', { model: 'gemini-3-8-flash-high', input_tokens: 1000, cache_read_tokens: 0, content: 'ok' }),
+            step(2, 'USER_INPUT', { content: changed('Claude Opus 5.5 (Medium)', 'Gemini 3.8 Flash (High)') }),
+            step(3, 'PLANNER_RESPONSE', { model: 'claude-opus-5-5-medium', input_tokens: 2501, cache_read_tokens: 15393, content: 'Done.' }),
+        ]);
+        expect(readAgySettings(plain)).toMatchObject({ model: 'Claude Opus 5.5', effort: 'medium', contextTokens: 17894, permissionMode: null });
+        // A reply on another model than the change named: its ID says.
+        const other = buf([
+            step(0, 'USER_INPUT', { content: changed('Gemini 4 Neon (High)') }),
+            step(1, 'PLANNER_RESPONSE', { model: 'gemini-4-hydrogen-low', input_tokens: 1200, cache_read_tokens: 34, content: 'ok' }),
+        ]);
+        expect(readAgySettings(other)).toMatchObject({ model: 'gemini-4-hydrogen', effort: 'low', contextTokens: 1234 });
+        // Before the first reply, the change alone.
+        expect(readAgySettings(buf([step(0, 'USER_INPUT', { content: changed('Gemini 4 Neon (Medium)') })]))).toMatchObject({ model: 'Gemini 4 Neon', effort: 'medium', contextTokens: null });
+        expect(readAgySettings(Buffer.alloc(0))).toMatchObject({ model: null, effort: null });
+    });
+
+    it('lays the log over the transcript', () => {
+        const base = readAgySettings(Buffer.from(step(1, 'PLANNER_RESPONSE', { model: 'gemini-4-neon-high', input_tokens: 10 }) + '\n'));
+        expect(withAgyLive({ ...base }, null)).toEqual(base);
+        expect(withAgyLive({ ...base }, { label: 'Gemini 4 Hydrogen (Low)', mode: 'accept-edits' })).toMatchObject({
+            model: 'Gemini 4 Hydrogen',
+            effort: 'low',
+            permissionMode: 'acceptEdits',
+            contextTokens: 10,
+        });
+        expect(withAgyLive({ ...base }, { label: null, mode: '' })).toMatchObject({ model: 'gemini-4-neon', effort: 'high', permissionMode: 'default' });
+    });
+
+    it('reads the last model and mode a log set', () => {
+        expect(agyLogSettings(label('Gemini 4 Neon (High)') + mode('auto') + mode('plan') + label('Gemini 4 Hydrogen (Low)'))).toEqual({ label: 'Gemini 4 Hydrogen (Low)', mode: 'plan' });
+        expect(agyLogSettings(mode(''))).toEqual({ label: null, mode: '' });
+        expect(agyLogSettings('nothing\n')).toEqual({ label: null, mode: null });
+    });
+
+    it("takes the newest log in the conversation, and the chat's settings follow /model, /effort and Shift+Tab", () => {
+        const root = tmp();
+        const logs = path.join(root, 'brain', ID, '.system_generated', 'logs');
+        fs.mkdirSync(logs, { recursive: true });
+        const file = path.join(logs, 'transcript.jsonl');
+        fs.writeFileSync(file, step(0, 'USER_INPUT', { content: changed('Gemini 4 Neon (High)') }) + '\n' + step(1, 'PLANNER_RESPONSE', { model: 'gemini-4-neon-high', input_tokens: 500 }) + '\n');
+        const t = new HerdrTranscript(file, new HerdrImageStore(tmp()), false, 'agy');
+        // No log: the transcript alone, and no mode.
+        expect(t.agentSettings()).toMatchObject({ model: 'Gemini 4 Neon', effort: 'high', permissionMode: null, contextTokens: 500 });
+        fs.mkdirSync(path.join(root, 'log'));
+        fs.writeFileSync(path.join(root, 'log', 'cli-20261210_090000.log'), head(1) + label('Claude Opus 5.5 (Low)') + streaming(ID) + mode('plan'));
+        const live = path.join(root, 'log', 'cli-20261211_170157.log');
+        fs.writeFileSync(live, head(2) + label('Gemini 4 Neon (High)') + mode('auto') + streaming(ID));
+        // A newer process in no conversation (`agy models`) is not this chat's.
+        fs.writeFileSync(path.join(root, 'log', 'cli-20261211_171716.log'), head(3) + label('Orchestrator (Neon)') + mode('plan'));
+        expect(t.agentSettings()).toMatchObject({ model: 'Gemini 4 Neon', effort: 'high', permissionMode: 'auto' });
+        fs.appendFileSync(live, label('Gemini 4 Hydrogen (Low)') + mode('plan'));
+        expect(t.agentSettings()).toMatchObject({ model: 'Gemini 4 Hydrogen', effort: 'low', permissionMode: 'plan', contextTokens: 500 });
+        fs.appendFileSync(live, mode(''));
+        expect(t.agentSettings().permissionMode).toBe('default');
+        // The process went into another conversation: the older one that is in this one says.
+        fs.appendFileSync(live, streaming('0a1b2c3d-0000-4000-8000-000000000009'));
+        expect(agyLiveSettings(file)).toEqual({ label: 'Claude Opus 5.5 (Low)', mode: 'plan' });
     });
 });

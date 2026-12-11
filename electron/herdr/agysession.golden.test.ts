@@ -121,6 +121,12 @@ async function run(m: Mod, c: Case, dir: string): Promise<unknown[]> {
             case 'logs':
                 out.push(look(m.agyLookFromLogs(procs(v.panes), v.roots)));
                 break;
+            case 'logSettings':
+                out.push(m.agyLogSettings(v));
+                break;
+            case 'live':
+                out.push(m.agyLiveSettings(path.join(dir, v)));
+                break;
             case 'conv': {
                 const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
                 Object.defineProperty(process, 'platform', { value: v.platform, configurable: true });

@@ -240,7 +240,7 @@ func TestAgyChatNodeSource(t *testing.T) {
 			"return { transcript: new HerdrTranscript(file, this.images, false, 'agy'), sessionId: s.value };",
 		},
 		"transcript.ts": {
-			"if (this.format === 'agy') return { ...NO_AGENT_SETTINGS };",
+			"if (this.format === 'agy') return withAgyLive(readAgySettings(buf), agyLiveSettings(this.path));",
 			"if (this.format !== 'claude') return [];",
 		},
 	} {

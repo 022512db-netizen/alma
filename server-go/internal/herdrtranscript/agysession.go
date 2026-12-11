@@ -46,6 +46,8 @@ var (
 	agyPsRe        = regexp.MustCompile(`^` + jsS + `*(\d+)` + jsS + `+(` + jsDot + `*)$`)
 	agyLogPidRe    = regexp.MustCompile(`Starting language server process with pid (\d+)`)
 	agyLogStreamRe = regexp.MustCompile(`\] [Ss][Tt][Rr][Ee][Aa][Mm][Ii][Nn][Gg] [Cc][Oo][Nn][Vv][Ee][Rr][Ss][Aa][Tt][Ii][Oo][Nn] (` + agyUUID + `)\b`)
+	agyLogLabelRe  = regexp.MustCompile(`Propagating selected model override to backend: label="([^"\n]*)"`)
+	agyLogModeRe   = regexp.MustCompile(`\] SetCycleMode called: ?([^\r\n]*)`)
 	agyTimeRe      = regexp.MustCompile(`^(\d{4}-\d\d-\d\dT?` + jsS + `?\d\d:\d\d:\d\d)(\.\d+)?(` + jsDot + `*)$`)
 )
 
@@ -315,7 +317,30 @@ func AgyLogConversation(text string) string {
 	return strings.ToLower(all[len(all)-1][1])
 }
 
+// AgyLogSettings is AgyLogSettings: what an agy process last set, as its
+// log says: its model's name ("Gemini 4 Neon (High)") and the mode
+// Shift+Tab cycled it to ("" for the default); nil for not said.
+type AgyLogSettings struct {
+	Label, Mode *string
+}
+
+// AgyLogSettingsOf is agyLogSettings: the model and mode text (whole lines
+// of a log, as latin1 is) sets last, over into.
+func AgyLogSettingsOf(text string, into *AgyLogSettings) *AgyLogSettings {
+	if into == nil {
+		into = &AgyLogSettings{}
+	}
+	for _, m := range agyLogLabelRe.FindAllStringSubmatch(text, -1) {
+		into.Label = ptr(decode([]byte(m[1])))
+	}
+	for _, m := range agyLogModeRe.FindAllStringSubmatch(text, -1) {
+		into.Mode = ptr(trim(m[1]))
+	}
+	return into
+}
+
 type agyLogState struct {
+	AgyLogSettings
 	pid, born float64
 	read      int64
 	id        string
@@ -349,6 +374,7 @@ func agyLogNow(file string, lg *agyLogState) string {
 		if id := AgyLogConversation(text[:nl+1]); id != "" {
 			lg.id = id
 		}
+		AgyLogSettingsOf(text[:nl+1], &lg.AgyLogSettings)
 		rest := text[nl+1:]
 		if len(rest) > 4096 {
 			rest = rest[len(rest)-4096:]
@@ -397,22 +423,9 @@ func AgyLookFromLogs(panes []AgyPaneProcs, roots []string) AgyLook {
 				continue
 			}
 			file := filepath.Join(dir, e.Name())
-			lg := agyLogs.m[file]
+			lg := agyLogOf(file)
 			if lg == nil {
-				head, born, ok := agyLogHead(file)
-				if !ok {
-					continue
-				}
-				pid, found := AgyLogPid(head)
-				// Not written yet: looked at again next time.
-				if !found {
-					if strings.Contains(head, "\n") {
-						agyLogs.m[file] = &agyLogState{pid: -1, born: born}
-					}
-					continue
-				}
-				lg = &agyLogState{pid: pid, born: born}
-				agyLogs.m[file] = lg
+				continue
 			}
 			w, ok := owner[lg.pid]
 			// A pid Windows gave again: the log is an earlier process's.
@@ -433,6 +446,72 @@ func AgyLookFromLogs(panes []AgyPaneProcs, roots []string) AgyLook {
 		if id := agyLogNow(best[pane].file, agyLogs.m[best[pane].file]); id != "" {
 			out.setConversation(pane, id)
 		}
+	}
+	if len(agyLogs.m) > 2000 {
+		agyLogs.m = map[string]*agyLogState{}
+	}
+	return out
+}
+
+// agyLogOf is agyLogOf: the log's entry in agyLogs (held locked), made
+// on the first look; nil until its first line names its pid.
+func agyLogOf(file string) *agyLogState {
+	if lg := agyLogs.m[file]; lg != nil {
+		if lg.pid < 0 {
+			return nil
+		}
+		return lg
+	}
+	head, born, ok := agyLogHead(file)
+	if !ok {
+		return nil
+	}
+	pid, found := AgyLogPid(head)
+	// Not written yet: looked at again next time.
+	if !found {
+		if strings.Contains(head, "\n") {
+			agyLogs.m[file] = &agyLogState{pid: -1, born: born}
+		}
+		return nil
+	}
+	lg := &agyLogState{pid: pid, born: born}
+	agyLogs.m[file] = lg
+	return lg
+}
+
+// AgyLiveSettings is agyLiveSettings: the model and mode the agy in a
+// conversation set last, from the newest log (by name) whose process is in
+// it now; nil when none is. The logs sit in the app data folder whose
+// brain/ holds the transcript.
+func AgyLiveSettings(transcript string) *AgyLogSettings {
+	logs := filepath.Dir(transcript)
+	id := strings.ToLower(filepath.Base(filepath.Dir(filepath.Dir(logs))))
+	if !agyUUIDRe.MatchString(id) {
+		return nil
+	}
+	dir := filepath.Join(filepath.Dir(filepath.Dir(filepath.Dir(filepath.Dir(logs)))), "log")
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	var names []string
+	for _, e := range ents {
+		if strings.HasSuffix(e.Name(), ".log") {
+			names = append(names, e.Name())
+		}
+	}
+	sort.Sort(sort.Reverse(sort.StringSlice(names)))
+	agyLogs.mu.Lock()
+	defer agyLogs.mu.Unlock()
+	var out *AgyLogSettings
+	for _, name := range names {
+		file := filepath.Join(dir, name)
+		lg := agyLogOf(file)
+		if lg == nil || agyLogNow(file, lg) != id {
+			continue
+		}
+		out = &AgyLogSettings{Label: lg.Label, Mode: lg.Mode}
+		break
 	}
 	if len(agyLogs.m) > 2000 {
 		agyLogs.m = map[string]*agyLogState{}

@@ -1109,6 +1109,30 @@
    }
   },
   {
+   "name": "agy/settings-plain/settings",
+   "op": "settings",
+   "file": "agy/settings-plain.jsonl",
+   "format": "agy"
+  },
+  {
+   "name": "agy/settings-other/settings",
+   "op": "settings",
+   "file": "agy/settings-other.jsonl",
+   "format": "agy"
+  },
+  {
+   "name": "agy/basic/settings",
+   "op": "settings",
+   "file": "agy/basic.jsonl",
+   "format": "agy"
+  },
+  {
+   "name": "agy/long/settings",
+   "op": "settings",
+   "file": "agy/long.jsonl",
+   "format": "agy"
+  },
+  {
    "name": "agy/usertext/0",
    "op": "agyUserText",
    "raw": "<USER_REQUEST>\nhi\n</USER_REQUEST>"

@@ -5155,6 +5155,9 @@ async function serveChatStream(svc: HerdrService, ws: WebSocket, url: URL): Prom
             const live = piLive?.next(m => transcript.parsePiLive(m));
             if (live) send({ type: 'items', items: live, end: offset });
             sendQueue();
+            // agy's model, level and mode move with no line in the transcript
+            // (/model, /effort, Shift+Tab): its log says, looked at every few ticks.
+            if (agy && settings && agyTicks % AGY_INDEX_TICKS === 0) sendSettings();
             if (++modelTicks % MODEL_CHECK_TICKS === 0) checkModels();
             if (agents.size > 0 && ++agentTicks % AGENT_CHECK_TICKS === 0) {
                 const settled = settleBackgroundSubagents(transcript.path, agents.values());

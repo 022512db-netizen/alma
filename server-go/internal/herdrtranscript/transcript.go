@@ -339,7 +339,7 @@ func (t *Transcript) PendingQueue() (q []QueuedMessage, err error) {
 func (t *Transcript) AgentSettings() (s *Settings, err error) {
 	defer guard(&err)
 	f := t.format()
-	if f != Claude && f != Pi && f != Codex && f != OpenCode && f != Grok {
+	if f != Claude && f != Pi && f != Codex && f != OpenCode && f != Grok && f != Agy {
 		return &Settings{}, nil
 	}
 	buf, err := t.tail(settingsTail)
@@ -348,6 +348,10 @@ func (t *Transcript) AgentSettings() (s *Settings, err error) {
 	}
 	if f == Claude {
 		return readAgentSettings(buf), nil
+	}
+	// What agy runs on now is in its process's log; the transcript says what the latest turn ran on.
+	if f == Agy {
+		return withAgyLive(readAgySettings(buf), AgyLiveSettings(t.Path)), nil
 	}
 	if f == OpenCode || f == Grok {
 		s = readAgentSettings(buf)

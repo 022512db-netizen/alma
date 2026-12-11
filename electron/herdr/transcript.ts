@@ -4,6 +4,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { agyDbOf, agyHistoryLines } from './agy-history';
+import { agyLiveSettings } from './agy-session';
 import { codexCellOutput, parseCodexCell } from './codex-cell';
 import { codexHomes } from './codex-session';
 import { type LineScan, scanLines, scanSettled } from './line-scan';
@@ -257,12 +258,11 @@ export class HerdrTranscript {
 
     /** The model and effort the session runs on now, read from the end of the file (see `readAgentSettings`). */
     agentSettings(tail = SETTINGS_TAIL): HerdrAgentSettings {
-        if (this.format === 'agy') return { ...NO_AGENT_SETTINGS };
         const fd = fs.openSync(this.path, 'r');
         let buf: Buffer;
         let head = Buffer.alloc(0);
         try {
-            if (this.format !== 'claude' && this.format !== 'opencode' && this.format !== 'grok') {
+            if (this.format === 'pi' || this.format === 'codex') {
                 // pi and Codex name the folder in the file's first line, which the tail may not reach.
                 head = readAt(fd, 0, Math.min(HEAD_LINE_MAX, fs.fstatSync(fd).size));
                 // pi keeps its opening lines too: the thinking level it
@@ -282,6 +282,8 @@ export class HerdrTranscript {
             fs.closeSync(fd);
         }
         if (this.format === 'claude') return readAgentSettings(buf);
+        // What agy runs on now is in its process's log; the transcript says what the latest turn ran on.
+        if (this.format === 'agy') return withAgyLive(readAgySettings(buf), agyLiveSettings(this.path));
         if (this.format === 'opencode' || this.format === 'grok') {
             const out = readAgentSettings(buf);
             if (out.cwd) out.gitBranch = gitBranchOf(out.cwd) ?? out.gitBranch;
@@ -1514,6 +1516,97 @@ export function readCodexSettings(buf: Buffer, head: Buffer = Buffer.alloc(0)): 
         if (out.cwd === null) out.cwd = str(meta.payload.cwd);
         if (out.cwd === str(meta.payload.cwd)) out.gitBranch = str(meta.payload.git?.branch);
     }
+    return out;
+}
+
+/** The levels agy's model names end with, as `/effort` takes them: "Gemini 4 Neon (High)" runs Gemini 4 Neon at high. */
+const AGY_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'];
+
+/** A model's name in agy ("Gemini 4 Neon (High)") as the model and the level it holds; a name without one is the model whole. */
+export function agyModelOf(label: string): { model: string; effort: string | null } {
+    const name = label.trim();
+    const m = /^(.*\S)\s*\(([A-Za-z]+)\)$/.exec(name);
+    if (m && AGY_LEVELS.includes(m[2].toLowerCase())) return { model: m[1], effort: m[2].toLowerCase() };
+    return { model: name, effort: null };
+}
+
+/** A model ID in agy's transcript ("gemini-4-neon-high"), split the same way. */
+export function agyModelIdOf(id: string): { model: string; effort: string | null } {
+    const m = /^(.+)-([a-z]+)$/.exec(id.trim());
+    if (m && AGY_LEVELS.includes(m[2])) return { model: m[1], effort: m[2] };
+    return { model: id.trim(), effort: null };
+}
+
+/** A name as its model ID would spell it: "Claude Opus 5.5 (Low)" as "claude-opus-5-5-low". */
+const agySlug = (label: string) =>
+    label
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '');
+
+/** agy's mode as Claude Code's permission modes name them: '' is the default, "accept-edits" acceptEdits. */
+export function agyPermissionMode(mode: string): string {
+    const m = mode.trim().toLowerCase();
+    if (!m || m === 'default') return 'default';
+    if (m === 'accept-edits' || m === 'acceptedits') return 'acceptEdits';
+    return m;
+}
+
+const RE_AGY_SELECTION = /The user changed setting `Model Selection` from [\s\S]*? to ([^\n]+?)\.(?: |\n|$)/;
+
+/**
+ * What an agy conversation's latest turn ran on, from its transcript: the
+ * newest reply's model ID ("gemini-4-neon-high", the level in it) and its
+ * request's tokens (input plus cache read); the name a model change last
+ * gave it ("Gemini 4 Neon (High)", in the next message the user sent)
+ * stands for the same model where it spells that ID. No mode: agy writes
+ * none there.
+ */
+export function readAgySettings(buf: Buffer): HerdrAgentSettings {
+    const out: HerdrAgentSettings = { ...NO_AGENT_SETTINGS };
+    let id: string | null = null;
+    let label: string | null = null;
+    let contextKnown = false;
+    let end = buf.length;
+    while (end > 0 && !(label !== null && contextKnown)) {
+        const start = buf.lastIndexOf(NEWLINE, end - 1) + 1;
+        const line = buf.subarray(start, end).toString('utf8');
+        end = start > 0 ? start - 1 : 0;
+        const reply = !contextKnown && line.includes('PLANNER_RESPONSE');
+        const change = label === null && line.includes('Model Selection');
+        if (!reply && !change) continue;
+        const e = parseLine(line);
+        if (!e) continue;
+        if (reply && e.type === 'PLANNER_RESPONSE') {
+            if (id === null) id = str(e.model);
+            const tokens = tokenCount(e.input_tokens) + tokenCount(e.cache_read_tokens);
+            if (tokens > 0) {
+                out.contextTokens = tokens;
+                contextKnown = true;
+            }
+        } else if (change && e.type === 'USER_INPUT' && typeof e.content === 'string') {
+            const m = RE_AGY_SELECTION.exec(e.content);
+            if (m && m[1] !== 'None') label = m[1].trim();
+        }
+    }
+    // A reply after the change ran on the model it names, unless its ID is another's.
+    const name = label !== null && (id === null || agySlug(label) === id || id.endsWith('-' + agySlug(label))) ? label : null;
+    const picked = name !== null ? agyModelOf(name) : id !== null ? agyModelIdOf(id) : null;
+    if (picked) {
+        out.model = picked.model;
+        out.effort = picked.effort;
+    }
+    return out;
+}
+
+/** The transcript's settings with what agy's log says it runs on now laid over them. */
+export function withAgyLive(out: HerdrAgentSettings, live: { label: string | null; mode: string | null } | null): HerdrAgentSettings {
+    if (live?.label) {
+        const { model, effort } = agyModelOf(live.label);
+        out.model = model;
+        out.effort = effort;
+    }
+    if (live && live.mode !== null) out.permissionMode = agyPermissionMode(live.mode);
     return out;
 }
 

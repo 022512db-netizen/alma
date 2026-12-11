@@ -77,6 +77,20 @@ func agsOpt(s string) any {
 	return s
 }
 
+// agsLogSettings is an AgyLogSettings as JSON: {label, mode}, null for none.
+func agsLogSettings(s *AgyLogSettings) any {
+	if s == nil {
+		return nil
+	}
+	opt := func(p *string) any {
+		if p == nil {
+			return nil
+		}
+		return *p
+	}
+	return obj("label", opt(s.Label), "mode", opt(s.Mode))
+}
+
 func agsPairs(ps []AgyPair) []any {
 	out := []any{}
 	for _, p := range ps {
@@ -220,6 +234,10 @@ func agsRun(t *testing.T, dir string, c any) []any {
 			out = append(out, agsOpt(AgyLogConversation(csStr(v))))
 		case "logs":
 			out = append(out, agsLook(AgyLookFromLogs(agsProcs(get(v, "panes")), agsRoots(get(v, "roots")))))
+		case "logSettings":
+			out = append(out, agsLogSettings(AgyLogSettingsOf(csStr(v), nil)))
+		case "live":
+			out = append(out, agsLogSettings(AgyLiveSettings(filepath.Join(dir, csStr(v)))))
 		case "conv":
 			goos := map[string]string{"darwin": "darwin", "linux": "linux", "win32": "windows"}[csStr(get(v, "platform"))]
 			if goos == "" {

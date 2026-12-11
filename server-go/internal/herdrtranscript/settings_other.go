@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 )
 
 // headLineMax is HEAD_LINE_MAX: the most of a pi or Codex file's first
@@ -233,4 +234,132 @@ func gitBranchOf(dir string) string {
 		d = up
 	}
 	return ""
+}
+
+// agyLevels is AGY_LEVELS: the levels agy's model names end with, as
+// `/effort` takes them.
+var agyLevels = []string{"low", "medium", "high", "xhigh", "max"}
+
+func isAgyLevel(s string) bool {
+	for _, l := range agyLevels {
+		if l == s {
+			return true
+		}
+	}
+	return false
+}
+
+var (
+	reAgyName      = regexp.MustCompile(`^(` + jsDot + `*` + jsNS + `)` + jsS + `*\(([A-Za-z]+)\)$`)
+	reAgyModelID   = regexp.MustCompile(`^(` + jsDot + `+)-([a-z]+)$`)
+	reAgySlug      = regexp.MustCompile(`[^a-z0-9]+`)
+	reAgySelection = regexp.MustCompile("The user changed setting `Model Selection` from [\\s\\S]*? to ([^\\n]+?)\\.(?: |\\n|$)")
+)
+
+// AgyModelOf is agyModelOf: a model's name in agy ("Gemini 4 Neon (High)")
+// as the model and the level it holds; a name without one is the model whole.
+func AgyModelOf(label string) (model string, effort *string) {
+	name := trim(label)
+	if m := reAgyName.FindStringSubmatch(name); m != nil && isAgyLevel(jsLower(m[2])) {
+		return m[1], ptr(jsLower(m[2]))
+	}
+	return name, nil
+}
+
+// AgyModelIDOf is agyModelIdOf: a model ID in agy's transcript
+// ("gemini-4-neon-high"), split the same way.
+func AgyModelIDOf(id string) (model string, effort *string) {
+	t := trim(id)
+	if m := reAgyModelID.FindStringSubmatch(t); m != nil && isAgyLevel(m[2]) {
+		return m[1], ptr(m[2])
+	}
+	return t, nil
+}
+
+// agySlug is a name as its model ID would spell it: "Claude Opus 5.5
+// (Low)" as "claude-opus-5-5-low".
+func agySlug(label string) string {
+	return strings.Trim(reAgySlug.ReplaceAllString(jsLower(label), "-"), "-")
+}
+
+// AgyPermissionMode is agyPermissionMode: agy's mode as Claude Code's
+// permission modes name them.
+func AgyPermissionMode(mode string) string {
+	m := jsLower(trim(mode))
+	switch m {
+	case "", "default":
+		return "default"
+	case "accept-edits", "acceptedits":
+		return "acceptEdits"
+	}
+	return m
+}
+
+// readAgySettings is readAgySettings: what an agy conversation's latest
+// turn ran on, from its transcript: the newest reply's model ID and its
+// request's tokens; the name a model change last gave it stands for the
+// same model where it spells that ID.
+func readAgySettings(buf []byte) *Settings {
+	out := &Settings{}
+	var id, label *string
+	contextKnown := false
+	end := len(buf)
+	for end > 0 && !(label != nil && contextKnown) {
+		start := bytes.LastIndexByte(buf[:end], '\n') + 1
+		line := decode(buf[start:end])
+		if start > 0 {
+			end = start - 1
+		} else {
+			end = 0
+		}
+		reply := !contextKnown && strings.Contains(line, "PLANNER_RESPONSE")
+		change := label == nil && strings.Contains(line, "Model Selection")
+		if !reply && !change {
+			continue
+		}
+		e := parseLine(line)
+		if e == nil {
+			continue
+		}
+		if reply && is(e, "type", "PLANNER_RESPONSE") {
+			if id == nil {
+				id = str(get(e, "model"))
+			}
+			tokens := tokenCount(get(e, "input_tokens")) + tokenCount(get(e, "cache_read_tokens"))
+			if tokens > 0 {
+				out.ContextTokens = &tokens
+				contextKnown = true
+			}
+		} else if content, ok := get(e, "content").(string); change && is(e, "type", "USER_INPUT") && ok {
+			if m := reAgySelection.FindStringSubmatch(content); m != nil && m[1] != "None" {
+				label = ptr(trim(m[1]))
+			}
+		}
+	}
+	// A reply after the change ran on the model it names, unless its ID is another's.
+	switch {
+	case label != nil && (id == nil || agySlug(*label) == *id || strings.HasSuffix(*id, "-"+agySlug(*label))):
+		m, ef := AgyModelOf(*label)
+		out.Model, out.Effort = &m, ef
+	case id != nil:
+		m, ef := AgyModelIDOf(*id)
+		out.Model, out.Effort = &m, ef
+	}
+	return out
+}
+
+// withAgyLive is withAgyLive: the transcript's settings with what agy's log
+// says it runs on now laid over them.
+func withAgyLive(out *Settings, live *AgyLogSettings) *Settings {
+	if live == nil {
+		return out
+	}
+	if live.Label != nil && *live.Label != "" {
+		m, ef := AgyModelOf(*live.Label)
+		out.Model, out.Effort = &m, ef
+	}
+	if live.Mode != nil {
+		out.PermissionMode = ptr(AgyPermissionMode(*live.Mode))
+	}
+	return out
 }

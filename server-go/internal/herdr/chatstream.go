@@ -427,6 +427,13 @@ func (c *ChatStream) read() {
 		c.out(obj("type", "items", "items", herdrtranscript.ItemsJS(live), "end", c.offset))
 	}
 	c.sendQueue()
+	// agy's model, level and mode move with no line in the transcript
+	// (/model, /effort, Shift+Tab): its log says, looked at every few ticks.
+	if c.agy && c.settings != "" && c.agyTicks%agyIndexTicks == 0 {
+		if err := c.sendSettings(); err != nil {
+			return
+		}
+	}
 	c.modelTicks++
 	if c.modelTicks%modelCheckTicks == 0 {
 		c.checkModels()

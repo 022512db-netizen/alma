@@ -167,11 +167,42 @@ export function agyLogConversation(text: string): string | null {
     return last;
 }
 
-/** Each log read so far: whose it is, when it began, how far it was read and the conversation it was in. */
-const agyLogs = new Map<string, { pid: number; born: number; read: number; id: string | null; tail: string }>();
+/**
+ * What an agy process last set, as its log says: the model it runs by the
+ * name its picker shows ("Gemini 4 Neon (High)", which holds the effort),
+ * and the mode Shift+Tab cycled it to ("auto", "plan", "accept-edits", ''
+ * for the default). Neither is in the transcript until the next message.
+ */
+export interface AgyLogSettings {
+    label: string | null;
+    mode: string | null;
+}
+
+const RE_AGY_LABEL = /Propagating selected model override to backend: label="([^"\n]*)"/g;
+const RE_AGY_MODE = /\] SetCycleMode called: ?([^\r\n]*)/g;
+
+/** The model and mode `text` (whole lines of an agy log) sets last, over `into`. */
+export function agyLogSettings(text: string, into: AgyLogSettings = { label: null, mode: null }): AgyLogSettings {
+    for (let m = RE_AGY_LABEL.exec(text); m; m = RE_AGY_LABEL.exec(text)) into.label = Buffer.from(m[1], 'latin1').toString('utf8');
+    for (let m = RE_AGY_MODE.exec(text); m; m = RE_AGY_MODE.exec(text)) into.mode = m[1].trim();
+    RE_AGY_LABEL.lastIndex = 0;
+    RE_AGY_MODE.lastIndex = 0;
+    return into;
+}
+
+interface AgyLogState extends AgyLogSettings {
+    pid: number;
+    born: number;
+    read: number;
+    id: string | null;
+    tail: string;
+}
+
+/** Each log read so far: whose it is, when it began, how far it was read, the conversation it was in and what it set. */
+const agyLogs = new Map<string, AgyLogState>();
 
 /** Reads what was added to an agy log since the last look, and the conversation it names now. */
-function agyLogNow(file: string, log: { read: number; id: string | null; tail: string }): string | null {
+function agyLogNow(file: string, log: AgyLogState): string | null {
     let fd: number | null = null;
     try {
         fd = fs.openSync(file, 'r');
@@ -183,7 +214,9 @@ function agyLogNow(file: string, log: { read: number; id: string | null; tail: s
             // A line cut by the read is finished by the next one.
             const text = log.tail + buf.subarray(0, n).toString('latin1');
             const nl = text.lastIndexOf('\n');
-            log.id = agyLogConversation(text.slice(0, nl + 1)) ?? log.id;
+            const lines = text.slice(0, nl + 1);
+            log.id = agyLogConversation(lines) ?? log.id;
+            agyLogSettings(lines, log);
             log.tail = text.slice(nl + 1).slice(-4096);
         }
     } catch {
@@ -192,6 +225,67 @@ function agyLogNow(file: string, log: { read: number; id: string | null; tail: s
         if (fd !== null) fs.closeSync(fd);
     }
     return log.id;
+}
+
+/** The log's entry in `agyLogs`, made on the first look; null until its first line names its pid. */
+function agyLogOf(file: string): AgyLogState | null {
+    const had = agyLogs.get(file);
+    if (had) return had.pid < 0 ? null : had;
+    let head = '';
+    let born = 0;
+    try {
+        const fd = fs.openSync(file, 'r');
+        try {
+            const buf = Buffer.alloc(1024);
+            head = buf.subarray(0, fs.readSync(fd, buf, 0, buf.length, 0)).toString('latin1');
+            const st = fs.fstatSync(fd);
+            // When it was begun; an open file's mtime may lag on Windows, but not precede it.
+            born = st.birthtimeMs > 0 ? Math.min(st.birthtimeMs, st.mtimeMs) : st.mtimeMs;
+        } finally {
+            fs.closeSync(fd);
+        }
+    } catch {
+        return null;
+    }
+    const pid = agyLogPid(head);
+    // Not written yet: looked at again next time.
+    if (pid === null) {
+        if (head.includes('\n')) agyLogs.set(file, { pid: -1, born, read: 0, id: null, tail: '', label: null, mode: null });
+        return null;
+    }
+    const log: AgyLogState = { pid, born, read: 0, id: null, tail: '', label: null, mode: null };
+    agyLogs.set(file, log);
+    return log;
+}
+
+/**
+ * The model and mode the agy in a conversation set last, from the newest
+ * log (by name, which is when it began) whose process is in it now; null
+ * when none is, as for a conversation read from another machine. The logs
+ * sit in the app data folder whose `brain/` holds the transcript.
+ */
+export function agyLiveSettings(transcript: string): AgyLogSettings | null {
+    const logs = path.dirname(transcript);
+    const id = path.basename(path.dirname(path.dirname(logs))).toLowerCase();
+    if (!UUID.test(id)) return null;
+    const dir = path.join(path.dirname(path.dirname(path.dirname(path.dirname(logs)))), 'log');
+    let names: string[];
+    try {
+        names = fs.readdirSync(dir).filter(n => n.endsWith('.log'));
+    } catch {
+        return null;
+    }
+    names.sort((a, b) => (a < b ? 1 : a > b ? -1 : 0));
+    let out: AgyLogSettings | null = null;
+    for (const name of names) {
+        const file = path.join(dir, name);
+        const log = agyLogOf(file);
+        if (!log || agyLogNow(file, log) !== id) continue;
+        out = { label: log.label, mode: log.mode };
+        break;
+    }
+    if (agyLogs.size > 2000) agyLogs.clear();
+    return out;
 }
 
 /**
@@ -218,33 +312,8 @@ export function agyLookFromLogs(panes: Map<string, AgyProcess[]>, roots: string[
         }
         for (const name of names) {
             const file = path.join(dir, name);
-            let log = agyLogs.get(file);
-            if (!log) {
-                let head = '';
-                let born = 0;
-                try {
-                    const fd = fs.openSync(file, 'r');
-                    try {
-                        const buf = Buffer.alloc(1024);
-                        head = buf.subarray(0, fs.readSync(fd, buf, 0, buf.length, 0)).toString('latin1');
-                        const st = fs.fstatSync(fd);
-                        // When it was begun; an open file's mtime may lag on Windows, but not precede it.
-                        born = st.birthtimeMs > 0 ? Math.min(st.birthtimeMs, st.mtimeMs) : st.mtimeMs;
-                    } finally {
-                        fs.closeSync(fd);
-                    }
-                } catch {
-                    continue;
-                }
-                const pid = agyLogPid(head);
-                // Not written yet: looked at again next time.
-                if (pid === null) {
-                    if (head.includes('\n')) agyLogs.set(file, { pid: -1, born, read: 0, id: null, tail: '' });
-                    continue;
-                }
-                log = { pid, born, read: 0, id: null, tail: '' };
-                agyLogs.set(file, log);
-            }
+            const log = agyLogOf(file);
+            if (!log) continue;
             const who = owner.get(log.pid);
             // A pid Windows gave again: the log is an earlier process's.
             if (!who || (who.start && log.born < who.start - 60_000)) continue;
