@@ -1,0 +1,58 @@
+{
+ "out": [
+  [
+   "",
+   ""
+  ],
+  [
+   "  \n\r\n",
+   ""
+  ],
+  [
+   "npm warn exec The following package was not found\nnpm notice New major version",
+   "npm warn exec The following package was not found\nnpm notice New major version"
+  ],
+  [
+   "npm warn exec x\nstarting\nError loading config: unknown variant `max`\nbye",
+   "Error loading config: unknown variant `max`"
+  ],
+  [
+   "\u001b[31mfatal\u001b[0m: no auth\r\nline two\r\n",
+   "fatal: no auth"
+  ],
+  [
+   "a\nb\nc\nd\ne",
+   "c\nd\ne"
+  ],
+  [
+   "one error\ntwo failed\nthree panic\nfour Exception here\nok",
+   "two failed\nthree panic\nfour Exception here"
+  ],
+  [
+   "Error: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "…xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+  ],
+  [
+   "ünïcode failed — 中文 error",
+   "ünïcode failed — 中文 error"
+  ]
+ ],
+ "hints": [
+  [
+   127,
+   "\"claude-code-acp\" was not found on me@box.invalid. Install it there (an SSH project's agent runs on its host), or open the project locally."
+  ],
+  [
+   97,
+   "The project folder is not on me@box.invalid."
+  ],
+  [
+   255,
+   "ssh could not connect to me@box.invalid."
+  ],
+  [
+   1,
+   ""
+  ]
+ ]
+}

@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+	"time"
 )
 
 // MergeEnv is {...process.env, ...env}: base with overrides applied in
@@ -93,7 +94,9 @@ func SpawnProcess(command string, args []string, cwd string, env []string, stder
 	if err != nil {
 		return nil, err
 	}
-	cmd := &exec.Cmd{Path: path, Args: append([]string{command}, args...), Dir: cwd, Env: env, Stderr: stderr}
+	// WaitDelay: a child the agent left behind holding its stderr open must
+	// not keep the exit unreported.
+	cmd := &exec.Cmd{Path: path, Args: append([]string{command}, args...), Dir: cwd, Env: env, Stderr: stderr, WaitDelay: 2 * time.Second}
 	cmd.SysProcAttr = sysProcAttr()
 	inR, inW, err := os.Pipe()
 	if err != nil {
@@ -115,12 +118,27 @@ func SpawnProcess(command string, args []string, cwd string, env []string, stder
 	}
 	inR.Close()
 	outW.Close()
-	go func() { _ = cmd.Wait() }()
+	exited := make(chan struct{})
+	code, signal := -1, ""
+	go func() {
+		_ = cmd.Wait()
+		if ps := cmd.ProcessState; ps != nil {
+			if code = ps.ExitCode(); code < 0 {
+				signal = strings.TrimPrefix(ps.String(), "signal: ")
+			}
+		}
+		close(exited)
+	}()
 	proc := cmd.Process
 	return &AgentProcess{
 		Stdout: outR,
 		Stdin:  inW,
 		PID:    proc.Pid,
+		Exited: exited,
+		ExitStatus: func() (int, string) {
+			<-exited
+			return code, signal
+		},
 		Kill: func() error {
 			if err := terminate(proc); err != nil && !errors.Is(err, os.ErrProcessDone) {
 				return err

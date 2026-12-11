@@ -164,6 +164,13 @@ func (h *Host) Model(ctx context.Context, p *nodebridge.TurnPrepareResponse, too
 	}
 	h.mgr.SetSessionModel(p.ThreadID, p.ProviderID, p.ModelID)
 	if _, err := m.InitSession(ctx, tools); err != nil {
+		// An agent that could not start: the turn says so, it does not
+		// wait (Discord: tovelo).
+		if said := agentStartFailure(p.ACP.Config, err); said != nil {
+			h.d.Log("[ACP] Agent failed to start: %v", err)
+			h.mgr.CleanupForProvider(p.ThreadID, p.ProviderID)
+			return nil, said
+		}
 		h.d.Log("[ACP] Error initializing session: %v", err)
 	}
 	normalized := acpsession.NormalizeModelID(p.ACP.AcpCommand, p.ModelID)

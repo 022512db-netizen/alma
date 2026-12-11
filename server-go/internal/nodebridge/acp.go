@@ -31,6 +31,25 @@ type TurnACPConfig struct {
 	// AdditionalDirectories are the project's additional folders
 	// (electron/projectFolders.ts), sent as ACP's additionalDirectories.
 	AdditionalDirectories []string `json:"additionalDirectories,omitempty"`
+	// Agent is the agent as configured, before it was resolved to a local
+	// launch (what runs on an SSH project's host).
+	Agent *TurnACPAgent `json:"agent,omitempty"`
+	// Remote is the agent and host when it runs on an SSH project's host
+	// (agentLaunch's launch.remote).
+	Remote *TurnACPRemote `json:"remote,omitempty"`
+}
+
+// TurnACPAgent is ACPSessionConfig.agent.
+type TurnACPAgent struct {
+	Command string   `json:"command"`
+	Args    []string `json:"args"`
+}
+
+// TurnACPRemote is AgentLaunch.remote: the agent's command and the host's
+// name.
+type TurnACPRemote struct {
+	Command string `json:"command"`
+	Target  string `json:"target"`
 }
 
 // TurnACP is an ACP turn's agent: the session config and the provider's

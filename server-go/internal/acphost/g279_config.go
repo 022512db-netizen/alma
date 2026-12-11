@@ -202,6 +202,7 @@ func BuildTurnACPConfig(ctx context.Context, d ConfigDeps, provider *jsonx.Objec
 	c := &nodebridge.TurnACPConfig{
 		Command: spawn.Command, Args: spawn.Args, Cwd: cwd,
 		AuthMethodID:     acpsession.CodexAcpAuthMethodID(authMethodID, spawn.Command, spawn.Args, d.Inspect),
+		Agent:            &nodebridge.TurnACPAgent{Command: acpCommand, Args: args},
 		APIProviderEnv:   env,
 		LinkedProviderID: linkedID,
 		TargetModelID:    target,
@@ -225,6 +226,7 @@ func BuildTurnACPConfig(ctx context.Context, d ConfigDeps, provider *jsonx.Objec
 			}
 			c.Command = r.Bin
 			c.Args = remoteAgentArgs(r, remoteAgentScript(cwd, acpCommand, args, c.APIProviderEnv))
+			c.Remote = &nodebridge.TurnACPRemote{Command: acpCommand, Target: r.Name}
 			c.SpawnCwd = d.Host.Home
 			if c.SpawnCwd == "" {
 				c.SpawnCwd, _ = os.UserHomeDir()

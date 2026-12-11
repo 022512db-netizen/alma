@@ -74,6 +74,11 @@ type AgentProcess struct {
 	PID   int
 	// Kill stops the agent (SIGTERM; TerminateProcess on Windows).
 	Kill func() error
+	// Exited is closed once the process has ended and its stderr is
+	// drained; ExitStatus is then its exit code (-1 for a signal) and the
+	// signal. Both are optional.
+	Exited     <-chan struct{}
+	ExitStatus func() (code int, signal string)
 }
 
 // SpawnFunc starts the agent: env is the full environment.
@@ -429,9 +434,10 @@ func (m *Model) connectClient(ctx context.Context) error {
 	if m.settings.SpawnCwd != "" {
 		cwd = m.settings.SpawnCwd
 	}
-	proc, err := spawn(m.settings.Command, m.settings.Args, cwd, MergeEnv(os.Environ(), m.settings.Env), stderr)
+	tail := &stderrTail{w: stderr}
+	proc, err := spawn(m.settings.Command, m.settings.Args, cwd, MergeEnv(os.Environ(), m.settings.Env), tail)
 	if err != nil {
-		return err
+		return &SpawnError{Command: m.settings.Command, Err: err}
 	}
 	if proc == nil || proc.Stdout == nil || proc.Stdin == nil {
 		return errors.New("Failed to spawn agent process with stdio")
@@ -457,7 +463,7 @@ func (m *Model) connectClient(ctx context.Context) error {
 	}
 	initResult, err := conn.Initialize(ctx, init)
 	if err != nil {
-		return err
+		return startFailure(proc, m.settings.Command, tail, err)
 	}
 	caps, _ := mustGet(initResult, "agentCapabilities").(*jsjson.Object)
 	canLoad, _ := mustGet(caps, "loadSession").(bool)
