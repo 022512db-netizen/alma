@@ -27894,3 +27894,13 @@ recentThreadsDB returns one ("channel read", "updatedAt not an ISO stamp",
 ...), and an unset hook says "Go start off" / "Go ack off". Tests:
 personal TestG375NodeWhys, threadshttp TestG375AckDefer, server
 TestG179PersonalStartTurnNode.
+
+## G375b — a thread read left to Node for its images says which case
+
+"proxy GET /api/threads/:id (image parts)" did not say which of
+extractAndPersistImages' rewrites (or which shape) sent the row to Node.
+imageRowWhy names it: "image data URL", "stale gallery URL",
+"inline file part", "tool image base64", "gallery cache schema",
+"no public port", a part's shape. The wake reads
+"(image parts: <case>)", so the next port (Node's rewrite in Go) starts
+from the case users hit. Test: threadshttp TestG375bImageWhys.

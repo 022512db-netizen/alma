@@ -31,22 +31,28 @@ import (
 // image_base64 and image_cache_file, image_url}; image file parts only
 // count toward the index.
 func (s *Service) imageRowForBroadcast(tx dbtx, row *jsonx.Object) bool {
+	return s.imageRowWhy(tx, row) == ""
+}
+
+// imageRowWhy is imageRowForBroadcast saying why a row is Node's: a fixed
+// phrase for the wake reason (G375b), "" when Go answers it.
+func (s *Service) imageRowWhy(tx dbtx, row *jsonx.Object) string {
 	if s.PublicPort == 0 {
-		return false
+		return "no public port"
 	}
 	id, _ := row.Val("id").(string)
 	msg, ok := jsonx.AsObject(row.Val("message"))
 	if id == "" || !ok {
-		return false
+		return "row shape"
 	}
 	list, ok := msg.Val("parts").([]any)
 	if !ok {
-		return false
+		return "parts not a list"
 	}
 	// ensureGalleryCacheReady rebuilds a cache of another schema first.
 	var version string
 	if err := tx.QueryRow(`SELECT value FROM gallery_cache_meta WHERE key = 'schema_version'`).Scan(&version); err != nil || version != "2" {
-		return false
+		return "gallery cache schema"
 	}
 	galleryFile := func(n int) (string, bool, error) {
 		var fp sql.NullString
@@ -71,50 +77,54 @@ func (s *Service) imageRowForBroadcast(tx dbtx, row *jsonx.Object) bool {
 	for _, p := range list {
 		po, ok := jsonx.AsObject(p)
 		if !ok {
-			return false
+			return "part not an object"
 		}
 		if po.Val("type") == "file" {
 			mt, mtOK := po.Val("mediaType").(string)
 			if !mtOK && po.Val("mediaType") != nil {
-				return false
+				return "file part mediaType"
 			}
 			url, urlOK := po.Val("url").(string)
 			if !urlOK && po.Val("url") != nil {
-				return false
+				return "file part url"
 			}
 			switch {
 			case strings.Contains(mt, "image"):
 				// slimMessageImagesForRenderer counts image/ types only.
 				if !strings.HasPrefix(mt, "image/") {
-					return false
+					return "image mediaType"
 				}
 				n := imageIndex
 				imageIndex++
 				if strings.Contains(url, marker) {
 					continue
 				}
-				if _, has, err := galleryFile(n); err != nil || has {
-					return false
+				_, has, err := galleryFile(n)
+				if err != nil {
+					return "gallery row read"
+				}
+				if has {
+					return "stale gallery URL" // a gallery file at another port
 				}
 				if strings.HasPrefix(url, "data:") {
-					return false
+					return "image data URL"
 				}
 			case mtOK && strings.HasPrefix(url, "data:"):
 				// isPersistableInlineFilePart: text-like and DOCX parts
 				// stay inline (processFilePartsToText reads them).
 				name, nameOK := po.Val("filename").(string)
 				if !nameOK && po.Val("filename") != nil {
-					return false
+					return "file part filename"
 				}
 				if !inlineStays(mt, name) {
-					return false
+					return "inline file part"
 				}
 			}
 			continue
 		}
 		if out := flatToolImage(po); out != nil {
 			if _, ok := out.Val("image_base64").(string); ok {
-				return false
+				return "tool image base64"
 			}
 		}
 	}
@@ -135,7 +145,7 @@ func (s *Service) imageRowForBroadcast(tx dbtx, row *jsonx.Object) bool {
 		imageIndex++
 		fp, has, err := galleryFile(n)
 		if err != nil {
-			return false
+			return "gallery row read"
 		}
 		if !has {
 			continue
@@ -146,7 +156,7 @@ func (s *Service) imageRowForBroadcast(tx dbtx, row *jsonx.Object) bool {
 		slim.Set("image_url", "http://"+marker+filepath.Base(fp))
 		po.Set("output", slim)
 	}
-	return true
+	return ""
 }
 
 // inlineStays reports whether extractAndPersistImages leaves a non-image

@@ -970,7 +970,7 @@ func readGetThread(tx dbtx, id string, live bool, win ...*threadWindowReq) (*jso
 // a row with image parts is answered as extractAndPersistImages +
 // slimMessageForRenderer answer it when images says the row needs no
 // rewrite (changing it in place); nil, or a row it refuses, is Node's.
-func readGetThreadImages(tx dbtx, id string, live bool, images func(dbtx, *jsonx.Object) bool, win ...*threadWindowReq) (*jsonx.Object, error) {
+func readGetThreadImages(tx dbtx, id string, live bool, images func(dbtx, *jsonx.Object) string, win ...*threadWindowReq) (*jsonx.Object, error) {
 	var w *threadWindowReq
 	if len(win) > 0 {
 		w = win[0]
@@ -980,7 +980,7 @@ func readGetThreadImages(tx dbtx, id string, live bool, images func(dbtx, *jsonx
 
 // readGetThreadImagesAt is readGetThreadImages after a dead-path repair
 // when repaired (readThreadWindowAt).
-func readGetThreadImagesAt(tx dbtx, id string, live bool, images func(dbtx, *jsonx.Object) bool, w *threadWindowReq, repaired bool) (*jsonx.Object, error) {
+func readGetThreadImagesAt(tx dbtx, id string, live bool, images func(dbtx, *jsonx.Object) string, w *threadWindowReq, repaired bool) (*jsonx.Object, error) {
 	t, err := readThreadWindowWF(tx, id, w, repaired, true, live)
 	if err != nil || t == nil {
 		return t, err
@@ -1004,8 +1004,17 @@ func readGetThreadImagesAt(tx dbtx, id string, live bool, images func(dbtx, *jso
 	for _, v := range t.Val("messages").([]any) {
 		row := v.(*jsonx.Object)
 		img, err := imageLike(row.Val("message"))
-		if err != nil || img && (images == nil || !images(tx, row)) {
+		if err != nil || !img {
+			if err != nil {
+				return nil, deferWhy("image parts")
+			}
+			continue
+		}
+		if images == nil {
 			return nil, deferWhy("image parts")
+		}
+		if why := images(tx, row); why != "" {
+			return nil, deferWhy("image parts: " + why) // G375b: which case
 		}
 	}
 	return t, nil
@@ -1014,11 +1023,11 @@ func readGetThreadImagesAt(tx dbtx, id string, live bool, images func(dbtx, *jso
 // threadImages is getThread's image pass: the broadcast's (same rules, same
 // gallery cache). Kill switch ALMA_NODE_GET_THREAD_IMAGES=1: image threads
 // are read by Node, as before.
-func (s *Service) threadImages() func(dbtx, *jsonx.Object) bool {
+func (s *Service) threadImages() func(dbtx, *jsonx.Object) string {
 	if os.Getenv("ALMA_NODE_GET_THREAD_IMAGES") == "1" {
 		return nil
 	}
-	return s.imageRowForBroadcast
+	return s.imageRowWhy
 }
 
 // ---- branch ------------------------------------------------------------------
