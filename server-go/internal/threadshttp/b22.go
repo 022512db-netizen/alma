@@ -744,6 +744,10 @@ type deferReason struct{ why string }
 func (d *deferReason) Error() string { return "deferred to Node: " + d.why }
 func (d *deferReason) Unwrap() error { return errDefer }
 
+// DeferWhy puts the why in the Node wake reason (httpx.DeferWhy): every
+// deferWhy phrase is fixed text from this package, never thread data.
+func (d *deferReason) DeferWhy() string { return d.why }
+
 // deferTrace is set when getThread logs its deferrals.
 var deferTrace = os.Getenv("ALMA_GO_LAZY_TRACE") == "1" || os.Getenv("ALMA_GO_BRIDGE_TRACE") == "1"
 

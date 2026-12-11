@@ -210,7 +210,7 @@ func diffToolMessages(tx dbtx, threadID string) ([]any, error) {
 		return nil, err
 	}
 	if n > 0 {
-		return nil, errDefer
+		return nil, deferWhy("surrogate escape in tool parts")
 	}
 	return messagesTable.All(tx, `WHERE (`+where+`) ORDER BY "timestamp" ASC`, threadID)
 }
@@ -237,7 +237,7 @@ func eachToolPart(rows []any, fn func(row, part *jsonx.Object) error) error {
 		case []any:
 			for _, p := range ps {
 				if p == nil {
-					return errDefer
+					return deferWhy("null tool part")
 				}
 				if o, ok := jsonx.AsObject(p); ok {
 					if err := fn(row, o); err != nil {
@@ -246,7 +246,7 @@ func eachToolPart(rows []any, fn func(row, part *jsonx.Object) error) error {
 				}
 			}
 		default:
-			return errDefer
+			return deferWhy("tool parts not an array")
 		}
 	}
 	return nil
@@ -265,7 +265,7 @@ func editInput(input any) (filePath, oldS, newS string, ok bool, err error) {
 	os, ok2 := o.(string)
 	ns, ok3 := n.(string)
 	if !ok1 || !ok2 || !ok3 {
-		return "", "", "", false, errDefer
+		return "", "", "", false, deferWhy("edit input not strings")
 	}
 	return fps, os, ns, true, nil
 }
@@ -280,7 +280,7 @@ func writeInput(input any) (filePath, content string, ok bool, err error) {
 	fps, ok1 := fp.(string)
 	cs, ok2 := c.(string)
 	if !ok1 || !ok2 {
-		return "", "", false, errDefer
+		return "", "", false, deferWhy("write input not strings")
 	}
 	return fps, cs, true, nil
 }
@@ -418,7 +418,7 @@ func (s *Service) fileWrites(w http.ResponseWriter, r *http.Request, _ []byte, _
 					if jsonx.Truthy(replaceAll) {
 						next, ok := jsSplitJoin(tracked, oldS, newS)
 						if !ok {
-							return errDefer
+							return deferWhy("replace all split")
 						}
 						last[filePath] = next
 					} else {
@@ -439,7 +439,7 @@ func (s *Service) fileWrites(w http.ResponseWriter, r *http.Request, _ []byte, _
 		for _, c := range changes {
 			ts, ok := c.Val("timestamp").(string)
 			if !ok || !strictISO.MatchString(ts) {
-				return errDefer
+				return deferWhy("change timestamp not strict ISO")
 			}
 		}
 		sort.SliceStable(changes, func(i, j int) bool {
@@ -599,7 +599,7 @@ func netDiffStats(rows []any) (additions, deletions, files int, err error) {
 				if jsonx.Truthy(propVal(input, "replace_all")) {
 					next, ok := jsSplitJoin(content, oldS, newS)
 					if !ok {
-						return errDefer
+						return deferWhy("replace all split")
 					}
 					written[filePath] = next
 				} else {
@@ -657,7 +657,7 @@ func (s *Service) diffStats(w http.ResponseWriter, r *http.Request, _ []byte, _ 
 	}
 	updatedAt, ok := th.Val("updatedAt").(string)
 	if !ok {
-		return errDefer
+		return deferWhy("updatedAt not a string")
 	}
 	additions, deletions, nfiles, err := netDiffStats(rows)
 	if err != nil {

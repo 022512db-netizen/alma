@@ -306,7 +306,7 @@ func writeTx(ctx context.Context, db *sql.DB, fn func(tx *sql.Tx) error) error {
 		if !errors.Is(err, errDefer) {
 			log.Printf("[threads-http] deferring after %v", err)
 		}
-		return errDefer
+		return keepWhy(err)
 	}
 	if err := tx.Commit(); err != nil {
 		return errDefer
@@ -351,9 +351,18 @@ func readTx(_ context.Context, db *sql.DB, fn func(tx dbtx) error) error {
 		return errDefer
 	}
 	if ferr != nil {
-		return errDefer
+		return keepWhy(ferr)
 	}
 	return nil
+}
+
+// keepWhy is the deferral a transaction hands back: fn's own when it is
+// one (its fixed why reaches the Node wake reason, G360), else errDefer.
+func keepWhy(err error) error {
+	if errors.Is(err, errDefer) {
+		return err
+	}
+	return errDefer
 }
 
 // connTx runs a transaction's statements on its connection.

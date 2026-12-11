@@ -29,6 +29,11 @@ func DeferWhy(err error) string {
 	if errors.As(err, &d) {
 		return d.Why
 	}
+	// A package's own deferral type with a fixed why (threadshttp's).
+	var w interface{ DeferWhy() string }
+	if errors.As(err, &w) {
+		return w.DeferWhy()
+	}
 	return ""
 }
 

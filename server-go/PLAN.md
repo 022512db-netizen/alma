@@ -27667,3 +27667,14 @@ runs in Go (providers.Service.ResolveSystemProxy = s.systemProxy): each
 request (the test URL, then the country lookup) goes through the proxy
 resolved for its own origin, or direct with the IPv4 pin and custom CA,
 as getSystemProxyDispatcher does.
+
+## G360 — thread reads say why they woke Node
+
+0.4.2498 wakes showed bare "proxy GET /api/threads/:id" and
+".../file-writes". threadshttp's deferReason now has DeferWhy(), which
+httpx.DeferWhy reads, so the wake reason carries the rule (fixed
+phrases only: "path not rebuilt", "surrogate escape in tool parts", ...).
+The file-writes and diff-stats deferrals got names.
+readTx and writeTx used to flatten every error to a bare errDefer, so
+getThread's whys never reached the wake reason either; they now keep a
+deferral's own error (keepWhy).
