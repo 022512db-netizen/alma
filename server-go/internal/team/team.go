@@ -22,7 +22,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -332,8 +331,10 @@ func conditional(r *http.Request) bool {
 }
 
 // containsDotFile is send's check on the file's path parts.
+// containsDotFile is send's check over normalize(path).split(sep): on
+// Windows both separators split.
 func containsDotFile(p string) bool {
-	for _, part := range strings.Split(p, "/") {
+	for _, part := range strings.FieldsFunc(p, func(c rune) bool { return c < 0x80 && os.IsPathSeparator(uint8(c)) }) {
 		if len(part) > 1 && part[0] == '.' {
 			return true
 		}
@@ -375,10 +376,10 @@ func (s *service) file(w http.ResponseWriter, r *http.Request, _ []byte, _ bool)
 }
 
 // FileDeferred reports a files request whose send() answer is not
-// reproduced: Windows paths, and validators or ranges under the kill switch
-// (G234: sendRegular answers send's 304 and defers the rest itself).
+// reproduced: validators or ranges under the kill switch (G234:
+// sendRegular answers send's 304 and defers the rest itself).
 func FileDeferred(r *http.Request) bool {
-	return runtime.GOOS == "windows" || (conditional(r) && httpx.ConditionalInNode())
+	return conditional(r) && httpx.ConditionalInNode()
 }
 
 // SendFile is res.sendFile(file) behind Cache-Control: private,

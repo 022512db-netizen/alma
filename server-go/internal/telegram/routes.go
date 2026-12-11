@@ -286,9 +286,6 @@ func (m *usersMap) set(k any, user *jsonx.Object) {
 var errNodeReports = errors.New("telegram: Node reports this error")
 
 func detectTelegramUsers(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
-	if runtime.GOOS == "windows" {
-		return httpx.ErrDefer // readdir's order is the filesystem's there
-	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return httpx.ErrDefer
@@ -310,7 +307,20 @@ func exists(p string) bool {
 }
 
 // readNames is fs.readdirSync's names (libuv sorts them with strcmp).
+// On Windows libuv keeps the file system's order, and so does Readdirnames.
 func readNames(dir string) ([]string, error) {
+	if runtime.GOOS == "windows" {
+		f, err := os.Open(dir)
+		if err != nil {
+			return nil, errNodeReports
+		}
+		defer f.Close()
+		names, err := f.Readdirnames(-1)
+		if err != nil {
+			return nil, errNodeReports
+		}
+		return names, nil
+	}
 	ents, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, errNodeReports

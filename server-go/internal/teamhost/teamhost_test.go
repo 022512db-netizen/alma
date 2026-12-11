@@ -201,7 +201,7 @@ func TestNativeReads(t *testing.T) {
 	}
 	res, body = get(t, rt, "GET", "/api/team/files/a.png", "Bearer good", nil)
 	if team.FileDeferred(res.Request) {
-		// Windows: files are Node's (team.FileDeferred), so the fake backend answers.
+		// Under ALMA_NODE_FILE_CONDITIONAL with validators files are Node's, so the fake backend answers.
 		if res.StatusCode != 418 {
 			t.Fatalf("file (deferred): %d %s", res.StatusCode, body)
 		}

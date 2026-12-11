@@ -142,17 +142,21 @@ func (rt *Runtime) teamName(ctx context.Context) (string, error) {
 	return t, nil
 }
 
-// osUserName is os.userInfo().username. Windows (DOMAIN\user in Go) is
-// left to Node.
+// osUserName is os.userInfo().username. On Windows libuv asks
+// GetUserNameW, the account name alone; Go names it DOMAIN\user.
 func osUserName() (string, error) {
-	if runtime.GOOS == "windows" {
-		return "", errDefer
-	}
 	u, err := user.Current()
-	if err != nil || u.Username == "" {
+	if err != nil {
 		return "", errDefer
 	}
-	return u.Username, nil
+	name := u.Username
+	if runtime.GOOS == "windows" {
+		name = name[strings.LastIndex(name, `\`)+1:]
+	}
+	if name == "" {
+		return "", errDefer
+	}
+	return name, nil
 }
 
 // gravatarHash is service.ts gravatarHash: sha256 of the trimmed,
@@ -461,7 +465,7 @@ func (rt *Runtime) teamFilePath(ctx context.Context, raw string) (any, error) {
 	if !ok {
 		return nil, errDefer // Express answers 400 itself
 	}
-	if name == "" || strings.Contains(name, "/") || strings.HasPrefix(name, ".") || rt.cfg.DataDir == "" {
+	if name == "" || !plainBase(name) || strings.HasPrefix(name, ".") || rt.cfg.DataDir == "" {
 		if rt.cfg.DataDir == "" {
 			return nil, errDefer
 		}
@@ -483,6 +487,19 @@ func (rt *Runtime) teamFilePath(ctx context.Context, raw string) (any, error) {
 		return nil, errDefer
 	}
 	return filepath.Join(rt.cfg.DataDir, "gallery_cache", name), nil
+}
+
+// plainBase is name === path.basename(name): no separator, and on Windows
+// (path.win32) no backslash and no drive letter in front either.
+func plainBase(name string) bool {
+	if runtime.GOOS != "windows" {
+		return !strings.Contains(name, "/")
+	}
+	if strings.ContainsAny(name, `/\`) {
+		return false
+	}
+	c := name[0] | 0x20
+	return len(name) < 2 || name[1] != ':' || c < 'a' || c > 'z'
 }
 
 // ---- the listener's side ------------------------------------------------------

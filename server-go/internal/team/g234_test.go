@@ -60,7 +60,7 @@ func TestG234SendConditional(t *testing.T) {
 			}
 		}
 	}
-	if FileDeferred(httptest.NewRequest("GET", "/x", nil)) != (os.PathSeparator == '\\') {
+	if FileDeferred(httptest.NewRequest("GET", "/x", nil)) {
 		t.Fatal("FileDeferred plain")
 	}
 	t.Setenv("ALMA_NODE_FILE_CONDITIONAL", "1")

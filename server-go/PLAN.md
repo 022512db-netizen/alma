@@ -26969,3 +26969,21 @@ is not a string, an unset HOME, and an errno outside dirsError's map.
   once through wsl.exe (wslHomeOf), and no CLAUDE_CONFIG_DIR/CODEX_HOME.
   wslRoots and wslHomeOf in herdr/commands_wsl.go.
 - Tests: herdr/g315_test.go (every OS; fake hosts and a fake wsl.exe).
+
+## G316: Telegram user detection and the team host's name (Windows)
+
+- POST /api/settings/detect-telegram-users went to Node on Windows,
+  because readdirSync keeps the file system's order there. readNames now
+  reads that order on Windows too (Readdirnames, unsorted), and the defer
+  is gone.
+- teamhost osUserName (the host's name when settings name none) went to
+  Node on Windows. libuv's os.userInfo().username is GetUserNameW, the
+  account name alone. Go's user.Current gives DOMAIN\user, so the name
+  after the last backslash is used.
+- Team files (/api/team/files/:name, loopback and member listener) went
+  to Node on Windows (team.FileDeferred). Go sends them there now. The
+  name check is path.win32.basename (plainBase: no backslash, no drive
+  letter in front), and send's dotfile check splits on both separators.
+- Tests: telegram/g316_test.go (folder order per OS), teamhost/g316_test.go
+  and team/g316_test.go. teamhost TestGoReads and
+  TestHostIdentityFallbacks pass on Windows now.
