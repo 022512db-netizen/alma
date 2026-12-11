@@ -26800,3 +26800,13 @@ without waking Node. A helper found on Windows (only a test stand-in
 there) leaves the daemon ensure to Node. Kill switch: ALMA_NODE_WIN_PATHS=1.
 The remaining nodePaths callers are macOS-only (SimTool, the computer-use
 MCP registration) or have their own Windows branch (bash, process.env).
+
+## G304 — end resources on Windows
+
+finalizeTurn's end-resource extraction ran in Node on every Windows turn
+with a long enough reply. It is Go's there now: the workspace path and the
+home dir must resolve without a cwd (checked before the tool model is
+asked), `~/x` is path.win32.join(USERPROFILE, x) and a relative candidate
+path.win32.resolve(workspace, x). A drive-relative candidate on another
+drive (D:x) would read that drive's cwd in Node; Go skips it with a log.
+Kill switch: ALMA_NODE_WIN_END_RESOURCES=1.

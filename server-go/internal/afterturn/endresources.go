@@ -7,8 +7,8 @@ package afterturn
 // mergeEndResources(current, resources) }) plus message_updated.
 //
 // Go hands the step to Node before anything is sent for a workspace path
-// that is not absolute (path.resolve would read Node's cwd) and on Windows
-// (Node's path is win32 there).
+// that is not absolute (path.resolve would read Node's cwd). On Windows
+// (G304) the paths are path.win32's (winpaths.go).
 
 import (
 	"context"
@@ -292,7 +292,12 @@ func (s *Service) extractEndResources(ctx context.Context, msg *jsonx.Object, wo
 	if err != nil {
 		return nil, err
 	}
-	if runtime.GOOS == "windows" || (workspacePath != "" && !strings.HasPrefix(workspacePath, "/")) {
+	win := runtime.GOOS == "windows"
+	if win {
+		if !winEndResourcesOK(workspacePath) {
+			return nil, errNode
+		}
+	} else if workspacePath != "" && !strings.HasPrefix(workspacePath, "/") {
 		return nil, errNode
 	}
 	pid, mid, ok, err := s.toolModel(ctx, s.DB(), toolModelSkips{
@@ -366,9 +371,16 @@ func (s *Service) extractEndResources(ctx context.Context, msg *jsonx.Object, wo
 		if p == "" {
 			continue
 		}
-		p = expandHome(p, home)
-		if !probablyAbsolute(p) && workspacePath != "" {
-			p = resolvePath(workspacePath, p)
+		if win {
+			if p, ok = winResolveCandidate(p, home, workspacePath); !ok {
+				log.Printf("[EndResources] Skipping a path on another drive's cwd: %s", co.Val("path"))
+				continue
+			}
+		} else {
+			p = expandHome(p, home)
+			if !probablyAbsolute(p) && workspacePath != "" {
+				p = resolvePath(workspacePath, p)
+			}
 		}
 		if !probablyAbsolute(p) {
 			continue
