@@ -27,6 +27,7 @@ describe('native tools per platform', () => {
             'SlashCommand',
             'Task',
             'TaskOutput',
+            'PresentationValidate',
         ]) {
             expect(nativeKindOnPlatform(kind, 'win32')).toBe(true);
         }

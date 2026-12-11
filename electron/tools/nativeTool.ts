@@ -71,7 +71,8 @@ export function tagNativeTool<T extends object>(
  * WebFetch, WebSearch and ToolSearch, which touch no paths, as everywhere;
  * run_script in Go's Bun sandbox, with libuv's required variables; Skill
  * and SlashCommand, /ls in the file system's order; Task and TaskOutput,
- * the subagent's environment note naming Git Bash or PowerShell);
+ * the subagent's environment note naming Git Bash or PowerShell;
+ * PresentationValidate, its output_path by path.win32.relative);
  * the browsers stay Node's there.
  * Bash under PowerShell is never sent to Go.
  */
@@ -102,6 +103,7 @@ const WINDOWS_NATIVE_KINDS: ReadonlySet<string> = new Set([
     'SlashCommand',
     'Task',
     'TaskOutput',
+    'PresentationValidate',
 ]);
 
 /** Go may run this kind on this platform. */

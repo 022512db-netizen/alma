@@ -26743,3 +26743,14 @@ Node-less turn there had no setup for it (almaBin read nodePaths). Now:
   stay Node's there, and Bash under PowerShell.
 - ALMA_NODE_WIN_SHELL=1 leaves the note to Node again;
   ALMA_NODE_WIN_NATIVE_TOOLS=1 keeps every tool in Node.
+
+## G299 — PresentationValidate runs in Go on Windows
+
+- presentations.Validate no longer refuses Windows: output_path is
+  path.win32.relative's, which filepath.Rel matches there (case-insensitive,
+  backslashes) for a drive or UNC outputPath; a rooted \x, a drive-relative
+  C:x and a \\?\ path stay Node's (absOutput).
+- nativeTool.ts and turnprep add PresentationValidate to the Windows kinds;
+  only Browser*, ChromeRelay* and Bash under PowerShell stay Node's there.
+- The deck test helper escapes Windows paths in its JSON; TestLocalModel
+  skips on Windows, where the route is Node's.

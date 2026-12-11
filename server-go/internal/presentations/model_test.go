@@ -3,6 +3,7 @@ package presentations
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -11,7 +12,7 @@ import (
 
 // deck is a minimal valid presentation.json; edit patches it.
 func deck(id, out, updated string, edit func(o *jsonx.Object)) string {
-	v, err := jsonx.Parse([]byte(`{"version":1,"revision":2,"id":"` + id + `","title":"T","outputPath":"` + out + `","assetBasePath":".",
+	v, err := jsonx.Parse([]byte(`{"version":1,"revision":2,"id":"` + id + `","title":"T","outputPath":"` + strings.ReplaceAll(out, `\`, `\\`) + `","assetBasePath":".",
 		"theme":{"name":"t"},"story":{"audience":"a","purpose":"p","coreMessage":"m","narrative":["x"]},
 		"design":{"visualDirection":"v","imageDirection":"i"},
 		"slides":[{"id":"s1","layoutKey":"k","elements":[{"type":"text","id":"t1","x":0,"y":0,"w":1,"h":1,"text":"  hi  "}]}],
@@ -48,6 +49,9 @@ func setElements(els string) func(o *jsonx.Object) {
 }
 
 func TestLocalModel(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the route is Node's on Windows (ready)")
+	}
 	root := t.TempDir()
 	resolved := filepath.Join(root, "deck.pptx")
 	model := func(pid any) (string, bool) {

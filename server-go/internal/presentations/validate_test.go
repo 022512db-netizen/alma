@@ -2,6 +2,7 @@ package presentations
 
 import (
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -18,7 +19,11 @@ func TestValidate(t *testing.T) {
 	}
 
 	writeState(t, root, "ok", deck("ok", out, "2026-01-02T00:00:00Z", nil))
-	if got, ok := run("ok", noRoles); !ok || got != `{"valid":true,"errors":[],"warnings":[],"slide_count":1,"output_path":"decks/d.pptx"}` {
+	rel := "decks/d.pptx"
+	if runtime.GOOS == "windows" {
+		rel = `decks\\d.pptx` // JSON of path.win32.relative's decks\d.pptx
+	}
+	if got, ok := run("ok", noRoles); !ok || got != `{"valid":true,"errors":[],"warnings":[],"slide_count":1,"output_path":"`+rel+`"}` {
 		t.Fatalf("ok: %v %s", ok, got)
 	}
 

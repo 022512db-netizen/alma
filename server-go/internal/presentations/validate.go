@@ -52,7 +52,7 @@ var unsafeSVG = []*regexp.Regexp{
 // root. roles is getPresentationLayout(key)?.roles. It returns the tool's
 // output as JSON text, or ok=false for Node.
 func Validate(root, id string, roles func(string) ([]string, bool)) (string, bool) {
-	if runtime.GOOS == "windows" || !filepath.IsAbs(root) || !simpleSegment(id) {
+	if !filepath.IsAbs(root) || !simpleSegment(id) {
 		return "", false
 	}
 	raw, err := os.ReadFile(filepath.Join(root, ".alma", "presentations", id, "presentation.json"))
@@ -65,7 +65,7 @@ func Validate(root, id string, roles func(string) ([]string, bool)) (string, boo
 	}
 	spec := v.(*jsonx.Object)
 	out, _ := spec.Val("outputPath").(string)
-	if !strings.HasPrefix(out, "/") || strings.ContainsRune(out, 0) {
+	if !absOutput(out) || strings.ContainsRune(out, 0) {
 		return "", false
 	}
 	rel, err := filepath.Rel(filepath.Clean(root), filepath.Clean(out))
@@ -92,6 +92,18 @@ func Validate(root, id string, roles func(string) ([]string, bool)) (string, boo
 	res.Set("slide_count", float64(len(slides)))
 	res.Set("output_path", rel) // path.relative(...) || '.': Rel gives "." for the root itself
 	return jsonx.MarshalString(res), true
+}
+
+// absOutput: path.relative(root, out) reads out as it stands. On Windows
+// (G299) that is a drive or UNC path; path.win32 resolves a rooted \x
+// against the cwd's drive, and a \\?\ path its own way, which Go leaves to
+// Node. path.win32.relative compares case-insensitively, as filepath.Rel
+// does there.
+func absOutput(out string) bool {
+	if runtime.GOOS != "windows" {
+		return strings.HasPrefix(out, "/")
+	}
+	return filepath.IsAbs(out) && !strings.HasPrefix(out, `\\?\`) && !strings.HasPrefix(out, `//?/`)
 }
 
 // validText: readFile(path, "utf8") then JSON.parse reads it as Go does.
