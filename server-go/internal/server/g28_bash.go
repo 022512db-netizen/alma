@@ -42,10 +42,15 @@ func bashBlockInGo() bool { return os.Getenv("ALMA_NODE_GEN_BASH") != "1" }
 // goBashBlock is goNativeBashConfig(threadID).bash: nil with why when Node
 // gives none (or Go cannot tell what Node's would be).
 func (s *Server) goBashBlock(ctx context.Context, db *sql.DB, threadID string) (*nodebridge.TurnNativeBash, string) {
-	if runtime.GOOS == "windows" {
-		return nil, "windows (Git Bash or PowerShell)"
+	win := runtime.GOOS == "windows"
+	if win && !winBashInGo() {
+		return nil, "windows (ALMA_NODE_WIN_BASH)"
 	}
-	if s.nodeGetenv("ALMA_GO_NATIVE_BASH") == "0" {
+	getenv := s.nodeGetenv
+	if win {
+		getenv = s.nodeGetenvFold
+	}
+	if getenv("ALMA_GO_NATIVE_BASH") == "0" {
 		return nil, "ALMA_GO_NATIVE_BASH=0"
 	}
 	if leadThread(threadID) && !leadBashInGo() {
@@ -60,6 +65,9 @@ func (s *Server) goBashBlock(ctx context.Context, db *sql.DB, threadID string) (
 	}
 	if len(list) > 0 {
 		return nil, "secrets are set (Node's shellManager injects them)"
+	}
+	if win { // G293
+		return s.goBashBlockWin(ctx, db, threadID)
 	}
 	e, ok := s.nodeProcessEnv()
 	if !ok {
@@ -124,7 +132,7 @@ func (s *Server) bashCliDir(resources, dirname, scratch string) string {
 	var bundledSource, bundledRuntime string
 	if resources != "" {
 		bundledSource = filepath.Join(resources, "cli", "alma")
-		bundledRuntime = filepath.Join(resources, "bun", "bun")
+		bundledRuntime = filepath.Join(resources, "bun", bunExeName())
 	}
 	packaged := bundledSource != "" && fileExists(bundledSource) && fileExists(bundledRuntime)
 	source, rt := devSource, bundledRuntime
@@ -137,8 +145,10 @@ func (s *Server) bashCliDir(resources, dirname, scratch string) string {
 		if p, err = filepath.Abs(p); err != nil {
 			return ""
 		}
-		if p, err = filepath.EvalSymlinks(p); err != nil { // process.execPath is the real path
-			return ""
+		if runtime.GOOS != "windows" { // process.execPath is the real path (GetModuleFileName's on win32)
+			if p, err = filepath.EvalSymlinks(p); err != nil {
+				return ""
+			}
 		}
 		rt = p
 	} else {
@@ -152,7 +162,11 @@ func (s *Server) bashCliDir(resources, dirname, scratch string) string {
 	key := rt + "\x00" + source + "\x00" + dir
 	bashCliMu.Lock()
 	defer bashCliMu.Unlock()
-	if bashCliKey == key && fileExists(file) {
+	cmdFile := ""
+	if runtime.GOOS == "windows" {
+		cmdFile = filepath.Join(dir, "alma.cmd")
+	}
+	if bashCliKey == key && fileExists(file) && (cmdFile == "" || fileExists(cmdFile)) {
 		return dir
 	}
 	if err := os.MkdirAll(dir, 0o777); err != nil {
@@ -164,6 +178,13 @@ func (s *Server) bashCliDir(resources, dirname, scratch string) string {
 		return ""
 	}
 	_ = os.Chmod(file, 0o700) // writeFileSync's mode applies to a new file only; ours is ours
+	// G293: on win32 also the wrapper cmd.exe and PowerShell find.
+	if cmdFile != "" {
+		if err := os.WriteFile(cmdFile, []byte(runningCliWrapperCmd(rt, source, !packaged)), 0o666); err != nil {
+			log.Printf("[Shell] Could not bind running Alma CLI: %v", err)
+			return ""
+		}
+	}
 	bashCliKey = key
 	return dir
 }
@@ -175,6 +196,24 @@ func runningCliWrapper(rt, source string, electron bool) string {
 		env = "env ELECTRON_RUN_AS_NODE=1 "
 	}
 	return "#!/bin/sh\nexec " + env + shellQuoteSingle(rt) + " " + shellQuoteSingle(source) + " \"$@\"\n"
+}
+
+// runningCliWrapperCmd is runningCliWrappers(...).windows.
+func runningCliWrapperCmd(rt, source string, electron bool) string {
+	q := func(v string) string { return `"` + strings.ReplaceAll(v, "%", "%%") + `"` }
+	env := ""
+	if electron {
+		env = "set \"ELECTRON_RUN_AS_NODE=1\"\r\n"
+	}
+	return "@echo off\r\nsetlocal\r\n" + env + q(rt) + " " + q(source) + " %*\r\n"
+}
+
+// bunExeName is the bundled bun's file name on this platform.
+func bunExeName() string {
+	if runtime.GOOS == "windows" {
+		return "bun.exe"
+	}
+	return "bun"
 }
 
 // shellQuoteSingle is runningCli.ts shellQuote.

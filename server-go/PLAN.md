@@ -26653,3 +26653,34 @@ which only Node resolved.
 - Kill switch `ALMA_NODE_WIN_SHELL=1`: the prompt body is Node's again.
 - Still Node's on Windows: the Bash tool's block (goBashBlock), run_script's
   setup (nodePaths), and the tools outside WINDOWS_NATIVE_KINDS.
+
+## G293 — Bash on Windows (Git Bash) runs in Go, not on Node's tool shell
+
+goBashBlock gave up on Windows, so every Bash call in a Node-less turn
+there went to Node's tool shell and woke it, though Go's runner
+(turns/native_bash_windows.go) already ran a Git Bash block. Node's
+goNativeBashConfig gives one on win32 when getShellInfo() is Git Bash;
+Go now builds the same (`server/g293_winbash.go`):
+
+- `nodeProcessEnvWin`: the child's process.env with Windows' names, which
+  compare case-insensitively (the last of a name wins in CreateProcess's
+  block; server-entry.ts's and server.ts's changes hit that variable in
+  any case).
+- `nodeScriptDirsWin`: __dirname and resourcesPath without EvalSymlinks,
+  which would respell an unlinked install path (case, short names) that
+  realpath leaves as is. nodePaths keeps its Windows gate: its other
+  callers are not ported to win32.
+- The shell is winshell.Resolve (G292) with the stored preference;
+  PowerShell has no block, as in Node.
+- getRunningCliDirectory on win32: bun.exe as the bundled runtime,
+  GetModuleFileName's execPath (no EvalSymlinks), and alma.cmd beside alma.
+- getEnhancedEnv on win32: ';', %LOCALAPPDATA%\Alma\bin and the app's bin
+  in front, no dev-tool dirs; PATH/TMPDIR/TMP/TEMP set under those names
+  next to process.env's own (a Path stays; the runner's sorted dedupe
+  keeps PATH, as libuv does).
+- almaScratchDir's fallback is os.tmpdir() on win32 (TEMP, TMP,
+  SystemRoot\temp); USERPROFILE is os.homedir().
+- rtkNativeConfig on win32: rtk.exe in resources\rtk, vendor\rtk\win32-<arch>
+  or ~\.cargo\bin, the prefix its forward-slash path, the db under %APPDATA%.
+- Kill switch `ALMA_NODE_WIN_BASH=1`. While Node is up the [GoBash] shadow
+  compares Windows blocks too.
