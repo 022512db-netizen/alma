@@ -675,20 +675,41 @@ func effRows(msgs []any) ([]effRow, error) {
 }
 
 // activePathThread is getActivePathMessages' read: the thread with its
-// active path (nil: none). getThreadWithMessages' chronology refresh writes
-// (updateThread, skipUpdatedAt); only the GET route broadcasts it, so the
-// row it returns is not sent here.
+// active path (nil: none). getThreadWithMessages' lazy repairs (G373: the
+// one-time activePath migration, a dead path's) and its chronology refresh
+// write (updateThread, skipUpdatedAt) as GET's do; only the GET route
+// broadcasts, so nothing is sent here.
 func (s *Service) activePathThread(r *http.Request, db *sql.DB, id string) (*jsonx.Object, error) {
 	live := s.GoOwned != nil && s.GoOwned(id)
+	if readRepairInGo() {
+		if err := repairForRead(r.Context(), db, id, live); err != nil {
+			return nil, err
+		}
+	}
 	var t *jsonx.Object
-	stale := false
+	stale, dead := false, false
 	err := readTx(r.Context(), db, func(tx dbtx) error {
 		var rerr error
+		if readRepairInGo() {
+			if _, _, dead, rerr = deadPath(tx, id); rerr != nil || dead {
+				return rerr
+			}
+		}
 		t, rerr = readThread(tx, id, live)
 		var sc *staleChronology
 		stale = errors.As(rerr, &sc) && ChronologyRefreshEnabled()
 		return rerr
 	})
+	if err == nil && dead {
+		err = writeTx(r.Context(), db, func(tx *sql.Tx) error {
+			_, rerr := repairDeadPath(tx, id, true)
+			if rerr == nil {
+				t, rerr = readThreadWindowAt(tx, id, nil, true, live)
+			}
+			return rerr
+		})
+		return t, err
+	}
 	if err != nil && stale {
 		err = writeTx(r.Context(), db, func(tx *sql.Tx) error {
 			var rerr error

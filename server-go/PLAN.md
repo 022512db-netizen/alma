@@ -27801,3 +27801,16 @@ context.ts builds it (id plugin:name, author, previewColors). A register
 after activate(), or of anything but strings, still makes the plugin live.
 An entry an older Node wrote drops its ui.theme.register once on the first
 codeThemes report. Apply stays Node's.
+
+## G373 — context-usage makes the lazy repairs GET makes
+
+GET /api/threads/:threadId/context-usage (and context-images) read the
+thread through getActivePathMessages, which is getThreadWithMessages: its
+one-time activePath migration and a dead path's repair write first. Go's
+activePathThread only read, so a thread opened on a client that polls the
+gauge before GET (or never GETs it) deferred "path not rebuilt" and woke
+Node (0.4.2515, Windows). It now makes them as ReadThreadRepaired does
+(repairForRead, then deadPath / repairDeadPath in one transaction), with
+nothing broadcast, as Node's route sends nothing. Kill switch
+ALMA_NODE_READ_REPAIR=1 (and the migration's own switches): the read
+alone, as before. TestG373ContextUsageMigrates.
