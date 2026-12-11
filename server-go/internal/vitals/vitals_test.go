@@ -4,7 +4,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"runtime"
 	"testing"
 	"time"
 
@@ -53,11 +52,6 @@ func (f *fixture) deferred(t *testing.T) {
 }
 
 func TestVitals(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		f := setup(t)
-		f.deferred(t)
-		return
-	}
 	f := setup(t)
 	if got := f.get(t); got != `{"fatigue":0,"level":"awake","isNight":false,"mood":null,"energy":7,"valence":7,"updated":null}` {
 		t.Fatal(got)

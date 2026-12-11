@@ -10,7 +10,7 @@
 //
 // Defers, where Node's answer is not reproduced:
 //   - an empty HOME (Node's STATE_PATH and os.homedir() fall back
-//     differently), or Windows (USERPROFILE);
+//     differently), or a Windows home Homes does not take (homes.go);
 //   - the auto-wake write;
 //   - a fatigue.json that is not a JSON object with numeric fatigue and
 //     lastMessageTime, is not valid UTF-8, holds a \u escape, or that
@@ -28,7 +28,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -55,13 +54,6 @@ type Service struct {
 // Register adds the group's Go routes.
 func (s *Service) Register(r *router.Registry) {
 	r.Handle(http.MethodGet, "/api/alma/vitals", Group, false, s.vitals)
-}
-
-func (s *Service) home() string {
-	if s.Home != nil {
-		return s.Home()
-	}
-	return os.Getenv("HOME")
 }
 
 func (s *Service) now() time.Time {
@@ -314,16 +306,16 @@ func baseEmotion(home string, now time.Time) (*jsonx.Object, error) {
 }
 
 func (s *Service) vitals(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
-	home := s.home()
-	if home == "" || runtime.GOOS == "windows" {
+	emo, fat, ok := s.homes()
+	if !ok {
 		return errDefer
 	}
 	now := s.now()
-	f, err := fatigueStatus(home, now)
+	f, err := fatigueStatus(fat, now)
 	if err != nil {
 		return err
 	}
-	base, err := baseEmotion(home, now)
+	base, err := baseEmotion(emo, now)
 	if err != nil {
 		return err
 	}
@@ -340,8 +332,9 @@ func (s *Service) vitals(w http.ResponseWriter, r *http.Request, _ []byte, _ boo
 
 // Fatigue is getFatigueStatus()'s fatigue and level for a turn's prompt;
 // errDefer where getVitals would defer (the auto-wake write included).
+// home is fatigueService's (Homes' fat).
 func Fatigue(home string, now time.Time) (float64, string, error) {
-	if home == "" || runtime.GOOS == "windows" {
+	if home == "" {
 		return 0, "", errDefer
 	}
 	f, err := fatigueStatus(home, now)

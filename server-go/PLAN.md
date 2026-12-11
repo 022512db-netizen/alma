@@ -26846,3 +26846,14 @@ whose attributes do not mark a directory is started (a link is not
 followed). gh runs with a hidden console. A relative or drive-relative PATH
 entry, or one rooted without a drive (libuv would join it with the cwd),
 and PATH with quotes defer. Kill switch: ALMA_NODE_WIN_GH=1.
+
+## G308 — a turn's emotion and fatigue prompts on Windows
+
+mood.Load (each turn's parent, emotion and fatigue prompts) and GET
+/api/alma/vitals deferred on every Windows call, so every idle turn there
+fell to Node. They are Go's there now (vitals/homes.go): Node reads two
+homes, os.homedir() for ~/.config/alma/emotions (USERPROFILE, libuv's
+order on Windows) and fatigueService's HOME || USERPROFILE for
+fatigue.json; on Unix both are HOME. A home that is not a drive or UNC
+path, one long enough for Go's \\?\ paths, and a chat's context file of
+248 bytes or more defer. Kill switch: ALMA_NODE_WIN_MOOD=1.

@@ -58,7 +58,7 @@ var errNode = errors.New("mood: node")
 // Bridge serves BridgePath.
 type Bridge struct {
 	DB   func() *sql.DB
-	Home func() string    // os.Getenv("HOME") when nil
+	Home func() string    // vitals.Homes when nil (both homes: this one)
 	Now  func() time.Time // time.Now when nil
 }
 
@@ -249,7 +249,11 @@ func (b *Bridge) emotionPrompt(db *sql.DB, home, threadID string, t thread, now 
 			return "", nil
 		}
 		if chat.String != "" {
-			text, ok, err := readFile(filepath.Join(dir, "context", chat.String+".md"))
+			p := filepath.Join(dir, "context", chat.String+".md")
+			if runtime.GOOS == "windows" && len(p) >= 248 {
+				return "", errNode // Go's \\?\ path: not Node's file
+			}
+			text, ok, err := readFile(p)
 			if err != nil {
 				return "", nil
 			}
@@ -305,16 +309,17 @@ func fatiguePrompt(home string, now time.Time) (string, error) {
 
 // Load builds the three prompts. errNode: Node's.
 func (b *Bridge) Load(threadID string) (*Context, error) {
-	home := os.Getenv("HOME")
+	home, fatHome, ok := vitals.Homes(os.Getenv) // os.homedir(), fatigueService's
 	if b.Home != nil {
 		home = b.Home()
+		fatHome, ok = home, home != ""
 	}
 	now := time.Now()
 	if b.Now != nil {
 		now = b.Now()
 	}
-	if home == "" || runtime.GOOS == "windows" {
-		return nil, errNode // os.homedir() and fatigueService's HOME part ways
+	if !ok {
+		return nil, errNode
 	}
 	var db *sql.DB
 	if b.DB != nil {
@@ -334,7 +339,7 @@ func (b *Bridge) Load(threadID string) (*Context, error) {
 	if c.EmotionPrompt, err = b.emotionPrompt(db, home, threadID, t, now); err != nil {
 		return nil, err
 	}
-	if c.FatiguePrompt, err = fatiguePrompt(home, now); err != nil {
+	if c.FatiguePrompt, err = fatiguePrompt(fatHome, now); err != nil {
 		return nil, err
 	}
 	return c, nil
