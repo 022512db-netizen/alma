@@ -23,6 +23,8 @@ const board = { id: 'b_0s7wqr', name: 'Alma', counts: { todo: 1, doing: 0, revie
 const card = { id: 'c_fa1gcb', boardId: board.id, title: 'Fix it', column: 'todo', history: [] };
 
 const synced = { ...board, issues: { provider: 'github', host: 'github.com', repo: 'acme/app', label: 'alma' } };
+const project = { id: 'b_proj01', name: 'Ship', counts: board.counts, cwd: '/src/app', parallel: 0, projectSync: { provider: 'github', host: 'github.com', owner: 'acme', number: 5, title: 'Roadmap' } };
+const unscoped = { ...project, projectSyncError: '`gh` may not use GitHub Projects yet: run `gh auth refresh -s project`' };
 const linked = { ...card, issue: { provider: 'github', host: 'github.com', repo: 'acme/app', number: 9, url: 'https://github.com/acme/app/issues/9', sig: 's' } };
 
 /** A server with one board and one card; records the paths asked for, and the bodies sent. */
@@ -36,6 +38,10 @@ async function fakeAlma(): Promise<{ url: string; paths: string[]; bodies: Recor
         for await (const chunk of req) raw += chunk;
         if (raw) bodies.push(JSON.parse(raw));
         res.setHeader('Content-Type', 'application/json');
+        if (p === `/api/boards/${project.id}`) return res.end(JSON.stringify(req.method === 'PATCH' ? { board: project } : { board: project, cards: [] }));
+        if (p === `/api/boards/${project.id}/project/sync`) return res.end(JSON.stringify({ board: unscoped }));
+        if (p === `/api/boards/${project.id}/projects`) return res.end(JSON.stringify({ projects: [{ owner: 'acme', number: 5, title: 'Roadmap', url: 'https://github.com/orgs/acme/projects/5' }] }));
+        if (p === `/api/boards/cards/${card.id}/item`) return res.end(JSON.stringify({ card: { ...card, item: { id: 'PVTI_1', status: 'Todo' } } }));
         if (p === `/api/boards/${board.id}/issues/sync`) return res.end(JSON.stringify({ board: synced }));
         if (p === `/api/boards/cards/${card.id}/issue`) return res.end(JSON.stringify({ card: linked }));
         if (req.method === 'PATCH' && p === `/api/boards/${board.id}`) return res.end(JSON.stringify({ board: synced }));
@@ -123,5 +129,37 @@ describe('alma board and issues', () => {
         const i = await run(alma.url, 'issue', card.id);
         expect(i.code).toBe(0);
         expect(i.stdout).toContain('is issue #9: https://github.com/acme/app/issues/9');
+    });
+});
+
+describe('alma board and projects', () => {
+    it('set --sync-project links, then sends the field and map on the link', async () => {
+        const alma = await fakeAlma();
+        const r = await run(alma.url, 'set', project.id, '--sync-project', 'acme/5', '--project-map', 'todo=Backlog,done=Shipped,review=');
+        expect(r.code).toBe(0);
+        expect(r.stdout).toContain('syncs with project acme/5 "Roadmap"');
+        await run(alma.url, 'set', project.id, '--project-field', 'Stage');
+        await run(alma.url, 'set', project.id, '--sync-project', 'off');
+        expect(alma.bodies.map(b => b.projectSync)).toEqual(['acme/5', { map: { todo: 'Backlog', done: 'Shipped', review: null } }, { field: 'Stage' }, false]);
+        // Only the project changed: no other PATCH went out.
+        expect(alma.bodies).toHaveLength(4);
+    });
+
+    it('sync syncs the project of a linked board and shows what went wrong', async () => {
+        const alma = await fakeAlma();
+        const r = await run(alma.url, 'sync', project.id);
+        expect(r.code).not.toBe(0);
+        expect(alma.paths).toContain(`/api/boards/${project.id}/project/sync`);
+        expect(alma.paths).not.toContain(`/api/boards/${project.id}/issues/sync`);
+        expect(r.stdout).toContain('project: `gh` may not use GitHub Projects yet: run `gh auth refresh -s project`');
+    });
+
+    it('projects lists, item adds a card', async () => {
+        const alma = await fakeAlma();
+        const l = await run(alma.url, 'projects', project.id);
+        expect(l.stdout).toContain('acme/5  Roadmap  https://github.com/orgs/acme/projects/5');
+        const i = await run(alma.url, 'item', card.id);
+        expect(i.code).toBe(0);
+        expect(i.stdout).toContain('is in the project as Todo (a draft)');
     });
 });

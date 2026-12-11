@@ -61,7 +61,7 @@ func mapProblem(b *Board, l ProjectLink, p *RemoteProject) string {
 }
 
 func noProject(b *Board) *Error {
-	return bad(`board "` + b.Name + "\" does not sync with a project; link one with `alma board set " + b.ID + " --project <number>`")
+	return bad(`board "` + b.Name + "\" does not sync with a project; link one with `alma board set " + b.ID + " --sync-project <number>`")
 }
 
 // applyProjectSync links a board to a project ({ owner, number, repo,

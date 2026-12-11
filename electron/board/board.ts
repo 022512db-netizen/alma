@@ -1573,7 +1573,7 @@ export class BoardService {
     async syncWithProject(idOrName: string): Promise<BoardView> {
         this.syncProjects();
         const board = this.findBoard(idOrName);
-        if (!board.projectSync) throw new BoardError(400, 'bad_request', `board "${board.name}" does not sync with a project; link one with \`alma board set ${board.id} --project <number>\``);
+        if (!board.projectSync) throw new BoardError(400, 'bad_request', `board "${board.name}" does not sync with a project; link one with \`alma board set ${board.id} --sync-project <number>\``);
         await this.projectRun(board.id);
         // A card moved while it ran is sent by the run after.
         while (this.projectBusy.has(board.id)) await this.projectBusy.get(board.id);
@@ -1802,7 +1802,7 @@ export class BoardService {
         let card = this.findCard(id);
         const board = this.boards.find(b => b.id === card.boardId)!;
         const link = board.projectSync;
-        if (!link) throw new BoardError(400, 'bad_request', `board "${board.name}" does not sync with a project; link one with \`alma board set ${board.id} --project <number>\``);
+        if (!link) throw new BoardError(400, 'bad_request', `board "${board.name}" does not sync with a project; link one with \`alma board set ${board.id} --sync-project <number>\``);
         if (card.item) throw new BoardError(409, 'exists', `${card.id} is already in the project`);
         if (!card.issue && link.provider === 'gitea') {
             await this.createIssue(id);

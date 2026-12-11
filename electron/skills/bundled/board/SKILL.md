@@ -69,6 +69,19 @@ alma board set "<board>" --close-issues off                 # Done no longer com
 
 It works through the user's own `gh` (GitHub) or `gt` / `tea` (Gitea) login; Alma keeps no token. A card from an issue shows `#123`; moving it to Done comments a summary on the issue and closes it. If `alma board` shows `issues: …` (not installed, not logged in), tell the user the command it names; don't try to log in for them. Auto-run starts imported cards too, so suggest a label on a busy repo.
 
+## GitHub Projects and Gitea project boards
+
+When the user wants a board to follow a GitHub Project or a Gitea project board ("sync with our roadmap project"):
+
+```bash
+alma board projects "<board>" [--owner acme]               # the projects of the board's repo owner (or another owner)
+alma board set "<board>" --sync-project acme/5              # a number, owner/number, owner/repo/number or the project's URL; off unlinks
+alma board set "<board>" --project-map todo=Backlog,done=Shipped   # only when the option names differ from Todo / In Progress / Done
+alma board item <card>                                      # put a card in the project (its issue, or a draft; Gitea takes issues only)
+```
+
+Items come in as cards in the column their Status stands for; moving a card sets its item's Status, and a Status changed on GitHub moves the card. When both moved since the last sync, the later move wins. GitHub needs `gh`'s `project` scope: if `alma board` shows `project: … gh auth refresh -s project`, tell the user that command; never run it for them. Gitea needs Gitea 28 or newer and `gt` (or `tea`) logged in.
+
 Only move a card to `done` when it is done the way the user counts it (for code they ship: merged and released, not a branch or an open PR), or when the user accepted it. When you are unsure, leave it in Review for the user.
 
 ## Following a board

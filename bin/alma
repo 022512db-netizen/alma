@@ -941,7 +941,7 @@ Usage:
   alma swarm add <name> --brief B      Swarm (inside a herdr chat): add a worker agent in its own chat; the first add makes you the coordinator. See: alma swarm help
   alma swarm post|read|wait|status     Talk on the swarm's board (@name wakes a member), read it, wait for a post, list members
   alma board                           Boards: coding tasks as cards, each run in its own herdr chat (counts per column)
-  alma board new <name> [--workspace W|--cwd D] [--agent A] [--model M] [--parallel N] [--follow] [--project] [--issues] [--issue-label L]   A new board; it runs its To-do cards by itself, N at a time (default 5, 0 = only by hand); --model: the model its chats' agent starts on; --project: kept in the project's .alma/boards.json too, to share through git; --issues: its folder's GitHub/Gitea issues (only those labelled L) come in as cards
+  alma board new <name> [--workspace W|--cwd D] [--agent A] [--model M] [--parallel N] [--follow] [--project] [--issues] [--issue-label L] [--sync-project P]   A new board; it runs its To-do cards by itself, N at a time (default 5, 0 = only by hand); --model: the model its chats' agent starts on; --project: kept in the project's .alma/boards.json too, to share through git; --issues: its folder's GitHub/Gitea issues (only those labelled L) come in as cards
   alma board show <board> [--json]     Its cards by column: To do, In progress, Review, Done (a card id: that card)
   alma board card [<card>] [--json]    One card in full: its board, column, chat, history (no id: the card this herdr chat works on)
   alma board add <board> <title> [--body B] [--agent A] [--model M] [--attach FILE]… [--run]   Add a card to To do (--attach: images/files its chat gets by path; --run: start it now)
@@ -951,8 +951,11 @@ Usage:
   alma board edit <card> [--title T] [--body B] [--workspace W] [--cwd D] [--agent A] [--model M] [--attach FILE]… [--detach ID]…
   alma board rm <card> | alma board delete <board>
   alma board set <board> [--name N] [--workspace W] [--cwd D] [--agent A] [--model M] [--parallel N] [--follow on|off] [--project on|off] [--pause "14:00-18:00, 20:00-02:00"|off] [--issues on|off] [--issue-label L|off] [--close-issues on|off]   --pause: hours (local) auto-run starts no card, e.g. a provider's peak; --issues: the folder's GitHub/Gitea issues come in as To do cards (through your gh / gt / tea), a card reaching Done closes its issue
-  alma board sync <board>              Sync a board's issues now (it also syncs every 3 minutes)
+  alma board sync <board>              Sync a board's issues and project now (it also syncs every 3 minutes)
   alma board issue <card>              Open a GitHub/Gitea issue from a card, and link the two
+  alma board projects <board> [--owner O]   The GitHub Projects / Gitea project boards of the board's repo owner (or O)
+  alma board set <board> --sync-project <number|owner/number|owner/repo/number|URL|off> [--project-field F] [--project-map todo=X,doing=Y,review=Z,done=W|off]   Sync the board with a GitHub Project (gh needs \`gh auth refresh -s project\`) or a Gitea 28+ project board (gt): items come in as cards by their Status, a card moved here moves its item, and the later move wins
+  alma board item <card>               Add a card to the board's project: as its issue, or as a draft (Gitea: issues only)
   alma personal                        Personal agent: main conversation, today's spend, waiting approvals
   alma personal dispatch [--title T] [--model provider:model] <task>   Hand a big job to its own work thread (on that model; the default model is left as it is); its conclusion comes back here
   alma personal send <id> <message>    Add to, change or ask a job already handed off (it takes it at once, or picks the job up again)
@@ -6535,16 +6538,50 @@ Without --squad: the squad for this folder, or the only one.`;
         };
         const issueTag = c => (c.issue ? `  #${c.issue.number}${c.issue.closed ? ' (closed)' : ''}` : '');
         const cardLine = c => `  ${c.id}  ${c.title}${issueTag(c)}${c.attachments?.length ? `  📎${c.attachments.length}` : ''}${chatLine(c)}${c.error ? `\n          error: ${c.error}` : ''}`;
+        const projectName = l => `${l.host === 'github.com' ? '' : `${l.host}/`}${l.repo ?? l.owner}/${l.number}${l.title ? ` "${l.title}"` : ''}`;
         const where = b =>
             [b.workspace && `workspace ${b.workspace}`, b.cwd && `folder ${b.cwd}`, b.projectDir && `kept in ${b.projectDir}/.alma/boards.json`].filter(Boolean).join(', ') || 'no workspace or folder set';
         const boardLine = b =>
-            `${b.id}  "${b.name}"  ${b.counts.todo} to do · ${b.counts.doing} in progress${b.counts.needsYou ? ` (${b.counts.needsYou} waiting on the user)` : ''} · ${b.counts.review} to review · ${b.counts.done} done   (${where(b)}${b.parallel ? `, runs ${b.parallel} at a time` : ''}${b.follow ? ', followed by the personal agent' : ''}${b.issues ? `, syncs issues of ${b.issues.host === 'github.com' ? '' : `${b.issues.host}/`}${b.issues.repo}${b.issues.label ? ` labelled ${b.issues.label}` : ''}` : ''})${b.issuesError ? `\n  issues: ${b.issuesError}` : ''}`;
+            `${b.id}  "${b.name}"  ${b.counts.todo} to do · ${b.counts.doing} in progress${b.counts.needsYou ? ` (${b.counts.needsYou} waiting on the user)` : ''} · ${b.counts.review} to review · ${b.counts.done} done   (${where(b)}${b.parallel ? `, runs ${b.parallel} at a time` : ''}${b.follow ? ', followed by the personal agent' : ''}${b.issues ? `, syncs issues of ${b.issues.host === 'github.com' ? '' : `${b.issues.host}/`}${b.issues.repo}${b.issues.label ? ` labelled ${b.issues.label}` : ''}` : ''}${b.projectSync ? `, syncs with project ${projectName(b.projectSync)}` : ''})${b.issuesError ? `\n  issues: ${b.issuesError}` : ''}${b.projectSyncError ? `\n  project: ${b.projectSyncError}` : ''}`;
         const showCard = (o, verb) => {
             const c = o.card;
             console.log(`✅ ${verb}: ${c.id} "${c.title}" → ${COL[c.column]}${chatLine(c)}`);
             if (o.error) console.log(`It could not start: ${o.error}`);
         };
         const isOn = v => v === 'on' || v === 'true' || v === 'yes';
+        // --sync-project off unlinks; a number, owner/number, owner/repo/number or a project URL links. --project-map
+        // todo=Backlog,done=Shipped names the options columns stand for (off: the defaults again).
+        const projectBody = (ref, field, map) => {
+            if (ref !== undefined && (ref === 'off' || ref === 'none' || ref === 'false')) return false;
+            if (ref === undefined && field === undefined && map === undefined) return undefined;
+            const o = typeof ref === 'string' ? { ref } : {};
+            if (field !== undefined) o.field = field === 'off' || field === 'none' ? null : field;
+            if (map !== undefined) {
+                if (map === 'off' || map === 'none') o.map = null;
+                else {
+                    o.map = {};
+                    for (const part of map.split(',')) {
+                        const i = part.indexOf('=');
+                        if (i < 0) {
+                            console.error(`Error: --project-map takes column=option pairs, e.g. todo=Backlog,done=Shipped (got "${part}")`);
+                            process.exit(1);
+                        }
+                        o.map[part.slice(0, i).trim()] = part.slice(i + 1).trim() || null;
+                    }
+                }
+            }
+            return o;
+        };
+        // The link goes first (the server reads the reference), then the field and map on it.
+        const setProject = async (q, p) => {
+            if (p === undefined) return null;
+            if (p === false) return (await call('PATCH', `/api/boards/${enc(q)}`, { projectSync: false })).board;
+            const { ref, ...more } = p;
+            let board = null;
+            if (ref !== undefined) board = (await call('PATCH', `/api/boards/${enc(q)}`, { projectSync: ref })).board;
+            if (Object.keys(more).length) board = (await call('PATCH', `/api/boards/${enc(board?.id ?? q)}`, { projectSync: more })).board;
+            return board;
+        };
         // --issues off turns the sync off; anything else turns it on (or keeps it on) with the label and close given.
         const issuesBody = (onOff, label, close) => {
             if (onOff !== undefined && !isOn(onOff)) return false;
@@ -6592,13 +6629,15 @@ Without --squad: the squad for this folder, or the only one.`;
             const parallel = flag('--parallel');
             const issueLabel = flag('--issue-label');
             const issues = has('--issues') || issueLabel !== undefined;
+            const project = projectBody(flag('--sync-project'), flag('--project-field'), flag('--project-map'));
             const body = { ...placeOpts(), follow: has('--follow') || undefined, project: has('--project') || undefined, parallel: parallel !== undefined ? Number(parallel) : undefined, name: rest.join(' ').trim() };
             if (issues) body.issues = issuesBody('on', issueLabel, undefined);
             if (!body.name) {
-                console.error('Usage: alma board new "<name>" [--workspace W | --cwd DIR] [--agent claude|codex|pi|agy] [--model M] [--parallel N] [--follow] [--project] [--issues] [--issue-label L]');
+                console.error('Usage: alma board new "<name>" [--workspace W | --cwd DIR] [--agent claude|codex|pi|agy] [--model M] [--parallel N] [--follow] [--project] [--issues] [--issue-label L] [--sync-project P] [--project-field F] [--project-map todo=X,…]');
                 process.exit(1);
             }
-            const { board } = await call('POST', '/api/boards', body);
+            let { board } = await call('POST', '/api/boards', body);
+            if (project) board = (await setProject(board.id, project)) ?? board;
             console.log(`✅ Board ${board.id} "${board.name}" (${where(board)})`);
             return;
         }
@@ -6654,6 +6693,7 @@ Without --squad: the squad for this folder, or the only one.`;
             if (c.chat) console.log(`Chat:  ${chatLine(c).trim()}${pane && c.chat.paneId === pane ? '  (this chat)' : ''}`);
             else console.log('Chat:  not started');
             if (c.issue) console.log(`Issue: #${c.issue.number} ${c.issue.url}${c.issue.closed ? ' (closed)' : ''}`);
+            if (c.item) console.log(`Item:  in the board's project${c.item.status ? `, status ${c.item.status}` : ''}`);
             if (c.error) console.log(`Error: ${c.error}`);
             console.log(`\nTask:\n${c.body && c.body.trim() ? `${c.title}\n\n${c.body.trim()}` : c.title}`);
             if (c.attachments?.length) console.log(`\nFiles (${c.attachments.length}, on the computer this card's chat runs on — read them by path):\n${filesLines(c).join('\n')}`);
@@ -6759,9 +6799,13 @@ Without --squad: the squad for this folder, or the only one.`;
                 console.error('Usage: alma board sync <board>');
                 process.exit(1);
             }
-            const { board } = await call('POST', `/api/boards/${enc(q)}/issues/sync`, {});
-            console.log(`${board.issuesError ? '⚠️' : '✅'} ${boardLine(board)}`);
-            if (board.issuesError) process.exit(1);
+            let { board } = await call('GET', `/api/boards/${enc(q)}`);
+            // Neither: the issue sync's answer says how to turn one on.
+            if (board.issues || !board.projectSync) board = (await call('POST', `/api/boards/${enc(board.id)}/issues/sync`, {})).board;
+            if (board.projectSync) board = (await call('POST', `/api/boards/${enc(board.id)}/project/sync`, {})).board;
+            const failed = board.issuesError || board.projectSyncError;
+            console.log(`${failed ? '⚠️' : '✅'} ${boardLine(board)}`);
+            if (failed) process.exit(1);
             return;
         }
         if (sub === 'issue') {
@@ -6774,6 +6818,28 @@ Without --squad: the squad for this folder, or the only one.`;
             console.log(`✅ ${c.id} "${c.title}" is issue #${c.issue.number}: ${c.issue.url}`);
             return;
         }
+        if (sub === 'item') {
+            const card = rest.join(' ').trim();
+            if (!card) {
+                console.error('Usage: alma board item <card>');
+                process.exit(1);
+            }
+            const { card: c } = await call('POST', `/api/boards/cards/${enc(card)}/item`, {});
+            console.log(`✅ ${c.id} "${c.title}" is in the project${c.item.status ? ` as ${c.item.status}` : ''}${c.issue ? ` (issue #${c.issue.number})` : ' (a draft)'}`);
+            return;
+        }
+        if (sub === 'projects') {
+            const owner = flag('--owner');
+            const q = rest.join(' ').trim();
+            if (!q) {
+                console.error('Usage: alma board projects <board> [--owner O]');
+                process.exit(1);
+            }
+            const { projects } = await call('GET', `/api/boards/${enc(q)}/projects${owner ? `?owner=${enc(owner)}` : ''}`);
+            if (!projects.length) console.log('No projects.');
+            for (const p of projects) console.log(`  ${p.repo ? `${p.repo}/` : `${p.owner}/`}${p.number}  ${p.title}${p.closed ? ' (closed)' : ''}${p.url ? `  ${p.url}` : ''}`);
+            return;
+        }
         if (sub === 'set') {
             const name = flag('--name');
             const parallel = flag('--parallel');
@@ -6783,10 +6849,11 @@ Without --squad: the squad for this folder, or the only one.`;
             const issues = flag('--issues');
             const issueLabel = flag('--issue-label');
             const closeIssues = flag('--close-issues');
+            const projectLink = projectBody(flag('--sync-project'), flag('--project-field'), flag('--project-map'));
             const opts = placeOpts();
             const q = rest.join(' ').trim();
             if (!q) {
-                console.error('Usage: alma board set <board> [--name N] [--workspace W] [--cwd DIR] [--agent A] [--model M] [--parallel N] [--follow on|off] [--project on|off] [--pause "14:00-18:00, 20:00-02:00"|off] [--issues on|off] [--issue-label L|off] [--close-issues on|off]');
+                console.error('Usage: alma board set <board> [--name N] [--workspace W] [--cwd DIR] [--agent A] [--model M] [--parallel N] [--follow on|off] [--project on|off] [--pause "14:00-18:00, 20:00-02:00"|off] [--issues on|off] [--issue-label L|off] [--close-issues on|off] [--sync-project P|off] [--project-field F|off] [--project-map todo=X,doing=Y,review=Z,done=W|off]');
                 process.exit(1);
             }
             const body = { ...opts, name, parallel: parallel !== undefined ? Number(parallel) : undefined };
@@ -6794,7 +6861,9 @@ Without --squad: the squad for this folder, or the only one.`;
             if (project !== undefined) body.project = project === 'on' || project === 'true' || project === 'yes';
             if (pause !== undefined) body.pause = pause === 'off' || pause === 'none' ? '' : pause;
             if (issues !== undefined || issueLabel !== undefined || closeIssues !== undefined) body.issues = issuesBody(issues, issueLabel, closeIssues);
-            const { board } = await call('PATCH', `/api/boards/${enc(q)}`, body);
+            let board = null;
+            if (Object.values(body).some(v => v !== undefined) || projectLink === undefined) board = (await call('PATCH', `/api/boards/${enc(q)}`, body)).board;
+            board = (await setProject(board?.id ?? q, projectLink)) ?? board;
             console.log(`✅ ${boardLine(board)}`);
             return;
         }
@@ -6808,7 +6877,7 @@ Without --squad: the squad for this folder, or the only one.`;
             console.log(`✅ Deleted the board "${q}" and its cards (their herdr chats stay open)`);
             return;
         }
-        console.error(`Unknown: alma board ${sub}. Try: alma board | new | show | card | add | move | run | send | edit | rm | set | sync | issue | delete`);
+        console.error(`Unknown: alma board ${sub}. Try: alma board | new | show | card | add | move | run | send | edit | rm | set | sync | issue | item | projects | delete`);
         process.exit(1);
     }
 

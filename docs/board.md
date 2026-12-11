@@ -50,11 +50,11 @@ All bodies are JSON. Errors: `{ "error": { "code", "message" } }` (HTTP 400/404,
 
 ```
 GET    /api/boards                      → { boards: Board[] }          (each with counts)
-POST   /api/boards                      { name, workspace?, cwd?, agent?, parallel?, follow?, project?, issues? } → { board }
+POST   /api/boards                      { name, workspace?, cwd?, agent?, parallel?, follow?, project?, issues?, projectSync? } → { board }
 GET    /api/boards/:boardId             → { board: Board, cards: Card[] }   (cards in column, then order; :boardId = id or name)
 GET    /api/boards/cards/:cardId        → { card, board }               (card with its history)
 GET    /api/boards/by-pane/:paneId      → { card, board }               (the card herdr pane :paneId works on; both null when none)
-PATCH  /api/boards/:boardId             { name?, workspace?, cwd?, agent?, parallel?, follow?, project?, issues? } → { board }
+PATCH  /api/boards/:boardId             { name?, workspace?, cwd?, agent?, parallel?, follow?, project?, issues?, projectSync? } → { board }
 DELETE /api/boards/:boardId             → { ok: true }                 (its cards too; chats are left alone)
 
 POST   /api/boards/:boardId/cards       { title, body?, column?, workspace?, cwd?, agent?, attach?: [id] } → { card, error? }
@@ -64,6 +64,9 @@ POST   /api/boards/cards/:cardId/run    { pane? } → { card, error? }   start n
 POST   /api/boards/cards/:cardId/send   { text } → { card, error? }    send its chat a follow-up ("not yet: …"); card → doing
 POST   /api/boards/cards/:cardId/issue  → { card }                     open an issue from the card and link them (see Issues)
 POST   /api/boards/:boardId/issues/sync → { board }                    sync the board's issues now
+GET    /api/boards/:boardId/projects[?owner=O] → { projects }          the owner's projects (see Projects)
+POST   /api/boards/:boardId/project/sync → { board }                   sync the board with its project now
+POST   /api/boards/cards/:cardId/item   → { card }                     add the card to the board's project
 
 POST   /api/boards/attachments?name=<file name>   raw bytes (any Content-Type, ≤ 50 MB) → { attachment }   (staged, see Attachments)
 GET    /api/boards/cards/:cardId/attachments/:attachmentId[?thumb=256|512|1024]   the file (thumb: a JPEG of an image, long side ≤ that)
@@ -104,6 +107,9 @@ the column changes, unchanged otherwise. A PATCH that moves a card into
 - `issues`: present while the board syncs that repo's issues (see Issues),
   `{ provider, host, repo, label?, close?: false, skip?: [n] }`;
   `issuesError`: why the last sync failed, with the command that fixes it.
+- `projectSync`: present while the board syncs with a project (see Projects),
+  `{ provider, host, owner, number, repo?, title?, field?, map?, skip? }`;
+  `projectSyncError`: why the last project sync failed.
 
 ### Card
 
@@ -135,6 +141,9 @@ the column changes, unchanged otherwise. A PATCH that moves a card into
   `{ id: "a_…", name, path, kind: "image"|"file", bytes, mime?, addedAt }`.
 - `issue`: the GitHub or Gitea issue the card stands for,
   `{ provider, host, repo, number, url, sig, closed? }` (absent = none).
+- `item`: the card's item in the board's project,
+  `{ id, status?, movedAt?, sig? }`: `status` is the option both sides last
+  agreed on, `movedAt` when the card last moved here.
 
 ### Attachments
 
@@ -279,6 +288,61 @@ board's settings, `alma board new … --issues [--issue-label L]` or
 - Auto-run starts cards that came from issues like any other: give a busy repo
   a label (`--issue-label alma`) or turn auto-run off.
 
+## Projects
+
+A board can follow one GitHub Project (v2) or one Gitea project board:
+`projectSync` on a board (a number, `owner/number`, `owner/repo/number`, a
+project URL, or `{ owner, number, repo?, field?, map? }`; `false` unlinks),
+"Sync with Project" under Advanced in a board's settings,
+`alma board new|set … --sync-project <ref|off> [--project-field F]
+[--project-map todo=X,doing=Y,review=Z,done=W|off]`.
+
+- **No token in Alma**, as with issues. GitHub goes through
+  `gh api graphql` and needs the `project` scope, which `gh auth login` does
+  not grant: `gh auth refresh -s project` (`--hostname H` for Enterprise)
+  ([gh project](https://cli.github.com/manual/gh_project)). Gitea goes through
+  `gt api` (else `tea api`, tea 0.12+) against the REST project endpoints
+  that came with **Gitea 28.0** (go-gitea/gitea#38691; 1.27 and older have
+  none): `/repos/{owner}/{repo}/projects`, `/orgs/{org}/projects`, their
+  `columns`, `columns/{id}/issues` and `issues/{id}/move`. `gt project` lists
+  them too; `tea` has no project commands. Forgejo has the API only on its
+  main branch so far (forgejo#14723, #15145), not in a release.
+- **The project** belongs to the board's repo owner unless an owner is given
+  (`alma board projects <board> [--owner O]` lists them). The host and CLI are
+  the board's `issueRemote`; linking without one is a 400 (`no_remote`).
+- **Columns ↔ Status.** GitHub: the options of the single-select field
+  `Status` (or `field`). Gitea: the project's columns. Names match with case,
+  spaces, dashes and underscores aside: To do ↔ Todo / To do; In progress ↔
+  In Progress / Doing; Review ↔ In Review / Review, else In progress's
+  option; Done ↔ Done. `map` names the option a column stands
+  for when the project's differ; a name the project lacks is a
+  `projectSyncError` naming `alma board set … --project-map`.
+- **Items → cards.** On the board's tick (every 3 minutes) and on
+  `POST /api/boards/:boardId/project/sync` (`alma board sync`), the project's
+  items (at most 500, archived ones left out) come in as cards in their
+  status's column (To do when the status stands for no column). An issue or
+  pull request item gets the card id issue sync gives that issue, so a board
+  syncing both keeps one card; a draft gets a card id of its own. Titles and
+  bodies come in unless the card was edited here. A card deleted keeps its
+  item from coming back (`skip`); an item gone from the project leaves its
+  card, unlinked.
+- **Moves both ways.** A card moved here sets its item's Status at once; an
+  item whose Status changed there moves its card at the next sync. **Conflict
+  rule — last writer wins:** if only one side moved since the status both
+  last agreed on, that side wins; if both did, the later move wins (GitHub's
+  field `updatedAt` against the card's `movedAt`). Gitea keeps no time for a
+  column change, so there the card's move wins. A status no column stands for
+  leaves the card where it is; a column no option stands for sends nothing.
+- **Cards → items.** `POST /api/boards/cards/:cardId/item` (`alma board item`,
+  "Add to Project" on a card) adds a card with an issue as that issue, and
+  any other as a draft (GitHub) at its column's status. Gitea projects hold
+  issues only: open the card's issue first.
+- **Errors** (no `project` scope, not logged in, no such project, Gitea
+  older than 28) go in `projectSyncError` with the command that fixes it,
+  never break the tick, and clear at the next good sync.
+- **Shared through the project file:** the board's `projectSync` and each
+  card's `item`; `projectSyncError` is this computer's.
+
 ## Live updates
 
 `/ws/threads` broadcasts `{ "type": "board_changed", "data": { "boardId": "b_…" } }`
@@ -311,6 +375,9 @@ alma board rm <card>
 alma board delete <board>
 alma board set <board> [--parallel N] [--follow on|off] [--project on|off] [--workspace W] [--cwd DIR] [--agent A] [--name N]
                          [--issues on|off] [--issue-label L|off] [--close-issues on|off]
-alma board sync <board>                      sync its issues now
+                         [--sync-project <ref>|off] [--project-field F|off] [--project-map todo=X,…|off]
+alma board sync <board>                      sync its issues and project now
 alma board issue <card>                      open an issue from a card and link them
+alma board projects <board> [--owner O]      the GitHub / Gitea projects it can sync with
+alma board item <card>                       add a card to the board's project
 ```
