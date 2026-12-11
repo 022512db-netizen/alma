@@ -83,35 +83,46 @@ func parseWindow(v any) (int, bool) {
 
 var settingsCache struct {
 	sync.Mutex
-	file  string
-	mtime time.Time
-	env   map[string]any
+	file     string
+	mtime    time.Time
+	settings map[string]any
 }
 
-func readClaudeSettingsEnv(file string) map[string]any {
+// readClaudeSettings is readClaudeSettings: Claude Code's user
+// settings.json as an object ({} when missing, unreadable or not an
+// object), cached by file and mtime. Callers only read it.
+func readClaudeSettings(file string) map[string]any {
 	st, err := os.Stat(file)
 	if err != nil {
 		return map[string]any{}
 	}
 	settingsCache.Lock()
 	defer settingsCache.Unlock()
-	if settingsCache.env != nil && settingsCache.file == file && settingsCache.mtime.Equal(st.ModTime()) {
-		return settingsCache.env
+	if settingsCache.settings != nil && settingsCache.file == file && settingsCache.mtime.Equal(st.ModTime()) {
+		return settingsCache.settings
 	}
 	b, err := os.ReadFile(file)
 	if err != nil {
 		return map[string]any{}
 	}
 	var parsed map[string]any
-	if json.Unmarshal(b, &parsed) != nil {
+	if json.Unmarshal(b, &parsed) != nil || parsed == nil {
 		return map[string]any{}
 	}
-	env, _ := parsed["env"].(map[string]any)
-	if env == nil {
-		env = map[string]any{}
+	settingsCache.file, settingsCache.mtime, settingsCache.settings = file, st.ModTime(), parsed
+	return parsed
+}
+
+// objectAt is objectAt: v when it is a JSON object, else {}.
+func objectAt(v any) map[string]any {
+	if m, ok := v.(map[string]any); ok {
+		return m
 	}
-	settingsCache.file, settingsCache.mtime, settingsCache.env = file, st.ModTime(), env
-	return env
+	return map[string]any{}
+}
+
+func readClaudeSettingsEnv(file string) map[string]any {
+	return objectAt(readClaudeSettings(file)["env"])
 }
 
 // ClaudeCodeConfiguredContextWindow is claudeCodeConfiguredContextWindow:

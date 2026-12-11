@@ -129,7 +129,7 @@ func TestContextWindowOrder(t *testing.T) {
 		os.WriteFile(filepath.Join(cfg, "settings.json"), []byte(s), 0o644)
 		// a new mtime for the cache
 		settingsCache.Lock()
-		settingsCache.env = nil
+		settingsCache.settings = nil
 		settingsCache.Unlock()
 	}
 	if _, ok := ClaudeCodeConfiguredContextWindow(getenv, tmp); ok {

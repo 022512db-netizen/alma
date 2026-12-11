@@ -80,8 +80,15 @@ func (s *Server) idleGaugeRead(ctx context.Context, threadID, providerID, modelI
 	if !ok {
 		return nil, "observed context limits"
 	}
+	compact, why := s.gaugeCompactWindow(ctx, db, providerID, modelID, window) // G357
+	if why != "" {
+		return nil, why
+	}
 	out := jsonx.NewObject()
 	out.Set("contextWindow", window)
+	if compact > 0 {
+		out.Set("compactWindow", compact)
+	}
 	out.Set("fixedOverhead", overhead)
 	out.Set("wireRatio", ratio)
 	out.Set("hostZone", zone)

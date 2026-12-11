@@ -27608,3 +27608,17 @@ APP-Code header; each model's name and description come from the detailed
 catalog modelcaps already keeps (Catalog.AihubmixMeta, the same cache and
 backoff as its capabilities). Any failure falls back to the fixed list, as
 Node's catch does; a model without a string id still defers.
+
+## G357: the Go context gauge marks Claude Code's own compaction
+
+The threads-rt context-gauge answered in Go (Node idle) never carried
+compactWindow, so while Node slept a Claude Code ACP chat's gauge lost
+the "agent compacts here" mark. acpsession/g357_compactwindow.go ports
+claudeCodeAutoCompactWindow (CLAUDE_CODE_AUTO_COMPACT_WINDOW in the
+environment, then settings env, then modelSettings.<model> by the
+trimmed, lowercased id without [1m], then the top-level value), reading
+settings.json through the one mtime cache, now holding the whole file.
+server/g357_compactwindow.go is acpCompactWindowFor: only a provider row
+of type exactly "acp" whose spawn is Claude Code's, only under the
+context window. Odd rows (non-string command or args) and a missing home
+ask Node.
