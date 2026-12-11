@@ -175,6 +175,9 @@ func TestG236AwakeNotTaken(t *testing.T) {
 			if c.name == "retry" {
 				t.Setenv("ALMA_NODE_AWAKE_BRANCH", "1") // G326 takes a retry
 			}
+			if c.name == "source" {
+				t.Setenv("ALMA_NODE_AWAKE_CHANNEL", "1") // G329 takes a channel's send
+			}
 			builds := make(chan struct{}, 1)
 			h := awakeHarness(t, func(ctx context.Context, in IdleSend) (string, func(), func(), string) {
 				builds <- struct{}{}

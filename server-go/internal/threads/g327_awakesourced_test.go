@@ -48,10 +48,11 @@ func TestG327AwakeSourced(t *testing.T) {
 	h.noNodeMessage(t)
 }
 
-// TestG327AwakeSourcedNotTaken: the kill switch, a channel's source, a
-// source the idle driver does not prepare, and a cron run's retry go to
-// Node's handler unbuilt.
+// TestG327AwakeSourcedNotTaken: the kill switch, a channel's source (with
+// G329 off), a source the idle driver does not prepare, and a cron run's
+// retry go to Node's handler unbuilt.
 func TestG327AwakeSourcedNotTaken(t *testing.T) {
+	t.Setenv("ALMA_NODE_AWAKE_CHANNEL", "1")
 	retry := `{"type":"generate_response","data":{"threadId":"th5","model":"p1:m1","source":"cron","retryOfMessageId":"m1"}}`
 	for _, c := range []struct {
 		name, env, frame string
@@ -87,7 +88,8 @@ func TestG327AwakeSourcedRule(t *testing.T) {
 		`{"data":{"userMessage":{"role":"user"}}}`:                                 true,
 		`{"data":{"source":"cron","userMessage":{"role":"user"}}}`:                 true,
 		`{"data":{"source":"goal","userMessage":{"role":"user"}}}`:                 true,
-		`{"data":{"source":"discord","userMessage":{"role":"user"}}}`:              false,
+		`{"data":{"source":"discord","userMessage":{"role":"user"}}}`:              true, // G329
+		`{"data":{"source":"discord","retryOfMessageId":"m1"}}`:                    false,
 		`{"data":{"source":"steering-followup","userMessage":null}}`:               false,
 		`{"data":{"source":"cron","replaceMessageId":"u0","userMessage":{"x":1}}}`: false,
 		`{"data":{"source":"","retryOfMessageId":"m1"}}`:                           true,

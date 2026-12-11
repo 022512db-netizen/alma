@@ -41,6 +41,16 @@ package threads
 // prepares it as it does with Node idle (G27); a cron run's stop is served
 // against the Node-less turn (cronowner.go, genctl cronstop). A channel's
 // send stays Node's (G220). Kill switch: ALMA_NODE_AWAKE_SOURCED=1.
+//
+// G329: a channel's plain send too (Telegram, Discord, WeChat, Feishu,
+// Lark, Raft: channelIdleSources). Their bridges are Go's and send over
+// /ws/threads, a bridged client while Node is up, so once Node had woken
+// for anything every message a bot took ran its turn through Node's
+// prepare. The idle driver already builds such a send (G220, G224, G284:
+// the channel's effort, its string ephemeral context), and a sourced
+// plain send is now entered as the idle driver enters it (branches: a
+// string ephemeral context, a thread send's note too, is Go's). Kill
+// switch: ALMA_NODE_AWAKE_CHANNEL=1.
 
 import (
 	"encoding/json"
@@ -62,13 +72,23 @@ func awakeBranchesInGo() bool { return os.Getenv("ALMA_NODE_AWAKE_BRANCH") != "1
 // awakeSourcedInGo: G327 is on.
 func awakeSourcedInGo() bool { return os.Getenv("ALMA_NODE_AWAKE_SOURCED") != "1" }
 
+// awakeChannelInGo: G329 is on.
+func awakeChannelInGo() bool { return os.Getenv("ALMA_NODE_AWAKE_CHANNEL") != "1" }
+
 // awakeSourced reports whether a send's source still lets the driver try
-// it with Node up: none, or (G327) one of idleSources on a plain send.
+// it with Node up: none, or (G327) one of idleSources on a plain send, or
+// (G329) a channel's plain send.
 func awakeSourced(f clientFrame) bool {
 	if !truthy(f.Data.Source) {
 		return true
 	}
-	return awakeSourcedInGo() && idleSource(f.Data.Source) != "" && awakeBranch(f) == "plain"
+	if awakeBranch(f) != "plain" {
+		return false
+	}
+	if awakeSourcedInGo() && idleSource(f.Data.Source) != "" {
+		return true
+	}
+	return awakeChannelInGo() && idleChannel(f.Data.Source) != ""
 }
 
 // awakeBranch is the branch of a send the driver tries with Node up
@@ -115,7 +135,8 @@ func (s *Service) awakeTurn(st *clientState, id string, msg []byte, cl claimRef)
 	}
 	plugins := s.pluginGate(msg, cl)
 	var f clientFrame
-	branches := json.Unmarshal(msg, &f) == nil && awakeBranch(f) != "plain"
+	// G329: a sourced plain send is entered as the idle driver enters it.
+	branches := json.Unmarshal(msg, &f) == nil && (awakeBranch(f) != "plain" || awakeChannelInGo() && truthy(f.Data.Source))
 	row := s.entryClaimAs(msg, cl, plugins, branches)
 	if row == nil {
 		s.forwardWith(st.c, id, msg, cl, plugins, nil) // entry stays in Node: forward's send
