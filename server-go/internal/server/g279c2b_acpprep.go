@@ -10,6 +10,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/acphost"
 	"github.com/yetone/alma/server-go/internal/acpsession"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/llmproxy"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/providers"
 	"github.com/yetone/alma/server-go/internal/turnprep"
@@ -75,7 +76,39 @@ func (s *Server) acpConfigDeps(db *sql.DB) acphost.ConfigDeps {
 		Workspace: func(ctx context.Context, path string) (string, []string) {
 			return acpWorkspaceAt(ctx, db, path)
 		},
-		Host: acpPrepHost(),
+		Host:         acpPrepHost(),
+		CopilotToken: s.acpCopilotToken(),
+	}
+}
+
+// acpCopilotToken is the short-lived token a Codex agent linked to a
+// Copilot provider runs with — copilotService.getTokenForAccount(id), or
+// getToken() for none — from the Go account owner; nil while Node owns the
+// accounts (or ALMA_NODE_PROXY_COPILOT=1) leaves such an agent to Node.
+func (s *Server) acpCopilotToken() func(ctx context.Context, accountID string) (string, error) {
+	if s.Copilot == nil || !llmproxy.CopilotInGo() {
+		return nil
+	}
+	svc := s.Copilot
+	return func(ctx context.Context, accountID string) (string, error) {
+		var tok any
+		var err error
+		if accountID == "" {
+			tok, err = svc.Token(ctx, nil)
+		} else {
+			tok, err = svc.TokenForAccount(ctx, accountID, nil)
+		}
+		if err != nil {
+			return "", err
+		}
+		o, _ := jsonx.AsObject(tok)
+		switch v := o.Val("token").(type) {
+		case nil:
+			return "", nil
+		case string:
+			return v, nil
+		}
+		return "", acphost.ErrConfigNode
 	}
 }
 
