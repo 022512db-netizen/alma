@@ -235,6 +235,7 @@ func (s *Server) lazyBoot(ctx context.Context) {
 	s.loopTimerIdle(ctx)     // G50: the loop timer
 	s.recoveryIdle(ctx, db)  // G51: startup recovery
 	s.taskCleanup(ctx, db)   // G29: taskManager's startup cleanup
+	s.codexCatalogIdle(ctx)  // G341: Codex models' Fast and depths
 	s.taskSeed()             // G32a: Go's copy of the records
 	s.pluginHostBoot(ctx)    // G23
 	s.selfStartSchedulers(ctx, db)

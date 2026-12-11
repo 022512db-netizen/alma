@@ -27395,3 +27395,14 @@ running agent is replaced at its next turn when a secret is added, removed
 or changed, and masks the values in the agent's tool results
 (RedactToolOutput) before they are stored. ALMA_NODE_SECRET_VALUES=1 or a
 secret only Node opens: no injection, as before.
+
+## G341 — Codex models' Fast and thinking depths from Codex's catalog in Go
+
+Node's database init (backfillCodexAcpFast, electron/codex-model-catalog.ts)
+fills every codex-acp provider's stored models with Fast and the
+thinking-depth levels from `$CODEX_HOME/models_cache.json`, so /fast and the
+Reasoning picker work for a model before its first turn. With Node parked
+that init never ran. Go runs the same backfill on a Node-less launch
+(providers.BackfillCodexCatalog from the lazy boot; a model that already ran
+a turn keeps what the live session said; no broadcast, as Node's).
+ALMA_NODE_CODEX_CATALOG=1 leaves it to Node.
