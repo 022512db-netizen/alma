@@ -124,6 +124,8 @@ var (
 	wakeIP     = regexp.MustCompile(`[0-9]{1,3}(\.[0-9]{1,3}){3}(:[0-9]+)?`)
 	wakeLongID = regexp.MustCompile(`[A-Za-z0-9_-]*[0-9][A-Za-z0-9_-]{11,}`)
 	wakeHost   = regexp.MustCompile(`[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+`)
+	// wakeFiles are Alma's own file names a reason may give.
+	wakeFiles = map[string]bool{"hooks.json": true, "jobs.json": true, "mcp.json": true, "settings.json": true, "package.json": true, "go-plugin-live.json": true, "go-plugin-lists.json": true}
 )
 
 // cleanWakeReason is the reason as the event carries it: the kind is its
@@ -150,7 +152,12 @@ func cleanWakeReason(reason string) (kind, clean string) {
 	r = wakeUUID.ReplaceAllString(r, ":id")
 	r = wakeIP.ReplaceAllString(r, ":addr")
 	if !strings.HasPrefix(r, "bridge ") { // a bridge reason is Go's own func names
-		r = wakeHost.ReplaceAllString(r, ":host")
+		r = wakeHost.ReplaceAllStringFunc(r, func(h string) string {
+			if wakeFiles[h] {
+				return h // Alma's own file name, not a host
+			}
+			return ":host"
+		})
 	}
 	r = wakeLongID.ReplaceAllString(r, ":id")
 	if len(r) > 160 {

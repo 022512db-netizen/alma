@@ -41,7 +41,7 @@ func (s *Server) activityConfigIdle(ctx context.Context) (*jsonx.Object, bool) {
 		}
 		return cfg, ok
 	}
-	home := s.nodeGetenv("HOME")
+	home := s.nodeHome()
 	if home == "" {
 		return nil, false
 	}
@@ -334,7 +334,7 @@ func (s *Server) herdrIdle(ctx context.Context) (herdr.IdleEnv, bool) {
 	if !s.idleFor("HERDRINFO") || s.Health == nil {
 		return herdr.IdleEnv{}, false
 	}
-	home := s.nodeGetenv("HOME")
+	home := s.nodeHome()
 	if home == "" {
 		return herdr.IdleEnv{}, false
 	}

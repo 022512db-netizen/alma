@@ -127,7 +127,7 @@ func (r *recorderShadow) restore(st shadowState) {
 // the one Go built (from the stored section, on the first call) and has
 // followed the settings writes since. false: Node answers.
 func (s *Server) activityIdleConfig(ctx context.Context) (*jsonx.Object, bool) {
-	home := s.nodeGetenv("HOME")
+	home := s.nodeHome()
 	if home == "" || s.Settings == nil {
 		return nil, false
 	}
@@ -201,7 +201,7 @@ func (s *Server) activityControl(ctx context.Context, req *jsonx.Object) (*jsonx
 		case "stop":
 			return okObject(), nil
 		case "update-config":
-			home := s.nodeGetenv("HOME")
+			home := s.nodeHome()
 			if cfg, ok := jsonx.AsObject(req.Val("config")); ok && s.Settings != nil && home != "" && !activity.HasIndexKey(cfg) {
 				// Under the settings lock, as a settings write's follow
 				// (settings lock, then the shadow's).

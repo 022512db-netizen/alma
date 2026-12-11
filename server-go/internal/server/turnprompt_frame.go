@@ -560,7 +560,7 @@ func (s *Server) turnPresendInputs(ctx context.Context, db *sql.DB, threadID, mo
 	if model == "" {
 		return nil, "no model in the history section"
 	}
-	home := s.nodeGetenv("HOME")
+	home := s.nodeHome()
 	if home == "" {
 		return nil, "no HOME for the archive root"
 	}

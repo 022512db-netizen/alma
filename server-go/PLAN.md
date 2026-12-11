@@ -27459,3 +27459,17 @@ here. Node keeps sherpa where it runs, an engine still to be installed
 cloud failure, if any. The engine list shows Go's workers and cooldowns;
 removing an engine stops Go's worker; an install (engine-ready) clears the
 cooldown. ALMA_NODE_SPEECH_RUNTIME=1 leaves it all to Node.
+
+G345 — Windows launches stop waking Node at boot (telemetry: "cron jobs"
+on 34 Windows installs, "hooks.json unknown (no HOME)" on 24). The boot's
+hooks.json check and the other home reads take the home Node's
+os.homedir() does, USERPROFILE on Windows (nodeHome). hostTimeZone names
+the Windows zone as the child's ICU does (wintz.cpp): the
+TimeZoneKeyName of GetDynamicTimeZoneInformation looked up in CLDR 48
+windowsZones (ICU 78, the bundled Node's) for the user's
+GEOCLASS_NATION region, else "001", so a cron job or heartbeat
+self-starts in Go. Daylight time turned off by hand (ICU's Etc/GMT
+zones), a key not in the table, a zone ICU renames or anything outside
+the IANA areas stays with Node, and a TZ variable is read as on Unix.
+The wake reason sanitizer keeps Alma's own file names (hooks.json)
+instead of folding them into ":host".

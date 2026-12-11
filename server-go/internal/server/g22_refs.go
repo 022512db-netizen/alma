@@ -179,13 +179,16 @@ var icuRenamed = map[string]bool{
 
 // hostTimeZone is Intl.DateTimeFormat().resolvedOptions().timeZone for the
 // child: its TZ when that names a zone, else the zone /etc/localtime links
-// to. A zone ICU spells otherwise, an offset or a file goes to Node.
+// to, or on Windows ICU's windowsZones entry (G345). A zone ICU spells
+// otherwise, an offset or a file goes to Node.
 func (s *Server) hostTimeZone() (string, bool) {
-	if runtime.GOOS == "windows" {
-		return "", false
-	}
 	z := s.nodeGetenv("TZ")
-	if z == "" {
+	if z == "" && runtime.GOOS == "windows" {
+		var ok bool
+		if z, ok = windowsHostZone(); !ok {
+			return "", false
+		}
+	} else if z == "" {
 		l, err := os.Readlink("/etc/localtime")
 		if err != nil {
 			return "", false

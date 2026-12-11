@@ -29,6 +29,8 @@ func TestG342CleanWakeReason(t *testing.T) {
 		{"proxy GET /api/skills/my-secret-skill/files", "proxy", "proxy GET /api/skills/:x/files"},
 		{"proxy GET /api/a/b/c/d/e/f/g/h", "proxy", "proxy GET /api/:x/:x/:x/:x/:x/…"},
 		{"team member dial tcp mybox.local: refused", "team", "team member dial tcp :host: refused"},
+		{"boot: hooks.json unknown (no HOME)", "boot", "boot: hooks.json unknown (no HOME)"},
+		{"boot: cron notes.json at example.invalid", "boot", "boot: cron :host at :host"},
 		{"bridge nodebridge.(*Client).ActivityMemoryPush <- activity.(*Service).pushMemory.func1", "bridge", "bridge nodebridge.(*Client).ActivityMemoryPush <- activity.(*Service).pushMemory.func1"},
 		{"ws /ws/threads generate", "ws", "ws /ws/threads generate"},
 		{"boot: team tables: open /Users/someone/x.db: disk full", "boot", "boot: team tables"},

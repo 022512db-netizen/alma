@@ -75,7 +75,7 @@ func (s *Server) bootNeedMore(ctx context.Context, db *sql.DB, now time.Time) st
 	if r := plainSecretsNeed(ctx, db, s.nodeGetenv("ALMA_SAFE_STORAGE_KEY")); r != "" {
 		return r
 	}
-	if home := s.nodeGetenv("HOME"); home == "" {
+	if home := s.nodeHome(); home == "" { // os.homedir(): USERPROFILE on Windows
 		return "hooks.json unknown (no HOME)"
 	} else if s.appReadyInGo() {
 		// G52: Go runs hooks.json's app.ready rules (lazyBootWork).
@@ -398,7 +398,7 @@ func (s *Server) registerComputerUse() {
 		log.Printf("[computer-use-register] MCP server script not found")
 		return
 	}
-	home := s.nodeGetenv("HOME")
+	home := s.nodeHome()
 	if home == "" {
 		return
 	}

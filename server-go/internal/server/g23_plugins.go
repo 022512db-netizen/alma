@@ -127,7 +127,7 @@ func (s *Server) appWillQuitIdle(w http.ResponseWriter, r *http.Request, b []byt
 	if _, ok := pipBody(r, b, over); !ok {
 		return httpx.ErrDefer
 	}
-	home := s.nodeGetenv("HOME")
+	home := s.nodeHome()
 	if home == "" {
 		return httpx.ErrDefer
 	}
