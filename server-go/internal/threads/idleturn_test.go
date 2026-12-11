@@ -124,7 +124,7 @@ func TestIdleTurnRunsWithoutNode(t *testing.T) {
 func TestIdleTurnFallsBackToNode(t *testing.T) {
 	dropped := make(chan struct{})
 	r := idleRig(t, func(ctx context.Context, in IdleSend) (string, func(), func(), string) {
-		return "", nil, func() { close(dropped) }, "test fallback"
+		return "", nil, func() { close(dropped) }, "MCP tool x__y: test fallback"
 	})
 	c := r.dial()
 	read(t, c)
@@ -148,6 +148,10 @@ func TestIdleTurnFallsBackToNode(t *testing.T) {
 			}
 			if env.ClaimID == "" || env.Gid == 0 || env.Entered == nil || env.Entered.ID != "th9--user-1" || env.Plugins == nil || *env.Plugins {
 				t.Fatalf("forwarded envelope %+v (entered %+v)", env, env.Entered)
+			}
+			// G352: the wake names the step, not the builder's words.
+			if d, _ := r.demanded.Load().(string); d != "ws /ws/threads generate_response (given back: builder)" {
+				t.Fatalf("demand reason %q", d)
 			}
 			// Once: no second copy of the frame from the queue.
 			select {
