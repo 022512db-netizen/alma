@@ -1217,6 +1217,22 @@ export interface GetCapabilitiesOptions {
      * (Kimi Coding Plan returning supports_reasoning/supports_image_in/etc.) win over models.dev.
      */
     autoCapabilities?: ModelCapabilities;
+    /**
+     * The provider is a gateway that takes tools for every chat model it serves
+     * (Magpie: see isMagpieProvider). A model whose native tool calling nothing
+     * stated — a routing group stored before Alma read Magpie's `tool_call` —
+     * gets it, instead of the XML tool middleware. A known `false` and the
+     * user's own Tool Calling setting still win.
+     */
+    gatewayTakesTools?: boolean;
+}
+
+/** {@link GetCapabilitiesOptions.gatewayTakesTools}: an unknown `functionCalling` on a chat model becomes `true`. */
+export function withGatewayToolCalling(capabilities: ModelCapabilities): ModelCapabilities {
+    if (capabilities.functionCalling !== undefined || capabilities.imageOutput === true) return capabilities;
+    const next: ModelCapabilities = { ...capabilities, functionCalling: true };
+    delete next.functionCallingViaXml;
+    return next;
 }
 
 /**
@@ -1259,7 +1275,7 @@ function withLookedUpMissing(saved: ModelCapabilities, looked: ModelCapabilities
  * @returns Merged capabilities with user overrides applied
  */
 export async function getModelCapabilitiesWithOverrides(modelId: string, providerType?: string, options?: GetCapabilitiesOptions): Promise<ModelCapabilities> {
-    const { userCapabilities, forApiResponse = true, autoCapabilities: injectedAuto } = options || {};
+    const { userCapabilities, forApiResponse = true, autoCapabilities: injectedAuto, gatewayTakesTools } = options || {};
 
     // Use injected capabilities if the caller already has authoritative values; otherwise look them up.
     const resolvedAutoCapabilities =
@@ -1270,7 +1286,8 @@ export async function getModelCapabilitiesWithOverrides(modelId: string, provide
             : savedCapsNeedLookup(injectedAuto)
               ? withLookedUpMissing(injectedAuto, await getModelCapabilities(modelId, providerType))
               : injectedAuto;
-    const autoCapabilities = await applyProviderCatalogCapabilities(providerType, modelId, resolvedAutoCapabilities);
+    let autoCapabilities = await applyProviderCatalogCapabilities(providerType, modelId, resolvedAutoCapabilities);
+    if (gatewayTakesTools) autoCapabilities = withGatewayToolCalling(autoCapabilities);
 
     // If no user customizations, return auto capabilities
     if (!userCapabilities || Object.keys(userCapabilities).length === 0) {
@@ -1313,7 +1330,7 @@ export async function getModelCapabilitiesWithOverrides(modelId: string, provide
  * Only use this after ensureCacheLoaded() has been called.
  */
 export function getModelCapabilitiesWithOverridesSync(modelId: string, providerType?: string, options?: GetCapabilitiesOptions): ModelCapabilities {
-    const { userCapabilities, forApiResponse = true, autoCapabilities: injectedAuto } = options || {};
+    const { userCapabilities, forApiResponse = true, autoCapabilities: injectedAuto, gatewayTakesTools } = options || {};
 
     let autoCapabilities = applyCachedProviderCatalogCapabilities(
         providerType,
@@ -1332,6 +1349,7 @@ export function getModelCapabilitiesWithOverridesSync(modelId: string, providerT
     for (const { pattern, overrides } of HARDCODED_CAPABILITY_OVERRIDES) {
         if (pattern.test(modelId)) autoCapabilities = { ...autoCapabilities, ...overrides };
     }
+    if (gatewayTakesTools) autoCapabilities = withGatewayToolCalling(autoCapabilities);
 
     // If no user customizations, return auto capabilities
     if (!userCapabilities || Object.keys(userCapabilities).length === 0) {

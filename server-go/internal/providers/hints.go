@@ -89,10 +89,96 @@ func tiersOf(raw any) []any {
 	return out
 }
 
-// applyGatewayModelHints is electron/gateway-model-hints.ts for an object item.
-func applyGatewayModelHints(base *jsonx.Object, item *jsonx.Object) *jsonx.Object {
+// IsMagpieProvider is gateway-model-hints.ts isMagpieProvider: Magpie's
+// card (id "magpie"), its local gateway, or a Magpie gateway key.
+func IsMagpieProvider(id any, apiKey, baseURL string) bool {
+	return id == "magpie" || AtMagpieGateway(baseURL) || strings.HasPrefix(strings.TrimSpace(apiKey), "sk-magpie-")
+}
+
+// IsMagpieProviderRow is IsMagpieProvider for a provider row.
+func IsMagpieProviderRow(row *jsonx.Object) bool {
+	if row == nil {
+		return false
+	}
+	apiKey, _ := row.Val("apiKey").(string)
+	baseURL, _ := row.Val("baseURL").(string)
+	return IsMagpieProvider(row.Val("id"), apiKey, baseURL)
+}
+
+// isMagpieItem is gateway-model-hints.ts isMagpieItem: an item of
+// Magpie's /v1/models, wherever it runs, carries Magpie's label fields.
+func isMagpieItem(m *jsonx.Object) bool {
+	_, by := m.Val("magpie_by").(string)
+	_, label := m.Val("magpie_label").(string)
+	return by || label
+}
+
+// saysTakesTools is gateway-model-hints.ts saysTakesTools: models.dev's
+// tool_call or OpenRouter's supported_parameters holding "tools".
+func saysTakesTools(m *jsonx.Object) bool {
+	if m.Val("tool_call") == true {
+		return true
+	}
+	ps, _ := m.Val("supported_parameters").([]any)
+	for _, p := range ps {
+		if p == "tools" {
+			return true
+		}
+	}
+	return false
+}
+
+// takesImages is gateway-model-hints.ts inputModalities(m)?.includes('image').
+func takesImages(m *jsonx.Object) bool {
+	var in any
+	if mod, ok := jsonx.AsObject(m.Val("modalities")); ok {
+		in = mod.Val("input")
+	}
+	if in == nil {
+		in = m.Val("input_modalities")
+	}
+	xs, _ := in.([]any)
+	for _, x := range xs {
+		if x == "image" {
+			return true
+		}
+	}
+	return false
+}
+
+// magpieToolAndVisionHints is gateway-model-hints.ts
+// magpieToolAndVisionHints: a Magpie chat model (a routing group such as
+// group/hydrogen, unknown to models.dev) takes native tools unless its item
+// says tool_call: false or a known false stands with no claim from Magpie,
+// and sees images when its input modalities hold image (X: @iamforu_).
+func magpieToolAndVisionHints(base, m *jsonx.Object) *jsonx.Object {
+	if drawsImages(m) || base.Val("imageOutput") == true {
+		return base
+	}
+	out := base
+	_, hasFC := base.Get("functionCalling")
+	if saysTakesTools(m) || (m.Val("tool_call") != false && !hasFC) {
+		out = out.Clone()
+		out.Set("functionCalling", true)
+		out.Delete("functionCallingViaXml")
+	}
+	if takesImages(m) {
+		if out == base {
+			out = out.Clone()
+		}
+		out.Set("vision", true)
+	}
+	return out
+}
+
+// applyGatewayModelHints is electron/gateway-model-hints.ts for an object
+// item; magpie is its opts.magpie (the provider is Magpie).
+func applyGatewayModelHints(base *jsonx.Object, item *jsonx.Object, magpie bool) *jsonx.Object {
 	if item == nil {
 		return base
+	}
+	if magpie || isMagpieItem(item) {
+		base = magpieToolAndVisionHints(base, item)
 	}
 	raw := nullish(item, "supported_reasoning_levels")
 	if raw == nil {
@@ -134,7 +220,7 @@ const MagpieDrawersHeader = "X-Magpie-Drawers"
 // extra headers a /models fetch sends to a provider that is Magpie (here,
 // or another one's gateway key).
 func gatewayListHeaders(row *jsonx.Object, apiKey, baseURL string) []header {
-	if row.Val("id") == "magpie" || AtMagpieGateway(baseURL) || strings.HasPrefix(strings.TrimSpace(apiKey), "sk-magpie-") {
+	if IsMagpieProvider(row.Val("id"), apiKey, baseURL) {
 		return []header{{MagpieDrawersHeader, "1"}}
 	}
 	return nil

@@ -278,3 +278,58 @@ func TestSavedCapsWithoutVisionInferFromName(t *testing.T) {
 		}
 	}
 }
+
+// A Magpie routing group (group/hydrogen) is unknown to models.dev and the
+// name inference. With gatewayTakesTools (a Magpie provider) its unknown
+// functionCalling resolves to native tools and drops the XML stub; a known
+// false, an image model and the user's Tool Calling setting stay, and
+// without the option nothing changes (X: @iamforu_).
+func TestGatewayTakesToolsForMagpie(t *testing.T) {
+	c := &Catalog{Fetch: func(context.Context, string, [][2]string) (any, error) { return nil, errors.New("down") }}
+	ctx := context.Background()
+	c.Ensure(ctx)
+	stale := `{"streaming":true,"reasoning":true,"contextWindow":1048576,"functionCallingViaXml":true}`
+	for _, tc := range []struct {
+		name, id, saved, user string
+		magpie, forAPI        bool
+		want                  string
+	}{
+		{"magpie stale", "group/hydrogen", stale, "", true, true, `{"streaming":true,"reasoning":true,"contextWindow":1048576,"functionCalling":true}`},
+		{"magpie stale, not for api", "group/hydrogen", stale, "", true, false, `{"streaming":true,"reasoning":true,"contextWindow":1048576,"functionCalling":true}`},
+		{"magpie nothing stored", "group/hydrogen", "", "", true, true, `{"streaming":true,"functionCalling":true}`},
+		{"magpie, user turned tools off", "group/hydrogen", stale, `{"functionCalling":false}`, true, true, `{"streaming":true,"reasoning":true,"contextWindow":1048576,"functionCalling":false,"functionCallingViaXml":true}`},
+		{"magpie known false", "group/x", `{"streaming":true,"functionCalling":false,"vision":false,"functionCallingViaXml":true}`, "", true, true, `{"streaming":true,"functionCalling":false,"vision":false,"functionCallingViaXml":true}`},
+		{"magpie image model", "aihubmix/gpt-image-2", `{"imageOutput":true,"streaming":false,"vision":true}`, "", true, true, `{"imageOutput":true,"streaming":false,"vision":true}`},
+		{"other provider stale", "group/hydrogen", stale, "", false, true, stale},
+		{"other provider nothing stored", "group/hydrogen", "", "", false, true, `{"streaming":true,"functionCallingViaXml":true}`},
+	} {
+		for _, sync := range []bool{false, true} {
+			opts := jsonx.NewObject()
+			if tc.saved != "" {
+				saved, err := jsonx.Parse([]byte(tc.saved))
+				if err != nil {
+					t.Fatal(err)
+				}
+				opts.Set("autoCapabilities", saved)
+			}
+			if tc.user != "" {
+				user, err := jsonx.Parse([]byte(tc.user))
+				if err != nil {
+					t.Fatal(err)
+				}
+				opts.Set("userCapabilities", user)
+			}
+			opts.Set("forApiResponse", tc.forAPI)
+			if tc.magpie {
+				opts.Set("gatewayTakesTools", true)
+			}
+			v, err := c.withOverrides(ctx, sync, tc.id, "custom", opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := jsonx.MarshalString(strip(v)); got != tc.want {
+				t.Errorf("%s sync=%v: %s, want %s", tc.name, sync, got, tc.want)
+			}
+		}
+	}
+}

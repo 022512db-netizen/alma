@@ -49,6 +49,45 @@ describe('applyGatewayModelHints', () => {
     });
 });
 
+describe('applyGatewayModelHints on Magpie', () => {
+    const stub = { streaming: true, functionCallingViaXml: true };
+    const group = {
+        id: 'group/hydrogen',
+        magpie_by: 'routing group',
+        tool_call: true,
+        supported_parameters: ['tools', 'tool_choice', 'reasoning'],
+        modalities: { input: ['text', 'image', 'pdf'], output: ['text'] },
+    };
+
+    it('a routing group Magpie says takes tools and images gets native tools and vision (X: @iamforu_)', () => {
+        expect(applyGatewayModelHints(stub, group, { magpie: true })).toEqual({ streaming: true, functionCalling: true, vision: true });
+        // Magpie's own label fields say it is Magpie, wherever it runs.
+        expect(applyGatewayModelHints(stub, group)).toEqual({ streaming: true, functionCalling: true, vision: true });
+    });
+
+    it('an older Magpie that lists no tool_call still gets native tools; vision only from its modalities', () => {
+        expect(applyGatewayModelHints(stub, { id: 'group/hydrogen' }, { magpie: true })).toEqual({ streaming: true, functionCalling: true });
+        expect(applyGatewayModelHints(stub, { id: 'group/t', modalities: { input: ['text'] } }, { magpie: true })).toEqual({
+            streaming: true,
+            functionCalling: true,
+        });
+    });
+
+    it('an explicit tool_call: false, a known false with no claim, or an image model keep what they had', () => {
+        expect(applyGatewayModelHints(stub, { id: 'x', tool_call: false }, { magpie: true })).toEqual(stub);
+        expect(applyGatewayModelHints({ functionCalling: false }, { id: 'x' }, { magpie: true })).toEqual({ functionCalling: false });
+        expect(applyGatewayModelHints({}, { id: 'aihubmix/gpt-image-2', kind: 'image', modalities: { input: ['text', 'image'], output: ['image'] } }, { magpie: true })).toEqual({
+            imageOutput: true,
+        });
+    });
+
+    it('another gateway\'s item is unchanged', () => {
+        const { magpie_by: _, ...plain } = group;
+        expect(applyGatewayModelHints(stub, plain)).toEqual(stub);
+        expect(applyGatewayModelHints(stub, { id: 'my-model' }, { magpie: false })).toEqual(stub);
+    });
+});
+
 describe('gatewayListHeaders', () => {
     it('asks Magpie for its image models, and no one else', () => {
         expect(gatewayListHeaders({ id: 'magpie' })).toEqual({ 'X-Magpie-Drawers': '1' });

@@ -990,12 +990,14 @@ func (c *Catalog) forAPI(ctx context.Context, sync bool, id, pt string) (any, er
 func (c *Catalog) withOverrides(ctx context.Context, sync bool, id, pt string, opts *object) (any, error) {
 	var user, injected any
 	forAPI := true
+	gatewayTakesTools := false
 	if opts != nil {
 		user = opts.Val("userCapabilities")
 		if v, ok := opts.Get("forApiResponse"); ok {
 			forAPI = truthy(v)
 		}
 		injected = opts.Val("autoCapabilities")
+		gatewayTakesTools = truthy(opts.Val("gatewayTakesTools"))
 	}
 	auto := injected
 	if auto == nil {
@@ -1062,6 +1064,11 @@ func (c *Catalog) withOverrides(ctx context.Context, sync bool, id, pt string, o
 			}
 		}
 	}
+	if gatewayTakesTools {
+		if auto, err = withGatewayToolCalling(auto); err != nil {
+			return nil, err
+		}
+	}
 	if !truthy(user) {
 		return auto, nil
 	}
@@ -1121,6 +1128,27 @@ func (c *Catalog) withOverrides(ctx context.Context, sync bool, id, pt string, o
 		merged.Delete("functionCallingViaXml")
 	}
 	return merged, nil
+}
+
+// withGatewayToolCalling is model-capabilities.ts withGatewayToolCalling
+// (the gatewayTakesTools option, set for a Magpie provider): a chat model
+// whose functionCalling nothing stated takes native tools, and loses the
+// functionCallingViaXml stub. A known value and an image model stay.
+func withGatewayToolCalling(caps any) (any, error) {
+	a, err := asCaps(caps)
+	if err != nil {
+		return nil, err
+	}
+	if _, has := get(a, "functionCalling"); has || a.Val("imageOutput") == true {
+		return caps, nil
+	}
+	out, err := spread(a)
+	if err != nil {
+		return nil, err
+	}
+	out.Set("functionCalling", true)
+	out.Delete("functionCallingViaXml")
+	return out, nil
 }
 
 // ---- the public calls ----

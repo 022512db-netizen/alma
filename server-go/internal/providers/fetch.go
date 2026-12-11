@@ -174,7 +174,7 @@ func itemsWithID(data any) ([]*jsonx.Object, error) {
 	return out, nil
 }
 
-func (s *Service) gatewayModels(ctx context.Context, items []*jsonx.Object, typ string) ([]fetched, error) {
+func (s *Service) gatewayModels(ctx context.Context, items []*jsonx.Object, typ string, magpie bool) ([]fetched, error) {
 	ids := make([]string, len(items))
 	for i, m := range items {
 		ids[i] = m.Val("id").(string)
@@ -184,7 +184,7 @@ func (s *Service) gatewayModels(ctx context.Context, items []*jsonx.Object, typ 
 		return nil, err
 	}
 	for i := range list {
-		list[i].caps = applyGatewayModelHints(list[i].caps, items[i])
+		list[i].caps = applyGatewayModelHints(list[i].caps, items[i], magpie)
 		if typ == "custom" {
 			list[i].apiFormat = GatewayModelAPIFormat(items[i])
 		}
@@ -370,7 +370,7 @@ func (s *Service) FetchModels(w http.ResponseWriter, r *http.Request, _ []byte, 
 	}
 	ops = make([]modelcaps.Op, len(toStore))
 	for i, m := range toStore {
-		ops[i] = modelcaps.Op{Fn: "withOverrides", ModelID: m.Val("id").(string), ProviderType: typ, Options: overrideOptions(m, autos[i], true)}
+		ops[i] = modelcaps.Op{Fn: "withOverrides", ModelID: m.Val("id").(string), ProviderType: typ, Options: forProvider(overrideOptions(m, autos[i], true), row)}
 	}
 	merged, err := s.caps(ctx, false, ops)
 	if err != nil {
@@ -494,7 +494,7 @@ func (s *Service) fetchList(ctx context.Context, row *jsonx.Object, typ, apiKey,
 				if err != nil {
 					return nil, err
 				}
-				return s.gatewayModels(ctx, items, "openai")
+				return s.gatewayModels(ctx, items, "openai", IsMagpieProvider(row.Val("id"), apiKey, baseURL))
 			},
 			static([]string{"gpt-4o-mini", "gpt-4o", "gpt-4-turbo", "gpt-3.5-turbo"}, nil, "openai"))
 		return list, "", er, err
@@ -851,7 +851,7 @@ func (s *Service) fetchCustom(ctx context.Context, row *jsonx.Object, apiKey, ba
 			if err != nil {
 				return nil, "", nil, errDefer
 			}
-			list, err := s.gatewayModels(ctx, items, capType)
+			list, err := s.gatewayModels(ctx, items, capType, IsMagpieProvider(row.Val("id"), apiKey, baseURL))
 			return list, "", nil, err
 		}
 		err = httpThrown(res)

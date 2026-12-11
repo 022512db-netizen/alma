@@ -20,10 +20,31 @@ import { atMagpieGateway } from './provider-icon';
  */
 export const MAGPIE_DRAWERS_HEADER = 'X-Magpie-Drawers';
 
+/** A provider that is Magpie: its card (id "magpie"), its local gateway, or a Magpie gateway key. */
+export function isMagpieProvider(p: { id?: string | null; baseURL?: string | null; apiKey?: string | null } | null | undefined): boolean {
+    if (!p) return false;
+    return p.id === 'magpie' || atMagpieGateway(p.baseURL) || (typeof p.apiKey === 'string' && p.apiKey.trim().startsWith('sk-magpie-'));
+}
+
 /** The extra headers a /models fetch sends to a provider that is Magpie (here, or another one's gateway key). */
 export function gatewayListHeaders(p: { id?: string | null; baseURL?: string | null; apiKey?: string | null }): Record<string, string> {
-    const magpie = p.id === 'magpie' || atMagpieGateway(p.baseURL) || !!p.apiKey?.trim().startsWith('sk-magpie-');
-    return magpie ? { [MAGPIE_DRAWERS_HEADER]: '1' } : {};
+    return isMagpieProvider(p) ? { [MAGPIE_DRAWERS_HEADER]: '1' } : {};
+}
+
+/** An item from Magpie's /v1/models, wherever it runs: every one carries Magpie's own label fields. */
+function isMagpieItem(m: Record<string, unknown>): boolean {
+    return typeof m.magpie_by === 'string' || typeof m.magpie_label === 'string';
+}
+
+/** The kinds of input a gateway item takes: `modalities.input` (Magpie, models.dev) or OpenRouter's `input_modalities`. */
+function inputModalities(m: Record<string, unknown>): unknown[] | undefined {
+    const raw = (m.modalities as { input?: unknown } | undefined)?.input ?? m.input_modalities;
+    return Array.isArray(raw) ? raw : undefined;
+}
+
+/** The item says the model takes tools: models.dev's `tool_call` or OpenRouter's `supported_parameters`. */
+function saysTakesTools(m: Record<string, unknown>): boolean {
+    return m.tool_call === true || (Array.isArray(m.supported_parameters) && m.supported_parameters.includes('tools'));
 }
 
 /**
@@ -74,9 +95,34 @@ export function tiersOf(raw: unknown): string[] {
     return out;
 }
 
-export function applyGatewayModelHints(base: ModelCapabilities, item: unknown): ModelCapabilities {
+/**
+ * What Magpie says of a chat model's tools and image input. A routing group
+ * (`group/hydrogen`) is named by the user, so neither models.dev nor the name
+ * inference knows it: it fell back to no native tools — Alma wrapped it in the
+ * XML tool middleware and never sent Magpie `tools` — and to no vision, while
+ * Magpie listed it with `tool_call: true`, `supported_parameters: ["tools", …]`
+ * and image input (X: @iamforu_). Magpie takes tools for every chat model it
+ * lists (a call written as text is read back as one), so a Magpie chat model
+ * whose tool support nothing stated (an older Magpie lists no `tool_call`)
+ * takes them too; only an explicit `tool_call: false` or a known `false` keeps
+ * the middleware. Vision follows the item's own input modalities.
+ */
+function magpieToolAndVisionHints(base: ModelCapabilities, m: Record<string, unknown>): ModelCapabilities {
+    if (drawsImages(m) || base.imageOutput === true) return base;
+    let next = base;
+    const toolsSaid = saysTakesTools(m);
+    if (toolsSaid || (m.tool_call !== false && base.functionCalling === undefined)) {
+        next = { ...next, functionCalling: true };
+        delete next.functionCallingViaXml;
+    }
+    if (inputModalities(m)?.includes('image')) next = { ...next, vision: true };
+    return next;
+}
+
+export function applyGatewayModelHints(base: ModelCapabilities, item: unknown, opts?: { magpie?: boolean }): ModelCapabilities {
     if (!item || typeof item !== 'object') return base;
     const m = item as Record<string, unknown>;
+    if (opts?.magpie || isMagpieItem(m)) base = magpieToolAndVisionHints(base, m);
     const levels = levelsOf(m.supported_reasoning_levels ?? m.reasoning_levels);
     const reasoning = base.reasoning === true || m.reasoning === true || m.supports_reasoning === true || levels.length > 0;
     const contextWindow = positive(m.context_window, m.context_length, m.max_input_tokens, m.max_context_length);

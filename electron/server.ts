@@ -477,7 +477,7 @@ import { getProviderTypeById, getAIModelByProviderId, getUnifiedProvider } from 
 import { withUsageTracking } from './usage-tracking';
 import { goCallSession, runInLlmSession } from './llm-session';
 import { setHerdrCallRelay } from './herdr/client';
-import { applyGatewayModelHints, firstOfEachId, gatewayListHeaders, gatewayModelApiFormat, resolveCustomApiFormat } from './gateway-model-hints';
+import { applyGatewayModelHints, firstOfEachId, gatewayListHeaders, gatewayModelApiFormat, isMagpieProvider, resolveCustomApiFormat } from './gateway-model-hints';
 import { imagePromptOf } from './image-prompt';
 import { startGatewayLimitsRefresh } from './gateway-limits-refresh';
 import { withInferredReasoningLevels } from './reasoning-levels';
@@ -10669,6 +10669,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                                 userCapabilities: m.capabilityOverrides,
                                 forApiResponse: true,
                                 autoCapabilities: hasStoredCaps ? storedCaps : undefined,
+                                gatewayTakesTools: isMagpieProvider(provider),
                             });
                             return {
                                 ...m,
@@ -11481,6 +11482,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                         userCapabilities: modelData?.capabilityOverrides,
                         forApiResponse: true,
                         autoCapabilities: hasStoredCaps ? storedCaps : undefined,
+                        gatewayTakesTools: isMagpieProvider(provider),
                     });
 
                     return {
@@ -11675,6 +11677,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                     userCapabilities: m.capabilityOverrides,
                     forApiResponse: true,
                     autoCapabilities: autoDetectedCapabilities,
+                    gatewayTakesTools: isMagpieProvider(provider),
                 });
                 // The levels the model gets without a user list: the same DeepSeek
                 // fold / id inference as GET /api/models. Reported as auto so the
@@ -11996,7 +11999,9 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                                         name: item.id,
                                         // An OpenAI-type provider pointed at a gateway (magpie, LiteLLM)
                                         // gets the gateway's own reasoning levels and limits, as custom does.
-                                        capabilities: applyGatewayModelHints(await getModelCapabilitiesForApi(item.id, 'openai'), item),
+                                        capabilities: applyGatewayModelHints(await getModelCapabilitiesForApi(item.id, 'openai'), item, {
+                                            magpie: isMagpieProvider(provider),
+                                        }),
                                     }))
                             );
                         } else {
@@ -12600,7 +12605,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                                             // The gateway's own hints (reasoning levels, context window) win over models.dev.
                                             capabilities: applyGatewayModelHints(
                                                 await getModelCapabilitiesForApi(item.id, provider.apiFormat === 'anthropic' ? 'anthropic' : 'custom'),
-                                                item
+                                                item,
+                                                { magpie: isMagpieProvider(provider) }
                                             ),
                                             ...(apiFormat ? { apiFormat } : {}),
                                         };
@@ -13319,6 +13325,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                             userCapabilities: m.capabilityOverrides,
                             forApiResponse: true,
                             autoCapabilities: autoDetectedCaps,
+                            gatewayTakesTools: isMagpieProvider(provider),
                         });
                         return {
                             id: m.id,
@@ -29036,6 +29043,7 @@ ${memoryList}`;
                     userCapabilities: enabledModel?.capabilityOverrides,
                     forApiResponse: false,
                     autoCapabilities: runtimeHasStoredCaps ? runtimeStoredCaps : undefined,
+                    gatewayTakesTools: isMagpieProvider(provider),
                 })
               : enabledModel
                 ? { ...(enabledModel.capabilities ?? {}), ...(enabledModel.capabilityOverrides ?? {}) }

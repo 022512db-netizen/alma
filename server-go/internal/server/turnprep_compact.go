@@ -122,6 +122,9 @@ func (s *Server) turnCaps(ctx context.Context, db *sql.DB, providerID, modelID s
 		}
 	}
 	opts.Set("forApiResponse", false)
+	if providers.IsMagpieProviderRow(row) {
+		opts.Set("gatewayTakesTools", true)
+	}
 	res, err := s.Caps.Run(ctx, true, []modelcaps.Op{{Fn: "withOverrides", ModelID: modelID, ProviderType: pt, Options: opts}})
 	if err != nil || len(res) != 1 {
 		return nil, "capabilities: " + errString(err)
@@ -326,6 +329,9 @@ func (s *Server) turnMergedCaps(ctx context.Context, db *sql.DB, providerID, mod
 		}
 	}
 	opts.Set("forApiResponse", false)
+	if providers.IsMagpieProviderRow(row) {
+		opts.Set("gatewayTakesTools", true)
+	}
 	capsType := effective
 	if capsType == "" {
 		capsType = pt

@@ -26,6 +26,7 @@
 
 import { isClaudeCodeAcp, resolveAcpContextWindow } from './acp-context-window';
 import { databaseService } from './database-sqlite';
+import { isMagpieProvider } from './gateway-model-hints';
 import { getModelById, type StoredProviderModel } from './database-schema';
 import { providerRegistry } from './plugins/providerRegistry';
 import {
@@ -165,6 +166,7 @@ export async function resolveModelCapabilities(providerId: string, modelId: stri
         userCapabilities: storedModel?.capabilityOverrides,
         forApiResponse,
         autoCapabilities: hasStoredAuto ? storedAuto : undefined,
+        gatewayTakesTools: isMagpieProvider(provider),
     });
     return withAcpContextWindow(provider, providerId, modelId, storedModel, capabilities);
 }
@@ -192,6 +194,7 @@ export function resolveModelCapabilitiesSync(providerId: string, modelId: string
         userCapabilities: storedModel?.capabilityOverrides,
         forApiResponse,
         autoCapabilities: hasStoredAuto ? storedAuto : undefined,
+        gatewayTakesTools: isMagpieProvider(provider),
     });
     return withAcpContextWindow(provider, providerId, modelId, storedModel, capabilities);
 }

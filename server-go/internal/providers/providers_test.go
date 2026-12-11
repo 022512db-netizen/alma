@@ -464,7 +464,7 @@ func TestReasoningHints(t *testing.T) {
 		v, _ := jsonx.Parse([]byte(`{"reasoning_levels":[{"effort":"max"},"low","bogus"],"max_input_tokens":0,"max_context_length":9,"max_completion_tokens":5}`))
 		return v
 	}())
-	if got := jsonx.MarshalString(applyGatewayModelHints(base, item)); got != `{"reasoning":true,"reasoningLevels":["low","max"],"contextWindow":9,"maxOutputTokens":5}` {
+	if got := jsonx.MarshalString(applyGatewayModelHints(base, item, false)); got != `{"reasoning":true,"reasoningLevels":["low","max"],"contextWindow":9,"maxOutputTokens":5}` {
 		t.Errorf("hints: %s", got)
 	}
 }

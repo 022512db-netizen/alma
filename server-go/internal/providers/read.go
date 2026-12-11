@@ -56,6 +56,16 @@ func overrideOptions(m *jsonx.Object, auto any, hasAuto bool) *jsonx.Object {
 	return o
 }
 
+// forProvider sets withOverrides' gatewayTakesTools for a Magpie provider
+// row (model-capabilities.ts GetCapabilitiesOptions.gatewayTakesTools): a
+// model whose tool support nothing stated takes Magpie's native tools.
+func forProvider(o, row *jsonx.Object) *jsonx.Object {
+	if IsMagpieProviderRow(row) {
+		o.Set("gatewayTakesTools", true)
+	}
+	return o
+}
+
 // listOrEmpty is `(v || [])` for a value an array method runs on: ok=false
 // when that would throw (a truthy non-array).
 func listOrEmpty(v any) ([]any, bool) {
@@ -100,7 +110,7 @@ func (s *Service) List(w http.ResponseWriter, r *http.Request, _ []byte, _ bool)
 				return errDefer
 			}
 			stored := m.Val("capabilities")
-			ops = append(ops, modelcaps.Op{Fn: "withOverridesSync", ModelID: id, ProviderType: typ, Options: overrideOptions(m, stored, hasStoredCaps(stored))})
+			ops = append(ops, modelcaps.Op{Fn: "withOverridesSync", ModelID: id, ProviderType: typ, Options: forProvider(overrideOptions(m, stored, hasStoredCaps(stored)), row)})
 			refs = append(refs, ref{i, j})
 			models[i] = append(models[i], m)
 		}
@@ -201,7 +211,7 @@ func (s *Service) Models(w http.ResponseWriter, r *http.Request, _ []byte, _ boo
 			}
 			md := dataMap[id]
 			stored := propOf(md, "capabilities")
-			ops = append(ops, modelcaps.Op{Fn: "withOverridesSync", ModelID: id, ProviderType: typ, Options: overrideOptions(md, stored, hasStoredCaps(stored))})
+			ops = append(ops, modelcaps.Op{Fn: "withOverridesSync", ModelID: id, ProviderType: typ, Options: forProvider(overrideOptions(md, stored, hasStoredCaps(stored)), row)})
 			entries = append(entries, entry{row, typ, id, md})
 		}
 	}
@@ -327,7 +337,7 @@ func (s *Service) ProviderModels(w http.ResponseWriter, r *http.Request, _ []byt
 	// Pass 2: merged with the user's overrides.
 	ops = ops[:0]
 	for i, m := range valid {
-		ops = append(ops, modelcaps.Op{Fn: "withOverridesSync", ModelID: m.Val("id").(string), ProviderType: capabilityType(typ, m), Options: overrideOptions(m, autos[i], true)})
+		ops = append(ops, modelcaps.Op{Fn: "withOverridesSync", ModelID: m.Val("id").(string), ProviderType: capabilityType(typ, m), Options: forProvider(overrideOptions(m, autos[i], true), row)})
 	}
 	merged, err := s.caps(ctx, false, ops)
 	if err != nil {
