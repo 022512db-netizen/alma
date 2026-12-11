@@ -16,6 +16,14 @@ import (
 // downloads it), not one Go runs, or Go could not load it.
 var ErrNode = errors.New("localembed: Node's model")
 
+// nodeWhy is ErrNode saying why (G374b), a fixed phrase for the Node wake
+// reason (httpx.DeferWhy reads it): never a model id or an error's text.
+type nodeWhy string
+
+func (w nodeWhy) Error() string        { return ErrNode.Error() + ": " + string(w) }
+func (w nodeWhy) Is(target error) bool { return target == ErrNode }
+func (w nodeWhy) DeferWhy() string     { return string(w) }
+
 // GoModels are the models Go runs itself (G263, G265), each checked
 // against transformers.js on real text (embedrun TestParity). BGE, never
 // checked, stays in Node's worker.
@@ -86,7 +94,7 @@ func (r *Runner) logf(format string, args ...any) {
 func (r *Runner) Embed(ctx context.Context, model, text string) ([]float32, error) {
 	hfID, ok := r.goHF(model)
 	if !ok {
-		return nil, ErrNode
+		return nil, nodeWhy("local model not run in Go")
 	}
 	gm, err := r.get(hfID)
 	if err != nil {
@@ -100,7 +108,7 @@ func (r *Runner) Embed(ctx context.Context, model, text string) ([]float32, erro
 	v, err := gm.m.Embed(text)
 	if err != nil {
 		r.logf("[LocalEmbedding] Go run of %s failed: %v", hfID, err)
-		return nil, ErrNode
+		return nil, nodeWhy("local model run failed")
 	}
 	r.touch(hfID)
 	return v, nil
@@ -201,13 +209,13 @@ func (r *Runner) get(hfID string) (*goModel, error) {
 	dir := filepath.Join(r.CacheDir, filepath.FromSlash(hfID))
 	st, err := os.Stat(filepath.Join(dir, embedrun.ModelFile))
 	if err != nil || !st.Mode().IsRegular() {
-		return nil, ErrNode // not downloaded: Node downloads it
+		return nil, nodeWhy("local model not downloaded") // Node downloads it
 	}
 	stamp := fileStamp{st.Size(), st.ModTime()}
 	r.mu.Lock()
 	if f, ok := r.failed[hfID]; ok && f == stamp {
 		r.mu.Unlock()
-		return nil, ErrNode
+		return nil, nodeWhy("local model failed to load")
 	}
 	r.mu.Unlock()
 	load := r.Load
@@ -224,7 +232,7 @@ func (r *Runner) get(hfID string) (*goModel, error) {
 		}
 		r.failed[hfID] = stamp
 		r.logf("[LocalEmbedding] Go cannot load %s, leaving it to Node: %v", hfID, err)
-		return nil, ErrNode
+		return nil, nodeWhy("local model failed to load")
 	}
 	if r.loaded == nil {
 		r.loaded = map[string]*goModel{}

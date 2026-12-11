@@ -24,6 +24,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/providers"
@@ -373,24 +374,36 @@ func Embed(ctx context.Context, db func() *sql.DB, p *Provider, text string) (*R
 // leaves the text to Node.
 type Local func(ctx context.Context, model, text string) ([]float32, error)
 
-// local is generateEmbedding for the local provider, in Go.
-func local(ctx context.Context, run Local, p *Provider, text string) (*nodebridge.MemoryEmbedding, bool) {
+// local is generateEmbedding for the local provider, in Go. With nil, why
+// is the fixed phrase the Node wake reason gives (G374b).
+func local(ctx context.Context, run Local, p *Provider, text string) (e *nodebridge.MemoryEmbedding, why string) {
 	if run == nil {
-		return nil, false
+		return nil, "no local runner"
 	}
 	v, err := run(ctx, p.Model, text)
-	if err != nil || len(v) == 0 {
-		return nil, false
+	if err != nil {
+		if why = httpx.DeferWhy(err); why == "" {
+			why = "local model error"
+		}
+		return nil, why
+	}
+	if len(v) == 0 {
+		return nil, "local model empty vector"
 	}
 	arr := make([]any, len(v))
 	for i, x := range v {
 		f := float64(x)
 		if math.IsInf(f, 0) || math.IsNaN(f) {
-			return nil, false
+			return nil, "local model bad vector"
 		}
 		arr[i] = f
 	}
-	return &nodebridge.MemoryEmbedding{JSON: string(jsonx.Marshal(arr)), Dims: len(arr)}, true
+	return &nodebridge.MemoryEmbedding{JSON: string(jsonx.Marshal(arr)), Dims: len(arr)}, ""
+}
+
+// toNode is node with the wake saying why.
+func toNode(ctx context.Context, node func(ctx context.Context, text *string) (*nodebridge.MemoryEmbedding, error), text *string, why string) (*nodebridge.MemoryEmbedding, error) {
+	return node(httpx.WithDeferWhy(ctx, why), text)
 }
 
 // MemoryEmbedder is Node's /__alma_go/memory-embedding answered in Go
@@ -401,11 +414,11 @@ func MemoryEmbedder(db func() *sql.DB, node func(ctx context.Context, text *stri
 	return func(ctx context.Context, text *string) (*nodebridge.MemoryEmbedding, error) {
 		d := db()
 		if d == nil {
-			return node(ctx, text)
+			return toNode(ctx, node, text, "no database")
 		}
 		p, err := Resolve(ctx, d)
 		if err != nil {
-			return node(ctx, text)
+			return toNode(ctx, node, text, "embedding provider settings")
 		}
 		if p == nil {
 			return &nodebridge.MemoryEmbedding{NoProvider: true}, nil
@@ -414,13 +427,15 @@ func MemoryEmbedder(db func() *sql.DB, node func(ctx context.Context, text *stri
 			return &nodebridge.MemoryEmbedding{}, nil
 		}
 		if p.Type == "local" {
-			if e, ok := local(ctx, run, p, *text); ok {
+			e, why := local(ctx, run, p, *text)
+			if e != nil {
 				return e, nil
 			}
+			return toNode(ctx, node, text, why)
 		}
 		res, err := Embed(ctx, db, p, *text)
 		if err != nil {
-			return node(ctx, text)
+			return toNode(ctx, node, text, "remote embedding")
 		}
 		if res.Failed {
 			return &nodebridge.MemoryEmbedding{Failed: true, Details: res.Message, Text: res.Message, Restore: res.Message}, nil
@@ -435,14 +450,15 @@ func MemoryEmbedder(db func() *sql.DB, node func(ctx context.Context, text *stri
 func EmbedVia(db func() *sql.DB, node func(ctx context.Context, text *string) (*nodebridge.MemoryEmbedding, error), run Local) func(ctx context.Context, p *Provider, text string) (*nodebridge.MemoryEmbedding, error) {
 	return func(ctx context.Context, p *Provider, text string) (*nodebridge.MemoryEmbedding, error) {
 		if p.Type == "local" {
-			if e, ok := local(ctx, run, p, text); ok {
+			e, why := local(ctx, run, p, text)
+			if e != nil {
 				return e, nil
 			}
-			return node(ctx, &text)
+			return toNode(ctx, node, &text, why)
 		}
 		res, err := Embed(ctx, db, p, text)
 		if err != nil {
-			return node(ctx, &text)
+			return toNode(ctx, node, &text, "remote embedding")
 		}
 		if res.Failed {
 			return &nodebridge.MemoryEmbedding{Failed: true, Details: res.Message, Text: res.Message, Restore: res.Message}, nil

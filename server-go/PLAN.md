@@ -27849,3 +27849,16 @@ lets those parts through unchanged (turnprep.IsTextLikeAttachment, Node's
 predicate); a PDF or other binary data: part, or a non-string filename, is
 still Node's. Kill switch: ALMA_NODE_INLINE_TEXT_PARTS=1. Test: threadshttp
 TestG374InlineTextParts.
+
+## G374b — a memory embedding handed to Node says why
+
+"bridge MemoryEmbed <- embeddings.MemoryEmbedder.func1" (Windows, 0.4.2511)
+gave no why, so which case woke Node was unknown. MemoryEmbedder and
+EmbedVia now call the bridge with httpx.WithDeferWhy: "no database",
+"embedding provider settings", "no local runner", "remote embedding", and
+for a local model the runner's own fixed phrase ("local model not
+downloaded", "local model not run in Go", "local model failed to load",
+"local model run failed"; localembed's nodeWhy, still ErrNode), or "local
+model error" / "local model empty vector" / "local model bad vector".
+Never a model id or an error's text. Tests: embeddings TestG374bWakeWhys,
+localembed TestG374bNodeWhys.
