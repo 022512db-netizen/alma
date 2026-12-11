@@ -27749,3 +27749,10 @@ through personalStateChanged. Kill switch ALMA_NODE_GEN_LAZY_PERSONALWRITE=1.
 it the view (from the team routes' fixed list, else "other view") and
 this server's role (member, host, no team, unknown role), e.g.
 "channels as host", so the next team port is the one that still wakes.
+
+## G368 — an opencode-go provider test runs in Go
+
+POST /api/providers/:id/test handed opencode-go to Node ("provider type")
+because getAIModel there is given a session id. CompletionModelWith now
+names the same session, alma-provider-test-<id>, for an opencode-go row,
+and the type joins testModelTypes.

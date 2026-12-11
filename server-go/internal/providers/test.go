@@ -24,12 +24,13 @@ type TestModelFunc func(providerID, modelID, typ, baseURL string) (provider.Lang
 // reproduces for a plain call (B23's GO_COMPLETION_PROVIDER_TYPES), and
 // (G364) the getAIModel types a turn streams in Go (goTurnSdkTypes) that
 // need nothing a turn's prepare works out: not aihubmix (its catalog
-// lookup), opencode-go (a session id), claude-subscription (its system
-// prompt) or copilot (Go-owned accounts).
+// lookup), claude-subscription (its system prompt) or copilot (Go-owned
+// accounts). opencode-go (G368) takes testProvider's own session id.
 var testModelTypes = map[string]bool{
 	"custom": true, "openai": true, "anthropic": true,
 	"google": true, "deepseek": true, "azure": true, "openrouter": true, "moonshot": true, "volcengine": true,
 	"zai-coding-plan": true, "kimi-coding-plan": true, "ollama": true, "cloudflare-ai-gateway": true,
+	"opencode-go": true,
 }
 
 // defaultTestModel is testProvider's getDefaultTestModel.
