@@ -27526,3 +27526,12 @@ plugins' op and the server's pluginsHost), so the wake said only
 "ThreadsRT <- threadsRT". proxy.bridgeCall now walks past those
 wrappers (and a method value's -fm frame) to the function that called
 them. The park tables that match on callers name none of the wrappers.
+
+G350 (cont.) — "boot: plugins enabled" says what keeps the enabled
+plugins from being dormant: the kinds of live call Node saw (hooks,
+tools, status bar, theme, UI at launch, other) or why its report is not
+believed (not reported, changed since report, no live store, dormant
+kill switch), as fixed words, never a plugin id. The official registry's
+hook plugins (token-counter, tool-monitor) also hold a status bar item
+and thread.activated, so deferring turn-only hooks to the first turn
+waits on what the field reports show.

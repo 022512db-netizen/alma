@@ -195,6 +195,44 @@ func dormantEntry(d *disk) *LiveEntry {
 	return e
 }
 
+// liveWhy says, for the boot wake (G350), why d is not dormant: a fixed
+// word per kind of live call Node saw, or why its report is not believed.
+// Never a plugin's id or anything else from its files.
+func liveWhy(d *disk) []string {
+	st := liveStore.Load()
+	switch {
+	case DormantKill():
+		return []string{"dormant kill switch"}
+	case st == nil:
+		return []string{"no live store"}
+	}
+	e := st.get(d.id())
+	switch {
+	case e == nil || e.FP == "":
+		return []string{"not reported"}
+	case e.FP != Fingerprint(d.dir):
+		return []string{"changed since report"}
+	}
+	var out []string
+	for _, l := range e.Live {
+		w := "other"
+		switch {
+		case l == "events.on" || l == "events.once":
+			w = "hooks"
+		case l == "tools.register":
+			w = "tools"
+		case l == "ui.createStatusBarItem":
+			w = "status bar"
+		case l == "ui.theme.register":
+			w = "theme"
+		case strings.HasPrefix(l, "ui."):
+			w = "UI at launch"
+		}
+		out = append(out, w)
+	}
+	return out
+}
+
 // fingerprintCap bounds the walk: a bigger plugin is never dormant.
 const fingerprintCap = 4000
 

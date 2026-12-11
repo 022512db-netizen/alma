@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"os"
+	"slices"
+	"sort"
 	"strings"
 
 	"github.com/yetone/alma/server-go/internal/httpx"
@@ -47,6 +49,10 @@ type Set struct {
 	// Why is, when Known is false, why Go cannot tell: a fixed phrase for
 	// the Node wake reason (G349).
 	Why string
+	// HooksWhy is, when Hooks, why: the kinds of live call (or of report
+	// missing) that keep its plugins from being dormant, sorted, for the
+	// boot wake reason (G350).
+	HooksWhy string
 
 	dormant []*LiveEntry // per Enabled: its report when dormant, else nil
 	sigs    []string     // per Enabled: its permissions and settings
@@ -107,6 +113,7 @@ func ReadSet(ctx context.Context, db *sql.DB, dir string) Set {
 		return Set{Why: "plugin rows"}
 	}
 	out := Set{Known: true}
+	var whys []string
 	for _, d := range list {
 		id := d.id()
 		// isEnabled = dbState?.enabled ?? true: a new plugin is enabled.
@@ -144,6 +151,7 @@ func ReadSet(ctx context.Context, db *sql.DB, dir string) Set {
 		out.sigs = append(out.sigs, sig)
 		if e == nil {
 			out.Hooks = true
+			whys = append(whys, liveWhy(d)...)
 			if granted("tools:register") {
 				out.Tools = true
 			}
@@ -152,6 +160,8 @@ func ReadSet(ctx context.Context, db *sql.DB, dir string) Set {
 			out.Providers = true
 		}
 	}
+	sort.Strings(whys)
+	out.HooksWhy = strings.Join(slices.Compact(whys), ", ")
 	return out
 }
 

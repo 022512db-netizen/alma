@@ -281,6 +281,9 @@ func (s *Server) lazyBootNeed(ctx context.Context, db *sql.DB) string {
 		return "plugins unknown"
 	}
 	if !set.NodeFree() {
+		if set.HooksWhy != "" { // G350
+			return "plugins enabled (" + set.HooksWhy + ")"
+		}
 		return "plugins enabled"
 	}
 	if d := set.Dormant(); len(d) > 0 && ctx.Value(parkQuiet{}) == nil { // G46b: each wakes Node when used (G245: the parker's checks say it once)
