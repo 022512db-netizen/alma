@@ -173,8 +173,8 @@ func (s *Service) retrieve(ctx context.Context, req retrieveRequest, progress fu
 		return none, nil
 	}
 	if mcpMemorySource(db) {
-		// An MCP server is the memory (Discord: xinmm): Node asks it.
-		return none, errDefer
+		// An MCP server is the memory (Discord: xinmm): G343 asks it.
+		return s.retrieveMCP(ctx, db, req, progress)
 	}
 	probe, err := s.Embed(ctx, nil)
 	if err != nil {

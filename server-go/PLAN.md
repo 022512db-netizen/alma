@@ -27421,3 +27421,19 @@ every fifteen, and sends each new wake as `server_node_woke` {kind, reason,
 wakeAgeSec} through its opt-in PostHog client (nothing when analytics are
 off). ALMA_GO_NODE_WAKES=0 turns the ring off (the route answers 404 and the
 app stops asking).
+
+## G343 — Memory source = MCP server, retrieved in Go
+
+Settings → Memory → Memory source → MCP server (Discord: xinmm) had every
+turn's memory retrieval fall back to Node, which asked the server's memory
+search tool. Go now asks it on its own MCP connections
+(memories/g343_mcpmemory.go, mirroring electron/mcpMemory.ts and
+retrieveMcpMemories): the tool is memory_search / search_memories, then
+recall; the query and limit go under the first argument names the tool's
+inputSchema has, healed against it (turns.CallMCPHealed); the answer's rows
+(structuredContent, or JSON text) or its text become memories, cut to
+maxRetrievedMemories, framed as Node frames them; an 8 s timeout, and the
+same progress events, failure message and log lines. Node keeps it while it
+owns the MCP connections, for a primitive inputSchema.properties, a
+non-number limit, or a lone-surrogate JSON text. ALMA_NODE_MCP_MEMORY=1
+leaves it to Node.

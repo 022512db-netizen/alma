@@ -2059,6 +2059,7 @@ func New(cfg Config) *Server {
 		Sleep:   s.MemSleep,
 		Rebuild: memRebuild,
 		Gen:     memGen,
+		MCP:     s.mcpMemoryHost, // G343
 	}
 	s.memories.Register(r)
 	if s.afterTurn != nil { // G5c-3: a Go turn's memory extraction

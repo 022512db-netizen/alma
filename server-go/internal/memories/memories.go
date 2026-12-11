@@ -41,6 +41,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/yetone/alma/server-go/internal/dbrow"
@@ -70,6 +71,11 @@ type Service struct {
 	// Gen makes the after-turn extraction's tool-model requests
 	// (extract.go); nil leaves that step to Node.
 	Gen *toolgen.Service
+	// MCP is Go's MCP connections, for Memory source = MCP server
+	// (g343_mcpmemory.go); nil, or a nil host, leaves that to Node.
+	MCP func() MCPMemoryHost
+	// mcpWait is the MCP search's timeout (tests); 0 is 8s.
+	mcpWait time.Duration
 }
 
 // memories table (database-schema.ts), Drizzle column order.

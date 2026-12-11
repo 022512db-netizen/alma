@@ -1,0 +1,319 @@
+package memories
+
+// G343: Settings → Memory → Memory source → MCP server (Discord: xinmm),
+// in Go. A turn's memory retrieval asks that server's memory search tool
+// on Go's own MCP connections, so a message no longer wakes Node for it.
+// Mirrors mcpMemorySearch, parseMemoryResult and formatMcpMemories in
+// electron/mcpMemory.ts and retrieveMcpMemories in electron/server.ts.
+// Kill switch ALMA_NODE_MCP_MEMORY=1 (Node asks the server, as before).
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"log"
+	"math"
+	"os"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/mcpclient"
+)
+
+// MCPMemoryHost is the MCP connections a retrieval asks: Go's own, when
+// Go owns them (nil leaves the retrieval to Node).
+type MCPMemoryHost interface {
+	// Call is callTool, the arguments healed against the tool's
+	// inputSchema (normalizeMCPToolArgs).
+	Call(ctx context.Context, server, tool string, args *jsonx.Object) (any, error)
+	View() *mcpclient.Snapshot
+}
+
+// mcpMemoryWaitDefault is mcpMemorySearch's timeoutMs: the reply waits
+// for the search, so a slower server answers nothing.
+const mcpMemoryWaitDefault = 8 * time.Second
+
+var (
+	mcpMemoryToolRe   = regexp.MustCompile(`(?i)memor(y|ies)[_-]?search|search[_-]?memor`)
+	mcpMemoryRecallRe = regexp.MustCompile(`(?i)^(recall|recall_memories|retrieve_memories)$`)
+	// errMCPMemoryProps: a primitive inputSchema.properties makes Node's
+	// `in` throw; Node keeps that case.
+	errMCPMemoryProps = errors.New("mcp memory: primitive inputSchema.properties")
+)
+
+func mcpMemoryInGo() bool { return os.Getenv("ALMA_NODE_MCP_MEMORY") != "1" }
+
+// mcpMemoryName is mcpMemoryServer()'s name, trimmed.
+func mcpMemoryName(db *sql.DB) string {
+	name, _ := memSetting(db, "mcpServer", "").(string)
+	return jsonx.TrimJS(name)
+}
+
+// pickMemoryTool is pickMemorySearchTool: memory_search, search_memories,
+// then recall.
+func pickMemoryTool(tools []*jsonx.Object) *jsonx.Object {
+	for _, re := range []*regexp.Regexp{mcpMemoryToolRe, mcpMemoryRecallRe} {
+		for _, t := range tools {
+			if t == nil {
+				continue
+			}
+			if n, ok := t.Val("name").(string); ok && re.MatchString(n) {
+				return t
+			}
+		}
+	}
+	return nil
+}
+
+// mcpMemoryArgKey is the first of names in the tool's
+// inputSchema.properties, else fallback ("" none).
+func mcpMemoryArgKey(tool *jsonx.Object, names []string, fallback string) (string, error) {
+	var props any
+	if is, ok := tool.Val("inputSchema").(*jsonx.Object); ok {
+		props = is.Val("properties")
+	}
+	switch p := props.(type) {
+	case nil, []any:
+	case *jsonx.Object:
+		for _, n := range names {
+			if p.Has(n) {
+				return n, nil
+			}
+		}
+	default:
+		return "", errMCPMemoryProps
+	}
+	return fallback, nil
+}
+
+// mcpMemoryText is mcpText: the result's text parts; an error result fails
+// with its text.
+func mcpMemoryText(r *jsonx.Object) (string, error) {
+	var parts []string
+	if r != nil {
+		arr, _ := r.Val("content").([]any)
+		for _, p := range arr {
+			po, _ := p.(*jsonx.Object)
+			if po == nil {
+				continue
+			}
+			if s, ok := po.Val("text").(string); ok && po.Val("type") == "text" {
+				parts = append(parts, s)
+			}
+		}
+	}
+	text := jsonx.TrimJS(strings.Join(parts, "\n\n"))
+	if r != nil && jsonx.Truthy(r.Val("isError")) {
+		if text == "" {
+			text = "The MCP tool returned an error."
+		}
+		return "", errors.New(text)
+	}
+	return text, nil
+}
+
+// mcpMemoryRows is rowsOf.
+func mcpMemoryRows(v any) ([]any, bool) {
+	switch x := v.(type) {
+	case []any:
+		return x, true
+	case *jsonx.Object:
+		for _, k := range []string{"memories", "results", "items", "data"} {
+			if arr, ok := x.Val(k).([]any); ok {
+				return arr, true
+			}
+		}
+	}
+	return nil, false
+}
+
+// parseMCPMemories is parseMemoryResult: the answer's rows when it gives
+// them (structuredContent, or JSON text), else its text as one memory.
+func parseMCPMemories(result any) ([]Memory, error) {
+	r, _ := result.(*jsonx.Object)
+	var structured any
+	if r != nil {
+		structured = r.Val("structuredContent")
+	}
+	text, err := mcpMemoryText(r)
+	if err != nil {
+		return nil, err
+	}
+	rows, ok := mcpMemoryRows(structured)
+	if !ok && (strings.HasPrefix(text, "[") || strings.HasPrefix(text, "{")) {
+		if loneSurrogate.MatchString(text) {
+			return nil, errDefer // JSON.parse keeps it, Go would not
+		}
+		if v, err := jsonx.Parse([]byte(text)); err == nil {
+			rows, ok = mcpMemoryRows(v)
+		}
+	}
+	if !ok {
+		if text == "" {
+			return []Memory{}, nil
+		}
+		return []Memory{{ID: "mcp-0", Content: text}}, nil
+	}
+	out := []Memory{}
+	for i, row := range rows {
+		if s, isStr := row.(string); isStr {
+			if t := jsonx.TrimJS(s); t != "" {
+				out = append(out, Memory{ID: "mcp-" + strconv.Itoa(i), Content: t})
+			}
+			continue
+		}
+		o, _ := row.(*jsonx.Object)
+		if o == nil {
+			continue
+		}
+		content := ""
+		for _, k := range []string{"content", "text", "memory", "body", "value"} {
+			if s, ok := o.Val(k).(string); ok && jsonx.TrimJS(s) != "" {
+				content = s
+				break
+			}
+		}
+		if content == "" {
+			continue
+		}
+		id := "mcp-" + strconv.Itoa(i)
+		switch v := o.Val("id").(type) {
+		case string:
+			id = v
+		case float64:
+			id = jsonx.FormatNumber(v)
+		}
+		out = append(out, Memory{ID: id, Content: jsonx.TrimJS(content)})
+	}
+	return out, nil
+}
+
+// formatMCPMemories is formatMcpMemories: the memories as the turn's
+// context, framed the way Alma's own are.
+func formatMCPMemories(server string, ms []Memory) string {
+	if len(ms) == 0 {
+		return ""
+	}
+	lines := ms[0].Content
+	if len(ms) > 1 {
+		ls := make([]string, len(ms))
+		for i, m := range ms {
+			ls[i] = strconv.Itoa(i+1) + ". " + m.Content
+		}
+		lines = strings.Join(ls, "\n")
+	}
+	return "## Relevant Memories\nThe following are memories from " + server +
+		", the memory the user chose, relevant to their message:\n\n" + lines +
+		"\n\nUse these memories to give more personal and contextual answers. They are only what was found for this message, not everything " +
+		server + " remembers: when you need more, or something should be remembered, use " + server + "'s own memory tools."
+}
+
+// retrieveMCP is retrieveMcpMemories, after the incognito and enabled
+// checks: the chosen server's memory search with the user's message.
+// errDefer leaves it to Node.
+func (s *Service) retrieveMCP(ctx context.Context, db *sql.DB, req retrieveRequest, progress func(stage, message string, used []Memory, note ...any)) (retrieval, error) {
+	none := retrieval{used: []Memory{}}
+	var host MCPMemoryHost
+	if s.MCP != nil {
+		host = s.MCP()
+	}
+	if host == nil || !mcpMemoryInGo() {
+		return none, errDefer
+	}
+	limit, ok := memSetting(db, "maxRetrievedMemories", 5.0).(float64)
+	if !ok {
+		return none, errDefer
+	}
+	server := mcpMemoryName(db)
+	// mcpMemorySearch's tool and arguments, before anything is said.
+	var tool *jsonx.Object
+	if view := host.View(); view != nil {
+		for _, sv := range view.Servers {
+			if sv.Name == server {
+				tool = pickMemoryTool(sv.Tools)
+				break
+			}
+		}
+	}
+	var args *jsonx.Object
+	toolName := ""
+	if tool != nil {
+		toolName, _ = tool.Val("name").(string)
+		qk, err := mcpMemoryArgKey(tool, []string{"query", "q", "text", "search"}, "query")
+		if err != nil {
+			return none, errDefer
+		}
+		args = obj(qk, req.Message)
+		lk, err := mcpMemoryArgKey(tool, []string{"limit", "max_results", "maxResults", "top_k", "topK", "count"}, "")
+		if err != nil {
+			return none, errDefer
+		}
+		if lk != "" {
+			args.Set(lk, limit)
+		}
+	}
+	progress("retrieving", "Retrieving memories...", nil)
+	found, err := func() ([]Memory, error) {
+		if tool == nil {
+			return nil, fmt.Errorf("%s is not connected or has no memory search tool", server)
+		}
+		log.Printf("[Memory] Using MCP server %s: %s", server, toolName)
+		res, err := s.mcpMemoryCall(ctx, host, server, toolName, args)
+		if err != nil {
+			return nil, err
+		}
+		ms, err := parseMCPMemories(res)
+		if err != nil {
+			return nil, err
+		}
+		if n := math.Max(limit, 1); n < float64(len(ms)) {
+			ms = ms[:int(n)]
+		}
+		return ms, nil
+	}()
+	if errors.Is(err, errDefer) {
+		return none, errDefer
+	}
+	if err != nil {
+		log.Printf("[Memory] MCP memory search on %s failed: %v", server, err)
+		progress("ready", "Memory retrieval failed", []Memory{}, "error", err.Error())
+		return none, nil
+	}
+	msg := "No memories found"
+	if len(found) > 0 {
+		msg = "Memories retrieved"
+	}
+	progress("ready", msg, found)
+	return retrieval{context: formatMCPMemories(server, found), used: found}, nil
+}
+
+// mcpMemoryCall is the search's call, raced against its timeout.
+func (s *Service) mcpMemoryCall(ctx context.Context, host MCPMemoryHost, server, tool string, args *jsonx.Object) (any, error) {
+	wait := s.mcpWait
+	if wait <= 0 {
+		wait = mcpMemoryWaitDefault
+	}
+	cctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	type answer struct {
+		v   any
+		err error
+	}
+	ch := make(chan answer, 1)
+	go func() {
+		v, err := host.Call(cctx, server, tool, args)
+		ch <- answer{v, err}
+	}()
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	select {
+	case a := <-ch:
+		return a.v, a.err
+	case <-timer.C:
+		return nil, fmt.Errorf("%s did not answer within %ds", server, int(math.Floor(wait.Seconds()+0.5)))
+	}
+}

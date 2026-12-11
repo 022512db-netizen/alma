@@ -211,6 +211,20 @@ func (t *turn) callMCPTool(ctx context.Context, host MCPHost, server, tool strin
 	return fromJSONX(res), nil
 }
 
+// CallMCPHealed is callTool from outside a turn (G343: the MCP memory
+// search): args healed against the tool's inputSchema, as callMCPTool does.
+func CallMCPHealed(ctx context.Context, host MCPHost, server, tool string, args *jsonx.Object) (any, error) {
+	var callArgs any = args
+	if schema := mcpToolSchema(host.View(), server, tool); schema != nil && args != nil {
+		if healed, changed, _, err := healToolInput(schema, jsonx.MarshalString(args), ""); err == nil && changed && healed != nil {
+			if parsed, err := jsonx.Parse(jsjson.MustMarshal(healed)); err == nil {
+				callArgs = parsed
+			}
+		}
+	}
+	return host.CallTool(ctx, server, tool, callArgs, args != nil)
+}
+
 func mcpToolSchema(s *mcpclient.Snapshot, server, tool string) any {
 	if s == nil {
 		return nil
