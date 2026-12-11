@@ -21,6 +21,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/personal"
 )
@@ -74,28 +75,35 @@ func (s *Server) personalStartTurnGo(h *personal.NodeHost) {
 	h.GoStopGeneration = s.Threads.StopIdle // G181: threads/stopidle.go
 }
 
-// start is NodeHost.GoStartTurn: ok false, nothing started, asks Node.
+// start is NodeHost.GoStartTurn: ok false, nothing started, asks Node;
+// its error then says why (G375: httpx.DeferBecause, for the wake reason).
 func (p personalStart) start(ctx context.Context, threadID, model, text, source string, meta *jsonx.Object) (bool, error) {
-	if threadID == "" || !p.controls() {
-		return false, nil
+	if threadID == "" {
+		return false, httpx.DeferBecause("no thread id")
+	}
+	if !p.controls() {
+		return false, httpx.DeferBecause("turns not run in Go")
 	}
 	db := p.db()
-	if db == nil || p.busy(threadID) {
-		return false, nil // a running turn takes it as a steer, in Node
+	if db == nil {
+		return false, httpx.DeferBecause("no database")
+	}
+	if p.busy(threadID) {
+		return false, httpx.DeferBecause("thread busy, Node steers") // a running turn takes it as a steer
 	}
 	usable, ok := p.pick(ctx, db, threadID, model)
 	if !ok {
-		return false, nil
+		return false, httpx.DeferBecause("model pick")
 	}
 	if usable == "" {
 		usable = model
 	}
 	if usable == "" {
-		return false, nil
+		return false, httpx.DeferBecause("no model")
 	}
 	claim, sent, _ := p.startTurn(threadID, personalTurnFrame(threadID, usable, text, source, meta))
 	if !sent {
-		return false, nil
+		return false, httpx.DeferBecause("send not taken")
 	}
 	log.Printf("[Personal] thread %s: %s turn started from Go (claim %s, model %s)", threadID, source, claim, usable)
 	deadline := p.now().Add(personalStartCap)

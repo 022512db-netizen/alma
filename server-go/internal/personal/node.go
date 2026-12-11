@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/cron"
+	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/toolmodel"
 )
@@ -83,14 +84,16 @@ type NodeHost struct {
 	GoCostOf func(ctx context.Context, model string, usage any) (float64, bool)
 	// G173: createThread written in Go; ok false asks Node.
 	GoCreateThread func(ctx context.Context, title, model string, meta *jsonx.Object) (id string, ok bool, err error)
-	// G174: ackMessage written in Go; ok false asks Node.
-	GoAckMessage func(ctx context.Context, messageID, emoji string) (acked, ok bool)
+	// G174: ackMessage written in Go; a why (G375: a fixed phrase, for the
+	// wake reason) asks Node.
+	GoAckMessage func(ctx context.Context, messageID, emoji string) (acked bool, why string)
 	// G175: attachTask in Go; ok false asks Node.
 	GoAttachTask func(ctx context.Context, task, threadID, messageID string) (string, bool)
 	// G176: conversationFile written in Go; ok false asks Node.
 	GoConversationFile func(ctx context.Context, threadID, name string) (string, bool)
 	// G179: startTurn started in Go (Threads.StartTurn), returning when
-	// the turn is over; ok false, nothing started, asks Node.
+	// the turn is over; ok false, nothing started, asks Node, and err may
+	// then say why (httpx.DeferWhy, G375).
 	GoStartTurn func(ctx context.Context, threadID, model, text, source string, meta *jsonx.Object) (ok bool, err error)
 	// G181: stopGeneration served in Go while Node is idle (Threads.StopIdle);
 	// false asks Node.
@@ -222,12 +225,18 @@ func (h *NodeHost) DefaultModel(ctx context.Context) string {
 }
 
 func (h *NodeHost) StartTurn(ctx context.Context, threadID, model, text, source string, meta *jsonx.Object) error {
+	why := "Go start off"
 	if h.GoStartTurn != nil {
-		if ok, err := h.GoStartTurn(ctx, threadID, model, text, source, meta); ok {
+		ok, err := h.GoStartTurn(ctx, threadID, model, text, source, meta)
+		if ok {
 			return err
 		}
+		why = "start not taken in Go"
+		if d := httpx.DeferWhy(err); d != "" {
+			why = d
+		}
 	}
-	_, err := h.op(ctx, "startTurn", true, "threadId", threadID, "model", model, "text", text, "source", source, "metadata", meta)
+	_, err := h.op(httpx.WithDeferWhy(ctx, why), "startTurn", true, "threadId", threadID, "model", model, "text", text, "source", source, "metadata", meta)
 	return err
 }
 
@@ -308,11 +317,12 @@ func (h *NodeHost) SmallText(ctx context.Context, system, prompt, model string) 
 }
 
 func (h *NodeHost) RecentThreads(ctx context.Context) []TriageCandidate {
-	if out, ok := h.recentThreadsDB(ctx); ok { // G170: recentthreads.go
+	out, why := h.recentThreadsDB(ctx) // G170: recentthreads.go
+	if why == "" {
 		return out
 	}
-	list, _ := h.quick(ctx, "recentThreads").([]any)
-	out := make([]TriageCandidate, 0, len(list))
+	list, _ := h.quick(httpx.WithDeferWhy(ctx, why), "recentThreads").([]any)
+	out = make([]TriageCandidate, 0, len(list))
 	for _, x := range list {
 		if o, ok := jsonx.AsObject(x); ok {
 			out = append(out, TriageCandidate{ID: sv(o, "id"), Title: sv(o, "title")})
@@ -446,12 +456,15 @@ func (h *NodeHost) HerdrAvailable(ctx context.Context) bool {
 }
 
 func (h *NodeHost) AckMessage(ctx context.Context, messageID, emoji string) bool {
+	why := "Go ack off"
 	if h.GoAckMessage != nil {
-		if acked, ok := h.GoAckMessage(ctx, messageID, emoji); ok {
+		acked, d := h.GoAckMessage(ctx, messageID, emoji)
+		if d == "" {
 			return acked
 		}
+		why = d
 	}
-	return h.quick(ctx, "ackMessage", "messageId", messageID, "emoji", emoji) == true
+	return h.quick(httpx.WithDeferWhy(ctx, why), "ackMessage", "messageId", messageID, "emoji", emoji) == true
 }
 
 func (h *NodeHost) HerdrChats(ctx context.Context) ([]any, error) {

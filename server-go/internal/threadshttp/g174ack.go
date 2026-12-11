@@ -14,6 +14,13 @@ import (
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
 
+// ackDefer is ErrCronPostDefer saying why Node writes the ack (G375).
+type ackDefer string
+
+func (w ackDefer) Error() string        { return ErrCronPostDefer.Error() + ": " + string(w) }
+func (w ackDefer) Is(target error) bool { return target == ErrCronPostDefer }
+func (w ackDefer) DeferWhy() string     { return string(w) }
+
 // NoticeAck is the ackMessage lambda: true when the reaction was written.
 func (s *Service) NoticeAck(ctx context.Context, messageID, emoji string) (bool, error) {
 	if _, ok := validReactionEmoji(emoji); !ok {
@@ -21,7 +28,7 @@ func (s *Service) NoticeAck(ctx context.Context, messageID, emoji string) (bool,
 	}
 	db, err := s.db()
 	if err != nil {
-		return false, ErrCronPostDefer
+		return false, ackDefer("no database")
 	}
 	// existing.message?.role: a message's role never changes, so it is read
 	// ahead of the write's transaction.
@@ -30,12 +37,15 @@ func (s *Service) NoticeAck(ctx context.Context, messageID, emoji string) (bool,
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
-	if err != nil || !raw.Valid {
-		return false, ErrCronPostDefer
+	if err != nil {
+		return false, ackDefer("message row read")
+	}
+	if !raw.Valid {
+		return false, ackDefer("message row null")
 	}
 	m, err := jsonx.Parse([]byte(raw.String))
 	if err != nil {
-		return false, ErrCronPostDefer
+		return false, ackDefer("message not JSON")
 	}
 	if o, ok := jsonx.AsObject(m); !ok || o.Val("role") != "user" {
 		return false, nil
@@ -60,7 +70,7 @@ func (s *Service) NoticeAck(ctx context.Context, messageID, emoji string) (bool,
 	case errors.Is(err, errStampKept):
 		return false, nil
 	case err != nil:
-		return false, ErrCronPostDefer
+		return false, ackDefer("reaction write")
 	}
 	return written, nil
 }

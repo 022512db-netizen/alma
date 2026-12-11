@@ -17,6 +17,7 @@ import (
 	"os"
 
 	"github.com/yetone/alma/server-go/internal/cronops"
+	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/personal"
 	"github.com/yetone/alma/server-go/internal/threadshttp"
@@ -61,9 +62,15 @@ func (s *Server) personalNoticesGo(h *personal.NodeHost, ths *threadshttp.Servic
 	h.GoHideRepeat = func(ctx context.Context, messageID, ofID string) bool {
 		return done("hideRepeat", ths.NoticeHideRepeat(ctx, messageID, ofID))
 	}
-	h.GoAckMessage = func(ctx context.Context, messageID, emoji string) (bool, bool) { // G174
+	h.GoAckMessage = func(ctx context.Context, messageID, emoji string) (bool, string) { // G174
 		acked, err := ths.NoticeAck(ctx, messageID, emoji)
-		return acked, done("ackMessage", err)
+		if done("ackMessage", err) {
+			return acked, ""
+		}
+		if why := httpx.DeferWhy(err); why != "" {
+			return false, why // G375: the wake says why
+		}
+		return false, "ack not written in Go"
 	}
 	h.GoRepeatOf = func(ctx context.Context, threadID, messageID string) (string, bool) {
 		path, ok := s.personalActivePath(ctx, threadID)

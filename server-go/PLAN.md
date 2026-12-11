@@ -27881,3 +27881,16 @@ wake reason (httpx.WithDeferWhy), without an error's text ("tool model",
 "readiness"), and an embedding the local model leaves to Node names the
 localembed case (G374b: "local model not downloaded", ...). Test: memories
 TestG374dActivityWhys.
+
+## G375 — the personal agent's startTurn, ackMessage and recentThreads say why
+
+Wakes "bridge Personal <- (*NodeHost).StartTurn / AckMessage /
+RecentThreads" (0.4.2505–0.4.2509) had no why. Each Go path now names its
+case in the wake reason: personalStart.start returns httpx.DeferBecause
+("turns not run in Go", "thread busy, Node steers", "model pick",
+"send not taken", ...), NodeHost.GoAckMessage returns a why (NoticeAck's
+ackDefer: "message row read", "message not JSON", "reaction write", ...),
+recentThreadsDB returns one ("channel read", "updatedAt not an ISO stamp",
+...), and an unset hook says "Go start off" / "Go ack off". Tests:
+personal TestG375NodeWhys, threadshttp TestG375AckDefer, server
+TestG179PersonalStartTurnNode.

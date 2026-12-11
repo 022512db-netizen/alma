@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/personal"
 	"github.com/yetone/alma/server-go/internal/routetest"
@@ -125,7 +126,7 @@ func TestG179PersonalStartTurnNode(t *testing.T) {
 			model = ""
 		}
 		ok, err := g.p.start(ctx, "t1", model, "x", "dispatch", nil)
-		if ok || err != nil {
+		if ok || httpx.DeferWhy(err) == "" { // G375: it says why
 			t.Errorf("%s: %v %v", name, ok, err)
 		}
 		if name != "not sent" && len(g.frames) != 0 {
