@@ -528,8 +528,11 @@ struct AgentsHomeView: View {
         // list starts right below. The section stays even when it has
         // nothing to show: a section coming or going in the same update
         // that closes or reorders a chat broke the list's batch update and
-        // crashed the app.
+        // crashed the app. While the computer has boards, their row is
+        // this section's own: a section of its own stood a whole section
+        // gap below the bar (X: @JonahFu).
         Section {
+            if hits == nil { boardsRow(top: true) }
         } header: {
             if (workspaceID == nil && snapshot.workspaces.count > 1) || heading {
                 VStack(alignment: .leading, spacing: 14) {
@@ -566,7 +569,6 @@ struct AgentsHomeView: View {
             }
             .listSectionSeparator(.hidden)
         } else {
-            boardsSection(top: true)
             migrateSection
             pinnedSection(snapshot)
             // By workspace too, as on the desktop: what waits on you comes
@@ -578,7 +580,7 @@ struct AgentsHomeView: View {
                 attentionSections(snapshot, urgent: urgent)
             }
             laterSection(snapshot)
-            boardsSection(top: false)
+            boardsEndSection
             archivedSection
         }
     }
@@ -1365,23 +1367,28 @@ struct AgentsHomeView: View {
         }
     }
 
-    /// The boards as a row, like Archived's: under the spaces while the
-    /// computer has some, else at the very bottom, out of the way. Each
-    /// section stays when it has nothing to show (see rows()).
+    /// The boards as a row, like Archived's: right under the spaces while
+    /// the computer has some (in the bar's section, rows()), else at the
+    /// very bottom, out of the way.
     @ViewBuilder
-    private func boardsSection(top: Bool) -> some View {
+    private func boardsRow(top: Bool) -> some View {
         let count = app.boards.knownCount ?? 0
-        Section {
-            if boardsShown, !editMode.isEditing, (count > 0) == top {
-                pick(AgentRoute.boards) {
-                    ListLinkRow(title: String(localized: "Boards"), systemImage: "rectangle.split.3x1", count: count > 0 ? count : nil)
-                        .padding(.horizontal, rowInset)
-                }
-                .listRowBackground(rowBackground(AgentRoute.boards))
-                .accessibilityIdentifier("agentsBoards")
+        if boardsShown, !editMode.isEditing, (count > 0) == top {
+            pick(AgentRoute.boards) {
+                ListLinkRow(title: String(localized: "Boards"), systemImage: "rectangle.split.3x1", count: count > 0 ? count : nil)
+                    .padding(.horizontal, rowInset)
             }
+            .listRowBackground(rowBackground(AgentRoute.boards))
+            .listRowSeparator(.hidden)
+            .accessibilityIdentifier("agentsBoards")
         }
-        .listSectionSeparator(.hidden)
+    }
+
+    /// The bottom one's section, which stays when it has nothing to show
+    /// (see rows()).
+    private var boardsEndSection: some View {
+        Section { boardsRow(top: false) }
+            .listSectionSeparator(.hidden)
     }
 
     /// The same for one tab, on a Mac whose Alma mutes tabs.

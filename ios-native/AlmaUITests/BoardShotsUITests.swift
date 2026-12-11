@@ -222,6 +222,30 @@ final class BoardShotsUITests: XCTestCase {
         shot("agents-boards-row-empty")
     }
 
+    /// The Boards row sits as far below the workspace bar as the list's
+    /// first header does without it, never a section's gap further down:
+    /// the middles line up (the row's frame takes in the cell's padding).
+    func testListEntrySitsUnderTheBar() throws {
+        func gap(_ name: String, _ env: [String: String], to target: (XCUIApplication) -> XCUIElement) -> CGFloat {
+            let app = launch(env)
+            XCTAssertTrue(card(app, "Fix the iOS archive").waitForExistence(timeout: 30))
+            let bar = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'website'")).firstMatch
+            let below = target(app)
+            XCTAssertTrue(bar.waitForExistence(timeout: 10) && below.waitForExistence(timeout: 10))
+            sleep(1)
+            shot(name)
+            let g = below.frame.midY - bar.frame.maxY
+            print("BOARDS_GAP \(env) bar=\(bar.frame) below=\(below.frame) gap=\(g)")
+            app.terminate()
+            return g
+        }
+        let header = gap("agents-no-boards-row", ["ALMA_DEV_BOARD_HOME": "1", "ALMA_DEV_BOARD_OLD": "1"]) {
+            $0.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Needs You'")).firstMatch
+        }
+        let row = gap("agents-boards-row-gap", ["ALMA_DEV_BOARD_HOME": "1"]) { $0.descendants(matching: .any)["agentsBoards"].firstMatch }
+        XCTAssertLessThanOrEqual(abs(row - header), 6, "the Boards row's middle is \(row)pt under the bar, the first header's \(header)pt")
+    }
+
     /// A Mac on an older Alma: no Boards in the menu, nor on the list.
     func testOldMacHasNoEntry() throws {
         let app = launch(["ALMA_DEV_BOARD_HOME": "1", "ALMA_DEV_BOARD_OLD": "1"])
