@@ -25,6 +25,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/activity"
 	"github.com/yetone/alma/server-go/internal/herdr"
+	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/mobilerelay"
 	"github.com/yetone/alma/server-go/internal/teamhost"
@@ -89,7 +90,7 @@ func (s *Server) teamRead(ctx context.Context, what string, args map[string]stri
 	if o, ok := s.teamHostStatusIdle(ctx, what); ok { // G283
 		return o, nil
 	}
-	return s.Bridge.TeamRead(ctx, what, args)
+	return s.Bridge.TeamRead(httpx.WithDeferWhy(ctx, s.teamReadWhy(ctx, what)), what, args) // G367
 }
 
 // teamNone reports, while Node is idle, a server hosting no team and a

@@ -27742,3 +27742,10 @@ was idle and no state.json existed: only Node started the empty agent.
 lazyRoute now attaches that agent in Go (personalWriteIdle, as the lazy
 boot does for a state.json); a setting it writes that needs Node wakes it
 through personalStateChanged. Kill switch ALMA_NODE_GEN_LAZY_PERSONALWRITE=1.
+
+## G367 — a team read handed to Node names its view and role
+
+"bridge TeamRead <- teamRead" woke Node with no why. teamRead now hands
+it the view (from the team routes' fixed list, else "other view") and
+this server's role (member, host, no team, unknown role), e.g.
+"channels as host", so the next team port is the one that still wakes.
