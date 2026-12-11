@@ -753,11 +753,14 @@ func (s *Service) contextUsage(w http.ResponseWriter, r *http.Request, _ []byte,
 		return err
 	}
 	var gauge *jsonx.Object
+	ctx := r.Context()
 	if s.IdleGauge != nil {
-		gauge = s.IdleGauge(r.Context(), id, providerID, modelID) // G23: Node idle
+		var why string
+		gauge, why = s.IdleGauge(ctx, id, providerID, modelID) // G23: Node idle
+		ctx = httpx.WithDeferWhy(ctx, why)                     // G358: the wake says why
 	}
 	if gauge == nil {
-		if gauge, err = s.threadsRT(r.Context(), "context-gauge", "threadId", id, "providerId", providerID, "modelId", modelID); err != nil || gauge == nil {
+		if gauge, err = s.threadsRT(ctx, "context-gauge", "threadId", id, "providerId", providerID, "modelId", modelID); err != nil || gauge == nil {
 			return errDefer
 		}
 	}

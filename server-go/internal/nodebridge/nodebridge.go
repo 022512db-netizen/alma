@@ -26,6 +26,10 @@ type Client struct {
 	Addr   func() string // Node's host:port
 	Secret string
 	HTTP   *http.Client
+	// AddrFor (G358) is Addr for a call made with a context: the server
+	// reads the deferral's why in it (httpx.WithDeferWhy) into the wake
+	// reason when the call starts Node. Nil: Addr.
+	AddrFor func(ctx context.Context) string
 
 	// EffectPush (lifecycle endgame F6, refs.go): sends RefsEffect's effect
 	// on the threads bridge socket; nil keeps HTTP. Set before serving.
@@ -83,6 +87,14 @@ func New(addr func() string, secret string) *Client {
 	}}
 }
 
+// addrFor is AddrFor(ctx), or Addr() without it.
+func (c *Client) addrFor(ctx context.Context) string {
+	if c.AddrFor != nil {
+		return c.AddrFor(ctx)
+	}
+	return c.Addr()
+}
+
 // idle is c.Idle().
 func (c *Client) idle() bool { return c.Idle != nil && c.Idle() }
 
@@ -92,7 +104,7 @@ func (c *Client) post(ctx context.Context, path string, body any) error {
 
 // postBytes is post with the JSON body already encoded.
 func (c *Client) postBytes(ctx context.Context, path string, body []byte) error {
-	addr := c.Addr()
+	addr := c.addrFor(ctx)
 	if addr == "" {
 		return fmt.Errorf("nodebridge: Node server is not running")
 	}

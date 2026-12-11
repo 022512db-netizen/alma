@@ -62,7 +62,7 @@ func (c *Client) ThreadsRTLong(ctx context.Context, body *jsonx.Object) (*jsonx.
 // suite's shadow compare of a read Go served). It answers the status and the
 // body.
 func (c *Client) Get(ctx context.Context, path string) (int, []byte, error) {
-	addr := c.Addr()
+	addr := c.addrFor(ctx)
 	if addr == "" {
 		return 0, nil, fmt.Errorf("nodebridge: Node server is not running")
 	}
@@ -99,12 +99,12 @@ func (c *Client) rtPush(ctx context.Context, body *jsonx.Object, limit time.Dura
 		return nil, false, nil
 	}
 	if c.idle() {
-		if c.Addr != nil {
+		if c.Addr != nil || c.AddrFor != nil {
 			// G19: the call starts Node either way. Addr waits for it and,
 			// while WebSocket clients Go took alone are connected, for the
 			// threads bridge too: the call then goes on the socket, in order
 			// with Go's other frames, as it would with Node up.
-			_ = c.Addr()
+			_ = c.addrFor(ctx)
 		}
 	} else if c.Handover != nil {
 		c.Handover(ctx)

@@ -18,7 +18,7 @@ func (c *Client) call(ctx context.Context, path string, body any) (any, error) {
 
 // callWith is call through hc (turnHTTP for calls with no deadline of their own).
 func (c *Client) callWith(ctx context.Context, hc *http.Client, path string, body any) (any, error) {
-	addr := c.Addr()
+	addr := c.addrFor(ctx)
 	if addr == "" {
 		return nil, fmt.Errorf("nodebridge: Node server is not running")
 	}

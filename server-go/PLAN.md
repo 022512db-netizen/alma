@@ -27622,3 +27622,14 @@ server/g357_compactwindow.go is acpCompactWindowFor: only a provider row
 of type exactly "acp" whose spawn is Claude Code's, only under the
 context window. Odd rows (non-string command or args) and a missing home
 ask Node.
+
+## G358: a bridge call's wake reason says why
+
+A Go route that hands one step to Node over the bridge (not the proxy)
+woke Node with only "bridge <call> <- <caller>": telemetry showed
+context-usage waking Node, never why the Go gauge gave up. nodebridge
+now looks the address up with the call's context (Client.AddrFor, every
+call that has one), and the server reads a deferral's why from it
+(httpx.WithDeferWhy) into the reason, "bridge <call> <- <caller> (<why>)",
+as G349 did for the proxy. The idle context gauge is the first to say
+why ("gauge: " and a fixed phrase, an error's text cut off).

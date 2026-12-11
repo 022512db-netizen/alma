@@ -1256,7 +1256,7 @@ func (e *TurnHTTPError) Error() string {
 var turnHTTP = &http.Client{Transport: &http.Transport{Proxy: nil}}
 
 func (c *Client) callJSON(ctx context.Context, path string, body, out any) error {
-	addr := c.Addr()
+	addr := c.addrFor(ctx)
 	if addr == "" {
 		return fmt.Errorf("nodebridge: Node server is not running")
 	}

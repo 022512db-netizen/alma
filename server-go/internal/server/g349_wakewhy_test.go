@@ -26,3 +26,19 @@ func TestG349ProxyWakeReason(t *testing.T) {
 		t.Fatal(clean)
 	}
 }
+
+// G358: a bridge call's wake reason says why the Go side left it to Node,
+// and the wake cleaner keeps it.
+func TestG358BridgeWakeReason(t *testing.T) {
+	call := "nodebridge.(*Client).ThreadsRT <- threadshttp.(*Service).contextUsage"
+	if got := bridgeWakeReason(call, ""); got != "bridge "+call {
+		t.Fatal(got)
+	}
+	got := bridgeWakeReason(call, "gauge: no provider row (a plugin or built-in provider)")
+	if got != "bridge "+call+" (gauge: no provider row (a plugin or built-in provider))" {
+		t.Fatal(got)
+	}
+	if kind, clean := cleanWakeReason(got); kind != "bridge" || clean != got {
+		t.Fatal(kind, clean)
+	}
+}

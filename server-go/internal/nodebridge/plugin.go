@@ -32,7 +32,7 @@ type TurnPlugin struct {
 // fetch that threw answers 502 {error}, which becomes the request's error.
 func (c *Client) PluginFetch(threadID string) func(*http.Request) (*http.Response, error) {
 	return func(req *http.Request) (*http.Response, error) {
-		addr := c.Addr()
+		addr := c.addrFor(req.Context())
 		if addr == "" {
 			return nil, errors.New("nodebridge: Node server is not running")
 		}

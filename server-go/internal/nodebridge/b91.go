@@ -13,7 +13,7 @@ import (
 // discord.js caches and the bot's bookkeeping only Node holds. body is
 // already JSON; the answer is Node's JSON.
 func (c *Client) DiscordRoute(ctx context.Context, body []byte) ([]byte, error) {
-	addr := c.Addr()
+	addr := c.addrFor(ctx)
 	if addr == "" {
 		return nil, fmt.Errorf("nodebridge: Node server is not running")
 	}

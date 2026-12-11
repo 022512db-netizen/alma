@@ -20,7 +20,7 @@ var ErrDiscordGone = errors.New("nodebridge: discord strategy gone")
 // DiscordRT hands Node one ordered batch of gateway shard events (B20,
 // /__alma_go/discord-rt): {op:'events', id, events}.
 func (c *Client) DiscordRT(ctx context.Context, body []byte) error {
-	addr := c.Addr()
+	addr := c.addrFor(ctx)
 	if addr == "" {
 		return fmt.Errorf("nodebridge: Node server is not running")
 	}
@@ -53,7 +53,7 @@ var discordBridgeHTTP = &http.Client{Timeout: 15 * time.Minute, Transport: &http
 // DiscordBridge is one call of the Go Discord brain into its bot in Node
 // (/__alma_go/discord-rt op 'bridge', internal/discordbridge).
 func (c *Client) DiscordBridge(ctx context.Context, body *jsonx.Object) (*jsonx.Object, error) {
-	addr := c.Addr()
+	addr := c.addrFor(ctx)
 	if addr == "" {
 		return nil, fmt.Errorf("nodebridge: Node server is not running")
 	}

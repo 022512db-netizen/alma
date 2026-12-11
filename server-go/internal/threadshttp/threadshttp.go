@@ -145,8 +145,8 @@ type Service struct {
 	// timer finds Node's write. nil = none.
 	LoopDeferred func(threadID string)
 	// IdleGauge (G23) is threads-rt context-gauge answered in Go while
-	// Node is idle; nil = Node's.
-	IdleGauge func(ctx context.Context, threadID, providerID, modelID string) *jsonx.Object
+	// Node is idle; nil = Node's, with why as a fixed phrase (G358).
+	IdleGauge func(ctx context.Context, threadID, providerID, modelID string) (*jsonx.Object, string)
 	// MemoryEvent (G23, g23inject.go) broadcasts on Go's /ws/memory
 	// (broadcastToClients); nil = Go does not serve it.
 	MemoryEvent func(typ string, data any)

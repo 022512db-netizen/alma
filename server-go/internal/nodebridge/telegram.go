@@ -34,7 +34,7 @@ func (c *Client) TelegramBridge(ctx context.Context, body *jsonx.Object) (*jsonx
 }
 
 func (c *Client) telegramRT(ctx context.Context, hc *http.Client, limit int64, body *jsonx.Object) (*jsonx.Object, error) {
-	addr := c.Addr()
+	addr := c.addrFor(ctx)
 	if addr == "" {
 		return nil, fmt.Errorf("nodebridge: Node server is not running")
 	}

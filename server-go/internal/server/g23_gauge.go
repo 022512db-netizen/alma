@@ -17,6 +17,7 @@ import (
 	"errors"
 	"log"
 	"math"
+	"strings"
 	"sync"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -24,22 +25,27 @@ import (
 	"github.com/yetone/alma/server-go/internal/turnprep"
 )
 
-// idleGauge is the threads-rt context-gauge answer, or nil for Node's.
-func (s *Server) idleGauge(ctx context.Context, threadID, providerID, modelID string) *jsonx.Object {
-	if !s.idleFor("THREADSRT") || s.Caps == nil || modelID == "" {
-		return nil
+// idleGauge is the threads-rt context-gauge answer, or nil for Node's
+// and why: a fixed phrase for the wake reason (G358), an error's text cut.
+func (s *Server) idleGauge(ctx context.Context, threadID, providerID, modelID string) (*jsonx.Object, string) {
+	if !s.idleFor("THREADSRT") {
+		return nil, ""
+	}
+	if s.Caps == nil || modelID == "" {
+		return nil, "gauge: no capabilities or model"
 	}
 	out, why := s.idleGaugeRead(ctx, threadID, providerID, modelID)
 	if out == nil {
 		if _, seen := gaugeLogged.LoadOrStore(threadID, true); !seen {
 			log.Printf("[threads-g23] context gauge of %s asks Node: %s", threadID, why)
 		}
-		return nil
+		phrase, _, _ := strings.Cut(why, ":")
+		return nil, "gauge: " + phrase
 	}
 	if _, seen := gaugeLogged.LoadOrStore(threadID, true); !seen { // once per thread: the gauge polls
 		log.Printf("[threads-g23] context gauge of %s read in Go (Node idle)", threadID)
 	}
-	return out
+	return out, ""
 }
 
 func (s *Server) idleGaugeRead(ctx context.Context, threadID, providerID, modelID string) (*jsonx.Object, string) {

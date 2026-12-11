@@ -44,7 +44,7 @@ func g328Node(t *testing.T, known string) (*Server, *[]string) {
 	t.Cleanup(srv.Close)
 	s := &Server{Child: nodechild.New(nodechild.Config{Lazy: true, Logf: t.Logf})}
 	host := strings.TrimPrefix(srv.URL, "http://")
-	s.Bridge = nodebridge.New(func() string { s.bridgeDemand(); return host }, "s")
+	s.Bridge = nodebridge.New(func() string { s.bridgeDemand(""); return host }, "s")
 	s.Child.Demand("test: awake")
 	return s, &ops
 }

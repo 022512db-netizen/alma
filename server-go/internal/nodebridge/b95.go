@@ -22,7 +22,7 @@ func (c *Client) Weixin(ctx context.Context, body []byte) ([]byte, error) {
 }
 
 func (c *Client) b95(ctx context.Context, path string, body []byte) ([]byte, error) {
-	addr := c.Addr()
+	addr := c.addrFor(ctx)
 	if addr == "" {
 		return nil, fmt.Errorf("nodebridge: Node server is not running")
 	}

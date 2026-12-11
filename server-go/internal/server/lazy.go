@@ -145,16 +145,27 @@ func proxyWakeReason(r *http.Request) string {
 	return reason
 }
 
-// bridgeDemand is nodeAddr's ask (one frame below it: proxy.BridgeCall).
-func (s *Server) bridgeDemand() {
+// bridgeDemand is nodeAddr's ask (one frame below it: proxy.BridgeCall),
+// with why the Go side left the call to Node when it said (G358).
+func (s *Server) bridgeDemand(why string) {
 	if !s.lazy() {
 		return
 	}
-	reason := "bridge " + proxy.BridgeCall()
+	reason := bridgeWakeReason(proxy.BridgeCall(), why)
 	s.parkUse(reason) // G245
 	if s.lazyWants() {
 		s.need(reason)
 	}
+}
+
+// bridgeWakeReason names a bridge call's wake: the call and its caller,
+// then why the Go side left it to Node when it said (G358).
+func bridgeWakeReason(call, why string) string {
+	reason := "bridge " + call
+	if why != "" {
+		reason += " (" + why + ")"
+	}
+	return reason
 }
 
 // lazyWire sets the hooks once the services exist (end of New).
@@ -165,6 +176,7 @@ func (s *Server) lazyWire() {
 	s.Proxy.Demand = s.proxyDemand
 	s.Proxy.Track = s.parkTrack // G245
 	s.Bridge.Idle = s.nodeIdle
+	s.Bridge.AddrFor = s.nodeAddrFor // G358
 	// A threads-rt call pushed on the threads bridge while Node is waking
 	// (or up before every channel's upstream joined) waits for the
 	// handovers too, as a call through Addr does: Node's broadcast for it

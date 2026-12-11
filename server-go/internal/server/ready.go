@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/proxy"
 )
 
@@ -58,9 +59,17 @@ func (s *Server) goReady(ctx context.Context) error {
 // for the child to be ready first, so a Go route that serves before Node
 // is up still reaches Node through the bridge. With tracing on, each call
 // is logged ([GoBridge] call <- caller).
-func (s *Server) nodeAddr() string {
+func (s *Server) nodeAddr() string { return s.nodeAddrWhy("") }
+
+// nodeAddrFor (G358) is nodeAddr for a bridge call with a context: a
+// deferral's why in it goes into the wake reason.
+func (s *Server) nodeAddrFor(ctx context.Context) string {
+	return s.nodeAddrWhy(httpx.DeferWhyOf(ctx))
+}
+
+func (s *Server) nodeAddrWhy(why string) string {
 	proxy.TraceBridge()
-	s.bridgeDemand() // G19: a lazy child starts on the first bridge call that reaches it
+	s.bridgeDemand(why) // G19: a lazy child starts on the first bridge call that reaches it
 	if (s.early.Load() || s.lazy()) && !s.Child.Ready() {
 		ctx, cancel := context.WithTimeout(context.Background(), nodeReadyTimeout)
 		_ = s.Child.WaitReady(ctx)

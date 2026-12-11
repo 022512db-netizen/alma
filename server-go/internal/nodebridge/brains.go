@@ -32,7 +32,7 @@ func (c *Client) WeixinBridge(ctx context.Context, body *jsonx.Object) (*jsonx.O
 // minutes (sends, downloads), so they use the long client (the caller's
 // context bounds each one).
 func (c *Client) brainBridge(ctx context.Context, path string, body *jsonx.Object) (*jsonx.Object, error) {
-	addr := c.Addr()
+	addr := c.addrFor(ctx)
 	if addr == "" {
 		return nil, fmt.Errorf("nodebridge: Node server is not running")
 	}
