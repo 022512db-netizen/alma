@@ -67,6 +67,7 @@ func (s *Service) unsubscribe(ch chan string) {
 // publish sends a data line to every subscriber; one that is that far
 // behind loses it.
 func (s *Service) publish(line string) {
+	s.noteEvent(line) // G344
 	h := &s.events
 	h.mu.Lock()
 	defer h.mu.Unlock()

@@ -27,6 +27,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -76,9 +77,20 @@ type Service struct {
 	GOOS, GOARCH string
 	Env          func(string) string
 
+	// CloudReady (G344) is cloudTtsReady (cloudstt.Service.Ready): ok
+	// false when it could not be read.
+	CloudReady func(ctx context.Context) (ready, ok bool)
+	// Local (G344) runs the on-device voice's worker in Go where sherpa
+	// can't run; Spawn and Now stand in for the worker's process and the
+	// clock in tests.
+	Local bool
+	Spawn SpawnFunc
+	Now   func() time.Time
+
 	setup  setupState
 	mu     sync.Mutex
 	events eventHub
+	speech *localSpeech
 }
 
 // DefaultOpenAISpeechURL is the endpoint Node's /api/tts/test calls.
@@ -193,6 +205,14 @@ func (s *Service) setupPaths(ctx context.Context) (appPaths, bool) {
 
 // runtime is the runtime op: a fresh runtime's state while Node is idle.
 func (s *Service) runtime(ctx context.Context) (*jsonx.Object, error) {
+	o, err := s.nodeRuntime(ctx)
+	if err == nil {
+		s.overlayRuntime(o) // G344: Go's workers and cooldowns
+	}
+	return o, err
+}
+
+func (s *Service) nodeRuntime(ctx context.Context) (*jsonx.Object, error) {
 	if !s.idle() {
 		return s.Node(ctx, "runtime", nil)
 	}

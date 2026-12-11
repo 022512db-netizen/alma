@@ -228,6 +228,11 @@ func (s *Service) engineOp(op string, w http.ResponseWriter, r *http.Request, ne
 // POST /api/tts/speech/engines/:id/install: the install runs in Node's
 // runtime (its progress is Node's /speech/events).
 func (s *Service) installEngine(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
+	if id, ok := engineParam(r); ok {
+		if l := s.local(); l != nil {
+			l.reset(id) // G344: Node's install clears the engine's cooldown (its router.reset)
+		}
+	}
 	return s.engineOp("install", w, r, true)
 }
 
@@ -257,6 +262,9 @@ func (s *Service) removeEngine(w http.ResponseWriter, r *http.Request, _ []byte,
 	installing, ok := rel.Val("installing").(bool)
 	if !ok {
 		return httpx.ErrDefer
+	}
+	if l := s.local(); l != nil {
+		l.stop(id) // G344: Go's worker too
 	}
 	if err := s.removeEngineFiles(e, installing); err != nil {
 		httpx.Error(w, r, http.StatusInternalServerError, err.Error())

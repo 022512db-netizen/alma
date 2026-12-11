@@ -88,6 +88,13 @@ func (s *Service) Generate(ctx context.Context, text string) ([]byte, error) {
 			if step.failed != "" && ctx.Err() != nil {
 				return nil, ctx.Err()
 			}
+			// G344: the on-device engine, in Go.
+			if wav, ok := s.speakLocal(ctx, cut, step); ok {
+				return wav, nil
+			}
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
 			args = withFailure(args, step.failed)
 		}
 	}

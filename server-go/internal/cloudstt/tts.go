@@ -212,6 +212,17 @@ func nodeBase64(s string) []byte {
 	return out
 }
 
+// Ready is cloudTtsReady: a cloud voice is picked and keyed. ok false:
+// the settings could not be read.
+func (s *Service) Ready(ctx context.Context) (ready, ok bool) {
+	settings, err := readSettings(s.db())
+	if err != nil {
+		return false, false
+	}
+	_, cfg := ttsProviderFrom(settings)
+	return cfg != nil, true
+}
+
 // Speak is synthesizeCloudWav for text already cleaned of markdown, as one
 // WAV; about is what text is part of (cleaned too), for a derived style.
 // ok false: the voice is Node's (none picked and keyed, a key list, a

@@ -75,6 +75,16 @@ func (s *Service) synthesize(w http.ResponseWriter, r *http.Request, raw []byte,
 	if step.failed != "" && canceled(r) {
 		return nil
 	}
+	// G344: the on-device engine, in Go.
+	if wav, ok := s.speakLocal(r.Context(), text.(string), step); ok {
+		out := jsonx.NewObject()
+		out.Set("audio", base64.StdEncoding.EncodeToString(wav))
+		httpx.JSON(w, r, http.StatusOK, out)
+		return nil
+	}
+	if canceled(r) {
+		return nil
+	}
 	o, err := s.Node(r.Context(), "synthesize", withFailure(args, step.failed))
 	if err != nil {
 		if canceled(r) {
@@ -98,7 +108,7 @@ func (s *Service) prewarm(w http.ResponseWriter, r *http.Request, raw []byte, ov
 		return httpx.ErrDefer
 	}
 	res := true
-	if text := b.Val("text"); !blank(text) {
+	if text := b.Val("text"); !blank(text) && !s.prewarmLocal(r.Context()) {
 		args := jsonx.NewObject()
 		args.Set("text", text)
 		o, err := s.Node(r.Context(), "prewarm", args)
@@ -177,6 +187,14 @@ func (s *Service) generate(w http.ResponseWriter, r *http.Request, raw []byte, o
 			return nil
 		}
 		if step.failed != "" && canceled(r) {
+			return nil
+		}
+		// G344: the on-device engine, in Go.
+		if wav, ok := s.speakLocal(r.Context(), cut, step); ok {
+			httpx.Send(w, r, http.StatusOK, "audio/wav", wav)
+			return nil
+		}
+		if canceled(r) {
 			return nil
 		}
 		args = withFailure(args, step.failed)

@@ -1251,7 +1251,8 @@ func New(cfg Config) *Server {
 	ttsSvc := &tts.Service{Settings: s.Settings.Stored, Node: s.Bridge.Speech,
 		Idle: func() bool { return s.idleFor("TTS") }, IdlePaths: s.ttsIdlePaths, IdleSherpa: s.ttsIdleSherpa, // G22
 		HTTP: func() *http.Client { return providers.GlobalClient(s.DB) }, NodeEvents: s.ttsNodeEvents, // G183
-		Cloud: s.cloudSpeaker().Speak} // G196: cloud read-aloud in Go
+		Cloud: s.cloudSpeaker().Speak, // G196: cloud read-aloud in Go
+		CloudReady: s.cloudSpeaker().Ready, Local: true} // G344: on-device read-aloud in Go
 	ttsSvc.Register(r)
 	wss := &workspaces.Service{DB: s.DB, Bridge: s.Bridge, DataDir: s.cfg.DataDir, AdmitWS: s.admitWS, Proxy: s.Proxy,
 		Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}}}

@@ -27437,3 +27437,25 @@ same progress events, failure message and log lines. Node keeps it while it
 owns the MCP connections, for a primitive inputSchema.properties, a
 non-number limit, or a lone-surrogate JSON text. ALMA_NODE_MCP_MEMORY=1
 leaves it to Node.
+
+## G344 — Read Aloud's on-device voice in Go
+
+On the native app sherpa can't read (the bundle has no sherpa-onnx-node),
+so the only on-device voice is an MLX engine (CosyVoice 2/3, Qwen3) on
+Apple Silicon, and every sentence read with it woke Node to drive one
+Python worker. Go drives that worker now (tts/g344_localspeech.go,
+mirroring electron/tts/mlx/runtime.ts, worker-client.ts, speech-router.ts,
+audio.ts and sherpa/wav.ts): one worker per engine, the same command line,
+env and line protocol, load/sentence/idle timeouts of 180 s / 60 s /
+10 min, a two-minute cooldown after a failure, the engine and reference
+voice switches that restart workers, sentence splitting, the 150 ms gap,
+peak normalising, 12 ms edge fades and the 16-bit WAV. synthesize,
+generate, the bots' Generate and prewarm read in Go when no cloud voice is
+set up (cloudstt.Service.Ready) or the one set up failed, and the engine
+Node would use is installed and not cooling down. A sentence waits for a
+loading engine rather than 15 s, since Node's sherpa fallback can't read
+here. Node keeps sherpa where it runs, an engine still to be installed
+(autoInstall), and every fallback: a failure in Go goes to Node with the
+cloud failure, if any. The engine list shows Go's workers and cooldowns;
+removing an engine stops Go's worker; an install (engine-ready) clears the
+cooldown. ALMA_NODE_SPEECH_RUNTIME=1 leaves it all to Node.

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -20,6 +21,7 @@ import (
 )
 
 type fakeNode struct {
+	mu       sync.Mutex
 	calls    []string
 	down     bool
 	answers  map[string]string // op → JSON answer
@@ -27,6 +29,8 @@ type fakeNode struct {
 }
 
 func (f *fakeNode) op(_ context.Context, op string, args *jsonx.Object) (*jsonx.Object, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	a := ""
 	if args != nil {
 		a = " " + jsonx.MarshalString(args)
