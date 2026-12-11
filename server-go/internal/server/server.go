@@ -790,7 +790,7 @@ func New(cfg Config) *Server {
 		// B102: ACP turns run their agents in Go when the acp group is on.
 		if r.Enabled(acphost.Group) {
 			s.ACP = acphost.New(acphost.Deps{Hooks: acpHooks{s}, Threads: s.Threads, DB: s.DB,
-				APIPort: strconv.Itoa(cfg.PublicPort), Stderr: os.Stderr, Questions: s.Questions, Approvals: s.Approvals})
+				APIPort: strconv.Itoa(cfg.PublicPort), Stderr: os.Stderr, Questions: s.Questions, Approvals: s.Approvals, Secrets: s.acpSecrets})
 		}
 		tr.ACP = func() turns.ACPHost {
 			if s.ACP == nil {

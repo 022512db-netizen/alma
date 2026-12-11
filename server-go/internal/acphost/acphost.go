@@ -23,6 +23,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/acpsession"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
+	"github.com/yetone/alma/server-go/internal/secrets"
 	"github.com/yetone/alma/server-go/internal/toolapproval"
 	"github.com/yetone/alma/server-go/internal/userquestion"
 )
@@ -58,6 +59,10 @@ type Deps struct {
 	// Approvals is the Go tool-approval dispatcher; nil asks Node's (the
 	// "approval" hook).
 	Approvals *toolapproval.Dispatcher
+	// Secrets is the user's stored secrets as Go opens them (G340): the
+	// env ones go into each agent's launch env and every value is masked
+	// in its tool output. nil: none.
+	Secrets func() []secrets.Value
 }
 
 // Host is the server's ACP host; one per server.
@@ -137,6 +142,19 @@ func New(d Deps) *Host {
 	}
 	if md.Log == nil {
 		md.Log = d.Log
+	}
+	if d.Secrets != nil {
+		if md.SecretEnv == nil {
+			md.SecretEnv = func() map[string]string { return secrets.EnvValues(d.Secrets()) }
+		}
+		if md.Redact == nil {
+			md.Redact = func(text string) string {
+				if text == "" {
+					return text
+				}
+				return secrets.RedactValues(d.Secrets(), text)
+			}
+		}
 	}
 	if md.IdleLimits == nil && d.DB != nil {
 		md.IdleLimits = h.idleLimits

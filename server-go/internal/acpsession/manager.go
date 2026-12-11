@@ -87,6 +87,8 @@ type Session struct {
 	baselineSet       map[int]bool
 	turnThread        string // the in-flight Alma turn's thread and message
 	turnMessage       string
+	// secretsStamp is which injected secrets the agent started with (G340).
+	secretsStamp string
 }
 
 // CurrentModelID is Alma's id of the model the session runs.
@@ -139,6 +141,11 @@ type ManagerDeps struct {
 	// are kept (settings acp.idleTimeoutMinutes / acp.maxIdleSessions);
 	// nil or a zero part is AcpIdleTTL / AcpMaxIdleSessions.
 	IdleLimits func() (ttl time.Duration, maxIdle int)
+	// SecretEnv is the user's secrets to inject into agent shells
+	// (secretsService.getEnvSecrets, G340); Redact masks their values in
+	// tool output (redactSecretValues). nil: none.
+	SecretEnv func() map[string]string
+	Redact    func(text string) string
 }
 
 // parkedSession is an agent session the idle reaper ended: the thread's
@@ -243,14 +250,17 @@ func (m *Manager) GetOrCreate(threadID, providerID string, cfg SessionConfig) (*
 	m.mu.Lock()
 	pre := m.sessions[key]
 	m.mu.Unlock()
+	secretEnv := m.secretEnv()
+	stamp := AcpSecretsStamp(secretEnv)
 	var claudeEnv map[string]string
-	if pre == nil || !pre.Config.sameAgent(cfg) {
+	if pre == nil || !pre.Config.sameAgent(cfg) || pre.secretsStamp != stamp {
 		claudeEnv = m.d.ClaudeExecutableEnv(cfg.Command, cfg.Args, cfg.APIProviderEnv)
 	}
 
 	m.mu.Lock()
 	if ex := m.sessions[key]; ex != nil {
-		if ex.Config.sameAgent(cfg) {
+		secretsChanged := ex.secretsStamp != stamp
+		if ex.Config.sameAgent(cfg) && !secretsChanged {
 			ex.mu.Lock()
 			ex.lastActiveAt = m.d.Now()
 			ex.mu.Unlock()
@@ -258,7 +268,12 @@ func (m *Manager) GetOrCreate(threadID, providerID string, cfg SessionConfig) (*
 			m.d.Log("[ACP] Reusing existing session for thread %s, provider %s", threadID, providerID)
 			return ex, nil
 		}
-		m.d.Log("[ACP] CWD or API provider env changed, recreating session (%s)", key)
+		if secretsChanged {
+			m.d.Log("[ACP] Injected secrets changed, recreating session (%s)", key)
+		}
+		if !ex.Config.sameAgent(cfg) {
+			m.d.Log("[ACP] CWD or API provider env changed, recreating session (%s)", key)
+		}
 		m.dropLocked(key, ex)
 		m.mu.Unlock()
 		m.d.Dispose(ex, false)
@@ -267,7 +282,15 @@ func (m *Manager) GetOrCreate(threadID, providerID string, cfg SessionConfig) (*
 		m.mu.Unlock()
 	}
 
-	env := m.d.Host.BuildAcpEnv(cfg.Command, cfg.APIProviderEnv, cfg.Args)
+	// The user's injected secrets first, so Alma's own launch vars win over
+	// a same-named one (G340).
+	env := map[string]string{}
+	for k, v := range secretEnv {
+		env[k] = v
+	}
+	for k, v := range m.d.Host.BuildAcpEnv(cfg.Command, cfg.APIProviderEnv, cfg.Args) {
+		env[k] = v
+	}
 	for k, v := range claudeEnv {
 		env[k] = v
 	}
@@ -293,7 +316,7 @@ func (m *Manager) GetOrCreate(threadID, providerID string, cfg SessionConfig) (*
 	}
 	now := m.d.Now()
 	s := &Session{Key: key, ThreadID: threadID, ProviderID: providerID, Agent: agent, CreatedAt: now, Config: cfg,
-		AlmaThreadID: alma, TurnFile: turnFile, lastActiveAt: now, availableCommands: []AvailableCommand{}}
+		AlmaThreadID: alma, TurnFile: turnFile, lastActiveAt: now, availableCommands: []AvailableCommand{}, secretsStamp: stamp}
 	s.Guard = NewTurnGuard(m.hooks(s), m.d.CancelGrace)
 
 	m.mu.Lock()

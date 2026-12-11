@@ -27382,3 +27382,16 @@ red error for a call that went through. Go's turn now drops that card from
 each snapshot (`hideLoadedToolErrors`, streamed and stored), as Node does:
 only for a turn with an active set, only a catalog tool's card on its own
 part; a made-up name's card stays.
+
+## G340 — injected secrets reach ACP agents in Go
+
+737b96bb7 (Discord: tangcuyu): Settings → Secrets marked "Inject into
+agent shells" now go into an ACP agent's launch env (Claude Code, Codex and
+Antigravity run commands in shells of their own), under Alma's own launch
+vars. Go's ACP host (acpsession.GetOrCreate) started agents without them.
+It now takes them from secrets.Values (acphost.Deps.Secrets →
+ManagerDeps.SecretEnv / Redact), stamps the set (AcpSecretsStamp) so a
+running agent is replaced at its next turn when a secret is added, removed
+or changed, and masks the values in the agent's tool results
+(RedactToolOutput) before they are stored. ALMA_NODE_SECRET_VALUES=1 or a
+secret only Node opens: no injection, as before.

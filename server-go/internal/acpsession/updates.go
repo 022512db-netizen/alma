@@ -248,6 +248,7 @@ func (m *Manager) observeUpdate(s *Session, h UpdateHooks, n *jsjson.Object) *js
 		if output == nil {
 			output = update["content"]
 		}
+		output = m.redactOutput(output) // G340
 		status := str(update["status"])
 		if status == "" {
 			status = "completed"
