@@ -3,6 +3,8 @@ package plugins
 import (
 	"math"
 	"regexp"
+	"strconv"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -10,8 +12,8 @@ import (
 
 // verdict is what PluginManifestSchema.safeParse (electron/plugins/types.ts,
 // zod 4) would say: valid, invalid, or unsure — an input whose outcome this
-// port does not vouch for (the email and url checks, a "__proto__" record
-// key). Invalid dominates unsure: one failing field fails the parse.
+// port does not vouch for (a url new URL alone decides, a "__proto__"
+// record key). Invalid dominates unsure: one failing field fails the parse.
 type verdict int
 
 const (
@@ -52,14 +54,43 @@ func zNonEmpty(v any) (any, verdict) {
 	return nil, invalid
 }
 
-// zUnsureString is z.string().email() / .url(): a string's outcome is
-// zod's regex or URL parser, which this port does not reproduce.
-func zUnsureString(v any) (any, verdict) {
-	if _, ok := v.(string); ok {
+// zEmail is z.string().email(): zod 4's email regex, its two lookaheads
+// (no leading ".", no "..") spelled out; the value is kept as given.
+func zEmail(v any) (any, verdict) {
+	s, ok := v.(string)
+	if !ok || strings.HasPrefix(s, ".") || strings.Contains(s, "..") || !emailBody.MatchString(s) {
+		return nil, invalid
+	}
+	return s, valid
+}
+
+var emailBody = regexp.MustCompile(`^([A-Za-z0-9_'+\-.]*)[A-Za-z0-9_+-]@([A-Za-z0-9][A-Za-z0-9-]*\.)+[A-Za-z]{2,}$`)
+
+// zURL is z.string().url(): new URL(value.trim()) parses, and the value is
+// the trimmed string. Go vouches for a plain http(s) URL only (a dotted
+// name ending in a letter label, a port new URL keeps, printable ASCII
+// after it); any other string is unsure, as WHATWG's parser decides it.
+func zURL(v any) (any, verdict) {
+	s, ok := v.(string)
+	if !ok {
+		return nil, invalid
+	}
+	t := jsonx.TrimJS(s)
+	m := plainURL.FindStringSubmatch(t)
+	if m == nil || punycode.MatchString(t) { // UTS46 may reject an xn-- label
 		return nil, unsure
 	}
-	return nil, invalid
+	if m[1] != "" {
+		if p, err := strconv.Atoi(m[1]); err != nil || p > 65535 {
+			return nil, unsure
+		}
+	}
+	return t, valid
 }
+
+var punycode = regexp.MustCompile(`(?i)^https?://([^/?#]*\.)?xn--`)
+
+var plainURL = regexp.MustCompile(`^(?i:https?)://(?:[A-Za-z0-9-]+\.)*[A-Za-z][A-Za-z0-9-]*(?::([0-9]{1,5}))?(?:[/?#][\x21-\x7e]*)?$`)
 
 // zNumber is z.number(): finite numbers only.
 func zNumber(v any) (any, verdict) {
@@ -209,7 +240,7 @@ var pluginTypes = []string{"tool", "ui", "theme", "provider", "transform", "inte
 var str = zString
 
 var manifestSchema = func() schema {
-	author := zUnion(zString, zObject(req("name", str), opt("email", zUnsureString), opt("url", zUnsureString)))
+	author := zUnion(zString, zObject(req("name", str), opt("email", zEmail), opt("url", zURL)))
 	contributes := zObject(
 		opt("tools", zArray(zObject(req("id", str), req("name", str), req("description", str)))),
 		opt("components", zObject(
@@ -242,7 +273,7 @@ var manifestSchema = func() schema {
 		req("author", author),
 		req("main", str),
 		opt("icon", str),
-		opt("homepage", zUnsureString),
+		opt("homepage", zURL),
 		opt("repository", str),
 		opt("license", str),
 		opt("keywords", zArray(str)),

@@ -27473,3 +27473,13 @@ zones), a key not in the table, a zone ICU renames or anything outside
 the IANA areas stays with Node, and a TZ variable is read as on Unix.
 The wake reason sanitizer keeps Alma's own file names (hooks.json)
 instead of folding them into ":host".
+
+G346 — "plugins unknown" stops waking Node at boot (36 installs in the
+wake telemetry). A manifest's author.email, author.url and homepage were
+"unsure" to Go (zod's .email() / .url()), so any plugin giving one (5 of
+the 10 in alma-plugins) left the plugin set unknown and every launch
+started Node. Go now checks email with zod 4's own regex (its lookaheads
+spelled out), and a plain http(s) URL as new URL would (a dotted name
+ending in a letter label, no xn-- label, a port up to 65535, printable
+ASCII after it), keeping the trimmed value; any other URL stays unsure
+and Node keeps that case. Verdicts were taken from zod 4.3.6.
