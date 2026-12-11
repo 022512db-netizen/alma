@@ -148,8 +148,12 @@ func TestUploadParts(t *testing.T) {
 	if w.Body.String() != `{"error":"expected offset 3"}` {
 		t.Fatal(w.Body.String())
 	}
-	if _, err := do(t, reg, "POST", "/api/herdr/upload?upload=abcd-1234&name=v.mov&offset=3", "", ""); err != httpx.ErrDefer {
-		t.Fatal(err)
+	// No body: req.body is no Buffer (G313); an empty one is a part.
+	if w := want(t, reg, "POST", "/api/herdr/upload?upload=abcd-1234&name=v.mov&offset=3", "", "", 400); w.Body.String() != "empty upload" {
+		t.Fatal(w.Body.String())
+	}
+	if w := want(t, reg, "POST", "/api/herdr/upload?upload=abcd-1234&name=v.mov&offset=3", "", "", 200, "Content-Length", "0"); w.Body.String() != `{"received":3}` {
+		t.Fatal(w.Body.String())
 	}
 	w = want(t, reg, "POST", "/api/herdr/upload?upload=abcd-1234&name=v.mov&offset=0x3&done=1", "", "de", 200)
 	p := pathOf(t, w)
@@ -177,13 +181,30 @@ func TestUploadName(t *testing.T) {
 		"a\x01b|c?.png":          "a_b_c_.png",
 		strings.Repeat("é", 130): strings.Repeat("é", 120),
 	} {
-		got, ok := uploadName(in, true)
-		if !ok || got != want {
-			t.Errorf("%q: %q %v, want %q", in, got, ok, want)
+		if got := uploadNameFor(in, true, false); got != want {
+			t.Errorf("%q: %q, want %q", in, got, want)
 		}
 	}
-	if _, ok := uploadName(long, true); ok {
-		t.Error("a split surrogate pair must defer")
+	if got := uploadNameFor(long, true, false); got != strings.Repeat("a", 119)+string(rune(0xfffd)) {
+		t.Errorf("a split surrogate pair: %q", got)
+	}
+	// G313: path.win32.basename drops a drive prefix; posix keeps it.
+	for in, want := range map[string][2]string{
+		`C:\Users\me\a.pdf`: {"a.pdf", "a.pdf"},
+		"C:a.pdf":           {"a.pdf", "C_a.pdf"},
+		"c:":                {"", "c_"},
+		"1:a":               {"1_a", "1_a"},
+		"x/y:z.txt":         {"y_z.txt", "y_z.txt"},
+	} {
+		if got := uploadNameFor(in, true, true); got != want[0] {
+			t.Errorf("win %q: %q, want %q", in, got, want[0])
+		}
+		if got := uploadNameFor(in, true, false); got != want[1] {
+			t.Errorf("posix %q: %q, want %q", in, got, want[1])
+		}
+	}
+	if uploadNameFor("", false, true) != "" {
+		t.Error("absent")
 	}
 }
 

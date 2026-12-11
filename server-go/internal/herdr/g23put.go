@@ -28,10 +28,7 @@ func (s *Service) put(w http.ResponseWriter, r *http.Request, body []byte, over 
 		pane = jsTrim(p)
 	}
 	raw, isStr := b.Val("name").(string)
-	name, ok := uploadName(raw, isStr)
-	if !ok {
-		return httpx.ErrDefer
-	}
+	name := uploadName(raw, isStr)
 	_, data := b.Val("data").(string)
 	if pane == "" || name == "" || !data {
 		rpcError(w, r, http.StatusBadRequest, "bad_request", "expected {pane, name, data: base64}")

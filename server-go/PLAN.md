@@ -26930,3 +26930,20 @@ is not a string, an unset HOME, and an errno outside dirsError's map.
   (the lockfile's, under send 1.2.0) in herdr/sendtypes.go, generated;
   any other is application/octet-stream.
 - Tests: herdr/g312_test.go (every OS), commands_test.go B62 updated.
+
+## G313 — herdr uploads that 404'd
+
+- uploadName with path.win32.basename on Windows: a phone file named
+  "C:x.pdf" (or a full Windows path) is x.pdf, where Go deferred to Node
+  (no herdr route there: a 404). /api/herdr/put shares it.
+- slice(0, 120) through half a surrogate pair: the half is U+FFFD, as
+  Node writes the name to disk, instead of a defer.
+- A part with no body: 400 'empty upload' (req.body is no Buffer); an
+  empty body (Content-Length: 0) is a part like any other.
+- mkdir, rename, open and write failures: Node's 500 with the fs error's
+  message (text/html), not a 404. A failed folder is worded as Node's
+  mkdirp words it on every OS (uploadMkdir): the folder asked for, EEXIST
+  when it is a file, ENOTDIR when a file is above it.
+- Still deferred (no phone sends them): a compressed body, one past 30 MB,
+  a repeated query key, another spelling of the path.
+- Tests: herdr/g313_test.go, herdr_test.go (TestUploadName, the parts).

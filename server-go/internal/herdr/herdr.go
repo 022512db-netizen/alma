@@ -446,29 +446,32 @@ var uploadTypes = map[string]string{
 
 var nameUnsafe = regexp.MustCompile(`[\x00-\x1f<>:"|?*]`)
 
-// uploadName is uploadName in electron/herdr/index.ts; ok=false when Go
-// would not produce the same name.
-func uploadName(v string, present bool) (name string, ok bool) {
+// uploadName is uploadName in electron/herdr/index.ts, path.basename on
+// the server's own OS.
+func uploadName(v string, present bool) string {
+	return uploadNameFor(v, present, runtime.GOOS == "windows")
+}
+
+// uploadNameFor is uploadName with path.win32.basename when win, which
+// drops a drive prefix ("C:x.pdf" is x.pdf). slice(0, 120) can split a
+// surrogate pair: its half is U+FFFD, as Node writes it to disk (G313).
+func uploadNameFor(v string, present, win bool) string {
 	if !present {
-		return "", true
-	}
-	if runtime.GOOS == "windows" && strings.Contains(v, ":") {
-		return "", false // win32 basename drops a drive prefix
+		return ""
 	}
 	v = strings.ReplaceAll(v, `\`, "/")
+	if win && len(v) >= 2 && v[1] == ':' && (v[0] >= 'A' && v[0] <= 'Z' || v[0] >= 'a' && v[0] <= 'z') {
+		v = v[2:]
+	}
 	v = strings.TrimRight(v, "/")
 	v = v[strings.LastIndex(v, "/")+1:]
 	v = nameUnsafe.ReplaceAllString(v, "_")
 	v = strings.TrimLeft(v, ".")
 	v = jsonx.TrimJS(v)
-	u := utf16.Encode([]rune(v))
-	if len(u) > 120 {
-		if utf16.IsSurrogate(rune(u[119])) && u[119] < 0xdc00 {
-			return "", false // slice would leave half a pair
-		}
+	if u := utf16.Encode([]rune(v)); len(u) > 120 {
 		v = string(utf16.Decode(u[:120]))
 	}
-	return v, true
+	return v
 }
 
 func (s *Service) stamp() string {
@@ -492,10 +495,7 @@ func (s *Service) upload(w http.ResponseWriter, r *http.Request, body []byte, ov
 		return httpx.ErrDefer
 	}
 	rawName, hasName := q["name"]
-	name, ok := uploadName(rawName, hasName)
-	if !ok {
-		return httpx.ErrDefer
-	}
+	name := uploadName(rawName, hasName)
 	data := s.dir()
 	if now := s.clock(); now.UnixMilli()-s.uploadsPruned.Load() >= 3_600_000 {
 		s.uploadsPruned.Store(now.UnixMilli())
@@ -506,8 +506,9 @@ func (s *Service) upload(w http.ResponseWriter, r *http.Request, body []byte, ov
 			text(w, r, http.StatusBadRequest, "a file in parts needs a name")
 			return nil
 		}
-		if len(body) == 0 {
-			return httpx.ErrDefer // no body (400) or an empty Buffer part
+		if !hasBody(r) {
+			text(w, r, http.StatusBadRequest, "empty upload") // req.body is not a Buffer
+			return nil
 		}
 		offset := math.NaN()
 		if o, has := q["offset"]; has {
@@ -515,7 +516,7 @@ func (s *Service) upload(w http.ResponseWriter, r *http.Request, body []byte, ov
 		}
 		file, size, status, msg, err := appendPart(data, id, offset, body, s.clock())
 		if err != nil {
-			return httpx.ErrDefer
+			return uploadFail(w, r, err)
 		}
 		if status != 0 {
 			httpx.Error(w, r, status, msg)
@@ -529,11 +530,11 @@ func (s *Service) upload(w http.ResponseWriter, r *http.Request, body []byte, ov
 		}
 		dir := filepath.Join(data, "uploads", s.stamp())
 		dest := filepath.Join(dir, name)
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			return httpx.ErrDefer
+		if err := uploadMkdir(dir); err != nil {
+			return uploadFail(w, r, err)
 		}
 		if err := os.Rename(file, dest); err != nil {
-			return httpx.ErrDefer
+			return uploadFail(w, r, err)
 		}
 		return pathAnswer(w, r, dest)
 	}
@@ -554,12 +555,12 @@ func (s *Service) upload(w http.ResponseWriter, r *http.Request, body []byte, ov
 		dir = filepath.Join(dir, base)
 		file = filepath.Join(dir, name)
 	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return httpx.ErrDefer
+	if err := uploadMkdir(dir); err != nil {
+		return uploadFail(w, r, err)
 	}
 	f, err := os.OpenFile(file, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
-		return httpx.ErrDefer
+		return uploadFail(w, r, err)
 	}
 	_, werr := f.Write(body)
 	if cerr := f.Close(); werr == nil {
@@ -567,9 +568,71 @@ func (s *Service) upload(w http.ResponseWriter, r *http.Request, body []byte, ov
 	}
 	if werr != nil {
 		_ = os.Remove(file)
-		return httpx.ErrDefer
+		return uploadFail(w, r, werr)
 	}
 	return pathAnswer(w, r, file)
+}
+
+// hasBody is type-is hasBody: a Content-Length or Transfer-Encoding, so
+// express.raw reads a Buffer, an empty one too.
+func hasBody(r *http.Request) bool {
+	return r.ContentLength > 0 || r.Header.Get("Content-Length") != "" || len(r.TransferEncoding) > 0
+}
+
+// uploadFail is the upload's res.status(500).send(err.message) for an fs
+// error, in Node's words.
+func uploadFail(w http.ResponseWriter, r *http.Request, err error) error {
+	msg := err.Error()
+	var le *os.LinkError
+	var pe *fs.PathError
+	var me mkdirMsg
+	switch {
+	case errors.As(err, &me):
+		msg = string(me)
+	case errors.As(err, &le):
+		msg = nodeFSError(le.Err, "rename", le.Old).msg + " -> '" + le.New + "'"
+	case errors.As(err, &pe) && (pe.Op == "write" || pe.Op == "close"):
+		msg = strings.TrimSuffix(nodeFSError(pe.Err, "write", "").msg, " ''")
+	case errors.As(err, &pe):
+		msg = nodeFSError(pe.Err, pe.Op, pe.Path).msg
+	}
+	text(w, r, http.StatusInternalServerError, msg)
+	return nil
+}
+
+// mkdirMsg is a failed recursive mkdir as Node words it.
+type mkdirMsg string
+
+func (m mkdirMsg) Error() string { return string(m) }
+
+// uploadMkdir is fs.mkdirSync(dir, {recursive: true, mode: 0o700}), failing
+// as Node's mkdirp does on every OS: the error names dir itself, a file
+// where dir goes is EEXIST and a file above it ENOTDIR.
+func uploadMkdir(dir string) error {
+	err := os.MkdirAll(dir, 0o700)
+	if err == nil {
+		return nil
+	}
+	tail := ", mkdir '" + dir + "'"
+	if st, e := os.Stat(dir); e == nil && !st.IsDir() {
+		return mkdirMsg("EEXIST: file already exists" + tail)
+	}
+	for p := filepath.Dir(dir); ; p = filepath.Dir(p) {
+		if st, e := os.Stat(p); e == nil {
+			if !st.IsDir() {
+				return mkdirMsg("ENOTDIR: not a directory" + tail)
+			}
+			break
+		}
+		if filepath.Dir(p) == p {
+			break
+		}
+	}
+	var pe *fs.PathError
+	if errors.As(err, &pe) {
+		return mkdirMsg(nodeFSError(pe.Err, "mkdir", dir).msg)
+	}
+	return err
 }
 
 func pathAnswer(w http.ResponseWriter, r *http.Request, file string) error {
@@ -617,7 +680,7 @@ func appendPart(data, id string, offset float64, body []byte, now time.Time) (fi
 	}
 	dir := filepath.Join(data, "uploads", ".partial")
 	file = filepath.Join(dir, id)
-	if err = os.MkdirAll(dir, 0o700); err != nil {
+	if err = uploadMkdir(dir); err != nil {
 		return
 	}
 	if offset == 0 {
