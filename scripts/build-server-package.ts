@@ -24,6 +24,7 @@
 
 import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -222,14 +223,23 @@ if (!skipTarball) {
 
 async function smokeTest() {
     const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'alma-server-smoke-'));
-    const port = 40000 + Math.floor(Math.random() * 20000);
+    // A port the system says is free now; if it is taken meanwhile, the
+    // server moves to the next one ("Port N is in use, trying M") and the
+    // check follows it — polling the first port timed a healthy build out.
+    let port = await freePort();
     const child = spawn(launcher, ['--port', String(port), '--data-dir', dataDir], {
         env: { ...process.env, HOME: dataDir, ALMA_PORT: undefined, ALMA_DATA_DIR: undefined },
         stdio: ['ignore', 'pipe', 'pipe'],
     });
     let output = '';
-    child.stdout.on('data', chunk => (output += chunk));
-    child.stderr.on('data', chunk => (output += chunk));
+    const follow = (chunk: Buffer) => {
+        output += chunk;
+        for (const m of output.matchAll(/Port (\d+) is in use, trying (\d+)/g)) {
+            if (Number(m[1]) === port) port = Number(m[2]);
+        }
+    };
+    child.stdout.on('data', follow);
+    child.stderr.on('data', follow);
     const exited = new Promise<number | null>(resolve => child.on('exit', code => resolve(code)));
     try {
         const deadline = Date.now() + 90_000;
@@ -260,4 +270,16 @@ async function smokeTest() {
         await exited;
         fs.rmSync(dataDir, { recursive: true, force: true });
     }
+}
+
+function freePort(): Promise<number> {
+    return new Promise((resolve, reject) => {
+        const srv = net.createServer();
+        srv.once('error', reject);
+        srv.listen(0, '127.0.0.1', () => {
+            const addr = srv.address();
+            const p = typeof addr === 'object' && addr ? addr.port : 0;
+            srv.close(() => (p ? resolve(p) : reject(new Error('no free port'))));
+        });
+    });
 }
