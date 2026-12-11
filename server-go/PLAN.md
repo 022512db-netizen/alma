@@ -26959,3 +26959,13 @@ is not a string, an unset HOME, and an errno outside dirsError's map.
 - Another agent's mentions: []; any other kind: the "/" list.
 - Tests: herdr/g314_test.go (temp home, CODEX_HOME, project; /etc/codex
   replaced by a temp folder).
+
+## G315: herdr commands of a WSL pane (Windows)
+
+- On Windows, a pane in WSL (/home/u/app, or \\wsl.localhost\Ubuntu\...)
+  had its "/" and "$" lists read from the Windows home and Go's own
+  environment; Node reads the distro's home (wslCommandRoots): the home
+  under the folder (/root or /home/<u>), else the distro's $HOME asked
+  once through wsl.exe (wslHomeOf), and no CLAUDE_CONFIG_DIR/CODEX_HOME.
+  wslRoots and wslHomeOf in herdr/commands_wsl.go.
+- Tests: herdr/g315_test.go (every OS; fake hosts and a fake wsl.exe).

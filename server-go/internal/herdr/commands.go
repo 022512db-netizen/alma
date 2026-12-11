@@ -597,14 +597,23 @@ func (s *Service) commands(w http.ResponseWriter, r *http.Request, _ []byte, _ b
 		return httpx.ErrDefer
 	}
 	roots := commandRoots{cwd: cwd, claudeConfigDir: os.Getenv("CLAUDE_CONFIG_DIR"), codexHome: os.Getenv("CODEX_HOME")}
+	// An agent inside WSL keeps its commands in the distro's home.
+	wsl := false
+	if runtime.GOOS == "windows" {
+		if home, host, in := wslRoots(cwd, hostDir, wslHomeOf); in {
+			roots, wsl = commandRoots{home: home, cwd: host}, true
+		}
+	}
 	// Relative folders resolve against Node's working directory, not ours.
 	for _, d := range []string{roots.cwd, roots.claudeConfigDir, roots.codexHome} {
 		if d != "" && !filepath.IsAbs(d) {
 			return httpx.ErrDefer
 		}
 	}
-	if roots.home, err = os.UserHomeDir(); err != nil || roots.home == "" {
-		return httpx.ErrDefer
+	if !wsl {
+		if roots.home, err = os.UserHomeDir(); err != nil || roots.home == "" {
+			return httpx.ErrDefer
+		}
 	}
 	// kind=mentions: the "$" list, codex's skills (Discord: xsw).
 	list, ok := []agentCommand(nil), true
