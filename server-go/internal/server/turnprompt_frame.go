@@ -291,7 +291,7 @@ func (s *Server) turnPromptRequest(threadID, id string, in *jsonx.Object) {
 	}
 	res, err := threadshttp.TurnMessages(ctx, db, threadID, threadshttp.TurnHistoryInput{
 		RetryOf: str("retryOfMessageId"), Source: str("source"), Ephemeral: str("ephemeralContext"),
-		QuickChat: quick, Snippet: snippet, HostZone: threadshttp.HostZone(),
+		QuickChat: quick, Snippet: snippet, HostZone: s.hostZone(),
 	})
 	tail := &nodebridge.TurnSystemTail{QuickChat: quick}
 	if h.Val("activityRecorder") == true {

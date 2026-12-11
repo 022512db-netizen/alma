@@ -21,7 +21,6 @@ import (
 	"sync"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
-	"github.com/yetone/alma/server-go/internal/threadshttp"
 	"github.com/yetone/alma/server-go/internal/turnprep"
 )
 
@@ -53,7 +52,7 @@ func (s *Server) idleGaugeRead(ctx context.Context, threadID, providerID, modelI
 	if db == nil {
 		return nil, "no database"
 	}
-	zone := threadshttp.HostZone()
+	zone := s.hostZone()
 	if zone == "" {
 		return nil, "no host zone"
 	}

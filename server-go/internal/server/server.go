@@ -869,7 +869,7 @@ func New(cfg Config) *Server {
 		tr.SteerDrop = gen.SteerDelete
 		// and a Node-less turn's fold takes its steers here (Node holds no queue).
 		tr.SteerTake = gen.SteerTake
-		tr.HostZone = threadshttp.HostZone
+		tr.HostZone = s.hostZone // G362: Windows too
 		tr.ReplyNotify = s.replyNotify
 		// Lifecycle endgame F3: Go deletes a Go turn's generation at its end.
 		tr.EndGen = s.Threads.EndGeneration
@@ -1068,7 +1068,7 @@ func New(cfg Config) *Server {
 				if db == nil {
 					return 0, errors.New("no database")
 				}
-				return threadshttp.EstimateTurnContextTokens(ctx, db, threadID, threadshttp.HostZone(), systemPrompt)
+				return threadshttp.EstimateTurnContextTokens(ctx, db, threadID, s.hostZone(), systemPrompt)
 			}
 		}
 	}

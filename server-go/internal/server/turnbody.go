@@ -266,7 +266,7 @@ func (s *Server) buildPromptBodies(ctx context.Context, db *sql.DB, threadID, pr
 	}
 	bi.Workspace = turnWorkspace(ctx, db, threadID)
 	bi.CrewCatalog, bi.Headless, bi.PromptWhy = s.turnPromptFacts(ctx, db, threadID)
-	res, err := threadshttp.TurnMessages(ctx, db, threadID, threadshttp.TurnHistoryInput{RetryOf: e.RetryOf, Source: e.Source(), Ephemeral: bi.Ephemeral, HostZone: threadshttp.HostZone()})
+	res, err := threadshttp.TurnMessages(ctx, db, threadID, threadshttp.TurnHistoryInput{RetryOf: e.RetryOf, Source: e.Source(), Ephemeral: bi.Ephemeral, HostZone: s.hostZone()})
 	if err != nil {
 		bi.MessagesWhy = err.Error()
 		res = nil
@@ -301,7 +301,7 @@ func (s *Server) buildPromptBodies(ctx context.Context, db *sql.DB, threadID, pr
 		if tf != nil { // group 4: the guide the frame carries
 			tf.ACP = turnModelIsACP(ctx, db, e.Model) // G279c
 			tf.Guide = &turnprep.GuideInputs{On: s.nodeGetenv("ALMA_GO_TURN_GUIDE_URL") != "", NowMs: bi.NowMs,
-				SentAtZone: e.SentAtZone, HostZone: threadshttp.HostZone(), Workspace: bi.Workspace, ACP: tf.ACP}
+				SentAtZone: e.SentAtZone, HostZone: s.hostZone(), Workspace: bi.Workspace, ACP: tf.ACP}
 			if res.Thread != nil {
 				tf.Guide.Artifacts = jsonx.Truthy(res.Thread.Val("enableArtifacts"))
 			}

@@ -27694,3 +27694,12 @@ fingerprint, so an entry an older Node wrote may hold the auto-register's
 ui.theme.register forever: Node's report now says manifestThemes: true,
 and NoteLive drops that kind once from an entry without the flag.
 Kill switches: ALMA_NODE_GEN_LAZY_DORMANT=1 / ALMA_NODE_GEN_LAZY_PLUGINS=1.
+
+## G362 — the gauge names the zone on Windows
+
+0.4.2500 Windows installs woke Node from the context gauge with "gauge: no
+host zone": threadshttp.HostZone reads only TZ and the /etc/localtime
+link. The gauge, the turn builders (history, prompt frame, analyses,
+context estimate) and the memory step's hostZone now read
+Server.hostZone, which is hostTimeZone: the zone Windows' ICU detects
+(G345), spelled as Node does (G351).
