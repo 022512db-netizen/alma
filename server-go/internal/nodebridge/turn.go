@@ -311,12 +311,18 @@ type TurnNativeBash struct {
 	ScratchDir string            `json:"scratchDir"`
 	Rtk        *TurnNativeRtk    `json:"rtk,omitempty"`
 	ChatID     string            `json:"chatId,omitempty"`
+	// ShellType is getShellInfo().type: "" or "bash", or "powershell" (G300,
+	// set by the Go server on Windows only).
+	ShellType string `json:"shellType,omitempty"`
 }
 
 // TurnNativeRtk is rtkBridge.ts rtkNativeConfig.
 type TurnNativeRtk struct {
 	Prefix string `json:"prefix"`
 	DBPath string `json:"dbPath"`
+	// PowerShell: the prefix is getRtkInvocationPrefix's `& '...' ` (G300):
+	// no VAR=value prefix, no rewrite, isRtkPrefixed only at the start.
+	PowerShell bool `json:"powershell,omitempty"`
 	// Binary is the rtk executable, for `rtk rewrite` (empty: no rewrite).
 	Binary string `json:"binary,omitempty"`
 }

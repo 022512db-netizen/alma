@@ -26754,3 +26754,17 @@ Node-less turn there had no setup for it (almaBin read nodePaths). Now:
   only Browser*, ChromeRelay* and Bash under PowerShell stay Node's there.
 - The deck test helper escapes Windows paths in its JSON; TestLocalModel
   skips on Windows, where the route is Node's.
+
+## G300 — Bash under PowerShell runs in Go on Windows
+
+- goBashBlockWin builds the block for a PowerShell tool shell too
+  (ShellType "powershell", args -Command): the CLI dir is bound as
+  bindRunningCli does there ($env:PATH = '<dir>;' + $env:PATH), RTK's
+  prefix is getRtkInvocationPrefix's `& '<rtk.exe>' ` with no VAR=value
+  prefix, no `rtk rewrite`, and isRtkPrefixed only at the start.
+- The bare powershell.exe Node falls back to (no pwsh 7) is found as
+  libuv's search_path finds it: the cwd, then the child's PATH (quoted
+  slices, .com before .exe for a name with none); Go hands it to Node when
+  it is not found or NoDefaultCurrentDirectoryInExePath is set.
+- Spawn errors name the shell's type as Node's label does.
+- Kill switch: ALMA_NODE_WIN_PWSH=1 (Bash under PowerShell is Node's again).

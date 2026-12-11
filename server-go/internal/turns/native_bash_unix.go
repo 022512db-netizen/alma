@@ -76,6 +76,9 @@ func bashPathInWorkspace(target, root string) bool {
 	return strings.HasPrefix(nt, nw+"/") || nt == nw
 }
 
+// bashAppPath: exec.Command's own lookup is posix_spawnp's here.
+func bashAppPath(bashSpawn) string { return "" }
+
 // bashWinCertain: on POSIX Go is always sure.
 func bashWinCertain(*nodebridge.TurnNativeBash, string, string) bool { return true }
 

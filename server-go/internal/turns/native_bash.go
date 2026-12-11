@@ -268,7 +268,7 @@ func rtkApply(cfg *nodebridge.TurnNativeRtk, command string) string {
 		return command
 	}
 	w, i, ok := rtkFirstWord(t)
-	if !ok || strings.ContainsAny(w, `/\`) || !rtkBinaries[w] {
+	if !ok || strings.ContainsAny(w, `/\`) || !rtkBinaries[w] || (cfg.PowerShell && i > 0) {
 		return command
 	}
 	return t[:i] + cfg.Prefix + t[i:]
@@ -281,6 +281,9 @@ func rtkPrefixed(cfg *nodebridge.TurnNativeRtk, command string) bool {
 	t := jsTrim(command)
 	if strings.HasPrefix(t, cfg.Prefix) {
 		return true
+	}
+	if cfg.PowerShell {
+		return false
 	}
 	_, i, ok := rtkFirstWord(t)
 	return ok && strings.HasPrefix(t[i:], cfg.Prefix)
@@ -295,7 +298,7 @@ func rtkApplyFull(cfg *nodebridge.TurnNativeRtk, command string) string {
 	if simple := rtkApply(cfg, command); simple != command {
 		return simple
 	}
-	if cfg == nil || cfg.Prefix == "" || cfg.Binary == "" {
+	if cfg == nil || cfg.Prefix == "" || cfg.Binary == "" || cfg.PowerShell {
 		return command
 	}
 	if strings.TrimSpace(command) == "" || utf16Len(command) > rtkRewriteMaxChars {
@@ -425,6 +428,15 @@ type bashSpawn struct {
 	args []string
 	cwd  string
 	env  []string
+	kind string // getShellInfo().type; "" is bash
+}
+
+// label is buildShellSpawn's `${path} (type: ${type})`.
+func (sp bashSpawn) label() string {
+	if sp.kind == "" {
+		return sp.file + " (type: bash)"
+	}
+	return sp.file + " (type: " + sp.kind + ")"
 }
 
 // shellQuote is runningCli.ts shellQuote.
@@ -432,7 +444,11 @@ func shellQuote(v string) string { return "'" + strings.ReplaceAll(v, "'", `'\''
 
 // newBashSpawn is buildShellSpawn's local branch.
 func newBashSpawn(cfg *nodebridge.TurnNativeBash, root, command string, extra map[string]string) bashSpawn {
-	if cfg.CliDir != "" {
+	switch {
+	case cfg.CliDir == "":
+	case cfg.ShellType == "powershell": // bindRunningCli's PowerShell line
+		command = "$env:PATH = '" + strings.ReplaceAll(cfg.CliDir, "'", "''") + ";' + $env:PATH; " + command
+	default:
 		command = "export PATH=" + shellQuote(bashPathEntry(cfg.CliDir)) + `:"$PATH"; ` + command
 	}
 	args := append(append([]string(nil), cfg.ShellArgs...), command)
@@ -443,7 +459,11 @@ func newBashSpawn(cfg *nodebridge.TurnNativeBash, root, command string, extra ma
 	for k, v := range extra {
 		env[k] = v
 	}
-	return bashSpawn{file: cfg.Shell, args: args, cwd: resolveBashCwd(root, cfg.ScratchDir), env: bashEnvList(env)}
+	kind := cfg.ShellType
+	if kind == "bash" {
+		kind = ""
+	}
+	return bashSpawn{file: cfg.Shell, args: args, cwd: resolveBashCwd(root, cfg.ScratchDir), env: bashEnvList(env), kind: kind}
 }
 
 // resolveBashCwd is resolveSpawnCwd.
@@ -505,6 +525,9 @@ func startBashProc(sp bashSpawn, onData func(int, string)) (*bashProc, error) {
 		return nil, err
 	}
 	cmd := exec.Command(sp.file, sp.args...)
+	if app := bashAppPath(sp); app != "" {
+		cmd.Path, cmd.Err = app, nil // libuv's search_path, not Go's LookPath
+	}
 	cmd.Dir = sp.cwd
 	cmd.Env = sp.env
 	cmd.Stdin = inR
@@ -729,7 +752,7 @@ func startBashBackground(sp bashSpawn, command, description, threadID string, b 
 	})
 	if err != nil {
 		mu.Unlock()
-		return nil, &nativeToolError{Msg: fmt.Sprintf("Failed to start shell %q (cwd: %s): %s", sp.file+" (type: bash)", sp.cwd, spawnErrorText(sp.file, err))}
+		return nil, &nativeToolError{Msg: fmt.Sprintf("Failed to start shell %q (cwd: %s): %s", sp.label(), sp.cwd, spawnErrorText(sp.file, err))}
 	}
 	s = newBashShell(p, command, description, threadID, b, "", "", timeout)
 	p.mu.Lock()
@@ -1027,7 +1050,7 @@ func runBashForeground(ctx context.Context, sp bashSpawn, o bashFgOpts) (*bashFg
 		}
 	})
 	if err != nil {
-		return nil, &nativeToolError{Msg: fmt.Sprintf("Failed to start shell %q (cwd: %s): %s", sp.file+" (type: bash)", sp.cwd, spawnErrorText(sp.file, err))}
+		return nil, &nativeToolError{Msg: fmt.Sprintf("Failed to start shell %q (cwd: %s): %s", sp.label(), sp.cwd, spawnErrorText(sp.file, err))}
 	}
 
 	var timedOut, stalled, aborted bool

@@ -12,6 +12,10 @@ package server
 //
 // Kill switch: ALMA_NODE_WIN_BASH=1 (Windows Bash is on Node's tool shell
 // again).
+//
+// G300: a PowerShell tool shell gets the block too (ShellType
+// "powershell": the CLI dir bound with $env:PATH, RTK's `& '...' `
+// prefix with no rewrite). Kill switch: ALMA_NODE_WIN_PWSH=1.
 
 import (
 	"context"
@@ -241,9 +245,10 @@ func rtkBinaryDirWin(home, resources, dirname string) string {
 	return ""
 }
 
-// bashRtkWin is rtkNativeConfig() for a local workspace under Git Bash:
-// the binary's path in forward slashes, quoted, as the prefix.
-func bashRtkWin(ctx context.Context, db *sql.DB, e *orderedEnv, home, resources, dirname string) *nodebridge.TurnNativeRtk {
+// bashRtkWin is rtkNativeConfig() for a local workspace: under Git Bash the
+// binary's path in forward slashes, quoted, as the prefix; under PowerShell
+// getRtkInvocationPrefix's call operator, and no rewrite.
+func bashRtkWin(ctx context.Context, db *sql.DB, e *orderedEnv, home, resources, dirname string, pwsh bool) *nodebridge.TurnNativeRtk {
 	if !rtkEnabledSetting(ctx, db) {
 		return nil
 	}
@@ -255,6 +260,13 @@ func bashRtkWin(ctx context.Context, db *sql.DB, e *orderedEnv, home, resources,
 	appData := getFold(e, "APPDATA")
 	if appData == "" {
 		appData = filepath.Join(home, "AppData", "Roaming")
+	}
+	if pwsh {
+		return &nodebridge.TurnNativeRtk{
+			Prefix:     "& '" + strings.ReplaceAll(bin, "'", "''") + "' ",
+			DBPath:     filepath.Join(appData, "alma", "rtk-tracking.db"),
+			PowerShell: true,
+		}
 	}
 	return &nodebridge.TurnNativeRtk{
 		Prefix: shellQuoteSingle(strings.ReplaceAll(bin, `\`, "/")) + " ",
@@ -275,8 +287,12 @@ func (s *Server) goBashBlockWin(ctx context.Context, db *sql.DB, threadID string
 		return nil, "Node's process.env is unknown"
 	}
 	sh := winshell.Resolve(pref, func(k string) string { return getFold(e, k) }, winshell.FileExists)
-	if sh.Type != "bash" {
-		return nil, "PowerShell (Node's tool shell)"
+	pwsh := sh.Type == "powershell"
+	if pwsh && os.Getenv("ALMA_NODE_WIN_PWSH") == "1" {
+		return nil, "PowerShell (ALMA_NODE_WIN_PWSH)"
+	}
+	if !pwsh && sh.Type != "bash" {
+		return nil, "shell " + sh.Type
 	}
 	dirname, resources, ok := s.nodeScriptDirsWin(e)
 	if !ok {
@@ -297,7 +313,8 @@ func (s *Server) goBashBlockWin(ctx context.Context, db *sql.DB, threadID string
 		CliDir:     cliDir,
 		Env:        bashEnhancedEnvWin(e, home, cliDir, dirname, scratch),
 		ScratchDir: scratch,
-		Rtk:        bashRtkWin(ctx, db, e, home, resources, dirname),
+		Rtk:        bashRtkWin(ctx, db, e, home, resources, dirname, pwsh),
 		ChatID:     bashChatID(ctx, db, threadID),
+		ShellType:  sh.Type,
 	}, ""
 }

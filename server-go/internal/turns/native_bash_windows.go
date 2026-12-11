@@ -3,8 +3,8 @@
 package turns
 
 // Native Bash on win32, as Node's child_process (libuv) and shellManager.ts
-// run it there: the Git Bash Node resolved (getShellInfo, sent only when its
-// type is bash; PowerShell stays in Node), the command line libuv builds
+// run it there: the Git Bash or PowerShell Node resolves (getShellInfo; a bare
+// powershell.exe found as libuv's search_path finds it), the command line libuv builds
 // (quote_cmd_arg), the environment as libuv hands it to CreateProcess (keys
 // deduplicated case-insensitively keeping the first in sorted order, the
 // block sorted case-insensitively), a hidden window with no console, the
@@ -192,9 +192,21 @@ var libuvRequiredVars = []string{"HOMEDRIVE", "HOMEPATH", "LOGONSERVER", "PATH",
 
 // bashWinCertain: Go spawns and gates this command exactly as Node would.
 func bashWinCertain(cfg *nodebridge.TurnNativeBash, root, command string) bool {
-	// libuv looks the file up its own way unless it is a whole .exe path.
-	if !winDriveAbs(cfg.Shell) || !strings.HasSuffix(strings.ToLower(cfg.Shell), ".exe") || strings.ContainsRune(cfg.Shell, 0) {
+	// libuv looks the file up its own way unless it is a whole .exe path;
+	// Go follows that search only for PowerShell's bare powershell.exe.
+	if strings.ContainsRune(cfg.Shell, 0) {
 		return false
+	}
+	if !winDriveAbs(cfg.Shell) || !strings.HasSuffix(strings.ToLower(cfg.Shell), ".exe") {
+		if cfg.ShellType != "powershell" || strings.ContainsAny(cfg.Shell, `/\:`) || getFoldMap(cfg.Env, "NoDefaultCurrentDirectoryInExePath") {
+			return false
+		}
+		if _, err := os.Stat(root); err != nil {
+			return false
+		}
+		if libuvSearchPath(cfg.Shell, root, libuvEnvPath(bashEnvList(cfg.Env))) == "" {
+			return false
+		}
 	}
 	have := map[string]bool{}
 	for k, v := range cfg.Env {
@@ -326,4 +338,143 @@ func win32NormalizeAbs(p string, keepTrailing bool) string {
 // rtkHideWindow is spawnSync's windowsHide for `rtk rewrite`.
 func rtkHideWindow(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
+}
+
+// getFoldMap: whether env names k in any case.
+func getFoldMap(env map[string]string, k string) bool {
+	for n := range env {
+		if strings.EqualFold(n, k) {
+			return true
+		}
+	}
+	return false
+}
+
+// bashAppPath is the file libuv hands CreateProcess (G300): a whole path
+// as given (exec.Command keeps it), a bare name as search_path finds it in
+// the cwd and then the child's PATH.
+func bashAppPath(sp bashSpawn) string {
+	if strings.ContainsAny(sp.file, `/\:`) {
+		return ""
+	}
+	return libuvSearchPath(sp.file, sp.cwd, libuvEnvPath(sp.env))
+}
+
+// libuvEnvPath is find_path: the first PATH= of the block, any case.
+func libuvEnvPath(env []string) string {
+	for _, kv := range env {
+		if len(kv) >= 5 && strings.EqualFold(kv[:5], "PATH=") {
+			return kv[5:]
+		}
+	}
+	return ""
+}
+
+// libuvSearchPath is search_path for a name with no directory part
+// (NeedCurrentDirectoryForExePathW true: the cwd first), then each PATH
+// slice: quoted slices unquoted, empty ones skipped.
+func libuvSearchPath(file, cwd, path string) string {
+	if file == "" || file == "." {
+		return ""
+	}
+	dot := strings.IndexByte(file, '.')
+	hasExt := dot >= 0 && dot < len(file)-1
+	if r := libuvWalkExt("", file, cwd, hasExt); r != "" {
+		return r
+	}
+	end := 0
+	for end < len(path) {
+		if end != 0 || path[0] == ';' {
+			end++
+		}
+		start := end
+		if start < len(path) && (path[start] == '"' || path[start] == '\'') {
+			if q := strings.IndexByte(path[start+1:], path[start]); q >= 0 {
+				end = start + 1 + q
+			} else {
+				end = len(path)
+			}
+		}
+		if s := strings.IndexByte(path[end:], ';'); s >= 0 {
+			end += s
+		} else {
+			end = len(path)
+		}
+		if end == start {
+			continue
+		}
+		dir := path[start:end]
+		if dir[0] == '"' || dir[0] == '\'' {
+			dir = dir[1:]
+		}
+		if dir != "" && (dir[len(dir)-1] == '"' || dir[len(dir)-1] == '\'') {
+			dir = dir[:len(dir)-1]
+		}
+		if r := libuvWalkExt(dir, file, cwd, hasExt); r != "" {
+			return r
+		}
+	}
+	return ""
+}
+
+// libuvWalkExt is path_search_walk_ext: the name as it is when it has an
+// extension, then .com, then .exe.
+func libuvWalkExt(dir, name, cwd string, hasExt bool) string {
+	if hasExt {
+		if r := libuvJoinTest(dir, name, "", cwd); r != "" {
+			return r
+		}
+	}
+	if r := libuvJoinTest(dir, name, "com", cwd); r != "" {
+		return r
+	}
+	return libuvJoinTest(dir, name, "exe", cwd)
+}
+
+func libuvSep(c byte) bool { return c == '\\' || c == '/' }
+
+// libuvJoinTest is search_path_join_test: cwd, dir and name joined as libuv
+// joins them, kept when it names something that is not a directory.
+func libuvJoinTest(dir, name, ext, cwd string) string {
+	switch {
+	case len(dir) > 2 && libuvSep(dir[0]) && libuvSep(dir[1]):
+		cwd = ""
+	case len(dir) >= 1 && libuvSep(dir[0]):
+		if len(cwd) > 2 {
+			cwd = cwd[:2]
+		}
+	case len(dir) >= 2 && dir[1] == ':' && (len(dir) < 3 || !libuvSep(dir[2])):
+		if len(cwd) < 2 || !strings.EqualFold(cwd[:2], dir[:2]) {
+			cwd = ""
+		} else {
+			dir = dir[2:]
+		}
+	case len(dir) > 2 && dir[1] == ':':
+		cwd = ""
+	}
+	var b strings.Builder
+	b.WriteString(cwd)
+	if cwd != "" && !libuvSep(cwd[len(cwd)-1]) && cwd[len(cwd)-1] != ':' {
+		b.WriteByte('\\')
+	}
+	b.WriteString(dir)
+	if dir != "" && !libuvSep(dir[len(dir)-1]) && dir[len(dir)-1] != ':' {
+		b.WriteByte('\\')
+	}
+	b.WriteString(name)
+	if ext != "" {
+		if name[len(name)-1] != '.' {
+			b.WriteByte('.')
+		}
+		b.WriteString(ext)
+	}
+	p, err := windows.UTF16PtrFromString(b.String())
+	if err != nil {
+		return ""
+	}
+	attrs, err := windows.GetFileAttributes(p)
+	if err != nil || attrs&windows.FILE_ATTRIBUTE_DIRECTORY != 0 {
+		return ""
+	}
+	return b.String()
 }

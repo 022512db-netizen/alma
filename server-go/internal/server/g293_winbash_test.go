@@ -145,13 +145,26 @@ func TestG293WinBashBlock(t *testing.T) {
 		t.Fatalf("rtk %+v", b.Rtk)
 	}
 
+	// G300: PowerShell gets the block too (pwsh.exe where this machine has
+	// it, else the bare powershell.exe; neither is run here).
+	t.Setenv("ALMA_NODE_WIN_PWSH", "")
 	if _, err := db.Exec(`INSERT INTO app_settings (id, settings_data, created_at, updated_at) VALUES ('default', ?, 'x', 'x')`,
-		`{"general":{"windowsShell":"powershell"},"advanced":{"rtkEnabled":false}}`); err != nil {
+		`{"general":{"windowsShell":"powershell"}}`); err != nil {
 		t.Fatal(err)
 	}
-	if b, why := s.goBashBlock(ctx, db, "t1"); b != nil || !strings.Contains(why, "PowerShell") {
+	b, why = s.goBashBlock(ctx, db, "t1")
+	if b == nil || b.ShellType != "powershell" || strings.Join(b.ShellArgs, " ") != "-Command" ||
+		(b.Shell != "powershell.exe" && !strings.HasSuffix(b.Shell, `\pwsh.exe`)) || b.CliDir != cli {
 		t.Fatalf("powershell: %+v %q", b, why)
 	}
+	if b.Rtk == nil || b.Rtk.Prefix != "& '"+rtk+"' " || !b.Rtk.PowerShell || b.Rtk.Binary != "" {
+		t.Fatalf("powershell rtk %+v", b.Rtk)
+	}
+	t.Setenv("ALMA_NODE_WIN_PWSH", "1")
+	if b, why := s.goBashBlock(ctx, db, "t1"); b != nil || !strings.Contains(why, "ALMA_NODE_WIN_PWSH") {
+		t.Fatalf("pwsh kill switch: %+v %q", b, why)
+	}
+	t.Setenv("ALMA_NODE_WIN_PWSH", "")
 	if _, err := db.Exec(`UPDATE app_settings SET settings_data = ?`, `{"advanced":{"rtkEnabled":false}}`); err != nil {
 		t.Fatal(err)
 	}
