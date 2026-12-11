@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { nativeKindOnPlatform, nativeToolsOff } from './nativeTool';
 
 // Windows: the Go turn runs only the tools whose win32 behaviour it matches
-// (server-go/internal/turns/native_path_windows.go); the rest go to Node.
+// (server-go/internal/turns/native_path_windows.go) and the path-free web
+// tools; the rest go to Node.
 describe('native tools per platform', () => {
     it('runs the path-bound tools and Git Bash in Go on Windows, the rest in Node', () => {
         for (const kind of [
@@ -18,10 +19,13 @@ describe('native tools per platform', () => {
             'AttemptCompletion',
             'AskUserQuestion',
             'PresentationListIcons',
+            'WebFetch',
+            'WebSearch',
+            'ToolSearch',
         ]) {
             expect(nativeKindOnPlatform(kind, 'win32')).toBe(true);
         }
-        for (const kind of ['Skill', 'SlashCommand', 'ToolSearch', 'Task', 'TaskOutput', 'BrowserOpen', 'ChromeRelayClick', 'WebFetch', 'WebSearch']) {
+        for (const kind of ['Skill', 'SlashCommand', 'Task', 'TaskOutput', 'BrowserOpen', 'ChromeRelayClick']) {
             expect(nativeKindOnPlatform(kind, 'win32')).toBe(false);
             expect(nativeKindOnPlatform(kind, 'darwin')).toBe(true);
             expect(nativeKindOnPlatform(kind, 'linux')).toBe(true);

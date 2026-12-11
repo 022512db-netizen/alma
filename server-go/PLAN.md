@@ -26684,3 +26684,15 @@ Go now builds the same (`server/g293_winbash.go`):
   or ~\.cargo\bin, the prefix its forward-slash path, the db under %APPDATA%.
 - Kill switch `ALMA_NODE_WIN_BASH=1`. While Node is up the [GoBash] shadow
   compares Windows blocks too.
+
+## G294 — WebFetch, WebSearch and ToolSearch run in Go on Windows too
+
+WINDOWS_NATIVE_KINDS (nativeTool.ts) and turnprep's windowsNativeKinds
+left the web tools and ToolSearch to Node on Windows, so each such call
+in a Node-less turn there woke Node. They touch no paths and Node's
+versions (webFetch.ts's headless branch, network.ts, webSearch.ts,
+toolSearch.ts) have no win32 branch; Go's (turns/native_webfetch.go,
+native_websearch*.go, native_toolsearch.go, toolcookies, htmlmd,
+providers' netFetcher, whose "system" proxy still goes to Node) pass
+their suites on Windows. Both lists gain the three kinds together.
+ALMA_NODE_WIN_NATIVE_TOOLS=1 still keeps every tool in Node on Windows.
