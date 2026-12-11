@@ -618,7 +618,7 @@ func (h *leadHost) Summarize(_ context.Context, transcript string) (string, erro
 	if h.gen == nil {
 		st := &providers.Streamer{DB: h.s.DB}
 		if h.s.Bridge != nil {
-			st.ResolveSystemProxy = h.s.Bridge.ResolveProxy
+			st.ResolveSystemProxy = h.s.systemProxy
 		}
 		h.gen = &toolgen.Service{DB: h.s.DB, Net: st}
 	}

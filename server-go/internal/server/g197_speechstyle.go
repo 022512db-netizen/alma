@@ -12,8 +12,8 @@ import (
 // speaking style (G197): briefSmallText, the tool model with a 30 s
 // timeout, as initSpeechStyleClerk registers it in Node.
 func (s *Server) cloudSpeaker() *cloudstt.Service {
-	gen := &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}}
-	return &cloudstt.Service{DB: s.DB, Resolve: s.Bridge.ResolveProxy,
+	gen := &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}}
+	return &cloudstt.Service{DB: s.DB, Resolve: s.systemProxy,
 		Style: func(ctx context.Context, system, prompt string) (string, bool, bool) {
 			return genSmallText(ctx, gen, s.DB, system, prompt, "", "[ThreadBrief] small-model call failed")
 		}}

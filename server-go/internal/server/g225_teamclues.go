@@ -22,7 +22,7 @@ func (s *Server) teamClueReader() func(context.Context, *sql.DB, refs.TeamPost, 
 	if !teamCluesInGo() {
 		return nil
 	}
-	small := &crystalReads{Client: s.Bridge, DB: s.DB, Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}}}
+	small := &crystalReads{Client: s.Bridge, DB: s.DB, Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}}}
 	return func(ctx context.Context, db *sql.DB, p refs.TeamPost, title string) (refs.TimeClueResult, error) {
 		res, err := refs.IndexTeamPostClues(ctx, db, small.smallText, p, title)
 		if err == nil && p.Addressed {

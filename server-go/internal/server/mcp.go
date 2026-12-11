@@ -48,7 +48,7 @@ func (s *Server) fromNode(r *http.Request) bool {
 func cronChildEnv(env []string, r *router.Registry, port int) []string {
 	out := env[:0:0]
 	for _, kv := range env {
-		if !strings.HasPrefix(kv, "ALMA_GO_CRON_URL=") && !strings.HasPrefix(kv, "ALMA_GO_HEARTBEAT_URL=") && !strings.HasPrefix(kv, "ALMA_GO_TERMINAL_URL=") && !strings.HasPrefix(kv, "ALMA_GO_EMAIL_URL=") && !strings.HasPrefix(kv, "ALMA_GO_PLUGIN_SET_URL=") && !strings.HasPrefix(kv, "ALMA_GO_HERDR_CALL_URL=") {
+		if !strings.HasPrefix(kv, "ALMA_GO_CRON_URL=") && !strings.HasPrefix(kv, "ALMA_GO_HEARTBEAT_URL=") && !strings.HasPrefix(kv, "ALMA_GO_TERMINAL_URL=") && !strings.HasPrefix(kv, "ALMA_GO_EMAIL_URL=") && !strings.HasPrefix(kv, "ALMA_GO_PLUGIN_SET_URL=") && !strings.HasPrefix(kv, "ALMA_GO_HERDR_CALL_URL=") && !strings.HasPrefix(kv, "ALMA_GO_SYSTEM_PROXY_URL=") {
 			out = append(out, kv)
 		}
 	}
@@ -73,5 +73,9 @@ func cronChildEnv(env []string, r *router.Registry, port int) []string {
 	// Always: the plugin lists Go asks Node for (providers, models,
 	// consult) skip the ask while the registry is known empty.
 	out = append(out, "ALMA_GO_PLUGIN_SET_URL="+url)
+	// G359: Node's "system" proxy is Go's reading of the OS settings.
+	if !nodeSystemProxy() {
+		out = append(out, "ALMA_GO_SYSTEM_PROXY_URL="+url)
+	}
 	return out
 }

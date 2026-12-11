@@ -371,6 +371,7 @@ import {
     isSSEDebugActive,
     onSSEDebugActiveChange,
     resolveSystemProxyFor,
+    useGoSystemProxy,
     TOOL_BROWSER_USER_AGENT,
 } from './network';
 import { settleFinishedStepParts } from './settle-step-parts';
@@ -4146,6 +4147,16 @@ delete process.env.ALMA_GO_WORKTREE_CLEANUP;
 // B94: the Go server runs the scheduled plugin update checks.
 const GO_PLUGIN_UPDATES = !!(GO_BRIDGE_SECRET && process.env.ALMA_GO_PLUGIN_UPDATES);
 delete process.env.ALMA_GO_PLUGIN_UPDATES;
+// G359: the Go server answers the system proxy (it reads the OS settings).
+const GO_SYSTEM_PROXY_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_SYSTEM_PROXY_URL) || '';
+delete process.env.ALMA_GO_SYSTEM_PROXY_URL;
+if (GO_SYSTEM_PROXY_URL) {
+    useGoSystemProxy((target) =>
+        goBridgePost(GO_SYSTEM_PROXY_URL, '/__alma_go/system-proxy', { url: target }).then((r) =>
+            typeof r?.uri === 'string' && r.uri ? r.uri : null,
+        ),
+    );
+}
 
 /** POST a JSON op to the Go server's Node-facing bridge. */
 async function goBridgePost(base: string, path: string, body: unknown): Promise<any> {

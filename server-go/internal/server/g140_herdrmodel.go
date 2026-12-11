@@ -39,7 +39,7 @@ func (s *Server) herdrToolModel(o *herdr.RuntimeOptions) {
 	}
 	st := &providers.Streamer{DB: s.DB}
 	if s.Bridge != nil {
-		st.ResolveSystemProxy = s.Bridge.ResolveProxy
+		st.ResolveSystemProxy = s.systemProxy
 	}
 	gen := &toolgen.Service{DB: s.DB, Net: st}
 	if o.SummarizeTurn == nil {

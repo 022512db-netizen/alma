@@ -365,8 +365,21 @@ export function proxySettingsFromUri(uri: string): ProxySettings | null {
     }
 }
 
+let goSystemProxy: ((target: string) => Promise<string | null>) | null = null;
+
+/**
+ * G359: the Go server reads the OS proxy settings and answers for them. The
+ * headless sidecar has no Chromium: its shim's resolveProxy is "DIRECT" for
+ * every URL, so "Follow system proxy" never proxied anything without this.
+ */
+export function useGoSystemProxy(fn: ((target: string) => Promise<string | null>) | null): void {
+    goSystemProxy = fn;
+    systemProxyCache.clear();
+}
+
 async function resolveSystemProxy(target: string): Promise<string | null> {
     try {
+        if (goSystemProxy) return await goSystemProxy(target);
         if (!app?.isReady?.()) return null;
         const resolved = await session.defaultSession.resolveProxy(target);
         return parseResolvedProxy(resolved);

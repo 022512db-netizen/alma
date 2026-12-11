@@ -54,7 +54,7 @@ func (s *Server) boardGoRegister(r *router.Registry) {
 	}
 	st := &providers.Streamer{DB: s.DB}
 	if s.Bridge != nil {
-		st.ResolveSystemProxy = s.Bridge.ResolveProxy
+		st.ResolveSystemProxy = s.systemProxy
 	}
 	ask := s.herdrAsk(&toolgen.Service{DB: s.DB, Net: st}, boardNameSystem, boardNameTimeout)
 	s.boards = board.New(board.Options{

@@ -140,6 +140,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/subagentprompt"
 	"github.com/yetone/alma/server-go/internal/support"
 	"github.com/yetone/alma/server-go/internal/swarm"
+	"github.com/yetone/alma/server-go/internal/sysproxy"
 	"github.com/yetone/alma/server-go/internal/system"
 	"github.com/yetone/alma/server-go/internal/taskresolve"
 	"github.com/yetone/alma/server-go/internal/tasks"
@@ -203,6 +204,8 @@ type Server struct {
 
 	// localEmbed runs the local embedding models Go can run (G263).
 	localEmbed *localembed.Runner
+	// sysProxy reads the system proxy settings (G359).
+	sysProxy *sysproxy.Resolver
 	embedSleep func(time.Duration) // G264's pause between batches; nil: real
 
 	Settings   *settings.Service
@@ -560,6 +563,7 @@ func New(cfg Config) *Server {
 	s.Child = nodechild.New(cfg.Child)
 	s.Proxy = proxy.New(s.Child.Addr, s.nodeWait)
 	s.Bridge = nodebridge.New(s.nodeAddr, s.Secret)
+	s.sysProxy = &sysproxy.Resolver{} // G359
 	// G1: Go reads the enabled-plugin set itself (disk + database); with
 	// no enabled plugin that may register a provider, the plugin provider
 	// lists are empty without asking Node.
@@ -716,7 +720,7 @@ func New(cfg Config) *Server {
 		// The native ToolSearch and the Bash permission analysis ask the tool
 		// model through toolgen, at its least reasoning: the turn waits on both
 		// (X: @Xezn_w).
-		toolText := &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}}
+		toolText := &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}}
 		tr.ToolText = func(ctx context.Context, providerID, modelID, instructions, prompt string) (string, bool, error) {
 			text, ok, err := toolText.Text(ctx, providerID, modelID, instructions, prompt, toolgen.Usage{MinReasoning: true})
 			if errors.Is(err, toolgen.ErrNode) {
@@ -738,7 +742,7 @@ func New(cfg Config) *Server {
 		// resolves (Chromium's resolveProxy, through /turn/resolve-proxy).
 		tr.Fetch = providers.LLMFetch(providers.LLMFetchOptions{DB: s.DB, DataDir: s.cfg.DataDir,
 			Debug:              func(line string) { th.SSEDebug([]string{line}) },
-			ResolveSystemProxy: s.Bridge.ResolveProxy})
+			ResolveSystemProxy: s.systemProxy})
 		// B7: a turn runs its MCP calls on s.MCP (set further down, when Go
 		// owns the connections).
 		tr.MCP = func() turns.MCPHost {
@@ -892,7 +896,7 @@ func New(cfg Config) *Server {
 	cth := s.Threads
 	cr.Fetch = providers.LLMFetch(providers.LLMFetchOptions{DB: s.DB, DataDir: s.cfg.DataDir,
 		Debug:              func(line string) { cth.SSEDebug([]string{line}) },
-		ResolveSystemProxy: s.Bridge.ResolveProxy})
+		ResolveSystemProxy: s.systemProxy})
 	completions.Register(r, &completions.Service{Bridge: s.Bridge, Model: cr.CompletionModel, IdlePrepare: s.idleCompletionsPrepare}) // G23: g23_completions.go
 	threads.Register(r, s.Threads)
 	// Lifecycle endgame F6: refs effects ride the bridge socket while it is up.
@@ -958,25 +962,25 @@ func New(cfg Config) *Server {
 		}
 	}
 	if threadshttp.SlugEnabled() && s.Registry.Enabled(threadshttp.GroupSlug) {
-		ths.Slugs = &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}}
+		ths.Slugs = &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}}
 		s.slugs = ths
 	}
 	s.snapshots = threadshttp.SnapshotEnabled() && s.Registry.Enabled(threadshttp.GroupSnapshot)
 	if threadshttp.WorktreeEnabled() && s.Registry.Enabled(threadshttp.GroupWorktree) {
 		ths.Worktrees = &threadshttp.Worktrees{
-			Gen:    &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}},
+			Gen:    &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}},
 			Create: autoWorktree,
 			Rename: workspaces.RenameAutoWorktree,
 		}
 		s.worktrees = ths
 	}
 	if threadshttp.TitleEnabled() && s.Registry.Enabled(threadshttp.GroupTitle) {
-		ths.Titles = &threadshttp.Titles{Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}}}
+		ths.Titles = &threadshttp.Titles{Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}}}
 		s.titles = ths
 	}
 	s.afterTurn = &afterturn.Service{
 		DB:        s.DB,
-		Gen:       &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}},
+		Gen:       &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}},
 		Write:     ths.UpdateMessageMetadata,
 		WriteWith: ths.UpdateMessageMetadataWith,
 		Node:      s.Bridge.ThreadsRT,
@@ -995,14 +999,14 @@ func New(cfg Config) *Server {
 		}
 	}
 	if threadshttp.GoalEnabled() && s.Registry.Enabled(threadshttp.GroupGoal) {
-		ths.Goals = &threadshttp.Goals{Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}}, NodeLong: s.Bridge.ThreadsRTLong}
+		ths.Goals = &threadshttp.Goals{Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}}, NodeLong: s.Bridge.ThreadsRTLong}
 		if s.Threads != nil {
 			ths.Goals.StartTurn = s.Threads.StartTurn // go-bridge(goal-continue)
 		}
 		s.goals = ths
 	}
 	if threadshttp.ImageGenEnabled() && s.Registry.Enabled(threadshttp.GroupImageGen) {
-		ths.ImageNet = &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy, NodeLogsRequests: true}
+		ths.ImageNet = &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy, NodeLogsRequests: true}
 		s.imageGen = ths
 	}
 	if threadshttp.CompactPersistEnabled() {
@@ -1178,12 +1182,12 @@ func New(cfg Config) *Server {
 	s.localEmbed = &localembed.Runner{CacheDir: filepath.Join(s.cfg.DataDir, "embedding-models"), Logf: log.Printf} // G263
 	(&localembed.Service{DataDir: s.cfg.DataDir, Bridge: s.Bridge.LocalEmbeddings, Runner: s.localEmbed}).Register(r) // B81
 	s.Caps = &modelcaps.Catalog{DB: s.DB, Fetch: func(ctx context.Context, url string, headers [][2]string) (any, error) {
-		return providers.NetFetchJSON(ctx, s.DB, s.Bridge.ResolveProxy, url, headers)
+		return providers.NetFetchJSON(ctx, s.DB, s.systemProxy, url, headers)
 	}}
 	s.Providers = &providers.Service{DB: s.DB, Bridge: s.Bridge, Caps: s.Caps, NodeAddr: s.Child.Addr, WaitReady: s.waitReady, Admit: s.admitWS}
 	s.Providers.TestModel = func(providerID, modelID, typ, baseURL string) (provider.LanguageModel, error) { // B43
 		// testProvider's getAIModel call: withLLMRequestDefaults(networkFetch).
-		net := (&providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}).FetchFunc()
+		net := (&providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}).FetchFunc()
 		return cr.CompletionModelWith(net, providerID, modelID, &nodebridge.TurnProvider{ID: providerID, Type: typ, BaseURL: baseURL})
 	}
 	s.Providers.Register(r)
@@ -1193,7 +1197,7 @@ func New(cfg Config) *Server {
 	// B60; B96: Android emulators, Node's boot map through the bridge (G200: Go's own once the live view is Go's)
 	simulators.Register(r, s.androidBoot)
 	// B61
-	(&whisper.Service{DataDir: s.cfg.DataDir, Idle: func() bool { return s.idleFor("WHISPER") }, Fetch: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}}).Register(r)
+	(&whisper.Service{DataDir: s.cfg.DataDir, Idle: func() bool { return s.idleFor("WHISPER") }, Fetch: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}}).Register(r)
 	s.Refs = &refs.Service{DB: s.DB, Bridge: s.Bridge, DataDir: s.cfg.DataDir, CronDir: func() string {
 		if s.Cron == nil { // Node's CronService: its jobs.json, its routes
 			return ""
@@ -1243,9 +1247,9 @@ func New(cfg Config) *Server {
 	s.UsageMig = &usage.Migrator{DB: s.DB, ThreadSync: s.Bridge.ThreadSync} // B55
 	s.UsageMig.Register(r)
 	speechtext.Register(r) // B56
-	(&dictation.Service{DB: s.DB, Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}}}).Register(r) // G191
-	(&livetranslate.Service{DB: s.DB, Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}}}).Register(r) // G192
-	(&cloudstt.Service{DB: s.DB, Resolve: s.Bridge.ResolveProxy}).Register(r) // G193
+	(&dictation.Service{DB: s.DB, Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}}}).Register(r) // G191
+	(&livetranslate.Service{DB: s.DB, Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}}}).Register(r) // G192
+	(&cloudstt.Service{DB: s.DB, Resolve: s.systemProxy}).Register(r) // G193
 	// B89: Read Aloud's files and the local-TTS setup in Go; the speech
 	// runtime's ops in Node.
 	ttsSvc := &tts.Service{Settings: s.Settings.Stored, Node: s.Bridge.Speech,
@@ -1255,7 +1259,7 @@ func New(cfg Config) *Server {
 		CloudReady: s.cloudSpeaker().Ready, Local: true} // G344: on-device read-aloud in Go
 	ttsSvc.Register(r)
 	wss := &workspaces.Service{DB: s.DB, Bridge: s.Bridge, DataDir: s.cfg.DataDir, AdmitWS: s.admitWS, Proxy: s.Proxy,
-		Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}}}
+		Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}}}
 	wss.Resolve = s.Refs.Resolve // G23: the card names its resume pointers
 	wss.BunPath = s.bunPath      // G274: Go's resolveBunPath while Node is idle
 	wss.Register(r)
@@ -1272,7 +1276,7 @@ func New(cfg Config) *Server {
 	(&promptapps.Service{DB: s.DB}).Register(r)
 	toolgroupsummary.Register(r, s.DB)
 	toolmodel.Register(r, s.DB)
-	analysisGen := &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}}
+	analysisGen := &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}}
 	analysisRelay := func() (bool, bool) {
 		if s.Chrome == nil {
 			return false, false
@@ -1372,7 +1376,7 @@ func New(cfg Config) *Server {
 			if mode == "bare" {
 				return providers.BareFetch(ctx, s.DB, method, u, headers, body)
 			}
-			return providers.NetRequest(ctx, s.DB, s.Bridge.ResolveProxy, method, u, headers, body)
+			return providers.NetRequest(ctx, s.DB, s.systemProxy, method, u, headers, body)
 		},
 	})
 	s.Telegram.Register(r)
@@ -1383,10 +1387,10 @@ func New(cfg Config) *Server {
 			DB:       s.DB,
 			Settings: s.Settings.Stored,
 			RT:       s.Bridge.TelegramBridge,
-			STT:      &cloudstt.Service{DB: s.DB, Resolve: s.Bridge.ResolveProxy},
+			STT:      &cloudstt.Service{DB: s.DB, Resolve: s.systemProxy},
 			WSURL:    func() string { return "ws://127.0.0.1:" + strconv.Itoa(cfg.PublicPort) + "/ws/threads" },
 			Logf:     log.Printf,
-			Gen:      &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}},
+			Gen:      &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}},
 			// G13d: the brain's Bot API sends go out with the token of
 			// Go's poll; no poll, or a request Go cannot make, is Node's.
 			Send: func(ctx context.Context, brain, method string, body []byte) (any, error) {
@@ -1433,7 +1437,7 @@ func New(cfg Config) *Server {
 				if db == nil {
 					return errors.New("no database")
 				}
-				small := &crystalReads{Client: s.Bridge, DB: s.DB, Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}}}
+				small := &crystalReads{Client: s.Bridge, DB: s.DB, Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}}}
 				_, err := refs.IndexMessageTimeClues(ctx, db, small.smallText, id)
 				return err
 			},
@@ -1447,7 +1451,7 @@ func New(cfg Config) *Server {
 	if discordBotInGo(r) {
 		// G21b: no Node to ask for the system proxy; Go resolves it.
 		dcCfg.HTTP = &http.Client{
-			Transport:     providers.SystemGlobalTransport{DB: s.DB, Resolve: s.Bridge.ResolveProxy},
+			Transport:     providers.SystemGlobalTransport{DB: s.DB, Resolve: s.systemProxy},
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		}
 	}
@@ -1466,15 +1470,15 @@ func New(cfg Config) *Server {
 			DB:       s.DB,
 			Settings: s.Settings.Stored,
 			RT:       s.Bridge.DiscordBridge,
-			STT:      &cloudstt.Service{DB: s.DB, Resolve: s.Bridge.ResolveProxy},
+			STT:      &cloudstt.Service{DB: s.DB, Resolve: s.systemProxy},
 			WSURL:    func() string { return "ws://127.0.0.1:" + strconv.Itoa(cfg.PublicPort) + "/ws/threads" },
 			Logf:     log.Printf,
 			// G20: the default workspace's path; the commitment classifier.
 			DataDir: s.cfg.DataDir,
-			Gen:     &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}},
+			Gen:     &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}},
 			// G20c: networkFetch's "system" proxy (the avatar cache), the
 			// send dedup and the brain's own REST sends.
-			ResolveProxy: s.Bridge.ResolveProxy,
+			ResolveProxy: s.systemProxy,
 			Discord:      s.Discord,
 			// G21b: the whole bot (gateway, intake, lifecycle) runs here.
 			BotInGo: discordBotInGo(r),
@@ -1554,7 +1558,7 @@ func New(cfg Config) *Server {
 	// B36: the Responses / Anthropic proxy routes over Chat Completions
 	// (G271: the Anthropic route prepares in Go; Node's prepare keeps the
 	// rest and hands it back).
-	(&llmproxy.Service{Bridge: s.Bridge, Fetch: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy},
+	(&llmproxy.Service{Bridge: s.Bridge, Fetch: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy},
 		Prepare: s.proxyPreparer(), NodeIdle: s.nodeIdle}).Register(r)
 	(&presentations.Service{DB: s.DB, Bridge: s.Bridge}).Register(r)
 	cloudsync.Register(r, s.DB)
@@ -1563,7 +1567,7 @@ func New(cfg Config) *Server {
 	att.RegisterVoice(r) // B99
 	planmode.Register(r)
 	(&plan.Service{DB: s.DB, Bridge: s.Bridge}).Register(r)
-	crReads := &crystalReads{Client: s.Bridge, DB: s.DB, Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}}, GoEmbedReady: s.localEmbed.Ready}
+	crReads := &crystalReads{Client: s.Bridge, DB: s.DB, Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}}, GoEmbedReady: s.localEmbed.Ready}
 	s.Briefs = &threadbriefs.Service{DB: s.DB, Settings: s.Settings, ThreadSync: s.Bridge.ThreadSync, Node: s.Bridge.ThreadsRT,
 		Accept: &threadbriefs.AcceptHooks{ // B50
 			ThreadExists: ths.ThreadExists, ProjectAt: wss.ProjectAt, ConfirmCard: wss.ConfirmCard, LinkThread: ths.LinkWorkspace,
@@ -1618,7 +1622,7 @@ func New(cfg Config) *Server {
 	}
 	emailSvc.Register(r)
 	// B16: the subscription token stores are Go's when their group is on.
-	claudeSvc := &claudesub.Service{DataDir: s.cfg.DataDir, DB: s.DB, ResolveProxy: s.Bridge.ResolveProxy}
+	claudeSvc := &claudesub.Service{DataDir: s.cfg.DataDir, DB: s.DB, ResolveProxy: s.systemProxy}
 	if r.Enabled(claudesub.Group) {
 		s.ClaudeSub = claudeSvc
 	}
@@ -1648,7 +1652,7 @@ func New(cfg Config) *Server {
 			DB:       s.DB,
 			Settings: s.Settings.Stored,
 			RT:       s.Bridge.FeishuBridge,
-			STT:      &cloudstt.Service{DB: s.DB, Resolve: s.Bridge.ResolveProxy},
+			STT:      &cloudstt.Service{DB: s.DB, Resolve: s.systemProxy},
 			WSURL:    func() string { return "ws://127.0.0.1:" + strconv.Itoa(cfg.PublicPort) + "/ws/threads" },
 			Logf:     log.Printf,
 			DataDir:  s.cfg.DataDir, // G20: the default workspace's path
@@ -1841,13 +1845,13 @@ func New(cfg Config) *Server {
 	rv.Register(r)
 	s.Refs.Rearview = rv.SearchEntries        // B84
 	(&support.Service{Rearview: rv, DB: s.DB, // B75
-		Models: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}},
+		Models: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}},
 		Chain:  rvChain}).Register(r)
 	s.Activity = &activity.Service{DB: s.DB, State: s.activityState, IdleConfig: s.activityConfigIdle, // B34, B87a, B87b; G19b, G22: idle answers
 		Control: s.activityControl, OpenURL: activity.OpenExternal, // G23: idle update-config and stop
-		Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}},
+		Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}},
 		Model: activity.Model{
-			Tool:       &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}},
+			Tool:       &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}},
 			MemoryPush: s.activityMemoryPush, // G322
 		}}
 	s.Activity.Analyzer = s.recorderAnalyzer // G24: sessions/retry-failed
@@ -2042,7 +2046,7 @@ func New(cfg Config) *Server {
 			IsPhone:   func(r *http.Request) bool { return isPhoneRequest(r.Header) },
 		}
 	}
-	memGen := &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}}
+	memGen := &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}}
 	s.MemSleep = &memories.Sleep{Gen: memGen, NodeMerge: s.Bridge.MemorySleepMerge, Event: s.memorySleepEvent} // B76
 	// go-bridge(memory-status): readiness answered in Go once Node's memory
 	// service said it initialized (ALMA_NODE_MEMORY_STATUS=1: always Node).
@@ -2484,7 +2488,7 @@ func (s *Server) Run(ctx context.Context) error {
 		}()
 	}
 	if gatewayLimitsRegistry(s.Registry).Enabled(providers.Group) { // G19b: 9bf95173f's startGatewayLimitsRefresh
-		go (&providers.GatewayLimits{Service: s.Providers, ResolveSystemProxy: s.Bridge.ResolveProxy}).Run(ctx, s.goReady)
+		go (&providers.GatewayLimits{Service: s.Providers, ResolveSystemProxy: s.systemProxy}).Run(ctx, s.goReady)
 	}
 	// The Node child stops side by side with the Go services (it is bounded
 	// by its StopTimeout): a quit is over in the time Node's own shutdown
@@ -2684,6 +2688,10 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	if s.Bridge != nil && r.Method == http.MethodPost && r.URL.Path == nodebridge.PluginSetPath && s.fromNode(r) {
 		s.Bridge.ServePluginSet(w, r)
+		return
+	}
+	if r.Method == http.MethodPost && r.URL.Path == systemProxyPath && s.fromNode(r) {
+		s.serveSystemProxy(w, r) // G359
 		return
 	}
 	if r.Method == http.MethodPost && r.URL.Path == pluginLivePath && s.fromNode(r) {

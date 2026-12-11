@@ -27633,3 +27633,21 @@ call that has one), and the server reads a deferral's why from it
 (httpx.WithDeferWhy) into the reason, "bridge <call> <- <caller> (<why>)",
 as G349 did for the proxy. The idle context gauge is the first to say
 why ("gauge: " and a fixed phrase, an error's text cut off).
+
+## G359 — the system proxy is read by Go
+
+network.proxy type "system" never proxied anything in the native app:
+Node asked Chromium (session.resolveProxy), and the headless sidecar's
+shim answers "DIRECT" for every URL. Every Go fetch under that setting
+also woke Node to hear "direct". New package `sysproxy` reads the OS
+settings the way Chromium's proxy config services do (macOS
+`scutil --proxy`, Windows WinINet ProxyEnable/ProxyServer/ProxyOverride
+read-only from HKCU, Linux the proxy env vars) and applies Chromium's
+rules (per-scheme proxies, SOCKS fallback, bypass globs/CIDR/<local>,
+implicit localhost/link-local bypass, 30s cache). A PAC file or
+auto-discovery is not evaluated: the manual rules are used, else direct.
+The server's 40 `Bridge.ResolveProxy` sites use `s.systemProxy`; Node
+asks Go at `POST /__alma_go/system-proxy` (ALMA_GO_SYSTEM_PROXY_URL).
+Kill switch: ALMA_NODE_SYSTEM_PROXY=1 (Go asks Node again; Node is not
+told to ask Go). nodeDeletedEnv also picked up the missing
+ALMA_GO_TURN_HISTORY_FILES and the server.ts order.
