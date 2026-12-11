@@ -821,8 +821,7 @@ func (a *App) cmpWsHomeReset() {
 	w.homeSet, w.homeID, w.homeTree, w.homeArtifs, w.defaultsFor = false, nil, nil, false, ""
 }
 
-// cmpWsSwitch is Magpie's switch, disabled at Disabled's half alpha.
+// cmpWsSwitch is the switch, disabled at Disabled's half alpha.
 func cmpWsSwitch(c *ui.Context, p *theme.Palette, label string, on, disabled bool) bool {
-	b := ui.ButtonBase(c).Size(mgSwitchW, mgSwitchH).Label(label).Shrink(0).Disabled(disabled)
-	return mgSwitch(c, p, b, on, mgSwitchH, mgSwitchKnob) && !disabled
+	return cmpSwitch(c, p, label, on, disabled)
 }

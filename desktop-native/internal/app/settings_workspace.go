@@ -642,12 +642,10 @@ func (a *App) wsBranchInput(c *ui.Context, p *theme.Palette, st *wsState, w api.
 	}
 }
 
-// wsSmallSwitch is a Switch with className="scale-75": the same box,
-// drawn at three quarters.
+// wsSmallSwitch was a Switch at three quarters; it is the same switch as
+// everywhere else now (switchIn).
 func wsSmallSwitch(c *ui.Context, p *theme.Palette, label string, on bool) bool {
-	var clicked bool
-	ui.Box(c).Scale(0.75, 0.75).Shrink(0).Children(func() { clicked = sSwitch(c, p, label, on) })
-	return clicked
+	return sSwitch(c, p, label, on)
 }
 
 // wsTag is the span text-xs px-1.5 py-0.5 rounded tag (Default, Temp).

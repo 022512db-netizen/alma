@@ -204,18 +204,28 @@ type switchThumbKey struct{}
 // It reports whether it was toggled.
 func sSwitch(c *ui.Context, p *theme.Palette, label string, on bool) bool {
 	b := ui.ButtonBase(c).Label(label).Shrink(0)
+	switchIn(c, p, b, on)
+	return b.Clicked()
+}
+
+// switchIn sizes b and draws the one switch into it: Magpie's under the
+// modern themes, the retro well under Win98 / XP / Longhorn. Every switch
+// in every window — settings, composer popovers, dialogs, the herdr chip —
+// is this one, at this size: a smaller "dense" switch beside a full one
+// read as two different controls (user, 2026-12-11: 对齐样式).
+func switchIn(c *ui.Context, p *theme.Palette, b ui.Element, on bool) {
 	if w3On() { // the retro switch keeps its own well (z6r_controls.go)
 		b.Size(35.75, 19.5).Radius(9.75).Padding(sgSwitchInset).Justify(ui.Start).AlignItems(ui.Center)
 		z6rSwitch(c, b, on)
-		return b.Clicked()
+		return
 	}
 	b.Size(mgSwitchW, mgSwitchH)
-	return mgSwitch(c, p, b, on, mgSwitchH, mgSwitchKnob)
+	mgSwitch(c, p, b, on, mgSwitchH, mgSwitchKnob)
 }
 
 // mgSwitch draws Magpie's switch into b, a button already w wide and h
 // tall: --line off and --fg on, a white knob 2px inside sliding to the far
-// end. Every switch in every window is this one (a small one is 28×16).
+// end. Call it through switchIn, which gives every switch one size.
 func mgSwitch(c *ui.Context, p *theme.Palette, b ui.Element, on bool, h, knobD float32) bool {
 	inset := (h - knobD) / 2
 	b.Radius(h / 2).Padding(inset).Justify(ui.Start).AlignItems(ui.Center)

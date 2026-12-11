@@ -55,8 +55,8 @@ func (a *App) hdsSetWorktree(st *herdr.Store, id string, on bool) {
 // hdsSmallSwitch is the switch drawn in a row that toggles it: it takes no
 // clicks of its own.
 func hdsSmallSwitch(c *ui.Context, p *theme.Palette, on bool) {
-	b := ui.Row(c.Key("switch")).Size(28, 16).Shrink(0).PassThrough() // a row: the knob starts at the left
-	mgSwitch(c, p, b, on, 16, 12)
+	b := ui.Row(c.Key("switch")).Shrink(0).PassThrough() // a row: the knob starts at the left
+	switchIn(c, p, b, on)
 }
 
 // hdsWorktreeRow is the New Tab menu's switch for ws.

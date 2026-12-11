@@ -263,9 +263,9 @@ func cmpCheckBox(c *ui.Context, p *theme.Palette, on bool) {
 	})
 }
 
-// cmpSwitch is Magpie's small switch (.lib-tool .lib-switch): 28×16, a
-// 12px knob.
+// cmpSwitch is the switch (switchIn) that can be disabled.
 func cmpSwitch(c *ui.Context, p *theme.Palette, label string, on, disabled bool) bool {
-	b := ui.ButtonBase(c).Size(28, 16).Label(label).Shrink(0).Disabled(disabled)
-	return mgSwitch(c, p, b, on, 16, 12) && !disabled
+	b := ui.ButtonBase(c).Label(label).Shrink(0).Disabled(disabled)
+	switchIn(c, p, b, on)
+	return b.Clicked() && !disabled
 }
