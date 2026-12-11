@@ -26696,3 +26696,15 @@ native_websearch*.go, native_toolsearch.go, toolcookies, htmlmd,
 providers' netFetcher, whose "system" proxy still goes to Node) pass
 their suites on Windows. Both lists gain the three kinds together.
 ALMA_NODE_WIN_NATIVE_TOOLS=1 still keeps every tool in Node on Windows.
+
+## G295 — Bun's path and the TTS status on Windows without Node
+
+nodePaths returned false on Windows, so bunPath (GET /api/bun/status and
+Go's own Bun runs), the idle TTS status (sherpa: Bun, the worker script)
+and the B89 paths op asked Node, waking it. `nodePathsWin`
+(server/g295_winpaths.go) is the child's __dirname, resourcesPath and
+getAppPath() on win32: G293's nodeScriptDirsWin (no EvalSymlinks),
+ALMA_RESOURCES_PATH / ALMA_APP_PATH by case-insensitive name, else the
+inherited cwd as spelled. `nodePathsOS` picks it on Windows for those
+three callers only; nodePaths' other callers keep its Windows gate.
+Kill switch `ALMA_NODE_WIN_PATHS=1`.

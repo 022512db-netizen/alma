@@ -96,7 +96,7 @@ func (s *Server) loopsIdle(w http.ResponseWriter, r *http.Request, _ []byte, _ b
 // ttsIdlePaths are the B89 paths op's resources and appPath for the idle
 // child (nodePaths: what its entry and electron-shim would report).
 func (s *Server) ttsIdlePaths() (resources, appPath string, ok bool) {
-	p, ok := s.nodePaths()
+	p, _, ok := s.nodePathsOS() // G295: Windows too
 	if !ok {
 		return "", "", false
 	}
@@ -112,11 +112,11 @@ func (s *Server) ttsIdleSherpa() (available, ok bool) {
 	if !s.idleFor("TTSSTATUS") {
 		return false, false
 	}
-	p, ok := s.nodePaths()
+	p, getenv, ok := s.nodePathsOS() // G295: Windows too
 	if !ok {
 		return false, false
 	}
-	if resolveBunPath(p.ResourcesPath, p.AppPath, s.nodeGetenv("ALMA_TEST_BUN_PATH"), darwinMajor()) == "" {
+	if resolveBunPath(p.ResourcesPath, p.AppPath, getenv("ALMA_TEST_BUN_PATH"), darwinMajor()) == "" {
 		return false, true
 	}
 	worker := []string{

@@ -14,8 +14,8 @@ import (
 // (kill switch ALMA_NODE_GEN_LAZY_BUN=1), else Node's.
 func (s *Server) bunPath(ctx context.Context) (string, error) {
 	if s.idleFor("BUN") {
-		if p, ok := s.nodePaths(); ok {
-			return resolveBunPath(p.ResourcesPath, p.AppPath, s.nodeGetenv("ALMA_TEST_BUN_PATH"), darwinMajor()), nil
+		if p, getenv, ok := s.nodePathsOS(); ok { // G295: Windows too
+			return resolveBunPath(p.ResourcesPath, p.AppPath, getenv("ALMA_TEST_BUN_PATH"), darwinMajor()), nil
 		}
 	}
 	return s.Bridge.BunPath(ctx)
