@@ -2,18 +2,22 @@ package workspaces
 
 import (
 	"database/sql"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"io"
 	"io/fs"
 	"net/http"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 	"unicode/utf8"
 
 	"golang.org/x/text/collate"
@@ -21,6 +25,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/remotehosts"
 	"github.com/yetone/alma/server-go/internal/router"
 )
 
@@ -306,13 +311,16 @@ func (s *Service) fileContent(w http.ResponseWriter, r *http.Request, _ []byte, 
 		httpx.Error(w, r, 400, "File path is required")
 		return nil
 	}
-	ws, err := s.localWorkspace(w, r, db)
+	ws, err := s.lookup(w, r, db)
 	if err != nil || ws == nil {
 		return err
 	}
 	maxBytes, ok := maxBytesParam(q)
 	if !ok {
 		return errDefer
+	}
+	if host := ws.RemoteHostID(); host != "" {
+		return s.remoteFileContent(w, r, ws, host, filePath, maxBytes)
 	}
 	if filepath.IsAbs(filePath) {
 		// Node reads an absolute path as an external file; left to it.
@@ -327,6 +335,90 @@ func (s *Service) fileContent(w http.ResponseWriter, r *http.Request, _ []byte, 
 		return nil
 	}
 	return textPreview(w, r, full, filePath, maxBytes)
+}
+
+// remoteFileContent is getFileContent for a remote workspace (G380): stat
+// and readFile through the host's daemon, with the local size limits. An
+// absolute path is read as it is; a relative one must stay inside the
+// workspace (posix paths, as the host's).
+func (s *Service) remoteFileContent(w http.ResponseWriter, r *http.Request, ws *workspace, host, filePath string, maxBytes int) error {
+	if s.RemoteCall == nil || ws.Path() == "" || strings.HasSuffix(filePath, "/") || os.Getenv("ALMA_NODE_REMOTE_FILES") == "1" {
+		return httpx.DeferBecause("remote workspace file")
+	}
+	remotePath := filePath
+	if !path.IsAbs(filePath) {
+		remotePath = path.Join(ws.Path(), filePath)
+		if !posixWithin(ws.Path(), remotePath) {
+			httpx.Error(w, r, 403, "Access denied")
+			return nil
+		}
+	}
+	fail := func(err error) error {
+		var de *remotehosts.DaemonError
+		switch {
+		case r.Context().Err() != nil:
+		case errors.As(err, &de) && de.Code == "ENOENT":
+			httpx.Error(w, r, 404, "File not found")
+		default:
+			httpx.Error(w, r, 500, "Failed to get file content: "+err.Error())
+		}
+		return nil
+	}
+	raw, err := s.RemoteCall(r.Context(), host, "stat", map[string]any{"path": remotePath}, 60*time.Second)
+	if err != nil {
+		return fail(err)
+	}
+	var st struct {
+		Size *float64 `json:"size"`
+	}
+	if json.Unmarshal(raw, &st) != nil || st.Size == nil || *st.Size < 0 || *st.Size > 1<<50 || *st.Size != float64(int64(*st.Size)) {
+		return httpx.DeferBecause("remote stat shape")
+	}
+	size := int64(*st.Size)
+	res := obj("content", "", "language", detectLanguage(filePath), "size", size, "tooLarge", false, "truncated", false)
+	toRead := size
+	if maxBytes < 0 {
+		if size > textPreviewLimit {
+			res.Set("tooLarge", true)
+			res.Set("path", filePath)
+			httpx.JSON(w, r, 200, res)
+			return nil
+		}
+	} else {
+		toRead = min(size, int64(maxBytes), textPreviewCap)
+	}
+	raw, err = s.RemoteCall(r.Context(), host, "readFile", map[string]any{"path": remotePath}, 60*time.Second)
+	if err != nil {
+		return fail(err)
+	}
+	var file struct {
+		B64 *string `json:"b64"`
+	}
+	if json.Unmarshal(raw, &file) != nil || file.B64 == nil {
+		return httpx.DeferBecause("remote read shape")
+	}
+	data, err := base64.StdEncoding.DecodeString(*file.B64)
+	if err != nil {
+		return httpx.DeferBecause("remote read shape")
+	}
+	if toRead < size {
+		data = data[:min(int64(len(data)), toRead)]
+		res.Set("truncated", true)
+	}
+	res.Set("content", decodeUTF8(data))
+	res.Set("path", filePath)
+	httpx.JSON(w, r, 200, res)
+	return nil
+}
+
+// posixWithin is isPathWithin(root, target, path.posix). Both paths
+// resolve against the same cwd, so a relative root compares as written.
+func posixWithin(root, target string) bool {
+	if !path.IsAbs(root) {
+		root, target = "/"+root, "/"+target
+	}
+	root, target = path.Clean(root), path.Clean(target)
+	return target == root || root == "/" || strings.HasPrefix(target, root+"/")
 }
 
 // maxBytesParam is Node's maxBytes: parseInt of a single string, used when

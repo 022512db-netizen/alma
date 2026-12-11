@@ -27961,3 +27961,17 @@ get workspace files: <message>", as Node. An empty path defers (why
 "remote workspace tree"); kill switch ALMA_NODE_REMOTE_TREE=1. File
 content, writes and the /ws/workspace watcher of a remote workspace stay
 Node's. Test TestG379RemoteTree.
+
+## G380: a remote workspace's file content in Go
+
+GET /api/workspaces/:id/files/*filePath deferred a remote workspace. Node's
+getFileContent for one is the host daemon's stat, then readFile, with the
+local limits: past 2 MB without maxBytes, tooLarge and no read; with
+maxBytes, the first min(size, maxBytes, 5 MB) bytes and truncated. A
+relative path is posix-joined to the workspace and must stay inside it
+(403 "Access denied"); an absolute one is read as it is. Daemon ENOENT is
+404 "File not found", any other failure 500 "Failed to get file content:
+<message>". Service.RemoteCall is remotehosts.Daemons.Call (60 s, Node's
+CALL_TIMEOUT_MS). An empty path, an encoded trailing slash and an odd
+stat/read shape defer; kill switch ALMA_NODE_REMOTE_FILES=1. Test
+TestG380RemoteFileContent.

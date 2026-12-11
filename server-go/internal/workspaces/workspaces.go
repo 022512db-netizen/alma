@@ -27,6 +27,7 @@ import (
 	"context"
 	"crypto/rand"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"log"
 	"math/big"
@@ -82,6 +83,9 @@ type Service struct {
 	// RemoteTree is getRemoteDaemon(hostId).call('tree', {path, showHidden})
 	// (G379); nil leaves a remote workspace's file tree to Node.
 	RemoteTree func(ctx context.Context, hostID, path string, showHidden bool) (any, error)
+	// RemoteCall is getRemoteDaemon(hostId).call (remotehosts.Daemons.Call,
+	// G380); nil leaves a remote workspace's file reads to Node.
+	RemoteCall func(ctx context.Context, hostID, method string, params map[string]any, timeout time.Duration) (json.RawMessage, error)
 }
 
 var errDefer = httpx.ErrDefer

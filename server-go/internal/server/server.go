@@ -1282,6 +1282,7 @@ func New(cfg Config) *Server {
 	if s.remoteFS != nil {
 		wss.RemoteGit = s.remoteFS.GitSpawner // G378: remote workspaces' git over ssh
 		wss.RemoteTree = s.herdrRemoteTree   // G379: their file tree from the host's daemon
+		wss.RemoteCall = s.remoteFS.Call     // G380: their file reads (stat, readFile)
 	}
 	wss.Register(r)
 	s.Workspaces = wss
