@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/turnprep"
 )
 
 // imageRowForBroadcast is enrichMessageForBroadcast(extractAndPersistImages(
@@ -19,7 +20,8 @@ import (
 // Go's stream op stored (persistUIMessageImages already moved its images to
 // gallery_cache): every image file part points at this server's gallery
 // cache URL or has neither a gallery file nor a data: URL, no other file
-// part carries a data: URL, and no tool output still carries image_base64.
+// part carries a data: URL (but a text-like or DOCX one, which stays
+// inline), and no tool output still carries image_base64.
 // Any row it would rewrite, or a shape it would throw on, is Node's (false).
 //
 // slimMessageImagesForRenderer then replaces each flat tool image output
@@ -98,7 +100,15 @@ func (s *Service) imageRowForBroadcast(tx dbtx, row *jsonx.Object) bool {
 					return false
 				}
 			case mtOK && strings.HasPrefix(url, "data:"):
-				return false
+				// isPersistableInlineFilePart: text-like and DOCX parts
+				// stay inline (processFilePartsToText reads them).
+				name, nameOK := po.Val("filename").(string)
+				if !nameOK && po.Val("filename") != nil {
+					return false
+				}
+				if !inlineStays(mt, name) {
+					return false
+				}
 			}
 			continue
 		}
@@ -137,6 +147,18 @@ func (s *Service) imageRowForBroadcast(tx dbtx, row *jsonx.Object) bool {
 		po.Set("output", slim)
 	}
 	return true
+}
+
+// inlineStays reports whether extractAndPersistImages leaves a non-image
+// data: file part inline: a text-like attachment or a DOCX
+// (isPersistableInlineFilePart is false). Kill switch
+// ALMA_NODE_INLINE_TEXT_PARTS=1 hands every such row to Node again.
+func inlineStays(mediaType, filename string) bool {
+	if os.Getenv("ALMA_NODE_INLINE_TEXT_PARTS") == "1" {
+		return false
+	}
+	mt := strings.ToLower(mediaType)
+	return turnprep.IsTextLikeAttachment(mt, filename) || mt == "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 }
 
 // flatToolImage is rendererMessagePayload's getFlatToolImageOutput.

@@ -27834,3 +27834,18 @@ quote anything. idleWhyKind now keeps the keys ("turn run: system,
 toolShell"): a key is a field name of the composer, checked against a
 plain-identifier pattern, and at most four are named. "no turn id" and "a
 remote workspace" are named whole. TestG365IdleWhyKind.
+
+## G374 — threads with a pasted text file read in Go
+
+GET /api/threads/:id deferred any thread with a non-image file part whose
+url is a data: URL ("image parts"), on the reasoning that
+extractAndPersistImages moves it to gallery_cache. But Node's
+isPersistableInlineFilePart leaves text-like attachments (a text/ or
+structured text type, or a text extension such as notes.md or main.go:
+isTextLikeAttachment) and DOCX inline, since processFilePartsToText reads
+them from the row. So every thread with a pasted text, markdown or diff file
+woke an idle Node to answer a read Node does not rewrite. The image pass now
+lets those parts through unchanged (turnprep.IsTextLikeAttachment, Node's
+predicate); a PDF or other binary data: part, or a non-string filename, is
+still Node's. Kill switch: ALMA_NODE_INLINE_TEXT_PARTS=1. Test: threadshttp
+TestG374InlineTextParts.
