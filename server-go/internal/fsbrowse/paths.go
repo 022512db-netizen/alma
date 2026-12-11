@@ -161,6 +161,10 @@ func readDirs(dir string) ([]fs.DirEntry, error) {
 	return f.ReadDir(-1)
 }
 
+// ReadDir is readdirSync(dir, { withFileTypes: true })'s entries in
+// libuv's order (readDirs), for other packages' ports.
+func ReadDir(dir string) ([]fs.DirEntry, error) { return readDirs(dir) }
+
 // entryKind is the dirent type Node sees: a directory, a link (stat
 // decides), or neither. ok is false where Go cannot tell.
 func entryKind(e fs.DirEntry) (dir, link, ok bool) {

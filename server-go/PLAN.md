@@ -26997,3 +26997,14 @@ is not a string, an unset HOME, and an errno outside dirsError's map.
   separator, a drive letter in front skipped).
 - Tests: discord/g317_test.go, plus TestRouteSendPhotoMultipart on Windows
   (a forward-slash path, a name without quotes).
+
+## G318: workspace preview detect / html-files (Windows)
+
+- GET /api/workspaces/:id/preview/detect and preview/html-files went to
+  Node on Windows (path.sep and readdir order). findHTMLFiles now reads
+  folders through fsbrowse.ReadDir (the file system's order on Windows)
+  and takes types from fsbrowse.EntryKind (any reparse point is a link,
+  neither followed nor listed, as libuv has it). A name with U+FFFD on
+  Windows (a lone surrogate) is still Node's. The depth count splits on
+  path.sep, which is the same in both.
+- Tests: workspaces/g318_test.go (order per OS, links, both routes).

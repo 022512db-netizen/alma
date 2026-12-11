@@ -8,6 +8,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/yetone/alma/server-go/internal/fsbrowse"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
@@ -16,16 +17,13 @@ import (
 // (detectProjectType and getHtmlFiles in electron/previewServerManager.ts).
 // They only read the workspace folder (B73 runs the servers themselves,
 // previewserver.go); a remote workspace (the daemon's glob and detect) defers, and
-// so do Windows (path.sep and readdir order differ there), a stored path
-// that is not clean and absolute (Node's split-by-separator depth count
-// shifts on those), and a file name that is not UTF-8.
+// so do a stored path that is not clean and absolute (Node's
+// split-by-separator depth count shifts on those), and a file name that is
+// not UTF-8.
 
 // previewWorkspace is the local workspace whose folder the preview routes
 // read; nil when the handler wrote a 404 or Node should answer.
 func (s *Service) previewWorkspace(w http.ResponseWriter, r *http.Request) (string, error) {
-	if runtime.GOOS == "windows" {
-		return "", errDefer
-	}
 	db := s.db()
 	if db == nil {
 		return "", errDefer
@@ -117,33 +115,43 @@ func detectProjectType(dir string) (typ, command string, port int, ok bool) {
 
 // findHTMLFiles is PreviewServerManager.findHtmlFiles for a clean absolute
 // base: depth counted by separators, dot folders and node_modules skipped,
-// symlinks neither followed nor listed (Dirent types), readdir errors
-// swallowed, names in readdir's (byte) order. ok=false for a name that is
-// not UTF-8 (Node would decode it lossily).
+// symlinks neither followed nor listed (Dirent types; on Windows any
+// reparse point is a link, as libuv has it), readdir errors swallowed,
+// names in readdir's order (bytes; the file system's on Windows). ok=false
+// for a name that is not UTF-8, or on Windows one a lone surrogate became
+// U+FFFD in (Node would decode it lossily, differently).
 func findHTMLFiles(dir, base string, maxDepth int) ([]string, bool) {
 	sep := string(filepath.Separator)
 	if len(strings.Split(dir, sep))-len(strings.Split(base, sep)) >= maxDepth {
 		return nil, true
 	}
-	entries, err := os.ReadDir(dir)
+	entries, err := fsbrowse.ReadDir(dir)
 	if err != nil {
 		return nil, true
 	}
+	win := runtime.GOOS == "windows"
 	var out []string
 	for _, e := range entries {
 		name := e.Name()
-		if !utf8.ValidString(name) {
+		if !utf8.ValidString(name) || (win && strings.ContainsRune(name, utf8.RuneError)) {
 			return nil, false
 		}
 		full := filepath.Join(dir, name)
-		t := e.Type()
-		if t.IsDir() && !strings.HasPrefix(name, ".") && name != "node_modules" {
+		isDir, isFile := e.Type().IsDir(), e.Type().IsRegular()
+		if win {
+			d, link, ok := fsbrowse.EntryKind(e)
+			if !ok {
+				return nil, false
+			}
+			isDir, isFile = d && !link, !d && !link
+		}
+		if isDir && !strings.HasPrefix(name, ".") && name != "node_modules" {
 			sub, ok := findHTMLFiles(full, base, maxDepth)
 			if !ok {
 				return nil, false
 			}
 			out = append(out, sub...)
-		} else if t.IsRegular() && (strings.HasSuffix(name, ".html") || strings.HasSuffix(name, ".htm")) {
+		} else if isFile && (strings.HasSuffix(name, ".html") || strings.HasSuffix(name, ".htm")) {
 			rel, err := filepath.Rel(base, full)
 			if err != nil {
 				return nil, false
