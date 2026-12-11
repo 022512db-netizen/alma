@@ -21,7 +21,8 @@ func TestG224IdleFeishu(t *testing.T) {
 	for frame, want := range map[string]string{
 		`{"type":"generate_response","data":{"threadId":"t","source":"feishu","ephemeralContext":"[quoted]"}}`: "",
 		`{"type":"generate_response","data":{"threadId":"t","source":"lark"}}`:                                 "",
-		`{"type":"generate_response","data":{"threadId":"t","source":"raft"}}`:                                 "source",
+		`{"type":"generate_response","data":{"threadId":"t","source":"raft"}}`:                                 "", // G284
+		`{"type":"generate_response","data":{"threadId":"t","source":"carrier-pigeon"}}`:                       "source",
 	} {
 		if got := idleFrameWhy([]byte(frame)); got != want {
 			t.Errorf("%s: %q, want %q", frame, got, want)

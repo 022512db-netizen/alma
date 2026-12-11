@@ -8,9 +8,9 @@ package server
 // answers wakes it, and its startHost adopts the listener (sockets kept).
 // A parked child's stop hands the listener back to Go.
 //
-// Node still starts at once while it has something of its own to do for
-// the host: a relay code to mint (relay on, none stored) or the 'general'
-// channel to create (no channel yet).
+// G286: the relay code to mint (relay on, none stored) and the 'general'
+// channel to create (no channel yet) are written in Go too (teamHostPrep);
+// ALMA_NODE_GEN_LAZY_TEAMHOSTPREP=1 starts Node at once for them again.
 //
 // Kill switch ALMA_NODE_GEN_LAZY_TEAMHOST=1: hosting keeps Node up as
 // before (nodeServiceReason "team host").
@@ -19,6 +19,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"log"
 	"os"
 	"path/filepath"
@@ -42,7 +43,8 @@ func (s *Server) teamHostGo(ctx context.Context, st *jsonx.Object) bool {
 	if !ok || cfg.Val("enabled") != true {
 		return false
 	}
-	if cfg.Val("relay") == true && cfg.Val("relayCode") == "" {
+	prep := teamHostPrepOn()
+	if cfg.Val("relay") == true && cfg.Val("relayCode") == "" && !prep {
 		return false // Node mints the relay code
 	}
 	db := s.DB()
@@ -50,11 +52,62 @@ func (s *Server) teamHostGo(ctx context.Context, st *jsonx.Object) bool {
 		return false
 	}
 	var n int
-	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM team_channels`).Scan(&n); err != nil || n == 0 {
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM team_channels`).Scan(&n); err != nil || (n == 0 && !prep) {
 		return false // Node's startHost creates 'general'
 	}
 	return true
 }
+
+func teamHostPrepOn() bool { return os.Getenv("ALMA_NODE_GEN_LAZY_TEAMHOSTPREP") != "1" }
+
+// teamHostPrep is what syncTeamHostFromSettings writes before the host
+// runs (G286), in its order: startHost's 'general' channel when the team
+// has none, then a relay code when the relay is on and none is stored
+// (persistTeamHostSettings, settings_updated broadcast). It returns the
+// host settings to run with.
+func (s *Server) teamHostPrep(ctx context.Context, cfg *jsonx.Object) (*jsonx.Object, error) {
+	id, err := teamhost.EnsureGeneral(ctx, s.DB())
+	if err != nil {
+		return nil, err
+	}
+	if id != "" {
+		log.Printf("[team-host] created the 'general' channel while Node is idle")
+	}
+	if cfg.Val("relay") != true || cfg.Val("relayCode") != "" {
+		return cfg, nil
+	}
+	patch := jsonx.NewObject()
+	patch.Set("relayCode", teamhost.NewRelayCode())
+	saved, err := s.Settings.Mutate(ctx, func(cur *jsonx.Object) error {
+		c, ok := teamhost.HostSettings(cur)
+		if !ok {
+			return errTeamPrep
+		}
+		if c.Val("relayCode") != "" {
+			return errNoChange // a write in between stored one
+		}
+		if !teamhost.PersistHost(cur, patch) {
+			return errTeamPrep
+		}
+		return nil
+	})
+	switch {
+	case errors.Is(err, errNoChange):
+		saved, err = s.Settings.Stored(ctx)
+	case err == nil:
+		s.Settings.Broadcast("settings_updated", saved)
+	}
+	if err != nil {
+		return nil, err
+	}
+	next, ok := teamhost.HostSettings(saved)
+	if !ok || next.Val("enabled") != true {
+		return nil, errTeamPrep
+	}
+	return next, nil
+}
+
+var errTeamPrep = errors.New("team host settings Go does not read")
 
 // teamHostIdle is syncTeamHostFromSettings for an idle Node: the listener
 // on the configured port and the relay tunnel, or neither once hosting is
@@ -79,6 +132,19 @@ func (s *Server) teamHostIdle(ctx context.Context) {
 	cfg, ok := teamhost.HostSettings(st)
 	if !ok || !s.teamHostGo(ctx, st) {
 		return
+	}
+	if teamHostPrepOn() {
+		next, err := s.teamHostPrep(ctx, cfg)
+		if err != nil {
+			s.need("team host: " + err.Error())
+			return
+		}
+		if next != cfg {
+			cfg = next
+			if st, err = s.Settings.Stored(ctx); err != nil {
+				return
+			}
+		}
 	}
 	port := int(cfg.Val("port").(float64))
 	if err := s.TeamHost.StartIdle(port); err != nil {

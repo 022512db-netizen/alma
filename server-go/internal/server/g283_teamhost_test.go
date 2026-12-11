@@ -68,8 +68,12 @@ func TestG283TeamHostIdle(t *testing.T) {
 		return o
 	}
 
+	if !s.teamHostGo(ctx, st()) {
+		t.Fatal("no channel yet: Go creates general (G286)")
+	}
+	t.Setenv("ALMA_NODE_GEN_LAZY_TEAMHOSTPREP", "1")
 	if s.teamHostGo(ctx, st()) {
-		t.Fatal("no channel yet: Node creates general")
+		t.Fatal("no channel yet, G286 off: Node creates general")
 	}
 	if got := nodeServiceReason(st(), false, false, false, false, false, false, s.teamHostGo(ctx, st()), false); got != "team host" {
 		t.Fatalf("reason %q", got)
@@ -82,8 +86,9 @@ func TestG283TeamHostIdle(t *testing.T) {
 	}
 	setSettings(`{"team":{"host":{"enabled":true,"port":` + strconv.Itoa(port) + `,"relay":true}}}`)
 	if s.teamHostGo(ctx, st()) {
-		t.Fatal("relay on with no code: Node mints it")
+		t.Fatal("relay on with no code, G286 off: Node mints it")
 	}
+	t.Setenv("ALMA_NODE_GEN_LAZY_TEAMHOSTPREP", "")
 	setSettings(hosting)
 	t.Setenv("ALMA_NODE_GEN_LAZY_TEAMHOST", "1")
 	if s.teamHostGo(ctx, st()) {

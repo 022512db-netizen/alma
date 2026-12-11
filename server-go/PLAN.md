@@ -26553,3 +26553,18 @@ first personal read could reach lazyRoute before Run marked the boot
 pending (G273), find the agent unattached and wake Node at every launch
 ("wake route personal", then "personal check-in" once Node was up). main
 now calls srv.Booting() before it serves.
+
+## G286 — the host's first writes run in Go
+
+G283 still started Node at once for two of syncTeamHostFromSettings's
+writes. Go now does them while Node is idle, in Node's order, before it
+binds the listener (teamHostPrep): startHost's 'general' channel when the
+team has none (createThread, the teamChannel flag with skipUpdatedAt, the
+team_channels row and the channel.create audit row, one transaction:
+teamhost.EnsureGeneral), then a relay code when the relay is on and none
+is stored (generateConnectCode, saved as persistTeamHostSettings merges
+it: readTeamHostSettings minus avatar, the stored host, the patch;
+settings_updated broadcast). Settings whose team or host is not an object
+still start Node. Kill switch ALMA_NODE_GEN_LAZY_TEAMHOSTPREP=1. The
+herdr gate that kept Windows on Node's watcher is gone too: Go watches
+herdr on every OS unless ALMA_NODE_GEN_LAZY_HERDRBOOT=1.
