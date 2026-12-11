@@ -27491,3 +27491,10 @@ link left GET /api/workspaces mid-read, the read failed on the cancelled
 context, the handler deferred, and Node woke for nobody. Proxy.ServeHTTP
 now returns at once for such a request, before Track, Demand and the
 wait; forwarding it would have failed on the context anyway.
+
+G348 — the activity analyzer's memory push says why it leaves a push to
+Node. On this Mac the hourly push still woke a parked Node with nothing
+in the log to say which of its fallbacks sent it there (the kill switch,
+a push shape, the tool model, the store's readiness, the embedding model,
+the dedup call). Each fallback now logs its reason, never the memory's
+content, so the next wake names the slice to port.

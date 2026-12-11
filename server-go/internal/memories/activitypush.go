@@ -52,16 +52,22 @@ type activityCandidate struct {
 // (nodebridge.ActivityMemoryPush) and isNode says an embed error is Node's.
 func (s *Service) ActivityMemoryPush(embed ActivityEmbed, isNode func(error) bool, node func(ctx context.Context, body json.RawMessage) error) func(ctx context.Context, body json.RawMessage) error {
 	return func(ctx context.Context, body json.RawMessage) error {
-		if os.Getenv("ALMA_NODE_ACTIVITY_MEMORY") == "1" || embed == nil || s.Gen == nil || loneSurrogate.Match(body) {
+		// toNode names why Node takes the push (no memory content): the
+		// push wakes a parked Node, and the log is how a wake is traced.
+		toNode := func(why string) error {
+			log.Printf("[ActivityAnalyzer] memory push left to Node: %s", why)
 			return node(ctx, body)
+		}
+		if os.Getenv("ALMA_NODE_ACTIVITY_MEMORY") == "1" || embed == nil || s.Gen == nil || loneSurrogate.Match(body) {
+			return toNode("kill switch, or no embedder or tool model")
 		}
 		v, err := jsonx.Parse(body)
 		if err != nil {
-			return node(ctx, body)
+			return toNode("body is not JSON")
 		}
 		push, ok := jsonx.AsObject(v)
 		if !ok {
-			return node(ctx, body)
+			return toNode("body is not an object")
 		}
 		sessionID, ok1 := push.Val("sessionId").(string)
 		model, ok2 := push.Val("model").(string)
@@ -75,30 +81,31 @@ func (s *Service) ActivityMemoryPush(embed ActivityEmbed, isNode func(error) boo
 			ok1 = false
 		}
 		if !ok1 || !ok2 || !ok3 {
-			return node(ctx, body)
+			return toNode("push shape")
 		}
 		cands := make([]activityCandidate, len(list))
 		for i, e := range list {
 			o, ok := jsonx.AsObject(e)
 			if !ok {
-				return node(ctx, body)
+				return toNode("candidate is not an object")
 			}
 			c := activityCandidate{raw: e}
 			c.typ, ok1 = o.Val("type").(string)
 			c.content, ok2 = o.Val("content").(string)
 			if _, known := importanceByType[c.typ]; !ok1 || !ok2 || !known {
-				return node(ctx, body)
+				return toNode("candidate type")
 			}
 			switch w := o.Val("why").(type) {
 			case nil:
 			case string:
 				c.why = &w
 			default:
-				return node(ctx, body)
+				return toNode("candidate why")
 			}
 			cands[i] = c
 		}
-		rest := func(i int) error {
+		rest := func(i int, why string) error {
+			log.Printf("[ActivityAnalyzer] memory push left to Node from candidate %d: %s", i, why)
 			out := push.Clone()
 			tail := make([]any, 0, len(cands)-i)
 			for _, c := range cands[i:] {
@@ -114,21 +121,21 @@ func (s *Service) ActivityMemoryPush(embed ActivityEmbed, isNode func(error) boo
 			return nil
 		}
 		if m, err := s.Gen.Model(ctx, pid, mid, toolgen.Usage{}); err != nil {
-			return node(ctx, body)
+			return toNode("tool model: " + err.Error())
 		} else if m == nil {
 			return nil
 		}
 		// memoryService.isReady()
 		if s.DB == nil || s.Ready == nil {
-			return node(ctx, body)
+			return toNode("no DB")
 		}
 		db := s.DB()
 		if db == nil {
-			return node(ctx, body)
+			return toNode("no DB")
 		}
 		ready, err := s.Ready(ctx)
 		if err != nil {
-			return node(ctx, body)
+			return toNode("readiness: " + err.Error())
 		}
 		if !ready || len(cands) == 0 {
 			return nil
@@ -141,12 +148,12 @@ func (s *Service) ActivityMemoryPush(embed ActivityEmbed, isNode func(error) boo
 			}
 			vec, err := embed(ctx, content)
 			if err != nil && isNode != nil && isNode(err) {
-				return rest(i)
+				return rest(i, "the embedding model is Node's")
 			}
 			emb, vecOK := activityEmbedding(vec)
 			if err != nil || !vecOK {
 				if err == nil {
-					return rest(i) // a vector Node would write as JSON nulls
+					return rest(i, "a non-finite embedding") // a vector Node would write as JSON nulls
 				}
 				log.Printf("[ActivityAnalyzer] local embedding unavailable, skipping memory push: %v", err)
 				return nil
@@ -169,7 +176,7 @@ func (s *Service) ActivityMemoryPush(embed ActivityEmbed, isNode func(error) boo
 			skipped, reason, err := p.add(ctx, content, emb, vec, meta)
 			switch {
 			case errors.Is(err, errDefer):
-				return rest(i)
+				return rest(i, "the dedup is Node's")
 			case err != nil:
 				log.Printf("[ActivityAnalyzer] addMemoryWithLLMDedup failed: %v", err)
 			case skipped:
