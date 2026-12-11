@@ -16,8 +16,10 @@ import kotlinx.coroutines.launch
 import me.yetone.alma.networking.AlmaApi
 import me.yetone.alma.networking.ApiError
 import me.yetone.alma.networking.HttpResponse
+import me.yetone.alma.support.DefaultsKeyValue
 import me.yetone.alma.support.Iso
 import me.yetone.alma.support.JsonValue
+import me.yetone.alma.support.KeyValue
 import java.net.URLEncoder
 import java.time.Instant
 
@@ -405,9 +407,17 @@ private fun cardResult(j: JsonValue): CardResult {
 private suspend fun AlmaApi.json(method: String, path: String, body: JsonValue) =
     backend.request(method, path, mapOf("content-type" to "application/json"), body.encoded())
 
+/** The computer's Alma predates boards: the 404 of a route it doesn't have
+ *  (the board routes' own 404s carry an error code), or a page that isn't a
+ *  board list. Anything else that fails says nothing about boards. */
+class BoardsUnsupported : Exception("No boards on this computer")
+
 suspend fun AlmaApi.boards(): List<Board> {
-    val j = boardCheck(backend.get("/api/boards"))
-    val list = j["boards"]?.array ?: throw ApiError(200, "Not a board list")
+    val r = backend.get("/api/boards")
+    val j = r.json
+    if (r.status == 404 && j?.get("error")?.get("code")?.string == null) throw BoardsUnsupported()
+    if (r.isOK && (j == null || (j["boards"] == null && j["error"] == null))) throw BoardsUnsupported()
+    val list = boardCheck(r)["boards"]?.array ?: throw ApiError(r.status, "Not a board list")
     return list.mapNotNull { Board.from(it) }
 }
 
@@ -489,13 +499,24 @@ suspend fun AlmaApi.boardByPane(pane: String): PaneBoard? {
 // MARK: - Store
 
 /**
- * The computer's boards, refetched on `board_changed`. [supported] is null
- * until the computer answered, false when it has no boards API (an older
- * desktop): the Boards entry stays hidden then.
+ * The boards of the computer the agents list shows, refetched on
+ * `board_changed`. [supported] is that computer's last answer, this launch
+ * or an earlier one (kept per pairing in [memory]): null until it ever
+ * answered, false when it has no boards API (an older desktop), and the
+ * Boards entry is hidden only then. A fetch that fails (the link still
+ * coming up, a relay hiccup) changes nothing, and is asked again
+ * ([probe]) (X: @JonahFu). Port of iOS BoardStore.
  */
-class BoardStore(private val scope: CoroutineScope) {
+class BoardStore(private val scope: CoroutineScope, private val memory: KeyValue? = DefaultsKeyValue) {
+    /** Whose boards these are: null for the computer on screen, else a
+     *  paired computer's id (HerdrScope), the one the agents list shows. */
+    var computer by mutableStateOf<String?>(null); private set
     var boards by mutableStateOf<List<Board>>(emptyList()); private set
     var supported by mutableStateOf<Boolean?>(null); private set
+    /** How many boards it has: the list once fetched, else what it had last time. */
+    var knownCount by mutableStateOf<Int?>(null); private set
+    /** The pairing whose answers are kept. */
+    private var pairing: String? = null
     /** The boards shown, kept so a board opens on what it had. */
     val details = mutableStateMapOf<String, BoardDetail>()
     /** Bumped per board on each `board_changed`; screens refetch on it. */
@@ -509,28 +530,98 @@ class BoardStore(private val scope: CoroutineScope) {
 
     fun revision(id: String): Int = revisions[id] ?: 0
 
+    companion object {
+        /** Waits between asks that found no answer: the link coming up after
+         *  a launch or a reconnect takes seconds, a relay route longer. */
+        val RETRIES = listOf(2_000L, 5_000L, 15_000L, 30_000L, 60_000L)
+
+        fun memoryKey(pairing: String) = "boards.known.$pairing"
+    }
+
+    /** The boards of [computer] (null: the one on screen), whose pairing is
+     *  [pairing]: another computer's list is dropped, and what this one said
+     *  last time stands until it answers again. */
+    fun show(computer: String?, pairing: String?) {
+        if (computer == this.computer && pairing == this.pairing) return
+        listJob?.cancel()
+        this.computer = computer
+        this.pairing = pairing
+        boards = emptyList()
+        details.clear()
+        revisions.clear()
+        val kept = pairing?.let { memory?.get(memoryKey(it))?.toIntOrNull() }
+        supported = kept?.let { it >= 0 }
+        knownCount = kept?.takeIf { it >= 0 }
+    }
+
+    /** -1: no boards on this computer's Alma; else how many it has. */
+    private fun remember(value: Int) {
+        val p = pairing ?: return
+        memory?.set(memoryKey(p), value.toString())
+    }
+
+    enum class Answer {
+        /** The list came. */
+        Boards,
+        /** The computer's Alma predates boards. */
+        Unsupported,
+        /** No answer (no link yet, a relay hiccup, a timeout): ask again. */
+        Unreachable,
+    }
+
+    suspend fun refreshList(api: AlmaApi?): Answer {
+        api ?: return Answer.Unreachable
+        val asked = computer to pairing
+        return try {
+            val list = api.boards()
+            // The list moved to another computer meanwhile.
+            if (asked != computer to pairing) return Answer.Unreachable
+            boards = list
+            supported = true
+            knownCount = list.size
+            remember(list.size)
+            Answer.Boards
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: BoardsUnsupported) {
+            if (asked != computer to pairing) return Answer.Unreachable
+            supported = false
+            knownCount = null
+            remember(-1)
+            Answer.Unsupported
+        } catch (_: Throwable) {
+            // Unreachable for now (or a server error): say nothing new about it.
+            Answer.Unreachable
+        }
+    }
+
     fun refresh(api: AlmaApi?, delayMs: Long = 0) {
         api ?: return
         listJob?.cancel()
         listJob = scope.launch {
             if (delayMs > 0) delay(delayMs)
-            try {
-                boards = api.boards()
-                supported = true
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: ApiError) {
-                // The computer answered, and not with boards.
-                if (supported != true) supported = false
-            } catch (_: Throwable) {
-                // Offline: keep what was there.
-            }
+            refreshList(api)
         }
     }
 
-    /** `board_changed`: a null id means the list changed. */
-    fun changed(boardId: String?, api: AlmaApi?) {
+    /** Asks for the list until the computer answers, either way: an ask
+     *  that failed is made again after each of [retries] (ms), with the
+     *  computer's client read afresh (the link may have been dialled again). */
+    suspend fun probe(retries: List<Long> = RETRIES, api: () -> AlmaApi?) {
+        if (refreshList(api()) != Answer.Unreachable) return
+        for (wait in retries) {
+            delay(wait)
+            if (refreshList(api()) != Answer.Unreachable) return
+        }
+    }
+
+    /** `board_changed`: a null id means the list changed. [computer] is whose
+     *  word it is (null: the one on screen); another computer's says nothing
+     *  about the boards shown. Asked about even before the computer has
+     *  answered: one that broadcasts boards has them. */
+    fun changed(boardId: String?, api: AlmaApi?, computer: String? = null) {
         revision++
+        if (computer != this.computer) return
         if (boardId != null) revisions[boardId] = revision(boardId) + 1
         refresh(api, 150)
     }
@@ -566,12 +657,17 @@ class BoardStore(private val scope: CoroutineScope) {
     fun added(b: Board) {
         boards = boards.filter { it.id != b.id } + b
         supported = true
+        knownCount = boards.size
+        remember(boards.size)
     }
 
     fun reset() {
         listJob?.cancel()
+        computer = null
+        pairing = null
         boards = emptyList()
         supported = null
+        knownCount = null
         details.clear()
         revisions.clear()
         panes.clear()

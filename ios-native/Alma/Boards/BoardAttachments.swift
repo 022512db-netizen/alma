@@ -75,7 +75,7 @@ private struct BoardThumb: View {
         .accessibilityLabel(Text(name))
         .accessibilityHint("Opens full screen")
         .task(id: path) {
-            image = await ImageCache.shared.image(for: path, api: app.api)
+            image = await ImageCache.shared.image(for: path, api: app.boardsAPI)
             failed = image == nil
         }
     }

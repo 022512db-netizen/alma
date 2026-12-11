@@ -1,7 +1,13 @@
-// The boards of the Mac on screen, and the cards of the one open. Fetched
-// on demand and again whenever the Mac broadcasts `board_changed`; a fetch
-// that started before one of the phone's own edits is dropped and asked
-// again, so a card just dragged never jumps back for a moment.
+// The boards of the computer the agents list shows, and the cards of the
+// one open. Fetched on demand and again whenever the Mac broadcasts
+// `board_changed`; a fetch that started before one of the phone's own edits
+// is dropped and asked again, so a card just dragged never jumps back for a
+// moment.
+//
+// Whether the computer has boards at all is its last answer, kept across
+// launches per pairing: a fetch that fails (the link still coming up, a
+// relay hiccup) changes nothing, and is asked again (`probe`). Only the
+// Mac's own "no such route" hides them (X: @JonahFu).
 
 import Foundation
 import Observation
@@ -9,8 +15,15 @@ import Observation
 @MainActor
 @Observable
 final class BoardStore {
-    /// Whether this Mac's Alma has boards; nil until it has answered.
+    /// Whose boards these are: nil for the computer on screen, else a
+    /// paired computer's id (HerdrScope), the one the agents list shows.
+    private(set) var computer: String?
+    /// Whether this Mac's Alma has boards: its last answer, this launch or
+    /// an earlier one; nil until it has ever answered.
     private(set) var available: Bool?
+    /// How many boards it has: the list once fetched, else what it had
+    /// last time.
+    private(set) var knownCount: Int?
     private(set) var boards: [Board] = []
     private(set) var listLoaded = false
     /// The board open, as last fetched, and its cards (in column, then order).
@@ -29,18 +42,55 @@ final class BoardStore {
     /// Bumped as each edit starts; edits still on their way.
     @ObservationIgnored private var editEpoch = 0
     @ObservationIgnored private var editsInFlight = 0
+    /// The pairing whose answers are kept, under `memory`.
+    @ObservationIgnored private var pairing: String?
+    private let memory: UserDefaults?
+
+    init(memory: UserDefaults? = .standard) {
+        self.memory = memory
+    }
 
     func reset() {
         refetch?.cancel()
         refetch = nil
+        computer = nil
+        pairing = nil
         available = nil
+        knownCount = nil
+        clearList()
+        panes = [:]
+    }
+
+    private func clearList() {
         boards = []
         listLoaded = false
         board = nil
         cards = []
         loadError = nil
         openID = nil
-        panes = [:]
+    }
+
+    /// The boards of `computer` (nil: the one on screen), whose pairing is
+    /// `pairing`: another computer's list is dropped, and what this one
+    /// said last time stands until it answers again.
+    func show(computer: String?, pairing: String?) {
+        guard computer != self.computer || pairing != self.pairing else { return }
+        refetch?.cancel()
+        refetch = nil
+        self.computer = computer
+        self.pairing = pairing
+        clearList()
+        let kept = pairing.flatMap { memory?.object(forKey: Self.memoryKey($0)) as? Int }
+        available = kept.map { $0 >= 0 }
+        knownCount = kept.flatMap { $0 >= 0 ? $0 : nil }
+    }
+
+    static func memoryKey(_ pairing: String) -> String { "boards.known.\(pairing)" }
+
+    /// -1: no boards on this Mac's Alma; else how many it has.
+    private func remember(_ value: Int) {
+        guard let pairing else { return }
+        memory?.set(value, forKey: Self.memoryKey(pairing))
     }
 
     func cards(in column: BoardColumn) -> [BoardCard] { cards.filter { $0.column == column } }
@@ -49,17 +99,54 @@ final class BoardStore {
 
     // MARK: Fetching
 
-    func refreshList(api: AlmaAPI?) async {
-        guard let api else { return }
+    enum Answer: Equatable {
+        /// The list came.
+        case boards
+        /// The Mac's Alma predates boards.
+        case unsupported
+        /// No answer (no link yet, a relay hiccup, a timeout): ask again.
+        case unreachable
+    }
+
+    @discardableResult
+    func refreshList(api: AlmaAPI?) async -> Answer {
+        guard let api else { return .unreachable }
+        let asked = (computer, pairing)
         do {
             let list = try await BoardAPI(backend: api.backend).boards()
+            // The list moved to another computer meanwhile.
+            guard asked == (computer, pairing) else { return .unreachable }
             boards = list
             listLoaded = true
             available = true
+            knownCount = list.count
+            remember(list.count)
+            return .boards
         } catch let e as BoardError where e.unsupported {
+            guard asked == (computer, pairing) else { return .unreachable }
             available = false
+            knownCount = nil
+            remember(-1)
+            return .unsupported
         } catch {
             // Unreachable for now: say nothing new about it.
+            return .unreachable
+        }
+    }
+
+    /// Waits between asks that found no answer: the link coming up after a
+    /// launch or a reconnect takes seconds, a relay route longer.
+    static let retries: [Duration] = [.seconds(2), .seconds(5), .seconds(15), .seconds(30), .seconds(60)]
+
+    /// Asks for the list until the Mac answers, either way: an ask that
+    /// failed is made again after each of `retries`, with the computer's
+    /// client read afresh (the link may have been dialled again).
+    func probe(retries: [Duration] = BoardStore.retries, api: () -> AlmaAPI?) async {
+        if await refreshList(api: api()) != .unreachable { return }
+        for wait in retries {
+            try? await Task.sleep(for: wait)
+            if Task.isCancelled { return }
+            if await refreshList(api: api()) != .unreachable { return }
         }
     }
 
@@ -82,7 +169,7 @@ final class BoardStore {
             let (b, c) = try await BoardAPI(backend: api.backend).board(id)
             guard openID == id else { return }
             // An edit started meanwhile: this answer may be from before it.
-            guard epoch == editEpoch, editsInFlight == 0 else { return changed(boardId: id, api: api) }
+            guard epoch == editEpoch, editsInFlight == 0 else { return changed(boardId: id, api: api, computer: computer) }
             board = b
             cards = c
             loadError = nil
@@ -136,9 +223,13 @@ final class BoardStore {
     }
 
     /// The Mac says a board changed (nil: the list), or the link came back.
-    func changed(boardId: String?, api: AlmaAPI?) {
+    /// `computer` is whose word it is (nil: the one on screen); another
+    /// computer's says nothing about the boards shown. Any of it is asked
+    /// about, even before the Mac has answered: a Mac that broadcasts
+    /// boards has them.
+    func changed(boardId: String?, api: AlmaAPI?, computer: String? = nil) {
         revision &+= 1
-        guard available == true || boardId == nil else { return }
+        guard computer == self.computer else { return }
         refetch?.cancel()
         refetch = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(200))
@@ -156,7 +247,7 @@ final class BoardStore {
         editsInFlight += 1
         defer {
             editsInFlight -= 1
-            if editsInFlight == 0, let open = openID { changed(boardId: open, api: api) }
+            if editsInFlight == 0, let open = openID { changed(boardId: open, api: api, computer: computer) }
         }
         return try await work(BoardAPI(backend: api.backend))
     }

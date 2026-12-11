@@ -228,8 +228,20 @@ fun AgentsHomeView(workspaceID: String? = null) {
     // lists its computer's whatever the filter.
     val agents = app.agentFleet(if (workspaceID == null) computerFilter else null)
     val snapshot = agents?.snapshot ?: HerdrSnapshot.empty
-    // Whether this computer has boards, for the More menu.
-    LaunchedEffect(app.api) { if (app.boards.supported != true) app.boards.refresh(app.api) }
+    // Whether the computer shown has boards, for the Boards row and the
+    // menu's: the computer listed, or among several the one on screen.
+    // Asked until it answers, and again whenever it may have changed its
+    // mind: back in the foreground, its link back (X: @JonahFu).
+    val boardsComputer = agents?.primary?.scope
+    val boardsLinkUp = agents?.primary?.model?.connected == true
+    LaunchedEffect(workspaceID, app.connectionGeneration, boardsComputer, app.foregroundTick, boardsLinkUp) {
+        if (workspaceID != null) return@LaunchedEffect
+        app.boards.show(boardsComputer, boardsComputer ?: app.pairing?.id)
+        app.boards.probe { app.api(boardsComputer) }
+    }
+    // Offered while the computer shown has them, as it last said: a fetch
+    // that failed hides nothing.
+    val boardsShown = workspaceID == null && app.boards.supported == true && app.boards.computer == boardsComputer
 
     /** The chosen workspace while it still exists. */
     fun current(s: HerdrSnapshot): HerdrWorkspace? = s.workspace(workspaceID ?: selected)
@@ -617,7 +629,6 @@ fun AgentsHomeView(workspaceID: String? = null) {
      *  and More at the foot on the left, a new tab on the right. */
     val asSide = sidePick != null && workspaceID == null
     fun moreItems(): List<MenuItem> = buildList {
-        val boardsShown = workspaceID == null && app.boards.supported == true
         if (workspaceID == null && snapshot.workspaces.isNotEmpty()) {
             add(MenuItem("All Spaces · ${snapshot.workspaces.size}", "square.stack") { nav?.push(AgentRoute.SPACES) })
             add(MenuItem("All Agents · ${snapshot.panes.count { it.agent != null }}", "sparkle") { nav?.push(AgentRoute.ALL_AGENTS) })
@@ -1072,6 +1083,11 @@ fun AgentsHomeView(workspaceID: String? = null) {
             return@AgentListPage
         }
 
+        // The boards as a row, like Archived's: under the spaces while the
+        // computer has some, else at the very bottom, out of the way.
+        val boardCount = app.boards.knownCount ?: 0
+        if (boardsShown && !editing && boardCount > 0) item("boards") { BoardsLinkRow(boardCount, Modifier.animateItem()) }
+
         // Each computer's note about moving its old herdr chats into Herdr
         // Core, as at the top of the desktop's agents list.
         val closed = migrateClosed.split("\n").filter { it.isNotEmpty() }.toSet()
@@ -1256,6 +1272,8 @@ fun AgentsHomeView(workspaceID: String? = null) {
                 }
             }
         }
+
+        if (boardsShown && !editing && boardCount == 0) item("boards-end") { BoardsLinkRow(null, Modifier.animateItem()) }
 
         // The chats archived to free the computer, at the very bottom: with
         // one workspace showing, only that workspace's.
@@ -1985,13 +2003,30 @@ private fun WorkspaceDeck(
     }
 }
 
-/** A row that opens another list: a quiet tile, a title and how many. */
+/** A row that opens another list: a quiet tile, a title and how many (null: none shown). */
 @Composable
-fun RowScope.ListLinkRow(title: String, symbol: String, count: Int) {
+fun RowScope.ListLinkRow(title: String, symbol: String, count: Int?) {
     Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         ListLinkTile(symbol)
         T(title, IosFont.body, Theme.Text.primary, Modifier.weight(1f))
-        T("$count", IosFont.body.copy(fontFeatureSettings = "tnum"), Sys.secondaryLabel)
+        if (count != null) T("$count", IosFont.body.copy(fontFeatureSettings = "tnum"), Sys.secondaryLabel)
+    }
+}
+
+/** The agents list's Boards row (X: @JonahFu): drawn as Archived's. */
+@Composable
+private fun BoardsLinkRow(count: Int?, modifier: Modifier = Modifier) {
+    val nav = LocalNav.current
+    Column(modifier) {
+        IosRow(
+            onClick = { nav?.push(AgentRoute.BOARDS) },
+            separator = false, contentPadding = PaddingValues(horizontal = HomeMargin, vertical = 10.dp),
+        ) {
+            ListLinkRow("Boards", "checklist", count)
+            Spacer(Modifier.width(8.dp))
+            Disclosure()
+        }
+        Spacer(Modifier.height(18.dp))
     }
 }
 

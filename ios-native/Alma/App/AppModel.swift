@@ -517,6 +517,9 @@ final class AppModel {
         return created
     }
 
+    /// The API client of the computer whose boards are shown (BoardStore.computer).
+    var boardsAPI: AlmaAPI? { api(on: boards.computer) }
+
     /// The computers the agents page lists, the one on screen first: every
     /// paired one, or only `only`. Nil while nothing is connected.
     func agentFleet(only: String? = nil) -> AgentFleet? {

@@ -9,6 +9,8 @@ final class BoardStoreTests: XCTestCase {
     /// Answers each path from `routes`; anything else is an old Mac's 404.
     private final class Scripted: Backend, @unchecked Sendable {
         var routes: [String: (Int, JSONValue)] = [:]
+        /// The next this many calls get no answer (no link yet, a relay hiccup).
+        var unreachable = 0
         private(set) var calls: [String] = []
         /// Each call's JSON body, by "METHOD path" (the last one sent).
         private(set) var bodies: [String: JSONValue] = [:]
@@ -16,6 +18,10 @@ final class BoardStoreTests: XCTestCase {
         var isEncrypted: Bool { false }
         func request(_ method: String, _ path: String, headers: [String: String], body: Data?) async throws -> HTTPResponse {
             calls.append("\(method) \(path)")
+            if unreachable > 0 {
+                unreachable -= 1
+                throw URLError(.timedOut)
+            }
             if let body, let j = JSONValue.parse(body) { bodies["\(method) \(path)"] = j }
             guard let route = routes["\(method) \(path)"] else {
                 return HTTPResponse(status: 404, headers: [:], body: Data("Cannot \(method) \(path)".utf8))
@@ -127,6 +133,148 @@ final class BoardStoreTests: XCTestCase {
         let store = BoardStore()
         await store.refreshList(api: AlmaAPI(backend: Scripted()))
         XCTAssertEqual(store.available, false)
+    }
+
+    // MARK: Whether the Mac has boards (X: @JonahFu)
+
+    private func memory() -> UserDefaults {
+        let name = "BoardStoreTests-\(UUID().uuidString)"
+        let d = UserDefaults(suiteName: name)!
+        d.removePersistentDomain(forName: name)
+        return d
+    }
+
+    /// A fetch that gets no answer, or a server error, says nothing: the
+    /// Mac's last answer stands, this launch and the next.
+    func testFailedFetchKeepsTheLastAnswer() async {
+        let mem = memory()
+        let mac = Scripted()
+        let api = AlmaAPI(backend: mac)
+        let store = BoardStore(memory: mem)
+        store.show(computer: nil, pairing: "mac1")
+        XCTAssertNil(store.available)
+        mac.unreachable = 1
+        let first = await store.refreshList(api: api)
+        XCTAssertEqual(first, .unreachable)
+        XCTAssertNil(store.available)
+        let got1 = await store.refreshList(api: nil)
+        XCTAssertEqual(got1, .unreachable)
+
+        mac.routes["GET /api/boards"] = (200, ["boards": [Self.board]])
+        let got2 = await store.refreshList(api: api)
+        XCTAssertEqual(got2, .boards)
+        XCTAssertEqual(store.available, true)
+        XCTAssertEqual(store.knownCount, 1)
+
+        // The next launch: shown at once, before the Mac answers, and kept
+        // through a relay's 502 and a timeout.
+        let next = BoardStore(memory: mem)
+        next.show(computer: nil, pairing: "mac1")
+        XCTAssertEqual(next.available, true)
+        XCTAssertEqual(next.knownCount, 1)
+        mac.routes["GET /api/boards"] = (502, ["error": "Bad Gateway"])
+        let got3 = await next.refreshList(api: api)
+        XCTAssertEqual(got3, .unreachable)
+        mac.unreachable = 1
+        let got4 = await next.refreshList(api: api)
+        XCTAssertEqual(got4, .unreachable)
+        XCTAssertEqual(next.available, true)
+        XCTAssertEqual(next.knownCount, 1)
+    }
+
+    /// Only the Mac's own 404 hides boards, and that is kept too, until a
+    /// newer Alma answers with them.
+    func testOldMacIsRememberedUntilItHasBoards() async {
+        let mem = memory()
+        let mac = Scripted()
+        let api = AlmaAPI(backend: mac)
+        let store = BoardStore(memory: mem)
+        store.show(computer: nil, pairing: "mac1")
+        let got5 = await store.refreshList(api: api)
+        XCTAssertEqual(got5, .unsupported)
+        XCTAssertEqual(store.available, false)
+        let next = BoardStore(memory: mem)
+        next.show(computer: nil, pairing: "mac1")
+        XCTAssertEqual(next.available, false)
+        // Another pairing knows nothing of it.
+        next.show(computer: nil, pairing: "mac2")
+        XCTAssertNil(next.available)
+        next.show(computer: nil, pairing: "mac1")
+        mac.routes["GET /api/boards"] = (200, ["boards": []])
+        let got6 = await next.refreshList(api: api)
+        XCTAssertEqual(got6, .boards)
+        XCTAssertEqual(next.available, true)
+        XCTAssertEqual(next.knownCount, 0)
+    }
+
+    /// The probe asks again while there is no answer, and stops at one,
+    /// either way.
+    func testProbeAsksUntilTheMacAnswers() async {
+        let mac = Scripted()
+        mac.routes["GET /api/boards"] = (200, ["boards": [Self.board]])
+        mac.unreachable = 2
+        let store = BoardStore(memory: memory())
+        store.show(computer: nil, pairing: "mac1")
+        var asked = 0
+        await store.probe(retries: Array(repeating: .milliseconds(5), count: 5)) {
+            asked += 1
+            return AlmaAPI(backend: mac)
+        }
+        XCTAssertEqual(asked, 3)
+        XCTAssertEqual(mac.calls.count, 3)
+        XCTAssertEqual(store.available, true)
+
+        let old = Scripted()
+        let other = BoardStore(memory: memory())
+        await other.probe(retries: Array(repeating: .milliseconds(5), count: 5)) { AlmaAPI(backend: old) }
+        XCTAssertEqual(old.calls.count, 1)
+        XCTAssertEqual(other.available, false)
+
+        // No link at all: every ask, then it gives up.
+        let gone = BoardStore(memory: memory())
+        var tries = 0
+        await gone.probe(retries: [.milliseconds(5), .milliseconds(5)]) { tries += 1; return nil }
+        XCTAssertEqual(tries, 3)
+        XCTAssertNil(gone.available)
+    }
+
+    /// Another computer's boards replace the list; its own answers are kept
+    /// under its own pairing.
+    func testShowAnotherComputer() async {
+        let mem = memory()
+        let here = Scripted()
+        here.routes["GET /api/boards"] = (200, ["boards": [Self.board]])
+        let store = BoardStore(memory: mem)
+        store.show(computer: nil, pairing: "mac1")
+        await store.refreshList(api: AlmaAPI(backend: here))
+        XCTAssertEqual(store.boards.count, 1)
+        store.show(computer: "mini", pairing: "mini")
+        XCTAssertEqual(store.computer, "mini")
+        XCTAssertTrue(store.boards.isEmpty)
+        XCTAssertFalse(store.listLoaded)
+        XCTAssertNil(store.available)
+        // The same computer again changes nothing.
+        store.show(computer: nil, pairing: "mac1")
+        await store.refreshList(api: AlmaAPI(backend: here))
+        store.show(computer: nil, pairing: "mac1")
+        XCTAssertEqual(store.boards.count, 1)
+        XCTAssertEqual(store.available, true)
+    }
+
+    /// `board_changed` from a Mac not yet heard from asks for the list (it
+    /// has boards); one from another computer than the one shown doesn't.
+    func testBoardChangedAsksBeforeAnyAnswer() async throws {
+        let mac = Scripted()
+        mac.routes["GET /api/boards"] = (200, ["boards": [Self.board]])
+        let store = BoardStore(memory: memory())
+        store.show(computer: "mini", pairing: "mini")
+        store.changed(boardId: "b1", api: AlmaAPI(backend: mac))
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertTrue(mac.calls.isEmpty)
+        store.changed(boardId: "b1", api: AlmaAPI(backend: mac), computer: "mini")
+        for _ in 0..<40 where store.available == nil { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertEqual(store.available, true)
+        XCTAssertEqual(mac.calls, ["GET /api/boards"])
     }
 
     func testListAndOpen() async {

@@ -191,18 +191,43 @@ final class BoardShotsUITests: XCTestCase {
         XCTAssertTrue(card(app, "Fix the iOS archive").waitForExistence(timeout: 30))
         sleep(1)
         app.buttons["More"].firstMatch.tap()
-        let entry = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Boards'")).firstMatch
+        let entry = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Boards' AND identifier != 'agentsBoards'")).firstMatch
         XCTAssertTrue(entry.waitForExistence(timeout: 5), "no Boards in the menu")
         shot("agents-menu")
         entry.tap()
         XCTAssertTrue(card(app, "Add a dark variant of the app icon").waitForExistence(timeout: 10), "Boards didn't open the board")
     }
 
-    /// A Mac on an older Alma: no Boards in the menu.
+    /// The agents list itself offers Boards, as a row (X: @JonahFu):
+    /// under the spaces while the Mac has boards, at the bottom while it
+    /// has none yet.
+    func testListEntry() throws {
+        let app = launch(["ALMA_DEV_BOARD_HOME": "1"])
+        XCTAssertTrue(card(app, "Fix the iOS archive").waitForExistence(timeout: 30))
+        let row = app.descendants(matching: .any)["agentsBoards"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "no Boards row on the agents list")
+        sleep(1)
+        shot("agents-boards-row")
+        row.tap()
+        XCTAssertTrue(card(app, "Add a dark variant of the app icon").waitForExistence(timeout: 10), "the Boards row didn't open the board")
+    }
+
+    func testListEntryWithNoBoardsYet() throws {
+        let app = launch(["ALMA_DEV_BOARD_HOME": "1", "ALMA_DEV_BOARD_EMPTY": "1"])
+        XCTAssertTrue(card(app, "Fix the iOS archive").waitForExistence(timeout: 30))
+        let row = app.descendants(matching: .any)["agentsBoards"].firstMatch
+        if !row.waitForExistence(timeout: 5) { app.swipeUp(); app.swipeUp() }
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "no Boards row at the list's bottom")
+        sleep(1)
+        shot("agents-boards-row-empty")
+    }
+
+    /// A Mac on an older Alma: no Boards in the menu, nor on the list.
     func testOldMacHasNoEntry() throws {
         let app = launch(["ALMA_DEV_BOARD_HOME": "1", "ALMA_DEV_BOARD_OLD": "1"])
         XCTAssertTrue(card(app, "Fix the iOS archive").waitForExistence(timeout: 30))
         sleep(2)
+        XCTAssertFalse(app.descendants(matching: .any)["agentsBoards"].firstMatch.exists, "a Boards row from a Mac without boards")
         app.buttons["More"].firstMatch.tap()
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'All Agents'")).firstMatch.waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Boards'")).firstMatch.exists, "Boards offered by a Mac without boards")

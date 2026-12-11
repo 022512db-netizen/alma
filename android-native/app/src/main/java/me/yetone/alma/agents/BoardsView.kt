@@ -87,19 +87,29 @@ fun BoardsView() {
     val nav = LocalNav.current
     val store = app.boards
     var creating by remember { mutableStateOf(false) }
-    LaunchedEffect(app.api) { store.refresh(app.api) }
+    val api = app.boardsApi
+    LaunchedEffect(api, store.computer) {
+        store.refresh(api)
+        // Another paired computer's `board_changed` reaches only its own
+        // link, which carries no chat events here: it is asked now and then.
+        val computer = store.computer ?: return@LaunchedEffect
+        while (true) {
+            kotlinx.coroutines.delay(15_000)
+            store.changed(null, app.boardsApi, computer)
+        }
+    }
     BoardsList(
         store.boards, store.supported,
-        refresh = { store.refresh(app.api) },
+        refresh = { store.refresh(app.boardsApi) },
         open = { nav?.push(AgentRoute.board(it.id)) },
         create = { creating = true },
     )
     if (creating) {
         BoardSettingsSheet(
-            board = null, snapshot = app.agents?.snapshot ?: HerdrSnapshot.empty,
+            board = null, snapshot = app.agents(store.computer)?.snapshot ?: HerdrSnapshot.empty,
             onDismiss = { creating = false },
             save = { fields ->
-                val api = app.api ?: throw me.yetone.alma.relay.RelayError.NotConnected()
+                val api = app.boardsApi ?: throw me.yetone.alma.relay.RelayError.NotConnected()
                 val b = api.createBoard(fields)
                 store.added(b)
                 nav?.push(AgentRoute.board(b.id))
@@ -179,8 +189,9 @@ fun BoardView(boardId: String) {
     val app = LocalApp.current ?: return
     val nav = LocalNav.current
     BoardScreen(
-        app.api, app.boards, boardId, app.agents?.snapshot ?: HerdrSnapshot.empty,
-        openPane = { nav?.push(AgentRoute.pane(it)) },
+        app.boardsApi, app.boards, boardId, app.agents(app.boards.computer)?.snapshot ?: HerdrSnapshot.empty,
+        // The chat is on the boards' own computer.
+        openPane = { nav?.push(AgentRoute.pane(HerdrScope.scoped(it, app.boards.computer))) },
         openBoard = { id -> nav?.let { n -> n.set(n.ids.dropLast(1) + AgentRoute.board(id)) } },
         closed = { nav?.pop() },
     )

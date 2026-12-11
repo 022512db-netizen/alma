@@ -345,9 +345,14 @@ struct AgentsHomeView: View {
         .computerCover(item: $desktop) { desktop in
             ComputerSheet(live: desktop, link: nil) { self.desktop = nil }
         }
-        .background(RailProbe(rail: $rail))
-        // Whether this Mac has boards, for the menu's Boards.
-        .task(id: app.connectionGeneration) { await probeBoards() }
+        .background {
+            RailProbe(rail: $rail)
+            // Whether the computer shown has boards, for the Boards row and
+            // the menu's.
+            if workspaceID == nil {
+                BoardsProbe(computer: boardsComputer, linkUp: fleet?.primary?.model.connected == true)
+            }
+        }
         #if DEBUG
         // A search already typed, for a simulator run: ALMA_DEV_HERDR_SEARCH=<query>.
         .onAppear { if let q = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_SEARCH"], query.isEmpty { query = q } }
@@ -561,6 +566,7 @@ struct AgentsHomeView: View {
             }
             .listSectionSeparator(.hidden)
         } else {
+            boardsSection(top: true)
             migrateSection
             pinnedSection(snapshot)
             // By workspace too, as on the desktop: what waits on you comes
@@ -572,6 +578,7 @@ struct AgentsHomeView: View {
                 attentionSections(snapshot, urgent: urgent)
             }
             laterSection(snapshot)
+            boardsSection(top: false)
             archivedSection
         }
     }
@@ -1338,19 +1345,43 @@ struct AgentsHomeView: View {
         }
     }
 
+    /// Whose boards the page offers: the computer listed, or among
+    /// several the one on screen (nil).
+    private var boardsComputer: String? { fleet?.primary?.scope }
+
+    /// The kanban boards are offered while the computer shown has them: as
+    /// it last said, so a fetch that failed hides nothing.
+    private var boardsShown: Bool {
+        workspaceID == nil && app.boards.available == true && app.boards.computer == boardsComputer
+    }
+
     /// The kanban boards; a Mac whose Alma has none shows no entry.
     @ViewBuilder private var boardsButton: some View {
-        if app.boards.available == true {
-            let n = app.boards.boards.count
+        if boardsShown {
+            let n = app.boards.knownCount ?? 0
             Button(n == 0 ? String(localized: "Boards") : String(localized: "Boards · \(n)"), systemImage: "rectangle.split.3x1") {
                 app.requestedThreadId = AgentRoute.boards
             }
         }
     }
 
-    private func probeBoards() async {
-        guard workspaceID == nil else { return }
-        await app.boards.refreshList(api: app.api)
+    /// The boards as a row, like Archived's: under the spaces while the
+    /// computer has some, else at the very bottom, out of the way. Each
+    /// section stays when it has nothing to show (see rows()).
+    @ViewBuilder
+    private func boardsSection(top: Bool) -> some View {
+        let count = app.boards.knownCount ?? 0
+        Section {
+            if boardsShown, !editMode.isEditing, (count > 0) == top {
+                pick(AgentRoute.boards) {
+                    ListLinkRow(title: String(localized: "Boards"), systemImage: "rectangle.split.3x1", count: count > 0 ? count : nil)
+                        .padding(.horizontal, rowInset)
+                }
+                .listRowBackground(rowBackground(AgentRoute.boards))
+                .accessibilityIdentifier("agentsBoards")
+            }
+        }
+        .listSectionSeparator(.hidden)
     }
 
     /// The same for one tab, on a Mac whose Alma mutes tabs.
@@ -1573,14 +1604,15 @@ struct AgentsHomeView: View {
         if workspaceID == nil, !snapshot.workspaces.isEmpty {
             Button("All Spaces · \(snapshot.workspaces.count)", systemImage: "square.stack") { app.requestedThreadId = AgentRoute.spaces }
             Button("All Agents · \(snapshot.panes.filter { $0.agent != nil }.count)", systemImage: "sparkle") { app.requestedThreadId = AgentRoute.allAgents }
-            boardsButton
         }
+        // Boards don't wait on herdr's workspaces.
+        boardsButton
         // The list's own Archived row is at its very bottom,
         // past every chat: here it is a tap away.
         if let archived {
             Button("Archived · \(archived.count)", systemImage: "archivebox") { app.requestedThreadId = archived.route }
         }
-        if (workspaceID == nil && !snapshot.workspaces.isEmpty) || archived != nil { Divider() }
+        if (workspaceID == nil && !snapshot.workspaces.isEmpty) || boardsShown || archived != nil { Divider() }
         Button("New Workspace", systemImage: "folder.badge.plus") { creatingWorkspace = true }
             .disabled(agents?.connected != true || agents?.herdrOnline == false)
         if let ws = current(snapshot) { workspaceMenu(ws) }
@@ -2231,18 +2263,42 @@ private struct WorkspaceBar<Menu: View>: View {
     }
 }
 
+/// Asks whether the agents list's computer (nil: the one on screen) has
+/// boards: until it answers, and again whenever it may have changed its
+/// mind, back in the foreground or with its link back (X: @JonahFu).
+private struct BoardsProbe: View {
+    @AppEnvironment private var app
+    @Environment(\.scenePhase) private var scenePhase
+    let computer: String?
+    let linkUp: Bool
+    /// Bumped to ask again.
+    @State private var ask = 0
+
+    var body: some View {
+        Color.clear
+            .task(id: "\(app.connectionGeneration)|\(computer ?? "")|\(ask)") {
+                let computer = computer
+                app.boards.show(computer: computer, pairing: computer ?? app.pairing?.id)
+                await app.boards.probe { app.api(on: computer) }
+            }
+            .onChange(of: scenePhase) { _, phase in if phase == .active { ask &+= 1 } }
+            .onChange(of: linkUp) { _, up in if up { ask &+= 1 } }
+    }
+}
+
 /// A row that opens another list: a quiet tile, a title and how many.
 struct ListLinkRow: View {
     let title: String
     let systemImage: String
-    let count: Int
+    /// How many; nil shows none.
+    let count: Int?
 
     var body: some View {
         HStack(spacing: 12) {
             ListLinkTile(systemImage: systemImage)
             Text(title).foregroundStyle(Theme.Text.primary)
             Spacer(minLength: 0)
-            Text("\(count)").foregroundStyle(.secondary).monospacedDigit()
+            if let count { Text("\(count)").foregroundStyle(.secondary).monospacedDigit() }
         }
     }
 }

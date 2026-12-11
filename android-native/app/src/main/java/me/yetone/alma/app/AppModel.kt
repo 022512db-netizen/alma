@@ -591,6 +591,9 @@ class AppModel {
         return AlmaApi(b, on).also { peerApis[on] = it }
     }
 
+    /** The API client of the computer whose boards are shown ([BoardStore.computer]). */
+    val boardsApi: AlmaApi? get() = api(boards.computer)
+
     /** The computers the agents page lists, the one on screen first: every
      *  paired one, or only [only]. Null while nothing is connected. */
     fun agentFleet(only: String? = null): me.yetone.alma.agents.AgentFleet? {
@@ -1755,7 +1758,7 @@ class AppModel {
                 if (threadsLoaded) scope.launch { refreshDesktopUpdate() }
                 // Runs may have moved on while the link was down.
                 personalRuns.changed(api)
-                boards.refresh(api)
+                if (boards.computer == null) boards.refresh(api)
                 legionTick++
             }
             "sync_disconnected" -> {

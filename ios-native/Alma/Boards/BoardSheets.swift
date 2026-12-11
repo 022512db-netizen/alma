@@ -19,7 +19,7 @@ private struct BoardPlaceFields: View {
     let inherit: LocalizedStringKey
 
     var body: some View {
-        let labels = (app.agents?.snapshot.workspaces ?? []).map(\.label)
+        let labels = (app.agents(on: app.boards.computer)?.snapshot.workspaces ?? []).map(\.label)
         Picker("Workspace", selection: $workspace) {
             Text(inherit).tag("")
             ForEach(labels, id: \.self) { Text($0).tag($0) }
@@ -121,7 +121,7 @@ struct BoardCardSheet: View {
         Task {
             defer { saving = false }
             do {
-                try await app.boards.addCard(.object(fields), api: app.api)
+                try await app.boards.addCard(.object(fields), api: app.boardsAPI)
                 Haptics.notify(.success)
                 added()
                 dismiss()
@@ -346,7 +346,7 @@ struct BoardCardDetail: View {
         Task {
             defer { busy = false }
             do {
-                if let card, let e = edits(card) { try await app.boards.updateCard(card.id, e, api: app.api) }
+                if let card, let e = edits(card) { try await app.boards.updateCard(card.id, e, api: app.boardsAPI) }
                 if let why = try await work() {
                     Haptics.notify(.error)
                     withAnimation(Motion.snappy) { error = why }
@@ -364,14 +364,14 @@ struct BoardCardDetail: View {
 
     private func start(_ card: BoardCard) {
         Haptics.impact(.light)
-        perform { try await app.boards.run(card.id, api: app.api) }
+        perform { try await app.boards.run(card.id, api: app.boardsAPI) }
     }
 
     private func sendBack(_ card: BoardCard) {
         let text = note.trimmingCharacters(in: .whitespacesAndNewlines)
         Haptics.impact(.light)
         perform {
-            let why = try await app.boards.send(card.id, text: text, api: app.api)
+            let why = try await app.boards.send(card.id, text: text, api: app.boardsAPI)
             if why == nil { note = "" }
             return why
         }
@@ -379,14 +379,14 @@ struct BoardCardDetail: View {
 
     private func move(_ card: BoardCard, to column: BoardColumn) {
         Haptics.impact(.light)
-        perform { try await app.boards.move(card.id, to: column, api: app.api) }
+        perform { try await app.boards.move(card.id, to: column, api: app.boardsAPI) }
     }
 
     /// Stays open: the card's new `#123` shows here, or the CLI's error does.
     private func createIssue(_ card: BoardCard) {
         Haptics.impact(.light)
         perform({
-            try await app.boards.createIssue(card.id, api: app.api)
+            try await app.boards.createIssue(card.id, api: app.boardsAPI)
             Haptics.notify(.success)
             return nil
         }, close: false)
@@ -396,7 +396,7 @@ struct BoardCardDetail: View {
     private func addToProject(_ card: BoardCard) {
         Haptics.impact(.light)
         perform({
-            try await app.boards.addToProject(card.id, api: app.api)
+            try await app.boards.addToProject(card.id, api: app.boardsAPI)
             Haptics.notify(.success)
             return nil
         }, close: false)
@@ -407,7 +407,7 @@ struct BoardCardDetail: View {
         Task {
             defer { busy = false }
             do {
-                try await app.boards.deleteCard(cardID, api: app.api)
+                try await app.boards.deleteCard(cardID, api: app.boardsAPI)
                 dismiss()
             } catch {
                 Haptics.notify(.error)
@@ -606,10 +606,10 @@ struct BoardSettingsSheet: View {
             defer { saving = false }
             do {
                 if let board {
-                    try await app.boards.updateBoard(board.id, .object(f), api: app.api)
+                    try await app.boards.updateBoard(board.id, .object(f), api: app.boardsAPI)
                     saved(board.id)
                 } else {
-                    let b = try await app.boards.createBoard(.object(f), api: app.api)
+                    let b = try await app.boards.createBoard(.object(f), api: app.boardsAPI)
                     saved(b.id)
                 }
                 Haptics.notify(.success)
@@ -627,7 +627,7 @@ struct BoardSettingsSheet: View {
         Task {
             defer { saving = false }
             do {
-                try await app.boards.deleteBoard(board.id, api: app.api)
+                try await app.boards.deleteBoard(board.id, api: app.boardsAPI)
                 dismiss()
             } catch {
                 Haptics.notify(.error)
@@ -711,7 +711,7 @@ private struct BoardProjectPicker: View {
 
     private func load() async {
         do {
-            projects = try await app.boards.projects(boardID, api: app.api)
+            projects = try await app.boards.projects(boardID, api: app.boardsAPI)
             error = nil
         } catch {
             guard !error.isCancellation else { return }

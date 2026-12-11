@@ -62,11 +62,19 @@ struct BoardsView: View {
                     .disabled(board == nil)
             }
         }
-        .task(id: app.connectionGeneration) {
-            await store.refreshList(api: app.api)
-            await store.open(shownID, api: app.api)
+        .task(id: "\(app.connectionGeneration)|\(store.computer ?? "")") {
+            await store.refreshList(api: app.boardsAPI)
+            await store.open(shownID, api: app.boardsAPI)
+            // Another paired computer's `board_changed` reaches only its own
+            // link, which carries no chat events here: it is asked now and then.
+            guard let computer = store.computer else { return }
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(15))
+                guard !Task.isCancelled else { return }
+                store.changed(boardId: nil, api: app.boardsAPI, computer: computer)
+            }
         }
-        .onChange(of: shownID) { _, id in Task { await store.open(id, api: app.api) } }
+        .onChange(of: shownID) { _, id in Task { await store.open(id, api: app.boardsAPI) } }
         .sheet(isPresented: $adding) {
             if let board { BoardCardSheet(board: board) { if !wide { column = .todo } } }
         }
@@ -225,7 +233,7 @@ struct BoardsView: View {
             } description: {
                 Text(error)
             } actions: {
-                Button("Retry") { Task { await store.open(shownID, api: app.api) } }.buttonStyle(.bordered)
+                Button("Retry") { Task { await store.open(shownID, api: app.boardsAPI) } }.buttonStyle(.bordered)
             }
         } else if store.board == nil || (!store.listLoaded && store.cards.isEmpty) {
             ProgressView()
@@ -235,19 +243,19 @@ struct BoardsView: View {
     // MARK: Actions
 
     private func reload() async {
-        await store.refreshList(api: app.api)
+        await store.refreshList(api: app.boardsAPI)
         // Board issue sync (X: @JonahFu): new issues come in on a pull.
-        await store.syncIssues(shownID, api: app.api)
+        await store.syncIssues(shownID, api: app.boardsAPI)
         // Board project sync (X: @JonahFu): and the project's moves.
-        await store.syncProject(shownID, api: app.api)
-        await store.open(shownID, api: app.api)
+        await store.syncProject(shownID, api: app.boardsAPI)
+        await store.open(shownID, api: app.boardsAPI)
     }
 
     private func createIssue(_ card: BoardCard) {
         Haptics.impact(.light)
         Task {
             do {
-                try await store.createIssue(card.id, api: app.api)
+                try await store.createIssue(card.id, api: app.boardsAPI)
                 Haptics.notify(.success)
             } catch {
                 Haptics.notify(.error)
@@ -260,7 +268,7 @@ struct BoardsView: View {
         Haptics.impact(.light)
         Task {
             do {
-                try await store.addToProject(card.id, api: app.api)
+                try await store.addToProject(card.id, api: app.boardsAPI)
                 Haptics.notify(.success)
             } catch {
                 Haptics.notify(.error)
@@ -276,14 +284,15 @@ struct BoardsView: View {
 
     private func openChat(_ pane: String) {
         app.requestedPush = true
-        app.requestedThreadId = AgentRoute.pane(pane)
+        // The chat is on the boards' own computer.
+        app.requestedThreadId = AgentRoute.pane(HerdrScope.scoped(pane, store.computer))
     }
 
     private func move(_ id: String, _ to: BoardColumn, _ index: Int?) {
         Haptics.impact(.light)
         Task {
             do {
-                if let why = try await store.move(id, to: to, index: index, api: app.api) {
+                if let why = try await store.move(id, to: to, index: index, api: app.boardsAPI) {
                     Haptics.notify(.error)
                     problem = Problem(title: String(localized: "Couldn't start the card"), message: why)
                 }
@@ -298,7 +307,7 @@ struct BoardsView: View {
         Haptics.impact(.light)
         Task {
             do {
-                if let why = try await store.run(card.id, api: app.api) {
+                if let why = try await store.run(card.id, api: app.boardsAPI) {
                     Haptics.notify(.error)
                     problem = Problem(title: String(localized: "Couldn't start the card"), message: why)
                 }
@@ -312,7 +321,7 @@ struct BoardsView: View {
     private func delete(_ card: BoardCard) {
         Task {
             do {
-                try await store.deleteCard(card.id, api: app.api)
+                try await store.deleteCard(card.id, api: app.boardsAPI)
             } catch {
                 problem = Problem(title: String(localized: "Couldn't delete the card"), message: error.localizedDescription)
             }
