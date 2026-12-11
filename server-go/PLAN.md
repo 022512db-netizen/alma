@@ -27083,3 +27083,38 @@ still goes there. Kill switch: ALMA_NODE_GEN_LAZY_BOOTWAIT=1.
 
 Test: TestG323TeamReadWaitsForBoot. A status read during the boot waits;
 once the boot stores the watcher, Go answers it and Node stays idle.
+
+## G324: @-search inside a thread answers in Go
+
+Typing @ in the composer calls GET /api/refs/search with the thread's id.
+The message, artifact and tool kinds read that thread's transcript, and
+the file kind reads the context workspace's file tree. Go deferred all
+four whenever a thread or workspace was set, so typing @ in almost any
+thread woke Node.
+
+refs/g324_threadsearch.go ports providers.ts messageProvider,
+artifactProvider, toolProvider and fileProvider:
+
+- One getThreadWithMessages per search (threadshttp.ReadThreadRepaired),
+  shared by the three thread kinds.
+- messageTitle with transcript.ts messageBlocks: the last reply block,
+  else the first tool or file block.
+- shared/lib/artifactParser.ts parseArtifacts (XML, artifact: fences and
+  auto-detected fences, with JS `\s`).
+- The message subtitle's `new Date(createdAt).toLocaleString()`: ICU's
+  default locale from LC_ALL, LC_MESSAGES or LANG, and TZ. Only locales
+  whose format was checked against the bundled Node are formatted; the
+  date is formatted only for the candidates returned.
+- flatWorkspaceFiles with its 8s cache per workspace, over
+  workspaces.Tree (Service.FileTree, wired in server.go).
+
+Node still answers on Windows (ICU reads the user's locale there) and for
+other locales, a lone surrogate in a stored message, U+212A or U+017F in
+artifact text, values Node would String(), a thread read Go does not make,
+and a workspace on a remote host. Kill switch:
+ALMA_NODE_REFS_THREADSEARCH=1.
+
+Tests: TestG324ThreadKinds, TestG324ThreadKindsDefer, TestG324Locale,
+TestG324LocaleFormat (golden toLocaleString output from the bundled Node
+for 35 locales in 3 zones), TestG324ParseArtifacts (cases checked against
+the real artifactParser.ts), TestG324Files and TestG324Dirname.

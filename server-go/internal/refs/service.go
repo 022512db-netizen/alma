@@ -68,7 +68,12 @@ type Service struct {
 	Context   func(ctx context.Context, threadID string) (text string, found bool, err error) // turnrefs.ThreadContext
 	Resolve   func(ctx context.Context, uri string, full bool) (*jsonx.Object, bool, error)   // turnrefs.Resolve
 
+	// G324: the context workspace's file tree for the @-picker's file kind
+	// (nil: Node's).
+	FileTree FileTreeFunc
+
 	scratchMu sync.Mutex // one scratch write at a time, as on Node's event loop
+	trees     fileTreeCache
 }
 
 var errDefer = httpx.ErrDefer

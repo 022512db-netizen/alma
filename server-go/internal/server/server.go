@@ -1209,6 +1209,22 @@ func New(cfg Config) *Server {
 				return nil, false, httpx.ErrDefer
 			}
 			return turnrefs.Resolve(ctx, db, uri, full)
+		},
+		FileTree: func(ctx context.Context, p string) ([]any, bool, error) { // G324
+			db := s.DB()
+			if db == nil {
+				return nil, false, httpx.ErrDefer
+			}
+			if h, err := workspaces.RemoteHost(ctx, db, p); err != nil {
+				return nil, false, httpx.ErrDefer
+			} else if h != "" {
+				return nil, true, nil
+			}
+			t, ok := workspaces.Tree(p, false)
+			if !ok {
+				return []any{}, false, nil
+			}
+			return t, false, nil
 		}}
 	s.Refs.Register(r)
 	s.Archive = &archiver.Service{DB: s.DB, Dir: s.archiveDir} // B54

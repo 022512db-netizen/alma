@@ -230,6 +230,7 @@ func (s *Service) reindex(w http.ResponseWriter, r *http.Request, body []byte, o
 	}
 	threadID, _ := bstr(b.Val("threadId"))
 	if threadID == "" {
+		s.trees.clear() // G324: invalidateFileTreeCache(), then Node's reindex
 		return errDefer
 	}
 	db := s.db("chat_messages", "reference_links")

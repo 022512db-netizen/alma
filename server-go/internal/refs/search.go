@@ -33,6 +33,8 @@ type searchCtx struct {
 	timeZone              *string // nil: undefined
 	lang                  string  // pickerLang(?lang=)
 	rt                    *jsonx.Object
+
+	tr threadRead // G324: the thread's one read
 }
 
 // kindOrder is REFERENCE_KIND_META[kind].order.
@@ -48,9 +50,9 @@ var kindOrder = func() map[string]int {
 var searchKinds = map[string]func(*searchCtx) ([]candidate, error){
 	"date":     (*searchCtx).date,
 	"thread":   (*searchCtx).thread,
-	"message":  (*searchCtx).threadScoped,
-	"artifact": (*searchCtx).threadScoped,
-	"tool":     (*searchCtx).threadScoped,
+	"message":  (*searchCtx).messageKind,
+	"artifact": (*searchCtx).artifactKind,
+	"tool":     (*searchCtx).toolKind,
 	"snippet":  (*searchCtx).snippet,
 	"file":     (*searchCtx).file,
 	"project":  (*searchCtx).project,

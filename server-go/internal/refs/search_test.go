@@ -141,7 +141,7 @@ func TestSearchDefers(t *testing.T) {
 	s, get := searchService(t)
 	for _, p := range []string{
 		"/api/refs/search?q=zzz-no-match&kinds=thread", // the FTS top-up: no messages_fts here
-		"/api/refs/search?kinds=message&threadId=t1",   // the transcript is Node's
+		"/api/refs/search?kinds=message&threadId=t1",   // no chat_messages table
 		"/api/refs/search?kinds=skill",                 // no SearchRuntime
 		"/api/refs/search?kinds=agent",                 // no Agents
 		"/api/refs/search?kinds=date",                  // Intl's default zone comes from Node

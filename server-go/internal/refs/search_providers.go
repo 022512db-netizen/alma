@@ -343,15 +343,6 @@ func (c *searchCtx) date() ([]candidate, error) {
 
 // ---- thread-scoped kinds ---------------------------------------------------
 
-// threadScoped is message/artifact/tool: [] without a thread; with one they
-// read its transcript, which stays Node's.
-func (c *searchCtx) threadScoped() ([]candidate, error) {
-	if !set(c.threadID) {
-		return []candidate{}, nil
-	}
-	return nil, errDefer
-}
-
 func (c *searchCtx) thread() ([]candidate, error) {
 	rows, err := c.rows([]string{"chat_threads"}, `SELECT id, title, model, is_incognito, is_favorited, updated_at FROM chat_threads WHERE prompt_app_id IS NULL ORDER BY is_favorited DESC, is_favorite_pinned DESC, favorite_pinned_order DESC, updated_at DESC`)
 	if err != nil {
@@ -571,17 +562,6 @@ func (c *searchCtx) snippet() ([]candidate, error) {
 }
 
 // ---- file, project, host ---------------------------------------------------
-
-func (c *searchCtx) file() ([]candidate, error) {
-	ws, err := c.contextWorkspace()
-	if err != nil {
-		return nil, err
-	}
-	if ws != nil {
-		return nil, errDefer // the workspace's file tree is Node's
-	}
-	return []candidate{}, nil
-}
 
 func (c *searchCtx) project() ([]candidate, error) {
 	all, err := c.listedWorkspaces()
