@@ -746,6 +746,7 @@ import {
     executeCommand,
     getAllCommands,
     hasCommand,
+    pluginCodeThemesOf,
     pluginLiveUsesOf,
     pluginsActivating,
     providerRegistrationsPending,
@@ -3639,7 +3640,8 @@ const reportPluginLiveness = (): void => {
             const body = {
                 epoch: PLUGIN_SET_EPOCH,
                 manifestThemes: true, // G361: a manifest's themes are not in live
-                plugins: pluginManager.getActivePluginIds().map(id => ({ id, live: pluginLiveUsesOf(id) })),
+                codeThemes: true, // G372: nor are the themes its code registered at activation
+                plugins: pluginManager.getActivePluginIds().map(id => ({ id, live: pluginLiveUsesOf(id), themes: pluginCodeThemesOf(id) })),
                 commands: getAllCommands().map(cmd => ({ id: cmd.id, pluginId: cmd.pluginId, title: cmd.title, description: cmd.description })),
             };
             goBridgePost(GO_PLUGIN_SET_URL, '/__alma_go/plugin-live-node', body).catch(error =>

@@ -43,6 +43,11 @@ type LiveEntry struct {
 	// its report). An entry without it may hold ui.theme.register from
 	// that auto-register, which a report with it drops once.
 	ManifestThemes bool `json:"manifestThemes,omitempty"`
+	// G372: the themes the plugin's code registered while it activated
+	// (ThemeRegistrationOptions, plain data), which Live leaves out when
+	// CodeThemes; one registered later is still ui.theme.register.
+	Themes     []json.RawMessage `json:"themes,omitempty"`
+	CodeThemes bool              `json:"codeThemes,omitempty"`
 }
 
 // LiveStore keeps the reports in a file of the data directory.
@@ -107,6 +112,10 @@ type LiveReport struct {
 	Live []string
 	// ManifestThemes: Node no longer counts the manifest's themes (G361).
 	ManifestThemes bool
+	// Themes are what its code registered at activation; CodeThemes: Node
+	// reports them instead of counting them (G372).
+	Themes     []json.RawMessage
+	CodeThemes bool
 }
 
 // NoteLive records Node's report: each activated plugin's live calls (a
@@ -147,10 +156,10 @@ func NoteLive(pluginsDir string, reports []LiveReport, commands []json.RawMessag
 		if fp == "" {
 			continue
 		}
-		e := &LiveEntry{FP: fp, Live: union(nil, r.Live), Commands: byPlugin[r.ID], ManifestThemes: r.ManifestThemes}
+		e := &LiveEntry{FP: fp, Live: union(nil, r.Live), Commands: byPlugin[r.ID], ManifestThemes: r.ManifestThemes, Themes: r.Themes, CodeThemes: r.CodeThemes}
 		if old := st.entries[r.ID]; old != nil && old.FP == fp {
 			was := old.Live
-			if r.ManifestThemes && !old.ManifestThemes {
+			if (r.ManifestThemes && !old.ManifestThemes) || (r.CodeThemes && !old.CodeThemes) {
 				was = dropLive(was, "ui.theme.register")
 			}
 			e.Live = union(was, r.Live)

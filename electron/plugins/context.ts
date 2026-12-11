@@ -109,6 +109,7 @@ export function setPluginActivating(pluginId: string, on: boolean): void {
     if (on) {
         activatingPlugins.add(pluginId);
         pluginLiveUses.delete(pluginId); // a fresh activation records afresh
+        pluginCodeThemes.delete(pluginId);
     } else {
         activatingPlugins.delete(pluginId);
     }
@@ -122,6 +123,39 @@ const manifestThemePlugins = new Set<string>();
 export function setPluginManifestThemes(pluginId: string, on: boolean): void {
     if (on) manifestThemePlugins.add(pluginId);
     else manifestThemePlugins.delete(pluginId);
+}
+
+// G372: the themes a plugin's code registers while it activates, as plain
+// data. Go keeps them with the liveness report and serves them while the
+// plugin is dormant, so they do not make it live; a register outside
+// activate(), or of anything but strings, still does.
+const pluginCodeThemes = new Map<string, ThemeRegistrationOptions[]>();
+
+export function pluginCodeThemesOf(pluginId: string): ThemeRegistrationOptions[] {
+    return pluginCodeThemes.get(pluginId) ?? [];
+}
+
+function plainThemeOptions(v: unknown): ThemeRegistrationOptions | null {
+    if (!v || typeof v !== 'object') return null;
+    const o = v as Record<string, unknown>;
+    if (typeof o.name !== 'string' || typeof o.displayName !== 'string' || typeof o.type !== 'string') return null;
+    if (o.description !== undefined && typeof o.description !== 'string') return null;
+    const c = o.colors;
+    if (!c || typeof c !== 'object' || Array.isArray(c)) return null;
+    const proto = Object.getPrototypeOf(c);
+    if (proto !== Object.prototype && proto !== null) return null;
+    const colors: Record<string, string> = {};
+    for (const [k, x] of Object.entries(c)) {
+        if (typeof x !== 'string') return null;
+        colors[k] = x;
+    }
+    return {
+        name: o.name,
+        displayName: o.displayName,
+        type: o.type as ThemeRegistrationOptions['type'],
+        colors: colors as unknown as PluginThemeColors,
+        description: o.description as string | undefined,
+    };
 }
 
 export function pluginsActivating(): boolean {
@@ -157,7 +191,25 @@ function instrumentLiveness(context: PluginContext, pluginId: string): void {
     wrap(context.events, 'on', 'events.on', true);
     wrap(context.events, 'once', 'events.once', true);
     wrap(context.ui, 'createStatusBarItem', 'ui.createStatusBarItem', true);
-    wrap(context.ui.theme, 'register', 'ui.theme.register', true);
+    const themeApi = context.ui.theme as unknown as Record<string, unknown>;
+    const register = themeApi.register;
+    if (typeof register === 'function') {
+        themeApi.register = function (this: unknown, ...args: unknown[]) {
+            const out = (register as (...a: unknown[]) => unknown).apply(this, args);
+            if (!manifestThemePlugins.has(pluginId)) {
+                const plain = activatingPlugins.has(pluginId) ? plainThemeOptions(args[0]) : null;
+                if (plain) {
+                    let list = pluginCodeThemes.get(pluginId);
+                    if (!list) pluginCodeThemes.set(pluginId, (list = []));
+                    list.push(plain);
+                    notifyPluginRegistry();
+                } else {
+                    markPluginLive(pluginId, 'ui.theme.register');
+                }
+            }
+            return out;
+        };
+    }
     for (const key of Object.keys(context.ui)) {
         if (key === 'theme' || key === 'createStatusBarItem') continue;
         wrap(context.ui, key, `ui.${key}`, false);

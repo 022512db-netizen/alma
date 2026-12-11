@@ -27787,3 +27787,17 @@ The presend summary block (turnprep.PresendSummary) adds goSubagentModelFlags'
 early serving stayed off: "schema off", "migration failed", "schema left:
 <step>", "steps off", "step left: <step>", "ready off" or "marker not
 written". Step names are the code's own (Server.earlyWhy).
+
+## G372 — themes a plugin's code registers keep it dormant
+
+After G361 the boot wakes "plugins enabled (theme)" were plugins whose
+activate() calls ui.theme.register itself (catppuccin-theme does, for four
+themes). context.ts now keeps such a theme, when registered during
+activate() with plain string colors, as data (pluginCodeThemesOf) instead
+of marking the plugin live; the liveness report carries it per plugin with
+codeThemes: true. Go stores it in go-plugin-live.json (LiveEntry.Themes)
+and plugins.DormantThemes serves it ahead of the manifest's themes, as
+context.ts builds it (id plugin:name, author, previewColors). A register
+after activate(), or of anything but strings, still makes the plugin live.
+An entry an older Node wrote drops its ui.theme.register once on the first
+codeThemes report. Apply stays Node's.

@@ -6,8 +6,9 @@ package plugins
 // registrations no longer make a plugin live (context.ts
 // setPluginManifestThemes): Go builds the same themes from the manifest,
 // so a plugin whose only live call was its manifest's themes stays
-// dormant and Node is not started at launch for it. A theme a plugin's
-// code registers still makes it live.
+// dormant and Node is not started at launch for it. G372: a theme a
+// plugin's code registers while it activates is reported as data and
+// served the same way; one registered later still makes it live.
 
 import (
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -15,8 +16,8 @@ import (
 
 // DormantThemes is themeManager.getAllThemes() of a Node that activated
 // every enabled plugin of set while every one is dormant: each plugin's
-// manifest themes, in activation (scan) order. ok=false when Go cannot
-// tell.
+// themes, in activation (scan) order: those its code registered (G372),
+// then its manifest's. ok=false when Go cannot tell.
 func DormantThemes(set Set) ([]*jsonx.Object, bool) {
 	if !set.Known || set.Hooks || len(set.disks) != len(set.Enabled) || len(set.dormant) != len(set.Enabled) {
 		return nil, false
@@ -26,6 +27,18 @@ func DormantThemes(set Set) ([]*jsonx.Object, bool) {
 	for i, d := range set.disks {
 		if set.dormant[i] == nil {
 			return nil, false
+		}
+		for _, raw := range set.dormant[i].Themes {
+			th, ok := codeTheme(d, raw)
+			if !ok {
+				return nil, false
+			}
+			id, _ := th.Val("id").(string)
+			if seen[id] {
+				return nil, false
+			}
+			seen[id] = true
+			out = append(out, th)
 		}
 		c, _ := jsonx.AsObject(d.m.Val("contributes"))
 		if c == nil {
@@ -96,6 +109,61 @@ func manifestTheme(d *disk, t any) (*jsonx.Object, bool) {
 	th.Set("type", typ)
 	th.Set("colors", colors)
 	th.Set("description", desc)
+	if !setAuthor(d, th) {
+		return nil, false
+	}
+	setPreview(th, colors)
+	return th, true
+}
+
+// codeTheme is the PluginTheme context.ts's ui.theme.register builds of
+// the options a plugin's code passed (G372; Node reports only strings).
+func codeTheme(d *disk, raw []byte) (*jsonx.Object, bool) {
+	v, err := jsonx.Parse(raw)
+	if err != nil {
+		return nil, false
+	}
+	o, isObj := jsonx.AsObject(v)
+	if !isObj || o == nil {
+		return nil, false
+	}
+	name, ok1 := o.Val("name").(string)
+	label, ok2 := o.Val("displayName").(string)
+	typ, ok3 := o.Val("type").(string)
+	colors, ok4 := jsonx.AsObject(o.Val("colors"))
+	if !ok1 || !ok2 || !ok3 || !ok4 || colors == nil {
+		return nil, false
+	}
+	for _, k := range colors.Keys() {
+		if _, isStr := colors.Val(k).(string); !isStr {
+			return nil, false
+		}
+	}
+	pluginID := d.id()
+	th := jsonx.NewRecord(9)
+	th.Set("id", pluginID+":"+name)
+	th.Set("pluginId", pluginID)
+	th.Set("name", name)
+	th.Set("displayName", label)
+	th.Set("type", typ)
+	th.Set("colors", colors)
+	if o.Has("description") {
+		desc, isStr := o.Val("description").(string)
+		if !isStr {
+			return nil, false
+		}
+		th.Set("description", desc)
+	}
+	if !setAuthor(d, th) {
+		return nil, false
+	}
+	setPreview(th, colors)
+	return th, true
+}
+
+// setAuthor sets the theme's author as context.ts does: the manifest's
+// author string, or its name; false when that read throws in Node.
+func setAuthor(d *disk, th *jsonx.Object) bool {
 	switch a := d.m.Val("author").(type) {
 	case string:
 		th.Set("author", a)
@@ -103,16 +171,20 @@ func manifestTheme(d *disk, t any) (*jsonx.Object, bool) {
 		if a != nil && a.Has("name") {
 			n, isStr := a.Val("name").(string)
 			if !isStr {
-				return nil, false
+				return false
 			}
 			th.Set("author", n)
 		}
 	default:
-		return nil, false // author.name of a non-object throws: no theme
+		return false // author.name of a non-object throws: no theme
 	}
+	return true
+}
+
+// setPreview is themeManager.registerTheme's previewColors.
+func setPreview(th, colors *jsonx.Object) {
 	pick := func(k string) any { return colors.Val(k) }
 	th.Set("previewColors", []any{pick("background"), pick("primary"), pick("accent"), pick("secondary"), pick("muted"), pick("foreground")})
-	return th, true
 }
 
 // manifestColors is transformManifestColors(colors || {}, typ).
