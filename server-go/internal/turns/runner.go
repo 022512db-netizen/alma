@@ -391,9 +391,10 @@ func (r *Runner) CompletionModel(providerID, modelID string, prov *nodebridge.Tu
 // CompletionModelWith is CompletionModel on another fetch: server.ts
 // getAIModel for a call that sends no llmRequestHints (testProvider's
 // networkFetch, with its retries and header timeout). An opencode-go call
-// runs in testProvider's own session, alma-provider-test-<id> (G368).
-func (r *Runner) CompletionModelWith(fetch providerutils.FetchFunc, providerID, modelID string, prov *nodebridge.TurnProvider) (provider.LanguageModel, error) {
-	p := &nodebridge.TurnPrepareResponse{ProviderID: providerID, ModelID: modelID, Provider: prov}
+// runs in testProvider's own session, alma-provider-test-<id> (G368);
+// aihubmixResponses is AIHubMix's catalog answer for an aihubmix row (G370).
+func (r *Runner) CompletionModelWith(fetch providerutils.FetchFunc, providerID, modelID string, prov *nodebridge.TurnProvider, aihubmixResponses bool) (provider.LanguageModel, error) {
+	p := &nodebridge.TurnPrepareResponse{ProviderID: providerID, ModelID: modelID, Provider: prov, AihubmixResponses: aihubmixResponses}
 	if prov != nil && prov.Type == "opencode-go" {
 		p.ThreadID = "alma-provider-test-" + providerID
 	}

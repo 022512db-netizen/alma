@@ -85,6 +85,7 @@ type row struct {
 	baseURL, customHeaders    sql.NullString
 	availableModels           sql.NullString
 	useMaxCompletion, enabled sql.NullBool
+	aihubmixResponses         *bool // G370: nil, Node's
 }
 
 // Model is getAIModelByProviderId(providerID, modelID, { usage }): nil, nil
@@ -117,6 +118,9 @@ func (s *Service) Model(ctx context.Context, providerID, modelID string, u Usage
 	// G338: providerForModel, a per-model key in place of the provider's.
 	if r.apiKey, err = providers.ModelAPIKey(r.apiKey, providers.KeyRoutesOf(db, providerID), modelID); err != nil {
 		return nil, nodeBecause("model key route")
+	}
+	if r.typ == "aihubmix" {
+		r.aihubmixResponses = aihubmixWire(ctx, db, providerID, modelID) // G370
 	}
 	m, err := s.raw(r, modelID, models)
 	if err != nil {
@@ -408,6 +412,10 @@ func (s *Service) raw(r row, modelID string, models []modelEntry) (provider.Lang
 		return s.custom(r, modelID, models)
 	case "opencode-go": // G354
 		return turns.OpenCodeGoModel(key, base, modelID, r.availableModels.String, net)
+	case "aihubmix": // G370
+		if r.aihubmixResponses != nil {
+			return turns.AihubmixRawModel(key, base, modelID, *r.aihubmixResponses, net), nil
+		}
 	}
 	return nil, nodeBecause("provider type " + typeWord(r.typ))
 }

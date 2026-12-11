@@ -33,7 +33,7 @@ func TestG368ProviderTestSession(t *testing.T) {
 			got = append(got, req.Header.Get("x-opencode-session"))
 			return nil, errB6Stop
 		}
-		m, err := r.CompletionModelWith(fetch, "ocg", "m", &nodebridge.TurnProvider{Type: c.typ})
+		m, err := r.CompletionModelWith(fetch, "ocg", "m", &nodebridge.TurnProvider{Type: c.typ}, false)
 		if err != nil {
 			t.Fatalf("%s: %v", c.typ, err)
 		}

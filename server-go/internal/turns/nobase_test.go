@@ -67,7 +67,7 @@ func TestDBModelCustomNoBaseURL(t *testing.T) {
 			urls = append(urls, req.URL.String())
 			return nil, errB6Stop
 		}
-		m, err := r.CompletionModelWith(fetch, row.id, "m", &nodebridge.TurnProvider{Type: "custom"})
+		m, err := r.CompletionModelWith(fetch, row.id, "m", &nodebridge.TurnProvider{Type: "custom"}, false)
 		if err != nil {
 			t.Fatalf("%s: %v", row.id, err)
 		}

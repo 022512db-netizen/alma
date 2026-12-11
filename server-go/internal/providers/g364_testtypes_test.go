@@ -16,7 +16,7 @@ func TestG364ProviderTestTypes(t *testing.T) {
 		"google": "gemini-2.0-flash", "deepseek": "gpt-4o-mini", "azure": "gpt-4o-mini", "openrouter": "gpt-4o-mini",
 		"moonshot": "gpt-4o-mini", "volcengine": "gpt-4o-mini", "zai-coding-plan": "gpt-4o-mini",
 		"kimi-coding-plan": "gpt-4o-mini", "ollama": "gpt-4o-mini", "cloudflare-ai-gateway": "gpt-4o-mini",
-		"opencode-go": "gpt-4o-mini", // G368
+		"opencode-go": "gpt-4o-mini", "aihubmix": "gpt-4o-mini", // G368, G370
 	}
 	for typ := range served {
 		r.insert(t, map[string]any{"id": "p-" + typ, "type": typ, "baseURL": "https://example.invalid/v1"})
@@ -35,14 +35,12 @@ func TestG364ProviderTestTypes(t *testing.T) {
 		t.Errorf("built %v", *built)
 	}
 
-	r.insert(t, map[string]any{"id": "hub", "type": "aihubmix"})
 	r.insert(t, map[string]any{"id": "cop", "type": "copilot"})
 	r.insert(t, map[string]any{"id": "acp", "type": "acp", "apiKey": ""})
 	r.insert(t, map[string]any{"id": "nobase", "type": "custom", "baseURL": ""})
 	r.insert(t, map[string]any{"id": "ok", "type": "custom", "baseURL": r.url})
 	for _, c := range []struct{ id, body, why string }{
 		{"plugin:x", `{}`, "plugin provider"},
-		{"hub", `{}`, "provider type"},
 		{"cop", `{}`, "provider type"},
 		{"acp", `{}`, "acp provider"},
 		{"nobase", `{}`, "custom provider shape"},

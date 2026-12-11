@@ -27764,3 +27764,18 @@ and /api/plugin-themes woke Node with no why (a bare ErrDefer).
 pluginsIdleWhy now names it in fixed phrases: not idle, plugin set off,
 no plugins dir, plugin set unknown, plugin hooks, plugin commands unknown,
 plugin themes unknown.
+
+## G370 — aihubmix's Responses lookup in Go
+
+getAIModel picks AIHubMix's wire from `provider.isResponseAPI ||
+getAihubmixModelMetadata(id)?.endpoints.includes('responses')`. Go now keeps
+that list with the catalog it already fetches (modelcaps `ahmResp`,
+`Catalog.AihubmixResponses`), so:
+
+- POST /api/providers/:id/test serves aihubmix in Go (server.ts's getAIModel,
+  with its 128K-output beta for Claude 3.7);
+- toolgen builds an aihubmix tool model in Go (ai-model.ts's case, no beta:
+  `turns.AihubmixRawModel`) once the server sets `toolgen.SetAihubmixLookup`;
+  without it the call stays Node's ("provider type aihubmix").
+
+Still Node's: turnprep/wirestate's aihubmix summary model.

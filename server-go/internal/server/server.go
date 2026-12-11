@@ -1200,8 +1200,10 @@ func New(cfg Config) *Server {
 				}
 			}
 		}
-		return cr.CompletionModelWith(net, providerID, modelID, tp)
+		// G370: getAIModel's aihubmix wire, from AIHubMix's catalog.
+		return cr.CompletionModelWith(net, providerID, modelID, tp, typ == "aihubmix" && s.Caps.AihubmixResponses(context.Background(), modelID))
 	}
+	toolgen.SetAihubmixLookup(s.Caps.AihubmixResponses) // G370
 	s.Providers.Register(r)
 	s.Providers.RegisterImage(r)                // B32
 	s.Providers.RegisterProxyTest(r)            // B58

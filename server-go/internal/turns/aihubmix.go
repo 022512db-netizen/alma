@@ -88,3 +88,10 @@ func aihubmixModel(pr typedProvider, modelID string, fetch providerutils.FetchFu
 		TransformRequestBody: removeOrphanedToolChoice,
 	}).ChatModel(modelID)
 }
+
+// AihubmixRawModel is ai-model.ts getAIModel's 'aihubmix' case (no 128K
+// beta): Responses when the provider says so or AIHubMix's catalog lists a
+// responses endpoint for the model (G370).
+func AihubmixRawModel(apiKey, baseURL, modelID string, responses bool, fetch providerutils.FetchFunc) provider.LanguageModel {
+	return aihubmixModel(typedProvider{Type: "aihubmix", APIKey: &apiKey, BaseURL: baseURL, IsResponseAPI: responses, AihubmixNoOutput128K: true}, modelID, fetch)
+}

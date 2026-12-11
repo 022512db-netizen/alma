@@ -120,6 +120,7 @@ func ParseAihubmixCatalog(payload any) map[string]*object {
 func (c *Catalog) aihubmixRefresh() {
 	var models map[string]*object
 	var names map[string][2]string
+	var resp map[string]bool
 	err := func() error {
 		if c.Fetch == nil {
 			return context.Canceled
@@ -133,6 +134,7 @@ func (c *Catalog) aihubmixRefresh() {
 		}
 		models = ParseAihubmixCatalog(v)
 		names = aihubmixNames(v)
+		resp = aihubmixResponsesOf(v)
 		return nil
 	}()
 	c.mu.Lock()
@@ -142,7 +144,7 @@ func (c *Catalog) aihubmixRefresh() {
 		log.Printf("[AIHubMix] Detailed model catalog unavailable: %v", err)
 		return
 	}
-	c.ahm, c.ahmNames, c.ahmAt, c.ahmFail = models, names, c.now(), time.Time{}
+	c.ahm, c.ahmNames, c.ahmResp, c.ahmAt, c.ahmFail = models, names, resp, c.now(), time.Time{}
 }
 
 // aihubmixCatalog is getAihubmixModelCatalog: a stale catalog is served
@@ -250,4 +252,40 @@ func (c *Catalog) AihubmixMeta(ctx context.Context, id string) (name, descriptio
 	}
 	e, ok := c.ahmNames[jsLower(trimJS(id))]
 	return e[0], e[1], ok
+}
+
+// aihubmixResponsesOf is parseAihubmixModelCatalog's endpoints, kept as
+// whether they include "responses", by lowered model_id (G370).
+func aihubmixResponsesOf(payload any) map[string]bool {
+	out := map[string]bool{}
+	root, _ := jsonx.AsObject(payload)
+	var rows []any
+	if root != nil {
+		rows, _ = root.Val("data").([]any)
+	}
+	for _, raw := range rows {
+		m, ok := jsonx.AsObject(raw)
+		if !ok {
+			continue
+		}
+		idv, _ := m.Val("model_id").(string)
+		id := trimJS(idv)
+		if id == "" {
+			continue
+		}
+		out[jsLower(id)] = has(stringList(m.Val("endpoints")), "responses")
+	}
+	return out
+}
+
+// AihubmixResponses is getAihubmixModelMetadata(id)?.endpoints
+// .includes('responses') === true (G370): getAIModel's aihubmix wire
+// choice. It waits for a cold catalog as Node does.
+func (c *Catalog) AihubmixResponses(ctx context.Context, id string) bool {
+	if id == "" || c.aihubmixCatalog(ctx) == nil {
+		return false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.ahmResp[jsLower(trimJS(id))]
 }

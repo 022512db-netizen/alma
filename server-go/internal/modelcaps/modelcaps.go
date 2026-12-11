@@ -126,6 +126,7 @@ type Catalog struct {
 
 	ahm         map[string]*object   // AIHubMix capabilities by lowered model_id; nil: no cache
 	ahmNames    map[string][2]string // G356: the same entries' name and description
+	ahmResp     map[string]bool      // G370: the entries whose endpoints list responses
 	ahmAt       time.Time
 	ahmFail     time.Time
 	ahmInflight chan struct{}
