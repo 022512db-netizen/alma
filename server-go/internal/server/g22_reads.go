@@ -72,6 +72,11 @@ var teamIdleReads = map[string]bool{
 }
 
 func (s *Server) teamRead(ctx context.Context, what string, args map[string]string) (*jsonx.Object, error) {
+	// G323: a read that came while the launch's lazyBoot runs waits for it:
+	// the boot starts the member's watcher and the host's listener in Go
+	// (teamMemberIdle, teamHostIdle), and the desktop app's first GET
+	// /api/team/status at launch found neither and woke Node.
+	s.awaitLazyBoot(ctx)
 	if o, ok := s.teamReadIdle(ctx, what); ok {
 		return o, nil
 	}
@@ -151,6 +156,7 @@ func (s *Server) teamReadIdle(ctx context.Context, what string) (*jsonx.Object, 
 // The rest (me, join, leave, enable, the channel and member writes) change
 // settings, rows or the client, and are Node's.
 func (s *Server) teamWrite(ctx context.Context, body *jsonx.Object) (*jsonx.Object, error) {
+	s.awaitLazyBoot(ctx) // G323, as teamRead
 	if o, ok := s.teamInviteRevoke(ctx, body); ok {
 		return o, nil
 	}

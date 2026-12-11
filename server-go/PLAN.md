@@ -27066,3 +27066,20 @@ is not a string, an unset HOME, and an errno outside dirsError's map.
   ALMA_NODE_ACTIVITY_MEMORY=1.
 - Tests: memories/g322_test.go (fake local model, mockllm dedup, the
   Node hand-off of the rest).
+
+## G323: a member's team status at launch waits for the boot
+
+The desktop app reads GET /api/team/status as soon as it connects. For a
+team member, that read could arrive while Run was still in lazyBoot,
+before the boot had started the member's watcher (teamMemberIdle, G47)
+and the host's listener (teamHostIdle, G283). teamRead found neither, so
+it handed the read to Node (`wake bridge TeamRead <- teamRead` at
+launch).
+
+teamRead and teamWrite now call awaitLazyBoot first, as personal does
+(G273/G285). The wait only happens while the boot is pending, and is
+bounded by lazyBootWait. If the boot leaves the team to Node, the read
+still goes there. Kill switch: ALMA_NODE_GEN_LAZY_BOOTWAIT=1.
+
+Test: TestG323TeamReadWaitsForBoot. A status read during the boot waits;
+once the boot stores the watcher, Go answers it and Node stays idle.
