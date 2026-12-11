@@ -2321,6 +2321,12 @@ func (s *Server) awaitHandovers(ctx context.Context) {
 	s.awaitPersonal(ctx) // G38a: Node holds the agent Go attached
 }
 
+// Booting marks the launch's lazyBoot as pending before the listener
+// serves (G285): Serve and Run start together, so a route that came
+// before Run's first line (the desktop app connects at once) found no boot
+// pending and woke Node for a service the boot then attached in Go.
+func (s *Server) Booting() { s.bootPending.Store(true) }
+
 // Run starts the child and the WebSocket upstreams; it returns when ctx
 // ends, after the child has stopped.
 func (s *Server) Run(ctx context.Context) error {

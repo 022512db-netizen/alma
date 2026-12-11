@@ -270,6 +270,7 @@ func main() {
 
 	hs := &http.Server{Handler: srv, ReadHeaderTimeout: 30 * time.Second}
 	serveErr := make(chan error, 1)
+	srv.Booting() // G285: a request before Run waits for its lazyBoot
 	go func() { serveErr <- hs.Serve(l) }()
 	runDone := make(chan struct{})
 	var runErr error
