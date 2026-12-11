@@ -368,9 +368,9 @@ func TestFetchStatusHandling(t *testing.T) {
 	if code, o = r.fetchModels(t, "un"); code != 400 || o.Val("error") != "Unsupported provider type" {
 		t.Fatalf("unknown: %d", code)
 	}
-	r.insert(t, map[string]any{"id": "or", "type": "openrouter"})
-	if _, err := r.do(t, "POST", "/api/providers/or/models/fetch", ""); !errors.Is(err, httpx.ErrDefer) {
-		t.Fatalf("openrouter: %v", err)
+	r.insert(t, map[string]any{"id": "ah", "type": "aihubmix"})
+	if _, err := r.do(t, "POST", "/api/providers/ah/models/fetch", ""); !errors.Is(err, httpx.ErrDefer) {
+		t.Fatalf("aihubmix: %v", err)
 	}
 	if code, _ = r.fetchModels(t, "missing"); code != 404 {
 		t.Fatalf("missing: %d", code)

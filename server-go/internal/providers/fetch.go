@@ -246,10 +246,10 @@ var (
 	versionSuffix   = regexp.MustCompile(`(?i)/v\d+[a-z]*$`)
 )
 
-// deferredFetchTypes need Node: catalog files (aihubmix, openrouter),
+// deferredFetchTypes need Node: catalog files (aihubmix),
 // OAuth tokens (copilot, claude-subscription), ACP agent processes, the
 // opencode-go URL resolver.
-var deferredFetchTypes = map[string]bool{"aihubmix": true, "openrouter": true, "opencode-go": true, "copilot": true, "claude-subscription": true, "acp": true}
+var deferredFetchTypes = map[string]bool{"aihubmix": true, "opencode-go": true, "copilot": true, "claude-subscription": true, "acp": true}
 
 // FetchModels is POST /api/providers/:id/models/fetch.
 func (s *Service) FetchModels(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
@@ -562,6 +562,10 @@ func (s *Service) fetchList(ctx context.Context, row *jsonx.Object, typ, apiKey,
 			},
 			static([]string{"gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-pro", "gemini-1.5-flash", "gemini-1.0-pro"}, nil, "google"))
 		return list, "", er, err
+
+	case "openrouter": // G353
+		list, err := s.fetchOpenRouter(ctx, row, apiKey, baseURL)
+		return list, "", nil, err
 
 	case "deepseek", "zai-coding-plan":
 		def, capType := "https://api.deepseek.com", "deepseek"

@@ -27561,3 +27561,14 @@ no turn built, registry, builder). The builder's own why can name a tool
 or a model, so it is never sent (its log line keeps it). The personal
 agent's host ops name their method too ("Personal <- personal.(*NodeHost).
 HerdrChats"): op, quick and str join G350's bridgeWrappers.
+
+## G353: OpenRouter's model list fetched in Go
+
+POST /api/providers/:id/models/fetch for an 'openrouter' provider woke Node
+(3 users in the wake telemetry). Go now fetches /models and /images/models
+side by side, merges them by id as mergeOpenRouterModelCatalogs does, puts
+the catalog's context_length and image modalities over the capabilities
+lookup, logs a partial catalog, and falls back to the four fixed ids when
+neither answers. A truthy non-string id or modalities that are not an
+array still go to Node. aihubmix (its metadata catalog), opencode-go,
+copilot, claude-subscription and acp still defer.
