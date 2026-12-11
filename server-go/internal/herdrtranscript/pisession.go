@@ -16,6 +16,7 @@ import (
 	"sync"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/nodepath"
 )
 
 // IsPiAgent is isPiAgent: pi itself or oh-my-pi (omp).
@@ -89,25 +90,7 @@ func realOr(p string) string {
 }
 
 // nodeTmpdir is os.tmpdir().
-func nodeTmpdir() string {
-	if runtime.GOOS == "windows" {
-		return os.TempDir()
-	}
-	t := os.Getenv("TMPDIR")
-	if t == "" {
-		t = os.Getenv("TMP")
-	}
-	if t == "" {
-		t = os.Getenv("TEMP")
-	}
-	if t == "" {
-		t = "/tmp"
-	}
-	if len(t) > 1 && strings.HasSuffix(t, "/") {
-		t = t[:len(t)-1]
-	}
-	return t
-}
+func nodeTmpdir() string { return nodepath.Tmpdir(runtime.GOOS, os.Getenv) }
 
 var reDirSeps = regexp.MustCompile(`[/\\:]`)
 

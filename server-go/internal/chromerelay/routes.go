@@ -333,7 +333,7 @@ func (h *Hub) screenshot(w http.ResponseWriter, r *http.Request, body []byte, ov
 	if err != nil {
 		return fail(w, r, 500, err, "Failed to take screenshot")
 	}
-	p := filepath.Join(os.TempDir(), "alma-screenshot-"+strconv.FormatInt(time.Now().UnixMilli(), 10)+".png")
+	p := filepath.Join(nodeTmpdir(), "alma-screenshot-"+strconv.FormatInt(time.Now().UnixMilli(), 10)+".png")
 	if err := os.WriteFile(p, buf, 0o666); err != nil {
 		return fail(w, r, 500, fsError(err, "open", p, ""), "Failed to take screenshot")
 	}

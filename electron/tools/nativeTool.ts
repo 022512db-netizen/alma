@@ -67,14 +67,15 @@ export function tagNativeTool<T extends object>(
 /**
  * On Windows the Go turn runs only the tools whose win32 paths it matches
  * (native_path_windows.go, pinned by nativeWindows.go.test.ts; Bash under
- * Git Bash by native_bash_windows.go, pinned by nativeBashWindows.go.test.ts;
+ * Git Bash or PowerShell by native_bash_windows.go, pinned by
+ * nativeBashWindows.go.test.ts, PowerShell found as libuv's search_path;
  * WebFetch, WebSearch and ToolSearch, which touch no paths, as everywhere;
  * run_script in Go's Bun sandbox, with libuv's required variables; Skill
  * and SlashCommand, /ls in the file system's order; Task and TaskOutput,
  * the subagent's environment note naming Git Bash or PowerShell;
- * PresentationValidate, its output_path by path.win32.relative);
- * the browsers stay Node's there.
- * Bash under PowerShell is never sent to Go.
+ * PresentationValidate, its output_path by path.win32.relative; the
+ * in-app browser and Chrome relay tools, screenshots under os.tmpdir()
+ * as Node names it, TEMP before TMP).
  */
 const WINDOWS_NATIVE_KINDS: ReadonlySet<string> = new Set([
     'Read',
@@ -104,6 +105,29 @@ const WINDOWS_NATIVE_KINDS: ReadonlySet<string> = new Set([
     'Task',
     'TaskOutput',
     'PresentationValidate',
+    'BrowserOpen',
+    'BrowserClick',
+    'BrowserType',
+    'BrowserEval',
+    'BrowserBack',
+    'BrowserForward',
+    'BrowserReload',
+    'BrowserClose',
+    'BrowserRead',
+    'BrowserReadDom',
+    'BrowserScreenshot',
+    'ChromeRelayListTabs',
+    'ChromeRelayNavigate',
+    'ChromeRelayClick',
+    'ChromeRelayType',
+    'ChromeRelayScreenshot',
+    'ChromeRelayRead',
+    'ChromeRelayReadDom',
+    'ChromeRelayEval',
+    'ChromeRelayScroll',
+    'ChromeRelayUpload',
+    'ChromeRelayBack',
+    'ChromeRelayForward',
 ]);
 
 /** Go may run this kind on this platform. */

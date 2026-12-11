@@ -26768,3 +26768,15 @@ Node-less turn there had no setup for it (almaBin read nodePaths). Now:
   it is not found or NoDefaultCurrentDirectoryInExePath is set.
 - Spawn errors name the shell's type as Node's label does.
 - Kill switch: ALMA_NODE_WIN_PWSH=1 (Bash under PowerShell is Node's again).
+
+## G301 — the browser tools run in Go on Windows
+
+- Browser* (the app's in-app browser host) and ChromeRelay* (the Go hub)
+  have no win32 branch in Node; nativeTool.ts and turnprep add them to the
+  Windows kinds, so a Windows turn no longer wakes Node for them.
+- nodepath.Tmpdir is os.tmpdir(): on Windows TEMP before TMP (Go's
+  os.TempDir reads TMP first, then the profile), else TMPDIR, TMP, TEMP,
+  /tmp. ChromeRelayScreenshot's files, the screenshot route's png and
+  herdrtranscript's copy dirs use it.
+- The thumbnail stays darwin-only (sips), as in Node.
+- Known on Windows: herdrtranscript's golden tests (posix paths) fail there.

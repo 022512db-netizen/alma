@@ -23,6 +23,7 @@ import (
 	"unicode/utf16"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/nodepath"
 )
 
 // ToolKind reports a ChromeRelay* tool RunTool runs.
@@ -197,8 +198,8 @@ func (h *Hub) screenshotTool(ctx context.Context, tabID any) (*jsonx.Object, err
 		return out, nil
 	}
 	ts := strconv.FormatInt(time.Now().UnixMilli(), 10)
-	fullFile := filepath.Join(os.TempDir(), "alma-chrome-screenshot-full-"+ts+".jpg")
-	thumbFile := filepath.Join(os.TempDir(), "alma-chrome-screenshot-thumb-"+ts+".jpg")
+	fullFile := filepath.Join(nodeTmpdir(), "alma-chrome-screenshot-full-"+ts+".jpg")
+	thumbFile := filepath.Join(nodeTmpdir(), "alma-chrome-screenshot-thumb-"+ts+".jpg")
 	buf, err := bufferFrom(img)
 	if err != nil {
 		return failed(err)
@@ -230,3 +231,7 @@ func (h *Hub) screenshotTool(ctx context.Context, tabID any) (*jsonx.Object, err
 	setDef(out, "title", get(raw, "title"))
 	return out, nil
 }
+
+// nodeTmpdir is os.tmpdir() (on Windows TEMP before TMP, which Go's
+// os.TempDir reads the other way round).
+func nodeTmpdir() string { return nodepath.Tmpdir(runtime.GOOS, os.Getenv) }

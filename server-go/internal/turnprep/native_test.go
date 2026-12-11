@@ -43,6 +43,12 @@ func TestBuildNativeLocal(t *testing.T) {
 		!NativeAllowed("run_script", cfg, true, "windows") {
 		t.Fatal("windows kinds")
 	}
+	// G301: the browsers run in Go on Windows too.
+	br := &nodebridge.TurnNativeTools{Browser: &struct{}{}, ChromeRelay: &struct{}{}}
+	if !NativeAllowed("BrowserScreenshot", br, false, "windows") || !NativeAllowed("ChromeRelayUpload", br, false, "windows") ||
+		NativeKindOnPlatform("NotATool", "windows") {
+		t.Fatal("windows browsers")
+	}
 	tags := NativeTags([]nodebridge.TurnTool{{Name: "Edit"}, {Name: "a__b"}, {Name: "Recall"}, {Name: "Read"}}, cfg, true, "darwin")
 	if got := string(tagsJSON(tags, []nodebridge.TurnTool{{Name: "Edit"}, {Name: "a__b"}, {Name: "Recall"}, {Name: "Read"}})); got != `[["Edit",{"kind":"EditHashline","safetyMode":"exact"}],["a__b",null],["Recall",null],["Read",{"kind":"Read","safetyMode":"exact"}]]` {
 		t.Fatalf("tags %s", got)

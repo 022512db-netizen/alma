@@ -241,7 +241,13 @@ var windowsNativeKinds = map[string]bool{
 	"AskUserQuestion": true, "PresentationListDesigns": true, "PresentationListLayouts": true,
 	"PresentationListIcons": true, "WebFetch": true, "WebSearch": true, "ToolSearch": true,
 	"run_script": true, "Skill": true, "SlashCommand": true, "Task": true, "TaskOutput": true,
-	"PresentationValidate": true,
+	"PresentationValidate": true, "BrowserOpen": true, "BrowserClick": true, "BrowserType": true,
+	"BrowserEval": true, "BrowserBack": true, "BrowserForward": true, "BrowserReload": true,
+	"BrowserClose": true, "BrowserRead": true, "BrowserReadDom": true, "BrowserScreenshot": true,
+	"ChromeRelayListTabs": true, "ChromeRelayNavigate": true, "ChromeRelayClick": true,
+	"ChromeRelayType": true, "ChromeRelayScreenshot": true, "ChromeRelayRead": true,
+	"ChromeRelayReadDom": true, "ChromeRelayEval": true, "ChromeRelayScroll": true,
+	"ChromeRelayUpload": true, "ChromeRelayBack": true, "ChromeRelayForward": true,
 }
 
 // NativeKindOnPlatform is nativeKindOnPlatform: on Windows Go runs only

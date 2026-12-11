@@ -5,7 +5,7 @@ import { nativeKindOnPlatform, nativeToolsOff } from './nativeTool';
 // (server-go/internal/turns/native_path_windows.go) and the path-free web
 // tools; the rest go to Node.
 describe('native tools per platform', () => {
-    it('runs the path-bound tools and Git Bash in Go on Windows, the rest in Node', () => {
+    it('runs the path-bound tools, the shells and the browsers in Go on Windows, the rest in Node', () => {
         for (const kind of [
             'Read',
             'Write',
@@ -28,10 +28,14 @@ describe('native tools per platform', () => {
             'Task',
             'TaskOutput',
             'PresentationValidate',
+            'BrowserOpen',
+            'BrowserScreenshot',
+            'ChromeRelayClick',
+            'ChromeRelayScreenshot',
         ]) {
             expect(nativeKindOnPlatform(kind, 'win32')).toBe(true);
         }
-        for (const kind of ['BrowserOpen', 'ChromeRelayClick']) {
+        for (const kind of ['EditFile', 'NotATool']) {
             expect(nativeKindOnPlatform(kind, 'win32')).toBe(false);
             expect(nativeKindOnPlatform(kind, 'darwin')).toBe(true);
             expect(nativeKindOnPlatform(kind, 'linux')).toBe(true);
