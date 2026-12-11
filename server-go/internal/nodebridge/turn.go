@@ -984,6 +984,9 @@ type TurnRetryState struct {
 	Attempt    int  `json:"attempt"`
 	Failures   int  `json:"failures"`
 	Progressed bool `json:"progressed,omitempty"`
+	// TokenLimitTried (G281): the send's token-limit compaction ran
+	// (turn.hasAttemptedTokenLimitCompaction): a second overflow ends it.
+	TokenLimitTried bool `json:"tokenLimitTried,omitempty"`
 }
 
 // Retry branches (TurnFinishResponse.Retry).

@@ -91,6 +91,7 @@ func (t *turn) keepSummaryModel(raw json.RawMessage) {
 	var w presendWire
 	if json.Unmarshal(raw, &w) == nil && w.Summary.ProviderID != "" {
 		t.summaryModel = &w.Summary
+		t.keepRecoveryPrep(&w)
 	}
 }
 

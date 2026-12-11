@@ -957,6 +957,9 @@ type turn struct {
 	// which a Node-less turn's mid-turn compaction summarises with when it
 	// is not the turn's own model (compaction_summary.go).
 	summaryModel *TurnStartSummaryModel
+	// tokenRecovery (G281) is what the token-limit recovery reads off the
+	// pre-send compaction block (nil: prepare sent none).
+	tokenRecovery *recoveryPrep
 	// steerFolded (G7 step 5): a steering fold ran. Node's takeSteering
 	// pushes the steers onto turn.messages, which is uiMessagesForCompaction
 	// too when prepare kept the array (no notice, plugin hook or

@@ -180,7 +180,7 @@ func (t *turn) localTurnFinish(ctx context.Context, b localBridge, req nodebridg
 	}
 	o := req.Outcome
 	if o == nil {
-		return t.localErrorEnd(ctx, req.Error)
+		return t.localErrorEnd(ctx, req.Error, req.CapturedError)
 	}
 	t.localProviderMark(o)
 	return t.localSuccess(ctx, o, req.CapturedError)
@@ -188,7 +188,7 @@ func (t *turn) localTurnFinish(ctx context.Context, b localBridge, req nodebridg
 
 // localErrorEnd is finalizeTurnError, and for the error it rethrows the
 // retry shell's catch (G25, localretry.go).
-func (t *turn) localErrorEnd(ctx context.Context, e *nodebridge.TurnError) *nodebridge.TurnFinishResponse {
+func (t *turn) localErrorEnd(ctx context.Context, e, captured *nodebridge.TurnError) *nodebridge.TurnFinishResponse {
 	resp := &nodebridge.TurnFinishResponse{OK: true}
 	t.localNotice, t.localNoticeLate = nil, false
 	retry := t.localRetryOn()
@@ -206,6 +206,16 @@ func (t *turn) localErrorEnd(ctx context.Context, e *nodebridge.TurnError) *node
 				return resp
 			}
 			localGap(t, "the error ends the turn without the retry shell")
+		}
+		// G281: errorToCheck = turn.capturedStreamError ?? error.
+		check, technical := e, formatGenerationError(e)
+		if captured != nil {
+			check, technical = captured, formatCapturedError(captured)
+		}
+		if t.isTokenLimitOn(check) {
+			log.Printf("[TokenLimit] Detected token limit error, throwing for retry with compaction")
+			t.localTokenLimit(check, technical, resp)
+			return resp
 		}
 	}
 	resp.EndState = t.localEndStateID()
@@ -413,6 +423,17 @@ func (t *turn) localSuccess(ctx context.Context, o *nodebridge.TurnOutcome, capt
 	}
 
 	if captured != nil {
+		// G281: a token-limit error first, for the compaction retry.
+		if t.isTokenLimitOn(captured) {
+			log.Printf("[TokenLimit] Captured stream error is a token limit error, throwing for retry with compaction")
+			t.localAttemptCleanup(ctx, o.MessageStorageID, localCapturedCandidate(captured))
+			t.localUsageNow(ctx, resp)
+			resp.Completed = nil
+			if !t.localTakenOver() {
+				t.localTokenLimit(captured, formatCapturedError(captured), resp)
+			}
+			return resp
+		}
 		// G25: a retryable captured error is thrown for the retry shell
 		// (finalizeTurnError's cleanup, then its catch).
 		cand := localCapturedCandidate(captured)

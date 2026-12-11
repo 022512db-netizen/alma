@@ -26,9 +26,9 @@ package turns
 //     registry's entry over (Runner.RetakeGen: Node's one activeGenerations
 //     entry across attempts).
 //
-// Left as before (the error ends the turn, logged as a gap): the token
-// limit compaction retry and the image / thinking-binding rejection
-// retries.
+// The token-limit compaction retry is G281's (tokenlimit_local.go). Left
+// as before (the error ends the turn, logged as a gap): the image /
+// thinking-binding rejection retries.
 //
 // Kill switch ALMA_NODE_LOCAL_RETRY=1 (also ALMA_NODE_TURN_RETRY=1 and
 // ALMA_NODE_TURN_FINISH=1): an error ends the turn, as before.
