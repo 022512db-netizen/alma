@@ -611,10 +611,6 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request, raw []byte, ove
 	if !ok1 || !ok2 || strings.ContainsRune(p, 0) {
 		return errDefer
 	}
-	if runtime.GOOS == "windows" && p == "This PC" {
-		// The drives list of GET /api/fs/browse, which Node refuses.
-		return errDefer
-	}
 	if isTemp != nil {
 		if _, ok := isTemp.(bool); !ok {
 			return errDefer
@@ -639,6 +635,11 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request, raw []byte, ove
 		if err != nil {
 			return err
 		}
+	}
+	// The drives list (GET /api/fs/browse) is not a folder.
+	if runtime.GOOS == "windows" && hostID == "" && p == "This PC" {
+		httpx.Error(w, r, 400, "Choose a drive or a folder in it.")
+		return nil
 	}
 	// getWorkspaceByPath(path, remoteHostId ?? null): "" is a string host.
 	var existing *workspace

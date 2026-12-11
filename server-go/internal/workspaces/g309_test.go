@@ -38,7 +38,7 @@ func g309Fake(logPath string) int {
 	switch {
 	case len(args) > 2 && args[0] == "pr" && args[1] == "view":
 		_, _ = io.WriteString(os.Stdout, view+"\n")
-	case len(args) > 1 && args[0] == "pr" && (args[1] == "merge" || args[1] == "close"):
+	case len(args) > 1 && args[0] == "pr" && (args[1] == "merge" || args[1] == "close" || args[1] == "checkout"):
 	case len(args) > 1 && args[0] == "pr" && args[1] == "create":
 		_, _ = io.WriteString(os.Stdout, "https://example.invalid/o/r/pull/7\n")
 	case len(args) > 0 && args[0] == "rev-list":

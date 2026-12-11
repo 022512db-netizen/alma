@@ -27021,3 +27021,17 @@ is not a string, an unset HOME, and an errno outside dirsError's map.
   defers (JS toLowerCase and Go's ToLower differ on a few).
 - Tests: TestSnapshotFile runs on Windows too (either separator, any case,
   a rooted path deferred, a link out refused); g319_test.go (every OS).
+
+## G320: PR checkout and "This PC" (Windows)
+
+- POST /api/workspaces/:id/github/pr/:number/checkout deferred on Windows.
+  It is Go's there now: gh found as libuv finds it (ghstatus.LookWinIn,
+  G309), git and the dependency setup as the other worktree routes run
+  them, the worktree's folder name from path.win32.basename (either
+  separator, a drive letter skipped, a drive root's name ""). Kill
+  switch: ALMA_NODE_WIN_GH=1.
+- POST /api/workspaces with path "This PC" (the drives list of
+  GET /api/fs/browse) deferred on Windows; Go answers Node's 400
+  "Choose a drive or a folder in it." after the remote host check.
+- Tests: g320_test.go (basename per OS, the checkout route through the
+  G309 fake gh, This PC on Windows).

@@ -40,9 +40,6 @@ var usedByWorktree = regexp.MustCompile(`already used by worktree at '([^']+)'`)
 type ghRunner func(exact bool, dir string, args ...string) (stdout, errMsg string, ok bool)
 
 func (s *Service) checkoutPR(w http.ResponseWriter, r *http.Request, raw []byte, over bool) error {
-	if runtime.GOOS == "windows" {
-		return errDefer
-	}
 	db := s.db()
 	if db == nil {
 		return errDefer
@@ -84,8 +81,19 @@ func (s *Service) checkoutPR(w http.ResponseWriter, r *http.Request, raw []byte,
 	return nil
 }
 
-// nodeBasename is path.basename: trailing separators do not count.
+// nodeBasename is path.basename: trailing separators do not count. On
+// Windows it is path.win32's: either separator, a drive letter in front
+// skipped (a drive root's is ""), a UNC share's last part kept.
 func nodeBasename(p string) string {
+	if runtime.GOOS == "windows" {
+		if len(p) >= 2 && p[1] == ':' {
+			if c := p[0] | 0x20; c >= 'a' && c <= 'z' {
+				p = p[2:]
+			}
+		}
+		p = strings.TrimRight(p, `/\`)
+		return p[strings.LastIndexAny(p, `/\`)+1:]
+	}
 	trimmed := strings.TrimRight(p, string(filepath.Separator)+"/")
 	if trimmed == "" {
 		return ""
