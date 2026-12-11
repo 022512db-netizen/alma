@@ -26780,3 +26780,13 @@ Node-less turn there had no setup for it (almaBin read nodePaths). Now:
   herdrtranscript's copy dirs use it.
 - The thumbnail stays darwin-only (sips), as in Node.
 - Known on Windows: herdrtranscript's golden tests (posix paths) fail there.
+
+## G302 — the presentations routes answer in Go on Windows
+
+`/api/presentations/model` (and the checks before the preview render) no
+longer wake Node on Windows. `nodepath.Win32Resolve` ports
+path.win32.resolve where the answer needs no cwd (golden-tested against
+Node 22 with two stubbed cwds); a rooted `\x`, a drive-relative `D:x` on
+another drive, and `\\?\` / `\\.\` device paths still defer to Node.
+External paths are checked with path.win32.isAbsolute; a presentationId
+with a backslash defers. The preview render itself stays Node's.

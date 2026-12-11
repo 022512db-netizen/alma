@@ -20,6 +20,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"unicode/utf16"
 	"unicode/utf8"
@@ -38,9 +39,11 @@ const (
 	loadDefer                   // Go cannot tell what Node would do
 )
 
-// simpleSegment is a directory name path.join keeps as one segment.
+// simpleSegment is a directory name path.join keeps as one segment (on
+// Windows a backslash separates too).
 func simpleSegment(s string) bool {
-	return s != "" && s != "." && s != ".." && !strings.ContainsAny(s, "/\x00")
+	return s != "" && s != "." && s != ".." && !strings.ContainsAny(s, "/\x00") &&
+		(runtime.GOOS != "windows" || !strings.ContainsRune(s, '\\'))
 }
 
 func hasLoneSurrogateEscape(b []byte) bool {
@@ -71,8 +74,13 @@ func load(root, name, resolved string) (*jsonx.Object, loadStatus) {
 		return nil, loadSkip // zod rejects it: ignored
 	}
 	out, isStr := o.Val("outputPath").(string)
-	if !isStr || resolveIn(root, out) != resolved {
-		return nil, loadSkip // invalid, or valid for another path: ignored either way
+	if !isStr {
+		return nil, loadSkip // invalid: ignored
+	}
+	if r, ok := resolveIn(root, out); !ok {
+		return nil, loadDefer
+	} else if r != resolved {
+		return nil, loadSkip // valid for another path: ignored
 	}
 	if !presentationOK(o) {
 		return nil, loadDefer

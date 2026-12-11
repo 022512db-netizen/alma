@@ -49,9 +49,6 @@ func setElements(els string) func(o *jsonx.Object) {
 }
 
 func TestLocalModel(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("the route is Node's on Windows (ready)")
-	}
 	root := t.TempDir()
 	resolved := filepath.Join(root, "deck.pptx")
 	model := func(pid any) (string, bool) {
@@ -76,7 +73,7 @@ func TestLocalModel(t *testing.T) {
 		t.Fatal("a file Go cannot parse must defer")
 	}
 	os.RemoveAll(filepath.Join(root, ".alma", "presentations", "notjson-other"))
-	want := `{"id":"a","revision":2,"title":"T","layout":"wide","statePath":".alma/presentations/a/presentation.json","slides":[{"id":"s1","index":0,"elements":[{"id":"t1","type":"text","label":"hi","x":0,"y":0,"w":1,"h":1,"zIndex":0}]}]}`
+	want := `{"id":"a","revision":2,"title":"T","layout":"wide","statePath":` + jsonx.MarshalString(filepath.Join(".alma", "presentations", "a", "presentation.json")) + `,"slides":[{"id":"s1","index":0,"elements":[{"id":"t1","type":"text","label":"hi","x":0,"y":0,"w":1,"h":1,"zIndex":0}]}]}`
 	for _, pid := range []any{nil, "a", "old-missing", 7.0, "other"} {
 		if got, ok := model(pid); !ok || got != want {
 			t.Fatalf("pid %v: %v %s", pid, ok, got)
@@ -88,6 +85,9 @@ func TestLocalModel(t *testing.T) {
 	}
 	if _, ok := model("a/../a"); ok {
 		t.Fatal("a presentationId with a slash must defer")
+	}
+	if _, ok := model(`a\b`); ok == (runtime.GOOS == "windows") {
+		t.Fatal("a presentationId with a backslash defers on Windows only")
 	}
 	// A matching state Go's schema rejects defers.
 	writeState(t, root, "bad", deck("bad", "deck.pptx", "2026-01-02T00:00:00Z", func(o *jsonx.Object) { o.Set("version", 2.0) }))

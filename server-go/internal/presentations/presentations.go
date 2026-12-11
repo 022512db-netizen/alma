@@ -23,6 +23,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/nodepath"
 	"github.com/yetone/alma/server-go/internal/router"
 )
 
@@ -48,10 +49,10 @@ func (s *Service) Register(r *router.Registry) {
 
 var errDefer = httpx.ErrDefer
 
-// ready reports whether Go can answer at all: path.resolve and
-// path.relative are path.win32 on Windows, which this port leaves to Node.
+// ready reports whether Go can answer at all. On Windows (G302) the paths
+// are path.win32's: winResolve.
 func (s *Service) ready() (*sql.DB, bool) {
-	if runtime.GOOS == "windows" || s.Bridge == nil || s.DB == nil {
+	if s.Bridge == nil || s.DB == nil {
 		return nil, false
 	}
 	db := s.DB()
@@ -79,18 +80,41 @@ func lookup(ctx context.Context, db *sql.DB, id string) (*workspace, error) {
 // root is path.resolve(workspace.path); a relative path resolves against
 // Node's cwd, which Go does not know.
 func (w *workspace) root() (string, bool) {
-	if !filepath.IsAbs(w.path) {
-		return "", false
-	}
-	return filepath.Clean(w.path), true
+	return resolveAbs(w.path)
 }
 
-// resolveIn is path.resolve(root, p) for an absolute, clean root.
-func resolveIn(root, p string) string {
-	if filepath.IsAbs(p) {
-		return filepath.Clean(p)
+// resolveAbs is path.resolve(p) for a path that needs no cwd.
+func resolveAbs(p string) (string, bool) {
+	if runtime.GOOS == "windows" {
+		return winResolve(p)
 	}
-	return filepath.Join(root, p)
+	if !filepath.IsAbs(p) {
+		return "", false
+	}
+	return filepath.Clean(p), true
+}
+
+// resolveIn is path.resolve(root, p) for a root resolveAbs gave.
+func resolveIn(root, p string) (string, bool) {
+	if runtime.GOOS == "windows" {
+		return winResolve(root, p)
+	}
+	if filepath.IsAbs(p) {
+		return filepath.Clean(p), true
+	}
+	return filepath.Join(root, p), true
+}
+
+// winResolve is path.win32.resolve where it needs no cwd, short of the
+// \\?\ and \\.\ device paths, which path.win32.relative and the file
+// system read their own ways. path.win32.relative compares
+// case-insensitively, as filepath.Rel does there.
+func winResolve(args ...string) (string, bool) {
+	p, ok := nodepath.Win32Resolve(args...)
+	if !ok || strings.HasPrefix(p, `\\?\`) || strings.HasPrefix(p, `\\.\`) {
+		return "", false
+	}
+	return p, true
 }
 
 // outside is `relative.startsWith('..') || path.isAbsolute(relative)`
@@ -182,13 +206,17 @@ func (s *Service) model(w http.ResponseWriter, r *http.Request, raw []byte, over
 	external := jsonx.Truthy(body.Val("isExternal"))
 	var resolved string
 	if external {
-		if !filepath.IsAbs(filePath) {
+		if !nodepath.IsAbs(filePath) {
 			httpx.Error(w, r, 400, "External presentation path must be absolute")
 			return nil
 		}
-		resolved = filepath.Clean(filePath)
+		if resolved, ok = resolveAbs(filePath); !ok {
+			return errDefer
+		}
 	} else {
-		resolved = resolveIn(root, filePath)
+		if resolved, ok = resolveIn(root, filePath); !ok {
+			return errDefer
+		}
 		if outside(root, resolved) {
 			httpx.Error(w, r, 403, "Access denied")
 			return nil
@@ -263,11 +291,13 @@ func (s *Service) preview(w http.ResponseWriter, r *http.Request, raw []byte, ov
 	}
 	var resolved string
 	if jsonx.Truthy(body.Val("isExternal")) {
-		if !filepath.IsAbs(filePath) {
+		if !nodepath.IsAbs(filePath) {
 			httpx.Error(w, r, 400, "External presentation path must be absolute")
 			return nil
 		}
-		resolved = filepath.Clean(filePath)
+		if resolved, ok = resolveAbs(filePath); !ok {
+			return errDefer
+		}
 	} else {
 		wsv := body.Val("workspaceId")
 		if !jsonx.Truthy(wsv) {
@@ -294,7 +324,9 @@ func (s *Service) preview(w http.ResponseWriter, r *http.Request, raw []byte, ov
 		if !ok {
 			return errDefer
 		}
-		resolved = resolveIn(root, filePath)
+		if resolved, ok = resolveIn(root, filePath); !ok {
+			return errDefer
+		}
 		if outside(root, resolved) {
 			httpx.Error(w, r, 403, "Access denied")
 			return nil

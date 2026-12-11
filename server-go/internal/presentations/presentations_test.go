@@ -32,9 +32,6 @@ func (f *fakeBridge) MediaCall(_ context.Context, op string, body *jsonx.Object)
 }
 
 func setup(t *testing.T) (*router.Registry, *fakeBridge, string) {
-	if runtime.GOOS == "windows" {
-		t.Skip("Windows defers")
-	}
 	db := routetest.DB(t, `CREATE TABLE workspaces (id TEXT PRIMARY KEY, path TEXT NOT NULL, remote_host_id TEXT);`)
 	root := t.TempDir()
 	os.WriteFile(filepath.Join(root, "deck.pptx"), []byte("x"), 0o644)
@@ -149,12 +146,36 @@ func TestModel(t *testing.T) {
 	}
 	fb.ans = jsonx.NewObject()
 	fb.ans.Set("error", "bad state")
-	check(t, reg, p, `{"workspaceId":"w","filePath":"/elsewhere/deck.pptx","isExternal":true}`, 500, `{"error":"Failed to load presentation model: bad state"}`)
+	elsewhere := "/elsewhere/deck.pptx"
+	if runtime.GOOS == "windows" {
+		// G302: a rooted \x takes the cwd's drive in Node.
+		deferred(t, reg, p, `{"workspaceId":"w","filePath":"/elsewhere/deck.pptx","isExternal":true}`)
+		elsewhere = `C:\elsewhere\deck.pptx`
+	}
+	check(t, reg, p, `{"workspaceId":"w","filePath":`+jsonx.MarshalString(elsewhere)+`,"isExternal":true}`, 500, `{"error":"Failed to load presentation model: bad state"}`)
 }
 
 func TestPathHelpers(t *testing.T) {
 	if runtime.GOOS == "windows" {
-		t.Skip()
+		// G302: path.win32.resolve and relative.
+		for _, c := range [][3]string{
+			{`C:\w`, `\abs\..\x`, `C:\x`}, {`C:\w`, `a//b/./c/`, `C:\w\a\b\c`}, {`C:\w`, `C:x`, `C:\w\x`},
+			{`\\s\h\w`, `..\..`, `\\s\h\`}, {`C:\w`, `D:x`, ""}, {`C:\w`, `\\?\C:\w\x`, ""}, {`C:\w`, `\\.\pipe\x`, ""},
+		} {
+			if got, ok := resolveIn(c[0], c[1]); got != c[2] || ok != (c[2] != "") {
+				t.Errorf("resolveIn(%q, %q) = %q %v", c[0], c[1], got, ok)
+			}
+		}
+		if _, ok := resolveAbs(`\x`); ok {
+			t.Error("a rooted path takes the cwd's drive")
+		}
+		if outside(`C:\w`, `c:\W\a`) || !outside(`C:\w`, `D:\w`) || !outside(`C:\w`, `C:\wa`) || outside(`C:\`, `C:\x`) {
+			t.Error("outside")
+		}
+		if !extIsPptx(`C:\a\B.PpTx`) || extIsPptx(`C:\a\.pptx`) {
+			t.Error("extIsPptx")
+		}
+		return
 	}
 	for p, want := range map[string]bool{"/a/b.pptx": true, "/a/B.PpTx": true, "/a/.pptx": false, "/a/..pptx": true, "/a/x.pptx.bak": false, "/a/x.pptK": false} {
 		if extIsPptx(p) != want {
@@ -167,7 +188,10 @@ func TestPathHelpers(t *testing.T) {
 	if outside("/w", "/w") || outside("/w", "/w/a") || !outside("/w", "/wa") || !outside("/w", "/x") || outside("/", "/x") || !outside("/w", "/w/..x") == true {
 		t.Error("outside")
 	}
-	if resolveIn("/w", "/abs/../x") != "/x" || resolveIn("/w", "a//b/./c/") != "/w/a/b/c" {
+	if r, _ := resolveIn("/w", "/abs/../x"); r != "/x" {
+		t.Error("resolveIn")
+	}
+	if r, _ := resolveIn("/w", "a//b/./c/"); r != "/w/a/b/c" {
 		t.Error("resolveIn")
 	}
 	if utf16Len("a😀") != 3 {
