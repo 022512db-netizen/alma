@@ -11,6 +11,7 @@
 package fsbrowse
 
 import (
+	"io/fs"
 	"net/http"
 	"net/url"
 	"os"
@@ -285,6 +286,36 @@ func browseError(w http.ResponseWriter, r *http.Request, err error, dir string) 
 	httpx.JSON(w, r, status, out)
 	return nil
 }
+
+// SortNamesLoose is SortNames for a listing with no Node to fall back
+// on: a name outside printable ASCII is ordered by Go's root collator too
+// (near ICU's, not always equal), and a digit run too long for numericKey
+// compares as text.
+func SortNamesLoose(names []string) {
+	keys := make(map[string]string, len(names))
+	for _, n := range names {
+		k, ok := numericKey(n)
+		if !ok {
+			k = n
+		}
+		keys[n] = k
+	}
+	sort.SliceStable(names, func(i, j int) bool {
+		return collator.CompareString(keys[names[i]], keys[names[j]]) < 0
+	})
+}
+
+// ErrNotDir is the error a folder listing gives for a path that is a
+// file; ErrCode names it ENOTDIR.
+var ErrNotDir = errNotDir
+
+// ErrCode is errCode for other packages: the libuv code Node's fs error
+// carries for err (forMkdir: the mkdir call's own error).
+func ErrCode(err error, forMkdir bool) (string, bool) { return errCode(err, forMkdir) }
+
+// EntryKind is entryKind for other packages: the dirent type Node's
+// readdir gives (on Windows any reparse point is a link).
+func EntryKind(e fs.DirEntry) (dir, link, ok bool) { return entryKind(e) }
 
 // SortNames is sortNames for other packages' folder listings: ok is false,
 // and names untouched, when one is outside printable ASCII or beyond what

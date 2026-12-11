@@ -26886,3 +26886,26 @@ link or other reparse point (Go's ModeSymlink or ModeIrregular, OneDrive
 placeholders included), or the path is UNC or a device path, Go's
 EvalSymlinks stands in for it. files/binary drops its Windows gate: it
 uses paneFilePath, as files and files/content already did there.
+
+## G311 — /api/herdr/dirs on Windows, and names outside ASCII (a 404 fix)
+
+The folder picker a phone opens to choose where a workspace starts. Node
+mounts no herdr route while Go runs herdr, so every case Go left to it
+was a 404: all of Windows, and on every OS a folder holding a name
+outside printable ASCII (中文, é), a repeated query key, a body field that
+is not a string, an unset HOME, and an errno outside dirsError's map.
+
+- internal/herdr/dirs.go: folderFromInput with path.win32 (`~\`, a bare
+  `D:` as its top, a rooted path on the cwd's drive); readdir in the file
+  system's order with libuv's dirent types (any reparse point a link);
+  Explorer's hidden top folders (`$...`, System Volume Information,
+  Config.Msi) and the profile's legacy junctions (into its own AppData, or
+  refusing a listing) left out unless hidden; `drives`, A: to Z: that
+  stat within a second, kept 15 s; libuv's Windows error codes through
+  fsbrowse.ErrCode (EINVAL for mkdir's ERROR_INVALID_NAME); USERPROFILE
+  for home. Names outside ASCII sort with Go's root collator
+  (fsbrowse.SortNamesLoose); String() of arrays and numbers as Node reads
+  them; anything else unmapped is dirsError's 500.
+- Tests: herdr/g311_test.go (winFolder and drives on every OS with a fake
+  probe; the routes on Windows with a temp USERPROFILE, symlinks for the
+  link and legacy cases), dirs_test.go updated.

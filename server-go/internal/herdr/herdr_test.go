@@ -197,7 +197,7 @@ func TestExtname(t *testing.T) {
 
 func TestFile(t *testing.T) {
 	if runtime.GOOS == "windows" {
-		t.Skip("the file routes defer to Node on Windows")
+		t.Skip("POSIX paths (Windows: g310_test.go)")
 	}
 	reg, _ := setup(t)
 	home := t.TempDir()

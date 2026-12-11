@@ -17,7 +17,7 @@ import (
 
 func TestListFolders(t *testing.T) {
 	if runtime.GOOS == "windows" {
-		t.Skip("left to Node")
+		t.Skip("POSIX paths (Windows: g311_test.go)")
 	}
 	home := t.TempDir()
 	for _, d := range []string{"b", "A", "a10", "a9", ".hidden", "proj/src"} {
@@ -29,23 +29,23 @@ func TestListFolders(t *testing.T) {
 	os.Symlink(filepath.Join(home, "proj"), filepath.Join(home, "link"))
 	os.Symlink(filepath.Join(home, "nowhere"), filepath.Join(home, "dangling"))
 
-	l, derr, ok := listFolders("", false, home)
-	if !ok || derr != nil {
-		t.Fatalf("home: %v %v", derr, ok)
+	l, derr := listFolders("", false, home)
+	if derr != nil {
+		t.Fatalf("home: %v", derr)
 	}
 	if l.path != home || l.home != home || l.parent != filepath.Dir(home) || !reflect.DeepEqual(l.dirs, []string{"A", "a9", "a10", "b", "link", "proj"}) {
 		t.Fatalf("home: %+v", l)
 	}
-	if l, _, _ := listFolders(" ~ ", true, home); !reflect.DeepEqual(l.dirs, []string{".hidden", "A", "a9", "a10", "b", "link", "proj"}) {
+	if l, _ := listFolders(" ~ ", true, home); !reflect.DeepEqual(l.dirs, []string{".hidden", "A", "a9", "a10", "b", "link", "proj"}) {
 		t.Fatalf("hidden: %v", l.dirs)
 	}
-	if l, _, _ := listFolders("~/proj/", false, home); l.path != filepath.Join(home, "proj") || !reflect.DeepEqual(l.dirs, []string{"src"}) {
+	if l, _ := listFolders("~/proj/", false, home); l.path != filepath.Join(home, "proj") || !reflect.DeepEqual(l.dirs, []string{"src"}) {
 		t.Fatalf("~/proj: %+v", l)
 	}
-	if l, _, _ := listFolders(home+"/proj/src/..", false, home); l.path != filepath.Join(home, "proj") {
+	if l, _ := listFolders(home+"/proj/src/..", false, home); l.path != filepath.Join(home, "proj") {
 		t.Fatalf("resolve: %+v", l)
 	}
-	if l, _, _ := listFolders("/", false, home); l.path != "/" || l.parent != "" || jsonx.MarshalString(l.object().Val("parent")) != "null" {
+	if l, _ := listFolders("/", false, home); l.path != "/" || l.parent != "" || jsonx.MarshalString(l.object().Val("parent")) != "null" {
 		t.Fatalf("root: %+v", l)
 	}
 	for _, c := range []struct {
@@ -58,24 +58,27 @@ func TestListFolders(t *testing.T) {
 		{home + "/missing", 404, "ENOENT: no such file or directory, scandir '" + home + "/missing'"},
 		{home + "/file.txt", 404, "ENOTDIR: not a directory, scandir '" + home + "/file.txt'"},
 	} {
-		_, derr, ok := listFolders(c.dir, false, home)
-		if !ok || derr == nil || derr.status != c.status || derr.msg != c.msg {
-			t.Errorf("%q: %+v %v", c.dir, derr, ok)
+		_, derr := listFolders(c.dir, false, home)
+		if derr == nil || derr.status != c.status || derr.msg != c.msg {
+			t.Errorf("%q: %+v", c.dir, derr)
 		}
 	}
+	// G311: a name outside printable ASCII is sorted in Go too (Node
+	// mounts no herdr route to leave it to).
 	os.Mkdir(filepath.Join(home, "é"), 0o755)
-	if _, _, ok := listFolders("", false, home); ok {
-		t.Fatal("non-ASCII name sorted in Go")
+	os.Mkdir(filepath.Join(home, "中文"), 0o755)
+	if l, derr := listFolders("", false, home); derr != nil || !reflect.DeepEqual(l.dirs, []string{"A", "a9", "a10", "b", "é", "link", "proj", "中文"}) {
+		t.Fatalf("non-ASCII: %v %v", l, derr)
 	}
 }
 
 func TestMakeFolder(t *testing.T) {
 	if runtime.GOOS == "windows" {
-		t.Skip("left to Node")
+		t.Skip("POSIX paths (Windows: g311_test.go)")
 	}
 	home := t.TempDir()
-	p, derr, ok := makeFolder("~", "  new  ", home)
-	if !ok || derr != nil || p != filepath.Join(home, "new") {
+	p, derr := makeFolder("~", "  new  ", home)
+	if derr != nil || p != filepath.Join(home, "new") {
 		t.Fatalf("make: %q %v", p, derr)
 	}
 	if st, err := os.Stat(p); err != nil || !st.IsDir() {
@@ -94,16 +97,16 @@ func TestMakeFolder(t *testing.T) {
 		{"rel", "x", 400, "absolute path required"},
 		{home + "/missing", "x", 404, "ENOENT: no such file or directory, scandir '" + home + "/missing'"},
 	} {
-		_, derr, ok := makeFolder(c.dir, c.name, home)
-		if !ok || derr == nil || derr.status != c.status || derr.msg != c.msg {
-			t.Errorf("%q %q: %+v %v", c.dir, c.name, derr, ok)
+		_, derr := makeFolder(c.dir, c.name, home)
+		if derr == nil || derr.status != c.status || derr.msg != c.msg {
+			t.Errorf("%q %q: %+v", c.dir, c.name, derr)
 		}
 	}
 }
 
 func TestDirsRoutes(t *testing.T) {
 	if runtime.GOOS == "windows" {
-		t.Skip("left to Node")
+		t.Skip("POSIX paths (Windows: g311_test.go)")
 	}
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -133,16 +136,21 @@ func TestDirsRoutes(t *testing.T) {
 	if code, b, _ := call("POST", "/api/herdr/dirs", []byte(`{"name":"made"}`)); code != 409 || b != `{"error":"EEXIST: file already exists, mkdir '`+home+`/made'","code":"EEXIST"}` {
 		t.Fatalf("exists: %d %s", code, b)
 	}
+	// G311: what was once left to Node is Go's, as String() reads it: a
+	// repeated key is an array joined with commas, never === 'true'.
 	for _, c := range []struct {
 		method, target string
 		body           []byte
+		code           int
+		want           string
 	}{
-		{"GET", "/api/herdr/dirs?path=a&path=b", nil},
-		{"POST", "/api/herdr/dirs", []byte(`{"path":["/"],"name":"x"}`)},
-		{"POST", "/api/herdr/dirs", []byte(`{"name":5}`)},
+		{"GET", "/api/herdr/dirs?path=a&path=b", nil, 400, `{"error":"absolute path required"}`},
+		{"GET", "/api/herdr/dirs?path=~&hidden=true&hidden=true", nil, 200, `{"path":"` + home + `","parent":"` + filepath.Dir(home) + `","home":"` + home + `","dirs":["made"]}`},
+		{"POST", "/api/herdr/dirs", []byte(`{"path":["` + home + `"],"name":"x"}`), 200, `{"path":"` + home + `/x"}`},
+		{"POST", "/api/herdr/dirs", []byte(`{"name":5}`), 200, `{"path":"` + home + `/5"}`},
 	} {
-		if _, _, err := call(c.method, c.target, c.body); err == nil {
-			t.Errorf("%s %s %s served", c.method, c.target, c.body)
+		if code, b, err := call(c.method, c.target, c.body); err != nil || code != c.code || b != c.want {
+			t.Errorf("%s %s %s: %d %s %v", c.method, c.target, c.body, code, b, err)
 		}
 	}
 }
