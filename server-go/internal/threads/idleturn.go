@@ -134,7 +134,7 @@ func (s *Service) idleTurn(st *clientState, id string, msg []byte, cl claimRef) 
 		st.amu.Lock()
 		st.pre = &preClaim{msg: msg, cl: cl, plugins: plugins, row: fwd}
 		st.amu.Unlock()
-		s.attach(st, id, "generate_response (given back: "+givenBackWhy(why)+")")
+		s.attach(st, id, "generate_response (given back: "+s.givenBackWhy(why)+")")
 	}
 	if s.idleRun(msg, cl, row, toNode) {
 		s.idleDrain(st, id)
@@ -142,11 +142,17 @@ func (s *Service) idleTurn(st *clientState, id string, msg []byte, cl claimRef) 
 }
 
 // givenBackWhy is why's fixed phrase for the wake reason (G352): the
-// builder's own why can name a tool or a model, so it is "builder".
-func givenBackWhy(why string) string {
+// builder's own why can name a tool or a model, so it is its kind
+// (IdleWhyKind, G365) or else "builder".
+func (s *Service) givenBackWhy(why string) string {
 	switch why {
 	case "entry", "user row not broadcast", "no turn built", "registry":
 		return why
+	}
+	if s.IdleWhyKind != nil {
+		if k := s.IdleWhyKind(why); k != "" {
+			return k
+		}
 	}
 	return "builder"
 }

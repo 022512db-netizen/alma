@@ -27725,3 +27725,11 @@ construction a turn uses (azure gets the row's apiVersion and
 isResponseAPI). aihubmix (catalog lookup), opencode-go (session id),
 claude-subscription (its system prompt) and copilot still go to Node,
 and every deferral of the route names a fixed why.
+
+## G365 — a send given back to Node names the builder's kind of why
+
+"generate_response (given back: builder)" hid which step of idleBuild
+gave the send to Node (its why can quote a model, a tool or an error).
+threads.Service.IdleWhyKind (server idleWhyKind) maps the why to a
+fixed kind from a table (send shape, model id, tools, quick chat, no
+workspace path, settings, ...); a why it does not know stays "builder".

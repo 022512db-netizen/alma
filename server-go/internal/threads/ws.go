@@ -125,6 +125,9 @@ type Service struct {
 	// IdleBuild prepares a send's Node-less turn while Node is idle (G7 (d)
 	// step 7, idleturn.go); nil = Node prepares every send.
 	IdleBuild IdleBuildFunc
+	// IdleWhyKind names the kind of an IdleBuild why for the wake reason
+	// (G365): a fixed phrase, "" when the why is not one it knows.
+	IdleWhyKind func(why string) string
 
 	nextID atomic.Uint64
 	mu     sync.Mutex
