@@ -1649,6 +1649,14 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 				OnError:          func(err error) { t.setCaptured(err, true) },
 				TerminateOnError: false,
 			})
+			// G339: a by-name call to a tool this turn left out is loaded and
+			// retried (PrepareStep above): its unavailable-tool card is not a
+			// failure.
+			var catalog map[string]*ai.Tool
+			if activeTools != nil && tools != nil {
+				catalog = tools.Tools
+			}
+			snapshots = hideLoadedToolErrors(snapshots, catalog)
 		}
 		// writeFirst inserts the assistant row (/turn/row first); stop
 		// reports an abort.

@@ -27371,3 +27371,14 @@ open falls back to the provider's, as Node's does. A key only Node opens
 wakes Node rather than sending the wrong key. The column is read on its
 own (`KeyRoutesOf`), so a database from before it reads no routes. Writes
 stay with Node. A bug fix, no kill switch.
+
+## G339 — a tool loaded on a direct call leaves no red card
+
+Drift from 6fefea1b6 (activeToolSet.ts hideLoadedToolErrors, Discord:
+tangcuyu). A by-name call to a catalog tool the turn left out is settled by
+the SDK as an "unavailable tool" error before the next step loads the tool
+(deferredToolsCalled) and the model calls it again, so the chat showed a
+red error for a call that went through. Go's turn now drops that card from
+each snapshot (`hideLoadedToolErrors`, streamed and stored), as Node does:
+only for a turn with an active set, only a catalog tool's card on its own
+part; a made-up name's card stays.
