@@ -26721,3 +26721,13 @@ Node-less turn there had no setup for it (almaBin read nodePaths). Now:
   Windows too.
 - nativeTool.ts and turnprep add run_script to the Windows kinds together.
   ALMA_NODE_WIN_NATIVE_TOOLS=1 / ALMA_NODE_WIN_PATHS=1 undo it.
+
+## G297 — Skill and SlashCommand run in Go on Windows
+
+- The skills env (the bundled skills dir) reads G295's nodePathsOS, so a
+  lazy Windows launch answers it without waking Node.
+- SlashCommand's /ls lists as fs.readdir does there: the file system's
+  order (globReadDir), and a reparse point (symlink, junction) is "-", as
+  libuv files it as a link.
+- nativeTool.ts and turnprep add Skill and SlashCommand to the Windows
+  kinds together; Task, TaskOutput and the browsers remain Node's there.

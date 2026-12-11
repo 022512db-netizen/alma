@@ -64,7 +64,7 @@ type skillsEnvBridge struct {
 }
 
 func (b skillsEnvBridge) SkillsEnv(ctx context.Context) (string, error) {
-	p, ok := b.s.nodePaths()
+	p, _, ok := b.s.nodePathsOS() // G297: Windows too
 	dir := ""
 	if ok {
 		dir = skills.ResolveBundledDir(p)

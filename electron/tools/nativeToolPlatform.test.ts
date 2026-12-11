@@ -23,10 +23,12 @@ describe('native tools per platform', () => {
             'WebSearch',
             'ToolSearch',
             'run_script',
+            'Skill',
+            'SlashCommand',
         ]) {
             expect(nativeKindOnPlatform(kind, 'win32')).toBe(true);
         }
-        for (const kind of ['Skill', 'SlashCommand', 'Task', 'TaskOutput', 'BrowserOpen', 'ChromeRelayClick']) {
+        for (const kind of ['Task', 'TaskOutput', 'BrowserOpen', 'ChromeRelayClick']) {
             expect(nativeKindOnPlatform(kind, 'win32')).toBe(false);
             expect(nativeKindOnPlatform(kind, 'darwin')).toBe(true);
             expect(nativeKindOnPlatform(kind, 'linux')).toBe(true);

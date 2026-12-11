@@ -7,6 +7,7 @@ package turns
 // Node.
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -83,7 +84,7 @@ func slashRun(nw *nativeWorkspace, sc *nodebridge.TurnNativeSlash, todos func() 
 		if err != nil {
 			return nil, errNativeFallback
 		}
-		entries, err := os.ReadDir(resolved)
+		entries, err := globReadDir(resolved) // fs.readdir's order (G297)
 		if err != nil {
 			return nil, errNativeFallback
 		}
@@ -96,7 +97,7 @@ func slashRun(nw *nativeWorkspace, sc *nodebridge.TurnNativeSlash, todos func() 
 				return nil, errNativeFallback
 			}
 			kind := "-"
-			if e.IsDir() {
+			if e.Type() == fs.ModeDir { // libuv files a reparse point (a symlink, a junction) as a link
 				kind = "d"
 			}
 			lines[i] = kind + " " + e.Name()
