@@ -1011,7 +1011,7 @@ Hard rules:
 func toolModelString(db *sql.DB) (string, error) {
 	res, err := toolmodel.Resolve(db, false)
 	if err != nil {
-		return "", errDefer
+		return "", httpx.DeferBecause("tool model setting")
 	}
 	m := res.Val("model")
 	if !jsonx.Truthy(m) {
@@ -1019,7 +1019,7 @@ func toolModelString(db *sql.DB) (string, error) {
 	}
 	str, ok := m.(string)
 	if !ok {
-		return "", errDefer
+		return "", httpx.DeferBecause("tool model not a string")
 	}
 	return str, nil
 }
@@ -1028,11 +1028,15 @@ func toolModelString(db *sql.DB) (string, error) {
 // with the tool model: ok is false for a null model; an ErrNode defers.
 func (s *Service) toolText(ctx context.Context, providerID, modelID, instructions, prompt string) (string, bool, error) {
 	if s.Tool == nil {
-		return "", false, errDefer
+		return "", false, httpx.DeferBecause("no tool model")
 	}
 	text, ok, err := s.Tool.TextRetries(context.WithoutCancel(ctx), providerID, modelID, instructions, prompt, 1, toolgen.Usage{})
 	if errors.Is(err, toolgen.ErrNode) {
-		return "", false, errDefer
+		why := toolgen.NodeWhy(err)
+		if why == "" {
+			return "", false, httpx.DeferBecause("tool model")
+		}
+		return "", false, httpx.DeferBecause("tool model: " + why) // G349
 	}
 	return text, ok, err
 }

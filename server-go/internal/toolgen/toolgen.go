@@ -91,11 +91,11 @@ type row struct {
 // is Node's null (no such provider, or a disabled one).
 func (s *Service) Model(ctx context.Context, providerID, modelID string, u Usage) (provider.LanguageModel, error) {
 	if strings.HasPrefix(providerID, "plugin:") {
-		return nil, ErrNode
+		return nil, nodeBecause("plugin provider")
 	}
 	db := s.DB()
 	if db == nil {
-		return nil, ErrNode
+		return nil, nodeBecause("no DB")
 	}
 	var r row
 	err := db.QueryRowContext(ctx, `SELECT name, type, api_key, base_url, custom_headers, available_models, use_max_completion_tokens, enabled FROM providers WHERE id = ?`, providerID).
@@ -104,19 +104,19 @@ func (s *Service) Model(ctx context.Context, providerID, modelID string, u Usage
 		return nil, nil
 	}
 	if err != nil {
-		return nil, ErrNode
+		return nil, nodeBecause("provider read")
 	}
 	// drizzle's json column parses available_models on read: bad JSON throws.
 	models, ok := parseAvailableModels(r.availableModels)
 	if !ok {
-		return nil, ErrNode
+		return nil, nodeBecause("available models")
 	}
 	if !r.enabled.Valid || !r.enabled.Bool {
 		return nil, nil
 	}
 	// G338: providerForModel, a per-model key in place of the provider's.
 	if r.apiKey, err = providers.ModelAPIKey(r.apiKey, providers.KeyRoutesOf(db, providerID), modelID); err != nil {
-		return nil, ErrNode
+		return nil, nodeBecause("model key route")
 	}
 	m, err := s.raw(r, modelID, models)
 	if err != nil {
@@ -215,7 +215,7 @@ func (s *Service) Prompt(ctx context.Context, providerID, modelID, prompt string
 	})
 	if err != nil {
 		if errors.Is(err, ErrNode) {
-			return "", false, ErrNode
+			return "", false, keepNode(err)
 		}
 		return "", true, err
 	}
@@ -262,7 +262,7 @@ func (s *Service) generateMsg(ctx context.Context, providerID, modelID, instruct
 	})
 	if err != nil {
 		if errors.Is(err, ErrNode) {
-			return nil, false, ErrNode
+			return nil, false, keepNode(err)
 		}
 		return nil, true, err
 	}
@@ -397,7 +397,7 @@ func (s *Service) raw(r row, modelID string, models []modelEntry) (provider.Lang
 	case "custom":
 		return s.custom(r, modelID, models)
 	}
-	return nil, ErrNode
+	return nil, nodeBecause("provider type " + typeWord(r.typ))
 }
 
 var httpToken = regexp.MustCompile("^[!#$%&'*+\\-.^_`|~0-9A-Za-z]+$")
@@ -440,19 +440,19 @@ func customHeaders(raw sql.NullString) (map[string]string, string, bool) {
 
 func (s *Service) custom(r row, modelID string, models []modelEntry) (provider.LanguageModel, error) {
 	if r.baseURL.String == "" {
-		return nil, ErrNode
+		return nil, nodeBecause("custom provider without base URL")
 	}
 	for _, m := range models {
 		if m.isID && m.id == modelID {
 			if m.hasHeaders || m.hasExtraBody {
-				return nil, ErrNode
+				return nil, nodeBecause("per-model headers or body")
 			}
 			break
 		}
 	}
 	headers, ua, ok := customHeaders(r.customHeaders)
 	if !ok {
-		return nil, ErrNode
+		return nil, nodeBecause("custom headers")
 	}
 	f := turns.SSESanitizer(s.fetch(ua))
 	if r.useMaxCompletion.Valid && r.useMaxCompletion.Bool {

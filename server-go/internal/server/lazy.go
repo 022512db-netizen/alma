@@ -14,6 +14,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/cron"
 	"github.com/yetone/alma/server-go/internal/heartbeat"
+	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/personal"
@@ -127,11 +128,21 @@ func (s *Server) proxyDemand(r *http.Request) {
 	if !s.lazy() {
 		return
 	}
-	reason := "proxy " + r.Method + " " + proxy.TracePath(r.URL.Path)
+	reason := proxyWakeReason(r)
 	s.parkUse(reason) // G245
 	if s.lazyWants() {
 		s.need(reason)
 	}
+}
+
+// proxyWakeReason names a proxied request's wake: the route, then why the
+// Go handler deferred it when it said (G349).
+func proxyWakeReason(r *http.Request) string {
+	reason := "proxy " + r.Method + " " + proxy.TracePath(r.URL.Path)
+	if why := httpx.DeferWhyOf(r.Context()); why != "" {
+		reason += " (" + why + ")"
+	}
+	return reason
 }
 
 // bridgeDemand is nodeAddr's ask (one frame below it: proxy.BridgeCall).

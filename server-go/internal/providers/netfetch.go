@@ -735,22 +735,22 @@ func buildHeaders(list []header, ua string) (http.Header, error) {
 	var order []string
 	for _, kv := range list {
 		if kv.Name == "" {
-			return nil, errUnported
+			return nil, unportedBecause("header name")
 		}
 		for i := 0; i < len(kv.Name); i++ {
 			if !tokenByte[kv.Name[i]] {
-				return nil, errUnported
+				return nil, unportedBecause("header name")
 			}
 		}
 		v := strings.Trim(kv.Value, " \t\r\n")
 		for i := 0; i < len(v); i++ {
 			if c := v[i]; c == 0 || c == '\r' || c == '\n' || c >= 0x80 {
-				return nil, errUnported
+				return nil, unportedBecause("header value")
 			}
 		}
 		lower := strings.ToLower(kv.Name)
 		if reservedHeader[lower] {
-			return nil, errUnported
+			return nil, unportedBecause("reserved header")
 		}
 		ck := http.CanonicalHeaderKey(kv.Name)
 		if old, ok := h[ck]; ok {

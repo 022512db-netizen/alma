@@ -55,11 +55,11 @@ func (s *Service) suggestions(w http.ResponseWriter, r *http.Request, _ []byte, 
 
 func (s *Service) getSuggestions(ctx context.Context, force bool, lang string) ([]string, error) {
 	if s == nil || s.State == nil {
-		return nil, errDefer
+		return nil, httpx.DeferBecause("no activity state")
 	}
 	st, err := s.State(ctx, true)
 	if err != nil {
-		return nil, errDefer
+		return nil, httpx.DeferBecause("activity state")
 	}
 	if st.EnsureError != "" || !st.Store {
 		return nil, nil // the try/catch around ensureActivityServices
@@ -80,7 +80,7 @@ func (s *Service) getSuggestions(ctx context.Context, force bool, lang string) (
 	if languageName == "" {
 		general, err := toolmodel.Setting(db, "general", "language")
 		if err != nil {
-			return nil, errDefer
+			return nil, httpx.DeferBecause("language setting")
 		}
 		languageName = suggestionLanguageName(general)
 	}

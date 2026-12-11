@@ -104,19 +104,19 @@ func (s *Service) Register(r *router.Registry) {
 
 func (s *Service) db() (*sql.DB, error) {
 	if s == nil || s.DB == nil || s.DB() == nil {
-		return nil, errDefer
+		return nil, httpx.DeferBecause("no DB")
 	}
 	return s.DB(), nil
 }
 
 func (s *Service) state(r *http.Request, ensure bool) (State, error) {
 	if s == nil || s.State == nil {
-		return State{}, errDefer
+		return State{}, httpx.DeferBecause("no activity state")
 	}
 	st, err := s.State(r.Context(), ensure)
 	if err != nil || st.EnsureError != "" {
 		// Node runs ensureActivityServices() again and throws it.
-		return State{}, errDefer
+		return State{}, httpx.DeferBecause("activity state")
 	}
 	return st, nil
 }
@@ -129,16 +129,16 @@ type query map[string]string
 func parseQuery(r *http.Request) (query, error) {
 	raw := r.URL.RawQuery
 	if strings.ContainsAny(raw, "[]") {
-		return nil, errDefer
+		return nil, httpx.DeferBecause("query shape")
 	}
 	v, err := url.ParseQuery(raw)
 	if err != nil {
-		return nil, errDefer
+		return nil, httpx.DeferBecause("query shape")
 	}
 	q := query{}
 	for k, vs := range v {
 		if len(vs) != 1 || !utf8.ValidString(k) || !utf8.ValidString(vs[0]) {
-			return nil, errDefer
+			return nil, httpx.DeferBecause("query shape")
 		}
 		q[k] = vs[0]
 	}

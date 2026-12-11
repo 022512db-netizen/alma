@@ -120,7 +120,7 @@ type streamPlan struct {
 func (s *Streamer) plan(ctx context.Context, plain bool, req StreamRequest) (*streamPlan, error) {
 	u, ok := parseFetchURL(req.URL)
 	if !ok {
-		return nil, errUnported
+		return nil, unportedBecause("request URL")
 	}
 	set := defaultNetSettings()
 	if s.DB != nil {
@@ -129,7 +129,7 @@ func (s *Streamer) plan(ctx context.Context, plain bool, req StreamRequest) (*st
 		}
 	}
 	if s.NodeLogsRequests && !plain && set.RequestLog {
-		return nil, errUnported
+		return nil, unportedBecause("request log on")
 	}
 	loopback := isLoopbackHost(u.Hostname())
 	ua := ""
@@ -157,14 +157,14 @@ func (s *Streamer) plan(ctx context.Context, plain bool, req StreamRequest) (*st
 		method = http.MethodPost
 	}
 	if method != http.MethodPost && method != http.MethodGet {
-		return nil, errUnported
+		return nil, unportedBecause("method")
 	}
 	p := &streamPlan{method: method, u: u, h: h, timeoutMs: jsClamp(set.TimeoutMs, 1000, 300000)}
 	if plain {
 		p.timeoutMs = 0
 	} else {
 		if set.Retries != math.Trunc(set.Retries) {
-			return nil, errUnported
+			return nil, unportedBecause("fractional retries")
 		}
 		p.retries = int(set.Retries)
 		timeoutMs := req.TimeoutMs

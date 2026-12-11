@@ -27498,3 +27498,16 @@ in the log to say which of its fallbacks sent it there (the kill switch,
 a push shape, the tool model, the store's readiness, the embedding model,
 the dedup call). Each fallback now logs its reason, never the memory's
 content, so the next wake names the slice to port.
+
+G349 — a proxied request's Node wake says why Go deferred it. The
+suggestions route still woke Node on installs whose tool model is the
+magpie gateway, and server_node_woke said only "proxy GET
+/api/activity-recorder/suggestions". A handler may now defer with a why
+(httpx.DeferBecause), carried on the request to the proxy's wake reason:
+the activity routes name theirs (activity state, no DB, query shape,
+tool model setting, no tool model), and the tool model names why a call
+is Node's (plugin provider, provider type X, custom headers, per-model
+headers or body, available models, model key route, unported request:
+request URL / method / header / request log on / system proxy). A why is
+a fixed phrase from the code; a provider type is named only when it is a
+plain lower-case word, else "other".

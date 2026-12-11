@@ -28,6 +28,7 @@ package server
 // (no ALMA_NODE_GEN_LAZY_SCHEDULEDSEND=1).
 
 import (
+	"errors"
 	"net/http"
 	"os"
 	"time"
@@ -72,10 +73,13 @@ func (s *Server) schedGoNodeEnv() []string {
 func (s *Server) schedDeferPoke(h router.Handler) router.Handler {
 	return func(w http.ResponseWriter, r *http.Request, body []byte, over bool) error {
 		err := h(w, r, body, over)
-		if err != httpx.ErrDefer || !s.schedOwned() || s.Proxy == nil {
+		if !errors.Is(err, httpx.ErrDefer) || !s.schedOwned() || s.Proxy == nil {
 			return err
 		}
 		proxy.Trace("defer", r)
+		if why := httpx.DeferWhy(err); why != "" { // G349
+			r = r.WithContext(httpx.WithDeferWhy(r.Context(), why))
+		}
 		s.Proxy.ServeHTTP(w, r)
 		s.schedPoke()
 		return nil
