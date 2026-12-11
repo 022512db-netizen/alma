@@ -233,6 +233,22 @@ internal fun BoardScreen(
         }
     }
 
+    // Board issue sync (X: @JonahFu): opening a board that syncs issues pulls
+    // them now (the computer also does every few minutes); a failure lands in
+    // the board's issuesError.
+    val syncs = detail?.board?.issues != null
+    LaunchedEffect(boardId, api, syncs) {
+        val a = api ?: return@LaunchedEffect
+        if (!syncs) return@LaunchedEffect
+        try {
+            a.syncIssues(boardId)
+            store.load(a, boardId)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+        }
+    }
+
     fun fail(title: String, e: Throwable) {
         Haptics.notify(Haptics.Notify.Error)
         ui.alert = title to ErrorText.of(e, e.toString())
@@ -413,6 +429,12 @@ internal fun BoardScreen(
             },
             openChat = { pane -> ui.open = null; openPane(pane) },
             delete = { ui.deleting = openCard.id },
+            createIssue = if (d?.board?.issueRemote == null) null else suspend {
+                val a = api ?: throw me.yetone.alma.relay.RelayError.NotConnected()
+                val c = a.createIssue(openCard.id)
+                store.details[boardId]?.let { store.put(boardId, it.replacing(c)) }
+                Unit
+            },
         )
     }
     if (d != null && ui.settings) {
@@ -500,6 +522,7 @@ private fun PhoneBoard(
                 detail.cards(column), column,
                 PaddingValues(start = 16.dp, end = 16.dp, top = top + TabsHeight + 6.dp, bottom = 24.dp + iosBottomInset),
                 add, tile,
+                note = detail.board.issuesError.takeIf { column == BoardColumn.Todo },
             )
         }
         Box(Modifier.fillMaxWidth().padding(top = top).background(Theme.Surface.background).padding(horizontal = 16.dp, vertical = 6.dp)) {
@@ -606,7 +629,10 @@ private fun WideBoard(
                         }
                     }
                 }
-                CardColumn(detail.cards(column), column, PaddingValues(start = 10.dp, end = 10.dp, top = 0.dp, bottom = 12.dp), add, tile, quiet = true)
+                CardColumn(
+                    detail.cards(column), column, PaddingValues(start = 10.dp, end = 10.dp, top = 0.dp, bottom = 12.dp), add, tile, quiet = true,
+                    note = detail.board.issuesError.takeIf { column == BoardColumn.Todo },
+                )
             }
         }
     }
@@ -621,6 +647,8 @@ private fun CardColumn(
     tile: @Composable (BoardCard, Modifier) -> Unit,
     /** Inside a wide column, whose header already says what it is. */
     quiet: Boolean = false,
+    /** Why the board's issues didn't sync, above its To do cards. */
+    note: String? = null,
 ) {
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
@@ -628,6 +656,7 @@ private fun CardColumn(
             contentPadding = padding,
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            if (note != null) item(key = "issuesError") { IssuesErrorLine(note, Modifier.padding(horizontal = 4.dp)) }
             items(cards, key = { it.id }) { card -> tile(card, Modifier.animateItem()) }
         }
         if (cards.isEmpty() && !quiet) {
@@ -735,6 +764,7 @@ private fun CardFace(card: BoardCard, modifier: Modifier, lifted: Boolean) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Raw(card.title.ifBlank { "Untitled" }, IosFont.callout.medium, Theme.Text.primary, Modifier.weight(1f), maxLines = 3)
             if (card.attachments.isNotEmpty()) FileCount(card.attachments.size)
+            card.issue?.let { IssueLink(it, Modifier.padding(top = 2.dp)) }
         }
         val chat = card.chat
         if (chat != null) ChatLine(chat, card.needsYou) else if (card.needsYou) NeedsYouBadge(null)
@@ -750,6 +780,28 @@ private fun CardFace(card: BoardCard, modifier: Modifier, lifted: Boolean) {
                 Raw(e, IosFont.footnote, Sys.red, maxLines = 3)
             }
         }
+    }
+}
+
+/** "#123": the card's issue, opened in the browser. */
+@Composable
+private fun IssueLink(issue: CardIssue, modifier: Modifier = Modifier) {
+    val uri = androidx.compose.ui.platform.LocalUriHandler.current
+    Text(
+        "#${issue.number}",
+        modifier.then(if (issue.url.isBlank()) Modifier else Modifier.clickable { runCatching { uri.openUri(issue.url) } }),
+        color = if (issue.closed) Theme.Text.tertiary else Theme.Text.secondary,
+        style = IosFont.footnote.copy(fontFeatureSettings = "tnum"),
+        maxLines = 1,
+    )
+}
+
+/** Why the board's issues didn't sync: one quiet line, the fix in it. */
+@Composable
+private fun IssuesErrorLine(text: String, modifier: Modifier = Modifier) {
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Sym("exclamationmark.triangle.fill", 11.dp, Theme.Text.tertiary, Modifier.padding(top = 3.dp))
+        SelectionContainer(Modifier.weight(1f)) { Text(text, color = Theme.Text.secondary, style = IosFont.footnote, maxLines = 4, overflow = TextOverflow.Ellipsis) }
     }
 }
 
@@ -844,8 +896,13 @@ private fun CardSheet(
     send: suspend (String) -> Unit,
     openChat: (String) -> Unit,
     delete: () -> Unit,
+    /** Opens an issue from the card; null when the board's folder has no repo. */
+    createIssue: (suspend () -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
+    val uri = androidx.compose.ui.platform.LocalUriHandler.current
+    var creatingIssue by remember(card.id) { mutableStateOf(false) }
+    var issueError by remember(card.id) { mutableStateOf<String?>(null) }
     var title by remember(card.id) { mutableStateOf(card.title) }
     var body by remember(card.id) { mutableStateOf(card.body) }
     var workspace by remember(card.id) { mutableStateOf(card.workspace ?: "") }
@@ -961,6 +1018,44 @@ private fun CardSheet(
                     IosRow(onClick = { move(BoardColumn.Done); close() }, separator = false) {
                         ActionLabel("Accept", "checkmark.circle", Color(0xFF10B981))
                     }
+                }
+            }
+            val issue = card.issue
+            if (issue != null) {
+                IosSection {
+                    IosRow(onClick = if (issue.url.isBlank()) null else ({ runCatching { uri.openUri(issue.url) } }), separator = false) {
+                        Raw("#${issue.number}", IosFont.body, if (issue.closed) Theme.Text.secondary else Theme.Text.primary)
+                        Spacer(Modifier.width(10.dp))
+                        Raw(issue.remote.repo, IosFont.body, Sys.secondaryLabel, Modifier.weight(1f), maxLines = 1)
+                        Sym("arrow.up.right", IosFont.footnote, Sys.secondaryLabel)
+                    }
+                }
+            } else if (createIssue != null) {
+                IosSection {
+                    IosRow(
+                        onClick = if (creatingIssue) null else ({
+                            creatingIssue = true
+                            issueError = null
+                            scope.launch {
+                                try {
+                                    createIssue()
+                                    Haptics.notify(Haptics.Notify.Success)
+                                } catch (e: kotlinx.coroutines.CancellationException) {
+                                    throw e
+                                } catch (e: Throwable) {
+                                    Haptics.notify(Haptics.Notify.Error)
+                                    issueError = ErrorText.of(e, e.toString())
+                                } finally {
+                                    creatingIssue = false
+                                }
+                            }
+                        }),
+                        separator = issueError != null,
+                    ) {
+                        ActionLabel("Create Issue", "plus", Theme.accent)
+                        if (creatingIssue) Spinner(16.dp)
+                    }
+                    issueError?.let { e -> IosRow(separator = false) { Raw(e, IosFont.footnote, Sys.red, Modifier.weight(1f)) } }
                 }
             }
             IosSection {
@@ -1204,6 +1299,11 @@ internal fun BoardSettingsSheet(
     var follow by remember { mutableStateOf(board?.follow ?: false) }
     // Keep the board in its project's .alma/boards.json (shared through git).
     var project by remember { mutableStateOf(board?.projectDir != null) }
+    // Board issue sync (X: @JonahFu): only a board whose folder has a GitHub
+    // or Gitea remote can sync; the label filter and closing on Done follow it.
+    var issues by remember { mutableStateOf(board?.issues != null) }
+    var issueLabel by remember { mutableStateOf(board?.issues?.label ?: "") }
+    var closeIssues by remember { mutableStateOf(board?.issues?.close ?: true) }
     var advanced by remember { mutableStateOf(advancedOpen) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -1244,6 +1344,7 @@ internal fun BoardSettingsSheet(
             // The server finds the folder; send it only when it means something:
             // on for a new board, changed for an existing one.
             if (hasPlace && (if (board == null) project else project != (board.projectDir != null))) put("project", project)
+            issuesChange(board, issues, issueLabel, closeIssues)?.let { put("issues", it) }
         }
         work { save(if (board == null) fields.filterValues { it != null } else fields) }
     }
@@ -1284,12 +1385,34 @@ internal fun BoardSettingsSheet(
                     Spacer(Modifier.width(10.dp))
                     IosToggle(follow, { follow = it })
                 }
+                val remote = board?.issueRemote
+                val issuesError = board?.issuesError
                 if (hasPlace) {
-                    IosRow(separator = false) {
+                    IosRow(separator = remote != null) {
                         T("Store in project", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 2)
                         Spacer(Modifier.width(10.dp))
                         IosToggle(project, { project = it })
                     }
+                }
+                if (remote != null) {
+                    IosRow(separator = issues || issuesError != null) {
+                        T("Sync issues", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 2)
+                        Spacer(Modifier.width(10.dp))
+                        IosToggle(issues, { issues = it })
+                    }
+                    if (issues) {
+                        IosRow {
+                            T("Label", IosFont.body, Theme.Text.primary)
+                            Spacer(Modifier.width(16.dp))
+                            FormField(issueLabel, { issueLabel = it }, "All", monospaced = true)
+                        }
+                        IosRow(separator = issuesError != null) {
+                            T("Close issues when done", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 2)
+                            Spacer(Modifier.width(10.dp))
+                            IosToggle(closeIssues, { closeIssues = it })
+                        }
+                    }
+                    issuesError?.let { e -> IosRow(separator = false) { IssuesErrorLine(e, Modifier.weight(1f)) } }
                 }
             }
             error?.let { e -> IosSection { IosRow(separator = false) { Raw(e, IosFont.body, Theme.Text.destructive, Modifier.weight(1f)) } } }
@@ -1310,6 +1433,16 @@ internal fun BoardSettingsSheet(
             onDismiss = { confirmDelete = false },
         )
     }
+}
+
+/** The `issues` value a board's PATCH carries for the switch, label and
+ *  close-on-Done as set, or null when they're as the board has them. */
+internal fun issuesChange(board: Board?, on: Boolean, label: String, close: Boolean): Any? {
+    if (board?.issueRemote == null) return null
+    val was = board.issues
+    if (!on) return if (was != null) false else null
+    if (was != null && (was.label ?: "") == label.trim() && was.close == close) return null
+    return BoardIssues.patch(label, close)
 }
 
 /** How many cards auto-run keeps in progress when it is switched on: the

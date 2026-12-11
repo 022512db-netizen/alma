@@ -381,3 +381,7 @@
 "Default · %@" = "默认 · %@";
 "Use" = "使用";
 "Compact context" = "压缩上下文";
+"Sync issues" = "同步 Issue";
+"Label" = "标签";
+"Close issues when done" = "完成时关闭 Issue";
+"Create Issue" = "创建 Issue";

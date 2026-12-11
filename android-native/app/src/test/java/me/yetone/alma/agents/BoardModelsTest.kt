@@ -136,4 +136,65 @@ class BoardModelsTest {
         assertEquals("/api/boards/cards/c_1/attachments/a_2", BoardAttachment.route("c_1", "a_2"))
         assertEquals("/api/boards/cards/c_1/attachments/a_2?thumb=512", BoardAttachment.route("c_1", "a_2", thumb = 512))
     }
+
+    /** Board issue sync (docs/board.md, Issues): the board's sync and repo,
+     *  a card's issue, and what older computers leave out. */
+    @Test fun parsesIssues() {
+        val b = Board.from(
+            JsonValue.of(
+                "id" to "b1", "name" to "Alma",
+                "issues" to JsonValue.of("provider" to "gitea", "host" to "gitea.example.com", "repo" to "me/app", "label" to "agent", "close" to false, "skip" to listOf(3, 4)),
+                "issueRemote" to JsonValue.of("provider" to "gitea", "host" to "gitea.example.com", "repo" to "me/app"),
+                "issuesError" to "gt is not signed in to gitea.example.com: run `gt auth login --host https://gitea.example.com`",
+            ),
+        )!!
+        val sync = b.issues!!
+        assertEquals(IssueRemote("gitea", "gitea.example.com", "me/app"), sync.remote)
+        assertEquals("agent", sync.label)
+        assertEquals(false, sync.close)
+        assertEquals(sync.remote, b.issueRemote)
+        assertTrue(b.issuesError!!.contains("gt auth login"))
+
+        // Absent close means on; a blank label means every issue.
+        val on = Board.from(JsonValue.of("id" to "b2", "issues" to JsonValue.of("provider" to "github", "host" to "github.com", "repo" to "o/r", "label" to " ")))!!
+        assertTrue(on.issues!!.close)
+        assertNull(on.issues!!.label)
+        assertNull(on.issueRemote)
+        assertNull(on.issuesError)
+
+        // An older computer: none of it.
+        val old = Board.from(JsonValue.of("id" to "b3"))!!
+        assertNull(old.issues)
+        assertNull(old.issueRemote)
+        assertNull(Board.from(JsonValue.of("id" to "b4", "issues" to JsonValue.of("provider" to "github")))!!.issues)
+
+        val c = card(
+            "c1", "todo", 0.0,
+            "issue" to JsonValue.of("provider" to "github", "host" to "github.com", "repo" to "o/r", "number" to 123, "url" to "https://github.com/o/r/issues/123", "sig" to "abc", "closed" to true),
+        )
+        val i = c.issue!!
+        assertEquals(123, i.number)
+        assertEquals("https://github.com/o/r/issues/123", i.url)
+        assertTrue(i.closed)
+        assertEquals("o/r", i.remote.repo)
+        assertNull(card("c2", "todo", 1.0).issue)
+        assertNull(card("c3", "todo", 2.0, "issue" to JsonValue.of("repo" to "o/r")).issue)
+    }
+
+    /** What the settings sheet sends for the sync: nothing when unchanged,
+     *  false to turn it off, { label, close } to turn it on or change it. */
+    @Test fun issuesPatch() {
+        val remote = IssueRemote("github", "github.com", "o/r")
+        val off = Board("b1", "A", issueRemote = remote)
+        assertNull(issuesChange(off, false, "", true))
+        assertEquals(mapOf("label" to "", "close" to true), issuesChange(off, true, "", true))
+        val on = off.copy(issues = BoardIssues(remote, "agent", close = true))
+        assertNull(issuesChange(on, true, " agent ", true))
+        assertEquals(false, issuesChange(on, false, "agent", true))
+        assertEquals(mapOf("label" to "", "close" to true), issuesChange(on, true, "", true))
+        assertEquals(mapOf("label" to "agent", "close" to false), issuesChange(on, true, "agent", false))
+        // No repo, or a new board: never.
+        assertNull(issuesChange(Board("b2", "B"), true, "", true))
+        assertNull(issuesChange(null, true, "", true))
+    }
 }

@@ -51,6 +51,46 @@ data class BoardCounts(val todo: Int = 0, val doing: Int = 0, val review: Int = 
     }
 }
 
+// Board issue sync (X: @JonahFu): a board takes its repo's GitHub or Gitea
+// issues as To do cards and closes them when their cards reach Done
+// (docs/board.md, Issues). The computer runs `gh`/`gt`/`tea`; the phone
+// switches it on and shows the links.
+
+/** A GitHub or Gitea repo: the board folder's git remote. */
+data class IssueRemote(val provider: String, val host: String, val repo: String) {
+    companion object {
+        fun from(j: JsonValue?): IssueRemote? {
+            val repo = j?.get("repo")?.string?.takeIf { it.isNotBlank() } ?: return null
+            return IssueRemote(j["provider"]?.string ?: "github", j["host"]?.string ?: "", repo)
+        }
+    }
+}
+
+/** A board's issue sync: its repo, the label it takes (null: every open
+ *  issue) and whether a card reaching Done closes its issue. */
+data class BoardIssues(val remote: IssueRemote, val label: String? = null, val close: Boolean = true) {
+    companion object {
+        fun from(j: JsonValue?): BoardIssues? {
+            val remote = IssueRemote.from(j) ?: return null
+            return BoardIssues(remote, j?.get("label")?.string?.trim()?.takeIf { it.isNotEmpty() }, j?.get("close")?.bool != false)
+        }
+
+        /** The PATCH value that turns sync on, or updates it. */
+        fun patch(label: String, close: Boolean): Map<String, Any?> = mapOf("label" to label.trim(), "close" to close)
+    }
+}
+
+/** The issue a card came from, or was opened from it. */
+data class CardIssue(val remote: IssueRemote, val number: Int, val url: String, val closed: Boolean = false) {
+    companion object {
+        fun from(j: JsonValue?): CardIssue? {
+            val remote = IssueRemote.from(j) ?: return null
+            val number = j?.get("number")?.int?.takeIf { it > 0 } ?: return null
+            return CardIssue(remote, number, j["url"]?.string ?: "", j["closed"]?.bool ?: false)
+        }
+    }
+}
+
 /** The agents a board can start. Absent = the user's coding agent setting. */
 val BoardAgents = listOf(AgentKind.Claude, AgentKind.Codex, AgentKind.Pi)
 
@@ -67,6 +107,12 @@ data class Board(
     /** The project folder whose `.alma/boards.json` keeps the board; null =
      *  kept only in Alma's own boards.json. */
     val projectDir: String? = null,
+    /** Its issue sync; null = off. */
+    val issues: BoardIssues? = null,
+    /** The repo whose issues it can sync; null when its folder has none. */
+    val issueRemote: IssueRemote? = null,
+    /** Why the last sync failed, with the command that fixes it. */
+    val issuesError: String? = null,
 ) {
     companion object {
         fun from(j: JsonValue?): Board? {
@@ -77,6 +123,8 @@ data class Board(
                 AgentKind.of(j["agent"]?.string), j["parallel"]?.int ?: 0, j["follow"]?.bool ?: false,
                 BoardCounts.from(j["counts"]), Iso.parse(j["updatedAt"]?.string),
                 j["projectDir"]?.string?.takeIf { it.isNotBlank() },
+                BoardIssues.from(j["issues"]), IssueRemote.from(j["issueRemote"]),
+                j["issuesError"]?.string?.trim()?.takeIf { it.isNotEmpty() },
             )
         }
     }
@@ -158,6 +206,7 @@ data class BoardCard(
     val updatedAt: Instant? = null,
     /** Oldest first; empty from a computer whose Alma predates them. */
     val attachments: List<BoardAttachment> = emptyList(),
+    val issue: CardIssue? = null,
 ) {
     /** The pane to open, unless it was closed. */
     val openPane: String? get() = chat?.takeIf { it.status != BoardChatStatus.Gone }?.paneId
@@ -173,6 +222,7 @@ data class BoardCard(
                 j["lastReply"]?.string?.trim()?.takeIf { it.isNotEmpty() }, j["error"]?.string?.takeIf { it.isNotBlank() },
                 Iso.parse(j["updatedAt"]?.string),
                 j["attachments"]?.array?.mapNotNull { BoardAttachment.from(it) } ?: emptyList(),
+                CardIssue.from(j["issue"]),
             )
         }
     }
@@ -291,6 +341,17 @@ suspend fun AlmaApi.runCard(id: String): CardResult =
 
 suspend fun AlmaApi.sendCard(id: String, text: String): CardResult =
     cardResult(boardCheck(json("POST", "/api/boards/cards/${enc(id)}/send", JsonValue.of("text" to text))))
+
+/** Syncs the board's issues now: the board as it is after (its
+ *  `issuesError` says why a sync failed). */
+suspend fun AlmaApi.syncIssues(boardId: String): Board =
+    Board.from(boardCheck(json("POST", "/api/boards/${enc(boardId)}/issues/sync", JsonValue.of()))["board"])
+        ?: throw ApiError(200, "No board in the answer")
+
+/** Opens an issue from the card (its title and body) and links the two. */
+suspend fun AlmaApi.createIssue(cardId: String): BoardCard =
+    BoardCard.from(boardCheck(json("POST", "/api/boards/cards/${enc(cardId)}/issue", JsonValue.of()))["card"])
+        ?: throw ApiError(200, "No card in the answer")
 
 /** The card whose chat is [pane], and its board; null when the pane isn't a
  *  card's, or the computer's Alma predates the lookup (404). */
