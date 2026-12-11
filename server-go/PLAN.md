@@ -27733,3 +27733,12 @@ gave the send to Node (its why can quote a model, a tool or an error).
 threads.Service.IdleWhyKind (server idleWhyKind) maps the why to a
 fixed kind from a table (send shape, model id, tools, quick chat, no
 workspace path, settings, ...); a why it does not know stays "builder".
+
+## G366 — a personal write with no state.json attaches the agent in Go
+
+"route personal" woke Node for a personal write (settings, main thread,
+dispatch, send, a decision, a notification check, a webhook) while Node
+was idle and no state.json existed: only Node started the empty agent.
+lazyRoute now attaches that agent in Go (personalWriteIdle, as the lazy
+boot does for a state.json); a setting it writes that needs Node wakes it
+through personalStateChanged. Kill switch ALMA_NODE_GEN_LAZY_PERSONALWRITE=1.
