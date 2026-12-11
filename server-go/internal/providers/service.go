@@ -33,6 +33,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/modelcaps"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/router"
+	"github.com/yetone/alma/server-go/internal/visionmem"
 	"github.com/yetone/alma/server-go/internal/wshub"
 )
 
@@ -446,6 +447,9 @@ func (s *Service) PutModels(w http.ResponseWriter, r *http.Request, body []byte,
 	// Node drops its usage-stats cache first, whatever happens next, and
 	// the image refusals of the models whose options were edited.
 	forget := editedModelKeys(id, b.Val("availableModels"))
+	for _, k := range forget {
+		visionmem.Default.Forget(k) // G282: Go's turns' refusals too
+	}
 	dropUsage := func() {
 		if s.Bridge == nil {
 			return

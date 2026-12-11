@@ -356,9 +356,8 @@ func composeStream(q *Request, c *Composed) {
 }
 
 // composeVision is prepareTurnRequest's turnVisionInput: the model's
-// merged vision capability. Node's imageRejectingModels (a model that
-// refused images this session reads false) is filled by its image retry,
-// which Go does not run yet: Go's turns never record one.
+// merged vision capability, false for a model whose refusal Go's turns
+// remembered (G282, read by the server's turnVisionInputs).
 // composeSummary is hasSummaryModel (!!summaryAiModel) and
 // compactSummaryInGo (go-turn-bridge.ts: the summary model is the turn's own
 // database-provider model, and the turn is neither ACP nor a plugin's, which

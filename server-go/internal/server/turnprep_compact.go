@@ -13,6 +13,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/providers"
 	"github.com/yetone/alma/server-go/internal/turnprep"
 	"github.com/yetone/alma/server-go/internal/turns"
+	"github.com/yetone/alma/server-go/internal/visionmem"
 )
 
 // turnCompactInputs (G7 step 4.2d) builds prepareTurnRequest's
@@ -338,10 +339,14 @@ func (s *Server) turnMergedCaps(ctx context.Context, db *sql.DB, providerID, mod
 	return m, ""
 }
 
-// turnVisionInputs (G7 (d) step 1) is prepareTurnRequest's turnVisionInput
-// before imageRejectingModels: mergedModelCapabilities.vision (nil:
-// undefined), or why Go cannot read it.
+// turnVisionInputs (G7 (d) step 1) is prepareTurnRequest's turnVisionInput:
+// false for a model Go's turns saw refuse images (G282, visionmem), else
+// mergedModelCapabilities.vision (nil: undefined), or why Go cannot read it.
 func (s *Server) turnVisionInputs(ctx context.Context, db *sql.DB, providerID, modelID string) (*bool, string) {
+	if visionmem.Default.Has(providerID + ":" + modelID) {
+		no := false // G282: refused images this session (imageRejectingModels)
+		return &no, ""
+	}
 	m, why := s.turnMergedCaps(ctx, db, providerID, modelID)
 	if why != "" {
 		return nil, why

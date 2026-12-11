@@ -34,9 +34,9 @@ package turns
 // retryable captured error), the backoff and the next attempt.
 //
 // Part 2, left (logged "[local-finish] gap: …", nothing is sent in its place):
-// the token-limit and image / thinking rejection retries (the error ends the
-// turn), a row with images (no message_updated) and a row Go's finalize
-// declined.
+// a row with images (no message_updated) and a row Go's finalize declined.
+// The token-limit retry is G281's, the image / thinking rejection retries
+// G282's.
 //
 // Kill switch ALMA_NODE_GEN_LOCAL_FINISH=1 (also ALMA_NODE_GEN_LOCAL_BRIDGE
 // and what implies it): TurnFinish is ErrNodeLess, as before.
@@ -217,6 +217,16 @@ func (t *turn) localErrorEnd(ctx context.Context, e, captured *nodebridge.TurnEr
 			t.localTokenLimit(check, technical, resp)
 			return resp
 		}
+		// G282: IMAGE_INPUT_REJECTED, retried with the images withheld;
+		// THINKING_BINDING_REJECTED, without the stale thinking blocks.
+		if t.imageRejected(check) {
+			t.imageRejectedRetry(resp)
+			return resp
+		}
+		if t.thinkingRejected(check) {
+			t.thinkingRejectedRetry(resp)
+			return resp
+		}
 	}
 	resp.EndState = t.localEndStateID()
 	if e == nil || e.Name == "AbortError" {
@@ -294,6 +304,9 @@ func (t *turn) localSource() string {
 func (t *turn) localSuccess(ctx context.Context, o *nodebridge.TurnOutcome, captured *nodebridge.TurnError) *nodebridge.TurnFinishResponse {
 	p := t.p
 	resp := &nodebridge.TurnFinishResponse{OK: true}
+	if captured == nil {
+		t.imageAttemptSucceeded() // G282
+	}
 
 	// message_updated for the row Go's finalize wrote.
 	switch {
@@ -431,6 +444,22 @@ func (t *turn) localSuccess(ctx context.Context, o *nodebridge.TurnOutcome, capt
 			resp.Completed = nil
 			if !t.localTakenOver() {
 				t.localTokenLimit(captured, formatCapturedError(captured), resp)
+			}
+			return resp
+		}
+		// G282: the image and thinking-binding refusals, before the
+		// retryable check.
+		if image := t.imageRejected(captured); image || t.thinkingRejected(captured) {
+			t.localAttemptCleanup(ctx, o.MessageStorageID, localCapturedCandidate(captured))
+			t.localUsageNow(ctx, resp)
+			resp.Completed = nil
+			if t.localTakenOver() {
+				return resp
+			}
+			if image {
+				t.imageRejectedRetry(resp)
+			} else {
+				t.thinkingRejectedRetry(resp)
 			}
 			return resp
 		}

@@ -26,9 +26,9 @@ package turns
 //     registry's entry over (Runner.RetakeGen: Node's one activeGenerations
 //     entry across attempts).
 //
-// The token-limit compaction retry is G281's (tokenlimit_local.go). Left
-// as before (the error ends the turn, logged as a gap): the image /
-// thinking-binding rejection retries.
+// The token-limit compaction retry is G281's (tokenlimit_local.go), the
+// image and thinking-binding rejection retries G282's (imagereject_local.go,
+// thinkreject_local.go).
 //
 // Kill switch ALMA_NODE_LOCAL_RETRY=1 (also ALMA_NODE_TURN_RETRY=1 and
 // ALMA_NODE_TURN_FINISH=1): an error ends the turn, as before.
@@ -120,7 +120,10 @@ func (t *turn) localAttemptCleanup(ctx context.Context, storageID string, e *nod
 // (t.localRetry); false = the shell gave up, and resp carries the end
 // state, the give-up's generation_error and the automated turn's notice.
 func (t *turn) localShell(e *nodebridge.TurnError, b retryBranch, resp *nodebridge.TurnFinishResponse) bool {
+	t.mu.Lock()
 	st := t.retryState
+	st.ThinkingDisabled = t.thinkingDisabled // G282: for the generation
+	t.mu.Unlock()
 	switch b.Kind {
 	case nodebridge.RetryEmpty:
 		st.Empty++

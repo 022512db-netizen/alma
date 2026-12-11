@@ -987,6 +987,11 @@ type TurnRetryState struct {
 	// TokenLimitTried (G281): the send's token-limit compaction ran
 	// (turn.hasAttemptedTokenLimitCompaction): a second overflow ends it.
 	TokenLimitTried bool `json:"tokenLimitTried,omitempty"`
+	// ThinkingRetries (G282) are the generation's thinking-binding retries
+	// (thinkingBindingRetries, two at most); ThinkingDisabled is
+	// turn.thinkingDisabledForGeneration, which outlives the attempt.
+	ThinkingRetries  int  `json:"thinkingRetries,omitempty"`
+	ThinkingDisabled bool `json:"thinkingDisabled,omitempty"`
 }
 
 // Retry branches (TurnFinishResponse.Retry).
