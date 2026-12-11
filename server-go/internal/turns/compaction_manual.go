@@ -60,6 +60,9 @@ func (r *Runner) ServeCompactManual(w http.ResponseWriter, req *http.Request) {
 	var body struct {
 		ThreadID string          `json:"threadId"`
 		Input    json.RawMessage `json:"input"`
+		// Purpose "token-limit" (G280): the token-limit recovery's
+		// compactContext, with the turn's system prompt.
+		Purpose string `json:"purpose"`
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	refuse := func() { _, _ = w.Write([]byte(`{"node":true}`)) }
@@ -67,7 +70,11 @@ func (r *Runner) ServeCompactManual(w http.ResponseWriter, req *http.Request) {
 		refuse()
 		return
 	}
-	ui, sum, ok := r.planCompactInput(body.ThreadID, body.Input, "[ManualCompact]")
+	tag := "[ManualCompact]"
+	if body.Purpose == "token-limit" {
+		tag = "[TokenLimit:Compact]"
+	}
+	ui, sum, ok := r.planCompactInput(body.ThreadID, body.Input, tag)
 	if !ok {
 		refuse()
 		return
@@ -77,7 +84,7 @@ func (r *Runner) ServeCompactManual(w http.ResponseWriter, req *http.Request) {
 		refuse()
 		return
 	}
-	log.Printf("[ManualCompact] thread %s: Go compacts (C6)", body.ThreadID)
+	log.Printf("%s thread %s: Go compacts (C6)", tag, body.ThreadID)
 	w.WriteHeader(http.StatusOK)
 	rc := http.NewResponseController(w)
 	_ = rc.Flush()

@@ -23158,14 +23158,17 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         targetTokenLimit: number,
         keepRecentMessages: number,
         summary: { providerId: string; modelId: string },
-        summaryModel?: LanguageModel
+        summaryModel?: LanguageModel,
+        /** G280: the token-limit recovery's compactContext (its system prompt, its log lines). */
+        recovery?: { systemPrompt: string }
     ): Promise<CompactionResult | undefined> {
         if (!GO_COMPACT_URL || process.env.ALMA_NODE_COMPACT_MANUAL === '1' || process.env.ALMA_NODE_COMPACT === '1') return undefined;
-        const lent = await this.goSummarySpec(threadId, summary, summaryModel, '[ManualCompact]');
+        const tag = recovery ? '[TokenLimit:Compact]' : '[ManualCompact]';
+        const lent = await this.goSummarySpec(threadId, summary, summaryModel, tag);
         if (!lent) return undefined;
         const input = {
             messages,
-            systemPrompt: '',
+            systemPrompt: recovery?.systemPrompt ?? '',
             targetTokenLimit,
             keepRecentMessages,
             summary: lent.spec,
@@ -23176,12 +23179,12 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             const res = await fetch(`${GO_COMPACT_URL}/__alma_go/compact/manual`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'x-alma-go-secret': GO_BRIDGE_SECRET },
-                body: JSON.stringify({ threadId, input }),
+                body: JSON.stringify(recovery ? { threadId, input, purpose: 'token-limit' } : { threadId, input }),
             });
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
             text = await res.text();
         } catch (err) {
-            console.warn(`[ManualCompact] thread ${threadId}: Go compaction unreachable; Node compacts:`, err);
+            console.warn(`${tag} thread ${threadId}: Go compaction unreachable; Node compacts:`, err);
             return undefined;
         } finally {
             lent.release();
@@ -33391,13 +33394,18 @@ ${memoryList}`;
                             // compactedTokenCount against targetTokenLimit, and an under-count that
                             // omits the system prompt can declare "effective" a compaction that
                             // still overflows on retry.
-                            let compactionResult: CompactionResult | null = await compactContext(turn.messages, turn.systemPromptForRecovery, {
-                                targetTokenLimit,
-                                keepRecentMessages,
-                                model: summaryAiModel,
-                                onProgress: (stage, msg) => console.log(`[TokenLimit:Compact] ${stage}: ${msg}`),
-                                archiveThreadId: threadId,
-                            });
+                            // G280: Go makes the call when it builds the summary model.
+                            let compactionResult: CompactionResult | null =
+                                (await this.goCompactManual(threadId, turn.messages, targetTokenLimit, keepRecentMessages, summaryParsed, summaryAiModel, {
+                                    systemPrompt: turn.systemPromptForRecovery,
+                                })) ??
+                                (await compactContext(turn.messages, turn.systemPromptForRecovery, {
+                                    targetTokenLimit,
+                                    keepRecentMessages,
+                                    model: summaryAiModel,
+                                    onProgress: (stage, msg) => console.log(`[TokenLimit:Compact] ${stage}: ${msg}`),
+                                    archiveThreadId: threadId,
+                                }));
 
                             const isEffectiveCompaction = (result: CompactionResult | null): boolean => {
                                 if (!result || !result.success || result.compactedMessageCount <= 0) {
