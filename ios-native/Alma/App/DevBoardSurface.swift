@@ -258,6 +258,7 @@ final class FakeBoardBackend: Backend, @unchecked Sendable {
                 nextID += 1
                 var b: [String: JSONValue] = ["id": .string("b_\(nextID)"), "name": input["name"] ?? "Board", "parallel": input["parallel"] ?? 5, "follow": input["follow"] ?? false]
                 for k in ["workspace", "cwd", "agent"] { if let v = input[k]?.string, !v.isEmpty { b[k] = .string(v) } }
+                if input["project"]?.bool == true { b["projectDir"] = b["cwd"] ?? b["workspace"] }
                 boards.append(b)
                 changed = .some(nil)
                 return ok(["board": boardView(b)])
@@ -316,6 +317,7 @@ final class FakeBoardBackend: Backend, @unchecked Sendable {
                 guard let i = boards.firstIndex(where: { $0["id"]?.string == id }) else { return error(404, "not_found", "No board \(id)") }
                 for k in ["name", "parallel", "follow"] { if let v = input[k] { boards[i][k] = v } }
                 for k in ["workspace", "cwd", "agent"] { if let v = input[k] { boards[i][k] = v.string?.isEmpty == false ? v : nil } }
+                if let p = input["project"]?.bool { boards[i]["projectDir"] = p ? (boards[i]["cwd"] ?? boards[i]["workspace"]) : nil }
                 changed = .some(id)
                 return ok(["board": boardView(boards[i])])
             case "DELETE :b":

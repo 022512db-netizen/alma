@@ -48,6 +48,17 @@ final class BoardStoreTests: XCTestCase {
         XCTAssertEqual(state("gone"), .closed)
     }
 
+    /// A board kept in its project names the folder; one from an older
+    /// Mac, or kept in Alma's own file, has none.
+    func testBoardProjectDirDecode() throws {
+        guard case .object(var b) = Self.board else { return XCTFail() }
+        XCTAssertNil(Board(.object(b))?.projectDir)
+        b["projectDir"] = ""
+        XCTAssertNil(Board(.object(b))?.projectDir)
+        b["projectDir"] = "/Users/me/alma"
+        XCTAssertEqual(try XCTUnwrap(Board(.object(b))).projectDir, "/Users/me/alma")
+    }
+
     /// A card's files decode with their kind and size; a Mac whose Alma
     /// predates them sends none, which is an empty list.
     func testAttachmentsDecode() throws {

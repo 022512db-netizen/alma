@@ -62,6 +62,9 @@ struct Board: Identifiable, Hashable, Sendable {
     var parallel: Int
     /// The personal agent follows every chat the board starts.
     var follow: Bool
+    /// The project folder whose `.alma/boards.json` keeps the board (shared
+    /// through git); nil = kept only in Alma's own boards.json.
+    var projectDir: String?
     var counts: BoardCounts
 
     init?(_ j: JSONValue) {
@@ -73,6 +76,7 @@ struct Board: Identifiable, Hashable, Sendable {
         agent = j["agent"]?.string.trimmedNonEmpty
         parallel = j["parallel"]?.int ?? 0
         follow = j["follow"]?.bool ?? false
+        projectDir = j["projectDir"]?.string.trimmedNonEmpty
         counts = BoardCounts(j["counts"])
     }
 }

@@ -1269,6 +1269,7 @@
 "Auto-run To do" = "自动运行待办";
 "At once" = "同时运行";
 "Personal agent follows" = "个人 Agent 跟进";
+"Store in project" = "存到项目里";
 "Export log" = "导出日志";
 "Range" = "范围";
 "Last 10 Minutes" = "最近 10 分钟";

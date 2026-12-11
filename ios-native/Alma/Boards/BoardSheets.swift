@@ -402,6 +402,8 @@ struct BoardSettingsSheet: View {
     /// 1–20). With only the switch it was always five (Discord: lwaay).
     @State private var parallel = 5
     @State private var follow = false
+    /// Kept in its project's `.alma/boards.json` rather than Alma's own file.
+    @State private var project = false
     @State private var advanced = false
     @State private var saving = false
     @State private var error: String?
@@ -433,6 +435,10 @@ struct BoardSettingsSheet: View {
                         }
                         Toggle("Personal agent follows", isOn: $follow)
                             .toggleStyle(.almaSwitch)
+                        if hasPlace {
+                            Toggle("Store in project", isOn: $project)
+                                .toggleStyle(.almaSwitch)
+                        }
                     }
                 }
                 if let error {
@@ -475,9 +481,16 @@ struct BoardSettingsSheet: View {
                 autoRun = board.parallel > 0
                 if board.parallel > 0 { parallel = board.parallel }
                 follow = board.follow
+                project = board.projectDir != nil
             }
         }
         .presentationDetents([.medium, .large])
+    }
+
+    /// A board keeps itself in a project only when it has a place to find one.
+    private var hasPlace: Bool {
+        !workspace.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !folder.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     /// On sends the count picked (the board's own, else 5); off is 0.
@@ -494,11 +507,15 @@ struct BoardSettingsSheet: View {
             if !workspace.isEmpty { f["workspace"] = .string(workspace) }
             if !cwd.isEmpty { f["cwd"] = .string(cwd) }
             if !agent.isEmpty { f["agent"] = .string(agent) }
+            if project && hasPlace { f["project"] = .bool(true) }
         } else {
             // "" clears.
             f["workspace"] = .string(workspace)
             f["cwd"] = .string(cwd)
             f["agent"] = .string(agent)
+            if let board, project != (board.projectDir != nil), hasPlace || !project {
+                f["project"] = .bool(project)
+            }
         }
         saving = true
         error = nil
