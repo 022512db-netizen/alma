@@ -197,4 +197,102 @@ class BoardModelsTest {
         assertNull(issuesChange(Board("b2", "B"), true, "", true))
         assertNull(issuesChange(null, true, "", true))
     }
+
+    /** Board project sync (docs/board.md, Projects): the board's link and
+     *  error, a card's item, the projects list, and what older computers
+     *  leave out. */
+    @Test fun parsesProjectSync() {
+        val b = Board.from(
+            JsonValue.of(
+                "id" to "b1", "name" to "Alma",
+                "projectSync" to JsonValue.of(
+                    "provider" to "github", "host" to "github.com", "owner" to "acme", "number" to 7, "title" to " Roadmap ",
+                    "field" to "Stage", "map" to JsonValue.of("doing" to "Building"), "skip" to listOf("PVTI_1"),
+                ),
+                "projectSyncError" to "`gh` may not use GitHub Projects yet: run `gh auth refresh -s project`",
+            ),
+        )!!
+        val link = b.projectSync!!
+        assertEquals(BoardProjectSync("github", "github.com", "acme", 7, null, "Roadmap"), link)
+        assertEquals(BoardProject("acme", 7, "Roadmap"), link.project)
+        assertTrue(b.projectSyncError!!.contains("gh auth refresh -s project"))
+        assertEquals(listOf(b.projectSyncError), b.syncErrors)
+
+        val gitea = BoardProjectSync.from(JsonValue.of("provider" to "gitea", "host" to "gitea.example.com", "owner" to "me", "number" to 3, "repo" to "me/app"))!!
+        assertEquals("me/app", gitea.repo)
+        assertNull(gitea.title)
+        assertEquals("me/app/3", gitea.project.ref)
+        // No owner or number: not a link.
+        assertNull(BoardProjectSync.from(JsonValue.of("provider" to "github", "number" to 7)))
+        assertNull(BoardProjectSync.from(JsonValue.of("owner" to "acme", "number" to 0)))
+
+        // An older computer: none of it.
+        val old = Board.from(JsonValue.of("id" to "b2", "issuesError" to "x"))!!
+        assertNull(old.projectSync)
+        assertNull(old.projectSyncError)
+        assertEquals(listOf("x"), old.syncErrors)
+
+        val c = card("c1", "doing", 0.0, "item" to JsonValue.of("id" to "PVTI_9", "status" to "In Progress", "movedAt" to "2026-12-11T05:00:00.000Z", "sig" to "s"))
+        assertEquals(CardItem("PVTI_9", "In Progress"), c.item)
+        assertNull(card("c2", "todo", 1.0).item)
+        assertNull(card("c3", "todo", 2.0, "item" to JsonValue.of("status" to "Todo")).item)
+
+        val list = JsonValue.of(
+            "projects" to listOf(
+                JsonValue.of("owner" to "acme", "number" to 7, "title" to "Roadmap", "url" to "https://github.com/orgs/acme/projects/7"),
+                JsonValue.of("owner" to "me", "repo" to "me/app", "number" to 3, "title" to "Sprint", "closed" to true),
+                JsonValue.of("owner" to "me", "title" to "No number"),
+            ),
+        )["projects"]!!.array!!.mapNotNull { BoardProject.from(it) }
+        assertEquals(2, list.size)
+        assertEquals("acme/7", list[0].ref)
+        assertEquals("https://github.com/orgs/acme/projects/7", list[0].url)
+        assertEquals("me/app/3", list[1].ref)
+        assertTrue(list[1].closed)
+        assertTrue(list[0].isLinked(link))
+        assertTrue(BoardProject("ACME", 7, "other title").isLinked(link))
+        assertTrue(!list[1].isLinked(link))
+        assertTrue(list[1].isLinked(gitea))
+    }
+
+    /** What the settings sheet sends for the project picked: its link,
+     *  false to unlink, nothing when it's the one the board has. */
+    @Test fun projectSyncPatch() {
+        val remote = IssueRemote("github", "github.com", "acme/app")
+        val off = Board("b1", "A", issueRemote = remote)
+        val roadmap = BoardProject("acme", 7, "Roadmap", url = "https://github.com/orgs/acme/projects/7")
+        assertNull(projectSyncChange(off, null))
+        assertEquals(mapOf("owner" to "acme", "number" to 7, "title" to "Roadmap"), projectSyncChange(off, roadmap))
+        val on = off.copy(projectSync = BoardProjectSync("github", "github.com", "acme", 7, title = "Roadmap"))
+        assertNull(projectSyncChange(on, roadmap))
+        assertNull(projectSyncChange(on, on.projectSync!!.project))
+        assertEquals(false, projectSyncChange(on, null))
+        assertEquals(
+            mapOf("owner" to "me", "number" to 3, "repo" to "me/app", "title" to "Sprint"),
+            projectSyncChange(on, BoardProject("me", 3, "Sprint", repo = "me/app")),
+        )
+        // Linked without a repo now: it can still be unlinked.
+        val linkedOnly = Board("b2", "B", projectSync = on.projectSync)
+        assertEquals(false, projectSyncChange(linkedOnly, null))
+        // No repo and no link, or a new board: never.
+        assertNull(projectSyncChange(Board("b3", "C"), roadmap))
+        assertNull(projectSyncChange(null, roadmap))
+    }
+
+    /** "Sync with Project" shows with a repo or a link; "Add to Project"
+     *  only on a linked board's cards that aren't in it. */
+    @Test fun projectGates() {
+        val link = BoardProjectSync("github", "github.com", "acme", 7)
+        assertTrue(!Board("b1", "A").canSyncProject)
+        assertTrue(Board("b1", "A", issueRemote = IssueRemote("github", "github.com", "acme/app")).canSyncProject)
+        assertTrue(Board("b1", "A", projectSync = link).canSyncProject)
+
+        val linked = Board("b1", "A", projectSync = link)
+        val fresh = card("c1", "todo", 0.0)
+        val inIt = card("c2", "todo", 1.0, "item" to JsonValue.of("id" to "PVTI_1"))
+        assertTrue(fresh.canAddToProject(linked))
+        assertTrue(!inIt.canAddToProject(linked))
+        assertTrue(!fresh.canAddToProject(Board("b1", "A", issueRemote = IssueRemote("github", "github.com", "acme/app"))))
+        assertTrue(!fresh.canAddToProject(null))
+    }
 }

@@ -91,6 +91,89 @@ data class CardIssue(val remote: IssueRemote, val number: Int, val url: String, 
     }
 }
 
+// Board project sync (X: @JonahFu): a board follows one GitHub Project or
+// Gitea project board, its cards moving with their items' Status both ways
+// (docs/board.md, Projects). The computer runs `gh`/`gt`; the phone links a
+// project, adds a card to it and shows why a sync failed.
+
+/** The project a board syncs with. `field` and `map` are the CLI's. */
+data class BoardProjectSync(
+    val provider: String,
+    val host: String,
+    val owner: String,
+    val number: Int,
+    val repo: String? = null,
+    val title: String? = null,
+) {
+    /** The project as the picker lists it. */
+    val project: BoardProject get() = BoardProject(owner, number, title ?: "", repo)
+
+    companion object {
+        fun from(j: JsonValue?): BoardProjectSync? {
+            val owner = j?.get("owner")?.string?.takeIf { it.isNotBlank() } ?: return null
+            val number = j["number"]?.int?.takeIf { it > 0 } ?: return null
+            return BoardProjectSync(
+                j["provider"]?.string ?: "github", j["host"]?.string ?: "", owner, number,
+                j["repo"]?.string?.takeIf { it.isNotBlank() }, j["title"]?.string?.trim()?.takeIf { it.isNotEmpty() },
+            )
+        }
+    }
+}
+
+/** A project the board's owner has: `GET /api/boards/:id/projects`. */
+data class BoardProject(
+    val owner: String,
+    val number: Int,
+    val title: String,
+    val repo: String? = null,
+    val url: String? = null,
+    val closed: Boolean = false,
+) {
+    /** owner/number, or owner/repo/number for a Gitea repo's own project
+     *  (`repo` comes as owner/repo). */
+    val ref: String
+        get() = when {
+            repo == null -> "$owner/$number"
+            '/' in repo -> "$repo/$number"
+            else -> "$owner/$repo/$number"
+        }
+
+    /** The same project as [link], whatever their titles say. */
+    fun isLinked(link: BoardProjectSync?): Boolean =
+        link != null && link.owner.equals(owner, ignoreCase = true) && link.number == number && (link.repo ?: "").equals(repo ?: "", ignoreCase = true)
+
+    /** The PATCH value that links it. */
+    val patch: Map<String, Any?>
+        get() = buildMap {
+            put("owner", owner)
+            put("number", number)
+            repo?.let { put("repo", it) }
+            put("title", title)
+        }
+
+    companion object {
+        fun from(j: JsonValue?): BoardProject? {
+            val owner = j?.get("owner")?.string?.takeIf { it.isNotBlank() } ?: return null
+            val number = j["number"]?.int?.takeIf { it > 0 } ?: return null
+            return BoardProject(
+                owner, number, j["title"]?.string?.trim() ?: "", j["repo"]?.string?.takeIf { it.isNotBlank() },
+                j["url"]?.string?.takeIf { it.isNotBlank() }, j["closed"]?.bool ?: false,
+            )
+        }
+    }
+}
+
+/** A card's item in its board's project; `status` is the option both sides
+ *  last agreed on. */
+data class CardItem(val id: String, val status: String? = null) {
+    companion object {
+        fun from(j: JsonValue?): CardItem? {
+            val id = j?.get("id")?.string?.takeIf { it.isNotEmpty() } ?: return null
+            return CardItem(id, j["status"]?.string?.takeIf { it.isNotEmpty() })
+        }
+    }
+}
+
 /** The agents a board can start. Absent = the user's coding agent setting. */
 val BoardAgents = listOf(AgentKind.Claude, AgentKind.Codex, AgentKind.Pi)
 
@@ -113,7 +196,18 @@ data class Board(
     val issueRemote: IssueRemote? = null,
     /** Why the last sync failed, with the command that fixes it. */
     val issuesError: String? = null,
+    /** The project it syncs with; null = none. */
+    val projectSync: BoardProjectSync? = null,
+    /** Why the last project sync failed, with the command that fixes it. */
+    val projectSyncError: String? = null,
 ) {
+    /** "Sync with Project" shows where "Sync issues" does, and wherever a
+     *  board is linked already (to unlink it). */
+    val canSyncProject: Boolean get() = issueRemote != null || projectSync != null
+
+    /** Why its syncs failed, issues first: a quiet line each. */
+    val syncErrors: List<String> get() = listOfNotNull(issuesError, projectSyncError).distinct()
+
     companion object {
         fun from(j: JsonValue?): Board? {
             val id = j?.get("id")?.string ?: return null
@@ -125,6 +219,8 @@ data class Board(
                 j["projectDir"]?.string?.takeIf { it.isNotBlank() },
                 BoardIssues.from(j["issues"]), IssueRemote.from(j["issueRemote"]),
                 j["issuesError"]?.string?.trim()?.takeIf { it.isNotEmpty() },
+                BoardProjectSync.from(j["projectSync"]),
+                j["projectSyncError"]?.string?.trim()?.takeIf { it.isNotEmpty() },
             )
         }
     }
@@ -207,9 +303,14 @@ data class BoardCard(
     /** Oldest first; empty from a computer whose Alma predates them. */
     val attachments: List<BoardAttachment> = emptyList(),
     val issue: CardIssue? = null,
+    /** Its item in the board's project; null = not in it. */
+    val item: CardItem? = null,
 ) {
     /** The pane to open, unless it was closed. */
     val openPane: String? get() = chat?.takeIf { it.status != BoardChatStatus.Gone }?.paneId
+
+    /** "Add to Project": the board syncs with one and the card isn't in it. */
+    fun canAddToProject(board: Board?): Boolean = board?.projectSync != null && item == null
 
     companion object {
         fun from(j: JsonValue?): BoardCard? {
@@ -222,7 +323,7 @@ data class BoardCard(
                 j["lastReply"]?.string?.trim()?.takeIf { it.isNotEmpty() }, j["error"]?.string?.takeIf { it.isNotBlank() },
                 Iso.parse(j["updatedAt"]?.string),
                 j["attachments"]?.array?.mapNotNull { BoardAttachment.from(it) } ?: emptyList(),
-                CardIssue.from(j["issue"]),
+                CardIssue.from(j["issue"]), CardItem.from(j["item"]),
             )
         }
     }
@@ -351,6 +452,24 @@ suspend fun AlmaApi.syncIssues(boardId: String): Board =
 /** Opens an issue from the card (its title and body) and links the two. */
 suspend fun AlmaApi.createIssue(cardId: String): BoardCard =
     BoardCard.from(boardCheck(json("POST", "/api/boards/cards/${enc(cardId)}/issue", JsonValue.of()))["card"])
+        ?: throw ApiError(200, "No card in the answer")
+
+/** The projects the board's repo owner has, to link one. */
+suspend fun AlmaApi.boardProjects(boardId: String): List<BoardProject> {
+    val j = boardCheck(backend.get("/api/boards/${enc(boardId)}/projects"))
+    val list = j["projects"]?.array ?: throw ApiError(200, "Not a project list")
+    return list.mapNotNull { BoardProject.from(it) }
+}
+
+/** Syncs the board with its project now: the board as it is after (its
+ *  `projectSyncError` says why a sync failed). */
+suspend fun AlmaApi.syncProject(boardId: String): Board =
+    Board.from(boardCheck(json("POST", "/api/boards/${enc(boardId)}/project/sync", JsonValue.of()))["board"])
+        ?: throw ApiError(200, "No board in the answer")
+
+/** Adds the card to its board's project, at its column's status. */
+suspend fun AlmaApi.addToProject(cardId: String): BoardCard =
+    BoardCard.from(boardCheck(json("POST", "/api/boards/cards/${enc(cardId)}/item", JsonValue.of()))["card"])
         ?: throw ApiError(200, "No card in the answer")
 
 /** The card whose chat is [pane], and its board; null when the pane isn't a

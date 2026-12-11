@@ -385,3 +385,6 @@
 "Label" = "标签";
 "Close issues when done" = "完成时关闭 Issue";
 "Create Issue" = "创建 Issue";
+"Sync with Project" = "与 Project 同步";
+"No projects" = "没有 Project";
+"Add to Project" = "加入 Project";
