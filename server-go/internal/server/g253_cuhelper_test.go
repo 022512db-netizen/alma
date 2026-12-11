@@ -6,7 +6,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -16,8 +15,7 @@ import (
 )
 
 // TestG253CUHelperPath: with Node up, the helper's path is Go's (no bridge
-// call); the kill switch asks Node again. Windows has no Node paths, so
-// Node answers there as before.
+// call); the kill switch asks Node again. Windows too since G303.
 func TestG253CUHelperPath(t *testing.T) {
 	root := t.TempDir()
 	helper := filepath.Join(root, "AlmaComputerUse")
@@ -51,11 +49,7 @@ func TestG253CUHelperPath(t *testing.T) {
 		t.Fatal("idle")
 	}
 	d, err := s.computerUseDaemon(ctx, false)
-	want, wantAsked := helper, int32(0)
-	if runtime.GOOS == "windows" {
-		want, wantAsked = "from-node", 1
-	}
-	if err != nil || d.HelperPath == nil || *d.HelperPath != want || asked.Load() != wantAsked {
+	if err != nil || d.HelperPath == nil || *d.HelperPath != helper || asked.Load() != 0 {
 		t.Fatalf("Node up: %+v %v asked %d", d, err, asked.Load())
 	}
 	t.Setenv("ALMA_NODE_CU_HELPER_PATH", "1")

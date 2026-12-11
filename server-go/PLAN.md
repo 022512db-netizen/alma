@@ -26790,3 +26790,13 @@ Node 22 with two stubbed cwds); a rooted `\x`, a drive-relative `D:x` on
 another drive, and `\\?\` / `\\.\` device paths still defer to Node.
 External paths are checked with path.win32.isAbsolute; a presentationId
 with a backslash defers. The preview render itself stays Node's.
+
+## G303 — the extension and helper paths on Windows
+
+getBundledExtensionPath (the Chrome relay's extension source, Node idle)
+and resolveHelperBinary (the computer-use status and the ensure's
+helper_missing answer) use nodePathsOS, so a Windows server answers them
+without waking Node. A helper found on Windows (only a test stand-in
+there) leaves the daemon ensure to Node. Kill switch: ALMA_NODE_WIN_PATHS=1.
+The remaining nodePaths callers are macOS-only (SimTool, the computer-use
+MCP registration) or have their own Windows branch (bash, process.env).

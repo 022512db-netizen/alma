@@ -17,6 +17,7 @@ package server
 import (
 	"context"
 	"os"
+	"runtime"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
@@ -51,6 +52,9 @@ func (s *Server) idleCUEnsure() (nodebridge.CUDaemon, bool) {
 	if hp == nil {
 		out.Error = cuErrorObject("helper_missing", cuHelperMissing)
 		return out, true
+	}
+	if runtime.GOOS == "windows" {
+		return nodebridge.CUDaemon{}, false // G303: a helper there is a test stand-in; its socket is Node's
 	}
 	// stale: a fresh look, as Node's own connection would have noticed a
 	// daemon gone meanwhile.

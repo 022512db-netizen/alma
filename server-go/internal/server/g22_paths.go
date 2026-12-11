@@ -30,7 +30,7 @@ func (s *Server) idleExtensionSource() (string, bool) {
 	if !s.idleFor("CHROME") {
 		return "", false
 	}
-	p, ok := s.nodePaths()
+	p, _, ok := s.nodePathsOS() // G303: Windows too
 	if !ok {
 		return "", false
 	}
@@ -68,13 +68,13 @@ func (s *Server) idleHelperPath() (*string, bool) {
 // helperPathCandidates is resolveHelperBinary's search (G24: the recorder
 // Go runs asks for it with Node up too).
 func (s *Server) helperPathCandidates() (*string, bool) {
-	p, ok := s.nodePaths()
+	p, getenv, ok := s.nodePathsOS() // G303: Windows too
 	if !ok {
 		return nil, false
 	}
 	const tail = "Alma Computer Use.app/Contents/MacOS/AlmaComputerUse"
 	var candidates []string
-	if v := s.nodeGetenv("ALMA_TEST_COMPUTER_USE_HELPER"); v != "" {
+	if v := getenv("ALMA_TEST_COMPUTER_USE_HELPER"); v != "" {
 		candidates = append(candidates, v)
 	}
 	if p.ResourcesPath != "" {
