@@ -21,8 +21,16 @@ import (
 type TestModelFunc func(providerID, modelID, typ, baseURL string) (provider.LanguageModel, error)
 
 // testModelTypes are the provider types whose getAIModel construction Go
-// reproduces for a plain call (B23's GO_COMPLETION_PROVIDER_TYPES).
-var testModelTypes = map[string]bool{"custom": true, "openai": true, "anthropic": true}
+// reproduces for a plain call (B23's GO_COMPLETION_PROVIDER_TYPES), and
+// (G364) the getAIModel types a turn streams in Go (goTurnSdkTypes) that
+// need nothing a turn's prepare works out: not aihubmix (its catalog
+// lookup), opencode-go (a session id), claude-subscription (its system
+// prompt) or copilot (Go-owned accounts).
+var testModelTypes = map[string]bool{
+	"custom": true, "openai": true, "anthropic": true,
+	"google": true, "deepseek": true, "azure": true, "openrouter": true, "moonshot": true, "volcengine": true,
+	"zai-coding-plan": true, "kimi-coding-plan": true, "ollama": true, "cloudflare-ai-gateway": true,
+}
 
 // defaultTestModel is testProvider's getDefaultTestModel.
 func defaultTestModel(typ string) string {
@@ -85,18 +93,21 @@ func (s *Service) now() time.Time {
 // port) go to Node.
 func (s *Service) Test(w http.ResponseWriter, r *http.Request, body []byte, over bool) error {
 	id := router.Param(r, "id")
-	if isPluginProvider(id) || s.TestModel == nil {
+	if isPluginProvider(id) {
+		return httpx.DeferBecause("plugin provider") // G364: the wake says why
+	}
+	if s.TestModel == nil {
 		return errDefer
 	}
 	// `const { modelId } = req.body`: an object body; anything else is Node's.
 	req, ok := httpx.JSONBody(r, body, over)
 	if !ok {
-		return errDefer
+		return httpx.DeferBecause("body shape")
 	}
 	requested := ""
 	if v := req.Val("modelId"); jsonx.Truthy(v) {
 		if requested, ok = v.(string); !ok {
-			return errDefer
+			return httpx.DeferBecause("body shape")
 		}
 	}
 	db, err := s.db()
@@ -106,7 +117,7 @@ func (s *Service) Test(w http.ResponseWriter, r *http.Request, body []byte, over
 	ctx := r.Context()
 	row, err := providerByID(ctx, db, id)
 	if err != nil {
-		return errDefer // the 500 carries the driver's own message
+		return httpx.DeferBecause("provider read") // the 500 carries the driver's own message
 	}
 	if row == nil {
 		httpx.Error(w, r, 404, "Provider not found")
@@ -114,36 +125,36 @@ func (s *Service) Test(w http.ResponseWriter, r *http.Request, body []byte, over
 	}
 	typ, _ := row.Val("type").(string)
 	if typ == "acp" {
-		return errDefer // ACP sessions run in Node
+		return httpx.DeferBecause("acp provider") // ACP sessions run in Node
 	}
 	if rs, _ := row.Val("keyRoutes").([]any); len(rs) > 0 {
-		return errDefer // a per-model key is sealed in Node (provider-key-routes.ts)
+		return httpx.DeferBecause("key routes") // a per-model key is sealed in Node (provider-key-routes.ts)
 	}
 	if k, _ := row.Val("apiKey").(string); MultipleAPIKeys(k) {
-		return errDefer // Node's networkFetch tries several keys in turn
+		return httpx.DeferBecause("multiple keys") // Node's networkFetch tries several keys in turn
 	}
 	if !jsonx.Truthy(row.Val("apiKey")) {
 		httpx.Error(w, r, 400, "API key is required")
 		return nil
 	}
 	if !testModelTypes[typ] {
-		return errDefer
+		return httpx.DeferBecause("provider type")
 	}
 	baseURL, ok := stringOrFalsy(row.Val("baseURL"))
 	if !ok {
-		return errDefer
+		return httpx.DeferBecause("base url shape")
 	}
 	if typ == "custom" && (baseURL == "" || !customHeadersPortable(row.Val("customHeaders"))) {
-		return errDefer
+		return httpx.DeferBecause("custom provider shape")
 	}
 	if p := loadNetSettings(ctx, db).Proxy; p.Enabled && p.Host != "" && p.Port < 0 {
-		return errDefer
+		return httpx.DeferBecause("proxy port")
 	}
 	modelID := requested
 	if modelID == "" {
 		if list, _ := row.Val("models").([]any); len(list) > 0 && jsonx.Truthy(list[0]) {
 			if modelID, ok = list[0].(string); !ok {
-				return errDefer
+				return httpx.DeferBecause("model list shape")
 			}
 		}
 	}
@@ -155,7 +166,7 @@ func (s *Service) Test(w http.ResponseWriter, r *http.Request, body []byte, over
 	model, err := s.TestModel(id, modelID, typ, baseURL)
 	if err != nil {
 		log.Printf("[TestProvider] %s:%s: %v; Node tests it", id, modelID, err)
-		return errDefer
+		return httpx.DeferBecause("model build")
 	}
 	log.Printf("[providers] test %s:%s served in Go", id, modelID)
 	maxTokens := 16 // some providers require at least 16
@@ -169,7 +180,7 @@ func (s *Service) Test(w http.ResponseWriter, r *http.Request, body []byte, over
 	if errors.Is(err, ErrUnportedFetch) {
 		// Refused before anything was sent: Node makes the call.
 		log.Printf("[providers] test %s:%s: %v; Node tests it", id, modelID, err)
-		return errDefer
+		return httpx.DeferBecause("unported fetch")
 	}
 	out := jsonx.NewObject()
 	if err != nil {

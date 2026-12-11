@@ -97,7 +97,7 @@ func TestProviderTestDefers(t *testing.T) {
 	r, built := testRig(t)
 	r.up.handle = okCompletion
 	r.insert(t, map[string]any{"id": "acp", "type": "acp", "apiKey": ""})
-	r.insert(t, map[string]any{"id": "gg", "type": "google"})
+	r.insert(t, map[string]any{"id": "gg", "type": "aihubmix"}) // G364: google is Go's now
 	r.insert(t, map[string]any{"id": "cs", "type": "claude-subscription"})
 	r.insert(t, map[string]any{"id": "nobase", "type": "custom", "baseURL": ""})
 	r.insert(t, map[string]any{"id": "hdr", "type": "custom", "baseURL": r.url, "customHeaders": `{"X-A":"1","x-a":"2"}`})

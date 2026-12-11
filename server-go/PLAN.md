@@ -27714,3 +27714,14 @@ systemProxy, G359), as do the zipball download and GET
 /api/mcp-marketplace, through providers.NetFetchVia. A round that still
 defers hands its why ("registry fetch", "manifest fetch", "update
 check") to the wake.
+
+## G364 — provider tests for every type a turn streams in Go
+
+POST /api/providers/:id/test built only custom, openai and anthropic
+models in Go (B43), so testing a Google, DeepSeek, Azure, OpenRouter,
+Moonshot, Volcengine, Z.AI, Kimi, Ollama or Cloudflare AI Gateway
+provider woke Node. Those types now go through the same dbModel
+construction a turn uses (azure gets the row's apiVersion and
+isResponseAPI). aihubmix (catalog lookup), opencode-go (session id),
+claude-subscription (its system prompt) and copilot still go to Node,
+and every deferral of the route names a fixed why.

@@ -1188,7 +1188,19 @@ func New(cfg Config) *Server {
 	s.Providers.TestModel = func(providerID, modelID, typ, baseURL string) (provider.LanguageModel, error) { // B43
 		// testProvider's getAIModel call: withLLMRequestDefaults(networkFetch).
 		net := (&providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}).FetchFunc()
-		return cr.CompletionModelWith(net, providerID, modelID, &nodebridge.TurnProvider{ID: providerID, Type: typ, BaseURL: baseURL})
+		tp := &nodebridge.TurnProvider{ID: providerID, Type: typ, BaseURL: baseURL}
+		if db := s.DB(); db != nil { // G364: azure's apiVersion and Responses switch, as getAIModel reads them
+			var ver sql.NullString
+			var resp sql.NullBool
+			if db.QueryRow(`select "api_version", "is_response_api" from "providers" where "id"=?`, providerID).Scan(&ver, &resp) == nil {
+				tp.APIVersion = ver.String
+				if resp.Valid {
+					on := resp.Bool
+					tp.IsResponseAPI = &on
+				}
+			}
+		}
+		return cr.CompletionModelWith(net, providerID, modelID, tp)
 	}
 	s.Providers.Register(r)
 	s.Providers.RegisterImage(r)                // B32
