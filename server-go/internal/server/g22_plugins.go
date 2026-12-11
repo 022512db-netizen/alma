@@ -55,6 +55,9 @@ func (s *Server) pluginsHost(ctx context.Context, op string, args *jsonx.Object)
 	if o, ok := s.pluginsHostIdle(ctx, op, args); ok {
 		return o, nil
 	}
+	if pluginCheckOp(ctx, op) {
+		return s.pluginsCheckFeed(ctx, op, args) // G328
+	}
 	return s.Bridge.Plugins(ctx, op, args)
 }
 

@@ -27178,3 +27178,23 @@ never parked again after its 20:00 wake.
   with its owner kept; kill switch, channel, unknown source and a cron
   retry forwarded unbuilt; the rule table).
 
+
+## G328: the plugin update checker is not use of an awake Node
+
+Go's checker (plugins.Service.Run) runs a round every 30 min. With Node up
+the round reads the host's state from Node and hands it set-updates, and
+both bridge calls were use. After the parker's first parks its window is
+40 or 80 min, so a round every half hour kept a woken Node up for good
+(native.log 12-11: woken 16:29, parked 20:00 with "last: Plugins <-
+pluginsHost").
+
+- plugins.ForCheck marks the round's state read and set-updates (not its
+  check-updates fallback, which asks Node to do the work).
+- server pluginsHost sends those through pluginsCheckFeed, a G252b state
+  feed (parkStateFeedCalls): not use.
+- Before a park, parkPluginKnown has the idle host (G23) take the known
+  updates Node holds, so a parked Node's Plugins page shows them (it showed
+  none: the prime had handed them to Node), and an update Node installed
+  is not shown again.
+- Kill switch `ALMA_NODE_PARK_PLUGIN_CHECKS=1`.
+- Tests: plugins/g328_check_test.go, server/g328_plugincheck_test.go.

@@ -249,7 +249,7 @@ func (s *Service) Run(ctx context.Context, ready func(context.Context) error) {
 func (s *Service) checkRound(ctx context.Context) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	st, err := s.state(ForRead(ctx))
+	st, err := s.state(ForRead(ForCheck(ctx)))
 	if err == nil && !st.initialized {
 		err = httpx.ErrDefer
 	}
@@ -263,7 +263,7 @@ func (s *Service) checkRound(ctx context.Context) {
 	if err == nil {
 		a := jsonx.NewObject()
 		a.Set("updates", updates)
-		if _, err = s.op(ctx, "set-updates", a); err == nil {
+		if _, err = s.op(ForCheck(ctx), "set-updates", a); err == nil {
 			s.updates = updates
 			return
 		}

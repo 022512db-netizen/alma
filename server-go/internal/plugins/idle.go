@@ -25,6 +25,17 @@ func ForRead(ctx context.Context) context.Context { return context.WithValue(ctx
 // IsRead reports ForRead.
 func IsRead(ctx context.Context) bool { v, _ := ctx.Value(readKey{}).(bool); return v }
 
+type checkKey struct{}
+
+// ForCheck marks ctx as the update checker's round (G328): its "state" read
+// and its "set-updates" only hand an awake Node what Go found.
+func ForCheck(ctx context.Context) context.Context {
+	return context.WithValue(ctx, checkKey{}, true)
+}
+
+// IsCheck reports ForCheck.
+func IsCheck(ctx context.Context) bool { v, _ := ctx.Value(checkKey{}).(bool); return v }
+
 // Snapshot is what loadPlugins scanned: each plugin's directory and
 // manifest, in scan order. ok=false: Go cannot read the directory as Node
 // would.

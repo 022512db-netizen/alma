@@ -165,6 +165,7 @@ func (s *Server) parkCheck(ctx context.Context, now time.Time) (bool, string) {
 	if why != "" {
 		reason += ", last: " + why
 	}
+	s.parkPluginKnown(ctx) // G328
 	if !s.parkNode(reason) {
 		return false, ""
 	}

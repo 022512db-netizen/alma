@@ -78,6 +78,10 @@ var parkStateFeedCalls = map[string]bool{
 	// (its clients'; a parked Node's clients come back to Go, and a woken
 	// one gets the snapshot with its start op).
 	"nodebridge.(*Client).Personal <- personal.(*NodeHost).feed": true,
+	// G328: the plugin update checker's round, and the known updates a
+	// park takes back (g328_plugincheck.go).
+	"nodebridge.(*Client).Plugins <- server.(*Server).pluginsCheckFeed": true,
+	"nodebridge.(*Client).Plugins <- server.(*Server).parkPluginKnown":  true,
 }
 
 // parkStateFeed: reason is one of parkStateFeeds.
