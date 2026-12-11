@@ -127,9 +127,14 @@ type window struct {
 	// pendingFullScreen takes the window to full screen as it shows
 	// (SetFullScreen on a window that does not show yet).
 	pendingFullScreen bool
-	closed            bool
-	sheet             bool
-	trafficLights     *platform.Point
+	// hideAfterFullScreen tells that Hide was asked of the window in its
+	// full-screen Space: it is leaving it, to be ordered out once out
+	// (windowDidExitFullScreen:). Ordered out in there, AppKit leaves the
+	// Space behind, black but for the app's menu bar (X: ytiihyslqlabpow).
+	hideAfterFullScreen bool
+	closed              bool
+	sheet               bool
+	trafficLights       *platform.Point
 	// trafficFrames, when set, are the traffic lights' frames in content
 	// points from the top-left: the buttons sit there nearly transparent,
 	// over controls the window draws of its own (SetTrafficLightFrames).
@@ -1080,6 +1085,18 @@ func (w *window) Hide() {
 		return
 	}
 	w.hiddenWithParent = false
+	if w.IsFullScreen() {
+		// Out of its Space first, as Safari's windows close: ordered out
+		// in it, the window leaves the Space behind, a black screen with
+		// the menu bar only. It hides once out (windowDidExitFullScreen:)
+		// and shows again in a window, as it was before full screen.
+		if !w.hideAfterFullScreen {
+			w.hideAfterFullScreen = true
+			send(w.win, "toggleFullScreen:", 0)
+		}
+		return
+	}
+	w.hideAfterFullScreen = false
 	// Attached, AppKit would show it again with its parent.
 	w.detach()
 	send(w.win, "orderOut:", 0)
@@ -1089,6 +1106,9 @@ func (w *window) Hide() {
 func (w *window) IsVisible() bool {
 	if w.popover != 0 {
 		return sendBool(w.popover, "isShown")
+	}
+	if w.hideAfterFullScreen {
+		return false // hidden, on its way out of full screen (Hide)
 	}
 	return sendBool(w.win, "isVisible")
 }
@@ -1105,6 +1125,7 @@ func (w *window) Focus() {
 		return
 	}
 	w.hiddenWithParent = false
+	w.hideAfterFullScreen = false // shown again before it was out of full screen
 	send(w.win, "makeKeyAndOrderFront:", 0)
 	if !w.opts.Panel {
 		send(w.b.app, "activateIgnoringOtherApps:", 1)
@@ -2440,6 +2461,16 @@ func registerWindowClasses() {
 					if w.hiddenTitleBar() {
 						w.h.TitleBarChanged()
 					}
+					if w.hideAfterFullScreen && !w.closed {
+						w.Hide() // asked in full screen (Hide)
+					}
+				}
+			}),
+			// Still in full screen, the window stays: ordered out there it
+			// would leave a black Space (Hide).
+			method("windowDidFailToExitFullScreen:", func(self id, _ objc.SEL, win id) {
+				if w := b().windowFor(self); w != nil {
+					w.hideAfterFullScreen = false
 				}
 			}),
 

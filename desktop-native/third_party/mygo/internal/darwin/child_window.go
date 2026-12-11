@@ -52,6 +52,7 @@ func (w *window) onScreen() bool {
 // does not show. Then its own children go above it.
 func (w *window) showAboveParent(key bool) {
 	w.hiddenWithParent = false
+	w.hideAfterFullScreen = false // shown again before it was out of full screen (Hide)
 	switch {
 	case w.isChild() && w.parent.onScreen():
 		w.b.orderingChildren = true

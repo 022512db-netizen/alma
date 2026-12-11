@@ -122,3 +122,106 @@ func TestFsLeavesResizableInVisibleFrame(t *testing.T) {
 		}
 	})
 }
+
+// fsEnter shows w and takes it to a full-screen Space, or skips where
+// AppKit makes none (a locked or headless session).
+func fsEnter(t *testing.T, w *window) {
+	t.Helper()
+	sqOn(func() {
+		w.Show()
+		w.SetFullScreen(true)
+	})
+	if !fsWait(func() bool {
+		return w.IsFullScreen() && msgRect(w.win, sel("frame")).Size == msgRect(send(w.win, "screen"), sel("frame")).Size
+	}) {
+		t.Skip("AppKit took no window to a full-screen Space here (a locked or headless session)")
+	}
+	time.Sleep(time.Second)
+	var real bool
+	sqOn(func() {
+		real = w.IsFullScreen() && msgRect(w.win, sel("frame")).Size == msgRect(send(w.win, "screen"), sel("frame")).Size
+	})
+	if !real {
+		t.Skip("AppKit left the full-screen Space at once here (a locked or headless session)")
+	}
+}
+
+// Hiding a window in full screen (the close button of an app that keeps
+// running, X: ytiihyslqlabpow) takes it out of its Space first: ordered
+// out in there, it left the Space behind, black but for the menu bar.
+func TestFsHideLeavesFullScreenFirst(t *testing.T) {
+	w := fsNew(t, platform.WindowOptions{X: 100, Y: 100, Width: 900, Height: 600})
+	fsEnter(t, w)
+	sqOn(func() {
+		w.Hide()
+		if w.IsVisible() {
+			t.Error("IsVisible right after Hide, want false")
+		}
+		if !sendBool(w.win, "isVisible") {
+			t.Error("ordered out while still in full screen")
+		}
+	})
+	if !fsWait(func() bool { return !w.IsFullScreen() && !sendBool(w.win, "isVisible") }) {
+		var fs, vis bool
+		sqOn(func() { fs, vis = w.IsFullScreen(), sendBool(w.win, "isVisible") })
+		t.Fatalf("full screen %v, on screen %v; want out of full screen and hidden", fs, vis)
+	}
+	sqOn(func() {
+		if w.hideAfterFullScreen {
+			t.Error("hide still pending once hidden")
+		}
+		w.Show()
+	})
+	time.Sleep(500 * time.Millisecond)
+	sqOn(func() {
+		if !sendBool(w.win, "isVisible") || w.IsFullScreen() {
+			t.Errorf("shown again: on screen %v, full screen %v; want a window on screen", sendBool(w.win, "isVisible"), w.IsFullScreen())
+		}
+	})
+}
+
+// Shown again before it is out of full screen, the window stays.
+func TestFsShowCancelsHide(t *testing.T) {
+	w := fsNew(t, platform.WindowOptions{X: 100, Y: 100, Width: 900, Height: 600})
+	fsEnter(t, w)
+	sqOn(func() {
+		w.Hide()
+		w.Show()
+	})
+	if !fsWait(func() bool { return !w.IsFullScreen() }) {
+		t.Fatal("still full screen")
+	}
+	time.Sleep(time.Second)
+	sqOn(func() {
+		if !sendBool(w.win, "isVisible") || !w.IsVisible() {
+			t.Error("hidden though shown again during the exit")
+		}
+	})
+}
+
+// The hide asked in full screen happens as the window comes out of it,
+// and not when it fails to: on a locked screen, where AppKit makes no
+// Space, the delegate is called as AppKit calls it.
+func TestFsHideOnExitNotification(t *testing.T) {
+	w := fsNew(t, platform.WindowOptions{X: 100, Y: 100, Width: 900, Height: 600})
+	sqOn(func() {
+		w.Show()
+		w.hideAfterFullScreen = true // Hide in full screen
+		if w.IsVisible() {
+			t.Error("IsVisible with a hide pending, want false")
+		}
+		send(w.delegate, "windowDidFailToExitFullScreen:", uintptr(w.win))
+		if w.hideAfterFullScreen || !sendBool(w.win, "isVisible") {
+			t.Error("a failed exit hid the window, or left the hide pending")
+		}
+		w.hideAfterFullScreen = true
+		send(w.delegate, "windowDidExitFullScreen:", 0)
+		if w.hideAfterFullScreen || sendBool(w.win, "isVisible") {
+			t.Errorf("after the exit: pending %v, on screen %v; want hidden", w.hideAfterFullScreen, sendBool(w.win, "isVisible"))
+		}
+		w.Show()
+		if !sendBool(w.win, "isVisible") {
+			t.Error("not shown again")
+		}
+	})
+}
