@@ -36,6 +36,7 @@ type fakeHerdr struct {
 	replies   map[string]string
 	archived  []string
 	offline   bool
+	spaces    []Workspace
 }
 
 func newFake() *fakeHerdr {
@@ -108,6 +109,12 @@ func (f *fakeHerdr) LastReply(pane string) (string, error) {
 }
 
 func (f *fakeHerdr) MainThread() string { return "main-thread" }
+
+func (f *fakeHerdr) Workspaces() []Workspace {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.spaces)
+}
 
 func (f *fakeHerdr) Archive(pane string) error {
 	f.mu.Lock()

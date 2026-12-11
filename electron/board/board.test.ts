@@ -4,6 +4,7 @@ import path from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BoardHerdrHost } from '../herdr';
 import { BOARD_CONTEXT_MARKER, BoardError, BoardService, DEFAULT_PARALLEL, SETTLE_MS, cardPrompt, parsePause, pausedAt, taskText } from './board';
+import { renderProjectFile } from './project';
 
 /** The task the person wrote: what a chat's text says before Alma's board context. */
 const userPart = (text: string) => text.split(BOARD_CONTEXT_MARKER)[0];
@@ -623,3 +624,221 @@ describe('card attachments', () => {
         expect(() => svc.stageAttachment('empty.txt', Buffer.alloc(0))).toThrow(/empty/);
     });
 });
+
+describe('boards kept in their project', () => {
+    let herdr: ReturnType<typeof fakeHerdr>;
+    let root: string;
+    let proj: string;
+    let file: string;
+    const projFile = () => path.join(proj, '.alma', 'boards.json');
+    const read = () => JSON.parse(fs.readFileSync(projFile(), 'utf8'));
+    const service = (global = file) => new BoardService({ file: global, herdr: () => herdr.host, changed: () => {} });
+    /** Something else edits the file (a pull): a new mtime, whatever the size. */
+    const edit = (f: (raw: any) => void) => {
+        const raw = read();
+        f(raw);
+        fs.writeFileSync(projFile(), `${JSON.stringify(raw, null, 2)}\n`);
+        const later = new Date(Date.now() + 5000);
+        fs.utimesSync(projFile(), later, later);
+    };
+    beforeEach(() => {
+        herdr = fakeHerdr();
+        root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'projboards-')));
+        proj = path.join(root, 'app');
+        fs.mkdirSync(proj);
+        file = path.join(root, 'userData', 'boards.json');
+    });
+    afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
+
+    it('writes what a team shares, sorted and indented, and reads it back on another computer', async () => {
+        const svc = service();
+        const b = svc.createBoard({ name: 'Ship', cwd: proj, project: true, agent: 'codex', parallel: 0, follow: true, archiveDone: true });
+        expect(b.projectDir).toBe(proj);
+        const one = (await svc.addCard(b.id, { title: 'One', body: 'Do one', model: 'gpt-5.5' })).card;
+        const two = (await svc.addCard(b.id, { title: 'Two', column: 'doing' })).card;
+        const text = fs.readFileSync(projFile(), 'utf8');
+        expect(text.endsWith('}\n')).toBe(true);
+        expect(text.split('\n')[1]).toBe('  "boards": [');
+        const raw = JSON.parse(text);
+        expect(Object.keys(raw)).toEqual(['boards', 'version']);
+        expect(raw.version).toBe(1);
+        const entry = raw.boards[0];
+        expect(Object.keys(entry)).toEqual(['agent', 'archiveDone', 'cards', 'createdAt', 'id', 'name', 'updatedAt']);
+        expect(entry.cards.map((c: any) => c.id)).toEqual([one.id, two.id].sort());
+        expect(entry.cards.find((c: any) => c.id === one.id)).toEqual({
+            body: 'Do one',
+            column: 'todo',
+            createdAt: one.createdAt,
+            id: one.id,
+            model: 'gpt-5.5',
+            order: 0,
+            title: 'One',
+            updatedAt: one.updatedAt,
+        });
+        expect(svc.card(two.id).chat).toBeTruthy();
+        // The same state writes the same bytes.
+        svc.updateBoard(b.id, {});
+        const again = fs.readFileSync(projFile(), 'utf8');
+        expect(again.replace(/"updatedAt": "[^"]+"/g, '')).toBe(text.replace(/"updatedAt": "[^"]+"/g, ''));
+
+        // Another computer: its own Alma file, and a herdr workspace in the project.
+        herdr.host.snapshot = () => ({ panes: [], workspaces: [{ workspace_id: 'w7', label: 'app', worktree: { repo_root: proj } }] });
+        const other = service(path.join(root, 'other', 'boards.json'));
+        const seen = other.get('Ship');
+        expect(seen.board).toMatchObject({ id: b.id, name: 'Ship', agent: 'codex', archiveDone: true, parallel: 0, follow: false, projectDir: proj, cwd: proj });
+        expect(seen.cards.map(c => [c.id, c.title, c.body, c.column, c.model])).toEqual([
+            [one.id, 'One', 'Do one', 'todo', 'gpt-5.5'],
+            [two.id, 'Two', '', 'doing', undefined],
+        ]);
+        expect(seen.cards[1].chat).toBeUndefined();
+    });
+
+    it('never puts what only this computer knows in the project', async () => {
+        const svc = service();
+        const b = svc.createBoard({ name: 'Local', cwd: proj, workspace: 'secret-ws', parallel: 0, follow: true, project: true });
+        const staged = svc.stageAttachment('notes.txt', Buffer.from('hi'));
+        const card = (await svc.addCard(b.id, { title: 'Run', column: 'doing', attach: [staged.id], cwd: '/private/here' })).card;
+        herdr.replies.set(card.chat!.paneId, 'All done here');
+        herdr.status(card.chat!.paneId, 'done');
+        await svc.chatStopped(card.chat!.paneId, 'done');
+        expect(svc.card(card.id).lastReply).toBe('All done here');
+        const text = fs.readFileSync(projFile(), 'utf8');
+        for (const local of ['secret-ws', 'parallel', 'follow', 'projectDir', 'cwd', 'workspace', 'chat', 'paneId', 'lastReply', 'All done here', 'history', 'attachments', 'notes.txt', 'boardId', root])
+            expect(text).not.toContain(local);
+        // Alma's own file keeps all of it.
+        const own = fs.readFileSync(file, 'utf8');
+        for (const local of ['secret-ws', 'All done here', 'notes.txt', 'paneId']) expect(own).toContain(local);
+    });
+
+    it('moving a board in and out of its project keeps every card and chat', async () => {
+        const svc = service();
+        const b = svc.createBoard({ name: 'Move', cwd: proj, parallel: 0 });
+        const a = (await svc.addCard(b.id, { title: 'A' })).card;
+        const run = (await svc.addCard(b.id, { title: 'Run', column: 'doing' })).card;
+        expect(fs.existsSync(projFile())).toBe(false);
+        // A teammate's board already in the project stays in it (and shows here: its folder is the board's).
+        fs.mkdirSync(path.dirname(projFile()));
+        fs.writeFileSync(projFile(), JSON.stringify({ version: 1, boards: [{ id: 'b_team', name: 'Team', cards: [{ id: 'c_t', title: 'T', column: 'todo', order: 0 }] }] }));
+
+        expect(svc.updateBoard(b.id, { project: true }).projectDir).toBe(proj);
+        expect(read().boards.map((x: any) => x.id)).toEqual([b.id, 'b_team'].sort());
+        expect(read().boards.find((x: any) => x.id === 'b_team').cards.map((c: any) => c.id)).toEqual(['c_t']);
+        expect(svc.list().map(x => x.name).sort()).toEqual(['Move', 'Team']);
+        expect(svc.get(b.id).cards.map(c => c.id)).toEqual([a.id, run.id]);
+        expect(svc.card(run.id).chat?.paneId).toBe(run.chat!.paneId);
+        expect(service().get(b.id).cards.map(c => c.id)).toEqual([a.id, run.id]);
+
+        const out = svc.updateBoard(b.id, { project: false });
+        expect(out.projectDir).toBeUndefined();
+        expect(read().boards.map((x: any) => x.id)).toEqual(['b_team']);
+        expect(svc.get(b.id).cards.map(c => c.id)).toEqual([a.id, run.id]);
+        const reloaded = service();
+        expect(reloaded.get(b.id).cards.map(c => [c.id, !!c.chat])).toEqual([
+            [a.id, false],
+            [run.id, true],
+        ]);
+        // The last board out takes the file (and an empty .alma) with it.
+        reloaded.deleteBoard('Team');
+        expect(fs.existsSync(path.join(proj, '.alma'))).toBe(false);
+        expect(reloaded.get(b.id).cards).toHaveLength(2);
+    });
+
+    it('picks up the file when someone else changes it, and hides what it no longer has until it is back', async () => {
+        const svc = service();
+        const b = svc.createBoard({ name: 'Pull', cwd: proj, project: true, parallel: 0 });
+        const keep = (await svc.addCard(b.id, { title: 'Keep' })).card;
+        const gone = (await svc.addCard(b.id, { title: 'Gone', column: 'doing' })).card;
+        const before = fs.readFileSync(projFile(), 'utf8');
+
+        edit(raw => {
+            const entry = raw.boards[0];
+            entry.name = 'Pulled';
+            entry.cards = entry.cards.filter((c: any) => c.id !== gone.id);
+            entry.cards.find((c: any) => c.id === keep.id).title = 'Kept';
+            entry.cards.push({ id: 'c_new', title: 'From a teammate', body: 'x', column: 'review', order: 0, createdAt: 'a', updatedAt: 'b' });
+            entry.cards.push({ id: 'c_odd', title: 'Odd column', column: 'later', order: -1, agent: 'nobody' });
+            entry.cards.push({ id: 'c_untitled', column: 'todo' });
+            raw.boards.push({ id: 'b_new', name: 'Their board', cards: [{ id: 'c_their', title: 'Theirs', column: 'todo', order: 0 }] });
+        });
+        const got = svc.get(b.id);
+        expect(got.board.name).toBe('Pulled');
+        expect(got.cards.map(c => [c.id, c.title, c.column, c.agent])).toEqual([
+            [keep.id, 'Kept', 'todo', undefined],
+            ['c_odd', 'Odd column', 'todo', undefined],
+            ['c_new', 'From a teammate', 'review', undefined],
+        ]);
+        expect(() => svc.card(gone.id)).toThrow(BoardError);
+        expect(svc.list().map(x => x.name).sort()).toEqual(['Pulled', 'Their board']);
+        expect(svc.get('Their board').board).toMatchObject({ projectDir: proj, parallel: 0 });
+
+        // The file goes (a branch without it): the boards hide, nothing is lost.
+        fs.rmSync(projFile());
+        expect(svc.list()).toEqual([]);
+        fs.writeFileSync(projFile(), before);
+        const later = new Date(Date.now() + 10000);
+        fs.utimesSync(projFile(), later, later);
+        expect(svc.list().map(x => x.name)).toEqual(['Pull']);
+        expect(svc.card(gone.id).chat?.paneId).toBe(gone.chat!.paneId);
+        expect(svc.get(b.id).cards.map(c => c.title)).toEqual(['Keep', 'Gone']);
+    });
+
+    it('finds a project from the board workspace, and says why it cannot', () => {
+        herdr.host.snapshot = () => ({ panes: [], workspaces: [{ workspace_id: 'w9', label: 'App', worktree: { repo_root: `${proj}/` } }] });
+        const svc = service();
+        expect(svc.createBoard({ name: 'WS', workspace: 'app', project: true }).projectDir).toBe(proj);
+        expect(fs.existsSync(projFile())).toBe(true);
+        expect(() => svc.createBoard({ name: 'Nowhere', project: true })).toThrow(/needs a folder/);
+        expect(() => svc.createBoard({ name: 'Missing', cwd: path.join(root, 'nope'), project: true })).toThrow(/not a folder/);
+        expect(() => svc.createBoard({ name: 'Bad', cwd: proj, project: 'yes' })).toThrow(/true or false/);
+        expect(svc.list().map(x => x.name)).toEqual(['WS']);
+    });
+
+    it('leaves a broken file alone', () => {
+        fs.mkdirSync(path.dirname(projFile()));
+        fs.writeFileSync(projFile(), '<<<<<<< HEAD\n');
+        const svc = service();
+        expect(() => svc.createBoard({ name: 'X', cwd: proj, project: true })).toThrow(/not a boards file/);
+        expect(fs.readFileSync(projFile(), 'utf8')).toBe('<<<<<<< HEAD\n');
+        expect(svc.list()).toEqual([]);
+    });
+});
+
+describe('renderProjectFile', () => {
+    it('is the same bytes as the Go server writes', () => {
+        // server-go/internal/board/project_test.go has the same text.
+        const text = renderProjectFile([
+            { id: 'b_2', name: 'Zed <&> "q" ü 😀  ', cards: [], updatedAt: 't', createdAt: 't' },
+            { id: 'b_1', name: 'A', pause: '14:00-18:00', archiveDone: false, cards: [{ order: 1, id: 'c_1', title: 'T', body: 'line\nnext\ttab \\ /', column: 'todo' }] },
+        ]);
+        expect(text).toBe(PROJECT_GOLDEN);
+    });
+});
+
+const PROJECT_GOLDEN = `{
+  "boards": [
+    {
+      "archiveDone": false,
+      "cards": [
+        {
+          "body": "line\\nnext\\ttab \\\\ /",
+          "column": "todo",
+          "id": "c_1",
+          "order": 1,
+          "title": "T"
+        }
+      ],
+      "id": "b_1",
+      "name": "A",
+      "pause": "14:00-18:00"
+    },
+    {
+      "cards": [],
+      "createdAt": "t",
+      "id": "b_2",
+      "name": "Zed <&> \\"q\\" ü 😀  ",
+      "updatedAt": "t"
+    }
+  ],
+  "version": 1
+}
+`;

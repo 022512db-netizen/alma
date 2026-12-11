@@ -22,6 +22,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yetone/alma/server-go/internal/board"
+	"github.com/yetone/alma/server-go/internal/herdr"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/router"
@@ -38,6 +40,9 @@ func (s *Server) boardsIdle(w http.ResponseWriter, r *http.Request, _ []byte, _ 
 	if !s.idleFor("BOARDS") {
 		return httpx.ErrDefer
 	}
+	if s.projectBoardsInHerdr() {
+		return httpx.ErrDefer
+	}
 	list, ok := boardsIdleList(filepath.Join(store.DataDir(), "boards.json"))
 	if !ok {
 		return httpx.ErrDefer
@@ -46,6 +51,22 @@ func (s *Server) boardsIdle(w http.ResponseWriter, r *http.Request, _ []byte, _ 
 	o.Set("boards", list)
 	httpx.JSON(w, r, http.StatusOK, o)
 	return nil
+}
+
+// projectBoardsInHerdr: a herdr workspace's folder has a project boards
+// file (.alma/boards.json), which Node's service reads and this port does
+// not.
+func (s *Server) projectBoardsInHerdr() bool {
+	rt := s.herdrRT
+	if rt == nil || rt.Hub == nil {
+		return false
+	}
+	for _, w := range herdr.WorkspaceFolders(rt.Hub.CurrentSnapshot()) {
+		if board.HasProjectFile(w.Folder) {
+			return true
+		}
+	}
+	return false
 }
 
 // boardColumnsG151 is board.ts COLUMNS.
@@ -110,6 +131,13 @@ func boardsIdleLoad(file string) (boards, cards []*jsonx.Object, ok bool) {
 		}
 		id, isStr := o.Val("id").(string)
 		if !isStr {
+			return nil, nil, false
+		}
+		// Kept in a project, or beside one: Node reads its file.
+		if jsonx.Truthy(o.Val("projectDir")) {
+			return nil, nil, false
+		}
+		if cwd, _ := o.Val("cwd").(string); board.HasProjectFile(cwd) {
 			return nil, nil, false
 		}
 		boards = append(boards, o)

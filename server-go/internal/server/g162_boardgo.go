@@ -109,6 +109,16 @@ type boardHost struct {
 
 func (h boardHost) Online() bool { return h.rt.Hub.Online() }
 
+// Workspaces is herdr's workspaces and their folders: where boards kept in
+// a project are looked for.
+func (h boardHost) Workspaces() []board.Workspace {
+	var out []board.Workspace
+	for _, w := range herdr.WorkspaceFolders(h.rt.Hub.CurrentSnapshot()) {
+		out = append(out, board.Workspace{ID: w.ID, Label: w.Label, Folder: w.Folder})
+	}
+	return out
+}
+
 func (h boardHost) EnsureOnline() {
 	op := jsonx.NewObject()
 	op.Set("op", "ensureOnline")

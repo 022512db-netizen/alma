@@ -941,7 +941,7 @@ Usage:
   alma swarm add <name> --brief B      Swarm (inside a herdr chat): add a worker agent in its own chat; the first add makes you the coordinator. See: alma swarm help
   alma swarm post|read|wait|status     Talk on the swarm's board (@name wakes a member), read it, wait for a post, list members
   alma board                           Boards: coding tasks as cards, each run in its own herdr chat (counts per column)
-  alma board new <name> [--workspace W|--cwd D] [--agent A] [--model M] [--parallel N] [--follow]   A new board; it runs its To-do cards by itself, N at a time (default 5, 0 = only by hand); --model: the model its chats' agent starts on
+  alma board new <name> [--workspace W|--cwd D] [--agent A] [--model M] [--parallel N] [--follow] [--project]   A new board; it runs its To-do cards by itself, N at a time (default 5, 0 = only by hand); --model: the model its chats' agent starts on; --project: kept in the project's .alma/boards.json too, to share through git
   alma board show <board> [--json]     Its cards by column: To do, In progress, Review, Done (a card id: that card)
   alma board card [<card>] [--json]    One card in full: its board, column, chat, history (no id: the card this herdr chat works on)
   alma board add <board> <title> [--body B] [--agent A] [--model M] [--attach FILE]… [--run]   Add a card to To do (--attach: images/files its chat gets by path; --run: start it now)
@@ -950,7 +950,7 @@ Usage:
   alma board send <card> <text>        Send a card's chat more work; the card goes back to In progress
   alma board edit <card> [--title T] [--body B] [--workspace W] [--cwd D] [--agent A] [--model M] [--attach FILE]… [--detach ID]…
   alma board rm <card> | alma board delete <board>
-  alma board set <board> [--name N] [--workspace W] [--cwd D] [--agent A] [--model M] [--parallel N] [--follow on|off] [--pause "14:00-18:00, 20:00-02:00"|off]   --pause: hours (local) auto-run starts no card, e.g. a provider's peak
+  alma board set <board> [--name N] [--workspace W] [--cwd D] [--agent A] [--model M] [--parallel N] [--follow on|off] [--project on|off] [--pause "14:00-18:00, 20:00-02:00"|off]   --pause: hours (local) auto-run starts no card, e.g. a provider's peak
   alma personal                        Personal agent: main conversation, today's spend, waiting approvals
   alma personal dispatch [--title T] [--model provider:model] <task>   Hand a big job to its own work thread (on that model; the default model is left as it is); its conclusion comes back here
   alma personal send <id> <message>    Add to, change or ask a job already handed off (it takes it at once, or picks the job up again)
@@ -6532,7 +6532,8 @@ Without --squad: the squad for this folder, or the only one.`;
             return `  [${c.chat.paneId} ${c.chat.agent} ${st}${c.chat.title ? ` — ${c.chat.title}` : ''}]`;
         };
         const cardLine = c => `  ${c.id}  ${c.title}${c.attachments?.length ? `  📎${c.attachments.length}` : ''}${chatLine(c)}${c.error ? `\n          error: ${c.error}` : ''}`;
-        const where = b => [b.workspace && `workspace ${b.workspace}`, b.cwd && `folder ${b.cwd}`].filter(Boolean).join(', ') || 'no workspace or folder set';
+        const where = b =>
+            [b.workspace && `workspace ${b.workspace}`, b.cwd && `folder ${b.cwd}`, b.projectDir && `kept in ${b.projectDir}/.alma/boards.json`].filter(Boolean).join(', ') || 'no workspace or folder set';
         const boardLine = b =>
             `${b.id}  "${b.name}"  ${b.counts.todo} to do · ${b.counts.doing} in progress${b.counts.needsYou ? ` (${b.counts.needsYou} waiting on the user)` : ''} · ${b.counts.review} to review · ${b.counts.done} done   (${where(b)}${b.parallel ? `, runs ${b.parallel} at a time` : ''}${b.follow ? ', followed by the personal agent' : ''})`;
         const showCard = (o, verb) => {
@@ -6577,9 +6578,9 @@ Without --squad: the squad for this folder, or the only one.`;
         }
         if (sub === 'new' || sub === 'create') {
             const parallel = flag('--parallel');
-            const body = { ...placeOpts(), follow: has('--follow') || undefined, parallel: parallel !== undefined ? Number(parallel) : undefined, name: rest.join(' ').trim() };
+            const body = { ...placeOpts(), follow: has('--follow') || undefined, project: has('--project') || undefined, parallel: parallel !== undefined ? Number(parallel) : undefined, name: rest.join(' ').trim() };
             if (!body.name) {
-                console.error('Usage: alma board new "<name>" [--workspace W | --cwd DIR] [--agent claude|codex|pi|agy] [--model M] [--parallel N] [--follow]');
+                console.error('Usage: alma board new "<name>" [--workspace W | --cwd DIR] [--agent claude|codex|pi|agy] [--model M] [--parallel N] [--follow] [--project]');
                 process.exit(1);
             }
             const { board } = await call('POST', '/api/boards', body);
@@ -6740,15 +6741,17 @@ Without --squad: the squad for this folder, or the only one.`;
             const name = flag('--name');
             const parallel = flag('--parallel');
             const follow = flag('--follow');
+            const project = flag('--project');
             const pause = flag('--pause');
             const opts = placeOpts();
             const q = rest.join(' ').trim();
             if (!q) {
-                console.error('Usage: alma board set <board> [--name N] [--workspace W] [--cwd DIR] [--agent A] [--model M] [--parallel N] [--follow on|off] [--pause "14:00-18:00, 20:00-02:00"|off]');
+                console.error('Usage: alma board set <board> [--name N] [--workspace W] [--cwd DIR] [--agent A] [--model M] [--parallel N] [--follow on|off] [--project on|off] [--pause "14:00-18:00, 20:00-02:00"|off]');
                 process.exit(1);
             }
             const body = { ...opts, name, parallel: parallel !== undefined ? Number(parallel) : undefined };
             if (follow !== undefined) body.follow = follow === 'on' || follow === 'true' || follow === 'yes';
+            if (project !== undefined) body.project = project === 'on' || project === 'true' || project === 'yes';
             if (pause !== undefined) body.pause = pause === 'off' || pause === 'none' ? '' : pause;
             const { board } = await call('PATCH', `/api/boards/${enc(q)}`, body);
             console.log(`✅ ${boardLine(board)}`);

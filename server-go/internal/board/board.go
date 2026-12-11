@@ -65,8 +65,11 @@ type Board struct {
 	Pause       string
 	Follow      bool
 	ArchiveDone *bool
-	CreatedAt   string
-	UpdatedAt   string
+	// ProjectDir is the project folder whose .alma/boards.json keeps the
+	// board too (project.go); "" = only boards.json.
+	ProjectDir string
+	CreatedAt  string
+	UpdatedAt  string
 }
 
 // Chat is the herdr chat a card started.
@@ -212,6 +215,18 @@ func text(in *jsonx.Object, field string, max int) (string, bool, error) {
 }
 
 // opt is an optional place/agent field: set (a value), clear, or absent.
+// flagOf is a true-or-false field: nil when it is not given.
+func flagOf(in *jsonx.Object, field string) (*bool, error) {
+	if !in.Has(field) {
+		return nil, nil
+	}
+	f, ok := in.Val(field).(bool)
+	if !ok {
+		return nil, bad(field + " is true or false")
+	}
+	return &f, nil
+}
+
 type opt struct {
 	set   bool
 	clear bool

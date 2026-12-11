@@ -119,7 +119,7 @@ func TestG153BoardByPaneNodeSource(t *testing.T) {
 	for _, want := range []string{
 		"            .sort((a, b) => (b.startedAt ?? '').localeCompare(a.startedAt ?? ''))[0];",
 		"        const card = this.findCard(id);\n        const panes = this.panes();\n        const board = this.boards.find(b => b.id === card.boardId)!;\n        return { card: this.cardView(card, panes), board: this.boardView(board, panes) };",
-		"const c = this.cards.find(x => x.id === id.trim());",
+		"const c = this.cards.find(x => x.id === id.trim() && this.shown(x));",
 		"        if (!host?.online()) return null;\n        const snap = host.snapshot() as { panes?: SnapPane[] } | null;\n        if (!snap?.panes) return null;\n        return new Map(snap.panes.map(p => [p.pane_id, p]));",
 		"        const { chat, ...fields } = c;\n        const rest = { ...fields, attachments: c.attachments ?? [] };\n        if (!chat) return { ...rest, needsYou: false };",
 		"        const status = !panes ? 'unknown' : !pane ? 'gone' : pane.agent ? pane.agent_status || 'unknown' : 'gone';\n        const title = pane?.turn_title || pane?.terminal_title_stripped || undefined;",

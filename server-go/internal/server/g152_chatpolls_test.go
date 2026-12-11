@@ -119,7 +119,7 @@ func TestG152ChatPollsNodeSource(t *testing.T) {
 		},
 		"swarm/routes.ts": {"route('get', '/api/herdr/swarm', req => swarms.snapshot(query(req)));"},
 		"board/board.ts": {
-			"        const id = paneId.trim();\n        const card = this.cards\n            .filter(c => c.chat?.paneId === id)",
+			"        const id = paneId.trim();\n        const card = this.cards\n            .filter(c => c.chat?.paneId === id && this.shown(c))",
 			"return card ? this.cardWithBoard(card.id) : { card: null, board: null };",
 		},
 		"board/routes.ts": {"route('get', '/api/boards/by-pane/:paneId', req => boards.byPane(req.params.paneId));"},

@@ -50,11 +50,11 @@ All bodies are JSON. Errors: `{ "error": { "code", "message" } }` (HTTP 400/404,
 
 ```
 GET    /api/boards                      → { boards: Board[] }          (each with counts)
-POST   /api/boards                      { name, workspace?, cwd?, agent?, parallel?, follow? } → { board }
+POST   /api/boards                      { name, workspace?, cwd?, agent?, parallel?, follow?, project? } → { board }
 GET    /api/boards/:boardId             → { board: Board, cards: Card[] }   (cards in column, then order; :boardId = id or name)
 GET    /api/boards/cards/:cardId        → { card, board }               (card with its history)
 GET    /api/boards/by-pane/:paneId      → { card, board }               (the card herdr pane :paneId works on; both null when none)
-PATCH  /api/boards/:boardId             { name?, workspace?, cwd?, agent?, parallel?, follow? } → { board }
+PATCH  /api/boards/:boardId             { name?, workspace?, cwd?, agent?, parallel?, follow?, project? } → { board }
 DELETE /api/boards/:boardId             → { ok: true }                 (its cards too; chats are left alone)
 
 POST   /api/boards/:boardId/cards       { title, body?, column?, workspace?, cwd?, agent?, attach?: [id] } → { card, error? }
@@ -93,6 +93,9 @@ the column changes, unchanged otherwise. A PATCH that moves a card into
 - `agent`: `claude` | `codex` | `pi`, absent = the user's coding agent setting.
 - `follow`: the personal agent follows every chat the board starts (it is told
   each time one stops, answers it or moves the card on).
+- `projectDir`: the project folder whose `.alma/boards.json` keeps the board
+  too (below); absent = only Alma's own file. Requests set it with
+  `project: true` (into the project of the board's place) or `false` (out).
 
 ### Card
 
@@ -151,6 +154,76 @@ the computer the server runs on, in `<userData>/boards/<boardId>/attachments/<ca
 - Clients show `?thumb=` for an image on the card (the server falls back to the file itself
   when it can't draw one, e.g. HEIC) and open the file for a full view.
 
+## Boards in a project
+
+A board can be kept in its project, to share it through git: `project: true`
+(the "Store in project" switch in a board's settings, `alma board new …
+--project`, `alma board set … --project on`) writes it to
+`<project>/.alma/boards.json` as well as to Alma's own `boards.json`.
+
+- **The project** is the board's folder (`cwd`), else the folder of its herdr
+  workspace (the workspace's repo, else the folder most of its panes are in).
+  It must be a folder on this computer and not the home folder or `/`; else
+  the request is a 400. A board with neither has no switch.
+- **The file holds what a team shares**: per board `id`, `name`, `agent`,
+  `model`, `pause`, `archiveDone`, `createdAt`, `updatedAt` and `cards`; per
+  card `id`, `title`, `body`, `column`, `order`, `agent`, `model`,
+  `createdAt`, `updatedAt`, `startedAt`, `finishedAt`. Keys are sorted,
+  boards and cards are sorted by id (byte order), indents are two spaces and
+  it ends in a newline, so the same board is the same bytes on every computer
+  and a change is a small diff:
+
+  ```json
+  {
+    "boards": [
+      {
+        "cards": [
+          { "body": "…", "column": "todo", "createdAt": "…", "id": "c_4m2k8p", "order": 0, "title": "Port the API", "updatedAt": "…" }
+        ],
+        "createdAt": "…",
+        "id": "b_k3x9q2",
+        "name": "Alma 0.5",
+        "updatedAt": "…"
+      }
+    ],
+    "version": 1
+  }
+  ```
+
+  (cards are written one key per line; shortened here.)
+- **What only this computer knows stays in Alma's own file**, keyed by the same
+  ids, and never goes in the project: the board's `workspace`, `cwd`,
+  `parallel` (auto-run: a pull never starts chats on a teammate's computer),
+  `follow` and `projectDir`; a card's chat, `lastReply`, `error`, `history`,
+  attachments (paths on this disk), `workspace` and `cwd`. Alma's own file
+  still has every board and card in full, so an older Alma reads it as before.
+- **Changes are picked up**: the file is read again when its modified time or
+  size changes, at the next request and on the board's tick (a few seconds),
+  so a `git pull`, a branch switch or a hand edit shows up. The file wins for
+  what it shares. A board or card that is no longer in it is hidden, not
+  deleted: its chat, history and files stay, and it is back when the file has
+  it again (switching back to the branch). A file that is not JSON (a merge
+  conflict) is left alone, neither read nor written, until it is fixed. A
+  project folder that is not there (a drive not mounted) leaves its boards as
+  they were.
+- **Writes** go to the file only when what it would say changes (no churn
+  from reading), through a temporary file and a rename. The last board taken
+  out removes the file, and `.alma` when nothing else is in it.
+- **Finding boards**: Alma looks for `.alma/boards.json` in the projects of the
+  boards it keeps there, in the folder of every herdr workspace, and in every
+  board's `cwd`. A board there it does not know yet shows up, kept in that
+  project, with its folder as `cwd`, auto-run off (`parallel` 0) and not
+  followed. Turn auto-run on per computer.
+- **Several checkouts of one repo** (worktrees) each have their own file. A
+  board is kept in the first one Alma saw it in; the same board in another
+  checkout's file is written back there as it is.
+- **Moving in and out keeps every card**: into a project writes the board and
+  its cards there (the boards already in the file stay); out of it
+  (`project: false`) removes it from the file and keeps it, cards, chats and
+  history, in Alma's own file. Changing the place of a board kept in a project
+  moves it to the new place's project. Deleting the board removes it from the
+  file.
+
 ## Live updates
 
 `/ws/threads` broadcasts `{ "type": "board_changed", "data": { "boardId": "b_…" } }`
@@ -170,7 +243,7 @@ Phones already talk to one computer at a time: they show that computer's.
 
 ```
 alma board                                   boards, with counts
-alma board new "<name>" [--workspace W | --cwd DIR] [--agent A] [--parallel N (default 5)] [--follow]
+alma board new "<name>" [--workspace W | --cwd DIR] [--agent A] [--parallel N (default 5)] [--follow] [--project]
 alma board show <board>                      its cards by column (board = id or name)
 alma board card [<card>]                     one card in full: board, column, chat, history, other open cards
                                              (no id, inside a herdr chat: the card that chat works on)
@@ -181,5 +254,5 @@ alma board send <card> "<follow-up>"         send its chat more work; back to do
 alma board edit <card> [--title T] [--body B] [--workspace W] [--cwd DIR] [--agent A] [--attach FILE]… [--detach ID]…
 alma board rm <card>
 alma board delete <board>
-alma board set <board> [--parallel N] [--follow on|off] [--workspace W] [--cwd DIR] [--agent A] [--name N]
+alma board set <board> [--parallel N] [--follow on|off] [--project on|off] [--workspace W] [--cwd DIR] [--agent A] [--name N]
 ```

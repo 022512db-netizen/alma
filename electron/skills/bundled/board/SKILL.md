@@ -54,6 +54,8 @@ alma board rm <card>
 alma board set "<board>" --parallel 3 --follow on
 ```
 
+`--project` (on `board new`, or `board set … --project on|off`) keeps the board in its project's `.alma/boards.json` too, so the team shares it through git; only when the user asks for that.
+
 Only move a card to `done` when it is done the way the user counts it (for code they ship: merged and released, not a branch or an open PR), or when the user accepted it. When you are unsure, leave it in Review for the user.
 
 ## Following a board

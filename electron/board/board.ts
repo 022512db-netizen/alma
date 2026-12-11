@@ -16,6 +16,7 @@ import fs from 'fs';
 import path from 'path';
 import { randomBytes } from 'crypto';
 import type { BoardHerdrHost } from '../herdr';
+import { byId, folderPath, isDir, parseProjectFile, projectFile, renderProjectFile, stampOf, workspaceFolders } from './project';
 
 export const COLUMNS = ['todo', 'doing', 'review', 'done'] as const;
 export type Column = (typeof COLUMNS)[number];
@@ -40,6 +41,8 @@ export interface Board {
     follow: boolean;
     /** A card moved to Done (accepted) has its chat archived: its tab closes, and it waits in Past chats. */
     archiveDone?: boolean;
+    /** The project folder whose `.alma/boards.json` keeps the board too (project.ts); absent = only Alma's own file. */
+    projectDir?: string;
     createdAt: string;
     updatedAt: string;
 }
@@ -254,6 +257,11 @@ function agentOf(v: unknown): BoardAgent | null | undefined {
     return a as BoardAgent | null | undefined;
 }
 
+/** An agent as a project file has it: one Alma knows, else none (a file is read, never refused). */
+function agentFrom(v: unknown): BoardAgent | undefined {
+    return typeof v === 'string' && (AGENTS as readonly string[]).includes(v) ? (v as BoardAgent) : undefined;
+}
+
 /** A model name for the agent's `--model`: one word ("opus", "gpt-5.5"), "" or null clears it. */
 function modelOf(v: unknown): string | null | undefined {
     const m = optional(v, 'model');
@@ -266,6 +274,29 @@ export function cardModel(card: Pick<Card, 'agent' | 'model'>, board?: Pick<Boar
     if (card.model) return card.model;
     if (card.agent && card.agent !== board?.agent) return undefined;
     return board?.model;
+}
+
+function flagOf(v: unknown, field: string): boolean | undefined {
+    if (v === undefined) return undefined;
+    if (typeof v !== 'boolean') throw new BoardError(400, 'bad_request', `${field} is true or false`);
+    return v;
+}
+
+/** What Alma knows of a project's boards file: as it last read or wrote it. */
+interface ProjectState {
+    /** stampOf() when read or written: a different one means someone else changed it. */
+    stamp: string;
+    /** The file as this service would write it now: a save writes only when that changes. */
+    text: string;
+    /** Boards in the file that this service keeps elsewhere (another checkout of the same repo): written back untouched. */
+    foreign: Map<string, Record<string, unknown>>;
+    /** The file is there but is not JSON (a merge conflict, a half edit): it is neither read nor written until it is fixed. */
+    broken?: boolean;
+}
+
+/** A folder too broad to be a project (a workspace opened at home or at `/`). */
+function broadFolder(dir: string): boolean {
+    return dir === path.parse(dir).root || dir === folderPath(process.env.HOME || process.env.USERPROFILE || '');
 }
 
 function columnOf(v: unknown): Column | undefined {
@@ -400,10 +431,15 @@ export class BoardService {
     private seen = new Map<string, string>();
 
     private readonly filesDir: string | null;
+    /** Project boards files by project folder. */
+    private readonly projects = new Map<string, ProjectState>();
+    /** Boards and cards kept in a project whose file no longer has them (a pull, a branch switch): hidden, their local state kept until they come back. */
+    private readonly absent = new Set<string>();
 
     constructor(private readonly options: BoardServiceOptions) {
         this.filesDir = options.attachmentsDir !== undefined ? options.attachmentsDir : options.file ? path.join(path.dirname(options.file), 'boards') : null;
         this.load();
+        this.syncProjects();
         this.pruneStaging();
     }
 
@@ -438,11 +474,13 @@ export class BoardService {
     // ── Reading ────────────────────────────────────────────────────
 
     list(): BoardView[] {
+        this.syncProjects();
         const panes = this.panes();
-        return this.boards.map(b => this.boardView(b, panes));
+        return this.boards.filter(b => !this.absent.has(b.id)).map(b => this.boardView(b, panes));
     }
 
     get(idOrName: string): { board: BoardView; cards: CardView[] } {
+        this.syncProjects();
         const board = this.findBoard(idOrName);
         const panes = this.panes();
         return {
@@ -460,6 +498,7 @@ export class BoardService {
 
     /** A card with its board: what `alma board card` shows. */
     cardWithBoard(id: string): { card: CardView; board: BoardView } {
+        this.syncProjects();
         const card = this.findCard(id);
         const panes = this.panes();
         const board = this.boards.find(b => b.id === card.boardId)!;
@@ -468,9 +507,10 @@ export class BoardService {
 
     /** The card whose chat is herdr pane `paneId` (the latest started, when a pane ran several), with its board; nulls when none. */
     byPane(paneId: string): { card: CardView | null; board: BoardView | null } {
+        this.syncProjects();
         const id = paneId.trim();
         const card = this.cards
-            .filter(c => c.chat?.paneId === id)
+            .filter(c => c.chat?.paneId === id && this.shown(c))
             .sort((a, b) => (b.startedAt ?? '').localeCompare(a.startedAt ?? ''))[0];
         return card ? this.cardWithBoard(card.id) : { card: null, board: null };
     }
@@ -478,24 +518,25 @@ export class BoardService {
     findBoard(idOrName: string): Board {
         const q = idOrName.trim();
         const lower = q.toLowerCase();
-        const b = this.boards.find(x => x.id === q) ?? this.boards.find(x => x.name.toLowerCase() === lower);
+        const boards = this.boards.filter(x => !this.absent.has(x.id));
+        const b = boards.find(x => x.id === q) ?? boards.find(x => x.name.toLowerCase() === lower);
         if (!b) {
             // A card id where a board was asked for: say which command shows it (Discord: pseudoyu).
-            if (this.cards.some(c => c.id === q)) throw new BoardError(404, 'not_found', `${q} is a card, not a board; run \`alma board card ${q}\``);
+            if (this.cards.some(c => c.id === q && this.shown(c))) throw new BoardError(404, 'not_found', `${q} is a card, not a board; run \`alma board card ${q}\``);
             throw new BoardError(404, 'not_found', `no board "${q}"; run \`alma board\``);
         }
         return b;
     }
 
     private findCard(id: string): Card {
-        const c = this.cards.find(x => x.id === id.trim());
+        const c = this.cards.find(x => x.id === id.trim() && this.shown(x));
         if (!c) throw new BoardError(404, 'not_found', `no card ${id}; run \`alma board show <board>\``);
         return c;
     }
 
     private cardsOf(boardId: string, column?: Column): Card[] {
         return this.cards
-            .filter(c => c.boardId === boardId && (!column || c.column === column))
+            .filter(c => c.boardId === boardId && (!column || c.column === column) && this.shown(c))
             .sort((a, b) => COLUMNS.indexOf(a.column) - COLUMNS.indexOf(b.column) || a.order - b.order);
     }
 
@@ -525,7 +566,7 @@ export class BoardService {
     private boardView(b: Board, panes: Map<string, SnapPane> | null): BoardView {
         const counts = { todo: 0, doing: 0, review: 0, done: 0, needsYou: 0 };
         for (const c of this.cards) {
-            if (c.boardId !== b.id) continue;
+            if (c.boardId !== b.id || !this.shown(c)) continue;
             counts[c.column]++;
             if (this.cardView(c, panes).needsYou) counts.needsYou++;
         }
@@ -535,28 +576,73 @@ export class BoardService {
     // ── Boards ─────────────────────────────────────────────────────
 
     createBoard(input: Record<string, unknown>): BoardView {
+        this.syncProjects();
         const name = text(input.name, 'name', TITLE_MAX)?.trim();
         if (!name) throw new BoardError(400, 'bad_request', 'a board needs a name');
-        if (this.boards.some(b => b.name.toLowerCase() === name.toLowerCase())) throw new BoardError(400, 'exists', `there is already a board "${name}"`);
+        if (this.boards.some(b => !this.absent.has(b.id) && b.name.toLowerCase() === name.toLowerCase())) throw new BoardError(400, 'exists', `there is already a board "${name}"`);
+        const project = flagOf(input.project, 'project');
         const at = nowIso();
         const board: Board = { id: newId('b'), name, parallel: DEFAULT_PARALLEL, follow: false, createdAt: at, updatedAt: at };
         this.applyBoard(board, input);
+        let dir: string | undefined;
+        if (project) {
+            const found = this.projectDirOf(board);
+            if (typeof found !== 'string') throw new BoardError(400, 'bad_request', found.error);
+            dir = found;
+            this.bindProject(board, dir);
+        }
         this.boards.push(board);
-        this.save();
+        const failed = this.save().get(dir ?? '');
+        if (dir && failed) {
+            this.boards = this.boards.filter(b => b !== board);
+            this.projects.delete(dir);
+            this.save();
+            throw new BoardError(400, 'project_unwritable', failed);
+        }
         this.options.changed();
         return this.boardView(board, this.panes());
     }
 
     updateBoard(idOrName: string, input: Record<string, unknown>): BoardView {
+        this.syncProjects();
         const board = this.findBoard(idOrName);
         const name = text(input.name, 'name', TITLE_MAX)?.trim();
         if (input.name !== undefined && !name) throw new BoardError(400, 'bad_request', 'a board needs a name');
-        if (name && this.boards.some(b => b !== board && b.name.toLowerCase() === name.toLowerCase()))
+        if (name && this.boards.some(b => b !== board && !this.absent.has(b.id) && b.name.toLowerCase() === name.toLowerCase()))
             throw new BoardError(400, 'exists', `there is already a board "${name}"`);
+        const project = flagOf(input.project, 'project');
+        const before = { ...board };
+        const restore = () => {
+            for (const k of Object.keys(board)) delete (board as unknown as Record<string, unknown>)[k];
+            Object.assign(board, before);
+        };
         if (name) board.name = name;
         this.applyBoard(board, input);
+        // Into the project, out of it, or (kept in one) to the project of the board's new place.
+        let dir = board.projectDir;
+        if (project === false) dir = undefined;
+        else if (project === true || (dir && (board.cwd !== before.cwd || board.workspace !== before.workspace))) {
+            const found = this.projectDirOf(board);
+            if (typeof found === 'string') dir = found;
+            else if (project) {
+                restore();
+                throw new BoardError(400, 'bad_request', found.error);
+            }
+        }
         board.updatedAt = nowIso();
-        this.save();
+        if (dir !== before.projectDir) {
+            if (dir) this.bindProject(board, dir);
+            else this.unbindProject(board);
+        }
+        const failed = dir && dir !== before.projectDir ? this.save().get(dir) : (this.save(), undefined);
+        if (failed) {
+            // Its project could not take it: it stays where it was, with its cards.
+            restore();
+            this.projects.delete(dir!);
+            this.save();
+            throw new BoardError(400, 'project_unwritable', failed);
+        }
+        if (dir !== before.projectDir) this.options.changed();
         this.options.changed(board.id);
         void this.autoRun(board.id);
         return this.boardView(board, this.panes());
@@ -589,6 +675,7 @@ export class BoardService {
     }
 
     deleteBoard(idOrName: string): void {
+        this.syncProjects();
         const board = this.findBoard(idOrName);
         this.boards = this.boards.filter(b => b !== board);
         this.cards = this.cards.filter(c => c.boardId !== board.id);
@@ -604,6 +691,7 @@ export class BoardService {
     // ── Cards ──────────────────────────────────────────────────────
 
     async addCard(boardIdOrName: string, input: Record<string, unknown>, from?: { threadId?: string }): Promise<{ card: CardView; error?: string }> {
+        this.syncProjects();
         const board = this.findBoard(boardIdOrName);
         let title = text(input.title, 'title', TITLE_MAX)?.trim();
         const details = text(input.body, 'body') ?? '';
@@ -656,6 +744,7 @@ export class BoardService {
     }
 
     async updateCard(id: string, input: Record<string, unknown>, from?: { threadId?: string }): Promise<{ card: CardView; error?: string }> {
+        this.syncProjects();
         const card = this.findCard(id);
         const title = text(input.title, 'title', TITLE_MAX)?.trim();
         if (input.title !== undefined && !title) throw new BoardError(400, 'bad_request', 'a card needs a title');
@@ -715,6 +804,7 @@ export class BoardService {
     }
 
     deleteCard(id: string): void {
+        this.syncProjects();
         const card = this.findCard(id);
         this.cards = this.cards.filter(c => c !== card);
         this.removeDir(this.cardDir(card));
@@ -727,6 +817,7 @@ export class BoardService {
 
     /** Starts a card now: a new chat, or free chat `pane` continued. */
     async runCard(id: string, input: Record<string, unknown>, from?: { threadId?: string }): Promise<{ card: CardView; error?: string }> {
+        this.syncProjects();
         const card = this.findCard(id);
         const pane = optional(input.pane, 'pane') ?? undefined;
         const error = await this.startCard(card, { pane }, from);
@@ -736,6 +827,7 @@ export class BoardService {
 
     /** More work for a card's chat ("not yet: …"); the card goes back to In progress. */
     async sendCard(id: string, input: Record<string, unknown>, from?: { threadId?: string }): Promise<{ card: CardView; error?: string }> {
+        this.syncProjects();
         const card = this.findCard(id);
         const note = text(input.text, 'text')?.trim();
         if (!note) throw new BoardError(400, 'bad_request', 'say what to send');
@@ -843,13 +935,13 @@ export class BoardService {
     /** Fills a board's free In-progress slots from the top of To do. */
     async autoRun(boardId: string): Promise<void> {
         const board = this.boards.find(b => b.id === boardId);
-        if (!board || board.parallel <= 0 || this.autoRunning.has(boardId)) return;
+        if (!board || board.parallel <= 0 || this.absent.has(boardId) || this.autoRunning.has(boardId)) return;
         const host = this.options.herdr();
         if (!host?.online()) return;
         this.autoRunning.add(boardId);
         try {
             for (;;) {
-                if (!this.boards.includes(board) || board.parallel <= 0) return;
+                if (!this.boards.includes(board) || board.parallel <= 0 || this.absent.has(boardId)) return;
                 // Peak hours: nothing new starts; the tick tries again once they are over.
                 if (pausedAt(board.pause, new Date(this.options.now?.() ?? Date.now()))) return;
                 const busy = new Set(this.cardsOf(boardId, 'doing').map(c => c.id));
@@ -869,7 +961,7 @@ export class BoardService {
     // ── Following the chats ───────────────────────────────────────
 
     statusChanged(paneId: string, from: string, to: string): void {
-        const cards = this.cards.filter(c => c.chat?.paneId === paneId);
+        const cards = this.cards.filter(c => c.chat?.paneId === paneId && this.shown(c));
         if (!cards.length) return;
         const pending = this.settle.get(paneId);
         if (pending) clearTimeout(pending);
@@ -902,7 +994,7 @@ export class BoardService {
         const reply = host ? await host.lastReply(paneId).catch(() => null) : null;
         const boards = new Set<string>();
         for (const c of this.cards) {
-            if (c.chat?.paneId !== paneId || c.column !== 'doing') continue;
+            if (c.chat?.paneId !== paneId || c.column !== 'doing' || !this.shown(c)) continue;
             this.toReview(c, reply);
             boards.add(c.boardId);
         }
@@ -922,6 +1014,8 @@ export class BoardService {
 
     /** In-progress cards whose chat was closed go to Review; boards with room start more. */
     sweep(): void {
+        // A pull or a teammate's edit shows up within a tick.
+        this.syncProjects();
         const panes = this.panes();
         if (!panes) return;
         const boards = new Set<string>();
@@ -1116,6 +1210,272 @@ export class BoardService {
         this.cardsOf(boardId, column).forEach((c, i) => (c.order = i));
     }
 
+    // ── Boards in a project ────────────────────────────────────────
+
+    /** Neither the card nor its board is gone from its project's file. */
+    private shown(c: Card): boolean {
+        return !this.absent.has(c.id) && !this.absent.has(c.boardId);
+    }
+
+    /** The folder a board's project file goes in: its folder, else its herdr workspace's; or why there is none. */
+    private projectDirOf(board: Board): string | { error: string } {
+        let dir = folderPath(board.cwd);
+        if (!dir && board.workspace) {
+            dir = folderPath(board.workspace);
+            if (!dir) {
+                const all = workspaceFolders(this.options.herdr()?.snapshot());
+                const q = board.workspace.toLowerCase();
+                const ws = all.find(w => w.id === board.workspace) ?? all.find(w => w.label.toLowerCase() === q);
+                dir = folderPath(ws?.folder ?? undefined);
+            }
+        }
+        if (!dir) return { error: 'a board kept in its project needs a folder, or a herdr workspace with one' };
+        if (!isDir(dir)) return { error: `${dir} is not a folder on this computer` };
+        if (broadFolder(dir)) return { error: `${dir} is not a project folder` };
+        return dir;
+    }
+
+    /** Keeps a board in `dir`'s project file from the next save on, with the boards already there. */
+    private bindProject(board: Board, dir: string): void {
+        this.syncDir(dir);
+        this.projects.get(dir)?.foreign.delete(board.id);
+        board.projectDir = dir;
+    }
+
+    /** Takes a board out of its project: every card it shows stays, in Alma's own file. */
+    private unbindProject(board: Board): void {
+        delete board.projectDir;
+        // Cards its project no longer has would come back with nothing to hide them.
+        for (const c of this.cards.filter(c => c.boardId === board.id && this.absent.has(c.id))) {
+            this.removeDir(this.cardDir(c));
+            this.removeDir(this.thumbDir(c));
+            this.absent.delete(c.id);
+        }
+        this.cards = this.cards.filter(c => c.boardId !== board.id || this.shown(c));
+    }
+
+    /** The folders whose project files may hold boards: those boards are kept in, then herdr's workspaces', then boards' own. */
+    private projectDirs(): string[] {
+        const dirs = new Set<string>();
+        for (const b of this.boards) if (b.projectDir) dirs.add(b.projectDir);
+        const add = (raw: string | null | undefined) => {
+            const dir = folderPath(raw ?? undefined);
+            if (dir && !broadFolder(dir)) dirs.add(dir);
+        };
+        for (const w of workspaceFolders(this.options.herdr()?.snapshot())) add(w.folder);
+        for (const b of this.boards) add(b.cwd);
+        return [...dirs];
+    }
+
+    /** Reads the project files that changed since they were last read or written (a pull, a teammate's edit, a branch switch). */
+    private syncProjects(): void {
+        const touched = new Set<string>();
+        let listed = false;
+        for (const dir of this.projectDirs()) {
+            const r = this.syncDir(dir);
+            if (!r) continue;
+            for (const id of r.touched) touched.add(id);
+            listed ||= r.listed;
+        }
+        if (!touched.size && !listed) return;
+        this.save();
+        if (listed) this.options.changed();
+        for (const id of touched) this.options.changed(id);
+    }
+
+    /**
+     * Reads `dir`'s project file when it changed. The file wins for what it
+     * shares; a board or card it no longer has is hidden, its chats and history
+     * kept, until it is back. A board new to Alma joins, kept in `dir`. Null when
+     * nothing was read.
+     */
+    private syncDir(dir: string): { touched: Set<string>; listed: boolean } | null {
+        const file = projectFile(dir);
+        const stamp = stampOf(file);
+        const state = this.projects.get(dir);
+        if (state && state.stamp === stamp) return null;
+        // An unmounted drive or a folder gone: its boards stay as they were.
+        if (!isDir(dir)) return null;
+        let entries: Record<string, unknown>[] | null = [];
+        if (stamp) {
+            try {
+                entries = parseProjectFile(fs.readFileSync(file, 'utf8'));
+            } catch {
+                return null;
+            }
+        }
+        if (!entries) {
+            if (!state?.broken) console.warn(`[board] ${file} is not a boards file; it is left alone until it is fixed`);
+            this.projects.set(dir, { stamp, text: state?.text ?? '', foreign: state?.foreign ?? new Map(), broken: true });
+            return null;
+        }
+        const touched = new Set<string>();
+        let listed = false;
+        const foreign = new Map<string, Record<string, unknown>>();
+        const present = new Set<string>();
+        for (const e of entries) {
+            const id = e.id as string;
+            let board = this.boards.find(b => b.id === id);
+            // Kept elsewhere (another checkout of this repo) or only in Alma's own file: written back as it is.
+            if (board && board.projectDir !== dir) {
+                foreign.set(id, e);
+                continue;
+            }
+            if (present.has(id)) continue;
+            present.add(id);
+            if (!board) {
+                const at = nowIso();
+                board = { id, name: String(e.name), parallel: 0, follow: false, cwd: dir, projectDir: dir, createdAt: at, updatedAt: at };
+                this.boards.push(board);
+                listed = true;
+            } else if (this.absent.delete(id)) listed = true;
+            if (this.mergeBoard(board, e)) touched.add(id);
+        }
+        for (const b of this.boards) {
+            if (b.projectDir !== dir || present.has(b.id) || this.absent.has(b.id)) continue;
+            this.absent.add(b.id);
+            listed = true;
+            touched.add(b.id);
+        }
+        const next: ProjectState = { stamp, text: '', foreign };
+        this.projects.set(dir, next);
+        next.text = this.renderProject(dir);
+        return { touched, listed };
+    }
+
+    /** Takes what a project file shares for `board` and its cards; true when anything changed. */
+    private mergeBoard(board: Board, e: Record<string, unknown>): boolean {
+        let changed = false;
+        const put = <T extends object>(o: T, key: string, v: unknown) => {
+            const r = o as Record<string, unknown>;
+            if (v === undefined) {
+                if (key in r) {
+                    delete r[key];
+                    changed = true;
+                }
+            } else if (r[key] !== v) {
+                r[key] = v;
+                changed = true;
+            }
+        };
+        const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v : undefined);
+        const keep = (o: object, key: string, v: unknown) => {
+            if (typeof v === 'string' && v) put(o, key, v);
+        };
+        put(board, 'name', clip(String(e.name).trim(), TITLE_MAX) || board.name);
+        put(board, 'agent', agentFrom(e.agent));
+        put(board, 'model', str(e.model));
+        const pause = typeof e.pause === 'string' ? parsePause(e.pause) : null;
+        put(board, 'pause', pause?.length ? pause.map(formatRange).join(', ') : undefined);
+        put(board, 'archiveDone', typeof e.archiveDone === 'boolean' ? e.archiveDone : undefined);
+        keep(board, 'createdAt', e.createdAt);
+        keep(board, 'updatedAt', e.updatedAt);
+
+        const seen = new Set<string>();
+        for (const raw of Array.isArray(e.cards) ? e.cards : []) {
+            if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+            const ce = raw as Record<string, unknown>;
+            const id = ce.id;
+            const title = typeof ce.title === 'string' ? clip(ce.title.trim(), TITLE_MAX) : '';
+            if (typeof id !== 'string' || !id || !title || seen.has(id)) continue;
+            let card = this.cards.find(c => c.id === id);
+            if (card && card.boardId !== board.id) continue;
+            seen.add(id);
+            if (!card) {
+                const at = nowIso();
+                card = { id, boardId: board.id, title, body: '', column: 'todo', order: 0, createdAt: at, updatedAt: at };
+                this.cards.push(card);
+                changed = true;
+            } else if (this.absent.delete(id)) changed = true;
+            put(card, 'title', title);
+            put(card, 'body', typeof ce.body === 'string' ? ce.body : '');
+            if ((COLUMNS as readonly unknown[]).includes(ce.column)) put(card, 'column', ce.column);
+            if (typeof ce.order === 'number' && Number.isInteger(ce.order) && ce.order >= 0) put(card, 'order', ce.order);
+            put(card, 'agent', agentFrom(ce.agent));
+            put(card, 'model', str(ce.model));
+            keep(card, 'createdAt', ce.createdAt);
+            keep(card, 'updatedAt', ce.updatedAt);
+            put(card, 'startedAt', str(ce.startedAt));
+            put(card, 'finishedAt', str(ce.finishedAt));
+        }
+        for (const c of this.cards) {
+            if (c.boardId !== board.id || seen.has(c.id) || this.absent.has(c.id)) continue;
+            this.absent.add(c.id);
+            changed = true;
+        }
+        return changed;
+    }
+
+    /** `dir`'s project file as it should be now: the boards kept in it and the ones kept elsewhere, as they were; "" for none. */
+    private renderProject(dir: string): string {
+        const entries: Record<string, unknown>[] = [];
+        const own = new Set<string>();
+        for (const b of this.boards) {
+            if (b.projectDir !== dir || this.absent.has(b.id)) continue;
+            own.add(b.id);
+            const cards = this.cards
+                .filter(c => c.boardId === b.id && this.shown(c))
+                .sort((x, y) => byId(x.id, y.id))
+                .map(c => ({
+                    id: c.id,
+                    title: c.title,
+                    body: c.body,
+                    column: c.column,
+                    order: c.order,
+                    agent: c.agent,
+                    model: c.model,
+                    createdAt: c.createdAt,
+                    updatedAt: c.updatedAt,
+                    startedAt: c.startedAt,
+                    finishedAt: c.finishedAt,
+                }));
+            entries.push({ id: b.id, name: b.name, agent: b.agent, model: b.model, pause: b.pause, archiveDone: b.archiveDone, createdAt: b.createdAt, updatedAt: b.updatedAt, cards });
+        }
+        for (const [id, e] of this.projects.get(dir)?.foreign ?? []) if (!own.has(id)) entries.push(e);
+        return entries.length ? renderProjectFile(entries) : '';
+    }
+
+    /** Writes the project files whose boards changed; the folders it could not write, with why. */
+    private saveProjects(): Map<string, string> {
+        const failed = new Map<string, string>();
+        const dirs = new Set([...this.projects.keys(), ...this.boards.flatMap(b => (b.projectDir ? [b.projectDir] : []))]);
+        for (const dir of dirs) {
+            const file = projectFile(dir);
+            const state = this.projects.get(dir);
+            if (state?.broken) {
+                if (this.boards.some(b => b.projectDir === dir)) failed.set(dir, `${file} is not a boards file`);
+                continue;
+            }
+            const text = this.renderProject(dir);
+            if (text === (state?.text ?? '')) continue;
+            if (!isDir(dir)) {
+                failed.set(dir, `${dir} is not a folder on this computer`);
+                continue;
+            }
+            try {
+                if (text) {
+                    fs.mkdirSync(path.dirname(file), { recursive: true });
+                    const tmp = `${file}.${process.pid}.tmp`;
+                    fs.writeFileSync(tmp, text);
+                    fs.renameSync(tmp, file);
+                } else {
+                    fs.rmSync(file, { force: true });
+                    try {
+                        fs.rmdirSync(path.dirname(file));
+                    } catch {
+                        // .alma holds more than boards.
+                    }
+                }
+                this.projects.set(dir, { stamp: stampOf(file), text, foreign: state?.foreign ?? new Map() });
+            } catch (err) {
+                const why = err instanceof Error ? err.message : String(err);
+                console.warn(`[board] writing ${file} failed:`, why);
+                failed.set(dir, `could not write ${file}: ${why}`);
+            }
+        }
+        return failed;
+    }
+
     // ── Storage ────────────────────────────────────────────────────
 
     private load(): void {
@@ -1136,17 +1496,20 @@ export class BoardService {
         }
     }
 
-    private save(): void {
+    /** Writes Alma's own file (every board and card, with what only this computer knows) and the project files; the project folders it could not write. */
+    private save(): Map<string, string> {
         const file = this.options.file;
-        if (!file) return;
-        try {
-            fs.mkdirSync(path.dirname(file), { recursive: true });
-            const tmp = `${file}.${process.pid}.tmp`;
-            fs.writeFileSync(tmp, JSON.stringify({ boards: this.boards, cards: this.cards }, null, 1));
-            fs.renameSync(tmp, file);
-        } catch (err) {
-            console.warn('[board] saving boards failed:', err instanceof Error ? err.message : err);
+        if (file) {
+            try {
+                fs.mkdirSync(path.dirname(file), { recursive: true });
+                const tmp = `${file}.${process.pid}.tmp`;
+                fs.writeFileSync(tmp, JSON.stringify({ boards: this.boards, cards: this.cards }, null, 1));
+                fs.renameSync(tmp, file);
+            } catch (err) {
+                console.warn('[board] saving boards failed:', err instanceof Error ? err.message : err);
+            }
         }
+        return this.saveProjects();
     }
 }
 

@@ -35,7 +35,7 @@ func (s *Server) boardByPaneIdle(w http.ResponseWriter, r *http.Request, _ []byt
 		httpx.JSON(w, r, http.StatusOK, s.boards.ByPane(router.Param(r, "paneId")))
 		return nil
 	}
-	if !s.idleFor("BOARDS") {
+	if !s.idleFor("BOARDS") || s.projectBoardsInHerdr() {
 		return httpx.ErrDefer
 	}
 	boards, cards, ok := boardsIdleLoad(filepath.Join(store.DataDir(), "boards.json"))

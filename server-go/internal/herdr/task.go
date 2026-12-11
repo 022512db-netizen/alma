@@ -1257,3 +1257,52 @@ func AppendAttachmentPathsOf(task string, list any) (string, bool) {
 	}
 	return appendAttachmentPaths(task, as), true
 }
+
+// WorkspaceFolder is a herdr workspace and the folder its code is in ("" for none).
+type WorkspaceFolder struct{ ID, Label, Folder string }
+
+// WorkspaceFolders is the snapshot's workspaces and their folders, as
+// project.ts workspaceFolders reads them: what is not the expected shape is
+// passed over rather than refused.
+func WorkspaceFolders(snap any) []WorkspaceFolder {
+	o, isObj := jsonx.AsObject(snap)
+	if !isObj {
+		return nil
+	}
+	var panes []snapPane
+	if ps, ok := o.Val("panes").([]any); ok {
+		for _, x := range ps {
+			p, isObj := jsonx.AsObject(x)
+			if !isObj {
+				continue
+			}
+			ws, _ := p.Val("workspace_id").(string)
+			cwd, _ := p.Val("cwd").(string)
+			panes = append(panes, snapPane{workspace: ws, cwd: cwd})
+		}
+	}
+	var out []WorkspaceFolder
+	wss, _ := o.Val("workspaces").([]any)
+	for _, x := range wss {
+		w, isObj := jsonx.AsObject(x)
+		if !isObj {
+			continue
+		}
+		id, ok := w.Val("workspace_id").(string)
+		if !ok {
+			continue
+		}
+		ws := snapWorkspace{id: id}
+		ws.label, _ = w.Val("label").(string)
+		if wt, isObj := jsonx.AsObject(w.Val("worktree")); isObj {
+			ws.checkout, _ = wt.Val("checkout_path").(string)
+			ws.repoRoot, _ = wt.Val("repo_root").(string)
+		}
+		label := ws.label
+		if label == "" {
+			label = id
+		}
+		out = append(out, WorkspaceFolder{ID: id, Label: label, Folder: folderOf(ws, panes)})
+	}
+	return out
+}

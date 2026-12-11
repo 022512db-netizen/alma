@@ -93,10 +93,16 @@ type Service struct {
 	starting    map[string]bool
 	autoRunning map[string]bool
 	seen        map[string]string
-	leave       func()
-	pend        []string // Changed calls, made once the lock is let go
-	stopped     chan struct{}
-	stopOnce    sync.Once
+	// projects is the project boards files by project folder (project.go).
+	projects map[string]*projectState
+	// absent is the boards and cards kept in a project whose file no
+	// longer has them (a pull, a branch switch): hidden, their local state
+	// kept until they come back.
+	absent   map[string]bool
+	leave    func()
+	pend     []string // Changed calls, made once the lock is let go
+	stopped  chan struct{}
+	stopOnce sync.Once
 
 	qmu      sync.Mutex
 	queue    []HubEvent
@@ -110,12 +116,15 @@ func New(o Options) *Service {
 	s := &Service{
 		o: o, settle: map[string]*settleTimer{}, missing: map[string]int{}, starting: map[string]bool{},
 		autoRunning: map[string]bool{}, seen: map[string]string{}, stopped: make(chan struct{}),
+		projects: map[string]*projectState{}, absent: map[string]bool{},
 	}
 	s.filesDir = o.FilesDir
 	if s.filesDir == "" && o.File != "" {
 		s.filesDir = joinDir(dirOf(o.File), "boards")
 	}
 	s.load()
+	s.syncProjects()
+	s.pend = nil
 	s.pruneStaging()
 	return s
 }
@@ -263,10 +272,13 @@ func (s *Service) drain() {
 func (s *Service) List() []any {
 	s.lock()
 	defer s.unlock()
+	s.syncProjects()
 	panes := s.panes()
-	out := make([]any, len(s.boards))
-	for i, b := range s.boards {
-		out[i] = s.boardView(b, panes)
+	out := []any{}
+	for _, b := range s.boards {
+		if !s.absent[b.ID] {
+			out = append(out, s.boardView(b, panes))
+		}
 	}
 	return out
 }
@@ -275,6 +287,7 @@ func (s *Service) List() []any {
 func (s *Service) Get(idOrName string) (*jsonx.Object, error) {
 	s.lock()
 	defer s.unlock()
+	s.syncProjects()
 	b, err := s.findBoard(idOrName)
 	if err != nil {
 		return nil, err
@@ -296,6 +309,7 @@ func (s *Service) Get(idOrName string) (*jsonx.Object, error) {
 func (s *Service) CardWithBoard(id string) (*jsonx.Object, error) {
 	s.lock()
 	defer s.unlock()
+	s.syncProjects()
 	c, err := s.findCard(id)
 	if err != nil {
 		return nil, err
@@ -320,10 +334,11 @@ func (s *Service) cardWithBoard(c *Card) *jsonx.Object {
 func (s *Service) ByPane(paneID string) *jsonx.Object {
 	s.lock()
 	defer s.unlock()
+	s.syncProjects()
 	id := trim(paneID)
 	var best *Card
 	for _, c := range s.cards {
-		if c.Chat == nil || c.Chat.PaneID != id {
+		if c.Chat == nil || c.Chat.PaneID != id || !s.shown(c) {
 			continue
 		}
 		if best == nil || c.StartedAt > best.StartedAt {
@@ -343,17 +358,17 @@ func (s *Service) findBoard(idOrName string) (*Board, error) {
 	q := trim(idOrName)
 	lower := strings.ToLower(q)
 	for _, b := range s.boards {
-		if b.ID == q {
+		if b.ID == q && !s.absent[b.ID] {
 			return b, nil
 		}
 	}
 	for _, b := range s.boards {
-		if strings.ToLower(b.Name) == lower {
+		if strings.ToLower(b.Name) == lower && !s.absent[b.ID] {
 			return b, nil
 		}
 	}
 	for _, c := range s.cards {
-		if c.ID == q {
+		if c.ID == q && s.shown(c) {
 			return nil, &Error{404, "not_found", q + " is a card, not a board; run `alma board card " + q + "`"}
 		}
 	}
@@ -363,7 +378,7 @@ func (s *Service) findBoard(idOrName string) (*Board, error) {
 func (s *Service) findCard(id string) (*Card, error) {
 	q := trim(id)
 	for _, c := range s.cards {
-		if c.ID == q {
+		if c.ID == q && s.shown(c) {
 			return c, nil
 		}
 	}
@@ -392,7 +407,7 @@ func (s *Service) hasBoard(b *Board) bool {
 func (s *Service) cardsOf(boardID, column string) []*Card {
 	var out []*Card
 	for _, c := range s.cards {
-		if c.BoardID == boardID && (column == "" || c.Column == column) {
+		if c.BoardID == boardID && (column == "" || c.Column == column) && s.shown(c) {
 			out = append(out, c)
 		}
 	}
@@ -472,7 +487,7 @@ func (s *Service) cardView(c *Card, panes map[string]*Pane) *jsonx.Object {
 func (s *Service) boardView(b *Board, panes map[string]*Pane) *jsonx.Object {
 	counts := map[string]int{}
 	for _, c := range s.cards {
-		if c.BoardID != b.ID {
+		if c.BoardID != b.ID || !s.shown(c) {
 			continue
 		}
 		counts[c.Column]++
@@ -495,6 +510,7 @@ func (s *Service) boardView(b *Board, panes map[string]*Pane) *jsonx.Object {
 func (s *Service) CreateBoard(in *jsonx.Object) (*jsonx.Object, error) {
 	s.lock()
 	defer s.unlock()
+	s.syncProjects()
 	name, _, err := text(in, "name", titleMax)
 	if err != nil {
 		return nil, err
@@ -503,17 +519,33 @@ func (s *Service) CreateBoard(in *jsonx.Object) (*jsonx.Object, error) {
 		return nil, bad("a board needs a name")
 	}
 	for _, b := range s.boards {
-		if strings.ToLower(b.Name) == strings.ToLower(name) {
+		if !s.absent[b.ID] && strings.ToLower(b.Name) == strings.ToLower(name) {
 			return nil, &Error{400, "exists", `there is already a board "` + name + `"`}
 		}
 	}
 	at := s.nowIso()
+	project, err := flagOf(in, "project")
+	if err != nil {
+		return nil, err
+	}
 	b := &Board{ID: newID("b"), Name: name, Parallel: DefaultParallel, CreatedAt: at, UpdatedAt: at}
 	if err := s.applyBoard(b, in); err != nil {
 		return nil, err
 	}
+	dir := ""
+	if project != nil && *project {
+		if dir, err = s.projectDirOf(b); err != nil {
+			return nil, err
+		}
+		s.bindProject(b, dir)
+	}
 	s.boards = append(s.boards, b)
-	s.save()
+	if failed, ok := s.save()[dir]; dir != "" && ok {
+		s.boards = s.boards[:len(s.boards)-1]
+		delete(s.projects, dir)
+		s.save()
+		return nil, &Error{400, "project_unwritable", failed}
+	}
 	s.changed("")
 	return s.boardView(b, s.panes()), nil
 }
@@ -522,6 +554,7 @@ func (s *Service) CreateBoard(in *jsonx.Object) (*jsonx.Object, error) {
 func (s *Service) UpdateBoard(idOrName string, in *jsonx.Object) (*jsonx.Object, error) {
 	s.lock()
 	defer s.unlock()
+	s.syncProjects()
 	b, err := s.findBoard(idOrName)
 	if err != nil {
 		return nil, err
@@ -534,9 +567,14 @@ func (s *Service) UpdateBoard(idOrName string, in *jsonx.Object) (*jsonx.Object,
 	if has && name == "" {
 		return nil, bad("a board needs a name")
 	}
+	project, err := flagOf(in, "project")
+	if err != nil {
+		return nil, err
+	}
+	before := *b
 	if name != "" {
 		for _, x := range s.boards {
-			if x != b && strings.ToLower(x.Name) == strings.ToLower(name) {
+			if x != b && !s.absent[x.ID] && strings.ToLower(x.Name) == strings.ToLower(name) {
 				return nil, &Error{400, "exists", `there is already a board "` + name + `"`}
 			}
 		}
@@ -545,8 +583,37 @@ func (s *Service) UpdateBoard(idOrName string, in *jsonx.Object) (*jsonx.Object,
 	if err := s.applyBoard(b, in); err != nil {
 		return nil, err
 	}
+	// Into the project, out of it, or (kept in one) to the project of the board's new place.
+	dir := b.ProjectDir
+	if project != nil && !*project {
+		dir = ""
+	} else if (project != nil && *project) || (dir != "" && (b.Cwd != before.Cwd || b.Workspace != before.Workspace)) {
+		if found, err := s.projectDirOf(b); err == nil {
+			dir = found
+		} else if project != nil {
+			*b = before
+			return nil, err
+		}
+	}
 	b.UpdatedAt = s.nowIso()
-	s.save()
+	if dir != before.ProjectDir {
+		if dir != "" {
+			s.bindProject(b, dir)
+		} else {
+			s.unbindProject(b)
+		}
+	}
+	failed := s.save()
+	if why, ok := failed[dir]; dir != "" && dir != before.ProjectDir && ok {
+		// Its project could not take it: it stays where it was, with its cards.
+		*b = before
+		delete(s.projects, dir)
+		s.save()
+		return nil, &Error{400, "project_unwritable", why}
+	}
+	if dir != before.ProjectDir {
+		s.changed("")
+	}
 	s.changed(b.ID)
 	s.autoRun(b.ID)
 	return s.boardView(b, s.panes()), nil
@@ -611,6 +678,7 @@ func (s *Service) applyBoard(b *Board, in *jsonx.Object) error {
 func (s *Service) DeleteBoard(idOrName string) error {
 	s.lock()
 	defer s.unlock()
+	s.syncProjects()
 	b, err := s.findBoard(idOrName)
 	if err != nil {
 		return err
@@ -658,6 +726,7 @@ func (s *Service) result(c *Card, errMsg string) (*jsonx.Object, error) {
 // AddCard is addCard.
 func (s *Service) AddCard(ctx context.Context, boardIDOrName string, in *jsonx.Object, from From) (*jsonx.Object, error) {
 	s.lock()
+	s.syncProjects()
 	b, err := s.findBoard(boardIDOrName)
 	var title, details string
 	if err == nil {
@@ -786,6 +855,7 @@ func (s *Service) nameCard(ctx context.Context, details string) string {
 func (s *Service) UpdateCard(id string, in *jsonx.Object, from From) (*jsonx.Object, error) {
 	s.lock()
 	defer s.unlock()
+	s.syncProjects()
 	c, err := s.findCard(id)
 	if err != nil {
 		return nil, err
@@ -907,6 +977,7 @@ func (s *Service) archiveChat(c *Card) {
 func (s *Service) DeleteCard(id string) error {
 	s.lock()
 	defer s.unlock()
+	s.syncProjects()
 	c, err := s.findCard(id)
 	if err != nil {
 		return err
@@ -931,6 +1002,7 @@ func (s *Service) DeleteCard(id string) error {
 func (s *Service) RunCard(id string, in *jsonx.Object, from From) (*jsonx.Object, error) {
 	s.lock()
 	defer s.unlock()
+	s.syncProjects()
 	c, err := s.findCard(id)
 	if err != nil {
 		return nil, err
@@ -948,6 +1020,7 @@ func (s *Service) RunCard(id string, in *jsonx.Object, from From) (*jsonx.Object
 func (s *Service) SendCard(id string, in *jsonx.Object, from From) (*jsonx.Object, error) {
 	s.lock()
 	defer s.unlock()
+	s.syncProjects()
 	c, err := s.findCard(id)
 	if err != nil {
 		return nil, err
@@ -1175,7 +1248,7 @@ func (s *Service) autoRun(boardID string) {
 			b = x
 		}
 	}
-	if b == nil || b.Parallel <= 0 || s.autoRunning[boardID] {
+	if b == nil || b.Parallel <= 0 || s.absent[boardID] || s.autoRunning[boardID] {
 		return
 	}
 	if h := s.host(); h == nil || !h.Online() {
@@ -1203,7 +1276,7 @@ func (s *Service) autoRun(boardID string) {
 // that fail at once are passed over.
 func (s *Service) autoNext(b *Board) (*Card, Host) {
 	for {
-		if !s.hasBoard(b) || b.Parallel <= 0 {
+		if !s.hasBoard(b) || b.Parallel <= 0 || s.absent[b.ID] {
 			return nil, nil
 		}
 		// Peak hours: nothing new starts; the tick tries again once they are over.
@@ -1255,7 +1328,7 @@ func (s *Service) after(d time.Duration, f func()) func() bool {
 func (s *Service) statusChanged(pane, from, to string) {
 	var boards []string
 	for _, c := range s.cards {
-		if c.Chat != nil && c.Chat.PaneID == pane && !contains(boards, c.BoardID) {
+		if c.Chat != nil && c.Chat.PaneID == pane && s.shown(c) && !contains(boards, c.BoardID) {
 			boards = append(boards, c.BoardID)
 		}
 	}
@@ -1268,7 +1341,7 @@ func (s *Service) statusChanged(pane, from, to string) {
 	delete(s.settle, pane)
 	if to == "working" {
 		for _, c := range s.cards {
-			if c.Chat == nil || c.Chat.PaneID != pane || c.Column != "review" {
+			if c.Chat == nil || c.Chat.PaneID != pane || c.Column != "review" || !s.shown(c) {
 				continue
 			}
 			s.place(c, "doing", -1)
@@ -1313,7 +1386,7 @@ func (s *Service) chatStopped(pane, status string) {
 	}
 	var boards []string
 	for _, c := range s.cards {
-		if c.Chat == nil || c.Chat.PaneID != pane || c.Column != "doing" {
+		if c.Chat == nil || c.Chat.PaneID != pane || c.Column != "doing" || !s.shown(c) {
 			continue
 		}
 		s.toReview(c, reply)
@@ -1344,6 +1417,8 @@ func (s *Service) toReview(c *Card, reply string) {
 // sweep: cards in doing whose chat was closed go to review; boards with
 // room start more.
 func (s *Service) sweep() {
+	// A pull or a teammate's edit shows up within a tick.
+	s.syncProjects()
 	panes := s.panes()
 	if panes == nil {
 		return

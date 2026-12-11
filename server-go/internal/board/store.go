@@ -45,6 +45,9 @@ func (b *Board) json() *jsonx.Object {
 	if b.Pause != "" {
 		o.Set("pause", b.Pause)
 	}
+	if b.ProjectDir != "" {
+		o.Set("projectDir", b.ProjectDir)
+	}
 	return o
 }
 
@@ -188,7 +191,7 @@ func (s *Service) load() {
 		b := &Board{
 			ID: str(o, "id"), Name: str(o, "name"), Workspace: str(o, "workspace"), Cwd: str(o, "cwd"), Agent: str(o, "agent"),
 			Model: str(o, "model"), Parallel: int(num(o, "parallel")), Pause: str(o, "pause"), Follow: o.Val("follow") == true,
-			CreatedAt: str(o, "createdAt"), UpdatedAt: str(o, "updatedAt"),
+			CreatedAt: str(o, "createdAt"), UpdatedAt: str(o, "updatedAt"), ProjectDir: str(o, "projectDir"),
 		}
 		if a, ok := o.Val("archiveDone").(bool); ok {
 			b.ArchiveDone = &a
@@ -227,10 +230,13 @@ func (s *Service) load() {
 	}
 }
 
-func (s *Service) save() {
+// save writes boards.json (every board and card, with what only this
+// computer knows) and the project files; the project folders it could not
+// write, with why.
+func (s *Service) save() map[string]string {
 	file := s.o.File
 	if file == "" {
-		return
+		return s.saveProjects()
 	}
 	boards := make([]any, len(s.boards))
 	for i, b := range s.boards {
@@ -253,4 +259,5 @@ func (s *Service) save() {
 	if err != nil {
 		log.Printf("[board] saving boards failed: %v", err)
 	}
+	return s.saveProjects()
 }
