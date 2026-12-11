@@ -163,6 +163,9 @@ func (s *Server) teamWrite(ctx context.Context, body *jsonx.Object) (*jsonx.Obje
 	if o, ok := s.teamOrgAdmin(ctx, body); ok { // G289
 		return o, nil
 	}
+	if o, ok := s.teamOrgHost(ctx, body); ok { // G290
+		return o, nil
+	}
 	return s.Bridge.TeamWrite(ctx, body)
 }
 

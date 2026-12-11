@@ -9,11 +9,9 @@ import (
 	"context"
 	"errors"
 	"log"
-	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/teamhost"
-	"github.com/yetone/alma/server-go/internal/teamws"
 )
 
 func (s *Server) teamOrgAdmin(ctx context.Context, body *jsonx.Object) (*jsonx.Object, bool) {
@@ -95,12 +93,7 @@ func (s *Server) teamMemberRevoked(ctx context.Context, id string) {
 	s.TeamHost.Disconnect(id)
 	if out, ok := s.teamHostStatusIdle(ctx, "status"); ok {
 		if hs, ok := jsonx.AsObject(out.Val("hostStatus")); ok {
-			if s.Bridge != nil {
-				if err := s.Bridge.ThreadSync(ctx, "team_status", hs); err != nil {
-					log.Printf("[GoTeam] team_status: %v", err)
-				}
-			}
-			s.TeamWS.Broadcast(teamws.StatusFrame(hs, time.Now()))
+			s.teamStatusLocal(ctx, hs)
 		}
 	}
 	s.TeamHost.MembersChanged(ctx)

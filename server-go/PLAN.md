@@ -26606,3 +26606,10 @@ leaves it to Node.
 - revoke: `teamhost.RevokeMember` (UPDATE, `member.revoke` audit for any id, 404 "No such member"), then `Disconnect`, team_status (hostStatus, no relay) on /ws/threads + /ws/team, `MembersChanged`.
 - me: `PersistHost(patch)` in `Settings.Mutate`, settings_updated, `teamHostIdle`, `MembersChanged`; answers `{id: organizer, name, email, avatar}`. Keys other than name/email strings go to Node.
 - invite-revoke was Go's already (`teamInviteRevoke`).
+
+## G290 — organizer host settings (enable, disable, relay, team-name) while Node is idle
+
+- `teamOrgHost` (server/g290_orghost.go), after G289, same kill switch. Gate: Go hosts idle (`teamHostStatusIdle`) or nothing is hosted (`teamNone`).
+- writeHostSettings in Go: `PersistHost` in `Settings.Mutate`, settings_updated, then `teamHostIdle` (syncTeamHostFromSettings: EnsureGeneral, relay code, listener, tunnel, or stop).
+- Pre-checked on a deep clone: an enabled result must pass `teamHostGo`, and a port change while hosting goes to Node (stopHost + startHost).
+- Answer = hostParts (hostSettings, hostStatus, + lanAddresses/relay for enable and relay). Start/stop send TeamCore's team_status (`teamStatusLocal`); a stop with a running tunnel adds broadcastTeamStatus. team-name runs MembersChanged.
