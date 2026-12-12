@@ -28884,3 +28884,13 @@ checked the same way. Uppercase escapes, escaped pairs, duplicate keys, JS
 key reordering, and lone surrogates in id/resumeFrom/parentThreadId (G445)
 stay Node's. The mirror already keeps such texts and leaves writes on them
 to Node (decodeRecord). Kill switch ALMA_NODE_LONE_TASKS=1.
+
+## G457 — Bash write targets with a colon placed in Go (Windows)
+
+PostHog "go turn tool Bash (shell lookup: write target colon)": a write
+target with a colon past its drive (`file:stream`, a URL taken for a path)
+sent the Bash call to Node. path.win32.resolve/normalize keep such a colon
+as a plain character of an absolute path (Node 22; only a relative
+normalize result gets the `.\` prefix), so Go places it the same way. A
+device-name segment (before a dot or a colon) and a workspace root with a
+colon stay Node's.

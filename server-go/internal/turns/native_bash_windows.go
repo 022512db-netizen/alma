@@ -309,12 +309,22 @@ func win32InWorkspace(target, root string) (in, ok bool) {
 	return in, why == ""
 }
 
-// win32OddWhy names what win32Ordinary refused in rest.
-func win32OddWhy(rest string) string {
-	if strings.ContainsRune(rest, ':') {
-		return "colon"
+// win32TargetWhy is why Go cannot place a write target's rest: a colon past the drive
+// is a plain character in every segment of the absolute path isPathInWorkspace
+// builds (path.win32.resolve and normalize keep it as it is; only a relative
+// normalize result is prefixed, G457), so only a device-name segment,
+// before a dot or a colon, stays Node's.
+func win32TargetWhy(rest string) string {
+	for _, seg := range strings.FieldsFunc(rest, func(r rune) bool { return r == '\\' || r == '/' }) {
+		stem := seg
+		if i := strings.IndexAny(stem, ".:"); i >= 0 {
+			stem = stem[:i]
+		}
+		if win32DeviceRe.MatchString(strings.TrimRight(stem, " ")) {
+			return "device name"
+		}
 	}
-	return "device name"
+	return ""
 }
 
 // win32InWorkspaceWhy is win32InWorkspace with why Go cannot be sure, a
@@ -333,8 +343,8 @@ func win32InWorkspaceWhy(target, root string) (in bool, why string) {
 		// with the workspace's drive.
 		return false, ""
 	case winDriveAbs(target):
-		if !win32Ordinary(target[3:]) {
-			return false, win32OddWhy(target[3:])
+		if why := win32TargetWhy(target[3:]); why != "" {
+			return false, why
 		}
 		abs = target
 	case len(target) >= 2 && isASCIILetter(target[0]) && target[1] == ':':
@@ -343,14 +353,14 @@ func win32InWorkspaceWhy(target, root string) (in bool, why string) {
 		if !strings.EqualFold(target[:1], root[:1]) {
 			return false, "other drive"
 		}
-		if !win32Ordinary(target[2:]) {
-			return false, win32OddWhy(target[2:])
+		if why := win32TargetWhy(target[2:]); why != "" {
+			return false, why
 		}
 		abs = target[:2] + `\` + root[3:] + `\` + target[2:]
 		abs = win32NormalizeAbs(abs, false)
 	default:
-		if !win32Ordinary(target) {
-			return false, win32OddWhy(target)
+		if why := win32TargetWhy(target); why != "" {
+			return false, why
 		}
 		// path.resolve(root, target): the root's device, no trailing separator.
 		abs = win32NormalizeAbs(root[:2]+`\`+root[3:]+`\`+target, false)
