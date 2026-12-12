@@ -135,31 +135,31 @@ func isDefer(err error) bool {
 func (rt *Route) test(w http.ResponseWriter, r *http.Request, body []byte, over bool) error {
 	start := time.Now()
 	if rt.DB == nil || rt.DB() == nil || rt.Gen == nil || rt.Relay == nil || rt.Pricing == nil {
-		return httpx.ErrDefer
+		return httpx.DeferBecause("not wired")
 	}
 	db := rt.DB()
 	req, ok := httpx.JSONBody(r, body, over)
 	if !ok {
-		return httpx.ErrDefer
+		return httpx.DeferBecause("body not JSON")
 	}
 	var model string
 	if v := req.Val("model"); jsonx.Truthy(v) {
 		s, ok := v.(string)
 		if !ok {
-			return httpx.ErrDefer
+			return httpx.DeferBecause("model not a string")
 		}
 		model = s
 	} else {
 		res, err := toolmodel.Resolve(db, false)
 		if err != nil {
-			return httpx.ErrDefer
+			return httpx.DeferBecause(nonEmpty(httpx.DeferWhy(err), "tool model")) // G421
 		}
 		switch m := res.Val("model").(type) {
 		case string:
 			model = m
 		case nil:
 		default:
-			return httpx.ErrDefer
+			return httpx.DeferBecause("model not a string")
 		}
 	}
 	if model == "" {
@@ -172,24 +172,24 @@ func (rt *Route) test(w http.ResponseWriter, r *http.Request, body []byte, over 
 		return nil
 	}
 	if strings.HasPrefix(pid, "plugin:") {
-		return httpx.ErrDefer
+		return httpx.DeferBecause("plugin provider")
 	}
 	typ, ok := providerType(r.Context(), db, pid)
 	if !ok {
-		return httpx.ErrDefer
+		return httpx.DeferBecause("provider row")
 	}
 	if typ == "" {
 		httpx.JSON(w, r, 400, errorBody("Tool model provider not found, disabled, or not authenticated"))
 		return nil
 	}
 	if _, owned := rt.Relay(); !owned {
-		return httpx.ErrDefer
+		return httpx.DeferBecause("relay not Go's")
 	}
 	// Node looks the pricing up after the analysis; it is a catalog read, so
 	// it runs first here, where a failure can still hand the route over.
 	pricing, err := rt.Pricing(r.Context(), mid, typ)
 	if err != nil {
-		return httpx.ErrDefer
+		return httpx.DeferBecause("pricing")
 	}
 
 	in := Input{
@@ -221,7 +221,7 @@ func (rt *Route) test(w http.ResponseWriter, r *http.Request, body []byte, over 
 	select {
 	case o := <-done:
 		if o.err != nil {
-			return httpx.ErrDefer
+			return httpx.DeferBecause(analysisWhy(o.err)) // G421
 		}
 		res = o.res
 	case <-timer.C:
@@ -269,4 +269,20 @@ func (rt *Route) test(w http.ResponseWriter, r *http.Request, body []byte, over 
 	o.Set("model", model)
 	httpx.JSON(w, r, 200, o)
 	return nil
+}
+
+// analysisWhy is the fixed phrase of an analysis left to Node (G421):
+// toolgen's why ("tool model: provider type …") when it has one.
+func analysisWhy(err error) string {
+	if why := toolgen.NodeWhy(err); why != "" {
+		return "tool model: " + why
+	}
+	return nonEmpty(httpx.DeferWhy(err), "analysis")
+}
+
+func nonEmpty(s, or string) string {
+	if s == "" {
+		return or
+	}
+	return s
 }

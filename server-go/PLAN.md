@@ -28521,3 +28521,15 @@ deferral of the reader (effRows, buildEffective, storedUsage, estimate,
 the query string, the gauge and its fields) is now deferWhy(<fixed
 phrase>), and a gauge Node could not give carries the IdleGauge why
 ("gauge: …") into the wake. TestG420UsageWhy.
+
+## G421 — tool-model routes: third-party base URLs in Go, every deferral says why
+
+GET /api/tool-model and POST /api/tool-model/test woke Node with no why.
+isOfficialBaseURL runs new URL on any scheme ("localhost:11434/v1",
+"ftp:", userinfo, "_" in a host) and Go handed every URL its regexp did
+not take to Node. A URL that no WHATWG parse can make an official host
+(ASCII, no "%", no official name in it once tabs/newlines go and case
+folds) is now third-party in Go, whether new URL would throw or not.
+Each remaining deferral of both routes names a fixed phrase ("plugin
+providers decide", "base URL Go cannot parse", "provider row shape",
+"tool model: <toolgen why>", …). TestG421NotOfficialAnyParse.

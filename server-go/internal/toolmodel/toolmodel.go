@@ -65,11 +65,14 @@ func Register(r *router.Registry, db func() *sql.DB) {
 	handler := func(memory bool) router.Handler {
 		return func(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
 			if db == nil || db() == nil {
-				return httpx.ErrDefer
+				return httpx.DeferBecause("no database")
 			}
 			res, err := resolve(db(), memory)
 			if err != nil {
-				return httpx.ErrDefer
+				if why := httpx.DeferWhy(err); why != "" {
+					return httpx.DeferBecause(why) // G421
+				}
+				return httpx.DeferBecause("database read")
 			}
 			httpx.JSON(w, r, 200, res)
 			return nil
@@ -111,7 +114,10 @@ func resolve(db *sql.DB, memory bool) (*jsonx.Object, error) {
 		if pluginsNext && noPluginProviders() {
 			return result(nil, true), nil // getAutoDetectedToolModel's null
 		}
-		return nil, httpx.ErrDefer // plugin providers decide
+		if pluginsNext {
+			return nil, httpx.DeferBecause("plugin providers decide")
+		}
+		return nil, httpx.DeferBecause("base URL Go cannot parse")
 	}
 	return result(model, true), nil
 }
@@ -143,7 +149,7 @@ func readSettings(db *sql.DB) (any, error) {
 	}
 	s, ok := raw.(string)
 	if !ok {
-		return nil, httpx.ErrDefer
+		return nil, httpx.DeferBecause("settings not text")
 	}
 	v, err := jsonx.Parse([]byte(s))
 	if err != nil {
@@ -181,21 +187,21 @@ func readProviders(db *sql.DB) ([]provider, error) {
 		p.typ, ok2 = typ.(string)
 		p.apiKey, ok3 = apiKey.(string)
 		if !ok1 || !ok2 || !ok3 {
-			return nil, httpx.ErrDefer
+			return nil, httpx.DeferBecause("provider row shape")
 		}
 		switch x := enabled.(type) {
 		case int64:
 			p.enabled = x == 1
 		case nil:
 		default:
-			return nil, httpx.ErrDefer
+			return nil, httpx.DeferBecause("provider row shape")
 		}
 		switch x := baseURL.(type) {
 		case string:
 			p.baseURL = &x
 		case nil:
 		default:
-			return nil, httpx.ErrDefer
+			return nil, httpx.DeferBecause("provider row shape")
 		}
 		parsed := make([]any, len(js))
 		for i, v := range js {
@@ -204,11 +210,11 @@ func readProviders(db *sql.DB) ([]provider, error) {
 			case string:
 				pv, err := jsonx.Parse([]byte(x))
 				if err != nil {
-					return nil, httpx.ErrDefer
+					return nil, httpx.DeferBecause("provider json column")
 				}
 				parsed[i] = pv
 			default:
-				return nil, httpx.ErrDefer
+				return nil, httpx.DeferBecause("provider json column")
 			}
 		}
 		p.models, p.avail = parsed[0], parsed[1]
@@ -227,12 +233,34 @@ func official(baseURL *string) (isOfficial, ok bool) {
 	}
 	m := simpleURL.FindStringSubmatch(*baseURL)
 	if m == nil || strings.Contains(*baseURL, `\`) {
-		return false, false
+		return false, notOfficialAnyParse(*baseURL)
 	}
 	if port := strings.TrimLeft(m[2], "0"); len(port) > 5 || (len(port) == 5 && port > "65535") {
 		return false, true // new URL throws: treated as third-party
 	}
 	return officialHosts[strings.ToLower(m[1])], true
+}
+
+// notOfficialAnyParse (G421) is true when no WHATWG parse of u (any
+// scheme: new URL takes "ftp:" or "localhost:8080" too) can give one of
+// the official hostnames, so isOfficialBaseURL is false whether new URL
+// throws or not. A hostname comes from u's own characters, lowercased,
+// percent-decoded and IDNA-mapped, with tabs and newlines dropped: an
+// ASCII u without "%" that holds no official name (tabs and newlines
+// removed, lowercased) has none.
+func notOfficialAnyParse(u string) bool {
+	low := strings.ToLower(strings.NewReplacer("\t", "", "\n", "", "\r", "").Replace(u))
+	for i := 0; i < len(low); i++ {
+		if low[i] >= 0x80 || low[i] == '%' {
+			return false
+		}
+	}
+	for h := range officialHosts {
+		if strings.Contains(low, h) {
+			return false
+		}
+	}
+	return true
 }
 
 func rank(typ string) int {

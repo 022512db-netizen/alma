@@ -52,9 +52,37 @@ func TestAutoDetect(t *testing.T) {
 	if got := jsonx.MarshalString(routetest.Obj(t, reg, "GET", "/api/tool-model", "", 200)); got != `{"model":"px:gpt-4o","isAutoDetected":true}` {
 		t.Fatal(got)
 	}
+	// G421: a URL this port does not parse but whose host cannot be an
+	// official one is third-party, as new URL makes it.
 	db.Exec(`INSERT INTO providers (id, type, api_key, base_url, created_at) VALUES ('odd', 'openai', 'k', 'https://user@host', '2024-01-09')`)
-	if _, err := routetest.Do(t, reg, "GET", "/api/tool-model", ""); !errors.Is(err, httpx.ErrDefer) {
-		t.Fatal("unparsed base URL must defer")
+	if got := jsonx.MarshalString(routetest.Obj(t, reg, "GET", "/api/tool-model", "", 200)); got != `{"model":"odd:gpt-4o-mini","isAutoDetected":true}` {
+		t.Fatal(got)
+	}
+	db.Exec(`INSERT INTO providers (id, type, api_key, base_url, created_at) VALUES ('odd2', 'openai', 'k', 'https://user@api.openai.com', '2024-01-10')`)
+	if _, err := routetest.Do(t, reg, "GET", "/api/tool-model", ""); !errors.Is(err, httpx.ErrDefer) || httpx.DeferWhy(err) != "base URL Go cannot parse" {
+		t.Fatalf("unparsed base URL that may be official must defer: %v", err)
+	}
+}
+
+// TestG421NotOfficialAnyParse: what no parse can make official.
+func TestG421NotOfficialAnyParse(t *testing.T) {
+	s := func(v string) *string { return &v }
+	for in, want := range map[string]bool{
+		"localhost:11434/v1": true, "ftp://example.invalid": true, "https://my_host.example.invalid/v1": true,
+		"http://[::1]:8080": true, " https://proxy.example.invalid ": true, "https://user:pw@example.invalid": true,
+		"ftp://api.openai.com": false, "https://u@API.Anthropic.com": false, "https://api.open\tai.com": false,
+		"https://api%2Eopenai.com": false, "https://ａpi.openai.com": false,
+	} {
+		if got := notOfficialAnyParse(in); got != want {
+			t.Errorf("%q: %v", in, got)
+		}
+		if isOff, ok := official(s(in)); isOff || ok != want {
+			t.Errorf("official(%q) = %v %v", in, isOff, ok)
+		}
+	}
+	reg, _ := setup(t)
+	if _, err := routetest.Do(t, reg, "GET", "/api/tool-model", ""); httpx.DeferWhy(err) != "plugin providers decide" {
+		t.Errorf("no providers: %v", err)
 	}
 }
 
@@ -99,7 +127,7 @@ func TestNoPluginProviders(t *testing.T) {
 	}
 	t.Setenv("ALMA_NODE_TOOL_MODEL_PLUGINS", "")
 	// A base URL this port does not parse still defers.
-	db.Exec(`INSERT INTO providers (id, type, api_key, base_url, created_at) VALUES ('odd', 'openai', 'k', 'https://user@host', '2024-01-09')`)
+	db.Exec(`INSERT INTO providers (id, type, api_key, base_url, created_at) VALUES ('odd', 'openai', 'k', 'https://user@api.openai.com', '2024-01-09')`)
 	if _, err := Resolve(db, false); !errors.Is(err, httpx.ErrDefer) {
 		t.Fatal("unparsed base URL must defer")
 	}
