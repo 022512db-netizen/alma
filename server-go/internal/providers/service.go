@@ -209,7 +209,7 @@ func (s *Service) Create(w http.ResponseWriter, r *http.Request, body []byte, ov
 		baseURL = OpenCodeGoBase(baseURL)
 	}
 	if MultipleAPIKeys(apiKey) {
-		return errDefer // several keys are stored joined by commas (server.ts)
+		apiKey = strings.Join(SplitAPIKeys(apiKey), ",") // G400: several keys are stored as `a,b` (server.ts)
 	}
 	if id == "" && (typ == "openai" || typ == "custom") && AtMagpieGateway(baseURL) {
 		return errDefer // Magpie's connector fills the Magpie card's record (magpie-provider.ts)
@@ -304,7 +304,7 @@ func (s *Service) Update(w http.ResponseWriter, r *http.Request, body []byte, ov
 		return errDefer // Drizzle would rewrite the primary key
 	}
 	if k, _ := updates.Val("apiKey").(string); MultipleAPIKeys(k) {
-		return errDefer // several keys are stored joined by commas (server.ts)
+		updates.Set("apiKey", strings.Join(SplitAPIKeys(k), ",")) // G400: stored as `a,b`; a header cannot carry a new line
 	}
 	db, err := s.db()
 	if err != nil {

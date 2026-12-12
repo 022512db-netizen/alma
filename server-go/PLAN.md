@@ -28223,3 +28223,12 @@ route (ModelAPIKey), and a route only Node opens fails the model build,
 which defers. Tests: TestG399RotatesAndRemembers, TestG399ForgetsAFailedHit,
 TestG399KeyProblemBodies, TestG399Slots, TestG399FingerprintMatchesNode
 (Node's digests), TestG399HitsTTLAndCap, TestG399LLMFetchRotates.
+
+## G400 — a provider with several keys is saved in Go
+
+POST /api/providers and PUT /api/providers/:id deferred to Node when the
+key field held a list. Go now stores it as server.ts does:
+splitApiKeys(k).join(',') (trimmed, empty and repeated keys dropped, new
+lines read as commas; a header cannot carry a new line), in place of the
+body's value, so the answer and the broadcast carry `a,b`. Test:
+TestG400MultiKeySave.
