@@ -42,6 +42,7 @@ var (
 	bdIChat     = lucide(`<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>`)
 	bdISendBack = lucide(`<polyline points="9 14 4 9 9 4"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/>`)
 	bdITrash    = lucide(`<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/>`)
+	bdIBot      = lucide(`<path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/>`)
 	bdIFolder   = lucide(`<path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/>`)
 )
 
@@ -258,6 +259,15 @@ func (a *App) bdHeader(c *ui.Context, p *theme.Palette) {
 			}
 			if sb.Clicked() {
 				a.bdSyncIssues(st, true)
+			}
+		}
+		if bd != nil {
+			gb := g.build(c.Key("bd-gather"), p, bdIBot, i18n.T("board.gather", "Sync from agents"))
+			if st.gathering {
+				gb.Opacity(.5)
+			}
+			if gb.Clicked() {
+				a.bdGather(st)
 			}
 		}
 		if g.build(c.Key("bd-settings"), p, bdISettings, i18n.T("board.settings", "Board settings")).Clicked() && bd != nil {

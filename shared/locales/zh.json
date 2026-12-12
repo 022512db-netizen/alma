@@ -6987,6 +6987,7 @@
         "runHere": "在这个对话里运行",
         "cardTitle": "标题",
         "cardBody": "详情",
+        "editBody": "编辑文本",
         "place": "工作区或文件夹",
         "placeHint": "alma 或 ~/code/app",
         "placePh": "选择工作区",
@@ -7019,6 +7020,7 @@
         "syncNow": "立即同步 Issue",
         "syncProject": "与 Project 同步",
         "syncProjectNow": "立即与 Project 同步",
+        "gather": "从 Agent 整理",
         "projectOff": "关闭",
         "projectsLoading": "加载中…",
         "noProjects": "没有 Project",
@@ -7045,6 +7047,7 @@
             "deleteFailed": "无法删除：{{error}}",
             "issueFailed": "无法创建 Issue：{{error}}",
             "syncFailed": "无法同步 Issue：{{error}}",
+            "gatherFailed": "无法从 Agent 整理：{{error}}",
             "itemFailed": "无法加入 Project：{{error}}",
             "projectSyncFailed": "无法与 Project 同步：{{error}}"
         },

@@ -31,11 +31,12 @@ import (
 )
 
 type bdFake struct {
-	mu     sync.Mutex
-	boards []*bdBoard
-	cards  []*bdCard
-	n      int
-	moves  []string // "id column index" of every PATCH that moved a card
+	mu      sync.Mutex
+	boards  []*bdBoard
+	cards   []*bdCard
+	n       int
+	moves   []string // "id column index" of every PATCH that moved a card
+	gathers int      // POST /gather calls
 }
 
 func (f *bdFake) id(prefix string) string { f.n++; return fmt.Sprintf("%s_%d", prefix, f.n) }
@@ -251,6 +252,26 @@ func (f *bdFake) serve(w http.ResponseWriter, r *http.Request) {
 				b.Follow = v
 			}
 			js(200, map[string]any{"board": b})
+		case len(parts) == 2 && parts[1] == "gather" && r.Method == http.MethodPost:
+			// board.ts's gather: an agent chat no card holds becomes a card
+			// in the column of its state, once.
+			f.gathers++
+			added := 0
+			held := false
+			for _, c := range f.cards {
+				if c.Chat != nil && c.Chat.PaneID == "p3" {
+					held = true
+				}
+			}
+			if !held {
+				c := &bdCard{ID: f.id("c"), BoardID: b.ID, Title: "Port the server to Go", Column: "doing", CreatedAt: now, UpdatedAt: now, StartedAt: now,
+					Chat: &bdChat{PaneID: "p3", WorkspaceID: "w1", Workspace: "alma", Agent: "codex", Status: "working", Title: "Port the server to Go"}}
+				c.Order = len(f.column(b.ID, "doing", ""))
+				f.cards = append(f.cards, c)
+				added++
+			}
+			f.counts(b)
+			js(200, map[string]any{"board": b, "added": added, "cards": []string{}, "paneId": "p9"})
 		case len(parts) == 2 && parts[1] == "cards" && r.Method == http.MethodPost:
 			title, _ := str("title")
 			c := &bdCard{ID: f.id("c"), BoardID: b.ID, Title: title, Column: "todo", CreatedAt: now, UpdatedAt: now}
@@ -564,6 +585,46 @@ func bdE2E(t *testing.T, dark bool) {
 	e.idle(300 * time.Millisecond)
 	shot(t, tt, name("9-settings"))
 	tt.Key(0, ui.KeyEscape)
+	e.idle(300 * time.Millisecond)
+
+	// Sync from agents (X: @Orz_C): the agent chats no card holds come in
+	// as cards in the column of their state; again, nothing is doubled. It
+	// waits for Board settings to finish leaving: its backdrop takes clicks.
+	e.wait(t, "settings closed", func() bool { return !a.bdSt().settings })
+	e.idle(700 * time.Millisecond)
+	doing := len(a.bdSt().column("doing"))
+	click("Sync from agents")
+	fetched("gathered", func() bool { return fb.gathers == 1 && len(a.bdSt().column("doing")) == doing+1 })
+	tt.Move(0, 0)
+	if r, ok := tt.Find("Sync from agents"); ok {
+		tt.Move(r.X+r.W/2, r.Y+r.H/2) // its tooltip in the shot
+	}
+	e.idle(900 * time.Millisecond)
+	shot(t, tt, name("9b-gathered"))
+	if !tt.HasText("Port the server to Go") {
+		t.Fatal("the gathered card is not on the board")
+	}
+	click("Sync from agents")
+	fetched("gathered again", func() bool { return fb.gathers == 2 })
+	if n := len(a.bdSt().column("doing")); n != doing+1 {
+		t.Fatalf("a second sync left %d cards in progress, want %d", n, doing+1)
+	}
+	// The rest runs on the board as it was.
+	fb.mu.Lock()
+	var kept []*bdCard
+	for _, c := range fb.cards {
+		if c.Chat == nil || c.Chat.PaneID != "p3" {
+			kept = append(kept, c)
+		}
+	}
+	fb.cards = kept
+	boardNow := fb.boards[0].ID
+	fb.mu.Unlock()
+	p.post(func() {
+		a.handleEvent(api.Event{Type: "board_changed", Data: json.RawMessage(`{"boardId":"` + boardNow + `"}`)})
+	})
+	fetched("ungathered", func() bool { return len(a.bdSt().column("doing")) == doing })
+	away()
 	e.idle(300 * time.Millisecond)
 
 	// A card dragged out of the dock's Boards tab fills a chat's composer

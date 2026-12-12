@@ -189,6 +189,7 @@ type bdState struct {
 	delPres    presence
 	acting     string // the action under way in the details
 	syncing    bool   // a sync of the board's issues and project on its way (bd_issues.go)
+	gathering  bool   // a sync from the agents on its way (bdGather)
 
 	// the card's text: its source being edited, the field to focus, and
 	// whether it had the focus last frame (bd_text.go)

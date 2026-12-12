@@ -7043,6 +7043,7 @@
         "syncNow": "Sync issues now",
         "syncProject": "Sync with Project",
         "syncProjectNow": "Sync with Project now",
+        "gather": "Sync from agents",
         "projectOff": "Off",
         "projectsLoading": "Loading…",
         "noProjects": "No projects",
@@ -7069,6 +7070,7 @@
             "deleteFailed": "Couldn't delete: {{error}}",
             "issueFailed": "Couldn't create the issue: {{error}}",
             "syncFailed": "Couldn't sync issues: {{error}}",
+            "gatherFailed": "Couldn't sync from agents: {{error}}",
             "itemFailed": "Couldn't add to the project: {{error}}",
             "projectSyncFailed": "Couldn't sync with the project: {{error}}"
         },

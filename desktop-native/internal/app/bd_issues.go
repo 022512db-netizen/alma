@@ -183,6 +183,37 @@ func (a *App) bdSyncIssues(st *bdState, said bool) {
 	}()
 }
 
+// bdGather asks the server to put every agent chat no card holds on the
+// shown board and send a chat to fill their cards in (docs/board.md, From
+// the agents); the board is fetched again, and what went wrong is a toast.
+func (a *App) bdGather(st *bdState) {
+	bd := st.board()
+	if bd == nil || st.gathering || a.bdBackend(st) == nil {
+		return
+	}
+	id := bd.ID
+	st.gathering = true
+	go func() {
+		var out struct {
+			Error string `json:"error"`
+		}
+		err := a.bdCall(st, http.MethodPost, bdPath(id, "gather"), map[string]any{}, &out)
+		a.update(func() {
+			st.gathering = false
+			msg := out.Error
+			if err != nil {
+				msg = err.Error()
+			}
+			if msg != "" {
+				a.pushToast(toastError, i18n.T("board.toast.gatherFailed", "Couldn't sync from agents: {{error}}", "error", msg), "")
+			}
+			if st.boardID == id {
+				a.bdFetchBoardOf(st)
+			}
+		})
+	}()
+}
+
 // bdCanCreateIssue: a card with no issue, on a board whose folder has a
 // repo to open it in.
 func (a *App) bdCanCreateIssue(st *bdState, cd *bdCard) bool {

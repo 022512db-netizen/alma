@@ -6937,6 +6937,7 @@
         "runHere": "このチャットで実行",
         "cardTitle": "タイトル",
         "cardBody": "詳細",
+        "editBody": "テキストを編集",
         "place": "ワークスペースまたはフォルダ",
         "placeHint": "alma または ~/code/app",
         "placePh": "ワークスペースを選択",
@@ -6969,6 +6970,7 @@
         "syncNow": "今すぐ Issue を同期",
         "syncProject": "Project と同期",
         "syncProjectNow": "今すぐ Project と同期",
+        "gather": "エージェントから整理",
         "projectOff": "オフ",
         "projectsLoading": "読み込み中…",
         "noProjects": "Project がありません",
@@ -6995,6 +6997,7 @@
             "deleteFailed": "削除できませんでした：{{error}}",
             "issueFailed": "Issue を作成できませんでした：{{error}}",
             "syncFailed": "Issue を同期できませんでした：{{error}}",
+            "gatherFailed": "エージェントから整理できませんでした：{{error}}",
             "itemFailed": "Project に追加できませんでした：{{error}}",
             "projectSyncFailed": "Project と同期できませんでした：{{error}}"
         },
