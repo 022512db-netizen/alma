@@ -552,7 +552,7 @@ extension MarkdownUI.Theme {
         }
         .listItem { cfg in cfg.label.markdownMargin(top: .em(0.25)) }
         .table { cfg in
-            ScrollView(.horizontal, showsIndicators: false) {
+            ScrollsIfWide {
                 cfg.label
                     .markdownTableBorderStyle(.init(.insideHorizontalBorders, color: Theme.Surface.separator))
                     .markdownTableBackgroundStyle(.clear)
@@ -653,13 +653,14 @@ struct CodeBlockView: View {
                         .padding(12)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 } else {
-                    ScrollView(.horizontal, showsIndicators: false) {
+                    ScrollsIfWide {
                         // Its full height: in a horizontal ScrollView the text was
                         // proposed too little and lost its last line to "…".
                         HighlightedCode(code: p.code, language: p.lang, streaming: streaming)
                             .fixedSize(horizontal: false, vertical: true)
                             .padding(12)
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
             .copySweep(triggeredAt: copiedAt)
@@ -667,6 +668,22 @@ struct CodeBlockView: View {
         .background(Theme.Surface.codeBlock)
         .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.code, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Theme.Radius.code, style: .continuous).strokeBorder(Theme.Surface.codeEdge, lineWidth: 1))
+    }
+}
+
+/// Scrolls sideways only when wider than the column. A horizontal
+/// ScrollView in a row of a chat's lazy stack could come back blank when
+/// the row was laid out again: tables and code blocks showed empty while
+/// the paragraphs round them read fine (yetone/alma-releases#953). Most
+/// fit the column, and those are drawn as they are.
+struct ScrollsIfWide<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            content
+            ScrollView(.horizontal, showsIndicators: false) { content }
+        }
     }
 }
 
