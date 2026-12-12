@@ -28957,3 +28957,19 @@ those there (`g462_winlocale_windows.go`, as turns did for G250). A TZ
 that is set on Windows, or a locale outside localeStyles, is still Node's.
 Checked on windows-pc: the bundled-version Node and Go both write
 "1/5/2026, 3:04:05 PM" (en-US, Asia/Shanghai). Test: TestG462WindowsLocale.
+
+## G463: no Node for a stray page request
+
+"proxy GET :path" woke Node once for 12 users in 7 days: a GET outside
+/api that no Node route takes (the browser's /favicon.ico after the MCP
+sign-in page, a stale tab). While Node is idle and serves no web UI
+(ALMA_WEB_DIR with an index.html, the headless server's), Go answers
+finalhandler's 404 page "Cannot GET /x" itself (same bytes and headers,
+checked against Express 5 + finalhandler 2.1.0; no ETag). A path Express's
+/api mount may take case-folded (/API/x, /Api) stays Node's. And an MCP
+sign-in callback for a state Go is not waiting on gets Node's 400
+"Unknown authorization request" in Go while Node is idle (Node holds no
+sign-in then); it said nothing why before, now "oauth state not Go's".
+Kill switches ALMA_NODE_GEN_LAZY_UNKNOWNROUTE=1 and
+ALMA_NODE_GEN_LAZY_OAUTH_CALLBACK=1. Tests: TestG463CannotPage,
+TestCallbackAfterEnd.

@@ -13,6 +13,10 @@ package server
 //     404 {"error":"Route not found","path":originalUrl};
 //   - a /ws socket on a path no handler takes is accepted and never written
 //     to.
+//   - G463: any other path, when Node serves no web UI (ALMA_WEB_DIR with
+//     an index.html, the headless server's), is finalhandler's 404 page
+//     "Cannot GET /x" (a browser's /favicon.ico after the MCP sign-in page
+//     woke Node).
 //
 // Only plain requests are answered: no body (express.json could answer
 // 400 first), a pathname of plain characters (no percent-encoding or dot
@@ -25,8 +29,12 @@ import (
 	"context"
 	_ "embed"
 	"encoding/json"
+	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -176,10 +184,16 @@ func (s *Server) nodeUnknownRoute(w http.ResponseWriter, r *http.Request) bool {
 		return false
 	}
 	p := rawPathname(r.RequestURI)
-	if !strings.HasPrefix(p, "/api/") || len(p) == len("/api/") || !plainPath(p) {
+	api := strings.HasPrefix(p, "/api/")
+	if api && len(p) == len("/api/") || !strings.HasPrefix(p, "/") || !plainPath(p) {
 		return false
 	}
-	if !s.unknownRoutesIdle(r.Context()) {
+	// G463: a path Express's /api mount may take (it is not case-sensitive)
+	// is the /api branch's or Node's.
+	if !api && len(p) >= len("/api") && strings.EqualFold(p[:len("/api")], "/api") {
+		return false
+	}
+	if !s.unknownRoutesIdle(r.Context()) || !api && s.nodeServesWeb() {
 		return false
 	}
 	m := nodeRoutes()
@@ -198,6 +212,10 @@ func (s *Server) nodeUnknownRoute(w http.ResponseWriter, r *http.Request) bool {
 	}
 	if isPhoneRequest(r.Header) {
 		s.Bridge.PhoneSeen()
+	}
+	if !api {
+		cannotPage(w, r, p)
+		return true
 	}
 	o := jsonx.NewObject()
 	o.Set("error", "Route not found")
@@ -245,5 +263,43 @@ func (s *Server) nodeUnknownSocket(w http.ResponseWriter, r *http.Request) bool 
 			_ = conn.CloseNow()
 			return true
 		}
+	}
+}
+
+// nodeServesWeb: the Node child would serve the headless web UI, which
+// takes every path the routes leave (server.ts: ALMA_WEB_DIR with an
+// index.html). Not known: true.
+func (s *Server) nodeServesWeb() bool {
+	e, ok := s.nodeProcessEnv()
+	if !ok {
+		return true
+	}
+	dir := e.get("ALMA_WEB_DIR")
+	if dir == "" {
+		return false
+	}
+	if !filepath.IsAbs(dir) {
+		return true // read from Node's working directory
+	}
+	_, err := os.Stat(filepath.Join(dir, "index.html"))
+	return err == nil
+}
+
+// cannotPage is finalhandler's 404 for a request no route took: "Cannot
+// <METHOD> <pathname>" in its HTML page, without an ETag (it writes the
+// response itself). p is a plainPath, which encodeUrl and escapeHtml leave
+// as it is.
+func cannotPage(w http.ResponseWriter, r *http.Request, p string) {
+	body := "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>Error</title>\n</head>\n<body>\n<pre>Cannot " +
+		r.Method + " " + p + "</pre>\n</body>\n</html>\n"
+	h := w.Header()
+	httpx.Common(h)
+	h.Set("Content-Security-Policy", "default-src 'none'")
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Content-Type", "text/html; charset=utf-8")
+	h.Set("Content-Length", strconv.Itoa(len(body)))
+	w.WriteHeader(http.StatusNotFound)
+	if r.Method != http.MethodHead {
+		_, _ = io.WriteString(w, body)
 	}
 }

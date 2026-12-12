@@ -205,7 +205,11 @@ func (m *Manager) getCallback(w http.ResponseWriter, r *http.Request, _ []byte, 
 			sendPage(w, r, e.status, e.success, e.msg)
 			return nil
 		}
-		return httpx.ErrDefer
+		if m.NodeIdle != nil && m.NodeIdle() { // G463
+			sendPage(w, r, http.StatusBadRequest, false, "Unknown authorization request")
+			return nil
+		}
+		return httpx.DeferBecause("oauth state not Go's")
 	}
 	code, errp := qstr(q, "code"), qstr(q, "error")
 	if !m.callback(*state, code, errp) {

@@ -5,6 +5,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/yetone/alma/server-go/internal/httpx"
 )
 
 // A callback whose sign-in already ended gets a page that says how, not a
@@ -45,8 +47,22 @@ func TestCallbackAfterEnd(t *testing.T) {
 	}
 
 	// A state nobody issued still goes to Node.
+	if _, _, err = get("state=nope&code=c"); httpx.DeferWhy(err) != "oauth state not Go's" {
+		t.Fatal("unknown state must defer", err)
+	}
+	// G463: unless Node is idle, which holds no sign-in either.
+	idle := false
+	m.NodeIdle = func() bool { return idle }
 	if _, _, err = get("state=nope&code=c"); err == nil {
-		t.Fatal("unknown state must defer")
+		t.Fatal("Node up: its state")
+	}
+	idle = true
+	code, body, err = get("state=nope&code=c")
+	if err != nil || code != 400 || !strings.Contains(body, "Unknown authorization request") {
+		t.Fatalf("idle: %d %v %.80s", code, err, body)
+	}
+	if code, body, _ = get("state=s1&code=c"); code != 200 || !strings.Contains(body, "Authorization successful") {
+		t.Fatal("an ended state keeps its page", code)
 	}
 }
 

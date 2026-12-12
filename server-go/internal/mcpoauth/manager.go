@@ -71,6 +71,10 @@ type Manager struct {
 	Port int // the redirect URI's port: the one this server listens on
 	// Reconnect is mcpClientManager.reconnectServer(name).
 	Reconnect func(ctx context.Context, name string) (bool, string)
+	// NodeIdle (G463): the lazy Node child is not running, so it holds no
+	// sign-in either; a callback for a state Go is not waiting on gets
+	// Node's 400 "Unknown authorization request" in Go.
+	NodeIdle func() bool
 
 	store store
 	once  sync.Once

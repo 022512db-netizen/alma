@@ -2029,7 +2029,8 @@ func New(cfg Config) *Server {
 	}
 	testworkspaceroute.Register(r)
 	if r.Enabled(mcpclient.Group) {
-		oauthMgr := &mcpoauth.Manager{DB: s.DB, HTTP: providers.GlobalClient(s.DB), Port: cfg.PublicPort}
+		oauthMgr := &mcpoauth.Manager{DB: s.DB, HTTP: providers.GlobalClient(s.DB), Port: cfg.PublicPort,
+			NodeIdle: func() bool { return s.idleFor("OAUTH_CALLBACK") }} // G463
 		oauthRows := mcpOAuthRows{node: nodebridge.MCPOAuth{C: s.Bridge}, db: s.DB, now: time.Now, mgr: oauthMgr} // G58, G163
 		s.MCP = &mcpclient.Manager{HTTP: providers.GlobalClient(s.DB), OAuth: oauthRows, Poppy: s.Poppy, Publish: s.Bridge.MCPState, Emit: s.mcpEvent}
 		mcpclient.Register(r, s.MCP)
