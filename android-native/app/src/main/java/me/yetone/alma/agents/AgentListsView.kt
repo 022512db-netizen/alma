@@ -332,6 +332,7 @@ internal fun AgentListPage(
             leading = {
                 if (back && nav != null && nav.canPop) NavCircleButton("chevron.left", "Back") { nav.pop() }
                 SidebarBackButton()
+                SidebarHideButton()
             },
             trailing = trailing,
             // iOS 26's soft scroll edge: rows washing out and blurring under

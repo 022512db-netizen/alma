@@ -2,7 +2,8 @@
 // small tablet in portrait the column is as good as half the window, and the
 // page beside it is what the reader is looking at, so the list can be put
 // away. Put away, the page draws the button that brings it back in its
-// leading slot (iOS's `.sidebarToggle`); on show, its own bar puts it away.
+// leading slot (iOS's `.sidebarToggle`); on show, its own bar puts it away:
+// the chats' list and the agents' alike (X: @Orz_C).
 
 package me.yetone.alma.design
 
@@ -13,6 +14,8 @@ import androidx.compose.runtime.compositionLocalOf
 class SplitSidebar(
     /** The list is put away: the page has the window to itself. */
     val hidden: Boolean,
+    /** Given to the list itself, not to the page beside it. */
+    val list: Boolean = false,
     /** Show the list, or put it away. */
     val toggle: () -> Unit,
 )
@@ -36,4 +39,18 @@ fun SidebarBackButton() {
     val sidebar = LocalSplitSidebar.current ?: return
     if (!sidebar.hidden) return
     NavCircleButton("sidebar.left", "Show Sidebar") { sidebar.toggle() }
+}
+
+/**
+ * The list's own way to step aside, for its bar to draw: only in the list,
+ * and only with a page beside it to give the room to.
+ */
+@androidx.compose.runtime.Composable
+fun SidebarHideButton() {
+    val sidebar = LocalSplitSidebar.current ?: return
+    if (!sidebar.list || sidebar.hidden) return
+    NavCircleButton("sidebar.left", "Hide Sidebar") {
+        me.yetone.alma.support.Haptics.selection()
+        sidebar.toggle()
+    }
 }

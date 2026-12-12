@@ -5,6 +5,9 @@
 // state kept. ALMA_DEV_HERDR_GROUP=1 lists by workspace;
 // ALMA_DEV_HERDR_COMPUTER=<pairing id> filters to one computer;
 // ALMA_DEV_HERDR_STYLE=chips|cards|deck picks the workspace style.
+// ALMA_DEV_HERDR_AGYCRON=1 adds an idle agy chat with a cron job waiting
+// (its loop mark). ALMA_DEV_HERDR_SPLIT=1 shows the app's own home (on a
+// tablet the split view, ALMA_DEV_PANE opening a page beside the list).
 // ALMA_DEV_HERDR_OPEN=<pane> opens that agent's page; with
 // ALMA_DEV_HERDR_RAIL=1, p3's chat is a long one for the turn rail.
 // ALMA_DEV_HERDR_NEWWS=1|dirs|browse opens New Workspace (dirs: with its
@@ -61,6 +64,12 @@ fun DevHerdrSurface(app: AppModel) {
             )
             here.devLanded(here.snapshot.panes.zip(states).associate { (p, l) -> p.id to l })
         }
+        if (DevFlags.env("ALMA_DEV_HERDR_AGYCRON") == "1") {
+            // Its 10:00 run is next: what GET /api/herdr/ongoing answers.
+            val next = java.time.ZonedDateTime.now().plusDays(1).withHour(10).withMinute(0).withSecond(0).withNano(0).toInstant().toEpochMilli()
+            val loop = JsonValue.of("prompt" to "Summarize yesterday's commits", "every" to null, "cron" to "0 10 * * *", "next" to next.toDouble(), "runs" to 3, "since" to (System.currentTimeMillis() - 3 * 86_400_000L).toDouble(), "last" to null)
+            here.devGoalLoops(JsonValue.of("ongoing" to JsonValue.of("p5" to JsonValue.of("goal" to null, "loop" to loop))))
+        }
         app.devUseAgents(here, asBackend = DevFlags.env("ALMA_DEV_HERDR_RAIL") == "1")
         for ((i, raw) in (DevFlags.env("ALMA_DEV_HERDR_PEERS") ?: "").split(',').filter { it.isNotBlank() }.withIndex()) {
             val offline = raw.endsWith("!")
@@ -105,7 +114,8 @@ fun DevHerdrSurface(app: AppModel) {
             // ALMA_DEV_HERDR_SIDE=1: as over a phone's chats, with the switch.
             val side: ((me.yetone.alma.threads.SidebarSide) -> Unit)? = if (DevFlags.env("ALMA_DEV_HERDR_SIDE") == "1") ({}) else null
             androidx.compose.runtime.CompositionLocalProvider(me.yetone.alma.threads.LocalSidePick provides side) {
-                if (launchPage != null) AgentPendingTabView(launchPage.route)
+                if (DevFlags.env("ALMA_DEV_HERDR_SPLIT") == "1") me.yetone.alma.threads.ThreadsView(app)
+                else if (launchPage != null) AgentPendingTabView(launchPage.route)
                 else if (pending != null) AgentPendingTabView(pending.route)
                 else if (open != null) AgentRoute.Page(app, AgentRoute.PANE_PREFIX + open) else AgentsHomeView()
             }
@@ -277,7 +287,7 @@ internal object DevHerdrFixture {
             Chat("w1", "codex", "working", "Port the fleet to Android"),
             Chat("w2", "claude", "done", "Relay reconnect metrics"),
             Chat("w2", "claude", "idle", "Tidy the settings page", asleep = true),
-        ),
+        ) + (if (DevFlags.env("ALMA_DEV_HERDR_AGYCRON") == "1") listOf(Chat("w1", "agy", "idle", "Daily commit digest")) else emptyList()),
         minutesFrom = 0, session = "here",
     )
 

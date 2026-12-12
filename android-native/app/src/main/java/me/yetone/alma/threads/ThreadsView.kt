@@ -886,13 +886,7 @@ fun ThreadsView(app: AppModel) {
                         }
                         // Beside a page the list offers to step aside (iOS's
                         // sidebarToggle); its bar is the only place it can.
-                        val split = LocalSplitSidebar.current
-                        if (split != null && !split.hidden) {
-                            NavCircleButton("sidebar.left", "Hide Sidebar") {
-                                Haptics.selection()
-                                split.toggle()
-                            }
-                        }
+                        SidebarHideButton()
                         if (sidebar) {
                             // iOS: a 110pt capsule, the gear's centre 24.5pt in and the screen's 26.3pt from the end.
                             NavButtonGroup(spacing = if (tight) 0.dp else 8.4.dp) {
@@ -1640,7 +1634,8 @@ private fun Panel(
             val sidebar = remember(path) { SidebarPath(path, listOf(AgentRoute.HOME)) { path.set(emptyList()) } }
             CompositionLocalProvider(
                 LocalNav provides sidebar,
-                LocalSplitSidebar provides SplitSidebar(false) { onPutAway(true) },
+                // As the chats' list: with a page beside it, its bar puts it away.
+                LocalSplitSidebar provides if (open != null) SplitSidebar(false, list = true) { onPutAway(true) } else null,
             ) { AgentRoute.Page(app, AgentRoute.HOME) }
         } else {
             val sidebar = remember(path) { SidebarPath(path, emptyList()) {} }
@@ -1649,7 +1644,7 @@ private fun Panel(
                 LocalInSidebar provides true,
                 // Only with a page beside it is there anything to give the
                 // room to; alone, the list's bar keeps its buttons.
-                LocalSplitSidebar provides if (open != null) SplitSidebar(false) { onPutAway(true) } else null,
+                LocalSplitSidebar provides if (open != null) SplitSidebar(false, list = true) { onPutAway(true) } else null,
             ) { list() }
         }
     }

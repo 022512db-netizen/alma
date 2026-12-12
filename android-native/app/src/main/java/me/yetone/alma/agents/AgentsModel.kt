@@ -1108,6 +1108,9 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
     /** Ask again now. */
     fun refreshGoalLoops() { goalAsk += 1 }
 
+    /** Dev: an answer of GET /api/herdr/ongoing, for a run with no computer. */
+    internal fun devGoalLoops(json: JsonValue) { goalLoops = HerdrGoalLoop.map(json) ?: emptyMap() }
+
     /** Every 30 seconds while connected and the app is in front, sooner when asked. */
     private suspend fun pollGoalLoops() {
         var asked = goalAsk
