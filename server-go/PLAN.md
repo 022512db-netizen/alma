@@ -28915,3 +28915,13 @@ characters skipped, the first '=' ends it, a lone last character adds
 nothing. `readStatusConfig` reads a truthy non-object section as no section
 (only for reads that spread nothing; writes keep refusing). A payload that
 is not valid UTF-8 still stays Node's (U+FFFD runs differ).
+
+## G460: unknown shells answered while Node is idle
+
+"go turn tool BashOutput" woke Node for a bash_id Go's registry does not
+hold (a shell from before a restart, or one the model made up). With no
+Node process (Runner.NodeIdle = idleFor("SHELLS")) Node's shellManager is
+empty, so Go answers as Node would: BashOutput throws "Background shell
+<id> not found. Recent shells:\n", KillShell gives {killed: false,
+signal: null}. With Node up the call stays Node's, noted "shell not Go's".
+Kill switch: ALMA_NODE_GEN_LAZY_SHELLS=1.

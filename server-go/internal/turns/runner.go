@@ -143,6 +143,11 @@ type Runner struct {
 	// waits for it (nodechild.Supervisor.Need): a Node-less turn's tool call
 	// runs on Node's tool shell. nil: Node is not lazy.
 	NeedNode func(ctx context.Context, reason string) error
+	// NodeIdle (G460), when set, reports that no Node process exists (the
+	// lazy child was not asked for), so Node's shellManager holds no shell:
+	// BashOutput and KillShell of a shell Go does not hold answer as Node's
+	// would, not found, instead of waking it.
+	NodeIdle func() bool
 	// BgShells (G28b), when set, keeps a Node-less turn's background-shell
 	// notices in Go while Node is idle ("done", "consumed", "shell-start",
 	// "shell-end"): true = Go took the op, false = Node's, as before.

@@ -663,6 +663,7 @@ func New(cfg Config) *Server {
 		tr.DataDir, tr.PublicPort = s.cfg.DataDir, s.cfg.PublicPort
 		// G7 (d) step 5: a Node-less turn's tool call starts the lazy child.
 		tr.NeedNode = s.Child.Need
+		tr.NodeIdle = func() bool { return s.idleFor("SHELLS") } // G460
 		s.wireBgResume(tr) // G28b
 		tr.LeadBash = s.leadBash // G222
 		// G30: the Bash tool's PR detection in Go.

@@ -209,13 +209,23 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 				return t.nativeBash(c, bb, cfg, nt.Root, in, opts.ToolCallID, nil)
 			}
 		case "BashOutput":
-			if getBashShell(in.GetString("bash_id")) == nil {
-				return nil, false, nil
+			if id := in.GetString("bash_id"); getBashShell(id) == nil {
+				if !t.nodeHoldsNoShell() {
+					t.noteNodeWhy(opts.ToolCallID, "shell not Go's")
+					return nil, false, nil
+				}
+				run = func(context.Context) (any, error) { return nil, bashShellNotFound(id) }
+				break
 			}
 			run = func(c context.Context) (any, error) { return t.nativeBashOutput(c, bb, in) }
 		default:
-			if getBashShell(in.GetString("shell_id")) == nil {
-				return nil, false, nil
+			if id := in.GetString("shell_id"); getBashShell(id) == nil {
+				if !t.nodeHoldsNoShell() {
+					t.noteNodeWhy(opts.ToolCallID, "shell not Go's")
+					return nil, false, nil
+				}
+				run = func(context.Context) (any, error) { return killShellNotFound(id), nil }
+				break
 			}
 			run = func(context.Context) (any, error) { return nativeKillShell(in) }
 		}
