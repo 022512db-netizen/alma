@@ -28451,3 +28451,17 @@ otherwise white canvas ≤1600px, JPEG 84/76/68/58, ×0.78 down to 320px,
 file parts. HEIC/TIFF (sips), EXIF-turned JPEG/WebP, remote workspaces,
 undecodable or >60MP files and PTC reads stay with Node. Kill switch
 ALMA_NODE_READ_IMAGE=1. Tests: TestG414*.
+
+## G415 — a Go turn's hand-off to Node says why
+
+"go turn tool Bash" (12 users in three days) and "go turn tool run_script"
+(6) woke Node with no word of which hand-off it was. Each place execNative
+gives a call back to Node now notes a fixed phrase for the call id
+(turns/g415_nodewhy.go: noteNodeWhy / takeNodeWhy), and localBridge.TurnTool
+puts it after the tool's name in the wake: "go turn tool Bash (gate: tool
+model: unported request: …)", "(background shell)", "(input secret or
+surrogate)", "(no bun)", "(switched off)", … The Bash gate's ErrNode paths
+carry their own phrase (gateNodeBecause), errNativeFallback carries one
+(fallbackBecause), and server.go's ToolText passes toolgen.NodeWhy through
+(ToolTextNodeBecause). No phrase holds a command, path, model id or error
+text. Tests: TestG415NodeWhyOf, TestG415BashGateWhys, TestG415WakeSaysWhy.

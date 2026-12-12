@@ -76,6 +76,7 @@ var errNativeFallback = errors.New("native tool: fall back to Node")
 func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecutionOptions) (out any, handled bool, err error) {
 	nt := t.p.NativeTools
 	if nt == nil || def.Native == nil {
+		t.noteNodeWhy(opts.ToolCallID, "no native tools")
 		return nil, false, nil
 	}
 	kind := nativeKindOf(def)
@@ -98,19 +99,23 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 		kind == "Task" && (nt.Task == nil || !t.r.Tasks.Ready() || t.r.DB == nil) ||
 		kind == "run_script" && !t.runScriptReady() ||
 		kind == "ToolSearch" && (nt.ToolSearch == nil || t.r.ToolText == nil || t.r.MCP == nil || t.r.DB == nil) {
+		t.noteNodeWhy(opts.ToolCallID, t.runScriptNotReady(kind))
 		return nil, false, nil
 	}
 	remote := nativeRemoteFor(nt, t.r.Remote, kind)
 	remoteBash := nativeRemoteBashFor(nt, t.r.Remote, kind)
 	if !webKind && nativeNeedsRoot(kind) && !filepath.IsAbs(nt.Root) && remote == nil && remoteBash == nil {
+		t.noteNodeWhy(opts.ToolCallID, "no workspace root")
 		return nil, false, nil
 	}
 	in, ok := input.(*jsjson.Object)
 	if !ok || in == nil {
+		t.noteNodeWhy(opts.ToolCallID, "input not an object")
 		return nil, false, nil
 	}
 	ri, ok := nativeInputFor(def.Name, in) // G257: Go's references restored
 	if !ok {
+		t.noteNodeWhy(opts.ToolCallID, "input secret or surrogate")
 		return nil, false, nil
 	}
 	in = ri.(*jsjson.Object)
@@ -173,6 +178,7 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 	case "Bash", "BashOutput", "KillShell":
 		bb, ok := t.bridge().(BashBridge) // G28a: a Node-less turn's ops are Go's (localbash.go)
 		if !ok || !bashNativeSupported {
+			t.noteNodeWhy(opts.ToolCallID, "no bash bridge")
 			return nil, false, nil
 		}
 		switch kind {
@@ -180,6 +186,7 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 			if remoteBash != nil {
 				spawn, ok := remoteBashSpawner(t.r.Remote, remoteBash)
 				if !ok {
+					t.noteNodeWhy(opts.ToolCallID, "remote shell")
 					return nil, false, nil
 				}
 				root := remoteBash.Root
@@ -189,7 +196,12 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 				break
 			}
 			cfg := nt.Bash
-			if cfg == nil || !bashWinCertain(cfg, nt.Root, in.GetString("command")) {
+			if cfg == nil {
+				t.noteNodeWhy(opts.ToolCallID, "no shell config")
+				return nil, false, nil
+			}
+			if !bashWinCertain(cfg, nt.Root, in.GetString("command")) {
+				t.noteNodeWhy(opts.ToolCallID, "shell lookup")
 				return nil, false, nil
 			}
 			run = func(c context.Context) (any, error) {
@@ -255,6 +267,14 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 			// Node-less turn has none of ("unknown turn"): without Go's
 			// sandbox setup and session host (G33) the call runs whole on
 			// Node's tool shell (G31).
+			switch {
+			case nt.RunScript.PTC == nil:
+				t.noteNodeWhy(opts.ToolCallID, "no sandbox config")
+			case t.r.PTC == nil:
+				t.noteNodeWhy(opts.ToolCallID, "no session host")
+			default:
+				t.noteNodeWhy(opts.ToolCallID, "switched off")
+			}
 			return nil, false, nil
 		}
 		pb, _ := t.r.Bridge.(PTCBridge)
@@ -263,6 +283,7 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 		tb, _ := t.r.Bridge.(TaskBridge)
 		if t.nodeLess() {
 			if !nodeLessTaskInGo() {
+				t.noteNodeWhy(opts.ToolCallID, "switched off")
 				return nil, false, nil // as run_script (G31)
 			}
 			tb = localTaskBridge{t} // G32e (task_nodeless.go)
@@ -385,6 +406,7 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 			return nil, true, errors.New("Generation stopped")
 		}
 		// Node runs it (and reports its own errors).
+		t.noteNodeWhy(opts.ToolCallID, nodeWhyOf(o.err))
 		v, err := t.execInNode(name, input, opts)
 		return v, true, err
 	}

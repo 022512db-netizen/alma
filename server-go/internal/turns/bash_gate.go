@@ -242,21 +242,21 @@ func (t *turn) bashAskOnlyForHighRisk() bool {
 // before anything was sent.
 func (t *turn) bashAnalyze(ctx context.Context, command, root string) (bashAnalysis, error) {
 	if strings.ContainsRune(command, 'İ') {
-		return bashAnalysis{}, errBashGateNode
+		return bashAnalysis{}, gateNodeBecause("dotted capital I")
 	}
 	if a, ok := bashLocalAnalysis(command, root); ok {
 		return a, nil
 	}
 	if t.r.DB == nil || t.r.ToolText == nil {
-		return bashAnalysis{}, errBashGateNode
+		return bashAnalysis{}, gateNodeBecause("no tool model service")
 	}
 	db := t.r.DB()
 	if db == nil {
-		return bashAnalysis{}, errBashGateNode
+		return bashAnalysis{}, gateNodeBecause("no database")
 	}
 	res, err := toolmodel.Resolve(db, false)
 	if err != nil {
-		return bashAnalysis{}, errBashGateNode
+		return bashAnalysis{}, gateNodeBecause("tool model unresolved")
 	}
 	model := res.Val("model")
 	if !jsonx.Truthy(model) {
@@ -264,7 +264,7 @@ func (t *turn) bashAnalyze(ctx context.Context, command, root string) (bashAnaly
 	}
 	modelStr, ok := model.(string)
 	if !ok {
-		return bashAnalysis{}, errBashGateNode // parseModelString throws
+		return bashAnalysis{}, gateNodeBecause("tool model not a string") // parseModelString throws
 	}
 	providerID, modelID, ok := embeddings.ParseModelString(modelStr)
 	if !ok {
@@ -272,18 +272,18 @@ func (t *turn) bashAnalyze(ctx context.Context, command, root string) (bashAnaly
 	}
 	lang, err := toolmodel.Setting(db, "general", "language")
 	if err != nil {
-		return bashAnalysis{}, errBashGateNode
+		return bashAnalysis{}, gateNodeBecause("language setting")
 	}
 	languageName, err := bashAnalysisLanguageName(lang)
 	if err != nil {
-		return bashAnalysis{}, err
+		return bashAnalysis{}, gateNodeBecause("language name")
 	}
 	// Only the 10s timeout aborts the call, not the turn's stop.
 	tctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), bashAnalysisTimeout)
 	defer cancel()
 	text, ok, err := t.r.ToolText(tctx, providerID, modelID, bashAnalysisPrompt(languageName), "Analyze this bash command: "+command)
 	if errors.Is(err, ErrToolTextNode) {
-		return bashAnalysis{}, errBashGateNode
+		return bashAnalysis{}, gateNodeBecause(nodeWhyOf(err))
 	}
 	if err != nil || !ok {
 		return bashDefaultAnalysis(command), nil
@@ -391,11 +391,14 @@ func (t *turn) bashGateGo(ctx context.Context, b BashBridge, command, root, tool
 		return nil
 	}
 	if sub && !t.bashCtx.Local {
-		return errBashGateNode
+		return gateNodeBecause("subagent")
 	}
 	a, err := t.bashAnalyze(ctx, command, root)
 	if err != nil {
-		return errBashGateNode
+		if errors.Is(err, errBashGateNode) {
+			return err
+		}
+		return gateNodeBecause("analysis")
 	}
 	if !a.needsPermission || bashSkipsCardForRisk(a, t.bashAskOnlyForHighRisk()) {
 		return nil

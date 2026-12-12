@@ -1271,13 +1271,19 @@ func (t *turn) bashGate(ctx context.Context, b BashBridge, command, root, toolCa
 	if bashSkipsGate(command, root) {
 		return nil
 	}
+	why := "gate off"
 	if t.bashGateInGo() {
-		if err := t.bashGateGo(ctx, b, command, root, toolCallID); !errors.Is(err, errBashGateNode) {
+		err := t.bashGateGo(ctx, b, command, root, toolCallID)
+		if !errors.Is(err, errBashGateNode) {
 			return err
+		}
+		why = "gate"
+		if w := nodeWhyOf(err); w != "" {
+			why += ": " + w
 		}
 	}
 	if t.nodeLess() {
-		return errNativeFallback // G28a: Node's gate has no turn here; Node runs the call
+		return fallbackBecause(why) // G28a: Node's gate has no turn here; Node runs the call
 	}
 	resp, err := b.TurnBash(ctx, nodebridge.TurnBashRequest{Op: "gate", TurnID: t.p.TurnID, ToolCallID: toolCallID, Command: command, Cwd: root})
 	if err != nil {
@@ -1346,7 +1352,7 @@ func (t *turn) nativeBash(ctx context.Context, b BashBridge, cfg *nodebridge.Tur
 		// G28a: a background shell's completion resumes the thread from
 		// Node's shell bookkeeping; Node runs it unless Go keeps that
 		// (G28b, Runner.BgShells).
-		return nil, errNativeFallback
+		return nil, fallbackBecause("background shell")
 	}
 	if err := t.bashGate(ctx, b, command, root, toolCallID); err != nil {
 		return nil, err

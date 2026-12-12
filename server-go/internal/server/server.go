@@ -729,7 +729,7 @@ func New(cfg Config) *Server {
 		tr.ToolText = func(ctx context.Context, providerID, modelID, instructions, prompt string) (string, bool, error) {
 			text, ok, err := toolText.Text(ctx, providerID, modelID, instructions, prompt, toolgen.Usage{MinReasoning: true})
 			if errors.Is(err, toolgen.ErrNode) {
-				return "", false, turns.ErrToolTextNode
+				return "", false, turns.ToolTextNodeBecause(toolgen.NodeWhy(err)) // G415
 			}
 			return text, ok, err
 		}

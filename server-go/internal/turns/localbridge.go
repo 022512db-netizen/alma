@@ -206,7 +206,7 @@ func (t *turn) traceAbortReason(finish string) string {
 
 // TurnTool is GoTurnBridge.tool on the turn's tool shell.
 func (b localBridge) TurnTool(ctx context.Context, req nodebridge.TurnToolRequest) (*nodebridge.TurnToolResponse, error) {
-	shell, err := b.t.nodeShell(ctx, "tool "+req.ToolName)
+	shell, err := b.t.nodeShell(ctx, "tool "+req.ToolName+b.t.takeNodeWhy(req.ToolCallID))
 	if err != nil {
 		return nil, err
 	}

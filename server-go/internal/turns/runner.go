@@ -918,6 +918,8 @@ type turn struct {
 	// personalGated (G178): the tool calls whose personal ack and gate Go
 	// ran (personalPreGate), so /turn/tool tells Node to skip them.
 	personalGated sync.Map
+	// nodeWhys (G415): why a tool call went to Node, by call id.
+	nodeWhys sync.Map
 
 	mu              sync.Mutex
 	aborted         bool
