@@ -20,8 +20,37 @@ var RegistryURL = func() string {
 	if u := os.Getenv("ALMA_TEST_PLUGIN_REGISTRY_URL"); u != "" {
 		return u
 	}
-	return "https://raw.githubusercontent.com/yetone/alma-plugins/main/registry.json"
+	return defaultRegistryURL
 }()
+
+const defaultRegistryURL = "https://raw.githubusercontent.com/yetone/alma-plugins/main/registry.json"
+
+// RegistryMirrors maps a registry URL to the same file through jsDelivr,
+// fetched when the URL fails or answers an error: raw.githubusercontent.com
+// does not connect from some networks (yetone/alma-releases#964). Node has
+// no mirror; ALMA_NODE_PLUGIN_REGISTRY_NO_MIRROR=1 turns it off.
+var RegistryMirrors = map[string]string{
+	defaultRegistryURL: "https://cdn.jsdelivr.net/gh/yetone/alma-plugins@main/registry.json",
+}
+
+// registryFetch is netFetch of RegistryURL, then of its mirror.
+func (s *Service) registryFetch(ctx context.Context) (*providers.FetchResult, error) {
+	res, err := s.netFetch(ctx, RegistryURL)
+	mirror := RegistryMirrors[RegistryURL]
+	if mirror == "" || os.Getenv("ALMA_NODE_PLUGIN_REGISTRY_NO_MIRROR") == "1" || errors.Is(err, providers.ErrUnportedFetch) || (err == nil && res.OK()) || ctx.Err() != nil {
+		return res, err
+	}
+	if err != nil {
+		log.Printf("[Plugins] Failed to fetch marketplace registry: %v; trying its mirror", err)
+	} else {
+		log.Printf("[Plugins] Failed to fetch marketplace registry: %d; trying its mirror", res.Status)
+	}
+	mres, merr := s.netFetch(ctx, mirror)
+	if merr != nil || !mres.OK() {
+		return res, err
+	}
+	return mres, nil
+}
 
 // regEntry is one fetchMarketplaceRegistry value: version is the entry's
 // raw value (nil: undefined is absent, see hasVersion); url the template
@@ -56,7 +85,7 @@ func templ(v any, has bool) (string, bool) {
 // as a string (for…of over its characters).
 func (s *Service) registry(ctx context.Context) (map[string]regEntry, error) {
 	reg := map[string]regEntry{}
-	res, err := s.netFetch(ctx, RegistryURL)
+	res, err := s.registryFetch(ctx)
 	if errors.Is(err, providers.ErrUnportedFetch) {
 		return nil, httpx.DeferBecause("registry fetch")
 	}

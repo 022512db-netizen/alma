@@ -245,17 +245,43 @@ func (c *Client) PLUpdate(ctx context.Context, id string) error {
 // PLRegistryURL is MARKETPLACE_REGISTRY_URL.
 const PLRegistryURL = "https://raw.githubusercontent.com/yetone/alma-plugins/main/registry.json"
 
+// PLRegistryURLs are tried in turn: MARKETPLACE_REGISTRY_URL, then the same
+// file through jsDelivr, for networks where raw.githubusercontent.com fails
+// (yetone/alma-releases#964).
+var PLRegistryURLs = []string{PLRegistryURL, "https://cdn.jsdelivr.net/gh/yetone/alma-plugins@main/registry.json"}
+
 // PLRegistry fetches the marketplace registry (fetchMarketplaceRegistry,
-// cache: no-store).
-func PLRegistry(ctx context.Context) ([]PLMarket, error) {
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+// cache: no-store) with hc (nil: http.DefaultClient). The first error is
+// returned when every URL fails.
+func PLRegistry(ctx context.Context, hc *http.Client) ([]PLMarket, error) {
+	if hc == nil {
+		hc = http.DefaultClient
+	}
+	var first error
+	for _, u := range PLRegistryURLs {
+		list, err := plRegistryFrom(ctx, hc, u)
+		if err == nil {
+			return list, nil
+		}
+		if first == nil {
+			first = err
+		}
+		if ctx.Err() != nil {
+			break
+		}
+	}
+	return nil, first
+}
+
+func plRegistryFrom(ctx context.Context, hc *http.Client, u string) ([]PLMarket, error) {
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, PLRegistryURL, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("Cache-Control", "no-store")
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := hc.Do(req)
 	if err != nil {
 		return nil, err
 	}

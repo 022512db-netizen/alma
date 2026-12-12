@@ -129,7 +129,7 @@ func (a *App) plLoadMarket(st *plState) {
 	st.mkAsked, st.mkLoading = true, true
 	ctx := a.ctx
 	go func() {
-		list, err := api.PLRegistry(ctx)
+		list, err := api.PLRegistry(ctx, plRegistryHTTP)
 		a.update(func() {
 			st.mkLoading = false
 			if err != nil {

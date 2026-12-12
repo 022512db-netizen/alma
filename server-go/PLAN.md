@@ -28312,3 +28312,18 @@ same text into a Feishu chat once per retry round.
 - Tests: bridgeidle (hold, cap, stale reply), feishubridge watchdog with a
   5 ms tick, a temp DB and the fake RT (waits, skips the old reply, recovers
   this turn's reply, kill switch).
+
+## G406 — the plugin marketplace loads where raw.githubusercontent.com is blocked
+
+yetone/alma-releases#964: Settings → Plugins → Marketplace stayed empty on
+networks where raw.githubusercontent.com fails at TLS, even with a VPN set
+as the system proxy. The native desktop fetched the registry with Go's
+default client (proxy environment only), and Go's update check fetched it
+with networkFetch (Settings → Network only, as Node).
+
+- desktop-native: the registry fetch takes Settings → Network's proxy, and
+  with none set the system's (netproxy: environment, then the OS settings),
+  as the Electron window's session did with its proxy.
+- Both: when the registry URL fails or answers an error, the same file is
+  fetched through jsDelivr (`cdn.jsdelivr.net/gh/yetone/alma-plugins@main`).
+  Server kill switch ALMA_NODE_PLUGIN_REGISTRY_NO_MIRROR=1.
