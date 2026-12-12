@@ -12,7 +12,7 @@ package turns
 //
 // The call goes to Node unchanged for a mission harness (handoff.harness),
 // a resume of a task Go's copy does not hold, a summary Go cannot cut as
-// Node does, Windows, and whatever input resolution leaves to Node; each
+// Node does, and whatever input resolution leaves to Node; each
 // hand-off says why in the wake reason (G428). The call's own max_steps
 // and reasoning_effort are Go's (G428): they land on the record as
 // task.ts puts them.
@@ -25,7 +25,6 @@ import (
 	"fmt"
 	"log"
 	"math"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -135,9 +134,6 @@ func taskNeedsNode(in *jsjson.Object) bool { return taskNodeWhy(in) != "" }
 // taskNodeWhy is why Go leaves a Task call to Node ("" when it does not),
 // a fixed phrase for the wake reason (G428).
 func taskNodeWhy(in *jsjson.Object) string {
-	if runtime.GOOS == "windows" {
-		return "windows"
-	}
 	if h, ok := in.Get("handoff"); ok && !jsjson.IsUndefined(h) {
 		if ho, ok := h.(*jsjson.Object); ok {
 			if harness, ok := ho.Get("harness"); ok && !jsjson.IsUndefined(harness) {

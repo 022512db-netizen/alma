@@ -223,12 +223,9 @@ func TestNativeTaskNodeKeeps(t *testing.T) {
 	}
 }
 
-// skipTaskOnWindows: Task runs in Node on Windows (taskNeedsNode).
-func skipTaskOnWindows(t *testing.T) {
-	if nativeWindows {
-		t.Skip("Task goes to Node on Windows")
-	}
-}
+// skipTaskOnWindows: Task ran in Node on Windows until G429; it is Go's
+// there too now, so the tests run everywhere.
+func skipTaskOnWindows(t *testing.T) { t.Helper() }
 
 // A Task call's own max_steps or reasoning_effort is Go's (G428); only a
 // value taskInputSchema refuses is Node's to answer.
