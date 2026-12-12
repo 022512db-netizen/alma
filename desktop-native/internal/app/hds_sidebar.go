@@ -1688,6 +1688,7 @@ func (a *App) hdsRow(c *ui.Context, p *theme.Palette, sel hdsSel, cv herdr.Conve
 	if agent == "" {
 		agent = cv.Pane.Agent
 	}
+	actClicked := false // hds_rowactions.go: a hover button, not the row
 	b.Children(func() {
 		if active && !retroActive {
 			ui.Box(c.Key("hl")).Absolute().Left(0).Top(0).Right(0).Bottom(0).Radius(mgRowRadius).Background(mgNavHl(p)).PassThrough().
@@ -1783,6 +1784,12 @@ func (a *App) hdsRow(c *ui.Context, p *theme.Palette, sel hdsSel, cv herdr.Conve
 		case status == herdr.StatusBlocked, status == herdr.StatusWorking, status == herdr.StatusDone:
 			acc = string(status)
 		}
+		if a.hdsRowActsShown(sel, cv, hov, inSplit, acc) {
+			line(ui.Row(c.Key("acts")).Shrink(0).AlignItems(ui.Center).Justify(ui.End).MinWidth(a.hds.accW)).Children(func() {
+				actClicked = a.hdsRowActions(c, p, sel, cv) // hds_rowactions.go
+			})
+			return
+		}
 		box := ui.Row(c.Key("acc-" + acc)).Shrink(0).AlignItems(ui.Center).Justify(ui.End).MinWidth(a.hds.accW).Transition(hdsPop(.8))
 		line(box)
 		if inSplit {
@@ -1827,7 +1834,7 @@ func (a *App) hdsRow(c *ui.Context, p *theme.Palette, sel hdsSel, cv herdr.Conve
 	if sel.Host != nil {
 		a.hdsSplitDragRow(b, p, sel.Host.ID, cv, agent) // hdc_split_drag.go: drag it beside a chat
 	}
-	if b.Clicked() && time.Since(s.dragged) > 300*time.Millisecond && sel.Host != nil {
+	if b.Clicked() && !actClicked && time.Since(s.dragged) > 300*time.Millisecond && sel.Host != nil {
 		if s.inMerge {
 			s.mergeStay = true // Alma's sidebar stays beside it (hds_merge.go)
 		}
