@@ -21,8 +21,8 @@ package threadshttp
 //   - a send-photo naming a messageId while the thread generates: the
 //     image is spliced into Node's in-flight message
 //     (pendingMessagePartInjections);
-//   - acp-commands for an ACP command that has slash commands: Node's
-//     acpSessionManager spawns and initializes the agent process;
+//   - acp-commands for an ACP command that has slash commands while Node
+//     owns the agents (G397: the Go ACP host answers when it owns them);
 //   - compact past its 404: the effective-message view, the summary
 //     model and the LLM call all run in Node's compaction service.
 //
@@ -140,7 +140,21 @@ func (s *Service) acpCommands(w http.ResponseWriter, r *http.Request, _ []byte, 
 		return nil
 	}
 	if cmd != "gemini" && cmd != "agy-acp" {
-		return httpx.ErrDefer // acpSessionManager: Node's agent process
+		// G397: the Go ACP host opens (or finds) the thread's agent and
+		// answers with its commands (ALMA_NODE_ACP_COMMANDS=1: Node's).
+		if s.ACPCommands == nil || os.Getenv("ALMA_NODE_ACP_COMMANDS") == "1" {
+			return httpx.ErrDefer // acpSessionManager: Node's agent process
+		}
+		cmds, ok := s.ACPCommands(r.Context(), db, threadID, providerID, p)
+		if !ok {
+			return httpx.ErrDefer
+		}
+		o := jsonx.NewObject()
+		o.Set("commands", cmds)
+		o.Set("threadId", threadID)
+		o.Set("providerId", providerID)
+		httpx.JSON(w, r, http.StatusOK, o)
+		return nil
 	}
 	log.Printf("[threads-b97] acp-commands %s: %v has no slash commands", providerID, cmd)
 	o := jsonx.NewObject()

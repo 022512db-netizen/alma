@@ -923,6 +923,7 @@ func New(cfg Config) *Server {
 		ths.RemoveWorktree = workspaces.RemoveWorktree // G336
 	}
 	s.acpRow = ths.TurnAssistantForBroadcast
+	ths.ACPCommands = s.acpCommandsGo // G397
 	ths.TrashIndex = &threadshttp.TrashIndex{Text: msgindex.Text, Tokenize: msgindex.Tokenize,
 		FTS: func(ctx context.Context, db *sql.DB, id, tid, text string) error {
 			return msgindex.WriteFTS(ctx, db, id, tid, text)

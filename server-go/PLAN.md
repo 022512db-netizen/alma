@@ -28154,3 +28154,19 @@ non-string threadId or truthy non-string title, a cut through a surrogate
 pair in the body or title, and odd message shapes. Kill switch
 ALMA_NODE_REFS_FROM_TURNS=1. Test: TestG396FromTurns. The stale handler
 comments for time-index and translate now name G395 and G394.
+
+## G397 — ACP slash commands in Go
+
+GET /api/threads/:threadId/providers/:providerId/acp-commands for an agent
+with slash commands (claude-code-acp, codex-acp, cursor-agent, ...) no
+longer wakes Node when the Go ACP host owns the agents: threadshttp's new
+ACPCommands hook (server/g397_acpcommands.go) builds getACPCommands'
+commandsConfig — the thread's artifact workspace (artifacts on) or
+workspace, else the server's folder; the provider's MCP servers through
+acpConfigDeps' lookup, in ACP's local or remote shape by the folder's
+host; resolveAcpSpawn of the command and args; no auth method for Claude
+Code and Antigravity; the key env plus acpEnv — and asks s.ACP.Commands,
+the same call Node's goAcp op "commands" makes. No Go ACP host, a field
+of another type (a non-string arg, MCP id or auth id) or an SQL error
+defers as before. Kill switch ALMA_NODE_ACP_COMMANDS=1. Tests:
+TestG397ACPCommands (threadshttp), TestG397ACPCommandsConfig (server).

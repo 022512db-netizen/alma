@@ -790,7 +790,7 @@ Covered-by lists the contract tests (server-go/contract) that declare the route 
 | GET | `/api/threads/:threadId/messages` | threads | electron/server.ts:6126 | TestChatTurnStreamsAndPersists, TestCtThreadsHTTPMessages, TestThreadFlowRetryAndSwitchVersion, TestThreadsCRUD |
 | GET | `/api/threads/:threadId/missions/:missionId/harness` | threads | electron/server.ts:6130 | TestCtThreadsB8HarnessMissing, TestThreads2ReadOnlyViews |
 | POST | `/api/threads/:threadId/notify` | threads | electron/server.ts:8138 | TestCtGenB28Busy, TestCtGenB28Edit, TestCtGenB29Busy, TestCtGenB29ClaimNotify, TestCtGenB30Notice, TestCtGenB30WriteGate, TestCtNoticeIdleG23, TestThreadFlowStopMidStream, TestThreads2NotifyAndInject |
-| GET | `/api/threads/:threadId/providers/:providerId/acp-commands` | threads | electron/server.ts:8966 | TestThreads2ACPCommands, TestThreadsB97Golden |
+| GET | `/api/threads/:threadId/providers/:providerId/acp-commands` | threads | electron/server.ts:8966 | TestThreads2ACPCommands, TestThreadsB97Golden, TestG397ACPCommands |
 | GET | `/api/threads/:threadId/run-status` | threads | electron/server.ts:8150 | TestCtThreadFanout |
 | POST | `/api/threads/:threadId/send` | threads | electron/server.ts:8144 | TestCtThreadFanout |
 | POST | `/api/threads/:threadId/send-document` | threads | electron/server.ts:8098 | TestThreads2SendDocument, TestThreadsB97Golden |

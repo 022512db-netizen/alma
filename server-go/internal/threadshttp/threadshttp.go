@@ -173,6 +173,10 @@ type Service struct {
 	RemoveWorktree func(ctx context.Context, parentPath, worktreePath string) error
 	// wtc is the worktree cleanup sweep's kick (worktreecleanup.go).
 	wtc aaClock
+	// ACPCommands (G397) is getACPCommands past its checks: the thread's
+	// agent opened by the Go ACP host and the slash commands it gave (a
+	// JSON array); ok false leaves the request to Node.
+	ACPCommands func(ctx context.Context, db *sql.DB, threadID, providerID string, provider *jsonx.Object) (cmds any, ok bool)
 }
 
 var threadsTable = &dbrow.Table{Name: "chat_threads", Cols: []dbrow.Col{
