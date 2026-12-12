@@ -135,23 +135,48 @@ func recDefined(rec *jsjson.Object, k string) (any, bool) {
 }
 
 // skipTaskSetup leaves a run with a setup template to run-setup, saying
-// where under bridge tracing.
-func (t *turn) skipTaskSetup(at int) (*nodebridge.TurnTaskResponse, *jsjson.Object) {
+// where under bridge tracing; why is its fixed phrase (G450).
+func (t *turn) skipTaskSetup(at int) (*nodebridge.TurnTaskResponse, *jsjson.Object, string) {
 	if os.Getenv("ALMA_GO_BRIDGE_TRACE") == "1" {
 		log.Printf("[turns] task setup left to run-setup (%d)", at)
 	}
-	return nil, nil
+	return nil, nil, taskSetupSkipWhy[at]
 }
 
-// localTaskSetup is run-setup's answer built in Go, with the `setup` event
-// Node makes the run's state from; nil asks run-setup.
+// taskSetupSkipWhy names skipTaskSetup's places.
+var taskSetupSkipWhy = map[int]string{
+	0:  "no push or prompt",
+	1:  "template lacks parts",
+	2:  "no thread",
+	3:  "model or effort of its own",
+	4:  "coding agent",
+	5:  "unknown subagent type",
+	6:  "tool not in catalog",
+	7:  "provider tool",
+	8:  "encode",
+	9:  "system prompt",
+	10: "encode",
+	11: "encode",
+	12: "tool Go does not run",
+	13: "run_script on Node",
+}
+
+// localTaskSetup is localTaskSetupWhy without its why.
 func (t *turn) localTaskSetup(ctx context.Context, rec *jsjson.Object, taskID, toolCallID string, fields []nodebridge.TurnTaskField) (*nodebridge.TurnTaskResponse, *jsjson.Object) {
+	setup, ev, _ := t.localTaskSetupWhy(ctx, rec, taskID, toolCallID, fields)
+	return setup, ev
+}
+
+// localTaskSetupWhy is run-setup's answer built in Go, with the `setup`
+// event Node makes the run's state from; nil asks run-setup, saying why
+// in a fixed phrase.
+func (t *turn) localTaskSetupWhy(ctx context.Context, rec *jsjson.Object, taskID, toolCallID string, fields []nodebridge.TurnTaskField) (*nodebridge.TurnTaskResponse, *jsjson.Object, string) {
 	if !taskSetupInGo() || rec == nil {
-		return nil, nil
+		return nil, nil, "setup off"
 	}
 	setupTpl := t.taskSetupTemplate(ctx)
 	if setupTpl == nil {
-		return nil, nil
+		return nil, nil, "no template"
 	}
 	if t.taskEventPusher(true) == nil || t.r.SubagentPrompt == nil || !subagentprompt.Enabled() {
 		return t.skipTaskSetup(0)
@@ -160,7 +185,7 @@ func (t *turn) localTaskSetup(ctx context.Context, rec *jsjson.Object, taskID, t
 	v, err := jsjson.Decode(setupTpl)
 	tpl, ok := v.(*jsjson.Object)
 	if err != nil || !ok {
-		return nil, nil
+		return nil, nil, "bad template"
 	}
 	obj := func(o *jsjson.Object, k string) *jsjson.Object {
 		x, _ := o.Get(k)
@@ -374,7 +399,7 @@ func (t *turn) localTaskSetup(ctx context.Context, rec *jsjson.Object, taskID, t
 	finishObj := jsjson.Obj("model", gf.Model, "providerId", gf.ProviderID, "usageModel", gf.UsageModel, "usageThreadId", usageThread)
 
 	ev := jsjson.Obj("type", "setup", "toolCallId", toolCallID, "fields", taskSetupFields(fields), "subagentMessageId", messageID, "request", json.RawMessage(raw), "goFinish", finishObj)
-	return &nodebridge.TurnTaskResponse{Request: raw, EventPush: true, BashStreamPush: true, RecordPush: true, GoFinish: gf}, ev
+	return &nodebridge.TurnTaskResponse{Request: raw, EventPush: true, BashStreamPush: true, RecordPush: true, GoFinish: gf}, ev, ""
 }
 
 // taskSetupFields is the setup event's fields: the record's keys for

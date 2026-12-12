@@ -374,8 +374,9 @@ func (t *turn) nativeTask(ctx context.Context, tb TaskBridge, m *tasks.Mirror, i
 	// is written; a run that needs Node runs on its tool shell (G31).
 	var pre *taskSetupPre
 	if t.nodeLess() {
-		if pre = t.nodeLessTaskSetup(ctx, rec, taskID, toolCallID); pre == nil {
-			return nil, fallbackBecause("Node-less setup")
+		var why string
+		if pre, why = t.nodeLessTaskSetup(ctx, rec, taskID, toolCallID); pre == nil {
+			return nil, fallbackBecause("Node-less setup: " + why)
 		}
 	}
 

@@ -28805,3 +28805,13 @@ bashWritesInWorkspace takes them; the card's basis keeps Node's
 quickLocalAnalysis(command, cwd) without them. On Windows the "shell
 lookup: write target" wake now names its case (other drive, colon,
 device name, root, extra folder). TestG449ExtraRoots.
+
+## G450 — a Node-less Task's hand-off names its reason
+
+"go turn tool Task (Node-less setup)" still woke Node on 0.4.2611, but
+the reason was only in the user's log. nodeLessTaskSetup now returns a
+fixed phrase (not a run Go drives, model not Go's, summary model
+differs, setup: <place>), and localTaskSetupWhy names each place that
+leaves the setup to run-setup (coding agent, model or effort of its own,
+tool Go does not run, run_script on Node, ...). The model's error text
+stays in the log only. TestNodeLessTaskFallsBack checks the phrases.

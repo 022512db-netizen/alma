@@ -30,32 +30,36 @@ type taskSetupPre struct {
 }
 
 // nodeLessTaskSetup is the run's setup when the whole run can be Go's, else
-// nil.
-func (t *turn) nodeLessTaskSetup(ctx context.Context, rec *jsjson.Object, taskID, toolCallID string) *taskSetupPre {
-	why := func(s string) *taskSetupPre {
+// nil and why, a fixed phrase for the wake (G450).
+func (t *turn) nodeLessTaskSetup(ctx context.Context, rec *jsjson.Object, taskID, toolCallID string) (*taskSetupPre, string) {
+	why := func(s string) (*taskSetupPre, string) {
 		log.Printf("[turns] Node-less Task %s runs on Node's tool shell: %s", taskID, s)
-		return nil
+		return nil, s
 	}
 	if _, ok := t.taskRunsInGo(rec); !ok {
 		return why("not a run Go drives")
 	}
-	setup, ev := t.localTaskSetup(ctx, rec, taskID, toolCallID, nil)
+	setup, ev, skip := t.localTaskSetupWhy(ctx, rec, taskID, toolCallID, nil)
 	if setup == nil || ev == nil {
-		return why("no setup built in Go")
+		if skip == "" {
+			skip = "no event"
+		}
+		return why("setup: " + skip)
 	}
 	var in SubagentRequest
 	if err := json.Unmarshal(setup.Request, &in); err != nil || in.RunID != taskID {
 		return why("bad request")
 	}
 	if _, err := t.r.subagentModel(&in); err != nil {
-		return why("model: " + err.Error())
+		log.Printf("[turns] Node-less Task %s model: %v", taskID, err)
+		return why("model not Go's")
 	}
 	if in.Compaction {
 		if sm := autoCompactSummaryModel(t.p.AutoCompactSettings); sm != "" && sm != in.ProviderID+":"+in.ModelID {
-			return why("the summary model is not the subagent's")
+			return why("summary model differs")
 		}
 	}
-	return &taskSetupPre{setup: setup, ev: ev}
+	return &taskSetupPre{setup: setup, ev: ev}, ""
 }
 
 // localTaskBridge is a Node-less turn's TaskBridge: every op is Node's, so

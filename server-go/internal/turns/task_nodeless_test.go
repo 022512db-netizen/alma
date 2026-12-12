@@ -107,17 +107,18 @@ func TestNodeLessTaskFallsBack(t *testing.T) {
 		typ  string
 		env  TaskTemplateEnv
 		mod  func(*turn)
+		why  string // the wake's phrase (G450)
 	}{
 		// Bash and WebSearch without their blocks: tools Go does not run here.
-		{name: "non-native tools", typ: "general-purpose"},
-		{name: "run_script", typ: "statusline-setup", env: TaskTemplateEnv{PTC: true}},
+		{name: "non-native tools", typ: "general-purpose", why: "Node-less setup: setup: tool Go does not run"},
+		{name: "run_script", typ: "statusline-setup", env: TaskTemplateEnv{PTC: true}, why: "Node-less setup: setup: run_script on Node"},
 		{name: "summary model", typ: "statusline-setup", mod: func(tr *turn) {
 			tr.p.AutoCompactSettings = json.RawMessage(`{"enabled":true,"threshold":80,"summaryModel":"q:z"}`)
-		}},
+		}, why: "Node-less setup: summary model differs"},
 		{name: "model not built", typ: "statusline-setup", mod: func(tr *turn) {
 			tr.r.SubagentModel = func(*SubagentRequest) (provider.LanguageModel, error) { return nil, errors.New("no") }
-		}},
-		{name: "unknown agent type", typ: "my-agent"},
+		}, why: "Node-less setup: model not Go's"},
+		{name: "unknown agent type", typ: "my-agent", why: "Node-less setup: not a run Go drives"},
 		{name: "no Go begin", typ: "statusline-setup", mod: func(tr *turn) { tr.p.NativeTools.Task.Begin = nil }},
 	}
 	for _, c := range cases {
@@ -127,8 +128,12 @@ func TestNodeLessTaskFallsBack(t *testing.T) {
 			if c.mod != nil {
 				c.mod(tr)
 			}
-			if _, err := tr.nativeTask(context.Background(), localTaskBridge{tr}, tr.r.Tasks, nodeLessTaskInput(c.typ), "call1"); !errors.Is(err, errNativeFallback) {
+			_, err := tr.nativeTask(context.Background(), localTaskBridge{tr}, tr.r.Tasks, nodeLessTaskInput(c.typ), "call1")
+			if !errors.Is(err, errNativeFallback) {
 				t.Fatalf("err %v, want the fallback", err)
+			}
+			if c.why != "" && nodeWhyOf(err) != c.why {
+				t.Errorf("why %q, want %q", nodeWhyOf(err), c.why)
 			}
 			if n := crewRows(t, db); n != 0 {
 				t.Errorf("%d crew runs written", n)
