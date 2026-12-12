@@ -949,6 +949,13 @@ private struct AgentChatView: View {
     /// Rows past the loaded history that have since gone into the lazy
     /// stack: see `transcript`.
     @State private var settledLive = 0
+    /// Rows in the model and none on screen: the blank page a keyboard or a
+    /// resize can leave (BlankWatch). `pageGeneration` is the scroll view's
+    /// identity, which only its rebuild changes.
+    @State private var blankWatch = BlankWatch()
+    @State private var pageGeneration = 0
+    /// ALMA_DEV_BLANK_THROW's stand-in for a stack that realized no row.
+    @State private var devRowsOut = false
     /// Memoizes the 8 O(N) transcript passes (`turn`, `ends`, `held`, `marks`,
     /// `grouping`, `CommandRuns`, `HerdrQuote.cites`) so unrelated `body` updates
     /// (typing in composer, find bar, status line tick) don't re-scan `model.items`.
@@ -1909,6 +1916,8 @@ private struct AgentChatView: View {
         let firstLoadedUserId = derived.firstLoadedUserId
         let firstOlderID = derived.olderGroups.first?.id
         let marksKey = TurnRailMarksKey(marks)
+        // What BlankWatch counts as rows that should show.
+        blankWatch.rows = derived.olderGroups.count + derived.liveGroups.count + model.sending.count
         renewActions()
         return ScrollViewReader { proxy in
             ScrollView {
@@ -1930,7 +1939,7 @@ private struct AgentChatView: View {
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 6)
                     }
-                    ForEach(derived.olderGroups) { group in
+                    ForEach(devRowsOut ? [] : derived.olderGroups) { group in
                         // A leading step group can merge with trailing steps of
                         // a newly prepended page and lose its id, so skip it as
                         // a prepend anchor.
@@ -1944,7 +1953,7 @@ private struct AgentChatView: View {
                         )
                     }
                     // Tool calls and thinking between two messages fold into one line.
-                    ForEach(derived.liveGroups) { group in
+                    ForEach(devRowsOut ? [] : derived.liveGroups) { group in
                         entry(
                             group,
                             held: held,
@@ -1954,9 +1963,11 @@ private struct AgentChatView: View {
                             holdPlace: true
                         )
                     }
-                    ForEach(model.sending) { item in
+                    ForEach(devRowsOut ? [] : model.sending) { item in
                         AgentChatItemView(item: item).sendRippleRow()
                             .turnRailProbe(item.id, in: "agentChat") { railReport($0, $1, marks, firstLoadedUserId: firstLoadedUserId) }
+                            .onRowShown { [blankWatch] in blankWatch.row(item.id, shown: $0) }
+                            .onDisappear { [blankWatch] in blankWatch.row(item.id, shown: false) }
                             .transition(.offset(y: 10).combined(with: .opacity))
                             .alignmentGuide(.leading) { _ in 0 }
                             .id(item.id)
@@ -1992,6 +2003,7 @@ private struct AgentChatView: View {
                     ScrollViewFinder {
                         prependHold.attach($0)
                         railGrip.attach($0)
+                        blankWatch.attach($0)
                     }
                 }
                 // Where the end of the conversation sits in the reading area,
@@ -2011,6 +2023,13 @@ private struct AgentChatView: View {
                 measureEnd()
             }
             .chatScrollAnchor(following: following)
+            // A fresh identity lays the whole page out again from the bottom
+            // anchor; only BlankWatch's rebuild ever changes it.
+            .id(pageGeneration)
+            .onScrollMovement { [blankWatch] moving in
+                blankWatch.scrolling = moving
+                if !moving, blankWatch.shown.isEmpty { blankWatch.check("scroll at rest") }
+            }
             // Coming to rest resumes following only at the very end: within
             // the arrow's slack, a short pull up was snapped straight back.
             .onScrollDrag { dragging in
@@ -2103,7 +2122,29 @@ private struct AgentChatView: View {
             .onDisappear {
                 railJumpTask?.cancel()
                 railJumpTask = nil
+                blankWatch.onScreen = false
+                blankWatch.cancel()
             }
+            .onAppear {
+                watchForBlank(proxy)
+                // Once the page has laid out, and again once the fresh
+                // fetch has had time to land with the same rows.
+                blankWatch.check("opened", after: 900)
+            }
+            // The keyboard coming up or going down, the reading area
+            // resized, the app back in front: each can leave the lazy stack
+            // with no row realized where the page now is.
+            .onChange(of: viewport) { blankWatch.check("resized") }
+            .onChange(of: keyboardDocked) {
+                blankWatch.check("keyboard", after: 600)
+                #if DEBUG
+                blankWatch.devThrow()
+                #endif
+            }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active { blankWatch.check("back to the app", after: 600) }
+            }
+            .onChange(of: model.items.count) { blankWatch.check("rows changed", restart: false) }
             .onChange(of: following, initial: true) { _, now in model.readerAtEnd = now }
             // The history started over: what was held is gone.
             .onChange(of: model.olderCount) { old, now in
@@ -2288,6 +2329,8 @@ private struct AgentChatView: View {
             restartLine(after: group)
         }
         .holdsPlace(prependHold, primary: false, when: holdPlace)
+        .onRowShown { [blankWatch] in blankWatch.row(group.id, shown: $0) }
+        .onDisappear { [blankWatch] in blankWatch.row(group.id, shown: false) }
         // The row's left edge is its own, said outright. Asked of the stack,
         // the stack asked each of its rows, and they theirs, down through
         // every paragraph, list and code block: every pass over the stack
@@ -2490,6 +2533,25 @@ private struct AgentChatView: View {
         guard model.hasOlder, !model.loadingOlder else { return }
         if !following { prependHold.hold() }
         Task { await model.loadOlder(backend) }
+    }
+
+    /// Hands BlankWatch what it needs from this page; see BlankWatch.
+    private func watchForBlank(_ proxy: ScrollViewProxy) {
+        let watch = blankWatch
+        watch.onScreen = true
+        watch.following = { following }
+        watch.toEnd = { proxy.scrollTo("bottom", anchor: .bottom) }
+        watch.rebuild = {
+            following = true
+            pageGeneration += 1
+        }
+        #if DEBUG
+        watch.devHide = { devRowsOut = $0 }
+        #endif
+        let paneID = model.paneID
+        watch.log = { [model] line in
+            Log.view.error("herdr chat \(paneID): \(line) items=\(model.items.count) sending=\(model.sending.count)")
+        }
     }
 
     private func measureEnd() {
