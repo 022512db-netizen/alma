@@ -28740,3 +28740,11 @@ legacy availableModels, the current model's depths and Fast, modelcaps'
 `acpCatalog` op, Codex's catalog, the `default` fallback, Node's error
 answers, and the merge keeping stored depths/Fast (`keepACPCaps`).
 Odd shapes defer; `ALMA_NODE_ACP_FETCH=1` leaves it to Node.
+
+## G443 — Grep tool errors in Go
+
+"go turn tool Grep" woke Node: the Go Grep tool handed any rg failure to
+Node. Now a missing path ("Path \"x\" does not exist."), a path that is
+neither file nor folder, and rg's own errors (exit > 1: stderr, else
+"ripgrep failed to execute") are the tool's errors as grep.ts throws
+them; every remaining hand-off carries a "grep: …" why.

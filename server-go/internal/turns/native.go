@@ -910,12 +910,12 @@ func trimEscapes(s string) string {
 func (w *nativeWorkspace) grep(ctx context.Context, in *jsjson.Object) (any, error) {
 	pattern, ok := stringField(in, "pattern")
 	if !ok || pattern == "" {
-		return nil, errNativeFallback
+		return nil, fallbackBecause("grep: pattern")
 	}
 	target := "."
 	if v, present := in.Get("path"); present && v != nil && !jsjson.IsUndefined(v) {
 		if target, ok = v.(string); !ok {
-			return nil, errNativeFallback
+			return nil, fallbackBecause("grep: path not a string")
 		}
 	}
 	mode := "files_with_matches"
@@ -923,15 +923,22 @@ func (w *nativeWorkspace) grep(ctx context.Context, in *jsjson.Object) (any, err
 		mode, _ = v.(string)
 	}
 	if mode != "files_with_matches" && mode != "count" && mode != "content" {
-		return nil, errNativeFallback
+		return nil, fallbackBecause("grep: output mode")
 	}
 	resolved, err := w.resolve(target)
 	if err != nil {
 		return nil, err
 	}
+	if w.remote == nil {
+		// G443: a path that is not there, or is neither a file nor a
+		// folder, is the tool's error as grep.ts throws it.
+		if _, err := os.Stat(resolved); errors.Is(err, fs.ErrNotExist) {
+			return nil, &nativeToolError{Msg: `Path "` + target + `" does not exist.`}
+		}
+	}
 	stKind, ok := w.statKind(resolved)
 	if !ok {
-		return nil, errNativeFallback
+		return nil, fallbackBecause("grep: stat")
 	}
 	cwd, searchTarget := resolved, "."
 	switch stKind {
@@ -943,7 +950,10 @@ func (w *nativeWorkspace) grep(ctx context.Context, in *jsjson.Object) (any, err
 		}
 	case "directory":
 	default:
-		return nil, errNativeFallback
+		if w.remote == nil {
+			return nil, &nativeToolError{Msg: `Path "` + target + `" is neither a file nor a directory.`}
+		}
+		return nil, fallbackBecause("grep: remote path kind")
 	}
 	var grepRemote remoteGrepOpts
 
@@ -967,7 +977,7 @@ func (w *nativeWorkspace) grep(ctx context.Context, in *jsjson.Object) (any, err
 	for _, k := range []string{"-A", "-B", "-C"} {
 		n, has, ok := intField(in, k)
 		if !ok {
-			return nil, errNativeFallback
+			return nil, fallbackBecause("grep: context lines")
 		}
 		if has {
 			args = append(args, k, strconv.Itoa(n))
@@ -982,7 +992,7 @@ func (w *nativeWorkspace) grep(ctx context.Context, in *jsjson.Object) (any, err
 		if v, present := in.Get(f.key); present && v != nil && !jsjson.IsUndefined(v) {
 			s, ok := v.(string)
 			if !ok {
-				return nil, errNativeFallback
+				return nil, fallbackBecause("grep: " + f.key + " not a string")
 			}
 			if s != "" {
 				args = append(args, f.flag, s)
@@ -996,7 +1006,7 @@ func (w *nativeWorkspace) grep(ctx context.Context, in *jsjson.Object) (any, err
 	}
 	headLimit, _, ok := intField(in, "head_limit")
 	if !ok {
-		return nil, errNativeFallback
+		return nil, fallbackBecause("grep: head limit")
 	}
 	if headLimit > 0 {
 		args = append(args, "-m", strconv.Itoa(headLimit))
@@ -1004,7 +1014,7 @@ func (w *nativeWorkspace) grep(ctx context.Context, in *jsjson.Object) (any, err
 	grepRemote.headLimit = headLimit
 	offset, _, ok := intField(in, "offset")
 	if !ok {
-		return nil, errNativeFallback
+		return nil, fallbackBecause("grep: offset")
 	}
 	switch mode {
 	case "files_with_matches":
@@ -1019,7 +1029,7 @@ func (w *nativeWorkspace) grep(ctx context.Context, in *jsjson.Object) (any, err
 		grepRemote.mode, grepRemote.pattern, grepRemote.searchTarget = mode, pattern, searchTarget
 		out, ok := w.remoteRg(cwd, args, grepRemote)
 		if !ok {
-			return nil, errNativeFallback
+			return nil, fallbackBecause("grep: remote rg")
 		}
 		stdout.Write(out)
 	} else {
@@ -1029,13 +1039,25 @@ func (w *nativeWorkspace) grep(ctx context.Context, in *jsjson.Object) (any, err
 		cmd.Stdout, cmd.Stderr = &stdout, &stderr
 		if err := cmd.Run(); err != nil {
 			var ee *exec.ExitError
-			if !errors.As(err, &ee) || ee.ExitCode() != 1 {
-				return nil, errNativeFallback
+			switch {
+			case !errors.As(err, &ee) || ee.ExitCode() < 1:
+				return nil, fallbackBecause("grep: rg did not run")
+			case ee.ExitCode() > 1:
+				// G443: rg's own error (a bad pattern, an unreadable
+				// file), as grep.ts throws it.
+				if !utf8.Valid(stderr.Bytes()) {
+					return nil, fallbackBecause("grep: rg error not utf-8")
+				}
+				msg := stderr.String()
+				if msg == "" {
+					msg = "ripgrep failed to execute"
+				}
+				return nil, &nativeToolError{Msg: msg}
 			}
 		}
 	}
 	if !utf8.Valid(stdout.Bytes()) {
-		return nil, errNativeFallback
+		return nil, fallbackBecause("grep: output not utf-8")
 	}
 	out := stdout.String()
 	resolveIn := func(p string) string {
@@ -1073,7 +1095,7 @@ func (w *nativeWorkspace) grep(ctx context.Context, in *jsjson.Object) (any, err
 			}
 			n, kind := jsNumber(countStr)
 			if kind != jsNumFinite {
-				return nil, errNativeFallback
+				return nil, fallbackBecause("grep: count")
 			}
 			counts = append(counts, jsjson.Obj("file", resolveIn(parts[0]), "count", n))
 		}
@@ -1098,7 +1120,7 @@ func (w *nativeWorkspace) grep(ctx context.Context, in *jsjson.Object) (any, err
 			case jsNumNaN:
 				continue
 			case jsNumOther:
-				return nil, errNativeFallback
+				return nil, fallbackBecause("grep: line number")
 			}
 			parsed = append(parsed, jsjson.Obj("file", resolveIn(file), "line", n, "preview", jsTrim(rest[si+1:])))
 		}

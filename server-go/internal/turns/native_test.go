@@ -174,8 +174,8 @@ func TestNativeGrep(t *testing.T) {
 	if s := jsjson.MarshalString(out); s != `{"cwd":".","pattern":"zzz","mode":"files_with_matches","files":[],"engine":"ripgrep"}` {
 		t.Errorf("no match: %s", s)
 	}
-	if _, err := w.grep(ctx, jsjson.Obj("pattern", "(", "path", ".", "output_mode", "content", "offset", float64(0))); err != errNativeFallback {
-		t.Errorf("bad regex: %v", err)
+	if _, err := w.grep(ctx, jsjson.Obj("pattern", "(", "path", ".", "output_mode", "content", "offset", float64(0))); err == nil || nodeWhyOf(err) != "" || !strings.Contains(err.Error(), "regex parse error") {
+		t.Errorf("bad regex: %v", err) // G443: rg's error, as grep.ts throws it
 	}
 }
 
