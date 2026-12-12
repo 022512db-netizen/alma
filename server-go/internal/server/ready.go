@@ -70,6 +70,20 @@ func (s *Server) nodeAddrFor(ctx context.Context) string {
 func (s *Server) nodeAddrWhy(why string) string {
 	proxy.TraceBridge()
 	s.bridgeDemand(why) // G19: a lazy child starts on the first bridge call that reaches it
+	return s.nodeAddrWait()
+}
+
+// ptcNodeAddr (G427) is nodeAddr for a run_script call ptchost forwards:
+// its reason names the call ("bridge ptchost (almaTool Bash)").
+func (s *Server) ptcNodeAddr(why string) string {
+	if s.lazy() {
+		s.demandAs("bridge ptchost (" + why + ")")
+	}
+	return s.nodeAddrWait()
+}
+
+// nodeAddrWait is Node's address once a woken child is ready.
+func (s *Server) nodeAddrWait() string {
 	if (s.early.Load() || s.lazy()) && !s.Child.Ready() {
 		ctx, cancel := context.WithTimeout(context.Background(), nodeReadyTimeout)
 		_ = s.Child.WaitReady(ctx)

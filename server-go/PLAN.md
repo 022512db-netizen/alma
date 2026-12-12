@@ -28575,3 +28575,10 @@ and the deepseek case (createDeepSeekLanguageModel: the Responses branch
 or createDeepSeek), via turns.GoogleRawModel and turns.DeepSeekRawModel;
 auxReasoningOptions adds aux-reasoning.ts's google thinkingConfig and
 deepseek thinking-off branches.
+
+### G427: a run_script call forwarded to Node names itself in the wake
+
+PostHog showed "bridge <-": ptchost reaches Node with no nodebridge call
+on the stack to name. ptchost.Host.NodeAs takes why ("almaTool Bash",
+"almaTool mcp", "listTools"); the server's ptcNodeAddr wakes Node as
+"bridge ptchost (<why>)" and the forward reuses that one address.

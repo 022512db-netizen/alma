@@ -94,6 +94,10 @@ type Host struct {
 	// tool, listPtcTools over resolveAllAvailableTools()): the body, or
 	// ok=false for Node's (G22).
 	All func(ctx context.Context) (body []byte, ok bool)
+	// NodeAs (G427), when set, is Node for a forward, with why it is
+	// forwarded (a fixed phrase: "almaTool Bash", "listTools") for the
+	// wake reason.
+	NodeAs func(why string) string
 
 	mu       sync.Mutex
 	sessions map[string]*session
@@ -230,6 +234,7 @@ type fwd struct {
 	ctx     Context
 	body    []byte
 	isPost  bool
+	addr    string // G427: Node's address, looked up once
 }
 
 // invoke answers a call of a Go session; anything else is Node's.
@@ -259,7 +264,7 @@ func (h *Host) invoke(w http.ResponseWriter, r *http.Request, body []byte, _ boo
 			return nil
 		}
 	}
-	h.forward(w, r, &fwd{session: id, ctx: c, body: body, isPost: true})
+	h.forward(w, r, &fwd{session: id, ctx: c, body: body, isPost: true}, "almaTool "+toolWord(name))
 	return nil
 }
 
@@ -282,12 +287,17 @@ func (h *Host) list(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) er
 	if !ok {
 		return httpx.ErrDefer
 	}
-	h.forward(w, r, &fwd{session: id, ctx: c})
+	h.forward(w, r, &fwd{session: id, ctx: c}, "listTools")
 	return nil
 }
 
-func (h *Host) forward(w http.ResponseWriter, r *http.Request, f *fwd) {
-	if h.Node() == "" {
+func (h *Host) forward(w http.ResponseWriter, r *http.Request, f *fwd, why string) {
+	if h.NodeAs != nil {
+		f.addr = h.NodeAs(why)
+	} else {
+		f.addr = h.Node()
+	}
+	if f.addr == "" {
 		httpx.Error(w, r, http.StatusServiceUnavailable, "Alma server is starting")
 		return
 	}
@@ -304,7 +314,11 @@ func (h *Host) forward(w http.ResponseWriter, r *http.Request, f *fwd) {
 func (h *Host) rewrite(pr *httputil.ProxyRequest) {
 	f, _ := fromContext(pr.In.Context())
 	pr.Out.URL.Scheme = "http"
-	pr.Out.URL.Host = h.Node()
+	if f != nil && f.addr != "" {
+		pr.Out.URL.Host = f.addr
+	} else {
+		pr.Out.URL.Host = h.Node()
+	}
 	pr.Out.Host = pr.In.Host
 	for _, k := range []string{"X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto"} {
 		if v, ok := pr.In.Header[k]; ok {

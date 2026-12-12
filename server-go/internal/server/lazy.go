@@ -151,7 +151,12 @@ func (s *Server) bridgeDemand(why string) {
 	if !s.lazy() {
 		return
 	}
-	reason := bridgeWakeReason(proxy.BridgeCall(), why)
+	s.demandAs(bridgeWakeReason(proxy.BridgeCall(), why))
+}
+
+// demandAs wakes a lazy child for reason (G427: a caller that names its
+// own reason; bridgeDemand names a bridge call from the stack).
+func (s *Server) demandAs(reason string) {
 	s.parkUse(reason) // G245
 	if s.lazyWants() {
 		s.need(reason)

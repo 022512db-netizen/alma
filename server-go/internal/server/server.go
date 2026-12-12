@@ -775,6 +775,7 @@ func New(cfg Config) *Server {
 		if r.Enabled(ptchost.Group) {
 			ptc := ptchost.New(s.nodeAddr, s.Secret, proxy.NewTransport())
 			ptc.All = s.toolsListAll // G22
+			ptc.NodeAs = s.ptcNodeAddr // G427
 			ptc.Register(r)
 			tr.PTC = ptc
 		}
