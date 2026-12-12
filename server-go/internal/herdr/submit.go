@@ -35,6 +35,8 @@ const (
 var (
 	pastedContentTag = regexp.MustCompile(`</?pasted_content[^>]*>`)
 	slashCommandHead = regexp.MustCompile(`^/[\w:-]+`)
+	// Codex's `[Pasted Content 1288 chars]`.
+	codexPasted = regexp.MustCompile(`\[Pasted Content \d+ chars\]`)
 )
 
 // submitCompact is compact(): all whitespace out, as the box wraps lines
@@ -67,15 +69,18 @@ func u16Contains(hay, needle []uint16) bool {
 	return false
 }
 
-// ComposerHolds is composerHolds: whether Claude's input box (the ❯ box at
-// the bottom of its screen) still holds text, or the placeholder Claude
-// turned its paste into.
+// ComposerHolds is composerHolds: whether the agent's input box (Claude's
+// ❯ box at the bottom of its screen, or Codex's › row over its footer)
+// still holds text, or the placeholder it turned the paste into.
 func ComposerHolds(screen, text string) bool {
 	box, ok := ClaudeComposer(screen)
+	if !ok {
+		box, ok = CodexComposer(screen)
+	}
 	if !ok || box == "" {
 		return false
 	}
-	if pastedRe.MatchString(box) {
+	if pastedRe.MatchString(box) || codexPasted.MatchString(box) {
 		return true
 	}
 	held := submitCompact(box)

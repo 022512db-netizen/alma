@@ -1130,14 +1130,18 @@ export class HerdrService {
 
     /**
      * The old herdr presses Enter 300 ms after the paste and says it was
-     * sent, whether or not the agent took it: in a Claude whose input box
-     * still holds the message, press Enter again (submit.ts, as Herdr
+     * sent, whether or not the agent took it: in a Claude or Codex whose
+     * input box still holds the message, press Enter again (submit.ts, as Herdr
      * Core's agent.prompt does).
      */
     private async promptWent(result: unknown, text: string, timeoutMs: number): Promise<unknown> {
         const agent = (result as { agent?: { pane_id?: unknown; agent?: unknown; display_agent?: unknown } } | null)?.agent;
         const pane = typeof agent?.pane_id === 'string' ? agent.pane_id : '';
-        if (!pane || (agent?.agent !== 'claude' && agent?.display_agent !== 'claude')) return result;
+        // Codex too: a long paste it folds into `[Pasted Content N chars]`
+        // can swallow that Enter, and the message sat in its box until Send
+        // was pressed in its terminal (Discord: arche).
+        const known = (a: unknown) => a === 'claude' || a === 'codex';
+        if (!pane || (!known(agent?.agent) && !known(agent?.display_agent))) return result;
         await ensureSubmitted(
             {
                 read: async () => {

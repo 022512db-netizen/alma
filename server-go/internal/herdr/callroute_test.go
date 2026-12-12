@@ -339,7 +339,8 @@ func TestCallRouteMirrorsNode(t *testing.T) {
 		"(method === 'workspace.create' && (backend === 'hc' || (on.core && backend !== 'herdr'))) ||",
 		"(method === 'ping' && (backend === 'hc' || (!on.herdr && on.core)));",
 		"return method === 'agent.prompt' ? out.then(r => this.promptWent(r, String(p.text ?? ''), timeoutMs)) : out;",
-		"if (!pane || (agent?.agent !== 'claude' && agent?.display_agent !== 'claude')) return result;",
+		"const known = (a: unknown) => a === 'claude' || a === 'codex';",
+		"if (!pane || (!known(agent?.agent) && !known(agent?.display_agent))) return result;",
 		"more.worktree_setting = this.worktrees.get(id, folder.cwd) ?? { on: false, base: null };",
 		"return machineOf(address) ? address : null;",
 	} {

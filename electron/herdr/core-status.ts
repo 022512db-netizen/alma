@@ -390,6 +390,25 @@ export function claudeComposer(screen: string): string | null {
 }
 
 /**
+ * What waits in Codex's composer: the `›` row nearest the bottom of its
+ * screen with the rows wrapped under it, down to the blank row over its
+ * footer; null when the screen shows none. A `›` in the talk above, a sent
+ * message, has Codex's answer (`•`) under it, which the footer never has.
+ */
+export function codexComposer(screen: string): string | null {
+    const rows = screen.split(/\r?\n/).map(l => l.replace(/\s+$/, ''));
+    for (let i = rows.length - 1; i >= 0; i--) {
+        const first = rows[i].match(/^›\s?(.*)$/);
+        if (!first) continue;
+        let end = i + 1;
+        while (end < rows.length && rows[end] !== '') end++;
+        if (rows.slice(end).some(l => l !== '' && !/^\s/.test(l))) return null;
+        return [first[1], ...rows.slice(i + 1, end).map(l => l.trim())].join('\n').trim();
+    }
+    return null;
+}
+
+/**
  * Claude turns a paste of nothing but image paths into `[Image #1]` (and a
  * long one into `[Pasted text #1 …]`) while it reads them, which can take
  * longer than herdr waits before Enter: that Enter is lost, and the paste

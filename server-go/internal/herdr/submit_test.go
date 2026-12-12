@@ -51,6 +51,31 @@ func TestComposerHolds(t *testing.T) {
 	}
 }
 
+// Discord: arche: on Android, a long message to a Codex chat sat in
+// Codex's input box until Send was pressed in its terminal: Codex folded
+// the paste into [Pasted Content 1288 chars] and the Enter after it was
+// lost (seen in codex-cli 0.172 under tmux).
+func codexBox(held string) string {
+	return strings.Join([]string{"› fix the build", "", "• On it.", "", "  Worked for 1s • 3:08 PM", "", "", "› " + held, "", "  GPT-5.6-Luna high · ~/project", "  ← for agents · ? for shortcuts"}, "\n")
+}
+
+func TestComposerHoldsCodex(t *testing.T) {
+	for _, c := range []struct {
+		screen, text string
+		want         bool
+	}{
+		{codexBox("[Pasted Content 1288 chars]"), strings.Repeat("第1行\n", 40), true},
+		{codexBox("看一下这个函数为什么\n  会失败"), "看一下这个函数为什么会失败", true},
+		{codexBox("Ask Codex to do anything"), "fix the build", false},
+		// The talk above repeats it after a ›, with Codex's answer under it.
+		{strings.Join([]string{"› fix the build", "", "• On it."}, "\n"), "fix the build", false},
+	} {
+		if got := ComposerHolds(c.screen, c.text); got != c.want {
+			t.Errorf("ComposerHolds(%q, %q) = %v", c.screen, c.text, got)
+		}
+	}
+}
+
 // submitAgent is an agent screen whose input box empties after the nth
 // Enter (never, for +Inf).
 type submitAgent struct {
@@ -159,7 +184,8 @@ func TestSubmitMirrorsNode(t *testing.T) {
 		"export const SUBMIT_TRIES = 3;",
 		"const SUBMIT_WATCH_MS = 1_200;",
 		"const POLL_MS = 150;",
-		"const PASTE_PLACEHOLDER = /\\[(?:Image|Pasted text) #\\d+/;",
+		"const PASTE_PLACEHOLDER = /\\[(?:(?:Image|Pasted text) #\\d+|Pasted Content \\d+ chars\\])/;",
+		"const box = claudeComposer(screen) ?? codexComposer(screen);",
 		"return s.replace(/<\\/?pasted_content[^>]*>/g, '').replace(/\\s+/g, '');",
 		"return held.includes(sent.slice(0, 40)) || (held.length >= Math.min(sent.length, 12) && sent.includes(held));",
 		"if (!text.trim() || /^\\/[\\w:-]+(?:\\s|$)/.test(text.trimStart())) return false;",

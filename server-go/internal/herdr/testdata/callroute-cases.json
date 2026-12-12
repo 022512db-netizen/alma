@@ -1100,7 +1100,7 @@
       {
        "agent": {
         "pane_id": "p2",
-        "agent": "codex"
+        "agent": "opencode"
        }
       },
       {

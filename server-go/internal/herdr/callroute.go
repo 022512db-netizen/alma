@@ -238,12 +238,16 @@ func (r *CallRouter) toBackend(method string, params any, timeout time.Duration)
 
 // promptWent is promptWent: the old herdr presses Enter 300 ms after the
 // paste and says it was sent, whether or not the agent took it: in a
-// Claude whose input box still holds the message, Enter is pressed again
+// Claude or Codex whose input box still holds the message, Enter is pressed again
 // (submit.go, as Herdr Core's agent.prompt does).
 func (r *CallRouter) promptWent(result any, text string, timeout time.Duration) (any, error) {
 	agent := objOf(routeField(result, "agent"))
 	pane, _ := strAt(agent, "pane_id")
-	if pane == "" || (agent.Val("agent") != "claude" && agent.Val("display_agent") != "claude") {
+	// Codex too: a long paste it folds into [Pasted Content N chars] can
+	// swallow that Enter, and the message sat in its box until Send was
+	// pressed in its terminal (Discord: arche).
+	known := func(a any) bool { return a == "claude" || a == "codex" }
+	if pane == "" || (!known(agent.Val("agent")) && !known(agent.Val("display_agent"))) {
 		return result, nil
 	}
 	sleep := r.Sleep

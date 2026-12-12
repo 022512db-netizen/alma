@@ -37,6 +37,38 @@ describe('composerHolds', () => {
     });
 });
 
+// Discord: arche — on Android, a long message to a Codex chat sat in
+// Codex's input box until Send was pressed in its terminal: Codex folded
+// the paste into `[Pasted Content 1288 chars]` and the Enter after it was
+// lost (seen in codex-cli 0.172 under tmux).
+const codex = (held: string) =>
+    [
+        '› fix the build',
+        '',
+        '• On it.',
+        '',
+        '  Worked for 1s • 3:08 PM',
+        '',
+        '',
+        `› ${held}`,
+        '',
+        '  GPT-5.6-Luna high · ~/project',
+        '  ← for agents · ? for shortcuts',
+    ].join('\n');
+
+describe('composerHolds, Codex', () => {
+    it('sees the paste Codex folded, and a message wrapped in its box', () => {
+        expect(composerHolds(codex('[Pasted Content 1288 chars]'), '第1行\n'.repeat(40))).toBe(true);
+        expect(composerHolds(codex('看一下这个函数为什么\n  会失败'), '看一下这个函数为什么会失败')).toBe(true);
+    });
+
+    it('is false once the box let go of it', () => {
+        expect(composerHolds(codex('Ask Codex to do anything'), 'fix the build')).toBe(false);
+        // The talk above repeats it after a ›, with Codex's answer under it.
+        expect(composerHolds(['› fix the build', '', '• On it.'].join('\n'), 'fix the build')).toBe(false);
+    });
+});
+
 /** An agent screen whose input box empties after the nth Enter (never, for Infinity). */
 function agent(text: string, goesAfter: number) {
     let enters = 0;
@@ -106,7 +138,7 @@ describe('HerdrService: a prompt to the old herdr', () => {
         for (const d of dirs.splice(0)) fs.rmSync(d, { recursive: true, force: true });
     });
 
-    function fake(agentName: string, goesAfter: number) {
+    function fake(agentName: string, goesAfter: number, screen: (held: string) => string = box) {
         const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'alma-herdr-submit-'));
         dirs.push(dataDir);
         const svc = new HerdrService({ dataDir });
@@ -118,7 +150,7 @@ describe('HerdrService: a prompt to the old herdr', () => {
             call: async (m: string) => {
                 calls.push(m);
                 if (m === 'agent.prompt') return { type: 'agent_prompted', agent: { pane_id: 'w1:p1', agent: agentName, agent_status: 'idle' } };
-                if (m === 'pane.read') return { read: { text: box(enters >= goesAfter ? '' : String('fix the build')) } };
+                if (m === 'pane.read') return { read: { text: screen(enters >= goesAfter ? '' : String('fix the build')) } };
                 if (m === 'pane.send_keys') enters++;
                 return {};
             },
@@ -139,8 +171,14 @@ describe('HerdrService: a prompt to the old herdr', () => {
         expect(enters()).toBe(SUBMIT_TRIES);
     }, 20_000);
 
+    it('presses Enter again in a Codex whose box still holds the message (Discord: arche)', async () => {
+        const { s, enters } = fake('codex', 1, codex);
+        await s.callDirect('agent.prompt', { target: 'w1:p1', text: 'fix the build' });
+        expect(enters()).toBe(1);
+    }, 15_000);
+
     it("doesn't read the screen of an agent whose box it can't read", async () => {
-        const { s, calls } = fake('codex', Infinity);
+        const { s, calls } = fake('opencode', Infinity);
         await s.callDirect('agent.prompt', { target: 'w1:p1', text: 'fix the build' });
         expect(calls).toEqual(['agent.prompt']);
     });

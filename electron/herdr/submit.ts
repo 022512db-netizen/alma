@@ -1,5 +1,5 @@
 import { HerdrRpcError } from './client';
-import { claudeComposer } from './core-status';
+import { claudeComposer, codexComposer } from './core-status';
 
 /**
  * A message from the chat is pasted into the agent and Enter pressed a
@@ -24,7 +24,9 @@ export const SUBMIT_TRIES = 3;
 const SUBMIT_WATCH_MS = 1_200;
 const POLL_MS = 150;
 
-const PASTE_PLACEHOLDER = /\[(?:Image|Pasted text) #\d+/;
+// Claude's `[Pasted text #1 …]` and `[Image #1]`; Codex's
+// `[Pasted Content 1288 chars]`.
+const PASTE_PLACEHOLDER = /\[(?:(?:Image|Pasted text) #\d+|Pasted Content \d+ chars\])/;
 
 /** All whitespace out: the box wraps lines (and CJK text has no spaces to wrap at). */
 function compact(s: string): string {
@@ -32,11 +34,12 @@ function compact(s: string): string {
 }
 
 /**
- * Whether Claude's input box (the `❯` box at the bottom of its screen)
- * still holds `text`, or the placeholder Claude turned its paste into.
+ * Whether the agent's input box (Claude's `❯` box at the bottom of its
+ * screen, or Codex's `›` row over its footer) still holds `text`, or the
+ * placeholder it turned the paste into.
  */
 export function composerHolds(screen: string, text: string): boolean {
-    const box = claudeComposer(screen);
+    const box = claudeComposer(screen) ?? codexComposer(screen);
     if (!box) return false;
     if (PASTE_PLACEHOLDER.test(box)) return true;
     const held = compact(box);

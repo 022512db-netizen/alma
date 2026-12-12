@@ -523,6 +523,8 @@ var (
 	ruleRow     = regexp.MustCompile(`^[` + jsSpace + `]*─{3,}`)
 	composerRow = regexp.MustCompile(`^[` + jsSpace + `]*❯[` + jsSpace + `]?([^\n\r\x{2028}\x{2029}]*)$`)
 	pastedRe    = regexp.MustCompile(`\[(?:Image|Pasted text) #\d+`)
+	codexRow    = regexp.MustCompile(`^›[` + jsSpace + `]?([^\n\r\x{2028}\x{2029}]*)$`)
+	codexLead   = regexp.MustCompile(`^[` + jsSpace + `]`)
 )
 
 // ClaudeComposer is core-status.ts claudeComposer: what waits in Claude's
@@ -556,6 +558,40 @@ func ClaudeComposer(screen string) (string, bool) {
 		}
 		parts := []string{first[1]}
 		for _, l := range box[1:] {
+			parts = append(parts, jsonx.TrimJS(l))
+		}
+		return jsonx.TrimJS(strings.Join(parts, "\n")), true
+	}
+	return "", false
+}
+
+// CodexComposer is core-status.ts codexComposer: what waits in Codex's
+// composer, the › row nearest the bottom of its screen with the rows
+// wrapped under it, down to the blank row over its footer; ok false when
+// the screen shows none. A › in the talk above, a sent message, has
+// Codex's answer (•) under it, which the footer never has.
+func CodexComposer(screen string) (string, bool) {
+	split := crlf.Split(screen, -1)
+	rows := make([]string, len(split))
+	for i, l := range split {
+		rows[i] = trimEndJS(l)
+	}
+	for i := len(rows) - 1; i >= 0; i-- {
+		first := codexRow.FindStringSubmatch(rows[i])
+		if first == nil {
+			continue
+		}
+		end := i + 1
+		for end < len(rows) && rows[end] != "" {
+			end++
+		}
+		for _, l := range rows[end:] {
+			if l != "" && !codexLead.MatchString(l) {
+				return "", false
+			}
+		}
+		parts := []string{first[1]}
+		for _, l := range rows[i+1 : end] {
 			parts = append(parts, jsonx.TrimJS(l))
 		}
 		return jsonx.TrimJS(strings.Join(parts, "\n")), true
