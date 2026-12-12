@@ -35,6 +35,13 @@ func (s *Server) acpTestGo(ctx context.Context, db *sql.DB, row *jsonx.Object) (
 // else ~/.codex/auth.json); another agent's configured or default auth
 // method; codex-acp's auth names; the user's env over the API env.
 func acpTestLaunch(ctx context.Context, p *jsonx.Object, linked func(context.Context, string) (*jsonx.Object, error), host acpsession.Host, getwd func() (string, error)) (acphost.ProbeLaunch, bool) {
+	return acpLaunch(ctx, p, linked, host, getwd, false)
+}
+
+// acpLaunch is acpTestLaunch; withKey adds the env an agent reads a key
+// pasted on the ACP provider from (the model discovery's, G442), the
+// launcher and the npx cache purge.
+func acpLaunch(ctx context.Context, p *jsonx.Object, linked func(context.Context, string) (*jsonx.Object, error), host acpsession.Host, getwd func() (string, error), withKey bool) (acphost.ProbeLaunch, bool) {
 	var none acphost.ProbeLaunch
 	acpCommand, ok := p.Val("acpCommand").(string)
 	if !ok || acpCommand == "" {
@@ -116,16 +123,37 @@ func acpTestLaunch(ctx context.Context, p *jsonx.Object, linked func(context.Con
 		}
 		auth = acpsession.AcpAuthMethodFor(acpCommand, configured)
 	}
-	spawn := host.ResolveAcpSpawn(acpCommand, args)
+	if withKey {
+		key, ok := optString(p.Val("apiKey"))
+		if !ok {
+			return none, false
+		}
+		if ke := acpsession.AcpAgentKeyEnv(acpCommand, key); ke != nil {
+			next := map[string]*string{}
+			for k, v := range env {
+				next[k] = v
+			}
+			for k, v := range ke {
+				next[k] = v
+			}
+			env = next
+		}
+	}
+	launch := host.ResolveAcpLaunch(acpCommand, args)
+	spawn := launch.SpawnableCommand
 	wd, err := getwd()
 	if err != nil {
 		return none, false
 	}
-	return acphost.ProbeLaunch{
+	l := acphost.ProbeLaunch{
 		AcpCommand: acpCommand, Command: spawn.Command, Args: spawn.Args, Cwd: wd,
 		AuthMethodID: acpsession.CodexAcpAuthMethodID(auth, spawn.Command, spawn.Args, nil),
 		APIEnv:       acpsession.WithAcpUserEnv(env, p.Val("acpEnv")),
-	}, true
+	}
+	if withKey {
+		l.Launcher, l.Purge = launch.Launcher, host.PurgeAcpNpxCache
+	}
+	return l, true
 }
 
 // codexAuthFile is testProvider's ~/.codex/auth.json read: the auth method

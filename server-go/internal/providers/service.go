@@ -62,6 +62,12 @@ type Service struct {
 	// throwaway agent and answers with the models its session offers.
 	// ok false (or nil) leaves the test to Node.
 	ACPTest func(ctx context.Context, db *sql.DB, row *jsonx.Object) (run func() (int, error), ok bool)
+	// ACPDiscover prepares an ACP provider's model discovery (G442): run
+	// starts a throwaway agent and answers with its session/new response
+	// as JSON. ok false (or nil) leaves the fetch to Node.
+	ACPDiscover func(ctx context.Context, db *sql.DB, row *jsonx.Object) (run func() ([]byte, error), ok bool)
+	// CodexCatalogFile is codex's models_cache.json (G442; nil: none).
+	CodexCatalogFile func() string
 
 	// ResolveSystemProxy answers the proxy test's "system" type (the
 	// proxy for a target, "" for direct); nil leaves that test to Node.

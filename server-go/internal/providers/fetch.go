@@ -276,7 +276,7 @@ func (s *Service) FetchModels(w http.ResponseWriter, r *http.Request, _ []byte, 
 		return nil
 	}
 	typ, _ := row.Val("type").(string)
-	if deferredFetchTypes[typ] {
+	if deferredFetchTypes[typ] && !(typ == "acp" && s.acpFetchInGo()) {
 		return httpx.DeferBecause("provider type " + typ)
 	}
 	// Inputs the merge after the switch throws on, and values the URL and
@@ -286,27 +286,40 @@ func (s *Service) FetchModels(w http.ResponseWriter, r *http.Request, _ []byte, 
 	if err != nil {
 		return err
 	}
-	apiKey, ok := row.Val("apiKey").(string)
-	if !ok {
-		return httpx.DeferBecause("apiKey not a string")
-	}
-	baseURL, ok := stringOrFalsy(row.Val("baseURL"))
-	if !ok || !isASCII(baseURL) {
-		return httpx.DeferBecause("baseURL")
-	}
-	if ch := row.Val("customHeaders"); ch != nil {
-		if _, ok := ch.(string); !ok {
-			return httpx.DeferBecause("customHeaders not a string")
+	var list []fetched
+	var warning string
+	if typ == "acp" {
+		var er *early
+		if list, er, err = s.fetchACP(ctx, db, row); err != nil {
+			return err
 		}
-	}
-
-	list, warning, er, err := s.fetchEachKey(ctx, row, typ, apiKey, baseURL)
-	if err != nil {
-		return err
-	}
-	if er != nil {
-		httpx.JSON(w, r, er.status, er.body)
-		return nil
+		if er != nil {
+			httpx.JSON(w, r, er.status, er.body)
+			return nil
+		}
+	} else {
+		apiKey, ok := row.Val("apiKey").(string)
+		if !ok {
+			return httpx.DeferBecause("apiKey not a string")
+		}
+		baseURL, ok := stringOrFalsy(row.Val("baseURL"))
+		if !ok || !isASCII(baseURL) {
+			return httpx.DeferBecause("baseURL")
+		}
+		if ch := row.Val("customHeaders"); ch != nil {
+			if _, ok := ch.(string); !ok {
+				return httpx.DeferBecause("customHeaders not a string")
+			}
+		}
+		var er *early
+		list, warning, er, err = s.fetchEachKey(ctx, row, typ, apiKey, baseURL)
+		if err != nil {
+			return err
+		}
+		if er != nil {
+			httpx.JSON(w, r, er.status, er.body)
+			return nil
+		}
 	}
 
 	// Merge with the stored list, keeping the user's per-model settings.
@@ -325,7 +338,11 @@ func (s *Service) FetchModels(w http.ResponseWriter, r *http.Request, _ []byte, 
 		if f.description != "" {
 			o.Set("description", f.description)
 		}
-		o.Set("capabilities", f.caps)
+		if typ == "acp" {
+			o.Set("capabilities", keepACPCaps(f.caps, ex))
+		} else {
+			o.Set("capabilities", f.caps)
+		}
 		if f.apiFormat != "" {
 			o.Set("apiFormat", f.apiFormat)
 		}

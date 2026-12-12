@@ -3,6 +3,7 @@ package acphost
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/yetone/alma/server-go/ai/acp"
 	"github.com/yetone/alma/server-go/ai/jsjson"
@@ -20,6 +21,12 @@ type ProbeLaunch struct {
 	Cwd          string
 	AuthMethodID string
 	APIEnv       map[string]*string
+	// Launcher, Timeout and Purge are the model discovery's (G442): how
+	// the command runs (npx gets a second try), each try's limit (0:
+	// acpInitTimeoutMs), and the npx cache purge before that try.
+	Launcher string
+	Timeout  time.Duration
+	Purge    func()
 }
 
 // ProbeSession is testProvider's ACP branch (G398): a throwaway agent, one

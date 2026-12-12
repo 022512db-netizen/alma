@@ -28727,3 +28727,16 @@ localeCompare order. While Node is idle the listing is now sorted by
 SortNamesLoose (Go's root collator, as herdr's dirs picker already does);
 with Node up it stays Node's, the wake saying "folder name outside ascii"
 or "long digit run". ALMA_NODE_GEN_LAZY_FS_BROWSE=1 turns this off.
+
+## G442 — ACP provider model fetch in Go
+
+`POST /api/providers/:id/models/fetch` for an `acp` provider (the 2602
+`server_node_woke` "provider type acp") runs in Go while Go runs the ACP
+agents: the linked API provider's list for claude-code-acp / codex-acp
+(fallback to the agent on any failure), else one throwaway session
+(`acphost.DiscoverSession`: npx gets two tries with a cache purge, the
+agent's stderr is what it said), configOptions' model choices before
+legacy availableModels, the current model's depths and Fast, modelcaps'
+`acpCatalog` op, Codex's catalog, the `default` fallback, Node's error
+answers, and the merge keeping stored depths/Fast (`keepACPCaps`).
+Odd shapes defer; `ALMA_NODE_ACP_FETCH=1` leaves it to Node.
