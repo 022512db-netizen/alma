@@ -5,6 +5,7 @@
 
 package me.yetone.alma.chat
 
+import me.yetone.alma.agents.bottomInset
 import me.yetone.alma.support.L10n
 import me.yetone.alma.threads.NewReplies
 import me.yetone.alma.personal.LocalPersonalChat
@@ -34,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
@@ -154,6 +156,30 @@ private fun <T> OnChange(value: T, action: suspend CoroutineScope.(old: T, new: 
         action(old, value)
     }
 }
+
+/**
+ * [OnChange] for a value that moves with the scroll (a drag, following the
+ * end): read where it is collected, not in composition, where each change
+ * composed the whole page and its composer again (X: @Orz_C).
+ */
+@Composable
+private fun <T> OnChangeOf(read: () -> T, action: suspend CoroutineScope.(old: T, new: T) -> Unit) {
+    val get by rememberUpdatedState(read)
+    val act by rememberUpdatedState(action)
+    LaunchedEffect(Unit) {
+        var old = androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation { get() }
+        snapshotFlow { get() }.collectLatest { new ->
+            if (new == old) return@collectLatest
+            val was = old
+            old = new
+            kotlinx.coroutines.coroutineScope { act(was, new) }
+        }
+    }
+}
+
+/** Its own recompose scope: what [content] reads recomposes only it. */
+@Composable
+private fun Scoped(content: @Composable () -> Unit) = content()
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
@@ -407,7 +433,7 @@ fun ChatView(
     // Information scent: new non-user messages arrived while scrolled away from bottom.
     var unseenBelow by remember(model.threadId) { mutableStateOf(0) }
     var seenMsgCount by remember(model.threadId) { mutableStateOf(messages.size) }
-    LaunchedEffect(follow) { if (follow) unseenBelow = 0 }
+    OnChangeOf({ follow }) { _, now -> if (now) unseenBelow = 0 }
     LaunchedEffect(messages.size) {
         val n = messages.size
         if (n > seenMsgCount && !follow && model.loaded && messages.lastOrNull()?.role != MessageRole.User) {
@@ -523,7 +549,7 @@ fun ChatView(
 
     // The list's own pan: taking hold stops following, and coming to rest
     // at the end resumes it.
-    OnChange(dragging) { _, held ->
+    OnChangeOf({ dragging }) { _, held ->
         if (held) {
             pinToBubble = false
             if (follow) follow = false
@@ -534,23 +560,36 @@ fun ChatView(
 
     // The reading area changed (the keyboard, the composer growing, rotation).
     val topBarPx = with(density) { (WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + (if (header != null) headerHeight else 54.dp)).toPx() }
-    val measuredViewport = max(0f, listHeight - topBarPx - composerHeight)
-    LaunchedEffect(measuredViewport) {
-        if (measuredViewport <= 0f || measuredViewport == viewport) return@LaunchedEffect
-        memo.insetTop = topBarPx
-        memo.insetBottom = composerHeight
-        // Covers the keyboard's animation and the rows re-measuring after it.
-        if (viewport > 0) memo.resizedUntil = Instant.now().plusMillis(1000)
-        viewport = measuredViewport
-        // Never while the keyboard is up.
-        if (!imeVisible && measuredViewport > readingArea) readingArea = measuredViewport
-        logLayout("viewport")
-        // A reader at the end stays at the end when the keyboard comes or goes.
-        if (follow && !dragging) {
-            pin()
-            scope.launch {
-                delay(350)
-                if (follow && !dragging) pin()
+    // Read from a flow, not here: the composer rides the keyboard a frame
+    // at a time, and reading its height here composed the whole page, every
+    // row's state and the composer again on each of those frames (X: @Orz_C).
+    // While it moves, the end is kept in sight as the list is laid out
+    // ([pinsOnInset]); the reading area is taken once it has come to rest.
+    val topBarNow by rememberUpdatedState(topBarPx)
+    val imeNow by rememberUpdatedState(imeVisible)
+    val pinNow by rememberUpdatedState({ pin() })
+    val logNow by rememberUpdatedState({ why: String -> logLayout(why) })
+    LaunchedEffect(Unit) {
+        snapshotFlow { max(0f, listHeight - topBarNow - composerHeight) }.collectLatest { measured ->
+            if (measured <= 0f || measured == viewport) return@collectLatest
+            // Covers the keyboard's animation and the rows re-measuring after it.
+            if (viewport > 0) {
+                memo.resizedUntil = Instant.now().plusMillis(1000)
+                delay(80)
+            }
+            memo.insetTop = topBarNow
+            memo.insetBottom = composerHeight
+            viewport = measured
+            // Never while the keyboard is up.
+            if (!imeNow && measured > readingArea) readingArea = measured
+            logNow("viewport")
+            // A reader at the end stays at the end when the keyboard comes or goes.
+            if (follow && !dragging) {
+                pinNow()
+                scope.launch {
+                    delay(350)
+                    if (follow && !dragging) pinNow()
+                }
             }
         }
     }
@@ -623,7 +662,7 @@ fun ChatView(
 
     // A reader who scrolled away during the reply and comes back to the end
     // finds it closed up, not a screen of blank under the last line.
-    OnChange(follow) { _, now -> if (now && holdSpent) releaseHold() }
+    OnChangeOf({ follow }) { _, now -> if (now && holdSpent) releaseHold() }
 
     OnChange(holdHeight) { _, _ ->
         // The hold is sized after the new message lays out; keep the pin
@@ -757,7 +796,7 @@ fun ChatView(
         me.yetone.alma.design.LocalChatCanvas provides true,
         LocalAnswerAnchors provides answerAnchors,
         LocalUriHandler provides remember(ws, systemUris) { WorkspaceUriHandler(ws, systemUris) },
-        LocalListScrolling provides { listState.isScrollInProgress },
+        LocalListScrolling provides remember(listState) { { listState.isScrollInProgress } },
     ) {
         Box(
             Modifier.fillMaxSize().background(Theme.Personal.page)
@@ -773,7 +812,10 @@ fun ChatView(
             val devKeyboard = me.yetone.alma.support.DevFlags.env("ALMA_DEV_KEYBOARD_INSET")?.toFloatOrNull()
             val navBottom = with(density) { WindowInsets.navigationBars.getBottom(density).toDp() }
             val restOnSafeArea = !imeVisible && devKeyboard == null && navBottom < 50.dp
-            val bottomPad = (with(density) { composerHeight.toDp() } - (if (restOnSafeArea) 8.dp else 0.dp)).coerceAtLeast(0.dp)
+            // Read where it's laid out (see the reading area above).
+            val bottomPad = remember(density, restOnSafeArea) {
+                { (with(density) { composerHeight.toDp() } - (if (restOnSafeArea) 8.dp else 0.dp)).coerceAtLeast(0.dp) }
+            }
             val statusReserve by animateDpAsState(if (model.isGenerating && !personalChat) 44.dp else 0.dp, Motion.snappy(), label = "turn-status-room")
             key(rescueGeneration) {
                 LazyColumn(
@@ -781,11 +823,12 @@ fun ChatView(
                         // A finger sliding over it leaves a wake through the rows.
                         .touchRipple()
                         .onSizeChanged { listHeight = it.height.toFloat() }
+                        .pinsOnInset(listState, { composerHeight }) { if (follow && !dragging) pinIndex() else null }
                         .interactiveKeyboardDismiss()
                         // A tap anywhere in the conversation puts the keyboard away.
                         .pointerInput(imeVisible) { detectTapGestures { hideKeyboard() } },
                     state = listState,
-                    contentPadding = PaddingValues(top = topPad + 8.dp, bottom = bottomPad + 8.dp),
+                    contentPadding = remember(topPad, bottomPad) { me.yetone.alma.agents.InsetPadding(0.dp, topPad + 8.dp) { bottomPad() + 8.dp } },
                     verticalArrangement = Arrangement.spacedBy(Theme.Spacing.messageGap),
                 ) {
                     items(head.size, key = { rowKeys[it] }) { i ->
@@ -868,7 +911,7 @@ fun ChatView(
             // top of an empty list.
             if (messages.isEmpty()) {
                 Box(
-                    Modifier.fillMaxSize().padding(top = topPad, bottom = bottomPad),
+                    Modifier.fillMaxSize().padding(top = topPad).bottomInset(bottomPad),
                     contentAlignment = Alignment.Center,
                 ) {
                     if (!model.loaded) {
@@ -896,10 +939,10 @@ fun ChatView(
             if (!personalChat) TurnStatusCapsules(
                 model,
                 openSubagents = { showSubagents = true },
-                Modifier.align(Alignment.BottomStart).padding(bottom = bottomPad).padding(start = 16.dp, bottom = 8.dp),
+                Modifier.align(Alignment.BottomStart).bottomInset(bottomPad).padding(start = 16.dp, bottom = 8.dp),
             )
 
-            BranchingCapsule(model, Modifier.align(Alignment.BottomCenter).padding(bottom = bottomPad).padding(bottom = 8.dp))
+            BranchingCapsule(model, Modifier.align(Alignment.BottomCenter).bottomInset(bottomPad).padding(bottom = 8.dp))
 
             // The messages the reader sent, a tick each at the right edge;
             // not in Alma's own conversation.
@@ -915,67 +958,73 @@ fun ChatView(
             }
             val lastSent = if (personalChat || model.earlierCount <= 0) "" else messages.lastOrNull { it.role == MessageRole.User }?.id ?: "-"
             LaunchedEffect(lastSent) { if (lastSent.isNotEmpty()) model.fetchTurns() }
-            val railCurrent = rememberTurnRailCurrent(
-                listState, railMarks,
-                rowOf = { id -> head.indexOfFirst { it.id == id }.takeIf { it >= 0 } ?: if (tail.any { it.id == id }) tailIndex else null },
-                within = { id -> if (head.any { it.id == id }) 0 else memo.tailOffsets[id] ?: 0 },
-            )
-            TurnRail(railMarks, railCurrent, Modifier.padding(top = topPad, bottom = bottomPad)) { id ->
-                if (model.isListed(id)) model.jump(id, flash = false)
-                // Not held yet: earlier pages are read until it is.
-                else scope.launch { model.reveal(id, pages = 40, flash = false) }
+            // The mark being read changes as the page scrolls: read in its own scope.
+            Scoped {
+                val railCurrent = rememberTurnRailCurrent(
+                    listState, railMarks,
+                    rowOf = { id -> head.indexOfFirst { it.id == id }.takeIf { it >= 0 } ?: if (tail.any { it.id == id }) tailIndex else null },
+                    within = { id -> if (head.any { it.id == id }) 0 else memo.tailOffsets[id] ?: 0 },
+                )
+                TurnRail(railMarks, railCurrent, Modifier.padding(top = topPad).bottomInset(bottomPad)) { id ->
+                    if (model.isListed(id)) model.jump(id, flash = false)
+                    // Not held yet: earlier pages are read until it is.
+                    else scope.launch { model.reveal(id, pages = 40, flash = false) }
+                }
             }
 
             // The jump-to-bottom pill, while the reader is away from the end.
             val reduceMotion = LocalReduceMotion.current || plainEffects
-            AnimatedVisibility(
-                !follow,
-                Modifier.align(Alignment.BottomEnd).padding(bottom = bottomPad).padding(end = 16.dp, bottom = 8.dp),
-                enter = scaleIn(Motion.snappy(), 0.6f) + fadeIn(Motion.snappy()),
-                exit = scaleOut(Motion.snappy(), 0.6f) + fadeOut(Motion.snappy()),
-            ) {
-                val showCount = !model.isGenerating && unseenBelow > 0
-                val widened = showCount || model.isGenerating
-                val desc = when {
-                    model.isGenerating -> "Follow live reply"
-                    showCount -> "Jump to $unseenBelow new"
-                    else -> "Scroll to bottom"
-                }
-                Row(
-                    Modifier
-                        .defaultMinSize(minWidth = 36.dp, minHeight = 36.dp)
-                        .floatingChrome(CircleShape)
-                        .pressable {
-                            Haptics.selection()
-                            pinToBubble = false
-                            unseenBelow = 0
-                            follow = true
-                            scope.launch {
-                                listState.animateScrollToItem(bottomIndex)
-                            }
-                            // Again once the rows passed on the way have measured.
-                            scope.launch {
-                                delay(400)
-                                if (follow && !dragging) listState.scrollToItem(bottomIndex)
-                            }
-                        }
-                        .padding(horizontal = if (widened) 12.dp else 0.dp)
-                        .semantics { contentDescription = desc },
-                    horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
-                    verticalAlignment = Alignment.CenterVertically,
+            // Read in its own scope too: following flips as the reader scrolls away and back.
+            Scoped {
+                AnimatedVisibility(
+                    !follow,
+                    Modifier.align(Alignment.BottomEnd).bottomInset(bottomPad).padding(end = 16.dp, bottom = 8.dp),
+                    enter = scaleIn(Motion.snappy(), 0.6f) + fadeIn(Motion.snappy()),
+                    exit = scaleOut(Motion.snappy(), 0.6f) + fadeOut(Motion.snappy()),
                 ) {
-                    if (model.isGenerating) {
-                        BreathingDot(Theme.Text.primary.copy(alpha = 0.65f), 6.dp, breathing = !reduceMotion)
+                    val showCount = !model.isGenerating && unseenBelow > 0
+                    val widened = showCount || model.isGenerating
+                    val desc = when {
+                        model.isGenerating -> "Follow live reply"
+                        showCount -> "Jump to $unseenBelow new"
+                        else -> "Scroll to bottom"
                     }
-                    Sym("arrow.down", IosFont.footnote.semibold, Theme.Text.primary)
-                    if (showCount) {
-                        T("$unseenBelow", IosFont.caption.semibold.monospaced, Theme.Text.primary, maxLines = 1)
+                    Row(
+                        Modifier
+                            .defaultMinSize(minWidth = 36.dp, minHeight = 36.dp)
+                            .floatingChrome(CircleShape)
+                            .pressable {
+                                Haptics.selection()
+                                pinToBubble = false
+                                unseenBelow = 0
+                                follow = true
+                                scope.launch {
+                                    listState.animateScrollToItem(bottomIndex)
+                                }
+                                // Again once the rows passed on the way have measured.
+                                scope.launch {
+                                    delay(400)
+                                    if (follow && !dragging) listState.scrollToItem(bottomIndex)
+                                }
+                            }
+                            .padding(horizontal = if (widened) 12.dp else 0.dp)
+                            .semantics { contentDescription = desc },
+                        horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (model.isGenerating) {
+                            BreathingDot(Theme.Text.primary.copy(alpha = 0.65f), 6.dp, breathing = !reduceMotion)
+                        }
+                        Sym("arrow.down", IosFont.footnote.semibold, Theme.Text.primary)
+                        if (showCount) {
+                            T("$unseenBelow", IosFont.caption.semibold.monospaced, Theme.Text.primary, maxLines = 1)
+                        }
                     }
                 }
             }
 
             // The live pictures, over the reading area.
-            Box(Modifier.fillMaxSize().padding(top = topPad, bottom = bottomPad)) {
+            Box(Modifier.fillMaxSize().padding(top = topPad).bottomInset(bottomPad)) {
                 AnimatedVisibility(
                     showsScreenPIP,
                     enter = scaleIn(Motion.snappy(), 0.8f) + fadeIn(Motion.snappy()),
@@ -1439,5 +1488,33 @@ private fun BackRepliesCount(count: Int, onClick: () -> Unit) {
     ) {
         Box(Modifier.size(7.dp).clip(CircleShape).background(Theme.accent))
         T(if (count > 99) "99+" else "$count", IosFont.subheadline.semibold, Theme.accent)
+    }
+}
+
+/**
+ * A reader at the end stays there in the same layout pass that the bottom
+ * inset (the composer riding the keyboard) changes, at the row [target]
+ * names (null: not following). An effect closed the gap a frame later and
+ * composed the page on every frame of the keyboard to do it (X: @Orz_C).
+ * requestScrollToItem is applied by the list's measure, right after this.
+ */
+private fun Modifier.pinsOnInset(
+    list: androidx.compose.foundation.lazy.LazyListState,
+    inset: () -> Float,
+    target: () -> Int?,
+): Modifier = composed {
+    val seen = remember { floatArrayOf(Float.NaN) }
+    layout { measurable, constraints ->
+        val b = inset()
+        if (b != seen[0]) {
+            val first = seen[0].isNaN()
+            seen[0] = b
+            if (!first) androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation {
+                val i = target()
+                if (i != null && list.layoutInfo.totalItemsCount > 0 && !list.isScrollInProgress) list.requestScrollToItem(i)
+            }
+        }
+        val p = measurable.measure(constraints)
+        layout(p.width, p.height) { p.place(0, 0) }
     }
 }
