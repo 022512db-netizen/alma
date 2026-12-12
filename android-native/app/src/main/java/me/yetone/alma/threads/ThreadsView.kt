@@ -969,7 +969,11 @@ fun ThreadsView(app: AppModel) {
         me.yetone.alma.personal.PersonalHomeView(app,
             onSearch = { leaveHome(me.yetone.alma.personal.PersonalRoute.THREADS) },
             onMemory = { leaveHome(me.yetone.alma.personal.PersonalRoute.MEMORY) })
-    }) else listColumn, page = page)
+    }) else listColumn,
+        // The chats button is at the top left of her chat: the list comes in
+        // from that side and leaves back to it (Discord: 顺子).
+        leading = { personalHome && it == me.yetone.alma.personal.PersonalRoute.THREADS },
+        page = page)
 
     // Settings is shown by RootView, above this view's per-computer key:
     // another computer picked in it leaves Settings open (Discord: Been).

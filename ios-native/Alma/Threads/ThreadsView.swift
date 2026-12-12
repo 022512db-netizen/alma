@@ -636,10 +636,11 @@ struct ThreadsView: View {
     @ViewBuilder
     private func page(_ id: String) -> some View {
         if id == PersonalRoute.threads {
-            // A plain push, not a zoom out of the search button: the zoom's
+            // A slide, not a zoom out of the search button: the zoom's
             // swipe-down dismiss starts on a scroll at the list's edge, and
             // when it is cancelled the home page's hidden bar sticks, so the
             // list is left with no title and no back button (Discord: deentu).
+            // In from the left, where the button is (LeadingPush).
             threadList
         } else if id == PersonalRoute.home {
             // On a phone's stack (home set to the list, and a shortcut
@@ -722,6 +723,11 @@ struct ThreadsView: View {
                 NavigationStack(path: $path) {
                     rootPage
                         .navigationDestination(for: String.self) { page($0) }
+                        // The chat list over her conversation comes in from
+                        // the left, where its button is (Discord: 顺子).
+                        .background(LeadingPush(firstIsLeading: { [personalHomeShown, path = $path] in
+                            personalHomeShown && path.wrappedValue.first == PersonalRoute.threads
+                        }).frame(width: 0, height: 0))
                 }
             }
         }
@@ -2954,7 +2960,7 @@ struct EdgeSwipeBack: UIViewRepresentable {
 
         private var armed: Bool {
             guard let nav else { return false }
-            return nav.isNavigationBarHidden && nav.viewControllers.count > 1 && nav.transitionCoordinator == nil
+            return nav.isNavigationBarHidden && nav.viewControllers.count > 1 && nav.transitionCoordinator == nil && !LeadingPush.leadingOnTop(nav)
         }
 
         func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {

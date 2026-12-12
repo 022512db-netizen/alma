@@ -90,6 +90,9 @@ fun NavStack(
     modifier: Modifier = Modifier,
     background: Color = Theme.Surface.background,
     root: @Composable () -> Unit,
+    /** Pages that come in from the leading edge and leave back to it: a
+     *  list opened by a button at the top left (Discord: 顺子). */
+    leading: (String) -> Boolean = { false },
     page: @Composable (String) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -164,6 +167,8 @@ fun NavStack(
             val edge = Theme.Palette.border
             val layers = listOf<String?>(null) + shown
             val top = layers.size - 1
+            // The top page's side: +1 in from the trailing edge, -1 from the leading.
+            val side = if (top > 0 && layers[top]?.let(leading) == true) -1f else 1f
             layers.forEachIndexed { i, id ->
                 key(id ?: "\u0000root") {
                     val p = progress.value
@@ -173,7 +178,7 @@ fun NavStack(
                             // Outside the layer: the finger is measured on the
                             // screen, not on the page sliding under it.
                             .then(
-                                if (i == top && top > 0) Modifier.contentPopGesture(width, progress, scope) {
+                                if (i == top && top > 0) Modifier.contentPopGesture(width, side, progress, scope) {
                                     popping = true
                                     val target = path.ids.dropLast(1)
                                     // In place before the frame that draws the
@@ -187,8 +192,8 @@ fun NavStack(
                             .graphicsLayer {
                                 alpha = if (visible) 1f else 0f
                                 translationX = when (i) {
-                                    top -> if (top == 0) 0f else (1f - p) * width
-                                    top - 1 -> -p * width * 0.3f
+                                    top -> if (top == 0) 0f else side * (1f - p) * width
+                                    top - 1 -> -side * p * width * 0.3f
                                     else -> 0f
                                 }
                             }
@@ -199,7 +204,7 @@ fun NavStack(
                                 else if (dark) Modifier.shadow(if (p < 1f) 16.dp else 0.dp)
                                 else Modifier.drawWithContent {
                                     drawContent()
-                                    if (progress.value < 1f) drawRect(edge, size = androidx.compose.ui.geometry.Size(1f, size.height))
+                                    if (progress.value < 1f) drawRect(edge, topLeft = androidx.compose.ui.geometry.Offset(if (side < 0f) size.width - 1f else 0f, 0f), size = androidx.compose.ui.geometry.Size(1f, size.height))
                                 },
                             )
                             .background(background),
@@ -226,12 +231,14 @@ fun NavStack(
 
 /**
  * iOS 26's content swipe: a rightward drag that starts anywhere on the page
- * (not just the edge) pulls it back with the finger. Watches the Final pass
+ * (not just the edge) pulls it back with the finger; a page in from the
+ * leading edge (`side` -1) goes back with a leftward one. Watches the Final pass
  * so anything inside that scrolls or swipes sideways keeps its gesture:
  * once a child consumes the drag, this one stands down.
  */
 private fun Modifier.contentPopGesture(
     width: Float,
+    side: Float,
     progress: Animatable<Float, androidx.compose.animation.core.AnimationVector1D>,
     scope: kotlinx.coroutines.CoroutineScope,
     onPop: suspend () -> Unit,
@@ -249,7 +256,7 @@ private fun Modifier.contentPopGesture(
             val change = event.changes.firstOrNull { it.id == down.id } ?: break
             if (!change.pressed) break
             tracker.addPosition(change.uptimeMillis, change.position)
-            val total = change.position - down.position
+            val total = (change.position - down.position).let { androidx.compose.ui.geometry.Offset(it.x * side, it.y) }
             if (!dragging) {
                 if (change.isConsumed) return@awaitEachGesture
                 if (abs(total.y) > slop && abs(total.y) > abs(total.x)) return@awaitEachGesture
@@ -261,7 +268,7 @@ private fun Modifier.contentPopGesture(
             scope.launch { progress.snapTo(1f - dx / width) }
         }
         if (!dragging) return@awaitEachGesture
-        val v = tracker.calculateVelocity().x
+        val v = tracker.calculateVelocity().x * side
         val commit = v > 1000.dp.toPx() || (dx > width / 2 && v > -300.dp.toPx())
         scope.launch {
             if (commit) {
