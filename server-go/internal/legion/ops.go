@@ -103,7 +103,7 @@ func (s *Service) Deploy(ctx context.Context, b *jsonx.Object) (any, error) {
 		}
 		base := ""
 		if m.unit.Computer == nil && m.unit.Agent != "alma" {
-			if orders.Base != "" && orders.Base != "auto" {
+			if orders.Base != "" && orders.Base != "auto" && orders.Base != "here" {
 				for _, c := range computers {
 					if c.ID == orders.Base {
 						base = c.Label

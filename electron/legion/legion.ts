@@ -640,7 +640,7 @@ export class LegionService {
             .map(m => {
                 let base: string | undefined;
                 if (!m.unit.computer && m.unit.agent !== 'alma') {
-                    if (orders.base && orders.base !== 'auto') base = (scan?.computers ?? []).find(c => c.id === orders.base)?.label;
+                    if (orders.base && orders.base !== 'auto' && orders.base !== 'here') base = (scan?.computers ?? []).find(c => c.id === orders.base)?.label;
                     else if (bases.length > 1) {
                         const kind = board.regions.find(r => r.dir === m.slot.area)?.kind;
                         const pick = pickBase(kind, bases, taken);
@@ -1676,7 +1676,8 @@ function ordersOf(o: Record<string, unknown>): Orders {
         askOnlyForPermissions: bool(o.askOnlyForPermissions, D.askOnlyForPermissions),
         worktrees: bool(o.worktrees, D.worktrees),
         noPushMain: bool(o.noPushMain, D.noPushMain),
-        base: typeof o.base === 'string' ? o.base.trim().slice(0, 80) || 'auto' : D.base,
+        // '' is this computer's id in the bases list: kept as 'here', not auto (yetone/alma-releases#951).
+        base: typeof o.base === 'string' ? o.base.trim().slice(0, 80) || 'here' : D.base,
         maxRework: typeof o.maxRework === 'number' && o.maxRework >= 0 ? Math.min(9, Math.round(o.maxRework)) : D.maxRework,
         overBudget: one(o.overBudget, ['pause', 'ask', 'continue'] as const, D.overBudget!),
         reports: one(o.reports, ['rounds', 'all'] as const, D.reports!),

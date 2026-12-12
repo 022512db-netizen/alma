@@ -89,7 +89,7 @@ export interface Orders {
     /** Nobody pushes to main. */
     noPushMain: boolean;
     // Advanced (folded in the UI).
-    /** Where members run: 'auto' (toolchain, then load) or a computer id ('' = here). */
+    /** Where members run: 'auto' (toolchain, then load) 'here' (this computer) or a computer id. */
     base?: string;
     /** Times the reviewer may send one member's work back. */
     maxRework?: number;

@@ -571,6 +571,12 @@ func relaunchCommand(c *Config) []string {
 // The unix helper: wait for pid, move the installed app aside, move the
 // update in (moving the old one back if that fails), open it again when
 // the relaunch marker exists, then remove the work dir.
+//
+// On macOS, open can run before LaunchServices has let go of the app that
+// just quit: it sends that gone process a reopen event, fails with -600
+// (procNotFound), and Alma stayed closed until opened by hand
+// (yetone/alma-releases#950). So open is tried again until the new app's
+// process is there, for up to about half a minute.
 const unixHelper = `#!/bin/sh
 pid="$1"; target="$2"; new="$3"; work="$4"; shift 4
 cd / || exit 1
@@ -586,7 +592,24 @@ else
     exit 1
   fi
 fi
-if [ -f "$work/relaunch" ]; then "$@" >/dev/null 2>&1 & fi
+reopen() {
+  case "$1" in
+  */open) ;;
+  *) "$@" >/dev/null 2>&1; return ;;
+  esac
+  i=0
+  while [ $i -lt 10 ]; do
+    if "$@" >/dev/null 2>&1; then
+      j=0
+      while [ $j -lt 10 ]; do
+        if pgrep -f "$target/Contents/MacOS/" >/dev/null 2>&1; then return 0; fi
+        sleep 0.3; j=$((j+1))
+      done
+    fi
+    sleep 0.5; i=$((i+1))
+  done
+}
+if [ -f "$work/relaunch" ]; then reopen "$@" & fi
 rm -rf "$work"
 `
 

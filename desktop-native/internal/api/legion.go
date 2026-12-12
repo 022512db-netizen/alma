@@ -128,7 +128,7 @@ type LegionOrders struct {
 	Worktrees             bool    `json:"worktrees"`
 	NoPushMain            bool    `json:"noPushMain"`
 	// Advanced.
-	Base         string `json:"base,omitempty"`         // auto, or a computer id ("" = here)
+	Base         string `json:"base,omitempty"`         // auto, here, or a computer id
 	MaxRework    int    `json:"maxRework,omitempty"`    // times the reviewer may send work back
 	OverBudget   string `json:"overBudget,omitempty"`   // pause, ask, continue
 	Reports      string `json:"reports,omitempty"`      // rounds, all

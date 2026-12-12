@@ -1240,9 +1240,12 @@ func ordersOf(o *jsonx.Object) Orders {
 		ConfirmBrief:          boolOf("confirmBrief", D.ConfirmBrief),
 	}
 	if v, ok := o.Val("base").(string); ok {
+		// "" is how a client names this computer (its id in the bases
+		// list): kept as "here", it read back as auto and members went
+		// wherever load sent them (yetone/alma-releases#951).
 		out.Base = cut(jsonx.TrimJS(v), 80)
 		if out.Base == "" {
-			out.Base = "auto"
+			out.Base = "here"
 		}
 	}
 	if f, ok := o.Val("maxRework").(float64); ok && f >= 0 {

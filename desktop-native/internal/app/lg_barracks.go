@@ -255,7 +255,12 @@ func (a *App) lgOrdersEdit(c *ui.Context, p *theme.Palette, s *api.LegionSquad) 
 					opts := []selOpt{{"auto", i18n.T("legion.order.baseAuto", "By load, automatically")}}
 					if b := a.lgBasesWant(); b != nil {
 						for _, x := range b.Bases {
-							opts = append(opts, selOpt{x.ID, x.Label})
+							id := x.ID
+							if x.Local || id == "" {
+								// This computer: its own value, apart from auto (yetone/alma-releases#951).
+								id = "here"
+							}
+							opts = append(opts, selOpt{id, x.Label})
 						}
 					}
 					cur := o.Base
