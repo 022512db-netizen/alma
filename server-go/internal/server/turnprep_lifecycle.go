@@ -32,6 +32,8 @@ type savedUser struct {
 	// send's first turn_prompt only (Node adopts it on its first prepare;
 	// a retry attempt stamps its own).
 	started int64
+	// read: a turn_prompt has had it, so it is that send's row.
+	read bool
 }
 
 // savedUsers is the last user row Go's S4a save (or Go's entry) answered
@@ -85,12 +87,27 @@ func (u *savedUsers) get(threadID string) (savedUser, bool) {
 		delete(u.m, threadID)
 		return savedUser{}, false
 	}
-	if ok && r.started != 0 {
+	if ok && (r.started != 0 || !r.read) {
 		next := r
-		next.started = 0
+		next.started, next.read = 0, true
 		u.m[threadID] = next
 	}
 	return r, ok
+}
+
+// retake is enteredSends.retake's half: a retry attempt Go's shell starts
+// asks for the send's row again, however long the failed attempt ran, so
+// a row a turn_prompt has read starts its TTL over. A long reasoning step
+// that hit the stream inactivity timeout after the TTL left the retry
+// without its user row, and the turn ended on its first retry (Discord:
+// watsonldac).
+func (u *savedUsers) retake(threadID string) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if r, ok := u.m[threadID]; ok && r.read {
+		r.at = time.Now()
+		u.m[threadID] = r
+	}
 }
 
 // turnSavedUser is the turn's savedUserMessageId as Go knows it: the row

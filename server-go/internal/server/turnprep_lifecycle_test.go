@@ -42,6 +42,28 @@ func TestSavedUsers(t *testing.T) {
 	if su := s.turnSavedUser("t", true, "", "app"); su.Why == "" {
 		t.Fatalf("stale: %+v", su)
 	}
+	// A retry attempt after a long first attempt: the row its
+	// turn_prompt read is still the send's (Discord: watsonldac).
+	s.savedUsers.put(in, ok)
+	if su := s.turnSavedUser("t", true, "", "app"); su.ID != "row-1" {
+		t.Fatalf("first attempt: %+v", su)
+	}
+	r = s.savedUsers.m["t"]
+	r.at = r.at.Add(-savedUserTTL - time.Second)
+	s.savedUsers.m["t"] = r
+	s.savedUsers.retake("t")
+	if su := s.turnSavedUser("t", true, "", "app"); su.ID != "row-1" || su.Why != "" {
+		t.Fatalf("retry after the TTL: %+v", su)
+	}
+	// A save no turn_prompt read yet is not a retry's.
+	s.savedUsers.put(in, ok)
+	r = s.savedUsers.m["t"]
+	r.at = r.at.Add(-savedUserTTL - time.Second)
+	s.savedUsers.m["t"] = r
+	s.savedUsers.retake("t")
+	if su := s.turnSavedUser("t", true, "", "app"); su.Why == "" {
+		t.Fatalf("unread stale: %+v", su)
+	}
 	fb := jsonx.NewObject()
 	fb.Set("ok", false)
 	fb.Set("fallback", "images")

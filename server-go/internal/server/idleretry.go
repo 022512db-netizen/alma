@@ -15,6 +15,7 @@ import (
 // (the user row, the workspace, the generating mark) ran once, at the send.
 func (s *Server) idleRetry(ctx context.Context, threadID string, st nodebridge.TurnRetryState) (*nodebridge.TurnPrepareResponse, string) {
 	s.entered.retake(threadID, st)
+	s.savedUsers.retake(threadID)
 	e, ok := s.entered.take(threadID)
 	if !ok {
 		return nil, "no entered send to retry"
