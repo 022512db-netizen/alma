@@ -59,6 +59,23 @@ func TestConPTYMissingShell(t *testing.T) {
 	}
 }
 
+// A bare name with no extension ("ssh", a remote workspace's terminal) is
+// found on Path as name.exe (Discord: Ray).
+func TestConPTYBareNameOnPath(t *testing.T) {
+	m := NewManager(nil)
+	defer m.Shutdown()
+	spec := cmdSpec(t, "/c", "echo bare & exit /b 0")
+	spec.File = "cmd"
+	s, err := m.create(spec, "ws1", nil, nil, false, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "exit", 15*time.Second, func() bool { return m.get(s.id) == nil })
+	if !strings.Contains(s.sb.s, "bare") {
+		t.Fatalf("output %q", s.sb.s)
+	}
+}
+
 func TestConPTYOutputAndExitCode(t *testing.T) {
 	m := NewManager(nil)
 	defer m.Shutdown()

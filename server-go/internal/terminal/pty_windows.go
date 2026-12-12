@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -41,7 +42,15 @@ func startProc(spec Spec, cols, rows int32) (proc, error) {
 		shellPath = getShellPath(spec.File)
 	}
 	if shellPath == "" || !fileExists(shellPath) {
-		return nil, errors.New("File not found: " + shellPath)
+		// node-pty looks for the bare name in each Path entry, so "ssh"
+		// (a remote workspace's terminal) is never found as ssh.exe, nor
+		// in the last entry: a new remote terminal failed with a 500 "File
+		// not found: " on Windows (Discord: Ray). Path with PATHEXT finds it.
+		if lp, err := exec.LookPath(spec.File); err == nil && filepath.IsAbs(lp) {
+			shellPath = lp
+		} else {
+			return nil, errors.New("File not found: " + shellPath)
+		}
 	}
 
 	var ptyIn, inW, outR, ptyOut windows.Handle
