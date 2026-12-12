@@ -3,6 +3,7 @@ package turns
 import (
 	"context"
 	"log"
+	"math"
 	"os"
 
 	"github.com/yetone/alma/server-go/ai"
@@ -46,6 +47,7 @@ func (t *turn) compactionSummarizer(sink SSEDebugSink) compactSummarizer {
 			return "", err
 		}
 		threadID := p.ThreadID
+		ctx = withSummaryOutputCap(ctx, p.MaxOutputTokens)
 		return generateSummaryText(ctx, r.UsageTracking(m, "tool", p.ProviderID+":"+p.ModelID, &threadID), req)
 	}
 }
@@ -72,14 +74,36 @@ func (t *turn) nodeLessSummarizer() compactSummarizer {
 	}
 }
 
+// summaryOutputCap is summary-output-cap.ts SUMMARY_OUTPUT_CAP: the most a
+// summary call may write, its analysis pass included.
+const summaryOutputCap = 16384
+
+type summaryOutputCapKey struct{}
+
+// withSummaryOutputCap is withSummaryOutputCap: the summary calls made with
+// ctx send maxOutputTokens, summaryOutputCap or the model's own limit when
+// lower (a provider may reject more). Without one a slow reasoning model
+// wrote until the 5-minute timeout lost the compaction (Discord: Wakkana).
+// An unknown limit sends none, as before.
+func withSummaryOutputCap(ctx context.Context, modelMax *float64) context.Context {
+	if modelMax == nil || math.IsNaN(*modelMax) || *modelMax <= 0 {
+		return ctx
+	}
+	return context.WithValue(ctx, summaryOutputCapKey{}, int(math.Min(*modelMax, summaryOutputCap)))
+}
+
 // streamSummary is context-compactor.ts streamSummary: the text and the
 // finish reason of one summariser call.
 func streamSummary(ctx context.Context, m provider.LanguageModel, instructions, prompt string) (string, string, error) {
-	res := ai.StreamText(ctx, ai.StreamTextOptions{
+	opts := ai.StreamTextOptions{
 		Model:         m,
 		PromptOptions: ai.PromptOptions{Instructions: ai.InstructionsText(instructions), Prompt: &prompt},
 		Headers:       map[string]string{"x-alma-timeout-ms": summaryRequestTimeoutMs, "x-alma-retry-attempts": "0"},
-	})
+	}
+	if n, ok := ctx.Value(summaryOutputCapKey{}).(int); ok && n > 0 {
+		opts.CallSettings.MaxOutputTokens = &n
+	}
+	res := ai.StreamText(ctx, opts)
 	text, err := res.Text()
 	if err != nil {
 		return "", "", err

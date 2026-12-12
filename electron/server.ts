@@ -853,6 +853,7 @@ import {
     type CompactionResult,
     type LiveTurnCompaction,
 } from './context-compactor';
+import { withSummaryOutputCap } from './summary-output-cap';
 import { getModelPricing, getModelPricingSync } from './model-capabilities';
 import { generateApiSpec } from './api-spec-generator';
 import { handleHandoffQuestionRequest } from './handoffQuestionEndpoint';
@@ -17381,10 +17382,13 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 summaryAiModel = withUsageTracking(
                     summaryProvider.dbProvider.type === 'acp'
                         ? this.acpSummaryModel(summaryProvider.dbProvider, summaryParsed.modelId, threadId, workspacePath || undefined)
-                        : await this.getAIModel(summaryProvider.dbProvider, summaryParsed.modelId, {
-                              threadId,
-                              workspacePath: workspacePath || undefined,
-                          }),
+                        : withSummaryOutputCap(
+                              await this.getAIModel(summaryProvider.dbProvider, summaryParsed.modelId, {
+                                  threadId,
+                                  workspacePath: workspacePath || undefined,
+                              }),
+                              (await resolveModelCapabilities(summaryParsed.providerId, summaryParsed.modelId)).maxOutputTokens
+                          ),
                     { purpose: 'tool', modelString: `${summaryParsed.providerId}:${summaryParsed.modelId}`, threadId }
                 );
             }
@@ -28839,7 +28843,10 @@ ${memoryList}`;
                                 // of its own, not the thread's (acp-summary-model.ts).
                                 dbSummaryProvider.type === 'acp'
                                     ? this.acpSummaryModel(dbSummaryProvider, parsedSummaryModel.modelId, threadId, turn.workspacePath || undefined)
-                                    : await buildSummaryModel(),
+                                    : withSummaryOutputCap(
+                                          await buildSummaryModel(),
+                                          (await resolveModelCapabilities(parsedSummaryModel.providerId, parsedSummaryModel.modelId)).maxOutputTokens
+                                      ),
                                 { purpose: 'tool', modelString: `${parsedSummaryModel.providerId}:${parsedSummaryModel.modelId}`, threadId }
                             );
                             // go-bridge(compaction) C3: the turn's own model, built the same
@@ -33432,10 +33439,13 @@ ${memoryList}`;
                                 summaryAiModel = withUsageTracking(
                                     summaryProvider.dbProvider.type === 'acp'
                                         ? this.acpSummaryModel(summaryProvider.dbProvider, summaryParsed.modelId, threadId, turn.workspacePath || undefined)
-                                        : await this.getAIModel(summaryProvider.dbProvider, summaryParsed.modelId, {
-                                              threadId,
-                                              workspacePath: turn.workspacePath || undefined,
-                                          }),
+                                        : withSummaryOutputCap(
+                                              await this.getAIModel(summaryProvider.dbProvider, summaryParsed.modelId, {
+                                                  threadId,
+                                                  workspacePath: turn.workspacePath || undefined,
+                                              }),
+                                              (await resolveModelCapabilities(summaryParsed.providerId, summaryParsed.modelId)).maxOutputTokens
+                                          ),
                                     { purpose: 'tool', modelString: `${summaryParsed.providerId}:${summaryParsed.modelId}`, threadId }
                                 );
                             }
