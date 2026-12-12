@@ -1098,6 +1098,16 @@ func (r *Recorder) captureScreen(compareOnly bool) (*bitmap, string, error) {
 		if err == nil {
 			return img, p, nil
 		}
+		if !hostShot && r.nativeRetryOn() {
+			// G403: Node gives the daemon up for desktopCapturer, which the
+			// headless server does not have, so one timed-out shot left
+			// the recorder blind until a restart (native.log: a
+			// shot_display timeout, then a no-source error every minute
+			// for 13 hours). The daemon is asked again at the next
+			// capture (it reconnects or respawns; the capture backoff
+			// spaces the tries).
+			return nil, "", fmt.Errorf("%s (native capture: %v)", errNoScreenSource, err)
+		}
 		r.mu.Lock()
 		r.useNative = -1
 		r.mu.Unlock()

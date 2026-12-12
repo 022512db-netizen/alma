@@ -28264,3 +28264,19 @@ one is dropped, and no route left is NULL. The column text keeps Node's key
 order (id, apiKey, models, name, modelPatterns). A key that is not UTF-8,
 or no key source at all, still goes to Node. Tests:
 TestG402SavesSealedKeyRoutes, TestG402PlainWithoutKey.
+
+## G403 — the activity recorder asks the screen daemon again after a failed shot
+
+Node's captureScreenImage gives the computer-use daemon up for the run
+after one failed shot (useNativeCapture = false) and falls back to
+desktopCapturer. The headless server has no desktopCapturer, so on macOS
+one timed-out `shot_display` left the Go recorder blind until a restart:
+native.log showed the timeout at 17:06, then "no screen source available"
+every minute for 13 hours, with no snapshot taken. With no host shot to
+fall back to (macOS), Go now keeps the daemon: the capture fails with
+`no screen source available (native capture: <why>)`, and the next capture
+asks the daemon again (CUDaemon reconnects or respawns it; the capture
+backoff spaces the tries). Off macOS nothing changes (the native app's
+shot). Kill switch `ALMA_NODE_REC_NATIVE_GIVEUP=1` (give up as Node does).
+Tests: recorder TestHeartbeatKeepsDuplicateAndBackoff (a failed shot, then
+the daemon back, takes the next heartbeat), TestG403NativeGiveUpKillSwitch.

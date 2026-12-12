@@ -426,8 +426,42 @@ func TestHeartbeatKeepsDuplicateAndBackoff(t *testing.T) {
 	if len(rows) != 2 || rows[1] != "heartbeat|0" {
 		t.Fatalf("heartbeat rows: %v", rows)
 	}
-	// A failing daemon falls back for the rest of the run, and the
-	// fallback has no screen.
+	// A failing daemon is not given up (G403): the headless server has
+	// no desktopCapturer to fall back to, so the next capture asks the
+	// daemon again.
+	h.scr.mu.Lock()
+	h.scr.err = fmt.Errorf("screen recording denied")
+	h.scr.mu.Unlock()
+	h.clock.advance(120 * time.Second)
+	h.settle()
+	if h.logged("native capture unavailable") || !h.logged("heartbeat capture error: "+errNoScreenSource+" (native capture: screen recording denied)") {
+		t.Fatalf("failure logs: %v", h.logs)
+	}
+	h.scr.mu.Lock()
+	h.scr.err = nil
+	h.scr.mu.Unlock()
+	h.clock.advance(120 * time.Second)
+	h.settle()
+	if n := len(h.rows(`SELECT trigger FROM activity_snapshots`)); n != 3 {
+		t.Fatalf("the daemon back: %d snapshots, want 3", n)
+	}
+}
+
+// G403's kill switch: a failing daemon falls back for the rest of the
+// run, as in Node, and the fallback has no screen.
+func TestG403NativeGiveUpKillSwitch(t *testing.T) {
+	h := newHarness(t, nil, func(o *Options) {
+		o.Getenv = func(k string) string {
+			if k == "ALMA_NODE_REC_NATIVE_GIVEUP" {
+				return "1"
+			}
+			return ""
+		}
+	})
+	h.r.Start()
+	h.settle()
+	h.clock.advance(120 * time.Second)
+	h.settle()
 	h.scr.mu.Lock()
 	h.scr.err = fmt.Errorf("screen recording denied")
 	h.scr.mu.Unlock()
@@ -435,6 +469,15 @@ func TestHeartbeatKeepsDuplicateAndBackoff(t *testing.T) {
 	h.settle()
 	if !h.logged("native capture unavailable") || !h.logged("heartbeat capture error: "+errNoScreenSource) {
 		t.Fatalf("fallback logs: %v", h.logs)
+	}
+	h.scr.mu.Lock()
+	h.scr.err = nil
+	h.scr.mu.Unlock()
+	before := len(h.rows(`SELECT trigger FROM activity_snapshots`))
+	h.clock.advance(120 * time.Second)
+	h.settle()
+	if n := len(h.rows(`SELECT trigger FROM activity_snapshots`)); n != before {
+		t.Fatalf("given-up daemon asked again: %d snapshots, had %d", n, before)
 	}
 }
 
