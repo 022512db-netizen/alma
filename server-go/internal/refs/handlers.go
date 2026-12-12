@@ -297,10 +297,12 @@ func (s *Service) translate(w http.ResponseWriter, r *http.Request, body []byte,
 	}
 	arr, _ := b.Val("segments").([]any)
 	n, total := 0, 0
+	var segments []string
 	for _, seg := range arr {
 		if str, isStr := seg.(string); isStr {
 			n++
 			total += utf16Len(str)
+			segments = append(segments, str)
 		}
 	}
 	if n == 0 {
@@ -314,7 +316,7 @@ func (s *Service) translate(w http.ResponseWriter, r *http.Request, body []byte,
 		httpx.Error(w, r, 413, "Selection too long to translate in place — select less text.")
 		return nil
 	}
-	return errDefer
+	return s.translateInGo(w, r, b, segments) // G394
 }
 
 // POST /api/refs/snippets/from-turns (validation; the excerpt may ask the tool model)

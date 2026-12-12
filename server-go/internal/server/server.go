@@ -1258,6 +1258,10 @@ func New(cfg Config) *Server {
 			}
 			return t, false, nil
 		}}
+	refsGen := &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}}
+	s.Refs.Small = func(ctx context.Context, system, prompt string) (string, bool, bool) { // G394: referenceSmallText
+		return genSmallText(ctx, refsGen, s.DB, system, prompt, "", "[References] generateSmallText failed")
+	}
 	s.Refs.Register(r)
 	s.Archive = &archiver.Service{DB: s.DB, Dir: s.archiveDir} // B54
 	s.Archive.Register(r)

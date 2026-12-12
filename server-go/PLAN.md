@@ -28108,3 +28108,15 @@ and startTurn returns at once, as the op did. The frame carries the source
 (or "personal") so the main conversation steers rather than forks, as
 Node's op never forks. A turn Go does not hold still goes to Node's op.
 Test TestG393PersonalSteer.
+
+## G394: selection translate in Go
+
+POST /api/refs/translate validated in Go and then always deferred: the
+desktop's in-place translation of a selection woke Node to run
+translateSegments with referenceSmallText. Go now makes the same call
+(refs.Service.Small = genSmallText: the tool model, 30 s, trimmed, null on
+failure) and parses as translate.ts (fences stripped with JS's \s, the
+outermost [...] fallback, a single segment takes bare text, same count or
+502, blank entries keep the source). A target cut through a surrogate
+pair, a call Go does not make, or ALMA_NODE_REFS_TRANSLATE=1 still goes to
+Node. Test TestG394Translate.
