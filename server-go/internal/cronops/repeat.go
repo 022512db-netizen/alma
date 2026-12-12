@@ -6,38 +6,20 @@ package cronops
 // could read a row or a text differently from V8: Node answers then.
 
 import (
-	"regexp"
 	"strings"
 	"time"
 	"unicode"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/nooutput"
 )
 
 // DuplicateReplyWindow is DUPLICATE_REPLY_WINDOW_MS.
 const DuplicateReplyWindow = 10 * time.Minute
 
-const (
-	noOutputWords = `(?:no output|nothing to report|无输出|無輸出|没有输出|沒有輸出|无内容|出力なし)`
-	noOutputLead  = `[` + jsWS + `"'` + "`" + `*_“”「」『』]*`
-	noOutputTrail = `[` + jsWS + `"'` + "`" + `*_“”「」『』。.]*`
-)
-
-var (
-	noOutputBare    = regexp.MustCompile(`(?i)^` + noOutputLead + noOutputWords + noOutputTrail + `$`)
-	noOutputTail    = regexp.MustCompile(`(?i)[(（][` + jsWS + `]*` + noOutputWords + `[` + jsWS + `]*[)）]` + noOutputTrail + `$`)
-	noOutputBracket = regexp.MustCompile(`(?i)^` + noOutputLead + `[(（][` + jsWS + `]*` + noOutputWords + `[^()（）\n]{0,16}[)）]` + noOutputTrail + `$`)
-)
-
 // IsNoOutputSentinel is isNoOutputSentinel: the reply says it has nothing
 // to say ("(no output)", "（无输出）", …), alone or at the end.
-func IsNoOutputSentinel(text string) bool {
-	t := jsonx.TrimJS(text)
-	if t == "" {
-		return false
-	}
-	return noOutputBare.MatchString(t) || noOutputBracket.MatchString(t) || noOutputTail.MatchString(t)
-}
+func IsNoOutputSentinel(text string) bool { return nooutput.IsSentinel(text) }
 
 // dupNormalize is duplicateReply.ts normalize: lowercased, letters and
 // digits only. ok=false for a capital sigma, which V8 lowercases by its

@@ -28748,3 +28748,13 @@ Node. Now a missing path ("Path \"x\" does not exist."), a path that is
 neither file nor folder, and rg's own errors (exit > 1: stderr, else
 "ripgrep failed to execute") are the tool's errors as grep.ts throws
 them; every remaining hand-off carries a "grep: …" why.
+
+## G444 — remove_no_output_notices_v2 in Go
+
+The startup step was left to Node whenever chat_messages had rows (one
+wake per install). Now schema runs noOutputCleanup.ts removeNoOutputNotices
+itself: the personal "（无输出）" notices are spliced out per thread in one
+transaction (children re-parented to the nearest kept ancestor, ids
+dropped from activePath), then their FTS rows and reference links go. A
+lone surrogate escape in a notice or its thread's metadata still leaves it
+to Node. The sentinel rules moved to internal/nooutput (cronops uses it).

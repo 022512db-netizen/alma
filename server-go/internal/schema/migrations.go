@@ -561,10 +561,25 @@ func (m *migrator) migrateUnboundedImagenImageOutput() {
 	m.tryCatch(func() { m.jsonDataMigration("unbounded_imagen_image_output_v1", "providers") }, nil)
 }
 
-// migrateRemoveNoOutputNotices (removeNoOutputNotices): nothing to splice
-// without messages.
+// migrateRemoveNoOutputNotices mirrors migrateRemoveNoOutputNotices (G444,
+// was left to Node whenever there were messages): the "（无输出）"
+// notices are spliced out (g444_nooutput.go).
 func (m *migrator) migrateRemoveNoOutputNotices() {
-	m.tryCatch(func() { m.jsonDataMigration("remove_no_output_notices_v2", "chat_messages") }, nil)
+	const name = "remove_no_output_notices_v2"
+	if m.hasMigrationRun(name) {
+		return
+	}
+	m.tryCatch(func() {
+		removed, threads, ok := m.removeNoOutputNotices()
+		if !ok {
+			m.leave(name)
+			return
+		}
+		if removed > 0 {
+			m.log(fmt.Sprintf(`Removed %d empty "(no output)" notice(s) from %d thread(s)`, removed, threads))
+		}
+		m.markMigrationComplete(name)
+	}, func() { m.log("Error removing no-output notices") })
 }
 
 func (m *migrator) migrateMCPOAuthTokensRemoveForeignKey() {
