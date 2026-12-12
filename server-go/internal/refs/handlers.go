@@ -110,16 +110,17 @@ func (s *Service) resolve(w http.ResponseWriter, r *http.Request, body []byte, o
 	if !isStr {
 		return errDefer
 	}
-	if _, _, ok := ParseURI(u); !ok {
+	_, kind, ok := ParseURI(u)
+	if !ok {
 		httpx.Error(w, r, 400, "Not a reference URI: "+u)
 		return nil
 	}
 	if s.Resolve == nil || !s.linksIdle() {
-		return errDefer
+		return httpx.DeferBecause("links not idle")
 	}
 	res, _, err := s.Resolve(r.Context(), u, full)
 	if err != nil {
-		return errDefer
+		return httpx.DeferBecause("kind " + kind) // G447: a fixed word of Kinds
 	}
 	httpx.JSON(w, r, 200, res)
 	return nil
@@ -129,7 +130,7 @@ func (s *Service) resolve(w http.ResponseWriter, r *http.Request, body []byte, o
 // unparseable ones dropped.
 func (s *Service) resolveMany(w http.ResponseWriter, r *http.Request, many []any, full bool) error {
 	if s.Resolve == nil || !s.linksIdle() {
-		return errDefer
+		return httpx.DeferBecause("links not idle")
 	}
 	if len(many) > 64 {
 		many = many[:64]
@@ -147,7 +148,8 @@ func (s *Service) resolveMany(w http.ResponseWriter, r *http.Request, many []any
 		seen[u] = true
 		res, found, err := s.Resolve(r.Context(), u, full)
 		if err != nil {
-			return errDefer
+			_, kind, _ := ParseURI(u)
+			return httpx.DeferBecause("kind " + kind)
 		}
 		if found {
 			results = append(results, res)

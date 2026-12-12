@@ -28778,3 +28778,9 @@ that hand a call to Node without a note now leave one: a tool Go was
 never given ("not tagged native"), one the personal gate keeps in Node
 ("personal gate"), and one tagged under another kind ("native kind
 mismatch").
+
+## G447 — refs/resolve says which kind went to Node
+
+"proxy POST /api/refs/resolve" carried no why. A resolve handed to Node
+now names the reference kind ("kind date", "kind project", ...; Kinds is
+a fixed list) or "links not idle", so the next port is picked by count.
