@@ -23,13 +23,13 @@ func TestNativeReadMissingAndDirectory(t *testing.T) {
 		{"nodir/missing.txt", "File does not exist."},
 		{"dir", "Target path is not a file."},
 	} {
-		_, err := w.read(jsjson.Obj("file_path", c.path))
+		_, err := w.read(jsjson.Obj("file_path", c.path), nil)
 		var te *nativeToolError
 		if !errors.As(err, &te) || te.Msg != c.want {
 			t.Errorf("read(%q) = %v, want tool error %q", c.path, err, c.want)
 		}
 	}
-	if _, err := w.read(jsjson.Obj("file_path", "a.txt")); err != nil {
+	if _, err := w.read(jsjson.Obj("file_path", "a.txt"), nil); err != nil {
 		t.Errorf("read(a.txt) = %v", err)
 	}
 }

@@ -28432,3 +28432,22 @@ text held `\ud` (LIKE, case-insensitive): a well-formed escaped pair (an
 emoji), and an escaped backslash before "ud" (`C:\\udata`, a `\\uD83C`
 regex in written code) as well. The LIKE now only narrows the rows, and
 G259's loneSurrogateEscape decides, as getThread's surrogateCols does.
+
+## G413 — a prompt give-back names its section
+
+`server_node_woke` reasons for a send given back for its prompt read just
+"prompt": `idleWhyKind` now keeps the turn_prompt section key (refs, guide,
+history, …) so the next round of data says which part of the prompt Go
+could not build. Free text after the key never reaches PostHog.
+
+## G414 — Read of an image in Go
+
+"go turn tool Read" (13 users / 3 days) was every image Read: readNeedsNode
+sent each image path to Node. Go now runs wrapToolExecute's vision gate
+(visionToolBlockReason's Read branch) and read.ts readImageForModel for a
+local JPEG/PNG/GIF/WebP/BMP: lossless PNG pass-through under both caps,
+otherwise white canvas ≤1600px, JPEG 84/76/68/58, ×0.78 down to 320px,
+320KB cap, Node's descriptor and refusals; toModelOutput gives the text and
+file parts. HEIC/TIFF (sips), EXIF-turned JPEG/WebP, remote workspaces,
+undecodable or >60MP files and PTC reads stay with Node. Kill switch
+ALMA_NODE_READ_IMAGE=1. Tests: TestG414*.

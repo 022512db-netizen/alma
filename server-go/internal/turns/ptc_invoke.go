@@ -77,7 +77,7 @@ func (t *turn) ptcInvoke(ctx context.Context, c ptchost.Context, body []byte) ([
 			in = healed
 		}
 	}
-	if _, ok := nativeInputFor(name, in); !ok || kind == "Read" && readNeedsNode(in) { // G257: tokens as written
+	if _, ok := nativeInputFor(name, in); !ok || kind == "Read" && (readNeedsNode(in) || imageFileRe.MatchString(in.GetString("file_path"))) { // G257: tokens as written; an image: Node's (G414)
 		return nil, nil, false
 	}
 	argsPreview, ok := uiPreview(in, 600)
@@ -89,7 +89,7 @@ func (t *turn) ptcInvoke(ctx context.Context, c ptchost.Context, body []byte) ([
 	var run func(context.Context) (any, error)
 	switch kind {
 	case "Read":
-		run = func(context.Context) (any, error) { return nw.read(in) }
+		run = func(context.Context) (any, error) { return nw.read(in, nil) }
 	case "Glob":
 		run = func(c context.Context) (any, error) { return nw.glob(c, in) }
 	case "Grep":

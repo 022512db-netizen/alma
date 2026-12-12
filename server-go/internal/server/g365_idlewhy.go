@@ -2,7 +2,10 @@ package server
 
 import (
 	"regexp"
+	"slices"
 	"strings"
+
+	"github.com/yetone/alma/server-go/internal/threads"
 )
 
 // G365: a send the idle driver gives back to Node woke it as "given back:
@@ -41,6 +44,9 @@ var idleWhyHeads = map[string]bool{
 func idleWhyKind(why string) string {
 	if rest, ok := strings.CutPrefix(why, "turn_run: "); ok {
 		return turnRunKind(rest)
+	}
+	if rest, ok := strings.CutPrefix(why, "prompt "); ok {
+		return promptKind(rest)
 	}
 	for _, f := range idleWhyFamilies {
 		if strings.HasPrefix(why, f.prefix) {
@@ -87,4 +93,17 @@ func turnRunKind(gaps string) string {
 		return "turn run"
 	}
 	return "turn run: " + strings.Join(keys, ", ")
+}
+
+// promptKind is the "prompt" kind with the turn_prompt section that was
+// not answered in Go (G413): "<key>: <why>" or "<key> not answered in Go",
+// the key a section name of the code (promptBodyKeys, TurnPromptSections);
+// the why after it is left out.
+func promptKind(rest string) string {
+	k, _, _ := strings.Cut(rest, ":")
+	k, _, _ = strings.Cut(k, " ")
+	if slices.Contains(promptBodyKeys, k) || slices.Contains(threads.TurnPromptSections, k) {
+		return "prompt " + k
+	}
+	return "prompt"
 }

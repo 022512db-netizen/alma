@@ -99,7 +99,7 @@ func TestJSHelpers(t *testing.T) {
 	if !nativeInputNeedsNode(jsjson.Obj("content", "x {{alma-secret:k}}")) || nativeInputNeedsNode(jsjson.Obj("content", "ok")) {
 		t.Error("nativeInputNeedsNode")
 	}
-	if !readNeedsNode(jsjson.Obj("file_path", "x.JPG")) || readNeedsNode(jsjson.Obj("file_path", "x.go")) {
+	if !readNeedsNode(jsjson.Obj("file_path", "x.HEIC")) || readNeedsNode(jsjson.Obj("file_path", "x.JPG")) || readNeedsNode(jsjson.Obj("file_path", "x.go")) {
 		t.Error("readNeedsNode")
 	}
 }
@@ -119,7 +119,7 @@ func TestNativeWorkspaceFiles(t *testing.T) {
 	if n, _ := o.Get("bytes_written"); n != float64(12) {
 		t.Errorf("bytes_written %v", n)
 	}
-	got, err := w.read(jsjson.Obj("file_path", p, "offset", float64(2)))
+	got, err := w.read(jsjson.Obj("file_path", p, "offset", float64(2)), nil)
 	if err != nil || got.(*jsjson.Object).GetString("content") != "world" {
 		t.Errorf("read: %v %v", got, err)
 	}
@@ -130,11 +130,11 @@ func TestNativeWorkspaceFiles(t *testing.T) {
 	if s := jsjson.MarshalString(ed); s != osPaths(`{"file_path":"sub/f.txt","replacements":1,"changed":true,"preview":"héllo\nthere","start_line":2}`, "sub/f.txt") {
 		t.Errorf("edit: %s", s)
 	}
-	if _, err := w.read(jsjson.Obj("file_path", "missing.txt")); err == nil || err.Error() != "File does not exist." {
+	if _, err := w.read(jsjson.Obj("file_path", "missing.txt"), nil); err == nil || err.Error() != "File does not exist." {
 		t.Errorf("missing file: %v", err)
 	}
 	os.WriteFile(filepath.Join(root, "bin.txt"), []byte{0xff, 0xfe}, 0o644)
-	if _, err := w.read(jsjson.Obj("file_path", "bin.txt")); err != errNativeFallback {
+	if _, err := w.read(jsjson.Obj("file_path", "bin.txt"), nil); err != errNativeFallback {
 		t.Errorf("invalid utf-8: %v", err)
 	}
 }

@@ -131,7 +131,16 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 		if readNeedsNode(in) {
 			return nil, false, nil
 		}
-		run = func(context.Context) (any, error) { return nw.read(in) }
+		if imageFileRe.MatchString(in.GetString("file_path")) {
+			// wrapToolExecute's vision gate, before the tool runs (G414).
+			if reason := readImageVisionBlock(t.p.TurnVisionInput); reason != "" {
+				t.visit(name, rearviewFail)
+				t.setModelOutput(opts.ToolCallID, provider.ToolResultOutput{Type: "text", Value: reason})
+				return reason, true, nil
+			}
+		}
+		vision := t.p.TurnVisionInput
+		run = func(context.Context) (any, error) { return nw.read(in, vision) }
 	case "Write":
 		p, err := nw.resolve(in.GetString("file_path"))
 		if err != nil {
@@ -408,12 +417,16 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 		t.setModelOutput(opts.ToolCallID, chromeRelayScreenshotModelOutput(cleaned))
 	}
 	if kind == "Read" {
-		// read.ts toModelOutput for a text result.
-		content := ""
-		if obj, ok := cleaned.(*jsjson.Object); ok {
-			content = obj.GetString("content")
+		// read.ts toModelOutput: text, or an image's text and file parts.
+		mo, err := readToolModelOutput(t.p.TurnVisionInput)(ai.ToModelOutputOptions{ToolCallID: opts.ToolCallID, Input: input, Output: cleaned})
+		if err != nil {
+			content := ""
+			if obj, ok := cleaned.(*jsjson.Object); ok {
+				content = obj.GetString("content")
+			}
+			mo = provider.ToolResultOutput{Type: "text", Value: content}
 		}
-		t.setModelOutput(opts.ToolCallID, provider.ToolResultOutput{Type: "text", Value: content})
+		t.setModelOutput(opts.ToolCallID, mo)
 	}
 	return cleaned, true, nil
 }
@@ -451,27 +464,19 @@ var imageFileRe = regexp.MustCompile(`(?i)\.(?:avif|bmp|gif|heic|heif|ico|jpe?g|
 // read.ts IMAGE_EXTENSIONS.
 var readImageExts = map[string]bool{".jpg": true, ".jpeg": true, ".png": true, ".gif": true, ".webp": true, ".bmp": true, ".tif": true, ".tiff": true, ".heic": true}
 
+// readNeedsNode: Node reads it. An image Go cannot decode (HEIC, TIFF) goes
+// there only past the vision gate, which Go runs (visionToolBlockReason
+// reads file_path whenever it is a string).
 func readNeedsNode(in *jsjson.Object) bool {
 	fp, ok := stringField(in, "file_path")
-	if !ok {
+	if !ok || asciiFold(fp) {
 		return true
 	}
-	if imageFileRe.MatchString(asciiFoldSafe(fp)) {
-		return true
+	if !imageFileRe.MatchString(fp) {
+		return false
 	}
-	if p, ok := stringField(in, "path"); ok && imageFileRe.MatchString(asciiFoldSafe(p)) {
-		return true
-	}
-	return false
-}
-
-// asciiFoldSafe keeps Go's (?i) from matching U+017F / U+212A, which JS's /i
-// never folds onto ASCII: such a name goes to Node.
-func asciiFoldSafe(s string) string {
-	if asciiFold(s) {
-		return ".png"
-	}
-	return s
+	ext := strings.ToLower(nodeExtname(fp))
+	return readImageExts[ext] && !readImageInGo(ext)
 }
 
 func stringField(in *jsjson.Object, k string) (string, bool) {
@@ -523,7 +528,7 @@ const (
 	maxTextReadBytes = 50 * 1024
 )
 
-func (w *nativeWorkspace) read(in *jsjson.Object) (any, error) {
+func (w *nativeWorkspace) read(in *jsjson.Object, vision *bool) (any, error) {
 	fp, _ := stringField(in, "file_path")
 	offset, has, ok := intField(in, "offset")
 	if !ok {
@@ -559,8 +564,11 @@ func (w *nativeWorkspace) read(in *jsjson.Object) (any, error) {
 			return nil, &nativeToolError{Msg: "Target path is not a file."}
 		}
 	}
-	if readImageExts[strings.ToLower(nodeExtname(resolved))] {
-		return nil, errNativeFallback
+	if ext := strings.ToLower(nodeExtname(resolved)); readImageExts[ext] {
+		if w.remote != nil || !readImageInGo(ext) {
+			return nil, errNativeFallback
+		}
+		return readImageForModel(resolved, readImageMimes[ext], vision)
 	}
 	if !w.isRegularFile(resolved) {
 		return nil, errNativeFallback

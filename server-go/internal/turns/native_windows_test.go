@@ -113,7 +113,7 @@ func TestNativeWindowsFixture(t *testing.T) {
 		var out any
 		switch c.Tool {
 		case "Read":
-			out, err = w.read(in)
+			out, err = w.read(in, nil)
 		case "Write", "Edit":
 			var p string
 			if p, err = w.resolve(in.GetString("file_path")); err == nil {
