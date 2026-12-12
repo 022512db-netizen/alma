@@ -28479,3 +28479,12 @@ for the refused ones is native_issues.go's (nvObj recurses, item lengths).
 Fixtures: 13 validate cases and 18 issue cases checked against the real
 schema (nativeValidate.test.ts passes). Tests: TestG416CoerceJSON,
 TestG416TaskHandoffInGo.
+
+## G417 — a send given back for its tools sections says which
+
+"given back: tools" woke Node for 8 users in three days and said nothing
+more. server/g417_toolswhy.go's toolsKind names the turn_tools section
+(catalog, keys, dropSkill, toolKeys, guide) and the fixed phrase it failed
+on (plugin tools: a plugin may have tools, tools analysis ran in Node,
+workspace, …); anything after the phrase is left out. Test:
+TestG417ToolsKind.

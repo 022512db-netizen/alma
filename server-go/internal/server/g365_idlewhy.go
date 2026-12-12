@@ -48,6 +48,9 @@ func idleWhyKind(why string) string {
 	if rest, ok := strings.CutPrefix(why, "prompt "); ok {
 		return promptKind(rest)
 	}
+	if strings.HasPrefix(why, "tools") { // G417
+		return toolsKind(why)
+	}
 	for _, f := range idleWhyFamilies {
 		if strings.HasPrefix(why, f.prefix) {
 			return f.kind
