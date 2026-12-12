@@ -30,7 +30,6 @@ func TestStats(t *testing.T) {
 			t.Fatalf("%s: err = %v, want defer", what, err)
 		}
 	}
-	isDefer("no file")
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -43,8 +42,6 @@ func TestStats(t *testing.T) {
 	for what, s := range map[string]string{
 		"not JSON":       `{`,
 		"array":          `[]`,
-		"null":           `null`,
-		"no updatedAt":   `{"totalRuns":1}`,
 		"day not object": `{"updatedAt":"u","daily":{"a":null}}`,
 		"day no date":    `{"updatedAt":"u","daily":{"a":{}}}`,
 		"same dates":     `{"updatedAt":"u","daily":{"a":{"date":"d"},"b":{"date":"d"}}}`,
@@ -72,6 +69,29 @@ func TestStats(t *testing.T) {
 	if got := body(); got != want {
 		t.Fatalf("stats\n got %s\nwant %s", got, want)
 	}
+	// G440: load()'s emptyData(), one updatedAt while the file stays as it is.
+	os.Remove(p)
+	Now = func() time.Time { return time.Date(2026, 1, 4, 5, 6, 7, 8e6, time.UTC) }
+	t.Cleanup(func() { Now = time.Now })
+	empty := `{"available":true,"totalRuns":0,"totalToolCalls":0,"totalResultTokens":0,"totalStdoutTokens":0,"totalSavedTokens":0,"daily":[],"updatedAt":"2026-01-04T05:06:07.008Z"}`
+	if got := body(); got != empty {
+		t.Fatalf("no file\n got %s\nwant %s", got, empty)
+	}
+	Now = func() time.Time { return time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC) }
+	if got := body(); got != empty {
+		t.Fatalf("no file, again\n got %s", got)
+	}
+	write(`null`)
+	if got := body(); got != strings.Replace(empty, "2026-01-04T05:06:07.008Z", "2027-01-01T00:00:00.000Z", 1) {
+		t.Fatalf("null\n got %s", got)
+	}
+	write(`{"totalRuns":1,"x":2}`)
+	want = `{"available":true,"totalRuns":1,"totalToolCalls":0,"totalResultTokens":0,"totalStdoutTokens":0,"totalSavedTokens":0,"daily":[],"updatedAt":"2027-01-01T00:00:00.000Z","x":2}`
+	os.Chtimes(p, time.Unix(1e9, 0), time.Unix(1e9, 0))
+	if got := body(); got != want {
+		t.Fatalf("no updatedAt\n got %s\nwant %s", got, want)
+	}
+
 	// The spreads: defaults for missing totals, extra keys after them (array
 	// indexes first), the file's available over true, daily null → [].
 	write(`{"x":1,"updatedAt":"u","available":"no","7":"i","totalRuns":2,"daily":null}`)

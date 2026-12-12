@@ -28708,3 +28708,13 @@ after. IdleSpec now returns a why, and Manager.spec puts "terminal spec:
 <why>" on the bridge call (remote workspace, workspace path, node env,
 windows shell settings, ...). ALMA_NODE_WIN_SHELL=1 hands the Windows spec
 back to Node.
+
+### G440: the run_script savings card no longer boots Node before the first run
+
+PostHog: "proxy GET /api/ptc/stats" (2599). With no ptc-stats.json yet (a
+user who never ran run_script) Go deferred, since load()'s emptyData()
+stamps updatedAt when Node loads. Go now stamps it the same way: one
+updatedAt while the file stays missing or unchanged (load()'s cache is
+keyed on the mtime), a new one when that changes. JSON null (load()'s
+catch) and an object without updatedAt (the spread keeps emptyData's) are
+answered too.

@@ -16,6 +16,8 @@
 package ptcstats
 
 import (
+	"errors"
+	"io/fs"
 	"log"
 	"net/http"
 	"os"
@@ -78,6 +80,15 @@ func get(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
 	if !ok {
 		return httpx.ErrDefer
 	}
+	fi, err := os.Stat(p)
+	if errors.Is(err, fs.ErrNotExist) {
+		// G440: no file yet (run_script never ran): load()'s emptyData().
+		httpx.JSON(w, r, http.StatusOK, emptyAnswer(jsonx.NewObject(), loadStamp(nil)))
+		return nil
+	}
+	if err != nil {
+		return httpx.ErrDefer
+	}
 	b, err := os.ReadFile(p)
 	if err != nil || !utf8.Valid(b) || surrogateEscape.Match(b) {
 		return httpx.ErrDefer
@@ -86,27 +97,65 @@ func get(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
 	if err != nil {
 		return httpx.ErrDefer
 	}
+	if v == nil {
+		// G440: JSON null throws on parsed.daily, and load() catches it.
+		httpx.JSON(w, r, http.StatusOK, emptyAnswer(jsonx.NewObject(), loadStamp(fi)))
+		return nil
+	}
 	parsed, ok := v.(*jsonx.Object)
-	if !ok || !parsed.Has("updatedAt") {
+	if !ok {
 		return httpx.ErrDefer
+	}
+	stamp := any(nil)
+	if !parsed.Has("updatedAt") {
+		stamp = loadStamp(fi) // G440: emptyData()'s updatedAt, the spread keeps it
 	}
 	daily, ok := sortedDaily(parsed.Val("daily"))
 	if !ok {
 		return httpx.ErrDefer
 	}
+	out := emptyAnswer(parsed, stamp)
+	out.Set("daily", daily)
+	httpx.JSON(w, r, http.StatusOK, out)
+	return nil
+}
+
+// emptyAnswer is `{available: true, ...emptyData(), ...parsed}` with
+// emptyData's updatedAt as stamp; daily is [] until the caller sets it.
+func emptyAnswer(parsed *jsonx.Object, stamp any) *jsonx.Object {
 	out := jsonx.NewObject()
 	out.Set("available", true)
 	for _, k := range []string{"totalRuns", "totalToolCalls", "totalResultTokens", "totalStdoutTokens", "totalSavedTokens"} {
 		out.Set(k, 0.0)
 	}
-	out.Set("daily", nil)
-	out.Set("updatedAt", nil)
+	out.Set("daily", []any{})
+	out.Set("updatedAt", stamp)
 	for _, k := range parsed.Keys() {
 		out.Set(k, parsed.Val(k))
 	}
-	out.Set("daily", daily)
-	httpx.JSON(w, r, http.StatusOK, out)
-	return nil
+	return out
+}
+
+// G440: load() stamps emptyData() when it reads the file again, which is
+// when the file's mtime (or its absence) changed; until then it answers
+// from its cache with the same updatedAt. Go keeps that stamp the same way.
+var (
+	stampMu  sync.Mutex
+	stampKey = "unset"
+	stampAt  string
+)
+
+func loadStamp(fi os.FileInfo) string {
+	key := "missing"
+	if fi != nil {
+		key = strconv.FormatInt(fi.ModTime().UnixNano(), 10)
+	}
+	stampMu.Lock()
+	defer stampMu.Unlock()
+	if key != stampKey {
+		stampKey, stampAt = key, Now().UTC().Format("2006-01-02T15:04:05.000Z")
+	}
+	return stampAt
 }
 
 // sortedDaily is Object.values(parsed.daily ?? {}).sort((a, b) => a.date <
