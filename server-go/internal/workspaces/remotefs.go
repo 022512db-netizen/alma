@@ -68,6 +68,17 @@ func (g *git) exists(p string) bool {
 	return exists(p)
 }
 
+// writeFile is fs.writeFileSync; a local error is Node's message.
+func (g *git) writeFile(p string, b []byte) error {
+	if g.rfs != nil {
+		return g.rfs.writeFile(p, b)
+	}
+	if err := os.WriteFile(p, b, 0o666); err != nil {
+		return errors.New(nodeErr(err, "open", p))
+	}
+	return nil
+}
+
 func (g *git) readFile(p string) ([]byte, error) {
 	if g.rfs != nil {
 		return g.rfs.readFile(p)

@@ -11,7 +11,6 @@ import (
 	"errors"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -189,25 +188,19 @@ func (g *git) initRepo() error {
 	if _, err := g.run("init"); err != nil {
 		return err
 	}
-	p := filepath.Join(g.cwd, ".gitignore")
-	if _, err := os.Stat(p); err != nil {
-		if err := os.WriteFile(p, []byte(defaultGitignore), 0o666); err != nil {
-			return errors.New(nodeErr(err, "open", p))
-		}
-		return nil
+	p := g.join(".gitignore")
+	if !g.exists(p) {
+		return g.writeFile(p, []byte(defaultGitignore))
 	}
 	content := ""
-	if b, err := os.ReadFile(p); err == nil {
+	if b, err := g.readFile(p); err == nil {
 		content = decodeUTF8(b)
 	}
 	next, ok := gitignoreBackfill(content, defaultGitignoreEntries, "# Added by Alma")
 	if !ok {
 		return nil
 	}
-	if err := os.WriteFile(p, []byte(next), 0o666); err != nil {
-		return errors.New(nodeErr(err, "open", p))
-	}
-	return nil
+	return g.writeFile(p, []byte(next))
 }
 
 // ---- status -----------------------------------------------------------------

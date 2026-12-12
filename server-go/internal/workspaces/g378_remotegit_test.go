@@ -100,10 +100,10 @@ func TestG378RemoteGit(t *testing.T) {
 		t.Errorf("ssh log %q", b)
 	}
 
-	// Routes that touch the files, a deleted host, an empty path and the
-	// kill switch stay Node's.
+	// Routes that touch the files without a host daemon (G390), a deleted
+	// host, an empty path and the kill switch stay Node's.
 	for _, c := range []struct{ method, target, why string }{
-		{http.MethodPost, "/api/workspaces/r/git/init", ""},
+		{http.MethodPost, "/api/workspaces/r/git/init", "remote workspace file"},
 		{http.MethodGet, "/api/workspaces/nohost/git/status", "remote workspace host"},
 		{http.MethodGet, "/api/workspaces/empty/git/status", "remote workspace git"},
 	} {

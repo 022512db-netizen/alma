@@ -46,8 +46,8 @@ func (s *Service) gitWorkspace(w http.ResponseWriter, r *http.Request, db *sql.D
 // diff, log, branches, remotes; since G386 also stage, unstage, discard,
 // commit, branch changes, push, pull, fetch and stash; since G388 rebase):
 // on a remote workspace they run it on the host over ssh, as Node's
-// buildRemoteGitArgs does (G378; kill switch ALMA_NODE_REMOTE_GIT=1). init
-// and worktrees, which also write the workspace's folder, stay Node's
+// buildRemoteGitArgs does (G378; kill switch ALMA_NODE_REMOTE_GIT=1).
+// Worktrees, which also make folders and workspace rows, stay Node's
 // there.
 func (s *Service) gitReadWorkspace(w http.ResponseWriter, r *http.Request, db *sql.DB) (*workspace, *git, error) {
 	ws, err := s.lookup(w, r, db)
@@ -178,7 +178,7 @@ func (s *Service) gitInit(w http.ResponseWriter, r *http.Request, _ []byte, _ bo
 	if db == nil {
 		return errDefer
 	}
-	_, g, err := s.gitWorkspace(w, r, db)
+	_, g, err := s.gitFilesWorkspace(w, r, db) // G390: a remote one too
 	if err != nil || g == nil {
 		return err
 	}

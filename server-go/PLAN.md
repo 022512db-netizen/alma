@@ -28073,3 +28073,11 @@ the resolved file through the daemon (remoteEntry keeps it in the root)
 before git add over ssh. Node writes it to the local disk there (NODE-BUG).
 gitFilesWorkspace also defers a relative remote root and
 ALMA_NODE_REMOTE_FILES=1. Test TestG389RemoteResolveAI.
+
+## G390: git init on a remote workspace in Go
+
+gitInit takes gitFilesWorkspace: `git init` over ssh, and initRepo checks,
+reads and writes .gitignore through g.exists, g.readFile and g.writeFile,
+the host daemon for a remote workspace. Node writes it on the local disk
+there (NODE-BUG). Worktrees stay Node's for a remote workspace. Test
+TestG390RemoteInit.
