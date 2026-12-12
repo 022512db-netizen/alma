@@ -101,12 +101,23 @@ func turnRunKind(gaps string) string {
 // promptKind is the "prompt" kind with the turn_prompt section that was
 // not answered in Go (G413): "<key>: <why>" or "<key> not answered in Go",
 // the key a section name of the code (promptBodyKeys, TurnPromptSections);
-// the why after it is left out.
+// of the why after it only a fixed phrase is kept (G423, promptWhyHead).
 func promptKind(rest string) string {
-	k, _, _ := strings.Cut(rest, ":")
-	k, _, _ = strings.Cut(k, " ")
-	if slices.Contains(promptBodyKeys, k) || slices.Contains(threads.TurnPromptSections, k) {
-		return "prompt " + k
+	k, tail, _ := strings.Cut(rest, " ")
+	k, colon := strings.CutSuffix(k, ":")
+	if i := strings.IndexByte(k, ':'); i >= 0 {
+		k, colon = k[:i], false
 	}
-	return "prompt"
+	if !slices.Contains(promptBodyKeys, k) && !slices.Contains(threads.TurnPromptSections, k) {
+		return "prompt"
+	}
+	switch { // G423: the fixed phrase after the section
+	case colon:
+		if h := promptWhyHead(tail); h != "" {
+			return "prompt " + k + ": " + h
+		}
+	case tail == "not answered in Go":
+		return "prompt " + k + " " + tail
+	}
+	return "prompt " + k
 }

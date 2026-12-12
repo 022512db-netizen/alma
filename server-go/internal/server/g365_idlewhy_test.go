@@ -11,7 +11,7 @@ func TestG365IdleWhyKind(t *testing.T) {
 		"tools: bad":                                      "tools",
 		"prompt system: odd":                              "prompt",
 		"prompt refs: x/y: secret":                        "prompt refs",
-		"prompt guide not answered in Go":                 "prompt guide",
+		"prompt guide not answered in Go":                 "prompt guide not answered in Go",
 		"QuickChat context: open /x/y: denied":            "quick chat",
 		"no workspace path (ALMA_NODE_SESSION_WORKSPACE)": "no workspace path",
 		idleAutoWorktree + ", thread row":                 "auto worktree",

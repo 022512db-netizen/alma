@@ -28542,3 +28542,11 @@ whose absolute path is a file (or a directory git may not enter) now gets
 {"worktrees":[]} in Go. The git routes' other deferrals name a phrase
 ("workspace has no path", "workspace path not a directory", "remote
 workspace", "git could not be started"). TestG422WorktreesNotDir.
+
+### G423: the prompt section's give-back names its fixed why
+
+"given back: prompt skills" woke Node with nothing about which of the
+skills body's many hand-offs it was. promptKind keeps "not answered in Go"
+and a fixed head of the section's why (promptWhyHeads: turnSkillsBody,
+SkillsBody, PromptBodies, turnPromptFacts, driveBorrowed; an offer gate
+reads "offer gate"), never an error's text or a skill or model name.
