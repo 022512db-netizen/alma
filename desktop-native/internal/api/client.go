@@ -310,7 +310,11 @@ func (c *Client) Models(ctx context.Context) ([]Model, error) {
 	var out struct {
 		Data []Model `json:"data"`
 	}
-	return out.Data, c.do(ctx, http.MethodGet, "/api/models", nil, &out)
+	err := c.do(ctx, http.MethodGet, "/api/models", nil, &out)
+	for i := range out.Data {
+		out.Data[i].Name = ModelDisplayName(out.Data[i].Name, out.Data[i].ID)
+	}
+	return out.Data, err
 }
 
 // Settings returns the settings object as raw sections.

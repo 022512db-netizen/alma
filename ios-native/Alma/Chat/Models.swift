@@ -425,7 +425,7 @@ struct ModelInfo: Identifiable, Sendable, Hashable {
         providerId = p
         modelId = m
         providerName = json["providerName"]?.string ?? p
-        name = json["name"]?.string ?? m
+        name = ModelInfo.displayName(json["name"]?.string, id: m)
         let caps = json["capabilities"]
         reasoning = caps?["reasoning"]?.bool ?? false
         vision = caps?["vision"]?.bool ?? false
@@ -433,5 +433,25 @@ struct ModelInfo: Identifiable, Sendable, Hashable {
         let tiers = caps?["serviceTiers"]?.array?.compactMap(\.string) ?? []
         fast = tiers.contains("priority") || (json["providerType"]?.string == "acp" && caps?["acpFastMode"]?.bool == true)
         fastByDefault = caps?["defaultServiceTier"]?.string == "priority"
+    }
+
+    /// The name a picker shows for a model: `name` as the server lists it, or
+    /// the model `id` in place of a blank one or of a name that is only the
+    /// " · <source>" half — a Magpie routing group with no name of its own
+    /// reached Alma as " · routing group", three groups as three identical
+    /// rows (X: @Orz_C). A group shows its own id ("fast" of group/fast)
+    /// before "· routing group". Mirrors electron/model-display-name.ts.
+    static func displayName(_ name: String?, id: String) -> String {
+        let n = (name ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if n.isEmpty { return id }
+        guard n.hasPrefix("·") else { return n }
+        let source = n.dropFirst().trimmingCharacters(in: .whitespacesAndNewlines)
+        if source.isEmpty { return id }
+        var base = id
+        if source.caseInsensitiveCompare("routing group") == .orderedSame,
+           let slash = id.lastIndex(of: "/"), id.index(after: slash) < id.endIndex {
+            base = String(id[id.index(after: slash)...])
+        }
+        return "\(base) · \(source)"
     }
 }

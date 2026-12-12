@@ -492,7 +492,7 @@ data class ModelInfo(
                 providerId = p,
                 providerName = json["providerName"]?.string ?: p,
                 modelId = m,
-                name = json["name"]?.string ?: m,
+                name = modelDisplayName(json["name"]?.string, m),
                 reasoning = caps?.get("reasoning")?.bool ?: false,
                 vision = caps?.get("vision")?.bool ?: false,
                 reasoningLevels = caps?.get("reasoningLevels")?.array?.mapNotNull { it.string } ?: emptyList(),
@@ -502,6 +502,23 @@ data class ModelInfo(
             )
         }
     }
+}
+
+/** The name a picker shows for a model: [name] as the server lists it, or
+ *  the model [id] in place of a blank one or of a name that is only the
+ *  " · <source>" half — a Magpie routing group with no name of its own
+ *  reached Alma as " · routing group", three groups as three identical rows
+ *  (X: @Orz_C). A group shows its own id ("fast" of group/fast) before
+ *  "· routing group". Mirrors electron/model-display-name.ts. */
+fun modelDisplayName(name: String?, id: String): String {
+    val n = name?.trim().orEmpty()
+    if (n.isEmpty()) return id
+    if (!n.startsWith("·")) return n
+    val source = n.substring(1).trim()
+    if (source.isEmpty()) return id
+    val slash = id.lastIndexOf('/')
+    val base = if (source.equals("routing group", ignoreCase = true) && slash >= 0 && slash < id.length - 1) id.substring(slash + 1) else id
+    return "$base · $source"
 }
 
 fun MessageMetadata.withSlot(slot: String?): MessageMetadata =

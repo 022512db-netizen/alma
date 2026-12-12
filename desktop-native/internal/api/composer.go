@@ -61,7 +61,11 @@ func (c *Client) CmpModels(ctx context.Context) ([]CmpModel, error) {
 	var out struct {
 		Data []CmpModel `json:"data"`
 	}
-	return out.Data, c.do(ctx, http.MethodGet, "/api/models", nil, &out)
+	err := c.do(ctx, http.MethodGet, "/api/models", nil, &out)
+	for i := range out.Data {
+		out.Data[i].Name = ModelDisplayName(out.Data[i].Name, out.Data[i].ID)
+	}
+	return out.Data, err
 }
 
 // cmpRaw posts a raw body and decodes the JSON answer.

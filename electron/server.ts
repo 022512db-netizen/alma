@@ -479,6 +479,7 @@ import { withUsageTracking } from './usage-tracking';
 import { goCallSession, runInLlmSession } from './llm-session';
 import { setHerdrCallRelay } from './herdr/client';
 import { applyGatewayModelHints, firstOfEachId, gatewayListHeaders, gatewayModelApiFormat, isMagpieProvider, resolveCustomApiFormat } from './gateway-model-hints';
+import { modelDisplayName } from './model-display-name';
 import { imagePromptOf } from './image-prompt';
 import { startGatewayLimitsRefresh } from './gateway-limits-refresh';
 import { withInferredReasoningLevels } from './reasoning-levels';
@@ -11488,7 +11489,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 return enabledModelIds.map(modelId => {
                     // Get model data from availableModels
                     const modelData = modelDataMap.get(modelId);
-                    const displayName = modelData?.name || modelId;
+                    // A blank or source-only name (" · routing group") shows the id: see modelDisplayName.
+                    const displayName = modelDisplayName(modelData?.name, modelId);
                     // Prefer capabilities persisted at fetch time (authoritative for providers like
                     // Kimi Coding Plan that return supports_* directly) over models.dev lookup.
                     const storedCaps = modelData?.capabilities;

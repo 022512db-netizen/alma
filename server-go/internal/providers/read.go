@@ -232,11 +232,8 @@ func (s *Service) Models(w http.ResponseWriter, r *http.Request, _ []byte, _ boo
 		o.Set("providerType", e.typ)
 		o.Set("providerIcon", IconOf(e.row))
 		o.Set("id", e.modelID)
-		name := propOf(e.data, "name")
-		if !jsonx.Truthy(name) {
-			name = e.modelID
-		}
-		o.Set("name", name)
+		// a blank or source-only name (" · routing group") shows the id
+		o.Set("name", modelDisplayName(propOf(e.data, "name"), e.modelID))
 		if d := propOf(e.data, "description"); jsonx.Truthy(d) {
 			o.Set("description", d)
 		}
