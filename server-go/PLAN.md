@@ -28925,3 +28925,23 @@ empty, so Go answers as Node would: BashOutput throws "Background shell
 <id> not found. Recent shells:\n", KillShell gives {killed: false,
 signal: null}. With Node up the call stays Node's, noted "shell not Go's".
 Kill switch: ALMA_NODE_GEN_LAZY_SHELLS=1.
+
+## G461: Go downloads the local embedding model
+
+PostHog's top remaining wake was ActivityMemoryPush "local model not
+downloaded" (10 users): Go runs the three Xenova models but a model not on
+disk woke Node for transformers.js to fetch it. While the Node child holds
+nothing, localembed.Runner now fetches config.json, tokenizer_config.json,
+tokenizer.json and onnx/model_quantized.onnx from
+huggingface.co/<hfId>/resolve/main/ into <userData>/embedding-models/<hfId>/
+through providers.Streamer (proxy and CA settings), one file at a time to a
+temporary name, with a 60 s stall guard, then loads the model. The state
+is Node's downloadProgress (same keys and order), broadcast as
+local-embedding-progress on /ws/memory and answered by GET
+/api/local-embeddings/progress while it is Go's. POST
+/api/local-embeddings/download starts it in Go for a Go model; BGE stays
+Node's. Delete cancels a Go download. A failure is a plain error
+(activity push skips, as with any embedding failure), with
+transformers.js's message ("Could not locate file: ..."). Node up, or a
+proxy Go does not port: Node's as before. Kill switch
+ALMA_NODE_GEN_LAZY_EMBED_DOWNLOAD=1.

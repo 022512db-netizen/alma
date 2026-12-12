@@ -8,7 +8,9 @@
 // themselves run in Node's worker, so a delete first asks Node to release a
 // resident copy (op "unload"), and a download is started there (op
 // "download") once Go has checked the body. GET /api/local-embeddings/progress
-// stays in Node: it is the worker's live state.
+// stays in Node: it is the worker's live state. G461: Go fetches and loads
+// a model it runs while the Node child holds nothing (the server answers
+// the progress while that state is Go's).
 //
 // Left to Node: a body express reads differently (no body or not JSON, lone
 // surrogates, compressed, over the limit), a modelId that is truthy but not a
@@ -169,6 +171,13 @@ func (s *Service) download(w http.ResponseWriter, r *http.Request, raw []byte, o
 	id, ok := v.(string)
 	if !ok {
 		return httpx.ErrDefer // loadModel(5) and the like: Node's own behaviour
+	}
+	if s.Runner.StartLoad(id) { // G461: Go fetches and loads it
+		o := jsonx.NewObject()
+		o.Set("success", true)
+		o.Set("message", "Download started")
+		httpx.JSON(w, r, http.StatusOK, o)
+		return nil
 	}
 	if err := s.Bridge(r.Context(), "download", id); err != nil {
 		if r.Context().Err() != nil {

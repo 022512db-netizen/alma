@@ -279,6 +279,10 @@ func (s *Server) remoteHostReport(ctx context.Context, id string, marks []any, i
 // not started has no worker and no download, so its localEmbeddingService
 // holds the initial { status: 'idle', modelId: null, progress: 0 }.
 func (s *Server) localEmbedProgressIdle(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
+	if o, ok := s.localEmbed.Progress(); ok { // G461: a download of Go's
+		httpx.JSON(w, r, http.StatusOK, o)
+		return nil
+	}
 	if !s.idleFor("LOCALEMBED") {
 		return httpx.ErrDefer
 	}

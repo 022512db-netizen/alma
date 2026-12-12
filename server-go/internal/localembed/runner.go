@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/embedrun"
+	"github.com/yetone/alma/server-go/internal/jsonx"
 )
 
 // ErrNode means the model is Node's to run: not downloaded yet (Node
@@ -47,11 +48,21 @@ type Runner struct {
 	Load     func(dir string) (*embedrun.Model, error) // nil: embedrun.Load
 	Logf     func(format string, args ...any)          // nil: quiet
 
+	// G461: a GoModels model not on disk is fetched through Fetch while
+	// NodeIdle says the Node child holds nothing; either nil: Node
+	// fetches it. Broadcast sends local-embedding-progress (nil: quiet).
+	Fetch     Fetcher
+	NodeIdle  func() bool
+	Broadcast func(progress *jsonx.Object)
+
 	mu     sync.Mutex
 	loadMu sync.Mutex
 	loaded map[string]*goModel // by HF id
 	failed map[string]fileStamp
 	armed  bool // an idle sweep is scheduled
+	dls    map[string]*modelDownload
+	prog   progressState // downloadProgress while it is Go's
+	sentAt time.Time     // the last broadcast
 }
 
 type goModel struct {
@@ -95,6 +106,9 @@ func (r *Runner) Embed(ctx context.Context, model, text string) ([]float32, erro
 	hfID, ok := r.goHF(model)
 	if !ok {
 		return nil, nodeWhy("local model not run in Go")
+	}
+	if err := r.ensureDownloaded(ctx, hfID); err != nil { // G461
+		return nil, err
 	}
 	gm, err := r.get(hfID)
 	if err != nil {
@@ -183,6 +197,11 @@ func (r *Runner) Release(hfID string) {
 	_, had := r.loaded[hfID]
 	delete(r.loaded, hfID)
 	delete(r.failed, hfID)
+	r.cancelDownloadLocked(hfID) // G461
+	if had && r.prog.status != "" {
+		// releaseForDelete: updateProgress, which keeps the other fields.
+		r.prog.status, r.prog.modelID, r.prog.progress = "idle", nil, 0
+	}
 	r.mu.Unlock()
 	if had {
 		r.logf("[LocalEmbedding] Unloaded Go model (deleted): %s", hfID)

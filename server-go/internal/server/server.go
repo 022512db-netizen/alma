@@ -1193,7 +1193,16 @@ func New(cfg Config) *Server {
 		}
 		return s.Threads.Fence(ctx)
 	})
-	s.localEmbed = &localembed.Runner{CacheDir: filepath.Join(s.cfg.DataDir, "embedding-models"), Logf: log.Printf} // G263
+	s.localEmbed = &localembed.Runner{CacheDir: filepath.Join(s.cfg.DataDir, "embedding-models"), Logf: log.Printf, // G263
+		// G461: Go fetches a model it runs while Node holds nothing.
+		Fetch:     &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy},
+		NodeIdle:  func() bool { return s.SmallWS.Owned() && s.idleFor("EMBED_DOWNLOAD") },
+		Broadcast: func(p *jsonx.Object) {
+			if s.SmallWS.Owned() {
+				s.SmallWS.MemoryEvent("local-embedding-progress", p)
+			}
+		},
+	}
 	(&localembed.Service{DataDir: s.cfg.DataDir, Bridge: s.Bridge.LocalEmbeddings, Runner: s.localEmbed}).Register(r) // B81
 	s.Caps = &modelcaps.Catalog{DB: s.DB, Fetch: func(ctx context.Context, url string, headers [][2]string) (any, error) {
 		return providers.NetFetchJSON(ctx, s.DB, s.systemProxy, url, headers)
