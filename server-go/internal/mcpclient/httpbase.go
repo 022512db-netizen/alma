@@ -73,6 +73,15 @@ func (r *remote) commonHeaders(ctx context.Context, sessionID, protocolVersion s
 	if protocolVersion != "" {
 		h.Set("mcp-protocol-version", protocolVersion)
 	}
+	// Alma by name, not Go-http-client, and the chat a call is for as the
+	// same x-session-id its model calls carry (X-Magpie-Session too, the one
+	// Magpie's MCP routes read), so a gateway such as Magpie files the
+	// search an MCP tool runs under the conversation (Discord: xinmm).
+	h.Set("User-Agent", "alma")
+	if s := sessionOf(ctx); s != "" {
+		h.Set("x-session-id", s)
+		h.Set("X-Magpie-Session", s)
+	}
 	if r.headers != nil {
 		for _, k := range r.headers.Keys() {
 			v := r.headers.Val(k)
@@ -279,4 +288,23 @@ func rpcErrorIn(body string) *McpError {
 	code, _ := e.Val("code").(float64)
 	msg, _ := e.Val("message").(string)
 	return &McpError{Code: code, Message: msg, Data: e.Val("data")}
+}
+
+type sessionKey struct{}
+
+// WithSession is ctx with session as the chat the MCP calls made under it
+// are for: their requests name it (commonHeaders).
+func WithSession(ctx context.Context, session string) context.Context {
+	if session == "" {
+		return ctx
+	}
+	return context.WithValue(ctx, sessionKey{}, session)
+}
+
+func sessionOf(ctx context.Context) string {
+	if ctx == nil {
+		return ""
+	}
+	s, _ := ctx.Value(sessionKey{}).(string)
+	return s
 }

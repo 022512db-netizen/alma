@@ -12,6 +12,7 @@ import { loadMcpSdk, mcpSdk } from './mcp-sdk';
 import * as http from 'http'; // go-bridge(mcp)
 import { isMCPStdioConfig, isMCPRemoteConfig, type MCPServerConfigData, type MCPStdioConfigData, type MCPRemoteConfigData } from './database-schema';
 import { mcpOAuthManager } from './mcp-oauth-service';
+import { currentLlmSession } from './llm-session';
 import { healToolInput } from './tools/toolCallRepair';
 import {
     extractToolResultSafetyDirective,
@@ -241,6 +242,24 @@ async function connectMCPClient(client: Client, transport: Transport, seconds: n
 // go-bridge(turns) B7: marks the tools getMCPToolSet / getMCPResourceToolSet
 // build (wrapToolsWithHooks' spread keeps it), so a Go turn can admit them and
 // run the call itself on the connection the Go server already owns.
+/**
+ * fetch for Node's own MCP transports: each request says it is Alma and names
+ * the chat it is for (currentLlmSession) as x-session-id and
+ * X-Magpie-Session, as Go's mcpclient does, so a gateway such as Magpie files
+ * an MCP tool's search under the conversation (Discord: xinmm). A header the
+ * server's config sets wins.
+ */
+export function mcpSessionFetch(input: string | URL | Request, init?: RequestInit): Promise<Response> {
+    const headers = new Headers(init?.headers);
+    if (!headers.has('user-agent')) headers.set('user-agent', 'alma');
+    const session = currentLlmSession();
+    if (session) {
+        if (!headers.has('x-session-id')) headers.set('x-session-id', session);
+        if (!headers.has('x-magpie-session')) headers.set('x-magpie-session', session);
+    }
+    return fetch(input, { ...init, headers });
+}
+
 export const MCP_TOOL_META = Symbol.for('alma.mcpTool');
 export type MCPToolMeta = { server: string; tool: string } | { resource: 'list' | 'read' };
 
@@ -689,6 +708,7 @@ class MCPClientManager extends EventEmitter {
                 requestInit: {
                     headers: config.headers,
                 },
+                fetch: mcpSessionFetch,
                 authProvider,
             });
             const sseClient = new Client({
@@ -707,6 +727,7 @@ class MCPClientManager extends EventEmitter {
             requestInit: {
                 headers: config.headers,
             },
+            fetch: mcpSessionFetch,
             authProvider,
         });
         const streamableClient = new Client({
@@ -734,6 +755,7 @@ class MCPClientManager extends EventEmitter {
                 requestInit: {
                     headers: config.headers,
                 },
+                fetch: mcpSessionFetch,
                 authProvider,
             });
             const sseClient = new Client({
@@ -765,7 +787,9 @@ class MCPClientManager extends EventEmitter {
         // go-bridge(mcp): the arguments are healed here, the call runs in Go.
         if (this.goMCP) {
             const schema = this.servers.get(serverName)?.tools.find(t => t.name === toolName)?.inputSchema;
-            return (await this.goCall('callTool', { serverName, toolName, args: normalizeMCPToolArgs(schema, args) })).result;
+            // session: the chat the call is for, which Go's request names
+            // as x-session-id / X-Magpie-Session (Discord: xinmm).
+            return (await this.goCall('callTool', { serverName, toolName, args: normalizeMCPToolArgs(schema, args), session: currentLlmSession() })).result;
         }
         const instance = this.servers.get(serverName);
         if (!instance || !instance.initialized) {

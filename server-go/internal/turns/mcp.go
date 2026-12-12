@@ -204,11 +204,25 @@ func (t *turn) callMCPTool(ctx context.Context, host MCPHost, server, tool strin
 			callArgs = parsed
 		}
 	}
-	res, err := host.CallTool(ctx, server, tool, callArgs, hasArgs)
+	res, err := host.CallTool(mcpclient.WithSession(ctx, turnSession(t.p)), server, tool, callArgs, hasArgs)
 	if err != nil {
 		return jsjson.Obj("__mcp_error", true, "message", err.Error()), err
 	}
 	return fromJSONX(res), nil
+}
+
+// turnSession is the x-session-id the turn's model calls carry
+// (turnHeaders): its MCP calls name the same chat (Discord: xinmm).
+func turnSession(p *nodebridge.TurnPrepareResponse) string {
+	if p == nil {
+		return ""
+	}
+	for k, v := range p.RequestHeaders {
+		if strings.EqualFold(k, "x-session-id") && v != "" {
+			return v
+		}
+	}
+	return p.ThreadID
 }
 
 // CallMCPHealed is callTool from outside a turn (G343: the MCP memory

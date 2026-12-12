@@ -24,7 +24,8 @@ vi.mock('@modelcontextprotocol/sdk/client/streamableHttp.js', () => ({
     StreamableHTTPClientTransport: vi.fn(),
 }));
 
-import { toDnsFormat, sanitizeMCPToolName, buildMCPToolId, normalizeMCPToolArgs } from './mcp-client';
+import { toDnsFormat, sanitizeMCPToolName, buildMCPToolId, normalizeMCPToolArgs, mcpSessionFetch } from './mcp-client';
+import { runInLlmSession } from './llm-session';
 
 describe('toDnsFormat', () => {
     test('lowercases and replaces non-alphanumeric chars', () => {
@@ -144,5 +145,28 @@ describe('normalizeMCPToolArgs', () => {
     test('keeps the arguments when the server has no schema', () => {
         const args = { wait_secs: '60' };
         expect(normalizeMCPToolArgs(undefined, args)).toBe(args);
+    });
+});
+
+describe('mcpSessionFetch (Discord: xinmm)', () => {
+    test('names the chat and Alma; a configured header wins', async () => {
+        const seen: Headers[] = [];
+        const orig = globalThis.fetch;
+        globalThis.fetch = (async (_u: unknown, init?: RequestInit) => {
+            seen.push(new Headers(init?.headers));
+            return new Response('{}');
+        }) as typeof fetch;
+        try {
+            await mcpSessionFetch('http://x/mcp', { headers: { 'X-Magpie-Session': 'fixed' } });
+            await runInLlmSession('th-1', () => mcpSessionFetch('http://x/mcp', { headers: { a: 'b' } }));
+        } finally {
+            globalThis.fetch = orig;
+        }
+        expect(seen[0].get('user-agent')).toBe('alma');
+        expect(seen[0].get('x-session-id')).toBeNull();
+        expect(seen[0].get('x-magpie-session')).toBe('fixed');
+        expect(seen[1].get('x-session-id')).toBe('th-1');
+        expect(seen[1].get('x-magpie-session')).toBe('th-1');
+        expect(seen[1].get('a')).toBe('b');
     });
 });

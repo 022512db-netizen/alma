@@ -49,7 +49,7 @@ func (m *Manager) ServeBridge(w http.ResponseWriter, r *http.Request) {
 	case "callTool":
 		args, has := req.Get("args")
 		var res any
-		res, opErr = m.CallTool(ctx, str("serverName"), str("toolName"), args, has)
+		res, opErr = m.CallTool(WithSession(ctx, str("session")), str("serverName"), str("toolName"), args, has)
 		if opErr == nil {
 			out.Set("result", res)
 		}
