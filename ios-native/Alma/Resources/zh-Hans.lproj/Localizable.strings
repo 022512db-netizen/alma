@@ -1285,6 +1285,11 @@
 "No projects" = "没有 Project";
 "Add to Project" = "加入 Project";
 "Couldn't add to the project" = "无法加入 Project";
+
+/* Sync from Agents (X: @Orz_C): every agent chat becomes a card on the board (BoardsView.swift). */
+"Sync from Agents" = "从 Agent 整理";
+"Couldn't sync from agents" = "无法从 Agent 整理";
+
 "Export log" = "导出日志";
 "Range" = "范围";
 "Last 10 Minutes" = "最近 10 分钟";

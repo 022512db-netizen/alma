@@ -54,6 +54,9 @@ struct BoardsView: View {
                 Menu("More", systemImage: "ellipsis") {
                     Button("Board Settings", systemImage: "slider.horizontal.3") { editingBoard = true }
                         .disabled(board == nil)
+                    // Sync from Agents (X: @Orz_C)
+                    Button("Sync from Agents", systemImage: "arrow.triangle.2.circlepath") { gather() }
+                        .disabled(board == nil)
                     Button("New Board", systemImage: "plus.rectangle.on.rectangle") { creatingBoard = true }
                 }
             }
@@ -249,6 +252,26 @@ struct BoardsView: View {
         // Board project sync (X: @JonahFu): and the project's moves.
         await store.syncProject(shownID, api: app.boardsAPI)
         await store.open(shownID, api: app.boardsAPI)
+    }
+
+    // Sync from Agents (X: @Orz_C)
+    /// Every agent chat no card holds comes onto the board shown.
+    private func gather() {
+        guard let id = shownID else { return }
+        Haptics.impact(.light)
+        Task {
+            do {
+                if let why = try await store.gather(id, api: app.boardsAPI) {
+                    Haptics.notify(.error)
+                    problem = Problem(title: String(localized: "Couldn't sync from agents"), message: why)
+                } else {
+                    Haptics.notify(.success)
+                }
+            } catch {
+                Haptics.notify(.error)
+                problem = Problem(title: String(localized: "Couldn't sync from agents"), message: error.localizedDescription)
+            }
+        }
     }
 
     private func createIssue(_ card: BoardCard) {

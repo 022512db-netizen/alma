@@ -358,6 +358,26 @@ final class BoardStore {
         put(card)
     }
 
+    // Sync from Agents (X: @Orz_C)
+    /// Every agent chat on the Mac no card holds becomes a card on this
+    /// board; the board is fetched again after. Returns why the chat that
+    /// words the cards couldn't be sent. A Mac on an older Alma has no such
+    /// call: that is said as such.
+    @discardableResult
+    func gather(_ id: String, api: AlmaAPI?) async throws -> String? {
+        let result: BoardGather
+        do {
+            result = try await editing(api) { try await $0.gather(board: id) }
+        } catch let e as BoardError where e.unsupported {
+            throw BoardError(status: e.status, code: e.code, message: String(localized: "Update Alma on your computer to do this from here."))
+        }
+        if let b = result.board {
+            if let i = boards.firstIndex(where: { $0.id == id }) { boards[i] = b }
+            if openID == id { board = b }
+        }
+        return result.error
+    }
+
     /// Puts the card in its board's project (Board project sync, X: @JonahFu).
     /// A 409 (already in it, or being added) only refetches the board.
     func addToProject(_ id: String, api: AlmaAPI?) async throws {

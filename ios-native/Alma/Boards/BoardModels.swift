@@ -428,6 +428,19 @@ struct PaneBoard: Hashable, Sendable {
     let board: Board
 }
 
+/// What Sync from Agents did (`POST /api/boards/:id/gather`, X: @Orz_C).
+struct BoardGather: Sendable {
+    let board: Board?
+    /// Cards new on the board.
+    let added: Int
+    /// The cards handed to the chat that words them.
+    let cards: [String]
+    /// That chat.
+    let paneId: String?
+    /// Why that chat couldn't be sent; the cards still came.
+    let error: String?
+}
+
 /// The Mac's answer when a board call fails: `{ error: { code, message } }`.
 struct BoardError: Error, LocalizedError, Sendable {
     let status: Int
@@ -539,6 +552,19 @@ struct BoardAPI: Sendable {
     /// with `projectSyncError` when that failed.
     func syncProject(board: String) async throws -> Board? {
         try await call("POST", "/api/boards/\(Self.id(board))/project/sync", .object([:]))["board"].flatMap(Board.init)
+    }
+
+    // Sync from Agents (X: @Orz_C)
+    /// Every agent chat no card holds becomes a card on the board, and a
+    /// chat is sent to word them: the board after, and why that chat
+    /// couldn't be sent (the cards still came).
+    func gather(board: String) async throws -> BoardGather {
+        let j = try await call("POST", "/api/boards/\(Self.id(board))/gather", .object([:]))
+        return BoardGather(board: j["board"].flatMap(Board.init),
+                           added: j["added"]?.int ?? 0,
+                           cards: j["cards"]?.array?.compactMap(\.string) ?? [],
+                           paneId: j["paneId"]?.string,
+                           error: Self.message(j["error"]))
     }
 
     /// Puts the card in its board's project: the card, now with its `item`.

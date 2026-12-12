@@ -721,4 +721,58 @@ final class BoardStoreTests: XCTestCase {
         }
         XCTAssertNil(store.card("c3")?.item)
     }
+
+    // MARK: Sync from Agents (X: @Orz_C)
+
+    /// Sync from Agents posts `{}` to the board's gather, takes the board it
+    /// sends back and fetches the cards again; the Mac's `error` (no chat
+    /// could be sent) comes back, a 502 is its message, and an older Mac
+    /// without the call is told to update.
+    func testGather() async throws {
+        let mac = Scripted()
+        mac.routes["GET /api/boards"] = (200, ["boards": [Self.board]])
+        mac.routes["GET /api/boards/b1"] = (200, ["board": Self.board, "cards": [Self.card("c1", "todo")]])
+        let store = BoardStore()
+        let api = AlmaAPI(backend: mac)
+        await store.refreshList(api: api)
+        await store.open("b1", api: api)
+
+        guard case .object(var after) = Self.board else { return XCTFail() }
+        after["counts"] = ["todo": 1, "doing": 1, "review": 0, "done": 0, "needsYou": 0]
+        mac.routes["GET /api/boards/b1"] = (200, ["board": .object(after), "cards": [Self.card("c1", "todo"), Self.card("c2", "doing", status: "working")]])
+        mac.routes["POST /api/boards/b1/gather"] = (200, ["board": .object(after), "added": 1, "cards": ["c2"], "paneId": "p9"])
+        let why = try await store.gather("b1", api: api)
+        XCTAssertNil(why)
+        XCTAssertEqual(mac.bodies["POST /api/boards/b1/gather"], .object([:]))
+        XCTAssertEqual(store.board?.counts[.doing], 1)
+        XCTAssertEqual(store.boards.first?.counts[.doing], 1)
+        // The cards come with the fetch after the edit.
+        for _ in 0..<50 where store.card("c2") == nil { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertEqual(store.cards(in: .doing).map(\.id), ["c2"])
+
+        let nowhere = "Say where it runs: set the board’s workspace or folder."
+        mac.routes["POST /api/boards/b1/gather"] = (200, ["board": .object(after), "added": 0, "cards": ["c2"], "error": .string(nowhere)])
+        let decoded = try await BoardAPI(backend: mac).gather(board: "b1")
+        XCTAssertEqual(decoded.added, 0)
+        XCTAssertEqual(decoded.cards, ["c2"])
+        XCTAssertNil(decoded.paneId)
+        let refused = try await store.gather("b1", api: api)
+        XCTAssertEqual(refused, nowhere)
+
+        mac.routes["POST /api/boards/b1/gather"] = (502, ["error": ["code": "herdr_unavailable", "message": "herdr is not running"]])
+        do {
+            try await store.gather("b1", api: api)
+            XCTFail("no error")
+        } catch {
+            XCTAssertEqual(error.localizedDescription, "herdr is not running")
+        }
+
+        mac.routes["POST /api/boards/b1/gather"] = nil
+        do {
+            try await store.gather("b1", api: api)
+            XCTFail("no error")
+        } catch {
+            XCTAssertEqual(error.localizedDescription, String(localized: "Update Alma on your computer to do this from here."))
+        }
+    }
 }

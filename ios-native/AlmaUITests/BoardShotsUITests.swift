@@ -185,6 +185,32 @@ final class BoardShotsUITests: XCTestCase {
         shot("boards-empty")
     }
 
+    /// Sync from Agents (X: @Orz_C): the board's More menu brings every
+    /// agent chat no card holds onto the board, a working one in In progress.
+    func testSyncFromAgents() throws {
+        let app = launch()
+        XCTAssertTrue(card(app, "Add a dark variant of the app icon").waitForExistence(timeout: 30), "the board didn't open")
+        sleep(1)
+        app.buttons["More"].firstMatch.tap()
+        let sync = app.buttons["Sync from Agents"].firstMatch
+        XCTAssertTrue(sync.waitForExistence(timeout: 5), "no Sync from Agents in the board's menu")
+        sleep(1)
+        shot("board-more-menu")
+        sync.tap()
+        show(app, "In progress")
+        XCTAssertTrue(card(app, "Index the docs for search").waitForExistence(timeout: 10), "the working chat didn't come onto the board")
+        XCTAssertFalse(app.alerts.firstMatch.exists, "an error after a sync that worked")
+        sleep(1)
+        shot("board-synced")
+        // Again: no chat gets a second card.
+        let rows = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Index the docs for search'"))
+        let once = rows.count
+        app.buttons["More"].firstMatch.tap()
+        app.buttons["Sync from Agents"].firstMatch.tap()
+        sleep(2)
+        XCTAssertEqual(rows.count, once, "a chat got a second card")
+    }
+
     /// The agents page's menu offers Boards once the Mac has them.
     func testMenuEntry() throws {
         let app = launch(["ALMA_DEV_BOARD_HOME": "1"])

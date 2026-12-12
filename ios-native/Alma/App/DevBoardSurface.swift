@@ -339,6 +339,27 @@ final class FakeBoardBackend: Backend, @unchecked Sendable {
                 cards.insert(c, at: same.last.map { $0 + 1 } ?? cards.endIndex)
                 changed = .some(id)
                 return ok(["card": view(c)])
+            case "POST :b/gather":
+                // Sync from Agents (X: @Orz_C): the fixture's agent chats no
+                // card holds become cards, working or waiting ones in In progress.
+                guard let b = boards.first(where: { $0["id"]?.string == id }) else { return error(404, "not_found", "No board \(id)") }
+                let chats: [(pane: String, status: String, agent: String, workspace: String, title: String)] = [
+                    ("p5", "working", "codex", "magpie", "Index the docs for search"),
+                    ("p8", "idle", "claude", "website", "Rewrite the hero"),
+                ]
+                let held = Set(cards.compactMap { $0["chat"]?["paneId"]?.string })
+                var added = 0
+                for chat in chats where !held.contains(chat.pane) {
+                    nextID += 1
+                    let col = chat.status == "working" || chat.status == "blocked" ? "doing" : "review"
+                    cards.append(["id": .string("c\(nextID)"), "boardId": .string(id), "title": .string(chat.title), "body": "", "column": .string(col),
+                                  "tracked": true, "chat": ["paneId": .string(chat.pane), "workspaceId": "w2", "workspace": .string(chat.workspace),
+                                                           "agent": .string(chat.agent), "status": .string(chat.status), "title": .string(chat.title)]])
+                    added += 1
+                }
+                let tracked = cards.filter { $0["boardId"]?.string == id && $0["tracked"]?.bool == true }.compactMap { $0["id"] }
+                if added > 0 { changed = .some(id) }
+                return ok(["board": boardView(b), "added": .number(Double(added)), "cards": .array(tracked), "paneId": "p10"])
             default:
                 return error(404, "not_found", "No route \(method) \(path)")
             }
