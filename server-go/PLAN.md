@@ -28023,3 +28023,12 @@ delete is rm {recursive}. Paths follow resolveWorkspaceEntry with POSIX
 rules (joined under the root, the root itself only for mkdir; a rename's
 new name stays in the old entry's folder). No daemons, a relative root and
 ALMA_NODE_REMOTE_FILES=1 still defer. Test TestG384RemoteFileOps.
+
+## G385: uploading into a remote workspace in Go
+
+POST /api/workspaces/:id/files-upload deferred a remote workspace. Node's
+uploadWorkspaceFile writes through wfsWriteFile with the row's host: the
+daemon's writeFile {b64, mkdirp: true} at resolveWorkspaceEntry (POSIX),
+and unique=1 asks the daemon's stat for each candidate name, any failure
+counting as free. A daemon error is 500 "Failed to upload file: <message>".
+Test TestG385RemoteUpload.

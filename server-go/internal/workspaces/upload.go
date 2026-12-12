@@ -4,15 +4,17 @@ package workspaces
 // electron/server.ts: the request's bytes written to ?path= in the
 // workspace, its folders too. unique=1 keeps a file already there and
 // writes "name 2.ext" instead (Finder's rule). A remote workspace's file
-// goes through its host's daemon, which stays Node's.
+// goes through its host's daemon (G385).
 
 import (
+	"encoding/base64"
 	"fmt"
 	"mime"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 )
@@ -35,9 +37,13 @@ func (s *Service) upload(w http.ResponseWriter, r *http.Request, raw []byte, ove
 		httpx.Error(w, r, 400, "File path is required")
 		return nil
 	}
-	ws, err := s.localWorkspace(w, r, db)
+	ws, err := s.lookup(w, r, db)
 	if err != nil || ws == nil {
 		return err
+	}
+	if host := ws.RemoteHostID(); host != "" {
+		u, _, _ := qone(q, "unique")
+		return s.remoteUpload(w, r, ws, host, rel, u == "1", data)
 	}
 	root := ws.Path()
 	resolve := func(p string) (string, bool, bool) {
@@ -145,4 +151,42 @@ func freeUploadName(rel string, exists func(string) (bool, bool)) (string, bool,
 		}
 	}
 	return "", true, fmt.Errorf("No free name for %s", rel)
+}
+
+// remoteUpload is uploadWorkspaceFile for a remote workspace (G385): the
+// free name found with the daemon's stat (any failure counts as free, as
+// Node's), then writeFile with mkdirp.
+func (s *Service) remoteUpload(w http.ResponseWriter, r *http.Request, ws *workspace, host, rel string, unique bool, data []byte) error {
+	if !s.remoteWritable(ws) {
+		return httpx.DeferBecause("remote workspace file")
+	}
+	ctx := r.Context()
+	target := rel
+	if unique {
+		exists := func(p string) (bool, bool) {
+			full, ok := remoteEntry(ws.Path(), p, false)
+			if !ok {
+				return false, true
+			}
+			_, err := s.RemoteCall(ctx, host, "stat", map[string]any{"path": full}, 60*time.Second)
+			return err == nil, true
+		}
+		name, _, err := freeUploadName(rel, exists)
+		if err != nil {
+			httpx.Error(w, r, 500, "Failed to upload file: "+err.Error())
+			return nil
+		}
+		target = name
+	}
+	full, ok := remoteEntry(ws.Path(), target, false)
+	if !ok {
+		httpx.Error(w, r, 403, "Access denied: path traversal detected")
+		return nil
+	}
+	params := map[string]any{"path": full, "b64": base64.StdEncoding.EncodeToString(data), "mkdirp": true}
+	if _, err := s.RemoteCall(ctx, host, "writeFile", params, 60*time.Second); err != nil {
+		return remoteFail(w, r, err, "Failed to upload file: ", nil)
+	}
+	httpx.JSON(w, r, 200, obj("success", true, "path", target, "bytes", len(data)))
+	return nil
 }
