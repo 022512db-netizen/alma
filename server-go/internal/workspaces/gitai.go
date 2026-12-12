@@ -190,7 +190,9 @@ func (s *Service) generateCommitMessage(w http.ResponseWriter, r *http.Request, 
 	if db == nil {
 		return errDefer
 	}
-	ws, err := s.localWorkspace(w, r, db)
+	// A remote workspace's staged diff is read on its host over ssh, as
+	// Node's runWithWorkspaceHost scope does (G387).
+	ws, err := s.lookup(w, r, db)
 	if err != nil || ws == nil {
 		return err
 	}
@@ -214,7 +216,7 @@ func (s *Service) generateCommitMessage(w http.ResponseWriter, r *http.Request, 
 		httpx.Error(w, r, 400, noToolProvider)
 		return nil
 	}
-	_, g, err := s.gitWorkspace(w, r, db)
+	_, g, err := s.gitReadWorkspace(w, r, db)
 	if err != nil || g == nil {
 		return err
 	}

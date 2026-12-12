@@ -28042,3 +28042,12 @@ gitReadWorkspace (G378's ssh runner) instead of deferring. init (writes
 .gitignore), worktrees, rebase and conflicts read or write the folder
 itself and stay Node's there. Kill switch ALMA_NODE_REMOTE_GIT=1. Test
 TestG386RemoteGitWrites (fake ssh = the test binary).
+
+## G387: a remote workspace's AI commit message in Go
+
+generate-commit-message deferred every remote workspace (localWorkspace),
+though Node only reads the staged diff there, over ssh under its
+runWithWorkspaceHost scope, then asks the tool model. It now looks the row
+up with lookup and reads the diff through gitReadWorkspace (G378's ssh
+runner). Kill switch ALMA_NODE_REMOTE_GIT=1. Test
+TestG387RemoteCommitMessage (fake ssh = the test binary, mockllm model).
