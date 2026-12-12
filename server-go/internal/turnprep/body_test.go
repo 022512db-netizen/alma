@@ -37,7 +37,7 @@ func TestPromptBodiesMatchNodeFrame(t *testing.T) {
 		"prompt":  `{"threadId":"t1","workspacePath":"/w/p","workspaceHostId":"","nowMs":1700000000123,"crewCatalog":null,"shell":null,"headless":false}`,
 		"project": `{"threadId":"t1"}`,
 		"refs":    `{"threadId":"t1","messages":[{"role":"user","parts":[{"type":"text","text":"hi"}]},{"role":"assistant","parts":[{"type":"text"}]},{"role":"assistant","parts":null}]}`,
-		"history": `{"retryOfMessageId":null,"source":null,"ephemeralContext":null,"quickChat":false,"activityRecorder":true,"providerId":"p1","modelId":"gpt-5:mini","model":"p1:gpt-5:mini","reasoningEffort":"high","userMessage":true}`,
+		"history": `{"retryOfMessageId":null,"source":null,"ephemeralContext":null,"quickChat":false,"activityRecorder":true,"providerId":"p1","modelId":"gpt-5:mini","model":"p1:gpt-5:mini","reasoningEffort":"high","userMessage":true,"fastMode":null}`,
 	}
 	for k, want := range node {
 		if o := CompareBody("t1", k, b[k], bodyObj(t, want)); !o.Agrees {
@@ -75,7 +75,7 @@ func TestPromptBodiesNotBuilt(t *testing.T) {
 
 func TestPromptBodiesBorrowEphemeral(t *testing.T) {
 	b := PromptBodies(EnteredSend{Model: "p:m"}, BodyInputs{ThreadID: "t", Activity: false, Ephemeral: "[How to talk here] x", Sections: map[string]bool{"history": true}})
-	want := `{"retryOfMessageId":null,"source":null,"ephemeralContext":"[How to talk here] x","quickChat":false,"activityRecorder":false,"providerId":"p","modelId":"m","model":"p:m","reasoningEffort":null,"userMessage":true}`
+	want := `{"retryOfMessageId":null,"source":null,"ephemeralContext":"[How to talk here] x","quickChat":false,"activityRecorder":false,"providerId":"p","modelId":"m","model":"p:m","reasoningEffort":null,"userMessage":true,"fastMode":null}`
 	if o := CompareBody("t", "history", b["history"], bodyObj(t, want)); !o.Agrees {
 		t.Errorf("history: %+v", o)
 	}
@@ -84,7 +84,7 @@ func TestPromptBodiesBorrowEphemeral(t *testing.T) {
 // G26: a retry the idle driver took names its row and has no user message.
 func TestPromptBodiesRetryHistory(t *testing.T) {
 	b := PromptBodies(EnteredSend{Model: "p:m", RetryOf: "t--a1", NoUser: true}, BodyInputs{ThreadID: "t", Activity: false, Sections: map[string]bool{"history": true}})
-	want := `{"retryOfMessageId":"t--a1","source":null,"ephemeralContext":null,"quickChat":false,"activityRecorder":false,"providerId":"p","modelId":"m","model":"p:m","reasoningEffort":null,"userMessage":false}`
+	want := `{"retryOfMessageId":"t--a1","source":null,"ephemeralContext":null,"quickChat":false,"activityRecorder":false,"providerId":"p","modelId":"m","model":"p:m","reasoningEffort":null,"userMessage":false,"fastMode":null}`
 	if o := CompareBody("t", "history", b["history"], bodyObj(t, want)); !o.Agrees {
 		t.Errorf("history: %+v", o)
 	}

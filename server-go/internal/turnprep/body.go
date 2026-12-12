@@ -267,6 +267,7 @@ func PromptBodies(e EnteredSend, in BodyInputs) map[string]Body {
 		h.Set("model", e.Model)
 		h.Set("reasoningEffort", e.Effort)
 		h.Set("userMessage", !e.NoUser)
+		h.Set("fastMode", FastChoice(e.FastMode)) // G410: turn.opts.fastMode
 		out["history"] = Body{Value: h}
 	}
 	return out

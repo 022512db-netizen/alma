@@ -18,6 +18,7 @@ import (
 	"bytes"
 	"math"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 
@@ -35,9 +36,15 @@ const (
 )
 
 // StreamInputs is what goTurnStreamSettings reads for a turn with no plugin
-// provider (no service tiers: modelServiceTiers stays undefined).
+// provider.
 type StreamInputs struct {
 	ModelID string
+	// ServiceTiers is prepareTurnRequest's modelServiceTiers (a gateway's
+	// service_tiers on the stored model; nil: undefined), Fast the turn's
+	// Fast choice (turn.opts.fastMode ?? thread.fastMode; nil: none), which
+	// serviceTierHeader reads (G410).
+	ServiceTiers []string
+	Fast         any
 	// Cron is isCronThread(thread).
 	Cron bool
 	// Reasoning is prepareTurnRequest's modelSupportsReasoning.
@@ -133,13 +140,42 @@ func BuildStream(in StreamInputs) *jsonx.Object {
 	}
 	o := jsonx.NewObject()
 	o.Set("modelSupportsReasoning", in.Reasoning)
-	o.Set("modelServiceTiers", nil)
+	if in.ServiceTiers != nil {
+		o.Set("modelServiceTiers", stringsAny(in.ServiceTiers))
+	} else {
+		o.Set("modelServiceTiers", nil)
+	}
 	o.Set("streamTimeoutMs", streamTimeout)
 	o.Set("toolTimeoutMs", tool)
 	o.Set("chattyTimeoutMs", chatty)
-	o.Set("requestHeaders", jsonx.NewObject())
+	o.Set("requestHeaders", ServiceTierHeader(in.ServiceTiers, in.Fast))
 	o.Set("overflowDir", in.OverflowDir)
 	return o
+}
+
+// ServiceTierHeader is network-hints.ts serviceTierHeader: the chat's Fast
+// choice for a model that offers the priority tier, as the hint the LLM
+// fetch turns into service_tier (none when the chat made no choice).
+func ServiceTierHeader(tiers []string, fast any) *jsonx.Object {
+	h := jsonx.NewObject()
+	b, chose := fast.(bool)
+	if !chose || !slices.Contains(tiers, "priority") {
+		return h
+	}
+	if b {
+		h.Set("x-alma-service-tier", "priority")
+	} else {
+		h.Set("x-alma-service-tier", "default")
+	}
+	return h
+}
+
+// FastChoice is a fastMode as Node takes it: a boolean, else none.
+func FastChoice(v any) any {
+	if b, ok := v.(bool); ok {
+		return b
+	}
+	return nil
 }
 
 // nodeStream is the same part as Node's turn_run carries it.

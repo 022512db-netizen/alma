@@ -28396,3 +28396,19 @@ the Node still up for each of the provider, model and image model lists
 the file holds no answer for under the current key (none when the key
 cannot tell). Kill switch ALMA_NODE_PARK_FILL_LISTS=1. Test:
 TestG409ParkFillsMissingLists.
+
+## G410 — a gateway model with service tiers runs its turn in Go
+
+PostHog `server_node_woke` (0.4.2540+, three days): the top turn give-back
+lists named chattyTimeoutMs / modelServiceTiers "(a model with service
+tiers)": every turn on a gateway model that lists `service_tiers` (Magpie,
+gpt-6-*) went to Node, because Go's stream part named no tiers and no Fast
+hint. Now `turnStreamInputs` reads prepareTurnRequest's modelServiceTiers
+(capabilityOverrides.serviceTiers ?? capabilities.serviceTiers) and builds
+serviceTierHeader (`x-alma-service-tier`: priority / default, only for a
+model listing "priority" and a chat that chose) from turn.opts.fastMode ??
+thread.fastMode. The idle driver's history body carries the send's
+`fastMode`; a Node frame without it still gives the part back. Go's
+inheritance keeps fastMode as inheritTurnSettings does (a background resume
+takes the last interactive turn's Fast). The LLM fetch already turns the
+hint into `service_tier` (withServiceTier).

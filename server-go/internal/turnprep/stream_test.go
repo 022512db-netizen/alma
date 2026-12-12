@@ -100,3 +100,31 @@ func TestG7NodeStream(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+// TestG410StreamTiers: a gateway model's tiers and Fast's hint come out as
+// Node's turn_run part has them.
+func TestG410StreamTiers(t *testing.T) {
+	chatty := 60000.0
+	for _, c := range []struct {
+		tiers []string
+		fast  any
+		hdr   map[string]string
+	}{
+		{[]string{"default", "priority"}, true, map[string]string{"x-alma-service-tier": "priority"}},
+		{[]string{"default", "priority"}, false, map[string]string{"x-alma-service-tier": "default"}},
+		{[]string{"default", "priority"}, nil, nil},
+		{[]string{"flex"}, true, nil},
+		{[]string{}, true, nil},
+		{nil, true, nil},
+	} {
+		got := BuildStream(StreamInputs{ModelID: "gpt-6", Reasoning: true, ServiceTiers: c.tiers, Fast: c.fast, OverflowDir: "/o"})
+		want := nodeStream(&nodebridge.TurnPrepareResponse{ModelSupportsReasoning: true, ModelServiceTiers: c.tiers,
+			StreamTimeoutMs: 240000, ToolTimeoutMs: 600000, ChattyTimeoutMs: &chatty, RequestHeaders: c.hdr, OverflowDir: "/o"})
+		if g, w := string(jsonx.Marshal(got)), string(jsonx.Marshal(want)); g != w {
+			t.Errorf("%v %v:\n got %s\nwant %s", c.tiers, c.fast, g, w)
+		}
+	}
+	if FastChoice("yes") != nil || FastChoice(nil) != nil || FastChoice(false) != false {
+		t.Error("FastChoice")
+	}
+}

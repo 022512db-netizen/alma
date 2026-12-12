@@ -25,10 +25,9 @@ var settingsInheritingSources = map[string]bool{
 	"goal": true, "recovery": true, "personal-followup": true,
 }
 
-// turnSettings is InheritableTurnSettings without fastMode (a model with
-// service tiers, the only one Fast changes, goes to Node).
+// turnSettings is InheritableTurnSettings (fast: fastMode, G410).
 type turnSettings struct {
-	toolKeys, mcp, effort any
+	toolKeys, mcp, effort, fast any
 }
 
 // interactiveSettings is Node's lastInteractiveTurnSettings for the turns
@@ -65,7 +64,7 @@ func (s *Server) inheritSettings(ctx context.Context, db *sql.DB, threadID strin
 	if !settingsInheritingSources[src] {
 		// captureInteractiveTurnSettings: Array.isArray(opts.toolKeys).
 		if _, ok := e.ToolKeys.([]any); ok {
-			s.interactive.set(threadID, turnSettings{toolKeys: jsonx.DeepClone(e.ToolKeys), mcp: jsonx.DeepClone(e.EnabledMCP), effort: e.Effort})
+			s.interactive.set(threadID, turnSettings{toolKeys: jsonx.DeepClone(e.ToolKeys), mcp: jsonx.DeepClone(e.EnabledMCP), effort: e.Effort, fast: turnprep.FastChoice(e.FastMode)})
 		}
 		return false, ""
 	}
@@ -87,6 +86,9 @@ func (s *Server) inheritSettings(ctx context.Context, db *sql.DB, threadID strin
 	}
 	if e.Effort == nil {
 		e.Effort = fb.effort
+	}
+	if turnprep.FastChoice(e.FastMode) == nil {
+		e.FastMode = fb.fast
 	}
 	return true, ""
 }
