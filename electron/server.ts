@@ -31234,6 +31234,20 @@ ${memoryList}`;
         } finally {
             clearInterval(compactionHeartbeat);
         }
+        // context_compaction_started went out above and nothing was applied
+        // (the summary failed and the fallback could not shrink the list, or
+        // there was nothing to compact): close it, or every client keeps
+        // "Compacting…" up while the turn runs on, and the next step starts
+        // another summary call at once (Discord: tangcuyu).
+        broadcastThreadSync('context_compacted', {
+            threadId,
+            compactedMessageCount: 0,
+            originalTokens: totalTokens,
+            compactedTokens: totalTokens,
+            success: false,
+            duringMultiTurn: true,
+        });
+        state.lastCompactionStep = stepNumber;
         return none;
     }
 

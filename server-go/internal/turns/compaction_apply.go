@@ -450,7 +450,10 @@ func (c *midTurnCompaction) applyInGo(ctx context.Context, o ai.PrepareStepOptio
 		summary = compaction.WithArchiveBlock(pl.active.Notice(compactionFallbackSummary, pl.previousSummary), refs)
 		list, _, total, err := build(summary)
 		if err != nil || total >= pl.originalTokenCount {
-			return nil, nil, true // compactModelMessages returns null: Node answers none
+			// compactModelMessages returns null: Node answers none, and
+			// closes the context_compaction_started above (Discord: tangcuyu).
+			c.abandonCompaction(a.threadID, o.StepNumber, pl.totalTokens)
+			return nil, nil, true
 		}
 		fitted, compactT = list, total
 	}
@@ -576,4 +579,18 @@ func previousClearedThrough(raw json.RawMessage) string {
 	}
 	s, _ := o.Val(compaction.ToolOutputsClearedKey).(string)
 	return s
+}
+
+// abandonCompaction is prepareStepCompaction's end when nothing was applied
+// after context_compaction_started went out: the context_compacted that
+// closes it (or every client keeps "Compacting…" up while the turn runs on,
+// and Node keeps the thread in its compacting list), and the usual gap before
+// the next try, each of which is another summary call (Discord: tangcuyu).
+func (c *midTurnCompaction) abandonCompaction(threadID string, stepNumber int, totalTokens float64) {
+	step := float64(stepNumber)
+	c.mu.Lock()
+	c.state.LastCompactionStep = &step
+	c.mu.Unlock()
+	c.broadcast("context_compacted", jsjson.Obj("threadId", threadID, "compactedMessageCount", 0,
+		"originalTokens", totalTokens, "compactedTokens", totalTokens, "success", false, "duringMultiTurn", true))
 }
