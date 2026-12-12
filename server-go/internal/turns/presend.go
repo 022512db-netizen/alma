@@ -484,59 +484,16 @@ func localeNumber(f float64) string {
 // broadcasts (enriched in Node). A write Go would not make the same is
 // Node's, with its broadcasts.
 func (t *turn) presendPersist(ctx context.Context, threadID string, res *UICompactResult, orig float64, rows []any) error {
-	marks, dbIDs := presendMarks(threadID, res, rows)
-	comp := float64(res.CompactedTokenCount)
-	truncated := isTruncationResult(res)
-	text := compactionIndicatorText(res.CompactedMessageCount, orig, comp, truncated)
-	indicator := uiTextMessage("compaction-"+strconv.FormatInt(time.Now().UnixMilli(), 10), "assistant", text)
-	idsAny := make([]any, len(dbIDs))
-	for i, id := range dbIDs {
-		idsAny[i] = id
-	}
-	meta := jsonx.NewObject()
-	meta.Set("isCompactionIndicator", true)
-	meta.Set("compactedMessageCount", res.CompactedMessageCount)
-	meta.Set("compactedMessageIds", idsAny)
-	meta.Set("compactionSummary", res.Summary)
-	meta.Set("originalTokens", orig)
-	meta.Set("compactedTokens", comp)
-	if truncated {
-		meta.Set("compactionTruncated", true)
-	}
-	if res.ToolOutputsClearedThrough != "" {
-		meta.Set(compaction.ToolOutputsClearedKey, res.ToolOutputsClearedThrough)
-	}
-	indicatorID, _ := indicator.Val("id").(string)
-	rowID := threadID + "--" + indicatorID
-	row := jsonx.NewObject()
-	row.Set("id", rowID)
-	row.Set("message", jsonx.MarshalString(indicator))
-	row.Set("metadata", jsonx.MarshalString(meta))
-	row.Set("parentId", nil)
-	row.Set("slotId", rowID)
-	row.Set("depth", 0)
-	row.Set("parentToolCallId", nil)
-	req := jsonx.NewObject()
-	req.Set("threadId", threadID)
-	req.Set("role", "assistant")
-	req.Set("row", row)
-	req.Set("appendToActivePath", true)
-	req.Set("userParticipation", false)
-	if marks == nil {
-		marks = []any{}
-	}
-	body := jsonx.NewObject()
-	body.Set("threadId", threadID)
-	body.Set("marks", marks)
-	body.Set("indicator", req)
+	w := newCompactionWrite(threadID, res, orig, float64(res.CompactedTokenCount), rows)
+	rowID, dbIDs, idsAny, marks, indicator, meta := w.rowID, w.dbIDs, w.idsAny, w.marks, w.indicator, w.meta
 	call := jsonx.NewObject()
 	call.Set("turnId", t.p.TurnID)
 	call.Set("threadId", threadID)
 	call.Set("compactedDbIds", idsAny)
 	call.Set("compactedMessageCount", res.CompactedMessageCount)
 	call.Set("originalTokens", orig)
-	call.Set("compactedTokens", comp)
-	clues, err := t.r.persistCompaction(ctx, jsonx.Marshal(body))
+	call.Set("compactedTokens", w.comp)
+	clues, err := t.r.persistCompaction(ctx, jsonx.Marshal(w.body))
 	if t.nodeLess() {
 		// Node holds no side of the turn to take the call: the post-commit
 		// indexing and the broadcasts are Go's (the idle driver's turns).
@@ -779,4 +736,64 @@ func compactionIndicatorText(count int, orig, comp float64, truncated bool) stri
 	}
 	return "---\n\n🗜️ **Context Compacted**\n\n" + what + "\nTokens: " + localeNumber(orig) + " → " + localeNumber(comp) +
 		" (saved ~" + localeNumber(orig-comp) + ")\n\n---"
+}
+
+// compactionWrite is persistCompactionResult's write: the body Go's
+// PersistCompaction takes (the marks and the indicator in one
+// transaction), the indicator row's id, the compacted rows' ids, and the
+// marks, indicator and metadata Node's own write takes.
+type compactionWrite struct {
+	body, indicator, meta *jsonx.Object
+	rowID                 string
+	dbIDs                 []string
+	idsAny, marks         []any
+	comp                  float64
+}
+
+func newCompactionWrite(threadID string, res *UICompactResult, orig, comp float64, rows []any) *compactionWrite {
+	marks, dbIDs := presendMarks(threadID, res, rows)
+	truncated := isTruncationResult(res)
+	text := compactionIndicatorText(res.CompactedMessageCount, orig, comp, truncated)
+	indicator := uiTextMessage("compaction-"+strconv.FormatInt(time.Now().UnixMilli(), 10), "assistant", text)
+	idsAny := make([]any, len(dbIDs))
+	for i, id := range dbIDs {
+		idsAny[i] = id
+	}
+	meta := jsonx.NewObject()
+	meta.Set("isCompactionIndicator", true)
+	meta.Set("compactedMessageCount", res.CompactedMessageCount)
+	meta.Set("compactedMessageIds", idsAny)
+	meta.Set("compactionSummary", res.Summary)
+	meta.Set("originalTokens", orig)
+	meta.Set("compactedTokens", comp)
+	if truncated {
+		meta.Set("compactionTruncated", true)
+	}
+	if res.ToolOutputsClearedThrough != "" {
+		meta.Set(compaction.ToolOutputsClearedKey, res.ToolOutputsClearedThrough)
+	}
+	indicatorID, _ := indicator.Val("id").(string)
+	rowID := threadID + "--" + indicatorID
+	row := jsonx.NewObject()
+	row.Set("id", rowID)
+	row.Set("message", jsonx.MarshalString(indicator))
+	row.Set("metadata", jsonx.MarshalString(meta))
+	row.Set("parentId", nil)
+	row.Set("slotId", rowID)
+	row.Set("depth", 0)
+	row.Set("parentToolCallId", nil)
+	req := jsonx.NewObject()
+	req.Set("threadId", threadID)
+	req.Set("role", "assistant")
+	req.Set("row", row)
+	req.Set("appendToActivePath", true)
+	req.Set("userParticipation", false)
+	if marks == nil {
+		marks = []any{}
+	}
+	body := jsonx.NewObject()
+	body.Set("threadId", threadID)
+	body.Set("marks", marks)
+	body.Set("indicator", req)
+	return &compactionWrite{body: body, indicator: indicator, meta: meta, rowID: rowID, dbIDs: dbIDs, idsAny: idsAny, marks: marks, comp: comp}
 }

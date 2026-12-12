@@ -24,6 +24,12 @@ func PresendRows(ctx context.Context, db *sql.DB, threadID string) ([]any, error
 	if t == nil {
 		return nil, notBuilt("no thread")
 	}
+	return PresendRowsOf(t)
+}
+
+// PresendRowsOf is PresendRows of a thread read with its active path
+// (G454: TurnMessagesResult.Thread).
+func PresendRowsOf(t *jsonx.Object) ([]any, error) {
 	rows, _ := t.Val("messages").([]any)
 	out := make([]any, 0, len(rows))
 	for _, v := range rows {

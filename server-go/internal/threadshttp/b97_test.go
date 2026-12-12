@@ -1,6 +1,7 @@
 package threadshttp
 
 import (
+	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
@@ -339,6 +340,39 @@ func TestB97Compact(t *testing.T) {
 		t.Fatal("404")
 	}
 	def("POST", "/api/threads/t/compact", "")
+}
+
+// TestG454CompactRoute: with the server's Go compaction the route answers
+// what it answers, passes the body's model, and defers on its why or a bad
+// body; a missing thread is still 404 before it runs.
+func TestG454CompactRoute(t *testing.T) {
+	_, _, svc, _, obj, def := setupB97(t)
+	var asked []string
+	why := ""
+	svc.CompactManual = func(_ context.Context, threadID, model string) (int, *jsonx.Object, string) {
+		asked = append(asked, threadID+"|"+model)
+		if why != "" {
+			return 0, nil, why
+		}
+		o := jsonx.NewObject()
+		o.Set("success", true)
+		o.Set("compactedCount", 3)
+		return 200, o, ""
+	}
+	if o := obj("POST", "/api/threads/t/compact", `{"model":"p:m"}`, 200); o.Val("success") != true || jsonx.MarshalString(o.Val("compactedCount")) != "3" {
+		t.Fatalf("answer %s", jsonx.MarshalString(o))
+	}
+	obj("POST", "/api/threads/t/compact", "", 200)
+	if strings.Join(asked, ",") != "t|p:m,t|" {
+		t.Fatalf("asked %v", asked)
+	}
+	obj("POST", "/api/threads/nope/compact", "", 404)
+	def("POST", "/api/threads/t/compact", `{"model":`)
+	why = "compact: Node up"
+	def("POST", "/api/threads/t/compact", "")
+	if len(asked) != 3 {
+		t.Fatalf("asked %v", asked)
+	}
 }
 
 // esc is s as the inside of a JSON string, so a Windows path keeps its

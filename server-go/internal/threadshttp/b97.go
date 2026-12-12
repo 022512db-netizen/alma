@@ -102,13 +102,34 @@ func (s *Service) generating(ctx context.Context, threadID string) (bool, error)
 
 // ---- POST /api/threads/:id/compact ----------------------------------------
 
-// compactB97 answers compactThread's 404; every compaction is Node's.
-func (s *Service) compactB97(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
-	found, err := s.threadFound(r.Context(), router.Param(r, "id"))
-	if err != nil || found {
-		return httpx.ErrDefer
+// compactB97 answers compactThread's 404, and (G454) a compaction the
+// server makes in Go.
+func (s *Service) compactB97(w http.ResponseWriter, r *http.Request, body []byte, over bool) error {
+	id := router.Param(r, "id")
+	found, err := s.threadFound(r.Context(), id)
+	switch {
+	case err != nil:
+		return httpx.DeferBecause("compact: thread unread")
+	case !found:
+		httpx.Error(w, r, http.StatusNotFound, "Thread not found")
+		return nil
+	case s.CompactManual == nil:
+		return httpx.DeferBecause("compact: summary call in Node")
 	}
-	httpx.Error(w, r, http.StatusNotFound, "Thread not found")
+	// G454: req.body?.model, a string or none (an empty body parses to {}).
+	model := ""
+	if len(body) > 0 || over {
+		o, ok := httpx.JSONBody(r, body, over)
+		if !ok {
+			return httpx.DeferBecause("compact: bad body")
+		}
+		model, _ = o.Val("model").(string)
+	}
+	status, answer, why := s.CompactManual(r.Context(), id, model)
+	if why != "" {
+		return httpx.DeferBecause(why)
+	}
+	httpx.JSON(w, r, status, answer)
 	return nil
 }
 

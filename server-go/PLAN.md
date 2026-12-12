@@ -28851,3 +28851,18 @@ name the client's key). TestG452EntryWakeWhy.
   ended first takes the standalone path (sendPhotoAlone). A Node turn still
   defers ("send-photo: live turn not Go's"); every other deferral names its
   rule ("send-photo: ...").
+
+### G454 — manual compact in Go while Node is idle
+
+POST /api/threads/:id/compact (compactThread) woke Node with no why. With
+Node idle the server now answers it: the effective messages, the summary
+model (autoCompact summaryModel, else the thread's) on an enabled database
+provider Go builds, the conversation model's effective window, the thread's
+stored fixed overhead and wire ratio; then turns.ManualCompact runs C6's
+compactContext, scales the counts to the wire, anchors "before" on the last
+assistant usage, persists marks + indicator (newCompactionWrite, shared
+with the pre-send path), broadcasts context_compacted and
+context_usage_update, and answers as Node does (nothing_to_compact, the
+400 refusals). Plugin summary providers and odd shapes stay Node's with a
+fixed-phrase why. Switches: ALMA_NODE_GEN_LAZY_COMPACT=1,
+ALMA_NODE_COMPACT_MANUAL=1, ALMA_NODE_COMPACT=1.

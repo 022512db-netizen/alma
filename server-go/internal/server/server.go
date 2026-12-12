@@ -947,6 +947,7 @@ func New(cfg Config) *Server {
 			ths.InjectParts = func(threadID, storageID string, raw []byte) bool {
 				return s.turns.InjectParts(threadID, storageID, raw)
 			}
+			ths.CompactManual = s.compactManualGo // G454
 		}
 		ths.BusyIDs = s.Threads.BusyIDs       // B29: batch delete
 		ths.BeginWrite = s.Threads.BeginWrite // B30: the notice row

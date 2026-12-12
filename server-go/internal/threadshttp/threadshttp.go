@@ -94,6 +94,10 @@ type Service struct {
 	// send-photo while the thread generates defers to Node.
 	NodeLessTurn func(threadID string) (storageID string, ok bool)
 	InjectParts  func(threadID, storageID string, raw []byte) bool
+	// CompactManual (G454, the server): POST /api/threads/:id/compact for
+	// a thread that exists, with the body's model ("" none): the status and
+	// answer, or why it stays Node's. nil = Node's.
+	CompactManual func(ctx context.Context, threadID, model string) (status int, answer *jsonx.Object, why string)
 	// GoOwned (B26, ALMA_GO_TURNS=1): a Go turn owns the thread's running
 	// generation (Go writes its rows), so GET /api/threads/:id is served
 	// here while it generates. nil = such a read defers to Node.
