@@ -113,9 +113,13 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request, _ []byte, _ bool)
 	if s.Owned != nil && !s.Owned() {
 		return httpx.ErrDefer
 	}
-	_, servers, err := s.read()
+	servers, typeErr, err := s.readAsNode() // G465
 	if err != nil {
-		return httpx.ErrDefer
+		return err
+	}
+	if typeErr != "" {
+		httpx.Error(w, r, 500, "Failed to load MCP servers: "+typeErr)
+		return nil
 	}
 	status := s.status()
 	out := []any{}
@@ -143,9 +147,12 @@ func (s *Service) get(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) 
 	if s.Owned != nil && !s.Owned() {
 		return httpx.ErrDefer
 	}
-	_, servers, err := s.read()
+	servers, typeErr, err := s.readAsNode() // G465
 	if err != nil {
-		return httpx.ErrDefer
+		return err
+	}
+	if typeErr != "" {
+		return httpx.DeferBecause("mcp config servers missing")
 	}
 	id := router.Param(r, "id")
 	cfg, found, ok := lookup(servers, id)

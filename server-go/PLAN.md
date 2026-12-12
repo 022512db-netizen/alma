@@ -28985,3 +28985,17 @@ and the regexp rows take all) and that mount never answers, so a GET to a
 POST-only route, or a workspace path no route has, is the catch-all's
 404 {"error":"Route not found"} — Go answers it while Node is idle
 (checked against Express 5). Test: TestG464RowMethod.
+
+## G465: a hand-edited mcp.json is read as Node reads it
+
+"proxy GET /api/mcp-servers" with no why: Go's list and get handed any
+config file mcpclient.ReadConfig turns down to Node. Node's readConfig()
+logs a file it cannot read or JSON.parse (a trailing comma, a comment, a
+BOM, an empty file, a directory) and uses {mcpServers: {}}, so the list is
+[] and a server 404s; a parsed file with mcpServers missing or null makes
+getMCPServers' Object.entries throw: 500 "Failed to load MCP servers:
+Cannot convert undefined or null to object" (null file: "Cannot read
+properties of null (reading 'mcpServers')"). Go answers those now; any
+other mcpServers shape defers as "mcp config servers not an object", and
+get defers a missing one as "mcp config servers missing". Test:
+TestG465ConfigAsNode.
