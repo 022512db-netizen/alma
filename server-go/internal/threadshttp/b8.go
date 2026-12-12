@@ -200,16 +200,33 @@ func (s *Service) harness(w http.ResponseWriter, r *http.Request, _ []byte, _ bo
 // ---- file-writes / diff-stats -------------------------------------------
 
 // diffToolMessages is getDiffToolMessagesByThreadId (the same SQL). A
-// stored message carrying a \uDxxx escape defers: JSON.parse keeps a lone
-// surrogate that jsonx turns into U+FFFD, and these routes compare and
-// measure strings.
+// stored message carrying a lone \uD800-\uDFFF escape defers: JSON.parse
+// keeps a lone surrogate that jsonx turns into U+FFFD, and these routes
+// compare and measure strings. A well-formed pair decodes alike, and an
+// escaped backslash before "ud" (a Windows path, a regex in code) is no
+// escape at all (G412: the LIKE alone took both for lone surrogates).
 func diffToolMessages(tx dbtx, threadID string) ([]any, error) {
 	const where = `"thread_id" = ? AND ("message" LIKE '%tool-Edit%' OR "message" LIKE '%tool-Write%')`
-	var n int
-	if err := tx.QueryRow(`SELECT count(*) FROM "chat_messages" WHERE `+where+` AND "message" LIKE '%\ud%'`, threadID).Scan(&n); err != nil {
+	rows, err := tx.Query(`SELECT "message" FROM "chat_messages" WHERE `+where+` AND "message" LIKE '%\ud%'`, threadID)
+	if err != nil {
 		return nil, err
 	}
-	if n > 0 {
+	lone := false
+	for rows.Next() && !lone {
+		var msg sql.NullString
+		if err := rows.Scan(&msg); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		lone = loneSurrogateEscape(msg.String)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if lone {
 		return nil, deferWhy("surrogate escape in tool parts")
 	}
 	return messagesTable.All(tx, `WHERE (`+where+`) ORDER BY "timestamp" ASC`, threadID)

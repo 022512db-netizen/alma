@@ -28423,3 +28423,12 @@ makes it, and the second found it no longer due and deferred to Node. Now
 migrateTreeRead reports migrated=false and the read goes on in Go, as for
 any migrated thread (a thread Node began generating meanwhile still defers
 in readThread).
+
+## G412 — file-writes / diff-stats defer only for a lone surrogate
+
+PostHog: "proxy GET /api/threads/:id/file-writes (surrogate escape in tool
+parts)" for 12 users. diffToolMessages deferred whenever a tool message's
+text held `\ud` (LIKE, case-insensitive): a well-formed escaped pair (an
+emoji), and an escaped backslash before "ud" (`C:\\udata`, a `\\uD83C`
+regex in written code) as well. The LIKE now only narrows the rows, and
+G259's loneSurrogateEscape decides, as getThread's surrogateCols does.
