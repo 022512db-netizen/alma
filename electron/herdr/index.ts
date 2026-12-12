@@ -56,7 +56,7 @@ import { HerdrCustomIcons } from './custom-icons';
 import { HerdrProjectIcons, localFiles, machineFiles, type PaneSpace } from './project-icon';
 import { MACHINE_READ_MAX, machineListScript, machineReadScript, parseMachineList } from './machine-files';
 import { isResumable, launchOf, resumeArgs, restartAgent, sleepAgent, startSession, type RestartDeps, type RestartResult, type ResumableAgent } from './restart';
-import { OngoingScan, type OngoingDetail } from './keep-going';
+import { OngoingScan, agyLoop, agyScreenCrons, type OngoingDetail, type OngoingLoop } from './keep-going';
 import { HerdrRecaps, RECAP_TAIL_ITEMS, type HerdrRecap, type RecapSkip, type RecapWriter } from './recap';
 import { checkpointFor, HerdrCheckpoints, type CheckpointChanges } from './checkpoints';
 import { agyRewindKeys, agyRowMatches, agySelectedRow, checkpointWindow, chatTurns, forkClaude, forkCodex, forkPi, rewindPoints, type RewindMode, type RewindPoint } from './rewind';
@@ -1484,6 +1484,11 @@ export class HerdrService {
         for (const p of snap?.panes ?? []) {
             if ((only && p.pane_id !== only) || this.remoteAddress(p.pane_id)) continue;
             const agent = p.agent_session?.agent ?? p.agent ?? '';
+            if (agent === 'agy') {
+                const loop = await this.agyOngoing(p, false).catch(() => null);
+                if (loop) out[p.pane_id] = { goal: null, loop };
+                continue;
+            }
             if (agent !== 'claude' && agent !== 'codex') continue;
             try {
                 await this.prepareTranscript(p.pane_id);
@@ -1524,10 +1529,44 @@ export class HerdrService {
         return { session_id: session, recaps: this.recaps.of(session), ...done };
     }
 
+    /** What agy's task panels last said, by pane: how many cron jobs run (agyScreenCrons). */
+    private readonly agyCronScreens = new Map<string, { at: number; crons: Promise<number | null> }>();
+
+    /**
+     * An agy chat's cron job that fires next (keep-going.ts agyLoop): its
+     * transcript says which it started and which ended, its screen how many
+     * still run. `whole`: a long transcript is read whole first.
+     */
+    private async agyOngoing(p: PaneSession, whole: boolean): Promise<OngoingLoop | null> {
+        const session = this.agy.get(p.pane_id)?.id ?? p.agent_session?.value;
+        const file = session ? findAgyTranscript(session) : null;
+        if (!file) return null;
+        const crons = whole ? await this.ongoing.agyCronsWhole(file) : this.ongoing.agyCrons(file);
+        if (!crons.length) return null;
+        const now = Date.now();
+        let seen = this.agyCronScreens.get(p.pane_id);
+        if (!seen || seen.at <= now - 5_000) {
+            seen = {
+                at: now,
+                crons: this.call('pane.read', { pane_id: p.pane_id, source: 'visible', format: 'text' }, 3_000)
+                    .then(r => {
+                        const text = (r as { read?: { text?: string } }).read?.text;
+                        return text ? agyScreenCrons(text) : null;
+                    })
+                    .catch(() => null),
+            };
+            this.agyCronScreens.set(p.pane_id, seen);
+            for (const [id, e] of this.agyCronScreens) if (e.at <= now - 60_000) this.agyCronScreens.delete(id);
+        }
+        return agyLoop(crons, await seen.crons, now);
+    }
+
     /** Whether the pane's agent has a loop still scheduled or a goal not yet reached (keep-going.ts). */
     private async goesOn(paneId: string): Promise<boolean> {
         const p = this.paneSession(paneId);
         const agent = p?.agent_session?.agent ?? p?.agent ?? '';
+        // Quitting agy ends its cron jobs.
+        if (agent === 'agy' && p) return (await this.agyOngoing(p, true).catch(() => null)) !== null;
         if (agent !== 'claude' && agent !== 'codex') return false;
         await this.prepareTranscript(paneId);
         const found = this.transcriptFor(paneId);

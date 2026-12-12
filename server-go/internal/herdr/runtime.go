@@ -141,8 +141,10 @@ type Runtime struct {
 	TurnTitles *TurnTitles
 	// Recaps are the chats' recaps (recap.go).
 	Recaps *Recaps
-	// Ongoing reads the chats' goals and loops (keep-going.ts).
-	Ongoing *herdrtranscript.OngoingScan
+	// Ongoing reads the chats' goals and loops (keep-going.ts); agyCrons
+	// is what agy's task panels last said (ongoing.go).
+	Ongoing  *herdrtranscript.OngoingScan
+	agyCrons agyCronScreens
 	// The screen streams open now, by pane (index.ts screenStreams), and
 	// the holds of terminal views that closed (parkedHolds). coreHold is
 	// herdr-core's client.hold (nil without herdr-core).

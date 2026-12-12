@@ -3,7 +3,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { codexGoalStatus, codexHomeOf, CRON_ONE_SHOT_MS, CRON_RECURRING_MAX_MS, GOAL_ENDED_SHOWN_MS, GOAL_STALE_MS, OngoingScan, recentStart } from './keep-going';
+import { agyLoop, agyScreenCrons, codexGoalStatus, codexHomeOf, cronNext, CRON_ONE_SHOT_MS, CRON_RECURRING_MAX_MS, GOAL_ENDED_SHOWN_MS, GOAL_STALE_MS, OngoingScan, recentStart } from './keep-going';
 
 let dir: string;
 beforeEach(() => {
@@ -319,5 +319,100 @@ describe('a long transcript', () => {
         } finally {
             fs.closeSync(fd);
         }
+    });
+});
+
+// agy 1.5.29's own lines, as its schedule and manage_task tools write them.
+const AGY_CONV = '25216fba-2ab0-4471-8a6d-f98c22283703';
+const agyStep = (at: number, type: string, content: string, status = 'DONE') => ({
+    step_index: 0,
+    source: type === 'SYSTEM_MESSAGE' ? 'SYSTEM' : 'MODEL',
+    type,
+    status,
+    created_at: iso(at).replace(/\.\d+Z$/, 'Z'),
+    content,
+});
+const agyStarted = (at: number, task: number, cron: string, prompt: string) =>
+    agyStep(
+        at,
+        'GENERIC',
+        `Created At: ${iso(at)}\nTool is running as a background task with task id: ${AGY_CONV}/task-${task}\nTask Description: Cron: ${cron}, Prompt: ${prompt}\nTask logs are available at: file:///Users/me/.gemini/antigravity-cli/brain/${AGY_CONV}/.system_generated/tasks/task-${task}.log\nYOU MUST TAKE ONE OF THE FOLLOWING TWO ACTIONS: …`,
+        'RUNNING'
+    );
+const agyMessage = (at: number, sender: string, content: string) =>
+    agyStep(
+        at,
+        'SYSTEM_MESSAGE',
+        `The following is a <SYSTEM_MESSAGE> not actually sent by the user.\n\n<SYSTEM_MESSAGE>\n[Message] timestamp=${iso(at).replace(/\.\d+Z$/, 'Z')} sender=${sender} priority=MESSAGE_PRIORITY_HIGH content=${content}\n</SYSTEM_MESSAGE>`
+    );
+const agyKill = (at: number, task: number) => [
+    { step_index: 0, source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'DONE', created_at: iso(at), tool_calls: [{ name: 'manage_task', args: { Action: '"kill"', TaskId: `"${AGY_CONV}/task-${task}"` } }] },
+    agyStep(at + 2000, 'GENERIC', `Created At: ${iso(at)}\nCompleted At: ${iso(at + 2000)}\nTask "${AGY_CONV}/task-${task}" cancelled.`),
+];
+
+describe('agy cron jobs', () => {
+    const file = () => path.join(dir, 'transcript.jsonl');
+
+    it('keeps each started job until it is killed, finishes or agy restarts', () => {
+        write(file(), [
+            agyStarted(T0, 2, '*/30 * * * *', 'Reply with the single word: tick'),
+            agyStarted(T0 + 30_000, 6, '* * * * *', 'Reply with the single word: tock'),
+            agyMessage(T0 + 60_000, `${AGY_CONV}/task-6`, 'Reply with the single word: tock (iteration 1)'),
+            agyMessage(T0 + 120_000, `${AGY_CONV}/task-6`, 'Reply with the single word: tock (iteration 2)'),
+        ]);
+        const scan = new OngoingScan();
+        expect(scan.agyCrons(file()).map(c => [c.task.slice(-6), c.cron, c.prompt, c.runs, c.last])).toEqual([
+            ['task-2', '*/30 * * * *', 'Reply with the single word: tick', 0, null],
+            ['task-6', '* * * * *', 'Reply with the single word: tock', 2, T0 + 120_000],
+        ]);
+        write(file(), [agyMessage(T0 + 120_000, `${AGY_CONV}/task-6`, 'Cron schedule completed after reaching its maximum of 2 iterations.'), ...agyKill(T0 + 180_000, 2)], true);
+        expect(scan.agyCrons(file())).toEqual([]);
+        write(file(), [agyStarted(T0 + 240_000, 19, '0 9 * * *', 'Summarize the day')], true);
+        expect(scan.agyCrons(file()).map(c => c.task.slice(-7))).toEqual(['task-19']);
+        write(
+            file(),
+            [agyMessage(T0 + 300_000, 'system', '[Notice] All your subagents and background tasks have been stopped due to server restart. If you want a subagent to continue working, it needs to be revived by sending it a new message.')],
+            true
+        );
+        expect(scan.agyCrons(file())).toEqual([]);
+    });
+
+    it('reads an expression with commas and a prompt over several lines', () => {
+        write(file(), [agyStarted(T0, 3, '0,30 9-17 * * 1-5', 'Check the build.\nThen say done')]);
+        const [job] = new OngoingScan().agyCrons(file());
+        expect(job.cron).toBe('0,30 9-17 * * 1-5');
+        expect(job.prompt).toBe('Check the build.\nThen say done');
+    });
+
+    it("counts the cron rows agy's task panel shows running", () => {
+        const box = (rows: string[], footer: string) =>
+            ['  answer', '─'.repeat(40), '>', '─'.repeat(40), ...rows, ...(rows.length ? ['─'.repeat(40)] : []), footer].join('\n');
+        expect(agyScreenCrons(box(['  ● [08:59:24] cron (daily at 10:00) running'], '? for shortcuts      auto · Gemini · low · 1 task(s) · /tasks'))).toBe(1);
+        expect(
+            agyScreenCrons(
+                box(
+                    ['  ● [08:51:36] cron (every 30 minutes) running', '  ● [08:52:06] cron (28 */2 * * *) running', '  ● [08:53:00] npm test running'],
+                    '? for shortcuts      auto · Gemini · low · 3 task(s) · /tasks'
+                )
+            )
+        ).toBe(2);
+        expect(agyScreenCrons(box(['  ● [08:52:06] cron (every minute) completed'], '? for shortcuts      auto · Gemini · low'))).toBe(0);
+        expect(agyScreenCrons(box([], '? for shortcuts                       auto · Gemini 4 Hydrogen · low'))).toBe(0);
+        // More tasks than rows, or no footer: the screen can't tell.
+        expect(agyScreenCrons(box(['  ● [08:59:24] cron (daily at 10:00) running'], '? for shortcuts   auto · 4 task(s) · /tasks'))).toBeNull();
+        expect(agyScreenCrons('  /tasks\n  Tasks\n  › task-19 cron running')).toBeNull();
+        expect(agyScreenCrons('')).toBeNull();
+    });
+
+    it('takes the newest jobs the screen shows, and of them the one that fires next', () => {
+        const at = (n: number, cron: string) => ({ task: `${AGY_CONV}/task-${n}`, cron, prompt: `p${n}`, at: T0 + n, runs: 0, last: null });
+        const jobs = [at(1, '0 9 * * *'), at(2, '*/30 * * * *'), at(3, '0 10 * * *')];
+        const now = T0 + 1000;
+        // A kill from /tasks writes nothing: the screen shows one, so the newest is it.
+        expect(agyLoop(jobs, 1, now)).toEqual({ prompt: 'p3', every: null, cron: '0 10 * * *', next: cronNext('0 10 * * *', now), runs: 0, since: T0 + 3, last: null });
+        expect(agyLoop(jobs, 3, now)?.cron).toBe('*/30 * * * *');
+        expect(agyLoop(jobs, null, now)?.cron).toBe('*/30 * * * *');
+        expect(agyLoop(jobs, 0, now)).toBeNull();
+        expect(agyLoop(jobs, null, T0 + CRON_RECURRING_MAX_MS + 10)).toBeNull();
     });
 });

@@ -18,6 +18,8 @@ package herdrtranscript
 //     (thread_goals.status active while it runs); its rollout's
 //     thread_goal_updated events say the same where that database can't be
 //     read.
+//   - agy: its schedule tool's cron jobs, by its transcript and its task
+//     panel (agycron.go).
 
 import (
 	"bytes"
@@ -842,6 +844,7 @@ type OngoingScan struct {
 	Now    func() float64
 	claude *lineScans[*claudeState]
 	codex  *lineScans[*codexState]
+	agy    *lineScans[*agyState]
 }
 
 // NewOngoingScan is new OngoingScan().
@@ -860,13 +863,18 @@ func NewOngoingScan(now func() float64) *OngoingScan {
 	o.codex = newLineScans(func() *codexState { return &codexState{now: now} }, func(s *codexState, line []byte, _ int64) {
 		foldCodexLine(s, line)
 	})
+	o.agy = newLineScans(func() *agyState { return &agyState{now: now, crons: map[string]*AgyCron{}} }, func(s *agyState, line []byte, _ int64) {
+		if agyWants(line) {
+			foldAgyLine(s, line)
+		}
+	})
 	start := func(f *os.File, sz int64) int64 {
 		if sz > skipOldOver {
 			return RecentStart(f, sz, ongoingLookbackMs)
 		}
 		return 0
 	}
-	o.claude.startAt, o.codex.startAt = start, start
+	o.claude.startAt, o.codex.startAt, o.agy.startAt = start, start, start
 	return o
 }
 

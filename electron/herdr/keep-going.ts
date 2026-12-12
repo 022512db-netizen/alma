@@ -14,6 +14,14 @@
 // - Codex: `/goal` keeps the thread's goal in `<CODEX_HOME>/goals_1.sqlite`
 //   (thread_goals.status 'active' while it runs); its rollout's
 //   `thread_goal_updated` events say the same where that database can't be read.
+// - agy (Antigravity CLI): its schedule tool starts a cron job as a
+//   background task, and its transcript notes it (`Task Description: Cron:
+//   <expr>, Prompt: <text>`), each round (`sender=<task> … (iteration N)`),
+//   and its end: a manage_task kill (`Task "<task>" cancelled.`), its last
+//   round (`Cron schedule completed …`), or agy restarted (a notice on the
+//   next turn). A kill from agy's /tasks view and a quit write nothing, so
+//   the task panel on agy's screen (`● [08:51:36] cron (daily at 09:00)
+//   running`) says which of them still run (agyScreenCrons).
 
 import Database from 'better-sqlite3';
 import { Cron } from 'croner';
@@ -500,6 +508,113 @@ export function codexHomeOf(rollout: string): string | null {
     return i > 0 && parts.length - i === 5 ? parts.slice(0, i).join(path.sep) || path.sep : null;
 }
 
+/** An agy cron job its transcript has started and not seen end. */
+export interface AgyCron {
+    /** agy's task id, `<conversation>/task-N`. */
+    task: string;
+    cron: string;
+    prompt: string;
+    /** When it was started, and its rounds so far (ms). */
+    at: number;
+    runs: number;
+    last: number | null;
+}
+
+interface AgyState {
+    crons: Map<string, AgyCron>;
+}
+
+const AGY_MARKS = ['Task Description: Cron:', ' cancelled.', 'sender='].map(m => Buffer.from(m));
+const AGY_STARTED = /task id: (\S+)\s*\nTask Description: Cron: (.+?), Prompt: ([\s\S]*?)(?:\nTask logs are available at:|$)/;
+const AGY_CANCELLED = /^Task "([^"]+)" cancelled\./m;
+const AGY_MESSAGE = /\[Message\] timestamp=(\S+) sender=(\S+) [^\n]*?content=([^\n]*)/g;
+const AGY_RESTARTED = '[Notice] All your subagents and background tasks have been stopped';
+
+/** Folds one agy transcript.jsonl line into its cron jobs. */
+export function foldAgyLine(s: AgyState, raw: string): void {
+    let line: { type?: unknown; created_at?: unknown; content?: unknown };
+    try {
+        line = JSON.parse(raw);
+    } catch {
+        return;
+    }
+    const content = typeof line.content === 'string' ? line.content : '';
+    if (!content) return;
+    const t = typeof line.created_at === 'string' ? Date.parse(line.created_at) : NaN;
+    const at = Number.isFinite(t) ? t : Date.now();
+    if (line.type === 'GENERIC') {
+        const started = AGY_STARTED.exec(content);
+        if (started) {
+            s.crons.set(started[1], { task: started[1], cron: started[2].trim(), prompt: started[3].trim(), at, runs: 0, last: null });
+            return;
+        }
+        const cancelled = AGY_CANCELLED.exec(content);
+        if (cancelled) s.crons.delete(cancelled[1]);
+        return;
+    }
+    if (line.type !== 'SYSTEM_MESSAGE') return;
+    if (content.includes(AGY_RESTARTED)) {
+        s.crons.clear();
+        return;
+    }
+    for (const m of content.matchAll(AGY_MESSAGE)) {
+        const job = s.crons.get(m[2]);
+        if (!job) continue;
+        if (m[3].startsWith('Cron schedule completed')) {
+            s.crons.delete(m[2]);
+            continue;
+        }
+        const round = /\(iteration (\d+)\)\s*$/.exec(m[3]);
+        if (!round) continue;
+        const when = Date.parse(m[1]);
+        job.runs = Number(round[1]);
+        job.last = Number.isFinite(when) ? when : at;
+    }
+}
+
+/**
+ * How many cron jobs agy's task panel shows running, from its screen; null
+ * when the screen can't tell (no footer, or more tasks than rows shown).
+ */
+export function agyScreenCrons(screen: string): number | null {
+    let rows = 0;
+    let crons = 0;
+    let footer = false;
+    let tasks: number | null = null;
+    for (const raw of screen.split('\n')) {
+        const t = raw.replace(/[│┃║]/g, '').trim();
+        if (!t) continue;
+        if (/^[●○◉◌•]\s*\[\d{1,2}:\d{2}(:\d{2})?\]\s/.test(t)) {
+            rows++;
+            if (/\]\s+cron\b/.test(t) && !/\b(completed|cancell?ed|failed|killed|stopped)\s*$/.test(t)) crons++;
+            continue;
+        }
+        if (t.startsWith('? for shortcuts')) footer = true;
+        const n = /\b(\d+) task\(s\)/.exec(t);
+        if (n) tasks = Number(n[1]);
+    }
+    if (tasks !== null && tasks > rows) return null;
+    if (rows > 0) return crons;
+    return footer && tasks === null ? 0 : null;
+}
+
+/**
+ * An agy chat's loop: of the cron jobs its transcript has running (oldest
+ * first), the newest `onScreen` (as many as its screen shows; null: all),
+ * the one that fires next.
+ */
+export function agyLoop(crons: AgyCron[], onScreen: number | null, now: number): OngoingLoop | null {
+    const live = onScreen === null ? crons.filter(c => now - c.at < CRON_RECURRING_MAX_MS) : onScreen > 0 ? crons.slice(-onScreen) : [];
+    let pick: { job: AgyCron; next: number | null } | null = null;
+    for (const job of live) {
+        const next = cronNext(job.cron, now);
+        if (!pick || (next !== null && (pick.next === null || next < pick.next))) pick = { job, next };
+    }
+    if (!pick) return null;
+    const { job, next } = pick;
+    return { prompt: job.prompt, every: null, cron: job.cron, next, runs: job.runs, since: job.at, last: job.last };
+}
+
 /**
  * Reads transcripts for loops and goals, each from where it was left: a
  * session file only grows, so a sweep reads only what was added.
@@ -507,6 +622,22 @@ export function codexHomeOf(rollout: string): string | null {
 export class OngoingScan {
     private readonly claude = new Map<string, Scan<ClaudeState>>();
     private readonly codex = new Map<string, Scan<CodexState>>();
+    private readonly agy = new Map<string, Scan<AgyState>>();
+
+    /** The cron jobs an agy transcript has running, oldest first. */
+    agyCrons(file: string): AgyCron[] {
+        const scan = this.read(this.agy, file, () => ({ crons: new Map() }), foldAgyLine, (_s, b) => AGY_MARKS.some(m => b.includes(m)));
+        return scan ? [...scan.state.crons.values()].sort((a, b) => a.at - b.at) : [];
+    }
+
+    /** The same, for the sleep sweep: a long transcript is read whole first. */
+    async agyCronsWhole(file: string): Promise<AgyCron[]> {
+        const crons = this.agyCrons(file);
+        const reading = this.agy.get(file)?.reading;
+        if (!reading) return crons;
+        await reading;
+        return this.agyCrons(file);
+    }
 
     /** A chat's ongoing work: `agent` is the pane's, `file` its transcript, `sessionId` the agent's id. */
     of(agent: string, file: string, sessionId: string, now = Date.now()): OngoingWork {
