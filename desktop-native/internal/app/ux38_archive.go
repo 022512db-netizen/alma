@@ -18,6 +18,7 @@ package app
 
 import (
 	"encoding/json"
+	"strings"
 
 	"github.com/egoist/mygo/ui"
 
@@ -31,6 +32,27 @@ var ux38Shelf struct {
 	open   bool
 	pres   presence
 	closed map[string]bool // Projects mode: the project groups folded in the list
+	q      string          // the filter over a long list (Discord: WuSix)
+	focusQ bool            // the filter takes the keys as the list opens
+}
+
+// ux38FilterFrom is how many archived threads bring a filter field to the
+// top of the list: past a screenful, scrolling for one is a chore.
+const ux38FilterFrom = 8
+
+// ux38Filter keeps the threads whose title or project holds q, any case.
+func (a *App) ux38Filter(list []*api.Thread, q string) []*api.Thread {
+	q = strings.ToLower(strings.TrimSpace(q))
+	if q == "" {
+		return list
+	}
+	var out []*api.Thread
+	for _, t := range list {
+		if strings.Contains(strings.ToLower(sbTitle(t)), q) || strings.Contains(strings.ToLower(a.threadProject(t.ID)), q) {
+			out = append(out, t)
+		}
+	}
+	return out
 }
 
 // ux38Group is one project's archived threads in the Projects-mode list
@@ -231,13 +253,16 @@ func (a *App) ux38Pill(c *ui.Context, p *theme.Palette) {
 	}
 	if b.Clicked() {
 		sh.open = !sh.open
+		sh.focusQ = sh.open
 	}
 	if !sh.pres.shown(sh.open) {
 		return
 	}
 	keep := true
 	ui.PopoverBase(c, b, &keep, func(panel ui.Element) {
-		menuPanel(panel, p, 260).MaxHeight(360)
+		// Wider and taller than a menu: it holds every archived thread,
+		// and they only pile up (Discord: WuSix).
+		menuPanel(panel, p, 300).MaxHeight(480)
 		panel.AttachTo(b, ui.AnchorTopLeft, ui.AnchorBottomLeft).Margin(0, 0, 6.5, 0)
 		v := sh.pres.progress(panel, sh.open, radixDuration, ui.CubicBezier(.23, 1, .32, 1))
 		sc := .95 + .05*v
@@ -246,7 +271,33 @@ func (a *App) ux38Pill(c *ui.Context, p *theme.Palette) {
 			panel.IgnoreInput(true)
 		}
 		panel.Children(func() {
+			if len(list) > ux38FilterFrom {
+				ui.Box(c.Key("ux38-q")).Shrink(0).Padding(1.625, 1.625, 4.875, 1.625).Children(func() {
+					in := ui.TextInputBase(c.Key("in"), &sh.q).FillWidth().Height(26).Radius(radiusSm).
+						Background(p.Muted.Alpha(0.6)).Padding(0, 8.125).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).
+						Placeholder(i18n.T("common.searchThreads", "Search threads")).PlaceholderColor(p.MutedForeground).
+						Label(i18n.T("common.searchThreads", "Search threads"))
+					if sh.focusQ {
+						sh.focusQ = false
+						in.Focus()
+					}
+					in.OnTextKey(func(k ui.TextKey) bool {
+						if k.Key == ui.KeyEscape && sh.q != "" {
+							sh.q = ""
+							return true
+						}
+						return false
+					})
+				})
+			} else {
+				sh.q = ""
+			}
+			list := a.ux38Filter(list, sh.q)
 			ui.Scroll(c.Key("ux38-list")).Grow(1).Shrink(1).Children(func() {
+				if len(list) == 0 {
+					ui.Text(c, i18n.T("commandPalette.noResults", "No results found.")).Padding(6.5).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
+					return
+				}
 				if a.sidebarMode != "project" {
 					for _, t := range list {
 						a.ux38Row(c, p, t, false)

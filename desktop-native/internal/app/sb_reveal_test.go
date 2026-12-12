@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"image/png"
 	"os"
+	"strconv"
 	"testing"
 	"time"
 
@@ -129,5 +130,49 @@ func TestUx38ArchivedGrouped(t *testing.T) {
 			t.Fatalf("Website did not fold: %v", tt.Texts())
 		}
 		ux38Shelf.open, ux38Shelf.closed = false, nil
+	}
+}
+
+// TestUx38ArchivedFilter: a long archived list opens with a filter that
+// takes the keys at once (Discord: WuSix).
+func TestUx38ArchivedFilter(t *testing.T) {
+	arch, _ := json.Marshal(map[string]any{"gtdStatus": "archived"})
+	a, _ := liveApp()
+	a.settingsTree = map[string]any{}
+	now := time.Now().UTC().Format(time.RFC3339)
+	for i := 0; i < 12; i++ {
+		title := "Note " + strconv.Itoa(i)
+		if i == 7 {
+			title = "Rate limiter"
+		}
+		a.threads = append(a.threads, api.Thread{ID: "z" + strconv.Itoa(i), Title: title, Metadata: arch, UpdatedAt: now})
+	}
+	ux38Shelf.open, ux38Shelf.closed, ux38Shelf.q = false, nil, ""
+	defer func() { ux38Shelf.open, ux38Shelf.closed, ux38Shelf.q = false, nil, "" }()
+	tt := ui.NewTester(a.View, 1100, 760)
+	frames := func() {
+		for i := 0; i < 20; i++ {
+			tt.Advance(16 * time.Millisecond)
+			tt.Frame()
+		}
+	}
+	frames()
+	if err := tt.Click("Archived 12"); err != nil {
+		t.Fatalf("no Archived pill: %v", tt.Texts())
+	}
+	frames()
+	if !tt.HasText("Note 1") {
+		t.Fatalf("list: %v", tt.Texts())
+	}
+	tt.Type("rate")
+	frames()
+	if ux38Shelf.q != "rate" || !tt.HasText("Rate limiter") || tt.HasText("Note 1") {
+		t.Fatalf("filter %q: %v", ux38Shelf.q, tt.Texts())
+	}
+	revealShot(tt, "archived-filter")
+	tt.Type("zzz")
+	frames()
+	if !tt.HasText("No results found.") {
+		t.Fatalf("no-match: %v", tt.Texts())
 	}
 }
