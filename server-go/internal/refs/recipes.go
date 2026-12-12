@@ -111,14 +111,14 @@ func recipeParts(msg *jsonx.Object) ([]any, error) {
 	case string:
 		return nil, nil
 	}
-	return nil, errDefer
+	return nil, httpx.DeferBecause("recipes: parts not an array")
 }
 
 // partObject is a part as `part.type` reads it: null throws, a primitive
 // or an array has no type.
 func partObject(p any) (*jsonx.Object, error) {
 	if p == nil {
-		return nil, errDefer
+		return nil, httpx.DeferBecause("recipes: null part")
 	}
 	o, _ := jsonx.AsObject(p)
 	return o, nil
@@ -139,11 +139,11 @@ func computeRecipeSignals(tx *sql.Tx, threadID string) (*recipeSignals, error) {
 	for _, row := range list {
 		m, ok := jsonx.AsObject(row)
 		if !ok {
-			return nil, errDefer
+			return nil, httpx.DeferBecause("recipes: row not an object")
 		}
 		msg, ok := jsonx.AsObject(m.Val("message"))
 		if !ok {
-			return nil, errDefer
+			return nil, httpx.DeferBecause("recipes: message not an object")
 		}
 		parts, err := recipeParts(msg)
 		if err != nil {
@@ -154,18 +154,18 @@ func computeRecipeSignals(tx *sql.Tx, threadID string) (*recipeSignals, error) {
 			sg.userTurns++
 			text, ok := uiMessageText(msg)
 			if !ok {
-				return nil, errDefer // String() of a non-string text
+				return nil, httpx.DeferBecause("recipes: text not a string") // String() of it
 			}
 			id, _ := m.Val("id").(string)
 			slot := id
 			if v := m.Val("slotId"); jsonx.Truthy(v) {
 				if slot, ok = v.(string); !ok {
-					return nil, errDefer
+					return nil, httpx.DeferBecause("recipes: slot id not a string")
 				}
 			}
 			anchor, ok := clip(text, 60)
 			if !ok {
-				return nil, errDefer
+				return nil, httpx.DeferBecause("recipes: anchor cuts a surrogate pair")
 			}
 			sg.userAnchors = append(sg.userAnchors, recipeAnchor{id, slot, anchor})
 			if sg.userTurns > 1 && hasCorrectionHint(text) {
@@ -203,7 +203,7 @@ func computeRecipeSignals(tx *sql.Tx, threadID string) (*recipeSignals, error) {
 					case bool:
 						name = map[bool]string{true: "true", false: "false"}[x]
 					default:
-						return nil, errDefer // String() of a number or an object
+						return nil, httpx.DeferBecause("recipes: tool name not a string") // String() of it
 					}
 					sg.mcpToolNames = addOrdered(sg.mcpToolNames, name)
 					continue
@@ -256,7 +256,7 @@ func computeRecipeSignals(tx *sql.Tx, threadID string) (*recipeSignals, error) {
 				sg.hasRulesRef = true
 			}
 		default:
-			return nil, errDefer // a number: a Set keeps 1 and "1" apart
+			return nil, httpx.DeferBecause("recipes: ref kind a number") // a Set keeps 1 and "1" apart
 		}
 	}
 	if err := rows.Err(); err != nil {
@@ -352,24 +352,24 @@ func buildExtractPrompt(rc *recipe, sg *recipeSignals, thread *jsonx.Object) (st
 	if v := thread.Val("title"); jsonx.Truthy(v) {
 		var isStr bool
 		if title, isStr = v.(string); !isStr {
-			return "", errDefer
+			return "", httpx.DeferBecause("recipes: title not a string")
 		}
 	}
 	label, ok := sanitizeReferenceLabel(title)
 	if !ok {
-		return "", errDefer
+		return "", httpx.DeferBecause("recipes: title label")
 	}
 	materials := []string{"- 本次会话 @[" + label + "](" + FormatURI("thread", sg.threadID) + ")"}
 	for _, a := range firstAnchors(sg.userAnchors, 4) {
 		short, ok := clip(a.text, 30)
 		if !ok {
-			return "", errDefer
+			return "", httpx.DeferBecause("recipes: anchor cuts a surrogate pair")
 		}
 		if short == "" {
 			short = "用户消息"
 		}
 		if label, ok = sanitizeReferenceLabel(short); !ok {
-			return "", errDefer
+			return "", httpx.DeferBecause("recipes: anchor label")
 		}
 		materials = append(materials, "- 关键回合 @["+label+"]("+FormatURI("thread", sg.threadID, "message", a.slotID)+")")
 	}
@@ -567,7 +567,7 @@ func (s *Service) ServeRecipesNode(w http.ResponseWriter, r *http.Request) {
 func (s *Service) getRecipes(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
 	v, ok := query(r)
 	if !ok {
-		return errDefer
+		return httpx.DeferBecause("bad query")
 	}
 	threadID, _ := qstr(v, "threadId")
 	if threadID == "" {
@@ -575,23 +575,23 @@ func (s *Service) getRecipes(w http.ResponseWriter, r *http.Request, _ []byte, _
 		return nil
 	}
 	if !RecipesEnabled() {
-		return errDefer
+		return httpx.DeferBecause("recipes in Node")
 	}
 	db := s.db()
 	if db == nil {
-		return errDefer
+		return httpx.DeferBecause("no db")
 	}
 	if err := threadshttp.RepairForRead(r.Context(), db, threadID); err != nil {
-		return errDefer // a repair only Node's read makes
+		return recipeDefer(err, "repair") // a repair only Node's read makes
 	}
 	tx, err := db.BeginTx(r.Context(), nil)
 	if err != nil {
-		return errDefer
+		return httpx.DeferBecause("db begin")
 	}
 	defer tx.Rollback() //nolint:errcheck
 	_, open, all, err := evaluateRecipes(tx, threadID)
 	if err != nil {
-		return errDefer // Node's 500 text, or its repairing read
+		return recipeDefer(err, "read error") // Node's 500 text, or its repairing read
 	}
 	list := make([]any, len(open))
 	for i, rc := range open {
@@ -605,7 +605,7 @@ func (s *Service) getRecipes(w http.ResponseWriter, r *http.Request, _ []byte, _
 func (s *Service) recipeState(w http.ResponseWriter, r *http.Request, body []byte, over bool) error {
 	b, ok := httpx.JSONBody(r, body, over)
 	if !ok {
-		return errDefer
+		return httpx.DeferBecause("bad body")
 	}
 	st, _ := b.Val("state").(string)
 	if !jsonx.Truthy(b.Val("threadId")) || !jsonx.Truthy(b.Val("recipeId")) || (st != "dismissed" && st != "extracted") {
@@ -614,12 +614,15 @@ func (s *Service) recipeState(w http.ResponseWriter, r *http.Request, body []byt
 	}
 	threadID, ok1 := b.Val("threadId").(string)
 	recipeID, ok2 := b.Val("recipeId").(string)
-	if !RecipesEnabled() || !ok1 || !ok2 {
-		return errDefer // a non-string id is coerced in Node
+	if !RecipesEnabled() {
+		return httpx.DeferBecause("recipes in Node")
+	}
+	if !ok1 || !ok2 {
+		return httpx.DeferBecause("id not a string") // coerced in Node
 	}
 	db := s.db()
 	if db == nil {
-		return errDefer
+		return httpx.DeferBecause("no db")
 	}
 	recipeRT.eval.Lock()
 	defer recipeRT.eval.Unlock()
@@ -627,8 +630,17 @@ func (s *Service) recipeState(w http.ResponseWriter, r *http.Request, body []byt
 		return threadshttp.MarkRecipeState(tx, threadID, recipeID, st)
 	})
 	if err != nil {
-		return errDefer
+		return recipeDefer(err, "write error")
 	}
 	httpx.JSON(w, r, 200, obj("ok", true))
 	return nil
+}
+
+// recipeDefer leaves a recipes route to Node with err's own why, else
+// other (G451: "proxy GET /api/refs/recipes" woke Node saying nothing).
+func recipeDefer(err error, other string) error {
+	if why := httpx.DeferWhy(err); why != "" {
+		return httpx.DeferBecause(why)
+	}
+	return httpx.DeferBecause(other)
 }

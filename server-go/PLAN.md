@@ -28815,3 +28815,12 @@ differs, setup: <place>), and localTaskSetupWhy names each place that
 leaves the setup to run-setup (coding agent, model or effort of its own,
 tool Go does not run, run_script on Node, ...). The model's error text
 stays in the log only. TestNodeLessTaskFallsBack checks the phrases.
+
+## G451 — recipes routes say why they go to Node
+
+"proxy GET /api/refs/recipes" woke Node for two users with no why: every
+hand-off in recipes.go was a bare ErrDefer. Each now names its case
+(recipes in Node, repair, read error, and the signal reads: parts not an
+array, null part, text or slot id or tool name not a string, anchor cuts
+a surrogate pair, ref kind a number, title or anchor label); a
+threadshttp deferral keeps its own why. TestG451RecipeWhy.
