@@ -340,3 +340,81 @@ func TestSpStopCloudEmptyAndError(t *testing.T) {
 		t.Fatalf("provider error: err %q", err)
 	}
 }
+
+// #967: on Windows the Voice Capture DSP opened and held the microphone
+// for about a second, then ended without delivering a frame, so every
+// dictation said "No audio data captured". A voice input that delivers
+// nothing is reopened as a plain one.
+func TestSpGuardedStarvedVoiceInputTurnsPlain(t *testing.T) {
+	old := spStallAfter
+	spStallAfter = 30 * time.Millisecond
+	t.Cleanup(func() { spStallAfter = old })
+	o := newSpFakeOpener()
+	rec := &spRecorder{}
+	src, err := spOpenGuarded(o.open, rec.onFrames)
+	if err != nil {
+		t.Fatal(err)
+	}
+	voice := o.next(t)
+	plain := o.next(t) // nothing came from the voice input
+	if plain.voice {
+		t.Fatal("fallback input is voice-processed")
+	}
+	spWaitFor(t, "voice input closed", voice.isClosed)
+	frame := spRate / 100
+	plain.feed(spTone(frame, 0.1))
+	if rec.len() != frame {
+		t.Fatalf("recorded %d, want %d", rec.len(), frame)
+	}
+	src.Close()
+	if !plain.isClosed() {
+		t.Fatal("Close left the plain input open")
+	}
+}
+
+// A voice input that delivered sound and then stopped is reopened as a
+// plain one too; one that keeps delivering stays.
+func TestSpGuardedStalledVoiceInputTurnsPlain(t *testing.T) {
+	old := spStallAfter
+	spStallAfter = 150 * time.Millisecond
+	t.Cleanup(func() { spStallAfter = old })
+	o := newSpFakeOpener()
+	rec := &spRecorder{}
+	src, err := spOpenGuarded(o.open, rec.onFrames)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer src.Close()
+	voice := o.next(t)
+	frame := spRate / 100
+	end := time.Now().Add(600 * time.Millisecond)
+	for time.Now().Before(end) {
+		voice.feed(spTone(frame, 0.1))
+		time.Sleep(5 * time.Millisecond)
+	}
+	select {
+	case in := <-o.opened:
+		t.Fatalf("a delivering voice input was replaced by %+v", in)
+	default:
+	}
+	plain := o.next(t) // it stopped
+	if plain.voice {
+		t.Fatal("fallback input is voice-processed")
+	}
+	spWaitFor(t, "voice input closed", voice.isClosed)
+}
+
+// Closing the recording stops the watch: no input opens afterwards.
+func TestSpGuardedCloseStopsWatch(t *testing.T) {
+	old := spStallAfter
+	spStallAfter = 20 * time.Millisecond
+	t.Cleanup(func() { spStallAfter = old })
+	o := newSpFakeOpener()
+	src, err := spOpenGuarded(o.open, (&spRecorder{}).onFrames)
+	if err != nil {
+		t.Fatal(err)
+	}
+	o.next(t)
+	src.Close()
+	o.none(t)
+}

@@ -3,11 +3,13 @@ package app
 import (
 	"encoding/binary"
 	"errors"
+	"log"
 	"math"
 	"os/exec"
 	"runtime"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/egoist/mygo/audio"
 )
@@ -50,6 +52,11 @@ const spSilence = 2e-4
 // before it is reopened as a plain input: 1.5 s.
 const spSilentProbe = spRate * 3 / 2
 
+// spStallAfter is how long a voice-processed input may go without
+// delivering anything before it is reopened as a plain input. Tests
+// shorten it.
+var spStallAfter = 1500 * time.Millisecond
+
 // spSilent reports whether every sample is under spSilence.
 func spSilent(samples []float32) bool {
 	for _, v := range samples {
@@ -73,14 +80,17 @@ type spGuarded struct {
 	switched atomic.Bool
 	done     chan struct{} // closed when a switch finished, nil before one
 	seen     int           // samples of the voice input; its goroutine only
+	fed      atomic.Int64  // the voice input's callbacks so far
+	stop     chan struct{} // closed by Close
 }
 
 func spOpenGuarded(open func(voice bool, onFrames func([]float32)) (spSource, error), onFrames func([]float32)) (spSource, error) {
-	g := &spGuarded{}
+	g := &spGuarded{stop: make(chan struct{})}
 	src, err := open(true, func(s []float32) {
 		if g.switched.Load() {
 			return // a plain input records from here on
 		}
+		g.fed.Add(1)
 		onFrames(s)
 		if g.seen < 0 {
 			return // sound came: this input is fine
@@ -100,7 +110,36 @@ func spOpenGuarded(open func(voice bool, onFrames func([]float32)) (spSource, er
 	g.mu.Lock()
 	g.cur = src
 	g.mu.Unlock()
+	go g.watch(open, onFrames)
 	return g, nil
+}
+
+// watch turns the recording plain when the voice input stops delivering
+// audio altogether, which the silence probe cannot see: on Windows the
+// Voice Capture DSP opened, held the microphone for about a second, then
+// its ProcessOutput failed and the input ended without a frame, so every
+// dictation said "No audio data captured" (#967).
+func (g *spGuarded) watch(open func(bool, func([]float32)) (spSource, error), onFrames func([]float32)) {
+	t := time.NewTicker(spStallAfter)
+	defer t.Stop()
+	var last int64
+	for {
+		select {
+		case <-g.stop:
+			return
+		case <-t.C:
+		}
+		if g.switched.Load() {
+			return
+		}
+		if n := g.fed.Load(); n != last {
+			last = n
+			continue
+		}
+		log.Printf("[speech] the voice-processed input stopped delivering audio; recording from a plain input")
+		g.switchPlain(open, onFrames)
+		return
+	}
 }
 
 // switchPlain opens a plain input and closes the voice one, off the
@@ -147,6 +186,7 @@ func (g *spGuarded) Close() {
 		return
 	}
 	g.closed = true
+	close(g.stop)
 	cur, done := g.cur, g.done
 	g.mu.Unlock()
 	if cur != nil {
