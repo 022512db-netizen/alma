@@ -28097,3 +28097,14 @@ Node's adoptGitWorktree answers a remote workspace with 400 "Not available
 for a remote project" before running git; Go deferred the whole route
 there. Now Go answers it (after the empty-path 400 and the 404, in Node's
 order). Test TestG392RemoteAdopt.
+
+## G393: a busy personal thread is steered in Go
+
+Node's personal host startTurn steers a running turn
+(steerActiveGeneration) before starting one; Go deferred every busy thread
+to it ("thread busy, Node steers"). Now Go builds the steer frame and hands
+it to Threads.SteerSend: a Node-less turn takes it (row, broadcast, queue)
+and startTurn returns at once, as the op did. The frame carries the source
+(or "personal") so the main conversation steers rather than forks, as
+Node's op never forks. A turn Go does not hold still goes to Node's op.
+Test TestG393PersonalSteer.

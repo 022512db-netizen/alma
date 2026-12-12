@@ -10,8 +10,10 @@ package server
 // same generate_response through Threads.StartTurn, so the idle driver runs
 // it Node-less (threads' idleSources hold the personal sources) or Node's
 // handler takes it as it takes a client's send, and waits for the turn to
-// end as the op did. A busy thread (Node steers it), a model Go does not
-// pick, or a send StartTurn does not take still goes to Node's op.
+// end as the op did. A busy thread whose Node-less turn is running takes
+// the text as a steer in Go (G393, SteerSend: the steerActiveGeneration
+// branch); a turn Go does not hold, a model Go does not pick, or a send
+// StartTurn does not take still goes to Node's op.
 // ALMA_NODE_PERSONAL_START_TURN=1 leaves them all to Node.
 
 import (
@@ -43,6 +45,7 @@ type personalStart struct {
 	pick      func(ctx context.Context, db *sql.DB, threadID, preferred string) (model string, ok bool)
 	startTurn func(threadID string, frame []byte) (claim string, sent, busy bool)
 	busy      func(threadID string) bool
+	steer     func(frame []byte) (served, live bool) // nil: Node steers
 	sleep     func(time.Duration)
 	now       func() time.Time
 }
@@ -68,6 +71,7 @@ func (s *Server) personalStartTurnGo(h *personal.NodeHost) {
 		},
 		startTurn: s.Threads.StartTurn,
 		busy:      s.Threads.Busy,
+		steer:     s.Threads.SteerSend,
 		sleep:     time.Sleep,
 		now:       time.Now,
 	}
@@ -89,7 +93,14 @@ func (p personalStart) start(ctx context.Context, threadID, model, text, source 
 		return false, httpx.DeferBecause("no database")
 	}
 	if p.busy(threadID) {
-		return false, httpx.DeferBecause("thread busy, Node steers") // a running turn takes it as a steer
+		// A running turn takes it as a steer: no wait, as the op returned.
+		if p.steer != nil {
+			if served, _ := p.steer(personalSteerFrame(threadID, text, source, meta)); served {
+				log.Printf("[Personal] thread %s: %s text steered into the running turn from Go", threadID, source)
+				return true, nil
+			}
+		}
+		return false, httpx.DeferBecause("thread busy, Node steers")
 	}
 	usable, ok := p.pick(ctx, db, threadID, model)
 	if !ok {
@@ -137,6 +148,32 @@ func personalTurnFrame(threadID, model, text, source string, meta *jsonx.Object)
 	}
 	frame := jsonx.NewObject()
 	frame.Set("type", "generate_response")
+	frame.Set("data", data)
+	return jsonx.Marshal(frame)
+}
+
+// personalSteerFrame is steerActiveGeneration(threadId, userTurn(text),
+// metadata) as a steer frame. Its source only keeps the main conversation
+// from forking (the op steers, it never forks): the row is not given it.
+func personalSteerFrame(threadID, text, source string, meta *jsonx.Object) []byte {
+	part := jsonx.NewObject()
+	part.Set("type", "text")
+	part.Set("text", text)
+	um := jsonx.NewObject()
+	um.Set("role", "user")
+	um.Set("parts", []any{part})
+	if source == "" {
+		source = "personal"
+	}
+	data := jsonx.NewObject()
+	data.Set("threadId", threadID)
+	data.Set("userMessage", um)
+	data.Set("source", source)
+	if meta != nil {
+		data.Set("userMessageMetadata", meta.Clone())
+	}
+	frame := jsonx.NewObject()
+	frame.Set("type", "steer_generation")
 	frame.Set("data", data)
 	return jsonx.Marshal(frame)
 }
