@@ -29,19 +29,33 @@ func RepairForRead(ctx context.Context, db *sql.DB, id string) error {
 }
 
 func repairForRead(ctx context.Context, db *sql.DB, id string, live bool) error {
-	var empty, tree bool
+	var empty, tree, heal bool
 	if err := readTx(ctx, db, func(tx dbtx) error {
 		m, err := emptyPathMigrates(tx, id)
 		if err != nil || m {
 			empty = m
 			return err
 		}
-		_, _, tree, err = treePathMigration(tx, id, live)
+		if _, _, tree, err = treePathMigration(tx, id, live); err != nil || tree {
+			return err
+		}
+		h, err := planPathHeal(tx, id)
+		heal = h != nil
 		return err
 	}); err != nil {
 		return err
 	}
 	switch {
+	case heal:
+		// G458; a dropped entry leaves the path to the one-time migration,
+		// which the next pass makes.
+		if err := writeTx(ctx, db, func(tx *sql.Tx) error { return healPath(tx, id) }); err != nil {
+			if errors.Is(err, errDefer) {
+				return nil
+			}
+			return err
+		}
+		return repairForRead(ctx, db, id, live)
 	case empty:
 		return writeTx(ctx, db, func(tx *sql.Tx) error { _, err := migrateEmptyPath(tx, id); return err })
 	case tree:

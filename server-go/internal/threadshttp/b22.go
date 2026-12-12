@@ -598,7 +598,7 @@ func (s *Service) getThread(w http.ResponseWriter, r *http.Request, _ []byte, _ 
 	id := router.Param(r, "id")
 	live := s.GoOwned != nil && s.GoOwned(id)
 	win := parseThreadWindow(r.URL.Query())
-	var migrate, tree, dead bool
+	var migrate, tree, dead, heal bool
 	if err := readTx(r.Context(), db, func(tx dbtx) (err error) {
 		if migrate, err = emptyPathMigrates(tx, id); err != nil || migrate {
 			return err
@@ -606,7 +606,11 @@ func (s *Service) getThread(w http.ResponseWriter, r *http.Request, _ []byte, _ 
 		if _, _, tree, err = treePathMigration(tx, id, live); err != nil || tree {
 			return err
 		}
-		_, _, dead, err = deadPath(tx, id)
+		if _, _, dead, err = deadPath(tx, id); err != nil || dead {
+			return err
+		}
+		h, err := planPathHeal(tx, id)
+		heal = h != nil
 		return err
 	}); err != nil {
 		logDefer(id, err)
@@ -656,13 +660,21 @@ func (s *Service) getThread(w http.ResponseWriter, r *http.Request, _ []byte, _ 
 				log.Printf("[threads-http] thread %s: thread_updated: %v", id, err)
 			}
 		}
+	} else if heal {
+		// G458: the slot dedupe and the dangling-entry drop.
+		if err := writeTx(r.Context(), db, func(tx *sql.Tx) error { return healPath(tx, id) }); err != nil {
+			logDefer(id, err)
+			return err
+		}
 	}
+	// The read after a repair answers the state it left, as Node's does.
+	repaired := dead || heal
 	var t *jsonx.Object
 	gone, stale, repair, gallery := false, false, false, false
 	var fixed []string // G376: the rows a write transaction below rewrote
 	artDir := s.artifactDir()
 	if err := readTx(r.Context(), db, func(tx dbtx) error {
-		if t, err = readGetThreadImagesAt(tx, id, live, s.threadImages(), win, dead); err != nil || t == nil {
+		if t, err = readGetThreadImagesAt(tx, id, live, s.threadImages(), win, repaired); err != nil || t == nil {
 			gone = errors.Is(err, errWindowGone)
 			var sc *staleChronology
 			var sa *staleArtifact
@@ -681,7 +693,7 @@ func (s *Service) getThread(w http.ResponseWriter, r *http.Request, _ []byte, _ 
 		if werr := writeTx(r.Context(), db, func(tx *sql.Tx) (err error) {
 			fixed = fixed[:0]
 			t, err = repairedRead(tx, artDir, func() (*jsonx.Object, error) {
-				return readGetThreadImagesAt(tx, id, live, s.galleryFixImages(r.Context(), tx, &fixed), win, dead)
+				return readGetThreadImagesAt(tx, id, live, s.galleryFixImages(r.Context(), tx, &fixed), win, repaired)
 			})
 			logDefer(id, err)
 			return err
@@ -693,7 +705,7 @@ func (s *Service) getThread(w http.ResponseWriter, r *http.Request, _ []byte, _ 
 		// G376: extractAndPersistImages' gallery URL rewrite in Go.
 		if werr := writeTx(r.Context(), db, func(tx *sql.Tx) (err error) {
 			fixed = fixed[:0]
-			t, err = readGetThreadImagesAt(tx, id, live, s.galleryFixImages(r.Context(), tx, &fixed), win, dead)
+			t, err = readGetThreadImagesAt(tx, id, live, s.galleryFixImages(r.Context(), tx, &fixed), win, repaired)
 			logDefer(id, err)
 			return err
 		}); werr != nil {
@@ -708,7 +720,7 @@ func (s *Service) getThread(w http.ResponseWriter, r *http.Request, _ []byte, _ 
 			fixed = fixed[:0]
 			t, synced, err = refreshThreadChronology(tx, id, func() (*jsonx.Object, error) {
 				return repairedRead(tx, artDir, func() (*jsonx.Object, error) {
-					return readGetThreadImagesAt(tx, id, live, s.galleryFixImages(r.Context(), tx, &fixed), nil, dead)
+					return readGetThreadImagesAt(tx, id, live, s.galleryFixImages(r.Context(), tx, &fixed), nil, repaired)
 				})
 			})
 			logDefer(id, err)

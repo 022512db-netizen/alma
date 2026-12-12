@@ -28894,3 +28894,13 @@ as a plain character of an absolute path (Node 22; only a relative
 normalize result gets the `.\` prefix), so Go places it the same way. A
 device-name segment (before a dot or a colon) and a workspace root with a
 colon stay Node's.
+
+### G458: activePath heal (duplicate slot, dangling entry) in Go
+
+getThreadWithMessages' slot dedupe (last member of each slot stays) and
+dangling-entry drop (`_activePathRebuilt: false`) on a settled, rebuilt
+thread with rows and no orphan: GET /api/threads/:id writes them
+(threadshttp/g458_pathheal.go) and answers the healed path from the next
+read (`repaired`); repairForRead (ReadThreadRepaired, refs) makes them and
+then the one-time migration a drop leaves. The orphan re-parent stays
+Node's. Kill switch ALMA_NODE_PATH_HEAL=1.
