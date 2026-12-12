@@ -72,6 +72,13 @@ func (s *Server) herdrGoRuntime(o herdr.RuntimeOptions) *herdr.Runtime {
 	if o.Session == "" {
 		o.Session = o.Getenv("ALMA_HERDR_SESSION")
 	}
+	if o.Checkpoints == nil {
+		// index.ts: new HerdrCheckpoints(path.join(dataDir, 'checkpoints')).
+		// Without them no code was snapshotted and every rewind deferred to
+		// Node, which has no herdr routes here: a 404, read on the desktop
+		// as "Update Alma on that computer to rewind its chats."
+		o.Checkpoints = herdr.NewCheckpoints(filepath.Join(o.DataDir, "checkpoints"), nil, nil)
+	}
 	if o.Hub.Home == "" {
 		o.Hub.Home = o.Home
 	}

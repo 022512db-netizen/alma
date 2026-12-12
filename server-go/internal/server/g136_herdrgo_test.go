@@ -114,6 +114,11 @@ func TestG136HerdrGo(t *testing.T) {
 	// The Service's calls are the runtime's.
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
+	// The runtime keeps checkpoints, so a rewind is answered here, not
+	// left to Node (whose herdr routes are off: a 404).
+	if _, err := rt.RewindInfo(ctx, "w1:p1"); err != nil {
+		t.Fatal("rewind left to Node:", err)
+	}
 	p, _ := jsonx.Parse([]byte(`{"pane_id":"w1:p1","text":"hi"}`))
 	ans, found, err := s.herdrSvc.RPC(ctx, "pane.send_text", p, true)
 	if err != nil || !found || ans.Status != 200 || ans.Body != `{"result":{"ok":true}}` {
