@@ -29033,3 +29033,12 @@ had a screenshot) was always Node's; startup.RunWith now takes the server's
 Options.Images, turns.RewriteImageRow (G376's row-image write: the row and
 its gallery rows in one transaction, then the FTS row), so it is Go's unless
 the image code declines it. Kill switch ALMA_NODE_ROW_IMAGES=1 (turns).
+
+## G469: "path not rebuilt" names why the activePath migration was Node's
+
+PostHog (0.4.2632): "proxy GET /api/threads/:id/context-usage (path not
+rebuilt)" and the same on /api/refs/recipes. readThread's defer for a thread
+without _activePathRebuilt now says which case left treePathMigration to
+Node: "generating in Node", "migration off" (its kill switch), lightRows'
+phrase ("createdAt not strict ISO", "row scan"), "no rows", walkPath's
+("parent cycle"); bare "path not rebuilt" otherwise.

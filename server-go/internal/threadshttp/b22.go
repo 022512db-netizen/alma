@@ -327,7 +327,7 @@ func readThreadWindowWF(tx dbtx, id string, win *threadWindowReq, repaired, well
 	// audit is skipped there and its rows are being written).
 	generating := jsonx.Truthy(t.Val("isGenerating"))
 	if !repaired && !jsonx.Truthy(meta.Val("_activePathRebuilt")) {
-		return nil, deferWhy("path not rebuilt")
+		return nil, deferWhy(notRebuiltWhy(tx, id, generating && !(len(live) > 0 && live[0]))) // G469
 	}
 	if generating && !(len(live) > 0 && live[0]) {
 		return nil, deferWhy("generating in Node")
