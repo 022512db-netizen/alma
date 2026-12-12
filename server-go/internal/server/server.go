@@ -3235,6 +3235,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	err := rt.Handler(w, r, body, over)
 	if errors.Is(err, httpx.ErrDefer) {
+		if s.herdrDeferNotFound(w, r, body, over) { // G401: Node mounts no herdr route
+			return
+		}
 		proxy.Trace("defer", r)
 		if why := httpx.DeferWhy(err); why != "" { // G349: into the wake reason
 			r = r.WithContext(httpx.WithDeferWhy(r.Context(), why))

@@ -350,7 +350,7 @@ Covered-by lists the contract tests (server-go/contract) that declare the route 
 | GET | `/api/herdr/dirs` | herdr | electron/herdr/index.ts:4494 | TestCtHerdrDirs |
 | POST | `/api/herdr/dirs` | herdr | electron/herdr/index.ts:4503 | TestCtHerdrDirs |
 | GET | `/api/herdr/file` | herdr | electron/herdr/index.ts:4513 | TestCtHerdrFileEdges, TestCtHerdrUploadAndFile |
-| GET | `/api/herdr/files` | herdr | electron/herdr/index.ts:4729 | TestCtHerdrTranscripts |
+| GET | `/api/herdr/files` | herdr | electron/herdr/index.ts:4729 | TestCtHerdrTranscripts, TestG401HerdrDeferAnswersNodesNotFound |
 | GET | `/api/herdr/files/binary` | herdr | electron/herdr/index.ts:4769 | TestCtHerdrTranscripts |
 | GET | `/api/herdr/files/content` | herdr | electron/herdr/index.ts:4755 | TestCtHerdrTranscripts |
 | POST | `/api/herdr/follow` | herdr | electron/herdr/index.ts:4234 | TestCtHerdrB88, TestCtHerdrFollow |

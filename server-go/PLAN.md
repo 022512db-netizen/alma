@@ -28232,3 +28232,20 @@ splitApiKeys(k).join(',') (trimmed, empty and repeated keys dropped, new
 lines read as commas; a header cannot carry a new line), in place of the
 body's value, so the answer and the broadcast carry `a,b`. Test:
 TestG400MultiKeySave.
+
+## G401 — a herdr route that defers while Go runs herdr is a 404 from Go
+
+With herdr on Go (G136) the Node child starts with ALMA_GO_HERDR=1 and
+registerHerdrRoutes returns before mounting any route, so every herdr
+handler's defer woke Node only for its catch-all 404 (native.log: "Node
+also needed: proxy GET /api/herdr/files", then "Unmatched route" for
+files, landed, chat/turns, image, recap). The defer branch of the
+dispatcher now answers that 404 ({"error":"Route not found","path":
+originalUrl}) itself for an /api/herdr/ path no other Node route takes:
+computers.ts and swarm/routes.ts mount theirs outside registerHerdrRoutes
+and stay Node's, as does any path another noderoutes.json row matches.
+A body is answered only where express.json would pass it on (none, or a
+JSON object or array, plainly encoded); anything else goes to Node as
+before. Tests: TestG401HerdrDeferAnswersNodesNotFound,
+TestG401LeavesNodesOwnRoutes, TestG401HerdrRoutesMirrorNode (reads
+index.ts, computers.ts and swarm/routes.ts where the tree has them).
