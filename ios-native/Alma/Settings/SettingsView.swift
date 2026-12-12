@@ -77,7 +77,7 @@ struct SettingsView: View {
         switch app.status {
         case .online:
             switch app.route {
-            case .direct?: Text("Connected · Same network").foregroundStyle(Theme.accent)
+            case .direct?: Text("Connected · Direct").foregroundStyle(Theme.accent)
             case .relay?: Text("Connected · Via relay").foregroundStyle(Theme.accent)
             case nil: Text("Connected").foregroundStyle(Theme.accent)
             }

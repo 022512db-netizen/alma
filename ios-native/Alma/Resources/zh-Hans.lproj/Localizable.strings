@@ -135,7 +135,7 @@
 "Connect" = "连接";
 "Connect Alma to this computer?" = "要把 Alma 连接到这台电脑吗？";
 "Connected" = "已连接";
-"Connected · Same network" = "已连接 · 同一网络";
+"Connected · Direct" = "已连接 · 直连";
 "Connected · Via relay" = "已连接 · 经中继";
 "Connecting to your Mac…" = "正在连接你的 Mac…";
 "Connecting to your computer…" = "正在连接你的电脑…";

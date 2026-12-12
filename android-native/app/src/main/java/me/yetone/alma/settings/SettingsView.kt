@@ -443,7 +443,7 @@ private fun PresenceDot(color: Color) {
 private fun StatusText(app: AppModel) {
     val (text, color) = when (val s = app.status) {
         ConnectionStatus.Online -> when (app.route) {
-            TunnelRoute.Direct -> "Connected · Same network" to Theme.accent
+            TunnelRoute.Direct -> "Connected · Direct" to Theme.accent
             TunnelRoute.Relay -> "Connected · Via relay" to Theme.accent
             null -> "Connected" to Theme.accent
         }
