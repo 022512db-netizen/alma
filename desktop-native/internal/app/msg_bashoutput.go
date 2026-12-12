@@ -157,7 +157,13 @@ func (a *App) msgBashOutputBare(c *ui.Context, p *theme.Palette, pt *api.Part) b
 		if bad {
 			fg = msgRed(p)
 		}
-		ui.Column(c).Padding(6.5, 9.75).Children(func() { mono(status, fg) })
+		ui.Column(c).Padding(6.5, 9.75).Gap(3.25).Children(func() {
+			if sh, ok := msgShellCmdOf(pt); ok && sh.command != "" { // msg_shellcmd.go
+				cmd, _ := clipChars(sh.command, 400)
+				mono("$ "+cmd, p.MutedForeground)
+			}
+			mono(status, fg)
+		})
 		if r.Stdout == "" && r.Stderr == "" {
 			return
 		}

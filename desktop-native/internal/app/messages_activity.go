@@ -408,6 +408,13 @@ func msgRowHeld(pt *api.Part, held bool) msgRowLabel {
 		}
 	case "BashOutput":
 		r.verb, r.object = v("checked", "Checked"), i18n.T("activity.object.shellOutput", "shell output")
+		if sh, ok := msgShellCmdOf(pt); ok { // msg_shellcmd.go: which shell
+			if sh.description != "" {
+				r.object = sh.description
+			} else if sh.command != "" {
+				r.object, _ = clipChars(sh.command, 80)
+			}
+		}
 	case "TaskOutput":
 		id := msgStr(in["task_id"])
 		if len(id) > 9 {
@@ -648,6 +655,7 @@ const msgMaxPhases = 8
 // ---- the segment ----
 
 func (a *App) msgActivity(c *ui.Context, p *theme.Palette, m *api.Message, g *msgGroup, live, turnStreaming bool) {
+	msgNoteShells(m) // msg_shellcmd.go: which shell each BashOutput reads
 	s := a.msgState()
 	key := fmt.Sprintf("%s-activity-%d", m.ID, g.start)
 	st := s.segs[key]
