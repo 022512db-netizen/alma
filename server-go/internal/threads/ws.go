@@ -258,12 +258,20 @@ func New(upstream func() string, secret string, waitReady func(context.Context) 
 		OnUpstreamDown: func() {
 			s.forgetStopHolds()
 			s.onBridgeDown()
-			s.Channel.CloseAll(websocket.StatusGoingAway, "")
+			// G408: the hub is Go's again before the clients hear the
+			// close. One that redials at once (Go's own cron socket does)
+			// used to come in first and wake the Node just parked, which
+			// then ran on with nothing to do.
 			s.onParked()
+			closeBridged(s.Channel)
 		},
 	}
 	return s
 }
+
+// closeBridged ends every client the bridge carried; each reconnects and
+// gets a fresh snapshot, as when Node itself restarts.
+var closeBridged = func(ch *wshub.Channel) { ch.CloseAll(websocket.StatusGoingAway, "") }
 
 type envelope struct {
 	Type     string `json:"type"`

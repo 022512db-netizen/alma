@@ -28337,3 +28337,15 @@ knew those tags inside a block it saw open. Now a DSML closing tag before
 the text's first leaked-block opener is dropped with the whitespace before
 it, in the stream (an undecided tail is held until the next delta) and in
 generate. Kill switch ALMA_NODE_DSML_ORPHAN_CLOSERS=1.
+
+## G408 — a parked Node is no longer woken again by a client redialling /ws/threads
+
+On a real Mac (2026-12-12 11:07) Node was parked and woke again one second
+later on `wake ws /ws/threads`, then ran 38 minutes. The bridge's
+OnUpstreamDown closed the bridged clients first and handed the hub back
+to Go (onParked) after; Go's cron socket redials at once on the close, so
+its open still saw Node's hub and asked for Node. onParked now runs before
+the clients are closed (closeBridged). A drop while Node is wanted keeps
+the hub Node's, as before. Test: TestG408ParkedHubIsGoBeforeClientsClose
+(the hub is Go's when the clients are closed after a park, Node's after a
+crash); TestG237ParkedHubBackInGo unchanged.
