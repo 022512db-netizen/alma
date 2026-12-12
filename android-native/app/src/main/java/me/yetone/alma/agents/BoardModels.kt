@@ -307,6 +307,9 @@ data class BoardCard(
     val issue: CardIssue? = null,
     /** Its item in the board's project; null = not in it. */
     val item: CardItem? = null,
+    /** Put on the board from an agent chat that was already running (Sync
+     *  from Agents), not started by it. */
+    val tracked: Boolean = false,
 ) {
     /** The pane to open, unless it was closed. */
     val openPane: String? get() = chat?.takeIf { it.status != BoardChatStatus.Gone }?.paneId
@@ -326,6 +329,7 @@ data class BoardCard(
                 Iso.parse(j["updatedAt"]?.string),
                 j["attachments"]?.array?.mapNotNull { BoardAttachment.from(it) } ?: emptyList(),
                 CardIssue.from(j["issue"]), CardItem.from(j["item"]),
+                j["tracked"]?.bool ?: false,
             )
         }
     }
@@ -381,6 +385,29 @@ data class PaneBoard(val card: BoardCard, val board: Board)
 /** A card the computer saved, and why it could not start it, if it couldn't
  *  (the card is back in To do then). */
 data class CardResult(val card: BoardCard, val error: String?)
+
+/** What Sync from Agents did (`POST /api/boards/:id/gather`, X: @Orz_C):
+ *  the board after, the cards new on it, the chat sent to word them, and why
+ *  that chat couldn't be sent (the cards still came). */
+data class BoardGather(
+    val board: Board?,
+    val added: Int = 0,
+    val cards: List<String> = emptyList(),
+    val paneId: String? = null,
+    val error: String? = null,
+) {
+    companion object {
+        fun from(j: JsonValue): BoardGather {
+            val err = j["error"]
+            return BoardGather(
+                Board.from(j["board"]), j["added"]?.int ?: 0,
+                j["cards"]?.array?.mapNotNull { it.string } ?: emptyList(),
+                j["paneId"]?.string?.takeIf { it.isNotBlank() },
+                (err?.get("message")?.string ?: err?.string)?.takeIf { it.isNotBlank() },
+            )
+        }
+    }
+}
 
 // MARK: - REST
 
@@ -458,6 +485,11 @@ suspend fun AlmaApi.sendCard(id: String, text: String): CardResult =
 suspend fun AlmaApi.syncIssues(boardId: String): Board =
     Board.from(boardCheck(json("POST", "/api/boards/${enc(boardId)}/issues/sync", JsonValue.of()))["board"])
         ?: throw ApiError(200, "No board in the answer")
+
+/** Sync from Agents (X: @Orz_C): every agent chat no card holds becomes a
+ *  card on the board, and a chat is sent to word them. */
+suspend fun AlmaApi.gather(boardId: String): BoardGather =
+    BoardGather.from(boardCheck(json("POST", "/api/boards/${enc(boardId)}/gather", JsonValue.of())))
 
 /** Opens an issue from the card (its title and body) and links the two. */
 suspend fun AlmaApi.createIssue(cardId: String): BoardCard =

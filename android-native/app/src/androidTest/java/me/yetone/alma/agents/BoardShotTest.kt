@@ -33,7 +33,8 @@ import org.junit.runner.RunWith
 import java.io.File
 
 /** The board screens, to look at by eye: the list, a phone's columns, the
- *  move menu, the card and add sheets, the settings, and a wide window. */
+ *  move menu, the card and add sheets, the More menu, the settings, and a
+ *  wide window. */
 @RunWith(AndroidJUnit4::class)
 class BoardShotTest {
     @get:Rule val rule = createComposeRule()
@@ -177,6 +178,11 @@ class BoardShotTest {
             settle()
             ui.switcher = true
             save("board-8-switcher-$scheme")
+            // The board's More menu: Board Settings, Sync from Agents (X: @Orz_C), New Board.
+            fresh("board", BoardColumn.Todo)
+            settle()
+            ui.more = true
+            save("board-11-more-$scheme")
             fresh("settings")
             save("board-9-settings-$scheme")
             fresh("wide")

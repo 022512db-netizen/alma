@@ -179,6 +179,10 @@ class BoardUi(column: BoardColumn = BoardColumn.Todo) {
     var settings by mutableStateOf(false)
     var creating by mutableStateOf(false)
     var switcher by mutableStateOf(false)
+    /** The board's More menu. */
+    var more by mutableStateOf(false)
+    /** Sync from Agents is under way. */
+    var gathering by mutableStateOf(false)
     var deleting by mutableStateOf<String?>(null)
     /** Why the last action failed: a title and the computer's words. */
     var alert by mutableStateOf<Pair<String, String>?>(null)
@@ -304,6 +308,33 @@ internal fun BoardScreen(
         }
     }
 
+    // Sync from Agents (X: @Orz_C): every agent chat no card holds comes
+    // onto the board; the chat sent to word them may fail, the cards still came.
+    fun gather() {
+        val a = api ?: return
+        Haptics.impact(Haptics.Impact.Light)
+        ui.gathering = true
+        scope.launch {
+            try {
+                val r = a.gather(boardId)
+                store.load(a, boardId)
+                val why = r.error
+                if (why != null) {
+                    Haptics.notify(Haptics.Notify.Error)
+                    ui.alert = "Couldn't sync from agents" to why
+                } else {
+                    Haptics.notify(Haptics.Notify.Success)
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                fail("Couldn't sync from agents", e)
+            } finally {
+                ui.gathering = false
+            }
+        }
+    }
+
     fun move(card: BoardCard, to: BoardColumn, index: Int? = null) {
         val d = store.details[boardId] ?: return
         val now = d.cards(card.column).indexOfFirst { it.id == card.id }
@@ -422,7 +453,21 @@ internal fun BoardScreen(
             trailing = {
                 NavButtonGroup {
                     NavGroupIcon("plus", enabled = detail != null, contentDescription = "Add Card", tint = Theme.accent) { ui.adding = true }
-                    NavGroupIcon("gearshape", enabled = detail != null, contentDescription = "Board Settings", tint = Theme.accent) { ui.settings = true }
+                    // More, as iOS's ellipsis menu: Board Settings, Sync from
+                    // Agents (X: @Orz_C), New Board.
+                    Box {
+                        NavGroupIcon("ellipsis", contentDescription = "More", tint = Theme.accent) { ui.more = true }
+                        IosMenu(
+                            ui.more, { ui.more = false },
+                            listOf(
+                                MenuItem("Board Settings", "gearshape", enabled = detail != null) { ui.settings = true },
+                                MenuItem("Sync from Agents", "arrow.triangle.2.circlepath", enabled = detail != null && !ui.gathering) { gather() },
+                                MenuItem("New Board", "plus.square") { ui.creating = true },
+                            ),
+                            offset = DpOffset(0.dp, 1.dp),
+                            alignment = Alignment.TopEnd,
+                        )
+                    }
                 }
             },
             scrollEdge = Theme.Surface.background,

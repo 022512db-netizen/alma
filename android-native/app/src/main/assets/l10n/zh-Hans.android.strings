@@ -135,6 +135,8 @@
 "Couldn't delete the card" = "无法删除这张卡片";
 "Couldn't load the board" = "无法加载看板";
 "Board context" = "看板上下文";
+"Sync from Agents" = "从 Agent 整理";
+"Couldn't sync from agents" = "无法从 Agent 整理";
 
 /* Agents → Archived: idle chats the computer closed, kept to open again */
 "Archive" = "归档";

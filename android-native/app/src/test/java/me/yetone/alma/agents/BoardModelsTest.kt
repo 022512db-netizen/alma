@@ -71,6 +71,28 @@ class BoardModelsTest {
         assertEquals(BoardColumn.Todo, card("c3", "nowhere", 0.0).column)
     }
 
+    /** Sync from Agents (X: @Orz_C): a card put on the board from a running
+     *  chat says so; the gather answer keeps its cards and the chat's error. */
+    @Test fun parsesGather() {
+        assertTrue(card("t1", "doing", 0.0, "tracked" to true).tracked)
+        assertTrue(!card("t2", "doing", 0.0).tracked)
+        val g = BoardGather.from(
+            JsonValue.of(
+                "board" to JsonValue.of("id" to "b1", "name" to "Alma"), "added" to 2,
+                "cards" to listOf("c1", "c2"), "paneId" to "p9",
+            ),
+        )
+        assertEquals("b1", g.board!!.id)
+        assertEquals(2, g.added)
+        assertEquals(listOf("c1", "c2"), g.cards)
+        assertEquals("p9", g.paneId)
+        assertNull(g.error)
+        val failed = BoardGather.from(JsonValue.of("board" to JsonValue.of("id" to "b1"), "added" to 1, "cards" to listOf("c3"), "error" to "herdr is not running"))
+        assertEquals("herdr is not running", failed.error)
+        assertNull(failed.paneId)
+        assertEquals(0, BoardGather.from(JsonValue.of("board" to JsonValue.of("id" to "b1"))).added)
+    }
+
     private val detail = BoardDetail(
         Board("b1", "Alma"),
         listOf(card("a", "todo", 0.0), card("b", "todo", 1.0), card("c", "todo", 2.0), card("d", "doing", 0.0)),
