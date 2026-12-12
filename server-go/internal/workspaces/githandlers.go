@@ -47,8 +47,8 @@ func (s *Service) gitWorkspace(w http.ResponseWriter, r *http.Request, db *sql.D
 // commit, branch changes, push, pull, fetch and stash; since G388 rebase):
 // on a remote workspace they run it on the host over ssh, as Node's
 // buildRemoteGitArgs does (G378; kill switch ALMA_NODE_REMOTE_GIT=1).
-// Worktrees, which also make folders and workspace rows, stay Node's
-// there.
+// Creating or adopting a worktree stays Node's there (G391 moved listing
+// and removing them).
 func (s *Service) gitReadWorkspace(w http.ResponseWriter, r *http.Request, db *sql.DB) (*workspace, *git, error) {
 	ws, err := s.lookup(w, r, db)
 	if err != nil || ws == nil {
@@ -672,7 +672,7 @@ func (s *Service) worktrees(w http.ResponseWriter, r *http.Request, _ []byte, _ 
 	if db == nil {
 		return errDefer
 	}
-	_, g, err := s.gitWorkspace(w, r, db)
+	_, g, err := s.gitReadWorkspace(w, r, db) // G391: a remote one too
 	if err != nil || g == nil {
 		return err
 	}
@@ -845,7 +845,7 @@ func (s *Service) deleteWorktree(w http.ResponseWriter, r *http.Request, raw []b
 	if !isStr {
 		return errDefer
 	}
-	ws, g, err := s.gitWorkspace(w, r, db)
+	ws, g, err := s.gitReadWorkspace(w, r, db) // G391: a remote one too
 	if err != nil || g == nil {
 		return err
 	}

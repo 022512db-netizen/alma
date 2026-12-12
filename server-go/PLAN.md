@@ -28081,3 +28081,12 @@ reads and writes .gitignore through g.exists, g.readFile and g.writeFile,
 the host daemon for a remote workspace. Node writes it on the local disk
 there (NODE-BUG). Worktrees stay Node's for a remote workspace. Test
 TestG390RemoteInit.
+
+## G391: a remote workspace's worktree list and removal in Go
+
+Listing (`git worktree list --porcelain`) and removing (`git worktree
+remove`, then prune, then the linked row) are git plus the database:
+both take gitReadWorkspace (ssh). Creating and adopting a worktree stay
+Node's for a remote workspace (Node's create records the new row without
+its host and runs the dependency setup locally; a fix there is a design
+change, not a port). Test TestG391RemoteWorktrees.
