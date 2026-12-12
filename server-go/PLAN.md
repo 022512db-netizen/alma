@@ -28648,3 +28648,14 @@ Node's wlroots pieces (screen-linux.ts via linuxscreen.Tools):
 
 Still Node-only on every platform (drift, next): 16efcabd5's power and
 attention pacing (battery / Low Power / thermal / 5 min no input).
+
+## G434 — recorder power and attention pacing (Node 16efcabd5)
+
+The Go recorder ported Node's pacing (activityRecorderPolicy.ts): pmset on
+macOS (battery, Low Power Mode, CPU_Speed_Limit < 100) and
+/sys/class/power_supply on Linux, probed at start and once a minute; Low
+Power or throttled pauses the timed heartbeat and visual poll and triples
+the OCR stride; 5 minutes with no input anywhere (nativepower's
+getSystemIdleTime) pauses them; on battery the visual poll runs 1 tick in 3
+and OCR every second kept frame. An unchanged heartbeat frame is no longer
+OCR'd. Input-driven captures are never paced. (Discord: Xmegz)

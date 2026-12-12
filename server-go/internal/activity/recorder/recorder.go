@@ -132,6 +132,11 @@ type Options struct {
 	// picture of the focused monitor and the focused window, where the X11
 	// grab and xdotool see no Wayland window. Nil: none.
 	Wlroots Wlroots
+	// Power reads the power state (HostPower; nil: no limits), SystemIdle
+	// the seconds since the computer was last touched (0: unknown), for
+	// the timed captures' pace (G434).
+	Power      func(ctx context.Context) PowerState
+	SystemIdle func() float64
 	// DailySummary generates the daily summary of key (with narrative).
 	DailySummary func(ctx context.Context, key string) error
 }
@@ -185,8 +190,8 @@ type Recorder struct {
 	runGen    uint64
 	sessionID string
 
-	idle, heartbeat, visual, typing, pending, keyFlush, daily, browserPoll, focusPoll timer
-	pendingTrigger                                                                    string
+	idle, heartbeat, visual, typing, pending, keyFlush, daily, browserPoll, focusPoll, powerPoll timer
+	pendingTrigger                                                                               string
 
 	lastBrowserVisit    *browserVisit
 	lastWindowTitle     *windowTitleSeen // the last window title read over Accessibility
@@ -208,6 +213,8 @@ type Recorder struct {
 	hostShotLogged      bool
 	grimShotLogged      bool
 	stops               int // stop() calls: one calls off a start waiting on the screencopy probe
+	power               PowerState
+	visualPowerTicks    int
 	snapshotsSinceOcr   int
 	screenLocked        bool
 	front               frontmost
@@ -405,7 +412,7 @@ func (r *Recorder) Stop() {
 func (r *Recorder) Close() {
 	r.mu.Lock()
 	r.stopLocked()
-	for _, t := range []*timer{&r.idle, &r.heartbeat, &r.visual, &r.typing, &r.pending, &r.keyFlush, &r.daily, &r.browserPoll, &r.focusPoll} {
+	for _, t := range []*timer{&r.idle, &r.heartbeat, &r.visual, &r.typing, &r.pending, &r.keyFlush, &r.daily, &r.browserPoll, &r.focusPoll, &r.powerPoll} {
 		r.disarm(t)
 	}
 	r.closed = true
@@ -504,7 +511,15 @@ func (r *Recorder) startLocked() {
 		r.startFocusPoller()
 	}
 
+	// Battery, Low Power Mode and thermal throttling slow or pause the
+	// timed captures (G434); probed once a minute.
+	r.probePower()
+	r.every(&r.powerPoll, time.Minute, r.probePower)
+
 	r.every(&r.heartbeat, jsDelay(r.cfg.heartbeatInterval), func() {
+		if !r.pace(r.nowMs()).timed {
+			return
+		}
 		r.maybeCapture("heartbeat", false, "[ActivityRecorder] heartbeat capture error:")
 	})
 
@@ -516,6 +531,16 @@ func (r *Recorder) startLocked() {
 			if now-r.lastCaptureAttempt < base {
 				r.visualIdleTicks = 0
 				return
+			}
+			pace := r.pace(now)
+			if !pace.timed {
+				return
+			}
+			if pace.visualStride > 1 {
+				r.visualPowerTicks++
+				if r.visualPowerTicks%pace.visualStride != 0 {
+					return
+				}
 			}
 			if inputTracked {
 				idleMs := now - r.lastInputAt
@@ -575,7 +600,7 @@ func (r *Recorder) stopLocked() {
 }
 
 func (r *Recorder) clearAllTimers() {
-	for _, t := range []*timer{&r.idle, &r.heartbeat, &r.visual, &r.typing, &r.pending, &r.keyFlush, &r.daily, &r.browserPoll} {
+	for _, t := range []*timer{&r.idle, &r.heartbeat, &r.visual, &r.typing, &r.pending, &r.keyFlush, &r.daily, &r.browserPoll, &r.powerPoll} {
 		r.disarm(t)
 	}
 	r.pendingTrigger = ""
@@ -1071,10 +1096,12 @@ func (r *Recorder) capture(trigger string, compareFirst bool, ts float64) (err e
 		return err
 	}
 	r.prevThumb, r.prevHist, r.prevHash = thumb, hist, hash
-	n := r.cfg.ocrN()
+	n := r.cfg.ocrN() * float64(r.pace(r.nowMs()).ocrStride)
 	r.snapshotsSinceOcr++
 	ocrBin := r.ocrBinary
-	shouldOcr := r.cfg.enableOcr && ocrBin != "" && (n == 1 || float64(r.snapshotsSinceOcr) >= n)
+	// A heartbeat of an unchanged screen reads the same text again: skip it.
+	sameAsLast := dup != nil && dup.isDup
+	shouldOcr := r.cfg.enableOcr && ocrBin != "" && !sameAsLast && (n == 1 || float64(r.snapshotsSinceOcr) >= n)
 	langs := r.cfg.ocrLanguages
 	if shouldOcr {
 		r.snapshotsSinceOcr = 0

@@ -153,15 +153,27 @@ func (s *Service) now() time.Time {
 func (s *Service) AtDesk() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	idle := 0.0
-	if s.hasSeenIdle {
-		idle = math.Floor(s.seenIdle + float64(s.now().Sub(s.seenIdleAt).Milliseconds())/1000)
-	}
+	idle := s.systemIdleLocked()
 	limit := 60.0
 	if s.seenFocused {
 		limit = 300
 	}
 	return idle < limit
+}
+
+// SystemIdleTime is the shim's powerMonitor.getSystemIdleTime(): seconds
+// since the computer was last touched, 0 before the first feed (G434).
+func (s *Service) SystemIdleTime() float64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.systemIdleLocked()
+}
+
+func (s *Service) systemIdleLocked() float64 {
+	if !s.hasSeenIdle {
+		return 0
+	}
+	return math.Floor(s.seenIdle + float64(s.now().Sub(s.seenIdleAt).Milliseconds())/1000)
 }
 
 func isLoopback(remoteAddr string) bool {

@@ -178,6 +178,12 @@ func (s *Server) goRecorder(ctx context.Context) (*recorder.Recorder, error) {
 	}
 	// G433: grim and the compositor's focused window on wlroots Wayland.
 	opt.Wlroots = recorderWlroots(runtime.GOOS, nil)
+	// G434: battery, Low Power Mode, throttling and nobody at the computer
+	// slow or pause the timed captures.
+	opt.Power = recorderHostPower(runtime.GOOS)
+	if np := s.NativePower; np != nil {
+		opt.SystemIdle = np.SystemIdleTime
+	}
 	rec := recorder.New(opt, cfg)
 	g.rec = rec
 	g.an = &activity.AnalyzerLoop{
@@ -647,6 +653,10 @@ func (s *Server) recorderClose() {
 		cu.Close()
 	}
 }
+
+// recorderHostPower reads the power state for the recorder's pace (a
+// test stands a fake in).
+var recorderHostPower = recorder.HostPower
 
 // recorderPower is the nativepower feed's Observe.
 func (s *Server) recorderPower(event string) {
