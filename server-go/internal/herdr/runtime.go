@@ -447,6 +447,12 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 			}
 		}})
 	}
+	if r.Setup != nil {
+		// index.ts: hub.setSetup(() => this.setupState()). Without it an
+		// offline herdr message has no setup, so a computer with no Herdr
+		// Core showed "herdr isn't running" and Retry instead of Set up.
+		r.Hub.SetSetup(r.SetupState)
+	}
 	r.Migration = r.newMigration()
 	parts := HubListenerParts{Migration: r.Migration, Use: r.Use, Status: r.Status, Turns: r.Turns, PhoneAlerts: r.PhoneAlerts, Activity: r.Activity, Namers: r.Namers, Sources: r.Sources, Now: r.o.Now}
 	r.Listener = NewHubListener(parts.Handle)
