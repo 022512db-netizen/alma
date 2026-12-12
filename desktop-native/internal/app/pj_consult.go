@@ -20,6 +20,7 @@ type pjConsultState struct {
 	file        string
 	q           string
 	pending     string
+	err         string // why the last question got no answer, shown under it
 	focused     bool
 	showSummary bool
 	lastN       int
@@ -34,7 +35,7 @@ type pjConsultState struct {
 func (a *App) pjOpenConsult() {
 	st := &a.pj().card
 	st.consultOpen = true
-	st.consult.focused = false
+	st.consult.focused, st.consult.err = false, ""
 	a.pjCardLoadOpts()
 	a.pjConsultLoad()
 }
@@ -104,14 +105,17 @@ func (a *App) pjConsultSend(raw string) {
 	if q == "" || cs.pending != "" || a.client == nil {
 		return
 	}
-	cs.q, cs.pending = "", q
+	cs.q, cs.pending, cs.err = "", q, ""
 	cl, ws, ask := a.client, st.ws, a.pjConsultAsk(q)
 	go func() {
 		tr, err := cl.PjAskConsult(a.ctx, ws, ask)
 		a.update(func() {
 			cs.pending, cs.focused = "", false
 			if err != nil {
-				a.showError(pjErr(err))
+				// In the pane, under the question: a toast was gone before
+				// anyone read it, and the question just sat there unanswered
+				// (Discord: 周一凡).
+				cs.err = pjErr(err)
 				cs.q = q
 				a.pjConsultLoad()
 				return
@@ -244,6 +248,9 @@ func (a *App) pjConsultPane(c *ui.Context, p *theme.Palette, ws *api.Workspace) 
 						})
 					}
 				}
+				if cs.err != "" && cs.pending == "" {
+					ui.Text(c.Key("err"), cs.err).FontSize(textXs).LineHeight(1.625).TextColor(p.Destructive).Wrap().Selectable()
+				}
 				if cs.pending != "" {
 					a.pjUserBubble(c, p, "pending", cs.pending)
 					ui.Row(c.Key("thinking")).Gap(4.875).AlignItems(ui.Center).Children(func() {
@@ -350,7 +357,7 @@ func (a *App) pjConsultClearDialog(c *ui.Context, p *theme.Palette) {
 							a.showError(pjErr(err))
 							return
 						}
-						cs.tr = tr
+						cs.tr, cs.err = tr, ""
 						a.showSuccess(T("projectCard.consult.cleared", "Consultation cleared"), "")
 					})
 				}()
