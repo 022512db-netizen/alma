@@ -28499,3 +28499,15 @@ idleAgentTasksWhy): a cut-off task, tasks file lone surrogate, not JSON,
 unreadable, a record not an object, an id not a string, switched off. The
 bridge call carries it (httpx.WithDeferWhy), so the wake reads "bridge
 AgentTasks <- agentTasks (a cut-off task)". Test: TestG418IdleTasksWhy.
+
+### G419 — an ACP turn Go runs with no tools prices its overhead in Go
+
+"go-started send turn_run: compactOverhead (no tools); historyInGo (... tool
+definition tokens not a number)" woke Node for 6 users in three days. An ACP
+turn the Go server hosts with no MCP tool among its keys has `p.Tools` empty;
+ToolDefinitionTokens said "no tools", and the pre-send decide then needed
+Node's number. Node holds no ACP session for an agent Go runs, so prepare's
+`selectedTools` (`acpSession?.provider.tools`) is undefined:
+toolDefinitionTokens 0, compactOverheadForWire `tools: null`. goACPNoTools
+(turnprep/presend.go) answers that in Go; composeOverhead sends tools null.
+A non-ACP turn with no tools still says why. Test: TestG419ACPNoTools.

@@ -154,7 +154,19 @@ func goToolDefinitionTokens(q *Request, p *nodebridge.TurnPrepareResponse) (floa
 			return 0, "tools not Go's"
 		}
 	}
+	if goACPNoTools(p) {
+		return 0, ""
+	}
 	return ToolDefinitionTokens(mcpKnown(q, p.Tools), p.InitialActiveTools)
+}
+
+// goACPNoTools (G419): an ACP turn the Go server runs, with no MCP tool
+// among its keys (or noTools). Node holds no session for the agent, so
+// prepare's selectedTools (acpSession?.provider.tools) is undefined: its
+// toolDefinitionTokens is 0 and compactOverheadForWire's tools null. Go
+// gave such a go-started send back to Node ("compactOverhead (no tools)").
+func goACPNoTools(p *nodebridge.TurnPrepareResponse) bool {
+	return p.ACP != nil && len(p.Tools) == 0
 }
 
 // mcpKnown marks the MCP tools Node sent without their mcp entry (Node

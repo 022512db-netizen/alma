@@ -1595,6 +1595,13 @@ func composeOverhead(q *Request, c *Composed) {
 		c.not(why, k)
 		return
 	}
+	if goACPNoTools(p) { // G419: no selectedTools, tools null
+		sys := float64(acpsession.EstimateTokens(q.Head.SystemPrompt))
+		rem := sys + tdt
+		p.CompactOverhead = &nodebridge.CompactOverhead{SystemPromptTokens: sys, Remembered: &rem}
+		c.own(k)
+		return
+	}
 	entries, why := PriceTools(mcpKnown(q, p.Tools))
 	if entries == nil {
 		c.not(why, k)
