@@ -651,6 +651,34 @@ func serveContent(w http.ResponseWriter, r *http.Request, f io.ReadSeeker, size 
 
 // ---- writes ---------------------------------------------------------------
 
+// remoteSaveFile is writeTextFile for a remote workspace (G383): the host
+// daemon's writeFile with mkdirp. An absolute path stays absolute and must
+// be inside the root, as Node. A relative root would be resolved against
+// Node's own cwd there, so it stays Node's.
+func (s *Service) remoteSaveFile(w http.ResponseWriter, r *http.Request, ws *workspace, host, filePath, content string) error {
+	if s.RemoteCall == nil || !path.IsAbs(ws.Path()) || os.Getenv("ALMA_NODE_REMOTE_FILES") == "1" {
+		return httpx.DeferBecause("remote workspace file")
+	}
+	root := path.Clean(ws.Path())
+	remotePath := path.Join(root, filePath)
+	if path.IsAbs(filePath) {
+		remotePath = path.Clean(filePath)
+	}
+	if remotePath != root && !strings.HasPrefix(remotePath, root+"/") {
+		httpx.Error(w, r, 403, "Access denied")
+		return nil
+	}
+	params := map[string]any{"path": remotePath, "b64": base64.StdEncoding.EncodeToString([]byte(content)), "mkdirp": true}
+	if _, err := s.RemoteCall(r.Context(), host, "writeFile", params, 60*time.Second); err != nil {
+		if r.Context().Err() == nil {
+			httpx.Error(w, r, 500, "Failed to save file: "+err.Error())
+		}
+		return nil
+	}
+	httpx.JSON(w, r, 200, obj("success", true, "bytes", len(content)))
+	return nil
+}
+
 // strField reads a body field the handler passes to path functions: absent
 // or falsy values report present=false; a truthy non-string defers.
 func strField(b *jsonx.Object, k string) (s string, truthy bool, ok bool) {
@@ -684,13 +712,16 @@ func (s *Service) saveFile(w http.ResponseWriter, r *http.Request, raw []byte, o
 		httpx.Error(w, r, 400, "content must be a string")
 		return nil
 	}
-	ws, err := s.localWorkspace(w, r, db)
+	ws, err := s.lookup(w, r, db)
 	if err != nil || ws == nil {
 		return err
 	}
 	if strings.Contains(filePath, "%") {
 		// decodeURIComponent of the already-decoded path: left to Node.
 		return errDefer
+	}
+	if host := ws.RemoteHostID(); host != "" {
+		return s.remoteSaveFile(w, r, ws, host, filePath, content)
 	}
 	full, inside, unsure := containedPath(ws.Path(), filePath, true, followAll)
 	if unsure {

@@ -27998,3 +27998,14 @@ serveContent the local route uses (split out of serveBytes: whole file or
 one satisfiable Range, typed by the path). ENOENT is 404, any other daemon
 error 500 "Failed to get file content: <message>". Same defers and kill
 switch as G380 (ALMA_NODE_REMOTE_FILES=1). Test TestG382RemoteFileBinary.
+
+## G383: saving a remote workspace's file in Go
+
+PUT /api/workspaces/:id/files/*filePath (the preview's edit mode) deferred
+a remote workspace. Node's writeTextFile for one is the host daemon's
+writeFile {path, b64, mkdirp: true} at path.posix.resolve of the root and
+the path (absolute stays absolute; outside the root is 403 "Access
+denied"), answered {success, bytes}; a daemon error is 500 "Failed to save
+file: <message>". A relative root (~/proj) would be resolved against
+Node's own cwd, so that one still defers, as do no daemons and
+ALMA_NODE_REMOTE_FILES=1. Test TestG383RemoteSaveFile.
