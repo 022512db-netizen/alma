@@ -32,8 +32,8 @@ func (s *Server) teamIdleMiss(ctx context.Context, what string) string {
 	if !lazyIdleOn("TEAMSTATUS") {
 		return "status off"
 	}
-	if _, ok := teamhost.HostSettings(st); !ok {
-		return "host settings"
+	if _, why := teamhost.HostSettingsWhy(st); why != "" {
+		return "host settings: " + why // G432
 	}
 	var n float64
 	if db.QueryRowContext(ctx, "SELECT COUNT(*) FROM team_channels").Scan(&n) != nil ||

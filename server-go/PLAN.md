@@ -28621,3 +28621,10 @@ idleBackgroundTasksWhy, subagentRecordsIdleWhy over G418's
 loadIdleTasksWhy and idleAgentTasksWhy): "tasks: a cut-off task", "tasks:
 tasks file not JSON", "tasks: switched off", "tasks: node up", ... The
 bool forms stay for the other callers.
+
+### G432: the team status wake names the host-settings step
+
+"TeamRead (status as no team (host settings))" kept waking one Mac.
+teamhost.HostSettingsWhy names the step readTeamHostSettings could not
+take in Go: "port", "name", "user name", "team name", "relay account",
+"email not ASCII". HostSettings stays as the bool form.

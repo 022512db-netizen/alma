@@ -54,7 +54,7 @@ func TestG424TeamIdleMiss(t *testing.T) {
 		t.Fatal("the idle status read should answer")
 	}
 	set(`{` + host + `,"port":"8080"}}}`)
-	check("status", "status as no team (host settings)")
+	check("status", "status as no team (host settings: port)")
 	check("channels", "channels as no team")
 	set(`{` + host + `}},"mobileRelay":{"registrationKey":"a.!!secret!!"}}`)
 	check("status", "status as no team (relay sign-in)")

@@ -22,6 +22,13 @@ var relayCodeRe = regexp.MustCompile(`^[A-Za-z0-9_-]{16,128}$`)
 // no row): {enabled, port, name, teamName, email, avatar, relay,
 // relayCode}. ok=false for a value this port would read differently.
 func HostSettings(st *jsonx.Object) (*jsonx.Object, bool) {
+	o, why := HostSettingsWhy(st)
+	return o, why == ""
+}
+
+// HostSettingsWhy is HostSettings with the step it could not take, a fixed
+// phrase (G432: "host settings" said nothing more).
+func HostSettingsWhy(st *jsonx.Object) (*jsonx.Object, string) {
 	host := jsonx.NewObject()
 	if tm, ok := jsonx.AsObject(field(st, "team")); ok {
 		if h, ok := jsonx.AsObject(tm.Val("host")); ok {
@@ -41,18 +48,18 @@ func HostSettings(st *jsonx.Object) (*jsonx.Object, bool) {
 			port = 1
 		}
 	default:
-		return nil, false // Number() of a string or an object
+		return nil, "port" // Number() of a string or an object
 	}
 	name := ""
 	if n, ok := host.Val("name").(string); ok && jsonx.TrimJS(n) != "" {
 		name = jsonx.TrimJS(n)
 		if strings.ContainsRune(name, utf8.RuneError) {
-			return nil, false
+			return nil, "name"
 		}
 	} else {
 		u, err := osUserName()
 		if err != nil {
-			return nil, false
+			return nil, "user name"
 		}
 		name = u
 	}
@@ -60,7 +67,7 @@ func HostSettings(st *jsonx.Object) (*jsonx.Object, bool) {
 	if v, ok := host.Val("teamName").(string); ok {
 		t, ok := htmlmd.UTF16Prefix(jsonx.TrimJS(v), 64)
 		if !ok || strings.ContainsRune(t, utf8.RuneError) {
-			return nil, false
+			return nil, "team name"
 		}
 		teamName = t
 	}
@@ -72,13 +79,13 @@ func HostSettings(st *jsonx.Object) (*jsonx.Object, bool) {
 	if source == "" {
 		e, ok := mobilerelay.StoredAccountEmail(st)
 		if !ok {
-			return nil, false
+			return nil, "relay account"
 		}
 		source = e
 	}
 	avatar, ok := gravatarHash(source)
 	if !ok {
-		return nil, false
+		return nil, "email not ASCII"
 	}
 	relayCode := ""
 	if v, ok := host.Val("relayCode").(string); ok && relayCodeRe.MatchString(v) {
@@ -93,7 +100,7 @@ func HostSettings(st *jsonx.Object) (*jsonx.Object, bool) {
 	o.Set("avatar", avatar)
 	o.Set("relay", host.Val("relay") != false)
 	o.Set("relayCode", relayCode)
-	return o, true
+	return o, ""
 }
 
 func field(o *jsonx.Object, k string) any {
