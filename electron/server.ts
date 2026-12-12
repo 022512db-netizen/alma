@@ -14229,8 +14229,11 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 // agy-acp is exempt: its model option *values* are display names ("Gemini 3 Pro"),
                 // and that exact string is what session/set_config_option expects back.
                 const isAgyAcp = provider.acpCommand === 'agy-acp';
+                // The CLI's own `agy acp` too: its ids are what it listed, and the first word
+                // of one is another model or none (Discord: 思维怪怪).
+                const keepsModelId = isAgyCommand(provider.acpCommand);
                 let normalizedModelId = modelId;
-                if (!isAgyAcp && (modelId.includes('(') || /^[A-Z]/.test(modelId))) {
+                if (!keepsModelId && (modelId.includes('(') || /^[A-Z]/.test(modelId))) {
                     // Extract the first word and lowercase it
                     normalizedModelId = modelId.split(/[\s(]/)[0].toLowerCase();
                     console.log(`[ACP] Normalized model ID: "${modelId}" -> "${normalizedModelId}"`);

@@ -104,10 +104,11 @@ func SetConfigOption(ctx context.Context, m ModelTarget, configID, value string)
 
 // NormalizeModelID is getAIModel's display-name normalization: an id with a
 // "(" or a leading capital becomes its first word, lowercased ("Default
-// (recommended)" → "default"). agy-acp is exempt: its option values are
-// display names.
+// (recommended)" → "default"). Antigravity is exempt, the CLI's own `agy
+// acp` and the agy-acp adapter alike: its ids are what it listed, and the
+// first word of one is another model or none (Discord: 思维怪怪).
 func NormalizeModelID(command, modelID string) string {
-	if command == "agy-acp" {
+	if IsAgyCommand(command) {
 		return modelID
 	}
 	upper := modelID != "" && modelID[0] >= 'A' && modelID[0] <= 'Z'
