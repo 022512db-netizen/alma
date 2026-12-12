@@ -89,6 +89,11 @@ type Service struct {
 	// on the thread in one step (genreg.BeginWrite): the notice row. nil =
 	// Node writes it (B29).
 	BeginWrite func(threadID string) (end func(), ok bool)
+	// NodeLessTurn and InjectParts (G453, turns.Runner): the Node-less turn
+	// a send-photo naming its message splices the photo into. nil = such a
+	// send-photo while the thread generates defers to Node.
+	NodeLessTurn func(threadID string) (storageID string, ok bool)
+	InjectParts  func(threadID, storageID string, raw []byte) bool
 	// GoOwned (B26, ALMA_GO_TURNS=1): a Go turn owns the thread's running
 	// generation (Go writes its rows), so GET /api/threads/:id is served
 	// here while it generates. nil = such a read defers to Node.

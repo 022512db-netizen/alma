@@ -479,13 +479,13 @@ func (s *Service) sendDocument(w http.ResponseWriter, r *http.Request, body []by
 
 func (s *Service) sendPhoto(w http.ResponseWriter, r *http.Request, body []byte, over bool) error {
 	if s.DataDir == "" || s.PublicPort == 0 {
-		return httpx.ErrDefer
+		return httpx.DeferBecause("send-photo: no gallery cache")
 	}
 	ctx := r.Context()
 	threadID := router.Param(r, "threadId")
 	in, ok := jsonBody(r, body, over)
 	if !ok {
-		return httpx.ErrDefer
+		return httpx.DeferBecause("send-photo: bad body")
 	}
 	rawPath := in.Val("filePath")
 	if !jsonx.Truthy(rawPath) {
@@ -494,27 +494,47 @@ func (s *Service) sendPhoto(w http.ResponseWriter, r *http.Request, body []byte,
 	}
 	filePath, ok := rawPath.(string)
 	if !ok {
-		return httpx.ErrDefer // path.resolve's TypeError
+		return httpx.DeferBecause("send-photo: path not a string") // path.resolve's TypeError
 	}
 	caption := ""
 	if c := in.Val("caption"); jsonx.Truthy(c) {
 		cs, ok := c.(string)
 		if !ok {
-			return httpx.ErrDefer // caption.trim's TypeError
+			return httpx.DeferBecause("send-photo: caption not a string") // caption.trim's TypeError
 		}
 		caption = cs
 	}
 	if jsonx.Truthy(in.Val("messageId")) {
 		// tryInjectImageIntoInflightMessage: a live turn may take it.
 		gen, err := s.generating(ctx, threadID)
-		if err != nil || gen {
-			return httpx.ErrDefer
+		if err != nil {
+			return httpx.DeferBecause("send-photo: generation unread")
+		}
+		if gen {
+			storage, goTurn := "", false
+			if s.NodeLessTurn != nil && s.InjectParts != nil {
+				storage, goTurn = s.NodeLessTurn(threadID)
+			}
+			if !goTurn {
+				return httpx.DeferBecause("send-photo: live turn not Go's")
+			}
+			// Node's inflight check: only the message the turn streams
+			// takes it; any other id falls through to a message of its own.
+			if mid, _ := in.Val("messageId").(string); mid != "" && mid == storage {
+				return s.injectPhoto(w, r, threadID, mid, filePath, caption, in.Val("toolCallId"))
+			}
 		}
 	}
-	// appendPhotoMessageToThread
+	return s.sendPhotoAlone(w, r, threadID, filePath, caption)
+}
+
+// sendPhotoAlone is appendPhotoMessageToThread: the photo as a message of
+// its own at the end of the active path.
+func (s *Service) sendPhotoAlone(w http.ResponseWriter, r *http.Request, threadID, filePath, caption string) error {
+	ctx := r.Context()
 	found, err := s.threadFound(ctx, threadID)
 	if err != nil {
-		return httpx.ErrDefer
+		return httpx.DeferBecause("send-photo: thread unread")
 	}
 	if !found {
 		httpx.Error(w, r, http.StatusNotFound, "Thread not found: "+threadID)
@@ -522,7 +542,7 @@ func (s *Service) sendPhoto(w http.ResponseWriter, r *http.Request, body []byte,
 	}
 	resolved, ok := resolvePath(filePath)
 	if !ok {
-		return httpx.ErrDefer
+		return httpx.DeferBecause("send-photo: path unresolved")
 	}
 	st, err := os.Stat(resolved)
 	if err != nil {
@@ -543,21 +563,21 @@ func (s *Service) sendPhoto(w http.ResponseWriter, r *http.Request, body []byte,
 		return nil
 	}
 	if s.BeginWrite == nil || s.Node == nil {
-		return httpx.ErrDefer
+		return httpx.DeferBecause("send-photo: no Go write")
 	}
 	end, ok := s.BeginWrite(threadID)
 	if !ok {
-		return httpx.ErrDefer
+		return httpx.DeferBecause("send-photo: thread busy")
 	}
 	defer end()
 	buf, err := os.ReadFile(resolved)
 	if err != nil {
-		return httpx.ErrDefer // Node's 500 carries fs's message
+		return httpx.DeferBecause("send-photo: read error") // Node's 500 carries fs's message
 	}
 	url, err := s.persistBufferToCache(buf, mediaType)
 	if err != nil {
 		log.Printf("[threads-b97] send-photo thread %s: gallery cache: %v", threadID, err)
-		return httpx.ErrDefer
+		return httpx.DeferBecause("send-photo: gallery cache")
 	}
 	part := jsonx.NewObject()
 	part.Set("type", "file")
@@ -573,11 +593,82 @@ func (s *Service) sendPhoto(w http.ResponseWriter, r *http.Request, body []byte,
 	}
 	id, done := s.appendRow(ctx, threadID, parts, nil, "send-photo")
 	if !done {
-		return httpx.ErrDefer
+		return httpx.DeferBecause("send-photo: row not written")
 	}
 	o := jsonx.NewObject()
 	o.Set("ok", true)
 	o.Set("messageId", id)
+	httpx.JSON(w, r, http.StatusOK, o)
+	return nil
+}
+
+// injectPhoto is tryInjectImageIntoInflightMessage for a Node-less Go turn
+// (G453): the photo, then the trimmed caption, queued after the tool call
+// that ran the command; the turn's next streaming row carries them. A turn
+// that ended meanwhile leaves the photo to a message of its own.
+func (s *Service) injectPhoto(w http.ResponseWriter, r *http.Request, threadID, messageID, filePath, caption string, toolCallID any) error {
+	var anchor any // toolCallId || null
+	if jsonx.Truthy(toolCallID) {
+		id, ok := toolCallID.(string)
+		if !ok {
+			return httpx.DeferBecause("send-photo: tool call id not a string")
+		}
+		anchor = id
+	}
+	resolved, ok := resolvePath(filePath)
+	if !ok {
+		return httpx.DeferBecause("send-photo: path unresolved")
+	}
+	st, err := os.Stat(resolved)
+	if err != nil || !st.Mode().IsRegular() {
+		httpx.Error(w, r, http.StatusNotFound, "File not found: "+resolved)
+		return nil
+	}
+	ext := extname(resolved)
+	mediaType := imageTypes[strings.ToLower(ext)]
+	if mediaType == "" {
+		if ext == "" {
+			ext = "unknown"
+		}
+		httpx.Error(w, r, http.StatusBadRequest, "Unsupported image type: "+ext)
+		return nil
+	}
+	buf, err := os.ReadFile(resolved)
+	if err != nil {
+		return httpx.DeferBecause("send-photo: read error")
+	}
+	url, err := s.persistBufferToCache(buf, mediaType)
+	if err != nil {
+		log.Printf("[threads-b97] send-photo thread %s: gallery cache: %v", threadID, err)
+		return httpx.DeferBecause("send-photo: gallery cache")
+	}
+	part := jsonx.NewObject()
+	part.Set("type", "file")
+	part.Set("filename", filepath.Base(resolved))
+	part.Set("mediaType", mediaType)
+	part.Set("url", url)
+	entry := func(p *jsonx.Object) *jsonx.Object {
+		e := jsonx.NewObject()
+		e.Set("afterToolCallId", anchor)
+		e.Set("part", p)
+		return e
+	}
+	queued := []any{entry(part)}
+	if c := jsonx.TrimJS(caption); c != "" {
+		text := jsonx.NewObject()
+		text.Set("type", "text")
+		text.Set("text", c)
+		queued = append(queued, entry(text))
+	}
+	if !s.InjectParts(threadID, messageID, jsonx.Marshal(queued)) {
+		log.Printf("[threads-b97] send-photo thread %s: the Go turn ended first; a message of its own", threadID)
+		return s.sendPhotoAlone(w, r, threadID, filePath, caption)
+	}
+	log.Printf("[threads-b97] send-photo thread %s: spliced into the Go turn's message %s", threadID, messageID)
+	o := jsonx.NewObject()
+	o.Set("ok", true)
+	o.Set("messageId", messageID)
+	o.Set("injected", true)
 	httpx.JSON(w, r, http.StatusOK, o)
 	return nil
 }

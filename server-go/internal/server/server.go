@@ -942,6 +942,11 @@ func New(cfg Config) *Server {
 		ths.Busy = s.Threads.Busy
 		if s.turns != nil {
 			ths.OverlayLive = s.turns.OverlayLiveMessages
+			// G453: send-photo into a Node-less turn's live message.
+			ths.NodeLessTurn = s.turns.NodeLessTurn
+			ths.InjectParts = func(threadID, storageID string, raw []byte) bool {
+				return s.turns.InjectParts(threadID, storageID, raw)
+			}
 		}
 		ths.BusyIDs = s.Threads.BusyIDs       // B29: batch delete
 		ths.BeginWrite = s.Threads.BeginWrite // B30: the notice row

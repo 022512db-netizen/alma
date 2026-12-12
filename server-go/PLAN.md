@@ -28833,3 +28833,21 @@ entry)" with the entry's why only in the log. entryClaimWhy returns it
 entryFallback's fixed phrases, "a repeat send", "entry off", "row step
 off", "user row"; a metadata why collapses to "message metadata" (it can
 name the client's key). TestG452EntryWakeWhy.
+
+### G453: send-photo into a Node-less Go turn
+
+- `alma send photo` inside a turn passes the message it streams; Go deferred
+  every such send-photo while the thread generated, and the PostHog wake
+  `proxy POST /api/threads/:id/send-photo` was the result. Node's
+  tryInjectImageIntoInflightMessage knows only its own turns.
+- turns: `Runner.NodeLessTurn(thread)` (the storage id of the Node-less turn
+  still streaming: no abort, stop or finalize window) and
+  `Runner.InjectParts(thread, storage, raw)` queue Node's
+  `{afterToolCallId, part}` entries on the turn; the next streaming row merges
+  them (mergeInjectedParts), as Node's pendingMessagePartInjections do.
+- threadshttp: sendPhoto injects when the named message is the Go turn's
+  (stat, type, cache as Node; File not found 404, Unsupported image type
+  400), answers `{ok, messageId, injected:true}`; another id or a turn that
+  ended first takes the standalone path (sendPhotoAlone). A Node turn still
+  defers ("send-photo: live turn not Go's"); every other deferral names its
+  rule ("send-photo: ...").
