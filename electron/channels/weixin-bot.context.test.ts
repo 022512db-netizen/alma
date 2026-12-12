@@ -14,6 +14,7 @@ import { CONTEXT_TOKENS_FILE, WeixinBot, weixinSendError } from './weixin-bot';
 // A fake ilink API: records each sendmessage, answers with `answer`.
 let sends: Array<{ to: string; ctx: string; text: string }> = [];
 let answer = '{"ret":0}';
+let staleCtx = ''; // a context token sendmessage refuses as expired
 let server: http.Server;
 let baseUrl = '';
 
@@ -25,7 +26,7 @@ beforeAll(async () => {
             if (req.url === '/ilink/bot/sendmessage') {
                 const msg = JSON.parse(body).msg;
                 sends.push({ to: msg.to_user_id, ctx: msg.context_token, text: msg.item_list?.[0]?.text_item?.text ?? '' });
-                res.end(answer);
+                res.end(staleCtx && msg.context_token === staleCtx ? '{"ret":-2,"errmsg":"prepare failed"}' : answer);
                 return;
             }
             res.end('{"ret":0}');
@@ -44,6 +45,7 @@ const stateDir = path.join(dataDir, 'weixin-state');
 beforeEach(() => {
     sends = [];
     answer = '{"ret":0}';
+    staleCtx = '';
     fs.rmSync(stateDir, { recursive: true, force: true });
     fs.mkdirSync(stateDir, { recursive: true });
     fs.writeFileSync(path.join(stateDir, 'credentials.json'), JSON.stringify({ bot_token: 'tok', base_url: baseUrl, bot_id: 'b', user_id: 'u' }));
@@ -79,6 +81,27 @@ describe('WeixinBot sendmessage answers', () => {
         await expect(bot.sendTextMessage('wx-user', 'x')).rejects.toThrow(/ret=-2/);
         answer = '{}';
         await expect(bot.sendTextMessage('wx-user', 'x')).resolves.toBeUndefined();
+    });
+
+    it('an expired context token is dropped and the send goes again without it (Discord: 南京最清纯)', async () => {
+        const bot = new WeixinBot(async () => ({ text: 'r' }));
+        await (bot as any).processMessages('wx-user', inbound('ctx-old'));
+        sends = [];
+        staleCtx = 'ctx-old';
+        await bot.sendTextMessage('wx-user', 'routine result');
+        expect(sends).toEqual([
+            { to: 'wx-user', ctx: 'ctx-old', text: 'routine result' },
+            { to: 'wx-user', ctx: '', text: 'routine result' },
+        ]);
+        expect(fs.readFileSync(path.join(stateDir, CONTEXT_TOKENS_FILE), 'utf-8')).not.toContain('ctx-old');
+        await bot.sendTextMessage('wx-user', 'next');
+        expect(sends).toHaveLength(3);
+    });
+
+    it('a refusal without a token says to message the bot', async () => {
+        answer = '{"ret":-2,"errmsg":"prepare failed"}';
+        const bot = new WeixinBot(async () => ({}));
+        await expect(bot.sendTextMessage('wx-user', 'x')).rejects.toThrow(/请先给机器人发一条消息/);
     });
 
     it('reads ret and errcode', () => {

@@ -210,6 +210,24 @@ func (b *Bot) setContextToken(user, token string) {
 	b.contextTokens[user] = token
 }
 
+// forgetContextToken drops a user's expired token, unless a newer message
+// has already replaced it; their next message brings a fresh one.
+func (b *Bot) forgetContextToken(user, token string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.contextTokens[user] != token {
+		return
+	}
+	delete(b.contextTokens, user)
+	for i, k := range b.contextOrder {
+		if k == user {
+			b.contextOrder = append(b.contextOrder[:i:i], b.contextOrder[i+1:]...)
+			break
+		}
+	}
+	b.saveContextTokens()
+}
+
 // saveContextTokens is saveContextTokens: JSON.stringify(Object.fromEntries)
 // at mode 0600. Caller holds mu.
 func (b *Bot) saveContextTokens() {

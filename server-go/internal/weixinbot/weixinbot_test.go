@@ -29,6 +29,7 @@ type ilink struct {
 	uploads [][]byte
 	headers []http.Header
 	sendErr string // a sendmessage answer
+	stale   string // a context token sendmessage refuses as expired
 	cdnCode []int  // CDN upload status codes in turn (200 after)
 }
 
@@ -82,6 +83,9 @@ func (f *ilink) serve(w http.ResponseWriter, r *http.Request) {
 	f.reqs = append(f.reqs, r.URL.Path+" "+string(body))
 	f.headers = append(f.headers, r.Header.Clone())
 	sendErr := f.sendErr
+	if f.stale != "" && strings.Contains(string(body), `"context_token":"`+f.stale+`"`) {
+		sendErr = `{"ret":-2,"errmsg":"prepare failed"}`
+	}
 	f.mu.Unlock()
 	switch r.URL.Path {
 	case "/ilink/bot/getconfig":
@@ -156,7 +160,7 @@ func TestSendErrorAndNoLogin(t *testing.T) {
 	f := newIlink(t)
 	f.sendErr = `{"ret":-2,"errcode":0,"errmsg":"bad"}`
 	b, _ := newBot(t, f, nil)
-	if err := b.SendText(context.Background(), "u", "x"); err == nil || err.Error() != "sendmessage failed: ret=-2 errcode=0 bad" {
+	if err := b.SendText(context.Background(), "u", "x"); err == nil || err.Error() != "sendmessage failed: ret=-2 errcode=0 bad — "+expiredHint {
 		t.Fatalf("err %v", err)
 	}
 	b.Forget()
@@ -377,5 +381,35 @@ func TestHelpers(t *testing.T) {
 	}
 	if encodeURIComponent("a b/c~") != "a%20b%2Fc~" {
 		t.Fatal("encodeURIComponent")
+	}
+}
+
+// TestExpiredContextTokenSendsWithout: a routine's push long after the
+// user's last message gets ret -2 "prepare failed" for the expired token;
+// the send goes again without it, and the token is dropped so the next
+// send doesn't trip on it (Discord: 南京最清纯).
+func TestExpiredContextTokenSendsWithout(t *testing.T) {
+	f := newIlink(t)
+	f.stale = "OLD"
+	b, dir := newBot(t, f, nil)
+	b.mu.Lock()
+	b.setContextToken("wx_u", "OLD")
+	b.saveContextTokens()
+	b.mu.Unlock()
+	if err := b.SendText(context.Background(), "wx_u", "daily report"); err != nil {
+		t.Fatal(err)
+	}
+	reqs := f.requests()
+	if len(reqs) != 2 || !strings.Contains(reqs[0], `"context_token":"OLD"`) || !strings.Contains(reqs[1], `"context_token":""`) {
+		t.Fatalf("one send with the token, one without: %v", reqs)
+	}
+	if b.contextToken("wx_u") != "" {
+		t.Fatal("the expired token was kept")
+	}
+	if data, _ := os.ReadFile(filepath.Join(dir, contextTokensFile)); strings.Contains(string(data), "OLD") {
+		t.Fatalf("the expired token stays on disk: %s", data)
+	}
+	if err := b.SendText(context.Background(), "wx_u", "next"); err != nil || len(f.requests()) != 3 {
+		t.Fatalf("the next send goes straight without a token: %v %v", err, f.requests())
 	}
 }

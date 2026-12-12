@@ -246,6 +246,19 @@ export function saveContextTokens(tokens: Map<string, string>, dir = stateDir())
  * API answers a refused send with HTTP 200, so an unchecked answer hid every
  * failed reply.
  */
+/** Ends the error of a send WeChat refuses for an expired session. */
+export const WEIXIN_EXPIRED_HINT = 'WeChat needs a new message from this user before the bot can write to them again / 微信会话已过期，请先给机器人发一条消息';
+
+/**
+ * WeChat refused the send for its context — ret -2 ("prepare failed") or
+ * -14 (session timeout), which an expired context_token answers.
+ */
+export function weixinStaleContext(resp: unknown): boolean {
+    if (!resp || typeof resp !== 'object') return false;
+    const r = resp as Record<string, unknown>;
+    return r.ret === -2 || r.ret === -14 || r.errcode === -14;
+}
+
 export function weixinSendError(resp: unknown): string | null {
     if (!resp || typeof resp !== 'object') return null;
     const r = resp as Record<string, unknown>;
@@ -975,6 +988,13 @@ export class WeixinBot {
         }
     }
 
+    /** Drops a user's expired token, unless a newer message replaced it. */
+    private forgetContextToken(userID: string, token: string): void {
+        if (this.contextTokens.get(userID) !== token) return;
+        this.contextTokens.delete(userID);
+        saveContextTokens(this.contextTokens);
+    }
+
     /** Low-level: send a single message item */
     private async sendMessageItem(toUserID: string, contextToken: string, item: any): Promise<void> {
         if (!this.credentials) return;
@@ -999,6 +1019,17 @@ export class WeixinBot {
         const sendError = weixinSendError(resp);
         if (sendError) {
             debugLog('[WeixinBot]', sendError, 'to', toUserID, contextToken ? '' : '(no context token)');
+            if (weixinStaleContext(resp)) {
+                if (contextToken) {
+                    // The user's last message's token has expired (a routine's
+                    // push long after it): WeChat takes a send without one, so
+                    // drop it and send once more (Discord: 南京最清纯).
+                    this.forgetContextToken(toUserID, contextToken);
+                    debugLog('[WeixinBot] Context token for', toUserID, 'expired; sending again without it');
+                    return this.sendMessageItem(toUserID, '', item);
+                }
+                throw new Error(`${sendError} — ${WEIXIN_EXPIRED_HINT}`);
+            }
             throw new Error(sendError);
         }
         // Users mostly quote Alma's own replies: remember what we sent under the

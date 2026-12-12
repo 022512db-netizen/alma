@@ -125,6 +125,23 @@ func weixinSendError(resp any) string {
 	return s
 }
 
+// expiredHint ends the error of a send WeChat refuses for an expired
+// session, with or without a context token.
+const expiredHint = "WeChat needs a new message from this user before the bot can write to them again / 微信会话已过期，请先给机器人发一条消息"
+
+// staleContextToken: WeChat refused the send for its context — ret -2
+// ("prepare failed") or -14 (session timeout), which an expired
+// context_token answers.
+func staleContextToken(resp any) bool {
+	o, ok := jsonx.AsObject(resp)
+	if !ok {
+		return false
+	}
+	ret, _ := o.Val("ret").(float64)
+	errcode, _ := o.Val("errcode").(float64)
+	return ret == -2 || ret == -14 || errcode == -14
+}
+
 // ── AES-128-ECB (PKCS7), the CDN's encryption ──
 
 var hex32 = regexp.MustCompile(`^[0-9a-fA-F]{32}$`)

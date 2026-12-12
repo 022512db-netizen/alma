@@ -302,6 +302,17 @@ func (b *Bot) sendItem(ctx context.Context, user, contextToken string, item *jso
 			suffix = "(no context token)"
 		}
 		b.logf("[WeixinBot] %s to %s %s", e, user, suffix)
+		if staleContextToken(resp) {
+			if contextToken != "" {
+				// The user's last message's token has expired (a routine's
+				// push long after it): WeChat takes a send without one, so
+				// drop it and send once more (Discord: 南京最清纯).
+				b.forgetContextToken(user, contextToken)
+				b.logf("[WeixinBot] Context token for %s expired; sending again without it", user)
+				return b.sendItem(ctx, user, "", item)
+			}
+			e += " — " + expiredHint
+		}
 		return errors.New(e)
 	}
 	if itemType(item) == itemText {
