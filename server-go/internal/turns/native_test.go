@@ -134,8 +134,8 @@ func TestNativeWorkspaceFiles(t *testing.T) {
 		t.Errorf("missing file: %v", err)
 	}
 	os.WriteFile(filepath.Join(root, "bin.txt"), []byte{0xff, 0xfe}, 0o644)
-	if _, err := w.read(jsjson.Obj("file_path", "bin.txt"), nil); err != errNativeFallback {
-		t.Errorf("invalid utf-8: %v", err)
+	if out, err := w.read(jsjson.Obj("file_path", "bin.txt"), nil); err != nil || out.(*jsjson.Object).GetString("content") != "\ufffd\ufffd" {
+		t.Errorf("invalid utf-8, as Node's toString (G466): %v %v", out, err)
 	}
 }
 

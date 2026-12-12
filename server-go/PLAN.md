@@ -28999,3 +28999,13 @@ properties of null (reading 'mcpServers')"). Go answers those now; any
 other mcpServers shape defers as "mcp config servers not an object", and
 get defers a missing one as "mcp config servers missing". Test:
 TestG465ConfigAsNode.
+
+## G466: Read names its hand-offs and reads non-UTF-8 files in Go
+
+"go turn tool Read" woke Node with no why. Every Read hand-off now notes a
+fixed phrase (read path not a string, read path folds, read image not
+Go's, read offset not an integer, read limit not a positive integer, read
+remote archive, read not a regular file, read failed, read hashline code
+point). A file that is not valid UTF-8 (GBK text, a binary) used to go to
+Node; Go now decodes it as buffer.toString('utf8') does (jsonx.DecodeUTF8,
+WHATWG's U+FFFD per maximal subpart). Test: TestG466ReadWhy.

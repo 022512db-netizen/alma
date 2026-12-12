@@ -33,6 +33,7 @@ import (
 	"github.com/yetone/alma/server-go/ai"
 	"github.com/yetone/alma/server-go/ai/jsjson"
 	"github.com/yetone/alma/server-go/ai/provider"
+	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/presentations"
 	"github.com/yetone/alma/server-go/internal/userwait"
@@ -134,7 +135,8 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 	var lockPath string
 	switch kind {
 	case "Read":
-		if readNeedsNode(in) {
+		if why := readNodeWhy(in); why != "" { // G466
+			t.noteNodeWhy(opts.ToolCallID, why)
 			return nil, false, nil
 		}
 		if imageFileRe.MatchString(in.GetString("file_path")) {
@@ -500,17 +502,7 @@ var readImageExts = map[string]bool{".jpg": true, ".jpeg": true, ".png": true, "
 // readNeedsNode: Node reads it. An image Go cannot decode (HEIC, TIFF) goes
 // there only past the vision gate, which Go runs (visionToolBlockReason
 // reads file_path whenever it is a string).
-func readNeedsNode(in *jsjson.Object) bool {
-	fp, ok := stringField(in, "file_path")
-	if !ok || asciiFold(fp) {
-		return true
-	}
-	if !imageFileRe.MatchString(fp) {
-		return false
-	}
-	ext := strings.ToLower(nodeExtname(fp))
-	return readImageExts[ext] && !readImageInGo(ext)
-}
+func readNeedsNode(in *jsjson.Object) bool { return readNodeWhy(in) != "" }
 
 func stringField(in *jsjson.Object, k string) (string, bool) {
 	v, ok := in.Get(k)
@@ -565,20 +557,20 @@ func (w *nativeWorkspace) read(in *jsjson.Object, vision *bool) (any, error) {
 	fp, _ := stringField(in, "file_path")
 	offset, has, ok := intField(in, "offset")
 	if !ok {
-		return nil, errNativeFallback
+		return nil, fallbackBecause("read offset not an integer")
 	}
 	if !has {
 		offset = 1
 	}
 	limit, has, ok := intField(in, "limit")
 	if !ok || (has && limit <= 0) {
-		return nil, errNativeFallback
+		return nil, fallbackBecause("read limit not a positive integer")
 	}
 	if !has {
 		limit = maxTextReadLines
 	}
 	if w.remote != nil && remoteReadsLocalArchive(fp) {
-		return nil, errNativeFallback
+		return nil, fallbackBecause("read remote archive")
 	}
 	resolved, err := w.resolve(fp)
 	if err != nil {
@@ -599,25 +591,28 @@ func (w *nativeWorkspace) read(in *jsjson.Object, vision *bool) (any, error) {
 	}
 	if ext := strings.ToLower(nodeExtname(resolved)); readImageExts[ext] {
 		if w.remote != nil || !readImageInGo(ext) {
-			return nil, errNativeFallback
+			return nil, fallbackBecause("read image not Go's")
 		}
 		return readImageForModel(resolved, readImageMimes[ext], vision)
 	}
 	if !w.isRegularFile(resolved) {
-		return nil, errNativeFallback
+		return nil, fallbackBecause("read not a regular file")
 	}
 	data, err := w.readAll(resolved)
-	if err != nil || !utf8.Valid(data) {
-		return nil, errNativeFallback
+	if err != nil {
+		return nil, fallbackBecause("read failed")
 	}
+	// buffer.toString('utf8'): WHATWG's decoding, a U+FFFD for each ill-formed
+	// part (G466: a GBK or binary file went to Node).
+	text := jsonx.DecodeUTF8(data)
 	if w.hashline {
-		content, ok := readTextPageFmt(string(data), offset, limit, hashLineTag)
+		content, ok := readTextPageFmt(text, offset, limit, hashLineTag)
 		if !ok {
-			return nil, errNativeFallback
+			return nil, fallbackBecause("read hashline code point")
 		}
 		return jsjson.Obj("content", content), nil
 	}
-	return jsjson.Obj("content", readTextPage(string(data), offset, limit)), nil
+	return jsjson.Obj("content", readTextPage(text, offset, limit)), nil
 }
 
 // nodeExtname is path.extname: a leading dot of the base name starts no extension.
