@@ -149,19 +149,46 @@ func (b *ChatBackend) RPC(ctx context.Context, method string, params map[string]
 	return chatJmap(r.JSON)["result"], nil
 }
 
-// Prompt is AgentsStore.prompt, with the pi fallback.
+// composerSettle is how long a message from the chat's box waits for an
+// agent herdr holds as still starting; composerRetry, between asks.
+var (
+	composerSettle = 8 * time.Second
+	composerRetry  = 500 * time.Millisecond
+)
+
+// Prompt is AgentsStore.prompt, with the pi fallback. An agent herdr holds
+// as still starting (its output has not settled: Codex redraws its spinner
+// from the first moment) is asked again for a while, then the text is
+// pasted, as a new tab's first prompt is (promptStarted). The box gave up
+// at once, so a new Codex chat on Windows took no message from it until
+// one was typed in its terminal (yetone/alma-releases#952).
 func (b *ChatBackend) Prompt(ctx context.Context, paneID, text string) error {
-	_, err := b.RPC(ctx, "agent.prompt", map[string]any{"target": paneID, "text": text})
-	var ae *ChatAgentError
-	if err == nil || !errors.As(err, &ae) || !PromptNotReady(ae) {
+	deadline := time.Now().Add(composerSettle)
+	for {
+		_, err := b.RPC(ctx, "agent.prompt", map[string]any{"target": paneID, "text": text})
+		var ae *ChatAgentError
+		if err == nil || !errors.As(err, &ae) {
+			return err
+		}
+		starting := AgentNotReady(err)
+		if starting && time.Now().Before(deadline) {
+			if !resendSleep(ctx, composerRetry) {
+				return ctx.Err()
+			}
+			continue
+		}
+		if !starting && !PromptNotReady(ae) {
+			return err
+		}
+		if _, err := b.RPC(ctx, "pane.send_text", map[string]any{"pane_id": paneID, "text": "\x1b[200~" + text + "\x1b[201~"}); err != nil {
+			return err
+		}
+		if !resendSleep(ctx, 150*time.Millisecond) {
+			return ctx.Err()
+		}
+		_, err = b.RPC(ctx, "pane.send_keys", map[string]any{"pane_id": paneID, "keys": []string{"enter"}})
 		return err
 	}
-	if _, err := b.RPC(ctx, "pane.send_text", map[string]any{"pane_id": paneID, "text": "\x1b[200~" + text + "\x1b[201~"}); err != nil {
-		return err
-	}
-	time.Sleep(150 * time.Millisecond)
-	_, err = b.RPC(ctx, "pane.send_keys", map[string]any{"pane_id": paneID, "keys": []string{"enter"}})
-	return err
 }
 
 // SendKeys is AgentsStore.sendKeys.

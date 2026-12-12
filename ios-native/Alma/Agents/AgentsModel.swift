@@ -429,6 +429,8 @@ final class AgentsModel {
     static var startRetry: Duration = .milliseconds(500)
     static var promptSettle: Duration = .seconds(30)
     static var promptRetry: Duration = .milliseconds(500)
+    /// How long a message from the field waits for an agent still starting.
+    static var composerSettle: Duration = .seconds(8)
 
     /// False when a delta doesn't fit what is held.
     @discardableResult
@@ -586,10 +588,29 @@ final class AgentsModel {
     /// caller must not hand it back to be sent again.
     @discardableResult
     func prompt(paneID: String, _ text: String) async throws -> PromptReceipt {
+        let deadline = ContinuousClock.now + Self.composerSettle
+        while true {
+            do {
+                let r = try await call("agent.prompt", ["target": .string(paneID), "text": .string(text)], keyed: true)
+                return PromptReceipt(interrupted: r.interrupted)
+            } catch let e as AgentError where Self.starting(e) && ContinuousClock.now < deadline {
+                // herdr holds an agent whose output has not settled as still
+                // starting (Codex redraws its spinner from the first moment):
+                // asked again a moment later. One that never settles (Codex
+                // on Windows) is pasted into, as a new tab's first prompt
+                // is; the field gave up at once, and a new Codex chat took
+                // nothing from it until a message was typed in its terminal
+                // (yetone/alma-releases#952).
+                try await Task.sleep(for: Self.promptRetry)
+            } catch let e as AgentError where Self.notReady(e) || Self.starting(e) {
+                return try await pastePrompt(paneID: paneID, text)
+            }
+        }
+    }
+
+    /// The text pasted into the agent's box, and Enter pressed.
+    private func pastePrompt(paneID: String, _ text: String) async throws -> PromptReceipt {
         do {
-            let r = try await call("agent.prompt", ["target": .string(paneID), "text": .string(text)], keyed: true)
-            return PromptReceipt(interrupted: r.interrupted)
-        } catch let e as AgentError where Self.notReady(e) {
             // herdr never calls a pi it started with agent.start ready (its
             // hook owns the state, so the screen isn't checked), and turns
             // every prompt away. Paste it in and press Enter instead.
@@ -615,6 +636,11 @@ final class AgentsModel {
     /// ("invalid request: unknown variant `agent.prompt`").
     nonisolated static func notReady(_ e: AgentError) -> Bool {
         e.message.contains("is not an active named agent") || e.message.contains("unknown variant")
+    }
+
+    /// herdr holds the agent as still starting: its output has not settled.
+    nonisolated static func starting(_ e: AgentError) -> Bool {
+        e.code == "agent_not_ready" || ((e.code == "unavailable" || e.code == nil) && e.message.contains("still starting"))
     }
 
     func sendKeys(_ pane: HerdrPane, _ keys: [String]) async throws {

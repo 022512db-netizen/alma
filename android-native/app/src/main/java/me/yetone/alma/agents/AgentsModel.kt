@@ -637,27 +637,47 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
     /** Throws [DeliveryUnknown] when the Mac may have the prompt: the
      *  caller must not hand it back to be sent again. */
     suspend fun prompt(paneID: String, text: String): PromptReceipt {
-        try {
-            return PromptReceipt(call("agent.prompt", mapOf("target" to paneID, "text" to text), keyed = true).second)
-        } catch (e: AgentError) {
-            if (!notReady(e)) throw e
-            // herdr never calls a pi it started with agent.start ready (its
-            // hook owns the state, so the screen isn't checked), and turns
-            // every prompt away. Paste it in and press Enter instead.
-            val pasted = call("pane.send_text", mapOf("pane_id" to paneID, "text" to "\u001b[200~$text\u001b[201~"), keyed = true).second
-            // The text is in the agent's box now: sent again from the
-            // phone's field it would go in twice.
+        val deadline = System.currentTimeMillis() + composerSettleMs
+        while (true) {
             try {
-                delay(150)
-                val entered = call("pane.send_keys", mapOf("pane_id" to paneID, "keys" to listOf("enter")), keyed = true).second
-                return PromptReceipt(pasted || entered)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: DeliveryUnknown) {
-                throw e
-            } catch (e: Throwable) {
-                throw DeliveryUnknown(e.message ?: "")
+                return PromptReceipt(call("agent.prompt", mapOf("target" to paneID, "text" to text), keyed = true).second)
+            } catch (e: AgentError) {
+                val warming = starting(e)
+                // herdr holds an agent whose output has not settled as still
+                // starting (Codex redraws its spinner from the first moment):
+                // asked again a moment later. One that never settles (Codex
+                // on Windows) is pasted into, as a new tab's first prompt
+                // is; the field gave up at once, and a new Codex chat took
+                // nothing from it until a message was typed in its terminal
+                // (yetone/alma-releases#952).
+                if (warming && System.currentTimeMillis() < deadline) {
+                    delay(promptRetryMs)
+                    continue
+                }
+                if (!warming && !notReady(e)) throw e
+                return pastePrompt(paneID, text)
             }
+        }
+    }
+
+    /** The text pasted into the agent's box, and Enter pressed. */
+    private suspend fun pastePrompt(paneID: String, text: String): PromptReceipt {
+        // herdr never calls a pi it started with agent.start ready (its
+        // hook owns the state, so the screen isn't checked), and turns
+        // every prompt away. Paste it in and press Enter instead.
+        val pasted = call("pane.send_text", mapOf("pane_id" to paneID, "text" to "\u001b[200~$text\u001b[201~"), keyed = true).second
+        // The text is in the agent's box now: sent again from the
+        // phone's field it would go in twice.
+        try {
+            delay(150)
+            val entered = call("pane.send_keys", mapOf("pane_id" to paneID, "keys" to listOf("enter")), keyed = true).second
+            return PromptReceipt(pasted || entered)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: DeliveryUnknown) {
+            throw e
+        } catch (e: Throwable) {
+            throw DeliveryUnknown(e.message ?: "")
         }
     }
 
@@ -1591,6 +1611,8 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
         internal var startRetryMs = 500L
         internal var promptSettleMs = 30_000L
         internal var promptRetryMs = 500L
+        /** How long a message from the field waits for an agent still starting. */
+        internal var composerSettleMs = 8_000L
 
         /** `tab.create`'s params: a workspace whose worktree is on asks the
          *  computer's Alma for one (electron/herdr/worktree.ts), which makes
@@ -1666,6 +1688,10 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
          *  become ready. */
         fun notReady(e: AgentError): Boolean =
             e.message.contains("is not an active named agent") || e.message.contains("unknown variant")
+
+        /** herdr holds the agent as still starting: its output has not settled. */
+        fun starting(e: AgentError): Boolean =
+            e.code == "agent_not_ready" || ((e.code == "unavailable" || e.code == null) && "still starting" in e.message)
 
         /** herdr's answer to `agent.start` in a pane whose shell isn't at its
          *  prompt yet. */
