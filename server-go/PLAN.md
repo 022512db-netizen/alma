@@ -28685,3 +28685,11 @@ PostHog: "proxy GET /api/system/fonts" (Windows) and "proxy GET
 source, font lookup (font-list's system_profiler/VBS fallback stays Node's)
 or font name escape; refs search says search query, search limit, search
 kind, no DB, no search runtime, search runtime: why or search <kind>: why.
+
+## G438 — after-turn hand-offs name their step in the wake
+
+PostHog: "bridge nodebridge.(*Client).ThreadsRT <- afterturn.(*Service).toNode"
+and "<- afterturn.(*Service).write" said which function, not which step or
+why. toNode now puts "after-turn <step>" (plus a fixed why: no database,
+settings, message, workspace, unported, analysis) in the call's context for
+nodeAddrFor, and write puts "after-turn write"; an error's text stays out.

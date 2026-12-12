@@ -34,6 +34,7 @@ import (
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/embeddings"
+	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/toolgen"
@@ -146,6 +147,13 @@ func background(threadID string) (context.Context, context.CancelFunc) {
 // toNode hands a step back to Node's own code (threads-rt after-turn-node).
 func (s *Service) toNode(ctx context.Context, step, threadID, messageID, why string) {
 	log.Printf("[after-turn] message %s: %s to Node (%s)", messageID, step, why)
+	// G438: the wake names the step, and why when it is a fixed phrase (an
+	// error's text never goes into it).
+	wake := "after-turn " + step
+	if afterWakeWhys[why] {
+		wake += ": " + why
+	}
+	ctx = httpx.WithDeferWhy(ctx, wake)
 	body := jsonx.NewObject()
 	body.Set("op", "after-turn-node")
 	body.Set("threadId", threadID)
@@ -156,6 +164,9 @@ func (s *Service) toNode(ctx context.Context, step, threadID, messageID, why str
 	}
 }
 
+// afterWakeWhys are the fixed whys of toNode that may go into the wake.
+var afterWakeWhys = map[string]bool{"no database": true, "settings": true, "message": true, "workspace": true, "unported": true, "analysis": true}
+
 // write is updateMessageMetadata(messageID, patch) and its broadcast, in Go
 // or (after-turn-write) in Node.
 func (s *Service) write(ctx context.Context, threadID, messageID string, patch *jsonx.Object) bool {
@@ -163,6 +174,7 @@ func (s *Service) write(ctx context.Context, threadID, messageID string, patch *
 	if err == nil {
 		return written
 	}
+	ctx = httpx.WithDeferWhy(ctx, "after-turn write") // G438
 	body := jsonx.NewObject()
 	body.Set("op", "after-turn-write")
 	body.Set("threadId", threadID)
