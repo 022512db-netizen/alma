@@ -985,7 +985,10 @@ func TestIgnoresUnrelatedTurnsAndEmptyOutputFails(t *testing.T) {
 	h.handle("response", h.reply(""))
 	h.complete(job)
 	h.eventually("the receipt", func() bool { return h.runs(job)[0]["completedAt"] != nil })
-	if e := h.runError(job); e != "Generation completed without a text result" {
+	// The failure goes into the conversation as a notice (#789), which
+	// annotates the run a moment after it closes.
+	h.eventually("the notice", func() bool { return strings.HasSuffix(toStr(h.runError(job)), "[Failure Notice Sent]") })
+	if e := h.runError(job); e != "Generation completed without a text result [Failure Notice Sent]" {
 		t.Fatalf("run error %v", e)
 	}
 }
