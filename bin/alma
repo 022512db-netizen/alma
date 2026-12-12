@@ -952,6 +952,7 @@ Usage:
   alma board rm <card> | alma board delete <board>
   alma board set <board> [--name N] [--workspace W] [--cwd D] [--agent A] [--model M] [--parallel N] [--follow on|off] [--project on|off] [--pause "14:00-18:00, 20:00-02:00"|off] [--issues on|off] [--issue-label L|off] [--close-issues on|off]   --pause: hours (local) auto-run starts no card, e.g. a provider's peak; --issues: the folder's GitHub/Gitea issues come in as To do cards (through your gh / gt / tea), a card reaching Done closes its issue
   alma board sync <board>              Sync a board's issues and project now (it also syncs every 3 minutes)
+  alma board gather <board>            Put every agent chat no card holds on the board (by its state), and send a chat to write what each is doing; again later adds no duplicates
   alma board issue <card>              Open a GitHub/Gitea issue from a card, and link the two
   alma board projects <board> [--owner O]   The GitHub Projects / Gitea project boards of the board's repo owner (or O)
   alma board set <board> --sync-project <number|owner/number|owner/repo/number|URL|off> [--project-field F] [--project-map todo=X,doing=Y,review=Z,done=W|off]   Sync the board with a GitHub Project (gh needs \`gh auth refresh -s project\`) or a Gitea 28+ project board (gt): items come in as cards by their Status, a card moved here moves its item, and the later move wins
@@ -6806,6 +6807,21 @@ Without --squad: the squad for this folder, or the only one.`;
             const failed = board.issuesError || board.projectSyncError;
             console.log(`${failed ? '⚠️' : '✅'} ${boardLine(board)}`);
             if (failed) process.exit(1);
+            return;
+        }
+        if (sub === 'gather') {
+            const q = rest.join(' ').trim();
+            if (!q) {
+                console.error('Usage: alma board gather <board>');
+                process.exit(1);
+            }
+            const o = await call('POST', `/api/boards/${enc(q)}/gather`, {});
+            console.log(`${o.error ? '⚠️' : '✅'} ${boardLine(o.board)}`);
+            console.log(`  ${o.added} new card${o.added === 1 ? '' : 's'} from agent chats; ${o.cards.length} to fill in${o.paneId ? `, by chat ${o.paneId}` : ''}`);
+            if (o.error) {
+                console.error(`  ${o.error}`);
+                process.exit(1);
+            }
             return;
         }
         if (sub === 'issue') {

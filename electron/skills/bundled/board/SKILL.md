@@ -56,6 +56,16 @@ alma board set "<board>" --parallel 3 --follow on
 
 `--project` (on `board new`, or `board set … --project on|off`) keeps the board in its project's `.alma/boards.json` too, so the team shares it through git; only when the user asks for that.
 
+## The agents already running
+
+When the user wants the board to show what every coding agent is doing ("put all my agents on the board", "整理到看板"):
+
+```bash
+alma board gather "<board>"     # each agent chat no card holds becomes a card (In progress / Review by its state); a chat then writes each card's title and body
+```
+
+Run it again any time: chats already on a card are not added twice. Don't make those cards by hand with `alma board add`.
+
 ## GitHub and Gitea issues
 
 When the user wants a repo's issues on a board ("work through our issues", "sync issues"):

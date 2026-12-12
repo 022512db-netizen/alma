@@ -437,6 +437,77 @@ describe('BoardService', () => {
         svc.sweep();
         expect(svc.card(card.id).column).toBe('doing');
     });
+
+    it('gathers the agent chats: one card each, in the column of its state, and once', async () => {
+        const b = board();
+        const own = (await svc.addCard(b.id, { title: 'Own', column: 'doing' })).card;
+        const ownPane = svc.card(own.id).chat!.paneId;
+        herdr.panes.push(
+            { pane_id: 'w2:p9', agent: 'codex', agent_status: 'idle', turn_title: 'Fix login' },
+            { pane_id: 'w2:p3', agent: 'claude', agent_status: 'working', turn_title: 'Port the server' },
+            { pane_id: 'w2:p5', agent: 'claude', agent_status: 'blocked' },
+            { pane_id: 'w2:p7', agent: null, agent_status: 'unknown' }
+        );
+        const first = await svc.gather('Alma');
+        expect(first.added).toBe(3);
+        expect(first.error).toBeUndefined();
+        const cards = svc.get(b.id).cards.filter(c => c.id !== own.id);
+        expect(cards.map(c => [c.chat!.paneId, c.column, c.title])).toEqual([
+            ['w2:p3', 'doing', 'Port the server'],
+            ['w2:p5', 'doing', 'claude in herdr'],
+            ['w2:p9', 'review', 'Fix login'],
+        ]);
+        expect(first.cards).toEqual(cards.map(c => c.id));
+        // The sent chat is told every gathered card, and nothing about the board's own.
+        const sent = herdr.started.at(-1);
+        expect(sent.title).toBe('Sync “Alma” from agents');
+        expect(sent.workspace).toBe('alma');
+        for (const c of cards) expect(sent.text).toContain(`${c.id}  chat ${c.chat!.paneId}`);
+        expect(sent.text).not.toContain(own.id);
+        expect(sent.text).toContain('alma board edit');
+        const gatherPane = first.paneId!;
+        expect(gatherPane).not.toBe(ownPane);
+
+        // Again while it works: nothing new, nothing sent.
+        const startedBefore = herdr.started.length;
+        const again = await svc.gather(b.id);
+        expect(again.added).toBe(0);
+        expect(again.paneId).toBe(gatherPane);
+        expect(herdr.started.length).toBe(startedBefore);
+        expect(svc.get(b.id).cards).toHaveLength(4);
+
+        // Its chat done and a new agent chat opened: one more card, and the same chat is sent the board again.
+        herdr.status(gatherPane, 'idle');
+        herdr.panes.push({ pane_id: 'w3:p1', agent: 'gemini', agent_status: 'working' });
+        const third = await svc.gather(b.id);
+        expect(third.added).toBe(1);
+        expect(herdr.started.at(-1).pane).toBe(gatherPane);
+        expect(svc.get(b.id).cards).toHaveLength(5);
+        expect(svc.get(b.id).cards.filter(c => c.chat?.paneId === gatherPane)).toHaveLength(0);
+
+        // Another board finds every chat already on a card.
+        const other = svc.createBoard({ name: 'Other', workspace: 'alma', parallel: 0 });
+        expect((await svc.gather(other.id)).added).toBe(0);
+    });
+
+    it('gathers with nowhere to run: the cards still come, with why no chat was sent', async () => {
+        const b = svc.createBoard({ name: 'Loose', parallel: 0 });
+        herdr.panes.push({ pane_id: 'w2:p1', agent: 'claude', agent_status: 'working' });
+        const r = await svc.gather(b.id);
+        expect(r.added).toBe(1);
+        expect(r.error).toMatch(/where it runs/);
+        expect(herdr.started).toHaveLength(0);
+        expect((await svc.gather(b.id)).added).toBe(0);
+    });
+
+    it('never archives a gathered chat: the board did not start it', async () => {
+        const b = board({ archiveDone: true });
+        herdr.panes.push({ pane_id: 'w2:p1', agent: 'claude', agent_status: 'idle' });
+        const { cards } = await svc.gather(b.id);
+        await svc.updateCard(cards[0], { column: 'done' });
+        await vi.advanceTimersByTimeAsync(10);
+        expect(herdr.archived).toEqual([]);
+    });
 });
 
 describe('a card chat knows its board', () => {

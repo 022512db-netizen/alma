@@ -44,6 +44,7 @@
 {"method":"GET","path":"/api/boards/:boardId"},
 {"method":"PATCH","path":"/api/boards/:boardId"},
 {"method":"POST","path":"/api/boards/:boardId/cards"},
+{"method":"POST","path":"/api/boards/:boardId/gather"},
 {"method":"POST","path":"/api/boards/:boardId/issues/sync"},
 {"method":"POST","path":"/api/boards/:boardId/project/sync"},
 {"method":"GET","path":"/api/boards/:boardId/projects"},

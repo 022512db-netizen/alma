@@ -63,6 +63,7 @@ DELETE /api/boards/cards/:cardId        → { ok: true }
 POST   /api/boards/cards/:cardId/run    { pane? } → { card, error? }   start now (a new chat, or continue free chat `pane`)
 POST   /api/boards/cards/:cardId/send   { text } → { card, error? }    send its chat a follow-up ("not yet: …"); card → doing
 POST   /api/boards/cards/:cardId/issue  → { card }                     open an issue from the card and link them (see Issues)
+POST   /api/boards/:boardId/gather    → { board, added, cards: [id], paneId?, error? }   every agent chat on the board, filled in by a chat (see From the agents)
 POST   /api/boards/:boardId/issues/sync → { board }                    sync the board's issues now
 GET    /api/boards/:boardId/projects[?owner=O] → { projects }          the owner's projects (see Projects)
 POST   /api/boards/:boardId/project/sync → { board }                   sync the board with its project now
@@ -144,6 +145,8 @@ the column changes, unchanged otherwise. A PATCH that moves a card into
 - `item`: the card's item in the board's project,
   `{ id, status?, movedAt?, sig? }`: `status` is the option both sides last
   agreed on, `movedAt` when the card last moved here.
+- `tracked: true`: the card came from an agent chat that was already running
+  (From the agents); its chat is never archived by `archiveDone`.
 
 ### Attachments
 
@@ -343,6 +346,30 @@ project URL, or `{ owner, number, repo?, field?, map? }`; `false` unlinks),
 - **Shared through the project file:** the board's `projectSync` and each
   card's `item`; `projectSyncError` is this computer's.
 
+## From the agents
+
+`POST /api/boards/:boardId/gather` (`alma board gather`, the apps' "Sync from
+agents") fills a board in from every coding-agent chat on this computer:
+
+1. **Deterministic, by Alma:** each herdr pane with an agent that no card (on
+   any board) holds and that is no board's gather chat becomes a card here,
+   in pane-id order: `doing` when it works or waits on the user, else
+   `review`; titled by the pane's turn title (else terminal title, else
+   "<agent> in <workspace>"), `chat` set to that pane, `tracked: true`. From
+   then on the board follows it like any card's chat. A chat already on a
+   card is never added again, so running it again adds no duplicates.
+2. **Worded by an agent:** when the board has tracked cards whose chats are
+   open, a chat is sent (`gatherPrompt`) to read each one
+   (`alma herdr read --pane P`) and `alma board edit` its card's title and
+   body. It opens in the board's workspace or folder with its agent and model;
+   later runs send the same chat again, or leave it alone while it works.
+   With nowhere to run (no workspace or folder) the cards still come and
+   `error` says so. `added` counts new cards, `cards` the ones handed to the
+   chat, `paneId` that chat.
+
+`gather: { paneId, at }` on the board (this computer's only) is the chat sent
+last; `tracked` is this computer's too. Neither goes in the project file.
+
 ## Live updates
 
 `/ws/threads` broadcasts `{ "type": "board_changed", "data": { "boardId": "b_…" } }`
@@ -377,6 +404,7 @@ alma board set <board> [--parallel N] [--follow on|off] [--project on|off] [--wo
                          [--issues on|off] [--issue-label L|off] [--close-issues on|off]
                          [--sync-project <ref>|off] [--project-field F|off] [--project-map todo=X,…|off]
 alma board sync <board>                      sync its issues and project now
+alma board gather <board>                    every agent chat no card holds becomes a card; a chat fills them in
 alma board issue <card>                      open an issue from a card and link them
 alma board projects <board> [--owner O]      the GitHub / Gitea projects it can sync with
 alma board item <card>                       add a card to the board's project

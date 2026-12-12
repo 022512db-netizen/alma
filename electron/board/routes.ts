@@ -127,6 +127,8 @@ export function registerBoardRoutes(app: Application, boards: BoardService): voi
         return { ok: true };
     });
     route('post', '/api/boards/:boardId/cards', req => boards.addCard(req.params.boardId, body(req), from(req)));
+    // Every agent chat no card holds becomes a card here; a chat is sent to word them (docs/board.md).
+    route('post', '/api/boards/:boardId/gather', req => boards.gather(req.params.boardId, from(req)));
     route('post', '/api/boards/:boardId/issues/sync', async req => ({ board: await boards.syncIssues(req.params.boardId) }));
     route('get', '/api/boards/:boardId/projects', req => boards.listProjects(req.params.boardId, req.query.owner));
     route('post', '/api/boards/:boardId/project/sync', async req => ({ board: await boards.syncWithProject(req.params.boardId) }));

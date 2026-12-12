@@ -93,6 +93,8 @@ export interface Board {
     projectSync?: ProjectLink;
     /** Why the last project sync failed, with the command that fixes it. */
     projectSyncError?: string;
+    /** The chat last sent to fill the board in from the agents' work (`gather`); this computer's only. */
+    gather?: { paneId: string; at: string };
     createdAt: string;
     updatedAt: string;
 }
@@ -155,6 +157,8 @@ export interface Card {
     issue?: IssueRef;
     /** The item of the board's project the card stands for. */
     item?: ItemRef;
+    /** Put on the board from an agent chat that was already running (`gather`), not started by it. */
+    tracked?: boolean;
 }
 
 /** A card as clients get it: its chat's live status, and whether it waits on the person. */
@@ -197,6 +201,7 @@ const NO_REMOTE = "this board's folder has no GitHub or Gitea remote (see `git r
 
 interface SnapPane {
     pane_id: string;
+    workspace_id?: string;
     agent?: string | null;
     agent_status?: string | null;
     turn_title?: string | null;
@@ -476,6 +481,30 @@ export function cardPrompt(
 export function sendText(card: Pick<Card, 'id' | 'title'>, board: Pick<Board, 'id' | 'name'> | undefined, note: string): string {
     const on = board ? ` on the board "${board.name}" (${board.id})` : '';
     return `${note}${BOARD_CONTEXT_MARKER} Card ${card.id} "${card.title}"${on} is back in ${columnPlace('doing')}. \`alma board card ${card.id}\` shows where it is now; \`alma board move ${card.id} review\` when done.`;
+}
+
+/** The title of the chat `gather` sends (herdr's tab). */
+export function gatherTitle(board: Pick<Board, 'name'>): string {
+    return clip(`Sync “${board.name}” from agents`, 60);
+}
+
+/**
+ * What the chat `gather` sends is told: the cards Alma put on the board for the agent chats (each with its chat),
+ * to read each chat and write on its card what it is doing. Alma already placed the cards; the chat only words them.
+ */
+export function gatherPrompt(board: Pick<Board, 'id' | 'name'>, cards: { id: string; paneId: string; agent: string; status: string }[]): string {
+    return [
+        `Fill in the board "${board.name.replace(/\s+/g, ' ').trim()}" (${board.id}) with what every coding agent on this computer is working on.`,
+        '',
+        'Alma has put each agent chat on the board as one card, in the column of its state (In progress: working, or waiting on the user; Review: stopped). Make each of these cards say what its chat is doing:',
+        ...cards.map(c => `- ${c.id}  chat ${c.paneId} (${c.agent}, ${c.status})`),
+        '',
+        'For each card: read its chat with `alma herdr read --pane <chat> --lines 200`, then run',
+        '`alma board edit <card> --title "<its task, 3-8 words>" --body "<2-4 short lines: what it is doing, where it stands, what it waits on>"`.',
+        'Write both in the language the user writes to that chat in. (If `alma` is not found, it is `~/.local/bin/alma`.)',
+        '',
+        'Only edit these cards: do not add, move or delete cards, and send nothing to the chats. Running this again edits the same cards. When done, answer with one line: how many cards you filled in.',
+    ].join('\n');
 }
 
 export interface BoardServiceOptions {
@@ -992,12 +1021,12 @@ export class BoardService {
         return { card: this.card(card.id), ...(error ? { error } : {}) };
     }
 
-    /** On a board that archives accepted cards' chats: archives this card's chat, unless it is working on something else again. */
+    /** On a board that archives accepted cards' chats: archives this card's chat, unless it is working on something else again (or the board never started it). */
     private async archiveChat(card: Card): Promise<void> {
         const board = this.boards.find(b => b.id === card.boardId);
         const paneId = card.chat?.paneId;
         const host = this.options.herdr();
-        if (!board?.archiveDone || !paneId || !host?.archive) return;
+        if (!board?.archiveDone || !paneId || !host?.archive || card.tracked) return;
         // The same chat carrying on another card stays open.
         if (this.cards.some(c => c !== card && c.chat?.paneId === paneId && c.column !== 'done')) return;
         try {
@@ -1067,6 +1096,84 @@ export class BoardService {
         this.save();
         this.options.changed(card.boardId);
         return { card: this.card(card.id) };
+    }
+
+    // ── From the agents ────────────────────────────────────────────
+
+    /**
+     * Fills the board in from every agent chat on this computer: each chat no card holds yet becomes a card here,
+     * in the column of its state (working or waiting on the user → In progress, else Review), followed like a
+     * card's own chat from then on; then a chat is sent to read the chats and word their cards (`gatherPrompt`).
+     * Again later: no chat gets a second card, and the chat sent before is used again (left alone while it works).
+     */
+    async gather(idOrName: string, from?: { threadId?: string }): Promise<{ board: BoardView; added: number; cards: string[]; paneId?: string; error?: string }> {
+        this.syncProjects();
+        const board = this.findBoard(idOrName);
+        const host = this.options.herdr();
+        if (!host) throw new BoardError(502, 'herdr_unavailable', 'herdr is not set up on this computer');
+        await host.ensureOnline();
+        if (!host.online()) throw new BoardError(502, 'herdr_unavailable', 'herdr is not running');
+        const snap = (host.snapshot() ?? {}) as { panes?: SnapPane[]; workspaces?: { workspace_id: string; label?: string }[] };
+        const labels = new Map((snap.workspaces ?? []).map(w => [w.workspace_id, w.label || w.workspace_id]));
+        const held = new Set(this.cards.flatMap(c => (c.chat ? [c.chat.paneId] : [])));
+        const senders = new Set(this.boards.flatMap(b => (b.gather ? [b.gather.paneId] : [])));
+        const panes = [...(snap.panes ?? [])].filter(p => p.agent).sort((a, b) => byId(a.pane_id, b.pane_id));
+        let added = 0;
+        for (const p of panes) {
+            if (held.has(p.pane_id) || senders.has(p.pane_id)) continue;
+            const status = p.agent_status || 'unknown';
+            const column: Column = status === 'working' || status === 'blocked' ? 'doing' : 'review';
+            const workspaceId = p.workspace_id ?? '';
+            const workspace = labels.get(workspaceId) ?? workspaceId;
+            const at = nowIso();
+            const card: Card = {
+                id: newId('c'),
+                boardId: board.id,
+                title: clip((p.turn_title || p.terminal_title_stripped || `${p.agent} in ${workspace || 'herdr'}`).replace(/\s+/g, ' ').trim(), TITLE_MAX),
+                body: '',
+                column,
+                order: this.cardsOf(board.id, column).length,
+                chat: { paneId: p.pane_id, workspaceId, workspace, agent: p.agent! },
+                tracked: true,
+                createdAt: at,
+                updatedAt: at,
+                startedAt: at,
+            };
+            if (column === 'review') card.finishedAt = at;
+            this.log(card, { event: 'created', to: column, paneId: p.pane_id, note: `from its ${p.agent} chat` });
+            this.cards.push(card);
+            held.add(p.pane_id);
+            added++;
+        }
+        if (added) {
+            this.save();
+            this.options.changed(board.id);
+        }
+        const live = new Map(panes.map(p => [p.pane_id, p]));
+        const mine = this.cardsOf(board.id).filter(c => c.tracked && c.chat && live.has(c.chat.paneId));
+        const cards = mine.map(c => ({ id: c.id, paneId: c.chat!.paneId, agent: c.chat!.agent, status: live.get(c.chat!.paneId)!.agent_status || 'unknown' }));
+        const done = (more: { paneId?: string; error?: string } = {}) => ({ board: this.boardView(board, this.panes()), added, cards: cards.map(c => c.id), ...more });
+        if (!cards.length) return done();
+        // The chat sent before, still open: busy, it is left to finish; else it is sent the board again.
+        const before = board.gather ? live.get(board.gather.paneId) : undefined;
+        if (before && (before.agent_status === 'working' || before.agent_status === 'blocked')) return done({ paneId: before.pane_id });
+        if (!before && !board.workspace && !board.cwd) return done({ error: 'Say where it runs: set the board’s workspace or folder.' });
+        const model = before ? undefined : board.model;
+        try {
+            const result = await host.start({
+                text: gatherPrompt(board, cards),
+                ...(before ? { pane: before.pane_id } : { workspace: board.workspace, cwd: board.cwd, agent: board.agent, title: gatherTitle(board) }),
+                ...(model ? { args: ['--model', model] } : {}),
+                thread_id: from?.threadId,
+            });
+            if (!this.boards.includes(board)) return done({ paneId: result.pane_id });
+            board.gather = { paneId: result.pane_id, at: nowIso() };
+            this.save();
+            this.options.changed(board.id);
+            return done({ paneId: result.pane_id });
+        } catch (err) {
+            return done({ error: err instanceof Error ? err.message : String(err) });
+        }
     }
 
     // ── Starting ───────────────────────────────────────────────────
