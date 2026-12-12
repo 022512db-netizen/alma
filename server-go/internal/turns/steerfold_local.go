@@ -40,7 +40,7 @@ func (t *turn) settleSteeredLocal(ctx context.Context, db *sql.DB, id string) st
 	if !settleFinishedStepParts(row.parts) {
 		return ""
 	}
-	stored, images := streamRowPlan(jsonx.Marshal(row.message))
+	stored, images := t.rowPlan(jsonx.Marshal(row.message))
 	switch {
 	case stored == nil:
 		return "settle: a row Node writes"

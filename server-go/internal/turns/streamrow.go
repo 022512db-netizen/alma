@@ -23,7 +23,8 @@
 //     (it handles the rest: persistUIMessageImages and the gallery rows);
 //   - a tool-* output (computer-use excepted) whose JSON is over 50,000
 //     bytes: truncateFieldForStorage may cut it. UTF-8 bytes are never fewer
-//     than UTF-16 units, so under that bound none of its cuts can apply;
+//     than UTF-16 units, so under that bound none of its cuts can apply. A
+//     Node-less turn cuts it in Go instead (rowPlan);
 //   - a -0 anywhere (JSON.stringify writes 0, Go -0);
 //   - no row yet, or a row a stop already settled (metadata.stopped): the
 //     UPDATE matches nothing and Node's op decides, as before;
@@ -72,7 +73,11 @@ func streamRowBytes(body []byte) []byte {
 // (a file part, or a tool output with image_base64 / image_cache_file), which
 // persistUIMessageImages and the gallery sync handle (rowimages.go). nil:
 // Node's stream op writes it.
-func streamRowPlan(body []byte) (norm []byte, images bool) {
+func streamRowPlan(body []byte) (norm []byte, images bool) { return planRow(body, false) }
+
+// planRow is streamRowPlan; cut: body is truncateMessageForStorage's output
+// already, whose cut fields keep their suffix past the bound.
+func planRow(body []byte, cut bool) (norm []byte, images bool) {
 	var msg struct {
 		Parts []json.RawMessage `json:"parts"`
 	}
@@ -112,7 +117,7 @@ func streamRowPlan(body []byte) (norm []byte, images bool) {
 			}
 			exempt = hasB64 && len(b64) > 0 && b64[0] == '"' && string(o["is_image"]) == "true"
 		}
-		if isTool && !exempt && !strings.HasPrefix(p.Type, "tool-computer-use__") && len(out) > storedToolOutputMax {
+		if !cut && isTool && !exempt && !strings.HasPrefix(p.Type, "tool-computer-use__") && len(out) > storedToolOutputMax {
 			return nil, false
 		}
 	}
@@ -124,6 +129,49 @@ func streamRowPlan(body []byte) (norm []byte, images bool) {
 }
 
 var errRowNotWritten = errors.New("row not written in Go")
+
+// rowPlan is streamRowPlan for this turn's rows. A Node-less turn has no
+// Node to hand a row Go declines to, so a tool output over the storage
+// bound is cut here as truncateMessageForStorage cuts it (the spill file
+// and its pointer too) and the cut row planned again (Discord: flydreamu2 —
+// a 340 KB file read in pages put every later write of the turn on Node,
+// which answered "Node holds no side of this turn", and the reply vanished
+// at finalize).
+func (t *turn) rowPlan(body []byte) ([]byte, bool) {
+	norm, images := streamRowPlan(body)
+	if norm != nil || !t.nodeLess() {
+		return norm, images
+	}
+	cut, ok := t.truncatedForStorage(body)
+	if !ok {
+		return nil, false
+	}
+	return planRow(cut, true)
+}
+
+// truncatedForStorage is truncateMessageForStorage over a row's JSON; ok
+// false when nothing was cut.
+func (t *turn) truncatedForStorage(body []byte) ([]byte, bool) {
+	v, err := jsjson.Decode(body)
+	if err != nil {
+		return nil, false
+	}
+	msg, isObj := v.(*jsjson.Object)
+	if !isObj {
+		return nil, false
+	}
+	overflow := t.p.NativeTools != nil && t.p.NativeTools.Overflow
+	s := &subagentStream{spill: &resultCleaner{tool: "storage", dir: t.p.OverflowDir, spill: overflow}}
+	cut := s.truncateMessage(msg)
+	if cut == msg {
+		return nil, false
+	}
+	b, err := jsjson.Marshal(cut)
+	if err != nil {
+		return nil, false
+	}
+	return b, true
+}
 
 // streamRowGo writes the streaming row in Go. It answers false when Node's
 // stream op must run instead (nothing was written).
@@ -146,7 +194,7 @@ func (t *turn) streamRowGo(msgID string, body []byte, ended bool) bool {
 		}
 		secs = totalAnnotatedReasoningSeconds(body)
 	}
-	stored, images := streamRowPlan(body)
+	stored, images := t.rowPlan(body)
 	if stored == nil {
 		return false
 	}

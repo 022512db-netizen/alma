@@ -92,7 +92,7 @@ func (t *turn) firstRowGo(body []byte, ended bool) (resp *nodebridge.TurnRowResp
 	if id == "" || t.p.ThreadID+"--"+id != t.storageID {
 		return nil, false
 	}
-	stored, images := streamRowPlan(body)
+	stored, images := t.rowPlan(body)
 	if stored == nil || images {
 		return nil, false
 	}
@@ -157,7 +157,7 @@ func (t *turn) stoppedRowGo(body []byte) bool {
 	if !ok {
 		return false
 	}
-	stored, images := streamRowPlan(settled)
+	stored, images := t.rowPlan(settled)
 	if stored == nil || images {
 		return false
 	}

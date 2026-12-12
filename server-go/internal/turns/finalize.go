@@ -398,7 +398,7 @@ func (t *turn) finalizeWrite(ctx context.Context, db *sql.DB, o *nodebridge.Turn
 	if hasContent {
 		msg := row.message.Clone()
 		msg.Set("parts", fixed)
-		norm, images := streamRowPlan(jsonx.Marshal(msg))
+		norm, images := t.rowPlan(jsonx.Marshal(msg))
 		if norm == nil {
 			return false, errFinalizeDecline
 		}
