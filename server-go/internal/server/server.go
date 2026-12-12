@@ -1414,6 +1414,8 @@ func New(cfg Config) *Server {
 		s.TelegramBrain = telegrambridge.New(telegrambridge.Config{
 			DB:       s.DB,
 			Settings: s.Settings.Stored,
+			// G405: the idle watchdog waits on a turn still running.
+			Generating: s.Threads.Busy,
 			RT:       s.Bridge.TelegramBridge,
 			STT:      &cloudstt.Service{DB: s.DB, Resolve: s.systemProxy},
 			WSURL:    func() string { return "ws://127.0.0.1:" + strconv.Itoa(cfg.PublicPort) + "/ws/threads" },
@@ -1499,6 +1501,8 @@ func New(cfg Config) *Server {
 		s.DiscordBrain = discordbridge.New(discordbridge.Config{
 			DB:       s.DB,
 			Settings: s.Settings.Stored,
+			// G405: the idle watchdog waits on a turn still running.
+			Generating: s.Threads.Busy,
 			RT:       s.Bridge.DiscordBridge,
 			STT:      &cloudstt.Service{DB: s.DB, Resolve: s.systemProxy},
 			WSURL:    func() string { return "ws://127.0.0.1:" + strconv.Itoa(cfg.PublicPort) + "/ws/threads" },
@@ -1681,6 +1685,8 @@ func New(cfg Config) *Server {
 		s.FeishuBrain = feishubridge.New(feishubridge.Config{
 			DB:       s.DB,
 			Settings: s.Settings.Stored,
+			// G405: the idle watchdog waits on a turn still running.
+			Generating: s.Threads.Busy,
 			RT:       s.Bridge.FeishuBridge,
 			STT:      &cloudstt.Service{DB: s.DB, Resolve: s.systemProxy},
 			WSURL:    func() string { return "ws://127.0.0.1:" + strconv.Itoa(cfg.PublicPort) + "/ws/threads" },

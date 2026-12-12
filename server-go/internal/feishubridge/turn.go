@@ -4,6 +4,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yetone/alma/server-go/internal/bridgeidle"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
 
@@ -294,6 +295,9 @@ func (b *Bot) turn(m inboundMessage) error {
 	return nil
 }
 
+// watchdogTick is the generationTimer's interval (tests shorten it).
+var watchdogTick = 30 * time.Second
+
 // startWatchdog is the generation idle timeout: every 30 s; 5 minutes idle
 // (15 with tools in use) ends the turn with whatever the thread has.
 func (b *Bot) startWatchdog(g *gen) {
@@ -304,7 +308,8 @@ func (b *Bot) startWatchdog(g *gen) {
 	started := nowMS()
 	b.mu.Unlock()
 	go func() {
-		t := time.NewTicker(30 * time.Second)
+		held := false
+		t := time.NewTicker(watchdogTick)
 		defer t.Stop()
 		for {
 			select {
@@ -332,6 +337,16 @@ func (b *Bot) startWatchdog(g *gen) {
 				b.mu.Unlock()
 				continue
 			}
+			// G405: a turn the server still runs (a stalled stream waiting
+			// for its retry) is waited for; its own reply comes later.
+			if bridgeidle.Hold(b.s.cfg.Generating, g.threadID, nowMS()-last) {
+				b.mu.Unlock()
+				if !held {
+					held = true
+					b.logf("Generation idle for thread %s, but its turn is still running; waiting", g.threadID)
+				}
+				continue
+			}
 			cur.completed = true
 			delete(b.gens, g.threadID)
 			// Marked as sent: a late generation_completed must not deliver twice.
@@ -339,7 +354,9 @@ func (b *Bot) startWatchdog(g *gen) {
 			laterDelete(b, b.recentlySent, g.threadID, 60*time.Second)
 			b.mu.Unlock()
 			b.clearTypingReaction(cur)
-			if _, msg, err := b.lastAssistant(g.threadID); err == nil && msg != nil {
+			if msg, stale, err := b.turnReply(g.threadID); stale {
+				b.logf("Idle timeout: the thread's last reply is an earlier turn's, not sent again")
+			} else if err == nil && msg != nil {
 				if recovered := textOrCompletion(msg); recovered != "" {
 					outcome, err := b.sendMessageWithOutcome(g.channelID, recovered, "", false)
 					if err == nil && outcome == "failed" {

@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yetone/alma/server-go/internal/bridgeidle"
 	"github.com/yetone/alma/server-go/internal/htmlmd"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
@@ -333,6 +334,7 @@ func (b *Bot) startWatchdog(g *gen) {
 	started := nowMS()
 	b.mu.Unlock()
 	go func() {
+		held := false
 		t := time.NewTicker(30 * time.Second)
 		defer t.Stop()
 		for {
@@ -360,6 +362,16 @@ func (b *Bot) startWatchdog(g *gen) {
 				b.mu.Unlock()
 				continue
 			}
+			// G405: a turn the server still runs (a stalled stream waiting
+			// for its retry) is waited for; its own reply comes later.
+			if bridgeidle.Hold(b.s.cfg.Generating, g.threadID, nowMS()-last) {
+				b.mu.Unlock()
+				if !held {
+					held = true
+					b.logf("Generation idle for thread %s, but its turn is still running; waiting", g.threadID)
+				}
+				continue
+			}
 			g.completed = true
 			delete(b.gens, g.threadID)
 			acc := g.accumulatedText
@@ -374,7 +386,9 @@ func (b *Bot) startWatchdog(g *gen) {
 }
 
 func (b *Bot) watchdogRecover(g *gen, acc string) {
-	if _, msg, err := b.lastAssistant(g.threadID); err == nil && msg != nil {
+	if msg, stale, err := b.turnReply(g.threadID); stale {
+		b.logf("Idle timeout: the thread's last reply is an earlier turn's, not sent again")
+	} else if err == nil && msg != nil {
 		recovered := textOf(msg, false)
 		if recovered != "" && recovered != jsonx.TrimJS(acc) {
 			_, _ = b.sendMessage(g.chatID, truncate(recovered), 0, g.topicID)

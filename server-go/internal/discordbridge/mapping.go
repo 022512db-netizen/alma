@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/yetone/alma/server-go/internal/bridgeidle"
 	"github.com/yetone/alma/server-go/internal/chanops"
 	"github.com/yetone/alma/server-go/internal/dbrow"
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -165,6 +166,16 @@ func (b *Bot) createThread(title string, model, workspaceID, parentThreadID any)
 		return "", errors.New("create-thread: no id")
 	}
 	return id, nil
+}
+
+// turnReply is the watchdog's lastAssistant (G405, bridgeidle.TurnReply):
+// stale when the thread's last reply is an earlier turn's.
+func (b *Bot) turnReply(threadID string) (*jsonx.Object, bool, error) {
+	db, err := b.db()
+	if err != nil {
+		return nil, false, err
+	}
+	return bridgeidle.TurnReply(db, threadID)
 }
 
 // lastAssistant is [...getMessagesByThreadId(threadId)].reverse().find(role === 'assistant'):

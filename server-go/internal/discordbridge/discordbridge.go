@@ -61,6 +61,9 @@ func Enabled() bool { return os.Getenv("ALMA_NODE_DISCORD") != "1" }
 type Config struct {
 	DB       func() *sql.DB
 	Settings func(ctx context.Context) (*jsonx.Object, error)
+	// G405 (bridgeidle): the server still runs the thread's turn; the idle
+	// watchdog waits then (nil: it fires).
+	Generating func(threadID string) bool
 	// STT transcribes voice notes with the cloud speech provider picked
 	// in Settings → Speech Input (nil: Node does).
 	STT *cloudstt.Service

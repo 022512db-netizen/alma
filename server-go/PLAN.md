@@ -28291,3 +28291,24 @@ retrieval searches with the user's own words for 30 minutes, then tries one
 rewrite again; an answer in time ends the rest. Kill switch:
 ALMA_NODE_MEMORY_REWRITE_ALWAYS=1. Files: memories/g404_rewriterest.go,
 retrieve.go, g404_rewriterest_test.go.
+
+## G405 — a channel bridge's idle watchdog no longer re-sends a reply the chat already has
+
+yetone/alma-releases#965. The Feishu, Discord and Telegram bridges give up on
+a turn after 5 minutes without a delta (15 with a tool in use) and send the
+thread's last assistant message. A stalled stream is retried after the
+inactivity timeout, so the watchdog fired while the retry waited: it sent the
+previous turn's reply (the current turn had no assistant row yet), and the
+retried turn then delivered its own. On a slow local model one turn put the
+same text into a Feishu chat once per retry round.
+
+- `bridgeidle.Hold`: the watchdog waits while the server still runs the
+  thread's turn (`threads.Service.Busy`, either owner), up to an hour idle;
+  the turn's own completion delivers as usual. One log line per turn.
+- `bridgeidle.TurnReply`: the recovery sends only an assistant row with no
+  user row after it; an earlier turn's reply is logged and left alone.
+- Weixin already detaches and replies on completion; unchanged.
+- Kill switch `ALMA_NODE_BRIDGE_IDLE_RESEND=1`: Node's watchdog.
+- Tests: bridgeidle (hold, cap, stale reply), feishubridge watchdog with a
+  5 ms tick, a temp DB and the fake RT (waits, skips the old reply, recovers
+  this turn's reply, kill switch).
