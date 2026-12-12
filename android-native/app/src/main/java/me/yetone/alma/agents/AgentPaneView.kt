@@ -1632,6 +1632,13 @@ private fun AgentTranscript(
         rowOf(hit.item)?.let { reveal(it, y) }
     }
     val dark = LocalDark.current
+    // A sent widget is a WebView, and the blur source is drawn again into
+    // the bars' blur, an offscreen layer: on a Vulkan renderer the WebView's
+    // draw there trips Chromium (SIGTRAP in drawVk on the RenderThread) and
+    // the app closed as the chat opened (yetone/alma-releases#962). As in
+    // ChatView, a chat holding one keeps its bars unblurred.
+    val transcript = model.items
+    val holdsWidget = remember(transcript) { transcript.any { item -> HerdrSent.sends(item.tool).any { it.widget } } }
 
     CompositionLocalProvider(
         LocalHerdrPaneID provides model.paneID,
@@ -1644,7 +1651,7 @@ private fun AgentTranscript(
     ) {
         LazyColumn(
             state = list,
-            modifier = Modifier.fillMaxSize().pinsEndOnInset(list, inset) { following }.glassSource().sendRipple(ripple).touchRipple().interactiveKeyboardDismiss().pointerInput(Unit) {
+            modifier = Modifier.fillMaxSize().pinsEndOnInset(list, inset) { following }.then(if (holdsWidget) Modifier else Modifier.glassSource()).sendRipple(ripple).touchRipple().interactiveKeyboardDismiss().pointerInput(Unit) {
                 // A tap on the conversation puts the keyboard away, as in Alma's own chats.
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false)
