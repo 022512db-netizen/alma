@@ -643,12 +643,22 @@ async function generateImageViaPlugin(model, { sub, prompt, editPath, referenceP
     process.exit(0);
 }
 
+// The chat this command runs for, as x-session-id on a model call it makes
+// itself (alma image): session-grouping gateways (Magpie) file the call under
+// the conversation, as they do the turn's own calls. A header the provider
+// already sets wins; outside a chat nothing is added.
+function withThreadSession(headers) {
+    const threadId = process.env.ALMA_THREAD_ID;
+    if (!threadId || Object.keys(headers).some(k => k.toLowerCase() === 'x-session-id')) return headers;
+    return { ...headers, 'x-session-id': threadId };
+}
+
 async function generateImageViaOpenAI(provider, modelId, { sub, prompt, editPath, referencePaths, size, aspect }) {
     const defaultBaseURL = provider.type === 'openrouter' ? 'https://openrouter.ai/api/v1' : 'https://api.openai.com/v1';
     const baseURL = (provider.baseURL || defaultBaseURL).replace(/\/+$/, '');
     // Edit mode: the source image is the input. Generate mode: any --reference images.
     const inputPaths = sub === 'edit' ? [editPath] : (referencePaths || []).filter(p => _fs.existsSync(p));
-    const headers = {};
+    let headers = {};
     if (provider.apiKey) headers['Authorization'] = `Bearer ${provider.apiKey}`;
     if (provider.customHeaders) {
         try {
@@ -657,6 +667,7 @@ async function generateImageViaOpenAI(provider, modelId, { sub, prompt, editPath
             console.error('[Image] Ignoring invalid provider custom headers');
         }
     }
+    headers = withThreadSession(headers);
 
     console.error(`[Image] Using ${provider.name || provider.type} model: ${modelId} (OpenAI-compatible)`);
 
@@ -3281,7 +3292,7 @@ Environment:
             const apiPath = baseUrl.endsWith('/v1beta') ? '' : '/v1beta';
             const resp = await fetch(`${baseUrl}${apiPath}/models/${model}:generateContent?key=${googleProvider.apiKey}`, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: withThreadSession({ 'Content-Type': 'application/json' }),
                 body: JSON.stringify({
                     contents: [{ parts }],
                     generationConfig: { responseModalities: ['TEXT', 'IMAGE'], ...(aspect ? { imageConfig: { aspectRatio: aspect } } : {}) },
