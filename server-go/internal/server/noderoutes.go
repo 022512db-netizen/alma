@@ -21,8 +21,10 @@ package server
 // Only plain requests are answered: no body (express.json could answer
 // 400 first), a pathname of plain characters (no percent-encoding or dot
 // segments to decode as Express or WHATWG URL would), and a method Node
-// routes (OPTIONS is cors()'s 204). A path that matches a row in any
-// method, or a row Go cannot read, is Node's.
+// routes (OPTIONS is cors()'s 204). A path a row of the request's method
+// matches (G464: a GET row takes HEAD too, ALL and a mount every method;
+// a mount that only calls next() takes none), or a row Go cannot read, is
+// Node's.
 // Kill switch ALMA_NODE_GEN_LAZY_UNKNOWNROUTE=1.
 
 import (
@@ -64,10 +66,13 @@ func NodeRouteRows() []NodeRouteRow {
 }
 
 type nodeRouteMatcher struct {
-	ok     bool // false: the table did not load, or holds a row Go cannot read
-	http   []func(segs []string, path string) bool
-	wsPath map[string]bool
-	wsPre  []string
+	ok   bool // false: the table did not load, or holds a row Go cannot read
+	http []func(segs []string, path string) bool
+	// methods[i] is http[i]'s row method (G464): Express skips a route
+	// whose method is not the request's.
+	methods []string
+	wsPath  map[string]bool
+	wsPre   []string
 }
 
 var nodeRoutes = sync.OnceValue(func() *nodeRouteMatcher { return buildNodeRoutes(NodeRouteRows()) })
@@ -97,11 +102,33 @@ func buildNodeRoutes(rows []NodeRouteRow) *nodeRouteMatcher {
 				continue
 			}
 			m.http = append(m.http, func(_ []string, path string) bool { return re.MatchString(path) })
+			m.methods = append(m.methods, row.Method)
+		case row.Method == "USE" && passThroughMounts[row.Path]:
 		default:
 			m.http = append(m.http, patternMatcher(row.Path, row.Method == "USE"))
+			m.methods = append(m.methods, row.Method)
 		}
 	}
 	return m
+}
+
+// passThroughMounts (G464) are app.use middlewares that never answer: they
+// set up the request and call next(), so a path only they match falls to
+// the catch-all. /api/workspaces/:id runs the rest on the workspace's host
+// (runWithWorkspaceHost(..., () => next())).
+var passThroughMounts = map[string]bool{"/api/workspaces/:id": true}
+
+// rowTakesMethod (G464): a row of this method handles a request of that
+// one. app.get also takes HEAD; app.all, app.use and the regexp rows (all
+// ALL) take every method.
+func rowTakesMethod(row, method string) bool {
+	switch row {
+	case "ALL", "USE":
+		return true
+	case http.MethodGet:
+		return method == http.MethodGet || method == http.MethodHead
+	}
+	return row == method
 }
 
 // patternMatcher is a path-to-regexp pattern read loosely, so that it
@@ -198,8 +225,8 @@ func (s *Server) nodeUnknownRoute(w http.ResponseWriter, r *http.Request) bool {
 	}
 	m := nodeRoutes()
 	segs := splitPath(p)
-	for _, match := range m.http {
-		if match(segs, p) {
+	for i, match := range m.http {
+		if rowTakesMethod(m.methods[i], r.Method) && match(segs, p) {
 			return false
 		}
 	}

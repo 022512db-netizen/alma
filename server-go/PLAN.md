@@ -28973,3 +28973,15 @@ sign-in then); it said nothing why before, now "oauth state not Go's".
 Kill switches ALMA_NODE_GEN_LAZY_UNKNOWNROUTE=1 and
 ALMA_NODE_GEN_LAZY_OAUTH_CALLBACK=1. Tests: TestG463CannotPage,
 TestCallbackAfterEnd.
+
+## G464: a route of another method is not Node's
+
+"proxy GET /api/workspaces/:id/git/rebase" woke Node across many versions:
+the G23 unknown-route check counted a path as Node's when any row matched
+it, in any method, and the app.use('/api/workspaces/:id') mount (it sets the
+workspace's host and calls next()) matched every workspace path. Express
+skips a route of another method (app.get takes HEAD too; app.all, app.use
+and the regexp rows take all) and that mount never answers, so a GET to a
+POST-only route, or a workspace path no route has, is the catch-all's
+404 {"error":"Route not found"} — Go answers it while Node is idle
+(checked against Express 5). Test: TestG464RowMethod.
