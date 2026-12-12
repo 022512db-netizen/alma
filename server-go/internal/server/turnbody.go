@@ -266,6 +266,7 @@ func (s *Server) buildPromptBodies(ctx context.Context, db *sql.DB, threadID, pr
 	}
 	bi.Workspace = turnWorkspace(ctx, db, threadID)
 	bi.CrewCatalog, bi.Headless, bi.PromptWhy = s.turnPromptFacts(ctx, db, threadID)
+	bi.ACP = turnModelIsACP(ctx, db, e.Model)
 	res, err := threadshttp.TurnMessages(ctx, db, threadID, threadshttp.TurnHistoryInput{RetryOf: e.RetryOf, Source: e.Source(), Ephemeral: bi.Ephemeral, HostZone: s.hostZone()})
 	if err != nil {
 		bi.MessagesWhy = err.Error()

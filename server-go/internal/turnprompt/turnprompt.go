@@ -105,6 +105,12 @@ type Facts struct {
 	// PoweredByAlma is git.poweredByAlma true (turn-prompt.ts
 	// poweredByAlma): poweredByAlmaText last (Discord: 周一凡).
 	PoweredByAlma bool `json:"poweredByAlma"`
+	// ACP is turn-prompt.ts acp: the turn's model is an ACP agent (agy,
+	// Claude Code, Codex …), which brings its own tools, rules and persona:
+	// the head is acpIdentityText, the system info, SECURITY.md, USER.md and
+	// acpAlmaCLIText, and the dynamic context has no emotion, fatigue or
+	// selfie sections (X: @soidasoidakenvx).
+	ACP bool `json:"acp"`
 }
 
 // withoutEvolution is turn-prompt.ts withoutEvolution: soulContext without
@@ -285,7 +291,7 @@ func Assemble(f *Facts) Prompt {
 			". Use this when creating thread-specific files (e.g., .alma/todos-" + f.ThreadID + ".md)." + threadNote
 	}
 	moodText := f.Mood.EmotionPrompt + f.Mood.FatiguePrompt + p.SelfiePrompt
-	if plain {
+	if plain || f.ACP {
 		moodText = ""
 	}
 	dynamic := "<reminder>Authoritative Local DateTime: " +
@@ -301,6 +307,9 @@ func Assemble(f *Facts) Prompt {
 		p.ActiveTasksPrompt +
 		p.FileMemoryContext +
 		threadNote
+	if f.ACP {
+		return Prompt{SystemPrompt: acpHead(f, osName, scaffold, dateAwareness), DynamicContext: dynamic, FileMemoryContext: p.FileMemoryContext}
+	}
 	if f.InfographicEnabled && !f.Headless {
 		sp.WriteString("\n" + infographicText)
 	}
@@ -315,6 +324,26 @@ func Assemble(f *Facts) Prompt {
 	return Prompt{SystemPrompt: sp.String(), DynamicContext: dynamic, FileMemoryContext: p.FileMemoryContext}
 }
 
+// acpHead is turn-prompt.ts's head for an ACP agent: identity, system info,
+// the persona files the user wrote about themselves and their rules, and the
+// alma CLI; none of Alma's own agent sections (X: @soidasoidakenvx).
+func acpHead(f *Facts, osName, scaffold, dateAwareness string) string {
+	var b strings.Builder
+	b.WriteString(acpIdentityText + "\n\nSYSTEM INFO - " + osName + ".")
+	if f.WorkspacePath != "" {
+		b.WriteString("\n\nWORKING DIRECTORY - " + f.WorkspacePath + "." + scaffold)
+	}
+	b.WriteString(dateAwareness)
+	if f.Headless {
+		b.WriteString(headlessRunText)
+	}
+	b.WriteString(f.Persona.SecurityContext + f.Persona.UserContext + acpAlmaCLIText)
+	if f.PoweredByAlma {
+		b.WriteString(poweredByAlmaText)
+	}
+	return b.String()
+}
+
 var errNode = errors.New("turnprompt: node")
 
 // Request is what Node sends.
@@ -326,6 +355,7 @@ type Request struct {
 	CrewCatalog     *string `json:"crewCatalog"`
 	Shell           *Shell  `json:"shell"`
 	Headless        bool    `json:"headless"`
+	ACP             bool    `json:"acp"`
 }
 
 // Bridge serves BridgePath.
@@ -380,6 +410,7 @@ func (b *Bridge) Gather(req Request) (*Facts, error) {
 		Platform:      runtime.GOOS,
 		Shell:         req.Shell,
 		Headless:      req.Headless,
+		ACP:           req.ACP,
 		Persona:       *pc,
 		Mood:          *mc,
 	}

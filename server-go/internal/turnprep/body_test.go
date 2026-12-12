@@ -34,7 +34,7 @@ func TestPromptBodiesMatchNodeFrame(t *testing.T) {
 	b := PromptBodies(EnteredSend{Model: "p1:gpt-5:mini", Effort: "high"}, in)
 	// Node's frame for the same send (JSON.stringify of the section bodies).
 	node := map[string]string{
-		"prompt":  `{"threadId":"t1","workspacePath":"/w/p","workspaceHostId":"","nowMs":1700000000123,"crewCatalog":null,"shell":null,"headless":false}`,
+		"prompt":  `{"threadId":"t1","workspacePath":"/w/p","workspaceHostId":"","nowMs":1700000000123,"crewCatalog":null,"shell":null,"headless":false,"acp":false}`,
 		"project": `{"threadId":"t1"}`,
 		"refs":    `{"threadId":"t1","messages":[{"role":"user","parts":[{"type":"text","text":"hi"}]},{"role":"assistant","parts":[{"type":"text"}]},{"role":"assistant","parts":null}]}`,
 		"history": `{"retryOfMessageId":null,"source":null,"ephemeralContext":null,"quickChat":false,"activityRecorder":true,"providerId":"p1","modelId":"gpt-5:mini","model":"p1:gpt-5:mini","reasoningEffort":"high","userMessage":true,"fastMode":null}`,
@@ -51,7 +51,7 @@ func TestPromptBodiesMatchNodeFrame(t *testing.T) {
 		t.Errorf("channel present in Node only: %+v", o)
 	}
 	// A different body is a mismatch, never adopted.
-	if o := CompareBody("t1", "prompt", b["prompt"], bodyObj(t, `{"threadId":"t1","workspacePath":"","workspaceHostId":"","nowMs":1700000000123,"crewCatalog":null,"shell":null,"headless":false}`)); o.Agrees {
+	if o := CompareBody("t1", "prompt", b["prompt"], bodyObj(t, `{"threadId":"t1","workspacePath":"","workspaceHostId":"","nowMs":1700000000123,"crewCatalog":null,"shell":null,"headless":false,"acp":false}`)); o.Agrees {
 		t.Errorf("prompt with another workspace agrees: %+v", o)
 	}
 }

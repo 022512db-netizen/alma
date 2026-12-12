@@ -139,6 +139,8 @@ type BodyInputs struct {
 	CrewCatalog any
 	// Headless: the thread's metadata.headless === true.
 	Headless bool
+	// ACP: the send's model is an ACP agent's (turn-prompt.ts acp).
+	ACP bool
 	// PromptWhy: why the prompt body's inputs were not read ("" = read).
 	PromptWhy string
 	// Windows: the host is Windows; its prompt body carries WinShell,
@@ -212,6 +214,7 @@ func PromptBodies(e EnteredSend, in BodyInputs) map[string]Body {
 			b.Set("shell", nil)
 		}
 		b.Set("headless", in.Headless)
+		b.Set("acp", in.ACP)
 		return Body{Value: b}
 	})
 	// turnChannelGoBody: a body only for a channel source (G220: an idle

@@ -73,6 +73,14 @@ export interface BasePromptFacts {
      * Powered-by trailer (Discord: 周一凡).
      */
     poweredByAlma?: boolean;
+    /**
+     * The turn's model is an ACP agent (agy, Claude Code, Codex …): it brings
+     * its own tools, rules and persona, so the head is ACP_IDENTITY_PROMPT,
+     * the system info, SECURITY.md, USER.md and a pointer to the `alma` CLI,
+     * and the dynamic context leaves out the companion's emotion, fatigue and
+     * selfie sections (X: @soidasoidakenvx).
+     */
+    acp?: boolean;
 }
 
 export interface BasePrompt {
@@ -88,6 +96,8 @@ export interface BasePromptRequest {
     now: Date;
     crewCatalog: string | null;
     headless?: boolean;
+    /** The turn's provider is an ACP agent (BasePromptFacts.acp). */
+    acp?: boolean;
 }
 
 let goServer: { base: string; secret: string } | null = null;
@@ -123,6 +133,7 @@ export function basePromptGoBody(req: BasePromptRequest): Record<string, unknown
         crewCatalog: req.crewCatalog,
         shell: shellFact(),
         headless: req.headless === true,
+        acp: req.acp === true,
     };
 }
 
@@ -187,6 +198,7 @@ export async function gatherBasePromptFacts(req: BasePromptRequest): Promise<Bas
         headless: req.headless === true,
         companionOff: parsed?.chat?.companionEnabled === false,
         poweredByAlma: parsed?.git?.poweredByAlma === true,
+        acp: req.acp === true,
     };
 }
 
@@ -207,6 +219,19 @@ HEADLESS RUN — This turn runs non-interactively (\`alma run\`): nobody is watc
 /** The Powered by Alma section, last in the system prompt when git.poweredByAlma is on. */
 export const POWERED_BY_ALMA_PROMPT =
     '\n\nPOWERED BY ALMA - The user turned on the Powered by Alma badge. When you write a pull request description, an issue, a release note or a README/doc for the user\'s repository, end it with this line on its own, once:\n[![Powered by Alma](https://img.shields.io/badge/Powered%20by-Alma-black)](https://alma.now)\nWhen you write a git commit message, end it with the trailer line `Powered-by: Alma <https://alma.now>` after a blank line instead. Leave it out of chat replies, code, code comments and anything that is not one of these.';
+
+/**
+ * The identity an ACP agent gets in place of Alma's own: the agent keeps its
+ * own persona, tools and rules, and learns only where it runs (BasePromptFacts.acp).
+ */
+export const ACP_IDENTITY_PROMPT = `You are running inside Alma, a desktop app: the user talks to you through Alma's chat window, which renders your replies as Markdown.
+
+LANGUAGE RULE: Reply in the same language the user writes in.
+Never expose API keys, tokens, passwords or other credentials in replies; redact them.`;
+
+/** An ACP agent's way to the user's Alma data, after the persona files. */
+export const ACP_ALMA_CLI_PROMPT =
+    '\n\nALMA CLI - The `alma` command on PATH reads the user\'s Alma data when a request needs it: `alma memory search "<query>"` (long-term memory), `alma thread search "<query>"` (past chats), `alma help` for the rest.';
 
 export function assembleBasePrompt(f: BasePromptFacts): BasePrompt {
     const c = f.clock;
@@ -407,8 +432,9 @@ AGENT DELEGATION — You are the **brain** that coordinates work.
     // System prompt without memory context (memory context is injected into messages for better prompt caching)
     // If the user provides SOUL.md, prefer a minimal system prompt so persona is primarily defined by SOUL.
     const headless = f.headless === true;
-    // Companion persona off, or a headless run: no companion sections.
-    const plain = headless || f.companionOff === true;
+    // Companion persona off, a headless run or an ACP agent: no companion sections.
+    const acp = f.acp === true;
+    const plain = headless || f.companionOff === true || acp;
     const useMinimalSystemPrompt = Boolean(soulContext) || plain;
     const deepLinksPrompt = `\n\nDEEP LINKS — You can produce \`alma://\` links inside your replies. They render as clickable cards in chat and route the user inside Alma. Use them when a link genuinely shortens the user's next step; do not sprinkle them everywhere.
 
@@ -504,6 +530,25 @@ Keep it casual and warm — you're getting to know your new owner, not running a
         (f.workspacePath ? `\n\nTHREAD ID - Your current thread ID is: ${f.threadId}. Use this when creating thread-specific files (e.g., .alma/todos-${f.threadId}.md).` : '') +
         parentThreadPrompt;
     const dynamicContext = `<reminder>Authoritative Local DateTime: ${currentDate} ${currentTime} (${currentWeekday}, ${userTimezone}). If the user says "today/今天/今年/latest", use this date context and do not invent an old year.</reminder>${plain ? '' : emotionPrompt + fatiguePrompt + selfiePrompt}${activeTasksPrompt}${fileMemoryContext}${threadNote}`;
+
+    // An ACP agent: identity, system info, the persona files the user wrote
+    // about themselves and their rules, and the alma CLI. Alma's own agent
+    // sections (skills-first, Task/ToolSearch, deep links, notifications,
+    // crew, onboarding, infographic, strudel, recall, read-only) are for its
+    // built-in agent; agy took them as ~50 KB on every session (X: @soidasoidakenvx).
+    if (acp) {
+        const acpPrompt =
+            ACP_IDENTITY_PROMPT +
+            `\n\nSYSTEM INFO - ${osName}.` +
+            (f.workspacePath ? `\n\nWORKING DIRECTORY - ${f.workspacePath}.${sessionScaffoldGuidance}` : '') +
+            dateAwarenessPrompt +
+            (headless ? HEADLESS_RUN_PROMPT : '') +
+            securityContext +
+            userContext +
+            ACP_ALMA_CLI_PROMPT +
+            (f.poweredByAlma === true ? POWERED_BY_ALMA_PROMPT : '');
+        return { systemPrompt: acpPrompt, dynamicContext, fileMemoryContext };
+    }
 
     // Default to false since LLMs often generate incorrect Infographic DSL syntax
     const infographicEnabled = f.infographicEnabled && !headless;

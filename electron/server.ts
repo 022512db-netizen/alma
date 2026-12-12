@@ -28508,6 +28508,8 @@ ${memoryList}`;
             now,
             crewCatalog: subagentsEnabled() ? getManagedAgentCatalogPrompt(undefined, { requireDelegationEnabled: false }) : null,
             headless: headlessRun,
+            // An ACP agent brings its own tools and persona: a short head (turn-prompt.ts).
+            acp: provider?.type === 'acp',
         };
         const sentAtTimeZone = opts?.userMessageMetadata?.sentAtTimeZone;
         const guideRequest = () => ({

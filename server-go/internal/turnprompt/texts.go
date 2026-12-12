@@ -19,6 +19,10 @@ const (
 	// poweredByAlmaText is turn-prompt.ts POWERED_BY_ALMA_PROMPT.
 	poweredByAlmaText = "\n\nPOWERED BY ALMA - The user turned on the Powered by Alma badge. When you write a pull request description, an issue, a release note or a README/doc for the user's repository, end it with this line on its own, once:\n[![Powered by Alma](https://img.shields.io/badge/Powered%20by-Alma-black)](https://alma.now)\nWhen you write a git commit message, end it with the trailer line `Powered-by: Alma <https://alma.now>` after a blank line instead. Leave it out of chat replies, code, code comments and anything that is not one of these."
 	headlessRunText   = "\n\nHEADLESS RUN — This turn runs non-interactively (`alma run`): nobody is watching the chat or can answer mid-task, and only your final reply is printed.\n- Work autonomously. Don't stop to ask questions or wait for confirmation; when something is ambiguous, pick the most reasonable reading and say which one you took.\n- Keep going until the task is fully done. Before finishing, check the result against every requirement in the request (run it, test it, inspect the output files).\n- End with a short summary of what you did and anything left undone."
+	// acpIdentityText and acpAlmaCLIText are turn-prompt.ts ACP_IDENTITY_PROMPT
+	// and ACP_ALMA_CLI_PROMPT.
+	acpIdentityText = "You are running inside Alma, a desktop app: the user talks to you through Alma's chat window, which renders your replies as Markdown.\n\nLANGUAGE RULE: Reply in the same language the user writes in.\nNever expose API keys, tokens, passwords or other credentials in replies; redact them."
+	acpAlmaCLIText  = "\n\nALMA CLI - The `alma` command on PATH reads the user's Alma data when a request needs it: `alma memory search \"<query>\"` (long-term memory), `alma thread search \"<query>\"` (past chats), `alma help` for the rest."
 	winHead           = "Windows.\n\nSHELL - Your Bash tool executes commands through "
 	winGitBash        = "Git Bash ("
 	winPwsh7          = "PowerShell 7 ("
