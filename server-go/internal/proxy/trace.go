@@ -61,6 +61,10 @@ func bridgeCall(skip int) (call, caller string) {
 	pcs := make([]uintptr, 32)
 	n := runtime.Callers(skip, pcs)
 	frames := runtime.CallersFrames(pcs[:n])
+	// G435: with no nodebridge function on the stack (the address asked
+	// for outside the bridge), the first two frames past the server's own
+	// address lookup name it, where the reason said only "bridge <-".
+	var outside []string
 	for {
 		f, more := frames.Next()
 		if strings.Contains(f.Function, "/internal/nodebridge.") {
@@ -70,12 +74,29 @@ func bridgeCall(skip int) (call, caller string) {
 			if !bridgeWrappers[strings.TrimSuffix(caller, "-fm")] {
 				break
 			}
+		} else if fn := strings.TrimSuffix(shortFunc(f.Function), "-fm"); fn != "" && !bridgeLookups[fn] && len(outside) < 2 {
+			outside = append(outside, fn)
 		}
 		if !more {
 			break
 		}
 	}
+	if call == "" && len(outside) > 0 {
+		call = outside[0]
+		if len(outside) > 1 {
+			caller = outside[1]
+		}
+	}
 	return call, caller
+}
+
+// bridgeLookups are the server's address lookup the bridge calls, below
+// the bridge's own frames (bridgeCall skips the ones under them).
+var bridgeLookups = map[string]bool{
+	"server.(*Server).nodeAddrWhy":  true,
+	"server.(*Server).nodeAddr":     true,
+	"server.(*Server).nodeAddrFor":  true,
+	"server.(*Server).bridgeDemand": true,
 }
 
 // bridgeWrappers pass every op of one Node host through (G350): the wake

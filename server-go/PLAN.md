@@ -28659,3 +28659,11 @@ the OCR stride; 5 minutes with no input anywhere (nativepower's
 getSystemIdleTime) pauses them; on battery the visual poll runs 1 tick in 3
 and OCR every second kept frame. An unchanged heartbeat frame is no longer
 OCR'd. Input-driven captures are never paced. (Discord: Xmegz)
+
+## G435 — name the unlabelled "bridge <-" wake
+
+PostHog showed `bridge <-` wakes (6 users on 2583+, every OS, since 2480):
+the stack walk found no nodebridge function, so call and caller were both
+empty. bridgeCall now names the first two frames past the server's own
+address lookup in that case, so the next data says what asked Node's address
+outside the bridge.
