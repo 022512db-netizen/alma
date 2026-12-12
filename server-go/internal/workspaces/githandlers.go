@@ -47,8 +47,8 @@ func (s *Service) gitWorkspace(w http.ResponseWriter, r *http.Request, db *sql.D
 // commit, branch changes, push, pull, fetch and stash; since G388 rebase):
 // on a remote workspace they run it on the host over ssh, as Node's
 // buildRemoteGitArgs does (G378; kill switch ALMA_NODE_REMOTE_GIT=1).
-// Creating or adopting a worktree stays Node's there (G391 moved listing
-// and removing them).
+// Creating a worktree stays Node's there (G391 moved listing and removing
+// them; adopting one answers Node's 400 since G392).
 func (s *Service) gitReadWorkspace(w http.ResponseWriter, r *http.Request, db *sql.DB) (*workspace, *git, error) {
 	ws, err := s.lookup(w, r, db)
 	if err != nil || ws == nil {

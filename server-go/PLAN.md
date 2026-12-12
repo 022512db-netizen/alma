@@ -28120,3 +28120,20 @@ outermost [...] fallback, a single segment takes bare text, same count or
 502, blank entries keep the source). A target cut through a surrogate
 pair, a call Go does not make, or ALMA_NODE_REFS_TRANSLATE=1 still goes to
 Node. Test TestG394Translate.
+
+## G395: time-index in Go
+
+POST /api/refs/time-index (the desktop's cvDateIndex pages a chat through
+it, one active-path message and one 12000-unit chunk a call) validated in
+Go and then always deferred, so each page woke Node. Go now runs
+indexTemporalMessage: thread unavailable / incomplete path / offset out of
+range as 422, non-user rows skipped, cached chunk facts by source hash,
+else the tool model (refs Small) with the same system prompt and JSON
+prompt; the answer is checked as factSchema (strict keys, lengths in UTF-16
+units, real days, a plan is no completion, max 100) and every quote must be
+in the visible text; the source is re-read before the chunk and its fact
+rows are written in one transaction. Then IndexMessageTimeClues, the
+time_clues_changed effect and the resolve-cache drop. Zod and JSON.parse
+error messages are Go's own wording. Text Go cannot hold, a call Go does
+not make, or ALMA_NODE_REFS_TIME_INDEX=1 go to Node; a defer after the write
+is safe since Node finds the chunk cached. Test TestG395TimeIndex.

@@ -59,18 +59,21 @@ func (s *Service) timeIndex(w http.ResponseWriter, r *http.Request, body []byte,
 	if !ok {
 		return errDefer
 	}
-	_, isStr := b.Val("threadId").(string)
+	threadID, isStr := b.Val("threadId").(string)
 	bad := !isStr
-	for _, k := range []string{"offset", "chunkOffset"} {
+	offsets := [2]int{}
+	for i, k := range []string{"offset", "chunkOffset"} {
 		if v, has := b.Get(k); has && (!safeInteger(v) || v.(float64) < 0) {
 			bad = true
+		} else if has {
+			offsets[i] = int(v.(float64))
 		}
 	}
 	if bad {
 		httpx.Error(w, r, 400, "threadId and non-negative integer offsets required")
 		return nil
 	}
-	return errDefer
+	return s.timeIndexInGo(w, r, threadID, offsets[0], offsets[1]) // G395
 }
 
 // GET|POST /api/refs/resolve (validation; resolving runs Node's providers)
