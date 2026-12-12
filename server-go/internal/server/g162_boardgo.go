@@ -130,9 +130,13 @@ func (h boardHost) Panes() map[string]*board.Pane {
 	if src == nil {
 		return nil // no snapshot: unknown, as Node's panes() is null
 	}
+	labels := map[string]string{}
+	for _, w := range herdr.WorkspaceFolders(h.rt.Hub.CurrentSnapshot()) {
+		labels[w.ID] = w.Label
+	}
 	out := make(map[string]*board.Pane, len(src))
 	for id, p := range src {
-		bp := &board.Pane{PaneID: p.PaneID, AgentStatus: p.AgentStatus, TurnTitle: p.TurnTitle, TerminalTitleStripped: p.TerminalTitleStripped}
+		bp := &board.Pane{PaneID: p.PaneID, WorkspaceID: p.WorkspaceID, Workspace: labels[p.WorkspaceID], AgentStatus: p.AgentStatus, TurnTitle: p.TurnTitle, TerminalTitleStripped: p.TerminalTitleStripped}
 		if p.Agent != nil {
 			bp.Agent = *p.Agent
 		}

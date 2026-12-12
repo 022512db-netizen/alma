@@ -19,6 +19,8 @@ import (
 // Pane is a snapshot pane, as the board reads it.
 type Pane struct {
 	PaneID                string
+	WorkspaceID           string
+	Workspace             string // its workspace's label
 	Agent                 string // "" when no agent runs in it
 	AgentStatus           string
 	TurnTitle             string
@@ -1007,11 +1009,12 @@ func (s *Service) UpdateCard(id string, in *jsonx.Object, from From) (*jsonx.Obj
 }
 
 // archiveChat: on a board that archives accepted cards' chats, archives
-// this card's chat, unless it works on something else again.
+// this card's chat, unless it works on something else again (or the board
+// never started it).
 func (s *Service) archiveChat(c *Card) {
 	b := s.boardOf(c)
 	h := s.host()
-	if b == nil || b.ArchiveDone == nil || !*b.ArchiveDone || c.Chat == nil || c.Chat.PaneID == "" || h == nil {
+	if b == nil || b.ArchiveDone == nil || !*b.ArchiveDone || c.Chat == nil || c.Chat.PaneID == "" || h == nil || c.Tracked {
 		return
 	}
 	pane := c.Chat.PaneID

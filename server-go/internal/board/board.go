@@ -80,8 +80,16 @@ type Board struct {
 	// ProjectSyncError is why the last project sync failed, with the
 	// command that fixes it.
 	ProjectSyncError string
-	CreatedAt        string
-	UpdatedAt        string
+	// Gather is the chat last sent to fill the board in from the agents'
+	// work (gather.go); this computer's only.
+	Gather    *Gather
+	CreatedAt string
+	UpdatedAt string
+}
+
+// Gather is the chat Gather sent last, and when.
+type Gather struct {
+	PaneID, At string
 }
 
 // Chat is the herdr chat a card started.
@@ -131,6 +139,9 @@ type Card struct {
 	Issue *IssueRef
 	// Item is the item of the board's project the card stands for.
 	Item *ItemRef
+	// Tracked: put on the board from an agent chat that was already running
+	// (Gather), not started by it.
+	Tracked bool
 }
 
 // Error is BoardError: the HTTP status, a code and the message.

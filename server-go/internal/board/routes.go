@@ -114,6 +114,10 @@ func (s *Service) Register(r *router.Registry, group string) {
 	route(http.MethodPost, "/api/boards/:boardId/cards", func(req *http.Request, b *jsonx.Object) (any, error) {
 		return s.AddCard(req.Context(), router.Param(req, "boardId"), b, fromOf(b))
 	})
+	// Every agent chat no card holds becomes a card here; a chat is sent to word them (docs/board.md).
+	route(http.MethodPost, "/api/boards/:boardId/gather", func(req *http.Request, b *jsonx.Object) (any, error) {
+		return s.Gather(router.Param(req, "boardId"), fromOf(b))
+	})
 	route(http.MethodPost, "/api/boards/:boardId/issues/sync", func(req *http.Request, _ *jsonx.Object) (any, error) {
 		v, err := s.SyncIssues(router.Param(req, "boardId"))
 		return wrap("board", v, err)

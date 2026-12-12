@@ -60,6 +60,12 @@ func (b *Board) json() *jsonx.Object {
 	if b.ProjectSyncError != "" {
 		o.Set("projectSyncError", b.ProjectSyncError)
 	}
+	if b.Gather != nil {
+		g := jsonx.NewRecord(2)
+		g.Set("paneId", b.Gather.PaneID)
+		g.Set("at", b.Gather.At)
+		o.Set("gather", g)
+	}
 	return o
 }
 
@@ -155,6 +161,9 @@ func (c *Card) fields(view bool) *jsonx.Object {
 	if c.Item != nil {
 		o.Set("item", c.Item.json())
 	}
+	if c.Tracked {
+		o.Set("tracked", true)
+	}
 	return o
 }
 
@@ -222,6 +231,9 @@ func (s *Service) load() {
 		if b.ProjectSync != nil {
 			b.ProjectSyncError = str(o, "projectSyncError")
 		}
+		if g, ok := jsonx.AsObject(o.Val("gather")); ok && str(g, "paneId") != "" {
+			b.Gather = &Gather{PaneID: str(g, "paneId"), At: str(g, "at")}
+		}
 		ids[b.ID] = true
 		s.boards = append(s.boards, b)
 	}
@@ -239,6 +251,7 @@ func (s *Service) load() {
 		}
 		c.Issue = IssueRefFrom(o.Val("issue"))
 		c.Item = ItemRefFrom(o.Val("item"))
+		c.Tracked = o.Val("tracked") == true
 		if ch, ok := jsonx.AsObject(o.Val("chat")); ok {
 			c.Chat = &Chat{PaneID: str(ch, "paneId"), WorkspaceID: str(ch, "workspaceId"), Workspace: str(ch, "workspace"), Agent: str(ch, "agent")}
 		}
