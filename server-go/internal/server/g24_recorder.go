@@ -66,7 +66,8 @@ type goRec struct {
 
 // recorderInGo is the startup decision: a lazy launch of the native app
 // (ALMA_NATIVE_BUNDLE=1 in the child's env, the one headless launch whose
-// Node auto-starts the recorder) on macOS or Windows.
+// Node auto-starts the recorder) on macOS, Windows or Linux (G433: Linux
+// launches with the recorder on booted Node for it).
 func recorderInGo(r *router.Registry, childEnv []string) bool {
 	native := false
 	for _, kv := range childEnv {
@@ -74,7 +75,7 @@ func recorderInGo(r *router.Registry, childEnv []string) bool {
 			native = v == "1" // the last one wins, as in exec
 		}
 	}
-	return native && lazyOn() && r.Enabled(activity.Group) && (runtime.GOOS == "darwin" || runtime.GOOS == "windows") &&
+	return native && lazyOn() && r.Enabled(activity.Group) && (runtime.GOOS == "darwin" || runtime.GOOS == "windows" || runtime.GOOS == "linux") &&
 		os.Getenv("ALMA_NODE_GEN_LAZY_RECORDER") != "1"
 }
 
@@ -175,6 +176,8 @@ func (s *Server) goRecorder(ctx context.Context) (*recorder.Recorder, error) {
 	if res := s.nodeGetenv("ALMA_RESOURCES_PATH"); res != "" {
 		opt.PrebuiltDir = filepath.Join(res, "activity-helpers")
 	}
+	// G433: grim and the compositor's focused window on wlroots Wayland.
+	opt.Wlroots = recorderWlroots(runtime.GOOS, nil)
 	rec := recorder.New(opt, cfg)
 	g.rec = rec
 	g.an = &activity.AnalyzerLoop{

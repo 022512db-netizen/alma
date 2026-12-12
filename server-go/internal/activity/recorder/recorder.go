@@ -128,6 +128,10 @@ type Options struct {
 	PrebuiltDir string
 	// FocusPoll stands in for the PowerShell/xdotool probe off macOS.
 	FocusPoll func(ctx context.Context) (string, error)
+	// Wlroots is the compositor on Linux (linuxscreen.Tools): grim's
+	// picture of the focused monitor and the focused window, where the X11
+	// grab and xdotool see no Wayland window. Nil: none.
+	Wlroots Wlroots
 	// DailySummary generates the daily summary of key (with narrative).
 	DailySummary func(ctx context.Context, key string) error
 }
@@ -202,6 +206,8 @@ type Recorder struct {
 	captureInFlight     bool
 	useNative           int8 // 0 unknown, 1 in use, -1 unavailable
 	hostShotLogged      bool
+	grimShotLogged      bool
+	stops               int // stop() calls: one calls off a start waiting on the screencopy probe
 	snapshotsSinceOcr   int
 	screenLocked        bool
 	front               frontmost
@@ -458,7 +464,20 @@ func (r *Recorder) startLocked() {
 		r.logf("[ActivityRecorder] Unsupported platform: %s", p)
 		return
 	}
-	if p == "linux" && r.waylandSession() {
+	// G433: ask the compositor whether grim can grab here before deciding.
+	if p == "linux" && r.opt.Getenv("WAYLAND_DISPLAY") != "" && r.opt.Wlroots != nil && r.opt.Wlroots.Screencopy() == nil {
+		stops := r.stops
+		r.async(func() {
+			r.opt.Wlroots.ProbeScreencopy()
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			if r.stops == stops {
+				r.startLocked()
+			}
+		})
+		return
+	}
+	if p == "linux" && r.waylandSession() && !r.wlrootsSession() {
 		r.logf("[ActivityRecorder] Not starting: Wayland session detected — screen capture requires an interactive portal dialog per grab.")
 		return
 	}
@@ -539,6 +558,7 @@ func (r *Recorder) startLocked() {
 }
 
 func (r *Recorder) stopLocked() {
+	r.stops++
 	if !r.running {
 		return
 	}
@@ -1090,6 +1110,8 @@ func (r *Recorder) captureScreen(compareOnly bool) (*bitmap, string, error) {
 	r.mu.Lock()
 	native := r.shouldTryNative()
 	hostShot := r.opt.GOOS != "darwin" && r.opt.HostShot != nil && r.cfg.captureFormatIsJPGStr
+	jpg := r.cfg.captureFormatIsJPGStr
+	wl := r.platform() == "linux" && r.opt.Wlroots != nil
 	quality := math.Max(0.1, math.Min(1, r.cfg.jpegQuality/100))
 	tmp := r.captureTmpDir()
 	r.mu.Unlock()
@@ -1112,6 +1134,9 @@ func (r *Recorder) captureScreen(compareOnly bool) (*bitmap, string, error) {
 		r.useNative = -1
 		r.mu.Unlock()
 		r.logf("[ActivityRecorder] native capture unavailable, falling back to desktopCapturer: %v", err)
+	}
+	if wl && r.opt.Wlroots.Compositor() != "" {
+		return r.captureViaGrim(compareOnly, jpg, quality, tmp)
 	}
 	if hostShot {
 		return r.captureViaHost(compareOnly, quality, tmp)
@@ -1412,6 +1437,11 @@ func (r *Recorder) pollFrontmostWindow() {
 		return
 	}
 	r.async(func() {
+		if p == "linux" && r.opt.Wlroots != nil && r.opt.Wlroots.Compositor() != "" {
+			// xdotool sees only XWayland windows here.
+			r.pollWlrootsWindow()
+			return
+		}
 		ctx, cancel := context.WithTimeout(r.ctx, focusPollTimeout)
 		defer cancel()
 		var out string

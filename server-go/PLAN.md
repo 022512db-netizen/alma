@@ -28628,3 +28628,23 @@ bool forms stay for the other callers.
 teamhost.HostSettingsWhy names the step readTeamHostSettings could not
 take in Go: "port", "name", "user name", "team name", "relay account",
 "email not ASCII". HostSettings stays as the bool form.
+
+## G433: the activity recorder is Go's on Linux too
+
+PostHog: every `boot: activityRecorder` wake came from Linux (recorderInGo
+let Go own the recorder only on darwin and windows, so a native Linux
+launch with the recorder on booted Node for it). The Go recorder now has
+Node's wlroots pieces (screen-linux.ts via linuxscreen.Tools):
+
+- start(): a Wayland session asks the compositor about wlr-screencopy
+  first (probeWaylandScreencopy), then refuses only when grim can't grab
+  (screenCaptureWouldPrompt); a stop while the probe is out calls the
+  start off;
+- captureViaGrim: grim's JPEG of the focused monitor (nil while asleep →
+  an empty frame), its bytes kept for jpg snapshots;
+- the focus poll on Hyprland/Sway/niri reads the compositor's focused
+  window and writes its title as a window_title event (xdotool sees only
+  XWayland windows there); X11 keeps xdotool and the native app's shot.
+
+Still Node-only on every platform (drift, next): 16efcabd5's power and
+attention pacing (battery / Low Power / thermal / 5 min no input).
