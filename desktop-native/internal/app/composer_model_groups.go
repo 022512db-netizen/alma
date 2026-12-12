@@ -18,9 +18,11 @@ import (
 )
 
 // cmpCascade says the picker lists its groups as rows that open their
-// models beside them: many providers, or many models.
+// models beside them: many providers, or many models. Four providers or a
+// couple of dozen models were already a long scroll to pick from
+// (Discord: xiaoyumuxi).
 func cmpCascade(providers, models int) bool {
-	return providers >= 6 || models > 40
+	return providers >= 4 || models > 24
 }
 
 // cmpVendorMeta is a vendor's name and its brand icon (provBrandData).
