@@ -726,3 +726,50 @@ func TestG201bDiagnostics(t *testing.T) {
 		t.Fatal("ended session still listed")
 	}
 }
+
+// TestRelockOwedAcrossOverlappingSockets: the phone back on a new socket
+// before its old one was given up on still gets the Mac locked again when
+// it leaves for good (Discord: Axel Burks).
+func TestRelockOwedAcrossOverlappingSockets(t *testing.T) {
+	answer := func(lane, cmd string, args *jsonx.Object) (any, error) {
+		if cmd == "session_state" {
+			return obj("locked", false), nil
+		}
+		return obj("ok", true), nil
+	}
+	r := newRig(t, nil)
+	r.helper.answer = answer
+	a := r.hub.Open(r.conn, Options{})
+	a.mu.Lock()
+	a.unlockedByPhone = true
+	a.mu.Unlock()
+	b := r.hub.Open(&fakeConn{}, Options{}) // the phone back, a not closed yet
+	a.Close()
+	r.clock.advance(relockGrace + time.Second)
+	time.Sleep(20 * time.Millisecond)
+	if len(r.helper.of("lock_screen")) != 0 {
+		t.Fatal("re-locked under a watching phone")
+	}
+	b.Close()
+	r.clock.advance(relockGrace)
+	settle(t, "locked once the last socket went", func() bool { return len(r.helper.of("lock_screen")) == 1 })
+
+	// Locked again while the second socket watched: nothing is owed.
+	r2 := newRig(t, nil)
+	r2.helper.answer = answer
+	c := r2.hub.Open(r2.conn, Options{})
+	c.mu.Lock()
+	c.unlockedByPhone = true
+	c.mu.Unlock()
+	d := r2.hub.Open(&fakeConn{}, Options{})
+	c.Close()
+	d.mu.Lock()
+	d.notOursToRelockLocked()
+	d.mu.Unlock()
+	d.Close()
+	r2.clock.advance(relockGrace + time.Second)
+	time.Sleep(20 * time.Millisecond)
+	if len(r2.helper.of("lock_screen")) != 0 {
+		t.Fatal("re-locked a Mac locked since")
+	}
+}

@@ -238,7 +238,7 @@ func (s *Session) captureFailedLocked(err error) {
 		s.sendErrorLocked(ce.Message, true, ce.Code, ce.HasRetryable && ce.Retryable)
 	}
 	if ce.Code == "locked" && s.lockedAtComputer == "" && !s.locked {
-		s.unlockedByPhone = false
+		s.notOursToRelockLocked()
 		s.lockedAtComputer = ce.Message
 		s.d.Logf("[screen-live] the computer is locked: the phone is told to unlock it there")
 		s.sendStatusLocked(nil)

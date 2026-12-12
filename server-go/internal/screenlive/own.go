@@ -239,7 +239,7 @@ func (s *Session) ownProbeLocked() {
 				s.sendStatusLocked(nil)
 			}
 		} else if ce := CaptureErrorFor(err); ce.Code == "locked" && s.lockedAtComputer == "" && !s.locked {
-			s.unlockedByPhone = false
+			s.notOursToRelockLocked()
 			s.lockedAtComputer = ce.Message
 			s.d.Logf("[screen-live] the computer is locked: the phone is told to unlock it there")
 			s.sendStatusLocked(nil)

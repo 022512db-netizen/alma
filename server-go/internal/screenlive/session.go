@@ -221,6 +221,9 @@ type Hub struct {
 	d           *Deps
 	liveSockets int
 	relock      *timer
+	// owedRelock: the Mac was unlocked from a phone that has left while
+	// another socket was open; it is locked again when the last one goes.
+	owedRelock bool
 	// macChromeRestore puts the menu bar and Dock back once the last phone has gone.
 	macChromeRestore *timer
 	nextID           int
@@ -267,6 +270,15 @@ func (h *Hub) claimPendingRelock() bool {
 	return true
 }
 
+// notOursToRelockLocked: the computer is locked (again), so an unlock that
+// comes after it is not the phone's to undo, on this socket or another.
+func (s *Session) notOursToRelockLocked() {
+	s.unlockedByPhone = false
+	s.hub.mu.Lock()
+	s.hub.owedRelock = false
+	s.hub.mu.Unlock()
+}
+
 func (h *Hub) scheduleRelock(delay time.Duration, relockWhen func() (bool, error)) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -281,6 +293,11 @@ func (h *Hub) scheduleRelock(delay time.Duration, relockWhen func() (bool, error
 		}
 		h.relock = nil
 		live := h.liveSockets
+		if live > 0 {
+			// A socket opened in the grace without claiming it (it was
+			// open before the one that left had closed): it inherits it.
+			h.owedRelock = true
+		}
 		h.mu.Unlock()
 		if live > 0 {
 			return

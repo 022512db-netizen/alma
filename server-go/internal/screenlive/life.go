@@ -229,6 +229,13 @@ func (s *Session) endLocked(gone bool) {
 	h.mu.Lock()
 	delete(h.sessions, s.id)
 	h.liveSockets = int(math.Max(0, float64(h.liveSockets-1)))
+	// A phone that unlocked the Mac and left while another socket was
+	// still open (the phone back already, its old socket not yet given
+	// up on): the re-lock is owed until the last socket goes, not dropped
+	// with the timer that found a socket open (Discord: Axel Burks).
+	relock := s.unlockedByPhone || h.owedRelock
+	h.owedRelock = relock && h.liveSockets > 0
+	relock = relock && h.liveSockets == 0
 	h.mu.Unlock()
 	// A key still held (a finger on the game pad as the link dropped)
 	// would repeat on the Mac for good.
@@ -241,7 +248,7 @@ func (s *Session) endLocked(gone bool) {
 	s.heldKeys = map[string]bool{}
 	s.heldOrder = nil
 	// Unlocked from the phone and the phone has gone: lock it again.
-	if s.unlockedByPhone {
+	if relock {
 		delay := relockGrace
 		if s.leaving {
 			delay = relockLeave

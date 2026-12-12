@@ -625,7 +625,7 @@ func (s *Session) checkLockLocked(wake bool) {
 				s.unlockedByPhone = true
 			}
 			if now {
-				s.unlockedByPhone = false
+				s.notOursToRelockLocked()
 			}
 			s.sendStatusLocked(nil)
 			return
@@ -633,7 +633,7 @@ func (s *Session) checkLockLocked(wake bool) {
 		if now {
 			// Locked again (by hand, or the Mac's own timeout): a later
 			// unlock at the desk is not ours to undo when the phone leaves.
-			s.unlockedByPhone = false
+			s.notOursToRelockLocked()
 			if !wake {
 				go func() {
 					_, _ = s.d.Helper.Call(context.Background(), "session", "session_state", obj("wake", true), sessionTimeout)
@@ -792,7 +792,7 @@ func (s *Session) lockLocked() {
 	if s.d.DryRun || (win == nil || win.Lock == nil) && (s.ownGrabs || !s.helper) {
 		return
 	}
-	s.unlockedByPhone = false
+	s.notOursToRelockLocked()
 	go func() {
 		var err error
 		if win != nil && win.Lock != nil {

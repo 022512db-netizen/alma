@@ -294,6 +294,12 @@ const RELOCK_GRACE_MS = 30_000;
  */
 const RELOCK_LEAVE_MS = 1_500;
 let relockTimer: NodeJS.Timeout | null = null;
+/**
+ * The Mac was unlocked from a phone that left while another socket was still
+ * open (the phone back already, its old socket not yet given up on): it is
+ * locked again when the last socket goes (Discord: Axel Burks).
+ */
+let relockOwed = false;
 
 // ---- the Mac's own cursor ----
 // In mouse mode the phone draws the pointer itself, at the finger, at once.
@@ -459,7 +465,10 @@ function scheduleRelock(delayMs = RELOCK_GRACE_MS, relockWhenPhoneLeaves?: () =>
     if (relockTimer) clearTimeout(relockTimer);
     relockTimer = setTimeout(() => {
         relockTimer = null;
-        if (liveSockets > 0) return;
+        if (liveSockets > 0) {
+            relockOwed = true;
+            return;
+        }
         // Its owner keeps it unlocked for the agents at work on it (X: @JasonLeeForOnly).
         let relock = true;
         try {
@@ -1127,7 +1136,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                 } catch (e) {
                     const err = captureErrorFor(e);
                     if (err.code === 'locked' && lockedAtComputer === null && !locked) {
-                        unlockedByPhone = false;
+                        unlockedByPhone = relockOwed = false;
                         lockedAtComputer = err.message;
                         console.log('[screen-live] the computer is locked: the phone is told to unlock it there');
                         sendStatus();
@@ -1243,7 +1252,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                 sendError(err.message, true, err);
             }
             if (err.code === 'locked' && lockedAtComputer === null && !locked) {
-                unlockedByPhone = false;
+                unlockedByPhone = relockOwed = false;
                 lockedAtComputer = err.message;
                 console.log('[screen-live] the computer is locked: the phone is told to unlock it there');
                 sendStatus();
@@ -1523,14 +1532,14 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
             // The phone typed the password itself (its keyboard on the lock
             // screen, not the unlock card): it unlocked it.
             if (changed && !locked && Date.now() - lastInputAt < 10_000) unlockedByPhone = true;
-            if (locked) unlockedByPhone = false;
+            if (locked) unlockedByPhone = relockOwed = false;
             sendStatus();
             return;
         }
         if (locked) {
             // Locked again (by hand, or the Mac's own timeout): a later
             // unlock at the desk is not ours to undo when the phone leaves.
-            unlockedByPhone = false;
+            unlockedByPhone = relockOwed = false;
             if (!wake) void computerUseManager.sessionState(true).catch(() => undefined);
         }
         // Chromium's display capture goes dark behind the lock screen and
@@ -1806,13 +1815,13 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
             case 'lock':
                 if (INPUT_DRY_RUN) break;
                 if (winLock()?.lock) {
-                    unlockedByPhone = false;
+                    unlockedByPhone = relockOwed = false;
                     void winLock()!
                         .lock!()
                         .then(() => checkLock())
                         .catch(e => sendError(e instanceof Error ? e.message : String(e)));
                 } else if (!ownGrabs && helper) {
-                    unlockedByPhone = false;
+                    unlockedByPhone = relockOwed = false;
                     void computerUseManager
                         .lockScreen()
                         .then(() => checkLock())
@@ -2534,7 +2543,9 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
             macChromeRestore.unref?.();
         }
         // Unlocked from the phone and the phone has gone: lock it again.
-        if (unlockedByPhone) scheduleRelock(leaving ? RELOCK_LEAVE_MS : RELOCK_GRACE_MS, options.relockWhenPhoneLeaves);
+        const relock = unlockedByPhone || relockOwed;
+        relockOwed = relock && liveSockets > 0;
+        if (relock && liveSockets === 0) scheduleRelock(leaving ? RELOCK_LEAVE_MS : RELOCK_GRACE_MS, options.relockWhenPhoneLeaves);
         ownScreen?.close();
         if (powerSaveBlocker.isStarted(sleepBlocker)) powerSaveBlocker.stop(sleepBlocker);
         stopRtc('closed');
