@@ -50,6 +50,9 @@ type Activity struct {
 	// that follows is theirs, read already (T3Code: a stopped run is
 	// not news).
 	stopped map[string]int64
+	// live: panes whose time a run starting or ending set in this launch,
+	// newer than their transcript may say yet.
+	live map[string]bool
 }
 
 func activityKey(host string) string { return "alma.herdr.activity." + host }
@@ -147,11 +150,19 @@ func (a *Activity) sync() {
 		ids[p.ID] = true
 		before, had := a.statuses[p.ID]
 		a.statuses[p.ID] = p.AgentStatus
-		if had && before != p.AgentStatus {
+		// A run starting or ending moves a conversation; its agent's other
+		// flips don't (done → idle when it is opened, unknown → done as a
+		// host comes back after an update): the time is its last reply
+		// (Discord: Cerk).
+		if had && before != p.AgentStatus && (before == StatusWorking || p.AgentStatus == StatusWorking) {
 			if !changed {
 				times = copyTimes(times)
 			}
 			times[p.ID] = now
+			if a.live == nil {
+				a.live = map[string]bool{}
+			}
+			a.live[p.ID] = true
 			changed = true
 			// Until it works again (a new turn) or the minute is out.
 			if until, ok := a.stopped[p.ID]; ok {
@@ -259,10 +270,13 @@ func (a *Activity) readTime(id string) {
 	}
 	a.mu.Lock()
 	var fns []func()
-	// A status change seen here is newer than anything the transcript says.
-	if t > a.st.Times[id] {
+	// A run seen starting or ending here is newer than anything the
+	// transcript says; otherwise the transcript is the time, also over an
+	// older launch's (a status flip it took for news).
+	t = min(t, nowMs())
+	if cur := a.st.Times[id]; t > cur || (t < cur && !a.live[id]) {
 		times := copyTimes(a.st.Times)
-		times[id] = min(t, nowMs())
+		times[id] = t
 		st := ActivityState{Times: times, Seen: a.st.Seen, Baseline: a.st.Baseline}
 		fns = a.publish(st)
 		a.save(st)
@@ -311,6 +325,10 @@ func (a *Activity) MarkUnread(paneID string) {
 	t = max(t, a.st.Baseline+1)
 	seen := copyTimes(a.st.Seen)
 	delete(seen, paneID)
+	if a.live == nil {
+		a.live = map[string]bool{}
+	}
+	a.live[paneID] = true
 	times := a.st.Times
 	if times[paneID] != t {
 		times = copyTimes(times)

@@ -2164,8 +2164,8 @@ export class HerdrService {
 
     /**
      * When the chat in a pane last moved, for the lists that sort and group
-     * chats by time: someone used it, or its agent wrote to its session
-     * file. To the minute, so a working chat doesn't make every snapshot a
+     * chats by time: its agent or its person wrote to its session file
+     * (someone using it, before there is one). To the minute, so a working chat doesn't make every snapshot a
      * new one; the session file is looked up at most once a minute.
      */
     private lastActiveMinute(paneId: string): number | undefined {
@@ -2185,7 +2185,10 @@ export class HerdrService {
             w = { at, checked: now, key };
             this.writtenAt.set(paneId, w);
         }
-        const t = Math.max(w.at, this.lastUsed.get(paneId) ?? 0);
+        // The session file is the chat's last word; opening or focusing a
+        // chat moves no time (Discord: Cerk). Use only stands in while
+        // there is no file yet.
+        const t = w.at > 0 ? w.at : (this.lastUsed.get(paneId) ?? 0);
         return t > 0 ? Math.floor(t / 60_000) * 60_000 : undefined;
     }
 

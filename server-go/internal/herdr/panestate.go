@@ -229,7 +229,8 @@ func (h *HeldPi) check(snapshot any) {
 }
 
 // LastActive is lastActiveMinute: the minute a pane's chat was last active,
-// its session file's last write or its last use in this run.
+// its session file's last write, or its last use in this run before there
+// is a file.
 type LastActive struct {
 	// Session is the pane's agent_session.value (nil for none);
 	// TranscriptPath is transcriptFor's file (ok false for an error);
@@ -292,7 +293,13 @@ func (l *LastActive) Minute(paneID string) (float64, bool) {
 	if l.LastUsed != nil {
 		used = l.LastUsed(paneID)
 	}
-	t := math.Max(w.at, used)
+	// The session file is the chat's last word; opening or focusing a
+	// chat moves no time (Discord: Cerk). Use only stands in while there
+	// is no file yet.
+	t := w.at
+	if t <= 0 {
+		t = used
+	}
 	if t > 0 {
 		return math.Floor(t/60_000) * 60_000, true
 	}

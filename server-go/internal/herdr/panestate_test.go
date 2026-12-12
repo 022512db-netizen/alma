@@ -232,7 +232,7 @@ func TestPaneStateMirrorsNode(t *testing.T) {
 		"const key = this.paneSession(paneId)?.agent_session?.value ?? '';",
 		"if (!w || w.key !== key || now - w.checked > 60_000) {",
 		"at = fs.statSync(found.transcript.path).mtimeMs;",
-		"const t = Math.max(w.at, this.lastUsed.get(paneId) ?? 0);",
+		"const t = w.at > 0 ? w.at : (this.lastUsed.get(paneId) ?? 0);",
 		"return t > 0 ? Math.floor(t / 60_000) * 60_000 : undefined;",
 	} {
 		if !strings.Contains(src, want) {
