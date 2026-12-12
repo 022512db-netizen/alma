@@ -3,18 +3,51 @@ package refs
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 // g324Env fakes the process locale on a non-Windows OS.
 func g324Env(t *testing.T, env map[string]string) { G324Env(t, env, "darwin") }
 
-// G324Env fakes the process locale and OS for refs_test.
+// G324Env fakes the process locale and OS for refs_test; on Windows the
+// user's locale is env["(user)"], none when absent.
 func G324Env(t *testing.T, env map[string]string, goos string) {
 	t.Helper()
-	oldEnv, oldOS := nodeLocaleEnv, nodeLocaleOS
+	oldEnv, oldOS, oldWin := nodeLocaleEnv, nodeLocaleOS, nodeWinLocale
 	nodeLocaleEnv = func(k string) (string, bool) { v, ok := env[k]; return v, ok }
 	nodeLocaleOS = goos
-	t.Cleanup(func() { nodeLocaleEnv, nodeLocaleOS = oldEnv, oldOS })
+	nodeWinLocale = func() (string, bool) { v, ok := env["(user)"]; return v, ok }
+	t.Cleanup(func() { nodeLocaleEnv, nodeLocaleOS, nodeWinLocale = oldEnv, oldOS, oldWin })
+}
+
+// TestG462WindowsLocale: on Windows the user's locale and the system zone,
+// whatever LANG says; a TZ that is set, or a locale Go does not format,
+// is Node's.
+func TestG462WindowsLocale(t *testing.T) {
+	prev := nodeWinZone
+	nodeWinZone = func() *time.Location { return time.UTC }
+	t.Cleanup(func() { nodeWinZone = prev })
+	for _, c := range []struct {
+		env  map[string]string
+		want string // "" = Node's
+	}{
+		{map[string]string{"(user)": "en-US", "LANG": "de_DE.UTF-8"}, "1/5/2026, 7:04:05 AM"},
+		{map[string]string{"(user)": "zh-CN"}, "2026/1/5 07:04:05"},
+		{map[string]string{"(user)": "en-GB"}, "05/01/2026, 07:04:05"},
+		{map[string]string{"(user)": "ko-KR"}, ""},
+		{map[string]string{"(user)": ""}, ""},
+		{map[string]string{"(user)": "en-US", "TZ": "UTC"}, ""},
+		{map[string]string{}, ""},
+	} {
+		G324Env(t, c.env, "windows")
+		got, ok := localeDate("2026-01-05T07:04:05.123Z")
+		if !ok {
+			got = ""
+		}
+		if got != c.want {
+			t.Errorf("%v: %q, want %q", c.env, got, c.want)
+		}
+	}
 }
 
 func TestG324Locale(t *testing.T) {

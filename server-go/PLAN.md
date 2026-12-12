@@ -28945,3 +28945,15 @@ Node's. Delete cancels a Go download. A failure is a plain error
 transformers.js's message ("Could not locate file: ..."). Node up, or a
 proxy Go does not port: Node's as before. Kill switch
 ALMA_NODE_GEN_LAZY_EMBED_DOWNLOAD=1.
+
+## G462: message search on Windows
+
+`GET /api/refs/search` with the message kind went to Node on every Windows
+machine (7 wakes from 7 users over 14 days, all Windows): the subtitle is
+toLocaleString(), and Go read ICU's default locale only from LANG, which
+ICU does not read on Windows. Windows' ICU starts in the user's locale
+(GetUserDefaultLocaleName, en-US) and the system zone, so refs now reads
+those there (`g462_winlocale_windows.go`, as turns did for G250). A TZ
+that is set on Windows, or a locale outside localeStyles, is still Node's.
+Checked on windows-pc: the bundled-version Node and Go both write
+"1/5/2026, 3:04:05 PM" (en-US, Asia/Shanghai). Test: TestG462WindowsLocale.

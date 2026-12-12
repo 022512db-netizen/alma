@@ -402,6 +402,11 @@ var localeStyles = map[string]string{
 var (
 	nodeLocaleEnv = os.LookupEnv
 	nodeLocaleOS  = runtime.GOOS
+	// nodeWinLocale is the Windows user's locale name (en-US), which ICU
+	// starts in there whatever LANG says (G462,
+	// g462_winlocale_windows.go); !ok: unknown.
+	nodeWinLocale = func() (string, bool) { return "", false }
+	nodeWinZone   = func() *time.Location { return time.Local }
 )
 
 // nodeLocale is ICU's default locale and the process time zone as Node
@@ -409,7 +414,7 @@ var (
 // that is set, and TZ (else the system zone, as time.Local).
 func nodeLocale() (style string, loc *time.Location, ok bool) {
 	if nodeLocaleOS == "windows" {
-		return "", nil, false
+		return windowsLocale()
 	}
 	id := ""
 	for _, k := range []string{"LC_ALL", "LC_MESSAGES", "LANG"} {
@@ -438,6 +443,25 @@ func nodeLocale() (style string, loc *time.Location, ok bool) {
 		}
 	}
 	return style, loc, true
+}
+
+// windowsLocale is nodeLocale on Windows (G462): ICU's default locale is
+// the user's (GetUserDefaultLocaleName, en-US, read as en_US), and the
+// zone the system's, as time.Local reads it. A TZ that is set is Node's
+// (Go does not know how ICU takes it there).
+func windowsLocale() (string, *time.Location, bool) {
+	if _, set := nodeLocaleEnv("TZ"); set {
+		return "", nil, false
+	}
+	name, ok := nodeWinLocale()
+	if !ok || strings.ContainsAny(name, ".@") {
+		return "", nil, false
+	}
+	style, ok := localeStyles[strings.ReplaceAll(name, "-", "_")]
+	if !ok || name == "" {
+		return "", nil, false
+	}
+	return style, nodeWinZone(), true
 }
 
 // formatLocale is toLocaleString() of t (already in its zone) in style.

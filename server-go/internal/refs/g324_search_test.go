@@ -177,7 +177,11 @@ func TestG324ThreadKindsDefer(t *testing.T) {
 	}
 	refs.G324Env(t, map[string]string{"LANG": "en_US.UTF-8", "TZ": "UTC"}, "windows")
 	if !isDefer("/api/refs/search?kinds=message&threadId=th") {
-		t.Error("Windows: want a defer")
+		t.Error("Windows with TZ: want a defer")
+	}
+	refs.G324Env(t, map[string]string{"LANG": "ko_KR.UTF-8", "(user)": "en-US"}, "windows")
+	if isDefer("/api/refs/search?kinds=message&threadId=th") {
+		t.Error("Windows en-US: want Go's (G462)")
 	}
 	t.Setenv(refs.ThreadSearchEnv, "1")
 	if !isDefer("/api/refs/search?kinds=tool&threadId=th") {
