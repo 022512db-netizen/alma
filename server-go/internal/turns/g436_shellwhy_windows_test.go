@@ -25,7 +25,7 @@ func TestG436BashWinWhy(t *testing.T) {
 	env["PATH"] = filepath.Join(base, "none")
 	exe := filepath.Join(base, "sh.exe")
 	cfg := &nodebridge.TurnNativeBash{Shell: exe, ShellType: "bash", Env: env}
-	if why := bashWinWhy(cfg, ws, "ls"); why != "" {
+	if why := bashWinWhy(cfg, ws, "ls", nil); why != "" {
 		t.Fatalf("certain: %q", why)
 	}
 	cases := []struct {
@@ -49,12 +49,12 @@ func TestG436BashWinWhy(t *testing.T) {
 			}
 			// That drive's current directory is Node's to know.
 			return ws, "echo hi > " + d + ":out.txt"
-		}, "write target"},
+		}, "write target other drive"},
 	}
 	for _, c := range cases {
 		cp := *cfg
 		root, cmd := c.edit(&cp)
-		if why := bashWinWhy(&cp, root, cmd); why != c.want {
+		if why := bashWinWhy(&cp, root, cmd, nil); why != c.want {
 			t.Errorf("%s: %q, want %q", c.name, why, c.want)
 		}
 		if bashWinCertain(&cp, root, cmd) {

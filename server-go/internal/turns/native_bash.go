@@ -185,21 +185,37 @@ func bashWriteTargets(command string) []string {
 	return targets
 }
 
-func bashWritesInWorkspace(command, root string) bool {
+// bashWritesInWorkspace is areAllWriteTargetsInWorkspace: every target in
+// the workspace, or absolute and in one of the project's additional
+// folders (extra, G449).
+func bashWritesInWorkspace(command, root string, extra []string) bool {
 	targets := bashWriteTargets(command)
 	if len(targets) == 0 {
 		return false
 	}
 	for _, t := range targets {
-		if !bashPathInWorkspace(t, root) {
+		if bashPathInWorkspace(t, root) {
+			continue
+		}
+		in := false
+		if bashPathIsAbs(t) {
+			for _, r := range extra {
+				if bashPathInWorkspace(t, r) {
+					in = true
+					break
+				}
+			}
+		}
+		if !in {
 			return false
 		}
 	}
 	return true
 }
 
-// bashSkipsGate: quickLocalAnalysis returns needsPermission: false.
-func bashSkipsGate(command, root string) bool {
+// bashSkipsGate: quickLocalAnalysis returns needsPermission: false; extra
+// is the project's additional folders.
+func bashSkipsGate(command, root string, extra []string) bool {
 	t := jsTrim(bashWithoutHarmlessRedirects(jsTrim(command)))
 	for _, s := range bashSafeRes {
 		if !s.MatchString(t) {
@@ -208,7 +224,7 @@ func bashSkipsGate(command, root string) bool {
 		dangerous := false
 		for _, d := range bashDangerRes {
 			if d.re.MatchString(t) {
-				if root != "" && d.write && bashWritesInWorkspace(t, root) {
+				if root != "" && d.write && bashWritesInWorkspace(t, root, extra) {
 					continue
 				}
 				dangerous = true
@@ -221,7 +237,7 @@ func bashSkipsGate(command, root string) bool {
 	}
 	for _, d := range bashDangerRes {
 		if d.re.MatchString(t) {
-			return root != "" && d.write && bashWritesInWorkspace(t, root)
+			return root != "" && d.write && bashWritesInWorkspace(t, root, extra)
 		}
 	}
 	return false
@@ -1268,7 +1284,7 @@ func bashBackgroundResult(s *bashShell, notice string) *jsjson.Object {
 // when the turn allows it, else Node's, unless quickLocalAnalysis waves the
 // command through.
 func (t *turn) bashGate(ctx context.Context, b BashBridge, command, root, toolCallID string) error {
-	if bashSkipsGate(command, root) {
+	if bashSkipsGate(command, root, t.bashExtraRoots(ctx, root)) {
 		return nil
 	}
 	why := "gate off"

@@ -192,12 +192,12 @@ var libuvRequiredVars = []string{"HOMEDRIVE", "HOMEPATH", "LOGONSERVER", "PATH",
 
 // bashWinCertain: Go spawns and gates this command exactly as Node would.
 func bashWinCertain(cfg *nodebridge.TurnNativeBash, root, command string) bool {
-	return bashWinWhy(cfg, root, command) == ""
+	return bashWinWhy(cfg, root, command, nil) == ""
 }
 
 // bashWinWhy is why Go leaves the command to Node ("" when it does not), a
 // fixed phrase for the wake reason (G436).
-func bashWinWhy(cfg *nodebridge.TurnNativeBash, root, command string) string {
+func bashWinWhy(cfg *nodebridge.TurnNativeBash, root, command string, extra []string) string {
 	// libuv looks the file up its own way unless it is a whole .exe path;
 	// Go follows that search only for PowerShell's bare powershell.exe.
 	if strings.ContainsRune(cfg.Shell, 0) {
@@ -249,11 +249,28 @@ func bashWinWhy(cfg *nodebridge.TurnNativeBash, root, command string) string {
 		return "workspace root"
 	}
 	for _, t := range bashWriteTargets(jsTrim(command)) {
-		if _, ok := win32InWorkspace(t, root); !ok {
-			return "write target"
+		in, why := win32InWorkspaceWhy(t, root)
+		if why != "" {
+			return "write target " + why
+		}
+		if in || !bashPathIsAbs(t) {
+			continue
+		}
+		// A project's additional folder (G449).
+		for _, r := range extra {
+			if in, why := win32InWorkspaceWhy(t, r); why != "" {
+				return "write target extra folder " + why
+			} else if in {
+				break
+			}
 		}
 	}
 	return ""
+}
+
+// bashPathIsAbs is path.win32.isAbsolute.
+func bashPathIsAbs(p string) bool {
+	return p != "" && (isWinSep(p[0]) || len(p) > 2 && isASCIILetter(p[0]) && p[1] == ':' && isWinSep(p[2]))
 }
 
 // winBashRoot: a drive-absolute workspace with nothing path.win32 treats
@@ -288,41 +305,59 @@ func bashPathInWorkspace(target, root string) bool {
 // win32InWorkspace: ok false when Node's answer rests on state Go does not
 // have (another drive's current directory) or on rules Node versions vary in.
 func win32InWorkspace(target, root string) (in, ok bool) {
+	in, why := win32InWorkspaceWhy(target, root)
+	return in, why == ""
+}
+
+// win32OddWhy names what win32Ordinary refused in rest.
+func win32OddWhy(rest string) string {
+	if strings.ContainsRune(rest, ':') {
+		return "colon"
+	}
+	return "device name"
+}
+
+// win32InWorkspaceWhy is win32InWorkspace with why Go cannot be sure, a
+// fixed phrase ("" when it is; G449).
+func win32InWorkspaceWhy(target, root string) (in bool, why string) {
 	if strings.ContainsAny(target, "$~") {
-		return false, true
+		return false, ""
 	}
 	if !winBashRoot(root) {
-		return false, false
+		return false, "root"
 	}
 	var abs string
 	switch {
 	case target != "" && isWinSep(target[0]):
 		// Rooted (or UNC): its normal form starts with a separator, never
 		// with the workspace's drive.
-		return false, true
+		return false, ""
 	case winDriveAbs(target):
 		if !win32Ordinary(target[3:]) {
-			return false, false
+			return false, win32OddWhy(target[3:])
 		}
 		abs = target
 	case len(target) >= 2 && isASCIILetter(target[0]) && target[1] == ':':
 		// C:x — resolve() takes the root when it is on that drive; another
 		// drive's is that drive's current directory.
-		if !strings.EqualFold(target[:1], root[:1]) || !win32Ordinary(target[2:]) {
-			return false, false
+		if !strings.EqualFold(target[:1], root[:1]) {
+			return false, "other drive"
+		}
+		if !win32Ordinary(target[2:]) {
+			return false, win32OddWhy(target[2:])
 		}
 		abs = target[:2] + `\` + root[3:] + `\` + target[2:]
 		abs = win32NormalizeAbs(abs, false)
 	default:
 		if !win32Ordinary(target) {
-			return false, false
+			return false, win32OddWhy(target)
 		}
 		// path.resolve(root, target): the root's device, no trailing separator.
 		abs = win32NormalizeAbs(root[:2]+`\`+root[3:]+`\`+target, false)
 	}
 	nt := win32NormalizeAbs(abs, true)
 	nw := win32NormalizeAbs(root, true)
-	return strings.HasPrefix(nt, nw+`\`) || nt == nw, true
+	return strings.HasPrefix(nt, nw+`\`) || nt == nw, ""
 }
 
 // win32NormalizeAbs is path.win32.normalize of a drive-absolute path (keep

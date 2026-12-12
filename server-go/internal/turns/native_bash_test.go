@@ -231,7 +231,7 @@ func TestBashAnalyzer(t *testing.T) {
 		"cat x ":                     true,
 		"ls ../other > ../other/out": false,
 	} {
-		if got := bashSkipsGate(cmd, root); got != skip {
+		if got := bashSkipsGate(cmd, root, nil); got != skip {
 			t.Errorf("bashSkipsGate(%q) = %v, want %v", cmd, got, skip)
 		}
 	}

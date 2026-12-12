@@ -28793,3 +28793,15 @@ that is missing (or a cwd that is gone) is now Node's spawn error,
 "spawn git ENOENT" ("spawn ssh ..." for a remote one; EACCES for one
 that may not run): status answers not-a-repository and the other routes
 their 500 in Go. Other start failures still go to Node.
+
+## G449 — Bash writes into a project's additional folders without asking
+
+Node's Bash gate passes additionalPathsForWorkspacePath(cwd) to the
+analysis since 3adfd5f4c (a project spanning more folders): a write whose
+absolute target is in one of them needs no approval. Go's gate (and its
+skip check before Node's) asked. bashExtraRoots reads the project's
+additional_paths (a worktree without its own has its project's) and
+bashWritesInWorkspace takes them; the card's basis keeps Node's
+quickLocalAnalysis(command, cwd) without them. On Windows the "shell
+lookup: write target" wake now names its case (other drive, colon,
+device name, root, extra folder). TestG449ExtraRoots.

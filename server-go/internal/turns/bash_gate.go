@@ -83,9 +83,9 @@ func bashDefaultAnalysis(command string) bashAnalysis {
 }
 
 // bashLocalAnalysis is quickLocalAnalysis; ok false when the AI decides.
-func bashLocalAnalysis(command, root string) (bashAnalysis, bool) {
+func bashLocalAnalysis(command, root string, extra []string) (bashAnalysis, bool) {
 	trimmed := jsTrim(command)
-	if bashSkipsGate(command, root) {
+	if bashSkipsGate(command, root, extra) {
 		return bashAnalysis{description: "Execute: " + trimmed, riskLevel: "safe"}, true
 	}
 	ruled := jsTrim(bashWithoutHarmlessRedirects(trimmed))
@@ -244,7 +244,7 @@ func (t *turn) bashAnalyze(ctx context.Context, command, root string) (bashAnaly
 	if strings.ContainsRune(command, 'İ') {
 		return bashAnalysis{}, gateNodeBecause("dotted capital I")
 	}
-	if a, ok := bashLocalAnalysis(command, root); ok {
+	if a, ok := bashLocalAnalysis(command, root, t.bashExtraRoots(ctx, root)); ok {
 		return a, nil
 	}
 	if t.r.DB == nil || t.r.ToolText == nil {
@@ -317,7 +317,7 @@ func bashAnalysisBasis(a bashAnalysis, command, root string) string {
 	if a.byModel {
 		return "model"
 	}
-	if _, ok := bashLocalAnalysis(command, root); ok {
+	if _, ok := bashLocalAnalysis(command, root, nil); ok { // quickLocalAnalysis(command, cwd): no extra folders
 		return "rule"
 	}
 	return "unchecked"

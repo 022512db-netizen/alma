@@ -240,7 +240,7 @@ func TestNativeBashWindowsFixture(t *testing.T) {
 			continue
 		}
 		want := c.NeedsPermission != nil && !*c.NeedsPermission
-		if got := bashSkipsGate(cmd, r); got != want {
+		if got := bashSkipsGate(cmd, r, nil); got != want {
 			t.Errorf("gate %q (root %q): Go skips %v, Node needsPermission %v", c.Cmd, c.Root, got, c.NeedsPermission)
 		}
 	}
