@@ -28557,3 +28557,12 @@ reads "offer gate"), never an error's text or a skill or model name.
 did not answer. teamReadWhy now adds teamIdleMiss: "off", "Node not idle",
 "team state", "status off", "host settings", "team tables" or "relay
 sign-in", the first idle step that fails (read-only re-check).
+
+### G425: an OpenRouter tool model is built in Go
+
+"activity-recorder/suggestions (tool model: provider type openrouter)" woke
+Node: toolgen had no openrouter case. It now builds getRawAIModel's
+createOpenRouter({apiKey, baseURL: baseURL || undefined})(modelId) with the
+ported @openrouter/ai-sdk-provider 3.0.0, and auxReasoningOptions adds
+aux-reasoning.ts's openrouter branch (an OpenAI reasoning model only:
+reasoning {effort, exclude: true}).

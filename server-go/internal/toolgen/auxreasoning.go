@@ -59,6 +59,13 @@ func auxReasoningOptions(typ, providerName, modelID string, entry *modelEntry) p
 			o.Set(k, v)
 		}
 		return provider.ProviderOptions{"openai": o}
+	case "openrouter": // G425
+		// OpenRouter's effort would switch thinking ON for a Claude/Gemini
+		// model; only an OpenAI reasoning model (which always thinks) is
+		// turned down.
+		if openAIID {
+			return provider.ProviderOptions{"openrouter": jsjson.Obj("reasoning", jsjson.Obj("effort", effort, "exclude", true))}
+		}
 	case "custom":
 		po := provider.ProviderOptions{"openai": jsjson.Obj("reasoningEffort", effort, "reasoningSummary", nil)}
 		if key := strings.TrimSpace(strings.Split(providerName, ".")[0]); key != "" {

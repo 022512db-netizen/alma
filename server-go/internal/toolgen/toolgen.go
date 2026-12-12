@@ -4,8 +4,8 @@
 // withStreamingFallback and withUsageTracking wrappers, and generateText.
 //
 // Only the provider types whose construction this port reproduces are
-// served: openai, anthropic, custom (OpenAI-compatible chat), opencode-go
-// and the plain compatible ones (moonshot, zai-coding-plan,
+// served: openai, anthropic, custom (OpenAI-compatible chat), opencode-go,
+// openrouter and the plain compatible ones (moonshot, zai-coding-plan,
 // kimi-coding-plan, ollama, volcengine). Anything else — a plugin provider, another type, custom
 // headers Go does not send the way undici does, a per-model header or body
 // override, a request networkFetch's port cannot send — is ErrNode, and the
@@ -39,6 +39,7 @@ import (
 	"github.com/yetone/alma/server-go/ai/anthropic"
 	"github.com/yetone/alma/server-go/ai/openai"
 	"github.com/yetone/alma/server-go/ai/openaicompat"
+	"github.com/yetone/alma/server-go/ai/openrouter"
 	"github.com/yetone/alma/server-go/ai/provider"
 	"github.com/yetone/alma/server-go/ai/providerutils"
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -412,6 +413,8 @@ func (s *Service) raw(r row, modelID string, models []modelEntry) (provider.Lang
 		return s.custom(r, modelID, models)
 	case "opencode-go": // G354
 		return turns.OpenCodeGoModel(key, base, modelID, r.availableModels.String, net)
+	case "openrouter": // G425: createOpenRouter({apiKey, baseURL: baseURL || undefined})(modelId)
+		return openrouter.New(openrouter.Settings{APIKey: &key, BaseURL: base, Fetch: net}).LanguageModel(modelID), nil
 	case "aihubmix": // G370
 		if r.aihubmixResponses != nil {
 			return turns.AihubmixRawModel(key, base, modelID, *r.aihubmixResponses, net), nil
