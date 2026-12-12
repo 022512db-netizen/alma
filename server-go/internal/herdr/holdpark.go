@@ -4,7 +4,10 @@ package herdr
 // after the view closes (ParkedHolds), and what one screen socket asks for
 // (ViewHold).
 
-import "sync"
+import (
+	"sync"
+	"time"
+)
 
 // ScreenHold is HerdrCoreHold as a view uses it: *CoreHold is one.
 type ScreenHold interface {
@@ -118,6 +121,24 @@ type ViewHold struct {
 	hold   ScreenHold
 	before *TakenHold // nil: none
 	typing bool
+	// linger keeps a phone's hold a moment after its socket closed
+	// (Leave); nil: it lets go at once.
+	linger func(*Lingering)
+}
+
+// LeaveGrace is how long a phone's hold outlives its socket. A phone on
+// the relay loses its link now and then and is back on a new socket in a
+// few seconds; giving the pane its size back at the drop and asking for
+// the phone's again on the new socket resized it twice, and the agent
+// drew its whole screen twice, wide then narrow, under the reader
+// (yetone/alma-releases#957).
+const LeaveGrace = 15 * time.Second
+
+// Lingering is a phone's hold whose socket closed, kept for the phone
+// to come back to (LeaveGrace), and the parked hold's size it took over.
+type Lingering struct {
+	Hold   ScreenHold
+	Before *TakenHold // nil: the phone's own hold
 }
 
 // NewViewHold is new ViewHold(take, park).
@@ -154,15 +175,37 @@ func (v *ViewHold) Release() {
 	if hold == nil {
 		return
 	}
-	switch {
-	case !v.typing:
+	if v.typing {
+		giveBack(hold, v.before, v.park)
+	} else {
 		v.park(hold)
-	case v.before != nil && !hold.Ended():
-		hold.Resize(v.before.BeforeCols, v.before.BeforeRows)
-		v.park(hold)
-	default:
-		hold.Close()
 	}
 	v.before = nil
 	v.typing = false
+}
+
+// Leave: the socket closed. A phone's hold lingers (linger) for the phone
+// to take again on its next socket; anything else is Release.
+func (v *ViewHold) Leave() {
+	v.mu.Lock()
+	if v.typing && v.linger != nil && v.hold != nil && !v.hold.Ended() {
+		l := &Lingering{Hold: v.hold, Before: v.before}
+		v.hold, v.before, v.typing = nil, nil, false
+		v.mu.Unlock()
+		v.linger(l)
+		return
+	}
+	v.mu.Unlock()
+	v.Release()
+}
+
+// giveBack lets go of a phone's hold: a parked hold it took over goes
+// back to its size and is parked again, and a hold of its own closes.
+func giveBack(hold ScreenHold, before *TakenHold, park func(ScreenHold)) {
+	if before != nil && !hold.Ended() {
+		hold.Resize(before.BeforeCols, before.BeforeRows)
+		park(hold)
+		return
+	}
+	hold.Close()
 }

@@ -8,6 +8,7 @@ package herdr
 
 import (
 	"context"
+	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
@@ -34,6 +35,15 @@ func (r *Runtime) HoldSize(paneID string, cols, rows int) *TakenHold {
 	if r.coreHold == nil || !isCoreID(paneID) {
 		return nil
 	}
+	if l := r.takeLingering(paneID); l != nil && !l.Hold.Ended() {
+		// The phone is back on a new socket: the pane is still at its size.
+		l.Hold.Resize(cols, rows)
+		t := &TakenHold{Hold: l.Hold}
+		if b := l.Before; b != nil {
+			t.HasBefore, t.BeforeCols, t.BeforeRows = true, b.BeforeCols, b.BeforeRows
+		}
+		return t
+	}
 	if parked := r.parked().Take(paneID); parked != nil {
 		c, rw := parked.Size()
 		parked.Resize(cols, rows)
@@ -46,6 +56,59 @@ func (r *Runtime) HoldSize(paneID string, cols, rows int) *TakenHold {
 // stays at its size (hold-park.ts).
 func (r *Runtime) ParkHold(paneID string, hold ScreenHold) {
 	r.parked().Park(paneID, hold)
+}
+
+type lingerEntry struct {
+	l    *Lingering
+	stop func() bool
+}
+
+// lingerHold keeps a phone's hold for LeaveGrace, then gives it back
+// unless a view on the pane took it.
+func (r *Runtime) lingerHold(pane string, l *Lingering) {
+	e := &lingerEntry{l: l}
+	after := r.holdAfter
+	if after == nil {
+		after = func(d time.Duration, f func()) func() bool { return time.AfterFunc(d, f).Stop }
+	}
+	e.stop = after(LeaveGrace, func() {
+		r.screenMu.Lock()
+		if r.lingering[pane] != e {
+			r.screenMu.Unlock()
+			return
+		}
+		delete(r.lingering, pane)
+		r.screenMu.Unlock()
+		r.giveBackLingering(pane, l)
+	})
+	r.screenMu.Lock()
+	old := r.lingering[pane]
+	if r.lingering == nil {
+		r.lingering = map[string]*lingerEntry{}
+	}
+	r.lingering[pane] = e
+	r.screenMu.Unlock()
+	if old != nil {
+		old.stop()
+		r.giveBackLingering(pane, old.l)
+	}
+}
+
+// takeLingering is the pane's lingering hold, for a view opening on it.
+func (r *Runtime) takeLingering(pane string) *Lingering {
+	r.screenMu.Lock()
+	e := r.lingering[pane]
+	delete(r.lingering, pane)
+	r.screenMu.Unlock()
+	if e == nil {
+		return nil
+	}
+	e.stop()
+	return e.l
+}
+
+func (r *Runtime) giveBackLingering(pane string, l *Lingering) {
+	giveBack(l.Hold, l.Before, func(h ScreenHold) { r.ParkHold(pane, h) })
 }
 
 // NudgeScreens is nudgeScreens: input just went to pane, so its open
@@ -136,6 +199,7 @@ func (s *Service) OpenScreen(pane string, conn ScreenConn) (*ScreenView, *ChatCl
 	// after it closes until another view takes it (hold-park.ts). The phone
 	// asks for the rows above its keyboard only while that is up.
 	v.hold = NewViewHold(func(cols, rows int) *TakenHold { return r.HoldSize(pane, cols, rows) }, func(h ScreenHold) { r.ParkHold(pane, h) })
+	v.hold.linger = func(l *Lingering) { r.lingerHold(pane, l) }
 	r.addScreen(pane, v.stream)
 	return v, nil
 }
@@ -166,7 +230,7 @@ func (v *ScreenView) Close() {
 	}
 	v.closed = true
 	v.viewing()
-	v.hold.Release()
+	v.hold.Leave()
 	if v.terminal != nil {
 		v.terminal()
 	}

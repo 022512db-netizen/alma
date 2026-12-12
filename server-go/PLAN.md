@@ -28349,3 +28349,16 @@ the clients are closed (closeBridged). A drop while Node is wanted keeps
 the hub Node's, as before. Test: TestG408ParkedHubIsGoBeforeClientsClose
 (the hub is Go's when the clients are closed after a park, Node's after a
 crash); TestG237ParkedHubBackInGo unchanged.
+
+## i957 — a phone's pane size outlives a relay drop (yetone/alma-releases#957)
+
+A phone typing in an agent's terminal holds the pane at its size. When its
+relay link dropped, the socket's close gave the size back at once and the
+phone's next socket asked for it again: the pane went wide and narrow, and
+the agent drew its whole screen twice under the reader. ScreenView.Close
+now calls ViewHold.Leave: a typing hold that is still alive lingers on its
+pane for LeaveGrace (15s), and the pane's next view (HoldSize) takes it
+over at its own size; when the grace ends, the size goes back as
+Release did (resized to the parked hold's size and parked, or closed). A
+keyboard released before the drop gives the size back at once, as before.
+Test: TestI957PhoneHoldOutlivesItsSocket.

@@ -152,7 +152,11 @@ type Runtime struct {
 	screenStreams map[string]map[*ScreenStream]bool
 	parkedHolds   *ParkedHolds
 	coreHold      func(terminal string, cols, rows int) ScreenHold
-	screenCall    func(method string, params any, timeout time.Duration) (any, error) // nil: Calls.Call
+	// lingering is the phones' holds whose sockets closed, by pane
+	// (LeaveGrace); holdAfter is time.AfterFunc's (nil: it).
+	lingering  map[string]*lingerEntry
+	holdAfter  func(d time.Duration, f func()) (stop func() bool)
+	screenCall func(method string, params any, timeout time.Duration) (any, error) // nil: Calls.Call
 	// Installed is which agents a new tab can start here
 	// (installed_agents.go).
 	Installed *InstalledAgents
