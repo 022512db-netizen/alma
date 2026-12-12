@@ -6524,7 +6524,7 @@ Without --squad: the squad for this folder, or the only one.`;
                 console.error(`Error: HTTP ${resp.status} ${resp.statusText}${resp.status === 404 ? ' (this Alma has no boards yet; update it)' : ''}`);
                 process.exit(1);
             }
-            if (o.error && !o.card) {
+            if (o.error && !o.card && !o.board) {
                 console.error(`Error: ${o.error.message} (${o.error.code})`);
                 process.exit(1);
             }
