@@ -391,6 +391,20 @@ func (s *Service) nodeStart(dir, tz string) {
 	s.Start(dir, tz)
 }
 
+// KeepForNext (G240b) keeps a started scheduler for the next Node child
+// when this one is parked: that child's op start adopts it, as it adopts
+// SelfStart's, instead of resetting it. A reset reloads runs.json and takes
+// the run Go started a moment ago (the one whose turn woke Node) for one a
+// restart cut off, so its real completion is dropped and the run times out
+// (Discord: Ian).
+func (s *Service) KeepForNext() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.started {
+		s.self = true
+	}
+}
+
 // releaseWS lets a held /ws/threads socket connect.
 func (s *Service) releaseWS() {
 	s.holdMu.Lock()

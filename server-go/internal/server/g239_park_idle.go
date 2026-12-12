@@ -18,6 +18,7 @@ package server
 import (
 	"context"
 	"os"
+	"path/filepath"
 )
 
 // parkIdle is parkRearms' part: the idle launch's one-shots, again.
@@ -34,6 +35,7 @@ func (s *Server) parkIdle() []func() {
 		func() { s.parkLoops(ctx) },
 		func() { s.bgResumeHandover(ctx) },
 		s.parkHeartbeat,             // G240
+		s.parkCron,                  // G240b
 		func() { s.parkHerdr(ctx) }, // G241
 	}
 }
@@ -58,4 +60,17 @@ func (s *Server) parkLoops(ctx context.Context) {
 		s.loopOwner.CompareAndSwap(loopOwnerNode, loopOwnerNone)
 	}
 	s.loopTimerIdle(ctx)
+}
+
+// parkCron (G240b): the scheduler that runs on in Go is the next Node's to
+// adopt, and that Node skips the startup steps again, as the launch's first
+// did when Go ran them (markStartupDone): while Node was parked every turn
+// is Go's, live, not one to reset (Discord: Ian).
+func (s *Server) parkCron() {
+	if s.Cron != nil {
+		s.Cron.KeepForNext()
+	}
+	if s.early.Load() && readyInGo() && s.cfg.DataDir != "" {
+		_ = os.WriteFile(filepath.Join(s.cfg.DataDir, goStartupDoneFile), []byte("1"), 0o600)
+	}
 }
