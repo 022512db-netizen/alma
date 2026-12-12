@@ -28327,3 +28327,13 @@ with networkFetch (Settings → Network only, as Node).
 - Both: when the registry URL fails or answers an error, the same file is
   fetched through jsDelivr (`cdn.jsdelivr.net/gh/yetone/alma-plugins@main`).
   Server kill switch ALMA_NODE_PLUGIN_REGISTRY_NO_MIRROR=1.
+
+## G407 — DSML closing tags left after a real tool call no longer reach the reply
+
+yetone/alma-releases#938: DeepSeek through some gateways, deep into a long
+conversation, makes its tool call as a real call and still writes the DSML
+tail (`</｜DSML｜ parameter>`, `invoke`, `calls`) as text. The recovery only
+knew those tags inside a block it saw open. Now a DSML closing tag before
+the text's first leaked-block opener is dropped with the whitespace before
+it, in the stream (an undecided tail is held until the next delta) and in
+generate. Kill switch ALMA_NODE_DSML_ORPHAN_CLOSERS=1.

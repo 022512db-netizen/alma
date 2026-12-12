@@ -1406,6 +1406,16 @@ func dsmlStreamResolved(src iter.Seq[provider.StreamPart], known dsmlKnown, allo
 			}
 			buf := st.pending + s
 			st.pending = ""
+			// G407: closing tags of no open block are dropped.
+			b, hold := stripDSMLOrphanClosers(buf, final)
+			if hold != "" {
+				if !feed(id, st, b, final) {
+					return false
+				}
+				st.pending += hold
+				return true
+			}
+			buf = b
 			for len(st.calls) > 0 {
 				n, partial := orphanToolCallClose(buf)
 				if n > 0 {
@@ -1547,16 +1557,26 @@ func dsmlGenerateOpts(res *provider.GenerateResult, known dsmlKnown, allowJSON b
 func dsmlGenerateResolved(res *provider.GenerateResult, known dsmlKnown, allowJSON bool, canonicalize func(string) string) *provider.GenerateResult {
 	var content []provider.Content
 	converted := 0
+	stripped := false
 	for _, part := range res.Content {
 		if part.Type != provider.ContentText {
 			content = append(content, part)
 			continue
+		}
+		// G407: closing tags of no open block are dropped.
+		if t, _ := stripDSMLOrphanClosers(part.Text, true); t != part.Text {
+			stripped = true
+			if strings.TrimSpace(t) == "" {
+				continue
+			}
+			part.Text = t
 		}
 		before, after, calls, ok := splitLeakedToolText(part.Text, known, allowJSON)
 		if !ok {
 			content = append(content, part)
 			continue
 		}
+		after, _ = stripDSMLOrphanClosers(after, true)
 		rest := strings.TrimSpace(before + after)
 		if rest != "" {
 			t := part
@@ -1572,12 +1592,12 @@ func dsmlGenerateResolved(res *provider.GenerateResult, known dsmlKnown, allowJS
 			converted++
 		}
 	}
-	if converted == 0 {
+	if converted == 0 && !stripped {
 		return res
 	}
 	out := *res
 	out.Content = content
-	if out.FinishReason.Unified != provider.FinishToolCalls {
+	if converted > 0 && out.FinishReason.Unified != provider.FinishToolCalls {
 		out.FinishReason.Unified = provider.FinishToolCalls
 	}
 	return &out
