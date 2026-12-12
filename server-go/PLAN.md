@@ -28784,3 +28784,12 @@ mismatch").
 "proxy POST /api/refs/resolve" carried no why. A resolve handed to Node
 now names the reference kind ("kind date", "kind project", ...; Kinds is
 a fixed list) or "links not idle", so the next port is picked by count.
+
+## G448 — a git that is not there fails as Node's spawn does
+
+"GET /api/workspaces/:id/git/status (git could not be started)" woke
+Node on a machine without git on PATH. A start failure for a program
+that is missing (or a cwd that is gone) is now Node's spawn error,
+"spawn git ENOENT" ("spawn ssh ..." for a remote one; EACCES for one
+that may not run): status answers not-a-repository and the other routes
+their 500 in Go. Other start failures still go to Node.

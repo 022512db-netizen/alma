@@ -9,6 +9,7 @@ package workspaces
 import (
 	"bytes"
 	"errors"
+	"io/fs"
 	"os"
 	"os/exec"
 	"regexp"
@@ -62,8 +63,10 @@ func (g *git) runAllowed(allowed []int, timeout time.Duration, args ...string) (
 		return "", &gitError{spawnENOENT}
 	}
 	var cmd *exec.Cmd
+	file := "git"
 	if g.ssh != nil {
-		file, argv := g.ssh(args)
+		var argv []string
+		file, argv = g.ssh(args)
 		cmd = exec.Command(file, argv...)
 		cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
 	} else {
@@ -74,7 +77,7 @@ func (g *git) runAllowed(allowed []int, timeout time.Duration, args ...string) (
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Start(); err != nil {
-		return "", errSpawn
+		return "", spawnStartErr(file, err)
 	}
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
@@ -110,6 +113,19 @@ func (g *git) runAllowed(allowed []int, timeout time.Duration, args ...string) (
 		return "", &gitError{msg}
 	}
 	return "", &gitError{"Git command failed with code " + strconv.Itoa(code)}
+}
+
+// spawnStartErr is Node's spawn error event for a program that is not
+// there or may not run ("spawn git ENOENT", G448); any other start
+// failure stays errSpawn.
+func spawnStartErr(file string, err error) error {
+	switch {
+	case errors.Is(err, exec.ErrNotFound) || errors.Is(err, fs.ErrNotExist):
+		return &gitError{"spawn " + file + " ENOENT"}
+	case errors.Is(err, fs.ErrPermission):
+		return &gitError{"spawn " + file + " EACCES"}
+	}
+	return errSpawn
 }
 
 func splitLines(s string) []string {

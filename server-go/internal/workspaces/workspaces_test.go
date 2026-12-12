@@ -287,7 +287,7 @@ func TestGitRunner(t *testing.T) {
 		t.Fatal("rebase in progress")
 	}
 	missing := &git{cwd: filepath.Join(dir, "missing")}
-	if _, err := missing.run("status"); err != errSpawn {
+	if _, err := missing.run("status"); err == nil || err.Error() != "spawn git ENOENT" { // G448: Node's spawn error
 		t.Fatalf("missing cwd: %v", err)
 	}
 }
