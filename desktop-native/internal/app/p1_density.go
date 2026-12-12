@@ -12,7 +12,9 @@ package app
 
 // p1DenRow is the row's height, padding-start, padding-block (for the
 // h-auto multi-line row) and gap at the current density; compact returns
-// the measured compact geometry unchanged.
+// the measured compact geometry unchanged. Density is the rows' spacing
+// only: their start and the icon's gap stay where compact has them, so
+// the list keeps its left edge under the sidebar's headers (Discord: WuSix).
 func p1DenRow() (h, padStart, padY, gap float32) {
 	h, padStart, padY, gap = mgRowH, 8, 5.2, 4.875 // Magpie's sidebar row: 30 high, 8 in
 	d, _ := polDensity.Load().(string)
@@ -24,5 +26,5 @@ func p1DenRow() (h, padStart, padY, gap float32) {
 	if d == "spacious" {
 		py = 0.75 * 13
 	}
-	return t.h, t.padX, py, gap + t.gap - 0.4*13
+	return t.h, padStart, py, gap
 }
