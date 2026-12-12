@@ -28582,3 +28582,13 @@ PostHog showed "bridge <-": ptchost reaches Node with no nodebridge call
 on the stack to name. ptchost.Host.NodeAs takes why ("almaTool Bash",
 "almaTool mcp", "listTools"); the server's ptcNodeAddr wakes Node as
 "bridge ptchost (<why>)" and the forward reuses that one address.
+
+### G428: a Task call's own max_steps and reasoning_effort run in Go
+
+"go turn tool Task" woke Node with no why. Every hand-off of the native
+Task now says one (windows, mission harness, max_steps, resume of a task
+Go does not hold, ...). A call's own max_steps (normalizeSubagentMaxSteps)
+and reasoning_effort, which went to Node, land on the record as task.ts
+puts them: a new task's reasoningEffortFromCaller after reasoningEffort
+and maxSteps last; a resume's after resumeTask's keys. task_setup already
+read both. A value taskInputSchema refuses stays Node's to answer.

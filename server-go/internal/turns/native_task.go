@@ -12,7 +12,10 @@ package turns
 //
 // The call goes to Node unchanged for a mission harness (handoff.harness),
 // a resume of a task Go's copy does not hold, a summary Go cannot cut as
-// Node does, Windows, and whatever input resolution leaves to Node.
+// Node does, Windows, and whatever input resolution leaves to Node; each
+// hand-off says why in the wake reason (G428). The call's own max_steps
+// and reasoning_effort are Go's (G428): they land on the record as
+// task.ts puts them.
 
 import (
 	"context"
@@ -21,7 +24,10 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"math"
 	"runtime"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -29,6 +35,7 @@ import (
 	"github.com/yetone/alma/server-go/ai/jsjson"
 	"github.com/yetone/alma/server-go/internal/agentcrew"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
+	"github.com/yetone/alma/server-go/internal/settings"
 	"github.com/yetone/alma/server-go/internal/tasks"
 )
 
@@ -123,45 +130,102 @@ func taskResolvableInGo(in *jsjson.Object) bool {
 }
 
 // taskNeedsNode: the parts of task.ts Go leaves to Node.
-func taskNeedsNode(in *jsjson.Object) bool {
+func taskNeedsNode(in *jsjson.Object) bool { return taskNodeWhy(in) != "" }
+
+// taskNodeWhy is why Go leaves a Task call to Node ("" when it does not),
+// a fixed phrase for the wake reason (G428).
+func taskNodeWhy(in *jsjson.Object) string {
 	if runtime.GOOS == "windows" {
-		return true
+		return "windows"
 	}
 	if h, ok := in.Get("handoff"); ok && !jsjson.IsUndefined(h) {
 		if ho, ok := h.(*jsjson.Object); ok {
 			if harness, ok := ho.Get("harness"); ok && !jsjson.IsUndefined(harness) {
-				return true
+				return "mission harness"
 			}
 		}
 	}
 	for _, k := range []string{"description", "prompt"} {
 		if v, _ := in.Get(k); !isString(v) {
-			return true
+			return k + " not a string"
 		}
 	}
-	// A run's own step budget and reasoning effort are task.ts's (they land
-	// on the record Node keeps).
-	for _, k := range []string{"max_steps", "reasoning_effort"} {
-		if v, ok := in.Get(k); ok && !jsjson.IsUndefined(v) && v != nil {
-			return true
-		}
+	// A run's own step budget and reasoning effort land on the record
+	// (G428); a value taskInputSchema refuses is Node's to answer.
+	if _, ok := taskCallSteps(in); !ok {
+		return "max_steps"
 	}
-	return false
+	if _, ok := taskCallEffort(in); !ok {
+		return "reasoning_effort"
+	}
+	return ""
+}
+
+// taskCallSteps is normalizeSubagentMaxSteps(max_steps): 0 when the call
+// has none, ok false for a value the schema refuses (z.number().positive()
+// after a digit string is read as a number).
+func taskCallSteps(in *jsjson.Object) (int, bool) {
+	v, has := in.Get("max_steps")
+	if !has || jsjson.IsUndefined(v) {
+		return 0, true
+	}
+	var n float64
+	switch x := v.(type) {
+	case float64:
+		n = x
+	case int:
+		n = float64(x)
+	case string:
+		s := strings.TrimSpace(x)
+		if s == "" || strings.Trim(s, "0123456789") != "" {
+			return 0, false
+		}
+		f, err := strconv.ParseFloat(s, 64)
+		if err != nil {
+			return 0, false
+		}
+		n = f
+	default:
+		return 0, false
+	}
+	if !(n > 0) || math.IsInf(n, 0) {
+		return 0, false
+	}
+	return settings.NormalizeSubagentMaxSteps(n)
+}
+
+// taskEfforts is the schema's reasoning_effort enum.
+var taskEfforts = []string{"off", "low", "medium", "high", "xhigh", "max", "ultra"}
+
+// taskCallEffort is the call's reasoning_effort ("" when it has none), ok
+// false for a value outside the enum.
+func taskCallEffort(in *jsjson.Object) (string, bool) {
+	v, has := in.Get("reasoning_effort")
+	if !has || jsjson.IsUndefined(v) {
+		return "", true
+	}
+	s, _ := v.(string)
+	return s, slices.Contains(taskEfforts, s)
 }
 
 func (t *turn) nativeTask(ctx context.Context, tb TaskBridge, m *tasks.Mirror, in *jsjson.Object, toolCallID string) (any, error) {
-	if tb == nil || taskNeedsNode(in) {
-		return nil, errNativeFallback
+	if tb == nil {
+		return nil, fallbackBecause("no task bridge")
+	}
+	if why := taskNodeWhy(in); why != "" {
+		return nil, fallbackBecause(why)
 	}
 	description := in.GetString("description")
 	prompt := in.GetString("prompt")
+	maxSteps, _ := taskCallSteps(in)
+	callEffort, _ := taskCallEffort(in)
 	var handoff *jsjson.Object
 	if h, ok := in.Get("handoff"); ok {
 		handoff, _ = h.(*jsjson.Object)
 	}
 	sums, ok := agentcrew.Prepare(description, prompt, handoff)
 	if !ok {
-		return nil, errNativeFallback
+		return nil, fallbackBecause("summary cut")
 	}
 	var resumed *jsjson.Object
 	resume := in.GetString("resume")
@@ -169,13 +233,13 @@ func (t *turn) nativeTask(ctx context.Context, tb TaskBridge, m *tasks.Mirror, i
 		// resumeTask on a record the copy holds; one it does not hold (a push
 		// on its way, or none: Node creates a new task) stays with Node.
 		if resumed, ok = taskRecord(m, resume); !ok {
-			return nil, errNativeFallback
+			return nil, fallbackBecause("resume of a task Go does not hold")
 		}
 		// A resume of a run still going: Node knows whether it really is,
 		// and says so instead of starting a second run over it (Discord:
 		// SongRenShuo).
 		if st := resumed.GetString("status"); st == "running" || st == "resumed" || st == "created" {
-			return nil, errNativeFallback
+			return nil, fallbackBecause("resume of a running task")
 		}
 	}
 	runInBackground, hasBG := in.Get("run_in_background")
@@ -183,7 +247,7 @@ func (t *turn) nativeTask(ctx context.Context, tb TaskBridge, m *tasks.Mirror, i
 		runInBackground = jsjson.Undefined
 	}
 	if _, isBool := runInBackground.(bool); !isBool && !jsjson.IsUndefined(runInBackground) {
-		return nil, errNativeFallback
+		return nil, fallbackBecause("run_in_background not a boolean")
 	}
 
 	resolveInput := TaskResolveInput{AgentID: in.GetString("agent_id"), SubagentType: in.GetString("subagent_type"), Model: in.GetString("model")}
@@ -195,13 +259,13 @@ func (t *turn) nativeTask(ctx context.Context, tb TaskBridge, m *tasks.Mirror, i
 	}
 	if err != nil {
 		log.Printf("[turns] task begin: %v (Node runs the call)", err)
-		return nil, errNativeFallback
+		return nil, fallbackBecause("begin failed")
 	}
 	if begin.Aborted {
 		return nil, &nativeToolError{Aborted: true}
 	}
 	if begin.Fallback {
-		return nil, errNativeFallback
+		return nil, fallbackBecause("Node's begin")
 	}
 	if begin.Error != "" {
 		return nil, &nativeToolError{Msg: begin.Error}
@@ -212,7 +276,7 @@ func (t *turn) nativeTask(ctx context.Context, tb TaskBridge, m *tasks.Mirror, i
 		r, errText, err := t.r.TaskResolve(ctx, resolveInput)
 		switch {
 		case err != nil:
-			return nil, errNativeFallback
+			return nil, fallbackBecause("agent resolve")
 		case errText != "":
 			return nil, &nativeToolError{Msg: errText}
 		}
@@ -230,7 +294,7 @@ func (t *turn) nativeTask(ctx context.Context, tb TaskBridge, m *tasks.Mirror, i
 		}
 	}
 	if res == nil {
-		return nil, errNativeFallback
+		return nil, fallbackBecause("no resolved agent")
 	}
 	threadID := strOrUndef(begin.ThreadID)
 	parentMessageID := strOrUndef(begin.ParentMessageID)
@@ -255,9 +319,20 @@ func (t *turn) nativeTask(ctx context.Context, tb TaskBridge, m *tasks.Mirror, i
 		rec.Set("result", jsjson.Undefined)
 		rec.Set("runInBackground", runInBackground)
 		rec.Set("updatedAt", taskNow())
+		// G428: the call's own budget and effort (task.ts after resumeTask).
+		if maxSteps > 0 {
+			rec.Set("maxSteps", maxSteps)
+		}
+		if callEffort != "" {
+			rec.Set("reasoningEffort", callEffort)
+			rec.Set("reasoningEffortFromCaller", true)
+		}
 	} else {
-		effort := jsjson.Undefined
-		if agent != nil && !res.FromCaller && agent.ReasoningEffort != "" {
+		var effort any = jsjson.Undefined
+		switch {
+		case callEffort != "": // the call's own wins (Discord: youngw)
+			effort = callEffort
+		case agent != nil && !res.FromCaller && agent.ReasoningEffort != "":
 			effort = agent.ReasoningEffort
 		}
 		now := taskNow()
@@ -289,6 +364,12 @@ func (t *turn) nativeTask(ctx context.Context, tb TaskBridge, m *tasks.Mirror, i
 			{"updatedAt", now},
 		} {
 			rec.Set(kv.k, kv.v)
+			if kv.k == "reasoningEffort" && callEffort != "" {
+				rec.Set("reasoningEffortFromCaller", true)
+			}
+		}
+		if maxSteps > 0 { // last and only when set (createTask)
+			rec.Set("maxSteps", maxSteps)
 		}
 	}
 	taskID := rec.GetString("id")
@@ -298,7 +379,7 @@ func (t *turn) nativeTask(ctx context.Context, tb TaskBridge, m *tasks.Mirror, i
 	var pre *taskSetupPre
 	if t.nodeLess() {
 		if pre = t.nodeLessTaskSetup(ctx, rec, taskID, toolCallID); pre == nil {
-			return nil, errNativeFallback
+			return nil, fallbackBecause("Node-less setup")
 		}
 	}
 
@@ -351,6 +432,12 @@ func (t *turn) nativeTask(ctx context.Context, tb TaskBridge, m *tasks.Mirror, i
 	keys := rec.Keys()
 	if resumed != nil {
 		keys = []string{"prompt", "status", "result", "runInBackground"}
+		if maxSteps > 0 {
+			keys = append(keys, "maxSteps")
+		}
+		if callEffort != "" {
+			keys = append(keys, "reasoningEffort", "reasoningEffortFromCaller")
+		}
 		for _, kv := range meta {
 			keys = append(keys, kv.k)
 		}

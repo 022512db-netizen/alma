@@ -230,8 +230,8 @@ func skipTaskOnWindows(t *testing.T) {
 	}
 }
 
-// A Task call's own max_steps or reasoning_effort lands on the record task.ts
-// keeps (Discord: youngw).
+// A Task call's own max_steps or reasoning_effort is Go's (G428); only a
+// value taskInputSchema refuses is Node's to answer.
 func TestTaskNeedsNodeForOwnStepsAndEffort(t *testing.T) {
 	skipTaskOnWindows(t)
 	call := func(kv ...any) *jsjson.Object {
@@ -240,9 +240,29 @@ func TestTaskNeedsNodeForOwnStepsAndEffort(t *testing.T) {
 	if taskNeedsNode(call()) {
 		t.Fatal("a plain call is Go's")
 	}
-	for _, k := range []string{"max_steps", "reasoning_effort"} {
-		if !taskNeedsNode(call(k, "high")) {
-			t.Errorf("%s: Go ran it", k)
+	for _, c := range []struct {
+		k    string
+		v    any
+		why  string
+		want int
+	}{
+		{"max_steps", 250.0, "", 250},
+		{"max_steps", " 40 ", "", 40},
+		{"max_steps", 3.0, "", 10},
+		{"max_steps", 9999.0, "", 500},
+		{"max_steps", 0.0, "max_steps", 0},
+		{"max_steps", "high", "max_steps", 0},
+		{"max_steps", nil, "max_steps", 0},
+		{"reasoning_effort", "high", "", 0},
+		{"reasoning_effort", "turbo", "reasoning_effort", 0},
+		{"reasoning_effort", nil, "reasoning_effort", 0},
+	} {
+		in := call(c.k, c.v)
+		if got := taskNodeWhy(in); got != c.why {
+			t.Errorf("%s=%v: why %q, want %q", c.k, c.v, got, c.why)
+		}
+		if n, ok := taskCallSteps(in); c.k == "max_steps" && ok && n != c.want {
+			t.Errorf("%s=%v: steps %d, want %d", c.k, c.v, n, c.want)
 		}
 	}
 }
