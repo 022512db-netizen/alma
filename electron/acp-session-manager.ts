@@ -13,7 +13,7 @@ import type { createACPProvider } from '@mcpc-tech/acp-ai-provider';
 import { loadAcpSdk } from './acp-sdk';
 import { type AcpCompactionStatus, acpCompactionStatus, isAcpCompactionStatusOnly } from './acp-compaction-status';
 import { isAcpProgressTick } from './acp-progress-tick';
-import { acpContextWindowKey, reportedWindowFromSessionUpdate } from './acp-context-window';
+import { acpContextWindowKey, isClaudeCodeAcp, reportedWindowFromSessionUpdate } from './acp-context-window';
 import { recordReportedContextWindow } from './contextLimits';
 import { acpAgentPid, disposeAcpProvider } from './acp-dispose';
 import { acpThreadEnv, acpTurnFilePath, removeAcpTurnFile, turnStateFor, writeAcpTurnState } from './acp-thread-env';
@@ -612,7 +612,10 @@ class ACPSessionManager {
                         // The agent's own measure of the model's context window (Claude Code's
                         // modelUsage.contextWindow, forwarded on the end-of-turn usage_update).
                         // The catalog cannot know a custom/gateway model's window; this can.
-                        const reportedWindow = reportedWindowFromSessionUpdate(params?.update);
+                        const reportedWindow = reportedWindowFromSessionUpdate(
+                            params?.update,
+                            isClaudeCodeAcp(session.config.agent?.command ?? session.config.command, session.config.agent?.args ?? session.config.args)
+                        );
                         if (reportedWindow !== null && session.currentModelId) {
                             recordReportedContextWindow(acpContextWindowKey(providerId, session.currentModelId), reportedWindow);
                         }

@@ -69,6 +69,14 @@ describe('reported window from ACP usage_update', () => {
         expect(reportedWindowFromSessionUpdate(undefined)).toBeNull();
     });
 
+    it('takes a costless size from an agent other than Claude Code (pi-acp on a free model)', () => {
+        const free = { sessionUpdate: 'usage_update', used: 140_000, size: 1_048_576 };
+        expect(reportedWindowFromSessionUpdate(free)).toBeNull();
+        expect(reportedWindowFromSessionUpdate(free, false)).toBe(1_048_576);
+        expect(reportedWindowFromSessionUpdate({ ...free, size: 50_000_000 }, false)).toBeNull();
+        expect(reportedWindowFromSessionUpdate({ sessionUpdate: 'agent_message_chunk', size: 1_048_576 }, false)).toBeNull();
+    });
+
     it('persists reports across restarts', () => {
         initContextLimits(tmp);
         recordReportedContextWindow('p:default', 265_000);

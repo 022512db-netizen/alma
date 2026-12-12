@@ -46,13 +46,16 @@ func HasLongContextMarker(modelID, description string) bool {
 }
 
 // ReportedWindowFromSessionUpdate is reportedWindowFromSessionUpdate: the
-// window in the end-of-turn usage_update (the one carrying cost).
-func ReportedWindowFromSessionUpdate(update any) (int, bool) {
+// window in a usage_update. From Claude Code's agent only the end-of-turn
+// one (carrying cost) counts, the mid-stream ones can be its 200K
+// placeholder; another agent's size is taken without cost, as pi-acp leaves
+// cost out on a free model (Discord: ajia).
+func ReportedWindowFromSessionUpdate(update any, claudeCode bool) (int, bool) {
 	u, ok := rec(update)
 	if !ok || u["sessionUpdate"] != "usage_update" {
 		return 0, false
 	}
-	if c, present := u["cost"]; !present || c == nil {
+	if c, present := u["cost"]; claudeCode && (!present || c == nil) {
 		return 0, false
 	}
 	size, ok := u["size"].(float64)

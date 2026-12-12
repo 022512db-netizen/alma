@@ -53,15 +53,18 @@ export function hasLongContextMarker(modelId: string, description?: string): boo
 }
 
 /**
- * The window in an ACP `usage_update`, but only from the end-of-turn update.
- * That one carries `cost` and its `size` comes from Claude Code's `modelUsage`;
- * the mid-stream updates can still be the agent's 200K placeholder.
+ * The window in an ACP `usage_update`. From the Claude Code agent only the
+ * end-of-turn update counts: that one carries `cost` and its `size` comes from
+ * Claude Code's `modelUsage`, while the mid-stream updates can still be its 200K
+ * placeholder. Other agents have no placeholder, and some leave `cost` out
+ * when it is 0 (pi-acp on a free model sends `size: 1048576` with no cost), so
+ * their `size` is taken as it comes (Discord: ajia).
  */
-export function reportedWindowFromSessionUpdate(update: unknown): number | null {
+export function reportedWindowFromSessionUpdate(update: unknown, claudeCode = true): number | null {
     if (!update || typeof update !== 'object') return null;
     const u = update as { sessionUpdate?: unknown; size?: unknown; cost?: unknown };
     if (u.sessionUpdate !== 'usage_update') return null;
-    if (u.cost === undefined || u.cost === null) return null;
+    if (claudeCode && (u.cost === undefined || u.cost === null)) return null;
     const size = u.size;
     if (typeof size !== 'number' || !Number.isFinite(size) || size < 1000 || size > IMPLAUSIBLE_WINDOW) return null;
     return Math.floor(size);

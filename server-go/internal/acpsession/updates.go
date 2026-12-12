@@ -217,7 +217,7 @@ func (m *Manager) observeUpdate(s *Session, h UpdateHooks, n *jsjson.Object) *js
 	}
 	parentOf := t.parents[toolCallID]
 	m.mu.Unlock()
-	if w, ok := ReportedWindowFromSessionUpdate(update); ok && h.RecordReportedWindow != nil {
+	if w, ok := ReportedWindowFromSessionUpdate(update, IsClaudeCodeAcp(s.Config.Command, s.Config.Args)); ok && h.RecordReportedWindow != nil {
 		if mid := s.CurrentModelID(); mid != "" {
 			h.RecordReportedWindow(ContextWindowKey(s.ProviderID, mid), w)
 		}

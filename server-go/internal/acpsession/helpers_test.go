@@ -102,7 +102,7 @@ func TestWithReadableToolError(t *testing.T) {
 }
 
 func TestReportedWindow(t *testing.T) {
-	if w, ok := ReportedWindowFromSessionUpdate(jsonMap(t, `{"sessionUpdate":"usage_update","used":1200,"size":265000,"cost":{"amount":0.1,"currency":"USD"}}`)); !ok || w != 265000 {
+	if w, ok := ReportedWindowFromSessionUpdate(jsonMap(t, `{"sessionUpdate":"usage_update","used":1200,"size":265000,"cost":{"amount":0.1,"currency":"USD"}}`), true); !ok || w != 265000 {
 		t.Fatal(w)
 	}
 	for _, s := range []string{
@@ -110,12 +110,20 @@ func TestReportedWindow(t *testing.T) {
 		`{"sessionUpdate":"agent_message_chunk","size":265000,"cost":{}}`,
 		`{"sessionUpdate":"usage_update","size":50000000,"cost":{}}`,
 	} {
-		if _, ok := ReportedWindowFromSessionUpdate(jsonMap(t, s)); ok {
+		if _, ok := ReportedWindowFromSessionUpdate(jsonMap(t, s), true); ok {
 			t.Fatal(s)
 		}
 	}
-	if _, ok := ReportedWindowFromSessionUpdate(nil); ok {
+	if _, ok := ReportedWindowFromSessionUpdate(nil, true); ok {
 		t.Fatal("nil")
+	}
+	// Another agent's costless size (pi-acp on a free model) counts.
+	free := `{"sessionUpdate":"usage_update","used":140000,"size":1048576}`
+	if w, ok := ReportedWindowFromSessionUpdate(jsonMap(t, free), false); !ok || w != 1048576 {
+		t.Fatal(w, ok)
+	}
+	if _, ok := ReportedWindowFromSessionUpdate(jsonMap(t, `{"sessionUpdate":"usage_update","size":50000000}`), false); ok {
+		t.Fatal("implausible")
 	}
 }
 
