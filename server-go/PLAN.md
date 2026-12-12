@@ -28381,3 +28381,18 @@ Test: TestI957PhoneHoldOutlivesItsSocket.
 - Desktop: Settings → Channels → 钉钉 (settings_channels_dingtalk.go).
 - Tests: in-test DingTalk fake + fake /ws/threads only; never the real
   api.dingtalk.com / oapi.dingtalk.com.
+
+## G409 — a park leaves Go every plugin list a dormant plugin's reads need
+
+The kept plugin list answers (G46b pluginListCache) were filled only by
+reads Node answered and by the refresh a key change starts (G325), which
+asks for the image model list only when the file held one under the old
+key, and for nothing when the change came while Node was not up. A list
+missing at park time was the next wake (native.log: "wake bridge
+ImagePluginModels <- providers.(*Service).ImageModels" three hours into a
+launch Go served alone; "wake bridge PluginModels" two seconds after a
+park). parkCheck now calls parkPluginLists after parkPluginKnown: it asks
+the Node still up for each of the provider, model and image model lists
+the file holds no answer for under the current key (none when the key
+cannot tell). Kill switch ALMA_NODE_PARK_FILL_LISTS=1. Test:
+TestG409ParkFillsMissingLists.
