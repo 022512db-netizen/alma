@@ -438,6 +438,20 @@ func conflictTargets(root string, files []any) bool {
 // applyResolution is gitService.resolveConflict; the error is Node's
 // thrown message.
 func applyResolution(g *git, root, filePath, content string) (error, bool) {
+	if g.rfs != nil {
+		// A remote workspace (G389): written through its host daemon.
+		full, ok := remoteEntry(root, filePath, false)
+		if !ok {
+			return errors.New("Access denied: path traversal detected"), true
+		}
+		if err := g.rfs.writeFile(full, []byte(content)); err != nil {
+			return err, true
+		}
+		if _, err := g.run("add", "--", filePath); err != nil {
+			return err, true
+		}
+		return nil, true
+	}
 	full, inside, unsure := containedPath(root, filePath, false, followAll)
 	if unsure {
 		return nil, false
@@ -463,7 +477,7 @@ func (s *Service) resolveConflictAI(w http.ResponseWriter, r *http.Request, raw 
 	if !ok {
 		return errDefer
 	}
-	ws, g, err := s.gitWorkspace(w, r, db)
+	ws, g, err := s.gitFilesWorkspace(w, r, db) // G389: a remote one too
 	if err != nil || g == nil {
 		return err
 	}
@@ -487,7 +501,7 @@ func (s *Service) resolveConflictAI(w http.ResponseWriter, r *http.Request, raw 
 		httpx.Error(w, r, 404, "Conflict not found for the specified file")
 		return nil
 	}
-	if !conflictTargets(ws.Path(), []any{file}) {
+	if g.rfs == nil && !conflictTargets(ws.Path(), []any{file}) {
 		return errDefer
 	}
 	res, err := s.resolveOne(r.Context(), file, cc)
@@ -518,7 +532,7 @@ func (s *Service) resolveAllConflictsAI(w http.ResponseWriter, r *http.Request, 
 	if !ok {
 		return errDefer
 	}
-	ws, g, err := s.gitWorkspace(w, r, db)
+	ws, g, err := s.gitFilesWorkspace(w, r, db) // G389: a remote one too
 	if err != nil || g == nil {
 		return err
 	}
@@ -531,7 +545,7 @@ func (s *Service) resolveAllConflictsAI(w http.ResponseWriter, r *http.Request, 
 		return nil
 	}
 	cc, ok := readConflictContext(b.Val("context"), ws.str("worktreeBranch"))
-	if !ok || !conflictTargets(ws.Path(), list) {
+	if !ok || (g.rfs == nil && !conflictTargets(ws.Path(), list)) {
 		return errDefer
 	}
 	results := make([]any, 0, len(list))

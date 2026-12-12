@@ -28064,3 +28064,12 @@ daemon (remoteFS: stat, readFile, writeFile; POSIX joins), via
 gitFilesWorkspace, which defers ("remote workspace file") when there is no
 daemon. init and worktrees stay Node's for a remote workspace. Kill switch
 ALMA_NODE_REMOTE_GIT=1. Test TestG388RemoteRebase.
+
+## G389: a remote workspace's AI conflict resolution in Go
+
+resolve-ai and resolve-all-ai take gitFilesWorkspace: the conflicts come
+from git over ssh plus the host daemon (G388), and applyResolution writes
+the resolved file through the daemon (remoteEntry keeps it in the root)
+before git add over ssh. Node writes it to the local disk there (NODE-BUG).
+gitFilesWorkspace also defers a relative remote root and
+ALMA_NODE_REMOTE_FILES=1. Test TestG389RemoteResolveAI.

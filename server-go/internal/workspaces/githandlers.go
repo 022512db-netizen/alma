@@ -6,14 +6,12 @@ package workspaces
 
 import (
 	"database/sql"
-	"encoding/base64"
 	"errors"
 	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -78,7 +76,7 @@ func (s *Service) gitReadWorkspace(w http.ResponseWriter, r *http.Request, db *s
 // its host daemon too (G388).
 func (s *Service) gitFilesWorkspace(w http.ResponseWriter, r *http.Request, db *sql.DB) (*workspace, *git, error) {
 	ws, g, err := s.gitReadWorkspace(w, r, db)
-	if err == nil && g != nil && g.ssh != nil && g.rfs == nil {
+	if err == nil && g != nil && g.ssh != nil && (g.rfs == nil || !strings.HasPrefix(g.cwd, "/") || os.Getenv("ALMA_NODE_REMOTE_FILES") == "1") {
 		return nil, nil, httpx.DeferBecause("remote workspace file")
 	}
 	return ws, g, err
@@ -1060,7 +1058,7 @@ func (s *Service) remoteResolveConflict(w http.ResponseWriter, r *http.Request, 
 		httpx.Error(w, r, 403, "Access denied: path traversal detected")
 		return nil
 	}
-	if _, err := s.RemoteCall(r.Context(), ws.RemoteHostID(), "writeFile", map[string]any{"path": full, "b64": base64.StdEncoding.EncodeToString([]byte(content))}, 60*time.Second); err != nil {
+	if err := g.rfs.writeFile(full, []byte(content)); err != nil {
 		return remoteFail(w, r, err, "", nil)
 	}
 	if _, err := g.run("add", "--", filePath); err != nil {

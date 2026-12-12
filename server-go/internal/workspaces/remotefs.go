@@ -43,6 +43,11 @@ func (f *remoteFS) readFile(p string) ([]byte, error) {
 	return base64.StdEncoding.DecodeString(*file.B64)
 }
 
+func (f *remoteFS) writeFile(p string, b []byte) error {
+	_, err := f.call(f.ctx, f.host, "writeFile", map[string]any{"path": p, "b64": base64.StdEncoding.EncodeToString(b)}, 60*time.Second)
+	return err
+}
+
 // pathJoin joins with the host's separators: POSIX for a remote workspace.
 func (g *git) pathJoin(elem ...string) string {
 	if g.ssh != nil {
