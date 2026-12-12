@@ -178,12 +178,18 @@ func (b *Bot) wsConnectOnce() bool {
 	b.wsMu.Unlock()
 	b.logf("WebSocket connected")
 
+	// The writer stops with the reader (gone): it waits for a frame to
+	// send, and none comes once wsOpen is false, so waiting on it kept
+	// a dropped socket from ever being redialled (Discord: 慕慕珍珍).
+	gone := make(chan struct{})
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
 		for {
 			select {
 			case <-b.ctx.Done():
+				return
+			case <-gone:
 				return
 			case raw := <-b.wsOut:
 				wctx, cancel := context.WithTimeout(b.ctx, 30*time.Second)
@@ -211,6 +217,7 @@ func (b *Bot) wsConnectOnce() bool {
 	b.wsMu.Lock()
 	b.wsOpen = false
 	b.wsMu.Unlock()
+	close(gone)
 	conn.CloseNow()
 	<-done
 	b.logf("WebSocket disconnected")
