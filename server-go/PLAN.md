@@ -29052,3 +29052,18 @@ without ForRead: refresh, install, enable, settings ...), "plugins kill
 switch", "plugins enabled at launch" (the G23 boot scan never ran), or
 plugins.IdleEntriesWhy's phrase ("plugins on disk changed", "plugin
 enabled", "plugin without a row", "plugin permissions unread", ...).
+
+## G471: the refs prompt section's give-back says why
+
+"given back: prompt refs not answered in Go" (5 users in a week) said
+nothing of why the referenced-objects block went to Node. turnrefs now
+gives back with a fixed phrase (whyErr, leave): "ref kind <kind>" for a
+reference kind Go has no card for (Go renders thread, message and snippet
+cards; refs.Kinds names the rest), "<kind> card" when a card's read
+failed, "project pins", "database", "request shape", "lone surrogate",
+"no database", "message text unreadable", "invalid UTF-8". The fallback
+reads "turnrefs: node: <why>"; the idle driver's give-back is "prompt
+refs: <why>" (promptFallbackWhy, promptWhyHead takes turnrefs.IsWhy).
+Next: port the card of whichever kind the wakes name most.
+Also: the turnrefs test schema lacked workspaces.additional_paths, so
+TestBuild, TestBridge and TestResolve failed everywhere; fixed.

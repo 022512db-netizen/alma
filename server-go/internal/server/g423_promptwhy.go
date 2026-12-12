@@ -8,6 +8,9 @@ package server
 import (
 	"slices"
 	"strings"
+
+	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/turnrefs"
 )
 
 // promptWhyHeads are the fixed phrases a prompt section's why starts with
@@ -23,6 +26,9 @@ var promptWhyHeads = []string{
 
 // promptWhyHead is why's fixed head ("" when it is not one).
 func promptWhyHead(why string) string {
+	if turnrefs.IsWhy(why) { // G471: the refs section's give-back
+		return why
+	}
 	if why == "skills analysis: no answer" || why == "skills analysis: Node ran its own (Go's fallback)" {
 		return strings.TrimSuffix(why, " (Go's fallback)")
 	}
@@ -39,4 +45,14 @@ func promptWhyHead(why string) string {
 		return head
 	}
 	return ""
+}
+
+// promptFallbackWhy (G471) is the fixed phrase a section's fallback gave,
+// "" when it gave none: only the refs section names its give-backs.
+func promptFallbackWhy(section string, ans *jsonx.Object) string {
+	if section != "refs" || ans == nil {
+		return ""
+	}
+	r, _ := ans.Val("fallback").(string)
+	return turnrefs.FallbackWhy(r)
 }

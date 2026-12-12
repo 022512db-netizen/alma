@@ -16,7 +16,7 @@ const schema = `
 CREATE TABLE workspaces (id TEXT PRIMARY KEY, path TEXT, name TEXT, icon TEXT, remote_host_id TEXT, is_temporary INTEGER NOT NULL DEFAULT 0,
  show_in_list INTEGER NOT NULL DEFAULT 1, is_session INTEGER NOT NULL DEFAULT 0, is_worktree INTEGER NOT NULL DEFAULT 0, parent_workspace_id TEXT,
  worktree_branch TEXT, auto_worktree INTEGER NOT NULL DEFAULT 0, auto_worktree_base_branch TEXT, pr_number INTEGER, pr_url TEXT, pr_state TEXT,
- pr_base_branch TEXT, pinned_references TEXT, project_card TEXT, project_config TEXT, archived_at TEXT, created_at TEXT NOT NULL DEFAULT 'c', updated_at TEXT NOT NULL DEFAULT 'u');
+ pr_base_branch TEXT, pinned_references TEXT, project_card TEXT, project_config TEXT, archived_at TEXT, additional_paths TEXT, created_at TEXT NOT NULL DEFAULT 'c', updated_at TEXT NOT NULL DEFAULT 'u');
 CREATE TABLE remote_hosts (id TEXT PRIMARY KEY, name TEXT, ssh_target TEXT);
 CREATE TABLE chat_threads (id TEXT PRIMARY KEY NOT NULL, title TEXT NOT NULL, model TEXT, tools TEXT, tools_compact_view INTEGER,
  prompt_app_id TEXT, workspace_id TEXT, artifact_workspace_id TEXT,
@@ -148,16 +148,16 @@ func TestBridge(t *testing.T) {
 	if got := post(`{"threadId":"t9","messages":[]}`); !strings.HasPrefix(got, `{"result":"<referenced_objects>\n`) {
 		t.Fatal(got)
 	}
-	for _, b := range []string{
-		`{"threadId":"t2","messages":[{"role":"user","parts":[{"type":"text","text":"\ud800"}]}]}`,
-		`{"threadId":"t2"}`,
+	for b, want := range map[string]string{ // G471: each names why
+		`{"threadId":"t2","messages":[{"role":"user","parts":[{"type":"text","text":"\ud800"}]}]}`: "lone surrogate",
+		`{"threadId":"t2"}`: "request shape",
 	} {
-		if got := post(b); got != `{"fallback":"turnrefs: node"}` {
+		if got := post(b); got != `{"fallback":"turnrefs: node: `+want+`"}` {
 			t.Errorf("%s: %s", b, got)
 		}
 	}
 	s.DB = func() *sql.DB { return nil }
-	if got := post(`{"threadId":"t2","messages":[]}`); got != `{"fallback":"turnrefs: node"}` {
+	if got := post(`{"threadId":"t2","messages":[]}`); got != `{"fallback":"turnrefs: node: no database"}` {
 		t.Fatal(got)
 	}
 	t.Setenv("ALMA_NODE_TURN_REFS", "")

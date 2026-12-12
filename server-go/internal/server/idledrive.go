@@ -410,6 +410,9 @@ func (s *Server) idleRequest(ctx context.Context, db *sql.DB, threadID string, e
 	for _, k := range threads.TurnPromptSections {
 		if pf.Has(k) {
 			if o, _ := jsonx.AsObject(ans.Val(k)); o == nil || !o.Has("result") {
+				if why := promptFallbackWhy(k, o); why != "" { // G471
+					return fail("prompt " + k + ": " + why)
+				}
 				return fail("prompt " + k + " not answered in Go")
 			}
 		}

@@ -79,7 +79,7 @@ func plan(messages []any) (current, earlier []mention, err error) {
 	text := func(m any) ([]refs.InlineRef, error) {
 		t, ok := refs.UIMessageText(m)
 		if !ok {
-			return nil, errNode
+			return nil, leave("message text unreadable")
 		}
 		return refs.ExtractInline(t), nil
 	}
@@ -226,10 +226,10 @@ func (r *resolver) resolve(uri, kind string) (card, error) {
 	case "snippet":
 		c, err = r.snippet(uri, id)
 	default:
-		return card{}, errNode
+		return card{}, leave("ref kind " + kind) // a fixed word of refs.Kinds
 	}
 	if err != nil {
-		return card{}, nodeWhy(err)
+		return card{}, cardWhy(kind, err)
 	}
 	if c == nil {
 		return card{uri: uri, kind: kind, title: id, summary: missingText}, nil
@@ -712,13 +712,13 @@ func Build(ctx context.Context, db *sql.DB, threadID string, messages []any) (st
 	}
 	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
-		return "", errNode
+		return "", leave("database")
 	}
 	defer tx.Rollback()
 	r := &resolver{ctx: ctx, tx: tx}
 	pinned, err := r.pins(threadID)
 	if err != nil {
-		return "", errNode
+		return "", leave("project pins")
 	}
 	planned := map[string]bool{}
 	for _, m := range append(append([]mention{}, current...), earlier...) {
@@ -787,7 +787,7 @@ func Build(ctx context.Context, db *sql.DB, threadID string, messages []any) (st
 	sections = append(sections, "</referenced_objects>")
 	out := strings.Join(sections, "\n")
 	if !utf8.ValidString(out) {
-		return "", errNode
+		return "", leave("invalid UTF-8")
 	}
 	return out, nil
 }
@@ -818,21 +818,24 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	text, err := func() (string, error) {
 		threadID, ok := req.Val("threadId").(string)
 		messages, mok := req.Val("messages").([]any)
-		if !ok || !mok || loneSurrogate.Match(raw) {
-			return "", errNode
+		if !ok || !mok {
+			return "", leave("request shape")
+		}
+		if loneSurrogate.Match(raw) {
+			return "", leave("lone surrogate")
 		}
 		var db *sql.DB
 		if s.DB != nil {
 			db = s.DB()
 		}
 		if db == nil {
-			return "", errNode
+			return "", leave("no database")
 		}
 		return Build(r.Context(), db, threadID, messages)
 	}()
 	if err != nil {
 		out := jsonx.NewObject()
-		out.Set("fallback", errNode.Error())
+		out.Set("fallback", Fallback(err)) // G471
 		w.Write(jsonx.Marshal(out))
 		return
 	}
