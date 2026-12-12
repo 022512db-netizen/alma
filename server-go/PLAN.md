@@ -28550,3 +28550,10 @@ skills body's many hand-offs it was. promptKind keeps "not answered in Go"
 and a fixed head of the section's why (promptWhyHeads: turnSkillsBody,
 SkillsBody, PromptBodies, turnPromptFacts, driveBorrowed; an offer gate
 reads "offer gate"), never an error's text or a skill or model name.
+
+### G424: a team read given to Node with no team names the idle step
+
+"TeamRead (status as no team)" woke Node without saying why Go's idle read
+did not answer. teamReadWhy now adds teamIdleMiss: "off", "Node not idle",
+"team state", "status off", "host settings", "team tables" or "relay
+sign-in", the first idle step that fails (read-only re-check).

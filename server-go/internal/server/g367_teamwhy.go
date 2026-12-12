@@ -21,7 +21,13 @@ func (s *Server) teamReadWhy(ctx context.Context, what string) string {
 	if !teamReadViews[view] {
 		view = "other view"
 	}
-	return view + " as " + s.teamRole(ctx)
+	role := s.teamRole(ctx)
+	if role == "no team" && teamIdleReads[what] {
+		if miss := s.teamIdleMiss(ctx, what); miss != "" { // G424
+			return view + " as no team (" + miss + ")"
+		}
+	}
+	return view + " as " + role
 }
 
 // teamRole: "member", "host", "no team" or "unknown role" (unreadable).
