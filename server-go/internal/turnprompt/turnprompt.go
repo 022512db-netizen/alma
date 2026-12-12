@@ -102,6 +102,9 @@ type Facts struct {
 	// companionOff): no companion identity, emotion, fatigue, selfie, travel
 	// or personality-evolution sections (Discord: flydreamu2).
 	CompanionOff bool `json:"companionOff"`
+	// PoweredByAlma is git.poweredByAlma true (turn-prompt.ts
+	// poweredByAlma): poweredByAlmaText last (Discord: 周一凡).
+	PoweredByAlma bool `json:"poweredByAlma"`
 }
 
 // withoutEvolution is turn-prompt.ts withoutEvolution: soulContext without
@@ -306,6 +309,9 @@ func Assemble(f *Facts) Prompt {
 	}
 	sp.WriteString("\n" + contextRecallText)
 	sp.WriteString(readOnlyText)
+	if f.PoweredByAlma {
+		sp.WriteString(poweredByAlmaText)
+	}
 	return Prompt{SystemPrompt: sp.String(), DynamicContext: dynamic, FileMemoryContext: p.FileMemoryContext}
 }
 
@@ -409,6 +415,10 @@ func (b *Bridge) Gather(req Request) (*Facts, error) {
 				f.InfographicEnabled = jsonx.Truthy(chat.Val("infographicEnabled"))
 				on, isBool := chat.Val("companionEnabled").(bool)
 				f.CompanionOff = isBool && !on
+			}
+			if git, ok := jsonx.AsObject(o.Val("git")); ok {
+				on, isBool := git.Val("poweredByAlma").(bool)
+				f.PoweredByAlma = isBool && on
 			}
 		}
 	case !errors.Is(err, sql.ErrNoRows):

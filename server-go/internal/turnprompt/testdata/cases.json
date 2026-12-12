@@ -452,5 +452,45 @@
    "infographicEnabled": true,
    "companionOff": true
   }
+ },
+ {
+  "name": "powered-by-alma",
+  "facts": {
+   "threadId": "t1",
+   "workspacePath": null,
+   "clock": {
+    "year": 2026,
+    "month": 10,
+    "date": 18,
+    "day": 3,
+    "hours": 10,
+    "minutes": 5,
+    "time": "10:05:09",
+    "timezoneOffset": -480
+   },
+   "platform": "darwin",
+   "shell": null,
+   "sessionScaffold": false,
+   "remoteHost": null,
+   "persona": {
+    "userContext": "",
+    "ownerName": "the owner",
+    "userMdMissing": true,
+    "soulContext": "",
+    "securityContext": "",
+    "fileMemoryContext": "",
+    "selfiePrompt": "\n\nSELFIE",
+    "activeTasksPrompt": "",
+    "travelPrompt": ""
+   },
+   "mood": {
+    "parentThreadPrompt": "",
+    "emotionPrompt": "\n\nEMOTION SYSTEM",
+    "fatiguePrompt": "\n\nFATIGUE"
+   },
+   "crewCatalog": null,
+   "infographicEnabled": false,
+   "poweredByAlma": true
+  }
  }
 ]

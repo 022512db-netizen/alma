@@ -3740,7 +3740,9 @@
         },
         "git": {
             "title": "Git",
-            "commitMessageLanguage": "コミットメッセージの言語"
+            "commitMessageLanguage": "コミットメッセージの言語",
+            "poweredByAlma": "Powered by Alma バッジ",
+            "poweredByAlmaDesc": "Alma が書く PR の説明、Issue、ドキュメントの末尾に小さなバッジを付けます"
         },
         "reset": {
             "toDefault": "デフォルトに戻す",

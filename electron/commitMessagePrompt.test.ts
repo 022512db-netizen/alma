@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { buildCommitMessageInstructions, commitMessageLanguageFromSettingsJson, commitMessageLanguageName } from './commitMessagePrompt';
+import {
+    buildCommitMessageInstructions,
+    commitMessageLanguageFromSettingsJson,
+    commitMessageLanguageName,
+    poweredByAlmaFromSettingsJson,
+    withPoweredBy,
+} from './commitMessagePrompt';
 
 describe('commit message language', () => {
     it('is its own setting, not the app language', () => {
@@ -21,5 +27,16 @@ describe('commit message language', () => {
         expect(zh).toContain('Write the description in Simplified Chinese');
         expect(zh).toContain('keep the type and scope as the English keywords');
         expect(buildCommitMessageInstructions(undefined)).toContain('Write the description in English');
+    });
+
+    it('adds the Powered-by trailer only while git.poweredByAlma is true, once (Discord: 周一凡)', () => {
+        expect(poweredByAlmaFromSettingsJson(JSON.stringify({ git: { poweredByAlma: true } }))).toBe(true);
+        expect(poweredByAlmaFromSettingsJson(JSON.stringify({ git: { poweredByAlma: 'true' } }))).toBe(false);
+        expect(poweredByAlmaFromSettingsJson(JSON.stringify({ git: {} }))).toBe(false);
+        expect(poweredByAlmaFromSettingsJson('not json')).toBe(false);
+        const once = withPoweredBy('fix: x', true);
+        expect(once).toBe('fix: x\n\nPowered-by: Alma <https://alma.now>');
+        expect(withPoweredBy(once, true)).toBe(once);
+        expect(withPoweredBy('fix: x', false)).toBe('fix: x');
     });
 });

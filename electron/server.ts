@@ -858,7 +858,7 @@ import { generateApiSpec } from './api-spec-generator';
 import { handleHandoffQuestionRequest } from './handoffQuestionEndpoint';
 import { keepServerOwnedRemoteLaunch, patchRemoteLaunchJson, type RemoteLaunchSettings } from './remoteLaunch';
 import { buildSuggestionsSystemPrompt, resolveSuggestionLanguage, suggestionsCacheKey } from './activitySuggestionsPrompt';
-import { buildCommitMessageInstructions, commitMessageLanguageFromSettingsJson } from './commitMessagePrompt';
+import { buildCommitMessageInstructions, commitMessageLanguageFromSettingsJson, poweredByAlmaFromSettingsJson, withPoweredBy } from './commitMessagePrompt';
 import { handleHandoffApprovalRequest } from './handoffApprovalEndpoint';
 import { HANDOFF_QUESTION_PATH, HANDOFF_QUESTION_WS_PATH } from '../shared/lib/handoffQuestions';
 import { HANDOFF_APPROVAL_PATH, HANDOFF_APPROVAL_WS_PATH } from '../shared/lib/handoffApprovals';
@@ -39545,9 +39545,10 @@ ${memoryList}`;
             const maxDiffLength = 8000;
             const truncatedDiff = diff.length > maxDiffLength ? diff.substring(0, maxDiffLength) + '\n\n... (diff truncated)' : diff;
 
+            const settingsJson = databaseService.getSettings()?.settingsData;
             const result = await generateText({
                 model: aiModel,
-                instructions: buildCommitMessageInstructions(commitMessageLanguageFromSettingsJson(databaseService.getSettings()?.settingsData)),
+                instructions: buildCommitMessageInstructions(commitMessageLanguageFromSettingsJson(settingsJson)),
                 messages: [
                     {
                         role: 'user',
@@ -39556,7 +39557,7 @@ ${memoryList}`;
                 ],
             });
 
-            const message = result.text.trim().replace(/^["']|["']$/g, '');
+            const message = withPoweredBy(result.text.trim().replace(/^["']|["']$/g, ''), poweredByAlmaFromSettingsJson(settingsJson));
             res.json({ message });
         } catch (error: any) {
             console.error('Error generating commit message:', error);

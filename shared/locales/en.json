@@ -3788,7 +3788,9 @@
         },
         "git": {
             "title": "Git",
-            "commitMessageLanguage": "Commit message language"
+            "commitMessageLanguage": "Commit message language",
+            "poweredByAlma": "Powered by Alma badge",
+            "poweredByAlmaDesc": "PR descriptions, issues and docs Alma writes end with a small badge"
         },
         "reset": {
             "toDefault": "Reset to default",

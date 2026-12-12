@@ -3787,7 +3787,9 @@
         },
         "git": {
             "title": "Git",
-            "commitMessageLanguage": "提交信息语言"
+            "commitMessageLanguage": "提交信息语言",
+            "poweredByAlma": "Powered by Alma 徽章",
+            "poweredByAlmaDesc": "Alma 写的 PR 描述、Issue 和文档末尾带一个小徽章"
         },
         "reset": {
             "toDefault": "恢复默认值",

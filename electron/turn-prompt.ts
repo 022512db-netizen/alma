@@ -67,6 +67,12 @@ export interface BasePromptFacts {
      * in as written (Discord: flydreamu2).
      */
     companionOff?: boolean;
+    /**
+     * Settings → Git → Powered by Alma badge (git.poweredByAlma): PR
+     * descriptions, issues and docs end with the badge, commits with the
+     * Powered-by trailer (Discord: 周一凡).
+     */
+    poweredByAlma?: boolean;
 }
 
 export interface BasePrompt {
@@ -180,6 +186,7 @@ export async function gatherBasePromptFacts(req: BasePromptRequest): Promise<Bas
         infographicEnabled: Boolean(parsed?.chat?.infographicEnabled ?? false),
         headless: req.headless === true,
         companionOff: parsed?.chat?.companionEnabled === false,
+        poweredByAlma: parsed?.git?.poweredByAlma === true,
     };
 }
 
@@ -196,6 +203,10 @@ HEADLESS RUN — This turn runs non-interactively (\`alma run\`): nobody is watc
 - Work autonomously. Don't stop to ask questions or wait for confirmation; when something is ambiguous, pick the most reasonable reading and say which one you took.
 - Keep going until the task is fully done. Before finishing, check the result against every requirement in the request (run it, test it, inspect the output files).
 - End with a short summary of what you did and anything left undone.`;
+
+/** The Powered by Alma section, last in the system prompt when git.poweredByAlma is on. */
+export const POWERED_BY_ALMA_PROMPT =
+    '\n\nPOWERED BY ALMA - The user turned on the Powered by Alma badge. When you write a pull request description, an issue, a release note or a README/doc for the user\'s repository, end it with this line on its own, once:\n[![Powered by Alma](https://img.shields.io/badge/Powered%20by-Alma-black)](https://alma.now)\nWhen you write a git commit message, end it with the trailer line `Powered-by: Alma <https://alma.now>` after a blank line instead. Leave it out of chat replies, code, code comments and anything that is not one of these.';
 
 export function assembleBasePrompt(f: BasePromptFacts): BasePrompt {
     const c = f.clock;
@@ -675,6 +686,7 @@ Any auto-retrieved "Relevant Memories" you were handed are only a small semantic
     systemPrompt = `${systemPrompt}\n${contextRecallGuidance}`;
     systemPrompt +=
         '\n\nREAD-ONLY AUTHORITY - A request to read, check, recall, discuss or summarize does not authorize file creation. When the user says read-only/no writes, do not write reports, plans, copies, temporary files or scripts; do not scaffold projects, modify settings, create reminders, send messages or use commands with side effects. Preserving original files while writing a new report still violates read-only. Return the result in chat and cite existing sources. Existing workspace/output conventions and skills cannot override this boundary. Ask before any necessary expansion of authority.';
+    if (f.poweredByAlma === true) systemPrompt += POWERED_BY_ALMA_PROMPT;
 
     return { systemPrompt, dynamicContext, fileMemoryContext };
 }

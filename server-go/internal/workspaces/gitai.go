@@ -63,6 +63,41 @@ func commitMessageLanguage(ctx context.Context, db *sql.DB) string {
 	return l
 }
 
+// poweredByTrailer is commitMessagePrompt.ts POWERED_BY_TRAILER: a
+// generated commit message ends with it while Settings → Git → Powered by
+// Alma badge (git.poweredByAlma) is on (Discord: 周一凡).
+const poweredByTrailer = "Powered-by: Alma <https://alma.now>"
+
+// poweredByAlma is poweredByAlmaFromSettingsJson over the stored settings
+// row: true only when git.poweredByAlma is true.
+func poweredByAlma(ctx context.Context, db *sql.DB) bool {
+	if db == nil {
+		return false
+	}
+	var raw sql.NullString
+	if db.QueryRowContext(ctx, `SELECT settings_data FROM app_settings WHERE id = 'default'`).Scan(&raw) != nil || !raw.Valid || raw.String == "" {
+		return false
+	}
+	var v struct {
+		Git *struct {
+			PoweredByAlma any `json:"poweredByAlma"`
+		} `json:"git"`
+	}
+	if json.Unmarshal([]byte(raw.String), &v) != nil || v.Git == nil {
+		return false
+	}
+	on, _ := v.Git.PoweredByAlma.(bool)
+	return on
+}
+
+// withPoweredBy is commitMessagePrompt.ts withPoweredBy.
+func withPoweredBy(message string, on bool) string {
+	if !on || message == "" || strings.Contains(message, poweredByTrailer) {
+		return message
+	}
+	return message + "\n\n" + poweredByTrailer
+}
+
 // commitMessageInstructions is buildCommitMessageInstructions.
 func commitMessageInstructions(language string) string {
 	name := commitMessageLanguages[language]
@@ -249,7 +284,7 @@ func (s *Service) generateCommitMessage(w http.ResponseWriter, r *http.Request, 
 		httpx.Error(w, r, 500, errorMessage(err, "Failed to generate commit message"))
 		return nil
 	}
-	httpx.JSON(w, r, 200, obj("message", stripQuotes(jsonx.TrimJS(text))))
+	httpx.JSON(w, r, 200, obj("message", withPoweredBy(stripQuotes(jsonx.TrimJS(text)), poweredByAlma(r.Context(), db))))
 	return nil
 }
 

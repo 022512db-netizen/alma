@@ -30,6 +30,29 @@ export function commitMessageLanguageFromSettingsJson(json: string | null | unde
     }
 }
 
+/**
+ * Settings → Git → Powered by Alma badge (git.poweredByAlma, off by
+ * default; Discord: 周一凡): a generated commit message ends with this
+ * trailer, and the chat's prompt asks for the badge (turn-prompt.ts).
+ */
+export const POWERED_BY_TRAILER = 'Powered-by: Alma <https://alma.now>';
+
+/** git.poweredByAlma from a stored settings JSON string; true only when set true. */
+export function poweredByAlmaFromSettingsJson(json: string | null | undefined): boolean {
+    if (!json) return false;
+    try {
+        return (JSON.parse(json) as { git?: { poweredByAlma?: unknown } } | null)?.git?.poweredByAlma === true;
+    } catch {
+        return false;
+    }
+}
+
+/** message with the Powered-by trailer after a blank line, when on and not already there. */
+export function withPoweredBy(message: string, on: boolean): string {
+    if (!on || !message || message.includes(POWERED_BY_TRAILER)) return message;
+    return `${message}\n\n${POWERED_BY_TRAILER}`;
+}
+
 export function buildCommitMessageInstructions(language: unknown): string {
     const name = commitMessageLanguageName(language);
     const languageRule =
