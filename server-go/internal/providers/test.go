@@ -2,9 +2,11 @@ package providers
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"log"
 	"net/http"
+	"os"
 	"regexp"
 	"strings"
 	"time"
@@ -88,7 +90,8 @@ func (s *Service) now() time.Time {
 
 // Test is POST /api/providers/:id/test (server.ts testProvider) for a
 // database provider of a type Go builds the model for: one "Hi" with
-// maxOutputTokens 16, timed. Plugin and ACP providers, the other types and
+// maxOutputTokens 16, timed. An ACP provider (G398) gets a throwaway agent
+// session from the Go ACP host. Plugin providers, the other types and
 // the provider shapes Go would call differently (custom headers it does not
 // send the same way, a custom provider with no baseURL, a fractional proxy
 // port) go to Node.
@@ -126,7 +129,7 @@ func (s *Service) Test(w http.ResponseWriter, r *http.Request, body []byte, over
 	}
 	typ, _ := row.Val("type").(string)
 	if typ == "acp" {
-		return httpx.DeferBecause("acp provider") // ACP sessions run in Node
+		return s.testACP(w, r, db, row)
 	}
 	if rs, _ := row.Val("keyRoutes").([]any); len(rs) > 0 {
 		return httpx.DeferBecause("key routes") // a per-model key is sealed in Node (provider-key-routes.ts)
@@ -199,5 +202,39 @@ func (s *Service) Test(w http.ResponseWriter, r *http.Request, body []byte, over
 	out.Set("latencyMs", s.now().Sub(start).Milliseconds())
 	out.Set("modelId", modelID)
 	httpx.JSON(w, r, 200, out)
+	return nil
+}
+
+// testACP is testProvider's ACP branch (G398): the command is required,
+// then one session of a throwaway agent; success with "No models
+// discovered" when it offers none. Node's while it owns the ACP agents
+// (ALMA_NODE_ACP_TEST=1: always).
+func (s *Service) testACP(w http.ResponseWriter, r *http.Request, db *sql.DB, row *jsonx.Object) error {
+	if s.ACPTest == nil || os.Getenv("ALMA_NODE_ACP_TEST") == "1" {
+		return httpx.DeferBecause("acp provider")
+	}
+	if !jsonx.Truthy(row.Val("acpCommand")) {
+		httpx.Error(w, r, 400, "ACP command is required")
+		return nil
+	}
+	start := s.now()
+	run, ok := s.ACPTest(r.Context(), db, row)
+	if !ok {
+		return httpx.DeferBecause("acp provider")
+	}
+	models, err := run()
+	out := jsonx.NewObject()
+	if err != nil {
+		out.Set("success", false)
+		out.Set("error", err.Error())
+		out.Set("latencyMs", s.now().Sub(start).Milliseconds())
+	} else {
+		out.Set("success", true)
+		out.Set("latencyMs", s.now().Sub(start).Milliseconds())
+		if models == 0 {
+			out.Set("error", "No models discovered")
+		}
+	}
+	httpx.JSON(w, r, http.StatusOK, out)
 	return nil
 }

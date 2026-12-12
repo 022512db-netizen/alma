@@ -28170,3 +28170,31 @@ the same call Node's goAcp op "commands" makes. No Go ACP host, a field
 of another type (a non-string arg, MCP id or auth id) or an SQL error
 defers as before. Kill switch ALMA_NODE_ACP_COMMANDS=1. Tests:
 TestG397ACPCommands (threadshttp), TestG397ACPCommandsConfig (server).
+
+## G398 — an ACP provider's Test button runs in Go
+
+POST /api/providers/:id/test deferred every ACP provider ("acp provider"):
+testProvider's ACP branch starts a throwaway agent, opens one session and
+counts the models it offers, and only Node could do that. Go's ACP host
+(G279) runs the agents now, so the test runs there too.
+
+- server/g398_acptest.go builds testProvider's acpOptions: the resolved
+  spawn from the server's folder; Claude Code's and Codex's key from the
+  linked provider (base URL defaults as Node's); an unlinked Codex's key
+  from ~/.codex/auth.json (CODEX_API_KEY first); another agent's configured
+  or default auth method (cursor_login); codexAcpAuthMethodId; the user's
+  env over the API env. A field of another type stays Node's.
+- acphost.ProbeSession starts the agent with buildAcpEnv plus Claude Code's
+  executable overrides (no secrets, no thread env, as Node's), no MCP
+  servers, InitSession, counts the "model" config option's choices (else
+  models.availableModels), and ends the agent tree (Manager.DisposeLoose).
+  An agent that exits on start answers with what it said, under the
+  configured name; a JSON-RPC error with its detail (acpErrorMessage).
+- The answer is Node's: {success, latencyMs} plus "No models discovered"
+  when there are none, {success:false, error, latencyMs} on failure, and
+  the 400 "ACP command is required".
+
+Left to Node: an agent that hangs without exiting gets Go's error text, not
+Node's second launch that reads its stderr (acpStartupFailureText's probe).
+Kill switch: ALMA_NODE_ACP_TEST=1. Tests: TestG398ACPTest,
+TestG398ACPTestLaunch, TestG398ProbeSession.

@@ -1189,6 +1189,7 @@ func New(cfg Config) *Server {
 		return providers.NetFetchJSON(ctx, s.DB, s.systemProxy, url, headers)
 	}}
 	s.Providers = &providers.Service{DB: s.DB, Bridge: s.Bridge, Caps: s.Caps, NodeAddr: s.Child.Addr, WaitReady: s.waitReady, Admit: s.admitWS, ResolveSystemProxy: s.systemProxy}
+	s.Providers.ACPTest = s.acpTestGo // G398
 	s.Providers.TestModel = func(providerID, modelID, typ, baseURL string) (provider.LanguageModel, error) { // B43
 		// testProvider's getAIModel call: withLLMRequestDefaults(networkFetch).
 		net := (&providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}).FetchFunc()

@@ -58,6 +58,10 @@ type Service struct {
 	TestModel    TestModelFunc
 	TestInternal ai.Internal
 	Now          func() time.Time
+	// ACPTest prepares an ACP provider's test (G398): run starts a
+	// throwaway agent and answers with the models its session offers.
+	// ok false (or nil) leaves the test to Node.
+	ACPTest func(ctx context.Context, db *sql.DB, row *jsonx.Object) (run func() (int, error), ok bool)
 
 	// ResolveSystemProxy answers the proxy test's "system" type (the
 	// proxy for a target, "" for direct); nil leaves that test to Node.

@@ -622,7 +622,7 @@ Covered-by lists the contract tests (server-go/contract) that declare the route 
 | PUT | `/api/providers/:id/models` | providers | electron/server.ts:8961 | TestCtImageGenGolden, TestProviderModels |
 | POST | `/api/providers/:id/models/fetch` | providers | electron/server.ts:8960 | TestAuthB16Flow, TestProviderFetchAuthPerType, TestProviderModels |
 | POST | `/api/providers/:id/refresh-quotas` | providers | electron/server.ts:6073 | TestProviderPluginRoutesRejectNonPlugin, TestProviderPluginRoutesUnknownPlugin |
-| POST | `/api/providers/:id/test` | providers | electron/server.ts:6056 | TestCtProviderTestB43, TestProviderTestConnection |
+| POST | `/api/providers/:id/test` | providers | electron/server.ts:6056 | TestCtProviderTestB43, TestProviderTestConnection, TestG398ACPTest |
 | POST | `/proxy/:providerId/responses` | proxy | electron/server.ts:8974 | TestCtProxyB36, TestProxyResponsesConverted, TestProxyResponsesErrors |
 | POST | `/proxy/:providerId/v1/responses` | proxy | electron/server.ts:8973 | TestCtProxyB36, TestProxyResponsesConverted, TestProxyResponsesErrors |
 | GET | `/api/ptc/stats` | ptc | electron/server.ts:7456 | TestCtPTCStats |
