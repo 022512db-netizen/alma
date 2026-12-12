@@ -406,7 +406,17 @@ func TestG201d2cPrivacy(t *testing.T) {
 		t.Fatalf("second %v", o)
 	}
 	s.Close()
-	settle(t, "lifted", func() bool { b := posted(); return len(b) > 1 && !b[len(b)-1] })
+	// Dropped without a leave (another monitor picked): held a while for
+	// the phone's new socket (Discord: Axel Burks), then lifted.
+	time.Sleep(20 * time.Millisecond)
+	if b := posted(); !b[len(b)-1] {
+		t.Fatal("lifted at the drop")
+	}
+	settle(t, "lifted", func() bool {
+		r.clock.advance(PrivacyDropHold)
+		b := posted()
+		return len(b) > 1 && !b[len(b)-1]
+	})
 	p.mu.Lock()
 	n := len(p.listeners)
 	p.mu.Unlock()

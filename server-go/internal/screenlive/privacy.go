@@ -21,6 +21,9 @@ import (
 const (
 	PrivacyHeartbeat = 2 * time.Second
 	PrivacyTTL       = 8 * time.Second
+	// PrivacyDropHold: how long the curtain outlasts a socket that dropped
+	// without saying it left, for the phone to come back and ask again.
+	PrivacyDropHold = 5 * time.Second
 )
 
 type PrivacyReply struct {
@@ -183,6 +186,21 @@ func (p *PrivacyScreen) Release(owner any) {
 	}
 	p.mu.Unlock()
 	p.emit()
+}
+
+// ReleaseLater: a phone's socket dropped without saying it left. Picking
+// another monitor or window on the phone opens a new socket, and the curtain
+// came down for the seconds until that one asked for it again, the
+// computer's screen in plain view (Discord: Axel Burks); it stays up hold
+// for that ask instead.
+func (p *PrivacyScreen) ReleaseLater(owner any, hold time.Duration) {
+	p.mu.Lock()
+	wanted := p.wanted[owner]
+	p.mu.Unlock()
+	if !wanted {
+		return
+	}
+	p.afterFunc(hold, func() { p.Release(owner) })
 }
 
 // ReleaseAll: every phone gone (shutdown).

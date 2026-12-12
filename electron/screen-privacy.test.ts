@@ -38,6 +38,27 @@ describe('PrivacyScreen', () => {
     beforeEach(() => vi.useFakeTimers());
     afterEach(() => vi.useRealTimers());
 
+    it('stays up across a socket swap, another monitor picked (Discord: Axel Burks)', async () => {
+        const app = fakeApp();
+        const p = new PrivacyScreen(app.post, { heartbeatMs: 3_600_000 });
+        const old = {};
+        const fresh = {};
+        p.set(old, true);
+        await p.settled();
+        p.releaseLater(old, 5_000);
+        await vi.advanceTimersByTimeAsync(1_000);
+        p.set(fresh, true);
+        await vi.advanceTimersByTimeAsync(5_000);
+        await p.settled();
+        expect(app.calls.every(c => c.on)).toBe(true);
+        p.releaseLater(fresh, 5_000);
+        await vi.advanceTimersByTimeAsync(4_999);
+        expect(app.calls.at(-1)?.on).toBe(true);
+        await vi.advanceTimersByTimeAsync(1);
+        await p.settled();
+        expect(app.calls.at(-1)?.on).toBe(false);
+    });
+
     it('is up while a phone wants it, asked again on a heartbeat, down when it leaves', async () => {
         const app = fakeApp();
         const p = new PrivacyScreen(app.post, { heartbeatMs: 2_000, ttlMs: 8_000 });

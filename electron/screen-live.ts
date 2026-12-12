@@ -2523,7 +2523,8 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
         watchCursorShape(cursorClaim, null);
         liveSockets = Math.max(0, liveSockets - 1);
         unsubscribePrivacy();
-        privacyScreen.release(ws);
+        if (leaving) privacyScreen.release(ws);
+        else privacyScreen.releaseLater(ws);
         // A key still held (a finger on the game pad as the link dropped)
         // would repeat on the Mac for good.
         if (!ownGrabs && !INPUT_DRY_RUN) {

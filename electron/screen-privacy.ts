@@ -27,6 +27,8 @@ export type PrivacyPost = (on: boolean, ttlMs: number) => Promise<PrivacyReply>;
 
 export const PRIVACY_HEARTBEAT_MS = 2_000;
 export const PRIVACY_TTL_MS = 8_000;
+/** How long the curtain outlasts a socket that dropped without saying it left. */
+export const PRIVACY_DROP_HOLD_MS = 5_000;
 
 const STATES: readonly string[] = ['off', 'on', 'dismissed', 'unsupported'];
 
@@ -100,6 +102,18 @@ export class PrivacyScreen {
         } else {
             this.emit();
         }
+    }
+
+    /**
+     * A phone's socket dropped without saying it left. Picking another
+     * monitor or window on the phone opens a new socket, and the curtain came
+     * down for the seconds until that one asked for it again, the computer's
+     * screen in plain view (Discord: Axel Burks); it stays up `holdMs` for
+     * that ask instead.
+     */
+    releaseLater(owner: object, holdMs = PRIVACY_DROP_HOLD_MS): void {
+        if (!this.wanted.has(owner)) return;
+        setTimeout(() => this.release(owner), holdMs).unref?.();
     }
 
     /** Every phone gone (shutdown). */

@@ -447,7 +447,11 @@ func (s *Session) endPhoneLocked() {
 		s.unsubscribePrivacy = nil
 	}
 	if p := s.d.Privacy; p != nil {
-		go p.Release(s)
+		if s.leaving {
+			go p.Release(s)
+		} else {
+			go p.ReleaseLater(s, PrivacyDropHold)
+		}
 	}
 }
 

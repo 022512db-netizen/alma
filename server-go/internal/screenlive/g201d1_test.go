@@ -752,3 +752,36 @@ func TestG201d1PhoneSize(t *testing.T) {
 		t.Fatal("took a bad fit")
 	}
 }
+
+// TestPrivacyHeldOverASocketSwap: another monitor picked on the phone opens
+// a new socket; the curtain stays up across the swap (Discord: Axel Burks).
+func TestPrivacyHeldOverASocketSwap(t *testing.T) {
+	app, clock := newD1App(), newFakeClock()
+	p := NewPrivacyScreen(app.post, time.Hour, 0, clock.AfterFunc, nil)
+	old, fresh := &struct{ n int }{}, &struct{ n int }{}
+	p.Set(old, true)
+	p.Settled()
+	p.ReleaseLater(old, PrivacyDropHold)
+	clock.advance(time.Second)
+	p.Set(fresh, true)
+	p.Settled()
+	clock.advance(PrivacyDropHold)
+	p.Settled()
+	for _, c := range app.list() {
+		if !c.on {
+			t.Fatal("taken down across the swap")
+		}
+	}
+	// A drop nobody comes back from takes it down once the hold is over.
+	p.ReleaseLater(fresh, PrivacyDropHold)
+	clock.advance(PrivacyDropHold - time.Millisecond)
+	p.Settled()
+	if c := app.list(); !c[len(c)-1].on {
+		t.Fatal("down before the hold")
+	}
+	clock.advance(time.Millisecond)
+	p.Settled()
+	if c := app.list(); c[len(c)-1].on {
+		t.Fatal("not down after the hold")
+	}
+}
