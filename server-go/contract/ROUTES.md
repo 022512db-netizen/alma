@@ -611,9 +611,9 @@ Covered-by lists the contract tests (server-go/contract) that declare the route 
 | PUT | `/api/prompts/:id` | prompts | electron/server.ts:9073 | TestCtPromptsCRUD, TestCtPromptsValidation |
 | PUT | `/api/prompts/reorder` | prompts | electron/server.ts:9071 | TestCtPromptsReorder |
 | GET | `/api/providers` | providers | electron/server.ts:6052 | TestProvidersCRUD |
-| POST | `/api/providers` | providers | electron/server.ts:6053 | TestCtImageGenGolden, TestCtSettingsWsG8, TestProvidersCRUD, TestProvidersCreateValidation |
+| POST | `/api/providers` | providers | electron/server.ts:6053 | TestCtImageGenGolden, TestCtSettingsWsG8, TestProvidersCRUD, TestProvidersCreateValidation, TestG402SavesSealedKeyRoutes |
 | DELETE | `/api/providers/:id` | providers | electron/server.ts:6055 | TestCtImageGenGolden, TestCtSettingsWsG8, TestProvidersCRUD |
-| PUT | `/api/providers/:id` | providers | electron/server.ts:6054 | TestCtSettingsWsG8, TestProvidersCRUD |
+| PUT | `/api/providers/:id` | providers | electron/server.ts:6054 | TestCtSettingsWsG8, TestProvidersCRUD, TestG402SavesSealedKeyRoutes |
 | GET | `/api/providers/:id/accounts` | providers | electron/server.ts:6071 | TestProviderPluginRoutesRejectNonPlugin, TestProviderPluginRoutesUnknownPlugin |
 | DELETE | `/api/providers/:id/accounts/:accountId` | providers | electron/server.ts:6072 | TestProviderPluginRoutesRejectNonPlugin, TestProviderPluginRoutesUnknownPlugin |
 | POST | `/api/providers/:id/authenticate` | providers | electron/server.ts:6057 | TestProviderPluginRoutesRejectNonPlugin, TestProviderPluginRoutesUnknownPlugin |

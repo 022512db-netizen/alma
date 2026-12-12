@@ -33,6 +33,7 @@ var KeyRoutesKey func() string
 var ErrKeyRouteNodeOnly = errors.New("providers: the per-model key is opened by Node")
 
 type keyRoute struct {
+	id, name string // G402
 	apiKey   string
 	models   []string
 	patterns []string
@@ -94,7 +95,8 @@ func parseKeyRoutes(v any) []keyRoute {
 		}
 		seen[id] = true
 		key, _ := o.Val("apiKey").(string)
-		out = append(out, keyRoute{apiKey: jsonx.TrimJS(key), models: keyRouteStrings(o.Val("models")), patterns: keyRouteStrings(o.Val("modelPatterns"))})
+		name, _ := o.Val("name").(string)
+		out = append(out, keyRoute{id: id, name: jsonx.TrimJS(name), apiKey: jsonx.TrimJS(key), models: keyRouteStrings(o.Val("models")), patterns: keyRouteStrings(o.Val("modelPatterns"))})
 	}
 	return out
 }

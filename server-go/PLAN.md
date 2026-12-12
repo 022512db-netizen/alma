@@ -28249,3 +28249,18 @@ JSON object or array, plainly encoded); anything else goes to Node as
 before. Tests: TestG401HerdrDeferAnswersNodesNotFound,
 TestG401LeavesNodesOwnRoutes, TestG401HerdrRoutesMirrorNode (reads
 index.ts, computers.ts and swarm/routes.ts where the tree has them).
+
+## G402 — per-model API keys (keyRoutes) are saved in Go
+
+POST and PUT /api/providers with `keyRoutes` deferred to Node, which seals
+each route's key (provider-key-routes.ts sealKeyRoutes) before Drizzle
+writes the column; saving a gateway provider with per-model keys woke Node.
+Go now seals them as Node does: AES-GCM with ALMA_SAFE_STORAGE_KEY ("enc:",
+checked to open again; secrets.SealKey), "plain:" + base64 without that
+key. Routes are parsed as parseKeyRoutes parses them (ids trimmed and
+deduped, models and patterns trimmed and deduped, a JSON string parsed), a
+route sent back with a blank key keeps the stored route's key, a new blank
+one is dropped, and no route left is NULL. The column text keeps Node's key
+order (id, apiKey, models, name, modelPatterns). A key that is not UTF-8,
+or no key source at all, still goes to Node. Tests:
+TestG402SavesSealedKeyRoutes, TestG402PlainWithoutKey.

@@ -16,9 +16,9 @@ const (
 	kText colKind = iota
 	kJSON         // text({ mode: 'json' }): JSON.parse / JSON.stringify
 	kBool         // integer({ mode: 'boolean' }): Number(v) === 1 / v ? 1 : 0
-	// kKeyRoutes is a JSON column of per-model API keys, sealed with the
-	// key only Node holds (electron/provider-key-routes.ts): read, each
-	// route's key is blanked (publicKeyRoutes); a write defers to Node.
+	// kKeyRoutes is a JSON column of per-model API keys, each sealed
+	// (electron/provider-key-routes.ts): read, each route's key is blanked
+	// (publicKeyRoutes); a write is sealed first (G402 sealedKeyRoutes).
 	kKeyRoutes
 )
 
@@ -209,7 +209,7 @@ func toDriver(c column, v any) (any, bool) {
 	case kJSON:
 		return jsonx.MarshalString(v), true
 	case kKeyRoutes:
-		return nil, false // keys are sealed in Node
+		return nil, false // a raw value is never bound: sealedKeyRoutes seals it first (G402)
 	}
 	s, ok := v.(string)
 	return s, ok

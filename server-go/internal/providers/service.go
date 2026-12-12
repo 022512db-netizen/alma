@@ -176,9 +176,6 @@ func (s *Service) Create(w http.ResponseWriter, r *http.Request, body []byte, ov
 		httpx.Error(w, r, 400, "Missing required fields")
 		return nil
 	}
-	if b.Has("keyRoutes") {
-		return errDefer // per-model keys are sealed in Node (provider-key-routes.ts)
-	}
 	typ, ok := b.Val("type").(string)
 	name, nameOK := b.Val("name").(string)
 	if !ok || !nameOK {
@@ -243,6 +240,13 @@ func (s *Service) Create(w http.ResponseWriter, r *http.Request, body []byte, ov
 			return errDefer
 		}
 		extra = append(extra, set{c, dv})
+	}
+	if v, has := b.Get("keyRoutes"); has { // G402: sealKeyRoutes(keyRoutes, null)
+		dv, ok := sealedKeyRoutes(v, nil)
+		if !ok {
+			return errDefer
+		}
+		extra = append(extra, set{columnByKey["keyRoutes"], dv})
 	}
 
 	s.mu.Lock()
@@ -313,13 +317,19 @@ func (s *Service) Update(w http.ResponseWriter, r *http.Request, body []byte, ov
 	// Drizzle's set(): the keys that are columns, in the body's order.
 	var cols []string
 	var args []any
-	baseAt := -1
+	baseAt, routesAt := -1, -1
 	for _, k := range updates.Keys() {
 		c, isCol := columnByKey[k]
 		if !isCol || k == "updatedAt" {
 			continue
 		}
 		v := updates.Val(k)
+		if k == "keyRoutes" { // G402: sealed below, against the stored routes
+			routesAt = len(args)
+			cols = append(cols, `"`+c.name+`" = ?`)
+			args = append(args, nil)
+			continue
+		}
 		if k == "models" {
 			v = normalizeEnabledModelIds(v)
 		}
@@ -364,6 +374,21 @@ func (s *Service) Update(w http.ResponseWriter, r *http.Request, body []byte, ov
 	if old == nil {
 		httpx.Error(w, r, 404, "Provider not found")
 		return nil
+	}
+	if routesAt >= 0 { // sealKeyRoutes(updates.keyRoutes, oldProvider.keyRoutes)
+		var raw any
+		if err := tx.QueryRowContext(ctx, `select "key_routes" from "providers" where "providers"."id" = ?`, id).Scan(&raw); err != nil {
+			return errDefer
+		}
+		stored, ok := keyRoutesColumn(raw)
+		if !ok {
+			return errDefer
+		}
+		dv, ok := sealedKeyRoutes(updates.Val("keyRoutes"), stored)
+		if !ok {
+			return errDefer
+		}
+		args[routesAt] = dv
 	}
 	args = append(args, timestamp(time.Now()), id)
 	if _, err := tx.ExecContext(ctx, `update "providers" set `+strings.Join(cols, ", ")+` where "providers"."id" = ?`, args...); err != nil {

@@ -6,9 +6,9 @@ import (
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
 
-// Per-model API keys (alma-releases#894) are sealed in Node: a read blanks
-// each route's key as provider-key-routes.ts publicKeyRoutes does, and a
-// write of them defers to Node.
+// Per-model API keys (alma-releases#894): a read blanks each route's key
+// as provider-key-routes.ts publicKeyRoutes does, and a raw value is never
+// bound (G402 seals it first).
 func TestKeyRoutesMaskedAndDeferred(t *testing.T) {
 	c := columnByKey["keyRoutes"]
 	if c.name != "key_routes" || c.kind != kKeyRoutes {
