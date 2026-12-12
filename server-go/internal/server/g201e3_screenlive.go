@@ -4,6 +4,7 @@ import (
 	"context"
 	"log"
 	"os"
+	"path/filepath"
 	"runtime"
 	"time"
 
@@ -32,6 +33,15 @@ func (s *Server) screenLiveMore(d *screenlive.Deps) {
 	}
 	if runtime.GOOS == "darwin" {
 		d.MacChrome = screenlive.NewMacChromeControl(nil, nil)
+		if dir := s.cfg.DataDir; dir != "" && !d.DryRun {
+			// #969: settings a phone changed before Alma last went are put back.
+			d.MacChrome.KeepIn(filepath.Join(dir, "screen-mac-chrome.json"))
+			go func() {
+				if err := d.MacChrome.RestoreLeftover(); err != nil {
+					log.Printf("[screen-live] menu bar and Dock: putting the Mac's own settings back: %v", err)
+				}
+			}()
+		}
 		d.WindowFits = screenlive.NewWindowFits(screenFitOps(d.Helper), screenlive.WindowFitRelease, nil, log.Printf)
 	}
 }

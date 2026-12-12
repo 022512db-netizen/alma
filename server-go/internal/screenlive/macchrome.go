@@ -2,9 +2,13 @@ package screenlive
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
@@ -106,6 +110,82 @@ type MacChromeControl struct {
 	mu sync.Mutex
 	// original: the Mac's own settings, from before the first phone changed them.
 	original *MacChrome
+	// file keeps original on disk while it is changed ("": memory only), so
+	// a quit or crash mid-session is put right at the next start
+	// (RestoreLeftover) instead of leaving the Dock and menu bar pinned
+	// (#969).
+	file string
+}
+
+// macChromeFile is the shape of the file original is kept in.
+type macChromeFile struct {
+	MenuBar bool `json:"menuBar"`
+	Dock    bool `json:"dock"`
+}
+
+// KeepIn makes the control keep the Mac's own settings in path while a
+// phone has them changed.
+func (m *MacChromeControl) KeepIn(path string) *MacChromeControl {
+	m.file = path
+	return m
+}
+
+func (m *MacChromeControl) writeFile(was MacChrome) {
+	if m.file == "" {
+		return
+	}
+	b, _ := json.Marshal(macChromeFile(was))
+	if err := os.MkdirAll(filepath.Dir(m.file), 0o755); err == nil {
+		tmp := m.file + ".tmp"
+		if err = os.WriteFile(tmp, b, 0o644); err == nil {
+			err = os.Rename(tmp, m.file)
+		}
+		if err == nil {
+			return
+		}
+		log.Printf("[screen-live] menu bar and Dock: keeping the Mac's own settings: %v", err)
+	}
+}
+
+func (m *MacChromeControl) removeFile() {
+	if m.file != "" {
+		if err := os.Remove(m.file); err != nil && !errors.Is(err, os.ErrNotExist) {
+			log.Printf("[screen-live] menu bar and Dock: %v", err)
+		}
+	}
+}
+
+// RestoreLeftover puts back settings a phone changed before Alma last
+// went without putting them back (a quit or crash mid-session). Nothing
+// runs when there is no such file.
+func (m *MacChromeControl) RestoreLeftover() error {
+	if m.file == "" {
+		return nil
+	}
+	var err error
+	m.chain.run(func() {
+		m.mu.Lock()
+		live := m.original != nil
+		m.mu.Unlock()
+		if live {
+			return // a phone has them now; its Restore puts them back
+		}
+		b, rerr := os.ReadFile(m.file)
+		if rerr != nil {
+			return
+		}
+		var was macChromeFile
+		if json.Unmarshal(b, &was) != nil {
+			m.removeFile()
+			return
+		}
+		if _, err = m.run(context.Background(), ChromeScript(chromeWant(MacChrome(was)))); err != nil {
+			return // kept: the next start tries again
+		}
+		log.Printf("[screen-live] menu bar and Dock: the Mac's own settings put back (a phone had them changed when Alma last quit)")
+		m.removeFile()
+	})
+	return err
 }
 
 // NewMacChromeControl: nil run and readNow are osascript and defaults.
@@ -137,11 +217,15 @@ func (m *MacChromeControl) Set(want MacChromeWant) (*MacChrome, error) {
 			return
 		}
 		m.mu.Lock()
-		if m.original == nil {
+		first := m.original == nil
+		if first {
 			was := *before
 			m.original = &was
 		}
 		m.mu.Unlock()
+		if first {
+			m.writeFile(*before)
+		}
 		if _, err = m.run(context.Background(), script); err != nil {
 			out = nil
 			return
@@ -169,7 +253,9 @@ func (m *MacChromeControl) Restore() error {
 		if was == nil {
 			return
 		}
-		_, err = m.run(context.Background(), ChromeScript(chromeWant(*was)))
+		if _, err = m.run(context.Background(), ChromeScript(chromeWant(*was))); err == nil {
+			m.removeFile()
+		}
 	})
 	return err
 }
