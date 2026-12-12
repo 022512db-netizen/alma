@@ -29009,3 +29009,13 @@ remote archive, read not a regular file, read failed, read hashline code
 point). A file that is not valid UTF-8 (GBK text, a binary) used to go to
 Node; Go now decodes it as buffer.toString('utf8') does (jsonx.DecodeUTF8,
 WHATWG's U+FFFD per maximal subpart). Test: TestG466ReadWhy.
+
+## G467: the after-turn memory step names why it went to Node
+
+"bridge … afterturn toNode (after-turn memory)": the memory step's
+hand-back passed the error's text as why, which G438 keeps out of the
+wake, so it said nothing. memories' toNode errors now carry WakeWhy (the
+check's fixed phrase: thread, message row, embedding, tool model, …;
+none for a why that holds an error's text), and the wake reads
+"after-turn memory: <phrase>", or ": error" for any other error. Tests:
+TestG467MemoryWakeWhy, TestG467WakeWhy.

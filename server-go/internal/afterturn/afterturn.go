@@ -146,12 +146,21 @@ func background(threadID string) (context.Context, context.CancelFunc) {
 
 // toNode hands a step back to Node's own code (threads-rt after-turn-node).
 func (s *Service) toNode(ctx context.Context, step, threadID, messageID, why string) {
-	log.Printf("[after-turn] message %s: %s to Node (%s)", messageID, step, why)
 	// G438: the wake names the step, and why when it is a fixed phrase (an
 	// error's text never goes into it).
-	wake := "after-turn " + step
+	wakeWhy := ""
 	if afterWakeWhys[why] {
-		wake += ": " + why
+		wakeWhy = why
+	}
+	s.toNodeWake(ctx, step, threadID, messageID, why, wakeWhy)
+}
+
+// toNodeWake is toNode with the wake's why given apart from the log's.
+func (s *Service) toNodeWake(ctx context.Context, step, threadID, messageID, why, wakeWhy string) {
+	log.Printf("[after-turn] message %s: %s to Node (%s)", messageID, step, why)
+	wake := "after-turn " + step
+	if wakeWhy != "" {
+		wake += ": " + wakeWhy
 	}
 	ctx = httpx.WithDeferWhy(ctx, wake)
 	body := jsonx.NewObject()
@@ -162,6 +171,19 @@ func (s *Service) toNode(ctx context.Context, step, threadID, messageID, why str
 	if _, err := s.Node(ctx, body); err != nil {
 		log.Printf("[after-turn] message %s: Node's %s failed: %v", messageID, step, err)
 	}
+}
+
+// memoryWakeWhy is the wake's why for a memory step Go handed back (G467):
+// the memory check's own phrase, else "error" (an error's text never goes
+// into the wake).
+func memoryWakeWhy(err error) string {
+	var w interface{ WakeWhy() string }
+	if errors.As(err, &w) {
+		if why := w.WakeWhy(); why != "" {
+			return why
+		}
+	}
+	return "error"
 }
 
 // afterWakeWhys are the fixed whys of toNode that may go into the wake.
@@ -284,7 +306,7 @@ func (s *Service) memory(threadID string, at *nodebridge.TurnAfterTurn) {
 	defer cancel()
 	patch, err := s.Memory(ctx, threadID, at)
 	if err != nil {
-		s.toNode(ctx, StepMemory, threadID, at.MessageID, err.Error())
+		s.toNodeWake(ctx, StepMemory, threadID, at.MessageID, err.Error(), memoryWakeWhy(err))
 		return
 	}
 	s.write(ctx, threadID, at.MessageID, patch)

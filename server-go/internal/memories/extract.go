@@ -22,7 +22,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 	"log"
 	"math"
 	"os"
@@ -48,7 +47,22 @@ import (
 var ErrToNode = errors.New("memories: Node runs the memory step")
 
 // toNode is ErrToNode naming the check that sent it.
-func toNode(why string) error { return fmt.Errorf("%w: %s", ErrToNode, why) }
+func toNode(why string) error { return &toNodeError{why: why} }
+
+// toNodeError is ErrToNode with the check's why.
+type toNodeError struct{ why string }
+
+func (e *toNodeError) Error() string { return ErrToNode.Error() + ": " + e.why }
+func (e *toNodeError) Unwrap() error { return ErrToNode }
+
+// WakeWhy is the why for Node's wake (G467): the check's fixed phrase, ""
+// for one that carries an error's text after a colon.
+func (e *toNodeError) WakeWhy() string {
+	if strings.Contains(e.why, ":") {
+		return ""
+	}
+	return e.why
+}
 
 // TurnMessage is one buildEffectiveMessages UIMessage
 // (threadshttp.EffectiveMessages).
