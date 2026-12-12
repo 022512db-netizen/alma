@@ -6,6 +6,7 @@ package i18n
 import (
 	"embed"
 	"encoding/json"
+	"strconv"
 	"strings"
 	"sync"
 )
@@ -57,6 +58,8 @@ func Code(language string) string {
 		return "zh"
 	case strings.HasPrefix(l, "ja"):
 		return "ja"
+	case strings.HasPrefix(l, "ru"):
+		return "ru"
 	}
 	return "en"
 }
@@ -96,7 +99,9 @@ func T(key string, fallback string, args ...any) string {
 	mu.Lock()
 	cur := load(lang)
 	en := load("en")
+	code := lang
 	mu.Unlock()
+	key = pluralKey(cur, code, key, args)
 	s, ok := cur[key]
 	if !ok {
 		s, ok = en[key]
@@ -129,4 +134,77 @@ func Has(key string) bool {
 	defer mu.Unlock()
 	_, ok := load("en")[key]
 	return ok
+}
+
+// pluralKey moves an i18next plural key (key_one, key_other) to the form
+// the language's CLDR rule picks for the count argument, when its
+// catalogue has that form. Callers choose _one for 1 and _other for the
+// rest, which is all English and the CJK catalogues need; Russian splits
+// the rest into one (21, 31), few (2-4, 22-24) and many (5-20, 25).
+func pluralKey(cur map[string]string, code, key string, args []any) string {
+	if code != "ru" {
+		return key
+	}
+	i := strings.LastIndexByte(key, '_')
+	if i < 0 {
+		return key
+	}
+	switch key[i+1:] {
+	case "zero", "one", "two", "few", "many", "other":
+	default:
+		return key
+	}
+	n, ok := countArg(args)
+	if !ok {
+		return key
+	}
+	k := key[:i+1] + ruPlural(n)
+	if _, ok := cur[k]; ok {
+		return k
+	}
+	return key
+}
+
+// countArg is the whole number given as "count", if any.
+func countArg(args []any) (int, bool) {
+	for i := 0; i+1 < len(args); i += 2 {
+		if name, _ := args[i].(string); name != "count" {
+			continue
+		}
+		switch v := args[i+1].(type) {
+		case int:
+			return v, true
+		case int64:
+			return int(v), true
+		case int32:
+			return int(v), true
+		case uint:
+			return int(v), true
+		case float64:
+			if v == float64(int(v)) {
+				return int(v), true
+			}
+		case string:
+			if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil {
+				return n, true
+			}
+		}
+		return 0, false
+	}
+	return 0, false
+}
+
+// ruPlural is CLDR's Russian rule for whole numbers.
+func ruPlural(n int) string {
+	if n < 0 {
+		n = -n
+	}
+	m10, m100 := n%10, n%100
+	switch {
+	case m10 == 1 && m100 != 11:
+		return "one"
+	case m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14):
+		return "few"
+	}
+	return "many"
 }

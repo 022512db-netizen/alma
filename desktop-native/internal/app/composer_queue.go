@@ -32,11 +32,11 @@ func (a *App) cmpQueuePanel(c *ui.Context, p *theme.Palette, key string) {
 			ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
 				ui.Icon(c, cmpClock).Size(13, 13).TextColor(p.MutedForeground)
 				n := len(q)
-				s := i18n.T("chat.queuedMessages.count_other", "{{count}} queued messages")
+				s := i18n.T("chat.queuedMessages.count_other", "{{count}} queued messages", "count", strconv.Itoa(n))
 				if n == 1 {
-					s = i18n.T("chat.queuedMessages.count_one", "{{count}} queued message")
+					s = i18n.T("chat.queuedMessages.count_one", "{{count}} queued message", "count", "1")
 				}
-				ui.Text(c, strings.ReplaceAll(s, "{{count}}", strconv.Itoa(n))).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
+				ui.Text(c, s).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
 			})
 			b := ghostIcon{w: iconBtn, radius: iconBtn / 2, icon: 13, fg: p.Foreground, hoverBg: p.Muted.Alpha(0.5)}.
 				build(c, p, cmpArrowUp, i18n.T("chat.queuedMessages.sendNow", "Send queued messages now"))
