@@ -717,7 +717,7 @@ import { ackReactions } from '../shared/lib/messageReactions';
 import { registerPersonalRoutes } from './personal/routes';
 import { todayMessageOf } from './personal/today';
 import { latestUserText, pickReplyTarget, repeatedReply } from './personal/replyTarget';
-import { builtinCoderChosen, codingGoesToHerdr, finalReplyText } from './personal/policy';
+import { builtinCoderChosen, codingGoesToHerdr, finalReplyText, withoutPersonalVoice } from './personal/policy';
 import { mobileRelayLogFile, relayLog, setMobileRelayLogDir } from './mobile-relay-log';
 import { LINK_DROPS_PATH, linkDropLines } from './link-drops';
 import { createIdempotencyMiddleware } from './idempotent-requests';
@@ -27219,7 +27219,17 @@ ${memoryList}`;
 
         // The main conversation is told its role; a background run its rules.
         try {
-            const personalContext = this.personalAgent?.contextFor(threadId, opts?.source);
+            let personalContext = this.personalAgent?.contextFor(threadId, opts?.source);
+            // Settings → Chat → Companion persona off (turn-prompt.ts companionOff).
+            const companionOff = () => {
+                try {
+                    const row = databaseService.getSettings();
+                    return row ? JSON.parse(row.settingsData)?.chat?.companionEnabled === false : false;
+                } catch {
+                    return false;
+                }
+            };
+            if (personalContext && companionOff()) personalContext = withoutPersonalVoice(personalContext);
             if (personalContext)
                 opts = { ...opts, ephemeralContext: opts?.ephemeralContext ? `${personalContext}\n\n${opts.ephemeralContext}` : personalContext };
         } catch (err) {

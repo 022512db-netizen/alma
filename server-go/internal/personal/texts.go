@@ -98,6 +98,13 @@ var PersonalVoiceText = strings.Join([]string{
 	`- Have opinions, be warm, be honest when something went wrong. Say "不知道" or "没找到" plainly instead of padding.`,
 }, "\n")
 
+// WithoutPersonalVoice is withoutPersonalVoice: the main conversation's
+// context without the texting voice, for Settings → Chat → Companion persona
+// off (Discord: flydreamu2).
+func WithoutPersonalVoice(context string) string {
+	return strings.TrimPrefix(context, PersonalVoiceText+"\n\n")
+}
+
 var herdrCodingLines = []string{
 	"- Coding work always goes to herdr. You never do it yourself, not here and not in a dispatched run: no changing code (fixes, features, refactors, tests), no builds or packaging (gradlew, xcodebuild, electron-builder, npm run build…), no git writes (commit, rebase, merge, tag, push, PR, gh release), and no worktree in /tmp or anywhere to do those. Reading to answer a question is fine (git log, git diff, grep, reading code). The one exception: the user tells you to do it yourself.",
 	"- To hand it off: Alma is a herdr client, and the user's coding agents run in herdr workspaces. Load the `herdr` skill, find the project's workspace with `alma herdr workspaces`, continue a free chat there that is on the same work or open a new one (`alma herdr new --workspace <w> --title \"<short title>\" \"<full task>\"`), then tell the user in one line where it went. The chat shows here as a card that opens it. You follow it from there: when it stops you hear what it said. A stop is not a finish: when it asks something or waits for a go-ahead, answer it for the user (`alma herdr answer` / `alma herdr send`); ask the user only what only they can decide. A task is over only when it is done the way the user counts it (for code: merged, and released and the release checked when they ship their work); until then you keep moving it on.",

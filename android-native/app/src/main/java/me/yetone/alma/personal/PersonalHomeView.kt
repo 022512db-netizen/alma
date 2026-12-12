@@ -133,6 +133,10 @@ val PersonalBadgeSize = 72.dp
  */
 val PersonalHeaderHeight = 108.dp
 
+/** Companion persona off: no face, the switch alone on the side buttons'
+ *  line (2 top + the 44dp buttons + 4). */
+val PersonalHeaderHeightPlain = 50.dp
+
 /**
  * [onSearch] is null beside the list (a tablet, a book-open foldable): the
  * list is already on show. The page keeps its own Chat | Routines there too.
@@ -269,7 +273,7 @@ fun PersonalHomeView(
     // like a messenger's: no bar, no band, no grey tint under them; rows
     // blur out progressively toward the screen's top edge (iOS's soft
     // scroll edge, as Muse does), while Alma and the switch stay sharp.
-    val headerHeight = PersonalHeaderHeight
+    val headerHeight = if (app.settings.companion) PersonalHeaderHeight else PersonalHeaderHeightPlain
 
     /**
      * A Today row's tap: the message it was reported in, in the
@@ -383,6 +387,7 @@ internal fun PersonalHeader(
     columnButton: Boolean,
 ) {
     val scope = rememberCoroutineScope()
+    val companion = app.settings.companion
     var lastPat by remember { mutableLongStateOf(0L) }
     /**
      * A double tap on her face: she checks in now, the same turn as her
@@ -415,11 +420,11 @@ internal fun PersonalHeader(
         }
     }
     Box(
-        Modifier.fillMaxWidth().height(PersonalHeaderHeight)
+        Modifier.fillMaxWidth().height(if (companion) PersonalHeaderHeight else PersonalHeaderHeightPlain)
             .padding(horizontal = Theme.Spacing.gutter).padding(top = 2.dp),
     ) {
         // Level with her face.
-        Row(Modifier.fillMaxWidth().padding(top = (PersonalBadgeSize - 44.dp) / 2), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth().padding(top = if (companion) (PersonalBadgeSize - 44.dp) / 2 else 0.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (columnButton) {
                 val split = me.yetone.alma.design.LocalSplitSidebar.current
                 if (split != null && split.hidden) {
@@ -440,14 +445,20 @@ internal fun PersonalHeader(
             Modifier.align(Alignment.TopCenter),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            val model = threadId?.let { PersonalThread.model(app, it) }
-            Box {
-                MascotBadge(model, size = PersonalBadgeSize, onPat = { pat() })
-                // Bottom left on her disc's top right rim, clear of her hair.
-                PersonalMurmurBubble(
-                    active = model?.isGenerating ?: false,
-                    modifier = Modifier.align(Alignment.TopStart).offset(x = PersonalBadgeSize * 0.8f, y = PersonalBadgeSize * 0.2f),
-                )
+            // Companion persona off on the computer: no face and no pat, the
+            // switch alone on the side buttons' line (Discord: flydreamu2).
+            if (companion) {
+                val model = threadId?.let { PersonalThread.model(app, it) }
+                Box {
+                    MascotBadge(model, size = PersonalBadgeSize, onPat = { pat() })
+                    // Bottom left on her disc's top right rim, clear of her hair.
+                    PersonalMurmurBubble(
+                        active = model?.isGenerating ?: false,
+                        modifier = Modifier.align(Alignment.TopStart).offset(x = PersonalBadgeSize * 0.8f, y = PersonalBadgeSize * 0.2f),
+                    )
+                }
+            } else {
+                Spacer(Modifier.height(5.dp))
             }
             PersonalTabSwitch(tab, setTab)
         }

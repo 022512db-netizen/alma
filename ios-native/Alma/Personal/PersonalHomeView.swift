@@ -473,15 +473,19 @@ struct PersonalHomeView: View {
             // She is the top of the page; the switch sits on the bottom of
             // her disc (over its last few points, clear of her face).
             VStack(spacing: -Self.switchTuck) {
-                let model = threadId.map { PersonalThread.model(app, $0) }
-                MascotBadge(model: model, size: Self.badge, onPat: pat)
-                    .overlay(alignment: .topLeading) {
-                        // Bottom left on her disc's top right rim, clear of her hair.
-                        PersonalMurmurBubble(active: model?.isGenerating ?? false)
-                            .frame(width: 0, height: 0, alignment: .bottomLeading)
-                            .offset(x: Self.badge * 0.8, y: Self.badge * 0.2)
-                    }
-                    .alignmentGuide(.personalFace) { $0[VerticalAlignment.center] }
+                // Companion persona off on the Mac: no face and no pat, the
+                // switch alone on the side buttons' line (Discord: flydreamu2).
+                if app.settings.companion {
+                    let model = threadId.map { PersonalThread.model(app, $0) }
+                    MascotBadge(model: model, size: Self.badge, onPat: pat)
+                        .overlay(alignment: .topLeading) {
+                            // Bottom left on her disc's top right rim, clear of her hair.
+                            PersonalMurmurBubble(active: model?.isGenerating ?? false)
+                                .frame(width: 0, height: 0, alignment: .bottomLeading)
+                                .offset(x: Self.badge * 0.8, y: Self.badge * 0.2)
+                        }
+                        .alignmentGuide(.personalFace) { $0[VerticalAlignment.center] }
+                }
                 if !rail { PersonalTabSwitch(tab: $tab) }
             }
         }

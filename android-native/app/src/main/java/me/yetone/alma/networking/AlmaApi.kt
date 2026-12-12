@@ -37,6 +37,10 @@ data class AppSettings(
     /** Each project's chats in the order they were dragged to on the computer
      *  (settings.ui.projectThreadOrder, {projectId: [threadId, …]}). */
     val projectThreadOrder: Map<String, List<String>> = emptyMap(),
+    /** Settings → Chat → Companion persona (chat.companionEnabled, on unless
+     *  set false). Off, the main conversation has no face to pat at its top
+     *  (Discord: flydreamu2). */
+    val companion: Boolean = true,
 ) {
     companion object {
         fun from(json: JsonValue?) = AppSettings(
@@ -52,6 +56,7 @@ data class AppSettings(
             projectThreadOrder = json?.get("ui")?.get("projectThreadOrder")?.obj.orEmpty()
                 .mapValues { (_, v) -> v.array?.mapNotNull { it.string }.orEmpty() }
                 .filterValues { it.isNotEmpty() },
+            companion = json?.get("chat")?.get("companionEnabled")?.bool ?: true,
         )
     }
 }

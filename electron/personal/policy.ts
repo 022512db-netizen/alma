@@ -363,6 +363,18 @@ export const PERSONAL_VOICE_TEXT = [
     '- Have opinions, be warm, be honest when something went wrong. Say "不知道" or "没找到" plainly instead of padding.',
 ].join('\n');
 
+/**
+ * The main conversation's context without the texting voice above, for
+ * Settings → Chat → Companion persona off: the main conversation keeps its
+ * dispatching, herdr and routines, but the role-play and the one-or-two-
+ * sentence, no-lists rules no longer ride on every turn, so the style is
+ * SOUL.md's again (Discord: flydreamu2).
+ */
+export function withoutPersonalVoice(context: string): string {
+    const head = `${PERSONAL_VOICE_TEXT}\n\n`;
+    return context.startsWith(head) ? context.slice(head.length) : context;
+}
+
 const HERDR_CODING_LINES = [
     '- Coding work always goes to herdr. You never do it yourself, not here and not in a dispatched run: no changing code (fixes, features, refactors, tests), no builds or packaging (gradlew, xcodebuild, electron-builder, npm run build…), no git writes (commit, rebase, merge, tag, push, PR, gh release), and no worktree in /tmp or anywhere to do those. Reading to answer a question is fine (git log, git diff, grep, reading code). The one exception: the user tells you to do it yourself.',
     '- To hand it off: Alma is a herdr client, and the user\'s coding agents run in herdr workspaces. Load the `herdr` skill, find the project\'s workspace with `alma herdr workspaces`, continue a free chat there that is on the same work or open a new one (`alma herdr new --workspace <w> --title "<short title>" "<full task>"`), then tell the user in one line where it went. The chat shows here as a card that opens it. You follow it from there: when it stops you hear what it said. A stop is not a finish: when it asks something or waits for a go-ahead, answer it for the user (`alma herdr answer` / `alma herdr send`); ask the user only what only they can decide. A task is over only when it is done the way the user counts it (for code: merged, and released and the release checked when they ship their work); until then you keep moving it on.',

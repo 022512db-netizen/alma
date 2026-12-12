@@ -12,6 +12,7 @@ import {
     conclusionOf,
     reportOf,
     mainThreadContextText,
+    withoutPersonalVoice,
     finalReplyText,
     decide,
     DEFAULT_PERSONAL_SETTINGS,
@@ -87,6 +88,13 @@ describe('codingCommandKind', () => {
 });
 
 describe('main conversation prompt', () => {
+    // Companion persona off: no role-play or texting limits, the main role stays (Discord: flydreamu2).
+    it('drops the texting voice when the companion persona is off', () => {
+        const text = withoutPersonalVoice(mainThreadContextText(DEFAULT_PERSONAL_SETTINGS, []));
+        expect(text).not.toContain('[How to talk here]');
+        expect(text.startsWith('[Main conversation]')).toBe(true);
+    });
+
     it('says coding work goes to herdr', () => {
         const text = mainThreadContextText(DEFAULT_PERSONAL_SETTINGS, []);
         expect(text).toMatch(/Coding work always goes to herdr/);

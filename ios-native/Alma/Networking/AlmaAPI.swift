@@ -22,6 +22,10 @@ struct AppSettings: Sendable, Equatable {
     var autoCollapseReasoning: Bool
     /// The Mac sidebar's workspaces: named groups of its projects.
     var spaces: [SidebarSpace]
+    /// Settings → Chat → Companion persona (chat.companionEnabled, on unless
+    /// set false). Off, the main conversation has no face to pat at its top
+    /// (Discord: flydreamu2).
+    var companion: Bool
 
     init(_ json: JSONValue?) {
         defaultModel = json?["chat"]?["defaultModel"]?.string
@@ -39,6 +43,7 @@ struct AppSettings: Sendable, Equatable {
         favoriteModels = json?["favoriteModels"]?.array?.compactMap(\.string) ?? []
         autoCollapseReasoning = json?["chat"]?["autoCollapseReasoning"]?.bool ?? false
         spaces = SidebarSpace.decode(json?["ui"]?["sidebarSpaces"])
+        companion = json?["chat"]?["companionEnabled"]?.bool ?? true
     }
 }
 
