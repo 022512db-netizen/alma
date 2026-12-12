@@ -28090,3 +28090,10 @@ both take gitReadWorkspace (ssh). Creating and adopting a worktree stay
 Node's for a remote workspace (Node's create records the new row without
 its host and runs the dependency setup locally; a fix there is a design
 change, not a port). Test TestG391RemoteWorktrees.
+
+## G392: adopting a remote workspace's worktree is answered in Go
+
+Node's adoptGitWorktree answers a remote workspace with 400 "Not available
+for a remote project" before running git; Go deferred the whole route
+there. Now Go answers it (after the empty-path 400 and the 404, in Node's
+order). Test TestG392RemoteAdopt.

@@ -765,6 +765,13 @@ func (s *Service) adoptWorktree(w http.ResponseWriter, r *http.Request, db *sql.
 		httpx.Error(w, r, 400, "Worktree path is required")
 		return nil
 	}
+	// Node answers a remote workspace before running git (G392).
+	if rws, err := s.lookup(w, r, db); err != nil || rws == nil {
+		return err
+	} else if rws.RemoteHostID() != "" {
+		httpx.Error(w, r, 400, "Not available for a remote project")
+		return nil
+	}
 	ws, g, err := s.gitWorkspace(w, r, db)
 	if err != nil || g == nil {
 		return err
