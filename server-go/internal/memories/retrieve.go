@@ -212,13 +212,16 @@ func (s *Service) retrieve(ctx context.Context, req retrieveRequest, progress fu
 		return none, nil
 	}
 	query := req.Message
-	if jsonx.Truthy(memSetting(db, "queryRewriting", true)) {
+	if jsonx.Truthy(memSetting(db, "queryRewriting", true)) && !rewriteResting(req.ToolModel) {
 		// The reply waits for the rewrite: past rewriteBudget, search with
 		// the user's own words (electron/pre-turn-analysis.ts).
 		rctx, cancel := context.WithTimeout(WithRewriteModel(ctx, req.ToolModel), rewriteBudget)
 		q, err := s.Rewrite(rctx, query)
 		late := rctx.Err() != nil && ctx.Err() == nil
 		cancel()
+		if late || err == nil {
+			rewriteOutcome(req.ToolModel, late) // G404
+		}
 		switch {
 		case late:
 			log.Printf("[Memory] Query rewriting took over %s, searching with the original query", rewriteBudget)

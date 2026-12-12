@@ -28280,3 +28280,14 @@ backoff spaces the tries). Off macOS nothing changes (the native app's
 shot). Kill switch `ALMA_NODE_REC_NATIVE_GIVEUP=1` (give up as Node does).
 Tests: recorder TestHeartbeatKeepsDuplicateAndBackoff (a failed shot, then
 the daemon back, takes the next heartbeat), TestG403NativeGiveUpKillSwitch.
+
+## G404 — a tool model that keeps running over the memory rewrite budget rests
+
+Since the 1.5s budget (51e19a3fc), a tool model that takes 3-5s to rewrite a
+memory query (the user's deepseek-flash: all 82 of a day's retrievals ended
+in "Query rewriting took over 1.5s") made every turn wait the whole 1.5s for
+a rewrite it then threw away. After 3 overruns in a row for one tool model,
+retrieval searches with the user's own words for 30 minutes, then tries one
+rewrite again; an answer in time ends the rest. Kill switch:
+ALMA_NODE_MEMORY_REWRITE_ALWAYS=1. Files: memories/g404_rewriterest.go,
+retrieve.go, g404_rewriterest_test.go.
