@@ -80,41 +80,48 @@ func IdleBoot(ctx context.Context, db *sql.DB, dir string) Snapshot {
 // installUrl (getPluginStates leaves it out), the database's permission
 // records, updatedAt and settings. ok=false otherwise.
 func IdleEntries(ctx context.Context, db *sql.DB, dir string, snap Snapshot) ([]any, bool) {
+	list, why := IdleEntriesWhy(ctx, db, dir, snap)
+	return list, why == ""
+}
+
+// IdleEntriesWhy is IdleEntries with why it declined (G470): a fixed
+// phrase, "" when it answered.
+func IdleEntriesWhy(ctx context.Context, db *sql.DB, dir string, snap Snapshot) ([]any, string) {
 	if !snap.ok {
-		return nil, false
+		return nil, "plugins not scanned at launch"
 	}
 	_, list, err := scan(dir)
 	if err != nil || snapshotKey(list) != snap.key {
-		return nil, false
+		return nil, "plugins on disk changed"
 	}
 	out := make([]any, 0, len(list))
 	if len(list) == 0 {
-		return out, true
+		return out, ""
 	}
 	if db == nil {
-		return nil, false
+		return nil, "no database"
 	}
 	rs, err := rows(ctx, db)
 	if err != nil {
-		return nil, false
+		return nil, "plugin rows unread"
 	}
 	for _, d := range list {
 		r := rs[d.id()]
 		if r == nil {
-			return nil, false
+			return nil, "plugin without a row"
 		}
 		status := "disabled"
 		if r.Enabled {
 			// G46: a dormant plugin, as the Node that wakes for it holds
 			// it once activated (activatePlugin's status).
 			if dormantEntry(d) == nil {
-				return nil, false
+				return nil, "plugin enabled"
 			}
 			status = "enabled"
 		}
 		perms, ok := permissionRecords(ctx, db, d)
 		if !ok {
-			return nil, false
+			return nil, "plugin permissions unread"
 		}
 		rt := &runtime{ID: d.id(), Status: status, UpdatedAt: r.UpdatedAt, Permissions: perms}
 		p, _ := render(rt, d, r)
@@ -126,7 +133,7 @@ func IdleEntries(ctx context.Context, db *sql.DB, dir string, snap Snapshot) ([]
 		e.Set("digest", digest(p))
 		out = append(out, e)
 	}
-	return out, true
+	return out, ""
 }
 
 // permissionRecords is loadPlugins' permissions for d: getPluginPermissions

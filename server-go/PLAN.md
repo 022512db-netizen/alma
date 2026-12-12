@@ -29042,3 +29042,13 @@ without _activePathRebuilt now says which case left treePathMigration to
 Node: "generating in Node", "migration off" (its kill switch), lightRows'
 phrase ("createdAt not strict ISO", "row scan"), "no rows", walkPath's
 ("parent cycle"); bare "path not rebuilt" otherwise.
+
+## G470: the plugin host's "state" wake says why
+
+"bridge nodebridge.(*Client).Plugins <- plugins.(*Service).state" (2 users)
+said nothing of why the idle host did not answer. pluginsHost now hands
+Node the op with a fixed why (pluginStateCtx): "plugin write" (a route
+without ForRead: refresh, install, enable, settings ...), "plugins kill
+switch", "plugins enabled at launch" (the G23 boot scan never ran), or
+plugins.IdleEntriesWhy's phrase ("plugins on disk changed", "plugin
+enabled", "plugin without a row", "plugin permissions unread", ...).
