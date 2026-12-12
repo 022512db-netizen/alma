@@ -29019,3 +29019,17 @@ check's fixed phrase: thread, message row, embedding, tool model, …;
 none for a why that holds an error's text), and the wake reads
 "after-turn memory: <phrase>", or ": error" for any other error. Tests:
 TestG467MemoryWakeWhy, TestG467WakeWhy.
+
+## G468: startup's cleanupStaleToolStates names its leave; image rows in Go
+
+PostHog: "boot: startup steps left to Node (step left: cleanupStaleToolStates)"
+(3 users, 0.4.2629). The wake said nothing of which row check it was. Each
+leave of the startup steps is now a fixed phrase (leave(why): lone
+surrogate, not JSON, null message, parts not an array, null part, not
+assistant, text not indexable, gallery images, reference tokens; a DB error
+is "failed"), and the boot why reads "step left: cleanupStaleToolStates:
+<why>". A stale assistant row with gallery images (an interrupted turn that
+had a screenshot) was always Node's; startup.RunWith now takes the server's
+Options.Images, turns.RewriteImageRow (G376's row-image write: the row and
+its gallery rows in one transaction, then the FTS row), so it is Go's unless
+the image code declines it. Kill switch ALMA_NODE_ROW_IMAGES=1 (turns).

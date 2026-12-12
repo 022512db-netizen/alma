@@ -64,10 +64,25 @@ type Result struct {
 	Resets []Reset
 	// Left names the steps (or rows) left to Node's own run.
 	Left []string
+	// Why is why the first of Left was (G468): a fixed phrase of the code.
+	Why string
+}
+
+// Options are what Run takes from the server.
+type Options struct {
+	// Images is updateMessageContent's row and gallery-row write for a
+	// message with gallery images (turns.RewriteImageRow), in tx; ok=false:
+	// a row Go leaves to Node, before a write. nil: Node's.
+	Images func(ctx context.Context, tx *sql.Tx, threadID, id string, msg *jsonx.Object, updatedAt string) (ok bool, err error)
 }
 
 // Run runs the steps on db, in Node's order. now is Date.now().
 func Run(ctx context.Context, db *sql.DB, now time.Time) Result {
+	return RunWith(ctx, db, now, Options{})
+}
+
+// RunWith is Run with the server's Options.
+func RunWith(ctx context.Context, db *sql.DB, now time.Time, opts Options) Result {
 	var res Result
 	// A step left to Node leaves the ones after it too: Node then runs
 	// them in its order (cleanupStaleToolStates' reindex after the
@@ -78,17 +93,18 @@ func Run(ctx context.Context, db *sql.DB, now time.Time) Result {
 			return
 		}
 		if err := f(); err != nil {
+			res.Left = append(res.Left, name)
 			if errors.Is(err, errLeave) {
-				res.Left = append(res.Left, name)
-				log.Printf("[startup] %s left to Node", name)
+				res.Why = leaveWhyOf(err)
+				log.Printf("[startup] %s left to Node (%s)", name, res.Why)
 				return
 			}
+			res.Why = "failed"
 			log.Printf("[startup] %s failed: %v (Node's run does it)", name, err)
-			res.Left = append(res.Left, name)
 		}
 	}
 	step("references", func() error { return backfillReferenceLinks(ctx, db, now) })
-	step("cleanupStaleToolStates", func() error { return cleanupStaleToolStates(ctx, db, now) })
+	step("cleanupStaleToolStates", func() error { return cleanupStaleToolStates(ctx, db, now, opts) })
 	step("resetStuckGenerations", func() error {
 		r, err := resetStuckGenerations(ctx, db, now)
 		res.Resets = r
@@ -146,7 +162,7 @@ func backfillReferenceLinks(ctx context.Context, db *sql.DB, now time.Time) erro
 		var one int
 		err := db.QueryRowContext(ctx, `SELECT 1 FROM chat_messages WHERE message LIKE '%](alma://%' LIMIT 1`).Scan(&one)
 		if err == nil {
-			return errLeave
+			return leave("reference tokens")
 		}
 		if !errors.Is(err, sql.ErrNoRows) {
 			return err
@@ -168,7 +184,7 @@ func backfillReferenceLinks(ctx context.Context, db *sql.DB, now time.Time) erro
 			`SELECT 1 FROM chat_messages WHERE rowid BETWEEN ? AND ? AND message LIKE '%](alma://%' LIMIT 1`,
 			lo, hi).Scan(&one)
 		if err == nil {
-			return errLeave
+			return leave("reference tokens")
 		}
 		if !errors.Is(err, sql.ErrNoRows) {
 			return err
@@ -184,9 +200,9 @@ func backfillReferenceLinks(ctx context.Context, db *sql.DB, now time.Time) erro
 // write would do more with than Go does here (not an assistant message,
 // one that may produce gallery rows, text Go cannot index) or where
 // Node's loop throws.
-func cleanupStaleToolStates(ctx context.Context, db *sql.DB, now time.Time) error {
+func cleanupStaleToolStates(ctx context.Context, db *sql.DB, now time.Time, opts Options) error {
 	cutoff := jsISO(now.Add(-30 * time.Minute))
-	rows, err := db.QueryContext(ctx, `SELECT id, message FROM chat_messages
+	rows, err := db.QueryContext(ctx, `SELECT id, message, thread_id FROM chat_messages
                      WHERE (message LIKE '%"state":"input-available"%'
                         OR message LIKE '%"state":"input-streaming"%'
                         OR (message LIKE '%"type":"reasoning"%' AND message LIKE '%"state":"streaming"%'))
@@ -195,15 +211,15 @@ func cleanupStaleToolStates(ctx context.Context, db *sql.DB, now time.Time) erro
 	if err != nil {
 		return err
 	}
-	type row struct{ id, message string }
+	type row struct{ id, message, threadID string }
 	var list []row
 	for rows.Next() {
-		var id, msg sql.NullString
-		if err := rows.Scan(&id, &msg); err != nil {
+		var id, msg, threadID sql.NullString
+		if err := rows.Scan(&id, &msg, &threadID); err != nil {
 			rows.Close()
 			return err
 		}
-		list = append(list, row{id.String, msg.String})
+		list = append(list, row{id.String, msg.String, threadID.String})
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
@@ -218,7 +234,7 @@ func cleanupStaleToolStates(ctx context.Context, db *sql.DB, now time.Time) erro
 		if !changed {
 			continue
 		}
-		if err := updateMessageContent(ctx, db, r.id, out, now); err != nil {
+		if err := updateMessageContent(ctx, db, r.threadID, r.id, out, now, opts); err != nil {
 			return err
 		}
 		fixed++
@@ -234,16 +250,16 @@ func cleanupStaleToolStates(ctx context.Context, db *sql.DB, now time.Time) erro
 // is not Go's to write.
 func fixStaleParts(raw string) (*jsonx.Object, bool, error) {
 	if msgindexSurrogate(raw) {
-		return nil, false, errLeave
+		return nil, false, leave("lone surrogate")
 	}
 	v, err := jsonx.Parse([]byte(raw))
 	if err != nil {
-		return nil, false, errLeave // JSON.parse throws: Node's loop ends
+		return nil, false, leave("not JSON") // JSON.parse throws: Node's loop ends
 	}
 	msg, isObj := jsonx.AsObject(v)
 	if !isObj {
 		if v == nil {
-			return nil, false, errLeave // msg.parts of null throws
+			return nil, false, leave("null message") // msg.parts of null throws
 		}
 		return nil, false, nil // a primitive: msg.parts is undefined
 	}
@@ -253,14 +269,14 @@ func fixStaleParts(raw string) (*jsonx.Object, bool, error) {
 	}
 	parts, isArr := partsV.([]any)
 	if !isArr {
-		return nil, false, errLeave // .map is not a function
+		return nil, false, leave("parts not an array") // .map is not a function
 	}
 	updated := false
 	out := make([]any, len(parts))
 	for i, pv := range parts {
 		out[i] = pv
 		if pv == nil {
-			return nil, false, errLeave // part.type of null throws
+			return nil, false, leave("null part") // part.type of null throws
 		}
 		part, isObj := jsonx.AsObject(pv)
 		if !isObj {
@@ -305,19 +321,24 @@ func msgindexSurrogate(s string) bool {
 }
 
 // updateMessageContent is databaseService.updateMessageContent for an
-// assistant message with no gallery image: the row, the gallery rows
-// (syncGalleryImagesForMessage writes none, so only its DELETE), the FTS
-// row and the reference links. Anything else is errLeave, before a write.
-func updateMessageContent(ctx context.Context, db *sql.DB, id string, msg *jsonx.Object, now time.Time) error {
+// assistant message: the row, the gallery rows (syncGalleryImagesForMessage:
+// with no gallery image only its DELETE; with one, opts.Images, G468), the
+// FTS row and the reference links. Anything else is errLeave, before a
+// write.
+func updateMessageContent(ctx context.Context, db *sql.DB, threadID, id string, msg *jsonx.Object, now time.Time, opts Options) error {
 	if msg.Val("role") != "assistant" {
-		return errLeave // a user message also gets its time clues indexed
+		return leave("not assistant") // a user message also gets its time clues indexed
+	}
+	if _, ok := msgindex.Tokenize(msgindex.Text(msg)); !ok {
+		return leave("text not indexable")
 	}
 	stored := jsonx.MarshalString(msg)
 	if strings.Contains(stored, `"type":"file"`) || strings.Contains(stored, `"image_base64"`) || strings.Contains(stored, `"image_cache_file"`) {
-		return errLeave // gallery rows: Node decodes the images
-	}
-	if _, ok := msgindex.Tokenize(msgindex.Text(msg)); !ok {
-		return errLeave
+		// gallery rows: Node decodes the images, or Go's row-image code.
+		if opts.Images == nil || threadID == "" {
+			return leave("gallery images")
+		}
+		return updateImageRow(ctx, db, threadID, id, msg, now, opts)
 	}
 	res, err := db.ExecContext(ctx, `UPDATE chat_messages SET message = ?, updated_at = ? WHERE id = ?`, stored, jsISO(now), id)
 	if err != nil {

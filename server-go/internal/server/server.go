@@ -2371,9 +2371,12 @@ func (s *Server) runStartupSteps(ctx context.Context) {
 		s.earlyWhy = "steps off"
 		return
 	}
-	res := startup.Run(ctx, db, time.Now())
+	res := startup.RunWith(ctx, db, time.Now(), s.startupOptions())
 	if len(res.Left) > 0 {
 		s.earlyWhy = "step left: " + res.Left[0] // G371: a step name of the code
+		if res.Why != "" {
+			s.earlyWhy += ": " + res.Why // G468: which row check
+		}
 	}
 	s.lazyResets = len(res.Resets) // G19: Node's resume pass runs them
 	s.bootResets = res.Resets      // G51: or Go's, while Node is idle

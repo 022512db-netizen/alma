@@ -14,7 +14,7 @@ import (
 // text tokenized as the FTS index does): ok=false leaves the write to Node,
 // before anything was written (G279, an ACP tool part's stored state).
 func UpdateMessageContent(ctx context.Context, db *sql.DB, id string, msg *jsonx.Object, now time.Time) (bool, error) {
-	err := updateMessageContent(ctx, db, id, msg, now)
+	err := updateMessageContent(ctx, db, "", id, msg, now, Options{})
 	if errors.Is(err, errLeave) {
 		return false, nil
 	}
