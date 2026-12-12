@@ -343,12 +343,18 @@ func (s *Service) entryClaim(msg []byte, cl claimRef, plugins *bool) *enteredRow
 // edit or a regenerate is entered too. A retry or a regenerate saves no
 // user row: its enteredRow has no ID (Broadcast true: nothing to wait on).
 func (s *Service) entryClaimAs(msg []byte, cl claimRef, plugins *bool, idle bool) *enteredRow {
+	row, _ := s.entryClaimWhy(msg, cl, plugins, idle)
+	return row
+}
+
+// entryClaimWhy is entryClaimAs with why a nil row stays in Node (G452).
+func (s *Service) entryClaimWhy(msg []byte, cl claimRef, plugins *bool, idle bool) (*enteredRow, string) {
 	if cl.ID == "" || s.ctl == nil || !EntryClaimEnabled() {
-		return nil
+		return nil, "entry off"
 	}
 	if cl.Repeat {
 		log.Printf("[GoTurn] send %s on thread %s: entry stays in Node (a repeat send)", cl.ID, cl.ThreadID)
-		return nil
+		return nil, "a repeat send"
 	}
 	in := entryInputs{decision: cl.Decision, plugins: plugins, branches: idle}
 	// Node's held threads (G6a) are unknown until it reports them; with
@@ -386,28 +392,28 @@ func (s *Service) entryClaimAs(msg []byte, cl claimRef, plugins *bool, idle bool
 	}
 	if why := entryFallback(msg, in); why != "" {
 		log.Printf("[GoTurn] send %s on thread %s: entry stays in Node (%s)", cl.ID, cl.ThreadID, why)
-		return nil
+		return nil, why
 	}
 	if !entryRowInGo() || s.UserSave == nil {
 		log.Printf("[GoTurn] send %s on thread %s: entry would be Go's (forwarded: steps 2-4 not built)", cl.ID, cl.ThreadID)
-		return nil
+		return nil, "row step off"
 	}
 	if idle {
 		var f clientFrame
 		if json.Unmarshal(msg, &f) == nil {
 			if b := sendBranch(f.Data.UserMessage, f.Data.RetryOfMessageID, f.Data.ReplaceMessageID, f.Data.Regenerate); b == "retry" || b == "regenerate" || b == "followup" {
 				log.Printf("[GoTurn] send %s on thread %s: entry is Go's (a %s: no user row)", cl.ID, cl.ThreadID, b)
-				return &enteredRow{Broadcast: true}
+				return &enteredRow{Broadcast: true}, ""
 			}
 		}
 	}
 	row, why := s.entryUserRow(msg, cl)
 	if row == nil {
 		log.Printf("[GoTurn] send %s on thread %s: entry stays in Node (user row: %s)", cl.ID, cl.ThreadID, why)
-		return nil
+		return nil, "user row"
 	}
 	log.Printf("[GoTurn] send %s on thread %s: entry is Go's (user row %s)", cl.ID, cl.ThreadID, row.ID)
-	return row
+	return row, ""
 }
 
 // entryMetadataWhy is why a send's userMessageMetadata stays in Node; ""
@@ -679,4 +685,16 @@ func entryHold(threadID, rowID, message string) int64 {
 	}
 	log.Printf("[msgtree] thread %s: test hold %v on user row %s (in Node's prepare)", threadID, ctRowHold, rowID)
 	return ctRowHold.Milliseconds()
+}
+
+// entryWakeWhy is an entry why as a wake reason's fixed phrase: a metadata
+// why can name the client's key (G452).
+func entryWakeWhy(why string) string {
+	switch {
+	case why == "":
+		return "entry"
+	case strings.HasPrefix(why, "message metadata"):
+		return "entry: message metadata"
+	}
+	return "entry: " + why
 }

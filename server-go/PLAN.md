@@ -28824,3 +28824,12 @@ hand-off in recipes.go was a bare ErrDefer. Each now names its case
 array, null part, text or slot id or tool name not a string, anchor cuts
 a surrogate pair, ref kind a number, title or anchor label); a
 threadshttp deferral keeps its own why. TestG451RecipeWhy.
+
+## G452 — "given back: entry" says why the entry stayed in Node
+
+The idle driver gave a send back as "generate_response (given back:
+entry)" with the entry's why only in the log. entryClaimWhy returns it
+(entryClaimAs wraps it) and the wake reads "given back: entry: <why>":
+entryFallback's fixed phrases, "a repeat send", "entry off", "row step
+off", "user row"; a metadata why collapses to "message metadata" (it can
+name the client's key). TestG452EntryWakeWhy.

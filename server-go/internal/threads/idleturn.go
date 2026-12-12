@@ -121,7 +121,7 @@ func (s *Service) idleTurn(st *clientState, id string, msg []byte, cl claimRef) 
 	}
 	msg = s.withModel(msg) // G330
 	plugins := s.pluginGate(msg, cl)
-	row := s.entryClaimAs(msg, cl, plugins, true)
+	row, entryWhy := s.entryClaimWhy(msg, cl, plugins, true)
 	if s.OnEntry != nil {
 		s.OnEntry(cl.ThreadID, msg, row != nil)
 	}
@@ -134,7 +134,11 @@ func (s *Service) idleTurn(st *clientState, id string, msg []byte, cl claimRef) 
 		st.amu.Lock()
 		st.pre = &preClaim{msg: msg, cl: cl, plugins: plugins, row: fwd}
 		st.amu.Unlock()
-		s.attach(st, id, "generate_response (given back: "+s.givenBackWhy(why)+")")
+		back := s.givenBackWhy(why)
+		if why == "entry" {
+			back = entryWakeWhy(entryWhy) // G452
+		}
+		s.attach(st, id, "generate_response (given back: "+back+")")
 	}
 	if s.idleRun(msg, cl, row, toNode) {
 		s.idleDrain(st, id)
