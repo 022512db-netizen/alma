@@ -3149,7 +3149,9 @@
             "regionChina": "China",
             "regionSingapore": "Singapore",
             "regionEurope": "Europe",
-            "regionUnitedStates": "United States"
+            "regionUnitedStates": "United States",
+            "openaiCompatible": "OpenAI Compatible",
+            "baseUrl": "Base URL"
         },
         "chatUi": {
             "enableStreamingSoundEffects": "Enable streaming sound effects",

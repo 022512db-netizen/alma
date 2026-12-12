@@ -11,18 +11,20 @@ import (
 
 // Cloud speech providers (electron/speech): Deepgram, Soniox, Qwen
 // (DashScope), Doubao (Volcengine) and Xiaomi MiMo, for Speech Input
-// (whisper.provider) and Read Aloud (tts.provider); AssemblyAI and Gladia
-// for Speech Input only, Murf for Read Aloud only. Their keys and options
-// live once in speechProviders.<id>, shared by both pages:
+// (whisper.provider) and Read Aloud (tts.provider); AssemblyAI, Gladia and
+// any OpenAI-compatible /audio/transcriptions endpoint for Speech Input
+// only, Murf for Read Aloud only. Their keys and options live once in
+// speechProviders.<id>, shared by both pages:
 //
 //	{ apiKey, appId (doubao), region (dashscope: cn | intl; mimo: cn | sgp | ams;
-//	  assemblyai: us | eu),
+//	  assemblyai: us | eu), baseUrl (openai-compatible),
 //	  sttModel, ttsModel, ttsVoice, ttsResource (doubao),
 //	  ttsInstructions, ttsAutoInstructions (a speaking style) }
 //
-// A page shows the key (and Doubao's App ID); the model, voice, region and
-// speaking style fold under Advanced, with the server's default as each
-// placeholder.
+// A page shows the key; the model, voice, region and speaking style fold
+// under Advanced, with the server's default as each placeholder. OpenAI
+// Compatible shows its Base URL, Model and (optional) API Key at once:
+// there is no default endpoint to fold them behind (X: @Oxidane1).
 
 type speechProvider struct {
 	id, labelKey, label string
@@ -49,6 +51,7 @@ var speechProviders = []speechProvider{
 		sttModel: "mimo-v2.5-asr", ttsModel: "mimo-v2.5-tts", ttsVoice: "mimo_default"},
 	{id: "assemblyai", label: "AssemblyAI", sttModel: "assemblyai-stt-3-7", only: "stt"},
 	{id: "gladia", label: "Gladia", sttModel: "solaria-1", only: "stt"},
+	{id: speechOpenAICompat, labelKey: "settings.speechProviders.openaiCompatible", label: "OpenAI Compatible", sttModel: "whisper-1", only: "stt"},
 	{id: "murf", label: "Murf", ttsModel: "falcon-2.1", ttsVoice: "en-US-natalie", only: "tts"}, // or GEN3
 }
 
@@ -140,9 +143,22 @@ func speechProviderOpts(first selOpt, tts bool) []selOpt {
 	return opts
 }
 
-// speechKeyReady reports whether provider id has its key set.
+// speechOpenAICompat is the provider of any OpenAI-compatible
+// /audio/transcriptions endpoint (electron/speech/openai-compatible.ts).
+const speechOpenAICompat = "openai-compatible"
+
+// speechReadyField is the field a provider needs set before it is used:
+// its key, or OpenAI Compatible's Base URL (its key is optional).
+func speechReadyField(id string) string {
+	if id == speechOpenAICompat {
+		return "baseUrl"
+	}
+	return "apiKey"
+}
+
+// speechKeyReady reports whether provider id has its key (or Base URL) set.
 func (s *settingsWindow) speechKeyReady(id string) bool {
-	return strings.TrimSpace(s.str("speechProviders."+id+".apiKey")) != ""
+	return strings.TrimSpace(s.str("speechProviders."+id+"."+speechReadyField(id))) != ""
 }
 
 // speechField is a row whose control is an input bound to path.
@@ -161,6 +177,12 @@ func (s *settingsWindow) speechKeyRows(c *ui.Context, p *theme.Palette, sp speec
 	T := i18n.T
 	prefix := "speechProviders." + sp.id
 	key := T("settings.speechProviders.apiKey", "API Key")
+	if sp.id == speechOpenAICompat {
+		a2Mark(c, p, anchor, s.speechField(c, p, T("settings.speechProviders.baseUrl", "Base URL"), prefix+".baseUrl", "http://localhost:8000/v1", false))
+		s.speechField(c, p, T("settings.speechProviders.model", "Model"), prefix+".sttModel", sp.sttModel, false)
+		s.speechField(c, p, key, prefix+".apiKey", T("settings.speechProviders.optional", "Optional"), true)
+		return
+	}
 	a2Mark(c, p, anchor, s.speechField(c, p, key, prefix+".apiKey", key, true))
 }
 

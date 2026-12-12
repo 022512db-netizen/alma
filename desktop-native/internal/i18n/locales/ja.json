@@ -3101,7 +3101,9 @@
             "regionChina": "中国",
             "regionSingapore": "シンガポール",
             "regionEurope": "ヨーロッパ",
-            "regionUnitedStates": "アメリカ"
+            "regionUnitedStates": "アメリカ",
+            "openaiCompatible": "OpenAI 互換",
+            "baseUrl": "Base URL"
         },
         "chatUi": {
             "enableStreamingSoundEffects": "ストリーミング効果音を有効化",

@@ -19,6 +19,10 @@ func TestCloudSTT(t *testing.T) {
 		`{"whisper":{"provider":"assemblyai"},"speechProviders":{"assemblyai":{"apiKey":"a"}}}`:     "assemblyai",
 		`{"whisper":{"provider":"gladia"},"speechProviders":{"gladia":{"apiKey":"g"}}}`:             "gladia",
 		`{"whisper":{"provider":"murf"},"speechProviders":{"murf":{"apiKey":"m"}}}`:                 "",
+
+		// OpenAI Compatible needs its base URL; the key is optional (X: @Oxidane1).
+		`{"whisper":{"provider":"openai-compatible"},"speechProviders":{"openai-compatible":{"baseUrl":"http://h/v1"}}}`: "openai-compatible",
+		`{"whisper":{"provider":"openai-compatible"},"speechProviders":{"openai-compatible":{"apiKey":"k"}}}`:            "",
 	}
 	for in, want := range cases {
 		v, err := jsonx.Parse([]byte(in))

@@ -162,6 +162,8 @@ func (s *Service) run(ctx context.Context, id string, cfg *Config, req *Request)
 		out, err = c.doubao(ctx, cfg, req)
 	case "dashscope":
 		out, err = c.dashscope(ctx, cfg, req)
+	case openaiCompatibleID:
+		out, err = c.openaiCompatible(ctx, cfg, req)
 	default:
 		return nil, errDefer
 	}
@@ -337,9 +339,13 @@ func (s *Service) test(w http.ResponseWriter, r *http.Request, raw []byte, over 
 	if config != nil {
 		raws = config
 	}
-	cfg := resolve(raws)
+	cfg := resolve(id, raws)
 	if cfg == nil {
-		httpx.JSON(w, r, http.StatusOK, testAnswer(false, "error", "No API key"))
+		msg := "No API key"
+		if id == openaiCompatibleID {
+			msg = "No Base URL"
+		}
+		httpx.JSON(w, r, http.StatusOK, testAnswer(false, "error", msg))
 		return nil
 	}
 	req := &Request{MimeType: "audio/wav", FileName: "test.wav"}

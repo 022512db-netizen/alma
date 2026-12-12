@@ -2,8 +2,8 @@
 // electron/speech's transcribeCloud and testSpeechInput, and the routes
 // over them, POST /api/speech/transcribe and POST /api/speech/test.
 //
-// Deepgram, Soniox, AssemblyAI, Gladia, Xiaomi MiMo, Doubao (G194) and
-// Qwen on DashScope (G195) are ported. A key list (Node's key rotation)
+// Deepgram, Soniox, AssemblyAI, Gladia, Xiaomi MiMo, Doubao (G194),
+// Qwen on DashScope (G195) and OpenAI Compatible are ported. A key list (Node's key rotation)
 // is Node's, as is anything Go would have to answer after it can no
 // longer hand the request over.
 package cloudstt
@@ -23,7 +23,7 @@ import (
 // STTProviders is index.ts STT_PROVIDER_IDS; SpeechProviders adds Murf,
 // which only reads aloud.
 var (
-	STTProviders    = []string{"deepgram", "soniox", "dashscope", "doubao", "mimo", "assemblyai", "gladia"}
+	STTProviders    = []string{"deepgram", "soniox", "dashscope", "doubao", "mimo", "assemblyai", "gladia", openaiCompatibleID}
 	SpeechProviders = append(append([]string{}, STTProviders...), "murf")
 )
 
@@ -48,6 +48,8 @@ var errDefer = errors.New("cloudstt: defer to Node")
 // undefined.
 type Config struct {
 	APIKey, AppID, Region, STTModel string
+	// BaseURL is OpenAI Compatible's API root.
+	BaseURL string
 }
 
 // opt is JS optional member access on a parsed JSON value: undefined (nil)
@@ -59,18 +61,23 @@ func opt(v any, k string) any {
 	return nil
 }
 
-// resolve is index.ts resolve: nil without a key.
-func resolve(raw any) *Config {
-	key, _ := opt(raw, "apiKey").(string)
-	key = jsonx.TrimJS(key)
-	if key == "" {
-		return nil
-	}
+// resolve is index.ts resolve: nil without a key (OpenAI Compatible:
+// without a base URL; its key is optional).
+func resolve(id string, raw any) *Config {
 	str := func(k string) string {
 		s, _ := opt(raw, k).(string)
 		return jsonx.TrimJS(s)
 	}
-	return &Config{APIKey: key, AppID: str("appId"), Region: str("region"), STTModel: str("sttModel")}
+	key := str("apiKey")
+	base := ""
+	if id == openaiCompatibleID {
+		if base = str("baseUrl"); base == "" {
+			return nil
+		}
+	} else if key == "" {
+		return nil
+	}
+	return &Config{APIKey: key, AppID: str("appId"), Region: str("region"), STTModel: str("sttModel"), BaseURL: base}
 }
 
 // sttProviderFrom is index.ts sttProviderFrom over parsed settings.
@@ -79,7 +86,7 @@ func sttProviderFrom(settings any) (string, *Config) {
 	if !ok {
 		return "", nil
 	}
-	cfg := resolve(opt(opt(settings, "speechProviders"), id))
+	cfg := resolve(id, opt(opt(settings, "speechProviders"), id))
 	if cfg == nil {
 		return "", nil
 	}

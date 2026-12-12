@@ -71,14 +71,15 @@ func (a *App) spSettings() (model, lang string) {
 }
 
 // spCloud reports whether Settings → Speech Input picks a cloud provider with
-// its key set (whisper.provider, speechProviders.<id>.apiKey): the server
-// transcribes then (POST /api/speech/transcribe), with no model to load.
+// its key set (whisper.provider, speechProviders.<id>.apiKey; OpenAI
+// Compatible: its baseUrl): the server transcribes then (POST
+// /api/speech/transcribe), with no model to load.
 func (a *App) spCloud() bool {
 	id, _ := a.settingAt("whisper.provider").(string)
 	if !speechSTTProvider(id) {
 		return false
 	}
-	key, _ := a.settingAt("speechProviders." + id + ".apiKey").(string)
+	key, _ := a.settingAt("speechProviders." + id + "." + speechReadyField(id)).(string)
 	return strings.TrimSpace(key) != ""
 }
 

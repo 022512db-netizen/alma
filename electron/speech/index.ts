@@ -1,21 +1,23 @@
 /**
  * Cloud speech providers for speech input (whisper.provider) and read
  * aloud / voice replies (tts.provider): Deepgram, Soniox, Qwen (DashScope),
- * Doubao (Volcengine) and Xiaomi MiMo both ways, AssemblyAI and Gladia for
- * speech input only, Murf for read aloud only. Their keys live once in
+ * Doubao (Volcengine) and Xiaomi MiMo both ways, AssemblyAI, Gladia and any
+ * OpenAI-compatible /audio/transcriptions endpoint for speech input only,
+ * Murf for read aloud only. Their keys live once in
  * settings.speechProviders, shared by both directions:
  *
  *   whisper.provider: 'local' (default, on-device Whisper) | an STT provider id
  *   tts.provider:     a TTS provider id, or anything else for the on-device voice
  *   speechProviders.<id>: { apiKey, appId? (doubao), region? ('cn' | 'intl', dashscope;
  *                           'cn' | 'sgp' | 'ams', a MiMo Token Plan key's cluster;
- *                           'us' | 'eu', assemblyai),
+ *                           'us' | 'eu', assemblyai), baseUrl? (openai-compatible),
  *                           sttModel?, ttsModel?, ttsVoice?, ttsResource? (doubao),
  *                           ttsInstructions? (a speaking style, for the models
  *                           that take one), ttsAutoInstructions? (derive it
  *                           from what is read, style.ts) }
  *
- * A provider is used only when picked and its key is set; otherwise every
+ * A provider is used only when picked and its key is set (OpenAI Compatible:
+ * its base URL; the key is optional there); otherwise every
  * caller keeps the path it had (transcribeCloud / synthesizeCloudWav answer
  * null).
  */
@@ -27,6 +29,7 @@ import { deepgramSynthesize, deepgramTranscribe, DEEPGRAM_TTS_MAX_CHARS } from '
 import { doubaoSynthesize, doubaoTranscribe, DOUBAO_TTS_MAX_CHARS } from './doubao';
 import { mimoSynthesize, mimoTranscribe, MIMO_TTS_MAX_CHARS } from './mimo';
 import { gladiaTranscribe } from './gladia';
+import { openaiCompatibleTranscribe } from './openai-compatible';
 import { murfSynthesize, MURF_TTS_MAX_CHARS } from './murf';
 import { deriveSpeechStyle, type SpeechStyleSmallText } from './style';
 import type { DashscopeSocketOpener } from './dashscope-ws';
@@ -37,11 +40,11 @@ import { concatWavs, pcm16ToWav } from './wav';
 
 export type { SttResult } from './types';
 
-export const SPEECH_PROVIDER_IDS = ['deepgram', 'soniox', 'dashscope', 'doubao', 'mimo', 'assemblyai', 'gladia', 'murf'] as const;
+export const SPEECH_PROVIDER_IDS = ['deepgram', 'soniox', 'dashscope', 'doubao', 'mimo', 'assemblyai', 'gladia', 'openai-compatible', 'murf'] as const;
 export type SpeechProviderId = (typeof SPEECH_PROVIDER_IDS)[number];
 
 /** The providers that transcribe (speech input). */
-export const STT_PROVIDER_IDS = ['deepgram', 'soniox', 'dashscope', 'doubao', 'mimo', 'assemblyai', 'gladia'] as const satisfies readonly SpeechProviderId[];
+export const STT_PROVIDER_IDS = ['deepgram', 'soniox', 'dashscope', 'doubao', 'mimo', 'assemblyai', 'gladia', 'openai-compatible'] as const satisfies readonly SpeechProviderId[];
 export type SttProviderId = (typeof STT_PROVIDER_IDS)[number];
 /** The providers that speak (read aloud). */
 export const TTS_PROVIDER_IDS = ['deepgram', 'soniox', 'dashscope', 'doubao', 'mimo', 'murf'] as const satisfies readonly SpeechProviderId[];
@@ -61,6 +64,8 @@ export function isTtsProviderId(v: unknown): v is TtsProviderId {
 
 export interface SpeechProviderSettings {
     apiKey?: string;
+    /** openai-compatible: the API root its /audio/transcriptions is under. */
+    baseUrl?: string;
     appId?: string;
     region?: string;
     sttModel?: string;
@@ -82,15 +87,21 @@ type SettingsLike = {
     speechProviders?: Record<string, SpeechProviderSettings | undefined>;
 } | null;
 
+/**
+ * The provider's settings when it can be used: its key set, or, for
+ * OpenAI Compatible, its base URL (a self-hosted endpoint may take no key).
+ */
 function resolve<Id extends SpeechProviderId>(settings: SettingsLike, provider: Id): ResolvedProvider<Id> | null {
     const raw = settings?.speechProviders?.[provider];
     const apiKey = typeof raw?.apiKey === 'string' ? raw.apiKey.trim() : '';
-    if (!apiKey) return null;
     const str = (v: unknown) => (typeof v === 'string' && v.trim() !== '' ? v.trim() : undefined);
+    const baseUrl = provider === 'openai-compatible' ? str(raw?.baseUrl) : undefined;
+    if (provider === 'openai-compatible' ? !baseUrl : !apiKey) return null;
     return {
         id: provider,
         config: {
             apiKey,
+            ...(baseUrl ? { baseUrl } : {}),
             appId: str(raw?.appId),
             region: str(raw?.region),
             sttModel: str(raw?.sttModel),
@@ -200,6 +211,9 @@ export async function transcribeCloud(audio: Buffer, opts: TranscribeOptions, de
         case 'gladia':
             out = await gladiaTranscribe(cfg, req, fetch, { pollMs: deps.pollMs });
             break;
+        case 'openai-compatible':
+            out = await openaiCompatibleTranscribe(cfg, req, fetch);
+            break;
     }
     return { text: out.text, language: primaryLanguage(out.language) };
 }
@@ -230,7 +244,7 @@ export async function testSpeechInput(provider: unknown, config: SpeechProviderS
         whisper: { ...saved?.whisper, provider: id },
         speechProviders: config ? { ...saved?.speechProviders, [id]: config } : saved?.speechProviders,
     };
-    if (!sttProviderFrom(settings)) return { ok: false, error: 'No API key' };
+    if (!sttProviderFrom(settings)) return { ok: false, error: id === 'openai-compatible' ? 'No Base URL' : 'No API key' };
     try {
         if (sample) {
             const out = await transcribeCloud(sample.audio, { mimeType: sample.mimeType ?? 'audio/wav', fileName: 'test.wav', language: sample.language ?? null }, { ...deps, settings: () => settings });

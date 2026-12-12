@@ -171,7 +171,7 @@ func (a *App) whisperSections(c *ui.Context, p *theme.Palette) {
 			return
 		}
 		if sp, ok := speechProviderByID(s.str("whisper.provider")); ok && sp.stt() {
-			if sp.sttModel != "" || sp.id == "dashscope" {
+			if sp.sttModel != "" && sp.id != speechOpenAICompat || sp.id == "dashscope" {
 				s.speechAdvanced(c, p, "whisper", sp, false)
 			}
 			return
@@ -481,7 +481,7 @@ func (a *App) speechTestRun(s *settingsWindow, st *whisperState, sp speechProvid
 	}
 	prefix := "speechProviders." + sp.id + "."
 	config := map[string]any{}
-	for _, k := range []string{"apiKey", "appId", "region", "sttModel"} {
+	for _, k := range []string{"apiKey", "appId", "region", "sttModel", "baseUrl"} {
 		if v := strings.TrimSpace(s.str(prefix + k)); v != "" {
 			config[k] = v
 		}

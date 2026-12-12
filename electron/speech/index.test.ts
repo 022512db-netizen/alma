@@ -79,6 +79,7 @@ describe('transcribeCloud', () => {
             ['assemblyai', {}, 'https://api.assemblyai.com/v2/upload'],
             ['assemblyai', { region: 'eu' }, 'https://api.eu.assemblyai.com/v2/upload'],
             ['gladia', {}, 'https://api.gladia.io/v2/upload'],
+            ['openai-compatible', { baseUrl: 'http://localhost:8000/v1/' }, 'http://localhost:8000/v1/audio/transcriptions'],
         ];
         for (const [id, extra, url] of cases) {
             const f = mockFetch([new Response('{}', { status: 500 })]);

@@ -68,7 +68,7 @@ func ttsProviderFrom(settings any) (string, *ttsConfig) {
 		return "", nil
 	}
 	raw := opt(opt(settings, "speechProviders"), id)
-	cfg := resolve(raw)
+	cfg := resolve(id, raw)
 	if cfg == nil {
 		return "", nil
 	}

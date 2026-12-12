@@ -3148,7 +3148,9 @@
             "regionChina": "中国",
             "regionSingapore": "新加坡",
             "regionEurope": "欧洲",
-            "regionUnitedStates": "美国"
+            "regionUnitedStates": "美国",
+            "openaiCompatible": "OpenAI 兼容",
+            "baseUrl": "Base URL"
         },
         "chatUi": {
             "enableStreamingSoundEffects": "启用流式音效",
