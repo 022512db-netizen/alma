@@ -204,10 +204,10 @@ func TestG51RecoverAll(t *testing.T) {
 			frames = append(frames, string(frame))
 			return "c1", true, false
 		},
-		tasks: func() ([]*jsonx.Object, bool) {
+		tasks: func() ([]*jsonx.Object, string) {
 			v, _ := jsonx.Parse([]byte(`{"id":"k","parentThreadId":"sub","parentToolCallId":"c","result":{"error":"Process terminated on app restart"}}`))
 			o, _ := jsonx.AsObject(v)
-			return []*jsonx.Object{o}, true
+			return []*jsonx.Object{o}, ""
 		},
 		need: func(r string) { needs = append(needs, r) },
 	}
@@ -243,9 +243,9 @@ func TestG51RecoverAll(t *testing.T) {
 		t.Fatalf("needs %v", needs)
 	}
 	// An unreadable tasks.json hands the thread over.
-	d.tasks = func() ([]*jsonx.Object, bool) { return nil, false }
+	d.tasks = func() ([]*jsonx.Object, string) { return nil, "tasks file not JSON" }
 	recoverAll(context.Background(), threads[:1], path, d)
-	if len(needs) != 1 || needs[0] != "startup recovery: tasks.json unreadable" {
+	if len(needs) != 1 || needs[0] != "startup recovery: tasks file not JSON" {
 		t.Fatalf("needs %v", needs)
 	}
 }

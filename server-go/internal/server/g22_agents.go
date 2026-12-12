@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
@@ -51,6 +52,14 @@ func readIdleTaskFile() (path string, ids []string, recs []*jsonx.Object, ok boo
 // readIdleTaskFileWhy is readIdleTaskFile with why Go left the file to
 // Node, a fixed phrase ("" when it read it; G418).
 func readIdleTaskFileWhy() (path string, ids []string, recs []*jsonx.Object, why string) {
+	return readTaskFileWhy(false)
+}
+
+// readTaskFileWhy: loose reads lone surrogate escapes as U+FFFD, for a
+// reader that compares only id, resumeFrom and parentThreadId and the
+// fixed result words; a record whose id, resumeFrom or parentThreadId
+// then holds U+FFFD is still Node's (G445).
+func readTaskFileWhy(loose bool) (path string, ids []string, recs []*jsonx.Object, why string) {
 	p, err := idleTaskFile()
 	if err != nil {
 		return "", nil, nil, "no home folder"
@@ -62,7 +71,8 @@ func readIdleTaskFileWhy() (path string, ids []string, recs []*jsonx.Object, why
 	if err != nil {
 		return "", nil, nil, "tasks file unreadable"
 	}
-	if loneSurrogateEsc.Match(data) {
+	lone := loneSurrogateEsc.Match(data)
+	if lone && !loose {
 		return "", nil, nil, "tasks file lone surrogate"
 	}
 	v, err := jsonx.Parse(data)
@@ -90,6 +100,13 @@ func readIdleTaskFileWhy() (path string, ids []string, recs []*jsonx.Object, why
 		if i, seen := at[id]; seen {
 			recs[i] = t // Map.set keeps the first place
 			continue
+		}
+		if lone {
+			for _, k := range []string{"id", "resumeFrom", "parentThreadId"} {
+				if s, _ := t.Val(k).(string); strings.ContainsRune(s, utf8.RuneError) {
+					return "", nil, nil, "tasks file lone surrogate"
+				}
+			}
 		}
 		at[id] = len(recs)
 		ids = append(ids, id)

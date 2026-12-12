@@ -24,7 +24,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 	"log"
 	"os"
 	"path/filepath"
@@ -107,7 +106,13 @@ func (s *Server) recoveryIdle(ctx context.Context, db *sql.DB) {
 	list, err := recoveryThreads(ctx, db, s.bootResets, time.Now())
 	if err != nil {
 		log.Printf("[StartupRecovery] threads to resume: %v; Node's pass reads them", err)
-		s.need("startup recovery unreadable")
+		// G445: a fixed phrase says which read failed
+		why := "threads unreadable"
+		var re recoveryErr
+		if errors.As(err, &re) {
+			why = string(re)
+		}
+		s.need("startup recovery: " + why)
 		return
 	}
 	if len(list) == 0 || !s.recov.install(list) {
@@ -132,7 +137,7 @@ type recoveryDeps struct {
 	busy      func(threadID string) bool
 	model     func(ctx context.Context, db *sql.DB, threadID, preferred string, threadModel any) (string, string)
 	startTurn func(threadID string, frame []byte) (claim string, sent, busy bool)
-	tasks     func() ([]*jsonx.Object, bool)
+	tasks     func() ([]*jsonx.Object, string)
 	need      func(reason string)
 }
 
@@ -143,9 +148,9 @@ func (s *Server) recoveryDeps() recoveryDeps {
 		model: func(ctx context.Context, db *sql.DB, threadID, preferred string, threadModel any) (string, string) {
 			return s.automatedTurnModel(ctx, db, threadID, "StartupRecovery", preferred, threadModel)
 		},
-		tasks: func() ([]*jsonx.Object, bool) {
-			_, _, recs, ok := readIdleTaskFile()
-			return recs, ok
+		tasks: func() ([]*jsonx.Object, string) {
+			_, _, recs, why := readTaskFileWhy(true)
+			return recs, why
 		},
 	}
 }
@@ -211,7 +216,7 @@ func recoveryThreads(ctx context.Context, db *sql.DB, resets []startup.Reset, no
 		if !nan && age > window {
 			continue
 		}
-		msg, err := lastThreadMessage(ctx, db, c.t.id)
+		msg, err := lastThreadMessageAs(ctx, db, c.t.id, true)
 		if err != nil {
 			return nil, err
 		}
@@ -237,35 +242,48 @@ func recoveryThreads(ctx context.Context, db *sql.DB, resets []startup.Reset, no
 	return out, nil
 }
 
+// recoveryErr is a recovery read's failure, a fixed phrase (G445).
+type recoveryErr string
+
+func (e recoveryErr) Error() string { return string(e) }
+
 // lastThreadMessage is getLastMessageByThreadId, parsed as Node does (a
 // stored string parsed again); nil when the thread has none. A message Go
 // cannot read as Node would is an error.
 func lastThreadMessage(ctx context.Context, db *sql.DB, threadID string) (*jsonx.Object, error) {
+	return lastThreadMessageAs(ctx, db, threadID, false)
+}
+
+// lastThreadMessageAs: loose reads lone surrogate escapes as U+FFFD, for a
+// reader that only compares the role and the parts' type, state and
+// errorText with fixed words, which no string holding one equals (G445).
+func lastThreadMessageAs(ctx context.Context, db *sql.DB, threadID string, loose bool) (*jsonx.Object, error) {
 	var raw string
 	err := db.QueryRowContext(ctx, `SELECT message FROM chat_messages WHERE thread_id = ? ORDER BY timestamp DESC LIMIT 1`, threadID).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, err
+		log.Printf("[StartupRecovery] thread %s: last message: %v", threadID, err)
+		return nil, recoveryErr("last message unreadable")
 	}
-	if loneSurrogateEsc.MatchString(raw) {
-		return nil, fmt.Errorf("thread %s: last message has a lone surrogate", threadID)
+	if !loose && loneSurrogateEsc.MatchString(raw) {
+		return nil, recoveryErr("last message lone surrogate")
 	}
 	v, err := jsonx.Parse([]byte(raw))
 	if err != nil {
-		return nil, fmt.Errorf("thread %s: last message: %w", threadID, err)
+		return nil, recoveryErr("last message not JSON")
 	}
 	if str, ok := v.(string); ok {
-		if loneSurrogateEsc.MatchString(str) {
-			return nil, fmt.Errorf("thread %s: last message has a lone surrogate", threadID)
+		if !loose && loneSurrogateEsc.MatchString(str) {
+			return nil, recoveryErr("last message lone surrogate")
 		}
 		if v, err = jsonx.Parse([]byte(str)); err != nil {
-			return nil, fmt.Errorf("thread %s: last message: %w", threadID, err)
+			return nil, recoveryErr("last message not JSON")
 		}
 	}
 	if v == nil {
-		return nil, fmt.Errorf("thread %s: last message is null", threadID) // Node throws reading its role
+		return nil, recoveryErr("last message null") // Node throws reading its role
 	}
 	msg, _ := jsonx.AsObject(v) // another value has no role: not resumed, no context
 	return msg, nil
@@ -321,9 +339,9 @@ func recoverAll(ctx context.Context, threads []recoverThread, path string, d rec
 // recoverOne is resumeInterruptedTask with no subagent to resume; a
 // reason when the thread is Node's.
 func recoverOne(ctx context.Context, t recoverThread, d recoveryDeps) string {
-	recs, ok := d.tasks()
-	if !ok {
-		return "tasks.json unreadable"
+	recs, why := d.tasks()
+	if why != "" {
+		return why
 	}
 	if interruptedSubagents(recs, t.id) {
 		return "interrupted subagents"

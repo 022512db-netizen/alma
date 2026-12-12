@@ -28758,3 +28758,15 @@ transaction (children re-parented to the nearest kept ancestor, ids
 dropped from activePath), then their FTS rows and reference links go. A
 lone surrogate escape in a notice or its thread's metadata still leaves it
 to Node. The sentinel rules moved to internal/nooutput (cronops uses it).
+
+## G445 — startup recovery: lone surrogates, fixed whys
+
+"startup recovery unreadable" and "startup recovery: tasks.json
+unreadable" (shown as ":host unreadable", the cleaner took tasks.json for
+a host) woke Node. Picking the threads reads the last message loosely (a
+lone surrogate escape becomes U+FFFD: only role and part type/state/
+errorText are compared, which no such string equals), and so does the
+subagent check's tasks.json read, unless an id, resumeFrom or
+parentThreadId holds one. What still goes to Node says why in fixed words
+("last message null", "tasks file not JSON", ...); tasks.json is kept by
+the wake cleaner.

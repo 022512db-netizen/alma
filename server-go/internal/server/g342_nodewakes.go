@@ -125,7 +125,7 @@ var (
 	wakeLongID = regexp.MustCompile(`[A-Za-z0-9_-]*[0-9][A-Za-z0-9_-]{11,}`)
 	wakeHost   = regexp.MustCompile(`[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+`)
 	// wakeFiles are Alma's own file names a reason may give.
-	wakeFiles = map[string]bool{"hooks.json": true, "jobs.json": true, "mcp.json": true, "settings.json": true, "package.json": true, "go-plugin-live.json": true, "go-plugin-lists.json": true}
+	wakeFiles = map[string]bool{"hooks.json": true, "jobs.json": true, "mcp.json": true, "settings.json": true, "package.json": true, "go-plugin-live.json": true, "go-plugin-lists.json": true, "tasks.json": true}
 )
 
 // cleanWakeReason is the reason as the event carries it: the kind is its
