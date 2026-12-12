@@ -46,6 +46,8 @@ struct ChatThread: Identifiable, Sendable, Equatable {
     /// The desktop GTD sidebar's status (`metadata.gtdStatus`): inbox,
     /// todo, in_progress, done or archived. Inbox when unset.
     private(set) var gtdStatus: String
+    /// Archived on the computer: off Chats and Projects, under Archived.
+    var isArchived: Bool { gtdStatus == "archived" }
     /// Thread labels it carries (`metadata.labelIds`).
     private(set) var labelIds: [String]
     /// Pinned among the favorites (the GTD sidebar's top), and its order there.

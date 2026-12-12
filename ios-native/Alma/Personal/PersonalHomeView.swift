@@ -17,8 +17,11 @@ enum PersonalRoute {
     static let sessions = "alma-route:sessions"
     /// Deleted chats, kept on the Mac for 30 days.
     static let trash = "alma-route:trash"
+    /// Chats archived on the computer (`metadata.gtdStatus` "archived"),
+    /// kept off Chats and Projects as the desktop keeps them.
+    static let archived = "alma-route:archived"
 
-    static func isPersonalPage(_ id: String) -> Bool { id == threads || id == memory || id == home || id == sessions || id == trash }
+    static func isPersonalPage(_ id: String) -> Bool { id == threads || id == memory || id == home || id == sessions || id == trash || id == archived }
 }
 
 enum PersonalTab: Hashable {

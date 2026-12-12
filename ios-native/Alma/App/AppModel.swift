@@ -1379,6 +1379,32 @@ final class AppModel {
         upsert(t)
     }
 
+    /// Back out of Archived, under the GTD status it had before
+    /// (`metadata.archivedFrom`, Inbox when unknown), as the desktop's
+    /// Unarchive does. Applied here at once; the Mac's `thread_updated`
+    /// broadcast confirms it.
+    func unarchiveThread(_ id: String) async {
+        guard let api, let i = threads.firstIndex(where: { $0.id == id }), threads[i].isArchived else { return }
+        let before = threads[i].raw
+        let from = before["metadata"]?["archivedFrom"]?.string ?? ""
+        let to = from.isEmpty || from == "archived" ? "inbox" : from
+        var meta: [String: JSONValue] = [:]
+        if case .object(let m)? = before["metadata"] { meta = m }
+        meta["gtdStatus"] = .string(to)
+        meta["archivedFrom"] = nil
+        var next: [String: JSONValue] = [:]
+        if case .object(let o) = before { next = o }
+        next["metadata"] = .object(meta)
+        threadsFetchSeq &+= 1
+        threads[i].apply(.object(next))
+        do {
+            try await api.updateThread(id, fields: ["metadata": ["gtdStatus": .string(to), "archivedFrom": .null], "skipUpdatedAt": .bool(true)])
+        } catch {
+            if self.api === api, let j = threads.firstIndex(where: { $0.id == id }) { threads[j].apply(before) }
+            Log.app.error("unarchiveThread failed: \(error.localizedDescription)")
+        }
+    }
+
     /// Name a chat. Applied here at once so the list and the open chat
     /// both show it; the Mac's `thread_updated` broadcast confirms it.
     func renameThread(_ id: String, to title: String) async {

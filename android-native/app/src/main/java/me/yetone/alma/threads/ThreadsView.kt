@@ -334,7 +334,11 @@ fun ThreadsView(app: AppModel) {
         // Beside the list the personal conversation has its own row on top.
         val all = if (personalEntryShown && personalId != null) threadsNow.filter { it.id != personalId } else threadsNow
         // A chat under New Replies is there, until it's read or runs again.
-        val base = all.filter { NewReplies.onMainList(it, unseenNow, q.isNotEmpty(), keepsReplies = layout != ThreadsLayout.Recents) }
+        // An archived chat is off Chats and Projects, as on the desktop: GTD
+        // lists it under Archived, the Archived row at the foot opens the
+        // rest, and a search still finds it (Discord: Shrimp).
+        val keepsArchived = layout == ThreadsLayout.Gtd || q.isNotEmpty()
+        val base = all.filter { NewReplies.onMainList(it, unseenNow, q.isNotEmpty(), keepsReplies = layout != ThreadsLayout.Recents) && (keepsArchived || !it.isArchived) }
         // Chats Alma started in the background sit one row away (the
         // "Background sessions" row), unless the reader kept one; a search
         // finds them.
@@ -345,6 +349,10 @@ fun ThreadsView(app: AppModel) {
     // What the "Background sessions" row at the foot of the list opens.
     val backgroundCount = remember(threadsNow, favoritesNow, searching) {
         if (searching) 0 else threadsNow.count { BackgroundSessions.tucked(it, app.isFavorited(it)) }
+    }
+    // What the "Archived" row at the foot of the list opens (outside GTD).
+    val archivedCount = remember(threadsNow, searching, layout) {
+        if (searching || layout == ThreadsLayout.Gtd) 0 else threadsNow.count { it.isArchived }
     }
     // Starred chats lead their own project (568790d2), counting a star still on its way.
     // A picked workspace's projects still on this computer (none left keeps
@@ -790,8 +798,13 @@ fun ThreadsView(app: AppModel) {
                                     if (wide) path.set(listOf(BackgroundSessions.ROUTE)) else path.push(BackgroundSessions.ROUTE)
                                 }
                             }
+                            if (app.threadsLoaded && archivedCount > 0) {
+                                footEntry("archived-entry", ArchivedThreads.ROUTE, "Archived", "archivebox", showsGroups, archivedCount, gapAbove = backgroundCount > 0) {
+                                    if (wide) path.set(listOf(ArchivedThreads.ROUTE)) else path.push(ArchivedThreads.ROUTE)
+                                }
+                            }
                             if (app.threadsLoaded && !searching) {
-                                trashEntry(showsGroups, gapAbove = backgroundCount > 0) {
+                                trashEntry(showsGroups, gapAbove = backgroundCount > 0 || archivedCount > 0) {
                                     if (wide) path.set(listOf(RecentlyDeleted.ROUTE)) else path.push(RecentlyDeleted.ROUTE)
                                 }
                             }
@@ -947,6 +960,7 @@ fun ThreadsView(app: AppModel) {
         else if (id == me.yetone.alma.personal.PersonalRoute.MEMORY) androidx.compose.runtime.CompositionLocalProvider(me.yetone.alma.app.LocalApp provides app) { me.yetone.alma.personal.MemoryView() }
         else if (id == BackgroundSessions.ROUTE) BackgroundSessionsView(app, actions)
         else if (id == RecentlyDeleted.ROUTE) RecentlyDeletedView(app)
+        else if (id == ArchivedThreads.ROUTE) ArchivedThreadsView(app, actions)
         else if (AgentRoute.isAgentPage(id)) {
             // herdr's list over a phone's chats keeps the side switch (Discord: Alex).
             androidx.compose.runtime.CompositionLocalProvider(LocalSidePick provides (if (!wide && id == AgentRoute.HOME) ({ s: SidebarSide -> pickSide(s) }) else null)) {
@@ -1359,6 +1373,7 @@ internal fun ThreadListRow(t: ChatThread, project: String?, inCard: Boolean, fir
             MenuItem("Rename", "pencil", enabled = app.status.isOnline) { a.rename(t) },
             if (unread) MenuItem("Mark as Read", "checkmark.message") { app.newReplies.markSeen(t.id) } else null,
             MenuItem("Copy Reference", "at") { a.copyReference(t) },
+            if (t.isArchived) MenuItem("Unarchive", "tray", enabled = app.status.isOnline) { app.scope.launch { app.unarchiveThread(t.id) } } else null,
             MenuItem(if (app.isFavorited(t)) "Unfavorite" else "Favorite", if (app.isFavorited(t)) "star.slash" else "star") { app.scope.launch { app.toggleFavorite(t) } },
             if (a.picking == null && a.pick != null) MenuItem("Select", "checkmark.circle") { a.pick.invoke(t.id) } else null,
             MenuItem("Delete", "trash", destructive = true) { app.scope.launch { app.deleteThread(t.id) } },

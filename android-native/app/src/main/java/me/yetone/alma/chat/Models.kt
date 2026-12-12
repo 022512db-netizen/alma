@@ -38,6 +38,8 @@ data class ChatThread(
     /** The desktop GTD sidebar's status (`metadata.gtdStatus`): inbox, todo,
      *  in_progress, done or archived. Inbox when unset. */
     val gtdStatus: String = raw["metadata"]?.get("gtdStatus")?.string?.ifEmpty { null } ?: "inbox"
+    /** Archived on the computer: off Chats and Projects, under Archived. */
+    val isArchived: Boolean get() = gtdStatus == "archived"
     /** Thread labels it carries (`metadata.labelIds`). */
     val labelIds: List<String> = raw["metadata"]?.get("labelIds")?.array?.mapNotNull { it.string } ?: emptyList()
     /** Pinned among the favorites (the GTD sidebar's top), and its order there. */

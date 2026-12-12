@@ -1966,3 +1966,6 @@
 "legion.home.empty" = "还没有小队";
 "legion.home.emptyHint" = "在电脑上的军团里组建小队，这里就会出现。";
 "legion.deploy.task" = "要小队做什么？";
+
+/* Archived chats page (ArchivedThreadsView.swift). */
+"Unarchive" = "取消归档";

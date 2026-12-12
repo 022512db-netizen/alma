@@ -380,8 +380,13 @@ struct ThreadsView: View {
         // once read as a glitch (Discord: Been): there it stays in its
         // group too, and New Replies is a way to it.
         let keepsReplies = layout != .recents
+        // An archived chat is off Chats and Projects, as on the desktop: GTD
+        // lists it under Archived, the Archived row at the foot opens the
+        // rest, and a search still finds it (Discord: Shrimp).
+        let keepsArchived = layout == .gtd
         let base = all.filter { t in
-            !removed.contains(t.id) && (!q.isEmpty || (later[t.id] == nil && (keepsReplies || unseen[t.id] == nil || t.isGenerating)))
+            !removed.contains(t.id) && (!q.isEmpty || (later[t.id] == nil && (keepsReplies || unseen[t.id] == nil || t.isGenerating)
+                && (keepsArchived || !t.isArchived)))
         }
         // Chats Alma started in the background sit one row away (see
         // `sessionsEntry`), unless the reader kept one; a search finds them.
@@ -395,6 +400,11 @@ struct ThreadsView: View {
     /// Off the main list: a background run nobody favorited or pinned.
     fileprivate static func tucked(_ t: ChatThread, favorited: Bool) -> Bool {
         t.isBackgroundRun && !favorited && t.sidebarPinSlot == nil
+    }
+
+    /// What the Archived row counts: off the list outside GTD.
+    private var archivedCount: Int {
+        layout == .gtd ? 0 : app.threads.lazy.filter(\.isArchived).count
     }
 
     /// What the "Background sessions" row opens.
@@ -655,6 +665,8 @@ struct ThreadsView: View {
             BackgroundSessionsView()
         } else if id == PersonalRoute.trash {
             RecentlyDeletedView()
+        } else if id == PersonalRoute.archived {
+            ArchivedThreadsView()
         } else if AgentRoute.isAgentPage(id) {
             // herdr's pages draw their headers too: pushed over the list's,
             // a bar of their own came in apart from the page.
@@ -1523,6 +1535,9 @@ struct ThreadsView: View {
         }
         if !searching {
             laterSection
+        }
+        if app.threadsLoaded, !searching, archivedCount > 0 {
+            footerEntry(PersonalRoute.archived, title: "Archived", systemImage: "archivebox", count: archivedCount, hint: nil)
         }
         if app.threadsLoaded, !searching {
             trashEntry

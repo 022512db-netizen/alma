@@ -1487,3 +1487,6 @@
 "After a chat with many tool calls, Alma saves what it learned as a skill." = "一段调用了很多工具的对话结束后，Alma 会把学到的做法直接存成技能。";
 "After a chat with many tool calls, Alma suggests a skill under the reply for you to create or dismiss." = "一段调用了很多工具的对话结束后，Alma 会在回复下面建议一个技能，由你决定创建还是忽略。";
 "%@ is waiting for you to confirm an action. Answer it above first." = "%@ 在等你确认一个操作，先在上面回答它";
+
+"No archived chats" = "没有已归档的对话";
+"Unarchive" = "取消归档";

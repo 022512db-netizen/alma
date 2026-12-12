@@ -1501,6 +1501,26 @@ class AppModel {
             }
     }
 
+    /** Back out of Archived, under the GTD status it had before
+     *  (`metadata.archivedFrom`, Inbox when unknown), as the desktop's
+     *  Unarchive does. Applied here at once; the computer's
+     *  `thread_updated` broadcast confirms it. */
+    suspend fun unarchiveThread(id: String) {
+        val api = api ?: return
+        val before = threads.firstOrNull { it.id == id }?.takeIf { it.isArchived } ?: return
+        val from = before.raw["metadata"]?.get("archivedFrom")?.string.orEmpty()
+        val to = if (from.isEmpty() || from == "archived") "inbox" else from
+        val meta = (before.raw["metadata"]?.obj ?: emptyMap()) + mapOf("gtdStatus" to JsonValue.Str(to)) - "archivedFrom"
+        val next = JsonValue.Obj((before.raw.obj ?: emptyMap()) + ("metadata" to JsonValue.Obj(meta)))
+        threadsFetchSeq++
+        patchThread(id) { it.apply(next) }
+        runCatching { api.updateThread(id, JsonValue.of("metadata" to mapOf("gtdStatus" to to, "archivedFrom" to null), "skipUpdatedAt" to true)) }
+            .onFailure { err ->
+                if (this.api === api) patchThread(id) { it.apply(before.raw) }
+                Log.app.error("unarchiveThread failed: ${err.message}")
+            }
+    }
+
     suspend fun setThreadModel(id: String, model: String) {
         val api = api ?: return
         patchThread(id) { it.copy(model = model) }
