@@ -43,10 +43,12 @@ func (s *Service) gitWorkspace(w http.ResponseWriter, r *http.Request, db *sql.D
 }
 
 // gitReadWorkspace is gitWorkspace for the routes that only run git (status,
-// diff, log, branches, remotes): on a remote workspace they run it on the
-// host over ssh, as Node's buildRemoteGitArgs does (G378; kill switch
-// ALMA_NODE_REMOTE_GIT=1). The routes that also touch the workspace's files
-// stay Node's there.
+// diff, log, branches, remotes; since G386 also stage, unstage, discard,
+// commit, branch changes, push, pull, fetch and stash): on a remote
+// workspace they run it on the host over ssh, as Node's buildRemoteGitArgs
+// does (G378; kill switch ALMA_NODE_REMOTE_GIT=1). The routes that also
+// touch the workspace's files (init, worktrees, rebase, conflicts) stay
+// Node's there.
 func (s *Service) gitReadWorkspace(w http.ResponseWriter, r *http.Request, db *sql.DB) (*workspace, *git, error) {
 	ws, err := s.lookup(w, r, db)
 	if err != nil || ws == nil {
@@ -247,7 +249,7 @@ func (s *Service) gitPaths(prefix string, fn func(*git, []string) error) router.
 			}
 			paths[i] = p
 		}
-		_, g, err := s.gitWorkspace(w, r, db)
+		_, g, err := s.gitReadWorkspace(w, r, db)
 		if err != nil || g == nil {
 			return err
 		}
@@ -265,7 +267,7 @@ func (s *Service) gitSimple(prefix string, fn func(*git) error) router.Handler {
 		if db == nil {
 			return errDefer
 		}
-		_, g, err := s.gitWorkspace(w, r, db)
+		_, g, err := s.gitReadWorkspace(w, r, db)
 		if err != nil || g == nil {
 			return err
 		}
@@ -335,7 +337,7 @@ func (s *Service) gitCommit(w http.ResponseWriter, r *http.Request, raw []byte, 
 		httpx.Error(w, r, 400, "Commit message is required")
 		return nil
 	}
-	_, g, err := s.gitWorkspace(w, r, db)
+	_, g, err := s.gitReadWorkspace(w, r, db)
 	if err != nil || g == nil {
 		return err
 	}
@@ -447,7 +449,7 @@ func (s *Service) branchOp(field string, args func(b *jsonx.Object, name string)
 			httpx.Error(w, r, 400, "Branch name is required")
 			return nil
 		}
-		_, g, err := s.gitWorkspace(w, r, db)
+		_, g, err := s.gitReadWorkspace(w, r, db)
 		if err != nil || g == nil {
 			return err
 		}
@@ -522,7 +524,7 @@ func (s *Service) remoteOp(w http.ResponseWriter, r *http.Request, raw []byte, o
 	if !ok1 || !ok2 {
 		return errDefer
 	}
-	_, g, err := s.gitWorkspace(w, r, db)
+	_, g, err := s.gitReadWorkspace(w, r, db)
 	if err != nil || g == nil {
 		return err
 	}
@@ -581,7 +583,7 @@ func (s *Service) gitStashes(w http.ResponseWriter, r *http.Request, _ []byte, _
 	if db == nil {
 		return errDefer
 	}
-	_, g, err := s.gitWorkspace(w, r, db)
+	_, g, err := s.gitReadWorkspace(w, r, db)
 	if err != nil || g == nil {
 		return err
 	}
@@ -606,7 +608,7 @@ func (s *Service) gitStashPush(w http.ResponseWriter, r *http.Request, raw []byt
 	if !ok {
 		return errDefer
 	}
-	_, g, err := s.gitWorkspace(w, r, db)
+	_, g, err := s.gitReadWorkspace(w, r, db)
 	if err != nil || g == nil {
 		return err
 	}
@@ -631,7 +633,7 @@ func (s *Service) gitStashIndex(op, _ string) router.Handler {
 		if !ok {
 			return errDefer
 		}
-		_, g, err := s.gitWorkspace(w, r, db)
+		_, g, err := s.gitReadWorkspace(w, r, db)
 		if err != nil || g == nil {
 			return err
 		}

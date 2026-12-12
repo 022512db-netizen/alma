@@ -28032,3 +28032,13 @@ daemon's writeFile {b64, mkdirp: true} at resolveWorkspaceEntry (POSIX),
 and unique=1 asks the daemon's stat for each candidate name, any failure
 counting as free. A daemon error is 500 "Failed to upload file: <message>".
 Test TestG385RemoteUpload.
+
+## G386: a remote workspace's git writes in Go
+
+Stage, unstage (all), discard, commit, checkout and branch changes, push,
+pull, fetch and the stash routes only run git, and Node runs them on a
+remote workspace's host over ssh like the reads. They now take
+gitReadWorkspace (G378's ssh runner) instead of deferring. init (writes
+.gitignore), worktrees, rebase and conflicts read or write the folder
+itself and stay Node's there. Kill switch ALMA_NODE_REMOTE_GIT=1. Test
+TestG386RemoteGitWrites (fake ssh = the test binary).
