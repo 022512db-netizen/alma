@@ -485,6 +485,7 @@ import { withInferredReasoningLevels } from './reasoning-levels';
 import { DEEPSEEK_REASONING_LEVELS, createDeepSeekLanguageModel } from './deepseek-language-model';
 import { withUniversalMultimodalInput } from './multimodal-input';
 import { withDsmlToolCalls } from './dsml-tool-calls';
+import { withThinkTags } from './think-tags';
 import { splitToolCallMiddleware } from './hermes-split-tool-calls';
 import { getStatelessResponseProviderKeys, stripUnpersistedResponseItemIds } from './stateless-responses';
 import {
@@ -14340,6 +14341,10 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         // active, leave JSON <tool_call> blocks to hermes itself so its contract stays
         // intact while DSML and Qwen3-Coder XML are still recovered.
         if (provider.type !== 'acp') {
+            // A reasoning summary a gateway wraps in <think>/<thinking> in the
+            // text becomes reasoning, under the DSML layer so that never
+            // reads it as markup (think-tags.ts, Discord: xiaoyumuxi).
+            model = withThinkTags(model);
             model = withDsmlToolCalls(model, { allowJsonToolCall: !usedHermes });
         }
 

@@ -572,8 +572,12 @@ func (r *Runner) dbModelWith(p *nodebridge.TurnPrepareResponse, fetch providerut
 // none, so a DSML layer under it never knew a tool and let the markup through
 // as text — a routing-group DeepSeek with no catalog entry answered a few
 // words, then DSML the reply hides, and no tool ran (Discord: WuSix).
+//
+// A <think>/<thinking> reasoning summary a gateway leaves in the text is
+// taken out between the two, as getAIModel's withThinkTags (Discord:
+// xiaoyumuxi), so the DSML layer never reads it as markup.
 func withHermesDSML(m provider.LanguageModel, hermesOn bool) provider.LanguageModel {
-	return withDSMLToolCallsOpts(withHermes(m, hermesOn), !hermesOn)
+	return withDSMLToolCallsOpts(withThinkTags(withHermes(m, hermesOn)), !hermesOn)
 }
 
 // withHermes is getAIModel's hermesToolMiddleware wrap (withTools and no
