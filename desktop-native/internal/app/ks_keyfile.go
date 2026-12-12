@@ -23,9 +23,16 @@ import (
 // Service itself, which hands its items to any program of the user
 // without asking. Without a Secret Service nothing changes: no key is
 // ever written to a file that the store never had.
+//
+// Windows loses them too: on some computers the Credential Manager drops
+// Alma's generic credentials at restart (a policy against stored
+// credentials, a cleaner), and saved remote computers asked to be paired
+// again (Discord: pethap). There the file is sealed with DPAPI for the
+// user (ks_keyfile_windows.go), the protection the Credential Manager
+// gives its own items.
 
-// ksKeyFileOn is whether keys are mirrored to files (Linux only).
-var ksKeyFileOn = runtime.GOOS == "linux"
+// ksKeyFileOn is whether keys are mirrored to files (Linux, Windows).
+var ksKeyFileOn = runtime.GOOS == "linux" || runtime.GOOS == "windows"
 
 // ksKeyDir is where the mirrored keys go: the app's user data folder.
 var ksKeyDir = func() string {
@@ -68,7 +75,7 @@ func (s ksStore) Get(key string) ([]byte, error) {
 	if p == "" {
 		return nil, err
 	}
-	b, ferr := os.ReadFile(p)
+	b, ferr := ksReadKeyFile(p)
 	if ferr != nil || len(b) == 0 {
 		return nil, err
 	}
@@ -92,18 +99,31 @@ func (s ksStore) mirror(key string, value []byte) {
 	if p == "" || len(value) == 0 {
 		return
 	}
-	if b, err := os.ReadFile(p); err == nil && string(b) == string(value) {
+	if b, err := ksReadKeyFile(p); err == nil && string(b) == string(value) {
+		return
+	}
+	sealed, err := ksSealKeyFile(value)
+	if err != nil {
 		return
 	}
 	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
 		return
 	}
 	tmp := p + ".tmp"
-	if err := os.WriteFile(tmp, value, 0o600); err != nil {
+	if err := os.WriteFile(tmp, sealed, 0o600); err != nil {
 		os.Remove(tmp)
 		return
 	}
 	if err := os.Rename(tmp, p); err != nil {
 		os.Remove(tmp)
 	}
+}
+
+// ksReadKeyFile is a key file's key, opened (ksOpenKeyFile).
+func ksReadKeyFile(p string) ([]byte, error) {
+	b, err := os.ReadFile(p)
+	if err != nil || len(b) == 0 {
+		return nil, err
+	}
+	return ksOpenKeyFile(b)
 }

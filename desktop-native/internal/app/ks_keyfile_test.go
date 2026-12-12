@@ -5,12 +5,22 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
+
+// ksNeedSeal skips where the key file can't be sealed: DPAPI refuses a
+// session without the user's password (ssh with a key, as win-run).
+func ksNeedSeal(t *testing.T) {
+	if _, err := ksSealKeyFile([]byte("x")); err != nil {
+		t.Skipf("DPAPI unavailable in this session: %v", err)
+	}
+}
 
 // A Secret Service that forgets (or hides) the key after a restart: the
 // key comes back from the file, and the store gets it back.
 func TestKSKeyFileSurvivesForgetfulStore(t *testing.T) {
+	ksNeedSeal(t)
 	dir := t.TempDir()
 	st := &ssFakeStore{m: map[string][]byte{}}
 	ks := ksStore{store: st, dir: func() string { return dir }}
@@ -19,7 +29,7 @@ func TestKSKeyFileSurvivesForgetfulStore(t *testing.T) {
 		t.Fatal(err)
 	}
 	fi, err := os.Stat(filepath.Join(dir, "."+ssServerKeySecret+".key"))
-	if err != nil || fi.Mode().Perm() != 0o600 {
+	if err != nil || (runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600) {
 		t.Fatalf("key file: %v %v", err, fi)
 	}
 
@@ -44,6 +54,7 @@ func TestKSKeyFileSurvivesForgetfulStore(t *testing.T) {
 
 // A key the store already had before this version is mirrored on read.
 func TestKSKeyFileMirrorsExistingKey(t *testing.T) {
+	ksNeedSeal(t)
 	dir := t.TempDir()
 	st := &ssFakeStore{m: map[string][]byte{"k": []byte("v")}}
 	ks := ksStore{store: st, dir: func() string { return dir }}
@@ -66,5 +77,31 @@ func TestKSKeyFileNothingWithoutStore(t *testing.T) {
 	}
 	if ents, _ := os.ReadDir(dir); len(ents) != 0 {
 		t.Fatalf("files written without a store: %v", ents)
+	}
+}
+
+// On Windows the key file is DPAPI-sealed: the key is not in it as is,
+// and it opens again (Discord: pethap).
+func TestKSKeyFileSealed(t *testing.T) {
+	ksNeedSeal(t)
+	dir := t.TempDir()
+	st := &ssFakeStore{m: map[string][]byte{}}
+	ks := ksStore{store: st, dir: func() string { return dir }}
+	if err := ks.Set("k", []byte("the-key-value")); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, ".k.key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS == "windows" && bytes.Contains(raw, []byte("the-key-value")) {
+		t.Fatal("key file holds the key in the clear")
+	}
+	st.m = map[string][]byte{} // the Credential Manager lost it at restart
+	if v, err := ks.Get("k"); err != nil || string(v) != "the-key-value" {
+		t.Fatalf("key not read back: %q %v", v, err)
+	}
+	if string(st.m["k"]) != "the-key-value" {
+		t.Fatal("the store should get the key back")
 	}
 }
