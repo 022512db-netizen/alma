@@ -139,7 +139,7 @@ func invalidProxyURL(p proxySettings) bool {
 // LLMFetch is networkFetch(url, { headers: llmRequestHints() }) as a fetch
 // for the AI SDK port.
 func LLMFetch(o LLMFetchOptions) func(*http.Request) (*http.Response, error) {
-	return func(req *http.Request) (*http.Response, error) {
+	return WithMultiKeyRotation(func(req *http.Request) (*http.Response, error) { // G399
 		s := defaultNetSettings()
 		if o.DB != nil {
 			if db := o.DB(); db != nil {
@@ -240,7 +240,7 @@ func LLMFetch(o LLMFetchOptions) func(*http.Request) (*http.Response, error) {
 		o.logRequest(logPrefix, fmt.Sprintf("attempt 1/1 timeout=%sms -> HTTP %d headers in %dms", fmtMs(timeoutMs), resp.StatusCode, elapsed))
 		resp.Body = &cancelOnClose{ReadCloser: resp.Body, cancel: cancel}
 		return resp, nil
-	}
+	})
 }
 
 func orGET(m string) string {

@@ -131,12 +131,9 @@ func (s *Service) Test(w http.ResponseWriter, r *http.Request, body []byte, over
 	if typ == "acp" {
 		return s.testACP(w, r, db, row)
 	}
-	if rs, _ := row.Val("keyRoutes").([]any); len(rs) > 0 {
-		return httpx.DeferBecause("key routes") // a per-model key is sealed in Node (provider-key-routes.ts)
-	}
-	if k, _ := row.Val("apiKey").(string); MultipleAPIKeys(k) {
-		return httpx.DeferBecause("multiple keys") // Node's networkFetch tries several keys in turn
-	}
+	// G399: key routes are opened by CompletionModelWith (ModelAPIKey; a
+	// route sealed by Electron fails the build, which defers), and several
+	// keys are tried in turn by the fetch (WithMultiKeyRotation).
 	if !jsonx.Truthy(row.Val("apiKey")) {
 		httpx.Error(w, r, 400, "API key is required")
 		return nil

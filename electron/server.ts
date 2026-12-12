@@ -19651,8 +19651,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         if (goTurnNoBaseURLBlocks(provider)) return 'b5:custom-no-base-url';
         // A per-model key (alma-releases#894) is sealed with the key only Node holds.
         if (prepared.modelId && keyRouteFor(provider.keyRoutes, prepared.modelId)) return 'b5:key-route';
-        // Several keys in the key field are tried in turn by networkFetch (multi-key-fetch.ts).
-        if (hasMultipleApiKeys(provider.apiKey)) return 'b5:multi-key';
+        // go-bridge(turns) G399: several keys in the key field are tried in
+        // turn by Go's provider fetch too (server-go/internal/providers/g399_multikey.go).
         // go-bridge(turns) B10: the system proxy streams in Go — its provider
         // fetch asks Node which proxy Chromium reports for each URL
         // (/__alma_go/turn/resolve-proxy, the dispatcher's own cache).

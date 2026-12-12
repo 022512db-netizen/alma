@@ -28198,3 +28198,28 @@ Left to Node: an agent that hangs without exiting gets Go's error text, not
 Node's second launch that reads its stderr (acpStartupFailureText's probe).
 Kill switch: ALMA_NODE_ACP_TEST=1. Tests: TestG398ACPTest,
 TestG398ACPTestLaunch, TestG398ProbeSession.
+
+## G399 — several keys in one key field are tried in turn in Go
+
+A provider whose key field holds a list (`sk-a,sk-b`, or one key per line;
+alma-releases#894) had its whole list sent as one key by every Go fetch:
+a Go-owned turn, the tool model, completions and the Test button answered
+401. providers.WithMultiKeyRotation is multi-key-fetch.ts's
+withMultiKeyRotation, wrapped around LLMFetch and Streamer.FetchFunc: the
+slot is the first of authorization (Bearer only), x-api-key,
+x-goog-api-key, api-key holding more than one key (new lines read as
+commas, as flatHeaders does); each key goes out in turn, the model's last
+hit first, until one answers ok or the answer is not a key problem
+(keyDoesNotFit: 401/403/429, or a 4xx/5xx but 408 whose first 4000
+UTF-16 units match KEY_PROBLEM); the last key's answer stands. Hits are
+keyed by fingerprint|host|model (or path), 7 days, 2000 at most, the
+oldest dropped. A key list in the `key=` query is sent as it is (no Go
+provider puts its key there).
+
+Node's goTurn blocker `b5:multi-key` is gone; `b5:key-route` stays (a
+route sealed by Electron opens only in Node). The Test button no longer
+defers on "multiple keys" or "key routes": CompletionModelWith opens the
+route (ModelAPIKey), and a route only Node opens fails the model build,
+which defers. Tests: TestG399RotatesAndRemembers, TestG399ForgetsAFailedHit,
+TestG399KeyProblemBodies, TestG399Slots, TestG399FingerprintMatchesNode
+(Node's digests), TestG399HitsTTLAndCap, TestG399LLMFetchRotates.
