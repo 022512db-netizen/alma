@@ -40,14 +40,10 @@ func newSnippetID() string {
 // title are already normalized; messageID and slot are nil or strings.
 func insertSnippet(ctx context.Context, db *sql.DB, threadID string, messageID, slot any, text string, title any) (string, string, *jsonx.Object, error) {
 	id := newSnippetID()
-	sum := sha1.Sum([]byte(text))
-	now := time.Now().UTC().Format("2006-01-02T15:04:05.000Z")
-	if _, err := db.ExecContext(ctx, `INSERT INTO reference_snippets (id, thread_id, message_id, slot_id, text, text_hash, title, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		id, threadID, messageID, slot, text, hex.EncodeToString(sum[:]), title, now); err != nil {
+	uri, err := insertSnippetRow(ctx, db, id, threadID, messageID, slot, text, sha1Hex(text), title)
+	if err != nil {
 		return "", "", nil, err
 	}
-	uri := FormatURI("snippet", id)
-	indexSnippetBody(ctx, db, uri, text, threadID)
 	rows, err := db.QueryContext(ctx, `SELECT * FROM reference_snippets WHERE id = ?`, id)
 	if err != nil {
 		return uri, id, nil, err
@@ -57,6 +53,24 @@ func insertSnippet(ctx context.Context, db *sql.DB, threadID string, messageID, 
 		return uri, id, nil, errDefer
 	}
 	return uri, id, list[0].(*jsonx.Object), nil
+}
+
+func sha1Hex(text string) string {
+	sum := sha1.Sum([]byte(text))
+	return hex.EncodeToString(sum[:])
+}
+
+// insertSnippetRow is createReferenceSnippet's insert and its
+// indexBodyReferences; the snippet's URI.
+func insertSnippetRow(ctx context.Context, db *sql.DB, id, threadID string, messageID, slot any, text, hash string, title any) (string, error) {
+	now := time.Now().UTC().Format("2006-01-02T15:04:05.000Z")
+	if _, err := db.ExecContext(ctx, `INSERT INTO reference_snippets (id, thread_id, message_id, slot_id, text, text_hash, title, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		id, threadID, messageID, slot, text, hash, title, now); err != nil {
+		return "", err
+	}
+	uri := FormatURI("snippet", id)
+	indexSnippetBody(ctx, db, uri, text, threadID)
+	return uri, nil
 }
 
 // IndexBody (G23) is indexBodyReferences(uri, text) with no threadId, for

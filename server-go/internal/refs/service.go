@@ -72,8 +72,8 @@ type Service struct {
 	// (nil: Node's).
 	FileTree FileTreeFunc
 
-	// G394: the tool-model call translate (and G395 time-index) make, as
-	// Node's referenceSmallText (nil: Node's).
+	// G394: the tool-model call translate (and G395 time-index, G396
+	// from-turns) make, as Node's referenceSmallText (nil: Node's).
 	Small SmallTextFunc
 
 	scratchMu sync.Mutex // one scratch write at a time, as on Node's event loop

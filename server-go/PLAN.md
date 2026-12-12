@@ -28137,3 +28137,20 @@ time_clues_changed effect and the resolve-cache drop. Zod and JSON.parse
 error messages are Go's own wording. Text Go cannot hold, a call Go does
 not make, or ALMA_NODE_REFS_TIME_INDEX=1 go to Node; a defer after the write
 is safe since Node finds the chunk cached. Test TestG395TimeIndex.
+
+## G396 — snippets/from-turns in Go
+
+POST /api/refs/snippets/from-turns (createSnippetFromTurns,
+electron/references/extraction.ts) is answered in Go
+(refs/g396_fromturns.go): the anchors (first 40) resolve to turns on the
+active path through threadshttp.ReadThreadRepaired, each turn renders with
+its tool calls and Sources lines, the optional AI title and summary come
+from s.Small (referenceSmallText, the G394 hook), and the row is written by
+insertSnippetRow (split out of insertSnippet: the hash is of the whole text,
+the stored text is cut at 20000 units) with its body links. Node's throws
+answer 400; the broadcast is reference_snippet_created. A model call Go
+does not make defers ("snippet model") before anything is written, as do a
+non-string threadId or truthy non-string title, a cut through a surrogate
+pair in the body or title, and odd message shapes. Kill switch
+ALMA_NODE_REFS_FROM_TURNS=1. Test: TestG396FromTurns. The stale handler
+comments for time-index and translate now name G395 and G394.

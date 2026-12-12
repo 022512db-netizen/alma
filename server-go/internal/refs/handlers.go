@@ -53,7 +53,7 @@ func safeInteger(v any) bool {
 	return ok && f == math.Trunc(f) && math.Abs(f) <= 1<<53-1
 }
 
-// POST /api/refs/time-index (validation; the indexing asks the tool model)
+// POST /api/refs/time-index (G395: indexed in Go with the tool model, s.Small)
 func (s *Service) timeIndex(w http.ResponseWriter, r *http.Request, body []byte, over bool) error {
 	b, ok := httpx.JSONBody(r, body, over)
 	if !ok {
@@ -292,7 +292,7 @@ func (s *Service) listSnippets(w http.ResponseWriter, r *http.Request, _ []byte,
 	return nil
 }
 
-// POST /api/refs/translate (validation; translating asks the tool model)
+// POST /api/refs/translate (G394: translated in Go with the tool model, s.Small)
 func (s *Service) translate(w http.ResponseWriter, r *http.Request, body []byte, over bool) error {
 	b, ok := httpx.JSONBody(r, body, over)
 	if !ok {
@@ -322,7 +322,7 @@ func (s *Service) translate(w http.ResponseWriter, r *http.Request, body []byte,
 	return s.translateInGo(w, r, b, segments) // G394
 }
 
-// POST /api/refs/snippets/from-turns (validation; the excerpt may ask the tool model)
+// POST /api/refs/snippets/from-turns (G396: the excerpt is built in Go, g396_fromturns.go)
 func (s *Service) fromTurns(w http.ResponseWriter, r *http.Request, body []byte, over bool) error {
 	b, ok := httpx.JSONBody(r, body, over)
 	if !ok {
@@ -333,7 +333,7 @@ func (s *Service) fromTurns(w http.ResponseWriter, r *http.Request, body []byte,
 		httpx.Error(w, r, 400, "threadId and anchorMessageIds are required")
 		return nil
 	}
-	return errDefer
+	return s.fromTurnsInGo(w, r, b, body, ids) // G396
 }
 
 // normalizeSnippetTitle is providers.ts's: whitespace runs collapse, the
