@@ -46,7 +46,10 @@ func (a *App) hdcScreenAskEffect(sel *hdcSel, ps *hdcPaneSt) {
 		return
 	}
 	ps.boxShows = false
-	if pane.Agent == "" || pane.AgentStatus == "blocked" {
+	// Blocked, the screen is watched too: the chat may not hold the call it
+	// waits on (yetone/alma-releases#963, an agent started with hc run
+	// claude), and its last word, the person's message, read as at work.
+	if pane.Agent == "" {
 		ps.screenAsk = false
 		ps.effect("screen-ask", dep, func(context.Context) {})
 		return

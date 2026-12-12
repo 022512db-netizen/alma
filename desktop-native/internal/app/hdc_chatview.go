@@ -313,6 +313,12 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 	// the screen or the chat say (hdcBlockedError, X: @_Orion0o).
 	case pane.AgentStatus == "blocked" && ps.refused:
 		bar = "prompt"
+	// Blocked with a dialog on its screen: the question is up, whatever the
+	// chat says. An AskUserQuestion missing from the chat left its last
+	// word, the person's message, at work, so only "Needs input" showed
+	// (yetone/alma-releases#963).
+	case pane.AgentStatus == "blocked" && ps.screenAsk:
+		bar = "prompt"
 	// The chat, from the agent's session file, has the last word: at work on
 	// its next step with no call waiting, it asks nothing, whatever the
 	// screen or an Alma reading it says (herdr.ChatBusy, X: @Orz_C).

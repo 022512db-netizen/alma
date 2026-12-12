@@ -1864,7 +1864,9 @@ private struct AgentChatView: View {
     /// reading it says (HerdrChatItem.busy, X: @Orz_C). A message sent from
     /// here and not in the transcript yet is the newest word too.
     private var asking: Bool {
-        pane.agentStatus == .blocked && refused
+        // Blocked with a dialog on its screen: the question is up, whatever
+        // the chat says (alma-releases#963).
+        pane.agentStatus == .blocked && (refused || screenAsks)
             || (pane.agentStatus == .blocked && !boxShows || asksPerson || screenAsks) && !HerdrChatItem.busy(model.items + model.sending)
     }
 
@@ -1887,7 +1889,10 @@ private struct AgentChatView: View {
             return
         }
         boxShows = false
-        guard pane.agent?.isEmpty == false, pane.agentStatus != .blocked else {
+        // Blocked, the screen is watched too: the chat may not hold the call
+        // it waits on (alma-releases#963), and its last word, the person's
+        // message, read as at work.
+        guard pane.agent?.isEmpty == false else {
             screenAsks = false
             return
         }

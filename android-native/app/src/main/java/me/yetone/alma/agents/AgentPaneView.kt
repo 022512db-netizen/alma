@@ -895,7 +895,10 @@ private fun AgentChatView(
             }
         }
         boxShows = false
-        if (pane.agent.isNullOrEmpty() || pane.agentStatus == AgentStatus.Blocked) {
+        // Blocked, the screen is watched too: the chat may not hold the call
+        // it waits on (alma-releases#963), and its last word, the person's
+        // message, read as at work.
+        if (pane.agent.isNullOrEmpty()) {
             screenAsks = false
             return@LaunchedEffect
         }
@@ -1017,7 +1020,9 @@ private fun AgentChatView(
     // word too.
     val chatBusy = HerdrChatItem.busy(model.items + model.sending)
     val showsBanner = !showsRestart && answered == null &&
-        (pane.agentStatus == AgentStatus.Blocked && refused || (pane.agentStatus == AgentStatus.Blocked && !boxShows || asksPerson || screenAsks) && !chatBusy)
+        // Blocked with a dialog on its screen: the question is up, whatever
+        // the chat says (alma-releases#963).
+        (pane.agentStatus == AgentStatus.Blocked && (refused || screenAsks) || (pane.agentStatus == AgentStatus.Blocked && !boxShows || asksPerson || screenAsks) && !chatBusy)
     val showsTray = !showsRestart && !showsBanner &&
         (showsWorking || subagents.isNotEmpty() || pane.agentStatus == AgentStatus.Blocked && chatBusy)
     val showsStop = showsTray && showsWorking
