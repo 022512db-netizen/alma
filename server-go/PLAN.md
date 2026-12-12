@@ -28612,3 +28612,12 @@ system proxy, fetch rejected, response not JSON, model list shape, custom
 header value not a string, store, ...); fetchDefer keeps a why a deeper
 step already gave. The shared caps helper names its own (no capabilities
 service, capabilities, capabilities shape).
+
+### G431: run-status's tasks hand-off says which
+
+"proxy GET /api/threads/:id/run-status (tasks)" said nothing more. The
+count's readers now carry their why (runStatusTasksWhy,
+idleBackgroundTasksWhy, subagentRecordsIdleWhy over G418's
+loadIdleTasksWhy and idleAgentTasksWhy): "tasks: a cut-off task", "tasks:
+tasks file not JSON", "tasks: switched off", "tasks: node up", ... The
+bool forms stay for the other callers.

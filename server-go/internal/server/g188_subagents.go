@@ -42,36 +42,43 @@ var subagentStamp = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d
 // subagentRecordsIdle is listTaskRecords() while Node is idle; ok=false
 // asks Node.
 func (s *Server) subagentRecordsIdle() ([]*jsonx.Object, bool) {
+	recs, why := s.subagentRecordsIdleWhy()
+	return recs, why == ""
+}
+
+// subagentRecordsIdleWhy is subagentRecordsIdle with why it asks Node (a
+// fixed phrase, G431).
+func (s *Server) subagentRecordsIdleWhy() ([]*jsonx.Object, string) {
 	var text string
 	if s.taskMirror.Ready() {
 		text = s.taskMirror.List()
 	} else {
-		t, ok := s.idleAgentTasks()
-		if !ok {
-			return nil, false
+		t, why := s.idleAgentTasksWhy()
+		if why != "" {
+			return nil, why
 		}
 		text = t
 	}
 	if loneSurrogateEsc.MatchString(text) {
-		return nil, false
+		return nil, "task list lone surrogate"
 	}
 	v, err := jsonx.Parse([]byte(text))
 	if err != nil {
-		return nil, false
+		return nil, "task list not JSON"
 	}
 	arr, ok := v.([]any)
 	if !ok {
-		return nil, false
+		return nil, "task list not an array"
 	}
 	recs := make([]*jsonx.Object, 0, len(arr))
 	for _, e := range arr {
 		o, ok := jsonx.AsObject(e)
 		if !ok {
-			return nil, false
+			return nil, "task record not an object"
 		}
 		recs = append(recs, o)
 	}
-	return recs, true
+	return recs, ""
 }
 
 // subagentLiveIdle is liveSubagentIds() with Node idle, and isAgentRunning.

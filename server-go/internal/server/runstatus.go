@@ -58,9 +58,9 @@ func (s *Server) runStatusIdle(w http.ResponseWriter, r *http.Request, _ []byte,
 		httpx.Error(w, r, http.StatusNotFound, "Thread not found")
 		return nil
 	}
-	tasks, ok := s.runStatusTasks(threadID)
-	if !ok {
-		return toNode("tasks")
+	tasks, why := s.runStatusTasksWhy(threadID)
+	if why != "" {
+		return toNode("tasks: " + why) // G431
 	}
 	gen := s.Threads.Gen()
 	act := runActivity{
@@ -156,15 +156,22 @@ func readRunStatusThread(ctx context.Context, db *sql.DB, id string) (*runStatus
 // Before, every poll of a thread whose subagent Go ran woke Node. Kill
 // switch ALMA_NODE_RUNSTATUS_MIRROR=1: tasks.json alone, as before.
 func (s *Server) runStatusTasks(threadID string) (int, bool) {
+	n, why := s.runStatusTasksWhy(threadID)
+	return n, why == ""
+}
+
+// runStatusTasksWhy is runStatusTasks with why it left the count to Node
+// (G431: the wake said only "tasks").
+func (s *Server) runStatusTasksWhy(threadID string) (int, string) {
 	if !s.taskMirror.Ready() || os.Getenv("ALMA_NODE_RUNSTATUS_MIRROR") == "1" {
-		return idleBackgroundTasks(threadID)
+		return idleBackgroundTasksWhy(threadID)
 	}
 	if !lazyIdleOn("AGENTS") {
-		return 0, false
+		return 0, "switched off"
 	}
-	recs, ok := s.subagentRecordsIdle()
-	if !ok {
-		return 0, false
+	recs, why := s.subagentRecordsIdleWhy()
+	if why != "" {
+		return 0, why
 	}
 	n := 0
 	for _, t := range recs {
@@ -176,7 +183,7 @@ func (s *Server) runStatusTasks(threadID string) (int, bool) {
 			n++
 		}
 	}
-	return n, true
+	return n, ""
 }
 
 // idleBackgroundTasks counts listTaskRecords() of a Node started now
@@ -184,22 +191,29 @@ func (s *Server) runStatusTasks(threadID string) (int, bool) {
 // subagents still running: loadIdleTasks defers on a created, running or
 // resumed one (the cleanup settles all three), so a Go answer counts none.
 func idleBackgroundTasks(threadID string) (int, bool) {
+	n, why := idleBackgroundTasksWhy(threadID)
+	return n, why == ""
+}
+
+// idleBackgroundTasksWhy is idleBackgroundTasks with why it left the count
+// to Node.
+func idleBackgroundTasksWhy(threadID string) (int, string) {
 	if !lazyIdleOn("AGENTS") {
-		return 0, false
+		return 0, "switched off"
 	}
-	recs, ok := loadIdleTasks()
-	if !ok {
-		return 0, false
+	recs, why := loadIdleTasksWhy()
+	if why != "" {
+		return 0, why
 	}
 	n := 0
 	for _, rec := range recs {
 		v, err := jsonx.Parse([]byte(rec.text))
 		if err != nil {
-			return 0, false
+			return 0, "task record"
 		}
 		t, _ := jsonx.AsObject(v)
 		if t == nil {
-			return 0, false
+			return 0, "task record"
 		}
 		if p, _ := t.Val("parentThreadId").(string); p != threadID || !jsonx.Truthy(t.Val("runInBackground")) {
 			continue
@@ -208,7 +222,7 @@ func idleBackgroundTasks(threadID string) (int, bool) {
 			n++
 		}
 	}
-	return n, true
+	return n, ""
 }
 
 // lastReplyOnPath is threadFanout.ts lastReplyOnPath over getMessageById.
