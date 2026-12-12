@@ -4,6 +4,8 @@ description: Take screenshots of the screen using macOS screencapture. Use when 
 allowed-tools:
   - Bash
   - Read
+description-zh: "截取屏幕，用来看屏幕内容或排查界面问题"
+description-ja: "画面のスクリーンショットを撮り、表示内容の確認や UI の調査に使う"
 ---
 
 # Screenshot Skill

@@ -3,6 +3,8 @@ name: send-file
 description: "Send files, photos, audio, or videos to the current conversation (channel chat or GUI thread). MUST use whenever you need to deliver any file to the user. Covers: sending images, selfies, generated art, documents, music, videos, voice messages, screenshots, or ANY file the user asks to see. Triggers: 'send it to me', 'send it over', 'let me see', 'send me', 'show me', 'send photo', 'send file', sharing any file path. NEVER paste raw file paths in text — ALWAYS use this skill to send files. This is also the ZERO-CONTEXT-COST way to show the user an image: sending displays it in the thread WITHOUT the image entering your context, unlike Read (which costs ~1-2k tokens per image, every turn, forever). Only Read an image when you yourself need to see its content."
 allowed-tools:
   - Bash
+description-zh: "把文件、照片、音频、视频发到当前对话"
+description-ja: "ファイル、写真、音声、動画を今の会話に送る"
 ---
 
 # Send File Skill

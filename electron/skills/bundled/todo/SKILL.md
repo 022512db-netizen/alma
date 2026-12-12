@@ -4,6 +4,8 @@ description: Manage a structured task list using a Markdown file in the workspac
 allowed-tools:
   - Read
   - Write
+description-zh: "用工作区里的 Markdown 文件维护待办清单，追踪复杂任务的进度"
+description-ja: "ワークスペースの Markdown ファイルで ToDo リストを管理し、複雑な作業の進捗を追う"
 ---
 
 # Todo Skill

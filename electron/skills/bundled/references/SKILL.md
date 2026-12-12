@@ -4,6 +4,8 @@ description: Understand and use Alma references (双链). Any object — a file,
 allowed-tools:
   - Bash
 always-inject: true
+description-zh: "理解和使用 Alma 的双链引用：文件、项目、对话、技能等任何对象都能被 @ 引用"
+description-ja: "Alma の参照（双方向リンク）を理解して使う：ファイル、プロジェクト、会話、スキルなどを @ で参照"
 ---
 
 ## Read-only and time-clue boundaries

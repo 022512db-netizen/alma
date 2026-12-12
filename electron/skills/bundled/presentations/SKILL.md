@@ -16,6 +16,8 @@ allowed-tools:
     - Read
     - WebSearch
     - WebFetch
+description-zh: "创建、修改和检查可编辑的 PowerPoint 演示文稿"
+description-ja: "編集可能な PowerPoint プレゼンテーションを作成・修正・検証"
 ---
 
 # Presentations

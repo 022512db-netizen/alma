@@ -3,6 +3,8 @@ name: alchemy
 description: 炼丹炉 — fuse the objects the user @-referenced (files, snippets, threads, messages, tools, prompts, hosts…) into a reusable, runnable, traceable object - a managed Agent, a personal Skill, a scheduled task (cron), or a Plan Weave workflow template. Use when the user asks to 合成/提炼/炼丹/提取成可重复任务/turn this into a skill or agent or workflow, or when an extraction prompt lists materials to fuse.
 allowed-tools:
   - Bash
+description-zh: "炼丹炉：把你 @ 引用的文件、片段、对话、工具等合成为可复用的代理、技能、定时任务或工作流模板"
+description-ja: "錬丹炉：@ で参照したファイル・断片・会話・ツールなどを、再利用できるエージェント、スキル、定期タスク、ワークフローのテンプレートにまとめる"
 ---
 
 # 炼丹炉 Alchemy

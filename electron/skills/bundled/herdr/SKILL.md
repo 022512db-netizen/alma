@@ -3,6 +3,8 @@ name: herdr
 description: Hand coding work to the user's coding agents (Claude Code, Codex, pi) running in herdr, Alma's terminal workspaces, through `alma herdr` — on this computer or on another of the user's computers (`--computer`). Use whenever the user asks for a coding task — fix a bug, build a feature, refactor, review or debug code in one of their projects — instead of writing the code yourself, and whenever the user asks to open, list or check herdr workspaces and chats, and when they want work run on another of their machines or say this one is too slow. Finds the project's herdr workspace, continues a free chat there or opens a new one, and sends it the task.
 allowed-tools:
   - Bash
+description-zh: "把编程任务交给你在 herdr 里的编程助手（Claude Code、Codex、pi），本机或你的其他电脑"
+description-ja: "コーディング作業を herdr のコーディングエージェント（Claude Code、Codex、pi）に任せる。このコンピューターでも他のコンピューターでも"
 ---
 
 # herdr: coding work goes to the user's coding agents

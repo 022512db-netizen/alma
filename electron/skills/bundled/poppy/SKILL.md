@@ -3,6 +3,8 @@ name: poppy
 description: Act at a company that supports the Personal Agent Protocol (Poppy) — find out whether it does (`alma poppy discover`), what it offers agents (APIs, MCP servers, UCP checkout, tasks), and call its endpoints and pages with Alma's signed Poppy Session header (`alma poppy request`). Use before shopping, booking, or doing anything for the user on a company's website or API.
 allowed-tools:
   - Bash
+description-zh: "在支持个人代理协议（Poppy）的公司网站或接口上替你办事：先查它提供什么，再带签名调用"
+description-ja: "個人エージェントプロトコル（Poppy）対応企業のサイトや API で代わりに操作：提供内容を調べ、署名付きで呼び出す"
 ---
 
 # Poppy (Personal Agent Protocol)

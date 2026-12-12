@@ -7,6 +7,8 @@ allowed-tools:
   - Write
   - Glob
   - Grep
+description-zh: "查找和整理电脑上的文件：按名称、类型、大小、日期搜索，移动、重命名、压缩、清理"
+description-ja: "コンピューターのファイルを検索・整理：名前・種類・サイズ・日付で探し、移動・名前変更・圧縮・片付け"
 ---
 
 # File Manager Skill

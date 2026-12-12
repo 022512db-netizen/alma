@@ -3,6 +3,8 @@ name: plan-mode
 description: Switch into structured planning mode before outlining multi-step solutions, and exit when done.
 allowed-tools:
   - Bash
+description-zh: "在给出多步方案前进入规划模式，做完再退出"
+description-ja: "複数ステップの解決策を示す前にプランモードに入り、終わったら抜ける"
 ---
 
 # Plan Mode Skill

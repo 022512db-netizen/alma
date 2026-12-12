@@ -5,6 +5,8 @@ allowed-tools:
   - Bash
   - Read
   - Write
+description-zh: "编辑 Jupyter 笔记本（.ipynb）的单元格：插入、替换、删除"
+description-ja: "Jupyter ノートブック（.ipynb）のセルを挿入・置換・削除"
 ---
 
 # Notebook Edit Skill

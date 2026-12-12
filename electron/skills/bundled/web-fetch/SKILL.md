@@ -12,6 +12,8 @@ allowed-tools:
   - ChromeRelayScreenshot
   - ChromeRelayScroll
   - ChromeRelayEval
+description-zh: "读取网页、API 和在线内容"
+description-ja: "Web ページ、API、オンラインのコンテンツを読み込む"
 ---
 
 # Web Fetch Skill

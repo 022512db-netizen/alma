@@ -5,6 +5,8 @@ allowed-tools:
   - Bash
   - Read
   - Write
+description-zh: "搜索和管理 Alma 的记忆与历史对话，记住新的事情"
+description-ja: "Alma の記憶と過去の会話を検索・管理し、新しいことを覚える"
 ---
 
 # Memory Management Skill

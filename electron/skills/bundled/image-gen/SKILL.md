@@ -4,6 +4,8 @@ description: "Generate and edit images using AI. Use when users ask to: create/d
 allowed-tools:
     - Bash
 always-inject: true
+description-zh: "用 AI 生成和编辑图片：画图、改照片、换背景、做头像和 logo（自拍用 selfie 技能）"
+description-ja: "AI で画像を生成・編集：イラスト、写真の修正、背景の変更、アバターやロゴ作成（自撮りは selfie スキル）"
 ---
 
 # Image Generation & Editing Skill

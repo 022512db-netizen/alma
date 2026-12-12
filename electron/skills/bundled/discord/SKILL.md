@@ -3,6 +3,8 @@ name: discord
 description: 'Interact with Discord: send messages, photos, files to any channel. Manage Discord bot integration with Alma.'
 allowed-tools:
     - Bash
+description-zh: "Discord：往任意频道发消息、图片和文件，管理 Alma 的 Discord 机器人"
+description-ja: "Discord：任意のチャンネルにメッセージ・画像・ファイルを送信し、Alma の Discord ボットを管理"
 ---
 
 # Discord Bot Skill

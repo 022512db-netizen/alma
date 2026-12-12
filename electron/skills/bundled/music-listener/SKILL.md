@@ -4,6 +4,8 @@ description: "Listen to and appreciate music files. Analyze audio for genre, moo
 allowed-tools:
   - Bash
   - Read
+description-zh: "听音乐文件，分析曲风、情绪、节奏和歌词"
+description-ja: "音楽ファイルを聴いて、ジャンル・ムード・テンポ・歌詞を分析"
 ---
 
 # Music Listener

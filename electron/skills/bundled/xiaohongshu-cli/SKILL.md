@@ -4,6 +4,8 @@ description: "Use for ANY Xiaohongshu / 小红书 / Rednote / Little Red Book ta
 license: Apache-2.0
 allowed-tools:
   - Bash
+description-zh: "小红书：登录、搜索笔记和用户、看详情评论、点赞收藏评论、关注、发图文笔记等"
+description-ja: "小紅書（RED）：ログイン、ノートやユーザーの検索、詳細とコメント、いいね・保存・コメント、フォロー、画像ノートの投稿など"
 ---
 
 # Xiaohongshu CLI Skill

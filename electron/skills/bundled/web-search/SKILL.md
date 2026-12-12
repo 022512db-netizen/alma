@@ -5,6 +5,8 @@ allowed-tools:
   - Bash
   - WebSearch
   - WebFetch
+description-zh: "用内置搜索查找网上的最新信息、做调研和核实事实"
+description-ja: "内蔵の検索で最新情報を調べ、リサーチや事実確認をする"
 ---
 
 # Web Search Skill

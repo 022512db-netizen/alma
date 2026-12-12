@@ -4,6 +4,9 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"strings"
+
+	"github.com/yetone/alma/desktop-native/internal/i18n"
 )
 
 // The Skills settings endpoints (src/services/skillsApiClient.ts).
@@ -19,6 +22,33 @@ type SKSkill struct {
 	Source      string `json:"source"`
 	Enabled     bool   `json:"enabled"`
 	SortOrder   int    `json:"sortOrder"`
+	// Descriptions holds the SKILL.md's description-zh / description-ja.
+	Descriptions map[string]string `json:"descriptions,omitempty"`
+}
+
+// localize puts the description in the UI language in Description, when the
+// skill has one (Discord: xiaoyumuxi).
+func (s *SKSkill) localize() {
+	if d := skillDescription(s.Descriptions, i18n.Tag(), i18n.Language()); d != "" {
+		s.Description = d
+	}
+}
+
+// skillDescription picks the description for the language tag ("zh-TW")
+// or, failing that, its base language ("zh").
+func skillDescription(d map[string]string, tag, lang string) string {
+	if len(d) == 0 {
+		return ""
+	}
+	if v := d[tag]; v != "" {
+		return v
+	}
+	if strings.EqualFold(tag, "zh-HK") || strings.EqualFold(tag, "zh-Hant") {
+		if v := d["zh-TW"]; v != "" {
+			return v
+		}
+	}
+	return d[lang]
 }
 
 // SKSkills is GET /api/skills.
@@ -27,6 +57,9 @@ func (c *Client) SKSkills(ctx context.Context) ([]SKSkill, error) {
 		Skills []SKSkill `json:"skills"`
 	}
 	err := c.do(ctx, http.MethodGet, "/api/skills", nil, &out)
+	for i := range out.Skills {
+		out.Skills[i].localize()
+	}
 	return out.Skills, err
 }
 
@@ -34,6 +67,7 @@ func (c *Client) SKSkills(ctx context.Context) ([]SKSkill, error) {
 func (c *Client) SKGet(ctx context.Context, id string) (SKSkill, error) {
 	var out SKSkill
 	err := c.do(ctx, http.MethodGet, "/api/skills/"+url.PathEscape(id), nil, &out)
+	out.localize()
 	return out, err
 }
 

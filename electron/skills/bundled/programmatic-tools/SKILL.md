@@ -5,6 +5,8 @@ allowed-tools:
   - run_script
   - Bash
 always-inject: true
+description-zh: "写代码批量调用工具：循环处理、过滤汇总大量结果、串联调用，比一个个调更快"
+description-ja: "コードを書いてツールをまとめて呼び出す：ループ処理、大量の結果の絞り込みや集計、連続呼び出し"
 ---
 
 # Programmatic Tool Calling

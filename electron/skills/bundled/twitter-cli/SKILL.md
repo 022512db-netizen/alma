@@ -4,6 +4,8 @@ description: "Use for Twitter / X tasks that need a logged-in account: search tw
 license: Apache-2.0
 allowed-tools:
   - Bash
+description-zh: "用登录的账号处理 Twitter / X：搜索、读推文和回复、看主页时间线书签列表，点赞转发发帖等"
+description-ja: "ログイン済みアカウントで Twitter / X を操作：検索、ツイートと返信の閲覧、タイムライン、いいね・リツイート・投稿など"
 ---
 
 # Twitter / X CLI Skill

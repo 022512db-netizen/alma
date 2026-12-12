@@ -4,6 +4,8 @@ description: Drive Alma's Artifact Sidebar (the right-hand panel showing the cur
 allowed-tools:
   - Bash
   - Read
+description-zh: "操作右侧的工作区侧栏：运行终端、打开正在做的网页预览、在侧栏浏览器里给你看结果"
+description-ja: "右側のワークスペースサイドバーを操作：ターミナルの実行、作成中の Web アプリのプレビュー、サイドバーのブラウザで結果を表示"
 ---
 
 # Artifact Sidebar Skill

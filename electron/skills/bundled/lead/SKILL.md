@@ -3,6 +3,8 @@ name: lead
 description: "Lead: direct several threads — Alma chats, and coding agents (Claude Code, Codex, pi, agy) in herdr on this computer or another of the user's computers — instead of doing the work yourself. Use when the user asks you to lead, coordinate or orchestrate work, to split a goal across agents or computers, to run pieces in parallel, or to hand this conversation off to another agent (/lead, /handoff). Also read it when your turn carries <lead-mode> or <lead-report>."
 allowed-tools:
   - Bash
+description-zh: "指挥：分派并协调多个对话和编程助手并行工作，而不是自己做"
+description-ja: "リード：複数のチャットやコーディングエージェントに作業を割り振り、並行して進めるよう指揮する"
 ---
 
 # Lead

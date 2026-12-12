@@ -3,6 +3,8 @@ name: personal-agent
 description: The user's main conversation and the work it runs in the background — dispatch a big job to its own work thread (`alma personal dispatch`), add to, change or stop a job already handed off (`alma personal send`, `alma personal stop`), check background runs (routines, dispatched work, routed messages), answer requests that wait for the user's OK, and route an outside message through the main conversation. Use in the main conversation for anything longer than a few steps, when the user asks what ran or what it cost, or when they approve or decline a held action in words.
 allowed-tools:
   - Bash
+description-zh: "主对话和它在后台做的事：派出大任务、追加或停止、查看后台运行、处理等你确认的请求"
+description-ja: "メインの会話とバックグラウンドの作業：大きな仕事の割り振り、追加や停止、実行状況の確認、承認待ちの処理"
 ---
 
 # Personal agent

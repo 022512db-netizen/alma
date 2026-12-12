@@ -3,6 +3,8 @@ name: self-management
 description: Read and update Alma's own settings via the `alma` CLI. MUST USE when users ask to change voice, TTS, models, or any configuration. Run `alma voices` to list voices, `alma config list` to see all settings. ALWAYS use this skill instead of guessing.
 allowed-tools:
     - Bash
+description-zh: "通过 alma 命令读取和修改 Alma 自己的设置：声音、模型及其他配置"
+description-ja: "alma コマンドで Alma 自身の設定（音声、モデルなど）を読み取り・変更"
 ---
 
 # Self-Management Skill

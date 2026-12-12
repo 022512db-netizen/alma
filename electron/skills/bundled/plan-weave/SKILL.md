@@ -6,6 +6,8 @@ allowed-tools:
   - Read
   - Write
   - Task
+description-zh: "长任务规划：把大目标拆成有依赖和审核关卡的任务图，逐块执行，重启后进度还在"
+description-ja: "長期タスクの計画：大きな目標を依存関係とレビュー付きのタスクグラフに分け、ブロックごとに実行。再起動しても進捗が残る"
 ---
 
 # Plan Weave Skill

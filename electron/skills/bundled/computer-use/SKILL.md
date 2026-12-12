@@ -4,6 +4,8 @@ description: macOS desktop automation — click, right-click, type, key combos, 
 allowed-tools:
   - Bash
   - Read
+description-zh: "操作 Mac 上的其他应用：点击、输入、快捷键、滚动、拖拽和截图，不适用于网页"
+description-ja: "Mac の他のアプリを操作：クリック、入力、キー操作、スクロール、ドラッグ、スクリーンショット（Web ページ以外）"
 ---
 
 # Computer Use Skill (macOS)

@@ -3,6 +3,8 @@ name: legion
 description: "Legion: the user's standing roster of agents with callsigns and ranks, grouped into squads per project — commanders, engineers, reviewers and scouts on Alma, Claude Code, Codex, pi or agy. Use when the user mentions a legion, squad, roster, formation or deploying a squad (/legion), or when your turn carries <legion-op>."
 allowed-tools:
   - Bash
+description-zh: "军团：按项目编成小队的常备代理名册，有呼号和军衔，可以派小队出发作战"
+description-ja: "レギオン：プロジェクトごとの分隊に編成された常設エージェント名簿。コールサインと階級があり、分隊を出撃させられる"
 ---
 
 # Legion

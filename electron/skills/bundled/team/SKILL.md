@@ -3,6 +3,8 @@ name: team
 description: Read and draft for the user's team channels (团队主机) — shared threads hosted on a teammate's Alma or on this one. Use when the user mentions their team, a channel, "#general", what a teammate said, or wants something posted to the team. Posting is always the user's decision; you can only draft.
 allowed-tools:
   - Bash
+description-zh: "读取团队频道并帮你起草消息；发不发由你决定"
+description-ja: "チームのチャンネルを読み、投稿を下書きする。投稿するかはユーザーが決める"
 ---
 
 # Team channels

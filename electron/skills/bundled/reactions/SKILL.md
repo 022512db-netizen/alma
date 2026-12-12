@@ -3,6 +3,8 @@ name: reactions
 description: React to a message with an emoji. Works in Alma's own chat, Telegram, Discord, and Feishu.
 allowed-tools:
     - Bash
+description-zh: "用表情回应消息，适用于 Alma、Telegram、Discord 和飞书"
+description-ja: "メッセージに絵文字でリアクション。Alma、Telegram、Discord、Feishu で使える"
 ---
 
 # Reactions Skill

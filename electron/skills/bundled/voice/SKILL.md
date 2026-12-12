@@ -3,6 +3,8 @@ name: voice
 description: Generate voice messages using local Qwen3-TTS (offline, Apple Silicon). Convert text to speech with customizable voices, emotions, and speed. Use when user asks for voice reply, audio, or TTS.
 allowed-tools:
   - Bash
+description-zh: "用本地 Qwen3-TTS 生成语音消息，可调声音、情绪和语速（Apple 芯片，离线）"
+description-ja: "ローカルの Qwen3-TTS で音声メッセージを生成。声・感情・速さを調整可能（Apple シリコン、オフライン）"
 ---
 
 # Voice Skill — Local TTS via Qwen3-TTS

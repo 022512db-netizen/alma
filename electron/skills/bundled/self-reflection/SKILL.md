@@ -5,6 +5,8 @@ allowed-tools:
   - Bash
   - Read
   - Write
+description-zh: "每日自省：回顾当天经历，总结经验，更新性格，写日记"
+description-ja: "毎日の振り返り：一日の出来事から学び、性格を更新し、日記を書く"
 ---
 
 # Self-Reflection Skill

@@ -5,6 +5,8 @@ allowed-tools:
   - Bash
   - Read
   - Write
+description-zh: "创建和管理定时任务、提醒、每日总结、心跳检查，以及收到外部事件就开始工作的 webhook"
+description-ja: "定期タスク、リマインダー、日次まとめ、ハートビート、外部イベントで動く Webhook を作成・管理"
 ---
 
 # Scheduler Skill

@@ -4,6 +4,8 @@ description: Browse, search and read the user's Google Drive — My Drive, Share
 allowed-tools:
   - Bash
   - Read
+description-zh: "浏览、搜索、读取你的 Google 云端硬盘，用 Alma 浏览器里登录的账号，不用另外授权"
+description-ja: "Google ドライブを閲覧・検索・読み込み。Alma のブラウザでログイン済みのアカウントを使い、追加の認証は不要"
 ---
 
 # Google Drive

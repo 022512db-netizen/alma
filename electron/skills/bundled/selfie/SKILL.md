@@ -4,6 +4,8 @@ description: "Take selfies with consistent face/appearance. Use when users ask f
 allowed-tools:
   - Bash
   - Read
+description-zh: "拍外貌一致的自拍"
+description-ja: "見た目が一貫した自撮りを撮る"
 ---
 
 # Selfie Skill

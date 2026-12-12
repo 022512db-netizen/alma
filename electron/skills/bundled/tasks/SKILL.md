@@ -3,6 +3,8 @@ name: tasks
 description: Global multi-step task tracking. Create, update, and monitor long-running tasks across threads. Tasks persist across restarts and are visible in all conversations.
 allowed-tools:
   - Bash
+description-zh: "跨对话追踪多步任务，重启后仍在，所有对话里都能看到"
+description-ja: "会話をまたいで複数ステップのタスクを追跡。再起動しても残り、すべての会話から見える"
 ---
 
 # Tasks Skill

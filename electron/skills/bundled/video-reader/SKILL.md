@@ -2,6 +2,8 @@
 name: video-reader
 description: Read, watch, and listen to video/audio files. Default is a local pipeline (speech-to-text transcript + ffmpeg contact sheets + targeted high-res frames) that uploads nothing; Gemini native video understanding (`alma video analyze`) when the user agrees to upload or the task needs motion across frames. Use when a user sends a video/audio and asks about its content, what's in it, what someone said, etc.
 tools: [Bash]
+description-zh: "看和听视频音频：默认本地转写并截取画面，不上传；需要时用 Gemini 理解视频"
+description-ja: "動画や音声を視聴：既定はローカルで文字起こしとフレーム抽出（アップロードなし）、必要なら Gemini で解析"
 ---
 
 # Video Reader Skill

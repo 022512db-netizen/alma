@@ -3,6 +3,8 @@ name: board
 description: The user's boards — coding tasks on a kanban (To do, In progress, Review, Done), each card run in its own herdr chat that the board follows, through `alma board`. Use when the user asks to put tasks on a board, plan or split a project into cards, start, check, move, accept or send back cards, see what is in progress / waiting on them / ready to review, or run several coding tasks at once ("do these five things", "two at a time").
 allowed-tools:
   - Bash
+description-zh: "看板：把编程任务放成卡片（待办、进行中、审阅、完成），每张卡片在自己的 herdr 会话里运行"
+description-ja: "ボード：コーディングタスクをカード（未着手・進行中・レビュー・完了）で管理し、各カードを専用の herdr チャットで実行"
 ---
 
 # Boards: coding tasks the user can see at a glance

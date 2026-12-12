@@ -3,6 +3,8 @@ name: music-gen
 description: "Generate original songs with lyrics and vocals. Use when users ask to sing, create a song, make music, compose, or generate audio. Supports style prompts, custom lyrics, duration control, and instrumental mode."
 allowed-tools:
   - Bash
+description-zh: "生成带歌词和人声的原创歌曲，可以指定风格、歌词、时长或纯音乐"
+description-ja: "歌詞とボーカル付きのオリジナル曲を生成。スタイル、歌詞、長さ、インストを指定できる"
 ---
 
 # Music Generation Skill

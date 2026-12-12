@@ -3,6 +3,8 @@ name: skill-search
 description: Search and install new skills to extend your capabilities. Use when you encounter a task beyond your current skills.
 allowed-tools:
   - Bash
+description-zh: "遇到做不了的任务时，搜索并安装新技能"
+description-ja: "できない作業に出会ったとき、新しいスキルを探してインストール"
 ---
 
 # Skill Search

@@ -5,6 +5,8 @@ allowed-tools:
   - Bash
   - Read
   - Write
+description-zh: "从 skills.sh 搜索、安装和管理 Alma 技能，补上还没有的能力"
+description-ja: "skills.sh から Alma のスキルを検索・インストール・管理し、足りない機能を補う"
 ---
 
 # Skill Hub

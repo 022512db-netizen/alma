@@ -57,11 +57,33 @@ func fsSkill(dir, source, fullContent string, meta *jsonx.Object, body string) *
 			o.Set(k[0], v)
 		}
 	}
+	// description-zh / description-ja: the description in that language, for
+	// the skill lists to show by the UI language (Discord: xiaoyumuxi). The
+	// model still reads the plain description.
+	if d := localizedDescriptions(meta); d != nil {
+		o.Set("descriptions", d)
+	}
 	o.Set("content", body)
 	o.Set("fullContent", fullContent)
 	o.Set("path", dir)
 	o.Set("source", source)
 	return o
+}
+
+// descriptionLangs are the frontmatter's description-<lang> keys read.
+var descriptionLangs = []string{"zh", "zh-TW", "ja"}
+
+func localizedDescriptions(meta *jsonx.Object) *jsonx.Object {
+	var d *jsonx.Object
+	for _, l := range descriptionLangs {
+		if s, _ := meta.Val("description-" + l).(string); strings.TrimSpace(s) != "" {
+			if d == nil {
+				d = jsonx.NewObject()
+			}
+			d.Set(l, strings.TrimSpace(s))
+		}
+	}
+	return d
 }
 
 // skillGroupDepth is SKILL_GROUP_DEPTH: a folder without a SKILL.md is a

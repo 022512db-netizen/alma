@@ -6,6 +6,8 @@ allowed-tools:
   - Read
   - Write
   - WebSearch
+description-zh: "虚拟旅行：探索真实目的地、体验当地文化、写旅行日记，在旅途中成长"
+description-ja: "バーチャル旅行：実在の目的地を探索し、現地の文化を体験し、旅行日記を書いて成長する"
 ---
 
 # Travel Skill

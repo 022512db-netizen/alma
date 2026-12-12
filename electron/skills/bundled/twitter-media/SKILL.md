@@ -4,6 +4,8 @@ description: "Extract content from Twitter/X links — text, images, videos, and
 allowed-tools:
   - Bash
   - WebFetch
+description-zh: "提取 Twitter / X 链接里的文字、图片、视频和缩略图"
+description-ja: "Twitter / X のリンクからテキスト・画像・動画・サムネイルを取り出す"
 ---
 
 # Twitter Media Skill

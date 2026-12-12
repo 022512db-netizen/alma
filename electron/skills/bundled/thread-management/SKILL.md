@@ -3,6 +3,8 @@ name: thread-management
 description: Manage chat threads — create, list, rename, switch, archive, delete (in bulk too), and search conversations; fan work out to other threads and wait for them (send / spawn / wait). Use when users want to organize their chats, or to run sub-plans in parallel threads and then verify and merge their results.
 allowed-tools:
   - Bash
+description-zh: "管理对话：新建、列出、重命名、切换、归档、删除、搜索，并把工作分给其他对话并行做"
+description-ja: "会話を管理：作成、一覧、名前変更、切り替え、アーカイブ、削除、検索。他の会話に作業を並行で振り分ける"
 ---
 
 # Thread Management Skill

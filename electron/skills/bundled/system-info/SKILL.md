@@ -3,6 +3,8 @@ name: system-info
 description: Get system information — OS version, disk usage, memory, running processes, network status. Use when users ask about their computer status or system health.
 allowed-tools:
   - Bash
+description-zh: "查看系统信息：系统版本、磁盘、内存、进程和网络状态"
+description-ja: "システム情報を確認：OS バージョン、ディスク、メモリ、プロセス、ネットワーク"
 ---
 
 # System Info Skill

@@ -4,6 +4,8 @@ description: How Alma itself looks and works — the desktop app (sidebar, compo
 allowed-tools:
   - Bash
   - Read
+description-zh: "Alma 自己的使用说明：电脑版和手机版的界面、每个设置项、快捷键在哪、怎么用"
+description-ja: "Alma 自身の使い方：デスクトップとスマホアプリの画面、各設定、ショートカットの場所と使い方"
 ---
 
 # Alma Guide — explaining Alma's own interface

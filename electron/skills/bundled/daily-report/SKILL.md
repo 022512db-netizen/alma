@@ -3,6 +3,8 @@ name: daily-report
 description: "Generate a rich, LittleBird-style work journal for a specific day, grouped by project/theme with PR links, @mentions, versions, and decisions — NOT a minute-by-minute timeline. Use this whenever the user asks about their day, yesterday, last Friday, this week, or similar. Triggers: '我今天都干啥了', '昨天我做了什么', 'what did I do today', 'recap my day', 'summarize yesterday', '打工日记', '日报', 'work journal', 'daily recap'."
 allowed-tools:
   - Bash
+description-zh: "生成某一天的工作日志：按项目归类，带 PR 链接、提及、版本和决定，而不是流水账"
+description-ja: "指定した日の作業日誌を作成：プロジェクトごとに PR リンク、メンション、バージョン、決定事項をまとめる"
 ---
 
 # Daily Report Skill

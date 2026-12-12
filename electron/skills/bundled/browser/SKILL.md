@@ -4,6 +4,8 @@ description: Browser automation for AI agents. Use when the user needs to intera
 allowed-tools:
   - Bash
   - Read
+description-zh: "浏览器自动化：打开网页、填表、点击、提取数据、截图，默认用你能看到的侧栏浏览器"
+description-ja: "ブラウザ自動化：ページを開く、フォーム入力、クリック、データ抽出、スクリーンショット。既定はサイドバーのブラウザ"
 ---
 
 # Browser Skill
