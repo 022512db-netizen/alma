@@ -28488,3 +28488,14 @@ more. server/g417_toolswhy.go's toolsKind names the turn_tools section
 on (plugin tools: a plugin may have tools, tools analysis ran in Node,
 workspace, …); anything after the phrase is left out. Test:
 TestG417ToolsKind.
+
+## G418 — an agents list handed to Node says why
+
+"bridge AgentTasks <- agentTasks" woke Node for 7 users in three days:
+Go's copy of taskManager's records was never seeded and the idle read of
+tasks.json gave up, for one of several reasons it did not say. The reader
+now names it (g22_agents.go readIdleTaskFileWhy / loadIdleTasksWhy /
+idleAgentTasksWhy): a cut-off task, tasks file lone surrogate, not JSON,
+unreadable, a record not an object, an id not a string, switched off. The
+bridge call carries it (httpx.WithDeferWhy), so the wake reads "bridge
+AgentTasks <- agentTasks (a cut-off task)". Test: TestG418IdleTasksWhy.

@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/tasks"
 )
 
@@ -47,10 +48,11 @@ func (s *Server) agentTasks(ctx context.Context) (string, error) {
 	if s.taskMirror.Ready() {
 		return s.taskMirror.List(), nil
 	}
-	if text, ok := s.idleAgentTasks(); ok { // G22
+	text, why := s.idleAgentTasksWhy() // G22
+	if why == "" {
 		return text, nil
 	}
-	return s.Bridge.AgentTasks(ctx)
+	return s.Bridge.AgentTasks(httpx.WithDeferWhy(ctx, why)) // G418
 }
 
 // agentTask is getTask(id), the same way.

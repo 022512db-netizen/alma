@@ -44,30 +44,40 @@ type idleTask struct{ id, text, listText string }
 // in the place its id was first seen, a later duplicate's value replacing
 // it. ok=false when Go cannot be sure Node reads the file alike.
 func readIdleTaskFile() (path string, ids []string, recs []*jsonx.Object, ok bool) {
+	path, ids, recs, why := readIdleTaskFileWhy()
+	return path, ids, recs, why == ""
+}
+
+// readIdleTaskFileWhy is readIdleTaskFile with why Go left the file to
+// Node, a fixed phrase ("" when it read it; G418).
+func readIdleTaskFileWhy() (path string, ids []string, recs []*jsonx.Object, why string) {
 	p, err := idleTaskFile()
 	if err != nil {
-		return "", nil, nil, false
+		return "", nil, nil, "no home folder"
 	}
 	data, err := os.ReadFile(p)
 	if errors.Is(err, fs.ErrNotExist) {
-		return p, nil, nil, true // !existsSync(TASKS_FILE)
+		return p, nil, nil, "" // !existsSync(TASKS_FILE)
 	}
-	if err != nil || loneSurrogateEsc.Match(data) {
-		return "", nil, nil, false
+	if err != nil {
+		return "", nil, nil, "tasks file unreadable"
+	}
+	if loneSurrogateEsc.Match(data) {
+		return "", nil, nil, "tasks file lone surrogate"
 	}
 	v, err := jsonx.Parse(data)
 	if err != nil {
-		return "", nil, nil, false // Node logs and keeps none; Go cannot be sure it fails alike
+		return "", nil, nil, "tasks file not JSON" // Node logs and keeps none; Go cannot be sure it fails alike
 	}
 	arr, ok := v.([]any)
 	if !ok {
-		return p, nil, nil, true // !Array.isArray(data)
+		return p, nil, nil, "" // !Array.isArray(data)
 	}
 	at := map[string]int{}
 	for _, e := range arr {
 		t, ok := jsonx.AsObject(e)
 		if !ok {
-			return "", nil, nil, false // t.id on a non-object: null throws, others JS reads
+			return "", nil, nil, "task record not an object" // t.id on a non-object: null throws, others JS reads
 		}
 		idv, has := t.Get("id")
 		if !has || idv == nil || idv == false || idv == "" {
@@ -75,7 +85,7 @@ func readIdleTaskFile() (path string, ids []string, recs []*jsonx.Object, ok boo
 		}
 		id, ok := idv.(string)
 		if !ok {
-			return "", nil, nil, false // a number or object key: not a record Go keys
+			return "", nil, nil, "task id not a string" // a number or object key: not a record Go keys
 		}
 		if i, seen := at[id]; seen {
 			recs[i] = t // Map.set keeps the first place
@@ -85,7 +95,7 @@ func readIdleTaskFile() (path string, ids []string, recs []*jsonx.Object, ok boo
 		ids = append(ids, id)
 		recs = append(recs, t)
 	}
-	return p, ids, recs, true
+	return p, ids, recs, ""
 }
 
 // taskZombie is the startup cleanup's test: a record a restart cut off
@@ -100,30 +110,46 @@ func taskZombie(t *jsonx.Object) bool {
 // Node-less launch (g29_taskcleanup.go); one left (that cleanup off or
 // unable) is Node's to settle.
 func loadIdleTasks() ([]idleTask, bool) {
-	_, ids, recs, ok := readIdleTaskFile()
-	if !ok {
-		return nil, false
+	out, why := loadIdleTasksWhy()
+	return out, why == ""
+}
+
+// loadIdleTasksWhy is loadIdleTasks with why it left the read to Node.
+func loadIdleTasksWhy() ([]idleTask, string) {
+	_, ids, recs, why := readIdleTaskFileWhy()
+	if why != "" {
+		return nil, why
 	}
 	out := make([]idleTask, 0, len(recs))
 	for i, t := range recs {
 		if taskZombie(t) {
-			return nil, false
+			return nil, "a cut-off task"
 		}
 		rest := t.Clone()
 		rest.Delete("messages")
 		out = append(out, idleTask{id: ids[i], text: jsonx.MarshalString(t), listText: jsonx.MarshalString(rest)})
 	}
-	return out, true
+	return out, ""
 }
 
 // idleAgentTasks is op 'list' while Node is idle.
 func (s *Server) idleAgentTasks() (string, bool) {
-	if !s.idleFor("AGENTS") {
-		return "", false
+	text, why := s.idleAgentTasksWhy()
+	return text, why == ""
+}
+
+// idleAgentTasksWhy is idleAgentTasks with why it left the list to Node
+// (G418: the wake says it).
+func (s *Server) idleAgentTasksWhy() (string, string) {
+	if !lazyIdleOn("AGENTS") {
+		return "", "switched off"
 	}
-	recs, ok := loadIdleTasks()
-	if !ok {
-		return "", false
+	if !s.nodeIdle() {
+		return "", "node up"
+	}
+	recs, why := loadIdleTasksWhy()
+	if why != "" {
+		return "", why
 	}
 	var b strings.Builder
 	b.WriteByte('[')
@@ -134,7 +160,7 @@ func (s *Server) idleAgentTasks() (string, bool) {
 		b.WriteString(r.listText)
 	}
 	b.WriteByte(']')
-	return b.String(), true
+	return b.String(), ""
 }
 
 // idleAgentTask is op 'get' while Node is idle; ok=false asks Node.
