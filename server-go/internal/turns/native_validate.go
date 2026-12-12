@@ -38,6 +38,7 @@ const (
 	nvNumber    // z.number()
 	nvUUID      // z.string().uuid()
 	nvNodeOnly  // a key Go leaves to Node: present, the whole input goes there
+	nvObj       // z.object(item): its keys in order, unknown ones stripped
 )
 
 type nvField struct {
@@ -57,6 +58,7 @@ type nvField struct {
 	maxItems int       // nvObjArray's .max(n) (0: none)
 	minItems int       // nvObjArray's .min(n)
 	nullable bool      // .nullable(): null passes as null
+	coerce   bool      // taskSchema.ts's z.preprocess(coerceJson, …)
 }
 
 func nvStr(name string) nvField { return nvField{name: name, kind: nvString} }
@@ -182,8 +184,7 @@ var nativeSchemas = map[string][]nvField{
 		nvDef(nvField{name: "limit", kind: nvInt, positive: true, max: 50}, float64(20)),
 	},
 	"SlashCommand": {{name: "command", kind: nvString, minLen: 1}},
-	// taskSchema.ts taskInputSchema, with handoff left to Node (its
-	// preprocess and nested harness) and the superRefine in nativeRefine.
+	// taskSchema.ts taskInputSchema, with the superRefine in nativeRefine.
 	"Task": {
 		{name: "description", kind: nvString, minLen: 3, maxLen: 80},
 		{name: "prompt", kind: nvString, minLen: 1},
@@ -194,7 +195,7 @@ var nativeSchemas = map[string][]nvField{
 		nvOpt(nvStr("resume")),
 		nvOpt(nvField{name: "run_in_background", kind: nvBool}),
 		nvOpt(nvField{name: "max_steps", kind: nvNumber, positive: true, digits: true}),
-		nvOpt(nvField{name: "handoff", kind: nvNodeOnly}),
+		nvOpt(nvField{name: "handoff", kind: nvObj, coerce: true, item: taskHandoffFields}),
 	},
 	// chromeRelay.ts's zod inputs.
 	"ChromeRelayNavigate": {nvOpt(nvField{name: "tabId", kind: nvNumber}), nvStr("url")},
@@ -277,11 +278,10 @@ var nativePassThrough = map[string]bool{
 
 // nativeRefine is a schema's superRefine, run on the parsed value.
 var nativeRefine = map[string]func(*jsjson.Object) bool{
-	// Task: subagent_type or agent_id (handoff.harness.enabled, the other
-	// way out, is Node's: Go leaves every handoff to it).
+	// Task: subagent_type or agent_id, or handoff.harness.enabled.
 	"Task": func(o *jsjson.Object) bool {
 		truthy := func(k string) bool { v, _ := o.Get(k); s, _ := v.(string); return s != "" }
-		return truthy("subagent_type") || truthy("agent_id")
+		return truthy("subagent_type") || truthy("agent_id") || taskHarnessEnabled(o)
 	},
 }
 
@@ -337,6 +337,9 @@ func nvObject(fields []nvField, v any) (*jsjson.Object, bool) {
 }
 
 func (f nvField) check(x any) (any, bool) {
+	if f.coerce {
+		x = coerceJSON(x)
+	}
 	switch f.kind {
 	case nvString:
 		s, ok := x.(string)
@@ -419,7 +422,7 @@ func (f nvField) check(x any) (any, bool) {
 		out := make([]any, len(a))
 		for i, e := range a {
 			s, ok := e.(string)
-			if !ok || (f.enum != nil && !slices.Contains(f.enum, s)) {
+			if !ok || (f.enum != nil && !slices.Contains(f.enum, s)) || htmlmd.UTF16Len(s) < f.minLen {
 				return nil, false
 			}
 			out[i] = s
@@ -439,6 +442,8 @@ func (f nvField) check(x any) (any, bool) {
 			out[i] = o
 		}
 		return out, true
+	case nvObj:
+		return nvObject(f.item, x)
 	}
 	return nil, false
 }

@@ -204,6 +204,9 @@ func (l *nvIssues) intChecks(path []any, n float64) bool {
 
 // field adds the issues of one present value (undefined for a missing one).
 func (l *nvIssues) field(f nvField, path []any, x any) {
+	if f.coerce {
+		x = coerceJSON(x)
+	}
 	if x == nil && f.nullable {
 		return
 	}
@@ -306,6 +309,8 @@ func (l *nvIssues) field(f nvField, path []any, x any) {
 			}
 			if _, ok := e.(string); !ok {
 				l.invalidType(p, "string", e)
+			} else if f.minLen > 0 {
+				l.lengths(p, e, f.minLen, 0)
 			}
 		}
 	case nvObjArray:
@@ -318,6 +323,8 @@ func (l *nvIssues) field(f nvField, path []any, x any) {
 			}
 		}
 		l.lengths(path, x, f.minItems, f.maxItems)
+	case nvObj:
+		l.object(f.item, path, x)
 	case nvNodeOnly:
 		if o, ok := x.(*jsjson.Object); ok && o != nil {
 			l.unsure = true

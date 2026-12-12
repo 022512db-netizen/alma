@@ -28465,3 +28465,17 @@ carry their own phrase (gateNodeBecause), errNativeFallback carries one
 (fallbackBecause), and server.go's ToolText passes toolgen.NodeWhy through
 (ToolTextNodeBecause). No phrase holds a command, path, model id or error
 text. Tests: TestG415NodeWhyOf, TestG415BashGateWhys, TestG415WakeSaysWhy.
+
+## G416 — a Task call with a handoff is validated in Go
+
+"go turn validate Task" (8 users in three days): Go left a Task input to
+Node's zod whenever it held "handoff" (nvNodeOnly). taskSchema.ts's handoff
+is now Go's too (turns/g416_taskhandoff.go): coerceJson's preprocess (a
+trimmed "{…}"/"[…]" string parsed), the object with its four coerced
+string arrays (.min(1) items), writeBack's enum and the harness object
+(enabled, maxIterationsPerSprint 1–20, resume), unknown keys stripped; the
+superRefine's harness.enabled way out is in nativeRefine. zod's error text
+for the refused ones is native_issues.go's (nvObj recurses, item lengths).
+Fixtures: 13 validate cases and 18 issue cases checked against the real
+schema (nativeValidate.test.ts passes). Tests: TestG416CoerceJSON,
+TestG416TaskHandoffInGo.

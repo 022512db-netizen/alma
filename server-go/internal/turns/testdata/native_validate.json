@@ -2209,8 +2209,7 @@
             "enabled": true
           }
         }
-      },
-      "go": "node"
+      }
     },
     {
       "tool": "Task",
@@ -2229,8 +2228,206 @@
         "handoff": {
           "goal": "g"
         }
+      }
+    },
+    {
+      "tool": "Task",
+      "input": {
+        "description": "abc",
+        "prompt": "p",
+        "subagent_type": "coder",
+        "handoff": "  {\"goal\":\"g\",\"extra\":1,\"context\":\"[\\\"a\\\",\\\"b\\\"]\",\"writeBack\":\"patch\",\"harness\":{\"resume\":false,\"maxIterationsPerSprint\":20,\"x\":1}} "
       },
-      "go": "node"
+      "output": {
+        "description": "abc",
+        "prompt": "p",
+        "subagent_type": "coder",
+        "handoff": {
+          "goal": "g",
+          "context": [
+            "a",
+            "b"
+          ],
+          "writeBack": "patch",
+          "harness": {
+            "maxIterationsPerSprint": 20,
+            "resume": false
+          }
+        }
+      }
+    },
+    {
+      "tool": "Task",
+      "input": {
+        "description": "abc",
+        "prompt": "p",
+        "handoff": "{\"harness\":{\"enabled\":true}}"
+      },
+      "output": {
+        "description": "abc",
+        "prompt": "p",
+        "handoff": {
+          "harness": {
+            "enabled": true
+          }
+        }
+      }
+    },
+    {
+      "tool": "Task",
+      "input": {
+        "description": "abc",
+        "prompt": "p",
+        "agent_id": "designer",
+        "handoff": {
+          "artifactRefs": [
+            "x"
+          ],
+          "constraints": [],
+          "acceptanceCriteria": [
+            "ok"
+          ],
+          "deliverable": "d"
+        }
+      },
+      "output": {
+        "description": "abc",
+        "prompt": "p",
+        "agent_id": "designer",
+        "handoff": {
+          "constraints": [],
+          "deliverable": "d",
+          "acceptanceCriteria": [
+            "ok"
+          ],
+          "artifactRefs": [
+            "x"
+          ]
+        }
+      }
+    },
+    {
+      "tool": "Task",
+      "input": {
+        "description": "abc",
+        "prompt": "p",
+        "handoff": {
+          "harness": {
+            "enabled": false
+          }
+        }
+      },
+      "output": null
+    },
+    {
+      "tool": "Task",
+      "input": {
+        "description": "abc",
+        "prompt": "p",
+        "handoff": {
+          "goal": "g"
+        }
+      },
+      "output": null
+    },
+    {
+      "tool": "Task",
+      "input": {
+        "description": "abc",
+        "prompt": "p",
+        "subagent_type": "coder",
+        "handoff": {
+          "goal": ""
+        }
+      },
+      "output": null
+    },
+    {
+      "tool": "Task",
+      "input": {
+        "description": "abc",
+        "prompt": "p",
+        "subagent_type": "coder",
+        "handoff": {
+          "context": [
+            "a",
+            ""
+          ]
+        }
+      },
+      "output": null
+    },
+    {
+      "tool": "Task",
+      "input": {
+        "description": "abc",
+        "prompt": "p",
+        "subagent_type": "coder",
+        "handoff": {
+          "context": "[\"a\""
+        }
+      },
+      "output": null
+    },
+    {
+      "tool": "Task",
+      "input": {
+        "description": "abc",
+        "prompt": "p",
+        "subagent_type": "coder",
+        "handoff": {
+          "writeBack": "essay"
+        }
+      },
+      "output": null
+    },
+    {
+      "tool": "Task",
+      "input": {
+        "description": "abc",
+        "prompt": "p",
+        "subagent_type": "coder",
+        "handoff": {
+          "harness": {
+            "maxIterationsPerSprint": 21
+          }
+        }
+      },
+      "output": null
+    },
+    {
+      "tool": "Task",
+      "input": {
+        "description": "abc",
+        "prompt": "p",
+        "subagent_type": "coder",
+        "handoff": {
+          "harness": {
+            "enabled": "true"
+          }
+        }
+      },
+      "output": null
+    },
+    {
+      "tool": "Task",
+      "input": {
+        "description": "abc",
+        "prompt": "p",
+        "subagent_type": "coder",
+        "handoff": "{goal: g}"
+      },
+      "output": null
+    },
+    {
+      "tool": "Task",
+      "input": {
+        "description": "abc",
+        "prompt": "p",
+        "subagent_type": "coder",
+        "handoff": "[]"
+      },
+      "output": null
     },
     {
       "tool": "ChromeRelayNavigate",

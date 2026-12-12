@@ -86,7 +86,7 @@ func TestNativeIssuesUnsure(t *testing.T) {
 	}{
 		{"WebFetch", jsjson.Obj("url", "ht tp://x")},
 		{"Task", jsjson.Obj("description", "abc", "prompt", "p", "max_steps", "\u00a0x")},
-		{"Task", jsjson.Obj("description", "abc", "prompt", "p", "handoff", jsjson.Obj())},
+		{"Task", jsjson.Obj("description", "abc", "prompt", "p", "subagent_type", "coder", "handoff", jsjson.Obj("goal", jsjson.Obj("length", 0.0)))},
 		{"Bash", jsjson.Obj("command", jsjson.Obj("length", 0.0), "description", "d")},
 	} {
 		if s, ok := nativeIssues(c.tool, c.in); ok {
