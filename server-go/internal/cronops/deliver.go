@@ -33,6 +33,8 @@ func (o *Ops) deliver(b *jsonx.Object) (*jsonx.Object, error) {
 		return o.deliverDiscord(b)
 	case "weixin":
 		return o.deliverWeixin(b)
+	case "dingtalk":
+		return o.deliverDingtalk(b)
 	}
 	if o.Telegram == nil {
 		return nil, errDefer // the telegram group is Node's
@@ -115,6 +117,24 @@ func (o *Ops) deliverWeixin(b *jsonx.Object) (*jsonx.Object, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	if err := o.Weixin(ctx, target, text); err != nil {
+		return nil, err
+	}
+	return jsonx.NewObject(), nil
+}
+
+// deliverDingtalk sends a job's result to a DingTalk chat.
+func (o *Ops) deliverDingtalk(b *jsonx.Object) (*jsonx.Object, error) {
+	target, ok := b.Val("target").(string)
+	text, ok2 := b.Val("text").(string)
+	if !ok || !ok2 || target == "" {
+		return nil, errors.New("DingTalk delivery needs a chat id")
+	}
+	if o.Dingtalk == nil {
+		return nil, errors.New("DingTalk bot not active")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	if err := o.Dingtalk(ctx, target, text); err != nil {
 		return nil, err
 	}
 	return jsonx.NewObject(), nil

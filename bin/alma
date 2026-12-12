@@ -384,11 +384,11 @@ function truncate(str, len = 60) {
  * "delivered" into the void, so refuse a value that resolves to a thread and
  * warn on anything that does not look like a Telegram target.
  */
-const CRON_DELIVERY_PLATFORMS = ['telegram', 'discord', 'weixin', 'feishu', 'lark'];
+const CRON_DELIVERY_PLATFORMS = ['telegram', 'discord', 'weixin', 'feishu', 'lark', 'dingtalk'];
 
 async function validateDeliverTo(value, platform = 'telegram') {
     if (!CRON_DELIVERY_PLATFORMS.includes(platform)) {
-        console.error('❌ --delivery-platform must be telegram, discord, weixin, feishu or lark');
+        console.error('❌ --delivery-platform must be telegram, discord, weixin, feishu, lark or dingtalk');
         process.exit(1);
     }
     try {
@@ -1083,7 +1083,7 @@ Usage:
 
   alma send <photo|file|audio|video|voice> [--chat <id> | --thread <id>] <path> [caption]   Send a file to a chat or thread
   alma send widget "/absolute/path/widget.html" [title]   In a herdr pane: a live page drawn in the user's Alma chat
-  alma send text [--platform weixin|telegram|discord|feishu|lark] [--chat <id>] "<text>"   Send text as is to a channel chat (--file <path|-> for a file or stdin)
+  alma send text [--platform weixin|telegram|discord|feishu|lark|dingtalk] [--chat <id>] "<text>"   Send text as is to a channel chat (--file <path|-> for a file or stdin)
   alma chat <list|history|search>      Telegram chats Alma is in
   alma group <list|history|search|send|send-photo> ...   Telegram group chats
   alma discord <servers|list|history|send|send-photo|send-file|dm|sticker|delete> ...   Discord channels
@@ -7672,7 +7672,7 @@ Without --squad: the squad for this folder, or the only one.`;
                 console.error('Options:');
                 console.error('  --mode main|isolated   main = run inside an existing Alma thread; isolated = fresh hidden thread per run (default)');
                 console.error('  --thread-id ID         (main mode) the Alma thread to run in — ALMA_THREAD_ID of the current conversation');
-                console.error('  --delivery-platform telegram|discord|weixin|feishu|lark   external delivery channel (default: telegram)');
+                console.error('  --delivery-platform telegram|discord|weixin|feishu|lark|dingtalk   external delivery channel (default: telegram)');
                 console.error('  --deliver-to CHAT_ID   send to an explicitly authorized external target; Telegram chat/group id or Discord channel id,');
                 console.error('                         WeChat user id, i.e. ALMA_CHAT_ID when a channel message triggered this turn. NOT an Alma thread id.');
                 console.error('  --timeout DURATION     time limit for one run (90, 45s, 30m, 2h; 30s–24h; 0/none = no limit).');
@@ -7700,7 +7700,7 @@ Without --squad: the squad for this folder, or the only one.`;
                 else if (args[i] === '--delivery-platform') {
                     const platform = args[++i];
                     if (!CRON_DELIVERY_PLATFORMS.includes(platform)) {
-                        console.error('❌ --delivery-platform must be telegram, discord, weixin, feishu or lark');
+                        console.error('❌ --delivery-platform must be telegram, discord, weixin, feishu, lark or dingtalk');
                         process.exit(1);
                     }
                     body.payload.deliveryPlatform = platform;
@@ -7712,7 +7712,7 @@ Without --squad: the squad for this folder, or the only one.`;
                 }
             }
             if (body.payload.deliveryPlatform && !CRON_DELIVERY_PLATFORMS.includes(body.payload.deliveryPlatform)) {
-                console.error('❌ --delivery-platform must be telegram, discord, weixin, feishu or lark');
+                console.error('❌ --delivery-platform must be telegram, discord, weixin, feishu, lark or dingtalk');
                 process.exit(1);
             }
             if (body.payload.deliverTo) await validateDeliverTo(body.payload.deliverTo, body.payload.deliveryPlatform);
@@ -7753,7 +7753,7 @@ Without --squad: the squad for this folder, or the only one.`;
                 else if (args[i] === '--delivery-platform') {
                     const platform = args[++i];
                     if (!CRON_DELIVERY_PLATFORMS.includes(platform)) {
-                        console.error('❌ --delivery-platform must be telegram, discord, weixin, feishu or lark');
+                        console.error('❌ --delivery-platform must be telegram, discord, weixin, feishu, lark or dingtalk');
                         process.exit(1);
                     }
                     patch.payload.deliveryPlatform = platform;
@@ -7763,7 +7763,7 @@ Without --squad: the squad for this folder, or the only one.`;
                 else if (args[i] === '--timeout' && args[i + 1] !== undefined) patch.payload.timeoutSeconds = parseCronTimeout(args[++i]);
             }
             if (patch.payload.deliveryPlatform && !CRON_DELIVERY_PLATFORMS.includes(patch.payload.deliveryPlatform)) {
-                console.error('❌ --delivery-platform must be telegram, discord, weixin, feishu or lark');
+                console.error('❌ --delivery-platform must be telegram, discord, weixin, feishu, lark or dingtalk');
                 process.exit(1);
             }
             const deliveryTarget = patch.payload.deliverTo ?? match.payload?.deliverTo;
@@ -9346,7 +9346,7 @@ Without --squad: the squad for this folder, or the only one.`;
         // (Discord: smithereens — a WeChat notice had to go through a cron
         // job, which the model rewrote).
         const usage = () => {
-            console.error('Usage: alma send text [--platform weixin|telegram|discord|feishu|lark] [--chat <chatId>] "<text>"');
+            console.error('Usage: alma send text [--platform weixin|telegram|discord|feishu|lark|dingtalk] [--chat <chatId>] "<text>"');
             console.error('       alma send text [--platform p] [--chat <chatId>] --file <path|->   (the text from a file, or stdin)');
             console.error('--chat defaults to ALMA_CHAT_ID (set when a channel message started this turn). For WeChat it is the user id (…@im.wechat).');
             console.error('--platform defaults to the platform the chat id is linked to; a …@im.wechat id is WeChat.');
@@ -9390,8 +9390,8 @@ Without --squad: the squad for this folder, or the only one.`;
             process.exit(1);
         }
         const p = platform.trim().toLowerCase();
-        if (p && !['weixin', 'wechat', 'telegram', 'discord', 'feishu', 'lark'].includes(p)) {
-            console.error(`❌ Unknown platform: ${platform}. Use weixin, telegram, discord, feishu or lark.`);
+        if (p && !['weixin', 'wechat', 'telegram', 'discord', 'feishu', 'lark', 'dingtalk'].includes(p)) {
+            console.error(`❌ Unknown platform: ${platform}. Use weixin, telegram, discord, feishu, lark or dingtalk.`);
             process.exit(1);
         }
         let resp;
@@ -9456,7 +9456,7 @@ Without --squad: the squad for this folder, or the only one.`;
         if (!subcmd || (!actualFilePath && !(isVoice && voiceText))) {
             console.error('Usage: alma send <photo|file|audio|video|voice|widget> [--chat <chatId> | --thread <threadId>] <filePath> [caption]');
             console.error('       alma send widget "/absolute/path/widget.html" [title]   (a live page in the herdr chat)');
-            console.error('       alma send text [--platform weixin|telegram|discord|feishu|lark] [--chat <chatId>] "<text>"   (the text as is)');
+            console.error('       alma send text [--platform weixin|telegram|discord|feishu|lark|dingtalk] [--chat <chatId>] "<text>"   (the text as is)');
             console.error('       alma send voice [--thread <threadId>] --text "words to say"   (read out with your voice, GUI threads)');
             console.error('Reads ALMA_CHAT_ID / ALMA_THREAD_ID from environment (set automatically by Alma during tool execution).');
             process.exit(1);

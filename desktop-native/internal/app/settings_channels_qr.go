@@ -670,6 +670,12 @@ func (a *App) chFeishuBlocked(c *ui.Context, p *theme.Palette, st *chState, bran
 	if fs.status == nil {
 		return
 	}
+	a.chBlockedChips(c, p, brand, key, ids, fs.status.Blocked)
+}
+
+// chBlockedChips is a bridge's blocked list for one allowlist (key), each
+// chip adding its id to section.key.
+func (a *App) chBlockedChips(c *ui.Context, p *theme.Palette, section, key string, ids []string, blocked []api.CHBlocked) {
 	kind := "user"
 	if key == "allowedChatIds" {
 		kind = "group"
@@ -683,7 +689,7 @@ func (a *App) chFeishuBlocked(c *ui.Context, p *theme.Palette, st *chState, bran
 		return false
 	}
 	var rows []api.CHBlocked
-	for _, b := range fs.status.Blocked {
+	for _, b := range blocked {
 		if b.Kind == kind && b.ID != "" && !has(b.ID) {
 			rows = append(rows, b)
 		}
@@ -709,7 +715,7 @@ func (a *App) chFeishuBlocked(c *ui.Context, p *theme.Palette, st *chState, bran
 					ui.Text(c, label).Font(theme.FontMono).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground)
 				})
 				if b.Clicked() {
-					chUpdate(&a.sw, brand, key, chAnyList(append(append([]string{}, ids...), r.ID)))
+					chUpdate(&a.sw, section, key, chAnyList(append(append([]string{}, ids...), r.ID)))
 				}
 			}
 		})

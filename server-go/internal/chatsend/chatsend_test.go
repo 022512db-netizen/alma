@@ -224,7 +224,7 @@ func TestText(t *testing.T) {
 		{"/api/chat/12/send-text", `{}`, "text required"},
 		{"/api/chat/12/send-text", `{"text":"  \n"}`, "text required"},
 		{"/api/chat/12/send-text", `{"text":5}`, "text required"},
-		{"/api/chat/12/send-text", `{"text":"hi","platform":"slack"}`, "Unknown platform: use telegram, discord, feishu, lark or weixin"},
+		{"/api/chat/12/send-text", `{"text":"hi","platform":"slack"}`, "Unknown platform: use telegram, discord, feishu, lark, weixin or dingtalk"},
 		{"/api/chat/abc/send-text", `{"text":"hi"}`, "Invalid chatId"},
 		{"/api/chat/abc/send-text", `{"text":"hi","platform":"telegram"}`, "Invalid chatId"},
 	} {
@@ -267,5 +267,47 @@ func TestText(t *testing.T) {
 	o := routetest.Obj(t, reg, http.MethodPost, "/api/chat/wx1/send-text", `{"text":"hi"}`, 400)
 	if o.Val("error") != "WeChat bot not active" {
 		t.Errorf("inactive: %v", o.Val("error"))
+	}
+}
+
+// yetone/alma-releases#960: DingTalk is Go's alone. A cid… group is
+// DingTalk's without a mapping; with no robot the send is inactive and
+// never reaches Node; with one its answer is final.
+func TestI960Dingtalk(t *testing.T) {
+	db := routetest.DB(t, schema)
+	if got := Platform(context.Background(), db, "cidAbc=="); got != "dingtalk" {
+		t.Errorf("cid platform %s", got)
+	}
+	var nodeReqs, dingReqs []string
+	mk := func(ding func(context.Context, *jsonx.Object) (*jsonx.Object, bool)) *router.Registry {
+		reg := router.New("")
+		(&Service{
+			DB: func() *sql.DB { return db },
+			Send: func(_ context.Context, req *jsonx.Object) (*jsonx.Object, error) {
+				nodeReqs = append(nodeReqs, jsonx.MarshalString(req))
+				return jsonx.NewObject(), nil
+			},
+			NodeUp:   func() bool { return true },
+			Dingtalk: ding,
+		}).Register(reg)
+		return reg
+	}
+	reg := mk(nil)
+	if o := routetest.Obj(t, reg, http.MethodPost, "/api/chat/staff1/send-text", `{"text":"hi","platform":"dingtalk"}`, 400); o.Val("error") != "DingTalk bot not active" {
+		t.Errorf("inactive %v", o.Val("error"))
+	}
+	reg = mk(func(_ context.Context, req *jsonx.Object) (*jsonx.Object, bool) {
+		dingReqs = append(dingReqs, jsonx.MarshalString(req))
+		o := jsonx.NewObject()
+		o.Set("sent", true)
+		return o, true
+	})
+	routetest.Obj(t, reg, http.MethodPost, "/api/chat/staff1/send-text", `{"text":"hi","platform":"dingtalk"}`, 200)
+	routetest.Obj(t, reg, http.MethodPost, "/api/chat/cidAbc==/send-photo", `{"filePath":"/a.png","caption":"c"}`, 200)
+	if len(nodeReqs) != 0 || len(dingReqs) != 2 {
+		t.Fatalf("node %v ding %v", nodeReqs, dingReqs)
+	}
+	if dingReqs[1] != `{"platform":"dingtalk","kind":"photo","chatId":"cidAbc==","filePath":"/a.png","caption":"c"}` {
+		t.Errorf("photo req %s", dingReqs[1])
 	}
 }

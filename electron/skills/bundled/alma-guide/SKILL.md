@@ -118,7 +118,7 @@ Sections, top to bottom, with what each holds:
   request body fields.
 - **Agents** — the specialist roster subagents hand work to, and which
   backend `coder` subagents use (Coding Agent).
-- **Channels** — connect Alma to Telegram, Discord, Feishu, WeChat, email and
+- **Channels** — connect Alma to Telegram, Discord, Feishu, DingTalk, WeChat, email and
   others so people can talk to her there; bind a channel to a project.
 - **Projects** — folders Alma works in (chats in a project get the workspace
   panel, worktrees and git).

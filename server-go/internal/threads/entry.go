@@ -138,7 +138,9 @@ func editEntryInGo() bool { return os.Getenv("ALMA_NODE_GEN_EDIT_ENTRY") != "1" 
 //
 // G284: Raft too (raftbridge's turns), like Feishu: no channel section,
 // the effort the channel's. Kill switch ALMA_NODE_IDLE_RAFT=1.
-var channelIdleSources = map[string]bool{"telegram": true, "telegram-group": true, "discord": true, "weixin": true, "feishu": true, "lark": true, "raft": true}
+//
+// DingTalk too (yetone/alma-releases#960): a Go-only bridge, like Raft.
+var channelIdleSources = map[string]bool{"telegram": true, "telegram-group": true, "discord": true, "weixin": true, "feishu": true, "lark": true, "raft": true, "dingtalk": true}
 
 // feishuIdleEnabled: G224's kill switch, ALMA_NODE_IDLE_FEISHU=1.
 func feishuIdleEnabled() bool { return os.Getenv("ALMA_NODE_IDLE_FEISHU") != "1" }

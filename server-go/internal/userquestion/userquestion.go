@@ -409,7 +409,7 @@ func NonInteractiveFromDB(db func() *sql.DB) func(string) bool {
 			return false
 		}
 		switch platform.String {
-		case "telegram", "discord", "feishu", "lark":
+		case "telegram", "discord", "feishu", "lark", "dingtalk":
 			return true
 		}
 		return false

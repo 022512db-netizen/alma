@@ -62,6 +62,9 @@ type Service struct {
 	// Telegram sends with the bot Go owns outright (G40), the same way.
 	// nil: Node's.
 	Telegram func(ctx context.Context, req *jsonx.Object) (out *jsonx.Object, ok bool)
+	// Dingtalk sends to DingTalk (yetone/alma-releases#960): the robot is
+	// Go's alone, so its answer is final.
+	Dingtalk func(ctx context.Context, req *jsonx.Object) (out *jsonx.Object, ok bool)
 }
 
 // kinds are the routes.
@@ -89,7 +92,7 @@ func (s *Service) Register(r *router.Registry) {
 }
 
 // platforms are the ones a send-text may name.
-var platforms = map[string]bool{"telegram": true, "discord": true, "feishu": true, "lark": true, "weixin": true}
+var platforms = map[string]bool{"telegram": true, "discord": true, "feishu": true, "lark": true, "weixin": true, "dingtalk": true}
 
 // POST /api/chat/:chatId/send-text: {text, platform?} sends the text as it
 // is (no model, no file; newlines kept) — `alma send text`. A WeChat chat
@@ -117,7 +120,7 @@ func (s *Service) text(w http.ResponseWriter, r *http.Request, raw []byte, over 
 		platform = "weixin"
 	}
 	if platform != "" && !platforms[platform] {
-		httpx.Error(w, r, http.StatusBadRequest, "Unknown platform: use telegram, discord, feishu, lark or weixin")
+		httpx.Error(w, r, http.StatusBadRequest, "Unknown platform: use telegram, discord, feishu, lark, weixin or dingtalk")
 		return nil
 	}
 	if platform == "" {
@@ -164,18 +167,22 @@ func body(r *http.Request, raw []byte, over bool) (*jsonx.Object, bool) {
 const platformSQL = `SELECT platform FROM channel_mappings WHERE external_chat_id = ? AND is_active = 1 LIMIT 1`
 
 // Platform is detectPlatformForChatId: the active mapping's platform when
-// it is discord, feishu, lark or weixin; else weixin for a WeChat user id
-// (…@im.wechat), else telegram (a lookup error included, as Node swallows
-// it).
+// it is discord, feishu, lark, weixin or dingtalk; else weixin for a WeChat
+// user id (…@im.wechat), dingtalk for a DingTalk group (cid…), else
+// telegram (a lookup error included, as Node swallows it).
 func Platform(ctx context.Context, db *sql.DB, chatID string) string {
 	var v any
 	if err := db.QueryRowContext(ctx, platformSQL, chatID).Scan(&v); err == nil {
 		if p, ok := v.(string); ok {
 			switch p {
-			case "discord", "feishu", "lark", "weixin":
+			case "discord", "feishu", "lark", "weixin", "dingtalk":
 				return p
 			}
 		}
+	}
+	// A DingTalk group's conversation id: never a Telegram number.
+	if strings.HasPrefix(chatID, "cid") {
+		return "dingtalk"
 	}
 	// A WeChat user id with no mapping yet is still WeChat's: Telegram ids
 	// are numbers (Discord: smithereens, `alma weixin send-photo`).
@@ -192,6 +199,7 @@ var inactive = map[string]string{
 	"lark":     "Lark bot not active",
 	"telegram": "Telegram bot not active",
 	"weixin":   "WeChat bot not active",
+	"dingtalk": "DingTalk bot not active",
 }
 
 // telegramChat is `Number(raw)` with the route's `!chatId || isNaN(chatId)`
@@ -304,6 +312,14 @@ func (s *Service) send(w http.ResponseWriter, r *http.Request, platform string, 
 	}
 	if platform == "telegram" && s.Telegram != nil {
 		if o, ok := s.Telegram(r.Context(), req); ok {
+			out = o
+		}
+	}
+	if platform == "dingtalk" {
+		if s.Dingtalk == nil {
+			out = jsonx.NewObject()
+			out.Set("inactive", true)
+		} else if o, ok := s.Dingtalk(r.Context(), req); ok {
 			out = o
 		}
 	}

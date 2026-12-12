@@ -28362,3 +28362,22 @@ over at its own size; when the grace ends, the size goes back as
 Release did (resized to the parked hold's size and parked, or closed). A
 keyboard released before the drop gives the size back at once, as before.
 Test: TestI957PhoneHoldOutlivesItsSocket.
+
+### i960 — DingTalk (钉钉) channel (yetone/alma-releases#960)
+
+- `internal/dingtalk`: a robot in Stream mode (no public address): the
+  gateway's endpoint+ticket, ping echo, CALLBACK/EVENT acks, redial with
+  backoff. Text, rich text, pictures, files, video and voice (DingTalk's
+  own recognition) become a turn; the answer goes back through the
+  session webhook while it lasts, else the robot's one-to-one/group send,
+  with images uploaded and file paths in the answer sent as files.
+  Commands, allowlist (users + groups, blocked senders listed for one-click
+  adding), default model, workspace bindings.
+- Routes: GET /api/dingtalk/status, POST /api/dingtalk/restart,
+  POST /api/settings/test-dingtalk, POST /api/dingtalk/chats/:chatId/send.
+  Go-only: Node has no DingTalk.
+- `alma send --platform dingtalk`, cron `--delivery-platform dingtalk`
+  (chatsend + cronops), tool approval and AskUserQuestion prompts.
+- Desktop: Settings → Channels → 钉钉 (settings_channels_dingtalk.go).
+- Tests: in-test DingTalk fake + fake /ws/threads only; never the real
+  api.dingtalk.com / oapi.dingtalk.com.

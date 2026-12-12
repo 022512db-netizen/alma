@@ -60,6 +60,7 @@ type chState struct {
 	fs map[string]*chFeishuState
 	wx chWeixinState
 	rf chRaftState
+	dt chDingtalkState
 	em chEmailState
 }
 
@@ -91,6 +92,7 @@ var chDefaults = map[string]map[string]any{
 	"lark":     {"enabled": false, "defaultModel": "", "replyInThread": false, "allowlistOnly": false, "allowedUserIds": []any{}, "allowedChatIds": []any{}, "noMentionChatIds": []any{}},
 	"weixin":   {"enabled": false, "defaultModel": ""},
 	"raft":     {"enabled": false, "credential": "", "defaultModel": ""},
+	"dingtalk": {"enabled": false, "clientId": "", "clientSecret": "", "defaultModel": "", "allowlistOnly": false, "allowedUserIds": []any{}, "allowedChatIds": []any{}},
 }
 
 // chStrList is an ID list as the TSX normalises it: an array, or a JSON
@@ -148,6 +150,9 @@ func chUpdate(s *settingsWindow, section, key string, v any) {
 		m["allowedUserIds"] = chAnyList(chStrList(m["allowedUserIds"]))
 		m["allowedChatIds"] = chAnyList(chStrList(m["allowedChatIds"]))
 		m["noMentionChatIds"] = chAnyList(chStrList(m["noMentionChatIds"]))
+	case "dingtalk":
+		m["allowedUserIds"] = chAnyList(chStrList(m["allowedUserIds"]))
+		m["allowedChatIds"] = chAnyList(chStrList(m["allowedChatIds"]))
 	}
 	m[key] = v
 	s.set(section, m)
@@ -172,6 +177,8 @@ func (a *App) settingsChannels(c *ui.Context, p *theme.Palette) {
 				a.chFeishu(c, p, st, st.tab)
 			case "weixin":
 				a.chWeixin(c, p, st)
+			case "dingtalk":
+				a.chDingtalk(c, p, st)
 			case "raft":
 				a.chRaft(c, p, st)
 			case "email":
@@ -183,7 +190,7 @@ func (a *App) settingsChannels(c *ui.Context, p *theme.Palette) {
 
 var chTabs = []struct{ id, label string }{
 	{"telegram", "Telegram"}, {"discord", "Discord"}, {"feishu", "飞书"},
-	{"lark", "Lark"}, {"weixin", "WeChat"}, {"raft", "Raft"}, {"email", "Email"},
+	{"lark", "Lark"}, {"dingtalk", "钉钉"}, {"weixin", "WeChat"}, {"raft", "Raft"}, {"email", "Email"},
 }
 
 type chTabBgKey struct{}
@@ -416,6 +423,8 @@ func (a *App) chIDList(c *ui.Context, p *theme.Palette, st *chState, section, ke
 			a.chTelegramDetected(c, p, st, ids)
 		case "feishu", "lark":
 			a.chFeishuBlocked(c, p, st, section, key, ids)
+		case "dingtalk":
+			a.chDingtalkBlocked(c, p, st, key, ids)
 		}
 		if r := chIDChips(c, p, ids); r != "" {
 			var next []string

@@ -59,6 +59,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/dataimport"
 	"github.com/yetone/alma/server-go/internal/datastorage"
 	"github.com/yetone/alma/server-go/internal/dictation"
+	"github.com/yetone/alma/server-go/internal/dingtalk"
 	"github.com/yetone/alma/server-go/internal/discord"
 	"github.com/yetone/alma/server-go/internal/discordbridge"
 	"github.com/yetone/alma/server-go/internal/email"
@@ -244,6 +245,7 @@ type Server struct {
 	FeishuBrain  *feishubridge.Service  // the Feishu / Lark bot's FeishuBridge, unless ALMA_NODE_FEISHU=1
 	WeixinBrain  *weixinbridge.Service  // the WeChat bot's WeixinBridge, unless ALMA_NODE_WEIXIN=1
 	Raft         *raftbridge.Service    // the raft.build agent's RaftBridge (G284), unless ALMA_NODE_RAFT_BOT=1
+	Dingtalk     *dingtalk.Service      // the DingTalk robot (yetone/alma-releases#960): Go's alone
 	Crystal    *crystal.Service         // 结晶 routes and turn-end extractor (B21)
 	Briefs     *threadbriefs.Service    // the brief pipeline (B85)
 	Activity   *activity.Service        // the activity-recorder routes (B34, B87a)
@@ -1668,7 +1670,27 @@ func New(cfg Config) *Server {
 	}
 	copilotSvc.Register(r)
 	channels.Register(r, s.DB)
-	(&chatsend.Service{DB: s.DB, Send: s.Bridge.ChatSend, NodeUp: func() bool { return s.Child.Addr() != "" }, Weixin: s.chatSendWeixin, Feishu: s.chatSendFeishu, Discord: s.chatSendDiscord, Telegram: s.chatSendTelegram}).Register(r) // B93
+	// yetone/alma-releases#960: the DingTalk robot (Stream mode). Node has
+	// none, so its routes always answer.
+	s.Dingtalk = dingtalk.New(dingtalk.Config{
+		DB:       s.DB,
+		Settings: s.Settings.Stored,
+		DataDir:  s.cfg.DataDir,
+		WSURL:    func() string { return "ws://127.0.0.1:" + strconv.Itoa(cfg.PublicPort) + "/ws/threads" },
+		HTTP:     func() *http.Client { return providers.GlobalClient(s.DB) },
+		Logf:     log.Printf,
+	})
+	s.Dingtalk.Register(r)
+	{
+		prev := s.Settings.AfterWrite
+		s.Settings.AfterWrite = func(previous, current *jsonx.Object) {
+			if prev != nil {
+				prev(previous, current)
+			}
+			s.Dingtalk.SettingsWritten(previous, current)
+		}
+	}
+	(&chatsend.Service{DB: s.DB, Send: s.Bridge.ChatSend, NodeUp: func() bool { return s.Child.Addr() != "" }, Weixin: s.chatSendWeixin, Feishu: s.chatSendFeishu, Discord: s.chatSendDiscord, Telegram: s.chatSendTelegram, Dingtalk: s.Dingtalk.ChatSend}).Register(r) // B93
 	// G23: an idle lazy Node holds no send_voice callback (it runs no turn), so
 	// its op would answer {}; kill switch ALMA_NODE_GEN_LAZY_VOICESEND=1.
 	(&voicesend.Service{DB: s.DB, Pending: s.pendingSendVoice, NodeUp: func() bool { return s.Child.Addr() != "" || s.idleFor("VOICESEND") }}).Register(r) // B97
@@ -2044,6 +2066,7 @@ func New(cfg Config) *Server {
 				// G13b: a delivery to WeChat is sent by the Go WeixinBot.
 				ops.Weixin = s.WeixinBrain.CronSend
 			}
+			ops.Dingtalk = s.Dingtalk.CronSend // #960: Go's alone
 			if ths.Reindex != nil && s.Threads != nil {
 				// G10b: a routine's reply is written, indexed and broadcast here.
 				ops.Post = func(ctx context.Context, threadID, text string, meta *jsonx.Object, replyTo any) (any, error) {
@@ -2506,6 +2529,11 @@ func (s *Server) Run(ctx context.Context) error {
 			}
 		}()
 	}
+	go func() { // #960: the DingTalk robot, when it is set up
+		if s.goReady(ctx) == nil {
+			s.Dingtalk.Boot()
+		}
+	}()
 	if s.raftGo() {
 		go func() { // G284: the boot's initializeRaftBot
 			if s.goReady(ctx) == nil {
@@ -2671,6 +2699,9 @@ func (s *Server) stopServices(budget time.Duration) {
 	}
 	if s.Raft != nil {
 		stop("raft", s.Raft.Close)
+	}
+	if s.Dingtalk != nil {
+		stop("dingtalk", s.Dingtalk.Close)
 	}
 	if s.Chrome != nil {
 		stop("chrome", s.Chrome.Close)

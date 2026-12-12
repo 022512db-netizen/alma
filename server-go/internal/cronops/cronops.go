@@ -68,6 +68,9 @@ type Ops struct {
 	// Weixin is cronSendToWeixin (weixinbridge.Service.CronSend, G13b);
 	// nil while the WeixinBot is Node's (ALMA_NODE_CHANNEL_WEIXIN=1).
 	Weixin func(ctx context.Context, userID, text string) error
+	// Dingtalk sends to a DingTalk chat (dingtalk.Service.CronSend,
+	// yetone/alma-releases#960): the robot is Go's alone.
+	Dingtalk func(ctx context.Context, chatID, text string) error
 
 	once  sync.Once
 	queue chan func()
