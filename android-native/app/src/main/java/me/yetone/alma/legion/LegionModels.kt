@@ -209,6 +209,14 @@ object LegionL {
     val failed get() = p("Couldn't reach the squad", "没能联系上小队", "部隊に届きませんでした")
     fun needsYou(n: Int) = p("$n needs you", "$n 个等你", "$n 件あなた待ち")
     fun working(n: Int) = p("$n working", "$n 个进行中", "$n 件作業中")
+    val title get() = p("Legion", "军团", "軍団")
+    val inOperation get() = p("In operation", "作战中", "作戦中")
+    val squads get() = p("Squads", "小队", "部隊")
+    fun members(n: Int) = p(if (n == 1) "1 member" else "$n members", "$n 名成员", "$n 人")
+    val loadFailed get() = p("Couldn't load the legion", "没能载入军团", "軍団を読み込めませんでした")
+    val empty get() = p("No squads yet", "还没有小队", "部隊はまだありません")
+    val emptyHint get() = p("Build a squad in Legion on your computer; it shows up here.", "在电脑上的军团里组建小队，这里就会出现。", "コンピュータの軍団で部隊を作ると、ここに表示されます。")
+    val taskPrompt get() = p("What should the squad do?", "要小队做什么？", "部隊に何をさせますか？")
 
     fun role(r: String) = when (r) {
         "cmd" -> commander

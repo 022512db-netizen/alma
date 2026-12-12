@@ -249,7 +249,7 @@ fun ThreadsView(app: AppModel) {
             return
         }
         val overAgents = id.startsWith(AgentRoute.PANE_PREFIX) || id == AgentRoute.SPACES || id == AgentRoute.ALL_AGENTS ||
-            id == AgentRoute.BOARDS || id.startsWith(AgentRoute.BOARD_PREFIX)
+            id == AgentRoute.BOARDS || id == AgentRoute.LEGION || id.startsWith(AgentRoute.BOARD_PREFIX)
         val target = if (overAgents) listOf(AgentRoute.HOME, id) else overList(id)
         if (path.ids != target) path.set(target)
     }

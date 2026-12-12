@@ -227,4 +227,51 @@ class LegionApi(val backend: Backend) {
 
     suspend fun confirm(op: String): LegionView? =
         LegionJson.view(check(backend.post("/api/legion/confirm", JsonValue.of("op" to op))))
+
+    /** Every operation in progress. */
+    suspend fun active(): List<LegionView> =
+        check(backend.get("/api/legion/active"))?.get("ops")?.array.orEmpty().mapNotNull { LegionJson.view(it) }
+
+    /** Every squad; null from an Alma without legions. */
+    suspend fun squads(): List<LegionSquadRow>? {
+        val r = backend.get("/api/legion/squads")
+        if (r.status == 404) return null
+        return check(r)?.get("squads")?.array.orEmpty().mapNotNull { LegionSquadRow.from(it) }
+    }
+
+    /** Starts an operation: the commander's ref and the operation's id. */
+    suspend fun deploy(squad: String, task: String): Pair<String, String?> {
+        val j = check(backend.post("/api/legion/deploy", JsonValue.of("squad" to squad, "task" to task)))
+        return (j?.get("lead")?.string ?: "") to j?.get("op")?.get("id")?.string
+    }
+}
+
+/** A squad as the legion page lists it. */
+data class LegionSquadRow(
+    val id: String,
+    val name: String,
+    val cwd: String,
+    val members: Int,
+    /** The operation in progress and its commander, if any. */
+    val activeOp: String?,
+    val activeLead: String?,
+) {
+    /** The folder's own name. */
+    val folder: String get() = cwd.trimEnd('/').substringAfterLast('/')
+
+    companion object {
+        fun from(j: JsonValue?): LegionSquadRow? {
+            j ?: return null
+            val id = j["id"]?.string?.takeIf { it.isNotEmpty() } ?: return null
+            val active = j["activeOp"]
+            return LegionSquadRow(
+                id = id,
+                name = j["name"]?.string?.takeIf { it.isNotEmpty() } ?: id,
+                cwd = j["cwd"]?.string ?: "",
+                members = j["slots"]?.array.orEmpty().count { !it["unitId"]?.string.isNullOrEmpty() },
+                activeOp = active?.get("id")?.string?.takeIf { it.isNotEmpty() },
+                activeLead = active?.get("lead")?.string?.takeIf { it.isNotEmpty() },
+            )
+        }
+    }
 }

@@ -1955,3 +1955,14 @@
 "Compact context" = "压缩上下文";
 "Ultra" = "极致";
 "Couldn't start the chat" = "无法开始对话";
+
+/* Legion on the phone (LegionHomeView) */
+"legion.home.title" = "军团";
+"legion.home.active" = "作战中";
+"legion.home.squads" = "小队";
+"legion.home.inOperation" = "作战中";
+"legion.home.members" = "%lld 名成员";
+"legion.home.loadFailed" = "没能载入军团";
+"legion.home.empty" = "还没有小队";
+"legion.home.emptyHint" = "在电脑上的军团里组建小队，这里就会出现。";
+"legion.deploy.task" = "要小队做什么？";

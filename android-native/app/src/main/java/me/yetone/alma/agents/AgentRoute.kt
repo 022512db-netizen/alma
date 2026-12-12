@@ -21,6 +21,8 @@ object AgentRoute {
     const val SPACES = "herdr-spaces"
     const val ALL_AGENTS = "herdr-agents"
     const val BOARDS = "herdr-boards"
+    /** The legion's operations and squads (Discord: jym). */
+    const val LEGION = "herdr-legion"
     const val ARCHIVED = "herdr-archived"
     /** One workspace's archived chats. */
     const val ARCHIVED_PREFIX = "herdr-archived:"
@@ -37,7 +39,7 @@ object AgentRoute {
     fun isArchived(id: String): Boolean = id == ARCHIVED || id.startsWith(ARCHIVED_PREFIX)
 
     fun isAgentPage(id: String): Boolean =
-        id == HOME || id == SPACES || id == ALL_AGENTS || id == BOARDS || isArchived(id) || id.startsWith(BOARD_PREFIX) ||
+        id == HOME || id == SPACES || id == ALL_AGENTS || id == BOARDS || id == LEGION || isArchived(id) || id.startsWith(BOARD_PREFIX) ||
             id.startsWith(PANE_PREFIX) || id.startsWith(TAB_PREFIX) || id.startsWith(WS_PREFIX) || id.startsWith(NEW_PREFIX)
 
     /** The computer a page's agent is on: null for the one on screen, else
@@ -60,6 +62,7 @@ object AgentRoute {
                     id == SPACES -> SpacesView()
                     id == ALL_AGENTS -> AllAgentsView()
                     id == BOARDS -> BoardsView()
+                    id == LEGION -> LegionHomeView()
                     id == ARCHIVED -> ArchivedChatsView()
                     // Another computer's archive as a whole: "@<pairing>/".
                     id.startsWith(ARCHIVED_PREFIX) -> ArchivedChatsView(workspaceID = local(ARCHIVED_PREFIX).ifEmpty { null })

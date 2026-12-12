@@ -242,6 +242,14 @@ fun AgentsHomeView(workspaceID: String? = null) {
     // Offered while the computer shown has them, as it last said: a fetch
     // that failed hides nothing.
     val boardsShown = workspaceID == null && app.boards.supported == true && app.boards.computer == boardsComputer
+    // How many squads this computer has, for the Legion row (Discord: jym).
+    var legionSquads by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(workspaceID, app.connectionGeneration, app.legionTick, boardsComputer) {
+        val b = if (workspaceID == null && boardsComputer == null) app.backend(null) else null
+        if (b == null) { legionSquads = null; return@LaunchedEffect }
+        runCatching { me.yetone.alma.networking.LegionApi(b).squads() }.getOrNull()?.let { legionSquads = it.size }
+    }
+    val legionShown = workspaceID == null && (legionSquads ?: 0) > 0
 
     /** The chosen workspace while it still exists. */
     fun current(s: HerdrSnapshot): HerdrWorkspace? = s.workspace(workspaceID ?: selected)
@@ -636,11 +644,12 @@ fun AgentsHomeView(workspaceID: String? = null) {
         // Only a computer whose server has boards (an
         // older desktop answers GET /api/boards with 404).
         if (boardsShown) add(MenuItem("Boards", "checklist") { nav?.push(AgentRoute.BOARDS) })
+        if (legionShown) add(MenuItem(me.yetone.alma.legion.LegionL.title, "person.2") { nav?.push(AgentRoute.LEGION) })
         // The list's own Archived row is at its very
         // bottom, past every chat: here it is a tap away.
         val archived = if (editing) null else archivedEntry(agents, snapshot, current(snapshot))
         archived?.let { (route, n) -> add(MenuItem("Archived · $n", "archivebox") { nav?.push(route) }) }
-        if ((workspaceID == null && (snapshot.workspaces.isNotEmpty() || boardsShown)) || archived != null) add(MenuItem.Divider)
+        if ((workspaceID == null && (snapshot.workspaces.isNotEmpty() || boardsShown || legionShown)) || archived != null) add(MenuItem.Divider)
         add(
             MenuItem(
                 "New Workspace", "folder.badge.plus",
@@ -1087,6 +1096,7 @@ fun AgentsHomeView(workspaceID: String? = null) {
         // computer has some, else at the very bottom, out of the way.
         val boardCount = app.boards.knownCount ?: 0
         if (boardsShown && !editing && boardCount > 0) item("boards") { BoardsLinkRow(boardCount, Modifier.animateItem()) }
+        if (legionShown && !editing) item("legion") { LegionLinkRow(legionSquads, Modifier.animateItem()) }
 
         // Each computer's note about moving its old herdr chats into Herdr
         // Core, as at the top of the desktop's agents list.
@@ -2023,6 +2033,23 @@ private fun BoardsLinkRow(count: Int?, modifier: Modifier = Modifier) {
             separator = false, contentPadding = PaddingValues(horizontal = HomeMargin, vertical = 10.dp),
         ) {
             ListLinkRow("Boards", "checklist", count)
+            Spacer(Modifier.width(8.dp))
+            Disclosure()
+        }
+        Spacer(Modifier.height(18.dp))
+    }
+}
+
+/** The agents list's Legion row, drawn as the Boards one. */
+@Composable
+private fun LegionLinkRow(count: Int?, modifier: Modifier = Modifier) {
+    val nav = LocalNav.current
+    Column(modifier) {
+        IosRow(
+            onClick = { nav?.push(AgentRoute.LEGION) },
+            separator = false, contentPadding = PaddingValues(horizontal = HomeMargin, vertical = 10.dp),
+        ) {
+            ListLinkRow(me.yetone.alma.legion.LegionL.title, "person.2", count)
             Spacer(Modifier.width(8.dp))
             Disclosure()
         }

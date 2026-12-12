@@ -15,6 +15,8 @@ enum AgentRoute {
     static let workspacePrefix = "herdr-ws:"
     /// The kanban boards whose cards run in herdr chats (docs/board.md).
     static let boards = "herdr-boards"
+    /// The legion's operations and squads (Discord: jym).
+    static let legion = "herdr-legion"
     /// The chats closed to free the Mac, kept to open again.
     static let archived = "herdr-archived"
     /// One workspace's archived chats.
@@ -29,7 +31,7 @@ enum AgentRoute {
     static func creating(_ id: String) -> String { creatingPrefix + id }
 
     static func isAgentPage(_ id: String) -> Bool {
-        id == home || id == spaces || id == allAgents || id == boards || id == archived || [panePrefix, tabPrefix, workspacePrefix, archivedPrefix, creatingPrefix].contains { id.hasPrefix($0) }
+        id == home || id == spaces || id == allAgents || id == boards || id == legion || id == archived || [panePrefix, tabPrefix, workspacePrefix, archivedPrefix, creatingPrefix].contains { id.hasPrefix($0) }
     }
 
     /// The computer a page's agent is on: nil for the one on screen, else
@@ -61,6 +63,8 @@ enum AgentRoute {
             AllAgentsView()
         } else if id == boards {
             BoardsView()
+        } else if id == legion {
+            LegionHomeView()
         } else if id == archived {
             ArchivedChatsView()
         } else if id.hasPrefix(archivedPrefix) {
@@ -185,6 +189,8 @@ struct AgentsHomeView: View {
     @State private var simulatorsShown = false
     /// More → Games: the games, any time, not only while an agent works.
     @State private var gamesShown = false
+    /// How many squads this computer has; nil before it says.
+    @State private var legionSquads: Int?
     @AppStorage(AgentGame.storageKey) private var game: AgentGame = .bubbles
     /// The computer's desktop, driven from the phone.
     @State private var desktop: ScreenLiveModel?
@@ -352,6 +358,11 @@ struct AgentsHomeView: View {
             if workspaceID == nil {
                 BoardsProbe(computer: boardsComputer, linkUp: fleet?.primary?.model.connected == true)
             }
+        }
+        // Whether this computer has squads, for the Legion row.
+        .task(id: "\(app.connectionGeneration)|\(app.legionTick)|\(workspaceID ?? "")|\(boardsComputer ?? "")") {
+            guard workspaceID == nil, boardsComputer == nil, let b = app.backend(on: nil) else { legionSquads = nil; return }
+            if let squads = try? await LegionAPI(backend: b).squads() { legionSquads = squads.count }
         }
         #if DEBUG
         // A search already typed, for a simulator run: ALMA_DEV_HERDR_SEARCH=<query>.
@@ -532,7 +543,10 @@ struct AgentsHomeView: View {
         // this section's own: a section of its own stood a whole section
         // gap below the bar (X: @JonahFu).
         Section {
-            if hits == nil { boardsRow(top: true) }
+            if hits == nil {
+                boardsRow(top: true)
+                legionRow
+            }
         } header: {
             if (workspaceID == nil && snapshot.workspaces.count > 1) || heading {
                 VStack(alignment: .leading, spacing: 14) {
@@ -1384,6 +1398,30 @@ struct AgentsHomeView: View {
         }
     }
 
+    /// The legion is offered while this computer has squads.
+    private var legionShown: Bool { workspaceID == nil && (legionSquads ?? 0) > 0 }
+
+    @ViewBuilder private var legionButton: some View {
+        if legionShown {
+            Button(String(localized: "legion.home.title", defaultValue: "Legion"), systemImage: "person.2") {
+                app.requestedThreadId = AgentRoute.legion
+            }
+        }
+    }
+
+    /// The legion as a row, beside the boards'.
+    @ViewBuilder private var legionRow: some View {
+        if legionShown, !editMode.isEditing {
+            pick(AgentRoute.legion) {
+                ListLinkRow(title: String(localized: "legion.home.title", defaultValue: "Legion"), systemImage: "person.2", count: legionSquads)
+                    .padding(.horizontal, rowInset)
+            }
+            .listRowBackground(rowBackground(AgentRoute.legion))
+            .listRowSeparator(.hidden)
+            .accessibilityIdentifier("agentsLegion")
+        }
+    }
+
     /// The bottom one's section, which stays when it has nothing to show
     /// (see rows()).
     private var boardsEndSection: some View {
@@ -1614,12 +1652,13 @@ struct AgentsHomeView: View {
         }
         // Boards don't wait on herdr's workspaces.
         boardsButton
+        legionButton
         // The list's own Archived row is at its very bottom,
         // past every chat: here it is a tap away.
         if let archived {
             Button("Archived · \(archived.count)", systemImage: "archivebox") { app.requestedThreadId = archived.route }
         }
-        if (workspaceID == nil && !snapshot.workspaces.isEmpty) || boardsShown || archived != nil { Divider() }
+        if (workspaceID == nil && !snapshot.workspaces.isEmpty) || boardsShown || legionShown || archived != nil { Divider() }
         Button("New Workspace", systemImage: "folder.badge.plus") { creatingWorkspace = true }
             .disabled(agents?.connected != true || agents?.herdrOnline == false)
         if let ws = current(snapshot) { workspaceMenu(ws) }
