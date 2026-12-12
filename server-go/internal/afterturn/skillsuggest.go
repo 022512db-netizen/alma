@@ -7,6 +7,7 @@ package afterturn
 // the saved skill; Dismiss marks it dismissed, so no device shows it again.
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"net/http"
@@ -82,7 +83,7 @@ func (s *Service) suggestion(w http.ResponseWriter, r *http.Request, raw []byte,
 		d.Set("dismissed", true)
 		d.Set("dismissedAt", time.Now().UTC().Format("2006-01-02T15:04:05.000Z"))
 		patch.Set("extractedSkill", d)
-		s.Write(ctx, id, patch)
+		s.store(ctx, id, patch)
 		progress("skipped", "Skill suggestion dismissed", nil)
 		httpx.JSON(w, r, 200, map[string]any{"dismissed": true})
 		return nil
@@ -97,8 +98,18 @@ func (s *Service) suggestion(w http.ResponseWriter, r *http.Request, raw []byte,
 		return nil
 	}
 	patch.Set("extractedSkill", extracted.Clone())
-	s.Write(ctx, id, patch)
+	s.store(ctx, id, patch)
 	s.Skills.BroadcastRefreshed()
 	httpx.JSON(w, r, 200, extracted)
 	return nil
+}
+
+// store is Write, or Go's quiet write where Write hands the row to Node
+// (an image or file part) and Node is not there: the card's answer must
+// reach the row, or the next Create finds the old state.
+func (s *Service) store(ctx context.Context, id string, patch *jsonx.Object) {
+	if ok, err := s.Write(ctx, id, patch); err == nil && ok {
+		return
+	}
+	s.storeQuiet(ctx, id, patch)
 }

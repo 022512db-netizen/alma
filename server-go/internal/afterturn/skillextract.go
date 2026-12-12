@@ -152,7 +152,16 @@ func (s *Service) extractSkill(ctx context.Context, threadID, messageID string, 
 		sug.Set("action", action)
 		patch := analysisMetadata()
 		patch.Set("extractedSkill", sug.Clone())
-		s.write(ctx, threadID, messageID, patch)
+		// The card's Create reads the suggestion back from the row, so a
+		// card is shown only for one that is stored: a row Go hands to Node
+		// for the broadcast (an image or file part) is written quietly here
+		// when Node is not there to write it (Discord: tangcuyu — Create
+		// answered 409 "No skill suggestion on this message").
+		if !s.write(ctx, threadID, messageID, patch) && !s.storeQuiet(ctx, messageID, patch) {
+			log.Printf("[SkillExtraction] Suggestion for message %s not stored", messageID)
+			progress("skipped", "No reusable patterns found", nil)
+			return nil
+		}
 		progress("suggested", "Suggested skill: "+tmpl(analysis, "skillName"), sug)
 		log.Printf("[SkillExtraction] Suggested skill \"%s\"", tmpl(analysis, "skillName"))
 		return nil
@@ -171,6 +180,15 @@ func (s *Service) extractSkill(ctx context.Context, threadID, messageID string, 
 	s.write(ctx, threadID, messageID, patch)
 	s.Skills.BroadcastRefreshed()
 	return nil
+}
+
+// storeQuiet is Go's quiet write alone: whether patch is now in the row.
+func (s *Service) storeQuiet(ctx context.Context, messageID string, patch *jsonx.Object) bool {
+	if s.WriteQuiet == nil {
+		return false
+	}
+	ok, err := s.WriteQuiet(ctx, messageID, patch)
+	return err == nil && ok
 }
 
 // writeQuiet is databaseService.updateMessageMetadata alone, in Go or (an
