@@ -28533,3 +28533,12 @@ folds) is now third-party in Go, whether new URL would throw or not.
 Each remaining deferral of both routes names a fixed phrase ("plugin
 providers decide", "base URL Go cannot parse", "provider row shape",
 "tool model: <toolgen why>", …). TestG421NotOfficialAnyParse.
+
+## G422 — git/worktrees of a path that is no directory; git routes' whys
+
+GET /api/workspaces/:id/git/worktrees woke Node with no why. Node's
+getWorktrees catches every failure and answers []: a local workspace
+whose absolute path is a file (or a directory git may not enter) now gets
+{"worktrees":[]} in Go. The git routes' other deferrals name a phrase
+("workspace has no path", "workspace path not a directory", "remote
+workspace", "git could not be started"). TestG422WorktreesNotDir.

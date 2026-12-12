@@ -30,14 +30,14 @@ func (s *Service) gitWorkspace(w http.ResponseWriter, r *http.Request, db *sql.D
 		return nil, nil, err
 	}
 	if ws.Path() == "" {
-		return nil, nil, errDefer
+		return nil, nil, httpx.DeferBecause("workspace has no path") // G422
 	}
 	st, err := os.Stat(ws.Path())
 	if err != nil && errors.Is(err, fs.ErrNotExist) && filepath.IsAbs(ws.Path()) && os.Getenv("ALMA_NODE_GIT_GONE_DIR") != "1" {
 		return ws, &git{cwd: ws.Path(), gone: true}, nil
 	}
 	if err != nil || !st.IsDir() {
-		return nil, nil, errDefer
+		return nil, nil, httpx.DeferBecause(errNotDirWhy)
 	}
 	return ws, &git{cwd: ws.Path()}, nil
 }
@@ -86,7 +86,7 @@ func (s *Service) gitFilesWorkspace(w http.ResponseWriter, r *http.Request, db *
 // could not be started is left to Node.
 func fail(w http.ResponseWriter, r *http.Request, prefix string, err error) error {
 	if errors.Is(err, errSpawn) {
-		return errDefer
+		return httpx.DeferBecause("git could not be started") // G422
 	}
 	httpx.Error(w, r, 500, prefix+err.Error())
 	return nil
@@ -670,9 +670,15 @@ func (s *Service) gitStashIndex(op, _ string) router.Handler {
 func (s *Service) worktrees(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
 	db := s.db("remote_hosts")
 	if db == nil {
-		return errDefer
+		return httpx.DeferBecause("no database")
 	}
 	_, g, err := s.gitReadWorkspace(w, r, db) // G391: a remote one too
+	if httpx.DeferWhy(err) == errNotDirWhy && s.absWorkspacePath(r, db) {
+		// G422: getWorktrees catches the spawn error of a cwd that is no
+		// directory (a file, one it may not enter) and answers none.
+		httpx.JSON(w, r, 200, obj("worktrees", []any{}))
+		return nil
+	}
 	if err != nil || g == nil {
 		return err
 	}
@@ -682,6 +688,16 @@ func (s *Service) worktrees(w http.ResponseWriter, r *http.Request, _ []byte, _ 
 	}
 	httpx.JSON(w, r, 200, obj("worktrees", list))
 	return nil
+}
+
+// errNotDirWhy (G422): a local workspace path git cannot run in.
+const errNotDirWhy = "workspace path not a directory"
+
+// absWorkspacePath is a local workspace with an absolute path: Node spawns
+// git with that cwd, whatever its own working directory is.
+func (s *Service) absWorkspacePath(r *http.Request, db *sql.DB) bool {
+	ws, err := byID(r.Context(), db, router.Param(r, "id"))
+	return err == nil && ws != nil && ws.RemoteHostID() == "" && filepath.IsAbs(ws.Path())
 }
 
 // nodeDirname is path.dirname for a workspace path: trailing separators do

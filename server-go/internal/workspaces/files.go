@@ -47,7 +47,7 @@ func (s *Service) localWorkspace(w http.ResponseWriter, r *http.Request, db *sql
 		return nil, err
 	}
 	if ws.RemoteHostID() != "" {
-		return nil, errDefer
+		return nil, httpx.DeferBecause("remote workspace") // G422
 	}
 	return ws, nil
 }
