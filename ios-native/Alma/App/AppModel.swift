@@ -231,6 +231,10 @@ final class AppModel {
     var reasoningEffort: String? {
         didSet { saveMacPref(reasoningEffort, "composer.effort") }
     }
+    /// Fast for new chats, the last one chosen (nil: never chosen).
+    var fastMode: Bool? {
+        didSet { saveMacPref(fastMode.map { $0 ? "on" : "off" }, "composer.fast") }
+    }
 
     private func saveMacPref(_ value: String?, _ base: String) {
         // Nothing paired: nothing to keep it for.
@@ -245,6 +249,7 @@ final class AppModel {
         guard let id = pairing?.id else {
             selectedModel = nil
             reasoningEffort = nil
+            fastMode = nil
             return
         }
         MacScope.adoptLegacy(into: id)
@@ -254,6 +259,7 @@ final class AppModel {
         loadPhoneProjectOrder()
         selectedModel = UserDefaults.standard.string(forKey: MacScope.key("composer.model", id))
         reasoningEffort = UserDefaults.standard.string(forKey: MacScope.key("composer.effort", id))
+        fastMode = UserDefaults.standard.string(forKey: MacScope.key("composer.fast", id)).map { $0 == "on" }
     }
 
     /// Open per-thread models, kept alive while their views are on the stack.
@@ -1419,6 +1425,19 @@ final class AppModel {
             try await api.updateThread(id, fields: ["reasoningEffort": .string(effort), "skipUpdatedAt": .bool(true)])
         } catch {
             Log.app.error("setThreadEffort failed: \(error.localizedDescription)")
+        }
+    }
+
+    /// Switch an existing chat's Fast mode, kept on the chat like its
+    /// thinking level so the Mac shows the same (Discord: Blues).
+    func setThreadFast(_ id: String, to on: Bool) async {
+        guard let api else { return }
+        if let i = threads.firstIndex(where: { $0.id == id }) { threads[i].fastMode = on }
+        threadModels[id]?.applyFast(on)
+        do {
+            try await api.updateThread(id, fields: ["fastMode": .bool(on), "skipUpdatedAt": .bool(true)])
+        } catch {
+            Log.app.error("setThreadFast failed: \(error.localizedDescription)")
         }
     }
 

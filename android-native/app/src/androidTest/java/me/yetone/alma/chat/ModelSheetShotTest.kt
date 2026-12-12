@@ -34,7 +34,7 @@ class ModelSheetShotTest {
     @get:Rule val rule = createComposeRule()
 
     private val models = listOf(
-        ModelInfo("anthropic", "Anthropic", "claude-opus-5-5", "Claude Opus 5.5", true, true, listOf("low", "medium", "high", "xhigh", "max")),
+        ModelInfo("anthropic", "Anthropic", "claude-opus-5-5", "Claude Opus 5.5", true, true, listOf("low", "medium", "high", "xhigh", "max"), fast = true),
         ModelInfo("anthropic", "Anthropic", "claude-sonnet-5-5", "Claude Sonnet 5.5", true, true, emptyList()),
         ModelInfo("anthropic", "Anthropic", "claude-haiku-5-5", "Claude Haiku 5.5", false, true, emptyList()),
         ModelInfo("openai", "OpenAI", "gpt-5.5", "GPT-5.5", true, true, emptyList()),
@@ -53,7 +53,7 @@ class ModelSheetShotTest {
             CompositionLocalProvider(LocalDark provides dark) {
                 Box(Modifier.fillMaxSize().background(Theme.Personal.page))
                 key(round) {
-                    ModelSheet(models, emptyList(), "anthropic:claude-opus-5-5", effort, {}, { effort = it }, {})
+                    ModelSheet(models, emptyList(), "anthropic:claude-opus-5-5", effort, {}, { effort = it }, {}, fast = true)
                 }
             }
         }

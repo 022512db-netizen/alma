@@ -18,8 +18,11 @@ struct ModelPickerView: View {
     var threadModel: String? = nil
     /// The open chat's own thinking level; picking one switches that chat.
     var threadEffort: String? = nil
+    /// The open chat's own Fast choice (nil: never chosen).
+    var threadFast: Bool? = nil
     @State private var query = ""
     @State private var effortOverride: String?
+    @State private var fastOverride: Bool?
     /// The model picked while the sheet is open (it then shows its level).
     @State private var picked: String?
     @State private var path: [EffortRoute] = []
@@ -46,6 +49,18 @@ struct ModelPickerView: View {
     private var selected: ModelInfo? { app.models.first { $0.id == currentId } }
     private var effort: String { effortOverride ?? threadEffort ?? app.reasoningEffort ?? "medium" }
 
+    /// Fast as the next turn sends it: the chat's choice, else the last one
+    /// made, else the model's own default tier.
+    private var fastOn: Bool { fastOverride ?? threadFast ?? app.fastMode ?? (selected?.fastByDefault ?? false) }
+
+    private func setFast(_ on: Bool) {
+        guard on != fastOn else { return }
+        Haptics.selection()
+        fastOverride = on
+        app.fastMode = on
+        if let threadId { Task { await app.setThreadFast(threadId, to: on) } }
+    }
+
     private func setEffort(_ level: String) {
         guard level != effort else { return }
         Haptics.selection()
@@ -61,6 +76,11 @@ struct ModelPickerView: View {
                     Section {
                         ForEach(group.models) { m in
                             row(m, inGroup: group.key)
+                        }
+                        // Fast sits under the model in use, the way the
+                        // Mac's composer offers it (Discord: Blues).
+                        if group.key == "current", selected?.fast == true {
+                            fastRow
                         }
                     } header: {
                         Text(group.title)
@@ -169,6 +189,21 @@ struct ModelPickerView: View {
         .listRowInsets(EdgeInsets(top: 1, leading: 8, bottom: 1, trailing: 8))
         .listRowSeparator(.hidden)
         .listRowBackground(Color.clear)
+    }
+
+    private var fastRow: some View {
+        Toggle(isOn: Binding(get: { fastOn }, set: setFast)) {
+            Text("Fast")
+                .font(.body)
+                .foregroundStyle(Theme.Text.primary)
+        }
+        .toggleStyle(.almaSwitch)
+        .padding(.horizontal, 14)
+        .frame(minHeight: 44)
+        .listRowInsets(EdgeInsets(top: 1, leading: 8, bottom: 1, trailing: 8))
+        .listRowSeparator(.hidden)
+        .listRowBackground(Color.clear)
+        .accessibilityIdentifier("modelFast")
     }
 
     static func levels(_ m: ModelInfo) -> [String] {

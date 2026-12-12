@@ -20,6 +20,8 @@ struct ChatThread: Identifiable, Sendable, Equatable {
     var model: String?
     /// The chat's own thinking level, as the Mac composer last set it.
     var reasoningEffort: String?
+    /// The chat's own Fast (priority tier) choice; nil: the model's default.
+    var fastMode: Bool?
     var isGenerating: Bool
     var isFavorited: Bool
     /// Project this thread lives in (a workspace id); nil or a session
@@ -61,6 +63,7 @@ struct ChatThread: Identifiable, Sendable, Equatable {
         title = json["title"]?.string ?? ""
         model = json["model"]?.string
         reasoningEffort = json["reasoningEffort"]?.string
+        fastMode = json["fastMode"]?.bool
         isGenerating = json["isGenerating"]?.bool ?? false
         isFavorited = json["isFavorited"]?.bool ?? false
         workspaceId = json["workspaceId"]?.string
@@ -410,6 +413,11 @@ struct ModelInfo: Identifiable, Sendable, Hashable {
     let reasoning: Bool
     let vision: Bool
     let reasoningLevels: [String]
+    /// It has a Fast mode: a priority service tier, or an ACP agent's own
+    /// Fast switch (the desktop composer's cmpSupportsFast).
+    let fast: Bool
+    /// Fast is on when the chat never chose (defaultServiceTier priority).
+    let fastByDefault: Bool
     var id: String { "\(providerId):\(modelId)" }
 
     init?(_ json: JSONValue) {
@@ -422,5 +430,8 @@ struct ModelInfo: Identifiable, Sendable, Hashable {
         reasoning = caps?["reasoning"]?.bool ?? false
         vision = caps?["vision"]?.bool ?? false
         reasoningLevels = caps?["reasoningLevels"]?.array?.compactMap(\.string) ?? []
+        let tiers = caps?["serviceTiers"]?.array?.compactMap(\.string) ?? []
+        fast = tiers.contains("priority") || (json["providerType"]?.string == "acp" && caps?["acpFastMode"]?.bool == true)
+        fastByDefault = caps?["defaultServiceTier"]?.string == "priority"
     }
 }

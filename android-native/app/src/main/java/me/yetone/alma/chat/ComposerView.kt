@@ -1444,7 +1444,7 @@ fun ComposerView(model: ThreadModel, more: List<MenuItem> = emptyList()) {
                 )
                 BackHandler(enabled = showMenu) { showMenu = false }
                 if (showModelPicker) {
-                    ModelPickerView(model.thread?.id, model.thread?.model, model.thread?.reasoningEffort) { showModelPicker = false }
+                    ModelPickerView(model.thread?.id, model.thread?.model, model.thread?.reasoningEffort, model.thread?.fastMode) { showModelPicker = false }
                 }
                 desktop?.let { d -> ComputerSheet(d) { desktop = null } }
             }

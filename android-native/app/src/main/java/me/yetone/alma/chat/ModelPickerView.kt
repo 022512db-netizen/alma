@@ -52,19 +52,31 @@ fun ModelPickerView(
     threadId: String? = null,
     threadModel: String? = null,
     threadEffort: String? = null,
+    threadFast: Boolean? = null,
     onDismiss: () -> Unit,
 ) {
     val app = LocalApp.current ?: return
     var effortOverride by remember { mutableStateOf<String?>(null) }
+    var fastOverride by remember { mutableStateOf<Boolean?>(null) }
     // The model picked while the sheet is open (it then shows its level).
     var picked by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) { app.refreshModels(); app.refreshSettings() }
     val effort = effortOverride ?: threadEffort ?: app.reasoningEffort ?: "medium"
+    val currentId = picked ?: threadModel ?: app.selectedModel
+    // Fast as the next turn sends it: the chat's choice, else the last one
+    // made, else the model's own default tier.
+    val fast = fastOverride ?: threadFast ?: app.fastMode ?: (app.models.firstOrNull { it.id == currentId }?.fastByDefault == true)
     ModelSheet(
         models = app.models,
         favorites = app.settings.favoriteModels,
-        currentId = picked ?: threadModel ?: app.selectedModel,
+        currentId = currentId,
         effort = effort,
+        fast = fast,
+        onFast = { on ->
+            fastOverride = on
+            app.updateFastMode(on)
+            if (threadId != null) app.scope.launch { app.setThreadFast(threadId, on) }
+        },
         onPick = { id ->
             picked = id
             app.updateSelectedModel(id)
@@ -91,6 +103,8 @@ fun ModelSheet(
     onEffort: (String) -> Unit,
     onDismiss: () -> Unit,
     startOnEffort: Boolean = false,
+    fast: Boolean = false,
+    onFast: (Boolean) -> Unit = {},
 ) {
     var query by remember { mutableStateOf("") }
     var onEffortPage by remember { mutableStateOf(startOnEffort) }
@@ -178,6 +192,11 @@ fun ModelSheet(
                                 )
                             }
                         }
+                        // Fast sits under the model in use, the way the
+                        // Mac's composer offers it (Discord: Blues).
+                        if (group.key == "current" && selected?.fast == true) {
+                            item("current/fast") { FastRow(fast) { on -> if (on != fast) { Haptics.selection(); onFast(on) } } }
+                        }
                     }
                 }
                 // The soft scroll edge under the field.
@@ -225,6 +244,18 @@ private fun ModelRow(m: ModelInfo, isCurrent: Boolean, effort: String, onPick: (
                 Sym("chevron.right", IosFont.caption.semibold, Theme.Text.tertiary)
             }
         }
+    }
+}
+
+@Composable
+private fun FastRow(on: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 1.dp)
+            .heightIn(min = 44.dp).padding(horizontal = 14.dp).testTag("modelFast"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        T(L10n.tr("Fast"), IosFont.body, Theme.Text.primary, Modifier.weight(1f))
+        IosToggle(on, onChange)
     }
 }
 

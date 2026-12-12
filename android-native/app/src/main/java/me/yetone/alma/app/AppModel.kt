@@ -224,9 +224,13 @@ class AppModel {
     fun updateSelectedModel(v: String?) { selectedModel = v; PairingScoped.set(PairingScoped.MODEL, pairing?.id, v) }
     var reasoningEffort by mutableStateOf<String?>(null); private set
     fun updateReasoningEffort(v: String?) { reasoningEffort = v; PairingScoped.set(PairingScoped.EFFORT, pairing?.id, v) }
+    /** Fast for new chats, the last one chosen (null: never chosen). */
+    var fastMode by mutableStateOf<Boolean?>(null); private set
+    fun updateFastMode(v: Boolean?) { fastMode = v; PairingScoped.set(PairingScoped.FAST, pairing?.id, v?.let { if (it) "on" else "off" }) }
     private fun loadComposerPicks() {
         selectedModel = PairingScoped.get(PairingScoped.MODEL, pairing?.id)
         reasoningEffort = PairingScoped.get(PairingScoped.EFFORT, pairing?.id)
+        fastMode = PairingScoped.get(PairingScoped.FAST, pairing?.id)?.let { it == "on" }
         // Both project orders from the first frame, before the computer
         // answers (Discord: Been): the list opened in the computer's order
         // and then jumped to the phone's own.
@@ -1511,6 +1515,16 @@ class AppModel {
         threadModels[id]?.applyEffort(effort)
         runCatching { api.updateThread(id, JsonValue.of("reasoningEffort" to effort, "skipUpdatedAt" to true)) }
             .onFailure { Log.app.error("setThreadEffort failed: ${it.message}") }
+    }
+
+    /** Switch an existing chat's Fast mode, kept on the chat like its
+     *  thinking level so the computer shows the same (Discord: Blues). */
+    suspend fun setThreadFast(id: String, on: Boolean) {
+        val api = api ?: return
+        patchThread(id) { it.copy(fastMode = on) }
+        threadModels[id]?.applyFast(on)
+        runCatching { api.updateThread(id, JsonValue.of("fastMode" to on, "skipUpdatedAt" to true)) }
+            .onFailure { Log.app.error("setThreadFast failed: ${it.message}") }
     }
 
     /** Favorite changes still on their way to the Mac, by thread id. The

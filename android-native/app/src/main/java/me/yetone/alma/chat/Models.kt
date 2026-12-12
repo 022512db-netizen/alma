@@ -13,6 +13,8 @@ data class ChatThread(
     val title: String,
     val model: String?,
     val reasoningEffort: String?,
+    /** The chat's own Fast (priority tier) choice; null: the model's default. */
+    val fastMode: Boolean? = null,
     val isGenerating: Boolean,
     val isFavorited: Boolean,
     val workspaceId: String?,
@@ -66,6 +68,7 @@ data class ChatThread(
                 title = json["title"]?.string ?: "",
                 model = json["model"]?.string,
                 reasoningEffort = json["reasoningEffort"]?.string,
+                fastMode = json["fastMode"]?.bool,
                 isGenerating = json["isGenerating"]?.bool ?: false,
                 isFavorited = json["isFavorited"]?.bool ?: false,
                 workspaceId = json["workspaceId"]?.string,
@@ -472,6 +475,11 @@ data class ModelInfo(
     val reasoning: Boolean,
     val vision: Boolean,
     val reasoningLevels: List<String>,
+    /** It has a Fast mode: a priority service tier, or an ACP agent's own
+     *  Fast switch (the desktop composer's cmpSupportsFast). */
+    val fast: Boolean = false,
+    /** Fast is on when the chat never chose (defaultServiceTier priority). */
+    val fastByDefault: Boolean = false,
 ) {
     val id: String get() = "$providerId:$modelId"
 
@@ -488,6 +496,9 @@ data class ModelInfo(
                 reasoning = caps?.get("reasoning")?.bool ?: false,
                 vision = caps?.get("vision")?.bool ?: false,
                 reasoningLevels = caps?.get("reasoningLevels")?.array?.mapNotNull { it.string } ?: emptyList(),
+                fast = caps?.get("serviceTiers")?.array?.any { it.string == "priority" } == true ||
+                    (json["providerType"]?.string == "acp" && caps?.get("acpFastMode")?.bool == true),
+                fastByDefault = caps?.get("defaultServiceTier")?.string == "priority",
             )
         }
     }

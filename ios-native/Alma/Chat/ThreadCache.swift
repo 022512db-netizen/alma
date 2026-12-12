@@ -118,6 +118,7 @@ extension ChatThread {
         o["title"] = .string(title)
         o["model"] = model.map(JSONValue.string) ?? .null
         o["reasoningEffort"] = reasoningEffort.map(JSONValue.string) ?? .null
+        o["fastMode"] = fastMode.map(JSONValue.bool) ?? .null
         o["isFavorited"] = .bool(isFavorited)
         o["workspaceId"] = workspaceId.map(JSONValue.string) ?? .null
         // A turn that was running when the copy was taken is long over by

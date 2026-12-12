@@ -1660,7 +1660,7 @@ struct ChatView: View {
         // …and a hidden bar takes the edge swipe back with it: keep it.
         .background { if headerInPage { EdgeSwipeBack().frame(width: 0, height: 0) } }
         .topBand { if headerInPage { pageHeader } }
-        .sheet(isPresented: $showModelPicker) { ModelPickerView(threadId: model.thread?.id, threadModel: model.thread?.model, threadEffort: model.thread?.reasoningEffort) }
+        .sheet(isPresented: $showModelPicker) { ModelPickerView(threadId: model.thread?.id, threadModel: model.thread?.model, threadEffort: model.thread?.reasoningEffort, threadFast: model.thread?.fastMode) }
         .renameThreadSheet($rename)
         .sheet(isPresented: $showSubagents) { SubagentListSheet(threadId: model.threadId).environment(model) }
         .pageSheet(isPresented: $showWorkspace, onDismiss: { workspaceTab = DevFlags.workspaceTab }) {

@@ -188,6 +188,8 @@ class ThreadSocket(private val backend: Backend) {
          *  "retry from the conversation end"): nothing is replaced, and a turn
          *  still running there is superseded instead of doubled. */
         val regenerate: Boolean = false,
+        /** Fast (priority tier) for this turn; null leaves the chat's own. */
+        val fastMode: Boolean? = null,
     )
 
     /** Returns the session the frame went out on (see [carries]). */
@@ -207,6 +209,7 @@ class ThreadSocket(private val backend: Backend) {
         data["replaceMessageId"] = r.replaceMessageId?.let { JsonValue.Str(it) } ?: JsonValue.Null
         if (r.regenerate) data["regenerate"] = JsonValue.Bool(true)
         r.reasoningEffort?.let { data["reasoningEffort"] = JsonValue.Str(it) }
+        r.fastMode?.let { data["fastMode"] = JsonValue.Bool(it) }
         val meta = linkedMapOf<String, JsonValue>("sentAtTimeZone" to JsonValue.Str(TimeZone.getDefault().id))
         if (r.optimisticId != null && r.replaceMessageId == null) meta["optimisticId"] = JsonValue.Str(r.optimisticId)
         r.replyTo?.let { meta["replyTo"] = it.json }

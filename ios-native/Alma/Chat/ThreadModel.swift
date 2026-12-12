@@ -239,6 +239,7 @@ final class ThreadModel {
     func applyTitle(_ title: String) { thread?.title = title }
     func applyModel(_ id: String) { thread?.model = id }
     func applyEffort(_ effort: String) { thread?.reasoningEffort = effort }
+    func applyFast(_ on: Bool) { thread?.fastMode = on }
 
     /// How full the model's context window is (the composer's ring): asked
     /// for when the chat opens, the model changes or a reply ends, and kept
@@ -780,9 +781,11 @@ final class ThreadModel {
             return
         }
         let model = thread?.model ?? app.selectedModel
-        let effort = app.models.first(where: { $0.id == model })?.reasoning == true ? (thread?.reasoningEffort ?? app.reasoningEffort) : nil
+        let info = app.models.first(where: { $0.id == model })
+        let effort = info?.reasoning == true ? (thread?.reasoningEffort ?? app.reasoningEffort) : nil
+        let fast = info?.fast == true ? (thread?.fastMode ?? app.fastMode) : nil
         do {
-            let session = try await socket.generate(.init(threadId: threadId, model: model, text: text, files: sent, optimisticId: optimisticId, replaceMessageId: replacing, reasoningEffort: effort, steer: steer, replyTo: replyTo, voice: voice))
+            let session = try await socket.generate(.init(threadId: threadId, model: model, text: text, files: sent, optimisticId: optimisticId, replaceMessageId: replacing, reasoningEffort: effort, fastMode: fast, steer: steer, replyTo: replyTo, voice: voice))
             Log.chat.info("send: \(steer ? "steer_generation" : "generate_response") sent after \(Date().timeIntervalSince(t0).secs)")
             // Written is not delivered: a frame put on a tunnel that dies
             // a moment later reaches nobody. The send stays pending until

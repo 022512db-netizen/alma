@@ -118,6 +118,7 @@ internal fun ChatThread.cacheJSON(keepPath: Boolean): JsonValue {
     o["title"] = JsonValue.Str(title)
     o["model"] = model?.let { JsonValue.Str(it) } ?: JsonValue.Null
     o["reasoningEffort"] = reasoningEffort?.let { JsonValue.Str(it) } ?: JsonValue.Null
+    o["fastMode"] = fastMode?.let { JsonValue.Bool(it) } ?: JsonValue.Null
     o["isFavorited"] = JsonValue.Bool(isFavorited)
     o["workspaceId"] = workspaceId?.let { JsonValue.Str(it) } ?: JsonValue.Null
     o["skillIds"] = JsonValue.Arr(skillIds.map { JsonValue.Str(it) })

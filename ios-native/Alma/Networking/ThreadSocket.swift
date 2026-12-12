@@ -208,6 +208,8 @@ actor ThreadSocket {
         /// turn still running there is superseded instead of doubled.
         var regenerate = false
         var reasoningEffort: String?
+        /// Fast (priority tier) for this turn; nil leaves the chat's own.
+        var fastMode: Bool?
         /// Fold the message into the running turn (mid-turn steering) instead
         /// of starting one. The Mac falls back to a normal turn if the thread
         /// finished in the meantime, so this is safe to send on a stale flag.
@@ -234,6 +236,7 @@ actor ThreadSocket {
         data["replaceMessageId"] = r.replaceMessageId.map(JSONValue.string) ?? .null
         if r.regenerate { data["regenerate"] = true }
         if let e = r.reasoningEffort { data["reasoningEffort"] = .string(e) }
+        if let f = r.fastMode { data["fastMode"] = .bool(f) }
         var meta: [String: JSONValue] = ["sentAtTimeZone": .string(TimeZone.current.identifier)]
         if let o = r.optimisticId, r.replaceMessageId == nil { meta["optimisticId"] = .string(o) }
         if let reply = r.replyTo { meta["replyTo"] = reply.json }

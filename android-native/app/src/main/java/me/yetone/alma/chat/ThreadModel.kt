@@ -266,6 +266,7 @@ class ThreadModel private constructor(
     fun applyTitle(title: String) { thread = thread?.copy(title = title) }
     fun applyModel(id: String) { thread = thread?.copy(model = id) }
     fun applyEffort(effort: String) { thread = thread?.copy(reasoningEffort = effort) }
+    fun applyFast(on: Boolean) { thread = thread?.copy(fastMode = on) }
 
     /** How full the model's context window is (the composer's ring): asked
      *  for when the chat opens, the model changes or a reply ends, and kept
@@ -765,9 +766,11 @@ class ThreadModel private constructor(
             return
         }
         val model = thread?.model ?: app.selectedModel
-        val effort = if (app.models.firstOrNull { it.id == model }?.reasoning == true) thread?.reasoningEffort ?: app.reasoningEffort else null
+        val info = app.models.firstOrNull { it.id == model }
+        val effort = if (info?.reasoning == true) thread?.reasoningEffort ?: app.reasoningEffort else null
+        val fast = if (info?.fast == true) thread?.fastMode ?: app.fastMode else null
         try {
-            val session = socket.generate(ThreadSocket.GenerateRequest(threadId, model, text, sent, optimisticId, null, replacing, effort, steer, replyTo, voice?.server))
+            val session = socket.generate(ThreadSocket.GenerateRequest(threadId, model, text, sent, optimisticId, null, replacing, effort, steer, replyTo, voice?.server, fastMode = fast))
             Log.chat.info("send: ${if (steer) "steer_generation" else "generate_response"} sent after ${secs(t0)}${if (voice?.server != null) " with voice" else ""}")
             if (optimisticId != null) {
                 unacked[optimisticId] = PendingSend(optimisticId, text, sent, attempt, replyTo, voice, SentOn(socket, session, System.currentTimeMillis()))

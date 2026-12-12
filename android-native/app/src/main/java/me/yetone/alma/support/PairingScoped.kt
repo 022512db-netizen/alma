@@ -26,9 +26,10 @@ object PairingScoped {
     const val DRAFTS = "composer.drafts"
     const val MODEL = "composer.model"
     const val EFFORT = "composer.effort"
+    const val FAST = "composer.fast"
     const val AGENT_WORKSPACE = "agents.workspace"
     const val AGENT_DRAFTS = "agent.composer.drafts"
-    val keys = listOf(OUTBOX, DRAFTS, MODEL, EFFORT, AGENT_WORKSPACE, AGENT_DRAFTS)
+    val keys = listOf(OUTBOX, DRAFTS, MODEL, EFFORT, FAST, AGENT_WORKSPACE, AGENT_DRAFTS)
 
     /** Where `MIGRATED` says the global values were already moved. */
     private const val MIGRATED = "pairingScoped.migrated"
