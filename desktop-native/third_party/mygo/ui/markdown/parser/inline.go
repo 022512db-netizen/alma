@@ -488,6 +488,12 @@ func (ip *inlineParser) parseBackslash() {
 			ip.appendChild(0, n)
 			ip.skipLineStart()
 			return
+		case c == '\\' && uncStart(s, ip.pos-1),
+			c != '\\' && isEscapable(c) && inWindowsPath(s, ip.pos-1):
+			// A separator in a Windows path keeps its backslash (winpath.go).
+			ip.addLiteral(s[ip.pos-1:ip.pos+1], ip.pos-1, ip.pos+1)
+			ip.pos++
+			return
 		case (c == '(' || c == '[') && ip.ext&ExtMath != 0:
 			end, none := `\)`, &ip.noParen
 			if c == '[' {
