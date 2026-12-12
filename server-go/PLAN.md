@@ -28009,3 +28009,17 @@ denied"), answered {success, bytes}; a daemon error is 500 "Failed to save
 file: <message>". A relative root (~/proj) would be resolved against
 Node's own cwd, so that one still defers, as do no daemons and
 ALMA_NODE_REMOTE_FILES=1. Test TestG383RemoteSaveFile.
+
+## G384: a remote workspace's file operations in Go
+
+New file (touch), new folder (mkdir), rename, copy, move and delete on a
+remote workspace deferred. Each is now Node's remote branch over the host
+daemon: touch is writeFile {b64: "", mkdirp, exclusive} at the
+absolute-stays-absolute path (created unless the daemon says false); mkdir
+is mkdir {recursive} (EEXIST 409); rename and move are rename {from, to}
+(ENOENT 404); copy is stat, then readFile and writeFile {mkdirp}, a folder
+400 "Copying directories is not supported on remote workspaces yet";
+delete is rm {recursive}. Paths follow resolveWorkspaceEntry with POSIX
+rules (joined under the root, the root itself only for mkdir; a rename's
+new name stays in the old entry's folder). No daemons, a relative root and
+ALMA_NODE_REMOTE_FILES=1 still defer. Test TestG384RemoteFileOps.

@@ -656,15 +656,11 @@ func serveContent(w http.ResponseWriter, r *http.Request, f io.ReadSeeker, size 
 // be inside the root, as Node. A relative root would be resolved against
 // Node's own cwd there, so it stays Node's.
 func (s *Service) remoteSaveFile(w http.ResponseWriter, r *http.Request, ws *workspace, host, filePath, content string) error {
-	if s.RemoteCall == nil || !path.IsAbs(ws.Path()) || os.Getenv("ALMA_NODE_REMOTE_FILES") == "1" {
+	if !s.remoteWritable(ws) {
 		return httpx.DeferBecause("remote workspace file")
 	}
-	root := path.Clean(ws.Path())
-	remotePath := path.Join(root, filePath)
-	if path.IsAbs(filePath) {
-		remotePath = path.Clean(filePath)
-	}
-	if remotePath != root && !strings.HasPrefix(remotePath, root+"/") {
+	remotePath, inside := remoteResolve(ws.Path(), filePath)
+	if !inside {
 		httpx.Error(w, r, 403, "Access denied")
 		return nil
 	}
@@ -676,6 +672,199 @@ func (s *Service) remoteSaveFile(w http.ResponseWriter, r *http.Request, ws *wor
 		return nil
 	}
 	httpx.JSON(w, r, 200, obj("success", true, "bytes", len(content)))
+	return nil
+}
+
+// remoteWritable: Go answers a remote workspace's file operation when it
+// can reach the host daemon and the root is absolute (a relative root is
+// resolved against Node's own cwd there).
+func (s *Service) remoteWritable(ws *workspace) bool {
+	return s.RemoteCall != nil && path.IsAbs(ws.Path()) && os.Getenv("ALMA_NODE_REMOTE_FILES") != "1"
+}
+
+// remoteResolve is writeTextFile/touchFile's remote path: path.posix.resolve
+// of the root and p, where an absolute p stays absolute; it must be the
+// root or inside it.
+func remoteResolve(root, p string) (string, bool) {
+	root = path.Clean(root)
+	full := path.Join(root, p)
+	if path.IsAbs(p) {
+		full = path.Clean(p)
+	}
+	return full, full == root || root == "/" || strings.HasPrefix(full, root+"/")
+}
+
+// remoteEntry is resolveWorkspaceEntry for a remote workspace: rel joined
+// under the root (an absolute rel is folded in), POSIX rules, and the root
+// itself only when allowRoot.
+func remoteEntry(root, rel string, allowRoot bool) (string, bool) {
+	if rel == "" || strings.ContainsRune(rel, 0) {
+		return "", false
+	}
+	root = path.Clean(root)
+	full := path.Join(root, rel)
+	if !posixWithin(root, full) || (!allowRoot && full == root) {
+		return "", false
+	}
+	return full, true
+}
+
+// remoteStatus is a daemon error code a Node route answers with its own
+// status and message.
+type remoteStatus struct {
+	code int
+	msg  string
+}
+
+// remoteFail answers a failed daemon call as the Node route catch does: a
+// code it names (ENOENT, EEXIST) has its own status, anything else is 500.
+func remoteFail(w http.ResponseWriter, r *http.Request, err error, prefix string, codes map[string]remoteStatus) error {
+	if r.Context().Err() != nil {
+		return nil
+	}
+	var de *remotehosts.DaemonError
+	if errors.As(err, &de) {
+		if c, ok := codes[de.Code]; ok {
+			httpx.Error(w, r, c.code, c.msg)
+			return nil
+		}
+	}
+	httpx.Error(w, r, 500, prefix+err.Error())
+	return nil
+}
+
+// remoteTouch is touchFile for a remote workspace (G384): one exclusive
+// create through the daemon; created unless it says created false.
+func (s *Service) remoteTouch(w http.ResponseWriter, r *http.Request, ws *workspace, host, filePath string) error {
+	if !s.remoteWritable(ws) {
+		return httpx.DeferBecause("remote workspace file")
+	}
+	remotePath, inside := remoteResolve(ws.Path(), filePath)
+	if !inside {
+		httpx.Error(w, r, 403, "Access denied")
+		return nil
+	}
+	out, err := s.RemoteCall(r.Context(), host, "writeFile", map[string]any{"path": remotePath, "b64": "", "mkdirp": true, "exclusive": true}, 60*time.Second)
+	if err != nil {
+		return remoteFail(w, r, err, "Failed to create file: ", nil)
+	}
+	var res map[string]any
+	_ = json.Unmarshal(out, &res)
+	httpx.JSON(w, r, 200, obj("created", res["created"] != false))
+	return nil
+}
+
+// remoteMkdir is createWorkspaceDirectory's remote branch (G384).
+func (s *Service) remoteMkdir(w http.ResponseWriter, r *http.Request, ws *workspace, host, dirPath string) error {
+	if !s.remoteWritable(ws) {
+		return httpx.DeferBecause("remote workspace file")
+	}
+	full, ok := remoteEntry(ws.Path(), dirPath, true)
+	if !ok {
+		httpx.Error(w, r, 403, "Access denied: path traversal detected")
+		return nil
+	}
+	if _, err := s.RemoteCall(r.Context(), host, "mkdir", map[string]any{"path": full, "recursive": true}, 60*time.Second); err != nil {
+		return remoteFail(w, r, err, "Failed to create directory: ", map[string]remoteStatus{"EEXIST": {409, "Directory already exists"}})
+	}
+	httpx.JSON(w, r, 200, obj("success", true, "path", dirPath))
+	return nil
+}
+
+// remoteRename is renameWorkspaceFile's remote branch (G384): newName is
+// joined to the old entry's folder and must stay in it and in the root.
+func (s *Service) remoteRename(w http.ResponseWriter, r *http.Request, ws *workspace, host, oldPath, newName string) error {
+	if !s.remoteWritable(ws) {
+		return httpx.DeferBecause("remote workspace file")
+	}
+	root := path.Clean(ws.Path())
+	oldFull, ok := remoteEntry(root, oldPath, false)
+	newFull := ""
+	if ok && !strings.ContainsRune(newName, 0) {
+		newFull = path.Join(path.Dir(oldFull), newName)
+		if !posixWithin(path.Dir(oldFull), newFull) {
+			newFull = ""
+		}
+	}
+	if !ok || newFull == "" || !posixWithin(root, newFull) || newFull == root {
+		httpx.Error(w, r, 403, "Access denied: path traversal detected")
+		return nil
+	}
+	if _, err := s.RemoteCall(r.Context(), host, "rename", map[string]any{"from": oldFull, "to": newFull}, 60*time.Second); err != nil {
+		return remoteFail(w, r, err, "Failed to rename file: ", map[string]remoteStatus{"ENOENT": {404, "File not found"}})
+	}
+	rel := strings.TrimPrefix(strings.TrimPrefix(newFull, root), "/")
+	httpx.JSON(w, r, 200, obj("success", true, "newPath", rel))
+	return nil
+}
+
+// remoteCopyMove is copyWorkspaceFile/moveWorkspaceFile's remote branch
+// (G384): a move is the daemon's rename; a copy reads the file and writes
+// it at the destination, and a folder is refused as Node refuses it.
+func (s *Service) remoteCopyMove(w http.ResponseWriter, r *http.Request, ws *workspace, host, src, dst string, move bool) error {
+	if !s.remoteWritable(ws) {
+		return httpx.DeferBecause("remote workspace file")
+	}
+	srcFull, ok1 := remoteEntry(ws.Path(), src, false)
+	dstFull, ok2 := remoteEntry(ws.Path(), dst, false)
+	if !ok1 || !ok2 {
+		httpx.Error(w, r, 403, "Access denied: path traversal detected")
+		return nil
+	}
+	codes := map[string]remoteStatus{"ENOENT": {404, "Source file not found"}}
+	ctx := r.Context()
+	if move {
+		if _, err := s.RemoteCall(ctx, host, "rename", map[string]any{"from": srcFull, "to": dstFull}, 60*time.Second); err != nil {
+			return remoteFail(w, r, err, "Failed to move file: ", codes)
+		}
+		httpx.JSON(w, r, 200, obj("success", true, "destinationPath", dst))
+		return nil
+	}
+	out, err := s.RemoteCall(ctx, host, "stat", map[string]any{"path": srcFull}, 60*time.Second)
+	if err != nil {
+		return remoteFail(w, r, err, "Failed to copy file: ", codes)
+	}
+	var st struct {
+		Type any `json:"type"`
+	}
+	if json.Unmarshal(out, &st) != nil {
+		return httpx.DeferBecause("remote stat shape")
+	}
+	if st.Type == "directory" {
+		httpx.Error(w, r, 400, "Copying directories is not supported on remote workspaces yet")
+		return nil
+	}
+	out, err = s.RemoteCall(ctx, host, "readFile", map[string]any{"path": srcFull}, 60*time.Second)
+	if err != nil {
+		return remoteFail(w, r, err, "Failed to copy file: ", codes)
+	}
+	var file struct {
+		B64 *string `json:"b64"`
+	}
+	if json.Unmarshal(out, &file) != nil || file.B64 == nil {
+		return httpx.DeferBecause("remote read shape")
+	}
+	if _, err := s.RemoteCall(ctx, host, "writeFile", map[string]any{"path": dstFull, "b64": *file.B64, "mkdirp": true}, 60*time.Second); err != nil {
+		return remoteFail(w, r, err, "Failed to copy file: ", codes)
+	}
+	httpx.JSON(w, r, 200, obj("success", true, "destinationPath", dst))
+	return nil
+}
+
+// remoteDelete is deleteWorkspaceFile's remote branch (G384).
+func (s *Service) remoteDelete(w http.ResponseWriter, r *http.Request, ws *workspace, host, filePath string) error {
+	if !s.remoteWritable(ws) {
+		return httpx.DeferBecause("remote workspace file")
+	}
+	full, ok := remoteEntry(ws.Path(), filePath, false)
+	if !ok {
+		httpx.Error(w, r, 403, "Access denied: path traversal detected")
+		return nil
+	}
+	if _, err := s.RemoteCall(r.Context(), host, "rm", map[string]any{"path": full, "recursive": true}, 60*time.Second); err != nil {
+		return remoteFail(w, r, err, "Failed to delete file: ", map[string]remoteStatus{"ENOENT": {404, "File not found"}})
+	}
+	httpx.JSON(w, r, 200, obj("success", true))
 	return nil
 }
 
@@ -757,12 +946,15 @@ func (s *Service) touch(w http.ResponseWriter, r *http.Request, raw []byte, over
 		httpx.Error(w, r, 400, "File path is required")
 		return nil
 	}
-	ws, err := s.localWorkspace(w, r, db)
+	ws, err := s.lookup(w, r, db)
 	if err != nil || ws == nil {
 		return err
 	}
 	if !ok {
 		return errDefer
+	}
+	if host := ws.RemoteHostID(); host != "" {
+		return s.remoteTouch(w, r, ws, host, filePath)
 	}
 	full, inside, unsure := containedPath(ws.Path(), filePath, true, followAll)
 	if unsure {
@@ -808,12 +1000,15 @@ func (s *Service) mkdir(w http.ResponseWriter, r *http.Request, raw []byte, over
 		httpx.Error(w, r, 400, "Directory path is required")
 		return nil
 	}
-	ws, err := s.localWorkspace(w, r, db)
+	ws, err := s.lookup(w, r, db)
 	if err != nil || ws == nil {
 		return err
 	}
 	if !ok {
 		return errDefer
+	}
+	if host := ws.RemoteHostID(); host != "" {
+		return s.remoteMkdir(w, r, ws, host, dirPath)
 	}
 	full, inside, unsure := containedPath(ws.Path(), dirPath, false, followAll)
 	if unsure {
@@ -854,12 +1049,15 @@ func (s *Service) rename(w http.ResponseWriter, r *http.Request, raw []byte, ove
 		httpx.Error(w, r, 400, "Old path and new name are required")
 		return nil
 	}
-	ws, err := s.localWorkspace(w, r, db)
+	ws, err := s.lookup(w, r, db)
 	if err != nil || ws == nil {
 		return err
 	}
 	if !ok1 || !ok2 {
 		return errDefer
+	}
+	if host := ws.RemoteHostID(); host != "" {
+		return s.remoteRename(w, r, ws, host, oldPath, newName)
 	}
 	root := ws.Path()
 	oldFull, in1, u1 := containedPath(root, oldPath, false, leafAsIs)
@@ -927,12 +1125,15 @@ func (s *Service) copyOrMove(move bool) router.Handler {
 			httpx.Error(w, r, 400, "Source and destination paths are required")
 			return nil
 		}
-		ws, err := s.localWorkspace(w, r, db)
+		ws, err := s.lookup(w, r, db)
 		if err != nil || ws == nil {
 			return err
 		}
 		if !ok1 || !ok2 {
 			return errDefer
+		}
+		if host := ws.RemoteHostID(); host != "" {
+			return s.remoteCopyMove(w, r, ws, host, src, dst, move)
 		}
 		root := ws.Path()
 		srcMode, dstMode := followAll, followAll
@@ -1091,9 +1292,12 @@ func (s *Service) deleteFile(w http.ResponseWriter, r *http.Request, _ []byte, _
 		httpx.Error(w, r, 400, "File path is required")
 		return nil
 	}
-	ws, err := s.localWorkspace(w, r, db)
+	ws, err := s.lookup(w, r, db)
 	if err != nil || ws == nil {
 		return err
+	}
+	if host := ws.RemoteHostID(); host != "" {
+		return s.remoteDelete(w, r, ws, host, filePath)
 	}
 	root := ws.Path()
 	full, inside, unsure := containedPath(root, filePath, false, leafAsIs)
