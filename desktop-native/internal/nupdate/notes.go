@@ -9,6 +9,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -29,6 +30,22 @@ const ReleasesURL = "https://api.github.com/repos/yetone/alma-releases/releases?
 // stands in when the API refuses (Discord: tangcuyu, 0.4.903).
 const ReleasesAtomURL = "https://github.com/yetone/alma-releases/releases.atom"
 
+// NotesListFile is the releases' notes beside the feed (updates.alma.now),
+// in ReleasesURL's JSON: the tag and body of the latest 30, translations
+// included, written by the release workflow before the feeds go live.
+// GitHub is out of reach for many users in China, who then saw the feed's
+// English notes only, in a Chinese UI (Discord: 光明).
+const NotesListFile = "release-notes.json"
+
+func listsVersion(rels []release, v string) bool {
+	for _, r := range rels {
+		if strings.TrimPrefix(strings.TrimSpace(r.TagName), "v") == v && !r.Draft {
+			return true
+		}
+	}
+	return false
+}
+
 // notesCacheFile keeps the last releases list read, under CacheDir, for a
 // check that can reach neither.
 const notesCacheFile = "release-notes.json"
@@ -47,8 +64,28 @@ type release struct {
 // newest first. A feed only carries the notes of the version it offers,
 // so someone several versions behind would otherwise see one version's
 // changes (Discord: tangcuyu).
-func (u *Updater) notesSince(ctx context.Context, from, to string) (string, error) {
+func (u *Updater) notesSince(ctx context.Context, feedURL *url.URL, from, to string) (string, error) {
+	// near: the list beside the feed when it has not caught up with to,
+	// better than the cache when GitHub is out of reach too.
+	var near []release
+	if u.NotesBesideFeed && feedURL != nil {
+		nearURL := feedURL.ResolveReference(&url.URL{Path: NotesListFile}).String()
+		rels, err := u.fetchReleases(ctx, nearURL, decodeReleasesJSON)
+		switch {
+		case err != nil:
+			log.Printf("nupdate: release notes: %v; trying GitHub", err)
+		case listsVersion(rels, to):
+			u.saveNotesCache(rels)
+			return mergeNotes(rels, from, to, u.language()), nil
+		default:
+			log.Printf("nupdate: release notes: %s lists no %s yet; trying GitHub", nearURL, to)
+			near = rels
+		}
+	}
 	if u.NotesURL == "" {
+		if near != nil {
+			return mergeNotes(near, from, to, u.language()), nil
+		}
 		return "", nil
 	}
 	rels, err := u.fetchReleases(ctx, u.NotesURL, decodeReleasesJSON)
@@ -60,6 +97,10 @@ func (u *Updater) notesSince(ctx context.Context, from, to string) (string, erro
 		} else {
 			err = fmt.Errorf("%v; %v", err, ferr)
 		}
+	}
+	if err != nil && near != nil {
+		log.Printf("nupdate: release notes: %v; using %s", err, NotesListFile)
+		rels, err = near, nil
 	}
 	if err != nil {
 		cached, cerr := u.loadNotesCache()

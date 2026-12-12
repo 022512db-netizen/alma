@@ -41,6 +41,9 @@ type Updater struct {
 	NotesURL string
 	// NotesFeedURL (ReleasesAtomURL) stands in when NotesURL fails.
 	NotesFeedURL string
+	// NotesBesideFeed reads the notes from NotesListFile next to the feed
+	// first, and from NotesURL when that fails or lags the feed.
+	NotesBesideFeed bool
 	// Language is the UI language ("zh", "ja", "en"; i18n.Language): the
 	// notes show its translation where a release carries one, English
 	// otherwise. Nil reads English.
@@ -154,7 +157,7 @@ func (u *Updater) Check(ctx context.Context) (*Update, error) {
 	if notesSection.MatchString(notes) {
 		notes = localizeNotes(notes, u.language())
 	}
-	if all, err := u.notesSince(ctx, c.Version, feed.Version); err != nil {
+	if all, err := u.notesSince(ctx, feedURL, c.Version, feed.Version); err != nil {
 		log.Printf("nupdate: release notes since %s: %v", c.Version, err)
 	} else if all != "" {
 		// The releases list can lag the feed by a moment: keep the
