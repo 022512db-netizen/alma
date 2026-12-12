@@ -13,7 +13,7 @@ object MarkdownParse {
         .extensions(listOf(TablesExtension.create(), StrikethroughExtension.create(), TaskListItemsExtension.create(), AutolinkExtension.create()))
         .build()
 
-    fun parse(text: String): Node = parser.parse(TableBreaks.separate(CJKStrong.rescue(MathText.rewrite(text))))
+    fun parse(text: String): Node = parser.parse(TableBreaks.separate(CJKStrong.rescue(WinPaths.protect(MathText.rewrite(text)))))
 }
 
 /**

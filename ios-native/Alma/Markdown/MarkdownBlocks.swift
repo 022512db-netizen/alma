@@ -435,7 +435,7 @@ enum MarkdownCache {
     static func content(_ block: String, store: Bool = true) -> MarkdownContent {
         let key = block as NSString
         if let hit = contents.object(forKey: key) { return hit.value }
-        let value = MarkdownContent(WebLinks.decorate(CodeURL.linkCode(CJKStrong.rescue(InlineHTML.rewrite(block)))))
+        let value = MarkdownContent(WebLinks.decorate(CodeURL.linkCode(CJKStrong.rescue(WinPaths.protect(InlineHTML.rewrite(block))))))
         if store { contents.setObject(Content(value), forKey: key) }
         return value
     }
