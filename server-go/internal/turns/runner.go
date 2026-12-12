@@ -2645,10 +2645,13 @@ func (t *turn) tool(def nodebridge.TurnTool) *ai.Tool {
 				return out, err
 			}
 		}
-		if def.Native != nil && !t.personalKeepsInNode(def, opts) {
-			if out, handled, err := t.execNative(def, input, opts); handled {
-				return out, err
-			}
+		if def.Native == nil {
+			// G446: the wake says Go was never given the tool
+			t.noteNodeWhy(opts.ToolCallID, "not tagged native")
+		} else if t.personalKeepsInNode(def, opts) {
+			t.noteNodeWhy(opts.ToolCallID, "personal gate")
+		} else if out, handled, err := t.execNative(def, input, opts); handled {
+			return out, err
 		}
 		return t.execInNode(name, input, opts)
 	}

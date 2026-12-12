@@ -28770,3 +28770,11 @@ subagent check's tasks.json read, unless an id, resumeFrom or
 parentThreadId holds one. What still goes to Node says why in fixed words
 ("last message null", "tasks file not JSON", ...); tasks.json is kept by
 the wake cleaner.
+
+## G446 — the last unlabelled tool wakes
+
+"go turn tool run_script" still woke Node with no why. The three paths
+that hand a call to Node without a note now leave one: a tool Go was
+never given ("not tagged native"), one the personal gate keeps in Node
+("personal gate"), and one tagged under another kind ("native kind
+mismatch").

@@ -81,6 +81,7 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 	}
 	kind := nativeKindOf(def)
 	if kind == "" {
+		t.noteNodeWhy(opts.ToolCallID, "native kind mismatch")
 		return nil, false, nil
 	}
 	webKind := kind == "WebFetch" || kind == "WebSearch"
