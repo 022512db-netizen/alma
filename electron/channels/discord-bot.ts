@@ -108,6 +108,8 @@ export class DiscordBot {
     private groupHistory: Map<string, GroupMessage[]> = new Map();
     private lastBotReplyTime: Map<string, number> = new Map();
     private skippedMessages: Map<string, GroupMessage[]> = new Map();
+    /** Threads whose starter message a turn has been given. */
+    private threadStartersSeen = new Set<string>();
     private static readonly GROUP_HISTORY_MAX = 50;
     private static readonly GROUP_HISTORY_TTL_MS = 2 * 60 * 60 * 1000;
     private static readonly STATE_FILE = path.join(os.homedir(), '.config', 'alma', 'groups', 'discord-state.json');
@@ -571,6 +573,39 @@ export class DiscordBot {
                     }
                 } catch {
                     /* ignore */
+                }
+            }
+
+            // The first message answered in a thread made from a message
+            // carries that message: the thread's starter is only a pointer
+            // to the parent channel (Discord: 思维怪怪). The Go half is
+            // server-go/internal/discordbridge/threadstarter.go.
+            if (isGuild && msg.channel.isThread() && !this.threadStartersSeen.has(channelId)) {
+                this.threadStartersSeen.add(channelId);
+                try {
+                    const starter = await msg.channel.fetchStarterMessage();
+                    const quoted = starter?.content?.substring(0, 4000);
+                    if (starter && quoted?.trim()) {
+                        const who = starter.author.id === this.botId ? 'your' : starter.author.displayName + "'s";
+                        processedText = `[This thread was started from ${who} message in the parent channel: "${quoted}"] ${processedText}`;
+                    }
+                    for (const attachment of Array.from(starter?.attachments.values() ?? [])) {
+                        const ext = path.extname(attachment.name || 'file') || '.bin';
+                        if (/\.(jpg|jpeg|png|gif|webp|bmp)$/i.test(ext)) {
+                            try {
+                                const resp = await networkFetch(attachment.url);
+                                const localPath = path.join(mediaDir, `discord_starter_${channelId}_${Date.now()}${ext}`);
+                                await fs.promises.writeFile(localPath, Buffer.from(await resp.arrayBuffer()));
+                                imagePaths.push(localPath);
+                            } catch {
+                                // ignore download errors
+                            }
+                        } else {
+                            filePaths.push({ url: attachment.url, name: attachment.name || `file${ext}`, contentType: attachment.contentType || undefined });
+                        }
+                    }
+                } catch {
+                    /* not made from a message */
                 }
             }
 

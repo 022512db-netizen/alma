@@ -491,7 +491,7 @@ func (b *Bot) intakeMessage(m *jsonx.Object) {
 		}
 	}
 	refID := str(get(m, "message_reference", "message_id"))
-	if hasAttachments(m) || refID != "" {
+	if hasAttachments(m) || refID != "" || b.starterPending(channelID) {
 		go b.recoverGo("messageCreate", func() { b.intakeRest(m, author, channelID, isGuild, refID) })
 		return
 	}
@@ -584,6 +584,9 @@ func (b *Bot) intakeRest(m, author *jsonx.Object, channelID string, isGuild bool
 				}
 				b.attachments(r, channelID, "discord_ref_", &images, &audio, &files)
 			}
+		}
+		if isGuild {
+			processed = b.withThreadStarter(channelID, processed, &images, &audio, &files)
 		}
 		if isGuild {
 			tag := ""

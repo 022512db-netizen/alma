@@ -36,6 +36,9 @@ type Bot struct {
 	in  *intake
 	// pickCache is the picker's modelSelectCache (picker.go), under mu.
 	pickCache map[string][]string
+	// starters: the threads whose starter message a turn has been given
+	// (threadstarter.go).
+	starters sync.Map
 
 	wsMu   sync.Mutex
 	wsOpen bool

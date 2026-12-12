@@ -53,8 +53,10 @@ type ownChannel struct {
 	name      json.RawMessage
 	partial   bool
 	recipient string
-	msgIDs    []string
-	msgs      map[string]*jsonx.Object
+	// parent is a thread's parent_id: the channel its starter message is in.
+	parent string
+	msgIDs []string
+	msgs   map[string]*jsonx.Object
 }
 
 type ownGuild struct {
@@ -647,6 +649,9 @@ func (o *Owned) addChannel(d *jsonx.Object, guildID string) *ownChannel {
 	if v, ok := d.Get("name"); ok {
 		ch.name = jsonx.Marshal(v)
 	}
+	if p := str(d.Val("parent_id")); p != "" {
+		ch.parent = p
+	}
 	if rs, ok := d.Val("recipients").([]any); ok && len(rs) > 0 {
 		if r, ok := jsonx.AsObject(rs[0]); ok {
 			ch.recipient = str(r.Val("id"))
@@ -869,6 +874,22 @@ func (o *Owned) ChannelType(id string) int {
 		}
 	}
 	return -1
+}
+
+// ThreadParent is the parent channel of a cached thread (types 10, 11 and
+// 12), "" for any other channel.
+func (o *Owned) ThreadParent(id string) string {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	ch := o.channels[id]
+	if ch == nil {
+		return ""
+	}
+	switch t, _ := rawInt(ch.typ); t {
+	case 10, 11, 12:
+		return ch.parent
+	}
+	return ""
 }
 
 func get(v any, keys ...string) any {
