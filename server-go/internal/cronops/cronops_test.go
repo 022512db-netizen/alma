@@ -80,13 +80,15 @@ func TestReplyExcerpt(t *testing.T) {
 		{"<think>never closed", ""},
 		{strings.Repeat("a", 300), strings.Repeat("a", 279) + "…"},
 		{strings.Repeat("a", 278) + " " + strings.Repeat("b", 5), strings.Repeat("a", 278) + "…"},
+		// G455: JavaScript's other line breaks and spaces
+		{"a\rb", "a b"}, {"a\u00a0b", "a b"}, {"a\u2028- b", "a b"},
 	} {
 		got, ok := ReplyExcerpt(c.in)
 		if !ok || got != c.want {
 			t.Errorf("ReplyExcerpt(%q) = %q, %v; want %q", c.in, got, ok, c.want)
 		}
 	}
-	for _, in := range []string{"a\rb", "a b", "a b", strings.Repeat("a", 278) + "😀b"} {
+	for _, in := range []string{strings.Repeat("a", 278) + "😀b", "a\ufffd"} {
 		if _, ok := ReplyExcerpt(in); ok {
 			t.Errorf("ReplyExcerpt(%q) answered in Go", in)
 		}

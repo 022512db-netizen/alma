@@ -243,7 +243,7 @@ func TestG249PersonalBusyFork(t *testing.T) {
 		"assistant":  {`{"role":"assistant","parts":[{"type":"text","text":"a"}]}`, "", ""},
 		"number":     {`{"role":"user","parts":[{"type":"text","text":3}]}`, "", "text"},
 		"voice":      {text("a"), `{"voice":{"durationMs":1}}`, "voice note"},
-		"bad quote":  {text("a"), `{"replyTo":{"messageId":"m","excerpt":"a\nb"}}`, "replyTo excerpt"},
+		"bad quote":  {text("a"), `{"replyTo":{"messageId":"m","excerpt":"a\ufffd"}}`, "replyTo excerpt"},
 		"bad meta":   {text("a"), `[1]`, "metadata"},
 		"wrong role": {`{"role":"user","parts":"x"}`, "", ""},
 	} {

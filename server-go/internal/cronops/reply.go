@@ -8,7 +8,6 @@ import (
 	"regexp"
 	"strings"
 	"time"
-	"unicode/utf16"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/personal"
@@ -400,49 +399,7 @@ func PickReplyTargetTo(path []any, threadID, to, before string, always bool) (*j
 	return obj("messageId", id, "threadId", threadID, "role", "user", "excerpt", excerpt), nil
 }
 
-var (
-	reQuote    = regexp.MustCompile(`(?s)<quote>.*?</quote>`)
-	reAppshot  = regexp.MustCompile(`(?s)<appshot\b[^>]*>.*?</appshot>`)
-	rePicked   = regexp.MustCompile(`(?s)<picked-element\b[^>]*>.*?</picked-element>`)
-	reReminder = regexp.MustCompile(`(?s)<system-reminder>.*?</system-reminder>`)
-	reThink    = regexp.MustCompile(`(?s)<think>.*?(?:</think>|\z)`)
-	reMention  = regexp.MustCompile(`@\[([^\]\n]+)\]\(alma://[^)\s]+\)`)
-	reFence    = regexp.MustCompile("```[^\n]*\n?")
-	reListHead = regexp.MustCompile(`(?m)^\s{0,3}(?:#{1,6}|>|[-*+]|\d+\.)\s+`)
-	reSpaces   = regexp.MustCompile(`\s+`)
-)
-
-// ReplyExcerpt is shared/lib/messageReply.ts replyExcerpt(text) (max 280);
-// ok=false for text whose JavaScript and Go regexps could disagree: a
-// whitespace JavaScript knows and Go's \s does not, a line break other
-// than \n, or a clip through a surrogate pair.
-func ReplyExcerpt(text string) (string, bool) {
-	for _, r := range text {
-		if r == '\r' || r == '\v' || r == 0x2028 || r == 0x2029 {
-			return "", false
-		}
-		if r > 0x7f && jsonx.TrimJS(string(r)) == "" {
-			return "", false
-		}
-	}
-	s := reQuote.ReplaceAllString(text, " ")
-	s = reAppshot.ReplaceAllString(s, " ")
-	s = rePicked.ReplaceAllString(s, " ")
-	s = reReminder.ReplaceAllString(s, " ")
-	s = reThink.ReplaceAllString(s, " ")
-	s = reMention.ReplaceAllString(s, "@$1")
-	s = reFence.ReplaceAllString(s, " ")
-	s = reListHead.ReplaceAllString(s, "")
-	s = reSpaces.ReplaceAllString(s, " ")
-	s = jsonx.TrimJS(s)
-	u := utf16.Encode([]rune(s))
-	const max = 280
-	if len(u) <= max {
-		return s, true
-	}
-	cut := u[:max-1]
-	if utf16.IsSurrogate(rune(cut[len(cut)-1])) {
-		return "", false
-	}
-	return jsonx.TrimJS(string(utf16.Decode(cut))) + "…", true
-}
+// ReplyExcerpt is shared/lib/messageReply.ts replyExcerpt(text) (max 280),
+// threadshttp's (G455); ok=false for text Go cannot clean as JavaScript
+// does.
+func ReplyExcerpt(text string) (string, bool) { return threadshttp.ReplyExcerpt(text) }

@@ -120,8 +120,8 @@ func TestCronPost(t *testing.T) {
 	if id, err := svc.CronPost(context.Background(), "gone", "x", meta(routine), nil, push, notify); id != nil || err != nil {
 		t.Fatalf("gone: %v %v", id, err)
 	}
-	// An excerpt normalizeReplyTo would rewrite is Node's.
-	if _, err := svc.CronPost(context.Background(), "t", "x", meta(routine), parseAny(t, `{"messageId":"m","excerpt":"a\nb"}`), push, notify); !errors.Is(err, ErrCronPostDefer) {
+	// An excerpt Go cannot clean as JavaScript does is Node's.
+	if _, err := svc.CronPost(context.Background(), "t", "x", meta(routine), parseAny(t, `{"messageId":"m","excerpt":"a\ufffd"}`), push, notify); !errors.Is(err, ErrCronPostDefer) {
 		t.Fatalf("excerpt: %v", err)
 	}
 	if n := count(); n != before {

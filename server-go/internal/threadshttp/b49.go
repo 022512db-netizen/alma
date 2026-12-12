@@ -12,7 +12,8 @@ package threadshttp
 // written in Go, as GET /api/threads/:id does (without its broadcast).
 // Node keeps any other read readThread defers, a part or field JavaScript
 // would coerce or throw on, a time zone Go cannot read as ICU does, a reply
-// excerpt replyExcerpt would still clean, and a usage that is not numbers.
+// excerpt Go cannot clean as JavaScript does (G455), and a usage that is
+// not numbers.
 
 import (
 	"database/sql"
@@ -261,7 +262,7 @@ func busyDispatch(meta *jsonx.Object) string {
 }
 
 // replyNote is replyContextText(normalizeReplyTo(v)), "" when there is no
-// valid replyTo. An excerpt replyExcerpt would change is errDefer.
+// valid replyTo. An excerpt Go cannot clean as JavaScript does is errDefer.
 func replyNote(v any) (string, error) {
 	o, ok := jsonx.AsObject(v)
 	if !ok {
@@ -275,8 +276,9 @@ func replyNote(v any) (string, error) {
 	if messageID == "" || utf16Len(messageID) > 200 || utf16Len(threadID) > 200 || strings.HasPrefix(messageID, "optimistic-") {
 		return "", nil
 	}
-	excerpt, _ := o.Val("excerpt").(string)
-	if !cleanExcerpt(excerpt) {
+	raw, _ := o.Val("excerpt").(string)
+	excerpt, ok := replyExcerpt(raw) // G455
+	if !ok {
 		return "", deferWhy("reply excerpt")
 	}
 	whose := "their own earlier message"
@@ -288,26 +290,6 @@ func replyNote(v any) (string, error) {
 		body = "(no text — an attachment or tool output)"
 	}
 	return "[The user is replying to " + whose + " (message id " + messageID + "). Quoted excerpt:\n> " + body + "\n\"This\"/\"that\" in their message refers to the quoted message.]", nil
-}
-
-// cleanExcerpt: replyExcerpt(s) is s for certain — one line, nothing its
-// patterns strip, single ASCII spaces, at most REPLY_EXCERPT_MAX units.
-func cleanExcerpt(s string) bool {
-	if s == "" {
-		return true
-	}
-	if utf16Len(s) > 280 || strings.ContainsAny(s, "<`") || strings.Contains(s, "@[") {
-		return false
-	}
-	if s[0] == ' ' || s[len(s)-1] == ' ' || strings.Contains(s, "  ") || strings.ContainsAny(s[:1], "#>-*+0123456789") {
-		return false
-	}
-	for _, r := range s {
-		if r != ' ' && jsonx.TrimJS(string(r)) == "" {
-			return false // a JavaScript \s other than a space
-		}
-	}
-	return true
 }
 
 // pushRow is compaction-view.ts pushRow: the dispatch and reply notes and,

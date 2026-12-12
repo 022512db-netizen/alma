@@ -81,5 +81,5 @@ func (s *Service) PersonalSay(ctx context.Context, threadID, text, runID string,
 }
 
 // ReplyNote is replyContextText(normalizeReplyTo(v)): "" for no quote; an
-// excerpt replyExcerpt would change is an error (the send is Node's).
+// excerpt Go cannot clean as JavaScript does is an error (the send is Node's).
 func ReplyNote(v any) (string, error) { return replyNote(v) }

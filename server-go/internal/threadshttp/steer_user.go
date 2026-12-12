@@ -14,7 +14,7 @@ package threadshttp
 //
 // What Go does not reproduce falls back before a write: a role other than
 // user, metadata that is not an object, a time zone Intl would rename, a
-// replyTo excerpt replyExcerpt would change.
+// replyTo excerpt Go cannot clean as JavaScript does (G455).
 
 import (
 	"context"
@@ -146,8 +146,9 @@ func normalizeReplyTo(v any) (*jsonx.Object, string) {
 	if messageID == "" || utf16Len(messageID) > 200 || utf16Len(threadID) > 200 || strings.HasPrefix(messageID, "optimistic-") {
 		return nil, ""
 	}
-	excerpt, _ := o.Val("excerpt").(string)
-	if !cleanExcerpt(excerpt) {
+	raw, _ := o.Val("excerpt").(string)
+	excerpt, ok := replyExcerpt(raw) // G455
+	if !ok {
 		return nil, "replyTo excerpt"
 	}
 	role := "assistant"

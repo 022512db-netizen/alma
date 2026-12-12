@@ -28866,3 +28866,7 @@ context_usage_update, and answers as Node does (nothing_to_compact, the
 400 refusals). Plugin summary providers and odd shapes stay Node's with a
 fixed-phrase why. Switches: ALMA_NODE_GEN_LAZY_COMPACT=1,
 ALMA_NODE_COMPACT_MANUAL=1, ALMA_NODE_COMPACT=1.
+
+### G455 — replyExcerpt in Go
+
+normalizeReplyTo keeps `replyExcerpt(v.excerpt)` (shared/lib/messageReply.ts), and Go used to defer any excerpt that function would change ("reply excerpt" / "replyTo excerpt"): a quote with a line break, a double space, a list marker or a mention sent GET /api/threads/:id/context-usage, the turn history, steering and cron/notice posts to Node. `threadshttp.replyExcerpt` now runs the same patterns in order with JavaScript's `\s` and multiline `^` (a line start after \n, \r, U+2028, U+2029, tried left to right from where the last strip ended), collapses JS whitespace, and clips at 280 UTF-16 units with trimEnd + "…". It still defers text that is not UTF-8, contains U+FFFD (a lone surrogate on Node's side), or whose clip would split a surrogate pair. cronops.ReplyExcerpt (cron reply targets) now delegates to it.

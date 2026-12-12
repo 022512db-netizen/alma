@@ -86,10 +86,12 @@ func TestB49ReplyNote(t *testing.T) {
 		{`{"messageId":"optimistic-1"}`, "", false},
 		{`{"messageId":" m ","role":"user","excerpt":"hi there"}`, "[The user is replying to their own earlier message (message id m). Quoted excerpt:\n> hi there\n\"This\"/\"that\" in their message refers to the quoted message.]", false},
 		{`{"messageId":"m"}`, "[The user is replying to your (the assistant’s) earlier message (message id m). Quoted excerpt:\n> (no text — an attachment or tool output)\n\"This\"/\"that\" in their message refers to the quoted message.]", false},
-		{`{"messageId":"m","excerpt":"a  b"}`, "", true},
-		{`{"messageId":"m","excerpt":"- item"}`, "", true},
-		{`{"messageId":"m","excerpt":"<quote>x</quote>"}`, "", true},
-		{`{"messageId":"m","excerpt":"a\nb"}`, "", true},
+		// G455: replyExcerpt cleans in Go
+		{`{"messageId":"m","excerpt":"a  b"}`, "[The user is replying to your (the assistant’s) earlier message (message id m). Quoted excerpt:\n> a b\n\"This\"/\"that\" in their message refers to the quoted message.]", false},
+		{`{"messageId":"m","excerpt":"- item"}`, "[The user is replying to your (the assistant’s) earlier message (message id m). Quoted excerpt:\n> item\n\"This\"/\"that\" in their message refers to the quoted message.]", false},
+		{`{"messageId":"m","excerpt":"<quote>x</quote>"}`, "[The user is replying to your (the assistant’s) earlier message (message id m). Quoted excerpt:\n> (no text — an attachment or tool output)\n\"This\"/\"that\" in their message refers to the quoted message.]", false},
+		{`{"messageId":"m","excerpt":"a\nb"}`, "[The user is replying to your (the assistant’s) earlier message (message id m). Quoted excerpt:\n> a b\n\"This\"/\"that\" in their message refers to the quoted message.]", false},
+		{`{"messageId":"m","excerpt":"a\ufffd"}`, "", true},
 	} {
 		v, _ := jsonx.Parse([]byte(c.in))
 		got, err := replyNote(v)
@@ -201,7 +203,7 @@ func TestB49ContextUsage(t *testing.T) {
 		`UPDATE chat_messages SET message = '{"role":"assistant","parts":{"type":"text"}}' WHERE id = 'a'`,
 		`UPDATE chat_messages SET message = '{"role":"assistant","parts":[{"type":"text","text":5}]}' WHERE id = 'a'`,
 		`UPDATE chat_messages SET metadata = '{"sentAtTimeZone":"Nowhere/Land"}' WHERE id = 'u'`,
-		`UPDATE chat_messages SET metadata = '{"replyTo":{"messageId":"m","excerpt":"# h"}}' WHERE id = 'u'`,
+		`UPDATE chat_messages SET metadata = '{"replyTo":{"messageId":"m","excerpt":"\ufffd"}}' WHERE id = 'u'`,
 	} {
 		exec(t, db, q)
 		isDefer(t, reg, "GET", p+"?model=a:b", "")

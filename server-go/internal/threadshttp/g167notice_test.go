@@ -87,7 +87,7 @@ func TestG167NoticePost(t *testing.T) {
 		t.Fatalf("generating: %v", err)
 	}
 	exec(t, db, `UPDATE chat_threads SET is_generating = 0 WHERE id = 't'`)
-	if _, err := svc.NoticePost(ctx, "t", "x", "", meta, parseAny(t, `{"messageId":"m","excerpt":"a\nb"}`), push); !errors.Is(err, ErrCronPostDefer) {
+	if _, err := svc.NoticePost(ctx, "t", "x", "", meta, parseAny(t, `{"messageId":"m","excerpt":"a\ufffd"}`), push); !errors.Is(err, ErrCronPostDefer) {
 		t.Fatalf("excerpt: %v", err)
 	}
 	if n := count(); n != before {

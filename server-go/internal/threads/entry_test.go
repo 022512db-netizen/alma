@@ -59,7 +59,7 @@ func TestEntryFallback(t *testing.T) {
 		{"live", send + `}}`, func(i entryInputs) entryInputs { i.live = true; return i }, "Go turn still live"},
 		{"reply dropped", send + `,"userMessageMetadata":{"sentAtTimeZone":"UTC","replyTo":{"id":"m"}}}}`, nil, ""},
 		{"reply", send + `,"userMessageMetadata":{"replyTo":{"messageId":"m1","threadId":"t","role":"assistant","excerpt":"Sure, here it is…"},"cite":{"text":"x","start":1}}}}`, nil, ""},
-		{"reply excerpt", send + `,"userMessageMetadata":{"replyTo":{"messageId":"m1","excerpt":"a  b"}}}}`, nil, "message metadata: replyTo excerpt"},
+		{"reply excerpt", send + `,"userMessageMetadata":{"replyTo":{"messageId":"m1","excerpt":"a\ufffd"}}}}`, nil, "message metadata: replyTo excerpt"},
 		{"voice dropped", send + `,"userMessageMetadata":{"voice":{}}}}`, nil, ""},
 		{"voice", send + `,"userMessageMetadata":{"voice":{"url":"/api/gallery/cache/v.m4a","mediaType":"audio/mp4","durationMs":1200,"waveform":[0.5]}}}}`, nil, ""},
 		{"voice not ASCII", send + `,"userMessageMetadata":{"voice":{"url":"/api/gallery/cache/é.m4a"}}}}`, nil, "message metadata: voice url not ASCII"},
