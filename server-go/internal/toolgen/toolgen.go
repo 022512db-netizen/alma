@@ -5,7 +5,7 @@
 //
 // Only the provider types whose construction this port reproduces are
 // served: openai, anthropic, custom (OpenAI-compatible chat), opencode-go,
-// openrouter and the plain compatible ones (moonshot, zai-coding-plan,
+// openrouter, google, deepseek and the plain compatible ones (moonshot, zai-coding-plan,
 // kimi-coding-plan, ollama, volcengine). Anything else — a plugin provider, another type, custom
 // headers Go does not send the way undici does, a per-model header or body
 // override, a request networkFetch's port cannot send — is ErrNode, and the
@@ -413,6 +413,10 @@ func (s *Service) raw(r row, modelID string, models []modelEntry) (provider.Lang
 		return s.custom(r, modelID, models)
 	case "opencode-go": // G354
 		return turns.OpenCodeGoModel(key, base, modelID, r.availableModels.String, net)
+	case "google": // G426
+		return turns.GoogleRawModel(&key, base, modelID, net), nil
+	case "deepseek": // G426
+		return turns.DeepSeekRawModel(&key, base, modelID, net), nil
 	case "openrouter": // G425: createOpenRouter({apiKey, baseURL: baseURL || undefined})(modelId)
 		return openrouter.New(openrouter.Settings{APIKey: &key, BaseURL: base, Fetch: net}).LanguageModel(modelID), nil
 	case "aihubmix": // G370

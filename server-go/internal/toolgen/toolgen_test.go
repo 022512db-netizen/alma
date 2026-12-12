@@ -148,7 +148,7 @@ func TestNullAndNode(t *testing.T) {
 	if _, ok, err := s.Text(ctx, "off", "m", "", "q", Usage{}); ok || err != nil {
 		t.Fatal(ok, err)
 	}
-	add(t, db, "g", "google", "k", nil, nil, "")
+	add(t, db, "g", "odd-type", "k", nil, nil, "")
 	add(t, db, "nb", "custom", "k", nil, nil, "")
 	add(t, db, "hd", "custom", "k", "http://127.0.0.1:1/v1", `{"bad name":"x"}`, "")
 	add(t, db, "arr", "custom", "k", "http://127.0.0.1:1/v1", `["x"]`, "")

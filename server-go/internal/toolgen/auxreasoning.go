@@ -59,6 +59,12 @@ func auxReasoningOptions(typ, providerName, modelID string, entry *modelEntry) p
 			o.Set(k, v)
 		}
 		return provider.ProviderOptions{"openai": o}
+	case "google": // G426
+		if tc := auxGoogleThinkingConfig(modelID); tc != nil {
+			return provider.ProviderOptions{"google": jsjson.Obj("thinkingConfig", tc)}
+		}
+	case "deepseek": // G426
+		return provider.ProviderOptions{"deepseek": thinkingOff()}
 	case "openrouter": // G425
 		// OpenRouter's effort would switch thinking ON for a Claude/Gemini
 		// model; only an OpenAI reasoning model (which always thinks) is

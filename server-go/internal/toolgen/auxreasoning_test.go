@@ -52,6 +52,12 @@ func TestAuxReasoningOptions(t *testing.T) {
 		{"custom", "relay", "qwen3-max", nil, `null`},
 		{"anthropic", "Anthropic", "claude-sonnet-4-5", &modelEntry{reasoning: true}, `null`},
 		{"moonshot", "Moonshot", "kimi-k2-thinking", &modelEntry{reasoning: true}, `null`},
+		{"google", "Google", "gemini-3-flash", &modelEntry{reasoning: true}, `{"google":{"thinkingConfig":{"thinkingLevel":"low","includeThoughts":false}}}`},
+		{"google", "Google", "gemini-2.0-flash", &modelEntry{reasoning: true}, `null`},
+		{"deepseek", "DeepSeek", "deepseek-reasoner", &modelEntry{reasoning: true}, `{"deepseek":{"thinking":{"type":"disabled"}}}`},
+		{"deepseek", "DeepSeek", "deepseek-chat", nil, `null`},
+		{"openrouter", "OpenRouter", "openai/o4-mini", nil, `{"openrouter":{"reasoning":{"effort":"low","exclude":true}}}`},
+		{"openrouter", "OpenRouter", "anthropic/claude-sonnet-4.5", &modelEntry{reasoning: true}, `null`},
 	}
 	for _, c := range cases {
 		if got := optsJSON(t, auxReasoningOptions(c.typ, c.name, c.model, c.entry)); got != c.want {

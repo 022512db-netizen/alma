@@ -11,7 +11,6 @@ import (
 func TestG349NodeWhy(t *testing.T) {
 	s, db := newService(t)
 	ctx := context.Background()
-	add(t, db, "g", "google", "k", nil, nil, "")
 	add(t, db, "odd", "Odd.Type/x", "k", nil, nil, "")
 	add(t, db, "nb", "custom", "k", nil, nil, "")
 	add(t, db, "hd", "custom", "k", "http://127.0.0.1:1/v1", `{"bad name":"x"}`, "")
@@ -20,7 +19,6 @@ func TestG349NodeWhy(t *testing.T) {
 	add(t, db, "url", "openai", "k", "ftp://x", nil, "")
 	for id, want := range map[string]string{
 		"plugin:x": "plugin provider",
-		"g":        "provider type google",
 		"odd":      "provider type other",
 		"nb":       "custom provider without base URL",
 		"hd":       "custom headers",

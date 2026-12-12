@@ -28566,3 +28566,12 @@ createOpenRouter({apiKey, baseURL: baseURL || undefined})(modelId) with the
 ported @openrouter/ai-sdk-provider 3.0.0, and auxReasoningOptions adds
 aux-reasoning.ts's openrouter branch (an OpenAI reasoning model only:
 reasoning {effort, exclude: true}).
+
+### G426: Google and DeepSeek tool models are built in Go
+
+toolgen's getRawAIModel port gains the google case
+(createGoogleGenerativeAI with wrapFetchWithGoogleThinkingLevelFallback)
+and the deepseek case (createDeepSeekLanguageModel: the Responses branch
+or createDeepSeek), via turns.GoogleRawModel and turns.DeepSeekRawModel;
+auxReasoningOptions adds aux-reasoning.ts's google thinkingConfig and
+deepseek thinking-off branches.
