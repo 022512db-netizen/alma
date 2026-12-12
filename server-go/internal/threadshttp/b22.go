@@ -628,11 +628,17 @@ func (s *Service) getThread(w http.ResponseWriter, r *http.Request, _ []byte, _ 
 		// A thread with messages but no _activePathRebuilt: the one-time
 		// migration and the chronology refresh after it, in one transaction.
 		var synced *jsonx.Object
-		if err := writeTx(r.Context(), db, func(tx *sql.Tx) (err error) { synced, err = migrateTreeRead(tx, id, live); return err }); err != nil {
+		var migrated bool
+		if err := writeTx(r.Context(), db, func(tx *sql.Tx) (err error) {
+			synced, migrated, err = migrateTreeRead(tx, id, live)
+			return err
+		}); err != nil {
 			logDefer(id, err)
 			return err
 		}
-		pathMigrated(id)
+		if migrated {
+			pathMigrated(id)
+		}
 		if synced != nil && s.ThreadSync != nil {
 			if err := s.ThreadSync(r.Context(), "thread_updated", synced); err != nil {
 				log.Printf("[threads-http] thread %s: thread_updated: %v", id, err)

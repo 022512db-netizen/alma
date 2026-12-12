@@ -28412,3 +28412,14 @@ thread.fastMode. The idle driver's history body carries the send's
 inheritance keeps fastMode as inheritTurnSettings does (a background resume
 takes the last interactive turn's Fast). The LLM fetch already turns the
 hint into `service_tier` (withServiceTier).
+
+## G411 — a path migration made beside a GET no longer wakes Node
+
+PostHog: "proxy GET /api/threads/:id (path migration changed before the
+write)" for 15 users in three days. Opening a not-yet-migrated thread sends
+the desktop's GET and the refs providers' reads together: each sees the
+one-time activePath migration due in its read transaction, the first write
+makes it, and the second found it no longer due and deferred to Node. Now
+migrateTreeRead reports migrated=false and the read goes on in Go, as for
+any migrated thread (a thread Node began generating meanwhile still defers
+in readThread).

@@ -47,8 +47,9 @@ func repairForRead(ctx context.Context, db *sql.DB, id string, live bool) error 
 	case tree:
 		// The migration and its chronology refresh, in one transaction; a
 		// read Go does not make whole leaves both to Node.
-		err := writeTx(ctx, db, func(tx *sql.Tx) error { _, err := migrateTreeRead(tx, id, live); return err })
-		if err == nil {
+		var migrated bool
+		err := writeTx(ctx, db, func(tx *sql.Tx) (err error) { _, migrated, err = migrateTreeRead(tx, id, live); return err })
+		if err == nil && migrated {
 			pathMigrated(id)
 		} else if errors.Is(err, errDefer) {
 			return nil

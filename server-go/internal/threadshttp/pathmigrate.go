@@ -120,25 +120,25 @@ func migrateTreePath(tx *sql.Tx, id string, live bool) (migrated bool, err error
 // getThread broadcasts as thread_updated (only when the chronology changed,
 // as Node's GET). Any other write the read needs, or a refresh behind its
 // kill switch, returns errDefer and rolls the migration back with it, so
-// Node's read makes both.
-func migrateTreeRead(tx *sql.Tx, id string, live bool) (synced *jsonx.Object, err error) {
+// Node's read makes both. migrated is false when the migration was no
+// longer due by the time the write began (G411: a read beside it, the
+// desktop's GET and a refs provider's, made it first); the caller's read
+// goes on as for any migrated thread.
+func migrateTreeRead(tx *sql.Tx, id string, live bool) (synced *jsonx.Object, migrated bool, err error) {
 	ok, err := migrateTreePath(tx, id, live)
-	if err != nil {
-		return nil, err
-	}
-	if !ok {
-		return nil, deferWhy("path migration changed before the write")
+	if err != nil || !ok {
+		return nil, false, err
 	}
 	_, err = readThread(tx, id, live)
 	var sc *staleChronology
 	switch {
 	case err == nil:
-		return nil, nil
+		return nil, true, nil
 	case errors.As(err, &sc) && ChronologyRefreshEnabled():
 		_, synced, err = refreshChronology(tx, id, live)
-		return synced, err
+		return synced, true, err
 	default:
-		return nil, err
+		return nil, false, err
 	}
 }
 
