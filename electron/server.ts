@@ -16277,6 +16277,10 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             const listOnly = req.query.fields === 'list';
             const threads = (listOnly ? databaseService.getThreadListItems() : databaseService.getAllThreads()).filter(t => !t.metadata?.teamChannel);
             const showExternal = req.query.showExternal === 'true';
+            // `includeCron=true` (alma threads --cron): the cron-run threads
+            // too, so a plugin can find their ids (Discord: Lutra.x).
+            const includeCron = req.query.includeCron === 'true';
+            const hidden = (t: { title: string; metadata: any }) => (includeCron ? isHerdrFollowUpThread(t) : isListHidden(t));
             // Filter out threads created by Telegram/Discord/Feishu channel mappings and cron jobs (hide from UI by default)
             if (!showExternal) {
                 const sqlite = databaseService.getSqlite();
@@ -16284,12 +16288,12 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                     const mappedThreadIds = new Set(
                         (sqlite.prepare('SELECT thread_id FROM channel_mappings').all() as Array<{ thread_id: string }>).map(r => r.thread_id)
                     );
-                    const filtered = threads.filter(t => !mappedThreadIds.has(t.id) && !isListHidden(t));
+                    const filtered = threads.filter(t => !mappedThreadIds.has(t.id) && !hidden(t));
                     return res.json(filtered);
                 }
             }
             // Still filter cron threads and herdr follow-ups even when showExternal is true
-            res.json(threads.filter(t => !isListHidden(t)));
+            res.json(threads.filter(t => !hidden(t)));
         } catch (error) {
             console.error('Error getting threads:', error);
             res.status(500).json({ error: `Failed to get threads: ${error instanceof Error ? error.message : String(error)}` });

@@ -510,7 +510,9 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request, _ []byte, _ bool)
 			if err != nil {
 				return err
 			}
-			if !cron {
+			// includeCron=true (alma threads --cron): the cron-run threads
+			// too, so a plugin can find their ids (Discord: Lutra.x).
+			if !cron || q["includeCron"] == "true" {
 				out = append(out, t)
 			}
 		}

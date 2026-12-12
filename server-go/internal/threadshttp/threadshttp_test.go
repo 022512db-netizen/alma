@@ -102,6 +102,9 @@ func TestListFilters(t *testing.T) {
 	if got := ids(routetest.Want(t, reg, "GET", "/api/threads?showExternal=true", "", 200)); got != "a,e" && got != "e,a" {
 		t.Fatalf("showExternal = %s", got)
 	}
+	if got := ids(routetest.Want(t, reg, "GET", "/api/threads?includeCron=true", "", 200)); got != "a,b,c" && got != "c,b,a" {
+		t.Fatalf("includeCron = %s", got)
+	}
 	full := routetest.Want(t, reg, "GET", "/api/threads", "", 200).([]any)[0].(*jsonx.Object)
 	if strings.Join(full.Keys(), ",") != threadKeys {
 		t.Fatalf("keys = %v", full.Keys())

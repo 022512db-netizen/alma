@@ -799,7 +799,7 @@ Usage:
   alma models                          List all available models
   alma model set <provider:model>      Set default model
 
-  alma threads [limit|--all] [--project id] [--json]  List visible thread metadata (source discovery only)
+  alma threads [limit|--all] [--project id] [--cron] [--json]  List visible thread metadata (source discovery only); --cron adds the hidden cron-run threads, marked cron
   alma thread create <title> [--project <id>]  Create a new thread (optionally in a project)
   alma thread delete <id>...          Delete threads (several ids at once)
   alma thread archive <id>...         Archive threads, as the sidebar's Archive does (unarchive <id>... brings them back)
@@ -1629,7 +1629,8 @@ Environment:
 
     // ── Threads ─────────────────────────────────────────────
     if (cmd === 'threads') {
-        const usage = 'Usage: alma threads [limit|--all] [--project id|--workspace id] [--json]. Visible thread metadata only; not original-message coverage.';
+        const usage =
+            'Usage: alma threads [limit|--all] [--project id|--workspace id] [--cron] [--json]. Visible thread metadata only; not original-message coverage. --cron adds the cron-run threads the list hides (marked cron, with cronFor when the run belongs to a chat).';
         const options = args.slice(1);
         if (options.length === 1 && (options[0] === '--help' || options[0] === '-h')) {
             console.log(usage);
@@ -1638,11 +1639,13 @@ Environment:
         let limit = 10,
             all = false,
             json = false,
+            cron = false,
             workspaceId,
             limitSet = false;
         for (let index = 0; index < options.length; index++) {
             const arg = options[index];
             if (arg === '--json' && !json) json = true;
+            else if (arg === '--cron' && !cron) cron = true;
             else if (arg === '--all' && !all && !limitSet) all = true;
             else if ((arg === '--project' || arg === '--workspace') && workspaceId === undefined && options[index + 1] && !options[index + 1].startsWith('--'))
                 workspaceId = options[++index];
@@ -1657,8 +1660,11 @@ Environment:
         // The existing API returns the visible thread set and older versions
         // ignore limit/workspace query parameters. Filter BEFORE limiting so
         // an out-of-project recent thread cannot hide an in-project source.
-        const threads = await api('GET', '/api/threads');
+        // --cron: the cron-run threads the list leaves out, so a plugin can
+        // tell their ids apart (Discord: Lutra.x).
+        const threads = await api('GET', cron ? '/api/threads?includeCron=true' : '/api/threads');
         if (Array.isArray(threads)) {
+            const isCron = t => !!threadMeta(t).isCron || String(t.title || '').startsWith('⏰ Cron:');
             const scoped = workspaceId === undefined ? threads : threads.filter(t => t.workspaceId === workspaceId);
             const selected = all ? scoped : scoped.slice(0, limit);
             if (json) {
@@ -1672,6 +1678,7 @@ Environment:
                         updatedAt: t.updatedAt,
                         parentThreadId: t.parentThreadId,
                         archived: threadMeta(t).gtdStatus === 'archived',
+                        ...(cron ? { cron: isCron(t), ...(threadMeta(t).cronFor ? { cronFor: threadMeta(t).cronFor } : {}) } : {}),
                     }))
                 );
                 return;
@@ -1682,7 +1689,7 @@ Environment:
             for (const t of selected) {
                 const date = t.updatedAt || t.createdAt || '';
                 const parent = t.parentThreadId ? ` ← ${t.parentThreadId.slice(0, 8)}…` : '';
-                console.log(`${t.id}  ${date}  ${t.title || '(untitled)'}${parent}${threadMeta(t).gtdStatus === 'archived' ? '  [archived]' : ''}`);
+                console.log(`${t.id}  ${date}  ${t.title || '(untitled)'}${parent}${threadMeta(t).gtdStatus === 'archived' ? '  [archived]' : ''}${cron && isCron(t) ? '  [cron]' : ''}`);
             }
             if (selected.length < scoped.length)
                 console.log('MORE VISIBLE THREADS — use --all to inspect the remaining metadata; this list is not exhaustive.');

@@ -9,6 +9,7 @@ describe('real thread list CLI bounded metadata contract', () => {
     let server: Server;
     let base: string;
     let requests = 0;
+    let lastUrl = '';
     const rows = Array.from({ length: 12 }, (_, index) => ({
         id: `t${index}`,
         title: `Title ${index}`,
@@ -17,8 +18,9 @@ describe('real thread list CLI bounded metadata contract', () => {
         metadata: { private: 'DO-NOT-EXPOSE-METADATA' },
     }));
     beforeAll(async () => {
-        server = createServer((_req, res) => {
+        server = createServer((req, res) => {
             requests++;
+            lastUrl = req.url ?? '';
             res.setHeader('Content-Type', 'application/json');
             res.end(JSON.stringify(rows));
         });
@@ -44,6 +46,17 @@ describe('real thread list CLI bounded metadata contract', () => {
         expect(JSON.parse((await cli('threads', '--all', '--json')).stdout)).toHaveLength(12);
         expect((await cli('threads', '1')).stdout).toContain('1/12 visible thread metadata rows');
         expect((await cli('threads', '1')).stdout).toContain('this list is not exhaustive');
+    });
+    it('--cron asks for the cron-run threads and marks them (Discord: Lutra.x)', async () => {
+        rows.push({ id: 'cron1', title: '⏰ Cron: daily', workspaceId: 'other', messages: [], metadata: { isCron: true, cronFor: 't0' } as never });
+        try {
+            const out = JSON.parse((await cli('threads', '--all', '--cron', '--json')).stdout);
+            expect(out.find((t: { id: string }) => t.id === 'cron1')).toMatchObject({ cron: true, cronFor: 't0' });
+            expect(out.find((t: { id: string }) => t.id === 't0')).toMatchObject({ cron: false });
+            expect(lastUrl).toBe('/api/threads?includeCron=true');
+        } finally {
+            rows.pop();
+        }
     });
     it.each([
         ['threads', '--help'],
