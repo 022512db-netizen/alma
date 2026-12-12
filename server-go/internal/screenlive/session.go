@@ -716,6 +716,9 @@ func (s *Session) sendStatusLocked(extra func(o *jsonx.Object)) {
 	if s.focusable() {
 		o.Set("windowFocus", true)
 	}
+	if s.displayModesAvailable() {
+		o.Set("displayModes", true)
+	}
 	if win != nil {
 		w := obj("id", *s.windowID, "app", win.App, "title", win.Title)
 		if win.HasBundleID {

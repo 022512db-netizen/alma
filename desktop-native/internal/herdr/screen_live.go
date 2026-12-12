@@ -10,6 +10,7 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
+	"fmt"
 	"image"
 	"math"
 	"strconv"
@@ -293,6 +294,36 @@ type ScreenLiveState struct {
 	// Workspaces are the shown monitor's workspaces (Hyprland, Sway), in
 	// the bar's order; empty where the desktop has none to switch.
 	Workspaces []ScreenWorkspace
+	// Modes are the shown display's resolutions (a Mac's, smallest first),
+	// empty where it can't change them; ModesDisplay is the display they
+	// are of.
+	Modes        []ScreenMode
+	ModesDisplay int
+}
+
+// ScreenMode is one resolution a display can take: its size in points
+// ("looks like"), and in pixels.
+type ScreenMode struct {
+	Width, Height           float64
+	PixelWidth, PixelHeight float64
+	HiDPI, Current          bool
+}
+
+func parseModes(v any) []ScreenMode {
+	arr, _ := v.([]any)
+	var out []ScreenMode
+	for _, x := range arr {
+		m, ok := x.(map[string]any)
+		if !ok || num(m["width"]) <= 0 || num(m["height"]) <= 0 {
+			continue
+		}
+		out = append(out, ScreenMode{
+			Width: num(m["width"]), Height: num(m["height"]),
+			PixelWidth: num(m["pixelWidth"]), PixelHeight: num(m["pixelHeight"]),
+			HiDPI: m["hidpi"] == true, Current: m["current"] == true,
+		})
+	}
+	return out
 }
 
 // ScreenWorkspace is one of the shown monitor's workspaces: ID is what
@@ -367,6 +398,8 @@ type ScreenLive struct {
 	rtc         *rtcLink
 	// moused: this connection was told the pointer is drawn here.
 	moused bool
+	// modesKey: the display and size the resolutions were last asked for.
+	modesKey string
 	// Video freeze tracking via server {type:"pulse"} messages.
 	lastHostFrames  int
 	lastDecodedAt   time.Time
@@ -450,6 +483,7 @@ func (l *ScreenLive) dropped() bool {
 	l.rtc.dropped()
 	l.mu.Lock()
 	l.moused = false
+	l.modesKey = ""
 	l.lastHostFrames = 0
 	l.videoStallSince = time.Time{}
 	l.mu.Unlock()
@@ -499,7 +533,11 @@ func (l *ScreenLive) receive(msg map[string]any) {
 			if id := num(msg["displayId"]); id != 0 {
 				st.DisplayID = int(id)
 			}
+			if msg["displayModes"] != true {
+				st.Modes, st.ModesDisplay = nil, 0
+			}
 		})
+		l.askModes(msg)
 		if bound {
 			// The mouse here is the pointer (the phone's mouse mode): that
 			// computer leaves its own cursor out of the picture where it
@@ -513,6 +551,9 @@ func (l *ScreenLive) receive(msg map[string]any) {
 			}
 			l.rtc.started()
 		}
+	case "display_modes":
+		modes, id := parseModes(msg["modes"]), int(num(msg["displayId"]))
+		l.set(func(st *ScreenLiveState) { st.Modes, st.ModesDisplay = modes, id })
 	case "workspaces":
 		ws := parseWorkspaces(msg["workspaces"])
 		l.set(func(st *ScreenLiveState) { st.Workspaces = ws })
@@ -582,6 +623,31 @@ func (l *ScreenLive) Key(key string) { l.rtc.input(map[string]any{"type": "key",
 func (l *ScreenLive) Workspace(id string) {
 	if l.sock != nil {
 		l.sock.send(map[string]any{"type": "workspace", "id": id})
+	}
+}
+
+// askModes asks for the shown display's resolutions whenever a status
+// shows another display, or this one at another size (changed there, or
+// from here).
+func (l *ScreenLive) askModes(status map[string]any) {
+	if status["displayModes"] != true || l.sock == nil {
+		return
+	}
+	key := fmt.Sprintf("%v %v %v", status["displayId"], status["width"], status["height"])
+	l.mu.Lock()
+	ask := key != l.modesKey
+	l.modesKey = key
+	l.mu.Unlock()
+	if ask {
+		l.sock.send(map[string]any{"type": "display_modes"})
+	}
+}
+
+// SetDisplayMode switches the shown display to m (one of Modes); the
+// picture follows, and Modes come again with m current.
+func (l *ScreenLive) SetDisplayMode(m ScreenMode) {
+	if l.sock != nil {
+		l.sock.send(map[string]any{"type": "display_mode", "width": m.Width, "height": m.Height, "hidpi": m.HiDPI})
 	}
 }
 

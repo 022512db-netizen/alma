@@ -151,6 +151,18 @@ func (a *App) hdtRemoteMenuButton(c *ui.Context, p *theme.Palette, pane *hdtPane
 				}
 			})
 		}
+		// The shown display's resolution, as System Settings → Displays
+		// sets it there: sizes in points ("looks like"), the current one marked.
+		if modes := ls.Modes; len(modes) > 1 && ls.ModesDisplay == ls.DisplayID && st.window == 0 {
+			m.Submenu(i18n.T("herdr.remoteScreen.resolution", "Resolution"), func(m *ui.Menu) {
+				for _, md := range modes {
+					label := fmt.Sprintf("%.0f × %.0f", md.Width, md.Height)
+					if m.Item(label).Radio(md.Current).Chosen() && !md.Current {
+						st.live.SetDisplayMode(md)
+					}
+				}
+			})
+		}
 		m.Submenu(i18n.T("herdr.remoteScreen.sendKeys", "Send Keys"), func(m *ui.Menu) {
 			for _, k := range hdtRemoteSendKeys {
 				if m.Item(i18n.T("herdr.remoteScreen."+k.key, k.title)).Chosen() {

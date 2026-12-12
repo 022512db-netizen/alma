@@ -6595,6 +6595,7 @@
             "qHD": "HD",
             "qNative": "ネイティブ",
             "display": "ディスプレイ",
+            "resolution": "解像度",
             "workspace": "ワークスペース {{name}}",
             "workspaceApps": "ワークスペース {{name}}：{{apps}}",
             "sendKeys": "キーを送信",

@@ -457,6 +457,8 @@ func (s *Session) handleInputLocked(msg *jsonx.Object) {
 		s.macChromeMessageLocked(msg)
 	case "privacy_screen":
 		s.privacyMessageLocked(msg)
+	case "display_modes", "display_mode":
+		s.displayModesMessageLocked(msg)
 	default:
 		s.rtcMessageLocked(msg)
 	}

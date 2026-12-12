@@ -29,6 +29,7 @@ SOURCES=(
     "$SRC_DIR/RemoteSession.swift"
     "$SRC_DIR/RemoteScroll.swift"
     "$SRC_DIR/RemoteWindows.swift"
+    "$SRC_DIR/DisplayModes.swift"
     "$SRC_DIR/FocusStealth.swift"
     "$SRC_DIR/ActionCursor.swift"
     "$SRC_DIR/AppStateDiff.swift"

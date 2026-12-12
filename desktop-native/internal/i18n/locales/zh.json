@@ -6645,6 +6645,7 @@
             "qHD": "高清",
             "qNative": "原始",
             "display": "显示器",
+            "resolution": "分辨率",
             "workspace": "工作区 {{name}}",
             "workspaceApps": "工作区 {{name}}：{{apps}}",
             "sendKeys": "发送按键",

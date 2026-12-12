@@ -1467,6 +1467,17 @@ final class Daemon {
             let now = try RemoteWindows.place(w, at: to, expect: rect("expect"))
             return ["placed": now != nil]
 
+        case "display_modes":
+            // The remote screen's viewer asks what the shown display can be set to.
+            return try DisplayModes.list(displayID: req.args.int("display_id"))
+
+        case "set_display_mode":
+            return try DisplayModes.set(
+                displayID: req.args.int("display_id"),
+                width: try requireInt(req, "width"), height: try requireInt(req, "height"),
+                hidpi: req.args.bool("hidpi")
+            )
+
         case "session_state":
             // `wake` lights a sleeping display first, so a phone that just
             // opened the screen sees the lock screen rather than black.
