@@ -179,6 +179,17 @@ func readConfig(st *jsonx.Object) (config, bool) {
 	return c, true
 }
 
+// readStatusConfig is readConfig for a read that spreads nothing:
+// `settings?.mobileRelay || {}` reads no field off a truthy non-object
+// (a string, true, a number, an array), so each field takes its default
+// (G459).
+func readStatusConfig(st *jsonx.Object) config {
+	if c, ok := readConfig(st); ok {
+		return c
+	}
+	return config{e2e: true}
+}
+
 // TeamRelayAccount is teamRelayConfig's shared half (G283): the relay
 // server (DEFAULT_MOBILE_RELAY_URL when none is stored) and the
 // registration key ("" for none) the team tunnel signs in with.
@@ -197,11 +208,9 @@ func ConnectCode(st *jsonx.Object) string {
 	return c.connectCode
 }
 
-var base64URLChars = regexp.MustCompile(`^[A-Za-z0-9_-]*$`)
-
-// accountEmail is the best-effort JWT payload decode of the status route.
-// ok=false for a segment Buffer.from(_, 'base64url') might read
-// differently from Go's decoder.
+// accountEmail is the best-effort JWT payload decode of the status route:
+// JSON.parse(Buffer.from(key.split('.')[1], 'base64url').toString()).
+// ok=false where this port would read the text differently.
 func accountEmail(key string) (email any, ok bool) {
 	if key == "" {
 		return nil, true
@@ -210,18 +219,11 @@ func accountEmail(key string) (email any, ok bool) {
 	if len(parts) < 2 {
 		return nil, true // Buffer.from(undefined) throws
 	}
-	seg := strings.TrimRight(parts[1], "=")
-	if !base64URLChars.MatchString(seg) || len(seg)%4 == 1 {
-		return nil, false
+	raw := nodeBase64(parts[1])
+	if !utf8.Valid(raw) {
+		return nil, false // Node's U+FFFD runs can differ from Go's
 	}
-	raw, err := base64.RawURLEncoding.DecodeString(seg)
-	if err != nil {
-		return nil, false
-	}
-	text := jsonx.DecodeUTF8(raw)
-	if !utf8.ValidString(text) {
-		return nil, false
-	}
+	text := string(raw)
 	v, err := jsonx.Parse([]byte(text))
 	if err != nil {
 		return nil, true // JSON.parse throws
@@ -232,6 +234,51 @@ func accountEmail(key string) (email any, ok bool) {
 		}
 	}
 	return nil, true
+}
+
+// nodeBase64 is Buffer.from(s, 'base64url') (Node's forgiving decoder,
+// nbytes Base64Decode, where simdutf refuses the text): both alphabets,
+// every other character skipped, the first '=' ends it, and a lone last
+// character adds nothing. G459: a key the strict decode refused woke
+// Node for the team status.
+func nodeBase64(s string) []byte {
+	var vals []byte
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		var v byte
+		switch {
+		case c == '=':
+			i = len(s)
+			continue
+		case c >= 'A' && c <= 'Z':
+			v = c - 'A'
+		case c >= 'a' && c <= 'z':
+			v = c - 'a' + 26
+		case c >= '0' && c <= '9':
+			v = c - '0' + 52
+		case c == '+' || c == '-':
+			v = 62
+		case c == '/' || c == '_':
+			v = 63
+		default:
+			continue
+		}
+		vals = append(vals, v)
+	}
+	out := make([]byte, 0, len(vals)*3/4)
+	for i := 0; i < len(vals); i += 4 {
+		g := vals[i:min(i+4, len(vals))]
+		if len(g) >= 2 {
+			out = append(out, g[0]<<2|g[1]>>4)
+		}
+		if len(g) >= 3 {
+			out = append(out, g[1]<<4|g[2]>>2)
+		}
+		if len(g) == 4 {
+			out = append(out, g[2]<<6|g[3])
+		}
+	}
+	return out
 }
 
 // publicStatus is getMobileRelayPublicStatus: the config part from c, then
@@ -595,10 +642,7 @@ func (s *Service) reconnect(w http.ResponseWriter, r *http.Request, _ []byte, _ 
 // read from the stored settings (the team host's Gravatar fallback).
 // ok=false where this port leaves the decode to Node.
 func StoredAccountEmail(st *jsonx.Object) (string, bool) {
-	c, ok := readConfig(st)
-	if !ok {
-		return "", false
-	}
+	c := readStatusConfig(st)
 	email, ok := accountEmail(c.registrationKey)
 	if !ok {
 		return "", false
@@ -612,10 +656,7 @@ func StoredAccountEmail(st *jsonx.Object) (string, bool) {
 // getMobileRelayPublicStatus().accountEmail (a string or nil). ok=false
 // for a section or key this port leaves to Node.
 func StoredSignIn(st *jsonx.Object) (signedIn bool, email any, ok bool) {
-	c, ok := readConfig(st)
-	if !ok {
-		return false, nil, false
-	}
+	c := readStatusConfig(st)
 	email, ok = accountEmail(c.registrationKey)
 	if !ok {
 		return false, nil, false

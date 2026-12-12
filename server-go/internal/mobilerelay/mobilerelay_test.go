@@ -223,8 +223,8 @@ func TestAccountEmail(t *testing.T) {
 		{"h." + enc([]byte(`{"email":7}`)) + ".s", nil, true},
 		{"h." + enc([]byte(`null`)) + ".s", nil, true},
 		{"h." + enc([]byte(`not json`)) + ".s", nil, true},
-		{"h.a+b/.s", nil, false},
-		{"h.abcde.s", nil, false},
+		{"h.a*b.s", nil, true},
+		{"h." + enc([]byte{0xff, 0xfe, 0xfd}) + ".s", nil, false},
 	} {
 		got, ok := accountEmail(c.key)
 		if got != c.want || ok != c.ok {

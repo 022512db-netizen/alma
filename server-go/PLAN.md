@@ -28904,3 +28904,14 @@ thread with rows and no orphan: GET /api/threads/:id writes them
 read (`repaired`); repairForRead (ReadThreadRepaired, refs) makes them and
 then the one-time migration a drop leaves. The orphan re-parent stays
 Node's. Kill switch ALMA_NODE_PATH_HEAL=1.
+
+## G459: relay account read as Node reads it
+
+TeamRead's host-settings check (the Gravatar source) and StoredSignIn left
+the relay account to Node when Go's strict base64url decode refused the
+registration key's payload, or when `mobileRelay` was a truthy non-object.
+`nodeBase64` now mirrors Buffer.from(_, 'base64url'): both alphabets, other
+characters skipped, the first '=' ends it, a lone last character adds
+nothing. `readStatusConfig` reads a truthy non-object section as no section
+(only for reads that spread nothing; writes keep refusing). A payload that
+is not valid UTF-8 still stays Node's (U+FFFD runs differ).
