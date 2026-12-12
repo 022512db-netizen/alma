@@ -5,6 +5,8 @@
 
 package me.yetone.alma.design
 
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -125,3 +127,51 @@ val TextStyle.italic get() = copy(fontStyle = FontStyle.Italic)
 
 /** Lines [lh] apart, each line box whole (no trim) — the hand-measured pitches. */
 fun TextStyle.pitch(lh: TextUnit) = copy(lineHeight = lh, lineHeightStyle = tight)
+
+/**
+ * SF's tracking belongs to SF: on iOS a CJK run falls back to PingFang at its
+ * full advance. Here the style's letterSpacing reached the fallback CJK glyphs
+ * too, so at 17 (-0.43pt a glyph) Chinese characters ran into each other in
+ * text mixed with English (X: @Oxidane1). Latin keeps its tracking; CJK
+ * characters and their punctuation get none, as on iOS.
+ */
+fun AnnotatedString.untrackedCjk(): AnnotatedString {
+    val runs = CjkRuns.of(text)
+    if (runs.isEmpty()) return this
+    return AnnotatedString.Builder(this).apply {
+        for (r in runs) addStyle(SpanStyle(letterSpacing = 0.em), r.first, r.last + 1)
+    }.toAnnotatedString()
+}
+
+object CjkRuns {
+    /** The char ranges of [text] set in a CJK face: Han, kana, Hangul,
+     *  Bopomofo, CJK and fullwidth punctuation. */
+    fun of(text: String): List<IntRange> {
+        val out = ArrayList<IntRange>(0)
+        var start = -1
+        var i = 0
+        while (i < text.length) {
+            val cp = text.codePointAt(i)
+            val n = Character.charCount(cp)
+            if (isCjk(cp)) {
+                if (start < 0) start = i
+            } else if (start >= 0) {
+                out.add(start until i)
+                start = -1
+            }
+            i += n
+        }
+        if (start >= 0) out.add(start until text.length)
+        return out
+    }
+
+    fun isCjk(cp: Int): Boolean {
+        if (cp < 0x1100) return false
+        if (cp in 0x3000..0x30FF || cp in 0xFF00..0xFFEF || cp in 0xFE30..0xFE4F) return true
+        return when (Character.UnicodeScript.of(cp)) {
+            Character.UnicodeScript.HAN, Character.UnicodeScript.HIRAGANA, Character.UnicodeScript.KATAKANA,
+            Character.UnicodeScript.HANGUL, Character.UnicodeScript.BOPOMOFO -> true
+            else -> false
+        }
+    }
+}

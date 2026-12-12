@@ -92,6 +92,7 @@ import me.yetone.alma.design.Motion
 import me.yetone.alma.design.Sym
 import me.yetone.alma.design.Sys
 import me.yetone.alma.design.T
+import me.yetone.alma.design.untrackedCjk
 import me.yetone.alma.design.Theme
 import me.yetone.alma.design.copySweep
 import me.yetone.alma.design.medium
@@ -785,7 +786,7 @@ private fun MdHtmlBlock(node: HtmlBlock, ctx: MdCtx) {
         MdChildren(doc, ctx)
     } else {
         val plain = remember(inner) { android.text.Html.fromHtml(inner, android.text.Html.FROM_HTML_MODE_COMPACT).toString().trim() }
-        if (plain.isNotEmpty()) Text(plain, Modifier.trimLineSpacing(), style = paragraphStyle, color = LocalContentColor.current)
+        if (plain.isNotEmpty()) Text(AnnotatedString(plain).untrackedCjk(), Modifier.trimLineSpacing(), style = paragraphStyle, color = LocalContentColor.current)
     }
 }
 
@@ -831,7 +832,7 @@ internal fun MdInlineText(node: Node, style: TextStyle, modifier: Modifier = Mod
     val s = remember(node, accent, code, version) {
         needs.hosts.clear()
         needs.math.clear()
-        buildAnnotatedString { inlines(node, accent, code, needs) }
+        buildAnnotatedString { inlines(node, accent, code, needs) }.untrackedCjk()
     }
     LoadFavicons(needs.hosts)
     val density = LocalDensity.current

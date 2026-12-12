@@ -52,6 +52,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
 import me.yetone.alma.design.Sym
 import me.yetone.alma.design.Sys
+import me.yetone.alma.design.untrackedCjk
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
@@ -293,7 +294,7 @@ fun LinkedText(text: String, style: TextStyle, color: Color, modifier: Modifier 
                     }
                 }
             }
-        }
+        }.untrackedCjk()
     }
     val density = LocalDensity.current
     // A find match or a quoted passage marked behind the words.
