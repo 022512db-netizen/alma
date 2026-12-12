@@ -1138,6 +1138,15 @@ private struct AssistantRow: View {
             if streaming, message.parts.isEmpty {
                 ThinkingIndicator()
             }
+            // A chat Alma handed work to in herdr (or showed) ends the turn
+            // as its card, here as in the personal conversation and on the
+            // desktop: the line in the tool output is all that says which
+            // chat "this one" is (Discord: 阿肥).
+            if !streaming {
+                ForEach(HerdrChatMade.find(in: message.parts)) { chat in
+                    PersonalHerdrCard(made: chat)
+                }
+            }
             sessionChips
             if let notice, notice.hasBar, !streaming {
                 PersonalNoticeBar(notice: notice)

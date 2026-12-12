@@ -1156,7 +1156,11 @@ private fun AssistantRow(message: ChatMessage, streaming: Boolean, generating: B
             // A routine she made this turn ends the reply as a card.
             if (LocalPersonalChat.current && !streaming) {
                 remember(message.parts) { RoutineMade.find(message.parts) }?.let { PersonalRoutineCard(it) }
-                // So does a chat she handed coding work to in herdr.
+            }
+            // So does a chat she handed coding work to in herdr (or showed),
+            // in every conversation, as on the desktop: the line in the tool
+            // output is all that says which chat "this one" is (Discord: 阿肥).
+            if (!streaming) {
                 remember(message.parts) { HerdrChatMade.find(message.parts) }.forEach { PersonalHerdrCard(it) }
             }
             // The sessions this message stands for, read once it is whole.
