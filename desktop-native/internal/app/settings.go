@@ -66,6 +66,13 @@ type settingsWindow struct {
 	// pages holds each section's own state (see pageState), so a
 	// settings_<tab>.go needs no field here. It goes with the window.
 	pages map[string]any
+
+	// kept is what sections left as an earlier Settings window closed
+	// (swKeepers): a half-filled dialog, the provider that was open. A
+	// section takes its own back on first use (pageState) and revived
+	// lists those whose swRevivers have not run yet.
+	kept    map[string]any
+	revived []string
 }
 
 // pageState is a section's state of type T under key, made on first use
@@ -79,9 +86,74 @@ func pageState[T any](s *settingsWindow, key string) *T {
 	if v, ok := s.pages[key].(*T); ok {
 		return v
 	}
+	if v, ok := s.kept[key].(*T); ok { // left by the window before (swKeep)
+		delete(s.kept, key)
+		s.pages[key] = v
+		s.revived = append(s.revived, key)
+		return v
+	}
 	v := new(T)
 	s.pages[key] = v
 	return v
+}
+
+// swKeepers say, as the Settings window closes, what of a section's state
+// the next window starts from (X: @gpt666666): a dialog being filled in
+// — a key copied from the browser, a sign-in finishing there — comes back
+// as it was, on the page it was on. A keeper returns nil when there is
+// nothing to keep (Cancel and a successful save close the dialog, so
+// nothing is). It lives in memory only, for the app's lifetime.
+var swKeepers = map[string]func(a *App, st any) any{}
+
+// swRevivers refetch what a kept section shows, once it is drawn again in
+// a new window: its lists may have changed meanwhile.
+var swRevivers = map[string]func(a *App, st any){}
+
+// swKeep is what the closing window's sections leave to the next one,
+// with what an earlier window left that was not taken back yet.
+func (a *App) swKeep() map[string]any {
+	kept := map[string]any{}
+	for k, v := range a.sw.kept {
+		kept[k] = v
+	}
+	for key, st := range a.sw.pages {
+		keep := swKeepers[key]
+		if keep == nil {
+			continue
+		}
+		if v := keep(a, st); v != nil {
+			kept[key] = v
+		} else {
+			delete(kept, key)
+		}
+	}
+	if len(kept) == 0 {
+		return nil
+	}
+	return kept
+}
+
+// swRevive runs the revivers of the sections taken back since the last
+// frame.
+func (a *App) swRevive() {
+	s := &a.sw
+	for len(s.revived) > 0 {
+		key := s.revived[0]
+		s.revived = s.revived[1:]
+		if fn := swRevivers[key]; fn != nil && s.pages[key] != nil {
+			fn(a, s.pages[key])
+		}
+	}
+}
+
+// swClosed resets the window's state as it closes, keeping what the
+// sections ask to (swKeepers).
+func (a *App) swClosed() {
+	a.tcEndHover()
+	a.a2LeaveWindow()
+	kept := a.swKeep()
+	a.sw = settingsWindow{kept: kept}
+	a.settingsOpen = false
 }
 
 type settingsTab struct {
@@ -265,14 +337,7 @@ func (a *App) openSettingsWindow() {
 		// An edit still waiting out its debounce is written before the
 		// window goes.
 		w.OnClose(func(*mygo.CloseEvent) { a.saveSettings() })
-		w.OnClosed(func() {
-			a.update(func() {
-				a.tcEndHover()
-				a.a2LeaveWindow()
-				a.sw = settingsWindow{}
-				a.settingsOpen = false
-			})
-		})
+		w.OnClosed(func() { a.update(a.swClosed) })
 	})
 }
 
@@ -284,9 +349,7 @@ func (a *App) closeSettings() {
 		return
 	}
 	a.saveSettings()
-	a.settingsOpen = false
-	a.a2LeaveWindow()
-	a.sw = settingsWindow{}
+	a.swClosed()
 }
 
 // ---- local copy ----
@@ -580,6 +643,7 @@ func (a *App) SettingsView(c *ui.Context) {
 	})
 	a.settingsSelectMenus(c, p)
 	a.w7SettingsPluginUI(c, p) // w7_plugin_ui.go: plugin modals + toaster
+	a.swRevive()
 	a.settingsAutosave(c)
 }
 
