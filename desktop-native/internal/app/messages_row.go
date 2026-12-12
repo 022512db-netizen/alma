@@ -75,7 +75,9 @@ func (a *App) msgMarkdown(p *theme.Palette) *msgUIState {
 	s := a.msgState()
 	a.applyMarkdownTheme(p)
 	dollar := truthy(a.settingAt("chat.singleDollarTextMath"))
-	defer func() { s.prose.Around = a.ltAround(&s.prose, p) }() // lt_live.go: live translation
+	defer func() { // lt_live.go: live translation, of the thinking too (Discord: jujuxia)
+		s.prose.Around, s.think.Around = a.ltAround(&s.prose, p), a.ltAround(&s.think, p)
+	}()
 	classic := a.msgClassicProse()
 	if s.mdReady && s.mdDark == p.Dark && s.mdDollar == dollar && s.mdClassic == classic {
 		return s

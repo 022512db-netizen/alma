@@ -66,7 +66,9 @@ func (a *App) hdcMarkdown(p *theme.Palette) *hdcMd {
 	}
 	// Keyed as Alma's own: a retro theme or a base46 swap restyles it too.
 	gen := a.x2ThemeGen(p)
-	defer func() { m.reply.Around = a.ltAround(&m.reply, p) }() // lt_live.go: live translation
+	defer func() { // lt_live.go: live translation, of the thinking too (Discord: jujuxia)
+		m.reply.Around, m.think.Around = a.ltAround(&m.reply, p), a.ltAround(&m.think, p)
+	}()
 	if m.ready && m.dark == p.Dark && m.retro == w3Cur.name && m.gen == gen && m.base == s.prose.Theme {
 		return m
 	}
