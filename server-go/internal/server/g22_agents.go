@@ -71,23 +71,33 @@ func readTaskFileWhy(loose bool) (path string, ids []string, recs []*jsonx.Objec
 	if err != nil {
 		return "", nil, nil, "tasks file unreadable"
 	}
+	ids, recs, _, why = parseTaskFile(data, loose)
+	if why != "" {
+		return "", nil, nil, why
+	}
+	return p, ids, recs, ""
+}
+
+// parseTaskFile is readTaskFileWhy past the read; src[i] is the index in
+// the file's array of the element recs[i] holds (G456).
+func parseTaskFile(data []byte, loose bool) (ids []string, recs []*jsonx.Object, src []int, why string) {
 	lone := loneSurrogateEsc.Match(data)
 	if lone && !loose {
-		return "", nil, nil, "tasks file lone surrogate"
+		return nil, nil, nil, "tasks file lone surrogate"
 	}
 	v, err := jsonx.Parse(data)
 	if err != nil {
-		return "", nil, nil, "tasks file not JSON" // Node logs and keeps none; Go cannot be sure it fails alike
+		return nil, nil, nil, "tasks file not JSON" // Node logs and keeps none; Go cannot be sure it fails alike
 	}
 	arr, ok := v.([]any)
 	if !ok {
-		return p, nil, nil, "" // !Array.isArray(data)
+		return nil, nil, nil, "" // !Array.isArray(data)
 	}
 	at := map[string]int{}
-	for _, e := range arr {
+	for n, e := range arr {
 		t, ok := jsonx.AsObject(e)
 		if !ok {
-			return "", nil, nil, "task record not an object" // t.id on a non-object: null throws, others JS reads
+			return nil, nil, nil, "task record not an object" // t.id on a non-object: null throws, others JS reads
 		}
 		idv, has := t.Get("id")
 		if !has || idv == nil || idv == false || idv == "" {
@@ -95,24 +105,25 @@ func readTaskFileWhy(loose bool) (path string, ids []string, recs []*jsonx.Objec
 		}
 		id, ok := idv.(string)
 		if !ok {
-			return "", nil, nil, "task id not a string" // a number or object key: not a record Go keys
+			return nil, nil, nil, "task id not a string" // a number or object key: not a record Go keys
 		}
 		if i, seen := at[id]; seen {
-			recs[i] = t // Map.set keeps the first place
+			recs[i], src[i] = t, n // Map.set keeps the first place
 			continue
 		}
 		if lone {
 			for _, k := range []string{"id", "resumeFrom", "parentThreadId"} {
 				if s, _ := t.Val(k).(string); strings.ContainsRune(s, utf8.RuneError) {
-					return "", nil, nil, "tasks file lone surrogate"
+					return nil, nil, nil, "tasks file lone surrogate"
 				}
 			}
 		}
 		at[id] = len(recs)
 		ids = append(ids, id)
 		recs = append(recs, t)
+		src = append(src, n)
 	}
-	return p, ids, recs, ""
+	return ids, recs, src, ""
 }
 
 // taskZombie is the startup cleanup's test: a record a restart cut off
@@ -134,6 +145,10 @@ func loadIdleTasks() ([]idleTask, bool) {
 // loadIdleTasksWhy is loadIdleTasks with why it left the read to Node.
 func loadIdleTasksWhy() ([]idleTask, string) {
 	_, ids, recs, why := readIdleTaskFileWhy()
+	var raws []string
+	if why == "tasks file lone surrogate" {
+		ids, recs, raws, why = readLoneTaskFile() // G456
+	}
 	if why != "" {
 		return nil, why
 	}
@@ -144,7 +159,14 @@ func loadIdleTasksWhy() ([]idleTask, string) {
 		}
 		rest := t.Clone()
 		rest.Delete("messages")
-		out = append(out, idleTask{id: ids[i], text: jsonx.MarshalString(t), listText: jsonx.MarshalString(rest)})
+		r := idleTask{id: ids[i], text: jsonx.MarshalString(t), listText: jsonx.MarshalString(rest)}
+		if raws != nil {
+			var ok bool
+			if r.text, r.listText, ok = loneTaskTexts(raws[i], r.text, r.listText); !ok {
+				return nil, "tasks file lone surrogate"
+			}
+		}
+		out = append(out, r)
 	}
 	return out, ""
 }

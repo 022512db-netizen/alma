@@ -28870,3 +28870,17 @@ ALMA_NODE_COMPACT_MANUAL=1, ALMA_NODE_COMPACT=1.
 ### G455 — replyExcerpt in Go
 
 normalizeReplyTo keeps `replyExcerpt(v.excerpt)` (shared/lib/messageReply.ts), and Go used to defer any excerpt that function would change ("reply excerpt" / "replyTo excerpt"): a quote with a line break, a double space, a list marker or a mention sent GET /api/threads/:id/context-usage, the turn history, steering and cron/notice posts to Node. `threadshttp.replyExcerpt` now runs the same patterns in order with JavaScript's `\s` and multiline `^` (a line start after \n, \r, U+2028, U+2029, tried left to right from where the last strip ended), collapses JS whitespace, and clips at 280 UTF-16 units with trimEnd + "…". It still defers text that is not UTF-8, contains U+FFFD (a lone surrogate on Node's side), or whose clip would split a surrogate pair. cronops.ReplyExcerpt (cron reply targets) now delegates to it.
+
+## G456 — tasks.json with a lone surrogate read in Go
+
+PostHog `server_node_woke` "AgentTasks <- agentTasks (tasks file lone
+surrogate)": a task output cut through an emoji leaves `\udXXX` in
+tasks.json, Go refused the file, the mirror was never seeded and every task
+list read woke Node. Now each record's text is the file's own element,
+compacted (escapes kept), when it is JSON.stringify's for certain: with the
+lone escapes (lowercase only) read as U+FFFD it equals Go's write of the
+record parsed loose; the list text drops the top-level messages member,
+checked the same way. Uppercase escapes, escaped pairs, duplicate keys, JS
+key reordering, and lone surrogates in id/resumeFrom/parentThreadId (G445)
+stay Node's. The mirror already keeps such texts and leaves writes on them
+to Node (decodeRecord). Kill switch ALMA_NODE_LONE_TASKS=1.

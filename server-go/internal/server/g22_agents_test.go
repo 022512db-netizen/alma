@@ -30,7 +30,7 @@ func TestG22IdleTasks(t *testing.T) {
 		{`[{"id":"r","status":"created"}]`, false, ``},
 		{`[{"id":7}]`, false, ``},
 		{`[null]`, false, ``},
-		{`[{"id":"s","t":"\ud800"}]`, false, ``},
+		{`[{"id":"s","t":"\ud800"}]`, true, `{"id":"s","t":"\ud800"}`}, // G456
 		{`[`, false, ``},
 	} {
 		if err := os.WriteFile(p, []byte(c.in), 0o644); err != nil {

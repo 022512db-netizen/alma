@@ -19,7 +19,8 @@ func TestG418IdleTasksWhy(t *testing.T) {
 		`[{"id":"r","status":"running"}]`: "a cut-off task",
 		`[{"id":7}]`:                      "task id not a string",
 		`[null]`:                          "task record not an object",
-		`[{"id":"s","t":"\ud800"}]`:       "tasks file lone surrogate",
+		`[{"id":"s","t":"\ud800"}]`:       "", // G456
+		`[{"id":"s","t":"\uD800"}]`:       "tasks file lone surrogate",
 		`[`:                               "tasks file not JSON",
 	} {
 		if err := os.WriteFile(p, []byte(in), 0o644); err != nil {
