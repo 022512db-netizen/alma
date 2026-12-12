@@ -140,6 +140,11 @@ type subagentRun struct {
 	wmu sync.Mutex
 	w   io.Writer
 	rc  *http.ResponseController
+	// done is set, under wmu, once ServeSubagent has returned: its
+	// ResponseWriter is gone then, and a late emit (a bash stream's flush
+	// after its watchdog aborted the run) must not write to it, or the
+	// whole server crashes on net/http's nil buffer (Discord: SongRenShuo).
+	done bool
 
 	next    atomic.Int64
 	pmu     sync.Mutex
@@ -152,21 +157,37 @@ func (s *subagentRun) emit(o *jsjson.Object) {
 		log.Printf("[subagent %s] event: %v", s.id, err)
 		return
 	}
+	s.write(append(b, '\n'))
+}
+
+// write sends a line while the request lasts; after that, nothing.
+func (s *subagentRun) write(b []byte) {
 	s.wmu.Lock()
 	defer s.wmu.Unlock()
-	_, _ = s.w.Write(append(b, '\n'))
+	if s.done {
+		return
+	}
+	defer func() {
+		if p := recover(); p != nil {
+			s.done = true
+			log.Printf("[subagent %s] write after the request ended: %v", s.id, p)
+		}
+	}()
+	_, _ = s.w.Write(b)
 	if s.rc != nil {
 		_ = s.rc.Flush()
 	}
 }
 
-func (s *subagentRun) keepAlive() {
+// finish closes the stream to later writes; ServeSubagent calls it on return.
+func (s *subagentRun) finish() {
 	s.wmu.Lock()
-	defer s.wmu.Unlock()
-	_, _ = s.w.Write([]byte("\n"))
-	if s.rc != nil {
-		_ = s.rc.Flush()
-	}
+	s.done = true
+	s.wmu.Unlock()
+}
+
+func (s *subagentRun) keepAlive() {
+	s.write([]byte("\n"))
 }
 
 // call asks Node and waits for its reply.
@@ -399,6 +420,7 @@ func (r *Runner) ServeSubagent(w http.ResponseWriter, req *http.Request) {
 	ctx, cancel := context.WithCancel(req.Context())
 	defer cancel()
 	run := &subagentRun{id: in.RunID, ctx: ctx, cancel: cancel, w: w, rc: rc, pending: map[string]chan json.RawMessage{}}
+	defer run.finish()
 	r.subRuns.Store(in.RunID, run)
 	defer r.subRuns.Delete(in.RunID)
 	stop := make(chan struct{})
