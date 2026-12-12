@@ -613,11 +613,11 @@ func existingModelMap(v any) (map[string]*jsonx.Object, error) {
 	}
 	arr, ok := v.([]any)
 	if !ok {
-		return nil, errDefer
+		return nil, httpx.DeferBecause("stored model list")
 	}
 	for _, e := range arr {
 		if e == nil {
-			return nil, errDefer
+			return nil, httpx.DeferBecause("stored model list")
 		}
 		if o, ok := jsonx.AsObject(e); ok {
 			if id, ok := o.Val("id").(string); ok {

@@ -73,7 +73,7 @@ func (s *Service) get(ctx context.Context, url string, h []header) (*fetchResult
 		if errors.As(err, &fe) {
 			return nil, &thrown{fe.msg, true}
 		}
-		return nil, errDefer
+		return nil, httpx.DeferBecause(fetchErrWhy(err))
 	}
 	return res, nil
 }
@@ -126,7 +126,7 @@ func idsOfData(data any, key string) ([]string, error) {
 		}
 		id, ok := propOf(e, "id").(string)
 		if !ok {
-			return nil, errDefer
+			return nil, httpx.DeferBecause("model id not a string")
 		}
 		ids = append(ids, id)
 	}
@@ -221,11 +221,11 @@ func (s *Service) standard(ctx context.Context, custom bool, url string, h []hea
 	}
 	var t *thrown
 	if !errors.As(err, &t) {
-		return nil, nil, errDefer
+		return nil, nil, fetchDefer(err, "fetch rejected")
 	}
 	if custom {
 		if !t.known {
-			return nil, nil, errDefer
+			return nil, nil, httpx.DeferBecause("custom fetch error")
 		}
 		return nil, &early{500, errorBody("Failed to connect to provider: " + t.msg)}, nil
 	}
@@ -257,19 +257,19 @@ var deferredFetchTypes = map[string]bool{"copilot": true, "claude-subscription":
 func (s *Service) FetchModels(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
 	id := router.Param(r, "id")
 	if isPluginProvider(id) {
-		return errDefer // the plugin runtime fetches
+		return httpx.DeferBecause("plugin provider") // the plugin runtime fetches
 	}
 	db, err := s.db()
 	if err != nil {
 		return err
 	}
 	if s.Bridge == nil {
-		return errDefer
+		return httpx.DeferBecause("no bridge")
 	}
 	ctx := r.Context()
 	row, err := providerByID(ctx, db, id)
 	if err != nil {
-		return errDefer
+		return httpx.DeferBecause("provider row")
 	}
 	if row == nil {
 		httpx.Error(w, r, 404, "Provider not found")
@@ -277,7 +277,7 @@ func (s *Service) FetchModels(w http.ResponseWriter, r *http.Request, _ []byte, 
 	}
 	typ, _ := row.Val("type").(string)
 	if deferredFetchTypes[typ] {
-		return errDefer
+		return httpx.DeferBecause("provider type " + typ)
 	}
 	// Inputs the merge after the switch throws on, and values the URL and
 	// headers are built from that this port only handles as strings: leave
@@ -288,15 +288,15 @@ func (s *Service) FetchModels(w http.ResponseWriter, r *http.Request, _ []byte, 
 	}
 	apiKey, ok := row.Val("apiKey").(string)
 	if !ok {
-		return errDefer
+		return httpx.DeferBecause("apiKey not a string")
 	}
 	baseURL, ok := stringOrFalsy(row.Val("baseURL"))
 	if !ok || !isASCII(baseURL) {
-		return errDefer
+		return httpx.DeferBecause("baseURL")
 	}
 	if ch := row.Val("customHeaders"); ch != nil {
 		if _, ok := ch.(string); !ok {
-			return errDefer
+			return httpx.DeferBecause("customHeaders not a string")
 		}
 	}
 
@@ -609,18 +609,18 @@ func (s *Service) fetchList(ctx context.Context, row *jsonx.Object, typ, apiKey,
 			if errors.As(err, &t) && t.known {
 				return nil, "", &early{500, errorBody("Failed to fetch provider models: " + t.msg)}, nil
 			}
-			return nil, "", nil, errDefer
+			return nil, "", nil, fetchDefer(err, "fetch rejected")
 		}
 		if !res.ok() {
 			return nil, "", failedFetch(res), nil
 		}
 		data, ok := res.json()
 		if !ok {
-			return nil, "", nil, errDefer
+			return nil, "", nil, httpx.DeferBecause("response not JSON")
 		}
 		ids, err := idsOfData(data, "data")
 		if err != nil {
-			return nil, "", nil, errDefer
+			return nil, "", nil, fetchDefer(err, "model list shape")
 		}
 		list, err := s.withCaps(ctx, ids, nil, typ)
 		if err != nil {
@@ -629,7 +629,7 @@ func (s *Service) fetchList(ctx context.Context, row *jsonx.Object, typ, apiKey,
 		if typ == "volcengine" {
 			for i := range list {
 				if !isASCII(list[i].id) {
-					return nil, "", nil, errDefer // toLowerCase's Unicode rules
+					return nil, "", nil, httpx.DeferBecause("non-ASCII model id") // toLowerCase's Unicode rules
 				}
 				// Node sets imageOutput on the object the lookup returned;
 				// a copy keeps any cached capabilities intact.
@@ -662,11 +662,11 @@ func (s *Service) fetchList(ctx context.Context, row *jsonx.Object, typ, apiKey,
 					}
 					m, ok := jsonx.AsObject(e)
 					if !ok {
-						return nil, errDefer
+						return nil, httpx.DeferBecause("model entry shape")
 					}
 					mid, ok := m.Val("id").(string)
 					if !ok {
-						return nil, errDefer
+						return nil, httpx.DeferBecause("model entry shape")
 					}
 					var name any = mid
 					if d := m.Val("display_name"); jsonx.Truthy(d) {
@@ -696,11 +696,11 @@ func (s *Service) fetchList(ctx context.Context, row *jsonx.Object, typ, apiKey,
 			}
 			data, ok := res.json()
 			if !ok {
-				return nil, "", nil, errDefer
+				return nil, "", nil, httpx.DeferBecause("response not JSON")
 			}
 			ids, err := idsOfData(data, "data")
 			if err != nil {
-				return nil, "", nil, errDefer
+				return nil, "", nil, fetchDefer(err, "model list shape")
 			}
 			list, err := s.withCaps(ctx, ids, nil, "ollama")
 			return list, "", nil, err
@@ -709,7 +709,7 @@ func (s *Service) fetchList(ctx context.Context, row *jsonx.Object, typ, apiKey,
 		if errors.As(err, &t) && t.known {
 			return nil, "", &early{500, errorBody("Failed to connect to Ollama. Make sure Ollama is running at " + base + ": " + t.msg)}, nil
 		}
-		return nil, "", nil, errDefer
+		return nil, "", nil, fetchDefer(err, "fetch rejected")
 
 	case "cloudflare-ai-gateway":
 		if baseURL == "" {
@@ -765,7 +765,7 @@ func (s *Service) fetchList(ctx context.Context, row *jsonx.Object, typ, apiKey,
 		}
 		var t *thrown
 		if !errors.As(err, &t) {
-			return nil, "", nil, errDefer
+			return nil, "", nil, fetchDefer(err, "fetch rejected")
 		}
 		list, err := fb()
 		return list, "", nil, err
@@ -829,12 +829,12 @@ func (s *Service) fetchCustom(ctx context.Context, row *jsonx.Object, apiKey, ba
 		for _, k := range ch.Keys() {
 			v, ok := ch.Val(k).(string)
 			if !ok {
-				return nil, "", nil, errDefer // undici's String() of the value
+				return nil, "", nil, httpx.DeferBecause("custom header value not a string") // undici's String() of the value
 			}
 			hdr.Set(k, v)
 		}
 	default:
-		return nil, "", nil, errDefer // a string or an array spreads its indexes
+		return nil, "", nil, httpx.DeferBecause("custom headers not an object") // a string or an array spreads its indexes
 	}
 	h := make([]header, 0, hdr.Len())
 	for _, k := range hdr.Keys() {
@@ -862,11 +862,11 @@ func (s *Service) fetchCustom(ctx context.Context, row *jsonx.Object, apiKey, ba
 		if res.ok() {
 			data, ok := res.json()
 			if !ok {
-				return nil, "", nil, errDefer // the SyntaxError's text is in the warning
+				return nil, "", nil, httpx.DeferBecause("response not JSON") // the SyntaxError's text is in the warning
 			}
 			items, err := itemsWithID(data)
 			if err != nil {
-				return nil, "", nil, errDefer
+				return nil, "", nil, fetchDefer(err, "model list shape")
 			}
 			list, err := s.gatewayModels(ctx, items, capType, IsMagpieProvider(row.Val("id"), apiKey, baseURL))
 			return list, "", nil, err
@@ -875,7 +875,7 @@ func (s *Service) fetchCustom(ctx context.Context, row *jsonx.Object, apiKey, ba
 	}
 	var t *thrown
 	if !errors.As(err, &t) || !t.known {
-		return nil, "", nil, errDefer
+		return nil, "", nil, fetchDefer(err, "fetch rejected")
 	}
 	warning := "Could not list models from the provider (" + t.msg + "). Showing previously stored models — add model names manually if the list is incomplete."
 	stored, _ := row.Val("availableModels").([]any)
@@ -910,21 +910,21 @@ func (s *Service) storeAvailable(ctx context.Context, db *sql.DB, id string, val
 	defer s.mu.Unlock()
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
-		return nil, errDefer
+		return nil, httpx.DeferBecause("store")
 	}
 	defer tx.Rollback()
 	cur, err := providerByID(ctx, tx, id)
 	if err != nil {
-		return nil, errDefer
+		return nil, httpx.DeferBecause("store")
 	}
 	if cur == nil {
 		return nil, nil
 	}
 	if _, err := tx.ExecContext(ctx, `update "providers" set "available_models" = ? where "providers"."id" = ?`, jsonx.MarshalString(valid), id); err != nil {
-		return nil, errDefer
+		return nil, httpx.DeferBecause("store")
 	}
 	if err := tx.Commit(); err != nil {
-		return nil, errDefer
+		return nil, httpx.DeferBecause("store")
 	}
 	cur.Set("availableModels", valid)
 	return cur, nil

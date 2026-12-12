@@ -28602,3 +28602,13 @@ Go. Native Task does no path work of its own, and the Task tests now pass
 on Windows (only the known run_script ones fail there), so the gate is
 gone and skipTaskOnWindows skips nothing. ALMA_NODE_TASK=1 still hands
 Task back to Node.
+
+### G430: models/fetch says why it went to Node
+
+"proxy POST /api/providers/:x/models/fetch" woke Node with no why on
+0.4.2588 (2 users). Every hand-off in FetchModels and its fetchers now
+defers with a fixed phrase (plugin provider, provider type copilot, fetch:
+system proxy, fetch rejected, response not JSON, model list shape, custom
+header value not a string, store, ...); fetchDefer keeps a why a deeper
+step already gave. The shared caps helper names its own (no capabilities
+service, capabilities, capabilities shape).

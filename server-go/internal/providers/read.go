@@ -13,14 +13,14 @@ import (
 // caps runs capability ops; every result must be an object.
 func (s *Service) caps(ctx context.Context, warm bool, ops []modelcaps.Op) ([]*jsonx.Object, error) {
 	if s.Caps == nil {
-		return nil, errDefer
+		return nil, httpx.DeferBecause("no capabilities service")
 	}
 	if len(ops) == 0 && !warm {
 		return nil, nil
 	}
 	res, err := s.Caps.Run(ctx, warm, ops)
 	if err != nil {
-		return nil, errDefer
+		return nil, httpx.DeferBecause("capabilities")
 	}
 	return asObjects(res)
 }
@@ -31,7 +31,7 @@ func asObjects(res []any) ([]*jsonx.Object, error) {
 	for i, v := range res {
 		o, ok := jsonx.AsObject(v)
 		if !ok {
-			return nil, errDefer
+			return nil, httpx.DeferBecause("capabilities shape")
 		}
 		out[i] = o
 	}
