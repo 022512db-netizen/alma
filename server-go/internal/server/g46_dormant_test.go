@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/plugins"
 	"github.com/yetone/alma/server-go/internal/settings"
@@ -134,6 +135,26 @@ func TestG46DormantLists(t *testing.T) {
 	c2 := &pluginListCache{s: s, path: c.path}
 	if got, n, ok := c2.Get(ctx, p); !ok || n != 1 || len(got) != 1 {
 		t.Fatalf("reloaded: %v %d %v", got, n, ok)
+	}
+	// Node's answers parse into *jsonx.Object; they are written and read
+	// back whole, not as {} (Discord: ajia).
+	const pm = "/__alma_go/plugin-models"
+	model := jsonx.NewObject()
+	model.Set("id", "plugin:auth:m1")
+	model.Set("name", "M1")
+	c.Put(ctx, pm, []any{model}, 1)
+	raw, err := os.ReadFile(c.path)
+	if err != nil || !strings.Contains(string(raw), `"plugin:auth:m1"`) {
+		t.Fatalf("file: %s %v", raw, err)
+	}
+	c3 := &pluginListCache{s: s, path: c.path}
+	got, _, ok = c3.Get(ctx, pm)
+	if !ok || len(got) != 1 || jsonx.MarshalString(got[0]) != `{"id":"plugin:auth:m1","name":"M1"}` {
+		t.Fatalf("models reloaded: %v %v", got, ok)
+	}
+	// A file an older build wrote, all {}: not kept.
+	if f, ok := parsePluginLists([]byte(`{"key":"k","lists":{"` + pm + `":{"list":[{},{}],"count":2}}}`)); !ok || len(f.Lists) != 0 {
+		t.Fatalf("old file: %+v %v", f, ok)
 	}
 
 	// A plugin-provider setting is part of the key; other settings are not.

@@ -203,10 +203,81 @@ func (c *pluginListCache) load() {
 	if err != nil {
 		return
 	}
-	var f pluginListsData
-	if json.Unmarshal(b, &f) == nil {
+	if f, ok := parsePluginLists(b); ok {
 		c.file = f
 	}
+}
+
+// encodePluginLists writes the file through jsonx: the lists hold the
+// *jsonx.Object values Node's answers parse into, which encoding/json
+// writes as {} (no exported fields), so every kept model and provider came
+// back empty on the next launch (Discord: ajia).
+func encodePluginLists(f pluginListsData) []byte {
+	lists := jsonx.NewObject()
+	paths := make([]string, 0, len(f.Lists))
+	for p := range f.Lists {
+		paths = append(paths, p)
+	}
+	sort.Strings(paths)
+	for _, p := range paths {
+		e := f.Lists[p]
+		o := jsonx.NewObject()
+		o.Set("list", e.List)
+		o.Set("count", float64(e.Count))
+		lists.Set(p, o)
+	}
+	root := jsonx.NewObject()
+	root.Set("key", f.Key)
+	root.Set("lists", lists)
+	return jsonx.Marshal(root)
+}
+
+// parsePluginLists reads the file back with jsonx, objects kept as
+// *jsonx.Object as they were before they were written.
+func parsePluginLists(b []byte) (pluginListsData, bool) {
+	v, err := jsonx.Parse(b)
+	if err != nil {
+		return pluginListsData{}, false
+	}
+	root, ok := jsonx.AsObject(v)
+	if !ok {
+		return pluginListsData{}, false
+	}
+	key, _ := root.Val("key").(string)
+	f := pluginListsData{Key: key, Lists: map[string]pluginListEntry{}}
+	if lists, ok := jsonx.AsObject(root.Val("lists")); ok {
+		for _, p := range lists.Keys() {
+			o, ok := jsonx.AsObject(lists.Val(p))
+			if !ok {
+				continue
+			}
+			list, ok := o.Val("list").([]any)
+			if !ok {
+				continue
+			}
+			// A file an older build wrote holds only {} for each entry:
+			// those answers are lost, so they are not kept.
+			if emptyObjects(list) {
+				continue
+			}
+			n, _ := o.Val("count").(float64)
+			f.Lists[p] = pluginListEntry{List: list, Count: int(n)}
+		}
+	}
+	return f, true
+}
+
+func emptyObjects(list []any) bool {
+	if len(list) == 0 {
+		return false
+	}
+	for _, v := range list {
+		o, ok := jsonx.AsObject(v)
+		if !ok || o.Len() != 0 {
+			return false
+		}
+	}
+	return true
 }
 
 // Get is path's kept answer, when the key still holds.
@@ -269,10 +340,7 @@ func (c *pluginListCache) Put(ctx context.Context, path string, list []any, coun
 		c.file.Lists = map[string]pluginListEntry{}
 	}
 	c.file.Lists[path] = pluginListEntry{List: list, Count: count}
-	b, err := json.Marshal(c.file)
-	if err != nil {
-		return
-	}
+	b := encodePluginLists(c.file)
 	tmp := c.path + ".tmp"
 	if os.WriteFile(tmp, b, 0o600) == nil {
 		_ = os.Rename(tmp, c.path)
