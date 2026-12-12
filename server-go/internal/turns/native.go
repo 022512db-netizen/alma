@@ -200,8 +200,8 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 				t.noteNodeWhy(opts.ToolCallID, "no shell config")
 				return nil, false, nil
 			}
-			if !bashWinCertain(cfg, nt.Root, in.GetString("command")) {
-				t.noteNodeWhy(opts.ToolCallID, "shell lookup")
+			if why := bashWinWhy(cfg, nt.Root, in.GetString("command")); why != "" {
+				t.noteNodeWhy(opts.ToolCallID, "shell lookup: "+why)
 				return nil, false, nil
 			}
 			run = func(c context.Context) (any, error) {

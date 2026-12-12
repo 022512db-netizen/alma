@@ -1504,13 +1504,13 @@ func (t *turn) nativeBashOutput(ctx context.Context, b BashBridge, in *jsjson.Ob
 			resp, err := b.TurnBash(c, nodebridge.TurnBashRequest{Op: "filter", Filter: filter, Texts: []string{outText, errText}})
 			cancel()
 			if err != nil {
-				return nil, errNativeFallback
+				return nil, fallbackBecause("output filter")
 			}
 			if resp.Error != "" {
 				return nil, &nativeToolError{Msg: resp.Error}
 			}
 			if len(resp.Texts) != 2 {
-				return nil, errNativeFallback
+				return nil, fallbackBecause("output filter")
 			}
 			outText, errText = resp.Texts[0], resp.Texts[1]
 		}

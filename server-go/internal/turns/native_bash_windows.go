@@ -192,56 +192,68 @@ var libuvRequiredVars = []string{"HOMEDRIVE", "HOMEPATH", "LOGONSERVER", "PATH",
 
 // bashWinCertain: Go spawns and gates this command exactly as Node would.
 func bashWinCertain(cfg *nodebridge.TurnNativeBash, root, command string) bool {
+	return bashWinWhy(cfg, root, command) == ""
+}
+
+// bashWinWhy is why Go leaves the command to Node ("" when it does not), a
+// fixed phrase for the wake reason (G436).
+func bashWinWhy(cfg *nodebridge.TurnNativeBash, root, command string) string {
 	// libuv looks the file up its own way unless it is a whole .exe path;
 	// Go follows that search only for PowerShell's bare powershell.exe.
 	if strings.ContainsRune(cfg.Shell, 0) {
-		return false
+		return "shell nul"
 	}
 	if !winDriveAbs(cfg.Shell) || !strings.HasSuffix(strings.ToLower(cfg.Shell), ".exe") {
-		if cfg.ShellType != "powershell" || strings.ContainsAny(cfg.Shell, `/\:`) || getFoldMap(cfg.Env, "NoDefaultCurrentDirectoryInExePath") {
-			return false
+		if cfg.ShellType != "powershell" {
+			return "shell not an exe path"
+		}
+		if strings.ContainsAny(cfg.Shell, `/\:`) {
+			return "powershell relative path"
+		}
+		if getFoldMap(cfg.Env, "NoDefaultCurrentDirectoryInExePath") {
+			return "no cwd exe search"
 		}
 		if _, err := os.Stat(root); err != nil {
-			return false
+			return "no workspace dir"
 		}
 		if libuvSearchPath(cfg.Shell, root, libuvEnvPath(bashEnvList(cfg.Env))) == "" {
-			return false
+			return "powershell not on path"
 		}
 	}
 	have := map[string]bool{}
 	for k, v := range cfg.Env {
 		if k == "" || strings.ContainsAny(k, "=\x00") || strings.ContainsRune(v, 0) {
-			return false
+			return "env entry"
 		}
 		for i := 0; i < len(k); i++ {
 			if k[i] >= 0x80 {
-				return false
+				return "env name not ascii"
 			}
 		}
 		have[strings.ToUpper(k)] = true
 	}
 	for _, k := range libuvRequiredVars {
 		if !have[k] {
-			return false
+			return "env lacks a required var"
 		}
 	}
 	for _, a := range cfg.ShellArgs {
 		if strings.ContainsRune(a, 0) {
-			return false
+			return "shell arg nul"
 		}
 	}
 	if strings.ContainsRune(command, 0) || strings.ContainsRune(cfg.CliDir, 0) || (cfg.Rtk != nil && strings.ContainsRune(cfg.Rtk.Prefix, 0)) {
-		return false
+		return "command nul"
 	}
 	if !winBashRoot(root) {
-		return false
+		return "workspace root"
 	}
 	for _, t := range bashWriteTargets(jsTrim(command)) {
 		if _, ok := win32InWorkspace(t, root); !ok {
-			return false
+			return "write target"
 		}
 	}
-	return true
+	return ""
 }
 
 // winBashRoot: a drive-absolute workspace with nothing path.win32 treats

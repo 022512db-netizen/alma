@@ -28667,3 +28667,13 @@ the stack walk found no nodebridge function, so call and caller were both
 empty. bridgeCall now names the first two frames past the server's own
 address lookup in that case, so the next data says what asked Node's address
 outside the bridge.
+
+## G436 — say which check sends Bash and run_script to Node
+
+PostHog on 2583+: "go turn tool Bash (shell lookup)" woke Node for Windows
+users, and "go turn tool run_script" carried no reason at all. bashWinWhy
+names the refusal of bashWinCertain (shell not an exe path, powershell not
+on path, env lacks a required var, write target, …), runScriptPrepare says
+input, code preview, no overflow dir or bun lookup, and the Bash output
+filter's bridge failure says "output filter". Task wakes on 2583-2588 have
+no reason because Task's fallbacks got theirs only in 2596 (G428).

@@ -82,4 +82,7 @@ func bashAppPath(bashSpawn) string { return "" }
 // bashWinCertain: on POSIX Go is always sure.
 func bashWinCertain(*nodebridge.TurnNativeBash, string, string) bool { return true }
 
+// bashWinWhy: nothing to say on POSIX.
+func bashWinWhy(*nodebridge.TurnNativeBash, string, string) string { return "" }
+
 func rtkHideWindow(*exec.Cmd) {}

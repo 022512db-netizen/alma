@@ -132,33 +132,35 @@ func runScriptDenialMessage(d toolapproval.Decision) string {
 
 // runScriptPrepare checks what would send the call to Node before anything
 // is asked: no usable bun, a preview Go cannot cut, no overflow dir.
-func (t *turn) runScriptPrepare(ctx context.Context, in *jsjson.Object) (runScriptInput, string, bool) {
+//
+// why is a fixed phrase for the wake reason when the call is Node's (G436).
+func (t *turn) runScriptPrepare(ctx context.Context, in *jsjson.Object) (r runScriptInput, preview, why string) {
 	r, ok := runScriptReadInput(in)
 	if !ok {
-		return r, "", false
+		return r, "", "input"
 	}
-	preview, ok := runScriptCodePreview(r.code)
+	preview, ok = runScriptCodePreview(r.code)
 	if !ok {
-		return r, "", false
+		return r, "", "code preview"
 	}
 	if t.p.NativeTools.Overflow && t.p.OverflowDir == "" {
-		return r, "", false // hardCap's spill
+		return r, "", "no overflow dir" // hardCap's spill
 	}
 	p, err := t.r.Bun().Path(ctx)
 	if err != nil || p == "" || !filepath.IsAbs(p) {
 		// Node's own lookup (and its "not found" reason) decides.
-		return r, "", false
+		return r, "", "bun lookup"
 	}
-	return r, preview, true
+	return r, preview, ""
 }
 
 // nativeRunScript is run_script's execute; the result is the raw tool
 // output (execNative cleans it). A *jsjson.Object, or runScriptRaw when
 // the result holds a lone surrogate's escape.
 func (t *turn) nativeRunScript(ctx context.Context, b PTCBridge, in *jsjson.Object, toolCallID string) (any, error) {
-	r, preview, ok := t.runScriptPrepare(ctx, in)
-	if !ok {
-		return nil, errNativeFallback
+	r, preview, why := t.runScriptPrepare(ctx, in)
+	if why != "" {
+		return nil, fallbackBecause(why)
 	}
 
 	// --- approval ---
