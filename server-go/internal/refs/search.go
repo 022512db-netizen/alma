@@ -97,7 +97,7 @@ func positiveInt(v map[string][]string, k string) (n int, set, ok bool) {
 func (s *Service) search(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
 	v, ok := query(r)
 	if !ok {
-		return errDefer
+		return httpx.DeferBecause("search query")
 	}
 	q, has := qstr(v, "q")
 	if !has {
@@ -119,7 +119,7 @@ func (s *Service) search(w http.ResponseWriter, r *http.Request, _ []byte, _ boo
 	limit, limitSet, ok1 := positiveInt(v, "limit")
 	perKind, perKindSet, ok2 := positiveInt(v, "limitPerKind")
 	if !ok1 || !ok2 {
-		return errDefer
+		return httpx.DeferBecause("search limit")
 	}
 	fav, _ := qstr(v, "favoritesOnly")
 	c := &searchCtx{s: s, ctx: r.Context(), fav: fav == "true", query: jsonx.TrimJS(q)}
@@ -159,7 +159,7 @@ func (s *Service) search(w http.ResponseWriter, r *http.Request, _ []byte, _ boo
 	}
 	for _, k := range requested {
 		if searchKinds[k] == nil {
-			return errDefer
+			return httpx.DeferBecause("search kind " + k)
 		}
 		switch k {
 		case "skill":
@@ -174,16 +174,21 @@ func (s *Service) search(w http.ResponseWriter, r *http.Request, _ []byte, _ boo
 			}
 		}
 	}
+	// G437: each hand-off to Node names its part (a kind is one of
+	// kindOrder's fixed names).
 	if c.db = s.db(); c.db == nil {
-		return errDefer
+		return httpx.DeferBecause("no DB")
 	}
 	if len(want) > 0 {
 		if s.SearchRuntime == nil {
-			return errDefer
+			return httpx.DeferBecause("no search runtime")
 		}
 		rt, err := s.SearchRuntime(r.Context(), want)
 		if err != nil || rt == nil {
-			return errDefer
+			if why := httpx.DeferWhy(err); why != "" {
+				return httpx.DeferBecause("search runtime: " + why)
+			}
+			return httpx.DeferBecause("search runtime")
 		}
 		c.rt = rt
 	}
@@ -192,7 +197,10 @@ func (s *Service) search(w http.ResponseWriter, r *http.Request, _ []byte, _ boo
 	for _, k := range requested {
 		hits, err := searchKinds[k](c)
 		if err != nil {
-			return errDefer
+			if why := httpx.DeferWhy(err); why != "" {
+				return httpx.DeferBecause("search " + k + ": " + why)
+			}
+			return httpx.DeferBecause("search " + k)
 		}
 		flat = append(flat, head(hits, c.limit)...)
 	}

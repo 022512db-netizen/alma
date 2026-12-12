@@ -141,17 +141,18 @@ func sortFonts(list []string) {
 // fonts is GET /api/system/fonts.
 func (s *Service) fonts(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
 	if s.Families == nil {
-		return httpx.ErrDefer
+		return httpx.DeferBecause("no font source")
 	}
 	names, ok := s.Families(r.Context())
 	if !ok {
-		return httpx.ErrDefer
+		// font-list's fallback (system_profiler, VBS) is Node's (G437).
+		return httpx.DeferBecause("font lookup")
 	}
 	list := make([]string, 0, len(names))
 	for _, n := range names {
 		c, ok := cleanFont(n)
 		if !ok {
-			return httpx.ErrDefer
+			return httpx.DeferBecause("font name escape")
 		}
 		list = append(list, c)
 	}

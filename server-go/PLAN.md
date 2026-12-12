@@ -28677,3 +28677,11 @@ on path, env lacks a required var, write target, …), runScriptPrepare says
 input, code preview, no overflow dir or bun lookup, and the Bash output
 filter's bridge failure says "output filter". Task wakes on 2583-2588 have
 no reason because Task's fallbacks got theirs only in 2596 (G428).
+
+## G437 — the fonts and refs-search hand-offs say why
+
+PostHog: "proxy GET /api/system/fonts" (Windows) and "proxy GET
+/api/refs/search" woke Node with no reason. The fonts route now says no font
+source, font lookup (font-list's system_profiler/VBS fallback stays Node's)
+or font name escape; refs search says search query, search limit, search
+kind, no DB, no search runtime, search runtime: why or search <kind>: why.

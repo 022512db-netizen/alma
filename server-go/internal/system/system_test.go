@@ -55,8 +55,12 @@ func TestB65FontsRoute(t *testing.T) {
 		t.Fatal(got)
 	}
 	ok = false
-	if _, err := routetest.Do(t, reg, "GET", "/api/system/fonts", ""); !errors.Is(err, httpx.ErrDefer) {
+	if _, err := routetest.Do(t, reg, "GET", "/api/system/fonts", ""); !errors.Is(err, httpx.ErrDefer) || httpx.DeferWhy(err) != "font lookup" {
 		t.Fatal(err)
+	}
+	ok, fams = true, []string{`A\u0041`}
+	if _, err := routetest.Do(t, reg, "GET", "/api/system/fonts", ""); httpx.DeferWhy(err) != "font name escape" {
+		t.Fatal(err) // G437
 	}
 	if got := jsonx.MarshalString(routetest.Obj(t, reg, "GET", "/api/system/installed-apps", "", 200)); got != `{"supported":false,"apps":[]}` {
 		t.Fatal(got)
