@@ -14,10 +14,13 @@ package server
 // (terminal.Manager.Broadcast) and Node's mirror gets the session once it
 // is up (Resync). Only ALMA_LISTEN_PORT, the port a Node child would have
 // been given, is not in Go's env; on macOS the env has the
-// __CF_USER_TEXT_ENCODING CoreFoundation sets in a Node. A remote
-// workspace, Windows, an id that is not a string, a bundle with no version
-// line, a LANG with a line break and an unreadable ~/.CFUserTextEncoding
-// go to Node. Kill switch ALMA_NODE_GEN_LAZY_TERMSPEC=1.
+// __CF_USER_TEXT_ENCODING CoreFoundation sets in a Node. G439: Windows too
+// (getShellInfo's shell, terminal.shell found with PATHEXT, the cwd
+// resolved, no PWD). A remote workspace, an id that is not a string, a
+// bundle with no version line, a LANG with a line break, an unreadable
+// ~/.CFUserTextEncoding, and on Windows a UNC or relative workspace path
+// go to Node, with the reason in the wake. Kill switch ALMA_NODE_GEN_LAZY_TERMSPEC=1 (on Windows also
+// ALMA_NODE_WIN_SHELL=1).
 
 import (
 	"context"
@@ -46,21 +49,25 @@ func (s *Server) termBroadcast(typ string, data any) {
 	}
 }
 
-func (s *Server) termSpecIdle(ctx context.Context, kind string, workspaceID, threadID any) (*jsonx.Object, bool) {
-	if runtime.GOOS == "windows" || !s.termIdle() {
-		return nil, false
+func (s *Server) termSpecIdle(ctx context.Context, kind string, workspaceID, threadID any) (*jsonx.Object, string) {
+	if !s.termIdle() {
+		return nil, ""
+	}
+	win := runtime.GOOS == "windows"
+	if win && os.Getenv("ALMA_NODE_WIN_SHELL") == "1" {
+		return nil, "windows shell switched off"
 	}
 	db := s.DB()
 	if db == nil {
-		return nil, false
+		return nil, "no database"
 	}
-	errOut := func(status int, msg string) (*jsonx.Object, bool) {
+	errOut := func(status int, msg string) (*jsonx.Object, string) {
 		b := jsonx.NewObject()
 		b.Set("error", msg)
 		o := jsonx.NewObject()
 		o.Set("status", float64(status)) // a JSON number, as routeExec reads it
 		o.Set("body", b)
-		return o, true
+		return o, ""
 	}
 	wid := workspaceID
 	if kind != "create" {
@@ -68,13 +75,13 @@ func (s *Server) termSpecIdle(ctx context.Context, kind string, workspaceID, thr
 		if !jsonx.Truthy(wid) && jsonx.Truthy(threadID) {
 			tid, ok := threadID.(string)
 			if !ok {
-				return nil, false
+				return nil, "thread id"
 			}
 			var w sql.NullString
 			switch err := db.QueryRowContext(ctx, `SELECT workspace_id FROM chat_threads WHERE id = ?`, tid).Scan(&w); {
 			case errors.Is(err, sql.ErrNoRows):
 			case err != nil:
-				return nil, false
+				return nil, "thread lookup"
 			default:
 				if w.Valid {
 					wid = w.String
@@ -87,7 +94,7 @@ func (s *Server) termSpecIdle(ctx context.Context, kind string, workspaceID, thr
 	}
 	id, ok := wid.(string)
 	if !ok {
-		return nil, false
+		return nil, "workspace id"
 	}
 	var wsPath string
 	var remote sql.NullString
@@ -96,44 +103,69 @@ func (s *Server) termSpecIdle(ctx context.Context, kind string, workspaceID, thr
 		if kind == "create" {
 			o := jsonx.NewObject()
 			o.Set("notFound", true)
-			return o, true
+			return o, ""
 		}
 		return errOut(404, "Workspace "+id+" not found")
 	case err != nil:
-		return nil, false
+		return nil, "workspace lookup"
 	}
 	if remote.Valid && remote.String != "" {
-		return nil, false // buildRemoteTerminalArgs: Node's
+		return nil, "remote workspace" // buildRemoteTerminalArgs: Node's
 	}
-	env, ok := s.nodeProcessEnv()
+	nodeEnv := s.nodeProcessEnv
+	if win {
+		nodeEnv = s.nodeProcessEnvWin
+	}
+	env, ok := nodeEnv()
 	if !ok {
-		return nil, false
+		return nil, "node env"
 	}
-	var shell string
-	if kind == "create" {
-		shell = getTerminalShell(env, s.terminalShellPref(ctx, db))
+	var shell, cwd string
+	if win {
+		// G439: spawn() on win32. The shell is getShellInfo's (G292) and
+		// node-pty resolves the cwd; it adds no PWD or TERM of its own.
+		info, ok := s.winShellInfo(ctx)
+		if !ok {
+			return nil, "windows shell settings"
+		}
+		shell = info.Path
+		if kind == "create" {
+			shell = getTerminalShell(env, s.terminalShellPref(ctx, db), shell)
+		}
+		if shell == "" {
+			shell = "cmd.exe"
+		}
+		if cwd, ok = win32ResolveCwd(wsPath); !ok {
+			return nil, "workspace path"
+		}
 	} else {
-		shell = posixShell(env)
-	}
-	if shell == "" {
-		shell = "sh"
-	}
-	cwd := wsPath
-	if cwd == "" {
-		wd, err := os.Getwd()
-		if err != nil {
-			return nil, false
+		if kind == "create" {
+			shell = getTerminalShell(env, s.terminalShellPref(ctx, db), posixShell(env))
+		} else {
+			shell = posixShell(env)
 		}
-		if wd, err = filepath.EvalSymlinks(wd); err != nil { // getcwd(3) is physical
-			return nil, false
+		if shell == "" {
+			shell = "sh"
 		}
-		cwd = wd
+		cwd = wsPath
+		if cwd == "" {
+			wd, err := os.Getwd()
+			if err != nil {
+				return nil, "working dir"
+			}
+			if wd, err = filepath.EvalSymlinks(wd); err != nil { // getcwd(3) is physical
+				return nil, "working dir"
+			}
+			cwd = wd
+		}
 	}
 	if !terminalEnv(env) {
-		return nil, false
+		return nil, "lang line break"
 	}
-	env.set("PWD", cwd)
-	env.set("TERM", "xterm-256color")
+	if !win {
+		env.set("PWD", cwd)
+		env.set("TERM", "xterm-256color")
+	}
 	pairs := make([]any, 0, len(env.keys))
 	for _, k := range env.keys {
 		pairs = append(pairs, k+"="+env.m[k])
@@ -147,7 +179,7 @@ func (s *Server) termSpecIdle(ctx context.Context, kind string, workspaceID, thr
 	o.Set("workspaceId", wid)
 	o.Set("remote", false)
 	o.Set("spec", spec)
-	return o, true
+	return o, ""
 }
 
 // orderedEnv is process.env as Object.keys lists it.
@@ -409,8 +441,8 @@ var (
 )
 
 // getTerminalShell is shellDetector.ts's: terminal.shell when it resolves,
-// else the default shell, with a warning once per bad value.
-func getTerminalShell(e *orderedEnv, pref string) string {
+// else def (getInteractiveShell), with a warning once per bad value.
+func getTerminalShell(e *orderedEnv, pref, def string) string {
 	if pref != "" {
 		if hit := resolveTerminalShell(e, pref); hit != "" {
 			return hit
@@ -422,10 +454,10 @@ func getTerminalShell(e *orderedEnv, pref string) string {
 		}
 		warnedShellMu.Unlock()
 	}
-	return posixShell(e)
+	return def
 }
 
-// resolveTerminalShell is shellDetector.ts's on macOS/Linux: "" for null.
+// resolveTerminalShell is shellDetector.ts's on this platform: "" for null.
 func resolveTerminalShell(e *orderedEnv, pref string) string {
 	p := strings.TrimSpace(pref)
 	if m := quotedShell.FindStringSubmatch(p); m != nil && m[1] == m[3] && !strings.ContainsAny(m[2], "\n\r  ") {
@@ -434,12 +466,20 @@ func resolveTerminalShell(e *orderedEnv, pref string) string {
 	if p == "" {
 		return ""
 	}
-	home := e.get("HOME")
+	win := runtime.GOOS == "windows"
+	get := e.get
+	if win {
+		get = func(k string) string { return getFold(e, k) } // process.env: names are case-insensitive on win32
+	}
+	home := get("HOME")
 	if home == "" {
-		home = e.get("USERPROFILE")
+		home = get("USERPROFILE")
 	}
 	if home != "" && (p == "~" || strings.HasPrefix(p, "~/") || strings.HasPrefix(p, `~\`)) {
 		p = home + p[1:]
+	}
+	if win {
+		return resolveTerminalShellWin(get, p)
 	}
 	if strings.HasPrefix(p, "/") || strings.Contains(p, "/") {
 		if strings.HasPrefix(p, "/") && isExecFile(p) {
@@ -469,4 +509,99 @@ func posixJoin(a, b string) string {
 		j += "/"
 	}
 	return j
+}
+
+// resolveTerminalShell's win32 half (G439): PATHEXT tried on a name with no
+// extension, a path with a separator taken only when absolute, else each
+// PATH entry; a hit is any file (isExecutableFile skips X_OK there).
+func resolveTerminalShellWin(get func(string) string, p string) string {
+	exts := []string{""}
+	if win32Extname(p) == "" {
+		pe := get("PATHEXT")
+		if pe == "" {
+			pe = ".COM;.EXE;.BAT;.CMD"
+		}
+		for _, x := range strings.Split(pe, ";") {
+			if x != "" {
+				exts = append(exts, strings.ToLower(x))
+			}
+		}
+	}
+	try := func(file string) string {
+		for _, ext := range exts {
+			if isExecFile(file + ext) {
+				return file + ext
+			}
+		}
+		return ""
+	}
+	if win32IsAbs(p) || strings.ContainsAny(p, `/\`) {
+		if win32IsAbs(p) {
+			return try(p)
+		}
+		return ""
+	}
+	for _, dir := range strings.Split(get("PATH"), ";") {
+		if dir == "" {
+			continue
+		}
+		if hit := try(win32Join(dir, p)); hit != "" {
+			return hit
+		}
+	}
+	return ""
+}
+
+func win32Sep(c byte) bool { return c == '/' || c == '\\' }
+
+// win32IsAbs is path.win32.isAbsolute.
+func win32IsAbs(p string) bool {
+	if p == "" {
+		return false
+	}
+	if win32Sep(p[0]) {
+		return true
+	}
+	return len(p) > 2 && isDriveLetter(p[0]) && p[1] == ':' && win32Sep(p[2])
+}
+
+func isDriveLetter(c byte) bool { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') }
+
+// win32Extname is path.win32.extname.
+func win32Extname(p string) string {
+	if len(p) >= 2 && isDriveLetter(p[0]) && p[1] == ':' {
+		p = p[2:]
+	}
+	p = strings.TrimRight(p, `/\`)
+	if i := strings.LastIndexAny(p, `/\`); i >= 0 {
+		p = p[i+1:]
+	}
+	if p == ".." {
+		return ""
+	}
+	if i := strings.LastIndexByte(p, '.'); i > 0 {
+		return p[i:]
+	}
+	return ""
+}
+
+// win32Join is path.win32.join of a PATH entry and a bare name: joined
+// with a backslash, then normalized (filepath.Clean on Windows).
+func win32Join(dir, name string) string { return filepath.Clean(dir + `\` + name) }
+
+// win32ResolveCwd is node-pty's path.win32.resolve(workspace.path ||
+// process.cwd()) for a drive-absolute path; anything else (UNC, a device
+// path, a drive-relative one) is Node's.
+func win32ResolveCwd(p string) (string, bool) {
+	if p == "" {
+		wd, err := os.Getwd()
+		if err != nil {
+			return "", false
+		}
+		p = wd
+	}
+	if len(p) < 3 || !isDriveLetter(p[0]) || p[1] != ':' || !win32Sep(p[2]) {
+		return "", false
+	}
+	return filepath.Clean(p), true
 }

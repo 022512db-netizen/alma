@@ -85,7 +85,7 @@ func TestG22TerminalShell(t *testing.T) {
 			t.Errorf("%q: %q, want %q", in, got, want)
 		}
 	}
-	if got := getTerminalShell(e, "missing"); got != posixShell(e) {
+	if got := getTerminalShell(e, "missing", posixShell(e)); got != posixShell(e) {
 		t.Errorf("fallback: %q", got)
 	}
 }

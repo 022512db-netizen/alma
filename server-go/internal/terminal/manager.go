@@ -52,10 +52,10 @@ type Manager struct {
 	// terminal_created / terminal_closed go out through Broadcast (Go's
 	// thread sync) instead of Node's mirror, and Resync hands the mirror
 	// what it missed once Node is up. IdleSpec answers the spec op in Go
-	// (ok=false asks Node). All nil: Node is asked, as before.
+	// (a nil o asks Node, why saying for the wake). All nil: Node is asked.
 	Idle      func() bool
 	Broadcast func(typ string, data any)
-	IdleSpec  func(ctx context.Context, kind string, workspaceID, threadID any) (*jsonx.Object, bool)
+	IdleSpec  func(ctx context.Context, kind string, workspaceID, threadID any) (o *jsonx.Object, why string)
 	// resync orders Resync's created ops before a replayed session's ended.
 	resync sync.RWMutex
 

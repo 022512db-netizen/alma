@@ -28693,3 +28693,18 @@ and "<- afterturn.(*Service).write" said which function, not which step or
 why. toNode now puts "after-turn <step>" (plus a fixed why: no database,
 settings, message, workspace, unported, analysis) in the call's context for
 nodeAddrFor, and write puts "after-turn write"; an error's text stays out.
+
+### G439: a terminal opened on Windows no longer boots Node
+
+PostHog: "bridge nodebridge.(*Client).Terminal <- terminal.(*Manager).spec"
+came only from Windows, where termSpecIdle sent every spec to Node.
+goTerminalBridge.ts spawn() on win32 is now Go's: the shell is
+getShellInfo's (winshell, G292); a tab the user opens takes terminal.shell
+through resolveTerminalShell's win32 half (PATHEXT on a bare name, `;` PATH,
+any file counts as executable); the cwd is path.win32.resolve of the
+workspace path (a drive-absolute one; UNC and relative paths stay Node's);
+the env is nodeProcessEnvWin through terminalEnv with no PWD or TERM added
+after. IdleSpec now returns a why, and Manager.spec puts "terminal spec:
+<why>" on the bridge call (remote workspace, workspace path, node env,
+windows shell settings, ...). ALMA_NODE_WIN_SHELL=1 hands the Windows spec
+back to Node.

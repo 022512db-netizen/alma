@@ -125,8 +125,12 @@ func orNull(v any) any { return v } // `v ?? null`: undefined is nil already
 // op in electron/goTerminalBridge.ts).
 func (m *Manager) spec(ctx context.Context, kind string, workspaceID, threadID any) (*jsonx.Object, error) {
 	if m.IdleSpec != nil {
-		if o, ok := m.IdleSpec(ctx, kind, workspaceID, threadID); ok {
+		o, why := m.IdleSpec(ctx, kind, workspaceID, threadID)
+		if o != nil {
 			return o, nil // G22: Go's answer while Node is idle
+		}
+		if why != "" { // G439: the wake says what Go could not answer
+			ctx = httpx.WithDeferWhy(ctx, "terminal spec: "+why)
 		}
 	}
 	if m.Node == nil {
