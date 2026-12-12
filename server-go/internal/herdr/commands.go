@@ -498,6 +498,31 @@ func listAgentCommands(agent string, roots commandRoots) ([]agentCommand, bool) 
 		add(cmds, g, "command", nil)
 		sk, g := skillDirs(filepath.Join(roots.home, ".claude", "skills"))
 		add(sk, g, "skill", skill)
+	case "agy":
+		// Antigravity CLI: the project's customization folders from the
+		// working directory up to the repository's top, then the global
+		// ~/.gemini/config, then the user's .agents skills, the order agy
+		// gives a name to; skills as /<name>, and the workflows it still
+		// reads as commands (yetone/alma-releases#956).
+		own := func(base string, workflows string) {
+			sk, g := skillDirs(filepath.Join(base, "skills"))
+			add(sk, g, "skill", nil)
+			cmds, g := markdownCommands(filepath.Join(base, workflows), false, "", 0)
+			add(cmds, g, "command", nil)
+		}
+		if project != "" {
+			for _, dir := range ancestorsToRepoTop(project) {
+				for _, root := range []string{".agents", "_agents", ".agent", "_agent"} {
+					own(filepath.Join(dir, root), "workflows")
+				}
+			}
+		}
+		global := filepath.Join(roots.home, ".gemini", "config")
+		own(global, "global_workflows")
+		cmds, g := markdownCommands(filepath.Join(global, "workflows"), false, "", 0)
+		add(cmds, g, "command", nil)
+		sk, g := skillDirs(filepath.Join(roots.home, ".agents", "skills"))
+		add(sk, g, "skill", nil)
 	}
 	seen := map[string]bool{}
 	out := found[:0]
@@ -583,7 +608,7 @@ func (s *Service) commands(w http.ResponseWriter, r *http.Request, _ []byte, _ b
 		return httpx.ErrDefer
 	}
 	agent := q["agent"]
-	if agent != "claude" && agent != "codex" && agent != "pi" && agent != "omp" {
+	if agent != "claude" && agent != "codex" && agent != "pi" && agent != "omp" && agent != "agy" {
 		// Node answers this without the hub, but only once the routes are
 		// registered: ask whether they are.
 		if _, found, err := s.PaneCwd(r.Context(), q["pane"]); err != nil || !found {
