@@ -350,6 +350,9 @@ private fun UserBubble(item: HerdrChatItem) {
                 // A sent message the chat can go back to before (AgentRewind.kt);
                 // not one still on its way.
                 val rewind = LocalHerdrRewind.current?.takeIf { !item.id.startsWith("sending-") }
+                // Edit and Retry go back to before it as well, and send it
+                // again (AgentResend.kt); not one waiting behind a turn.
+                val resend = LocalHerdrResend.current?.takeIf { HerdrResend.offered(item.id, item.queued) }
                 // A quote on top reads as its card, the rest below it.
                 val cite = LocalHerdrCites.current[item.id]
                 val rest = if (cite == null) text else HerdrQuote.split(text)?.second ?: text
@@ -372,7 +375,21 @@ private fun UserBubble(item: HerdrChatItem) {
                 }
                 if (menu) {
                     val items = MessageMenu(text) { selecting = true }.let { base ->
-                        if (rewind == null) base else base + MenuItem("Rewind to here", "arrow.uturn.backward") { rewind(item.id) }
+                        // Edit: the words as typed, what the bubble shows;
+                        // Retry: the message as it went, unless the rewind
+                        // gives it back.
+                        val sent = item.text ?: text
+                        val again = if (resend == null) emptyList() else listOf(
+                            MenuItem("Edit", "pencil") {
+                                Haptics.selection()
+                                resend.edit(HerdrEdit(item.id, text))
+                            },
+                            MenuItem("Retry", "arrow.clockwise") {
+                                Haptics.impact(Haptics.Impact.Light)
+                                resend.retry(HerdrEdit(item.id, sent))
+                            },
+                        )
+                        base + again + listOfNotNull(rewind?.let { r -> MenuItem("Rewind to here", "arrow.uturn.backward") { r(item.id) } })
                     }
                     MessageContextMenu(items, alignEnd = true, anchor = anchor, onDismiss = { menu = false }) { MessagePreview(text, user = true) }
                 }

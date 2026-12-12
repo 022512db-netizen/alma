@@ -147,8 +147,9 @@ func ux58WorkedDivider(c *ui.Context, p *theme.Palette, d time.Duration) {
 	})
 }
 
-// ux58UserActs is a sent message's Copy, Rewind (hdc_rewind.go) and time,
-// on hover, under it.
+// ux58UserActs is a sent message's time, Copy, Retry and Edit
+// (hdc_resend.go), Rewind (hdc_rewind.go), on hover, under it — as
+// Alma's own chat has them.
 func (a *App) ux58UserActs(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *herdr.ChatItem, hovered bool) {
 	key := "ux58u:" + it.ID
 	row := ui.Row(c.Key("ux58-user")).Height(iconBtn).Gap(3.25).AlignItems(ui.Center).Margin(-1.625, -3.25, 0, 0)
@@ -156,8 +157,17 @@ func (a *App) ux58UserActs(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *h
 	row.Children(func() {
 		ux58Time(c, p, it.Time)
 		a.ux58Copy(c, p, key, hdcUserText(it.Text))
-		if ps != nil && hdcRewindable(ps.sel) && !strings.HasPrefix(it.ID, "sending:") {
+		if ps != nil && hdcRewindable(ps.sel) && !strings.HasPrefix(it.ID, "sending:") && !it.Queued {
 			btn := ghostIcon{w: iconBtn, radius: radiusXl, icon: 9.8, fg: p.MutedForeground, hoverBg: p.Muted.Alpha(.5)}
+			busy := a.hdcSt().draft(ps.key).sending
+			rb := btn
+			rb.disabled = busy
+			if rb.build(c.Key("ux58-retry"), p, hdciRotateCw, i18n.T("common.retry", "Retry")).Clicked() && !busy {
+				a.hdcRetry(ps, it)
+			}
+			if btn.build(c.Key("ux58-edit"), p, msgIcPencil, i18n.T("common.edit", "Edit")).Clicked() {
+				a.hdcStartEdit(ps, it)
+			}
 			if btn.build(c.Key("ux58-rewind"), p, luRotateCcw, i18n.T("herdr.rewind.toHere", "Rewind to here")).Clicked() {
 				a.hdcOpenRewind(a.hdcSt(), ps, it.ID)
 			}

@@ -1608,7 +1608,7 @@ struct ReferenceScope {
 }
 
 /// "Editing" banner above the field: what is being rewritten, and a way out.
-private struct EditingStrip: View {
+struct EditingStrip: View {
     let text: String
     let cancel: () -> Void
     var body: some View {

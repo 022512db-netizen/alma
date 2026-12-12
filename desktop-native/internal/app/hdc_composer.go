@@ -77,6 +77,15 @@ type hdcDraft struct {
 	// quote: lines of a file the dock's preview quoted (hd_quote.go),
 	// over the text as Alma's quote card.
 	quote *tkQuote
+
+	// edit: the sent message Edit put in the box (hdc_resend.go), "" for
+	// none; editSaved and editAtts, what was in it before, back once the
+	// edit is sent or cancelled.
+	edit      string
+	editSaved string
+	editAtts  []*hdcAtt
+	editCite  *hdcCite
+	editQuote *tkQuote
 }
 
 var hdcAttSeq int
@@ -305,6 +314,12 @@ func (a *App) hdcSend(ps *hdcPaneSt, d *hdcDraft, message string, onSent func(st
 // leaves the composer alone, so a send that comes from elsewhere (the
 // dock's Create PR, Fix with AI) keeps what is being typed.
 func (a *App) hdcPrompt(ps *hdcPaneSt, message string, interrupt bool, done func(error)) {
+	a.hdcPromptBy(ps, message, interrupt, (*herdr.ChatBackend).Prompt, done)
+}
+
+// hdcPromptBy is hdcPrompt with the send itself given: PromptWhenReady
+// for an agent just reopened (hdc_resend.go).
+func (a *App) hdcPromptBy(ps *hdcPaneSt, message string, interrupt bool, prompt func(*herdr.ChatBackend, context.Context, string, string) error, done func(error)) {
 	b, pane := ps.sel.Backend, ps.sel.Pane.ID
 	// Shown the moment it's sent (chat_sending.go), even in a new chat
 	// whose agent has written no transcript yet. A slash command isn't:
@@ -331,7 +346,7 @@ func (a *App) hdcPrompt(ps *hdcPaneSt, message string, interrupt bool, done func
 				return
 			}
 		}
-		err := b.Prompt(ctx, pane, message)
+		err := prompt(b, ctx, pane, message)
 		cancel()
 		a.update(func() {
 			if herdr.AgentBlocked(err) {
@@ -432,6 +447,10 @@ func (a *App) hdcSubmit(ps *hdcPaneSt, d *hdcDraft, onSent func(string)) {
 	}
 	if quote != nil { // hd_quote.go: the file's lines, quoted in front
 		msg = hdQuoteSend(quote, msg)
+	}
+	if d.edit != "" { // hdc_resend.go: an edited message replaces the one sent
+		a.hdcSendEdit(ps, d, msg, onSent)
+		return
 	}
 	a.hdcSend(ps, d, msg, onSent)
 }
@@ -557,6 +576,7 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 		if q := d.quote; q != nil { // hd_quote.go: the preview's quote, as Alma's composer shows it
 			a.tkQuoteCardOf(c, p, q, 0, func() { d.quote, d.focus = nil, true })
 		}
+		a.hdcEditBanner(c, p, d) // hdc_resend.go
 		card := ui.Column(c.Key("card")).FillWidth()
 		cardR := n1ConcentricRadius(c, card.Bounds(), 14) // concentric with the window's corner
 		card.Radius(cardR)
@@ -651,6 +671,11 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 							d.closed, d.closedAt = true, k.Text()
 							return true
 						}
+					}
+					if k.Key == ui.KeyEscape && k.Mods == 0 && d.edit != "" && !d.sending { // hdc_resend.go: Esc leaves the edit
+						hdcCancelEdit(d)
+						k.SetText(d.text)
+						return true
 					}
 					if k.Key == ui.KeyEnter && k.Mods&ui.Shift == 0 {
 						d.text = k.Text()

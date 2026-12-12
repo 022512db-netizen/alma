@@ -150,7 +150,7 @@ func (b *ChatBackend) Rewind(ctx context.Context, paneID, messageID, mode string
 	if e := chatJmap(m["error"]); e != nil {
 		code, _ := e["code"].(string)
 		msg, _ := e["message"].(string)
-		return RewindResult{}, errors.New(RewindErrorMessage(code, msg))
+		return RewindResult{}, &RewindError{Code: code, Msg: RewindErrorMessage(code, msg)}
 	}
 	if !r.OK {
 		return RewindResult{}, fmt.Errorf("The computer answered with HTTP %d.", r.Status)

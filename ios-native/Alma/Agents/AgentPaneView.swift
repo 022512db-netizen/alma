@@ -972,6 +972,8 @@ private struct AgentChatView: View {
     private final class TranscriptActions {
         var quote: (AgentQuote) -> Void = { _ in }
         var rewind: (String) -> Void = { _ in }
+        var edit: (String) -> Void = { _ in }
+        var retry: (String) -> Void = { _ in }
         var isListed: (String) -> Bool = { _ in false }
         var jump: (Cite) -> Void = { _ in }
         var openSubagent: (HerdrToolCall) -> Void = { _ in }
@@ -979,6 +981,8 @@ private struct AgentChatView: View {
 
         private(set) lazy var onQuote: (AgentQuote) -> Void = { [weak self] in self?.quote($0) }
         private(set) lazy var onRewind: (String) -> Void = { [weak self] in self?.rewind($0) }
+        private(set) lazy var onEdit: (String) -> Void = { [weak self] in self?.edit($0) }
+        private(set) lazy var onRetry: (String) -> Void = { [weak self] in self?.retry($0) }
         private(set) lazy var jumper = CiteJumper(isListed: { [weak self] in self?.isListed($0) ?? false }, jump: { [weak self] in self?.jump($0) })
         private(set) lazy var onOpenSubagent: (HerdrToolCall) -> Void = { [weak self] in self?.openSubagent($0) }
         private(set) lazy var onSendPrompt: (String) -> Void = { [weak self] in self?.sendPrompt($0) }
@@ -1119,6 +1123,11 @@ private struct AgentChatView: View {
     /// to the composer.
     @State private var rewinding: RewindRequest?
     @State private var rewound: RewoundPrompt?
+    /// Edit and Retry (AgentResend.swift): a message back in the composer
+    /// to change, a resend under way (one at a time), one that didn't go.
+    @State private var editing: HerdrEdit?
+    @State private var resending = false
+    @State private var resendFailure: ResendFailure?
     /// A cite card tapped: the jump to its source, and the source's
     /// passage marked (or, not found there, the row lit) for a moment.
     @State private var citeJump: AgentCiteJump?
@@ -1415,7 +1424,9 @@ private struct AgentChatView: View {
                     AgentComposer(agents: agents, pane: pane, chat: model, offline: !agents.connected, placeholder: lead.leadModeOn ? Lead.placeholder : pane.agent.map { String(localized: "Message \($0.capitalized)") } ?? String(localized: "Message"),
                                   replies: replies, ships: ships,
                                   focusRequest: composerFocus, restoredPrompt: restoredPrompt, quote: $quote, fileReference: $fileQuote,
-                                  rewindable: rewindable, rewound: rewound, onRewind: { rewinding = RewindRequest(messageID: nil) }, onChipLane: { chipLane = $0 },
+                                  rewindable: rewindable, rewound: rewound, onRewind: { rewinding = RewindRequest(messageID: nil) },
+                                  editing: $editing, resendFailure: resendFailure, onResend: { id, message in resend(id, edited: message) },
+                                  onChipLane: { chipLane = $0 },
                                   command: goalCommand,
                                   onGoalLoop: GoalCommand.supports(pane.agent) && agents.ongoingSupported ? { goalSheet = GoalSheetRequest(draft: GoalDraft()) } : nil,
                                   onBlocked: { refused = true }) { message in
@@ -1570,6 +1581,7 @@ private struct AgentChatView: View {
         .onAppear { [model] in lightbox?.gallery = { model.items.flatMap { $0.imageURLs + $0.sentImageURLs(pane: model.paneID) } } }
         #if DEBUG
         .task {
+            await devEdit()
             // A restart for a simulator run: ALMA_DEV_RESTART=1, or =continue.
             guard let dev = ProcessInfo.processInfo.environment["ALMA_DEV_RESTART"], !Self.devRestarted else { return }
             Self.devRestarted = true
@@ -1581,12 +1593,91 @@ private struct AgentChatView: View {
 
     #if DEBUG
     private static var devRestarted = false
+
+    /// ALMA_DEV_HERDR_EDIT=1: the chat's last message goes back into the
+    /// composer to edit, as its menu's Edit does.
+    private func devEdit() async {
+        guard ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_EDIT"] == "1" else { return }
+        for _ in 0..<40 {
+            try? await Task.sleep(for: .milliseconds(250))
+            if let last = model.items.last(where: { $0.kind == .user && !$0.queued && !$0.id.hasPrefix("sending-") }) {
+                beginEdit(last.id)
+                return
+            }
+        }
+    }
     #endif
 
     private var restart: AgentRestart? { agents.restarts[pane.id] }
 
     /// Its messages can be rewound to (AgentRewind.swift), as on the desktop.
     private var rewindable: Bool { HerdrRewind.rewindable(pane) }
+
+    /// Edit: the message back in the composer, its quote over it, as a
+    /// rewind brings it back; sent, it goes in its own place (resend).
+    private func beginEdit(_ messageID: String) {
+        guard let at = model.items.firstIndex(where: { $0.id == messageID }), let said = model.items[at].text else { return }
+        var text = said
+        var quoted: AgentQuote?
+        if let split = HerdrQuote.split(said) {
+            quoted = AgentQuote(cite: HerdrQuote.cite(quote: split.quote, in: model.items[..<at], paneID: pane.id), text: split.quote)
+            text = split.rest
+        }
+        withAnimation(Motion.snappy) { editing = HerdrEdit(messageID: messageID, text: text, quote: quoted) }
+        composerFocus += 1
+    }
+
+    /// Retry (and an edit sent): the agent stopped if it works, the
+    /// conversation rewound to before the message (the code stays), and the
+    /// message, as it was or as `edited`, sent to the agent once it's back.
+    private func resend(_ messageID: String, edited: String? = nil) {
+        guard !resending else {
+            // An edit isn't lost to a resend still under way.
+            if let edited { resendFailure = ResendFailure(message: String(localized: "Another message is being sent again. Try again in a moment."), text: edited) }
+            return
+        }
+        let original = model.items.first { $0.id == messageID }?.text ?? ""
+        let working = pane.agentStatus == .working
+        resending = true
+        following = true
+        Task {
+            defer { resending = false }
+            let done: HerdrRewind.Done
+            do {
+                // As the stop button does: Esc, then the rewind asked again
+                // while the Mac still sees the agent at work.
+                if working { try? await agents.sendKeys(pane, ["esc"]) }
+                done = try await HerdrResend.retrying(while: HerdrResend.busy) {
+                    try await HerdrRewind.rewind(agents.backend, pane: pane.id, message: messageID, mode: .conversation)
+                }
+            } catch {
+                Haptics.notify(.error)
+                resendFailure = ResendFailure(message: error.localizedDescription, text: edited)
+                return
+            }
+            // The chat goes on in a cut session; the stream says so.
+            model.nudge()
+            let text = edited ?? (done.text.isEmpty ? original : done.text)
+            guard !text.isEmpty else { return }
+            // As the composer sends: shown at once, taken back only when it surely never went.
+            let shown = model.send(text)
+            let outcome: HerdrSendOutcome
+            do {
+                outcome = .of(try await HerdrResend.retrying(while: HerdrResend.notReady) { try await agents.prompt(pane, text) })
+            } catch {
+                outcome = .of(error)
+            }
+            if case .notSent(let reason) = outcome {
+                model.unsend(shown)
+                Haptics.notify(.error)
+                // The chat no longer holds it: it comes back into the field.
+                resendFailure = ResendFailure(message: reason, text: text)
+            } else {
+                model.sent(shown)
+                sentCount += 1
+            }
+        }
+    }
 
     /// Where the new process starts: "Restarted · 18:32".
     @ViewBuilder
@@ -1990,6 +2081,8 @@ private struct AgentChatView: View {
                 .environment(\.herdrCites, derived.cites)
                 .environment(\.herdrQuote, actions.onQuote)
                 .environment(\.herdrRewind, rewindable ? actions.onRewind : nil)
+                .environment(\.herdrEdit, rewindable ? actions.onEdit : nil)
+                .environment(\.herdrRetry, rewindable ? actions.onRetry : nil)
                 .environment(\.citeJumper, actions.jumper)
                 .padding(.horizontal, Theme.Spacing.gutter)
                 .readableColumn()
@@ -2296,6 +2389,8 @@ private struct AgentChatView: View {
             composerFocus += 1
         }
         actions.rewind = { id in rewinding = RewindRequest(messageID: id) }
+        actions.edit = { id in beginEdit(id) }
+        actions.retry = { id in resend(id) }
         actions.isListed = { [model] id in model.items.contains { $0.id == id } }
         actions.jump = { cite in citeJump = AgentCiteJump(cite: cite) }
         actions.openSubagent = { openSubagent = $0 }
@@ -3783,6 +3878,12 @@ private struct AgentComposer: View {
     /// A rewind done: its message comes back into the field.
     var rewound: RewoundPrompt? = nil
     var onRewind: () -> Void = {}
+    /// A sent message back in the field to change (AgentResend.swift):
+    /// sent, it goes in its own place through onResend (its id, the words).
+    var editing: Binding<HerdrEdit?> = .constant(nil)
+    /// A resend that didn't go: why, and maybe its words back in the field.
+    var resendFailure: ResendFailure? = nil
+    var onResend: (String, String) -> Void = { _, _ in }
     /// Where the chips over the field are on screen; nil while there are none.
     var onChipLane: (CGRect?) -> Void = { _ in }
     /// Sent at once, as a slash command picked from the list.
@@ -3825,6 +3926,14 @@ private struct AgentComposer: View {
     /// The reader closed the list (Esc, a tap outside): it stays closed
     /// until the "/" is deleted and typed again.
     @State private var slashClosed = false
+    /// What the field held before an edit took it, back once it's done.
+    @State private var stashed: Stash?
+
+    struct Stash {
+        var text: String
+        var attachments: [Attachment]
+        var quote: AgentQuote?
+    }
 
     struct Attachment: Identifiable {
         let id = UUID()
@@ -3904,6 +4013,10 @@ private struct AgentComposer: View {
 
     var body: some View {
         VStack(spacing: 8) {
+            if let edit = editing.wrappedValue {
+                EditingStrip(text: edit.text) { cancelEdit() }
+                    .transition(.floatUp)
+            }
             if let q = quote.wrappedValue {
                 ReplyStrip(title: Text("Replying to \(pane.agent?.capitalized ?? String(localized: "the agent"))"), cite: q.cite) {
                     Haptics.selection()
@@ -3911,7 +4024,7 @@ private struct AgentComposer: View {
                 }
                 .transition(.floatUp)
             }
-            if ships || !replies.isEmpty, text.isEmpty, attachments.isEmpty, quote.wrappedValue == nil {
+            if ships || !replies.isEmpty, text.isEmpty, attachments.isEmpty, quote.wrappedValue == nil, editing.wrappedValue == nil {
                 chipRow.transition(.floatUp)
             }
             if let slash = slashQuery {
@@ -4157,6 +4270,29 @@ private struct AgentComposer: View {
             text = AgentFileQuote.mentioning(r.path, after: text)
             draftFocus += 1
         }
+        .onChange(of: editing.wrappedValue?.id) { _, id in
+            guard id != nil, let edit = editing.wrappedValue else { return }
+            // The draft steps aside for the message; an edit taken over by
+            // another keeps the draft from before the first.
+            if stashed == nil { stashed = Stash(text: text, attachments: attachments, quote: quote.wrappedValue) }
+            error = nil
+            notice = nil
+            justSent = nil
+            text = edit.text
+            attachments = []
+            withAnimation(Motion.snappy) { quote.wrappedValue = edit.quote }
+            draftFocus += 1
+        }
+        .onChange(of: resendFailure) { _, failure in
+            guard let failure else { return }
+            notice = nil
+            error = failure.message
+            guard let words = failure.text, !words.isEmpty else { return }
+            // In front of anything typed meanwhile: it was written first.
+            let typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            text = typed.isEmpty ? words : words + "\n" + typed
+            draftFocus += 1
+        }
         .onChange(of: rewound) { _, done in
             guard let done else { return }
             error = nil
@@ -4188,12 +4324,17 @@ private struct AgentComposer: View {
                 case .disarm: justSent = nil
                 }
             }
-            AgentComposerDrafts.saveText(pane.id, now, mac: mac)
+            // An edit's words aren't the draft; the draft waits in the stash.
+            if editing.wrappedValue == nil { AgentComposerDrafts.saveText(pane.id, now, mac: mac) }
             if slashClosed, AgentCommand.slashQuery(now) == nil { slashClosed = false }
         }
         .onDisappear {
             dictation.cancel()
-            AgentComposerDrafts.save(pane.id, text: text, attachments: attachments, mac: mac)
+            if let stashed, editing.wrappedValue != nil {
+                AgentComposerDrafts.save(pane.id, text: stashed.text, attachments: stashed.attachments, mac: mac)
+            } else {
+                AgentComposerDrafts.save(pane.id, text: text, attachments: attachments, mac: mac)
+            }
         }
         .onChange(of: picks) { _, items in
             guard !items.isEmpty else { return }
@@ -4441,6 +4582,10 @@ private struct AgentComposer: View {
     }
 
     private func submit() {
+        if let edit = editing.wrappedValue {
+            sendEdit(edit)
+            return
+        }
         if rewindable, attachments.isEmpty, AgentCommand.isRewind(text) {
             // Alma's own /rewind (AgentRewind.swift), not the agent's terminal one.
             text = ""
@@ -4457,6 +4602,50 @@ private struct AgentComposer: View {
         }
         withAnimation(Motion.snappy) { quote.wrappedValue = nil }
         send(HerdrQuote.compose(q.text, message: message), quoted: q)
+    }
+
+    /// The message as changed, sent in the original's place (the pane
+    /// rewinds to before it, then sends); the draft from before comes back.
+    private func sendEdit(_ edit: HerdrEdit) {
+        let paths = attachments.compactMap(\.path).map { $0.contains(" ") ? "\"\($0)\"" : $0 }
+        var message = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !paths.isEmpty { message = (paths + [message]).filter { !$0.isEmpty }.joined(separator: " ") }
+        guard !message.isEmpty, !offline else { return }
+        if let q = quote.wrappedValue { message = HerdrQuote.compose(q.text, message: message) }
+        TextComposition.endComposition()
+        let typed = text
+        ComposerHistory.herdr.add(typed, box: pane.id)
+        Haptics.notify(.success)
+        error = nil
+        notice = nil
+        let emptied = stashed?.text.isEmpty ?? true
+        finishEdit()
+        // A keyboard that still held the words types them back only into
+        // an empty field (no draft came back).
+        if emptied {
+            justSent = SentEcho(text: typed.trimmingCharacters(in: .whitespacesAndNewlines), at: Date())
+            TextComposition.clearLeftover(typed) { [text = $text] in text.wrappedValue.isEmpty }
+        }
+        onResend(edit.messageID, message)
+    }
+
+    /// Out of the edit: the field as it was before it.
+    private func cancelEdit() {
+        Haptics.selection()
+        error = nil
+        finishEdit()
+    }
+
+    private func finishEdit() {
+        let before = stashed
+        stashed = nil
+        withAnimation(Motion.snappy) {
+            editing.wrappedValue = nil
+            quote.wrappedValue = before?.quote
+        }
+        text = before?.text ?? ""
+        attachments = before?.attachments ?? []
+        AgentComposerDrafts.save(pane.id, text: text, attachments: attachments, mac: mac)
     }
 
     /// The agent's own /model and /compact, when it has them: what the

@@ -278,6 +278,9 @@ private struct UserBubble: View {
     @Environment(\.herdrCites) private var cites
     /// Rewind to before this message (AgentRewind.swift), where the chat can be.
     @Environment(\.herdrRewind) private var rewind
+    /// Edit and Retry (AgentResend.swift): the message again, changed or not.
+    @Environment(\.herdrEdit) private var edit
+    @Environment(\.herdrRetry) private var retry
 
     var body: some View {
         #if DEBUG
@@ -313,6 +316,19 @@ private struct UserBubble: View {
                             MessageMenu(text: text) { selecting = true }
                             // Not one still on its way: the Mac has no id for it yet.
                             if let rewind, !item.id.hasPrefix("sending-") {
+                                // Not one queued behind a turn: it hasn't been sent to the agent yet.
+                                if !item.queued, let edit, let retry {
+                                    Section {
+                                        Button("Edit", systemImage: "pencil") {
+                                            Haptics.selection()
+                                            edit(item.id)
+                                        }
+                                        Button("Retry", systemImage: "arrow.clockwise") {
+                                            Haptics.impact(.light)
+                                            retry(item.id)
+                                        }
+                                    }
+                                }
                                 Section {
                                     Button("Rewind to here", systemImage: "arrow.counterclockwise") { rewind(item.id) }
                                 }

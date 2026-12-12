@@ -1494,6 +1494,7 @@
 "Rewind" = "回退";
 "Rewinding…" = "正在回退…";
 "Rewind to here" = "回退到这里";
+"Another message is being sent again. Try again in a moment." = "另一条消息正在重新发送，请稍后再试。";
 "Restore code and conversation" = "恢复代码和对话";
 "Restore conversation" = "恢复对话";
 "Restore code" = "恢复代码";

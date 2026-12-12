@@ -53,8 +53,9 @@ data class HerdrRewindChanges(val files: Int, val insertions: Int, val deletions
  *  code rewind changed. */
 data class HerdrRewindResult(val text: String, val files: Int?, val sessionID: String?)
 
-/** The computer's Alma has no rewind, or said why it couldn't. */
-class HerdrRewindError(override val message: String) : Exception(message)
+/** The computer's Alma has no rewind, or said why it couldn't; `code`
+ *  is its error code (agent_busy…), when it gave one. */
+class HerdrRewindError(override val message: String, val code: String? = null) : Exception(message)
 
 object HerdrRewind {
     const val BOTH = "both"
@@ -115,7 +116,8 @@ object HerdrRewind {
     fun parseResult(status: Int, json: JsonValue?): Result<HerdrRewindResult> {
         if (status == 404) return Result.failure(HerdrRewindError(TOO_OLD))
         json?.get("error")?.let { e ->
-            return Result.failure(HerdrRewindError(errorMessage(e["code"]?.string ?: "", e["message"]?.string ?: "")))
+            val code = e["code"]?.string ?: ""
+            return Result.failure(HerdrRewindError(errorMessage(code, e["message"]?.string ?: ""), code.ifEmpty { null }))
         }
         if (status !in 200..299 || json?.get("ok")?.bool != true) {
             return Result.failure(HerdrRewindError("The computer answered with HTTP $status."))

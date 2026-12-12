@@ -690,6 +690,68 @@ private fun AgentChatView(
     val rewind = remember(pane.id) { AgentRewindState(pageScope) }
     val canRewind = HerdrRewind.rewindable(pane)
     val openRewind: (String?) -> Unit = { message -> rewind.open(agents.backend, pane.id, message) }
+    /** A sent message being rewritten in the composer (its menu's Edit). */
+    var editing by remember(pane.id) { mutableStateOf<HerdrEdit?>(null) }
+    /** Retry, or an edit sent (AgentResend.kt): the conversation back to
+     *  before the message (never the code), then the message, as it was or
+     *  as [edited], sent from there as the composer sends. One at a time
+     *  per chat; false when one is already under way. On the app's scope,
+     *  so leaving the chat doesn't stop it halfway. */
+    fun resend(messageID: String, original: String, edited: String?): Boolean {
+        val p = latestPane
+        if (!HerdrResend.begin(p.id)) return false
+        val stop = p.agentStatus == AgentStatus.Working || p.agentStatus == AgentStatus.Blocked
+        sendScope.launch {
+            try {
+                val done = try {
+                    agents.rewindForResend(p, messageID, stop)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    // The message is still in the chat: an edit goes back
+                    // to being one, its words in the field.
+                    if (edited != null) editing = HerdrEdit(messageID, edited)
+                    restoredPrompt = RestoredPrompt("", replace = true, error = HerdrResend.errorText(e))
+                    return@launch
+                }
+                // The agent goes on in a session cut before the message:
+                // the chat is read again from it.
+                model.startOver()
+                val message = edited ?: done.text.ifEmpty { original }
+                val shown = model.send(message)
+                sentCount += 1
+                ripple.fire()
+                val outcome = try {
+                    HerdrSendOutcome.of(agents.promptWhenReady(p.id, message))
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    HerdrSendOutcome.of(e)
+                }
+                if (outcome is HerdrSendOutcome.NotSent) {
+                    // The chat went back to before it: the message waits in
+                    // the field (before anything typed since), to send again.
+                    model.unsend(shown)
+                    restoredPrompt = RestoredPrompt(message, error = outcome.reason)
+                } else {
+                    model.sent(shown, sendScope)
+                    outcome.notice?.let { restoredPrompt = RestoredPrompt("", replace = true, notice = it) }
+                }
+            } finally {
+                HerdrResend.end(p.id)
+            }
+        }
+        return true
+    }
+    val resendActions = remember(pane.id, canRewind) {
+        if (!canRewind) null else HerdrResendActions(
+            edit = { editing = it },
+            retry = { e ->
+                // Retry while that same message is being edited drops the edit.
+                if (resend(e.messageID, e.text, null) && editing?.messageID == e.messageID) editing = null
+            },
+        )
+    }
     /** The passage the message being written quotes. A quote waiting in the
      *  composer, for a headless run: ALMA_DEV_HERDR_QUOTE=1. */
     var quote by remember(pane.id) {
@@ -1039,7 +1101,7 @@ private fun AgentChatView(
                 Box(Modifier.fillMaxSize().padding(top = top).bottomInset(insetDp), contentAlignment = Alignment.Center) {
                     ContentUnavailable("Couldn't load the chat", "wifi.exclamationmark", phase.message)
                 }
-            else -> CompositionLocalProvider(LocalSendFlight provides model.flight, LocalHerdrSendPrompt provides sendPrompt, LocalHerdrRewind provides if (canRewind) ({ id: String -> openRewind(id) }) else null) {
+            else -> CompositionLocalProvider(LocalSendFlight provides model.flight, LocalHerdrSendPrompt provides sendPrompt, LocalHerdrRewind provides if (canRewind) ({ id: String -> openRewind(id) }) else null, LocalHerdrResend provides resendActions) {
                 AgentTranscript(
                     app, model, restart, sentCount, ripple, top, insetDp, working = showsWorking || pane.agentStatus == AgentStatus.Blocked,
                     onQuote = { q ->
@@ -1221,6 +1283,9 @@ private fun AgentChatView(
                     endArrow = endArrow,
                     onGoalLoop = if (GoalLoopCommands.agent(pane.agent) != null) onGoalLoopEdit else null,
                     onBlocked = { refused = true },
+                    editing = editing,
+                    onCancelEdit = { editing = null },
+                    onResend = { e -> resend(e.messageID, e.text, e.text).also { if (it) editing = null } },
                 ) { message ->
                     if (pane.commandShowsOnScreen(message)) showScreen()
                     suggestion = null
@@ -2764,6 +2829,13 @@ private fun AgentComposer(
     onGoalLoop: (() -> Unit)? = null,
     /** The message was refused: the agent waits on a question. */
     onBlocked: () -> Unit = {},
+    /** A sent message being rewritten (its menu's Edit, AgentResend.kt):
+     *  in the field, with the draft put aside until it's done. */
+    editing: HerdrEdit? = null,
+    onCancelEdit: () -> Unit = {},
+    /** Sends the rewritten message in its place: false when a resend is
+     *  already under way, and the field keeps it. */
+    onResend: (HerdrEdit) -> Boolean = { false },
     onSent: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -2802,7 +2874,11 @@ private fun AgentComposer(
         if (text.isEmpty()) text = draft.first
         if (attachments.isEmpty()) attachments.addAll(draft.second)
     }
-    LaunchedEffect(text) { AgentComposerDrafts.saveText(agents.pairingId, pane.id, text) }
+    /** The draft put aside while a sent message is edited: back once the
+     *  edit is sent or given up. */
+    var stash by remember { mutableStateOf<ComposerStash?>(null) }
+    // Text being edited is the old message, not the draft.
+    LaunchedEffect(text) { if (stash == null) AgentComposerDrafts.saveText(agents.pairingId, pane.id, text) }
     LaunchedEffect(fileReference?.token) {
         val r = fileReference ?: return@LaunchedEffect
         onFileReference()
@@ -2821,6 +2897,7 @@ private fun AgentComposer(
     LaunchedEffect(restoredPrompt) {
         val prompt = restoredPrompt ?: return@LaunchedEffect
         prompt.notice?.let { error = null; notice = it }
+        prompt.error?.let { notice = null; error = it; Haptics.notify(Haptics.Notify.Error) }
         if (prompt.replace) {
             // A rewind's message: the field is what the chat went back to.
             if (prompt.text.isNotEmpty()) text = prompt.text
@@ -2833,8 +2910,39 @@ private fun AgentComposer(
     }
     val latestText by rememberUpdatedState(text)
     val latestQuote by rememberUpdatedState(quote)
+    val latestStash by rememberUpdatedState(stash)
     DisposableEffect(pane.id) {
-        onDispose { AgentComposerDrafts.save(agents.pairingId, pane.id, latestText, attachments.toList()) }
+        onDispose {
+            val kept = latestStash
+            if (kept != null) AgentComposerDrafts.save(agents.pairingId, kept.paneID, kept.text, kept.attachments)
+            else AgentComposerDrafts.save(agents.pairingId, pane.id, latestText, attachments.toList())
+        }
+    }
+    /** The draft back, as it was put aside. */
+    fun unstash() {
+        val kept = stash ?: return
+        stash = null
+        // Another chat's now: its own draft, the one put aside kept for its chat.
+        val draft = if (kept.paneID == pane.id) kept.text to kept.attachments else AgentComposerDrafts.load(agents.pairingId, pane.id)
+        text = draft.first
+        attachments.clear()
+        attachments.addAll(draft.second)
+    }
+    // Edit: the message into the field, the draft aside. Done or given up
+    // (or another chat), the draft comes back.
+    var lastEditing by remember { mutableStateOf<HerdrEdit?>(null) }
+    LaunchedEffect(editing) {
+        if (editing == lastEditing) return@LaunchedEffect
+        val was = lastEditing
+        lastEditing = editing
+        if (editing == null) {
+            unstash()
+            return@LaunchedEffect
+        }
+        if (was == null) stash = ComposerStash(pane.id, text, attachments.toList())
+        text = editing.text
+        attachments.clear()
+        draftFocus += 1
     }
     val dictation = remember { Dictation() }
     val startDictation = rememberDictationStarter(dictation)
@@ -3102,6 +3210,21 @@ private fun AgentComposer(
         val paths = attachments.mapNotNull { it.path }.map { if (it.contains(" ")) "\"$it\"" else it }
         var message = text.trim()
         if (paths.isNotEmpty()) message = (paths + message).filter { it.isNotEmpty() }.joinToString(" ")
+        // An edit goes in its message's place (AgentResend.kt): the chat
+        // goes back to before it, and this is sent from there.
+        editing?.let { edit ->
+            if (message.isEmpty()) return
+            val q = quote
+            val full = if (q == null) message else HerdrQuote.compose(q.text, message)
+            if (!onResend(HerdrEdit(edit.messageID, full))) return
+            if (q != null) onQuote(null)
+            error = null
+            notice = null
+            Haptics.notify(Haptics.Notify.Success)
+            text = ""
+            attachments.clear()
+            return
+        }
         val q = quote
         if (q == null || message.isEmpty()) {
             send(message)
@@ -3115,6 +3238,16 @@ private fun AgentComposer(
         Modifier.fillMaxWidth().padding(bottom = 8.dp).animateContentSize(Motion.snappy(), alignment = Alignment.BottomCenter),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        AnimatedVisibility(editing != null, enter = floatUpEnter(), exit = floatUpExit()) {
+            var last by remember { mutableStateOf(editing) }
+            if (editing != null) last = editing
+            last?.let { e ->
+                AgentEditingStrip(e.text) {
+                    Haptics.selection()
+                    onCancelEdit()
+                }
+            }
+        }
         AnimatedVisibility(quote != null, enter = floatUpEnter(), exit = floatUpExit()) {
             var last by remember { mutableStateOf(quote) }
             if (quote != null) last = quote
@@ -3298,7 +3431,7 @@ private fun AgentComposer(
             AgentComposerField(
                 text = text,
                 onTextChange = { text = it },
-                placeholder = placeholder,
+                placeholder = if (editing != null) "Edit message" else placeholder,
                 modifier = Modifier.weight(1f)
                     .composerGlass(RoundedCornerShape(Theme.Radius.composer))
                     .historySwipe { up ->
@@ -3431,7 +3564,10 @@ private fun Modifier.composerGlass(shape: androidx.compose.ui.graphics.Shape): M
  *  same words stopped twice still land. A rewind's message [replace]s the
  *  field, with a quiet [notice] under it (alone, when the code went back
  *  and the chat didn't). */
-class RestoredPrompt(val text: String, val replace: Boolean = false, val notice: String? = null)
+class RestoredPrompt(val text: String, val replace: Boolean = false, val notice: String? = null, val error: String? = null)
+
+/** A draft put aside while a sent message is edited, and its chat's. */
+private class ComposerStash(val paneID: String, val text: String, val attachments: List<ComposerAttachment>)
 
 /** The agent's slash commands above the field, narrowing as the name is typed. */
 @Composable

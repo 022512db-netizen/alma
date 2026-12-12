@@ -123,6 +123,8 @@ enum HerdrRewind {
     /// A rewind the Mac refused or couldn't do, as a sentence.
     struct Failure: LocalizedError, Equatable {
         let message: String
+        /// The Mac's code for it (agent_busy…), when it gave one.
+        var code: String? = nil
         var errorDescription: String? { message }
     }
 
@@ -205,7 +207,7 @@ enum HerdrRewind {
     static func done(status: Int, json: JSONValue?) throws -> Done {
         if status == 404 { throw tooOld }
         if let e = json?["error"], e.object != nil {
-            throw Failure(message: message(code: e["code"]?.string, detail: e["message"]?.string))
+            throw Failure(message: message(code: e["code"]?.string, detail: e["message"]?.string), code: e["code"]?.string)
         }
         guard (200..<300).contains(status) else { throw Failure(message: String(localized: "The computer answered with HTTP \(status).")) }
         return Done(text: json?["text"]?.string ?? "", files: json?["files"]?.int, sessionID: json?["session_id"]?.string)
