@@ -661,19 +661,35 @@ private val paragraphStyle: TextStyle get() = sysFont(17).copy(lineHeight = (tex
  * `LineHeightStyle.Trim`, which trims to the line's font metrics: CJK
  * fallback lines are taller than Inter's and kept most of it).
  */
-private fun Modifier.trimLineSpacing(): Modifier = fitLines(paragraphStyle.lineHeight, 1.5.dp)
+private fun Modifier.trimLineSpacing(text: FitText? = null): Modifier = fitLines(paragraphStyle.lineHeight, 1.5.dp, text)
+
+/** The text inside a [fitLines] box as it was last laid out (set from the
+ *  Text's `onTextLayout`, which runs inside its measure): its own lines. */
+internal class FitText {
+    var layout: androidx.compose.ui.text.TextLayoutResult? = null
+}
 
 /**
  * Android grows the first and last line to fit a fallback font's extents
  * (a CJK heading came out ~2.5pt taller than its fixed line height), while
  * SwiftUI keeps SF's line height for every script. Clamp the box to whole
- * lines of [lineHeight] less [trim] at each end, centred, never growing it.
+ * lines less [trim] at each end, centred, never growing it.
+ *
+ * The lines are the text's own ([text]), at the pitch they're drawn at.
+ * Counted from the box's height at [lineHeight], they came out one short or
+ * one over whenever the drawn pitch wasn't [lineHeight]: CJK lines grow to
+ * their fallback font, and with a larger font size Compose scales a line
+ * height with its font size, not as its own sp. A paragraph of 7 lines
+ * counted as 6 was clamped a line short and centred, so it ran half a line
+ * into the list item above and below (X: @Oxidane1).
  */
-internal fun Modifier.fitLines(lineHeight: TextUnit, trim: Dp = 0.dp): Modifier = this.layout { measurable, constraints ->
+internal fun Modifier.fitLines(lineHeight: TextUnit, trim: Dp = 0.dp, text: FitText? = null): Modifier = this.layout { measurable, constraints ->
     val p = measurable.measure(constraints)
     val lh = lineHeight.toPx()
-    val lines = kotlin.math.floor(p.height / lh + 0.3f).toInt().coerceAtLeast(1)
-    val target = (lines * lh - 2 * trim.toPx()).roundToInt().coerceAtMost(p.height).coerceAtLeast(0)
+    val t = text?.layout?.takeIf { it.lineCount > 0 && it.size.height == p.height }
+    val lines = t?.lineCount ?: kotlin.math.floor(p.height / lh + 0.3f).toInt().coerceAtLeast(1)
+    val pitch = if (t != null && lines > 1) (t.getLineBaseline(lines - 1) - t.getLineBaseline(0)) / (lines - 1) else lh
+    val target = (lines * pitch - 2 * trim.toPx()).roundToInt().coerceAtMost(p.height).coerceAtLeast(0)
     layout(p.width, target) { p.place(0, -(p.height - target) / 2) }
 }
 
@@ -740,7 +756,10 @@ private fun MdBlock(node: Node, ctx: MdCtx) {
         is Paragraph -> MdParagraph(node)
         is Heading -> {
             // The theme's `.padding(.top, 4/2)` is folded into [blockGap].
-            headingStyle(node.level).let { MdInlineText(node, it, Modifier.fitLines(it.lineHeight)) }
+            headingStyle(node.level).let { style ->
+                val fit = remember { FitText() }
+                MdInlineText(node, style, Modifier.fitLines(style.lineHeight, text = fit), fit = fit)
+            }
         }
         is BlockQuote -> {
             // The text colour, faint: the separator grey is the grey of the
@@ -786,7 +805,8 @@ private fun MdHtmlBlock(node: HtmlBlock, ctx: MdCtx) {
         MdChildren(doc, ctx)
     } else {
         val plain = remember(inner) { android.text.Html.fromHtml(inner, android.text.Html.FROM_HTML_MODE_COMPACT).toString().trim() }
-        if (plain.isNotEmpty()) Text(AnnotatedString(plain).untrackedCjk(), Modifier.trimLineSpacing(), style = paragraphStyle, color = LocalContentColor.current)
+        val fit = remember { FitText() }
+        if (plain.isNotEmpty()) Text(AnnotatedString(plain).untrackedCjk(), Modifier.trimLineSpacing(fit), style = paragraphStyle, color = LocalContentColor.current, onTextLayout = { fit.layout = it })
     }
 }
 
@@ -813,7 +833,8 @@ private fun MdParagraph(p: Paragraph) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { images.forEach { RemoteImage(it.destination ?: "") } }
         return
     }
-    MdInlineText(p, paragraphStyle, Modifier.trimLineSpacing())
+    val fit = remember { FitText() }
+    MdInlineText(p, paragraphStyle, Modifier.trimLineSpacing(fit), fit = fit)
 }
 
 /** What `inlines` found that needs inline content: favicons and math. */
@@ -823,7 +844,7 @@ private class InlineNeeds {
 }
 
 @Composable
-internal fun MdInlineText(node: Node, style: TextStyle, modifier: Modifier = Modifier, align: TextAlign? = null) {
+internal fun MdInlineText(node: Node, style: TextStyle, modifier: Modifier = Modifier, align: TextAlign? = null, fit: FitText? = null) {
     val accent = Theme.accent
     val code = Theme.Surface.inlineCode
     // Each web link gets its site's favicon in front (WebLinks), once fetched.
@@ -845,7 +866,10 @@ internal fun MdInlineText(node: Node, style: TextStyle, modifier: Modifier = Mod
     Text(
         s, modifier.textMarks(marks, style.fontSize) { layout.value },
         color = LocalContentColor.current, style = style, textAlign = align, inlineContent = content,
-        onTextLayout = { layout.value = it },
+        onTextLayout = {
+            fit?.layout = it
+            layout.value = it
+        },
     )
 }
 
@@ -1170,17 +1194,19 @@ private fun parseFence(source: String): Pair<String, String> {
 
 @Composable
 fun HighlightedCode(code: String, language: String, streaming: Boolean) {
-    val fit = Modifier.fitLines(IosFont.code.lineHeight)
+    val lines = remember { FitText() }
+    val fit = Modifier.fitLines(IosFont.code.lineHeight, text = lines)
+    val laidOut = { l: androidx.compose.ui.text.TextLayoutResult -> lines.layout = l }
     if (streaming || code.length > 20_000) {
-        Text(expandTabs(code), fit, style = IosFont.code, color = LocalContentColor.current, softWrap = false)
+        Text(expandTabs(code), fit, style = IosFont.code, color = LocalContentColor.current, softWrap = false, onTextLayout = laidOut)
     } else {
         val dark = LocalDark.current
         val cached = remember(code, language, dark) { MdCache.peekHighlighted(code, language, dark) }
         if (cached != null) {
-            Text(cached, fit, style = IosFont.code, softWrap = false)
+            Text(cached, fit, style = IosFont.code, softWrap = false, onTextLayout = laidOut)
         } else if (code.length <= 256) {
             val s = remember(code, language, dark) { MdCache.highlighted(code, language, dark) }
-            Text(s, fit, style = IosFont.code, softWrap = false)
+            Text(s, fit, style = IosFont.code, softWrap = false, onTextLayout = laidOut)
         } else {
             val asyncStyled by androidx.compose.runtime.produceState<androidx.compose.ui.text.AnnotatedString?>(null, code, language, dark) {
                 value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
@@ -1189,10 +1215,10 @@ fun HighlightedCode(code: String, language: String, streaming: Boolean) {
             }
             val s = asyncStyled
             if (s != null) {
-                Text(s, fit, style = IosFont.code, softWrap = false)
+                Text(s, fit, style = IosFont.code, softWrap = false, onTextLayout = laidOut)
             } else {
                 val plain = remember(code) { expandTabs(code) }
-                Text(plain, fit, style = IosFont.code, color = LocalContentColor.current, softWrap = false)
+                Text(plain, fit, style = IosFont.code, color = LocalContentColor.current, softWrap = false, onTextLayout = laidOut)
             }
         }
     }
