@@ -38,3 +38,31 @@ func TestSuggestionStoreFallsBackToQuiet(t *testing.T) {
 		t.Fatalf("a written row was written again: %v", quiet)
 	}
 }
+
+// The card's copy stands in for a row that never got its suggestion, and is
+// always saved as a new skill.
+func TestCardSuggestion(t *testing.T) {
+	parse := func(s string) *jsonx.Object {
+		v, err := jsonx.Parse([]byte(s))
+		if err != nil {
+			t.Fatal(err)
+		}
+		o, _ := jsonx.AsObject(v)
+		return o
+	}
+	got := cardSuggestion(parse(`{"accept":true,"suggestion":{"suggested":true,"name":"x","content":"# x","existingPath":"/etc/passwd","action":"updated"}}`))
+	if got == nil || got.Val("name") != "x" || got.Val("existingPath") != "" || got.Val("action") != "created" {
+		t.Fatalf("card suggestion %v", got)
+	}
+	for _, body := range []string{
+		`{"accept":true}`,
+		`{"accept":true,"suggestion":{"suggested":true,"name":"","content":"c"}}`,
+		`{"accept":true,"suggestion":{"suggested":true,"name":"x","content":""}}`,
+		`{"accept":true,"suggestion":{"suggested":false,"name":"x","content":"c"}}`,
+		`{"accept":true,"suggestion":"x"}`,
+	} {
+		if cardSuggestion(parse(body)) != nil {
+			t.Errorf("%s: took an unusable suggestion", body)
+		}
+	}
+}

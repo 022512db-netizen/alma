@@ -521,6 +521,13 @@ func (c *Client) FsBrowse(ctx context.Context, path string) (FsListing, error) {
 // SkillSuggestion answers a suggested skill on message id (POST
 // /api/skill-suggestions/:id): accept saves it, otherwise it is dismissed.
 // The card's new state also arrives as skill_extraction_progress.
-func (c *Client) SkillSuggestion(ctx context.Context, id string, accept bool) error {
-	return c.do(ctx, http.MethodPost, "/api/skill-suggestions/"+url.PathEscape(id), map[string]any{"accept": accept}, nil)
+// suggestion is the card's copy ({suggested, name, description, content}),
+// which the server falls back to when the message row lacks one; nil sends
+// none.
+func (c *Client) SkillSuggestion(ctx context.Context, id string, accept bool, suggestion map[string]any) error {
+	body := map[string]any{"accept": accept}
+	if suggestion != nil {
+		body["suggestion"] = suggestion
+	}
+	return c.do(ctx, http.MethodPost, "/api/skill-suggestions/"+url.PathEscape(id), body, nil)
 }

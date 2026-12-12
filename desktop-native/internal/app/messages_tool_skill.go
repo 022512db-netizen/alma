@@ -187,8 +187,9 @@ func (a *App) msgSkillSuggestion(c *ui.Context, p *theme.Palette, m *api.Message
 		}
 		pr.busy = true
 		id := m.ID
+		card := map[string]any{"suggested": true, "name": sk.Name, "description": sk.Description, "content": sk.Content}
 		go func() {
-			err := cl.SkillSuggestion(a.ctx, id, accept)
+			err := cl.SkillSuggestion(a.ctx, id, accept, card)
 			a.update(func() {
 				pr.busy = false
 				if err != nil {

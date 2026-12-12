@@ -58,6 +58,12 @@ func (s *Service) suggestion(w http.ResponseWriter, r *http.Request, raw []byte,
 			}
 		}
 	}
+	if sug == nil {
+		// A row that never got the suggestion (its write was lost) takes the
+		// one the card shows, sent with the answer; a row whose suggestion
+		// was already answered keeps its 409.
+		sug = cardSuggestion(b)
+	}
 	if sug == nil || sug.Val("suggested") != true {
 		httpx.Error(w, r, 409, "No skill suggestion on this message")
 		return nil
@@ -112,4 +118,25 @@ func (s *Service) store(ctx context.Context, id string, patch *jsonx.Object) {
 		return
 	}
 	s.storeQuiet(ctx, id, patch)
+}
+
+// cardSuggestion is the body's suggestion {suggested, name, content,
+// existingPath, …}, the card's copy, when it is a usable one.
+func cardSuggestion(b *jsonx.Object) *jsonx.Object {
+	o, ok := jsonx.AsObject(b.Val("suggestion"))
+	if !ok || o.Val("suggested") != true {
+		return nil
+	}
+	if name, _ := o.Val("name").(string); name == "" {
+		return nil
+	}
+	if content, _ := o.Val("content").(string); content == "" {
+		return nil
+	}
+	o = o.Clone()
+	// Only the row's own suggestion may update a skill in place: the
+	// card's copy is saved as a new one.
+	o.Set("existingPath", "")
+	o.Set("action", "created")
+	return o
 }
