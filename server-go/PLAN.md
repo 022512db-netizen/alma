@@ -28511,3 +28511,13 @@ Node's number. Node holds no ACP session for an agent Go runs, so prepare's
 toolDefinitionTokens 0, compactOverheadForWire `tools: null`. goACPNoTools
 (turnprep/presend.go) answers that in Go; composeOverhead sends tools null.
 A non-ACP turn with no tools still says why. Test: TestG419ACPNoTools.
+
+## G420 — context-usage deferrals say why
+
+"proxy GET /api/threads/:id/context-usage" woke Node for 3 users with no
+why: contextUsage (threadshttp/b49.go) returned bare errDefer, and the
+IdleGauge why (G358) sat on a ctx only the threadsRT call saw. Every
+deferral of the reader (effRows, buildEffective, storedUsage, estimate,
+the query string, the gauge and its fields) is now deferWhy(<fixed
+phrase>), and a gauge Node could not give carries the IdleGauge why
+("gauge: …") into the wake. TestG420UsageWhy.

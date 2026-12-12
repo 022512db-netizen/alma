@@ -277,7 +277,7 @@ func replyNote(v any) (string, error) {
 	}
 	excerpt, _ := o.Val("excerpt").(string)
 	if !cleanExcerpt(excerpt) {
-		return "", errDefer
+		return "", deferWhy("reply excerpt")
 	}
 	whose := "their own earlier message"
 	if o.Val("role") != "user" {
@@ -373,20 +373,20 @@ func localIn(at time.Time, zone string) (string, bool) {
 func sentAtLocal(iso, zone, hostZone string) (string, error) {
 	at, err := time.Parse(isoLayout, iso)
 	if err != nil {
-		return "", errDefer
+		return "", deferWhy("createdAt not ISO")
 	}
 	// "unknown" (what a client that cannot tell its zone records) is no
 	// zone ICU knows in any case: tryFormat throws and the host zone is used.
 	if zone != "" && !strings.EqualFold(zone, "unknown") {
 		local, ok := localIn(at, zone)
 		if !ok {
-			return "", errDefer // ICU may still read it
+			return "", deferWhy("sender zone Go cannot read") // ICU may still read it
 		}
 		return local + " sender local time", nil
 	}
 	local, ok := localIn(at, hostZone)
 	if !ok {
-		return "", errDefer
+		return "", deferWhy("host zone Go cannot read")
 	}
 	return local + " host local time; sender timezone not recorded", nil
 }
@@ -443,7 +443,7 @@ func jsText(v any) (string, bool, error) {
 	}
 	s, ok := v.(string)
 	if !ok {
-		return "", false, errDefer
+		return "", false, deferWhy("a text field not a string")
 	}
 	return s, true, nil
 }
@@ -477,11 +477,11 @@ func partText(p any) (string, error) {
 	}
 	o, ok := jsonx.AsObject(p)
 	if !ok {
-		return "", errDefer // part.type.startsWith throws
+		return "", deferWhy("a part not an object") // part.type.startsWith throws
 	}
 	typ, ok := o.Val("type").(string)
 	if !ok {
-		return "", errDefer
+		return "", deferWhy("a part type not a string")
 	}
 	switch {
 	case typ == "text":
@@ -575,7 +575,7 @@ func usageNum(o *jsonx.Object, k string) (float64, error) {
 	}
 	n, ok := v.(float64)
 	if !ok {
-		return 0, errDefer
+		return 0, deferWhy("a usage count not a number")
 	}
 	return n, nil
 }
@@ -612,7 +612,7 @@ func storedUsage(rows []effRow, msgs []any) (float64, bool, error) {
 		}
 		inN, ok := in.(float64)
 		if !ok {
-			return 0, false, errDefer
+			return 0, false, deferWhy("input tokens not a number")
 		}
 		out, err := usageNum(usage, "outputTokens")
 		if err != nil {
@@ -643,22 +643,22 @@ func effRows(msgs []any) ([]effRow, error) {
 		o := v.(*jsonx.Object)
 		msg, ok := jsonx.AsObject(o.Val("message"))
 		if !ok {
-			return nil, errDefer
+			return nil, deferWhy("message not an object")
 		}
 		meta, ok := jsonx.AsObject(o.Val("metadata"))
 		if !ok {
-			return nil, errDefer
+			return nil, deferWhy("row metadata not an object")
 		}
 		at, ok := o.Val("createdAt").(string)
 		if !ok || !strictISO.MatchString(at) {
-			return nil, errDefer
+			return nil, deferWhy("createdAt not strict ISO")
 		}
 		id, _ := o.Val("id").(string)
 		row := effRow{id: id, createdAt: at, meta: meta, msgID: msg.Val("id"), msgMeta: msg.Val("metadata"), msg: msg}
 		row.role, _ = msg.Val("role").(string)
 		if raw := msg.Val("role"); raw != nil {
 			if _, ok := raw.(string); !ok {
-				return nil, errDefer
+				return nil, deferWhy("role not a string")
 			}
 		}
 		switch p := msg.Val("parts").(type) {
@@ -666,7 +666,7 @@ func effRows(msgs []any) ([]effRow, error) {
 			row.parts, row.hasParts = p, true
 		default:
 			if jsonx.Truthy(p) {
-				return nil, errDefer
+				return nil, deferWhy("parts not an array")
 			}
 		}
 		rows[i] = row
@@ -727,7 +727,7 @@ func (s *Service) contextUsage(w http.ResponseWriter, r *http.Request, _ []byte,
 	}
 	q, ok := query(r)
 	if !ok {
-		return errDefer
+		return deferWhy("query string")
 	}
 	model := q["model"]
 	if model == "" {
@@ -775,14 +775,17 @@ func (s *Service) contextUsage(w http.ResponseWriter, r *http.Request, _ []byte,
 	}
 	var gauge *jsonx.Object
 	ctx := r.Context()
+	gaugeWhy := ""
 	if s.IdleGauge != nil {
-		var why string
-		gauge, why = s.IdleGauge(ctx, id, providerID, modelID) // G23: Node idle
-		ctx = httpx.WithDeferWhy(ctx, why)                     // G358: the wake says why
+		gauge, gaugeWhy = s.IdleGauge(ctx, id, providerID, modelID) // G23: Node idle
+		ctx = httpx.WithDeferWhy(ctx, gaugeWhy)                     // G358: the wake says why
 	}
 	if gauge == nil {
 		if gauge, err = s.threadsRT(ctx, "context-gauge", "threadId", id, "providerId", providerID, "modelId", modelID); err != nil || gauge == nil {
-			return errDefer
+			if gaugeWhy == "" {
+				gaugeWhy = "context gauge"
+			}
+			return deferWhy(gaugeWhy) // G420
 		}
 	}
 	window, ok1 := gauge.Val("contextWindow").(float64)
@@ -790,7 +793,7 @@ func (s *Service) contextUsage(w http.ResponseWriter, r *http.Request, _ []byte,
 	ratio, ok3 := gauge.Val("wireRatio").(float64)
 	hostZone, ok4 := gauge.Val("hostZone").(string)
 	if !ok1 || !ok2 || !ok3 || !ok4 {
-		return errDefer
+		return deferWhy("context gauge fields")
 	}
 	reserve, hasReserve = gauge.Val("outputReserve").(float64)
 	compact, hasCompact = gauge.Val("compactWindow").(float64)
