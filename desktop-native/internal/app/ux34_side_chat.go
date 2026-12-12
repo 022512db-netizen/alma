@@ -46,7 +46,7 @@ var (
 	ux34Prompt = map[string]string{} // a /side question waiting for its pane to load
 	ux34Quote  = map[string]string{} // a quoted selection waiting for its pane's composer
 	ux34Busy   = map[string]bool{}   // a main thread whose side chat is being made, or a side chat being brought back
-	ux34SideRE = regexp.MustCompile(`(?i)^\s*/side(?:\s+|$)`)
+	ux34SideRE = regexp.MustCompile(`(?i)^\s*/(?:side|btw)(?:\s+|$)`) // /btw as in Claude Code (Discord: xiaoyumuxi)
 )
 
 var piMessagesSquare = lucide(`<path d="M14 9a2 2 0 0 1-2 2H6l-4 4V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2z"></path><path d="M18 9h2a2 2 0 0 1 2 2v11l-4-4h-6a2 2 0 0 1-2-2v-1"></path>`)

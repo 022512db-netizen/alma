@@ -143,7 +143,7 @@ func (a *App) cmpSlashRefresh(key, text string) *cmpSlashState {
 		}
 		// ux34_side_chat.go: not in a side chat, which cannot start one
 		if sd := i18n.T("chat.sideChat.commandDescription", "Ask a side question with this thread's context, apart from it"); ux34Of(key) == nil &&
-			(search == "" || strings.Contains("side", lower) || strings.Contains(strings.ToLower(sd), lower)) {
+			(search == "" || strings.Contains("side", lower) || strings.Contains("btw", lower) || strings.Contains(strings.ToLower(sd), lower)) {
 			s.items = append(s.items, cmpSlashItem{kind: cmpSlashBuiltIn, id: "side", name: "side", label: "/side", desc: sd})
 		}
 		// composer_fork_cmd.go

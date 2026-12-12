@@ -11,12 +11,14 @@ func TestUx34SideCommand(t *testing.T) {
 		"/side":               "",
 		"/side why is this?":  "why is this?",
 		"  /SIDE  ok\nmore  ": "ok\nmore",
+		"/btw what's this?":   "what's this?",
+		"/BTW":                "",
 	} {
 		if q, ok := ux34SideCommand(in); !ok || q != want {
 			t.Errorf("%q: got %q %v, want %q", in, q, ok, want)
 		}
 	}
-	for _, in := range []string{"/sidebar", "ask /side", "/sides x", ""} {
+	for _, in := range []string{"/sidebar", "ask /side", "/sides x", "/btwx", "by the way /btw", ""} {
 		if _, ok := ux34SideCommand(in); ok {
 			t.Errorf("%q read as /side", in)
 		}
