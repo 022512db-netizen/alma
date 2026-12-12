@@ -5238,6 +5238,7 @@
         "noProject": "Open a chat in a project first"
     },
     "artifactsUi": {
+        "outline": "Outline",
         "dockFill": "Fill the window",
         "dockRestore": "Restore",
         "hdUnavailable": "This chat's folder can't be opened from here.",

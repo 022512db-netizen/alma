@@ -5230,6 +5230,7 @@
         "noProject": "请先打开一个项目里的对话"
     },
     "artifactsUi": {
+        "outline": "目录",
         "dockFill": "铺满窗口",
         "dockRestore": "还原",
         "hdUnavailable": "无法从这里打开这条对话的文件夹。",

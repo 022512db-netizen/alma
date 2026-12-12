@@ -5152,6 +5152,7 @@
         "noProject": "先にプロジェクト内のチャットを開いてください"
     },
     "artifactsUi": {
+        "outline": "目次",
         "dockFill": "ウィンドウいっぱいに表示",
         "dockRestore": "元に戻す",
         "hdUnavailable": "このチャットのフォルダはここから開けません。",

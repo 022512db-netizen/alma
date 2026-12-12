@@ -142,6 +142,9 @@ func (a *App) artPreviewHeader(c *ui.Context, p *theme.Palette, s *artState) {
 		ready := v.content != nil && !v.missing && !v.loading
 		if md && ready && !st.editing {
 			a.artMdSegment(c, p, s)
+			if artIsMarkdown(v.path) && !st.mdCode {
+				a.mdoButton(c, p, st, btn) // i955_outline.go
+			}
 		}
 		if md && ready && s.wsID != "" && a.c1ArtEditable(v) {
 			if st.editing {
@@ -389,6 +392,7 @@ func (a *App) artMdOptions(p *theme.Palette, s *artState) *markdown.Options {
 	fb1StreamdownMd(th, p) // fb1_markdown.go
 	st.md = markdown.Options{Theme: th}
 	st.md.Visible = func() ui.Rect { return st.mdVis } // W.Y.: a long file scrolled a frame a second
+	st.md.Around = a.mdoAround(st)                     // i955_outline.go: where each heading is
 	dark := p.Dark
 	st.md.CodeBlock = func(c *ui.Context, b *markdown.CodeBlockView) { a.artMdCodeBlock(c, b, s, dark) }
 	a.w1ArtMdExtras(p, s, &st.md)        // w1_files.go: links, math, images, mermaid
@@ -398,13 +402,23 @@ func (a *App) artMdOptions(p *theme.Palette, s *artState) *markdown.Options {
 
 func (a *App) artMarkdownView(c *ui.Context, p *theme.Palette, s *artState) {
 	o := a.artMdOptions(p, s)
-	sc := ui.Scroll(c.Key("art-pv-md")).Grow(1).FillWidth().MinHeight(0).TrackScroll(&s.files.mdScroll)
-	a.tkQuoteArea("md", sc.Bounds(), 0) // the quote popup (tk_quote.go)
-	s.files.mdVis = sc.Bounds()
-	sc.Children(func() {
-		ui.Column(c).FillWidth().Padding(13).Children(func() {
-			markdown.View(c, s.files.mdSource(), o) // md_frontmatter.go
+	st := &s.files
+	row := ui.Row(c.Key("art-pv-md-row")).Grow(1).FillWidth().MinHeight(0)
+	st.mdo.w = row.Bounds().W
+	row.Children(func() {
+		sc := ui.Scroll(c.Key("art-pv-md")).Grow(1).MinWidth(0).FillHeight().MinHeight(0).TrackScroll(&st.mdScroll)
+		a.tkQuoteArea("md", sc.Bounds(), 0) // the quote popup (tk_quote.go)
+		st.mdVis = sc.Bounds()
+		st.mdo.topSeen = false
+		sc.Children(func() {
+			ui.Column(c).FillWidth().Padding(13).Children(func() {
+				markdown.View(c, st.mdSource(), o) // md_frontmatter.go
+			})
 		})
+		a.mdoTrack(st)
+		if st.mdo.shown() {
+			a.mdoPanel(c, p, st) // i955_outline.go
+		}
 	})
 }
 
