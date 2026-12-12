@@ -6,12 +6,14 @@ package workspaces
 
 import (
 	"database/sql"
+	"encoding/base64"
 	"errors"
 	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -44,11 +46,11 @@ func (s *Service) gitWorkspace(w http.ResponseWriter, r *http.Request, db *sql.D
 
 // gitReadWorkspace is gitWorkspace for the routes that only run git (status,
 // diff, log, branches, remotes; since G386 also stage, unstage, discard,
-// commit, branch changes, push, pull, fetch and stash): on a remote
-// workspace they run it on the host over ssh, as Node's buildRemoteGitArgs
-// does (G378; kill switch ALMA_NODE_REMOTE_GIT=1). The routes that also
-// touch the workspace's files (init, worktrees, rebase, conflicts) stay
-// Node's there.
+// commit, branch changes, push, pull, fetch and stash; since G388 rebase):
+// on a remote workspace they run it on the host over ssh, as Node's
+// buildRemoteGitArgs does (G378; kill switch ALMA_NODE_REMOTE_GIT=1). init
+// and worktrees, which also write the workspace's folder, stay Node's
+// there.
 func (s *Service) gitReadWorkspace(w http.ResponseWriter, r *http.Request, db *sql.DB) (*workspace, *git, error) {
 	ws, err := s.lookup(w, r, db)
 	if err != nil || ws == nil {
@@ -64,7 +66,22 @@ func (s *Service) gitReadWorkspace(w http.ResponseWriter, r *http.Request, db *s
 	if err != nil {
 		return nil, nil, httpx.DeferBecause("remote workspace host")
 	}
-	return ws, &git{cwd: ws.Path(), ssh: spawn}, nil
+	g := &git{cwd: ws.Path(), ssh: spawn}
+	if s.RemoteCall != nil {
+		g.rfs = &remoteFS{ctx: r.Context(), host: ws.RemoteHostID(), call: s.RemoteCall}
+	}
+	return ws, g, nil
+}
+
+// gitFilesWorkspace is gitReadWorkspace for the routes that also read or
+// write the workspace's files (rebase state, conflicts): a remote one needs
+// its host daemon too (G388).
+func (s *Service) gitFilesWorkspace(w http.ResponseWriter, r *http.Request, db *sql.DB) (*workspace, *git, error) {
+	ws, g, err := s.gitReadWorkspace(w, r, db)
+	if err == nil && g != nil && g.ssh != nil && g.rfs == nil {
+		return nil, nil, httpx.DeferBecause("remote workspace file")
+	}
+	return ws, g, err
 }
 
 // fail answers a failed operation with 500 and prefix+message; a git that
@@ -880,7 +897,7 @@ func (s *Service) rebaseStatus(w http.ResponseWriter, r *http.Request, _ []byte,
 	if db == nil {
 		return errDefer
 	}
-	_, g, err := s.gitWorkspace(w, r, db)
+	_, g, err := s.gitFilesWorkspace(w, r, db)
 	if err != nil || g == nil {
 		return err
 	}
@@ -906,7 +923,7 @@ func (s *Service) rebaseStart(w http.ResponseWriter, r *http.Request, raw []byte
 	if !ok {
 		return errDefer
 	}
-	_, g, err := s.gitWorkspace(w, r, db)
+	_, g, err := s.gitReadWorkspace(w, r, db)
 	if err != nil || g == nil {
 		return err
 	}
@@ -946,7 +963,7 @@ func (s *Service) rebaseContinue(w http.ResponseWriter, r *http.Request, _ []byt
 	if db == nil {
 		return errDefer
 	}
-	_, g, err := s.gitWorkspace(w, r, db)
+	_, g, err := s.gitReadWorkspace(w, r, db)
 	if err != nil || g == nil {
 		return err
 	}
@@ -963,7 +980,7 @@ func (s *Service) rebaseAbort(w http.ResponseWriter, r *http.Request, _ []byte, 
 	if db == nil {
 		return errDefer
 	}
-	_, g, err := s.gitWorkspace(w, r, db)
+	_, g, err := s.gitReadWorkspace(w, r, db)
 	if err != nil || g == nil {
 		return err
 	}
@@ -979,7 +996,7 @@ func (s *Service) conflicts(w http.ResponseWriter, r *http.Request, _ []byte, _ 
 	if db == nil {
 		return errDefer
 	}
-	_, g, err := s.gitWorkspace(w, r, db)
+	_, g, err := s.gitFilesWorkspace(w, r, db)
 	if err != nil || g == nil {
 		return err
 	}
@@ -1000,7 +1017,7 @@ func (s *Service) resolveConflict(w http.ResponseWriter, r *http.Request, raw []
 	if !ok {
 		return errDefer
 	}
-	ws, g, err := s.gitWorkspace(w, r, db)
+	ws, g, err := s.gitFilesWorkspace(w, r, db)
 	if err != nil || g == nil {
 		return err
 	}
@@ -1009,6 +1026,9 @@ func (s *Service) resolveConflict(w http.ResponseWriter, r *http.Request, raw []
 	if filePath == "" || !ok1 || !ok2 {
 		httpx.Error(w, r, 400, "filePath and content are required")
 		return nil
+	}
+	if g.rfs != nil {
+		return s.remoteResolveConflict(w, r, ws, g, filePath, content)
 	}
 	// The path comes from the client and the tree from a git checkout
 	// (which can carry symlinks): it must land inside the repository.
@@ -1023,6 +1043,25 @@ func (s *Service) resolveConflict(w http.ResponseWriter, r *http.Request, raw []
 	if err := os.WriteFile(full, []byte(content), 0o666); err != nil {
 		httpx.Error(w, r, 500, nodeErr(err, "open", full))
 		return nil
+	}
+	if _, err := g.run("add", "--", filePath); err != nil {
+		return fail(w, r, "", err)
+	}
+	httpx.JSON(w, r, 200, obj("success", true))
+	return nil
+}
+
+// remoteResolveConflict is resolveConflict on a remote workspace (G388):
+// the resolved text is written through the host daemon, then staged over
+// ssh. Node writes it with the local fs there (NODE-BUG).
+func (s *Service) remoteResolveConflict(w http.ResponseWriter, r *http.Request, ws *workspace, g *git, filePath, content string) error {
+	full, ok := remoteEntry(ws.Path(), filePath, false)
+	if !ok {
+		httpx.Error(w, r, 403, "Access denied: path traversal detected")
+		return nil
+	}
+	if _, err := s.RemoteCall(r.Context(), ws.RemoteHostID(), "writeFile", map[string]any{"path": full, "b64": base64.StdEncoding.EncodeToString([]byte(content))}, 60*time.Second); err != nil {
+		return remoteFail(w, r, err, "", nil)
 	}
 	if _, err := g.run("add", "--", filePath); err != nil {
 		return fail(w, r, "", err)

@@ -29,6 +29,9 @@ type git struct {
 	// ssh is buildRemoteGitArgs for a remote workspace (G378): git runs on
 	// the host over ssh, with no local cwd.
 	ssh func(args []string) (file string, argv []string)
+	// rfs reads the remote workspace's files through its host daemon
+	// (G388); nil for a local one.
+	rfs *remoteFS
 }
 
 // spawnENOENT is the message of Node's spawn error event for a cwd that does
@@ -802,11 +805,11 @@ func exists(p string) bool {
 }
 
 func (g *git) rebaseInProgress() bool {
-	return exists(filepath.Join(g.cwd, ".git", "rebase-merge")) || exists(filepath.Join(g.cwd, ".git", "rebase-apply"))
+	return g.exists(g.join(".git", "rebase-merge")) || g.exists(g.join(".git", "rebase-apply"))
 }
 
-func readIntFile(p string) any {
-	b, err := os.ReadFile(p)
+func (g *git) readIntFile(p string) any {
+	b, err := g.readFile(p)
 	if err != nil {
 		return errParse
 	}
@@ -818,18 +821,18 @@ func readIntFile(p string) any {
 }
 
 func (g *git) rebaseProgress() any {
-	base := filepath.Join(g.cwd, ".git", "rebase-merge")
-	if !exists(base) {
-		base = filepath.Join(g.cwd, ".git", "rebase-apply")
-		if !exists(base) {
+	base := g.join(".git", "rebase-merge")
+	if !g.exists(base) {
+		base = g.join(".git", "rebase-apply")
+		if !g.exists(base) {
 			return nil
 		}
 	}
-	msgnum, end := filepath.Join(base, "msgnum"), filepath.Join(base, "end")
-	if !exists(msgnum) || !exists(end) {
+	msgnum, end := g.pathJoin(base, "msgnum"), g.pathJoin(base, "end")
+	if !g.exists(msgnum) || !g.exists(end) {
 		return nil
 	}
-	cur, total := readIntFile(msgnum), readIntFile(end)
+	cur, total := g.readIntFile(msgnum), g.readIntFile(end)
 	if cur == errParse || total == errParse {
 		return nil
 	}
@@ -849,7 +852,7 @@ func (g *git) conflicts() ([]any, error) {
 		if f == "" {
 			continue
 		}
-		b, err := os.ReadFile(filepath.Join(g.cwd, f))
+		b, err := g.readFile(g.join(f))
 		if err != nil {
 			continue
 		}

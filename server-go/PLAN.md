@@ -28051,3 +28051,16 @@ runWithWorkspaceHost scope, then asks the tool model. It now looks the row
 up with lookup and reads the diff through gitReadWorkspace (G378's ssh
 runner). Kill switch ALMA_NODE_REMOTE_GIT=1. Test
 TestG387RemoteCommitMessage (fake ssh = the test binary, mockllm model).
+
+## G388: a remote workspace's rebase and conflicts in Go
+
+Rebase start, continue and abort only run git: they take gitReadWorkspace
+(ssh). Rebase status and conflicts also look at .git/rebase-* and the
+conflicted files, and resolve writes the resolved file: Node does those
+with the local fs even for a remote workspace (NODE-BUG: a remote rebase
+never showed as in progress, its conflicts list came back empty, and a
+resolve wrote a local file). Go reads and writes them through the host
+daemon (remoteFS: stat, readFile, writeFile; POSIX joins), via
+gitFilesWorkspace, which defers ("remote workspace file") when there is no
+daemon. init and worktrees stay Node's for a remote workspace. Kill switch
+ALMA_NODE_REMOTE_GIT=1. Test TestG388RemoteRebase.
