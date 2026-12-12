@@ -148,17 +148,20 @@ type webSearcher struct {
 	// deepSeekDB reads Settings → Web Search → DeepSeek and the DeepSeek
 	// provider when the search runs (native_deepseekweb.go); nil: never.
 	deepSeekDB func() *sql.DB
+	// proxy is Settings → Web Search's own proxy (webSearchProxy), for
+	// Google in the app's web view; "" for Settings → Network's.
+	proxy string
 }
 
 func (t *turn) nativeWebSearch(ctx context.Context, in *jsjson.Object, web *nodebridge.TurnNativeWeb, msgs []ai.ModelMessage) (any, error) {
-	ws := &webSearcher{get: t.webGet, userAgent: web.UserAgent, engine: web.Engine, mcpWeb: t.newMCPWeb}
+	ws := &webSearcher{get: t.webGet, userAgent: web.UserAgent, engine: web.Engine, mcpWeb: t.newMCPWeb, proxy: webSearchProxy(ctx, t.r.DB)}
 	if webDeepSeekInGo() {
 		ws.deepSeekDB = t.r.DB
 	}
 	if (web.Engine == "google" || web.Engine == "deepseek") && t.r.IAB != nil {
 		if h := t.r.IAB(); h != nil {
 			ws.host = h
-			ws.redirect = googleRedirectTarget(t.r.DB, web.UserAgent)
+			ws.redirect = googleRedirectTarget(t.r.DB, web.UserAgent, ws.proxy)
 		}
 	}
 	return ws.run(ctx, in, msgs, t.messageStorageID(), time.Now())

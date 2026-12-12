@@ -14,7 +14,7 @@ import (
 )
 
 func TestGoogleScrapeBody(t *testing.T) {
-	b := googleScrapeBody("S16冠军是谁 a&b")
+	b := googleScrapeBody("S16冠军是谁 a&b", "")
 	if got := b.Val("url"); got != "https://www.google.com/search?q=S16%E5%86%A0%E5%86%9B%E6%98%AF%E8%B0%81+a%26b" {
 		t.Fatalf("url = %v", got)
 	}
@@ -131,7 +131,7 @@ func TestGoogleRedirectTarget(t *testing.T) {
 		w.WriteHeader(200)
 	}))
 	defer srv.Close()
-	resolve := googleRedirectTarget(func() *sql.DB { return nil }, "UA")
+	resolve := googleRedirectTarget(func() *sql.DB { return nil }, "UA", "")
 	if got := resolve(context.Background(), srv.URL+"/goto?url=x"); got != "https://liquipedia.net/s16" {
 		t.Fatalf("got %q", got)
 	}
@@ -140,5 +140,18 @@ func TestGoogleRedirectTarget(t *testing.T) {
 	}
 	if hits.Load() != 2 {
 		t.Fatalf("hits %d (the redirect must not be followed)", hits.Load())
+	}
+}
+
+func TestGoogleScrapeBodyProxy(t *testing.T) {
+	if b := googleScrapeBody("q", ""); b.Has("proxy") {
+		t.Fatal("no proxy set, yet the scrape names one")
+	}
+	if b := googleScrapeBody("q", "not a proxy://"); b.Has("proxy") {
+		t.Fatal("an unreadable proxy reached the scrape")
+	}
+	px, _ := jsonx.AsObject(googleScrapeBody("q", "socks5://u:p@127.0.0.1:1080").Val("proxy"))
+	if px == nil || px.Val("scheme") != "socks5" || px.Val("host") != "127.0.0.1" || px.Val("port") != float64(1080) || px.Val("username") != "u" || px.Val("password") != "p" {
+		t.Fatalf("proxy = %v", px)
 	}
 }

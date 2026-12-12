@@ -251,6 +251,16 @@ func (a *App) settingsWebSearch(c *ui.Context, p *theme.Palette) {
 				})
 			})
 		})
+		// Alma's own search and fetch through a proxy of their own, not
+		// Settings → Network's (Discord: xinmm; server-go webSearchProxy).
+		sAdvanced(c, p, "websearch", nil, func() {
+			sRowOf(c.Key("ws-proxy"), p, sRowSpec{
+				title: T("settings.webSearch.proxy", "Search proxy"),
+				desc:  T("settings.webSearch.proxyDesc", ""),
+				below: func() {
+					s.netSInput(c, p, "webSearch.proxy", "http://127.0.0.1:7890", false, true)
+				}})
+		})
 	})
 }
 

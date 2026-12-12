@@ -599,6 +599,9 @@ type netFetcher struct {
 	// proxy / IPv4 / CA dispatcher, but there is no settings User-Agent,
 	// no retry and no header timeout.
 	Plain bool
+	// Proxy, when it names one (ParseProxy), stands in for the stored
+	// network proxy (NetForwardVia).
+	Proxy string
 }
 
 var allowedURLByte = func() [256]bool {
@@ -802,6 +805,9 @@ func (f *netFetcher) Do(ctx context.Context, method, rawURL string, headers []he
 		}
 	}
 	loopback := isLoopbackHost(u.Hostname())
+	if p, ok := ParseProxy(f.Proxy); ok {
+		s.Proxy = p.p
+	}
 	ua := ""
 	if !loopback && !f.Plain {
 		ua = s.UserAgent

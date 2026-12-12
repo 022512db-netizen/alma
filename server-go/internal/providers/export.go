@@ -80,6 +80,9 @@ func (r *fetchResult) Text() string { return r.text() }
 // (Chromium's PAC lookup in Node) falls back to the proxy environment.
 type GlobalTransport struct {
 	DB func() *sql.DB
+	// Proxy, when it names one (ParseProxy), stands in for the stored
+	// network proxy: Settings → Web Search's own proxy (Discord: xinmm).
+	Proxy string
 }
 
 var envTransport = func() *http.Transport {
@@ -96,6 +99,9 @@ func (g GlobalTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		if db := g.DB(); db != nil {
 			s = loadNetSettings(req.Context(), db)
 		}
+	}
+	if p, ok := ParseProxy(g.Proxy); ok && !loopback {
+		s.Proxy = p.p
 	}
 	tr, err := transportFor(s, loopback)
 	if err != nil {
@@ -132,7 +138,13 @@ func ReadBody(resp *http.Response) ([]byte, error) {
 // retries (ctx.Err() is returned). network.proxy "system" and inputs this
 // port does not reproduce give ErrUnportedFetch.
 func NetForward(ctx context.Context, db func() *sql.DB, method, url string, headers []Header, body []byte) (*FetchResult, error) {
-	res, err := (&netFetcher{DB: db, Cancelable: true}).Do(ctx, method, url, headers, body)
+	return NetForwardVia(ctx, db, "", method, url, headers, body)
+}
+
+// NetForwardVia is NetForward through proxy (ParseProxy) in place of the
+// stored network proxy; "" or one that does not parse is NetForward.
+func NetForwardVia(ctx context.Context, db func() *sql.DB, proxy, method, url string, headers []Header, body []byte) (*FetchResult, error) {
+	res, err := (&netFetcher{DB: db, Cancelable: true, Proxy: proxy}).Do(ctx, method, url, headers, body)
 	if errors.Is(err, errUnported) || errors.Is(err, errSystemProxy) {
 		return nil, ErrUnportedFetch
 	}

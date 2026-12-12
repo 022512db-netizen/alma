@@ -1942,6 +1942,8 @@
             "deepseekNote": "Searches and page fetches go through DeepSeek's Search and Fetch APIs, with the key and address of your DeepSeek provider (billed per request). Without a DeepSeek provider, Google is used.",
             "mcp": "MCP server",
             "mcpNote": "WebSearch and WebFetch go through this MCP server's own search and fetch tools (for example Magpie's web_search and web_fetch). If it has no fetch tool, or a call fails, Alma searches and fetches as usual.",
+            "proxy": "Search proxy",
+            "proxyDesc": "Alma's own search and the pages WebSearch and WebFetch read go through this proxy instead of the one in Network, e.g. http://127.0.0.1:7890 or socks5://127.0.0.1:1080. Leave it empty to use Network's.",
             "mcpNone": "No connected MCP server has a web search tool. Add one in Settings → MCP Servers first.",
             "engineDescription": "Choose which search engine to use for web searches. Google is recommended for general searches, while Xiaohongshu is useful for Chinese lifestyle and shopping content.",
             "googleSettings": "Google Search Settings",

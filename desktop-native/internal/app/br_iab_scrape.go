@@ -95,7 +95,17 @@ func (a *App) brIabScrape(body map[string]any) (int, any) {
 	if sess == nil {
 		return brIabFail(errors.New("The app did not answer in time."))
 	}
-	x3SessionProxy(sess) // x3_webproxy.go: Settings → Network's proxy
+	px, hasPx := brScrapeProxyOf(body["proxy"]) // br_scrape_proxy.go: Settings → Web Search's own proxy
+	if hasPx {
+		if ps := brScrapeProxySession(px); ps != nil {
+			sess = ps
+		} else {
+			hasPx = false
+		}
+	}
+	if !hasPx {
+		x3SessionProxy(sess) // x3_webproxy.go: Settings → Network's proxy
+	}
 	v, err := a.win.NewWebView(mygo.WebViewOptions{
 		BackgroundColor: "#ffffff",
 		Page: mygo.PageOptions{
@@ -112,7 +122,11 @@ func (a *App) brIabScrape(body map[string]any) (int, any) {
 	}
 	defer v.Destroy()
 	pg := v.Page()
-	x3ProxyAuth(pg) // x3_webproxy.go: setupProxyAuth
+	if hasPx {
+		pg.SetAuthHandler(brScrapeProxyAuth(px))
+	} else {
+		x3ProxyAuth(pg) // x3_webproxy.go: setupProxyAuth
+	}
 	p := brIabView{v}
 	if runtime.GOOS == "darwin" {
 		if cur, _ := brScrapeEval(ctx, pg, "navigator.userAgent"); cur != nil {

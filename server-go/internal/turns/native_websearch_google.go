@@ -40,7 +40,8 @@ const (
 )
 
 // googleScrapeBody is the "scrape" request for query (webSearch.ts googleScrapeRequest).
-func googleScrapeBody(query string) *jsonx.Object {
+// proxy is Settings → Web Search's own (webSearchProxy); "" for none.
+func googleScrapeBody(query, proxy string) *jsonx.Object {
 	o := jsonx.NewObject()
 	o.Set("url", "https://www.google.com/search?q="+googleQueryEscape(query))
 	// The whole page is parsed: the results arrive in its HTML, and the
@@ -49,6 +50,9 @@ func googleScrapeBody(query string) *jsonx.Object {
 	o.Set("blocked", googleBlockedJS)
 	o.Set("extract", googleSerpExtractJS)
 	o.Set("timeoutMs", float64(googleScrapeTimeoutMs))
+	if px := webScrapeProxy(proxy); px != nil {
+		o.Set("proxy", px)
+	}
 	return o
 }
 
@@ -91,7 +95,7 @@ func (ws *webSearcher) googleViaHost(ctx context.Context, query string) []serpRe
 	if ws.engine != "google" && ws.engine != "deepseek" || ws.host == nil || !ws.host.Connected() {
 		return nil
 	}
-	status, body := ws.host.Request(ctx, "scrape", googleScrapeBody(query))
+	status, body := ws.host.Request(ctx, "scrape", googleScrapeBody(query, ws.proxy))
 	o, _ := jsonx.AsObject(body)
 	if status != 200 || o == nil || o.Val("success") != true {
 		msg, _ := iabErrorOf(o)
@@ -160,9 +164,9 @@ func (ws *webSearcher) resolveGoogleRedirects(ctx context.Context, in []serpResu
 
 // googleRedirectTarget is where a /goto link points, asked as a click on a
 // Google page would (a Referer), without following; "" when it does not say.
-func googleRedirectTarget(db func() *sql.DB, userAgent string) func(ctx context.Context, rawURL string) string {
+func googleRedirectTarget(db func() *sql.DB, userAgent, proxy string) func(ctx context.Context, rawURL string) string {
 	client := &http.Client{
-		Transport:     providers.GlobalTransport{DB: db},
+		Transport:     providers.GlobalTransport{DB: db, Proxy: proxy},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 	return func(ctx context.Context, rawURL string) string {
