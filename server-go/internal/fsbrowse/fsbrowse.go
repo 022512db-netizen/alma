@@ -34,8 +34,16 @@ const Group = "fs"
 const limit = 2000
 
 // Register adds the routes.
-func Register(r *router.Registry) {
-	r.Handle(http.MethodGet, "/api/fs/browse", Group, false, browse)
+func Register(r *router.Registry) { RegisterIdle(r, nil) }
+
+// RegisterIdle is Register with nodeIdle: while it says Node is idle, a
+// folder with a name outside printable ASCII (or a digit run numericKey
+// cannot hold) is sorted by SortNamesLoose here rather than starting Node
+// for ICU's exact order (G441).
+func RegisterIdle(r *router.Registry, nodeIdle func() bool) {
+	r.Handle(http.MethodGet, "/api/fs/browse", Group, false, func(w http.ResponseWriter, r *http.Request, b []byte, x bool) error {
+		return browse(w, r, b, x, nodeIdle != nil && nodeIdle())
+	})
 	r.Handle(http.MethodPost, "/api/fs/mkdir", Group, true, mkdir) // mkdir.go
 }
 
@@ -149,7 +157,7 @@ func plainASCII(s string) bool {
 	return true
 }
 
-func browse(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
+func browse(w http.ResponseWriter, r *http.Request, _ []byte, _ bool, loose bool) error {
 	if winOff() {
 		return httpx.ErrDefer
 	}
@@ -205,15 +213,17 @@ func browse(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
 		default:
 			continue
 		}
-		if !plainASCII(name) {
-			return httpx.ErrDefer
+		if !plainASCII(name) && !loose {
+			return httpx.DeferBecause("folder name outside ascii")
 		}
 		names = append(names, name)
 	}
 	// os.ReadDir's byte order is libuv scandir's (strcmp), so the stable
 	// sort leaves ties where Node's leaves them.
-	if !sortNames(names) {
-		return httpx.ErrDefer
+	if loose {
+		SortNamesLoose(names)
+	} else if !sortNames(names) {
+		return httpx.DeferBecause("long digit run")
 	}
 
 	out := jsonx.NewObject()

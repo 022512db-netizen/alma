@@ -1555,7 +1555,7 @@ func New(cfg Config) *Server {
 	pluginspath.Register(r)
 	s.Plugins = &plugins.Service{DB: s.DB, Host: s.pluginsHost, ResolveSystemProxy: s.systemProxy} // B94; G22: idle answers; G363
 	plugins.Register(r, s.Plugins)
-	fsbrowse.Register(r)
+	fsbrowse.RegisterIdle(r, func() bool { return s.idleFor("FS_BROWSE") }) // G441
 	rtkstats.Register(r)
 	ghstatus.Register(r)
 	s.Poppy = &poppy.Service{DataDir: s.cfg.DataDir, DB: s.DB}

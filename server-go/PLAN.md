@@ -28718,3 +28718,12 @@ updatedAt while the file stays missing or unchanged (load()'s cache is
 keyed on the mtime), a new one when that changes. JSON null (load()'s
 catch) and an object without updatedAt (the spread keeps emptyData's) are
 answered too.
+
+### G441: the folder picker lists a folder with a CJK or accented name in Go
+
+PostHog: "proxy GET /api/fs/browse" (2597). One folder name outside
+printable ASCII (文档, écrit) sent the whole listing to Node for ICU's
+localeCompare order. While Node is idle the listing is now sorted by
+SortNamesLoose (Go's root collator, as herdr's dirs picker already does);
+with Node up it stays Node's, the wake saying "folder name outside ascii"
+or "long digit run". ALMA_NODE_GEN_LAZY_FS_BROWSE=1 turns this off.
