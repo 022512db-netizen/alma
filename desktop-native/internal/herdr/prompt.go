@@ -208,7 +208,9 @@ func MoveKeys(n int) []string {
 }
 
 var (
-	rePromptOption  = regexp.MustCompile(`^([❯›>]\s*)?(\d{1,2})[.)]\s+(.+)$`)
+	// A choice's text may start on the row under its number (agy wraps a
+	// long one there): the number alone is a row of it too.
+	rePromptOption  = regexp.MustCompile(`^([❯›>]\s*)?(\d{1,2})[.)](?:\s+(.+))?$`)
 	rePromptClosing = regexp.MustCompile(`^([❯›>]\s*)?(Submit|Next)(\s{3,}.*)?$`)
 	rePromptBox     = regexp.MustCompile(`^\[([ xX✓✔☒])\]\s+`)
 	reIndented3     = regexp.MustCompile(`^ {3}`)
@@ -277,7 +279,17 @@ func ParsePrompt(screen string) *PendingPrompt {
 		}
 		return false
 	}
+	wrapAt := -1 // the row a choice ends on, while the next may go on with it
 	for i, line := range lines {
+		if i == wrapAt+1 && len(current) > 0 && promptWraps(raw[i], line) {
+			o := &current[len(current)-1]
+			o.Label = promptJoin(o.Label, line)
+			wrapAt = i
+			if len(current) >= 2 {
+				best = &bestT{start, i, current, submit}
+			}
+			continue
+		}
 		if c := rePromptClosing.FindStringSubmatch(line); c != nil && len(current) > 0 && anyChecked() {
 			submit = &submitT{label: c[2], after: len(current), selected: c[1] != ""}
 			if len(current) >= 2 {
@@ -309,6 +321,7 @@ func ParsePrompt(screen string) *PendingPrompt {
 		next := make([]PromptOption, len(current), len(current)+1)
 		copy(next, current)
 		current = append(next, PromptOption{Number: n, Label: label, Selected: m[1] != "", Checked: checked})
+		wrapAt = i
 		if len(current) >= 2 {
 			best = &bestT{start, i, current, submit}
 		}
@@ -367,6 +380,35 @@ func ParsePrompt(screen string) *PendingPrompt {
 		}
 	}
 	return p
+}
+
+// promptWraps: row (raw, and line trimmed) goes on with the choice above
+// it. agy draws its choices two columns in and wraps a long one back to the
+// first column, or puts it all under the number when it doesn't fit beside
+// it (Chinese, X: @blankrezzz); the choice read only its first row, or
+// nothing. A row level with the choices, an indented description (Claude
+// Code's), a framed row, the keys under them or a rule is not the choice's.
+func promptWraps(raw, line string) bool {
+	if line == "" || raw == "" || raw[0] == ' ' || raw[0] == '\t' || trimFrame(raw) != strings.TrimSpace(raw) {
+		return false
+	}
+	if rePromptOption.MatchString(line) || rePromptClosing.MatchString(line) || isRule(line) || allIn(line, "─━═╭╮╰╯") {
+		return false
+	}
+	return !rePromptHint.MatchString(reParen.ReplaceAllString(line, ""))
+}
+
+// promptJoin is a choice's label with the row it wraps onto: a space between
+// words, none between Chinese or Japanese characters.
+func promptJoin(label, more string) string {
+	if label == "" {
+		return more
+	}
+	l, m := []rune(label), []rune(more)
+	if promptCellWidth(string(l[len(l)-1])) == 2 && promptCellWidth(string(m[0])) == 2 {
+		return label + more
+	}
+	return label + " " + more
 }
 
 // reSpaceToggle: the keys line says Space ticks a box.

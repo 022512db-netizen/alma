@@ -691,13 +691,22 @@ struct PendingPrompt: Equatable, Sendable {
             raw = Array(whole[off...])
         }
         let lines = raw.map { $0.trimmingCharacters(in: frame) }
-        let pattern = /^([❯›>]\s*)?(\d{1,2})[.)]\s+(.+)$/
+        // A choice's text may start on the row under its number (agy wraps a
+        // long one there): the number alone is a row of it too.
+        let pattern = /^([❯›>]\s*)?(\d{1,2})[.)](?:\s+(.+))?$/
         let closing = /^([❯›>]\s*)?(Submit|Next)(\s{3,}.*)?$/
         var best: (start: Int, end: Int, options: [Option], submit: Submit?)?
         var current: [Option] = []
         var submit: Submit?
         var start = 0
+        var wrapAt = -1 // the row a choice ends on, while the next may go on with it
         for (i, line) in lines.enumerated() {
+            if i == wrapAt + 1, !current.isEmpty, wraps(raw[i], line) {
+                current[current.count - 1].label = join(current[current.count - 1].label, line)
+                wrapAt = i
+                if current.count >= 2 { best = (start, i, current, submit) }
+                continue
+            }
             if let m = line.wholeMatch(of: closing), !current.isEmpty, current.contains(where: { $0.checked != nil }) {
                 submit = Submit(label: String(m.output.2), after: current.count, selected: m.output.1 != nil)
                 if current.count >= 2 { best = (start, i, current, submit) }
@@ -714,13 +723,14 @@ struct PendingPrompt: Equatable, Sendable {
                 submit = nil
                 continue
             }
-            var label = String(m.output.3)
+            var label = m.output.3.map(String.init) ?? ""
             var checked: Bool?
             if let box = label.prefixMatch(of: #/\[([ xX✓✔☒])\]\s+/#) {
                 checked = box.output.1 != " "
                 label = String(label[box.range.upperBound...])
             }
             current.append(Option(number: n, label: label, selected: m.output.1 != nil, checked: checked))
+            wrapAt = i
             if current.count >= 2 { best = (start, i, current, submit) }
         }
         guard let best else { return parseBare(raw) }
@@ -879,6 +889,28 @@ struct PendingPrompt: Equatable, Sendable {
     static func screenAsks(_ plain: String) -> Bool { screenDialog(plain) && parse(plain) != nil }
 
     private static func isRule(_ t: String) -> Bool { t.count >= 3 && t.allSatisfy { "─━═".contains($0) } }
+
+    /// Whether a row (`raw`, and `line` frame-trimmed) goes on with the
+    /// choice above it. agy draws its choices two columns in and wraps a long
+    /// one back to the first column, or puts it all under the number when it
+    /// doesn't fit beside it (Chinese, X: @blankrezzz). A row level with the
+    /// choices, an indented description (Claude Code's), a framed row, the
+    /// keys under them or a rule is not the choice's.
+    private static func wraps(_ raw: String, _ line: String) -> Bool {
+        guard !line.isEmpty, let first = raw.unicodeScalars.first, let last = raw.trimmingCharacters(in: .whitespaces).unicodeScalars.last,
+              !frame.contains(first), !"│┃║".unicodeScalars.contains(last) else { return false }
+        if line.wholeMatch(of: /^([❯›>]\s*)?(\d{1,2})[.)](?:\s+(.+))?$/) != nil || line.wholeMatch(of: /^([❯›>]\s*)?(Submit|Next)(\s{3,}.*)?$/) != nil { return false }
+        if line.allSatisfy({ "─━═╭╮╰╯".contains($0) }) { return false }
+        let keys = line.contains("(") ? parenRe.stringByReplacingMatches(in: line, range: NSRange(line.startIndex..., in: line), withTemplate: "") : line
+        return hint.firstMatch(in: keys, range: NSRange(keys.startIndex..., in: keys)) == nil
+    }
+
+    /// A choice's label with the row it wraps onto: a space between words,
+    /// none between Chinese or Japanese characters.
+    private static func join(_ label: String, _ more: String) -> String {
+        guard let l = label.last, let m = more.first else { return label + more }
+        return TerminalCells.width(of: l) == 2 && TerminalCells.width(of: m) == 2 ? label + more : label + " " + more
+    }
 
     /// The rows of HERDR Core's messages (`<hc>…</hc>`) blanked, the row
     /// count kept. Typed into an agent they stay on its screen, and may

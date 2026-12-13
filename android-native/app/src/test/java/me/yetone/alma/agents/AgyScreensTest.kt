@@ -56,6 +56,41 @@ class AgyScreensTest {
         assertFalse(PendingPrompt.inputBoxShows(question))
     }
 
+    /** X: @blankrezzz, 2026-12-13: agy 1.5.30 wraps a long choice back to
+     *  the first column, or puts it all under its number (Chinese). The
+     *  choices read their first row only, or the keys line as one more. */
+    @Test
+    fun agyWrappedChoicesReadWhole() {
+        val w = PendingPrompt.parse(fixture("question-wrapped.txt"))!!
+        assertEquals("Question 1/1: Which database would you like to use?", w.question)
+        assertEquals(
+            listOf(
+                "(Recommended) PostgreSQL - A powerful, open-source object-relational database system known for reliability, feature robustness, and ACID compliance.",
+                "SQLite - A lightweight, serverless, self-contained SQL database engine ideal for local storage, embedded apps, and small-to-medium workloads.",
+                "MySQL - A widely used open-source relational database management system optimized for high-read web applications and broad ecosystem support.",
+                "DuckDB - An in-process analytical SQL database management system designed for fast OLAP queries on structured data.",
+                "Write-in...",
+            ),
+            w.options.map { it.label },
+        )
+        assertEquals(0, w.cursor)
+        val cjk = fixture("question-cjk.txt")
+        val c = PendingPrompt.parse(cjk)!!
+        assertEquals("Question 1/1: 下一步先做哪件事？", c.question)
+        assertEquals(
+            listOf(
+                "(Recommended) 梳理当前工作区与代码结构：先快速浏览项目目录、关键配置文件与最近提交记录，明确当前上下文与待办事项。",
+                "编写或运行自动化测试：针对核心模块补充单元测试或集成测试，并在合适的测试环境上运行验证，确保现有功能稳定可靠。",
+                "排查并修复已知问题或性能瓶颈：定位近期出现的报错、边界情况或性能退化点，量化基线后再进行针对性的修复与优化。",
+                "整理文档与发布准备：更新接口说明、使用指南或变更日志，检查配置与依赖项是否完整，为后续交付或合并做好准备。",
+                "Write-in...",
+            ),
+            c.options.map { it.label },
+        )
+        assertEquals(0, c.cursor)
+        assertFalse(PendingPrompt.inputBoxShows(cjk))
+    }
+
     /** Discord: BigXiaXia, 2026-12-10: agy's multiple choice ticks a box
      *  with Space; Enter answers the question, so a pick skipped it. */
     @Test

@@ -80,7 +80,8 @@ export function moveKeys(n: number): string[] {
 }
 
 const FRAME = /^[│┃║\s]+|[│┃║\s]+$/g;
-const OPTION = /^([❯›>]\s*)?(\d{1,2})[.)]\s+(.+)$/u;
+// A choice's text may start on the row under its number (agy wraps a long one there): the number alone is a row of it too.
+const OPTION = /^([❯›>]\s*)?(\d{1,2})[.)](?:\s+(.+))?$/u;
 const CLOSING = /^([❯›>]\s*)?(Submit|Next)(\s{3,}.*)?$/u;
 const BOX = /^\[([ xX✓✔☒])\]\s+/u;
 
@@ -137,7 +138,15 @@ export function parsePrompt(screen: string): PendingPrompt | null {
     let current: PromptOption[] = [];
     let submit: Submit | null = null;
     let start = 0;
+    let wrapAt = -1; // the row a choice ends on, while the next may go on with it
     lines.forEach((line, i) => {
+        if (i === wrapAt + 1 && current.length && promptWraps(raw[i], line)) {
+            const last = current[current.length - 1];
+            current = [...current.slice(0, -1), { ...last, label: promptJoin(last.label, line) }];
+            wrapAt = i;
+            if (current.length >= 2) best = { start, end: i, options: current, submit };
+            return;
+        }
         const close = CLOSING.exec(line);
         if (close && current.length && current.some(o => o.checked !== null)) {
             submit = { label: close[2], after: current.length, selected: close[1] !== undefined };
@@ -156,7 +165,7 @@ export function parsePrompt(screen: string): PendingPrompt | null {
             submit = null;
             return;
         }
-        let label = m[3];
+        let label = m[3] ?? '';
         let checked: boolean | null = null;
         const box = BOX.exec(label);
         if (box) {
@@ -164,6 +173,7 @@ export function parsePrompt(screen: string): PendingPrompt | null {
             label = label.slice(box[0].length);
         }
         current = [...current, { number: n, label, selected: m[1] !== undefined, checked }];
+        wrapAt = i;
         if (current.length >= 2) best = { start, end: i, options: current, submit };
     });
     const found = best as { start: number; end: number; options: PromptOption[]; submit: Submit | null } | null;
@@ -351,6 +361,25 @@ function trustChoice(lines: string[]): PendingPrompt | null {
     if (!asks.length) return null;
     const question = [...asks].reverse().find(l => l.includes('?')) ?? asks[asks.length - 1];
     return { question, options, context: null, submit: null, cursor };
+}
+
+/**
+ * Whether a row (raw, and `line` frame-trimmed) goes on with the choice above it. agy draws its choices two
+ * columns in and wraps a long one back to the first column, or puts it all under the number when it doesn't
+ * fit beside it (Chinese, X: @blankrezzz). A row level with the choices, an indented description (Claude
+ * Code's), a framed row, the keys under them or a rule is not the choice's.
+ */
+function promptWraps(raw: string, line: string): boolean {
+    if (!line || !raw || /^[\s│┃║]/.test(raw) || /[│┃║]\s*$/.test(raw)) return false;
+    if (OPTION.test(line) || CLOSING.test(line) || allIn(line, '─━═╭╮╰╯')) return false;
+    return !HINT.test(line.replace(/\([^()]*\)/g, ''));
+}
+
+/** A choice's label with the row it wraps onto: a space between words, none between Chinese or Japanese characters. */
+function promptJoin(label: string, more: string): string {
+    if (!label) return more;
+    const l = graphemes(label);
+    return cellWidth(l[l.length - 1]) === 2 && cellWidth(graphemes(more)[0] ?? '') === 2 ? label + more : `${label} ${more}`;
 }
 
 const HINT =

@@ -182,14 +182,31 @@ func TestInstallBootSkills(t *testing.T) {
 		}
 	}
 	// A folder where the file goes: readFileSync throws, it is skipped.
-	blocked := filepath.Join(home, ".agents", "skills", SwarmSkillName, "SKILL.md")
+	blocked := filepath.Join(home, ".claude", "skills", LeadSkillName, "SKILL.md")
 	if err := os.MkdirAll(blocked, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// Alma's swarm stays out of ~/.agents/skills, where agy has its own
+	// /swarm (X: @blankrezzz): the copy an older Alma wrote there goes.
+	agy := filepath.Join(home, ".agents", "skills", SwarmSkillName, "SKILL.md")
+	if err := os.MkdirAll(filepath.Dir(agy), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(agy, []byte("old\n"+Marker+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	pending := BootSkillsPending(home, env)
 	written := InstallBootSkills(home, env)
-	if len(written) != 18 || len(pending) != 18 {
-		t.Fatalf("written %d %v, pending %d %v; want 18", len(written), written, len(pending), pending)
+	if len(written) != 17 || len(pending) != 17 {
+		t.Fatalf("written %d %v, pending %d %v; want 17", len(written), written, len(pending), pending)
+	}
+	if _, err := os.Stat(filepath.Dir(agy)); err == nil {
+		t.Fatal("Alma's swarm left in ~/.agents/skills")
+	}
+	for _, f := range written {
+		if f == agy {
+			t.Fatal("swarm written to ~/.agents/skills")
+		}
 	}
 	for _, f := range written {
 		b, _ := os.ReadFile(f)

@@ -14,7 +14,13 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
-func hdcIsAsk(t *herdr.ToolCall) bool { return t != nil && t.Name == "AskUserQuestion" }
+// hdcIsAsk: a question for the person, Claude Code's AskUserQuestion or
+// agy's ask_question (the transcript names it ask_user_question, in Claude
+// Code's shape). agy's read as a plain step, its choices folded away (X:
+// @blankrezzz).
+func hdcIsAsk(t *herdr.ToolCall) bool {
+	return t != nil && (t.Name == "AskUserQuestion" || t.Name == "ask_user_question")
+}
 
 // hdcAskQuestions is the call's questions, in order.
 func hdcAskQuestions(t *herdr.ToolCall) []string {

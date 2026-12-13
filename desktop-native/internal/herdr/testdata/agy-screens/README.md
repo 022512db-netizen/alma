@@ -22,3 +22,9 @@ left out, and rules wider than 80 columns are cut to 80.
   showed the turn finished).
 - `file-permission`: agy 1.5.27's "Allow creation of this file?" for a file
   outside the workspace, three numbered choices, the input box gone.
+- `question-wrapped`: agy 1.5.30's ask_question in a 100-column pane, four
+  choices with a sentence each. agy wraps each back to the first column
+  (X: @blankrezzz, 2026-12-13: only the first row was read).
+- `question-cjk`: the same in Chinese in an 80-column pane. A choice that
+  doesn't fit beside its number goes all on the rows under it ("  2." alone),
+  and the list read as one without numbers, the keys line a sixth choice.

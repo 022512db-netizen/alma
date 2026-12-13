@@ -14,6 +14,10 @@ installs the `swarm` skill (`alma-swarm` in each agent's skills folder,
 `electron/swarm/skill.ts`); it tells the agent how to run the swarm with
 `alma swarm …`. The first `alma swarm add` makes that chat the coordinator.
 
+The skill stays out of `~/.agents/skills` (`skillStaysOut`): Antigravity CLI
+reads that folder too, and with Alma's `swarm` there beside its own `/swarm`
+it ran one or the other. An agy chat's `/swarm` is agy's own.
+
 ## Pieces
 
 | Where | What |

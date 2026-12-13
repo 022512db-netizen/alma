@@ -33,7 +33,9 @@ func TestCtHerdrSkillsBoot(t *testing.T) {
 	want := map[string]string{}
 	for _, d := range []string{".claude", ".agents", ".pi/agent", ".omp/agent"} {
 		want[filepath.Join(home, d, "skills", herdr.SendSkillName, "SKILL.md")] = herdr.SendSkill
-		want[filepath.Join(home, d, "skills", herdr.SwarmSkillName, "SKILL.md")] = herdr.SwarmSkill
+		if d != ".agents" { // agy's own /swarm reads ~/.agents (herdr.SkillStaysOut)
+			want[filepath.Join(home, d, "skills", herdr.SwarmSkillName, "SKILL.md")] = herdr.SwarmSkill
+		}
 	}
 	// The user's own copy (no marker) stays as it is.
 	want[filepath.Join(home, ".pi/agent/skills", herdr.SwarmSkillName, "SKILL.md")] = "my swarm\n"
@@ -86,7 +88,9 @@ func TestCtHerdrSkillsSetting(t *testing.T) {
 	managed := map[string]string{}
 	for _, d := range []string{".claude", ".agents", ".pi/agent", ".omp/agent"} {
 		managed[filepath.Join(home, d, "skills", herdr.SendSkillName, "SKILL.md")] = herdr.SendSkill
-		managed[filepath.Join(home, d, "skills", herdr.SwarmSkillName, "SKILL.md")] = herdr.SwarmSkill
+		if d != ".agents" { // agy's own /swarm reads ~/.agents (herdr.SkillStaysOut)
+			managed[filepath.Join(home, d, "skills", herdr.SwarmSkillName, "SKILL.md")] = herdr.SwarmSkill
+		}
 	}
 	delete(managed, own)
 	read := func(f string) (string, bool) {

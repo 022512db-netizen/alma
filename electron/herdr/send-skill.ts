@@ -83,10 +83,26 @@ export function installSendSkill(dirs = agentSkillDirs()): string[] {
     return installManagedSkill(SEND_SKILL_NAME, SEND_SKILL, dirs);
 }
 
-/** Writes a skill Alma keeps (its text carries MARKER) into each folder; a copy without the marker is the user's and stays. */
+/**
+ * Alma's swarm stays out of ~/.agents/skills. Antigravity (agy) reads that folder and has a /swarm of its own,
+ * so with Alma's there too a /swarm ran one or the other (X: @blankrezzz). Claude Code, Codex, pi and omp have
+ * it in their own folders. 'alma-swarm' is SWARM_SKILL_NAME (electron/swarm/skill.ts).
+ */
+export function skillStaysOut(name: string, dir: string): boolean {
+    return name === 'alma-swarm' && path.basename(dir) === 'skills' && path.basename(path.dirname(dir)) === '.agents';
+}
+
+/**
+ * Writes a skill Alma keeps (its text carries MARKER) into each folder; a copy without the marker is the user's
+ * and stays. Where the skill stays out (skillStaysOut), the copy Alma wrote before goes.
+ */
 export function installManagedSkill(name: string, text: string, dirs = agentSkillDirs()): string[] {
     const written: string[] = [];
     for (const dir of dirs) {
+        if (skillStaysOut(name, dir)) {
+            removeManagedSkill(name, [dir]);
+            continue;
+        }
         const file = path.join(dir, name, 'SKILL.md');
         try {
             const cur = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null;

@@ -170,3 +170,67 @@ func TestAgentBlocked(t *testing.T) {
 		}
 	}
 }
+
+// X: @blankrezzz, 2026-12-13: agy 1.5.30's ask_question with long choices.
+// agy wraps one back to the first column, or puts it all under its number
+// when it doesn't fit beside it (Chinese). The choices read their first row
+// only, or as a list without numbers with the keys line a sixth choice.
+func TestParsePromptAgyWrappedChoices(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		labels []string
+	}{
+		{"question-wrapped.txt", []string{
+			"(Recommended) PostgreSQL - A powerful, open-source object-relational database system known for reliability, feature robustness, and ACID compliance.",
+			"SQLite - A lightweight, serverless, self-contained SQL database engine ideal for local storage, embedded apps, and small-to-medium workloads.",
+			"MySQL - A widely used open-source relational database management system optimized for high-read web applications and broad ecosystem support.",
+			"DuckDB - An in-process analytical SQL database management system designed for fast OLAP queries on structured data.",
+			"Write-in...",
+		}},
+		{"question-cjk.txt", []string{
+			"(Recommended) 梳理当前工作区与代码结构：先快速浏览项目目录、关键配置文件与最近提交记录，明确当前上下文与待办事项。",
+			"编写或运行自动化测试：针对核心模块补充单元测试或集成测试，并在合适的测试环境上运行验证，确保现有功能稳定可靠。",
+			"排查并修复已知问题或性能瓶颈：定位近期出现的报错、边界情况或性能退化点，量化基线后再进行针对性的修复与优化。",
+			"整理文档与发布准备：更新接口说明、使用指南或变更日志，检查配置与依赖项是否完整，为后续交付或合并做好准备。",
+			"Write-in...",
+		}},
+	} {
+		s := agyScreen(t, c.name)
+		p := ParsePrompt(s)
+		if p == nil || p.Bare || !strings.HasPrefix(derefStr(p.Question), "Question 1/1: ") || p.Cursor != 0 || !p.Cancel {
+			t.Fatalf("%s: %+v", c.name, p)
+		}
+		var got []string
+		for i, o := range p.Options {
+			got = append(got, o.Label)
+			if o.Number != fmt.Sprint(i+1) {
+				t.Errorf("%s: option %d numbered %q", c.name, i, o.Number)
+			}
+		}
+		if strings.Join(got, "\n") != strings.Join(c.labels, "\n") {
+			t.Errorf("%s: labels\n%s\nwant\n%s", c.name, strings.Join(got, "\n"), strings.Join(c.labels, "\n"))
+		}
+		if derefStr(p.Hints) != "↑/↓ Navigate · enter Select · esc Skip" {
+			t.Errorf("%s: hints %q", c.name, derefStr(p.Hints))
+		}
+		if !ScreenDialog(s) || InputBoxShows(s) {
+			t.Errorf("%s: dialog %v, input box %v", c.name, ScreenDialog(s), InputBoxShows(s))
+		}
+	}
+	// The call agy waits on has the choices word for word.
+	p := ParsePrompt(agyScreen(t, "question-cjk.txt"))
+	call := ToolCall{Name: "ask_user_question", Input: map[string]any{"questions": []any{map[string]any{
+		"question": "下一步先做哪件事？",
+		"options": []any{
+			map[string]any{"label": "梳理当前工作区与代码结构"},
+			map[string]any{"label": "编写或运行自动化测试：针对核心模块补充单元测试"},
+			map[string]any{"label": "排查并修复已知问题或性能瓶颈：定位近期出现的报错"},
+			"整理文档与发布准备：更新接口说明",
+		},
+		"multiSelect": false,
+	}}}}
+	a := AlignPrompt(p, []ToolCall{call})
+	if derefStr(a.Question) != "下一步先做哪件事？" || a.Options[1].Label != "编写或运行自动化测试：针对核心模块补充单元测试" || a.Options[3].Label != "整理文档与发布准备：更新接口说明" || a.Options[4].Label != "Write-in..." || a.Cursor != 0 {
+		t.Errorf("aligned: %q %+v", derefStr(a.Question), a.Options)
+	}
+}

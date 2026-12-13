@@ -633,7 +633,9 @@ data class PendingPrompt(
         }
 
         private val frameChars = setOf('│', '┃', '║', ' ', '\t')
-        private val pattern = Regex("""^([❯›>]\s*)?(\d{1,2})[.)]\s+(.+)$""")
+        // A choice's text may start on the row under its number (agy wraps a
+        // long one there): the number alone is a row of it too.
+        private val pattern = Regex("""^([❯›>]\s*)?(\d{1,2})[.)](?:\s+(.+))?$""")
         private val closing = Regex("""^([❯›>]\s*)?(Submit|Next)(\s{3,}.*)?$""")
         private val box = Regex("""^\[([ xX✓✔☒])\]\s+""")
         private val bars = setOf("│", "┃", "║")
@@ -687,7 +689,18 @@ data class PendingPrompt(
             var current = ArrayList<Option>()
             var submit: Submit? = null
             var start = 0
+            var wrapAt = -1 // the row a choice ends on, while the next may go on with it
             for ((i, line) in lines.withIndex()) {
+                if (i == wrapAt + 1 && current.isNotEmpty() && wraps(raw[i], line)) {
+                    val last = current.removeAt(current.size - 1)
+                    current.add(last.copy(label = join(last.label, line)))
+                    wrapAt = i
+                    if (current.size >= 2) {
+                        best = Triple(start, current.toList(), submit)
+                        bestEnd = i
+                    }
+                    continue
+                }
                 val cm = closing.matchEntire(line)
                 if (cm != null && current.isNotEmpty() && current.any { it.checked != null }) {
                     submit = Submit(cm.groupValues[2], current.size, cm.groups[1] != null)
@@ -716,6 +729,7 @@ data class PendingPrompt(
                     label = label.substring(b.range.last + 1)
                 }
                 current.add(Option(n, label, m.groups[1] != null, checked))
+                wrapAt = i
                 if (current.size >= 2) {
                     best = Triple(start, current.toList(), submit)
                     bestEnd = i
@@ -1021,6 +1035,27 @@ data class PendingPrompt(
         fun screenAsks(plain: String): Boolean = screenDialog(plain) && parse(plain) != null
 
         private fun isRule(t: String) = codePointLen(t) >= 3 && allIn(t, "─━═")
+
+        /** Whether a row (`raw`, and `line` frame-trimmed) goes on with the
+         *  choice above it. agy draws its choices two columns in and wraps a
+         *  long one back to the first column, or puts it all under the number
+         *  when it doesn't fit beside it (Chinese, X: @blankrezzz). A row level
+         *  with the choices, an indented description (Claude Code's), a framed
+         *  row, the keys under them or a rule is not the choice's. */
+        private fun wraps(raw: String, line: String): Boolean {
+            if (line.isEmpty() || raw.isEmpty() || raw[0] in frameChars || raw.trimEnd().lastOrNull()?.let { it in "│┃║" } == true) return false
+            if (pattern.matches(line) || closing.matches(line) || allIn(line, "─━═╭╮╰╯")) return false
+            return !hint.containsMatchIn(paren.replace(line, ""))
+        }
+
+        /** A choice's label with the row it wraps onto: a space between
+         *  words, none between Chinese or Japanese characters. */
+        private fun join(label: String, more: String): String {
+            if (label.isEmpty()) return more
+            val l = codePoints(label).last()
+            val m = codePoints(more).firstOrNull() ?: return label
+            return if (TerminalCells.width(l) == 2 && TerminalCells.width(m) == 2) label + more else "$label $more"
+        }
 
         /** agy (Antigravity) asks for a subagent's call in a panel of its
          *  own, a "┃" bar over its input box, the box still up under it:

@@ -74,11 +74,24 @@ func skillWrite(dir, name, text string) (string, bool) {
 	return file, true
 }
 
+// SkillStaysOut is send-skill.ts skillStaysOut: Alma's swarm stays out of
+// ~/.agents/skills. Antigravity (agy) reads that folder and has a /swarm of
+// its own, so with Alma's there too a /swarm ran one or the other (X:
+// @blankrezzz). Claude Code, Codex, pi and omp have it in their own folders.
+func SkillStaysOut(name, dir string) bool {
+	return name == SwarmSkillName && filepath.Base(dir) == "skills" && filepath.Base(filepath.Dir(dir)) == ".agents"
+}
+
 // InstallManagedSkill is installManagedSkill: writes text where it is
-// missing or out of date and returns the files written.
+// missing or out of date and returns the files written. Where the skill
+// stays out (SkillStaysOut), the copy Alma wrote before goes.
 func InstallManagedSkill(name, text string, dirs []string) []string {
 	var written []string
 	for _, dir := range dirs {
+		if SkillStaysOut(name, dir) {
+			RemoveManagedSkill(name, []string{dir})
+			continue
+		}
 		file, ok := skillWrite(dir, name, text)
 		if !ok {
 			continue
@@ -109,6 +122,9 @@ func BootSkillsPending(home string, env func(string) string) []string {
 	var out []string
 	for _, dir := range AgentSkillDirs(home, env) {
 		for _, s := range bootSkills {
+			if SkillStaysOut(s[0], dir) {
+				continue
+			}
 			if f, ok := skillWrite(dir, s[0], s[1]); ok {
 				out = append(out, f)
 			}

@@ -36,7 +36,9 @@ func AlignPrompt(p *PendingPrompt, calls []ToolCall) *PendingPrompt {
 	out.Options = append([]PromptOption(nil), p.Options...)
 	for k := len(calls) - 1; k >= 0; k-- {
 		call := calls[k]
-		if call.Name != "AskUserQuestion" {
+		// agy's ask_question too (ask_user_question): its long choices wrap
+		// on screen and read cut short (X: @blankrezzz).
+		if call.Name != "AskUserQuestion" && call.Name != "ask_user_question" {
 			continue
 		}
 		questions, _ := call.Input["questions"].([]any)
@@ -64,6 +66,10 @@ func AlignPrompt(p *PendingPrompt, calls []ToolCall) *PendingPrompt {
 		}
 		choices, _ := best["options"].([]any)
 		for i, raw := range choices {
+			if l, ok := raw.(string); ok {
+				out.Options[i].Label = l
+				continue
+			}
 			choice, _ := raw.(map[string]any)
 			if l, ok := choice["label"].(string); ok {
 				out.Options[i].Label = l
@@ -139,8 +145,12 @@ func alignLabels(q map[string]any) []string {
 	opts, _ := q["options"].([]any)
 	labels := make([]string, len(opts))
 	for i, raw := range opts {
-		o, _ := raw.(map[string]any)
-		labels[i], _ = o["label"].(string)
+		switch o := raw.(type) {
+		case string:
+			labels[i] = o
+		case map[string]any:
+			labels[i], _ = o["label"].(string)
+		}
 	}
 	return labels
 }

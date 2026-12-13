@@ -2,7 +2,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { describe, expect, it } from 'vitest';
-import { agentSkillDirs, agentSkillsOn, herdrEnabledOn, installSendSkill, recapsOn, removeManagedSkill, SEND_SKILL, SEND_SKILL_NAME } from './send-skill';
+import { agentSkillDirs, agentSkillsOn, herdrEnabledOn, installManagedSkill, installSendSkill, MARKER, recapsOn, removeManagedSkill, SEND_SKILL, SEND_SKILL_NAME } from './send-skill';
 
 describe('send skill', () => {
     const home = () => fs.mkdtempSync(path.join(os.tmpdir(), 'send-skill-'));
@@ -12,6 +12,25 @@ describe('send skill', () => {
         fs.mkdirSync(path.join(h, '.claude'));
         fs.mkdirSync(path.join(h, '.codex'));
         expect(agentSkillDirs(h, {})).toEqual([path.join(h, '.claude', 'skills'), path.join(h, '.codex', 'skills')]);
+    });
+
+    it("keeps Alma's swarm out of ~/.agents/skills, where agy's own /swarm is (X: @blankrezzz)", () => {
+        const h = home();
+        fs.mkdirSync(path.join(h, '.claude'));
+        fs.mkdirSync(path.join(h, '.agents'));
+        const dirs = agentSkillDirs(h, {});
+        const agents = path.join(h, '.agents', 'skills', 'alma-swarm', 'SKILL.md');
+        fs.mkdirSync(path.dirname(agents), { recursive: true });
+        fs.writeFileSync(agents, `old\n${MARKER}\n`);
+        const text = `swarm\n${MARKER}\n`;
+        expect(installManagedSkill('alma-swarm', text, dirs)).toEqual([path.join(h, '.claude', 'skills', 'alma-swarm', 'SKILL.md')]);
+        expect(fs.existsSync(path.dirname(agents))).toBe(false);
+        // The user's own copy there stays; the other skills still go there.
+        fs.mkdirSync(path.dirname(agents), { recursive: true });
+        fs.writeFileSync(agents, 'my swarm\n');
+        installManagedSkill('alma-swarm', text, dirs);
+        expect(fs.readFileSync(agents, 'utf8')).toBe('my swarm\n');
+        expect(installSendSkill(dirs)).toContain(path.join(h, '.agents', 'skills', SEND_SKILL_NAME, 'SKILL.md'));
     });
 
     it('is written, kept up to date, and left alone once the user changed it', () => {
