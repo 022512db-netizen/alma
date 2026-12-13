@@ -2,10 +2,12 @@ package app
 
 // Hand off… (docs/lead.md, Clients 4): a real modal — Agent (the installed
 // ones), Computer (this one and the paired ones, when there are any),
-// Folder (prefilled, for coding agents, under Advanced) and a note. Hand
-// off starts the target and opens it.
+// Folder (for coding agents: prefilled and under Advanced on this computer;
+// on another one shown, as that computer reads it, with a browser of its
+// folders) and a note. Hand off starts the target and opens it.
 
 import (
+	"os"
 	"strings"
 	"time"
 
@@ -28,9 +30,11 @@ type leadHandoff struct {
 	agent    string
 	computer string // "" = this computer
 	cwd      string
+	localCwd string // the folder the targets gave: this computer's
 	note     string
 	advanced bool
 	busy     bool
+	browsing bool // choosing a folder on h.computer (a.hds.browse)
 }
 
 // leadHandoffAgents are the agents offered: the installed ones.
@@ -89,6 +93,80 @@ func leadHandoffTo(agent, computer, cwd string) api.LeadTo {
 	return to
 }
 
+// leadRemoteCwd is a folder of this computer as another one should read it,
+// as remoteCwd in electron/lead/core.ts: one under home goes as ~/…, which
+// that computer takes as its own home (Discord: jym).
+func leadRemoteCwd(cwd, home string) string {
+	h := strings.TrimRight(home, `/\`)
+	if h == "" || cwd == "" {
+		return cwd
+	}
+	win := len(h) >= 2 && h[1] == ':'
+	same := func(a, b string) bool {
+		if win {
+			return strings.EqualFold(a, b)
+		}
+		return a == b
+	}
+	if same(strings.TrimRight(cwd, `/\`), h) {
+		return "~"
+	}
+	if len(cwd) > len(h) && same(cwd[:len(h)], h) && (cwd[len(h)] == '/' || cwd[len(h)] == '\\') {
+		return "~/" + strings.TrimRight(strings.ReplaceAll(cwd[len(h)+1:], `\`, "/"), "/")
+	}
+	return cwd
+}
+
+// setComputer picks where the agent runs. The folder the dialog came with
+// follows: as the other computer reads it there, back as it was here.
+func (h *leadHandoff) setComputer(id string) {
+	if id == h.computer {
+		return
+	}
+	home, _ := os.UserHomeDir()
+	remote := leadRemoteCwd(h.localCwd, home)
+	switch {
+	case id == "" && h.cwd == remote:
+		h.cwd = h.localCwd
+	case id != "" && (h.cwd == h.localCwd || h.cwd == remote):
+		h.cwd = remote
+	}
+	h.computer, h.browsing = id, false
+}
+
+// leadHandoffStore is the herdr store of computer id, which lists its
+// folders; nil before herdr starts.
+func (a *App) leadHandoffStore(id string) *herdr.Store {
+	if leadHandoffStoreHook != nil {
+		return leadHandoffStoreHook(id)
+	}
+	if a.hds.reg == nil || id == "" {
+		return nil
+	}
+	return a.hds.reg.Store(id)
+}
+
+// leadHandoffStoreHook stands in for the computers, in tests.
+var leadHandoffStoreHook func(id string) *herdr.Store
+
+// leadHandoffBrowse shows h.computer's folders, from the one typed (home
+// when that computer has no such folder).
+func (a *App) leadHandoffBrowse() {
+	h := &a.leadHub().handoff
+	st := a.leadHandoffStore(h.computer)
+	if st == nil {
+		return
+	}
+	b := &a.hds.browse
+	*b = hdsBrowse{open: true, seq: b.seq}
+	h.browsing = true
+	dir := strings.TrimSpace(h.cwd)
+	if hdsTypedPath(dir) == "" {
+		dir = ""
+	}
+	a.hdsBrowseLoad(st, dir, "", true)
+}
+
 // leadHandoffOpen opens the dialog for ref.
 func (a *App) leadHandoffOpen(ref string) {
 	c := a.client
@@ -111,7 +189,7 @@ func (a *App) leadHandoffOpen(ref string) {
 			h.targets = t
 			h.agent = leadHandoffDefault(t)
 			if t.Cwd != nil {
-				h.cwd = *t.Cwd
+				h.cwd, h.localCwd = *t.Cwd, *t.Cwd
 			}
 		})
 	}()
@@ -130,11 +208,7 @@ func (a *App) leadHandoffSubmit() {
 		a.update(func() {
 			h.busy = false
 			if err != nil {
-				h.err = leadErrText(err)
-				// Most often the folder is not on that computer: show it, to change.
-				if to.Computer != "" && leadCoding(to.Agent) {
-					h.advanced = true
-				}
+				h.err = leadErrText(err) // another computer's folder is in view, to change
 				return
 			}
 			h.open = false
@@ -148,7 +222,48 @@ func (a *App) leadHandoffSubmit() {
 // leadHandoffDialog draws the dialog (view.go, over everything).
 func (a *App) leadHandoffDialog(c *ui.Context, p *theme.Palette) {
 	h := &a.leadHub().handoff
-	g3Dialog(c, p, "lead-handoff", &h.pres, h.open, func() { h.open = false }, func() {
+	br := &a.hds.browse
+	var st *herdr.Store
+	if h.browsing && br.open {
+		st = a.leadHandoffStore(h.computer)
+	}
+	browsing := st != nil
+	cancel := func() {
+		switch {
+		case browsing && br.naming:
+			br.naming = false // Escape drops the new folder's name first
+		case browsing:
+			h.browsing = false // then leaves the browser, not the dialog
+		default:
+			h.open = false
+		}
+	}
+	g3Dialog(c, p, "lead-handoff", &h.pres, h.open, cancel, func() {
+		if browsing {
+			choose := func() {
+				if br.path != "" {
+					h.cwd, h.browsing = br.chosen(), false
+				}
+			}
+			g3DialogHeader(c, p, i18n.T("herdr.newWorkspace.chooseTitle", "Choose a folder"))
+			ui.Column(c.Key("browse")).Padding(0, sgStep16, 0, sgStep16).Children(func() {
+				a.hdsBrowseBody(c, p, st, choose)
+			})
+			g3DialogFooter(c, func() {
+				if g4Btn(c, p, g4B{v: g4Ghost, icon: artFIFolderPlus, iconSize: 13, label: i18n.T("herdr.newWorkspace.newFolder", "New Folder"),
+					disabled: br.path == "" || br.naming}).Clicked() {
+					a.hdsStartNewFolder()
+				}
+				ui.Box(c).Grow(1)
+				if g3Button(c, p, false, i18n.T("common.back", "Back"), false).Clicked() {
+					h.browsing = false
+				}
+				if mgBtn(c, p, btnOpt{V: btnPrimary, Label: i18n.T("herdr.newWorkspace.choose", "Choose"), Disabled: br.path == ""}).Clicked() {
+					choose()
+				}
+			})
+			return
+		}
 		g3DialogHeader(c, p, i18n.T("lead.handoff.title", "Hand off"))
 		ui.Column(c.Key("form")).Padding(0, sgStep16, 0, sgStep16).Gap(13).Children(func() {
 			switch {
@@ -185,12 +300,25 @@ func (a *App) leadHandoffDialog(c *ui.Context, p *theme.Palette) {
 				leadField(c.Key("computer"), p, i18n.T("lead.handoff.computer", "Computer"), func() {
 					ui.Row(c.Key("chips")).Wrap().Gap(6.5).Children(func() {
 						if leadChip(c.Key("pc-here"), p, i18n.T("lead.handoff.thisComputer", "This computer"), h.computer == "", nil).Clicked() {
-							h.computer = ""
+							h.setComputer("")
 						}
 						for _, pc := range pcs {
 							if leadChip(c.Key("pc-"+pc.ID), p, pc.Label, h.computer == pc.ID, nil).Clicked() {
-								h.computer = pc.ID
+								h.setComputer(pc.ID)
 							}
+						}
+					})
+				})
+			}
+			// On another computer the folder is its own: in view, typed or
+			// chosen from its folders, since this one's may not be there.
+			remote := h.computer != "" && leadCoding(h.agent)
+			if remote {
+				leadField(c.Key("folder"), p, i18n.T("lead.handoff.folder", "Folder"), func() {
+					ui.Row(c.Key("folder-row")).FillWidth().Gap(6.5).AlignItems(ui.Center).Children(func() {
+						g3Input(c, p, &h.cwd, "~/src/project").Grow(1).Font(theme.FontMono)
+						if g4Btn(c, p, g4B{v: g4Outline, icon: cmpFolderOpen, iconSize: 11.375, label: i18n.T("herdr.newWorkspace.browse", "Choose…")}).Clicked() {
+							a.leadHandoffBrowse()
 						}
 					})
 				})
@@ -198,7 +326,7 @@ func (a *App) leadHandoffDialog(c *ui.Context, p *theme.Palette) {
 			leadField(c.Key("note"), p, i18n.T("lead.handoff.note", "Note"), func() {
 				g3Textarea(c, p, &h.note, i18n.T("lead.handoff.notePlaceholder", "Anything the next agent should know"), 6).FillWidth()
 			})
-			if leadCoding(h.agent) {
+			if leadCoding(h.agent) && !remote {
 				b := ui.ButtonBase(c.Key("adv")).AlignSelf(ui.Start).Justify(ui.Start).AlignItems(ui.Center).Gap(4.875).Height(22).Label(i18n.T("lead.handoff.advanced", "Advanced"))
 				fg := p.MutedForeground
 				if b.Hovered() {

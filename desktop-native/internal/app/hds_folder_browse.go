@@ -125,6 +125,12 @@ var (
 // hdsBrowseTo lists dir and selects sel in it; the current listing stays
 // shown until the new one comes. hdsDrivesPath lists the drives.
 func (a *App) hdsBrowseTo(st *herdr.Store, dir, sel string) {
+	a.hdsBrowseLoad(st, dir, sel, false)
+}
+
+// hdsBrowseLoad is hdsBrowseTo; orHome lists home instead when dir is not
+// on that computer (a folder carried over from this one).
+func (a *App) hdsBrowseLoad(st *herdr.Store, dir, sel string, orHome bool) {
 	b := &a.hds.browse
 	b.seq++
 	seq := b.seq
@@ -139,6 +145,9 @@ func (a *App) hdsBrowseTo(st *herdr.Store, dir, sel string) {
 		ctx, cancel := context.WithTimeout(a.ctx, 20*time.Second)
 		defer cancel()
 		l, err := hdsListFolders(ctx, st, dir)
+		if err != nil && orHome && dir != "" {
+			l, err = hdsListFolders(ctx, st, "")
+		}
 		a.update(func() {
 			if b.seq != seq {
 				return

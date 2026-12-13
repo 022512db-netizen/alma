@@ -1,10 +1,16 @@
 package app
 
 import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/herdr"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
 )
 
@@ -226,5 +232,82 @@ func TestLeadHandoffChoices(t *testing.T) {
 	}
 	if leadHandoffAgents(nil) != nil || leadHandoffComputers(nil) != nil {
 		t.Fatal("nil targets")
+	}
+}
+
+// TestLeadHandoffRemoteFolder: a folder handed to another computer is the
+// one that computer reads (~/… under home), and goes back as it was when
+// this computer is chosen again; one typed stays (Discord: jym).
+func TestLeadHandoffRemoteFolder(t *testing.T) {
+	for _, c := range [][3]string{
+		{"/Users/me/code/app", "/Users/me", "~/code/app"},
+		{"/Users/me/code/app/", "/Users/me/", "~/code/app"},
+		{"/Users/me", "/Users/me", "~"},
+		{"/Users/meg/app", "/Users/me", "/Users/meg/app"},
+		{"/opt/src", "/Users/me", "/opt/src"},
+		{`C:\Users\Me\code\app`, `c:\users\me`, "~/code/app"},
+		{"", "/Users/me", ""},
+	} {
+		if got := leadRemoteCwd(c[0], c[1]); got != c[2] {
+			t.Errorf("leadRemoteCwd(%q, %q) = %q, want %q", c[0], c[1], got, c[2])
+		}
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Skip("no home")
+	}
+	local := filepath.Join(home, "code", "app")
+	h := &leadHandoff{cwd: local, localCwd: local}
+	h.setComputer("ab12")
+	if h.computer != "ab12" || h.cwd != "~/code/app" {
+		t.Fatalf("remote: %+v", h)
+	}
+	h.setComputer("")
+	if h.computer != "" || h.cwd != local {
+		t.Fatalf("back here: %+v", h)
+	}
+	h.setComputer("ab12")
+	h.cwd = "~/work/app"
+	h.setComputer("cd34")
+	if h.cwd != "~/work/app" {
+		t.Fatalf("typed folder kept: %q", h.cwd)
+	}
+}
+
+// TestHdsBrowseLoadOrHome: a folder that computer does not have lists its
+// home instead, for the Hand off dialog's browser.
+func TestHdsBrowseLoadOrHome(t *testing.T) {
+	hdsListFoldersHook = func(dir string) (hdsFolderListing, error) {
+		if dir == "" {
+			return hdsFolderListing{Path: "/home/joe", Home: "/home/joe", Parent: "/home", Dirs: []string{"src"}}, nil
+		}
+		return hdsFolderListing{}, errors.New("no such folder")
+	}
+	defer func() { hdsListFoldersHook = nil }()
+	var queued []func()
+	var mu sync.Mutex
+	a := &App{ctx: context.Background()}
+	a.post = func(fn func()) { mu.Lock(); queued = append(queued, fn); mu.Unlock() }
+	st := &herdr.Store{}
+	for _, orHome := range []bool{true, false} {
+		a.hds.browse = hdsBrowse{open: true}
+		a.hdsBrowseLoad(st, "~/code/app", "", orHome)
+		for i := 0; i < 100 && a.hds.browse.loading; i++ {
+			time.Sleep(10 * time.Millisecond)
+			mu.Lock()
+			q := queued
+			queued = nil
+			mu.Unlock()
+			for _, fn := range q {
+				fn()
+			}
+		}
+		b := a.hds.browse
+		if orHome && (b.path != "/home/joe" || b.err != "") {
+			t.Fatalf("home not listed: %+v", b)
+		}
+		if !orHome && b.err == "" {
+			t.Fatalf("missing folder should fail without orHome: %+v", b)
+		}
 	}
 }
