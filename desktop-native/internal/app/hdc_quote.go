@@ -100,7 +100,7 @@ func (a *App) hdcQuoteBar(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 			if b.Clicked() {
 				d := s.draft(ps.key)
 				if cs := a.hdcCiteFromSel(ps, st.text, st.parts, st.rect); cs != nil {
-					d.cite, d.focus = cs, true // hdc_cite.go: a reply's passage, as a card
+					d.addCite(cs) // hdc_cite.go: a reply's passage, as a card under any before it
 				} else {
 					d.text = hdcQuoteInto(d.text, st.text)
 					d.caret, d.focus = utf8.RuneCountInString(d.text), true

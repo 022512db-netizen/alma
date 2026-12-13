@@ -52,10 +52,10 @@ func (a *App) hdcStartEdit(ps *hdcPaneSt, it *herdr.ChatItem) {
 	}
 	if d.edit == "" {
 		d.editSaved, d.editAtts = d.text, d.atts
-		d.editCite, d.editQuote = d.cite, d.quote
+		d.editCites, d.editQuote = d.cites, d.quote
 	}
 	d.edit = it.ID
-	d.text, d.atts, d.cite, d.quote, d.err = hdcDisplayQueued(it.Text), nil, nil, nil, ""
+	d.text, d.atts, d.cites, d.quote, d.err = hdcDisplayQueued(it.Text), nil, nil, nil, ""
 	d.caret, d.focus = utf8.RuneCountInString(d.text), true
 }
 
@@ -64,13 +64,13 @@ func hdcCancelEdit(d *hdcDraft) {
 	if d.edit == "" {
 		return
 	}
-	d.text, d.atts, d.cite, d.quote = d.editSaved, d.editAtts, d.editCite, d.editQuote
+	d.text, d.atts, d.cites, d.quote = d.editSaved, d.editAtts, d.editCites, d.editQuote
 	hdcEditDone(d)
 	d.caret, d.focus, d.err = utf8.RuneCountInString(d.text), true, ""
 }
 
 func hdcEditDone(d *hdcDraft) {
-	d.edit, d.editSaved, d.editAtts, d.editCite, d.editQuote = "", "", nil, nil, nil
+	d.edit, d.editSaved, d.editAtts, d.editCites, d.editQuote = "", "", nil, nil, nil
 }
 
 // hdcSendEdit sends the box's changed message in place of the one Edit
@@ -95,14 +95,14 @@ func (a *App) hdcSendEdit(ps *hdcPaneSt, d *hdcDraft, msg string, onSent func(st
 			d.err = err.Error()
 			return
 		}
-		saved, savedAtts, cite, quote := d.editSaved, d.editAtts, d.editCite, d.editQuote
+		saved, savedAtts, cites, quote := d.editSaved, d.editAtts, d.editCites, d.editQuote
 		hdcEditDone(d)
 		onSent(msg)
 		// What was being typed before the edit comes back.
 		if d.text == "" && len(d.atts) == 0 {
 			d.text, d.atts, d.caret = saved, savedAtts, utf8.RuneCountInString(saved)
-			if d.cite == nil && d.quote == nil {
-				d.cite, d.quote = cite, quote
+			if len(d.cites) == 0 && d.quote == nil {
+				d.cites, d.quote = cites, quote
 			}
 		}
 	})

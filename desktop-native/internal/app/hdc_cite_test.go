@@ -24,6 +24,41 @@ func TestHdcCiteSendFormat(t *testing.T) {
 	}
 }
 
+// Several cites (X: @9Xiaorun80689): each Quote adds one, the same
+// showing once; they go out as consecutive quotes and read back as such.
+func TestHdcCitesSeveral(t *testing.T) {
+	d := &hdcDraft{}
+	a := &hdcCite{ct: msgCite{MessageID: "a1", Text: "first point"}}
+	b := &hdcCite{ct: msgCite{MessageID: "a1", Text: "second\npoint"}}
+	d.addCite(a)
+	d.addCite(b)
+	d.addCite(&hdcCite{ct: msgCite{MessageID: "a1", Text: "first point"}})
+	if len(d.cites) != 2 || d.cites[0] != a || d.cites[1] != b || a.id == b.id {
+		t.Fatalf("cites = %+v, want a then b, the repeat dropped", d.cites)
+	}
+	msg := hdcCitesSend(d.cites, " what about both? ")
+	if want := "> first point\n\n> second\n> point\n\nwhat about both?"; msg != want {
+		t.Fatalf("send = %q, want %q", msg, want)
+	}
+	qs, rest, ok := hdcCiteSplitAll(msg)
+	if !ok || len(qs) != 2 || qs[0] != "first point" || qs[1] != "second\npoint" || rest != "what about both?" {
+		t.Fatalf("split = %q %q %v", qs, rest, ok)
+	}
+	if got := hdcCitesSend(d.cites, ""); got != "> first point\n\n> second\n> point" {
+		t.Fatalf("send without text = %q", got)
+	}
+	if qs, rest, _ := hdcCiteSplitAll(hdcCitesSend(d.cites, "")); len(qs) != 2 || rest != "" {
+		t.Fatalf("split without text = %q %q", qs, rest)
+	}
+	if _, _, ok := hdcCiteSplitAll("no quote\n\n> later"); ok {
+		t.Fatal("a message not opening with a quote has no cites")
+	}
+	d.dropCite(a)
+	if len(d.cites) != 1 || d.cites[0] != b {
+		t.Fatalf("after dropping a: %+v", d.cites)
+	}
+}
+
 func hdcCiteItems() []herdr.ChatItem {
 	return []herdr.ChatItem{
 		{ID: "u0", Kind: herdr.KindUser, Text: "Run the tests."},

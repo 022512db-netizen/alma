@@ -28,12 +28,50 @@ import (
 // and lights the passage up. A quote found nowhere is the card without
 // the jump. What this window sent remembers which showing of the passage
 // was picked (citeRefs), for a passage the reply says twice.
+//
+// The composer holds several cites, as Antigravity's chat does: each
+// Quote or Reply adds a card under the last (the same passage once), each
+// with its own ×, so a reply can be answered point by point. They go out
+// as consecutive quotes in the order they were added, and a sent message
+// that opens with several shows a card for each.
 
 // hdcCite is a pending cite: the card's text (MessageID is the reply's
 // item id) and which showing of the passage in that reply it is.
 type hdcCite struct {
 	ct  msgCite
 	occ int
+	id  int // the card's key in the composer
+}
+
+var hdcCiteSeq int
+
+// addCite puts cs under the composer's other cites, unless the same
+// showing of the same passage is there already; the composer takes the
+// focus either way.
+func (d *hdcDraft) addCite(cs *hdcCite) {
+	d.focus = true
+	if cs == nil {
+		return
+	}
+	for _, x := range d.cites {
+		if x.ct.MessageID == cs.ct.MessageID && x.ct.Text == cs.ct.Text && x.occ == cs.occ {
+			return
+		}
+	}
+	hdcCiteSeq++
+	cs.id = hdcCiteSeq
+	d.cites = append(d.cites, cs)
+}
+
+// dropCite takes cs off the composer.
+func (d *hdcDraft) dropCite(cs *hdcCite) {
+	out := d.cites[:0:0]
+	for _, x := range d.cites {
+		if x != cs {
+			out = append(out, x)
+		}
+	}
+	d.cites = out
 }
 
 // hdcCiteRef is where a quote this window sent came from.
@@ -134,6 +172,36 @@ func hdcCiteSend(quote, text string) string {
 		return q + t
 	}
 	return strings.TrimRight(q, "\n")
+}
+
+// hdcCitesSend is the message for text with every cite in cites, in
+// order: each passage as its own Markdown quote, then the text.
+func hdcCitesSend(cites []*hdcCite, text string) string {
+	var b strings.Builder
+	for _, cs := range cites {
+		b.WriteString(hdcQuoteInto("", cs.ct.Text))
+	}
+	if t := strings.TrimSpace(text); t != "" {
+		return b.String() + t
+	}
+	return strings.TrimRight(b.String(), "\n")
+}
+
+// hdcCiteSplitAll reads a sent message as hdcCitesSend wrote it: every
+// quote it opens with (quotes apart by blank lines) and the text after.
+func hdcCiteSplitAll(text string) (quotes []string, rest string, ok bool) {
+	rest = text
+	for {
+		q, r, found := hdcCiteSplit(rest)
+		if !found {
+			break
+		}
+		quotes, rest = append(quotes, q), r
+	}
+	if len(quotes) == 0 {
+		return nil, "", false
+	}
+	return quotes, rest, true
 }
 
 // hdcCiteSplit reads a sent message as hdcCiteSend wrote it: the quote it
@@ -343,9 +411,7 @@ func (a *App) hdcCiteReply(s *hdcState, ps *hdcPaneSt, it *herdr.ChatItem) {
 	if ex == "" {
 		return
 	}
-	d := s.draft(ps.key)
-	d.cite = &hdcCite{ct: msgCite{MessageID: it.ID, Text: ex}}
-	d.focus = true
+	s.draft(ps.key).addCite(&hdcCite{ct: msgCite{MessageID: it.ID, Text: ex}})
 }
 
 // hdcCiteIndex is where id is in the chat's items, or -1.
@@ -367,7 +433,8 @@ func (a *App) hdcCiteHitFor(ps *hdcPaneSt, it *herdr.ChatItem, quote string) *hd
 		first = items[0].ID
 	}
 	key := it.ID + "\x00" + quote + "\x00" + first + "\x00" + strconv.Itoa(len(items))
-	if h := ps.citeHits[it.ID]; h != nil && h.key == key {
+	at := it.ID + "\x00" + quote // a message can open with several
+	if h := ps.citeHits[at]; h != nil && h.key == key {
 		return h
 	}
 	upto := hdcCiteIndex(items, it.ID)
@@ -386,21 +453,25 @@ func (a *App) hdcCiteHitFor(ps *hdcPaneSt, it *herdr.ChatItem, quote string) *hd
 	if ps.citeHits == nil {
 		ps.citeHits = map[string]*hdcCiteHit{}
 	}
-	ps.citeHits[it.ID] = h
+	ps.citeHits[at] = h
 	return h
 }
 
-// hdcCiteCard is the cite at the top of a sent message's bubble.
-func (a *App) hdcCiteCard(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *herdr.ChatItem, quote string) ui.Element {
+// hdcCiteCard is cite i at the top of a sent message's bubble.
+func (a *App) hdcCiteCard(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *herdr.ChatItem, quote string, i int) ui.Element {
 	h := a.hdcCiteHitFor(ps, it, quote)
-	card := ctCardView(c, p, "hdc-cite", &h.ct, p.Foreground, h.listed, "")
+	key := "hdc-cite"
+	if i > 0 {
+		key += "-" + strconv.Itoa(i)
+	}
+	card := ctCardView(c, p, key, &h.ct, p.Foreground, h.listed, "")
 	if h.listed && card.Clicked() {
 		a.hdcCiteJump(ps, h.ct, h.occ)
 	}
 	return card
 }
 
-// hdcCitePending is the composer's cite, over its text.
+// hdcCitePending is one of the composer's cites, over its text.
 func (a *App) hdcCitePending(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, d *hdcDraft, cs *hdcCite) {
 	ctPendingBar(c, p, func() {
 		listed := hdcCiteIndex(ps.citeItems, cs.ct.MessageID) >= 0
@@ -408,7 +479,7 @@ func (a *App) hdcCitePending(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, d *
 			a.hdcCiteJump(ps, cs.ct, cs.occ)
 		}
 	}, func() {
-		d.cite = nil
+		d.dropCite(cs)
 		d.focus = true
 	})
 }

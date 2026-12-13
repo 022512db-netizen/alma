@@ -449,16 +449,16 @@ func (a *App) hdcUserBubble(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *
 			md := a.hdcMarkdown(p)
 			// bd_chatlink.go: what Alma added to a card's message folds away.
 			shown, boardCtx := bdSplitContext(hdcDisplayQueued(text))
-			quote, rest, cited := hdcCiteSplit(shown) // hdc_cite.go: a quote it opens with is a cite
+			quotes, rest, cited := hdcCiteSplitAll(shown) // hdc_cite.go: the quotes it opens with are cites
 			if !cited {
 				rest = shown
 			}
 			bubble := ui.Column(c.Key("bubble")).MaxWidthPercent(100).Shrink(1).Radius(13).Background(p.Muted).Padding(8.125, 11.375).Selectable()
 			w3Bubble(bubble, p) // w3_retro.go: the retro bubble, as Alma's user messages
 			bubble.Children(func() {
-				if cited {
-					card := a.hdcCiteCard(c, p, ps, it, quote)
-					if rest != "" {
+				for i, quote := range quotes {
+					card := a.hdcCiteCard(c, p, ps, it, quote, i)
+					if rest != "" || i < len(quotes)-1 {
 						card.Margin(0, 0, 6.5, 0)
 					}
 				}

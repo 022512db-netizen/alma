@@ -124,7 +124,7 @@ func TestE2EHdDockActions(t *testing.T) {
 	}
 	draft := func() string { return a.hdcSt().draft("local:p2").text }
 	hd := func() *hdcDraft { return a.hdcSt().draft("local:p2") }
-	clearDraft := func() { d := hd(); d.text, d.atts, d.quote, d.cite = "", nil, nil, nil }
+	clearDraft := func() { d := hd(); d.text, d.atts, d.quote, d.cites = "", nil, nil, nil }
 	menu := func(row string) []string {
 		t.Helper()
 		tt.CloseMenu()

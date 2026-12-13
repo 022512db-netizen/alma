@@ -71,9 +71,9 @@ type hdcDraft struct {
 	caret int // set the caret here next frame; -1: leave it
 	focus bool
 
-	// cite: the passage Quote or Reply put over the text (hdc_cite.go);
-	// citeShown, the last one, while its card folds away.
-	cite, citeShown *hdcCite
+	// cites: the passages Quote or Reply put over the text, in order
+	// (hdc_cite.go); citesShown, the last of them, while they fold away.
+	cites, citesShown []*hdcCite
 	// quote: lines of a file the dock's preview quoted (hd_quote.go),
 	// over the text as Alma's quote card.
 	quote *tkQuote
@@ -84,7 +84,7 @@ type hdcDraft struct {
 	edit      string
 	editSaved string
 	editAtts  []*hdcAtt
-	editCite  *hdcCite
+	editCites []*hdcCite
 	editQuote *tkQuote
 }
 
@@ -428,12 +428,12 @@ func (a *App) hdcSubmit(ps *hdcPaneSt, d *hdcDraft, onSent func(string)) {
 		return
 	}
 	typed, box := d.text, ps.key
-	cite, quote := d.cite, d.quote
+	cites, quote := d.cites, d.quote
 	sent := onSent
 	onSent = func(msg string) {
 		hdcHistory.Add(box, typed) // Up brings it back (composer_history.go)
-		if cite != nil && d.cite == cite {
-			d.cite = nil
+		for _, cs := range cites {
+			d.dropCite(cs)
 		}
 		if quote != nil && d.quote == quote {
 			d.quote = nil
@@ -441,9 +441,11 @@ func (a *App) hdcSubmit(ps *hdcPaneSt, d *hdcDraft, onSent func(string)) {
 		sent(msg)
 	}
 	msg := hdcJoinMessage(d.atts, d.text)
-	if cite != nil { // hdc_cite.go: the passage as a Markdown quote in front
-		msg = hdcCiteSend(cite.ct.Text, msg)
-		hdcCiteSent(ps, cite)
+	if len(cites) > 0 { // hdc_cite.go: the passages as Markdown quotes in front
+		msg = hdcCitesSend(cites, msg)
+		for _, cs := range cites {
+			hdcCiteSent(ps, cs)
+		}
 	}
 	if quote != nil { // hd_quote.go: the file's lines, quoted in front
 		msg = hdQuoteSend(quote, msg)
@@ -559,7 +561,7 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 	col.Children(func() {
 		// AnimatePresence: a chip going away fades out over LEAVE.
 		var sugs []string
-		if suggestion != "" && d.text == "" && len(d.atts) == 0 && d.cite == nil && d.quote == nil {
+		if suggestion != "" && d.text == "" && len(d.atts) == 0 && len(d.cites) == 0 && d.quote == nil {
 			sugs = []string{suggestion}
 		}
 		for _, k := range hdcKeepOn(c, col, sugs, func(s string) string { return s }, hdcLeaveD) {
@@ -606,13 +608,24 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 			})
 			anchor := ui.Box(c.Key("slash-anchor")).Absolute().Top(0).Left(0).Size(0, 0).PassThrough()
 			a.hdcSlashPicker(c, p, d, anchor, matches, commandsOpen, sigil, pick)
-			if d.cite != nil {
-				d.citeShown = d.cite
+			if len(d.cites) > 0 {
+				d.citesShown = d.cites
 			}
-			hdcReveal(c, "cite", d.cite != nil, func() { // hdc_cite.go
-				if cs := d.citeShown; cs != nil {
-					a.hdcCitePending(c, p, ps, d, cs)
+			hdcReveal(c, "cite", len(d.cites) > 0, func() { // hdc_cite.go
+				list := ui.Column(c.Key("cites")).FillWidth()
+				cur := d.cites
+				if len(cur) == 0 {
+					cur = d.citesShown // folding away whole
 				}
+				kept := hdcKeepOn(c, list, cur, func(cs *hdcCite) string { return "c" + strconv.Itoa(cs.id) }, hdcLeaveD)
+				list.Children(func() {
+					for _, k := range kept {
+						// One of several taken off folds away; the others close up.
+						hdcReveal(c, k.Key, !k.Leaving || len(d.cites) == 0, func() {
+							a.hdcCitePending(c, p, ps, d, k.V)
+						})
+					}
+				})
 			})
 			hdcReveal(c, "atts", len(d.atts) > 0, func() {
 				ui.ScrollHorizontal(c.Key("atts-scroll")).FillWidth().Children(func() {

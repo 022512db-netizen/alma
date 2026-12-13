@@ -41,8 +41,8 @@ func testE2EHdcQuote(t *testing.T, dark bool) {
 	d := s.draft(s.key)
 	// A passage of the agent's reply is a cite card over the composer
 	// (hdc_cite.go), sent as a Markdown quote in front of the text.
-	if d.cite == nil || !strings.HasPrefix(d.cite.ct.Text, "Found it.") || d.text != "" {
-		t.Errorf("draft cite %+v text %q, want the first line's selection cited", d.cite, d.text)
+	if len(d.cites) != 1 || !strings.HasPrefix(d.cites[0].ct.Text, "Found it.") || d.text != "" {
+		t.Errorf("draft cites %+v text %q, want the first line's selection cited", d.cites, d.text)
 	}
 	if s.quote.open { // (the card's label reads "Quote: …")
 		t.Error("the pill stayed after quoting")
