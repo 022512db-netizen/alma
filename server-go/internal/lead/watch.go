@@ -280,8 +280,11 @@ func (s *Service) judge(l *leadRec, c *childRec, state string) {
 	if finishedClass(state) == finishedClass(c.ReportedState) {
 		return
 	}
-	if c.ReportedState != "" && state == "idle" {
-		return // a told "done" that the user looked at
+	if c.ReportedState != "" && (state == "idle" || state == "stopped" || state == "missing") {
+		// A told stop that the user looked at, or whose agent is gone
+		// since: put to sleep, or not back yet after a restart. Not
+		// working in between, nothing happened the lead must hear of.
+		return
 	}
 	c.ReportedState = state
 	pend := s.pending[l.Ref]

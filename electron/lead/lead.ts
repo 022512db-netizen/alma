@@ -841,7 +841,10 @@ export class LeadService {
             return;
         }
         if (finishedClass(state) === finishedClass(c.reportedState)) return;
-        if (c.reportedState && state === 'idle') return; // a told "done" that the user looked at
+        // A told stop that the user looked at, or whose agent is gone since:
+        // put to sleep, or not back yet after a restart. Not working in
+        // between, nothing happened the lead must hear of.
+        if (c.reportedState && (state === 'idle' || state === 'stopped' || state === 'missing')) return;
         c.reportedState = state;
         const pend = this.pendingReports.get(l.ref) ?? { refs: new Set<string>(), since: this.now() };
         pend.refs.add(c.ref);

@@ -313,6 +313,36 @@ describe('LeadService', () => {
         expect(f.leadTurns[0].text).toContain('1 other thread is still working');
     });
 
+    // Discord: wawaa — after a restart, finished threads were told again as "was stopped".
+    it('does not report a finished thread again when its agent goes away after', async () => {
+        const { f, svc } = make();
+        svc.startLead({ ref: 'alma:lead1' });
+        await svc.spawn({ lead: 'alma:lead1', agent: 'codex', title: 'Fix', brief: 'fix it' });
+        f.panes[0].agent_status = 'working';
+        await svc.sweep();
+        f.panes[0].agent_status = 'done';
+        now += 100_000;
+        await svc.sweep();
+        expect(f.leadTurns).toHaveLength(1);
+        // Put to sleep, or Alma restarted before herdr brought it back: a
+        // shell with no agent, then no pane at all.
+        f.panes[0].agent = null;
+        f.panes[0].agent_status = 'idle';
+        now += 100_000;
+        await svc.sweep();
+        const pane = f.panes.splice(0, 1)[0];
+        now += 100_000;
+        await svc.sweep();
+        expect(f.leadTurns).toHaveLength(1);
+        // Woken and at work again: its next stop is news.
+        f.panes.push({ ...pane, agent: 'codex', agent_status: 'working' });
+        await svc.sweep();
+        f.panes[0].agent_status = 'done';
+        now += 100_000;
+        await svc.sweep();
+        expect(f.leadTurns).toHaveLength(2);
+    });
+
     it('keeps a new chat that stopped at a screen for the user', async () => {
         const { svc } = make();
         svc.startLead({ ref: 'alma:lead1' });

@@ -509,6 +509,50 @@ func TestSpawnCodingAgentsHereAndThere(t *testing.T) {
 	}
 }
 
+// Discord: wawaa — after a restart, finished threads were told again as
+// "was stopped".
+func TestFinishedThreadNotReportedAgainWhenItsAgentGoes(t *testing.T) {
+	r := newRig(t)
+	must(r.svc.StartLead(r.ctx, obj(t, `{"ref":"alma:lead1"}`)))
+	must(r.svc.Spawn(r.ctx, obj(t, `{"lead":"alma:lead1","agent":"codex","title":"Fix","brief":"fix it"}`)))
+	r.f.setPane(0, "working")
+	r.svc.Sweep(r.ctx)
+	r.f.setPane(0, "done")
+	r.now.Add(100_000)
+	r.svc.Sweep(r.ctx)
+	if n := len(r.f.turns()); n != 1 {
+		t.Fatalf("turns %d after done", n)
+	}
+	// Put to sleep, or Alma restarted before herdr brought it back: a
+	// shell with no agent, then no pane at all.
+	r.f.mu.Lock()
+	r.f.panes[0].Agent, r.f.panes[0].AgentStatus = "", "idle"
+	r.f.mu.Unlock()
+	r.now.Add(100_000)
+	r.svc.Sweep(r.ctx)
+	r.f.mu.Lock()
+	pane := r.f.panes[0]
+	r.f.panes = r.f.panes[1:]
+	r.f.mu.Unlock()
+	r.now.Add(100_000)
+	r.svc.Sweep(r.ctx)
+	if n := len(r.f.turns()); n != 1 {
+		t.Fatalf("told again: %d", n)
+	}
+	// Woken and at work again: its next stop is news.
+	pane.Agent, pane.AgentStatus = "codex", "working"
+	r.f.mu.Lock()
+	r.f.panes = append(r.f.panes, pane)
+	r.f.mu.Unlock()
+	r.svc.Sweep(r.ctx)
+	r.f.setPane(0, "done")
+	r.now.Add(100_000)
+	r.svc.Sweep(r.ctx)
+	if n := len(r.f.turns()); n != 2 {
+		t.Fatalf("turns %d after working again", n)
+	}
+}
+
 func TestBlockedNewChatNeedsUser(t *testing.T) {
 	r := newRig(t)
 	must(r.svc.StartLead(r.ctx, obj(t, `{"ref":"alma:lead1"}`)))
