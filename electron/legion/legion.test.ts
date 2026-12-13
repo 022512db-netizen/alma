@@ -343,6 +343,24 @@ describe('LegionService: the battle', () => {
         conflicts: [{ path: 'shared/types.ts', callsigns: ['charlie', 'delta'] }],
     };
 
+    it('an operation from before the battle map gets one, its members holding their regions', async () => {
+        const s = await svc.scaffold({ projectId: 'p1' });
+        const d = await svc.deploy({ squad: s.id, task: 'Ship it' });
+        svc.stop();
+        const file = path.join(dir, 'legion.json');
+        const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+        delete saved.ops[0].board;
+        saved.ops[0].members[0].area = 'web';
+        fs.writeFileSync(file, JSON.stringify(saved));
+        svc = new LegionService({ file, host: host(), now: () => now, tickMs: 60_000 });
+        expect(svc.op({ op: d.op.id }).op.board).toBeUndefined();
+        await svc.mapOld();
+        const board = svc.op({ op: d.op.id }).op.board!;
+        expect(board.regions.map(r => r.dir).sort()).toEqual(['server', 'web']);
+        expect(board.regions.find(r => r.dir === 'web')!.owner).toBe(saved.ops[0].members[0].callsign);
+        expect(JSON.parse(fs.readFileSync(file, 'utf8')).ops[0].board.regions).toHaveLength(2);
+    });
+
     it('scout, plan, the user’s go, rounds, members watched, a won debrief with history and perks', async () => {
         const s = await svc.scaffold({ projectId: 'p1' });
         svc.updateSquad({ squad: s.id, objectives: ['true'] });

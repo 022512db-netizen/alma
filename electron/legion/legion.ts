@@ -195,6 +195,7 @@ export class LegionService {
     private store: Store = { version: 1, units: [], squads: [], ops: [] };
     private timer: NodeJS.Timeout | null = null;
     private ticking = false;
+    private mappedOld = false;
     private lastCost = 0;
     /** Messages for commanders that were busy: lead ref → texts. */
     private tells = new Map<string, string[]>();
@@ -827,6 +828,10 @@ export class LegionService {
 
     /** Starts watching active operations (members' states, spend). */
     start(): void {
+        if (!this.mappedOld) {
+            this.mappedOld = true;
+            void this.mapOld();
+        }
         if (this.timer || !this.host.leadStatus) return;
         if (!this.store.ops.some(o => o.state === 'active' && o.members)) return;
         this.timer = setInterval(() => void this.tick(), this.options.tickMs ?? TICK_MS);
@@ -836,6 +841,34 @@ export class LegionService {
     stop(): void {
         if (this.timer) clearInterval(this.timer);
         this.timer = null;
+    }
+
+    /**
+     * Gives each active operation without a map one. An operation sent out
+     * before the battle map existed had none, or an empty one once a command
+     * upgraded it, so its battle view drew no map. Its squad's folder is
+     * scanned once and each member holds its slot's region as at deploy.
+     */
+    async mapOld(): Promise<void> {
+        const unmapped = (op: Op) => op.state === 'active' && !op.board?.regions.length;
+        let changed = false;
+        for (const op of this.store.ops.filter(unmapped)) {
+            const s = this.store.squads.find(x => x.id === op.squadId);
+            if (!s?.cwd) continue;
+            const scan = await this.scan(s.cwd, s.name).catch(() => null);
+            const board = layoutBoard(scan?.regions ?? [], s.objectives, true);
+            if (!board.regions.length || !unmapped(op)) continue;
+            for (const m of op.members ?? []) {
+                const r = m.area !== undefined ? board.regions.find(x => x.dir === m.area) : undefined;
+                if (r && !r.owner) {
+                    r.owner = m.callsign;
+                    if (m.ref) r.state = 'active';
+                }
+            }
+            op.board = board;
+            changed = true;
+        }
+        if (changed) this.save();
     }
 
     /** One pass over active operations: members' states from Lead, spend, the budget, queued messages. */

@@ -1140,3 +1140,49 @@ func TestRoutes(t *testing.T) {
 		t.Fatalf("bases: %d %s", code, b)
 	}
 }
+
+func TestOldOperationGetsAMap(t *testing.T) {
+	r := newRig(t)
+	s := r.scaffold(obj("projectId", "p1", "template", "light"))
+	v, err := r.svc.Deploy(context.Background(), obj("squad", at(s, "id"), "task", "Ship it"))
+	opID := at(must(t, v, err), "op.id").(string)
+	r.svc.mu.Lock()
+	op := r.svc.st.Ops[0]
+	owners := map[string]string{}
+	for _, reg := range op.Board.Regions {
+		owners[reg.Dir] = ""
+	}
+	op.Members[0].Area = "web"
+	owners["web"] = op.Members[0].Callsign
+	op.Board = nil // as a build before the battle map saved it
+	r.svc.save()
+	r.svc.mu.Unlock()
+	r.svc.Stop()
+
+	r.svc = r.open("legion.json")
+	r.svc.Start()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		r.svc.mu.Lock()
+		b := r.svc.st.Ops[0].Board
+		r.svc.mu.Unlock()
+		if b != nil && len(b.Regions) > 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("no map")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	regions := list(at(r.op(opID), "op.board.regions"))
+	if len(regions) != len(owners) {
+		t.Fatal(regions, owners)
+	}
+	for _, reg := range regions {
+		owner, _ := at(reg, "owner").(string)
+		dir, _ := at(reg, "dir").(string)
+		if want := owners[dir]; owner != want {
+			t.Fatal(reg, owners)
+		}
+	}
+}

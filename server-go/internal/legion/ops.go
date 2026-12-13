@@ -499,7 +499,64 @@ func (s *Service) Debrief(ctx context.Context, b *jsonx.Object) (any, error) {
 func (s *Service) Start() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.goBg(s.mapOld)
 	s.start()
+}
+
+// mapOld gives each active operation without a map one. An operation sent
+// out before the battle map existed had none, or an empty one once a
+// command upgraded it, so its battle view drew no map. Its squad's folder
+// is scanned once, in the background, and each member holds its slot's
+// region as at deploy.
+func (s *Service) mapOld() {
+	type want struct {
+		op         *Op
+		cwd, name  string
+		objectives []Objective
+	}
+	unmapped := func(op *Op) bool {
+		return op.State == "active" && (op.Board == nil || len(op.Board.Regions) == 0)
+	}
+	s.mu.Lock()
+	var todo []want
+	for _, op := range s.st.Ops {
+		if x := s.squadOf(op); unmapped(op) && x != nil && x.Cwd != "" {
+			todo = append(todo, want{op, x.Cwd, x.Name, slices.Clone(x.Objectives)})
+		}
+	}
+	s.mu.Unlock()
+	boards := make([]*Board, len(todo))
+	for i, w := range todo {
+		var regions []*Region
+		if sc := s.scan(context.Background(), w.cwd, w.name); sc != nil {
+			regions = sc.Regions
+		}
+		boards[i] = layoutBoard(regions, w.objectives, true)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	changed := false
+	for i, w := range todo {
+		b := boards[i]
+		if s.closed || len(b.Regions) == 0 || !unmapped(w.op) {
+			continue
+		}
+		for _, m := range w.op.Members {
+			for _, r := range b.Regions {
+				if m.Area != "" && r.Dir == m.Area && r.Owner == "" {
+					r.Owner = m.Callsign
+					if m.Ref != "" {
+						r.State = "active"
+					}
+				}
+			}
+		}
+		w.op.Board = b
+		changed = true
+	}
+	if changed {
+		s.save()
+	}
 }
 
 func (s *Service) start() {
