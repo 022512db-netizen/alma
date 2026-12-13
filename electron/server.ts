@@ -869,7 +869,7 @@ import { cancelPendingQuestionsForThread, requestUserQuestion, subscribeUserQues
 import { approveWaitingRequests, autoApproveOn, requestToolApproval, subscribeToolApprovals, threadWaitsOnUser, useGoServer as useGoToolApprovals } from './tool-approval';
 import { installedAppIcon, installedAppsSupported, listInstalledApps } from './installed-apps';
 import { siteIcon } from './site-icon';
-import { getSideChannelToolResult, recordSideChannelToolResult, settleUnfinishedToolPart } from './toolPartSettlement';
+import { getSideChannelToolResult, NO_TOOL_RESULT_RECORDED, recordSideChannelToolResult, settleUnfinishedToolPart } from './toolPartSettlement';
 import { uniqueNamesGenerator, adjectives, animals } from 'unique-names-generator';
 import { providerIconOf } from './provider-icon';
 import { magpieConnectTarget } from './magpie-provider';
@@ -5274,6 +5274,12 @@ export class APIServer {
                 if (status === 'completed' || status === 'failed') {
                     toolPart.output = output;
                     toolPart.state = isError ? 'output-error' : 'output-available';
+                    // A result that lands after the turn settled the part as "no result
+                    // recorded" replaces that error, which every client draws whenever
+                    // errorText is set (Discord: spaghetti311).
+                    if (!isError) delete toolPart.errorText;
+                    else if (toolPart.errorText === NO_TOOL_RESULT_RECORDED || !toolPart.errorText)
+                        toolPart.errorText = typeof output === 'string' && output ? output : 'Tool execution failed';
                 } else if (status === 'permission-requested' || status === 'approval-requested') {
                     toolPart.state = 'approval-requested';
                 } else if (status === 'approval-responded') {

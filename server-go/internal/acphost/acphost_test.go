@@ -424,3 +424,22 @@ func TestModelLeavesTheAgentsEffortWhenNoneIsGiven(t *testing.T) {
 		t.Fatalf("sets %v", a.sets)
 	}
 }
+
+// A result that arrives after the turn settled the part as "no result
+// recorded" replaces that error (Discord: spaghetti311).
+func TestLateToolResultReplacesNoResultError(t *testing.T) {
+	stale := func(id string) string {
+		return `{"parts":[{"type":"tool-Bash","toolCallId":"` + id + `","state":"output-error","errorText":"` + acpsession.NoToolResultRecorded + `"}]}`
+	}
+	m, st, ok := applyToolResult(stale("c1"), acpsession.ToolExecutionResult{ToolCallID: "c1", Status: "completed", Output: "done"})
+	if !ok || st != "output-available" {
+		t.Fatalf("state %q ok %v", st, ok)
+	}
+	if strings.Contains(jsjson.MarshalString(m), "errorText") {
+		t.Fatalf("stale errorText kept: %s", jsjson.MarshalString(m))
+	}
+	m, st, _ = applyToolResult(stale("c2_dup_1"), acpsession.ToolExecutionResult{ToolCallID: "c2", Status: "failed", IsError: true, Output: "exit 1"})
+	if got := jsjson.MarshalString(m); st != "output-error" || !strings.Contains(got, `"errorText":"exit 1"`) {
+		t.Fatalf("failed result: %s", got)
+	}
+}

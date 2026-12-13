@@ -575,8 +575,18 @@ func applyToolResult(raw string, r acpsession.ToolExecutionResult) (updated *jsj
 		part.Set("output", plainToJS(r.Output))
 		if r.IsError {
 			part.Set("state", "output-error")
+			// A result after the turn settled the part as "no result recorded"
+			// replaces that error, which every client draws (Discord: spaghetti311).
+			if et, _ := part.Get("errorText"); et == nil || et == "" || et == acpsession.NoToolResultRecorded {
+				text, _ := r.Output.(string)
+				if text == "" {
+					text = "Tool execution failed"
+				}
+				part.Set("errorText", text)
+			}
 		} else {
 			part.Set("state", "output-available")
+			part.Delete("errorText")
 		}
 	case "permission-requested", "approval-requested":
 		part.Set("state", "approval-requested")
