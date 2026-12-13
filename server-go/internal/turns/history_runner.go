@@ -130,3 +130,32 @@ func applyHistoryInGo(ctx context.Context, b Bridge, p *nodebridge.TurnPrepareRe
 	log.Printf("[turns] go turn %s: history converted by Node (%s)", p.TurnID, why)
 	return nil
 }
+
+// HistoryNodeWhy is applyHistoryInGo's question asked before a Node-less
+// turn starts: why its history would go to Node's conversion ("" when Go
+// converts it). A Node-less turn has no Node turn to convert it on, so
+// /turn/history-node answered 404 "unknown turn" and every message of the
+// thread failed (Discord: 光明); such a turn is Node's from the start. The
+// file steps after the conversion are checked only for their inputs.
+func HistoryNodeWhy(raw json.RawMessage) string {
+	if len(raw) == 0 {
+		return ""
+	}
+	var req TurnHistoryRequest
+	if err := json.Unmarshal(raw, &req); err != nil {
+		return err.Error()
+	}
+	msgs, err := ConvertHistory(&req)
+	switch {
+	case err != nil:
+		return err.Error()
+	case req.Files:
+		if req.VisionInput == nil || !*req.VisionInput || req.ImageOffloadAt == nil || req.AttachmentsDir == "" || req.GalleryCacheDir == "" {
+			return "files without a seeing model or the offload's inputs"
+		}
+	case req.ImageOffloadAt != nil && req.AttachmentsDir != "":
+	case messagesContainImages(msgs):
+		return "images"
+	}
+	return ""
+}

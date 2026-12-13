@@ -489,6 +489,11 @@ func (s *Server) idleRequest(ctx context.Context, db *sql.DB, threadID string, e
 	if gaps := turnprep.IdleGaps(c); len(gaps) > 0 {
 		return nil, nil, "turn_run: " + strings.Join(gaps, "; ")
 	}
+	// A history Go would hand to Node's conversion needs a Node turn
+	// (history-node knows only those): the turn is Node's (Discord: 光明).
+	if why := turns.HistoryNodeWhy(c.P.HistoryInGo); why != "" {
+		return nil, nil, "turn_run: history: " + why
+	}
 	p = c.P
 	p.GoEntered = q.Entered
 	p.GoPrepare.ID = id
