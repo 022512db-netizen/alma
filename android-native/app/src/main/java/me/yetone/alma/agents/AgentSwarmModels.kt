@@ -465,6 +465,22 @@ data class AgentSwarmTeam(val lead: String, val panes: List<String>) {
             return AgentSwarmTeam(lead, panes)
         }
 
+        /** Each lead on this computer whose members are herdr chats here,
+         *  from GET /api/lead/all: a legion commander's members sit under its
+         *  row as a swarm's workers do (Discord: 毛丁). Alma threads and
+         *  another computer's panes (herdr:<computerId>/<pane>) are left out. */
+        fun leadTeams(leads: JsonValue?): List<AgentSwarmTeam> {
+            fun pane(ref: String?): String? {
+                val rest = ref?.removePrefix("herdr:")?.takeIf { it != ref } ?: return null
+                return rest.takeIf { it.isNotEmpty() && '/' !in it }
+            }
+            return leads?.array.orEmpty().sortedBy { it["ref"]?.string.orEmpty() }.mapNotNull { l ->
+                val lead = pane(l["ref"]?.string) ?: return@mapNotNull null
+                val panes = l["children"]?.array.orEmpty().mapNotNull { pane(it.string) }.filter { it != lead }
+                if (panes.isEmpty()) null else AgentSwarmTeam(lead, panes)
+            }
+        }
+
         /** Each worker's tab, to the tab whose row it is listed under: its
          *  coordinator's, or that one's own coordinator's when a worker leads
          *  a swarm of its own. Only tabs in the snapshot, in one workspace; a

@@ -1231,7 +1231,11 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
             if (r.status == 404 || (r.isOK && r.json?.get("swarms") == null)) swarmsSupported = false
             return
         }
-        val next = list.mapNotNull { AgentSwarmTeam.from(it) }
+        var next = list.mapNotNull { AgentSwarmTeam.from(it) }
+        // A legion commander's members, under its row too.
+        val l = try { backend.get("/api/lead/all") } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
+        if (l != null && l.isOK) next = next + AgentSwarmTeam.leadTeams(l.json?.get("leads"))
+        if (seq != swarmsSeq) return
         if (next != swarms) swarms = next
     }
 

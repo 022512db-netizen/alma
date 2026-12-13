@@ -1371,7 +1371,12 @@ final class AgentsModel {
             if r.status == 404 || (r.isOK && r.json?["swarms"] == nil) { swarmsSupported = false }
             return
         }
-        let next = list.compactMap(AgentSwarmTeam.init)
+        var next = list.compactMap(AgentSwarmTeam.init)
+        // A legion commander's members, under its row too.
+        if let l = try? await backend.get("/api/lead/all"), l.isOK {
+            next += AgentSwarmTeam.leadTeams(l.json?["leads"])
+        }
+        guard seq == swarmsSeq else { return }
         if next != swarms { swarms = next }
     }
 

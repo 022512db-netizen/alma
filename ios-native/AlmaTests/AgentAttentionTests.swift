@@ -168,4 +168,18 @@ final class AgentAttentionTests: XCTestCase {
         let nested = AgentSwarmTeam.under(working, teams + [AgentSwarmTeam(lead: "p1", panes: ["px"])])
         XCTAssertEqual(nested["x"], "c")
     }
+
+    /// A legion commander's herdr members on this computer go under it, from
+    /// GET /api/lead/all (Discord: 毛丁); Alma threads and another computer's
+    /// panes do not.
+    func testLeadTeams() {
+        let leads: JSONValue = .array([
+            .object(["ref": "herdr:pc", "children": .array(["herdr:p1", "alma:T9", "herdr:m2/p3", "herdr:pc", "herdr:p2"])]),
+            .object(["ref": "alma:T1", "children": .array(["herdr:po"])]),
+            .object(["ref": "herdr:m2/p5", "children": .array(["herdr:m2/p6"])]),
+            .object(["ref": "herdr:lonely"]),
+        ])
+        XCTAssertEqual(AgentSwarmTeam.leadTeams(leads), [AgentSwarmTeam(lead: "pc", panes: ["p1", "p2"])])
+        XCTAssertEqual(AgentSwarmTeam.leadTeams(nil), [])
+    }
 }

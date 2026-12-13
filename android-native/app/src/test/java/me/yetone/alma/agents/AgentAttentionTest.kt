@@ -121,4 +121,22 @@ class AgentAttentionTest {
         // A worker that leads a swarm of its own: its workers go to the top.
         assertEquals("c", AgentSwarmTeam.under(working, teams + AgentSwarmTeam("p1", listOf("px")))["x"])
     }
+
+    /** A legion commander's herdr members on this computer go under it, from
+     *  GET /api/lead/all (Discord: 毛丁); Alma threads and another computer's
+     *  panes do not. */
+    @Test
+    fun leadTeams() {
+        fun arr(vararg v: String) = JsonValue.Arr(v.map { JsonValue.Str(it) })
+        val leads = JsonValue.Arr(
+            listOf(
+                JsonValue.of("ref" to "herdr:pc", "children" to arr("herdr:p1", "alma:T9", "herdr:m2/p3", "herdr:pc", "herdr:p2")),
+                JsonValue.of("ref" to "alma:T1", "children" to arr("herdr:po")),
+                JsonValue.of("ref" to "herdr:m2/p5", "children" to arr("herdr:m2/p6")),
+                JsonValue.of("ref" to "herdr:lonely"),
+            ),
+        )
+        assertEquals(listOf(AgentSwarmTeam("pc", listOf("p1", "p2"))), AgentSwarmTeam.leadTeams(leads))
+        assertEquals(emptyList<AgentSwarmTeam>(), AgentSwarmTeam.leadTeams(null))
+    }
 }

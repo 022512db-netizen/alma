@@ -499,6 +499,24 @@ struct AgentSwarmTeam: Equatable, Sendable {
         panes = (j["panes"]?.array ?? []).compactMap(\.string).filter { !$0.isEmpty && $0 != lead }
     }
 
+    /// Each lead on this computer whose members are herdr chats here, from
+    /// GET /api/lead/all: a legion commander's members sit under its row as
+    /// a swarm's workers do (Discord: 毛丁). Alma threads and another
+    /// computer's panes (herdr:<computerId>/<pane>) are left out.
+    static func leadTeams(_ leads: JSONValue?) -> [AgentSwarmTeam] {
+        func pane(_ ref: String?) -> String? {
+            guard let ref, ref.hasPrefix("herdr:") else { return nil }
+            let rest = String(ref.dropFirst("herdr:".count))
+            return rest.isEmpty || rest.contains("/") ? nil : rest
+        }
+        let list = (leads?.array ?? []).sorted { ($0["ref"]?.string ?? "") < ($1["ref"]?.string ?? "") }
+        return list.compactMap { l in
+            guard let lead = pane(l["ref"]?.string) else { return nil }
+            let panes = (l["children"]?.array ?? []).compactMap { pane($0.string) }.filter { $0 != lead }
+            return panes.isEmpty ? nil : AgentSwarmTeam(lead: lead, panes: panes)
+        }
+    }
+
     /// Each worker's tab, to the tab whose row it is listed under: its
     /// coordinator's, or that one's own coordinator's when a worker leads
     /// a swarm of its own. Only tabs in the snapshot, in one workspace; a
