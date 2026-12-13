@@ -123,6 +123,10 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request, _ []byte, _ bool)
 	}
 	status := s.status()
 	out := []any{}
+	// The servers of Agent Plugins (~/.agents/plugins) are listed after mcp.json's.
+	if s.Manager.Plugins != nil {
+		servers = s.Manager.Plugins(servers)
+	}
 	for _, name := range servers.Keys() {
 		st, ok := status[name]
 		o := jsonx.NewObject()

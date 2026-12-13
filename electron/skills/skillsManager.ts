@@ -5,6 +5,7 @@ import * as path from 'path';
 import { app } from '../headless/electron-shim';
 import { createHash } from 'crypto';
 import { parseFrontmatter } from './frontmatter-repair';
+import { agentPluginSkillDirs, agentPluginsDir } from '../agentPlugins';
 import { fileURLToPath } from 'url';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -224,7 +225,14 @@ class SkillsManager {
      * Returns directories where skills can be loaded from
      */
     getAllSkillRootPaths(workspacePath?: string): string[] {
-        const paths = [this.personalSkillsPath, this.claudeCodeSkillsPath, this.codexSkillsPath, this.agentSkillsPath, this.claudePluginsPath];
+        const paths = [
+            this.personalSkillsPath,
+            this.claudeCodeSkillsPath,
+            this.codexSkillsPath,
+            this.agentSkillsPath,
+            this.claudePluginsPath,
+            agentPluginsDir(app.getPath('home')),
+        ];
         if (workspacePath) {
             paths.push(...this.getProjectSkillsReadPaths(workspacePath));
         }
@@ -539,6 +547,12 @@ class SkillsManager {
 
         // Scan agent skills (skills.sh ecosystem: ~/.agents/skills/)
         const agentSkills = disabled.has('agents') ? [] : await this.scanSkillsDirectory(this.agentSkillsPath, 'agents');
+        // Agent Plugins in ~/.agents/plugins bring skills too (Discord: xsw).
+        if (!disabled.has('agents')) {
+            for (const dir of agentPluginSkillDirs(app.getPath('home'))) {
+                agentSkills.push(...(await this.scanSkillsDirectory(dir, 'agents')));
+            }
+        }
         console.log(`[Skills] Found ${agentSkills.length} agent skills (skills.sh)`);
 
         // Scan marketplace plugins for skills

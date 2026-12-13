@@ -12,6 +12,7 @@ import { loadMcpSdk, mcpSdk } from './mcp-sdk';
 import * as http from 'http'; // go-bridge(mcp)
 import { isMCPStdioConfig, isMCPRemoteConfig, type MCPServerConfigData, type MCPStdioConfigData, type MCPRemoteConfigData } from './database-schema';
 import { mcpOAuthManager } from './mcp-oauth-service';
+import { withAgentPluginServers } from './agentPlugins';
 import { currentLlmSession } from './llm-session';
 import { healToolInput } from './tools/toolCallRepair';
 import {
@@ -504,15 +505,23 @@ class MCPClientManager extends EventEmitter {
         }
     }
 
+    /**
+     * The servers to start: mcp.json's, then the MCP servers of installed Agent
+     * Plugins (~/.agents/plugins). Never saved back into mcp.json.
+     */
+    private runtimeServers(): Record<string, MCPServerConfig> {
+        return withAgentPluginServers(this.readConfig().mcpServers, app.getPath('home'));
+    }
+
     async initialize(): Promise<void> {
         if (this.goMCP) return void (await this.goCall('initialize')); // go-bridge(mcp)
         if (this.initialized) return;
 
-        const config = this.readConfig();
-        console.log('[MCP] Initializing with config:', Object.keys(config.mcpServers));
+        const servers = this.runtimeServers();
+        console.log('[MCP] Initializing with config:', Object.keys(servers));
 
         // Start all servers in parallel to avoid blocking on slow servers (e.g., OAuth servers)
-        const serverEntries = Object.entries(config.mcpServers);
+        const serverEntries = Object.entries(servers);
         await Promise.allSettled(serverEntries.map(([serverName, serverConfig]) => this.startServer(serverName, serverConfig)));
 
         this.initialized = true;
@@ -677,6 +686,7 @@ class MCPClientManager extends EventEmitter {
             command: config.command,
             args: config.args,
             env: { ...this.proxyEnv(), ...config.env },
+            ...(config.cwd ? { cwd: config.cwd } : {}),
             stderr: 'pipe',
         });
 
@@ -1057,8 +1067,7 @@ class MCPClientManager extends EventEmitter {
             const r = await this.goCall('reconnect', { name });
             return r.success ? { success: true } : { success: false, error: r.error };
         }
-        const config = this.readConfig();
-        const serverConfig = config.mcpServers[name];
+        const serverConfig = this.runtimeServers()[name];
 
         if (!serverConfig) {
             return { success: false, error: `Server "${name}" not found in config` };

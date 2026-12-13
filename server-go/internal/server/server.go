@@ -35,6 +35,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/activity"
 	"github.com/yetone/alma/server-go/internal/activity/recorder"
 	"github.com/yetone/alma/server-go/internal/afterturn"
+	"github.com/yetone/alma/server-go/internal/agentplugins"
 	"github.com/yetone/alma/server-go/internal/agents"
 	"github.com/yetone/alma/server-go/internal/attachments"
 	"github.com/yetone/alma/server-go/internal/authbase"
@@ -2032,7 +2033,10 @@ func New(cfg Config) *Server {
 		oauthMgr := &mcpoauth.Manager{DB: s.DB, HTTP: providers.GlobalClient(s.DB), Port: cfg.PublicPort,
 			NodeIdle: func() bool { return s.idleFor("OAUTH_CALLBACK") }} // G463
 		oauthRows := mcpOAuthRows{node: nodebridge.MCPOAuth{C: s.Bridge}, db: s.DB, now: time.Now, mgr: oauthMgr} // G58, G163
-		s.MCP = &mcpclient.Manager{HTTP: providers.GlobalClient(s.DB), OAuth: oauthRows, Poppy: s.Poppy, Publish: s.Bridge.MCPState, Emit: s.mcpEvent}
+		s.MCP = &mcpclient.Manager{HTTP: providers.GlobalClient(s.DB), OAuth: oauthRows, Poppy: s.Poppy, Publish: s.Bridge.MCPState, Emit: s.mcpEvent, Plugins: func(servers *jsonx.Object) *jsonx.Object {
+			home, _ := os.UserHomeDir()
+			return agentplugins.Merge(servers, home)
+		}}
 		s.MCP.ProxyEnv = func() string {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()

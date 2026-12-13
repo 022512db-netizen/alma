@@ -30,6 +30,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/yetone/alma/server-go/internal/agentplugins"
 	"github.com/yetone/alma/server-go/internal/dbrow"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -470,6 +471,10 @@ func (s *Service) load(ctx context.Context, db *sql.DB, ws wsKey, force bool) ([
 	}
 	if !off["agents"] {
 		agents = scanDir(filepath.Join(home, ".agents", "skills"), "agents")
+		// Agent Plugins in ~/.agents/plugins bring skills too (Discord: xsw).
+		for _, d := range agentplugins.SkillDirs(home) {
+			agents = append(agents, scanDir(d, "agents")...)
+		}
 	}
 	if !off["claudePlugins"] {
 		marketplace = scanMarketplace(filepath.Join(home, ".claude", "plugins"))

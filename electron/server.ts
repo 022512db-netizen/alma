@@ -648,6 +648,7 @@ import {
 } from './visionImagePolicy';
 import { imageOffloadAt, offloadOldImages } from './imageOffload';
 import { mcpClientManager, buildMCPToolId, toDnsFormat, mcpProxyEnv } from './mcp-client';
+import { withAgentPluginServers } from './agentPlugins';
 import { mcpOAuthManager, captureNextAuthorizationUrl, setOAuthServerPort } from './mcp-oauth-service';
 
 // HTTP-driven MCP OAuth flows (native app): the last flow's outcome per server.
@@ -37602,8 +37603,8 @@ ${memoryList}`;
             const config = mcpClientManager.getConfig();
             const clientStatus = mcpClientManager.getStatus();
 
-            // Build server list from config file
-            const servers = Object.entries(config.mcpServers).map(([name, serverConfig]) => {
+            // Build server list from config file, then the servers of Agent Plugins (~/.agents/plugins)
+            const servers = Object.entries(withAgentPluginServers(config.mcpServers, app.getPath('home'))).map(([name, serverConfig]) => {
                 const status = clientStatus.find(s => s.name === name);
                 return {
                     id: name, // Use server name as ID

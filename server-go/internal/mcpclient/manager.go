@@ -120,6 +120,9 @@ type Manager struct {
 	// ProxyEnv is Settings → Network's proxy for a stdio server's
 	// HTTP(S)_PROXY ("" or nil: none); its own env still wins.
 	ProxyEnv func() string
+	// Plugins adds the servers of installed Agent Plugins to mcp.json's
+	// (agentplugins.Merge); nil: mcp.json's alone.
+	Plugins func(servers *jsonx.Object) *jsonx.Object
 
 	opMu        sync.Mutex // initialize / refresh / reconnect / stop
 	initialized bool
@@ -320,7 +323,7 @@ func (m *Manager) initializeLocked() {
 		cfg = jsonx.NewObject()
 		cfg.Set("mcpServers", jsonx.NewObject())
 	}
-	servers, _ := jsonx.AsObject(cfg.Val("mcpServers"))
+	servers := m.withPlugins(cfg)
 	var wg sync.WaitGroup
 	for _, name := range servers.Keys() {
 		wg.Add(1)
@@ -332,6 +335,15 @@ func (m *Manager) initializeLocked() {
 	wg.Wait()
 	m.initialized = true
 	m.publish()
+}
+
+// withPlugins is mcp.json's servers and, with Plugins set, the plugins'.
+func (m *Manager) withPlugins(cfg *jsonx.Object) *jsonx.Object {
+	servers, _ := jsonx.AsObject(cfg.Val("mcpServers"))
+	if m.Plugins != nil {
+		return m.Plugins(servers)
+	}
+	return servers
 }
 
 // Refresh is refresh(): stop everything, then initialize again. Calls that
@@ -374,7 +386,7 @@ func (m *Manager) Reconnect(ctx context.Context, name string) (bool, string) {
 		cfg = jsonx.NewObject()
 		cfg.Set("mcpServers", jsonx.NewObject())
 	}
-	servers, _ := jsonx.AsObject(cfg.Val("mcpServers"))
+	servers := m.withPlugins(cfg)
 	c, ok := servers.Get(name)
 	if !ok || !jsonx.Truthy(c) {
 		return false, `Server "` + name + `" not found in config`
@@ -669,7 +681,8 @@ func (m *Manager) connectStdio(cfg *jsonx.Object, ring *stderrRing, secs float64
 		proxy = m.ProxyEnv()
 	}
 	conn := newRPC()
-	t := &stdioTransport{command: command, args: args, env: stdioEnv(env, proxy), h: conn.handlers(), onStderr: ring.push}
+	cwd, _ := cfg.Val("cwd").(string)
+	t := &stdioTransport{command: command, args: args, env: stdioEnv(env, proxy), cwd: cwd, h: conn.handlers(), onStderr: ring.push}
 	conn.t = t
 	caps, err := m.connect(conn, secs)
 	if err != nil {

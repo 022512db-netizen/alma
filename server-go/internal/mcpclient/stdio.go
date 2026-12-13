@@ -168,6 +168,7 @@ type stdioTransport struct {
 	command  string
 	args     []string
 	env      []string
+	cwd      string // the child's working directory ("": Alma's)
 	h        handlers
 	onStderr func(chunk string)
 
@@ -187,6 +188,7 @@ func (t *stdioTransport) start(ctx context.Context) error {
 	cmd := exec.Command(path, t.args...)
 	cmd.Args[0] = t.command
 	cmd.Env = t.env
+	cmd.Dir = t.cwd
 	hideWindow(cmd)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {

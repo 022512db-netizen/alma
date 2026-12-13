@@ -1110,6 +1110,8 @@ export interface MCPStdioConfigData extends MCPStartupTimeoutConfig {
     command: string;
     args?: string[];
     env?: Record<string, string>;
+    /** The child's working directory (Agent Plugins' cwd); unset: Alma's. */
+    cwd?: string;
 }
 
 export type MCPRemoteTransport = 'sse' | 'streamable-http';
